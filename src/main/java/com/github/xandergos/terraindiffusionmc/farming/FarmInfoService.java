@@ -17,14 +17,15 @@ import java.util.UUID;
 
 /**
  * Tells each player about the farmland or crop under their crosshair: every 10 ticks the server looks along each
- * player's view (block reach) and sends a {@link FarmInfoPayload} when what it would say changed, or every 2 s while it
+ * player's view (block reach) and sends a {@link FarmInfoPayload} when what it would say changed, or every second while it
  * stands. Server thread; the verdicts come from {@link FarmClimate}'s caches.
  */
 public final class FarmInfoService {
     private FarmInfoService() {
     }
 
-    private static final int EVERY = 10, KEEP_ALIVE = 40;
+    /** Look every 10 ticks; resend an unchanged line every 20 ticks (the client keeps it 8 s, enough at low TPS). */
+    private static final int EVERY = 10, KEEP_ALIVE = 20;
 
     private record Last(FarmInfoPayload payload, long tick) {
     }
@@ -96,9 +97,10 @@ public final class FarmInfoService {
                 | (e.shelter() == FarmModel.Shelter.SHED ? FarmInfoPayload.SHED : 0)
                 | (e.crop() != null && !e.climate() ? FarmInfoPayload.CLIMATE_OFF : 0);
         FarmModel.Result r = e.result();
-        return new FarmInfoPayload(hit.asLong(), (byte) FarmModel.soilClass(e.soil()).ordinal(),
+        byte soil = Float.isNaN(e.soil()) ? -1 : (byte) FarmModel.soilClass(e.soil()).ordinal();
+        return new FarmInfoPayload(hit.asLong(), soil,
                 (byte) (e.crop() != null ? e.crop().ordinal() : -1),
                 (byte) (r != null ? r.verdict().ordinal() : -1),
-                (byte) (r != null ? Math.round(Math.min(2f, r.m()) * 10f) : 0), (byte) flags);
+                (byte) (r != null ? Math.round(Math.min(2f, r.m()) * 10f) : 0), (byte) e.worked(), flags);
     }
 }

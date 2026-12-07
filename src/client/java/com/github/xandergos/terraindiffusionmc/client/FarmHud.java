@@ -31,7 +31,7 @@ public final class FarmHud {
     /** The line to show, or null. Client thread. */
     public static String line() {
         FarmInfoPayload p = last;
-        if (p == null || p.pos() == FarmInfoPayload.CLEAR || System.currentTimeMillis() - receivedAt > 2500) return null;
+        if (p == null || p.pos() == FarmInfoPayload.CLEAR || System.currentTimeMillis() - receivedAt > 8000) return null;
         Minecraft mc = Minecraft.getInstance();
         HitResult hr = mc.hitResult;
         if (!(hr instanceof BlockHitResult bhr) || hr.getType() != HitResult.Type.BLOCK) return null;
@@ -41,6 +41,7 @@ public final class FarmHud {
         if (soil != null) {
             sb.append(I18n.get("terrain-diffusion-mc.hud.soil",
                     I18n.get("terrain-diffusion-mc.soil." + soil.key)));
+            if (p.worked() > 0) sb.append(' ').append(I18n.get("terrain-diffusion-mc.hud.soil_worked", p.worked()));
         }
         FarmModel.Crop crop = FarmModel.Crop.byOrdinal(p.crop());
         FarmModel.Verdict verdict = FarmModel.Verdict.byOrdinal(p.verdict());
@@ -48,10 +49,11 @@ public final class FarmHud {
             if (!sb.isEmpty()) sb.append(" · ");
             sb.append(I18n.get("terrain-diffusion-mc.crop." + crop.key)).append(": ")
                     .append(I18n.get("terrain-diffusion-mc.crop.verdict." + verdict.key));
-            if (verdict != FarmModel.Verdict.FROST) sb.append(" ×").append(p.mTenths() / 10).append('.')
-                    .append(p.mTenths() % 10);
+            if (p.mTenths() > 0) sb.append(" ×").append(p.mTenths() / 10).append('.').append(p.mTenths() % 10);
             if ((p.flags() & FarmInfoPayload.GREENHOUSE) != 0) {
                 sb.append(" (").append(I18n.get("terrain-diffusion-mc.crop.greenhouse")).append(')');
+            } else if ((p.flags() & FarmInfoPayload.SHED) != 0) {
+                sb.append(" (").append(I18n.get("terrain-diffusion-mc.crop.roof")).append(')');
             }
         }
         return sb.isEmpty() ? null : sb.toString();

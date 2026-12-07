@@ -20,8 +20,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Bone meal on bare farmland works it into the soil: each use raises that block's soil score by 0.05, up to three
- * times (+0.15). Kept per farmland block, for good, in a small list attached to its chunk (saved with the chunk); a block
+ * Bone meal on bare farmland works it into the soil: each use raises that block's soil score by 0.08, up to three
+ * times (+0.24, poor soil to average); the HUD shows the level ("worked 2/3"). Kept per farmland block, for good, in a small list attached to its chunk (saved with the chunk); a block
  * that is no longer farmland simply stops counting.
  */
 public final class FarmCare {
@@ -30,7 +30,7 @@ public final class FarmCare {
 
     /** Most levels a farmland block can hold, and the score each adds. */
     public static final int MAX_LEVEL = 3;
-    public static final float PER_LEVEL = 0.05f;
+    public static final float PER_LEVEL = 0.08f;
     /** Most worked blocks remembered per chunk; the oldest go first. */
     private static final int MAX_ENTRIES = 256;
 
@@ -45,6 +45,11 @@ public final class FarmCare {
             ItemStack stack = player.getItemInHand(hand);
             if (!stack.is(Items.BONE_MEAL) || WorldFarming.current() == WorldFarming.OFF) return InteractionResult.PASS;
             BlockPos pos = hit.getBlockPos();
+            // spectators, adventure mode and spawn protection: as vanilla, no use
+            if (player.isSpectator() || !player.mayUseItemAt(pos, hit.getDirection(), stack)
+                    || !level.mayInteract(player, pos)) {
+                return InteractionResult.PASS;
+            }
             if (!server.getBlockState(pos).is(Blocks.FARMLAND) || !server.getBlockState(pos.above()).isAir()) {
                 return InteractionResult.PASS;
             }
@@ -71,7 +76,7 @@ public final class FarmCare {
         return 0;
     }
 
-    /** The soil bonus of a farmland block (0..0.15). */
+    /** The soil bonus of a farmland block (0..0.24). */
     public static float bonus(ServerLevel level, BlockPos pos) {
         return level(level, pos) * PER_LEVEL;
     }

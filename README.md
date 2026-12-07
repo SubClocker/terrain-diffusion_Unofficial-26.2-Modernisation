@@ -155,7 +155,9 @@ an NVIDIA GPU on Windows and prefer CUDA (it may be faster). Jars are named
   get the new biomes, surface, geology and rivers, next to old chunks that have none of them. Scale 6 worlds also get a
   taller build height. Start a new world.
 - Worlds made before the **Farming** option existed get **Gentle** farming (crops grow at about 0.5-1.5 times vanilla's
-  speed, never stop for good). Switch with `/td-farming off` or `/td-farming realistic`.
+  speed; in cold regions outdoor crops slow down in frosty weather and pause in hard frost, where they used to grow all
+  winter). To keep vanilla growth in an existing world, run `/td-farming off`; `/td-farming realistic` for the full
+  model.
 - Updating the mod can also change biomes, rock, ores, trees and other decorations in worlds created with this fork;
   see [Terrain versions and existing worlds](#terrain-versions-and-existing-worlds).
 
@@ -285,19 +287,22 @@ Crops grow faster or slower depending on **the soil and the weather where they a
 - **Soil quality** (very poor, poor, average, fertile, rich) comes from the biome (prairie black earths and river
   alluvium are rich, temperate forest soils average, rainforest laterite, boreal podzol, sand, salt and permafrost poor),
   the geology (volcanic ash and loess better, granite and sandstone worse), the slope (thin soil on steep ground) and fresh
-  water beside the field (floodplains, deltas and oases are rich). Nothing is stored: it is worked out from the world.
-  Bone meal on bare farmland works it a little richer, up to three times per block.
+  water beside the field (natural rivers and lakes: floodplains, deltas and oases are rich; irrigation ditches do not
+  count). Nothing is stored: it is worked out from the world. Bone meal on bare farmland works it richer, up to three
+  times per block (shown on the HUD as "worked 1/3").
 - **Crop climate**: each crop has its own temperature range (wheat and potatoes cool, carrots and beetroot mid, melons,
   pumpkins and cocoa warm, sweet berries cool-temperate), using the server's seasonal temperature at the crop, so the
-  seasons decide what grows when. **Frost pauses growth**; hot afternoons stress cool crops; dry farmland and dry air
+  seasons decide what grows when. **Frost slows or pauses growth**; hot afternoons stress cool crops; dry farmland and dry air
   slow thirsty crops (wet farmland, from water nearby or rain, counts as watered). Cocoa needs the humid tropics.
 - **Fruit**: melons, pumpkins, sweet berries and cocoa follow the same rules; oak and dark oak leaves drop apples more
   often where winters are cool and summers warm, rarely in the tropics.
-- **Greenhouses**: a roof and walls on at least three sides, lit, keep crops at 18-24 °C with no frost, so indoor and
-  underground farms always work. A roof alone softens frost.
+- **Greenhouses**: a roof and walls on at least three sides, lit, keep every crop at its ideal temperature (18-24 °C)
+  with no frost, humid and watered, so indoor and underground farms always work. A roof alone softens frost.
 - The **Farming** world option sets how strong this is: **Off** (vanilla), **Gentle** (the default: growth between about
-  half and one and a half times vanilla's, frost only pauses, nothing is ever impossible) or **Realistic** (0.1 to 2
-  times: out-of-climate crops barely grow outdoors, hard frost sets crops back a stage, heat stresses cool crops; still
+  half and one and a half times vanilla's; light frost slows crops to a quarter, only a hard frost below −8 °C pauses
+  them, nothing is ever harmed or impossible) or **Realistic** (0.1 to 2
+  times: out-of-climate crops barely grow outdoors, frost pauses crops and hard frost sets growing (not ripe) crops back a
+  stage, heat stresses cool crops; still
   fine in greenhouses). `/td-farming` shows it and changes it later.
 - Looking at farmland or a crop adds one line to the weather display, e.g. "Soil: rich · Wheat: good ×1.4".
 - With **Serene Seasons** or **Fabric Seasons** installed, those mods keep control of crop climate and only the soil part
@@ -366,7 +371,7 @@ use other settings there, create the world in singleplayer and copy it to the se
 |---|---|---|
 | **World Scale** (1-8) | Metres per block = 30 / scale; the screen shows the resulting metres per block, sea level and height range | 2 |
 | **Rivers & lakes** *(fork)* | Off: no rivers, river water or current, no lakes and no riverside forest strips; only the sea | On |
-| **Farming** *(fork)* | How much soil and climate change crop growth: Off (vanilla), Gentle (about 0.5-1.5 times vanilla, frost only pauses) or Realistic (0.1-2 times, hard frost sets crops back, heat stress). Can be changed later with `/td-farming`. See [Farming](#farming-soil-quality-and-crop-climate-fork) | Gentle |
+| **Farming** *(fork)* | How much soil and climate change crop growth: Off (vanilla), Gentle (about 0.5-1.5 times vanilla, frost slows, hard frost pauses) or Realistic (0.1-2 times, hard frost sets crops back, heat stress). Can be changed later with `/td-farming`. See [Farming](#farming-soil-quality-and-crop-climate-fork) | Gentle |
 | **Continents** *(fork)* | How large the land masses are: Archipelago (smaller islands and land masses), Default (the original Terrain Diffusion terrain), Continental (larger land, broader climate zones), Supercontinent (very large land, very broad climate zones) or Earth (about 29% land in separate continents 5,000-10,000 km across, with open ocean between them and only the odd pair joined by an isthmus) | Default |
 | **Start month** *(fork)* | The month of the world's first day, so a world can start in summer. Seasons (temperature, rain, snow) follow the calendar. Unlike the other options it can be changed later with `/td-date month` | January |
 | **Azonal & geological biomes** *(fork)*, one switch each (listed below) | Off: land that would get that biome gets the surrounding climate biome instead (also in the explorer) | All on |

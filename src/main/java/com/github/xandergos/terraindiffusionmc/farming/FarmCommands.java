@@ -79,8 +79,10 @@ public final class FarmCommands {
     }
 
     private static String describe(FarmClimate.Eval e) {
-        StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "Soil %s (%.2f)",
-                FarmModel.soilClass(e.soil()).key.replace('_', ' '), e.soil()));
+        StringBuilder sb = new StringBuilder(Float.isNaN(e.soil()) ? "No soil (grows on a log)"
+                : String.format(Locale.ROOT, "Soil %s (%.2f)", FarmModel.soilClass(e.soil()).key.replace('_', ' '),
+                e.soil()));
+        if (e.worked() > 0) sb.append(", worked ").append(e.worked()).append('/').append(FarmCare.MAX_LEVEL);
         int f = e.flags();
         if ((f & FarmModel.FLAG_FLOODPLAIN) != 0) sb.append(", floodplain");
         if ((f & FarmModel.FLAG_DELTA) != 0) sb.append(", delta");

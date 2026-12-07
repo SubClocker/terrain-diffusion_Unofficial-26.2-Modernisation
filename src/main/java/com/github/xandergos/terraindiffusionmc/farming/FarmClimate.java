@@ -1,7 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.farming;
 
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
@@ -50,8 +52,14 @@ public final class FarmClimate {
     private static final int CLIMATE_TTL = 100;
     /** How long a soil score is reused (ticks): soil hardly changes. */
     private static final int SOIL_TTL = 12000;
-    /** How long a greenhouse check is reused (ticks): a new greenhouse counts within a minute. */
-    private static final int SHELTER_TTL = 1200;
+    /**
+     * How long a greenhouse check is reused (ticks): a new greenhouse counts within five minutes ({@code /td-farming}
+     * checks at once). Longer than the mean time between random ticks of one block (about 1365 at randomTickSpeed 3), so
+     * most growth ticks hit the cache.
+     */
+    private static final int SHELTER_TTL = 6000;
+    /** How far a greenhouse's walls may be from a crop (blocks): a greenhouse up to about 49 blocks across. */
+    private static final int WALL_REACH = 24;
 
     private record ClimateAt(long tick, float tMean, float tAir, float rh, float recentRain, float hi) {
     }
@@ -68,7 +76,7 @@ public final class FarmClimate {
 
     private static final Map<Long, ClimateAt> CLIMATE = new HashMap<>();
     private static final Map<Long, SoilAt> SOIL = lru(8192);
-    private static final Map<Long, ShelterAt> SHELTER = lru(8192);
+    private static final Map<Long, ShelterAt> SHELTER = lru(16384);
     private static final Map<Biome, TDBiome> TD_BIOMES = new IdentityHashMap<>();
     private static final Map<Biome, Boolean> NOT_TD = new IdentityHashMap<>();
     private static final Map<String, TDBiome> BY_PATH = new HashMap<>();
@@ -150,13 +158,14 @@ public final class FarmClimate {
      * Everything about a crop (or bare farmland: {@code crop} null).
      *
      * @param result  the model's verdict; null for bare farmland
-     * @param soil    soil score with the bone-meal bonus
+     * @param soil    soil score with the bone-meal bonus; NaN where soil does not matter (cocoa, on a log)
      * @param flags   soil flags
+     * @param worked  the farmland's bone-meal level (0..3)
      * @param shelter the shelter over it
      * @param climate whether the climate part applied
      */
-    public record Eval(FarmModel.Crop crop, FarmModel.Result result, float soil, int flags, FarmModel.Shelter shelter,
-                       boolean climate, float tMean, float tAir) {
+    public record Eval(FarmModel.Crop crop, FarmModel.Result result, float soil, int flags, int worked,
+                       FarmModel.Shelter shelter, boolean climate, float tMean, float tAir) {
     }
 
     /**
@@ -172,9 +181,16 @@ public final class FarmClimate {
         BlockState ground = level.getBlockState(below);
         boolean onFarmland = ground.is(Blocks.FARMLAND);
         boolean hydrated = onFarmland && ground.getValue(FarmlandBlock.MOISTURE) > 0;
-        Soil soil = soilAt(level, below);
-        if (soil == null) return null;
-        float score = Math.min(1f, soil.score() + (onFarmland ? FarmCare.bonus(level, below) : 0f));
+        // cocoa hangs on a log: no soil (and no soil scan up the trunk)
+        float score = Float.NaN;
+        int flags = 0, worked = 0;
+        if (crop != FarmModel.Crop.COCOA) {
+            Soil soil = soilAt(level, below);
+            if (soil == null) return null;
+            worked = onFarmland ? FarmCare.level(level, below) : 0;
+            score = Math.min(1f, soil.score() + worked * FarmCare.PER_LEVEL);
+            flags = soil.flags();
+        }
         boolean realistic = WorldFarming.current() == WorldFarming.REALISTIC;
         boolean climateOn = climateApplies();
         FarmModel.Shelter shelter = climateOn ? shelterAt(level, pos, fresh) : FarmModel.Shelter.OPEN;
@@ -189,8 +205,13 @@ public final class FarmClimate {
         } else {
             k = new FarmModel.Conditions(15f, 15f, 0.6f, onFarmland, hydrated, 1f, 0f, shelter);
         }
-        FarmModel.Result r = FarmModel.evaluate(realistic, climateOn, crop, score, k);
-        return new Eval(crop, r, score, soil.flags(), shelter, climateOn, tMean, tAir);
+        FarmModel.Result r = FarmModel.evaluate(realistic, climateOn, crop, Float.isNaN(score) ? 0.5f : score, k);
+        if (r.damage() && !FarmGrowth.canSetBack(state)) {
+            // a ripe (or first-stage) crop sits out the frost: paused, not set back
+            r = new FarmModel.Result(r.m(), FarmModel.Verdict.FROST, r.pause(), false, r.climate(), r.thermal(),
+                    r.water(), r.heat());
+        }
+        return new Eval(crop, r, score, flags, worked, shelter, climateOn, tMean, tAir);
     }
 
     /** The soil of farmland at {@code farmland} (with its bone-meal bonus), for the HUD; null where farming does not apply. */
@@ -198,8 +219,9 @@ public final class FarmClimate {
         if (!applies(level)) return null;
         Soil soil = soilAt(level, farmland);
         if (soil == null) return null;
-        float score = Math.min(1f, soil.score() + FarmCare.bonus(level, farmland));
-        return new Eval(null, null, score, soil.flags(), FarmModel.Shelter.OPEN, false, Float.NaN, Float.NaN);
+        int worked = FarmCare.level(level, farmland);
+        float score = Math.min(1f, soil.score() + worked * FarmCare.PER_LEVEL);
+        return new Eval(null, null, score, soil.flags(), worked, FarmModel.Shelter.OPEN, false, Float.NaN, Float.NaN);
     }
 
     // ------------------------------------------------------------------
@@ -243,7 +265,9 @@ public final class FarmClimate {
         // the climate here not solved yet (a region just loaded): vanilla until it is, and nothing kept
         float[] normals = WeatherService.normalsAt(ground);
         if (normals == null) return null;
-        Soil soil = computeSoil(level, chunk, ground, normals);
+        // the patch's centre (same chunk), so every block of the patch gets the same soil whichever ticks first
+        BlockPos centre = new BlockPos((ground.getX() & ~7) + 4, ground.getY(), (ground.getZ() & ~7) + 4);
+        Soil soil = computeSoil(level, chunk, centre, normals);
         SOIL.put(key, new SoilAt(tick, soil));
         return soil;
     }
@@ -302,11 +326,15 @@ public final class FarmClimate {
     }
 
     /**
-     * Whether fresh water lies within 12 blocks of a field and at most 3 blocks below it (a floodplain): a water source
-     * in a loaded column from 4 below to 1 above the ground, not in a sea, beach or sea-cliff biome.
+     * Whether a natural river or lake lies within 12 blocks of a field and at most 3 blocks below it (a floodplain): a
+     * water source in a loaded column from 4 below to 1 above the ground, not in a sea, beach or sea-cliff biome, that
+     * the terrain's own hydrology put there. A farm's irrigation ditches and water holes do not count: where the
+     * terrain tile is in memory its river and lake map decides; where it is not (or an older world without one), the
+     * water must be at least 2 deep at two points of the ring, which a field's ditches are not.
      */
     private static boolean freshWaterNear(ServerLevel level, int x, int y, int z) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        int deep = 0;
         for (int[] o : RING) {
             int wx = x + o[0], wz = z + o[1];
             LevelChunk c = level.getChunkSource().getChunkNow(wx >> 4, wz >> 4);
@@ -315,10 +343,35 @@ public final class FarmClimate {
                 if (!c.getFluidState(p.set(wx, wy, wz)).isSourceOfType(Fluids.WATER)) continue;
                 TDBiome b = tdBiome(c.getNoiseBiome(wx >> 2, wy >> 2, wz >> 2));
                 if (b != null && (b.ocean || b.path.endsWith("_beach") || b.path.endsWith("_cliffs"))) break;
-                return true;
+                int known = naturalWater(wx, wz);
+                if (known > 0) return true;
+                if (known == 0) break;   // the terrain has no river or lake here: a player's water
+                if (c.getFluidState(p.set(wx, wy - 1, wz)).isSourceOfType(Fluids.WATER) && ++deep >= 2) return true;
+                break;
             }
         }
         return false;
+    }
+
+    /**
+     * Whether the terrain's hydrology has a river or lake in column (x, z): 1 yes, 0 no, -1 unknown (its tile is not in
+     * memory, or the world has no river map). Never generates a tile.
+     */
+    private static int naturalWater(int x, int z) {
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.peekTile(x, z);
+        if (d == null || d.water == null) return -1;
+        int size = TerrainDiffusionConfig.tileSize();
+        int lx = x & (size - 1), lz = z & (size - 1);
+        if (lz >= d.water.length || lx >= d.water[lz].length) return -1;
+        // a channel's bank may be a block or two off the carved map: look at the neighbours too
+        for (int dz = -2; dz <= 2; dz += 2) {
+            for (int dx = -2; dx <= 2; dx += 2) {
+                int ax = lx + dx, az = lz + dz;
+                if (az < 0 || ax < 0 || az >= d.water.length || ax >= d.water[az].length) continue;
+                if (d.water[az][ax] != LocalTerrainProvider.HeightmapData.NO_WATER) return 1;
+            }
+        }
+        return 0;
     }
 
     private static final int SLOPE_REACH = 3;
@@ -364,8 +417,9 @@ public final class FarmClimate {
     // ------------------------------------------------------------------
 
     /**
-     * The shelter over a crop: a greenhouse (a roof within 16 blocks, closed on at least 3 of 4 sides within 10 blocks,
-     * lit) holds the air at 18-24 degC; a roof alone (a shed) softens frost. Cached per block for a minute.
+     * The shelter over a crop: a greenhouse (a roof within 16 blocks, closed on at least 3 of 4 sides within
+     * {@value #WALL_REACH} blocks, lit) holds the air at the crop's ideal temperature; a roof alone (a shed) softens frost.
+     * Cached per block for five minutes.
      */
     public static FarmModel.Shelter shelterAt(ServerLevel level, BlockPos pos, boolean fresh) {
         long key = pos.asLong(), tick = level.getGameTime();
@@ -403,7 +457,7 @@ public final class FarmClimate {
     }
 
     private static boolean closedSide(ServerLevel level, BlockPos pos, Direction d, BlockPos.MutableBlockPos p) {
-        for (int i = 1; i <= 10; i++) {
+        for (int i = 1; i <= WALL_REACH; i++) {
             int x = pos.getX() + d.getStepX() * i, z = pos.getZ() + d.getStepZ() * i;
             LevelChunk c = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
             if (c == null) return false;

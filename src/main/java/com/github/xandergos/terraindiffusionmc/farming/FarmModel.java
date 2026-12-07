@@ -14,9 +14,10 @@ import java.util.Set;
  * half as fast, 2 twice as fast. Average soil (score 0.5) in a perfect climate gives a little more than vanilla.
  *
  * <ul>
- *   <li>Gentle: {@code m = clamp(soilMul·(0.6 + 0.6c), 0.5, 1.5)}, soilMul 0.85..1.15; frost only pauses.</li>
- *   <li>Realistic: {@code m = clamp(soilMul·(0.1 + 1.3c), 0.1, 2.0)}, soilMul 0.55..1.45; hard frost sets crops back,
- *   heat stresses cool crops.</li>
+ *   <li>Gentle: {@code m = clamp(soilMul·(0.6 + 0.6c), 0.5, 1.5)}, soilMul 0.85..1.15; light frost (down to
+ *   {@value #GENTLE_FROST_PAUSE} degC) slows crops to {@value #GENTLE_FROST_M}, only a hard frost pauses them.</li>
+ *   <li>Realistic: {@code m = clamp(soilMul·(0.1 + 1.3c), 0.1, 2.0)}, soilMul 0.7..1.3; frost pauses, hard frost sets
+ *   growing (not ripe) crops back, heat stresses cool crops.</li>
  * </ul>
  * {@code c} (0..1) is the climate quality: the crop's thermal response to the day's mean temperature (a trapezoid on its
  * cardinal temperatures) times its water supply, times a heat-stress factor on hot afternoons.
@@ -44,7 +45,7 @@ public final class FarmModel {
         MELON("melon", 12, 24, 32, 40, 0, 40, 0.5f),
         PUMPKIN("pumpkin", 10, 20, 28, 36, -1, 35, 0.6f),
         /** Needs humid air too; chilling below about 4 degC damages it. Essentially tropical. */
-        COCOA("cocoa", 16, 22, 30, 36, 4, 38, 0.9f),
+        COCOA("cocoa", 16, 22, 30, 36, 0, 38, 0.9f),
         /** A boreal and temperate shrub: dormant in frost, never killed by it. */
         SWEET_BERRY("sweet_berry", 3, 12, 22, 30, -40, 31, 0.5f),
         TORCHFLOWER("torchflower", 6, 18, 26, 34, -3, 34, 0.5f),
@@ -82,12 +83,15 @@ public final class FarmModel {
         }
     }
 
-    /** Where the crop stands: in the open, under a roof only, or in a closed, lit room (a greenhouse). */
+    /**
+     * Where the crop stands: in the open, under a roof only (a shed: milder frost, shade on hot afternoons), or in a
+     * closed, lit room (a greenhouse: every crop's ideal temperature, humid and watered).
+     */
     public enum Shelter { OPEN, SHED, GREENHOUSE }
 
     /** What the HUD says about a crop, worst first. */
     public enum Verdict {
-        FROST("frost"), FROST_RISK("frost_risk"), TOO_HOT("too_hot"), TOO_COLD("too_cold"), TOO_DRY("too_dry"),
+        HARD_FROST("hard_frost"), FROST("frost"), FROST_SLOW("frost_slow"), FROST_RISK("frost_risk"), TOO_HOT("too_hot"), TOO_COLD("too_cold"), TOO_DRY("too_dry"),
         GOOD("good"), FAIR("fair"), SLOW("slow");
 
         /** Suffix of the language key {@code terrain-diffusion-mc.crop.verdict.<key>}. */
@@ -125,7 +129,7 @@ public final class FarmModel {
      *
      * @param m        growth multiplier on vanilla's chance (0: paused)
      * @param verdict  for the HUD
-     * @param pause    frost pauses growth now
+     * @param pause    frost pauses growth now (m = 0)
      * @param damage   a hard frost may set the crop back a stage now (Realistic)
      * @param climate  climate quality c (0..1; 1 when the climate part is off)
      * @param thermal  thermal response (0..1)
@@ -136,14 +140,41 @@ public final class FarmModel {
                          float water, boolean heat) {
     }
 
-    /** Greenhouse temperatures: the air under glass is held between these (degC). */
+    /**
+     * Greenhouse temperatures: the air under glass is held between these (degC), narrowed to each crop's ideal range
+     * ({@link #greenhouseLow}, {@link #greenhouseHigh}), so every crop grows at its best in a greenhouse.
+     */
     public static final float GREENHOUSE_LOW = 18f, GREENHOUSE_HIGH = 24f;
+    /** Greenhouse air is at least this humid (0..1): enough for cocoa. */
+    public static final float GREENHOUSE_RH = 0.75f;
+    /** Gentle: frost down to this air temperature (degC) slows crops to {@link #GENTLE_FROST_M}; colder pauses them. */
+    public static final float GENTLE_FROST_PAUSE = -8f, GENTLE_FROST_M = 0.25f;
     /** Chance per random tick that a hard frost sets a crop back a stage (Realistic). */
     public static final float FROST_DAMAGE_CHANCE = 0.15f;
 
-    /** Soil multiplier: average soil (0.5) gives exactly 1. */
+    /** Soil multiplier: average soil (0.5) gives exactly 1; poor soil slows crops, it does not cripple them. */
     public static float soilMultiplier(boolean realistic, float soil) {
-        return realistic ? 0.55f + 0.90f * soil : 0.85f + 0.30f * soil;
+        return realistic ? 0.70f + 0.60f * soil : 0.85f + 0.30f * soil;
+    }
+
+    /**
+     * The soil score as the crop feels it: cocoa grows on a log, not in soil (always average); sweet berries are a wild
+     * shrub of acid podzols and heaths, so soil matters to them half as much.
+     */
+    public static float cropSoil(Crop crop, float soil) {
+        if (crop == Crop.COCOA) return 0.5f;
+        if (crop == Crop.SWEET_BERRY) return 0.5f * (soil + 0.5f);
+        return soil;
+    }
+
+    /** Lowest greenhouse temperature for a crop: its ideal minimum, within 18..24 degC. */
+    public static float greenhouseLow(Crop crop) {
+        return clamp(crop.optLow, GREENHOUSE_LOW, GREENHOUSE_HIGH);
+    }
+
+    /** Highest greenhouse temperature for a crop: its ideal maximum, at most 24 degC (never below the lowest). */
+    public static float greenhouseHigh(Crop crop) {
+        return Math.max(greenhouseLow(crop), Math.min(GREENHOUSE_HIGH, crop.optHigh));
     }
 
     /** Saturation vapour pressure (kPa) over water at t degC (Magnus). */
@@ -158,23 +189,28 @@ public final class FarmModel {
      * @param climateOn whether the climate part applies (off when a seasons mod owns crop climate); soil always does
      */
     public static Result evaluate(boolean realistic, boolean climateOn, Crop crop, float soil, Conditions k) {
-        float soilMul = soilMultiplier(realistic, soil);
+        float soilMul = soilMultiplier(realistic, cropSoil(crop, soil));
         if (!climateOn) {
             float m = clamp(soilMul, realistic ? 0.1f : 0.5f, realistic ? 2f : 1.5f);
             return new Result(m, verdictOfM(m), false, false, 1f, 1f, 1f, false);
         }
         float tMean = k.tMean(), tAir = k.tAir(), rh = k.rh();
         Shelter sh = k.shelter();
-        if (sh == Shelter.GREENHOUSE) {
-            tMean = clamp(tMean, GREENHOUSE_LOW, GREENHOUSE_HIGH);
-            tAir = clamp(tAir, GREENHOUSE_LOW, GREENHOUSE_HIGH);
-            rh = Math.max(rh, 0.6f);
+        boolean greenhouse = sh == Shelter.GREENHOUSE;
+        if (greenhouse) {
+            float lo = greenhouseLow(crop), hi = greenhouseHigh(crop);
+            tMean = clamp(tMean, lo, hi);
+            tAir = clamp(tAir, lo, hi);
+            rh = Math.max(rh, GREENHOUSE_RH);
         } else if (sh == Shelter.SHED) {
-            tMean += 1f;
-            tAir += 3f;   // less radiative frost under a roof
+            // a roof only softens the cold (less radiative frost) and shades hot afternoons; it never adds heat
+            if (tAir < 5f) tAir = Math.min(tAir + 3f, 5f);
+            else if (tAir > 25f) tAir = Math.max(25f, tAir - 1.5f);
+            if (tMean < crop.optLow) tMean = Math.min(tMean + 1f, crop.optLow);
         }
-        boolean frost = tAir <= 0f && sh != Shelter.GREENHOUSE;
-        boolean damage = realistic && sh != Shelter.GREENHOUSE && tAir <= crop.kill
+        boolean frost = tAir <= 0f && !greenhouse;
+        boolean pause = frost && (realistic || tAir <= GENTLE_FROST_PAUSE);
+        boolean damage = realistic && !greenhouse && tAir <= crop.kill
                 && (sh == Shelter.OPEN || tAir <= -6f);
         float t = crop.thermal(tMean);
 
@@ -183,30 +219,35 @@ public final class FarmModel {
         float stress = clamp((vpd - 1.5f) / 2.5f, 0f, 1f);
         float w;
         if (k.onFarmland()) {
-            w = k.hydrated() ? 1f - 0.3f * crop.need * stress : 1f - crop.need * (0.5f + 0.5f * stress);
+            // vanilla already slows crops on dry farmland a lot: only a little more here
+            w = k.hydrated() ? 1f - 0.3f * crop.need * stress : 1f - crop.need * (0.2f + 0.3f * stress);
         } else {
             float hi = Float.isNaN(k.hi()) ? 1f : k.hi();
-            float soilMoist = clamp(0.25f + 0.5f * Math.min(hi, 1.5f) / 1.5f + 0.5f * k.recentRain(), 0f, 1f);
+            float soilMoist = greenhouse ? 1f   // a greenhouse is watered by its gardener
+                    : clamp(0.25f + 0.5f * Math.min(hi, 1.5f) / 1.5f + 0.5f * k.recentRain(), 0f, 1f);
             w = 1f - crop.need * (1f - soilMoist) * (0.6f + 0.4f * stress);
         }
         if (crop == Crop.COCOA) w *= smooth(rh, 0.45f, 0.70f);
         w = Math.max(w, realistic ? 0.15f : 0.7f);
 
-        boolean heat = tAir >= crop.heat && sh != Shelter.GREENHOUSE;
+        boolean heat = tAir >= crop.heat && !greenhouse;
         float c = t * w * (heat ? (realistic ? 0.3f : 0.7f) : 1f);
         float m = realistic ? clamp(soilMul * (0.1f + 1.3f * c), 0.1f, 2.0f)
                 : clamp(soilMul * (0.6f + 0.6f * c), 0.5f, 1.5f);
-        if (frost) m = 0f;
+        if (pause) m = 0f;
+        else if (frost) m = Math.min(m, GENTLE_FROST_M);
 
         Verdict v;
-        if (frost) v = Verdict.FROST;
-        else if (sh != Shelter.GREENHOUSE && (tMean <= 5f || tAir <= 2f) && crop != Crop.SWEET_BERRY
+        if (damage) v = Verdict.HARD_FROST;
+        else if (pause) v = Verdict.FROST;
+        else if (frost) v = Verdict.FROST_SLOW;
+        else if (!greenhouse && (tMean <= 5f || tAir <= 2f) && crop != Crop.SWEET_BERRY
                 && tMean < crop.optLow) v = Verdict.FROST_RISK;
         else if (heat || (tMean > crop.optHigh && t < 0.6f)) v = Verdict.TOO_HOT;
         else if (tMean < crop.optLow && t < 0.6f) v = Verdict.TOO_COLD;
         else if (w < 0.75f) v = Verdict.TOO_DRY;
         else v = verdictOfM(m);
-        return new Result(m, v, frost, damage, c, t, w, heat);
+        return new Result(m, v, pause, damage, c, t, w, heat);
     }
 
     private static Verdict verdictOfM(float m) {
@@ -404,7 +445,7 @@ public final class FarmModel {
      * @param slope      the ground's slope (rise over run; NaN: unknown)
      * @param permafrost annual mean at the place at or below -2 degC
      * @param saline     a saline biome
-     * @param bonus      the bone-meal bonus (0..0.15)
+     * @param bonus      the bone-meal bonus (0..0.24)
      */
     public static float soilScore(float base, String province, float volcanic, Water water, float slope,
                                   boolean permafrost, boolean saline, float bonus) {

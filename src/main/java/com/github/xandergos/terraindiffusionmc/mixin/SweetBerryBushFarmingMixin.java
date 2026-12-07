@@ -22,13 +22,13 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(SweetBerryBushBlock.class)
 public abstract class SweetBerryBushFarmingMixin {
     /** Realistic: a hard frost may set the crop back a stage instead of letting it grow. */
-    @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true)
+    @Inject(method = "randomTick", at = @At("HEAD"), cancellable = true, require = 0)
     private void terrainDiffusion$frost(BlockState state, ServerLevel level, BlockPos pos, RandomSource random,
                                         CallbackInfo ci) {
         if (FarmGrowth.frostDamage(state, level, pos, random)) ci.cancel();
     }
 
-    @WrapOperation(method = "randomTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/RandomSource;nextInt(I)I"))
+    @WrapOperation(method = "randomTick", require = 0, at = @At(value = "INVOKE", target = "Lnet/minecraft/util/RandomSource;nextInt(I)I"))
     private int terrainDiffusion$growthRoll(RandomSource random, int bound, Operation<Integer> original,
                                             @Local(argsOnly = true) BlockState state,
                                             @Local(argsOnly = true) ServerLevel level,

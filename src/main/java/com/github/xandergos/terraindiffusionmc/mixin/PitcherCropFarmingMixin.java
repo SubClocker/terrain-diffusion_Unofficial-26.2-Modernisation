@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.At;
  */
 @Mixin(PitcherCropBlock.class)
 public abstract class PitcherCropFarmingMixin {
-    @WrapOperation(method = "randomTick", at = @At(value = "INVOKE", target = "Lnet/minecraft/util/RandomSource;nextInt(I)I"))
+    @WrapOperation(method = "randomTick", require = 0, at = @At(value = "INVOKE", target = "Lnet/minecraft/util/RandomSource;nextInt(I)I"))
     private int terrainDiffusion$growthRoll(RandomSource random, int bound, Operation<Integer> original,
                                             @Local(argsOnly = true) BlockState state,
                                             @Local(argsOnly = true) ServerLevel level,
