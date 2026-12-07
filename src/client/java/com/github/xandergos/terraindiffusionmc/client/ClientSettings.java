@@ -135,6 +135,10 @@ public final class ClientSettings {
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
+    /** How strongly a patched pack's colour follows the air temperature, percent (0 off to 100). */
+    private static int temperatureColour = 60;
+    /** Heat shimmer over hot ground far off, in a patched pack. */
+    private static boolean heatShimmer = true;
     /** How far clouds are drawn (km); 0: to the haze at the horizon. */
     private static int cloudDistanceKm = 0;
     private static boolean calendar = true;
@@ -164,6 +168,24 @@ public final class ClientSettings {
 
     public static void setCloudReplacePack(boolean on) {
         cloudReplacePack = on;
+        save();
+    }
+
+    public static int temperatureColour() {
+        return temperatureColour;
+    }
+
+    public static void setTemperatureColour(int percent) {
+        temperatureColour = clamp(percent, 0, 100);
+        save();
+    }
+
+    public static boolean heatShimmer() {
+        return heatShimmer;
+    }
+
+    public static void setHeatShimmer(boolean on) {
+        heatShimmer = on;
         save();
     }
 
@@ -439,6 +461,8 @@ public final class ClientSettings {
         cloudShadows = flag(props, "cloud_shadows");
         cloudReplacePack = flag(props, "cloud_replace_pack");
         cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
+        temperatureColour = number(props, "temperature_colour", 60, 0, 100);
+        heatShimmer = flag(props, "heat_shimmer");
         calendar = flag(props, "calendar");
         calendarPosition = parse(CalendarPosition.class, props.getProperty("calendar_position"), CalendarPosition.TOP_LEFT);
         try {
@@ -501,6 +525,8 @@ public final class ClientSettings {
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
         props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
+        props.setProperty("temperature_colour", Integer.toString(temperatureColour));
+        props.setProperty("heat_shimmer", Boolean.toString(heatShimmer));
         props.setProperty("calendar", Boolean.toString(calendar));
         props.setProperty("calendar_position", calendarPosition.name().toLowerCase(Locale.ROOT));
         Path p = file();
@@ -513,6 +539,7 @@ public final class ClientSettings {
                         + "hud_scale 50-200, hud_background 0-100, *_volume 0-200 (percent); "
                         + "map_fill: none|temperature|precipitation; map_opacity 10-100 (percent); "
                         + "cloud_quality: low|medium|high|ultra; cloud_distance_km 0 (to the horizon) or 10-300; "
+                        + "temperature_colour 0-100 (percent, 0 off); "
                         + "calendar_position: top_left|top_right");
             }
         } catch (IOException e) {

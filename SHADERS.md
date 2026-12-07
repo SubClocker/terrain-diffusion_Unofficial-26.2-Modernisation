@@ -43,6 +43,12 @@ are in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**:
 - *Replace Pack Clouds*: the weather draws every cloud, cumulus to cirrus, in place of the pack's
   own (on by default). Off: the pack keeps its own clouds, takes their cover from the weather, and
   the weather adds only storms, anvils and rain shafts.
+- *Temperature Colour*: how strongly the light follows the air temperature where you stand, 0-100 %
+  (60 % by default; 0 off). Cold air: bluer, paler, cooler shadows, clearer air; hot air: warmer,
+  bleached highlights, a little haze; mild air (about 8-24 °C) unchanged. Eased over about 25 s,
+  faded out indoors, in caves and underwater.
+- *Heat Shimmer*: in the patched Photon, a faint shimmer over hot ground far off on clear, dry days
+  around noon (on by default).
 - *Auto-Install Packs*: write the packs at start-up (on by default).
 - *Install / Update Now*: write them now.
 
@@ -86,6 +92,8 @@ Photon v1.4.
 | Photon's temperature, humidity and wind follow the weather | `include/weather/core.glsl` |
 | Plants and leaves sway with the wind speed plus gusts, in the terrain and the shadow pass alike | `include/vertex/displacement.glsl` |
 | Low clouds are drawn out to the edge of the drawn world | `include/sky/clouds/cumulus.glsl` |
+| The colour follows the temperature over the player; heat shimmer over hot ground | `program/c19_color_grading.fsh` |
+| Clearer air in deep cold, hazier in heat | `include/weather/fog.glsl` |
 | Cloud scale and sea level default to the world's | `settings.glsl` (both remain options in Photon's menu) |
 
 ## For shader pack authors
@@ -132,6 +140,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uCloudDriftXZ` | how far the clouds have drifted (blocks), to move cloud noise with them |
 | `vec2 uWindOffsetXZ` | how far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | flutter phase in cycles, quicker in more wind, wrapping every 1000 |
+| `vec4 uTempGrade` | x air °C over the player (eased over about 25 s), y grade strength 0..1 (0 off, indoors, underwater, without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 
 ### Functions
 
@@ -144,6 +153,8 @@ All positions are world block coordinates, all heights block y.
 | `td_sun_transmittance_fast(p, light_dir)` | a softer, much cheaper cloud shadow from the grid alone, for vertex shaders |
 | `td_ambient_dim(xz)`, `td_ambient_dim_here()` | how much the sky's light is dimmed under the clouds |
 | `td_wind_displacement(p, exposure, tall_top)` | sway of a plant or leaf vertex; call it with the same inputs in `gbuffers_terrain` and `shadow` |
+| `td_temperature_grade(rgb, lum_weights, daylight)` | the colour that follows the temperature, on linear colour before tone mapping (the standalone pack's `final` shows it) |
+| `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, far, view_res)` | a factor for the clear-air haze density (leave the fog of rain and snow alone); the heat shimmer's read offset in uv |
 
 The standalone pack (`gbuffers_terrain`, `shadow`, `dh_terrain`, `composite`, `composite1`) shows each
 of these in use. It raymarches the clouds at half resolution into `colortex1` (`composite`) and lays
