@@ -1,5 +1,15 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.weather.core.LocalWindKernel;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.levelgen.Heightmap;
+
 /**
  * The wind where a player stands: the regional flow of {@link WeatherModel} as the land around
  * bends, slows and speeds it, and how gusty it is there.
@@ -20,8 +30,85 @@ package com.github.xandergos.terraindiffusionmc.weather;
  * </ul>
  *
  * <p>Everything is measured in blocks around the player, out to 192 blocks.
+ *
+ * <p><b>Atmosphere contract (FINAL_ATMOSPHERE §3.2, §3.3, §8; WP1).</b> The open-air wind is now diagnosed by
+ * {@code core.AirModel} over the ring scan of {@code core.LocalWindKernel}, which this class feeds with the NATURAL
+ * ground ({@link NaturalHeights}: the terrain model's tile heightmap, else the live {@code MOTION_BLOCKING_NO_LEAVES}
+ * heightmap, flagged): no altitude factor, no 45 m/s clamp, one speed-up, shelter by natural horizons only. Walls, roofs
+ * and buildings are the sibling's; only the legacy payload keeps today's roof factor ({@link #roof}).
+ * {@link #compute} is today's formula, kept (deprecated) for one release.
  */
 public final class LocalWind {
+    /**
+     * The natural ground around a point for the ring scan (§3.3): the terrain model's cached tile heightmap (never starts
+     * generation), else the live {@code MOTION_BLOCKING_NO_LEAVES} heightmap of a loaded chunk (then {@link #natural()}
+     * is false), else unknown. Leaves over the ground count as canopy. Server thread (it reads loaded chunks).
+     */
+    public static final class NaturalHeights implements LocalWindKernel.Heights {
+        private final ServerLevel level;
+        private final int scale, seaY, shift;
+        private int tx0 = Integer.MIN_VALUE, tz0 = Integer.MIN_VALUE;
+        private LocalTerrainProvider.HeightmapData tile;
+        private boolean fallback;
+
+        public NaturalHeights(ServerLevel level) {
+            this.level = level;
+            this.scale = WorldScaleManager.getCurrentScale();
+            this.seaY = HeightConverter.seaLevel();
+            this.shift = Integer.numberOfTrailingZeros(TerrainDiffusionConfig.tileSize());
+        }
+
+        @Override
+        public float groundY(int x, int z) {
+            int x0 = (x >> shift) << shift, z0 = (z >> shift) << shift;
+            if (x0 != tx0 || z0 != tz0) {
+                tx0 = x0;
+                tz0 = z0;
+                tile = LocalTerrainProvider.peekTile(x, z);
+            }
+            LocalTerrainProvider.HeightmapData t = tile;
+            if (t != null) {
+                int r = Math.floorMod(z, t.height), c = Math.floorMod(x, t.width);
+                return Math.max(HeightConverter.convertToMinecraftHeight(t.heightmap[r][c], scale) + 1, seaY);
+            }
+            if (level.hasChunk(x >> 4, z >> 4)) {
+                fallback = true;
+                return Math.max(level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z), seaY);
+            }
+            return Float.NaN;
+        }
+
+        @Override
+        public boolean natural() {
+            return !fallback;
+        }
+
+        @Override
+        public float canopyTopY(int x, int z) {
+            if (!level.hasChunk(x >> 4, z >> 4)) return Float.NaN;
+            int withLeaves = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+            int without = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
+            return withLeaves > without + 1 ? withLeaves : Float.NaN;
+        }
+    }
+
+    /**
+     * What stands over an eye, from the live heightmap and the sky light (today's rule, for the legacy payload only):
+     * the first free block over the column, whether something is overhead, whether no sky light reaches the eye, and
+     * today's roof factor (sky/15)² that the legacy {@code weather} payload's wind carries.
+     */
+    public record Roof(boolean roofed, boolean enclosed, float surfaceY, float factor) {
+    }
+
+    public static Roof roof(ServerLevel level, double ex, double ey, double ez) {
+        int bx = (int) Math.floor(ex), bz = (int) Math.floor(ez), by = (int) Math.floor(ey);
+        float surface = level.hasChunk(bx >> 4, bz >> 4) ? level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz) : Float.NaN;
+        boolean roofed = !Float.isNaN(surface) && surface > ey;
+        int sky = roofed ? level.getBrightness(LightLayer.SKY, new BlockPos(bx, by, bz)) : 15;
+        float f = roofed ? (sky / 15f) * (sky / 15f) : 1f;
+        return new Roof(roofed, roofed && sky == 0, surface, f);
+    }
+
     /** What the wind needs to know of the surroundings, in blocks. */
     public interface Surroundings {
         /**
@@ -63,13 +150,17 @@ public final class LocalWind {
     }
 
     /**
-     * The wind at an eye position.
+     * The wind at an eye position: TODAY's formula (altitude factor, 45 m/s clamp, exposure × height factors over the
+     * live heightmap). Superseded by {@code AirModel} over {@link NaturalHeights} (§8); kept for one release.
+     *
+     * @deprecated use {@code WeatherService.air} / {@code local}, which diagnose the wind through {@code core.AirModel}
      *
      * @param regU      regional wind towards +x (m/s)
      * @param regV      regional wind towards +z (m/s)
      * @param day       phase of the day-night swing (1 warmest hour, -1 coldest)
      * @param altitudeM height of the eye above sea level (world metres, 0 at or below the sea)
      */
+    @Deprecated
     public static Result compute(Surroundings s, double ex, double ey, double ez, float regU, float regV,
                                  float rain, float thunder, float cloud, float day, float altitudeM) {
         // the horizon in each direction: the steepest rise of the tops seen from the eye

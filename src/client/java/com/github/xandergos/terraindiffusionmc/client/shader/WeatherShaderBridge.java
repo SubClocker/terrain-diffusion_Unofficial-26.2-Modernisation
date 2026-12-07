@@ -51,13 +51,14 @@ import java.nio.FloatBuffer;
  *   <tr><td>float uWeatherActive</td><td>1 when the world runs Terrain Diffusion's regional weather</td></tr>
  *   <tr><td>vec4 uWeatherHere</td><td>over the player: cloud (R), cloud tops (G), temperature degC, humidity 0..1</td></tr>
  *   <tr><td>vec2 uGroundWater</td><td>the ground around the player: x how wet its surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen); both dry after the rain, see {@link ClientWeather#groundWet}</td></tr>
- *   <tr><td>vec2 uCloudDriftXZ</td><td>how far the clouds have drifted (blocks), to move cloud noise with them</td></tr>
- *   <tr><td>vec2 uCloudDriftVel</td><td>how fast they drift now (blocks per second)</td></tr>
+ *   <tr><td>vec2 uCloudDriftXZ</td><td>how far the clouds have drifted (blocks), to move cloud noise with them: the low layer</td></tr>
+ *   <tr><td>vec2 uCloudDriftVel</td><td>how fast the low layer drifts now (blocks per second)</td></tr>
+ *   <tr><td>vec2 uCloudDriftMidXZ, uCloudDriftHighXZ</td><td>the same as uCloudDriftXZ for the middle and the high layer, each with its own wind</td></tr>
  *   <tr><td>vec2 uWindOffsetXZ</td><td>how far the air near the ground has moved (blocks), wrapping every 4608</td></tr>
  *   <tr><td>float uWindPhase</td><td>plant flutter phase in cycles, quicker in more wind, wrapping every 1000</td></tr>
  *   <tr><td>sampler2D uCloudLayersTex</td><td>RGBA32F, twice as wide: the cloud layers and the anvils, see {@link ClientWeatherGrid}</td></tr>
  *   <tr><td>sampler3D uCloudShapeTex, uCloudDetailTex</td><td>RGBA8, tiling: the noise the clouds are made of, see {@link CloudNoise}</td></tr>
- *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s): cirrus streaks and anvils follow it</td></tr>
+ *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w unused</td></tr>
  *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1</td></tr>
  * </table>
@@ -521,11 +522,31 @@ public final class WeatherShaderBridge {
                 (float) (ClientWeather.cloudZ(1f) - ClientWeather.cloudZ(0f)) * tps);
     }
 
-    /** Wind at the cloud tops (m/s): the way the weather systems move, which steer cirrus and anvils. */
+    /**
+     * Wind at the cloud tops (m/s), which steers cirrus and anvils: the high cloud layer's wind (FINAL_ATMOSPHERE §3.4,
+     * {@code ClientWeather.cloudWind(CLOUD_HIGH)}). Until the server has reported a column (an older server, the first
+     * second) the grid's drift, the way the weather moves, as before.
+     */
     public static Vector2f cloudUpperWind() {
+        float u = ClientWeather.cloudWind(ClientWeather.CLOUD_HIGH, 0), v = ClientWeather.cloudWind(ClientWeather.CLOUD_HIGH, 1);
+        if (u * u + v * v > 1e-4f) return new Vector2f(u, v);
         float mpb = metresPerBlock();
         float[] d = GRID.drift();
         return new Vector2f(d[0] * mpb * 20f, d[1] * mpb * 20f);
+    }
+
+    /** How far the middle cloud layer (Ac/As) has drifted with its own wind (blocks); see {@link #cloudDrift}. */
+    public static Vector2f cloudDriftMid() {
+        float pt = partialTick();
+        return new Vector2f((float) ClientWeather.cloudOffset(ClientWeather.CLOUD_MID, pt, 0),
+                (float) ClientWeather.cloudOffset(ClientWeather.CLOUD_MID, pt, 1));
+    }
+
+    /** How far the high cloud layer (Ci/Cs) has drifted with its own wind (blocks), 2-4x the low layer's speed. */
+    public static Vector2f cloudDriftHigh() {
+        float pt = partialTick();
+        return new Vector2f((float) ClientWeather.cloudOffset(ClientWeather.CLOUD_HIGH, pt, 0),
+                (float) ClientWeather.cloudOffset(ClientWeather.CLOUD_HIGH, pt, 1));
     }
 
     public static Vector4f cloudQuality() {

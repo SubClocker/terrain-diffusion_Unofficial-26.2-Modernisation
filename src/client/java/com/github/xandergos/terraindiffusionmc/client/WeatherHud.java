@@ -12,7 +12,7 @@ import java.util.Locale;
 
 /**
  * The weather display, left of the hotbar unless placed elsewhere in the settings: a thermometer with the air temperature, the wind (an
- * arrow, where it comes from, its speed and the strongest recent gust) and the humidity, where
+ * arrow, where it comes from, its mean speed and the expected peak gust) and the humidity, where
  * the player stands. Shown while the server reports regional weather (a Terrain Diffusion
  * overworld), unless switched off in the settings or the HUD is hidden (F1). Its place, size,
  * backdrop and parts (thermometer, humidity, gusts) are set in the settings.
@@ -40,6 +40,7 @@ public final class WeatherHud implements HudElement {
     /** The speed shown changes twice a second, not every frame. */
     private long shownAt;
     private float shownSpeed, shownGust;
+    private final float[] uvi = new float[3];
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, DeltaTracker delta) {
@@ -53,19 +54,22 @@ public final class WeatherHud implements HudElement {
         float partial = delta.getGameTimeDeltaPartialTick(false);
         Font font = mc.font;
 
-        float u = ClientWeather.gustU(partial), v = ClientWeather.gustV(partial);
+        // the open-air wind where the player stands (FINAL_ATMOSPHERE §3.2): its direction, the mean speed over the last
+        // 2 s and the expected peak gust mean·(1 + 2.5·I), never a single gust sample
+        ClientWeather.windAt(player.getX(), player.getEyeY(), player.getZ(), uvi);
+        float u = uvi[0], v = uvi[1];
         long now = System.currentTimeMillis();
         if (now - shownAt > 500) {
             shownAt = now;
-            shownSpeed = (float) Math.hypot(u, v);
-            shownGust = ClientWeather.peakGust();
+            shownSpeed = ClientWeather.hudWind();
+            shownGust = ClientWeather.hudGust();
         }
         ClientSettings.WindUnit unit = ClientSettings.windUnit();
         float tempC = ClientWeather.temperature();
         String temp = String.format(Locale.ROOT, "%.1f%s",
                 ClientSettings.temperatureUnit().convert(tempC), ClientSettings.temperatureUnit().label);
         String humidity = Math.round(ClientWeather.humidity() * 100) + "%";
-        boolean calm = ClientWeather.meanWindSpeed() < 0.3f && shownSpeed < 0.5f;
+        boolean calm = shownSpeed < 0.3f;
         String wind = calm ? "Calm" : compassFrom(u, v) + " " + unit.format(shownSpeed);
         String gusts = calm ? "" : "gusts " + unit.format(Math.max(shownGust, shownSpeed));
 

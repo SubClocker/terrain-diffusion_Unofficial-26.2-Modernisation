@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
+import com.github.xandergos.terraindiffusionmc.weather.WorldHooks;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.server.level.ServerLevel;
@@ -29,6 +30,12 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelWeatherMixin {
+    /** Under {@code weather.physics=physical}: snow layers follow the snow depth, ice the physics (§7.6). Dormant otherwise. */
+    @Inject(method = "tickPrecipitation", at = @At("HEAD"), cancellable = true)
+    private void terrainDiffusion$physicalPrecipitation(BlockPos pos, CallbackInfo ci) {
+        if (WorldHooks.tickPrecipitation((ServerLevel) (Object) this, pos)) ci.cancel();
+    }
+
     @Redirect(method = "tickPrecipitation", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;isRaining()Z"))
     private boolean terrainDiffusion$snowHere(ServerLevel self, BlockPos pos) {

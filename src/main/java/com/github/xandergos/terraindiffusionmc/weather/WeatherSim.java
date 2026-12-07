@@ -63,7 +63,7 @@ public final class WeatherSim {
     // the large-scale weather and the ground under each cell
     static final int F_TEQ = 0, F_HUM = 1, F_SYN = 2, F_FAIR = 3, F_RAIN = 4, F_THUN = 5, F_MID = 6, F_HIGH = 7,
             F_LENS = 8, F_AU = 9, F_AV = 10, F_WU = 11, F_WV = 12, F_HEAT = 13, F_ANOM = 14, F_DIUR = 15,
-            F_FORM = 16, F_LIFT = 17, F_RIDGE = 18, F_SEAS = 19, F_SSEA = 20, NF = 21;
+            F_FORM = 16, F_LIFT = 17, F_RIDGE = 18, F_SEAS = 19, F_SSEA = 20, F_PU = 21, F_PV = 22, NF = 23;
 
     /** What the sim knows of the ground: NaN where it is not known yet. */
     public interface Ground {
@@ -112,6 +112,156 @@ public final class WeatherSim {
     private volatile boolean ready;
     /** Day of the year of the last step (NaN before the first). */
     private double lastDoy = Double.NaN;
+    /** What readers see: the state after the last finished step, never touched again (null before the first). */
+    private volatile Snapshot snapshot;
+
+    /**
+     * The sim's weather after one finished step, immutable: readers on any thread ({@link #sample}, {@link #probe},
+     * {@link LegacyRegionalView}) see one step whole while the worker computes the next.
+     */
+    public static final class Snapshot {
+        /** One tile's carried state and the forcing rows the readers use, copied at publication (wind without push). */
+        private record View(float[][] state, float[] tclim, float[] land, float[] teq, float[] anom, float[] diur,
+                            float[] wu, float[] wv, float[] lens, float[] surf) {}
+
+        private final Map<Long, View> views;
+        /** Game second of the step this holds. */
+        public final double time;
+        /** Steps finished before this one was published (1 for the first). */
+        public final long step;
+
+        private Snapshot(Map<Long, View> views, double time, long step) {
+            this.views = views;
+            this.time = time;
+            this.step = step;
+        }
+
+        private View view(int ci, int cj) {
+            return views.get(key(Math.floorDiv(ci, TS), Math.floorDiv(cj, TS)));
+        }
+
+        /** Tiles held (for tests and the debug screen). */
+        public int tileCount() {
+            return views.size();
+        }
+
+        /** Whether the cells around world metres (x, z) are held (where {@link #sample} answers). */
+        public boolean covers(double x, double z) {
+            double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
+            int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
+            return view(gi, gj) != null && view(gi + 1, gj) != null && view(gi, gj + 1) != null
+                    && view(gi + 1, gj + 1) != null;
+        }
+
+        /** Depth (m) of the boundary layer at world metres (x, z), bilinear over the cells held; NaN where none is. */
+        public float blDepth(double x, double z) {
+            double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
+            int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
+            float fx = (float) (u - gi), fz = (float) (v - gj);
+            float acc = 0f, wsum = 0f;
+            for (int b = 0; b <= 1; b++) {
+                for (int a = 0; a <= 1; a++) {
+                    View t = view(gi + a, gj + b);
+                    if (t == null) continue;
+                    float w = (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fz : fz);
+                    if (w <= 0f) continue;
+                    acc += w * t.state[H][Math.floorMod(gj + b, TS) * TS + Math.floorMod(gi + a, TS)];
+                    wsum += w;
+                }
+            }
+            return wsum < 0.5f ? Float.NaN : acc / wsum;
+        }
+
+        /** See {@link WeatherSim#probe}. */
+        public float[] probe(double x, double z) {
+            int gi = (int) Math.floor(x / CELL_M), gj = (int) Math.floor(z / CELL_M);
+            View t = view(gi, gj);
+            if (t == null) return null;
+            int k = Math.floorMod(gj, TS) * TS + Math.floorMod(gi, TS);
+            float[] out = new float[NS + 4];
+            for (int n = 0; n < NS; n++) out[n] = t.state[n][k];
+            out[NS] = t.surf[k];
+            out[NS + 1] = t.land[k];
+            out[NS + 2] = (float) Math.hypot(t.wu[k], t.wv[k]);
+            out[NS + 3] = dewPoint(t.state[Q][k]);
+            return out;
+        }
+
+        /** See {@link WeatherSim#sample}. */
+        public WeatherModel.Sample sample(double x, double z) {
+            double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
+            int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
+            float fx = (float) (u - gi), fz = (float) (v - gj);
+            float[] acc = new float[NS + 6];
+            float wsum = 0f;
+            for (int b = 0; b <= 1; b++) {
+                for (int a = 0; a <= 1; a++) {
+                    int ci = gi + a, cj = gj + b;
+                    View t = view(ci, cj);
+                    if (t == null) continue;
+                    float[][] st = t.state;
+                    float w = (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fz : fz);
+                    if (w <= 0f) continue;
+                    int k = Math.floorMod(cj, TS) * TS + Math.floorMod(ci, TS);
+                    for (int n = 0; n < NS; n++) acc[n] += w * st[n][k];
+                    acc[NS] += w * t.tclim[k];
+                    acc[NS + 1] += w * t.diur[k];
+                    acc[NS + 2] += w * t.wu[k];
+                    acc[NS + 3] += w * t.wv[k];
+                    acc[NS + 4] += w * t.lens[k];
+                    wsum += w;
+                }
+            }
+            if (wsum < 0.5f) return null;
+            for (int n = 0; n < acc.length; n++) acc[n] /= wsum;
+            float rain = sat01(acc[R]);
+            float thunder = sat01(acc[S]) * sat01(rain * 3f);
+            float cloud = sat01(Math.max(acc[C], rain));
+            // the carried air is the air mass: it changes over hours of play (spells, air off the sea, cold air
+            // pouring out), far slower than a game day, so it holds the day's mean, hardly any of the day-night
+            // swing, and hardly any of the cooling of a shower passing over. Both come from here and now: the
+            // swing from the large-scale weather's sun and cloud, the cooling from the rain falling here.
+            float diurnal = acc[NS + 1];
+            float anomaly = acc[AT] - acc[NS] + diurnal - RAIN_COOLING * rain;
+            float humidity = Math.max(0.12f, Math.min(0.97f, acc[Q] / qs(acc[AT])));
+            // storms' outflow: gusts out ahead of the rain (once: the forcing's wind is stored without the model's)
+            float push = 3f * rain + 4f * thunder;
+            float wu = acc[NS + 2], wv = acc[NS + 3];
+            float ws = (float) Math.hypot(wu, wv);
+            if (ws > 1e-3f) {
+                wu += push * wu / ws;
+                wv += push * wv / ws;
+            }
+            return new WeatherModel.Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, sat01(acc[FORM]),
+                    sat01(acc[M]), sat01(acc[I]), sat01(acc[NS + 4]), sat01(acc[STREETS]), sat01(acc[OPEN]),
+                    sat01(acc[WAVES]));
+        }
+    }
+
+    /** The state readers see (null before the first step finishes). */
+    public Snapshot snapshot() {
+        return snapshot;
+    }
+
+    /** Copies what readers need of every held tile with a state (worker thread, end of a step). */
+    private void publish(double t) {
+        Map<Long, Snapshot.View> views = new java.util.HashMap<>(tiles.size() * 2);
+        for (Map.Entry<Long, Tile> e : tiles.entrySet()) {
+            Tile tile = e.getValue();
+            float[][] st = tile.state;   // replaced whole by each step, never written in place
+            if (st == null) continue;
+            float[][] f = tile.force;
+            float[] wu = new float[TS * TS], wv = new float[TS * TS], surf = new float[TS * TS];
+            for (int k = 0; k < TS * TS; k++) {
+                wu[k] = f[F_WU][k] - f[F_PU][k];
+                wv[k] = f[F_WV][k] - f[F_PV][k];
+                surf[k] = surfaceTemp(tile, f, k);
+            }
+            views.put(e.getKey(), new Snapshot.View(st, tile.tclim.clone(), tile.land.clone(), f[F_TEQ].clone(),
+                    f[F_ANOM].clone(), f[F_DIUR].clone(), wu, wv, f[F_LENS].clone(), surf));
+        }
+        snapshot = new Snapshot(java.util.Collections.unmodifiableMap(views), t, steps);
+    }
 
     public WeatherSim(WeatherModel model, Ground ground) {
         this.model = model;
@@ -166,6 +316,7 @@ public final class WeatherSim {
             for (int k = 0; k < 60; k++) advance(80.0);
         }
         advance(dt);
+        publish(t);
         ready = true;
     }
 
@@ -313,6 +464,11 @@ public final class WeatherSim {
         f[F_AV][k] = (float) (steer[1] + 0.35 * (fc.advV() - steer[1]));
         f[F_WU][k] = s.windU();
         f[F_WV][k] = s.windV();
+        // the model's squall push in that wind: readers take it out, sample() adds the sim's own once
+        float modelPush = 3f * s.rain() + 4f * s.thunder();
+        double ss = Math.hypot(steer[0], steer[1]);
+        f[F_PU][k] = (float) (modelPush * steer[0] / Math.max(1e-6, ss));
+        f[F_PV][k] = (float) (modelPush * steer[1] / Math.max(1e-6, ss));
         f[F_HEAT][k] = fc.heating();
         f[F_ANOM][k] = s.tempAnomaly();
         f[F_DIUR][k] = s.diurnal();
@@ -604,17 +760,8 @@ public final class WeatherSim {
      * null where no tile is held.
      */
     public float[] probe(double x, double z) {
-        int gi = (int) Math.floor(x / CELL_M), gj = (int) Math.floor(z / CELL_M);
-        Tile t = tiles.get(key(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS)));
-        if (t == null || t.state == null) return null;
-        int k = Math.floorMod(gj, TS) * TS + Math.floorMod(gi, TS);
-        float[] out = new float[NS + 4];
-        for (int n = 0; n < NS; n++) out[n] = t.state[n][k];
-        out[NS] = surfaceTemp(t, t.force, k);
-        out[NS + 1] = t.land[k];
-        out[NS + 2] = (float) Math.hypot(t.force[F_WU][k], t.force[F_WV][k]);
-        out[NS + 3] = dewPoint(t.state[Q][k]);
-        return out;
+        Snapshot sn = snapshot;
+        return sn == null ? null : sn.probe(x, z);
     }
 
     // ------------------------------------------------------------------
@@ -626,52 +773,7 @@ public final class WeatherSim {
      * no tiles (or has not stepped yet).
      */
     public WeatherModel.Sample sample(double x, double z) {
-        if (!ready) return null;
-        double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
-        int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
-        float fx = (float) (u - gi), fz = (float) (v - gj);
-        float[] acc = new float[NS + 6];
-        float wsum = 0f;
-        for (int b = 0; b <= 1; b++) {
-            for (int a = 0; a <= 1; a++) {
-                int ci = gi + a, cj = gj + b;
-                Tile t = tiles.get(key(Math.floorDiv(ci, TS), Math.floorDiv(cj, TS)));
-                float[][] st = t == null ? null : t.state;
-                if (st == null) continue;
-                float w = (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fz : fz);
-                if (w <= 0f) continue;
-                int k = Math.floorMod(cj, TS) * TS + Math.floorMod(ci, TS);
-                for (int n = 0; n < NS; n++) acc[n] += w * st[n][k];
-                acc[NS] += w * t.tclim[k];
-                acc[NS + 1] += w * t.force[F_DIUR][k];
-                acc[NS + 2] += w * t.force[F_WU][k];
-                acc[NS + 3] += w * t.force[F_WV][k];
-                acc[NS + 4] += w * t.force[F_LENS][k];
-                wsum += w;
-            }
-        }
-        if (wsum < 0.5f) return null;
-        for (int n = 0; n < acc.length; n++) acc[n] /= wsum;
-        float rain = sat01(acc[R]);
-        float thunder = sat01(acc[S]) * sat01(rain * 3f);
-        float cloud = sat01(Math.max(acc[C], rain));
-        // the carried air is the air mass: it changes over hours of play (spells, air off the sea, cold air
-        // pouring out), far slower than a game day, so it holds the day's mean, hardly any of the day-night
-        // swing, and hardly any of the cooling of a shower passing over. Both come from here and now: the
-        // swing from the large-scale weather's sun and cloud, the cooling from the rain falling here.
-        float diurnal = acc[NS + 1];
-        float anomaly = acc[AT] - acc[NS] + diurnal - RAIN_COOLING * rain;
-        float humidity = Math.max(0.12f, Math.min(0.97f, acc[Q] / qs(acc[AT])));
-        // storms' outflow: gusts out ahead of the rain
-        float push = 3f * rain + 4f * thunder;
-        float wu = acc[NS + 2], wv = acc[NS + 3];
-        float ws = (float) Math.hypot(wu, wv);
-        if (ws > 1e-3f) {
-            wu += push * wu / ws;
-            wv += push * wv / ws;
-        }
-        return new WeatherModel.Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, sat01(acc[FORM]),
-                sat01(acc[M]), sat01(acc[I]), sat01(acc[NS + 4]), sat01(acc[STREETS]), sat01(acc[OPEN]),
-                sat01(acc[WAVES]));
+        Snapshot sn = snapshot;
+        return sn == null ? null : sn.sample(x, z);
     }
 }
