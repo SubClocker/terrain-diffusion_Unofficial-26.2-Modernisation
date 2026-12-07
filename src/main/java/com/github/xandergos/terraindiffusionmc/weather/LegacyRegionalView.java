@@ -144,7 +144,7 @@ public final class LegacyRegionalView implements RegionalView {
         out.v250 = (float) (out.v500 + d.v250 - d.v500);
         out.uBl = out.u850;
         out.vBl = out.v850;
-        float z0 = sea ? 0.0002f : 0.1f;
+        float z0 = sea ? 0.0002f : 0.03f;   // open land (grass); rough ground is the micro field's (G1: grass 1.4-1.5)
         out.z0M = z0;
         out.ustar = (float) (0.4 * Math.hypot(u10, v10) / Math.log(10.0 / z0));
 

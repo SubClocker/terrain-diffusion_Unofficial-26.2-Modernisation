@@ -5,5 +5,6 @@ public final class PointTerrain {
     public double groundY, groundAslM;                // natural ground at the point (block y; metres a.s.l.)
     public float aboveGroundM, ringSpeedUpDS, ringShelter = 1f, upwindHorizonDeg;
     public float channelAxisX, channelAxisZ, channelWeight, tpiBlockM, canopyTopY = Float.NaN;
+    public float hillM;                               // height of the hill along the wind that the speed-up is made from (m)
     public final float[] horizonDeg = new float[8];
 }

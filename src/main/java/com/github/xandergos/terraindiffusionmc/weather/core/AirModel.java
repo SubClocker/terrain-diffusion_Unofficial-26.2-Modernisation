@@ -11,16 +11,20 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p><b>Wind</b> (§3.2, the summit fix of §8). The reference wind is the cell's boundary-layer wind (log law from V10 up
  * to the BL-top wind) below the BL lid and the free-air profile V_F(z) of {@link FreeAir#wind} above it, blended over
- * ±200 m around the lid. Above the lid the 10 m wind is {@code V_F·f_rough} (f_rough 0.8 at 10 m, 1 from 100 m up). On
- * that, ONE terrain speed-up {@code 1 + ΔS ≤ 1.8} (Jackson-Hunt from the block rings plus the fine cells, ΔS_max 0.8, 0.3
- * for crests more than 3 km above the regional mean, nothing when the flow is blocked, Fr &lt; 0.3), and the shelter of the
+ * ±200 m around the lid; on stable nights a point below its surroundings (a canyon or valley floor) stays in the
+ * decoupled air of its cold pool whatever its height. Above the lid the 10 m wind is {@code V_F·f_rough} (f_rough 0.8 at
+ * 10 m, 1 from 100 m up). On that, ONE terrain speed-up {@code 1 + ΔS ≤ 1.8} (Jackson-Hunt from the block rings plus the
+ * fine cells, ΔS_max 0.8, 0.3 for crests more than 3 km above the regional mean, ~1 km above the BL lid, or of hills
+ * over ~1.5 km standing above the lid, nothing when the flow over the hill is blocked, Fr = U/(N·H_hill) &lt; 0.3, in
+ * stratified air), and the shelter of the
  * natural horizons (floor 0.2 of the reference wind), with the along-axis part kept in valleys and canyons (channelling;
  * 0.45 at most on the floor of a slot canyon). There is no altitude factor and no 45 m/s clamp; the only cap is a counted
  * safety cap of 80 m/s. Micro-climate winds and convective outflow are added as vectors, once.
  *
  * <p><b>Gust intensity</b> I (pinned convention): {@code 1/ln(z/z0)} (×1.3 convective, ×0.6 stable nights, ÷(1 + ΔS)
- * over crests) in the BL, {@code 0.06 + 0.4·ΔS} above the lid, plus terrain (enclosure 0.10, lee 0.15), nearby cells
- * 0.12, gust fronts 0.25 and heavy precipitation 0.08; softly limited to [0.04, 0.45]. Expected peak = |V|·(1 + 2.5·I).
+ * over crests) in the BL, {@code 0.06 + 0.4·min(ΔS, 0.3)} above the lid (exposed crests 0.12-0.18), plus terrain
+ * (enclosure 0.10, lee 0.15), nearby cells 0.12, gust fronts 0.25 and heavy precipitation 0.08; softly limited to
+ * [0.04, 0.45]. Expected peak = |V|·(1 + 2.5·I).
  *
  * <p><b>Temperature</b> (§4.3). Inside the BL: the cell's T2 carried to the point's natural ground along a 6.5 K/km
  * surface lapse plus the night inversion; when the ground sticks out of the BL: the free air T(θ850, Γθ) at the ground
@@ -34,6 +38,8 @@ public final class AirModel {
     public static final double F_ROUGH = 0.8;
     /** Largest ΔS, below and above 3 km over the regional mean terrain; largest total crest factor 1 + ΔS. */
     public static final double DS_MAX_LOW = 0.8, DS_MAX_HIGH = 0.3, CREST_FACTOR_MAX = 1.8;
+    /** How much of the free-air coupling a full cold pool takes away on a stable night. */
+    public static final double POOL_DECOUPLING = 1.0;
     /** Shelter floor relative to the reference wind; the logged safety cap. */
     public static final double SHELTER_FLOOR = 0.2, SAFETY_CAP_MS = 80.0;
     /** Blend of BL and free air: ±200 m around the BL lid. */
@@ -166,20 +172,30 @@ public final class AirModel {
         double fu = s.uv[0], fv = s.uv[1];
         double fRough = F_ROUGH + (1 - F_ROUGH) * clamp01(Math.log(zw / LocalWindKernel.Z_WIND_M) / Math.log(10.0));
         double wFree = smoothstep(zbl - BL_BLEND_M, zbl + BL_BLEND_M, zp);
+        // cold pools: on stable nights a point below its surroundings (a canyon or valley floor, a hollow) keeps the
+        // decoupled air of its own hollow, whatever its height above the cell's mean ground and lid (§3.2 item 3, §6.2)
+        wFree *= 1 - POOL_DECOUPLING * coldPool(r, t, m, micro);
         double refU = bu + wFree * (fu - bu), refV = bv + wFree * (fv - bv);
         double baseU = bu + wFree * (fu * fRough - bu), baseV = bv + wFree * (fv * fRough - bv);
         double baseSpeed = Math.hypot(baseU, baseV);
 
-        // one terrain speed-up (Jackson-Hunt), limited for high isolated crests and blocked flow
-        // isolated high crests: more than 3 km above the regional mean, or standing well above the BL lid in the
-        // stratified free air (1.5-2 km), keep ΔS ≤ 0.3 (§3.2 item 4; exposed crests I 0.12-0.18)
-        double crest = zg - r.groundM;
-        double high = Math.max(smoothstep(2500, 3500, crest), smoothstep(500, 2000, zg - zbl));
+        // one terrain speed-up (Jackson-Hunt), limited for high isolated crests and blocked flow. Isolated high crests
+        // keep ΔS ≤ 0.3 (§3.2 item 4): more than 3 km above the regional mean, or, also where the cell's mean ground is
+        // itself high (a massif), standing above the BL lid in the stratified free air (from 250 m, fully from 1.25 km),
+        // or a big hill (0.5-1.5 km along the wind) standing above the lid
+        double crest = zg - r.groundM, aboveLid = zg - zbl;
+        double bigHill = t.valid ? smoothstep(500, 1500, t.hillM) : 0;
+        double high = Math.max(smoothstep(2500, 3500, crest),
+                Math.max(smoothstep(250, 1250, aboveLid), bigHill * smoothstep(0, 500, aboveLid)));
         double dsMax = DS_MAX_LOW - (DS_MAX_LOW - DS_MAX_HIGH) * high;
         double ds = Math.max(0, (t.valid ? t.ringSpeedUpDS : 0) + (micro ? m.speedUpDS : 0));
-        double hill = Math.max(10, Math.max(t.valid ? t.tpiBlockM : 0, micro ? m.tpiM : 0));
+        // the Froude number of the hill the speed-up is made from (its height along the wind), not the ring-mean TPI
+        double hill = Math.max(10, Math.max(t.valid ? Math.max(t.hillM, t.tpiBlockM) : 0, micro ? m.tpiM : 0));
         double froude = baseSpeed / (bruntVaisala(r) * hill);
-        ds = Math.min(Math.min(dsMax, CREST_FACTOR_MAX - 1), ds) * clamp01((froude - 0.3) / 0.7);
+        // (blocking needs stratified air: a hill inside a convective BL by day is not blocked)
+        double flowOver = clamp01((froude - 0.3) / 0.7);
+        double mixed = smoothstep(20, 80, r.sensibleWm2) * (1 - wFree);
+        ds = Math.min(Math.min(dsMax, CREST_FACTOR_MAX - 1), ds) * (flowOver + (1 - flowOver) * mixed);
 
         // shelter by the natural horizons; channelling along valleys and canyons
         double sUp = t.valid ? t.ringShelter : 1;
@@ -243,7 +259,7 @@ public final class AirModel {
         if (r.sensibleWm2 > 0) stab = 1 + 0.3 * smoothstep(20, 80, r.sensibleWm2);
         else if (r.surfaceInversionK > 0) stab = 1 - 0.4 * smoothstep(0, 2, r.surfaceInversionK);
         double iBl = stab / Math.log(Math.max(1.5, zw / z0)) / (1 + ds);
-        double iTop = 0.06 + 0.4 * ds;
+        double iTop = 0.06 + 0.4 * Math.min(ds, DS_MAX_HIGH);   // exposed crests 0.12-0.18 (§3.2 item 7)
         double enclosure = hz == null ? 0 : clamp01(meanPositive(hz) / 30.0);
         double lee = clamp01((0.6 - sEff) / 0.35);
         double iRaw = iBl + wFree * (iTop - iBl) + 0.10 * enclosure + 0.15 * lee + 0.12 * cellsNear + 0.25 * front
@@ -260,6 +276,16 @@ public final class AirModel {
         FreeAir.wind(r.u850, r.v850, r.u500, r.v500, r.u250, r.v250, zJet(r), Math.max(base, r.groundM) + 300, s.uv);
         out.lowCloudU = s.uv[0];
         out.lowCloudV = s.uv[1];
+    }
+
+    /**
+     * How much the point sits in a cold pool now, 0..1: its depth below the surrounding ground (block TPI, else the fine
+     * cells' TPI; 0 from level ground, fully 40 m below) times how stable the night is (surface inversion 0 to 2 K).
+     */
+    static double coldPool(RegionalSample r, PointTerrain t, MicroSample m, boolean micro) {
+        if (!(r.surfaceInversionK > 0)) return 0;
+        double tpi = t.valid ? t.tpiBlockM : micro ? m.tpiM : 0;
+        return smoothstep(0, 40, -tpi) * smoothstep(0, 2, r.surfaceInversionK);
     }
 
     /** I limited to [0.04, 0.45]: linear up to 0.35, then a soft approach to 0.45. */
