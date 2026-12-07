@@ -78,8 +78,11 @@ public abstract class BiomeMixin {
         if (!TDBiomeMembership.contains(self)) return;
         if (server && WeatherService.physicalWorld()) {
             float t = WeatherService.mcTemperature(pos);
-            if (!Float.isNaN(t)) cir.setReturnValue(t);
-            return;
+            if (!Float.isNaN(t)) {
+                cir.setReturnValue(t);
+                return;
+            }
+            // not known there (an unloaded chunk): the seasons' rule below, not vanilla's climate value
         }
         if (!server) {
             // NaN unless a physical regional view (source <= 2) feeds the client: legacy falls through to the seasons.

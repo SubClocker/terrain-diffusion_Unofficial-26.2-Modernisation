@@ -110,6 +110,7 @@ public final class WorldCalendar {
         long offset = Season.offsetForDate(clock, before, Season.monthStartDoy(month) + dayOfMonth - 1);
         state.setCalendarOffsetDays(offset);
         apply(offset);
+        com.github.xandergos.terraindiffusionmc.weather.WeatherService.calendarChanged();
         sendToAll(server);
         LOGGER.info("Terrain Diffusion: calendar set to {} (offset {} days)", Season.format(Season.dayIndex(clock)), offset);
         return offset - before;

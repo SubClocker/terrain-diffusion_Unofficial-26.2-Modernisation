@@ -202,14 +202,14 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `weather.regional` | `true` | Regional weather in Terrain Diffusion worlds. `false`: vanilla's single world-wide weather (no weather display, no shader weather, no map layers). |
 | `worldgen.ground_decorations` | `true` | Ground decorations (pebbles, rocks, boulders, sticks, pinecones, shells, driftwood, bones) in new chunks of worlds created with this version or later; `false` stops placing them in chunks generated from now on. See [[Ground Decorations]]. |
 
-Keys read by the code but **not** in the file, for weather work still in development. On this branch they have **no effect**:
+Keys read by the code but **not** in the file, for weather work still in development. On this branch they have **no effect**, except `weather.sim.radiusKm` and `weather.micro`:
 
 | Key | Default |
 |---|---|
 | `weather.physics` | `legacy` |
 | `weather.micro` | `off` (`diagnostic`: experimental micro-climate in the new open-air weather; see [[Weather and Climate]]) |
 | `weather.fine` | `off` |
-| `weather.sim.radiusKm` | `300` |
+| `weather.sim.radiusKm` | `300` (the one with an effect: how far the coarse weather pages sent to the client reach, 50..600 km) |
 | `weather.calibration` | `offline` |
 | `weather.debug.perf` | `false` |
 

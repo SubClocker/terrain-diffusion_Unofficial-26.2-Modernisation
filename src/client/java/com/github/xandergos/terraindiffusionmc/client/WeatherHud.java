@@ -68,7 +68,8 @@ public final class WeatherHud implements HudElement {
             // under a roof or between walls: the wind out of doors stays the headline, what reaches the player below it
             float shelter = ClientWeather.shelterFactor();
             shownFelt = shownSpeed * shelter;
-            shownSheltered = shownSpeed >= 0.3f && shelter < (shownSheltered ? 0.7f : 0.6f);
+            // under a tree's canopy the player is still outdoors: the leaves calm the wind, but it is not "outside"
+            shownSheltered = shownSpeed >= 0.3f && shelter < (shownSheltered ? 0.7f : 0.6f) && !underCanopy(player);
         }
         ClientSettings.WindUnit unit = ClientSettings.windUnit();
         float tempC = ClientWeather.temperature();
@@ -251,5 +252,19 @@ public final class WeatherHud implements HudElement {
 
     private static int argb(float[] c) {
         return 0xFF000000 | ((int) c[1] << 16) | ((int) c[2] << 8) | (int) c[3];
+    }
+
+    /** Whether the first block overhead that stops motion (within 32 blocks of the eye) is leaves. */
+    private static boolean underCanopy(LocalPlayer player) {
+        net.minecraft.world.level.Level level = player.level();
+        net.minecraft.core.BlockPos.MutableBlockPos p = new net.minecraft.core.BlockPos.MutableBlockPos();
+        int x = player.getBlockX(), z = player.getBlockZ(), y0 = (int) Math.floor(player.getEyeY()) + 1;
+        int top = Math.min(level.getMaxY(), y0 + 32);
+        for (int y = y0; y <= top; y++) {
+            net.minecraft.world.level.block.state.BlockState b = level.getBlockState(p.set(x, y, z));
+            if (b.is(net.minecraft.tags.BlockTags.LEAVES)) return true;
+            if (b.blocksMotion()) return false;
+        }
+        return false;
     }
 }

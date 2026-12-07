@@ -183,6 +183,8 @@ public final class WorldHooks {
         int next = direct ? target : SnowIce.nextLayers(current, target, snowing(o), o.tempC);
         if (next == current) return changed;
         if (next > current) {
+            // no snow settles or grows on steep ground (as ServerLevelSnowSlopeMixin under the legacy weather)
+            if (com.github.xandergos.terraindiffusionmc.worldgen.SnowSlope.tooSteepInWorld(level, snowPos)) return changed;
             if (current == 0) {
                 if (!t.isAir() || !Blocks.SNOW.defaultBlockState().canSurvive(level, snowPos)) return changed;
             }

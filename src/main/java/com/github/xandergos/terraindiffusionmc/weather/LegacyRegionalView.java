@@ -198,10 +198,12 @@ public final class LegacyRegionalView implements RegionalView {
         out.recentRainMm = 0f;
         out.lakeIceM = 0f;
         out.lakeSurfaceC = Float.NaN;
-        out.sstC = sea ? tc : Float.NaN;
+        // the seasons as the weather has them (WeatherModel.forcing, WeatherSim's sea surface)
+        float ac = Seasons.climateAmplitude(climate.temperatureStd(xM, zM), tc, p, elev);
+        out.sstC = sea ? tc + Seasons.seaOffset(doy, tc) : Float.NaN;
         out.tClimC = tc;
-        out.amplitudeK = 0f;
-        out.coldestDoy = 25f;
+        out.amplitudeK = Math.min(30f, ac * Seasons.scale());
+        out.coldestDoy = Seasons.coldestDoy(ac);
         out.maritime = sea ? 1f : 0.5f;
         out.phiEffDeg = WeatherRuntime.climate().cell(xM, zM).phiEffDeg();
         out.pAnnualMm = p;

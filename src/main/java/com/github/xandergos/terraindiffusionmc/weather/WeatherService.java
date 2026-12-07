@@ -516,28 +516,46 @@ public final class WeatherService {
         WeatherModel.Sample s = at(level, x, z);
         double mpb = RES / WorldScaleManager.getCurrentScale();
         int seaY = HeightConverter.seaLevel();
-        float altitude = (float) (Math.max(0, eyeY - seaY) * mpb);
-        float eyeAltitude = altitude;
-        AirOut open = new AirOut();
-        diagnose(level, x, eyeY, z, s, true, open);
+        float eyeAltitude = (float) (Math.max(0, eyeY - seaY) * mpb);
+        float openU, openV, gustiness;
+        if (isActive() && !wrongThread()) {
+            // the same open-air diagnosis as the weather2 report of this second (AirCache): one ring scan per player
+            Air a = airDetail(level, x, eyeY, z).air();
+            openU = a.windU();
+            openV = a.windV();
+            gustiness = a.gustiness();
+        } else {
+            AirOut open = new AirOut();
+            diagnose(level, x, eyeY, z, s, true, open);
+            openU = open.windU;
+            openV = open.windV;
+            gustiness = open.gustiness;
+        }
         LocalWind.Roof roof = LocalWind.roof(level, x, eyeY, z);
-        LocalWind.Result w = new LocalWind.Result(open.windU * roof.factor(), open.windV * roof.factor(), open.gustiness,
+        LocalWind.Result w = new LocalWind.Result(openU * roof.factor(), openV * roof.factor(), gustiness,
                 roof.roofed(), roof.enclosed(), roof.surfaceY());
+        float[] th = legacyThermo(level, x, eyeY, z, s, roof);
+        return new Local(s, w, th[0], th[1], eyeAltitude);
+    }
 
+    /**
+     * Today's (legacy, source 3) air temperature and humidity at eye (x, eyeY, z): {@code {now, rh, dailyMean, climate}}.
+     * The climate at the eye's altitude by the lapse rate of the place (steeper in dry air), the day's spell, the diurnal
+     * swing and the rain's evaporative cooling; deep under rock the mean of the surface above (30% of the spells, 10% of
+     * the season). {@code roof} null: open air (not roofed, not underground).
+     */
+    private static float[] legacyThermo(ServerLevel level, double x, double eyeY, double z, WeatherModel.Sample s,
+                                        LocalWind.Roof roof) {
+        double mpb = RES / WorldScaleManager.getCurrentScale();
+        int seaY = HeightConverter.seaLevel();
+        float altitude = (float) (Math.max(0, eyeY - seaY) * mpb);
+        boolean roofed = roof != null && roof.roofed();
         // deep under rock the air keeps the mean temperature of the surface above, day and night
-        boolean underground = w.enclosed() && !Float.isNaN(w.surfaceY()) && w.surfaceY() > eyeY + 4;
-        if (underground) altitude = (float) (Math.max(0, w.surfaceY() - seaY) * mpb);
-
-        float precip = CLIMATE.precipitation(x * mpb, z * mpb);
-        float temp = CLIMATE.temperature(x * mpb, z * mpb);
-        float elev = CLIMATE.elevation(x * mpb, z * mpb);
-        if (Float.isNaN(precip)) precip = 700f;
-        if (Float.isNaN(temp)) temp = 10f;
-        if (Float.isNaN(elev)) elev = altitude;
+        boolean underground = roof != null && roof.enclosed() && !Float.isNaN(roof.surfaceY()) && roof.surfaceY() > eyeY + 4;
+        if (underground) altitude = (float) (Math.max(0, roof.surfaceY() - seaY) * mpb);
         // the climate is given at the mean ground of its 8 km cell: the lapse rate (as the terrain
         // model's, steeper in dry air) carries it to the eye
-        float lapse = Math.max(-9.8f, Math.min(-4f, -6.5f + 0.0015f * precip)) / 1000f;
-        float base = temp + lapse * (altitude - elev);
+        float base = legacyClimateTemperature(x, z, altitude, mpb);
         float spell = s.tempAnomaly() - s.diurnal();
         float mean = base + (underground ? undergroundSpell(spell, seasonDoy(level), x * mpb, z * mpb) : spell);
         // falling rain cools dry air more (evaporation towards the wet bulb): a savanna storm takes the
@@ -548,9 +566,28 @@ public final class WeatherService {
         // high at dawn, lowest in the afternoon, saturated in rain
         float rh = underground ? Math.max(s.humidity(), 0.8f)
                 : (float) Math.min(1.0, saturation(dewPoint(mean, s.humidity())) / saturation(now));
-        if (!w.roofed() && s.rain() > 0.15f) rh = Math.max(rh, 0.88f + 0.1f * s.rain());
+        if (!roofed && s.rain() > 0.15f) rh = Math.max(rh, 0.88f + 0.1f * s.rain());
         rh = Math.max(0.05f, Math.min(1f, rh));
-        return new Local(s, w, now, rh, eyeAltitude);
+        return new float[]{now, rh, mean, base};
+    }
+
+    /**
+     * Under {@code weather.physics=legacy} (source 3) the point's temperature and humidity are today's ({@link #local}'s
+     * arithmetic, which the HUD and {@code /td-weather} report), not {@link AirModel}'s over the legacy view; the wind,
+     * cloud, sun and ground fields stay the diagnosis'. The precipitation type follows the biome as today.
+     */
+    private static void legacyThermoInto(ServerLevel level, double x, double y, double z, boolean ringScan, AirOut o) {
+        WeatherModel.Sample s = at(level, x, z);
+        float[] th = legacyThermo(level, x, y, z, s, ringScan ? LocalWind.roof(level, x, y, z) : null);
+        o.tempC = th[0];
+        o.humidity = th[1];
+        o.tDailyMeanC = th[2];
+        o.tClimC = th[3];
+        double pHpa = Thermo.pressure(Math.max(0, y - HeightConverter.seaLevel()) * metresPerBlock());
+        o.dewPointC = (float) Thermo.dewPoint(o.tempC, o.humidity);
+        o.wetBulbC = (float) Thermo.wetBulb(o.tempC, o.humidity, pHpa);
+        o.precipType = legacyPrecipType(level, x, y, z, s.rain(), o.tempC, o.humidity, pHpa);
+        o.snowFraction = o.precipType == Thermo.SNOW ? 1f : 0f;
     }
 
     /**
@@ -788,6 +825,7 @@ public final class WeatherService {
         if (d != null) return d;
         AirOut o = new AirOut();
         diagnose(level, x, y, z, null, true, o);
+        if (!physical()) legacyThermoInto(level, x, y, z, true, o);
         d = AirDetail.of(o);
         AirCache.putFull(x, y, z, tick, gen, d);
         return d;
@@ -805,6 +843,7 @@ public final class WeatherService {
         if (a != null) return a;
         AirOut o = new AirOut();
         diagnose(level, x, y, z, null, false, o);
+        if (!physical()) legacyThermoInto(level, x, y, z, false, o);
         a = Air.of(o);
         AirCache.putLite(x, y, z, tick, gen, a);
         return a;
@@ -1084,6 +1123,17 @@ public final class WeatherService {
     /** Drops the cached weather samples (any thread; after a sim step). */
     static void clearCaches() {
         CACHE.clear();
+    }
+
+    /**
+     * The world's calendar moved ({@code /td-date}, server thread): a new clock generation and no cached point, so the
+     * new date applies at once rather than when the caches age out (the sim resettles at its next step).
+     */
+    public static void calendarChanged() {
+        WeatherClock c = WeatherClock.current();
+        if (c != null) c.bump();
+        CACHE.clear();
+        AirCache.clear();
     }
 
     /** The simulated weather (null when regional weather does not run). */

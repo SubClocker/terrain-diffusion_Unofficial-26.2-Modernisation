@@ -255,7 +255,10 @@ public final class WeatherCommands {
         long clock = src.getServer().overworld().getOverworldClockTime();
         long day = Season.dayIndex(clock);
         long year0 = Math.floorDiv(day, (long) Season.DAYS_PER_YEAR) * Season.DAYS_PER_YEAR;
-        long ticks = (year0 + doy) * Season.TICKS_PER_DAY + Math.floorMod(clock, Season.TICKS_PER_DAY);
+        // calendar day -> clock day: the calendar is the clock's day count plus the world's offset
+        long clockDay = year0 + doy - Season.offsetDays();
+        while (clockDay < 0) clockDay += Season.DAYS_PER_YEAR;   // before the world's first day: the same date a year on
+        long ticks = clockDay * Season.TICKS_PER_DAY + Math.floorMod(clock, Season.TICKS_PER_DAY);
         if (!setClock(src, ticks)) return 0;
         say(src, "Date set to " + Season.format(Season.dayIndex(ticks)) + " (a clock jump: the weather catches up).");
         return 1;
@@ -267,7 +270,7 @@ public final class WeatherCommands {
         long clock = src.getServer().overworld().getOverworldClockTime();
         // the date flips at 06:00 (clock multiple of 24000): hours 6..24 then 0..6 of the same date
         long within = Math.floorMod(Math.round((h - 6.0) * 1000.0), Season.TICKS_PER_DAY);
-        long ticks = Season.dayIndex(clock) * Season.TICKS_PER_DAY + within;
+        long ticks = Math.floorDiv(clock, Season.TICKS_PER_DAY) * Season.TICKS_PER_DAY + within;
         if (!setClock(src, ticks)) return 0;
         say(src, String.format(Locale.ROOT, "Time set to %05.2f h on %s.", h, Season.format(Season.dayIndex(ticks))));
         return 1;
