@@ -2,6 +2,8 @@ package com.github.xandergos.terraindiffusionmc.farming;
 
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate;
+import com.github.xandergos.terraindiffusionmc.indoor.core.RoomScanner;
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
@@ -165,7 +167,7 @@ public final class FarmClimate {
      * @param climate whether the climate part applied
      */
     public record Eval(FarmModel.Crop crop, FarmModel.Result result, float soil, int flags, int worked,
-                       FarmModel.Shelter shelter, boolean climate, float tMean, float tAir) {
+                       FarmModel.Shelter shelter, boolean climate, float tMean, float tAir, boolean glazed) {
     }
 
     /**
@@ -193,15 +195,28 @@ public final class FarmClimate {
         }
         boolean realistic = WorldFarming.current() == WorldFarming.REALISTIC;
         boolean climateOn = climateApplies();
-        FarmModel.Shelter shelter = climateOn ? shelterAt(level, pos, fresh) : FarmModel.Shelter.OPEN;
+        // in a room the indoor temperature knows: the room's own air; else the roof-and-walls check, except that a place
+        // whose air reaches the open sky is never a greenhouse (a roof over it still makes a shed)
+        IndoorClimate.Reading room = climateOn ? IndoorClimate.readingAt(level, pos, false) : null;
+        FarmModel.Shelter shelter;
+        if (room != null) {
+            shelter = FarmModel.Shelter.INDOOR;
+        } else if (climateOn) {
+            boolean sky = IndoorClimate.lastOutdoors() == RoomScanner.Outdoors.SKY;
+            shelter = shelterAt(level, pos, fresh);
+            if (sky && shelter == FarmModel.Shelter.GREENHOUSE) shelter = FarmModel.Shelter.SHED;
+        } else {
+            shelter = FarmModel.Shelter.OPEN;
+        }
         FarmModel.Conditions k;
         float tMean = Float.NaN, tAir = Float.NaN;
         if (climateOn) {
             ClimateAt c = climateAt(level, pos);
             if (c == null) return null;   // the climate here is not solved yet: vanilla
-            tMean = c.tMean();
-            tAir = c.tAir();
-            k = new FarmModel.Conditions(c.tMean(), c.tAir(), c.rh(), onFarmland, hydrated, c.hi(), c.recentRain(), shelter);
+            tMean = room != null ? room.dayMeanC() : c.tMean();
+            tAir = room != null ? room.tempC() : c.tAir();
+            float rh = room != null ? Math.max(c.rh(), 0.6f) : c.rh();
+            k = new FarmModel.Conditions(tMean, tAir, rh, onFarmland, hydrated, c.hi(), c.recentRain(), shelter);
         } else {
             k = new FarmModel.Conditions(15f, 15f, 0.6f, onFarmland, hydrated, 1f, 0f, shelter);
         }
@@ -211,7 +226,7 @@ public final class FarmClimate {
             r = new FarmModel.Result(r.m(), FarmModel.Verdict.FROST, r.pause(), false, r.climate(), r.thermal(),
                     r.water(), r.heat());
         }
-        return new Eval(crop, r, score, flags, worked, shelter, climateOn, tMean, tAir);
+        return new Eval(crop, r, score, flags, worked, shelter, climateOn, tMean, tAir, room != null && room.glass());
     }
 
     /** The soil of farmland at {@code farmland} (with its bone-meal bonus), for the HUD; null where farming does not apply. */
@@ -221,7 +236,7 @@ public final class FarmClimate {
         if (soil == null) return null;
         int worked = FarmCare.level(level, farmland);
         float score = Math.min(1f, soil.score() + worked * FarmCare.PER_LEVEL);
-        return new Eval(null, null, score, soil.flags(), worked, FarmModel.Shelter.OPEN, false, Float.NaN, Float.NaN);
+        return new Eval(null, null, score, soil.flags(), worked, FarmModel.Shelter.OPEN, false, Float.NaN, Float.NaN, false);
     }
 
     // ------------------------------------------------------------------

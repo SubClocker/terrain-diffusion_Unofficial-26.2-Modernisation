@@ -1,0 +1,247 @@
+# Indoor Temperature
+
+In a Terrain Diffusion overworld with regional weather, **a closed room has its own temperature**. Its blocks set it: how well they insulate, how much heat they store and how leaky they are. So do the heat sources inside, the sun through its glass and the ground under it. A wool or log hut with a furnace stays warm in a −15 °C winter. A one-block stone hut with the same furnace barely gets above freezing. An igloo with a torch stays a little above 0 °C. A glass greenhouse is warm on a sunny winter day and cold at night. A cellar stays near the place's annual mean all year. Thick walls and earth warm and cool slowly.
+
+Everything here comes from the mod's code: the `indoor` package, with the block table in `terrain-diffusion-mc-insulation.json`. For the outdoor weather see [[Weather and Climate]]; for crops see [[Farming and Soil]].
+
+**Contents**
+- [At a glance](#at-a-glance)
+- [What counts as a room](#what-counts-as-a-room)
+- [How the temperature is worked out](#how-the-temperature-is-worked-out)
+- [The block table](#the-block-table)
+- [Doors, gaps and openings](#doors-gaps-and-openings)
+- [Heat sources](#heat-sources)
+- [Sun through glass](#sun-through-glass)
+- [Ground, cellars and earth houses](#ground-cellars-and-earth-houses)
+- [How fast a room warms and cools](#how-fast-a-room-warms-and-cools)
+- [Examples](#examples)
+- [Where you see it](#where-you-see-it)
+- [Changing the table](#changing-the-table)
+- [Settings](#settings)
+- [Performance and servers](#performance-and-servers)
+- [Limitations](#limitations)
+
+---
+
+## At a glance
+
+- A **room** is a closed pocket of air of at most 2048 blocks, within 16 blocks sideways and 8 up or down of where you stand. It must have no path to the open sky.
+- Each wall, floor and roof block has an **insulation value** (resistance per block) and a **heat capacity**. A wall two blocks thick counts both layers.
+- **Doors, trapdoors, fence gates, fences, bars, panes, slabs, stairs and walls** let air through, more so when open.
+- **Furnaces, smokers, blast furnaces, campfires, fire, lava, magma, torches, lanterns, candles**, players and animals all heat the room.
+- **Glass** lets the sun in.
+- A **floor or wall against natural ground** below the outdoor surface exchanges heat with the ground. Ground temperature follows the annual mean and lags the seasons.
+- The room **moves toward its balance temperature** slowly. A wood hut takes about 2 game hours (2 real minutes) and thick stone 8 or more. A cellar takes about 12.
+- The HUD shows **"Indoors 18°C · outside −12°C"**. Crops in a room grow at the room's temperature.
+
+## What counts as a room
+
+Starting from your feet (or your eyes when your feet are in a block), the mod fills outward through every block air can pass. It gives up and calls the place **outdoors** if that air:
+
+- reaches a block open to the sky (above the highest block of its column, leaves not counted, so a leaf roof is not a roof),
+- grows past 2048 blocks (`indoor.max_room_blocks`) or past 16 blocks sideways or 8 up or down from the start,
+- or reaches a chunk that is not loaded.
+
+Air passes through anything with no collision: air, plants, crops, torches, signs, rails, redstone, fire, water and lava. It also passes through small objects that seal nothing: chests, beds, lanterns, candles, flower pots, campfires, lecterns, anvils and the like. **Carpets** are passed through too, but they add insulation to the floor under them. Snow up to 6 layers is passable; 7 or 8 layers count as a block of snow. **Doors, trapdoors, fence gates (closed), fences, bars, panes, slabs, stairs and walls close a room**, but they leak (see below). An open fence gate has no collision, so it is a hole.
+
+A hole in a wall, a missing roof block or an open gate makes the room outdoors. An open door does not: the room stays a room, just a very leaky one.
+
+A block with room air on both sides (a furnace or pillar in the middle of the room, or a partition up to two blocks thick between two parts of the same room) is **inside the room**. It stores heat and gives off its heat, but nothing is lost through it.
+
+## How the temperature is worked out
+
+The room is one well-mixed body of air. For each face between room air and a solid block:
+
+- **Against the outdoor air:** the face loses heat through its block, and through the block behind it when that one is solid too (two layers at most), plus the inside and outside air films. The face's resistance is `0.17 + r(first block) + r(second block)`.
+- **Against natural ground** below the outdoor surface (the second block is soil, sand, stone, snow or ice): the face exchanges heat with the ground at that depth, through `0.13 + r + r + 0.5` (the last term is the soil beyond).
+- **Air leakage:** doors, gaps and openings add their leakage. Outdoor air also seeps through the shell as a whole: about 0.1 air changes an hour for a sealed cellar, 0.6 for a hut.
+
+The **balance temperature** is where the heat lost equals the heat gained:
+
+```
+T_balance = (UA · T_outside + Σ G · T_ground + heat sources + bodies + sun) / (UA + G)
+```
+
+Here UA is the conductance to the outdoor air, leaks included, and G the conductance to the ground. The result is limited to −60..60 °C, so a campfire in an igloo is hot but not 157 °C. `T_outside` is the outdoor air temperature at the room, with the seasons, the day-night swing and altitude included. The room's temperature then **relaxes toward the balance** with a time constant equal to the room's heat capacity divided by UA + G.
+
+A room found for the first time (a new house, or after a server restart) starts at its **unheated** balance, with no furnace or bodies counted. It then warms up, so lighting a furnace warms a hut over a couple of game hours instead of at once. When you change a room, its temperature carries over.
+
+## The block table
+
+`r` is the insulation of one block, and walls two blocks thick count both layers. `mass` is the heat stored per face. Values are game-scaled: they keep the real-world order of materials but are tuned so a one-block hut makes sense.
+
+| Class | r | mass | Notes | Blocks |
+|---|---|---|---|---|
+| wool | 3.0 | 1.5 | best insulator, almost no mass | all wool |
+| hay | 2.5 | 3 | | hay bale, dried kelp block |
+| snow | 3.0 | 5 | igloos work; natural ground | snow block, powder snow, snow 7-8 layers |
+| moss | 2.0 | 4 | | moss block, pale moss block |
+| wood_log | 1.5 | 5 | | logs, wood, stripped logs, stems, hyphae, bamboo blocks |
+| wood | 1.0 | 4 | | planks, bookshelves, crafting table, barrel; any other block mined with an axe |
+| earth | 0.8 | 22 | earth houses; natural ground | dirt, grass, podzol, rooted and coarse dirt, mycelium, farmland, path, mud (0.5/26), clay (0.6/25), packed mud, mud bricks (0.7/22, built), soul soil; other blocks mined with a shovel |
+| sand | 0.6 | 20 | natural ground | sand, red sand, gravel (0.5), soul sand |
+| brick | 0.35 | 26 | | bricks, nether bricks, terracotta (0.3), glazed terracotta |
+| stone | 0.25 | 30 | lots of mass, little insulation | stone, cobblestone, stone bricks, the sandstone family, tuff, calcite, blackstone, basalt, end stone, prismarine, quartz, obsidian (0.2/34); other blocks mined with a pickaxe |
+| deepslate | 0.22 | 34 | | deepslate and all its variants |
+| concrete | 0.2 | 30 | | the 16 concretes; concrete powder (0.5/20) |
+| ice | 0.5 | 12 | lets half the sun through | ice; packed and blue ice (no sun) |
+| glass | 0.05 | 2 | lets 75 % of the sun through (stained 55 %, tinted none) | glass blocks |
+| pane | 0.05 | 1 | as glass, slightly leaky | glass panes |
+| metal | 0.02 | 25 | conducts heat out | iron, gold, copper (every oxidation and waxed state), netherite and raw ore blocks, anvils, cauldron |
+| leaves | 0.15 | 0.5 | leaky (6 W/K) | all leaves |
+| default_full | 0.4 | 20 | anything else that fills its block | |
+
+Blocks the table does not name (other mods' blocks) are judged by their tags and the tool that mines them. Glass types count as glass, axe as wood, shovel as earth, pickaxe as stone; anything else full is `default_full`. Small non-full objects let air through.
+
+## Doors, gaps and openings
+
+The leakage is per face of the opening, in W/K. It counts fully when the other side is open air and a quarter when the opening is backed by a solid block.
+
+| Block | Insulation | Leakage |
+|---|---|---|
+| Door or trapdoor, closed | 0.4 (iron, copper: 0.02) | 1.5 |
+| Door or trapdoor, open | none | 40 |
+| Fence gate, closed | 0.05 | 20 |
+| Fence, iron bars | 0.05 | 25 |
+| Wall (cobblestone wall...) | half its material's | 6 |
+| Slab (top or bottom) | half its material's | 4 |
+| Double slab | its material's | none |
+| Stairs | 0.7 × its material's | 2 |
+| Glass pane | 0.05 | 1 |
+| Leaves | 0.15 | 6 |
+
+So an open door costs a wood hut with a furnace about 15 °C.
+
+## Heat sources
+
+| Source | Heat |
+|---|---|
+| Furnace, smoker (lit) | 3000 W |
+| Blast furnace (lit) | 4000 W |
+| Campfire (lit) | 2500 W |
+| Soul campfire (lit), soul fire | 1500 W |
+| Fire | 2500 W |
+| Lava source / flowing | 6000 / 3000 W |
+| Magma block | 600 W |
+| Torch, copper torch | 150 W |
+| Soul torch | 100 W |
+| Lantern, copper lanterns / soul lantern | 120 / 80 W |
+| Jack o'lantern | 120 W |
+| Candles (lit) | 30 W per candle |
+| Redstone lamp (lit) | 40 W |
+| A player | 120 W |
+| An animal | 15-600 W by size (chicken 15, cow about 170, horse about 400); the undead give none |
+
+A source counts when it is inside the room, in its floor, walls or roof, or standing in the room. A furnace set into a wall heats the room. Glowstone, sea lanterns, shroomlights and froglights are cold light. Players and animals are counted for the room a player is in, at most every 5 seconds.
+
+## Sun through glass
+
+Glass and ice faces with daylight on their outer side let the sun in. Roof glass gets the direct beam times the sun's height plus the diffuse light. Wall glass gets the beam on its side of the house plus half the diffuse. Cloud cuts both: the sun comes from the weather at the room. 70 % of what passes is kept as heat, and the total is capped by the room's floor area. On a sunny −5 °C winter noon, a 7×7 glass greenhouse reaches about 22 °C. Under overcast it reaches about 4 °C, and at night it is within a degree of the outdoors.
+
+## Ground, cellars and earth houses
+
+A face whose second block is natural ground below the outdoor surface around the room couples to the ground at that depth. Natural ground is soil, sand, gravel, stone, deepslate, snow or ice. The outdoor surface is the median of 8 points around the room. Floors on the ground count this way, and so do dug-out walls and earth roofs two or more blocks thick. The ground's temperature at depth *d* blocks is
+
+```
+T_ground = annual mean + season's swing × e^(−d/2) delayed by d/2 × 58 days
+```
+
+so a few blocks down it stays near the place's annual mean, and its season lags the surface by one to three months. A cellar dug 3 blocks under the surface, with a trapdoor hatch, is about 20 °C on a 35 °C summer day where the annual mean is 18 °C. It is about 0 °C in a −15 °C winter where the annual mean is 3 °C.
+
+## How fast a room warms and cools
+
+The time constant is the room's heat capacity divided by its conductance. The heat capacity counts the air, each shell block, half of the block behind it, and half of anything standing inside. One game tick is 3.6 seconds of the room's time, so a game day is 24 hours.
+
+| Room | Time constant |
+|---|---|
+| Glass greenhouse | under 1 game hour |
+| Wood hut 5×5×3 | about 2 game hours (2 real minutes) |
+| Log cabin, wool hut | about 3 game hours |
+| Stone hut | about 4 game hours |
+| Stone house, 2-block walls | about 8 game hours |
+| Cellar under 3 blocks of earth | about 12 game hours |
+
+Heavy rooms also swing less between day and night. Crops use the room's day mean, which keeps less of the outdoor swing the heavier the room.
+
+## Examples
+
+These are from the model's test probe, at −15 °C outside in midwinter with an annual mean of 3 °C. Each room is 5×5×3 inside with a closed door, unless noted.
+
+| Room | Balance | Time constant |
+|---|---|---|
+| Wood hut, one player | −12.5 °C | 2.2 h |
+| Wood hut + lit furnace | 17.5 °C | 2.3 h |
+| Same, door open | 2.5 °C | 1.2 h |
+| Log cabin + furnace | 27 °C | 3.3 h |
+| Stone hut + furnace | −0.7 °C | 4.3 h |
+| Stone house with 2-block walls + furnace | 5.9 °C | 8.4 h |
+| Wool hut + furnace | 48 °C | 3.0 h |
+| Igloo 3×3×2 of snow blocks, one player | −5.5 °C | 6.0 h |
+| Igloo, two players | 2.3 °C | 6.0 h |
+| Igloo + torch, one player | 4.2 °C | 6.0 h |
+| Glass greenhouse 7×7×3, sunny noon at −5 °C | 22 °C | 0.9 h |
+| Same, night at −12 °C | −11.7 °C | 0.9 h |
+| Cellar, 3 blocks of earth above, 35 °C summer (annual mean 18) | 20.4 °C | 12.3 h |
+| Same, hatch open | 26.5 °C | 10.6 h |
+| Cellar, −15 °C winter | 0.4 °C | 12.3 h |
+
+## Where you see it
+
+- **Weather display:** in a room the first line reads *Indoors 18°C · outside −12°C*, and the thermometer shows the room. Elsewhere it is unchanged. It needs a server with this version: an older server's display shows only the outdoor temperature, and an older client ignores the value.
+- **`/td-indoor`:** the room where you stand. It shows its temperature, where it is heading and the day mean, the outdoor air, its size, the losses (W/K), heat from blocks, bodies and the sun, and the time constant. Outdoors, it says why (open sky, too big, unloaded chunks).
+- **Crops:** a crop in a room grows at the room's temperature (its day mean for growth, its air for frost and heat). That is not an ideal greenhouse temperature: an unheated barn in winter is cold, and a heated or sunny glasshouse is warm. Crops there are watered and the air humid. A glazed room shows as a greenhouse in the crop line, any other room as under a roof. A crop whose air reaches the open sky is never in a greenhouse; a roof over it still makes a shed. Spaces too big to be a room (over 2048 blocks) keep the old greenhouse check: a roof, three closed sides and light. See [[Farming and Soil]].
+- **Snow and ice:** vanilla only freezes water and lays snow on the top block of a column, which is always on or above a roof, so nothing changes there.
+
+Later work (felt temperature, survival effects) uses the same API, `IndoorClimate.readingAt`.
+
+## Changing the table
+
+Copy `terrain-diffusion-mc-insulation.json` from the mod jar to `config/terrain-diffusion-mc-insulation.json` and edit it. Only the entries you change need to be there. The format is:
+
+```json
+{
+  "classes": { "wood": {"r": 1.2, "mass": 4}, "my_class": {"r": 2.0, "mass": 10, "ground": false} },
+  "blocks": {
+    "minecraft:oak_planks": "wood_log",
+    "#minecraft:wool": "wool",
+    "mymod:*_insulation": {"class": "my_class", "r": 4.0},
+    "mymod:rug": {"passable": true, "overlay_r": 0.5}
+  },
+  "heat": { "mymod:stove": {"watts": 3000, "when": "lit"}, "mymod:heater": {"watts": 1500} }
+}
+```
+
+- **Keys:** a block id (beats everything), an id with `*` wildcards, or a block `#tag`. The config beats the jar at the same level. Doors, trapdoors, gates, fences, bars, walls, slabs and stairs follow the rules above unless their exact id is listed.
+- **Block fields:** `class`, `r`, `mass` (kJ/K per face), `leak` (W/K per face), `solar` (0..1), `ground` (true for natural ground), `passable` (air goes through), `overlay_r` (insulation added to the floor under a passable block).
+- **Heat fields:** `watts`, `when` (`lit`, `source`, `open`, `closed` or `always`), `watts_flowing` (for fluids) and `per_candle`.
+- `/reload` re-reads the file. A broken file is logged and ignored.
+
+## Settings
+
+In `config/terrain-diffusion-mc.properties`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `indoor.enabled` | `true` | Rooms have their own temperature. `false` turns it all off: the HUD, crops and `/td-indoor`. |
+| `indoor.max_room_blocks` | `2048` | Largest room measured, in air blocks (256..8192). |
+| `indoor.entities` | `true` | Players and animals warm the room they are in. |
+
+## Performance and servers
+
+The server works it all out, on its main thread, on demand only:
+
+- each player once a second, for the display;
+- crops when they grow.
+
+Nothing runs during world generation, on the client, or when nobody is about. Most players outdoors are recognised in one step (the sky check).
+
+A room is measured once, which takes under a millisecond for 2048 blocks, and then kept. It is measured again only when a block in or around it changes what it does thermally: a wall is broken, a door opened or a furnace lit. Crops growing or water flowing do not count. It is also re-measured every 10 minutes regardless. Rooms unused for 5 minutes are forgotten, and at most 128 are kept.
+
+## Limitations
+
+- A wall between two separate rooms counts as facing the outdoors for each.
+- Snow lying on a roof does not add insulation.
+- Caves and halls larger than the room limit count as outdoors.
+- A roof of leaves is not a roof.
+- Rooms only change while someone is near. With no player around, no time passes for them. A room unused for 5 minutes is forgotten and starts again from its unheated balance.
+- Air movement inside a room is not modelled: the whole room has one temperature.

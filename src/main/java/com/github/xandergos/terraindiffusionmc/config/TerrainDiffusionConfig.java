@@ -78,6 +78,21 @@ public final class TerrainDiffusionConfig {
         return readBoolean("worldgen.ground_decorations", true);
     }
 
+    /** Whether rooms get their own temperature (indoor temperature: insulation, heat sources, thermal mass). */
+    public static boolean indoorEnabled() {
+        return readBoolean("indoor.enabled", true);
+    }
+
+    /** Largest room (air blocks) the indoor temperature measures; bigger spaces count as outdoors. 256..8192. */
+    public static int indoorMaxRoomBlocks() {
+        return Math.max(256, Math.min(8192, readInt("indoor.max_room_blocks", 2048)));
+    }
+
+    /** Whether players and animals in a room warm it. */
+    public static boolean indoorEntities() {
+        return readBoolean("indoor.entities", true);
+    }
+
     /** Region side length in blocks. Must be a positive power of 2 (128, 256, 512, ...). */
     public static int tileSize() {
         int configuredTileSize = readInt("tile_size", DEFAULT_TILE_SIZE);

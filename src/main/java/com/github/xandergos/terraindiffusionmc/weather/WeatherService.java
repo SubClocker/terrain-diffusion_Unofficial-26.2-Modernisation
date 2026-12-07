@@ -468,6 +468,28 @@ public final class WeatherService {
         return new float[]{t, c[3], c[4] * Seasons.scale(), Seasons.humidityIndex(c[3], t)};
     }
 
+    /**
+     * Ground temperature (degC) {@code depth} blocks below the surface block {@code surface} (any thread): the annual
+     * mean air temperature there plus the season's wave, damped and delayed with depth
+     * ({@link com.github.xandergos.terraindiffusionmc.indoor.core.RoomPhysics#groundTemperature}); NaN while the climate
+     * there is not solved. Cellars and earth houses lean on it.
+     */
+    public static float groundTemperatureAt(BlockPos surface, float depth) {
+        float[] n = normalsAt(surface);
+        if (n == null) return Float.NaN;
+        int cx = Math.floorDiv(surface.getX(), CACHE_BLOCKS), cz = Math.floorDiv(surface.getZ(), CACHE_BLOCKS);
+        float[] c = NORMALS.get((((long) cx) << 32) ^ (cz & 0xffffffffL));
+        float ac = c != null ? c[4] : 0f;
+        return com.github.xandergos.terraindiffusionmc.indoor.core.RoomPhysics.groundTemperature(n[0],
+                doy -> Seasons.tempOffset(doy, ac), seasonDoy, depth);
+    }
+
+    /** The sun's azimuth (degrees clockwise from north) over block (x, z) now. */
+    public static float sunAzimuthDeg(Level level, double x, double z) {
+        double mpb = metresPerBlock();
+        return (float) SunModel.at(level.getOverworldClockTime(), effectiveLatitude(x * mpb, z * mpb), 0).azimuthDeg();
+    }
+
     /** Snow falls and water freezes at and below this air temperature (degC) in the mod's biomes. */
     public static final float SNOW_LINE_C = 1f;
     /** Minecraft's snow line (biome temperature 0.15). */

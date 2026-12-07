@@ -296,8 +296,10 @@ Crops grow faster or slower depending on **the soil and the weather where they a
   slow thirsty crops (wet farmland, from water nearby or rain, counts as watered). Cocoa needs the humid tropics.
 - **Fruit**: melons, pumpkins, sweet berries and cocoa follow the same rules; oak and dark oak leaves drop apples more
   often where winters are cool and summers warm, rarely in the tropics.
-- **Greenhouses**: a roof and walls on at least three sides, lit, keep every crop at its ideal temperature (18-24 °C)
-  with no frost, humid and watered, so indoor and underground farms always work. A roof alone softens frost.
+- **Rooms and greenhouses**: a crop in a closed room grows at the room's own temperature (see Indoor temperature below):
+  a heated barn or a sunny glasshouse is warm, an unheated shed in winter cold; watered and humid either way. Spaces
+  too big to be a room keep the old rule (a roof and walls on three sides, lit: every crop's ideal 18-24 °C). A roof
+  alone softens frost.
 - The **Farming** world option sets how strong this is: **Off** (vanilla), **Gentle** (the default: growth between about
   half and one and a half times vanilla's; light frost slows crops to a quarter, only a hard frost below −8 °C pauses
   them, nothing is ever harmed or impossible) or **Realistic** (0.1 to 2
@@ -307,6 +309,23 @@ Crops grow faster or slower depending on **the soil and the weather where they a
 - Looking at farmland or a crop adds one line to the weather display, e.g. "Soil: rich · Wheat: good ×1.4".
 - With **Serene Seasons** or **Fabric Seasons** installed, those mods keep control of crop climate and only the soil part
   applies (logged at start). With regional weather off, only the soil part applies.
+
+### Indoor temperature *(fork)*
+A closed room has **its own temperature**; see the [Indoor Temperature](wiki/Indoor-Temperature.md) wiki page for the
+block table and every number.
+- **Every building block insulates differently**: wool, hay, snow and logs well, planks fairly, earth moderately, brick,
+  stone, concrete and glass poorly, metal hardly at all. Walls two blocks thick count both layers, and heavy blocks
+  (stone, earth) store heat so the room warms and cools slowly.
+- **Leaks**: open doors and trapdoors, fences, bars, panes, slabs, stairs and walls let air through; a hole to the
+  outside makes it outdoors.
+- **Heat**: lit furnaces, smokers and blast furnaces, campfires, fire, lava, magma, torches, lanterns, candles, players
+  and animals; **sun through glass** (greenhouses); **the ground** under floors and around cellars, which stays near the
+  annual mean and lags the seasons.
+- A wood hut with a furnace is about 17 °C in a −15 °C winter; a one-block stone hut with the same furnace about 0 °C; an
+  igloo with a torch a few degrees above 0; a cellar near the place's annual mean all year.
+- The weather display shows "Indoors 18°C · outside −12°C"; crops in a room grow at its temperature; `/td-indoor` explains
+  the room you stand in. The block table can be changed with `config/terrain-diffusion-mc-insulation.json`.
+- Worked out by the server on demand (each player once a second, crops when they grow), cached per room.
 
 ### Weather display, calendar and wind sounds *(fork, client)*
 - **Weather display** (left of the hotbar by default): thermometer and temperature, humidity, a wind arrow with
@@ -429,6 +448,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-weather` *(fork)* | Reports the weather where it is run: date, temperature (and how far from the annual mean, with the season's part), humidity, chance of rain and thunder, cloud cover, local wind speed, direction and gustiness, and the regional wind. Works only in a Terrain Diffusion overworld with `weather.regional=true` |
 | `/td-date` *(fork)* | Shows today's date. `/td-date month <january..december>` makes today the 1st of that month, `/td-date set <day> <month>` makes today that date (same year; operators only). Only the calendar moves: the time of day and the vanilla clock (and so local difficulty) stay as they are. Saved with the world |
 | `/td-farming` *(fork)* | Shows the world's farming mode and, for the farmland or crop you look at, its soil, the crop's verdict, its growth rate against vanilla and why (temperature, water, greenhouse). `/td-farming off\|gentle\|realistic` changes the mode (operators only); saved with the world |
+| `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
@@ -477,7 +497,9 @@ weather.regional=true
 
 `inference.device=gpu` uses DirectML on the `-windows` build and CUDA on the `-cuda` build; the CPU build uses `auto`.
 `inference.offload_models` is `false` by default in this fork; set it to `true` only if you are short of VRAM.
-`weather.regional` was added by this fork.
+`weather.regional` was added by this fork, as were `indoor.enabled` (rooms have their own temperature; `false`
+turns it off), `indoor.max_room_blocks` (largest room in air blocks, default 2048) and `indoor.entities` (players and
+animals warm rooms).
 
 If a GPU session fails during play, the mod falls back to the CPU for that model instead of crashing.
 

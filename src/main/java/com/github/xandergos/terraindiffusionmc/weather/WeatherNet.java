@@ -114,6 +114,7 @@ public final class WeatherNet {
         v[Column.SNOW_FRACTION] = d.snowFraction();
         v[Column.POOL_DK] = d.poolDeltaK();
         v[Column.MICRO_DK] = d.microDeltaK();
+        v[Column.INDOOR] = com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate.forPlayer(p);
         // the legacy column stands on the ground under the player (the heightmap, as the shader's cloud base), not on the
         // player's feet: climbing or flying must not speed up the clouds
         int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);

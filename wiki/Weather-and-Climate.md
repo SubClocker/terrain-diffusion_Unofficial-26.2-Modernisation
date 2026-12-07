@@ -347,6 +347,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 | Vanilla clouds | Drift with the low cloud layer's wind |
 | River current | Faster after rain upstream |
 | Crop growth | Follows the season's temperature, frost, heat and water at each crop (see [[Farming and Soil]]) |
+| Rooms | A closed room has its own temperature from its blocks' insulation, leaks, heat sources, sun through glass and the ground; the display shows it beside the outdoor one (see [[Indoor Temperature]]) |
 | Vanilla's world-wide weather cycle | Switched off; the world-wide rain and thunder levels are 0 unless a `/weather` command is in force |
 
 ## What is not there (yet)

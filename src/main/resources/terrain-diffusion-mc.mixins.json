@@ -9,6 +9,7 @@
     "CropBlockFarmingMixin",
     "EntityRiverCurrentMixin",
     "FireBlockWeatherMixin",
+    "LevelChunkIndoorMixin",
     "LevelWeatherMixin",
     "MinecraftServerMixin",
     "NoiseBasedChunkGeneratorMixin",

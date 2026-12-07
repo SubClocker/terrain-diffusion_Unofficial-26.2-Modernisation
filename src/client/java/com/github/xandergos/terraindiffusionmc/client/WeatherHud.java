@@ -75,6 +75,15 @@ public final class WeatherHud implements HudElement {
         float tempC = ClientWeather.temperature();
         String temp = String.format(Locale.ROOT, "%.1f%s",
                 ClientSettings.temperatureUnit().convert(tempC), ClientSettings.temperatureUnit().label);
+        // in a room: its own temperature first, the outdoor air after it; the thermometer shows the room
+        float indoor = ClientWeather.indoorTemperature();
+        if (!Float.isNaN(indoor)) {
+            String label = ClientSettings.temperatureUnit().label;
+            temp = String.format(Locale.ROOT, "Indoors %.0f%s \u00b7 outside %.0f%s",
+                    ClientSettings.temperatureUnit().convert(indoor), label,
+                    ClientSettings.temperatureUnit().convert(tempC), label);
+            tempC = indoor;
+        }
         String humidity = Math.round(ClientWeather.humidity() * 100) + "%";
         boolean calm = shownSpeed < 0.3f;
         String wind = calm ? "Calm" : compassFrom(u, v) + " " + unit.format(shownSpeed);

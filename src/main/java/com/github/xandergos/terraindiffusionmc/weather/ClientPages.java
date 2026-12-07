@@ -35,7 +35,9 @@ public final class ClientPages {
                 U850 = 36, V850 = 37, U500 = 38, V500 = 39, U250 = 40, V250 = 41, Z_JET = 42, BL_DEPTH = 43, CELL_T2 = 44,
                 CELL_GROUND = 45, U10 = 46, V10 = 47, U_BL = 48, V_BL = 49, CLOUD_BASE_M = 50, SEA_FRACTION = 51,
                 PHI_EFF = 52, PRESSURE = 53, BELOW_GROUND = 54, SNOW_FRACTION = 55, POOL_DK = 56, MICRO_DK = 57;
-        public static final int COUNT = 58;
+        /** The temperature of the room the player is in (degC; NaN outdoors or from a server without it). */
+        public static final int INDOOR = 58;
+        public static final int COUNT = 59;
 
         /** COUNT NaNs. */
         public static float[] blank() {

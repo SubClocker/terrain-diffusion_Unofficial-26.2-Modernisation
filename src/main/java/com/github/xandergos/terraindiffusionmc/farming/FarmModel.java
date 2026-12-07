@@ -85,9 +85,11 @@ public final class FarmModel {
 
     /**
      * Where the crop stands: in the open, under a roof only (a shed: milder frost, shade on hot afternoons), or in a
-     * closed, lit room (a greenhouse: every crop's ideal temperature, humid and watered).
+     * closed, lit room (a greenhouse: every crop's ideal temperature, humid and watered), or in a room whose own
+     * temperature the indoor temperature knows (its air, not an ideal: a cold barn is cold, a heated or sunny glasshouse
+     * warm; watered, frost below 0 degC as in a shed).
      */
-    public enum Shelter { OPEN, SHED, GREENHOUSE }
+    public enum Shelter { OPEN, SHED, GREENHOUSE, INDOOR }
 
     /** What the HUD says about a crop, worst first. */
     public enum Verdict {
@@ -223,7 +225,7 @@ public final class FarmModel {
             w = k.hydrated() ? 1f - 0.3f * crop.need * stress : 1f - crop.need * (0.2f + 0.3f * stress);
         } else {
             float hi = Float.isNaN(k.hi()) ? 1f : k.hi();
-            float soilMoist = greenhouse ? 1f   // a greenhouse is watered by its gardener
+            float soilMoist = greenhouse || sh == Shelter.INDOOR ? 1f   // a greenhouse is watered by its gardener
                     : clamp(0.25f + 0.5f * Math.min(hi, 1.5f) / 1.5f + 0.5f * k.recentRain(), 0f, 1f);
             w = 1f - crop.need * (1f - soilMoist) * (0.6f + 0.4f * stress);
         }

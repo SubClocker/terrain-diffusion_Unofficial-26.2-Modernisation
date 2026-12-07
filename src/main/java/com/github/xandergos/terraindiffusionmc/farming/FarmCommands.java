@@ -97,7 +97,9 @@ public final class FarmCommands {
             sb.append(String.format(Locale.ROOT, " (day mean %.1f °C, air %.1f °C, temperature %.0f%%, water %.0f%%%s%s)",
                     e.tMean(), e.tAir(), r.thermal() * 100, r.water() * 100,
                     e.shelter() == FarmModel.Shelter.GREENHOUSE ? ", greenhouse"
-                            : e.shelter() == FarmModel.Shelter.SHED ? ", under a roof" : "",
+                            : e.shelter() == FarmModel.Shelter.SHED ? ", under a roof"
+                            : e.shelter() == FarmModel.Shelter.INDOOR ? (e.glazed() ? ", in a glasshouse (its own air)"
+                            : ", in a room (its own air)") : "",
                     r.damage() ? ", hard frost: may set it back" : ""));
         } else {
             sb.append(" (soil only)");

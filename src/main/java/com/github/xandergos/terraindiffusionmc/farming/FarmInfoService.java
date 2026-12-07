@@ -95,6 +95,8 @@ public final class FarmInfoService {
         int flags = (e.flags() << FarmInfoPayload.SOIL_SHIFT)
                 | (e.shelter() == FarmModel.Shelter.GREENHOUSE ? FarmInfoPayload.GREENHOUSE : 0)
                 | (e.shelter() == FarmModel.Shelter.SHED ? FarmInfoPayload.SHED : 0)
+                // a room: a glasshouse reads as a greenhouse, any other room as under a roof (no new flag bit)
+                | (e.shelter() == FarmModel.Shelter.INDOOR ? (e.glazed() ? FarmInfoPayload.GREENHOUSE : FarmInfoPayload.SHED) : 0)
                 | (e.crop() != null && !e.climate() ? FarmInfoPayload.CLIMATE_OFF : 0);
         FarmModel.Result r = e.result();
         byte soil = Float.isNaN(e.soil()) ? -1 : (byte) FarmModel.soilClass(e.soil()).ordinal();

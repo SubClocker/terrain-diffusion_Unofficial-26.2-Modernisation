@@ -371,6 +371,15 @@ public final class ClientWeather {
         obsX = obsY = obsZ = Double.NaN;
     }
 
+    /**
+     * The temperature of the room the player is in (degC, from weather2), or NaN outdoors, from a server without indoor
+     * temperature or while weather2 is stale.
+     */
+    public static float indoorTemperature() {
+        WeatherPayload2 w = fresh2();
+        return w != null ? w.v()[ClientPages.Column.INDOOR] : Float.NaN;
+    }
+
     /** Air temperature where the player stands (degC). */
     public static float temperature() {
         return temperature;
