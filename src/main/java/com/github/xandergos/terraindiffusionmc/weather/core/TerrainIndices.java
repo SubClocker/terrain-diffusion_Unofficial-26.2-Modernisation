@@ -12,7 +12,9 @@ public final class TerrainIndices {
 
     /** Fine cell size in blocks: the power of two nearest 240 m/mpb, clamped to 16..64 (64 at scale 8). */
     public static int cellBlocks(double mpb) {
-        throw new UnsupportedOperationException("WP3");
+        double blocks = 240.0 / mpb;
+        int p = (int) Math.round(Math.log(blocks) / Math.log(2.0));
+        return Math.max(16, Math.min(64, 1 << Math.max(0, Math.min(30, p))));
     }
 
     /** Fine ground around a tile: {@code grid} covers the tile plus a halo of ≥ 5 km (horizons, TPI5). Grid2 order. */

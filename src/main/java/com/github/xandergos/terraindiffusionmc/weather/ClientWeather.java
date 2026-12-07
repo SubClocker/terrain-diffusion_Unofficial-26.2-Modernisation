@@ -91,6 +91,19 @@ public final class ClientWeather {
         }
     }
 
+    /** The decoded atmosphere pages (FAR, AIR, TERRAIN), for the client diagnosis and the sibling's grids and maps. */
+    private static final ClientPages.Store PAGES = new ClientPages.Store();
+
+    /** The decoded atmosphere pages ({@code weather_grid5}); never null, pages null until received. */
+    public static ClientPages.Store pages() {
+        return PAGES;
+    }
+
+    /** A decoded page (client thread; the decode ran on {@code td-weather-client}). */
+    public static void receivePage(com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec.Page page) {
+        PAGES.put(page);
+    }
+
     /** The server's weather2 report (client thread). */
     public static void receive2(WeatherPayload2 p) {
         latest2 = p;
@@ -180,6 +193,7 @@ public final class ClientWeather {
         gustU = gustV = oGustU = oGustV = peak = 0f;
         java.util.Arrays.fill(RECENT, 0f);
         DRIFT.reset();
+        PAGES.clear();
         latest2 = null;
         since2 = Integer.MAX_VALUE;
     }

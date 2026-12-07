@@ -12,8 +12,10 @@ import net.minecraft.server.level.ServerPlayer;
 
 /**
  * The atmosphere's network side on the server (FINAL_ATMOSPHERE §9.4, WP3): registers {@code weather2} and sends it to
- * every overworld player whose client knows it ({@code canSend}), every {@link #EVERY} ticks. The legacy {@code weather}
- * payload keeps being sent by WeatherService, and the legacy {@code weather_grid4} by WeatherGridService.
+ * every overworld player whose client knows it ({@code canSend}), every {@link #EVERY} ticks; registers
+ * {@code weather_grid5}, whose pages WeatherGridService builds and sends to every client that can receive them. The
+ * legacy {@code weather} payload keeps being sent by WeatherService, and the legacy {@code weather_grid4} by
+ * WeatherGridService.
  */
 public final class WeatherNet {
     private WeatherNet() {}
@@ -24,6 +26,7 @@ public final class WeatherNet {
     /** Called once by {@link WeatherBootstrap#init()}. */
     public static void init() {
         PayloadTypeRegistry.clientboundPlay().register(WeatherPayload2.TYPE, WeatherPayload2.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload5.TYPE, WeatherGridPayload5.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(WeatherNet::tick);
     }
 

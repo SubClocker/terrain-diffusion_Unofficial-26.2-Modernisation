@@ -1,18 +1,84 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload5;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherGridRequest;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherPayload2;
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /**
- * The atmosphere's network side on the client (FINAL_ATMOSPHERE §9.4, WP3): receivers of the new weather payloads.
- * Fabric runs play-payload receivers on the client thread, so the client state is swapped there.
+ * The atmosphere's network side on the client (FINAL_ATMOSPHERE §9.4, §1.2, WP3): receivers of {@code weather2} and
+ * {@code weather_grid5}. Pages are inflated, un-deltaed and decoded on the {@code td-weather-client} thread, which alone
+ * holds the delta bases, and swapped in on the client thread. A page whose base this client does not hold is dropped
+ * and a keyframe of its kind asked for (at most once per {@link #KEYFRAME_RETRY_MS} ms).
  */
 public final class WeatherClientNet {
+    private static final Logger LOG = LoggerFactory.getLogger(WeatherClientNet.class);
+    private static final int KINDS = 3, MAX_CELLS = 256 * 256;
+    private static final long KEYFRAME_RETRY_MS = 2000;
+
+    private static final ExecutorService DECODER = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "td-weather-client");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY + 1);
+        return t;
+    });
+    /** Delta bases and their numbers per page kind (decoder thread only). */
+    private static final byte[][] BASE = new byte[KINDS][];
+    private static final int[] BASE_SEQ = new int[KINDS];
+    /** When a keyframe of each kind was last asked for (client thread). */
+    private static final long[] ASKED = new long[KINDS];
+
     private WeatherClientNet() {}
 
     /** Called once from {@code TerrainDiffusionMcClient.onInitializeClient}, after the weather receiver. */
     public static void init() {
         ClientPlayNetworking.registerGlobalReceiver(WeatherPayload2.TYPE, (payload, context) -> ClientWeather.receive2(payload));
+        ClientPlayNetworking.registerGlobalReceiver(WeatherGridPayload5.TYPE,
+                (payload, context) -> DECODER.execute(() -> decode(payload, context.client())));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> DECODER.execute(() -> {
+            java.util.Arrays.fill(BASE, null);
+            java.util.Arrays.fill(BASE_SEQ, 0);
+        }));
+    }
+
+    /** Decoder thread. */
+    private static void decode(WeatherGridPayload5 p, Minecraft client) {
+        int kind = p.kind();
+        if (kind < 0 || kind >= KINDS) return;
+        try {
+            byte[] base = BASE[kind];
+            if (!p.keyframe() && (base == null || BASE_SEQ[kind] != p.baseSeq() || base.length != p.rawLength())) {
+                client.execute(() -> askKeyframe(kind));
+                return;
+            }
+            byte[] raw = FieldCodec.inflate(p.packed(), p.rawLength());
+            if (!p.keyframe()) raw = FieldCodec.xorDelta(raw, base);
+            FieldCodec.Page page = FieldCodec.Page.decode(raw, null, MAX_CELLS);
+            BASE[kind] = raw;
+            BASE_SEQ[kind] = p.seq();
+            client.execute(() -> ClientWeather.receivePage(page));
+        } catch (RuntimeException e) {
+            BASE[kind] = null;
+            LOG.debug("Weather page {} could not be read: {}", kind, e.toString());
+            client.execute(() -> askKeyframe(kind));
+        }
+    }
+
+    /** Client thread. */
+    private static void askKeyframe(int kind) {
+        long now = System.currentTimeMillis();
+        if (now - ASKED[kind] < KEYFRAME_RETRY_MS) return;
+        if (!ClientPlayNetworking.canSend(WeatherGridRequest.TYPE)) return;
+        ASKED[kind] = now;
+        ClientPlayNetworking.send(WeatherGridRequest.keyframe(kind));
     }
 }

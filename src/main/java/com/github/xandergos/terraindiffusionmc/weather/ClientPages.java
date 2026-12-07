@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec;
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldIds;
 import com.github.xandergos.terraindiffusionmc.weather.core.FreeAir;
 import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
 
@@ -216,6 +218,50 @@ public final class ClientPages {
             java.util.Arrays.fill(toU, 0f);
             java.util.Arrays.fill(toV, 0f);
             ramp = RAMP_TICKS;
+        }
+    }
+
+    /**
+     * The decoded pages of {@code weather_grid5}: the latest FAR, AIR and TERRAIN page. Swapped whole on the client
+     * thread (one volatile reference each; a published page is never changed), read from any thread.
+     */
+    public static final class Store {
+        private volatile FieldCodec.Page far, air, terrain;
+        private volatile long generation;
+
+        /** Publishes a decoded page (client thread). */
+        public void put(FieldCodec.Page p) {
+            switch (p.kind) {
+                case FieldIds.PAGE_FAR -> far = p;
+                case FieldIds.PAGE_AIR -> air = p;
+                case FieldIds.PAGE_TERRAIN -> terrain = p;
+                default -> {
+                    return;
+                }
+            }
+            generation = Math.max(generation + 1, p.generation);
+        }
+
+        public FieldCodec.Page far() {
+            return far;
+        }
+
+        public FieldCodec.Page air() {
+            return air;
+        }
+
+        public FieldCodec.Page terrain() {
+            return terrain;
+        }
+
+        /** Bumps with every page swapped in (at least the server's weather generation). */
+        public long generation() {
+            return generation;
+        }
+
+        public void clear() {
+            far = air = terrain = null;
+            generation = 0;
         }
     }
 
