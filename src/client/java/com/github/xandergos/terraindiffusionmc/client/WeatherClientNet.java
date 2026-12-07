@@ -48,7 +48,13 @@ public final class WeatherClientNet {
         ClientPlayNetworking.registerGlobalReceiver(WeatherCellsPayload.TYPE, (payload, context) -> ClientWeather.receiveCells(payload));
         // where the player is, for the weather2-to-pages blend of ClientWeather.air (§9.2)
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player != null) ClientWeather.observer(client.player.getX(), client.player.getEyeY(), client.player.getZ());
+            if (client.player != null) {
+                ClientWeather.observer(client.player.getX(), client.player.getEyeY(), client.player.getZ());
+                if (client.level != null) {
+                    ClientWeather.observerTop(client.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                            net.minecraft.util.Mth.floor(client.player.getX()), net.minecraft.util.Mth.floor(client.player.getZ())));
+                }
+            }
             // the pages describe the overworld: drop them on a dimension change (the server sends new ones on return)
             Object dim = client.level != null ? client.level.dimension() : null;
             if (dim != lastDimension) {

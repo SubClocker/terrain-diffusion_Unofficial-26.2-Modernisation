@@ -13,7 +13,8 @@ import java.util.Locale;
 /**
  * The weather display, left of the hotbar unless placed elsewhere in the settings: a thermometer with the air temperature, the wind (an
  * arrow, where it comes from, its mean speed and the expected peak gust) and the humidity, where
- * the player stands. Shown while the server reports regional weather (a Terrain Diffusion
+ * the player stands. The wind is the open-air wind there; under a roof or between walls it reads "outside", and the
+ * line below says how much of it reaches the player ("sheltered here"). Shown while the server reports regional weather (a Terrain Diffusion
  * overworld), unless switched off in the settings or the HUD is hidden (F1). Its place, size,
  * backdrop and parts (thermometer, humidity, gusts) are set in the settings.
  *
@@ -39,7 +40,8 @@ public final class WeatherHud implements HudElement {
 
     /** The speed shown changes twice a second, not every frame. */
     private long shownAt;
-    private float shownSpeed, shownGust;
+    private float shownSpeed, shownGust, shownFelt;
+    private boolean shownSheltered;
     private final float[] uvi = new float[3];
 
     @Override
@@ -63,6 +65,10 @@ public final class WeatherHud implements HudElement {
             shownAt = now;
             shownSpeed = ClientWeather.hudWind();
             shownGust = ClientWeather.hudGust();
+            // under a roof or between walls: the wind out of doors stays the headline, what reaches the player below it
+            float shelter = ClientWeather.shelterFactor();
+            shownFelt = shownSpeed * shelter;
+            shownSheltered = shownSpeed >= 0.3f && shelter < (shownSheltered ? 0.7f : 0.6f);
         }
         ClientSettings.WindUnit unit = ClientSettings.windUnit();
         float tempC = ClientWeather.temperature();
@@ -72,9 +78,14 @@ public final class WeatherHud implements HudElement {
         boolean calm = shownSpeed < 0.3f;
         String wind = calm ? "Calm" : compassFrom(u, v) + " " + unit.format(shownSpeed);
         String gusts = calm ? "" : "gusts " + unit.format(Math.max(shownGust, shownSpeed));
+        boolean sheltered = !calm && shownSheltered;
+        if (sheltered) {
+            wind += " outside";
+            gusts = shownFelt < 0.3f ? "sheltered here" : "sheltered here, " + unit.format(shownFelt);
+        }
 
         boolean thermo = ClientSettings.hudThermometer(), showHumidity = ClientSettings.hudHumidity();
-        boolean showGusts = ClientSettings.hudGusts() && !gusts.isEmpty();
+        boolean showGusts = (sheltered || ClientSettings.hudGusts()) && !gusts.isEmpty();
         int firstRow = font.width(temp) + (showHumidity ? 6 + 7 + font.width(humidity) : 0);
         int textW = Math.max(firstRow, Math.max(11 + font.width(wind), showGusts ? font.width(gusts) : 0));
         int rows = showGusts ? 3 : 2;

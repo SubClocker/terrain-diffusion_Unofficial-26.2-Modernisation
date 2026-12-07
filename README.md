@@ -266,17 +266,20 @@ Instead of vanilla's single world-wide weather, weather in a Terrain Diffusion o
   a hard frost of −5 °C). Snow layers **melt again** above about 3 °C, lake ice once the day's mean is above 0 °C as well
   (only ice lying on or beside water, so ice you place on dry ground stays).
 - Rain, snow cover and lightning are decided per place. The sky, rain and snow, and vanilla clouds follow the weather
-  around you, and **vanilla clouds drift with the local wind**.
+  around you. **Clouds drift with the real wind at their height** (10 m/s carries them 12 km of the world per game
+  day at every world scale); the weather also works out the middle and high layers' own winds for shader packs.
 - **Local wind** where you stand: hills, walls and trees upwind shelter you; valleys and streets channel the wind;
   ridges and summits are windier; under a roof only what blows through the openings reaches you. Gusts come from rough
-  ground, lee eddies, afternoon heating, rain and storms.
+  ground, lee eddies, afternoon heating, rain and storms. Going indoors only shelters *you*: plants, rain and the
+  shader wind outside keep following the open-air wind.
 - `/weather clear|rain|thunder` still works and overrides the local weather everywhere for its duration.
 - The server must run the mod; it sends each player their local weather. Whether players without the mod can join a
   server that runs it has not been tested.
 
 ### Weather display, calendar and wind sounds *(fork, client)*
 - **Weather display** (left of the hotbar by default): thermometer and temperature, humidity, a wind arrow with
-  direction and speed, and the strongest gust of the last few seconds. Units: °C/°F; km/h, m/s, mph, knots or Beaufort.
+  the open-air wind's direction and mean speed, and the expected peak gust; under a roof or between walls it reads
+  "outside" and adds how much of the wind reaches you ("sheltered here"). Units: °C/°F; km/h, m/s, mph, knots or Beaufort.
   Shown only in worlds with regional weather; hidden with F1.
 - **Calendar** (top left by default): "14 Mar, Year 1", a 365-day year where every game day counts, sleeping included.
   It is shown in every world, whatever the world type, unless you switch it off in the settings.

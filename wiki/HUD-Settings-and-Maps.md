@@ -33,8 +33,8 @@ A small panel showing the weather **where you stand**:
 | **Temperature** | The air temperature at your eye height, one decimal, in °C or °F |
 | **Humidity** | A blue droplet and the relative humidity in percent |
 | **Wind arrow** | Points the way the wind blows. *Follows view* (default): up means the wind is at your back. *North up*: like a map. A small ring instead when the air is calm. |
-| **Wind** | The compass point the wind comes **from** (N, NE, E, SE, S, SW, W, NW) and its speed, gusts included. Shows **Calm** when the mean wind is under 0.3 m/s and the shown speed under 0.5 m/s. |
-| **Gusts** | "gusts ..." in grey: the strongest gust of the last **10 seconds** |
+| **Wind** | The compass point the open-air wind comes **from** (N, NE, E, SE, S, SW, W, NW) and its mean speed over the last 2 seconds. Shows **Calm** under 0.3 m/s. Under a roof or between walls it ends in "outside". |
+| **Gusts** | "gusts ..." in grey: the expected peak gust, mean × (1 + 2.5 × gustiness). Under a roof or between walls this line says how much of the wind reaches you instead: "sheltered here, 3 km/h" (shown even with the gust line switched off). |
 
 The speed and gust readings change twice a second, not every frame, so they stay readable.
 
@@ -207,7 +207,7 @@ Keys read by the code but **not** in the file, for weather work still in develop
 | Key | Default |
 |---|---|
 | `weather.physics` | `legacy` |
-| `weather.micro` | `off` |
+| `weather.micro` | `off` (`diagnostic`: experimental micro-climate in the new open-air weather; see [[Weather and Climate]]) |
 | `weather.fine` | `off` |
 | `weather.sim.radiusKm` | `300` |
 | `weather.calibration` | `offline` |

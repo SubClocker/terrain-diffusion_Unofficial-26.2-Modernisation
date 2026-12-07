@@ -44,7 +44,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>float uCloudBaseAltitudeY, uCloudTopAltitudeY</td><td>cloud base and tropopause (G = 0 and G = 1)</td></tr>
  *   <tr><td>float uSeaLevelY</td><td>sea level</td></tr>
  *   <tr><td>float uDhRenderDistanceBlocks</td><td>how far the world is drawn: Distant Horizons, else the view distance</td></tr>
- *   <tr><td>vec2 uWindVector</td><td>mean wind where the player is, m/s, x east, y = world z south</td></tr>
+ *   <tr><td>vec2 uWindVector</td><td>mean open-air wind of the area around the player (not sheltered by the player's roof), m/s, x east, y = world z south</td></tr>
  *   <tr><td>float uWindGust</td><td>how far the gust now exceeds the mean wind, m/s</td></tr>
  *   <tr><td>vec3 uLightningFlashPos</td><td>where the last flash lit the cloud</td></tr>
  *   <tr><td>float uLightningFlashIntensity</td><td>its brightness now, 0..1</td></tr>
@@ -245,9 +245,10 @@ public final class WeatherShaderBridge {
         oWindZ = windZ;
         oPhase = phase;
         float mpb = metresPerBlock();
-        windX += ClientWeather.localWindU() / mpb * 0.05;
-        windZ += ClientWeather.localWindV() / mpb * 0.05;
-        float speed = ClientWeather.meanWindSpeed() + windGust();
+        // the open-air wind of the area, not the wind under the player's roof: the whole view keeps swaying indoors
+        windX += ClientWeather.openWindU() / mpb * 0.05;
+        windZ += ClientWeather.openWindV() / mpb * 0.05;
+        float speed = ClientWeather.openWindSpeed() + windGust();
         phase += (0.45 + 0.11 * Math.min(speed, 40f)) * 0.05;
         // wrap last tick's values by the same amount, so the interpolation does not jump
         double wx = Math.floor(windX / WIND_WRAP) * WIND_WRAP, wz = Math.floor(windZ / WIND_WRAP) * WIND_WRAP;
@@ -468,14 +469,13 @@ public final class WeatherShaderBridge {
     }
 
     public static Vector2f windVector() {
-        return ClientWeather.active() ? new Vector2f(ClientWeather.localWindU(), ClientWeather.localWindV()) : new Vector2f();
+        return ClientWeather.active() ? new Vector2f(ClientWeather.openWindU(), ClientWeather.openWindV()) : new Vector2f();
     }
 
     public static float windGust() {
         if (!ClientWeather.active()) return 0f;
         float pt = partialTick();
-        float now = (float) Math.hypot(ClientWeather.gustU(pt), ClientWeather.gustV(pt));
-        return Math.max(0f, now - ClientWeather.meanWindSpeed());
+        return Math.max(0f, ClientWeather.openGust(pt) - ClientWeather.openWindSpeed());
     }
 
     public static Vector3f flashPosition() {

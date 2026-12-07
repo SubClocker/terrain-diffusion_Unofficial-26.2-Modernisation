@@ -232,17 +232,19 @@ All positions are world block coordinates, all heights block y.
 | `float uCloudTopAltitudeY` | Tropopause, the highest storm tops (8 to 16 km) |
 | `float uSeaLevelY` | Sea level |
 | `float uDhRenderDistanceBlocks` | How far the world is drawn: Distant Horizons' distance, else the view distance |
-| `vec2 uWindVector` | Mean wind where the player is, m/s (x east, y towards world z south) |
+| `vec2 uWindVector` | Mean open-air wind of the area around the player, m/s (x east, y towards world z south): not sheltered by the player's roof, so plants keep swaying while you are indoors |
 | `float uWindGust` | How far the gust now exceeds the mean wind, m/s |
 | `vec3 uLightningFlashPos` | Where the last flash lit the cloud |
 | `float uLightningFlashIntensity` | Its brightness now, 0..1 |
 | `float uWeatherActive` | 1 when the world runs the regional weather |
 | `vec4 uWeatherHere` | Over the player: cloud (x), cloud tops (y), temperature °C (z), relative humidity 0..1 (w) |
 | `vec2 uGroundWater` | Ground around the player: x how wet surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen) |
-| `vec2 uCloudDriftXZ` | How far the clouds have drifted (blocks), to move cloud noise with them |
+| `vec2 uCloudDriftXZ` | How far the low clouds have drifted (blocks), to move cloud noise with them |
+| `vec2 uCloudDriftVel` | How fast the low clouds drift now (blocks per second) |
+| `vec2 uCloudDriftMidXZ`, `vec2 uCloudDriftHighXZ` | The same as `uCloudDriftXZ` for the middle (Ac/As) and high (Ci/Cs) layers, each moved by its own wind |
 | `vec2 uWindOffsetXZ` | How far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | Plant flutter phase in cycles, quicker in more wind, wrapping every 1000 |
-| `vec2 uCloudUpperWind` | Wind at the cloud tops (m/s): cirrus streaks and anvils follow it |
+| `vec2 uCloudUpperWind` | Wind of the high cloud layer (m/s): cirrus streaks and anvils follow it |
 | `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting) |
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
 

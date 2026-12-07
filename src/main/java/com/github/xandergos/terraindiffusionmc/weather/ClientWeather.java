@@ -26,6 +26,16 @@ public final class ClientWeather {
     private static float localU, localV, gustiness, temperature, humidity, elevation;
     /** The wind now, gusts included (m/s, x east, z south), and the strongest of the last ten seconds. */
     private static float gustU, gustV, oGustU, oGustV, peak;
+    /** This tick's and last tick's gust factor (the gust speed over the mean), for the open-air gusts. */
+    private static float gustFactor = 1f, oGustFactor = 1f;
+    /**
+     * The open-air wind of the area around the player (m/s, x east, z south), smoothed: never sheltered by the roof or
+     * walls the player stands under. Foliage sway, rain slant and the shaders' wind follow it, so walking into a house
+     * does not calm the whole valley.
+     */
+    private static float openU, openV;
+    /** Block y of the top of the column under the player (client heightmap), NaN before it is known. */
+    private static volatile double obsTopY = Double.NaN;
     private static final float[] RECENT = new float[200];
     private static int recentAt;
     private static long ticks;
@@ -195,6 +205,11 @@ public final class ClientWeather {
         float gi = w != null ? ClientPages.nz(w.v()[Column.GUST_I], gustiness) : gustiness;
         hudMean += (mean - hudMean) / 40f;
         hudI += (gi - hudI) / 40f;
+        // the area's open-air wind, eased like the local wind (a second or two)
+        float[] o = UVI.get();
+        openWindTarget(o);
+        openU += (o[0] - openU) * 0.08f;
+        openV += (o[1] - openV) * 0.08f;
         groundWater(clock);
     }
 
@@ -316,6 +331,8 @@ public final class ClientWeather {
         float cos = (float) Math.cos(veer), sin = (float) Math.sin(veer);
         oGustU = gustU;
         oGustV = gustV;
+        oGustFactor = gustFactor;
+        gustFactor = factor;
         gustU = (localU * cos - localV * sin) * factor;
         gustV = (localU * sin + localV * cos) * factor;
         RECENT[recentAt] = (float) Math.hypot(gustU, gustV);
@@ -340,6 +357,9 @@ public final class ClientWeather {
         targetLocalU = targetLocalV = targetGust = targetTemp = targetHumidity = targetElevation = 0f;
         localU = localV = gustiness = temperature = humidity = elevation = 0f;
         gustU = gustV = oGustU = oGustV = peak = 0f;
+        gustFactor = oGustFactor = 1f;
+        openU = openV = 0f;
+        obsTopY = Double.NaN;
         java.util.Arrays.fill(RECENT, 0f);
         film = puddle = 0f;
         DRIFT.reset();
@@ -399,6 +419,41 @@ public final class ClientWeather {
     /** The strongest gust of the last ten seconds (m/s). */
     public static float peakGust() {
         return peak;
+    }
+
+    /**
+     * The open-air wind of the area around the player towards +x (east), m/s: the wind out of doors where the player
+     * is, not sheltered by the player's roof or walls (terrain shelter, valleys and ridges included). For what the whole
+     * view shows (foliage sway, rain slant, shader wind); {@link #localWindU} is the wind the player feels.
+     */
+    public static float openWindU() {
+        return openU;
+    }
+
+    /** The open-air wind of the area around the player towards +z (south), m/s; see {@link #openWindU}. */
+    public static float openWindV() {
+        return openV;
+    }
+
+    /** The open-air mean wind speed of the area around the player (m/s); see {@link #openWindU}. */
+    public static float openWindSpeed() {
+        return (float) Math.hypot(openU, openV);
+    }
+
+    /** The open-air wind now with gusts and lulls (m/s): {@link #openWindSpeed} times the gusts the player feels. */
+    public static float openGust(float partialTick) {
+        return openWindSpeed() * (oGustFactor + (gustFactor - oGustFactor) * partialTick);
+    }
+
+    /**
+     * How much of the outdoor wind reaches the player (0..1): the wind felt ({@link #meanWindSpeed}, under the roof
+     * and between the walls) over the open-air wind where the player stands ({@link #hudWind}); 1 in the open, in still
+     * air and while the server reports no open-air wind.
+     */
+    public static float shelterFactor() {
+        float open = hudMean;
+        if (open < 0.5f || fresh2() == null) return 1f;
+        return Math.max(0f, Math.min(1f, meanWindSpeed() / open));
     }
 
     public static float rain(float partialTick) {
@@ -632,6 +687,42 @@ public final class ClientWeather {
     /** The pages as a client-side micro field (AIR, TERRAIN). */
     public static com.github.xandergos.terraindiffusionmc.weather.core.MicroField microField() {
         return MICRO;
+    }
+
+    /**
+     * Block y of the top of the column under the player (client thread, every tick, from {@code WeatherClientNet}): the
+     * client heightmap, so the area's open-air wind is taken above the ground when the player is in a cave or cellar.
+     */
+    public static void observerTop(double y) {
+        obsTopY = y;
+    }
+
+    /**
+     * The target of the area's open-air wind ({U, V, I}): weather2 and the pages at the player's eye (open air, no
+     * roof), or the pages just above the top of the column when the eye is under the natural ground (a cave, a mine);
+     * without either, the regional wind the server reports (never the sheltered wind at the player).
+     */
+    private static void openWindTarget(float[] out) {
+        double x = obsX, y = obsY, z = obsZ, top = obsTopY;
+        if (!Double.isNaN(x)) {
+            float[] v = POINT.get();
+            // under the natural ground (the server's word; a house or a roof does not count), else, without weather2,
+            // deep under the top of the column
+            WeatherPayload2 w = fresh2();
+            boolean below = w != null ? w.v()[Column.BELOW_GROUND] > 0.5f : !Double.isNaN(top) && y < top - 8;
+            boolean have = below && !Double.isNaN(top)
+                    ? ClientPages.diagnose(PAGES, x, top + 1.6, z, v)   // over the surface: weather2 is under the rock
+                    : point(x, y, z, v);
+            if (have) {
+                out[0] = ClientPages.nz(v[Column.WIND_U], 0f);
+                out[1] = ClientPages.nz(v[Column.WIND_V], 0f);
+                out[2] = ClientPages.nz(v[Column.GUST_I], gustiness);
+                return;
+            }
+        }
+        out[0] = windU;
+        out[1] = windV;
+        out[2] = gustiness;
     }
 
     /** Where the player's eye is (client thread, every tick, from {@code WeatherClientNet}). */

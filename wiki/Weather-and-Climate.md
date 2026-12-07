@@ -166,7 +166,7 @@ The weather describes the sky in several layers. Without a shader pack you see v
 
 The systems' cloud cover goes from clear to overcast over a wide fringe (tens of kilometres, several minutes of play), so partly cloudy skies are common.
 
-**Vanilla clouds drift with the regional wind** at your position (not the sheltered local wind), instead of always westward: 10 m/s of wind moves them about one block per second.
+**Clouds drift with the wind of their own layer** at your position (never the sheltered wind where you stand), instead of always westward: the low layer with the wind near the cloud base, the middle and high layers with the faster winds aloft (cirrus typically 2-4 times as fast as the low clouds, in its own direction). A layer moves at its true speed at every world scale: 10 m/s carries it 12 km of the world per game day. A change of wind is eased in over 5 seconds, so the clouds never jump. Vanilla clouds follow the low layer's rule at their own height and glide at frame rate. The mod's shader packs move all their cloud noise with the low layer for now; the middle and high layers' drift is handed to packs as `uCloudDriftMidXZ` / `uCloudDriftHighXZ` (see [[Shaders and Photon]]).
 
 ## Seasons
 
@@ -252,7 +252,9 @@ The server also works out how **gusty** the wind is where you stand (the spread 
 | Rain | up to 0.08 |
 | Still, clear night (from about 21:10 to 06:50 on the game clock, cloud under 50 %) | the total is multiplied by 0.8 |
 
-Your game turns this into actual gusts and lulls from noise on three time scales (about 20, 6 and 2 seconds), different in every game. Gusts are sharper than lulls: peaks of about 1.3 times the mean in the open and 1.7 times among trees and buildings. The wind also veers a little either way, light winds most. The weather display shows the strongest gust of the last **10 seconds**.
+Your game turns this into actual gusts and lulls from noise on three time scales (about 20, 6 and 2 seconds), different in every game. Gusts are sharper than lulls: peaks of about 1.3 times the mean in the open and 1.7 times among trees and buildings. The wind also veers a little either way, light winds most. The weather display shows the open-air mean wind (over the last 2 seconds) and the expected peak gust, mean × (1 + 2.5 × gustiness).
+
+**Indoors.** A roof or walls shelter only you: the wind you feel (and the "sheltered here" line of the weather display) drops, but the plants, rain and shader wind of the whole view, and the wind sounds you hear from outside, keep following the **open-air wind** of the area (taken above the ground when you are in a cave).
 
 ## Wet ground and puddles
 
@@ -342,7 +344,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 | Water freezing | On days with a mean of −2 °C or below (or air at −5 °C); the ice melts again above about 3 °C once the day's mean is above 0 °C |
 | Lightning strikes | Only in chunks under a thunderstorm |
 | The game's "is it raining here" check | Asked of the weather at that block |
-| Vanilla clouds | Drift with the local wind |
+| Vanilla clouds | Drift with the low cloud layer's wind |
 | River current | Faster after rain upstream |
 | Vanilla's world-wide weather cycle | Switched off; the world-wide rain and thunder levels are 0 unless a `/weather` command is in force |
 
@@ -355,7 +357,7 @@ These are **not** on this branch:
 - **No wind hazards.** The wind does not push, slow or blind players or mobs (only river water carries things).
 - **Rain does not put out fires locally.** Fire still asks vanilla's world-wide rain flag, which under regional weather is only set by `/weather rain` or `/weather thunder`.
 - The simulation radius is fixed at about 300 km.
-- A few `weather.*` keys are read from `config/terrain-diffusion-mc.properties` for weather work still in development (`weather.physics`, `weather.micro`, `weather.fine`, `weather.sim.radiusKm`, `weather.calibration`, `weather.debug.perf`). On this branch they change nothing; only `weather.regional` matters. See [[HUD Settings and Maps]] for every config key.
+- A few `weather.*` keys are read from `config/terrain-diffusion-mc.properties` for weather work still in development (`weather.physics`, `weather.fine`, `weather.sim.radiusKm`, `weather.calibration`, `weather.debug.perf`). On this branch they change nothing; only `weather.regional` matters. `weather.micro=diagnostic` switches on an **experimental micro-climate** (cold-air pools in hollows and valleys, thermal belts on slopes, valley and lake breezes) in the new open-air weather the server sends; it is **off** by default and not tuned for play yet. See [[HUD Settings and Maps]] for every config key.
 
 Known quirk: wind on exposed summits and in canyons can read unrealistically high (well over 150 km/h on an alpine scree slope, for example).
 
