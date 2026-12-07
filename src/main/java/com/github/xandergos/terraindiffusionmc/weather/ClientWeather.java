@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column;
 import com.github.xandergos.terraindiffusionmc.weather.core.AirOut;
 import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
 
@@ -29,8 +30,11 @@ public final class ClientWeather {
     private static int recentAt;
     private static long ticks;
     private static final FastNoiseLite STRENGTH = noise(0x6057), VEER = noise(0x7EE2);
-    /** How far the clouds have drifted with the wind (blocks), and last tick's value. */
-    private static double cloudX, cloudZ, oCloudX, oCloudZ;
+    /** The cloud layers' drift (§3.4). */
+    private static final ClientPages.Drift DRIFT = new ClientPages.Drift();
+    /** The latest weather2 values (null before the first), its world geometry, and ticks since it came. */
+    private static volatile WeatherPayload2 latest2;
+    private static int since2 = Integer.MAX_VALUE;
 
     private ClientWeather() {
     }
@@ -78,14 +82,83 @@ public final class ClientWeather {
             java.util.Arrays.fill(RECENT, 0f);
         }
         sinceReport = 0;
+        // without weather2 (an older server) the cloud layers follow a column made from the regional surface wind
+        if (since2 >= STALE_TICKS) {
+            float[] col = ClientPages.Column.blank();
+            float ground = targetElevation - 1.6f;
+            ClientPages.Column.legacy(col, targetU, targetV, ground, targetTemp,
+                    (float) Thermo.dewPoint(targetTemp, Math.max(0.01f, targetHumidity)));
+            DRIFT.target(col, metresPerBlock(), seaLevel());
+        }
     }
 
-    /** Cloud drift per tick (blocks) per m/s of wind: 10 m/s moves the clouds about 1 block a second. */
-    private static final double DRIFT = 0.005;
+    /** The decoded atmosphere pages (FAR, AIR, TERRAIN), for the client diagnosis and the sibling's grids and maps. */
+    private static final ClientPages.Store PAGES = new ClientPages.Store();
+
+    /** The decoded atmosphere pages ({@code weather_grid5}); never null, pages null until received. */
+    public static ClientPages.Store pages() {
+        return PAGES;
+    }
+
+    /**
+     * Bumps whenever the client's pages are dropped (leaving a world, changing dimension): a page decoded for an
+     * earlier epoch is not stored.
+     */
+    private static volatile int pageEpoch;
+    /** Ticks since the last page was stored; pages older than {@link #PAGE_STALE_TICKS} are dropped. */
+    private static int sincePage = Integer.MAX_VALUE;
+    /** About three far-page periods (400 ticks) without any page: the server no longer sends them here. */
+    static final int PAGE_STALE_TICKS = 1200;
+
+    /** The page epoch now (client thread, when a page payload arrives). */
+    public static int pageEpoch() {
+        return pageEpoch;
+    }
+
+    /** Drops the pages (client thread): a dimension change, or the server stopped sending them. */
+    public static void dropPages() {
+        pageEpoch++;
+        PAGES.clear();
+        sincePage = Integer.MAX_VALUE;
+    }
+
+    /** A decoded page (client thread; the decode ran on {@code td-weather-client}). */
+    public static void receivePage(com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec.Page page) {
+        PAGES.put(page);
+        sincePage = 0;
+    }
+
+    /** A decoded page of the given epoch (client thread): dropped when the pages were reset since it arrived. */
+    public static void receivePage(com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec.Page page, int epoch) {
+        if (epoch != pageEpoch) return;
+        receivePage(page);
+    }
+
+    /** The server's weather2 report (client thread). */
+    public static void receive2(WeatherPayload2 p) {
+        latest2 = p;
+        since2 = 0;
+        reports++;
+        DRIFT.target(p.v(), p.mpb(), p.seaLevel());
+    }
+
+    /** Metres per block of the world: weather2's, else this side's world scale (single player, or a guess). */
+    public static double metresPerBlock() {
+        WeatherPayload2 p = latest2;
+        return p != null && p.mpb() > 0f ? p.mpb() : WeatherService.metresPerBlock();
+    }
+
+    /** Block y of the sea surface: weather2's, else this side's world. */
+    public static int seaLevel() {
+        WeatherPayload2 p = latest2;
+        return p != null ? p.seaLevel() : com.github.xandergos.terraindiffusionmc.world.HeightConverter.seaLevel();
+    }
 
     /** Called every client tick. */
     public static void tick() {
         if (sinceReport < Integer.MAX_VALUE) sinceReport++;
+        if (since2 < Integer.MAX_VALUE) since2++;
+        if (sincePage < Integer.MAX_VALUE && ++sincePage >= PAGE_STALE_TICKS) dropPages();
         oRain = rain;
         oThunder = thunder;
         rain = approach(rain, targetRain, 0.01f);
@@ -103,13 +176,15 @@ public final class ClientWeather {
         elevation += (targetElevation - elevation) * 0.05f;
         ticks++;
         gusts();
-        // clouds drift with the wind
-        oCloudX = cloudX;
-        oCloudZ = cloudZ;
-        if (active()) {
-            cloudX += windU * DRIFT;
-            cloudZ += windV * DRIFT;
-        }
+        // the clouds drift with their layers' winds
+        DRIFT.tick(metresPerBlock(), active());
+        // the HUD's mean wind at the player, smoothed over 40 ticks (2 s)
+        WeatherPayload2 w = fresh2();
+        float mean = w != null ? (float) Math.hypot(ClientPages.nz(w.v()[Column.WIND_U], 0f), ClientPages.nz(w.v()[Column.WIND_V], 0f))
+                : (float) Math.hypot(localU, localV);
+        float gi = w != null ? ClientPages.nz(w.v()[Column.GUST_I], gustiness) : gustiness;
+        hudMean += (mean - hudMean) / 40f;
+        hudI += (gi - hudI) / 40f;
     }
 
     /**
@@ -156,7 +231,13 @@ public final class ClientWeather {
         localU = localV = gustiness = temperature = humidity = elevation = 0f;
         gustU = gustV = oGustU = oGustV = peak = 0f;
         java.util.Arrays.fill(RECENT, 0f);
-        cloudX = cloudZ = oCloudX = oCloudZ = 0;
+        DRIFT.reset();
+        dropPages();
+        latest2 = null;
+        since2 = Integer.MAX_VALUE;
+        hudMean = hudI = 0f;
+        cells = java.util.List.of();
+        obsX = obsY = obsZ = Double.NaN;
     }
 
     /** Air temperature where the player stands (degC). */
@@ -234,12 +315,14 @@ public final class ClientWeather {
         return windV;
     }
 
+    /** How far the low clouds have drifted towards +x (blocks): {@code cloudOffset(CLOUD_LOW, partialTick, 0)}. */
     public static double cloudX(float partialTick) {
-        return oCloudX + (cloudX - oCloudX) * partialTick;
+        return cloudOffset(CLOUD_LOW, partialTick, 0);
     }
 
+    /** How far the low clouds have drifted towards +z (blocks): {@code cloudOffset(CLOUD_LOW, partialTick, 1)}. */
     public static double cloudZ(float partialTick) {
-        return oCloudZ + (cloudZ - oCloudZ) * partialTick;
+        return cloudOffset(CLOUD_LOW, partialTick, 1);
     }
 
     // ------------------------------------------------------------------
@@ -255,76 +338,227 @@ public final class ClientWeather {
     public record Sea(float hsWind, float tpWind, float hsSwell, float tpSwell, float swellDirX, float swellDirZ,
                       float fetchM, boolean onshore, byte waterKind) {}
 
-    /** Open-air state at a point (client thread; same record and semantics as the server's); never null. B0: at the player. */
+    /**
+     * Open-air state at a point (client thread; same record and semantics as the server's); never null. Near the player
+     * (≤ 8 blocks) the server's weather2 values, blended to the page diagnosis over 8-24 blocks; over the AIR page
+     * (96 fine cells) and the FAR page beyond, the diagnosis of {@link ClientPages#diagnose}; with neither, the legacy
+     * weather at the player (source 3, 4 while the server reports nothing).
+     */
     public static WeatherService.Air air(double x, double y, double z) {
-        return legacyDetail().air();
+        return airDetail(x, y, z).air();
     }
 
-    /** Same point with everything known. B0: at the player; fields today's weather does not have are NaN, 0 or MIN_VALUE. */
+    /** Same point with everything known; fields the client data does not have are NaN, 0 or MIN_VALUE. */
     public static WeatherService.AirDetail airDetail(double x, double y, double z) {
-        return legacyDetail();
+        float[] v = POINT.get();
+        if (!point(x, y, z, v)) return legacyDetail();
+        AirOut o = new AirOut();
+        o.tempC = v[Column.TEMP];
+        o.humidity = v[Column.RH];
+        o.windU = ClientPages.nz(v[Column.WIND_U], 0f);
+        o.windV = ClientPages.nz(v[Column.WIND_V], 0f);
+        o.gustiness = ClientPages.nz(v[Column.GUST_I], ClientPages.DEFAULT_GUST_I);
+        o.cloudCover = ClientPages.nz(v[Column.CLOUD], 0f);
+        o.lowCloud = ClientPages.nz(v[Column.LOW], 0f);
+        o.precipRate = ClientPages.nz(v[Column.PRECIP], 0f);
+        o.precipType = (int) ClientPages.nz(v[Column.PTYPE], 0f);
+        o.sunAltitudeDeg = v[Column.SUN_ALT];
+        o.directBeam = v[Column.BEAM];
+        o.diffuse = v[Column.DIFFUSE];
+        o.yearPhase = v[Column.YEAR_PHASE];
+        o.dewPointC = v[Column.DEW];
+        o.wetBulbC = v[Column.WET_BULB];
+        o.pressureHpa = v[Column.PRESSURE];
+        o.tFreeC = o.tDailyMeanC = o.tClimC = Float.NaN;
+        o.blTopY = Integer.MIN_VALUE;
+        o.cloudBaseY = iy(v[Column.CLOUD_BASE_Y]);
+        o.cloudTopY = iy(v[Column.CLOUD_TOP_Y]);
+        o.freezingLevelY = iy(v[Column.FREEZING_Y]);
+        o.snowLevelY = o.fogTopY = Integer.MIN_VALUE;
+        o.fog = ClientPages.nz(v[Column.FOG], 0f);
+        o.visibilityM = v[Column.VISIBILITY];
+        o.midCloud = v[Column.MID];
+        o.highCloud = v[Column.HIGH];
+        o.thunder = ClientPages.nz(v[Column.THUNDER], 0f);
+        o.thunderDistanceM = Float.NaN;
+        o.snowFraction = ClientPages.nz(v[Column.SNOW_FRACTION], o.precipType == Thermo.SNOW ? 1f : 0f);
+        o.accumMmPerGameSecond = ClientPages.nz(v[Column.ACCUM], o.precipRate * 72f / 3600f);
+        o.freeU = v[Column.FREE_U];
+        o.freeV = v[Column.FREE_V];
+        o.lowCloudU = v[Column.LOWCLOUD_U];
+        o.lowCloudV = v[Column.LOWCLOUD_V];
+        o.gustPeakFactor = ClientPages.nz(v[Column.GUST_PEAK], 1f + 2.5f * o.gustiness);
+        o.snowDepthM = ClientPages.nz(v[Column.SNOW_DEPTH], 0f);
+        o.soilWetness = o.recentRainMm = o.waterTempC = Float.NaN;
+        o.waterKind = waterKindAt((int) Math.floor(x), (int) Math.floor(z));
+        o.poolDeltaK = ClientPages.nz(v[Column.POOL_DK], 0f);
+        o.microDeltaK = ClientPages.nz(v[Column.MICRO_DK], 0f);
+        o.sunAzimuthDeg = Float.NaN;
+        o.belowGround = v[Column.BELOW_GROUND] > 0.5f;
+        WeatherPayload2 w = fresh2();
+        o.source = w != null ? w.source() : PAGES.far() != null ? PAGES.far().source : 4;
+        o.generation = generation();
+        return WeatherService.AirDetail.of(o);
     }
 
-    /** Open-air U, V and I. B0: the mean wind and gustiness at the player (today's {@link #localWindU}, {@link #localWindV}). */
+    /** Open-air U, V and I at a point (see {@link #air}). */
     public static Wind windAt(double x, double y, double z) {
-        return new Wind(localU, localV, gustiness);
+        float[] uvi = new float[3];
+        windAt(x, y, z, uvi);
+        return new Wind(uvi[0], uvi[1], uvi[2]);
     }
 
     /** Allocation-free {@link #windAt(double, double, double)}: outUVI = {U, V, I}. */
     public static void windAt(double x, double y, double z, float[] outUVI) {
-        outUVI[0] = localU;
-        outUVI[1] = localV;
-        outUVI[2] = gustiness;
+        float[] v = POINT.get();
+        if (!point(x, y, z, v)) {
+            outUVI[0] = localU;
+            outUVI[1] = localV;
+            outUVI[2] = gustiness;
+            return;
+        }
+        outUVI[0] = ClientPages.nz(v[Column.WIND_U], 0f);
+        outUVI[1] = ClientPages.nz(v[Column.WIND_V], 0f);
+        outUVI[2] = ClientPages.nz(v[Column.GUST_I], ClientPages.DEFAULT_GUST_I);
     }
 
-    /** Instantaneous gust-field speed, m/s. B0: today's gusting wind at the player, |({@link #gustU}, {@link #gustV})|. */
+    /**
+     * Instantaneous gust-field speed, m/s (§3.2): |V|·(1 + I·clamp(n, −2.5, 3.2)), n unit-variance noise advected with the
+     * wind (L_g ≈ 100 m, T_g ≈ 8 s), the same at every point of a gust.
+     */
     public static float gustAt(double x, double y, double z, float partialTick) {
-        return (float) Math.hypot(gustU(partialTick), gustV(partialTick));
+        float[] uvi = UVI.get();
+        windAt(x, y, z, uvi);
+        double mpb = metresPerBlock(), t = (ticks + partialTick) / 20.0;
+        double xm = x * mpb - uvi[0] * t, zm = z * mpb - uvi[1] * t;
+        double n = GUST.GetNoise((float) (xm / 100.0), (float) (zm / 100.0), (float) (t / 8.0)) / 0.3;
+        double speed = Math.hypot(uvi[0], uvi[1]);
+        return (float) (speed * Math.max(0.0, 1.0 + uvi[2] * Math.max(-2.5, Math.min(3.2, n))));
     }
 
-    /** The HUD wind, m/s. B0: what the HUD shows today, the gusting wind at the player this tick. */
+    /** |V| at the player smoothed over 40 ticks, m/s (the HUD's "W"). */
     public static float hudWind() {
-        return (float) Math.hypot(gustU, gustV);
+        return hudMean;
     }
 
-    /** The HUD gust, m/s. B0: what the HUD shows today, the strongest gust of the last ten seconds (at least the wind). */
+    /** The HUD's expected peak gust, m/s: hudWind()·(1 + 2.5·I). */
     public static float hudGust() {
-        return Math.max(peak, hudWind());
+        return hudMean * (1f + 2.5f * hudI);
     }
 
-    /** Cloud offset of a layer in blocks (axis 0 = x, 1 = z). B0: today's single drift ({@link #cloudX}, {@link #cloudZ}). */
+    /**
+     * How far cloud layer {@code layer} has drifted with its wind, blocks (axis 0 = x, 1 = z), integrated every tick at
+     * V/(20·mpb) blocks per tick: 10 m/s moves a layer 12 km of world per game day at every world scale (§3.4).
+     */
     public static double cloudOffset(int layer, float partialTick, int axis) {
-        return axis == 0 ? cloudX(partialTick) : cloudZ(partialTick);
+        return DRIFT.offset(layer, partialTick, axis);
     }
 
-    /** Wind that moves a cloud layer, m/s (axis 0 = x, 1 = z). B0: today's regional wind, the same for every layer. */
+    /** The wind moving cloud layer {@code layer} now, m/s (axis 0 = x, 1 = z); see {@link ClientPages.Column#layerWind}. */
     public static float cloudWind(int layer, int axis) {
-        return axis == 0 ? windU : windV;
+        return DRIFT.wind(layer, axis);
     }
 
-    /** Precipitation type at a point (Air.precipType). B0: the wet-bulb rule at the player (see {@link #legacyDetail}). */
+    /** Precipitation type at a point (Air.precipType): the point's (see {@link #air}), else the legacy rule at the player. */
     public static int precipTypeAt(double x, double y, double z) {
-        return legacyPrecipType();
+        float[] v = POINT.get();
+        if (!point(x, y, z, v)) return legacyPrecipType();
+        return ClientPages.nz(v[Column.PRECIP], 0f) > 0f ? (int) ClientPages.nz(v[Column.PTYPE], 0f) : Thermo.NONE;
     }
 
-    /** Biome#getTemperature for mod biomes, the server's mapping. B0: the client hooks (none installed: NaN = keep vanilla's). */
+    /**
+     * Biome#getTemperature for mod biomes, the server's mapping (Thermo.mcTemperature of the wet-bulb temperature) at the
+     * point from weather2 and the pages; NaN (keep vanilla's) when the client has neither.
+     */
     public static float mcTemperatureAt(int x, int y, int z) {
-        return WeatherRuntime.client().mcTemperature(x, y, z);
+        // only a physical view's temperature uses the wet-bulb mapping: under legacy physics the server keeps the biome's
+        // base temperature plus the weather anomaly, and the client must agree with it on rain versus snow
+        WeatherPayload2 w = fresh2();
+        int source = w != null ? w.source() : PAGES.far() != null ? PAGES.far().source : 4;
+        if (source > 2) return Float.NaN;
+        float[] v = POINT.get();
+        if (!point(x + 0.5, y + 0.5, z + 0.5, v) || Float.isNaN(v[Column.WET_BULB])) return Float.NaN;
+        return Thermo.mcTemperature(v[Column.WET_BULB]);
     }
 
-    /** WaterKind ordinal of a block column. B0: LAND (today's weather knows no water kinds). */
+    /** WaterKind ordinal of a block column (TERRAIN page per 4×4 blocks, else the AIR page's majority); LAND if unknown. */
     public static byte waterKindAt(int x, int z) {
-        return 0;
+        return MICRO.waterKind(x, z);
     }
 
-    /** Sea state at a column. B0: calm, unknown fetch, LAND (today's weather has no sea state). */
+    /** Sea state at a column: the wind sea of the local wind over an open-sea (200 km) or lake (5 km) fetch; no swell yet. */
     public static Sea seaAt(double x, double z) {
-        return new Sea(0f, 0f, 0f, 0f, 0f, 0f, Float.NaN, false, (byte) 0);
+        byte kind = waterKindAt((int) Math.floor(x), (int) Math.floor(z));
+        float[] uvi = UVI.get();
+        windAt(x, seaLevel() + 2, z, uvi);
+        double u = Math.hypot(uvi[0], uvi[1]);
+        double fetch = kind == 1 ? 200_000.0 : kind == 2 ? 5_000.0 : kind == 3 ? 200.0 : 0.0;
+        double[] hs = new double[2];
+        ClientPages.windSea(u, fetch, hs);
+        return new Sea((float) hs[0], (float) hs[1], 0f, 0f, 0f, 0f, fetch > 0 ? (float) fetch : Float.NaN, false, kind);
     }
 
-    /** Generation of the client's weather data. B0: 0 (no pages yet). */
+    /** Generation of the client's weather data: bumps with every page and weather2 report. */
     public static long generation() {
-        return 0L;
+        WeatherPayload2 w = latest2;
+        return Math.max(PAGES.generation(), w != null ? w.generation() : 0L) + reports;
+    }
+
+    /** The pages as a client-side regional view (FAR). */
+    public static com.github.xandergos.terraindiffusionmc.weather.core.RegionalView regionalView() {
+        return REGIONAL;
+    }
+
+    /** The pages as a client-side micro field (AIR, TERRAIN). */
+    public static com.github.xandergos.terraindiffusionmc.weather.core.MicroField microField() {
+        return MICRO;
+    }
+
+    /** Where the player's eye is (client thread, every tick, from {@code WeatherClientNet}). */
+    public static void observer(double x, double y, double z) {
+        obsX = x;
+        obsY = y;
+        obsZ = z;
+    }
+
+    /** The convective cells of the last {@code weather_cells1} (immutable; empty while there are none). */
+    public static java.util.List<com.github.xandergos.terraindiffusionmc.weather.core.ConvCell> cells() {
+        return cells;
+    }
+
+    /** A {@code weather_cells1} report (client thread). */
+    public static void receiveCells(WeatherCellsPayload p) {
+        cells = p.cells();
+    }
+
+    private static final ThreadLocal<float[]> POINT = ThreadLocal.withInitial(Column::blank),
+            DIAG = ThreadLocal.withInitial(Column::blank), UVI = ThreadLocal.withInitial(() -> new float[3]);
+    private static final com.github.xandergos.terraindiffusionmc.weather.core.RegionalView REGIONAL = new ClientPages.PagesRegional(PAGES);
+    private static final ClientPages.PagesMicro MICRO = new ClientPages.PagesMicro(PAGES);
+    private static final FastNoiseLite GUST = noise(0x6A57);
+    private static volatile double obsX = Double.NaN, obsY = Double.NaN, obsZ = Double.NaN;
+    private static volatile java.util.List<com.github.xandergos.terraindiffusionmc.weather.core.ConvCell> cells = java.util.List.of();
+    private static float hudMean, hudI;
+    private static long reports;
+
+    /** weather2 while it is fresh, else null. */
+    private static WeatherPayload2 fresh2() {
+        WeatherPayload2 w = latest2;
+        return w != null && since2 < STALE_TICKS ? w : null;
+    }
+
+    /** The point's Column values: weather2 near the player blended into the page diagnosis; false with neither. */
+    private static boolean point(double x, double y, double z, float[] out) {
+        WeatherPayload2 w = fresh2();
+        float[] diag = DIAG.get();
+        boolean have = ClientPages.diagnose(PAGES, x, y, z, diag);
+        double d = Double.isNaN(obsX) ? 0.0
+                : Math.sqrt((x - obsX) * (x - obsX) + (y - obsY) * (y - obsY) + (z - obsZ) * (z - obsZ));
+        return ClientPages.blend(w != null ? w.v() : null, have ? diag : null, d, out);
+    }
+
+    private static int iy(float y) {
+        return Float.isNaN(y) ? Integer.MIN_VALUE : Math.round(y);
     }
 
     /**
