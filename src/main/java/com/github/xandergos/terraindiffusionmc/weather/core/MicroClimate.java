@@ -16,8 +16,11 @@ import java.util.List;
  * <ul>
  *   <li><b>local</b> (aspect, sub-cell snow, wetlands and rivers): made zero-mean over each L3 cell (3 km);</li>
  *   <li><b>pool</b> (cold-pool profile and thermal belt): its L3-cell mean is handed back to a physical L3 (source ≤ 2)
- *       as surface inversion and subtracted here; over the legacy or stub regional view (which has no surface
- *       inversion) it is kept whole;</li>
+ *       as surface inversion and subtracted here, once the regional engine says it takes the hand-back
+ *       ({@link #regionalTakesPoolHandback}); otherwise (legacy or stub view, or a physical view without it) it is kept
+ *       whole. Pools are closed depressions (one budget per depression across tiles, profile from the true floor) and
+ *       open valleys (D_eff = c·V_d, part of the cold air drains); the deltas are pool versus plain (the plain's own
+ *       surface inversion is taken out), and the pool's own fog caps its cooling;</li>
  *   <li><b>meso</b> (coastal diurnal-range moderation, breeze cooling, lee shore): resolved-scale signals of 10-60 km
  *       that the 3 km mean must keep; the DTR term has a zero daily mean.</li>
  * </ul>
@@ -43,6 +46,10 @@ public final class MicroClimate {
         // WP3 additions: the term families before finish(), winds and diagnostics per cell
         public final float[] localK, poolBeltK, mesoK, beltK, du10, dv10, dRh, shelter, speedUpDS, gapFactor;
         public final float[] convergence, cumulusLine, poolTopM, fogTopM, snowCover, snowRaw;
+        /** Inversion depth (m) each cell's heat deficit was last spread over (a shrinking depth mixes the excess out). */
+        public final float[] dInvM;
+        /** The closed depressions of the last step (td-weather-grid only): {@link #finish} gives each one heat budget. */
+        final List<Pool> pools = new ArrayList<>();
         /** Regional samples per RB×RB block (refreshed each step). */
         public RegionalSample[] regional;
         public int rbx, rbz;
@@ -74,6 +81,7 @@ public final class MicroClimate {
             fogTopM = grid.newField();
             snowCover = grid.newField();
             snowRaw = grid.newField();
+            dInvM = grid.newField();
             java.util.Arrays.fill(snowFactor, 1f);
             java.util.Arrays.fill(shelter, 1f);
             java.util.Arrays.fill(gapFactor, 1f);
@@ -106,6 +114,56 @@ public final class MicroClimate {
         }
     }
 
+    /**
+     * Set by the regional engine (WP2) once its surface inversion includes the L3-cell mean of the pool family handed
+     * back by the micro-climate (§6.7). Until then the pool family is kept whole whatever the view's source, so a
+     * physical view that does not take the hand-back does not leave rims and plains too warm at night.
+     */
+    public static volatile boolean regionalTakesPoolHandback = false;
+
+    /** One closed depression as seen by one tile in one step (its cells in the tile, its budget's inputs and result). */
+    static final class Pool {
+        final long key;
+        final int[] cells;
+        final float[] hAbove;
+        final int floorCell;
+        final double floorM, localLowM, sat, plainShare;
+        double dInv, heat;
+        boolean pool;
+
+        Pool(long key, int[] cells, float[] hAbove, int floorCell, double floorM, double localLowM, double sat, double plainShare) {
+            this.key = key;
+            this.cells = cells;
+            this.hAbove = hAbove;
+            this.floorCell = floorCell;
+            this.floorM = floorM;
+            this.localLowM = localLowM;
+            this.sat = sat;
+            this.plainShare = plainShare;
+        }
+
+        /** The pool's deficit relative to the plain (K, ≥ 0). */
+        double relK() {
+            return MicroState.poolDeficitK(heat, dInv, sat) * (1.0 - plainShare);
+        }
+
+        /** Writes the heat, depth and profile into the state's cells. */
+        void apply(State st) {
+            double rel = relK();
+            for (int c = 0; c < cells.length; c++) {
+                int q = cells[c];
+                st.heatDeficitJm2[q] = (float) heat;
+                st.dInvM[q] = (float) dInv;
+                st.poolDeltaK[q] = pool ? (float) (-rel * Math.max(0.0, 1.0 - hAbove[c] / Math.max(1.0, dInv))) : 0f;
+                st.poolTopM[q] = pool ? (float) (floorM + dInv) : Float.NaN;
+            }
+        }
+    }
+
+    static long poolKey(double spillM, double floorM) {
+        return Math.round(spillM * 2.0) * 1_000_003L + Math.round(floorM * 2.0);
+    }
+
     /** Advances a tile's state by dtSec of weather time to tSec, on the regional view and the overworld clock. */
     public static void step(TerrainIndices.Tile tile, State state, RegionalView regional, long clock, double tSec, double dtSec) {
         stepLocal(tile, state, regional, clock, tSec, dtSec);
@@ -126,7 +184,7 @@ public final class MicroClimate {
             }
         }
         RegionalSample rc = st.regional[(st.rbx / 2) + (st.rbz / 2) * st.rbx];
-        st.handback = rc.source <= 2;
+        st.handback = rc.source <= 2 && regionalTakesPoolHandback;
         double meanGround = 0;
         for (int k = 0; k < n; k++) meanGround += tile.groundM[k];
         meanGround /= Math.max(1, n);
@@ -151,18 +209,27 @@ public final class MicroClimate {
             st.snowCover[k] = (float) snowCover(r, tile.groundM[k]);
         }
 
-        // ---- cold pools: one heat budget per depression (cells sharing a spill level), profile by height ----
+        // ---- cold pools (§6.2) ----
+        // closed depressions: one heat budget per depression (cells sharing a spill level and a floor, both found on the
+        // whole input grid), profile from the true floor; open valleys: a budget per cell for the floor of its valley
+        float[] prevFog = st.fog.clone();            // the pool's own fog or stratus of the last step caps its cooling
         java.util.Arrays.fill(st.poolBeltK, 0f);
         java.util.Arrays.fill(st.beltK, 0f);
         java.util.Arrays.fill(st.poolDeltaK, 0f);
         java.util.Arrays.fill(st.poolTopM, Float.NaN);
         java.util.Arrays.fill(st.fog, 0f);
         java.util.Arrays.fill(st.fogTopM, Float.NaN);
+        st.pools.clear();
+        boolean physical = rc.source <= 2;
+        float[] labelDepth = new float[n];
+        boolean[] closed = new boolean[n], isFloor = new boolean[n];
         HashMap<Long, int[]> groups = new HashMap<>();
         HashMap<Long, Integer> counts = new HashMap<>();
         for (int k = 0; k < n; k++) {
-            if (tile.fillDepthM[k] <= 0.5f) continue;
-            long key = Math.round((tile.groundM[k] + tile.fillDepthM[k]) * 2.0);
+            float spill = tile.poolSpillM[k], fl = tile.poolFloorM[k];
+            if (!(spill - fl > 0.5f)) continue;
+            closed[k] = true;
+            long key = poolKey(spill, fl);
             int c = counts.merge(key, 1, Integer::sum);
             int[] arr = groups.get(key);
             if (arr == null || arr.length < c) {
@@ -174,15 +241,24 @@ public final class MicroClimate {
         }
         List<double[]> pools = new ArrayList<>();   // floorCell, floorM, dInv, dT, clear, calm, night
         for (var e : groups.entrySet()) {
-            int[] cells = e.getValue();
             int cn = counts.get(e.getKey());
+            int[] cells = java.util.Arrays.copyOf(e.getValue(), cn);
             int floor = cells[0];
             for (int c = 1; c < cn; c++) if (tile.groundM[cells[c]] < tile.groundM[floor]) floor = cells[c];
-            double depth = tile.fillDepthM[floor], floorM = tile.groundM[floor];
+            double floorM = tile.poolFloorM[floor], depth = tile.poolSpillM[floor] - floorM;
+            float[] hAbove = new float[cn];
+            for (int c = 0; c < cn; c++) {
+                hAbove[c] = (float) Math.max(0.0, tile.groundM[cells[c]] - floorM);
+                labelDepth[cells[c]] = (float) depth;
+            }
             RegionalSample r = st.regionalAt(floor);
-            double uRim = rimWind(r), low = clamp01(r.cloudLow + r.fog), mid = r.cloudMid, snow = st.snowCover[floor];
+            double uRim = rimWind(r), lowR = clamp01(r.cloudLow + r.fog), mid = r.cloudMid, snow = st.snowCover[floor];
+            double low = clamp01(lowR + prevFog[floor]);
             boolean nt = shade[floor];
-            double heat = st.heatDeficitJm2[floor];
+            double plainS = MicroState.plainShare(physical, r.surfaceInversionK, lowR, mid);
+            Pool p = new Pool(e.getKey(), cells, hAbove, floor, floorM, tile.groundM[floor], MicroState.dtSat(depth), plainS);
+            p.dInv = Math.min(depth, MicroState.hInv(uRim));
+            double heat = MicroState.rescaleForDepth(st.heatDeficitJm2[floor], st.dInvM[floor], p.dInv);
             if (depth > 10.0 * (1 - MicroState.HYSTERESIS)) {
                 double hs = nt ? 0.0 : sensible(r, sun, cosZ, tile.albedo[floor], snow);
                 if (persistentGate(r, month, snow)) hs = Math.min(hs, MicroState.PERSISTENT_HS_CAP);
@@ -191,58 +267,79 @@ public final class MicroClimate {
                 double dtEarth = dtGame * 72.0 * (nt ? sun.kNight() : sun.kDay());
                 heat = MicroState.stepHeat(heat, nt, tile.taf[floor], depth, uRim, low, mid, snow, hs, dtEarth);
             } else heat = 0.0;
-            double dInv = Math.min(depth, MicroState.hInv(uRim));
-            double dT = MicroState.poolDeficitK(heat, dInv, MicroState.dtSat(depth));
-            byte lab = MicroState.label(st.label[floor], depth, dT, 0.0);
-            for (int c = 0; c < cn; c++) {
-                int q = cells[c];
-                st.heatDeficitJm2[q] = (float) heat;
-                if (lab != 1) continue;
-                double h = tile.groundM[q] - floorM;
-                st.poolDeltaK[q] = (float) (-dT * Math.max(0.0, 1.0 - h / Math.max(1.0, dInv)));
-                st.poolTopM[q] = (float) (floorM + dInv);
-            }
-            if (lab == 1) {
-                st.label[floor] = 1;
-                pools.add(new double[]{floor, floorM, dInv, dT, MicroState.fCloud(low, mid), MicroState.fWind(uRim), nt ? 1 : 0});
-            } else st.label[floor] = 0;
+            p.heat = heat;
+            byte lab = MicroState.label(st.label[floor], depth, p.relK(), 0.0);
+            p.pool = lab == 1;
+            st.label[floor] = lab == 1 ? (byte) 1 : 0;
+            isFloor[floor] = true;
+            p.apply(st);
+            st.pools.add(p);
+            if (p.pool) pools.add(new double[]{floor, floorM, p.dInv, p.relK(), MicroState.fCloud(lowR, mid), MicroState.fWind(uRim), nt ? 1 : 0});
         }
-        // thermal belt on the slopes around each pool at its inversion top (within 3 km of the floor)
+        // open valleys (no closed rim): D_eff = OPEN_C·V_d of the valley floor, part of the cold air drains away;
+        // each cell carries the budget of its own valley floor and takes the profile at its height above that floor
+        for (int k = 0; k < n; k++) {
+            if (closed[k]) continue;
+            byte wk = tile.waterKind[k];
+            double hv = Math.max(0.0, tile.groundM[k] - tile.valleyFloorM[k]);
+            double vdF = tile.valleyDepthM[k] + hv;                                // V_d of the floor (the 5 km mean is smooth)
+            double depth = MicroState.OPEN_C * vdF;
+            // cells far above their floor's inversion top have neither pool nor belt
+            if (wk == SEA || wk == LAKE || depth <= 10.0 * (1 - MicroState.HYSTERESIS) || hv > 2.0 * depth) {
+                st.heatDeficitJm2[k] = 0f;
+                st.dInvM[k] = 0f;
+                continue;
+            }
+            labelDepth[k] = (float) depth;
+            RegionalSample r = st.regionalAt(k);
+            double uRim = rimWind(r), lowR = clamp01(r.cloudLow + r.fog), mid = r.cloudMid, snow = st.snowCover[k];
+            double low = clamp01(lowR + prevFog[k]);
+            boolean nt = shade[k];
+            double dInv = Math.min(depth, MicroState.hInv(uRim));
+            double heat = MicroState.rescaleForDepth(st.heatDeficitJm2[k], st.dInvM[k], dInv);
+            double hs = nt ? 0.0 : sensible(r, sun, cosZ, tile.albedo[k], snow);
+            if (persistentGate(r, month, snow)) hs = Math.min(hs, MicroState.PERSISTENT_HS_CAP);
+            double dtGame = dt;
+            if (first && nt) dtGame = ticksSinceSunset(tod) / 20.0;
+            double dtEarth = dtGame * 72.0 * (nt ? sun.kNight() : sun.kDay());
+            double taf = Math.max(1.0, Math.min(2.5, 1.0 + vdF / 500.0));
+            heat = MicroState.stepHeat(heat, nt, taf, depth, uRim, low, mid, snow, hs, dtEarth, MicroState.OPEN_DRAIN);
+            st.heatDeficitJm2[k] = (float) heat;
+            st.dInvM[k] = (float) dInv;
+            double plainS = MicroState.plainShare(physical, r.surfaceInversionK, lowR, mid);
+            double rel = MicroState.poolDeficitK(heat, dInv, MicroState.dtSat(depth)) * (1.0 - plainS);
+            double prof = Math.max(0.0, 1.0 - hv / Math.max(1.0, dInv));
+            st.poolDeltaK[k] = (float) (-rel * prof);
+            if (prof > 0 && rel > 0) st.poolTopM[k] = (float) (tile.valleyFloorM[k] + dInv);
+            // the open valley's thermal belt on the sidewalls at its inversion top
+            if (nt && rel >= 0.5) {
+                double b = MicroState.beltK(hv, dInv, MicroState.fCloud(lowR, mid), MicroState.fWind(uRim))
+                        * MicroState.smoothstep(2.0, 5.0, tile.slope[k]);
+                if (b > st.beltK[k]) st.beltK[k] = (float) b;
+            }
+        }
+        // thermal belt on the slopes around each closed pool at its inversion top (fading out from 3 to 4 km)
         for (double[] p : pools) {
             if (p[6] == 0 || p[3] < 0.5) continue;
-            int f = (int) p[0], fi = f % nx, fj = f / nx, rad = (int) Math.ceil(3000.0 / g.cellM);
+            int f = (int) p[0], fi = f % nx, fj = f / nx, rad = (int) Math.ceil(4000.0 / g.cellM);
             for (int j = Math.max(0, fj - rad); j <= Math.min(nz - 1, fj + rad); j++) {
                 for (int i = Math.max(0, fi - rad); i <= Math.min(nx - 1, fi + rad); i++) {
                     int q = g.idx(i, j);
-                    double h = tile.groundM[q] - p[1];
-                    if (h < 0 || Math.hypot(i - fi, j - fj) * g.cellM > 3000.0) continue;
-                    double b = MicroState.beltK(h, p[2], clamp01(p[4]), p[5]);
+                    double h = tile.groundM[q] - p[1], dist = Math.hypot(i - fi, j - fj) * g.cellM;
+                    if (h < 0 || dist > 4000.0) continue;
+                    double b = MicroState.beltK(h, p[2], clamp01(p[4]), p[5]) * MicroState.smoothstep(2.0, 5.0, tile.slope[q])
+                            * (1.0 - MicroState.smoothstep(3000.0, 4000.0, dist));
                     if (b > st.beltK[q]) st.beltK[q] = (float) b;
                 }
             }
         }
         for (int k = 0; k < n; k++) {
             st.poolBeltK[k] = st.poolDeltaK[k] + st.beltK[k];
-            if (st.label[k] != 1 || tile.fillDepthM[k] <= 0.5f) st.label[k] = MicroState.label(st.label[k] == 1 ? 0 : st.label[k],
-                    tile.fillDepthM[k], -st.poolDeltaK[k], st.beltK[k]);
-            // radiation fog / stratus in the pool when its air reaches saturation
-            if (st.poolDeltaK[k] < -0.5f) {
-                RegionalSample r = st.regionalAt(k);
-                double t = r.t2C + st.poolDeltaK[k], td = dewPoint(r);
-                double fg = clamp01((td - t + 0.5) / 1.5);
-                if (fg > 0) {
-                    st.fog[k] = (float) fg;
-                    st.fogTopM[k] = (float) (tile.groundM[k] + 0.6 * Math.max(10.0, st.poolTopM[k] - tile.groundM[k]));
-                }
-            }
+            if (!isFloor[k]) st.label[k] = MicroState.label(st.label[k], labelDepth[k], -st.poolDeltaK[k], st.beltK[k]);
+            poolFog(st, tile, k);
         }
 
         // ---- per-cell winds and the local and meso temperature terms ----
-        double lakeWidth = 0;
-        for (int k = 0; k < n; k++) {
-            if (tile.waterKind[k] != LAKE || tile.lakeDistM[k] > 0f) continue;
-            for (int d = 0; d < 16; d++) lakeWidth = Math.max(lakeWidth, fetchM(tile.fetchLog[16 * k + d]));
-        }
         double clearSun = sun.up() ? 1.0 : 0.0;
         for (int j = 0; j < nz; j++) {
             for (int i = 0; i < nx; i++) {
@@ -313,7 +410,7 @@ public final class MicroClimate {
                     } else if (wk == SEA) seaDtr = -0.6 * tAnom;
                 }
                 // lakes: diurnal-range moderation, lake breeze, lee shore
-                double dLake = tile.lakeDistM[k];
+                double dLake = tile.lakeDistM[k], lakeWidth = tile.lakeWidthM[k];
                 if (Float.isFinite(tile.lakeDistM[k]) && lakeWidth > 2000.0) {
                     double lst = r.source <= 2 && Float.isFinite(r.lakeSurfaceC) ? r.lakeSurfaceC : r.t2DailyMeanC;
                     double wf = Math.min(1.0, lakeWidth / 20_000.0);
@@ -338,7 +435,7 @@ public final class MicroClimate {
                             }
                             // lee shore: the wind carries the lake's temperature onto the shore
                             if (sp10 > 2.0 && uOff < -0.5 * sp10)
-                                meso += -0.5 * Math.exp(-dLake / MicroState.LEE_SHORE_M) * (r.t2C - lst) * wf;
+                                meso += -MicroState.LEE_SHORE_K * Math.exp(-dLake / MicroState.LEE_SHORE_M) * (r.t2C - lst) * wf;
                         }
                     }
                 }
@@ -415,6 +512,26 @@ public final class MicroClimate {
      * the snow factor is normalised to a mean of 1 per L3 cell.
      */
     public static void finish(List<State> states, double dtSec) {
+        // one heat budget per closed depression across tiles: the tile that holds the depression's lowest cell owns it
+        if (states.size() > 1) {
+            HashMap<Long, Pool> owner = new HashMap<>();
+            for (State st : states)
+                for (Pool p : st.pools) {
+                    Pool o = owner.get(p.key);
+                    if (o == null || p.localLowM < o.localLowM) owner.put(p.key, p);
+                }
+            for (State st : states)
+                for (Pool p : st.pools) {
+                    Pool o = owner.get(p.key);
+                    if (o == p || (o.heat == p.heat && o.dInv == p.dInv && o.pool == p.pool)) continue;
+                    p.heat = o.heat;
+                    p.dInv = o.dInv;
+                    p.pool = o.pool;
+                    p.apply(st);
+                    st.label[p.floorCell] = p.pool ? (byte) 1 : 0;
+                    for (int q : p.cells) st.poolBeltK[q] = st.poolDeltaK[q] + st.beltK[q];
+                }
+        }
         HashMap<Long, double[]> sums = new HashMap<>();
         for (State st : states) {
             Grid2 g = st.grid;
@@ -542,6 +659,19 @@ public final class MicroClimate {
         out.swellDirDeg = 0f;
     }
 
+    /** Radiation fog or stratus in a pool where its air reaches saturation. */
+    private static void poolFog(State st, TerrainIndices.Tile tile, int k) {
+        if (!(st.poolDeltaK[k] < -0.5f)) return;
+        RegionalSample r = st.regionalAt(k);
+        double t = r.t2C + st.poolDeltaK[k], td = dewPoint(r);
+        double fg = clamp01((td - t + 0.5) / 1.5);
+        if (fg > 0) {
+            st.fog[k] = (float) fg;
+            double top = Float.isFinite(st.poolTopM[k]) ? st.poolTopM[k] - tile.groundM[k] : 10.0;
+            st.fogTopM[k] = (float) (tile.groundM[k] + 0.6 * Math.max(10.0, top));
+        }
+    }
+
     // ---- helpers ----
 
     static long l3Key(double xM, double zM) {
@@ -577,14 +707,20 @@ public final class MicroClimate {
         return 1.3 * Math.hypot(r.u10, r.v10);
     }
 
-    /** Daytime sensible heat flux (W/m²): the regional SEB when physical, else 22 % of the absorbed global radiation. */
+    /**
+     * Share of the absorbed global radiation that heats a pool's air by day under the legacy view: the floor's own flux
+     * (~22 %) plus the sunlit sidewalls' (Whiteman 1982), so a basin clears 2-5 h after sunrise.
+     */
+    static final double SENSIBLE_SHARE = 0.28;
+
+    /** Daytime sensible heat flux (W/m²): the regional SEB when physical, else SENSIBLE_SHARE of the absorbed global radiation. */
     static double sensible(RegionalSample r, SunState sun, double cosZ, double albedo, double snow) {
         if (r.source <= 2) return Math.max(0.0, r.sensibleWm2);
         if (!sun.up()) return 0.0;
         double low = clamp01(r.cloudLow + r.fog);
         double glob = sun.globalClear() * SunModel.globalFactor(SunModel.radiativeCover(low, r.cloudMid, r.cloudHigh));
         double alb = snow > 0.5 ? 0.75 : albedo;
-        return 0.22 * (1 - alb) * glob;
+        return SENSIBLE_SHARE * (1 - alb) * glob;
     }
 
     /**

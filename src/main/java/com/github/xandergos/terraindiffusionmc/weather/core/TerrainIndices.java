@@ -25,6 +25,12 @@ public final class TerrainIndices {
         public float[] canopyM;          // canopy height, m (null = 0)
         public float[] forestFraction;   // 0..1 (null = 0)
         public boolean coarseSource;     // true when the ground is the coarse bicubic fallback
+        /**
+         * Per input cell: true where the ground is the coarse fallback (null = none). The fill pass does not let the
+         * smooth coarse ground dam the detailed ground: detailed cells next to coarse ones drain there at their own
+         * height, and coarse cells have no fill depth (WP3 addition).
+         */
+        public boolean[] coarse;
     }
 
     /** The indices of one tile in its own Grid2 order. */
@@ -38,6 +44,13 @@ public final class TerrainIndices {
         public final byte[] waterKind;   // per fine cell
         public final boolean[] saddle;   // gap points between basins
         public boolean coarseSource;
+        /**
+         * WP3 additions. The closed depression holding each cell, found on the whole input grid (tile plus halo), so a
+         * basin across a tile border has one floor in every tile: its spill level and its true floor (m a.s.l.; NaN
+         * outside depressions). The valley floor: lowest non-sea ground within {@link #VALLEY_FLOOR_M} (m), for the
+         * open-valley pools. The width of the nearest large lake (m, equivalent diameter; 0 without one).
+         */
+        public final float[] poolSpillM, poolFloorM, valleyFloorM, lakeWidthM;
 
         public Tile(Grid2 grid) {
             this.grid = grid;
@@ -65,8 +78,15 @@ public final class TerrainIndices {
             fetchLog = new byte[16 * n];
             waterKind = new byte[n];
             saddle = new boolean[n];
+            poolSpillM = grid.newField();
+            poolFloorM = grid.newField();
+            valleyFloorM = grid.newField();
+            lakeWidthM = grid.newField();
         }
     }
+
+    /** Half-width (m) of the box in which a cell's valley floor (its lowest ground) is looked for. */
+    public static final double VALLEY_FLOOR_M = 1500.0;
 
     /** Computes every index of {@code out.grid} from {@code in} (1-3 ms per 32×32 tile). */
     public static void build(Input in, Tile out) {
@@ -92,35 +112,62 @@ public final class TerrainIndices {
         // priority flood (Barnes et al. 2014): fill level, the downstream neighbour of every cell, the pop order
         float[] fill = new float[n];
         int[] down = new int[n], order = new int[n];
-        boolean[] done = new boolean[n];
-        java.util.PriorityQueue<long[]> pq = new java.util.PriorityQueue<>((a, b) -> Double.compare(Double.longBitsToDouble(a[0]), Double.longBitsToDouble(b[0])) != 0
-                ? Double.compare(Double.longBitsToDouble(a[0]), Double.longBitsToDouble(b[0])) : Long.compare(a[1], b[1]));
-        long seq = 0;
+        boolean[] seed = new boolean[n];
         for (int k = 0; k < n; k++) {
             int i = k % nx, j = k / nx;
-            boolean edge = i == 0 || j == 0 || i == nx - 1 || j == nz - 1;
-            if (edge || wk[k] == SEA) {
-                fill[k] = h[k];
-                down[k] = -1;
-                done[k] = true;
-                pq.add(new long[]{Double.doubleToLongBits(h[k]), seq++, k});
-            }
+            seed[k] = i == 0 || j == 0 || i == nx - 1 || j == nz - 1 || wk[k] == SEA;
         }
-        int popped = 0;
-        while (!pq.isEmpty()) {
-            long[] e = pq.poll();
-            int k = (int) e[2];
-            order[popped++] = k;
-            int i = k % nx, j = k / nx;
-            for (int d = 0; d < 8; d++) {
-                int a = i + DX[d], b = j + DZ[d];
-                if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
-                int q = g.idx(a, b);
-                if (done[q]) continue;
-                done[q] = true;
-                fill[q] = Math.max(h[q], fill[k]);
-                down[q] = k;
-                pq.add(new long[]{Double.doubleToLongBits(fill[q]), seq++, q});
+        int popped = flood(g, h, seed, fill, down, order);
+        // the fill depth with the coarse ground as an outlet: the detailed cells next to coarse ones (and the coarse
+        // cells) drain at their own height, so the smooth coarse ring cannot dam a detailed valley into a fake basin
+        boolean[] coarse = in.coarse != null && in.coarse.length == n ? in.coarse : null;
+        boolean anyCoarse = false;
+        if (coarse != null) for (int k = 0; k < n && !anyCoarse; k++) anyCoarse = coarse[k];
+        if (anyCoarse) {
+            boolean[] seedC = seed.clone();
+            for (int k = 0; k < n; k++) {
+                if (coarse[k]) {
+                    seedC[k] = true;
+                    continue;
+                }
+                int i = k % nx, j = k / nx;
+                for (int d = 0; d < 8 && !seedC[k]; d++) {
+                    int a = i + DX[d], b = j + DZ[d];
+                    if (a >= 0 && b >= 0 && a < nx && b < nz && coarse[g.idx(a, b)]) seedC[k] = true;
+                }
+            }
+            fill = new float[n];
+            flood(g, h, seedC, fill, new int[n], new int[n]);
+        }
+        // closed depressions on the whole input grid: 8-connected filled cells share one spill level; their floor is
+        // the lowest of them
+        float[] floorOf = new float[n];
+        java.util.Arrays.fill(floorOf, Float.NaN);
+        {
+            int[] stack = new int[n], comp = new int[n];
+            boolean[] seen = new boolean[n];
+            for (int s0 = 0; s0 < n; s0++) {
+                if (seen[s0] || !(fill[s0] > h[s0])) continue;
+                int sp = 0, cn = 0;
+                stack[sp++] = s0;
+                seen[s0] = true;
+                float lo = h[s0];
+                while (sp > 0) {
+                    int k = stack[--sp];
+                    comp[cn++] = k;
+                    lo = Math.min(lo, h[k]);
+                    int i = k % nx, j = k / nx;
+                    for (int d = 0; d < 8; d++) {
+                        int a = i + DX[d], b = j + DZ[d];
+                        if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
+                        int q = g.idx(a, b);
+                        if (!seen[q] && fill[q] > h[q]) {
+                            seen[q] = true;
+                            stack[sp++] = q;
+                        }
+                    }
+                }
+                for (int c = 0; c < cn; c++) floorOf[comp[c]] = lo;
             }
         }
         // flow accumulation (cells, the cell itself included) in reverse pop order
@@ -136,7 +183,9 @@ public final class TerrainIndices {
         double stepM = 5000.0 / steps;
 
         // distances to the sea and to large lakes (vector propagation, two passes) with the nearest water cell
-        boolean[] lake = largeLakes(g, wk, (int) Math.ceil(Math.PI * 1e6 / (cell * cell)));
+        int[] lakeSize = new int[n];
+        boolean[] lake = largeLakes(g, wk, (int) Math.ceil(Math.PI * 1e6 / (cell * cell)), lakeSize);
+        int rv = Math.max(1, (int) Math.round(VALLEY_FLOOR_M / cell));
         int[] nearSea = nearest(g, wk, null), nearLake = nearest(g, null, lake);
 
         for (int jo = 0; jo < o.nz; jo++) {
@@ -150,6 +199,15 @@ public final class TerrainIndices {
                 out.tpi1M[ko] = (float) (z - boxMean(sat, nx, nz, i, j, r1));
                 out.tpi5M[ko] = (float) (z - boxMean(sat, nx, nz, i, j, r5));
                 out.fillDepthM[ko] = Math.min(500f, Math.max(0f, fill[k] - z));
+                out.poolSpillM[ko] = Float.isNaN(floorOf[k]) ? Float.NaN : fill[k];
+                out.poolFloorM[ko] = floorOf[k];
+                float vf = z;
+                for (int b = Math.max(0, j - rv); b <= Math.min(nz - 1, j + rv); b++)
+                    for (int a = Math.max(0, i - rv); a <= Math.min(nx - 1, i + rv); a++) {
+                        int q = g.idx(a, b);
+                        if (wk[q] != SEA && h[q] < vf) vf = h[q];
+                    }
+                out.valleyFloorM[ko] = vf;
                 out.flowAccumulation[ko] = acc[k];
                 // slope and aspect (aspect = the direction the slope faces, clockwise from north = −z)
                 float ze = h[g.idx(Math.min(nx - 1, i + 1), j)], zw = h[g.idx(Math.max(0, i - 1), j)];
@@ -197,6 +255,7 @@ public final class TerrainIndices {
                 coast(g, k, nearSea[k], out.coastDistM, out.coastNx, out.coastNz, ko);
                 out.lakeDistM[ko] = nearLake[k] < 0 ? Float.POSITIVE_INFINITY
                         : (float) (cell * Math.hypot(nearLake[k] % nx - i, nearLake[k] / nx - j));
+                out.lakeWidthM[ko] = nearLake[k] < 0 ? 0f : (float) (2.0 * cell * Math.sqrt(lakeSize[nearLake[k]] / Math.PI));
                 // fetch over water in 16 directions (towards which the wind blows FROM: direction d is where the water lies)
                 for (int d = 0; d < 16; d++) {
                     double ang = 2 * Math.PI * d / 16.0, ux = Math.sin(ang), uz = -Math.cos(ang);
@@ -267,8 +326,45 @@ public final class TerrainIndices {
         return s / ((a1 - a0 + 1) * (b1 - b0 + 1));
     }
 
-    /** Lake cells of connected lakes of at least minCells cells. */
-    private static boolean[] largeLakes(Grid2 g, byte[] wk, int minCells) {
+    /**
+     * The priority flood from the seed cells (Barnes et al. 2014): fill level, downstream neighbour (−1 at seeds) and
+     * pop order of every cell; returns the number of cells popped.
+     */
+    private static int flood(Grid2 g, float[] h, boolean[] seed, float[] fill, int[] down, int[] order) {
+        int nx = g.nx, nz = g.nz, n = g.size();
+        boolean[] done = new boolean[n];
+        java.util.PriorityQueue<long[]> pq = new java.util.PriorityQueue<>((a, b) -> Double.compare(Double.longBitsToDouble(a[0]), Double.longBitsToDouble(b[0])) != 0
+                ? Double.compare(Double.longBitsToDouble(a[0]), Double.longBitsToDouble(b[0])) : Long.compare(a[1], b[1]));
+        long seq = 0;
+        for (int k = 0; k < n; k++) {
+            if (!seed[k]) continue;
+            fill[k] = h[k];
+            down[k] = -1;
+            done[k] = true;
+            pq.add(new long[]{Double.doubleToLongBits(h[k]), seq++, k});
+        }
+        int popped = 0;
+        while (!pq.isEmpty()) {
+            long[] e = pq.poll();
+            int k = (int) e[2];
+            order[popped++] = k;
+            int i = k % nx, j = k / nx;
+            for (int d = 0; d < 8; d++) {
+                int a = i + DX[d], b = j + DZ[d];
+                if (a < 0 || b < 0 || a >= nx || b >= nz) continue;
+                int q = g.idx(a, b);
+                if (done[q]) continue;
+                done[q] = true;
+                fill[q] = Math.max(h[q], fill[k]);
+                down[q] = k;
+                pq.add(new long[]{Double.doubleToLongBits(fill[q]), seq++, q});
+            }
+        }
+        return popped;
+    }
+
+    /** Lake cells of connected lakes of at least minCells cells; {@code sizeOut} gets each lake cell's lake size (cells). */
+    private static boolean[] largeLakes(Grid2 g, byte[] wk, int minCells, int[] sizeOut) {
         int n = g.size();
         boolean[] out = new boolean[n], seen = new boolean[n];
         int[] stack = new int[n], comp = new int[n];
@@ -291,6 +387,7 @@ public final class TerrainIndices {
                     }
                 }
             }
+            for (int c = 0; c < cn; c++) sizeOut[comp[c]] = cn;
             if (cn >= minCells) for (int c = 0; c < cn; c++) out[comp[c]] = true;
         }
         return out;

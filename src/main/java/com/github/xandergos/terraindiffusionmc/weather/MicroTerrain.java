@@ -49,6 +49,7 @@ final class MicroTerrain {
         Grid2 g = new Grid2(n, n, (double) bx0 * mpb, (double) bz0 * mpb, cellM);
         float[] ground = g.newField(), forest = g.newField(), canopy = g.newField();
         byte[] kind = new byte[g.size()];
+        boolean[] coarseMask = new boolean[g.size()];
         Reader rd = new Reader();
         int stride = Math.max(1, cellBlocks / SUB), coarse = 0, unknown = 0;
         int[] counts = new int[WaterKind.values().length];
@@ -82,6 +83,7 @@ final class MicroTerrain {
                         cg = 0f;
                     }
                     coarse++;
+                    coarseMask[k] = true;
                     ground[k] = cg;
                     kind[k] = cg <= 0f ? SEA : LAND;
                     continue;
@@ -106,6 +108,7 @@ final class MicroTerrain {
         in.forestFraction = forest;
         in.canopyM = canopy;
         in.coarseSource = coarse > 0;
+        in.coarse = coarseMask;
         return new Built(in, coarse, unknown);
     }
 

@@ -29,6 +29,16 @@ public final class MicroState {
     public static final double H_SB = 500.0, SB_CAP = 6.0;
     /** Coastal moderation e-folding (m): sea 20 km, lakes 7 km; lee-shore relaxation 2 km. */
     public static final double DTR_SEA_M = 20_000.0, DTR_LAKE_M = 7_000.0, LEE_SHORE_M = 2_000.0;
+    /** Lee-shore coefficient: share of the lake-air temperature difference carried onto the shore (A5: 40-60 % at 0.5 km). */
+    public static final double LEE_SHORE_K = 0.55;
+    /**
+     * Open valleys (no closed rim, §6.2 gap): effective pool depth D_eff = OPEN_C·V_d of the valley floor, and the share
+     * of the night cooling that stays (the rest drains down-valley). Open-valley inversions are 3-10 K on clear calm
+     * nights (physics_micro §0), against 15-22 K in closed sinks.
+     */
+    public static final double OPEN_C = 0.35, OPEN_DRAIN = 0.45;
+    /** Surface inversion over flat open land on a clear calm night (K): the plain's own share of a floor-to-free-air ΔT. */
+    public static final double PLAIN_INV_K = 6.0;
     /** Aspect amplitude (K), canopy day/night (K), sub-cell snow (K), wetland/river day cooling (K). */
     public static final double ASPECT_K = 3.0, CANOPY_DAY_K = -4.0, CANOPY_NIGHT_K = 1.0, SNOW_K = -3.5, WET_K = -2.0;
 
@@ -85,18 +95,44 @@ public final class MicroState {
      */
     public static double stepHeat(double heat, boolean night, double taf, double fillDepthM, double uRim, double low,
                                   double mid, double snow, double hsWm2, double dtEarth) {
+        return stepHeat(heat, night, taf, fillDepthM, uRim, low, mid, snow, hsWm2, dtEarth, 1.0);
+    }
+
+    /** {@link #stepHeat} with the night cooling scaled by {@code nightScale} (open valleys drain part of their cold air). */
+    public static double stepHeat(double heat, boolean night, double taf, double fillDepthM, double uRim, double low,
+                                  double mid, double snow, double hsWm2, double dtEarth, double nightScale) {
         double dInv = Math.min(fillDepthM, hInv(uRim)), sat = dtSat(fillDepthM);
         // sub-steps keep the explicit integration stable when dtEarth is long (a 5 s step is 6 Earth minutes)
         int n = Math.max(1, (int) Math.ceil(dtEarth / 300.0));
         double dt = dtEarth / n;
         for (int s = 0; s < n; s++) {
             double dT = poolDeficitK(heat, dInv, sat);
-            double gain = night ? taf * L_CLEAR * fCloud(low, mid) * fWind(uRim) * (1 + 0.5 * snow) * Math.max(0.0, 1 - dT / Math.max(1e-6, sat))
+            double gain = night ? nightScale * taf * L_CLEAR * fCloud(low, mid) * fWind(uRim) * (1 + 0.5 * snow) * Math.max(0.0, 1 - dT / Math.max(1e-6, sat))
                     : -taf * hsWm2;
             double h = heat + dt * (gain - erosionWm2(dT, dInv, uRim));
             heat = Math.max(0.0, Math.min(h, sat * RHO_CP * Math.max(1.0, dInv) / 2.0));
         }
         return heat;
+    }
+
+    /**
+     * Rescales a heat deficit when the inversion depth shrinks (wind rising at the rim): the air above the new top is
+     * mixed out with its share of the deficit, so the temperature deficit does not grow with the wind.
+     */
+    public static double rescaleForDepth(double heat, double dInvOldM, double dInvNewM) {
+        return dInvOldM > 0 && dInvNewM < dInvOldM ? heat * dInvNewM / dInvOldM : heat;
+    }
+
+    /**
+     * The share of a floor-to-free-air pool deficit that the plain's own surface inversion already holds, for
+     * pool-versus-plain deltas (the 22 K of Peter Sinks is floor to pool top; flat land is 5-10 K below the free air on
+     * clear calm nights): the physical view's surface inversion over ΔT_sat, else PLAIN_INV_K·f_cloud/ΔT_sat. A share,
+     * not a difference, so the delta grows and decays with the pool (monotonic nights); it leaves the wind to the pool's
+     * own budget (f_wind, erosion), so a rising wind never makes the pool colder than the plain.
+     */
+    public static double plainShare(boolean physical, double surfaceInversionK, double low, double mid) {
+        double k = physical ? Math.max(0.0, surfaceInversionK) : PLAIN_INV_K * fCloud(low, mid);
+        return Math.min(0.6, k / DT_SAT);
     }
 
     /** Label with hysteresis (0 open, 1 pool, 2 belt): a pool needs D > 10 m·1.1 and ΔT > 0.5 K·1.1 to form, keeps to 0.9×. */
