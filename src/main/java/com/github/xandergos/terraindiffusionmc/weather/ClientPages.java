@@ -265,6 +265,289 @@ public final class ClientPages {
         }
     }
 
+    // ------------------------------------------------------------------
+    // Reading the pages (pure; any thread holding the page references)
+    // ------------------------------------------------------------------
+
+    /** True when block (bx, bz) lies within the page's cell centres, inset by {@code insetCells}. */
+    public static boolean covers(FieldCodec.Page p, double bx, double bz, double insetCells) {
+        if (p == null || p.cellBlocks <= 0) return false;
+        double fx = (bx - p.originX) / p.cellBlocks - 0.5, fz = (bz - p.originZ) / p.cellBlocks - 0.5;
+        return fx >= insetCells - 0.5 && fz >= insetCells - 0.5 && fx <= p.nx - 0.5 - insetCells && fz <= p.nz - 0.5 - insetCells;
+    }
+
+    /** Bilinear value of field {@code id} at block (bx, bz), clamped to the page; NaN corners fall back to the nearest. */
+    public static float bilinear(FieldCodec.Page p, short id, double bx, double bz) {
+        float[] f = p == null ? null : p.get(id);
+        if (f == null) return Float.NaN;
+        double fx = (bx - p.originX) / p.cellBlocks - 0.5, fz = (bz - p.originZ) / p.cellBlocks - 0.5;
+        int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
+        double ax = fx - i0, az = fz - j0;
+        int i1 = clampI(i0 + 1, p.nx), j1 = clampI(j0 + 1, p.nz);
+        i0 = clampI(i0, p.nx);
+        j0 = clampI(j0, p.nz);
+        float a = f[i0 + j0 * p.nx], b = f[i1 + j0 * p.nx], c = f[i0 + j1 * p.nx], d = f[i1 + j1 * p.nx];
+        if (Float.isNaN(a) || Float.isNaN(b) || Float.isNaN(c) || Float.isNaN(d)) return nearest(p, id, bx, bz);
+        double top = a + ax * (b - a), bot = c + ax * (d - c);
+        return (float) (top + az * (bot - top));
+    }
+
+    /** The value of the cell holding block (bx, bz) (categorical fields), clamped to the page; NaN without the field. */
+    public static float nearest(FieldCodec.Page p, short id, double bx, double bz) {
+        float[] f = p == null ? null : p.get(id);
+        if (f == null) return Float.NaN;
+        int i = clampI((int) Math.floor((bx - p.originX) / p.cellBlocks), p.nx);
+        int j = clampI((int) Math.floor((bz - p.originZ) / p.cellBlocks), p.nz);
+        return f[i + j * p.nx];
+    }
+
+    private static int clampI(int i, int n) {
+        return i < 0 ? 0 : i >= n ? n - 1 : i;
+    }
+
+    /** Default turbulence intensity where a page has none (open land, §3.2). */
+    static final float DEFAULT_GUST_I = 0.17f;
+
+    /**
+     * The open air at block (bx, by, bz) diagnosed from the pages into {@code v} (Column indices: Air and the AirDetail
+     * subset); false, with {@code v} untouched, when neither the AIR nor the FAR page covers the point. A simple profile
+     * until WP1's AirModel runs on the client: T2 and Td2 of the page lapse at −6.5 and −1.8 K/km above 2 m over the
+     * page's ground (ZG), the 10 m wind follows a neutral log profile (z0 0.1 m) up to 300 m, the low cloud is 1 inside
+     * the AIR page's fog.
+     */
+    public static boolean diagnose(Store s, double bx, double by, double bz, float[] v) {
+        FieldCodec.Page air = s.air(), far = s.far();
+        boolean fine = covers(air, bx, bz, 0.0);
+        FieldCodec.Page p = fine ? air : covers(far, bx, bz, 0.0) ? far : null;
+        if (p == null) return false;
+        float t2 = bilinear(p, FieldIds.T2, bx, bz), td2 = bilinear(p, FieldIds.TD2, bx, bz);
+        if (Float.isNaN(t2)) return false;
+        double mpb = p.mpb > 0 ? p.mpb : 30.0 / 8.0;
+        float zg = nz(bilinear(p, FieldIds.ZG, bx, bz), 0f);
+        double groundY = p.seaLevel + zg / mpb, hAbove = Math.max(0.0, (by - groundY) * mpb);
+        double zAsl = zg + hAbove, h2 = Math.max(0.0, hAbove - 2.0);
+        double t = t2 - 0.0065 * h2, td = Math.min(t, nz(td2, t2 - 5f) - 0.0018 * h2);
+        double pHpa = Thermo.pressure(zAsl);
+        double rh = Math.max(0.0, Math.min(1.0, Thermo.esatW(td) / Thermo.esatW(t)));
+        double z0 = 0.1, zw = Math.max(10.0, Math.min(300.0, hAbove));
+        double prof = Math.log(zw / z0) / Math.log(10.0 / z0);
+        float u10 = nz(bilinear(p, FieldIds.U10, bx, bz), 0f), v10 = nz(bilinear(p, FieldIds.V10, bx, bz), 0f);
+        float gi = fine ? nz(bilinear(p, FieldIds.GUST_I, bx, bz), DEFAULT_GUST_I) : DEFAULT_GUST_I;
+        float low = nz(bilinear(p, FieldIds.CLOUD_LOW, bx, bz), 0f), mid = nz(bilinear(p, FieldIds.CLOUD_MID, bx, bz), 0f),
+                high = nz(bilinear(p, FieldIds.CLOUD_HIGH, bx, bz), 0f);
+        float fog = nz(bilinear(p, FieldIds.FOG, bx, bz), 0f), fogTop = fine ? bilinear(p, FieldIds.FOG_TOP, bx, bz) : Float.NaN;
+        boolean inFog = fog > 0.5f && (Float.isNaN(fogTop) ? hAbove < 100.0 : zAsl <= fogTop);
+        float lowAt = inFog ? 1f : low;
+        float precip = Math.max(0f, nz(bilinear(p, FieldIds.PRECIP, bx, bz), 0f));
+        float ptype = nz(nearest(p, FieldIds.PTYPE, bx, bz), 0f);
+        // thunder and the freezing level live on the FAR page only
+        float thunder = covers(far, bx, bz, 0.0) ? nz(bilinear(far, FieldIds.THUNDER, bx, bz), 0f) : 0f;
+        float fzl = covers(far, bx, bz, 0.0) ? bilinear(far, FieldIds.FREEZING_LEVEL, bx, bz) : Float.NaN;
+        v[Column.TEMP] = (float) t;
+        v[Column.RH] = inFog ? 1f : (float) rh;
+        v[Column.WIND_U] = (float) (u10 * prof);
+        v[Column.WIND_V] = (float) (v10 * prof);
+        v[Column.GUST_I] = gi;
+        v[Column.CLOUD] = 1f - (1f - lowAt) * (1f - mid) * (1f - high);
+        v[Column.LOW] = lowAt;
+        v[Column.PRECIP] = precip;
+        v[Column.PTYPE] = precip > 0f ? Math.round(ptype) : 0f;
+        v[Column.DEW] = (float) td;
+        v[Column.WET_BULB] = (float) Thermo.wetBulb(t, rh, pHpa);
+        v[Column.FOG] = fog;
+        v[Column.SNOW_DEPTH] = nz(bilinear(p, FieldIds.SNOW_DEPTH, bx, bz), 0f);
+        v[Column.THUNDER] = thunder;
+        v[Column.FREEZING_Y] = Float.isNaN(fzl) ? Float.NaN : (float) (p.seaLevel + fzl / mpb);
+        v[Column.MID] = mid;
+        v[Column.HIGH] = high;
+        v[Column.GUST_PEAK] = 1f + 2.5f * gi;
+        v[Column.PRESSURE] = (float) pHpa;
+        v[Column.BELOW_GROUND] = by < groundY ? 1f : 0f;
+        v[Column.CELL_GROUND] = zg;
+        v[Column.ACCUM] = precip * 72f / 3600f;
+        return true;
+    }
+
+    /**
+     * The FAR page as a client-side {@code RegionalView} (world metres; source of the page, 4 with the stub's neutral
+     * values outside it). Fields the page does not carry keep the neutral values of the stub sample.
+     */
+    public static final class PagesRegional implements com.github.xandergos.terraindiffusionmc.weather.core.RegionalView {
+        private final Store store;
+
+        public PagesRegional(Store store) {
+            this.store = store;
+        }
+
+        public int source() {
+            FieldCodec.Page p = store.far();
+            return p == null ? 4 : p.source;
+        }
+
+        public long generation() {
+            return store.generation();
+        }
+
+        public double weatherTime() {
+            FieldCodec.Page p = store.far();
+            return p == null ? 0.0 : p.weatherTime;
+        }
+
+        public boolean covers(double xM, double zM) {
+            FieldCodec.Page p = store.far();
+            return p != null && ClientPages.covers(p, xM / p.mpb, zM / p.mpb, 0.0);
+        }
+
+        public java.util.List<com.github.xandergos.terraindiffusionmc.weather.core.ConvCell> cells(double xM, double zM, double radiusM) {
+            return java.util.List.of();
+        }
+
+        public void sample(double xM, double zM, com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample o) {
+            FieldCodec.Page p = store.far();
+            com.github.xandergos.terraindiffusionmc.weather.core.Stubs.REGIONAL.sample(xM, zM, o);
+            if (p == null || !(p.mpb > 0f)) return;
+            double bx = xM / p.mpb, bz = zM / p.mpb;
+            if (!ClientPages.covers(p, bx, bz, 0.0)) return;
+            o.source = p.source;
+            o.generation = p.generation;
+            o.groundM = nz(bilinear(p, FieldIds.ZG, bx, bz), o.groundM);
+            o.t2C = nz(bilinear(p, FieldIds.T2, bx, bz), o.t2C);
+            float td = bilinear(p, FieldIds.TD2, bx, bz);
+            if (!Float.isNaN(td)) o.q2 = (float) Thermo.qFromE(Thermo.esatW(td), Thermo.pressure(o.groundM));
+            o.u10 = nz(bilinear(p, FieldIds.U10, bx, bz), o.u10);
+            o.v10 = nz(bilinear(p, FieldIds.V10, bx, bz), o.v10);
+            o.u850 = nz(bilinear(p, FieldIds.U850, bx, bz), o.u850);
+            o.v850 = nz(bilinear(p, FieldIds.V850, bx, bz), o.v850);
+            o.u500 = nz(bilinear(p, FieldIds.U500, bx, bz), o.u500);
+            o.v500 = nz(bilinear(p, FieldIds.V500, bx, bz), o.v500);
+            o.u250 = nz(bilinear(p, FieldIds.U250, bx, bz), o.u250);
+            o.v250 = nz(bilinear(p, FieldIds.V250, bx, bz), o.v250);
+            o.cloudLow = nz(bilinear(p, FieldIds.CLOUD_LOW, bx, bz), o.cloudLow);
+            o.cloudMid = nz(bilinear(p, FieldIds.CLOUD_MID, bx, bz), o.cloudMid);
+            o.cloudHigh = nz(bilinear(p, FieldIds.CLOUD_HIGH, bx, bz), o.cloudHigh);
+            o.capCloud = nz(bilinear(p, FieldIds.CAP, bx, bz), o.capCloud);
+            o.fog = nz(bilinear(p, FieldIds.FOG, bx, bz), o.fog);
+            o.precipMmH = nz(bilinear(p, FieldIds.PRECIP, bx, bz), o.precipMmH);
+            o.thunder = nz(bilinear(p, FieldIds.THUNDER, bx, bz), o.thunder);
+            o.freezingLevelM = nz(bilinear(p, FieldIds.FREEZING_LEVEL, bx, bz), o.freezingLevelM);
+            o.form = nz(bilinear(p, FieldIds.FORM, bx, bz), o.form);
+            o.streets = nz(bilinear(p, FieldIds.STREETS, bx, bz), o.streets);
+            o.openCells = nz(bilinear(p, FieldIds.OPEN, bx, bz), o.openCells);
+            o.waves = nz(bilinear(p, FieldIds.WAVES, bx, bz), o.waves);
+            o.lens = nz(bilinear(p, FieldIds.LENS, bx, bz), o.lens);
+            o.anvil = nz(bilinear(p, FieldIds.ANVIL, bx, bz), o.anvil);
+            o.theta850K = nz(bilinear(p, FieldIds.THETA850, bx, bz), o.theta850K);
+            o.gammaThetaKPerKm = nz(bilinear(p, FieldIds.GAMMA_THETA, bx, bz), o.gammaThetaKPerKm);
+            o.blDepthM = nz(bilinear(p, FieldIds.BL_DEPTH, bx, bz), o.blDepthM);
+            o.cloudBaseM = nz(bilinear(p, FieldIds.CLOUD_BASE, bx, bz), o.cloudBaseM);
+            o.cloudTopM = nz(bilinear(p, FieldIds.CLOUD_TOP, bx, bz), o.cloudTopM);
+            o.rhFree = nz(bilinear(p, FieldIds.RH_FREE, bx, bz), o.rhFree);
+            o.frontDistKm = bilinear(p, FieldIds.FRONT, bx, bz);
+        }
+    }
+
+    /**
+     * The AIR and TERRAIN pages as a client-side {@code MicroField}: water kind (TERRAIN, else AIR), shelter, speed-up,
+     * fog and sea fog with their tops, cumulus lines and the fine ground; the temperature and wind deltas are already in
+     * the AIR page's T2/U10/V10 and read as 0 here. Neutral (source 4) outside the AIR page.
+     */
+    public static final class PagesMicro implements com.github.xandergos.terraindiffusionmc.weather.core.MicroField {
+        private final Store store;
+
+        public PagesMicro(Store store) {
+            this.store = store;
+        }
+
+        public int source() {
+            return store.air() == null ? 4 : 1;
+        }
+
+        public long generation() {
+            return store.generation();
+        }
+
+        public boolean covers(double xM, double zM) {
+            FieldCodec.Page p = store.air();
+            return p != null && ClientPages.covers(p, xM / p.mpb, zM / p.mpb, 0.0);
+        }
+
+        public void sample(double xM, double zM, com.github.xandergos.terraindiffusionmc.weather.core.MicroSample o) {
+            com.github.xandergos.terraindiffusionmc.weather.core.Stubs.neutral(o);
+            FieldCodec.Page p = store.air();
+            if (p == null || !(p.mpb > 0f)) return;
+            double bx = xM / p.mpb, bz = zM / p.mpb;
+            if (!ClientPages.covers(p, bx, bz, 0.0)) return;
+            o.source = 1;
+            o.generation = p.generation;
+            o.groundM = bilinear(p, FieldIds.ZG, bx, bz);
+            o.shelter = nz(bilinear(p, FieldIds.SHELTER, bx, bz), 1f);
+            o.speedUpDS = nz(bilinear(p, FieldIds.SPEED_UP, bx, bz), 0f);
+            o.fog = nz(bilinear(p, FieldIds.FOG, bx, bz), 0f);
+            o.fogTopM = bilinear(p, FieldIds.FOG_TOP, bx, bz);
+            o.seaFog = nz(bilinear(p, FieldIds.SEA_FOG, bx, bz), 0f);
+            o.seaFogTopM = bilinear(p, FieldIds.SEA_FOG_TOP, bx, bz);
+            o.cumulusLine = nz(bilinear(p, FieldIds.CU_LINE, bx, bz), 0f);
+            o.waterKind = waterKind((int) Math.floor(bx), (int) Math.floor(bz));
+        }
+
+        public byte waterKind(int bx, int bz) {
+            FieldCodec.Page t = store.terrain();
+            if (t != null && ClientPages.covers(t, bx, bz, 0.0)) return (byte) nz(nearest(t, FieldIds.WATER_KIND, bx, bz), 0f);
+            FieldCodec.Page a = store.air();
+            if (a != null && ClientPages.covers(a, bx, bz, 0.0)) return (byte) nz(nearest(a, FieldIds.WATER_KIND, bx, bz), 0f);
+            return 0;
+        }
+    }
+
+    /** Column indices the point diagnosis fills (and that blend with weather2 near the player). */
+    static final int[] DIAGNOSED = {Column.TEMP, Column.RH, Column.WIND_U, Column.WIND_V, Column.GUST_I, Column.CLOUD,
+            Column.LOW, Column.PRECIP, Column.DEW, Column.WET_BULB, Column.FOG, Column.SNOW_DEPTH, Column.THUNDER,
+            Column.MID, Column.HIGH, Column.GUST_PEAK, Column.PRESSURE, Column.ACCUM};
+
+    /**
+     * Near the player the server's weather2 values, blended to the page diagnosis over 8-24 blocks (§9.2): {@code out} =
+     * weather2 {@code w2} (may be null) and the diagnosis {@code diag} (null when no page covers) by the distance.
+     * Categorical values (precipitation type, below ground) switch at the half-way point. False when neither exists.
+     */
+    public static boolean blend(float[] w2, float[] diag, double distBlocks, float[] out) {
+        if (w2 == null && diag == null) return false;
+        if (diag == null) {
+            System.arraycopy(w2, 0, out, 0, Column.COUNT);
+            return true;
+        }
+        if (w2 == null) {
+            System.arraycopy(diag, 0, out, 0, Column.COUNT);
+            return true;
+        }
+        double w = smoothstep(8.0, 24.0, distBlocks);
+        System.arraycopy(w2, 0, out, 0, Column.COUNT);
+        for (int i : DIAGNOSED) {
+            float a = w2[i], b = diag[i];
+            out[i] = Float.isNaN(a) ? b : Float.isNaN(b) ? a : (float) (a + w * (b - a));
+        }
+        if (w >= 0.5) {
+            out[Column.PTYPE] = diag[Column.PTYPE];
+            out[Column.BELOW_GROUND] = diag[Column.BELOW_GROUND];
+            out[Column.FREEZING_Y] = Float.isNaN(diag[Column.FREEZING_Y]) ? w2[Column.FREEZING_Y] : diag[Column.FREEZING_Y];
+        }
+        return true;
+    }
+
+    /**
+     * Fetch-limited wind sea (CEM: g·Hm0/U² = 0.0016·(gF/U²)^½, g·Tp/U = 0.2857·(gF/U²)^⅓, capped at full development):
+     * out2 = {Hs m, Tp s}.
+     */
+    public static void windSea(double u, double fetchM, double[] out2) {
+        if (u < 0.5 || fetchM <= 0) {
+            out2[0] = 0;
+            out2[1] = 0;
+            return;
+        }
+        double gf = 9.81 * fetchM / (u * u);
+        out2[0] = Math.min(0.2433, 0.0016 * Math.sqrt(gf)) * u * u / 9.81;
+        out2[1] = Math.min(8.134, 0.2857 * Math.cbrt(gf)) * u / 9.81;
+    }
+
     static float nz(float f, float dflt) {
         return Float.isNaN(f) ? dflt : f;
     }

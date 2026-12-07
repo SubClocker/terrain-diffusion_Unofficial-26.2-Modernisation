@@ -28,6 +28,7 @@ public final class WeatherNet {
     public static void init() {
         PayloadTypeRegistry.clientboundPlay().register(WeatherPayload2.TYPE, WeatherPayload2.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload5.TYPE, WeatherGridPayload5.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(WeatherCellsPayload.TYPE, WeatherCellsPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(WeatherNet::tick);
         // the micro-climate engine (idle unless weather.micro = diagnostic); re-installed at each server start because
         // WeatherRuntime.resetServer() drops the engines when a server stops
@@ -44,7 +45,30 @@ public final class WeatherNet {
         for (ServerPlayer p : level.players()) {
             if (!ServerPlayNetworking.canSend(p, WeatherPayload2.TYPE)) continue;
             ServerPlayNetworking.send(p, report(level, p));
+            cells(level, p);
         }
+        if (level.getGameTime() % 1200 == 0) HAD_CELLS.retainAll(level.players().stream().map(ServerPlayer::getUUID).toList());
+    }
+
+    /** Players whose last weather_cells1 was not empty (they get one empty report when their cells are gone). */
+    private static final java.util.Set<java.util.UUID> HAD_CELLS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** Radius of the cells reported to a player, m. */
+    static final double CELLS_RADIUS_M = 100_000.0;
+
+    /** weather_cells1 for a player: the regional view's cells within 100 km, nearest first, while there are any. */
+    private static void cells(ServerLevel level, ServerPlayer p) {
+        if (!ServerPlayNetworking.canSend(p, WeatherCellsPayload.TYPE)) return;
+        double mpb = WeatherService.metresPerBlock(), x = p.getX() * mpb, z = p.getZ() * mpb;
+        java.util.List<com.github.xandergos.terraindiffusionmc.weather.core.ConvCell> all =
+                WeatherRuntime.regional().cells(x, z, CELLS_RADIUS_M);
+        boolean had = HAD_CELLS.contains(p.getUUID());
+        if (all.isEmpty() && !had) return;
+        java.util.List<com.github.xandergos.terraindiffusionmc.weather.core.ConvCell> near = new java.util.ArrayList<>(all);
+        near.sort(java.util.Comparator.comparingDouble(c -> (c.xM() - x) * (c.xM() - x) + (c.zM() - z) * (c.zM() - z)));
+        if (near.size() > WeatherCellsPayload.MAX_CELLS) near = near.subList(0, WeatherCellsPayload.MAX_CELLS);
+        ServerPlayNetworking.send(p, new WeatherCellsPayload(level.getGameTime(), java.util.List.copyOf(near)));
+        if (near.isEmpty()) HAD_CELLS.remove(p.getUUID());
+        else HAD_CELLS.add(p.getUUID());
     }
 
     /** weather2 for a player: its Air and AirDetail subset from WeatherService, the column from the regional view. */

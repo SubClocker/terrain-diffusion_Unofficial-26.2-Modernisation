@@ -1,10 +1,13 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherCellsPayload;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherRuntime;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload5;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridRequest;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherPayload2;
 import com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -42,6 +45,13 @@ public final class WeatherClientNet {
     /** Called once from {@code TerrainDiffusionMcClient.onInitializeClient}, after the weather receiver. */
     public static void init() {
         ClientPlayNetworking.registerGlobalReceiver(WeatherPayload2.TYPE, (payload, context) -> ClientWeather.receive2(payload));
+        ClientPlayNetworking.registerGlobalReceiver(WeatherCellsPayload.TYPE, (payload, context) -> ClientWeather.receiveCells(payload));
+        // where the player is, for the weather2-to-pages blend of ClientWeather.air (§9.2)
+        ClientTickEvents.END_CLIENT_TICK.register(client -> {
+            if (client.player != null) ClientWeather.observer(client.player.getX(), client.player.getEyeY(), client.player.getZ());
+        });
+        // Biome#getTemperature for mod biomes on the client thread, from weather2 and the pages (NaN = keep vanilla's)
+        WeatherRuntime.setClient(ClientWeather::mcTemperatureAt);
         ClientPlayNetworking.registerGlobalReceiver(WeatherGridPayload5.TYPE,
                 (payload, context) -> DECODER.execute(() -> decode(payload, context.client())));
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> DECODER.execute(() -> {
