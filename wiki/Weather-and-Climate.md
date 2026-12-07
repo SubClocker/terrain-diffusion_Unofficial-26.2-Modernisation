@@ -2,7 +2,7 @@
 
 In a Terrain Diffusion overworld the weather is **regional**: rain, snow and thunderstorms are local, they move across the land with the wind, and every place has its own temperature, humidity and wind. This replaces vanilla's single world-wide weather cycle.
 
-This page explains what the weather does and how the numbers you see are worked out. Everything here comes from the mod's code (`weather/` package). For the on-screen display see [[HUD Settings and Maps]]; for clouds drawn by shader packs see [[Shaders and Photon]]; for other mods see [[Compatibility]].
+This page explains what the weather does and how the numbers you see are worked out. Everything here comes from the mod's code (`weather/` package). For the on-screen display see [[HUD Settings and Maps]]; for clouds drawn by shader packs see [[Shaders and Photon]]; for other mods see [[Compatibility]]; for crops see [[Farming and Soil]].
 
 **Contents**
 - [When regional weather runs](#when-regional-weather-runs)
@@ -346,6 +346,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 | The game's "is it raining here" check | Asked of the weather at that block |
 | Vanilla clouds | Drift with the low cloud layer's wind |
 | River current | Faster after rain upstream |
+| Crop growth | Follows the season's temperature, frost, heat and water at each crop (see [[Farming and Soil]]) |
 | Vanilla's world-wide weather cycle | Switched off; the world-wide rain and thunder levels are 0 unless a `/weather` command is in force |
 
 ## What is not there (yet)

@@ -64,6 +64,7 @@ public final class WorldScaleManager {
             WorldStrata.set(saved.getStrataVersion());
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
+            WorldFarming.set(saved.getFarming());
         } else if (startingNewWorld) {   // a new world: what the creation screen chose, and today's terrain
             AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.getPendingOrEmpty());
             WorldRivers.set(WorldRivers.pendingOrDefault());
@@ -72,6 +73,7 @@ public final class WorldScaleManager {
             WorldStrata.set(WorldStrata.CURRENT);
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
+            WorldFarming.set(WorldFarming.pendingOrDefault());
         } else {   // a played world without saved settings: the defaults
             AzonalBiomeToggles.setDisabled(java.util.Set.of());
             WorldRivers.set(true);
@@ -81,6 +83,7 @@ public final class WorldScaleManager {
             WorldStrata.set(WorldStrata.CLASSIC);
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
+            WorldFarming.set(WorldFarming.GENTLE);
         }
         preparedContinents = ContinentSize.current();
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.init(settings.options().seed());
@@ -129,6 +132,7 @@ public final class WorldScaleManager {
         // the explorer, used with no world open, shows the original continents
         ContinentSize.set(ContinentSize.DEFAULT);
         WorldCalendar.apply(0L);
+        WorldFarming.set(WorldFarming.GENTLE);
     }
 
     /**
@@ -154,6 +158,7 @@ public final class WorldScaleManager {
             WorldRivers.consumePending();
             ContinentSize.consumePending();
             WorldCalendar.consumePending();
+            WorldFarming.consumePending();
             Integer typeScale = scaleFromDimensionType(serverWorld);
             worldScaleSettingsState.setScale(typeScale != null ? typeScale : DEFAULT_SCALE);
             worldScaleSettingsState.setTerrainVersion(WorldTerrain.CURRENT);
@@ -181,11 +186,14 @@ public final class WorldScaleManager {
             if (pendingStartMonth != null) {
                 worldScaleSettingsState.setCalendarOffsetDays(WorldCalendar.offsetForStartMonth(pendingStartMonth));
             }
+            WorldFarming pendingFarming = WorldFarming.consumePending();
+            if (pendingFarming != null) worldScaleSettingsState.setFarming(pendingFarming);
         } else {
             AzonalBiomeToggles.consumePending();
             WorldRivers.consumePending();
             ContinentSize.consumePending();
             WorldCalendar.consumePending();
+            WorldFarming.consumePending();
         }
 
         int stored = clampScale(worldScaleSettingsState.getScale());
@@ -210,6 +218,7 @@ public final class WorldScaleManager {
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
+        WorldFarming.set(worldScaleSettingsState.getFarming());
         if (ContinentSize.current() != preparedContinents) {
             LOGGER.warn("Terrain Diffusion: continent size {} differs from the {} assumed at server start; "
                             + "lookups made before the overworld loaded (strongholds, spawn) used the wrong land",
@@ -219,12 +228,13 @@ public final class WorldScaleManager {
             com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.clearCache();
         }
         LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}, decor version {} (ground decorations {}), "
-                        + "strata version {}, continents {}, calendar offset {} days (today {})",
+                        + "strata version {}, continents {}, calendar offset {} days (today {}), farming {}",
                 WorldRivers.enabled() ? "on" : "off", WorldTerrain.version(), WorldDecor.version(),
                 WorldDecor.groundDecorations() ? "on" : "off", WorldStrata.version(), ContinentSize.current().id,
                 worldScaleSettingsState.getCalendarOffsetDays(),
                 com.github.xandergos.terraindiffusionmc.weather.Season.format(
-                        com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(serverWorld.getOverworldClockTime())));
+                        com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(serverWorld.getOverworldClockTime())),
+                WorldFarming.current().id);
     }
 
     /**

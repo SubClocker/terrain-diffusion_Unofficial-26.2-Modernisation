@@ -77,6 +77,8 @@ public final class WeatherService {
     private static volatile double seasonDoy = Double.NaN;
     /** The climate under each 64-block cell for {@link #temperatureAt}: {temperature, elevation, lapse}. Static. */
     private static final ConcurrentHashMap<Long, float[]> CLIMATE_CACHE = new ConcurrentHashMap<>();
+    /** Annual normals per 64-block cell for {@link #normalsAt}: {temperature, elevation, lapse, precip, amplitude}. */
+    private static final ConcurrentHashMap<Long, float[]> NORMALS = new ConcurrentHashMap<>();
 
     /**
      * A {@code /weather} command: 0 none, 1 clear, 2 rain, 3 thunder, until a game tick. {@link #apply} is today's
@@ -125,6 +127,7 @@ public final class WeatherService {
         sim = new WeatherSim(model, GROUND);
         Seasons.setScale(TerrainDiffusionConfig.readDouble("weather.seasons.scale", 1.0));
         CLIMATE_CACHE.clear();
+        NORMALS.clear();
         serverThread = Thread.currentThread();
         override = CommandOverride.NONE;
         CACHE.clear();
@@ -147,6 +150,7 @@ public final class WeatherService {
         CACHE.clear();
         RECENT.clear();
         CLIMATE_CACHE.clear();
+        NORMALS.clear();
         AirCache.clear();
     }
 
@@ -430,6 +434,38 @@ public final class WeatherService {
         float altitude = (float) (Math.max(0, pos.getY() - HeightConverter.seaLevel()) * mpb);
         WeatherModel.Sample s = at(level, pos.getX() + 0.5, pos.getZ() + 0.5);
         return c[0] + c[2] * (altitude - c[1]) + s.tempAnomaly() - (dayMean ? s.diurnal() : 0f);
+    }
+
+    /**
+     * The annual climate at a block (any thread): {annual mean air temperature at the block's altitude (degC), annual
+     * precipitation (mm), seasonal half-range of the daily mean (K, with the configured seasons scale), P/PET}; null
+     * while the climate there is not solved yet. Reads only the solved climate cells (asking for missing ones to be
+     * solved off-thread, as the weather does); never runs a terrain model on the calling thread. Works without regional
+     * weather. The climate of each 64-block cell is cached for good once solved.
+     */
+    public static float[] normalsAt(BlockPos pos) {
+        double mpb = metresPerBlock();
+        int cx = Math.floorDiv(pos.getX(), CACHE_BLOCKS), cz = Math.floorDiv(pos.getZ(), CACHE_BLOCKS);
+        long key = (((long) cx) << 32) ^ (cz & 0xffffffffL);
+        float[] c = NORMALS.get(key);
+        if (c == null) {
+            double xM = (cx + 0.5) * CACHE_BLOCKS * mpb, zM = (cz + 0.5) * CACHE_BLOCKS * mpb;
+            if (!climateSolved(xM, zM)) {
+                CLIMATE.temperature(xM, zM);   // asks for the missing cells
+                return null;
+            }
+            float precip = CLIMATE.precipitation(xM, zM), temp = CLIMATE.temperature(xM, zM);
+            float elev = CLIMATE.elevation(xM, zM);
+            if (Float.isNaN(temp) || Float.isNaN(elev)) return null;
+            if (Float.isNaN(precip)) precip = 700f;
+            float lapse = Math.max(-9.8f, Math.min(-4f, -6.5f + 0.0015f * precip)) / 1000f;
+            c = new float[]{temp, elev, lapse, precip, climateAmplitude(xM, zM)};
+            if (NORMALS.size() > 16384) NORMALS.clear();
+            NORMALS.put(key, c);
+        }
+        float altitude = (float) (Math.max(0, pos.getY() - HeightConverter.seaLevel()) * mpb);
+        float t = c[0] + c[2] * (altitude - c[1]);
+        return new float[]{t, c[3], c[4] * Seasons.scale(), Seasons.humidityIndex(c[3], t)};
     }
 
     /** Snow falls and water freezes at and below this air temperature (degC) in the mod's biomes. */

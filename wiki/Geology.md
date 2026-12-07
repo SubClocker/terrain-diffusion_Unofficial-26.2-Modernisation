@@ -59,6 +59,8 @@ surface rule, `terrain-diffusion-mc:strata`, fills every underground block). The
 
 ## Geological provinces
 
+The provinces also change farm soil: volcanic ash and soft sediment (loess) are more fertile, granite and sandstone poorer (see [[Farming and Soil]]).
+
 Every column belongs to one province. Provinces are cells about **22 km** across whose borders are warped at a
 regional scale (about 18 km) and an outcrop scale (about 1.5 km), so contacts wander like real geological borders
 instead of running straight. The province map depends only on the position: it does not change with the world seed

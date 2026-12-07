@@ -25,5 +25,6 @@ public abstract class CreateWorldScreenMixin {
         WorldRivers.consumePending();
         ContinentSize.clearPending();
         WorldCalendar.clearPending();
+        com.github.xandergos.terraindiffusionmc.world.WorldFarming.clearPending();
     }
 }

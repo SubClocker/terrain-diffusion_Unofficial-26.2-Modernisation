@@ -39,7 +39,10 @@ public final class WorldScaleSettingsState extends SavedData {
                     .forGetter(WorldScaleSettingsState::getContinentSizeId),
             // and the calendar of the clock (1 January on day 0): the option did not exist
             Codec.LONG.optionalFieldOf("calendar_offset_days", 0L)
-                    .forGetter(WorldScaleSettingsState::getCalendarOffsetDays)
+                    .forGetter(WorldScaleSettingsState::getCalendarOffsetDays),
+            // and gentle farming (the option did not exist; gentle never makes a crop impossible)
+            Codec.STRING.optionalFieldOf("farming", WorldFarming.GENTLE.id)
+                    .forGetter(WorldScaleSettingsState::getFarmingId)
     ).apply(instance, WorldScaleSettingsState::new));
 
     private int scale;
@@ -54,10 +57,13 @@ public final class WorldScaleSettingsState extends SavedData {
     private ContinentSize continentSize;
     /** Days added to the clock's day count for the calendar (see {@code Season}): the start month and /td-date. */
     private long calendarOffsetDays;
+    /** The saved farming mode id as read (an unknown one is written back unchanged). */
+    private String farmingId;
+    private WorldFarming farming;
 
     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
                                     boolean rivers, int terrainVersion, int decorVersion, int strataVersion,
-                                    String continentSize, long calendarOffsetDays) {
+                                    String continentSize, long calendarOffsetDays, String farming) {
         this.scale = WorldScaleManager.clampScale(configuredScale);
         this.explicitScale = hasExplicitScale;
         this.disabledBiomes = new ArrayList<>(disabledBiomes);
@@ -68,6 +74,8 @@ public final class WorldScaleSettingsState extends SavedData {
         this.continentSizeId = continentSize;
         this.continentSize = ContinentSize.byId(continentSize);
         this.calendarOffsetDays = calendarOffsetDays;
+        this.farmingId = farming;
+        this.farming = WorldFarming.byId(farming);
     }
 
     /**
@@ -75,7 +83,8 @@ public final class WorldScaleSettingsState extends SavedData {
      */
     public static WorldScaleSettingsState createDefault() {
         return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
-                WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L);
+                WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L,
+                WorldFarming.GENTLE.id);
     }
 
     /**
@@ -197,6 +206,23 @@ public final class WorldScaleSettingsState extends SavedData {
     /** Stores this world's calendar offset and marks the state dirty. */
     public void setCalendarOffsetDays(long days) {
         this.calendarOffsetDays = days;
+        setDirty();
+    }
+
+    /** How soil and climate change crop growth in this world (see {@link WorldFarming}). */
+    public WorldFarming getFarming() {
+        return farming;
+    }
+
+    /** The saved farming mode id (possibly one this version does not know). */
+    public String getFarmingId() {
+        return farmingId;
+    }
+
+    /** Stores this world's farming mode and marks the state dirty. */
+    public void setFarming(WorldFarming mode) {
+        this.farming = mode;
+        this.farmingId = mode.id;
         setDirty();
     }
 }

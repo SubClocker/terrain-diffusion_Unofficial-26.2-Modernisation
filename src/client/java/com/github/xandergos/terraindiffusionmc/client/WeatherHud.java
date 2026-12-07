@@ -27,7 +27,7 @@ import java.util.Locale;
 public final class WeatherHud implements HudElement {
     private static final int PAD = 2, ROW = 10, THERMO_W = 5, THERMO_GAP = 4;
     private static final int WHITE = 0xFFFFFFFF, GREY = 0xFFB0B0B0, DARK = 0xFF202020;
-    private static final int WATER = 0xFF5AB4FF;
+    private static final int WATER = 0xFF5AB4FF, FARM = 0xFFB8E68A;
     /** Room kept free left of the hotbar for the off-hand slot or the attack indicator. */
     private static final int HOTBAR_HALF = 91, BESIDE_HOTBAR = 29;
     private static final String[] COMPASS = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
@@ -87,9 +87,12 @@ public final class WeatherHud implements HudElement {
 
         boolean thermo = ClientSettings.hudThermometer(), showHumidity = ClientSettings.hudHumidity();
         boolean showGusts = (sheltered || ClientSettings.hudGusts()) && !gusts.isEmpty();
+        // farming: the soil and crop under the crosshair, while it is on farmland or a crop
+        String farm = FarmHud.line();
         int firstRow = font.width(temp) + (showHumidity ? 6 + 7 + font.width(humidity) : 0);
         int textW = Math.max(firstRow, Math.max(11 + font.width(wind), showGusts ? font.width(gusts) : 0));
-        int rows = showGusts ? 3 : 2;
+        if (farm != null) textW = Math.max(textW, font.width(farm));
+        int rows = (showGusts ? 3 : 2) + (farm != null ? 1 : 0);
         int w = PAD + (thermo ? THERMO_W + THERMO_GAP : 0) + textW + PAD;
         int h = PAD + Math.max(rows * ROW, thermo ? 28 : 0);
 
@@ -146,6 +149,7 @@ public final class WeatherHud implements HudElement {
         }
         g.text(font, wind, tx + 11, row2, WHITE, true);
         if (showGusts) g.text(font, gusts, tx, row3, GREY, true);
+        if (farm != null) g.text(font, farm, tx, showGusts ? row3 + ROW : row3, FARM, true);
         g.pose().popMatrix();
     }
 

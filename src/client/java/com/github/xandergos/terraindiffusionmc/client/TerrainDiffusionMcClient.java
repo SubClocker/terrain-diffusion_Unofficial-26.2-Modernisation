@@ -59,6 +59,8 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         ClientWeather.setClientThread(Thread.currentThread());
         ClientPlayNetworking.registerGlobalReceiver(WeatherPayload.TYPE, (payload, context) -> ClientWeather.receive(payload));
         WeatherClientNet.init();
+        // farming: the soil and crop verdict under the crosshair, one line of the weather HUD
+        FarmHud.init();
         // the world's calendar offset (start month, /td-date): the calendar, sun and seasons follow it
         ClientPlayNetworking.registerGlobalReceiver(com.github.xandergos.terraindiffusionmc.weather.CalendarPayload.TYPE,
                 (payload, context) -> {

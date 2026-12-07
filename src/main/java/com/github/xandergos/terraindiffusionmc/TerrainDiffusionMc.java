@@ -98,6 +98,13 @@ public class TerrainDiffusionMc implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 com.github.xandergos.terraindiffusionmc.world.WorldCalendar.sendTo(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> WeatherGridService.forget(handler.getPlayer().getUUID()));
+        // farming: the soil and crop verdict under each player's crosshair, for the weather HUD
+        PayloadTypeRegistry.clientboundPlay().register(com.github.xandergos.terraindiffusionmc.farming.FarmInfoPayload.TYPE,
+                com.github.xandergos.terraindiffusionmc.farming.FarmInfoPayload.CODEC);
+        ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
+                com.github.xandergos.terraindiffusionmc.farming.FarmInfoService.forget(handler.getPlayer().getUUID()));
+        com.github.xandergos.terraindiffusionmc.farming.FarmApples.register();
+        com.github.xandergos.terraindiffusionmc.farming.FarmCare.register();
         WeatherSounds.register();
 
         ServerLevelEvents.LOAD.register((server, world) -> {
@@ -111,6 +118,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         });
         ServerTickEvents.END_SERVER_TICK.register(WeatherService::tick);
         ServerTickEvents.END_SERVER_TICK.register(WeatherGridService::tick);
+        ServerTickEvents.END_SERVER_TICK.register(com.github.xandergos.terraindiffusionmc.farming.FarmInfoService::tick);
+        ServerLifecycleEvents.SERVER_STARTED.register(server ->
+                com.github.xandergos.terraindiffusionmc.farming.FarmCompat.logOnce());
 
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> {
             ExplorerServer.stop();
@@ -122,6 +132,8 @@ public class TerrainDiffusionMc implements ModInitializer {
             WeatherService.stop();
             WeatherService.setServer(null);
             WeatherGridService.clear();
+            com.github.xandergos.terraindiffusionmc.farming.FarmClimate.clear();
+            com.github.xandergos.terraindiffusionmc.farming.FarmInfoService.clear();
         });
 
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
@@ -129,6 +141,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 dispatcher.register(literal("td-explore").executes(TerrainDiffusionMc::executeExplore));
                 dispatcher.register(literal("td-weather").executes(TerrainDiffusionMc::executeWeather));
                 com.github.xandergos.terraindiffusionmc.world.WorldCalendar.registerCommands(dispatcher);
+                com.github.xandergos.terraindiffusionmc.farming.FarmCommands.register(dispatcher);
         });
         com.github.xandergos.terraindiffusionmc.weather.WeatherBootstrap.init();
     }

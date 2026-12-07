@@ -129,6 +129,10 @@ A crash at chunk edges first seen under C2ME was fixed: features no longer read 
 
 At world **scales 7 and 8** (experimental) the sea level is lowered (-320 and -656). Many vanilla systems and other mods assume sea level 63, so expect odd cases with structures, mob spawning heights and such mods. Scales 1 to 6 keep sea level 63. See [[Terrain and Scales]].
 
+### Serene Seasons, Fabric Seasons and other crop-season mods
+
+With **Serene Seasons** (`sereneseasons`) or **Fabric Seasons** (`seasons`) installed, Terrain Diffusion leaves crop growth by season and climate to them and applies only its soil quality (and no apple changes); this is logged at server start. See [[Farming and Soil]].
+
 ### Other weather mods
 
 Under regional weather the vanilla world-wide weather cycle is switched off in Terrain Diffusion overworlds: the world-wide rain and thunder levels stay 0 unless a `/weather` command is in force, and the game's "is it raining here" checks ask the weather at each place. A mod that reads or drives the vanilla world-wide weather will see that. Set `weather.regional=false` for vanilla's weather. See [[Weather and Climate]].

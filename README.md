@@ -66,6 +66,7 @@ Many things that usually take a separate mod each come with this fork:
 | Local wind | Wind sheltered by hills, walls and trees, channelled by valleys, stronger on summits, with gusts |
 | Weather and temperature HUD | Thermometer, humidity, wind direction, speed and gusts, in your choice of units |
 | Calendar | A 365-day calendar HUD |
+| Seasonal crops / soil fertility | Soil quality from biome, geology, slope and floodplains; crops that follow the season's temperature, frost, heat and water; greenhouses; apples by climate |
 | Ambient wind sounds | Synthesized wind, gusts, rustling leaves, grass, sand and snow, muffled under cover |
 | Shader weather | Photon's sky drawing the local weather and its clouds (patched automatically) |
 | Map weather overlay | Temperature, rain/snow and wind layers on the JourneyMap map |
@@ -142,7 +143,7 @@ an NVIDIA GPU on Windows and prefer CUDA (it may be faster). Jars are named
    Old config files have `inference.offload_models=true`, which can make the DirectML build fail.
 5. Launch Minecraft online at least once, so the models (about 2.3 GB) can be downloaded.
 6. Create a world and choose the **Terrain Diffusion** world type. Click **Customize** to open **Terrain Settings**
-   (world scale, rivers, continent size, start month, azonal biomes; see [World creation options](#world-creation-options)).
+   (world scale, rivers, farming, continent size, start month, azonal biomes; see [World creation options](#world-creation-options)).
 7. The mod looks for a land spawn near the world origin. If the area around (0, 0) is all ocean this can take a moment.
    Use `/td-explore` to scout the world.
 
@@ -153,6 +154,8 @@ an NVIDIA GPU on Windows and prefer CUDA (it may be faster). Jars are named
   rivers), **or with builds of this fork from before 6 December 2026, will not match**: chunks generated from now on
   get the new biomes, surface, geology and rivers, next to old chunks that have none of them. Scale 6 worlds also get a
   taller build height. Start a new world.
+- Worlds made before the **Farming** option existed get **Gentle** farming (crops grow at about 0.5-1.5 times vanilla's
+  speed, never stop for good). Switch with `/td-farming off` or `/td-farming realistic`.
 - Updating the mod can also change biomes, rock, ores, trees and other decorations in worlds created with this fork;
   see [Terrain versions and existing worlds](#terrain-versions-and-existing-worlds).
 
@@ -276,6 +279,30 @@ Instead of vanilla's single world-wide weather, weather in a Terrain Diffusion o
 - The server must run the mod; it sends each player their local weather. Whether players without the mod can join a
   server that runs it has not been tested.
 
+### Farming: soil quality and crop climate *(fork)*
+Crops grow faster or slower depending on **the soil and the weather where they are planted**; see the
+[Farming and Soil](wiki/Farming-and-Soil.md) wiki page for every number.
+- **Soil quality** (very poor, poor, average, fertile, rich) comes from the biome (prairie black earths and river
+  alluvium are rich, temperate forest soils average, rainforest laterite, boreal podzol, sand, salt and permafrost poor),
+  the geology (volcanic ash and loess better, granite and sandstone worse), the slope (thin soil on steep ground) and fresh
+  water beside the field (floodplains, deltas and oases are rich). Nothing is stored: it is worked out from the world.
+  Bone meal on bare farmland works it a little richer, up to three times per block.
+- **Crop climate**: each crop has its own temperature range (wheat and potatoes cool, carrots and beetroot mid, melons,
+  pumpkins and cocoa warm, sweet berries cool-temperate), using the server's seasonal temperature at the crop, so the
+  seasons decide what grows when. **Frost pauses growth**; hot afternoons stress cool crops; dry farmland and dry air
+  slow thirsty crops (wet farmland, from water nearby or rain, counts as watered). Cocoa needs the humid tropics.
+- **Fruit**: melons, pumpkins, sweet berries and cocoa follow the same rules; oak and dark oak leaves drop apples more
+  often where winters are cool and summers warm, rarely in the tropics.
+- **Greenhouses**: a roof and walls on at least three sides, lit, keep crops at 18-24 °C with no frost, so indoor and
+  underground farms always work. A roof alone softens frost.
+- The **Farming** world option sets how strong this is: **Off** (vanilla), **Gentle** (the default: growth between about
+  half and one and a half times vanilla's, frost only pauses, nothing is ever impossible) or **Realistic** (0.1 to 2
+  times: out-of-climate crops barely grow outdoors, hard frost sets crops back a stage, heat stresses cool crops; still
+  fine in greenhouses). `/td-farming` shows it and changes it later.
+- Looking at farmland or a crop adds one line to the weather display, e.g. "Soil: rich · Wheat: good ×1.4".
+- With **Serene Seasons** or **Fabric Seasons** installed, those mods keep control of crop climate and only the soil part
+  applies (logged at start). With regional weather off, only the soil part applies.
+
 ### Weather display, calendar and wind sounds *(fork, client)*
 - **Weather display** (left of the hotbar by default): thermometer and temperature, humidity, a wind arrow with
   the open-air wind's direction and mean speed, and the expected peak gust; under a roof or between walls it reads
@@ -339,6 +366,7 @@ use other settings there, create the world in singleplayer and copy it to the se
 |---|---|---|
 | **World Scale** (1-8) | Metres per block = 30 / scale; the screen shows the resulting metres per block, sea level and height range | 2 |
 | **Rivers & lakes** *(fork)* | Off: no rivers, river water or current, no lakes and no riverside forest strips; only the sea | On |
+| **Farming** *(fork)* | How much soil and climate change crop growth: Off (vanilla), Gentle (about 0.5-1.5 times vanilla, frost only pauses) or Realistic (0.1-2 times, hard frost sets crops back, heat stress). Can be changed later with `/td-farming`. See [Farming](#farming-soil-quality-and-crop-climate-fork) | Gentle |
 | **Continents** *(fork)* | How large the land masses are: Archipelago (smaller islands and land masses), Default (the original Terrain Diffusion terrain), Continental (larger land, broader climate zones), Supercontinent (very large land, very broad climate zones) or Earth (about 29% land in separate continents 5,000-10,000 km across, with open ocean between them and only the odd pair joined by an isthmus) | Default |
 | **Start month** *(fork)* | The month of the world's first day, so a world can start in summer. Seasons (temperature, rain, snow) follow the calendar. Unlike the other options it can be changed later with `/td-date month` | January |
 | **Azonal & geological biomes** *(fork)*, one switch each (listed below) | Off: land that would get that biome gets the surrounding climate biome instead (also in the explorer) | All on |
@@ -389,6 +417,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-explore` | Prints a link to the terrain explorer in your browser |
 | `/td-weather` *(fork)* | Reports the weather where it is run: date, temperature (and how far from the annual mean, with the season's part), humidity, chance of rain and thunder, cloud cover, local wind speed, direction and gustiness, and the regional wind. Works only in a Terrain Diffusion overworld with `weather.regional=true` |
 | `/td-date` *(fork)* | Shows today's date. `/td-date month <january..december>` makes today the 1st of that month, `/td-date set <day> <month>` makes today that date (same year; operators only). Only the calendar moves: the time of day and the vanilla clock (and so local difficulty) stay as they are. Saved with the world |
+| `/td-farming` *(fork)* | Shows the world's farming mode and, for the farmland or crop you look at, its soil, the crop's verdict, its growth rate against vanilla and why (temperature, water, greenhouse). `/td-farming off\|gentle\|realistic` changes the mode (operators only); saved with the world |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file

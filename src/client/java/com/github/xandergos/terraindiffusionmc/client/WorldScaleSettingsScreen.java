@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.world.WorldCalendar;
+import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
 import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleSelectionState;
@@ -38,7 +39,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * World creation settings for Terrain Diffusion: the terrain scale, rivers on or off, the
+ * World creation settings for Terrain Diffusion: the terrain scale, rivers on or off, farming, the
  * continent size, the start month of the calendar and switches for the azonal and geological biomes.
  *
  * <p>Scales 1 to 6 only swap the overworld dimension type (its height). Scales 7 and 8 lower
@@ -75,6 +76,7 @@ public final class WorldScaleSettingsScreen extends Screen {
     private boolean rivers;
     private ContinentSize continents;
     private int startMonth;
+    private WorldFarming farming;
     private EditBox scaleTextField;
     private StringWidget infoTextWidget;
 
@@ -86,6 +88,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.rivers = WorldRivers.pendingOrDefault();
         this.continents = ContinentSize.pendingOrDefault();
         this.startMonth = WorldCalendar.pendingStartMonthOrDefault();
+        this.farming = WorldFarming.pendingOrDefault();
     }
 
     @Override
@@ -97,9 +100,10 @@ public final class WorldScaleSettingsScreen extends Screen {
         addCenteredText(this.title, centerX, Math.max(6, top - 18), 0xFFFFFF);
         addCenteredText(SCALE_HELP, centerX, top, 0xAAAAAA);
 
-        // the scale and the rivers switch share a row; the continent size and the start month the next one,
-        // in the columns of the biome switches below
-        int rowLeft = centerX - (TEXT_FIELD_WIDTH + RIVERS_GAP + TOGGLE_WIDTH) / 2;
+        // the scale, the rivers switch and farming share a row; the continent size and the start month the next one,
+        // in the columns of the biome switches below. A very narrow window shrinks the two switches.
+        int rowToggle = Math.max(60, Math.min(TOGGLE_WIDTH, (this.width - TEXT_FIELD_WIDTH - 2 * RIVERS_GAP - 8) / 2));
+        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + 2 * rowToggle) / 2;
         scaleTextField = new EditBox(this.font, rowLeft, top + 12, TEXT_FIELD_WIDTH, ROW_HEIGHT, LABEL_TEXT);
         scaleTextField.setValue(String.valueOf(WorldScaleSelectionState.getPendingScaleOrDefault()));
         this.addRenderableWidget(scaleTextField);
@@ -110,10 +114,20 @@ public final class WorldScaleSettingsScreen extends Screen {
         scaleTextField.setResponder(this::updateInfo);
 
         CycleButton<Boolean> riversToggle = CycleButton.onOffBuilder(rivers)
-                .create(rowLeft + TEXT_FIELD_WIDTH + RIVERS_GAP, top + 12, TOGGLE_WIDTH, ROW_HEIGHT, RIVERS_LABEL,
+                .create(rowLeft + TEXT_FIELD_WIDTH + RIVERS_GAP, top + 12, rowToggle, ROW_HEIGHT, RIVERS_LABEL,
                         (button, on) -> rivers = on);
         riversToggle.setTooltip(Tooltip.create(RIVERS_HELP));
         this.addRenderableWidget(riversToggle);
+
+        CycleButton<WorldFarming> farmingButton = CycleButton
+                .builder((WorldFarming f) -> Component.translatable(MOD_ID + ".world_settings.farming." + f.id), farming)
+                .withValues(WorldFarming.values())
+                .withTooltip(f -> Tooltip.create(
+                        Component.translatable(MOD_ID + ".world_settings.farming." + f.id + ".tooltip")))
+                .create(rowLeft + TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + rowToggle, top + 12, rowToggle, ROW_HEIGHT,
+                        Component.translatable(MOD_ID + ".world_settings.farming"),
+                        (button, f) -> farming = f);
+        this.addRenderableWidget(farmingButton);
 
         CycleButton<ContinentSize> continentsButton = CycleButton
                 .builder((ContinentSize c) -> Component.translatable(MOD_ID + ".world_settings.continents." + c.id),
@@ -231,6 +245,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         WorldRivers.setPending(rivers);
         ContinentSize.setPending(continents);
         WorldCalendar.setPendingStartMonth(startMonth);
+        WorldFarming.setPending(farming);
         onClose();
     }
 

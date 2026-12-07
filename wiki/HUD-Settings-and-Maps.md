@@ -38,6 +38,8 @@ A small panel showing the weather **where you stand**:
 
 The speed and gust readings change twice a second, not every frame, so they stay readable.
 
+**Farming line.** While the crosshair is on farmland or a crop within reach, a green line is added below: the soil class and the crop's verdict with its growth rate against vanilla, e.g. `Soil: rich · Wheat: good ×1.4`. See [[Farming and Soil]].
+
 **When it shows.** Only while the server reports regional weather, which means the overworld of a Terrain Diffusion world, with the mod on the server and `weather.regional=true`. If no report has come for 5 seconds (100 ticks) it hides itself. It is also hidden with **F1** and when switched off in the settings or with its key.
 
 **Where it sits.** Left of the hotbar by default, leaving room for the off-hand slot or the attack indicator. Beside the hotbar, it moves to the other side when the window is too narrow, or to the top-left corner if neither side fits. In a corner it stays 2 pixels from the edges.
@@ -267,4 +269,5 @@ The explorer runs inside the game (or server) and only while it is running.
 |---|---|
 | `/td-explore` | Prints the link to the terrain explorer |
 | `/td-weather` | Reports the weather where it is run: temperature and how far from the usual, humidity, rain, thunder and cloud levels, the local wind (speed, the direction it comes from, gustiness, "(under cover)" or "(enclosed)") and the regional wind. Only in a Terrain Diffusion overworld with `weather.regional=true`. Details on [Weather and Climate](Weather-and-Climate#the-weather-and-td-weather-commands). |
+| `/td-farming` | The world's farming mode and the soil and crop verdict of the block you look at; `/td-farming off\|gentle\|realistic` changes the mode (operators). See [[Farming and Soil]]. |
 | `/weather clear\|rain\|thunder` | Vanilla; overrides the regional weather everywhere for its duration |
