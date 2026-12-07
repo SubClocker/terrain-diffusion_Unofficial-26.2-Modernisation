@@ -64,7 +64,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>sampler3D uCloudShapeTex, uCloudDetailTex</td><td>RGBA8, tiling: the noise the clouds are made of, see {@link CloudNoise}</td></tr>
  *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w unused</td></tr>
- *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (wraps every hour)</td></tr>
+ *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
  *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1</td></tr>
  * </table>
  */
@@ -101,6 +101,8 @@ public final class WeatherShaderBridge {
      * underwater), and how much the conditions call for heat shimmer, each this tick and last.
      */
     private static float gradeTemp = Float.NaN, oGradeTemp, outdoors, oOutdoors, shimmer, oShimmer;
+    private static double shimmerClock;
+    private static long shimmerNanos;
     private static final BlockPos.MutableBlockPos EYE = new BlockPos.MutableBlockPos();
 
     private WeatherShaderBridge() {
@@ -257,7 +259,8 @@ public final class WeatherShaderBridge {
     /**
      * The temperature grade's inputs, once a tick: the temperature over the player (eased over
      * about 25 s, so the colour never jumps; on joining it starts at the temperature there), how
-     * open the sky is above the player's eyes (sky light, eased over about 3 s; 0 underwater) and
+     * open the sky is above the player's eyes (sky light, a forgiving ramp under nothing but
+     * leaves; eased over about 3 s; 0 at once underwater) and
      * whether the air is hot, dry and clear enough to shimmer (eased over about 8 s).
      */
     private static void grade(Minecraft client, ClientLevel level) {
@@ -273,10 +276,18 @@ public final class WeatherShaderBridge {
         }
         float t = ClientWeather.temperature();
         gradeTemp = Float.isNaN(gradeTemp) ? t : gradeTemp + (t - gradeTemp) * 0.002f;   // 1 - exp(-0.05 s / 25 s)
-        float sky = level.getBrightness(LightLayer.SKY,
-                EYE.set(player.getBlockX(), (int) Math.floor(player.getEyeY()), player.getBlockZ())) / 15f;
-        float open = player.isEyeInFluid(FluidTags.WATER) || player.isEyeInFluid(FluidTags.LAVA)
-                ? 0f : smooth(9f / 15f, 14f / 15f, sky);
+        if (player.isEyeInFluid(FluidTags.WATER) || player.isEyeInFluid(FluidTags.LAVA)) {
+            // off at once underwater (no lingering tint or shimmer over the underwater view)
+            outdoors = oOutdoors = shimmer = oShimmer = 0f;
+            return;
+        }
+        int eyeY = (int) Math.floor(player.getEyeY());
+        float sky = level.getBrightness(LightLayer.SKY, EYE.set(player.getBlockX(), eyeY, player.getBlockZ())) / 15f;
+        // Leaves dim the sky light a level each, so under a forest canopy (nothing but leaves
+        // overhead) a little sky light is enough; under a roof or rock it takes nearly full light.
+        boolean onlyLeavesOver = eyeY >= level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                player.getBlockX(), player.getBlockZ());
+        float open = onlyLeavesOver ? smooth(3f / 15f, 8f / 15f, sky) : smooth(9f / 15f, 14f / 15f, sky);
         outdoors += (open - outdoors) * 0.0165f;   // about 3 s
         float hot = smooth(31f, 38f, gradeTemp);
         float dry = 1f - smooth(0.45f, 0.75f, ClientWeather.humidity());
@@ -622,8 +633,14 @@ public final class WeatherShaderBridge {
         float open = oOutdoors + (outdoors - oOutdoors) * pt;
         float strength = wanted && ClientWeather.active() ? ClientSettings.temperatureColour() / 100f * open : 0f;
         float heat = wanted && ClientSettings.heatShimmer() ? oShimmer + (shimmer - oShimmer) * pt : 0f;
-        float seconds = (float) ((System.nanoTime() / 1e9) % 3600.0);
-        return new Vector4f(temp, strength, heat, seconds);
+        // the shimmer's clock: stops while the game is paused and wraps at 20 pi s, the period of
+        // all its waves (td_heat_shimmer_offset), so it never jumps
+        long now = System.nanoTime();
+        if (shimmerNanos != 0L && !Minecraft.getInstance().isPaused()) {
+            shimmerClock = (shimmerClock + Math.min((now - shimmerNanos) / 1e9, 0.25)) % (20.0 * Math.PI);
+        }
+        shimmerNanos = now;
+        return new Vector4f(temp, strength, heat, (float) shimmerClock);
     }
 
     public static Vector2f windOffset() {

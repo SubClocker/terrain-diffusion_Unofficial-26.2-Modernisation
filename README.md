@@ -305,7 +305,7 @@ The light also follows the air temperature where you stand (**Temperature Colour
 slightly bluer and paler with cooler shadows and clearer, longer-sighted air (strongest near -25 °C); above about 30 °C
 warmer, with bleached highlights and a little haze (strongest near 42 °C); mild air (about 8-24 °C) looks exactly as the
 pack draws it. It changes over about 25 seconds and fades out indoors, in caves and underwater. On hot, dry, clear days
-around noon, the patched Photon also adds a faint **heat shimmer** over the ground 25 m to 2.5 km away (its own switch).
+around noon, the patched Photon also adds a faint **heat shimmer** low over the ground some way off (its own switch).
 
 The patched Photon copies contain Photon's code under
 [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE). Please keep them for your own use and do not

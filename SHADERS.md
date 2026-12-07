@@ -140,7 +140,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uCloudDriftXZ` | how far the clouds have drifted (blocks), to move cloud noise with them |
 | `vec2 uWindOffsetXZ` | how far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | flutter phase in cycles, quicker in more wind, wrapping every 1000 |
-| `vec4 uTempGrade` | x air °C over the player (eased over about 25 s), y grade strength 0..1 (0 off, indoors, underwater, without the weather), z heat shimmer 0..1, w seconds (wraps hourly) |
+| `vec4 uTempGrade` | x air °C over the player (eased over about 25 s), y grade strength 0..1 (0 off, indoors, underwater, without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 
 ### Functions
 
@@ -153,8 +153,8 @@ All positions are world block coordinates, all heights block y.
 | `td_sun_transmittance_fast(p, light_dir)` | a softer, much cheaper cloud shadow from the grid alone, for vertex shaders |
 | `td_ambient_dim(xz)`, `td_ambient_dim_here()` | how much the sky's light is dimmed under the clouds |
 | `td_wind_displacement(p, exposure, tall_top)` | sway of a plant or leaf vertex; call it with the same inputs in `gbuffers_terrain` and `shadow` |
-| `td_temperature_grade(rgb, lum_weights)` | the colour that follows the temperature, on linear colour before tone mapping (the standalone pack's `final` shows it) |
-| `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, view_res)` | a factor for haze density; the heat shimmer's read offset in uv |
+| `td_temperature_grade(rgb, lum_weights, daylight)` | the colour that follows the temperature, on linear colour before tone mapping (the standalone pack's `final` shows it) |
+| `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, far, view_res)` | a factor for the clear-air haze density (leave the fog of rain and snow alone); the heat shimmer's read offset in uv |
 
 The standalone pack (`gbuffers_terrain`, `shadow`, `dh_terrain`, `composite`, `composite1`) shows each
 of these in use. It raymarches the clouds at half resolution into `colortex1` (`composite`) and lays

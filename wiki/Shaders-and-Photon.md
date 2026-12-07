@@ -117,12 +117,12 @@ The colour is graded from the air temperature over you (the same temperature as 
 
 | Air | What changes (at 100 %; the default 60 % is a little over half as strong) |
 |---|---|
-| Below about 0 °C, strongest near -25 °C | White balance towards bluer light (up to about 7800 K, shadows cooler still), up to 15 % less saturation, and clearer air: Photon's haze down to 55 %, so you see further |
+| Below about 0 °C, strongest near -25 °C | White balance towards bluer light (up to about 7800 K, shadows cooler still), up to 15 % less saturation, and clearer air: Photon's clear-air haze down to 55 %, so you see further (falling rain and snow keep their fog). At night the cold shift is halved and shadows are not cooled further, since the night is already blue |
 | About 8 to 24 °C | Nothing: the pack as it is |
-| Above about 30 °C, strongest near 42 °C | White balance towards warmer light (down to about 5500 K), bright highlights bleached and lifted a little, Photon's haze up to 135 % |
-| Hot (31 °C up), dry, clear, no rain, outdoors, around noon | **Heat shimmer** (Photon only): surfaces 25 m to 2.5 km away are read a pixel or two off, rising and wobbling; never pulls something nearer over what lies behind it |
+| Above about 30 °C, strongest near 42 °C | White balance towards warmer light (down to about 5500 K), bright highlights bleached and lifted a little, Photon's clear-air haze up to 135 % |
+| Hot (31 °C up), dry, clear, no rain, outdoors, around noon | **Heat shimmer** (Photon only): surfaces from about 12-40 blocks out to the edge of the render distance are read a fraction of a pixel to a pixel or two off (filtered, so it wobbles smoothly), mostly low over far ground near the horizon and hardly at all looking down; strongest at midday; never pulls something nearer over what lies behind it |
 
-The grade fades out over about 3 seconds indoors, in caves and underwater (from the sky light at your eyes), so a cave is never tinted blue. Outside the Overworld, or without the regional weather, nothing changes.
+The grade fades out over about 3 seconds indoors and in caves (from the sky light at your eyes; under a forest canopy, with nothing but leaves overhead, a little sky light counts as outdoors), so a cave is never tinted blue. Underwater it, and the shimmer, switch off at once. If a Photon version lacks what the grade needs, or already declares what it adds, the patch is skipped and Photon looks as usual. Outside the Overworld, or without the regional weather, nothing changes.
 
 Where the cloud base and tops are:
 
@@ -176,7 +176,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 9 | Plants and leaves sway with the wind speed plus gusts, in the terrain and shadow passes alike | `include/vertex/displacement.glsl` |
 | 10 | Clouds are drawn out to the edge of the drawn world | `include/sky/clouds/cumulus.glsl` |
 | 11 | The colour follows the temperature, and hot ground shimmers (see [Colour and temperature](#colour-and-temperature)) | `program/c19_color_grading.fsh` |
-| 12 | Clearer air in deep cold, hazier air in heat (Photon's aerosol haze density) | `include/weather/fog.glsl` |
+| 12 | Clearer air in deep cold, hazier air in heat (Photon's clear-air aerosol haze; the fog of rain and snow is left alone) | `include/weather/fog.glsl` |
 | 13 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
@@ -265,7 +265,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uCloudUpperWind` | Wind of the high cloud layer (m/s): cirrus streaks and anvils follow it |
 | `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting) |
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
-| `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (wraps every hour) |
+| `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 
 ### Functions
 
@@ -278,7 +278,7 @@ All positions are world block coordinates, all heights block y.
 | `td_sun_transmittance_fast(p, light_dir)` | A softer, much cheaper cloud shadow from the grid alone, for vertex shaders |
 | `td_ambient_dim(xz)`, `td_ambient_dim_here()` | How much the sky's light is dimmed under the clouds |
 | `td_wind_displacement(p, exposure, tall_top)` | Sway of a plant or leaf vertex; call it with the same inputs in `gbuffers_terrain` and `shadow` |
-| `td_temperature_grade(rgb, lum_weights)`, `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, view_res)` | The colour that follows the temperature (linear colour, before tone mapping), a factor for haze density, and the heat shimmer's read offset |
+| `td_temperature_grade(rgb, lum_weights, daylight)`, `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, far, view_res)` | The colour that follows the temperature (linear colour, before tone mapping), a factor for haze density, and the heat shimmer's read offset |
 
 The standalone pack shows each of these in use. More detail for pack authors is in `SHADERS.md` in the repository.
 

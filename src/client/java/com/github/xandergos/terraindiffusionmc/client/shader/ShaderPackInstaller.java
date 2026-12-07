@@ -125,8 +125,20 @@ public final class ShaderPackInstaller {
 
     // --- Photon -----------------------------------------------------------------------------------
 
-    /** One change to Photon: every edit must find its anchor, or none is made. */
+    /**
+     * One change to Photon: every edit must find its anchor (once), or none is made. An edit
+     * whose replacement is null is a guard instead: the patch is made only if the anchor is
+     * nowhere in the file (a declaration the patch adds itself, which Photon must not have).
+     */
     private record Edit(String file, String anchor, String replacement) {
+        static Edit absent(String file, String text) {
+            return new Edit(file, text, null);
+        }
+
+        /** Requires the anchor once and leaves it as it is. */
+        static Edit present(String file, String text) {
+            return new Edit(file, text, text);
+        }
     }
 
     private record Patch(String name, List<Edit> edits) {
@@ -275,18 +287,33 @@ public final class ShaderPackInstaller {
         // hot: warmer, bleached highlights), before Photon's own grading and tone mapping, and hot
         // ground shimmers far off in the midday sun (td_photon_grade.glsl). Nothing changes in mild
         // air, with the setting at 0, indoors, or without the weather.
+        // The glue declares depthtex0, far, time_midnight and the two inverse matrices itself and uses
+        // Photon's uv, time_noon and hand_depth: a Photon that declares the former in this pass or
+        // lacks the latter gets no grade, rather than a pass that does not compile.
+        String c19 = "shaders/program/c19_color_grading.fsh";
         patches.add(new Patch("colour that follows the temperature, heat shimmer", List.of(
+                Edit.absent(c19, "depthtex0"),
+                Edit.absent(c19, "uniform float far;"),
+                Edit.absent(c19, "gbufferProjectionInverse"),
+                Edit.absent(c19, "gbufferModelViewInverse"),
+                Edit.present(c19, "in vec2 uv;\n"),
+                Edit.present(c19, "uniform float time_noon;\n"),
+                Edit.absent(c19, "time_midnight"),
+                Edit.present("shaders/include/global.glsl", "const float hand_depth = "),
                 new Edit("shaders/program/c19_color_grading.fsh", "uniform vec2 view_pixel_size;\n",
                         "uniform vec2 view_pixel_size;\n\n" + tag + "#include \"/include/td/td_photon_grade.glsl\"\n"),
                 new Edit("shaders/program/c19_color_grading.fsh", "    scene_color = texelFetch(colortex5, texel, 0).rgb;\n",
-                        "    scene_color = texelFetch(colortex5, td_photon_shimmer_texel(texel), 0).rgb; " + tag),
+                        "    scene_color = td_photon_scene(texel); " + tag),
                 new Edit("shaders/program/c19_color_grading.fsh", "    scene_color = grade_input(scene_color);\n",
-                        "    scene_color = td_temperature_grade(scene_color, td_photon_lum_weights); " + tag
+                        "    scene_color = td_temperature_grade(scene_color, td_photon_lum_weights, 1.0 - time_midnight); " + tag
                                 + "    scene_color = grade_input(scene_color);\n"))));
-        // clearer air in deep cold, hazier in heat (the aerosol, Mie, part of Photon's fog)
-        patches.add(new Patch("haze that follows the temperature", List.of(new Edit("shaders/include/weather/fog.glsl",
+        // clearer air in deep cold, hazier in heat (the aerosol, Mie, part of Photon's fog); the fog
+        // of falling rain and snow keeps Photon's density (a blizzard stays thick in deep cold)
+        patches.add(new Patch("haze that follows the temperature", List.of(
+                Edit.present("shaders/include/weather/fog.glsl", "rainStrength * biome_may_snow"),
+                new Edit("shaders/include/weather/fog.glsl",
                 "    float mie_albedo = mix(0.9, 0.5, rainStrength * biome_may_rain);\n",
-                "    mie *= td_haze_scale(); " + tag
+                "    mie *= mix(td_haze_scale(), 1.0, clamp01(rainStrength * (biome_may_rain + biome_may_snow))); " + tag
                         + "    float mie_albedo = mix(0.9, 0.5, rainStrength * biome_may_rain);\n"))));
         patches.add(new Patch("plants swaying with the wind", List.of(new Edit("shaders/include/vertex/displacement.glsl",
                 "    const float wind_angle = 30.0 * degree;\n",
@@ -334,6 +361,13 @@ public final class ShaderPackInstaller {
                 }
                 text = text.replace("\r\n", "\n");
                 int at = text.indexOf(e.anchor());
+                if (e.replacement() == null) {
+                    if (at >= 0) {
+                        ok = false;
+                        break;
+                    }
+                    continue;
+                }
                 if (at < 0 || text.indexOf(e.anchor(), at + 1) >= 0) {
                     ok = false;
                     break;
