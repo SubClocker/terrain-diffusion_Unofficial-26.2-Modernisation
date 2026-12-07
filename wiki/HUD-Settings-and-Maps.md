@@ -34,7 +34,7 @@ A small panel showing the weather **where you stand**:
 | **Humidity** | A blue droplet and the relative humidity in percent |
 | **Wind arrow** | Points the way the wind blows. *Follows view* (default): up means the wind is at your back. *North up*: like a map. A small ring instead when the air is calm. |
 | **Wind** | The compass point the open-air wind comes **from** (N, NE, E, SE, S, SW, W, NW) and its mean speed over the last 2 seconds. Shows **Calm** under 0.3 m/s. Under a roof or between walls it ends in "outside". |
-| **Gusts** | "gusts ..." in grey: the expected peak gust, mean × (1 + 2.5 × gustiness). Under a roof or between walls this line says how much of the wind reaches you instead: "sheltered here, 3 km/h" (shown even with the gust line switched off). |
+| **Gusts** | "gusts ..." in grey: the expected peak gust, mean × (1 + 2.5 × gustiness). Under a roof or between walls this line says how much of the wind reaches you instead: "sheltered here, 3 km/h" (shown even with the gust line switched off). In a closed room ([[Indoor Temperature]]) it reads "indoors, still air", or "draught 4 km/h" when doors, windows or gaps are open. |
 
 The speed and gust readings change twice a second, not every frame, so they stay readable.
 

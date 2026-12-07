@@ -196,15 +196,17 @@ public final class FarmClimate {
         boolean realistic = WorldFarming.current() == WorldFarming.REALISTIC;
         boolean climateOn = climateApplies();
         // in a room the indoor temperature knows: the room's own air; else the roof-and-walls check, except that a place
-        // whose air reaches the open sky is never a greenhouse (a roof over it still makes a shed)
+        // whose air reaches the open sky or that is too big to be a room is never a greenhouse (its roof makes a shed)
         IndoorClimate.Reading room = climateOn ? IndoorClimate.readingAt(level, pos, false) : null;
         FarmModel.Shelter shelter;
         if (room != null) {
             shelter = FarmModel.Shelter.INDOOR;
         } else if (climateOn) {
-            boolean sky = IndoorClimate.lastOutdoors() == RoomScanner.Outdoors.SKY;
+            // open to the sky, or an enclosed space too big to measure: never better than a measured room
+            RoomScanner.Outdoors why = IndoorClimate.lastOutdoors();
+            boolean noGreenhouse = why == RoomScanner.Outdoors.SKY || why == RoomScanner.Outdoors.TOO_BIG;
             shelter = shelterAt(level, pos, fresh);
-            if (sky && shelter == FarmModel.Shelter.GREENHOUSE) shelter = FarmModel.Shelter.SHED;
+            if (noGreenhouse && shelter == FarmModel.Shelter.GREENHOUSE) shelter = FarmModel.Shelter.SHED;
         } else {
             shelter = FarmModel.Shelter.OPEN;
         }

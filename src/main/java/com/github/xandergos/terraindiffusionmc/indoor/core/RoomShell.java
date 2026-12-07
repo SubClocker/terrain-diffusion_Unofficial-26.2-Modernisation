@@ -21,6 +21,11 @@ public final class RoomShell {
     public final float ua;
     /** Leakage of doors, gaps and openings. */
     public final float leak;
+    /**
+     * Openings that vent warm air by the stack effect (an open roof hatch counts 1, an open door or gate in a wall 1/2):
+     * their exchange grows with the room's excess over the outdoor air ({@link RoomPhysics#VENT_K}).
+     */
+    public final float vents;
     /** Infiltration of outdoor air through the shell as a whole. */
     public final float infil;
     /** Heat capacity of the air, the shell and what stands inside. */
@@ -38,7 +43,7 @@ public final class RoomShell {
     public final int airFaces, groundFaces, interiorFaces;
 
     public RoomShell(long id, long[] cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
-                     int repX, int repY, int repZ, float ua, float leak, float infil, float c, float qSrc,
+                     int repX, int repY, int repZ, float ua, float leak, float vents, float infil, float c, float qSrc,
                      float solarUp, float[] solarSide, int floorFaces, int glassFaces, float[] gBins, int ysurf,
                      int airFaces, int groundFaces, int interiorFaces) {
         this.id = id;
@@ -54,6 +59,7 @@ public final class RoomShell {
         this.repZ = repZ;
         this.ua = ua;
         this.leak = leak;
+        this.vents = vents;
         this.infil = infil;
         this.c = c;
         this.qSrc = qSrc;

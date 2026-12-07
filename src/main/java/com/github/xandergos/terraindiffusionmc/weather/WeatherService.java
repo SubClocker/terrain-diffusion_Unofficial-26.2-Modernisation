@@ -590,7 +590,14 @@ public final class WeatherService {
             gustiness = open.gustiness;
         }
         LocalWind.Roof roof = LocalWind.roof(level, x, eyeY, z);
-        LocalWind.Result w = new LocalWind.Result(openU * roof.factor(), openV * roof.factor(), gustiness,
+        // in a room (indoor temperature): only the draught of its leaks and openings, not the sky light's guess (sky
+        // light comes in through windows, the wind does not)
+        float factor = roof.factor();
+        if (roof.roofed() && !wrongThread()) {
+            float draught = com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate.draughtAt(level, x, eyeY, z);
+            if (!Float.isNaN(draught)) factor = Math.min(factor, draught);
+        }
+        LocalWind.Result w = new LocalWind.Result(openU * factor, openV * factor, gustiness,
                 roof.roofed(), roof.enclosed(), roof.surfaceY());
         float[] th = legacyThermo(level, x, eyeY, z, s, roof);
         return new Local(s, w, th[0], th[1], eyeAltitude);

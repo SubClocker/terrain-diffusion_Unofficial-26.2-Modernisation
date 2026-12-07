@@ -3,7 +3,6 @@ package com.github.xandergos.terraindiffusionmc.indoor;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalGrid;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -53,10 +52,5 @@ final class LevelThermalGrid implements ThermalGrid {
         LevelChunk c = chunk(x, z);
         if (c == null) return Integer.MIN_VALUE;
         return c.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1;
-    }
-
-    @Override
-    public int skyLight(int x, int y, int z) {
-        return level.getBrightness(LightLayer.SKY, pos.set(x, y, z));
     }
 }

@@ -28,8 +28,8 @@ public abstract class LevelChunkIndoorMixin {
     private void terrainDiffusion$indoorDirty(BlockPos pos, BlockState state, int flags,
                                               CallbackInfoReturnable<BlockState> cir) {
         BlockState old = cir.getReturnValue();
-        if (old == null || level.isClientSide()) return;
+        if (old == null || level.isClientSide() || level.dimension() != Level.OVERWORLD) return;
         if (InsulationTable.thermallyEqual(old, state)) return;
-        SectionStamps.bump(pos.getX(), pos.getY(), pos.getZ());
+        SectionStamps.bump(pos.getX(), pos.getY(), pos.getZ(), level.getGameTime());
     }
 }

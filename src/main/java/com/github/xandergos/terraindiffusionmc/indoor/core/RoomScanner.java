@@ -21,23 +21,30 @@ public final class RoomScanner {
     public static final float R_SURF = 0.17f, R_SURF_IN = 0.13f, R_SOIL = 0.5f;
     /** Infiltration per air cell and air change per hour (W/K), air heat capacity per cell (J/K), water's (J/K). */
     public static final float AIR_K = 0.335f, AIR_C = 1200f, WATER_C = 20000f;
-    /** Half sizes of the search box (blocks). */
+    /** Half the largest room's extent (blocks): rooms up to 2·H + 1 wide or tall. */
     public static final int HX = 16, HY = 8, HZ = 16;
-    /** Sky light at which glass counts as sunlit. */
-    public static final int SUNLIT = 13;
 
     /** Why a place is not in a room. */
     public enum Outdoors { SKY, TOO_BIG, UNLOADED, NOT_PASSABLE }
 
-    /** A room, or why there is none. */
-    public record Result(RoomShell shell, Outdoors outdoors) {
+    /**
+     * A room, or why there is none. Outdoors (SKY, TOO_BIG) it also gives the cells the search went through and their
+     * box (minX, minY, minZ, maxX, maxY, maxZ): every one of them is in the same open space, so the verdict holds for
+     * all of them.
+     */
+    public record Result(RoomShell shell, Outdoors outdoors, long[] visited, int[] box) {
+        public Result(RoomShell shell, Outdoors outdoors) {
+            this(shell, outdoors, null, null);
+        }
+
         public boolean indoors() {
             return shell != null;
         }
     }
 
     private static final int M = 4;
-    private static final int NX = 2 * HX + 1 + 2 * M, NY = 2 * HY + 1 + 2 * M, NZ = 2 * HZ + 1 + 2 * M;
+    /** The work buffer: the room may reach twice the half size from the start in any direction. */
+    private static final int NX = 4 * HX + 1 + 2 * M, NY = 4 * HY + 1 + 2 * M, NZ = 4 * HZ + 1 + 2 * M;
     private static final int[] DX = {0, 0, 0, 0, -1, 1}, DY = {-1, 1, 0, 0, 0, 0}, DZ = {0, 0, -1, 1, 0, 0};
     /** Direction index (DX order) to solar side index (N, E, S, W). */
     private static final int[] SIDE = {-1, -1, 0, 2, 3, 1};
@@ -48,82 +55,114 @@ public final class RoomScanner {
     private final int[] b1Inside = new int[NX * NY * NZ];
     private final int[] stateStamp = new int[NX * NY * NZ];
     private final int[] stateCache = new int[NX * NY * NZ];
-    private int gen;
+    private int gen, stateGen;
     private int[] queue = new int[256];
     private int ox, oy, oz;
     private ThermalGrid grid;
+    private ThermalProps p;
+    /** This pass goes through openings (open doors, trapdoors, gates). */
+    private boolean throughOpenings;
+    private boolean sawOpening;
+    private int n;
+    private int bx0, by0, bz0, bx1, by1, bz1;
 
     public Result scan(ThermalGrid grid, ThermalProps p, int sx, int sy, int sz, int maxCells) {
         this.grid = grid;
+        this.p = p;
         try {
-            return scan0(p, sx, sy, sz, maxCells);
+            if (++stateGen == Integer.MAX_VALUE) {
+                Arrays.fill(stateStamp, 0);
+                stateGen = 1;
+            }
+            ox = sx - 2 * HX - M;
+            oy = sy - 2 * HY - M;
+            oz = sz - 2 * HZ - M;
+            // first through open doors, so an open door between rooms joins them; an open door to the outside then
+            // makes a leaky wall
+            Result r = scan0(sx, sy, sz, maxCells, true);
+            if (!r.indoors() && sawOpening && (r.outdoors() == Outdoors.SKY || r.outdoors() == Outdoors.TOO_BIG)) {
+                r = scan0(sx, sy, sz, maxCells, false);
+            }
+            return r;
         } finally {
             this.grid = null;
+            this.p = null;
         }
     }
 
-    private Result scan0(ThermalProps p, int sx, int sy, int sz, int maxCells) {
+    private boolean pass(int s) {
+        return p.passable(s) || throughOpenings && p.has(s, ThermalProps.OPENING);
+    }
+
+    private Result outdoors(Outdoors why) {
+        long[] v = new long[n];
+        for (int k = 0; k < n; k++) {
+            int ci = queue[k];
+            v[k] = RoomShell.pack(xOf(ci), yOf(ci), zOf(ci));
+        }
+        return new Result(null, why, v, new int[]{bx0, by0, bz0, bx1, by1, bz1});
+    }
+
+    private Result scan0(int sx, int sy, int sz, int maxCells, boolean openings) {
         if (++gen == Integer.MAX_VALUE) {
             Arrays.fill(visit, 0);
             Arrays.fill(b1Mark, 0);
             Arrays.fill(b1Inside, 0);
-            Arrays.fill(stateStamp, 0);
             gen = 1;
         }
-        ox = sx - HX - M;
-        oy = sy - HY - M;
-        oz = sz - HZ - M;
+        throughOpenings = openings;
+        sawOpening = false;
+        n = 0;
+        bx0 = bx1 = sx;
+        by0 = by1 = sy;
+        bz0 = bz1 = sz;
         int s0 = state(sx, sy, sz);
         if (s0 < 0) return new Result(null, Outdoors.UNLOADED);
-        if (!p.passable(s0)) return new Result(null, Outdoors.NOT_PASSABLE);
-        int top0 = grid.skyTop(sx, sz);
-        if (top0 != Integer.MIN_VALUE && sy >= top0) return new Result(null, Outdoors.SKY);
+        if (!pass(s0)) return new Result(null, Outdoors.NOT_PASSABLE);
+        if (p.has(s0, ThermalProps.OPENING)) sawOpening = true;
         if (queue.length < maxCells + 1) queue = new int[maxCells + 1];
 
-        // flood fill
-        int n = 0, head = 0;
+        // flood fill, bounded by the room's own size (the same verdict from every cell of it)
+        int head = 0;
         int i0 = idx(sx, sy, sz);
         visit[i0] = gen;
         queue[n++] = i0;
+        int top0 = grid.skyTop(sx, sz);
+        if (top0 != Integer.MIN_VALUE && sy >= top0) return outdoors(Outdoors.SKY);
         while (head < n) {
             int ci = queue[head++];
             int x = xOf(ci), y = yOf(ci), z = zOf(ci);
             int top = grid.skyTop(x, z);
-            if (top != Integer.MIN_VALUE && y >= top) return new Result(null, Outdoors.SKY);
+            if (top != Integer.MIN_VALUE && y >= top) return outdoors(Outdoors.SKY);
             for (int d = 0; d < 6; d++) {
                 int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-                if (Math.abs(nx - sx) > HX || Math.abs(ny - sy) > HY || Math.abs(nz - sz) > HZ) {
-                    // a passable cell beyond the box: the space goes on
-                    int s = grid.state(nx, ny, nz);
-                    if (s < 0) return new Result(null, Outdoors.UNLOADED);
-                    if (p.passable(s)) return new Result(null, Outdoors.TOO_BIG);
-                    continue;
-                }
                 int ni = idx(nx, ny, nz);
                 if (visit[ni] == gen) continue;
                 int s = state(nx, ny, nz);
                 if (s < 0) return new Result(null, Outdoors.UNLOADED);
-                if (!p.passable(s)) continue;
-                if (n >= maxCells) return new Result(null, Outdoors.TOO_BIG);
+                if (!pass(s)) continue;
+                if (p.has(s, ThermalProps.OPENING)) sawOpening = true;
+                if (n >= maxCells) return outdoors(Outdoors.TOO_BIG);
+                int ax0 = Math.min(bx0, nx), ax1 = Math.max(bx1, nx), ay0 = Math.min(by0, ny), ay1 = Math.max(by1, ny);
+                int az0 = Math.min(bz0, nz), az1 = Math.max(bz1, nz);
+                if (ax1 - ax0 > 2 * HX || ay1 - ay0 > 2 * HY || az1 - az0 > 2 * HZ) return outdoors(Outdoors.TOO_BIG);
+                bx0 = ax0;
+                bx1 = ax1;
+                by0 = ay0;
+                by1 = ay1;
+                bz0 = az0;
+                bz1 = az1;
                 visit[ni] = gen;
                 queue[n++] = ni;
             }
         }
 
         // the box, the middle cell, the outdoor surface
-        int minX = Integer.MAX_VALUE, minY = Integer.MAX_VALUE, minZ = Integer.MAX_VALUE;
-        int maxX = Integer.MIN_VALUE, maxY = Integer.MIN_VALUE, maxZ = Integer.MIN_VALUE;
+        int minX = bx0, minY = by0, minZ = bz0, maxX = bx1, maxY = by1, maxZ = bz1;
         long[] cells = new long[n];
         for (int k = 0; k < n; k++) {
             int ci = queue[k];
-            int x = xOf(ci), y = yOf(ci), z = zOf(ci);
-            minX = Math.min(minX, x);
-            minY = Math.min(minY, y);
-            minZ = Math.min(minZ, z);
-            maxX = Math.max(maxX, x);
-            maxY = Math.max(maxY, y);
-            maxZ = Math.max(maxZ, z);
-            cells[k] = RoomShell.pack(x, y, z);
+            cells[k] = RoomShell.pack(xOf(ci), yOf(ci), zOf(ci));
         }
         Arrays.sort(cells);
         double cx = (minX + maxX) / 2.0, cy = (minY + maxY) / 2.0, cz = (minZ + maxZ) / 2.0;
@@ -140,7 +179,7 @@ public final class RoomScanner {
         int ysurf = surface(minX, minY, minZ, maxX, maxZ);
 
         // the shell
-        double ua = 0, leak = 0, c = 0, q = 0, solarUp = 0;
+        double ua = 0, leak = 0, vents = 0, c = 0, q = 0, solarUp = 0;
         double[] solarSide = new double[4];
         double[] gBins = new double[RoomShell.BIN_DEPTH.length];
         int airFaces = 0, groundFaces = 0, interior = 0, floor = 0, glass = 0;
@@ -153,7 +192,7 @@ public final class RoomScanner {
             for (int d = 0; d < 6; d++) {
                 int x1 = x + DX[d], y1 = y + DY[d], z1 = z + DZ[d];
                 int s1 = state(x1, y1, z1);
-                if (s1 < 0 || p.passable(s1)) continue;
+                if (s1 < 0 || pass(s1)) continue;
                 int b1 = idx(x1, y1, z1);
                 boolean first = b1Mark[b1] != gen;
                 if (first) {
@@ -179,7 +218,7 @@ public final class RoomScanner {
                 float over = d == DOWN ? p.overlayR[sa] : 0f;
                 int s2 = state(x2, y2, z2);
                 if (s2 < 0) s2 = s1;   // beyond the loaded world: as the wall itself
-                boolean solid2 = p.has(s2, ThermalProps.FULL) && !p.passable(s2);
+                boolean solid2 = p.has(s2, ThermalProps.FULL) && !pass(s2);
                 if (solid2 && p.has(s2, ThermalProps.GROUND) && y2 <= ysurf) {
                     double g = 1.0 / (R_SURF_IN + p.r[s1] + over + p.r[s2] + R_SOIL);
                     float depth = Math.max(0.5f, Math.min(12f, ysurf - y2 + 0.5f));
@@ -192,18 +231,23 @@ public final class RoomScanner {
                 }
                 double r = R_SURF + p.r[s1] + over + (solid2 ? p.r[s2] : 0f);
                 ua += 1.0 / r;
-                leak += p.leak[s1] * (p.passable(s2) ? 1f : 0.25f);
+                // slabs and stairs leave gaps only at their sides; an opening vents warm air (more through the roof)
+                boolean side = d != DOWN && d != UP;
+                if (side || !p.has(s1, ThermalProps.SIDE_LEAK)) leak += p.leak[s1] * (pass(s2) ? 1f : 0.25f);
+                if (p.has(s1, ThermalProps.OPENING) && pass(s2)) vents += d == UP ? 1.0 : side ? 0.5 : 0.0;
                 if (solid2) c += 500.0 * p.mass[s2];
                 airFaces++;
                 if (p.has(s1, ThermalProps.GLASS) && d != DOWN) {
                     glass++;
+                    // sunlit when the cell beyond (above a second pane of a roof) is under the open sky
                     int lx = x2, ly = y2, lz = z2;
-                    if (d == UP && !p.passable(s2)) {
+                    if (d == UP && !pass(s2)) {
                         lx = x3;
                         ly = y3;
                         lz = z3;
                     }
-                    if (grid.skyLight(lx, ly, lz) >= SUNLIT) {
+                    int lt = grid.skyTop(lx, lz);
+                    if (lt != Integer.MIN_VALUE && ly >= lt) {
                         if (d == UP) solarUp += p.solar[s1];
                         else solarSide[SIDE[d]] += p.solar[s1];
                     }
@@ -211,15 +255,15 @@ public final class RoomScanner {
             }
         }
         int total = airFaces + groundFaces;
-        double ach = 0.1 + 0.5 * (total > 0 ? airFaces / (double) total : 1.0);
+        double ach = 0.05 + 0.4 * (total > 0 ? airFaces / (double) total : 1.0);
         double infil = AIR_K * n * ach;
         float[] side = new float[4];
         for (int k = 0; k < 4; k++) side[k] = (float) solarSide[k];
         float[] bins = new float[gBins.length];
         for (int k = 0; k < bins.length; k++) bins[k] = (float) gBins[k];
         RoomShell shell = new RoomShell(cells[0], cells, minX, minY, minZ, maxX, maxY, maxZ,
-                xOf(rep), yOf(rep), zOf(rep), (float) ua, (float) leak, (float) infil, (float) c, (float) q,
-                (float) solarUp, side, floor, glass, bins, ysurf, airFaces, groundFaces, interior);
+                xOf(rep), yOf(rep), zOf(rep), (float) ua, (float) leak, (float) vents, (float) infil, (float) c,
+                (float) q, (float) solarUp, side, floor, glass, bins, ysurf, airFaces, groundFaces, interior);
         return new Result(shell, null);
     }
 
@@ -247,7 +291,7 @@ public final class RoomScanner {
         return 5;
     }
 
-    /** Median of the ground surface (top block y) at 8 points around the room's box, 3 blocks out. */
+    /** The ground surface (top block y) around the room: the lower quartile of 8 points 3 blocks out from its box. */
     private int surface(int minX, int minY, int minZ, int maxX, int maxZ) {
         int x0 = minX - 3, x1 = maxX + 3, z0 = minZ - 3, z1 = maxZ + 3, xm = (x0 + x1) >> 1, zm = (z0 + z1) >> 1;
         int[][] pts = {{x0, z0}, {xm, z0}, {x1, z0}, {x0, zm}, {x1, zm}, {x0, z1}, {xm, z1}, {x1, z1}};
@@ -259,14 +303,15 @@ public final class RoomScanner {
         }
         if (k == 0) return minY - 1;
         Arrays.sort(h, 0, k);
-        return h[k / 2];
+        // the lower quartile: a neighbouring roof or wall among the points must not bury the room
+        return h[(k - 1) / 4];
     }
 
     private int state(int x, int y, int z) {
         int i = idx(x, y, z);
-        if (stateStamp[i] == gen) return stateCache[i];
+        if (stateStamp[i] == stateGen) return stateCache[i];
         int s = grid.state(x, y, z);
-        stateStamp[i] = gen;
+        stateStamp[i] = stateGen;
         stateCache[i] = s;
         return s;
     }

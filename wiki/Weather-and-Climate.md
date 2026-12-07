@@ -254,7 +254,7 @@ The server also works out how **gusty** the wind is where you stand (the spread 
 
 Your game turns this into actual gusts and lulls from noise on three time scales (about 20, 6 and 2 seconds), different in every game. Gusts are sharper than lulls: peaks of about 1.3 times the mean in the open and 1.7 times among trees and buildings. The wind also veers a little either way, light winds most. The weather display shows the open-air mean wind (over the last 2 seconds) and the expected peak gust, mean × (1 + 2.5 × gustiness).
 
-**Indoors.** A roof or walls shelter only you: the wind you feel (and the "sheltered here" line of the weather display) drops, but the plants, rain and shader wind of the whole view, and the wind sounds you hear from outside, keep following the **open-air wind** of the area (taken above the ground when you are in a cave).
+**Indoors.** A roof or walls shelter only you: the wind you feel (and the "sheltered here" line of the weather display) drops (in a closed room to the draught of its doors and gaps only, see [[Indoor Temperature]]), but the plants, rain and shader wind of the whole view, and the wind sounds you hear from outside, keep following the **open-air wind** of the area (taken above the ground when you are in a cave).
 
 ## Wet ground and puddles
 

@@ -79,19 +79,22 @@ public final class WeatherHud implements HudElement {
         float indoor = ClientWeather.indoorTemperature();
         if (!Float.isNaN(indoor)) {
             String label = ClientSettings.temperatureUnit().label;
-            temp = String.format(Locale.ROOT, "Indoors %.0f%s \u00b7 outside %.0f%s",
-                    ClientSettings.temperatureUnit().convert(indoor), label,
-                    ClientSettings.temperatureUnit().convert(tempC), label);
+            temp = String.format(Locale.ROOT, "Indoors %d%s \u00b7 outside %d%s",
+                    Math.round(ClientSettings.temperatureUnit().convert(indoor)), label,
+                    Math.round(ClientSettings.temperatureUnit().convert(tempC)), label);
             tempC = indoor;
         }
         String humidity = Math.round(ClientWeather.humidity() * 100) + "%";
         boolean calm = shownSpeed < 0.3f;
         String wind = calm ? "Calm" : compassFrom(u, v) + " " + unit.format(shownSpeed);
         String gusts = calm ? "" : "gusts " + unit.format(Math.max(shownGust, shownSpeed));
-        boolean sheltered = !calm && shownSheltered;
+        boolean indoors = !Float.isNaN(indoor);
+        boolean sheltered = !calm && (shownSheltered || indoors);
         if (sheltered) {
             wind += " outside";
-            gusts = shownFelt < 0.3f ? "sheltered here" : "sheltered here, " + unit.format(shownFelt);
+            // in a room the server measures, what reaches the player is the draught of its doors, windows and gaps
+            if (indoors) gusts = shownFelt < 0.3f ? "indoors, still air" : "draught " + unit.format(shownFelt);
+            else gusts = shownFelt < 0.3f ? "sheltered here" : "sheltered here, " + unit.format(shownFelt);
         }
 
         boolean thermo = ClientSettings.hudThermometer(), showHumidity = ClientSettings.hudHumidity();

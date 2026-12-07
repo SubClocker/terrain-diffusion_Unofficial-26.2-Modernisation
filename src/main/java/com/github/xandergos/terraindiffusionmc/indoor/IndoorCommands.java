@@ -30,7 +30,7 @@ public final class IndoorCommands {
                     + "overworld, or no regional weather)"), false);
             return 0;
         }
-        IndoorClimate.Reading r = IndoorClimate.readingForPlayer(p);
+        IndoorClimate.Reading r = IndoorClimate.readingForPlayerNow(p);
         if (r == null) {
             var why = IndoorClimate.lastOutdoors();
             String reason = why == null ? "" : switch (why) {
@@ -45,9 +45,9 @@ public final class IndoorCommands {
         String msg = String.format(Locale.ROOT,
                 "Indoors %.1f °C (heading for %.1f, day mean %.1f), outside %.1f °C; %d air blocks%s; "
                         + "losses %.0f W/K, heat %.0f W from blocks, %.0f W from bodies, %.0f W of sun; "
-                        + "follows changes in %.1f game hours",
+                        + "follows changes in %.1f game hours; draught %.0f %% of the outdoor wind",
                 r.tempC(), r.steadyC(), r.dayMeanC(), r.outdoorC(), r.cells(), r.glass() ? ", glazed" : "",
-                r.conductance(), r.sourcesW(), r.entitiesW(), r.solarW(), r.tauHours());
+                r.conductance(), r.sourcesW(), r.entitiesW(), r.solarW(), r.tauHours(), r.draught() * 100f);
         src.sendSuccess(() -> Component.literal(msg), false);
         return 1;
     }

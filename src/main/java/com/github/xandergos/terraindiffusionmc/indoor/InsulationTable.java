@@ -116,27 +116,45 @@ public final class InsulationTable {
     private static Source parse(Reader in) {
         Source s = new Source();
         JsonObject root = JsonParser.parseReader(in).getAsJsonObject();
+        // one bad entry is skipped with a warning, not the whole file
         if (root.has("classes")) {
             for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("classes").entrySet()) {
-                s.classes.put(e.getKey(), spec(e.getValue()));
+                try {
+                    s.classes.put(e.getKey(), spec(e.getValue()));
+                } catch (RuntimeException ex) {
+                    bad("class", e.getKey(), ex);
+                }
             }
         }
         if (root.has("blocks")) {
             for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("blocks").entrySet()) {
-                Spec sp = e.getValue().isJsonPrimitive() ? classOnly(e.getValue().getAsString()) : spec(e.getValue());
-                key(e.getKey(), sp, s.exact, s.globs, s.tags);
+                try {
+                    Spec sp = e.getValue().isJsonPrimitive() ? classOnly(e.getValue().getAsString()) : spec(e.getValue());
+                    key(e.getKey(), sp, s.exact, s.globs, s.tags);
+                } catch (RuntimeException ex) {
+                    bad("block", e.getKey(), ex);
+                }
             }
         }
         if (root.has("heat")) {
             for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("heat").entrySet()) {
-                JsonObject o = e.getValue().getAsJsonObject();
-                HeatSpec h = new HeatSpec(f(o, "watts", 0f), f(o, "watts_flowing", Float.NaN),
-                        o.has("when") ? o.get("when").getAsString().toLowerCase(Locale.ROOT) : "always",
-                        o.has("per_candle") && o.get("per_candle").getAsBoolean());
-                key(e.getKey(), h, s.heatExact, s.heatGlobs, s.heatTags);
+                try {
+                    JsonObject o = e.getValue().getAsJsonObject();
+                    HeatSpec h = new HeatSpec(f(o, "watts", 0f), f(o, "watts_flowing", Float.NaN),
+                            o.has("when") ? o.get("when").getAsString().toLowerCase(Locale.ROOT) : "always",
+                            o.has("per_candle") && o.get("per_candle").getAsBoolean());
+                    key(e.getKey(), h, s.heatExact, s.heatGlobs, s.heatTags);
+                } catch (RuntimeException ex) {
+                    bad("heat", e.getKey(), ex);
+                }
             }
         }
         return s;
+    }
+
+    private static void bad(String kind, String key, RuntimeException ex) {
+        if (key.startsWith("_")) return;
+        LOG.warn("Indoor temperature: {} entry '{}' is not valid and is skipped: {}", kind, key, ex.toString());
     }
 
     private static <V> void key(String k, V v, Map<String, V> exact, List<Map.Entry<Pattern, V>> globs,
@@ -211,7 +229,7 @@ public final class InsulationTable {
     private static final class Mat {
         String name;
         float r, mass, leak, solar, overlay;
-        boolean ground;
+        boolean ground, opening, sideLeak;
         Boolean passable;
 
         Mat copy() {
@@ -224,6 +242,8 @@ public final class InsulationTable {
             m.overlay = overlay;
             m.ground = ground;
             m.passable = passable;
+            m.opening = opening;
+            m.sideLeak = sideLeak;
             return m;
         }
     }
@@ -302,6 +322,8 @@ public final class InsulationTable {
         if (full) flags |= ThermalProps.FULL;
         if (m.ground && !passable) flags |= ThermalProps.GROUND;
         if (m.solar > 0f && !passable) flags |= ThermalProps.GLASS;
+        if (m.opening && !passable) flags |= ThermalProps.OPENING;
+        if (m.sideLeak && !passable) flags |= ThermalProps.SIDE_LEAK;
         if (water && passable) flags |= ThermalProps.WATER;
         if (passable) {
             p.set(id, 0f, 0f, 0f, 0f, heat, Math.max(0f, m.overlay), flags);
@@ -309,6 +331,7 @@ public final class InsulationTable {
             p.set(id, Math.max(0f, m.r), Math.max(0f, m.mass), Math.max(0f, m.leak), Math.max(0f, m.solar), heat, 0f, flags);
         }
         names[id] = passable ? (heat > 0 ? "passable, heat" : "passable") : m.name;
+        if (heat > 0 && !passable) names[id] += String.format(Locale.ROOT, ", %.0f W", heat);
     }
 
     /** A shape fills the cell (all but a thin top: mud, farmland and soul sand count). */
@@ -367,6 +390,7 @@ public final class InsulationTable {
             m.mass = metal ? 6f : 2f;
             m.leak = open ? 40f : 1.5f;
             m.passable = false;
+            m.opening = open;
             return m;
         }
         if (b instanceof FenceGateBlock || s.is(BlockTags.FENCE_GATES)) {
@@ -376,6 +400,9 @@ public final class InsulationTable {
             m.r = open ? 0f : 0.05f;
             m.mass = 1f;
             m.leak = open ? 40f : 20f;
+            // an open gate is a gap the size of a door: the room's air goes through it (to another room) or leaks
+            m.passable = false;
+            m.opening = open;
             return m;
         }
         if (b instanceof IronBarsBlock && key.contains("pane")) {
@@ -407,16 +434,19 @@ public final class InsulationTable {
                 if (s.getValueOrElse(BlockStateProperties.SLAB_TYPE, SlabType.BOTTOM) == SlabType.DOUBLE) {
                     base.name = base.name + " double slab";
                 } else {
+                    // a half-block gap at the side (up or down it seals)
                     base.r *= 0.5f;
                     base.mass *= 0.5f;
-                    base.leak = Math.max(base.leak, 4f);
+                    base.leak = Math.max(base.leak, 20f);
+                    base.sideLeak = true;
                     base.name = base.name + " slab";
                 }
             }
             default -> {
                 base.r *= 0.7f;
                 base.mass *= 0.75f;
-                base.leak = Math.max(base.leak, 2f);
+                base.leak = Math.max(base.leak, 6f);
+                base.sideLeak = true;
                 base.name = base.name + " stairs";
             }
         }

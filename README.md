@@ -298,8 +298,8 @@ Crops grow faster or slower depending on **the soil and the weather where they a
   often where winters are cool and summers warm, rarely in the tropics.
 - **Rooms and greenhouses**: a crop in a closed room grows at the room's own temperature (see Indoor temperature below):
   a heated barn or a sunny glasshouse is warm, an unheated shed in winter cold; watered and humid either way. Spaces
-  too big to be a room keep the old rule (a roof and walls on three sides, lit: every crop's ideal 18-24 °C). A roof
-  alone softens frost.
+  too big to be a room count as sheds, never as ideal greenhouses; a closed glasshouse needs open roof hatches on a
+  summer noon. A roof alone softens frost.
 - The **Farming** world option sets how strong this is: **Off** (vanilla), **Gentle** (the default: growth between about
   half and one and a half times vanilla's; light frost slows crops to a quarter, only a hard frost below −8 °C pauses
   them, nothing is ever harmed or impossible) or **Realistic** (0.1 to 2
@@ -316,21 +316,26 @@ block table and every number.
 - **Every building block insulates differently**: wool, hay, snow and logs well, planks fairly, earth moderately, brick,
   stone, concrete and glass poorly, metal hardly at all. Walls two blocks thick count both layers, and heavy blocks
   (stone, earth) store heat so the room warms and cools slowly.
-- **Leaks**: open doors and trapdoors, fences, bars, panes, slabs, stairs and walls let air through; a hole to the
-  outside makes it outdoors.
+- **Leaks**: open doors and trapdoors, fences, bars, panes, the sides of slabs and stairs, and walls let air through; a
+  hole to the outside makes it outdoors. An open door between two rooms joins them; an open roof hatch vents a hot
+  greenhouse.
 - **Heat**: lit furnaces, smokers and blast furnaces, campfires, fire, lava, magma, torches, lanterns, candles, players
   and animals; **sun through glass** (greenhouses); **the ground** under floors and around cellars, which stays near the
   annual mean and lags the seasons.
-- A wood hut with a furnace is about 17 °C in a −15 °C winter; a one-block stone hut with the same furnace about 0 °C; an
+- A wood hut with a furnace is about 18 °C in a −15 °C winter; a one-block stone hut with the same furnace about 5 °C; an
   igloo with a torch a few degrees above 0; a cellar near the place's annual mean all year.
-- The weather display shows "Indoors 18°C · outside −12°C"; crops in a room grow at its temperature; `/td-indoor` explains
-  the room you stand in. The block table can be changed with `config/terrain-diffusion-mc-insulation.json`.
+- A room keeps its heat when a wall is broken and mended, when rooms merge, and after it was left for a while.
+- The weather display shows "Indoors 18°C · outside −12°C", and the wind felt inside is only the draught of the room's
+  doors, windows and gaps ("indoors, still air" in a closed room); crops in a room grow at its temperature;
+  `/td-indoor` explains the room you stand in. The block table can be changed with
+  `config/terrain-diffusion-mc-insulation.json`.
 - Worked out by the server on demand (each player once a second, crops when they grow), cached per room.
 
 ### Weather display, calendar and wind sounds *(fork, client)*
 - **Weather display** (left of the hotbar by default): thermometer and temperature, humidity, a wind arrow with
   the open-air wind's direction and mean speed, and the expected peak gust; under a roof or between walls it reads
-  "outside" and adds how much of the wind reaches you ("sheltered here"). Units: °C/°F; km/h, m/s, mph, knots or Beaufort.
+  "outside" and adds how much of the wind reaches you ("sheltered here"; in a room the indoor temperature measures,
+  "indoors, still air" or the draught of its open doors and gaps). Units: °C/°F; km/h, m/s, mph, knots or Beaufort.
   Shown only in worlds with regional weather; hidden with F1.
 - **Calendar** (top left by default): "14 Mar, Year 1", a 365-day year where every game day counts, sleeping included.
   It is shown in every world, whatever the world type, unless you switch it off in the settings.

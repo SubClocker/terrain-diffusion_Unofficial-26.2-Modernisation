@@ -10,7 +10,4 @@ public interface ThermalGrid {
 
     /** The first free y above the highest motion-blocking block of the column, leaves ignored; Integer.MIN_VALUE: unknown. */
     int skyTop(int x, int z);
-
-    /** Sky light at a cell, 0..15. */
-    int skyLight(int x, int y, int z);
 }

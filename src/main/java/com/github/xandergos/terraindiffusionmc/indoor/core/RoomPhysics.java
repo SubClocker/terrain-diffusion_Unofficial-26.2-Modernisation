@@ -19,6 +19,16 @@ public final class RoomPhysics {
     public static final float SOLAR_ABSORB = 0.7f;
     /** Heat of a player (W). */
     public static final float PLAYER_W = 120f;
+    /**
+     * The most the sun through glass lifts a room over the rest of its balance (K): a closed glasshouse in full sun runs
+     * 15-25 K over the outdoor air, its plants' evaporation and the shell's air films set the rest.
+     */
+    public static final float SOLAR_MAX_RISE = 20f;
+    /**
+     * Stack ventilation of one open roof hatch (W/K per sqrt K of the room's excess over the outdoor air): about
+     * 0.5 m³/s through a 1 m² opening at 15 K over 3 m of height.
+     */
+    public static final float VENT_K = 150f;
     /** Limits of the steady state (degC): a campfire in an igloo is hot, not 157 degC. */
     public static final float MIN_C = -60f, MAX_C = 60f;
 
@@ -84,12 +94,44 @@ public final class RoomPhysics {
             num += g * tg;
             den += g;
         }
-        float qSol = solar(s, sun);
-        double q = s.qSrc + qSol + qOther;
-        float passive = clamp((float) ((num + qSol) / den));
-        float steady = clamp((float) ((num + q) / den));
-        float tau = (float) (s.c / den);
-        return new Balance(steady, passive, tau, (float) den, qSol, s.qSrc);
+        // the sun lifts the room at most SOLAR_MAX_RISE over its balance without it
+        float qSol = (float) Math.min(solar(s, sun), SOLAR_MAX_RISE * den);
+        double q = s.qSrc + qOther;
+        float passive = clamp(solve(num + qSol, den, s.vents, tOut));
+        float steady = clamp(solve(num + q + qSol, den, s.vents, tOut));
+        double denAt = den + vent(s.vents, steady - tOut);
+        float tau = (float) (s.c / denAt);
+        return new Balance(steady, passive, tau, (float) denAt, qSol, s.qSrc);
+    }
+
+    /** Stack ventilation (W/K) of {@code vents} openings with the room {@code excess} K over the outdoor air. */
+    public static double vent(float vents, double excess) {
+        return vents > 0f && excess > 0 ? VENT_K * vents * Math.sqrt(excess) : 0.0;
+    }
+
+    /** T with (num - den·T) - vent(T - tOut)·(T - tOut) = 0 (bisection: the left side falls with T). */
+    private static float solve(double num, double den, float vents, float tOut) {
+        double t0 = num / den;
+        if (vents <= 0f || t0 <= tOut) return (float) t0;
+        double lo = tOut, hi = t0;
+        for (int i = 0; i < 40; i++) {
+            double m = 0.5 * (lo + hi);
+            double f = num - den * m - vent(vents, m - tOut) * (m - tOut);
+            if (f > 0) lo = m;
+            else hi = m;
+        }
+        return (float) (0.5 * (lo + hi));
+    }
+
+    /**
+     * How much of the outdoor wind reaches the inside of a room (0..1): a tight room has still air (a little seeps
+     * through the shell), its leaks, open doors and windows let in a draught that grows with their area against the
+     * room's size.
+     */
+    public static float draught(RoomShell s) {
+        double open = s.leak / 40.0;   // in open door faces (40 W/K each)
+        double f = 0.015 + 0.5 * open / (open + Math.sqrt(s.size()));
+        return (float) Math.min(0.4, f);
     }
 
     /** The room's temperature after {@code dtSeconds} toward the steady state (exact for any step). */

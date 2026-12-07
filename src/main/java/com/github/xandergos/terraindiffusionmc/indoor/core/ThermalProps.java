@@ -24,11 +24,16 @@ public final class ThermalProps {
     public static final byte GLASS = 8;
     /** Water: adds heat capacity to a room. */
     public static final byte WATER = 16;
+    /**
+     * An opening (an open door, trapdoor or fence gate): the first search goes through it, so an open door between two
+     * rooms joins them; when that reaches the sky or grows too big, it is a leaky wall instead (an open front door).
+     */
+    public static final byte OPENING = 32;
+    /** Leaks only through its side faces (a slab or stairs: no gap up or down). */
+    public static final byte SIDE_LEAK = 64;
 
     public final float[] r, mass, leak, solar, heat, overlayR;
     public final byte[] flags;
-    /** A hash of everything above: two states with the same key are thermally the same (for the change listener). */
-    public final int[] key;
 
     public ThermalProps(int n) {
         r = new float[n];
@@ -38,7 +43,6 @@ public final class ThermalProps {
         heat = new float[n];
         overlayR = new float[n];
         flags = new byte[n];
-        key = new int[n];
     }
 
     public int size() {
@@ -54,14 +58,6 @@ public final class ThermalProps {
         this.heat[id] = heat;
         this.overlayR[id] = overlayR;
         this.flags[id] = (byte) flags;
-        int k = flags;
-        k = 31 * k + Math.round(r * 100f);
-        k = 31 * k + Math.round(mass);
-        k = 31 * k + Math.round(leak * 10f);
-        k = 31 * k + Math.round(heat);
-        k = 31 * k + Math.round(solar * 100f);
-        k = 31 * k + Math.round(overlayR * 100f);
-        key[id] = k;
     }
 
     public boolean has(int id, int flag) {
@@ -75,6 +71,7 @@ public final class ThermalProps {
     /** Whether two states are thermally the same (an unknown id never is). */
     public boolean same(int a, int b) {
         int n = flags.length;
-        return a >= 0 && b >= 0 && a < n && b < n && key[a] == key[b];
+        return a >= 0 && b >= 0 && a < n && b < n && flags[a] == flags[b] && r[a] == r[b] && leak[a] == leak[b]
+                && heat[a] == heat[b] && mass[a] == mass[b] && solar[a] == solar[b] && overlayR[a] == overlayR[b];
     }
 }

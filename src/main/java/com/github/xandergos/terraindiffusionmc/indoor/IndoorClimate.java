@@ -6,8 +6,6 @@ import com.github.xandergos.terraindiffusionmc.indoor.core.RoomScanner;
 import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -23,7 +21,11 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Indoor temperature: the temperature of the room around a block, from its walls' insulation and leaks, the heat inside
@@ -31,9 +33,11 @@ import java.util.List;
  * room's thermal mass slowing every change (see the wiki page Indoor-Temperature).
  *
  * <p>Server thread of a Terrain Diffusion overworld with regional weather, on demand only: players once a second (the
- * HUD) and crops when they grow. Rooms are cached; a block change that matters thermally (the {@code LevelChunk}
- * mixin) or ten minutes make a room be measured again, and unused rooms are forgotten after five minutes. Nothing runs
- * in world generation, on the client or with no players about.
+ * HUD, spread over the second) and crops when they grow. Rooms are cached; a block change that matters thermally (the
+ * {@code LevelChunk} mixin) or ten minutes make a room be measured again, and unused rooms are forgotten after five
+ * minutes. A room's temperature outlives its room for a game day: a wall broken and mended, a room merged with another
+ * or a room forgotten for a while takes up the heat it had, cooled toward the outdoor air while it was open. Nothing
+ * runs in world generation, on the client or with no players about.
  */
 public final class IndoorClimate {
     private IndoorClimate() {
@@ -54,20 +58,49 @@ public final class IndoorClimate {
      * @param cells       air blocks of the room
      * @param glass       whether it has glass (a greenhouse)
      * @param roomId      a key of the room (its smallest packed cell)
+     * @param draught     the share of the outdoor wind felt inside (0..1: about 0.015 in a tight room, more through open
+     *                    doors, windows and gaps)
      */
     public record Reading(float tempC, float steadyC, float dayMeanC, float outdoorC, float tauHours,
                           float conductance, float sourcesW, float solarW, float entitiesW, int cells, boolean glass,
-                          long roomId) {
+                          long roomId, float draught) {
     }
 
-    /** Rooms kept at most; ticks an unused room is kept; ticks before a room is measured again anyway. */
-    static final int MAX_ROOMS = 128, UNUSED_TTL = 6000, RESCAN_TTL = 12000;
+    /** Rooms kept at most, and their air blocks together; ticks an unused room is kept; ticks before a rescan anyway. */
+    static final int MAX_ROOMS = 1024, MAX_CELLS = 1 << 18, UNUSED_TTL = 6000, RESCAN_TTL = 12000;
     /** Ticks an "outdoors" answer is kept (unless a block nearby changes); ticks between entity counts. */
     static final int OUTDOOR_TTL = 200, ENTITY_TTL = 100;
+    /** A crop's query reuses a room changed since its scan for this many ticks (players' queries rescan at once). */
+    static final int CROP_RESCAN_MIN = 40;
+    /** Ticks a room's temperature is kept after its room is gone; a room whose sections changed this recently is new. */
+    static final int GHOST_TTL = 24000, NEW_BUILD = 1200;
+    /** Ticks a player's reading is kept (each player is measured once a second, at its own tick of the second). */
+    static final int PLAYER_TTL = 30;
+
+    /** A room's temperature after the room is gone (a wall broken, rooms merged, the room forgotten). */
+    private static final class Ghost {
+        final float t, c, tauS;
+        final long tick;
+        final int size;
+        boolean open;
+        long openTick;
+
+        Ghost(float t, long tick, float c, int size, float tauS) {
+            this.t = t;
+            this.tick = tick;
+            this.c = c;
+            this.size = size;
+            this.tauS = tauS;
+        }
+    }
+
+    /** A share of an earlier room's heat a new room takes up. */
+    private record Carry(float t, long tick, double weight, boolean open, float tauS) {
+    }
 
     private static final class Room {
         final RoomShell shell;
-        final int[] secIdx, secStamp;
+        final SectionStamps.Watch watch;
         final long scanTick;
         float t = Float.NaN;
         long lastTick, lastQuery, entTick = Long.MIN_VALUE / 2;
@@ -75,44 +108,42 @@ public final class IndoorClimate {
         Reading last;
         float azimuth;
         long azTick = Long.MIN_VALUE / 2;
+        List<Carry> carry;
+        boolean newBuild;
 
         Room(RoomShell shell, long tick) {
             this.shell = shell;
             this.scanTick = tick;
-            int sx0 = (shell.minX - 3) >> 4, sx1 = (shell.maxX + 3) >> 4;
-            int sy0 = (shell.minY - 3) >> 4, sy1 = (shell.maxY + 3) >> 4;
-            int sz0 = (shell.minZ - 3) >> 4, sz1 = (shell.maxZ + 3) >> 4;
-            int n = (sx1 - sx0 + 1) * (sy1 - sy0 + 1) * (sz1 - sz0 + 1), k = 0;
-            secIdx = new int[n];
-            secStamp = new int[n];
-            for (int x = sx0; x <= sx1; x++) {
-                for (int y = sy0; y <= sy1; y++) {
-                    for (int z = sz0; z <= sz1; z++) {
-                        secIdx[k] = SectionStamps.index(x, y, z);
-                        secStamp[k] = SectionStamps.get(secIdx[k]);
-                        k++;
-                    }
-                }
-            }
+            this.watch = new SectionStamps.Watch(shell.minX, shell.minY, shell.minZ, shell.maxX, shell.maxY, shell.maxZ, 3);
         }
 
         boolean valid(long tick) {
-            if (tick < scanTick || tick - scanTick >= RESCAN_TTL) return false;
-            for (int i = 0; i < secIdx.length; i++) if (SectionStamps.get(secIdx[i]) != secStamp[i]) return false;
-            return true;
+            return tick >= scanTick && tick - scanTick < RESCAN_TTL && watch.unchanged();
         }
+    }
+
+    /** An "outdoors" verdict, shared by every cell its search went through. */
+    private record Verdict(RoomScanner.Outdoors why, long tick, SectionStamps.Watch watch) {
+        boolean valid(long now) {
+            return now >= tick && now - tick < OUTDOOR_TTL && watch.unchanged();
+        }
+    }
+
+    private record PlayerEntry(Reading reading, long tick) {
     }
 
     private static final Long2ObjectOpenHashMap<Room> BY_CELL = new Long2ObjectOpenHashMap<>();
     private static final List<Room> ROOMS = new ArrayList<>();
-    private static final Long2LongOpenHashMap OUTDOOR = new Long2LongOpenHashMap();
-    private static final Long2IntOpenHashMap OUTDOOR_SUM = new Long2IntOpenHashMap();
+    private static final Long2ObjectOpenHashMap<Verdict> OUTDOOR = new Long2ObjectOpenHashMap<>();
+    private static final Long2ObjectOpenHashMap<Ghost> GHOSTS = new Long2ObjectOpenHashMap<>();
+    private static final Map<UUID, PlayerEntry> PLAYERS = new HashMap<>();
     private static final RoomScanner SCANNER = new RoomScanner();
     private static final LevelThermalGrid GRID = new LevelThermalGrid();
     private static final float[] GROUND = new float[RoomShell.BIN_DEPTH.length];
     private static RoomScanner.Outdoors lastOutdoors;
+    private static int totalCells;
 
-    /** Registers the table builds, the cache cleanup and the eviction tick. Called once at mod init. */
+    /** Registers the table builds, the cache cleanup and the per-tick work. Called once at mod init. */
     public static void register() {
         ServerLifecycleEvents.SERVER_STARTED.register(s -> {
             InsulationTable.build();
@@ -129,26 +160,41 @@ public final class IndoorClimate {
     /** Forgets every room (server thread). */
     public static void clear() {
         BY_CELL.clear();
+        BY_CELL.trim();
         ROOMS.clear();
         OUTDOOR.clear();
-        OUTDOOR_SUM.clear();
+        OUTDOOR.trim();
+        GHOSTS.clear();
+        GHOSTS.trim();
+        PLAYERS.clear();
+        totalCells = 0;
         lastOutdoors = null;
     }
 
     private static void tick(MinecraftServer server) {
-        if (ROOMS.isEmpty() && OUTDOOR.isEmpty()) return;
         ServerLevel level = server.overworld();
         if (level == null) return;
         long tick = level.getGameTime();
+        // each player once a second, at a tick of its own: their scans do not all land in one tick
+        if (!level.players().isEmpty() && applies(level)) {
+            int phase = (int) Math.floorMod(tick, 20L);
+            for (ServerPlayer p : level.players()) {
+                if (Math.floorMod(p.getId(), 20) == phase) PLAYERS.put(p.getUUID(), new PlayerEntry(measure(p), tick));
+            }
+        }
         if (tick % 1200 != 0) return;
+        PLAYERS.values().removeIf(e -> tick - e.tick() > 1200 || tick < e.tick());
         for (int i = ROOMS.size() - 1; i >= 0; i--) {
             Room r = ROOMS.get(i);
             if (tick - r.lastQuery > UNUSED_TTL || tick < r.lastQuery) remove(r);
         }
-        if (OUTDOOR.size() > 4096) {
-            OUTDOOR.clear();
-            OUTDOOR_SUM.clear();
+        if (!GHOSTS.isEmpty()) {
+            GHOSTS.values().removeIf(g -> tick - g.tick > GHOST_TTL || tick < g.tick);
+            if (GHOSTS.isEmpty()) GHOSTS.trim();
         }
+        OUTDOOR.values().removeIf(v -> !v.valid(tick));
+        if (OUTDOOR.isEmpty()) OUTDOOR.trim();
+        if (ROOMS.isEmpty()) BY_CELL.trim();
     }
 
     // ------------------------------------------------------------------
@@ -171,22 +217,64 @@ public final class IndoorClimate {
         return r != null ? r.tempC() : Float.NaN;
     }
 
-    /** The room's temperature where a player is (degC), or NaN outdoors: the feet's block, or the eyes' when the feet are in a block. */
+    /** The room's temperature where a player is (degC), or NaN outdoors. */
     public static float forPlayer(ServerPlayer p) {
         Reading r = readingForPlayer(p);
         return r != null ? r.tempC() : Float.NaN;
     }
 
-    /** The room where a player is, or null outdoors. Counts the players and animals in it. */
+    /**
+     * The share of the outdoor wind felt at an eye position (0..1) when it is in a room, or NaN outdoors: the draught
+     * of the room's leaks and openings ({@link Reading#draught}). Server thread.
+     */
+    public static float draughtAt(ServerLevel level, double x, double eyeY, double z) {
+        if (!applies(level)) return Float.NaN;
+        ThermalProps props = InsulationTable.props();
+        BlockPos eye = BlockPos.containing(x, eyeY, z);
+        BlockPos at = props.passable(Block.getId(level.getBlockState(eye))) ? eye : eye.below();
+        Reading r = readingAt(level, at, false);
+        return r != null ? r.draught() : Float.NaN;
+    }
+
+    /**
+     * The room where a player is, or null outdoors (measured at most a second ago; counts the players and animals in
+     * it). The feet's block; the eyes' when the feet are in a block; in a doorway the room on either side.
+     */
     public static Reading readingForPlayer(ServerPlayer p) {
+        if (!(p.level() instanceof ServerLevel level) || !applies(level)) return null;
+        long tick = level.getGameTime();
+        PlayerEntry e = PLAYERS.get(p.getUUID());
+        if (e != null && tick >= e.tick() && tick - e.tick() < PLAYER_TTL) return e.reading();
+        Reading r = measure(p);
+        PLAYERS.put(p.getUUID(), new PlayerEntry(r, tick));
+        return r;
+    }
+
+    /** {@link #readingForPlayer} measured now (commands: {@link #lastOutdoors()} then says why it is outdoors). */
+    public static Reading readingForPlayerNow(ServerPlayer p) {
+        Reading r = measure(p);
+        if (p.level() instanceof ServerLevel level) PLAYERS.put(p.getUUID(), new PlayerEntry(r, level.getGameTime()));
+        return r;
+    }
+
+    private static Reading measure(ServerPlayer p) {
         if (!(p.level() instanceof ServerLevel level) || !applies(level)) return null;
         ThermalProps props = InsulationTable.props();
         BlockPos feet = p.blockPosition();
-        BlockPos at = feet;
-        if (!props.passable(Block.getId(level.getBlockState(feet)))) {
-            at = BlockPos.containing(p.getX(), p.getEyeY(), p.getZ());
+        if (props.passable(Block.getId(level.getBlockState(feet)))) return readingAt(level, feet, true);
+        BlockPos eye = BlockPos.containing(p.getX(), p.getEyeY(), p.getZ());
+        if (props.passable(Block.getId(level.getBlockState(eye)))) return readingAt(level, eye, true);
+        // in a doorway (both halves are the door): the room on either side of it
+        RoomScanner.Outdoors why = RoomScanner.Outdoors.NOT_PASSABLE;
+        for (net.minecraft.core.Direction d : net.minecraft.core.Direction.Plane.HORIZONTAL) {
+            BlockPos n = feet.relative(d);
+            if (!props.passable(Block.getId(level.getBlockState(n)))) continue;
+            Reading r = readingAt(level, n, true);
+            if (r != null) return r;
+            if (lastOutdoors != null) why = lastOutdoors;
         }
-        return readingAt(level, at, true);
+        lastOutdoors = why;
+        return null;
     }
 
     /**
@@ -195,10 +283,10 @@ public final class IndoorClimate {
      * @param entities count the players and animals in the room (players' queries; crops reuse the last count)
      */
     public static Reading readingAt(ServerLevel level, BlockPos pos, boolean entities) {
-        lastOutdoors = null;
         if (!applies(level)) return null;
+        lastOutdoors = null;
         long tick = level.getGameTime();
-        Room r = room(level, pos.getX(), pos.getY(), pos.getZ(), tick);
+        Room r = room(level, pos.getX(), pos.getY(), pos.getZ(), tick, entities);
         if (r == null) return null;
         r.lastQuery = tick;
         if (entities && TerrainDiffusionConfig.indoorEntities() && tick - r.entTick >= ENTITY_TTL) {
@@ -229,15 +317,38 @@ public final class IndoorClimate {
         float qEnt = tick - r.entTick < 6 * ENTITY_TTL ? r.qEnt : 0f;
         RoomPhysics.Balance b = RoomPhysics.balance(s, tOut, GROUND, sun, qEnt);
         if (Float.isNaN(r.t)) {
-            r.t = b.passiveC();   // a room just found: as if nothing had heated it yet
+            r.t = start(r, s, b, tOut, sun, tick);
         } else {
             r.t = RoomPhysics.relax(r.t, b.steadyC(), b.tauSeconds(), (tick - r.lastTick) * RoomPhysics.TICK_SECONDS);
         }
         r.lastTick = tick;
         float mean = RoomPhysics.dayMean(r.t, tOut, tOutMean, s, b.tauSeconds());
         r.last = new Reading(r.t, b.steadyC(), mean, tOut, (float) (b.tauSeconds() / 3600.0), b.conductance(),
-                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id);
+                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s));
         return r.last;
+    }
+
+    /**
+     * Where a room just found starts: the heat of the rooms it was made from (cooled toward the outdoor air while they
+     * were open, toward their balance while they were closed); a room just built starts unheated and warms up; any
+     * other (found again after a restart or after it was forgotten) at its balance with its blocks' heat.
+     */
+    private static float start(Room r, RoomShell s, RoomPhysics.Balance b, float tOut, RoomPhysics.Sun sun, long tick) {
+        List<Carry> carry = r.carry;
+        r.carry = null;
+        if (r.newBuild && carry == null) return b.passiveC();
+        RoomPhysics.Balance still = RoomPhysics.balance(s, tOut, GROUND, sun, 0f);
+        if (carry == null) return still.steadyC();
+        double sw = 0, st = 0;
+        for (Carry k : carry) {
+            double dt = Math.max(0, tick - k.tick()) * RoomPhysics.TICK_SECONDS;
+            float v = k.open()
+                    ? RoomPhysics.relax(k.t(), tOut, Math.max(60f, 0.25f * k.tauS()), dt)
+                    : RoomPhysics.relax(k.t(), still.steadyC(), still.tauSeconds(), dt);
+            st += v * k.weight();
+            sw += k.weight();
+        }
+        return sw > 0 ? (float) (st / sw) : b.passiveC();
     }
 
     /** Why the last {@link #readingAt} found no room (null: it found one, or indoor temperature does not run). */
@@ -249,13 +360,13 @@ public final class IndoorClimate {
     // Rooms
     // ------------------------------------------------------------------
 
-    private static Room room(ServerLevel level, int x, int y, int z, long tick) {
-        long key = BlockPos.asLong(x, y, z);
+    private static Room room(ServerLevel level, int x, int y, int z, long tick, boolean player) {
+        long key = RoomShell.pack(x, y, z);
         Room r = BY_CELL.get(key);
-        if (r != null && r.valid(tick)) return r;
-        float carry = Float.NaN;
         if (r != null) {
-            carry = r.t;
+            if (r.valid(tick)) return r;
+            // a crop between the blocks of a busy room (a hopper-fed furnace, a lamp clock): the room of a moment ago
+            if (!player && tick >= r.scanTick && tick - r.scanTick < CROP_RESCAN_MIN) return r;
             remove(r);
         }
         // open to the sky right here (most players and crops outdoors): one heightmap read, nothing kept
@@ -267,12 +378,20 @@ public final class IndoorClimate {
         }
         if (top != Integer.MIN_VALUE && y >= top) {
             lastOutdoors = RoomScanner.Outdoors.SKY;
+            Ghost g = GHOSTS.isEmpty() ? null : GHOSTS.get(key);
+            if (g != null && !g.open) {   // the roof over a room was taken off
+                g.open = true;
+                g.openTick = tick;
+            }
             return null;
         }
-        long o = OUTDOOR.get(key);
-        if (o != 0L && tick - (o >> 8) < OUTDOOR_TTL && tick >= (o >> 8) && OUTDOOR_SUM.get(key) == stampSum(x, y, z)) {
-            lastOutdoors = RoomScanner.Outdoors.values()[(int) (o & 0xFF)];
-            return null;
+        Verdict v = OUTDOOR.get(key);
+        if (v != null) {
+            if (v.valid(tick)) {
+                lastOutdoors = v.why();
+                return null;
+            }
+            OUTDOOR.remove(key);
         }
         RoomScanner.Result res;
         try {
@@ -282,61 +401,82 @@ public final class IndoorClimate {
         }
         if (!res.indoors()) {
             lastOutdoors = res.outdoors();
-            if (res.outdoors() != RoomScanner.Outdoors.NOT_PASSABLE) {
-                if (OUTDOOR.size() >= 8192) {
-                    OUTDOOR.clear();
-                    OUTDOOR_SUM.clear();
+            if (res.visited() != null) {
+                // the whole open space the search went through has the same verdict; rooms that were here are open now
+                if (OUTDOOR.size() + res.visited().length > (1 << 16)) OUTDOOR.clear();
+                int[] b = res.box();
+                Verdict nv = new Verdict(res.outdoors(), tick, new SectionStamps.Watch(b[0], b[1], b[2], b[3], b[4], b[5], 2));
+                for (long c : res.visited()) {
+                    OUTDOOR.put(c, nv);
+                    Ghost g = GHOSTS.get(c);
+                    if (g != null && !g.open) {
+                        g.open = true;
+                        g.openTick = tick;
+                    }
                 }
-                OUTDOOR.put(key, (tick << 8) | res.outdoors().ordinal());
-                OUTDOOR_SUM.put(key, stampSum(x, y, z));
             }
             return null;
         }
         RoomShell shell = res.shell();
         for (long c : shell.cells) {
             Room old = BY_CELL.get(c);
-            if (old != null) {
-                if (Float.isNaN(carry)) carry = old.t;
-                remove(old);
-            }
+            if (old != null) remove(old);
             OUTDOOR.remove(c);
         }
         r = new Room(shell, tick);
-        r.t = carry;
+        // the heat of the rooms it is made from, each by its heat capacity and the share of it that is here
+        IdentityHashMap<Ghost, int[]> overlap = null;
+        for (long c : shell.cells) {
+            Ghost g = GHOSTS.remove(c);
+            if (g == null) continue;
+            if (overlap == null) overlap = new IdentityHashMap<>();
+            overlap.computeIfAbsent(g, k -> new int[1])[0]++;
+        }
+        if (overlap != null) {
+            r.carry = new ArrayList<>(overlap.size());
+            for (Map.Entry<Ghost, int[]> e : overlap.entrySet()) {
+                Ghost g = e.getKey();
+                double w = g.c * (double) e.getValue()[0] / Math.max(1, g.size);
+                r.carry.add(new Carry(g.t, g.open ? g.openTick : g.tick, w, g.open, g.tauS));
+            }
+        } else {
+            r.newBuild = r.watch.changedSince(tick, NEW_BUILD);
+        }
         r.lastTick = tick;
         r.lastQuery = tick;
         for (long c : shell.cells) BY_CELL.put(c, r);
         ROOMS.add(r);
-        if (ROOMS.size() > MAX_ROOMS) {
-            Room oldest = ROOMS.get(0);
-            for (Room q : ROOMS) if (q.lastQuery < oldest.lastQuery) oldest = q;
+        totalCells += shell.size();
+        while (ROOMS.size() > MAX_ROOMS || totalCells > MAX_CELLS) {
+            Room oldest = null;
+            for (Room q : ROOMS) if (q != r && (oldest == null || q.lastQuery < oldest.lastQuery)) oldest = q;
+            if (oldest == null) break;
             remove(oldest);
         }
         return r;
     }
 
+    /** Forgets a room, keeping its temperature for a room found later in its place. */
     private static void remove(Room r) {
+        if (!Float.isNaN(r.t)) {
+            if (GHOSTS.size() + r.shell.size() > 2 * MAX_CELLS) GHOSTS.clear();
+            float tau = r.last != null ? r.last.tauHours() * 3600f : 3600f;
+            Ghost g = new Ghost(r.t, r.lastTick, r.shell.c, r.shell.size(), tau);
+            for (long c : r.shell.cells) GHOSTS.put(c, g);
+        }
         for (long c : r.shell.cells) {
             if (BY_CELL.get(c) == r) BY_CELL.remove(c);
         }
-        ROOMS.remove(r);
-    }
-
-    private static int stampSum(int x, int y, int z) {
-        int sum = 0, sx = x >> 4, sy = y >> 4, sz = z >> 4;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                for (int dz = -1; dz <= 1; dz++) sum += SectionStamps.get(SectionStamps.index(sx + dx, sy + dy, sz + dz));
-            }
-        }
-        return sum;
+        if (ROOMS.remove(r)) totalCells -= r.shell.size();
     }
 
     /** Heat of the players and animals in a room (W): 120 W a player, the undead none, others by size. */
     private static float entityHeat(ServerLevel level, RoomShell s) {
-        AABB box = new AABB(s.minX, s.minY, s.minZ, s.maxX + 1, s.maxY + 1, s.maxZ + 1);
+        AABB box = new AABB(s.minX, s.minY - 1, s.minZ, s.maxX + 1, s.maxY + 1, s.maxZ + 1);
+        // feet in the room, or in a slab, path, farmland or stairs under room air
         List<LivingEntity> list = level.getEntitiesOfClass(LivingEntity.class, box,
-                e -> e.isAlive() && !e.isSpectator() && s.contains(e.getBlockX(), e.getBlockY(), e.getBlockZ()));
+                e -> e.isAlive() && !e.isSpectator() && (s.contains(e.getBlockX(), e.getBlockY(), e.getBlockZ())
+                        || s.contains(e.getBlockX(), e.getBlockY() + 1, e.getBlockZ())));
         float q = 0f;
         int n = 0;
         for (LivingEntity e : list) {
