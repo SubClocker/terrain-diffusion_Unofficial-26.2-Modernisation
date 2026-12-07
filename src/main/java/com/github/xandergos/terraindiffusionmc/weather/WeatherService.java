@@ -62,6 +62,8 @@ public final class WeatherService {
     private static volatile CommandOverride override = CommandOverride.NONE;
     /** Bumps with every {@code /weather} command (part of the caches' generation). */
     private static volatile long overrideGeneration;
+    /** The overworld's {@link WeatherClock}, attached at the first tick after start. */
+    private static volatile WeatherClock weatherClock;
     private static final ConcurrentHashMap<Long, Cached> CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Cached> RECENT = new ConcurrentHashMap<>();
 
@@ -109,6 +111,7 @@ public final class WeatherService {
             return;
         }
         LegacyEngine.INSTANCE.stop();
+        weatherClock = null;
         model = new WeatherModel(seed);
         sim = new WeatherSim(model, GROUND);
         serverThread = Thread.currentThread();
@@ -121,6 +124,8 @@ public final class WeatherService {
 
     public static void stop() {
         active = false;
+        weatherClock = null;
+        WeatherClock.detach();
         model = null;
         sim = null;
         LegacyEngine.INSTANCE.stop();
@@ -153,6 +158,8 @@ public final class WeatherService {
         }
         override = o;
         overrideGeneration++;
+        WeatherClock clock = weatherClock;
+        if (clock != null) clock.bump();
         CACHE.clear();
         RECENT.clear();
         if (onServerThread()) AirCache.clear();
@@ -791,6 +798,13 @@ public final class WeatherService {
         // the atmosphere runtime (FINAL_ATMOSPHERE §10.2): the clock, today's weather (LegacyEngine: steps the sim on
         // td-weather-legacy, publishes the source-3 view under weather.physics=legacy) and the engines' enqueue-only ticks
         Stubs.TIME.set(level.getGameTime() / 20.0, level.getOverworldClockTime());
+        WeatherClock clock = weatherClock;
+        if (clock == null) weatherClock = clock = WeatherClock.attach(level);
+        if (clock.update(level)) {   // a clock jump (sleep, /time): today's samples are stale
+            CACHE.clear();
+            RECENT.clear();
+            AirCache.clear();
+        }
         WeatherTime time = WeatherRuntime.time();
         LegacyEngine.INSTANCE.tick(level, time);
         WeatherRuntime.Engine regional = WeatherRuntime.regionalEngine();
