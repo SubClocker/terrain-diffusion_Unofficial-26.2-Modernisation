@@ -41,6 +41,10 @@
     Perlin-Worley and GBA cellular noise at 4, 8 and 16 cells; and RGB cellular noise at 4, 8 and
     16 cells, A Perlin noise.
 
+    uTempGrade drives a colour grade that follows the air temperature where the player stands
+    (td_temperature_grade, td_haze_scale, td_heat_shimmer_offset): a pack applies it in linear
+    light before its tone mapping. It is all 0 (no change) without the mod or with it turned off.
+
     This file is part of the Terrain Diffusion mod (MIT licence).
 */
 
@@ -74,6 +78,8 @@ uniform float uWindPhase;                 // flutter phase in cycles, faster in 
 uniform vec2 uCloudUpperWind;             // wind at the cloud tops (m/s): cirrus streaks and anvils follow it
 uniform vec4 uCloudQuality;               // x view steps, y light steps, z fine detail 0..1
 uniform vec4 uCloudOptions;               // x shadows on the ground 0/1, y reach (blocks), z noise ready 0/1, w replace the pack's clouds 0/1
+uniform vec4 uTempGrade;                  // x air degC over the player (smoothed ~25 s), y grade strength 0..1 (0 off, indoors,
+                                          // underwater), z heat shimmer 0..1 (hot, dry, clear, outdoors), w seconds (wraps)
 
 // --- basics ---------------------------------------------------------------------------------
 
@@ -2019,6 +2025,80 @@ TdClouds td_march(vec3 origin, vec3 dir, float max_distance, vec3 light_dir, vec
                   vec3 sky_color, float deep_only, float dither, int steps) {
     return td_render_clouds(origin, dir, max_distance, light_dir, light_color, sky_color, sky_color,
                             deep_only, dither, steps, 4, 1.0, false);
+}
+
+
+// --- colour that follows the temperature ---------------------------------------------------
+
+/*
+    Mild air (about 8 to 24 degC) leaves the picture as the pack draws it. In cold air the light
+    turns slightly bluer and paler, shadows cooler, and the air clearer (less haze); in hot air it
+    turns warmer, highlights bleach a little, the distance hazes and, in clear, dry midday sun,
+    the air shimmers over the ground far off. All of it scales with uTempGrade.y, which the mod
+    fades to 0 indoors, in caves and underwater.
+*/
+
+// How cold / hot the air reads, 0..1 each, times the strength.
+float td_grade_cold() { return uTempGrade.y * (1.0 - smoothstep(-25.0, 2.0, uTempGrade.x)); }
+float td_grade_hot() { return uTempGrade.y * smoothstep(28.0, 42.0, uTempGrade.x); }
+
+// Planck's law at three wavelengths (red 610, green 550, blue 465 nm), for white balance.
+vec3 td_planck_rgb(float kelvin) {
+    const vec3 lambda = vec3(0.610, 0.550, 0.465);           // micrometres
+    vec3 l5 = lambda * lambda * lambda * lambda * lambda;
+    return 1.0 / (l5 * (exp(14388.0 / (lambda * kelvin)) - 1.0));
+}
+
+// Gains that light a 6500 K white scene as by a source of the given colour temperature (bluer
+// above 6500 K, warmer below), at the same luminance.
+vec3 td_white_balance_gains(float kelvin, vec3 lum_weights) {
+    vec3 g = td_planck_rgb(kelvin) / td_planck_rgb(6500.0);
+    return g / max(dot(g, lum_weights), 1e-4);
+}
+
+/*
+    The grade, on linear colour (before tone mapping; middle grey about 0.18). lum_weights: the
+    luminance weights of the colour space (Rec. 709: 0.2126, 0.7152, 0.0722).
+*/
+vec3 td_temperature_grade(vec3 rgb, vec3 lum_weights) {
+    float cold = td_grade_cold(), hot = td_grade_hot();
+    if (cold + hot < 1e-4) return rgb;
+    float lum = dot(rgb, lum_weights);
+    // white balance: about 7800 K light in deep cold (bluer, cooler still in shadow), 5500 K in heat
+    float kelvin = 6500.0 + 1300.0 * cold - 1000.0 * hot;
+    float shadow = 1.0 - smoothstep(0.02, 0.35, lum);
+    vec3 gains = td_white_balance_gains(kelvin, lum_weights);
+    if (cold > 0.0) gains = mix(gains, td_white_balance_gains(kelvin + 900.0 * cold, lum_weights), shadow);
+    rgb *= gains;
+    // paler in the cold; bleached, slightly brighter highlights in the heat
+    lum = dot(rgb, lum_weights);
+    float high = smoothstep(0.3, 2.5, lum);
+    float saturation = 1.0 - 0.15 * cold - 0.25 * hot * high;
+    rgb = max(mix(vec3(lum), rgb, saturation), 0.0);
+    return rgb * (1.0 + 0.06 * hot * high);
+}
+
+// Scale for the haze (aerosol) density: clearer in deep cold, hazier in heat; 1 in mild air.
+float td_haze_scale() { return 1.0 - 0.45 * td_grade_cold() + 0.35 * td_grade_hot(); }
+
+/*
+    Heat shimmer: how far to shift where a pixel is read from (in uv), for a pixel at uv whose
+    surface lies dist_blocks away; 0 near the player and beyond about 2.5 km, and wherever
+    uTempGrade.z is 0. Multiply by the pack's own midday-sun factor. view_res: the screen in pixels.
+*/
+vec2 td_heat_shimmer_offset(vec2 uv, float dist_blocks, vec2 view_res) {
+    float s = uTempGrade.z;
+    if (s <= 0.0) return vec2(0.0);
+    float m = dist_blocks * td_mpb();
+    float mask = smoothstep(25.0, 100.0, m) * (1.0 - smoothstep(1000.0, 2500.0, m));
+    if (mask <= 0.0) return vec2(0.0);
+    float t = uTempGrade.w;
+    vec2 p = uv * view_res * (1080.0 / max(view_res.y, 1.0));   // pixels at 1080p
+    // cells of warm air rising and wobbling
+    float w1 = sin(0.21 * p.y - 7.0 * t + 1.7 * sin(0.037 * p.x - 1.3 * t));
+    float w2 = sin(0.53 * p.y - 0.071 * p.x - 11.0 * t);
+    float a = s * mask * (0.7 + 0.5 * smoothstep(100.0, 1000.0, m));
+    return vec2(0.25 * w2, w1 + 0.5 * w2) * a * (1.2 / 1080.0) * vec2(view_res.y / max(view_res.x, 1.0), 1.0);
 }
 
 // --- wind -----------------------------------------------------------------------------------

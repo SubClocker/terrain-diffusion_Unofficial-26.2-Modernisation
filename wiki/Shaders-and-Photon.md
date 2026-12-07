@@ -83,6 +83,8 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 | Cloud Distance | `cloud_distance_km` | Horizon (0) | How far clouds are drawn: **Horizon**, or 10 to 300 km in steps of 10. Horizon means until the haze hides them, about 150 km, never closer than the drawn world. |
 | Detailed Cloud Shadows | `cloud_shadows` | on | Cloud shadows worked out for every pixel of vanilla and Distant Horizons terrain, every cloud layer included. Off: softer shadows from the weather grid alone (cheaper). |
 | Replace Pack Clouds | `cloud_replace_pack` | on | In Photon + TD Weather: the weather's clouds replace Photon's own while the regional weather is on. Off: Photon draws its own clouds (taking their cover from the weather) and the weather adds only storms, anvils and rain shafts. |
+| Temperature Colour | `temperature_colour` | 60 % | How strongly the light follows the air temperature where you stand (see [Colour and temperature](#colour-and-temperature)). 0 %: off. Photon + TD Weather and the standalone pack. |
+| Heat Shimmer | `heat_shimmer` | on | In Photon + TD Weather: the air shimmers over hot ground far off on clear, dry days around noon. |
 | Auto-Install Packs | `auto_patch_photon` | on | Writes the standalone pack and the patched Photon copies at start-up, and re-patches after a change of world scale. |
 | Install / Update Now | (button) | | Writes them now. |
 
@@ -107,6 +109,20 @@ With a pack that reads the weather:
 - **Lightning** lights the cloud above each strike; the flash flickers over about half a second.
 - **Plants and leaves sway** with the real wind speed plus gusts, and their shadows sway with them.
 - Clouds reach **out to the edge of the drawn world** and fade there instead of stopping at the last chunk.
+- **The light follows the temperature** where you stand (below).
+
+### Colour and temperature
+
+The colour is graded from the air temperature over you (the same temperature as the weather display, seasons and day and night included), eased over about 25 seconds so it never flickers. It is applied in linear light before the pack's own grading and tone mapping.
+
+| Air | What changes (at 100 %; the default 60 % is a little over half as strong) |
+|---|---|
+| Below about 0 °C, strongest near -25 °C | White balance towards bluer light (up to about 7800 K, shadows cooler still), up to 15 % less saturation, and clearer air: Photon's haze down to 55 %, so you see further |
+| About 8 to 24 °C | Nothing: the pack as it is |
+| Above about 30 °C, strongest near 42 °C | White balance towards warmer light (down to about 5500 K), bright highlights bleached and lifted a little, Photon's haze up to 135 % |
+| Hot (31 °C up), dry, clear, no rain, outdoors, around noon | **Heat shimmer** (Photon only): surfaces 25 m to 2.5 km away are read a pixel or two off, rising and wobbling; never pulls something nearer over what lies behind it |
+
+The grade fades out over about 3 seconds indoors, in caves and underwater (from the sky light at your eyes), so a cave is never tinted blue. Outside the Overworld, or without the regional weather, nothing changes.
 
 Where the cloud base and tops are:
 
@@ -159,7 +175,9 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 8 | Photon's temperature, humidity and wind follow the weather where you stand | `include/weather/core.glsl` |
 | 9 | Plants and leaves sway with the wind speed plus gusts, in the terrain and shadow passes alike | `include/vertex/displacement.glsl` |
 | 10 | Clouds are drawn out to the edge of the drawn world | `include/sky/clouds/cumulus.glsl` |
-| 11 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
+| 11 | The colour follows the temperature, and hot ground shimmers (see [Colour and temperature](#colour-and-temperature)) | `program/c19_color_grading.fsh` |
+| 12 | Clearer air in deep cold, hazier air in heat (Photon's aerosol haze density) | `include/weather/fog.glsl` |
+| 13 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
 
@@ -247,6 +265,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uCloudUpperWind` | Wind of the high cloud layer (m/s): cirrus streaks and anvils follow it |
 | `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting) |
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
+| `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (wraps every hour) |
 
 ### Functions
 
@@ -259,6 +278,7 @@ All positions are world block coordinates, all heights block y.
 | `td_sun_transmittance_fast(p, light_dir)` | A softer, much cheaper cloud shadow from the grid alone, for vertex shaders |
 | `td_ambient_dim(xz)`, `td_ambient_dim_here()` | How much the sky's light is dimmed under the clouds |
 | `td_wind_displacement(p, exposure, tall_top)` | Sway of a plant or leaf vertex; call it with the same inputs in `gbuffers_terrain` and `shadow` |
+| `td_temperature_grade(rgb, lum_weights)`, `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, view_res)` | The colour that follows the temperature (linear colour, before tone mapping), a factor for haze density, and the heat shimmer's read offset |
 
 The standalone pack shows each of these in use. More detail for pack authors is in `SHADERS.md` in the repository.
 

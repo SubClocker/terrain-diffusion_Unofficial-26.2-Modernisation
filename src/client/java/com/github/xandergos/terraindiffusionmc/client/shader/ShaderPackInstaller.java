@@ -53,7 +53,8 @@ public final class ShaderPackInstaller {
     private static final String[] INCLUDE = {"include/td/td_weather.glsl"};
     private static final String[] PHOTON_GLUE = {
             "photon/td_photon_coverage.glsl", "photon/td_photon_storms.glsl", "photon/td_photon_shadow.glsl",
-            "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl"};
+            "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
+            "photon/td_photon_grade.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -270,6 +271,23 @@ public final class ShaderPackInstaller {
                         + "        weather.humidity = clamp(uWeatherHere.w, 0.0, 1.0);\n"
                         + "        weather.wind = clamp(length(uWindVector) / 14.0, 0.0, 1.0);\n"
                         + "    }\n"))));
+        // The colour follows the air temperature over the player (cold: bluer, paler, cooler shadows;
+        // hot: warmer, bleached highlights), before Photon's own grading and tone mapping, and hot
+        // ground shimmers far off in the midday sun (td_photon_grade.glsl). Nothing changes in mild
+        // air, with the setting at 0, indoors, or without the weather.
+        patches.add(new Patch("colour that follows the temperature, heat shimmer", List.of(
+                new Edit("shaders/program/c19_color_grading.fsh", "uniform vec2 view_pixel_size;\n",
+                        "uniform vec2 view_pixel_size;\n\n" + tag + "#include \"/include/td/td_photon_grade.glsl\"\n"),
+                new Edit("shaders/program/c19_color_grading.fsh", "    scene_color = texelFetch(colortex5, texel, 0).rgb;\n",
+                        "    scene_color = texelFetch(colortex5, td_photon_shimmer_texel(texel), 0).rgb; " + tag),
+                new Edit("shaders/program/c19_color_grading.fsh", "    scene_color = grade_input(scene_color);\n",
+                        "    scene_color = td_temperature_grade(scene_color, td_photon_lum_weights); " + tag
+                                + "    scene_color = grade_input(scene_color);\n"))));
+        // clearer air in deep cold, hazier in heat (the aerosol, Mie, part of Photon's fog)
+        patches.add(new Patch("haze that follows the temperature", List.of(new Edit("shaders/include/weather/fog.glsl",
+                "    float mie_albedo = mix(0.9, 0.5, rainStrength * biome_may_rain);\n",
+                "    mie *= td_haze_scale(); " + tag
+                        + "    float mie_albedo = mix(0.9, 0.5, rainStrength * biome_may_rain);\n"))));
         patches.add(new Patch("plants swaying with the wind", List.of(new Edit("shaders/include/vertex/displacement.glsl",
                 "    const float wind_angle = 30.0 * degree;\n",
                 "    " + tag

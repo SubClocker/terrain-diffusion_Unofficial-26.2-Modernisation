@@ -95,6 +95,11 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         cloudDistance(),
                         toggle("cloud_shadows", ClientSettings.cloudShadows(), ClientSettings::setCloudShadows),
                         toggle("cloud_replace_pack", ClientSettings.cloudReplacePack(), ClientSettings::setCloudReplacePack));
+                this.list.addHeader(Component.translatable(K + "section.colour"));
+                this.list.addSmall(
+                        percent("temperature_colour", 0, 100, 5, ClientSettings.temperatureColour(),
+                                ClientSettings::setTemperatureColour),
+                        toggle("heat_shimmer", ClientSettings.heatShimmer(), ClientSettings::setHeatShimmer));
                 this.list.addHeader(Component.translatable(K + "section.packs"));
                 Button install = Button.builder(Component.translatable(K + "install_packs"),
                                 b -> ShaderPackSetup.runInBackground(true))
