@@ -114,8 +114,12 @@ public final class WeatherNet {
         v[Column.SNOW_FRACTION] = d.snowFraction();
         v[Column.POOL_DK] = d.poolDeltaK();
         v[Column.MICRO_DK] = d.microDeltaK();
-        float feetAsl = (float) ((p.getY() - sea) * mpb);
-        column(x * mpb, z * mpb, level.getGameTime(), feetAsl, a.tempC(), d.dewPointC(), v);
+        // the legacy column stands on the ground under the player (the heightmap, as the shader's cloud base), not on the
+        // player's feet: climbing or flying must not speed up the clouds
+        int bx = net.minecraft.util.Mth.floor(x), bz = net.minecraft.util.Mth.floor(z);
+        int top = level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING, bx, bz);
+        float groundAsl = (float) ((top - sea) * mpb);
+        column(x * mpb, z * mpb, level.getGameTime(), groundAsl, a.tempC(), d.dewPointC(), v);
         return new WeatherPayload2(level.getGameTime(), (float) mpb, sea, d.source(), d.generation(), v);
     }
 

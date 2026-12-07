@@ -100,9 +100,38 @@ public final class ClientWeather {
         return PAGES;
     }
 
+    /**
+     * Bumps whenever the client's pages are dropped (leaving a world, changing dimension): a page decoded for an
+     * earlier epoch is not stored.
+     */
+    private static volatile int pageEpoch;
+    /** Ticks since the last page was stored; pages older than {@link #PAGE_STALE_TICKS} are dropped. */
+    private static int sincePage = Integer.MAX_VALUE;
+    /** About three far-page periods (400 ticks) without any page: the server no longer sends them here. */
+    static final int PAGE_STALE_TICKS = 1200;
+
+    /** The page epoch now (client thread, when a page payload arrives). */
+    public static int pageEpoch() {
+        return pageEpoch;
+    }
+
+    /** Drops the pages (client thread): a dimension change, or the server stopped sending them. */
+    public static void dropPages() {
+        pageEpoch++;
+        PAGES.clear();
+        sincePage = Integer.MAX_VALUE;
+    }
+
     /** A decoded page (client thread; the decode ran on {@code td-weather-client}). */
     public static void receivePage(com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec.Page page) {
         PAGES.put(page);
+        sincePage = 0;
+    }
+
+    /** A decoded page of the given epoch (client thread): dropped when the pages were reset since it arrived. */
+    public static void receivePage(com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec.Page page, int epoch) {
+        if (epoch != pageEpoch) return;
+        receivePage(page);
     }
 
     /** The server's weather2 report (client thread). */
@@ -129,6 +158,7 @@ public final class ClientWeather {
     public static void tick() {
         if (sinceReport < Integer.MAX_VALUE) sinceReport++;
         if (since2 < Integer.MAX_VALUE) since2++;
+        if (sincePage < Integer.MAX_VALUE && ++sincePage >= PAGE_STALE_TICKS) dropPages();
         oRain = rain;
         oThunder = thunder;
         rain = approach(rain, targetRain, 0.01f);
@@ -202,7 +232,7 @@ public final class ClientWeather {
         gustU = gustV = oGustU = oGustV = peak = 0f;
         java.util.Arrays.fill(RECENT, 0f);
         DRIFT.reset();
-        PAGES.clear();
+        dropPages();
         latest2 = null;
         since2 = Integer.MAX_VALUE;
         hudMean = hudI = 0f;
@@ -441,6 +471,11 @@ public final class ClientWeather {
      * point from weather2 and the pages; NaN (keep vanilla's) when the client has neither.
      */
     public static float mcTemperatureAt(int x, int y, int z) {
+        // only a physical view's temperature uses the wet-bulb mapping: under legacy physics the server keeps the biome's
+        // base temperature plus the weather anomaly, and the client must agree with it on rain versus snow
+        WeatherPayload2 w = fresh2();
+        int source = w != null ? w.source() : PAGES.far() != null ? PAGES.far().source : 4;
+        if (source > 2) return Float.NaN;
         float[] v = POINT.get();
         if (!point(x + 0.5, y + 0.5, z + 0.5, v) || Float.isNaN(v[Column.WET_BULB])) return Float.NaN;
         return Thermo.mcTemperature(v[Column.WET_BULB]);

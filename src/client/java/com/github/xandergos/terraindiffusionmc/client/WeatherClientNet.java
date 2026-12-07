@@ -49,19 +49,33 @@ public final class WeatherClientNet {
         // where the player is, for the weather2-to-pages blend of ClientWeather.air (§9.2)
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player != null) ClientWeather.observer(client.player.getX(), client.player.getEyeY(), client.player.getZ());
+            // the pages describe the overworld: drop them on a dimension change (the server sends new ones on return)
+            Object dim = client.level != null ? client.level.dimension() : null;
+            if (dim != lastDimension) {
+                if (lastDimension != null) ClientWeather.dropPages();
+                lastDimension = dim;
+            }
         });
         // Biome#getTemperature for mod biomes on the client thread, from weather2 and the pages (NaN = keep vanilla's)
         WeatherRuntime.setClient(ClientWeather::mcTemperatureAt);
-        ClientPlayNetworking.registerGlobalReceiver(WeatherGridPayload5.TYPE,
-                (payload, context) -> DECODER.execute(() -> decode(payload, context.client())));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> DECODER.execute(() -> {
-            java.util.Arrays.fill(BASE, null);
-            java.util.Arrays.fill(BASE_SEQ, 0);
-        }));
+        ClientPlayNetworking.registerGlobalReceiver(WeatherGridPayload5.TYPE, (payload, context) -> {
+            int epoch = ClientWeather.pageEpoch();
+            DECODER.execute(() -> decode(payload, context.client(), epoch));
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            lastDimension = null;
+            DECODER.execute(() -> {
+                java.util.Arrays.fill(BASE, null);
+                java.util.Arrays.fill(BASE_SEQ, 0);
+            });
+        });
     }
 
-    /** Decoder thread. */
-    private static void decode(WeatherGridPayload5 p, Minecraft client) {
+    /** The dimension of the client's level at the last tick (client thread). */
+    private static Object lastDimension;
+
+    /** Decoder thread; {@code epoch} is the page epoch when the payload arrived. */
+    private static void decode(WeatherGridPayload5 p, Minecraft client, int epoch) {
         int kind = p.kind();
         if (kind < 0 || kind >= KINDS) return;
         try {
@@ -75,7 +89,7 @@ public final class WeatherClientNet {
             FieldCodec.Page page = FieldCodec.Page.decode(raw, null, MAX_CELLS);
             BASE[kind] = raw;
             BASE_SEQ[kind] = p.seq();
-            client.execute(() -> ClientWeather.receivePage(page));
+            client.execute(() -> ClientWeather.receivePage(page, epoch));
         } catch (RuntimeException e) {
             BASE[kind] = null;
             LOG.debug("Weather page {} could not be read: {}", kind, e.toString());

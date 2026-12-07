@@ -138,9 +138,34 @@ public final class ClientPages {
                     double w = smoothstep(top - 300.0, top + 1200.0, z);
                     outUV[0] = (float) (ub + w * (outUV[0] - ub));
                     outUV[1] = (float) (vb + w * (outUV[1] - vb));
+                    marine(v, outUV);
                 }
             }
         }
+    }
+
+    /** Veer (rad) and speed ratio of the low clouds against V10 over open sea (marine boundary layer: 10-15°, 1.2-1.4×). */
+    public static final double MARINE_VEER_RAD = Math.toRadians(12.0), MARINE_RATIO = 1.3;
+
+    /**
+     * Over the sea (the column's sea fraction) the low-cloud wind turns less from V10 and is less strong than over land
+     * (§3.4: 10-20° over sea): the angle and speed ratio against V10 are capped at the marine values in proportion to the
+     * sea fraction. No change without a sea fraction or a surface wind (the legacy column has neither over sea).
+     */
+    static void marine(float[] v, float[] outUV) {
+        float sea = v[Column.SEA_FRACTION];
+        float u10 = v[Column.U10], v10 = v[Column.V10];
+        if (!(sea > 0f) || Float.isNaN(u10) || Float.isNaN(v10)) return;
+        double s10 = Math.hypot(u10, v10), so = Math.hypot(outUV[0], outUV[1]);
+        if (s10 < 0.5 || so < 1e-6) return;
+        double f = Math.min(1.0, sea);
+        double ang = Math.atan2(u10 * outUV[1] - v10 * outUV[0], u10 * outUV[0] + v10 * outUV[1]);   // from V10 to the layer wind
+        double ratio = so / s10;
+        double angM = Math.signum(ang) * Math.min(Math.abs(ang), MARINE_VEER_RAD), ratioM = Math.min(ratio, MARINE_RATIO);
+        double a2 = ang + f * (angM - ang), r2 = ratio + f * (ratioM - ratio);
+        double c = Math.cos(a2), sn = Math.sin(a2);
+        outUV[0] = (float) (r2 * (u10 * c - v10 * sn));
+        outUV[1] = (float) (r2 * (u10 * sn + v10 * c));
     }
 
     /**

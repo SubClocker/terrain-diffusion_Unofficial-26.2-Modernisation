@@ -43,8 +43,10 @@ import java.util.concurrent.atomic.AtomicLong;
  * XOR-deltaed against the previous page of its kind and deflated, with a keyframe every {@link #KEYFRAME_EVERY} pages.
  *
  * <p>Grids and pages are sampled and encoded on this service's own thread {@code td-weather-grid}; the legacy
- * simulation's steps run on {@code td-weather-legacy} ({@link #submit}), so a spin-up after a teleport no longer
- * holds the grids back. Everything is sent from the server thread.
+ * simulation's steps run on {@code td-weather-legacy} ({@link #submit}). A grid or page job waits for the step that was
+ * queued before it (or is running when it is queued), so it never samples the simulation half-way through a step or a
+ * spin-up, and a grid due on a step tick shows the new step, as when both ran on one thread. Everything is sent from the
+ * server thread.
  */
 public final class WeatherGridService {
     private static final Logger LOG = LoggerFactory.getLogger(WeatherGridService.class);
@@ -87,14 +89,40 @@ public final class WeatherGridService {
     private WeatherGridService() {
     }
 
-    /** Runs a step of the legacy simulation on {@code td-weather-legacy} (steps stay in order; grids never wait for them). */
+    /** The last step submitted to {@code td-weather-legacy} (done when none). */
+    private static volatile java.util.concurrent.Future<?> STEP = java.util.concurrent.CompletableFuture.completedFuture(null);
+    /** How long a grid job waits for a step at most (a stuck step must not stall the pages forever). */
+    private static final long STEP_WAIT_MS = 30_000;
+
+    /** Runs a step of the legacy simulation on {@code td-weather-legacy} (steps stay in order). */
     static void submit(Runnable job) {
-        SIM.execute(job);
+        STEP = SIM.submit(job);
     }
 
-    /** Runs a job on {@code td-weather-grid} (the micro-climate engine shares it with the pages). */
+    /** The step that a job queued now must wait for (server thread, at queueing time). */
+    private static java.util.concurrent.Future<?> stepBefore() {
+        return STEP;
+    }
+
+    /** Waits on td-weather-grid until that step has finished: the simulation is read only between steps. */
+    private static void awaitStep(java.util.concurrent.Future<?> step) {
+        if (step.isDone()) return;
+        try {
+            step.get(STEP_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+            LOG.debug("Weather grid did not wait for the simulation step: {}", e.toString());
+        }
+    }
+
+    /** Runs a job on {@code td-weather-grid} (the micro-climate engine shares it with the pages), after the step queued before it. */
     static void execute(Runnable job) {
-        WORKER.execute(job);
+        java.util.concurrent.Future<?> step = stepBefore();
+        WORKER.execute(() -> {
+            awaitStep(step);
+            job.run();
+        });
     }
 
     /** A request from a client (server thread). */
@@ -103,7 +131,11 @@ public final class WeatherGridService {
         if (WeatherGridRequest.isKeyframe(radiusBlocks)) {
             int kind = WeatherGridRequest.keyframeKind(radiusBlocks);
             PlayerPages pp = PAGES.get(id);
-            if (pp != null && kind >= 0 && kind < PAGE_KINDS) pp.wantKey[kind] = true;
+            if (pp == null || kind < 0 || kind >= PAGE_KINDS) return;
+            long now = System.currentTimeMillis();
+            if (now - pp.keyAskedAt[kind] < KEYFRAME_MIN_MS) return;   // at most one asked-for keyframe per kind every 4 s
+            pp.keyAskedAt[kind] = now;
+            pp.wantKey[kind] = true;
             return;
         }
         if (radiusBlocks <= 0) {
@@ -121,6 +153,7 @@ public final class WeatherGridService {
         SENT.remove(player);
         SENT_FAR.remove(player);
         PAGES.remove(player);
+        BUSY.remove(player);
     }
 
     public static void clear() {
@@ -129,6 +162,9 @@ public final class WeatherGridService {
         SENT.clear();
         SENT_FAR.clear();
         PAGES.clear();
+        BUSY.clear();
+        // the micro-climate's tiles and field belong to the world that stopped (singleplayer world switches)
+        WeatherRuntime.microEngine().stop();
     }
 
     /** End of a server tick. */
@@ -163,8 +199,10 @@ public final class WeatherGridService {
             float day = WeatherService.dayPhase(level);
             int sea = HeightConverter.seaLevel();
             long queued = System.nanoTime();
+            java.util.concurrent.Future<?> step = stepBefore();
             WORKER.execute(() -> {
                 try {
+                    awaitStep(step);
                     long t0 = System.nanoTime();
                     WeatherGridPayload nearGrid = near ? sample(WeatherGridPayload.NEAR, px, pz, reach, tick, day, sea) : null;
                     WeatherGridPayload farGrid = far ? sample(WeatherGridPayload.FAR, px, pz, farReach, tick, day, sea) : null;
@@ -242,7 +280,9 @@ public final class WeatherGridService {
                 waves[k] = unit(s.waves());
             }
         }
-        float[] drift = anchoredDrift(x, z, tick);
+        // the legacy simulation moves its fields with the steering wind: they glide with it between grids (the base's
+        // behaviour); fields of a physical view are anchored and only change by re-formation (§3.4)
+        float[] drift = physical ? anchoredDrift(x, z, tick) : WeatherService.driftBlocksPerTick(tick);
         return new WeatherGridPayload(page, tick, ox, oz, cell, SIZE, (float) WeatherService.metresPerBlock(), seaLevel,
                 drift[0], drift[1], cloud, rain, thunder, temp, windU, windV, form, mid, high, lens, streets, open, waves);
     }
@@ -251,7 +291,7 @@ public final class WeatherGridService {
     static final float DRIFT_TOKEN = 0.002f;
 
     /**
-     * The legacy grid's drift (§3.4, §9.4): the fields are anchored in world space and change only by re-formation
+     * The legacy grid's drift while a physical view fills it (§3.4, §9.4): the fields are anchored in world space and change only by re-formation
      * between grids, so they no longer slide. Today's readers take the direction of the upper wind from the drift
      * (cirrus streaks, anvils), so the drift is a token of {@link #DRIFT_TOKEN} blocks per tick along the high cloud
      * layer's wind: 0.2 block between two near grids, 0.8 between two far ones, i.e. anchored for every purpose.
@@ -275,6 +315,13 @@ public final class WeatherGridService {
     static final int AIR_EVERY = 100, AIR_CELLS = 96, FAR_CELLS = 128, TERRAIN_CELLS = 128, TERRAIN_BLOCKS = 4;
     /** A keyframe every this many pages of a kind; a TERRAIN page after a move of this many blocks. */
     static final int KEYFRAME_EVERY = 6, TERRAIN_MOVE = 256;
+    /** Least time between two keyframes of a kind granted on a client's request (ms). */
+    static final long KEYFRAME_MIN_MS = 4000;
+    /**
+     * The AIR page's origin snaps to this many fine cells, so a walking or riding player's successive pages stay aligned
+     * and their XOR deltas stay small (a page shifted by a cell deltas about as large as a keyframe).
+     */
+    static final int AIR_ANCHOR_CELLS = 8;
     static final int PAGE_KINDS = 3;
     /** Lapse rate carrying a regional T2 from the cell's mean ground to a fine cell's ground (K/m). */
     static final float PAGE_LAPSE = -0.0065f;
@@ -288,6 +335,8 @@ public final class WeatherGridService {
         final byte[][] base = new byte[PAGE_KINDS][];
         final int[] seq = new int[PAGE_KINDS], sinceKey = new int[PAGE_KINDS];
         final boolean[] wantKey = new boolean[PAGE_KINDS];
+        /** When a keyframe of each kind was last granted on request (server thread). */
+        final long[] keyAskedAt = new long[PAGE_KINDS];
 
         /** The payload of a raw page: XOR delta against the last one of its kind unless a keyframe is due. */
         WeatherGridPayload5 pack(int kind, byte[] raw) {
@@ -331,8 +380,10 @@ public final class WeatherGridService {
             if (terrain) pp.terrain = new double[]{px, pz};
             pp.busy = true;
             float day = WeatherService.dayPhase(level);
+            java.util.concurrent.Future<?> step = stepBefore();
             WORKER.execute(() -> {
                 try {
+                    awaitStep(step);
                     long t0 = System.nanoTime();
                     WeatherGridPayload5 farPage = far ? pp.pack(FieldIds.PAGE_FAR, farPage(px, pz, tick, day, mpb, sea).encode()) : null;
                     WeatherGridPayload5 airPage = air ? pp.pack(FieldIds.PAGE_AIR, airPage(px, pz, tick, day, mpb, sea, fine).encode()) : null;
@@ -378,8 +429,9 @@ public final class WeatherGridService {
         p.gameTime = tick;
         p.weatherTime = view.weatherTime();
         p.generation = Math.max(view.generation(), WeatherRuntime.micro().generation());
-        p.originX = Math.floorDiv((int) Math.floor(x), cell) * cell - n / 2 * cell;
-        p.originZ = Math.floorDiv((int) Math.floor(z), cell) * cell - n / 2 * cell;
+        int snap = kind == FieldIds.PAGE_AIR ? AIR_ANCHOR_CELLS * cell : cell;
+        p.originX = Math.floorDiv((int) Math.floor(x), snap) * snap - n / 2 * cell;
+        p.originZ = Math.floorDiv((int) Math.floor(z), snap) * snap - n / 2 * cell;
         p.cellBlocks = cell;
         p.nx = p.nz = n;
         p.mpb = (float) mpb;
