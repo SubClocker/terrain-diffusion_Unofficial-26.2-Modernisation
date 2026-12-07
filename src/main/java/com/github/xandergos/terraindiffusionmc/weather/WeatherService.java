@@ -485,7 +485,9 @@ public final class WeatherService {
         if (legacy != null || model != null) {
             double mpb = metresPerBlock();
             WeatherModel.Sample s = legacy != null ? legacy : at(level, xM / mpb, zM / mpb);
-            LegacyRegionalView.fill(s, xM, zM, level.getGameTime() / 20.0, clock, Float.NaN, v.generation(), out);
+            // the BL lid of the published view (the sim's H), so local() and air() agree on it at the same point
+            float bl = v instanceof LegacyRegionalView lv ? lv.blDepth(xM, zM) : Float.NaN;
+            LegacyRegionalView.fill(s, xM, zM, level.getGameTime() / 20.0, clock, bl, v.generation(), out);
             return List.of();
         }
         v.sample(xM, zM, out);
@@ -598,7 +600,8 @@ public final class WeatherService {
      * Open-air state at a block-space point of the overworld (§9.1): {@link AirModel} over the runtime views (today's
      * weather as {@link LegacyRegionalView}, source 3, under {@code weather.physics=legacy}), with the ring scan over
      * natural terrain. Cached (per player position 20 ticks, else an LRU of 256 by 8-block cell and generation). When
-     * regional weather does not run, or off the server thread uncached, the same diagnosis on the stubs.
+     * regional weather does not run, today's {@code local()} values. Server thread only: off it, the views alone with
+     * source 4 and no chunk reads (logged once).
      */
     public static Air air(ServerLevel level, double x, double y, double z) {
         return airDetail(level, x, y, z).air();
@@ -606,17 +609,15 @@ public final class WeatherService {
 
     /** Same point with everything the sim knows. Never replaces Air. */
     public static AirDetail airDetail(ServerLevel level, double x, double y, double z) {
+        if (wrongThread()) return offThread(level, x, y, z);
         if (!isActive()) return legacyAir(level, x, y, z, true);
-        boolean cached = onServerThread();
         long tick = level.getGameTime(), gen = cacheGeneration();
-        if (cached) {
-            AirDetail d = AirCache.full(x, y, z, tick, gen);
-            if (d != null) return d;
-        }
+        AirDetail d = AirCache.full(x, y, z, tick, gen);
+        if (d != null) return d;
         AirOut o = new AirOut();
         diagnose(level, x, y, z, null, true, o);
-        AirDetail d = AirDetail.of(o);
-        if (cached) AirCache.putFull(x, y, z, tick, gen, d);
+        d = AirDetail.of(o);
+        AirCache.putFull(x, y, z, tick, gen, d);
         return d;
     }
 
@@ -625,18 +626,54 @@ public final class WeatherService {
      * fields carry the reference wind at the point (no terrain), gustiness 0, and the sun and cloud fields are filled.
      */
     public static Air airLite(ServerLevel level, double x, double y, double z) {
+        if (wrongThread()) return offThread(level, x, y, z).air();
         if (!isActive()) return legacyAir(level, x, y, z, false).air();
-        boolean cached = onServerThread();
         long tick = level.getGameTime(), gen = cacheGeneration();
-        if (cached) {
-            Air a = AirCache.lite(x, y, z, tick, gen);
-            if (a != null) return a;
-        }
+        Air a = AirCache.lite(x, y, z, tick, gen);
+        if (a != null) return a;
         AirOut o = new AirOut();
         diagnose(level, x, y, z, null, false, o);
-        Air a = Air.of(o);
-        if (cached) AirCache.putLite(x, y, z, tick, gen, a);
+        a = Air.of(o);
+        AirCache.putLite(x, y, z, tick, gen, a);
         return a;
+    }
+
+    private static volatile boolean offThreadWarned;
+
+    /** Not the server thread: while the weather runs, not its thread; otherwise not the server's (or no server). */
+    private static boolean wrongThread() {
+        if (onServerThread()) return false;
+        if (isActive()) return true;
+        MinecraftServer srv = SERVER;
+        return srv == null || !srv.isSameThread();
+    }
+
+    /**
+     * {@code air()} is server-thread only (§9.1). Off it (or while the weather does not run, off it) the answer is the
+     * installed views alone, with source 4: no chunk, heightmap, light or cache is read, no ring scan, the regional and
+     * micro ground instead of the natural ground. Logged once, since it means a caller on the wrong thread.
+     */
+    private static AirDetail offThread(ServerLevel level, double x, double y, double z) {
+        if (!offThreadWarned) {
+            offThreadWarned = true;
+            LOG.warn("WeatherService.air() called off the server thread ({}): answered from the views only",
+                    Thread.currentThread().getName(), new IllegalStateException("off-thread air()"));
+        }
+        double mpb = metresPerBlock();
+        int seaY = HeightConverter.seaLevel();
+        double xM = x * mpb, zM = z * mpb, hAsl = (y - seaY) * mpb;
+        long clock = level.getOverworldClockTime();
+        RegionalSample r = new RegionalSample();
+        WeatherRuntime.regional().sample(xM, zM, r);
+        MicroSample m = new MicroSample();
+        WeatherRuntime.micro().sample(xM, zM, m);
+        SunState sun = SunModel.at(clock, WeatherRuntime.climate().cell(xM, zM).phiEffDeg(), Math.max(0, hAsl));
+        AirOut o = new AirOut();
+        AirModel.diagnose(r, m, new PointTerrain(), sun, List.of(), xM, zM, hAsl, mpb, seaY, o);
+        o.yearPhase = (float) Season.yearPhase(clock);
+        o.source = 4;
+        o.generation = WeatherRuntime.time().generation() * 31L + r.generation * 7L + m.generation;
+        return AirDetail.of(o);
     }
 
     /** The generation the caches key on: the clock's, the views' and the override's (§9.1). */

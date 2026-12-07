@@ -5,6 +5,8 @@ import com.github.xandergos.terraindiffusionmc.weather.WeatherRuntime;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.weather.WorldHooks;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
+import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
+import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.biome.Biome;
@@ -13,7 +15,6 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyVariable;
-import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -112,11 +113,15 @@ public abstract class BiomeMixin {
         }
     }
 
-    /** Under the physics, still water freezes where {@code iceAt} says (vanilla's light, height and edge rules stay). */
-    @Redirect(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z",
+    /**
+     * Under the physics, still water freezes where {@code iceAt} says (vanilla's light, height and edge rules stay). A
+     * MixinExtras wrapper, not a redirect, so it chains with other mods' hooks on the same call (season and climate mods
+     * target it), and optional: dormant under {@code weather.physics=legacy}, it must never stop the game from starting.
+     */
+    @WrapOperation(method = "shouldFreeze(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;Z)Z", require = 0,
             at = @At(value = "INVOKE", target = "Lnet/minecraft/world/level/biome/Biome;warmEnoughToRain(Lnet/minecraft/core/BlockPos;I)Z"))
-    private boolean terrainDiffusion$iceAt(Biome self, BlockPos pos, int seaLevel) {
+    private boolean terrainDiffusion$iceAt(Biome self, BlockPos pos, int seaLevel, Operation<Boolean> original) {
         if (WeatherService.onServerThread() && WeatherService.physicalWorld()) return !WeatherService.iceAt(pos);
-        return self.warmEnoughToRain(pos, seaLevel);
+        return original.call(self, pos, seaLevel);
     }
 }

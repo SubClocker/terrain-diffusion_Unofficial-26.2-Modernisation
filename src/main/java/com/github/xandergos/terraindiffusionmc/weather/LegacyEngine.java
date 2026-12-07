@@ -20,6 +20,9 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>{@link #tick} runs on the server thread and only enqueues. The view is also republished when a {@code /weather}
  * command changes the override and, without players, every {@link #SIM_EVERY} ticks, so its clock stays current.
+ * Publications (worker and server thread) are serialized: the override is read and the generation drawn under one lock,
+ * and nothing is installed once the sim it was made from has been stopped or replaced. Nothing advances while the game
+ * time stands still ({@code /tick freeze}).
  */
 public final class LegacyEngine implements WeatherRuntime.Engine {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(LegacyEngine.class);
@@ -35,10 +38,13 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
     private ExecutorService executor;
     /** Game second of the last step (NaN before the first). */
     private volatile double lastStepS = Double.NaN;
-    /** What the last publication was made of, for {@link #republish}. */
-    private volatile double lastT;
-    private volatile long lastClock;
-    private volatile float lastDay;
+    /** What the last publication was made of, for {@link #republish} (guarded by {@code this}). */
+    private double lastT;
+    private long lastClock;
+    private float lastDay;
+    private boolean published;
+    /** Game tick of the last {@link #tick} that stepped or published (server thread). */
+    private long lastTick = Long.MIN_VALUE;
 
     private LegacyEngine() {}
 
@@ -47,7 +53,7 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
             executor = Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "td-weather-legacy");
                 t.setDaemon(true);
-                t.setPriority(Thread.NORM_PRIORITY - 1);
+                t.setPriority(Thread.MIN_PRIORITY + 1);   // §1.2, as the grid worker it used to share
                 return t;
             });
         }
@@ -57,7 +63,7 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
     @Override
     public void tick(ServerLevel level, WeatherTime time) {
         long tick = level.getGameTime();
-        if (tick % SIM_EVERY != 0) return;
+        if (tick % SIM_EVERY != 0 || tick == lastTick) return;   // /tick freeze: the same tick again, nothing to integrate
         WeatherSim s = WeatherService.sim();
         WeatherModel m = WeatherService.model();
         if (s == null || m == null) return;
@@ -65,10 +71,12 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
         long clock = level.getOverworldClockTime();
         float day = WeatherService.dayPhase(level);
         if (level.players().isEmpty()) {
-            publish(m, s.snapshot(), t, clock, day);
+            lastTick = tick;
+            publish(s, m, s.snapshot(), t, clock, day);
             return;
         }
         if (!busy.compareAndSet(false, true)) return;
+        lastTick = tick;
         double mpb = WeatherService.metresPerBlock();
         List<double[]> players = new ArrayList<>();
         for (ServerPlayer p : level.players()) players.add(new double[]{p.getX() * mpb, p.getZ() * mpb});
@@ -88,10 +96,7 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
                         LOG.debug("Weather simulation step at tick {}: {} tiles in {} ms", tick, s.tileCount(),
                                 (System.nanoTime() - t0) / 1_000_000);
                     }
-                    if (WeatherService.sim() == s) {
-                        publish(m, s.snapshot(), t, clock, day);
-                        WeatherService.clearCaches();
-                    }
+                    if (publish(s, m, s.snapshot(), t, clock, day)) WeatherService.clearCaches();
                 } catch (Throwable e) {
                     LOG.warn("Weather simulation step failed", e);
                 } finally {
@@ -103,23 +108,33 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
         }
     }
 
-    /** Publishes a view of the sim's snapshot (any thread) while {@code weather.physics} is legacy. */
-    private void publish(WeatherModel m, WeatherSim.Snapshot snapshot, double t, long clock, float day) {
+    /**
+     * Publishes a view of sim {@code s}'s snapshot (any thread) while {@code weather.physics} is legacy and {@code s} is
+     * still the running sim. Serialized with {@link #republish} and {@link #stop}: the override is read and the generation
+     * drawn under the lock, so a later publication always carries the later override and the higher generation.
+     *
+     * @return whether the sim is still the running one (the caller then clears the caches)
+     */
+    private synchronized boolean publish(WeatherSim s, WeatherModel m, WeatherSim.Snapshot snapshot, double t, long clock,
+                                         float day) {
+        if (WeatherService.sim() != s) return false;   // stopped or replaced meanwhile: install nothing
         lastT = t;
         lastClock = clock;
         lastDay = day;
-        if (WeatherConfig.physics() != WeatherConfig.Physics.LEGACY) return;
-        if (WeatherRuntime.regional().source() < 3) return;   // a physical view is installed: never replace it
+        published = true;
+        if (WeatherConfig.physics() != WeatherConfig.Physics.LEGACY) return true;
+        if (WeatherRuntime.regional().source() < 3) return true;   // a physical view is installed: never replace it
         WeatherRuntime.setRegional(new LegacyRegionalView(m, snapshot, generation.incrementAndGet(), t, clock, day,
                 WeatherService.currentOverride()));
+        return true;
     }
 
-    /** The {@code /weather} override changed: republish the last view with it (server thread). */
-    void republish() {
+    /** The {@code /weather} override changed: republish the last view with it (server thread); nothing before a first one. */
+    synchronized void republish() {
         WeatherSim s = WeatherService.sim();
         WeatherModel m = WeatherService.model();
-        if (s == null || m == null) return;
-        publish(m, s.snapshot(), lastT, lastClock, lastDay);
+        if (s == null || m == null || !published) return;
+        publish(s, m, s.snapshot(), lastT, lastClock, lastDay);
     }
 
     /** Generation of the last published view (0 before the first). */
@@ -137,6 +152,13 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
         if (e != null) e.shutdownNow();
         busy.set(false);
         lastStepS = Double.NaN;
-        if (WeatherRuntime.regional() instanceof LegacyRegionalView) WeatherRuntime.setRegional(null);
+        lastTick = Long.MIN_VALUE;
+        synchronized (this) {   // after WeatherService has dropped the sim: a step still finishing publishes nothing
+            published = false;
+            lastT = 0;
+            lastClock = 0;
+            lastDay = 0;
+            if (WeatherRuntime.regional() instanceof LegacyRegionalView) WeatherRuntime.setRegional(null);
+        }
     }
 }

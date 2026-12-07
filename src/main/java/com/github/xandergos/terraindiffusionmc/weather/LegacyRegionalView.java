@@ -84,6 +84,11 @@ public final class LegacyRegionalView implements RegionalView {
         fill(s, xM, zM, weatherTime, clock, bl, generation, out);
     }
 
+    /** The sim's boundary-layer depth at world metres (m), NaN where the snapshot does not cover (what {@link #sample} uses). */
+    public float blDepth(double xM, double zM) {
+        return snapshot == null ? Float.NaN : snapshot.blDepth(xM, zM);
+    }
+
     @Override
     public List<ConvCell> cells(double xM, double zM, double radiusM) {
         return List.of();   // today's storms are a field (thunder 0..1), not Lagrangian cells
