@@ -1,0 +1,148 @@
+package com.github.xandergos.terraindiffusionmc.weather;
+
+import com.github.xandergos.terraindiffusionmc.weather.core.DriverSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.Driver;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
+
+/**
+ * Today's weather ({@link WeatherSim} over {@link WeatherModel}) as a {@link RegionalView}, source 3 (FINAL_ATMOSPHERE
+ * §10.3), so {@code WeatherService.air()} and every new consumer work on today's physics until WP2's physical view lands.
+ *
+ * <p>Immutable: one instance per published sim step ({@link LegacyEngine}); it holds the step's immutable
+ * {@link WeatherSim.Snapshot}, the model, the {@code /weather} override and the clock of its publication, so
+ * {@link #sample} is a pure function of them and the position (any thread, never blocks).
+ *
+ * <p>How today's fields map onto the regional sample ({@link #fill}):
+ * <ul>
+ *   <li>Temperature: today's climate at the cell's mean ground plus the spell and the day-night swing (T2), the same
+ *   lapse as {@code local()} up to 1.5 km for θ850; Γθ, the tropopause and the jet height from the driver (seasonal).</li>
+ *   <li>Wind: today's regional wind (its squall push counted once) is the 10 m wind; the 850 hPa wind is it veered 30°
+ *   and divided by 0.55 (V10/Vg over open land, §3.2); 500 and 250 hPa add the driver's seasonal thermal-wind shear.</li>
+ *   <li>Rain 0..1 → 8·rain² mm/h (the inverse of §9.2's {@code rain = sqrt(P/8)}); cloud layers as today; no snowpack,
+ *   no lake ice, no season in the climate itself (today's model has none).</li>
+ * </ul>
+ */
+public final class LegacyRegionalView {
+    /** V10/V850 over open land and the backing of the surface wind (radians) used to infer V850 (§3.2). */
+    static final double V10_RATIO = 0.55, BACKING = Math.toRadians(30);
+
+    private LegacyRegionalView() {
+    }
+
+    /**
+     * Today's weather sample at world metres (xM, zM) as a regional sample (source 3).
+     *
+     * @param blDepthM the sim's boundary-layer depth there (m), NaN to estimate it from the day-night swing
+     */
+    public static void fill(WeatherModel.Sample s, double xM, double zM, double tSec, long clock, float blDepthM,
+                            long generation, RegionalSample out) {
+        WeatherModel.Climate climate = WeatherService.legacyClimate();
+        float p = climate.precipitation(xM, zM), tc = climate.temperature(xM, zM), elev = climate.elevation(xM, zM);
+        float floor = WeatherService.legacySeaFloor(xM, zM);
+        if (Float.isNaN(p)) p = 700f;
+        if (Float.isNaN(tc)) tc = 10f;
+        if (Float.isNaN(elev)) elev = 100f;
+        boolean sea = !Float.isNaN(floor) && floor < 0f;
+        double lapse = WeatherService.legacyLapse(p);   // K per m, as local()
+        double spell = s.tempAnomaly() - s.diurnal();
+        double t2 = tc + s.tempAnomaly(), mean = tc + spell;
+
+        double doy = Season.doyContinuous(clock);
+        Driver driver = WeatherRuntime.driver();
+        DriverSample d = DRIVER_SCRATCH.get();
+        driver.sample(xM, zM, tSec, doy, d);
+
+        out.source = 3;
+        out.generation = generation;
+        out.groundM = elev;
+        out.seaFraction = sea ? 1f : 0f;
+        double t850 = tc + lapse * (1500.0 - elev) + spell;
+        out.theta850K = (float) Thermo.theta(t850 + Thermo.T0, 850.0);
+        out.gammaThetaKPerKm = d.gammaThetaKPerKm > 0 ? d.gammaThetaKPerKm : 3.5f;
+        out.zTropM = d.zTropM;
+        out.zJetM = d.zJetM;
+        out.invBaseM = d.invBaseM;
+        out.invDThetaK = d.invDThetaK;
+        out.rhFree = (float) Math.max(0.1, Math.min(0.95, 0.25 + 0.65 * Math.max(s.mid(), 0.8f * s.cloud())));
+
+        // winds: today's regional wind is the 10 m wind; the free air above it carries the driver's seasonal shear
+        double u10 = s.windU(), v10 = s.windV();
+        double c = Math.cos(BACKING), sn = Math.sin(BACKING);
+        double u850 = (u10 * c - v10 * sn) / V10_RATIO, v850 = (u10 * sn + v10 * c) / V10_RATIO;
+        out.u10 = (float) u10;
+        out.v10 = (float) v10;
+        out.u850 = (float) u850;
+        out.v850 = (float) v850;
+        out.u500 = (float) (u850 + d.u500 - d.u850);
+        out.v500 = (float) (v850 + d.v500 - d.v850);
+        out.u250 = (float) (out.u500 + d.u250 - d.u500);
+        out.v250 = (float) (out.v500 + d.v250 - d.v500);
+        out.uBl = out.u850;
+        out.vBl = out.v850;
+        float z0 = sea ? 0.0002f : 0.1f;
+        out.z0M = z0;
+        out.ustar = (float) (0.4 * Math.hypot(u10, v10) / Math.log(10.0 / z0));
+
+        // the boundary layer and the surface: today's day-night swing stands in for the energy balance
+        double swing = s.diurnal();
+        double heat = Math.max(0, Math.min(1, swing / 3.0)), chill = Math.max(0, Math.min(1, -swing / 3.0));
+        double bl = Float.isNaN(blDepthM) ? (swing >= 0 ? 500 + 900 * heat : 300 + 200 * (1 - chill)) : blDepthM;
+        out.t2C = (float) t2;
+        out.t2DailyMeanC = (float) mean;
+        double pG = Thermo.pressure(Math.max(0, elev));
+        out.q2 = (float) Thermo.qFromRh(s.humidity(), mean, pG);
+        out.blDepthM = (float) bl;
+        out.residualTopM = Float.NaN;
+        out.surfaceInversionK = (float) (4 * chill * (1 - s.cloud()));
+        out.tSkinC = (float) t2;
+        out.sensibleWm2 = (float) (swing >= 0 ? 200 * heat * (1 - 0.7 * s.cloud()) : -30 * (1 - s.cloud()));
+        out.latentWm2 = 0f;
+
+        // cloud and precipitation
+        double td = Thermo.dewPoint(mean, s.humidity());
+        double base = elev + Math.max(150, Math.min(3500, Thermo.lclHeight(t2, td)));
+        out.cloudLow = s.cloud();
+        out.cloudMid = s.mid();
+        out.cloudHigh = s.high();
+        out.cloudBaseM = (float) base;
+        out.cloudTopM = (float) (base + (s.rain() > 0.1f ? 2500 + 4000 * s.thunder() : 400 + 1100 * (1 - s.form())));
+        out.capCloud = 0f;
+        out.fog = 0f;
+        out.precipMmH = 8f * s.rain() * s.rain();
+        out.convectiveShare = s.thunder();
+        out.accumClock = 72f;
+        out.freezingLevelM = (float) (elev + t2 / 0.0065);
+        out.warmNoseKm = 0f;
+        out.coldLayerKm = 0f;
+        out.thunder = s.thunder();
+        out.capeJkg = 0f;
+        out.cinJkg = 0f;
+        out.form = s.form();
+        out.streets = s.streets();
+        out.openCells = s.open();
+        out.waves = s.waves();
+        out.lens = s.lens();
+        out.anvil = 0f;
+        for (int k = 0; k < 4; k++) {
+            out.sweMm[k] = 0f;
+            out.bandHeightM[k] = elev + 300f * k;
+        }
+        out.soilWetness = 0.5f;
+        out.recentRainMm = 0f;
+        out.lakeIceM = 0f;
+        out.lakeSurfaceC = Float.NaN;
+        out.sstC = sea ? tc : Float.NaN;
+        out.tClimC = tc;
+        out.amplitudeK = 0f;
+        out.coldestDoy = 25f;
+        out.maritime = sea ? 1f : 0.5f;
+        out.phiEffDeg = WeatherRuntime.climate().cell(xM, zM).phiEffDeg();
+        out.pAnnualMm = p;
+        out.rhClim = (float) Math.max(0.3, Math.min(0.8, 0.30 + 0.5 * p / (p + 600)));
+        out.frontDistKm = Float.NaN;
+        out.frontType = 0;
+    }
+
+    private static final ThreadLocal<DriverSample> DRIVER_SCRATCH = ThreadLocal.withInitial(DriverSample::new);
+}

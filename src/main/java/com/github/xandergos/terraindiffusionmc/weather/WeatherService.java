@@ -4,7 +4,14 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.weather.core.AirModel;
 import com.github.xandergos.terraindiffusionmc.weather.core.AirOut;
+import com.github.xandergos.terraindiffusionmc.weather.core.ConvCell;
+import com.github.xandergos.terraindiffusionmc.weather.core.LocalWindKernel;
+import com.github.xandergos.terraindiffusionmc.weather.core.MicroSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.PointTerrain;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalView;
 import com.github.xandergos.terraindiffusionmc.weather.core.Stubs;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunState;
@@ -23,6 +30,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.Heightmap;
 
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -274,16 +282,23 @@ public final class WeatherService {
                         float elevation) {
     }
 
-    /** The weather at eye position (x, eyeY, z) of the overworld now (server thread). */
+    /**
+     * The weather at eye position (x, eyeY, z) of the overworld now (server thread). Its wind is the open-air wind of the
+     * atmosphere contract at the eye (§3.2, §8: free-air profile, one terrain speed-up, natural shelter, gust intensity I),
+     * times today's roof factor, which the legacy payload and its readers (HUD, sounds, shaders) keep for one release.
+     * Temperature and humidity are today's.
+     */
     public static Local local(ServerLevel level, double x, double eyeY, double z) {
         WeatherModel.Sample s = at(level, x, z);
         double mpb = RES / WorldScaleManager.getCurrentScale();
         int seaY = HeightConverter.seaLevel();
-        float day = dayPhase(level);
         float altitude = (float) (Math.max(0, eyeY - seaY) * mpb);
         float eyeAltitude = altitude;
-        LocalWind.Result w = LocalWind.compute(surroundings(level), x, eyeY, z, s.windU(), s.windV(),
-                s.rain(), s.thunder(), s.cloud(), day, altitude);
+        AirOut open = new AirOut();
+        diagnose(level, x, eyeY, z, s, true, open);
+        LocalWind.Roof roof = LocalWind.roof(level, x, eyeY, z);
+        LocalWind.Result w = new LocalWind.Result(open.windU * roof.factor(), open.windV * roof.factor(), open.gustiness,
+                roof.roofed(), roof.enclosed(), roof.surfaceY());
 
         // deep under rock the air keeps the mean temperature of the surface above, day and night
         boolean underground = w.enclosed() && !Float.isNaN(w.surfaceY()) && w.surfaceY() > eyeY + 4;
@@ -322,7 +337,84 @@ public final class WeatherService {
         return 243.12 * g / (17.62 - g);
     }
 
+    // ------------------------------------------------------------------
+    // Point diagnosis over the runtime views (atmosphere contract, WP1)
+    // ------------------------------------------------------------------
+
+    /**
+     * The atmosphere contract's diagnosis at block-space point (x, y, z) into {@code out} (server thread): the regional
+     * view of {@link WeatherRuntime} (today's weather as {@link LegacyRegionalView} when no physical view runs), the
+     * micro field, the ring scan over natural terrain ({@code ringScan}) and {@link AirModel}.
+     *
+     * @param legacy today's weather sample at the column (used for source 3), or null to sample it here
+     */
+    static void diagnose(ServerLevel level, double x, double y, double z, WeatherModel.Sample legacy, boolean ringScan,
+                         AirOut out) {
+        double mpb = metresPerBlock();
+        int seaY = HeightConverter.seaLevel();
+        double xM = x * mpb, zM = z * mpb, hAsl = (y - seaY) * mpb;
+        long clock = level.getOverworldClockTime();
+        RegionalSample r = new RegionalSample();
+        List<ConvCell> cells = regionalAt(level, xM, zM, legacy, clock, r);
+        MicroSample m = new MicroSample();
+        WeatherRuntime.micro().sample(xM, zM, m);
+        SunState sun = SunModel.at(clock, WeatherRuntime.climate().cell(xM, zM).phiEffDeg(), Math.max(0, hAsl));
+        if (ringScan) {
+            LocalWind.NaturalHeights heights = new LocalWind.NaturalHeights(level);
+            float g = heights.groundY((int) Math.floor(x), (int) Math.floor(z));
+            double gAsl = Float.isNaN(g) ? r.groundM : (g - seaY) * mpb;
+            float[] uv = new float[2];
+            AirModel.referenceWind(r, gAsl, hAsl, uv);
+            PointTerrain t = new PointTerrain();
+            LocalWindKernel.scan(heights, x, y, z, uv[0], uv[1], mpb, seaY, t);
+            AirModel.diagnose(r, m, t, sun, cells, xM, zM, hAsl, mpb, seaY, out);
+        } else {
+            AirModel.diagnoseLite(r, m, sun, xM, zM, hAsl, Double.NaN, mpb, seaY, out);
+        }
+        out.yearPhase = (float) Season.yearPhase(clock);
+        out.source = m.source == 0 ? 0 : m.source == 1 && r.source == 2 ? 1 : r.source;
+        out.generation = WeatherRuntime.time().generation() * 31L + r.generation * 7L + m.generation;
+    }
+
+    /** The regional sample at world metres: the physical view where it covers, else today's weather (source 3). */
+    private static List<ConvCell> regionalAt(ServerLevel level, double xM, double zM, WeatherModel.Sample legacy, long clock,
+                                             RegionalSample out) {
+        RegionalView v = WeatherRuntime.regional();
+        if (v.source() <= 2 && v.covers(xM, zM)) {
+            v.sample(xM, zM, out);
+            return v.cells(xM, zM, 20_000);
+        }
+        if (v.source() == 3 || legacy != null || model != null) {
+            if (v.source() == 3 && legacy == null) {
+                v.sample(xM, zM, out);
+                return List.of();
+            }
+            double mpb = metresPerBlock();
+            WeatherModel.Sample s = legacy != null ? legacy : at(level, xM / mpb, zM / mpb);
+            LegacyRegionalView.fill(s, xM, zM, level.getGameTime() / 20.0, clock, Float.NaN, v.generation(), out);
+            return List.of();
+        }
+        v.sample(xM, zM, out);
+        return List.of();
+    }
+
+    /** Today's climate (the drainage network's coarse cells), for {@link LegacyRegionalView}. */
+    static WeatherModel.Climate legacyClimate() {
+        return CLIMATE;
+    }
+
+    /** Today's ground elevation with the sea floor (negative at sea), NaN where unknown. */
+    static float legacySeaFloor(double xM, double zM) {
+        return blend(xM, zM, 3);
+    }
+
+    /** Today's lapse rate of {@code local()} (K per m) for annual precipitation P (mm). */
+    static double legacyLapse(float p) {
+        return Math.max(-9.8f, Math.min(-4f, -6.5f + 0.0015f * p)) / 1000f;
+    }
+
     /** The blocks around a player as {@link LocalWind} sees them: loaded chunks, else the terrain model's tiles. */
+    @SuppressWarnings("unused")
     private static LocalWind.Surroundings surroundings(ServerLevel level) {
         int scale = WorldScaleManager.getCurrentScale();
         int seaY = HeightConverter.seaLevel();
