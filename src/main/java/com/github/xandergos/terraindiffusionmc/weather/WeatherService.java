@@ -4,7 +4,14 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.weather.core.AirModel;
 import com.github.xandergos.terraindiffusionmc.weather.core.AirOut;
+import com.github.xandergos.terraindiffusionmc.weather.core.ConvCell;
+import com.github.xandergos.terraindiffusionmc.weather.core.LocalWindKernel;
+import com.github.xandergos.terraindiffusionmc.weather.core.MicroSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.PointTerrain;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalView;
 import com.github.xandergos.terraindiffusionmc.weather.core.Stubs;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunState;
@@ -23,6 +30,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.levelgen.Heightmap;
 
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -49,17 +57,48 @@ public final class WeatherService {
     private static volatile WeatherModel model;
     /** The weather carried by the wind around the players ({@link WeatherSim}), stepped on the grid worker. */
     private static volatile WeatherSim sim;
-    private static final java.util.concurrent.atomic.AtomicBoolean SIM_BUSY = new java.util.concurrent.atomic.AtomicBoolean();
-    /** Ticks between steps of the simulation. */
-    private static final int SIM_EVERY = 100;
     private static volatile Thread serverThread;
-    /** A {@code /weather} command in force: 0 none, 1 clear, 2 rain, 3 thunder, until a game tick. */
-    private static volatile int overrideKind;
-    private static volatile long overrideUntil;
+    /** The {@code /weather} command in force (one immutable record, so readers never see a kind of one and an end of another). */
+    private static volatile CommandOverride override = CommandOverride.NONE;
+    /** Bumps with every {@code /weather} command (part of the caches' generation). */
+    private static volatile long overrideGeneration;
+    /** The overworld's {@link WeatherClock}, attached at the first tick after start. */
+    private static volatile WeatherClock weatherClock;
     private static final ConcurrentHashMap<Long, Cached> CACHE = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Cached> RECENT = new ConcurrentHashMap<>();
 
     private record Cached(long tick, WeatherModel.Sample s) {
+    }
+
+    /**
+     * A {@code /weather} command: 0 none, 1 clear, 2 rain, 3 thunder, until a game tick. {@link #apply} is today's
+     * override of a weather sample.
+     */
+    public record CommandOverride(int kind, long until) {
+        public static final CommandOverride NONE = new CommandOverride(0, 0L);
+
+        /** Whether it is in force at a game tick. */
+        public boolean active(long tick) {
+            return kind != 0 && tick < until;
+        }
+
+        /** A weather sample under this command at a game tick. */
+        public WeatherModel.Sample apply(WeatherModel.Sample s, long tick) {
+            if (!active(tick)) return s;
+            return switch (kind) {
+                case 1 -> s.with(0f, 0f, Math.min(s.cloud(), 0.3f))
+                        .withLayers(Math.min(s.form(), 0.3f), s.mid() * 0.3f, s.high() * 0.6f, s.lens());
+                case 2 -> s.with(Math.max(s.rain(), 0.8f), s.thunder(), 1f)
+                        .withLayers(s.thunder() > 0.3f ? 0f : 0.92f, Math.max(s.mid(), 0.85f), Math.max(s.high(), 0.7f), 0f);
+                default -> s.with(1f, Math.max(s.thunder(), 0.8f), 1f)
+                        .withLayers(0f, Math.max(s.mid(), 0.5f), Math.max(s.high(), 0.6f), 0f);
+            };
+        }
+    }
+
+    /** The {@code /weather} command in force (or {@link CommandOverride#NONE}). */
+    public static CommandOverride currentOverride() {
+        return override;
     }
 
     private WeatherService() {
@@ -71,23 +110,32 @@ public final class WeatherService {
             stop();
             return;
         }
+        LegacyEngine.INSTANCE.stop();
+        weatherClock = null;
+        WorldHooks.reset();
         model = new WeatherModel(seed);
         sim = new WeatherSim(model, GROUND);
         serverThread = Thread.currentThread();
-        overrideKind = 0;
+        override = CommandOverride.NONE;
         CACHE.clear();
         RECENT.clear();
+        AirCache.clear();
         active = true;
     }
 
     public static void stop() {
         active = false;
+        weatherClock = null;
+        WeatherClock.detach();
+        WorldHooks.reset();
         model = null;
         sim = null;
+        LegacyEngine.INSTANCE.stop();
         serverThread = null;
-        overrideKind = 0;
+        override = CommandOverride.NONE;
         CACHE.clear();
         RECENT.clear();
+        AirCache.clear();
     }
 
     /** Whether this level's weather is regional (the server's Terrain Diffusion overworld). */
@@ -102,27 +150,38 @@ public final class WeatherService {
 
     /** Records a {@code /weather} command: clear, rain or thunder everywhere for a while. */
     public static void override(int clearTicks, int rainTicks, boolean raining, boolean thundering, long now) {
+        CommandOverride o;
         if (clearTicks > 0) {
-            overrideKind = 1;
-            overrideUntil = now + clearTicks;
+            o = new CommandOverride(1, now + clearTicks);
         } else if (raining) {
-            overrideKind = thundering ? 3 : 2;
-            overrideUntil = now + Math.max(1, rainTicks);
+            o = new CommandOverride(thundering ? 3 : 2, now + Math.max(1, rainTicks));
         } else {
-            overrideKind = 0;
+            o = CommandOverride.NONE;
         }
+        override = o;
+        overrideGeneration++;
+        WeatherClock clock = weatherClock;
+        if (clock != null) clock.bump();
         CACHE.clear();
         RECENT.clear();
+        if (onServerThread()) AirCache.clear();
+        // the physical driver ramps the command in and out (§5.1); today's weather takes it through the legacy view
+        if (WeatherConfig.physics() == WeatherConfig.Physics.PHYSICAL) {
+            WeatherRuntime.driver().setForcing(o.kind(), now / 20.0, o.kind() == 0 ? now / 20.0 : o.until() / 20.0);
+        }
+        LegacyEngine.INSTANCE.republish();
     }
 
     /** The world-wide rain level: only a {@code /weather} command in force sets one. */
     public static float worldwideRain(long tick) {
-        return overrideKind >= 2 && tick < overrideUntil ? 1f : 0f;
+        CommandOverride o = override;
+        return o.kind() >= 2 && tick < o.until() ? 1f : 0f;
     }
 
     /** The world-wide thunder level: only {@code /weather thunder} in force sets one. */
     public static float worldwideThunder(long tick) {
-        return overrideKind == 3 && tick < overrideUntil ? 1f : 0f;
+        CommandOverride o = override;
+        return o.kind() == 3 && tick < o.until() ? 1f : 0f;
     }
 
     // ------------------------------------------------------------------
@@ -187,7 +246,13 @@ public final class WeatherService {
         return (Float.isNaN(t) ? 10f : t) + s.tempAnomaly();
     }
 
-    /** How fast the weather moves over the ground at a game tick, blocks per tick (x, z). */
+    /**
+     * How fast the weather moves over the ground at a game tick, blocks per tick (x, z).
+     *
+     * @deprecated the steering speed of today's model (40-120 m/s), not a wind; clouds drift with the layer winds of
+     * the contract (FINAL_ATMOSPHERE §3.4). Kept one release for the legacy grid.
+     */
+    @Deprecated
     public static float[] driftBlocksPerTick(long tick) {
         WeatherModel m = model;
         if (m == null) return new float[]{0f, 0f};
@@ -203,21 +268,36 @@ public final class WeatherService {
     }
 
     private static WeatherModel.Sample applyOverride(WeatherModel.Sample s, long tick) {
-        int kind = overrideKind;
-        if (kind == 0 || tick >= overrideUntil) return s;
-        return switch (kind) {
-            case 1 -> s.with(0f, 0f, Math.min(s.cloud(), 0.3f))
-                    .withLayers(Math.min(s.form(), 0.3f), s.mid() * 0.3f, s.high() * 0.6f, s.lens());
-            case 2 -> s.with(Math.max(s.rain(), 0.8f), s.thunder(), 1f)
-                    .withLayers(s.thunder() > 0.3f ? 0f : 0.92f, Math.max(s.mid(), 0.85f), Math.max(s.high(), 0.7f), 0f);
-            default -> s.with(1f, Math.max(s.thunder(), 0.8f), 1f)
-                    .withLayers(0f, Math.max(s.mid(), 0.5f), Math.max(s.high(), 0.6f), 0f);
-        };
+        return override.apply(s, tick);
     }
 
     /** Whether it rains (or snows) over block column (x, z). */
     public static boolean rainingAt(Level level, BlockPos pos) {
+        if (level instanceof ServerLevel sl && onServerThread() && physical()) {
+            // §7.6: precipitation of any type above 0.15 mm/h at the column's surface
+            int y = sl.hasChunkAt(pos) ? sl.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ()) : pos.getY();
+            return airLite(sl, pos.getX() + 0.5, y + 0.5, pos.getZ() + 0.5).precipRate() > 0.15f;
+        }
         return at(level, pos.getX() + 0.5, pos.getZ() + 0.5).rain() > 0.15f;
+    }
+
+    /**
+     * The physics' precipitation type at a block (Thermo.NONE/RAIN/SNOW/MIXED/HAIL) for BiomeMixin under
+     * {@code weather.physics=physical} on the server thread; -1 elsewhere (vanilla decides).
+     */
+    public static int precipTypeAt(BlockPos pos) {
+        MinecraftServer srv = SERVER;
+        ServerLevel level = srv == null ? null : srv.overworld();
+        if (level == null || !onServerThread() || !physical() || !level.hasChunkAt(pos)) return -1;
+        Air a = airLite(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        return a.precipRate() > 0f ? a.precipType() : Thermo.NONE;
+    }
+
+    /** The lite diagnosis at a point, uncached, with the ground's snow and water (WorldHooks, server thread). */
+    static AirOut surface(ServerLevel level, double x, double y, double z) {
+        AirOut o = new AirOut();
+        diagnose(level, x, y, z, null, false, o);
+        return o;
     }
 
     /** Whether a thunderstorm stands over block column (x, z). */
@@ -274,16 +354,27 @@ public final class WeatherService {
                         float elevation) {
     }
 
-    /** The weather at eye position (x, eyeY, z) of the overworld now (server thread). */
+    /**
+     * The weather at eye position (x, eyeY, z) of the overworld now (server thread). Its wind is the open-air wind of the
+     * atmosphere contract at the eye (§3.2, §8: free-air profile, one terrain speed-up, natural shelter, gust intensity I),
+     * times today's roof factor, which the legacy payload and its readers (HUD, sounds, shaders) keep for one release.
+     * Temperature and humidity are today's.
+     *
+     * @deprecated a thin wrapper kept one release for the legacy payload and {@code /td-weather}'s report; use
+     * {@link #air} / {@link #airDetail} (open air, no roof factor).
+     */
+    @Deprecated
     public static Local local(ServerLevel level, double x, double eyeY, double z) {
         WeatherModel.Sample s = at(level, x, z);
         double mpb = RES / WorldScaleManager.getCurrentScale();
         int seaY = HeightConverter.seaLevel();
-        float day = dayPhase(level);
         float altitude = (float) (Math.max(0, eyeY - seaY) * mpb);
         float eyeAltitude = altitude;
-        LocalWind.Result w = LocalWind.compute(surroundings(level), x, eyeY, z, s.windU(), s.windV(),
-                s.rain(), s.thunder(), s.cloud(), day, altitude);
+        AirOut open = new AirOut();
+        diagnose(level, x, eyeY, z, s, true, open);
+        LocalWind.Roof roof = LocalWind.roof(level, x, eyeY, z);
+        LocalWind.Result w = new LocalWind.Result(open.windU * roof.factor(), open.windV * roof.factor(), open.gustiness,
+                roof.roofed(), roof.enclosed(), roof.surfaceY());
 
         // deep under rock the air keeps the mean temperature of the surface above, day and night
         boolean underground = w.enclosed() && !Float.isNaN(w.surfaceY()) && w.surfaceY() > eyeY + 4;
@@ -322,7 +413,104 @@ public final class WeatherService {
         return 243.12 * g / (17.62 - g);
     }
 
+    // ------------------------------------------------------------------
+    // Point diagnosis over the runtime views (atmosphere contract, WP1)
+    // ------------------------------------------------------------------
+
+    /**
+     * The atmosphere contract's diagnosis at block-space point (x, y, z) into {@code out} (server thread): the regional
+     * view of {@link WeatherRuntime} (today's weather as {@link LegacyRegionalView} when no physical view runs), the
+     * micro field, the ring scan over natural terrain ({@code ringScan}) and {@link AirModel}.
+     *
+     * @param legacy today's weather sample at the column (used for source 3), or null to sample it here
+     */
+    static void diagnose(ServerLevel level, double x, double y, double z, WeatherModel.Sample legacy, boolean ringScan,
+                         AirOut out) {
+        double mpb = metresPerBlock();
+        int seaY = HeightConverter.seaLevel();
+        double xM = x * mpb, zM = z * mpb, hAsl = (y - seaY) * mpb;
+        long clock = level.getOverworldClockTime();
+        RegionalSample r = new RegionalSample();
+        List<ConvCell> cells = regionalAt(level, xM, zM, legacy, clock, r);
+        MicroSample m = new MicroSample();
+        WeatherRuntime.micro().sample(xM, zM, m);
+        SunState sun = SunModel.at(clock, WeatherRuntime.climate().cell(xM, zM).phiEffDeg(), Math.max(0, hAsl));
+        if (ringScan) {
+            LocalWind.NaturalHeights heights = new LocalWind.NaturalHeights(level);
+            float g = heights.groundY((int) Math.floor(x), (int) Math.floor(z));
+            double gAsl = Float.isNaN(g) ? r.groundM : (g - seaY) * mpb;
+            float[] uv = new float[2];
+            AirModel.referenceWind(r, gAsl, hAsl, uv);
+            PointTerrain t = new PointTerrain();
+            LocalWindKernel.scan(heights, x, y, z, uv[0], uv[1], mpb, seaY, t);
+            AirModel.diagnose(r, m, t, sun, cells, xM, zM, hAsl, mpb, seaY, out);
+        } else {
+            LocalWind.NaturalHeights heights = new LocalWind.NaturalHeights(level);
+            float g = heights.groundY((int) Math.floor(x), (int) Math.floor(z));
+            double gAsl = Float.isNaN(g) ? Double.NaN : (g - seaY) * mpb;
+            float[] uv = new float[2];
+            AirModel.referenceWind(r, Double.isNaN(gAsl) ? r.groundM : gAsl, hAsl, uv);
+            out.windU = uv[0];
+            out.windV = uv[1];
+            out.gustiness = 0f;
+            out.cloudCover = (float) SunModel.totalCover(r.cloudLow, r.cloudMid, r.cloudHigh);
+            out.lowCloud = r.cloudLow;
+            out.midCloud = r.cloudMid;
+            out.highCloud = r.cloudHigh;
+            AirModel.diagnoseLite(r, m, sun, xM, zM, hAsl, gAsl, mpb, seaY, out);
+            out.sunAltitudeDeg = (float) sun.altitudeDeg();
+            out.sunAzimuthDeg = (float) sun.azimuthDeg();
+            double[] irr = new double[2];
+            SunModel.irradiance(sun, Math.max(out.lowCloud, out.fog), out.midCloud, out.highCloud, false, irr);
+            out.directBeam = (float) irr[0];
+            out.diffuse = (float) irr[1];
+        }
+        out.yearPhase = (float) Season.yearPhase(clock);
+        out.source = m.source == 0 ? 0 : m.source == 1 && r.source == 2 ? 1 : r.source;
+        out.generation = WeatherRuntime.time().generation() * 31L + r.generation * 7L + m.generation;
+    }
+
+    /** The regional sample at world metres: the physical view where it covers, else today's weather (source 3). */
+    private static List<ConvCell> regionalAt(ServerLevel level, double xM, double zM, WeatherModel.Sample legacy, long clock,
+                                             RegionalSample out) {
+        RegionalView v = WeatherRuntime.regional();
+        if (v.source() <= 2 && v.covers(xM, zM)) {
+            v.sample(xM, zM, out);
+            return v.cells(xM, zM, 20_000);
+        }
+        if (v.source() == 3 && legacy == null) {
+            v.sample(xM, zM, out);
+            return v.cells(xM, zM, 20_000);
+        }
+        if (legacy != null || model != null) {
+            double mpb = metresPerBlock();
+            WeatherModel.Sample s = legacy != null ? legacy : at(level, xM / mpb, zM / mpb);
+            // the BL lid of the published view (the sim's H), so local() and air() agree on it at the same point
+            float bl = v instanceof LegacyRegionalView lv ? lv.blDepth(xM, zM) : Float.NaN;
+            LegacyRegionalView.fill(s, xM, zM, level.getGameTime() / 20.0, clock, bl, v.generation(), out);
+            return List.of();
+        }
+        v.sample(xM, zM, out);
+        return List.of();
+    }
+
+    /** Today's climate (the drainage network's coarse cells), for {@link LegacyRegionalView}. */
+    static WeatherModel.Climate legacyClimate() {
+        return CLIMATE;
+    }
+
+    /** Today's ground elevation with the sea floor (negative at sea), NaN where unknown. */
+    static float legacySeaFloor(double xM, double zM) {
+        return blend(xM, zM, 3);
+    }
+
+    /** Today's lapse rate of {@code local()} (K per m) for annual precipitation P (mm). */
+    static double legacyLapse(float p) {
+        return Math.max(-9.8f, Math.min(-4f, -6.5f + 0.0015f * p)) / 1000f;
+    }
+
     /** The blocks around a player as {@link LocalWind} sees them: loaded chunks, else the terrain model's tiles. */
+    @SuppressWarnings("unused")
     private static LocalWind.Surroundings surroundings(ServerLevel level) {
         int scale = WorldScaleManager.getCurrentScale();
         int seaY = HeightConverter.seaLevel();
@@ -409,56 +597,156 @@ public final class WeatherService {
     }
 
     /**
-     * Open-air state at a block-space point of the overworld (§9.1). B0 legacy body: {@link #local} at (x, y, z), y taken
-     * as the eye height, so temperature, humidity, wind and gustiness are exactly what {@code /td-weather} and the HUD get.
+     * Open-air state at a block-space point of the overworld (§9.1): {@link AirModel} over the runtime views (today's
+     * weather as {@link LegacyRegionalView}, source 3, under {@code weather.physics=legacy}), with the ring scan over
+     * natural terrain. Cached (per player position 20 ticks, else an LRU of 256 by 8-block cell and generation). When
+     * regional weather does not run, today's {@code local()} values. Server thread only: off it, the views alone with
+     * source 4 and no chunk reads (logged once).
      */
     public static Air air(ServerLevel level, double x, double y, double z) {
-        return legacyAir(level, x, y, z, true).air();
+        return airDetail(level, x, y, z).air();
     }
 
-    /** Same point with everything the sim knows. Never replaces Air. B0 legacy body (see {@link #air}). */
+    /** Same point with everything the sim knows. Never replaces Air. */
     public static AirDetail airDetail(ServerLevel level, double x, double y, double z) {
-        return legacyAir(level, x, y, z, true);
+        if (wrongThread()) return offThread(level, x, y, z);
+        if (!isActive()) return legacyAir(level, x, y, z, true);
+        long tick = level.getGameTime(), gen = cacheGeneration();
+        AirDetail d = AirCache.full(x, y, z, tick, gen);
+        if (d != null) return d;
+        AirOut o = new AirOut();
+        diagnose(level, x, y, z, null, true, o);
+        d = AirDetail.of(o);
+        AirCache.putFull(x, y, z, tick, gen, d);
+        return d;
     }
 
     /**
-     * Temperature, humidity and precipitation only: no LocalWind ring scan (mobs, crops, BiomeMixin). ≤ 10 µs.
-     * B0 legacy body: {@link #local}'s arithmetic without the ring scan (open air: not underground, not roofed); the wind
-     * fields carry the regional wind and gustiness 0.
+     * Temperature, humidity and precipitation only: no LocalWind ring scan (mobs, crops, BiomeMixin). ≤ 10 µs. The wind
+     * fields carry the reference wind at the point (no terrain), gustiness 0, and the sun and cloud fields are filled.
      */
     public static Air airLite(ServerLevel level, double x, double y, double z) {
-        return legacyAir(level, x, y, z, false).air();
+        if (wrongThread()) return offThread(level, x, y, z).air();
+        if (!isActive()) return legacyAir(level, x, y, z, false).air();
+        long tick = level.getGameTime(), gen = cacheGeneration();
+        Air a = AirCache.lite(x, y, z, tick, gen);
+        if (a != null) return a;
+        AirOut o = new AirOut();
+        diagnose(level, x, y, z, null, false, o);
+        a = Air.of(o);
+        AirCache.putLite(x, y, z, tick, gen, a);
+        return a;
+    }
+
+    private static volatile boolean offThreadWarned;
+
+    /** Not the server thread: while the weather runs, not its thread; otherwise not the server's (or no server). */
+    private static boolean wrongThread() {
+        if (onServerThread()) return false;
+        if (isActive()) return true;
+        MinecraftServer srv = SERVER;
+        return srv == null || !srv.isSameThread();
     }
 
     /**
-     * Biome#getTemperature for mod biomes: 0.15 + 0.045·(Tw − 0.75), cached per (x>>4, z>>4, y>>3), 100 ticks.
-     * B0 legacy body: today's value, the biome's base temperature plus {@link #temperatureShift} for the mod's biomes
-     * (vanilla's frozen-ocean noise of the 5 sea-ice biomes is left out); NaN off the server thread or in an unloaded chunk.
+     * {@code air()} is server-thread only (§9.1). Off it (or while the weather does not run, off it) the answer is the
+     * installed views alone, with source 4: no chunk, heightmap, light or cache is read, no ring scan, the regional and
+     * micro ground instead of the natural ground. Logged once, since it means a caller on the wrong thread.
+     */
+    private static AirDetail offThread(ServerLevel level, double x, double y, double z) {
+        if (!offThreadWarned) {
+            offThreadWarned = true;
+            LOG.warn("WeatherService.air() called off the server thread ({}): answered from the views only",
+                    Thread.currentThread().getName(), new IllegalStateException("off-thread air()"));
+        }
+        double mpb = metresPerBlock();
+        int seaY = HeightConverter.seaLevel();
+        double xM = x * mpb, zM = z * mpb, hAsl = (y - seaY) * mpb;
+        long clock = level.getOverworldClockTime();
+        RegionalSample r = new RegionalSample();
+        WeatherRuntime.regional().sample(xM, zM, r);
+        MicroSample m = new MicroSample();
+        WeatherRuntime.micro().sample(xM, zM, m);
+        SunState sun = SunModel.at(clock, WeatherRuntime.climate().cell(xM, zM).phiEffDeg(), Math.max(0, hAsl));
+        AirOut o = new AirOut();
+        AirModel.diagnose(r, m, new PointTerrain(), sun, List.of(), xM, zM, hAsl, mpb, seaY, o);
+        o.yearPhase = (float) Season.yearPhase(clock);
+        o.source = 4;
+        o.generation = WeatherRuntime.time().generation() * 31L + r.generation * 7L + m.generation;
+        return AirDetail.of(o);
+    }
+
+    /** The generation the caches key on: the clock's, the views' and the override's (§9.1). */
+    static long cacheGeneration() {
+        long g = WeatherRuntime.time().generation();
+        g = g * 1_000_003L + WeatherRuntime.regional().generation();
+        g = g * 1_000_003L + WeatherRuntime.micro().generation();
+        g = g * 1_000_003L + WeatherRuntime.regional().source() * 7L + WeatherRuntime.micro().source();
+        return g * 1_000_003L + overrideGeneration;
+    }
+
+    /** Whether the physical regional weather drives the world (weather.physics=physical with a physical view installed). */
+    /** Whether the world's hooks follow the physics (§7.6): {@link #physical()}, for the mixins. */
+    public static boolean physicalWorld() {
+        return isActive() && physical();
+    }
+
+    static boolean physical() {
+        return WeatherRuntime.regional().source() <= 2 && WeatherConfig.physics() == WeatherConfig.Physics.PHYSICAL;   // the volatile read first: hot in BiomeMixin
+    }
+
+    /**
+     * Biome#getTemperature for mod biomes: 0.15 + 0.045·(Tw − 0.75), cached per (x>>4, z>>4, y>>3), 100 ticks. Under
+     * {@code weather.physics=legacy} (default): today's value, the biome's base temperature plus
+     * {@link #temperatureShift} for the mod's biomes. NaN off the server thread or in an unloaded chunk.
      */
     public static float mcTemperature(BlockPos pos) {
         MinecraftServer srv = SERVER;
         ServerLevel level = srv == null ? null : srv.overworld();
         if (level == null || !srv.isSameThread() || !level.hasChunkAt(pos)) return Float.NaN;
-        Biome biome = level.getBiome(pos).value();
-        float base = biome.getBaseTemperature();
-        return TDBiomeMembership.contains(biome) ? base + temperatureShift(pos) : base;
+        if (!physical() || !isActive()) {
+            Biome biome = level.getBiome(pos).value();
+            float base = biome.getBaseTemperature();
+            return TDBiomeMembership.contains(biome) ? base + temperatureShift(pos) : base;
+        }
+        long tick = level.getGameTime();
+        float v = AirCache.section(pos.getX(), pos.getY(), pos.getZ(), tick);
+        if (!Float.isNaN(v)) return v;
+        // the section's middle: x, z at the section centre, y at the middle of the 8-block band
+        AirOut o = new AirOut();
+        diagnose(level, (pos.getX() & ~15) + 8, (pos.getY() & ~7) + 4, (pos.getZ() & ~15) + 8, null, false, o);
+        v = Thermo.mcTemperature(o.wetBulbC);
+        AirCache.putSection(pos.getX(), pos.getY(), pos.getZ(), tick, v);
+        return v;
     }
 
     /**
-     * Still water frozen here now (§7.5). B0 legacy body: vanilla's freezing rule as {@code tickPrecipitation} applies it
-     * today ({@code Biome#shouldFreeze}, the weather's temperature shift included); false off the server thread or in an
+     * Still water frozen here now (§7.5): LAKE/SEA water with ice of 5 cm or more (rivers per §7.5). Under
+     * {@code weather.physics=legacy} (default): vanilla's freezing rule as {@code tickPrecipitation} applies it today
+     * ({@code Biome#shouldFreeze}, the weather's temperature shift included). False off the server thread or in an
      * unloaded chunk.
      */
     public static boolean iceAt(BlockPos pos) {
         MinecraftServer srv = SERVER;
         ServerLevel level = srv == null ? null : srv.overworld();
         if (level == null || !srv.isSameThread() || !level.hasChunkAt(pos)) return false;
-        return level.getBiome(pos).value().shouldFreeze(level, pos);
+        if (!physical() || !isActive()) return level.getBiome(pos).value().shouldFreeze(level, pos);
+        AirOut o = new AirOut();
+        diagnose(level, pos.getX() + 0.5, pos.getY() + 1.0, pos.getZ() + 0.5, null, false, o);
+        return o.waterFrozen;
     }
 
-    /** Snow depth (m) at the natural ground. B0 legacy body: 0, today's weather has no snowpack. */
+    /** Snow depth (m) at the natural ground. Under {@code weather.physics=legacy} (default): 0, today's weather has no snowpack. */
     public static float snowDepthAt(double x, double z) {
-        return 0f;
+        MinecraftServer srv = SERVER;
+        ServerLevel level = srv == null ? null : srv.overworld();
+        if (level == null || !physical() || !isActive()) return 0f;
+        LocalWind.NaturalHeights h = new LocalWind.NaturalHeights(level);
+        float g = h.groundY((int) Math.floor(x), (int) Math.floor(z));
+        double y = Float.isNaN(g) ? HeightConverter.seaLevel() : g;
+        AirOut o = new AirOut();
+        diagnose(level, x, y + 1.0, z, null, false, o);
+        return Math.max(0f, o.snowDepthM);
     }
 
     /**
@@ -585,11 +873,21 @@ public final class WeatherService {
         if (!active) return;
         ServerLevel level = server.overworld();
         if (level == null) return;
-        stepSim(level);
-        // the atmosphere runtime (FINAL_ATMOSPHERE §10.2): the B0 clock and the engines' enqueue-only ticks (B0: no-ops)
+        // the atmosphere runtime (FINAL_ATMOSPHERE §10.2): the clock, today's weather (LegacyEngine: steps the sim on
+        // td-weather-legacy, publishes the source-3 view under weather.physics=legacy) and the engines' enqueue-only ticks
         Stubs.TIME.set(level.getGameTime() / 20.0, level.getOverworldClockTime());
+        WeatherClock clock = weatherClock;
+        if (clock == null) weatherClock = clock = WeatherClock.attach(level);
+        if (clock.update(level)) {   // a clock jump (sleep, /time): today's samples are stale
+            CACHE.clear();
+            RECENT.clear();
+            AirCache.clear();
+        }
         WeatherTime time = WeatherRuntime.time();
-        WeatherRuntime.regionalEngine().tick(level, time);
+        LegacyEngine.INSTANCE.tick(level, time);
+        WorldHooks.tick(level);
+        WeatherRuntime.Engine regional = WeatherRuntime.regionalEngine();
+        if (regional != LegacyEngine.INSTANCE) regional.tick(level, time);
         WeatherRuntime.microEngine().tick(level, time);
         if (level.getGameTime() % SEND_EVERY != 0) return;
         for (ServerPlayer p : level.players()) {
@@ -602,43 +900,19 @@ public final class WeatherService {
         }
     }
 
-    /**
-     * Every {@link #SIM_EVERY} ticks, moves the simulated weather on around the players (on the
-     * grid worker, one step at a time; a step still running is not queued twice).
-     */
-    private static void stepSim(ServerLevel level) {
-        WeatherSim s = sim;
-        long tick = level.getGameTime();
-        if (s == null || tick % SIM_EVERY != 0 || level.players().isEmpty()) return;
-        if (!SIM_BUSY.compareAndSet(false, true)) return;
-        double mpb = metresPerBlock();
-        java.util.List<double[]> players = new java.util.ArrayList<>();
-        for (ServerPlayer p : level.players()) players.add(new double[]{p.getX() * mpb, p.getZ() * mpb});
-        float day = dayPhase(level);
-        boolean first = !s.ready();
-        WeatherGridService.submit(() -> {
-            try {
-                long t0 = System.nanoTime();
-                s.step(players, tick / 20.0, day, SIM_EVERY / 20.0);
-                if (first) {
-                    LOG.info("Weather simulation started: {} tiles around {} player(s) in {} ms", s.tileCount(),
-                            players.size(), (System.nanoTime() - t0) / 1_000_000);
-                } else if (LOG.isDebugEnabled()) {
-                    LOG.debug("Weather simulation step at tick {}: {} tiles in {} ms", tick, s.tileCount(),
-                            (System.nanoTime() - t0) / 1_000_000);
-                }
-                CACHE.clear();
-            } catch (Throwable e) {
-                LOG.warn("Weather simulation step failed", e);
-            } finally {
-                SIM_BUSY.set(false);
-            }
-        });
+    /** Drops the cached weather samples (any thread; after a sim step). */
+    static void clearCaches() {
+        CACHE.clear();
     }
 
     /** The simulated weather (null when regional weather does not run). */
     public static WeatherSim sim() {
         return sim;
+    }
+
+    /** Today's procedural weather (null when regional weather does not run). */
+    static WeatherModel model() {
+        return model;
     }
 
     // ------------------------------------------------------------------
