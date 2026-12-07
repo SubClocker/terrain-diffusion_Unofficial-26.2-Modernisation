@@ -104,8 +104,9 @@ public final class AirModel {
     }
 
     /**
-     * {@code airLite}: temperature, humidity, precipitation rate and type only (mobs, crops, BiomeMixin). No ring scan,
-     * no cells; ≤ 10 µs. Wind, gust, cloud and sun fields of {@code out} are left as they are.
+     * {@code airLite}: temperature, humidity, precipitation rate and type, and the ground's snow and water (mobs, crops,
+     * BiomeMixin, snowDepthAt, iceAt). No ring scan, no cells; ≤ 10 µs. Wind, gust, cloud and sun fields of {@code out}
+     * are left as they are.
      *
      * @param groundAslM natural ground at the point, m a.s.l.; NaN to use the micro or regional ground
      */
@@ -124,6 +125,7 @@ public final class AirModel {
         out.midCloud = mid;
         out.highCloud = high;
         precip(r, List.of(), xM, zM, h, out);
+        surface(r, m, micro, zg, out);                         // snow depth, water kind and ice (snowDepthAt, iceAt)
     }
 
     /**

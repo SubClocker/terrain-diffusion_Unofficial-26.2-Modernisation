@@ -1,9 +1,13 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.ConvCell;
 import com.github.xandergos.terraindiffusionmc.weather.core.DriverSample;
 import com.github.xandergos.terraindiffusionmc.weather.core.Driver;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalView;
 import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
+
+import java.util.List;
 
 /**
  * Today's weather ({@link WeatherSim} over {@link WeatherModel}) as a {@link RegionalView}, source 3 (FINAL_ATMOSPHERE
@@ -23,11 +27,66 @@ import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
  *   no lake ice, no season in the climate itself (today's model has none).</li>
  * </ul>
  */
-public final class LegacyRegionalView {
+public final class LegacyRegionalView implements RegionalView {
     /** V10/V850 over open land and the backing of the surface wind (radians) used to infer V850 (§3.2). */
     static final double V10_RATIO = 0.55, BACKING = Math.toRadians(30);
 
-    private LegacyRegionalView() {
+    private final WeatherModel model;
+    private final WeatherSim.Snapshot snapshot;   // may be null: the model alone
+    private final long generation;
+    private final double weatherTime;
+    private final long clock;
+    private final float day;
+    private final WeatherService.CommandOverride override;
+
+    LegacyRegionalView(WeatherModel model, WeatherSim.Snapshot snapshot, long generation, double weatherTime, long clock,
+                       float day, WeatherService.CommandOverride override) {
+        this.model = model;
+        this.snapshot = snapshot;
+        this.generation = generation;
+        this.weatherTime = weatherTime;
+        this.clock = clock;
+        this.day = day;
+        this.override = override;
+    }
+
+    @Override
+    public int source() {
+        return 3;
+    }
+
+    @Override
+    public long generation() {
+        return generation;
+    }
+
+    @Override
+    public double weatherTime() {
+        return weatherTime;
+    }
+
+    /** The overworld clock this view was published at. */
+    public long clock() {
+        return clock;
+    }
+
+    @Override
+    public boolean covers(double xM, double zM) {
+        return snapshot != null && snapshot.covers(xM, zM);
+    }
+
+    @Override
+    public void sample(double xM, double zM, RegionalSample out) {
+        WeatherModel.Sample s = snapshot == null ? null : snapshot.sample(xM, zM);
+        if (s == null) s = model.sample(xM, zM, weatherTime, WeatherService.legacyClimate(), day);
+        s = override.apply(s, (long) Math.floor(weatherTime * 20));
+        float bl = snapshot == null ? Float.NaN : snapshot.blDepth(xM, zM);
+        fill(s, xM, zM, weatherTime, clock, bl, generation, out);
+    }
+
+    @Override
+    public List<ConvCell> cells(double xM, double zM, double radiusM) {
+        return List.of();   // today's storms are a field (thunder 0..1), not Lagrangian cells
     }
 
     /**
