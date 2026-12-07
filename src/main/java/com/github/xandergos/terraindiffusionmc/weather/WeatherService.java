@@ -246,7 +246,13 @@ public final class WeatherService {
         return (Float.isNaN(t) ? 10f : t) + s.tempAnomaly();
     }
 
-    /** How fast the weather moves over the ground at a game tick, blocks per tick (x, z). */
+    /**
+     * How fast the weather moves over the ground at a game tick, blocks per tick (x, z).
+     *
+     * @deprecated the steering speed of today's model (40-120 m/s), not a wind; clouds drift with the layer winds of
+     * the contract (FINAL_ATMOSPHERE §3.4). Kept one release for the legacy grid.
+     */
+    @Deprecated
     public static float[] driftBlocksPerTick(long tick) {
         WeatherModel m = model;
         if (m == null) return new float[]{0f, 0f};
@@ -353,7 +359,11 @@ public final class WeatherService {
      * atmosphere contract at the eye (§3.2, §8: free-air profile, one terrain speed-up, natural shelter, gust intensity I),
      * times today's roof factor, which the legacy payload and its readers (HUD, sounds, shaders) keep for one release.
      * Temperature and humidity are today's.
+     *
+     * @deprecated a thin wrapper kept one release for the legacy payload and {@code /td-weather}'s report; use
+     * {@link #air} / {@link #airDetail} (open air, no roof factor).
      */
+    @Deprecated
     public static Local local(ServerLevel level, double x, double eyeY, double z) {
         WeatherModel.Sample s = at(level, x, z);
         double mpb = RES / WorldScaleManager.getCurrentScale();
