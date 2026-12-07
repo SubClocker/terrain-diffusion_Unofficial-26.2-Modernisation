@@ -55,6 +55,8 @@ public final class WindSoundHandler {
     private static final int[] idle = new int[WindMix.LAYERS], inactive = new int[WindMix.LAYERS];
     private static final int[] retryAt = new int[WindMix.LAYERS];
     private static final float[] vol = new float[WindMix.LAYERS], pitch = new float[WindMix.LAYERS];
+    /** The open-air wind at the ear this tick: U, V, I. */
+    private static final float[] uvi = new float[3];
     private static final List<Loop> gusts = new ArrayList<>();
     private static final RandomSource RANDOM = RandomSource.create();
     private static final BlockPos.MutableBlockPos POS = new BlockPos.MutableBlockPos();
@@ -110,8 +112,11 @@ public final class WindSoundHandler {
         if (!primed || ticks % 20 == 0) exposure = exposure(level, ex, ey, ez);
         primed = true;
 
-        float speed = (float) Math.hypot(ClientWeather.gustU(1f), ClientWeather.gustV(1f));
-        float mean = ClientWeather.meanWindSpeed();
+        // the open-air wind at the ear (FINAL_ATMOSPHERE §3.2: the gust field and the mean); walls, roofs and the rock
+        // around are this handler's own (shelter, surroundings), not the server's roof factor
+        ClientWeather.windAt(ex, ey, ez, uvi);
+        float speed = ClientWeather.gustAt(ex, ey, ez, 1f);
+        float mean = (float) Math.hypot(uvi[0], uvi[1]);
         boolean cold = ClientWeather.temperature() < -2f;
         WindMix.Place place = new WindMix.Place(open, connected, exposure,
                 norm(leaves, 0.45f), norm(grass, 0.35f), Math.max(norm(sand, 0.5f), cold ? 0.8f * norm(snow, 0.5f) : 0f),

@@ -43,10 +43,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * XOR-deltaed against the previous page of its kind and deflated, with a keyframe every {@link #KEYFRAME_EVERY} pages.
  *
  * <p>Grids and pages are sampled and encoded on this service's own thread {@code td-weather-grid}; the legacy
- * simulation's steps run on {@code td-weather-legacy} ({@link #submit}). A grid or page job waits for the step that was
- * queued before it (or is running when it is queued), so it never samples the simulation half-way through a step or a
- * spin-up, and a grid due on a step tick shows the new step, as when both ran on one thread. Everything is sent from the
- * server thread.
+ * simulation's steps run on {@link LegacyEngine}'s {@code td-weather-legacy}, which hands each queued step over
+ * ({@link #stepQueued}). The jobs read the sim's published snapshot only, so they never see half a step; a grid or page
+ * job still waits for the step that was queued before it (or is running when it is queued), so a grid due on a step tick
+ * shows the new step and a grid after a teleport shows the spun-up sim, as when both ran on one thread. Everything is
+ * sent from the server thread.
  */
 public final class WeatherGridService {
     private static final Logger LOG = LoggerFactory.getLogger(WeatherGridService.class);
@@ -74,8 +75,6 @@ public final class WeatherGridService {
     private static final int FAR_EVERY = 400;
     /** Grids, pages and the micro-climate (§1.2 {@code td-weather-grid}). */
     private static final ExecutorService WORKER = daemon("td-weather-grid");
-    /** The legacy simulation's steps (§1.2 {@code td-weather-legacy}), apart from the grids. */
-    private static final ExecutorService SIM = daemon("td-weather-legacy");
 
     private static ExecutorService daemon(String name) {
         return Executors.newSingleThreadExecutor(r -> {
@@ -89,14 +88,14 @@ public final class WeatherGridService {
     private WeatherGridService() {
     }
 
-    /** The last step submitted to {@code td-weather-legacy} (done when none). */
+    /** The last step queued on {@code td-weather-legacy} (done when none). */
     private static volatile java.util.concurrent.Future<?> STEP = java.util.concurrent.CompletableFuture.completedFuture(null);
     /** How long a grid job waits for a step at most (a stuck step must not stall the pages forever). */
     private static final long STEP_WAIT_MS = 30_000;
 
-    /** Runs a step of the legacy simulation on {@code td-weather-legacy} (steps stay in order). */
-    static void submit(Runnable job) {
-        STEP = SIM.submit(job);
+    /** {@link LegacyEngine} queued a step of the legacy simulation (server thread): later grid jobs wait for it. */
+    static void stepQueued(java.util.concurrent.Future<?> step) {
+        STEP = step;
     }
 
     /** The step that a job queued now must wait for (server thread, at queueing time). */
@@ -111,7 +110,8 @@ public final class WeatherGridService {
             step.get(STEP_WAIT_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException e) {
+        } catch (java.util.concurrent.ExecutionException | java.util.concurrent.TimeoutException
+                 | java.util.concurrent.CancellationException e) {   // cancelled: the engine stopped
             LOG.debug("Weather grid did not wait for the simulation step: {}", e.toString());
         }
     }

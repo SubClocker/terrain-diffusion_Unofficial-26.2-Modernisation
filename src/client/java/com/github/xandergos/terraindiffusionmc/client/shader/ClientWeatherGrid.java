@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.shader;
 
+import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
 
 import java.util.Random;
@@ -349,7 +350,7 @@ final class ClientWeatherGrid {
         dirty = true;
     }
 
-    /** The anvils of a grid's storms, blown downwind by the wind aloft (the way the weather moves). */
+    /** The anvils of a grid's storms, blown downwind by the wind aloft (the high cloud layer's; the grid's drift until known). */
     private float[] anvils(Grid g) {
         if (g.anvil != null && g.anvilBase == baseMetres && g.anvilTropo == tropoMetres) return g.anvil;
         int n = g.size;
@@ -359,7 +360,9 @@ final class ClientWeatherGrid {
             cover[k] = density(g.cloud[k], g.rain[k], g.thunder[k]);
         }
         float[] out = new float[n * n];
-        CloudFields.anvils(tops, cover, n, g.driftX, g.driftZ, g.cell * g.metresPerBlock, out);
+        float wu = ClientWeather.cloudWind(ClientWeather.CLOUD_HIGH, 0), wv = ClientWeather.cloudWind(ClientWeather.CLOUD_HIGH, 1);
+        boolean known = wu * wu + wv * wv > 1e-4f;   // only the direction is read
+        CloudFields.anvils(tops, cover, n, known ? wu : g.driftX, known ? wv : g.driftZ, g.cell * g.metresPerBlock, out);
         g.anvil = out;
         g.anvilBase = baseMetres;
         g.anvilTropo = tropoMetres;

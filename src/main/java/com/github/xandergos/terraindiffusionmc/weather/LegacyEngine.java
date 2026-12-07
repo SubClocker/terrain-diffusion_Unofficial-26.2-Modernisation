@@ -84,7 +84,7 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
         double dt = Double.isNaN(last) || t <= last ? SIM_EVERY / 20.0 : Math.min(MAX_DT_S, t - last);
         boolean first = !s.ready();
         try {
-            executor().execute(() -> {
+            WeatherGridService.stepQueued(executor().submit(() -> {
                 try {
                     long t0 = System.nanoTime();
                     s.step(players, t, day, dt);
@@ -102,7 +102,7 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
                 } finally {
                     busy.set(false);
                 }
-            });
+            }));   // the grid and page jobs queued after this tick wait for the step (WeatherGridService.awaitStep)
         } catch (java.util.concurrent.RejectedExecutionException e) {
             busy.set(false);
         }
@@ -149,7 +149,9 @@ public final class LegacyEngine implements WeatherRuntime.Engine {
             e = executor;
             executor = null;
         }
-        if (e != null) e.shutdownNow();
+        if (e != null) {   // steps never run are cancelled, so no grid job waits on them
+            for (Runnable r : e.shutdownNow()) if (r instanceof java.util.concurrent.Future<?> f) f.cancel(false);
+        }
         busy.set(false);
         lastStepS = Double.NaN;
         lastTick = Long.MIN_VALUE;
