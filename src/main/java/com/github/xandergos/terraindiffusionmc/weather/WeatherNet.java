@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.weather;
 import com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
@@ -28,6 +29,12 @@ public final class WeatherNet {
         PayloadTypeRegistry.clientboundPlay().register(WeatherPayload2.TYPE, WeatherPayload2.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload5.TYPE, WeatherGridPayload5.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(WeatherNet::tick);
+        // the micro-climate engine (idle unless weather.micro = diagnostic); re-installed at each server start because
+        // WeatherRuntime.resetServer() drops the engines when a server stops
+        WeatherRuntime.setMicroEngine(MicroEngine.INSTANCE);
+        ServerLifecycleEvents.SERVER_STARTED.register(s -> {
+            if (WeatherRuntime.microEngine() == WeatherRuntime.NO_ENGINE) WeatherRuntime.setMicroEngine(MicroEngine.INSTANCE);
+        });
     }
 
     private static void tick(MinecraftServer server) {

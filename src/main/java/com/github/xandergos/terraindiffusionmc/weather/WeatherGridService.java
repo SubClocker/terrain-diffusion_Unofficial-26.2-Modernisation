@@ -585,7 +585,7 @@ public final class WeatherGridService {
                 snow[k] = snowDepth(r, ground, m.snowFactor);
                 shelter[k] = m.shelter;
                 speedUp[k] = m.speedUpDS;
-                water[k] = m.waterKind;
+                water[k] = m.source >= 4 ? MicroTerrain.waterKindAt((int) Math.floor(bx), (int) Math.floor(bz)) : m.waterKind;
                 zg[k] = ground;
             }
         }
@@ -614,7 +614,8 @@ public final class WeatherGridService {
         float[] water = new float[p.size()];
         for (int j = 0; j < p.nz; j++) {
             for (int i = 0; i < p.nx; i++) {
-                water[i + j * p.nx] = micro.waterKind(p.originX + i * TERRAIN_BLOCKS, p.originZ + j * TERRAIN_BLOCKS);
+                water[i + j * p.nx] = micro.source() >= 4 ? MicroTerrain.waterKindAt(p.originX + i * TERRAIN_BLOCKS, p.originZ + j * TERRAIN_BLOCKS)
+                        : micro.waterKind(p.originX + i * TERRAIN_BLOCKS, p.originZ + j * TERRAIN_BLOCKS);
             }
         }
         return p.add(FieldIds.WATER_KIND, FieldIds.ENC_BITS3, 1f, 0f, water);
