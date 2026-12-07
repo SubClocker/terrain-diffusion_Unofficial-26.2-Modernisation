@@ -112,10 +112,17 @@ public final class WeatherModel {
     /** Thresholds of the moisture field for rain fractions 0, 0.005, ..., 1. */
     private final float[] quantiles = new float[201];
 
-    // steering displacement, kept for the last time asked
-    private double dispT = Double.NaN, dispX, dispZ;
-    private long sumEpoch = 0;
-    private double sumX = 0, sumZ = 0;
+    /**
+     * The steering displacement at the start of each epoch 0..n-1 (cumulative, summed in epoch order), replaced whole
+     * when it grows: readers on any thread take the table they see without a lock.
+     */
+    private record Epochs(double[] x, double[] z) {}
+    /** The last displacement asked for (game second, x, z). */
+    private record Last(double t, double x, double z) {}
+    /** Epochs kept in the table at most; beyond, the sum runs on from its end each time. */
+    private static final int EPOCHS_MAX = 1 << 20;
+    private volatile Epochs epochs = new Epochs(new double[]{0}, new double[]{0});
+    private volatile Last last = new Last(Double.NaN, 0, 0);
 
     public WeatherModel(long seed) {
         this.seed = seed;
@@ -177,27 +184,47 @@ public final class WeatherModel {
         return new double[]{sp * Math.cos(ang), sp * Math.sin(ang)};
     }
 
-    /** How far the weather has moved by game second t: the integral of the steering wind. */
-    private synchronized double[] displacement(double t) {
-        if (t == dispT) return new double[]{dispX, dispZ};
+    /** How far the weather has moved by game second t: the integral of the steering wind (lock-free). */
+    private double[] displacement(double t) {
+        Last l = last;
+        if (t == l.t) return new double[]{l.x, l.z};
         long k = (long) Math.floor(t / EPOCH_S);
-        if (k < sumEpoch) {
-            sumEpoch = 0;
-            sumX = sumZ = 0;
-        }
-        while (sumEpoch < k) {   // whole epochs: the mean of their end velocities
-            double[] a = steer(sumEpoch), b = steer(sumEpoch + 1);
-            sumX += EPOCH_S * 0.5 * (a[0] + b[0]);
-            sumZ += EPOCH_S * 0.5 * (a[1] + b[1]);
-            sumEpoch++;
+        double sumX = 0, sumZ = 0;
+        if (k > 0) {
+            Epochs e = epochs;
+            int want = (int) Math.min(k, EPOCHS_MAX);
+            if (want >= e.x.length) e = grow(want);
+            sumX = e.x[want];
+            sumZ = e.z[want];
+            for (long j = want; j < k; j++) {   // past the table: on from its end, in the same order
+                double[] a = steer(j), b = steer(j + 1);
+                sumX += EPOCH_S * 0.5 * (a[0] + b[0]);
+                sumZ += EPOCH_S * 0.5 * (a[1] + b[1]);
+            }
         }
         double dt = t - k * (double) EPOCH_S;
         double[] a = steer(k), b = steer(k + 1);
         double f = dt * dt / (2.0 * EPOCH_S);
-        dispX = sumX + dt * a[0] + f * (b[0] - a[0]);
-        dispZ = sumZ + dt * a[1] + f * (b[1] - a[1]);
-        dispT = t;
-        return new double[]{dispX, dispZ};
+        double x = sumX + dt * a[0] + f * (b[0] - a[0]);
+        double z = sumZ + dt * a[1] + f * (b[1] - a[1]);
+        last = new Last(t, x, z);
+        return new double[]{x, z};
+    }
+
+    /** The epoch table grown to hold epoch {@code want} (copy-on-write; racing growers compute the same sums). */
+    private Epochs grow(int want) {
+        Epochs e = epochs;
+        if (want < e.x.length) return e;
+        int n = (int) Math.min((long) EPOCHS_MAX + 1, Math.max((long) want + 1, 2L * e.x.length));
+        double[] x = Arrays.copyOf(e.x, n), z = Arrays.copyOf(e.z, n);
+        for (int j = e.x.length; j < n; j++) {   // whole epochs: the mean of their end velocities
+            double[] a = steer(j - 1), b = steer(j);
+            x[j] = x[j - 1] + EPOCH_S * 0.5 * (a[0] + b[0]);
+            z[j] = z[j - 1] + EPOCH_S * 0.5 * (a[1] + b[1]);
+        }
+        Epochs grown = new Epochs(x, z);
+        epochs = grown;
+        return grown;
     }
 
     /** Steering velocity at game second t (world m/s). */
