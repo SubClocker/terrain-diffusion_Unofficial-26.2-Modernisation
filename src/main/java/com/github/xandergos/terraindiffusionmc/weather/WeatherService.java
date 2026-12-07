@@ -112,6 +112,7 @@ public final class WeatherService {
         }
         LegacyEngine.INSTANCE.stop();
         weatherClock = null;
+        WorldHooks.reset();
         model = new WeatherModel(seed);
         sim = new WeatherSim(model, GROUND);
         serverThread = Thread.currentThread();
@@ -126,6 +127,7 @@ public final class WeatherService {
         active = false;
         weatherClock = null;
         WeatherClock.detach();
+        WorldHooks.reset();
         model = null;
         sim = null;
         LegacyEngine.INSTANCE.stop();
@@ -265,7 +267,31 @@ public final class WeatherService {
 
     /** Whether it rains (or snows) over block column (x, z). */
     public static boolean rainingAt(Level level, BlockPos pos) {
+        if (level instanceof ServerLevel sl && onServerThread() && physical()) {
+            // §7.6: precipitation of any type above 0.15 mm/h at the column's surface
+            int y = sl.hasChunkAt(pos) ? sl.getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX(), pos.getZ()) : pos.getY();
+            return airLite(sl, pos.getX() + 0.5, y + 0.5, pos.getZ() + 0.5).precipRate() > 0.15f;
+        }
         return at(level, pos.getX() + 0.5, pos.getZ() + 0.5).rain() > 0.15f;
+    }
+
+    /**
+     * The physics' precipitation type at a block (Thermo.NONE/RAIN/SNOW/MIXED/HAIL) for BiomeMixin under
+     * {@code weather.physics=physical} on the server thread; -1 elsewhere (vanilla decides).
+     */
+    public static int precipTypeAt(BlockPos pos) {
+        MinecraftServer srv = SERVER;
+        ServerLevel level = srv == null ? null : srv.overworld();
+        if (level == null || !onServerThread() || !physical() || !level.hasChunkAt(pos)) return -1;
+        Air a = airLite(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5);
+        return a.precipRate() > 0f ? a.precipType() : Thermo.NONE;
+    }
+
+    /** The lite diagnosis at a point, uncached, with the ground's snow and water (WorldHooks, server thread). */
+    static AirOut surface(ServerLevel level, double x, double y, double z) {
+        AirOut o = new AirOut();
+        diagnose(level, x, y, z, null, false, o);
+        return o;
     }
 
     /** Whether a thunderstorm stands over block column (x, z). */
@@ -613,8 +639,13 @@ public final class WeatherService {
     }
 
     /** Whether the physical regional weather drives the world (weather.physics=physical with a physical view installed). */
+    /** Whether the world's hooks follow the physics (§7.6): {@link #physical()}, for the mixins. */
+    public static boolean physicalWorld() {
+        return isActive() && physical();
+    }
+
     static boolean physical() {
-        return WeatherConfig.physics() == WeatherConfig.Physics.PHYSICAL && WeatherRuntime.regional().source() <= 2;
+        return WeatherRuntime.regional().source() <= 2 && WeatherConfig.physics() == WeatherConfig.Physics.PHYSICAL;   // the volatile read first: hot in BiomeMixin
     }
 
     /**
@@ -807,6 +838,7 @@ public final class WeatherService {
         }
         WeatherTime time = WeatherRuntime.time();
         LegacyEngine.INSTANCE.tick(level, time);
+        WorldHooks.tick(level);
         WeatherRuntime.Engine regional = WeatherRuntime.regionalEngine();
         if (regional != LegacyEngine.INSTANCE) regional.tick(level, time);
         WeatherRuntime.microEngine().tick(level, time);
