@@ -29,8 +29,11 @@ public final class ClientWeather {
     private static int recentAt;
     private static long ticks;
     private static final FastNoiseLite STRENGTH = noise(0x6057), VEER = noise(0x7EE2);
-    /** How far the clouds have drifted with the wind (blocks), and last tick's value. */
-    private static double cloudX, cloudZ, oCloudX, oCloudZ;
+    /** The cloud layers' drift (§3.4). */
+    private static final ClientPages.Drift DRIFT = new ClientPages.Drift();
+    /** The latest weather2 values (null before the first), its world geometry, and ticks since it came. */
+    private static volatile WeatherPayload2 latest2;
+    private static int since2 = Integer.MAX_VALUE;
 
     private ClientWeather() {
     }
@@ -78,14 +81,39 @@ public final class ClientWeather {
             java.util.Arrays.fill(RECENT, 0f);
         }
         sinceReport = 0;
+        // without weather2 (an older server) the cloud layers follow a column made from the regional surface wind
+        if (since2 >= STALE_TICKS) {
+            float[] col = ClientPages.Column.blank();
+            float ground = targetElevation - 1.6f;
+            ClientPages.Column.legacy(col, targetU, targetV, ground, targetTemp,
+                    (float) Thermo.dewPoint(targetTemp, Math.max(0.01f, targetHumidity)));
+            DRIFT.target(col, metresPerBlock(), seaLevel());
+        }
     }
 
-    /** Cloud drift per tick (blocks) per m/s of wind: 10 m/s moves the clouds about 1 block a second. */
-    private static final double DRIFT = 0.005;
+    /** The server's weather2 report (client thread). */
+    public static void receive2(WeatherPayload2 p) {
+        latest2 = p;
+        since2 = 0;
+        DRIFT.target(p.v(), p.mpb(), p.seaLevel());
+    }
+
+    /** Metres per block of the world: weather2's, else this side's world scale (single player, or a guess). */
+    public static double metresPerBlock() {
+        WeatherPayload2 p = latest2;
+        return p != null && p.mpb() > 0f ? p.mpb() : WeatherService.metresPerBlock();
+    }
+
+    /** Block y of the sea surface: weather2's, else this side's world. */
+    public static int seaLevel() {
+        WeatherPayload2 p = latest2;
+        return p != null ? p.seaLevel() : com.github.xandergos.terraindiffusionmc.world.HeightConverter.seaLevel();
+    }
 
     /** Called every client tick. */
     public static void tick() {
         if (sinceReport < Integer.MAX_VALUE) sinceReport++;
+        if (since2 < Integer.MAX_VALUE) since2++;
         oRain = rain;
         oThunder = thunder;
         rain = approach(rain, targetRain, 0.01f);
@@ -103,13 +131,8 @@ public final class ClientWeather {
         elevation += (targetElevation - elevation) * 0.05f;
         ticks++;
         gusts();
-        // clouds drift with the wind
-        oCloudX = cloudX;
-        oCloudZ = cloudZ;
-        if (active()) {
-            cloudX += windU * DRIFT;
-            cloudZ += windV * DRIFT;
-        }
+        // the clouds drift with their layers' winds
+        DRIFT.tick(metresPerBlock(), active());
     }
 
     /**
@@ -156,7 +179,9 @@ public final class ClientWeather {
         localU = localV = gustiness = temperature = humidity = elevation = 0f;
         gustU = gustV = oGustU = oGustV = peak = 0f;
         java.util.Arrays.fill(RECENT, 0f);
-        cloudX = cloudZ = oCloudX = oCloudZ = 0;
+        DRIFT.reset();
+        latest2 = null;
+        since2 = Integer.MAX_VALUE;
     }
 
     /** Air temperature where the player stands (degC). */
@@ -234,12 +259,14 @@ public final class ClientWeather {
         return windV;
     }
 
+    /** How far the low clouds have drifted towards +x (blocks): {@code cloudOffset(CLOUD_LOW, partialTick, 0)}. */
     public static double cloudX(float partialTick) {
-        return oCloudX + (cloudX - oCloudX) * partialTick;
+        return cloudOffset(CLOUD_LOW, partialTick, 0);
     }
 
+    /** How far the low clouds have drifted towards +z (blocks): {@code cloudOffset(CLOUD_LOW, partialTick, 1)}. */
     public static double cloudZ(float partialTick) {
-        return oCloudZ + (cloudZ - oCloudZ) * partialTick;
+        return cloudOffset(CLOUD_LOW, partialTick, 1);
     }
 
     // ------------------------------------------------------------------
@@ -292,14 +319,17 @@ public final class ClientWeather {
         return Math.max(peak, hudWind());
     }
 
-    /** Cloud offset of a layer in blocks (axis 0 = x, 1 = z). B0: today's single drift ({@link #cloudX}, {@link #cloudZ}). */
+    /**
+     * How far cloud layer {@code layer} has drifted with its wind, blocks (axis 0 = x, 1 = z), integrated every tick at
+     * V/(20·mpb) blocks per tick: 10 m/s moves a layer 12 km of world per game day at every world scale (§3.4).
+     */
     public static double cloudOffset(int layer, float partialTick, int axis) {
-        return axis == 0 ? cloudX(partialTick) : cloudZ(partialTick);
+        return DRIFT.offset(layer, partialTick, axis);
     }
 
-    /** Wind that moves a cloud layer, m/s (axis 0 = x, 1 = z). B0: today's regional wind, the same for every layer. */
+    /** The wind moving cloud layer {@code layer} now, m/s (axis 0 = x, 1 = z); see {@link ClientPages.Column#layerWind}. */
     public static float cloudWind(int layer, int axis) {
-        return axis == 0 ? windU : windV;
+        return DRIFT.wind(layer, axis);
     }
 
     /** Precipitation type at a point (Air.precipType). B0: the wet-bulb rule at the player (see {@link #legacyDetail}). */

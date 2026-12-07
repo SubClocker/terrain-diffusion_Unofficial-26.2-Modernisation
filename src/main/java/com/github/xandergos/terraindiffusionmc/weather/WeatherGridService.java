@@ -178,9 +178,29 @@ public final class WeatherGridService {
                 waves[k] = unit(s.waves());
             }
         }
-        float[] drift = WeatherService.driftBlocksPerTick(tick);
+        float[] drift = anchoredDrift(x, z, tick);
         return new WeatherGridPayload(page, tick, ox, oz, cell, SIZE, (float) WeatherService.metresPerBlock(), seaLevel,
                 drift[0], drift[1], cloud, rain, thunder, temp, windU, windV, form, mid, high, lens, streets, open, waves);
+    }
+
+    /** Length of the drift token of the legacy grid (blocks per tick): see {@link #anchoredDrift}. */
+    static final float DRIFT_TOKEN = 0.002f;
+
+    /**
+     * The legacy grid's drift (§3.4, §9.4): the fields are anchored in world space and change only by re-formation
+     * between grids, so they no longer slide. Today's readers take the direction of the upper wind from the drift
+     * (cirrus streaks, anvils), so the drift is a token of {@link #DRIFT_TOKEN} blocks per tick along the high cloud
+     * layer's wind: 0.2 block between two near grids, 0.8 between two far ones, i.e. anchored for every purpose.
+     */
+    static float[] anchoredDrift(double bx, double bz, long tick) {
+        double mpb = WeatherService.metresPerBlock();
+        float[] col = WeatherPayload2.blank();
+        WeatherNet.column(bx * mpb, bz * mpb, tick, 0f, Float.NaN, Float.NaN, col);
+        float[] uv = new float[2];
+        ClientPages.Column.layerWind(col, ClientPages.LAYER_HIGH, mpb, HeightConverter.seaLevel(), uv);
+        double len = Math.hypot(uv[0], uv[1]);
+        if (!(len > 0.1)) return new float[]{0f, 0f};
+        return new float[]{(float) (DRIFT_TOKEN * uv[0] / len), (float) (DRIFT_TOKEN * uv[1] / len)};
     }
 
     private static byte unit(float v) {
