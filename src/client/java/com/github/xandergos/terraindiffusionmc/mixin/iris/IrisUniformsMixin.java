@@ -55,6 +55,8 @@ public abstract class IrisUniformsMixin {
                 .uniform4f(f, "uSeaStateBox", WeatherShaderBridge::seaStateBox)
                 .uniform4f(f, "uWaveSets", WeatherShaderBridge::waveSets)
                 .uniform4f(f, "uWaveCtl", WeatherShaderBridge::waveCtl)
-                .uniform2f(f, "uWaveAnchor", WeatherShaderBridge::waveAnchor);
+                .uniform4f(f, "uWaveAnchor", WeatherShaderBridge::waveAnchor)
+                .uniform4f(f, "uWaveNoise", WeatherShaderBridge::waveNoise)
+                .uniform4f(f, "uWaveNoise2", WeatherShaderBridge::waveNoise2);
     }
 }

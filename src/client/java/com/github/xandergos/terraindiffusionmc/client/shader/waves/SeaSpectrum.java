@@ -7,10 +7,12 @@ package com.github.xandergos.terraindiffusionmc.client.shader.waves;
  *
  * <ul>
  *   <li>Dispersion of gravity-capillary waves: {@code ω² = g k + (σ/ρ) k³}.</li>
- *   <li>Fetch- and duration-limited growth of a wind sea: US Army Corps of Engineers, Coastal Engineering Manual
- *       (CEM, EM 1110-2-1100, Part II-2): {@code g Hs/U² = 0.0016 χ^½}, {@code g Tp/U = 0.2857 χ^⅓} with
+ *   <li>Fetch- and duration-limited growth of a wind sea: the JONSWAP-based deep-water forms of the Shore
+ *       Protection Manual (SPM 1984, ch. 3): {@code g Hs/U² = 0.0016 χ^½}, {@code g Tp/U = 0.2857 χ^⅓} with
  *       {@code χ = g F/U²}, capped at full development ({@code 0.2433}, {@code 8.134}); the duration needed to reach
- *       fetch {@code χ}: {@code g t/U = 68.8 χ^⅔}. The server's micro-climate uses the same fetch law.</li>
+ *       fetch {@code χ}: {@code g t/U = 68.8 χ^⅔}. The SPM applies them with its adjusted wind speed U_A; here they
+ *       are applied with U10 (the Coastal Engineering Manual's newer forms are scaled with u* instead). At full
+ *       development they give Pierson & Moskowitz's Hs within 1%. The server's micro-climate uses the same fetch law.</li>
  *   <li>Spectrum: JONSWAP (Hasselmann et al. 1973) with Goda's (1988) normalisation, so its zeroth moment is
  *       {@code Hs²/16} for any peak enhancement γ.</li>
  *   <li>Directional spreading: Mitsuyasu et al. (1975) {@code cos^{2s}(Δθ/2)}.</li>
@@ -48,7 +50,7 @@ public final class SeaSpectrum {
         return k;
     }
 
-    // --- growth (CEM) ---------------------------------------------------------------------------
+    // --- growth (SPM 1984 forms) ---------------------------------------------------------------------------
 
     /** Fully developed Hs (m) for wind speed U10 (m/s). */
     public static double hsFull(double u) {

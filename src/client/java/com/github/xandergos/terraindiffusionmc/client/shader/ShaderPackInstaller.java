@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "8";
+    static final String VERSION = "9";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -131,6 +131,9 @@ public final class ShaderPackInstaller {
      * whose replacement is null is a guard instead: the patch is made only if the anchor is
      * nowhere in the file (a declaration the patch adds itself, which Photon must not have).
      */
+    /** The file of an {@link Edit#absent} guard that checks every shader source of the pack. */
+    private static final String ANY_FILE = "*";
+
     private record Edit(String file, String anchor, String replacement) {
         static Edit absent(String file, String text) {
             return new Edit(file, text, null);
@@ -384,23 +387,26 @@ public final class ShaderPackInstaller {
         // sea state, a non-repeating sum of trochoids (td_photon_waves.glsl, td_photon_water_normal.glsl). One
         // rename covers the near water, the distant (DH, Voxy) water and the caustics; the call sites hand over the
         // exact scene position, the tangent frame, the pixel's footprint and the water's depth, and take back
-        // roughness and foam. Guarded: the camera's unshifted position is declared by the glue (Photon must not).
+        // roughness and foam. The pixel's footprint is taken before Photon's water branch (derivatives need uniform
+        // control flow); the shadow pass's caustics see the waves in any weather (Photon hands its water normal
+        // 1 - rainStrength as sky light, which the glue would read as shelter). Guarded: the camera's unshifted
+        // position is declared by the glue, and no file of the pack may declare it.
         String wn = "shaders/include/surface/water_normal.glsl", gt = "shaders/program/gbuffers_all_translucent.fsh";
         String dw = "shaders/include/misc/distant_water.glsl", sh = "shaders/program/shadow.fsh";
         patches.add(new Patch("wind waves on the sea and lakes", List.of(
                 Edit.absent(wn, "td_photon_get_water_normal"),
-                Edit.absent("shaders/include/global.glsl", "cameraPositionInt"),
-                Edit.absent(gt, "cameraPositionInt"),
-                Edit.absent(sh, "cameraPositionInt"),
-                Edit.absent("shaders/program/c1_blend_layers.fsh", "cameraPositionInt"),
+                Edit.absent(ANY_FILE, "cameraPositionInt"),
+                Edit.absent(ANY_FILE, "cameraPositionFract"),
+                new Edit(gt, "    bool is_water = material_mask == MATERIAL_WATER;\n",
+                        "    float td_wave_fp = max(length(dFdx(position_scene)), length(dFdy(position_scene))); " + tag
+                                + "    bool is_water = material_mask == MATERIAL_WATER;\n"),
                 new Edit(wn, "vec3 get_water_normal(\n", "vec3 td_photon_get_water_normal(\n"),
                 new Edit(wn, "vec2 get_water_parallax_coord(\n", "vec2 td_photon_get_water_parallax_coord(\n"),
                 new Edit(wn, "#endif // INCLUDE_MISC_WATER_NORMAL\n",
                         tag + "#include \"/include/td/td_photon_water_normal.glsl\"\n\n#endif // INCLUDE_MISC_WATER_NORMAL\n"),
                 new Edit(gt, "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n",
                         "            " + tag
-                                + "            td_wave_context(position_scene, tbn_fixed,\n"
-                                + "                max(length(dFdx(position_scene)), length(dFdy(position_scene))),\n"
+                                + "            td_wave_context(position_scene, tbn_fixed, td_wave_fp,\n"
                                 + "                isEyeInWater == 1 ? -1.0 : layer_dist * abs(direction_world.y), light_levels.y);\n"
                                 + "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n"),
                 new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
@@ -417,7 +423,7 @@ public final class ShaderPackInstaller {
                         "get_specular_highlight(td_wave_water_material(false), NoL, NoV, NoH, LoV, LoH)"),
                 new Edit(sh, "    vec2 coord = -world_pos.xz;\n",
                         "    td_wave_context(scene_pos, tbn, max(length(dFdx(scene_pos)), length(dFdy(scene_pos))), -1.0,\n"
-                                + "        1.0 - rainStrength); " + tag + "    vec2 coord = -world_pos.xz;\n"))));
+                                + "        1.0); " + tag + "    vec2 coord = -world_pos.xz;\n"))));
         // The water's surface heaves with the longest of those waves (td_photon_heave.glsl) instead of Photon's one
         // sine, which ran along x and the vertical (world_pos.xy) rather than x and z: fixed for Photon's own too.
         String disp = "shaders/include/vertex/displacement.glsl";
@@ -465,6 +471,21 @@ public final class ShaderPackInstaller {
             Map<String, String> changed = new LinkedHashMap<>();
             boolean ok = true;
             for (Edit e : patch.edits()) {
+                if (ANY_FILE.equals(e.file())) {
+                    // a guard over every shader source (as patched so far)
+                    for (Map.Entry<String, byte[]> f : files.entrySet()) {
+                        String fn = f.getKey();
+                        if (!fn.startsWith("shaders/") || !(fn.endsWith(".glsl") || fn.endsWith(".fsh") || fn.endsWith(".vsh")
+                                || fn.endsWith(".gsh") || fn.endsWith(".csh") || fn.endsWith(".tcs") || fn.endsWith(".tes"))) continue;
+                        String t = changed.containsKey(fn) ? changed.get(fn) : text(f.getValue());
+                        if (t != null && t.contains(e.anchor())) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                    if (!ok) break;
+                    continue;
+                }
                 String text = changed.containsKey(e.file()) ? changed.get(e.file()) : text(files.get(e.file()));
                 if (text == null) {
                     ok = false;

@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.shader;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaSpectrum;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStateMemory;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.WaveField;
 import com.github.xandergos.terraindiffusionmc.client.storm.LightningClient;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -78,9 +80,10 @@ import java.nio.FloatBuffer;
  *   <tr><td>sampler2D uWaveTex</td><td>RGBA32F, 128 x 2: the wind waves' components and their phases now, see {@link WaveField}</td></tr>
  *   <tr><td>sampler2D uSeaStateTex</td><td>RGBA32F, the AIR page's cells, three blocks high: the sea state (wind sea, swell, water), see {@link SeaStateMemory}</td></tr>
  *   <tr><td>vec4 uSeaStateBox</td><td>uSeaStateTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
- *   <tr><td>vec4 uWaveSets</td><td>x sea components in uWaveTex, y ripple components after them, z most components a pixel sums, w 1 while the weather's waves are on</td></tr>
+ *   <tr><td>vec4 uWaveSets</td><td>x sea components in uWaveTex, y ripple components after them, z most sea components a pixel sums (1.5 x the quality's count: during a cross-fade the shortest are left out), w 1 while the weather's waves are on</td></tr>
  *   <tr><td>vec4 uWaveCtl</td><td>x foam 0/1, y gust contrast (gust excess over the mean wind, 0..1), z heave 0/1, w unused</td></tr>
- *   <tr><td>vec2 uWaveAnchor</td><td>the integer block position the waves' phases are relative to (near the camera)</td></tr>
+ *   <tr><td>vec4 uWaveAnchor</td><td>the integer block position A the waves' phases are relative to (near the camera), exact at any distance: A = zw * 4096 + xy (xy in 0..4095)</td></tr>
+ *   <tr><td>vec4 uWaveNoise</td><td>offsets of the foam's lattice noises, so they are exact far from the origin: x, y ((A - drift) / 2.5 m) and z, w ((A - drift) / 0.8 m) modulo 65536 cells, drift the whitecaps' travel with the crests; uWaveNoise2 x, y the cat's-paws' ((A - air drift) / 220 m) modulo 65536, z, w unused</td></tr>
  *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1</td></tr>
  * </table>
  */
@@ -114,6 +117,8 @@ public final class WeatherShaderBridge {
     /** The same air movement wrapping only every 2^20 blocks (uAirDriftXZ), this tick and last. */
     private static double airX, airZ, oAirX, oAirZ;
     private static final double AIR_WRAP = 1 << 20;
+    /** How many times airX, airZ wrapped (so the waves' cat's-paws can follow the air without a jump). */
+    private static double airWrapsX, airWrapsZ;
     /** The ground fog's texture, the AIR page it was made from, and its box (blocks). */
     private static int groundFogTexture;
     private static Object groundFogPage;
@@ -161,6 +166,8 @@ public final class WeatherShaderBridge {
         SEA.clear();
         WAVES.reset();
         seaPage = null;
+        seaFrom = seaTo = seaShown = null;
+        wavesFailed = false;
         WeatherMapLayers.clear();
         sentRadius = 0;
         groundMetres = Float.NaN;
@@ -365,6 +372,8 @@ public final class WeatherShaderBridge {
         double ax = Math.floor(airX / AIR_WRAP) * AIR_WRAP, az = Math.floor(airZ / AIR_WRAP) * AIR_WRAP;
         airX -= ax;
         oAirX -= ax;
+        airWrapsX += ax / AIR_WRAP;
+        airWrapsZ += az / AIR_WRAP;
         airZ -= az;
         oAirZ -= az;
         windX -= wx;
@@ -923,17 +932,35 @@ public final class WeatherShaderBridge {
     private static int seaTexture, waveTexture;
     private static Object seaPage;
     private static final float[] SEA_BOX = new float[4];
-    private static double waveTime = Double.NaN, wavePeakM = 0, waveDir = 0;
-    private static boolean wavesReady;
+    /** The sea state shown: blended from {@code seaFrom} to {@code seaTo} over {@link #SEA_BLEND_S} after each page. */
+    private static float[] seaFrom, seaTo, seaShown;
+    private static int seaNx, seaNz, seaCx0, seaCz0, seaCellBlocks, seaTexW, seaTexH;
+    private static long seaBlendStart, seaLastUpload;
+    private static final double SEA_BLEND_S = 5.0;
+    private static double waveTime = Double.NaN, wavePeakM = 0, waveDir = 0, waveLocalM = Double.NaN, waveDir2 = Double.NaN;
+    private static double waveCpBlocks = 0, waveDirWs = 0;
+    /** The waves' own clock (s): real time, stopped while the game is paused; never the server's game time. */
+    private static double waveClock;
+    private static long waveNanos;
+    /** How far the whitecaps' lace has travelled with the crests (blocks, x and z). */
+    private static double laceX, laceZ;
+    private static boolean wavesReady, wavesFailed;
 
     /** Whether the weather's waves are drawn: the setting, a pack, the weather. */
     private static boolean wavesWanted() {
-        return wanted && ClientWeather.active() && ClientSettings.oceanWaves() != ClientSettings.OceanWaves.OFF;
+        return wanted && !wavesFailed && ClientWeather.active() && ClientSettings.oceanWaves() != ClientSettings.OceanWaves.OFF;
+    }
+
+    private static void waveFailure(String what, Throwable t) {
+        wavesFailed = true;
+        wavesReady = false;
+        LOG.warn("Could not make the {} for shader packs; the weather's waves are off for this session", what, t);
     }
 
     /**
      * The sea state's texture (uSeaStateTex): the AIR page's cells stepped through {@link SeaStateMemory} each time a
-     * page arrives (every 5 s); a 1x1 calm texel without one.
+     * page arrives (every 5 s), blended from the state shown to the new one over 5 s (uploaded at most 10 times a
+     * second) so wave heights and directions never step; a 1x1 calm texel without one.
      */
     public static int seaStateTextureId() {
         if (failed) return 0;
@@ -941,40 +968,114 @@ public final class WeatherShaderBridge {
             boolean fresh = seaTexture == 0;
             if (fresh) seaTexture = GL11.glGenTextures();
             var page = wavesWanted() ? ClientWeather.pages().air() : null;
+            long now = System.nanoTime();
             if (fresh || page != seaPage) {
                 seaPage = page;
                 short U = com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.U10;
                 float[] u = page == null ? null : page.get(U);
                 float[] v = page == null ? null : page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.V10);
                 if (u == null || v == null) {
-                    uploadTo(seaTexture, new float[4], 1, 1, true);
+                    seaFrom = seaTo = seaShown = null;
+                    uploadSea(new float[4], 1, 1);
                     java.util.Arrays.fill(SEA_BOX, 0f);
+                    waveFallback();
                 } else {
                     float[] texels = SEA.step(page.gameTime, page.originX, page.originZ, page.cellBlocks, page.nx, page.nz, u, v,
                             page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_HS),
                             page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_TP),
                             page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_KIND),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.ZG));
-                    uploadTo(seaTexture, texels, page.nx, page.nz * 3, true);
+                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.ZG),
+                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_DEPTH));
+                    int cx0 = Math.floorDiv(page.originX, page.cellBlocks), cz0 = Math.floorDiv(page.originZ, page.cellBlocks);
+                    seaFrom = seaShown == null || seaCellBlocks != page.cellBlocks ? texels.clone()
+                            : regrid(seaShown, seaNx, seaNz, seaCx0, seaCz0, texels, page.nx, page.nz, cx0, cz0);
+                    seaTo = texels;
+                    seaNx = page.nx;
+                    seaNz = page.nz;
+                    seaCx0 = cx0;
+                    seaCz0 = cz0;
+                    seaCellBlocks = page.cellBlocks;
+                    seaBlendStart = now;
+                    seaShown = seaFrom.clone();
+                    uploadSea(seaShown, page.nx, page.nz * 3);
+                    seaLastUpload = now;
                     SEA_BOX[0] = page.originX;
                     SEA_BOX[1] = page.originZ;
                     SEA_BOX[2] = page.nx * (float) page.cellBlocks;
                     SEA_BOX[3] = page.nz * (float) page.cellBlocks;
                     wavePeakM = SEA.longestPeakM();
-                    Entity eye = eye();
-                    double[] here = eye == null ? null : SEA.at(eye.getX(), eye.getZ(), page.cellBlocks);
+                    Vec3 eye = waveCamera();
+                    double[] here = eye == null ? null : SEA.at(eye.x, eye.z, page.cellBlocks);
                     if (here != null) {
-                        // the waves' reference direction: the higher of wind sea and swell where the player is
-                        waveDir = here[3] > here[0] ? here[5] : here[0] > 0.02 ? here[2]
+                        // the waves' reference direction: the higher of wind sea and swell where the player is; a
+                        // second direction when both are there; the local peak (a lake, a young sea)
+                        boolean ws = here[0] > 0.02, sw = here[3] > 0.02;
+                        waveDir = sw && here[3] > here[0] ? here[5] : ws ? here[2]
                                 : Math.atan2(ClientWeather.openWindV(), ClientWeather.openWindU());
+                        waveDir2 = ws && sw ? (here[3] > here[0] ? here[2] : here[5]) : Double.NaN;
+                        double tp = ws ? here[1] : sw ? here[4] : 0;
+                        waveLocalM = tp > 0 ? SeaSpectrum.G * tp * tp / (2 * Math.PI) : Double.NaN;
+                        waveDirWs = ws ? here[2] : waveDir;
+                        waveCpBlocks = ws ? SeaSpectrum.G * here[1] / (2 * Math.PI) / metresPerBlock() : 0;
+                    } else {
+                        waveLocalM = waveDir2 = Double.NaN;
+                        waveCpBlocks = 0;
                     }
+                    if (wavePeakM <= 0) waveFallback();
+                }
+            } else if (seaTo != null && seaShown != null && now - seaLastUpload > 100_000_000L) {
+                double f = (now - seaBlendStart) / 1e9 / SEA_BLEND_S;
+                if (f < 1.0 + 0.2) {
+                    float w = (float) Math.min(1.0, f);
+                    for (int i = 0; i < seaShown.length; i++) seaShown[i] = seaFrom[i] + (seaTo[i] - seaFrom[i]) * w;
+                    uploadSea(seaShown, seaNx, seaNz * 3);
+                    seaLastUpload = now;
                 }
             }
         } catch (Throwable t) {
-            failed = true;
-            LOG.warn("Could not make the sea state texture for shader packs", t);
+            waveFailure("sea state texture", t);
         }
         return seaTexture;
+    }
+
+    private static void uploadSea(float[] texels, int w, int h) {
+        boolean fresh = w != seaTexW || h != seaTexH;
+        uploadTo(seaTexture, texels, w, h, fresh);
+        seaTexW = w;
+        seaTexH = h;
+    }
+
+    /**
+     * The state shown before a page, moved onto the new page's cells (by cell index; new cells start at the new
+     * state). The kind of water and the depth are the new page's.
+     */
+    static float[] regrid(float[] old, int onx, int onz, int ocx0, int ocz0, float[] neu, int nx, int nz, int cx0, int cz0) {
+        float[] out = neu.clone();
+        int n = nx * nz, on = onx * onz;
+        for (int j = 0; j < nz; j++) {
+            for (int i = 0; i < nx; i++) {
+                int oi = cx0 + i - ocx0, oj = cz0 + j - ocz0;
+                if (oi < 0 || oj < 0 || oi >= onx || oj >= onz) continue;
+                int k = i + j * nx, ok = oi + oj * onx;
+                for (int b = 0; b < 3; b++) {
+                    for (int c = 0; c < 4; c++) {
+                        if (b == 2 && c >= 2) continue;
+                        out[(b * n + k) * 4 + c] = old[(b * on + ok) * 4 + c];
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Without a sea state: the reference sea is the open wind's over a 200 km fetch (what the shader draws then). */
+    private static void waveFallback() {
+        double u = ClientWeather.active() ? ClientWeather.openWindSpeed() : 0;
+        double[] fl = SeaSpectrum.fetchLimited(Math.max(u, 1), 200_000);
+        wavePeakM = SeaSpectrum.G * fl[1] * fl[1] / (2 * Math.PI);
+        waveDir = waveDirWs = Math.atan2(ClientWeather.openWindV(), ClientWeather.openWindU());
+        waveLocalM = waveDir2 = Double.NaN;
+        waveCpBlocks = u >= 1 ? SeaSpectrum.G * fl[1] / (2 * Math.PI) / metresPerBlock() : 0;
     }
 
     /** The waves' texture (uWaveTex), with their phases for this frame. */
@@ -983,32 +1084,52 @@ public final class WeatherShaderBridge {
         try {
             boolean fresh = waveTexture == 0;
             if (fresh) waveTexture = GL11.glGenTextures();
-            double t = time() / 20.0;
+            // the clock steps once a frame (the calls of one frame are less than 3 ms apart)
+            long now = System.nanoTime();
+            if (waveNanos == 0L) waveNanos = now;
+            if (now - waveNanos > 3_000_000L) {
+                double dt = Math.min((now - waveNanos) / 1e9, 0.25);
+                if (!Minecraft.getInstance().isPaused()) {
+                    waveClock += dt;
+                    laceX += 0.8 * waveCpBlocks * Math.cos(waveDirWs) * dt;   // breaking crests travel at about 0.8 c
+                    laceZ += 0.8 * waveCpBlocks * Math.sin(waveDirWs) * dt;
+                }
+                waveNanos = now;
+            }
+            double t = waveClock;
             if (fresh || t != waveTime) {
                 waveTime = t;
                 ClientSettings.OceanWaves q = ClientSettings.oceanWaves();
-                Entity eye = eye();
+                Vec3 eye = waveCamera();
                 if (!wavesWanted() || eye == null) {
                     wavesReady = false;
                     if (fresh) uploadTo(waveTexture, new float[WaveField.WIDTH * 2 * 4], WaveField.WIDTH, 2, true);
                 } else {
+                    if (seaPage == null || wavePeakM <= 0) waveFallback();
                     WAVES.setCounts(q.sea, q.ripples);
-                    WAVES.update(t, waveDir, wavePeakM);
-                    float[] texels = WAVES.texels(t, eye.getX(), eye.getZ(), metresPerBlock());
+                    WAVES.update(t, waveDir, wavePeakM, waveLocalM, waveDir2);
+                    float[] texels = WAVES.texels(t, eye.x, eye.z, metresPerBlock());
                     uploadTo(waveTexture, texels, WaveField.WIDTH, 2, fresh || !wavesReady);
                     wavesReady = true;
                 }
             }
         } catch (Throwable t) {
-            failed = true;
-            LOG.warn("Could not make the wave texture for shader packs", t);
+            waveFailure("wave texture", t);
         }
         return waveTexture;
     }
 
-    private static Entity eye() {
+    /** The render camera's position (freecam, replay), else the camera entity's eye. */
+    private static Vec3 waveCamera() {
         Minecraft mc = Minecraft.getInstance();
-        return mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
+        try {
+            Vec3 p = mc.gameRenderer.mainCamera().position();
+            if (p != null) return p;
+        } catch (Throwable ignored) {
+            // before the first frame
+        }
+        Entity e = mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
+        return e == null ? null : e.getEyePosition();
     }
 
     public static Vector4f seaStateBox() {
@@ -1019,7 +1140,8 @@ public final class WeatherShaderBridge {
     public static Vector4f waveSets() {
         waveTextureId();
         if (!wavesReady || !wavesWanted()) return new Vector4f();
-        return new Vector4f(WAVES.seaUsed(), WAVES.rippleUsed(), WaveField.WIDTH, 1f);
+        ClientSettings.OceanWaves q = ClientSettings.oceanWaves();
+        return new Vector4f(WAVES.seaUsed(), WAVES.rippleUsed(), q.sea + q.sea / 2, 1f);
     }
 
     public static Vector4f waveCtl() {
@@ -1028,10 +1150,40 @@ public final class WeatherShaderBridge {
         return new Vector4f(ClientSettings.waveFoam() ? 1f : 0f, gust, 1f, 0f);
     }
 
-    public static Vector2f waveAnchor() {
+    /** The anchor, exact at any distance: xy = A mod 4096, zw = floor(A / 4096). */
+    public static Vector4f waveAnchor() {
         waveTextureId();
         double x = WAVES.anchorX(), z = WAVES.anchorZ();
-        return Double.isNaN(x) ? new Vector2f() : new Vector2f((float) x, (float) z);
+        if (Double.isNaN(x)) return new Vector4f();
+        double hx = Math.floor(x / 4096), hz = Math.floor(z / 4096);
+        return new Vector4f((float) (x - hx * 4096), (float) (z - hz * 4096), (float) hx, (float) hz);
+    }
+
+    /** The foam lace's lattice offsets (see the table above). */
+    public static Vector4f waveNoise() {
+        waveTextureId();
+        double x = WAVES.anchorX(), z = WAVES.anchorZ();
+        if (Double.isNaN(x)) return new Vector4f();
+        double mpb = metresPerBlock();
+        return new Vector4f(lattice(x - laceX, mpb / 2.5), lattice(z - laceZ, mpb / 2.5),
+                lattice(x - laceX, mpb / 0.8), lattice(z - laceZ, mpb / 0.8));
+    }
+
+    /** The cat's-paws' lattice offset (see the table above). */
+    public static Vector4f waveNoise2() {
+        waveTextureId();
+        double x = WAVES.anchorX(), z = WAVES.anchorZ();
+        if (Double.isNaN(x)) return new Vector4f();
+        float pt = partialTick();
+        double ax = oAirX + (airX - oAirX) * pt + airWrapsX * AIR_WRAP, az = oAirZ + (airZ - oAirZ) * pt + airWrapsZ * AIR_WRAP;
+        double s = metresPerBlock() / 220.0;
+        return new Vector4f(lattice(x - ax, s), lattice(z - az, s), 0f, 0f);
+    }
+
+    /** (blocks x cells per block) modulo the noise's 65536-cell period. */
+    private static float lattice(double blocks, double cellsPerBlock) {
+        double c = blocks * cellsPerBlock;
+        return (float) (c - 65536.0 * Math.floor(c / 65536.0));
     }
 
     public static float windPhase() {

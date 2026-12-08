@@ -7,13 +7,15 @@
     nothing repeats however far one looks. Each wave keeps its wavelength and the frequency the dispersion of
     gravity-capillary waves gives it (w^2 = g k + (sigma/rho) k^3, in real seconds); the mod keeps its phase
     in double precision against an integer anchor near the camera, so the waves never jump: not when the
-    wind changes, not after an hour, not thousands of kilometres out.
+    wind changes, not after an hour, not thousands of kilometres out. Wave time is the client's own clock
+    (real seconds, stopped while paused), not the server's game time.
     How high each wave is comes from the sea state where it is (uSeaStateTex, one texel per 64 blocks at
-    scale 8, remembered by the mod from page to page):
-      - the wind sea: Hs and Tp grown by the wind over its fetch and duration (CEM), a JONSWAP spectrum with
+    scale 8, remembered by the mod from page to page and blended between pages):
+      - the wind sea: Hs and Tp grown by the wind over its fetch and duration (SPM 1984), a JONSWAP spectrum with
         Goda's normalisation (its Hs is exact here: the sum is renormalised per pixel) and Mitsuyasu's
         directional spreading around the wind;
       - swell: what is left of earlier wind seas after the wind dropped or turned;
+      - any water in wind (a river, a pond, a cove) has at least the sea of a 200 m fetch;
       - short waves and ripples: an equilibrium range (Toba) driven by the friction velocity of the wind now,
         gusts included, so ripples and cat's-paws follow the gusts within seconds; none below 1-2 m/s
         (glassy water, Kahma & Donelan 1988).
@@ -26,10 +28,12 @@
     Without the regional weather, outside the overworld, on flowing water or with the setting off, Photon's
     own waves are drawn.
 
+    The water depth is the cell's mean depth over its water (sent by the server), and the pixel's own depth
+    to the bed behind it where that is not far shallower (depthtex1 also holds swimmers, mobs and kelp).
     Known limits: wavelengths do not shorten and waves do not turn (refract) over shallow water (depth acts on
     their height only); swell from distant storms is not modelled; heave of the water surface is limited to
-    0.4 blocks, larger waves are carried by the normals and parallax; seas whose direction is far from the
-    sea at the player are drawn with fewer waves.
+    0.11 blocks up (so the water's edge stays below the shore block's top) and 0.4 down, larger waves are carried
+    by the normals and parallax; seas whose direction is far from the sea at the player are drawn with fewer waves.
 */
 #if !defined TD_PHOTON_WAVES_INCLUDED
 #define TD_PHOTON_WAVES_INCLUDED
@@ -39,9 +43,14 @@ uniform sampler2D uSeaStateTex;  // the AIR page's cells, 3 blocks high: (Hs, Tp
 uniform vec4 uSeaStateBox;       // its NW corner (xy, blocks) and size (zw, blocks); 0 = none
 uniform vec4 uWaveSets;          // x sea components, y ripple components, z max components per pixel, w 1 = on
 uniform vec4 uWaveCtl;           // x foam 0/1, y gust contrast 0..1, z heave 0/1, w unused
-uniform vec2 uWaveAnchor;        // integer block position the phases are relative to
+uniform vec4 uWaveAnchor;        // integer block position A the phases are relative to: A = zw * 4096 + xy
+uniform vec4 uWaveNoise;         // foam lace lattice offsets (2.5 m: xy, 0.8 m: zw) modulo 65536 cells
+uniform vec4 uWaveNoise2;        // cat's-paw lattice offset (220 m: xy) modulo 65536 cells
+#if !defined TD_CAMERA_INT_DECLARED
+#define TD_CAMERA_INT_DECLARED
 uniform ivec3 cameraPositionInt; // the camera, unshifted (Iris shifts cameraPosition far from the origin)
 uniform vec3 cameraPositionFract;
+#endif
 
 const float TD_WG = 9.81;
 const float TD_TOBA = 0.06;      // equilibrium-range constant (Toba 1973 form S = a g u* w^-4; 0.02-0.11 in the literature)
@@ -78,7 +87,8 @@ bool td_waves_on() {
 
 // Position relative to the phase anchor (exact integer part), and in world blocks.
 vec2 td_wave_p(vec2 scene_xz) {
-    return vec2(cameraPositionInt.xz - ivec2(uWaveAnchor)) + (cameraPositionFract.xz + scene_xz);
+    ivec2 a = ivec2(uWaveAnchor.zw) * 4096 + ivec2(uWaveAnchor.xy);
+    return vec2(cameraPositionInt.xz - a) + (cameraPositionFract.xz + scene_xz);
 }
 vec2 td_wave_world(vec2 scene_xz) {
     return vec2(cameraPositionInt.xz) + (cameraPositionFract.xz + scene_xz);
@@ -91,6 +101,17 @@ float td_wave_hash(ivec2 p, uint salt) {
     h = (h ^ (h >> 12u)) * 0x297a2d39u;
     h ^= h >> 15u;
     return float(h & 0xffffffu) * (1.0 / 16777215.0);
+}
+
+// Value noise on a lattice of period 65536 cells, 0..1: fed anchor-relative coordinates plus an offset the mod
+// computes in double precision (uWaveNoise), so it is as sharp at 400 km as at the origin.
+float td_wave_vnoise_p(vec2 q, uint salt) {
+    vec2 i = floor(q), f = q - i;
+    ivec2 c = ivec2(i) & ivec2(65535), c1 = (c + ivec2(1)) & ivec2(65535);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = td_wave_hash(c, salt), b = td_wave_hash(ivec2(c1.x, c.y), salt);
+    float d = td_wave_hash(ivec2(c.x, c1.y), salt), e = td_wave_hash(c1, salt);
+    return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
 }
 
 // Value noise on an integer lattice (no period), 0..1.
@@ -127,8 +148,9 @@ TdSea td_wave_sea(vec2 world_xz, float surface_y) {
     float u = length(w);
     vec2 dw = u > 0.01 ? w / u : vec2(1.0, 0.0);
     bool at_sea_level = abs(surface_y - uSeaLevelY) < 1.5;
-    float hs, tp;
+    float hs, tp, hs_min, tp_min;
     td_wave_cem(u, at_sea_level ? 2e5 : 5e3, hs, tp);
+    td_wave_cem(u, 200.0, hs_min, tp_min);
     s.hs_ws = hs; s.tp_ws = tp; s.hs_sw = 0.0; s.tp_sw = 0.0;
     s.dir_ws = dw; s.dir_sw = dw; s.u10 = w; s.depth = 0.0;
     if (uSeaStateBox.z > 0.0) {
@@ -136,13 +158,18 @@ TdSea td_wave_sea(vec2 world_xz, float surface_y) {
         vec2 e = min(uv, 1.0 - uv);
         float inside = td_lstep(0.0, 0.125, min(e.x, e.y));
         if (inside > 0.0) {
-            vec2 h = 0.5 / vec2(textureSize(uSeaStateTex, 0)) * vec2(1.0, 3.0);
+            ivec2 size = textureSize(uSeaStateTex, 0);
+            size.y /= 3;
+            vec2 h = 0.5 / vec2(size);
             vec2 q = clamp(uv, h, 1.0 - h);
             vec4 a = textureLod(uSeaStateTex, vec2(q.x, q.y / 3.0), 0.0);
             vec4 b = textureLod(uSeaStateTex, vec2(q.x, (q.y + 1.0) / 3.0), 0.0);
             vec4 c = textureLod(uSeaStateTex, vec2(q.x, (q.y + 2.0) / 3.0), 0.0);
-            // a sea cell's waves are for the sea: a pond above sea level in it gets the sea of its own short fetch
-            bool pond = c.z > 0.75 && !at_sea_level;
+            // the kind of water of the cell itself (not filtered): above sea level, only a lake has the cell's
+            // waves; a pond or a river reach there gets the sea of its own short fetch
+            ivec2 cell = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
+            float kind = texelFetch(uSeaStateTex, ivec2(cell.x, cell.y + 2 * size.y), 0).z;
+            bool pond = !at_sea_level && abs(kind - 0.5) > 0.2;
             float keep = pond ? 0.0 : 1.0;
             float hs_pond, tp_pond;
             td_wave_cem(length(a.zw), 200.0, hs_pond, tp_pond);
@@ -154,8 +181,14 @@ TdSea td_wave_sea(vec2 world_xz, float surface_y) {
             vec2 d1 = mix(dw, b.zw, inside), d2 = c.xy;
             s.dir_ws = dot(d1, d1) > 1e-6 ? normalize(d1) : dw;
             s.dir_sw = dot(d2, d2) > 1e-6 ? normalize(d2) : s.dir_ws;
-            s.depth = c.w * inside;
+            s.depth = c.w;
         }
+    }
+    // whatever the cell says (a river, a pond, a cove the 64-block cell does not see), water in wind has at least
+    // the sea of a short fetch
+    if (s.hs_ws < hs_min) {
+        s.hs_ws = hs_min;
+        s.tp_ws = tp_min;
     }
     return s;
 }
@@ -212,6 +245,7 @@ struct TdWaveState {
     vec2 wind_dir;
     float qb;                                    // fraction of breaking waves (surf)
     float hs_total;                              // Hs after shoaling and breaking (m)
+    bool calm;                                   // no waves at all (glassy water): nothing to sum
 };
 
 int td_wave_sea_count() { return int(min(uWaveSets.x, uWaveSets.z)); }
@@ -220,9 +254,8 @@ int td_wave_ripple_count() { return int(uWaveSets.y); }
 vec4 td_wave_k(int i) { return texelFetch(uWaveTex, ivec2(i, 0), 0); }
 vec4 td_wave_m(int i) { return texelFetch(uWaveTex, ivec2(i, 1), 0); }
 
-// Energy of sea component i (m^2), both seas, before the renormalisation (wind sea in x, swell in y).
-vec2 td_wave_energy(TdWaveState st, vec4 k, vec4 m) {
-    vec2 d = normalize(k.xy);
+// Energy of sea component i (m^2) going along d, both seas, before the renormalisation (wind sea in x, swell in y).
+vec2 td_wave_energy(TdWaveState st, vec4 k, vec2 d, vec4 m) {
     vec2 e = vec2(0.0);
     float wgt = m.x * m.z * m.z;
     if (st.sea.hs_ws > 0.0) e.x = td_wave_density(k.w, d, st.wp_ws, st.sea.hs_ws, st.gl_ws, st.beta_ws, st.sea.dir_ws, st.smax, 0.0) * wgt;
@@ -231,12 +264,20 @@ vec2 td_wave_energy(TdWaveState st, vec4 k, vec4 m) {
     return e;
 }
 
-TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, float skylight) {
+/*
+    The sea at one pixel. footprint: the pixel's size on the water (blocks); full: also the share of the short waves
+    drawn (Cox & Munk's cap, over the components the pixel draws), else a typical share (heave, which uses only
+    waves of 4 blocks and more).
+*/
+TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight, float footprint, bool full) {
     TdWaveState st;
-    vec2 world_xz = td_wave_world(scene_xz);
-    st.sea = td_wave_sea(world_xz, surface_y);
+    st.sea = sea;
     float mpb = td_mpb();
-    st.depth_m = depth_blocks >= 0.0 ? depth_blocks * mpb : (st.sea.depth > 0.0 ? st.sea.depth : -1.0);
+    // the water's depth: the pixel's own (to the bed behind it), but not much shallower than the cell's mean over its
+    // water: depthtex1 also holds swimmers, fish, boats, kelp and seagrass, which are no shoal
+    float cell = st.sea.depth;
+    float pix = depth_blocks >= 0.0 ? depth_blocks * mpb : -1.0;
+    st.depth_m = pix >= 0.0 ? (cell > 0.0 ? max(pix, 0.5 * cell) : pix) : (cell > 0.0 ? cell : -1.0);
 
     float u = length(st.sea.u10);
     st.wind_dir = u > 0.01 ? st.sea.u10 / u : st.sea.dir_ws;
@@ -250,53 +291,75 @@ TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, 
 
     // gusts: cat's-paws, patches of stronger wind (100-300 m) drifting with the air
     float gust = clamp(uWaveCtl.y, 0.0, 1.0);
-    vec2 gq = (world_xz - uAirDriftXZ) * (mpb / 220.0);
-    float cats_paw = 0.65 * td_wave_vnoise(gq, 11u) + 0.35 * td_wave_vnoise(gq * 2.3 + 17.0, 12u);
+    vec2 gq = td_wave_p(scene_xz) * (mpb / 220.0) + uWaveNoise2.xy;
+    float cats_paw = 0.65 * td_wave_vnoise_p(gq, 11u) + 0.35 * td_wave_vnoise_p(gq * 2.0 + 17.0, 12u);
     float u_eff = u * max(0.0, 1.0 + 1.6 * gust * (cats_paw - 0.5));
     float cd = u_eff < 11.0 ? 1.2e-3 : (0.49 + 0.065 * u_eff) * 1e-3;
     st.ustar = sqrt(cd) * u_eff;
     st.onset = smoothstep(1.0, 2.0, u_eff);
 
-    // renormalise each sea to its Hs over the components that carry its energy (to 4 x its peak)
+    st.norm_ws = 0.0; st.norm_sw = 0.0; st.tail = 0.0; st.qb = 0.0; st.hs_total = 0.0;
+    // Photon's shelter: little wind where little sky is seen (pools under roofs, caves)
+    float shelter = td_lstep(0.6, 1.0, skylight);
+    st.scale = shelter;
+    st.calm = st.sea.hs_ws + st.sea.hs_sw < 1e-3 && st.onset * shelter <= 0.0;
+    if (st.calm) return st;
+
+    // one pass over the components: renormalise each sea to its Hs over those that carry its energy (to 4 x its
+    // peak), and sum the slopes of those this pixel draws (for Cox & Munk's cap)
     float wmax = 4.0 * min(st.sea.hs_ws > 0.0 ? st.wp_ws : 100.0, st.sea.hs_sw > 0.0 ? st.wp_sw : 100.0);
-    vec2 e = vec2(0.0), es = vec2(0.0);
+    float f2 = 2.0 * max(footprint, 1e-4);
+    vec2 e = vec2(0.0), es = vec2(0.0), mss_raw = vec2(0.0);
+    float mss_eq = 0.0;
     int n = td_wave_sea_count();
     bool shallow = st.depth_m >= 0.0;
     for (int i = 0; i < n; i++) {
         vec4 k = td_wave_k(i);
-        if (k.w > wmax) break;
-        vec2 ei = td_wave_energy(st, k, td_wave_m(i));
-        e += ei;
-        float ks = shallow ? td_wave_shoal(length(k.xy) / mpb, st.depth_m) : 1.0;
-        es += ei * ks * ks;
+        vec4 m = td_wave_m(i);
+        bool band = k.w <= wmax, drawn = full && m.y >= f2;
+        if (!band && !drawn) break;   // sorted by falling wavelength: neither holds further on
+        float kl = length(k.xy);
+        if (kl < 1e-6) continue;
+        vec2 d = k.xy / kl;
+        vec2 ei = td_wave_energy(st, k, d, m);
+        if (band) {
+            e += ei;
+            float ks = shallow ? td_wave_shoal(kl / mpb, st.depth_m) : 1.0;
+            es += ei * ks * ks;
+        }
+        if (drawn) {
+            float k2 = kl * kl / (mpb * mpb);   // (rad/m)^2
+            mss_raw += k2 * ei;
+            mss_eq += k2 * td_wave_toba(k.w, d, st.ustar, st.wind_dir, st.wp_ws) * m.x * m.z * m.z;
+        }
     }
     vec2 target = vec2(st.sea.hs_ws * st.sea.hs_ws, st.sea.hs_sw * st.sea.hs_sw) / 16.0;
     st.norm_ws = e.x > 1e-12 ? clamp(target.x / e.x, 0.33, 3.0) : 0.0;
     st.norm_sw = e.y > 1e-12 ? clamp(target.y / e.y, 0.33, 3.0) : 0.0;
     // The equilibrium range's slopes, summed down to the shortest waves drawn, would exceed what Cox & Munk
     // (1954) measured: its constant is uncertain (0.02-0.11) and real spectra fall off faster towards the
-    // capillaries. Scale it so the waves drawn (5 cm and up) hold the slopes of Cox & Munk's slick sea (the
-    // short capillaries damped), mss = 0.008 + 1.56e-3 U; the clean-sea rest becomes roughness.
-    float mss_seas = 0.0, mss_eq = 0.0;
-    int nall = n + td_wave_ripple_count();
-    int base = int(uWaveSets.x);
-    for (int i = 0; i < nall; i++) {
-        int j = i < n ? i : base + (i - n);
-        vec4 k = td_wave_k(j);
-        vec4 m = td_wave_m(j);
-        float k2 = dot(k.xy, k.xy) / (mpb * mpb);   // rad/m
-        if (i < n) {
-            vec2 ei = td_wave_energy(st, k, m);
-            mss_seas += k2 * (st.norm_ws * ei.x + st.norm_sw * ei.y);
+    // capillaries. Scale it so the waves drawn hold the slopes of Cox & Munk's slick sea (the short capillaries
+    // damped), mss = 0.008 + 1.56e-3 U; the clean-sea rest becomes roughness.
+    if (full) {
+        int nr = td_wave_ripple_count();
+        int base = int(uWaveSets.x);
+        for (int j = 0; j < nr; j++) {
+            vec4 m = td_wave_m(base + j);
+            if (m.y < f2) break;
+            vec4 k = td_wave_k(base + j);
+            float kl = length(k.xy);
+            if (kl < 1e-6) continue;
+            mss_eq += kl * kl / (mpb * mpb) * td_wave_toba(k.w, k.xy / kl, st.ustar, st.wind_dir, st.wp_ws) * m.x;
         }
-        float wgt = i < n ? m.x * m.z * m.z : m.x;
-        mss_eq += k2 * td_wave_toba(k.w, normalize(k.xy), st.ustar, st.wind_dir, st.wp_ws) * wgt * st.onset;
+        mss_eq *= st.onset;
+        float mss_seas = st.norm_ws * mss_raw.x + st.norm_sw * mss_raw.y;
+        float mss_cap = min(0.008 + 1.56e-3 * u_eff, 0.003 + 5.12e-3 * u_eff);
+        st.tail = mss_eq > 1e-9 ? clamp((mss_cap - mss_seas) / mss_eq, 0.0, 1.0) : 1.0;
+    } else {
+        st.tail = 0.15;   // what the cap gives near the camera (0.10-0.24 for 5-25 m/s)
     }
-    float mss_cap = min(0.008 + 1.56e-3 * u_eff, 0.003 + 5.12e-3 * u_eff);
-    st.tail = mss_eq > 1e-9 ? clamp((mss_cap - mss_seas) / mss_eq, 0.0, 1.0) : 1.0;
     float hs_shoaled = 4.0 * sqrt(st.norm_ws * es.x + st.norm_sw * es.y);
     float brk = 1.0;
-    st.qb = 0.0;
     if (shallow && hs_shoaled > 1e-3) {
         brk = min(1.0, 0.55 * st.depth_m / hs_shoaled);
         // Baldock et al. (1998): share of waves breaking, H_b = 0.78 h, H_rms = Hs / sqrt 2
@@ -304,26 +367,32 @@ TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, 
         st.qb = exp(-ratio * ratio);
     }
     st.hs_total = hs_shoaled * brk;
-    // Photon's shelter: little wind where little sky is seen (pools under roofs, caves)
-    float shelter = td_lstep(0.6, 1.0, skylight);
     st.scale = brk * shelter;
     st.onset *= shelter;
     return st;
 }
 
-// Amplitude (blocks) of sea component i at this pixel, with its shoaling.
-float td_wave_amp_sea(TdWaveState st, vec4 k, vec4 m, float mpb) {
-    vec2 e = td_wave_energy(st, k, m);
-    float en = st.norm_ws * e.x + st.norm_sw * e.y;
-    // short waves in equilibrium with the wind now (gusts), where above the seas' own
-    float et = td_wave_toba(k.w, normalize(k.xy), st.ustar, st.wind_dir, st.wp_ws) * m.x * m.z * m.z * st.onset * st.tail;
-    en = max(en, et);
-    float ks = st.depth_m >= 0.0 ? td_wave_shoal(length(k.xy) / mpb, st.depth_m) : 1.0;
-    return sqrt(2.0 * en) * ks * st.scale / mpb;
+TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, float skylight, float footprint, bool full) {
+    return td_wave_prepare_sea(td_wave_sea(td_wave_world(scene_xz), surface_y), scene_xz, depth_blocks, skylight, footprint, full);
 }
 
-float td_wave_amp_ripple(TdWaveState st, vec4 k, vec4 m, float mpb) {
-    float en = td_wave_toba(k.w, normalize(k.xy), st.ustar, st.wind_dir, st.wp_ws) * m.x * st.onset * st.tail;
+// Amplitude (blocks) of sea component i at this pixel, with its shoaling (x); y the part of it the wind drives now
+// (the wind sea and the short waves in equilibrium with the wind: what whitecaps break from).
+vec2 td_wave_amp_sea(TdWaveState st, vec4 k, vec2 d, vec4 m, float mpb) {
+    vec2 e = td_wave_energy(st, k, d, m);
+    float ews = st.norm_ws * e.x;
+    float en = ews + st.norm_sw * e.y;
+    // short waves in equilibrium with the wind now (gusts), where above the seas' own
+    float et = td_wave_toba(k.w, d, st.ustar, st.wind_dir, st.wp_ws) * m.x * m.z * m.z * st.onset * st.tail;
+    float ent = max(en, et);
+    float ks = st.depth_m >= 0.0 ? td_wave_shoal(length(k.xy) / mpb, st.depth_m) : 1.0;
+    float a = sqrt(2.0 * ent) * ks * st.scale / mpb;
+    float forced = ent > 0.0 ? max(ews, et) / ent : 0.0;
+    return vec2(a, a * sqrt(forced));
+}
+
+float td_wave_amp_ripple(TdWaveState st, vec4 k, vec2 d, vec4 m, float mpb) {
+    float en = td_wave_toba(k.w, d, st.ustar, st.wind_dir, st.wp_ws) * m.x * st.onset * st.tail;
     return sqrt(2.0 * en) * st.scale / mpb;
 }
 
@@ -331,7 +400,7 @@ float td_wave_amp_ripple(TdWaveState st, vec4 k, vec4 m, float mpb) {
 struct TdWaveSurface {
     vec3 normal;      // world space, up
     float height;     // blocks
-    float jacobian;   // area of the dominant waves' surface over its rest area (< 1: compressed, crests)
+    float jacobian;   // area of the wind-driven dominant waves' surface over its rest area (< 1: compressed, crests)
     float sigma_j;    // standard deviation of the Jacobian
     float mss;        // mean square slope of the waves drawn
     float peak_res;   // 1 when the peak waves are drawn (not below the pixel)
@@ -339,11 +408,15 @@ struct TdWaveSurface {
 
 // Sum of the waves at p (relative to the anchor), band-limited to the footprint (blocks).
 TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
+    TdWaveSurface s;
+    s.normal = vec3(0.0, 1.0, 0.0);
+    s.height = 0.0; s.jacobian = 1.0; s.sigma_j = 0.0; s.mss = 0.0; s.peak_res = 0.0;
+    if (st.calm) return s;
     float mpb = td_mpb();
     float f = max(footprint, 1e-4);
     vec2 grad = vec2(0.0);
     float h = 0.0, sxx = 0.0, szz = 0.0, sxz = 0.0, sum_ka = 0.0, mss = 0.0;
-    // the dominant waves (to 2.5 x the wind sea's peak) are the ones that break into whitecaps (Banner et al. 2000)
+    // whitecaps: the dominant waves the wind drives now (to 2.5 x the wind sea's peak; Banner et al. 2000), not swell
     float dxx = 0.0, dzz = 0.0, dxz = 0.0, dmss = 0.0;
     float w_dom = 2.5 * st.wp_ws;
     int n = td_wave_sea_count();
@@ -351,21 +424,23 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
         vec4 m = td_wave_m(i);
         if (m.y < 2.0 * f) break;
         vec4 k = td_wave_k(i);
-        float a = td_wave_amp_sea(st, k, m, mpb) * smoothstep(2.0 * f, 4.0 * f, m.y);
-        if (a <= 0.0) continue;
+        float kl = length(k.xy);
+        if (kl < 1e-6) continue;
+        vec2 d = k.xy / kl;
+        vec2 a = td_wave_amp_sea(st, k, d, m, mpb) * smoothstep(2.0 * f, 4.0 * f, m.y);
+        if (a.x <= 0.0) continue;
         float phase = dot(k.xy, p) + k.z;
         float sn = sin(phase), cs = cos(phase);
-        float kl = length(k.xy);
-        vec2 d = k.xy / kl;
-        float ka = kl * a;
-        h += a * sn;
+        float ka = kl * a.x;
+        h += a.x * sn;
         grad += ka * d * cs;
         sxx += ka * d.x * d.x * sn; szz += ka * d.y * d.y * sn; sxz += ka * d.x * d.y * sn;
         sum_ka += ka;
         mss += 0.5 * ka * ka;
         if (k.w <= w_dom) {
-            dxx += ka * d.x * d.x * sn; dzz += ka * d.y * d.y * sn; dxz += ka * d.x * d.y * sn;
-            dmss += 0.5 * ka * ka;
+            float kw = kl * a.y;
+            dxx += kw * d.x * d.x * sn; dzz += kw * d.y * d.y * sn; dxz += kw * d.x * d.y * sn;
+            dmss += 0.5 * kw * kw;
         }
     }
     int nr = td_wave_ripple_count();
@@ -374,12 +449,13 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
         vec4 m = td_wave_m(base + j);
         if (m.y < 2.0 * f) break;
         vec4 k = td_wave_k(base + j);
-        float a = td_wave_amp_ripple(st, k, m, mpb) * smoothstep(2.0 * f, 4.0 * f, m.y);
+        float kl = length(k.xy);
+        if (kl < 1e-6) continue;
+        vec2 d = k.xy / kl;
+        float a = td_wave_amp_ripple(st, k, d, m, mpb) * smoothstep(2.0 * f, 4.0 * f, m.y);
         if (a <= 0.0) continue;
         float phase = dot(k.xy, p) + k.z;
         float sn = sin(phase), cs = cos(phase);
-        float kl = length(k.xy);
-        vec2 d = k.xy / kl;
         float ka = kl * a;
         h += a * sn;
         grad += ka * d * cs;
@@ -390,7 +466,6 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
     // trochoids: crests sharpen (Q = 1, the exact Lagrangian wave), held back where they would loop over
     float q = sum_ka > 0.9 ? 0.9 / sum_ka : 1.0;
     float strength = WATER_WAVE_STRENGTH;
-    TdWaveSurface s;
     grad *= strength;
     s.normal = normalize(vec3(-grad.x, 1.0 - q * strength * (sxx + szz), -grad.y));
     float jxx = 1.0 - q * dxx, jzz = 1.0 - q * dzz, jxz = -q * dxz;
@@ -403,19 +478,45 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
     return s;
 }
 
-// Height (blocks) of the longest n waves only, for parallax and heave (no ripples).
+// Height (blocks) of the first n_max sea waves of min_len to max_len blocks (longest first, no ripples), for
+// parallax and heave. Only the waves summed count towards n_max.
 float td_wave_height(TdWaveState st, vec2 p, int n_max, float min_len, float max_len) {
+    if (st.calm) return 0.0;
     float mpb = td_mpb();
     float h = 0.0;
-    int n = min(td_wave_sea_count(), n_max);
-    for (int i = 0; i < n; i++) {
+    int n = td_wave_sea_count(), got = 0;
+    for (int i = 0; i < n && got < n_max; i++) {
         vec4 m = td_wave_m(i);
         if (m.y < min_len) break;
         if (m.y > max_len) continue;
         vec4 k = td_wave_k(i);
-        h += td_wave_amp_sea(st, k, m, mpb) * sin(dot(k.xy, p) + k.z);
+        float kl = length(k.xy);
+        if (kl < 1e-6) continue;
+        h += td_wave_amp_sea(st, k, k.xy / kl, m, mpb).x * sin(dot(k.xy, p) + k.z);
+        got++;
     }
     return h;
+}
+
+/*
+    Heave (blocks) of the water surface at sea level: the 8 longest waves of 4 blocks and more, over water deep
+    enough for them (2-4 x Hs), scaled by Photon's wave strength. Softly limited to 0.11 blocks up (the water's top
+    sits 0.11 below a full block: higher, its edge would float above the next beach or bank block, whose side under
+    a lowered surface is drawn) and 0.4 down. The vertex shaders move the surface by it; parallax takes it out.
+*/
+float td_wave_heave_of(TdWaveState st, vec2 p, vec3 scene, float surface_y) {
+    if (uWaveCtl.z < 0.5 || abs(surface_y - uSeaLevelY) > 1.5) return 0.0;
+    float hs = st.hs_total;
+    if (st.calm || st.sea.depth <= 0.0 || hs < 0.05) return 0.0;
+    float gate = smoothstep(2.0 * hs, 4.0 * hs, st.sea.depth);
+    if (gate <= 0.0) return 0.0;
+    float y = td_wave_height(st, p, 8, 4.0, 1e9) * WATER_WAVE_STRENGTH;
+    y = y > 0.0 ? 0.11 * tanh(y / 0.11) : 0.4 * tanh(y / 0.4);
+#if defined LOD_MOD_ACTIVE && defined vsh   // (fragment callers, parallax, are within 32 blocks: no fade there)
+    float fade = length(scene.xz) / far;
+    gate *= exp2(-8.0 * fade * fade * fade);
+#endif
+    return y * gate;
 }
 
 // --- foam ---------------------------------------------------------------------------------------------------
@@ -438,15 +539,18 @@ float td_wave_streaks(vec2 world_xz, vec2 dir, float cover, float mpb) {
     return r;
 }
 
-// Foam cover 0..1 at a pixel: whitecaps, streaks, surf.
-float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 world_xz) {
+// Foam cover 0..1 at a pixel (p relative to the anchor, world_xz in blocks): whitecaps, streaks, surf.
+float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz) {
+    if (st.calm) return 0.0;
     float u = length(st.sea.u10);
     float w = min(0.25, 3.84e-6 * pow(u, 3.41));        // Monahan & O'Muircheartaigh (1980)
     float caps = w;
     if (s.sigma_j > 1e-3 && w > 1e-5) {
-        // the edge of the foam is torn (bubbles, spray): the threshold wanders by noise of 1-3 m
-        vec2 fq = world_xz * td_mpb();
-        float lace = 0.67 * td_wave_vnoise(fq / 2.5, 21u) + 0.33 * td_wave_vnoise(fq / 0.8, 22u) - 0.5;
+        // the edge of the foam is torn (bubbles, spray): the threshold wanders by noise of 1-3 m, which travels
+        // with the breaking crests (uWaveNoise)
+        float mpb = td_mpb();
+        float lace = 0.67 * td_wave_vnoise_p(p * (mpb / 2.5) + uWaveNoise.xy, 21u)
+                   + 0.33 * td_wave_vnoise_p(p * (mpb / 0.8) + uWaveNoise.zw, 22u) - 0.5;
         float jt = 1.0 + s.sigma_j * (td_wave_probit(w) + lace);
         float drawn = 1.0 - smoothstep(jt - 0.15 * s.sigma_j, jt + 0.15 * s.sigma_j, s.jacobian);
         caps = mix(w, drawn, s.peak_res);

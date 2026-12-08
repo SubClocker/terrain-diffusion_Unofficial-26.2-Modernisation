@@ -605,7 +605,7 @@ public final class WeatherGridService {
                 fog = new float[n], fogTop = new float[n], seaFog = new float[n], seaFogTop = new float[n], cu = new float[n],
                 low = new float[n], mid = new float[n], high = new float[n], precip = new float[n], ptype = new float[n],
                 snow = new float[n], shelter = new float[n], speedUp = new float[n], water = new float[n], zg = new float[n],
-                waveHs = new float[n], waveTp = new float[n];
+                waveHs = new float[n], waveTp = new float[n], depth = new float[n];
         RegionalSample r = new RegionalSample();
         MicroSample m = new MicroSample();
         float[] scratch = Column.blank();
@@ -644,6 +644,7 @@ public final class WeatherGridService {
                 boolean open = water[k] == 1 || water[k] == 2;
                 waveHs[k] = m.source >= 4 && open ? Float.NaN : m.waveHs;
                 waveTp[k] = m.source >= 4 && open ? Float.NaN : m.wavePeriodS;
+                depth[k] = MicroTerrain.waterDepthAt(p.originX + i * fine, p.originZ + j * fine, fine);
             }
         }
         p.add(FieldIds.T2, FieldIds.ENC_INT16, 0.01f, 0f, t2).add(FieldIds.TD2, FieldIds.ENC_INT16, 0.01f, 0f, td2)
@@ -658,7 +659,8 @@ public final class WeatherGridService {
                 .add(FieldIds.SNOW_DEPTH, FieldIds.ENC_LOG2, SNOW_SCALE, 0f, snow)
                 .add(FieldIds.SHELTER, FieldIds.ENC_UINT8, UNIT, 0f, shelter).add(FieldIds.SPEED_UP, FieldIds.ENC_UINT8, 0.004f, 0f, speedUp)
                 .add(FieldIds.WATER_KIND, FieldIds.ENC_BITS3, 1f, 0f, water).add(FieldIds.ZG, FieldIds.ENC_INT16, 1f, 0f, zg)
-                .add(FieldIds.WAVE_HS, FieldIds.ENC_LOG2, 0.06f, 0f, waveHs).add(FieldIds.WAVE_TP, FieldIds.ENC_LOG2, 0.1f, 0f, waveTp);
+                .add(FieldIds.WAVE_HS, FieldIds.ENC_LOG2, 0.12f, 0f, waveHs).add(FieldIds.WAVE_TP, FieldIds.ENC_LOG2, 0.1f, 0f, waveTp)
+                .add(FieldIds.WATER_DEPTH, FieldIds.ENC_INT16, 0.1f, 0f, depth);
         return p;
     }
 

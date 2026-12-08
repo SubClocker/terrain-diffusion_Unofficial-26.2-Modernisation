@@ -7,14 +7,18 @@ import java.util.Map;
  * The sea state per cell of the AIR page (64 blocks at scale 8), remembered from page to page so the sea grows with
  * the wind's duration, and keeps its waves as swell when the wind drops or turns. Pure Java.
  *
- * <p>The server sends the fetch-limited wind sea for the wind now (CEM; {@code WAVE_HS}/{@code WAVE_TP}). Here, in
+ * <p>The server sends the fetch-limited wind sea for the wind now (SPM 1984 fetch law; {@code WAVE_HS}/{@code WAVE_TP}). Here, in
  * model time ({@code dτ} = 72 x the clock's seconds, the weather's time lapse):
  * <ul>
- *   <li>a wind sea grows towards that target along the CEM duration law (equivalent-duration method), never past
+ *   <li>a wind sea grows towards that target along the SPM duration law (equivalent-duration method), never past
  *       it;</li>
- *   <li>when the wind turns by more than 30° from the wind sea, or no longer outruns its peak waves
- *       ({@code U cos Δθ < 0.7 cp}, just past CEM's full development), the wind sea becomes swell and a new one grows from calm; when the wind drops
- *       (the target is lower), the energy above the target becomes swell;</li>
+ *   <li>the wind sea's mean direction relaxes towards the wind's, slowly for a mature sea and quickly for a young one:
+ *       {@code dθ/dτ = −b ωp (U/cp)² sin Δθ}, b = 2.6e-5 (after Hasselmann et al. 1980; their constant is uncertain
+ *       by a factor of about 2). A 12 s sea under 15 m/s turns with an e-folding time of about 33 model hours, a 4 s
+ *       sea under 10 m/s in about 3;</li>
+ *   <li>when the wind turns faster than that and stands more than 30° off the wind sea, the wind sea becomes swell
+ *       and a new one grows from calm; when the wind drops (the target is lower), only the energy above the new
+ *       target becomes swell (the long, free waves), the rest stays wind sea at the target's period;</li>
  *   <li>swell loses energy as it leaves the area at its group velocity: {@code dE/dτ = -E cg/L}, L the size of the
  *       water body (300 km sea, 3 km lake). Dissipation of swell is much weaker (Ardhuin et al. 2009) and is left
  *       out. Swell from distant storms is not modelled (only the memory of local wind seas).</li>
@@ -23,17 +27,16 @@ import java.util.Map;
  *
  * <p>Output texels (RGBA32F, the page's width x 3 times its height): block 0 Hs and Tp of the wind sea, U10 (x east,
  * z south); block 1 Hs and Tp of the swell, the wind sea's direction (unit vector); block 2 the swell's direction,
- * the kind of water (1 sea, 0.5 lake, 0.25 river, 0 none) and the cell's mean water depth (m, 0 unknown).
+ * the kind of water (1 sea, 0.5 lake, 0.25 river, 0 none) and the cell's mean water depth (m, over its water
+ * columns; 0 unknown or none). Cells without water take the wind sea and swell of their highest neighbour (not its
+ * depth): the texture is filtered linearly, and a land cell's zero would halve the waves a cell out from every coast.
  */
 public final class SeaStateMemory {
     /** Model seconds per game tick (ColumnGrid.TAU_PER_TICK: the weather runs 72 x the clock). */
     public static final double TAU_PER_TICK = 72.0 / 20.0;
     private static final double TURN_RAD = Math.toRadians(30);
-    /**
-     * A wind sea whose peak runs faster than U / OUTRUN is no longer driven: CEM's full development has wave age
-     * cp/U = 1.29 (U/cp = 0.77), so the bound sits just past it (U/cp = 0.7), not at the textbook 0.83.
-     */
-    static final double OUTRUN = 0.7;
+    /** Directional relaxation constant (Hasselmann et al. 1980). */
+    static final double RELAX_B = 2.6e-5;
 
     /** One cell: wind sea and swell, each Hs (m), Tp (s) and direction (rad, the way the waves go). */
     static final class Cell {
@@ -55,10 +58,12 @@ public final class SeaStateMemory {
      * @param u10, v10     the wind at 10 m (m/s, x east, z south), per cell
      * @param hsT, tpT     the server's fetch-limited wind sea (null for an older server: the client's fetch rule)
      * @param kind         water kind per cell (0 none, 1 sea, 2 lake, 3 river), may be null
-     * @param zg           ground height (m above sea level) per cell, may be null
+     * @param zg           ground height (m above sea level) per cell, may be null (the depth below sea level for an
+     *                     older server without {@code depth})
+     * @param depth        mean water depth over the cell's water (m), may be null
      */
     public float[] step(long gameTick, int ox, int oz, int cell, int nx, int nz, float[] u10, float[] v10,
-                        float[] hsT, float[] tpT, float[] kind, float[] zg) {
+                        float[] hsT, float[] tpT, float[] kind, float[] zg, float[] depth) {
         double dTau = lastTick == Long.MIN_VALUE ? 0 : Math.max(0, Math.min(2000, gameTick - lastTick)) * TAU_PER_TICK;
         lastTick = gameTick;
         int n = nx * nz;
@@ -104,7 +109,9 @@ public final class SeaStateMemory {
                 out[b2] = (float) Math.cos(c.dirSw);
                 out[b2 + 1] = (float) Math.sin(c.dirSw);
                 out[b2 + 2] = kd == 1 ? 1f : kd == 2 ? 0.5f : kd == 3 ? 0.25f : 0f;
-                out[b2 + 3] = zg == null || !Float.isFinite(zg[k]) || kd == 0 ? 0f : (float) Math.max(0, -zg[k]);
+                float dm = depth != null && Float.isFinite(depth[k]) ? depth[k]
+                        : zg == null || !Float.isFinite(zg[k]) || kd == 0 ? 0f : (float) Math.max(0, -zg[k]);
+                out[b2 + 3] = Math.max(0f, dm);
             }
         }
         cells.clear();
@@ -113,10 +120,19 @@ public final class SeaStateMemory {
         return out;
     }
 
+    /** Old step signature (no depth field). */
+    public float[] step(long gameTick, int ox, int oz, int cell, int nx, int nz, float[] u10, float[] v10,
+                        float[] hsT, float[] tpT, float[] kind, float[] zg) {
+        return step(gameTick, ox, oz, cell, nx, nz, u10, v10, hsT, tpT, kind, zg, null);
+    }
+
     /**
-     * Gives cells without waves the period and direction of their wavy neighbours (the one with the highest waves):
-     * the texture is filtered linearly, and a calm cell's period of 0 would shorten the waves next to it (a coast,
-     * an island) rather than only lower them.
+     * Cells without water (kind 0) take the whole wind sea and swell (Hs, Tp, direction) of their wavy neighbour with
+     * the highest waves; water cells without waves take only its period and direction. The texture is filtered
+     * linearly: a land cell's Hs of 0 would halve the waves up to a cell (240 m) off every coast, exactly where the
+     * player usually looks, and a calm cell's period of 0 would shorten the waves next to it rather than only lower
+     * them. Only water pixels draw waves, and the pixel's own depth takes care of shoaling and breaking at the shore.
+     * Depth and kind are left as they are.
      */
     static void fillCalm(float[] out, int nx, int nz) {
         int n = nx * nz;
@@ -125,22 +141,26 @@ public final class SeaStateMemory {
             for (int i = 0; i < nx; i++) {
                 int k = i + j * nx;
                 int b1 = (n + k) * 4, b2 = (2 * n + k) * 4;
+                boolean land = src[b2 + 2] <= 0f;
                 boolean ws = src[k * 4] <= 0f, sw = src[b1] <= 0f;
-                if (!ws && !sw) continue;
+                if (!land && !ws && !sw) continue;
                 float bestWs = 0f, bestSw = 0f;
                 for (int dj = -1; dj <= 1; dj++) {
                     for (int di = -1; di <= 1; di++) {
                         int a = i + di, b = j + dj;
                         if ((di | dj) == 0 || a < 0 || b < 0 || a >= nx || b >= nz) continue;
                         int q = a + b * nx;
-                        if (ws && src[q * 4] > bestWs) {
+                        if (src[(2 * n + q) * 4 + 2] <= 0f) continue;   // only water cells give
+                        if ((land || ws) && src[q * 4] > bestWs) {
                             bestWs = src[q * 4];
+                            if (land) out[k * 4] = src[q * 4];
                             out[k * 4 + 1] = src[q * 4 + 1];
                             out[b1 + 2] = src[(n + q) * 4 + 2];
                             out[b1 + 3] = src[(n + q) * 4 + 3];
                         }
-                        if (sw && src[(n + q) * 4] > bestSw) {
+                        if ((land || sw) && src[(n + q) * 4] > bestSw) {
                             bestSw = src[(n + q) * 4];
+                            if (land) out[b1] = src[(n + q) * 4];
                             out[b1 + 1] = src[(n + q) * 4 + 1];
                             out[b2] = src[(2 * n + q) * 4];
                             out[b2 + 1] = src[(2 * n + q) * 4 + 1];
@@ -179,15 +199,23 @@ public final class SeaStateMemory {
     }
 
     static void evolve(Cell c, double u, double dirW, double hsT, double tpT, double fetch, double dTau) {
-        // the wind no longer drives this wind sea: it turned, or its peak waves outrun it
-        if (c.hsWs > 1e-3) {
+        if (c.hsWs > 1e-3 && c.tpWs > 0.05) {
             double d = angle(c.dirWs, dirW);
-            double cp = SeaSpectrum.G * c.tpWs / (2 * Math.PI);
-            if (Math.abs(d) > TURN_RAD || u * Math.cos(d) < OUTRUN * cp) {
+            if (Math.abs(d) > TURN_RAD) {
+                // the wind turned faster than the sea can follow: the old sea is no longer driven
                 toSwell(c, c.hsWs, c.tpWs, c.dirWs);
                 c.hsWs = 0;
                 c.tpWs = 0;
+                c.dirWs = dirW;
+            } else {
+                // the sea's direction relaxes towards the wind: tan(Δ/2) decays as exp(-b wp (U/cp)^2 τ)
+                double wp = 2 * Math.PI / c.tpWs, cp = SeaSpectrum.G / wp, r = u / cp;
+                double rate = RELAX_B * wp * r * r;
+                double half = Math.atan(Math.tan(0.5 * d) * Math.exp(-rate * dTau));
+                c.dirWs = dirW - 2 * half;
             }
+        } else {
+            c.dirWs = dirW;
         }
         // the wind dropped (or the fetch shrank): what it no longer supports is swell
         if (c.hsWs > hsT) {
@@ -199,7 +227,7 @@ public final class SeaStateMemory {
         double[] g = SeaSpectrum.grow(c.hsWs, c.tpWs, u, dTau, hsT, tpT);
         c.hsWs = g[0];
         c.tpWs = g[1];
-        c.dirWs = dirW;
+        if (c.hsWs <= 1e-3) c.dirWs = dirW;
         // swell leaves the area
         if (c.hsSw > 0) {
             double cg = SeaSpectrum.G * c.tpSw / (4 * Math.PI);
@@ -208,13 +236,18 @@ public final class SeaStateMemory {
         }
     }
 
-    /** Adds a wave field (Hs, Tp, direction) to the swell, energy-weighted. */
+    /**
+     * Adds a wave field (Hs, Tp, direction) to the swell: the energies add; the period and direction are the more
+     * energetic field's (an energy-weighted mean period would turn a 12 s and a 4 s swell into one 8 s swell that
+     * neither is).
+     */
     static void toSwell(Cell c, double hs, double tp, double dir) {
         double e1 = c.hsSw * c.hsSw, e2 = hs * hs, e = e1 + e2;
         if (e <= 0) return;
-        double x = e1 * Math.cos(c.dirSw) + e2 * Math.cos(dir), z = e1 * Math.sin(c.dirSw) + e2 * Math.sin(dir);
-        c.tpSw = (e1 * c.tpSw + e2 * tp) / e;
-        c.dirSw = Math.atan2(z, x);
+        if (e2 > e1) {
+            c.tpSw = tp;
+            c.dirSw = dir;
+        }
         c.hsSw = Math.sqrt(e);
     }
 

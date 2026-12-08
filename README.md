@@ -427,12 +427,13 @@ around noon, the patched Photon also adds a faint **heat shimmer** low over the 
 
 **Wind-driven ocean waves** *(fork)*: on the sea and lakes the patched Photon draws waves from the regional weather
 instead of its own fixed pattern. Their height and period grow with the wind, the open water it blows over and how long
-it has blown (the U.S. Army Corps of Engineers' growth curves), with a JONSWAP spectrum spread around the wind; when the
-wind turns or drops, the old sea runs on as swell and fades, while a new sea grows from the new direction. Every wave
+it has blown (the Shore Protection Manual's growth curves), with a JONSWAP spectrum spread around the wind; a sea
+follows a slowly veering wind, but when the wind turns quickly or drops, the old sea runs on as swell and fades, while a
+new sea grows from the new direction. Rivers, ponds and coves get the short-fetch waves of their own size. Every wave
 moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. The waves are a sum of
 randomly drawn wavelengths and directions with no common period, so the surface never tiles, however far you look.
-Over shallow water they steepen and break (surf foam), whitecaps cover as much of the sea as measured at sea, and in
-gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
+Over shallow water (the depth of the real sea floor) they steepen and break (surf foam), whitecaps cover as much of the
+sea as measured at sea, and in gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
 foam on or off).
 
 **Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla

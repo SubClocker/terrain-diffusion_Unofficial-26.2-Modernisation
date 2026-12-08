@@ -21,6 +21,10 @@ void td_wave_context(vec3 scene_pos, mat3 tbn, float footprint, float depth_bloc
     td_wave_state_ready = false;
 }
 
+float td_wave_surface_y() {
+    return float(cameraPositionInt.y) + cameraPositionFract.y + td_wave_scene.y;
+}
+
 // The sea at this pixel, once.
 void td_wave_ensure(vec3 world_pos, float skylight) {
     if (td_wave_state_ready) return;
@@ -33,13 +37,13 @@ void td_wave_ensure(vec3 world_pos, float skylight) {
         td_wave_has_context = true;
     }
     if (td_wave_footprint <= 0.0) {
-        // about a pixel at 1080p and Minecraft's field of view, stretched along the view on a flat surface
+        // about a pixel at 1080p and Minecraft's field of view, stretched along the view on a flat surface by
+        // 1 / sin of the grazing angle (down to 0.1 degree: distant water seen from near sea level)
         vec3 v = td_wave_scene;
         float d = length(v);
-        td_wave_footprint = d * 0.0015 / max(abs(v.y) / max(d, 1e-3), 0.1);
+        td_wave_footprint = d * 0.0015 / max(abs(v.y) / max(d, 1e-3), 0.002);
     }
-    float surface_y = float(cameraPositionInt.y) + cameraPositionFract.y + td_wave_scene.y;
-    td_wave_state = td_wave_prepare(td_wave_scene.xz, surface_y, td_wave_depth, td_wave_skylight);
+    td_wave_state = td_wave_prepare(td_wave_scene.xz, td_wave_surface_y(), td_wave_depth, td_wave_skylight, td_wave_footprint, true);
     td_wave_state_ready = true;
 }
 
@@ -59,15 +63,15 @@ vec2 get_water_parallax_coord(
     td_wave_ensure(td_wave_scene + cameraPosition, td_wave_skylight);
     vec2 p0 = td_wave_p(td_wave_scene.xz);
     float f = max(td_wave_footprint, 1e-4);
-    // with the surface heaved, the long waves are already in the geometry
-    float max_len = 1e9;
-#ifdef WATER_DISPLACEMENT
-    if (uWaveCtl.z > 0.5 && td_wave_state.sea.depth > 0.0) max_len = 4.0;
-#endif
-    // where the view ray meets the waves: fixed-point iteration from the flat surface
+    float surface_y = td_wave_surface_y();
+    // where the view ray meets the waves: fixed-point iteration from the flat surface. With the surface heaved,
+    // the heave (the longest waves) is already in the geometry: it is taken out
     vec2 o = vec2(0.0);
     for (int i = 0; i < 4; i++) {
-        float h = td_wave_height(td_wave_state, p0 + o, 16, 4.0 * f, max_len) * WATER_WAVE_STRENGTH;
+        float h = td_wave_height(td_wave_state, p0 + o, 16, 4.0 * f, 1e9) * WATER_WAVE_STRENGTH;
+#ifdef WATER_DISPLACEMENT
+        h -= td_wave_heave_of(td_wave_state, p0 + o, td_wave_scene, surface_y);
+#endif
         vec2 next = h / dir.y * dir.xz;
         o = mix(o, next, 0.75);
         float l = length(o);
@@ -93,7 +97,7 @@ vec3 get_water_normal(
     vec2 xz = td_wave_scene.xz + td_wave_offset;
     TdWaveSurface s = td_wave_surface(td_wave_state, td_wave_p(xz), td_wave_footprint);
     vec3 n = flat_normal.y < 0.0 ? -s.normal : s.normal;
-    td_wave_foam = td_wave_foam_cover(td_wave_state, s, td_wave_world(xz));
+    td_wave_foam = td_wave_foam_cover(td_wave_state, s, td_wave_p(xz), td_wave_world(xz));
     // the slopes of the waves left out: Cox & Munk's total for the wind, less what is drawn
     float u = length(td_wave_state.sea.u10);
     float mss_total = (0.003 + 5.12e-3 * u) * td_wave_state.onset * WATER_WAVE_STRENGTH * WATER_WAVE_STRENGTH;
@@ -112,10 +116,16 @@ void td_wave_material(inout Material material, inout float alpha) {
 }
 
 // For the mirror reflections: Photon draws water's reflections sharp and fades them on rough
-// materials; keep the sea's reflection (its glitter is in the highlight), fade it on foam.
+// materials; keep the sea's reflection (its glitter is in the highlight), fade it on foam. With rough reflections
+// on (SSR_ROUGHNESS_SUPPORT and SPECULAR_MAPPING) Photon never fades water's: the foam's fade is applied here,
+// as Photon's fade would for roughness 0.6.
 void td_wave_reflection_material(inout Material material) {
     if (td_wave_roughness < 0.0) return;
     material.roughness = mix(min(material.roughness, 0.05), 0.6, td_wave_foam);
+#if defined SSR_ROUGHNESS_SUPPORT && defined SPECULAR_MAPPING
+    material.ssr_multiplier *= mix(1.0, 0.16, td_wave_foam);
+    material.f0 *= mix(1.0, 0.64, td_wave_foam);
+#endif
 }
 
 // Photon's distant (Distant Horizons, Voxy) water material with the waves' roughness.
