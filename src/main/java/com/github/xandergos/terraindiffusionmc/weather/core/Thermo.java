@@ -86,4 +86,114 @@ public final class Thermo {
     }
     /** Vanilla Biome#getTemperature for mod biomes: exactly 0.15 at Tw = TW50 (snow below, rain above). */
     public static float mcTemperature(double twC) { return (float) (0.15 + 0.045 * (twC - TW50)); }
+
+    // ------------------------------------------------------------------
+    // WP2 S1: exact LCL (Romps 2017), equivalent potential temperature (Bolton 1980), pseudo-adiabat
+    // ------------------------------------------------------------------
+
+    /** Romps (2017, JAS 74:3891) constants: triple point, latent energy at the triple point, heat capacities (J/kg/K). */
+    public static final double R_TTRIP = 273.16, R_PTRIP = 611.65, R_E0V = 2.3740e6, R_GGR = 9.81, R_RGASA = 287.04,
+            R_RGASV = 461.0, R_CVA = 719.0, R_CVV = 1418.0, R_CVL = 4119.0, R_CPA = R_CVA + R_RGASA, R_CPV = R_CVV + R_RGASV;
+
+    /** Romps' saturation vapour pressure over liquid (Pa) at T (K), consistent with his LCL. */
+    public static double rompsEsatL(double tK) {
+        return R_PTRIP * Math.pow(tK / R_TTRIP, (R_CPV - R_CVL) / R_RGASV)
+                * Math.exp((R_E0V - (R_CVV - R_CVL) * R_TTRIP) / R_RGASV * (1.0 / R_TTRIP - 1.0 / tK));
+    }
+
+    /**
+     * Exact lifting condensation level (Romps 2017) of air at pressure p (Pa), temperature T (K) and relative humidity
+     * over liquid rhl (0..1): out3 = {height above the air (m), temperature at the LCL (K), pressure at the LCL (Pa)}.
+     * Analytic in the Lambert W function (branch −1); no iteration on the parcel. Returns the height.
+     */
+    public static double lclRomps(double pPa, double tK, double rhl, double[] out3) {
+        double pv = Math.max(0, Math.min(1, rhl)) * rompsEsatL(tK);
+        double qv = R_RGASA * pv / (R_RGASV * pPa + (R_RGASA - R_RGASV) * pv);
+        double rgasm = (1 - qv) * R_RGASA + qv * R_RGASV, cpm = (1 - qv) * R_CPA + qv * R_CPV;
+        double z, tl;
+        if (rhl <= 0) { z = cpm * tK / R_GGR; tl = 0; }
+        else if (rhl >= 1) { z = 0; tl = tK; }
+        else {
+            double a = -(R_CPV - R_CVL) / R_RGASV + cpm / rgasm;
+            double b = -(R_E0V - (R_CVV - R_CVL) * R_TTRIP) / (R_RGASV * tK);
+            double c = pv / rompsEsatL(tK) * Math.exp(b);
+            double ratio = b / (a * lambertWm1(b / a * Math.pow(c, 1.0 / a)));
+            tl = ratio * tK;
+            z = cpm * tK / R_GGR * (1 - ratio);
+        }
+        if (out3 != null) {
+            out3[0] = z; out3[1] = tl;
+            out3[2] = tl > 0 ? pPa * Math.pow(tl / tK, cpm / rgasm) : 0;
+        }
+        return z;
+    }
+
+    /** Lambert W, lower branch (W ≤ −1), for x in [−1/e, 0): Halley iteration from the branch-point or log series. */
+    public static double lambertWm1(double x) {
+        if (x >= 0 || x < -1.0 / Math.E - 1e-15) return Double.NaN;
+        if (x <= -1.0 / Math.E) return -1.0;
+        double w;
+        if (x < -0.25) {
+            double p = -Math.sqrt(2.0 * (1.0 + Math.E * x));
+            w = -1.0 + p - p * p / 3.0 + 11.0 / 72.0 * p * p * p;
+        } else {
+            double l1 = Math.log(-x), l2 = Math.log(-l1);
+            w = l1 - l2 + l2 / l1;
+        }
+        for (int i = 0; i < 30; i++) {
+            double ew = Math.exp(w), f = w * ew - x;
+            double d = ew * (w + 1) - (w + 2) * f / (2 * w + 2);
+            double nw = w - f / d;
+            if (Math.abs(nw - w) <= 1e-15 * Math.abs(nw)) { w = nw; break; }
+            w = nw;
+        }
+        return w;
+    }
+
+    /** Bolton (1980) eq. 15: temperature at the LCL (K) from T and dew point Td (K). */
+    public static double boltonTL(double tK, double tdK) {
+        return 1.0 / (1.0 / (tdK - 56.0) + Math.log(tK / tdK) / 800.0) + 56.0;
+    }
+
+    /** Mixing ratio (kg/kg) from vapour pressure e and pressure p (hPa). */
+    public static double mixingRatio(double eHpa, double pHpa) { return EPS * eHpa / Math.max(1e-6, pHpa - eHpa); }
+
+    /**
+     * Equivalent potential temperature (K), Bolton (1980) eq. 43 with T_L from eq. 15 (accurate to ~0.3 K against the
+     * exact pseudo-adiabat): T, Td in K, p in hPa.
+     */
+    public static double thetaEBolton(double tK, double tdK, double pHpa) {
+        double e = esatW(tdK - T0);
+        double r = 1000.0 * mixingRatio(e, pHpa);                                     // g/kg
+        double tl = boltonTL(tK, tdK);
+        return tK * Math.pow(1000.0 / pHpa, 0.2854 * (1 - 0.00028 * r))
+                * Math.exp((3.376 / tl - 0.00254) * r * (1 + 0.00081 * r));
+    }
+
+    /** Virtual temperature (K) of air at T (K) with vapour mixing ratio r (kg/kg) and liquid/ice rl (kg/kg). */
+    public static double virtualT(double tK, double r, double rl) { return tK * (1 + r / EPS) / (1 + r + rl) ; }
+
+    /**
+     * dT/dp (K/hPa) along the saturated pseudo-adiabat at T (K), p (hPa), all condensate removed: the AMS Glossary's
+     * pseudoadiabatic lapse rate g(1+r)(1+L r/(R_d T))/(c_pd + r c_pv + L² r(ε+r)/(R_d T²)) turned into pressure with the
+     * hydrostatic dz/dp = −R_d T_v/(g p), and L(T) = 2.501e6 − 2370 (T − 273.15) J/kg.
+     */
+    public static double pseudoAdiabatDTdP(double tK, double pHpa) {
+        double rs = mixingRatio(esatW(tK - T0), pHpa);
+        double l = 2.501e6 - 2370.0 * (tK - T0);
+        return (RD * tK + l * rs) * (1 + rs / EPS) / (pHpa * (CP + rs * 1870.0 + l * l * rs * (EPS + rs) / (RD * tK * tK)));
+    }
+
+    /** Temperature (K) on the pseudo-adiabat through (t0 K, p0 hPa) at p1 hPa: RK4 in steps of ≤ 5 hPa. */
+    public static double pseudoAdiabatT(double t0K, double p0Hpa, double p1Hpa) {
+        int n = Math.max(1, (int) Math.ceil(Math.abs(p1Hpa - p0Hpa) / 5.0));
+        double h = (p1Hpa - p0Hpa) / n, t = t0K, p = p0Hpa;
+        for (int i = 0; i < n; i++) {
+            double k1 = pseudoAdiabatDTdP(t, p), k2 = pseudoAdiabatDTdP(t + 0.5 * h * k1, p + 0.5 * h);
+            double k3 = pseudoAdiabatDTdP(t + 0.5 * h * k2, p + 0.5 * h), k4 = pseudoAdiabatDTdP(t + h * k3, p + h);
+            t += h * (k1 + 2 * k2 + 2 * k3 + k4) / 6.0;
+            p += h;
+        }
+        return t;
+    }
 }
