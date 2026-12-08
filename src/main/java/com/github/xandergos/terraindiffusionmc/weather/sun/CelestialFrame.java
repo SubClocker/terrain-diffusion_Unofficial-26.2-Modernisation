@@ -12,7 +12,7 @@ import org.joml.Vector3f;
  * shadow camera so that the drawn sun, the shader pack's sun and its shadows agree.
  *
  * <p>Vanilla draws a celestial body at (0, 100, 0) after {@code Ry(-90) · Rx(angle)}. The real sky is the celestial
- * sphere tilted by the latitude: in the frame after {@code Ry(-90)} (x' = south, y = up, z' = east) the sun is at
+ * sphere tilted by the latitude: in the frame after {@code Ry(-90)} (x' = south, y = up, z' = west) the sun is at
  * {@code Rz(−φ) · Rx(ω) · Rz(δ) · (0, 1, 0)} with φ the effective latitude, ω the hour angle (afternoon positive) and δ
  * the declination, which equals {@link SunModel}'s direction. The moon is placed opposite the sun's hour angle with the
  * opposite declination (a full-moon sky, as vanilla's moon is opposite the sun); the stars turn with sidereal time.

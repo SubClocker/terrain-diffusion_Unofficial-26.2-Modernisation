@@ -24,7 +24,7 @@ public final class SunModel {
     private SunModel() {}
 
     /**
-     * Cap of the effective latitude (degrees). At 70° the polar night lasts about 50 days around the winter solstice and
+     * Cap of the effective latitude (degrees). At 70° the polar night lasts about 55 days around the winter solstice and
      * the midnight sun about 70 days around the summer solstice (with refraction): the effect stays sane for play.
      */
     public static final double PHI_MAX = 70.0;
