@@ -192,7 +192,7 @@ public final class ColumnPhysics {
         for (int i = 0; i < n; i++) substep(s, k, f, h, w);
         diagnose(s, k, f);
         // climate closure (the stand-in for L2's corrected θ850, PLAN §5): the free troposphere's offset follows the gap
-        // between the air mass's daily mean (calibrated on the maps) and the column's own 1-day mean T2, over 2 days
+        // between the air mass's daily mean (calibrated on the maps) and the column's own 1-day mean T2, over 5 days
         s.t2Ema[k] += Math.min(1, dt / DAY_S) * (s.t2[k] - s.t2Ema[k]);
         if (CLOSURE) s.ftOff[k] = Math.max(-OFF_MAX, Math.min(OFF_MAX, s.ftOff[k] + dt / CLOSURE_S * (f.tRefC - s.t2Ema[k])));
     }
@@ -212,7 +212,6 @@ public final class ColumnPhysics {
         double tA = thA * pi - Thermo.T0;
 
         // --- radiation
-        double low = Math.max(f.low, s.fog[k] > 0 ? fogEmissivity(s.lwp[k]) : 0);
         double sw = shortwaveDown(f, s.q2[k], s.lwp[k]);
         double alb = albedo(f);
         double baseLowM = Math.max(50, s.lcl[k] > 0 ? s.lcl[k] : 1000);
@@ -353,7 +352,11 @@ public final class ColumnPhysics {
         } else {
             // --- stable night layer: the surface flux (and drainage) builds the heat deficit
             double taf = topoAmplification(f.tpiM);
-            s.qDef[k] = Math.max(0, s.qDef[k] - dt * wth * taf);
+            // implicit in Q: the 2 m air the flux is computed from cools by (3/h)(1−2/h)²·ΔQ, so with wth = ch·u·(θs − θa)
+            // the explicit step (loop gain dt·taf·ch·u·c up to > 2 just after the evening collapse) would overshoot and
+            // flip H back and forth; the implicit form never pushes θ(2 m) past θ_skin
+            double hsE = Math.max(10, s.hS[k]), cQ = 3.0 / hsE * Math.pow(1 - 2.0 / hsE, 2);
+            s.qDef[k] = Math.max(0, s.qDef[k] - dt * wth * taf / (1 + dt * taf * ch * u * cQ));
             s.qDef[k] -= dt * s.qDef[k] / tauAdv;                           // the cold pool is replaced by advection
             double L = wth < 0 ? -ust * ust * ust * thA / (KARMAN * Thermo.G * wth) : 1e4;
             double hEq = Math.max(15, Math.min(600, 0.4 * Math.sqrt(ust * Math.min(L, 1e4) / F0)));
@@ -483,7 +486,7 @@ public final class ColumnPhysics {
                 for (double z = 2; z <= hs; z += Math.max(2, hs / 50)) {
                     double tz = stableTheta(s, k, f, thG, z) * Math.pow(Thermo.pressureHypso(pg, z, t2 + Thermo.T0) / 1000.0,
                             Thermo.KAPPA) - Thermo.T0;
-                    if (tz > tdew + 0.0065 * z * 0.3) break;
+                    if (tz > tdew - 0.0018 * z) break;                    // dew point of unmixed air falls ~1.8 K/km
                     fogTop = z;
                 }
                 fogTop = Math.max(fogTop, 5);
