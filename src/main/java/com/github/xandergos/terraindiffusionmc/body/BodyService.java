@@ -121,7 +121,7 @@ public final class BodyService {
             rt.force = true;
         });
         EntitySleepEvents.ALLOW_SLEEPING.register((player, pos) ->
-                player instanceof ServerPlayer sp ? BodyEffectsApplier.sleepProblem(sp) : null);
+                player instanceof ServerPlayer sp ? BodyEffectsApplier.sleepProblem(sp, pos) : null);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RUNTIME.remove(handler.getPlayer().getUUID()));
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             // death: the attachment was not copied, so the new body is 37 degC and dry; forget the old live state
@@ -131,8 +131,15 @@ public final class BodyService {
                 n.state = rt.state;
                 n.metEma = rt.metEma;
                 n.trend = rt.trend;
+                // keep the stage (hysteresis): the next update re-adds its modifiers on the new player, which marks
+                // them dirty and resyncs the client (it copied the old player's transient ones on this respawn)
+                n.stage = rt.stage;
+                n.band = rt.band;
+                BodyEffectsApplier.clearEffects(newPlayer, n);
+                BodyEffectsApplier.resyncModifiers(newPlayer);
+            } else {
+                BodyEffectsApplier.clear(newPlayer, n);
             }
-            BodyEffectsApplier.clear(newPlayer, n);
             n.force = true;
         });
     }
@@ -213,7 +220,7 @@ public final class BodyService {
             rt.state = new BodyState(s.core(), s.wet());
         }
         BodyState st = rt.state;
-        BodyEnvironment.Snapshot snap = BodyEnvironment.sample(p, st.wet, new double[]{rt.vx, rt.vy, rt.vz}, rt.metEma);
+        BodyEnvironment.Snapshot snap = BodyEnvironment.sample(p, st.wet, new double[]{rt.vx, rt.vy, rt.vz}, rt.metEma, st.core);
         double a5 = 1 - Math.exp(-dtReal / 5.0);
         rt.metEma = Double.isNaN(rt.metEma) ? snap.metTarget : rt.metEma + (snap.metTarget - rt.metEma) * a5;
         snap.in.met = rt.metEma;

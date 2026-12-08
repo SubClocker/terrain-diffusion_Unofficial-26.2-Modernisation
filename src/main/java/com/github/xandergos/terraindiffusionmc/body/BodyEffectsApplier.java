@@ -5,6 +5,10 @@ import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects.Stage;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import net.minecraft.ChatFormatting;
+import com.github.xandergos.terraindiffusionmc.mixin.ServerPlayerBedAccessor;
+import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -19,7 +23,12 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.attribute.BedRule;
+import net.minecraft.world.attribute.EnvironmentAttributes;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.LevelData;
 
 /**
  * The survival effects of body temperature on the server (task #70): attribute modifiers for movement, attack speed
@@ -184,6 +193,19 @@ public final class BodyEffectsApplier {
         }
     }
 
+    /**
+     * Marks the three body attributes dirty so the next attribute sync replaces the client's whole modifier list (an
+     * alive respawn from the End: the client copied the old player's transient body modifiers, the server has none).
+     */
+    static void resyncModifiers(Player p) {
+        Sink sink = new Sink(p);
+        for (String id : new String[]{BodyEffects.MOVE, BodyEffects.ATTACK, BodyEffects.MINING}) {
+            if (!Double.isNaN(sink.get(id))) continue;
+            sink.put(id, 0);
+            sink.remove(id);
+        }
+    }
+
     /** Removes the modifiers and resets the effect counters (the stage stays). */
     static void clearEffects(Player p, BodyService.Runtime rt) {
         BodyEffects.clear(new Sink(p));
@@ -225,7 +247,7 @@ public final class BodyEffectsApplier {
     }
 
     /** Whether sleeping is refused now, and why (EntitySleepEvents.ALLOW_SLEEPING). */
-    static Player.BedSleepingProblem sleepProblem(ServerPlayer p) {
+    static Player.BedSleepingProblem sleepProblem(ServerPlayer p, BlockPos pos) {
         if (!TerrainDiffusionConfig.bodySleepBlock()
                 || TerrainDiffusionConfig.bodyEffects() != TerrainDiffusionConfig.BodyEffectsMode.ON
                 || p.level().getServer() == null || !BodyService.applies(p.level().getServer()) || BodyService.immune(p)) {
@@ -233,7 +255,26 @@ public final class BodyEffectsApplier {
         }
         BodyService.Runtime rt = BodyService.RUNTIME.get(p.getUUID());
         if (rt == null || rt.stage == null || !rt.stage.noSleep()) return null;
+        // refusing here cancels all of ServerPlayer.startSleepInBed, which sets the bed spawn before its own checks:
+        // keep that, so a freezing player who reaches a shelter bed still respawns there
+        setBedSpawnAsVanilla(p, pos);
         return new Player.BedSleepingProblem(Component.translatable(rt.stage.cold()
                 ? "terrain-diffusion-mc.body.too_cold_to_sleep" : "terrain-diffusion-mc.body.too_hot_to_sleep"));
+    }
+
+    /** The spawn part of vanilla ServerPlayer.startSleepInBed (26.2): bed rule allows it, bed in reach, not obstructed. */
+    private static void setBedSpawnAsVanilla(ServerPlayer p, BlockPos pos) {
+        if (pos == null || p.isSleeping() || !p.isAlive()) return;
+        ServerLevel level = p.level();
+        BlockState bed = level.getBlockState(pos);
+        if (!bed.hasProperty(HorizontalDirectionalBlock.FACING)) return;
+        Direction facing = bed.getValue(HorizontalDirectionalBlock.FACING);
+        BedRule rule = level.environmentAttributes().getValue(EnvironmentAttributes.BED_RULE, pos);
+        if (!rule.canSetSpawn(level)) return;
+        ServerPlayerBedAccessor acc = (ServerPlayerBedAccessor) p;
+        if (!acc.terrainDiffusion$bedInRange(pos, facing) || acc.terrainDiffusion$bedBlocked(pos, facing)) return;
+        if (!EntitySleepEvents.ALLOW_SETTING_SPAWN.invoker().allowSettingSpawn(p, pos)) return;
+        p.setRespawnPosition(new ServerPlayer.RespawnConfig(
+                LevelData.RespawnData.of(level.dimension(), pos, p.getYRot(), p.getXRot()), false), true);
     }
 }

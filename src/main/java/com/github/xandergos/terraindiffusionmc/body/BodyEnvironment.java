@@ -43,6 +43,17 @@ public final class BodyEnvironment {
     /** Insulation of the bedding while sleeping, clo. */
     static final double BEDDING_CLO = 2.0;
 
+    /**
+     * How much of the bedding a sleeper keeps on, 0..1: all of it when the core is cooling (below 36.5 degC, fully
+     * by 35.5), otherwise less as the air warms past 20 degC (none by 26) or the core rises past 37 (none by 37.5).
+     */
+    static double beddingShare(double core, double ta) {
+        double cold = Mth.clamp((36.5 - core) / 1.0, 0, 1);
+        double air = Double.isNaN(ta) ? 1 : Mth.clamp((26 - ta) / 6.0, 0, 1);
+        double warmCore = Mth.clamp((37.5 - core) / 0.5, 0, 1);
+        return Math.max(cold, air * warmCore);
+    }
+
     /** One sample. */
     public static final class Snapshot {
         public final BodyInputs in = new BodyInputs();
@@ -72,7 +83,7 @@ public final class BodyEnvironment {
      * @param vel     the player's velocity, m/s (x, y, z), from its motion over the last update
      * @param metEma  the smoothed activity, MET (NaN: none yet; the target is used)
      */
-    static Snapshot sample(ServerPlayer p, double wet, double[] vel, double metEma) {
+    static Snapshot sample(ServerPlayer p, double wet, double[] vel, double metEma, double core) {
         Snapshot s = new Snapshot();
         BodyInputs in = s.in;
         ServerLevel level = p.level();
@@ -178,11 +189,15 @@ public final class BodyEnvironment {
         in.windproof = s.outfit.windproof();
         in.im = s.outfit.im();
         if (p.isSleeping()) {
-            // bedding (#70): a duvet is 2 to 3 clo; sleeping is a way to rewarm when not too far gone
-            in.clo += BEDDING_CLO;
-            in.windproof = Math.max(in.windproof, 0.8);
-            in.im = Math.min(in.im, 0.3);
-            s.bedding = true;
+            // bedding (#70): a duvet is 2 to 3 clo; sleeping is a way to rewarm when not too far gone. Only as much as
+            // helps: a sleeper in a warm room with a warm core kicks the covers off (no extra clo, sweat still dries)
+            double bed = beddingShare(core, ta);
+            if (bed > 0) {
+                in.clo += BEDDING_CLO * bed;
+                in.windproof += (Math.max(in.windproof, 0.8) - in.windproof) * bed;
+                in.im += (Math.min(in.im, 0.3) - in.im) * bed;
+                s.bedding = true;
+            }
         }
 
         // radiation: sun or shade, sky, ground, heat sources
