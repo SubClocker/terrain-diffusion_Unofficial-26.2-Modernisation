@@ -6,9 +6,11 @@
   "mixins": [
     "BiomeMixin",
     "CocoaBlockFarmingMixin",
+    "ConsumableBodyMixin",
     "CropBlockFarmingMixin",
     "EntityRiverCurrentMixin",
     "FireBlockWeatherMixin",
+    "FoodDataBodyMixin",
     "LevelChunkIndoorMixin",
     "LevelWeatherMixin",
     "MinecraftServerMixin",

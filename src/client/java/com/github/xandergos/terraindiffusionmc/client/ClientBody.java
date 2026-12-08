@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.body.BodyPayload;
+import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
@@ -69,6 +70,35 @@ public final class ClientBody {
         if (Float.isNaN(c)) return shown = Float.NaN;
         shown = Float.isNaN(shown) ? c : shown + (c - shown) * 0.2f;
         return shown;
+    }
+
+    /** The effect stage (BodyEffects.Stage), NORMAL when none or from an older server. */
+    public static BodyEffects.Stage stage() {
+        float v = value(BodyPayload.STAGE);
+        return Float.isNaN(v) ? BodyEffects.Stage.NORMAL : BodyEffects.Stage.of(Math.round(v));
+    }
+
+    /** Shivering 0..1. */
+    public static float shiver() {
+        float v = value(BodyPayload.SHIVER);
+        return Float.isNaN(v) ? 0f : Math.max(0f, Math.min(1f, v));
+    }
+
+    /** The server's body.effects: 0 off, 1 visual, 2 on (0 when unknown). */
+    public static int mode() {
+        float v = value(BodyPayload.MODE);
+        return Float.isNaN(v) ? 0 : Math.round(v);
+    }
+
+    /** BodyEffects.BIT_* flags. */
+    public static int bits() {
+        float v = value(BodyPayload.EFFECT_BITS);
+        return Float.isNaN(v) ? 0 : Math.round(v);
+    }
+
+    /** Whether the effect visuals (overlays, motion, label) apply now. Client thread. */
+    public static boolean effectsVisible() {
+        return visible() && mode() >= 1;
     }
 
     /** Felt temperature for the weather HUD, or NaN (off, immune players included: the number is still true). */

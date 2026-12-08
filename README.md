@@ -346,7 +346,15 @@ Players have a **body temperature**; see the [Body Temperature](wiki/Body-Temper
   (< 35 °C) in about 4 real minutes; in full leather, walking, you stay near 36.6 °C. Sprinting in 40 °C sun brings heat
   stress (> 38.5 °C) in about 2 minutes. `body.time_scale` sets the pace.
 - **A meter above the hearts**: a small thermometer from cold blue to hot red with an arrow for where it is going;
-  `/td-body` tells everything. No effects on health yet.
+  `/td-body` tells everything.
+- **Effects of the extremes**, in named stages with a label by the meter: in the cold, clumsy hands (slower mining and
+  attacks), then slower walking, hunger from shivering, slower healing and frost at the screen's edge; in the heat,
+  hunger from sweating, slower healing, weakness and a heat haze. Damage ("froze to death", "died of heat stroke") only
+  below 30 °C or above 41 °C core, minutes after the first warnings: never on Peaceful, never below 3 hearts on Easy.
+  Fire, shelter, dry clothes, a bed (not when severe), hot stew and cold drinks help. Penalties are attribute
+  modifiers (no potion icons), removed at once in creative, on death or when switched off; `body.effects=on|visual|off`
+  and `body.effects_strength` scale them, and the client setting **Body screen effects** (full/reduced/off) tones the
+  screen effects down.
 - Saved per player (kept across relogs, reset by death); off with the gamerule `terrain-diffusion-mc:body_temperature`
   or `body.enabled=false`; creative and spectator are immune. Terrain Diffusion worlds only.
 

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.body;
 
+import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyPhysics;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyState;
 import com.github.xandergos.terraindiffusionmc.body.core.Clothing;
@@ -49,6 +50,7 @@ public final class BodyCommands {
 
     private static int reset(CommandContext<CommandSourceStack> c, ServerPlayer p) {
         BodyService.set(p, BodyState.NORMAL, 0);
+        BodyEffectsApplier.clear(p, BodyService.runtime(p));
         c.getSource().sendSuccess(() -> Component.literal("Body of " + p.getName().getString() + " reset to 37.0 °C, dry"), true);
         return 1;
     }
@@ -78,7 +80,9 @@ public final class BodyCommands {
             src.sendSuccess(() -> Component.literal("No reading yet; ask again in a second"), false);
             return 0;
         }
-        for (String line : lines(rt)) src.sendSuccess(() -> Component.literal(line), false);
+        List<String> lines = lines(rt);
+        lines.addAll(1, effectLines(p, rt));
+        for (String line : lines) src.sendSuccess(() -> Component.literal(line), false);
         return 1;
     }
 
@@ -149,11 +153,79 @@ public final class BodyCommands {
                 s.inWater ? String.format(Locale.ROOT, "%.0f %% at %.1f °C", s.in.fImm * 100, s.in.tw) : "no"));
         double ad = BodyPhysics.AD;
         double produce = (d.m + d.shiv) * ad, dry = d.dry * ad, evap = d.esk * ad, breath = d.res * ad;
+        String meal = rt.intakes.active() ? String.format(Locale.ROOT, " · food %+.0f W",
+                rt.intakes.rate() / TerrainDiffusionConfig.bodyTimeScale()) : "";
         out.add(String.format(Locale.ROOT, "Heat: produce %.0f W (%s %.1f MET + shivering %.0f W, food %d) · lose %.0f W "
-                        + "(dry %.0f, sweat/wet %.0f, breath %.0f) · net %+.0f W",
-                produce, s.activity, s.in.met, d.shiv * ad, s.food, dry + evap + breath, dry, evap, breath, d.netW()));
+                        + "(dry %.0f, sweat/wet %.0f, breath %.0f) · net %+.0f W%s",
+                produce, s.activity, s.in.met, d.shiv * ad, s.food, dry + evap + breath, dry, evap, breath, d.netW(), meal));
         out.add(String.format(Locale.ROOT, "Rules: on · time scale ×%.0f · immune %s · update %.2f ms",
                 TerrainDiffusionConfig.bodyTimeScale(), rt.immune ? "yes" : "no", rt.nanos / 1e6));
+        return out;
+    }
+
+    /** The "Effects:" and "Recovery:" lines (#70). */
+    static List<String> effectLines(ServerPlayer p, BodyService.Runtime rt) {
+        List<String> out = new ArrayList<>();
+        BodyEffects.Stage stage = rt.stage != null ? rt.stage : BodyEffects.Stage.NORMAL;
+        TerrainDiffusionConfig.BodyEffectsMode mode = TerrainDiffusionConfig.bodyEffects();
+        if (rt.immune) {
+            out.add("Effects: none (creative/spectator)");
+            return out;
+        }
+        if (mode != TerrainDiffusionConfig.BodyEffectsMode.ON) {
+            out.add(String.format(Locale.ROOT, "Effects: off (body.effects=%s) · stage %s", mode.name().toLowerCase(Locale.ROOT),
+                    stage.label));
+            return out;
+        }
+        int diff = BodyEffectsApplier.difficulty(p);
+        boolean hc = BodyEffectsApplier.hardcore(p);
+        double f = BodyEffects.factor(diff, hc, TerrainDiffusionConfig.bodyEffectsStrength());
+        BodyEffects.Penalty pen = BodyEffects.penalty(stage, f);
+        StringBuilder b = new StringBuilder(String.format(Locale.ROOT, "Effects (%s%s, ×%.2f): %s",
+                p.level().getDifficulty().getSerializedName(), hc ? ", hardcore" : "", f, stage.label));
+        if (stage == BodyEffects.Stage.NORMAL && rt.shiver > 0.25) b.append(" (shivering)");
+        if (pen.move() != 0) b.append(String.format(Locale.ROOT, " · move %.0f %%", pen.move() * 100));
+        if (pen.attack() != 0) b.append(String.format(Locale.ROOT, " · attack speed %.0f %%", pen.attack() * 100));
+        if (pen.mining() != 0) b.append(String.format(Locale.ROOT, " · mining %.0f %%", pen.mining() * 100));
+        if (pen.regen() < 1) b.append(String.format(Locale.ROOT, " · healing ×%.2f", pen.regen()));
+        double exh = BodyEffects.exhaustion(rt.diag, rt.state.core) * f;
+        if (exh > 0.0005) {
+            b.append(String.format(Locale.ROOT, " · hunger +%.3f/s", exh));
+            if (rt.diag.shiv > 0) b.append(String.format(Locale.ROOT, " (shivering %.1f MET)", rt.diag.shiv / BodyPhysics.MET));
+            else b.append(" (sweating)");
+        }
+        double interval = TerrainDiffusionConfig.bodyDamage() ? BodyEffects.damageInterval(diff, hc) : 0;
+        if (interval > 0) {
+            float floor = BodyEffects.damageFloor(diff, hc);
+            b.append(String.format(Locale.ROOT, " · damage below 30 / above 41 °C (1 HP / %.0f s%s)%s", interval,
+                    floor > 0 ? String.format(Locale.ROOT, ", not below %.0f HP", floor) : "",
+                    stage.critical() ? " NOW" : ""));
+        } else {
+            b.append(" · no damage");
+        }
+        boolean noSleep = TerrainDiffusionConfig.bodySleepBlock() && stage.noSleep();
+        b.append(noSleep ? " · sleep refused" : " · sleep ok");
+        out.add(b.toString());
+
+        // what helps
+        BodyEnvironment.Snapshot s = rt.last;
+        List<String> tips = new ArrayList<>();
+        if (stage.cold() || (stage == BodyEffects.Stage.NORMAL && rt.shiver > 0.25)) {
+            if (s != null && s.inWater) tips.add("get out of the water");
+            tips.add("fire or shelter");
+            if (rt.state.wet > 0.3) tips.add(String.format(Locale.ROOT, "dry clothes (wet %.0f %%)", rt.state.wet * 100));
+            tips.add("warmer armour (leather)");
+            tips.add("hot stew +150 kJ");
+            tips.add(stage.noSleep() ? "no bed until warmer" : "a bed adds 2 clo");
+        } else if (stage.hot()) {
+            tips.add("shade");
+            tips.add("rest (stop sprinting)");
+            tips.add("cold drink or melon");
+            if (s != null && !s.pieces.isEmpty()) tips.add("take off armour");
+            if (s != null && !s.heat.top().isEmpty()) tips.add("move away from " + s.heat.top().get(0).name());
+            tips.add("a swim");
+        }
+        if (!tips.isEmpty()) out.add("Recovery: " + String.join("; ", tips));
         return out;
     }
 

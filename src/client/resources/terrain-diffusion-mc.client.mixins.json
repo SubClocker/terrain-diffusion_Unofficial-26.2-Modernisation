@@ -9,6 +9,8 @@
     "CloudRendererMixin",
     "CreateWorldScreenMixin",
     "CreateWorldScreenWorldTabMixin",
+    "GameRendererBodyMixin",
+    "ItemInHandRendererBodyMixin",
     "LightningBoltSoundMixin"
   ],
   "injectors": {

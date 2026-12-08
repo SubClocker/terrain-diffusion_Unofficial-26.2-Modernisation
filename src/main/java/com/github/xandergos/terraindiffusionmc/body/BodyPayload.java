@@ -23,7 +23,9 @@ public record BodyPayload(int flags, float[] v) implements CustomPacketPayload {
 
     /** Value indices. */
     public static final int CORE = 0, SKIN = 1, TREND = 2, FELT = 3, TA = 4, TMRT = 5, CLO = 6, NET_W = 7, WET = 8,
-            MET_W = 9, WIND = 10, COUNT = 11;
+            MET_W = 9, WIND = 10,
+    /** #70: effect stage (BodyEffects.Stage ordinal), shivering 0..1, body.effects (0 off, 1 visual, 2 on), BIT_* flags. */
+            STAGE = 11, SHIVER = 12, MODE = 13, EFFECT_BITS = 14, COUNT = 15;
     private static final int MAX_COUNT = 256;
 
     public static final StreamCodec<FriendlyByteBuf, BodyPayload> CODEC = CustomPacketPayload.codec(

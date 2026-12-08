@@ -2,7 +2,7 @@
 
 In a Terrain Diffusion world, **players have a body temperature**. The weather is not only a number on the HUD: what it *feels like* where you stand depends on the wind at you, the sun or shade, the sky, wet clothes, water and fires nearby, and your **core temperature** follows that over minutes. A meter above the hearts shows it, and `/td-body` explains it.
 
-This step has **no effects on health yet** (those come next). Everything here comes from the mod's code: the `body` package, with the clothing and radiant-heat table in `terrain-diffusion-mc-body.json`. For the air itself see [[Weather and Climate]]; for rooms see [[Indoor Temperature]].
+Being too cold or too hot has **effects** in named stages (see [Effects](#effects)). Everything here comes from the mod's code: the `body` package, with the clothing and radiant-heat table in `terrain-diffusion-mc-body.json`. For the air itself see [[Weather and Climate]]; for rooms see [[Indoor Temperature]].
 
 **Contents**
 - [At a glance](#at-a-glance)
@@ -11,6 +11,7 @@ This step has **no effects on health yet** (those come next). Everything here co
 - [The body](#the-body)
 - [Wetness](#wetness)
 - [The meter and /td-body](#the-meter-and-td-body)
+- [Effects](#effects)
 - [Examples](#examples)
 - [Settings, gamerule and config](#settings-gamerule-and-config)
 - [Changing the clothing table](#changing-the-clothing-table)
@@ -86,6 +87,33 @@ Wetness (0 to 100 %) is kept per player:
 - **The weather display** adds "· feels −14°C" after the temperature when the felt temperature differs by a degree or more.
 - **`/td-body`** prints the core and skin, the trend and when the next threshold is reached at this rate; what it feels like and why (air or room, mean radiant and operative temperature, the wind at you as open wind × shelter and your motion, humidity); the sun, sky and the strongest heat sources; each clothing piece with its wet and cold factors; wetness and rain; the heat made and lost in watts. `/td-body <player>` (operators), `/td-body reset [player]` (37 °C, dry) and `/td-body set <core> [player]` are for testing.
 
+## Effects
+
+What the core temperature does, in **stages**. A stage is left only 0.15 °C past its edge, so labels do not flicker. The stage shows as an icon and a word to the right of the meter ("Shivering", "Mild hypothermia", "Hypothermia", "Severe hypothermia", "Freezing!", "Heat stress", "Heat exhaustion", "Heat stroke", "Overheating!"), and on entering a worse stage the action bar gives a one-line hint. The server applies everything; the penalties are attribute modifiers with fixed ids (`terrain-diffusion-mc:body_move`, `body_attack`, `body_mining`), not potion effects, so they show no icon, are never saved, and come off at once.
+
+| Stage | Core | Move | Attack speed | Mining | Healing | Other |
+|---|---|---|---|---|---|---|
+| Critical hypothermia | < 30 °C | −35 % | −45 % | −60 % | none | damage, woken from sleep, heavy frost, dark tunnel, slow sway |
+| Severe hypothermia | < 32 °C | −25 % | −35 % | −50 % | ×0.5 | no sleep, strong frost, dark pulse, "You feel strangely warm…" now and then |
+| Moderate hypothermia | < 33 °C | −12 % | −20 % | −30 % | ×0.75 | frost, view tremor while shivering |
+| Mild hypothermia | < 35 °C | −5 % | −10 % | −15 % | ×1 | light frost, hands shake |
+| Normal | 35–38.5 °C | | | | | hands shake while shivering ("Shivering") |
+| Heat stress | > 38.5 °C | | | −5 % | ×0.75 | faint warm vignette |
+| Heat exhaustion | > 39.5 °C | −8 % | −10 % | −10 % | ×0.5 | warm vignette, gentle wobble |
+| Heat stroke | > 40 °C | −15 % | −20 % | −20 % | ×0.25 | no sleep, strong vignette, wobble |
+| Critical heat | > 41 °C | −20 % | −25 % | −25 % | none | damage, woken from sleep |
+
+- **Difficulty and strength**: the penalties are ×0.5 on Peaceful, ×0.75 on Easy, full on Normal and Hard (hardcore counts as Hard), times `body.effects_strength`. Slower movement also narrows the field of view a little, as Slowness does (vanilla *FOV Effects* scales that).
+- **Hunger**: shivering costs exhaustion in proportion to how hard you shiver (full shivering 0.08 a second, one food point per 50 s); above 38.5 °C sweating costs up to 0.10 a second. Sprinting is already charged by vanilla and is not charged twice.
+- **Healing**: natural regeneration (with food 18 or more) runs at the stage's rate; starvation is untouched.
+- **Damage**: only at the two critical stages, 1 HP per interval, the first one full interval after the stage starts: Peaceful none, Easy every 10 s and never below 6 HP, Normal every 5 s, Hard and hardcore every 3 s. It ignores armour, shields and Protection. "froze to death" / "died of heat stroke". Fire Resistance blocks heat-stroke damage (it counts as fire).
+- **Sleep**: refused at severe or critical either side ("You are too cold to sleep"); a sleeper reaching a critical stage is woken. In bed you have **2 clo of bedding**, so sleeping is a way to rewarm when not too far gone.
+- **Food and drink** (the `food` section of the table): stews and soups +150 kJ (rabbit stew +180), about +0.57 °C to the core over a minute; melon slice −60 kJ; milk and water/potions −40 kJ; berries and apples −10 kJ. Real soup holds about 40 kJ; these are about 3× for play. `/td-body` shows "food +N W" while it is being taken in.
+- **Time**: naked in a −20 °C blizzard: mild hypothermia after about 4.7 real minutes, severe after 12, critical (damage possible) after 16. Sprinting non-stop in 40 °C sun: heat stress after 2 minutes, critical after about 7. Idle on a Nether lava shore: heat stress only.
+- **Screen effects** are HUD layers and a small change of the view and hand poses, so they work with and without shaders (Iris, Distant Horizons). The client setting **Body screen effects**: *Full*; *Reduced* (fainter, steady, no camera motion, hands at half); *Off*. Vanilla *Distortion Effects* also scales the camera motion. **Body state label** turns the icon and word off.
+- **Cleanup**: the modifiers are removed when you are creative, spectator or invulnerable, when the gamerule or `body.enabled` turns the body off, with `body.effects` other than `on`, on death, on joining and with `/td-body reset`.
+- **`/td-body`** adds an **Effects** line (stage, each penalty, hunger rate, the damage rule, sleep) and a **Recovery** line (what would help now).
+
 ## Examples
 
 At the default time scale 6, from the body model's own test (minutes are real minutes):
@@ -107,9 +135,9 @@ At the default time scale 6, from the body model's own test (minutes are real mi
 
 ## Settings, gamerule and config
 
-- Client settings (Weather Display page): **Feels like** (on/off) and **Body meter** (Off / Bar / Bar + number).
+- Client settings (Weather Display page): **Feels like** (on/off), **Body meter** (Off / Bar / Bar + number), **Body screen effects** (Full / Reduced / Off) and **Body state label** (on/off).
 - Gamerule **`terrain-diffusion-mc:body_temperature`** (on by default): `/gamerule terrain-diffusion-mc:body_temperature false` switches it off for the world; the saved temperatures are kept.
-- `terrain-diffusion-mc.properties`: `body.enabled` (true), `body.time_scale` (6, 1..72), `body.base_clo` (0.5), `body.radius` (8 blocks, 2..16), `body.nether_air_c` (38), `body.end_air_c` (5).
+- `terrain-diffusion-mc.properties`: `body.enabled` (true), `body.time_scale` (6, 1..72), `body.base_clo` (0.5), `body.radius` (8 blocks, 2..16), `body.nether_air_c` (38), `body.end_air_c` (5), `body.other_air_c` (20); effects: `body.effects` (`on`, `visual` = screen effects and labels only, `off`), `body.effects_strength` (1.0, 0..2), `body.damage` (true), `body.sleep_block` (true).
 - The core and wetness are saved on the player: kept across relogs and dimension changes, reset to 37 °C and dry by death.
 
 ## Changing the clothing table
@@ -119,12 +147,13 @@ Put a copy of `terrain-diffusion-mc-body.json` (from the mod jar) in `config/` a
 - `materials`: keyed by the armour's equipment asset (`leather`, `iron`, or another mod's `somemod:wool`): `clo` (four numbers for head, chest, legs, feet, or one), `wind`, `perm`, `absorb`, `shed`, `conduct`, `solar`.
 - `items`: an item id, a glob (`somemod:fur_*`) or an item tag (`#c:armors`), with the same fields, `material` to start from and `slot`.
 - `radiant`: a block id, glob or block tag: `temp_c`, `emissivity`, `area` (m², `area_flowing` for flowing fluid), `face` (`up` for a pool or a floor block), `when` (`lit`, `always`, `source`).
+- `food`: an item id, glob or item tag (`#c:foods/soup`): `kj` (heat brought into the body, negative cools; 0 removes an entry) and `seconds` (real seconds it takes, default 30).
 
 Armour that no entry names is found by its equipment asset in `materials`, then by words in its id (leather, fur, wool, hide, cloth; iron, steel; chain; gold; diamond; netherite; copper, bronze), then counted as generic armour. The table is read at server start and on `/reload`.
 
 ## Limitations
 
-- No effects on health, movement or hunger yet.
+- Frostbite (lasting harm to cold skin) is not modelled yet.
 - Sun through windows is not counted indoors (the room's temperature already includes it).
 - The felt temperature can read high next to a fire indoors: it is the radiant heat on the side facing the fire.
 - Swimming in cold water cools more slowly than floating (exercise heat); sprinting in hot sun reaches heat stress fast. Both can be slowed with `body.time_scale`.

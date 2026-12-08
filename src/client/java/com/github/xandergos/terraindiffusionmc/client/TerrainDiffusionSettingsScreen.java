@@ -73,7 +73,10 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         toggle("hud_gusts", ClientSettings.hudGusts(), ClientSettings::setHudGusts),
                         toggle("hud_feels_like", ClientSettings.hudFeelsLike(), ClientSettings::setHudFeelsLike),
                         choice("body_meter", ClientSettings.BodyMeter.values(), ClientSettings.bodyMeter(),
-                                m -> m.label, ClientSettings::setBodyMeter));
+                                m -> m.label, ClientSettings::setBodyMeter),
+                        choice("body_effects", ClientSettings.BodyEffects.values(), ClientSettings.bodyEffects(),
+                                m -> m.label, ClientSettings::setBodyEffects),
+                        toggle("body_label", ClientSettings.bodyLabel(), ClientSettings::setBodyLabel));
             }
             case CALENDAR -> {
                 this.list.addBig(toggle("calendar", ClientSettings.calendar(), ClientSettings::setCalendar));

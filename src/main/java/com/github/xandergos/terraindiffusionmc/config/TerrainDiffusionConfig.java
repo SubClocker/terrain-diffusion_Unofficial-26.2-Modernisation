@@ -127,6 +127,34 @@ public final class TerrainDiffusionConfig {
         return readDouble("body.other_air_c", 20);
     }
 
+    /** What body temperature does to players (#70): penalties and damage, visuals only, or nothing. */
+    public enum BodyEffectsMode { OFF, VISUAL, ON }
+
+    /** {@code body.effects = on | visual | off} (also true/false). */
+    public static BodyEffectsMode bodyEffects() {
+        String v = readString("body.effects", "on");
+        return switch (v) {
+            case "off", "false", "none" -> BodyEffectsMode.OFF;
+            case "visual", "visuals", "visual_only" -> BodyEffectsMode.VISUAL;
+            default -> BodyEffectsMode.ON;
+        };
+    }
+
+    /** Scales the movement/attack/mining penalties, slower healing and the hunger of the body effects (0..2). */
+    public static double bodyEffectsStrength() {
+        return clamp(readDouble("body.effects_strength", 1.0), 0, 2);
+    }
+
+    /** Damage at the critical stages (below 30 and above 41 degC); difficulty sets the rate. */
+    public static boolean bodyDamage() {
+        return readBoolean("body.damage", true);
+    }
+
+    /** Refuse sleep at severe hypothermia or heat stroke, and wake critical sleepers. */
+    public static boolean bodySleepBlock() {
+        return readBoolean("body.sleep_block", true);
+    }
+
     private static double clamp(double v, double lo, double hi) {
         return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
     }

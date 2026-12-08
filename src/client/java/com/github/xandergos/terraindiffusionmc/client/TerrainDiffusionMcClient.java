@@ -99,6 +99,9 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         ClientBody.init();
         HudElementRegistry.attachElementAfter(VanillaHudElements.ARMOR_BAR,
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "body"), new BodyHud());
+        // frost, heat and dark-edge overlays of body temperature (#70), with vanilla's camera overlays
+        HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS,
+                Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "body_fx"), new BodyFxHud());
         HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "calendar"), new CalendarHud());
         KeyMapping.Category category = KeyMapping.Category.register(

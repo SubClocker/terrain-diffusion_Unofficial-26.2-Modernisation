@@ -40,6 +40,8 @@ public final class BodyEnvironment {
 
     /** Sun ray: blocks looked through toward the sun at most. */
     static final int SUN_RAY = 48;
+    /** Insulation of the bedding while sleeping, clo. */
+    static final double BEDDING_CLO = 2.0;
 
     /** One sample. */
     public static final class Snapshot {
@@ -60,6 +62,7 @@ public final class BodyEnvironment {
         public double metTarget;
         public int food = 20;
         public double felt;
+        public boolean bedding;
     }
 
     /**
@@ -174,6 +177,13 @@ public final class BodyEnvironment {
         in.clo = s.outfit.clo();
         in.windproof = s.outfit.windproof();
         in.im = s.outfit.im();
+        if (p.isSleeping()) {
+            // bedding (#70): a duvet is 2 to 3 clo; sleeping is a way to rewarm when not too far gone
+            in.clo += BEDDING_CLO;
+            in.windproof = Math.max(in.windproof, 0.8);
+            in.im = Math.min(in.im, 0.3);
+            s.bedding = true;
+        }
 
         // radiation: sun or shade, sky, ground, heat sources
         scene.ta = ta;

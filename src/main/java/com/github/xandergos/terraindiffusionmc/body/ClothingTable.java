@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.body;
 
+import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import com.github.xandergos.terraindiffusionmc.body.core.Clothing;
 import com.github.xandergos.terraindiffusionmc.indoor.InsulationTable;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
@@ -92,6 +93,7 @@ public final class ClothingTable {
         final List<Map.Entry<TagKey<Item>, Spec>> tags = new ArrayList<>();
         final HashMap<CacheKey, Resolved> cache = new HashMap<>();
         Radiant radiant;
+        final BodyEffects.FoodRules food = new BodyEffects.FoodRules();
     }
 
     private static volatile Tables tables;
@@ -104,6 +106,21 @@ public final class ClothingTable {
     public static Radiant radiant() {
         Tables t = tables;
         return t != null ? t.radiant : null;
+    }
+
+    /**
+     * The heat a food or drink brings into the body (the {@code food} section), or null when it is not listed or
+     * brings none. Server thread.
+     */
+    public static BodyEffects.FoodHeat food(ItemStack stack) {
+        Tables t = tables;
+        if (t == null || stack == null || stack.isEmpty()) return null;
+        String id = BuiltInRegistries.ITEM.getKey(stack.getItem()).toString();
+        BodyEffects.FoodHeat h = t.food.lookup(id, tag -> {
+            Identifier tid = Identifier.tryParse(tag);
+            return tid != null && stack.is(TagKey.create(Registries.ITEM, tid));
+        });
+        return h == null || h.none() ? null : h;
     }
 
     // ------------------------------------------------------------------
@@ -306,11 +323,11 @@ public final class ClothingTable {
     /** {@code over}'s sections merged over {@code base}'s: per key (spelling normalised), and per field within a key. */
     static JsonObject merge(JsonObject base, JsonObject over) {
         JsonObject out = base.deepCopy();
-        for (String section : List.of("materials", "items", "radiant")) {
+        for (String section : List.of("materials", "items", "radiant", "food")) {
             if (out.has(section) && out.get(section).isJsonObject()) out.add(section, normSection(section, out.getAsJsonObject(section)));
         }
         if (over == null) return out;
-        for (String section : List.of("materials", "items", "radiant")) {
+        for (String section : List.of("materials", "items", "radiant", "food")) {
             if (!over.has(section) || !over.get(section).isJsonObject()) continue;
             JsonObject dst = out.has(section) && out.get(section).isJsonObject() ? out.getAsJsonObject(section) : new JsonObject();
             for (Map.Entry<String, JsonElement> e : normSection(section, over.getAsJsonObject(section)).entrySet()) {
@@ -406,6 +423,20 @@ public final class ClothingTable {
                 }
             }
         }
+        if (root.has("food")) {
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("food").entrySet()) {
+                String k = e.getKey();
+                if (k.startsWith("_")) continue;
+                try {
+                    JsonObject o = e.getValue().getAsJsonObject();
+                    double kj = o.has("kj") ? o.get("kj").getAsDouble() : 0;
+                    if (!Double.isFinite(kj) || Math.abs(kj) > 5000) throw new IllegalArgumentException("kj out of range");
+                    t.food.add(k, kj, o.has("seconds") ? o.get("seconds").getAsDouble() : 30);
+                } catch (RuntimeException ex) {
+                    bad("food", k, ex);
+                }
+            }
+        }
         // radiant heat
         Map<String, RadSpec> rExact = new HashMap<>();
         List<Map.Entry<Pattern, RadSpec>> rGlobs = new ArrayList<>();
@@ -488,8 +519,8 @@ public final class ClothingTable {
         }
         t.radiant = rad;
         tables = t;
-        LOG.info("Body temperature: clothing table ({} materials, {} items) and {} radiant block states built in {} ms{}",
-                t.materials.size(), t.exact.size() + t.globs.size() + t.tags.size(), count,
+        LOG.info("Body temperature: clothing table ({} materials, {} items), {} foods and {} radiant block states built in {} ms{}",
+                t.materials.size(), t.exact.size() + t.globs.size() + t.tags.size(), t.food.size(), count,
                 (System.nanoTime() - t0) / 1_000_000, cfg != null ? " (with config/" + FILE + ")" : "");
     }
 }

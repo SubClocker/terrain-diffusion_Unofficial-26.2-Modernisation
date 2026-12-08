@@ -8,7 +8,9 @@
     "items: exact item id, glob (somemod:fur_*) or item tag (#c:armors); fields as materials plus 'material' to start from and 'slot' (head/chest/legs/feet).",
     "  Unknown worn items: their equipment asset in materials, then name words (leather, fur, wool, iron, chain, gold, diamond, netherite, copper...), then 'generic'.",
     "radiant: block id, glob or block tag: temp_c (flame or surface), emissivity, area m2 (area_flowing for flowing fluid), face up|all, when lit|always|source.",
-    "  Blocks with indoor heat (terrain-diffusion-mc-insulation.json) and no entry here radiate as 600 degC, emissivity 0.5, area min(1, W/5000)."
+    "  Blocks with indoor heat (terrain-diffusion-mc-insulation.json) and no entry here radiate as 600 degC, emissivity 0.5, area min(1, W/5000).",
+    "food: item id, glob or item tag: kj = heat brought into the body (negative cools), delivered over 'seconds' real seconds (default 30).",
+    "  150 kJ warms the core about 0.57 K. Real soup is ~40 kJ; these are ~3x for play. kj 0 removes an entry."
   ],
   "materials": {
     "leather":        {"clo": [0.10, 0.45, 0.30, 0.10], "wind": 0.6,  "perm": 0.20, "absorb": 0.7, "shed": 0.25, "conduct": 0.0, "solar": 0.75},
@@ -49,5 +51,19 @@
     "#minecraft:candles": {"temp_c": 900, "emissivity": 0.2, "area": 0.002, "when": "lit"},
     "minecraft:jack_o_lantern": {"temp_c": 60, "emissivity": 0.9, "area": 0.2},
     "minecraft:redstone_lamp": {"temp_c": 60, "emissivity": 0.9, "area": 0.2, "when": "lit"}
+  },
+  "food": {
+    "#c:foods/soup": {"kj": 150, "seconds": 60},
+    "minecraft:mushroom_stew": {"kj": 150, "seconds": 60},
+    "minecraft:rabbit_stew": {"kj": 180, "seconds": 60},
+    "minecraft:beetroot_soup": {"kj": 150, "seconds": 60},
+    "minecraft:suspicious_stew": {"kj": 150, "seconds": 60},
+    "minecraft:honey_bottle": {"kj": 0},
+    "minecraft:milk_bucket": {"kj": -40, "seconds": 20},
+    "minecraft:potion": {"kj": -40, "seconds": 20},
+    "minecraft:melon_slice": {"kj": -60, "seconds": 30},
+    "minecraft:sweet_berries": {"kj": -10, "seconds": 10},
+    "minecraft:glow_berries": {"kj": -10, "seconds": 10},
+    "minecraft:apple": {"kj": -10, "seconds": 10}
   }
 }

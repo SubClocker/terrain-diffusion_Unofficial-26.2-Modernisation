@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.body;
 
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyPhysics;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyState;
 import com.github.xandergos.terraindiffusionmc.body.core.FeltIndex;
@@ -10,6 +11,7 @@ import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.fabricmc.fabric.api.entity.event.v1.EntitySleepEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
@@ -37,7 +39,8 @@ import java.util.UUID;
  * and sent to the client's meter ({@link BodyPayload}). The body runs on real time × {@code body.time_scale}, never
  * on the game clock: a sleep or {@code /time} jump does not jump it. Only in Terrain Diffusion worlds, while the
  * config and the gamerule {@code terrain-diffusion-mc:body_temperature} allow it; creative, spectator and
- * invulnerable players are immune. No game effects here (task #70).
+ * invulnerable players are immune. What the temperature does to the player (task #70) is
+ * {@link BodyEffectsApplier}'s.
  */
 public final class BodyService {
     private BodyService() {
@@ -88,6 +91,15 @@ public final class BodyService {
         boolean immune;
         long nanos;
         double vx, vy, vz;
+        // effects (#70)
+        BodyEffects.Stage stage = BodyEffects.Stage.NORMAL;
+        BodyEffects.Penalty penalty = BodyEffects.Penalty.NONE;
+        double regen = 1, shiver, exhaustion;
+        final BodyEffects.RegenGate regenGate = new BodyEffects.RegenGate();
+        final BodyEffects.DamageClock damage = new BodyEffects.DamageClock();
+        final BodyEffects.Intakes intakes = new BodyEffects.Intakes();
+        int bits;
+        long lastHint = -1_000_000, paradoxNext = -1, paradoxUntil = -1;
     }
 
     static final Map<UUID, Runtime> RUNTIME = new HashMap<>();
@@ -102,7 +114,14 @@ public final class BodyService {
         ServerLifecycleEvents.END_DATA_PACK_RELOAD.register((s, rm, ok) -> ClothingTable.build());
         ServerLifecycleEvents.SERVER_STOPPED.register(s -> RUNTIME.clear());
         ServerTickEvents.END_SERVER_TICK.register(BodyService::tick);
-        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> runtime(handler.getPlayer()).force = true);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            // transient modifiers are never saved; this is only a safety net
+            Runtime rt = runtime(handler.getPlayer());
+            BodyEffectsApplier.clear(handler.getPlayer(), rt);
+            rt.force = true;
+        });
+        EntitySleepEvents.ALLOW_SLEEPING.register((player, pos) ->
+                player instanceof ServerPlayer sp ? BodyEffectsApplier.sleepProblem(sp) : null);
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> RUNTIME.remove(handler.getPlayer().getUUID()));
         ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> {
             // death: the attachment was not copied, so the new body is 37 degC and dry; forget the old live state
@@ -113,6 +132,7 @@ public final class BodyService {
                 n.metEma = rt.metEma;
                 n.trend = rt.trend;
             }
+            BodyEffectsApplier.clear(newPlayer, n);
             n.force = true;
         });
     }
@@ -144,6 +164,7 @@ public final class BodyService {
             if (!on) {
                 if (!rt.sentOff) {
                     send(p, new BodyPayload(0, BodyPayload.blank()));
+                    BodyEffectsApplier.clear(p, rt);
                     rt.sentOff = true;
                 }
                 rt.lastTick = -1;
@@ -200,12 +221,16 @@ public final class BodyService {
         snap.in.immune = rt.immune;
         double prev = st.core;
         BodyPhysics.step(st, snap.in, dtReal * TerrainDiffusionConfig.bodyTimeScale(), rt.diag);
+        // food and drink: their heat goes straight to the core (shivering and sweating answer it next step)
+        if (rt.immune) rt.intakes.clear();
+        else if (rt.intakes.active()) st.core = BodyEffects.warm(st.core, rt.intakes.step(dtReal));
         double rate = (st.core - prev) / dtReal * 60.0;   // K per real minute
         double a10 = 1 - Math.exp(-dtReal / 10.0);
         rt.trend = Double.isNaN(rt.trend) ? rate : rt.trend + (rate - rt.trend) * a10;
         rt.band = BodyState.band(st.core, rt.band);
         snap.felt = FeltIndex.felt(snap.in, st.wet);
         rt.last = snap;
+        BodyEffectsApplier.apply(p, rt, dtReal, tick);
         p.setAttached(BODY, new Saved((float) st.core, (float) st.wet, 1));
         rt.nanos = System.nanoTime() - t0;
         send(p, payload(rt));
@@ -232,6 +257,11 @@ public final class BodyService {
         v[BodyPayload.WET] = (float) st.wet;
         v[BodyPayload.MET_W] = (float) (rt.diag.m + rt.diag.shiv);
         v[BodyPayload.WIND] = (float) s.in.v;
+        TerrainDiffusionConfig.BodyEffectsMode mode = TerrainDiffusionConfig.bodyEffects();
+        v[BodyPayload.STAGE] = rt.immune ? BodyEffects.Stage.NORMAL.ordinal() : rt.stage.ordinal();
+        v[BodyPayload.SHIVER] = rt.immune ? 0f : (float) rt.shiver;
+        v[BodyPayload.MODE] = mode.ordinal();
+        v[BodyPayload.EFFECT_BITS] = rt.bits | (rt.intakes.active() ? BodyEffects.BIT_FOOD : 0);
         return new BodyPayload(flags, v);
     }
 
@@ -247,6 +277,9 @@ public final class BodyService {
         rt.state.wet = Math.max(0, Math.min(1, wet));
         rt.trend = 0;
         rt.band = BodyState.band(rt.state.core, null);
+        rt.stage = BodyEffects.stage(rt.state.core, null);
+        rt.damage.acc = 0;
+        rt.intakes.clear();
         p.setAttached(BODY, new Saved((float) rt.state.core, (float) rt.state.wet, 1));
         rt.force = true;
     }

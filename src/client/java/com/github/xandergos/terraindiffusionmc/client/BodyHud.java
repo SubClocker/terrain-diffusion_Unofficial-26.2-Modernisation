@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.body.BodyPayload;
+import com.github.xandergos.terraindiffusionmc.body.core.BodyEffects;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.Minecraft;
@@ -89,10 +90,66 @@ public final class BodyHud implements HudElement {
             int y0 = n == 2 ? y : y + 2;
             for (int k = 0; k < n; k++) chevron(g, cx, y0 + k * 4, up, col);
         }
+        if (ClientSettings.bodyLabel() && ClientBody.effectsVisible()) {
+            int ly = y;
+            boolean air = player.getAirSupply() < player.getMaxAirSupply() || player.isUnderWater();
+            if (air || player.getVehicle() instanceof net.minecraft.world.entity.LivingEntity) ly -= 10;
+            label(g, mc, cx + 8, ly, pulse);
+        }
         if (ClientSettings.bodyMeter() == ClientSettings.BodyMeter.BAR_NUMBER) {
             ClientSettings.TemperatureUnit u = ClientSettings.temperatureUnit();
             String s = String.format(Locale.ROOT, "%.1f%s", u.convert(core), "°");
             g.text(mc.font, s, x - 2 - mc.font.width(s), y, 0xFFFFFFFF, true);
+        }
+    }
+
+    // 7×7 icons: snowflake, drop, sun, flame
+    private static final String[] SNOW = {"#..#..#", ".#.#.#.", "..###..", "#######", "..###..", ".#.#.#.", "#..#..#"};
+    private static final String[] DROP = {"...#...", "...#...", "..###..", ".#####.", ".#####.", ".#####.", "..###.."};
+    private static final String[] SUN = {"#..#..#", ".#...#.", "..###..", "#.###.#", "..###..", ".#...#.", "#..#..#"};
+    private static final String[] FLAME = {"...#...", "..##...", "..###..", ".####.#", ".######", "#######", ".#####."};
+
+    /** The effect stage's icon and word right of the trend chevrons (#70). */
+    private static void label(GuiGraphicsExtractor g, Minecraft mc, int x, int y, float pulse) {
+        BodyEffects.Stage st = ClientBody.stage();
+        float shiver = ClientBody.shiver();
+        String text;
+        String[] icon;
+        int col;
+        if (st == BodyEffects.Stage.NORMAL) {
+            if (shiver <= 0.25f) return;
+            text = "Shivering";
+            icon = DROP;
+            col = 0xFF9FD8FF;
+        } else if (st.cold()) {
+            text = st.shortLabel;
+            icon = SNOW;
+            col = switch (st) {
+                case MILD_COLD -> 0xFFA8DCFF;
+                case MODERATE_COLD -> 0xFF6FB8FF;
+                case SEVERE_COLD -> 0xFF4A8BFF;
+                default -> 0xFF7FA0FF;
+            };
+        } else {
+            text = st.shortLabel;
+            icon = st.ordinal() >= BodyEffects.Stage.HEAT_STROKE.ordinal() ? FLAME
+                    : st == BodyEffects.Stage.HEAT_STRESS ? SUN : DROP;
+            col = switch (st) {
+                case HEAT_STRESS -> 0xFFFFC860;
+                case HEAT_EXHAUSTION -> 0xFFFF9A3A;
+                case HEAT_STROKE -> 0xFFFF5A2A;
+                default -> 0xFFFF3020;
+            };
+        }
+        int ic = st.critical() ? withAlpha(col, pulse) : col;
+        for (int r = 0; r < 7; r++) {
+            for (int c = 0; c < 7; c++) {
+                if (icon[r].charAt(c) == '#') g.fill(x + c, y + r, x + c + 1, y + r + 1, ic);
+            }
+        }
+        g.text(mc.font, text, x + 9, y, col, true);
+        if (ClientBody.mode() == 1) {
+            g.text(mc.font, " (visual)", x + 9 + mc.font.width(text), y, 0xFFA0A0A0, true);
         }
     }
 
