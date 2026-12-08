@@ -112,7 +112,8 @@ public final class BodyEnvironment {
                 s.indoor = true;
                 s.place = "indoors";
                 ta = room.tempC();
-                e = eOut;
+                // the room's air: the outdoor air's moisture, plus what a pool or wet blocks in it evaporate
+                e = Float.isFinite(room.vapourKPa()) ? room.vapourKPa() : eOut;
                 in.rh = Mth.clamp(e / Psychro.es(ta), 0.05, 1);
             } else {
                 ta = a.tempC();

@@ -29,6 +29,10 @@ import java.util.HashMap;
  *       too, the block behind it (two layers at most), plus the leakage of doors and gaps; sunlit glass with nothing in
  *       front lets the sun in.</li>
  * </ul>
+ * Cooling blocks ({@link ThermalProps#cools}) are registered when they stand in the room: a cold block (ice, snow) that
+ * is inside or furniture (room air on three or more of its faces, or the room's own air behind it), a wet one (a water
+ * cauldron, a wet sponge) wherever it faces the room, a snow layer or water source that is a cell of the room under its
+ * air. Ice or snow in the shell (an igloo, an ice wall) only insulates.
  */
 public final class RoomScanner {
     /** Surface resistances (m²K/W): inside and outside air films, the inside film alone, the soil beyond a buried face. */
@@ -37,6 +41,10 @@ public final class RoomScanner {
     public static final float AIR_K = 0.335f, AIR_C = 1200f, WATER_C = 20000f;
     /** Half the largest room's extent (blocks): rooms up to 2·H + 1 wide or tall. */
     public static final int HX = 16, HY = 8, HZ = 16;
+    /** Most cooling blocks of a room whose use (melting, drying) is tracked; the rest still cool. */
+    public static final int MAX_COOL = 256;
+    /** Most distinct sink temperatures of cold blocks in a room (more are merged into the last). */
+    private static final int MAX_SINKS = 8;
 
     /** Why a place is not in a room. */
     public enum Outdoors { SKY, TOO_BIG, UNLOADED, NOT_PASSABLE }
@@ -101,15 +109,24 @@ public final class RoomScanner {
      * is outdoors; then the groups.
      */
     private long[] partCell = new long[64];
-    private double[][] partFace = new double[4][64];
+    private double[][] partFace = new double[5][64];
     private int nPart;
     private long[] partCells;
-    private float[] partU, partOutUa, partOutLeak, partOutVents, partInfil;
+    private float[] partU, partOutUa, partOutLeak, partOutVents, partOutVentsSide, partInfil;
     private static final long[] NO_CELLS = new long[0];
     private static final float[] NO_U = new float[0];
     private int bx0, by0, bz0, bx1, by1, bz1;
-    /** Heat capacity and heat of the blocks counted by {@link #count}. */
-    private double cAcc, qAcc;
+    /** Heat capacity, heat and (negative) cooling heat of the blocks counted by {@link #count}. */
+    private double cAcc, qAcc, qcAcc;
+    /** Cooling blocks registered this scan ({@link #cool}). */
+    private final int[] coolMark = new int[NX * NY * NZ];
+    private final long[] coolCell = new long[MAX_COOL];
+    private final int[] coolSt = new int[MAX_COOL];
+    private final float[] coolA = new float[MAX_COOL];
+    private int nCool, nSink;
+    private final float[] sinkTAcc = new float[MAX_SINKS];
+    private final double[] sinkGAcc = new double[MAX_SINKS];
+    private double wetAcc;
 
     public Result scan(ThermalGrid grid, ThermalProps p, int sx, int sy, int sz, int maxCells) {
         this.grid = grid;
@@ -189,6 +206,7 @@ public final class RoomScanner {
             Arrays.fill(insMark, 0);
             Arrays.fill(insVal, 0);
             Arrays.fill(counted, 0);
+            Arrays.fill(coolMark, 0);
             gen = 1;
         }
         throughOpenings = openings;
@@ -263,17 +281,25 @@ public final class RoomScanner {
         int ysurf = surface(minX, minY, minZ, maxX, maxZ);
 
         // the shell
-        double ua = 0, leak = 0, vents = 0, c = 0, q = 0, solarUp = 0;
+        double ua = 0, leak = 0, vents = 0, ventsSide = 0, c = 0, q = 0, qc = 0, solarUp = 0;
         double[] solarSide = new double[4];
         double[] gBins = new double[RoomShell.BIN_DEPTH.length];
         int airFaces = 0, groundFaces = 0, interior = 0, floor = 0, glass = 0;
         nPart = 0;
-        cAcc = qAcc = 0;
+        cAcc = qAcc = qcAcc = 0;
+        nCool = nSink = 0;
+        wetAcc = 0;
         for (int k = 0; k < n; k++) {
             int ci = queue[k];
             int x = xOf(ci), y = yOf(ci), z = zOf(ci);
             int sa = state(x, y, z);
-            q += p.heat[sa];
+            if (p.heat[sa] > 0f) q += p.heat[sa];
+            else if (p.heat[sa] < 0f) qc += p.heat[sa];
+            // a snow layer or a water source of the room cools through its top, under the room's air (a pool's surface)
+            if (p.cools(sa) && p.coolHas(sa, ThermalProps.CELL) && visit[idx(x, y + 1, z)] == gen
+                    && !p.has(state(x, y + 1, z), ThermalProps.WATER)) {
+                cool(x, y, z, sa, 1.0);
+            }
             c += AIR_C + (p.has(sa, ThermalProps.WATER) ? WATER_C : 0f);
             for (int d = 0; d < 6; d++) {
                 int s1 = state(x + DX[d], y + DY[d], z + DZ[d]);
@@ -286,6 +312,9 @@ public final class RoomScanner {
                 int x1 = x + DX[d], y1 = y + DY[d], z1 = z + DZ[d];
                 boolean in1 = insideAt(x1, y1, z1);
                 count(x1, y1, z1, s1, in1 ? HALF : FULL_MASS, true);
+                if (p.cools(s1) && coolMark[idx(x1, y1, z1)] != gen) {
+                    coolFace(x1, y1, z1, s1, d, in1 || found && visit[idx(fx, fy, fz)] == gen);
+                }
                 // a block or a stack with this room's own air behind it (a furnace, a pillar, a thin partition in the
                 // room): stores heat, gives heat, does not conduct
                 if (found && visit[idx(fx, fy, fz)] == gen) {
@@ -357,7 +386,7 @@ public final class RoomScanner {
                     }
                     double lp = nl == 1 ? lmin : 0.25 * lmin;
                     // and what it does when the air there turns out to be outdoors (under eaves, a porch, in a niche)
-                    addPart(RoomShell.pack(fx, fy, fz), 1.0 / rp + lp, 1.0 / r, faceLeak, v);
+                    addPart(RoomShell.pack(fx, fy, fz), 1.0 / rp + lp, 1.0 / r, faceLeak, v, side ? v : 0.0);
                     // a second layer stores heat with this room, unless it is the other room's furniture
                     if (solid2 && !(sk + 2 == nl && farFurniture(t2x, t2y, t2z, d))) count(t2x, t2y, t2z, t2, HALF, false);
                     if (p.has(t1, ThermalProps.GLASS) && d != DOWN) glass++;   // in shade: no sun
@@ -367,6 +396,7 @@ public final class RoomScanner {
                 leak += faceLeak;
                 // an opening vents warm air (more through the roof)
                 vents += v;
+                if (side) ventsSide += v;
                 if (solid2) count(t2x, t2y, t2z, t2, HALF, false);
                 airFaces++;
                 if (p.has(t1, ThermalProps.GLASS) && d != DOWN) {
@@ -385,6 +415,7 @@ public final class RoomScanner {
         }
         c += cAcc;
         q += qAcc;
+        qc += qcAcc;
         // infiltration of outdoor air: 0.05 ach and 0.4 ach by the share of the faces to the air; the partitions' share
         // is given per group (it draws the air beyond them when that is another room)
         int total = airFaces + nPart + groundFaces;
@@ -396,10 +427,17 @@ public final class RoomScanner {
         float[] bins = new float[gBins.length];
         for (int k = 0; k < bins.length; k++) bins[k] = (float) gBins[k];
         groupPartitions(infilFace);
+        float[] sinkT = new float[nSink], sinkG = new float[nSink];
+        for (int k = 0; k < nSink; k++) {
+            sinkT[k] = sinkTAcc[k];
+            sinkG[k] = (float) sinkGAcc[k];
+        }
         RoomShell shell = new RoomShell(cells[0], cells, minX, minY, minZ, maxX, maxY, maxZ,
-                xOf(rep), yOf(rep), zOf(rep), (float) ua, (float) leak, (float) vents, (float) infil, (float) c,
-                (float) q, (float) solarUp, side, floor, glass, bins, ysurf, airFaces, groundFaces, interior,
-                partCells, partU, partOutUa, partOutLeak, partOutVents, partInfil, nPart);
+                xOf(rep), yOf(rep), zOf(rep), (float) ua, (float) leak, (float) vents, (float) ventsSide, (float) infil,
+                (float) c, (float) q, (float) qc, (float) solarUp, side, floor, glass, bins, ysurf, airFaces,
+                groundFaces, interior, partCells, partU, partOutUa, partOutLeak, partOutVents, partOutVentsSide,
+                partInfil, nPart, Arrays.copyOf(coolCell, nCool), Arrays.copyOf(coolSt, nCool),
+                Arrays.copyOf(coolA, nCool), (float) wetAcc, sinkT, sinkG);
         return new Result(shell, null);
     }
 
@@ -442,10 +480,62 @@ public final class RoomScanner {
             how = how & ~3 | weight;
         }
         if (heat && (how & 4) == 0) {
-            qAcc += p.heat[s];
+            if (p.heat[s] > 0f) qAcc += p.heat[s];
+            else if (p.heat[s] < 0f) qcAcc += p.heat[s];
             how |= 4;
         }
         countedHow[i] = how;
+    }
+
+    /**
+     * A cooling block met on a face of the room: a wet one (a water cauldron's top, a wet sponge) cools wherever it faces
+     * the room's air; a cold one (ice, snow) only when it stands in the room ({@code inside}: furniture, or the room's own
+     * air behind it; or room air on three or more of its faces, as in a corner): ice or snow in the shell only insulates.
+     */
+    private void coolFace(int x, int y, int z, int s, int d, boolean inside) {
+        boolean top = p.coolHas(s, ThermalProps.TOP_ONLY);
+        if (top && d != DOWN) return;
+        int nb = roomFaces(x, y, z);
+        boolean cold = !Float.isNaN(p.sinkC[s]);
+        if (cold && !inside && nb < 3) return;
+        cool(x, y, z, s, top ? 1.0 : nb);
+    }
+
+    /** Faces of a block open to this room's air. */
+    private int roomFaces(int x, int y, int z) {
+        int k = 0;
+        for (int d = 0; d < 6; d++) if (visit[idx(x + DX[d], y + DY[d], z + DZ[d])] == gen) k++;
+        return k;
+    }
+
+    /** Registers a cooling block or cell once per scan, with its area open to the room (m²). */
+    private void cool(int x, int y, int z, int s, double area) {
+        int i = idx(x, y, z);
+        if (coolMark[i] == gen) return;
+        coolMark[i] = gen;
+        if (area <= 0) return;
+        float ts = p.sinkC[s];
+        if (!Float.isNaN(ts)) {
+            int k = 0;
+            while (k < nSink && sinkTAcc[k] != ts) k++;
+            if (k == nSink) {
+                if (nSink < MAX_SINKS) {
+                    sinkTAcc[nSink] = ts;
+                    sinkGAcc[nSink] = 0;
+                    nSink++;
+                } else {
+                    k = MAX_SINKS - 1;
+                }
+            }
+            sinkGAcc[k] += RoomPhysics.H_COLD * area;
+        }
+        if (p.wet[s] > 0f) wetAcc += p.wet[s] * area;
+        if (p.consumed(s) && nCool < MAX_COOL) {
+            coolCell[nCool] = RoomShell.pack(x, y, z);
+            coolSt[nCool] = s;
+            coolA[nCool] = (float) area;
+            nCool++;
+        }
     }
 
     /**
@@ -486,7 +576,7 @@ public final class RoomScanner {
         return grid.skyTop(x, z) != Integer.MIN_VALUE && !openSky(grid, p, x, y, z);
     }
 
-    private void addPart(long cell, double u, double outUa, double outLeak, double outVents) {
+    private void addPart(long cell, double u, double outUa, double outLeak, double outVents, double outVentsSide) {
         if (nPart == partCell.length) {
             partCell = Arrays.copyOf(partCell, 2 * nPart);
             for (int k = 0; k < partFace.length; k++) partFace[k] = Arrays.copyOf(partFace[k], 2 * nPart);
@@ -496,6 +586,7 @@ public final class RoomScanner {
         partFace[1][nPart] = outUa;
         partFace[2][nPart] = outLeak;
         partFace[3][nPart] = outVents;
+        partFace[4][nPart] = outVentsSide;
         nPart++;
     }
 
@@ -511,7 +602,7 @@ public final class RoomScanner {
     private void groupPartitions(double infilFace) {
         if (nPart == 0) {
             partCells = NO_CELLS;
-            partU = partOutUa = partOutLeak = partOutVents = partInfil = NO_U;
+            partU = partOutUa = partOutLeak = partOutVents = partOutVentsSide = partInfil = NO_U;
             return;
         }
         HashMap<Long, Integer> at = new HashMap<>(2 * nPart);
@@ -531,7 +622,7 @@ public final class RoomScanner {
         // per group: its smallest cell, its sums and its number of faces
         HashMap<Integer, Integer> slot = new HashMap<>();
         long[] cells = new long[nPart];
-        double[][] u = new double[4][nPart];
+        double[][] u = new double[5][nPart];
         int[] faces = new int[nPart];
         int g = 0;
         for (int i = 0; i < nPart; i++) {
@@ -544,7 +635,7 @@ public final class RoomScanner {
             } else if (partCell[i] < cells[k]) {
                 cells[k] = partCell[i];
             }
-            for (int a = 0; a < 4; a++) u[a][k] += partFace[a][i];
+            for (int a = 0; a < 5; a++) u[a][k] += partFace[a][i];
             faces[k]++;
         }
         partCells = Arrays.copyOf(cells, g);
@@ -552,12 +643,14 @@ public final class RoomScanner {
         partOutUa = new float[g];
         partOutLeak = new float[g];
         partOutVents = new float[g];
+        partOutVentsSide = new float[g];
         partInfil = new float[g];
         for (int k = 0; k < g; k++) {
             partU[k] = (float) u[0][k];
             partOutUa[k] = (float) u[1][k];
             partOutLeak[k] = (float) u[2][k];
             partOutVents[k] = (float) u[3][k];
+            partOutVentsSide[k] = (float) u[4][k];
             partInfil[k] = (float) (infilFace * faces[k]);
         }
     }

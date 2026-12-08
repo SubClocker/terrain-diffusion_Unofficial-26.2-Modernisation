@@ -14,6 +14,7 @@ Everything here comes from the mod's code: the `indoor` package, with the block 
 - [Sun through glass](#sun-through-glass)
 - [Ground, cellars and earth houses](#ground-cellars-and-earth-houses)
 - [How fast a room warms and cools](#how-fast-a-room-warms-and-cools)
+- [Keeping cool](#keeping-cool)
 - [Examples](#examples)
 - [Where you see it](#where-you-see-it)
 - [Changing the table](#changing-the-table)
@@ -30,6 +31,7 @@ Everything here comes from the mod's code: the `indoor` package, with the block 
 - **Doors, trapdoors, fence gates, fences, bars, panes, slabs, stairs and walls** let air through, more so when open. An open door between two rooms joins them into one.
 - **Furnaces, smokers, blast furnaces, campfires, fire, lava, magma, torches, lanterns, candles**, players and animals all heat the room.
 - **Glass** lets the sun in; **open roof hatches** let the heat out.
+- **Keeping cool:** ice and snow standing in a warm room take up heat as they melt (and melt away), a pool or a water cauldron cools by evaporation in a dry climate, and an open door flushes a room toward the outdoor air both ways: open it at night, shut it by day.
 - A **floor or wall against natural ground** below the outdoor surface exchanges heat with the ground. Ground temperature follows the annual mean and lags the seasons.
 - A **wall or floor shared with another room** exchanges heat with that room, not with the outdoors: a heated room warms its neighbours and the storey above, and an unheated garage or porch is a buffer.
 - The room **moves toward its balance temperature** slowly. A wood hut takes about 2 game hours (2 real minutes) and stone 6 to 12. A cellar takes about 9.
@@ -59,7 +61,8 @@ The room is one well-mixed body of air. For each face between room air and a sol
 - **Against another room (a partition):** when the air behind the face is enclosed air that is not this room's and not under the open sky (the room next door, the storey above or below, a cave), and at most four blocks lie between the two airs, the face exchanges heat with that air instead, through `0.26 + r` of every one of those blocks (an inside air film on both sides), plus the leaks of its doors, hatches and gaps (a quarter of the tightest one's when there are two or more layers). Every block that is not passable counts as a layer, whichever room it stands in, and a carpet on the floor above counts too. So a wall or floor conducts exactly the same seen from either room, whatever stands against it on either side: a stair, a slab or a furnace against a shared wall adds a little insulation for both rooms. Natural ground between the two airs is a layer too (two underground rooms with a plank wall and a block of dirt between them exchange heat through both, the same from either side). The other room's furniture standing against the wall does not add to this room's heat capacity. See [Neighbouring rooms](#neighbouring-rooms).
 - **Against natural ground** below the outdoor surface, when no enclosed air lies within four blocks (the second block is soil, sand, stone, snow or ice, or the third behind a second built block, as under a furnace standing in a corner or a two-thick built wall dug into a hill): the face exchanges heat with the ground at that depth, through `0.13 + r` of the blocks down to the ground block `+ 0.5` (the last term is the soil beyond).
 - **Air leakage:** doors, gaps and openings add their leakage. Outdoor air also seeps through the shell as a whole: about 0.05 air changes an hour for a sealed cellar, 0.45 for a hut.
-- **Vents:** an open door, trapdoor or gate with open air beyond lets warm air out by the stack effect, more the warmer the room is than outdoors: `150 · √ΔT` W/K for a roof hatch, half that for an opening in a wall. A room colder than outdoors (a cellar in summer) draws nothing this way.
+- **Vents:** an open door, trapdoor or gate with open air beyond exchanges air by the stack effect, more the bigger the difference to the outdoor air: `150 · √ΔT` W/K for a roof hatch, half that for an opening in a wall. An opening in a wall works both ways: it lets a warm room's heat out, and lets warmer outdoor air into a cooler room. A roof hatch only lets warm air out: a room colder than outdoors (a cellar in summer) keeps its cold air, which pools.
+- **Coolers:** see [Keeping cool](#keeping-cool).
 
 The **balance temperature** is where the heat lost equals the heat gained:
 
@@ -179,7 +182,44 @@ The time constant is the room's heat capacity divided by its conductance. The he
 | Cellar under 3 blocks of earth | about 9 game hours |
 | Stone house, 2-block walls | about 12 game hours |
 
-Heavy rooms also swing less between day and night. Crops use the room's day mean, which keeps less of the outdoor swing the heavier the room.
+Heavy rooms also swing less between day and night. Crops use the room's day mean: the mean of what the room actually did over the last game day (kept in hourly steps, and carried over when the room is rebuilt or merged). A room younger than a day fills the rest with an estimate from now: the outdoor day mean's share of the room's balance, damped by its heat capacity. That estimate does not know the room's lag (a heavy stone house is still warm at midnight and cool at noon), and can be off by a couple of degrees at the wrong hour, so the history takes over as it builds up.
+
+## Keeping cool
+
+Everything that cools a room is a **sink** that only works while the room is warmer than it: the room can never be cooled below it.
+
+**Ice and snow.** A block of ice, packed ice, blue ice, snow or powder snow, or snow layers, standing *in* the room takes up `7.7 W` per kelvin the room is above 0 °C for each face open to the room's air (the inside air film: a free-standing block 5 faces, one against a wall 4, in a corner 3). Ice and snow in the walls, floor or roof (an igloo, an ice wall) only insulate: they do not melt and do not cool. The heat a block takes up melts it: a block of ice takes 306 MJ (917 kg × 334 kJ/kg) and then becomes water; packed ice 9 times as much and blue ice 81 times (their crafting cost); a snow block 134 MJ and powder snow 50 MJ (then gone), a snow layer 16.7 MJ (one layer less). The heat each block took up is kept with the world, so leaving and coming back, or opening a door, loses nothing; while nobody is near the room, its time stands still (up to one game day is made up for when someone comes back). The game's own melting of ice by light still happens and is not counted twice: a block the game melted first is simply gone.
+
+| Room at 30 °C outside (ground 28 °C) | Balance |
+|---|---|
+| Stone house, 2-block walls, closed | 29.7 °C |
+| Same, one block of ice standing in it | 22.0 °C |
+| Same, four blocks of ice | 12.3 °C |
+| Wood hut, four blocks of ice | 11.5 °C |
+
+At 30 ± 8 °C outside, the stone house with four blocks of ice averages 12.3 °C, and each block lasts about 7.5 game days (2.5 real hours); packed ice would last about 70 days, blue ice about 600 (or for ever with `indoor.blue_ice_melts=false`).
+
+**Water.** A water source with the room's air above it (a pool sunk in the floor), a water cauldron (its top, 0.56 m²) or a wet sponge cools the room by evaporation, toward the **wet bulb** of its air. How much depends on how dry the outdoor air is and how fast the room's air is exchanged (its leaks, gaps and open doors carry the moisture away): a closed room's air soon nears saturation. In a hot dry climate a pool is worth a few kelvin; in a humid one almost nothing. The moisture also makes the room feel muggier (see [[Body Temperature]]). A 3×3 pool in the stone house:
+
+| Outside | Door | Wet bulb | Cooling | Evaporates | Room humidity |
+|---|---|---|---|---|---|
+| 40 °C, 15 % | closed | 19 °C | 3.6 K | 15 kg/day | 55 % |
+| 40 °C, 15 % | open | 20 °C | 2.5 K (the door lets hot air in) | 41 kg/day | 21 % |
+| 32 °C, 80 % | closed | 29 °C | 0.6 K | 3 kg/day | 92 % |
+| 25 °C, 50 % | closed | 17 °C | 1.3 K | 5 kg/day | 81 % |
+
+Water sources never dry out. A water cauldron loses a level per 333 kg (months at these rates), a wet sponge becomes a sponge after 100 kg.
+
+**Night flushing.** Since an opening in a wall works both ways, the right habit pays: in a hot climate, open the door at night and shut it by day, and let the thermal mass carry the night's cool through the day. The stone house with 2-block walls at 30 ± 8 °C outside (peak at 15:00), mean over a day:
+
+| Door | Mean | Lowest | Highest |
+|---|---|---|---|
+| Closed | 29.7 °C | 27.7 | 31.7 |
+| Open 20:00-07:00 | 27.8 °C | 24.9 | 30.8 |
+| Always open | 30.0 °C | 25.3 | 34.7 |
+| Open by day only | 31.9 °C | 28.6 | 35.1 |
+
+Roof hatches only let warm air out, so a cellar keeps its cold. Other mods' cold blocks can be added (see [Changing the table](#changing-the-table)).
 
 ## Examples
 
@@ -218,7 +258,8 @@ These are from the model's test probe, at −15 °C outside in midwinter with an
 
 - **Weather display:** in a room the first line reads *Indoors 18°C · outside −12°C*, and the thermometer shows the room. The wind line keeps the wind outside, and the line below it says what reaches you: *indoors, still air* in a closed room, or *draught 4 km/h* through an open door, windows or gaps (a share of the outdoor wind that grows with the room's leaks against its size). Elsewhere it is unchanged. It needs a server with this version: an older server's display shows only the outdoor temperature, and an older client ignores the value. Foliage, rain and the shaders keep the open-air wind.
 - **`/td-indoor`:** the room where you stand. It shows its temperature, where it is heading and the day mean, the outdoor air, its size, the losses (W/K, and how much of them go to neighbouring rooms), heat from blocks, bodies and the sun, the time constant and the draught. Outdoors, it says why: where the air reaches the open sky and the block it got through just before (a gap, or a block that lets air through, such as another mod's window the rules do not know), or how far the space reached when it is too big (a room holds at most `indoor.max_room_blocks` air blocks within a 33×17×33 box), or unloaded chunks.
-- **`/td-indoor block`:** how the block you look at counts: its class, whether air goes through it, and its resistance, heat capacity, leak and the sun it lets in. Useful to check other mods' blocks; a block that counts wrong can be listed in the table (see [Changing the table](#changing-the-table)).
+- **`/td-indoor`** also shows, when something cools the room, the cooling in watts: ice and snow (how many blocks are melting and when the next one goes), evaporation (the wet bulb and the room's humidity) and fixed coolers; and with doors, windows or hatches open, the heat they flush out or the warmer outdoor air they let in.
+- **`/td-indoor block`:** how the block you look at counts: its class, whether air goes through it, and its resistance, heat capacity, leak and the sun it lets in, and for a cooling block how it cools and what it melts or dries into. Useful to check other mods' blocks; a block that counts wrong can be listed in the table (see [Changing the table](#changing-the-table)).
 - **Crops:** a crop in a room grows at the room's temperature (its day mean for growth, its air for frost and heat). That is not an ideal greenhouse temperature: an unheated barn in winter is cold, a heated or sunny glasshouse is warm, and a closed glasshouse on a summer noon is too hot without open roof hatches. Crops there are watered and the air humid. A glazed room shows as a greenhouse in the crop line, any other room as under a roof. A crop whose air reaches the open sky, or that stands in a space too big to be a room, is never in a greenhouse: a roof over it makes a shed.
 - **Snow and ice:** vanilla only freezes water and lays snow on the top block of a column, which is always on or above a roof, so nothing changes there.
 
@@ -237,13 +278,19 @@ Copy `terrain-diffusion-mc-insulation.json` from the mod jar to `config/terrain-
     "mymod:*_insulation": {"class": "my_class", "r": 4.0},
     "mymod:rug": {"passable": true, "overlay_r": 0.5}
   },
-  "heat": { "mymod:stove": {"watts": 3000, "when": "lit"}, "mymod:heater": {"watts": 1500} }
+  "heat": { "mymod:stove": {"watts": 3000, "when": "lit"}, "mymod:heater": {"watts": 1500}, "mymod:fridge": {"watts": -400} },
+  "cooling": {
+    "mymod:cryo_block": {"at_c": -18, "never": true},
+    "mymod:ice_brick": {"melts_kj": 306000, "into": "minecraft:water"},
+    "mymod:fountain": {"wet": 1.0, "top": true}
+  }
 }
 ```
 
 - **Keys:** a block id, an id with `*` wildcards, or a block `#tag`. The order is: exact ids (the config's, then the jar's), then wildcards (the config's in their order, then the jar's), then tags (the same way). So a config wildcard does not override an exact id of the jar: list the id. Class fields are taken field by field, the config's first. Doors, trapdoors, gates, fences, bars, walls, slabs and stairs follow the rules above unless their exact id is listed.
 - **Block fields:** `class`, `r`, `mass` (kJ/K per face), `leak` (W/K per face), `solar` (0..1), `ground` (true for natural ground), `passable` (air goes through), `overlay_r` (insulation added to the floor under a passable block).
-- **Heat fields:** `watts`, `when` (`lit`, `source`, `open`, `closed` or `always`), `watts_flowing` (for fluids) and `per_candle`.
+- **Heat fields:** `watts`, `when` (`lit`, `source`, `open`, `closed` or `always`), `watts_flowing` (for fluids) and `per_candle`. A negative `watts` is a fixed cooler (it takes that much heat out of the room, whatever its temperature).
+- **Cooling fields:** `melts_kj` (energy to melt one block, snow layer or cauldron level), `at_c` (the sink temperature, default 0 °C), `never` (it cools but is never used up), `into` (what it becomes: a block id, `layers` for one snow layer less, `level` for one cauldron level less), `wet` (evaporating area per face open to the room, m²), `top` (only its top face counts), `evaporates_kg` (water before it becomes `into`), `when`. Another mod's block in the `#minecraft:ice` or `#minecraft:snow` tag with no entry counts as ice or a snow block.
 - `/reload` re-reads the file. A bad entry is logged and skipped; a file that is not JSON at all is logged and ignored.
 
 ## Settings
@@ -255,6 +302,9 @@ In `config/terrain-diffusion-mc.properties`:
 | `indoor.enabled` | `true` | Rooms have their own temperature. `false` turns it all off: the HUD, crops and `/td-indoor`. |
 | `indoor.max_room_blocks` | `2048` | Largest room measured, in air blocks (256..8192). |
 | `indoor.entities` | `true` | Players and animals warm the room they are in. |
+| `indoor.melting` | `true` | Ice, snow and wet blocks cooling a warm room are used up (melt, dry out). `false`: they cool for ever. |
+| `indoor.blue_ice_melts` | `true` | Blue ice melts too (very slowly). `false`: never, a late-game cooler. |
+| `indoor.melt_scale` | `1.0` | Multiplies the energy every cooling block takes up before it melts or dries out (0.01..100). |
 
 ## Performance and servers
 
@@ -272,7 +322,9 @@ A room is measured once, which takes under a millisecond for 2048 blocks, and th
 - Rooms next to each other exchange heat one level deep: a room's neighbour is kept up to date, but not the neighbour's neighbours unless someone is near them. A partition to a space too big to be a room counts as the ground's temperature underground and as the outdoor air above ground, so a big heated hall next door is not seen.
 - Walls more than four blocks thick between two rooms are not partitions: each room loses through its first two layers to the outdoor air. This includes a floor with a stack of four furniture blocks on it: the room above counts the stack as inside and loses nothing through the floor under it, while the room below sees five layers there and loses through two of them to the outdoor air.
 - An open door, trapdoor or gate used as decoration against a shared wall can make the two rooms disagree: a room whose fill went through open openings counts it as air, a room whose fill had to be redone with them closed counts it as a layer of the wall.
-- Snow lying on a roof does not add insulation, and snow or ice walls do not melt in a warm room.
+- Snow lying on a roof does not add insulation, and snow or ice walls do not melt in a warm room (they insulate; only ice and snow standing in the room cool it and melt).
+- Melting and drying only go on while the room is measured (a player in or next to it, crops in it), with up to one game day made up for afterwards. At most 256 cooling blocks of a room are used up; any beyond that still cool.
+- There is no wind-driven cross ventilation: a door on the windward side does not flush more than one on the lee.
 - Caves and halls larger than the room limit count as outdoors.
 - A roof of leaves is not a roof.
 - Water and lava let air through: an underwater glass base connects to the sea and counts as outdoors, its glass loses heat to the air temperature rather than the water's, and lava in a cave pocket heats it to the 60 °C limit.

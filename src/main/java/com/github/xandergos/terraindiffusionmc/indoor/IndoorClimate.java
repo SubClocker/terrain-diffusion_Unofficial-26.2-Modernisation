@@ -7,6 +7,8 @@ import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayFIFOQueue;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
@@ -18,6 +20,8 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 
 import java.util.ArrayList;
@@ -39,6 +43,12 @@ import java.util.UUID;
  * minutes. A room's temperature outlives its room for a game day: a wall broken and mended, a room merged with another
  * or a room forgotten for a while takes up the heat it had, cooled toward the outdoor air while it was open. Nothing
  * runs in world generation, on the client or with no players about.
+ *
+ * <p>Cooling: ice and snow standing in a warm room take up heat as they melt, water and wet blocks as they evaporate
+ * (down to the wet bulb of the room's air, as far as its air exchange carries the moisture off), open doors flush the
+ * room toward the outdoor air both ways. The heat each melting block takes up is booked ({@link IndoorMeltData}) and
+ * the block changes (ice into water, a snow layer less, a cauldron level less) once it reaches the block's budget, a
+ * few blocks a tick, after a check of the live block (the game's own melting by light may have been first).
  */
 public final class IndoorClimate {
     private IndoorClimate() {
@@ -62,10 +72,25 @@ public final class IndoorClimate {
      * @param draught     the share of the outdoor wind felt inside (0..1: about 0.015 in a tight room, more through open
      *                    doors, windows and gaps)
      * @param toRooms     the part of {@code conductance} through walls and floors shared with other rooms (W/K)
+     * @param meltW       heat taken up by cold blocks (melting ice and snow, other mods' cold blocks) now (W)
+     * @param evapW       heat taken up by evaporating water now (W)
+     * @param coldW       heat taken up by fixed coolers (blocks with negative heat; W, >= 0)
+     * @param melting     blocks being used up now (melting, drying out)
+     * @param nextMeltHours game hours until the next of them changes (NaN: none)
+     * @param wetBulbC    wet bulb of the room's air, the floor of evaporative cooling (degC; NaN: nothing wet)
+     * @param vapourKPa   the room air's vapour pressure with what it evaporates (kPa; NaN: nothing wet, the outdoor
+     *                    air's)
+     * @param vents       open openings (an open roof hatch 1, a door or gate in a wall 1/2)
+     * @param ventW       heat the open openings carry out (W; negative: warmer outdoor air let in)
      */
     public record Reading(float tempC, float steadyC, float dayMeanC, float outdoorC, float tauHours,
                           float conductance, float sourcesW, float solarW, float entitiesW, int cells, boolean glass,
-                          long roomId, float draught, float toRooms) {
+                          long roomId, float draught, float toRooms, float meltW, float evapW, float coldW, int melting,
+                          float nextMeltHours, float wetBulbC, float vapourKPa, float vents, float ventW) {
+        /** Heat taken up by everything that cools the room (W). */
+        public float coolingW() {
+            return meltW + evapW + coldW;
+        }
     }
 
     /** Rooms kept at most, and their air blocks together; ticks an unused room is kept; ticks before a rescan anyway. */
@@ -94,20 +119,23 @@ public final class IndoorClimate {
         final float t, c, tauS;
         final long tick;
         final int size;
+        /** Its day's history ({@link Room#history}). */
+        final RoomPhysics.DayBins history;
         boolean open;
         long openTick;
 
-        Ghost(float t, long tick, float c, int size, float tauS) {
+        Ghost(float t, long tick, float c, int size, float tauS, RoomPhysics.DayBins history) {
             this.t = t;
             this.tick = tick;
             this.c = c;
             this.size = size;
             this.tauS = tauS;
+            this.history = history;
         }
     }
 
     /** A share of an earlier room's heat a new room takes up. */
-    private record Carry(float t, long tick, double weight, boolean open, float tauS) {
+    private record Carry(float t, long tick, double weight, boolean open, float tauS, RoomPhysics.DayBins history) {
     }
 
     private static final class Room {
@@ -124,6 +152,11 @@ public final class IndoorClimate {
         long azTick = Long.MIN_VALUE / 2;
         List<Carry> carry;
         boolean newBuild;
+        /** The room's temperature over the last game day (hourly bins). */
+        RoomPhysics.DayBins history = new RoomPhysics.DayBins();
+        /** Cooling blocks being used up, and seconds until the next changes (+Inf: none). */
+        int melting;
+        double nextMeltS = Double.POSITIVE_INFINITY;
         /**
          * Per partition group: what lies beyond ({@link #P_UNKNOWN}...), the temperature there for the physics (NaN:
          * outdoors), the tick before which it is not scanned again.
@@ -168,6 +201,10 @@ public final class IndoorClimate {
     private static final float[] GROUND = new float[RoomShell.BIN_DEPTH.length];
     private static RoomScanner.Outdoors lastOutdoors;
     private static int totalCells;
+    /** Cooling blocks whose budget is used up, to change in the server tick (at most {@link #MELTS_PER_TICK}). */
+    private static final LongArrayFIFOQueue MELT_QUEUE = new LongArrayFIFOQueue();
+    private static final LongOpenHashSet MELT_QUEUED = new LongOpenHashSet();
+    static final int MELTS_PER_TICK = 8;
 
     /** Registers the table builds, the cache cleanup and the per-tick work. Called once at mod init. */
     public static void register() {
@@ -193,6 +230,8 @@ public final class IndoorClimate {
         GHOSTS.clear();
         GHOSTS.trim();
         PLAYERS.clear();
+        MELT_QUEUE.clear();
+        MELT_QUEUED.clear();
         totalCells = 0;
         lastOutdoors = null;
     }
@@ -208,7 +247,9 @@ public final class IndoorClimate {
                 if (Math.floorMod(p.getId(), 20) == phase) PLAYERS.put(p.getUUID(), new PlayerEntry(measure(p), tick));
             }
         }
+        if (!MELT_QUEUE.isEmpty()) applyMelts(level, tick);
         if (tick % 1200 != 0) return;
+        if (applies(level)) IndoorMeltData.of(level).prune(tick);
         PLAYERS.values().removeIf(e -> tick - e.tick() > 1200 || tick < e.tick());
         for (int i = ROOMS.size() - 1; i >= 0; i--) {
             Room r = ROOMS.get(i);
@@ -377,18 +418,169 @@ public final class IndoorClimate {
                 toRooms += s.partU[i] + s.partInfil[i];
             }
         }
-        RoomPhysics.Balance b = RoomPhysics.balance(s, tOut, GROUND, sun, qEnt, r.tPart);
-        if (Float.isNaN(r.t)) {
-            r.t = start(r, s, b, tOut, sun, tick);
-        } else {
-            r.t = RoomPhysics.relax(r.t, b.steadyC(), b.tauSeconds(), (tick - r.lastTick) * RoomPhysics.TICK_SECONDS);
+        // cooling: the cold blocks' sinks and the evaporation sink at the wet bulb of the room's air (its last
+        // temperature, the outdoor air's moisture)
+        float[] vents = RoomPhysics.vents(s, r.tPart);
+        double eOut = vapour(air, tOut);
+        RoomPhysics.Sink evap = RoomPhysics.Sink.NONE;
+        if (s.wetArea > 0f) {
+            evap = RoomPhysics.evaporation(s, r.tPart, vents, Float.isNaN(r.t) ? tOut : r.t, tOut, eOut, s.wetArea);
         }
+        RoomPhysics.Sinks sinks = s.sinkG.length > 0 || evap.g() > 0f
+                ? RoomPhysics.with(s.sinkT, s.sinkG, evap) : RoomPhysics.Sinks.NONE;
+        RoomPhysics.Balance b = RoomPhysics.balance(s, tOut, GROUND, sun, qEnt, r.tPart, sinks);
+        float t0 = r.t;
+        double dt = Math.max(0, tick - r.lastTick) * RoomPhysics.TICK_SECONDS;
+        if (Float.isNaN(r.t)) {
+            r.t = start(r, s, b, tOut, sun, tick, sinks);
+        } else {
+            r.t = RoomPhysics.relax(r.t, b.steadyC(), b.tauSeconds(), dt);
+        }
+        // the mean over this step (exact for the relaxation), into the room's history of the day
+        double tBar = Float.isNaN(t0) ? r.t : RoomPhysics.meanOver(t0, b.steadyC(), b.tauSeconds(), dt);
+        if (!Float.isNaN(t0) && tick > r.lastTick) r.history.add(r.lastTick, tick, tBar);
         r.lastTick = tick;
-        float mean = RoomPhysics.dayMean(r.t, tOut, tOutMean, s, b.tauSeconds(), r.tPart);
+        if (s.coolCells.length > 0 && TerrainDiffusionConfig.indoorMelting()) {
+            melt(level, r, tBar, dt, evap, tick);
+        } else {
+            r.melting = 0;
+            r.nextMeltS = Double.POSITIVE_INFINITY;
+        }
+        float mean = RoomPhysics.dayMean(r.t, tOut, tOutMean, s, b.tauSeconds(), r.tPart, b.ventK(),
+                RoomPhysics.sinkConductance(sinks, b.steadyC()));
+        double histSec = r.history.seconds();
+        if (histSec > 0 && !Float.isNaN(tOutMean)) {
+            // what the room has actually done over the last day (open by night, shut by day) as it builds up: the
+            // estimate from now (the outdoor swing's share, damped by the thermal mass) only fills the rest of the day
+            double w = Math.min(1.0, histSec / RoomPhysics.DAY_SECONDS);
+            mean = (float) (w * r.history.mean() + (1 - w) * mean);
+        }
+        double tNow = r.t;
+        float meltW = (float) RoomPhysics.sinkPower(new RoomPhysics.Sinks(s.sinkT, s.sinkG), tNow);
+        float evapW = evap.g() > 0f ? (float) (evap.g() * Math.max(0.0, tNow - evap.t())) : 0f;
+        float vapourKPa = Float.NaN;
+        if (s.wetArea > 0f) {
+            double gv = RoomPhysics.exchange(s, r.tPart, RoomPhysics.ventConductance(vents[0], vents[1], tNow - tOut));
+            vapourKPa = (float) RoomPhysics.roomVapour(eOut, evapW, gv, tNow);
+        }
+        double x = tNow - tOut;
+        float ventW = (float) (RoomPhysics.ventConductance(vents[0], vents[1], x) * x);
         r.last = new Reading(r.t, b.steadyC(), mean, tOut, (float) (b.tauSeconds() / 3600.0), b.conductance(),
-                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s, r.tPart), toRooms);
+                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s, r.tPart), toRooms,
+                meltW, evapW, -b.qColdW(), r.melting,
+                Double.isInfinite(r.nextMeltS) ? Float.NaN : (float) (r.nextMeltS / 3600.0),
+                evap.g() > 0f ? evap.t() : Float.NaN, vapourKPa, vents[0], ventW);
         r.lastPrimary = primary;
         return r.last;
+    }
+
+    /** The outdoor air's vapour pressure (kPa) from its temperature and relative humidity (half saturation unknown). */
+    private static double vapour(WeatherService.Air air, float tOut) {
+        float rh = air.humidity();
+        if (Float.isNaN(rh)) rh = 0.5f;
+        return Math.max(0f, Math.min(1f, rh)) * RoomPhysics.es(tOut);
+    }
+
+    // ------------------------------------------------------------------
+    // Melting and drying
+    // ------------------------------------------------------------------
+
+    /**
+     * Books the heat each cooling block of a room took up over the step (cold blocks: H·A·max(0, T̄ - Ts) with T̄ the
+     * room's mean over the step; wet blocks: their share of the evaporation), and queues the blocks whose budget is
+     * used up. A block's booking runs from its last booking, so a rescan (a door opened, a neighbouring block melted)
+     * loses nothing; a gap is made up for at most a game day, at the room's temperature now.
+     */
+    private static void melt(ServerLevel level, Room r, double tBar, double dt, RoomPhysics.Sink evap, long tick) {
+        ThermalProps p = InsulationTable.props();
+        RoomShell s = r.shell;
+        IndoorMeltData data = IndoorMeltData.of(level);
+        double evapW = evap.g() > 0f ? evap.g() * Math.max(0.0, tBar - evap.t()) : 0.0;
+        int melting = 0;
+        double next = Double.POSITIVE_INFINITY;
+        for (int i = 0; i < s.coolCells.length; i++) {
+            int st = s.coolState[i];
+            if (!p.consumed(st)) continue;
+            long pos = s.coolCells[i];
+            double pw;
+            if (!Float.isNaN(p.sinkC[st])) {
+                pw = RoomPhysics.H_COLD * s.coolArea[i] * Math.max(0.0, tBar - p.sinkC[st]);
+            } else if (p.wet[st] > 0f && s.wetArea > 0f) {
+                pw = evapW * p.wet[st] * s.coolArea[i] / s.wetArea;
+            } else {
+                continue;
+            }
+            boolean known = data.has(pos);
+            long last = known ? data.lastTick(pos) : Long.MIN_VALUE;
+            double dtI = known && last <= tick ? Math.min(IndoorMeltData.TTL, tick - last) * RoomPhysics.TICK_SECONDS : dt;
+            double j;
+            if (pw > 0 && dtI > 0) {
+                j = data.add(pos, pw * dtI, tick);
+            } else {
+                // cold now: nothing taken up, and a later gap is not made up for at this step's temperature
+                if (known) data.add(pos, 0.0, tick);
+                j = known ? data.joules(pos) : 0.0;
+            }
+            float budget = p.budget[st];
+            if (j >= budget) {
+                if (MELT_QUEUED.add(pos)) MELT_QUEUE.enqueue(pos);
+            }
+            if (pw > 0) {
+                melting++;
+                next = Math.min(next, Math.max(0.0, budget - j) / pw);
+            }
+        }
+        r.melting = melting;
+        r.nextMeltS = next;
+    }
+
+    /**
+     * Changes queued cooling blocks whose budget is used up (at most {@link #MELTS_PER_TICK} a tick): ice into water as
+     * the game melts it, a snow layer or cauldron level less, a snow block away, a wet sponge into a sponge. The live
+     * block is checked first: a block the game melted, a player broke or replaced is dropped, a heat left over carries to
+     * the next layer or level.
+     */
+    private static void applyMelts(ServerLevel level, long tick) {
+        ThermalProps p = InsulationTable.props();
+        if (p == null || !applies(level)) {
+            MELT_QUEUE.clear();
+            MELT_QUEUED.clear();
+            return;
+        }
+        IndoorMeltData data = IndoorMeltData.of(level);
+        int done = 0;
+        while (!MELT_QUEUE.isEmpty() && done < MELTS_PER_TICK) {
+            long pos = MELT_QUEUE.dequeueLong();
+            MELT_QUEUED.remove(pos);
+            BlockPos bp = BlockPos.of(pos);
+            if (!level.isLoaded(bp)) continue;
+            BlockState cur = level.getBlockState(bp);
+            int id = Block.getId(cur);
+            if (!p.consumed(id) || !data.has(pos)) {
+                data.remove(pos);
+                continue;
+            }
+            double j = data.joules(pos), budget = p.budget[id];
+            if (j < budget) continue;
+            int into = p.into[id];
+            BlockState target = into < 0 ? Blocks.AIR.defaultBlockState() : Block.stateById(into);
+            if (target == null) {
+                data.remove(pos);
+                continue;
+            }
+            level.setBlockAndUpdate(bp, target);
+            // as the game melts ice: the water flows
+            if (!target.getFluidState().isEmpty()) level.neighborChanged(bp, target.getBlock(), null);
+            done++;
+            int nid = Block.getId(target);
+            boolean sameKind = p.consumed(nid) && Float.compare(p.sinkC[nid], p.sinkC[id]) == 0 && p.wet[nid] == p.wet[id];
+            if (sameKind) {
+                data.set(pos, j - budget, tick);
+                if (j - budget >= p.budget[nid] && MELT_QUEUED.add(pos)) MELT_QUEUE.enqueue(pos);
+            } else {
+                data.remove(pos);
+            }
+        }
     }
 
     /**
@@ -476,12 +668,17 @@ public final class IndoorClimate {
      * were open, toward their balance while they were closed); a room just built starts unheated and warms up; any
      * other (found again after a restart or after it was forgotten) at its balance with its blocks' heat.
      */
-    private static float start(Room r, RoomShell s, RoomPhysics.Balance b, float tOut, RoomPhysics.Sun sun, long tick) {
+    private static float start(Room r, RoomShell s, RoomPhysics.Balance b, float tOut, RoomPhysics.Sun sun, long tick,
+                               RoomPhysics.Sinks sinks) {
         List<Carry> carry = r.carry;
         r.carry = null;
         if (r.newBuild && carry == null) return b.passiveC();
-        RoomPhysics.Balance still = RoomPhysics.balance(s, tOut, GROUND, sun, 0f, r.tPart);
+        RoomPhysics.Balance still = RoomPhysics.balance(s, tOut, GROUND, sun, 0f, r.tPart, sinks);
         if (carry == null) return still.steadyC();
+        // the day's history of the room it was mostly made from
+        Carry most = null;
+        for (Carry k : carry) if (k.history() != null && (most == null || k.weight() > most.weight())) most = k;
+        if (most != null) r.history = most.history().copy();
         double sw = 0, st = 0;
         for (Carry k : carry) {
             double dt = Math.max(0, tick - k.tick()) * RoomPhysics.TICK_SECONDS;
@@ -595,7 +792,7 @@ public final class IndoorClimate {
             for (Map.Entry<Ghost, int[]> e : overlap.entrySet()) {
                 Ghost g = e.getKey();
                 double w = g.c * (double) e.getValue()[0] / Math.max(1, g.size);
-                r.carry.add(new Carry(g.t, g.open ? g.openTick : g.tick, w, g.open, g.tauS));
+                r.carry.add(new Carry(g.t, g.open ? g.openTick : g.tick, w, g.open, g.tauS, g.history));
             }
         } else {
             r.newBuild = r.watch.changedSince(tick, NEW_BUILD);
@@ -619,7 +816,7 @@ public final class IndoorClimate {
         if (!Float.isNaN(r.t)) {
             if (GHOSTS.size() + r.shell.size() > 2 * MAX_CELLS) GHOSTS.clear();
             float tau = r.last != null ? r.last.tauHours() * 3600f : 3600f;
-            Ghost g = new Ghost(r.t, r.lastTick, r.shell.c, r.shell.size(), tau);
+            Ghost g = new Ghost(r.t, r.lastTick, r.shell.c, r.shell.size(), tau, r.history);
             for (long c : r.shell.cells) GHOSTS.put(c, g);
         }
         for (long c : r.shell.cells) {

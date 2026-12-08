@@ -93,6 +93,22 @@ public final class TerrainDiffusionConfig {
         return readBoolean("indoor.entities", true);
     }
 
+    /** Whether ice, snow and wet blocks cooling a warm room are used up (melt, dry out); false: they cool forever. */
+    public static boolean indoorMelting() {
+        return readBoolean("indoor.melting", true);
+    }
+
+    /** Whether blue ice melts in a warm room (very slowly); false: it never does (a late-game cooler). */
+    public static boolean indoorBlueIceMelts() {
+        return readBoolean("indoor.blue_ice_melts", true);
+    }
+
+    /** Multiplies the energy every cooling block takes up before it melts or dries out. 0.01..100. */
+    public static double indoorMeltScale() {
+        double v = readDouble("indoor.melt_scale", 1.0);
+        return Double.isNaN(v) ? 1.0 : Math.max(0.01, Math.min(100.0, v));
+    }
+
     /** Whether players have a body temperature (felt temperature, clothing, core temperature; the meter above the hearts). */
     public static boolean bodyEnabled() {
         return readBoolean("body.enabled", true);

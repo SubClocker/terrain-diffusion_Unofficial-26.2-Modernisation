@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.indoor;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.indoor.core.RoomPhysics;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -21,6 +23,7 @@ import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.IceBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.LadderBlock;
 import net.minecraft.world.level.block.ScaffoldingBlock;
@@ -87,6 +90,15 @@ public final class InsulationTable {
         return c != null && id >= 0 && id < c.length ? c[id] : "?";
     }
 
+    /**
+     * Whether a block change only changes how the cell cools a room (snow falling, water starting to flow), not what it
+     * does as a shell: such a change at the top of its column (under the open sky) is in no room.
+     */
+    public static boolean coolingOnly(BlockState a, BlockState b) {
+        ThermalProps p = props;
+        return p != null && p.sameShell(Block.getId(a), Block.getId(b));
+    }
+
     /** Whether a block change leaves the thermal properties of the cell unchanged (no room needs a rescan). */
     public static boolean thermallyEqual(BlockState a, BlockState b) {
         ThermalProps p = props;
@@ -107,6 +119,15 @@ public final class InsulationTable {
     private record HeatSpec(float watts, float flowing, String when, boolean perCandle) {
     }
 
+    /**
+     * A cooling entry: energy to melt one block, layer or level (kJ; NaN: not cold), the sink temperature (degC; NaN:
+     * 0 when it melts, else not cold), never used up, what it becomes, wet area per face (m²), only its top counts,
+     * water before it dries (kg), when it applies, a config option it depends on.
+     */
+    private record CoolSpec(float meltsKj, float atC, boolean never, String into, float wet, boolean top,
+                            float evapKg, String when, String option) {
+    }
+
     /** One file's entries, in their order. */
     private static final class Source {
         final Map<String, Spec> classes = new LinkedHashMap<>();
@@ -116,6 +137,9 @@ public final class InsulationTable {
         final Map<String, HeatSpec> heatExact = new HashMap<>();
         final List<Map.Entry<Pattern, HeatSpec>> heatGlobs = new ArrayList<>();
         final List<Map.Entry<TagKey<Block>, HeatSpec>> heatTags = new ArrayList<>();
+        final Map<String, CoolSpec> coolExact = new HashMap<>();
+        final List<Map.Entry<Pattern, CoolSpec>> coolGlobs = new ArrayList<>();
+        final List<Map.Entry<TagKey<Block>, CoolSpec>> coolTags = new ArrayList<>();
     }
 
     private static Source parse(Reader in) {
@@ -151,6 +175,23 @@ public final class InsulationTable {
                     key(e.getKey(), h, s.heatExact, s.heatGlobs, s.heatTags);
                 } catch (RuntimeException ex) {
                     bad("heat", e.getKey(), ex);
+                }
+            }
+        }
+        if (root.has("cooling")) {
+            for (Map.Entry<String, JsonElement> e : root.getAsJsonObject("cooling").entrySet()) {
+                if (e.getKey().startsWith("_")) continue;
+                try {
+                    JsonObject o = e.getValue().getAsJsonObject();
+                    CoolSpec c = new CoolSpec(f(o, "melts_kj", Float.NaN), f(o, "at_c", Float.NaN),
+                            o.has("never") && o.get("never").getAsBoolean(),
+                            o.has("into") ? o.get("into").getAsString() : null, Math.max(0f, f(o, "wet", 0f)),
+                            o.has("top") && o.get("top").getAsBoolean(), f(o, "evaporates_kg", Float.NaN),
+                            o.has("when") ? o.get("when").getAsString().toLowerCase(Locale.ROOT) : "always",
+                            o.has("option") ? o.get("option").getAsString() : null);
+                    key(e.getKey(), c, s.coolExact, s.coolGlobs, s.coolTags);
+                } catch (RuntimeException ex) {
+                    bad("cooling", e.getKey(), ex);
                 }
             }
         }
@@ -388,8 +429,106 @@ public final class InsulationTable {
         } else {
             p.set(id, Math.max(0f, m.r), Math.max(0f, m.mass), Math.max(0f, m.leak), Math.max(0f, m.solar), heat, 0f, flags);
         }
-        names[id] = passable ? "passable" + (why != null ? " (" + why + ")" : "") + (heat > 0 ? ", heat" : "") : m.name;
+        names[id] = passable ? "passable" + (why != null ? " (" + why + ")" : "") + (heat > 0 ? ", heat" : heat < 0 ? ", cools" : "")
+                : m.name;
         if (heat > 0 && !passable) names[id] += String.format(Locale.ROOT, ", %.0f W", heat);
+        else if (heat < 0 && !passable) names[id] += String.format(Locale.ROOT, ", cools, takes up %.0f W", -heat);
+        String cool = cooling(p, id, s, key, fs, passable);
+        if (cool != null) names[id] += ", " + cool;
+    }
+
+    /**
+     * How a state cools a room it stands in ({@code cooling} section: exact id, then patterns, then tags, the config
+     * first; another mod's block in the ice or snow tag with no entry as ice or a snow block). Returns a word for its
+     * name, or null.
+     */
+    private static String cooling(ThermalProps p, int id, BlockState s, String key, FluidState fs, boolean passable) {
+        CoolSpec c = coolSpec(s, key);
+        if (c == null) return null;
+        boolean on = switch (c.when()) {
+            case "source" -> fs.isEmpty() || fs.isSource();
+            case "lit" -> s.getValueOrElse(BlockStateProperties.LIT, true);
+            default -> true;
+        };
+        if (!on) return null;
+        boolean cold = !Float.isNaN(c.meltsKj()) || !Float.isNaN(c.atC());
+        float sinkC = cold ? (Float.isNaN(c.atC()) ? 0f : c.atC()) : Float.NaN;
+        float wet = c.wet();
+        if (!cold && !(wet > 0f)) return null;
+        double scale = TerrainDiffusionConfig.indoorMeltScale();
+        double budget = 0;
+        if (cold && c.meltsKj() > 0f) budget = c.meltsKj() * 1000.0 * scale;
+        else if (wet > 0f && c.evapKg() > 0f) budget = c.evapKg() * RoomPhysics.L_V * scale;
+        boolean never = c.never() || "blue_ice".equals(c.option()) && !TerrainDiffusionConfig.indoorBlueIceMelts();
+        int into = -1;
+        if (never) {
+            budget = Double.POSITIVE_INFINITY;
+        } else if (budget > 0) {
+            into = into(s, c.into());
+            if (into == -2) {
+                LOG.warn("Indoor temperature: cooling entry for {} has no valid 'into' ({}): it is never used up", key, c.into());
+                budget = Double.POSITIVE_INFINITY;
+                into = -1;
+            }
+        }
+        int flags = (c.top() ? ThermalProps.TOP_ONLY : 0) | (passable ? ThermalProps.CELL : 0);
+        p.setCooling(id, sinkC, (float) budget, wet, into, flags);
+        if (cold) {
+            return Double.isInfinite(budget) ? "cold (never melts)" : budget > 0 ? "melts" : "cold";
+        }
+        return budget > 0 && !Double.isInfinite(budget) ? "evaporates, dries out" : "evaporates";
+    }
+
+    private static CoolSpec coolSpec(BlockState s, String key) {
+        for (Source src : sources) {
+            CoolSpec c = src.coolExact.get(key);
+            if (c != null) return c;
+        }
+        for (Source src : sources) {
+            for (Map.Entry<Pattern, CoolSpec> e : src.coolGlobs) if (e.getKey().matcher(key).matches()) return e.getValue();
+        }
+        for (Source src : sources) {
+            for (Map.Entry<TagKey<Block>, CoolSpec> e : src.coolTags) if (s.is(e.getKey())) return e.getValue();
+        }
+        // other mods' ice and snow
+        String like = s.is(BlockTags.ICE) ? "minecraft:ice" : s.is(BlockTags.SNOW) ? "minecraft:snow_block" : null;
+        if (like != null && !(s.getBlock() instanceof SnowLayerBlock)) {
+            for (Source src : sources) {
+                CoolSpec c = src.coolExact.get(like);
+                if (c != null) return c;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * The state a cooling state becomes when one step is used up: "layers" one snow layer less (air at one),
+     * "level" one cauldron level less (an empty cauldron at one), else a block id's default state (water from ice as
+     * the game melts it). -1: air; -2: not valid.
+     */
+    private static int into(BlockState s, String into) {
+        if (into == null) return -2;
+        switch (into) {
+            case "layers" -> {
+                if (!s.hasProperty(BlockStateProperties.LAYERS)) return -2;
+                int n = s.getValue(BlockStateProperties.LAYERS);
+                return n > 1 ? Block.getId(s.setValue(BlockStateProperties.LAYERS, n - 1)) : -1;
+            }
+            case "level" -> {
+                if (!s.hasProperty(BlockStateProperties.LEVEL_CAULDRON)) return -2;
+                int n = s.getValue(BlockStateProperties.LEVEL_CAULDRON);
+                return n > 1 ? Block.getId(s.setValue(BlockStateProperties.LEVEL_CAULDRON, n - 1))
+                        : Block.getId(Blocks.CAULDRON.defaultBlockState());
+            }
+            default -> {
+                String k = into.contains(":") ? into : "minecraft:" + into;
+                Block b = blockOf(k);
+                if (b == null) return -2;
+                if (b == Blocks.AIR) return -1;
+                if (b == Blocks.WATER) return Block.getId(IceBlock.meltsInto());
+                return Block.getId(b.defaultBlockState());
+            }
+        }
     }
 
     /** Whether some state of a block closes a face (its shape), once per block and build. */

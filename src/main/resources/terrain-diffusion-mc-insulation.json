@@ -62,6 +62,9 @@
     "minecraft:chipped_anvil": "metal",
     "minecraft:damaged_anvil": "metal",
     "minecraft:cauldron": "metal",
+    "minecraft:water_cauldron": "metal",
+    "minecraft:lava_cauldron": "metal",
+    "minecraft:powder_snow_cauldron": "metal",
     "minecraft:*cut_copper": "metal",
     "minecraft:*_copper": "metal",
     "minecraft:*copper_block": "metal",
@@ -133,5 +136,17 @@
     "#minecraft:candle_cakes": {"watts": 10, "when": "lit"},
     "minecraft:jack_o_lantern": {"watts": 25},
     "minecraft:redstone_lamp": {"watts": 20, "when": "lit"}
+  },
+  "cooling": {
+    "_doc": "Blocks inside a room that cool it (a negative 'watts' in 'heat' is a fixed cooler, e.g. another mod's fridge). A cold block takes up 7.7 W per K the room is above at_c (default 0 degC) for each face open to the room's air; melts_kj: energy (kJ) to melt one block, snow layer or cauldron level, after which it becomes 'into'; never: true keeps it (it still cools). wet: evaporating area per face open to the room (m2; top: only the top face counts), cooling the room toward its air's wet bulb, as much as the air exchange carries the moisture away; evaporates_kg: water before it becomes 'into'. into: a block id, 'layers' (one snow layer less) or 'level' (one cauldron level less). Ice or snow in the walls, floor or roof only insulates. Keys as in 'heat'.",
+    "minecraft:ice": {"melts_kj": 306000, "into": "minecraft:water"},
+    "minecraft:packed_ice": {"melts_kj": 2754000, "into": "minecraft:water"},
+    "minecraft:blue_ice": {"melts_kj": 24786000, "into": "minecraft:water", "option": "blue_ice"},
+    "minecraft:snow_block": {"melts_kj": 134000, "into": "minecraft:air"},
+    "minecraft:powder_snow": {"melts_kj": 50000, "into": "minecraft:air"},
+    "minecraft:snow": {"melts_kj": 16700, "into": "layers"},
+    "minecraft:water": {"wet": 1.0, "top": true, "when": "source"},
+    "minecraft:water_cauldron": {"wet": 0.56, "top": true, "evaporates_kg": 333, "into": "level"},
+    "minecraft:wet_sponge": {"wet": 1.0, "evaporates_kg": 100, "into": "minecraft:sponge"}
   }
 }

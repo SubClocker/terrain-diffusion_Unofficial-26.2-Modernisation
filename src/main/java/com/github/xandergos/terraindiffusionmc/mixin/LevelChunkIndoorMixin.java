@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -16,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Indoor temperature: a block that changes what it does thermally (a wall broken, a door opened, a furnace lit) marks
  * its section changed, so rooms there are measured again. Crops growing or water flowing change nothing thermal and
- * cost two array reads.
+ * cost two array reads. Snow settling and water flowing under the open sky cool no room either.
  */
 @Mixin(LevelChunk.class)
 public abstract class LevelChunkIndoorMixin {
@@ -30,6 +31,12 @@ public abstract class LevelChunkIndoorMixin {
         BlockState old = cir.getReturnValue();
         if (old == null || level.isClientSide() || level.dimension() != Level.OVERWORLD) return;
         if (InsulationTable.thermallyEqual(old, state)) return;
+        // snow settling or water starting to flow under the open sky: it cools no room (a room's own ice, snow and water
+        // are under its roof)
+        if (InsulationTable.coolingOnly(old, state)
+                && pos.getY() >= ((LevelChunk) (Object) this).getHeight(Heightmap.Types.MOTION_BLOCKING, pos.getX() & 15, pos.getZ() & 15) - 1) {
+            return;
+        }
         SectionStamps.bump(pos.getX(), pos.getY(), pos.getZ(), level.getGameTime());
     }
 }

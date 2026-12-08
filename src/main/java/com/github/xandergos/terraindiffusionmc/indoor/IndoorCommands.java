@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.indoor;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.indoor.core.RoomPhysics;
 import com.github.xandergos.terraindiffusionmc.indoor.core.RoomScanner;
 import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
 import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
@@ -61,9 +62,57 @@ public final class IndoorCommands {
                 r.tempC(), r.steadyC(), r.dayMeanC(), r.outdoorC(), r.cells(), r.glass() ? ", glazed" : "",
                 r.conductance(), r.toRooms() >= 0.5f
                         ? String.format(Locale.ROOT, " (%.0f of them to neighbouring rooms)", r.toRooms()) : "",
-                r.sourcesW(), r.entitiesW(), r.solarW(), r.tauHours(), r.draught() * 100f);
+                r.sourcesW(), r.entitiesW(), r.solarW(), r.tauHours(), r.draught() * 100f) + cooling(r) + vents(r);
         src.sendSuccess(() -> Component.literal(msg), false);
         return 1;
+    }
+
+    /** What cools the room: melting ice and snow, evaporation, fixed coolers (empty when nothing does). */
+    static String cooling(IndoorClimate.Reading r) {
+        if (!(r.coolingW() >= 0.5f) && r.melting() == 0 && Float.isNaN(r.wetBulbC())) return "";
+        StringBuilder b = new StringBuilder(String.format(Locale.ROOT, "; cooling %.0f W", r.coolingW()));
+        List<String> parts = new ArrayList<>();
+        if (r.meltW() >= 0.5f || r.melting() > 0) {
+            String m = String.format(Locale.ROOT, "ice and snow %.0f W", r.meltW());
+            if (r.melting() > 0) {
+                m += String.format(Locale.ROOT, " (%d block%s melting or drying", r.melting(), r.melting() == 1 ? "" : "s");
+                if (Float.isFinite(r.nextMeltHours())) {
+                    m += r.nextMeltHours() < 1f ? ", the next within the hour"
+                            : String.format(Locale.ROOT, ", the next in about %.0f game hours", r.nextMeltHours());
+                }
+                m += ")";
+            } else if (!TerrainDiffusionConfig.indoorMelting()) {
+                m += " (not used up: indoor.melting=false)";
+            }
+            parts.add(m);
+        }
+        if (!Float.isNaN(r.wetBulbC())) {
+            String e = String.format(Locale.ROOT, "evaporation %.0f W (wet bulb %.1f °C", r.evapW(), r.wetBulbC());
+            if (Float.isFinite(r.vapourKPa())) {
+                double rh = r.vapourKPa() / RoomPhysics.es(r.tempC());
+                e += String.format(Locale.ROOT, ", room humidity %.0f %%", Math.min(100.0, rh * 100.0));
+            }
+            parts.add(e + ")");
+        }
+        if (r.coldW() >= 0.5f) parts.add(String.format(Locale.ROOT, "cold blocks %.0f W", r.coldW()));
+        if (!parts.isEmpty()) b.append(": ").append(String.join(", ", parts));
+        return b.toString();
+    }
+
+    /** What the open doors, windows and hatches do (empty when none is open). */
+    static String vents(IndoorClimate.Reading r) {
+        if (!(r.vents() > 0f)) return "";
+        float d = r.outdoorC() - r.tempC();
+        if (r.ventW() >= 0.5f) {
+            return String.format(Locale.ROOT, "; open doors, windows and hatches flush %.0f W out (outdoor air %.1f K colder)",
+                    r.ventW(), -d);
+        }
+        if (r.ventW() <= -0.5f) {
+            return String.format(Locale.ROOT, "; open doors and windows let in %.0f W of warmer outdoor air (%.1f K warmer): "
+                    + "close them by day, open them at night", -r.ventW(), d);
+        }
+        return "; open doors, windows and hatches: the outdoor air is about as warm as the room"
+                + (d > 0f ? " (a roof hatch lets no warm air in)" : "");
     }
 
     /** Why the player is outdoors, with where the air gets out (a fresh scan from where they stand). */
@@ -192,7 +241,40 @@ public final class IndoorCommands {
             if (!f.isEmpty()) b.append("; ").append(String.join(", ", f));
         }
         if (props.heat[id] > 0f) b.append(String.format(Locale.ROOT, "; gives %.0f W", props.heat[id]));
+        else if (props.heat[id] < 0f) b.append(String.format(Locale.ROOT, "; cools: takes up %.0f W", -props.heat[id]));
+        if (props.cools(id)) b.append("; ").append(coolingOf(props, id));
         return b.toString();
+    }
+
+    /** How a cooling block cools a room it stands in. */
+    private static String coolingOf(ThermalProps props, int id) {
+        List<String> f = new ArrayList<>();
+        String into = props.into[id] < 0 ? "air" : id(Block.stateById(props.into[id]));
+        boolean used = props.consumed(id) && TerrainDiffusionConfig.indoorMelting();
+        if (!Float.isNaN(props.sinkC[id])) {
+            String c = String.format(Locale.ROOT, "cold: takes up %.1f W per K the room is above %.0f °C for each face "
+                    + "open to the room's air (ice or snow in the walls, floor or roof only insulates)",
+                    RoomPhysics.H_COLD, props.sinkC[id]);
+            if (used) {
+                c += String.format(Locale.ROOT, "; melts after %.1f MJ into %s", props.budget[id] / 1e6, into);
+            } else {
+                c += "; never melts";
+            }
+            f.add(c);
+        }
+        if (props.wet[id] > 0f) {
+            String w = String.format(Locale.ROOT, "evaporates: %.2f m² of water surface per %s face, cooling the room "
+                    + "toward the wet bulb of its air", props.wet[id],
+                    props.coolHas(id, ThermalProps.TOP_ONLY) ? "top" : "open");
+            if (used && Float.isNaN(props.sinkC[id])) {
+                w += String.format(Locale.ROOT, "; %.0f kg of water before it becomes %s",
+                        props.budget[id] / RoomPhysics.L_V, into);
+            } else if (Float.isNaN(props.sinkC[id])) {
+                w += "; never dries out";
+            }
+            f.add(w);
+        }
+        return String.join("; ", f);
     }
 
     private static String id(BlockState s) {

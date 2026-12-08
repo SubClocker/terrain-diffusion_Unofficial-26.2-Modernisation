@@ -27,6 +27,12 @@ public final class RoomShell {
      */
     public final float vents;
     /**
+     * The share of {@link #vents} through side openings (doors, gates, trapdoors in walls): these also let outdoor air
+     * in when it is warmer than the room (both ways, {@link RoomPhysics#ventConductance}); roof hatches only vent a
+     * warmer room (cold air pools and stays).
+     */
+    public final float ventsSide;
+    /**
      * Infiltration of outdoor air through the shell as a whole, the partitions' share ({@link #partInfil}) included.
      */
     public final float infil;
@@ -34,6 +40,8 @@ public final class RoomShell {
     public final float c;
     /** Heat given off by blocks (furnaces, fires, lava, torches...). */
     public final float qSrc;
+    /** Heat taken up by fixed coolers (blocks with negative heat; W, <= 0). */
+    public final float qCold;
     /** Sunlit glass facing up, and facing north, east, south, west (sum of the panes' transmission). */
     public final float solarUp;
     public final float[] solarSide;
@@ -57,15 +65,45 @@ public final class RoomShell {
     public final float[] partU;
     /** Per partition group: conduction with the outside air film, leak and stack vents when its far air is outdoors. */
     public final float[] partOutUa, partOutLeak, partOutVents;
+    /** Per partition group: the share of {@link #partOutVents} through side openings. */
+    public final float[] partOutVentsSide;
     /** Per partition group: its faces' share of {@link #infil} (drawn from the air beyond when that is enclosed). */
     public final float[] partInfil;
     public final int partFaces;
+    /**
+     * Cooling blocks inside the room that are used up (melting ice and snow, drying cauldrons and sponges), at most
+     * {@link RoomScanner#MAX_COOL}: packed position, state id and exposed area (m², faces open to the room's air).
+     */
+    public final long[] coolCells;
+    public final int[] coolState;
+    public final float[] coolArea;
+    /** Wet area that evaporates into the room's air (water surfaces, cauldrons, wet sponges; m²). */
+    public final float wetArea;
+    /** Cold blocks (melting ice and snow, cold blocks of other mods) by sink temperature: degC and conductance W/K. */
+    public final float[] sinkT, sinkG;
 
     public RoomShell(long id, long[] cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
                      int repX, int repY, int repZ, float ua, float leak, float vents, float infil, float c, float qSrc,
                      float solarUp, float[] solarSide, int floorFaces, int glassFaces, float[] gBins, int ysurf,
                      int airFaces, int groundFaces, int interiorFaces, long[] partCells, float[] partU, float[] partOutUa,
                      float[] partOutLeak, float[] partOutVents, float[] partInfil, int partFaces) {
+        this(id, cells, minX, minY, minZ, maxX, maxY, maxZ, repX, repY, repZ, ua, leak, vents, 0f, infil, c, qSrc, 0f,
+                solarUp, solarSide, floorFaces, glassFaces, gBins, ysurf, airFaces, groundFaces, interiorFaces, partCells,
+                partU, partOutUa, partOutLeak, partOutVents, new float[partU.length], partInfil, partFaces, NO_CELLS,
+                NO_INT, NO_F, 0f, NO_F, NO_F);
+    }
+
+    private static final long[] NO_CELLS = new long[0];
+    private static final int[] NO_INT = new int[0];
+    private static final float[] NO_F = new float[0];
+
+    public RoomShell(long id, long[] cells, int minX, int minY, int minZ, int maxX, int maxY, int maxZ,
+                     int repX, int repY, int repZ, float ua, float leak, float vents, float ventsSide, float infil,
+                     float c, float qSrc, float qCold, float solarUp, float[] solarSide, int floorFaces, int glassFaces,
+                     float[] gBins, int ysurf, int airFaces, int groundFaces, int interiorFaces, long[] partCells,
+                     float[] partU, float[] partOutUa, float[] partOutLeak, float[] partOutVents,
+                     float[] partOutVentsSide, float[] partInfil, int partFaces, long[] coolCells, int[] coolState,
+                     float[] coolArea, float wetArea, float[] sinkT, float[] sinkG) {
         this.id = id;
         this.cells = cells;
         this.minX = minX;
@@ -80,9 +118,11 @@ public final class RoomShell {
         this.ua = ua;
         this.leak = leak;
         this.vents = vents;
+        this.ventsSide = ventsSide;
         this.infil = infil;
         this.c = c;
         this.qSrc = qSrc;
+        this.qCold = qCold;
         this.solarUp = solarUp;
         this.solarSide = solarSide;
         this.floorFaces = floorFaces;
@@ -97,8 +137,20 @@ public final class RoomShell {
         this.partOutUa = partOutUa;
         this.partOutLeak = partOutLeak;
         this.partOutVents = partOutVents;
+        this.partOutVentsSide = partOutVentsSide;
         this.partInfil = partInfil;
         this.partFaces = partFaces;
+        this.coolCells = coolCells;
+        this.coolState = coolState;
+        this.coolArea = coolArea;
+        this.wetArea = wetArea;
+        this.sinkT = sinkT;
+        this.sinkG = sinkG;
+    }
+
+    /** Whether something in the room cools it (cold or wet blocks, fixed coolers). */
+    public boolean cools() {
+        return sinkG.length > 0 || wetArea > 0f || qCold < 0f;
     }
 
     /** Number of air cells. */

@@ -327,6 +327,10 @@ block table and every number.
 - A wall or floor shared with another room exchanges heat with that room instead of the outdoors: a heated ground
   floor warms the storey above, and an attached unheated garage is a buffer.
 - A room keeps its heat when a wall is broken and mended, when rooms merge, and after it was left for a while.
+- **Keeping cool**: ice and snow standing in a warm room take up heat as they melt (and melt away over days: ice into
+  water), a pool or water cauldron cools by evaporation in a dry climate (little in a humid one), and an open door
+  flushes the room toward the outdoor air both ways: open it at night and shut it by day in a hot climate.
+  `/td-indoor` shows the cooling and the melting; other mods' cold blocks can be added to the table.
 - The weather display shows "Indoors 18°C · outside −12°C", and the wind felt inside is only the draught of the room's
   doors, windows and gaps ("indoors, still air" in a closed room); crops in a room grow at its temperature;
   `/td-indoor` explains the room you stand in. The block table can be changed with
