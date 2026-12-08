@@ -5,7 +5,9 @@
   "plugin": "com.github.xandergos.terraindiffusionmc.mixin.iris.IrisMixinPlugin",
   "compatibilityLevel": "JAVA_25",
   "client": [
+    "IrisCelestialSunMixin",
     "IrisSamplersMixin",
+    "IrisShadowSunMixin",
     "IrisUniformsMixin"
   ],
   "injectors": {

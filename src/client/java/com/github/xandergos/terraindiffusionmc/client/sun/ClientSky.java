@@ -1,0 +1,53 @@
+package com.github.xandergos.terraindiffusionmc.client.sun;
+
+import com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame;
+import com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun;
+import com.github.xandergos.terraindiffusionmc.weather.sun.SunPayload;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.world.phys.Vec3;
+
+/**
+ * Client side of the climate sun (WP2 S0, D3): receives the player's φ_eff from the server, eases it, and computes
+ * once per frame the sky's rotations at the camera ({@link CelestialFrame}) for the vanilla sky and for Iris.
+ */
+public final class ClientSky {
+    private ClientSky() {}
+
+    private static final CelestialFrame.Sky SKY = new CelestialFrame.Sky();
+    private static long frameKey = Long.MIN_VALUE;
+
+    public static void init() {
+        ClientPlayNetworking.registerGlobalReceiver(SunPayload.TYPE, (p, ctx) ->
+                LocalSun.setClient(p.climate(), p.phiDeg(), p.gxPerBlock(), p.gzPerBlock(), p.x0(), p.z0()));
+        ClientTickEvents.END_CLIENT_TICK.register(c -> LocalSun.tickClient());
+        ClientPlayConnectionEvents.DISCONNECT.register((h, c) -> LocalSun.resetClient());
+    }
+
+    /** Whether the climate sun draws the current level's sky. */
+    public static boolean active() {
+        ClientLevel level = Minecraft.getInstance().level;
+        return level != null && LocalSun.active(level);
+    }
+
+    /** The sky at the camera for this frame (recomputed when the clock or the camera block changes). */
+    public static CelestialFrame.Sky sky() {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) return SKY;
+        Camera cam = mc.gameRenderer.mainCamera();
+        Vec3 pos = cam.position();
+        float pt = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
+        double clock = level.getOverworldClockTime() + (double) pt;
+        long key = Double.doubleToLongBits(clock) * 31 + (long) Math.floor(pos.x) * 7919 + (long) Math.floor(pos.z);
+        if (key != frameKey) {
+            frameKey = key;
+            CelestialFrame.compute(clock, LocalSun.phiAtBlock(level, pos.x, pos.z), SKY);
+        }
+        return SKY;
+    }
+}
