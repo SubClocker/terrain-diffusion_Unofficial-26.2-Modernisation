@@ -3,9 +3,10 @@ package com.github.xandergos.terraindiffusionmc.indoor.core;
 import java.util.function.DoubleUnaryOperator;
 
 /**
- * The room as one thermal node (pure): conductance UA to the outdoor air, G to the ground at depth, heat from blocks,
- * bodies and the sun through glass, and a heat capacity C. The room's temperature relaxes toward its steady state with
- * the time constant C / (UA + G), in game time (one tick is {@value #TICK_SECONDS} physical seconds: a game day is 24 h).
+ * The room as one thermal node (pure): conductance UA to the outdoor air, G to the ground at depth, U_i through each
+ * partition to the air beyond it (a neighbour room's temperature), heat from blocks, bodies and the sun through glass,
+ * and a heat capacity C. The room's temperature relaxes toward its steady state with the time constant
+ * C / (UA + G + ΣU_i), in game time (one tick is {@value #TICK_SECONDS} physical seconds: a game day is 24 h).
  */
 public final class RoomPhysics {
     private RoomPhysics() {
@@ -85,8 +86,25 @@ public final class RoomPhysics {
      * @param qOther  heat of bodies (W)
      */
     public static Balance balance(RoomShell s, float tOut, float[] tGround, Sun sun, float qOther) {
+        return balance(s, tOut, tGround, sun, qOther, null);
+    }
+
+    /**
+     * The steady state of a room with the air beyond its partitions:
+     * T_ss = (UA·T_out + ΣG·T_ground + ΣU_i·T_i + Q) / (UA + G + ΣU_i).
+     *
+     * @param tPart temperature beyond each partition group ({@link RoomShell#partCells}; null or NaN entries take tOut:
+     *              the partition then faces the outdoor air)
+     */
+    public static Balance balance(RoomShell s, float tOut, float[] tGround, Sun sun, float qOther, float[] tPart) {
         double uaT = s.uaTotal();
         double num = uaT * tOut, den = uaT;
+        for (int k = 0; k < s.partU.length; k++) {
+            float u = s.partU[k];
+            float tp = tPart != null && k < tPart.length && !Float.isNaN(tPart[k]) ? tPart[k] : tOut;
+            num += u * tp;
+            den += u;
+        }
         for (int k = 0; k < s.gBins.length; k++) {
             float g = s.gBins[k];
             if (g <= 0f) continue;
@@ -143,11 +161,12 @@ public final class RoomPhysics {
 
     /**
      * The room's day mean (degC): its temperature now with the outdoor day-night swing taken off, as much of it as
-     * reaches the room (the share through the air, damped by the room's thermal mass).
+     * reaches the room (the share through the air, damped by the room's thermal mass; a neighbour room beyond a
+     * partition is taken to hold its day mean).
      */
     public static float dayMean(float t, float tOut, float tOutMean, RoomShell s, float tauSeconds) {
         if (Float.isNaN(tOutMean)) return t;
-        double uaT = s.uaTotal(), share = uaT / (uaT + s.g());
+        double uaT = s.uaTotal(), share = uaT / (uaT + s.g() + s.gPart());
         double k = 1.0 / Math.sqrt(1 + sq(2 * Math.PI * tauSeconds / 86400.0));
         return (float) (t + (tOutMean - tOut) * share * k);
     }

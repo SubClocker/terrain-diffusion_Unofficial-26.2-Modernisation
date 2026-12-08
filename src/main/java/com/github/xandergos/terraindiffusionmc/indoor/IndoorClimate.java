@@ -29,8 +29,9 @@ import java.util.UUID;
 
 /**
  * Indoor temperature: the temperature of the room around a block, from its walls' insulation and leaks, the heat inside
- * (furnaces, fires, lava, torches, players and animals), the sun through its glass and the ground under it, with the
- * room's thermal mass slowing every change (see the wiki page Indoor-Temperature).
+ * (furnaces, fires, lava, torches, players and animals), the sun through its glass, the ground under it and the rooms
+ * beyond its shared walls and floors, with the room's thermal mass slowing every change (see the wiki page
+ * Indoor-Temperature).
  *
  * <p>Server thread of a Terrain Diffusion overworld with regional weather, on demand only: players once a second (the
  * HUD, spread over the second) and crops when they grow. Rooms are cached; a block change that matters thermally (the
@@ -51,7 +52,7 @@ public final class IndoorClimate {
      * @param dayMeanC    the room's mean over the day (degC; growth of crops)
      * @param outdoorC    the outdoor air (degC)
      * @param tauHours    how slowly the room follows (game hours to 63 % of a change)
-     * @param conductance heat loss per degree to the outdoor air and the ground (W/K)
+     * @param conductance heat loss per degree to the outdoor air, the ground and the air beyond partitions (W/K)
      * @param sourcesW    heat of blocks inside (W)
      * @param solarW      sunlight through glass (W)
      * @param entitiesW   heat of players and animals (W)
@@ -60,10 +61,11 @@ public final class IndoorClimate {
      * @param roomId      a key of the room (its smallest packed cell)
      * @param draught     the share of the outdoor wind felt inside (0..1: about 0.015 in a tight room, more through open
      *                    doors, windows and gaps)
+     * @param toRooms     the part of {@code conductance} through walls and floors shared with other rooms (W/K)
      */
     public record Reading(float tempC, float steadyC, float dayMeanC, float outdoorC, float tauHours,
                           float conductance, float sourcesW, float solarW, float entitiesW, int cells, boolean glass,
-                          long roomId, float draught) {
+                          long roomId, float draught, float toRooms) {
     }
 
     /** Rooms kept at most, and their air blocks together; ticks an unused room is kept; ticks before a rescan anyway. */
@@ -76,6 +78,11 @@ public final class IndoorClimate {
     static final int GHOST_TTL = 24000, NEW_BUILD = 1200;
     /** Ticks a player's reading is kept (each player is measured once a second, at its own tick of the second). */
     static final int PLAYER_TTL = 30;
+    /**
+     * Rooms behind partitions: scans at most per measured room and measurement (unknown neighbours beyond it count as
+     * a buffer this time), ticks between updates of a neighbour room on behalf of the room next to it.
+     */
+    static final int NEIGHBOUR_SCANS = 2, NEIGHBOUR_REFRESH = 20;
 
     /** A room's temperature after the room is gone (a wall broken, rooms merged, the room forgotten). */
     private static final class Ghost {
@@ -110,10 +117,14 @@ public final class IndoorClimate {
         long azTick = Long.MIN_VALUE / 2;
         List<Carry> carry;
         boolean newBuild;
+        /** Temperature beyond each partition group at the last update (NaN: not known). */
+        final float[] tPart;
 
         Room(RoomShell shell, long tick) {
             this.shell = shell;
             this.scanTick = tick;
+            this.tPart = new float[shell.partCells.length];
+            java.util.Arrays.fill(tPart, Float.NaN);
             this.watch = new SectionStamps.Watch(shell.minX, shell.minY, shell.minZ, shell.maxX, shell.maxY, shell.maxZ, 3);
         }
 
@@ -294,12 +305,27 @@ public final class IndoorClimate {
             r.entTick = tick;
         }
         if (r.last != null && r.lastTick == tick) return r.last;
+        RoomScanner.Outdoors why = lastOutdoors;
+        Reading out = update(level, r, tick, true);
+        lastOutdoors = why;
+        return out;
+    }
+
+    /**
+     * Brings a room up to now. The room asked about ({@code primary}) also finds the rooms beyond its partitions
+     * (scanning at most {@link #NEIGHBOUR_SCANS} of them) and brings them up to date one level deep; a neighbour room
+     * updated on its behalf only looks up what lies beyond its own partitions. Each side takes the other's last
+     * temperature, so the pair converges over the updates without recursion.
+     */
+    private static Reading update(ServerLevel level, Room r, long tick, boolean primary) {
         RoomShell s = r.shell;
         BlockPos rep = new BlockPos(s.repX, s.repY, s.repZ);
         WeatherService.Air air = WeatherService.airLite(level, s.repX + 0.5, s.repY + 0.5, s.repZ + 0.5);
         float tOut = air.tempC();
         if (Float.isNaN(tOut)) tOut = WeatherService.temperatureAt(rep);
         if (Float.isNaN(tOut)) return null;
+        // first the partitions: a neighbour's update reuses the shared buffers below
+        float toRooms = partitions(level, r, tick, tOut, primary);
         float tOutMean = WeatherService.dayMeanTemperatureAt(rep);
         BlockPos surface = new BlockPos(s.repX, s.ysurf, s.repZ);
         for (int k = 0; k < GROUND.length; k++) {
@@ -315,7 +341,7 @@ public final class IndoorClimate {
             sun = new RoomPhysics.Sun(air.sunAltitudeDeg(), r.azimuth, air.directBeam(), air.diffuse());
         }
         float qEnt = tick - r.entTick < 6 * ENTITY_TTL ? r.qEnt : 0f;
-        RoomPhysics.Balance b = RoomPhysics.balance(s, tOut, GROUND, sun, qEnt);
+        RoomPhysics.Balance b = RoomPhysics.balance(s, tOut, GROUND, sun, qEnt, r.tPart);
         if (Float.isNaN(r.t)) {
             r.t = start(r, s, b, tOut, sun, tick);
         } else {
@@ -324,8 +350,65 @@ public final class IndoorClimate {
         r.lastTick = tick;
         float mean = RoomPhysics.dayMean(r.t, tOut, tOutMean, s, b.tauSeconds());
         r.last = new Reading(r.t, b.steadyC(), mean, tOut, (float) (b.tauSeconds() / 3600.0), b.conductance(),
-                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s));
+                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s), toRooms);
         return r.last;
+    }
+
+    /**
+     * Fills {@code r.tPart}: beyond each partition group, the temperature of the room there, the outdoor air when that
+     * air turns out to be outdoors (under eaves or a porch roof, in a doorway niche), or a buffer halfway between this
+     * room and the outdoor air when what lies there is not known (a space too big to be a room, unloaded, or not yet
+     * scanned). Returns the conductance to other rooms (W/K).
+     */
+    private static float partitions(ServerLevel level, Room r, long tick, float tOut, boolean primary) {
+        RoomShell s = r.shell;
+        int n = s.partCells.length;
+        if (n == 0) return 0f;
+        float buffer = Float.isNaN(r.t) ? tOut : 0.5f * (tOut + r.t);
+        int scans = primary ? NEIGHBOUR_SCANS : 0;
+        float toRooms = 0f;
+        for (int i = 0; i < n; i++) {
+            long cell = s.partCells[i];
+            Room nr = BY_CELL.get(cell);
+            if (nr == r) {   // not expected (the far air would be this room's): no exchange
+                r.tPart[i] = Float.isNaN(r.t) ? buffer : r.t;
+                continue;
+            }
+            if (nr == null || primary && !nr.valid(tick)) {
+                Verdict v = OUTDOOR.get(cell);
+                if (v != null && v.valid(tick)) {
+                    r.tPart[i] = v.why() == RoomScanner.Outdoors.SKY ? tOut : buffer;
+                    continue;
+                }
+                if (scans == 0) {
+                    // the last answer, or the stale neighbour, or the buffer
+                    if (nr != null && !Float.isNaN(nr.t)) {
+                        r.tPart[i] = nr.t;
+                        toRooms += s.partU[i];
+                    } else if (Float.isNaN(r.tPart[i])) {
+                        r.tPart[i] = buffer;
+                    }
+                    continue;
+                }
+                scans--;
+                nr = room(level, RoomShell.unpackX(cell), RoomShell.unpackY(cell), RoomShell.unpackZ(cell), tick, false);
+                if (nr == null) {
+                    r.tPart[i] = lastOutdoors == RoomScanner.Outdoors.SKY ? tOut : buffer;
+                    continue;
+                }
+                if (nr == r) {
+                    r.tPart[i] = Float.isNaN(r.t) ? buffer : r.t;
+                    continue;
+                }
+            }
+            if (primary) {
+                nr.lastQuery = tick;
+                if (Float.isNaN(nr.t) || tick - nr.lastTick >= NEIGHBOUR_REFRESH) update(level, nr, tick, false);
+            }
+            r.tPart[i] = Float.isNaN(nr.t) ? buffer : nr.t;
+            toRooms += s.partU[i];
+        }
+        return toRooms;
     }
 
     /**
@@ -337,7 +420,7 @@ public final class IndoorClimate {
         List<Carry> carry = r.carry;
         r.carry = null;
         if (r.newBuild && carry == null) return b.passiveC();
-        RoomPhysics.Balance still = RoomPhysics.balance(s, tOut, GROUND, sun, 0f);
+        RoomPhysics.Balance still = RoomPhysics.balance(s, tOut, GROUND, sun, 0f, r.tPart);
         if (carry == null) return still.steadyC();
         double sw = 0, st = 0;
         for (Carry k : carry) {

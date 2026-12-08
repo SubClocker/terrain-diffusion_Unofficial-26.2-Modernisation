@@ -324,6 +324,8 @@ block table and every number.
   annual mean and lags the seasons.
 - A wood hut with a furnace is about 18 °C in a −15 °C winter; a one-block stone hut with the same furnace about 5 °C; an
   igloo with a torch a few degrees above 0; a cellar near the place's annual mean all year.
+- A wall or floor shared with another room exchanges heat with that room instead of the outdoors: a heated ground
+  floor warms the storey above, and an attached unheated garage is a buffer.
 - A room keeps its heat when a wall is broken and mended, when rooms merge, and after it was left for a while.
 - The weather display shows "Indoors 18°C · outside −12°C", and the wind felt inside is only the draught of the room's
   doors, windows and gaps ("indoors, still air" in a closed room); crops in a room grow at its temperature;
