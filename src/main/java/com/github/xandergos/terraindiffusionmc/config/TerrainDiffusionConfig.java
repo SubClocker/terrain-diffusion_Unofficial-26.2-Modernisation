@@ -93,6 +93,39 @@ public final class TerrainDiffusionConfig {
         return readBoolean("indoor.entities", true);
     }
 
+    /** Whether players have a body temperature (felt temperature, clothing, core temperature; the meter above the hearts). */
+    public static boolean bodyEnabled() {
+        return readBoolean("body.enabled", true);
+    }
+
+    /** Physiological seconds per real second of the body (1..72): 6 makes a blizzard dangerous in minutes, not instantly. */
+    public static double bodyTimeScale() {
+        return clamp(readDouble("body.time_scale", 6), 1, 72);
+    }
+
+    /** Insulation of the clothes worn under armour, clo (0..1.5). */
+    public static double bodyBaseClo() {
+        return clamp(readDouble("body.base_clo", 0.5), 0, 1.5);
+    }
+
+    /** How far heat sources (fires, lava, furnaces) are looked for around a player, blocks (2..16). */
+    public static int bodyRadius() {
+        return Math.max(2, Math.min(16, readInt("body.radius", 8)));
+    }
+
+    /** Air temperature of the Nether and of the End for the body, degC. */
+    public static double bodyNetherAirC() {
+        return readDouble("body.nether_air_c", 38);
+    }
+
+    public static double bodyEndAirC() {
+        return readDouble("body.end_air_c", 5);
+    }
+
+    private static double clamp(double v, double lo, double hi) {
+        return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
+    }
+
     /** Region side length in blocks. Must be a positive power of 2 (128, 256, 512, ...). */
     public static int tileSize() {
         int configuredTileSize = readInt("tile_size", DEFAULT_TILE_SIZE);

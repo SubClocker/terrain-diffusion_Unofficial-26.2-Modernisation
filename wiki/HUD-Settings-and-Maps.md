@@ -100,6 +100,8 @@ The first page has a button for each of five pages. Every change takes effect at
 | Thermometer | on / off | on | |
 | Humidity | on / off | on | |
 | Gusts | on / off | on | The gust line under the wind |
+| Feels like | on / off | on | " · feels −14°C" after the temperature, when what your body feels differs from it by a degree or more ([[Body Temperature]]) |
+| Body meter | Off, Bar, Bar + number | Bar | The body temperature thermometer above the hearts ([[Body Temperature]]) |
 
 ### Calendar
 
@@ -167,6 +169,8 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `hud_thermometer` | `true`, `false` | `true` |
 | `hud_humidity` | `true`, `false` | `true` |
 | `hud_gusts` | `true`, `false` | `true` |
+| `hud_feels_like` | `true`, `false` | `true` |
+| `body_meter` | `off`, `bar`, `bar_number` | `bar` |
 | `calendar` | `true`, `false` | `true` |
 | `calendar_position` | `top_left`, `top_right` | `top_left` |
 | `wind_sounds` | `true`, `false` | `true` |
@@ -269,5 +273,6 @@ The explorer runs inside the game (or server) and only while it is running.
 |---|---|
 | `/td-explore` | Prints the link to the terrain explorer |
 | `/td-weather` | Reports the weather where it is run: temperature and how far from the usual, humidity, rain, thunder and cloud levels, the local wind (speed, the direction it comes from, gustiness, "(under cover)" or "(enclosed)") and the regional wind. Only in a Terrain Diffusion overworld with `weather.regional=true`. Details on [Weather and Climate](Weather-and-Climate#the-weather-and-td-weather-commands). |
+| `/td-body` | Your body temperature in full: core and skin, trend, what it feels like and why (air or room, sun or shade, heat sources, wind at you), clothing, wetness and the heat balance. `/td-body <player>`, `reset` and `set <core>` are for operators. See [[Body Temperature]]. |
 | `/td-farming` | The world's farming mode and the soil and crop verdict of the block you look at; `/td-farming off\|gentle\|realistic` changes the mode (operators). See [[Farming and Soil]]. |
 | `/weather clear\|rain\|thunder` | Vanilla; overrides the regional weather everywhere for its duration |

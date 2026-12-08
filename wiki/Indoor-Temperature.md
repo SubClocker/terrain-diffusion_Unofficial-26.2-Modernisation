@@ -2,7 +2,7 @@
 
 In a Terrain Diffusion overworld with regional weather, **a closed room has its own temperature**. Its blocks set it: how well they insulate, how much heat they store and how leaky they are. So do the heat sources inside, the sun through its glass and the ground under it. A wool or log hut with a furnace stays warm in a −15 °C winter. A one-block stone hut with the same furnace stays a few degrees above freezing. An igloo with a torch stays a little above 0 °C. A glass greenhouse is warm on a sunny winter day and cold at night, and needs open roof hatches on a summer noon. A cellar stays near the place's annual mean all year. Thick walls and earth warm and cool slowly.
 
-Everything here comes from the mod's code: the `indoor` package, with the block table in `terrain-diffusion-mc-insulation.json`. For the outdoor weather see [[Weather and Climate]]; for crops see [[Farming and Soil]].
+Everything here comes from the mod's code: the `indoor` package, with the block table in `terrain-diffusion-mc-insulation.json`. For the outdoor weather see [[Weather and Climate]]; for crops see [[Farming and Soil]]; for what a room feels like to you see [[Body Temperature]].
 
 **Contents**
 - [At a glance](#at-a-glance)

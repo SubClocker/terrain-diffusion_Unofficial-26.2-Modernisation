@@ -96,6 +96,9 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "weather"), new WeatherHud());
         // after the hotbar, so the weather display (drawn before it) has placed itself
+        ClientBody.init();
+        HudElementRegistry.attachElementAfter(VanillaHudElements.ARMOR_BAR,
+                Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "body"), new BodyHud());
         HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "calendar"), new CalendarHud());
         KeyMapping.Category category = KeyMapping.Category.register(

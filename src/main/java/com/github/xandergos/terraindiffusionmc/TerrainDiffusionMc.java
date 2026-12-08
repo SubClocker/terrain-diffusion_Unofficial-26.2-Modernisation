@@ -106,6 +106,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.farming.FarmApples.register();
         com.github.xandergos.terraindiffusionmc.farming.FarmCare.register();
         com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate.register();
+        com.github.xandergos.terraindiffusionmc.body.BodyService.register();
         WeatherSounds.register();
 
         ServerLevelEvents.LOAD.register((server, world) -> {
@@ -144,6 +145,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.world.WorldCalendar.registerCommands(dispatcher);
                 com.github.xandergos.terraindiffusionmc.farming.FarmCommands.register(dispatcher);
                 com.github.xandergos.terraindiffusionmc.indoor.IndoorCommands.register(dispatcher);
+                com.github.xandergos.terraindiffusionmc.body.BodyCommands.register(dispatcher);
         });
         com.github.xandergos.terraindiffusionmc.weather.WeatherBootstrap.init();
     }

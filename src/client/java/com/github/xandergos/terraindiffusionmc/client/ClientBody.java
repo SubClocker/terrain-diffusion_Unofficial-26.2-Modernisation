@@ -1,0 +1,72 @@
+package com.github.xandergos.terraindiffusionmc.client;
+
+import com.github.xandergos.terraindiffusionmc.body.BodyPayload;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+
+/**
+ * The body temperature the server last reported ({@link BodyPayload}, once a second), for the meter above the hearts
+ * and "feels like" in the weather HUD. Hidden when it is older than 3 s, off, or the player is immune.
+ */
+public final class ClientBody {
+    private ClientBody() {
+    }
+
+    private static volatile BodyPayload last;
+    private static volatile long receivedAt;
+    /** The core as drawn (eases toward the reported value). */
+    private static float shown = Float.NaN;
+
+    public static void init() {
+        ClientPlayNetworking.registerGlobalReceiver(BodyPayload.TYPE, (payload, context) -> {
+            last = payload;
+            receivedAt = System.currentTimeMillis();
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            last = null;
+            shown = Float.NaN;
+        });
+    }
+
+    private static BodyPayload fresh() {
+        BodyPayload p = last;
+        if (p == null || !p.has(BodyPayload.ACTIVE) || System.currentTimeMillis() - receivedAt > 3000) return null;
+        return p;
+    }
+
+    /** Whether the meter has something to show. Client thread. */
+    public static boolean visible() {
+        BodyPayload p = fresh();
+        if (p == null || p.has(BodyPayload.IMMUNE)) return false;
+        Minecraft mc = Minecraft.getInstance();
+        LocalPlayer pl = mc.player;
+        return pl != null && mc.level != null && !pl.isCreative() && !pl.isSpectator();
+    }
+
+    /** A reported value (BodyPayload index), NaN when none. */
+    public static float value(int index) {
+        BodyPayload p = fresh();
+        return p == null ? Float.NaN : p.v()[index];
+    }
+
+    /** The state band (BodyState.Band ordinal), 3 (normal) when none. */
+    public static int band() {
+        BodyPayload p = fresh();
+        return p == null ? 3 : p.band();
+    }
+
+    /** The core temperature eased for drawing (call once a frame). */
+    public static float smoothedCore() {
+        float c = value(BodyPayload.CORE);
+        if (Float.isNaN(c)) return shown = Float.NaN;
+        shown = Float.isNaN(shown) ? c : shown + (c - shown) * 0.2f;
+        return shown;
+    }
+
+    /** Felt temperature for the weather HUD, or NaN (off, immune players included: the number is still true). */
+    public static float felt() {
+        return value(BodyPayload.FELT);
+    }
+}

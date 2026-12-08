@@ -333,6 +333,23 @@ block table and every number.
   `config/terrain-diffusion-mc-insulation.json`.
 - Worked out by the server on demand (each player once a second, crops when they grow), cached per room.
 
+### Body temperature *(fork)*
+Players have a **body temperature**; see the [Body Temperature](wiki/Body-Temperature.md) wiki page for every number.
+- **Feels like**: the air (or the room indoors), the wind at you (shelter, draughts, your own speed), sun or shade, the
+  night sky, humidity, wet clothes, water and fires, lava and furnaces nearby, by published formulas (wind chill, apparent
+  temperature). The weather display adds "· feels −14°C".
+- **Clothing from armour**: leather is warm; iron, gold, chain, copper and netherite are thin and conduct the cold; wet
+  clothes insulate less. Other mods' armour is found by item, tag, material or name, and the table can be changed with
+  `config/terrain-diffusion-mc-body.json`.
+- **A core temperature that follows over minutes**: heat from activity (idle, walking, sprinting, swimming, climbing)
+  and shivering, lost through the clothing by wind, radiation and sweat. Naked in a −20 °C blizzard you are hypothermic
+  (< 35 °C) in about 4 real minutes; in full leather, walking, you stay near 36.6 °C. Sprinting in 40 °C sun brings heat
+  stress (> 38.5 °C) in about 2 minutes. `body.time_scale` sets the pace.
+- **A meter above the hearts**: a small thermometer from cold blue to hot red with an arrow for where it is going;
+  `/td-body` tells everything. No effects on health yet.
+- Saved per player (kept across relogs, reset by death); off with the gamerule `terrain-diffusion-mc:body_temperature`
+  or `body.enabled=false`; creative and spectator are immune. Terrain Diffusion worlds only.
+
 ### Weather display, calendar and wind sounds *(fork, client)*
 - **Weather display** (left of the hotbar by default): thermometer and temperature, humidity, a wind arrow with
   the open-air wind's direction and mean speed, and the expected peak gust; under a roof or between walls it reads

@@ -84,6 +84,12 @@ public final class WeatherHud implements HudElement {
                     Math.round(ClientSettings.temperatureUnit().convert(tempC)), label);
             tempC = indoor;
         }
+        // what the body feels (wind chill, sun, humidity, wetness, water, fires), when it differs by a degree or more
+        float felt = ClientBody.felt();
+        if (ClientSettings.hudFeelsLike() && !Float.isNaN(felt) && Math.abs(felt - tempC) >= 1f) {
+            temp += String.format(Locale.ROOT, " \u00b7 feels %d%s",
+                    Math.round(ClientSettings.temperatureUnit().convert(felt)), ClientSettings.temperatureUnit().label);
+        }
         String humidity = Math.round(ClientWeather.humidity() * 100) + "%";
         boolean calm = shownSpeed < 0.3f;
         String wind = calm ? "Calm" : compassFrom(u, v) + " " + unit.format(shownSpeed);

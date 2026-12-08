@@ -84,6 +84,39 @@ public final class ClientSettings {
         }
     }
 
+    /** The body temperature meter above the hearts. */
+    public enum BodyMeter {
+        OFF("Off"), BAR("Bar"), BAR_NUMBER("Bar + number");
+
+        public final String label;
+
+        BodyMeter(String label) {
+            this.label = label;
+        }
+    }
+
+    private static BodyMeter bodyMeter = BodyMeter.BAR;
+    /** "feels X°" after the temperature in the weather display. */
+    private static boolean hudFeelsLike = true;
+
+    public static BodyMeter bodyMeter() {
+        return bodyMeter;
+    }
+
+    public static void setBodyMeter(BodyMeter m) {
+        bodyMeter = m;
+        save();
+    }
+
+    public static boolean hudFeelsLike() {
+        return hudFeelsLike;
+    }
+
+    public static void setHudFeelsLike(boolean on) {
+        hudFeelsLike = on;
+        save();
+    }
+
     private static boolean weatherDisplay = true;
     private static boolean windSounds = true;
     private static TemperatureUnit temperatureUnit = TemperatureUnit.CELSIUS;
@@ -492,6 +525,8 @@ public final class ClientSettings {
         hudThermometer = flag(props, "hud_thermometer");
         hudHumidity = flag(props, "hud_humidity");
         hudGusts = flag(props, "hud_gusts");
+        bodyMeter = parse(BodyMeter.class, props.getProperty("body_meter"), BodyMeter.BAR);
+        hudFeelsLike = flag(props, "hud_feels_like");
         windVolume = number(props, "wind_volume", 100, 0, 200);
         foliageVolume = number(props, "foliage_volume", 100, 0, 200);
         sandVolume = number(props, "sand_volume", 100, 0, 200);
@@ -558,6 +593,8 @@ public final class ClientSettings {
         props.setProperty("hud_thermometer", Boolean.toString(hudThermometer));
         props.setProperty("hud_humidity", Boolean.toString(hudHumidity));
         props.setProperty("hud_gusts", Boolean.toString(hudGusts));
+        props.setProperty("body_meter", bodyMeter.name().toLowerCase(Locale.ROOT));
+        props.setProperty("hud_feels_like", Boolean.toString(hudFeelsLike));
         props.setProperty("wind_volume", Integer.toString(windVolume));
         props.setProperty("foliage_volume", Integer.toString(foliageVolume));
         props.setProperty("sand_volume", Integer.toString(sandVolume));
@@ -592,7 +629,7 @@ public final class ClientSettings {
                         + "map_fill: none|temperature|precipitation; map_opacity 10-100 (percent); "
                         + "cloud_quality: low|medium|high|ultra; cloud_distance_km 0 (to the horizon) or 10-300; "
                         + "temperature_colour 0-100 (percent, 0 off); lightning_flash 0-100 (percent, 0 off); thunder_volume 0-200; "
-                        + "calendar_position: top_left|top_right");
+                        + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number");
             }
         } catch (IOException e) {
             LOG.warn("Could not write {}", p, e);

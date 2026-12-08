@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "_doc": [
+    "Clothing and radiant heat for the body temperature. A copy in config/ overrides entries of this one by key; its fields merge over the entry here.",
+    "materials: keyed by the armour's equipment asset (minecraft:leather or just leather). clo is per slot [head, chest, legs, feet] or one number.",
+    "  clo: insulation added (clo); wind: windproofness 0..1; perm: moisture permeability i_m 0..0.5; absorb: water uptake 0..1;",
+    "  shed: rain shedding; conduct: metal conduction in the cold 0..1; solar: sun absorption 0..1.",
+    "items: exact item id, glob (somemod:fur_*) or item tag (#c:armors); fields as materials plus 'material' to start from and 'slot' (head/chest/legs/feet).",
+    "  Unknown worn items: their equipment asset in materials, then name words (leather, fur, wool, iron, chain, gold, diamond, netherite, copper...), then 'generic'.",
+    "radiant: block id, glob or block tag: temp_c (flame or surface), emissivity, area m2 (area_flowing for flowing fluid), face up|all, when lit|always|source.",
+    "  Blocks with indoor heat (terrain-diffusion-mc-insulation.json) and no entry here radiate as 600 degC, emissivity 0.5, area min(1, W/5000)."
+  ],
+  "materials": {
+    "leather":        {"clo": [0.10, 0.45, 0.30, 0.10], "wind": 0.6,  "perm": 0.20, "absorb": 0.7, "shed": 0.25, "conduct": 0.0, "solar": 0.75},
+    "chainmail":      {"clo": [0.02, 0.10, 0.06, 0.02], "wind": 0.05, "perm": 0.36, "absorb": 0.3, "shed": 0.05, "conduct": 0.5, "solar": 0.6},
+    "copper":         {"clo": [0.03, 0.10, 0.07, 0.03], "wind": 0.4,  "perm": 0.15, "absorb": 0.3, "shed": 0.25, "conduct": 0.6, "solar": 0.55},
+    "iron":           {"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.5,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.6, "solar": 0.6},
+    "gold":           {"clo": [0.03, 0.10, 0.07, 0.03], "wind": 0.5,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.7, "solar": 0.35},
+    "diamond":        {"clo": [0.05, 0.15, 0.10, 0.05], "wind": 0.6,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.3, "solar": 0.5},
+    "netherite":      {"clo": [0.06, 0.18, 0.12, 0.06], "wind": 0.7,  "perm": 0.12, "absorb": 0.3, "shed": 0.35, "conduct": 0.4, "solar": 0.9},
+    "turtle_scute":   {"clo": [0.04, 0.04, 0.04, 0.04], "wind": 0.5,  "perm": 0.15, "absorb": 0.1, "shed": 0.3,  "conduct": 0.1, "solar": 0.6},
+    "armadillo_scute":{"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.5,  "perm": 0.15, "absorb": 0.1, "shed": 0.3,  "conduct": 0.1, "solar": 0.6},
+    "elytra":         {"clo": [0.05, 0.05, 0.05, 0.05], "wind": 0.3,  "perm": 0.30, "absorb": 0.2, "shed": 0.2,  "conduct": 0.0, "solar": 0.7},
+    "generic":        {"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.4,  "perm": 0.20, "absorb": 0.5, "shed": 0.2,  "conduct": 0.3, "solar": 0.6}
+  },
+  "items": {
+    "minecraft:carved_pumpkin": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0},
+    "#minecraft:skulls": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0}
+  },
+  "radiant": {
+    "minecraft:lava": {"temp_c": 1150, "emissivity": 0.9, "area": 1.0, "area_flowing": 0.5, "face": "up"},
+    "minecraft:fire": {"temp_c": 800, "emissivity": 0.35, "area": 0.7},
+    "minecraft:soul_fire": {"temp_c": 600, "emissivity": 0.3, "area": 0.6},
+    "minecraft:campfire": {"temp_c": 800, "emissivity": 0.35, "area": 0.6, "when": "lit"},
+    "minecraft:soul_campfire": {"temp_c": 600, "emissivity": 0.3, "area": 0.6, "when": "lit"},
+    "minecraft:furnace": {"temp_c": 450, "emissivity": 0.9, "area": 0.15, "when": "lit"},
+    "minecraft:smoker": {"temp_c": 450, "emissivity": 0.9, "area": 0.15, "when": "lit"},
+    "minecraft:blast_furnace": {"temp_c": 550, "emissivity": 0.9, "area": 0.15, "when": "lit"},
+    "minecraft:magma_block": {"temp_c": 300, "emissivity": 0.9, "area": 1.0, "face": "up"},
+    "minecraft:torch": {"temp_c": 900, "emissivity": 0.2, "area": 0.004},
+    "minecraft:wall_torch": {"temp_c": 900, "emissivity": 0.2, "area": 0.004},
+    "minecraft:copper_torch": {"temp_c": 900, "emissivity": 0.2, "area": 0.004},
+    "minecraft:copper_wall_torch": {"temp_c": 900, "emissivity": 0.2, "area": 0.004},
+    "minecraft:soul_torch": {"temp_c": 600, "emissivity": 0.2, "area": 0.004},
+    "minecraft:soul_wall_torch": {"temp_c": 600, "emissivity": 0.2, "area": 0.004},
+    "minecraft:lantern": {"temp_c": 600, "emissivity": 0.2, "area": 0.01},
+    "minecraft:soul_lantern": {"temp_c": 500, "emissivity": 0.2, "area": 0.01},
+    "minecraft:*copper_lantern": {"temp_c": 600, "emissivity": 0.2, "area": 0.01},
+    "#minecraft:candles": {"temp_c": 900, "emissivity": 0.2, "area": 0.002, "when": "lit"},
+    "minecraft:jack_o_lantern": {"temp_c": 60, "emissivity": 0.9, "area": 0.2},
+    "minecraft:redstone_lamp": {"temp_c": 60, "emissivity": 0.9, "area": 0.2, "when": "lit"}
+  }
+}

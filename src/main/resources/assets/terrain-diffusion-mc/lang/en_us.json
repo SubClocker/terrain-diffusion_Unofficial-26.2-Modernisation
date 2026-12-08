@@ -379,5 +379,11 @@
   "terrain-diffusion-mc.settings.gentle_flashes": "Gentle Flashes",
   "terrain-diffusion-mc.settings.gentle_flashes.tooltip": "For photosensitivity: each flash is one slow pulse (no flicker) at half brightness at most, and all flashes together peak at most three times a second.",
   "terrain-diffusion-mc.settings.thunder_volume": "Thunder",
-  "terrain-diffusion-mc.settings.thunder_volume.tooltip": "Loudness of thunder. Its sound travels at 343 m/s: about 3 seconds per kilometre after the flash. Heard up to about 20 km, ever lower and softer with distance."
+  "terrain-diffusion-mc.settings.thunder_volume.tooltip": "Loudness of thunder. Its sound travels at 343 m/s: about 3 seconds per kilometre after the flash. Heard up to about 20 km, ever lower and softer with distance.",
+  "terrain-diffusion-mc.settings.hud_feels_like": "Feels like",
+  "terrain-diffusion-mc.settings.hud_feels_like.tooltip": "After the temperature: what it feels like where you stand (wind chill, sun or shade, humidity, wet clothes, water, fires nearby), when it differs by a degree or more.",
+  "terrain-diffusion-mc.settings.body_meter": "Body meter",
+  "terrain-diffusion-mc.settings.body_meter.tooltip": "Your body temperature above the hearts: a thermometer from cold blue to hot red (ticks at 32, 35, 37, 38.5 and 40 °C) with an arrow for where it is going. Bar + number also writes it. /td-body tells everything.",
+  "gamerule.terrain-diffusion-mc.body_temperature": "Body temperature",
+  "gamerule.terrain-diffusion-mc.body_temperature.description": "Players have a body temperature that follows the weather, clothing, activity and fires (Terrain Diffusion worlds; creative and spectator are immune)"
 }
