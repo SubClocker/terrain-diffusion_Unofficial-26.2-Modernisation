@@ -345,7 +345,25 @@ public final class ClientSettings {
     /** Where the calendar stands on the screen. */
     public enum CalendarPosition { TOP_LEFT, TOP_RIGHT }
 
+    /**
+     * Wind waves on the sea and lakes in a patched Photon: how many waves are summed per pixel (sea and swell, short
+     * waves and ripples); off: Photon's own waves.
+     */
+    public enum OceanWaves {
+        OFF(0, 0), LOW(24, 8), MEDIUM(36, 12), HIGH(52, 16);
+
+        public final int sea, ripples;
+
+        OceanWaves(int sea, int ripples) {
+            this.sea = sea;
+            this.ripples = ripples;
+        }
+    }
+
     private static CloudQuality cloudQuality = CloudQuality.HIGH;
+    private static OceanWaves oceanWaves = OceanWaves.MEDIUM;
+    /** Whitecaps, wind streaks and surf on the weather's waves. */
+    private static boolean waveFoam = true;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
@@ -370,6 +388,24 @@ public final class ClientSettings {
 
     public static void setCloudQuality(CloudQuality q) {
         cloudQuality = q;
+        save();
+    }
+
+    public static OceanWaves oceanWaves() {
+        return oceanWaves;
+    }
+
+    public static void setOceanWaves(OceanWaves w) {
+        oceanWaves = w;
+        save();
+    }
+
+    public static boolean waveFoam() {
+        return waveFoam;
+    }
+
+    public static void setWaveFoam(boolean on) {
+        waveFoam = on;
         save();
     }
 
@@ -785,6 +821,8 @@ public final class ClientSettings {
         mapCloudShadows = !"false".equalsIgnoreCase(props.getProperty("map_cloud_shadows", "true").trim());
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
         cloudShadows = flag(props, "cloud_shadows");
+        oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
+        waveFoam = flag(props, "wave_foam");
         cloudReplacePack = flag(props, "cloud_replace_pack");
         cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
         temperatureColour = number(props, "temperature_colour", 60, 0, 100);
@@ -874,6 +912,8 @@ public final class ClientSettings {
         props.setProperty("map_cloud_shadows", Boolean.toString(mapCloudShadows));
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
+        props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
+        props.setProperty("wave_foam", Boolean.toString(waveFoam));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
         props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
         props.setProperty("temperature_colour", Integer.toString(temperatureColour));

@@ -1,0 +1,22 @@
+/*
+    Terrain Diffusion (added to a local copy of Photon by the mod's patcher).
+    Heave of the water surface with the regional weather's waves (td_photon_waves.glsl, td_wave_heave_of): the
+    waves of 4 blocks and longer (the 8 longest), over water deeper than twice to four times their height, softly
+    limited to 0.11 blocks up and 0.4 down. Replaces Photon's single sine (which also ran along x and the vertical,
+    world_pos.xy, instead of x and z). Cheap tests first: most water vertices are not at sea level or have no sea.
+*/
+#if !defined TD_PHOTON_HEAVE_INCLUDED
+#define TD_PHOTON_HEAVE_INCLUDED
+
+#include "/include/td/td_photon_waves.glsl"
+
+float td_wave_heave(vec3 world_pos, float skylight) {
+    if (uWaveCtl.z < 0.5 || abs(world_pos.y - uSeaLevelY) > 1.5) return 0.0;
+    vec3 scene = world_pos - cameraPosition;
+    TdSea sea = td_wave_sea(td_wave_world(scene.xz), world_pos.y);
+    if (sea.depth <= 0.0 || sea.hs_ws + sea.hs_sw < 0.05) return 0.0;
+    TdWaveState st = td_wave_prepare_sea(sea, scene.xz, -1.0, skylight, 4.0, false);
+    return td_wave_heave_of(st, td_wave_p(scene.xz), scene, world_pos.y);
+}
+
+#endif // TD_PHOTON_HEAVE_INCLUDED
