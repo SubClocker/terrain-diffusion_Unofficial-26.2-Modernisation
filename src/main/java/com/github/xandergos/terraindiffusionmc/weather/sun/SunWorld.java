@@ -1,0 +1,186 @@
+package com.github.xandergos.terraindiffusionmc.weather.sun;
+
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.weather.Season;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
+import com.github.xandergos.terraindiffusionmc.weather.core.SunState;
+import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.mojang.brigadier.arguments.DoubleArgumentType;
+import com.mojang.brigadier.context.CommandContext;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
+import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.Commands;
+import net.minecraft.core.BlockPos;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import static net.minecraft.commands.Commands.argument;
+import static net.minecraft.commands.Commands.literal;
+
+/**
+ * Server side of the climate sun (WP2 S0, D3): the mode switch (config {@code weather.sun = climate | vanilla}, per-world
+ * override {@code /td-weather sun mode}), the reference position for position-free reads, the per-player
+ * {@link SunPayload}, and {@code /td-weather sun} (report, mode, φ override for tests).
+ */
+public final class SunWorld {
+    private SunWorld() {}
+
+    private static volatile MinecraftServer server;
+
+    /** The world's saved choice: "default" (config, climate in Terrain Diffusion worlds), "climate" or "vanilla". */
+    public static final class Settings extends SavedData {
+        private static final Codec<Settings> CODEC = RecordCodecBuilder.create(i -> i.group(
+                Codec.STRING.optionalFieldOf("mode", "default").forGetter(s -> s.mode)
+        ).apply(i, Settings::new));
+        public static final SavedDataType<Settings> TYPE = new SavedDataType<>(
+                Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "td_sun"), Settings::new, CODEC, null);
+        String mode;
+
+        private Settings() {
+            this("default");
+        }
+
+        private Settings(String mode) {
+            this.mode = mode;
+        }
+    }
+
+    /** Registers the payload, the lifecycle hooks, the tick and the commands (from RegionalBoot.init). */
+    public static void init() {
+        PayloadTypeRegistry.clientboundPlay().register(SunPayload.TYPE, SunPayload.CODEC);
+        ServerLifecycleEvents.SERVER_STARTED.register(SunWorld::start);
+        ServerLifecycleEvents.SERVER_STOPPED.register(s -> {
+            server = null;
+            LocalSun.setServerClimate(false);
+            SunField.reset();
+            SunField.setOverride(Double.NaN);
+        });
+        ServerTickEvents.END_SERVER_TICK.register(SunWorld::tick);
+        CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> dispatcher.register(
+                literal("td-weather").then(literal("sun").executes(SunWorld::report)
+                        .then(literal("mode").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                .then(literal("climate").executes(c -> setMode(c, "climate")))
+                                .then(literal("vanilla").executes(c -> setMode(c, "vanilla")))
+                                .then(literal("default").executes(c -> setMode(c, "default"))))
+                        .then(literal("phi").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
+                                .then(literal("auto").executes(c -> setPhi(c, Double.NaN)))
+                                .then(argument("deg", DoubleArgumentType.doubleArg(0, 90))
+                                        .executes(c -> setPhi(c, DoubleArgumentType.getDouble(c, "deg"))))))));
+    }
+
+    public static double metresPerBlock() {
+        return WeatherService.metresPerBlock();
+    }
+
+    private static void start(MinecraftServer s) {
+        server = s;
+        SunField.reset();
+        applyMode();
+    }
+
+    /** The mode in force: the world's choice, else config, else climate in Terrain Diffusion worlds only. */
+    public static boolean climateWanted(MinecraftServer s) {
+        ServerLevel ow = s.overworld();
+        if (ow == null) return false;
+        String mode = ow.getDataStorage().computeIfAbsent(Settings.TYPE).mode;
+        if ("climate".equals(mode)) return true;
+        if ("vanilla".equals(mode)) return false;
+        if ("vanilla".equals(TerrainDiffusionConfig.readString("weather.sun", "climate"))) return false;
+        return SeaLevelShift.isOurs(ow.getChunkSource().getGenerator());
+    }
+
+    private static void applyMode() {
+        MinecraftServer s = server;
+        if (s == null) return;
+        boolean on = climateWanted(s);
+        LocalSun.setServerClimate(on);
+        ServerLevel ow = s.overworld();
+        if (ow != null) {
+            BlockPos sp = ow.getRespawnData().pos();
+            LocalSun.setReference(ow, sp.getX() + 0.5, sp.getZ() + 0.5);
+        }
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) send(p);
+    }
+
+    private static void tick(MinecraftServer s) {
+        if (s.getTickCount() % 20 != 0) return;
+        ServerLevel ow = s.overworld();
+        if (ow != null && s.getTickCount() % 200 == 0) {
+            BlockPos sp = ow.getRespawnData().pos();
+            LocalSun.setReference(ow, sp.getX() + 0.5, sp.getZ() + 0.5);
+        }
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) send(p);
+    }
+
+    /** The player's sun (the vanilla day outside the overworld or when the climate sun is off). */
+    public static void send(ServerPlayer p) {
+        if (!ServerPlayNetworking.canSend(p, SunPayload.TYPE)) return;
+        boolean on = LocalSun.serverClimate() && p.level().dimension() == net.minecraft.world.level.Level.OVERWORLD;
+        double mpb = metresPerBlock();
+        double bx = p.getX(), bz = p.getZ();
+        double[] g = on ? SunField.phiAndGradient(bx * mpb, bz * mpb) : new double[]{45, 0, 0};
+        ServerPlayNetworking.send(p, new SunPayload(on, (float) g[0], (float) (g[1] * mpb), (float) (g[2] * mpb), bx, bz));
+    }
+
+    private static int setMode(CommandContext<CommandSourceStack> c, String mode) {
+        MinecraftServer s = c.getSource().getServer();
+        Settings st = s.overworld().getDataStorage().computeIfAbsent(Settings.TYPE);
+        st.mode = mode;
+        st.setDirty();
+        server = s;
+        applyMode();
+        c.getSource().sendSuccess(() -> Component.literal("Sun mode: " + mode + " -> "
+                + (LocalSun.serverClimate() ? "climate sun (local day length)" : "vanilla day")), true);
+        return 1;
+    }
+
+    private static int setPhi(CommandContext<CommandSourceStack> c, double deg) {
+        SunField.setOverride(deg);
+        MinecraftServer s = c.getSource().getServer();
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) send(p);
+        c.getSource().sendSuccess(() -> Component.literal(Double.isNaN(deg) ? "phi_eff: from the climate"
+                : "phi_eff fixed at " + SunModel.clampPhi(deg) + " deg (test override)"), true);
+        return 1;
+    }
+
+    private static int report(CommandContext<CommandSourceStack> c) {
+        CommandSourceStack src = c.getSource();
+        ServerLevel level = src.getLevel();
+        double bx = src.getPosition().x, bz = src.getPosition().z, mpb = metresPerBlock();
+        long clock = level.getOverworldClockTime();
+        double phi = SunField.phi(bx * mpb, bz * mpb);
+        double doy = Season.doyContinuous(clock);
+        SunState sun = SunModel.at(clock, phi, 0);
+        double half = SunModel.halfDayHours(phi, SunModel.declinationDeg(doy));
+        long local = SunModel.localTimelineTicks(clock, phi);
+        BlockPos pos = BlockPos.containing(src.getPosition());
+        String txt = String.format(java.util.Locale.ROOT,
+                "Sun: %s | phi_eff %.2f deg | %s %02d:%02d solar | alt %.1f az %.0f | day %.2f h (rise %s, set %s) | "
+                        + "timeline tick %d (clock %d) | darken %d | %s",
+                LocalSun.serverClimate() ? "climate" : "vanilla", phi, Season.format(Season.dayIndex(clock)),
+                (int) sun.hourOfDay(), (int) ((sun.hourOfDay() % 1) * 60), sun.altitudeDeg(), sun.azimuthDeg(),
+                2 * half, hhmm(12 - half, half), hhmm(12 + half, half), Math.floorMod(local, 24000L),
+                Math.floorMod(clock, 24000L), LocalSun.skyDarken(level, pos), SunField.stats());
+        src.sendSuccess(() -> Component.literal(txt), false);
+        return 1;
+    }
+
+    private static String hhmm(double h, double half) {
+        if (half >= 12) return "none (midnight sun)";
+        if (half <= 0) return "none (polar night)";
+        int m = (int) Math.round(h * 60);
+        return String.format(java.util.Locale.ROOT, "%02d:%02d", (m / 60) % 24, m % 60);
+    }
+}

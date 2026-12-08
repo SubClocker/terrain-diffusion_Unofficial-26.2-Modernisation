@@ -33,7 +33,17 @@
     "VerticalAnchorAbsoluteMixin",
     "WeatherCommandMixin",
     "WorldCarverMixin",
-    "WorldGenerationContextMixin"
+    "WorldGenerationContextMixin",
+    "sun.AttributeTrackSamplerAccessor",
+    "sun.DaylightDetectorSunMixin",
+    "sun.EntityTickSunContextMixin",
+    "sun.EnvironmentAttributeSystemBuilderMixin",
+    "sun.EnvironmentAttributeValueSamplerMixin",
+    "sun.LevelLocalSunMixin",
+    "sun.PhantomSpawnerSunMixin",
+    "sun.PlayerSunContextMixin",
+    "sun.PlayerTickSunContextMixin",
+    "sun.ServerLevelWakeSunMixin"
   ],
   "injectors": {
     "defaultRequire": 1
