@@ -52,6 +52,8 @@ public final class WeatherCommands {
                         .then(literal("detail").executes(WeatherCommands::detail))
                         .then(literal("perf").executes(WeatherCommands::perf))
                         .then(literal("calib").executes(WeatherCommands::calib))
+                        .then(literal("sounding").executes(SoundingCommand::sounding))
+                        .then(literal("column").executes(SoundingCommand::column))
                         .then(WindHazardCommands.node())
                         .then(literal("date").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .then(argument("day", StringArgumentType.word()).executes(WeatherCommands::date)))
