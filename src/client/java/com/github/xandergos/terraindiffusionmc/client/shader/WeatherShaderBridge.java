@@ -1,10 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.client.shader;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.storm.LightningClient;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridRequest;
-import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientEntityEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import com.github.xandergos.terraindiffusionmc.client.map.WeatherMapLayers;
@@ -15,7 +15,6 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LightningBolt;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -52,6 +51,9 @@ import java.nio.FloatBuffer;
  *   <tr><td>float uWindGust</td><td>how far the gust now exceeds the mean wind, m/s</td></tr>
  *   <tr><td>vec3 uLightningFlashPos</td><td>where the last flash lit the cloud</td></tr>
  *   <tr><td>float uLightningFlashIntensity</td><td>its brightness now, 0..1</td></tr>
+ *   <tr><td>sampler2D uLightningTex</td><td>RGBA32F, 16 x 2: the flashes now (up to 16), see {@link LightningClient#texels}</td></tr>
+ *   <tr><td>float uLightningCount</td><td>how many texels of uLightningTex hold flashes (0: none)</td></tr>
+ *   <tr><td>float uLightningAmbient</td><td>how much the flashes light the land around the player now, 0..3</td></tr>
  *   <tr><td>float uWeatherActive</td><td>1 when the world runs Terrain Diffusion's regional weather</td></tr>
  *   <tr><td>vec4 uWeatherHere</td><td>over the player: cloud (R), cloud tops (G), temperature degC, humidity 0..1</td></tr>
  *   <tr><td>vec2 uGroundWater</td><td>the ground around the player: x how wet its surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen); both dry after the rain, see {@link ClientWeather#groundWet}</td></tr>
@@ -127,13 +129,7 @@ public final class WeatherShaderBridge {
         ClientTickEvents.END_CLIENT_TICK.register(WeatherShaderBridge::tick);
         startNoise();
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> reset());
-        ClientEntityEvents.ENTITY_LOAD.register((entity, level) -> {
-            if (wanted && entity instanceof LightningBolt bolt) {
-                // the flash lights the cloud above the strike
-                float y = baseAltitudeY() + 0.3f * (topAltitudeY() - baseAltitudeY());
-                GRID.flash(bolt.getX(), Math.max(y, bolt.getY() + 64), bolt.getZ(), level.getGameTime());
-            }
-        });
+        // (bolts and the server's flashes: LightningClient; the grid's own random flashes only for an older server)
     }
 
     private static void reset() {
@@ -167,6 +163,7 @@ public final class WeatherShaderBridge {
         if (!wanted) return;
         if (!client.isPaused()) {
             heights(client, level);
+            GRID.setRandomFlashes(!LightningClient.serverSends());
             GRID.tick(level.getGameTime());
             advanceWind();
             grade(client, level);
@@ -345,6 +342,26 @@ public final class WeatherShaderBridge {
             }
         }
         return texture;
+    }
+
+    private static int lightningTexture, lightningVersion = -1;
+
+    /** The flashes' texture, 16 x 2 RGBA32F (see LightningClient#texels), brought up to date once a frame. */
+    public static int lightningTextureId() {
+        if (failed) return 0;
+        try {
+            boolean fresh = lightningTexture == 0;
+            if (fresh) lightningTexture = GL11.glGenTextures();
+            int v = LightningClient.frame(time());
+            if (fresh || v != lightningVersion) {
+                uploadTo(lightningTexture, LightningClient.texels(), LightningClient.MAX_FLASHES, 2, fresh);
+                lightningVersion = v;
+            }
+        } catch (Throwable t) {
+            failed = true;
+            LOG.warn("Could not make the lightning texture for shader packs", t);
+        }
+        return lightningTexture;
     }
 
     /** The cloud layers' texture (made on first use, an empty 2x1 until weather arrives). */
@@ -541,12 +558,50 @@ public final class WeatherShaderBridge {
         return Math.max(0f, ClientWeather.openGust(pt) - ClientWeather.openWindSpeed());
     }
 
+    /** The brightest flash now (the server's flashes; the grid's own while the server sends none). */
     public static Vector3f flashPosition() {
+        if (LightningClient.serverSends()) {
+            LightningClient.frame(time());
+            float[] p = LightningClient.brightestPosition();
+            return new Vector3f(p[0], p[1], p[2]);
+        }
         return new Vector3f((float) GRID.flashX(), (float) GRID.flashY(), (float) GRID.flashZ());
     }
 
     public static float flashIntensity() {
-        return wanted ? GRID.flashIntensity(time()) : 0f;
+        if (!wanted) return 0f;
+        if (LightningClient.serverSends()) {
+            LightningClient.frame(time());
+            return Math.min(1f, LightningClient.brightest());
+        }
+        return GRID.flashIntensity(time()) * LightningClient.setting();
+    }
+
+    /** How many texels of uLightningTex hold flashes now (0: none; the shader then reads uLightningFlashPos). */
+    public static float lightningCount() {
+        if (!wanted) return 0f;
+        LightningClient.frame(time());
+        return LightningClient.count();
+    }
+
+    /** The land's light from the flashes now (sum of brightness over 1 + (d / 8 km)², at most 3). */
+    public static float lightningAmbient() {
+        if (!wanted) return 0f;
+        LightningClient.frame(time());
+        return LightningClient.ambient();
+    }
+
+    /**
+     * Cloud base and tops (block y) where the shader draws them at (x, z): the base over the player and the tops of
+     * the near grid there; null without a grid covering it.
+     */
+    public static float[] cloudSpanAt(double x, double z) {
+        if (!wanted || !GRID.present()) return null;
+        double t = time();
+        if (!GRID.covers(x, z, t, 0.0)) return null;
+        float tops = GRID.here(x, z, t)[1];
+        float base = baseAltitudeY(), top = topAltitudeY();
+        return new float[]{base, base + (top - base) * Math.max(0f, Math.min(1f, tops))};
     }
 
     public static float weatherActive() {

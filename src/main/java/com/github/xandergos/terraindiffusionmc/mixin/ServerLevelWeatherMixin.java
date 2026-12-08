@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
+import com.github.xandergos.terraindiffusionmc.weather.WeatherConfig;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
 import com.github.xandergos.terraindiffusionmc.weather.WorldHooks;
@@ -96,7 +97,9 @@ public abstract class ServerLevelWeatherMixin {
     @Redirect(method = "tickThunder", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/server/level/ServerLevel;isThundering()Z"))
     private boolean terrainDiffusion$storm(ServerLevel self, LevelChunk chunk) {
-        if (WeatherService.governs(self)) return stormOver(self, chunk);
+        // scheduled lightning (the default) strikes its own bolts where the thunder field's flashes fall
+        // (LightningService): vanilla's random strikes would double the rate
+        if (WeatherService.governs(self)) return !WeatherConfig.lightningScheduled() && stormOver(self, chunk);
         return self.isThundering();
     }
 

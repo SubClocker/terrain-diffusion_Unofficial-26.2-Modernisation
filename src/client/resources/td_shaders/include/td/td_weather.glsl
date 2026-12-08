@@ -41,6 +41,13 @@
     Perlin-Worley and GBA cellular noise at 4, 8 and 16 cells; and RGB cellular noise at 4, 8 and
     16 cells, A Perlin noise.
 
+    uLightningTex holds up to 16 lightning flashes (uLightningCount of them), one column each. Row 0:
+    xyz where the light is (block coordinates; a cloud-to-cloud discharge: where its light has run
+    to), w its brightness now (about 0..3, the player's flash setting applied). Row 1: x its type
+    (0 inside a cloud, 1 to the ground, 2 cloud to cloud), y the ground under a ground flash (block
+    y; cloud to cloud: x of its start), z (cloud to cloud) z of its start, w how far its light
+    spreads in cloud (blocks). Read with texelFetch.
+
     uTempGrade drives a colour grade that follows the air temperature where the player stands
     (td_temperature_grade, td_haze_scale, td_heat_shimmer_offset): a pack applies it in linear
     light before its tone mapping. It is all 0 (no change) without the mod or with it turned off.
@@ -70,6 +77,9 @@ uniform vec2 uWindVector;                 // mean wind where the player is, m/s 
 uniform float uWindGust;                  // how far the gust now exceeds the mean, m/s
 uniform vec3 uLightningFlashPos;          // where the last flash lit the cloud
 uniform float uLightningFlashIntensity;   // 0..1
+uniform sampler2D uLightningTex;          // RGBA32F 16 x 2: the flashes now (see td_flash_light)
+uniform float uLightningCount;            // how many of its texels hold flashes (0: use uLightningFlashPos)
+uniform float uLightningAmbient;          // how much the flashes light the land around the player, 0..3
 uniform float uWeatherActive;             // 1 when the world runs Terrain Diffusion's regional weather
 uniform vec4 uWeatherHere;                // over the player: cloud (R), cloud tops (G), degC, humidity 0..1
 uniform vec2 uCloudDriftXZ;               // how far the clouds have drifted (blocks), for noise
@@ -1190,6 +1200,10 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
     shafts, for packs that draw ordinary cumulus themselves; 0: every cloud from the base up.
     detail 0 is cheaper (shadows, far away). w and l return the grid's cell.
 */
+// Distance (m) of the main march's sample: the 3D rain shafts fade out from 8 to 15 km, where the
+// rain curtains (td_rain_curtains) take over. 0 elsewhere (shadows, other callers: no fade).
+float td_ray_m = 0.0;
+
 vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4 l) {
     td_inscatter = 1.0;
     td_base = vec2(1.0, 0.0);
@@ -1351,6 +1365,7 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
         // and kilometres tall, gaps between them; the heaviest at the core)
         float streak = td_detail_noise(vec3(sq.x / 2400.0, hm / 40000.0, sq.y / 2400.0) + 0.41).g;
         rain = w.b * fall * mix(0.15, 1.0, shafts) * mix(0.35, 1.6, smoothstep(0.25, 0.8, streak));
+        rain *= 1.0 - smoothstep(8000.0, 15000.0, td_ray_m);
         if (deep_only < 0.5 && below < 350.0 && l.r > 0.6) {
             float scud = smoothstep(0.62, 0.85, n4.g) * (1.0 - smoothstep(120.0, 350.0, below)) * smoothstep(0.0, 60.0, below);
             cloud = max(cloud, scud * w.b * 0.6);
@@ -1651,6 +1666,176 @@ float td_haze(float metres, float dh) {
     return 1.0 - exp(-metres * f / mix(80000.0, 30000.0, humid));
 }
 
+// --- lightning ------------------------------------------------------------------------------
+
+const vec3 TD_FLASH_COLOR = vec3(0.75, 0.8, 1.0) * 60.0;
+
+// Distance (blocks) from p to flash i's light (a point; a ground flash's channel; a cloud-to-cloud
+// discharge's run), its brightness and how far its light spreads in cloud (blocks).
+float td_flash_dist(int i, vec3 p, out float intensity, out float spread) {
+    vec4 a = texelFetch(uLightningTex, ivec2(i, 0), 0);
+    vec4 b = texelFetch(uLightningTex, ivec2(i, 1), 0);
+    intensity = a.w;
+    spread = max(b.w, 1.0);
+    vec3 s0 = a.xyz;
+    if (b.x > 0.5 && b.x < 1.5) s0 = vec3(a.x, b.y, a.z);
+    else if (b.x > 1.5) s0 = vec3(b.y, a.y, b.z);
+    vec3 d = a.xyz - s0;
+    float l2 = dot(d, d);
+    float t = l2 > 1e-6 ? clamp(dot(p - s0, d) / l2, 0.0, 1.0) : 0.0;
+    return length(p - (s0 + d * t));
+}
+
+/*
+    Light of the lightning reaching p (world blocks) in cloud of the given density (x 4 pi, in the
+    units of td_render_clouds' light): inside the cloud it diffuses some kilometres (exp(-r / 2.5 km),
+    dimmer at the cloud's thin edges), and out in the open it falls off as from a point; so a flash
+    lights its own cloud from within and the clouds around it, and storms far off glow at night.
+    Without the flashes texture, the single flash of uLightningFlashPos, as before.
+*/
+vec3 td_flash_light(vec3 p, float density) {
+    float mpb = td_mpb();
+    int n = int(uLightningCount + 0.5);
+    if (n <= 0) {
+        if (uLightningFlashIntensity <= 0.0) return vec3(0.0);
+        return TD_FLASH_COLOR * uLightningFlashIntensity * exp(-length((p - uLightningFlashPos) * mpb) / 3500.0);
+    }
+    float inside = smoothstep(0.0, 0.3, density);
+    float e = 0.0;
+    for (int i = 0; i < 16; i++) {
+        if (i >= n) break;
+        float I, spread;
+        float r = td_flash_dist(i, p, I, spread) * mpb;
+        if (r > 40000.0 || I <= 0.0) continue;
+        e += I * (exp(-r / (spread * mpb)) * mix(0.35, 1.0, inside) + 0.25 * 1.44e6 / (1.44e6 + r * r));
+    }
+    return TD_FLASH_COLOR * e;
+}
+
+// How much the flashes now light the land around the player (add to a pack's sky ambient light).
+vec3 td_flash_ambient() {
+    if (uWeatherActive < 0.5 || uLightningCount < 0.5) return vec3(0.0);
+    return vec3(0.75, 0.8, 1.0) * 1.5 * uLightningAmbient;
+}
+
+/*
+    The glow on the sky of flashes too far for the clouds to be marched (beyond reach blocks): a
+    patch of light low over the horizon where the storm is, as wide as its lit cloud and fading
+    above its height, dimmed by the haze between. Only on the sky (max_distance < 0). Flat ground.
+*/
+vec3 td_lightning_sky(vec3 origin, vec3 dir, float max_distance, float reach) {
+    int n = int(uLightningCount + 0.5);
+    if (n <= 0 || max_distance >= 0.0) return vec3(0.0);
+    float mpb = td_mpb();
+    float hl = length(dir.xz);
+    if (hl < 1e-4) return vec3(0.0);
+    vec2 hd = dir.xz / hl;
+    float elev = atan(dir.y, hl);
+    float g = 0.0;
+    for (int i = 0; i < 16; i++) {
+        if (i >= n) break;
+        vec4 a = texelFetch(uLightningTex, ivec2(i, 0), 0);
+        vec2 dxz = a.xz - origin.xz;
+        float d = length(dxz);
+        float beyond = smoothstep(0.85 * reach, reach, d);
+        if (beyond <= 0.0 || a.w <= 0.0) continue;
+        float dm = d * mpb;
+        float az = acos(clamp(dot(hd, dxz / d), -1.0, 1.0));
+        float sigma = atan(5000.0 / dm) + 0.035;
+        float dh = (a.y - origin.y) * mpb;
+        float ef = atan(dh, dm);
+        float shape = exp(-(az * az) / (sigma * sigma)) * exp(-max(elev - ef, 0.0) / 0.08);
+        g += a.w * shape * beyond * (1.0 - td_haze(dm, max(dh, 0.0)));
+    }
+    return TD_FLASH_COLOR * TD_ISO * 0.4 * g;
+}
+
+// --- rain curtains far away -------------------------------------------------------------------
+
+struct TdCurtain {
+    vec3 scattering;
+    float transmittance;
+    float depth;          // (blocks)
+};
+
+/*
+    Rain and snow under far clouds, out to reach blocks (horizontal) and never past max_distance
+    (the terrain, Distant Horizons' included): from 8 km on (blending in to 15 km, where the 3D
+    shafts fade out) to the edge of the clouds. The ray is followed through the air between the sea
+    and the cloud base in 24 steps, longer with distance; each reads the grid's rain (B) once, where
+    the rain falling through that height left the cloud (slanted downwind by the fall speed: 6.5 m/s
+    rain, 1.2 m/s snow). Its rate (mm/h, as the grid maps it: 8 B^2) gives the visibility (rain:
+    V = 11 km R^-0.63; snow a quarter of it) and the extinction 3.9 / V. Light rain evaporates
+    before the ground (virga). Lit by the sky (dimmer under thick cloud), the sun from the side and
+    the flashes, faded into the haze like the clouds.
+*/
+TdCurtain td_rain_curtains(vec3 origin, vec3 dir, float max_distance, float reach, vec3 light_dir, vec3 light_color,
+                           vec3 sky, vec3 haze, float day, float dither) {
+    TdCurtain c = TdCurtain(vec3(0.0), 1.0, 1e7);
+    if (!td_active()) return c;
+    float mpb = td_mpb();
+    float hor = length(dir.xz);
+    if (hor < 1e-3) return c;
+    float base_y = uCloudBaseAltitudeY, lo_y = uSeaLevelY - 16.0;
+    float t0 = 8000.0 / mpb / hor, t1 = reach / hor;
+    if (max_distance >= 0.0) t1 = min(t1, max_distance);
+    if (abs(dir.y) > 1e-5) {
+        float a = (lo_y - origin.y) / dir.y, b = (base_y - origin.y) / dir.y;
+        t0 = max(t0, min(a, b));
+        t1 = min(t1, max(a, b));
+    } else if (origin.y > base_y || origin.y < lo_y) {
+        return c;
+    }
+    if (t1 <= t0 * 1.001) return c;
+    const int N = 24;
+    float k = log(t1 / t0);
+    float base_m = td_base_m(), eye_m = td_alt(origin.y);
+    float height = max(base_m, 300.0);
+    float vfall = mix(1.2, 6.5, td_lstep(-1.0, 2.0, uWeatherHere.z));
+    vec2 wind = uWindVector;
+    float weight = 0.0, weighted = 0.0;
+    float prev = t0;
+    for (int i = 0; i < N; i++) {
+        if (c.transmittance < 0.02) break;
+        float tb = t0 * exp(k * float(i + 1) / float(N));
+        float tm = mix(prev, tb, dither);
+        float seg = tb - prev;
+        prev = tb;
+        vec3 p = origin + dir * tm;
+        float hm = td_alt(p.y);
+        float below = max(base_m - hm, 0.0);
+        // where the rain at this height left the cloud
+        vec2 slant = wind * min(below / vfall, 3000.0 / max(length(wind), 0.1)) / mpb;
+        vec4 w = td_sample(p.xz - slant);
+        if (w.b < 0.03) continue;
+        float metres = tm * mpb;
+        float rate = 8.0 * w.b * w.b;
+        float celsius = td_celsius(w);
+        float snow = 1.0 - td_lstep(-1.0, 2.0, celsius);
+        float vis = 11000.0 * pow(max(rate, 0.05), -0.63) * mix(1.0, 0.25, snow);
+        float sigma = 3.9 / vis;
+        float reach_m = mix(0.35, 1.25, smoothstep(0.05, 0.45, w.b)) * height;
+        float fall = 1.0 - smoothstep(0.55 * reach_m, reach_m, below);
+        float streak = metres < 40000.0 ? mix(0.6 + 0.8 * td_noise2((p.xz * mpb) / 1800.0, 5), 1.0, smoothstep(25000.0, 40000.0, metres)) : 1.0;
+        float tau = sigma * seg * mpb * fall * streak * smoothstep(8000.0, 15000.0, metres);
+        if (tau < 1e-4) continue;
+        float step_t = exp(-tau);
+        float dim = mix(1.0, 0.3, w.r);
+        vec3 s = sky * TD_ISO * dim
+               + light_color * day * max(light_dir.y, 0.0) * 0.3 * TD_ISO * (1.0 - 0.7 * w.r)
+               + td_flash_light(p, 0.5) * TD_ISO;
+        s *= mix(0.55, 0.8, snow);
+        s = mix(s, haze * TD_ISO, td_haze(metres, hm - eye_m));
+        float hit = c.transmittance * (1.0 - step_t);
+        c.scattering += c.transmittance * s * (1.0 - step_t);
+        weighted += hit * tm;
+        weight += hit;
+        c.transmittance *= step_t;
+    }
+    if (weight > 0.0) c.depth = weighted / weight;
+    return c;
+}
+
 // The middle layer between t0 and t1 along the ray, marched in its own steps.
 void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, vec3 origin, vec3 dir,
                   float t0, float t1, TdLight L, float dither, int steps, float detail) {
@@ -1683,6 +1868,7 @@ void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, ve
         vec3 sun = L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
         float above = 1.0 - 0.4 * td_saturate((hm - td_mid_base_m()) / TD_MID_THICK);
         vec3 s = sun * td_sun_scatter(od, sigma, L.cos_view) * L.day + L.sky * TD_ISO * (0.55 + 0.45 * (1.0 - above));
+        s += td_flash_light(p, d) * TD_ISO;
         s *= 0.96;
         s = mix(s, L.haze * TD_ISO, td_haze(metres, hm - td_alt(origin.y)));
         td_add(r, weight, weighted, s * (1.0 - step_t), step_t, t);
@@ -1771,7 +1957,6 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     bool mid_done = !(m1 > m0), high_done = th > 1e8;
     int mid_steps = max(4, steps / 6);
 
-    vec3 flash_color = vec3(0.75, 0.8, 1.0) * 60.0 * uLightningFlashIntensity;
     float weight = 0.0, weighted = 0.0;
     float base_m = td_base_m();
     // (the last fine sample's distance inside a heaped cloud's surface, where it was, and how far
@@ -1824,6 +2009,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         float metres = ta * mpb;
         td_lod = clamp(log2(metres / 7000.0), 0.0, 3.0);
         td_view_m = metres;
+        td_ray_m = metres;
         vec4 w, l;
         float near_detail = detail * (1.0 - smoothstep(25000.0, 70000.0, metres));
         td_far_detail = detail;     // (the coarse billows of big far clouds; not for the light)
@@ -1984,8 +2170,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         float rain_share = d.y / max(d.x + d.y, 1e-4);
         float albedo = mix(0.98, 0.55, rain_share);
         vec3 s = sun * sun_s + L.sky * (sky_t * TD_ISO) + ground * (L.day * 0.6 * base_l.x);
-        float flash = exp(-length((p - uLightningFlashPos) * mpb) / 3500.0);
-        s += flash_color * flash * TD_ISO;
+        // lightning: the flash lights the cloud around it from within, the rain core most
+        s += td_flash_light(p, d.x) * (TD_ISO * (1.0 + 0.3 * rain_share));
         s *= albedo;
         // far clouds fade into the haze of the sky (their tops, high in thin air, less; their dark
         // bases more: some kilometres off they are lifted towards the haze, not a band of ink)
@@ -2010,6 +2196,26 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     if (!mid_done && r.transmittance > 0.01) td_march_mid(r, weight, weighted, origin, dir, m0, m1, L, dither, mid_steps, detail);
     if (!high_done && r.transmittance > 0.01) td_add_high(r, weight, weighted, origin, dir, th, L);
     if (weight > 0.0) r.depth = weighted / weight;
+    td_ray_m = 0.0;
+    // rain curtains far off, in front of or behind the clouds along the ray
+#if !defined TD_NO_CURTAINS
+    {
+        float reach = layers ? td_far_reach() : td_cloud_reach();
+        TdCurtain rc = td_rain_curtains(origin, dir, max_distance, reach, light_dir, light_color, sky_color, haze_color,
+                                        L.day, dither);
+        if (rc.transmittance < 0.999) {
+            if (weight <= 0.0 || rc.depth < r.depth) {
+                r.scattering = rc.scattering + rc.transmittance * r.scattering;
+                if (weight <= 0.0) r.depth = rc.depth;
+            } else {
+                r.scattering += r.transmittance * rc.scattering;
+            }
+            r.transmittance *= rc.transmittance;
+        }
+        // and the glow of flashes beyond the clouds' reach, behind everything
+        if (layers) r.scattering += r.transmittance * td_lightning_sky(origin, dir, max_distance, reach);
+    }
+#endif
     td_beyond = false;
     td_sun = vec3(0.0);
     td_view_m = 0.0;

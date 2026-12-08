@@ -272,9 +272,21 @@ public final class ShaderPackInstaller {
                         "        if (wetness > eps && biome_may_rain > eps) {\n",
                         "        if ((uWeatherActive > 0.5 ? max(uGroundWater.x, uGroundWater.y) : wetness) > eps\n"
                                 + "            && biome_may_rain > eps) { " + tag))));
-        patches.add(new Patch("darker sky light under storms", List.of(new Edit("shaders/program/d0_sky_map.vsh",
+        // the land's light: darker under storms, lit by the flashes around (td_flash_ambient, 0 without any)
+        patches.add(new Patch("darker sky light under storms, lightning lighting the land", List.of(new Edit("shaders/program/d0_sky_map.vsh",
                 "    ambient_color = get_ambient_color();\n",
-                "    ambient_color = get_ambient_color();\n    ambient_color *= td_ambient_dim_here(); " + tag))));
+                "    ambient_color = get_ambient_color();\n    ambient_color *= td_ambient_dim_here(); "
+                        + "ambient_color += td_flash_ambient(); " + tag))));
+        // Photon's own flash (the whole sky brightening while a bolt entity exists) would double the weather's flashes,
+        // which light the clouds where they are: under the weather it is off. Guarded: should the define not be there,
+        // the patch is skipped and only the doubled flash remains.
+        String flash = "shaders/include/misc/lightning_flash.glsl";
+        patches.add(new Patch("Photon's own lightning flash off under the weather", List.of(
+                Edit.present(flash, "uniform float lightning_flash_iris;\n"),
+                new Edit(flash, "#define LIGHTNING_FLASH_UNIFORM lightning_flash_iris\n",
+                        "#if defined TD_WEATHER /* " + "Terrain Diffusion: the weather's flashes light the clouds instead */\n"
+                                + "#define LIGHTNING_FLASH_UNIFORM (lightning_flash_iris * (1.0 - uWeatherActive))\n"
+                                + "#else\n#define LIGHTNING_FLASH_UNIFORM lightning_flash_iris\n#endif\n"))));
         patches.add(new Patch("temperature, humidity and wind", List.of(new Edit("shaders/include/weather/core.glsl",
                 "    weather.wind = weather_wind();\n",
                 "    weather.wind = weather_wind();\n\n    " + tag

@@ -5,9 +5,11 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "ClientLevelDataMixin",
+    "ClientLevelSkyFlashMixin",
     "CloudRendererMixin",
     "CreateWorldScreenMixin",
-    "CreateWorldScreenWorldTabMixin"
+    "CreateWorldScreenWorldTabMixin",
+    "LightningBoltSoundMixin"
   ],
   "injectors": {
     "defaultRequire": 1

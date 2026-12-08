@@ -1,29 +1,181 @@
 {
   "weather.wind.breeze": {
-    "sounds": [{"name": "terrain-diffusion-mc:weather/wind_breeze", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/wind_breeze",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.moderate": {
-    "sounds": [{"name": "terrain-diffusion-mc:weather/wind_moderate", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/wind_moderate",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.strong": {
-    "sounds": [{"name": "terrain-diffusion-mc:weather/wind_strong", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/wind_strong",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.gale": {
     "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.gale",
-    "sounds": [{"name": "terrain-diffusion-mc:weather/wind_gale", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/wind_gale",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.gust": {
     "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.gust",
-    "sounds": [{"name": "terrain-diffusion-mc:weather/wind_gust_swell", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/wind_gust_swell",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.leaves": {
-    "sounds": [{"name": "terrain-diffusion-mc:weather/leaves_rustle", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/leaves_rustle",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.grass": {
-    "sounds": [{"name": "terrain-diffusion-mc:weather/grass_whistle", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/grass_whistle",
+        "preload": true
+      }
+    ]
   },
   "weather.wind.sand": {
     "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.sand",
-    "sounds": [{"name": "terrain-diffusion-mc:weather/sand_hiss", "preload": true}]
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/sand_hiss",
+        "preload": true
+      }
+    ]
+  },
+  "weather.thunder.crack_4s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_crack_4s",
+        "stream": false,
+        "preload": true
+      }
+    ]
+  },
+  "weather.thunder.crack_8s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_crack_8s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.crack_14s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_crack_14s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.peal_4s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_peal_4s",
+        "stream": false,
+        "preload": true
+      }
+    ]
+  },
+  "weather.thunder.peal_8s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_peal_8s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.peal_14s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_peal_14s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.rumble_4s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.far",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_rumble_4s",
+        "stream": false,
+        "preload": true
+      }
+    ]
+  },
+  "weather.thunder.rumble_8s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.far",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_rumble_8s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.rumble_14s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.far",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_rumble_14s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.rumble_far_4s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.far",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_rumble_far_4s",
+        "stream": false,
+        "preload": true
+      }
+    ]
+  },
+  "weather.thunder.rumble_far_8s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.far",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_rumble_far_8s",
+        "stream": true
+      }
+    ]
+  },
+  "weather.thunder.rumble_far_14s": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.far",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:weather/thunder_rumble_far_14s",
+        "stream": true
+      }
+    ]
   }
 }

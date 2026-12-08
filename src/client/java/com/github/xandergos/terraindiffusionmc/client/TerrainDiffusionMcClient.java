@@ -88,6 +88,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         });
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
+        com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();
         ClientSettings.load();
         ShaderPackSetup.atStartup();   // the packs in place before Iris loads one
 

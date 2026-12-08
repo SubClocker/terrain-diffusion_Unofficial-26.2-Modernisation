@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Gives every program of a shader pack that declares them the regional weather's textures
- * ({@code uWeatherGridTex}, {@code uCloudLayersTex}, {@code uCloudShapeTex},
+ * ({@code uWeatherGridTex}, {@code uCloudLayersTex}, {@code uLightningTex}, {@code uCloudShapeTex},
  * {@code uCloudDetailTex}; see {@link WeatherShaderBridge}), bound by their GL names each time the
  * program is used, so a new grid needs no reload.
  */
@@ -44,6 +44,11 @@ public abstract class IrisSamplersMixin {
         if (samplers.hasSampler("uCloudLayersTex")) {
             samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::layersTextureId,
                     () -> GlSampler.LINEAR, "uCloudLayersTex");
+        }
+        if (samplers.hasSampler("uLightningTex")) {
+            // (read with texelFetch: the filter does not matter)
+            samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::lightningTextureId,
+                    () -> GlSampler.LINEAR, "uLightningTex");
         }
         if (samplers.hasSampler("uCloudShapeTex")) {
             samplers.addDynamicSampler(TextureType.TEXTURE_3D, WeatherShaderBridge::shapeTextureId,

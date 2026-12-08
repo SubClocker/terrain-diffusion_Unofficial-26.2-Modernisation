@@ -45,6 +45,21 @@ public final class WeatherConfig {
         return !"off".equals(TerrainDiffusionConfig.readString("weather.calibration", "offline"));
     }
 
+    /**
+     * {@code weather.lightning = scheduled | vanilla}: scheduled (default) strikes real bolts only for the flashes of the
+     * thunder field ({@code LightningService}) and turns vanilla's random strikes off; vanilla keeps vanilla's strikes
+     * (the flashes are still sent to clients, without bolts).
+     */
+    public static boolean lightningScheduled() {
+        return !"vanilla".equals(TerrainDiffusionConfig.readString("weather.lightning", "scheduled"));
+    }
+
+    /** {@code weather.lightning.rate}: scale of the flash rate (1: 0.02 flashes per km² per minute at full thunder), 0..10. */
+    public static double lightningRate() {
+        double r = TerrainDiffusionConfig.readDouble("weather.lightning.rate", 1.0);
+        return Double.isNaN(r) ? 1.0 : Math.max(0.0, Math.min(10.0, r));
+    }
+
     /** {@code weather.debug.perf}: stage timers ({@code WeatherPerf}) logged. Default false. */
     public static boolean debugPerf() {
         return TerrainDiffusionConfig.readBoolean("weather.debug.perf", false);

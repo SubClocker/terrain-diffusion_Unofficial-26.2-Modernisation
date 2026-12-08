@@ -66,7 +66,8 @@ CloudsResult td_photon_weather(
         detail,
         false
     );
-    if (c.transmittance > 0.999) {
+    // (nothing hit: no cloud, no rain and no distant flash's glow)
+    if (c.transmittance > 0.999 && dot(c.scattering, vec3(1.0)) < 1e-6) {
         return clouds_not_hit;
     }
 

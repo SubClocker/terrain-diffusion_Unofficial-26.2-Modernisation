@@ -98,6 +98,11 @@ public final class ClientSettings {
     /** Loudness of the wind itself, of the leaves and grass, and of blowing sand or snow, percent (0 to 200). */
     private static int windVolume = 100, foliageVolume = 100, sandVolume = 100;
     private static boolean gustSwells = true;
+    /** Brightness of lightning flashes, percent (0 off to 100); gentle: one slow pulse each, three peaks a second at most. */
+    private static int lightningFlash = 100;
+    private static boolean gentleFlashes;
+    /** Loudness of thunder, percent (0 to 200). */
+    private static int thunderVolume = 100;
     /** Whether the regional weather is sent to shader packs (Iris), and Photon packs patched to draw it. */
     private static boolean shaderWeather = true, autoPatchPhoton = true;
     /** The world scale and sea level Photon was last patched for. */
@@ -262,6 +267,33 @@ public final class ClientSettings {
 
     public static boolean hudGusts() {
         return hudGusts;
+    }
+
+    public static int lightningFlash() {
+        return lightningFlash;
+    }
+
+    public static void setLightningFlash(int percent) {
+        lightningFlash = clamp(percent, 0, 100);
+        save();
+    }
+
+    public static boolean gentleFlashes() {
+        return gentleFlashes;
+    }
+
+    public static void setGentleFlashes(boolean on) {
+        gentleFlashes = on;
+        save();
+    }
+
+    public static int thunderVolume() {
+        return thunderVolume;
+    }
+
+    public static void setThunderVolume(int percent) {
+        thunderVolume = clamp(percent, 0, 200);
+        save();
     }
 
     public static int windVolume() {
@@ -452,6 +484,9 @@ public final class ClientSettings {
         foliageVolume = number(props, "foliage_volume", 100, 0, 200);
         sandVolume = number(props, "sand_volume", 100, 0, 200);
         gustSwells = flag(props, "gust_swells");
+        lightningFlash = number(props, "lightning_flash", 100, 0, 100);
+        gentleFlashes = "true".equalsIgnoreCase(props.getProperty("gentle_flashes", "false").trim());
+        thunderVolume = number(props, "thunder_volume", 100, 0, 200);
         shaderWeather = flag(props, "shader_weather");
         autoPatchPhoton = flag(props, "auto_patch_photon");
         mapFill = parse(MapFill.class, props.getProperty("map_fill"), MapFill.NONE);
@@ -514,6 +549,9 @@ public final class ClientSettings {
         props.setProperty("foliage_volume", Integer.toString(foliageVolume));
         props.setProperty("sand_volume", Integer.toString(sandVolume));
         props.setProperty("gust_swells", Boolean.toString(gustSwells));
+        props.setProperty("lightning_flash", Integer.toString(lightningFlash));
+        props.setProperty("gentle_flashes", Boolean.toString(gentleFlashes));
+        props.setProperty("thunder_volume", Integer.toString(thunderVolume));
         props.setProperty("shader_weather", Boolean.toString(shaderWeather));
         props.setProperty("auto_patch_photon", Boolean.toString(autoPatchPhoton));
         props.setProperty("pack_scale", Float.toString(packScale));
@@ -539,7 +577,7 @@ public final class ClientSettings {
                         + "hud_scale 50-200, hud_background 0-100, *_volume 0-200 (percent); "
                         + "map_fill: none|temperature|precipitation; map_opacity 10-100 (percent); "
                         + "cloud_quality: low|medium|high|ultra; cloud_distance_km 0 (to the horizon) or 10-300; "
-                        + "temperature_colour 0-100 (percent, 0 off); "
+                        + "temperature_colour 0-100 (percent, 0 off); lightning_flash 0-100 (percent, 0 off); thunder_volume 0-200; "
                         + "calendar_position: top_left|top_right");
             }
         } catch (IOException e) {

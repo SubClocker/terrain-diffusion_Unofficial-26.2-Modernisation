@@ -29,6 +29,7 @@ public final class WeatherNet {
         PayloadTypeRegistry.clientboundPlay().register(WeatherPayload2.TYPE, WeatherPayload2.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload5.TYPE, WeatherGridPayload5.CODEC);
         PayloadTypeRegistry.clientboundPlay().register(WeatherCellsPayload.TYPE, WeatherCellsPayload.CODEC);
+        LightningService.init();
         ServerTickEvents.END_SERVER_TICK.register(WeatherNet::tick);
         // the micro-climate engine (idle unless weather.micro = diagnostic); re-installed at each server start because
         // WeatherRuntime.resetServer() drops the engines when a server stops
@@ -41,7 +42,9 @@ public final class WeatherNet {
     private static void tick(MinecraftServer server) {
         if (!WeatherService.isActive()) return;
         ServerLevel level = server.overworld();
-        if (level == null || level.getGameTime() % EVERY != 0) return;
+        if (level == null) return;
+        LightningService.tick(server);
+        if (level.getGameTime() % EVERY != 0) return;
         for (ServerPlayer p : level.players()) {
             if (!ServerPlayNetworking.canSend(p, WeatherPayload2.TYPE)) continue;
             ServerPlayNetworking.send(p, report(level, p));

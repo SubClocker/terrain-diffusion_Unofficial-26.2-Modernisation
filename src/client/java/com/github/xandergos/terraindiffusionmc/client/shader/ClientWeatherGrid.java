@@ -274,6 +274,14 @@ final class ClientWeatherGrid {
         }
     }
 
+    /** Whether the grid makes its own random flashes (only while the server sends no lightning: an older server). */
+    private boolean randomFlashes = true;
+
+    void setRandomFlashes(boolean on) {
+        randomFlashes = on;
+        if (!on) flashStart = Long.MIN_VALUE / 2;
+    }
+
     /** Once a tick: blends towards the newest grids and makes lightning. */
     void tick(long gameTime) {
         if (near.grid == null && far.grid == null) return;
@@ -428,6 +436,7 @@ final class ClientWeatherGrid {
 
     /** Lightning in the thunderstorms of the grid: now and then a flash in a cell, weighted by thunder² and area. */
     private void lightning(long gameTime) {
+        if (!randomFlashes) return;
         if (gameTime - flashStart < 14) return;   // one flash at a time
         Grid g = near.grid;
         if (g == null) return;

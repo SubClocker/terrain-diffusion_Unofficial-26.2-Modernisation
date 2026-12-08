@@ -367,5 +367,15 @@
   "biome.terrain-diffusion-mc.oak_barrens": "Oak Barrens",
   "biome.terrain-diffusion-mc.quaking_aspen_grove": "Quaking Aspen Grove",
   "biome.terrain-diffusion-mc.black_spruce_muskeg": "Black Spruce Muskeg",
-  "biome.terrain-diffusion-mc.grassy_gum_woodland": "Grassy Gum Woodland"
+  "biome.terrain-diffusion-mc.grassy_gum_woodland": "Grassy Gum Woodland",
+  "subtitles.terrain-diffusion-mc.weather.thunder.near": "Thunder cracks nearby",
+  "subtitles.terrain-diffusion-mc.weather.thunder.far": "Distant thunder rumbles",
+  "terrain-diffusion-mc.settings.section.lightning": "Lightning",
+  "terrain-diffusion-mc.settings.lightning_flash": "Lightning Flashes",
+  "terrain-diffusion-mc.settings.lightning_flash.off": "Off",
+  "terrain-diffusion-mc.settings.lightning_flash.tooltip": "How bright lightning flashes are: in the clouds, on the land and in the sky (vanilla's sky flash too). 0 % turns every flash off. Vanilla's Hide Lightning Flashes option (Accessibility) also turns them all off. Thunder is not affected.",
+  "terrain-diffusion-mc.settings.gentle_flashes": "Gentle Flashes",
+  "terrain-diffusion-mc.settings.gentle_flashes.tooltip": "For photosensitivity: each flash is one slow pulse (no flicker) at half brightness at most, and all flashes together peak at most three times a second.",
+  "terrain-diffusion-mc.settings.thunder_volume": "Thunder",
+  "terrain-diffusion-mc.settings.thunder_volume.tooltip": "Loudness of thunder. Its sound travels at 343 m/s: about 3 seconds per kilometre after the flash. Heard up to about 20 km, ever lower and softer with distance."
 }

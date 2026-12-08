@@ -32,6 +32,8 @@ public abstract class IrisUniformsMixin {
                 .uniform1f(f, "uWindGust", WeatherShaderBridge::windGust)
                 .uniform3f(f, "uLightningFlashPos", WeatherShaderBridge::flashPosition)
                 .uniform1f(f, "uLightningFlashIntensity", WeatherShaderBridge::flashIntensity)
+                .uniform1f(f, "uLightningCount", WeatherShaderBridge::lightningCount)
+                .uniform1f(f, "uLightningAmbient", WeatherShaderBridge::lightningAmbient)
                 .uniform1f(f, "uWeatherActive", WeatherShaderBridge::weatherActive)
                 .uniform4f(f, "uWeatherHere", WeatherShaderBridge::here)
                 .uniform2f(f, "uGroundWater", WeatherShaderBridge::groundWater)

@@ -84,7 +84,8 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         percent("wind_volume", 0, 200, 5, ClientSettings.windVolume(), ClientSettings::setWindVolume),
                         toggle("gust_swells", ClientSettings.gustSwells(), ClientSettings::setGustSwells),
                         percent("foliage_volume", 0, 200, 5, ClientSettings.foliageVolume(), ClientSettings::setFoliageVolume),
-                        percent("sand_volume", 0, 200, 5, ClientSettings.sandVolume(), ClientSettings::setSandVolume));
+                        percent("sand_volume", 0, 200, 5, ClientSettings.sandVolume(), ClientSettings::setSandVolume),
+                        percent("thunder_volume", 0, 200, 5, ClientSettings.thunderVolume(), ClientSettings::setThunderVolume));
             }
             case CLOUDS -> {
                 this.list.addBig(toggle("shader_weather", ClientSettings.shaderWeather(), ClientSettings::setShaderWeather));
@@ -100,6 +101,10 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         percent("temperature_colour", 0, 100, 5, ClientSettings.temperatureColour(),
                                 ClientSettings::setTemperatureColour),
                         toggle("heat_shimmer", ClientSettings.heatShimmer(), ClientSettings::setHeatShimmer));
+                // photosensitivity: how bright flashes are (0: none at all), and a gentle form without flicker
+                this.list.addHeader(Component.translatable(K + "section.lightning"));
+                this.list.addSmall(lightningFlash(),
+                        toggle("gentle_flashes", ClientSettings.gentleFlashes(), ClientSettings::setGentleFlashes));
                 this.list.addHeader(Component.translatable(K + "section.packs"));
                 Button install = Button.builder(Component.translatable(K + "install_packs"),
                                 b -> ShaderPackSetup.runInBackground(true))
@@ -123,6 +128,15 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         ? Component.translatable(K + "cloud_distance.horizon") : Component.literal(v * 10 + " km")),
                 new OptionInstance.IntRange(0, 30), Math.round(ClientSettings.cloudDistanceKm() / 10f),
                 v -> ClientSettings.setCloudDistanceKm(v * 10));
+    }
+
+    /** Brightness of lightning flashes, 0 (Off) to 100 % in steps of 5. */
+    private static OptionInstance<Integer> lightningFlash() {
+        return new OptionInstance<>(K + "lightning_flash", tooltip("lightning_flash"),
+                (caption, v) -> Options.genericValueLabel(caption, v == 0
+                        ? Component.translatable(K + "lightning_flash.off") : Component.literal(v * 5 + "%")),
+                new OptionInstance.IntRange(0, 20), Math.round(ClientSettings.lightningFlash() / 5f),
+                v -> ClientSettings.setLightningFlash(v * 5));
     }
 
     /** An enum constant as words: TOP_LEFT is "Top left". */

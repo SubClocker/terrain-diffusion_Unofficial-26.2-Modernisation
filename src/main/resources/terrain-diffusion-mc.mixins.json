@@ -15,6 +15,7 @@
     "NoiseBasedChunkGeneratorMixin",
     "OceanMonumentStructureMixin",
     "PitcherCropFarmingMixin",
+    "ServerLevelLightningAccessor",
     "ServerLevelSnowSlopeMixin",
     "ServerLevelWeatherMixin",
     "SimpleBlockFeatureSnowMixin",
