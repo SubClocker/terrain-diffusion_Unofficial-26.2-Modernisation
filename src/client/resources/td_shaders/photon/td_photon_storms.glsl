@@ -51,6 +51,12 @@ CloudsResult td_photon_weather(
     float detail = clamp(uCloudQuality.z, 0.0, 1.0);
 #endif
 
+    // the haze the far cloud fades into: the light the air scatters towards the viewer along this
+    // very ray (Photon's clear sky there, as its own aerial perspective uses), not the sky's colour
+    // high up to one side (sky_color), which at a low sun is several times darker than the
+    // horizon and gave a dark band of far cloud at sunrise; in rain, the grey weather sky
+    vec3 haze = mix(clear_sky, sky_color * rcp(tau), rainStrength) * 12.5663706;
+
     TdClouds c = td_render_clouds(
         origin,
         ray_dir,
@@ -58,7 +64,7 @@ CloudsResult td_photon_weather(
         light_dir,
         light_color,
         sky_color,
-        sky_color,
+        haze,
         deep_only,
         dither,
         steps,

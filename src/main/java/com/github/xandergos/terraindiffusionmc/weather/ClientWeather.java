@@ -51,6 +51,8 @@ public final class ClientWeather {
      * (sun, wind, dry and warm air) and, for puddles, by soaking away.
      */
     private static float film, puddle;
+    /** Dew on open surfaces (mm of water) and the surface's temperature it formed at (degC), see {@link #dewStep}. */
+    private static float dewMm, dewSurfaceC = 10f;
 
     private ClientWeather() {
     }
@@ -269,7 +271,7 @@ public final class ClientWeather {
      */
     private static void groundWater(long clock) {
         if (!active()) {
-            film = puddle = 0f;
+            film = puddle = dewMm = 0f;
             return;
         }
         float h = HOURS_PER_TICK;
@@ -278,6 +280,10 @@ public final class ClientWeather {
         // above the threshold of rain, at the tail of a shower or under an overcast's drizzle) is
         // drawn too faintly to see, and there the ground dries as after the rain
         float r = shown(rain) >= WET_SHOWN && !snow ? rain : 0f;
+        float[] d = DEW_OUT.get();
+        dewStep(dewMm, temperature, humidity, cloud, (float) Math.hypot(localU, localV), clock, r > 0f || shown(rain) > 0f, h, d);
+        dewMm = d[0];
+        dewSurfaceC = d[1];
         if (r > 0f) {
             float mmH = 8f * r * r;
             // even a drizzle wets surfaces within a few game minutes; what they do not hold runs into the hollows
@@ -298,6 +304,71 @@ public final class ClientWeather {
         evap = Math.max(evap, t > 0f ? 0.01f : 0f);
         film = Math.max(0f, film - (evap + (t > 0f ? FILM_SOAK_MM_H : 0f)) * h);
         puddle = Math.max(0f, puddle - (evap + (t > 0f ? SOAK_MM_H : 0f)) * h);
+    }
+
+    private static final ThreadLocal<float[]> DEW_OUT = ThreadLocal.withInitial(() -> new float[2]);
+    /** Dew that gives the full sheen (mm), and the most that gathers (mm). */
+    private static final float DEW_FULL_MM = 0.15f, DEW_MAX_MM = 0.4f;
+
+    /**
+     * One step of the dew on open surfaces (grass, leaves, the ground), pure, for probes. On a clear, calm night the
+     * surfaces radiate their warmth to the sky and cool 2 to 6 K below the air; where they fall below the dew point,
+     * dew condenses on them (up to 0.07 mm per game hour; real nights give 0.2 to 0.4 mm). Cloud returns the ground's
+     * long-wave radiation and wind mixes the air down to it, so an overcast or windy night gives none. Once the sun is
+     * up it dries 1.5 times as fast as wet ground (leaves dry quicker than soil), so it is gone 1.5 to 2 game hours
+     * after sunrise; rain washes it into the wet film.
+     *
+     * @param mm       dew now (mm)
+     * @param airC     air temperature (degC)
+     * @param rh       relative humidity 0..1
+     * @param cloud    cloud cover 0..1
+     * @param wind     wind speed (m/s)
+     * @param clock    overworld clock (0 = 06:00)
+     * @param raining  whether rain or snow falls
+     * @param hours    game hours of the step
+     * @param out      x the dew after the step (mm), y the surface temperature (degC)
+     */
+    public static void dewStep(float mm, float airC, float rh, float cloud, float wind, long clock, boolean raining,
+                               float hours, float[] out) {
+        float td = (float) Thermo.dewPoint(airC, Math.max(0.01f, Math.min(1f, rh)));
+        float sunH = (float) Math.sin(2.0 * Math.PI * Math.floorMod(clock, 24000L) / 24000.0);
+        float night = 1f - smoothstep(-0.05f, 0.15f, sunH);   // dew keeps forming until the sun is about 8 degrees up
+        float calm = 1f - smoothstep(1.5f, 4.5f, wind);
+        float c = Math.max(0f, Math.min(1f, cloud));
+        float clear = 1f - (float) Math.pow(c, 1.5);
+        float ts = airC - (2f + 4f * clear) * calm * night;
+        out[1] = ts;
+        if (raining) {
+            out[0] = 0f;   // the rain's film takes over
+            return;
+        }
+        float deficit = td - ts;
+        float form = deficit > 0f ? 0.07f * Math.min(1f, deficit / 2f) * (0.3f + 0.7f * calm) : 0f;
+        float dry = 0f;
+        if (form <= 0f) {
+            float sun = Math.max(0f, sunH) * (1f - 0.75f * (float) Math.pow(c, 3.4));
+            float vpd = (float) (6.112 * Math.exp(17.62 * airC / (243.12 + airC))) * (1f - Math.max(0f, Math.min(1f, rh)));
+            float evap = 0.45f * sun + 0.008f * (1f + 0.5f * wind) * vpd;
+            dry = 1.5f * evap + (sunH > 0f ? 0.05f : 0f);
+            // frozen dew (hoar frost) sublimes slowly until it thaws
+            if (ts < 0f && airC < 0f) dry *= 0.3f;
+        }
+        out[0] = Math.max(0f, Math.min(DEW_MAX_MM, mm + (form - dry) * hours));
+    }
+
+    private static float smoothstep(float a, float b, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - a) / (b - a)));
+        return t * t * (3f - 2f * t);
+    }
+
+    /** Dew on open surfaces around the player, 0 (none) to 1 (a full sheen, from 0.15 mm); 0 without the weather. */
+    public static float dew() {
+        return active() ? Math.min(1f, dewMm / DEW_FULL_MM) : 0f;
+    }
+
+    /** How much of the dew is hoar frost (the surfaces below freezing), 0..1. */
+    public static float frost() {
+        return 1f - smoothstep(-1f, 0.5f, dewSurfaceC);
     }
 
     /** How wet the ground's surfaces are where the player is, 0 (dry) to 1 (soaked). */

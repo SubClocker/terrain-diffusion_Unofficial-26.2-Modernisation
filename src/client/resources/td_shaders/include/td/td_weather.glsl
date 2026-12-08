@@ -23,7 +23,7 @@
     uCloudLayersTex, 6N x N: three blocks of N per page, the near page's first. Block 0:
         R  form of the low cloud: 0 heaps (cumulus), 0.5 a lumpy layer (stratocumulus), 1 a smooth
            sheet (stratus; nimbostratus where it rains)
-        G  middle cloud, 3 to 6 km: altocumulus, altostratus where thick or near rain, 0..1
+        G  middle cloud, 3 to 6 km: altocumulus, altostratus where thick or over steady rain, 0..1
         B  high cloud, 7 to 12 km: cirrus, cirrostratus where thick, cirrocumulus in patches, 0..1
         A  lenticular (wave) clouds downwind of mountains in a strong, stable wind, 0..1
     block 1: how the cloud is organised, 0..1 each:
@@ -82,7 +82,14 @@ uniform float uLightningCount;            // how many of its texels hold flashes
 uniform float uLightningAmbient;          // how much the flashes light the land around the player, 0..3
 uniform float uWeatherActive;             // 1 when the world runs Terrain Diffusion's regional weather
 uniform vec4 uWeatherHere;                // over the player: cloud (R), cloud tops (G), degC, humidity 0..1
-uniform vec2 uCloudDriftXZ;               // how far the clouds have drifted (blocks), for noise
+uniform vec2 uCloudDriftXZ;               // how far the clouds have drifted (blocks), for noise: the low layer
+uniform vec2 uCloudDriftMidXZ;            // the same for the middle layer (Ac/As), with its own wind
+uniform vec2 uCloudDriftHighXZ;           // the same for the high layer (Ci/Cs), with its own wind
+uniform vec4 uCloudDriftVelMH;            // how fast they drift now (blocks/s): xy the middle layer, zw the high layer
+uniform vec2 uAirDriftXZ;                 // how far the air near the ground has moved (blocks); wraps only at 2^20
+uniform vec2 uDew;                        // x dew on open surfaces 0..1 (a wet sheen at dawn), y the share of it that is hoar frost
+uniform sampler2D uGroundFogTex;          // fog lying on the ground (radiation fog in valleys, sea fog): R 0..1, G top ((m + 500) / 6000)
+uniform vec4 uGroundFogBox;               // its texture's NW corner (xy, blocks) and size (zw, blocks), fixed to the ground; 0 = none
 uniform vec2 uWindOffsetXZ;               // how far the air near the ground has moved (blocks), wraps
 uniform float uWindPhase;                 // flutter phase in cycles, faster in more wind, wraps
 uniform vec2 uCloudUpperWind;             // wind at the cloud tops (m/s): cirrus streaks and anvils follow it
@@ -1020,6 +1027,11 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
     td_base = vec2(1.0, 0.0);
     if (cover < 0.01) return 0.0;
     float base = td_base_m();
+    // drizzle falls from a low stratus deck: where it drizzles under a sheet, the deck's underside is
+    // a little darker (the drizzle reads as coming from it, not from a veil of middle cloud)
+    // (the base stays where it is: the march and the rain shafts find the deck by td_base_m's plane)
+    float drizzle = smoothstep(0.03, 0.1, w.b) * (1.0 - smoothstep(0.22, 0.32, w.b))
+                  * smoothstep(0.6, 0.92, l.r) * (1.0 - smoothstep(0.25, 0.6, w.g));
     float span = td_tropo_m() - base;
     float depth = max(w.g * span, 150.0);
     // a storm's trunk stands to the tropopause wherever the tops pass its threshold (the grid's tops
@@ -1189,7 +1201,7 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
         if (layer > d) { td_cloud_sd = 1e4; td_base = vec2(1.0, 0.0); }
         d = max(d, layer);
     }
-    td_inscatter = ins;
+    td_inscatter = ins * (1.0 - 0.25 * drizzle);
     return d;
 }
 
@@ -1384,7 +1396,7 @@ vec2 td_density(vec3 p, float deep_only, float detail) {
 
 /*
     The middle cloud at q (metres, moving with the clouds) and height hm: altocumulus as rows of
-    rounded cells, altostratus as a grey sheet where the cover is thick or rain is near, and the
+    rounded cells, altostratus as a grey sheet where the cover is thick or steady rain falls, and the
     smooth, stacked lenses of wave clouds, which stand over the ground (qs: world metres) while
     the wind blows through them.
 */
@@ -1395,7 +1407,12 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
     float d = 0.0;
     float cover = l.g;
     if (cover > 0.01) {
-        float sheet = td_saturate(smoothstep(0.6, 0.92, cover) + 1.5 * w.b);
+        // altostratus where the middle cover is thick, and over steady rain from a deep cloud (the shield
+        // of a front: about 0.4 mm/h and more); drizzle falls from a low stratus deck and leaves the
+        // middle layer as it is (a drizzle-thickened sheet was an even grey veil over the whole sky)
+        float steady = smoothstep(0.22, 0.45, w.b) * smoothstep(0.15, 0.4, cover)
+                     * (1.0 - 0.8 * smoothstep(0.6, 0.92, l.r) * (1.0 - smoothstep(0.35, 0.6, w.b)));
+        float sheet = td_saturate(smoothstep(0.6, 0.92, cover) + steady);
         float thick = mix(550.0, TD_MID_THICK, sheet);
         float h = z / thick;
         if (h < 1.0) {
@@ -1527,7 +1544,7 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
             float a = mb + TD_MID_THICK * (0.25 + 0.5 * float(i));
             vec3 s = p + light_dir * ((td_y(a) - p.y) / light_dir.y);
             vec4 w = td_sample(s.xz), l = td_layers(s.xz);
-            vec2 q = (s.xz - uCloudDriftXZ) * mpb;
+            vec2 q = (s.xz - uCloudDriftMidXZ) * mpb;
             od += td_mid_cloud(q, s.xz * mpb, a, w, l, 0.0) * TD_MID_EXTINCTION * 0.5 * TD_MID_THICK / light_dir.y;
         }
     }
@@ -1535,7 +1552,7 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     float hh = td_high_m();
     if (hm0 < hh) {
         vec3 s = p + light_dir * ((td_y(hh) - p.y) / light_dir.y);
-        od += td_high_cloud((s.xz - uCloudDriftXZ) * mpb, td_layers(s.xz)).x / max(light_dir.y, 0.1);
+        od += td_high_cloud((s.xz - uCloudDriftHighXZ) * mpb, td_layers(s.xz)).x / max(light_dir.y, 0.1);
     }
     td_lod = saved_lod;
     // light scattered forwards through the cloud still arrives in part
@@ -1618,7 +1635,7 @@ struct TdLight {
     vec3 dir;          // towards the sun or moon
     vec3 color;        // its light (white for the sun when tinted)
     vec3 sky;          // light of the sky (x 4 pi)
-    vec3 haze;         // colour of the haze at the horizon (x 4 pi)
+    vec3 haze;         // the air's in-scattered light along the ray (x 4 pi)
     bool tint;         // colour the sunlight by the air it crossed (td_sun_tint)
     float cos_view;    // cosine between the view ray and the light
     float day;         // 0 at night, 1 by day
@@ -1858,7 +1875,7 @@ void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, ve
         if (l.g + l.a < 0.01) continue;
         float metres = t * mpb;
         td_lod = clamp(log2(metres / 9000.0), 0.0, 3.0);
-        vec2 q = (p.xz - uCloudDriftXZ) * mpb;
+        vec2 q = (p.xz - uCloudDriftMidXZ) * mpb;
         float hm = td_alt(p.y);
         float d = td_mid_cloud(q, p.xz * mpb, hm, w, l, metres < 30000.0 ? detail : 0.0);
         if (d < 1e-3) continue;
@@ -1869,7 +1886,7 @@ void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, ve
         float seg = 150.0;
         for (int j = 0; j < 2; j++) {
             vec3 ps = p + L.dir * ((float(j) + 0.5) * seg / mpb);
-            vec2 qs = (ps.xz - uCloudDriftXZ) * mpb;
+            vec2 qs = (ps.xz - uCloudDriftMidXZ) * mpb;
             od += td_mid_cloud(qs, ps.xz * mpb, td_alt(ps.y), w, l, 0.0) * TD_MID_EXTINCTION * seg;
             seg *= 3.0;
         }
@@ -1891,7 +1908,7 @@ void td_add_high(inout TdClouds r, inout float weight, inout float weighted, vec
     vec4 l = td_layers(p.xz);
     if (l.b < 0.01) return;
     td_lod = clamp(log2(t * mpb / 20000.0), 0.0, 3.0);
-    vec2 hc = td_high_cloud((p.xz - uCloudDriftXZ) * mpb, l);
+    vec2 hc = td_high_cloud((p.xz - uCloudDriftHighXZ) * mpb, l);
     if (hc.x < 1e-3) return;
     // seen at a slant, more of it lies along the ray (a slab, so not without bound)
     float tau = hc.x / max(abs(dir.y), 0.08);
@@ -1915,8 +1932,9 @@ void td_add_high(inout TdClouds r, inout float weight, inout float weighted, vec
     shafts, each lit by the sun through the cloud above it, by the sky and by the ground.
 
     light_dir/light_color: the sun or the moon (light_color white for the sun when tint is on);
-    sky_color: light from the sky; haze_color: the horizon (all linear, x 4 pi, in the pack's
-    units). steps: 24 to 128; light_steps 2 to 8; detail 0..1 (fine billows near the viewer).
+    sky_color: light from the sky; haze_color: the sky's in-scattered light along this ray, which
+    the far cloud fades into (brighter and warmer towards a low sun; not one fixed sky colour)
+    (all linear, x 4 pi, in the pack's units). steps: 24 to 128; light_steps 2 to 8; detail 0..1 (fine billows near the viewer).
     deep_only: as td_density; then the middle and high layers are left out as well.
 */
 TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_dir, vec3 light_color,
@@ -1948,10 +1966,13 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     L.dir = light_dir;
     L.color = light_color;
     L.sky = sky_color;
-    L.haze = haze_color;
+    // (the air under a thick deck is lit by the dimmed sky)
+    L.haze = haze_color * mix(1.0, td_ambient_dim_here(), 0.5);
     L.tint = tint;
     L.cos_view = dot(dir, light_dir);
-    L.day = tint ? 1.0 : smoothstep(-0.05, 0.1, light_dir.y);
+    // (a pack's light colour already fades through the atmosphere at the horizon: only cut it once
+    // the sun has set, where the moon takes over)
+    L.day = tint ? 1.0 : smoothstep(-0.045, 0.0, light_dir.y);
 
     // where the ray crosses the middle layer and the high cloud
     float m0 = 1e9, m1 = -1.0, th = 1e9;
@@ -2361,6 +2382,66 @@ vec3 td_wind_displacement(vec3 p, float exposure, bool tall_top) {
     offset.y = -0.35 * lean * lean - 0.2 * amp * abs(along);    // the top dips as it bends
     if (tall_top) offset *= 1.8;
     return offset * exposure;
+}
+
+// --- fog: the mist of rain and snow, and fog lying on the ground ----------------------------
+
+// Fog lying on the ground at world (x, z): x its density 0..1, y its flat top (metres above sea
+// level); x 0 where there is none. Fixed to the ground (uGroundFogTex, uGroundFogBox).
+vec2 td_ground_fog(vec2 xz) {
+    if (!td_active() || uGroundFogBox.z <= 0.0) return vec2(0.0, -1e4);
+    vec2 uv = (xz - uGroundFogBox.xy) / uGroundFogBox.zw;
+    vec2 f = textureLod(uGroundFogTex, clamp(uv, 0.0, 1.0), 0.0).rg;
+    return vec2(f.r * td_edge_fade(uv), f.g * 6000.0 - 500.0);
+}
+
+/*
+    Extinction (per metre) of the air at world p, `metres` along the view ray from the eye:
+    - the mist of falling rain and snow below the cloud base: visibility V = 11 km R^-0.63 (R in
+      mm/h; snow a quarter of it), as td_rain_curtains reckon it, which take over from 8 to 15 km
+      out; where the wind blows hard, the drops and the spray blown off the ground lie in streaks
+      along it (about 300 by 40 m, finer ones near the eye), thicker on average (up to 1.8 times in
+      a gale);
+    - fog lying on the ground (radiation fog in the valleys at dawn, sea fog) up to its flat top,
+      V = 100 to 1000 m as the weather reckons it, in slow wisps.
+    Smooth at the scale of a pack's fog steps (no fine noise), so it adds no grain.
+*/
+float td_fog_sigma(vec3 p, float metres) {
+    if (!td_active()) return 0.0;
+    float mpb = td_mpb(), hm = td_alt(p.y), s = 0.0;
+    vec4 w = td_sample(p.xz);
+    float near = 1.0 - smoothstep(8000.0, 15000.0, metres);
+    if (w.b > 0.03 && near > 0.0) {
+        float rate = 8.0 * w.b * w.b;                                   // mm/h
+        float snow = 1.0 - td_lstep(-1.0, 2.0, td_celsius(w));
+        float sr = 3.912 / (11000.0 * pow(max(rate, 0.05), -0.63) * mix(1.0, 0.25, snow));
+        float windy = smoothstep(4.0, 16.0, length(uWindVector) + 0.5 * uWindGust);
+        if (windy > 0.0) {
+            // wind-driven: more drops in each line of sight and spray blown off the ground, in streaks downwind
+            vec2 wd = td_wind_dir(), wp = vec2(-wd.y, wd.x), r = (p.xz - uAirDriftXZ) * mpb;
+            float al = dot(r, wd), ac = dot(r, wp);
+            float fine = 1.0 - smoothstep(150.0, 300.0, metres);
+            float n = 0.65 * td_noise2(vec2(al / 320.0, ac / 40.0), 23)
+                    + 0.35 * mix(0.5, td_noise2(vec2(al / 90.0, ac / 12.0), 24), fine);
+            sr *= max(0.3, 1.0 + windy * (0.8 + 2.2 * (n * n - 0.275)));   // a mean of about 1 + 0.8 windy (E[n n] = 0.275)
+        }
+        s += sr * near * (1.0 - smoothstep(td_base_m() - 150.0, td_base_m(), hm));
+    }
+    vec2 gf = td_ground_fog(p.xz);
+    if (gf.x > 0.01) {
+        float inside = td_saturate((gf.y - hm) / 25.0);
+        if (inside > 0.0) {
+            float wisp = 0.55 + 0.9 * td_noise(vec3((p.xz - uAirDriftXZ) * mpb / 90.0, hm / 30.0));
+            s += inside * wisp * gf.x * 3.912 / (100.0 + 900.0 * (1.0 - gf.x));
+        }
+    }
+    return s;
+}
+
+// The top of the air the fog fills (block y), for a pack's fog volume: its own top, or the
+// weather's cloud base when higher (rain falls from it; ground fog is held below it).
+float td_fog_volume_top(float pack_top) {
+    return td_active() ? max(pack_top, uCloudBaseAltitudeY + 16.0) : pack_top;
 }
 
 #endif // TD_WEATHER_GLSL

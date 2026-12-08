@@ -52,8 +52,8 @@ public final class CloudCoverLayer {
             U = 9, V = 10, FADE = 11, N_FIELDS = 12;
     /** Length of the array {@link #fields} fills: the fields, then room for the far grid's while blending. */
     static final int FIELDS_LEN = 2 * N_FIELDS;
-    /** The near grid gives way to the far one over its outer cells (from this many cells in to the edge). */
-    private static final float NEAR_FULL_CELLS = 4f, NEAR_FROM_CELLS = 0.5f;
+    /** The near grid gives way to the far one over its outer cells (shared with the colour fill). */
+    private static final float NEAR_FULL_CELLS = WeatherMapLayers.NEAR_FULL_CELLS, NEAR_FROM_CELLS = WeatherMapLayers.NEAR_FROM_CELLS;
 
     /**
      * The weather that makes the clouds at block (x, z), time t: the near grid's where it reaches, else the far one's,

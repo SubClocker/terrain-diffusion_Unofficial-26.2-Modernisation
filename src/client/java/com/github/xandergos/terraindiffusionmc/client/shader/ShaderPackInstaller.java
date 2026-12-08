@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "5";
+    static final String VERSION = "6";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -54,7 +54,7 @@ public final class ShaderPackInstaller {
     private static final String[] PHOTON_GLUE = {
             "photon/td_photon_coverage.glsl", "photon/td_photon_storms.glsl", "photon/td_photon_shadow.glsl",
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
-            "photon/td_photon_grade.glsl"};
+            "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -270,8 +270,8 @@ public final class ShaderPackInstaller {
                         tag + "#include \"/include/td/td_photon_puddles.glsl\"\n\n#endif // INCLUDE_MISC_RAIN_PUDDLES\n"),
                 new Edit("shaders/program/d4_deferred_shading.fsh",
                         "        if (wetness > eps && biome_may_rain > eps) {\n",
-                        "        if ((uWeatherActive > 0.5 ? max(uGroundWater.x, uGroundWater.y) : wetness) > eps\n"
-                                + "            && biome_may_rain > eps) { " + tag))));
+                        "        if ((uWeatherActive > 0.5 ? max(max(uGroundWater.x, uGroundWater.y), uDew.x) : wetness) > eps\n"
+                                + "            && (biome_may_rain > eps || uDew.x > eps)) { " + tag))));
         // the land's light: darker under storms, lit by the flashes around (td_flash_ambient, 0 without any)
         patches.add(new Patch("darker sky light under storms, lightning lighting the land", List.of(new Edit("shaders/program/d0_sky_map.vsh",
                 "    ambient_color = get_ambient_color();\n",
@@ -320,14 +320,44 @@ public final class ShaderPackInstaller {
                 new Edit("shaders/program/c19_color_grading.fsh", "    scene_color = grade_input(scene_color);\n",
                         "    scene_color = td_temperature_grade(scene_color, td_photon_lum_weights, 1.0 - time_midnight); " + tag
                                 + "    scene_color = grade_input(scene_color);\n"))));
-        // clearer air in deep cold, hazier in heat (the aerosol, Mie, part of Photon's fog); the fog
-        // of falling rain and snow keeps Photon's density (a blizzard stays thick in deep cold)
-        patches.add(new Patch("haze that follows the temperature", List.of(
-                Edit.present("shaders/include/weather/fog.glsl", "rainStrength * biome_may_snow"),
-                new Edit("shaders/include/weather/fog.glsl",
+        // clearer air in deep cold, hazier in heat (the aerosol, Mie, part of Photon's fog). Under the weather Photon's
+        // own fog of falling rain and snow (a fixed density whatever falls) is off: the weather's mist replaces it
+        // (td_photon_fog.glsl, by the rain rate, the snow and the wind); without the weather, as before.
+        String fog = "shaders/include/weather/fog.glsl";
+        patches.add(new Patch("haze that follows the temperature, the weather's rain mist instead of Photon's", List.of(
+                Edit.present(fog, "rainStrength * biome_may_snow"),
+                new Edit(fog, "    // Weather influence\n    mie = mix(\n",
+                        "    float td_clear_mie = mie + 8.0 * AIR_FOG_MIE_DENSITY_NOON * sqr(clamp01(weather.humidity * rcp(0.8))); " + tag
+                                + "    // Weather influence\n    mie = mix(\n"),
+                new Edit(fog,
                 "    float mie_albedo = mix(0.9, 0.5, rainStrength * biome_may_rain);\n",
-                "    mie *= mix(td_haze_scale(), 1.0, clamp01(rainStrength * (biome_may_rain + biome_may_snow))); " + tag
-                        + "    float mie_albedo = mix(0.9, 0.5, rainStrength * biome_may_rain);\n"))));
+                "    " + tag
+                        + "    if (uWeatherActive > 0.5) mie = td_clear_mie * td_haze_scale();\n"
+                        + "    else mie *= mix(td_haze_scale(), 1.0, clamp01(rainStrength * (biome_may_rain + biome_may_snow)));\n"
+                        + "    float mie_albedo = uWeatherActive > 0.5 ? 0.9 : mix(0.9, 0.5, rainStrength * biome_may_rain);\n"))));
+        // The weather's mist of rain and snow and the fog lying on the ground (td_fog_sigma) in Photon's air fog, both
+        // the raymarched (light shafts) and the analytic one (the sky map, behind translucents, without VL). The fog's
+        // volume reaches up to the weather's cloud base, where the rain falls from. Guarded: the volume top is only
+        // made a function where Photon uses it as a plain value in the two places known.
+        String rm = "shaders/include/fog/overworld/raymarched.glsl", an = "shaders/include/fog/overworld/analytic.glsl";
+        String fogInclude = tag + "#include \"/include/td/td_photon_fog.glsl\"\n";
+        patches.add(new Patch("the weather's rain mist and ground fog", List.of(
+                Edit.present(rm, "        = (air_fog_volume_top - eyeAltitude) / world_dir.y;\n"),
+                Edit.present(rm, "    } else if (eyeAltitude < air_fog_volume_top) {\n"),
+                new Edit(rm, "#include \"/include/utility/space_conversion.glsl\"\n",
+                        "#include \"/include/utility/space_conversion.glsl\"\n\n" + fogInclude),
+                new Edit(rm, "        vec2 density = air_fog_density(world_pos) * step_length;\n",
+                        "        vec2 density = air_fog_density(world_pos) * step_length;\n"
+                                + "        density.y += td_photon_fog_density(world_pos, world_start_pos, step_length, "
+                                + "fog_params.mie_extinction_coeff.x); " + tag),
+                new Edit("shaders/include/fog/overworld/constants.glsl", "const float air_fog_volume_top = 320.0;\n",
+                        "#define air_fog_volume_top td_fog_volume_top(320.0) " + tag),
+                new Edit(an, "#include \"/include/utility/phase_functions.glsl\"\n",
+                        "#include \"/include/utility/phase_functions.glsl\"\n\n" + fogInclude),
+                new Edit(an, "    vec3 optical_depth = fog_params.rayleigh_scattering_coeff * airmass.x\n",
+                        "    airmass.y += td_photon_fog_density_analytic(ray_origin_world, ray_direction_world, ray_length, "
+                                + "fog_params.mie_extinction_coeff.x); " + tag
+                                + "    vec3 optical_depth = fog_params.rayleigh_scattering_coeff * airmass.x\n"))));
         patches.add(new Patch("plants swaying with the wind", List.of(new Edit("shaders/include/vertex/displacement.glsl",
                 "    const float wind_angle = 30.0 * degree;\n",
                 "    " + tag

@@ -231,8 +231,22 @@ public final class WeatherMapLayers {
      */
     public static Sample sample(Sources src, double x, double z, double t, float zoom) {
         WeatherGridPayload g = src.near(), f = src.far();
-        Sample coarse = g == null ? null : sample(g, x, z, t);
-        if (coarse == null && f != null) coarse = sample(f, x, z, t);
+        double[] inset = new double[1];
+        Sample coarse = g == null ? null : sample(g, x, z, t, inset);
+        if (coarse == null) {
+            if (f != null) coarse = sample(f, x, z, t, null);
+        } else if (f != null && inset[0] < NEAR_FULL_CELLS) {
+            // the near grid gives way to the far one over its outer cells, as the cloud layer does
+            // (CloudCoverLayer.fields): the colour fill does not jump along a straight line where it ends
+            float w = smooth(NEAR_FROM_CELLS, NEAR_FULL_CELLS, inset[0]);
+            Sample fs = w < 1f ? sample(f, x, z, t, null) : null;
+            if (fs != null) {
+                coarse = new Sample(mix(fs.cloud(), coarse.cloud(), w), mix(fs.rain(), coarse.rain(), w),
+                        mix(fs.thunder(), coarse.thunder(), w), mix(fs.celsius(), coarse.celsius(), w),
+                        mix(fs.windU(), coarse.windU(), w), mix(fs.windV(), coarse.windV(), w),
+                        coarse.fine(), coarse.micro(), mix(fs.mid(), coarse.mid(), w), mix(fs.high(), coarse.high(), w));
+            }
+        }
         FieldCodec.Page air = src.air();
         if (air == null || !(zoom > 0f)) return coarse;
         float w = zoom * edgeWeight(air, x, z);
@@ -258,12 +272,17 @@ public final class WeatherMapLayers {
         return a + (b - a) * w;
     }
 
-    private static Sample sample(WeatherGridPayload g, double x, double z, double t) {
+    /** The near grid gives way to the far one over its outer cells (from this many cells in to the edge); shared with {@link CloudCoverLayer}. */
+    static final float NEAR_FULL_CELLS = 4f, NEAR_FROM_CELLS = 0.5f;
+
+    /** One grid's weather at (x, z), or null outside it; {@code insetOut[0]} (if given): how far inside its edge (cells). */
+    static Sample sample(WeatherGridPayload g, double x, double z, double t, double[] insetOut) {
         double dt = t - g.gameTime();
         double fx = (x - g.originX() - g.driftX() * dt) / g.cellBlocks() - 0.5;
         double fz = (z - g.originZ() - g.driftZ() * dt) / g.cellBlocks() - 0.5;
         int n = g.size();
         if (fx < -0.5 || fz < -0.5 || fx > n - 0.5 || fz > n - 0.5) return null;
+        if (insetOut != null) insetOut[0] = Math.min(Math.min(fx + 0.5, n - 0.5 - fx), Math.min(fz + 0.5, n - 0.5 - fz));
         int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
         float ax = (float) (fx - i0), az = (float) (fz - j0);
         int i1 = clamp(i0 + 1, n), j1 = clamp(j0 + 1, n);

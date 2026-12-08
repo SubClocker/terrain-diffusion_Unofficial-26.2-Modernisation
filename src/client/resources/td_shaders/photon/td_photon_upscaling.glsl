@@ -22,7 +22,8 @@
       changes from one to the other starts afresh.
 */
 
-uniform vec2 uCloudDriftVel;   // how fast the weather's clouds drift (blocks per second, x and z)
+uniform vec2 uCloudDriftVel;   // how fast the weather's low clouds drift (blocks per second, x and z)
+// (uCloudDriftVelMH, the middle and high layers' drift, is declared in td_weather.glsl)
 
 // colortex12.y of a terrain pixel: this plus 8 log2(distance + 1) (in blocks); of the sky: its age
 const float td_terrain_tag = 128.0;
@@ -152,6 +153,10 @@ void td_upscale_clouds(
             reach = 2000.0 / abs(world_dir.y);
         }
         reach = clamp(reach, 32.0, 1e5);
+        // where this frame's clouds were hit, at their own distance (the parallax is right there)
+        if (spatial.a < 0.98 && spatial_data.x > 0.0 && spatial_data.x < 0.5e5 * rcp(CLOUDS_SCALE)) {
+            reach = clamp(spatial_data.x, 32.0, 1e5);
+        }
     } else {
         reach = dist;
     }
@@ -159,7 +164,14 @@ void td_upscale_clouds(
     if (sky) {
         vec3 drift;
         if (td_replaces_clouds()) {
-            drift = vec3(uCloudDriftVel.x, 0.0, uCloudDriftVel.y);
+            // each layer drifts with its own wind: the one the ray meets at this distance
+            float hy = cameraPosition.y + world_dir.y * reach;
+            float mid_y = td_y(td_mid_base_m()), high_y = td_y(td_high_m());
+            float mpb = td_mpb();
+            float wm = smoothstep(mid_y - 50.0 / mpb, mid_y + 50.0 / mpb, hy);
+            float wh = smoothstep(high_y - 200.0 / mpb, high_y, hy);
+            vec2 vel = mix(mix(uCloudDriftVel, uCloudDriftVelMH.xy, wm), uCloudDriftVelMH.zw, wh);
+            drift = vec3(vel.x, 0.0, vel.y);
         } else {
             // Photon's own clouds, with the storms in front: its cumulus wind
             const float angle = CLOUDS_CUMULUS_WIND_ANGLE * degree;

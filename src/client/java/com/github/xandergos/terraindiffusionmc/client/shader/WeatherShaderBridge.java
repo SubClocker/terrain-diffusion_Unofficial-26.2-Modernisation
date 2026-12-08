@@ -60,6 +60,11 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec2 uCloudDriftXZ</td><td>how far the clouds have drifted (blocks), to move cloud noise with them: the low layer</td></tr>
  *   <tr><td>vec2 uCloudDriftVel</td><td>how fast the low layer drifts now (blocks per second)</td></tr>
  *   <tr><td>vec2 uCloudDriftMidXZ, uCloudDriftHighXZ</td><td>the same as uCloudDriftXZ for the middle and the high layer, each with its own wind</td></tr>
+ *   <tr><td>vec4 uCloudDriftVelMH</td><td>how fast the middle (xy) and high (zw) layers drift now (blocks per second), for the sky's reprojection</td></tr>
+ *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
+ *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
+ *   <tr><td>sampler2D uGroundFogTex</td><td>RGBA32F, the AIR page's cells: R fog lying on the ground 0..1 (radiation fog in valleys, sea fog), G its flat top as (metres above sea level + 500) / 6000; fixed to the ground</td></tr>
+ *   <tr><td>vec4 uGroundFogBox</td><td>uGroundFogTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
  *   <tr><td>vec2 uWindOffsetXZ</td><td>how far the air near the ground has moved (blocks), wrapping every 4608</td></tr>
  *   <tr><td>float uWindPhase</td><td>plant flutter phase in cycles, quicker in more wind, wrapping every 1000</td></tr>
  *   <tr><td>sampler2D uCloudLayersTex</td><td>RGBA32F, twice as wide: the cloud layers and the anvils, see {@link ClientWeatherGrid}</td></tr>
@@ -98,6 +103,16 @@ public final class WeatherShaderBridge {
     /** Integrated air movement (blocks) and flutter phase (cycles), this tick and last. */
     private static double windX, windZ, oWindX, oWindZ, phase, oPhase;
     private static final double WIND_WRAP = 256 * 18, PHASE_WRAP = 1000;
+    /** The same air movement wrapping only every 2^20 blocks (uAirDriftXZ), this tick and last. */
+    private static double airX, airZ, oAirX, oAirZ;
+    private static final double AIR_WRAP = 1 << 20;
+    /** The ground fog's texture, the AIR page it was made from, and its box (blocks). */
+    private static int groundFogTexture;
+    private static Object groundFogPage;
+    private static float groundFogBase = Float.NaN;
+    private static final float[] GROUND_FOG_BOX = new float[4];
+    /** Test-only forcing: -Dtd.fog.test=strength,topMetres and -Dtd.dew.test=dew,frost (null: off). */
+    private static final float[] FOG_TEST = testPair("td.fog.test"), DEW_TEST = testPair("td.dew.test");
     /**
      * The temperature grade: the air temperature over the player smoothed over about 25 s (NaN:
      * start over at the next value), how far the player is out in the open (0 indoors, in caves,
@@ -314,6 +329,15 @@ public final class WeatherShaderBridge {
         // wrap last tick's values by the same amount, so the interpolation does not jump
         double wx = Math.floor(windX / WIND_WRAP) * WIND_WRAP, wz = Math.floor(windZ / WIND_WRAP) * WIND_WRAP;
         double wp = Math.floor(phase / PHASE_WRAP) * PHASE_WRAP;
+        oAirX = airX;
+        oAirZ = airZ;
+        airX += ClientWeather.openWindU() / mpb * 0.05;
+        airZ += ClientWeather.openWindV() / mpb * 0.05;
+        double ax = Math.floor(airX / AIR_WRAP) * AIR_WRAP, az = Math.floor(airZ / AIR_WRAP) * AIR_WRAP;
+        airX -= ax;
+        oAirX -= ax;
+        airZ -= az;
+        oAirZ -= az;
         windX -= wx;
         oWindX -= wx;
         windZ -= wz;
@@ -654,6 +678,19 @@ public final class WeatherShaderBridge {
         return new Vector2f(d[0] * mpb * 20f, d[1] * mpb * 20f);
     }
 
+    /** How fast the middle (x, y) and the high (z, w) cloud layers drift now (blocks per second); see {@link #cloudDriftVelocity}. */
+    public static Vector4f cloudDriftVelocityMH() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level == null || mc.isPaused() || mc.level.tickRateManager().isFrozen()) return new Vector4f();
+        float tps = mc.level.tickRateManager().tickrate();
+        int m = ClientWeather.CLOUD_MID, h = ClientWeather.CLOUD_HIGH;
+        return new Vector4f(
+                (float) (ClientWeather.cloudOffset(m, 1f, 0) - ClientWeather.cloudOffset(m, 0f, 0)) * tps,
+                (float) (ClientWeather.cloudOffset(m, 1f, 1) - ClientWeather.cloudOffset(m, 0f, 1)) * tps,
+                (float) (ClientWeather.cloudOffset(h, 1f, 0) - ClientWeather.cloudOffset(h, 0f, 0)) * tps,
+                (float) (ClientWeather.cloudOffset(h, 1f, 1) - ClientWeather.cloudOffset(h, 0f, 1)) * tps);
+    }
+
     /** How far the middle cloud layer (Ac/As) has drifted with its own wind (blocks); see {@link #cloudDrift}. */
     public static Vector2f cloudDriftMid() {
         float pt = partialTick();
@@ -707,6 +744,119 @@ public final class WeatherShaderBridge {
     public static Vector2f windOffset() {
         float pt = partialTick();
         return new Vector2f((float) (oWindX + (windX - oWindX) * pt), (float) (oWindZ + (windZ - oWindZ) * pt));
+    }
+
+    public static Vector2f airDrift() {
+        float pt = partialTick();
+        return new Vector2f((float) (oAirX + (airX - oAirX) * pt), (float) (oAirZ + (airZ - oAirZ) * pt));
+    }
+
+    /** Dew on open surfaces around the player (x, 0..1) and the share of it that is frost (y); 0 without the weather. */
+    public static Vector2f dew() {
+        if (DEW_TEST != null) return new Vector2f(DEW_TEST[0], DEW_TEST[1]);
+        if (!wanted || !ClientWeather.active()) return new Vector2f();
+        return new Vector2f(ClientWeather.dew(), ClientWeather.frost());
+    }
+
+    /**
+     * The ground fog's texture (uGroundFogTex): one texel per cell of the AIR page, R the fog lying there (radiation
+     * fog in valley pools, sea fog: the stronger), G its flat top as (metres above sea + 500) / 6000. Remade on the
+     * render thread when a new page arrives; a 1x1 texel of no fog without one.
+     */
+    public static int groundFogTextureId() {
+        if (failed) return 0;
+        try {
+            boolean fresh = groundFogTexture == 0;
+            if (fresh) groundFogTexture = GL11.glGenTextures();
+            var page = wanted && ClientWeather.active() ? ClientWeather.pages().air() : null;
+            // (the top is held under the cloud base: rebuilt when the base moves by more than 50 m)
+            boolean baseMoved = Float.isNaN(groundFogBase) || Math.abs(baseMetres - groundFogBase) > 50f;
+            if (fresh || page != groundFogPage || (page != null && baseMoved)) {
+                groundFogPage = page;
+                groundFogBase = baseMetres;
+                float[] texels = page == null ? null : groundFogTexels(page, baseMetres);
+                if (texels == null) {
+                    uploadTo(groundFogTexture, new float[4], 1, 1, true);
+                    java.util.Arrays.fill(GROUND_FOG_BOX, 0f);
+                } else {
+                    uploadTo(groundFogTexture, texels, page.nx, page.nz, true);
+                    GROUND_FOG_BOX[0] = page.originX;
+                    GROUND_FOG_BOX[1] = page.originZ;
+                    GROUND_FOG_BOX[2] = page.nx * (float) page.cellBlocks;
+                    GROUND_FOG_BOX[3] = page.nz * (float) page.cellBlocks;
+                }
+            }
+        } catch (Throwable t) {
+            failed = true;
+            LOG.warn("Could not make the ground fog texture for shader packs", t);
+        }
+        return groundFogTexture;
+    }
+
+    /** The ground fog texture's box: north-west corner and size (blocks); 0 while there is none. */
+    public static Vector4f groundFogBox() {
+        groundFogTextureId();
+        return new Vector4f(GROUND_FOG_BOX[0], GROUND_FOG_BOX[1], GROUND_FOG_BOX[2], GROUND_FOG_BOX[3]);
+    }
+
+    /**
+     * The texels of the ground fog from an AIR page: the fog (or the sea fog, the stronger of the two) and its top,
+     * from the page's FOG_TOP, else as the air model reckons it (50 m plus 150 m for thick fog over the ground),
+     * held under the cloud base {@code baseM}; null if the page has no fog at all.
+     */
+    static float[] groundFogTexels(com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec.Page page, float baseM) {
+        short FOG = com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.FOG;
+        float[] fog = page.get(FOG);
+        float[] fogTop = page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.FOG_TOP);
+        float[] sea = page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.SEA_FOG);
+        float[] seaTop = page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.SEA_FOG_TOP);
+        float[] zg = page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.ZG);
+        int n = page.size();
+        if (n <= 0 || (fog == null && sea == null && FOG_TEST == null)) return null;
+        float[] out = new float[n * 4];
+        for (int k = 0; k < n; k++) {
+            float ground = zg == null || Float.isNaN(zg[k]) ? Float.NaN : zg[k];
+            float f = 0f, top = Float.NEGATIVE_INFINITY;
+            float a = fog == null ? 0f : nan0(fog[k]);
+            if (a > 0.01f) {
+                float t = fogTop != null && !Float.isNaN(fogTop[k]) ? fogTop[k] : ground + 50f + 150f * a;
+                if (!Float.isNaN(t)) {
+                    f = a;
+                    top = t;
+                }
+            }
+            float b = sea == null ? 0f : nan0(sea[k]);
+            if (b > 0.01f) {
+                float t = seaTop != null && !Float.isNaN(seaTop[k]) ? seaTop[k] : (Float.isNaN(ground) ? 100f : Math.max(ground, 0f) + 100f);
+                f = Math.max(f, b);
+                top = Math.max(top, t);
+            }
+            if (FOG_TEST != null) {
+                f = FOG_TEST[0];
+                top = FOG_TEST[1];
+            }
+            if (f <= 0.01f || top == Float.NEGATIVE_INFINITY) continue;
+            top = Math.min(top, baseM);
+            out[k * 4] = Math.min(1f, f);
+            out[k * 4 + 1] = Math.max(0f, Math.min(1f, (top + 500f) / 6000f));
+        }
+        return out;
+    }
+
+    private static float nan0(float v) {
+        return Float.isNaN(v) ? 0f : v;
+    }
+
+    private static float[] testPair(String key) {
+        String v = System.getProperty(key);
+        if (v == null || v.isBlank()) return null;
+        try {
+            String[] p = v.split(",");
+            return new float[]{Float.parseFloat(p[0].trim()), p.length > 1 ? Float.parseFloat(p[1].trim()) : 0f};
+        } catch (RuntimeException e) {
+            LOG.warn("Ignoring -D{}={}", key, v);
+            return null;
+        }
     }
 
     public static float windPhase() {

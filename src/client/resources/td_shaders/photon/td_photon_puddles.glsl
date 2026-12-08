@@ -6,6 +6,10 @@
     and fills the hollows; afterwards sun, wind and dry air dry them, wet surfaces first, the
     puddles later, shrinking into the deepest hollows. Without the regional weather Photon's own
     puddles are drawn.
+    Dew (uDew, declared in td_weather.glsl): after a clear, calm night grass, leaves and the open
+    ground glisten at dawn, small droplets catching the low sun, and the sheen dries as the sun
+    rises (or, below freezing, a whitish hoar frost). It needs Photon's rain puddles on (the
+    default), whose pass this is.
 */
 
 uniform vec2 uGroundWater;   // x how wet surfaces are 0..1, y how full the puddles are 0..1
@@ -33,8 +37,23 @@ bool get_rain_puddles(
     return false;
 #endif
 
+    // dew (and hoar frost) at dawn on what faces the open sky: grass, leaves, the ground; it dries as the sun rises
+    float dew = clamp01(uDew.x) * linear_step(13.0 / 15.0, 1.0, light_levels.y) * (1.0 - cube(light_levels.x));
+    bool plant = material_mask >= MATERIAL_SMALL_PLANTS && material_mask <= MATERIAL_LEAVES;
+    dew *= plant ? 1.0 : 0.7 * clamp01(flat_normal.y);
+    bool dewy = dew > eps;
+    if (dewy) {
+        // the droplets: a fine glint here and there, a soft sheen between
+        float glint = step(0.8, texture(noisetex, world_pos.xz * 1.7 + world_pos.y * 0.37).x);
+        float frost = clamp01(uDew.y);
+        roughness = mix(roughness, min(roughness, mix(0.42, 0.06, glint)), dew * (1.0 - frost));
+        f0 = max(f0, vec3(0.02 * dew));
+        albedo = mix(albedo, vec3(0.8, 0.85, 0.9), 0.45 * dew * frost);   // hoar frost whitens
+        roughness = mix(roughness, 0.7, dew * frost);
+    }
+
     if (material_mask == MATERIAL_LEAVES) {
-        return false;
+        return dewy;
     }
 
     // only where the rain reaches: open to the sky, away from torches (Photon's own test)
@@ -43,7 +62,7 @@ bool get_rain_puddles(
     float wet = clamp01(uGroundWater.x) * exposed;
     float fill = clamp01(uGroundWater.y);
     if (wet < eps && fill < eps) {
-        return false;
+        return dewy;
     }
 
     // the ground's relief in Photon's puddle noise: high where the hollows are
@@ -61,7 +80,7 @@ bool get_rain_puddles(
     puddle *= step(0.99, flat_normal.y) * exposed;
 
     if (puddle < eps) {
-        return damp > eps;
+        return damp > eps || dewy;
     }
 
     const float puddle_f0 = 0.02;
