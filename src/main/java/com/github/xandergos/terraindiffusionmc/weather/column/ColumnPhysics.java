@@ -474,10 +474,13 @@ public final class ColumnPhysics {
      * negative over a dry-adiabatic mixed layer.
      */
     static double emissionAnomaly(State s, int k, Forcing f, double thG, double pi, double tAir, boolean day) {
-        double sum = 0;
+        // night: the stable layer's profile up to h_s, then the residual layer and the free troposphere above it (the
+        // stable layer's top θ continued to 1.5 km would drop the free troposphere's stratification from the emission)
+        double sum = 0, hsN = Math.max(10, s.hS[k]);
         for (int i = 0; i < EMIT_W.length; i++) {
             double z = 25 + 50 * i;
-            double th = day ? (z < s.h[k] ? s.thm[k] : thetaAbove(s, k, f, thG, z)) : stableTheta(s, k, f, thG, z);
+            double th = day ? (z < s.h[k] ? s.thm[k] : thetaAbove(s, k, f, thG, z))
+                    : z < hsN ? stableTheta(s, k, f, thG, z) : thetaAbove(s, k, f, thG, z);
             double tz = th * pi - Thermo.G / Thermo.CP * z - Thermo.T0;     // T(z) ≈ θπ_g − (g/c_p) z
             sum += EMIT_W[i] * (tz - tAir + 0.0065 * z);
         }
