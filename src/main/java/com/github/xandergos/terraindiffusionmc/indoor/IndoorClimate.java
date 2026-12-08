@@ -12,6 +12,7 @@ import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -249,7 +250,7 @@ public final class IndoorClimate {
         }
         if (!MELT_QUEUE.isEmpty()) applyMelts(level, tick);
         if (tick % 1200 != 0) return;
-        if (applies(level)) IndoorMeltData.of(level).prune(tick);
+        if (applies(level)) IndoorMeltData.of(level).prune(level, tick);
         PLAYERS.values().removeIf(e -> tick - e.tick() > 1200 || tick < e.tick());
         for (int i = ROOMS.size() - 1; i >= 0; i--) {
             Room r = ROOMS.get(i);
@@ -510,15 +511,19 @@ public final class IndoorClimate {
             } else {
                 continue;
             }
+            // the side of the block this room books it from: a block between two rooms is booked by each for its own
+            // intervals (the heat each room's physics gives it adds up)
+            int side = roomSide(r, pos);
             boolean known = data.has(pos);
-            long last = known ? data.lastTick(pos) : Long.MIN_VALUE;
-            double dtI = known && last <= tick ? Math.min(IndoorMeltData.TTL, tick - last) * RoomPhysics.TICK_SECONDS : dt;
+            long last = data.lastTick(pos, side);
+            boolean booked = last != Long.MIN_VALUE;
+            double dtI = booked && last <= tick ? Math.min(IndoorMeltData.TTL, tick - last) * RoomPhysics.TICK_SECONDS : dt;
             double j;
             if (pw > 0 && dtI > 0) {
-                j = data.add(pos, pw * dtI, tick);
+                j = data.add(pos, side, pw * dtI, tick);
             } else {
                 // cold now: nothing taken up, and a later gap is not made up for at this step's temperature
-                if (known) data.add(pos, 0.0, tick);
+                if (known) data.add(pos, side, 0.0, tick);
                 j = known ? data.joules(pos) : 0.0;
             }
             float budget = p.budget[st];
@@ -532,6 +537,15 @@ public final class IndoorClimate {
         }
         r.melting = melting;
         r.nextMeltS = next;
+    }
+
+    /** The first direction (down, up, north, south, west, east) from a block to this room's air (0: none found). */
+    private static int roomSide(Room r, long pos) {
+        for (int d = 0; d < IndoorMeltData.SIDES; d++) {
+            Direction dir = Direction.from3DDataValue(d);
+            if (BY_CELL.get(BlockPos.offset(pos, dir)) == r) return d;
+        }
+        return 0;
     }
 
     /**

@@ -514,6 +514,10 @@ public final class RoomScanner {
         if (coolMark[i] == gen) return;
         coolMark[i] = gen;
         if (area <= 0) return;
+        // a block that is used up cools only while it is tracked (booked and melted): past MAX_COOL such blocks, the
+        // rest wait for their turn instead of cooling for free
+        boolean used = p.consumed(s);
+        if (used && nCool >= MAX_COOL) return;
         float ts = p.sinkC[s];
         if (!Float.isNaN(ts)) {
             int k = 0;
@@ -530,7 +534,7 @@ public final class RoomScanner {
             sinkGAcc[k] += RoomPhysics.H_COLD * area;
         }
         if (p.wet[s] > 0f) wetAcc += p.wet[s] * area;
-        if (p.consumed(s) && nCool < MAX_COOL) {
+        if (used) {
             coolCell[nCool] = RoomShell.pack(x, y, z);
             coolSt[nCool] = s;
             coolA[nCool] = (float) area;

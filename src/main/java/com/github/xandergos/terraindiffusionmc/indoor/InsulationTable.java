@@ -99,6 +99,18 @@ public final class InsulationTable {
         return p != null && p.sameShell(Block.getId(a), Block.getId(b));
     }
 
+    /**
+     * Whether a change replaces a melting or drying block by one that is not the same kind of cooler (the same cold-block
+     * temperature and wetness: a snow layer less or a cauldron level less is the same kind), so its booked heat goes.
+     */
+    public static boolean meltKindChanged(BlockState a, BlockState b) {
+        ThermalProps p = props;
+        if (p == null || a == b) return false;
+        int ia = Block.getId(a), ib = Block.getId(b);
+        if (!p.consumed(ia)) return false;
+        return !p.consumed(ib) || Float.compare(p.sinkC[ia], p.sinkC[ib]) != 0 || p.wet[ia] != p.wet[ib];
+    }
+
     /** Whether a block change leaves the thermal properties of the cell unchanged (no room needs a rescan). */
     public static boolean thermallyEqual(BlockState a, BlockState b) {
         ThermalProps p = props;
