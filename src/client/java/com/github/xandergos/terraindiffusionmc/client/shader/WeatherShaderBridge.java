@@ -264,6 +264,22 @@ public final class WeatherShaderBridge {
         float lcl = Math.max(300f, Math.min(3500f, 125f * Math.max(0f, t - dewPoint(t, rh))));
         float base = (Float.isNaN(groundMetres) ? 0f : groundMetres) + lcl;
         float tropo = Math.max(8000f, Math.min(16000f, 11000f + 150f * (t - 10f)));
+        // WP2 S1: the server's column: the cloud base is the mixed layer's exact LCL in this 3 km cell, the tropopause
+        // where the troposphere meets the stratosphere's temperature; the estimate above only without a server column
+        float[] col = ClientWeather.column();
+        if (col != null) {
+            float cb = col[com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column.CLOUD_BASE_M];
+            float zt = col[com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column.Z_TROP];
+            float cg = col[com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column.CELL_GROUND];
+            if (Float.isFinite(cb) && Float.isFinite(cg)) {
+                // a well-mixed layer condenses at one pressure level, so the base is one altitude a.s.l. over the cell;
+                // the shader's layer is kept just above the ground under the player (cap cloud on high ground is the
+                // regional capCloud's, not this layer's)
+                float g = Float.isNaN(groundMetres) ? cg : groundMetres;
+                base = Math.max(g + 30f, Math.min(cg + 6000f, cb));
+            }
+            if (Float.isFinite(zt) && zt > 4000f) tropo = Math.min(18000f, zt);
+        }
         baseMetres = snap ? base : baseMetres + (base - baseMetres) * 0.02f;
         tropoMetres = snap ? tropo : tropoMetres + (tropo - tropoMetres) * 0.02f;
         GRID.setHeights(baseMetres, tropoMetres);
