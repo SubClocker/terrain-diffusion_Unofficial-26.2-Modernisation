@@ -31,15 +31,19 @@ import net.minecraft.world.level.Level;
  *   goals, sun-fleeing goals): local to the entity being ticked, or the bed being used ({@link #withContext}); with no
  *   context (raids, village sieges, patrols, wandering traders) the world spawn's sun.</li>
  *   <li><b>Beds</b>: sleeping is allowed when the bed's local sun is down (BedRule {@code when_dark} via isDarkOutside
- *   at the bed). When enough players sleep, the clock skips to the latest next local sunrise among the sleepers (within
- *   36 h); a sleeper in polar night wakes at the next local solar noon instead (the brightest twilight).</li>
+ *   at the bed). When enough players sleep, the clock skips to the latest local wake time among the sleepers (within 36 h,
+ *   {@link #nextWake}): when the bed's sun stands as high as at vanilla's wake (12.4°), else when the bed turns bright,
+ *   so a woken player cannot sleep again at once. A sleeper in polar night wakes at sunrise or local noon with the bed
+ *   still dark, and may sleep again (each sleep skips a day); that is polar night, and accepted.</li>
  *   <li><b>Phantoms</b>: spawn near a player only where that player's local sky is dark (darkening ≥ 5).</li>
  *   <li><b>Monsters burning</b>, bees, villagers' schedule: from the local timeline tick.</li>
  *   <li><b>Daylight sensors</b>: local sky light and the local sun's zenith angle.</li>
  *   <li><b>Crops</b>: growth reads raw sky light without darkening in vanilla, so nothing changes; the mod's farming
  *   climate uses the climate sun's radiation.</li>
- *   <li><b>Calendar</b>: the overworld clock stays global: day count, date, season and moon phase are the same for
- *   everyone; only the time of day you see and feel is local.</li>
+ *   <li><b>Calendar</b>: the overworld clock stays global: day count, date and season are the same for everyone;
+ *   only the time of day you see and feel is local. Timeline tracks on the overworld clock that count days (moon phase,
+ *   slime chance) are sampled at the local timeline tick, so their day rolls over at the local timeline's day boundary
+ *   (local dawn, or local noon in polar night) rather than exactly at clock tick 0: still once a day and monotonic.</li>
  * </ul>
  *
  * <h2>Multiplayer</h2>
@@ -210,21 +214,84 @@ public final class LocalSun {
     // ------------------------------------------------------------------
 
     /**
-     * The clock tick to wake up at, after {@code clock}, for sleepers at the given blocks: the latest of their next local
-     * sunrises (altitude crossing {@link SunModel#H0_DEG} upward within 36 h); a sleeper without one wakes at its next
-     * local solar noon. Never earlier than the next clock minute, never later than 36 h ahead.
+     * The clock tick to wake up at, after {@code clock}, for sleepers at the given blocks: the latest of their local
+     * wake times ({@link #nextWake}). Never earlier than the next clock second, never later than 36 h ahead.
      */
     public static long wakeTick(Level level, long clock, java.util.List<BlockPos> sleepers) {
         long best = clock + 20;
         for (BlockPos p : sleepers) {
             double phi = phiAtBlock(level, p.getX() + 0.5, p.getZ() + 0.5);
-            long t = nextSunrise(clock, phi);
+            long t = nextWake(clock, phi);
             if (t > best) best = t;
         }
         return Math.min(best, clock + 36 * 1000);
     }
 
-    /** Next tick (step 10 ticks = 36 s of the day) at which the local sun rises; else the next local noon. */
+    /**
+     * The clear-sky darkening (as {@link #skyDarken}) at a tick of the overworld day timeline: its
+     * {@code minecraft:gameplay/sky_light_level} track multiplies the overworld's 15 by a factor with linear keyframes
+     * 1 at tick 133 and 11867, 0.2667 at 13670 and 22330 (wrapping), so darkening below 4 (factor above 11/15) holds
+     * from tick 23478 through 12522. Mirrors {@code data/minecraft/timeline/day.json} of 26.2; rain and thunder darken
+     * further, which the wake search leaves out (waking clears the weather in vanilla too).
+     */
+    static int timelineDarken(double tod) {
+        double t = tod < 133.0 ? tod + 24000.0 : tod, f;
+        if (t <= 11867.0) f = 1.0;
+        else if (t <= 13670.0) f = 1.0 + (0.26666668 - 1.0) * (t - 11867.0) / (13670.0 - 11867.0);
+        else if (t <= 22330.0) f = 0.26666668;
+        else f = 0.26666668 + (1.0 - 0.26666668) * (t - 22330.0) / (24133.0 - 22330.0);
+        float sky = (float) (15.0 * f);
+        return (int) (15.0F - sky);
+    }
+
+    static boolean brightTick(double tod) {
+        return timelineDarken(tod) < 4;
+    }
+
+    /**
+     * The tick at which a sleeper at effective latitude {@code phi} wakes, searched in steps of 10 ticks (36 s of the day)
+     * over the next 36 h, by the local timeline tick ({@link SunModel#localTimelineTicks}) that drives the bed's light:
+     * <ol>
+     *   <li>the first time the local timeline passes vanilla's wake marker (tick 0, the sun at
+     *   {@code SunModel.vanillaAltitude(0)} = 12.4° in vanilla's day), so the bed is as bright as at vanilla's wake and
+     *   one cannot lie down again at once;</li>
+     *   <li>else (a low winter sun that never reaches that height) the first time the bed's sky turns bright
+     *   ({@link #brightTick}: darkening below 4, the end of {@code isDarkOutside});</li>
+     *   <li>else (polar night: the bed stays dark all day) the next upward crossing of {@link SunModel#H0_DEG}, else the
+     *   next local solar noon (the brightest twilight).</li>
+     * </ol>
+     * In polar night the bed is still dark when one wakes, so it can be slept in again at once and each sleep skips a
+     * further day. That follows from polar night (as in the real Arctic there is no morning to wait for) and is accepted.
+     * Sleeping in a daytime thunderstorm wakes at the next morning, as in vanilla.
+     */
+    public static long nextWake(long clock, double phi) {
+        long end = clock + 36 * 1000;
+        double prevTod = Math.floorMod(SunModel.localTimelineTicks(clock, phi), Season.TICKS_PER_DAY);
+        double prevAlt = SunModel.at(clock, phi, 0).altitudeDeg();
+        boolean prevBright = brightTick(prevTod);
+        long bright = -1, rise = -1;
+        for (long t = clock + 10; t <= end; t += 10) {
+            double tod = Math.floorMod(SunModel.localTimelineTicks(t, phi), Season.TICKS_PER_DAY);
+            // wake marker: the timeline wraps from the morning's end of the day (> 18000) into its start (< 6000)
+            if (prevTod > 18000.0 && tod < 6000.0) return t;
+            boolean b = brightTick(tod);
+            if (bright < 0 && b && !prevBright) bright = t;
+            if (rise < 0) {
+                double a = SunModel.at(t, phi, 0).altitudeDeg();
+                if (prevAlt < SunModel.H0_DEG && a >= SunModel.H0_DEG) rise = t;
+                prevAlt = a;
+            }
+            prevTod = tod;
+            prevBright = b;
+        }
+        if (bright >= 0) return bright;
+        if (rise >= 0) return rise;
+        long tod = Math.floorMod(clock, Season.TICKS_PER_DAY);
+        long toNoon = Math.floorMod(6000 - tod, Season.TICKS_PER_DAY);
+        return clock + (toNoon == 0 ? Season.TICKS_PER_DAY : toNoon);
+    }
+
+    /** Next tick (step 10 ticks) at which the local sun's centre rises through {@link SunModel#H0_DEG}; else the next local noon. */
     public static long nextSunrise(long clock, double phi) {
         double prev = SunModel.at(clock, phi, 0).altitudeDeg();
         for (long t = clock + 10; t <= clock + 36 * 1000; t += 10) {
