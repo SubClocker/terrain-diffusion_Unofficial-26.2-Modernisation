@@ -47,15 +47,15 @@ Air passes through anything with no collision: air, plants, crops, torches, sign
 
 **Open doors, trapdoors and fence gates** are tried both ways. The fill first goes through them: an open door between a kitchen and a bedroom joins the two into one room. When that reaches the sky or grows too big, the fill is done again with them as leaky walls: an open front door keeps the house a room, just a very leaky one. A hole in a wall or a missing roof block makes the room outdoors.
 
-A block with room air on both sides (a furnace or pillar in the middle of the room, or a partition up to two blocks thick between two parts of the same room) is **inside the room**. It stores heat and gives off its heat, but nothing is lost through it.
+A block with room air on both sides (a furnace or pillar in the middle of the room, or a partition up to four blocks thick between two parts of the same room) is **inside the room**. It stores heat and gives off its heat, but nothing is lost through it. A block that has room air on both sides along one line but stands against a wall, the floor or the ceiling along another (a stair or slab in the middle of a row against a wall, a furnace standing on the floor) is the room's **furniture** there: it hides nothing. The face looks through it (up to two such blocks) to the wall, floor or ceiling behind, and it adds its own resistance in series.
 
 ## How the temperature is worked out
 
 The room is one well-mixed body of air. For each face between room air and a solid block:
 
-- **Against the outdoor air:** the face loses heat through its block, and through the block behind it when that one is solid too (two layers at most), plus the inside and outside air films. The face's resistance is `0.17 + r(first block) + r(second block)`.
-- **Against another room (a partition):** when the air behind the face's one or two layers is enclosed air that is not this room's and not under the open sky (the room next door, the storey above or below), the face exchanges heat with that air instead, through `0.26 + r(first block) + r(second block)` (an inside air film on both sides; any block that is not passable counts as a layer, and a carpet on the floor above counts too, so the wall or floor conducts the same seen from either room), plus the leaks of its doors, hatches and gaps. See [Neighbouring rooms](#neighbouring-rooms).
-- **Against natural ground** below the outdoor surface (the second block is soil, sand, stone, snow or ice): the face exchanges heat with the ground at that depth, through `0.13 + r + r + 0.5` (the last term is the soil beyond).
+- **Against the outdoor air:** the face loses heat through its block, and through the block behind it when that one is solid too (two layers at most), plus the inside and outside air films. The face's resistance is `0.17 + r(first block) + r(second block)`, plus `r` of any furniture standing in front of it.
+- **Against another room (a partition):** when the air behind the face is enclosed air that is not this room's and not under the open sky (the room next door, the storey above or below), and at most four blocks lie between the two airs, the face exchanges heat with that air instead, through `0.26 + r` of every one of those blocks (an inside air film on both sides), plus the leaks of its doors, hatches and gaps (a quarter of the tightest one's when there are two or more layers). Every block that is not passable counts as a layer, whichever room it stands in, and a carpet on the floor above counts too. So a wall or floor conducts exactly the same seen from either room, whatever stands against it on either side: a stair, a slab or a furnace against a shared wall adds a little insulation for both rooms. See [Neighbouring rooms](#neighbouring-rooms).
+- **Against natural ground** below the outdoor surface (the second block is soil, sand, stone, snow or ice, or the third behind a second built block, as under a furnace standing in a corner or a two-thick built wall dug into a hill): the face exchanges heat with the ground at that depth, through `0.13 + r` of the blocks down to the ground block `+ 0.5` (the last term is the soil beyond).
 - **Air leakage:** doors, gaps and openings add their leakage. Outdoor air also seeps through the shell as a whole: about 0.05 air changes an hour for a sealed cellar, 0.45 for a hut.
 - **Vents:** an open door, trapdoor or gate with open air beyond lets warm air out by the stack effect, more the warmer the room is than outdoors: `150 · √ΔT` W/K for a roof hatch, half that for an opening in a wall. A room colder than outdoors (a cellar in summer) draws nothing this way.
 
@@ -186,12 +186,12 @@ These are from the model's test probe, at −15 °C outside in midwinter with an
 | Room | Balance | Time constant |
 |---|---|---|
 | Wood hut, one player | −12.2 °C | 2.3 h |
-| Wood hut + lit furnace | 18.4 °C | 2.3 h |
-| Same, door open | −9.1 °C | 0.4 h |
-| Same, closed, with a stair roof | 16.0 °C | 2.1 h |
+| Wood hut + lit furnace | 18.5 °C | 2.3 h |
+| Same, door open | −9.0 °C | 0.4 h |
+| Same, closed, with a stair roof | 16.2 °C | 2.1 h |
 | Log cabin + furnace | 28 °C | 3.4 h |
-| Stone hut + furnace | 5.2 °C | 6.1 h |
-| Stone house with 2-block walls + furnace | 15.4 °C | 12.2 h |
+| Stone hut + furnace | 5.3 °C | 6.1 h |
+| Stone house with 2-block walls + furnace | 15.6 °C | 12.3 h |
 | Wool hut + furnace | 52 °C | 3.2 h |
 | Igloo 3×3×2 of snow blocks, one player | −1.2 °C | 6.4 h |
 | Igloo, two players | 10.8 °C | 6.4 h |
@@ -204,13 +204,13 @@ These are from the model's test probe, at −15 °C outside in midwinter with an
 | Cellar, 3 blocks of earth above, 35 °C summer (annual mean 18) | 19.7 °C | 9.4 h |
 | Same, hatch open | 25.2 °C | 6.0 h |
 | Cellar, −15 °C winter | 1.1 °C | 9.4 h |
-| Two wood rooms sharing a plank wall: the one with a furnace | 19.5 °C (18.4 as a lone hut) | 2.3 h |
+| Two wood rooms sharing a plank wall: the one with a furnace | 19.7 °C (18.5 as a lone hut) | 2.3 h |
 | Same: the unheated neighbour | −8.7 °C (−13.5 alone) | 2.3 h |
-| Wood house, ground floor with a furnace, plank floor and a closed hatch to an unheated upstairs | 20.1 °C | 2.3 h |
+| Wood house, ground floor with a furnace, plank floor and a closed hatch to an unheated upstairs | 20.3 °C | 2.3 h |
 | Same: the upstairs | −6.9 °C (−15 with no floor below it) | 1.4 h |
-| Wood hut with a furnace and an attached stone garage | 19.2 °C | 2.3 h |
+| Wood hut with a furnace and an attached stone garage | 19.3 °C | 2.3 h |
 | Same: the unheated garage | −11.4 °C | 5.7 h |
-| Wood hut with a furnace and 1-block eaves all round (door closed / open) | 18.4 / −9.1 °C (the same without eaves) | 2.3 / 0.4 h |
+| Wood hut with a furnace and 1-block eaves all round (door closed / open) | 18.5 / −9.0 °C (the same without eaves) | 2.3 / 0.4 h |
 
 ## Where you see it
 
@@ -267,7 +267,8 @@ A room is measured once, which takes under a millisecond for 2048 blocks, and th
 ## Limitations
 
 - Rooms next to each other exchange heat one level deep: a room's neighbour is kept up to date, but not the neighbour's neighbours unless someone is near them. A partition to a space too big to be a room counts as the ground's temperature underground and as the outdoor air above ground, so a big heated hall next door is not seen.
-- Furniture against a shared wall (stairs or a slab in the middle of a row) counts as inside its own room, so that room loses nothing through the wall behind it while the room on the other side does.
+- Between two rooms, natural ground below the outdoor surface takes precedence over the partition: a room whose wall or floor is two blocks of soil or stone with another room behind sees the ground there, while the other room, seeing a built block first, may see a partition. Built walls and floors are not affected.
+- Walls more than four blocks thick between two rooms are not partitions: each room loses through its first two layers to the outdoor air.
 - Snow lying on a roof does not add insulation, and snow or ice walls do not melt in a warm room.
 - Caves and halls larger than the room limit count as outdoors.
 - A roof of leaves is not a roof.

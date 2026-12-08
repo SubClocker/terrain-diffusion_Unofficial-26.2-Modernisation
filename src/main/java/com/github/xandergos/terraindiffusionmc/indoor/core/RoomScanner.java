@@ -8,17 +8,24 @@ import java.util.HashMap;
  *
  * <p>A flood fill of passable cells from the start: it gives up (outdoors) when it reaches a cell open to the sky, an
  * unloaded chunk, more than {@code maxCells} cells or a cell more than 16 blocks sideways or 8 up or down from the
- * start. Otherwise every face between a room cell and a solid block is a shell face:
+ * start. Otherwise every face between a room cell and a solid block is a shell face, judged along the line of blocks
+ * behind it up to the first passable cell:
  * <ul>
- *   <li>a block with room air on both sides along some axis (a furnace, a pillar or a thin partition in the room) is
- *       inside: it adds half its heat capacity and its heat, no conduction;</li>
- *   <li>a face whose second block is natural ground below the outdoor surface couples to the ground at that depth;</li>
- *   <li>a face with enclosed air behind its one or two layers (passable, not this room's, not under the open sky) is a
- *       partition: conduction between two inside air films, plus its leaks, to that air (another room, the storey above
- *       or below), the same seen from either side; grouped by touching far cells ({@link RoomShell#partCells}), each
- *       group also keeping what it does when that air turns out to be outdoors (an outside face as below);</li>
- *   <li>any other face conducts to the outdoor air through its block and, when that is solid too, the block behind it
- *       (two layers at most), plus the leakage of doors and gaps; sunlit glass lets the sun in.</li>
+ *   <li>when that cell is the room's own air within four blocks (a furnace, a pillar or a thin partition in the room),
+ *       the face is inside: its first block adds half its heat capacity and its heat, no conduction;</li>
+ *   <li>a block with room air on both sides along some other axis (a stair or slab in the middle of a row, a furnace
+ *       on the floor) is the room's furniture: it also adds half its heat capacity and its heat, and the face looks
+ *       through it (two blocks at most) to the wall, floor or ceiling behind, with its resistance in series;</li>
+ *   <li>a face whose second block is natural ground below the outdoor surface, or its third behind a second built one,
+ *       couples to the ground at that depth;</li>
+ *   <li>a face with enclosed air (passable, not this room's, not under the open sky) behind at most four blocks is a
+ *       partition: conduction between two inside air films through every one of those blocks, plus their leaks, to
+ *       that air (another room, the storey above or below). Furniture on either side is a layer like any other, so the
+ *       face is the same seen from either side. Grouped by touching far cells ({@link RoomShell#partCells}), each group
+ *       also keeps what it does when that air turns out to be outdoors (an outside face as below);</li>
+ *   <li>any other face conducts to the outdoor air through the furniture in front, its block and, when that is solid
+ *       too, the block behind it (two layers at most), plus the leakage of doors and gaps; sunlit glass with nothing in
+ *       front lets the sun in.</li>
  * </ul>
  */
 public final class RoomScanner {
@@ -47,7 +54,12 @@ public final class RoomScanner {
         }
     }
 
-    private static final int M = 4;
+    /** Most blocks between a room and the air beyond that still make a partition. */
+    private static final int MAX_LAYERS = 4;
+    /** Most blocks of the room's own furniture a face looks through to the shell behind. */
+    private static final int MAX_SKIP = 2;
+    /** Margin of the work buffer around the largest room: a ray reads MAX_LAYERS + 1 cells beyond it. */
+    private static final int M = MAX_LAYERS + 2;
     /** The work buffer: the room may reach twice the half size from the start in any direction. */
     private static final int NX = 4 * HX + 1 + 2 * M, NY = 4 * HY + 1 + 2 * M, NZ = 4 * HZ + 1 + 2 * M;
     private static final int[] DX = {0, 0, 0, 0, -1, 1}, DY = {-1, 1, 0, 0, 0, 0}, DZ = {0, 0, -1, 1, 0, 0};
@@ -56,8 +68,13 @@ public final class RoomScanner {
     private static final int DOWN = 0, UP = 1;
 
     private final int[] visit = new int[NX * NY * NZ];
-    private final int[] b1Mark = new int[NX * NY * NZ];
-    private final int[] b1Inside = new int[NX * NY * NZ];
+    /** Cache of {@link #inside}: computed this scan, and its value. */
+    private final int[] insMark = new int[NX * NY * NZ];
+    private final int[] insVal = new int[NX * NY * NZ];
+    /** Blocks whose heat capacity and heat this scan has counted. */
+    private final int[] counted = new int[NX * NY * NZ];
+    /** The states along a face's ray ({@link #ray}): 1 is the block next to the room's air. */
+    private final int[] lay = new int[MAX_LAYERS + 2];
     private final int[] stateStamp = new int[NX * NY * NZ];
     private final int[] stateCache = new int[NX * NY * NZ];
     private int gen, stateGen;
@@ -81,6 +98,8 @@ public final class RoomScanner {
     private static final long[] NO_CELLS = new long[0];
     private static final float[] NO_U = new float[0];
     private int bx0, by0, bz0, bx1, by1, bz1;
+    /** Heat capacity and heat of the blocks counted by {@link #count}. */
+    private double cAcc, qAcc;
 
     public Result scan(ThermalGrid grid, ThermalProps p, int sx, int sy, int sz, int maxCells) {
         this.grid = grid;
@@ -122,8 +141,9 @@ public final class RoomScanner {
     private Result scan0(int sx, int sy, int sz, int maxCells, boolean openings) {
         if (++gen == Integer.MAX_VALUE) {
             Arrays.fill(visit, 0);
-            Arrays.fill(b1Mark, 0);
-            Arrays.fill(b1Inside, 0);
+            Arrays.fill(insMark, 0);
+            Arrays.fill(insVal, 0);
+            Arrays.fill(counted, 0);
             gen = 1;
         }
         throughOpenings = openings;
@@ -200,6 +220,7 @@ public final class RoomScanner {
         double[] gBins = new double[RoomShell.BIN_DEPTH.length];
         int airFaces = 0, groundFaces = 0, interior = 0, floor = 0, glass = 0;
         nPart = 0;
+        cAcc = qAcc = 0;
         for (int k = 0; k < n; k++) {
             int ci = queue[k];
             int x = xOf(ci), y = yOf(ci), z = zOf(ci);
@@ -207,88 +228,102 @@ public final class RoomScanner {
             q += p.heat[sa];
             c += AIR_C + (p.has(sa, ThermalProps.WATER) ? WATER_C : 0f);
             for (int d = 0; d < 6; d++) {
-                int x1 = x + DX[d], y1 = y + DY[d], z1 = z + DZ[d];
-                int s1 = state(x1, y1, z1);
+                int s1 = state(x + DX[d], y + DY[d], z + DZ[d]);
                 if (s1 < 0 || pass(s1)) continue;
-                int b1 = idx(x1, y1, z1);
-                boolean first = b1Mark[b1] != gen;
-                if (first) {
-                    b1Mark[b1] = gen;
-                    b1Inside[b1] = inside(x1, y1, z1) ? gen : 0;
+                // the ray through the blocks to the first passable cell: lay[1..nl] are its layers, lay[nl + 1] that
+                // cell when nl <= MAX_LAYERS (beyond the loaded world: as the layer before, no cell)
+                int nl = ray(x, y, z, d, s1);
+                boolean found = nl <= MAX_LAYERS;
+                int fx = x + (nl + 1) * DX[d], fy = y + (nl + 1) * DY[d], fz = z + (nl + 1) * DZ[d];
+                int x1 = x + DX[d], y1 = y + DY[d], z1 = z + DZ[d];
+                boolean in1 = insideAt(x1, y1, z1);
+                count(x1, y1, z1, s1, in1 ? 500.0 : 1000.0);
+                boolean own = found && visit[idx(fx, fy, fz)] == gen;
+                // a block inside the room (furniture, a pillar), or a stack with this room's air behind it: stores
+                // heat, gives heat; only what stands behind it conducts
+                if (in1 || own) interior++;
+                if (own) continue;
+                // this room's furniture standing against the shell (a stair or slab in the middle of a row, a
+                // furnace on the floor) is a layer in series; the face is the wall, floor or ceiling behind it
+                int sk = 0;
+                double rIn = 0;
+                while (sk < MAX_SKIP && sk + 1 < nl
+                        && (sk == 0 ? in1 : insideAt(x + (sk + 1) * DX[d], y + (sk + 1) * DY[d], z + (sk + 1) * DZ[d]))) {
+                    sk++;
+                    rIn += p.r[lay[sk]];
+                    if (sk > 1) count(x + sk * DX[d], y + sk * DY[d], z + sk * DZ[d], lay[sk], 500.0);
                 }
-                int x2 = x1 + DX[d], y2 = y1 + DY[d], z2 = z1 + DZ[d];
-                int x3 = x2 + DX[d], y3 = y2 + DY[d], z3 = z2 + DZ[d];
-                if (b1Inside[b1] == gen) {
-                    // inside the room: stores heat, gives heat, does not conduct to the outside
-                    interior++;
-                    if (first) {
-                        c += 500.0 * p.mass[s1];
-                        q += p.heat[s1];
-                    }
-                    continue;
-                }
-                if (first) {
-                    c += 1000.0 * p.mass[s1];
-                    q += p.heat[s1];
-                }
+                int t1 = lay[sk + 1], t2 = lay[sk + 2];
+                if (sk > 0) count(x + (sk + 1) * DX[d], y + (sk + 1) * DY[d], z + (sk + 1) * DZ[d], t1, 1000.0);
                 if (d == DOWN) floor++;
                 float over = d == DOWN ? p.overlayR[sa] : 0f;
-                int s2 = state(x2, y2, z2);
-                if (s2 < 0) s2 = s1;   // beyond the loaded world: as the wall itself
-                boolean solid2 = p.has(s2, ThermalProps.FULL) && !pass(s2);
-                if (solid2 && p.has(s2, ThermalProps.GROUND) && y2 <= ysurf) {
-                    double g = 1.0 / (R_SURF_IN + p.r[s1] + over + p.r[s2] + R_SOIL);
-                    float depth = Math.max(0.5f, Math.min(12f, ysurf - y2 + 0.5f));
-                    gBins[bin(depth)] += g;
+                boolean solid2 = p.has(t2, ThermalProps.FULL) && !pass(t2);
+                // natural ground below the outdoor surface behind the first layer, or behind a second, built one (a
+                // floor laid on the ground under a furnace, a two-thick built wall dug into a hill)
+                int gi = 0;
+                if (solid2 && p.has(t2, ThermalProps.GROUND) && y + (sk + 2) * DY[d] <= ysurf) {
+                    gi = sk + 2;
+                } else if (solid2 && sk + 3 <= nl && p.has(lay[sk + 3], ThermalProps.FULL)
+                        && p.has(lay[sk + 3], ThermalProps.GROUND) && y + (sk + 3) * DY[d] <= ysurf) {
+                    gi = sk + 3;
+                }
+                if (gi > 0) {
+                    double rg = R_SURF_IN + over + R_SOIL;
+                    for (int i = 1; i <= gi; i++) rg += p.r[lay[i]];
+                    float depth = Math.max(0.5f, Math.min(12f, ysurf - (y + gi * DY[d]) + 0.5f));
+                    gBins[bin(depth)] += 1.0 / rg;
                     // the ground behind a built floor or wall stores heat with it; behind natural ground it is the
                     // ground node itself (already in G)
-                    if (!p.has(s1, ThermalProps.GROUND)) c += 500.0 * p.mass[s2];
+                    if (gi > sk + 2 || !p.has(t1, ThermalProps.GROUND)) c += 500.0 * p.mass[t2];
                     groundFaces++;
                     continue;
                 }
                 // slabs and stairs leave gaps only at their sides
                 boolean side = d != DOWN && d != UP;
-                double faceLeak = leakOf(s1, side) * (pass(s2) ? 1f : 0.25f);
-                double r = R_SURF + p.r[s1] + over + (solid2 ? p.r[s2] : 0f);
-                // a partition: enclosed air (not this room's, not under the open sky) behind the one or two layers (any
-                // block that is not passable is a layer: the same face seen from the other side)
-                boolean layer2 = !pass(s2);
-                int fx = layer2 ? x3 : x2, fy = layer2 ? y3 : y2, fz = layer2 ? z3 : z2;
-                if (partition(fx, fy, fz)) {
+                double faceLeak = leakOf(t1, side) * (pass(t2) ? 1f : 0.25f);
+                // to the outdoor air: the furniture in front, the first layer and a full second one
+                double r = R_SURF + rIn + p.r[t1] + over + (solid2 ? p.r[t2] : 0f);
+                float v = p.has(t1, ThermalProps.OPENING) && pass(t2) ? (d == UP ? 1f : side ? 0.5f : 0f) : 0f;
+                // a partition: enclosed air (not this room's, not under the open sky) behind at most MAX_LAYERS
+                // blocks. Every block between the two airs is a layer, whichever room it stands in, so the face is the
+                // same seen from either side
+                if (found && partition(fx, fy, fz)) {
                     int sf = state(fx, fy, fz);
-                    // what the other room sees through the same face: a carpet on the floor above, both layers
-                    double rp = 2 * R_SURF_IN + p.r[s1] + over + (d == UP ? p.overlayR[sf] : 0f) + (layer2 ? p.r[s2] : 0f);
-                    double lp = layer2 ? 0.25 * Math.min(leakOf(s1, side), leakOf(s2, side)) : leakOf(s1, side);
+                    double rp = 2 * R_SURF_IN + over + (d == UP ? p.overlayR[sf] : 0f);
+                    double lmin = Double.MAX_VALUE;
+                    for (int i = 1; i <= nl; i++) {
+                        rp += p.r[lay[i]];
+                        lmin = Math.min(lmin, leakOf(lay[i], side));
+                    }
+                    double lp = nl == 1 ? lmin : 0.25 * lmin;
                     // and what it does when the air there turns out to be outdoors (under eaves, a porch, in a niche)
-                    float v = p.has(s1, ThermalProps.OPENING) && pass(s2) ? (d == UP ? 1f : side ? 0.5f : 0f) : 0f;
                     addPart(RoomShell.pack(fx, fy, fz), 1.0 / rp + lp, 1.0 / r, faceLeak, v);
-                    if (solid2) c += 500.0 * p.mass[s2];
-                    if (p.has(s1, ThermalProps.GLASS) && d != DOWN) glass++;   // in shade: no sun
+                    if (solid2) c += 500.0 * p.mass[t2];
+                    if (p.has(t1, ThermalProps.GLASS) && d != DOWN) glass++;   // in shade: no sun
                     continue;
                 }
                 ua += 1.0 / r;
                 leak += faceLeak;
                 // an opening vents warm air (more through the roof)
-                if (p.has(s1, ThermalProps.OPENING) && pass(s2)) vents += d == UP ? 1.0 : side ? 0.5 : 0.0;
-                if (solid2) c += 500.0 * p.mass[s2];
+                vents += v;
+                if (solid2) c += 500.0 * p.mass[t2];
                 airFaces++;
-                if (p.has(s1, ThermalProps.GLASS) && d != DOWN) {
+                if (p.has(t1, ThermalProps.GLASS) && d != DOWN) {
                     glass++;
-                    // sunlit when the cell beyond (above a second pane of a roof) is under the open sky
-                    int lx = x2, ly = y2, lz = z2;
-                    if (d == UP && !pass(s2)) {
-                        lx = x3;
-                        ly = y3;
-                        lz = z3;
-                    }
+                    // sunlit when nothing stands in front and the cell beyond (above a second pane of a roof) is
+                    // under the open sky
+                    int li = d == UP && !pass(t2) ? 3 : 2;
+                    int lx = x + li * DX[d], ly = y + li * DY[d], lz = z + li * DZ[d];
                     int lt = grid.skyTop(lx, lz);
-                    if (lt != Integer.MIN_VALUE && ly >= lt) {
-                        if (d == UP) solarUp += p.solar[s1];
-                        else solarSide[SIDE[d]] += p.solar[s1];
+                    if (sk == 0 && lt != Integer.MIN_VALUE && ly >= lt) {
+                        if (d == UP) solarUp += p.solar[t1];
+                        else solarSide[SIDE[d]] += p.solar[t1];
                     }
                 }
             }
         }
+        c += cAcc;
+        q += qAcc;
         // infiltration of outdoor air: 0.05 ach and 0.4 ach by the share of the faces to the air; the partitions' share
         // is given per group (it draws the air beyond them when that is another room)
         int total = airFaces + nPart + groundFaces;
@@ -305,6 +340,44 @@ public final class RoomScanner {
                 (float) q, (float) solarUp, side, floor, glass, bins, ysurf, airFaces, groundFaces, interior,
                 partCells, partU, partOutUa, partOutLeak, partOutVents, partInfil, nPart);
         return new Result(shell, null);
+    }
+
+    /**
+     * Reads the ray from a room cell along a direction into {@link #lay}: the blocks up to the first passable cell, at
+     * most MAX_LAYERS + 1 of them. Returns their number; at most MAX_LAYERS means the cell after them is passable.
+     * Beyond the loaded world the blocks are as the one before (no cell is found).
+     */
+    private int ray(int x, int y, int z, int d, int s1) {
+        lay[0] = s1;
+        for (int i = 1; i <= MAX_LAYERS + 1; i++) {
+            int s = i == 1 ? s1 : state(x + i * DX[d], y + i * DY[d], z + i * DZ[d]);
+            if (s < 0) {
+                for (; i <= MAX_LAYERS + 1; i++) lay[i] = lay[i - 1];
+                return MAX_LAYERS + 1;
+            }
+            lay[i] = s;
+            if (pass(s)) return i - 1;
+        }
+        return MAX_LAYERS + 1;
+    }
+
+    /** Counts a block's heat capacity (J/K per kJ/K of its mass) and heat once per scan. */
+    private void count(int x, int y, int z, int s, double perMass) {
+        int i = idx(x, y, z);
+        if (counted[i] == gen) return;
+        counted[i] = gen;
+        cAcc += perMass * p.mass[s];
+        qAcc += p.heat[s];
+    }
+
+    /** {@link #inside}, cached for this scan. */
+    private boolean insideAt(int x, int y, int z) {
+        int i = idx(x, y, z);
+        if (insMark[i] != gen) {
+            insMark[i] = gen;
+            insVal[i] = inside(x, y, z) ? 1 : 0;
+        }
+        return insVal[i] != 0;
     }
 
     /** Whether the air at a far cell (behind a wall) is enclosed air outside this room: a partition's far side. */
