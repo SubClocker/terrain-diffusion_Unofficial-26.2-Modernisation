@@ -33,11 +33,13 @@
       "terrain-diffusion-mc:bamboo_forest",
       "terrain-diffusion-mc:coral_lagoon",
       "terrain-diffusion-mc:coral_reef",
+      "terrain-diffusion-mc:dry_dipterocarp_woodland",
       "terrain-diffusion-mc:kerangas_heath_forest",
       "terrain-diffusion-mc:mangrove_forest",
       "terrain-diffusion-mc:monsoon_forest",
       "terrain-diffusion-mc:nipa_palm_swamp",
       "terrain-diffusion-mc:seagrass_meadow",
+      "terrain-diffusion-mc:semi_evergreen_forest",
       "terrain-diffusion-mc:tropical_rainforest",
       "terrain-diffusion-mc:tropical_sea"
     ],

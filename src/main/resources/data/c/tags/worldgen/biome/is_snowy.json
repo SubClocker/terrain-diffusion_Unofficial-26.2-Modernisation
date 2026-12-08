@@ -16,6 +16,8 @@
     "terrain-diffusion-mc:ridged_multiyear_ice",
     "terrain-diffusion-mc:dry_valley",
     "terrain-diffusion-mc:rock_glacier",
-    "terrain-diffusion-mc:debris_covered_glacier"
+    "terrain-diffusion-mc:debris_covered_glacier",
+    "terrain-diffusion-mc:krummholz_treeline",
+    "terrain-diffusion-mc:dwarf_mountain_pine"
   ]
 }

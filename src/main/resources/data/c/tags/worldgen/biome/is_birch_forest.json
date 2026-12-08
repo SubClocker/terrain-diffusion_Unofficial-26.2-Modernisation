@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "terrain-diffusion-mc:silver_birch_forest"
+    "terrain-diffusion-mc:silver_birch_forest",
+    "terrain-diffusion-mc:mountain_birch_woodland",
+    "terrain-diffusion-mc:moth_killed_birch_woodland"
   ]
 }

@@ -1,0 +1,17 @@
+{
+  "type": "terrain-diffusion-mc:ground_decor",
+  "config": {
+    "biome": "terrain-diffusion-mc:gibber_plain",
+    "pebbles": 4.0,
+    "rocks": 1.5,
+    "boulders": 0.3,
+    "bones": 0.05,
+    "rock_materials": [
+      "terracotta",
+      "terracotta",
+      "terracotta"
+    ],
+    "geology": true,
+    "water": 0.5
+  }
+}

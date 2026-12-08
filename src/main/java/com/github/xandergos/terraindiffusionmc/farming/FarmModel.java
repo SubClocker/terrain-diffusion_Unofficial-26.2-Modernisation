@@ -355,6 +355,21 @@ public final class FarmModel {
         base(0.0f, "ice_sheet", "ice_shelf", "pack_ice", "blue_ice_area", "melt_pond_ice_shelf",
                 "ridged_multiyear_ice", "polar_desert", "polygon_ground", "dry_valley", "alpine_glacier",
                 "debris_covered_glacier", "salt_flats");
+        // transitional biomes 163-184: chernozem of the forest-steppe is among the richest soils;
+        // vertisols and alluvial terraces fertile; laterite crusts, gibber and gravel pavements poor
+        base(0.90f, "forest_steppe");
+        base(0.60f, "espinal");
+        base(0.55f, "mountain_forest_steppe", "black_clay_thornveld");
+        base(0.50f, "thornveld");
+        base(0.45f, "larch_burn");
+        base(0.40f, "forest_savanna_mosaic");
+        base(0.35f, "semi_evergreen_forest", "yatay_palm_grove");
+        base(0.30f, "semi_desert_grassland", "moth_killed_birch_woodland", "steppe_pine_bor");
+        base(0.25f, "mountain_birch_woodland");
+        base(0.20f, "chenopod_shrubland", "desert_steppe", "dry_dipterocarp_woodland");
+        base(0.15f, "mesquite_coppice_dunes");
+        base(0.10f, "krummholz_treeline", "saxaul_woodland");
+        base(0.05f, "dwarf_mountain_pine", "gibber_plain", "bowal_ironstone_grassland");
     }
 
     /**

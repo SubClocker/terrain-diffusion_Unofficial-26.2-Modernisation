@@ -101,11 +101,13 @@ SLOPE_JITTER = 0.12
 
 _FOREST_GROUPS = {2, 5}
 _FOREST_EXTRA = {"hemiboreal_forest", "montane_conifer_forest", "subalpine_forest", "mediterranean_woodland",
-                 "riparian_forest", "wooded_savanna", "cloud_forest", "eucalypt_forest", "lichen_woodland"}
+                 "riparian_forest", "wooded_savanna", "cloud_forest", "eucalypt_forest", "lichen_woodland",
+                 "mountain_birch_woodland", "mountain_forest_steppe", "espinal", "semi_evergreen_forest"}
 _COLD_GROUPS = {7, 10}
-_COLD_EXTRA = {"alpine_scree", "alpine_glacier", "alpine_steppe", "subalpine_meadow"}
+_COLD_EXTRA = {"alpine_scree", "alpine_glacier", "alpine_steppe", "subalpine_meadow", "krummholz_treeline"}
 _DRY_GROUPS = {4}
-_DRY_EXTRA = {"salt_flats", "alluvial_fan", "sandy_beach", "thorn_savanna"}
+_DRY_EXTRA = {"salt_flats", "alluvial_fan", "sandy_beach", "thorn_savanna", "semi_desert_grassland",
+              "chenopod_shrubland", "desert_steppe"}
 _ROCKY = {"badlands", "slot_canyons", "inselbergs", "karst_stone_forest", "sea_cliffs", "nunataks", "shingle_beach"}
 _VOLCANIC = {"geothermal_fields", "basalt_plains", "lava_tubes"}
 

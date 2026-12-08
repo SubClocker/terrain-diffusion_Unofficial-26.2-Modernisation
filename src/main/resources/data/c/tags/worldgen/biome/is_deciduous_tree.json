@@ -15,6 +15,10 @@
     "terrain-diffusion-mc:silver_birch_forest",
     "terrain-diffusion-mc:gambel_oak_scrub",
     "terrain-diffusion-mc:oak_barrens",
-    "terrain-diffusion-mc:quaking_aspen_grove"
+    "terrain-diffusion-mc:quaking_aspen_grove",
+    "terrain-diffusion-mc:mountain_birch_woodland",
+    "terrain-diffusion-mc:espinal",
+    "terrain-diffusion-mc:larch_burn",
+    "terrain-diffusion-mc:dry_dipterocarp_woodland"
   ]
 }

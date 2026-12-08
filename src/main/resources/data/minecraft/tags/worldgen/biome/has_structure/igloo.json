@@ -12,6 +12,8 @@
     "terrain-diffusion-mc:tussock_tundra",
     "terrain-diffusion-mc:palsa_mire",
     "terrain-diffusion-mc:blue_ice_area",
-    "terrain-diffusion-mc:black_spruce_muskeg"
+    "terrain-diffusion-mc:black_spruce_muskeg",
+    "terrain-diffusion-mc:krummholz_treeline",
+    "terrain-diffusion-mc:dwarf_mountain_pine"
   ]
 }

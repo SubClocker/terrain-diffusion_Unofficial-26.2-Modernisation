@@ -212,16 +212,16 @@ def write_assets(res_root: str, lang: dict):
 
 ROCKY = {"alpine_scree", "nunataks", "alpine_tundra", "alpine_steppe", "sea_cliffs", "inselbergs", "puna_desert",
          "alluvial_fan", "karst_stone_forest", "slot_canyons", "badlands", "basalt_plains", "geothermal_fields",
-         "lava_tubes", "montane_chaparral", "subalpine_meadow"}
-DESERT = {"hot_desert", "coastal_desert", "cold_desert", "desert_chaparral"}
+         "lava_tubes", "montane_chaparral", "subalpine_meadow", "krummholz_treeline"}
+DESERT = {"hot_desert", "coastal_desert", "cold_desert", "desert_chaparral", "desert_steppe", "chenopod_shrubland"}
 POLAR = {"polar_desert": (8, 3, 0.6), "high_arctic_tundra": (7, 3, 0.8), "shrub_tundra": (4, 2, 0.5),
          "forest_tundra": (3, 1.5, 0.4), "lichen_woodland": (4, 2, 0.6)}
 ICE = {"ice_sheet", "ice_shelf", "pack_ice", "alpine_glacier"}
 OPEN = {"cold_steppe", "shortgrass_prairie", "warm_steppe", "shrub_steppe", "tallgrass_prairie", "mixed_grass_prairie",
         "open_savanna", "wooded_savanna", "thorn_savanna", "montane_savanna", "oak_savanna", "aspen_parkland",
-        "heathland"}
+        "heathland", "semi_desert_grassland", "thornveld", "forest_steppe", "forest_savanna_mosaic"}
 SCRUB = {"coastal_sage_scrub", "chamise_chaparral", "maritime_chaparral", "fynbos", "mallee",
-         "mediterranean_woodland", "pinyon_juniper_woodland"}
+         "mediterranean_woodland", "pinyon_juniper_woodland", "espinal"}
 WET = {"peat_bog", "freshwater_marsh", "deepwater_swamp", "fen", "wet_meadow", "flooded_grassland",
        "flooded_savanna", "mangrove_forest", "salt_marsh"}
 SEA = {"coral_reef": (1, 0.3, 0, 3), "tropical_sea": (1, 0.3, 0, 3), "temperate_sea": (2, 0.6, 0.1, 1.5),
@@ -230,9 +230,9 @@ MOSS = {"perhumid_rainforest": 0.6, "redwood_rainforest": 0.5, "boreal_rainfores
         "cloud_forest": 0.6, "tropical_rainforest": 0.4, "subtropical_evergreen_forest": 0.3,
         "temperate_deciduous_forest": 0.25, "hemiboreal_forest": 0.2, "boreal_forest": 0.2, "riparian_forest": 0.3,
         "monsoon_forest": 0.15, "montane_conifer_forest": 0.15, "subalpine_forest": 0.15, "fen": 0.3,
-        "peat_bog": 0.3, "eucalypt_forest": 0.05}
+        "peat_bog": 0.3, "eucalypt_forest": 0.05, "mountain_birch_woodland": 0.25, "semi_evergreen_forest": 0.2}
 BONES = {"hot_desert": 0.25, "coastal_desert": 0.15, "cold_desert": 0.1, "salt_flats": 0.08, "thorn_savanna": 0.05,
-         "open_savanna": 0.05, "desert_chaparral": 0.05}
+         "open_savanna": 0.05, "desert_chaparral": 0.05, "semi_desert_grassland": 0.05, "chenopod_shrubland": 0.05}
 
 
 def wood_of(block: str) -> str | None:
@@ -365,7 +365,8 @@ def add_biome_decor(b):
 # Palms and cypresses (Java: PalmFeature, CypressFeature)
 # ---------------------------------------------------------------------------
 
-TROPICAL = {"tropical_rainforest", "monsoon_forest", "mangrove_forest", "coral_reef", "tropical_sea"}
+TROPICAL = {"tropical_rainforest", "monsoon_forest", "mangrove_forest", "coral_reef", "tropical_sea",
+            "semi_evergreen_forest"}
 
 
 # hand-built tree -> the wood its sticks look like (its trunk)

@@ -10,6 +10,11 @@
     "terrain-diffusion-mc:longleaf_pine_flatwoods",
     "terrain-diffusion-mc:juniper_sand_heath",
     "terrain-diffusion-mc:gypsum_dunes",
-    "terrain-diffusion-mc:coastal_dune_field"
+    "terrain-diffusion-mc:coastal_dune_field",
+    "terrain-diffusion-mc:semi_desert_grassland",
+    "terrain-diffusion-mc:mesquite_coppice_dunes",
+    "terrain-diffusion-mc:steppe_pine_bor",
+    "terrain-diffusion-mc:yatay_palm_grove",
+    "terrain-diffusion-mc:saxaul_woodland"
   ]
 }

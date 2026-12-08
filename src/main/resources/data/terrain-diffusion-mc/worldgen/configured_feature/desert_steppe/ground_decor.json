@@ -1,0 +1,26 @@
+{
+  "type": "terrain-diffusion-mc:ground_decor",
+  "config": {
+    "biome": "terrain-diffusion-mc:desert_steppe",
+    "pebbles": 4.0,
+    "rocks": 1.5,
+    "boulders": 0.3,
+    "sticks": 0.26,
+    "rock_materials": [
+      "andesite",
+      "tuff",
+      "stone",
+      "stone"
+    ],
+    "geology": true,
+    "woods": [
+      "oak",
+      "oak",
+      "oak",
+      "oak",
+      "acacia",
+      "acacia"
+    ],
+    "water": 0.5
+  }
+}

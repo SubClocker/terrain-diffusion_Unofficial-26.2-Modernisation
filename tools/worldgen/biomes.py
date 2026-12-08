@@ -2072,3 +2072,5 @@ def build_all():
 
 # One regional variant per biome (ids 82-162), defined in variants.py.
 import variants  # noqa: E402
+# Transitional biomes and their variants (ids 163-184), appended last so no earlier id moves.
+import transitions  # noqa: E402

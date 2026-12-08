@@ -14,6 +14,10 @@
     "terrain-diffusion-mc:larch_stone_pine_forest",
     "terrain-diffusion-mc:silver_birch_forest",
     "terrain-diffusion-mc:giant_sequoia_grove",
-    "terrain-diffusion-mc:black_spruce_muskeg"
+    "terrain-diffusion-mc:black_spruce_muskeg",
+    "terrain-diffusion-mc:mountain_birch_woodland",
+    "terrain-diffusion-mc:mountain_forest_steppe",
+    "terrain-diffusion-mc:moth_killed_birch_woodland",
+    "terrain-diffusion-mc:larch_burn"
   ]
 }

@@ -57,6 +57,23 @@ DECIDUOUS = {"temperate_deciduous_forest", "old_growth_beech_forest", "hemiborea
              "deepwater_swamp"}
 JUNGLE_TREES = {"mangrove_forest", "nipa_palm_swamp", "kipuka_forest"}
 
+# transitional biomes 163-184 (transitions.py)
+for _set, _keys in (
+        (PLAINS, {"semi_desert_grassland", "forest_steppe", "chenopod_shrubland", "desert_steppe",
+                  "black_clay_thornveld", "bowal_ironstone_grassland"}),
+        (SANDY, {"semi_desert_grassland", "mesquite_coppice_dunes", "steppe_pine_bor", "yatay_palm_grove",
+                 "saxaul_woodland"}),
+        (SLOPES, {"krummholz_treeline", "dwarf_mountain_pine", "mountain_forest_steppe"}),
+        (CONIFEROUS, {"krummholz_treeline", "dwarf_mountain_pine", "mountain_forest_steppe", "steppe_pine_bor"}),
+        (BIRCH, {"mountain_birch_woodland", "moth_killed_birch_woodland"}),
+        (DECIDUOUS, {"mountain_birch_woodland", "espinal", "larch_burn", "dry_dipterocarp_woodland"}),
+        (FLORAL, {"forest_steppe"}),
+        (DESERTS, {"chenopod_shrubland", "desert_steppe", "mesquite_coppice_dunes", "gibber_plain", "saxaul_woodland"}),
+        (WASTELAND, {"gibber_plain"}),
+        (DEAD, {"moth_killed_birch_woodland", "larch_burn"}),
+        (LUSH, {"semi_evergreen_forest"})):
+    _set |= _keys
+
 
 def convention_tags(b) -> set[str]:
     """The c: tags (without the namespace) for one biome record."""
