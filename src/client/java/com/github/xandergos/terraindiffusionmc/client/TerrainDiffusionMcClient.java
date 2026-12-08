@@ -80,7 +80,16 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.level != null && !client.isPaused()) ClientWeather.tick(client.level.getOverworldClockTime());
+            if (client.level != null && !client.isPaused()) {
+                long clock = client.level.getOverworldClockTime();
+                // the ground dries and the dew burns off under the sun the player sees (the climate sun where it rules)
+                double sunSin = client.player != null
+                        && com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.active(client.level)
+                        ? com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.sunAt(client.level, clock,
+                                client.player.getX(), client.player.getZ()).dirY()
+                        : ClientWeather.vanillaSunSin(clock);
+                ClientWeather.tick(clock, sunSin);
+            }
             WindSoundHandler.tick(client);   // the wind heard where the player stands
             // positional ambient sounds (#72): leaves, grass, sand, rivers, lakes, surf, wind from its direction
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);

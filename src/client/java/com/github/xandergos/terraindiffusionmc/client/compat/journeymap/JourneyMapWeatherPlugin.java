@@ -232,13 +232,21 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
      */
     private static CloudCoverLayer.View cloudView(Minecraft mc) {
         float[] upper = upperWind();
-        // the sun: rises in the east (+x) at day time 0, overhead at 6000, sets in the west at 12000; its path leans
-        // a little to the south (as the shader packs draw it), so it casts some shadow at noon too
+        // the sun: the climate sun where it rules (ClientSky); else vanilla's: rises in the east (+x) at day time 0,
+        // overhead at 6000, sets in the west at 12000, its path leaning a little to the south (as the shader packs draw
+        // it), so it casts some shadow at noon too
         long day = Math.floorMod(mc.level.getOverworldClockTime(), 24000L);
         double a = (day / 24000.0 - 0.25) * 2.0 * Math.PI;   // 0 at noon
         double ex = -Math.sin(a), ey = Math.cos(a);
         double tilt = Math.toRadians(25.0);
         double hx = ex, hz = ey * Math.sin(tilt), hy = ey * Math.cos(tilt);
+        if (com.github.xandergos.terraindiffusionmc.client.sun.ClientSky.active()) {
+            // the climate sun: the same direction the sky draws at the camera (+x east, +y up, +z south)
+            org.joml.Vector3f d = com.github.xandergos.terraindiffusionmc.client.sun.ClientSky.sky().sunDir;
+            hx = d.x;
+            hy = d.y;
+            hz = d.z;
+        }
         double hl = Math.hypot(hx, hz);
         float tan = hy > 0.08 ? (float) (hl / hy) : -1f;
         float sx = hl > 1e-6 ? (float) (hx / hl) : 0f, sz = hl > 1e-6 ? (float) (hz / hl) : 1f;

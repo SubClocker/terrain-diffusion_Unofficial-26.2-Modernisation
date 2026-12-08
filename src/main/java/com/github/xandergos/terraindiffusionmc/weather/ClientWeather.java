@@ -178,6 +178,22 @@ public final class ClientWeather {
      * @param clock the overworld clock ({@code getOverworldClockTime()}; 0 is 06:00), for the sun that dries the ground
      */
     public static void tick(long clock) {
+        tick(clock, vanillaSunSin(clock));
+    }
+
+    /** The vanilla day's sun height (sine of its altitude, signed): 0 at 06:00 and 18:00, 1 at noon. */
+    public static double vanillaSunSin(long clock) {
+        return Math.sin(2.0 * Math.PI * Math.floorMod(clock, 24000L) / 24000.0);
+    }
+
+    /**
+     * One client tick.
+     *
+     * @param sunSin sine of the sun's altitude at the player (signed: negative below the horizon), from the climate sun
+     *               where it rules the overworld ({@code LocalSun.sunAt}), else {@link #vanillaSunSin}; it dries the
+     *               ground and burns off the dew
+     */
+    public static void tick(long clock, double sunSin) {
         if (sinceReport < Integer.MAX_VALUE) sinceReport++;
         if (since2 < Integer.MAX_VALUE) since2++;
         if (sincePage < Integer.MAX_VALUE && ++sincePage >= PAGE_STALE_TICKS) dropPages();
@@ -212,7 +228,7 @@ public final class ClientWeather {
         openWindTarget(o);
         openU += (o[0] - openU) * 0.08f;
         openV += (o[1] - openV) * 0.08f;
-        groundWater(clock);
+        groundWater(clock, (float) sunSin);
     }
 
     /** Rain level (the server's, 0..1) at and below which nothing falls: {@link WeatherService#RAIN_VISIBLE}. */
@@ -269,7 +285,7 @@ public final class ClientWeather {
      * a still, humid night in eight and seven. Nothing dries in a frost, and puddles do not show
      * while frozen (see {@link #puddles()}).
      */
-    private static void groundWater(long clock) {
+    private static void groundWater(long clock, float sunSin) {
         if (!active()) {
             film = puddle = dewMm = 0f;
             return;
@@ -281,7 +297,7 @@ public final class ClientWeather {
         // drawn too faintly to see, and there the ground dries as after the rain
         float r = shown(rain) >= WET_SHOWN && !snow ? rain : 0f;
         float[] d = DEW_OUT.get();
-        dewStep(dewMm, temperature, humidity, cloud, (float) Math.hypot(localU, localV), clock, r > 0f || shown(rain) > 0f, h, d);
+        dewStep(dewMm, temperature, humidity, cloud, (float) Math.hypot(localU, localV), sunSin, r > 0f || shown(rain) > 0f, h, d);
         dewMm = d[0];
         dewSurfaceC = d[1];
         if (r > 0f) {
@@ -292,8 +308,8 @@ public final class ClientWeather {
             puddle = Math.min(PUDDLE_MM, puddle + Math.max(0f, mmH * h - wetted) * RUNOFF);
             return;
         }
-        // sun on the ground: its height (0 at 06:00 and 18:00, 1 at noon), thinned by the cloud
-        float sunHeight = (float) Math.max(0.0, Math.sin(2.0 * Math.PI * Math.floorMod(clock, 24000L) / 24000.0));
+        // sun on the ground: its height (sine of the local sun's altitude), thinned by the cloud
+        float sunHeight = Math.max(0f, sunSin);
         float c = Math.max(0f, Math.min(1f, cloud));
         float sun = sunHeight * (1f - 0.75f * (float) Math.pow(c, 3.4));
         float t = temperature, rh = Math.max(0f, Math.min(1f, humidity));
@@ -323,15 +339,15 @@ public final class ClientWeather {
      * @param rh       relative humidity 0..1
      * @param cloud    cloud cover 0..1
      * @param wind     wind speed (m/s)
-     * @param clock    overworld clock (0 = 06:00)
+     * @param sunSin   sine of the sun's altitude at the place (signed; negative below the horizon)
      * @param raining  whether rain or snow falls
      * @param hours    game hours of the step
      * @param out      x the dew after the step (mm), y the surface temperature (degC)
      */
-    public static void dewStep(float mm, float airC, float rh, float cloud, float wind, long clock, boolean raining,
+    public static void dewStep(float mm, float airC, float rh, float cloud, float wind, float sunSin, boolean raining,
                                float hours, float[] out) {
         float td = (float) Thermo.dewPoint(airC, Math.max(0.01f, Math.min(1f, rh)));
-        float sunH = (float) Math.sin(2.0 * Math.PI * Math.floorMod(clock, 24000L) / 24000.0);
+        float sunH = sunSin;
         float night = 1f - smoothstep(-0.05f, 0.15f, sunH);   // dew keeps forming until the sun is about 8 degrees up
         float calm = 1f - smoothstep(1.5f, 4.5f, wind);
         float c = Math.max(0f, Math.min(1f, cloud));
