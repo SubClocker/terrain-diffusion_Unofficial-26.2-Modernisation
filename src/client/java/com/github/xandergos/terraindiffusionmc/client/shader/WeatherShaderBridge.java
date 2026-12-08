@@ -840,7 +840,35 @@ public final class WeatherShaderBridge {
             out[k * 4] = Math.min(1f, f);
             out[k * 4 + 1] = Math.max(0f, Math.min(1f, (top + 500f) / 6000f));
         }
+        fillEdgeTops(out, page.nx, page.nz);
         return out;
+    }
+
+    /**
+     * Gives the cells without fog next to fogged ones the highest top of those neighbours: the texture is filtered
+     * linearly, so a cell left at G = 0 (a top of -500 m) would drag the fog's top down by hundreds of metres across
+     * the edge of every patch; with this only the fog (R) fades there and the top stays flat.
+     */
+    static void fillEdgeTops(float[] texels, int nx, int nz) {
+        if (nx <= 0 || nz <= 0 || nx * nz * 4 > texels.length) return;
+        float[] g = new float[nx * nz];
+        for (int k = 0; k < g.length; k++) g[k] = texels[k * 4 + 1];
+        for (int j = 0; j < nz; j++) {
+            for (int i = 0; i < nx; i++) {
+                int k = i + j * nx;
+                if (texels[k * 4] > 0f) continue;
+                float best = -1f;
+                for (int dj = -1; dj <= 1; dj++) {
+                    for (int di = -1; di <= 1; di++) {
+                        int a = i + di, b = j + dj;
+                        if ((di | dj) == 0 || a < 0 || b < 0 || a >= nx || b >= nz) continue;
+                        int q = a + b * nx;
+                        if (texels[q * 4] > 0f) best = Math.max(best, g[q]);
+                    }
+                }
+                if (best >= 0f) texels[k * 4 + 1] = best;
+            }
+        }
     }
 
     private static float nan0(float v) {

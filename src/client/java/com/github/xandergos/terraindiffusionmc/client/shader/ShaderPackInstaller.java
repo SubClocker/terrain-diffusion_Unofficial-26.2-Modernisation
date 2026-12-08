@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "6";
+    static final String VERSION = "7";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -337,7 +337,8 @@ public final class ShaderPackInstaller {
                         + "    float mie_albedo = uWeatherActive > 0.5 ? 0.9 : mix(0.9, 0.5, rainStrength * biome_may_rain);\n"))));
         // The weather's mist of rain and snow and the fog lying on the ground (td_fog_sigma) in Photon's air fog, both
         // the raymarched (light shafts) and the analytic one (the sky map, behind translucents, without VL). The fog's
-        // volume reaches up to the weather's cloud base, where the rain falls from. Guarded: the volume top is only
+        // volume reaches up to the weather's cloud base, where the rain falls from. Both are outdoor air, left out
+        // where the eye and what is seen have little skylight (caves, rooms). Guarded: the volume top is only
         // made a function where Photon uses it as a plain value in the two places known.
         String rm = "shaders/include/fog/overworld/raymarched.glsl", an = "shaders/include/fog/overworld/analytic.glsl";
         String fogInclude = tag + "#include \"/include/td/td_photon_fog.glsl\"\n";
@@ -349,14 +350,14 @@ public final class ShaderPackInstaller {
                 new Edit(rm, "        vec2 density = air_fog_density(world_pos) * step_length;\n",
                         "        vec2 density = air_fog_density(world_pos) * step_length;\n"
                                 + "        density.y += td_photon_fog_density(world_pos, world_start_pos, step_length, "
-                                + "fog_params.mie_extinction_coeff.x); " + tag),
+                                + "fog_params.mie_extinction_coeff.x, td_fog_outdoors(max(sky ? 0.0 : skylight, eye_skylight))); " + tag),
                 new Edit("shaders/include/fog/overworld/constants.glsl", "const float air_fog_volume_top = 320.0;\n",
                         "#define air_fog_volume_top td_fog_volume_top(320.0) " + tag),
                 new Edit(an, "#include \"/include/utility/phase_functions.glsl\"\n",
                         "#include \"/include/utility/phase_functions.glsl\"\n\n" + fogInclude),
                 new Edit(an, "    vec3 optical_depth = fog_params.rayleigh_scattering_coeff * airmass.x\n",
                         "    airmass.y += td_photon_fog_density_analytic(ray_origin_world, ray_direction_world, ray_length, "
-                                + "fog_params.mie_extinction_coeff.x); " + tag
+                                + "fog_params.mie_extinction_coeff.x, td_fog_outdoors(skylight)); " + tag
                                 + "    vec3 optical_depth = fog_params.rayleigh_scattering_coeff * airmass.x\n"))));
         patches.add(new Patch("plants swaying with the wind", List.of(new Edit("shaders/include/vertex/displacement.glsl",
                 "    const float wind_angle = 30.0 * degree;\n",

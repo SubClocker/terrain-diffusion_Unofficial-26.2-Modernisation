@@ -2396,46 +2396,72 @@ vec2 td_ground_fog(vec2 xz) {
 }
 
 /*
-    Extinction (per metre) of the air at world p, `metres` along the view ray from the eye:
-    - the mist of falling rain and snow below the cloud base: visibility V = 11 km R^-0.63 (R in
-      mm/h; snow a quarter of it), as td_rain_curtains reckon it, which take over from 8 to 15 km
-      out; where the wind blows hard, the drops and the spray blown off the ground lie in streaks
-      along it (about 300 by 40 m, finer ones near the eye), thicker on average (up to 1.8 times in
-      a gale);
-    - fog lying on the ground (radiation fog in the valleys at dawn, sea fog) up to its flat top,
-      V = 100 to 1000 m as the weather reckons it, in slow wisps.
-    Smooth at the scale of a pack's fog steps (no fine noise), so it adds no grain.
+    Extinction (per metre) of the mist of falling rain and snow at world p, `metres` along the view
+    ray from the eye, below the cloud base: visibility V = 11 km R^-0.63 (R in mm/h; snow a quarter
+    of it), as td_rain_curtains reckon it, which take over from 8 to 15 km out; where the wind blows
+    hard, the drops and the spray blown off the ground lie in streaks along it (about 300 by 40 m,
+    finer ones near the eye), thicker on average (up to 1.8 times in a gale). Smooth at the scale of
+    a pack's fog steps (no fine noise), so it adds no grain.
 */
-float td_fog_sigma(vec3 p, float metres) {
+float td_mist_sigma(vec3 p, float metres) {
     if (!td_active()) return 0.0;
-    float mpb = td_mpb(), hm = td_alt(p.y), s = 0.0;
+    float mpb = td_mpb(), hm = td_alt(p.y);
     vec4 w = td_sample(p.xz);
     float near = 1.0 - smoothstep(8000.0, 15000.0, metres);
-    if (w.b > 0.03 && near > 0.0) {
-        float rate = 8.0 * w.b * w.b;                                   // mm/h
-        float snow = 1.0 - td_lstep(-1.0, 2.0, td_celsius(w));
-        float sr = 3.912 / (11000.0 * pow(max(rate, 0.05), -0.63) * mix(1.0, 0.25, snow));
-        float windy = smoothstep(4.0, 16.0, length(uWindVector) + 0.5 * uWindGust);
-        if (windy > 0.0) {
-            // wind-driven: more drops in each line of sight and spray blown off the ground, in streaks downwind
-            vec2 wd = td_wind_dir(), wp = vec2(-wd.y, wd.x), r = (p.xz - uAirDriftXZ) * mpb;
-            float al = dot(r, wd), ac = dot(r, wp);
-            float fine = 1.0 - smoothstep(150.0, 300.0, metres);
-            float n = 0.65 * td_noise2(vec2(al / 320.0, ac / 40.0), 23)
-                    + 0.35 * mix(0.5, td_noise2(vec2(al / 90.0, ac / 12.0), 24), fine);
-            sr *= max(0.3, 1.0 + windy * (0.8 + 2.2 * (n * n - 0.275)));   // a mean of about 1 + 0.8 windy (E[n n] = 0.275)
-        }
-        s += sr * near * (1.0 - smoothstep(td_base_m() - 150.0, td_base_m(), hm));
+    if (w.b <= 0.03 || near <= 0.0) return 0.0;
+    float rate = 8.0 * w.b * w.b;                                   // mm/h
+    float snow = 1.0 - td_lstep(-1.0, 2.0, td_celsius(w));
+    float sr = 3.912 / (11000.0 * pow(max(rate, 0.05), -0.63) * mix(1.0, 0.25, snow));
+    float windy = smoothstep(4.0, 16.0, length(uWindVector) + 0.5 * uWindGust);
+    if (windy > 0.0) {
+        // wind-driven: more drops in each line of sight and spray blown off the ground, in streaks downwind
+        vec2 wd = td_wind_dir(), wp = vec2(-wd.y, wd.x), r = (p.xz - uAirDriftXZ) * mpb;
+        float al = dot(r, wd), ac = dot(r, wp);
+        float fine = 1.0 - smoothstep(150.0, 300.0, metres);
+        float n = 0.65 * td_noise2(vec2(al / 320.0, ac / 40.0), 23)
+                + 0.35 * mix(0.5, td_noise2(vec2(al / 90.0, ac / 12.0), 24), fine);
+        sr *= max(0.3, 1.0 + windy * (0.8 + 2.2 * (n * n - 0.275)));   // a mean of about 1 + 0.8 windy (E[n n] = 0.275)
     }
+    return sr * near * (1.0 - smoothstep(td_base_m() - 150.0, td_base_m(), hm));
+}
+
+/*
+    Extinction (per metre) of the fog lying on the ground at world p (radiation fog in the valleys at
+    dawn, sea fog) up to its flat top, V = 100 to 1000 m as the weather reckons it, in slow wisps; it
+    thins out over the 25 m under its top (td_ground_fog_depth integrates that along a ray exactly).
+    td_ground_fog_body: without the thinning at the top.
+*/
+float td_ground_fog_body(vec3 p) {
     vec2 gf = td_ground_fog(p.xz);
-    if (gf.x > 0.01) {
-        float inside = td_saturate((gf.y - hm) / 25.0);
-        if (inside > 0.0) {
-            float wisp = 0.55 + 0.9 * td_noise(vec3((p.xz - uAirDriftXZ) * mpb / 90.0, hm / 30.0));
-            s += inside * wisp * gf.x * 3.912 / (100.0 + 900.0 * (1.0 - gf.x));
-        }
-    }
-    return s;
+    if (gf.x <= 0.01) return 0.0;
+    float wisp = 0.55 + 0.9 * td_noise(vec3((p.xz - uAirDriftXZ) * td_mpb() / 90.0, td_alt(p.y) / 30.0));
+    return wisp * gf.x * 3.912 / (100.0 + 900.0 * (1.0 - gf.x));
+}
+
+float td_ground_fog_sigma(vec3 p) {
+    if (!td_active()) return 0.0;
+    vec2 gf = td_ground_fog(p.xz);
+    if (gf.x <= 0.01) return 0.0;
+    return td_saturate((gf.y - td_alt(p.y)) / 25.0) * td_ground_fog_body(p);
+}
+
+// The integral of clamp(u, 0, 1) du from 0 to u
+float td_ramp_integral(float u) {
+    return u <= 0.0 ? 0.0 : (u < 1.0 ? 0.5 * u * u : u - 0.5);
+}
+
+// How far (blocks) the straight line from a to b runs inside the ground fog whose top is top_m (metres above
+// sea level), counting the 25 m under the top by how deep in it each point is: exact, as that depth is linear
+// along the line, so a pack's few long fog steps catch a thin layer without flicker
+float td_ground_fog_depth(vec3 a, vec3 b, float top_m) {
+    float ua = (top_m - td_alt(a.y)) / 25.0, ub = (top_m - td_alt(b.y)) / 25.0, len = distance(a, b);
+    if (abs(ub - ua) < 1e-4) return td_saturate(0.5 * (ua + ub)) * len;
+    return (td_ramp_integral(ub) - td_ramp_integral(ua)) / (ub - ua) * len;
+}
+
+// Both: the extinction (per metre) of the weather's air at world p, `metres` along the view ray.
+float td_fog_sigma(vec3 p, float metres) {
+    return td_mist_sigma(p, metres) + td_ground_fog_sigma(p);
 }
 
 // The top of the air the fog fills (block y), for a pack's fog volume: its own top, or the
