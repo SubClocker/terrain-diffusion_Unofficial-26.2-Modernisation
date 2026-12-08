@@ -1,9 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.weather.column;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
  * The S1 columns of the world-anchored 3 km cells the players need, in tiles of {@link ColumnView#TILE}². One writer
@@ -37,6 +40,13 @@ public final class ColumnGrid {
         final boolean[] valid = new boolean[N];
         boolean spun;
         long lastWanted;
+        /** Spin-up progress: the next cell to spin, and the clock the tile's spin-up started at. */
+        int spinNext;
+        long spinClock;
+        /** Cells of a spun tile whose climate became known after its spin-up: spun under the budget, not in the step. */
+        boolean cellsPending;
+        /** Rank in the latest wanted list (0 = nearest a player): spin-up order and eviction order. */
+        int rank = Integer.MAX_VALUE;
 
         Tile(long tx, long tz) {
             this.tx = tx;
@@ -50,30 +60,54 @@ public final class ColumnGrid {
 
     private final Map<Long, Tile> tiles = new HashMap<>();
     private final ColumnPhysics.Scratch scratch = new ColumnPhysics.Scratch();
-    private long stepCount;
+    private long runCount;
 
     public int tileCount() { return tiles.size(); }
 
+    /** Tiles still spinning up, or with cells waiting for their spin-up. */
     public int pendingSpinUps() {
         int c = 0;
-        for (Tile t : tiles.values()) if (!t.spun) c++;
+        for (Tile t : tiles.values()) if (!t.spun || t.cellsPending) c++;
         return c;
     }
 
-    /** Marks the tiles wanted now (keys of {@link ColumnView#key}); tiles unwanted for longer than keepSteps steps go. */
-    public void want(Set<Long> keys, int keepSteps) {
+    /** {@link #want(Collection, int, int)} without a tile cap. */
+    public void want(Collection<Long> keys, int keepRuns) {
+        want(keys, keepRuns, Integer.MAX_VALUE);
+    }
+
+    /**
+     * Marks the tiles wanted now (keys of {@link ColumnView#key}, nearest a player first, at most maxTiles are taken).
+     * Tiles unwanted for more than keepRuns calls go; beyond maxTiles, the unwanted ones go at once, oldest first.
+     * Counted in calls, not in model steps, so eviction also works while τ is frozen (D8).
+     */
+    public void want(Collection<Long> keys, int keepRuns, int maxTiles) {
+        runCount++;
+        int rank = 0;
         for (long k : keys) {
+            if (rank >= maxTiles) break;
             Tile t = tiles.get(k);
             if (t == null) tiles.put(k, t = new Tile(k >> 32, (int) k));
-            t.lastWanted = stepCount;
+            t.lastWanted = runCount;
+            t.rank = rank++;
         }
         Iterator<Tile> it = tiles.values().iterator();
-        while (it.hasNext()) if (stepCount - it.next().lastWanted > keepSteps) it.remove();
+        while (it.hasNext()) {
+            Tile t = it.next();
+            if (t.lastWanted != runCount) t.rank = Integer.MAX_VALUE;
+            if (runCount - t.lastWanted > keepRuns) it.remove();
+        }
+        if (tiles.size() > maxTiles) {
+            List<Tile> stale = new ArrayList<>();
+            for (Tile t : tiles.values()) if (t.lastWanted != runCount) stale.add(t);
+            stale.sort(Comparator.comparingLong(t -> t.lastWanted));
+            for (int i = 0; i < stale.size() && tiles.size() > maxTiles; i++) tiles.remove(ColumnView.key(stale.get(i).tx, stale.get(i).tz));
+        }
     }
 
     /** Forgets every tile's state (a clock jump too long to integrate): they spin up again. */
     public void respinAll() {
-        for (Tile t : tiles.values()) { t.spun = false; java.util.Arrays.fill(t.valid, false); }
+        for (Tile t : tiles.values()) { t.spun = false; t.spinNext = 0; t.cellsPending = false; java.util.Arrays.fill(t.valid, false); }
     }
 
     /**
@@ -85,11 +119,59 @@ public final class ColumnGrid {
         int done = 0;
         for (Tile t : tiles.values()) {
             if (t.spun || done >= maxTiles) continue;
+            t.spinNext = 0;
+            t.spinClock = clock;
             for (int k = 0; k < N; k++) spinCell(in, t, k, clock);
+            t.spinNext = N;
             t.spun = true;
             done++;
         }
         return done;
+    }
+
+    /**
+     * Spins up cell by cell, nearest tiles first, until deadlineNanos ({@link System#nanoTime}); a tile may take several
+     * calls. Its cells all start from the clock its spin-up began at; when the last cell is done the whole tile is
+     * integrated from there to clock (a gap of a few calls), so it joins the stepping in phase. Returns cells spun.
+     */
+    public int spinUpBudget(Inputs in, long clock, long deadlineNanos) {
+        int cells = 0;
+        while (System.nanoTime() < deadlineNanos) {
+            Tile t = null;
+            for (Tile c : tiles.values()) if (!c.spun && (t == null || c.rank < t.rank)) t = c;
+            if (t == null) { cells += spinPendingCells(in, clock, deadlineNanos); break; }
+            if (t.spinNext > 0 && (clock < t.spinClock || (clock - t.spinClock) * TAU_PER_TICK > SPIN_S)) t.spinNext = 0;
+            if (t.spinNext == 0) t.spinClock = clock;
+            while (t.spinNext < N && System.nanoTime() < deadlineNanos) {
+                spinCell(in, t, t.spinNext++, t.spinClock);
+                cells++;
+            }
+            if (t.spinNext < N) break;
+            double gap = (clock - t.spinClock) * TAU_PER_TICK;
+            if (gap > 0) for (int k = 0; k < N; k++) if (t.valid[k]) advance(in, t, k, clock, gap);
+            t.spun = true;
+        }
+        return cells;
+    }
+
+    /** The cells of spun tiles whose climate became known since: spun at clock (the rest of the tile is at clock too). */
+    private int spinPendingCells(Inputs in, long clock, long deadlineNanos) {
+        int cells = 0;
+        List<Tile> order = new ArrayList<>();
+        for (Tile t : tiles.values()) if (t.spun && t.cellsPending) order.add(t);
+        order.sort(Comparator.comparingInt(t -> t.rank));                  // nearest a player first
+        for (Tile t : order) {
+            boolean done = true;
+            for (int k = 0; k < N; k++) {
+                if (t.valid[k]) continue;
+                if (System.nanoTime() >= deadlineNanos) { done = false; break; }
+                spinCell(in, t, k, clock);
+                cells++;
+            }
+            if (!done) return cells;
+            t.cellsPending = false;
+        }
+        return cells;
     }
 
     private void spinCell(Inputs in, Tile t, int k, long clock) {
@@ -112,23 +194,27 @@ public final class ColumnGrid {
      * ≤ {@link #STEP_S} with the sun following the clock; the synoptic forcing is fetched once, at the end.
      */
     public void step(Inputs in, long clock, double dtTau) {
-        stepCount++;
         if (!(dtTau > 0)) return;
-        int pieces = Math.max(1, (int) Math.ceil(dtTau / STEP_S));
-        double h = dtTau / pieces;
         for (Tile t : tiles.values()) {
             if (!t.spun) continue;
-            for (int k = 0; k < N; k++) {
-                ColumnPhysics.Forcing f = t.last[k];
-                double x = t.x(k), z = t.z(k);
-                long mid = clock - Math.round(0.5 * h / TAU_PER_TICK);
-                if (!in.forcing(x, z, mid, f)) { t.valid[k] = false; continue; }
-                if (!t.valid[k]) { spinCell(in, t, k, clock); continue; }      // its climate just became known
-                for (int i = 0; i < pieces; i++) {
-                    if (pieces > 1) in.sun(x, z, clock - Math.round((dtTau - (i + 0.5) * h) / TAU_PER_TICK), f);
-                    ColumnPhysics.step(t.st, k, f, h, scratch);
-                }
-            }
+            for (int k = 0; k < N; k++) advance(in, t, k, clock, dtTau);
+        }
+    }
+
+    /** At most this many sun refreshes per call (a long gap is integrated in fewer, longer pieces; the physics substeps). */
+    static final int MAX_PIECES = 16;
+
+    private void advance(Inputs in, Tile t, int k, long clock, double dtTau) {
+        int pieces = Math.max(1, Math.min(MAX_PIECES, (int) Math.ceil(dtTau / STEP_S)));
+        double h = dtTau / pieces;
+        ColumnPhysics.Forcing f = t.last[k];
+        double x = t.x(k), z = t.z(k);
+        long mid = clock - Math.round(0.5 * h / TAU_PER_TICK);
+        if (!in.forcing(x, z, mid, f)) { t.valid[k] = false; return; }
+        if (!t.valid[k]) { t.cellsPending = true; return; }               // its climate just became known: spin it
+        for (int i = 0; i < pieces; i++) {
+            if (pieces > 1) in.sun(x, z, clock - Math.round((dtTau - (i + 0.5) * h) / TAU_PER_TICK), f);
+            ColumnPhysics.step(t.st, k, f, h, scratch);
         }
     }
 

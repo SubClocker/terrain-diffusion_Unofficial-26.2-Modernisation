@@ -265,7 +265,9 @@ public final class WeatherShaderBridge {
         float base = (Float.isNaN(groundMetres) ? 0f : groundMetres) + lcl;
         float tropo = Math.max(8000f, Math.min(16000f, 11000f + 150f * (t - 10f)));
         // WP2 S1: the server's column: the cloud base is the mixed layer's exact LCL in this 3 km cell, the tropopause
-        // where the troposphere meets the stratosphere's temperature; the estimate above only without a server column
+        // where the troposphere meets the stratosphere's temperature. ClientWeather.column() is there whenever the
+        // server's weather is fresh: outside the column's cover it carries the server's legacy cloud base (cell ground +
+        // LCL, 150-3500 m), so the estimate above is used only without any server weather
         float[] col = ClientWeather.column();
         if (col != null) {
             float cb = col[com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column.CLOUD_BASE_M];

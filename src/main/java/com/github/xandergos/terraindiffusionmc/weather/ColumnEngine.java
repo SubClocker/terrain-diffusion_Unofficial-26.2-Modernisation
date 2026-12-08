@@ -13,8 +13,12 @@ import com.github.xandergos.terraindiffusionmc.weather.sun.SunField;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Set;
+import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -29,6 +33,10 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * <p>Switch: {@code weather.stage.1 = on | off} (default on). Off (rollback): nothing runs and every reader gets the
  * legacy values again. A frozen daylight cycle freezes τ and so the column (D8). Clock jumps up to two model days are
  * integrated (the sun follows the clock); longer ones re-spin the tiles.
+ *
+ * <p>Budget (D4, ≈ 5 % of one core): spin-up gets {@link #SPIN_BUDGET_NS} per run (cell by cell, nearest tiles first);
+ * at most {@link #MAX_TILES} tiles, the nearest the players; the cap shrinks while the steady stepping costs more than
+ * {@link #STEP_BUDGET} of a core. The server thread only reads volatile counters, never the grid.
  */
 public final class ColumnEngine {
     private ColumnEngine() {}
@@ -36,10 +44,16 @@ public final class ColumnEngine {
 
     /** Half-width of the simulated square around each player (m): the inner square of PLAN §6.1. */
     public static final double REACH_M = 75_000.0;
-    /** Tiles spun up per worker run (each ≈ 256 cells × 48 steps). */
-    static final int SPIN_PER_RUN = 3;
-    /** Longest gap integrated (s of τ); beyond it the tiles spin up again. */
-    static final double MAX_CATCH_UP_S = 2 * 86400.0;
+    /** Wall-time budget of the spin-up per worker run (runs come every second while tiles wait): ≈ 3.5 % of a core. */
+    static final long SPIN_BUDGET_NS = 35_000_000L;
+    /** Longest gap integrated (s of τ); beyond it the tiles spin up again, which costs the same (one model day). */
+    static final double MAX_CATCH_UP_S = ColumnGrid.SPIN_S;
+    /** Tile cap (D4): the nearest tiles to the players are kept; the cap shrinks while the stepping costs over budget. */
+    static final int MAX_TILES = 64, MIN_TILES = 16;
+    /** D4: the steady stepping may use this share of one core; over it the tile cap shrinks, under half of it it grows. */
+    static final double STEP_BUDGET = 0.05;
+    /** Tiles unwanted for more than this many worker runs are dropped. */
+    static final int KEEP_RUNS = 40;
 
     private static final int PERF_STEP = WeatherPerf.stage("column.step"), PERF_SPIN = WeatherPerf.stage("column.spinup"),
             PERF_PUBLISH = WeatherPerf.stage("column.publish");
@@ -51,6 +65,12 @@ public final class ColumnEngine {
     private static double lastTau = Double.NaN;
     private static long generation;
     private static volatile String status = "not started";
+    /** Published by the worker at the end of each run, read by the server thread (never touches the grid). */
+    private static volatile int pendingSpin, tileCount, tileCap = MAX_TILES;
+    /** Server thread only: the wanted list last handed to the worker. */
+    private static List<Long> lastWant = List.of();
+    /** Worker only: stepping cost over the current window (ns of work, wall-clock start). */
+    private static long windowWorkNs, windowStartNs;
 
     /** Whether the S1 column is switched on ({@code weather.stage.1}, default on). */
     public static boolean enabled() {
@@ -90,12 +110,18 @@ public final class ColumnEngine {
         long clock = time.clock();
         ColumnGrid g = grid;
         boolean due = Double.isNaN(lastTau) || tau - lastTau >= ColumnGrid.STEP_S || tau < lastTau;
-        boolean spin = level.getGameTime() % 20 == 0 && (g.pendingSpinUps() > 0 || g.tileCount() == 0);
+        boolean second = level.getGameTime() % 20 == 0;
+        if (!due && !second) return;
+        double mpb = WeatherService.metresPerBlock();
+        List<double[]> players = new ArrayList<>();
+        for (ServerPlayer p : level.players()) players.add(new double[]{p.getX() * mpb, p.getZ() * mpb});
+        List<Long> want = wanted(players, tileCap);
+        // also when nothing is due: tiles still spinning up, none yet, or the players moved into other tiles (so the
+        // set follows them while τ is frozen, D8)
+        boolean spin = second && (pendingSpin > 0 || tileCount == 0 || !new HashSet<>(want).equals(new HashSet<>(lastWant)));
         if (!due && !spin) return;
         if (!BUSY.compareAndSet(false, true)) return;
-        Set<Long> want = new HashSet<>();
-        double mpb = WeatherService.metresPerBlock();
-        for (ServerPlayer p : level.players()) wanted(p.getX() * mpb, p.getZ() * mpb, want);
+        lastWant = want;
         double prev = lastTau;
         if (due) lastTau = tau;
         try {
@@ -113,34 +139,71 @@ public final class ColumnEngine {
         }
     }
 
-    /** The tile keys covering ±REACH_M around world metres (x, z). */
-    static void wanted(double xM, double zM, Set<Long> out) {
-        long tx0 = (long) Math.floor((xM - REACH_M) / ColumnView.TILE_M), tx1 = (long) Math.floor((xM + REACH_M) / ColumnView.TILE_M);
-        long tz0 = (long) Math.floor((zM - REACH_M) / ColumnView.TILE_M), tz1 = (long) Math.floor((zM + REACH_M) / ColumnView.TILE_M);
-        for (long tz = tz0; tz <= tz1; tz++) for (long tx = tx0; tx <= tx1; tx++) out.add(ColumnView.key(tx, tz));
+    /** The tile keys covering ±REACH_M around each player (world metres), nearest a player first, at most cap. */
+    static List<Long> wanted(List<double[]> players, int cap) {
+        Map<Long, Double> dist = new HashMap<>();
+        for (double[] p : players) {
+            double xM = p[0], zM = p[1];
+            long tx0 = (long) Math.floor((xM - REACH_M) / ColumnView.TILE_M), tx1 = (long) Math.floor((xM + REACH_M) / ColumnView.TILE_M);
+            long tz0 = (long) Math.floor((zM - REACH_M) / ColumnView.TILE_M), tz1 = (long) Math.floor((zM + REACH_M) / ColumnView.TILE_M);
+            for (long tz = tz0; tz <= tz1; tz++) for (long tx = tx0; tx <= tx1; tx++) {
+                double d = Math.hypot((tx + 0.5) * ColumnView.TILE_M - xM, (tz + 0.5) * ColumnView.TILE_M - zM);
+                dist.merge(ColumnView.key(tx, tz), d, Math::min);
+            }
+        }
+        List<Long> keys = new ArrayList<>(dist.keySet());
+        keys.sort(Comparator.comparingDouble((Long k) -> dist.get(k)).thenComparingLong(k -> k));
+        return keys.size() > cap ? List.copyOf(keys.subList(0, cap)) : keys;
     }
 
-    private static void run(ColumnGrid cg, Set<Long> want, long clock, double tau, double prevTau) {
-        cg.want(want, 40);
+    private static void run(ColumnGrid cg, List<Long> want, long clock, double tau, double prevTau) {
+        long start = System.nanoTime();
+        cg.want(want, KEEP_RUNS, tileCap);
         if (!Double.isNaN(prevTau)) {
             double dt = tau - prevTau;
             if (dt < 0 || dt > MAX_CATCH_UP_S) cg.respinAll();
             else {
                 long t0 = System.nanoTime();
                 cg.step(INPUTS, clock, dt);
-                WeatherPerf.add(PERF_STEP, System.nanoTime() - t0);
+                long used = System.nanoTime() - t0;
+                WeatherPerf.add(PERF_STEP, used);
+                // the steady cost only: one-off catch-ups (sleep, /time add) are bounded by MAX_CATCH_UP_S
+                if (dt <= 4 * ColumnGrid.STEP_S) windowWorkNs += used;
             }
         }
         if (cg.pendingSpinUps() > 0) {
             long t0 = System.nanoTime();
-            cg.spinUp(INPUTS, clock, SPIN_PER_RUN);
+            cg.spinUpBudget(INPUTS, clock, t0 + SPIN_BUDGET_NS);
             WeatherPerf.add(PERF_SPIN, System.nanoTime() - t0);
         }
         long t0 = System.nanoTime();
-        if (enabled() && grid == cg) view = cg.publish(++generation, tau, clock);
-        WeatherPerf.add(PERF_PUBLISH, System.nanoTime() - t0);
-        status = cg.tileCount() + " tiles, " + cg.pendingSpinUps() + " spinning up";
+        // under the lock stop() holds: a worker of a stopped grid publishes nothing, not even its counters
+        synchronized (ColumnEngine.class) {
+            if (grid != cg) return;
+            if (enabled()) view = cg.publish(++generation, tau, clock);
+            WeatherPerf.add(PERF_PUBLISH, System.nanoTime() - t0);
+            adaptCap(start);
+            pendingSpin = cg.pendingSpinUps();
+            tileCount = cg.tileCount();
+            status = tileCount + " tiles (cap " + tileCap + "), " + pendingSpin + " spinning up";
+        }
         WeatherService.clearCaches();
+    }
+
+    /**
+     * D4, degrade gracefully: over windows of 60 s wall time, the stepping's share of one core sets the tile cap. Over
+     * {@link #STEP_BUDGET} the farthest quarter goes (the readers fall back to the legacy weather there); under half of
+     * it the cap grows back by 4 tiles.
+     */
+    private static void adaptCap(long now) {
+        if (windowStartNs == 0) { windowStartNs = now; windowWorkNs = 0; return; }
+        long wall = now - windowStartNs;
+        if (wall < 60_000_000_000L) return;
+        double share = (double) windowWorkNs / wall;
+        if (share > STEP_BUDGET) tileCap = Math.max(MIN_TILES, (int) (tileCap * 0.75));
+        else if (share < 0.5 * STEP_BUDGET) tileCap = Math.min(MAX_TILES, tileCap + 4);
+        windowStartNs = now;
+        windowWorkNs = 0;
     }
 
     /** Server stops, regional weather off or the switch off: drops everything. */
@@ -148,11 +211,17 @@ public final class ColumnEngine {
         ExecutorService e = executor;
         executor = null;
         if (e != null) e.shutdownNow();
+        // the grid first: a worker still running publishes only under this lock and only for the current grid
+        grid = new ColumnGrid();
         view = null;
         lastTau = Double.NaN;
+        windowStartNs = 0;
+        tileCap = MAX_TILES;
+        lastWant = List.of();
+        pendingSpin = 0;
+        tileCount = 0;
         BUSY.set(false);
         status = "stopped";
-        grid = new ColumnGrid();   // the old one may still finish a step on its thread; it publishes nothing
     }
 
     // ------------------------------------------------------------------
