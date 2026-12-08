@@ -15,5 +15,6 @@ public abstract class GameRendererBodyMixin {
     @Inject(method = "bobHurt", at = @At("TAIL"))
     private void terrainDiffusion$bodyMotion(CameraRenderState camera, PoseStack pose, CallbackInfo ci) {
         BodyMotion.camera(pose);
+        com.github.xandergos.terraindiffusionmc.client.WindFxMotion.camera(pose);
     }
 }

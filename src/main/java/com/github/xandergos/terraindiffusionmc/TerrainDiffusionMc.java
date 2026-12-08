@@ -107,6 +107,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.farming.FarmCare.register();
         com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate.register();
         com.github.xandergos.terraindiffusionmc.body.BodyService.register();
+        com.github.xandergos.terraindiffusionmc.weather.WindHazards.init();
         WeatherSounds.register();
 
         ServerLevelEvents.LOAD.register((server, world) -> {

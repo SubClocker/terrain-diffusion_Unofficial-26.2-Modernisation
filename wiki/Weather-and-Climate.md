@@ -238,6 +238,8 @@ The regional wind is the steering flow (2.5 to 7.5 m/s near the ground, stronger
 
 `/td-weather` reports "(under cover)" when something is overhead and "(enclosed)" when no sky light reaches you.
 
+Strong felt wind slows you, pushes you and animals, and stings unprotected eyes: see [Wind Hazards](Wind-Hazards.md).
+
 ## Gusts
 
 The server also works out how **gusty** the wind is where you stand (the spread of gusts and lulls relative to the mean, from 0.06 to 0.6):

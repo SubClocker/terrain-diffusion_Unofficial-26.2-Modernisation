@@ -106,6 +106,39 @@ public final class ClientSettings {
         }
     }
 
+    /** Wind hazard screen effects (#74): blowing rain, snow, sand and dust in unprotected eyes. */
+    public enum WindVision {
+        FULL("Full"), REDUCED("Reduced"), OFF("Off");
+
+        public final String label;
+
+        WindVision(String label) {
+            this.label = label;
+        }
+    }
+
+    private static WindVision windVision = WindVision.FULL;
+    private static int windVisionStrength = 100;
+
+    public static WindVision windVision() {
+        return windVision;
+    }
+
+    public static void setWindVision(WindVision v) {
+        windVision = v;
+        save();
+    }
+
+    /** Strength of the wind hazard screen effects, percent (0..150). */
+    public static int windVisionStrength() {
+        return windVisionStrength;
+    }
+
+    public static void setWindVisionStrength(int v) {
+        windVisionStrength = clamp(v, 0, 150);
+        save();
+    }
+
     private static BodyMeter bodyMeter = BodyMeter.BAR;
     private static BodyEffects bodyEffects = BodyEffects.FULL;
     private static boolean bodyLabel = true;
@@ -559,6 +592,8 @@ public final class ClientSettings {
         bodyMeter = parse(BodyMeter.class, props.getProperty("body_meter"), BodyMeter.BAR);
         bodyEffects = parse(BodyEffects.class, props.getProperty("body_effects"), BodyEffects.FULL);
         bodyLabel = flag(props, "body_label");
+        windVision = parse(WindVision.class, props.getProperty("wind_vision"), WindVision.FULL);
+        windVisionStrength = number(props, "wind_vision_strength", 100, 0, 150);
         hudFeelsLike = flag(props, "hud_feels_like");
         windVolume = number(props, "wind_volume", 100, 0, 200);
         foliageVolume = number(props, "foliage_volume", 100, 0, 200);
@@ -629,6 +664,8 @@ public final class ClientSettings {
         props.setProperty("body_meter", bodyMeter.name().toLowerCase(Locale.ROOT));
         props.setProperty("body_effects", bodyEffects.name().toLowerCase(Locale.ROOT));
         props.setProperty("body_label", Boolean.toString(bodyLabel));
+        props.setProperty("wind_vision", windVision.name().toLowerCase(Locale.ROOT));
+        props.setProperty("wind_vision_strength", Integer.toString(windVisionStrength));
         props.setProperty("hud_feels_like", Boolean.toString(hudFeelsLike));
         props.setProperty("wind_volume", Integer.toString(windVolume));
         props.setProperty("foliage_volume", Integer.toString(foliageVolume));
@@ -664,7 +701,8 @@ public final class ClientSettings {
                         + "map_fill: none|temperature|precipitation; map_opacity 10-100 (percent); "
                         + "cloud_quality: low|medium|high|ultra; cloud_distance_km 0 (to the horizon) or 10-300; "
                         + "temperature_colour 0-100 (percent, 0 off); lightning_flash 0-100 (percent, 0 off); thunder_volume 0-200; "
-                        + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number; body_effects: full|reduced|off");
+                        + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number; body_effects: full|reduced|off; "
+                        + "wind_vision: full|reduced|off; wind_vision_strength 0-150 (percent)");
             }
         } catch (IOException e) {
             LOG.warn("Could not write {}", p, e);

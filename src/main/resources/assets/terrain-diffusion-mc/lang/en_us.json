@@ -404,5 +404,11 @@
   "terrain-diffusion-mc.settings.body_effects": "Body screen effects",
   "terrain-diffusion-mc.settings.body_effects.tooltip": "Frost, heat vignette, dark edges, camera sway and hand tremor when you are too cold or too hot. Reduced: fainter, steady, no camera motion. Off: none (the game effects stay). Vanilla's Distortion Effects slider also scales the camera motion.",
   "terrain-diffusion-mc.settings.body_label": "Body state label",
-  "terrain-diffusion-mc.settings.body_label.tooltip": "A small icon and a word next to the body meter (Shivering, Hypothermia, Heat exhaustion...)."
+  "terrain-diffusion-mc.settings.body_label.tooltip": "A small icon and a word next to the body meter (Shivering, Hypothermia, Heat exhaustion...).",
+  "terrain-diffusion-mc.settings.wind_vision": "Wind in the eyes",
+  "terrain-diffusion-mc.settings.wind_vision.tooltip": "Blowing rain, snow, sand and dust in strong wind make your eyes water and squint when your head is unprotected (worse facing into the wind; a helmet helps, goggles stop it). Reduced: fainter and steady, nothing moves. Off: none. Vanilla's Distortion Effects slider also scales the moving parts.",
+  "terrain-diffusion-mc.settings.wind_vision_strength": "Wind in the eyes strength",
+  "terrain-diffusion-mc.settings.wind_vision_strength.tooltip": "Scales the wind-in-the-eyes screen effects (0: none, 100%: as designed, up to 150%).",
+  "gamerule.terrain-diffusion-mc.wind_hazards": "Wind hazards",
+  "gamerule.terrain-diffusion-mc.wind_hazards.description": "Strong wind slows players walking into it and pushes players, boats and animals out under the sky (Terrain Diffusion worlds)"
 }

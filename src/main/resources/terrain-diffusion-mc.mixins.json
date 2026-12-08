@@ -4,6 +4,7 @@
   "package": "com.github.xandergos.terraindiffusionmc.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "AbstractBoatWindMixin",
     "BiomeMixin",
     "CocoaBlockFarmingMixin",
     "ConsumableBodyMixin",
@@ -11,7 +12,9 @@
     "EntityRiverCurrentMixin",
     "FireBlockWeatherMixin",
     "FoodDataBodyMixin",
+    "ItemEntityWindMixin",
     "LevelChunkIndoorMixin",
+    "LivingEntityWindMixin",
     "LevelWeatherMixin",
     "MinecraftServerMixin",
     "NoiseBasedChunkGeneratorMixin",

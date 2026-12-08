@@ -1,0 +1,12 @@
+{
+  "replace": false,
+  "values": [
+    "minecraft:coarse_dirt",
+    "minecraft:farmland",
+    "minecraft:dirt_path",
+    "minecraft:rooted_dirt",
+    "#minecraft:terracotta",
+    "minecraft:gravel",
+    "minecraft:suspicious_gravel"
+  ]
+}

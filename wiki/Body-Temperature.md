@@ -144,7 +144,7 @@ At the default time scale 6, from the body model's own test (minutes are real mi
 
 Put a copy of `terrain-diffusion-mc-body.json` (from the mod jar) in `config/` and change it: its entries override the jar's by key, and their fields merge over the jar's entry, so `{"materials": {"leather": {"wind": 0.8}}}` changes only leather's windproofness. Sections:
 
-- `materials`: keyed by the armour's equipment asset (`leather`, `iron`, or another mod's `somemod:wool`): `clo` (four numbers for head, chest, legs, feet, or one), `wind`, `perm`, `absorb`, `shed`, `conduct`, `solar`.
+- `materials`: keyed by the armour's equipment asset (`leather`, `iron`, or another mod's `somemod:wool`): `clo` (four numbers for head, chest, legs, feet, or one), `wind`, `perm`, `absorb`, `shed`, `conduct`, `solar`, and `eyes` (head pieces: how well they keep blowing rain, snow, sand and dust out of the eyes, 0..1; see [Wind Hazards](Wind-Hazards.md)).
 - `items`: an item id, a glob (`somemod:fur_*`) or an item tag (`#c:armors`), with the same fields, `material` to start from and `slot`.
 - `radiant`: a block id, glob or block tag: `temp_c`, `emissivity`, `area` (m², `area_flowing` for flowing fluid), `face` (`up` for a pool or a floor block), `when` (`lit`, `always`, `source`).
 - `food`: an item id, glob or item tag (`#c:foods/soup`): `kj` (heat brought into the body, negative cools; 0 removes an entry) and `seconds` (real seconds it takes, default 30).

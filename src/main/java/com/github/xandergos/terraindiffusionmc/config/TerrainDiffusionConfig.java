@@ -171,6 +171,42 @@ public final class TerrainDiffusionConfig {
         return readBoolean("body.sleep_block", true);
     }
 
+    /** {@code on/true/yes} as true, {@code off/false/no} as false, anything else the default. */
+    private static boolean readSwitch(String key, boolean def) {
+        String v = readString(key, def ? "on" : "off");
+        if (v == null) return def;
+        return switch (v.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "on", "true", "yes", "1" -> true;
+            case "off", "false", "no", "0" -> false;
+            default -> def;
+        };
+    }
+
+    /** Wind hazards (#74): strong wind slows players walking into it and pushes them (and the boats they steer). */
+    public static boolean windMovement() {
+        return readSwitch("wind_hazards.movement", true);
+    }
+
+    /** Scales every wind hazard movement (0..2; 1 as designed). */
+    public static double windMovementStrength() {
+        return clamp(readDouble("wind_hazards.movement_strength", 1.0), 0, 2);
+    }
+
+    /** Mobs (and unridden boats) drift in storms near players. */
+    public static boolean windMobs() {
+        return readSwitch("wind_hazards.mobs", true);
+    }
+
+    /** Dropped items blow about in gales (off by default). */
+    public static boolean windItems() {
+        return readSwitch("wind_hazards.items", false);
+    }
+
+    /** Crosswind drift while gliding with an elytra. */
+    public static boolean windElytra() {
+        return readSwitch("wind_hazards.elytra", true);
+    }
+
     private static double clamp(double v, double lo, double hi) {
         return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
     }

@@ -1191,9 +1191,15 @@ public final class WeatherService {
             if (!ServerPlayNetworking.canSend(p, WeatherPayload.TYPE)) continue;
             Local l = local(level, p.getX(), p.getEyeY(), p.getZ());
             WeatherModel.Sample s = l.weather();
+            float lu = l.wind().u(), lv = l.wind().v();
+            WindHazards.Test test = WindHazards.test(p);   // /td-weather hazard test: a forced felt wind
+            if (test != null) {
+                lu = test.u();
+                lv = test.v();
+            }
             ServerPlayNetworking.send(p, new WeatherPayload(s.rain(), s.thunder(), s.cloud(),
                     s.tempAnomaly() * MC_PER_DEGREE, s.windU(), s.windV(),
-                    l.wind().u(), l.wind().v(), l.wind().gustiness(), l.temperature(), l.humidity(), l.elevation()));
+                    lu, lv, l.wind().gustiness(), l.temperature(), l.humidity(), l.elevation()));
         }
     }
 

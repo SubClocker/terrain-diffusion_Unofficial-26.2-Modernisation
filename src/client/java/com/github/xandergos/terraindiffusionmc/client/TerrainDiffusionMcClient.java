@@ -81,10 +81,12 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level != null && !client.isPaused()) ClientWeather.tick(client.level.getOverworldClockTime());
             WindSoundHandler.tick(client);   // the wind heard where the player stands
+            if (!client.isPaused()) WindHazardClient.tick(client);   // wind hazards (#74): movement flag, eyes
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientWeather.reset();
             WindSoundHandler.reset();
+            WindHazardClient.reset();
         });
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
@@ -102,6 +104,10 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         // frost, heat and dark-edge overlays of body temperature (#70), with vanilla's camera overlays
         HudElementRegistry.attachElementAfter(VanillaHudElements.MISC_OVERLAYS,
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "body_fx"), new BodyFxHud());
+        // wind in the eyes (#74), right after the body overlays
+        WindHazardClient.init();
+        HudElementRegistry.attachElementAfter(Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "body_fx"),
+                Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "wind_fx"), new WindFxHud());
         HudElementRegistry.attachElementAfter(VanillaHudElements.HOTBAR,
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "calendar"), new CalendarHud());
         KeyMapping.Category category = KeyMapping.Category.register(

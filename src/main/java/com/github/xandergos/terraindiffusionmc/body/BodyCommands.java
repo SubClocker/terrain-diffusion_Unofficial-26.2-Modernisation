@@ -82,6 +82,8 @@ public final class BodyCommands {
         }
         List<String> lines = lines(rt);
         lines.addAll(1, effectLines(p, rt));
+        String wind = com.github.xandergos.terraindiffusionmc.weather.WindHazardCommands.bodyLine(p);
+        if (wind != null) lines.add(wind);
         for (String line : lines) src.sendSuccess(() -> Component.literal(line), false);
         return 1;
     }

@@ -5,6 +5,8 @@
     "materials: keyed by the armour's equipment asset (minecraft:leather or just leather). clo is per slot [head, chest, legs, feet] or one number.",
     "  clo: insulation added (clo); wind: windproofness 0..1; perm: moisture permeability i_m 0..0.5; absorb: water uptake 0..1;",
     "  shed: rain shedding; conduct: metal conduction in the cold 0..1; solar: sun absorption 0..1.",
+    "  eyes: (head pieces) how well it keeps blowing rain, snow, sand and dust out of the eyes, 0..1 (wind hazards). Items named",
+    "  goggles/visor count 1, mask 0.8, an unknown hood or hat 0.35; the item tag #terrain-diffusion-mc:wind_goggles counts 1.",
     "items: exact item id, glob (somemod:fur_*) or item tag (#c:armors); fields as materials plus 'material' to start from and 'slot' (head/chest/legs/feet).",
     "  Unknown worn items: their equipment asset in materials, then name words (leather, fur, wool, iron, chain, gold, diamond, netherite, copper...), then 'generic'.",
     "radiant: block id, glob or block tag: temp_c (flame or surface), emissivity, area m2 (area_flowing for flowing fluid), face up|all, when lit|always|source.",
@@ -13,21 +15,21 @@
     "  150 kJ warms the core about 0.57 K. Real soup is ~40 kJ; these are ~3x for play. kj 0 removes an entry."
   ],
   "materials": {
-    "leather":        {"clo": [0.10, 0.45, 0.30, 0.10], "wind": 0.6,  "perm": 0.20, "absorb": 0.7, "shed": 0.25, "conduct": 0.0, "solar": 0.75},
-    "chainmail":      {"clo": [0.02, 0.10, 0.06, 0.02], "wind": 0.05, "perm": 0.36, "absorb": 0.3, "shed": 0.05, "conduct": 0.5, "solar": 0.6},
-    "copper":         {"clo": [0.03, 0.10, 0.07, 0.03], "wind": 0.4,  "perm": 0.15, "absorb": 0.3, "shed": 0.25, "conduct": 0.6, "solar": 0.55},
-    "iron":           {"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.5,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.6, "solar": 0.6},
-    "gold":           {"clo": [0.03, 0.10, 0.07, 0.03], "wind": 0.5,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.7, "solar": 0.35},
-    "diamond":        {"clo": [0.05, 0.15, 0.10, 0.05], "wind": 0.6,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.3, "solar": 0.5},
-    "netherite":      {"clo": [0.06, 0.18, 0.12, 0.06], "wind": 0.7,  "perm": 0.12, "absorb": 0.3, "shed": 0.35, "conduct": 0.4, "solar": 0.9},
-    "turtle_scute":   {"clo": [0.04, 0.04, 0.04, 0.04], "wind": 0.5,  "perm": 0.15, "absorb": 0.1, "shed": 0.3,  "conduct": 0.1, "solar": 0.6},
-    "armadillo_scute":{"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.5,  "perm": 0.15, "absorb": 0.1, "shed": 0.3,  "conduct": 0.1, "solar": 0.6},
+    "leather":        {"clo": [0.10, 0.45, 0.30, 0.10], "wind": 0.6,  "perm": 0.20, "absorb": 0.7, "shed": 0.25, "conduct": 0.0, "solar": 0.75, "eyes": 0.30},
+    "chainmail":      {"clo": [0.02, 0.10, 0.06, 0.02], "wind": 0.05, "perm": 0.36, "absorb": 0.3, "shed": 0.05, "conduct": 0.5, "solar": 0.6, "eyes": 0.20},
+    "copper":         {"clo": [0.03, 0.10, 0.07, 0.03], "wind": 0.4,  "perm": 0.15, "absorb": 0.3, "shed": 0.25, "conduct": 0.6, "solar": 0.55, "eyes": 0.50},
+    "iron":           {"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.5,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.6, "solar": 0.6, "eyes": 0.50},
+    "gold":           {"clo": [0.03, 0.10, 0.07, 0.03], "wind": 0.5,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.7, "solar": 0.35, "eyes": 0.50},
+    "diamond":        {"clo": [0.05, 0.15, 0.10, 0.05], "wind": 0.6,  "perm": 0.12, "absorb": 0.3, "shed": 0.3,  "conduct": 0.3, "solar": 0.5, "eyes": 0.50},
+    "netherite":      {"clo": [0.06, 0.18, 0.12, 0.06], "wind": 0.7,  "perm": 0.12, "absorb": 0.3, "shed": 0.35, "conduct": 0.4, "solar": 0.9, "eyes": 0.50},
+    "turtle_scute":   {"clo": [0.04, 0.04, 0.04, 0.04], "wind": 0.5,  "perm": 0.15, "absorb": 0.1, "shed": 0.3,  "conduct": 0.1, "solar": 0.6, "eyes": 0.60},
+    "armadillo_scute":{"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.5,  "perm": 0.15, "absorb": 0.1, "shed": 0.3,  "conduct": 0.1, "solar": 0.6, "eyes": 0.50},
     "elytra":         {"clo": [0.05, 0.05, 0.05, 0.05], "wind": 0.3,  "perm": 0.30, "absorb": 0.2, "shed": 0.2,  "conduct": 0.0, "solar": 0.7},
-    "generic":        {"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.4,  "perm": 0.20, "absorb": 0.5, "shed": 0.2,  "conduct": 0.3, "solar": 0.6}
+    "generic":        {"clo": [0.04, 0.12, 0.08, 0.04], "wind": 0.4,  "perm": 0.20, "absorb": 0.5, "shed": 0.2,  "conduct": 0.3, "solar": 0.6, "eyes": 0.40}
   },
   "items": {
-    "minecraft:carved_pumpkin": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0},
-    "#minecraft:skulls": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0}
+    "minecraft:carved_pumpkin": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0, "eyes": 0.85},
+    "#minecraft:skulls": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0, "eyes": 0.8}
   },
   "radiant": {
     "minecraft:lava": {"temp_c": 800, "emissivity": 0.9, "area": 1.0, "area_flowing": 0.5, "face": "up"},

@@ -76,7 +76,11 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                                 m -> m.label, ClientSettings::setBodyMeter),
                         choice("body_effects", ClientSettings.BodyEffects.values(), ClientSettings.bodyEffects(),
                                 m -> m.label, ClientSettings::setBodyEffects),
-                        toggle("body_label", ClientSettings.bodyLabel(), ClientSettings::setBodyLabel));
+                        toggle("body_label", ClientSettings.bodyLabel(), ClientSettings::setBodyLabel),
+                        choice("wind_vision", ClientSettings.WindVision.values(), ClientSettings.windVision(),
+                                m -> m.label, ClientSettings::setWindVision),
+                        percent("wind_vision_strength", 0, 150, 10, ClientSettings.windVisionStrength(),
+                                ClientSettings::setWindVisionStrength));
             }
             case CALENDAR -> {
                 this.list.addBig(toggle("calendar", ClientSettings.calendar(), ClientSettings::setCalendar));

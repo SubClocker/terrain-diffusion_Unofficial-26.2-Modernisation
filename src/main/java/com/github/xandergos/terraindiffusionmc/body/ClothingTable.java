@@ -58,12 +58,12 @@ public final class ClothingTable {
         String slot, material;
         float[] clo;
         float wind = Float.NaN, perm = Float.NaN, absorb = Float.NaN, shed = Float.NaN, conduct = Float.NaN,
-                solar = Float.NaN;
+                solar = Float.NaN, eyes = Float.NaN;
     }
 
     /** A resolved armour item: its fields and where they came from. */
     private record Resolved(Clothing.Slot slot, float[] clo, float wind, float perm, float absorb, float shed,
-                            float conduct, float solar, String source, boolean leather) {
+                            float conduct, float solar, String source, boolean leather, float eyes) {
     }
 
     /** Radiant heat per block state (null entries: none). */
@@ -213,7 +213,66 @@ public final class ClothingTable {
                 pick(item, mat, x -> x.wind, 0.4f), pick(item, mat, x -> x.perm, 0.2f),
                 pick(item, mat, x -> x.absorb, 0.5f), pick(item, mat, x -> x.shed, 0.2f),
                 pick(item, mat, x -> x.conduct, 0.3f), pick(item, mat, x -> x.solar, 0.6f), source,
-                shortMat.equals("leather"));
+                shortMat.equals("leather"), eyes(stack, item, mat, path, matName.equals("generic")));
+    }
+
+    /** Item tag of eyewear that keeps blowing rain, snow, sand and dust out of the eyes completely (wind hazards). */
+    public static final TagKey<Item> WIND_GOGGLES = TagKey.create(Registries.ITEM,
+            Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "wind_goggles"));
+
+    /**
+     * How well a head piece shields the eyes from blowing rain, snow, sand and dust (0..1): the goggles tag, then the
+     * item's own {@code eyes}, then words of its name (goggles and visors 1, masks 0.8), then its material's, and for
+     * unknown head pieces a hood or hat 0.35, anything else the generic material's (0.4).
+     */
+    private static float eyes(ItemStack stack, Spec item, Spec mat, String path, boolean generic) {
+        if (stack.is(WIND_GOGGLES)) return 1f;
+        if (item != null && !Float.isNaN(item.eyes)) return item.eyes;
+        String p = path.toLowerCase(Locale.ROOT);
+        if (p.contains("goggle") || p.contains("visor")) return 1f;
+        if (p.contains("mask") || p.contains("respirator")) return 0.8f;
+        if (!generic && mat != null && !Float.isNaN(mat.eyes)) return mat.eyes;
+        if (p.matches(".*(hood|hat|cap|helm|bandana|scarf).*") && generic) return 0.35f;
+        if (mat != null && !Float.isNaN(mat.eyes)) return mat.eyes;
+        return 0.4f;
+    }
+
+    /**
+     * The eye protection of what is worn on the head (wind hazards, 0 bare .. 1 goggles). Before the table is built
+     * (a client without the server's value) a rough guess: carved pumpkin 0.85, heads 0.8, any head armour 0.5.
+     */
+    public static float eyeGuard(ItemStack head) {
+        if (head == null || head.isEmpty()) return 0f;
+        Tables t = tables;
+        if (t == null) return fallbackEyes(head);
+        Equippable eq = head.get(DataComponents.EQUIPPABLE);
+        CacheKey ck = new CacheKey(head.getItem(), eq != null ? eq.assetId().orElse(null) : null);
+        Resolved r;
+        synchronized (t.cache) {
+            r = t.cache.get(ck);
+            if (r == null) {
+                r = resolve(t, head);
+                t.cache.put(ck, r);
+            }
+        }
+        return Math.max(0f, Math.min(1f, r.eyes()));
+    }
+
+    /** {@link #eyeGuard} without the table (a client on a server that does not send it). */
+    public static float fallbackEyes(ItemStack head) {
+        if (head == null || head.isEmpty()) return 0f;
+        if (head.is(WIND_GOGGLES)) return 1f;
+        String p = BuiltInRegistries.ITEM.getKey(head.getItem()).getPath();
+        if (p.contains("goggle") || p.contains("visor")) return 1f;
+        if (p.contains("mask") || p.contains("respirator")) return 0.8f;
+        if (p.equals("carved_pumpkin")) return 0.85f;
+        if (p.endsWith("_head") || p.endsWith("_skull")) return 0.8f;
+        if (p.equals("turtle_helmet")) return 0.6f;
+        if (p.startsWith("leather")) return 0.3f;
+        if (p.startsWith("chainmail")) return 0.2f;
+        Equippable eq = head.get(DataComponents.EQUIPPABLE);
+        if (eq != null && eq.slot() == net.minecraft.world.entity.EquipmentSlot.HEAD) return 0.5f;
+        return 0.4f;
     }
 
     private interface Field {
@@ -363,6 +422,7 @@ public final class ClothingTable {
         s.shed = f(o, "shed");
         s.conduct = f(o, "conduct");
         s.solar = f(o, "solar");
+        s.eyes = f(o, "eyes");
         return s;
     }
 

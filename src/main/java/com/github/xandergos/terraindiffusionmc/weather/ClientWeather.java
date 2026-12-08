@@ -762,6 +762,12 @@ public final class ClientWeather {
     private static long reports;
 
     /** weather2 while it is fresh, else null. */
+    /** One weather2 value ({@link Column} index), NaN before the first, while stale, or from a server without it. */
+    public static float w2(int index) {
+        WeatherPayload2 w = fresh2();
+        return w != null && index >= 0 && index < w.v().length ? w.v()[index] : Float.NaN;
+    }
+
     private static WeatherPayload2 fresh2() {
         WeatherPayload2 w = latest2;
         return w != null && since2 < STALE_TICKS ? w : null;

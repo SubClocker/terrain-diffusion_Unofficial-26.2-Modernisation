@@ -362,6 +362,24 @@ Players have a **body temperature**; see the [Body Temperature](wiki/Body-Temper
 - Saved per player (kept across relogs, reset by death); off with the gamerule `terrain-diffusion-mc:body_temperature`
   or `body.enabled=false`; creative and spectator are immune. Terrain Diffusion worlds only.
 
+### Wind hazards *(fork)*
+Strong wind is felt; see the [Wind Hazards](wiki/Wind-Hazards.md) wiki page for every number. Everything follows the
+**felt** wind at you (after terrain shelter, walls, roofs and indoor draughts), so shelter and rooms are safe.
+- **Movement**: walking or sprinting into a gale is about 21 % slower (65 % at Beaufort 12), with it behind a little
+  faster; from Beaufort 8 a standing player creeps downwind and jumps drift (much more in the air than on the ground),
+  boats you steer drift, elytra flights drift sideways a little. Sneaking braces you and never lets the wind push you off
+  a ledge. Mobs out under the sky near players drift in storms (chickens and rabbits more, golems hardly). Your own
+  movement is predicted by your client from the server's values, so nothing rubber-bands.
+- **Eyes**: with blowing rain, snow, sand or dust in strong wind and nothing on your head, the screen hazes, waters at
+  the edge, squints and fills with streaks or grit; worse facing into the wind, much less with your back to it. Blowing
+  snow off a snow cover and sandstorms over dry sand count without any precipitation. Helmets help (iron about half),
+  a carved pumpkin or a mob head a lot, goggles or visors (by name, or the item tag `#terrain-diffusion-mc:wind_goggles`)
+  completely. GUI layers, so they work with and without shaders.
+- **Settings**: `wind_hazards.movement`, `wind_hazards.movement_strength`, `wind_hazards.mobs`, `wind_hazards.items`
+  (off by default) and `wind_hazards.elytra` in the config; the gamerule `terrain-diffusion-mc:wind_hazards`; the client
+  settings **Wind in the eyes** (full/reduced/off) and its strength on the Weather Display page. `/td-weather hazard`
+  reports it all; `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a wind for testing.
+
 ### Weather display, calendar and wind sounds *(fork, client)*
 - **Weather display** (left of the hotbar by default): thermometer and temperature, humidity, a wind arrow with
   the open-air wind's direction and mean speed, and the expected peak gust; under a roof or between walls it reads
@@ -485,6 +503,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-date` *(fork)* | Shows today's date. `/td-date month <january..december>` makes today the 1st of that month, `/td-date set <day> <month>` makes today that date (same year; operators only). Only the calendar moves: the time of day and the vanilla clock (and so local difficulty) stay as they are. Saved with the world |
 | `/td-farming` *(fork)* | Shows the world's farming mode and, for the farmland or crop you look at, its soil, the crop's verdict, its growth rate against vanilla and why (temperature, water, greenhouse). `/td-farming off\|gentle\|realistic` changes the mode (operators only); saved with the world |
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
+| `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
@@ -535,7 +554,7 @@ weather.regional=true
 `inference.offload_models` is `false` by default in this fork; set it to `true` only if you are short of VRAM.
 `weather.regional` was added by this fork, as were `indoor.enabled` (rooms have their own temperature; `false`
 turns it off), `indoor.max_room_blocks` (largest room in air blocks, default 2048) and `indoor.entities` (players and
-animals warm rooms).
+animals warm rooms), and the `body.*` and `wind_hazards.*` keys (see the Body Temperature and Wind Hazards wiki pages).
 
 If a GPU session fails during play, the mod falls back to the CPU for that model instead of crashing.
 
