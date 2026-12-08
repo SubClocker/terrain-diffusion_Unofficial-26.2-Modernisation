@@ -86,8 +86,11 @@ public final class SlantMath {
      */
     public static boolean reaches(Heights hs, double px, double py, double pz, double sx, double sz, double reach) {
         if (sx == 0.0 && sz == 0.0) return true;
-        double dy = step(sx, sz);
+        // Measure from the top of the splash's own column (as vanilla rain does): carpets, slabs, snow layers and
+        // fluids put the splash below that column's heightmap top, and its own cell must never block it.
         int pcx = fl(px), pcz = fl(pz);
+        py = Math.max(py, hs.at(pcx, pcz));
+        double dy = step(sx, sz);
         for (double d = dy; d <= reach; d += dy) {
             int ncx = fl(px - sx * d), ncz = fl(pz - sz * d);
             int h = hs.at(ncx, ncz);
