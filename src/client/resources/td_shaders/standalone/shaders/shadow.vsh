@@ -6,7 +6,6 @@
 uniform mat4 shadowModelView;
 uniform mat4 shadowModelViewInverse;
 uniform mat4 shadowProjection;
-uniform vec3 cameraPosition;
 
 in vec4 mc_Entity;
 in vec2 mc_midTexCoord;
@@ -23,7 +22,7 @@ void main() {
     vec4 viewPos = gl_ModelViewMatrix * gl_Vertex;
     vec3 playerPos = (shadowModelViewInverse * viewPos).xyz;
     bool top = gl_MultiTexCoord0.y < mc_midTexCoord.y;
-    playerPos += pack_sway(playerPos + cameraPosition, mc_Entity.x, top, pack_skylight(lmcoord));
+    playerPos += pack_sway(playerPos, mc_Entity.x, top, pack_skylight(lmcoord));
 
     vec4 clip = shadowProjection * shadowModelView * vec4(playerPos, 1.0);
     gl_Position = vec4(pack_distort(clip.xyz), clip.w);

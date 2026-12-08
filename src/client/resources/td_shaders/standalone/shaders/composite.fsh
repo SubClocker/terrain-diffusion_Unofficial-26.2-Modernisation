@@ -24,7 +24,6 @@ const vec4 colortex2ClearColor = vec4(1.0, 1.0, 1.0, 1.0);
 */
 
 uniform mat4 gbufferModelViewInverse;
-uniform vec3 cameraPosition;
 uniform vec3 sunPosition;
 uniform vec3 shadowLightPosition;
 uniform vec3 skyColor;
@@ -47,7 +46,7 @@ void main() {
     vec3 viewPos;
     float terrain = td_scene_distance(texcoord, viewPos);
     vec3 dir = normalize(mat3(gbufferModelViewInverse) * viewPos);
-    vec3 origin = cameraPosition + gbufferModelViewInverse[3].xyz;
+    vec3 origin = td_world_pos(gbufferModelViewInverse[3].xyz);   // the true world position (Iris shifts cameraPosition far out)
 
     // light: the sun by day (coloured by the air it crossed, td_sun_tint), the moon by night;
     // the sky's own colour, and the haze far clouds fade into

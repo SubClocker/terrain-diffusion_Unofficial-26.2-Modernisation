@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "9";
+    static final String VERSION = "10";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -367,7 +367,10 @@ public final class ShaderPackInstaller {
                 "    const float wind_angle = 30.0 * degree;\n",
                 "    " + tag
                         + "    if (uWeatherActive > 0.5) {\n"
-                        + "        return td_wind_displacement(world_pos, wind_strength / (0.25 + 0.66 * rainStrength), is_tall_plant_top_vertex);\n"
+                        // Photon's world_pos is Iris' shifted cameraPosition + scene position: the sway takes the true
+                        // position, wrapped to its repeat in integer maths (precise far from the origin)
+                        + "        return td_wind_displacement(td_world_unshift_wrapped(world_pos, cameraPosition, TD_WIND_REPEAT),\n"
+                        + "            wind_strength / (0.25 + 0.66 * rainStrength), is_tall_plant_top_vertex);\n"
                         + "    }\n\n"
                         + "    const float wind_angle = 30.0 * degree;\n"))));
         // Rain and snow slant with the wind (#67): the mod already shears the vanilla weather geometry on the CPU
@@ -475,6 +478,7 @@ public final class ShaderPackInstaller {
                     // a guard over every shader source (as patched so far)
                     for (Map.Entry<String, byte[]> f : files.entrySet()) {
                         String fn = f.getKey();
+                        if (fn.startsWith("shaders/include/td/")) continue;   // the mod's own includes
                         if (!fn.startsWith("shaders/") || !(fn.endsWith(".glsl") || fn.endsWith(".fsh") || fn.endsWith(".vsh")
                                 || fn.endsWith(".gsh") || fn.endsWith(".csh") || fn.endsWith(".tcs") || fn.endsWith(".tes"))) continue;
                         String t = changed.containsKey(fn) ? changed.get(fn) : text(f.getValue());

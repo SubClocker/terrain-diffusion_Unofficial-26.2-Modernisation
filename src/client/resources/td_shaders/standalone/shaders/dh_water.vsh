@@ -4,7 +4,6 @@
 
 uniform mat4 gbufferModelViewInverse;
 uniform mat4 dhProjection;
-uniform vec3 cameraPosition;
 uniform vec3 shadowLightPosition;
 
 out vec4 glcolor;
@@ -22,7 +21,7 @@ void main() {
     gl_Position = dhProjection * viewPos;
 
     vec3 playerPos = (gbufferModelViewInverse * viewPos).xyz;
-    vec3 worldPos = playerPos + cameraPosition;
+    vec3 worldPos = td_world_pos(playerPos);   // the true world position (Iris shifts cameraPosition far out)
     vec3 normal = normalize(mat3(gbufferModelViewInverse) * (gl_NormalMatrix * gl_Normal));
     vec3 lightDir = normalize(mat3(gbufferModelViewInverse) * shadowLightPosition);
     sunFacing = clamp(dot(normal, lightDir) * 1.5, 0.0, 1.0);
