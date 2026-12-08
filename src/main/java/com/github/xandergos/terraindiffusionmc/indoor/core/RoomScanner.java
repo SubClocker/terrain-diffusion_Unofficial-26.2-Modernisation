@@ -15,14 +15,16 @@ import java.util.HashMap;
  *       the face is inside: its first block adds half its heat capacity and its heat, no conduction;</li>
  *   <li>a block with room air on both sides along some other axis (a stair or slab in the middle of a row, a furnace
  *       on the floor) is the room's furniture: it also adds half its heat capacity and its heat, and the face looks
- *       through it (two blocks at most) to the wall, floor or ceiling behind, with its resistance in series;</li>
- *   <li>a face whose second block is natural ground below the outdoor surface, or its third behind a second built one,
- *       couples to the ground at that depth;</li>
+ *       through it (three blocks at most) to the wall, floor or ceiling behind, with its resistance in series; a run
+ *       of furniture with no shell within reach (a free-standing row, a tall stack) is inside like the first case;</li>
  *   <li>a face with enclosed air (passable, not this room's, not under the open sky) behind at most four blocks is a
  *       partition: conduction between two inside air films through every one of those blocks, plus their leaks, to
- *       that air (another room, the storey above or below). Furniture on either side is a layer like any other, so the
- *       face is the same seen from either side. Grouped by touching far cells ({@link RoomShell#partCells}), each group
- *       also keeps what it does when that air turns out to be outdoors (an outside face as below);</li>
+ *       that air (another room, the storey above or below, a cave). Furniture on either side and natural ground are
+ *       layers like any other, so the face is the same seen from either side. Grouped by touching far cells
+ *       ({@link RoomShell#partCells}), each group also keeps what it does when that air turns out to be outdoors (an
+ *       outside face as below);</li>
+ *   <li>otherwise a face whose second block is natural ground below the outdoor surface, or its third behind a second
+ *       built one, couples to the ground at that depth;</li>
  *   <li>any other face conducts to the outdoor air through the furniture in front, its block and, when that is solid
  *       too, the block behind it (two layers at most), plus the leakage of doors and gaps; sunlit glass with nothing in
  *       front lets the sun in.</li>
@@ -56,8 +58,8 @@ public final class RoomScanner {
 
     /** Most blocks between a room and the air beyond that still make a partition. */
     private static final int MAX_LAYERS = 4;
-    /** Most blocks of the room's own furniture a face looks through to the shell behind. */
-    private static final int MAX_SKIP = 2;
+    /** Most blocks of the room's own furniture a face looks through to the shell behind (the ray holds one more). */
+    private static final int MAX_SKIP = MAX_LAYERS - 1;
     /** Margin of the work buffer around the largest room: a ray reads MAX_LAYERS + 1 cells beyond it. */
     private static final int M = MAX_LAYERS + 2;
     /** The work buffer: the room may reach twice the half size from the start in any direction. */
@@ -71,8 +73,9 @@ public final class RoomScanner {
     /** Cache of {@link #inside}: computed this scan, and its value. */
     private final int[] insMark = new int[NX * NY * NZ];
     private final int[] insVal = new int[NX * NY * NZ];
-    /** Blocks whose heat capacity and heat this scan has counted. */
+    /** Blocks this scan has counted ({@link #count}), and how: their heat capacity's weight, whether their heat. */
     private final int[] counted = new int[NX * NY * NZ];
+    private final int[] countedHow = new int[NX * NY * NZ];
     /** The states along a face's ray ({@link #ray}): 1 is the block next to the room's air. */
     private final int[] lay = new int[MAX_LAYERS + 2];
     private final int[] stateStamp = new int[NX * NY * NZ];
@@ -237,33 +240,46 @@ public final class RoomScanner {
                 int fx = x + (nl + 1) * DX[d], fy = y + (nl + 1) * DY[d], fz = z + (nl + 1) * DZ[d];
                 int x1 = x + DX[d], y1 = y + DY[d], z1 = z + DZ[d];
                 boolean in1 = insideAt(x1, y1, z1);
-                count(x1, y1, z1, s1, in1 ? 500.0 : 1000.0);
-                boolean own = found && visit[idx(fx, fy, fz)] == gen;
-                // a block inside the room (furniture, a pillar), or a stack with this room's air behind it: stores
-                // heat, gives heat; only what stands behind it conducts
-                if (in1 || own) interior++;
-                if (own) continue;
+                count(x1, y1, z1, s1, in1 ? HALF : FULL_MASS, true);
+                // a block or a stack with this room's own air behind it (a furnace, a pillar, a thin partition in the
+                // room): stores heat, gives heat, does not conduct
+                if (found && visit[idx(fx, fy, fz)] == gen) {
+                    interior++;
+                    continue;
+                }
                 // this room's furniture standing against the shell (a stair or slab in the middle of a row, a
                 // furnace on the floor) is a layer in series; the face is the wall, floor or ceiling behind it
                 int sk = 0;
                 double rIn = 0;
                 while (sk < MAX_SKIP && sk + 1 < nl
-                        && (sk == 0 ? in1 : insideAt(x + (sk + 1) * DX[d], y + (sk + 1) * DY[d], z + (sk + 1) * DZ[d]))) {
+                        && insideAt(x + (sk + 1) * DX[d], y + (sk + 1) * DY[d], z + (sk + 1) * DZ[d])) {
                     sk++;
                     rIn += p.r[lay[sk]];
-                    if (sk > 1) count(x + sk * DX[d], y + sk * DY[d], z + sk * DZ[d], lay[sk], 500.0);
+                    if (sk > 1) count(x + sk * DX[d], y + sk * DY[d], z + sk * DZ[d], lay[sk], HALF, true);
+                }
+                int t1x = x + (sk + 1) * DX[d], t1y = y + (sk + 1) * DY[d], t1z = z + (sk + 1) * DZ[d];
+                // furniture with no shell behind it within reach (a free-standing row of slabs or furnaces, a tall
+                // stack): inside the room, as a shorter run with the room's air behind it
+                if (in1 && !found && insideAt(t1x, t1y, t1z)) {
+                    if (sk > 0) count(t1x, t1y, t1z, lay[sk + 1], HALF, true);
+                    interior++;
+                    continue;
                 }
                 int t1 = lay[sk + 1], t2 = lay[sk + 2];
-                if (sk > 0) count(x + (sk + 1) * DX[d], y + (sk + 1) * DY[d], z + (sk + 1) * DZ[d], t1, 1000.0);
+                int t2x = t1x + DX[d], t2y = t1y + DY[d], t2z = t1z + DZ[d];
+                if (sk > 0) count(t1x, t1y, t1z, t1, insideAt(t1x, t1y, t1z) ? HALF : FULL_MASS, true);
                 if (d == DOWN) floor++;
                 float over = d == DOWN ? p.overlayR[sa] : 0f;
                 boolean solid2 = p.has(t2, ThermalProps.FULL) && !pass(t2);
+                // a partition: enclosed air (not this room's, not under the open sky) behind at most MAX_LAYERS
+                // blocks. It comes before the ground, so ground between two rooms is the same partition from both sides
+                boolean part = found && partition(fx, fy, fz);
                 // natural ground below the outdoor surface behind the first layer, or behind a second, built one (a
                 // floor laid on the ground under a furnace, a two-thick built wall dug into a hill)
                 int gi = 0;
-                if (solid2 && p.has(t2, ThermalProps.GROUND) && y + (sk + 2) * DY[d] <= ysurf) {
+                if (!part && solid2 && p.has(t2, ThermalProps.GROUND) && y + (sk + 2) * DY[d] <= ysurf) {
                     gi = sk + 2;
-                } else if (solid2 && sk + 3 <= nl && p.has(lay[sk + 3], ThermalProps.FULL)
+                } else if (!part && solid2 && sk + 3 <= nl && p.has(lay[sk + 3], ThermalProps.FULL)
                         && p.has(lay[sk + 3], ThermalProps.GROUND) && y + (sk + 3) * DY[d] <= ysurf) {
                     gi = sk + 3;
                 }
@@ -274,7 +290,7 @@ public final class RoomScanner {
                     gBins[bin(depth)] += 1.0 / rg;
                     // the ground behind a built floor or wall stores heat with it; behind natural ground it is the
                     // ground node itself (already in G)
-                    if (gi > sk + 2 || !p.has(t1, ThermalProps.GROUND)) c += 500.0 * p.mass[t2];
+                    if (gi > sk + 2 || !p.has(t1, ThermalProps.GROUND)) count(t2x, t2y, t2z, t2, HALF, false);
                     groundFaces++;
                     continue;
                 }
@@ -284,10 +300,9 @@ public final class RoomScanner {
                 // to the outdoor air: the furniture in front, the first layer and a full second one
                 double r = R_SURF + rIn + p.r[t1] + over + (solid2 ? p.r[t2] : 0f);
                 float v = p.has(t1, ThermalProps.OPENING) && pass(t2) ? (d == UP ? 1f : side ? 0.5f : 0f) : 0f;
-                // a partition: enclosed air (not this room's, not under the open sky) behind at most MAX_LAYERS
-                // blocks. Every block between the two airs is a layer, whichever room it stands in, so the face is the
-                // same seen from either side
-                if (found && partition(fx, fy, fz)) {
+                // a partition: every block between the two airs is a layer, whichever room it stands in, so the face
+                // is the same seen from either side
+                if (part) {
                     int sf = state(fx, fy, fz);
                     double rp = 2 * R_SURF_IN + over + (d == UP ? p.overlayR[sf] : 0f);
                     double lmin = Double.MAX_VALUE;
@@ -298,7 +313,8 @@ public final class RoomScanner {
                     double lp = nl == 1 ? lmin : 0.25 * lmin;
                     // and what it does when the air there turns out to be outdoors (under eaves, a porch, in a niche)
                     addPart(RoomShell.pack(fx, fy, fz), 1.0 / rp + lp, 1.0 / r, faceLeak, v);
-                    if (solid2) c += 500.0 * p.mass[t2];
+                    // a second layer stores heat with this room, unless it is the other room's furniture
+                    if (solid2 && !(sk + 2 == nl && farFurniture(t2x, t2y, t2z, d))) count(t2x, t2y, t2z, t2, HALF, false);
                     if (p.has(t1, ThermalProps.GLASS) && d != DOWN) glass++;   // in shade: no sun
                     continue;
                 }
@@ -306,7 +322,7 @@ public final class RoomScanner {
                 leak += faceLeak;
                 // an opening vents warm air (more through the roof)
                 vents += v;
-                if (solid2) c += 500.0 * p.mass[t2];
+                if (solid2) count(t2x, t2y, t2z, t2, HALF, false);
                 airFaces++;
                 if (p.has(t1, ThermalProps.GLASS) && d != DOWN) {
                     glass++;
@@ -361,13 +377,51 @@ public final class RoomScanner {
         return MAX_LAYERS + 1;
     }
 
-    /** Counts a block's heat capacity (J/K per kJ/K of its mass) and heat once per scan. */
-    private void count(int x, int y, int z, int s, double perMass) {
+    /** Weights of a block's heat capacity ({@link #count}): half (furniture, a second layer), whole (a shell block). */
+    private static final int HALF = 1, FULL_MASS = 2;
+
+    /**
+     * Counts a block's heat capacity (500 J/K per kJ/K of its mass for each step of weight) and, when asked, its heat,
+     * once per scan each: a block reached by several faces in several roles keeps its largest weight, so the sum does
+     * not depend on the order the faces are met in (on the cell the scan started from).
+     */
+    private void count(int x, int y, int z, int s, int weight, boolean heat) {
         int i = idx(x, y, z);
-        if (counted[i] == gen) return;
-        counted[i] = gen;
-        cAcc += perMass * p.mass[s];
-        qAcc += p.heat[s];
+        if (counted[i] != gen) {
+            counted[i] = gen;
+            countedHow[i] = 0;
+        }
+        int how = countedHow[i], w = how & 3;
+        if (weight > w) {
+            cAcc += 500.0 * (weight - w) * p.mass[s];
+            how = how & ~3 | weight;
+        }
+        if (heat && (how & 4) == 0) {
+            qAcc += p.heat[s];
+            how |= 4;
+        }
+        countedHow[i] = how;
+    }
+
+    /**
+     * Whether a block next to a partition's far air is furniture of the room there: passable air that is not this
+     * room's on both sides of it along an axis across the face.
+     */
+    private boolean farFurniture(int x, int y, int z, int d) {
+        int along = d >> 1;   // DX order: 0,1 y; 2,3 z; 4,5 x
+        for (int a = 0; a < 3; a++) {
+            if (a == (along == 0 ? 1 : along == 1 ? 2 : 0)) continue;
+            int ex = a == 0 ? 1 : 0, ey = a == 1 ? 1 : 0, ez = a == 2 ? 1 : 0;
+            if (farAir(x - ex, y - ey, z - ez) || farAir(x - 2 * ex, y - 2 * ey, z - 2 * ez)) {
+                if (farAir(x + ex, y + ey, z + ez) || farAir(x + 2 * ex, y + 2 * ey, z + 2 * ez)) return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean farAir(int x, int y, int z) {
+        int s = state(x, y, z);
+        return s >= 0 && pass(s) && visit[idx(x, y, z)] != gen;
     }
 
     /** {@link #inside}, cached for this scan. */
