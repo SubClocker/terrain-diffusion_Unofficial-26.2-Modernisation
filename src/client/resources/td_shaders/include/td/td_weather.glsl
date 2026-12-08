@@ -90,6 +90,8 @@ uniform vec4 uCloudQuality;               // x view steps, y light steps, z fine
 uniform vec4 uCloudOptions;               // x shadows on the ground 0/1, y reach (blocks), z noise ready 0/1, w replace the pack's clouds 0/1
 uniform vec4 uTempGrade;                  // x air degC over the player (smoothed ~25 s), y grade strength 0..1 (0 off, indoors,
                                           // underwater), z heat shimmer 0..1 (hot, dry, clear, outdoors), w seconds (wraps every 20 pi s)
+uniform vec4 uPrecipSlant;                // x,y rain slant (horizontal blocks per block of fall, downwind), z snow slant,
+                                          // w 1 = the mod already slants the weather geometry by the wind (drop the pack's tilt)
 
 // --- basics ---------------------------------------------------------------------------------
 

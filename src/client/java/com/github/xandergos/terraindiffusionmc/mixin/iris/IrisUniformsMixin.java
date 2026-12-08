@@ -46,6 +46,7 @@ public abstract class IrisUniformsMixin {
                 .uniform2f(f, "uCloudUpperWind", WeatherShaderBridge::cloudUpperWind)
                 .uniform4f(f, "uCloudQuality", WeatherShaderBridge::cloudQuality)
                 .uniform4f(f, "uCloudOptions", WeatherShaderBridge::cloudOptions)
-                .uniform4f(f, "uTempGrade", WeatherShaderBridge::tempGrade);
+                .uniform4f(f, "uTempGrade", WeatherShaderBridge::tempGrade)
+                .uniform4f(f, "uPrecipSlant", WeatherShaderBridge::precipSlant);
     }
 }

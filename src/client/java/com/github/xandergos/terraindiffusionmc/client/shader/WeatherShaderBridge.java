@@ -67,6 +67,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w unused</td></tr>
  *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
+ *   <tr><td>vec4 uPrecipSlant</td><td>rain and snow slanted by the wind (#67): x, y the rain's slant towards +x and +z (horizontal blocks per block of fall, downwind), z the snow's slant (same units, its magnitude), w 1 while the mod already slants the vanilla weather geometry on the CPU (then a pack drops its own tilt), else 0</td></tr>
  *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1</td></tr>
  * </table>
  */
@@ -679,6 +680,11 @@ public final class WeatherShaderBridge {
         float reach = ClientSettings.cloudDistanceKm() * 1000f / metresPerBlock();
         return new Vector4f(ClientSettings.cloudShadows() ? 1f : 0f, reach, noiseReady() ? 1f : 0f,
                 ClientSettings.cloudReplacePack() ? 1f : 0f);
+    }
+
+    /** The wind's slant of rain and snow (uPrecipSlant), see the table above. */
+    public static Vector4f precipSlant() {
+        return com.github.xandergos.terraindiffusionmc.client.weather.PrecipSlant.uniform();
     }
 
     /** The temperature grade (uTempGrade), see the table above. */

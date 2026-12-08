@@ -94,6 +94,7 @@ Photon v1.4.
 | Low clouds are drawn out to the edge of the drawn world | `include/sky/clouds/cumulus.glsl` |
 | The colour follows the temperature over the player; heat shimmer over hot ground | `program/c19_color_grading.fsh` |
 | Clearer air in deep cold, hazier in heat | `include/weather/fog.glsl` |
+| Photon's fixed rain tilt is skipped while the mod slants rain and snow by the wind (the CPU geometry is already slanted) | `program/gbuffers_weather.vsh` |
 | Cloud scale and sea level default to the world's | `settings.glsl` (both remain options in Photon's menu) |
 
 ## For shader pack authors
@@ -141,6 +142,7 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uWindOffsetXZ` | how far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | flutter phase in cycles, quicker in more wind, wrapping every 1000 |
 | `vec4 uTempGrade` | x air °C over the player (eased over about 25 s), y grade strength 0..1 (0 off, indoors, underwater, without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
+| `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry on the CPU (do not tilt rain in the pack then) |
 
 ### Functions
 

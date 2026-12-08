@@ -152,6 +152,23 @@ On the client the rain you see rises from 0 at the 0.15 threshold to full streng
 
 **Rivers** run faster after rain upstream: the current is increased by up to 60 % by the rain of the last ten minutes at that place.
 
+## Wind-driven rain, snow and leaves
+
+Rain and snow slant with the wind, in vanilla rendering and in shader packs (they draw vanilla's weather geometry; the patched Photon then switches its own fixed 30° tilt off, see [[Shaders and Photon]]).
+
+| | Value |
+|---|---|
+| Wind used | The open-air wind of the area with its gusts, veering with the gusts, eased over about 0.6 s |
+| Fall speed | Rain 6.5 m/s; snow 1.0 m/s (dry, -3 °C and colder) to 1.6 m/s (wet, 1 °C and warmer) |
+| Slant (horizontal per vertical) | wind / fall speed, softly capped: rain at most 1.2 (50°), snow at most 2.5 (68°); ±12 % from column to column |
+| Examples | 3 m/s: rain 24°, snow 58-64°; 8 m/s: rain 43°, snow 68°; 15 m/s: rain 49° |
+| Shelter | Each column is drawn only above the heightmap of every block column its slanted line passes through (vanilla's rule along the slant): never inside buildings or under eaves; a dry lee about wall height × slant long behind walls |
+| Splashes | Only where the slanted rain reaches; pushed a little downwind |
+| Falling leaves | Carried towards about 0.7 × the wind (35 % of that inside the canopy), fall at about 1.2 m/s, lift and flutter in gusts; vanilla below 0.5 m/s |
+| More leaves in gusts | Above 3 m/s: extra leaves = 5 × smoothstep(3, 15 m/s)^1.5 × vanilla's chance; × 4 for oak, birch and dark oak around 17 October (Sep-Nov) where the air is below 20 °C; × 0.4 where the leaves cannot see the sky; at most 60 extra a tick; halved with Particles: Decreased, none with Minimal |
+
+Settings (Clouds & Shader Packs → Weather Visuals): **Rain Slants with Wind** (`wind_slant`, on), **Leaves Drift with Wind** (`leaf_drift`, on), **Leaves in Gusts** (`leaf_release`, 0-300 %, 100). Another shader pack that tilts rain itself adds its tilt on top. For testing, `-Dtd.slant.test=u,v` forces a wind (m/s, east and south) and `-Dtd.slant.debug=true` logs the slant each second.
+
 ## Clouds
 
 The weather describes the sky in several layers. Without a shader pack you see vanilla clouds; with a shader pack that reads the weather (see [[Shaders and Photon]]) every type is drawn.

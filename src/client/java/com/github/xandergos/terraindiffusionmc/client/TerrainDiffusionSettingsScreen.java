@@ -125,6 +125,12 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         percent("temperature_colour", 0, 100, 5, ClientSettings.temperatureColour(),
                                 ClientSettings::setTemperatureColour),
                         toggle("heat_shimmer", ClientSettings.heatShimmer(), ClientSettings::setHeatShimmer));
+                // wind-driven rain, snow and falling leaves (#67), in vanilla rendering and in patched Photon
+                this.list.addHeader(Component.translatable(K + "section.weather_visuals"));
+                this.list.addSmall(
+                        toggle("wind_slant", ClientSettings.windSlant(), ClientSettings::setWindSlant),
+                        toggle("leaf_drift", ClientSettings.leafDrift(), ClientSettings::setLeafDrift),
+                        percent("leaf_release", 0, 300, 25, ClientSettings.leafRelease(), ClientSettings::setLeafRelease));
                 // photosensitivity: how bright flashes are (0: none at all), and a gentle form without flicker
                 this.list.addHeader(Component.translatable(K + "section.lightning"));
                 this.list.addSmall(lightningFlash(),

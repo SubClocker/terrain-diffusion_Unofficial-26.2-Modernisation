@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "4";
+    static final String VERSION = "5";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -335,6 +335,18 @@ public final class ShaderPackInstaller {
                         + "        return td_wind_displacement(world_pos, wind_strength / (0.25 + 0.66 * rainStrength), is_tall_plant_top_vertex);\n"
                         + "    }\n\n"
                         + "    const float wind_angle = 30.0 * degree;\n"))));
+        // Rain and snow slant with the wind (#67): the mod already shears the vanilla weather geometry on the CPU
+        // (PrecipSlant), which Photon's gbuffers_weather draws as it is, so Photon's own fixed 30-degree tilt is
+        // skipped while the mod's slant is on (uPrecipSlant.w); without the weather or with the setting off,
+        // Photon tilts its rain as before. Guarded: a Photon without SLANTED_RAIN keeps the mod's slant alone.
+        String wv = "shaders/program/gbuffers_weather.vsh";
+        patches.add(new Patch("rain and snow slant with the wind", List.of(
+                Edit.present(wv, "#include \"/include/global.glsl\"\n"),
+                Edit.absent(wv, "uPrecipSlant"),
+                new Edit(wv, "#ifdef SLANTED_RAIN\n    const float rain_tilt_amount = 0.25;\n",
+                        "#ifdef SLANTED_RAIN\n    " + tag + "    if (uPrecipSlant.w < 0.5) {\n    const float rain_tilt_amount = 0.25;\n"),
+                new Edit(wv, "    view_pos = transform(gbufferModelView, scene_pos);\n#endif\n",
+                        "    view_pos = transform(gbufferModelView, scene_pos);\n    }\n#endif\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));

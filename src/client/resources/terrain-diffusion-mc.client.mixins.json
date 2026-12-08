@@ -5,13 +5,19 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "ClientLevelDataMixin",
+    "ClientLevelRainSplashMixin",
     "ClientLevelSkyFlashMixin",
     "CloudRendererMixin",
     "CreateWorldScreenMixin",
     "CreateWorldScreenWorldTabMixin",
+    "FallingLeavesParticleWindMixin",
     "GameRendererBodyMixin",
     "ItemInHandRendererBodyMixin",
-    "LightningBoltSoundMixin"
+    "LeavesBlockWindMixin",
+    "LightningBoltSoundMixin",
+    "ParticleAccessor",
+    "WaterDropParticleWindMixin",
+    "WeatherEffectRendererSlantMixin"
   ],
   "injectors": {
     "defaultRequire": 1

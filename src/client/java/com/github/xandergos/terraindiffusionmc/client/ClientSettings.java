@@ -353,6 +353,12 @@ public final class ClientSettings {
     private static int temperatureColour = 60;
     /** Heat shimmer over hot ground far off, in a patched pack. */
     private static boolean heatShimmer = true;
+    /** Rain and snow slant with the wind, sheltered spots stay dry (#67). */
+    private static boolean windSlant = true;
+    /** Falling leaves drift and flutter with the wind (#67). */
+    private static boolean leafDrift = true;
+    /** Extra leaves released in gusts and in autumn, percent (0: vanilla rate only, up to 300). */
+    private static int leafRelease = 100;
     /** How far clouds are drawn (km); 0: to the haze at the horizon. */
     private static int cloudDistanceKm = 0;
     private static boolean calendar = true;
@@ -400,6 +406,33 @@ public final class ClientSettings {
 
     public static void setHeatShimmer(boolean on) {
         heatShimmer = on;
+        save();
+    }
+
+    public static boolean windSlant() {
+        return windSlant;
+    }
+
+    public static void setWindSlant(boolean on) {
+        windSlant = on;
+        save();
+    }
+
+    public static boolean leafDrift() {
+        return leafDrift;
+    }
+
+    public static void setLeafDrift(boolean on) {
+        leafDrift = on;
+        save();
+    }
+
+    public static int leafRelease() {
+        return leafRelease;
+    }
+
+    public static void setLeafRelease(int percent) {
+        leafRelease = clamp(percent, 0, 300);
         save();
     }
 
@@ -756,6 +789,9 @@ public final class ClientSettings {
         cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
         temperatureColour = number(props, "temperature_colour", 60, 0, 100);
         heatShimmer = flag(props, "heat_shimmer");
+        windSlant = flag(props, "wind_slant");
+        leafDrift = flag(props, "leaf_drift");
+        leafRelease = number(props, "leaf_release", 100, 0, 300);
         calendar = flag(props, "calendar");
         calendarPosition = parse(CalendarPosition.class, props.getProperty("calendar_position"), CalendarPosition.TOP_LEFT);
         try {
@@ -842,6 +878,9 @@ public final class ClientSettings {
         props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
         props.setProperty("temperature_colour", Integer.toString(temperatureColour));
         props.setProperty("heat_shimmer", Boolean.toString(heatShimmer));
+        props.setProperty("wind_slant", Boolean.toString(windSlant));
+        props.setProperty("leaf_drift", Boolean.toString(leafDrift));
+        props.setProperty("leaf_release", Integer.toString(leafRelease));
         props.setProperty("calendar", Boolean.toString(calendar));
         props.setProperty("calendar_position", calendarPosition.name().toLowerCase(Locale.ROOT));
         Path p = file();

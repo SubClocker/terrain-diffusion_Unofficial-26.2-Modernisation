@@ -64,6 +64,7 @@ Many things that usually take a separate mod each come with this fork:
 | Cave and lava fixes | Caves and lava stay underground (except karst, lava tubes and geothermal fields); springs no longer pour out of cliffs |
 | Dynamic / regional weather | Local rain, snow and storms that move with the wind across a 300 km simulation; rain shadows; a moving snow line |
 | Local wind | Wind sheltered by hills, walls and trees, channelled by valleys, stronger on summits, with gusts |
+| Wind-driven rain, snow and leaves | Rain and snow slant with the wind and gusts (snow far more), with dry lee under walls and eaves; falling leaves drift with the wind and gusts tear more off, most in autumn; vanilla and patched Photon |
 | Weather and temperature HUD | Thermometer, humidity, wind direction, speed and gusts, in your choice of units |
 | Calendar | A 365-day calendar HUD |
 | Seasonal crops / soil fertility | Soil quality from biome, geology, slope and floodplains; crops that follow the season's temperature, frost, heat and water; greenhouses; apples by climate |
@@ -423,6 +424,15 @@ warmer, with bleached highlights and a little haze (strongest near 42 °C); mild
 pack draws it. It changes over about 25 seconds and fades out indoors, in caves and underwater. On hot, dry, clear days
 around noon, the patched Photon also adds a faint **heat shimmer** low over the ground some way off (its own switch).
 
+**Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla
+rendering and in every shader pack that draws vanilla's weather (the patched Photon then drops its own fixed tilt). The
+slant is the wind over the fall speed (rain 6.5 m/s, snow 1-1.6 m/s), softly capped at about 50° for rain and 68° for
+snow: 8 m/s tilts rain about 43° and snow about 68°. Each column is clipped along its slanted line, so rain never shows
+inside buildings or under eaves and walls cast a dry lee about wall height × slant long; splashes follow. Falling leaves
+are carried by the wind (about 0.7 × its speed, less inside the canopy) and flutter in gusts; above 3 m/s gusts tear
+extra leaves off (up to 5 × vanilla, 20 × for oak, birch and dark oak in mid-October below 20 °C). Calm air is vanilla.
+Switches under **Clouds & Shader Packs → Weather Visuals**; details in the [Weather and Climate](wiki/Weather-and-Climate.md#wind-driven-rain-snow-and-leaves) wiki page.
+
 The patched Photon copies contain Photon's code under
 [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE). Please keep them for your own use and do not
 upload them; Photon's licence restricts where modified copies may be shared. The mod itself ships none of Photon's code.
@@ -503,7 +513,7 @@ Diffusion; unbound by default). Changes apply at once and are saved to `config/t
 | Weather Display | on/off; position (left or right of the hotbar, or a screen corner); size 50-200 %; backdrop opacity; wind arrow relative to view or north; temperature and wind units; thermometer, humidity and gust parts |
 | Calendar | on/off; top left or top right |
 | Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume; thunder volume; **Sounds around you**: on/off, trees, grass & crops, drifting sand, rivers & lakes, surf, wind direction (0-200 %), most at once (4-16), gale whistle, with AmbientSounds (auto/full/reduced/minimal) |
-| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; auto-install packs; **Install / Update Now** |
+| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); auto-install packs; **Install / Update Now** |
 | Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
 
 Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Diffusion settings**.

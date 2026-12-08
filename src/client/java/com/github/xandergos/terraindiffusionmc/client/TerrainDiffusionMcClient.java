@@ -84,12 +84,15 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
             // positional ambient sounds (#72): leaves, grass, sand, rivers, lakes, surf, wind from its direction
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);
             if (!client.isPaused()) WindHazardClient.tick(client);   // wind hazards (#74): movement flag, eyes
+            // rain, snow and falling leaves in the wind (#67)
+            if (!client.isPaused()) com.github.xandergos.terraindiffusionmc.client.weather.PrecipSlant.tick(client);
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientWeather.reset();
             WindSoundHandler.reset();
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.reset();
             WindHazardClient.reset();
+            com.github.xandergos.terraindiffusionmc.client.weather.PrecipSlant.reset();
         });
         net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
                 com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos()));
