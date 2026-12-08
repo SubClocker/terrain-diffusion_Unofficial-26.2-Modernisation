@@ -149,6 +149,8 @@
   "terrain-diffusion-mc.settings.map_wind.tooltip": "Arrows on the map the way the wind blows, longer where it is stronger.",
   "terrain-diffusion-mc.settings.map_opacity": "Colour Opacity",
   "terrain-diffusion-mc.settings.map_opacity.tooltip": "How strongly the colours cover the map.",
+  "terrain-diffusion-mc.settings.map_fine_detail": "Fine Detail Near Player",
+  "terrain-diffusion-mc.settings.map_fine_detail.tooltip": "When the map is zoomed in, show temperature, wind and rain from the fine cells around you (with micro-climates: valleys, slopes, coasts) instead of the coarse regional grid.",
   "terrain-diffusion-mc.shaders.written": "Shader packs ready: %s",
   "terrain-diffusion-mc.shaders.up_to_date": "Shader packs are up to date",
   "terrain-diffusion-mc.shaders.where": "Pick one in Options, Video Settings, Shader Packs.",

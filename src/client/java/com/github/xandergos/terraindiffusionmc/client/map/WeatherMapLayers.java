@@ -2,7 +2,11 @@ package com.github.xandergos.terraindiffusionmc.client.map;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings.MapFill;
+import com.github.xandergos.terraindiffusionmc.weather.ClientPages;
+import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec;
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldIds;
 
 import java.util.Locale;
 
@@ -12,6 +16,17 @@ import java.util.Locale;
  * readout under the mouse. Uses the same grids the shader packs get ({@link WeatherGridPayload}):
  * the fine one near the player, the coarse far one beyond it. Knows nothing of any map mod: the
  * JourneyMap plugin asks it for images.
+ *
+ * <p>Fine detail: zoomed in far enough that the atmosphere's fine cells (the {@code weather_grid5} AIR
+ * page, 96² cells of 64 blocks at scale 8 around the player, regional weather plus the micro-climate
+ * when the server runs it) are a few pixels wide, temperature, wind and rain come from that page where
+ * it covers the point, blended softly into the grids over its outer cells. The AIR page is kept by
+ * {@link ClientWeather#pages()} for every client, shader pack or not. Without the micro-climate
+ * ({@code weather.micro} off) the page carries the regional weather on the fine cells (no micro
+ * offsets), which is still right, only smoother; the readout says which.
+ *
+ * <p>Threads: the grids and pages are published whole through volatile references (network and client
+ * threads) and never changed afterwards; each drawing reads one snapshot of them ({@link Sources}).
  */
 public final class WeatherMapLayers {
     /** Whether a map mod that can show the layers is installed and set up. */
@@ -39,6 +54,17 @@ public final class WeatherMapLayers {
         listener.run();
     }
 
+    /**
+     * A decoded atmosphere page was swapped in (client thread): a new AIR page redraws the map when fine detail is on.
+     * The page itself is read from {@link ClientWeather#pages()}, which keeps it with or without shaders.
+     */
+    public static void pageArrived(FieldCodec.Page page) {
+        if (available && page != null && page.kind == FieldIds.PAGE_AIR && ClientSettings.mapFineDetail()
+                && (ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind())) {
+            listener.run();
+        }
+    }
+
     public static void clear() {
         grid = null;
         far = null;
@@ -46,11 +72,19 @@ public final class WeatherMapLayers {
     }
 
     public static boolean hasGrid() {
-        return grid != null || far != null;
+        return grid != null || far != null || (ClientSettings.mapFineDetail() && usableAir(ClientWeather.pages().air()) != null);
     }
 
-    /** The weather at one place. Temperature in degC, wind in m/s (u towards east, v towards south), the rest 0..1. */
-    public record Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV) {
+    /**
+     * The weather at one place. Temperature in degC, wind in m/s (u towards east, v towards south), the rest 0..1.
+     * {@code fine} is the share (0..1) taken from the fine AIR page; {@code micro} whether that page carries the
+     * micro-climate (false: the regional weather on fine cells).
+     */
+    public record Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV, float fine, boolean micro) {
+        public Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV) {
+            this(cloud, rain, thunder, celsius, windU, windV, 0f, false);
+        }
+
         public float windSpeed() {
             return (float) Math.hypot(windU, windV);
         }
@@ -62,17 +96,151 @@ public final class WeatherMapLayers {
 
     /** The square the grids cover (block x, z of the north-west corner, side in blocks) at game time t, or null. */
     public static double[] bounds(double t) {
-        WeatherGridPayload g = far != null ? far : grid;
-        if (g == null) return null;
-        double dt = t - g.gameTime();
-        return new double[]{g.originX() + g.driftX() * dt, g.originZ() + g.driftZ() * dt, (double) g.cellBlocks() * g.size()};
+        return sources(ClientSettings.mapFineDetail()).bounds(t);
     }
 
-    /** The weather at block (x, z) at game time t: the near grid's where it reaches, else the far one's; null outside both. */
+    // --- fine detail (the AIR page) --------------------------------------------------------------
+
+    /** Fine cells this many screen pixels wide or less get none of the fine page; this wide or more get all of it. */
+    static final double FINE_FROM_PX = 2.0, FINE_FULL_PX = 4.0;
+    /** The fine page fades in over its outer cells: none at this many cells in from its edge, all at the second. */
+    static final double EDGE_FROM_CELLS = 0.5, EDGE_FULL_CELLS = 8.5;
+    /** The readout calls a sample fine detail from this share of the fine page on. */
+    public static final float FINE_SHOWN = 0.5f;
+
+    /**
+     * What one drawing reads: the near and far grids and, when fine detail is on, the AIR page and whether it carries
+     * the micro-climate. A snapshot of the volatile references, so one image never mixes two generations.
+     */
+    public record Sources(WeatherGridPayload near, WeatherGridPayload far, FieldCodec.Page air, boolean micro) {
+        public boolean any() {
+            return near != null || far != null || air != null;
+        }
+
+        /** The square the layers cover at game time t (the far grid's, else the near grid's, else the AIR page's), or null. */
+        public double[] bounds(double t) {
+            WeatherGridPayload g = far != null ? far : near;
+            if (g != null) {
+                double dt = t - g.gameTime();
+                return new double[]{g.originX() + g.driftX() * dt, g.originZ() + g.driftZ() * dt, (double) g.cellBlocks() * g.size()};
+            }
+            if (air == null) return null;
+            return new double[]{air.originX, air.originZ, (double) air.cellBlocks * Math.max(air.nx, air.nz)};
+        }
+
+        /** Block size of the fine cells, or 0 without an AIR page. */
+        public int fineCellBlocks() {
+            return air == null ? 0 : air.cellBlocks;
+        }
+    }
+
+    /** The AIR page last looked at and whether it carries the micro-climate (one volatile pair, any thread). */
+    private record AirInfo(FieldCodec.Page page, boolean micro) {
+    }
+
+    private static volatile AirInfo airInfo;
+
+    /** The grids and pages now; the AIR page only if {@code fine} (the setting) is on. Any thread. */
+    public static Sources sources(boolean fine) {
+        return sources(grid, far, fine ? ClientWeather.pages().air() : null);
+    }
+
+    /** A snapshot of the given grids and AIR page (pure but for the micro-climate cache; for tests too). */
+    public static Sources sources(WeatherGridPayload near, WeatherGridPayload far, FieldCodec.Page airPage) {
+        FieldCodec.Page air = usableAir(airPage);
+        boolean micro = false;
+        if (air != null) {
+            AirInfo info = airInfo;
+            if (info == null || info.page() != air) {
+                info = new AirInfo(air, hasMicro(air));
+                airInfo = info;
+            }
+            micro = info.micro();
+        }
+        return new Sources(near, far, air, micro);
+    }
+
+    /** The page if it is an AIR page with temperature and the 10 m wind, else null. */
+    static FieldCodec.Page usableAir(FieldCodec.Page p) {
+        if (p == null || p.kind != FieldIds.PAGE_AIR || p.cellBlocks <= 0) return null;
+        return p.get(FieldIds.T2) != null && p.get(FieldIds.U10) != null && p.get(FieldIds.V10) != null ? p : null;
+    }
+
+    /**
+     * Whether an AIR page carries the micro-climate. The page header does not say, but the stub micro-climate
+     * (weather.micro off, or not yet built) leaves its own fields at their neutral values everywhere: shelter 1, no
+     * speed-up, one turbulence intensity (z0 0.1 m). Any cell off those means the micro-climate field was sampled.
+     */
+    static boolean hasMicro(FieldCodec.Page p) {
+        float[] shelter = p.get(FieldIds.SHELTER), speedUp = p.get(FieldIds.SPEED_UP), gust = p.get(FieldIds.GUST_I);
+        if (shelter != null) for (float v : shelter) if (!Float.isNaN(v) && Math.abs(v - 1f) > 0.02f) return true;
+        if (speedUp != null) for (float v : speedUp) if (!Float.isNaN(v) && v > 0.01f) return true;
+        if (gust != null) {
+            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            for (float v : gust) {
+                if (Float.isNaN(v)) continue;
+                lo = Math.min(lo, v);
+                hi = Math.max(hi, v);
+            }
+            if (hi - lo > 0.01f) return true;
+        }
+        return false;
+    }
+
+    /** How much of the fine page a map showing {@code blocksPerPixel} blocks per screen pixel takes (0..1). */
+    public static float zoomFine(double blocksPerPixel, int cellBlocks) {
+        if (cellBlocks <= 0 || !(blocksPerPixel > 0)) return 0f;
+        return smooth(FINE_FROM_PX, FINE_FULL_PX, cellBlocks / blocksPerPixel);
+    }
+
+    /** The AIR page's share at block (x, z) by its edge (0 outside it, 1 from {@link #EDGE_FULL_CELLS} cells in). */
+    static float edgeWeight(FieldCodec.Page p, double x, double z) {
+        double c = p.cellBlocks;
+        double inset = Math.min(Math.min(x - p.originX, p.originX + p.nx * c - x), Math.min(z - p.originZ, p.originZ + p.nz * c - z)) / c;
+        return smooth(EDGE_FROM_CELLS, EDGE_FULL_CELLS, inset);
+    }
+
+    private static float smooth(double from, double to, double v) {
+        double f = Math.max(0.0, Math.min(1.0, (v - from) / (to - from)));
+        return (float) (f * f * (3.0 - 2.0 * f));
+    }
+
+    /**
+     * The weather at block (x, z) at game time t: the near grid's where it reaches, else the far one's; null outside both.
+     * No fine detail (the regional grids only).
+     */
     public static Sample sample(double x, double z, double t) {
-        WeatherGridPayload g = grid, f = far;
-        Sample s = g == null ? null : sample(g, x, z, t);
-        return s != null || f == null ? s : sample(f, x, z, t);
+        return sample(sources(false), x, z, t, 0f);
+    }
+
+    /**
+     * The weather at block (x, z) at game time t from {@code src}: the near grid's where it reaches, else the far one's,
+     * with the AIR page's laid over it by {@code zoom} (0..1, {@link #zoomFine}) times its edge weight. Null where
+     * nothing covers the point. Any thread.
+     */
+    public static Sample sample(Sources src, double x, double z, double t, float zoom) {
+        WeatherGridPayload g = src.near(), f = src.far();
+        Sample coarse = g == null ? null : sample(g, x, z, t);
+        if (coarse == null && f != null) coarse = sample(f, x, z, t);
+        FieldCodec.Page air = src.air();
+        if (air == null || !(zoom > 0f)) return coarse;
+        float w = zoom * edgeWeight(air, x, z);
+        if (!(w > 0f)) return coarse;
+        float celsius = ClientPages.bilinear(air, FieldIds.T2, x, z);
+        float u = ClientPages.bilinear(air, FieldIds.U10, x, z), v = ClientPages.bilinear(air, FieldIds.V10, x, z);
+        if (Float.isNaN(celsius) || Float.isNaN(u) || Float.isNaN(v)) return coarse;
+        float precip = ClientPages.bilinear(air, FieldIds.PRECIP, x, z);
+        float low = ClientPages.bilinear(air, FieldIds.CLOUD_LOW, x, z);
+        // the grids' rain is sqrt(mm/h / 8) (WeatherGridService.sample), their cloud the low layer
+        float rain = Float.isNaN(precip) ? (coarse == null ? 0f : coarse.rain()) : clamp01((float) Math.sqrt(Math.max(0f, precip) / 8f));
+        float cloud = Float.isNaN(low) ? (coarse == null ? 0f : coarse.cloud()) : clamp01(low);
+        if (coarse == null) return new Sample(cloud, rain, 0f, celsius, u, v, w, src.micro());
+        return new Sample(mix(coarse.cloud(), cloud, w), mix(coarse.rain(), rain, w), coarse.thunder(),   // thunder: grids only
+                mix(coarse.celsius(), celsius, w), mix(coarse.windU(), u, w), mix(coarse.windV(), v, w), w, src.micro());
+    }
+
+    private static float mix(float a, float b, float w) {
+        return a + (b - a) * w;
     }
 
     private static Sample sample(WeatherGridPayload g, double x, double z, double t) {
@@ -108,17 +276,28 @@ public final class WeatherMapLayers {
      */
     public static int[] image(MapFill fill, boolean wind, double minX, double minZ, double maxX, double maxZ,
                               int width, int height, double t, float opacity, float arrowSpacing) {
+        return image(sources(false), Double.NaN, fill, wind, minX, minZ, maxX, maxZ, width, height, t, opacity, arrowSpacing);
+    }
+
+    /**
+     * As {@link #image(MapFill, boolean, double, double, double, double, int, int, double, float, float)}, from the
+     * snapshot {@code src}; {@code screenBlocksPerPixel} is how many blocks one pixel of the map on screen shows (NaN:
+     * the image's own), which decides how much of the fine page is used ({@link #zoomFine}).
+     */
+    public static int[] image(Sources src, double screenBlocksPerPixel, MapFill fill, boolean wind, double minX, double minZ,
+                              double maxX, double maxZ, int width, int height, double t, float opacity, float arrowSpacing) {
         int[] px = new int[width * height];
-        if (!hasGrid()) return px;
+        if (!src.any()) return px;
         double bx = (maxX - minX) / width, bz = (maxZ - minZ) / height;
-        double[] box = bounds(t);
+        float zoom = zoomFine(Double.isNaN(screenBlocksPerPixel) ? Math.max(bx, bz) : screenBlocksPerPixel, src.fineCellBlocks());
+        double[] box = src.bounds(t);
         double edge = box[2] * 0.03;
         if (fill != MapFill.NONE) {
             for (int y = 0; y < height; y++) {
                 double z = minZ + (y + 0.5) * bz;
                 for (int x = 0; x < width; x++) {
                     double wx = minX + (x + 0.5) * bx;
-                    Sample s = sample(wx, z, t);
+                    Sample s = sample(src, wx, z, t, zoom);
                     if (s == null) continue;
                     double inset = Math.min(Math.min(wx - box[0], box[0] + box[2] - wx), Math.min(z - box[1], box[1] + box[2] - z));
                     float fade = (float) Math.max(0, Math.min(1, inset / edge));
@@ -127,11 +306,11 @@ public final class WeatherMapLayers {
                 }
             }
         }
-        if (wind && arrowSpacing >= 6f) arrows(px, width, height, minX, minZ, bx, bz, t, arrowSpacing);
+        if (wind && arrowSpacing >= 6f) arrows(src, zoom, px, width, height, minX, minZ, bx, bz, t, arrowSpacing);
         return px;
     }
 
-    private static void arrows(int[] px, int width, int height, double minX, double minZ,
+    private static void arrows(Sources src, float zoom, int[] px, int width, int height, double minX, double minZ,
                                double bx, double bz, double t, float spacing) {
         // arrows on a lattice fixed to the world, so they do not crawl when the view moves
         double sx = spacing * bx, sz = spacing * bz;
@@ -140,7 +319,7 @@ public final class WeatherMapLayers {
         for (long j = j0; j <= j1; j++) {
             for (long i = i0; i <= i1; i++) {
                 double wx = (i + 0.5) * sx, wz = (j + 0.5) * sz;
-                Sample s = sample(wx, wz, t);
+                Sample s = sample(src, wx, wz, t, zoom);   // the fine wind where the AIR page is used
                 if (s == null) continue;
                 float cx = (float) ((wx - minX) / bx), cy = (float) ((wz - minZ) / bz);
                 arrow(px, width, height, cx, cy, s.windU(), s.windV(), s.windSpeed(), spacing);
@@ -297,6 +476,9 @@ public final class WeatherMapLayers {
             sky = s.rain() < 0.15f ? "Light " + kind : (s.rain() < 0.45f ? (s.snow() ? "Snow" : "Rain") : "Heavy " + kind);
         } else {
             sky = s.cloud() < 0.15f ? "Clear" : (s.cloud() < 0.5f ? "Partly cloudy" : (s.cloud() < 0.8f ? "Cloudy" : "Overcast"));
+        }
+        if (s.fine() >= FINE_SHOWN) {
+            return new String[]{temp, wind, sky, s.micro() ? "Fine detail (micro-climate)" : "Fine detail (no micro-climate)"};
         }
         return new String[]{temp, wind, sky};
     }

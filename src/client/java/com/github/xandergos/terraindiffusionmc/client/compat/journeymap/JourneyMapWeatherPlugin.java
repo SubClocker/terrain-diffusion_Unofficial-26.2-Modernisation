@@ -173,7 +173,9 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
             return;
         }
         double t = mc.level.getGameTime();
-        double[] grid = WeatherMapLayers.bounds(t);
+        // one snapshot of the grids and the fine AIR page for this drawing (they are swapped in on other threads)
+        WeatherMapLayers.Sources src = WeatherMapLayers.sources(ClientSettings.mapFineDetail());
+        double[] grid = src.bounds(t);
         AABB b = v.blockBounds;
         if (grid == null || b == null) return;
         double w = b.maxX - b.minX, h = b.maxZ - b.minZ;
@@ -192,11 +194,12 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         boolean wind = ClientSettings.mapWind();
         float opacity = ClientSettings.mapOpacity() / 100f;
         double x0 = minX, z0 = minZ, x1 = maxX, z1 = maxZ;
+        double screenBlocks = screenBlocksPerPixel(v);
         building = true;
         worker.execute(() -> {
             int[] px = null;
             try {
-                px = WeatherMapLayers.image(fill, wind, x0, z0, x1, z1, pw, ph, t, opacity, spacing);
+                px = WeatherMapLayers.image(src, screenBlocks, fill, wind, x0, z0, x1, z1, pw, ph, t, opacity, spacing);
             } catch (Throwable e) {
                 LOG.warn("Could not draw the weather layers for JourneyMap", e);
             }
@@ -210,6 +213,13 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
                 }
             });
         });
+    }
+
+    /** Blocks per pixel of the map on screen (NaN if the view does not say): how far the fine cells can be told apart. */
+    private static double screenBlocksPerPixel(UIState v) {
+        AABB b = v.blockBounds;
+        if (b != null && v.displayBounds != null && v.displayBounds.getWidth() > 0) return (b.maxX - b.minX) / v.displayBounds.getWidth();
+        return v.blockSize > 0 ? 1.0 / v.blockSize : Double.NaN;
     }
 
     private void show(int[] px, int w, int h, double minX, double minZ, double maxX, double maxZ) {
@@ -265,7 +275,14 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         MapFill fill = ClientSettings.mapFill();
 
         BlockPos m = mouse;
-        WeatherMapLayers.Sample here = m == null ? null : WeatherMapLayers.sample(m.getX() + 0.5, m.getZ() + 0.5, mc.level.getGameTime());
+        WeatherMapLayers.Sample here = null;
+        if (m != null) {
+            // the same mix as the image: the fine AIR page by the zoom and its edge, the grids elsewhere
+            WeatherMapLayers.Sources src = WeatherMapLayers.sources(ClientSettings.mapFineDetail());
+            UIState v = view;
+            float zoom = v == null ? 0f : WeatherMapLayers.zoomFine(screenBlocksPerPixel(v), src.fineCellBlocks());
+            here = WeatherMapLayers.sample(src, m.getX() + 0.5, m.getZ() + 0.5, mc.level.getGameTime(), zoom);
+        }
         String[] lines = here == null ? new String[0] : WeatherMapLayers.describe(here);
 
         int width = 132, pad = 4;
