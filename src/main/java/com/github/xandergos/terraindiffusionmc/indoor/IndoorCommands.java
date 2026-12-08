@@ -110,16 +110,27 @@ public final class IndoorCommands {
         BlockPos via = pos(path[path.length - 2]);
         BlockState vs = level.getBlockState(via);
         StringBuilder b = new StringBuilder(" (the air here reaches the open sky at ").append(xyz(out));
-        if (vs.isAir()) {
-            b.append(", through an open gap at ").append(xyz(via));
-            // the last block on the way that is not air, if near: what the air may have gone through
-            for (int k = path.length - 3; k >= Math.max(0, path.length - 5); k--) {
-                BlockState s = level.getBlockState(pos(path[k]));
-                if (!s.isAir()) {
-                    b.append(", after ").append(id(s)).append(" at ").append(xyz(pos(path[k])));
-                    break;
-                }
+        // the nearest block on the way out that has a body but lets air through (a window, a panel): that is what to
+        // check. Air and plants without collision (grass under an eave) are skipped
+        BlockPos culprit = null;
+        BlockState cs = null;
+        for (int k = path.length - 2; k >= Math.max(0, path.length - 10); k--) {
+            BlockPos q = pos(path[k]);
+            BlockState s = level.getBlockState(q);
+            if (s.isAir()) continue;
+            if (!s.getCollisionShape(level, q).isEmpty()) {
+                culprit = q;
+                cs = s;
+                break;
             }
+        }
+        if (culprit != null) {
+            if (!culprit.equals(via)) b.append(", last through ").append(vs.isAir() ? "an open gap" : id(vs))
+                    .append(" at ").append(xyz(via));
+            b.append(", after passing ").append(id(cs)).append(" at ").append(xyz(culprit))
+                    .append(", which lets air through: check it with /td-indoor block");
+        } else if (vs.isAir()) {
+            b.append(", through an open gap at ").append(xyz(via));
         } else {
             b.append(", through ").append(id(vs)).append(" at ").append(xyz(via))
                     .append(", which lets air through: check it with /td-indoor block");

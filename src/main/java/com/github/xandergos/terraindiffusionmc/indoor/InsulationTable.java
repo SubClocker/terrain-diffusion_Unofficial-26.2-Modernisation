@@ -36,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -300,7 +301,11 @@ public final class InsulationTable {
         boolean full = shape == null || isFull(shape);
         // another mod's block whose shape only spans the cell (a table top on legs, a window frame) is not a full
         // block: what it closes is judged below. The game's own keep the bounds test (hoppers, lecterns, composters)
-        if (full && shape != null && !key.startsWith("minecraft:") && BlockShapes.cover(shape).vol() < HOLLOW) full = false;
+        BlockShapes.Cover cover = null;
+        if (full && shape != null && shape != Shapes.block() && !key.startsWith("minecraft:")) {
+            cover = BlockShapes.cover(shape);
+            if (cover.vol() < HOLLOW) full = false;
+        }
         FluidState fs = s.getFluidState();
         boolean water = !fs.isEmpty() && fs.getType().is(FluidTags.WATER);
 
@@ -330,7 +335,7 @@ public final class InsulationTable {
             String path = key.substring(key.indexOf(':') + 1);
             boolean vanilla = key.startsWith("minecraft:");
             boolean specGlass = specd && ("glass".equals(m.name) || "pane".equals(m.name));
-            BlockShapes.Cover c = BlockShapes.cover(shape);
+            BlockShapes.Cover c = cover != null ? cover : BlockShapes.cover(shape);
             boolean exempt = block instanceof BedBlock || block instanceof LadderBlock || block instanceof ScaffoldingBlock
                     || block instanceof CarpetBlock;
             BlockShapes.Kind kind = BlockShapes.classify(c, path, vanilla, exempt,
