@@ -30,7 +30,7 @@ public final class AmbientClusters {
         /** Sea: sum of water-to-land vectors of the edges. */
         public float nx, nz;
         /** River: water columns, sum of strengths, rapids columns, banks. */
-        public float water, strength, rapids, banks;
+        public float water, strength, rapids, banks, known;
         /** River: lowest and highest water surface (blocks). */
         public float ymin = Float.POSITIVE_INFINITY, ymax = Float.NEGATIVE_INFINITY;
         /** Seed score. */
@@ -185,6 +185,7 @@ public final class AmbientClusters {
             case RIVER -> {
                 k.water += s.get(c, ChunkSummary.RIVER_WATER);
                 k.strength += s.get(c, ChunkSummary.RIVER_STRENGTH);
+                k.known += s.get(c, ChunkSummary.RIVER_KNOWN);
                 k.rapids += s.get(c, ChunkSummary.RAPIDS);
                 k.banks += s.get(c, ChunkSummary.BANK);
                 k.ymin = Math.min(k.ymin, s.get(c, ChunkSummary.RIVER_YMIN));

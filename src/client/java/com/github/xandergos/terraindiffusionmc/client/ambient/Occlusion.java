@@ -14,7 +14,6 @@ import net.minecraft.world.level.block.state.BlockState;
  * low-pass filter, so occlusion lowers the volume and the pitch a little.
  */
 final class Occlusion {
-    private static final int MAX_STEPS = 64;
     private static final BlockPos.MutableBlockPos POS = new BlockPos.MutableBlockPos();
 
     private Occlusion() {
@@ -33,7 +32,9 @@ final class Occlusion {
         double tmy = dy != 0 ? ((sy > 0 ? y + 1 - ay : ay - y) * tdy) : Double.POSITIVE_INFINITY;
         double tmz = dz != 0 ? ((sz > 0 ? z + 1 - az : az - z) * tdz) : Double.POSITIVE_INFINITY;
         float count = 0f;
-        for (int step = 0; step < MAX_STEPS; step++) {
+        // one voxel crossing per step: |dx| + |dy| + |dz| of them to reach the far end
+        int maxSteps = Math.abs(ex - x) + Math.abs(ey - y) + Math.abs(ez - z) + 3;
+        for (int step = 0; step < maxSteps; step++) {
             double t;
             if (tmx < tmy && tmx < tmz) {
                 t = tmx;

@@ -47,6 +47,8 @@ import java.util.Set;
 public final class AmbientSoundHandler {
     /** Share of the diffuse leaves, grass and sand loops kept as a bed between the placed sounds. */
     public static final float BED = 0.35f;
+    /** The bed scales now (leaves, grass, sand), eased towards {@link #bedTarget}. */
+    private static final float[] bedNow = {1f, 1f, 1f};
     private static final int SELECT_EVERY = 10, OCC_EVERY = 10, OCC_PER_TICK = 3, RETRY_TICKS = 100, MAX_BREAKS = 3;
 
     private static final List<Emitter> emitters = new ArrayList<>();
@@ -96,7 +98,8 @@ public final class AmbientSoundHandler {
         if (!on) {
             if (wasOn) {
                 for (Emitter e : emitters) e.fading = true;
-                WindSoundHandler.setAmbientScales(1f, 1f);
+                WindSoundHandler.setAmbientScales(1f, 1f, 1f, 1f);
+                java.util.Arrays.fill(bedNow, 1f);
                 dTarget = dNow = 0f;
                 wasOn = false;
             }
@@ -109,7 +112,11 @@ public final class AmbientSoundHandler {
         AmbientScanner.tick(level, ex, ez);
         if (ticks % SELECT_EVERY == 0) select(mc, level, player, ex, ey, ez);
         dNow += (dTarget - dNow) * 0.05f;
-        WindSoundHandler.setAmbientScales(AmbientMix.diffuseScale(dNow), BED);
+        int mode = overlapMode();
+        bedNow[0] += (bedTarget(AmbientMix.Cat.LEAVES, mode) - bedNow[0]) * 0.05f;
+        bedNow[1] += (bedTarget(AmbientMix.Cat.GRASS, mode) - bedNow[1]) * 0.05f;
+        bedNow[2] += (bedTarget(AmbientMix.Cat.SAND, mode) - bedNow[2]) * 0.05f;
+        WindSoundHandler.setAmbientScales(AmbientMix.diffuseScale(dNow), bedNow[0], bedNow[1], bedNow[2]);
         follow(ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
         surfTick(mc, sounds, player.isEyeInFluid(FluidTags.WATER));
         occlusion(level, ex, ey, ez, player.isEyeInFluid(FluidTags.WATER));
@@ -125,7 +132,8 @@ public final class AmbientSoundHandler {
         surf.clear();
         java.util.Arrays.fill(retryAt, 0);
         AmbientScanner.reset();
-        WindSoundHandler.setAmbientScales(1f, 1f);
+        WindSoundHandler.setAmbientScales(1f, 1f, 1f, 1f);
+        java.util.Arrays.fill(bedNow, 1f);
         dTarget = dNow = 0f;
         windLayer = -1;
         wasOn = false;
@@ -135,6 +143,16 @@ public final class AmbientSoundHandler {
     // ------------------------------------------------------------------
     // Selection
     // ------------------------------------------------------------------
+
+    /**
+     * The bed share for a kind: {@link #BED} while it has a positional sound playing (not fading)
+     * and its gain is above 0; else 1, so the diffuse loop is heard as without the feature.
+     */
+    private static float bedTarget(AmbientMix.Cat c, int mode) {
+        if (gain(c, mode) <= 0f) return 1f;
+        for (Emitter e : emitters) if (e.cat == c && !e.fading) return BED;
+        return 1f;
+    }
 
     private static int overlapMode() {
         return switch (ClientSettings.ambientOverlap()) {
@@ -183,7 +201,7 @@ public final class AmbientSoundHandler {
         for (AmbientMix.Cat cat : new AmbientMix.Cat[]{AmbientMix.Cat.LEAVES, AmbientMix.Cat.GRASS, AmbientMix.Cat.SAND,
                 AmbientMix.Cat.RIVER, AmbientMix.Cat.LAKE, AmbientMix.Cat.SURF}) {
             float g = gain(cat, mode);
-            if (g <= 0f || (cat.wind ? !windAudible || underwater : !waterAudible) || ticks < retryAt[cat.ordinal()]) continue;
+            if (g <= 0f || (cat.wind ? !windAudible || underwater : !waterAudible)) continue;
             for (AmbientClusters.Cluster k : AmbientClusters.build(AmbientScanner.summaries(), cat, ex, ey, ez, cat.cap * 2 + 2)) {
                 AmbientClusters.place(k, ex, ey, ez, P);
                 double px = P[0], py = P[1], pz = P[2];
@@ -223,8 +241,10 @@ public final class AmbientSoundHandler {
                     case RIVER -> {
                         float w = AmbientMix.riverWidth(k.water, k.banks);
                         float rapids = k.rapids / Math.max(k.water, 1f);
+                        // the server's current where most columns know it; else from the blocks (slope, rapids)
                         float strength = com.github.xandergos.terraindiffusionmc.world.RiverWater.isActive()
-                                ? k.strength / Math.max(k.water, 1f)
+                                && k.known >= 0.5f * k.water && k.known > 0f
+                                ? k.strength / k.known
                                 : AmbientMix.riverStrengthFromBlocks((k.ymax - k.ymin) / Math.max(1f, (float) Math.sqrt(k.cells)), rapids);
                         variant = AmbientMix.riverEvent(w, rapids, strength, old != null ? old.variant : AmbientMix.BABBLE);
                         event = variant == AmbientMix.RAPIDS ? WeatherSounds.AMBIENT_RIVER_RAPIDS
@@ -336,7 +356,9 @@ public final class AmbientSoundHandler {
             draught = 1f;
             draughtPitch = 1f;
         }
-        windGain = g * (1f + 0.4f * ridge) * draught;
+        // the slider sets how much of the wind comes from its direction; the equal-power split keeps the total
+        d = g <= 0f ? 0f : Math.min(0.9f, d * g);
+        windGain = (1f + 0.4f * ridge) * draught;
         // the loudest wind layer, with 20% hysteresis
         int best = 0;
         for (int k = 1; k < 4; k++) if (WindSoundHandler.windLayerVolume(k) > WindSoundHandler.windLayerVolume(best)) best = k;
@@ -444,6 +466,14 @@ public final class AmbientSoundHandler {
             if (p.surf() != null) nextSurf.put(e.key, p.surf());
         }
         for (Emitter e : emitters) if (!keep.contains(e)) e.fading = true;
+        // at most N at once: the quietest fading ones beyond the budget stop now
+        int over = emitters.size() - ClientSettings.ambientMaxSources();
+        if (over > 0) {
+            List<Emitter> fading = new ArrayList<>();
+            for (Emitter e : emitters) if (e.fading && !e.isStopped()) fading.add(e);
+            fading.sort(java.util.Comparator.comparingDouble(Emitter::volume));
+            for (int i = 0; i < Math.min(over, fading.size()); i++) fading.get(i).end();
+        }
         surf.clear();
         surf.putAll(nextSurf);
         if (!windChosen) dTarget = 0f;

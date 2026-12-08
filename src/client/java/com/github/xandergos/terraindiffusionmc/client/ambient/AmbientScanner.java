@@ -240,7 +240,7 @@ public final class AmbientScanner {
         }
         double cx = x + 0.5, cy = top + 1.0, cz = z + 0.5;
         if (river) {
-            s.addRiver(cell, cx, cy, cz, strength, edge, rapid);
+            s.addRiver(cell, cx, cy, cz, strength, flow > 1, edge, rapid);
         } else if (edge) {
             if (sea) s.addSeaEdge(cell, cx, cy, cz, nx, nz);
             else s.addLakeEdge(cell, cx, cy, cz);

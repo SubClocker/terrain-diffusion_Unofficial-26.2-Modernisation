@@ -19,7 +19,9 @@ public final class ChunkSummary {
     public static final int BANK = 25, BANK_X = 26, BANK_Y = 27, BANK_Z = 28;
     public static final int RIVER_WATER = 29, RIVER_STRENGTH = 30, RAPIDS = 31, RIVER_YMIN = 32, RIVER_YMAX = 33;
     public static final int TOP_SUM = 34, TOP_MAX = 35, COLUMNS = 36;
-    public static final int FIELDS = 37;
+    /** River columns whose current came from the server (the strength sum counts only these). */
+    public static final int RIVER_KNOWN = 37;
+    public static final int FIELDS = 38;
 
     public final int cx, cz;
     public final float[] v = new float[CELLS * FIELDS];
@@ -107,12 +109,15 @@ public final class ChunkSummary {
     }
 
     /**
-     * A river column: its current strength (0.3..1, or 0.5 if unknown), whether it lies at a
+     * A river column: its current strength (0.3..1) if {@code known}, whether it lies at a
      * bank, and whether it is broken water (rapids: a drop to a neighbour, flowing water).
      */
-    public void addRiver(int cell, double x, double y, double z, float strength, boolean bank, boolean rapid) {
+    public void addRiver(int cell, double x, double y, double z, float strength, boolean known, boolean bank, boolean rapid) {
         add(cell, RIVER_WATER, 1f);
-        add(cell, RIVER_STRENGTH, strength);
+        if (known) {
+            add(cell, RIVER_KNOWN, 1f);
+            add(cell, RIVER_STRENGTH, strength);
+        }
         if (rapid) add(cell, RAPIDS, 1f);
         if (bank) {
             add(cell, BANK, 1f);

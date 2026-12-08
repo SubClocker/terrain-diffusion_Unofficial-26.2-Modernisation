@@ -80,7 +80,7 @@ public final class WindSoundHandler {
     private static final boolean[] rayEscaped = new boolean[RAYS.length];
     private static final float[] rayReach = new float[RAYS.length], rayHit = new float[RAYS.length];
     /** Scales set by the positional ambient sounds: the diffuse wind layers, and the leaves/grass/sand bed. */
-    private static float diffuseScale = 1f, bedScale = 1f;
+    private static float diffuseScale = 1f, leavesBed = 1f, grassBed = 1f, sandBed = 1f;
     /** The wind layers' volumes and pitches this tick before the diffuse scale (for the directional wind). */
     private static final float[] rawWind = new float[4], rawPitch = new float[4];
     private static boolean underwater;
@@ -147,9 +147,9 @@ public final class WindSoundHandler {
             rawPitch[k] = pitch[k];
             vol[k] *= diffuseScale;
         }
-        vol[WindMix.LEAVES] *= bedScale;
-        vol[WindMix.GRASS] *= bedScale;
-        vol[WindMix.SAND] *= bedScale;
+        vol[WindMix.LEAVES] *= leavesBed;
+        vol[WindMix.GRASS] *= grassBed;
+        vol[WindMix.SAND] *= sandBed;
 
         // a swell at the onset of each gust, followed through it as the gust grows and fades
         float gustVol = ClientSettings.gustSwells() ? Math.min(1f, WindMix.gust(speed, mean, place) * windGain) : 0f;
@@ -230,7 +230,7 @@ public final class WindSoundHandler {
         gusts.clear();
         open = connected = exposure = 1f;
         leaves = grass = sand = snow = 0f;
-        diffuseScale = bedScale = 1f;
+        diffuseScale = leavesBed = grassBed = sandBed = 1f;
         java.util.Arrays.fill(rawWind, 0f);
         java.util.Arrays.fill(rayEscaped, false);
         java.util.Arrays.fill(rayHit, -1f);
@@ -246,12 +246,14 @@ public final class WindSoundHandler {
 
     /**
      * Scales from the positional ambient sounds: {@code diffuse} for the four wind layers (the rest
-     * is heard from the wind's direction), {@code bed} for the leaves, grass and sand loops (the
-     * rest is heard at their places). 1 and 1 restore the wind as it is without them.
+     * is heard from the wind's direction), and one each for the leaves, grass and sand loops (the
+     * rest is heard at their places). All 1 restore the wind as it is without them.
      */
-    public static void setAmbientScales(float diffuse, float bed) {
+    public static void setAmbientScales(float diffuse, float leaves, float grass, float sand) {
         diffuseScale = Math.max(0f, Math.min(1f, diffuse));
-        bedScale = Math.max(0f, Math.min(1f, bed));
+        leavesBed = Math.max(0f, Math.min(1f, leaves));
+        grassBed = Math.max(0f, Math.min(1f, grass));
+        sandBed = Math.max(0f, Math.min(1f, sand));
     }
 
     /** Shelter of the ear: 0 enclosed, 1 in the open. */
