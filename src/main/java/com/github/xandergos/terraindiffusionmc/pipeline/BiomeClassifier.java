@@ -53,6 +53,8 @@ public final class BiomeClassifier {
     private static final FastNoiseLite SEASON_NOISE = fbm(90123, 3);
     private static final FastNoiseLite CONTACT_WARP = fbm(11223, 3);
     private static final FastNoiseLite VARIANT_NOISE = fbm(24680, 3);
+    private static final FastNoiseLite VARIANT_WARP = fbm(13579, 2);
+    private static final FastNoiseLite VARIANT_REGION = fbm(97531, 2);
 
     private static FastNoiseLite fbm(int seed, int octaves) {
         FastNoiseLite n = new FastNoiseLite(seed);
@@ -372,10 +374,29 @@ public final class BiomeClassifier {
         return x.province == a || x.province == b;
     }
 
-    /** Variant patch noise, decorrelated per parent so neighbouring biomes' variants don't line up. */
+    /** Gain that keeps the unbiased variant share near a third after the regional term widened the distribution. */
+    static final float VARIANT_GAIN = 0.899f;
+
+    /**
+     * Variant patch noise, decorrelated per parent so neighbouring biomes' variants don't line up.
+     * Irregular rather than evenly spaced blobs:
+     * - each parent has its own characteristic patch scale, log-uniform between 2 and 8 km;
+     * - the domain is warped at 4x that scale, giving lobed, stretched patches instead of round ones;
+     * - a regional term over about 8x the patch scale makes the variant common in some areas and
+     *   absent in others, so patch sizes and gaps vary widely instead of alternating on/off.
+     */
     static float variantNoise(Pixel x, TDBiome parent) {
         int o = parent.ordinal();
-        return VARIANT_NOISE.GetNoise((float) (x.mx / 3000.0 + 31.7 * o), (float) (x.mz / 3000.0 - 17.3 * o));
+        int h = (o + 1) * 0x9E3779B9;
+        float u = ((h >>> 8) & 0xFFFF) / 65535f;
+        double scale = 2000.0 * Math.pow(4.0, u);
+        float px = (float) (x.mx / scale + 31.7 * o);
+        float pz = (float) (x.mz / scale - 17.3 * o);
+        float wx = VARIANT_WARP.GetNoise(px * 0.25f, pz * 0.25f);
+        float wz = VARIANT_WARP.GetNoise(px * 0.25f + 57.1f, pz * 0.25f - 43.9f);
+        float n = VARIANT_NOISE.GetNoise(px + 0.7f * wx, pz + 0.7f * wz);
+        float reg = VARIANT_REGION.GetNoise(px * 0.12f + 11.3f * o, pz * 0.12f - 7.7f * o);
+        return VARIANT_GAIN * (n + 0.6f * reg);
     }
 
     /**

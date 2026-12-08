@@ -522,12 +522,12 @@ public final class ColumnPhysics {
             if (s.hRes[k] > 0) hs = Math.min(hs, s.hRes[k]);
             hs = Math.max(10, hs);
             // a deepening layer takes in the air above it: its water (qS is the mean of the lower half, where the surface
-            // flux goes, so that half grows by Δh/2) and, for the well-mixed part, its heat (dMix·h is conserved)
+            // flux goes, so that half grows by Δh/2). The well-mixed part's heat deficit dMix·h is conserved either way,
+            // as Q is: a deepening layer dilutes it with the air above, a shallowing one keeps its cold air (dropping
+            // dMix·(h_old − h) would warm the column out of nothing)
             double qAb = s.hRes[k] > 0 ? s.qRes[k] : qFt;
-            if (hs > hsOld) {
-                s.qS[k] += (qAb - s.qS[k]) * (hs - hsOld) / hs;
-                s.dMix[k] *= hsOld / hs;
-            }
+            if (hs > hsOld) s.qS[k] += (qAb - s.qS[k]) * (hs - hsOld) / hs;
+            s.dMix[k] *= hsOld / hs;
             s.hS[k] = hs;
             double cap = 25.0 * s.hS[k] / 3;                                // ΔT ≤ 25 K
             if (s.qDef[k] > cap) { s.qDrain[k] *= cap / s.qDef[k]; s.qDef[k] = cap; }
@@ -753,7 +753,7 @@ public final class ColumnPhysics {
             s.t2[k] = t2;
             s.q2[k] = qt - ql;
             double dT = 3 * s.qDef[k] / Math.max(10, s.hS[k]);
-            s.surfInv[k] = dT;
+            s.surfInv[k] = dT + s.dMix[k];                                 // ground to the layer's top: both shapes
             s.invDTheta[k] = s.hRes[k] > 0 ? Math.max(0, thetaFt(f, thG, s.hRes[k]) - thetaRes(s, k, s.hRes[k])) : 0;
             // fog depth: where the inversion's temperature is still below the dew point of the layer's water
             double fogTop = 0;

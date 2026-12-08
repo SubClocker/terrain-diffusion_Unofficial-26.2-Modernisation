@@ -144,6 +144,38 @@ final class MicroTerrain {
         return (byte) best;
     }
 
+    /**
+     * Mean water depth (m) over the water columns of the cell of {@code cellBlocks} blocks whose north-west corner is
+     * (bx0, bz0): the sea floor below sea level, a lake's or river's bed below its surface; 4×4 sub-samples. 0 when no
+     * sample is water, NaN when the terrain there is not loaded (never starts generation).
+     */
+    static float waterDepthAt(int bx0, int bz0, int cellBlocks) {
+        Reader rd = new Reader();
+        int sub = 4, stride = Math.max(1, cellBlocks / sub);
+        double sum = 0;
+        int got = 0, wet = 0;
+        for (int b = 0; b < sub; b++) {
+            for (int a = 0; a < sub; a++) {
+                int x = bx0 + a * stride + stride / 2, z = bz0 + b * stride + stride / 2;
+                HeightmapData t = rd.tile(x, z);
+                if (t == null) continue;
+                got++;
+                int r = Math.floorMod(z, t.height), c = Math.floorMod(x, t.width);
+                byte kd = columnKind(t, r, c);
+                float bed = t.heightmap[r][c];
+                if (kd == SEA) {
+                    sum += Math.max(0f, -bed);
+                    wet++;
+                } else if (kd == LAKE || kd == RIVER) {
+                    sum += Math.max(0f, t.water[r][c] - bed);
+                    wet++;
+                }
+            }
+        }
+        if (got == 0) return Float.NaN;
+        return wet == 0 ? 0f : (float) (sum / wet);
+    }
+
     /** The kind of one column of a model tile. */
     static byte columnKind(HeightmapData t, int r, int c) {
         if (t.water != null && t.water[r][c] != HeightmapData.NO_WATER) {

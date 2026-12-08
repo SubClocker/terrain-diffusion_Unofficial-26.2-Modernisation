@@ -9,11 +9,9 @@ void td_photon_shadow(inout float shadow, inout float shadow_cumulus_only, vec3 
     if (!td_active()) {
         return;
     }
-    vec3 p = vec3(
-        cameraPosition.x + cloud_pos.x / CLOUDS_SCALE,
-        SEA_LEVEL + (length(cloud_pos) - planet_radius) / CLOUDS_SCALE,
-        cameraPosition.z + cloud_pos.z / CLOUDS_SCALE
-    );
+    // (td_world_pos: the true world position, not Iris' shifted cameraPosition)
+    vec3 p = td_world_pos(vec3(cloud_pos.x, 0.0, cloud_pos.z) / CLOUDS_SCALE);
+    p.y = SEA_LEVEL + (length(cloud_pos) - planet_radius) / CLOUDS_SCALE;
     // Photon draws the map on the plane through the player that faces the light. Away from the
     // sun that plane climbs (d sin e cos e blocks at d blocks, the sun e above the horizon), above
     // a low cloud base within a few hundred blocks, and the weather's shadows count only the cloud

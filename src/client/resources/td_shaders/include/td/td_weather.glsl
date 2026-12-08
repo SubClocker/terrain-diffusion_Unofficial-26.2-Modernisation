@@ -1,13 +1,19 @@
 /*
     Terrain Diffusion: regional weather for shader packs.
 
-    Include once per program, after #version. Needs GLSL 1.30 or later. Declares only its own
-    uniforms (all named u...), and its functions are all named td_..., so it can sit next to any
-    pack's code. The Terrain Diffusion mod sets the uniforms through Iris; without the mod they are
-    0 and td_active() is false, so a pack can fall back to its own weather.
+    Include once per program, after #version. Needs GLSL 1.30 or later. Declares its own uniforms
+    (all named u...) and Iris' cameraPositionInt and cameraPositionFract (define
+    TD_NO_CAMERA_UNIFORMS before the include if the pack declares those itself), and its functions
+    are all named td_..., so it can sit next to any pack's code. The Terrain Diffusion mod sets the
+    uniforms through Iris; without the mod they are 0 and td_active() is false, so a pack can fall
+    back to its own weather.
 
-    Coordinates are world block coordinates (cameraPosition + player-space position); heights are
-    block y. A block is uWorldScaleMetersPerBlock metres wide and tall.
+    Coordinates are true world block coordinates; heights are block y. A block is
+    uWorldScaleMetersPerBlock metres wide and tall. NOT cameraPosition + player-space position:
+    Iris shifts cameraPosition (x and z, by multiples of 30000 blocks) once the camera is more than
+    30000 blocks from the origin, so that sum lands up to hundreds of km from where the weather is.
+    Use td_world_pos(player-space position), or td_world_unshift(pack world position,
+    cameraPosition) for a position a pack has already made from cameraPosition.
 
     The weather comes in two pages, N x N cells each, of the same fields: the near grid (from
     uWeatherGridOriginXZ, uWeatherGridWorldSize blocks across, about 80 km) and the far grid (from
@@ -99,6 +105,64 @@ uniform vec4 uTempGrade;                  // x air degC over the player (smoothe
                                           // underwater), z heat shimmer 0..1 (hot, dry, clear, outdoors), w seconds (wraps every 20 pi s)
 uniform vec4 uPrecipSlant;                // x,y rain slant (horizontal blocks per block of fall, downwind), z snow slant,
                                           // w 1 = the mod already slants the weather geometry by the wind (drop the pack's tilt)
+
+// --- the camera's true world position --------------------------------------------------------
+
+#if !defined TD_NO_CAMERA_UNIFORMS && !defined TD_CAMERA_INT_DECLARED
+#define TD_CAMERA_INT_DECLARED
+uniform ivec3 cameraPositionInt;          // Iris: floor of the camera's world position, not shifted
+uniform vec3 cameraPositionFract;         // Iris: the rest of it, 0..1
+#endif
+
+/*
+    Iris hands packs a cameraPosition that it shifts by multiples of 30000 blocks in x and z once
+    the camera is more than 30000 blocks out (or jumps more than 1000), to keep the pack's float
+    maths precise (Iris' CameraUniforms.CameraPositionTracker). The weather's uniforms are in true
+    world coordinates, so every weather lookup takes its position from cameraPositionInt and
+    cameraPositionFract instead, which Iris leaves unshifted.
+
+    Precision: the integer part is exact in a float up to 2^24 blocks. The small terms are added
+    together before the large one, so the sum is off by about one float step of the result (1/32
+    block around 435 000 blocks, 1/16 around 1 000 000): far below the weather's texels (hundreds
+    of blocks) and the ground fog's. Patterns with a short repeat (td_wind_displacement) take the position from
+    td_world_pos_wrapped, which drops whole repeats in integer maths first and stays precise
+    anywhere.
+*/
+
+// World position of a player-space position (relative to the camera, as gbufferModelViewInverse gives it)
+vec3 td_world_pos(vec3 scene_pos) {
+    return vec3(cameraPositionInt) + (cameraPositionFract + scene_pos);
+}
+
+// True world position of a position a pack made as cameraPosition + player-space position
+vec3 td_world_unshift(vec3 pack_world_pos, vec3 pack_camera_position) {
+    return td_world_pos(pack_world_pos - pack_camera_position);
+}
+
+// x mod period, 0 <= result < period, for any int x (GLSL leaves % of a negative number undefined)
+int td_imod(int x, int period) {
+    int m = x - period * int(floor(float(x) / float(period)));
+    if (m < 0) m += period;
+    if (m >= period) m -= period;
+    return m;
+}
+
+// World position of a player-space position, with x and z taken mod `period` blocks (whole repeats
+// dropped in integer maths first): the same as td_world_pos for a pattern repeating every `period`
+// blocks, and precise however far out the camera is.
+vec3 td_world_pos_wrapped(vec3 scene_pos, int period) {
+    vec3 c = vec3(float(td_imod(cameraPositionInt.x, period)), float(cameraPositionInt.y),
+                  float(td_imod(cameraPositionInt.z, period)));
+    return c + (cameraPositionFract + scene_pos);
+}
+
+// The same for a position a pack made as cameraPosition + player-space position
+vec3 td_world_unshift_wrapped(vec3 pack_world_pos, vec3 pack_camera_position, int period) {
+    return td_world_pos_wrapped(pack_world_pos - pack_camera_position, period);
+}
+
+// td_wind_displacement repeats every this many blocks in x and z (uWindOffsetXZ wraps with it)
+const int TD_WIND_REPEAT = 4608;
 
 // --- basics ---------------------------------------------------------------------------------
 
@@ -2354,7 +2418,9 @@ vec2 td_heat_shimmer_offset(vec2 uv, float dist_blocks, float far_blocks, vec2 v
 
 /*
     How a plant or leaf vertex at world position p sways in the wind (blocks). Use the same call
-    in gbuffers_terrain and in the shadow pass, so the shadows move with the plants.
+    in gbuffers_terrain and in the shadow pass, so the shadows move with the plants. It repeats
+    every TD_WIND_REPEAT blocks in x and z: pass td_world_pos_wrapped(player-space position,
+    TD_WIND_REPEAT), which is the true position for it and stays precise far from the origin.
 
     exposure: 0 sheltered .. 1 in the open, e.g. skylight squared, halved for leaves.
     tall_top: the top half of a two-block plant (bends further).
@@ -2374,7 +2440,10 @@ vec3 td_wind_displacement(vec3 p, float exposure, bool tall_top) {
     float amp = min(0.025 + 0.0045 * speed, 0.14) * (0.6 + 0.8 * gust);
 
     float ph = 6.2831853 * uWindPhase;
-    float k = dot(p, vec3(1.37, 0.71, 1.13));
+    // whole cycles every TD_WIND_REPEAT blocks in x and z (1005 and 829 of them, about 1.37 and 1.13
+    // radians per block), so a position from td_world_pos_wrapped sways exactly as the true one
+    const float td_wind_cycle = 6.2831853 / float(TD_WIND_REPEAT);
+    float k = dot(p, vec3(1005.0 * td_wind_cycle, 0.71, 829.0 * td_wind_cycle));
     float along = sin(ph + k) + 0.5 * sin(2.0 * ph + 1.7 * k);
     float across = sin(3.0 * ph + 2.3 * k + 1.1) * 0.6;
 
