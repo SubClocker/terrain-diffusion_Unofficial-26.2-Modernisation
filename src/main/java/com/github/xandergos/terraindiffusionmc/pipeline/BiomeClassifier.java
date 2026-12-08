@@ -249,6 +249,17 @@ public final class BiomeClassifier {
             return t >= 19f && tMin >= 14f;
         }
 
+        /**
+         * Tropical climate regime judged at sea level: the model's temperatures are already lapse-adjusted,
+         * so tropical highlands (East Africa, the Andes) fail {@link #tropical()} although their climate is
+         * tropical. Above 1000 m the lapse is added back and the small seasonal range is required instead.
+         */
+        boolean tropicalRegime() {
+            if (elev <= 1000f) return tropical();
+            float lift = 0.0055f * elev;
+            return tStd < 3.5f && t + lift >= 19f && tMin + lift >= 14f;
+        }
+
         boolean montane() {
             return elev > ALPINE_ELEV || (elev > 800f && relief > 160f);
         }
@@ -771,6 +782,9 @@ public final class BiomeClassifier {
         TDBiome mfs = mountainForestSteppe(x);
         if (mfs != null) return mfs;
         if (margin == DESERT_STEPPE) return DESERT_STEPPE;
+        // pinyon-juniper on sunny, rocky mid-mountain ground; alpine steppe keeps the flats
+        if (x.elev >= 1300f && x.elev <= 2700f && x.t >= 4f && x.t <= 15f && x.dry >= 0.62f + 0.03f * j
+                && x.relief > 30f && (x.tpiS > 0f || x.slope > 0.15f)) return PINYON_JUNIPER_WOODLAND;
         if (x.elev > 2600f || (x.montane() && x.t < 5f)) return ALPINE_STEPPE;
         // thornveld: warm-temperate, frost-prone acacia grassland on the moist side of the warm steppe
         boolean mallee = x.realm == Realm.AUSTRALASIAN && x.t < 20f;
@@ -799,6 +813,8 @@ public final class BiomeClassifier {
             }
         }
         float j = x.jitter();
+        // tropical highland grassland with scattered trees (East African and Ethiopian highlands)
+        if (x.elev > 1500f && x.tropicalRegime()) return MONTANE_SAVANNA;
         if (x.tropical()) {
             if (x.elev > 1500f) return MONTANE_SAVANNA;
             if (x.dry >= 1.50f + 0.05f * j && x.pCv > 45f) return forestSavanna(x);
@@ -850,6 +866,8 @@ public final class BiomeClassifier {
     }
 
     static TDBiome humid(Pixel x) {
+        // tropical montane cloud forest, recognised by the lapse-corrected regime
+        if (x.montane() && x.elev > 1000f && x.dry > 2.0f && !x.tropical() && x.tropicalRegime()) return CLOUD_FOREST;
         if (x.tropical()) {
             if (x.montane() && x.dry > 2.0f && x.t < 23f) return CLOUD_FOREST;
             float j = x.jitter();
