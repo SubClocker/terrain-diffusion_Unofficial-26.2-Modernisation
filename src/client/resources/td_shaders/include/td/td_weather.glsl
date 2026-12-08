@@ -1722,8 +1722,11 @@ vec3 td_flash_ambient() {
     The glow on the sky of flashes too far for the clouds to be marched (beyond reach blocks): a
     patch of light low over the horizon where the storm is, as wide as its lit cloud and fading
     above its height, dimmed by the haze between. Only on the sky (max_distance < 0). Flat ground.
+    depth: the glow's brightness-weighted distance along the ray (blocks), 1e7 without any glow
+    (for the pack's aerial perspective, which would otherwise dim it by the whole atmosphere).
 */
-vec3 td_lightning_sky(vec3 origin, vec3 dir, float max_distance, float reach) {
+vec3 td_lightning_sky(vec3 origin, vec3 dir, float max_distance, float reach, out float depth) {
+    depth = 1e7;
     int n = int(uLightningCount + 0.5);
     if (n <= 0 || max_distance >= 0.0) return vec3(0.0);
     float mpb = td_mpb();
@@ -1731,7 +1734,7 @@ vec3 td_lightning_sky(vec3 origin, vec3 dir, float max_distance, float reach) {
     if (hl < 1e-4) return vec3(0.0);
     vec2 hd = dir.xz / hl;
     float elev = atan(dir.y, hl);
-    float g = 0.0;
+    float g = 0.0, gd = 0.0;
     for (int i = 0; i < 16; i++) {
         if (i >= n) break;
         vec4 a = texelFetch(uLightningTex, ivec2(i, 0), 0);
@@ -1745,8 +1748,11 @@ vec3 td_lightning_sky(vec3 origin, vec3 dir, float max_distance, float reach) {
         float dh = (a.y - origin.y) * mpb;
         float ef = atan(dh, dm);
         float shape = exp(-(az * az) / (sigma * sigma)) * exp(-max(elev - ef, 0.0) / 0.08);
-        g += a.w * shape * beyond * (1.0 - td_haze(dm, max(dh, 0.0)));
+        float gi = a.w * shape * beyond * (1.0 - td_haze(dm, max(dh, 0.0)));
+        g += gi;
+        gd += gi * d / hl;
     }
+    if (g > 0.0) depth = gd / g;
     return TD_FLASH_COLOR * TD_ISO * 0.4 * g;
 }
 
@@ -2213,7 +2219,13 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
             r.transmittance *= rc.transmittance;
         }
         // and the glow of flashes beyond the clouds' reach, behind everything
-        if (layers) r.scattering += r.transmittance * td_lightning_sky(origin, dir, max_distance, reach);
+        if (layers) {
+            float glow_depth;
+            vec3 glow = td_lightning_sky(origin, dir, max_distance, reach, glow_depth);
+            r.scattering += r.transmittance * glow;
+            // nothing else on this ray: its distance is the glow's (not the edge of the atmosphere)
+            if (weight <= 0.0 && rc.transmittance >= 0.999 && dot(glow, vec3(1.0)) > 0.0) r.depth = glow_depth;
+        }
     }
 #endif
     td_beyond = false;

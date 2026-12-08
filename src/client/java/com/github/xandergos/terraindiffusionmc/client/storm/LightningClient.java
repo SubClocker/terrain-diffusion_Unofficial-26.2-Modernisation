@@ -36,7 +36,8 @@ public final class LightningClient {
 
     public static final int MAX_FLASHES = 16;
     /** Without a {@code weather_lightning1} for this long (ms) the server is taken not to send any. */
-    private static final long SERVER_SILENT_MS = 60_000;
+    /** Unpaused client ticks without a lightning message after which the server is taken not to send any (60 s). */
+    private static final int SERVER_SILENT_TICKS = 1200;
     /** The diffusion length of a flash's light in cloud (m): the glow's radius in the texture. */
     private static final float GLOW_M = 2_500f;
 
@@ -68,7 +69,8 @@ public final class LightningClient {
     private static final List<Flash> FLASHES = new ArrayList<>();
     /** The gentle pulses' limiter. */
     private static final FlashEnvelope.Limiter PULSES = new FlashEnvelope.Limiter();
-    private static long lastPayloadMs = Long.MIN_VALUE / 2;
+    /** Unpaused client ticks since the last lightning message (a pause does not count as silence). */
+    private static int silentTicks = Integer.MAX_VALUE;
     private static long received;
 
     // per frame (render thread reads, client thread writes: both are the main thread in Minecraft)
@@ -95,12 +97,12 @@ public final class LightningClient {
         ThunderSoundScheduler.clear();
         count = 0;
         ambient = brightest = 0f;
-        lastPayloadMs = Long.MIN_VALUE / 2;
+        silentTicks = Integer.MAX_VALUE;
     }
 
     /** Whether the server sends lightning (a {@code weather_lightning1} in the last minute). */
     public static boolean serverSends() {
-        return System.currentTimeMillis() - lastPayloadMs < SERVER_SILENT_MS;
+        return silentTicks < SERVER_SILENT_TICKS;
     }
 
     /** Whether the regional weather's lightning (and thunder) replaces vanilla's: in its overworld. */
@@ -119,7 +121,7 @@ public final class LightningClient {
     // --- events ----------------------------------------------------------------------------------
 
     static void receive(LightningPayload p) {
-        lastPayloadMs = System.currentTimeMillis();
+        silentTicks = 0;
         received += p.events().size();
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
@@ -190,12 +192,15 @@ public final class LightningClient {
     private static void tick(Minecraft mc) {
         ClientLevel level = mc.level;
         if (level == null) return;
-        ThunderSoundScheduler.tick(mc);
-        if (mc.isPaused()) return;
+        if (!mc.isPaused() && silentTicks < Integer.MAX_VALUE) silentTicks++;
         if (!handles()) {
+            // (Nether, End, or the regional weather gone stale: nothing queued may play here)
             if (!FLASHES.isEmpty()) FLASHES.clear();
+            if (ThunderSoundScheduler.busy()) ThunderSoundScheduler.clear();
             return;
         }
+        ThunderSoundScheduler.tick(mc);
+        if (mc.isPaused()) return;
         double now = level.getGameTime();
         boolean gentle = ClientSettings.gentleFlashes();
         for (Flash f : FLASHES) {

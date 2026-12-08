@@ -139,6 +139,10 @@ public final class LightningService {
         };
     }
 
+    /** Within this distance of a lattice's centre every flash comes from a 1 km cell (an outer cell is used whole
+     *  only when its centre lies beyond {@link LightningField#INNER_M}, and its corners are half a diagonal nearer). */
+    static final double BOLT_RADIUS_M = LightningField.INNER_M - LightningField.OUTER_CELL_M * Math.sqrt(0.5);
+
     private static void send(ServerLevel level, long t) {
         long w = t / LightningField.WINDOW_TICKS + 1;
         long windowTick = w * LightningField.WINDOW_TICKS;
@@ -156,6 +160,10 @@ public final class LightningService {
                 for (int i = 0; i < events.size(); i++) {
                     LightningEvent e = events.get(i);
                     if (e.type() != LightningEvent.CLOUD_TO_GROUND) continue;
+                    // only flashes from this player's 1 km cells strike: a far player's 4 km cell over someone
+                    // else's chunks hashes to other flashes than that player's own 1 km cells there
+                    double bx = e.xM() - lat.centreX, bz = e.zM() - lat.centreZ;
+                    if (bx * bx + bz * bz >= BOLT_RADIUS_M * BOLT_RADIUS_M) continue;
                     if (bolt(level, e, windowTick, mpb)) events.set(i, e.withBolt(true));
                 }
             }

@@ -55,6 +55,11 @@ public final class ThunderSoundScheduler {
         PLAYING.clear();
     }
 
+    /** Whether anything is queued or playing. */
+    public static boolean busy() {
+        return !QUEUE.isEmpty() || !PLAYING.isEmpty();
+    }
+
     public static int pending() {
         return QUEUE.size();
     }
@@ -82,6 +87,12 @@ public final class ThunderSoundScheduler {
             double front = ThunderAcoustics.SPEED * Math.max(0.0, now - p.tick) / 20.0;   // metres
             double[] near = nearest(p, ear);
             double nearM = Math.sqrt(near[0]) * mpb;
+            // never heard (a little margin for the listener walking towards it): drop it now, so far flashes do
+            // not fill the queue and push out the near ones whose sound is about to arrive
+            if (nearM > GIVE_UP_M + 2.0 * ThunderAcoustics.SPEED) {
+                it.remove();
+                continue;
+            }
             if (front < nearM) {
                 if (front > GIVE_UP_M) it.remove();
                 continue;
@@ -122,7 +133,18 @@ public final class ThunderSoundScheduler {
                 return;
             }
         }
-        if (PLAYING.size() >= MAX_PLAYING) {
+        float[] w = ThunderAcoustics.weights(nearM, p.intraCloud);
+        float[] vol = new float[ThunderAcoustics.BANDS];
+        int bands = 0;
+        for (int k = 0; k < ThunderAcoustics.BANDS; k++) {
+            if (w[k] <= 0.02f) continue;
+            vol[k] = Math.min(1f, w[k] * ThunderAcoustics.bandLevel(k, nearM, p.peak, rain) * volume);
+            if (vol[k] >= MIN_VOLUME) bands++;
+            else vol[k] = 0f;
+        }
+        if (bands == 0) return;
+        // one entry per band sound: make room for all of them, or merge
+        while (PLAYING.size() + bands > MAX_PLAYING) {
             Thunder quietest = null;
             for (Thunder t : PLAYING) if (quietest == null || t.loudness < quietest.loudness) quietest = t;
             if (quietest == null || quietest.loudness >= level) {
@@ -132,16 +154,14 @@ public final class ThunderSoundScheduler {
             sounds.stop(quietest);
             PLAYING.remove(quietest);
         }
-        float[] w = ThunderAcoustics.weights(nearM, p.intraCloud);
         float pitch = ThunderAcoustics.pitch(nearM);
         int len = ThunderAcoustics.variant(nearM, farM, WeatherSounds.THUNDER_SECONDS);
         double dx = near[2] - ear.x, dy = near[3] - ear.y, dz = near[4] - ear.z;
         double d = Math.sqrt(dx * dx + dy * dy + dz * dz);
         Vec3 dir = d < 1e-6 ? new Vec3(0, 1, 0) : new Vec3(dx / d, dy / d, dz / d);
         for (int k = 0; k < ThunderAcoustics.BANDS; k++) {
-            if (w[k] <= 0.02f) continue;
-            float v = Math.min(1f, w[k] * ThunderAcoustics.bandLevel(k, nearM, p.peak, rain) * volume);
-            if (v < MIN_VOLUME) continue;
+            float v = vol[k];
+            if (v <= 0f) continue;
             Thunder t = new Thunder(WeatherSounds.THUNDER[k][len], v, pitch, dir, level, now,
                     now + 20.0 * WeatherSounds.THUNDER_SECONDS[len] / pitch);
             sounds.play(t);
