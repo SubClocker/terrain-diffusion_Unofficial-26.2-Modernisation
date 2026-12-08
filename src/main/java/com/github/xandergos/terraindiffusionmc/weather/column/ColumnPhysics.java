@@ -11,11 +11,17 @@ import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
  *   <li><b>Simulated</b>: the surface energy balance with force-restore soil temperature (Deardorff 1978; Noilhan &amp;
  *   Planton 1989), the convective mixed layer as a slab (Lilly 1968; Tennekes 1973; CLASS, Vilà-Guerau de Arellano et
  *   al. 2015): depth h, θ_m, q_m, entrainment against the jump at h; the residual layer left by the evening collapse
- *   (h_res, θ_res, q_res); the stable night layer (depth h_s, heat deficit Q, humidity q_s); dew, fog water by
- *   saturation adjustment; the soil's daily and seasonal heat stores, with the latent heat of the soil water's freezing
- *   (zero curtain) and conduction from the deep soil.</li>
+ *   (h_res, θ_res, its stratification g_res, q_res), each level brought back toward the free troposphere by the
+ *   large-scale flow; the stable night layer (depth h_s, heat deficit Q with its drained part, the well-mixed cooling of
+ *   a fog, humidity q_s), which a day too weak to mix it out keeps; its clear-air longwave flux divergence; fog-top
+ *   longwave cooling; cold-air drainage from the valley sidewalls (their own skin), terrain blocking of the wind by the
+ *   relief (Froude number); dew, fog water by saturation adjustment; the soil's daily and seasonal heat stores, with
+ *   the latent heat of the soil water's freezing (zero curtain) and conduction from the deep soil.</li>
  *   <li><b>Closure</b>: Louis (1979) bulk transfer with stability, entrainment ratio β = 0.2 plus the shear term,
- *   Zilitinkevich (1972) equilibrium night-layer depth with the constant f of D2, Prata (1996) clear-sky emissivity,
+ *   Zilitinkevich (1972) equilibrium night-layer depth with the constant f of D2 (neutral-stable interpolation of
+ *   Zilitinkevich &amp; Mironov 1996), the night layer's clear-air emissivity from the emission kernel of the downwelling
+ *   longwave (Garratt &amp; Brost 1981; André &amp; Mahrt 1982), fog-top cooling mixed through the fog (Duynkerke 1999;
+ *   Nakanishi 2000), the dividing streamline (Sheppard 1956) for the relief's blocking, Prata (1996) clear-sky emissivity,
  *   with the emission-weighted departure of the lowest 1.5 km from the standard lapse rate (inversions radiate down),
  *   the Jarvis/Noilhan-Planton stomatal temperature factor (dormant cold vegetation),
  *   two-stream cloud transmission T = 1/(1 + 0.75(1−g)τ), cloud and fog emissivity (Stephens 1978), Lacis &amp; Hansen
@@ -118,13 +124,15 @@ public final class ColumnPhysics {
     public static final class State {
         public final int n;
         // soil / surface
-        public final double[] ts, td;
+        // (tsW: the skin of the valley's sidewalls at night, the slopes the cold air drains from)
+        public final double[] ts, td, tsW;
         // mixed layer (h = 0 at night)
         public final double[] h, thm, qm;
-        // residual layer (hRes = 0: none)
-        public final double[] hRes, thRes, qRes;
-        // stable night layer: depth, heat deficit (K·m), humidity (total water)
-        public final double[] hS, qDef, qS;
+        // residual layer (hRes = 0: none): depth, mean θ, its stratification dθ/dz (K/m), humidity
+        public final double[] hRes, thRes, gRes, qRes;
+        // stable night layer: depth, heat deficit (K·m) with the surface-concentrated shape, the part of it brought by
+        // cold-air drainage (K·m), the well-mixed cooling of the whole layer (K, fog-top cooling), humidity (total water)
+        public final double[] hS, qDef, qDrain, dMix, qS;
         // climate closure of the free troposphere: offset (K) and the 1-day running mean of T2 it tracks
         public final double[] ftOff, t2Ema;
         // frozen fraction (0..1) of the water in the soil's daily layer (latent store of the zero curtain)
@@ -135,8 +143,9 @@ public final class ColumnPhysics {
 
         public State(int n) {
             this.n = n;
-            ts = new double[n]; td = new double[n]; h = new double[n]; thm = new double[n]; qm = new double[n];
-            hRes = new double[n]; thRes = new double[n]; qRes = new double[n]; hS = new double[n]; qDef = new double[n];
+            ts = new double[n]; td = new double[n]; tsW = new double[n]; h = new double[n]; thm = new double[n]; qm = new double[n];
+            hRes = new double[n]; thRes = new double[n]; gRes = new double[n]; qRes = new double[n]; hS = new double[n];
+            qDef = new double[n]; qDrain = new double[n]; dMix = new double[n];
             qS = new double[n]; ftOff = new double[n]; frz = new double[n]; t2Ema = new double[n]; t2 = new double[n]; q2 = new double[n]; sens = new double[n]; lat = new double[n];
             gflux = new double[n]; rnet = new double[n]; swDown = new double[n]; lwDown = new double[n]; ustar = new double[n];
             fog = new double[n]; fogTop = new double[n]; lcl = new double[n]; invDTheta = new double[n]; surfInv = new double[n];
@@ -153,6 +162,7 @@ public final class ColumnPhysics {
         double pg = f.pGroundHpa();
         double t = f.sea && !Double.isNaN(f.sstC) ? f.sstC : f.tRefC;
         s.ts[k] = t;
+        s.tsW[k] = t;
         s.td[k] = f.sea ? t : 0.5 * (f.tRefC + f.tDeepClimC);
         double th = Thermo.theta(f.tRefC + Thermo.T0, pg);
         double q = Thermo.qFromRh(f.rhAirMass, f.tRefC, pg);
@@ -161,9 +171,12 @@ public final class ColumnPhysics {
         s.qm[k] = q;
         s.hRes[k] = 1000;
         s.thRes[k] = th + f.gammaFt * 500;
+        s.gRes[k] = f.gammaFt;
         s.qRes[k] = q;
         s.hS[k] = 50;
         s.qDef[k] = 0;
+        s.qDrain[k] = 0;
+        s.dMix[k] = 0;
         s.qS[k] = q;
         s.t2[k] = f.tRefC;
         s.q2[k] = q;
@@ -179,16 +192,25 @@ public final class ColumnPhysics {
     /** θ (K) of the free troposphere at height z above the ground (the air mass's mean θ at the ground + γ z). */
     static double thetaFt(Forcing f, double thG, double z) { return thG + f.gammaFt * z; }
 
+    /**
+     * θ of the residual layer at height z: its mean θ_res at mid-depth with the stratification g_res it keeps. The layer
+     * left by the evening collapse is neutral; the large-scale flow brings each level back toward the free troposphere
+     * at that level (see the relaxation in {@link #substep}), so it takes on the free troposphere's lapse rate on the
+     * time of {@link #residualRelaxS}: by sunrise a summer residual layer is weakly stable (~1-3 K/km, Stull 1988
+     * §1.5, §11.1), which is what the morning mixed layer has to grow into.
+     */
+    static double thetaRes(State s, int k, double z) { return s.thRes[k] + s.gRes[k] * (z - 0.5 * s.hRes[k]); }
+
     /** θ above the convective layer at height z (stable remnant, residual layer, free troposphere). */
     static double thetaAbove(State s, int k, Forcing f, double thG, double z) {
         double ft = thetaFt(f, thG, z);
         double hr = s.hRes[k];
-        double base = hr > 0 && z < hr ? s.thRes[k] : ft;
+        double base = hr > 0 && z < hr ? thetaRes(s, k, z) : ft;
         double hs = s.hS[k];
-        if (hs > 0 && z < hs && s.qDef[k] > 0) {
-            double top = hr > 0 && hs <= hr ? s.thRes[k] : thetaFt(f, thG, hs);
+        if (hs > 0 && z < hs && (s.qDef[k] > 0 || s.dMix[k] > 0)) {
+            double top = hr > 0 && hs <= hr ? thetaRes(s, k, hs) : thetaFt(f, thG, hs);
             double dT = 3 * s.qDef[k] / hs;
-            return Math.min(base, top - dT * (1 - z / hs) * (1 - z / hs));
+            return Math.min(base, top - dT * (1 - z / hs) * (1 - z / hs) - s.dMix[k]);
         }
         return base;
     }
@@ -249,12 +271,29 @@ public final class ColumnPhysics {
         // fitted to screen-level T over ordinary lapse rates, so the profile's departure from the standard lapse rate,
         // weighted by where the emission comes from, is added (an inversion's warm air radiates down to the ground)
         double tEm = tA + emissionAnomaly(s, k, f, thG, pi, tA, day);
-        double lwd = longwaveDown(tEm, Math.min(qA, Thermo.qsat(tA, pg)), pg, f.low, f.mid, f.high, baseLowM,
-                s.lwp[k]);
+        double qClr = Math.min(qA, Thermo.qsat(tA, pg));
+        double lwClr = longwaveDown(tEm, qClr, pg, f.low, f.mid, f.high, baseLowM, 0);
+        // fog at the ground (grey body of emissivity ε_f(LWP), Stephens 1978) radiates at its own temperature, the 2 m air's
+        double ef = s.lwp[k] > 0 ? fogEmissivity(s.lwp[k]) : 0;
+        double lwd = ef > 0 ? (1 - ef) * lwClr + ef * SIGMA * Math.pow(tA + Thermo.T0, 4) : lwClr;
         double eps = f.sea ? 0.98 : 0.97;
 
-        // --- bulk exchange coefficients (Louis 1979)
-        double u = Math.max(U_MIN, f.wind10 * (day ? 1.0 : Math.log(zr / f.z0M) / Math.log(10.0 / f.z0M)));
+        // --- terrain blocking at night (valleys and ridges, relief D = |TPI|): the wind above the surface layer can lift air
+        // through a height U/N only (Sheppard 1956; dividing streamline, Snyder et al. 1985), so the share of the relief
+        // below it, max(0, 1 − Fr) with Fr = U/(N D), keeps its cold air: a valley's pool is not ventilated, its floor is
+        // sheltered from the wind and the slopes' cold air drains into it; with Fr ≥ 1 the flow sweeps the relief.
+        // N from the night profile over the relief, at least that of the free troposphere.
+        double trap = 0, relief = Math.abs(f.tpiM);
+        if (!day && relief > 1 && !f.sea) {
+            double zTop = Math.min(relief, 1500);
+            double dth = Math.max(f.gammaFt * zTop, stableTheta(s, k, f, thG, zTop) - thA);
+            double nBv = Math.sqrt(Thermo.G / thA * dth / zTop);
+            trap = Math.max(0, 1 - U_ABOVE_RATIO * Math.max(U_MIN, f.wind10) / (nBv * relief));
+        }
+        // --- bulk exchange coefficients (Louis 1979); a valley floor under its trapped pool keeps only the share of the
+        // wind not blocked (the sub-grid meandering minimum U_MIN stays)
+        double uOpen = Math.max(U_MIN, f.wind10 * (day ? 1.0 : Math.log(zr / f.z0M) / Math.log(10.0 / f.z0M)));
+        double u = f.tpiM < 0 ? Math.max(U_MIN, uOpen * (1 - trap)) : uOpen;
         double z0h = f.sea ? f.z0M : f.z0M / 10.0;
         double lnM = Math.log(zr / f.z0M), lnH = Math.log(zr / z0h);
         double tsK = s.ts[k] + Thermo.T0;
@@ -380,37 +419,132 @@ public final class ColumnPhysics {
                 thmNew -= Thermo.L_OVER_CP * dqr / pi;
             }
             s.h[k] = hNew; s.thm[k] = thmNew; s.qm[k] = Math.max(1e-5, qmNew);
-            if (hNew >= s.hS[k]) { s.hS[k] = 0; s.qDef[k] = 0; }
+            if (hNew >= s.hS[k]) { s.hS[k] = 0; s.qDef[k] = 0; s.qDrain[k] = 0; s.dMix[k] = 0; }
+            s.tsW[k] = s.ts[k];
             if (hNew >= s.hRes[k]) { s.hRes[k] = 0; }
-            if (wthv < 0 && rn < 0) collapse(s, k);                         // evening: the convective layer dies
+            if (wthv < 0 && rn < 0) collapse(s, k, f, thG);                // evening: the convective layer dies
         } else {
-            // --- stable night layer: the surface flux (and drainage) builds the heat deficit
-            double taf = topoAmplification(f.tpiM);
-            // implicit in Q: the 2 m air the flux is computed from cools by (3/h)(1−2/h)²·ΔQ, so with wth = ch·u·(θs − θa)
-            // the explicit step (loop gain dt·taf·ch·u·c up to > 2 just after the evening collapse) would overshoot and
-            // flip H back and forth; the implicit form never pushes θ(2 m) past θ_skin
+            // --- stable night layer
+            // (1) the floor's own surface flux, implicit in Q: the 2 m air the flux is computed from cools by
+            // (3/h)(1−2/h)²·ΔQ, so with wth = ch·u·(θs − θa) the explicit step (loop gain dt·ch·u·c up to > 2 just after
+            // the evening collapse) would overshoot and flip H back and forth; the implicit form never pushes θ(2 m)
+            // past θ_skin. Where the air is warmer than the ground the flux heats the layer: first its shaped deficit,
+            // then the well-mixed part.
             double hsE = Math.max(10, s.hS[k]), cQ = 3.0 / hsE * Math.pow(1 - 2.0 / hsE, 2);
-            s.qDef[k] = Math.max(0, s.qDef[k] - dt * wth * taf / (1 + dt * taf * ch * u * cQ));
-            s.qDef[k] -= dt * s.qDef[k] / tauAdv;                           // the cold pool is replaced by advection
-            double L = wth < 0 ? -ust * ust * ust * thA / (KARMAN * Thermo.G * wth) : 1e4;
-            double hEq = Math.max(15, Math.min(600, 0.4 * Math.sqrt(ust * Math.min(L, 1e4) / F0)));
-            double hs = s.hS[k] <= 0 ? 15 : s.hS[k];
-            hs += dt * (hEq - hs) * F0;                                      // adjusts on the inertial time 1/f
-            if (s.hRes[k] > 0) hs = Math.min(hs, s.hRes[k]);
-            s.hS[k] = Math.max(10, hs);
-            double cap = 25.0 * s.hS[k] / 3;                                // ΔT ≤ 25 K
-            s.qDef[k] = Math.min(s.qDef[k], cap);
-            s.qS[k] = Math.max(1e-5, s.qS[k] + dt * wq / Math.max(10, 0.5 * s.hS[k]));
-            s.qS[k] += dt * (qAir - s.qS[k]) / tauAdv;
-            if (rainK > 0) s.qS[k] += rainK * dt * Math.max(0, Thermo.qsat(tA, pg) - s.qS[k]);
-            // residual layer: radiative cooling and advective replacement toward the free troposphere at its height
-            if (s.hRes[k] > 0) {
-                double ft = thetaFt(f, thG, 0.5 * s.hRes[k]);
-                double tauRes = residualRelaxS(f);
-                s.thRes[k] += dt * (-RES_COOLING + (ft - s.thRes[k]) / tauRes);
-                s.qRes[k] += dt * (qAir - s.qRes[k]) / tauRes;
+            double dQ = -dt * wth / (1 + dt * ch * u * cQ);
+            s.qDef[k] += dQ;
+            if (s.qDef[k] < 0) { s.dMix[k] = Math.max(0, s.dMix[k] + s.qDef[k] / hsE); s.qDef[k] = 0; }
+            // (2) cold-air drainage (Whiteman 1990, topographic amplification factor TAF): every unit of terrain loses
+            // about as much heat to the air as a unit of plain, so the air of a valley, with less volume per unit of floor,
+            // cools TAF times as fast. The sidewalls' share (TAF − 1) reaches the floor's column as the katabatic flow
+            // (Prandtl 1942 slope flow), insofar as the relief traps it (share `trap`, above): air cooled on the slopes,
+            // which do not pool it, so their flux is the one of their own skin (tsW: the same force-restore balance under
+            // the same sky, one implicit linearised step) against the air without the drained deficit. On a ridge
+            // (TAF < 1) the same flow takes away the share 1 − TAF of the air its own surface cools.
+            double taf = topoAmplification(f.tpiM), wthDrain = 0;
+            if (taf < 1 && trap > 0) {
+                s.tsW[k] = s.ts[k];
+                if (wth < 0) {
+                    double dD = Math.max(-s.qDef[k], -dt * (1 - taf) * trap * -wth);
+                    wthDrain = -dD / dt;
+                    s.qDef[k] += dD;
+                    s.qDrain[k] += dD;
+                }
+            } else if (taf > 1 && trap > 0) {
+                double thAW = thA + s.qDrain[k] * cQ;                       // the 2 m air without the drained deficit
+                double twK = s.tsW[k] + Thermo.T0, qw = Thermo.qsat(s.tsW[k], pg), tw3 = twK * twK * twK;
+                // the slopes' own exchange coefficient (Louis 1979, as above) in their own stratification
+                double ribW = Thermo.G * zr * (thAW - twK / pi) / (thAW * uOpen * uOpen);
+                double chW = cn * (ribW < 0 ? 1 - 15 * ribW / (1 + 75.0 * cn * Math.sqrt(-ribW * zr / f.z0M)) : 1.0 / (1 + 10 * ribW));
+                double cHW = rho * Thermo.CP * chW * uOpen, cEW = rho * Thermo.LV * chW * uOpen;
+                double gW = (1 - alb) * sw + lwd - eps * SIGMA * tw3 * twK - (1 - eps) * lwd - cHW * (twK - thAW * pi)
+                        - latent(cEW, qw, qA, veg, bVeg, hu);
+                double dFW = 4 * eps * SIGMA * tw3 + cHW + cEW * qw * 17.67 * 243.5 / Math.pow(s.tsW[k] + 243.5, 2);
+                double ctW = 2 * Math.sqrt(Math.PI) / (f.inertia * Math.sqrt(DAY_S)), omW = 2 * Math.PI / DAY_S;
+                s.tsW[k] += dt * (ctW * gW - omW * (s.tsW[k] - s.td[k])) / (1 + dt * ctW * dFW + dt * omW);
+                double wthW = chW * uOpen * ((s.tsW[k] + Thermo.T0) / pi - thAW);
+                if (wthW < 0) {
+                    double dD = -dt * (taf - 1) * trap * wthW;
+                    wthDrain = -dD / dt;
+                    s.qDef[k] += dD;
+                    s.qDrain[k] += dD;
+                }
+            } else s.tsW[k] = s.ts[k];
+            // (3) clear-air longwave flux divergence in the layer (Garratt & Brost 1981; André & Mahrt 1982): the layer
+            // (mean T_l) exchanges with the colder ground below and the warmer air just above it; with the curvature of
+            // the night profile this cools it, most near the ground (shape of Q). Its emissivity is the share of the
+            // clear-sky emission that comes from below h_s under the emission kernel of the downwelling longwave
+            // (exp(−z/LW_EMIT_Z), see emissionAnomaly): ε_l = ε_clr (1 − exp(−h_s/LW_EMIT_Z)) (Kirchhoff: it absorbs what
+            // it emits). Its cooling to space is that of the residual layer above it (RES_COOLING), which the layer
+            // follows through its top. Behind a fog the fog's own exchange replaces the vapour's (1 − ε_f).
+            double topS = stableTop(s, k, f, thG, hsE);
+            double tTopK = topS * pi, tSkK = tsK;
+            double tLayK = (topS - s.qDef[k] / hsE - s.dMix[k]) * pi;       // layer mean: top − ΔT/3 − dMix
+            double eL = Thermo.eFromQ(Math.min(qA, Thermo.qsat(tA, pg)), pg);
+            double wv = 46.5 * eL / tLayK;
+            double epsL = (1 - (1 + wv) * Math.exp(-Math.sqrt(1.2 + 3 * wv))) * (1 - Math.exp(-hsE / LW_EMIT_Z));
+            double t2l = tLayK * tLayK, tLay4 = t2l * t2l, t2s = tSkK * tSkK, t2t = tTopK * tTopK;
+            double radL = (1 - ef) * epsL * SIGMA * (eps * t2s * t2s + (1 - eps) * lwd / SIGMA + t2t * t2t - 2 * tLay4);
+            // (4) fog: a fog of emissivity ε_f radiates from its top to the clear sky above it (L↓_clr) and exchanges with
+            // the ground below (L↑); the top cooling drives the fog's own convective mixing, which spreads it through the
+            // fog (Duynkerke 1999; Nakanishi 2000): the fog deepens and persists. Of the night layer's two shapes, the
+            // well-mixed one takes the fog's share of the layer (z_fog/h_s), the near-ground one the rest (a shallow
+            // ground fog cools the lowest metres)
+            double radF = 0;
+            if (ef > 0) {
+                double tFtK = stableTheta(s, k, f, thG, Math.max(2, s.fogTop[k])) * pi, tFbK = tA + Thermo.T0;
+                double t2a = tFtK * tFtK, t2b = tFbK * tFbK;
+                radF = ef * (lwClr + lwUp - SIGMA * (t2a * t2a + t2b * t2b));
             }
+            double rhoCp = rho * Thermo.CP;
+            double wFog = Math.min(1, s.fogTop[k] / hsE);
+            s.qDef[k] = Math.max(0, s.qDef[k] - dt * (radL + (1 - wFog) * radF) / rhoCp / pi);
+            s.dMix[k] = Math.max(0, s.dMix[k] - dt * wFog * radF / (rhoCp * hsE) / pi);
+            // advection replaces the cold pool with the air mass
+            double adv = dt / tauAdv * (f.tpiM < 0 ? 1 - trap : 1);        // the trapped part of a pool stays
+            s.qDef[k] -= adv * s.qDef[k];
+            s.qDrain[k] -= adv * s.qDrain[k];
+            s.dMix[k] -= adv * s.dMix[k];
+            // the layer's depth (Zilitinkevich 1972) from the buoyancy flux that cools it at the bottom: the floor's and the
+            // drained air's (a valley's atmosphere is cooled by both)
+            double wthB = wth + wthDrain;
+            // depth between the neutral Ekman limit C_n u*/f and the stable one C_s sqrt(u* L/f) (Zilitinkevich & Mironov
+            // 1996 interpolation: (f h/C_n u*)² + f h²/(C_s² u* L) = 1; C_s = 0.4, C_n = 0.3, e.g. Garratt 1992 §6): a
+            // night with no cooling flux at the ground (wind, or a fog the ground heats) has the neutral depth
+            double hEq;
+            if (wthB < 0) {
+                double L = -ust * ust * ust * thA / (KARMAN * Thermo.G * wthB);
+                hEq = 1.0 / Math.sqrt(Math.pow(F0 / (0.3 * ust), 2) + F0 / (0.16 * ust * L));
+            } else hEq = 0.3 * ust / F0;
+            hEq = Math.max(15, Math.min(600, hEq));
+            double hsOld = s.hS[k] <= 0 ? 15 : s.hS[k];
+            double hs = hsOld + dt * (hEq - hsOld) * F0;                     // adjusts on the inertial time 1/f
+            if (s.hRes[k] > 0) hs = Math.min(hs, s.hRes[k]);
+            hs = Math.max(10, hs);
+            // a deepening layer takes in the air above it: its water (qS is the mean of the lower half, where the surface
+            // flux goes, so that half grows by Δh/2) and, for the well-mixed part, its heat (dMix·h is conserved)
+            double qAb = s.hRes[k] > 0 ? s.qRes[k] : qFt;
+            if (hs > hsOld) {
+                s.qS[k] += (qAb - s.qS[k]) * (hs - hsOld) / hs;
+                s.dMix[k] *= hsOld / hs;
+            }
+            s.hS[k] = hs;
+            double cap = 25.0 * s.hS[k] / 3;                                // ΔT ≤ 25 K
+            if (s.qDef[k] > cap) { s.qDrain[k] *= cap / s.qDef[k]; s.qDef[k] = cap; }
+            s.qDrain[k] = Math.min(s.qDrain[k], s.qDef[k]);
+            s.qS[k] = Math.max(1e-5, s.qS[k] + dt * wq / Math.max(10, 0.5 * s.hS[k]));
+            s.qS[k] += adv * (qAir - s.qS[k]);
+            if (rainK > 0) s.qS[k] += rainK * dt * Math.max(0, Thermo.qsat(tA, pg) - s.qS[k]);
             if (wthv > 0.003 && rn > 0) dawn(s, k, f, thG, pi);             // morning: a convective layer starts
+        }
+        // residual layer, day and night: radiative cooling, and each level brought back toward the free troposphere at
+        // that level by the large-scale flow (its mean toward θ_ft at mid-depth, its stratification toward γ)
+        if (s.hRes[k] > 0) {
+            double ft = thetaFt(f, thG, 0.5 * s.hRes[k]);
+            double tauRes = residualRelaxS(f);
+            s.thRes[k] += dt * (-RES_COOLING + (ft - s.thRes[k]) / tauRes);
+            s.gRes[k] += dt * (f.gammaFt - s.gRes[k]) / tauRes;
+            s.qRes[k] += dt * (qAir - s.qRes[k]) / tauRes;
         }
     }
 
@@ -434,21 +568,46 @@ public final class ColumnPhysics {
     }
 
     /** Evening: the mixed layer becomes the residual layer and a stable layer starts at the ground. */
-    private static void collapse(State s, int k) {
+    private static void collapse(State s, int k, Forcing f, double thG) {
+        // a morning mixed layer that dies inside the night layer it was eroding (a false start, e.g. under a fog or a
+        // passing cloud) leaves that layer as it was: its air rejoins the layer's lower part (its heat deficit and cold
+        // pool are not wiped out with it)
+        if (s.hS[k] > s.h[k] && (s.qDef[k] > 0 || s.dMix[k] > 0)) {
+            // the layer's deficit is now that of the composite (θ_m below h, the night profile above): what the day's
+            // heating took out of it stays out
+            double hs = Math.max(10, s.hS[k]), h = s.h[k], r = 1 - h / hs;
+            double dT = 3 * s.qDef[k] / hs, topS = stableTop(s, k, f, thG, hs);
+            double qTot = h * Math.max(0, topS - s.thm[k]) + dT * hs / 3 * r * r * r + s.dMix[k] * (hs - h);
+            double qMix = s.dMix[k] * hs;
+            if (qTot >= qMix) s.qDef[k] = qTot - qMix;
+            else { s.qDef[k] = 0; s.dMix[k] = qTot / hs; }
+            s.qDrain[k] = Math.min(s.qDrain[k], s.qDef[k]);
+            double d = Math.max(10, 0.5 * hs), hm = Math.min(h, d);
+            s.qS[k] = (hm * s.qm[k] + (d - hm) * s.qS[k]) / d;
+            s.h[k] = 0;
+            return;
+        }
         // a mixed layer shallower than the old residual layer replaces only its lower part: the slab keeps the
         // depth-weighted mean (overwriting all of it with a 150 m winter mixed layer's θ cooled the whole kilometre)
+        // (with the old layer's stratification: its part above h keeps its mean θ_res + g_res h/2; the new slab's
+        // stratification is that of the composite from θ_m at the ground to the old top, never unstable)
         double h = s.h[k], hr = s.hRes[k];
         if (hr > h) {
-            s.thRes[k] = (h * s.thm[k] + (hr - h) * s.thRes[k]) / hr;
+            double top = thetaRes(s, k, hr);
+            s.thRes[k] = (h * s.thm[k] + (hr - h) * (s.thRes[k] + 0.5 * s.gRes[k] * h)) / hr;
+            s.gRes[k] = Math.max(0, (top - s.thm[k]) / hr);
             s.qRes[k] = (h * s.qm[k] + (hr - h) * s.qRes[k]) / hr;
         } else {
             s.hRes[k] = h;
             s.thRes[k] = s.thm[k];
+            s.gRes[k] = 0;
             s.qRes[k] = s.qm[k];
         }
         s.qS[k] = s.qm[k];
         s.hS[k] = 15;
         s.qDef[k] = 0;
+        s.qDrain[k] = 0;
+        s.dMix[k] = 0;
         s.h[k] = 0;
     }
 
@@ -462,9 +621,14 @@ public final class ColumnPhysics {
     /** θ (K) of the night profile at z above the ground (stable layer below h_s, residual or free air above). */
     static double stableTheta(State s, int k, Forcing f, double thG, double z) {
         double hs = Math.max(10, s.hS[k]);
-        double top = s.hRes[k] > 0 && hs <= s.hRes[k] ? s.thRes[k] : thetaFt(f, thG, hs);
+        double top = stableTop(s, k, f, thG, hs);
         double dT = 3 * s.qDef[k] / hs;
-        return z >= hs ? top : top - dT * (1 - z / hs) * (1 - z / hs);
+        return z >= hs ? top : top - dT * (1 - z / hs) * (1 - z / hs) - s.dMix[k];
+    }
+
+    /** θ just above the stable layer of depth hs: the residual layer there, else the free troposphere. */
+    static double stableTop(State s, int k, Forcing f, double thG, double hs) {
+        return s.hRes[k] > 0 && hs <= s.hRes[k] ? thetaRes(s, k, hs) : thetaFt(f, thG, hs);
     }
 
     /**
@@ -533,7 +697,11 @@ public final class ColumnPhysics {
         return 1.0 / (U_ABOVE_RATIO * Math.max(2.0, f.wind10) / L_ADV + Math.max(0, f.divergence));
     }
 
-    /** Topographic amplification of night cooling (Whiteman 1990): valleys collect drained cold air, ridges lose it. */
+    /**
+     * Topographic amplification factor of night cooling (Whiteman 1990; McKee &amp; O'Neal 1989): the ratio of the plain's
+     * air volume per unit of horizontal area to the valley's, from the cell's TPI over the 12 km ring (closure): valleys
+     * collect the air their sidewalls cool, ridges lose the air they cool.
+     */
     public static double topoAmplification(double tpiM) {
         if (tpiM < 0) return Math.min(2.5, 1 - tpiM / 250.0);
         return 1.0 / (1 + tpiM / 250.0);
@@ -586,7 +754,7 @@ public final class ColumnPhysics {
             s.q2[k] = qt - ql;
             double dT = 3 * s.qDef[k] / Math.max(10, s.hS[k]);
             s.surfInv[k] = dT;
-            s.invDTheta[k] = s.hRes[k] > 0 ? Math.max(0, thetaFt(f, thG, s.hRes[k]) - s.thRes[k]) : 0;
+            s.invDTheta[k] = s.hRes[k] > 0 ? Math.max(0, thetaFt(f, thG, s.hRes[k]) - thetaRes(s, k, s.hRes[k])) : 0;
             // fog depth: where the inversion's temperature is still below the dew point of the layer's water
             double fogTop = 0;
             if (ql > 0) {

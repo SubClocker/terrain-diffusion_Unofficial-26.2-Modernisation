@@ -6,7 +6,8 @@ import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
  * WP2 S1: the diagnostic vertical profile of a column (PLAN §12 S1, plan_1 §S1.1), from one cell of a {@link ColumnView}:
  * <ol>
  *   <li>the boundary layer as the column simulates it: by day the well-mixed layer (θ_m, q_m) to h; by night the stable
- *   layer (quadratic θ deficit, humidity q_s) to h_s, then the residual layer (θ_res, q_res) to h_res;</li>
+ *   layer (quadratic θ deficit and the well-mixed cooling of a fog, humidity q_s) to h_s, then the residual layer
+ *   (θ_res with its stratification g_res, q_res) to h_res;</li>
  *   <li>the free troposphere: θ_ft(z) = θ(T_ref) + offset + γ z (still the legacy air mass in S1; L2 replaces it in S2),
  *   relaxed toward the moist adiabat of the mixed-layer parcel where it rains convectively;</li>
  *   <li>an isothermal stratosphere at T_strat(φ_eff): the tropopause is where the troposphere's temperature meets it, and
@@ -63,11 +64,11 @@ public final class ColumnProfile {
             double ft = thG + gamma * zz;
             if (day && zz <= h) { th = c[ColumnView.THM]; qq = c[ColumnView.QM]; }
             else if (!day && zz < hS && hS > 0) {
-                double top = hRes > 0 && hS <= hRes ? c[ColumnView.THRES] : thG + gamma * hS;
+                double top = hRes > 0 && hS <= hRes ? thRes(c, hS) : thG + gamma * hS;
                 double dT = 3 * c[ColumnView.QDEF] / Math.max(10, hS), r = 1 - zz / hS;
-                th = top - dT * r * r;
+                th = top - dT * r * r - c[ColumnView.DMIX];
                 qq = c[ColumnView.QS];
-            } else if (hRes > 0 && zz < hRes) { th = c[ColumnView.THRES]; qq = c[ColumnView.QRES]; }
+            } else if (hRes > 0 && zz < hRes) { th = thRes(c, zz); qq = c[ColumnView.QRES]; }
             else { th = ft; qq = Double.NaN; }
             theta[i] = th;
             q[i] = qq;
@@ -149,6 +150,11 @@ public final class ColumnProfile {
             for (int j = i + 1; j <= i + 40; j++) if (-(t[j] - t[i]) / (z[j] - z[i]) * 1000 > 2) { ok = false; break; }
             if (ok) { tropoWmoAgl = z[i]; break; }
         }
+    }
+
+    /** θ of the residual layer at z: its mean at mid-depth with its stratification (as ColumnPhysics.thetaRes). */
+    static double thRes(float[] c, double z) {
+        return c[ColumnView.THRES] + c[ColumnView.G_RES] * (z - 0.5 * c[ColumnView.H_RES]);
     }
 
     /** Index of the level nearest pressure p (hPa), −1 if outside. */

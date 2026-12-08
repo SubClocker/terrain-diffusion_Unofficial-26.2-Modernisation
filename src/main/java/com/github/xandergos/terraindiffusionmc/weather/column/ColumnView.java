@@ -19,8 +19,10 @@ public final class ColumnView {
             // state (for /td-weather sounding and the harness)
             THM = 17, QM = 18, HS = 19, QDEF = 20, QS = 21, THRES = 22, QRES = 23, TS = 24, TD = 25, OFF = 26,
             GAMMA = 27, RH_FT = 28, RH_AIR = 29, RNET = 30, GFLUX = 31, SW = 32, LW = 33, VALID = 34, TPI = 35, SEA = 36,
-            WIND = 37, LOW = 38, MID = 39, HIGH = 40, RAIN = 41, PHI = 42;
-    public static final int FIELDS = 43;
+            WIND = 37, LOW = 38, MID = 39, HIGH = 40, RAIN = 41, PHI = 42,
+            // the residual layer's stratification (K/m) and the night layer's well-mixed cooling (K, fog)
+            G_RES = 43, DMIX = 44;
+    public static final int FIELDS = 45;
 
     /** Tile key of tile indices (tx, tz). */
     public static long key(long tx, long tz) { return (tx << 32) ^ (tz & 0xffffffffL); }

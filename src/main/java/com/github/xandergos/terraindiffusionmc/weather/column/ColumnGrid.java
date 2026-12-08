@@ -281,6 +281,8 @@ public final class ColumnGrid {
         c[ColumnView.HIGH] = (float) f.high;
         c[ColumnView.RAIN] = (float) f.rainMmH;
         c[ColumnView.PHI] = (float) f.phiDeg;
+        c[ColumnView.G_RES] = (float) s.gRes[k];
+        c[ColumnView.DMIX] = (float) s.dMix[k];
         c[ColumnView.ZTROP] = (float) ColumnProfile.tropopauseAgl(c);
     }
 }
