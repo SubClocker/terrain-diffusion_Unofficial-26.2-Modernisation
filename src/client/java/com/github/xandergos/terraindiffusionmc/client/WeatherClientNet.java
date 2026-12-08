@@ -95,7 +95,12 @@ public final class WeatherClientNet {
             FieldCodec.Page page = FieldCodec.Page.decode(raw, null, MAX_CELLS);
             BASE[kind] = raw;
             BASE_SEQ[kind] = p.seq();
-            client.execute(() -> ClientWeather.receivePage(page, epoch));
+            client.execute(() -> {
+                if (epoch != ClientWeather.pageEpoch()) return;
+                ClientWeather.receivePage(page, epoch);
+                // the map's fine-detail layer reads the AIR page from the store (kept whether or not shaders run)
+                com.github.xandergos.terraindiffusionmc.client.map.WeatherMapLayers.pageArrived(page);
+            });
         } catch (RuntimeException e) {
             BASE[kind] = null;
             LOG.debug("Weather page {} could not be read: {}", kind, e.toString());

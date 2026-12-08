@@ -112,6 +112,8 @@ public final class ClientSettings {
     private static MapFill mapFill = MapFill.NONE;
     private static boolean mapWind;
     private static int mapOpacity = 55;
+    /** Map layers use the fine micro-climate cells around the player when zoomed in far enough. */
+    private static boolean mapFineDetail = true;
 
     /** The colour fill of the weather on the map. */
     public enum MapFill { NONE, TEMPERATURE, PRECIPITATION }
@@ -426,6 +428,16 @@ public final class ClientSettings {
         save();
     }
 
+    /** Whether the map layers show the fine cells (micro-climate) near the player when zoomed in. */
+    public static boolean mapFineDetail() {
+        return mapFineDetail;
+    }
+
+    public static void setMapFineDetail(boolean on) {
+        mapFineDetail = on;
+        save();
+    }
+
     private static int clamp(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
@@ -492,6 +504,7 @@ public final class ClientSettings {
         mapFill = parse(MapFill.class, props.getProperty("map_fill"), MapFill.NONE);
         mapWind = "true".equalsIgnoreCase(props.getProperty("map_wind", "false").trim());
         mapOpacity = number(props, "map_opacity", 55, 10, 100);
+        mapFineDetail = !"false".equalsIgnoreCase(props.getProperty("map_fine_detail", "true").trim());
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
         cloudShadows = flag(props, "cloud_shadows");
         cloudReplacePack = flag(props, "cloud_replace_pack");
@@ -559,6 +572,7 @@ public final class ClientSettings {
         props.setProperty("map_fill", mapFill.name().toLowerCase(Locale.ROOT));
         props.setProperty("map_wind", Boolean.toString(mapWind));
         props.setProperty("map_opacity", Integer.toString(mapOpacity));
+        props.setProperty("map_fine_detail", Boolean.toString(mapFineDetail));
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
