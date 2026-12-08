@@ -45,7 +45,7 @@ public final class WeatherMapLayers {
 
     /** Whether the grid is wanted for the map: a map mod shows it and a layer is switched on. */
     public static boolean wanted() {
-        return available && (ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind());
+        return available && (ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind() || ClientSettings.mapClouds());
     }
 
     public static void receive(WeatherGridPayload payload) {
@@ -60,7 +60,7 @@ public final class WeatherMapLayers {
      */
     public static void pageArrived(FieldCodec.Page page) {
         if (available && page != null && page.kind == FieldIds.PAGE_AIR && ClientSettings.mapFineDetail()
-                && (ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind())) {
+                && (ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind() || ClientSettings.mapClouds())) {
             listener.run();
         }
     }
@@ -77,12 +77,23 @@ public final class WeatherMapLayers {
 
     /**
      * The weather at one place. Temperature in degC, wind in m/s (u towards east, v towards south), the rest 0..1.
+     * {@code cloud} is the low cloud's cover, {@code mid} and {@code high} the middle and high layers'.
      * {@code fine} is the share (0..1) taken from the fine AIR page; {@code micro} whether that page carries the
      * micro-climate (false: the regional weather on fine cells).
      */
-    public record Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV, float fine, boolean micro) {
+    public record Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV, float fine, boolean micro,
+                         float mid, float high) {
         public Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV) {
-            this(cloud, rain, thunder, celsius, windU, windV, 0f, false);
+            this(cloud, rain, thunder, celsius, windU, windV, 0f, false, 0f, 0f);
+        }
+
+        public Sample(float cloud, float rain, float thunder, float celsius, float windU, float windV, float fine, boolean micro) {
+            this(cloud, rain, thunder, celsius, windU, windV, fine, micro, 0f, 0f);
+        }
+
+        /** The share of the sky any layer covers (the layers overlapping at random). */
+        public float totalCloud() {
+            return 1f - (1f - clamp01(cloud)) * (1f - clamp01(mid)) * (1f - clamp01(high));
         }
 
         public float windSpeed() {
@@ -234,9 +245,13 @@ public final class WeatherMapLayers {
         // the grids' rain is sqrt(mm/h / 8) (WeatherGridService.sample), their cloud the low layer
         float rain = Float.isNaN(precip) ? (coarse == null ? 0f : coarse.rain()) : clamp01((float) Math.sqrt(Math.max(0f, precip) / 8f));
         float cloud = Float.isNaN(low) ? (coarse == null ? 0f : coarse.cloud()) : clamp01(low);
-        if (coarse == null) return new Sample(cloud, rain, 0f, celsius, u, v, w, src.micro());
+        float midP = ClientPages.bilinear(air, FieldIds.CLOUD_MID, x, z), highP = ClientPages.bilinear(air, FieldIds.CLOUD_HIGH, x, z);
+        float mid = Float.isNaN(midP) ? (coarse == null ? 0f : coarse.mid()) : clamp01(midP);
+        float high = Float.isNaN(highP) ? (coarse == null ? 0f : coarse.high()) : clamp01(highP);
+        if (coarse == null) return new Sample(cloud, rain, 0f, celsius, u, v, w, src.micro(), mid, high);
         return new Sample(mix(coarse.cloud(), cloud, w), mix(coarse.rain(), rain, w), coarse.thunder(),   // thunder: grids only
-                mix(coarse.celsius(), celsius, w), mix(coarse.windU(), u, w), mix(coarse.windV(), v, w), w, src.micro());
+                mix(coarse.celsius(), celsius, w), mix(coarse.windU(), u, w), mix(coarse.windV(), v, w), w, src.micro(),
+                mix(coarse.mid(), mid, w), mix(coarse.high(), high, w));
     }
 
     private static float mix(float a, float b, float w) {
@@ -264,7 +279,10 @@ public final class WeatherMapLayers {
                 lerp(WeatherGridPayload.wind(g.windU()[a]), WeatherGridPayload.wind(g.windU()[b]),
                         WeatherGridPayload.wind(g.windU()[c]), WeatherGridPayload.wind(g.windU()[d]), ax, az),
                 lerp(WeatherGridPayload.wind(g.windV()[a]), WeatherGridPayload.wind(g.windV()[b]),
-                        WeatherGridPayload.wind(g.windV()[c]), WeatherGridPayload.wind(g.windV()[d]), ax, az));
+                        WeatherGridPayload.wind(g.windV()[c]), WeatherGridPayload.wind(g.windV()[d]), ax, az),
+                0f, false,
+                lerpUnit(g.mid(), a, b, c, d, ax, az),
+                lerpUnit(g.high(), a, b, c, d, ax, az));
     }
 
     // --- the image ------------------------------------------------------------------------------
@@ -276,15 +294,17 @@ public final class WeatherMapLayers {
      */
     public static int[] image(MapFill fill, boolean wind, double minX, double minZ, double maxX, double maxZ,
                               int width, int height, double t, float opacity, float arrowSpacing) {
-        return image(sources(false), Double.NaN, fill, wind, minX, minZ, maxX, maxZ, width, height, t, opacity, arrowSpacing);
+        return image(sources(false), Double.NaN, fill, wind, null, minX, minZ, maxX, maxZ, width, height, t, opacity, arrowSpacing);
     }
 
     /**
      * As {@link #image(MapFill, boolean, double, double, double, double, int, int, double, float, float)}, from the
      * snapshot {@code src}; {@code screenBlocksPerPixel} is how many blocks one pixel of the map on screen shows (NaN:
-     * the image's own), which decides how much of the fine page is used ({@link #zoomFine}).
+     * the image's own), which decides how much of the fine page is used ({@link #zoomFine}). {@code clouds}, if not
+     * null, lays the cloud cover ({@link CloudCoverLayer}) over the fill and under the arrows.
      */
-    public static int[] image(Sources src, double screenBlocksPerPixel, MapFill fill, boolean wind, double minX, double minZ,
+    public static int[] image(Sources src, double screenBlocksPerPixel, MapFill fill, boolean wind, CloudCoverLayer.View clouds,
+                              double minX, double minZ,
                               double maxX, double maxZ, int width, int height, double t, float opacity, float arrowSpacing) {
         int[] px = new int[width * height];
         if (!src.any()) return px;
@@ -306,6 +326,7 @@ public final class WeatherMapLayers {
                 }
             }
         }
+        if (clouds != null) CloudCoverLayer.draw(src, clouds, zoom, px, width, height, minX, minZ, bx, bz, t);
         if (wind && arrowSpacing >= 6f) arrows(src, zoom, px, width, height, minX, minZ, bx, bz, t, arrowSpacing);
         return px;
     }
@@ -379,7 +400,7 @@ public final class WeatherMapLayers {
     }
 
     /** Lays a colour (RGB) with coverage a over an ARGB pixel. */
-    private static int over(int dst, int rgb, float a) {
+    static int over(int dst, int rgb, float a) {
         if (a <= 0f) return dst;
         float da = (dst >>> 24) / 255f;
         float oa = a + da * (1 - a);
@@ -464,6 +485,11 @@ public final class WeatherMapLayers {
 
     /** Lines describing the weather at a place, in the player's units. */
     public static String[] describe(Sample s) {
+        return describe(s, false);
+    }
+
+    /** As {@link #describe(Sample)}; {@code clouds}: with a line on the cloud layers (the cloud cover layer is shown). */
+    public static String[] describe(Sample s, boolean clouds) {
         ClientSettings.TemperatureUnit tu = ClientSettings.temperatureUnit();
         String temp = String.format(Locale.ROOT, "%.1f%s", tu.convert(s.celsius()), tu.label);
         float speed = s.windSpeed();
@@ -475,12 +501,29 @@ public final class WeatherMapLayers {
             String kind = s.snow() ? "snow" : "rain";
             sky = s.rain() < 0.15f ? "Light " + kind : (s.rain() < 0.45f ? (s.snow() ? "Snow" : "Rain") : "Heavy " + kind);
         } else {
-            sky = s.cloud() < 0.15f ? "Clear" : (s.cloud() < 0.5f ? "Partly cloudy" : (s.cloud() < 0.8f ? "Cloudy" : "Overcast"));
+            sky = skyWords(s);
         }
-        if (s.fine() >= FINE_SHOWN) {
-            return new String[]{temp, wind, sky, s.micro() ? "Fine detail (micro-climate)" : "Fine detail (no micro-climate)"};
-        }
-        return new String[]{temp, wind, sky};
+        java.util.List<String> out = new java.util.ArrayList<>(java.util.List.of(temp, wind, sky));
+        if (clouds) out.add(cloudLine(s));
+        if (s.fine() >= FINE_SHOWN) out.add(s.micro() ? "Fine detail (micro-climate)" : "Fine detail (no micro-climate)");
+        return out.toArray(new String[0]);
+    }
+
+    /** The sky without rain, from all three cloud layers (thin high cloud is not "Clear"). */
+    static String skyWords(Sample s) {
+        float total = s.totalCloud();
+        if (total < 0.08f) return "Clear";
+        if (s.cloud() < 0.15f && s.mid() < 0.15f) return s.high() < 0.5f ? "Thin high cloud" : "High cloud veil";
+        String cover = total < 0.5f ? "Partly cloudy" : (total < 0.8f ? "Cloudy" : "Overcast");
+        if (s.cloud() < 0.15f && s.mid() >= 0.15f) return cover + " (mid-level)";
+        return cover;
+    }
+
+    /** "Cloud: low 70 %, mid 20 %, high 10 %", and ", thunderstorm" where there is one. */
+    public static String cloudLine(Sample s) {
+        String line = String.format(Locale.ROOT, "Cloud: low %d %%, mid %d %%, high %d %%",
+                Math.round(clamp01(s.cloud()) * 100), Math.round(clamp01(s.mid()) * 100), Math.round(clamp01(s.high()) * 100));
+        return s.thunder() > 0.3f ? line + ", thunderstorm" : line;
     }
 
     /** The compass point the wind comes from (u towards east, v towards south). */

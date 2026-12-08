@@ -3,7 +3,10 @@ package com.github.xandergos.terraindiffusionmc.client.compat.journeymap;
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings.MapFill;
+import com.github.xandergos.terraindiffusionmc.client.map.CloudCoverLayer;
 import com.github.xandergos.terraindiffusionmc.client.map.WeatherMapLayers;
+import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
 import com.mojang.blaze3d.platform.NativeImage;
 import journeymap.api.v2.client.IClientAPI;
 import journeymap.api.v2.client.IClientPlugin;
@@ -35,9 +38,10 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * JourneyMap: the regional weather as layers on the full-screen map. Three buttons on the left
- * switch on the temperature or the rain and snow (a colour fill laid over the map) and the wind
- * (arrows); a panel in the corner gives the legend and the weather under the mouse.
+ * JourneyMap: the regional weather as layers on the full-screen map. Four buttons on the left
+ * switch on the temperature or the rain and snow (a colour fill laid over the map), the cloud
+ * cover (a satellite picture, over the fill) and the wind (arrows); a panel in the corner gives
+ * the legend and the weather under the mouse.
  *
  * <p>Only JourneyMap loads this class (the {@code journeymap} entrypoint), so nothing here runs
  * without it. The layers are drawn by {@link WeatherMapLayers} into an image over what the map
@@ -73,7 +77,7 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
     private boolean building, again;
     private long lastWeatherRedraw;
     private BlockPos mouse;
-    private IThemeButton temperatureButton, precipitationButton, windButton;
+    private IThemeButton temperatureButton, precipitationButton, windButton, cloudButton;
 
     @Override
     public String getModId() {
@@ -101,12 +105,17 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
             ClientSettings.setMapWind(!ClientSettings.mapWind());
             changed();
         });
+        cloudButton = b.getThemeToggleButton("Cloud cover", icon("clouds"), button -> {
+            ClientSettings.setMapClouds(!ClientSettings.mapClouds());
+            changed();
+        });
+        cloudButton.setTooltip("Weather: cloud cover", "The clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest");
         temperatureButton.setTooltip("Weather: temperature", "Colours the map by the air temperature");
         precipitationButton.setTooltip("Weather: rain and snow", "Where it rains or snows now, and how hard");
         windButton.setTooltip("Weather: wind", "Arrows showing where the wind blows, longer and redder in stronger wind");
         syncButtons();
 
-        IThemeToolBar bar = b.getNewToolbar(temperatureButton, precipitationButton, windButton);
+        IThemeToolBar bar = b.getNewToolbar(temperatureButton, precipitationButton, cloudButton, windButton);
         // on the left: a second column beside JourneyMap's zoom buttons, centred like them (the
         // corners hold JourneyMap's logo and theme label)
         Screen screen = event.getFullscreen().getScreen();
@@ -132,10 +141,11 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         if (temperatureButton != null) temperatureButton.setToggled(fill == MapFill.TEMPERATURE);
         if (precipitationButton != null) precipitationButton.setToggled(fill == MapFill.PRECIPITATION);
         if (windButton != null) windButton.setToggled(ClientSettings.mapWind());
+        if (cloudButton != null) cloudButton.setToggled(ClientSettings.mapClouds());
     }
 
     private static boolean layersOn() {
-        return ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind();
+        return ClientSettings.mapFill() != MapFill.NONE || ClientSettings.mapWind() || ClientSettings.mapClouds();
     }
 
     // --- the overlay ----------------------------------------------------------------------------
@@ -195,11 +205,12 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
         float opacity = ClientSettings.mapOpacity() / 100f;
         double x0 = minX, z0 = minZ, x1 = maxX, z1 = maxZ;
         double screenBlocks = screenBlocksPerPixel(v);
+        CloudCoverLayer.View clouds = ClientSettings.mapClouds() ? cloudView(mc) : null;
         building = true;
         worker.execute(() -> {
             int[] px = null;
             try {
-                px = WeatherMapLayers.image(src, screenBlocks, fill, wind, x0, z0, x1, z1, pw, ph, t, opacity, spacing);
+                px = WeatherMapLayers.image(src, screenBlocks, fill, wind, clouds, x0, z0, x1, z1, pw, ph, t, opacity, spacing);
             } catch (Throwable e) {
                 LOG.warn("Could not draw the weather layers for JourneyMap", e);
             }
@@ -213,6 +224,39 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
                 }
             });
         });
+    }
+
+    /**
+     * What the cloud layer needs from the client now: how far each cloud layer has drifted (the shader packs' offsets,
+     * so the map's clouds move as the sky's do), the wind at the cloud tops, and where the sun stands.
+     */
+    private static CloudCoverLayer.View cloudView(Minecraft mc) {
+        float[] upper = upperWind();
+        // the sun: rises in the east (+x) at day time 0, overhead at 6000, sets in the west at 12000; its path leans
+        // a little to the south (as the shader packs draw it), so it casts some shadow at noon too
+        long day = Math.floorMod(mc.level.getOverworldClockTime(), 24000L);
+        double a = (day / 24000.0 - 0.25) * 2.0 * Math.PI;   // 0 at noon
+        double ex = -Math.sin(a), ey = Math.cos(a);
+        double tilt = Math.toRadians(25.0);
+        double hx = ex, hz = ey * Math.sin(tilt), hy = ey * Math.cos(tilt);
+        double hl = Math.hypot(hx, hz);
+        float tan = hy > 0.08 ? (float) (hl / hy) : -1f;
+        float sx = hl > 1e-6 ? (float) (hx / hl) : 0f, sz = hl > 1e-6 ? (float) (hz / hl) : 1f;
+        return new CloudCoverLayer.View(
+                ClientWeather.cloudOffset(ClientWeather.CLOUD_LOW, 0f, 0), ClientWeather.cloudOffset(ClientWeather.CLOUD_LOW, 0f, 1),
+                ClientWeather.cloudOffset(ClientWeather.CLOUD_MID, 0f, 0), ClientWeather.cloudOffset(ClientWeather.CLOUD_MID, 0f, 1),
+                ClientWeather.cloudOffset(ClientWeather.CLOUD_HIGH, 0f, 0), ClientWeather.cloudOffset(ClientWeather.CLOUD_HIGH, 0f, 1),
+                upper[0], upper[1], sx, sz, tan, ClientSettings.mapCloudShadows());
+    }
+
+    /** The wind at the cloud tops (m/s): the high layer's, else the direction the weather drifts. */
+    private static float[] upperWind() {
+        float u = ClientWeather.cloudWind(ClientWeather.CLOUD_HIGH, 0), v = ClientWeather.cloudWind(ClientWeather.CLOUD_HIGH, 1);
+        if (u * u + v * v > 1e-4f) return new float[]{u, v};
+        WeatherMapLayers.Sources src = WeatherMapLayers.sources(false);
+        WeatherGridPayload g = src.near() != null ? src.near() : src.far();
+        if (g != null && (g.driftX() != 0f || g.driftZ() != 0f)) return new float[]{g.driftX() * 100f, g.driftZ() * 100f};
+        return new float[]{8f, 2f};
     }
 
     /** Blocks per pixel of the map on screen (NaN if the view does not say): how far the fine cells can be told apart. */
@@ -283,10 +327,12 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
             float zoom = v == null ? 0f : WeatherMapLayers.zoomFine(screenBlocksPerPixel(v), src.fineCellBlocks());
             here = WeatherMapLayers.sample(src, m.getX() + 0.5, m.getZ() + 0.5, mc.level.getGameTime(), zoom);
         }
-        String[] lines = here == null ? new String[0] : WeatherMapLayers.describe(here);
+        boolean clouds = ClientSettings.mapClouds();
+        String[] lines = here == null ? new String[0] : WeatherMapLayers.describe(here, clouds);
 
-        int width = 132, pad = 4;
-        int legend = fill == MapFill.NONE ? 0 : (fill == MapFill.PRECIPITATION ? 36 : 22);
+        int pad = 4, width = 132;
+        for (String line : lines) width = Math.max(width, font.width(line) + 2 * pad);
+        int legend = (fill == MapFill.NONE ? 0 : (fill == MapFill.PRECIPITATION ? 36 : 22)) + (clouds ? 22 : 0);
         if (legend == 0 && lines.length == 0) return;
         int height = pad * 2 + legend + lines.length * 10;
         int x = screen.width - width - 6, y = screen.height - height - 30;
@@ -298,6 +344,17 @@ public class JourneyMapWeatherPlugin implements IClientPlugin {
             cy += 10;
             cy = bar(g, font, x + pad, cy, width - 2 * pad, fill, false);
             if (fill == MapFill.PRECIPITATION) cy = bar(g, font, x + pad, cy + 2, width - 2 * pad, fill, true);
+        }
+        if (clouds) {
+            g.text(font, "Cloud cover", x + pad, cy, 0xFFFFFFFF, false);
+            cy += 10;
+            int bw = width - 2 * pad;
+            for (int i = 0; i < bw; i++) {
+                g.fill(x + pad + i, cy, x + pad + i + 1, cy + 5, CloudCoverLayer.legendColor(i / (float) (bw - 1)));
+            }
+            g.text(font, "thin", x + pad, cy + 6, 0xFFDDDDDD, false);
+            g.text(font, "thick", x + pad + bw - font.width("thick"), cy + 6, 0xFFDDDDDD, false);
+            cy += 12;
         }
         for (String line : lines) {
             g.text(font, line, x + pad, cy, 0xFFFFFFFF, false);

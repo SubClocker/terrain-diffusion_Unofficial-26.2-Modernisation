@@ -128,7 +128,9 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                             TerrainDiffusionSettingsScreen::words, ClientSettings::setMapFill),
                     toggle("map_wind", ClientSettings.mapWind(), ClientSettings::setMapWind),
                     percent("map_opacity", 10, 100, 5, ClientSettings.mapOpacity(), ClientSettings::setMapOpacity),
-                    toggle("map_fine_detail", ClientSettings.mapFineDetail(), ClientSettings::setMapFineDetail));
+                    toggle("map_fine_detail", ClientSettings.mapFineDetail(), ClientSettings::setMapFineDetail),
+                    toggle("map_clouds", ClientSettings.mapClouds(), ClientSettings::setMapClouds),
+                    toggle("map_cloud_shadows", ClientSettings.mapCloudShadows(), ClientSettings::setMapCloudShadows));
         }
     }
 

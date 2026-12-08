@@ -1,0 +1,646 @@
+package com.github.xandergos.terraindiffusionmc.client.map;
+
+import com.github.xandergos.terraindiffusionmc.weather.ClientPages;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldCodec;
+import com.github.xandergos.terraindiffusionmc.weather.core.FieldIds;
+
+import java.util.stream.IntStream;
+
+/**
+ * The clouds on the map as a satellite would see them: white and grey cloud with soft edges and texture, laid over
+ * the map so the land shows through thin cloud. Brightness follows the cloud's thickness (a thick low deck or a
+ * cumulus tower bright white, thin cirrus faint and wispy, a thunderstorm's anvil brightest of all with bubbling
+ * overshooting tops), the forms follow the weather grid's fields as the Photon clouds do (td_weather.glsl): heaped
+ * cumulus, cloud streets along the low wind, open cells over cold seas, closed cells and smooth sheets of layered
+ * cloud, dappled or smooth middle cloud, cirrus streaked along the upper wind, anvils blown downwind of the storms.
+ *
+ * <p>The texture is deterministic noise anchored to the world and carried with each layer's drift (the same offsets
+ * the shader packs get), so the picture moves smoothly between redraws and never jumps when the view moves. Every
+ * scale of the noise fades out where a pixel is wider than it (its share is spread into soft edges instead), so the
+ * layer reads as texture zoomed in and as smooth cover zoomed out over the far grid.
+ *
+ * <p>Pure functions of their arguments: safe off the client thread (the rows are drawn in parallel).
+ */
+public final class CloudCoverLayer {
+    private CloudCoverLayer() {
+    }
+
+    /**
+     * What the drawing needs besides the weather: how far each cloud layer has drifted (blocks, as
+     * {@code ClientWeather.cloudOffset}), the wind at the cloud tops (m/s, x east, z south: cirrus streaks and anvils
+     * follow it), the direction towards the sun over the ground (unit x, z) and the tangent of its zenith angle
+     * (NaN or negative: the sun is down, no shadows), and whether the clouds cast shadows.
+     */
+    public record View(double lowX, double lowZ, double midX, double midZ, double highX, double highZ,
+                       float upperU, float upperV, float sunX, float sunZ, float sunTan, boolean shadows) {
+        /** No drift, the upper wind towards the east, the sun high in the south-east, with shadows (for tests). */
+        public static View still() {
+            return new View(0, 0, 0, 0, 0, 0, 12f, 3f, 0.6f, 0.8f, 0.6f, true);
+        }
+    }
+
+    /** Heights of the layers (metres above the ground) for the shadows and the relief. */
+    private static final float LOW_M = 1500f, MID_M = 5000f, HIGH_M = 10000f, ANVIL_M = 11500f;
+    /** Opacity per unit of optical depth (alpha = 1 - exp(-K tau)). */
+    private static final float K = 0.5f;
+
+    // --- the cloud at one place -------------------------------------------------------------------
+
+    /** Field indices in the per-place weather (see {@link #fields}). */
+    static final int LOW = 0, MID = 1, HIGH = 2, FORM = 3, STREETS = 4, OPEN = 5, THUNDER = 6, RAIN = 7, WAVES = 8,
+            U = 9, V = 10, FADE = 11, N_FIELDS = 12;
+
+    /**
+     * The weather that makes the clouds at block (x, z), time t: the near grid's where it reaches, else the far one's,
+     * the fine AIR page's low, middle and high cover laid over by {@code zoom} times its edge weight. False where no
+     * grid covers the point. {@code o[FADE]} fades the cloud out over the outer 3 % of the square the layers cover.
+     */
+    static boolean fields(WeatherMapLayers.Sources src, double x, double z, double t, float zoom, double[] box, float[] o) {
+        WeatherGridPayload g = src.near();
+        if (g == null || !grid(g, x, z, t, o)) {
+            g = src.far();
+            if (g == null || !grid(g, x, z, t, o)) return false;
+        }
+        FieldCodec.Page air = src.air();
+        if (air != null && zoom > 0f) {
+            float w = zoom * WeatherMapLayers.edgeWeight(air, x, z);
+            if (w > 0f) {
+                blend(o, LOW, ClientPages.bilinear(air, FieldIds.CLOUD_LOW, x, z), w);
+                blend(o, MID, ClientPages.bilinear(air, FieldIds.CLOUD_MID, x, z), w);
+                blend(o, HIGH, ClientPages.bilinear(air, FieldIds.CLOUD_HIGH, x, z), w);
+            }
+        }
+        if (box != null) {
+            double edge = box[2] * 0.03;
+            double inset = Math.min(Math.min(x - box[0], box[0] + box[2] - x), Math.min(z - box[1], box[1] + box[2] - z));
+            o[FADE] = (float) Math.max(0, Math.min(1, inset / edge));
+        } else {
+            o[FADE] = 1f;
+        }
+        return true;
+    }
+
+    private static void blend(float[] o, int k, float v, float w) {
+        if (!Float.isNaN(v)) o[k] += (clamp01(v) - o[k]) * w;
+    }
+
+    /** One grid's fields at (x, z), bilinear; false outside it. */
+    private static boolean grid(WeatherGridPayload g, double x, double z, double t, float[] o) {
+        double dt = t - g.gameTime();
+        double fx = (x - g.originX() - g.driftX() * dt) / g.cellBlocks() - 0.5;
+        double fz = (z - g.originZ() - g.driftZ() * dt) / g.cellBlocks() - 0.5;
+        int n = g.size();
+        if (fx < -0.5 || fz < -0.5 || fx > n - 0.5 || fz > n - 0.5) return false;
+        int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
+        float ax = (float) (fx - i0), az = (float) (fz - j0);
+        int i1 = clamp(i0 + 1, n), j1 = clamp(j0 + 1, n);
+        i0 = clamp(i0, n);
+        j0 = clamp(j0, n);
+        int a = j0 * n + i0, b = j0 * n + i1, c = j1 * n + i0, d = j1 * n + i1;
+        float wa = (1 - ax) * (1 - az), wb = ax * (1 - az), wc = (1 - ax) * az, wd = ax * az;
+        o[LOW] = unit(g.cloud(), a, b, c, d, wa, wb, wc, wd);
+        o[MID] = unit(g.mid(), a, b, c, d, wa, wb, wc, wd);
+        o[HIGH] = unit(g.high(), a, b, c, d, wa, wb, wc, wd);
+        o[FORM] = unit(g.form(), a, b, c, d, wa, wb, wc, wd);
+        o[STREETS] = unit(g.streets(), a, b, c, d, wa, wb, wc, wd);
+        o[OPEN] = unit(g.open(), a, b, c, d, wa, wb, wc, wd);
+        o[THUNDER] = unit(g.thunder(), a, b, c, d, wa, wb, wc, wd);
+        o[RAIN] = unit(g.rain(), a, b, c, d, wa, wb, wc, wd);
+        o[WAVES] = unit(g.waves(), a, b, c, d, wa, wb, wc, wd);
+        byte[] u = g.windU(), v = g.windV();
+        o[U] = (u[a] * wa + u[b] * wb + u[c] * wc + u[d] * wd) * 0.5f;
+        o[V] = (v[a] * wa + v[b] * wb + v[c] * wc + v[d] * wd) * 0.5f;
+        return true;
+    }
+
+    private static float unit(byte[] f, int a, int b, int c, int d, float wa, float wb, float wc, float wd) {
+        return ((f[a] & 255) * wa + (f[b] & 255) * wb + (f[c] & 255) * wc + (f[d] & 255) * wd) * (1f / 255f);
+    }
+
+    /** The thunderstorm field only (for the anvils' reach upwind), near grid else far; 0 outside both. */
+    private static float thunder(WeatherMapLayers.Sources src, double x, double z, double t) {
+        WeatherGridPayload g = src.near();
+        float v = g == null ? -1f : thunder(g, x, z, t);
+        if (v < 0f && src.far() != null) v = thunder(src.far(), x, z, t);
+        return Math.max(0f, v);
+    }
+
+    private static float thunder(WeatherGridPayload g, double x, double z, double t) {
+        double dt = t - g.gameTime();
+        double fx = (x - g.originX() - g.driftX() * dt) / g.cellBlocks() - 0.5;
+        double fz = (z - g.originZ() - g.driftZ() * dt) / g.cellBlocks() - 0.5;
+        int n = g.size();
+        if (fx < -0.5 || fz < -0.5 || fx > n - 0.5 || fz > n - 0.5) return -1f;
+        int i0 = (int) Math.floor(fx), j0 = (int) Math.floor(fz);
+        float ax = (float) (fx - i0), az = (float) (fz - j0);
+        int i1 = clamp(i0 + 1, n), j1 = clamp(j0 + 1, n);
+        i0 = clamp(i0, n);
+        j0 = clamp(j0, n);
+        return unit(g.thunder(), j0 * n + i0, j0 * n + i1, j1 * n + i0, j1 * n + i1,
+                (1 - ax) * (1 - az), ax * (1 - az), (1 - ax) * az, ax * az);
+    }
+
+    // --- the image ---------------------------------------------------------------------------------
+
+    /**
+     * Lays the clouds over {@code px} (ARGB, rows north to south, already holding any colour fill), which shows blocks
+     * [minX, minX + width bx) x [minZ, minZ + height bz) at game time t. {@code zoom} is the fine page's share
+     * ({@link WeatherMapLayers#zoomFine}).
+     */
+    public static void draw(WeatherMapLayers.Sources src, View view, float zoom, int[] px, int width, int height,
+                            double minX, double minZ, double bx, double bz, double t) {
+        WeatherGridPayload g = src.near() != null ? src.near() : src.far();
+        if (g == null) return;
+        float mpb = g.metresPerBlock() > 0 ? g.metresPerBlock() : 5f;
+        double[] box = src.bounds(t);
+        int n = width * height;
+        // optical depth of each layer (low, middle, high and anvil) and the height of the tops (metres), per pixel
+        float[] tLow = new float[n], tMid = new float[n], tHigh = new float[n], tAnvil = new float[n], top = new float[n];
+        float pm = (float) (Math.max(bx, bz) * mpb);   // metres per pixel
+        float ul = (float) Math.hypot(view.upperU(), view.upperV());
+        float udx = ul > 0.3f ? view.upperU() / ul : 0.8f, udz = ul > 0.3f ? view.upperV() / ul : 0.6f;
+        IntStream.range(0, height).parallel().forEach(y -> {
+            float[] f = new float[N_FIELDS];
+            double z = minZ + (y + 0.5) * bz;
+            for (int x = 0; x < width; x++) {
+                double wx = minX + (x + 0.5) * bx;
+                if (!fields(src, wx, z, t, zoom, box, f)) continue;
+                int k = y * width + x;
+                cloudAt(src, view, f, wx, z, t, mpb, pm, udx, udz, k, tLow, tMid, tHigh, tAnvil, top);
+            }
+        });
+        composite(view, px, width, height, bx, bz, mpb, pm, tLow, tMid, tHigh, tAnvil, top);
+    }
+
+    /** The optical depths of the layers at one pixel (block x, z) into the buffers at k. */
+    static void cloudAt(WeatherMapLayers.Sources src, View view, float[] f, double x, double z, double t, float mpb, float pm,
+                        float udx, float udz, int k, float[] tLow, float[] tMid, float[] tHigh, float[] tAnvil, float[] top) {
+        float fade = f[FADE];
+        if (fade <= 0f) return;
+        // world metres moving with each layer
+        double lx = (x - view.lowX()) * mpb, lz = (z - view.lowZ()) * mpb;
+        double mx = (x - view.midX()) * mpb, mz = (z - view.midZ()) * mpb;
+        double hx = (x - view.highX()) * mpb, hz = (z - view.highZ()) * mpb;
+
+        float low = 0f, lowTop = 0f;
+        if (f[LOW] > 0.01f) {
+            float[] r = lowCloud(f, lx, lz, pm);
+            low = r[0];
+            lowTop = r[1];
+        }
+        float mid = f[MID] > 0.01f ? midCloud(f, mx, mz, pm) : 0f;
+        float high = f[HIGH] > 0.01f ? highCloud(f, hx, hz, pm, udx, udz) : 0f;
+        float anvil = 0f, anvilTop = 0f;
+        // the anvil: storm tops blown downwind with the upper wind, up to ~60 km
+        float storm = f[THUNDER];
+        float reachM = 60000f;
+        float a = storm;
+        for (int s = 1; s <= 4; s++) {
+            float d = reachM * s / 4f / mpb;
+            float up = thunder(src, x - udx * d, z - udz * d, t);
+            a = Math.max(a, up * (1f - 0.18f * s));
+        }
+        if (a > 0.12f) {
+            float[] r = anvil(f, storm, a, hx, hz, pm, udx, udz);
+            anvil = r[0];
+            anvilTop = r[1];
+        }
+        tLow[k] = low * fade;
+        tMid[k] = mid * fade;
+        tHigh[k] = high * fade;
+        tAnvil[k] = anvil * fade;
+        // the top seen from above: the highest layer that hides what is under it
+        float h = 0f;
+        if (low > 0f) h = lowTop * (1f - (float) Math.exp(-K * low));
+        if (mid > 0f) h = mix(h, MID_M + 300f * (mid - 1f), 1f - (float) Math.exp(-K * mid));
+        if (anvil > 0f) h = mix(h, anvilTop, 1f - (float) Math.exp(-K * anvil));
+        top[k] = h * fade;
+    }
+
+    /** Low cloud: optical depth and the height of its tops (metres). */
+    private static float[] lowCloud(float[] f, double x, double z, float pm) {
+        float cover = f[LOW], form = f[FORM];
+        float heaped = 1f - smooth(0.2f, 0.55f, form), sheet = smooth(0.6f, 0.92f, form);
+        float lumpy = Math.max(0f, 1f - heaped - sheet);
+        // a soft warp, so no pattern lines up
+        double wx = x + (fbm(x, z, 3000f, 2, 11, pm) - 0.5f) * 900f, wz = z + (fbm(x, z, 3000f, 2, 12, pm) - 0.5f) * 900f;
+        // organisation: streets along the low wind, open cells, lee waves across it
+        float org = 0f;
+        if (f[STREETS] > 0.02f) org += f[STREETS] * (streets(wx, wz, f[U], f[V], pm) - 0.45f) * 0.9f;
+        if (f[OPEN] > 0.02f) org += f[OPEN] * (openCells(wx, wz, pm) - 0.3f) * 2.0f;
+        if (f[WAVES] > 0.02f) org += f[WAVES] * (leeWaves(x, z, f[U], f[V], pm) - 0.5f) * 0.6f;
+        float tau = 0f, tops = 0f, wsum = 0f;
+        if (heaped > 0.02f) {
+            // cumulus: separate heaps of all sizes, more and bigger with more cover; their middles thick (towers)
+            float p = cumulus(wx, wz, pm);
+            float thr = quantile(CU, 1f - cover) - org;
+            float w = 0.03f + 0.25f * clamp01(pm / 900f);
+            float d = smooth(thr - w, thr + w, p);
+            float core = smooth(thr, thr + 0.35f, p);
+            float t = d * (1.5f + core * (4f + 9f * cover)) * (0.8f + 0.4f * fbm(wx, wz, 260f, 2, 86, pm));
+            tau += heaped * t;
+            tops += heaped * (900f + 3500f * cover * core);
+            wsum += heaped;
+        }
+        if (lumpy > 0.02f) {
+            // stratocumulus: closed cells, lumps of cloud with darker seams; breaking into rafts with less cover
+            // (the cells shape the cloud's thickness: thick lumps, thin grey seams; the cover's edge is the rafts')
+            float cells = closedCells(wx, wz, pm);
+            float p = scRafts(wx, wz, cells, pm);
+            float thr = quantile(SC, 1f - cover) - org * 0.7f;
+            float w = 0.06f + 0.2f * clamp01(pm / 2500f);
+            float d = smooth(thr - w, thr + w, p);
+            float lumps = (0.4f + 0.8f * cells) * (0.8f + 0.4f * fbm(wx, wz, 600f, 3, 21, pm));
+            float t = d * (2.2f + 2.8f * cover) * lumps;
+            tau += lumpy * t;
+            tops += lumpy * 1400f;
+            wsum += lumpy;
+        }
+        if (sheet > 0.02f) {
+            // stratus and nimbostratus: a smooth sheet, softly textured, ragged where it thins
+            float p = fbm(wx * 0.6, wz * 0.6, 9000f, 4, 31, pm);
+            float thr = quantile(ST, 1f - cover) - org * 0.5f;
+            float w = 0.06f + 0.1f * clamp01(pm / 6000f);
+            float d = smooth(thr - w, thr + w, p);
+            float t = d * (2.6f + 3f * cover) * (0.8f + 0.4f * fbm(wx, wz, 2500f, 3, 32, pm));
+            tau += sheet * t;
+            tops += sheet * 1100f;
+            wsum += sheet;
+        }
+        // raining cloud is deep and bright
+        tau *= 1f + 1.4f * f[RAIN];
+        return new float[]{tau, wsum > 0f ? tops / wsum : 1000f};
+    }
+
+    /** Middle cloud: dappled altocumulus where thin, a smooth grey altostratus sheet where thick or raining. */
+    private static float midCloud(float[] f, double x, double z, float pm) {
+        float cover = f[MID];
+        double wx = x + (fbm(x, z, 6000f, 2, 41, pm) - 0.5f) * 6000f, wz = z + (fbm(x, z, 6000f, 2, 42, pm) - 0.5f) * 6000f;
+        float p = fbm(wx, wz, 14000f, 4, 43, pm);
+        float thr = quantile(MIDQ, 1f - cover);
+        float w = 0.05f + 0.1f * clamp01(pm / 8000f);
+        float d = smooth(thr - w, thr + w, p);
+        if (d <= 0f) return 0f;
+        float smoothness = clamp01(smooth(0.55f, 0.9f, cover) + f[RAIN]);
+        // altocumulus: rows of small cloudlets about a kilometre apart
+        float dapple = cellBlobs(wx, wz, 1100f, 51, pm);
+        float lumps = mix(0.25f + 1.2f * dapple, 0.85f + 0.3f * fbm(wx, wz, 3000f, 3, 52, pm), smoothness);
+        return d * (0.6f + 2.2f * cover) * lumps;
+    }
+
+    /** High cloud: cirrus in fibrous streaks along the upper wind, a thin veil of cirrostratus where it is thick. */
+    private static float highCloud(float[] f, double x, double z, float pm, float dx, float dz) {
+        float cover = f[HIGH];
+        // along (a) and across (c) the upper wind, the streaks long along it
+        double a = x * dx + z * dz, c = -x * dz + z * dx;
+        double bend = (fbm(x, z, 30000f, 2, 61, pm) - 0.5f) * 14000f + (fbm(x, z, 7000f, 2, 65, pm) - 0.5f) * 3000f;
+        c += bend;
+        float fib = ridged(a * 0.1, c, 2500f, 3, 63, pm);
+        float streak = fbm(a * 0.15, c, 4000f, 3, 66, pm);
+        float p = cirrus(a, c, fib, pm);
+        float thr = quantile(HI, 1f - cover);
+        float w = 0.04f + 0.12f * clamp01(pm / 6000f);
+        float d = smooth(thr - w, thr + w, p);
+        if (d <= 0f) return 0f;
+        float hooks = fbm(a * 0.25, c, 5000f, 3, 64, pm);
+        float veil = smooth(0.6f, 0.95f, cover);
+        float strands = mix(0.2f + 1.1f * streak * streak * 2f + 0.5f * fib * hooks, 0.8f + 0.35f * hooks, veil);
+        return d * (0.5f + 1.3f * cover) * strands;
+    }
+
+    /** The cirrus pattern at (along, across) the upper wind: patches long along it, their edges frayed by the fibres. */
+    static float cirrus(double a, double c, float fib, float pm) {
+        return fbm(a * 0.3, c, 14000f, 3, 62, pm) + 0.3f * (fib - 0.5f);
+    }
+
+    /**
+     * The anvil of a thunderstorm: a broad smooth bright shield spreading downwind of the storm with a sharp upwind
+     * edge and a frayed, fibrous downwind one; bubbling overshooting tops over the strongest cores. {@code storm} is
+     * the thunder here, {@code a} the most of it within reach upwind. Optical depth and the tops' height (metres).
+     */
+    private static float[] anvil(float[] f, float storm, float a, double x, double z, float pm, float dx, float dz) {
+        double al = x * dx + z * dz, c = -x * dz + z * dx;
+        float tex = fbm(x, z, 9000f, 4, 71, pm);
+        float shield = smooth(0.12f, 0.35f, a + (tex - 0.5f) * 0.25f);
+        if (shield <= 0f) return new float[]{0f, 0f};
+        // downwind (where the field comes from upwind, not here) it frays into cirrus streaks
+        float downwind = clamp01((a - storm) * 2.5f);
+        float fib = ridged(al * 0.15, c, 2500f, 3, 72, pm);
+        float body = mix(0.9f + 0.25f * tex, 0.4f + 0.9f * fib, downwind * 0.7f);
+        float tau = shield * (6f + 10f * a) * body;
+        // overshooting tops: bubbles a few kilometres across over the strongest updraughts
+        float over = 0f;
+        if (storm > 0.45f) {
+            float bub = cellBlobs(x, z, 4000f, 73, pm) * smooth(0.45f, 0.8f, storm);
+            over = bub * smooth(0.3f, 0.7f, fbm(x, z, 12000f, 2, 74, pm));
+            tau += 6f * over;
+        }
+        float topM = ANVIL_M + 1200f * (tex - 0.5f) + 500f * (fbm(x, z, 2500f, 3, 75, pm) - 0.5f) + 2500f * over - 600f * downwind;
+        return new float[]{tau, topM};
+    }
+
+    /** Lays the layers' cloud and shadows over the pixels, with the tops shaded by the sun (relief). */
+    private static void composite(View view, int[] px, int width, int height, double bx, double bz, float mpb, float pm,
+                                  float[] tLow, float[] tMid, float[] tHigh, float[] tAnvil, float[] top) {
+        boolean sunUp = view.sunTan() >= 0f && !Float.isNaN(view.sunTan());
+        float tan = sunUp ? Math.min(3f, view.sunTan()) : 0f;
+        boolean shadows = view.shadows() && sunUp;
+        // where the shadows of each layer fall, in pixels: away from the sun, by the height times tan(zenith)
+        float sx = view.sunX(), sz = view.sunZ();
+        float lsx = sunUp ? sx : 0.6f, lsz = sunUp ? sz : 0.8f;   // the relief's light (some light even at night)
+        int[] oxL = shift(LOW_M, tan, sx, mpb, bx), ozL = shift(LOW_M, tan, sz, mpb, bz);
+        int[] oxM = shift(MID_M, tan, sx, mpb, bx), ozM = shift(MID_M, tan, sz, mpb, bz);
+        int[] oxH = shift(HIGH_M, tan, sx, mpb, bx), ozH = shift(HIGH_M, tan, sz, mpb, bz);
+        int[] oxA = shift(ANVIL_M, tan, sx, mpb, bx), ozA = shift(ANVIL_M, tan, sz, mpb, bz);
+        // the relief: brighter on slopes facing the sun, darker away from it, the slope over a pixel or two
+        float reliefGain = 0.8f / Math.max(1f, pm);
+        IntStream.range(0, height).parallel().forEach(y -> {
+            for (int x = 0; x < width; x++) {
+                int k = y * width + x;
+                float tau = tLow[k] + tMid[k] + tHigh[k] + tAnvil[k];
+                int dst = px[k];
+                if (shadows) {
+                    float s = at(tLow, width, height, x + oxL[0], y + ozL[0]) + at(tMid, width, height, x + oxM[0], y + ozM[0])
+                            + at(tHigh, width, height, x + oxH[0], y + ozH[0]) + at(tAnvil, width, height, x + oxA[0], y + ozA[0]);
+                    if (s > 0.02f) dst = WeatherMapLayers.over(dst, 0x0a0c14, 0.42f * (1f - (float) Math.exp(-0.45f * s)));
+                }
+                if (tau > 0.003f) {
+                    float alpha = 1f - (float) Math.exp(-K * tau);
+                    // thin cloud is grey (the dark ground shows through it, and it scatters less), thick cloud white
+                    float bright = 0.8f + 0.2f * (1f - (float) Math.exp(-tau / 4f));
+                    float gx = (at(top, width, height, x + 1, y) - at(top, width, height, x - 1, y)) * 0.5f;
+                    float gz = (at(top, width, height, x, y + 1) - at(top, width, height, x, y - 1)) * 0.5f;
+                    float slope = (gx * lsx + gz * lsz) * reliefGain;
+                    float shade = 1f + 0.2f * (slope / (1f + Math.abs(slope)));
+                    if (!sunUp) shade = 1f + (shade - 1f) * 0.5f;
+                    // tops in the shadow of higher tops towards the sun (towers, overshooting tops on an anvil)
+                    if (sunUp && tan > 0.05f) {
+                        float h0 = top[k], rise = pm / tan;
+                        for (int st = 1; st <= 4; st++) {
+                            float q = at(top, width, height, x + Math.round(sx * st * 2), y + Math.round(sz * st * 2));
+                            if (q - h0 > rise * st * 2) {
+                                shade *= 0.8f;
+                                break;
+                            }
+                        }
+                    }
+                    float v = clamp01(bright * shade);
+                    // high thin cloud a touch cool, low thick cloud a touch warm
+                    float cool = tHigh[k] / Math.max(1e-4f, tau) * (1f - bright) * 0.25f;
+                    int r = Math.round(255f * clamp01(v - cool * 0.5f)), gC = Math.round(255f * clamp01(v - cool * 0.2f));
+                    int b = Math.round(255f * clamp01(v + cool * 0.3f));
+                    dst = WeatherMapLayers.over(dst, r << 16 | gC << 8 | b, alpha);
+                }
+                px[k] = dst;
+            }
+        });
+    }
+
+    /** Pixel offset (as a one-element array) of the shadow source for a layer at h metres. */
+    private static int[] shift(float h, float tan, float sunAxis, float mpb, double blocksPerPixel) {
+        return new int[]{(int) Math.round(h * tan * sunAxis / mpb / blocksPerPixel)};
+    }
+
+    private static float at(float[] f, int w, int h, int x, int y) {
+        x = Math.max(0, Math.min(w - 1, x));
+        y = Math.max(0, Math.min(h - 1, y));
+        return f[y * w + x];
+    }
+
+    // --- patterns ----------------------------------------------------------------------------------
+
+    /** Cumulus: blobs of two sizes (most small, some bigger) with ragged edges, 0..1-ish. */
+    static float cumulus(double x, double z, float pm) {
+        // two lattices of small heaps (one turned), a sparser one of big ones
+        float small = Math.max(cellBlobs(x, z, 1100f, 81, pm), cellBlobs(0.8 * x - 0.6 * z + 5000, 0.6 * x + 0.8 * z, 1500f, 85, pm));
+        float big = cellBlobs(x + 7777, z - 3333, 4200f, 82, pm);
+        float rag = fbm(x, z, 700f, 4, 83, pm);
+        float cluster = fbm(x, z, 14000f, 3, 84, pm);
+        float lobes = fbm(x, z, 2600f, 2, 87, pm);
+        return Math.max(small, 0.95f * big) + 0.3f * (rag - 0.5f) + 0.25f * (lobes - 0.5f) + 0.5f * (cluster - 0.5f);
+    }
+
+    /** Stratocumulus: closed cells (bright middles, dark seams), 0..1-ish. */
+    static float closedCells(double x, double z, float pm) {
+        double wx = x + (fbm(x, z, 5000f, 2, 94, pm) - 0.5f) * 3000f + (fbm(x, z, 1500f, 2, 97, pm) - 0.5f) * 900f;
+        double wz = z + (fbm(x, z, 5000f, 2, 95, pm) - 0.5f) * 3000f + (fbm(x, z, 1500f, 2, 98, pm) - 0.5f) * 900f;
+        return cellInterior(wx, wz, 6000f, 91, pm);
+    }
+
+    /** Where stratocumulus stands (its cover pattern): rafts of cells, broken along the seams first. */
+    static float scRafts(double x, double z, float cells, float pm) {
+        return 0.9f * fbm(x, z, 12000f, 4, 93, pm) + 0.1f * cells;
+    }
+
+    /** Cloud streets: rows along the low wind (u, v), about 4 km apart, meandering and broken; 0..1. */
+    static float streets(double x, double z, float u, float v, float pm) {
+        float l = (float) Math.hypot(u, v);
+        float dx = l > 0.3f ? u / l : 0.8f, dz = l > 0.3f ? v / l : 0.6f;
+        double along = x * dx + z * dz, across = -x * dz + z * dx;
+        float sp = 4000f;
+        across += (fbm(x, z, 15000f, 2, 101, pm) - 0.5f) * 3000f;
+        float rows = 0.5f + 0.5f * (float) Math.cos(across / sp * 2 * Math.PI);
+        float breaks = smooth(0.3f, 0.6f, fbm(along / 3.0, across, 4000f, 2, 102, pm));
+        float vis = 1f - clamp01((pm * 2.5f - sp) / sp);   // spread out when the rows are under a few pixels apart
+        return mix(0.5f, rows * rows * (0.4f + 0.6f * breaks), vis);
+    }
+
+    /** Open cells: rings of cloud around clear middles, ~25 km across; 0..1 (1 on a ring). */
+    static float openCells(double x, double z, float pm) {
+        float s = 25000f;
+        // the walls wander at two scales, so the cells are of all shapes
+        double wx = x + (fbm(x, z, 7000f, 2, 113, pm) - 0.5f) * 6000f + (fbm(x, z, 17000f, 2, 114, pm) - 0.5f) * 9000f;
+        double wz = z + (fbm(x, z, 7000f, 2, 115, pm) - 0.5f) * 6000f + (fbm(x, z, 17000f, 2, 116, pm) - 0.5f) * 9000f;
+        double[] c = worley(wx / s, wz / s, 111);
+        float edge = (float) (c[1] - c[0]);
+        float width = 0.2f + 0.3f * fbm(x, z, 9000f, 2, 117, pm);
+        float ring = 1f - smooth(0.0f, width, edge);
+        // along a wall the cloud stands in big separate heaps with gaps between, not one bank
+        float heaps = cellBlobs(x, z, 3500f, 112, pm);
+        float vis = 1f - clamp01((pm * 3f - s) / s);
+        return mix(0.5f, ring * (0.35f + 1.0f * heaps), vis);
+    }
+
+    /** Lee waves: bands across the low wind, ~10 km apart; 0..1. */
+    static float leeWaves(double x, double z, float u, float v, float pm) {
+        float l = (float) Math.hypot(u, v);
+        float dx = l > 0.3f ? u / l : 0.8f, dz = l > 0.3f ? v / l : 0.6f;
+        double along = x * dx + z * dz;
+        along += (fbm(x, z, 20000f, 2, 121, pm) - 0.5f) * 6000f;
+        float sp = 10000f;
+        float crest = (float) Math.pow(0.5 + 0.5 * Math.cos(along / sp * 2 * Math.PI), 3);
+        float vis = 1f - clamp01((pm * 3f - sp) / sp);
+        return mix(0.5f, crest, vis);
+    }
+
+    /** Round blobs on a jittered lattice of cell {@code size} metres, each its own size: 0 between, ~1 at a middle. */
+    static float cellBlobs(double x, double z, float size, int seed, float pm) {
+        if (pm * 4f > size) return 0.35f;   // finer than a few pixels: their mean
+        double gx = x / size, gz = z / size;
+        long ix = (long) Math.floor(gx), iz = (long) Math.floor(gz);
+        float best = 0f;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                long cx = ix + i, cz = iz + j;
+                if (hash(cx, cz, seed + 5) > 0.75f) continue;   // some places have none
+                float r = 0.25f + 0.45f * hash(cx, cz, seed + 3);
+                double px = cx + 0.15 + 0.7 * hash(cx, cz, seed), pz = cz + 0.15 + 0.7 * hash(cx, cz, seed + 1);
+                double d = Math.hypot(gx - px, gz - pz);
+                float v = 1f - (float) (d / r);
+                if (v > 0f) best = Math.max(best, (float) Math.sqrt(v) * (0.6f + 0.4f * r / 0.7f));
+            }
+        }
+        float fadeIn = clamp01((size / pm - 4f) / 4f);
+        return mix(0.35f, best, fadeIn);
+    }
+
+    /** Cell interiors: high in a cell's middle, low along the seams between cells; 0..1. */
+    static float cellInterior(double x, double z, float size, int seed, float pm) {
+        if (pm * 4f > size) return 0.5f;
+        double[] c = worley(x / size, z / size, seed);
+        float v = smooth(0.0f, 0.8f, (float) (1.0 - c[0] / Math.max(1e-6, c[1])));
+        return mix(0.5f, v, clamp01((size / pm - 4f) / 4f));
+    }
+
+    /** Distances to the nearest and second nearest feature point (cell units) of a jittered lattice. */
+    static double[] worley(double gx, double gz, int seed) {
+        long ix = (long) Math.floor(gx), iz = (long) Math.floor(gz);
+        double f1 = 9, f2 = 9;
+        for (int j = -1; j <= 1; j++) {
+            for (int i = -1; i <= 1; i++) {
+                long cx = ix + i, cz = iz + j;
+                double px = cx + 0.1 + 0.8 * hash(cx, cz, seed), pz = cz + 0.1 + 0.8 * hash(cx, cz, seed + 1);
+                double d = Math.hypot(gx - px, gz - pz);
+                if (d < f1) {
+                    f2 = f1;
+                    f1 = d;
+                } else if (d < f2) {
+                    f2 = d;
+                }
+            }
+        }
+        return new double[]{f1, f2};
+    }
+
+    /**
+     * Fractal value noise, 0..1 around 0.5: {@code octaves} octaves from wavelength {@code lambda} metres down, each
+     * half the last. Octaves finer than a few pixels ({@code pm} metres each) give way to their mean.
+     */
+    static float fbm(double x, double z, float lambda, int octaves, int seed, float pm) {
+        float sum = 0f, amp = 1f, norm = 0f;
+        float l = lambda;
+        for (int o = 0; o < octaves; o++) {
+            float w = clamp01((l / pm - 2.5f) / 3f);
+            float v = w > 0f ? value(x / l, z / l, seed + o * 17) : 0.5f;
+            sum += amp * (0.5f + (v - 0.5f) * w);
+            norm += amp;
+            amp *= 0.5f;
+            l *= 0.5f;
+        }
+        return sum / norm;
+    }
+
+    /** Ridged fractal noise (thin bright ridges), 0..1; fades to its mean as fbm does. */
+    static float ridged(double x, double z, float lambda, int octaves, int seed, float pm) {
+        float sum = 0f, amp = 1f, norm = 0f;
+        float l = lambda;
+        for (int o = 0; o < octaves; o++) {
+            float w = clamp01((l / pm - 2.5f) / 3f);
+            float r = w > 0f ? 1f - Math.abs(2f * value(x / l, z / l, seed + o * 13) - 1f) : 0.5f;
+            sum += amp * (0.5f + (r * r - 0.5f) * w);
+            norm += amp;
+            amp *= 0.55f;
+            l *= 0.5f;
+        }
+        return sum / norm;
+    }
+
+    /** Smooth value noise on the unit lattice, 0..1. */
+    static float value(double x, double z, int seed) {
+        double fx = Math.floor(x), fz = Math.floor(z);
+        long ix = (long) fx, iz = (long) fz;
+        float tx = (float) (x - fx), tz = (float) (z - fz);
+        tx = tx * tx * tx * (tx * (tx * 6 - 15) + 10);
+        tz = tz * tz * tz * (tz * (tz * 6 - 15) + 10);
+        float a = hash(ix, iz, seed), b = hash(ix + 1, iz, seed), c = hash(ix, iz + 1, seed), d = hash(ix + 1, iz + 1, seed);
+        float top = a + (b - a) * tx, bot = c + (d - c) * tx;
+        return top + (bot - top) * tz;
+    }
+
+    static float hash(long x, long z, int seed) {
+        long h = x * 0x9E3779B97F4A7C15L + z * 0xC2B2AE3D27D4EB4FL + seed * 0x165667B19E3779F9L;
+        h ^= h >>> 29;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 32;
+        h *= 0x94D049BB133111EBL;
+        h ^= h >>> 29;
+        return (h >>> 40) * (1f / 16777216f);
+    }
+
+    // --- cover to threshold -----------------------------------------------------------------------
+
+    /**
+     * Quantiles of each pattern, sampled once at full detail: the threshold above which a share {@code 1 - q} of the
+     * pattern lies, so that a cover c leaves about c of the sky clouded.
+     */
+    private static final float[] CU = table(0), SC = table(1), ST = table(2), MIDQ = table(3), HI = table(4);
+
+    private static float[] table(int kind) {
+        int n = 6000;
+        float[] v = new float[n];
+        for (int i = 0; i < n; i++) {
+            double x = (hash(i, 1, 991 + kind) - 0.5) * 4.0e6, z = (hash(i, 2, 991 + kind) - 0.5) * 4.0e6;
+            v[i] = switch (kind) {
+                case 0 -> cumulus(x, z, 20f);
+                case 1 -> scRafts(x, z, closedCells(x, z, 20f), 20f);
+                case 2 -> fbm(x * 0.6, z * 0.6, 9000f, 4, 31, 20f);
+                case 3 -> fbm(x, z, 14000f, 4, 43, 20f);
+                default -> cirrus(x, z, ridged(x * 0.1, z, 2500f, 3, 63, 20f), 20f);
+            };
+        }
+        java.util.Arrays.sort(v);
+        float[] q = new float[101];
+        for (int i = 0; i <= 100; i++) q[i] = v[Math.min(n - 1, (int) ((long) i * (n - 1) / 100))];
+        return q;
+    }
+
+    /** The threshold for cover: the pattern's q-quantile (q 0..1); past the ends a little beyond them. */
+    private static float quantile(float[] table, float q) {
+        if (q <= 0f) return table[0] - 0.2f;
+        if (q >= 1f) return table[100] + 0.05f;
+        float p = q * 100f;
+        int i = Math.min(99, (int) p);
+        return table[i] + (table[i + 1] - table[i]) * (p - i);
+    }
+
+    // --- legend ------------------------------------------------------------------------------------
+
+    /** The legend's colour (ARGB) at fraction f from thin (faint grey) to thick (opaque white). */
+    public static int legendColor(float f) {
+        float tau = 0.2f + 14f * f * f;
+        float alpha = 1f - (float) Math.exp(-K * tau);
+        float bright = 0.8f + 0.2f * (1f - (float) Math.exp(-tau / 4f));
+        int v = Math.round(255f * bright);
+        return WeatherMapLayers.over(0xff3a4a3a, v << 16 | v << 8 | v, alpha) | 0xff000000;
+    }
+
+    // --- small helpers -----------------------------------------------------------------------------
+
+    private static int clamp(int i, int n) {
+        return Math.max(0, Math.min(n - 1, i));
+    }
+
+    static float clamp01(float v) {
+        return Math.max(0f, Math.min(1f, v));
+    }
+
+    static float smooth(float a, float b, float v) {
+        float t = clamp01((v - a) / (b - a));
+        return t * t * (3f - 2f * t);
+    }
+
+    static float mix(float a, float b, float t) {
+        return a + (b - a) * t;
+    }
+}

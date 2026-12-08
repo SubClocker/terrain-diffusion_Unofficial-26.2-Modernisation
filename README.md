@@ -47,7 +47,7 @@ its wind as weather systems and rain bands pass over, with shadows on the ground
 [Weather in shader packs](#weather-in-shader-packs-iris-photon-distant-horizons-fork-client-experimental-look).
 
 **Weather on the JourneyMap map.** With JourneyMap installed, the full-screen map shows the simulated weather around
-you as layers (temperature, rain and snow, wind arrows), so you can see fronts and rain bands coming before they
+you as layers (temperature, rain and snow, cloud cover, wind arrows), so you can see fronts and rain bands coming before they
 arrive. See [JourneyMap weather layers](#journeymap-weather-layers-fork-client).
 
 ### Built in, no extra mods needed
@@ -69,7 +69,7 @@ Many things that usually take a separate mod each come with this fork:
 | Seasonal crops / soil fertility | Soil quality from biome, geology, slope and floodplains; crops that follow the season's temperature, frost, heat and water; greenhouses; apples by climate |
 | Ambient wind sounds | Synthesized wind, gusts, rustling leaves, grass, sand and snow, muffled under cover |
 | Shader weather | Photon's sky drawing the local weather and its clouds (patched automatically) |
-| Map weather overlay | Temperature, rain/snow and wind layers on the JourneyMap map |
+| Map weather overlay | Temperature, rain/snow, cloud cover and wind layers on the JourneyMap map |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) |
 
 **Contents:** [Requirements](#requirements) ·
@@ -419,8 +419,11 @@ upload them; Photon's licence restricts where modified copies may be shared. The
 Details, settings, a command-line installer and the interface for pack authors: [SHADERS.md](SHADERS.md).
 
 ### JourneyMap weather layers *(fork, client)*
-With JourneyMap installed, the full-screen map gets three buttons on the left, under the zoom buttons: **Temperature**
-and **Rain and snow** colour the map with the regional weather (one at a time), and **Wind** draws arrows, longer and
+With JourneyMap installed, the full-screen map gets four buttons on the left, under the zoom buttons: **Temperature**
+and **Rain and snow** colour the map with the regional weather (one at a time), **Cloud cover** lays the clouds over the
+map as a satellite would see them (thick low cloud white, thin cirrus faint and streaky, thunderstorm anvils brightest
+with bubbling overshooting tops; cumulus, cloud streets, open and closed cells and layered decks as the weather forms
+them; shadows away from the sun; stacks over a colour fill), and **Wind** draws arrows, longer and
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
 fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
 
@@ -490,7 +493,7 @@ Diffusion; unbound by default). Changes apply at once and are saved to `config/t
 | Calendar | on/off; top left or top right |
 | Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume |
 | Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; auto-install packs; **Install / Update Now** |
-| Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity |
+| Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
 
 Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Diffusion settings**.
 

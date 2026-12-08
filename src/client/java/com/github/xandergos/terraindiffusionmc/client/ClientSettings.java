@@ -211,6 +211,8 @@ public final class ClientSettings {
     private static int mapOpacity = 55;
     /** Map layers use the fine micro-climate cells around the player when zoomed in far enough. */
     private static boolean mapFineDetail = true;
+    /** The cloud cover on the map (a satellite picture, over any colour fill), and the clouds' shadows on it. */
+    private static boolean mapClouds, mapCloudShadows = true;
 
     /** The colour fill of the weather on the map. */
     public enum MapFill { NONE, TEMPERATURE, PRECIPITATION }
@@ -535,6 +537,26 @@ public final class ClientSettings {
         save();
     }
 
+    /** Whether the map shows the cloud cover as a satellite would see it (stacks over the colour fill). */
+    public static boolean mapClouds() {
+        return mapClouds;
+    }
+
+    public static void setMapClouds(boolean on) {
+        mapClouds = on;
+        save();
+    }
+
+    /** Whether the clouds on the map cast shadows (away from the sun). */
+    public static boolean mapCloudShadows() {
+        return mapCloudShadows;
+    }
+
+    public static void setMapCloudShadows(boolean on) {
+        mapCloudShadows = on;
+        save();
+    }
+
     private static int clamp(int v, int lo, int hi) {
         return Math.max(lo, Math.min(hi, v));
     }
@@ -608,6 +630,8 @@ public final class ClientSettings {
         mapWind = "true".equalsIgnoreCase(props.getProperty("map_wind", "false").trim());
         mapOpacity = number(props, "map_opacity", 55, 10, 100);
         mapFineDetail = !"false".equalsIgnoreCase(props.getProperty("map_fine_detail", "true").trim());
+        mapClouds = "true".equalsIgnoreCase(props.getProperty("map_clouds", "false").trim());
+        mapCloudShadows = !"false".equalsIgnoreCase(props.getProperty("map_cloud_shadows", "true").trim());
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
         cloudShadows = flag(props, "cloud_shadows");
         cloudReplacePack = flag(props, "cloud_replace_pack");
@@ -682,6 +706,8 @@ public final class ClientSettings {
         props.setProperty("map_wind", Boolean.toString(mapWind));
         props.setProperty("map_opacity", Integer.toString(mapOpacity));
         props.setProperty("map_fine_detail", Boolean.toString(mapFineDetail));
+        props.setProperty("map_clouds", Boolean.toString(mapClouds));
+        props.setProperty("map_cloud_shadows", Boolean.toString(mapCloudShadows));
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
