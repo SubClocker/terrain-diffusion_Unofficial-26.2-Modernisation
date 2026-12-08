@@ -80,9 +80,14 @@ public final class IndoorClimate {
     static final int PLAYER_TTL = 30;
     /**
      * Rooms behind partitions: scans at most per measured room and measurement (unknown neighbours beyond it count as
-     * a buffer this time), ticks between updates of a neighbour room on behalf of the room next to it.
+     * a buffer this time), ticks between updates of a neighbour room on behalf of the room next to it, ticks before a
+     * partition whose far side could not be found (unloaded) is scanned again.
      */
-    static final int NEIGHBOUR_SCANS = 2, NEIGHBOUR_REFRESH = 20;
+    static final int NEIGHBOUR_SCANS = 2, NEIGHBOUR_REFRESH = 20, NEIGHBOUR_RETRY = 200;
+    /** What lies beyond a partition group: not known (a buffer), the outdoor air, a room, a big space underground. */
+    private static final byte P_UNKNOWN = 0, P_OUTDOOR = 1, P_ROOM = 2, P_CAVE = 3;
+    /** A space too big to be a room is a cave at the ground's temperature this many blocks below the surface or more. */
+    static final float CAVE_DEPTH = 2f;
 
     /** A room's temperature after the room is gone (a wall broken, rooms merged, the room forgotten). */
     private static final class Ghost {
@@ -113,17 +118,27 @@ public final class IndoorClimate {
         long lastTick, lastQuery, entTick = Long.MIN_VALUE / 2;
         float qEnt;
         Reading last;
+        /** {@link #last} came from the room's own measurement (not from an update on a neighbour's behalf). */
+        boolean lastPrimary;
         float azimuth;
         long azTick = Long.MIN_VALUE / 2;
         List<Carry> carry;
         boolean newBuild;
-        /** Temperature beyond each partition group at the last update (NaN: not known). */
+        /**
+         * Per partition group: what lies beyond ({@link #P_UNKNOWN}...), the temperature there for the physics (NaN:
+         * outdoors), the tick before which it is not scanned again.
+         */
+        final byte[] partKind;
         final float[] tPart;
+        final long[] partRetry;
 
         Room(RoomShell shell, long tick) {
             this.shell = shell;
             this.scanTick = tick;
-            this.tPart = new float[shell.partCells.length];
+            int n = shell.partCells.length;
+            this.partKind = new byte[n];
+            this.tPart = new float[n];
+            this.partRetry = new long[n];
             java.util.Arrays.fill(tPart, Float.NaN);
             this.watch = new SectionStamps.Watch(shell.minX, shell.minY, shell.minZ, shell.maxX, shell.maxY, shell.maxZ, 3);
         }
@@ -304,7 +319,7 @@ public final class IndoorClimate {
             r.qEnt = entityHeat(level, r.shell);
             r.entTick = tick;
         }
-        if (r.last != null && r.lastTick == tick) return r.last;
+        if (r.last != null && r.lastTick == tick && r.lastPrimary) return r.last;
         RoomScanner.Outdoors why = lastOutdoors;
         Reading out = update(level, r, tick, true);
         lastOutdoors = why;
@@ -325,7 +340,16 @@ public final class IndoorClimate {
         if (Float.isNaN(tOut)) tOut = WeatherService.temperatureAt(rep);
         if (Float.isNaN(tOut)) return null;
         // first the partitions: a neighbour's update reuses the shared buffers below
-        float toRooms = partitions(level, r, tick, tOut, primary);
+        if (!partitions(level, r, tick, tOut, primary)) {
+            // a neighbour's scan took this room in (a way between them opened out of its sight): the room it is part of
+            Room cur = BY_CELL.get(s.cells[0]);
+            if (cur != null && cur != r) {
+                cur.lastQuery = tick;
+                cur.qEnt = r.qEnt;
+                cur.entTick = r.entTick;
+                return update(level, cur, tick, false);
+            }
+        }
         float tOutMean = WeatherService.dayMeanTemperatureAt(rep);
         BlockPos surface = new BlockPos(s.repX, s.ysurf, s.repZ);
         for (int k = 0; k < GROUND.length; k++) {
@@ -341,6 +365,18 @@ public final class IndoorClimate {
             sun = new RoomPhysics.Sun(air.sunAltitudeDeg(), r.azimuth, air.directBeam(), air.diffuse());
         }
         float qEnt = tick - r.entTick < 6 * ENTITY_TTL ? r.qEnt : 0f;
+        // what is not known beyond a partition is a buffer halfway between the outdoor air and this room's balance with
+        // every partition facing outdoors (a fixed estimate: it does not follow the room's own temperature)
+        float buffer = Float.NaN;
+        float toRooms = 0f;
+        for (int i = 0; i < r.partKind.length; i++) {
+            if (r.partKind[i] == P_UNKNOWN) {
+                if (Float.isNaN(buffer)) buffer = 0.5f * (tOut + RoomPhysics.balance(s, tOut, GROUND, sun, qEnt).steadyC());
+                r.tPart[i] = buffer;
+            } else if (r.partKind[i] == P_ROOM) {
+                toRooms += s.partU[i] + s.partInfil[i];
+            }
+        }
         RoomPhysics.Balance b = RoomPhysics.balance(s, tOut, GROUND, sun, qEnt, r.tPart);
         if (Float.isNaN(r.t)) {
             r.t = start(r, s, b, tOut, sun, tick);
@@ -348,67 +384,91 @@ public final class IndoorClimate {
             r.t = RoomPhysics.relax(r.t, b.steadyC(), b.tauSeconds(), (tick - r.lastTick) * RoomPhysics.TICK_SECONDS);
         }
         r.lastTick = tick;
-        float mean = RoomPhysics.dayMean(r.t, tOut, tOutMean, s, b.tauSeconds());
+        float mean = RoomPhysics.dayMean(r.t, tOut, tOutMean, s, b.tauSeconds(), r.tPart);
         r.last = new Reading(r.t, b.steadyC(), mean, tOut, (float) (b.tauSeconds() / 3600.0), b.conductance(),
-                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s), toRooms);
+                b.sourcesW(), b.solarW(), qEnt, s.size(), s.hasGlass(), s.id, RoomPhysics.draught(s, r.tPart), toRooms);
+        r.lastPrimary = primary;
         return r.last;
     }
 
     /**
-     * Fills {@code r.tPart}: beyond each partition group, the temperature of the room there, the outdoor air when that
-     * air turns out to be outdoors (under eaves or a porch roof, in a doorway niche), or a buffer halfway between this
-     * room and the outdoor air when what lies there is not known (a space too big to be a room, unloaded, or not yet
-     * scanned). Returns the conductance to other rooms (W/K).
+     * Finds what lies beyond each partition group ({@code r.partKind}, {@code r.tPart}): the room there (its last
+     * temperature), the outdoor air when that air turns out to be outdoors (under eaves or a porch roof, in a doorway
+     * niche: the group is then an outside face as any other), the ground's temperature for a space too big to be a
+     * room underground (a cave), or nothing known (unloaded, not yet scanned: the caller's buffer). The room measured
+     * ({@code primary}) scans at most {@link #NEIGHBOUR_SCANS} unknown neighbours and brings the rooms beyond it up to
+     * date one level deep; a neighbour updated on its behalf only looks up what is known. A group that was resolved
+     * before keeps its answer while it cannot be looked up now.
+     *
+     * @return false when this room is no longer cached (a neighbour's scan took it in)
      */
-    private static float partitions(ServerLevel level, Room r, long tick, float tOut, boolean primary) {
+    private static boolean partitions(ServerLevel level, Room r, long tick, float tOut, boolean primary) {
         RoomShell s = r.shell;
         int n = s.partCells.length;
-        if (n == 0) return 0f;
-        float buffer = Float.isNaN(r.t) ? tOut : 0.5f * (tOut + r.t);
+        if (n == 0) return true;
         int scans = primary ? NEIGHBOUR_SCANS : 0;
-        float toRooms = 0f;
         for (int i = 0; i < n; i++) {
             long cell = s.partCells[i];
             Room nr = BY_CELL.get(cell);
-            if (nr == r) {   // not expected (the far air would be this room's): no exchange
-                r.tPart[i] = Float.isNaN(r.t) ? buffer : r.t;
-                continue;
-            }
             if (nr == null || primary && !nr.valid(tick)) {
                 Verdict v = OUTDOOR.get(cell);
                 if (v != null && v.valid(tick)) {
-                    r.tPart[i] = v.why() == RoomScanner.Outdoors.SKY ? tOut : buffer;
+                    outdoorsBeyond(r, i, v.why(), tOut);
                     continue;
                 }
-                if (scans == 0) {
-                    // the last answer, or the stale neighbour, or the buffer
-                    if (nr != null && !Float.isNaN(nr.t)) {
+                if (scans == 0 || tick < r.partRetry[i]) {
+                    // the stale neighbour, or the last answer
+                    if (nr != null && nr != r && !Float.isNaN(nr.t)) {
+                        r.partKind[i] = P_ROOM;
                         r.tPart[i] = nr.t;
-                        toRooms += s.partU[i];
-                    } else if (Float.isNaN(r.tPart[i])) {
-                        r.tPart[i] = buffer;
                     }
                     continue;
                 }
                 scans--;
                 nr = room(level, RoomShell.unpackX(cell), RoomShell.unpackY(cell), RoomShell.unpackZ(cell), tick, false);
+                if (BY_CELL.get(s.cells[0]) != r && BY_CELL.get(s.cells[0]) != null) return false;
                 if (nr == null) {
-                    r.tPart[i] = lastOutdoors == RoomScanner.Outdoors.SKY ? tOut : buffer;
+                    if (lastOutdoors == RoomScanner.Outdoors.SKY || lastOutdoors == RoomScanner.Outdoors.TOO_BIG) {
+                        outdoorsBeyond(r, i, lastOutdoors, tOut);
+                    } else {
+                        r.partRetry[i] = tick + NEIGHBOUR_RETRY;   // unloaded: not again for a while
+                    }
                     continue;
                 }
-                if (nr == r) {
-                    r.tPart[i] = Float.isNaN(r.t) ? buffer : r.t;
-                    continue;
-                }
+            }
+            if (nr == r) {   // not expected (the far air would be this room's): not known
+                r.partKind[i] = P_UNKNOWN;
+                continue;
             }
             if (primary) {
                 nr.lastQuery = tick;
                 if (Float.isNaN(nr.t) || tick - nr.lastTick >= NEIGHBOUR_REFRESH) update(level, nr, tick, false);
             }
-            r.tPart[i] = Float.isNaN(nr.t) ? buffer : nr.t;
-            toRooms += s.partU[i];
+            if (Float.isNaN(nr.t)) continue;
+            r.partKind[i] = P_ROOM;
+            r.tPart[i] = nr.t;
         }
-        return toRooms;
+        return true;
+    }
+
+    /**
+     * A partition group whose far air is in an open space: outdoors (the group is an outside face), or a cave at the
+     * ground's temperature when the space is too big to be a room and lies {@link #CAVE_DEPTH} or more underground.
+     */
+    private static void outdoorsBeyond(Room r, int i, RoomScanner.Outdoors why, float tOut) {
+        RoomShell s = r.shell;
+        long cell = s.partCells[i];
+        float depth = s.ysurf - RoomShell.unpackY(cell) + 0.5f;
+        if (why == RoomScanner.Outdoors.TOO_BIG && depth >= CAVE_DEPTH) {
+            float tg = WeatherService.groundTemperatureAt(new BlockPos(s.repX, s.ysurf, s.repZ), Math.min(12f, depth));
+            if (!Float.isNaN(tg)) {
+                r.partKind[i] = P_CAVE;
+                r.tPart[i] = tg;
+                return;
+            }
+        }
+        r.partKind[i] = P_OUTDOOR;
+        r.tPart[i] = Float.NaN;
     }
 
     /**

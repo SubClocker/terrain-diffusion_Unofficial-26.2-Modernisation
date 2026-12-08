@@ -54,7 +54,7 @@ A block with room air on both sides (a furnace or pillar in the middle of the ro
 The room is one well-mixed body of air. For each face between room air and a solid block:
 
 - **Against the outdoor air:** the face loses heat through its block, and through the block behind it when that one is solid too (two layers at most), plus the inside and outside air films. The face's resistance is `0.17 + r(first block) + r(second block)`.
-- **Against another room (a partition):** when the air behind the face's one or two layers is enclosed air that is not this room's and not under the open sky (the room next door, the storey above or below), the face exchanges heat with that air instead, through `0.26 + r(first block) + r(second block)` (an inside air film on both sides), plus the leaks of its doors, hatches and gaps. See [Neighbouring rooms](#neighbouring-rooms).
+- **Against another room (a partition):** when the air behind the face's one or two layers is enclosed air that is not this room's and not under the open sky (the room next door, the storey above or below), the face exchanges heat with that air instead, through `0.26 + r(first block) + r(second block)` (an inside air film on both sides; any block that is not passable counts as a layer, and a carpet on the floor above counts too, so the wall or floor conducts the same seen from either room), plus the leaks of its doors, hatches and gaps. See [Neighbouring rooms](#neighbouring-rooms).
 - **Against natural ground** below the outdoor surface (the second block is soil, sand, stone, snow or ice): the face exchanges heat with the ground at that depth, through `0.13 + r + r + 0.5` (the last term is the soil beyond).
 - **Air leakage:** doors, gaps and openings add their leakage. Outdoor air also seeps through the shell as a whole: about 0.05 air changes an hour for a sealed cellar, 0.45 for a hut.
 - **Vents:** an open door, trapdoor or gate with open air beyond lets warm air out by the stack effect, more the warmer the room is than outdoors: `150 · √ΔT` W/K for a roof hatch, half that for an opening in a wall. A room colder than outdoors (a cellar in summer) draws nothing this way.
@@ -72,10 +72,11 @@ Here UA is the conductance to the outdoor air, leaks and vents included, G the c
 The partition faces of a room are grouped by the air behind them: a shared wall is one group, a floor between two storeys is another. Each time the room is measured, the server finds what is behind each group:
 
 - **another room** (already known, or measured now): its current temperature. That room is brought up to date too, one level deep. For its own partitions it only looks up what is already known; it never measures further rooms, so a row of houses is not followed from end to end. Each room uses the other's last temperature, and the pair settles together over a few updates.
-- **the outdoor air** (the air under eaves or a porch roof, in a doorway niche, reaches the sky): the outdoor temperature, as before.
-- **something not known** (a space too big to be a room, such as a large cave or hall; unloaded chunks; or more than 2 unknown neighbours in one measurement): a **buffer halfway between this room and the outdoor air**. This is a deliberately cautious guess: a shared wall to an unknown space loses half of what an outside wall would.
+- **the outdoor air** (the air under eaves or a porch roof, or in a doorway niche, turns out to reach the sky): the faces are outside faces like any other, exactly as if the eaves were not there: the outside air film, the leaks and draught of an open door, and its stack venting.
+- **a space too big to be a room:** a cave when it lies 2 or more blocks below the outdoor surface, at the ground's temperature at that depth; otherwise (a big hall, a forest floor under leaves, a cliff overhang) the outdoor air.
+- **something not known** (unloaded chunks, or more than 2 unknown neighbours in one measurement): a **buffer halfway between the outdoor air and this room's balance with all its partitions facing outdoors**. That is a fixed, cautious guess; it does not follow the room's own temperature. A group that was found before keeps its last answer, and a group behind unloaded chunks is not searched again for 10 seconds.
 
-Outdoor air still seeps into a room through its partitions as through outside walls (the infiltration does not change), which keeps the estimate on the cold side.
+The share of the infiltration that comes in through the partitions (the room's outdoor air change split over its faces to the air) is drawn from the air beyond them: from the neighbour room when that is a room, from outdoors when it is outdoors. A single room keeps exactly its numbers.
 
 **Where a room starts:**
 - A room keeps its temperature when it is changed, and for a game day after it is gone. If a wall is broken and mended, the room takes up its old heat, cooled toward the outdoor air for as long as it was open. When two rooms merge, the new room starts at their mean, weighted by heat capacity. A room left for more than 5 minutes is forgotten but its heat is kept the same way, relaxed toward its balance for the time it was away.
@@ -203,12 +204,13 @@ These are from the model's test probe, at −15 °C outside in midwinter with an
 | Cellar, 3 blocks of earth above, 35 °C summer (annual mean 18) | 19.7 °C | 9.4 h |
 | Same, hatch open | 25.2 °C | 6.0 h |
 | Cellar, −15 °C winter | 1.1 °C | 9.4 h |
-| Two wood rooms sharing a plank wall: the one with a furnace | 19.4 °C (18.4 as a lone hut) | 2.3 h |
-| Same: the unheated neighbour | −9.2 °C (−13.5 alone) | 2.3 h |
-| Wood house, ground floor with a furnace, plank floor and a closed hatch to an unheated upstairs | 19.7 °C | 2.3 h |
-| Same: the upstairs | −7.8 °C (−15 with no floor below it) | 1.4 h |
-| Wood hut with a furnace and an attached stone garage | 19.1 °C | 2.3 h |
-| Same: the unheated garage | −11.6 °C | 5.7 h |
+| Two wood rooms sharing a plank wall: the one with a furnace | 19.5 °C (18.4 as a lone hut) | 2.3 h |
+| Same: the unheated neighbour | −8.7 °C (−13.5 alone) | 2.3 h |
+| Wood house, ground floor with a furnace, plank floor and a closed hatch to an unheated upstairs | 20.1 °C | 2.3 h |
+| Same: the upstairs | −6.9 °C (−15 with no floor below it) | 1.4 h |
+| Wood hut with a furnace and an attached stone garage | 19.2 °C | 2.3 h |
+| Same: the unheated garage | −11.4 °C | 5.7 h |
+| Wood hut with a furnace and 1-block eaves all round (door closed / open) | 18.4 / −9.1 °C (the same without eaves) | 2.3 / 0.4 h |
 
 ## Where you see it
 
@@ -264,7 +266,8 @@ A room is measured once, which takes under a millisecond for 2048 blocks, and th
 
 ## Limitations
 
-- Rooms next to each other exchange heat one level deep: a room's neighbour is kept up to date, but not the neighbour's neighbours unless someone is near them. A partition to a space too big to be a room (a large cave or hall) counts as a buffer halfway to the outdoor air.
+- Rooms next to each other exchange heat one level deep: a room's neighbour is kept up to date, but not the neighbour's neighbours unless someone is near them. A partition to a space too big to be a room counts as the ground's temperature underground and as the outdoor air above ground, so a big heated hall next door is not seen.
+- Furniture against a shared wall (stairs or a slab in the middle of a row) counts as inside its own room, so that room loses nothing through the wall behind it while the room on the other side does.
 - Snow lying on a roof does not add insulation, and snow or ice walls do not melt in a warm room.
 - Caves and halls larger than the room limit count as outdoors.
 - A roof of leaves is not a roof.

@@ -79,7 +79,7 @@ public final class RoomPhysics {
     }
 
     /**
-     * The steady state of a room.
+     * The steady state of a room, every partition taken to face the outdoor air.
      *
      * @param tOut    outdoor air (degC)
      * @param tGround ground temperature per depth bin ({@link RoomShell#BIN_DEPTH}; NaN entries take tOut)
@@ -93,18 +93,24 @@ public final class RoomPhysics {
      * The steady state of a room with the air beyond its partitions:
      * T_ss = (UA·T_out + ΣG·T_ground + ΣU_i·T_i + Q) / (UA + G + ΣU_i).
      *
-     * @param tPart temperature beyond each partition group ({@link RoomShell#partCells}; null or NaN entries take tOut:
-     *              the partition then faces the outdoor air)
+     * @param tPart temperature of the enclosed air beyond each partition group ({@link RoomShell#partCells}); null or NaN
+     *              entries: that air is outdoors and the group is an outside face (its conduction, leaks and vents)
      */
     public static Balance balance(RoomShell s, float tOut, float[] tGround, Sun sun, float qOther, float[] tPart) {
-        double uaT = s.uaTotal();
-        double num = uaT * tOut, den = uaT;
+        double uaT = outdoorConductance(s, tPart);
+        float vents = s.vents;
+        double num = 0, den = 0;
         for (int k = 0; k < s.partU.length; k++) {
-            float u = s.partU[k];
-            float tp = tPart != null && k < tPart.length && !Float.isNaN(tPart[k]) ? tPart[k] : tOut;
-            num += u * tp;
+            if (outdoors(tPart, k)) {
+                vents += s.partOutVents[k];
+                continue;
+            }
+            double u = s.partU[k] + s.partInfil[k];
+            num += u * tPart[k];
             den += u;
         }
+        num += uaT * tOut;
+        den += uaT;
         for (int k = 0; k < s.gBins.length; k++) {
             float g = s.gBins[k];
             if (g <= 0f) continue;
@@ -115,11 +121,34 @@ public final class RoomPhysics {
         // the sun lifts the room at most SOLAR_MAX_RISE over its balance without it
         float qSol = (float) Math.min(solar(s, sun), SOLAR_MAX_RISE * den);
         double q = s.qSrc + qOther;
-        float passive = clamp(solve(num + qSol, den, s.vents, tOut));
-        float steady = clamp(solve(num + q + qSol, den, s.vents, tOut));
-        double denAt = den + vent(s.vents, steady - tOut);
+        float passive = clamp(solve(num + qSol, den, vents, tOut));
+        float steady = clamp(solve(num + q + qSol, den, vents, tOut));
+        double denAt = den + vent(vents, steady - tOut);
         float tau = (float) (s.c / denAt);
         return new Balance(steady, passive, tau, (float) denAt, qSol, s.qSrc);
+    }
+
+    private static boolean outdoors(float[] tPart, int k) {
+        return tPart == null || k >= tPart.length || Float.isNaN(tPart[k]);
+    }
+
+    /** Conductance to the outdoor air (W/K) with the partition groups whose far air is outdoors (NaN in tPart). */
+    public static double outdoorConductance(RoomShell s, float[] tPart) {
+        double u = s.uaTotal();
+        for (int k = 0; k < s.partU.length; k++) {
+            if (outdoors(tPart, k)) u += s.partOutUa[k] + s.partOutLeak[k];
+            else u -= s.partInfil[k];
+        }
+        return u;
+    }
+
+    /** Conductance through the partition groups to enclosed air beyond them (W/K). */
+    public static double partitionConductance(RoomShell s, float[] tPart) {
+        double u = 0;
+        for (int k = 0; k < s.partU.length; k++) {
+            if (!outdoors(tPart, k)) u += s.partU[k] + s.partInfil[k];
+        }
+        return u;
     }
 
     /** Stack ventilation (W/K) of {@code vents} openings with the room {@code excess} K over the outdoor air. */
@@ -147,7 +176,14 @@ public final class RoomPhysics {
      * room's size.
      */
     public static float draught(RoomShell s) {
-        double open = s.leak / 40.0;   // in open door faces (40 W/K each)
+        return draught(s, null);
+    }
+
+    /** {@link #draught(RoomShell)} with the partition groups whose far air is outdoors (NaN in tPart) letting it in. */
+    public static float draught(RoomShell s, float[] tPart) {
+        double leak = s.leak;
+        for (int k = 0; k < s.partU.length; k++) if (outdoors(tPart, k)) leak += s.partOutLeak[k];
+        double open = leak / 40.0;   // in open door faces (40 W/K each)
         double f = 0.015 + 0.5 * open / (open + Math.sqrt(s.size()));
         return (float) Math.min(0.4, f);
     }
@@ -165,8 +201,13 @@ public final class RoomPhysics {
      * partition is taken to hold its day mean).
      */
     public static float dayMean(float t, float tOut, float tOutMean, RoomShell s, float tauSeconds) {
+        return dayMean(t, tOut, tOutMean, s, tauSeconds, null);
+    }
+
+    /** {@link #dayMean(float, float, float, RoomShell, float)} with the air beyond the partitions as in {@link #balance}. */
+    public static float dayMean(float t, float tOut, float tOutMean, RoomShell s, float tauSeconds, float[] tPart) {
         if (Float.isNaN(tOutMean)) return t;
-        double uaT = s.uaTotal(), share = uaT / (uaT + s.g() + s.gPart());
+        double uaT = outdoorConductance(s, tPart), share = uaT / (uaT + s.g() + partitionConductance(s, tPart));
         double k = 1.0 / Math.sqrt(1 + sq(2 * Math.PI * tauSeconds / 86400.0));
         return (float) (t + (tOutMean - tOut) * share * k);
     }

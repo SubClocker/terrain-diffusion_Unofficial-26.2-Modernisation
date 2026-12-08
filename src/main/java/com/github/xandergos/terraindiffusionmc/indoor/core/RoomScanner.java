@@ -14,8 +14,9 @@ import java.util.HashMap;
  *       inside: it adds half its heat capacity and its heat, no conduction;</li>
  *   <li>a face whose second block is natural ground below the outdoor surface couples to the ground at that depth;</li>
  *   <li>a face with enclosed air behind its one or two layers (passable, not this room's, not under the open sky) is a
- *       partition: the same conduction between two inside air films, plus its leaks, to that air (another room, the
- *       storey above or below), grouped by touching far cells ({@link RoomShell#partCells});</li>
+ *       partition: conduction between two inside air films, plus its leaks, to that air (another room, the storey above
+ *       or below), the same seen from either side; grouped by touching far cells ({@link RoomShell#partCells}), each
+ *       group also keeping what it does when that air turns out to be outdoors (an outside face as below);</li>
  *   <li>any other face conducts to the outdoor air through its block and, when that is solid too, the block behind it
  *       (two layers at most), plus the leakage of doors and gaps; sunlit glass lets the sun in.</li>
  * </ul>
@@ -68,12 +69,15 @@ public final class RoomScanner {
     private boolean throughOpenings;
     private boolean sawOpening;
     private int n;
-    /** Partition faces of this scan: far cell and conductance; then the groups. */
+    /**
+     * Partition faces of this scan: far cell, conductance to the air there, and conduction, leak and vents when that air
+     * is outdoors; then the groups.
+     */
     private long[] partCell = new long[64];
-    private double[] partFaceU = new double[64];
+    private double[][] partFace = new double[4][64];
     private int nPart;
     private long[] partCells;
-    private float[] partU;
+    private float[] partU, partOutUa, partOutLeak, partOutVents, partInfil;
     private static final long[] NO_CELLS = new long[0];
     private static final float[] NO_U = new float[0];
     private int bx0, by0, bz0, bx1, by1, bz1;
@@ -244,17 +248,24 @@ public final class RoomScanner {
                 }
                 // slabs and stairs leave gaps only at their sides
                 boolean side = d != DOWN && d != UP;
-                double faceLeak = side || !p.has(s1, ThermalProps.SIDE_LEAK) ? p.leak[s1] * (pass(s2) ? 1f : 0.25f) : 0.0;
-                // a partition: enclosed air (not this room's, not under the open sky) behind the one or two layers
-                int fx = solid2 ? x3 : x2, fy = solid2 ? y3 : y2, fz = solid2 ? z3 : z2;
-                if ((solid2 || pass(s2)) && partition(fx, fy, fz)) {
-                    double rp = 2 * R_SURF_IN + p.r[s1] + over + (solid2 ? p.r[s2] : 0f);
-                    addPart(RoomShell.pack(fx, fy, fz), 1.0 / rp + faceLeak);
+                double faceLeak = leakOf(s1, side) * (pass(s2) ? 1f : 0.25f);
+                double r = R_SURF + p.r[s1] + over + (solid2 ? p.r[s2] : 0f);
+                // a partition: enclosed air (not this room's, not under the open sky) behind the one or two layers (any
+                // block that is not passable is a layer: the same face seen from the other side)
+                boolean layer2 = !pass(s2);
+                int fx = layer2 ? x3 : x2, fy = layer2 ? y3 : y2, fz = layer2 ? z3 : z2;
+                if (partition(fx, fy, fz)) {
+                    int sf = state(fx, fy, fz);
+                    // what the other room sees through the same face: a carpet on the floor above, both layers
+                    double rp = 2 * R_SURF_IN + p.r[s1] + over + (d == UP ? p.overlayR[sf] : 0f) + (layer2 ? p.r[s2] : 0f);
+                    double lp = layer2 ? 0.25 * Math.min(leakOf(s1, side), leakOf(s2, side)) : leakOf(s1, side);
+                    // and what it does when the air there turns out to be outdoors (under eaves, a porch, in a niche)
+                    float v = p.has(s1, ThermalProps.OPENING) && pass(s2) ? (d == UP ? 1f : side ? 0.5f : 0f) : 0f;
+                    addPart(RoomShell.pack(fx, fy, fz), 1.0 / rp + lp, 1.0 / r, faceLeak, v);
                     if (solid2) c += 500.0 * p.mass[s2];
-                    if (p.has(s1, ThermalProps.GLASS) && d != DOWN) glass++;   // an inside window: no sun
+                    if (p.has(s1, ThermalProps.GLASS) && d != DOWN) glass++;   // in shade: no sun
                     continue;
                 }
-                double r = R_SURF + p.r[s1] + over + (solid2 ? p.r[s2] : 0f);
                 ua += 1.0 / r;
                 leak += faceLeak;
                 // an opening vents warm air (more through the roof)
@@ -278,20 +289,21 @@ public final class RoomScanner {
                 }
             }
         }
-        // infiltration of outdoor air counts partitions as faces to the air (a conservative guess: most rooms with
-        // neighbours still draw some outdoor air through them)
+        // infiltration of outdoor air: 0.05 ach and 0.4 ach by the share of the faces to the air; the partitions' share
+        // is given per group (it draws the air beyond them when that is another room)
         int total = airFaces + nPart + groundFaces;
         double ach = 0.05 + 0.4 * (total > 0 ? (airFaces + nPart) / (double) total : 1.0);
         double infil = AIR_K * n * ach;
+        double infilFace = total > 0 ? AIR_K * n * 0.4 / total : 0.0;
         float[] side = new float[4];
         for (int k = 0; k < 4; k++) side[k] = (float) solarSide[k];
         float[] bins = new float[gBins.length];
         for (int k = 0; k < bins.length; k++) bins[k] = (float) gBins[k];
-        groupPartitions();
+        groupPartitions(infilFace);
         RoomShell shell = new RoomShell(cells[0], cells, minX, minY, minZ, maxX, maxY, maxZ,
                 xOf(rep), yOf(rep), zOf(rep), (float) ua, (float) leak, (float) vents, (float) infil, (float) c,
                 (float) q, (float) solarUp, side, floor, glass, bins, ysurf, airFaces, groundFaces, interior,
-                partCells, partU, nPart);
+                partCells, partU, partOutUa, partOutLeak, partOutVents, partInfil, nPart);
         return new Result(shell, null);
     }
 
@@ -303,24 +315,32 @@ public final class RoomScanner {
         return top != Integer.MIN_VALUE && y < top;
     }
 
-    private void addPart(long cell, double u) {
+    private void addPart(long cell, double u, double outUa, double outLeak, double outVents) {
         if (nPart == partCell.length) {
             partCell = Arrays.copyOf(partCell, 2 * nPart);
-            partFaceU = Arrays.copyOf(partFaceU, 2 * nPart);
+            for (int k = 0; k < partFace.length; k++) partFace[k] = Arrays.copyOf(partFace[k], 2 * nPart);
         }
         partCell[nPart] = cell;
-        partFaceU[nPart] = u;
+        partFace[0][nPart] = u;
+        partFace[1][nPart] = outUa;
+        partFace[2][nPart] = outLeak;
+        partFace[3][nPart] = outVents;
         nPart++;
+    }
+
+    /** Leak of a block on a face (slabs and stairs leak only at their sides). */
+    private double leakOf(int s, boolean side) {
+        return side || !p.has(s, ThermalProps.SIDE_LEAK) ? p.leak[s] : 0.0;
     }
 
     /**
      * Groups the partition faces by touching far cells (a wall's or a floor's far side is one group; a neighbour room
      * reached through two walls may be two, which the caller merges by room).
      */
-    private void groupPartitions() {
+    private void groupPartitions(double infilFace) {
         if (nPart == 0) {
             partCells = NO_CELLS;
-            partU = NO_U;
+            partU = partOutUa = partOutLeak = partOutVents = partInfil = NO_U;
             return;
         }
         HashMap<Long, Integer> at = new HashMap<>(2 * nPart);
@@ -337,10 +357,11 @@ public final class RoomScanner {
                 if (j != null) union(parent, i, j);
             }
         }
-        // per group: its smallest cell and its conductance
+        // per group: its smallest cell, its sums and its number of faces
         HashMap<Integer, Integer> slot = new HashMap<>();
         long[] cells = new long[nPart];
-        double[] u = new double[nPart];
+        double[][] u = new double[4][nPart];
+        int[] faces = new int[nPart];
         int g = 0;
         for (int i = 0; i < nPart; i++) {
             int root = find(parent, i);
@@ -352,11 +373,22 @@ public final class RoomScanner {
             } else if (partCell[i] < cells[k]) {
                 cells[k] = partCell[i];
             }
-            u[k] += partFaceU[i];
+            for (int a = 0; a < 4; a++) u[a][k] += partFace[a][i];
+            faces[k]++;
         }
         partCells = Arrays.copyOf(cells, g);
         partU = new float[g];
-        for (int k = 0; k < g; k++) partU[k] = (float) u[k];
+        partOutUa = new float[g];
+        partOutLeak = new float[g];
+        partOutVents = new float[g];
+        partInfil = new float[g];
+        for (int k = 0; k < g; k++) {
+            partU[k] = (float) u[0][k];
+            partOutUa[k] = (float) u[1][k];
+            partOutLeak[k] = (float) u[2][k];
+            partOutVents[k] = (float) u[3][k];
+            partInfil[k] = (float) (infilFace * faces[k]);
+        }
     }
 
     private static int find(int[] parent, int i) {
