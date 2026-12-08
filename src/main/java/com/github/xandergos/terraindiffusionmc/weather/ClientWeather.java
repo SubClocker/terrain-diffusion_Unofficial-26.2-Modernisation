@@ -855,6 +855,15 @@ public final class ClientWeather {
     }
 
     /** weather2 while it is fresh, else null. */
+    /**
+     * The regional column at the player from weather2 (cloud base a.s.l. {@code Column.CLOUD_BASE_M}, tropopause
+     * {@code Column.Z_TROP}, ...), or null when there is no fresh one. Read-only.
+     */
+    public static float[] column() {
+        WeatherPayload2 w = fresh2();
+        return w == null ? null : w.v();
+    }
+
     private static WeatherPayload2 fresh2() {
         WeatherPayload2 w = latest2;
         return w != null && since2 < STALE_TICKS ? w : null;

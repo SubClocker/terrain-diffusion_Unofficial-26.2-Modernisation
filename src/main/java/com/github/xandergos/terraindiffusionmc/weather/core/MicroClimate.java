@@ -625,7 +625,7 @@ public final class MicroClimate {
         boolean inCloud = (ground >= r.cloudBaseM && ground <= r.cloudTopM && r.cloudLow > 0.5) || r.capCloud > 0.5
                 || out.fog > 0.5 || r.fog > 0.5;
         out.rimeMmH = (float) MicroState.rimeMmH(inCloud, tC, sp, r.capCloud > 0.5 ? 0.3 : 0.2);
-        double tSkin = r.source <= 2 ? r.tSkinC + dT2 : tC - (sun.up() ? 0.0 : 2.0 * (1 - cover));
+        double tSkin = r.source <= 2 || (r.provenance & RegionalSample.PROV_COLUMN) != 0 ? r.tSkinC + dT2 : tC - (sun.up() ? 0.0 : 2.0 * (1 - cover));
         out.hoar = MicroState.hoar(cover, sp, tSkin, frostPoint(r));
         // sea fog over cold water (advection fog) when the air's dew point exceeds the sea surface
         out.seaFog = 0f;
@@ -715,7 +715,7 @@ public final class MicroClimate {
 
     /** Daytime sensible heat flux (W/m²): the regional SEB when physical, else SENSIBLE_SHARE of the absorbed global radiation. */
     static double sensible(RegionalSample r, SunState sun, double cosZ, double albedo, double snow) {
-        if (r.source <= 2) return Math.max(0.0, r.sensibleWm2);
+        if (r.source <= 2 || (r.provenance & RegionalSample.PROV_COLUMN) != 0) return Math.max(0.0, r.sensibleWm2);
         if (!sun.up()) return 0.0;
         double low = clamp01(r.cloudLow + r.fog);
         double glob = sun.globalClear() * SunModel.globalFactor(SunModel.radiativeCover(low, r.cloudMid, r.cloudHigh));

@@ -441,6 +441,8 @@ public final class AirModel {
         double fogTop = Double.NaN;
         if (micro && Float.isFinite(m.fogTopM)) fogTop = m.fogTopM;
         if (micro && m.seaFog > m.fog && Float.isFinite(m.seaFogTopM)) fogTop = m.seaFogTopM;
+        if (Float.isFinite(r.fogTopM) && r.fog > 0 && (Double.isNaN(fogTop) || r.fog >= (micro ? Math.max(m.fog, m.seaFog) : 0)))
+            fogTop = Double.isNaN(fogTop) ? r.fogTopM : Math.max(fogTop, r.fogTopM);
         if (Double.isNaN(fogTop) && fog > 0) fogTop = zg + 50 + 150 * fog;
         boolean inFog = fog > 0.5 && h <= fogTop;
         boolean inLow = low >= 0.6 && h >= base && h <= top;

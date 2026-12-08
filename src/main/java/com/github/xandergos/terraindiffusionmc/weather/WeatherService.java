@@ -144,6 +144,7 @@ public final class WeatherService {
         model = null;
         sim = null;
         LegacyEngine.INSTANCE.stop();
+        ColumnEngine.stop();
         serverThread = null;
         override = CommandOverride.NONE;
         seasonDoy = Double.NaN;
@@ -223,8 +224,8 @@ public final class WeatherService {
         double mpb = RES / WorldScaleManager.getCurrentScale();   // world metres per block
         WeatherSim s = sim;
         WeatherModel.Sample carried = s == null ? null : s.sample(bx * mpb, bz * mpb);
-        return carried != null ? carried : m.sample(bx * mpb, bz * mpb, tick / 20.0, CLIMATE, dayPhase(level),
-                seasonDoy(level));
+        return ColumnEngine.adjust(carried != null ? carried : m.sample(bx * mpb, bz * mpb, tick / 20.0, CLIMATE,
+                dayPhase(level), seasonDoy(level)), bx * mpb, bz * mpb);
     }
 
     // ------------------------------------------------------------------
@@ -253,8 +254,8 @@ public final class WeatherService {
         double mpb = metresPerBlock();
         WeatherSim s = sim;
         WeatherModel.Sample carried = s == null ? null : s.sample(bx * mpb, bz * mpb);
-        return applyOverride(carried != null ? carried : m.sample(bx * mpb, bz * mpb, tick / 20.0, CLIMATE, day,
-                seasonDoy), tick);
+        return ColumnEngine.adjust(applyOverride(carried != null ? carried : m.sample(bx * mpb, bz * mpb, tick / 20.0,
+                CLIMATE, day, seasonDoy), tick), bx * mpb, bz * mpb);
     }
 
     /** Air temperature (degC) at the mean ground of block (x, z) for a weather sample there. */
@@ -1180,6 +1181,7 @@ public final class WeatherService {
         }
         WeatherTime time = WeatherRuntime.time();
         LegacyEngine.INSTANCE.tick(level, time);
+        ColumnEngine.tick(level, time);   // WP2 S1: the physical column (weather.stage.1)
         WorldHooks.tick(level);
         WeatherRuntime.Engine regional = WeatherRuntime.regionalEngine();
         if (regional != LegacyEngine.INSTANCE) regional.tick(level, time);

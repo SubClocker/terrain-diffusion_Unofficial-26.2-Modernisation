@@ -589,7 +589,7 @@ public final class WeatherGridService {
                 .add(FieldIds.ANVIL, FieldIds.ENC_UINT8, UNIT, 0f, anvil).add(FieldIds.SNOW_DEPTH, FieldIds.ENC_LOG2, SNOW_SCALE, 0f, snow)
                 .add(FieldIds.FRONT, FieldIds.ENC_INT8, 4f, 0f, front)
                 .add(FieldIds.THETA850, FieldIds.ENC_INT16, 0.01f, 300f, theta).add(FieldIds.GAMMA_THETA, FieldIds.ENC_INT8, 0.05f, 3f, gamma)
-                .add(FieldIds.BL_DEPTH, FieldIds.ENC_UINT8, 20f, 0f, bl).add(FieldIds.CLOUD_BASE, FieldIds.ENC_UINT8, 50f, 0f, base)
+                .add(FieldIds.BL_DEPTH, FieldIds.ENC_UINT8, 20f, 0f, bl).add(FieldIds.CLOUD_BASE, FieldIds.ENC_INT16, 1f, 0f, base)
                 .add(FieldIds.CLOUD_TOP, FieldIds.ENC_UINT8, 100f, 0f, top).add(FieldIds.RH_FREE, FieldIds.ENC_UINT8, UNIT, 0f, rhFree)
                 .add(FieldIds.ZG, FieldIds.ENC_INT16, 1f, 0f, zg);
         return p;
@@ -625,7 +625,7 @@ public final class WeatherGridService {
                 v10[k] = r.v10 + m.dv10;
                 gust[k] = (float) Math.max(0.04, Math.min(0.45, 1.0 / Math.log(10.0 / Math.max(1e-4, m.z0M))));
                 fog[k] = Math.max(r.fog, m.fog);
-                fogTop[k] = m.fogTopM;
+                fogTop[k] = Float.isFinite(r.fogTopM) && r.fog >= m.fog ? r.fogTopM : m.fogTopM;
                 seaFog[k] = m.seaFog;
                 seaFogTop[k] = m.seaFogTopM;
                 cu[k] = m.cumulusLine;

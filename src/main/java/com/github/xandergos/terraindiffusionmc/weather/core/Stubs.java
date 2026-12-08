@@ -77,6 +77,7 @@ public final class Stubs {
                 o.soilWetness = 0.5f; o.recentRainMm = 0; o.lakeIceM = 0; o.lakeSurfaceC = Math.max(0, o.t2C); o.sstC = c.sst(doy);
                 o.tClimC = o.t2C; o.amplitudeK = c.amplitudeK(); o.coldestDoy = c.coldestDoy(); o.maritime = c.maritime();
                 o.phiEffDeg = c.phiEffDeg(); o.pAnnualMm = c.pAnnualMm(); o.rhClim = 0.7f; o.frontDistKm = Float.NaN; o.frontType = 0;
+                o.provenance = 0; o.fogTopM = Float.NaN;
             }
         };
     }

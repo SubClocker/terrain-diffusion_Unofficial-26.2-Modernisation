@@ -86,6 +86,13 @@ public final class LegacyRegionalView implements RegionalView {
         fill(s, xM, zM, weatherTime, clock, bl, generation, out);
     }
 
+    /** Today's raw weather at world metres (snapshot or model, the {@code /weather} override applied; no S1 column). */
+    public WeatherModel.Sample rawSample(double xM, double zM) {
+        WeatherModel.Sample s = snapshot == null ? null : snapshot.sample(xM, zM);
+        if (s == null) s = model.sample(xM, zM, weatherTime, WeatherService.legacyClimate(), day, Season.doyContinuous(clock));
+        return override.apply(s, (long) Math.floor(weatherTime * 20));
+    }
+
     /** The sim's boundary-layer depth at world metres (m), NaN where the snapshot does not cover (what {@link #sample} uses). */
     public float blDepth(double xM, double zM) {
         return snapshot == null ? Float.NaN : snapshot.blDepth(xM, zM);
@@ -103,6 +110,9 @@ public final class LegacyRegionalView implements RegionalView {
      */
     public static void fill(WeatherModel.Sample s, double xM, double zM, double tSec, long clock, float blDepthM,
                             long generation, RegionalSample out) {
+        s = ColumnEngine.adjust(s, xM, zM);   // WP2 S1: the column's day-night part (idempotent)
+        out.provenance = 0;
+        out.fogTopM = Float.NaN;
         WeatherModel.Climate climate = WeatherService.legacyClimate();
         float p = climate.precipitation(xM, zM), tc = climate.temperature(xM, zM), elev = climate.elevation(xM, zM);
         float floor = WeatherService.legacySeaFloor(xM, zM);
@@ -210,6 +220,7 @@ public final class LegacyRegionalView implements RegionalView {
         out.rhClim = (float) Math.max(0.3, Math.min(0.8, 0.30 + 0.5 * p / (p + 600)));
         out.frontDistKm = Float.NaN;
         out.frontType = 0;
+        ColumnEngine.overlay(xM, zM, out);   // WP2 S1: boundary layer, SEB, fog, cloud base, tropopause
     }
 
     private static final ThreadLocal<DriverSample> DRIVER_SCRATCH = ThreadLocal.withInitial(DriverSample::new);

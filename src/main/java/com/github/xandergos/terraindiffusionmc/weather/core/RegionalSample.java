@@ -14,4 +14,8 @@ public final class RegionalSample {
     public float soilWetness, recentRainMm, lakeIceM, lakeSurfaceC, sstC;
     public float tClimC, amplitudeK, coldestDoy, maritime, phiEffDeg, pAnnualMm, rhClim;
     public float frontDistKm; public int frontType;
+    /** WP2 S1 (CC): which field groups are physical in a legacy (source 3) sample; fog top a.s.l. (NaN: unknown). */
+    public int provenance; public float fogTopM = Float.NaN;
+    /** Provenance bit: the S1 column (BL, SEB, T2/q2 day-night, fog, cloud base, tropopause). */
+    public static final int PROV_COLUMN = 1;
 }
