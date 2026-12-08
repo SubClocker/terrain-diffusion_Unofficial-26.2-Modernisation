@@ -11,9 +11,12 @@ import com.mojang.brigadier.context.CommandContext;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.entity.event.v1.ServerEntityLevelChangeEvents;
+import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
@@ -68,6 +71,10 @@ public final class SunWorld {
             SunField.setOverride(Double.NaN);
         });
         ServerTickEvents.END_SERVER_TICK.register(SunWorld::tick);
+        // the player's sun at once when they arrive, so the sky never shows vanilla's day for the first second
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, s) -> send(handler.getPlayer(), true));
+        ServerEntityLevelChangeEvents.AFTER_PLAYER_CHANGE_LEVEL.register((player, from, to) -> send(player, true));
+        ServerPlayerEvents.AFTER_RESPAWN.register((oldPlayer, newPlayer, alive) -> send(newPlayer, true));
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> dispatcher.register(
                 literal("td-weather").then(literal("sun").executes(SunWorld::report)
                         .then(literal("mode").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
@@ -124,14 +131,25 @@ public final class SunWorld {
         for (ServerPlayer p : s.getPlayerList().getPlayers()) send(p);
     }
 
-    /** The player's sun (the vanilla day outside the overworld or when the climate sun is off). */
+    /** The player's sun, eased on the client from its previous value. */
     public static void send(ServerPlayer p) {
+        send(p, false);
+    }
+
+    /**
+     * The player's sun. The mode is sent in every dimension (the client applies it in the overworld only), so on return
+     * from the Nether or the End the sky is not vanilla's until the next payload. Outside the overworld φ is meaningless
+     * and sent with {@code snap}, as on arrival ({@code snap} true: the client takes φ at once).
+     */
+    public static void send(ServerPlayer p, boolean snap) {
         if (!ServerPlayNetworking.canSend(p, SunPayload.TYPE)) return;
-        boolean on = LocalSun.serverClimate() && p.level().dimension() == net.minecraft.world.level.Level.OVERWORLD;
+        boolean on = LocalSun.serverClimate();
+        boolean overworld = p.level().dimension() == net.minecraft.world.level.Level.OVERWORLD;
         double mpb = metresPerBlock();
         double bx = p.getX(), bz = p.getZ();
-        double[] g = on ? SunField.phiAndGradient(bx * mpb, bz * mpb) : new double[]{45, 0, 0};
-        ServerPlayNetworking.send(p, new SunPayload(on, (float) g[0], (float) (g[1] * mpb), (float) (g[2] * mpb), bx, bz));
+        double[] g = on && overworld ? SunField.phiAndGradient(bx * mpb, bz * mpb) : new double[]{45, 0, 0};
+        ServerPlayNetworking.send(p, new SunPayload(on, (float) g[0], (float) (g[1] * mpb), (float) (g[2] * mpb), bx, bz,
+                snap || !overworld));
     }
 
     private static int setMode(CommandContext<CommandSourceStack> c, String mode) {

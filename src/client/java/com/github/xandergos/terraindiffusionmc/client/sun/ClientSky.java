@@ -22,8 +22,12 @@ public final class ClientSky {
     private static long frameKey = Long.MIN_VALUE;
 
     public static void init() {
-        ClientPlayNetworking.registerGlobalReceiver(SunPayload.TYPE, (p, ctx) ->
-                LocalSun.setClient(p.climate(), p.phiDeg(), p.gxPerBlock(), p.gzPerBlock(), p.x0(), p.z0()));
+        ClientPlayNetworking.registerGlobalReceiver(SunPayload.TYPE, (p, ctx) -> {
+            // snap while the overworld's sky is not on show (another dimension, or no level yet)
+            ClientLevel level = ctx.client().level;
+            boolean hidden = level == null || level.dimension() != net.minecraft.world.level.Level.OVERWORLD;
+            LocalSun.setClient(p.climate(), p.phiDeg(), p.gxPerBlock(), p.gzPerBlock(), p.x0(), p.z0(), p.snap() || hidden);
+        });
         ClientTickEvents.END_CLIENT_TICK.register(c -> LocalSun.tickClient());
         ClientPlayConnectionEvents.DISCONNECT.register((h, c) -> LocalSun.resetClient());
     }

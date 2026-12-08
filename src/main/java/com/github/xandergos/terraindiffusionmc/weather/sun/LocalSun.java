@@ -79,16 +79,34 @@ public final class LocalSun {
         return serverClimate;
     }
 
-    /** From the server's SunPayload (client thread). */
-    public static void setClient(boolean climate, double phi, double gxPerBlock, double gzPerBlock, double x0, double z0) {
+    /** Farthest the client extrapolates φ from the payload's origin along the gradient (blocks per axis). */
+    static final double EXTRAPOLATE_MAX_BLOCKS = 256.0;
+
+    /**
+     * From the server's SunPayload (client thread). The eased φ is rebased onto the new origin, so φ at the camera stays
+     * continuous when the origin moves (a teleport is then eased by {@link #tickClient} instead of snapping back).
+     *
+     * @param snap take the value at once, without easing (first value, or the sky is not on show: another dimension)
+     */
+    public static void setClient(boolean climate, double phi, double gxPerBlock, double gzPerBlock, double x0, double z0,
+                                 boolean snap) {
         boolean wasOn = clientClimate;
-        clientClimate = climate;
+        if (!wasOn || snap) {
+            cPhi = SunModel.clampPhi(phi);
+        } else {
+            // φ the old payload gave at the new origin (bounded as in phiAtBlock), so the eased value moves with it
+            cPhi = SunModel.clampPhi(cPhi + cGx * bound(x0 - cX0) + cGz * bound(z0 - cZ0));
+        }
         cTarget = phi;
         cGx = gxPerBlock;
         cGz = gzPerBlock;
         cX0 = x0;
         cZ0 = z0;
-        if (!wasOn) cPhi = phi;   // first value: no easing from the default
+        clientClimate = climate;
+    }
+
+    private static double bound(double d) {
+        return Math.max(-EXTRAPOLATE_MAX_BLOCKS, Math.min(EXTRAPOLATE_MAX_BLOCKS, d));
     }
 
     /** The client left the world: back to vanilla until the next payload. */
@@ -120,7 +138,8 @@ public final class LocalSun {
     /** φ_eff (degrees) at block coordinates in a level. */
     public static double phiAtBlock(Level level, double bx, double bz) {
         if (level.isClientSide()) {
-            double p = cPhi + cGx * (bx - cX0) + cGz * (bz - cZ0);
+            // bounded: past a few hundred blocks (a teleport before the next payload) φ waits for the server's value
+            double p = cPhi + cGx * bound(bx - cX0) + cGz * bound(bz - cZ0);
             return SunModel.clampPhi(p);
         }
         double mpb = SunWorld.metresPerBlock();
