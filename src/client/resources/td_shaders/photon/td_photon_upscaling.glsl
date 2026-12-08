@@ -91,8 +91,11 @@ void td_upscale_clouds(
     vec2 own_data = texelFetch(colortex10, src_texel, 0).xy;
 
     if (is_hand) {
-        clouds_history = own;
-        clouds_data = vec3(1e6, 0.0, 0.0);
+        // Tagged as terrain right at the camera, not as sky: a sky pixel the hand uncovers (or
+        // that the turning sky moves onto a former hand pixel) then starts afresh instead of
+        // taking the hand's samples as cloud history, which left a trail of the hand in the sky.
+        clouds_history = vec4(0.0, 0.0, 0.0, 1.0);
+        clouds_data = vec3(0.0, td_encode_terrain(0.0), 0.0);
         return;
     }
 
