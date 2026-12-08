@@ -71,6 +71,7 @@ Many things that usually take a separate mod each come with this fork:
 | Ambient wind sounds | Synthesized wind, gusts, rustling leaves, grass, sand and snow, muffled under cover |
 | Positional ambient sounds | Leaves, grass, sand, rivers, lakes and surf placed where they are, driven by the wind and waves; wind from its direction |
 | Shader weather | Photon's sky drawing the local weather and its clouds (patched automatically) |
+| Wind-driven ocean waves | In the patched Photon, sea and lake waves that grow with the wind, its fetch and duration, run with it, remain as swell when it turns or drops, shoal and break in shallow water, with whitecaps; they never repeat |
 | Map weather overlay | Temperature, rain/snow, cloud cover and wind layers on the JourneyMap map |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) |
 
@@ -424,6 +425,16 @@ warmer, with bleached highlights and a little haze (strongest near 42 °C); mild
 pack draws it. It changes over about 25 seconds and fades out indoors, in caves and underwater. On hot, dry, clear days
 around noon, the patched Photon also adds a faint **heat shimmer** low over the ground some way off (its own switch).
 
+**Wind-driven ocean waves** *(fork)*: on the sea and lakes the patched Photon draws waves from the regional weather
+instead of its own fixed pattern. Their height and period grow with the wind, the open water it blows over and how long
+it has blown (the U.S. Army Corps of Engineers' growth curves), with a JONSWAP spectrum spread around the wind; when the
+wind turns or drops, the old sea runs on as swell and fades, while a new sea grows from the new direction. Every wave
+moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. The waves are a sum of
+randomly drawn wavelengths and directions with no common period, so the surface never tiles, however far you look.
+Over shallow water they steepen and break (surf foam), whitecaps cover as much of the sea as measured at sea, and in
+gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
+foam on or off).
+
 **Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla
 rendering and in every shader pack that draws vanilla's weather (the patched Photon then drops its own fixed tilt). The
 slant is the wind over the fall speed (rain 6.5 m/s, snow 1-1.6 m/s), softly capped at about 50° for rain and 68° for
@@ -513,7 +524,7 @@ Diffusion; unbound by default). Changes apply at once and are saved to `config/t
 | Weather Display | on/off; position (left or right of the hotbar, or a screen corner); size 50-200 %; backdrop opacity; wind arrow relative to view or north; temperature and wind units; thermometer, humidity and gust parts |
 | Calendar | on/off; top left or top right |
 | Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume; thunder volume; **Sounds around you**: on/off, trees, grass & crops, drifting sand, rivers & lakes, surf, wind direction (0-200 %), most at once (4-16), gale whistle, with AmbientSounds (auto/full/reduced/minimal) |
-| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); auto-install packs; **Install / Update Now** |
+| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); ocean waves (off to high); whitecaps and foam; auto-install packs; **Install / Update Now** |
 | Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
 
 Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Diffusion settings**.

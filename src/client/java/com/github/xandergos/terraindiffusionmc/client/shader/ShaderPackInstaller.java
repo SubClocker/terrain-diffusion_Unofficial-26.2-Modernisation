@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "7";
+    static final String VERSION = "8";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -54,7 +54,8 @@ public final class ShaderPackInstaller {
     private static final String[] PHOTON_GLUE = {
             "photon/td_photon_coverage.glsl", "photon/td_photon_storms.glsl", "photon/td_photon_shadow.glsl",
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
-            "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl"};
+            "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
+            "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -378,6 +379,60 @@ public final class ShaderPackInstaller {
                         "#ifdef SLANTED_RAIN\n    " + tag + "    if (uPrecipSlant.w < 0.5) {\n    const float rain_tilt_amount = 0.25;\n"),
                 new Edit(wv, "    view_pos = transform(gbufferModelView, scene_pos);\n#endif\n",
                         "    view_pos = transform(gbufferModelView, scene_pos);\n    }\n#endif\n"))));
+        // Wind waves on the sea and lakes: Photon's three short sines on a repeating noise texture (it tiles every
+        // 143 blocks, in a fixed direction whatever the wind) are replaced on still overworld water by the weather's
+        // sea state, a non-repeating sum of trochoids (td_photon_waves.glsl, td_photon_water_normal.glsl). One
+        // rename covers the near water, the distant (DH, Voxy) water and the caustics; the call sites hand over the
+        // exact scene position, the tangent frame, the pixel's footprint and the water's depth, and take back
+        // roughness and foam. Guarded: the camera's unshifted position is declared by the glue (Photon must not).
+        String wn = "shaders/include/surface/water_normal.glsl", gt = "shaders/program/gbuffers_all_translucent.fsh";
+        String dw = "shaders/include/misc/distant_water.glsl", sh = "shaders/program/shadow.fsh";
+        patches.add(new Patch("wind waves on the sea and lakes", List.of(
+                Edit.absent(wn, "td_photon_get_water_normal"),
+                Edit.absent("shaders/include/global.glsl", "cameraPositionInt"),
+                Edit.absent(gt, "cameraPositionInt"),
+                Edit.absent(sh, "cameraPositionInt"),
+                Edit.absent("shaders/program/c1_blend_layers.fsh", "cameraPositionInt"),
+                new Edit(wn, "vec3 get_water_normal(\n", "vec3 td_photon_get_water_normal(\n"),
+                new Edit(wn, "vec2 get_water_parallax_coord(\n", "vec2 td_photon_get_water_parallax_coord(\n"),
+                new Edit(wn, "#endif // INCLUDE_MISC_WATER_NORMAL\n",
+                        tag + "#include \"/include/td/td_photon_water_normal.glsl\"\n\n#endif // INCLUDE_MISC_WATER_NORMAL\n"),
+                new Edit(gt, "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n",
+                        "            " + tag
+                                + "            td_wave_context(position_scene, tbn_fixed,\n"
+                                + "                max(length(dFdx(position_scene)), length(dFdy(position_scene))),\n"
+                                + "                isEyeInWater == 1 ? -1.0 : layer_dist * abs(direction_world.y), light_levels.y);\n"
+                                + "#ifdef WATER_PARALLAX\n            vec3 direction_tangent = direction_world * tbn_fixed;\n"),
+                new Edit(gt, "            normal = tbn_fixed * normal_tangent;\n",
+                        "            normal = tbn_fixed * normal_tangent;\n            td_wave_material(material, fragment_color.a); " + tag),
+                new Edit(gt, "    if (material.ssr_multiplier > eps) {\n",
+                        "    td_wave_reflection_material(material); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
+                new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) fragment_color.a = mix(fragment_color.a, 1.0, td_wave_foam); " + tag
+                                + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"),
+                new Edit(dw, "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n",
+                        "    td_wave_context(water_surface_pos - cameraPosition, tbn, -1.0, layer_distance * abs(direction_world.y),\n"
+                                + "        light_levels.y); " + tag + "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n"),
+                new Edit(dw, "get_specular_highlight(water_material, NoL, NoV, NoH, LoV, LoH)",
+                        "get_specular_highlight(td_wave_water_material(false), NoL, NoV, NoH, LoV, LoH)"),
+                new Edit(sh, "    vec2 coord = -world_pos.xz;\n",
+                        "    td_wave_context(scene_pos, tbn, max(length(dFdx(scene_pos)), length(dFdy(scene_pos))), -1.0,\n"
+                                + "        1.0 - rainStrength); " + tag + "    vec2 coord = -world_pos.xz;\n"))));
+        // The water's surface heaves with the longest of those waves (td_photon_heave.glsl) instead of Photon's one
+        // sine, which ran along x and the vertical (world_pos.xy) rather than x and z: fixed for Photon's own too.
+        String disp = "shaders/include/vertex/displacement.glsl";
+        patches.add(new Patch("the water's surface heaves with the waves", List.of(
+                Edit.present(wn, "vec3 td_photon_get_water_normal(\n"),
+                new Edit(disp, "float get_water_displacement(vec3 world_pos, float skylight) {\n",
+                        tag + "#include \"/include/td/td_photon_heave.glsl\"\n"
+                                + "float td_photon_get_water_displacement(vec3 world_pos, float skylight);\n"
+                                + "float get_water_displacement(vec3 world_pos, float skylight) {\n"
+                                + "    if (td_waves_on()) return td_wave_heave(world_pos, skylight);\n"
+                                + "    return td_photon_get_water_displacement(world_pos, skylight);\n"
+                                + "}\n\n"
+                                + "float td_photon_get_water_displacement(vec3 world_pos, float skylight) {\n"),
+                new Edit(disp, "        world_pos.xy * wave_frequency,\n",
+                        "        world_pos.xz * wave_frequency, /* " + "Terrain Diffusion: x and z (was x and the vertical) */\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));

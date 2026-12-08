@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.client.shader;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStateMemory;
+import com.github.xandergos.terraindiffusionmc.client.shader.waves.WaveField;
 import com.github.xandergos.terraindiffusionmc.client.storm.LightningClient;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
@@ -73,6 +75,12 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w unused</td></tr>
  *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
  *   <tr><td>vec4 uPrecipSlant</td><td>rain and snow slanted by the wind (#67): x, y the rain's slant towards +x and +z (horizontal blocks per block of fall, downwind), z the snow's slant (same units, its magnitude), w 1 while the mod already slants the vanilla weather geometry on the CPU (then a pack drops its own tilt), else 0</td></tr>
+ *   <tr><td>sampler2D uWaveTex</td><td>RGBA32F, 128 x 2: the wind waves' components and their phases now, see {@link WaveField}</td></tr>
+ *   <tr><td>sampler2D uSeaStateTex</td><td>RGBA32F, the AIR page's cells, three blocks high: the sea state (wind sea, swell, water), see {@link SeaStateMemory}</td></tr>
+ *   <tr><td>vec4 uSeaStateBox</td><td>uSeaStateTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
+ *   <tr><td>vec4 uWaveSets</td><td>x sea components in uWaveTex, y ripple components after them, z most components a pixel sums, w 1 while the weather's waves are on</td></tr>
+ *   <tr><td>vec4 uWaveCtl</td><td>x foam 0/1, y gust contrast (gust excess over the mean wind, 0..1), z heave 0/1, w unused</td></tr>
+ *   <tr><td>vec2 uWaveAnchor</td><td>the integer block position the waves' phases are relative to (near the camera)</td></tr>
  *   <tr><td>vec4 uCloudOptions</td><td>x cloud shadows on the ground 0/1, y how far clouds are drawn (blocks, 0 to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1</td></tr>
  * </table>
  */
@@ -150,6 +158,9 @@ public final class WeatherShaderBridge {
 
     private static void reset() {
         GRID.clear();
+        SEA.clear();
+        WAVES.reset();
+        seaPage = null;
         WeatherMapLayers.clear();
         sentRadius = 0;
         groundMetres = Float.NaN;
@@ -903,6 +914,124 @@ public final class WeatherShaderBridge {
             LOG.warn("Ignoring -D{}={}", key, v);
             return null;
         }
+    }
+
+    // --- wind waves (td_photon_waves.glsl) -------------------------------------------------------
+
+    private static final SeaStateMemory SEA = new SeaStateMemory();
+    private static final WaveField WAVES = new WaveField(0x5EA5EEDL);
+    private static int seaTexture, waveTexture;
+    private static Object seaPage;
+    private static final float[] SEA_BOX = new float[4];
+    private static double waveTime = Double.NaN, wavePeakM = 0, waveDir = 0;
+    private static boolean wavesReady;
+
+    /** Whether the weather's waves are drawn: the setting, a pack, the weather. */
+    private static boolean wavesWanted() {
+        return wanted && ClientWeather.active() && ClientSettings.oceanWaves() != ClientSettings.OceanWaves.OFF;
+    }
+
+    /**
+     * The sea state's texture (uSeaStateTex): the AIR page's cells stepped through {@link SeaStateMemory} each time a
+     * page arrives (every 5 s); a 1x1 calm texel without one.
+     */
+    public static int seaStateTextureId() {
+        if (failed) return 0;
+        try {
+            boolean fresh = seaTexture == 0;
+            if (fresh) seaTexture = GL11.glGenTextures();
+            var page = wavesWanted() ? ClientWeather.pages().air() : null;
+            if (fresh || page != seaPage) {
+                seaPage = page;
+                short U = com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.U10;
+                float[] u = page == null ? null : page.get(U);
+                float[] v = page == null ? null : page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.V10);
+                if (u == null || v == null) {
+                    uploadTo(seaTexture, new float[4], 1, 1, true);
+                    java.util.Arrays.fill(SEA_BOX, 0f);
+                } else {
+                    float[] texels = SEA.step(page.gameTime, page.originX, page.originZ, page.cellBlocks, page.nx, page.nz, u, v,
+                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_HS),
+                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_TP),
+                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_KIND),
+                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.ZG));
+                    uploadTo(seaTexture, texels, page.nx, page.nz * 3, true);
+                    SEA_BOX[0] = page.originX;
+                    SEA_BOX[1] = page.originZ;
+                    SEA_BOX[2] = page.nx * (float) page.cellBlocks;
+                    SEA_BOX[3] = page.nz * (float) page.cellBlocks;
+                    wavePeakM = SEA.longestPeakM();
+                    Entity eye = eye();
+                    double[] here = eye == null ? null : SEA.at(eye.getX(), eye.getZ(), page.cellBlocks);
+                    if (here != null) {
+                        // the waves' reference direction: the higher of wind sea and swell where the player is
+                        waveDir = here[3] > here[0] ? here[5] : here[0] > 0.02 ? here[2]
+                                : Math.atan2(ClientWeather.openWindV(), ClientWeather.openWindU());
+                    }
+                }
+            }
+        } catch (Throwable t) {
+            failed = true;
+            LOG.warn("Could not make the sea state texture for shader packs", t);
+        }
+        return seaTexture;
+    }
+
+    /** The waves' texture (uWaveTex), with their phases for this frame. */
+    public static int waveTextureId() {
+        if (failed) return 0;
+        try {
+            boolean fresh = waveTexture == 0;
+            if (fresh) waveTexture = GL11.glGenTextures();
+            double t = time() / 20.0;
+            if (fresh || t != waveTime) {
+                waveTime = t;
+                ClientSettings.OceanWaves q = ClientSettings.oceanWaves();
+                Entity eye = eye();
+                if (!wavesWanted() || eye == null) {
+                    wavesReady = false;
+                    if (fresh) uploadTo(waveTexture, new float[WaveField.WIDTH * 2 * 4], WaveField.WIDTH, 2, true);
+                } else {
+                    WAVES.setCounts(q.sea, q.ripples);
+                    WAVES.update(t, waveDir, wavePeakM);
+                    float[] texels = WAVES.texels(t, eye.getX(), eye.getZ(), metresPerBlock());
+                    uploadTo(waveTexture, texels, WaveField.WIDTH, 2, fresh || !wavesReady);
+                    wavesReady = true;
+                }
+            }
+        } catch (Throwable t) {
+            failed = true;
+            LOG.warn("Could not make the wave texture for shader packs", t);
+        }
+        return waveTexture;
+    }
+
+    private static Entity eye() {
+        Minecraft mc = Minecraft.getInstance();
+        return mc.getCameraEntity() != null ? mc.getCameraEntity() : mc.player;
+    }
+
+    public static Vector4f seaStateBox() {
+        seaStateTextureId();
+        return new Vector4f(SEA_BOX[0], SEA_BOX[1], SEA_BOX[2], SEA_BOX[3]);
+    }
+
+    public static Vector4f waveSets() {
+        waveTextureId();
+        if (!wavesReady || !wavesWanted()) return new Vector4f();
+        return new Vector4f(WAVES.seaUsed(), WAVES.rippleUsed(), WaveField.WIDTH, 1f);
+    }
+
+    public static Vector4f waveCtl() {
+        float mean = ClientWeather.active() ? ClientWeather.openWindSpeed() : 0f;
+        float gust = Math.min(1f, windGust() / Math.max(mean, 1f));
+        return new Vector4f(ClientSettings.waveFoam() ? 1f : 0f, gust, 1f, 0f);
+    }
+
+    public static Vector2f waveAnchor() {
+        waveTextureId();
+        double x = WAVES.anchorX(), z = WAVES.anchorZ();
+        return Double.isNaN(x) ? new Vector2f() : new Vector2f((float) x, (float) z);
     }
 
     public static float windPhase() {

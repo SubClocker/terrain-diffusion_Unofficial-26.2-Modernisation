@@ -604,7 +604,8 @@ public final class WeatherGridService {
         float[] t2 = new float[n], td2 = new float[n], u10 = new float[n], v10 = new float[n], gust = new float[n],
                 fog = new float[n], fogTop = new float[n], seaFog = new float[n], seaFogTop = new float[n], cu = new float[n],
                 low = new float[n], mid = new float[n], high = new float[n], precip = new float[n], ptype = new float[n],
-                snow = new float[n], shelter = new float[n], speedUp = new float[n], water = new float[n], zg = new float[n];
+                snow = new float[n], shelter = new float[n], speedUp = new float[n], water = new float[n], zg = new float[n],
+                waveHs = new float[n], waveTp = new float[n];
         RegionalSample r = new RegionalSample();
         MicroSample m = new MicroSample();
         float[] scratch = Column.blank();
@@ -639,6 +640,10 @@ public final class WeatherGridService {
                 speedUp[k] = m.speedUpDS;
                 water[k] = m.source >= 4 ? MicroTerrain.waterKindAt((int) Math.floor(bx), (int) Math.floor(bz)) : m.waterKind;
                 zg[k] = ground;
+                // the wind sea over the upwind fetch (the shaders' waves); unknown on sea and lakes outside the micro tile
+                boolean open = water[k] == 1 || water[k] == 2;
+                waveHs[k] = m.source >= 4 && open ? Float.NaN : m.waveHs;
+                waveTp[k] = m.source >= 4 && open ? Float.NaN : m.wavePeriodS;
             }
         }
         p.add(FieldIds.T2, FieldIds.ENC_INT16, 0.01f, 0f, t2).add(FieldIds.TD2, FieldIds.ENC_INT16, 0.01f, 0f, td2)
@@ -652,7 +657,8 @@ public final class WeatherGridService {
                 .add(FieldIds.PRECIP, FieldIds.ENC_LOG2, PRECIP_SCALE, 0f, precip).add(FieldIds.PTYPE, FieldIds.ENC_BITS3, 1f, 0f, ptype)
                 .add(FieldIds.SNOW_DEPTH, FieldIds.ENC_LOG2, SNOW_SCALE, 0f, snow)
                 .add(FieldIds.SHELTER, FieldIds.ENC_UINT8, UNIT, 0f, shelter).add(FieldIds.SPEED_UP, FieldIds.ENC_UINT8, 0.004f, 0f, speedUp)
-                .add(FieldIds.WATER_KIND, FieldIds.ENC_BITS3, 1f, 0f, water).add(FieldIds.ZG, FieldIds.ENC_INT16, 1f, 0f, zg);
+                .add(FieldIds.WATER_KIND, FieldIds.ENC_BITS3, 1f, 0f, water).add(FieldIds.ZG, FieldIds.ENC_INT16, 1f, 0f, zg)
+                .add(FieldIds.WAVE_HS, FieldIds.ENC_LOG2, 0.06f, 0f, waveHs).add(FieldIds.WAVE_TP, FieldIds.ENC_LOG2, 0.1f, 0f, waveTp);
         return p;
     }
 
