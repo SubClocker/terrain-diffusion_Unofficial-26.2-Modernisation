@@ -192,6 +192,13 @@ final class MicroTerrain {
         if (t.biomeIds == null) return 0.0;
         TDBiome b = TDBiome.byId(t.biomeIds[r][c]);
         if (b == null || b.ocean) return 0.0;
+        switch (b) {
+            case SEMI_EVERGREEN_FOREST: return 0.9;
+            case MOUNTAIN_BIRCH_WOODLAND, DRY_DIPTEROCARP_WOODLAND, STEPPE_PINE_BOR, MOUNTAIN_FOREST_STEPPE: return 0.6;
+            case SEMI_DESERT_GRASSLAND, CHENOPOD_SHRUBLAND, DESERT_STEPPE, GIBBER_PLAIN, MESQUITE_COPPICE_DUNES,
+                 BOWAL_IRONSTONE_GRASSLAND: return 0.0;
+            default: break;
+        }
         return switch (b.group) {
             case FOREST, TEMPERATE_RAINFOREST -> 1.0;
             case SAVANNA, MEDITERRANEAN, TRANSITIONAL -> 0.3;

@@ -1,0 +1,19 @@
+{
+  "type": "minecraft:weighted_random_selector",
+  "config": {
+    "features": [
+      {
+        "data": "terrain-diffusion-mc:tree/teak",
+        "weight": 2
+      },
+      {
+        "data": "terrain-diffusion-mc:tree/kapok",
+        "weight": 1
+      },
+      {
+        "data": "terrain-diffusion-mc:tree/palm",
+        "weight": 1
+      }
+    ]
+  }
+}

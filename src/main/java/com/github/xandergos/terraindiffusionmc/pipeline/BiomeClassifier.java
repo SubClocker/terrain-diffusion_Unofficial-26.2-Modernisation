@@ -188,9 +188,12 @@ public final class BiomeClassifier {
         float river;
         /** How far (0..1) the pixel lies inside closed basins, and their floor (m). */
         float basin, basinFloor;
+        /** Nearness to open fresh water (1 at the channel edge, 0 beyond ~1 km). */
+        float waterNear;
 
         void water(WaterContext w, int idx) {
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
+            waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
             basin = w != null && w.basin() != null ? w.basin()[idx] : 0f;
             basinFloor = basin > 0f ? w.basinFloor()[idx] : 0f;
         }
@@ -246,12 +249,33 @@ public final class BiomeClassifier {
             return t >= 19f && tMin >= 14f;
         }
 
+        /**
+         * Tropical climate regime judged at sea level: the model's temperatures are already lapse-adjusted,
+         * so tropical highlands (East Africa, the Andes) fail {@link #tropical()} although their climate is
+         * tropical. Above 1000 m the lapse is added back and the small seasonal range is required instead.
+         */
+        boolean tropicalRegime() {
+            if (elev <= 1000f) return tropical();
+            float lift = 0.0055f * elev;
+            return tStd < 3.5f && t + lift >= 19f && tMin + lift >= 14f;
+        }
+
         boolean montane() {
             return elev > ALPINE_ELEV || (elev > 800f && relief > 160f);
         }
 
         boolean coastalAir() {
             return sea > 0.002f;
+        }
+
+        /** Shared threshold jitter (about -1..1) so transitional bands wander instead of following iso-lines. */
+        float jitter() {
+            return Math.max(-1f, Math.min(1f, 1.2f * patch + 0.8f * detail));
+        }
+
+        /** Oceanic climate: small seasonal range and wet, where the tree line is birch rather than conifer. */
+        boolean oceanic() {
+            return tStd < 5f && dry >= 1.5f;
         }
     }
 
@@ -325,7 +349,16 @@ public final class BiomeClassifier {
         if (azonal != null) return azonal;
 
         // tree line
+        float j = x.jitter();
+        // krummholz (or, in oceanic ranges, mountain birch) belt straddling the mountain tree line
+        if (x.montane() && x.tMax >= 9.3f + 0.3f * j && x.tMax < 10.6f + 0.3f * j
+                && x.dry >= 0.8f && x.slope < 0.75f)
+            return x.oceanic() ? MOUNTAIN_BIRCH_WOODLAND : KRUMMHOLZ_TREELINE;
         if (x.tMax < TREELINE_TMAX) return treeless(x);
+        // oceanic lowland tree line: mountain birch between the tundra and the closed forest
+        if (!x.montane() && x.tMax < 13.5f + 0.4f * j && x.tStd < 6f + 0.5f * j
+                && x.dry >= 1.2f && x.dry < 3.0f)
+            return MOUNTAIN_BIRCH_WOODLAND;
         if (x.tMax < ECOTONE_TMAX) {
             if (x.montane()) {
                 if (x.slope > 0.75f) return ALPINE_SCREE;
@@ -504,6 +537,25 @@ public final class BiomeClassifier {
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
             case LICHEN_WOODLAND -> 0.3f * inv(x.slope, 0.02f, 0.07f) * r(-x.tpiL, -5, 10) - 0.12f;          // muskeg: flat hollows
             case EUCALYPT_FOREST -> 0.3f * inv(x.dry, 1.3f, 2f) - 0.12f;                                      // grassy woodland: drier
+            // transitional biomes between zones
+            case SEMI_DESERT_GRASSLAND -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.15f : -0.1f)
+                    + 0.15f * r(-x.tpiL, 2, 10);                                                              // coppice dunes: sandy basin margins
+            case KRUMMHOLZ_TREELINE -> (prov(x, Province.LIMESTONE, Province.GRANITE) ? 0.1f : -0.05f)
+                    + 0.2f * r(x.slope, 0.3f, 0.7f) - 0.1f;                                                   // dwarf mountain pine: steep limestone
+            case MOUNTAIN_BIRCH_WOODLAND -> 0.15f * r(x.tStd, 3, 6) + 0.1f * r(-x.tpiS, 0, 6) - 0.15f;      // moth-killed: continental, valley inversions
+            case THORNVELD -> (prov(x, Province.VOLCANIC, Province.SOFT_SEDIMENT) ? 0.15f : -0.08f)
+                    + 0.15f * inv(x.slope, 0.01f, 0.05f) - 0.05f;                                             // black-clay turf: flat vertisols
+            case FOREST_STEPPE -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.1f)
+                    + 0.2f * r(x.waterNear, 0.2f, 0.7f);                                                      // pine bor: sandy river terraces
+            case MOUNTAIN_FOREST_STEPPE -> -0.08f;                                                            // larch burn: disturbance patches
+            case CHENOPOD_SHRUBLAND -> 0.25f * inv(x.slope, 0.01f, 0.05f) * r(x.relief, 20, 80) - 0.1f;     // gibber: stony tablelands
+            case FOREST_SAVANNA_MOSAIC -> 0.25f * r(x.tpiL, 2, 12) * inv(x.slope, 0.02f, 0.06f) - 0.1f;     // bowal: flat interfluve tops
+            case ESPINAL -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.15f : -0.1f)
+                    + 0.1f * inv(x.slope, 0.02f, 0.1f) - 0.05f;                                               // yatay palms: sandy soils
+            case SEMI_EVERGREEN_FOREST -> 0.15f * r(x.tpiS, 0, 6)
+                    + (prov(x, Province.SANDSTONE, Province.ORDINARY) ? 0.05f : -0.05f) - 0.08f;              // dry dipterocarp: laterite ridges
+            case DESERT_STEPPE -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.1f)
+                    + 0.15f * r(-x.tpiS, 0, 5);                                                               // saxaul: sandy depressions
             default -> NO;
         };
     }
@@ -648,8 +700,68 @@ public final class BiomeClassifier {
         if (x.t < -2f && x.tMax < 8f) return POLAR_DESERT;                  // no warm month
         boolean coastalFog = x.coastalAir() || (x.tStd < 4f && x.t > 12f && x.t < 24f && x.elev < 500f);
         if (coastalFog && x.t > 8f) return COASTAL_DESERT;
+        TDBiome margin = aridMargin(x);
+        if (margin != null) return margin;
         if (x.tMin < 2f || x.t < 15f) return COLD_DESERT;
         return HOT_DESERT;
+    }
+
+    /**
+     * The band straddling the desert/steppe threshold (P/Pth about 0.40-0.58): semi-desert grassland on
+     * the warm side, chenopod (saltbush) shrubland in the Australasian realm, desert steppe on the cold
+     * side. Null outside the band. Sand carries more grass than clay or rock in arid lands (inverse-texture
+     * effect), so sandy provinces are treated as a little moister.
+     */
+    static TDBiome aridMargin(Pixel x) {
+        if (x.mediterranean() || x.coastalAir()) return null;
+        float j = x.jitter();
+        float d = x.dry;
+        if ((x.province == Province.SANDSTONE || x.province == Province.SOFT_SEDIMENT) && d < 0.8f) d += 0.04f;
+        if (x.realm == Realm.AUSTRALASIAN) {
+            if (x.t >= 12f && d >= 0.35f + 0.03f * j && d < 0.62f + 0.03f * j) return CHENOPOD_SHRUBLAND;
+            return null;
+        }
+        if (d < 0.42f + 0.03f * j || d >= 0.57f + 0.03f * j) return null;
+        boolean cold = x.tMin < 2f || x.t < 15f + j;
+        if (!cold) return SEMI_DESERT_GRASSLAND;
+        if (x.t >= -2f && x.elev < 3000f) return DESERT_STEPPE;
+        return null;
+    }
+
+    /** Fraction-of-slope proxy for a shaded (pole-facing or hollow) site, about -1 (sunny crest) to 1 (shaded hollow). */
+    static float shade(Pixel x) {
+        return Math.max(-1f, Math.min(1f, -0.12f * x.tpiS + 1.2f * x.detail));
+    }
+
+    /**
+     * Forest-steppe: meadow steppe with groves in ravines, along water and on shaded ground. The grove
+     * pixels take the adjacent forest (temperate deciduous where warm enough, otherwise hemiboreal).
+     */
+    static TDBiome forestSteppe(Pixel x) {
+        boolean grove = (x.tpiS < -4f && x.slope > 0.06f) || x.waterNear > 0.6f || shade(x) > 0.35f;
+        if (grove) return x.t >= 7f ? TEMPERATE_DECIDUOUS_FOREST : HEMIBOREAL_FOREST;
+        return FOREST_STEPPE;
+    }
+
+    /**
+     * Mountain larch forest-steppe: forest on shaded slopes, steppe on sunny ones. On the dry edge only
+     * the most shaded ground carries larch, on the wet edge everything but sunny slopes. Null where the
+     * pixel is steppe (the caller's own steppe applies).
+     */
+    static TDBiome mountainForestSteppe(Pixel x) {
+        if (!(x.montane() || x.elev > 1000f) || x.t < -4f || x.t > 10f) return null;
+        float j = x.jitter();
+        if (x.dry < 0.80f + 0.03f * j || x.dry >= 1.15f + 0.03f * j) return null;
+        boolean forest;
+        if (x.slope < 0.04f) forest = x.dry > 0.98f + 0.08f * j;
+        else forest = shade(x) > 0.5f - 1.0f * r(x.dry, 0.80f, 1.15f);
+        return forest ? MOUNTAIN_FOREST_STEPPE : null;
+    }
+
+    /** Guinean-type forest-savanna mosaic: gallery forest in valleys and along water, tall grass on interfluves. */
+    static TDBiome forestSavanna(Pixel x) {
+        if (x.waterNear > 0.5f || x.tpiL < -8f || x.river > 0.3f) return MONSOON_FOREST;
+        return FOREST_SAVANNA_MOSAIC;
     }
 
     static TDBiome semiArid(Pixel x) {
@@ -663,9 +775,25 @@ public final class BiomeClassifier {
                     return x.elev > 1300f ? MONTANE_CHAPARRAL : CHAMISE_CHAPARRAL;
             }
         }
+        float j = x.jitter();
+        TDBiome margin = aridMargin(x);
+        if (margin == CHENOPOD_SHRUBLAND || (margin == SEMI_DESERT_GRASSLAND && (x.tropical() || x.t >= 16f))) return margin;
         if (x.tropical()) return THORN_SAVANNA;
+        TDBiome mfs = mountainForestSteppe(x);
+        if (mfs != null) return mfs;
+        if (margin == DESERT_STEPPE) return DESERT_STEPPE;
+        // pinyon-juniper on sunny, rocky mid-mountain ground; alpine steppe keeps the flats
+        if (x.elev >= 1300f && x.elev <= 2700f && x.t >= 4f && x.t <= 15f && x.dry >= 0.62f + 0.03f * j
+                && x.relief > 30f && (x.tpiS > 0f || x.slope > 0.15f)) return PINYON_JUNIPER_WOODLAND;
         if (x.elev > 2600f || (x.montane() && x.t < 5f)) return ALPINE_STEPPE;
-        if (x.t >= 16f) return x.realm == Realm.AUSTRALASIAN && x.t < 20f ? MALLEE : WARM_STEPPE;
+        // thornveld: warm-temperate, frost-prone acacia grassland on the moist side of the warm steppe
+        boolean mallee = x.realm == Realm.AUSTRALASIAN && x.t < 20f;
+        if (!mallee && x.t >= 15.5f + 0.5f * j && x.t < 22f && x.tMin >= -1f && x.tMin < 14f
+                && x.dry >= 0.91f + 0.03f * j) return THORNVELD;
+        if (x.t >= 16f) return mallee ? MALLEE : WARM_STEPPE;
+        // forest-steppe on the moist edge of the steppe where the climate is not strongly continental
+        if (x.t >= 3f && x.t < 15f && !x.montane() && x.tStd <= 7f + 0.5f * j && x.dry >= 0.92f + 0.03f * j)
+            return forestSteppe(x);
         if (x.elev > 1300f && x.elev < 2700f && x.t > 5f && x.t < 14f && x.dry > 0.7f && x.relief > 50f)
             return PINYON_JUNIPER_WOODLAND;
         if (x.t > 4f && x.t < 12f && x.tMin < -3f && x.pCv < 45f) return SHRUB_STEPPE;
@@ -684,20 +812,35 @@ public final class BiomeClassifier {
                     return x.patch > 0.05f ? CHAMISE_CHAPARRAL : MEDITERRANEAN_WOODLAND;
             }
         }
+        float j = x.jitter();
+        // tropical highland grassland with scattered trees (East African and Ethiopian highlands)
+        if (x.elev > 1500f && x.tropicalRegime()) return MONTANE_SAVANNA;
         if (x.tropical()) {
             if (x.elev > 1500f) return MONTANE_SAVANNA;
+            if (x.dry >= 1.50f + 0.05f * j && x.pCv > 45f) return forestSavanna(x);
             return x.dry < 1.25f ? OPEN_SAVANNA : WOODED_SAVANNA;
         }
         // dry sclerophyll gum forest in the frost-light warm-temperate Australasian realm
         if (eucalypt(x) && x.dry >= 1.3f) return EUCALYPT_FOREST;
         float edge = 1.48f + 0.08f * x.patch;   // wet side of the prairie, where trees come back
+        // espinal: low thorn woodland where temperate forest meets savanna in mild, not continental climates
+        if (x.realm != Realm.AUSTRALASIAN && x.t >= 13.5f + 0.6f * j && x.t < 17.5f + 0.6f * j
+                && x.tMin >= -1f && x.tMin <= 9f && x.tStd <= 7f + 0.5f * j
+                && x.dry >= 1.10f && (x.t < 15.5f || x.dry > 1.15f + 0.04f * j)) return ESPINAL;
         if (x.t >= 15f) {
+            if (x.t < 22f && x.tMin >= -1f && x.tMin < 14f && x.dry < 1.20f + 0.03f * j) return THORNVELD;
             if (x.tMin > 6f) return x.dry < 1.3f ? OPEN_SAVANNA : WOODED_SAVANNA;
             if (x.dry >= edge) return OAK_SAVANNA;   // cross timbers / post-oak savanna
             return x.dry < 1.3f ? MIXED_GRASS_PRAIRIE : TALLGRASS_PRAIRIE;
         }
-        if (x.montane()) return montaneForest(x);
+        if (x.montane()) {
+            TDBiome mfs = mountainForestSteppe(x);
+            if (mfs != null) return mfs;
+            if (x.dry < 1.15f + 0.03f * j && x.t >= -4f && x.t <= 10f) return x.t < 5f ? ALPINE_STEPPE : COLD_STEPPE;
+            return montaneForest(x);
+        }
         if (x.t >= 3f) {
+            if (x.tStd <= 7f + 0.5f * j && x.dry < 1.25f + 0.03f * j) return forestSteppe(x);
             if (x.tStd > 7f) {
                 // prairie-forest border: oak savanna on the warm side, aspen parkland on the cold side
                 if (x.dry >= edge) return x.t < 5.5f ? ASPEN_PARKLAND : OAK_SAVANNA;
@@ -723,10 +866,18 @@ public final class BiomeClassifier {
     }
 
     static TDBiome humid(Pixel x) {
+        // tropical montane cloud forest, recognised by the lapse-corrected regime
+        if (x.montane() && x.elev > 1000f && x.dry > 2.0f && !x.tropical() && x.tropicalRegime()) return CLOUD_FOREST;
         if (x.tropical()) {
             if (x.montane() && x.dry > 2.0f && x.t < 23f) return CLOUD_FOREST;
+            float j = x.jitter();
+            // the wet side of the forest-savanna mosaic
+            if (x.dry < 1.75f + 0.05f * j && x.pCv > 45f && !x.montane()) return forestSavanna(x);
             // monsoon (dry deciduous) forest needs a real dry season
             if (x.pCv > 70f || (x.dry < 2.3f && x.pCv > 45f)) return MONSOON_FOREST;
+            // semi-evergreen forest between the monsoon forests and the everwet rainforest
+            if (x.t >= 22f && x.dry >= 2.05f && x.dry < 2.75f + 0.08f * j && x.pCv >= 35f + 3f * j)
+                return SEMI_EVERGREEN_FOREST;
             // moderately wet, evenly rainy tropical margins: subtropical moist forest, not rainforest
             if (x.dry < 2.3f) return x.t < 23f ? SUBTROPICAL_EVERGREEN_FOREST : MONSOON_FOREST;
             return TROPICAL_RAINFOREST;

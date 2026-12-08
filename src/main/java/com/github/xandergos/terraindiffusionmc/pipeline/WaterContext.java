@@ -17,11 +17,24 @@ import java.util.Map;
  * @param basin       per pixel, how far (0..1) it lies inside closed basins, blended between the
  *                    centres of the drainage cells; null when none is near
  * @param basinFloor  per pixel, the floor (low elevation, m) of the closed basins it lies in
+ * @param waterNear   per pixel, nearness to open fresh water: {@code exp(-d / 250 m)} with d the
+ *                    distance beyond the edge of the nearest river channel (rivers run through the
+ *                    lakes they fill, so lake shores count too), 0 beyond {@link #NEAR_MAX}; null
+ *                    when no river is within reach. Drives soil moisture for vegetation patches.
  */
-public record WaterContext(float[] riverside, float[] basin, float[] basinFloor) {
+public record WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear) {
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
     /** Widest strip (m beyond the channel edge) a river waters. */
     static final float STRIP_MAX = 300f;
+    /** Farthest (m beyond the channel edge) open water still counts as near. */
+    static final float NEAR_MAX = 1000f;
+    /** e-folding distance (m) of {@code waterNear}. */
+    static final float NEAR_FOLD = 250f;
+
+    /** Backwards-compatible constructor without the distance-to-water field. */
+    public WaterContext(float[] riverside, float[] basin, float[] basinFloor) {
+        this(riverside, basin, basinFloor, null);
+    }
 
     /** Strip a river of half-width {@code hw} (m) waters beyond each bank (m). */
     static float strip(float hw) {
@@ -36,8 +49,9 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor)
      */
     static WaterContext compute(int H, int W, int i0, int j0, int scale, RiverRouter rivers, HydroNetwork hydro) {
         float[] riverside = rivers != null ? riverside(H, W, i0, j0, scale, rivers) : null;
+        float[] near = rivers != null ? waterNear(H, W, i0, j0, scale, rivers) : null;
         float[][] basin = hydro != null ? basins(H, W, i0, j0, scale, hydro) : null;
-        return new WaterContext(riverside, basin != null ? basin[0] : null, basin != null ? basin[1] : null);
+        return new WaterContext(riverside, basin != null ? basin[0] : null, basin != null ? basin[1] : null, near);
     }
 
     /** Nearness to the rivers of every cell within {@link #STRIP_MAX} of the window. */
@@ -90,6 +104,79 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor)
             }
         }
         return s;
+    }
+
+    /**
+     * Nearness to river channels out to {@link #NEAR_MAX}. The distance is found on a lattice of
+     * native pixels anchored to the world (every {@code scale} blocks) and interpolated bilinearly
+     * between them, so the cost does not grow with the scale and neighbouring tiles agree.
+     */
+    static float[] waterNear(int H, int W, int i0, int j0, int scale, RiverRouter router) {
+        // lattice nodes: native pixel positions (block = node * scale) covering the window
+        int ni0 = Math.floorDiv(i0, scale), nj0 = Math.floorDiv(j0, scale);
+        int ni1 = Math.floorDiv(i0 + H - 1, scale) + 1, nj1 = Math.floorDiv(j0 + W - 1, scale) + 1;
+        int LH = ni1 - ni0 + 1, LW = nj1 - nj0 + 1;
+        float reach = NEAR_MAX / RES + 1f;          // native px beyond a channel edge
+        float[] d = null;
+        int ci0 = Math.floorDiv((int) Math.floor(ni0 - reach), HydroNetwork.CELL);
+        int ci1 = Math.floorDiv((int) Math.ceil(ni1 + reach), HydroNetwork.CELL);
+        int cj0 = Math.floorDiv((int) Math.floor(nj0 - reach), HydroNetwork.CELL);
+        int cj1 = Math.floorDiv((int) Math.ceil(nj1 + reach), HydroNetwork.CELL);
+        for (int ci = ci0; ci <= ci1; ci++) {
+            for (int cj = cj0; cj <= cj1; cj++) {
+                RiverRouter.CellRivers cr = router.cell(ci, cj);
+                for (RiverRouter.Reach r : cr.reaches) {
+                    float reachN = maxOf(r.halfWidth) / RES + reach;
+                    if (r.maxI + reachN < ni0 || r.minI - reachN > ni1 || r.maxJ + reachN < nj0 || r.minJ - reachN > nj1) continue;
+                    for (int k = 0; k + 1 < r.n; k++) {
+                        float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
+                        float lim = Math.max(r.halfWidth[k], r.halfWidth[k + 1]) / RES + reach;
+                        int y0 = Math.max(0, (int) Math.floor(Math.min(ai, bi) - lim) - ni0);
+                        int y1 = Math.min(LH, (int) Math.ceil(Math.max(ai, bi) + lim) - ni0 + 1);
+                        int x0 = Math.max(0, (int) Math.floor(Math.min(aj, bj) - lim) - nj0);
+                        int x1 = Math.min(LW, (int) Math.ceil(Math.max(aj, bj) + lim) - nj0 + 1);
+                        if (y0 >= y1 || x0 >= x1) continue;
+                        float di = bi - ai, dj = bj - aj;
+                        float l2 = di * di + dj * dj;
+                        for (int y = y0; y < y1; y++) {
+                            float pi = ni0 + y + 0.5f;
+                            for (int x = x0; x < x1; x++) {
+                                float pj = nj0 + x + 0.5f;
+                                float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
+                                t = Math.max(0f, Math.min(1f, t));
+                                float qi = ai + t * di - pi, qj = aj + t * dj - pj;
+                                float hw = r.halfWidth[k] + (r.halfWidth[k + 1] - r.halfWidth[k]) * t;
+                                float out = Math.max(0f, (float) Math.sqrt(qi * qi + qj * qj) * RES - hw);
+                                if (out >= NEAR_MAX) continue;
+                                if (d == null) {
+                                    d = new float[LH * LW];
+                                    java.util.Arrays.fill(d, NEAR_MAX);
+                                }
+                                int p = y * LW + x;
+                                if (out < d[p]) d[p] = out;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (d == null) return null;
+        float[] near = new float[H * W];
+        for (int y = 0; y < H; y++) {
+            // block centre in native-pixel units, relative to the lattice (node centres at n + 0.5)
+            float u = (i0 + y + 0.5f) / scale - 0.5f - ni0;
+            int a = Math.max(0, Math.min(LH - 2, (int) Math.floor(u)));
+            float fa = Math.max(0f, Math.min(1f, u - a));
+            for (int x = 0; x < W; x++) {
+                float v = (j0 + x + 0.5f) / scale - 0.5f - nj0;
+                int b = Math.max(0, Math.min(LW - 2, (int) Math.floor(v)));
+                float fb = Math.max(0f, Math.min(1f, v - b));
+                float dd = (d[a * LW + b] * (1 - fb) + d[a * LW + b + 1] * fb) * (1 - fa)
+                        + (d[(a + 1) * LW + b] * (1 - fb) + d[(a + 1) * LW + b + 1] * fb) * fa;
+                if (dd < NEAR_MAX) near[y * W + x] = (float) Math.exp(-dd / NEAR_FOLD) * (1f - dd / NEAR_MAX);
+            }
+        }
+        return near;
     }
 
     /**

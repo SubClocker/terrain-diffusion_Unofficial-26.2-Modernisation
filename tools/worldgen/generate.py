@@ -45,7 +45,9 @@ def clean_generated():
         p = os.path.join(wg_root, kind)
         if os.path.isdir(p):
             shutil.rmtree(p)
-    for p in (os.path.join(RES, "data", NS, "tags"),
+    # only the generated tags: data/<ns>/tags/{block,item} also hold hand-written tags (wind, leaves,
+    # goggles) that the generator never writes
+    for p in (os.path.join(RES, "data", NS, "tags", "worldgen"),
               os.path.join(RES, "data", "minecraft", "tags", "worldgen", "biome"),
               os.path.join(RES, "data", "minecraft", "wolf_variant"),
               os.path.join(RES, "data", "c", "tags", "worldgen", "biome")):
@@ -275,12 +277,31 @@ def write_lang(biome_list):
     p = os.path.join(RES, "assets", NS, "lang", "en_us.json")
     with open(p, encoding="utf-8") as f:
         lang = json.load(f)
-    lang = {k: v for k, v in lang.items() if not k.startswith(f"biome.{NS}.") and not k.startswith(f"block.{NS}.")}
+    # keep the file's key order (hand-written keys live after the generated ones): generated keys are
+    # replaced in place, new ones go after the last generated key, stale ones are dropped
+    gen = lambda k: k.startswith(f"biome.{NS}.") or k.startswith(f"block.{NS}.")
+    fresh = {}
     import decor
-    decor.write_assets(RES, lang)
+    decor.write_assets(RES, fresh)
     for b in biome_list:
-        lang[f"biome.{NS}.{b.key}"] = b.name
-    write_json(p, lang)
+        fresh[f"biome.{NS}.{b.key}"] = b.name
+    fresh = {k: v for k, v in fresh.items() if gen(k)}
+    keys = list(lang)
+    last = max((i for i, k in enumerate(keys) if gen(k)), default=len(keys) - 1)
+    out = {}
+    for i, k in enumerate(keys):
+        if gen(k):
+            if k in fresh:
+                out[k] = fresh[k]
+        else:
+            out[k] = lang[k]
+        if i == last:
+            for nk, nv in fresh.items():
+                if nk not in out and nk not in lang:
+                    out[nk] = nv
+    for nk, nv in fresh.items():
+        out.setdefault(nk, nv)
+    write_json(p, out)
 
 
 GROUP_NAMES = {1: "MEDITERRANEAN", 2: "TEMPERATE_RAINFOREST", 3: "STEPPE", 4: "DESERT", 5: "FOREST", 6: "PLAINS",
@@ -303,7 +324,20 @@ MAP_COLOR_OVERRIDES = {
     "puna_desert": "#c9b28c", "salt_flats": "#f4f4ee", "badlands": "#c8643c", "slot_canyons": "#b4502a",
     "basalt_plains": "#4a4650", "lava_tubes": "#6a3a3a", "geothermal_fields": "#d9d24a",
     "oak_savanna": "#a9b84c", "aspen_parkland": "#b5c77e", "lichen_woodland": "#8ca08a", "eucalypt_forest": "#5c8a6a",
+    # transitional biomes 163-184 (transitions.py)
+    "semi_desert_grassland": "#c9b46e", "krummholz_treeline": "#5e7f5a", "mountain_birch_woodland": "#8fb07a",
+    "thornveld": "#b0a55a", "forest_steppe": "#9db25a", "mountain_forest_steppe": "#7e9a5e",
+    "chenopod_shrubland": "#a9a47c", "forest_savanna_mosaic": "#8aae48", "espinal": "#8e9e4a",
+    "semi_evergreen_forest": "#4e8e3a", "desert_steppe": "#b2aa80",
+    "mesquite_coppice_dunes": "#d2bf7e", "dwarf_mountain_pine": "#4a6e48", "moth_killed_birch_woodland": "#a5a890",
+    "black_clay_thornveld": "#7e8248", "steppe_pine_bor": "#5e8a4e", "larch_burn": "#9aa470",
+    "gibber_plain": "#a0584a", "bowal_ironstone_grassland": "#a5643e", "yatay_palm_grove": "#9db06a",
+    "dry_dipterocarp_woodland": "#8e8e46", "saxaul_woodland": "#b7a57a",
 }
+
+# Ids are append-only: the first ORIGINAL_COUNT biomes (81 parents + 81 variants) keep their ids,
+# and only they spread the per-group colours (so adding biomes never recolours the map).
+ORIGINAL_COUNT = 162
 
 
 def map_color(b, index_in_group, group_size, parent_color=None):
@@ -345,15 +379,26 @@ def write_java_enum(biome_list):
         "public enum TDBiome {",
     ]
     body = []
+    # ids must only ever be appended: the existing enum's members must stay a prefix of the new list
+    old_path = os.path.join(JAVA_PKG_DIR, "TDBiome.java")
+    if os.path.exists(old_path):
+        import re
+        with open(old_path, encoding="utf-8") as f:
+            old = re.findall(r'^    ([A-Z0-9_]+)\("', f.read(), re.M)
+        new = [b.key.upper() for b in biome_list]
+        assert new[:len(old)] == old, "biome ids moved: new biomes must be appended"
+    assert len(biome_list) >= ORIGINAL_COUNT
     members = {}
-    for b in biome_list:
+    for b in biome_list[:ORIGINAL_COUNT]:
         if b.base == b.key:          # spread over the original biomes only, so their colours never move
             members.setdefault(b.group, []).append(b.key)
     colors = {}
     for b in biome_list:
-        grp = members[b.group]
-        if b.base == b.key:
+        grp = members.get(b.group, [b.key])
+        if b.base == b.key and b.key in grp:
             colors[b.key] = map_color(b, grp.index(b.key), len(grp))
+        elif b.base == b.key:
+            colors[b.key] = map_color(b, 0, 1)
         else:
             colors[b.key] = map_color(b, 0, 1, parent_color=colors[b.base])
         color = colors[b.key]

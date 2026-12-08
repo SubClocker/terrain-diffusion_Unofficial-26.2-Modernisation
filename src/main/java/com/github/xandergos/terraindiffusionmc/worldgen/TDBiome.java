@@ -173,7 +173,29 @@ public enum TDBiome {
     OAK_BARRENS("oak_barrens", Group.TRANSITIONAL, false, "Oak Barrens", 0x718F32, "oak_savanna"),
     QUAKING_ASPEN_GROVE("quaking_aspen_grove", Group.TRANSITIONAL, false, "Quaking Aspen Grove", 0x829E5E, "aspen_parkland"),
     BLACK_SPRUCE_MUSKEG("black_spruce_muskeg", Group.TRANSITIONAL, false, "Black Spruce Muskeg", 0x61775F, "lichen_woodland"),
-    GRASSY_GUM_WOODLAND("grassy_gum_woodland", Group.TRANSITIONAL, false, "Grassy Gum Woodland", 0x74B795, "eucalypt_forest");
+    GRASSY_GUM_WOODLAND("grassy_gum_woodland", Group.TRANSITIONAL, false, "Grassy Gum Woodland", 0x74B795, "eucalypt_forest"),
+    SEMI_DESERT_GRASSLAND("semi_desert_grassland", Group.TRANSITIONAL, false, "Semi-Desert Grassland", 0xC9B46E, "semi_desert_grassland"),
+    KRUMMHOLZ_TREELINE("krummholz_treeline", Group.TRANSITIONAL, false, "Krummholz Treeline", 0x5E7F5A, "krummholz_treeline"),
+    MOUNTAIN_BIRCH_WOODLAND("mountain_birch_woodland", Group.TRANSITIONAL, false, "Mountain Birch Woodland", 0x8FB07A, "mountain_birch_woodland"),
+    THORNVELD("thornveld", Group.TRANSITIONAL, false, "Thornveld", 0xB0A55A, "thornveld"),
+    FOREST_STEPPE("forest_steppe", Group.TRANSITIONAL, false, "Forest-Steppe", 0x9DB25A, "forest_steppe"),
+    MOUNTAIN_FOREST_STEPPE("mountain_forest_steppe", Group.TRANSITIONAL, false, "Mountain Forest-Steppe (Larch)", 0x7E9A5E, "mountain_forest_steppe"),
+    CHENOPOD_SHRUBLAND("chenopod_shrubland", Group.TRANSITIONAL, false, "Chenopod Shrubland (Saltbush)", 0xA9A47C, "chenopod_shrubland"),
+    FOREST_SAVANNA_MOSAIC("forest_savanna_mosaic", Group.TRANSITIONAL, false, "Forest-Savanna Mosaic", 0x8AAE48, "forest_savanna_mosaic"),
+    ESPINAL("espinal", Group.TRANSITIONAL, false, "Espinal (Thorn Woodland)", 0x8E9E4A, "espinal"),
+    SEMI_EVERGREEN_FOREST("semi_evergreen_forest", Group.TRANSITIONAL, false, "Semi-Evergreen Tropical Forest", 0x4E8E3A, "semi_evergreen_forest"),
+    DESERT_STEPPE("desert_steppe", Group.TRANSITIONAL, false, "Desert Steppe", 0xB2AA80, "desert_steppe"),
+    MESQUITE_COPPICE_DUNES("mesquite_coppice_dunes", Group.TRANSITIONAL, false, "Mesquite Coppice Dunes", 0xD2BF7E, "semi_desert_grassland"),
+    DWARF_MOUNTAIN_PINE("dwarf_mountain_pine", Group.TRANSITIONAL, false, "Dwarf Mountain Pine Thicket", 0x4A6E48, "krummholz_treeline"),
+    MOTH_KILLED_BIRCH_WOODLAND("moth_killed_birch_woodland", Group.TRANSITIONAL, false, "Moth-Killed Birch Woodland", 0xA5A890, "mountain_birch_woodland"),
+    BLACK_CLAY_THORNVELD("black_clay_thornveld", Group.TRANSITIONAL, false, "Black-Clay Turf Thornveld", 0x7E8248, "thornveld"),
+    STEPPE_PINE_BOR("steppe_pine_bor", Group.TRANSITIONAL, false, "Steppe Pine Bor", 0x5E8A4E, "forest_steppe"),
+    LARCH_BURN("larch_burn", Group.TRANSITIONAL, false, "Larch Burn (Birch Regrowth)", 0x9AA470, "mountain_forest_steppe"),
+    GIBBER_PLAIN("gibber_plain", Group.TRANSITIONAL, false, "Gibber Plain", 0xA0584A, "chenopod_shrubland"),
+    BOWAL_IRONSTONE_GRASSLAND("bowal_ironstone_grassland", Group.TRANSITIONAL, false, "Bowal Ironstone Grassland", 0xA5643E, "forest_savanna_mosaic"),
+    YATAY_PALM_GROVE("yatay_palm_grove", Group.TRANSITIONAL, false, "Yatay Palm Grove", 0x9DB06A, "espinal"),
+    DRY_DIPTEROCARP_WOODLAND("dry_dipterocarp_woodland", Group.TRANSITIONAL, false, "Dry Dipterocarp Woodland", 0x8E8E46, "semi_evergreen_forest"),
+    SAXAUL_WOODLAND("saxaul_woodland", Group.TRANSITIONAL, false, "Saxaul Woodland", 0xB7A57A, "desert_steppe");
 
     public enum Group { MEDITERRANEAN, TEMPERATE_RAINFOREST, STEPPE, DESERT, FOREST, PLAINS, TUNDRA, SAVANNA, WETLAND, POLAR, AZONAL, TRANSITIONAL }
 

@@ -13,6 +13,16 @@
     "terrain-diffusion-mc:succulent_karoo",
     "terrain-diffusion-mc:baobab_savanna",
     "terrain-diffusion-mc:mopane_woodland",
-    "terrain-diffusion-mc:spiny_thicket"
+    "terrain-diffusion-mc:spiny_thicket",
+    "terrain-diffusion-mc:semi_desert_grassland",
+    "terrain-diffusion-mc:thornveld",
+    "terrain-diffusion-mc:chenopod_shrubland",
+    "terrain-diffusion-mc:forest_savanna_mosaic",
+    "terrain-diffusion-mc:espinal",
+    "terrain-diffusion-mc:mesquite_coppice_dunes",
+    "terrain-diffusion-mc:black_clay_thornveld",
+    "terrain-diffusion-mc:gibber_plain",
+    "terrain-diffusion-mc:bowal_ironstone_grassland",
+    "terrain-diffusion-mc:yatay_palm_grove"
   ]
 }

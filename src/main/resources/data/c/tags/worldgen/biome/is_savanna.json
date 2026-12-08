@@ -9,6 +9,12 @@
     "terrain-diffusion-mc:baobab_savanna",
     "terrain-diffusion-mc:mopane_woodland",
     "terrain-diffusion-mc:spiny_thicket",
-    "terrain-diffusion-mc:murundu_savanna"
+    "terrain-diffusion-mc:murundu_savanna",
+    "terrain-diffusion-mc:thornveld",
+    "terrain-diffusion-mc:forest_savanna_mosaic",
+    "terrain-diffusion-mc:espinal",
+    "terrain-diffusion-mc:black_clay_thornveld",
+    "terrain-diffusion-mc:yatay_palm_grove",
+    "terrain-diffusion-mc:dry_dipterocarp_woodland"
   ]
 }

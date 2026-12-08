@@ -22,6 +22,11 @@
     "terrain-diffusion-mc:palsa_mire",
     "terrain-diffusion-mc:larch_stone_pine_forest",
     "terrain-diffusion-mc:giant_sequoia_grove",
-    "terrain-diffusion-mc:black_spruce_muskeg"
+    "terrain-diffusion-mc:black_spruce_muskeg",
+    "terrain-diffusion-mc:krummholz_treeline",
+    "terrain-diffusion-mc:mountain_forest_steppe",
+    "terrain-diffusion-mc:dwarf_mountain_pine",
+    "terrain-diffusion-mc:steppe_pine_bor",
+    "terrain-diffusion-mc:larch_burn"
   ]
 }

@@ -12,6 +12,11 @@
     "terrain-diffusion-mc:hamada",
     "terrain-diffusion-mc:takyr_clay_pan",
     "terrain-diffusion-mc:cactus_bajada",
-    "terrain-diffusion-mc:gypsum_dunes"
+    "terrain-diffusion-mc:gypsum_dunes",
+    "terrain-diffusion-mc:chenopod_shrubland",
+    "terrain-diffusion-mc:desert_steppe",
+    "terrain-diffusion-mc:mesquite_coppice_dunes",
+    "terrain-diffusion-mc:gibber_plain",
+    "terrain-diffusion-mc:saxaul_woodland"
   ]
 }

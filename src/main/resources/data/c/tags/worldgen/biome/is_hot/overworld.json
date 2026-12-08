@@ -44,6 +44,16 @@
     "terrain-diffusion-mc:slickrock_domes",
     "terrain-diffusion-mc:gypsum_dunes",
     "terrain-diffusion-mc:balancing_rocks",
-    "terrain-diffusion-mc:dehesa"
+    "terrain-diffusion-mc:dehesa",
+    "terrain-diffusion-mc:semi_desert_grassland",
+    "terrain-diffusion-mc:thornveld",
+    "terrain-diffusion-mc:chenopod_shrubland",
+    "terrain-diffusion-mc:forest_savanna_mosaic",
+    "terrain-diffusion-mc:semi_evergreen_forest",
+    "terrain-diffusion-mc:mesquite_coppice_dunes",
+    "terrain-diffusion-mc:black_clay_thornveld",
+    "terrain-diffusion-mc:gibber_plain",
+    "terrain-diffusion-mc:bowal_ironstone_grassland",
+    "terrain-diffusion-mc:dry_dipterocarp_woodland"
   ]
 }

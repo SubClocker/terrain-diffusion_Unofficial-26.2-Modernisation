@@ -26,6 +26,9 @@
     "terrain-diffusion-mc:alder_carr",
     "terrain-diffusion-mc:larch_stone_pine_forest",
     "terrain-diffusion-mc:silver_birch_forest",
-    "terrain-diffusion-mc:grassy_gum_woodland"
+    "terrain-diffusion-mc:grassy_gum_woodland",
+    "terrain-diffusion-mc:mountain_birch_woodland",
+    "terrain-diffusion-mc:semi_evergreen_forest",
+    "terrain-diffusion-mc:dry_dipterocarp_woodland"
   ]
 }

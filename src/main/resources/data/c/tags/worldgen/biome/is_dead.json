@@ -1,6 +1,8 @@
 {
   "replace": false,
   "values": [
-    "terrain-diffusion-mc:burned_taiga"
+    "terrain-diffusion-mc:burned_taiga",
+    "terrain-diffusion-mc:moth_killed_birch_woodland",
+    "terrain-diffusion-mc:larch_burn"
   ]
 }

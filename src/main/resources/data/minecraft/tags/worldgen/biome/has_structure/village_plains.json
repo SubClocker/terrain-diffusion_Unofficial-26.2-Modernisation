@@ -30,6 +30,10 @@
     "terrain-diffusion-mc:prairie_potholes",
     "terrain-diffusion-mc:oak_barrens",
     "terrain-diffusion-mc:quaking_aspen_grove",
-    "terrain-diffusion-mc:grassy_gum_woodland"
+    "terrain-diffusion-mc:grassy_gum_woodland",
+    "terrain-diffusion-mc:forest_steppe",
+    "terrain-diffusion-mc:desert_steppe",
+    "terrain-diffusion-mc:steppe_pine_bor",
+    "terrain-diffusion-mc:saxaul_woodland"
   ]
 }

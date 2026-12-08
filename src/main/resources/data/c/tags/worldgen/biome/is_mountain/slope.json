@@ -11,6 +11,9 @@
     "terrain-diffusion-mc:kobresia_meadow",
     "terrain-diffusion-mc:avalanche_track",
     "terrain-diffusion-mc:afroalpine_moorland",
-    "terrain-diffusion-mc:larch_stone_pine_forest"
+    "terrain-diffusion-mc:larch_stone_pine_forest",
+    "terrain-diffusion-mc:krummholz_treeline",
+    "terrain-diffusion-mc:mountain_forest_steppe",
+    "terrain-diffusion-mc:dwarf_mountain_pine"
   ]
 }

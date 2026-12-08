@@ -57,6 +57,12 @@
     "terrain-diffusion-mc:gypsum_dunes",
     "terrain-diffusion-mc:rock_glacier",
     "terrain-diffusion-mc:debris_covered_glacier",
-    "terrain-diffusion-mc:gambel_oak_scrub"
+    "terrain-diffusion-mc:gambel_oak_scrub",
+    "terrain-diffusion-mc:semi_desert_grassland",
+    "terrain-diffusion-mc:chenopod_shrubland",
+    "terrain-diffusion-mc:desert_steppe",
+    "terrain-diffusion-mc:mesquite_coppice_dunes",
+    "terrain-diffusion-mc:gibber_plain",
+    "terrain-diffusion-mc:saxaul_woodland"
   ]
 }

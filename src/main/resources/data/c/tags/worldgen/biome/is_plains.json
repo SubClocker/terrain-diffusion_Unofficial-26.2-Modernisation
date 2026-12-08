@@ -21,6 +21,12 @@
     "terrain-diffusion-mc:flint_hills_prairie",
     "terrain-diffusion-mc:tussock_sedge_meadow",
     "terrain-diffusion-mc:palm_grassland",
-    "terrain-diffusion-mc:prairie_potholes"
+    "terrain-diffusion-mc:prairie_potholes",
+    "terrain-diffusion-mc:semi_desert_grassland",
+    "terrain-diffusion-mc:forest_steppe",
+    "terrain-diffusion-mc:chenopod_shrubland",
+    "terrain-diffusion-mc:desert_steppe",
+    "terrain-diffusion-mc:black_clay_thornveld",
+    "terrain-diffusion-mc:bowal_ironstone_grassland"
   ]
 }
