@@ -44,11 +44,16 @@ public final class RoomScanner {
     /**
      * A room, or why there is none. Outdoors (SKY, TOO_BIG) it also gives the cells the search went through and their
      * box (minX, minY, minZ, maxX, maxY, maxZ): every one of them is in the same open space, so the verdict holds for
-     * all of them.
+     * all of them. For SKY, {@code path} is the way the search took from the start to the first cell under the open
+     * sky (both included), for diagnostics: where the room's air gets out.
      */
-    public record Result(RoomShell shell, Outdoors outdoors, long[] visited, int[] box) {
+    public record Result(RoomShell shell, Outdoors outdoors, long[] visited, int[] box, long[] path) {
         public Result(RoomShell shell, Outdoors outdoors) {
-            this(shell, outdoors, null, null);
+            this(shell, outdoors, null, null, null);
+        }
+
+        public Result(RoomShell shell, Outdoors outdoors, long[] visited, int[] box) {
+            this(shell, outdoors, visited, box, null);
         }
 
         public boolean indoors() {
@@ -82,6 +87,8 @@ public final class RoomScanner {
     private final int[] stateCache = new int[NX * NY * NZ];
     private int gen, stateGen;
     private int[] queue = new int[256];
+    /** For each queued cell, the queue index of the cell it was reached from (-1: the start). */
+    private int[] from = new int[256];
     private int ox, oy, oz;
     private ThermalGrid grid;
     private ThermalProps p;
@@ -133,12 +140,47 @@ public final class RoomScanner {
     }
 
     private Result outdoors(Outdoors why) {
+        return outdoors(why, -1);
+    }
+
+    /** @param at for SKY, the queue index of the cell found under the open sky */
+    private Result outdoors(Outdoors why, int at) {
         long[] v = new long[n];
         for (int k = 0; k < n; k++) {
             int ci = queue[k];
             v[k] = RoomShell.pack(xOf(ci), yOf(ci), zOf(ci));
         }
-        return new Result(null, why, v, new int[]{bx0, by0, bz0, bx1, by1, bz1});
+        long[] path = null;
+        if (at >= 0) {
+            int len = 0;
+            for (int k = at; k >= 0; k = from[k]) len++;
+            path = new long[len];
+            for (int k = at; k >= 0; k = from[k]) {
+                int ci = queue[k];
+                path[--len] = RoomShell.pack(xOf(ci), yOf(ci), zOf(ci));
+            }
+        }
+        return new Result(null, why, v, new int[]{bx0, by0, bz0, bx1, by1, bz1}, path);
+    }
+
+    /** How far above a cell past the heightmap a roof it does not see is looked for ({@link #openSky}). */
+    public static final int COVER_REACH = 2 * HY + 1;
+
+    /**
+     * Whether a cell is under the open sky: at or above the heightmap's top of its column, with no roof above it the
+     * heightmap does not see within {@link #COVER_REACH} blocks (a thin flat panel or a skylight laid flat is a barrier
+     * here but does not block motion; leaves, which the heightmap leaves out on purpose, are full and do not count,
+     * nor do openings). An unknown column is not open.
+     */
+    public static boolean openSky(ThermalGrid grid, ThermalProps p, int x, int y, int z) {
+        int top = grid.skyTop(x, z);
+        if (top == Integer.MIN_VALUE || y < top) return false;
+        for (int yy = y + 1; yy <= y + COVER_REACH; yy++) {
+            int s = grid.state(x, yy, z);
+            if (s < 0) break;
+            if (!p.passable(s) && !p.has(s, ThermalProps.FULL) && !p.has(s, ThermalProps.OPENING)) return false;
+        }
+        return true;
     }
 
     private Result scan0(int sx, int sy, int sz, int maxCells, boolean openings) {
@@ -159,20 +201,22 @@ public final class RoomScanner {
         if (s0 < 0) return new Result(null, Outdoors.UNLOADED);
         if (!pass(s0)) return new Result(null, Outdoors.NOT_PASSABLE);
         if (p.has(s0, ThermalProps.OPENING)) sawOpening = true;
-        if (queue.length < maxCells + 1) queue = new int[maxCells + 1];
+        if (queue.length < maxCells + 1) {
+            queue = new int[maxCells + 1];
+            from = new int[maxCells + 1];
+        }
 
         // flood fill, bounded by the room's own size (the same verdict from every cell of it)
         int head = 0;
         int i0 = idx(sx, sy, sz);
         visit[i0] = gen;
+        from[n] = -1;
         queue[n++] = i0;
-        int top0 = grid.skyTop(sx, sz);
-        if (top0 != Integer.MIN_VALUE && sy >= top0) return outdoors(Outdoors.SKY);
         while (head < n) {
+            int at = head;
             int ci = queue[head++];
             int x = xOf(ci), y = yOf(ci), z = zOf(ci);
-            int top = grid.skyTop(x, z);
-            if (top != Integer.MIN_VALUE && y >= top) return outdoors(Outdoors.SKY);
+            if (openSky(grid, p, x, y, z)) return outdoors(Outdoors.SKY, at);
             for (int d = 0; d < 6; d++) {
                 int nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
                 int ni = idx(nx, ny, nz);
@@ -192,6 +236,7 @@ public final class RoomScanner {
                 bz0 = az0;
                 bz1 = az1;
                 visit[ni] = gen;
+                from[n] = at;
                 queue[n++] = ni;
             }
         }
@@ -438,8 +483,7 @@ public final class RoomScanner {
     private boolean partition(int x, int y, int z) {
         int s = state(x, y, z);
         if (s < 0 || !pass(s) || visit[idx(x, y, z)] == gen) return false;
-        int top = grid.skyTop(x, z);
-        return top != Integer.MIN_VALUE && y < top;
+        return grid.skyTop(x, z) != Integer.MIN_VALUE && !openSky(grid, p, x, y, z);
     }
 
     private void addPart(long cell, double u, double outUa, double outLeak, double outVents) {

@@ -14,6 +14,7 @@ import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BeaconBeamBlock;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
@@ -21,6 +22,8 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
+import net.minecraft.world.level.block.LadderBlock;
+import net.minecraft.world.level.block.ScaffoldingBlock;
 import net.minecraft.world.level.block.SlabBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.StairBlock;
@@ -33,6 +36,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.material.FluidState;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,6 +49,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -249,6 +254,8 @@ public final class InsulationTable {
     }
 
     private static List<Source> sources;
+    /** Per block, during a build: whether some state of it closes a face ({@link BlockShapes#closes}). */
+    private static IdentityHashMap<Block, Boolean> closesCache;
 
     /** Builds (or rebuilds) the table from the files and the game's current tags. Server thread. */
     public static synchronized void build() {
@@ -258,21 +265,25 @@ public final class InsulationTable {
         if (cfg != null) srcs.add(cfg);
         srcs.add(jar);
         sources = srcs;
+        closesCache = new IdentityHashMap<>();
         int n = Block.BLOCK_STATE_REGISTRY.size();
         ThermalProps p = new ThermalProps(n);
         String[] names = new String[n];
+        int errors = 0;
         for (int id = 0; id < n; id++) {
             BlockState s = Block.BLOCK_STATE_REGISTRY.byId(id);
             if (s == null) continue;
             try {
                 resolve(p, names, id, s);
             } catch (RuntimeException e) {
-                names[id] = "error";
+                names[id] = "error (" + e + ")";
                 p.set(id, 0.4f, 20f, 0f, 0f, 0f, 0f, ThermalProps.FULL);
+                if (errors++ < 5) LOG.warn("Indoor temperature: block state {} could not be classified, counted as a full block", s, e);
             }
         }
         props = p;
         classOf = names;
+        closesCache = null;
         LOG.info("Indoor temperature: block table built for {} states in {} ms{}", n, (System.nanoTime() - t0) / 1_000_000,
                 cfg != null ? " (with config/" + FILE + ")" : "");
     }
@@ -288,30 +299,77 @@ public final class InsulationTable {
         }
         boolean empty = shape != null && shape.isEmpty();
         boolean full = shape == null || isFull(shape);
+        // another mod's block whose shape only spans the cell (a table top on legs, a window frame) is not a full
+        // block: what it closes is judged below. The game's own keep the bounds test (hoppers, lecterns, composters)
+        BlockShapes.Cover cover = null;
+        if (full && shape != null && shape != Shapes.block() && !key.startsWith("minecraft:")) {
+            cover = BlockShapes.cover(shape);
+            if (cover.vol() < HOLLOW) full = false;
+        }
         FluidState fs = s.getFluidState();
         boolean water = !fs.isEmpty() && fs.getType().is(FluidTags.WATER);
 
         Mat m;
-        boolean ruled = false;
+        boolean ruled = false, specd;
         Spec exact = exact(key);
         if (exact != null) {
             m = apply(exact, key);
+            specd = true;
         } else {
-            m = shapeRule(s, block, key);
+            m = shapeRule(s, block, key, full);
             ruled = m != null;
-            if (m == null) m = lookup(s, key);
+            specd = false;
+            if (m == null) {
+                m = lookupSpec(s, key);
+                specd = m != null;
+                if (m == null) m = fallback(s, key);
+            }
         }
         boolean passable = m.passable != null ? m.passable : empty;
-        // a small solid thing (a chest, a lantern, a candle, a bed, a campfire) seals nothing: the room's air goes
-        // around it, so the flood fill goes through it; doors, panes, fences, walls, slabs and stairs keep their rules
-        if (!ruled && m.passable == null && !empty && !full) passable = true;
+        String why = m.passable != null ? "listed" : empty ? "no collision" : null;
+        // a block no rule covers, by what its shape closes: a small solid thing (a chest, a lantern, a candle, a bed, a
+        // campfire) seals nothing, the room's air goes around it, so the flood fill goes through it; a framed window,
+        // a wall panel or a roof piece closes the face it spans and is a barrier (doors, panes, fences, walls, slabs
+        // and stairs keep their rules; "passable" in the table wins)
+        if (!ruled && m.passable == null && !empty && !full) {
+            String path = key.substring(key.indexOf(':') + 1);
+            boolean vanilla = key.startsWith("minecraft:");
+            boolean specGlass = specd && ("glass".equals(m.name) || "pane".equals(m.name));
+            BlockShapes.Cover c = cover != null ? cover : BlockShapes.cover(shape);
+            boolean exempt = block instanceof BedBlock || block instanceof LadderBlock || block instanceof ScaffoldingBlock
+                    || block instanceof CarpetBlock;
+            BlockShapes.Kind kind = BlockShapes.classify(c, path, vanilla, exempt,
+                    specGlass || BlockShapes.glassName(path), () -> blockCloses(block));
+            switch (kind) {
+                case OPEN -> {
+                    passable = true;
+                    why = (exempt || BlockShapes.furnitureName(path) ? "furniture, " : "small shape, ") + c;
+                }
+                case LAYER -> {
+                    passable = true;
+                    why = "floor layer, " + c;
+                    if (Float.isNaN(m.overlay) || m.overlay == 0f) m.overlay = 0.5f;
+                }
+                default -> {
+                    m = shaped(kind, c, s, key, path, specd ? m : null);
+                    m.name = m.name + ", " + c;
+                }
+            }
+        }
         if (block instanceof SnowLayerBlock) {
             int layers = s.getValue(BlockStateProperties.LAYERS);
             passable = layers <= 6;
             full = layers >= 7;
+            why = "snow layers";
+        }
+        // scaffolding is an open frame (its shape without a world fills the cell): the air goes through it
+        if (block instanceof ScaffoldingBlock && m.passable == null) {
+            passable = true;
+            why = "scaffolding";
         }
         if (block instanceof CarpetBlock && m.passable == null) {
             passable = true;
+            why = "carpet";
             if (Float.isNaN(m.overlay) || m.overlay == 0f) m.overlay = key.contains("moss") ? 0.4f : 0.5f;
         }
         if (passable) full = false;
@@ -330,9 +388,77 @@ public final class InsulationTable {
         } else {
             p.set(id, Math.max(0f, m.r), Math.max(0f, m.mass), Math.max(0f, m.leak), Math.max(0f, m.solar), heat, 0f, flags);
         }
-        names[id] = passable ? (heat > 0 ? "passable, heat" : "passable") : m.name;
+        names[id] = passable ? "passable" + (why != null ? " (" + why + ")" : "") + (heat > 0 ? ", heat" : "") : m.name;
         if (heat > 0 && !passable) names[id] += String.format(Locale.ROOT, ", %.0f W", heat);
     }
+
+    /** Whether some state of a block closes a face (its shape), once per block and build. */
+    private static boolean blockCloses(Block b) {
+        IdentityHashMap<Block, Boolean> cache = closesCache;
+        Boolean v = cache != null ? cache.get(b) : null;
+        if (v != null) return v;
+        boolean any = false;
+        for (BlockState st : b.getStateDefinition().getPossibleStates()) {
+            try {
+                if (BlockShapes.closes(BlockShapes.cover(st.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)))) {
+                    any = true;
+                    break;
+                }
+            } catch (RuntimeException ignored) {
+                // a shape that needs a world: judged by the states that do not
+            }
+        }
+        if (cache != null) cache.put(b, any);
+        return any;
+    }
+
+    /**
+     * The material of a barrier made by its shape ({@link BlockShapes#classify}): the table's class when it names one,
+     * else glass and bars by name, else the block's material (by tool, or metal by name) thinned to its shape.
+     */
+    private static Mat shaped(BlockShapes.Kind kind, BlockShapes.Cover c, BlockState s, String key, String path, Mat spec) {
+        Mat m;
+        switch (kind) {
+            case GLASS -> {
+                boolean specGlass = spec != null && ("glass".equals(spec.name) || "pane".equals(spec.name));
+                m = specGlass ? spec.copy() : apply(classOnly("pane"), key);
+                m.leak = Math.max(m.leak, 1f);
+                m.name = m.name + " (window by shape)";
+            }
+            case BARS -> {
+                if (spec != null) {
+                    m = spec.copy();
+                    m.leak = Math.max(m.leak, 25f);
+                    m.name = m.name + " (bars by shape)";
+                } else {
+                    m = new Mat();
+                    m.name = "fence or bars (by shape)";
+                    m.r = 0.05f;
+                    m.mass = 1f;
+                    m.leak = 25f;
+                }
+            }
+            default -> {
+                boolean thin = kind == BlockShapes.Kind.PANEL;
+                Mat base = spec != null ? spec : BlockShapes.metalName(path) ? cls("metal") : fallback(s, key);
+                m = base.copy();
+                // a thin panel is about as good as a closed door of its material; a partial block by how much it fills
+                float f = thin ? Math.max(0.4f, c.vol()) : Math.max(0.5f, c.vol());
+                m.r *= f;
+                m.mass *= f;
+                m.leak = Math.max(m.leak, thin ? 1.5f : 6f);
+                // closed up and down, open at a side (slab-like): leaks at its sides only
+                m.sideLeak = c.y() >= BlockShapes.CLOSE && c.side() < BlockShapes.CLOSE;
+                m.name = m.name + (thin ? " panel (by shape)" : " partial block (by shape)");
+            }
+        }
+        m.ground = false;
+        m.passable = null;
+        return m;
+    }
+
+    /** Below this share of its cell, another mod's block that spans the cell is not a full block (see resolve). */
+    private static final float HOLLOW = 0.6f;
 
     /** A shape fills the cell (all but a thin top: mud, farmland and soul sand count). */
     private static boolean isFull(VoxelShape shape) {
@@ -351,19 +477,28 @@ public final class InsulationTable {
 
     /** Material by id pattern, then tag; then by tool; for a state with no shape rule. */
     private static Mat lookup(BlockState s, String key) {
+        Mat m = lookupSpec(s, key);
+        return m != null ? m : fallback(s, key);
+    }
+
+    /** Material by id pattern, then tag, or null when the table names neither. */
+    private static Mat lookupSpec(BlockState s, String key) {
         for (Source src : sources) {
             for (Map.Entry<Pattern, Spec> e : src.globs) if (e.getKey().matcher(key).matches()) return apply(e.getValue(), key);
         }
         for (Source src : sources) {
             for (Map.Entry<TagKey<Block>, Spec> e : src.tags) if (s.is(e.getKey())) return apply(e.getValue(), key);
         }
-        return fallback(s, key);
+        return null;
     }
 
     /** For blocks the table does not name: glass by type, then by the tool that mines them, then by shape. */
     private static Mat fallback(BlockState s, String key) {
         Block b = s.getBlock();
         if (b instanceof TransparentBlock || b instanceof TintedGlassBlock) return apply(classOnly("glass"), key);
+        // other mods' glass and windows by name (framed glass, glass bricks, window blocks)
+        String path = key.substring(key.indexOf(':') + 1);
+        if (BlockShapes.glassName(path) && !BlockShapes.furnitureName(path)) return apply(classOnly("glass"), key);
         if (s.is(BlockTags.MINEABLE_WITH_AXE)) return named(cls("wood"), "wood (axe)");
         if (s.is(BlockTags.MINEABLE_WITH_SHOVEL)) return named(cls("earth"), "earth (shovel)");
         if (s.is(BlockTags.MINEABLE_WITH_PICKAXE)) {
@@ -380,12 +515,22 @@ public final class InsulationTable {
     }
 
     /** Doors, trapdoors, gates, fences, bars and panes, walls, slabs and stairs. */
-    private static Mat shapeRule(BlockState s, Block b, String key) {
+    private static Mat shapeRule(BlockState s, Block b, String key, boolean full) {
         boolean metal = key.contains("iron") || key.contains("copper") || key.contains("gold");
-        if (b instanceof DoorBlock || b instanceof TrapDoorBlock || s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS)) {
+        String path = key.substring(key.indexOf(':') + 1);
+        // other mods' doors, trapdoors, shutters and gates that neither extend the game's classes nor carry its tags:
+        // by name, when they open and close
+        boolean opens = s.hasProperty(BlockStateProperties.OPEN);
+        boolean namedTrapdoor = opens && BlockShapes.has(path, BlockShapes.TRAPDOOR);
+        boolean namedDoor = opens && !namedTrapdoor && BlockShapes.has(path, BlockShapes.DOOR);
+        boolean namedGate = opens && !namedTrapdoor && !namedDoor && BlockShapes.has(path, BlockShapes.GATE);
+        if (b instanceof DoorBlock || b instanceof TrapDoorBlock || s.is(BlockTags.DOORS) || s.is(BlockTags.TRAPDOORS)
+                || namedDoor || namedTrapdoor) {
             boolean open = s.getValueOrElse(BlockStateProperties.OPEN, false);
             Mat m = new Mat();
-            m.name = (b instanceof DoorBlock || s.is(BlockTags.DOORS) ? "door" : "trapdoor") + (open ? ", open" : ", closed");
+            boolean door = b instanceof DoorBlock || s.is(BlockTags.DOORS)
+                    || !(b instanceof TrapDoorBlock) && !s.is(BlockTags.TRAPDOORS) && namedDoor;
+            m.name = (door ? "door" : "trapdoor") + (open ? ", open" : ", closed");
             m.r = open ? 0f : metal ? 0.02f : 0.4f;
             m.mass = metal ? 6f : 2f;
             m.leak = open ? 40f : 1.5f;
@@ -393,7 +538,7 @@ public final class InsulationTable {
             m.opening = open;
             return m;
         }
-        if (b instanceof FenceGateBlock || s.is(BlockTags.FENCE_GATES)) {
+        if (b instanceof FenceGateBlock || s.is(BlockTags.FENCE_GATES) || namedGate) {
             boolean open = s.getValueOrElse(BlockStateProperties.OPEN, false);
             Mat m = new Mat();
             m.name = open ? "fence gate, open" : "fence gate";
@@ -418,9 +563,14 @@ public final class InsulationTable {
             m.leak = 25f;
             return m;
         }
+        // other mods' slabs and stairs by name when they are neither the game's classes nor tagged (and not full)
         String suffix = b instanceof WallBlock || s.is(BlockTags.WALLS) ? "_wall"
                 : b instanceof SlabBlock || s.is(BlockTags.SLABS) ? "_slab"
-                : b instanceof StairBlock || s.is(BlockTags.STAIRS) ? "_stairs" : null;
+                : b instanceof StairBlock || s.is(BlockTags.STAIRS) ? "_stairs"
+                : full ? null
+                : path.endsWith("_slab") ? "_slab"
+                : path.endsWith("_stairs") ? "_stairs"
+                : path.endsWith("_stair") ? "_stair" : null;
         if (suffix == null) return null;
         Mat base = baseMaterial(s, key, suffix).copy();
         switch (suffix) {
@@ -510,12 +660,13 @@ public final class InsulationTable {
         if (Float.isNaN(m.mass)) m.mass = 20f;
         if (Float.isNaN(m.leak)) m.leak = 0f;
         if (Float.isNaN(m.overlay)) m.overlay = 0f;
-        if (Float.isNaN(m.solar)) {
-            m.solar = 0f;
-            // stained glass and panes let less light through than clear glass
+        boolean glassy = "glass".equals(cn) || "pane".equals(cn);
+        if (Float.isNaN(m.solar)) m.solar = glassy ? 0.75f : 0f;
+        if (glassy && Float.isNaN(sp.solar)) {
+            // stained glass and panes let less light through than clear glass, tinted none (unless the entry says)
             Block b = blockOf(key);
-            if (("glass".equals(cn) || "pane".equals(cn)) && b instanceof BeaconBeamBlock) m.solar = 0.55f;
-            else if ("glass".equals(cn) || "pane".equals(cn)) m.solar = b instanceof TintedGlassBlock ? 0f : 0.75f;
+            if (b instanceof TintedGlassBlock || BlockShapes.tinted(key.substring(key.indexOf(':') + 1))) m.solar = 0f;
+            else if (b instanceof BeaconBeamBlock) m.solar = Math.min(m.solar, 0.55f);
         }
         m.ground = ground != null && ground;
         m.passable = passable;
