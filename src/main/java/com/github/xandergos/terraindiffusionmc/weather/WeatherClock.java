@@ -16,6 +16,9 @@ import net.minecraft.world.level.saveddata.SavedDataType;
  *   <li>{@link #seconds()}: game seconds since the world started, monotonic. It moves with the game time, and a forward
  *   clock jump (sleep, {@code /time add}) adds the skipped time as a forward step; a backward one adds nothing.</li>
  *   <li>{@link #clock()}: {@code getOverworldClockTime()} at the last server tick (the date and the hour).</li>
+ *   <li>{@link #clockSeconds()} and {@link #modelSeconds()} (WP2 S0, D1): overworld-clock seconds advanced (forward
+ *   steps only) and the model time τ = 72 × that, so {@code /time set} and sleeping move the weather and the season
+ *   together.</li>
  *   <li>{@link #generation()}: bumps on every jump, every {@code /weather} or driver forcing change and every rebuild.</li>
  * </ul>
  * A jump is a forward step of the overworld clock of more than {@value #JUMP_TICKS} ticks in one server tick, or any
@@ -26,6 +29,9 @@ import net.minecraft.world.level.saveddata.SavedDataType;
  * <p>Server thread only for {@link #update}; the getters are plain volatile reads, safe from any thread.
  */
 public final class WeatherClock extends SavedData implements WeatherTime {
+    /** D1 (WP2 S0): model time runs this many times faster than the overworld clock (a 20-minute day is 24 h). */
+    public static final double TIME_LAPSE = WeatherTime.TIME_LAPSE;
+
     /** Forward steps of the overworld clock up to this many ticks per server tick are ordinary (a raised clock rate). */
     public static final int JUMP_TICKS = 200;
 
@@ -34,7 +40,8 @@ public final class WeatherClock extends SavedData implements WeatherTime {
             Codec.LONG.optionalFieldOf("clock", Long.MIN_VALUE).forGetter(c -> c.clock),
             Codec.LONG.optionalFieldOf("game_time", Long.MIN_VALUE).forGetter(c -> c.gameTime),
             Codec.LONG.optionalFieldOf("generation", 0L).forGetter(c -> c.generation),
-            Codec.LONG.optionalFieldOf("jumps", 0L).forGetter(c -> c.jumps)
+            Codec.LONG.optionalFieldOf("jumps", 0L).forGetter(c -> c.jumps),
+            Codec.DOUBLE.optionalFieldOf("clock_seconds", -1.0).forGetter(c -> c.clockSeconds)
     ).apply(i, WeatherClock::new));
 
     public static final SavedDataType<WeatherClock> TYPE = new SavedDataType<>(
@@ -46,15 +53,18 @@ public final class WeatherClock extends SavedData implements WeatherTime {
     private volatile long gameTime;
     private volatile long generation;
     private volatile long jumps;
+    /** Overworld-clock seconds advanced since the world began (forward steps only); τ = {@link #TIME_LAPSE} × this. */
+    private volatile double clockSeconds;
     /** The last jump seen: from and to weather seconds, and whether it went backward (for /td-weather and J1). */
     private volatile double lastJumpFrom = Double.NaN, lastJumpTo = Double.NaN;
     private volatile long lastJumpClockDelta;
 
     private WeatherClock() {
-        this(0.0, Long.MIN_VALUE, Long.MIN_VALUE, 0L, 0L);
+        this(0.0, Long.MIN_VALUE, Long.MIN_VALUE, 0L, 0L, -1.0);
     }
 
-    private WeatherClock(double seconds, long clock, long gameTime, long generation, long jumps) {
+    private WeatherClock(double seconds, long clock, long gameTime, long generation, long jumps, double clockSeconds) {
+        this.clockSeconds = clockSeconds < 0 ? seconds : clockSeconds;   // worlds from before S0: start from seconds
         this.seconds = seconds;
         this.clock = clock;
         this.gameTime = gameTime;
@@ -84,7 +94,11 @@ public final class WeatherClock extends SavedData implements WeatherTime {
      * jump. Returns true when this tick was a jump.
      */
     public boolean update(ServerLevel overworld) {
-        long gt = overworld.getGameTime(), clk = overworld.getOverworldClockTime();
+        return step(overworld.getGameTime(), overworld.getOverworldClockTime());
+    }
+
+    /** {@link #update} on raw values: the game time and the overworld clock of this server tick (tests call it). */
+    public boolean step(long gt, long clk) {
         if (clock == Long.MIN_VALUE || gameTime == Long.MIN_VALUE) {   // a new world, or one from before the clock
             clock = clk;
             gameTime = gt;
@@ -100,6 +114,7 @@ public final class WeatherClock extends SavedData implements WeatherTime {
         boolean jump = dClk < 0 || dClk - dGt > JUMP_TICKS;
         if (jump && dClk > dGt) after += (dClk - dGt) / 20.0;   // skipped time counts as a forward step
         seconds = after;
+        if (dClk > 0) clockSeconds += dClk / 20.0;   // the model clock follows the overworld clock; never runs back
         clock = clk;
         gameTime = gt;
         if (jump) {
@@ -141,6 +156,12 @@ public final class WeatherClock extends SavedData implements WeatherTime {
     @Override
     public long generation() {
         return generation;
+    }
+
+    /** Overworld-clock seconds advanced (forward steps only, jumps included): the calendar's own time base. */
+    @Override
+    public double clockSeconds() {
+        return clockSeconds;
     }
 
     /** Jumps seen since the world began. */
