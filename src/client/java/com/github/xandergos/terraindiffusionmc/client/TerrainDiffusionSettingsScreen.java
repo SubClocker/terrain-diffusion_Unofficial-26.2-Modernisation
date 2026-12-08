@@ -96,6 +96,20 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         percent("foliage_volume", 0, 200, 5, ClientSettings.foliageVolume(), ClientSettings::setFoliageVolume),
                         percent("sand_volume", 0, 200, 5, ClientSettings.sandVolume(), ClientSettings::setSandVolume),
                         percent("thunder_volume", 0, 200, 5, ClientSettings.thunderVolume(), ClientSettings::setThunderVolume));
+                // positional ambient sounds (#72): placed in the world around you, driven by the weather and the land
+                this.list.addHeader(Component.translatable(K + "section.ambient"));
+                this.list.addBig(toggle("ambient_sounds", ClientSettings.ambientSounds(), ClientSettings::setAmbientSounds));
+                this.list.addSmall(
+                        percent("ambient_trees", 0, 200, 5, ClientSettings.ambientTrees(), ClientSettings::setAmbientTrees),
+                        percent("ambient_grass", 0, 200, 5, ClientSettings.ambientGrass(), ClientSettings::setAmbientGrass),
+                        percent("ambient_sand", 0, 200, 5, ClientSettings.ambientSand(), ClientSettings::setAmbientSand),
+                        percent("ambient_water", 0, 200, 5, ClientSettings.ambientWater(), ClientSettings::setAmbientWater),
+                        percent("ambient_surf", 0, 200, 5, ClientSettings.ambientSurf(), ClientSettings::setAmbientSurf),
+                        percent("ambient_area_wind", 0, 200, 5, ClientSettings.ambientAreaWind(), ClientSettings::setAmbientAreaWind),
+                        count("ambient_max_sources", 4, 16, ClientSettings.ambientMaxSources(), ClientSettings::setAmbientMaxSources),
+                        toggle("ambient_whistle", ClientSettings.ambientWhistle(), ClientSettings::setAmbientWhistle),
+                        choice("ambient_overlap", ClientSettings.AmbientOverlap.values(), ClientSettings.ambientOverlap(),
+                                m -> m.label, ClientSettings::setAmbientOverlap));
             }
             case CLOUDS -> {
                 this.list.addBig(toggle("shader_weather", ClientSettings.shaderWeather(), ClientSettings::setShaderWeather));
@@ -179,6 +193,13 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                 (caption, v) -> Options.genericValueLabel(caption, Component.literal(v * step + "%")),
                 new OptionInstance.IntRange(lo / step, hi / step), Math.round(value / (float) step),
                 v -> set.accept(v * step));
+    }
+
+    /** A slider of whole numbers from lo to hi. */
+    private static OptionInstance<Integer> count(String key, int lo, int hi, int value, IntConsumer set) {
+        return new OptionInstance<>(K + key, tooltip(key),
+                (caption, v) -> Options.genericValueLabel(caption, Component.literal(Integer.toString(v))),
+                new OptionInstance.IntRange(lo, hi), value, set::accept);
     }
 
     private static <T> OptionInstance.TooltipSupplier<T> tooltip(String key) {

@@ -177,5 +177,169 @@
         "stream": true
       }
     ]
+  },
+  "ambient.leaves.broadleaf_light": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/leaves_broadleaf_light",
+        "preload": true,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "ambient.leaves.broadleaf_strong": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/leaves_broadleaf_strong",
+        "preload": true,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "ambient.leaves.needles_light": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/leaves_needles_light",
+        "preload": true,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "ambient.leaves.needles_strong": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/leaves_needles_strong",
+        "preload": true,
+        "attenuation_distance": 24
+      }
+    ]
+  },
+  "ambient.grass": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/grass_swish",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.sand": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/sand_drift",
+        "preload": true,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "ambient.river.babble": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/stream_babble",
+        "preload": true,
+        "attenuation_distance": 20
+      }
+    ]
+  },
+  "ambient.river.rush": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rush",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/river_rush",
+        "preload": true,
+        "attenuation_distance": 36
+      }
+    ]
+  },
+  "ambient.river.rapids": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rapids",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/river_rapids",
+        "preload": true,
+        "attenuation_distance": 36
+      }
+    ]
+  },
+  "ambient.lake": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/lake_lap",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.surf.wash": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_wash",
+        "preload": true,
+        "attenuation_distance": 40
+      }
+    ]
+  },
+  "ambient.surf.slap": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_slap_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_slap_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.break": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.break",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_break_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_break_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.crash": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.surf.crash",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_crash_1",
+        "preload": true,
+        "attenuation_distance": 56
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_crash_2",
+        "preload": true,
+        "attenuation_distance": 56
+      }
+    ]
+  },
+  "ambient.surf.distant": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/surf_distant",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.wind.whistle": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.wind.whistle",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/wind_whistle",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
   }
 }

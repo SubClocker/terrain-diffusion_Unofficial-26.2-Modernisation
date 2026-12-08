@@ -1,0 +1,106 @@
+package com.github.xandergos.terraindiffusionmc.client.ambient;
+
+import net.minecraft.client.resources.sounds.AbstractTickableSoundInstance;
+import net.minecraft.client.resources.sounds.SoundInstance;
+import net.minecraft.sounds.SoundEvent;
+import net.minecraft.sounds.SoundSource;
+
+/**
+ * One positional ambient sound, kept playing while it is heard and eased every tick towards the
+ * volume, pitch and place the handler sets: it fades in over about a second, glides at most a
+ * quarter block per tick when its cluster moves, and fades out before it stops. Positional ones
+ * use vanilla's linear distance law over the range in sounds.json (their volume stays at most 1,
+ * so the range does not grow); directional ones (the distant surf, the wind from its direction)
+ * are placed a few blocks from the ear towards their source with no distance law, their level
+ * computed by the handler.
+ */
+final class Emitter extends AbstractTickableSoundInstance {
+    final AmbientMix.Cat cat;
+    final long key;
+    final SoundEvent event;
+    final boolean positional;
+    /** Volume and pitch the handler wants (before occlusion), and where. */
+    float target, targetPitch = 1f;
+    double tx, ty, tz;
+    /** Smoothed occlusion and the tick it was last measured. */
+    float occ;
+    long occAt = -1000;
+    /** Gain and pitch factor of occlusion and shelter, applied each tick. */
+    float occGain = 1f, occPitch = 1f;
+    /** Ticks played (as the engine ticks it), ticks since it was started, ticks the engine has not had it, ticks it was inaudible. */
+    int age, life, inactive, quiet;
+    /** Last audibility (for selection and the status command). */
+    float audible;
+    boolean fading;
+    /** Variant chosen with hysteresis (leaves: needles/strong bits, river: event). */
+    int variant;
+    private final float fadeIn;
+
+    Emitter(AmbientMix.Cat cat, long key, SoundEvent event, SoundSource source, boolean positional, boolean looping) {
+        super(event, source, SoundInstance.createUnseededRandom());
+        this.cat = cat;
+        this.key = key;
+        this.event = event;
+        this.positional = positional;
+        this.looping = looping;
+        this.delay = 0;
+        this.volume = 0f;
+        this.pitch = 1f;
+        this.relative = false;
+        this.attenuation = positional ? SoundInstance.Attenuation.LINEAR : SoundInstance.Attenuation.NONE;
+        this.fadeIn = looping ? 0.05f : 1f;
+    }
+
+    /** Places the sound at once (before it starts). */
+    void snap(double x, double y, double z) {
+        this.x = tx = x;
+        this.y = ty = y;
+        this.z = tz = z;
+        this.pitch = targetPitch * occPitch;
+    }
+
+    /** A one-shot at a fixed volume. */
+    void fixed(float v) {
+        this.volume = Math.max(0f, Math.min(1f, v));
+        this.target = this.volume;
+    }
+
+    @Override
+    public boolean canStartSilent() {
+        return true;
+    }
+
+    @Override
+    public void tick() {
+        age++;
+        if (!looping) return;   // one-shots play as they started
+        float goal = fading ? 0f : Math.max(0f, Math.min(1f, target * occGain));
+        float rate = goal > volume ? (age < 30 ? fadeIn : 0.06f) : fading ? 0.04f : 0.035f;
+        volume += (goal - volume) * rate;
+        if (volume < 1e-4f && goal <= 0f) volume = 0f;
+        pitch += (Math.max(0.5f, Math.min(2f, targetPitch * occPitch)) - pitch) * 0.05f;
+        if (positional) {
+            x = glide(x, tx);
+            y = glide(y, ty);
+            z = glide(z, tz);
+        } else {
+            x = tx;
+            y = ty;
+            z = tz;
+        }
+        if (fading && volume < 1e-3f) stop();
+    }
+
+    private static double glide(double from, double to) {
+        double d = to - from;
+        return Math.abs(d) <= 0.25 ? to : from + Math.signum(d) * 0.25;
+    }
+
+    float volume() {
+        return volume;
+    }
+
+    void end() {
+        stop();
+    }
+}

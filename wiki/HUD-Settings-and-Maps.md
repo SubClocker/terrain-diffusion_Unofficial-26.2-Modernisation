@@ -124,6 +124,20 @@ The first page has a button for each of five pages. Every change takes effect at
 
 All of these sit on top of the vanilla **Weather** slider in Music & Sounds: nothing plays when Weather or Master is at 0. How the sounds work is on [Weather and Climate: Wind sounds](Weather-and-Climate#wind-sounds).
 
+**Sounds around you** (same page): positional sounds placed where they come from ([Weather and Climate: Sounds around you](Weather-and-Climate#sounds-around-you-positional)).
+
+| Setting | Values | Default | Notes |
+|---|---|---|---|
+| Sounds around you | on / off | on | Leaves, grass, sand, rivers, lakes, surf and the wind from its direction, placed in the world |
+| Trees, Grass & crops, Drifting sand | 0 % to 200 % | 100 % | On top of the vanilla **Weather** slider |
+| Rivers & lakes, Surf | 0 % to 200 % | 100 % | On top of the vanilla **Ambient/Environment** slider |
+| Wind direction | 0 % to 200 % | 100 % | The share of the wind heard from where it blows (and the gale whistle) |
+| Most at once | 4 to 16 | 10 | Sound channels these may use |
+| Gale whistle | on / off | on | Wind whistling round walls near you in a gale |
+| With AmbientSounds | Auto, Full, Reduced, Minimal | Auto | Auto is Reduced when the AmbientSounds mod is installed, else Full |
+
+With them on, **Leaves & grass** and **Blowing sand** above set the soft all-around bed between the placed sounds.
+
 ### Clouds & Shader Packs
 
 | Setting | Values | Default |
@@ -182,6 +196,11 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `gust_swells` | `true`, `false` | `true` |
 | `foliage_volume` | 0 to 200 (percent) | `100` |
 | `sand_volume` | 0 to 200 (percent) | `100` |
+| `ambient_sounds` | `true`, `false` | `true` |
+| `ambient_trees`, `ambient_grass`, `ambient_sand`, `ambient_water`, `ambient_surf`, `ambient_area_wind` | 0 to 200 (percent) | `100` |
+| `ambient_max_sources` | 4 to 16 | `10` |
+| `ambient_whistle` | `true`, `false` | `true` |
+| `ambient_overlap` | `auto`, `full`, `reduced`, `minimal` | `auto` |
 | `shader_weather` | `true`, `false` | `true` |
 | `cloud_quality` | `low`, `medium`, `high`, `ultra` | `high` |
 | `cloud_distance_km` | `0` (to the horizon) or 10 to 300 | `0` |
@@ -279,4 +298,5 @@ The explorer runs inside the game (or server) and only while it is running.
 | `/td-weather` | Reports the weather where it is run: temperature and how far from the usual, humidity, rain, thunder and cloud levels, the local wind (speed, the direction it comes from, gustiness, "(under cover)" or "(enclosed)") and the regional wind. Only in a Terrain Diffusion overworld with `weather.regional=true`. Details on [Weather and Climate](Weather-and-Climate#the-weather-and-td-weather-commands). |
 | `/td-body` | Your body temperature in full: core and skin, trend, what it feels like and why (air or room, sun or shade, heat sources, wind at you), clothing, wetness, the heat balance, the effects of your stage and what would help. `/td-body <player>`, `reset` and `set <core>` are for operators. See [[Body Temperature]]. |
 | `/td-farming` | The world's farming mode and the soil and crop verdict of the block you look at; `/td-farming off\|gentle\|realistic` changes the mode (operators). See [[Farming and Soil]]. |
+| `/td-ambient` | Client: the positional ambient sounds. `status` what plays (kind, distance, volume, occlusion) and the scanner's cost per tick; `cells` the best clusters near you and the distant shore; `probe` wind, gusts, waves and shelter here. See [Weather and Climate](Weather-and-Climate#sounds-around-you-positional). |
 | `/weather clear\|rain\|thunder` | Vanilla; overrides the regional weather everywhere for its duration |

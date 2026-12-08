@@ -68,6 +68,7 @@ Many things that usually take a separate mod each come with this fork:
 | Calendar | A 365-day calendar HUD |
 | Seasonal crops / soil fertility | Soil quality from biome, geology, slope and floodplains; crops that follow the season's temperature, frost, heat and water; greenhouses; apples by climate |
 | Ambient wind sounds | Synthesized wind, gusts, rustling leaves, grass, sand and snow, muffled under cover |
+| Positional ambient sounds | Leaves, grass, sand, rivers, lakes and surf placed where they are, driven by the wind and waves; wind from its direction |
 | Shader weather | Photon's sky drawing the local weather and its clouds (patched automatically) |
 | Map weather overlay | Temperature, rain/snow, cloud cover and wind layers on the JourneyMap map |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) |
@@ -392,6 +393,16 @@ Strong wind is felt; see the [Wind Hazards](wiki/Wind-Hazards.md) wiki page for 
   rustling leaves, whistling grass, and hissing sand or blowing snow. They are muffled under cover (quieter in buildings
   and slot canyons, silent deep in caves) and louder on exposed peaks, coasts and deserts. Volume follows the
   **Weather** slider in Music & Sounds plus the mod's own sliders. Subtitles included.
+- **Sounds around you** (positional, #72): sounds placed in the world where they come from, from 19 more synthesized
+  files. Leaves rustle in the actual tree crowns around (broadleaf or needles, light or strong by the wind, quiet in
+  calm), grass and crops swish, sand and dust drift off exposed ground in strong dry wind, streams babble and rivers
+  rush at their banks (louder where wider, faster, over rapids and after rain), lakes lap softly, and surf breaks on
+  the shore in the rhythm of the waves (one wave period apart, bigger in sets, from the weather's wave height and
+  period) with distant surf heard further when it is big. Part of the wind comes from where it blows (more on open
+  ridges; indoors through the largest opening), at the same total loudness, and a gale whistles round walls nearby.
+  At most 10 play at once by default (4-16), they crossfade as you move and are muffled behind solid blocks and
+  indoors. Chunks are summarised in the background within a small time budget per tick. With the AmbientSounds mod
+  installed, the overlapping sounds are reduced (setting). `/td-ambient status|cells|probe` (client) shows what plays.
 
 ### Weather in shader packs (Iris, Photon, Distant Horizons) *(fork, client, experimental look)*
 With Iris installed, the mod writes into your `shaderpacks` folder its own pack,
@@ -491,7 +502,7 @@ Diffusion; unbound by default). Changes apply at once and are saved to `config/t
 |---|---|
 | Weather Display | on/off; position (left or right of the hotbar, or a screen corner); size 50-200 %; backdrop opacity; wind arrow relative to view or north; temperature and wind units; thermometer, humidity and gust parts |
 | Calendar | on/off; top left or top right |
-| Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume |
+| Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume; thunder volume; **Sounds around you**: on/off, trees, grass & crops, drifting sand, rivers & lakes, surf, wind direction (0-200 %), most at once (4-16), gale whistle, with AmbientSounds (auto/full/reduced/minimal) |
 | Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; auto-install packs; **Install / Update Now** |
 | Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
 
@@ -507,6 +518,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-farming` *(fork)* | Shows the world's farming mode and, for the farmland or crop you look at, its soil, the crop's verdict, its growth rate against vanilla and why (temperature, water, greenhouse). `/td-farming off\|gentle\|realistic` changes the mode (operators only); saved with the world |
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
+| `/td-ambient` *(fork, client)* | The positional ambient sounds: `status` (what plays, where, how loud, occlusion; the scanner's cost per tick), `cells` (the best clusters of leaves, grass, sand, rivers, lakes and shore near you; the distant shore), `probe` (wind, gusts, wave height and period, ridge, shelter here) |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
@@ -660,7 +672,8 @@ python3 tools/worldgen/generate.py
 
 The generator rewrites everything it produced, checks that every referenced feature exists, that each feature is in
 exactly one generation step, and writes one global feature order. The wind sounds are generated by
-`scripts/generate_wind_sounds.py`, which needs Python 3.9+, numpy and an `ffmpeg` binary with libvorbis.
+`scripts/generate_wind_sounds.py`, the thunder by `scripts/generate_thunder_sounds.py` and the positional ambient
+sounds by `scripts/generate_ambient_sounds.py`; they need Python 3.9+, numpy and an `ffmpeg` binary with libvorbis.
 
 ### Building onnxruntime with DirectML
 

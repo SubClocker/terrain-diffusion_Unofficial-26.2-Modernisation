@@ -81,13 +81,22 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.level != null && !client.isPaused()) ClientWeather.tick(client.level.getOverworldClockTime());
             WindSoundHandler.tick(client);   // the wind heard where the player stands
+            // positional ambient sounds (#72): leaves, grass, sand, rivers, lakes, surf, wind from its direction
+            com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);
             if (!client.isPaused()) WindHazardClient.tick(client);   // wind hazards (#74): movement flag, eyes
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientWeather.reset();
             WindSoundHandler.reset();
+            com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.reset();
             WindHazardClient.reset();
         });
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
+                com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos()));
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
+                com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos()));
+        net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) ->
+                com.github.xandergos.terraindiffusionmc.client.ambient.AmbientCommand.register(dispatcher));
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();

@@ -120,6 +120,114 @@ public final class ClientSettings {
     private static WindVision windVision = WindVision.FULL;
     private static int windVisionStrength = 100;
 
+    /** How the positional ambient sounds give way to the AmbientSounds mod where both play (#72). */
+    public enum AmbientOverlap {
+        AUTO("Auto"), FULL("Full"), REDUCED("Reduced"), MINIMAL("Minimal");
+
+        public final String label;
+
+        AmbientOverlap(String label) {
+            this.label = label;
+        }
+    }
+
+    /** Positional ambient sounds (#72): on/off, loudness of each kind (percent 0..200), most at once, whistle, overlap. */
+    private static boolean ambientSounds = true, ambientWhistle = true;
+    private static int ambientTrees = 100, ambientGrass = 100, ambientSand = 100, ambientWater = 100, ambientSurf = 100,
+            ambientAreaWind = 100, ambientMaxSources = 10;
+    private static AmbientOverlap ambientOverlap = AmbientOverlap.AUTO;
+
+    public static boolean ambientSounds() {
+        return ambientSounds;
+    }
+
+    public static void setAmbientSounds(boolean on) {
+        ambientSounds = on;
+        save();
+    }
+
+    public static boolean ambientWhistle() {
+        return ambientWhistle;
+    }
+
+    public static void setAmbientWhistle(boolean on) {
+        ambientWhistle = on;
+        save();
+    }
+
+    public static int ambientTrees() {
+        return ambientTrees;
+    }
+
+    public static void setAmbientTrees(int v) {
+        ambientTrees = clamp(v, 0, 200);
+        save();
+    }
+
+    public static int ambientGrass() {
+        return ambientGrass;
+    }
+
+    public static void setAmbientGrass(int v) {
+        ambientGrass = clamp(v, 0, 200);
+        save();
+    }
+
+    public static int ambientSand() {
+        return ambientSand;
+    }
+
+    public static void setAmbientSand(int v) {
+        ambientSand = clamp(v, 0, 200);
+        save();
+    }
+
+    public static int ambientWater() {
+        return ambientWater;
+    }
+
+    public static void setAmbientWater(int v) {
+        ambientWater = clamp(v, 0, 200);
+        save();
+    }
+
+    public static int ambientSurf() {
+        return ambientSurf;
+    }
+
+    public static void setAmbientSurf(int v) {
+        ambientSurf = clamp(v, 0, 200);
+        save();
+    }
+
+    public static int ambientAreaWind() {
+        return ambientAreaWind;
+    }
+
+    public static void setAmbientAreaWind(int v) {
+        ambientAreaWind = clamp(v, 0, 200);
+        save();
+    }
+
+    /** Most positional ambient sounds playing at once (4..16). */
+    public static int ambientMaxSources() {
+        return ambientMaxSources;
+    }
+
+    public static void setAmbientMaxSources(int v) {
+        ambientMaxSources = clamp(v, 4, 16);
+        save();
+    }
+
+    public static AmbientOverlap ambientOverlap() {
+        return ambientOverlap;
+    }
+
+    public static void setAmbientOverlap(AmbientOverlap v) {
+        ambientOverlap = v;
+        save();
+    }
+
     public static WindVision windVision() {
         return windVision;
     }
@@ -616,6 +724,16 @@ public final class ClientSettings {
         bodyLabel = flag(props, "body_label");
         windVision = parse(WindVision.class, props.getProperty("wind_vision"), WindVision.FULL);
         windVisionStrength = number(props, "wind_vision_strength", 100, 0, 150);
+        ambientSounds = flag(props, "ambient_sounds");
+        ambientWhistle = flag(props, "ambient_whistle");
+        ambientTrees = number(props, "ambient_trees", 100, 0, 200);
+        ambientGrass = number(props, "ambient_grass", 100, 0, 200);
+        ambientSand = number(props, "ambient_sand", 100, 0, 200);
+        ambientWater = number(props, "ambient_water", 100, 0, 200);
+        ambientSurf = number(props, "ambient_surf", 100, 0, 200);
+        ambientAreaWind = number(props, "ambient_area_wind", 100, 0, 200);
+        ambientMaxSources = number(props, "ambient_max_sources", 10, 4, 16);
+        ambientOverlap = parse(AmbientOverlap.class, props.getProperty("ambient_overlap"), AmbientOverlap.AUTO);
         hudFeelsLike = flag(props, "hud_feels_like");
         windVolume = number(props, "wind_volume", 100, 0, 200);
         foliageVolume = number(props, "foliage_volume", 100, 0, 200);
@@ -690,6 +808,16 @@ public final class ClientSettings {
         props.setProperty("body_label", Boolean.toString(bodyLabel));
         props.setProperty("wind_vision", windVision.name().toLowerCase(Locale.ROOT));
         props.setProperty("wind_vision_strength", Integer.toString(windVisionStrength));
+        props.setProperty("ambient_sounds", Boolean.toString(ambientSounds));
+        props.setProperty("ambient_whistle", Boolean.toString(ambientWhistle));
+        props.setProperty("ambient_trees", Integer.toString(ambientTrees));
+        props.setProperty("ambient_grass", Integer.toString(ambientGrass));
+        props.setProperty("ambient_sand", Integer.toString(ambientSand));
+        props.setProperty("ambient_water", Integer.toString(ambientWater));
+        props.setProperty("ambient_surf", Integer.toString(ambientSurf));
+        props.setProperty("ambient_area_wind", Integer.toString(ambientAreaWind));
+        props.setProperty("ambient_max_sources", Integer.toString(ambientMaxSources));
+        props.setProperty("ambient_overlap", ambientOverlap.name().toLowerCase(Locale.ROOT));
         props.setProperty("hud_feels_like", Boolean.toString(hudFeelsLike));
         props.setProperty("wind_volume", Integer.toString(windVolume));
         props.setProperty("foliage_volume", Integer.toString(foliageVolume));
@@ -728,7 +856,8 @@ public final class ClientSettings {
                         + "cloud_quality: low|medium|high|ultra; cloud_distance_km 0 (to the horizon) or 10-300; "
                         + "temperature_colour 0-100 (percent, 0 off); lightning_flash 0-100 (percent, 0 off); thunder_volume 0-200; "
                         + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number; body_effects: full|reduced|off; "
-                        + "wind_vision: full|reduced|off; wind_vision_strength 0-150 (percent)");
+                        + "wind_vision: full|reduced|off; wind_vision_strength 0-150 (percent); "
+                        + "ambient_* 0-200 (percent), ambient_max_sources 4-16, ambient_overlap: auto|full|reduced|minimal");
             }
         } catch (IOException e) {
             LOG.warn("Could not write {}", p, e);

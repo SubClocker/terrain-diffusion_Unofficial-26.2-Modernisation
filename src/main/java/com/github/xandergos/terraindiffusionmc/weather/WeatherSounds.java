@@ -15,6 +15,9 @@ import net.minecraft.sounds.SoundEvent;
  *   <li>four loops of the wind itself, from a light breeze to a gale, crossfaded by its speed;</li>
  *   <li>a swell played once at the onset of each gust;</li>
  *   <li>three loops of what the wind moves: leaves, grass, and blowing sand or snow;</li>
+ *   <li>positional ambient sounds played at places around the player ({@code AmbientSoundHandler}): leaves
+ *       (broadleaf and needles, light and strong), grass, drifting sand, streams, rivers, rapids, lakes, surf (the
+ *       wash, breakers in three sizes, distant surf) and a gale whistling round walls;</li>
  *   <li>thunder in four distance bands (the clap, the peal, the rumble, the distant rumble), each in three lengths,
  *       played by {@code ThunderSoundScheduler} when the sound of a flash reaches the listener.</li>
  * </ul>
@@ -36,7 +39,30 @@ public final class WeatherSounds {
     /** Thunder, [band][length]: {@code weather.thunder.<band>_<4|8|14>s}, made by scripts/generate_thunder_sounds.py. */
     public static final SoundEvent[][] THUNDER = thunder();
 
-    private static final SoundEvent[] ALL = {WIND_BREEZE, WIND_MODERATE, WIND_STRONG, WIND_GALE, WIND_GUST, LEAVES, GRASS, SAND};
+    // Positional ambient sounds (client.ambient.AmbientSoundHandler), made by scripts/generate_ambient_sounds.py; their
+    // hearing ranges are the attenuation_distance of each in sounds.json.
+    public static final SoundEvent AMBIENT_LEAVES_BROADLEAF_LIGHT = event("ambient.leaves.broadleaf_light");
+    public static final SoundEvent AMBIENT_LEAVES_BROADLEAF_STRONG = event("ambient.leaves.broadleaf_strong");
+    public static final SoundEvent AMBIENT_LEAVES_NEEDLES_LIGHT = event("ambient.leaves.needles_light");
+    public static final SoundEvent AMBIENT_LEAVES_NEEDLES_STRONG = event("ambient.leaves.needles_strong");
+    public static final SoundEvent AMBIENT_GRASS = event("ambient.grass");
+    public static final SoundEvent AMBIENT_SAND = event("ambient.sand");
+    public static final SoundEvent AMBIENT_RIVER_BABBLE = event("ambient.river.babble");
+    public static final SoundEvent AMBIENT_RIVER_RUSH = event("ambient.river.rush");
+    public static final SoundEvent AMBIENT_RIVER_RAPIDS = event("ambient.river.rapids");
+    public static final SoundEvent AMBIENT_LAKE = event("ambient.lake");
+    public static final SoundEvent AMBIENT_SURF_WASH = event("ambient.surf.wash");
+    public static final SoundEvent AMBIENT_SURF_SLAP = event("ambient.surf.slap");
+    public static final SoundEvent AMBIENT_SURF_BREAK = event("ambient.surf.break");
+    public static final SoundEvent AMBIENT_SURF_CRASH = event("ambient.surf.crash");
+    public static final SoundEvent AMBIENT_SURF_DISTANT = event("ambient.surf.distant");
+    public static final SoundEvent AMBIENT_WIND_WHISTLE = event("ambient.wind.whistle");
+
+    private static final SoundEvent[] ALL = {WIND_BREEZE, WIND_MODERATE, WIND_STRONG, WIND_GALE, WIND_GUST, LEAVES, GRASS, SAND,
+            AMBIENT_LEAVES_BROADLEAF_LIGHT, AMBIENT_LEAVES_BROADLEAF_STRONG, AMBIENT_LEAVES_NEEDLES_LIGHT,
+            AMBIENT_LEAVES_NEEDLES_STRONG, AMBIENT_GRASS, AMBIENT_SAND, AMBIENT_RIVER_BABBLE, AMBIENT_RIVER_RUSH,
+            AMBIENT_RIVER_RAPIDS, AMBIENT_LAKE, AMBIENT_SURF_WASH, AMBIENT_SURF_SLAP, AMBIENT_SURF_BREAK, AMBIENT_SURF_CRASH,
+            AMBIENT_SURF_DISTANT, AMBIENT_WIND_WHISTLE};
 
     private static SoundEvent[][] thunder() {
         SoundEvent[][] t = new SoundEvent[THUNDER_BANDS.length][THUNDER_SECONDS.length];

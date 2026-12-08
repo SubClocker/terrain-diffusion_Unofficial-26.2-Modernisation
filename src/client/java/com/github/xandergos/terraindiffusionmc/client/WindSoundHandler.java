@@ -76,6 +76,15 @@ public final class WindSoundHandler {
         RAYS = d.toArray(new float[0][]);
     }
 
+    /** Per shelter ray: whether it got out under the open sky, how far it reached, where it met a solid block (-1: none). */
+    private static final boolean[] rayEscaped = new boolean[RAYS.length];
+    private static final float[] rayReach = new float[RAYS.length], rayHit = new float[RAYS.length];
+    /** Scales set by the positional ambient sounds: the diffuse wind layers, and the leaves/grass/sand bed. */
+    private static float diffuseScale = 1f, bedScale = 1f;
+    /** The wind layers' volumes and pitches this tick before the diffuse scale (for the directional wind). */
+    private static final float[] rawWind = new float[4], rawPitch = new float[4];
+    private static boolean underwater;
+
     private static long ticks;
     private static float open = 1f, connected = 1f, exposure = 1f;
     private static float leaves, grass, sand, snow;
@@ -98,6 +107,7 @@ public final class WindSoundHandler {
                 && mc.options.getSoundSourceVolume(SoundSource.MASTER) > 0f;
         if (!on) {
             java.util.Arrays.fill(vol, 0f);
+            java.util.Arrays.fill(rawWind, 0f);
             for (Loop g : gusts) g.target = 0f;
             update(sounds);
             if (player == null) primed = false;
@@ -129,6 +139,17 @@ public final class WindSoundHandler {
         vol[WindMix.LEAVES] = Math.min(1f, vol[WindMix.LEAVES] * foliageGain);
         vol[WindMix.GRASS] = Math.min(1f, vol[WindMix.GRASS] * foliageGain);
         vol[WindMix.SAND] = Math.min(1f, vol[WindMix.SAND] * ClientSettings.sandVolume() / 100f);
+        // the positional ambient sounds take a share of the wind (from its direction) and of the bed of leaves, grass
+        // and sand (at their places); both scales are 1 while they are off
+        underwater = place.underwater();
+        for (int k = WindMix.BREEZE; k <= WindMix.GALE; k++) {
+            rawWind[k] = vol[k];
+            rawPitch[k] = pitch[k];
+            vol[k] *= diffuseScale;
+        }
+        vol[WindMix.LEAVES] *= bedScale;
+        vol[WindMix.GRASS] *= bedScale;
+        vol[WindMix.SAND] *= bedScale;
 
         // a swell at the onset of each gust, followed through it as the gust grows and fades
         float gustVol = ClientSettings.gustSwells() ? Math.min(1f, WindMix.gust(speed, mean, place) * windGain) : 0f;
@@ -209,10 +230,74 @@ public final class WindSoundHandler {
         gusts.clear();
         open = connected = exposure = 1f;
         leaves = grass = sand = snow = 0f;
+        diffuseScale = bedScale = 1f;
+        java.util.Arrays.fill(rawWind, 0f);
+        java.util.Arrays.fill(rayEscaped, false);
+        java.util.Arrays.fill(rayHit, -1f);
         lastExcess = 0f;
         gustCooldown = 0;
         primed = false;
         ticks = 0;
+    }
+
+    // ------------------------------------------------------------------
+    // For the positional ambient sounds (client.ambient)
+    // ------------------------------------------------------------------
+
+    /**
+     * Scales from the positional ambient sounds: {@code diffuse} for the four wind layers (the rest
+     * is heard from the wind's direction), {@code bed} for the leaves, grass and sand loops (the
+     * rest is heard at their places). 1 and 1 restore the wind as it is without them.
+     */
+    public static void setAmbientScales(float diffuse, float bed) {
+        diffuseScale = Math.max(0f, Math.min(1f, diffuse));
+        bedScale = Math.max(0f, Math.min(1f, bed));
+    }
+
+    /** Shelter of the ear: 0 enclosed, 1 in the open. */
+    public static float open() {
+        return open;
+    }
+
+    /** 0 deep in rock, 1 near the outside. */
+    public static float connected() {
+        return connected;
+    }
+
+    public static boolean underwater() {
+        return underwater;
+    }
+
+    /** Volume of wind layer k (0..3) this tick before the diffuse scale. */
+    public static float windLayerVolume(int k) {
+        return rawWind[k];
+    }
+
+    public static float windLayerPitch(int k) {
+        return rawPitch[k];
+    }
+
+    public static int rayCount() {
+        return RAYS.length;
+    }
+
+    /** Direction of shelter ray k: x, y, z (unit). */
+    public static float rayDir(int k, int axis) {
+        return RAYS[k][axis];
+    }
+
+    /** Whether ray k got out under the open sky, and how far (blocks) it reached. */
+    public static boolean rayEscaped(int k) {
+        return rayEscaped[k];
+    }
+
+    public static float rayReach(int k) {
+        return rayReach[k];
+    }
+
+    /** Distance (blocks) at which ray k met a solid block, -1 if none. */
+    public static float rayHit(int k) {
+        return rayHit[k];
     }
 
     // ------------------------------------------------------------------
@@ -227,17 +312,27 @@ public final class WindSoundHandler {
      */
     private static void shelter(ClientLevel level, double ex, double ey, double ez, boolean snap) {
         float sum = 0f, weights = 0f;
-        for (float[] d : RAYS) {
+        for (int r = 0; r < RAYS.length; r++) {
+            float[] d = RAYS[r];
             float through = 1f, got = RAY_LENGTH;
+            rayEscaped[r] = false;
+            rayHit[r] = -1f;
+            rayReach[r] = RAY_LENGTH;
             for (int s = 1; s <= RAY_LENGTH; s++) {
                 int x = (int) Math.floor(ex + d[0] * s), y = (int) Math.floor(ey + d[1] * s), z = (int) Math.floor(ez + d[2] * s);
                 if (!level.hasChunk(x >> 4, z >> 4)) break;
-                if (y >= level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z)) break;   // under open sky
+                if (y >= level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z)) {   // under open sky
+                    rayEscaped[r] = true;
+                    rayReach[r] = s;
+                    break;
+                }
                 BlockState st = level.getBlockState(POS.set(x, y, z));
                 if (st.is(BlockTags.LEAVES)) {
                     through *= 0.85f;
                 } else if (st.blocksMotion()) {
                     got = s - 1;
+                    rayHit[r] = s;
+                    rayReach[r] = s - 1;
                     break;
                 }
             }

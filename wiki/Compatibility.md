@@ -119,7 +119,7 @@ There is no code link. Sound mods that know nothing about these biomes work out 
 
 Biomes with no match fall back to AmbientSounds' generic forest and grass sounds, which it plays wherever trees or grass are near. AmbientSounds only plays jungle sounds where the biome's temperature is 0.5 or higher, so the cool temperate rainforests sit just below that and get taiga sounds instead.
 
-The mod's own **wind sounds** play in the vanilla **Weather** category and can be switched off or turned down in the settings, if your sound mod has its own wind.
+The mod's own **wind sounds** play in the vanilla **Weather** category and can be switched off or turned down in the settings, if your sound mod has its own wind. Its positional **Sounds around you** (leaves, grass, sand, rivers, lakes, surf) overlap AmbientSounds' forests, rivers and sea: when AmbientSounds is installed the setting *With AmbientSounds* (Auto) lowers them (Reduced); Minimal turns them down further (and the distant surf and wind direction off) but keeps wind-blown sand and the whistle at full; Full plays everything.
 
 ### C2ME
 

@@ -121,6 +121,24 @@ public final class RiverWater {
         return f == 1;   // RiverCarver.BAR
     }
 
+    private static final ThreadLocal<LastTile> LAST_PEEK = ThreadLocal.withInitial(LastTile::new);
+
+    /**
+     * The river flow of a column for the client's ambient sounds: {@code angle << 8 | strength}
+     * (strength 1..255; 0 still water, a lake; 1 a bar), or -1 where there is no river or lake
+     * water or the tile is not at hand. Only looks at tiles already generated (never generates),
+     * so it answers only while this game runs the world itself (single player).
+     */
+    public static int flowAt(int x, int z) {
+        if (!active) return -1;
+        LastTile t = LAST_PEEK.get();
+        HeightmapData d = tile(x, z, t, false);
+        if (d == null || d.water == null || d.flow == null) return -1;
+        int lx = x - t.x0, lz = z - t.z0;
+        if (d.water[lz][lx] == HeightmapData.NO_WATER) return -1;
+        return d.flow[lz][lx] & 0xffff;
+    }
+
     // ------------------------------------------------------------------
     // Current
     // ------------------------------------------------------------------
