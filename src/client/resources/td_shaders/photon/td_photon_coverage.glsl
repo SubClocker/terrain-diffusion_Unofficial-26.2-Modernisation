@@ -8,8 +8,9 @@
 
 float clouds_cumulus_local_coverage(vec2 pos) {
     float photon = td_photon_local_coverage(pos);
-    // pos: cloud-space metres from the camera; CLOUDS_SCALE of them per block
-    vec2 world_xz = cameraPosition.xz + pos / CLOUDS_SCALE;
+    // pos: cloud-space metres from the camera; CLOUDS_SCALE of them per block (td_world_pos: the true
+    // world position, not Iris' shifted cameraPosition)
+    vec2 world_xz = td_world_pos(vec3(pos.x, 0.0, pos.y) / CLOUDS_SCALE).xz;
     vec4 w;
     float weight;
     if (td_active()) {

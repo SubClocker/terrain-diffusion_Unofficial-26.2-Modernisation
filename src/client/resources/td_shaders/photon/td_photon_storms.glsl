@@ -19,11 +19,9 @@ CloudsResult td_photon_weather(
 ) {
     // Photon's cloud space (metres, CLOUDS_SCALE per block, from the planet's centre) to world blocks
     float altitude = (length(air_viewer_pos) - planet_radius) / CLOUDS_SCALE;
-    vec3 origin = vec3(
-        cameraPosition.x + air_viewer_pos.x / CLOUDS_SCALE,
-        SEA_LEVEL + altitude,
-        cameraPosition.z + air_viewer_pos.z / CLOUDS_SCALE
-    );
+    // (td_world_pos: the true world position, not Iris' shifted cameraPosition)
+    vec3 origin = td_world_pos(vec3(air_viewer_pos.x, 0.0, air_viewer_pos.z) / CLOUDS_SCALE);
+    origin.y = SEA_LEVEL + altitude;
     float max_distance
         = distance_to_terrain >= 0.0 ? distance_to_terrain / CLOUDS_SCALE : -1.0;
 

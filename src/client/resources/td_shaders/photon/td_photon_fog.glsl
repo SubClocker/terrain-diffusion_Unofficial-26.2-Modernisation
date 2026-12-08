@@ -24,8 +24,12 @@ float td_fog_outdoors(float skylight) {
 // Mie airmass over one step of step_length blocks at world_pos, eye the start of the ray; outdoors from
 // td_fog_outdoors. The ground fog is integrated exactly over the step's stretch of the ray (the steps tile
 // it from the eye), not sampled at one dithered point, so a thin layer under few long steps doesn't flicker.
+// world_pos and eye are Photon's (cameraPosition + scene position, Iris' shifted frame): moved to the
+// true world here.
 float td_photon_fog_density(vec3 world_pos, vec3 eye, float step_length, float mie, float outdoors) {
     if (uWeatherActive < 0.5 || outdoors <= 0.0) return 0.0;
+    world_pos = td_world_unshift(world_pos, cameraPosition);
+    eye = td_world_unshift(eye, cameraPosition);
     float mpb = td_mpb();
     float t = distance(world_pos, eye);
     float s = td_mist_sigma(world_pos, t * mpb) * step_length;
@@ -48,6 +52,7 @@ float td_photon_fog_density(vec3 world_pos, vec3 eye, float step_length, float m
 */
 float td_photon_fog_density_analytic(vec3 origin, vec3 dir, float len, float mie, float outdoors) {
     if (uWeatherActive < 0.5 || outdoors <= 0.0) return 0.0;
+    origin = td_world_unshift(origin, cameraPosition);   // Photon's shifted frame to the true world
     float mpb = td_mpb();
     float inside = min(len, 11500.0 / mpb);
     if (dir.y > 1e-4) inside = min(inside, max(uCloudBaseAltitudeY - origin.y, 0.0) / dir.y);

@@ -1,7 +1,9 @@
 // Which blocks sway and how (ids from block.properties). The same call in gbuffers_terrain and
-// shadow, so the shadows of plants move with them.
-vec3 pack_sway(vec3 world_pos, float block_id, bool top_vertex, float skylight) {
+// shadow, so the shadows of plants move with them. player_pos: relative to the camera; the sway
+// takes the true world position from it (td_world_pos_wrapped), not Iris' shifted cameraPosition.
+vec3 pack_sway(vec3 player_pos, float block_id, bool top_vertex, float skylight) {
     int id = int(block_id + 0.5);
+    vec3 world_pos = td_world_pos_wrapped(player_pos, TD_WIND_REPEAT);
     float exposure = skylight * skylight;
     if (id == 10001 || id == 10002) return top_vertex ? td_wind_displacement(world_pos, exposure, false) : vec3(0.0);
     if (id == 10003) return td_wind_displacement(world_pos, exposure, top_vertex);
