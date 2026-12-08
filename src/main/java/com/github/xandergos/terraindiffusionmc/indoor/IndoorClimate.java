@@ -494,6 +494,20 @@ public final class IndoorClimate {
         return sw > 0 ? (float) (st / sw) : b.passiveC();
     }
 
+    /**
+     * A fresh scan from a block, outside the caches, for {@code /td-indoor}: why it is outdoors and where the search
+     * got out (null where indoor temperature does not run).
+     */
+    public static RoomScanner.Result diagnose(ServerLevel level, BlockPos pos) {
+        if (!applies(level)) return null;
+        try {
+            return SCANNER.scan(GRID.with(level), InsulationTable.props(), pos.getX(), pos.getY(), pos.getZ(),
+                    TerrainDiffusionConfig.indoorMaxRoomBlocks());
+        } finally {
+            GRID.release();
+        }
+    }
+
     /** Why the last {@link #readingAt} found no room (null: it found one, or indoor temperature does not run). */
     public static RoomScanner.Outdoors lastOutdoors() {
         return lastOutdoors;
@@ -512,14 +526,15 @@ public final class IndoorClimate {
             if (!player && tick >= r.scanTick && tick - r.scanTick < CROP_RESCAN_MIN) return r;
             remove(r);
         }
-        // open to the sky right here (most players and crops outdoors): one heightmap read, nothing kept
-        int top;
+        // open to the sky right here (most players and crops outdoors): a heightmap read (and a look up the column for
+        // a roof it does not see), nothing kept
+        boolean open;
         try {
-            top = GRID.with(level).skyTop(x, z);
+            open = RoomScanner.openSky(GRID.with(level), InsulationTable.props(), x, y, z);
         } finally {
             GRID.release();
         }
-        if (top != Integer.MIN_VALUE && y >= top) {
+        if (open) {
             lastOutdoors = RoomScanner.Outdoors.SKY;
             Ghost g = GHOSTS.isEmpty() ? null : GHOSTS.get(key);
             if (g != null && !g.open) {   // the roof over a room was taken off

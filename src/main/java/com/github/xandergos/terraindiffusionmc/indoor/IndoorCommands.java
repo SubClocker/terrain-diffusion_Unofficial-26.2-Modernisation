@@ -1,22 +1,40 @@
 package com.github.xandergos.terraindiffusionmc.indoor;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.indoor.core.RoomScanner;
+import com.github.xandergos.terraindiffusionmc.indoor.core.RoomShell;
+import com.github.xandergos.terraindiffusionmc.indoor.core.ThermalProps;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.context.CommandContext;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.HitResult;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 
 import static net.minecraft.commands.Commands.literal;
 
-/** {@code /td-indoor}: the room where the player stands, with what heats and cools it. */
+/**
+ * {@code /td-indoor}: the room where the player stands, with what heats and cools it, or why it is outdoors (where its
+ * air gets out). {@code /td-indoor block}: how the block the player looks at counts (other mods' blocks).
+ */
 public final class IndoorCommands {
     private IndoorCommands() {
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        dispatcher.register(literal("td-indoor").executes(IndoorCommands::show));
+        dispatcher.register(literal("td-indoor").executes(IndoorCommands::show)
+                .then(literal("block").executes(IndoorCommands::block)));
     }
 
     private static int show(CommandContext<CommandSourceStack> ctx) {
@@ -32,13 +50,7 @@ public final class IndoorCommands {
         }
         IndoorClimate.Reading r = IndoorClimate.readingForPlayerNow(p);
         if (r == null) {
-            var why = IndoorClimate.lastOutdoors();
-            String reason = why == null ? "" : switch (why) {
-                case SKY -> " (the air here reaches the open sky)";
-                case TOO_BIG -> " (the space is too big to be a room)";
-                case UNLOADED -> " (it reaches unloaded chunks)";
-                case NOT_PASSABLE -> " (standing in a block)";
-            };
+            String reason = outdoorsReason(p, IndoorClimate.lastOutdoors());
             src.sendSuccess(() -> Component.literal("Outdoors" + reason), false);
             return 1;
         }
@@ -52,5 +64,135 @@ public final class IndoorCommands {
                 r.sourcesW(), r.entitiesW(), r.solarW(), r.tauHours(), r.draught() * 100f);
         src.sendSuccess(() -> Component.literal(msg), false);
         return 1;
+    }
+
+    /** Why the player is outdoors, with where the air gets out (a fresh scan from where they stand). */
+    private static String outdoorsReason(ServerPlayer p, RoomScanner.Outdoors why) {
+        if (!(p.level() instanceof ServerLevel level)) return "";
+        if (why == RoomScanner.Outdoors.SKY || why == RoomScanner.Outdoors.TOO_BIG || why == null) {
+            BlockPos start = start(level, p);
+            RoomScanner.Result res = start != null ? IndoorClimate.diagnose(level, start) : null;
+            if (res != null && !res.indoors()) {
+                why = res.outdoors();
+                if (why == RoomScanner.Outdoors.SKY) return sky(level, res);
+                if (why == RoomScanner.Outdoors.TOO_BIG) return tooBig(res);
+            }
+        }
+        if (why == null) return "";
+        return switch (why) {
+            case SKY -> " (the air here reaches the open sky)";
+            case TOO_BIG -> " (the space is too big to be a room)";
+            case UNLOADED -> " (it reaches unloaded chunks)";
+            case NOT_PASSABLE -> " (standing in a block)";
+        };
+    }
+
+    /** The cell a room is looked for from: the feet, the eyes, or the first open cell beside a doorway. */
+    private static BlockPos start(ServerLevel level, ServerPlayer p) {
+        ThermalProps props = InsulationTable.props();
+        if (props == null) return null;
+        BlockPos feet = p.blockPosition();
+        if (props.passable(Block.getId(level.getBlockState(feet)))) return feet;
+        BlockPos eye = BlockPos.containing(p.getX(), p.getEyeY(), p.getZ());
+        if (props.passable(Block.getId(level.getBlockState(eye)))) return eye;
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockPos n = feet.relative(d);
+            if (props.passable(Block.getId(level.getBlockState(n)))) return n;
+        }
+        return null;
+    }
+
+    private static String sky(ServerLevel level, RoomScanner.Result res) {
+        long[] path = res.path();
+        if (path == null || path.length == 0) return " (the air here reaches the open sky)";
+        BlockPos out = pos(path[path.length - 1]);
+        if (path.length == 1) return " (open sky above " + xyz(out) + ")";
+        BlockPos via = pos(path[path.length - 2]);
+        BlockState vs = level.getBlockState(via);
+        StringBuilder b = new StringBuilder(" (the air here reaches the open sky at ").append(xyz(out));
+        if (vs.isAir()) {
+            b.append(", through an open gap at ").append(xyz(via));
+            // the last block on the way that is not air, if near: what the air may have gone through
+            for (int k = path.length - 3; k >= Math.max(0, path.length - 5); k--) {
+                BlockState s = level.getBlockState(pos(path[k]));
+                if (!s.isAir()) {
+                    b.append(", after ").append(id(s)).append(" at ").append(xyz(pos(path[k])));
+                    break;
+                }
+            }
+        } else {
+            b.append(", through ").append(id(vs)).append(" at ").append(xyz(via))
+                    .append(", which lets air through: check it with /td-indoor block");
+        }
+        b.append("; ").append(res.visited() != null ? res.visited().length : 0).append(" air blocks searched)");
+        return b.toString();
+    }
+
+    private static String tooBig(RoomScanner.Result res) {
+        int[] box = res.box();
+        int n = res.visited() != null ? res.visited().length : 0;
+        String size = box != null ? String.format(Locale.ROOT, " in a %dx%dx%d box", box[3] - box[0] + 1,
+                box[4] - box[1] + 1, box[5] - box[2] + 1) : "";
+        return String.format(Locale.ROOT, " (the space is too big to be a room: the search reached %d air blocks%s; "
+                        + "a room holds at most %d air blocks (indoor.max_room_blocks) within a %dx%dx%d box)",
+                n, size, TerrainDiffusionConfig.indoorMaxRoomBlocks(), 2 * RoomScanner.HX + 1, 2 * RoomScanner.HY + 1,
+                2 * RoomScanner.HZ + 1);
+    }
+
+    /** How the block the player looks at counts for indoor temperature. */
+    private static int block(CommandContext<CommandSourceStack> ctx) {
+        CommandSourceStack src = ctx.getSource();
+        if (!(src.getEntity() instanceof ServerPlayer p) || !(p.level() instanceof ServerLevel level)) {
+            src.sendFailure(Component.literal("Only a player can ask"));
+            return 0;
+        }
+        ThermalProps props = InsulationTable.props();
+        if (props == null) {
+            src.sendFailure(Component.literal("The block table is not built (indoor temperature is not running)"));
+            return 0;
+        }
+        HitResult hit = p.pick(p.blockInteractionRange(), 1f, false);
+        if (!(hit instanceof BlockHitResult bh) || hit.getType() != HitResult.Type.BLOCK) {
+            src.sendFailure(Component.literal("Look at a block"));
+            return 0;
+        }
+        BlockPos at = bh.getBlockPos();
+        BlockState s = level.getBlockState(at);
+        String msg = describe(props, s) + " at " + xyz(at);
+        src.sendSuccess(() -> Component.literal(msg), false);
+        return 1;
+    }
+
+    static String describe(ThermalProps props, BlockState s) {
+        int id = Block.getId(s);
+        StringBuilder b = new StringBuilder(s.toString()).append(": ").append(InsulationTable.describe(s));
+        if (props.passable(id)) {
+            b.append("; passable: the room's air goes through it");
+            if (props.overlayR[id] > 0f) b.append(String.format(Locale.ROOT, ", adds R %.2f to the floor", props.overlayR[id]));
+        } else {
+            b.append("; a barrier: ").append(String.format(Locale.ROOT, "R %.2f m²K/W, heat capacity %.1f, leak %.1f W/K",
+                    props.r[id], props.mass[id], props.leak[id]));
+            if (props.solar[id] > 0f) b.append(String.format(Locale.ROOT, ", lets %.0f %% of the sun in", props.solar[id] * 100f));
+            List<String> f = new ArrayList<>();
+            if (props.has(id, ThermalProps.FULL)) f.add("full block");
+            if (props.has(id, ThermalProps.GROUND)) f.add("natural ground");
+            if (props.has(id, ThermalProps.OPENING)) f.add("an opening");
+            if (props.has(id, ThermalProps.SIDE_LEAK)) f.add("leaks at its sides only");
+            if (!f.isEmpty()) b.append("; ").append(String.join(", ", f));
+        }
+        if (props.heat[id] > 0f) b.append(String.format(Locale.ROOT, "; gives %.0f W", props.heat[id]));
+        return b.toString();
+    }
+
+    private static String id(BlockState s) {
+        return BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString();
+    }
+
+    private static BlockPos pos(long c) {
+        return new BlockPos(RoomShell.unpackX(c), RoomShell.unpackY(c), RoomShell.unpackZ(c));
+    }
+
+    private static String xyz(BlockPos b) {
+        return b.getX() + " " + b.getY() + " " + b.getZ();
     }
 }

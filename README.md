@@ -455,7 +455,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-weather` *(fork)* | Reports the weather where it is run: date, temperature (and how far from the annual mean, with the season's part), humidity, chance of rain and thunder, cloud cover, local wind speed, direction and gustiness, and the regional wind. Works only in a Terrain Diffusion overworld with `weather.regional=true` |
 | `/td-date` *(fork)* | Shows today's date. `/td-date month <january..december>` makes today the 1st of that month, `/td-date set <day> <month>` makes today that date (same year; operators only). Only the calendar moves: the time of day and the vanilla clock (and so local difficulty) stay as they are. Saved with the world |
 | `/td-farming` *(fork)* | Shows the world's farming mode and, for the farmland or crop you look at, its soil, the crop's verdict, its growth rate against vanilla and why (temperature, water, greenhouse). `/td-farming off\|gentle\|realistic` changes the mode (operators only); saved with the world |
-| `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors |
+| `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
