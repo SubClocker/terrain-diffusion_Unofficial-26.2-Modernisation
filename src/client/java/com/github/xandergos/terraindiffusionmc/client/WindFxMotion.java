@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
+import net.minecraft.client.CameraType;
 import net.minecraft.client.Minecraft;
 
 /**
@@ -23,7 +24,8 @@ public final class WindFxMotion {
         long now = System.nanoTime();
         float dt = lastNanos == 0 ? 0f : Math.min(0.25f, (now - lastNanos) / 1e9f);
         lastNanos = now;
-        boolean on = mc.player != null && ClientSettings.windVision() == ClientSettings.WindVision.FULL;
+        boolean on = mc.player != null && ClientSettings.windVision() == ClientSettings.WindVision.FULL
+                && mc.options.getCameraType() == CameraType.FIRST_PERSON && !mc.gui.hud.isHidden();
         float scale = on ? mc.options.screenEffectScale().get().floatValue() : 0f;
         int age = WindHazardClient.gustOnsetAge();
         if (on && age < lastAge && age == 0) {

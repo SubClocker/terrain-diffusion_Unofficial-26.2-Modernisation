@@ -212,6 +212,8 @@ public final class WindHazards {
         v[Column.EYE_GUARD] = ClothingTable.eyeGuard(p.getItemBySlot(EquipmentSlot.HEAD));
         v[Column.MOVE_SCALE] = movementScale(level);
         v[Column.MOB_DRIFT] = mobScale(level) > 0f ? 1f : 0f;
+        // the server decides elytra drift (the client simulates the glide but must not choose it itself)
+        v[Column.ELYTRA] = TerrainDiffusionConfig.windElytra() ? movementScale(level) : 0f;
     }
 
     // ------------------------------------------------------------------
@@ -342,6 +344,19 @@ public final class WindHazards {
                 px -= along * mx;
                 pz -= along * mz;
             }
+            if (!(e instanceof Player)) {
+                // mobs have no sneak back-off at edges: no push toward a drop, and idle mobs only lean
+                if (!moving) {
+                    px *= 0.5;
+                    pz *= 0.5;
+                }
+                double r = e.getBbWidth() * 0.5 + 0.3;
+                BlockPos below = BlockPos.containing(e.getX() + nx * r, e.getY() - 0.5, e.getZ() + nz * r);
+                if (e.level().getBlockState(below).getCollisionShape(e.level(), below).isEmpty()) {
+                    px = 0;
+                    pz = 0;
+                }
+            }
         } else {
             Vec3 d = e.getDeltaMovement();
             double rx = nx * u / 20.0 - d.x, rz = nz * u / 20.0 - d.z;
@@ -356,7 +371,7 @@ public final class WindHazards {
 
     /** Elytra: a modest crosswind drift added to the gliding motion. */
     public static Vec3 glide(LivingEntity e, Cache cache, Vec3 motion) {
-        if (!active(e.level()) || !TerrainDiffusionConfig.windElytra()) return motion;
+        if (!active(e.level()) || !elytraAllowed(e)) return motion;
         if (e instanceof Player p && (p.isCreative() || p.isSpectator())) return motion;
         float[] w = SCRATCH.get();
         if (!windFor(e, cache, w, false)) return motion;
@@ -364,6 +379,13 @@ public final class WindHazards {
         if (sp < 10.0) return motion;
         double a = w[2] * WindHazard.elytraPush(sp);
         return motion.add(a * w[0] / sp, 0, a * w[1] / sp);
+    }
+
+    /** Elytra drift is the server's switch: the gliding player simulates on the client, which reads it from weather2. */
+    private static boolean elytraAllowed(LivingEntity e) {
+        if (!e.level().isClientSide()) return TerrainDiffusionConfig.windElytra();
+        float s = ClientWeather.w2(Column.ELYTRA);
+        return Float.isFinite(s) && s > 0f;
     }
 
     /** Boats on open water drift with the wind. */
@@ -389,6 +411,8 @@ public final class WindHazards {
         double rx = nx * u / 20.0 - d.x, rz = nz * u / 20.0 - d.z;
         double sc = 0.6 * WindHazard.airScale(u, w[2], Math.hypot(rx, rz));
         item.addDeltaMovement(new Vec3(rx * sc, 0, rz * sc));
+        // the client runs item physics without wind: send the motion now and then so it does not snap at each sync
+        if (((item.tickCount + item.getId()) & 3) == 0) item.needsSync = true;
     }
 
     private static final ThreadLocal<float[]> SCRATCH = ThreadLocal.withInitial(() -> new float[3]);

@@ -41,10 +41,11 @@ public final class ClientPages {
          * Wind hazards (#74): blowing snow 0..1 and soil wetness 0..1 at the player (AirDetail), the head protection of
          * the eyes 0..1 (the clothing table's {@code eyes}), the server's movement scale for the player's own wind
          * movement (config strength × gamerule; 0 off, NaN from an older server = off) and 1 when the server's mobs
-         * drift in storms.
+         * drift in storms, and the server's scale for elytra drift (0 off; NaN from an older server = off).
          */
-        public static final int BLOWING_SNOW = 59, SOIL_WET = 60, EYE_GUARD = 61, MOVE_SCALE = 62, MOB_DRIFT = 63;
-        public static final int COUNT = 64;
+        public static final int BLOWING_SNOW = 59, SOIL_WET = 60, EYE_GUARD = 61, MOVE_SCALE = 62, MOB_DRIFT = 63,
+                ELYTRA = 64;
+        public static final int COUNT = 65;
 
         /** COUNT NaNs. */
         public static float[] blank() {
