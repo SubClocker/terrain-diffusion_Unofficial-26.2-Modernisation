@@ -122,6 +122,11 @@ public final class TerrainDiffusionConfig {
         return readDouble("body.end_air_c", 5);
     }
 
+    /** Air temperature for the body in other dimensions (modded, or the overworld without the weather), degC. */
+    public static double bodyOtherAirC() {
+        return readDouble("body.other_air_c", 20);
+    }
+
     private static double clamp(double v, double lo, double hi) {
         return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
     }

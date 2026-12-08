@@ -246,7 +246,7 @@ public final class BodyService {
         rt.state.core = Math.max(BodyState.CORE_MIN, Math.min(BodyState.CORE_MAX, core));
         rt.state.wet = Math.max(0, Math.min(1, wet));
         rt.trend = 0;
-        rt.band = null;
+        rt.band = BodyState.band(rt.state.core, null);
         p.setAttached(BODY, new Saved((float) rt.state.core, (float) rt.state.wet, 1));
         rt.force = true;
     }

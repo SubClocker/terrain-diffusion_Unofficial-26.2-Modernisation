@@ -30,9 +30,15 @@ public final class ClientBody {
         });
     }
 
+    /**
+     * A payload older than this is treated as gone, ms. The server sends one a second (every 20 ticks), so this
+     * rides out heavy lag; switching the feature off sends an explicit off payload and leaving clears it.
+     */
+    private static final long STALE_MS = 15000;
+
     private static BodyPayload fresh() {
         BodyPayload p = last;
-        if (p == null || !p.has(BodyPayload.ACTIVE) || System.currentTimeMillis() - receivedAt > 3000) return null;
+        if (p == null || !p.has(BodyPayload.ACTIVE) || System.currentTimeMillis() - receivedAt > STALE_MS) return null;
         return p;
     }
 

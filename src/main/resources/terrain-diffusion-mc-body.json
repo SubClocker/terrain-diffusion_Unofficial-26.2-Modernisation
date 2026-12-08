@@ -28,7 +28,7 @@
     "#minecraft:skulls": {"slot": "head", "material": "generic", "clo": 0.08, "wind": 0.5, "absorb": 0.2, "conduct": 0.0}
   },
   "radiant": {
-    "minecraft:lava": {"temp_c": 1150, "emissivity": 0.9, "area": 1.0, "area_flowing": 0.5, "face": "up"},
+    "minecraft:lava": {"temp_c": 800, "emissivity": 0.9, "area": 1.0, "area_flowing": 0.5, "face": "up"},
     "minecraft:fire": {"temp_c": 800, "emissivity": 0.35, "area": 0.7},
     "minecraft:soul_fire": {"temp_c": 600, "emissivity": 0.3, "area": 0.6},
     "minecraft:campfire": {"temp_c": 800, "emissivity": 0.35, "area": 0.6, "when": "lit"},

@@ -27,12 +27,15 @@ public final class HeatSources {
 
     static final int MAX_RAYS = 24;
 
-    /** One source's contribution. */
-    public record Source(String name, double distance, double flux) {
+    /** One source's contribution: heat absorbed by the body, W/m² of body. */
+    public record Source(String name, double distance, double absorbed) {
     }
 
-    /** The scan's result: flux on a surface facing the sources (W/m², capped) and the strongest few. */
-    public record Result(double flux, List<Source> top) {
+    /**
+     * The scan's result: heat from the sources absorbed by the body (W/m² of body, before the soft limit
+     * {@link Radiant#SRC_CAP}) and the strongest few.
+     */
+    public record Result(double absorbed, List<Source> top) {
         public static final Result NONE = new Result(0, List.of());
     }
 
@@ -73,8 +76,10 @@ public final class HeatSources {
                                 if (d2 > r2) continue;
                                 double d = Math.sqrt(d2);
                                 double cos = rad.up[id] ? Math.max(0.25, -dy / Math.max(0.6, d)) : 1;
-                                double q = Radiant.sourceFlux(rad.tempC[id], rad.eps[id], rad.area[id], cos, d, taC);
-                                if (q > 0.5) cands.add(new Cand(x, y, z, s, d, q));
+                                // the body's projected area from the source's direction: small from below or above
+                                double q = Radiant.sourceFlux(rad.tempC[id], rad.eps[id], rad.area[id], cos, d, taC)
+                                        * Radiant.share(Math.abs(dy) / Math.max(1e-6, d));
+                                if (q > 0.1) cands.add(new Cand(x, y, z, s, d, q));
                             }
                         }
                     }
@@ -90,13 +95,13 @@ public final class HeatSources {
             Cand c = cands.get(i);
             double los = lineOfSight(level, cx, cy, cz, c.x, c.y, c.z, m);
             double q = c.q * los;
-            if (q <= 0.5) continue;
+            if (q <= 0.1) continue;
             total += q;
             if (top.size() < 3) {
                 top.add(new Source(BuiltInRegistries.BLOCK.getKey(c.state.getBlock()).getPath(), c.d, q));
             }
         }
-        return new Result(Math.min(Radiant.SRC_CAP, total), top);
+        return new Result(total, top);
     }
 
     /** Long-wave transmission from the body to block (tx, ty, tz): 0 through opaque blocks, 0.4 through glass. */

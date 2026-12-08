@@ -32,7 +32,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -91,11 +90,15 @@ public final class ClothingTable {
         final Map<String, Spec> exact = new HashMap<>();
         final List<Map.Entry<Pattern, Spec>> globs = new ArrayList<>();
         final List<Map.Entry<TagKey<Item>, Spec>> tags = new ArrayList<>();
-        final IdentityHashMap<Item, Resolved> cache = new IdentityHashMap<>();
+        final HashMap<CacheKey, Resolved> cache = new HashMap<>();
         Radiant radiant;
     }
 
     private static volatile Tables tables;
+
+    /** A cached resolution: the item and its stack's equipment asset (a stack can carry its own). */
+    private record CacheKey(Item item, Object asset) {
+    }
 
     /** The radiant table, or null before the first build. */
     public static Radiant radiant() {
@@ -112,12 +115,14 @@ public final class ClothingTable {
         if (stack == null || stack.isEmpty()) return null;
         Tables t = tables;
         if (t == null) return null;
+        Equippable eq = stack.get(DataComponents.EQUIPPABLE);
+        CacheKey ck = new CacheKey(stack.getItem(), eq != null ? eq.assetId().orElse(null) : null);
         Resolved r;
         synchronized (t.cache) {
-            r = t.cache.get(stack.getItem());
+            r = t.cache.get(ck);
             if (r == null) {
                 r = resolve(t, stack);
-                t.cache.put(stack.getItem(), r);
+                t.cache.put(ck, r);
             }
         }
         // an item listed for another slot (a pumpkin): its own insulation wherever it is worn
@@ -267,22 +272,50 @@ public final class ClothingTable {
         }
     }
 
-    /** {@code over}'s sections merged over {@code base}'s: per key, and per field within a key. */
+    /**
+     * A key spelled the one way the tables use: materials without "minecraft:", item and block ids and tags with
+     * their namespace ("lava" and "minecraft:lava" are the same entry). Globs and "_" notes are kept as written.
+     */
+    static String normKey(String section, String k) {
+        if (k.startsWith("_") || k.contains("*")) return k;
+        if (section.equals("materials")) return k.startsWith("minecraft:") ? k.substring(10) : k;
+        boolean tag = k.startsWith("#");
+        String id = tag ? k.substring(1) : k;
+        if (!id.contains(":")) id = "minecraft:" + id;
+        return tag ? "#" + id : id;
+    }
+
+    /** A section with its keys normalised ({@link #normKey}); later spellings of a key merge over earlier ones. */
+    private static JsonObject normSection(String section, JsonObject in) {
+        JsonObject out = new JsonObject();
+        for (Map.Entry<String, JsonElement> e : in.entrySet()) {
+            String k = normKey(section, e.getKey());
+            JsonElement old = out.get(k);
+            out.add(k, old != null ? mergeEntry(old, e.getValue()) : e.getValue().deepCopy());
+        }
+        return out;
+    }
+
+    private static JsonElement mergeEntry(JsonElement old, JsonElement over) {
+        if (!old.isJsonObject() || !over.isJsonObject()) return over.deepCopy();
+        JsonObject m = old.getAsJsonObject().deepCopy();
+        for (Map.Entry<String, JsonElement> f : over.getAsJsonObject().entrySet()) m.add(f.getKey(), f.getValue().deepCopy());
+        return m;
+    }
+
+    /** {@code over}'s sections merged over {@code base}'s: per key (spelling normalised), and per field within a key. */
     static JsonObject merge(JsonObject base, JsonObject over) {
         JsonObject out = base.deepCopy();
+        for (String section : List.of("materials", "items", "radiant")) {
+            if (out.has(section) && out.get(section).isJsonObject()) out.add(section, normSection(section, out.getAsJsonObject(section)));
+        }
         if (over == null) return out;
         for (String section : List.of("materials", "items", "radiant")) {
             if (!over.has(section) || !over.get(section).isJsonObject()) continue;
             JsonObject dst = out.has(section) && out.get(section).isJsonObject() ? out.getAsJsonObject(section) : new JsonObject();
-            for (Map.Entry<String, JsonElement> e : over.getAsJsonObject(section).entrySet()) {
+            for (Map.Entry<String, JsonElement> e : normSection(section, over.getAsJsonObject(section)).entrySet()) {
                 JsonElement old = dst.get(e.getKey());
-                if (old != null && old.isJsonObject() && e.getValue().isJsonObject()) {
-                    JsonObject m = old.getAsJsonObject().deepCopy();
-                    for (Map.Entry<String, JsonElement> f : e.getValue().getAsJsonObject().entrySet()) m.add(f.getKey(), f.getValue());
-                    dst.add(e.getKey(), m);
-                } else {
-                    dst.add(e.getKey(), e.getValue());
-                }
+                dst.add(e.getKey(), old != null ? mergeEntry(old, e.getValue()) : e.getValue());
             }
             out.add(section, dst);
         }

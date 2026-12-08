@@ -15,6 +15,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Input;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.food.FoodData;
@@ -129,11 +130,13 @@ public final class BodyEnvironment {
             s.ptype = a.precipType();
         } else {
             boolean nether = level.dimension() == Level.NETHER;
-            ta = nether ? TerrainDiffusionConfig.bodyNetherAirC() : TerrainDiffusionConfig.bodyEndAirC();
+            boolean end = level.dimension() == Level.END;
+            ta = nether ? TerrainDiffusionConfig.bodyNetherAirC() : end ? TerrainDiffusionConfig.bodyEndAirC()
+                    : TerrainDiffusionConfig.bodyOtherAirC();
             in.rh = nether ? 0.10 : 0.5;
             e = in.rh * Psychro.es(ta);
             in.tw = ta;
-            s.place = nether ? "the Nether" : level.dimension() == Level.END ? "the End" : level.dimension().identifier().toString();
+            s.place = nether ? "the Nether" : end ? "the End" : level.dimension().identifier().toString();
             s.sunAlt = -90;
             scene.cloud = 1;
         }
@@ -154,7 +157,11 @@ public final class BodyEnvironment {
         double rel = Math.sqrt(rx * rx + ry * ry + rz * rz);
         s.gust = 1 + 0.5 * gustiness * gustiness;
         in.v = Mth.clamp(rel * s.gust, 0.1, 40);
-        in.vWater = Math.min(3, Math.sqrt(vx * vx + vy * vy + vz * vz));
+        // water past the body: a current carries a floating body along with it, so only the body's own strokes
+        // (movement keys) move it through the water; drifting, the water barely moves past the skin
+        Input key = p.getLastClientInput();
+        boolean stroking = key.forward() || key.backward() || key.left() || key.right() || key.jump();
+        in.vWater = stroking ? Math.min(3, Math.max(0.3, Math.sqrt(vx * vx + vy * vy + vz * vz))) : 0.1;
 
         // clothing
         Clothing.Slot[] slots = Clothing.Slot.values();
@@ -199,7 +206,7 @@ public final class BodyEnvironment {
         s.svf = scene.svf;
         scene.beam = s.beam * s.sunFactor;
         s.heat = HeatSources.scan(level, x, eye - 0.8, z, ta, TerrainDiffusionConfig.bodyRadius());
-        scene.qSources = s.heat.flux();
+        scene.qAbsorbed = s.heat.absorbed();
         in.tmrt = Radiant.tmrt(scene);
 
         // precipitation on an exposed body
@@ -238,7 +245,8 @@ public final class BodyEnvironment {
             met = 1.6;
             s.activity = "gliding";
         } else if (p.isSwimming() || f > 0.5) {
-            boolean moving = hs > 0.5 || Math.abs(vy) > 0.5;
+            // from the player's keys, not its displacement: a river current carries a floating body along
+            boolean moving = stroking || p.isSwimming();
             met = moving ? 6.0 : 2.0;
             s.activity = moving ? "swimming" : "treading water";
         } else if (p.onClimbable() && vy > 0.5) {

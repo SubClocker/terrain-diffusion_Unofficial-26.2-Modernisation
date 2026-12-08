@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.body.core.BodyPhysics;
 import com.github.xandergos.terraindiffusionmc.body.core.BodyState;
 import com.github.xandergos.terraindiffusionmc.body.core.Clothing;
 import com.github.xandergos.terraindiffusionmc.body.core.FeltIndex;
+import com.github.xandergos.terraindiffusionmc.body.core.Radiant;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.DoubleArgumentType;
@@ -101,7 +102,7 @@ public final class BodyCommands {
             }
             if (!Double.isNaN(best) && best < 600) eta = String.format(Locale.ROOT, " · %s °C in ~%.0f min", fmt(at), best);
         }
-        out.add(String.format(Locale.ROOT, "Body: %.1f °C (%s) %s · skin %.1f °C%s", st.core, rt.band.label, arrow, d.tsk, eta));
+        out.add(String.format(Locale.ROOT, "Body: %.1f °C (%s) %s · skin %.1f °C%s", st.core, (rt.band != null ? rt.band : BodyState.rawBand(st.core)).label, arrow, d.tsk, eta));
 
         BodyInputsView in = new BodyInputsView(s);
         String air = s.indoor ? String.format(Locale.ROOT, "room %.1f °C, outside %.1f °C", s.in.ta, s.outdoorTa)
@@ -116,11 +117,12 @@ public final class BodyCommands {
         sun.append(String.format(Locale.ROOT, " · sky %.1f", s.svf));
         if (s.heat.top().isEmpty()) sun.append(" · no heat sources");
         else {
-            sun.append(" · heat:");
+            sun.append(" · heat absorbed:");
             for (HeatSources.Source h : s.heat.top()) {
-                sun.append(String.format(Locale.ROOT, " %s %.1f m %.0f W/m²", h.name(), h.distance(), h.flux()));
+                sun.append(String.format(Locale.ROOT, " %s %.1f m %.0f W/m²", h.name(), h.distance(), h.absorbed()));
             }
-            sun.append(String.format(Locale.ROOT, " (total %.0f)", s.heat.flux()));
+            sun.append(String.format(Locale.ROOT, " (total %.0f, counted %.0f)", s.heat.absorbed(),
+                    Radiant.sourcesCapped(s.heat.absorbed())));
         }
         out.add(sun.toString());
         StringBuilder clo = new StringBuilder(String.format(Locale.ROOT, "Clothing %.2f clo (base %.2f", s.in.clo,

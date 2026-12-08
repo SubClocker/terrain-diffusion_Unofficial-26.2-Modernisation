@@ -11,10 +11,28 @@ public final class Radiant {
     }
 
     public static final double SIGMA = 5.67e-8, EPS_P = 0.97, ALPHA_K = 0.70;
-    /** Share of a source's flux (on a surface facing it) a body takes: long-wave absorptivity × side projection. */
-    public static final double SRC_SHARE = 0.9 * 0.25;
-    /** Most source flux counted, W/m². */
-    public static final double SRC_CAP = 20000;
+    /** Long-wave absorptivity of skin and clothing for a source. */
+    public static final double SRC_ABS = 0.9;
+    /**
+     * Projected-area factors of a standing person (VDI 3787): seen from the side 0.22, from straight above or
+     * below 0.06 (a floor of lava, a fire overhead).
+     */
+    public static final double FP_SIDE = 0.22, FP_VERT = 0.06;
+    /**
+     * Source heat absorbed by the body saturates toward this, W/m² of body ({@code C·tanh(q/C)}): a game limit,
+     * so the shore of a lava sea is heat stress over minutes rather than the lethal flux a real one gives.
+     */
+    public static final double SRC_CAP = 400;
+
+    /**
+     * Share of a source's flux (on a surface facing it) that a standing body takes: long-wave absorptivity × the
+     * body's projected area seen from the source's direction, {@code vert = |dy|/d} (0: level with the body, 1:
+     * straight below or above).
+     */
+    public static double share(double vert) {
+        double v = BodyPhysics.clamp01(Math.abs(vert));
+        return SRC_ABS * (FP_SIDE * (1 - v) + FP_VERT * v);
+    }
 
     /** The sky and ground around a body. */
     public static final class Scene {
@@ -27,8 +45,11 @@ public final class Radiant {
         public boolean snow;
         /** Short-wave absorptivity of the body and clothing. */
         public double alphaK = ALPHA_K;
-        /** Flux from heat sources on a surface facing them, W/m². */
-        public double qSources;
+        /**
+         * Heat from sources absorbed by the body, W/m² of body: each source's {@link #sourceFlux} times
+         * {@link #share} for its direction, summed.
+         */
+        public double qAbsorbed;
     }
 
     /** Projected-area factor of a standing person for the sun at {@code betaDeg}. */
@@ -54,9 +75,14 @@ public final class Radiant {
         double tg = s.ta + 0.015 * isun * sinB - (night ? 2.0 * (1 - n) * svf : 0);
         if (s.snow) tg = Math.min(tg, 0);
         double lup = 0.95 * SIGMA * Math.pow(tg + 273.15, 4) + 0.05 * ldn;
-        double q = Math.min(SRC_CAP, Math.max(0, s.qSources));
-        double sstr = sk + EPS_P * (0.5 * ldn + 0.5 * lup) + SRC_SHARE * q;
+        double q = sourcesCapped(s.qAbsorbed);
+        double sstr = sk + EPS_P * (0.5 * ldn + 0.5 * lup) + q;
         return Math.pow(Math.max(1, sstr) / (EPS_P * SIGMA), 0.25) - 273.15;
+    }
+
+    /** Absorbed source heat after the soft limit {@link #SRC_CAP}, W/m² of body. */
+    public static double sourcesCapped(double q) {
+        return SRC_CAP * Math.tanh(Math.max(0, q) / SRC_CAP);
     }
 
     /**
