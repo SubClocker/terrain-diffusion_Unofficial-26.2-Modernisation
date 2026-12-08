@@ -351,7 +351,7 @@ public final class BiomeClassifier {
         // tree line
         float j = x.jitter();
         // krummholz (or, in oceanic ranges, mountain birch) belt straddling the mountain tree line
-        if (x.montane() && x.tMax >= 9.3f + 0.3f * j && x.tMax < 11.0f + 0.3f * j
+        if (x.montane() && x.tMax >= 9.3f + 0.3f * j && x.tMax < 10.6f + 0.3f * j
                 && x.dry >= 0.8f && x.slope < 0.75f)
             return x.oceanic() ? MOUNTAIN_BIRCH_WOODLAND : KRUMMHOLZ_TREELINE;
         if (x.tMax < TREELINE_TMAX) return treeless(x);
@@ -721,7 +721,7 @@ public final class BiomeClassifier {
             if (x.t >= 12f && d >= 0.35f + 0.03f * j && d < 0.62f + 0.03f * j) return CHENOPOD_SHRUBLAND;
             return null;
         }
-        if (d < 0.40f + 0.03f * j || d >= 0.58f + 0.03f * j) return null;
+        if (d < 0.42f + 0.03f * j || d >= 0.57f + 0.03f * j) return null;
         boolean cold = x.tMin < 2f || x.t < 15f + j;
         if (!cold) return SEMI_DESERT_GRASSLAND;
         if (x.t >= -2f && x.elev < 3000f) return DESERT_STEPPE;
@@ -789,7 +789,7 @@ public final class BiomeClassifier {
         // thornveld: warm-temperate, frost-prone acacia grassland on the moist side of the warm steppe
         boolean mallee = x.realm == Realm.AUSTRALASIAN && x.t < 20f;
         if (!mallee && x.t >= 15.5f + 0.5f * j && x.t < 22f && x.tMin >= -1f && x.tMin < 14f
-                && x.dry >= 0.85f + 0.03f * j) return THORNVELD;
+                && x.dry >= 0.91f + 0.03f * j) return THORNVELD;
         if (x.t >= 16f) return mallee ? MALLEE : WARM_STEPPE;
         // forest-steppe on the moist edge of the steppe where the climate is not strongly continental
         if (x.t >= 3f && x.t < 15f && !x.montane() && x.tStd <= 7f + 0.5f * j && x.dry >= 0.92f + 0.03f * j)
@@ -824,8 +824,8 @@ public final class BiomeClassifier {
         if (eucalypt(x) && x.dry >= 1.3f) return EUCALYPT_FOREST;
         float edge = 1.48f + 0.08f * x.patch;   // wet side of the prairie, where trees come back
         // espinal: low thorn woodland where temperate forest meets savanna in mild, not continental climates
-        if (x.realm != Realm.AUSTRALASIAN && x.t >= 14f + 0.6f * j && x.t < 16.5f + 0.6f * j
-                && x.tMin >= -1f && x.tMin <= 8f && x.tStd <= 7f + 0.5f * j
+        if (x.realm != Realm.AUSTRALASIAN && x.t >= 13.5f + 0.6f * j && x.t < 17.5f + 0.6f * j
+                && x.tMin >= -1f && x.tMin <= 9f && x.tStd <= 7f + 0.5f * j
                 && x.dry >= 1.10f && (x.t < 15.5f || x.dry > 1.15f + 0.04f * j)) return ESPINAL;
         if (x.t >= 15f) {
             if (x.t < 22f && x.tMin >= -1f && x.tMin < 14f && x.dry < 1.20f + 0.03f * j) return THORNVELD;
@@ -876,7 +876,7 @@ public final class BiomeClassifier {
             // monsoon (dry deciduous) forest needs a real dry season
             if (x.pCv > 70f || (x.dry < 2.3f && x.pCv > 45f)) return MONSOON_FOREST;
             // semi-evergreen forest between the monsoon forests and the everwet rainforest
-            if (x.t >= 22f && x.dry >= 2.15f && x.dry < 2.75f + 0.08f * j && x.pCv >= 35f + 3f * j)
+            if (x.t >= 22f && x.dry >= 2.05f && x.dry < 2.75f + 0.08f * j && x.pCv >= 35f + 3f * j)
                 return SEMI_EVERGREEN_FOREST;
             // moderately wet, evenly rainy tropical margins: subtropical moist forest, not rainforest
             if (x.dry < 2.3f) return x.t < 23f ? SUBTROPICAL_EVERGREEN_FOREST : MONSOON_FOREST;
