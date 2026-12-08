@@ -12,14 +12,18 @@ import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
  *   Planton 1989), the convective mixed layer as a slab (Lilly 1968; Tennekes 1973; CLASS, Vilà-Guerau de Arellano et
  *   al. 2015): depth h, θ_m, q_m, entrainment against the jump at h; the residual layer left by the evening collapse
  *   (h_res, θ_res, q_res); the stable night layer (depth h_s, heat deficit Q, humidity q_s); dew, fog water by
- *   saturation adjustment; the soil's daily and seasonal heat stores.</li>
+ *   saturation adjustment; the soil's daily and seasonal heat stores, with the latent heat of the soil water's freezing
+ *   (zero curtain) and conduction from the deep soil.</li>
  *   <li><b>Closure</b>: Louis (1979) bulk transfer with stability, entrainment ratio β = 0.2 plus the shear term,
  *   Zilitinkevich (1972) equilibrium night-layer depth with the constant f of D2, Prata (1996) clear-sky emissivity,
+ *   with the emission-weighted departure of the lowest 1.5 km from the standard lapse rate (inversions radiate down),
+ *   the Jarvis/Noilhan-Planton stomatal temperature factor (dormant cold vegetation),
  *   two-stream cloud transmission T = 1/(1 + 0.75(1−g)τ), cloud and fog emissivity (Stephens 1978), Lacis &amp; Hansen
  *   (1974) water-vapour absorption, the topographic amplification factor of valley cooling (Whiteman 1990), the
  *   evaporation of falling rain into the layer, the advective replacement of the column's moisture by the air mass
  *   (booked as an advection term: S1 has no horizontal transport, S3 replaces it), the residual layer's radiative
- *   cooling, Kunkel (1984) visibility.</li>
+ *   cooling and its return to the air mass by advection above the surface layer and subsidence, Kunkel (1984)
+ *   visibility.</li>
  *   <li><b>Diagnosed</b>: T2/q2 (Monin-Obukhov surface layer), the cloud base (exact LCL of the mixed or residual layer,
  *   Romps 2017), fog fraction and top.</li>
  * </ul>
@@ -37,12 +41,35 @@ public final class ColumnPhysics {
     /** Length of the model day (s): the period of the force-restore wave. */
     public static final double DAY_S = 86400.0;
     /**
-     * The soil's daily layer exchanges heat with the deep soil (at the climatological ground temperature, the annual
-     * wave) on this time (s): daily damping depth ~0.12 m (C ≈ 2.3e5 J/m²/K) over a conductance λ/Δz ≈ 1 W/m²/K.
+     * The soil's daily layer (daily damping depth {@value #SOIL_D1_M} m) exchanges heat by conduction with the soil at
+     * {@value #SOIL_DEEP_M} m, which follows the climatological ground temperature (the forcing's tDeepClimC; a
+     * 3-week spell reaches it damped to ~5 %, so it is a fixed reservoir on synoptic times): see {@link #deepRelaxS}.
      */
-    public static final double DEEP_RELAX_S = 3 * DAY_S;
-    /** Radiative cooling of the residual layer (K/s, ~1.5 K per day, clear-sky free-tropospheric value). */
+    public static final double SOIL_D1_M = 0.12, SOIL_DEEP_M = 0.5;
+    /**
+     * Clear-sky radiative cooling of the mixed and residual layers (K/s, ~1.5 K per day). The residual layer is brought
+     * back to its air mass by the large-scale flow on the time of {@link #residualRelaxS}: horizontal advection by
+     * the wind above the surface layer and the flushing by subsidence. (Before: 2×τ_adv of the 10 m wind, ~3.5 days
+     * in calm weather, which left every calm residual layer ~5 K below its air mass.)
+     */
     public static final double RES_COOLING = 1.5 / DAY_S;
+    /**
+     * Length scale (m) of the air mass's horizontal anomalies that advection replaces (closure, also behind the moisture
+     * and cold-pool replacement time τ_adv = L/U).
+     */
+    public static final double L_ADV = 3.0e5;
+    /**
+     * Ratio of the wind above the surface layer (≈ geostrophic) to the 10 m wind over land: the 10 m wind is about half
+     * of it by day and less at night (surface drag and the nocturnal decoupling; e.g. Stull 1988, ch. 6 and 12).
+     */
+    public static final double U_ABOVE_RATIO = 2.0;
+    /**
+     * Height scale (m) of the emission weighting of the clear-sky downwelling longwave: the bulk of it comes from the
+     * lowest few hundred metres (water-vapour emission; e.g. Ohmura 2001). Closure.
+     */
+    public static final double LW_EMIT_Z = 300.0;
+    /** Latent heat of fusion (J/kg), the soil's volumetric water content at field capacity (m³/m³). */
+    public static final double LF = 3.34e5, THETA_FC = 0.30;
     /** Smallest wind of the bulk formulae (m/s): sub-grid meandering motions keep some exchange in calm nights. */
     public static final double U_MIN = 0.7;
     /** Fog: visibility (m) at and below which the fraction is 1; above {@link #VIS_CLEAR} it is 0. */
@@ -100,6 +127,8 @@ public final class ColumnPhysics {
         public final double[] hS, qDef, qS;
         // climate closure of the free troposphere: offset (K) and the 1-day running mean of T2 it tracks
         public final double[] ftOff, t2Ema;
+        // frozen fraction (0..1) of the water in the soil's daily layer (latent store of the zero curtain)
+        public final double[] frz;
         // diagnostics of the last step
         public final double[] t2, q2, sens, lat, gflux, rnet, swDown, lwDown, ustar, fog, fogTop, lcl, invDTheta,
                 surfInv, lwp, resid;
@@ -108,7 +137,7 @@ public final class ColumnPhysics {
             this.n = n;
             ts = new double[n]; td = new double[n]; h = new double[n]; thm = new double[n]; qm = new double[n];
             hRes = new double[n]; thRes = new double[n]; qRes = new double[n]; hS = new double[n]; qDef = new double[n];
-            qS = new double[n]; ftOff = new double[n]; t2Ema = new double[n]; t2 = new double[n]; q2 = new double[n]; sens = new double[n]; lat = new double[n];
+            qS = new double[n]; ftOff = new double[n]; frz = new double[n]; t2Ema = new double[n]; t2 = new double[n]; q2 = new double[n]; sens = new double[n]; lat = new double[n];
             gflux = new double[n]; rnet = new double[n]; swDown = new double[n]; lwDown = new double[n]; ustar = new double[n];
             fog = new double[n]; fogTop = new double[n]; lcl = new double[n]; invDTheta = new double[n]; surfInv = new double[n];
             lwp = new double[n]; resid = new double[n];
@@ -140,6 +169,7 @@ public final class ColumnPhysics {
         s.q2[k] = q;
         s.ftOff[k] = 0.0;
         s.t2Ema[k] = f.tRefC;
+        s.frz[k] = !f.sea && s.td[k] < 0 ? 1 : 0;
     }
 
     // ------------------------------------------------------------------
@@ -215,9 +245,10 @@ public final class ColumnPhysics {
         double sw = shortwaveDown(f, s.q2[k], s.lwp[k]);
         double alb = albedo(f);
         double baseLowM = Math.max(50, s.lcl[k] > 0 ? s.lcl[k] : 1000);
-        // clear-sky emission comes from the lowest few hundred metres: at night the stable layer's mean temperature
-        // (top − ΔT/3 for the quadratic profile) half-weighted with the 2 m air, or the inversion feeds back on itself
-        double tEm = day ? tA : 0.5 * (tA + (stableTheta(s, k, f, thG, Math.max(10, s.hS[k])) - s.qDef[k] / Math.max(10, s.hS[k])) * pi - Thermo.T0);
+        // clear-sky emission comes from the lowest few hundred metres, not from the screen level alone: Prata's formula is
+        // fitted to screen-level T over ordinary lapse rates, so the profile's departure from the standard lapse rate,
+        // weighted by where the emission comes from, is added (an inversion's warm air radiates down to the ground)
+        double tEm = tA + emissionAnomaly(s, k, f, thG, pi, tA, day);
         double lwd = longwaveDown(tEm, Math.min(qA, Thermo.qsat(tA, pg)), pg, f.low, f.mid, f.high, baseLowM,
                 s.lwp[k]);
         double eps = f.sea ? 0.98 : 0.97;
@@ -249,7 +280,10 @@ public final class ColumnPhysics {
         else {
             double swNow = shortwaveDown(f, s.q2[k], s.lwp[k]);
             double ff = 0.0055 * swNow, f1 = (ff + 60.0 / 5000.0) / (1 + ff);
-            rs = Math.min(5000.0, 60.0 / (2.0 * f1 * Math.max(0.02, f.soilBeta)));
+            // F4: air-temperature stress (Jarvis 1976 in Noilhan & Planton 1989), 1 − 0.0016 (298 − T_a)²: stomata close
+            // in the cold (dormant winter vegetation transpires nothing below ~0 °C), barely matters above ~15 °C
+            double f4 = Math.max(0.012, 1 - 0.0016 * Math.pow(Math.min(0, tA + Thermo.T0 - 298.0), 2));
+            rs = Math.min(5000.0, 60.0 / (2.0 * f1 * f4 * Math.max(0.02, f.soilBeta)));
         }
         double bVeg = ra / (ra + rs);
         // bare soil: surface humidity h_u = ½(1 − cos(π w/w_fc)) (Noilhan & Planton 1989), so dry ground barely evaporates
@@ -304,7 +338,7 @@ public final class ColumnPhysics {
             gUsed = rn - hF - leF;                                          // (with melt: the melt takes the rest)
             // what is left of the soil equation after the iteration, in W/m² (the closure test reads it)
             s.resid[k] = melt ? 0 : ((tsN - ts0) / dt + om * (tsN - s.td[k])) / ct - gUsed;
-            s.td[k] += dt * ((s.ts[k] - s.td[k]) / DAY_S + (f.tDeepClimC - s.td[k]) / DEEP_RELAX_S);
+            soilLayer(s, k, f, dt * ((s.ts[k] - s.td[k]) / DAY_S + (f.tDeepClimC - s.td[k]) / deepRelaxS(f)));
         }
         if (f.sea) s.resid[k] = 0;
         s.sens[k] = hF; s.lat[k] = leF; s.gflux[k] = gUsed; s.rnet[k] = rn; s.swDown[k] = sw; s.lwDown[k] = lwd;
@@ -319,7 +353,7 @@ public final class ColumnPhysics {
         // rain falling through the layer evaporates into it (closure until S4): moistens and cools toward saturation
         double rainK = f.rainMmH > 0.05 ? Math.min(1.0, f.rainMmH / 2.0) / 3600.0 : 0;
         // advective replacement of the column's moisture by the air mass (booked; S3's transport replaces it)
-        double tauAdv = Math.max(4 * 3600.0, Math.min(48 * 3600.0, 3.0e5 / Math.max(2.0, f.wind10)));
+        double tauAdv = Math.max(4 * 3600.0, Math.min(48 * 3600.0, L_ADV / Math.max(2.0, f.wind10)));
 
         if (day) {
             // --- convective mixed layer (CLASS)
@@ -372,8 +406,9 @@ public final class ColumnPhysics {
             // residual layer: radiative cooling and advective replacement toward the free troposphere at its height
             if (s.hRes[k] > 0) {
                 double ft = thetaFt(f, thG, 0.5 * s.hRes[k]);
-                s.thRes[k] += dt * (-RES_COOLING + (ft - s.thRes[k]) / (2 * tauAdv));
-                s.qRes[k] += dt * (qAir - s.qRes[k]) / (2 * tauAdv);
+                double tauRes = residualRelaxS(f);
+                s.thRes[k] += dt * (-RES_COOLING + (ft - s.thRes[k]) / tauRes);
+                s.qRes[k] += dt * (qAir - s.qRes[k]) / tauRes;
             }
             if (wthv > 0.003 && rn > 0) dawn(s, k, f, thG, pi);             // morning: a convective layer starts
         }
@@ -400,9 +435,17 @@ public final class ColumnPhysics {
 
     /** Evening: the mixed layer becomes the residual layer and a stable layer starts at the ground. */
     private static void collapse(State s, int k) {
-        s.hRes[k] = Math.max(s.hRes[k], s.h[k]);
-        s.thRes[k] = s.thm[k];
-        s.qRes[k] = s.qm[k];
+        // a mixed layer shallower than the old residual layer replaces only its lower part: the slab keeps the
+        // depth-weighted mean (overwriting all of it with a 150 m winter mixed layer's θ cooled the whole kilometre)
+        double h = s.h[k], hr = s.hRes[k];
+        if (hr > h) {
+            s.thRes[k] = (h * s.thm[k] + (hr - h) * s.thRes[k]) / hr;
+            s.qRes[k] = (h * s.qm[k] + (hr - h) * s.qRes[k]) / hr;
+        } else {
+            s.hRes[k] = h;
+            s.thRes[k] = s.thm[k];
+            s.qRes[k] = s.qm[k];
+        }
         s.qS[k] = s.qm[k];
         s.hS[k] = 15;
         s.qDef[k] = 0;
@@ -422,6 +465,69 @@ public final class ColumnPhysics {
         double top = s.hRes[k] > 0 && hs <= s.hRes[k] ? s.thRes[k] : thetaFt(f, thG, hs);
         double dT = 3 * s.qDef[k] / hs;
         return z >= hs ? top : top - dT * (1 - z / hs) * (1 - z / hs);
+    }
+
+    /**
+     * Temperature anomaly (K) to add to the near-surface air T for the clear-sky emission: the emission-weighted
+     * (kernel exp(−z/{@link #LW_EMIT_Z})) mean over the lowest 1.5 km of T(z) − (T_air − Γ_std z), Γ_std = 6.5 K/km.
+     * Zero for a standard-atmosphere profile (what Prata 1996 was fitted on); positive under an inversion, slightly
+     * negative over a dry-adiabatic mixed layer.
+     */
+    static double emissionAnomaly(State s, int k, Forcing f, double thG, double pi, double tAir, boolean day) {
+        double sum = 0;
+        for (int i = 0; i < EMIT_W.length; i++) {
+            double z = 25 + 50 * i;
+            double th = day ? (z < s.h[k] ? s.thm[k] : thetaAbove(s, k, f, thG, z)) : stableTheta(s, k, f, thG, z);
+            double tz = th * pi - Thermo.G / Thermo.CP * z - Thermo.T0;     // T(z) ≈ θπ_g − (g/c_p) z
+            sum += EMIT_W[i] * (tz - tAir + 0.0065 * z);
+        }
+        return sum;
+    }
+
+    /** Normalised emission weights of {@link #emissionAnomaly} at z = 25, 75, ..., 1475 m. */
+    private static final double[] EMIT_W = new double[30];
+    static {
+        double ws = 0;
+        for (int i = 0; i < EMIT_W.length; i++) { EMIT_W[i] = Math.exp(-(25 + 50 * i) / LW_EMIT_Z); ws += EMIT_W[i]; }
+        for (int i = 0; i < EMIT_W.length; i++) EMIT_W[i] /= ws;
+    }
+
+    /**
+     * Advances the daily-mean soil layer by dTd (K) with the latent heat of its water's freezing and thawing (the zero
+     * curtain, e.g. Outcalt et al. 1990): in enthalpy form E = T_d + K_f (1 − frozen fraction), with the freezing
+     * capacity K_f = L_f θ ρ_w / (ρc)_soil in kelvin, the same for any layer depth (θ = θ_fc·soilBeta; (ρc)_soil =
+     * 1.4e6 + 4.2e6 θ J/m³/K, de Vries 1963). For a moist loam K_f ≈ 30 K: the layer holds 0 °C until that much
+     * cooling has frozen it.
+     */
+    static void soilLayer(State s, int k, Forcing f, double dTd) {
+        double th = THETA_FC * clamp01(f.soilBeta), kf = LF * th * 1000.0 / (1.4e6 + 4.2e6 * th);
+        if (kf < 1e-3) { s.td[k] += dTd; s.frz[k] = s.td[k] < 0 ? 1 : 0; return; }
+        double e = s.td[k] + kf * (1 - s.frz[k]) + dTd;
+        if (e >= kf) { s.td[k] = e - kf; s.frz[k] = 0; }
+        else if (e >= 0) { s.td[k] = 0; s.frz[k] = 1 - e / kf; }
+        else { s.td[k] = e; s.frz[k] = 1; }
+    }
+
+    /**
+     * Time (s) on which the daily soil layer relaxes to the deep soil: its heat capacity (ρc)_soil·d₁ over the
+     * conductance λ/(z_deep − d₁/2), with λ = 0.3 + 1.2·soilBeta W/m/K (dry sand ~0.3, moist loam ~1.5; Farouki 1981,
+     * de Vries 1963): ~1.3 days for a moist loam, ~2.4 days for dry sand. (Before: 3 days for every soil, a
+     * conductance of ~0.5 W/m²/K, so the daily layer of a moist soil fell ~10 K below the deep soil in a clear winter
+     * spell.)
+     */
+    static double deepRelaxS(Forcing f) {
+        double th = THETA_FC * clamp01(f.soilBeta);
+        double lam = 0.3 + 1.2 * clamp01(f.soilBeta), c = (1.4e6 + 4.2e6 * th) * SOIL_D1_M;
+        return c * (SOIL_DEEP_M - 0.5 * SOIL_D1_M) / lam;
+    }
+
+    /**
+     * Time (s) on which the large-scale flow brings the residual layer back to its air mass: advection by the wind
+     * above the surface layer (U_above = {@link #U_ABOVE_RATIO}·U10, at least 4 m/s) over {@link #L_ADV}, in parallel
+     * with the subsidence that replaces a layer of any depth in 1/D (w = −D z). 18 h in calm weather, ~6 h at 7 m/s.
+     */
+    static double residualRelaxS(Forcing f) {
+        return 1.0 / (U_ABOVE_RATIO * Math.max(2.0, f.wind10) / L_ADV + Math.max(0, f.divergence));
     }
 
     /** Topographic amplification of night cooling (Whiteman 1990): valleys collect drained cold air, ridges lose it. */
