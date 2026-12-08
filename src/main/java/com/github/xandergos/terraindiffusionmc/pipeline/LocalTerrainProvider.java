@@ -203,6 +203,15 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * The conditioning climate of coarse rows ci0..ci1 and columns cj0..cj1
+     * ({@link WorldPipeline#conditioningClimate}); null before the pipeline exists. No model runs: any thread.
+     */
+    public static float[][] conditioningClimate(int ci0, int cj0, int ci1, int cj1) {
+        LocalTerrainProvider p = INSTANCE;
+        return p == null ? null : p.pipeline.conditioningClimate(ci0, cj0, ci1, cj1);
+    }
+
+    /**
      * Change the world seed used by the pipeline and clear all caches.
      * Note: this also affects terrain generation for new Minecraft chunks.
      */

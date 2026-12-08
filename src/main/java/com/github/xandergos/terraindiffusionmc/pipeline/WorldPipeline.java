@@ -525,6 +525,31 @@ public final class WorldPipeline implements AutoCloseable {
     }
 
     /**
+     * The large-scale climate the coarse model is conditioned on (the world's synthetic hint map), for coarse rows
+     * {@code ci0..ci1} (z) and columns {@code cj0..cj1} (x): {@code [elevation m, temperature degC as conditioned,
+     * BIO4 x100, precipitation mm, BIO15 %]}, each row-major. Pure, deterministic per seed and cheap (no model): safe
+     * from any thread. The climate sun's effective latitude ({@code SunField}) is built from it.
+     */
+    public float[][] conditioningClimate(int ci0, int cj0, int ci1, int cj1) {
+        Conditioning cond = conditioning;
+        int h = ci1 - ci0, w = cj1 - cj0;
+        float[][][] syn = cond.map().sample(cj0, ci0, cj1, ci1);   // (x, y) = (column, row), as coarseTile
+        float[][] out = new float[5][h * w];
+        for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++) {
+                int k = r * w + c;
+                float e = syn[0][r][c];
+                out[0][k] = Math.signum(e) * e * e;
+                float t = syn[1][r][c];
+                out[1][k] = t <= 20f ? (t - 20f) * 1.25f + 20f : t;
+                out[2][k] = syn[2][r][c];
+                out[3][k] = syn[3][r][c];
+                out[4][k] = syn[4][r][c];
+            }
+        return out;
+    }
+
+    /**
      * Returns a coarse tensor slice with shape [7, ci1-ci0, cj1-cj0].
      * Coordinates are in coarse index units (1 unit = 256 native pixels).
      * Channel 6 is the blend weight; channels 0–5 are weighted sums.

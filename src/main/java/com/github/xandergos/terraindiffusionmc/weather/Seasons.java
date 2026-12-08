@@ -128,7 +128,7 @@ public final class Seasons {
      * seasonal amplitude ({@link #climateAmplitude}).
      */
     public static float phiEff(float t0, float a) {
-        float pt = 62f - 1.9f * t0, pa = (float) (66.0 * (1.0 - Math.exp(-a / 9.0)));
+        float pt = 62f - 1.9f * t0, pa = (float) (66.0 * (1.0 - StrictMath.exp(-a / 9.0)));
         return Math.max(0f, Math.min(70f, 0.5f * pt + 0.5f * pa));
     }
 

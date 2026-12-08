@@ -205,7 +205,7 @@ public final class LegacyRegionalView implements RegionalView {
         out.amplitudeK = Math.min(30f, ac * Seasons.scale());
         out.coldestDoy = Seasons.coldestDoy(ac);
         out.maritime = sea ? 1f : 0.5f;
-        out.phiEffDeg = WeatherRuntime.climate().cell(xM, zM).phiEffDeg();
+        out.phiEffDeg = (float) com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(xM, zM);
         out.pAnnualMm = p;
         out.rhClim = (float) Math.max(0.3, Math.min(0.8, 0.30 + 0.5 * p / (p + 600)));
         out.frontDistKm = Float.NaN;

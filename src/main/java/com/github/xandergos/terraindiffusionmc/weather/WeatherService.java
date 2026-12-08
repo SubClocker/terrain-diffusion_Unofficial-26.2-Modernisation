@@ -487,7 +487,7 @@ public final class WeatherService {
     /** The sun's azimuth (degrees clockwise from north) over block (x, z) now. */
     public static float sunAzimuthDeg(Level level, double x, double z) {
         double mpb = metresPerBlock();
-        return (float) SunModel.at(level.getOverworldClockTime(), effectiveLatitude(x * mpb, z * mpb), 0).azimuthDeg();
+        return (float) SunModel.forWorld(level.getOverworldClockTime(), effectiveLatitude(x * mpb, z * mpb), 0).azimuthDeg();
     }
 
     /** Snow falls and water freezes at and below this air temperature (degC) in the mod's biomes. */
@@ -720,7 +720,7 @@ public final class WeatherService {
         List<ConvCell> cells = regionalAt(level, xM, zM, legacy, clock, r);
         MicroSample m = new MicroSample();
         WeatherRuntime.micro().sample(xM, zM, m);
-        SunState sun = SunModel.at(clock, WeatherRuntime.climate().cell(xM, zM).phiEffDeg(), Math.max(0, hAsl));
+        SunState sun = SunModel.forWorld(clock, effectiveLatitude(xM, zM), Math.max(0, hAsl));
         if (ringScan) {
             LocalWind.NaturalHeights heights = new LocalWind.NaturalHeights(level);
             float g = heights.groundY((int) Math.floor(x), (int) Math.floor(z));
@@ -955,7 +955,7 @@ public final class WeatherService {
         WeatherRuntime.regional().sample(xM, zM, r);
         MicroSample m = new MicroSample();
         WeatherRuntime.micro().sample(xM, zM, m);
-        SunState sun = SunModel.at(clock, WeatherRuntime.climate().cell(xM, zM).phiEffDeg(), Math.max(0, hAsl));
+        SunState sun = SunModel.forWorld(clock, effectiveLatitude(xM, zM), Math.max(0, hAsl));
         AirOut o = new AirOut();
         AirModel.diagnose(r, m, new PointTerrain(), sun, List.of(), xM, zM, hAsl, mpb, seaY, o);
         o.yearPhase = (float) Season.yearPhase(clock);
@@ -1087,7 +1087,7 @@ public final class WeatherService {
         o.precipType = legacyPrecipType(level, x, y, z, s.rain(), o.tempC, o.humidity, pHpa);
         long clock = level.getOverworldClockTime();
         double xM = x * mpb, zM = z * mpb;
-        SunState sun = SunModel.at(clock, effectiveLatitude(xM, zM), eyeAltitude);
+        SunState sun = SunModel.forWorld(clock, effectiveLatitude(xM, zM), eyeAltitude);
         double[] irradiance = new double[2];
         SunModel.irradiance(sun, s.cloud(), s.mid(), s.high(), false, irradiance);
         o.sunAltitudeDeg = (float) sun.altitudeDeg();
@@ -1119,11 +1119,9 @@ public final class WeatherService {
         return AirDetail.of(o);
     }
 
-    /** Effective latitude (degrees) at world metres for the sun ({@link Seasons#phiEff}): the world has no latitude. */
+    /** Effective latitude (degrees) at world metres for the sun: the climate sun's smoothed field ({@code SunField}). */
     private static float effectiveLatitude(double xM, double zM) {
-        float t = CLIMATE.temperature(xM, zM), e = CLIMATE.elevation(xM, zM);
-        float a = climateAmplitude(xM, zM);
-        return Seasons.phiEff(Seasons.t0(Float.isNaN(t) ? 10f : t, e), a);
+        return (float) com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(xM, zM);
     }
 
     /** local()'s climate temperature (degC) at an altitude (m) over block (x, z): the same lines, in the same order. */
