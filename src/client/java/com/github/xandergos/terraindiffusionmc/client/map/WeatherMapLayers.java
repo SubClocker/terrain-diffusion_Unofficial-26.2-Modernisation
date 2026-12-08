@@ -513,7 +513,10 @@ public final class WeatherMapLayers {
     static String skyWords(Sample s) {
         float total = s.totalCloud();
         if (total < 0.08f) return "Clear";
-        if (s.cloud() < 0.15f && s.mid() < 0.15f) return s.high() < 0.5f ? "Thin high cloud" : "High cloud veil";
+        // "high cloud" only where it is there and the low and middle cloud are not the larger share
+        if (s.cloud() < 0.15f && s.mid() < 0.15f && s.high() >= 0.08f && s.high() >= Math.max(s.cloud(), s.mid())) {
+            return s.high() < 0.5f ? "Thin high cloud" : "High cloud veil";
+        }
         String cover = total < 0.5f ? "Partly cloudy" : (total < 0.8f ? "Cloudy" : "Overcast");
         if (s.cloud() < 0.15f && s.mid() >= 0.15f) return cover + " (mid-level)";
         return cover;
