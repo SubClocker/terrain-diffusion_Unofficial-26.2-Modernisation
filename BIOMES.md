@@ -1,7 +1,7 @@
 # Terrain Diffusion biomes
 
 Terrain Diffusion worlds use none of Minecraft's vanilla biomes. Every
-overworld column gets one of **162 biomes** from this mod:
+overworld column gets one of **184 biomes** from this mod:
 - the **60 biomes** of the 11 requested groups
 - **21 transitional biomes**: seas, coasts, timberline belts and vegetation belts between zones, so neighbouring zones blend instead of meeting at a hard edge
 - **81 regional variants**, one for each of those biomes (see [Regional variants](#regional-variants))
@@ -36,6 +36,9 @@ The generator:
 | Polar & Ice | Ice Sheet, Ice Shelf, Pack Ice, Nunataks |
 | Azonal & Geological | Geothermal Fields, Basalt / Ash Plains, Lava Tubes, Riparian Forest, Alluvial Fan, Badlands, Slot Canyons, Karst (Stone Forests), Salt Flats (Playa), Inselbergs |
 | Transitional (added) | Coral Reef, Tropical / Temperate / Cold / Polar Sea, Sandy Beach, Shingle Beach, Sea Cliffs, Alpine Scree, Alpine Glacier, Subalpine Forest, Hemiboreal Mixed Forest, Montane Conifer Forest, Mediterranean Woodland (Maquis), Pinyon-Juniper Woodland, Mixed-Grass Prairie, Salt Marsh, Oak Savanna, Aspen Parkland, Lichen Woodland (Open Taiga), Eucalypt Forest |
+| Transitional (between zones, ids 163-173) | Semi-Desert Grassland, Krummholz Treeline, Mountain Birch Woodland, Thornveld, Forest-Steppe, Mountain Forest-Steppe (Larch), Chenopod Shrubland (Saltbush, Australasian realm), Forest-Savanna Mosaic, Espinal (Thorn Woodland), Semi-Evergreen Tropical Forest, Desert Steppe |
+
+The transitional biomes sit in bands that straddle an existing climate threshold (tree line, desert/steppe ratio, the 15 °C line, the savanna/forest border), with a shared jitter so the band wanders. Forest-steppe, mountain forest-steppe and the forest-savanna mosaic are mosaics: groves in ravines, along water and on shaded ground, steppe or tall grass elsewhere.
 
 ## Regional variants
 
@@ -150,6 +153,17 @@ parent's record and overrides single fields or single ground layers.
 |  | Aspen Parkland | **Quaking Aspen Grove** | moister parkland |
 |  | Lichen Woodland (Open Taiga) | **Black Spruce Muskeg** | flat hollows |
 |  | Eucalypt Forest | **Grassy Gum Woodland** | drier eucalypt country |
+| Transitional (ids 174-184) | Semi-Desert Grassland | **Mesquite Coppice Dunes** | sandy basin margins |
+|  | Krummholz Treeline | **Dwarf Mountain Pine Thicket** | steep limestone and granite |
+|  | Mountain Birch Woodland | **Moth-Killed Birch Woodland** | continental side, valley inversions |
+|  | Thornveld | **Black-Clay Turf Thornveld** | flat volcanic and clay plains |
+|  | Forest-Steppe | **Steppe Pine Bor** | sandy river terraces |
+|  | Mountain Forest-Steppe (Larch) | **Larch Burn (Birch Regrowth)** | disturbance patches |
+|  | Chenopod Shrubland | **Gibber Plain** | flat stony tablelands |
+|  | Forest-Savanna Mosaic | **Bowal Ironstone Grassland** | flat interfluve tops |
+|  | Espinal | **Yatay Palm Grove** | sandy soils |
+|  | Semi-Evergreen Tropical Forest | **Dry Dipterocarp Woodland** | ridges on laterite |
+|  | Desert Steppe | **Saxaul Woodland** | sandy depressions |
 
 New trees for the variants:
 - Joshua tree, bristlecone pine

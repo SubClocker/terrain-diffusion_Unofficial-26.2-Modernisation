@@ -551,7 +551,9 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     private static final String[] DRY = {"desert", "dune", "hamada", "salt_flat", "takyr", "badlands", "bajada",
             "slickrock", "painted_hills", "gypsum", "succulent", "karoo", "spiny_thicket", "saline", "thorn_savanna",
             "joshua", "alluvial_fan", "lomas", "inselberg", "balancing_rocks", "slot_canyon", "mallee", "chaparral",
-            "steppe", "dry_valley"};
+            "steppe", "dry_valley", "semi_desert", "chenopod", "gibber", "saxaul", "coppice", "thornveld"};
+    /** Wooded transitional country whose name would otherwise read as dry ("forest-steppe", "steppe pine bor"). */
+    private static final String[] WOODED_STEPPE = {"forest_steppe", "steppe_pine_bor"};
 
     /**
      * The country's character from its biome alone (not from blocks, which the feature may
@@ -567,6 +569,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 || name.contains("polar") || name.contains("arctic") || name.contains("alpine")) return Climate.COLD;
         for (String w : WET) if (name.contains(w)) return Climate.WET;
         if (!b.hasPrecipitation()) return Climate.ARID;
+        for (String w : WOODED_STEPPE) if (name.contains(w)) return Climate.TEMPERATE;
         for (String w : DRY) if (name.contains(w)) return Climate.ARID;
         if (t >= 0.95f) return Climate.WET;
         return Climate.TEMPERATE;

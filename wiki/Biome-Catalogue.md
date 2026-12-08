@@ -371,11 +371,29 @@ The variants bring 16 new trees: Joshua tree, bristlecone pine, giant coast redw
 | **Gypsum Dune Field**<br>`gypsum_dunes` | Salt Flats (Playa) | White gypsum dunes (White Sands) | Basin margins | none | **White dunes** up to 9 blocks, yucca (bush), dry grass | White concrete powder; calcite in hollows |
 | **Balancing Rock Hills**<br>`balancing_rocks` | Inselbergs (Monadnocks) | Piled granite boulders (Matopos, Zimbabwe) | Granite provinces | Fig, thorn shrubs, baobab in crevices | **Granite pedestals**, boulder piles, dry grass, spalls | As the parent; keeps its own granite on cliffs |
 
+### Transitional biomes between zones (ids 163-184)
+
+Eleven biomes fill borders where two climate zones used to meet abruptly. Each sits in a band straddling an existing threshold, with a jitter so the band wanders.
+
+| Biome | Between | Real-world basis | Variant (where favoured) |
+|---|---|---|---|
+| **Semi-Desert Grassland**<br>`semi_desert_grassland` | hot desert and thorn savanna / warm steppe | Sahel acacia-grass steppe, Chihuahuan desert grassland | **Mesquite Coppice Dunes** (sandy basin margins) |
+| **Krummholz Treeline**<br>`krummholz_treeline` | alpine tundra and subalpine forest | flagged spruce, fir and stone pine tree islands (Rockies, Alps) | **Dwarf Mountain Pine Thicket** (steep limestone/granite) |
+| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Moth-Killed Birch Woodland** (continental side, valley inversions) |
+| **Thornveld**<br>`thornveld` | warm steppe and open savanna, frost-prone | Highveld thornveld, Tamaulipan thornscrub | **Black-Clay Turf Thornveld** (flat volcanic/clay plains) |
+| **Forest-Steppe**<br>`forest_steppe` | cold steppe and deciduous/hemiboreal forest | East European and Kazakh forest-steppe on chernozem | **Steppe Pine Bor** (sandy river terraces) |
+| **Mountain Forest-Steppe (Larch)**<br>`mountain_forest_steppe` | alpine/cold steppe and mountain conifer forest | Mongolian and Altai larch forest-steppe | **Larch Burn (Birch Regrowth)** (disturbance patches) |
+| **Chenopod Shrubland (Saltbush)**<br>`chenopod_shrubland` | mallee and desert, Australasian realm | Riverina and Nullarbor saltbush/bluebush plains | **Gibber Plain** (flat stony tablelands) |
+| **Forest-Savanna Mosaic**<br>`forest_savanna_mosaic` | wooded savanna and monsoon forest | Guinean and Congolian forest-savanna mosaic | **Bowal Ironstone Grassland** (flat interfluve tops) |
+| **Espinal (Thorn Woodland)**<br>`espinal` | temperate deciduous forest and savanna near 15 °C | Argentine espinal, Texas mesquite-oak woodland | **Yatay Palm Grove** (sandy soils) |
+| **Semi-Evergreen Tropical Forest**<br>`semi_evergreen_forest` | rainforest and monsoon forest | Thai/Myanmar semi-evergreen forest, Ghanaian semi-deciduous forest | **Dry Dipterocarp Woodland** (ridges) |
+| **Desert Steppe**<br>`desert_steppe` | cold steppe and cold desert | Gobi desert steppe, Great Basin shadscale-bunchgrass | **Saxaul Woodland** (sandy depressions) |
+
 ---
 
 ## Biome index (A-Z)
 
-All 162 biomes alphabetically, with id and family. Variants show their parent.
+All 184 biomes alphabetically, with id and family. Variants show their parent.
 | Biome | Id | Family | Variant of |
 |---|---|---|---|
 | Afroalpine Moorland | `afroalpine_moorland` | Regional variant | Montane Savanna |
