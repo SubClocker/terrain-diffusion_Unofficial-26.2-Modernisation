@@ -142,8 +142,8 @@ an NVIDIA GPU on Windows and prefer CUDA (it may be faster). Jars are named
 
 1. Install Fabric Loader for Minecraft 26.2 and put Fabric API in your `mods/` folder. Make sure the game runs on Java 25.
 2. Get the mod jar for your build from this repository's
-   [Releases](https://github.com/SubClocker/terrain-diffusion_Unofficial-26.2-Modernisation/releases) page if one is
-   published there (none is yet), or build it yourself (see [Building from source](#building-from-source)). Put it in
+   [Releases](https://github.com/SubClocker/terrain-diffusion_Unofficial-26.2-Modernisation/releases) page (releases
+   carry the Windows/DirectML build), or build it yourself (see [Building from source](#building-from-source)). Put it in
    `mods/`. **If you use the CUDA build**, first follow [CUDA_INSTALL.md](CUDA_INSTALL.md).
 3. Optionally add the [optional mods](#optional-mods).
 4. **Upgrading from a 1.21.x version of the mod:** delete `config/terrain-diffusion-mc.properties` before the first launch.
