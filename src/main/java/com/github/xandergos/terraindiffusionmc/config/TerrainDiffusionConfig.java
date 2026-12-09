@@ -78,6 +78,14 @@ public final class TerrainDiffusionConfig {
         return readBoolean("worldgen.ground_decorations", true);
     }
 
+    /**
+     * Whether worlds created from now on get the experimental, unfinished rivers v5 (terrain version
+     * 5). Worlds keep the version they were created with whatever this says.
+     */
+    public static boolean experimentalRiversV5() {
+        return readSwitch("worldgen.experimental_rivers_v5", false);
+    }
+
     /** Whether rooms get their own temperature (indoor temperature: insulation, heat sources, thermal mass). */
     public static boolean indoorEnabled() {
         return readBoolean("indoor.enabled", true);

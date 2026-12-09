@@ -36,11 +36,12 @@ public final class WorldTerrain {
 
     /**
      * The version new worlds get. Rivers v5 is unfinished (work in progress), so new worlds stay on
-     * version 4 unless the game is started with the JVM argument
-     * {@code -Dterraindiffusion.experimentalRiversV5=true}; worlds created that way are saved as
-     * version 5 and keep the experimental rivers from then on, with or without the argument.
+     * version 4 unless {@code worldgen.experimental_rivers_v5=true} is set in
+     * terrain-diffusion-mc.properties; worlds created that way are saved as version 5 and keep the
+     * experimental rivers from then on, whatever the setting says later.
      */
-    public static final int CURRENT = Boolean.getBoolean("terraindiffusion.experimentalRiversV5") ? RIVERS_V5 : RIVER_HIERARCHY;
+    public static final int CURRENT = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.experimentalRiversV5()
+            ? RIVERS_V5 : RIVER_HIERARCHY;
 
     private static volatile int version = CURRENT;
 
