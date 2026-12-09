@@ -317,7 +317,16 @@ public final class BiomeClassifier {
     }
 
     static Realm realm(double mx, double mz) {
-        float v = REALM.GetNoise((float) (mx / 600000.0), (float) (mz / 600000.0));   // ~600 km cells
+        // ~600 km Voronoi cells; unwarped they meet along ruler-straight lines, so wander the border at
+        // continental (250 km), regional (30 km) and local (4 km) scale, independently in x and z.
+        float kx = (float) (mx / 1000.0), kz = (float) (mz / 1000.0);
+        float ux = kx + 110f * PROVINCE_WARP.GetNoise(kx / 250f + 13.7f, kz / 250f - 29.1f)
+                + 18f * CONTACT_WARP.GetNoise(kx / 30f - 41.3f, kz / 30f + 17.9f)
+                + 2.5f * PROVINCE_WARP.GetNoise(kx / 4f + 87.1f, kz / 4f + 3.3f);
+        float uz = kz + 110f * PROVINCE_WARP.GetNoise(kx / 250f - 61.9f, kz / 250f + 45.2f)
+                + 18f * CONTACT_WARP.GetNoise(kx / 30f + 23.5f, kz / 30f - 77.7f)
+                + 2.5f * PROVINCE_WARP.GetNoise(kx / 4f - 19.6f, kz / 4f + 64.8f);
+        float v = REALM.GetNoise(ux / 600f, uz / 600f);
         if (v < -0.4f) return Realm.CAPE;
         if (v < 0.1f) return Realm.AUSTRALASIAN;
         return Realm.HOLARCTIC;
