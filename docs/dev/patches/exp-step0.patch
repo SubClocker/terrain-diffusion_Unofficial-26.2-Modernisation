@@ -1,0 +1,2877 @@
+From 490e3ae74361c8abbec82345023dbc48a8a59648 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 7 Dec 2026 05:06:44 +0000
+Subject: [PATCH] Experience Step 0: contract skeleton (wind core, atmos
+ adapters, body payloads, client hooks, settings)
+
+Adds the frozen interfaces of FINAL_EXPERIENCE section 9 with complete pure
+wind math (GustNoise, WindProfile, Saltation, Phenology, PrecipPhysics,
+BlockShelter.deficit), the atmosphere adapters on today's weather
+(AirView, Atmos, Calendar, ClientAtmos), the body payloads, the client hook
+order, the profiler and every client setting (plus body_hud_meter for the
+felt-temperature meter). WP-A/B/C/D bodies are inert stubs; the game behaves
+as before (WindSoundHandler still plays, called through ExperienceClient).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CY1DhyLiYbzeP16PY1sp8c
+---
+ .../client/ClientSettings.java                |   5 +-
+ .../client/ExperienceClient.java              |  43 ++
+ .../client/ExperienceProfiler.java            | 110 ++++
+ .../client/ExperienceSettings.java            | 468 ++++++++++++++++++
+ .../client/TerrainDiffusionMcClient.java      |   5 +-
+ .../client/WindSoundHandler.java              |   4 +
+ .../client/atmos/ClientAtmos.java             | 228 +++++++++
+ .../client/body/BodyClient.java               |  24 +
+ .../client/body/BodyWind.java                 |  68 +++
+ .../client/body/ClientBody.java               |  70 +++
+ .../client/wind/AreaWind.java                 | 224 +++++++++
+ .../client/wind/ColumnInfo.java               |  34 ++
+ .../client/wind/ColumnScanner.java            |  45 ++
+ .../client/wind/ColumnVisitor.java            |  19 +
+ .../client/wind/PrecipitationWind.java        |  34 ++
+ ...errain-diffusion-mc.bodyclient.mixins.json |  10 +
+ .../terrain-diffusion-mc.sound.mixins.json    |  10 +
+ .../terrain-diffusion-mc.wind.mixins.json     |  10 +
+ .../TerrainDiffusionMc.java                   |   1 +
+ .../terraindiffusionmc/atmos/AirView.java     |  27 +
+ .../terraindiffusionmc/atmos/Atmos.java       |  58 +++
+ .../terraindiffusionmc/atmos/Calendar.java    |  98 ++++
+ .../weather/body/BodyApi.java                 |  39 ++
+ .../weather/body/BodyInit.java                |  23 +
+ .../weather/body/BodyPayload.java             | 135 +++++
+ .../weather/body/SunTiltPayload.java          |  32 ++
+ .../terraindiffusionmc/wind/BlockShelter.java |  50 ++
+ .../terraindiffusionmc/wind/GustNoise.java    | 118 +++++
+ .../terraindiffusionmc/wind/Phenology.java    | 165 ++++++
+ .../wind/PrecipPhysics.java                   |  70 +++
+ .../terraindiffusionmc/wind/Saltation.java    |  79 +++
+ .../terraindiffusionmc/wind/ShelterCells.java | 113 +++++
+ .../terraindiffusionmc/wind/WindProfile.java  |  87 ++++
+ src/main/resources/fabric.mod.json            |   9 +-
+ .../terrain-diffusion-mc.body.mixins.json     |  10 +
+ 35 files changed, 2520 insertions(+), 5 deletions(-)
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceClient.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceProfiler.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceSettings.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/atmos/ClientAtmos.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyClient.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyWind.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/body/ClientBody.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/AreaWind.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnInfo.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnScanner.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnVisitor.java
+ create mode 100644 src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/PrecipitationWind.java
+ create mode 100644 src/client/resources/terrain-diffusion-mc.bodyclient.mixins.json
+ create mode 100644 src/client/resources/terrain-diffusion-mc.sound.mixins.json
+ create mode 100644 src/client/resources/terrain-diffusion-mc.wind.mixins.json
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/atmos/AirView.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Atmos.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Calendar.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyApi.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyInit.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyPayload.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/SunTiltPayload.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/BlockShelter.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/GustNoise.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/Phenology.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/PrecipPhysics.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/Saltation.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/ShelterCells.java
+ create mode 100644 src/main/java/com/github/xandergos/terraindiffusionmc/wind/WindProfile.java
+ create mode 100644 src/main/resources/terrain-diffusion-mc.body.mixins.json
+
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/ClientSettings.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ClientSettings.java
+index 83c08f7..d4bfd73 100644
+--- a/src/client/java/com/github/xandergos/terraindiffusionmc/client/ClientSettings.java
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ClientSettings.java
+@@ -441,6 +441,7 @@ public final class ClientSettings {
+         cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
+         calendar = flag(props, "calendar");
+         calendarPosition = parse(CalendarPosition.class, props.getProperty("calendar_position"), CalendarPosition.TOP_LEFT);
++        ExperienceSettings.load(props);
+         try {
+             packScale = Math.max(0.5f, Math.min(60f, Float.parseFloat(props.getProperty("pack_scale", "5").trim())));
+             packSeaLevel = Integer.parseInt(props.getProperty("pack_sea_level", "63").trim());
+@@ -473,7 +474,8 @@ public final class ClientSettings {
+         }
+     }
+ 
+-    private static void save() {
++    /** Writes the file (also used by {@link ExperienceSettings}, whose keys live in the same file). */
++    static void save() {
+         Properties props = new Properties();
+         props.setProperty("weather_display", Boolean.toString(weatherDisplay));
+         props.setProperty("wind_sounds", Boolean.toString(windSounds));
+@@ -503,6 +505,7 @@ public final class ClientSettings {
+         props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
+         props.setProperty("calendar", Boolean.toString(calendar));
+         props.setProperty("calendar_position", calendarPosition.name().toLowerCase(Locale.ROOT));
++        ExperienceSettings.save(props);
+         Path p = file();
+         try {
+             Files.createDirectories(p.getParent());
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceClient.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceClient.java
+new file mode 100644
+index 0000000..2cc73d9
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceClient.java
+@@ -0,0 +1,43 @@
++package com.github.xandergos.terraindiffusionmc.client;
++
++import com.github.xandergos.terraindiffusionmc.client.body.BodyClient;
++import com.github.xandergos.terraindiffusionmc.client.wind.AreaWind;
++import com.github.xandergos.terraindiffusionmc.client.wind.ColumnScanner;
++import com.github.xandergos.terraindiffusionmc.client.wind.PrecipitationWind;
++import net.minecraft.client.Minecraft;
++
++/**
++ * The client hook order of the experience features (FINAL_EXPERIENCE §9.6). Frozen in Step 0.
++ * {@link #tick} runs on END_CLIENT_TICK after {@code ClientWeather.tick}; {@link #reset} on disconnect.
++ */
++public final class ExperienceClient {
++    private ExperienceClient() {
++    }
++
++    public static void init() {
++        AreaWind.init();            // WP-A: settings listeners, test hooks
++        ColumnScanner.init();       // WP-A: ClientChunkEvents.CHUNK_LOAD / CHUNK_UNLOAD
++        WindSoundHandler.init();    // WP-B: /td-sounds, scanner visitor registration
++        BodyClient.init();          // WP-D: payload receiver, HUD elements, VisibleSun
++    }
++
++    public static void tick(Minecraft mc) {           // END_CLIENT_TICK, after ClientWeather.tick
++        boolean live = mc.level != null && !mc.isPaused();
++        long t = ExperienceProfiler.begin();
++        if (live) {
++            AreaWind.tick(mc);          t = ExperienceProfiler.lap(ExperienceProfiler.AREAWIND, t);
++            ColumnScanner.tick(mc);     t = ExperienceProfiler.lap(ExperienceProfiler.SCAN, t);
++            PrecipitationWind.tick(mc); t = ExperienceProfiler.lap(ExperienceProfiler.PRECIP, t);
++        }
++        WindSoundHandler.tick(mc);      t = ExperienceProfiler.lap(ExperienceProfiler.SOUND, t);   // handles pause fades itself, as today
++        BodyClient.tick(mc);                ExperienceProfiler.lap(ExperienceProfiler.BODY, t);
++    }
++
++    public static void reset() {
++        AreaWind.reset();
++        ColumnScanner.reset();
++        PrecipitationWind.reset();
++        WindSoundHandler.reset();
++        BodyClient.reset();
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceProfiler.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceProfiler.java
+new file mode 100644
+index 0000000..ed2f54d
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceProfiler.java
+@@ -0,0 +1,110 @@
++package com.github.xandergos.terraindiffusionmc.client;
++
++import org.slf4j.Logger;
++import org.slf4j.LoggerFactory;
++
++import java.util.Arrays;
++import java.util.Locale;
++
++/**
++ * Per-part client timings of the experience features (FINAL_EXPERIENCE §9.6, §12). Off unless the game runs with
++ * {@code -Dtd.profile=true}: then {@link #begin} and {@link #lap} return 0 and do nothing.
++ *
++ * <p>With it on, the time of each part is summed over a client tick (a part may lap several times a tick, e.g. the
++ * particle hook), and each tick's sums go into a 600-tick ring per part. Every 600 ticks the mean, p99 and maximum per
++ * part are logged; {@link #snapshot} gives the same numbers to the game tests. Client thread only; no allocation per
++ * tick (the p99 sort uses a preallocated scratch array).
++ */
++public final class ExperienceProfiler {
++    public static final boolean ENABLED = Boolean.getBoolean("td.profile");
++
++    public static final int AREAWIND = 0, SCAN = 1, PRECIP = 2, SOUND = 3, BODY = 4, PARTICLES = 5, LEAVES = 6, SPR = 7;
++    public static final String[] NAMES = {"AREAWIND", "SCAN", "PRECIP", "SOUND", "BODY", "PARTICLES", "LEAVES", "SPR"};
++    public static final int PARTS = NAMES.length;
++    public static final int WINDOW = 600;
++
++    private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc/profile");
++    private static final long[] current = new long[PARTS];
++    private static final long[][] ring = new long[PARTS][WINDOW];
++    private static final long[] scratch = new long[WINDOW];
++    private static long ticks;
++    private static int filled;
++
++    private ExperienceProfiler() {
++    }
++
++    /** Start of the client hook: closes the previous tick and returns the start time (0 when off). */
++    public static long begin() {
++        if (!ENABLED) return 0L;
++        if (ticks > 0) commit();
++        ticks++;
++        if (ticks % WINDOW == 0) log();
++        return System.nanoTime();
++    }
++
++    /** A start time for a part outside the hook (0 when off). */
++    public static long now() {
++        return ENABLED ? System.nanoTime() : 0L;
++    }
++
++    /** Adds the time since {@code start} to a part; returns the new time, to chain laps (0 when off). */
++    public static long lap(int part, long start) {
++        if (!ENABLED) return 0L;
++        long t = System.nanoTime();
++        if (part >= 0 && part < PARTS && start != 0L) current[part] += t - start;
++        return t;
++    }
++
++    private static void commit() {
++        int slot = (int) ((ticks - 1) % WINDOW);
++        for (int p = 0; p < PARTS; p++) {
++            ring[p][slot] = current[p];
++            current[p] = 0L;
++        }
++        if (filled < WINDOW) filled++;
++    }
++
++    /** Mean, p99 and maximum (ms) per part over the last 600 ticks. */
++    public record Snapshot(long ticks, int samples, double[] meanMs, double[] p99Ms, double[] maxMs) {
++        public double totalMeanMs() {
++            double s = 0;
++            for (double m : meanMs) s += m;
++            return s;
++        }
++    }
++
++    /** Current statistics (allocates; for tests and the periodic log only). */
++    public static Snapshot snapshot() {
++        double[] mean = new double[PARTS], p99 = new double[PARTS], max = new double[PARTS];
++        int n = filled;
++        for (int p = 0; p < PARTS && n > 0; p++) {
++            System.arraycopy(ring[p], 0, scratch, 0, n);
++            Arrays.sort(scratch, 0, n);
++            long sum = 0;
++            for (int i = 0; i < n; i++) sum += scratch[i];
++            mean[p] = sum / (double) n / 1e6;
++            p99[p] = scratch[Math.min(n - 1, (int) Math.ceil(0.99 * n) - 1)] / 1e6;
++            max[p] = scratch[n - 1] / 1e6;
++        }
++        return new Snapshot(ticks, n, mean, p99, max);
++    }
++
++    private static void log() {
++        Snapshot s = snapshot();
++        StringBuilder b = new StringBuilder("experience profile (ms per tick, mean/p99/max over ")
++                .append(s.samples()).append(" ticks):");
++        for (int p = 0; p < PARTS; p++) {
++            b.append(String.format(Locale.ROOT, " %s %.3f/%.3f/%.3f", NAMES[p], s.meanMs()[p], s.p99Ms()[p], s.maxMs()[p]));
++        }
++        b.append(String.format(Locale.ROOT, "; total mean %.3f", s.totalMeanMs()));
++        LOG.info(b.toString());
++    }
++
++    /** Forgets all samples (tests). */
++    public static void clear() {
++        for (long[] r : ring) Arrays.fill(r, 0L);
++        Arrays.fill(current, 0L);
++        filled = 0;
++        ticks = 0;
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceSettings.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceSettings.java
+new file mode 100644
+index 0000000..03f8769
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/ExperienceSettings.java
+@@ -0,0 +1,468 @@
++package com.github.xandergos.terraindiffusionmc.client;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Locale;
++import java.util.Properties;
++
++/**
++ * Client settings of the experience features (FINAL_EXPERIENCE §9.7, §10.1): wind effects, nature sounds and the body.
++ * Kept in the same file as {@link ClientSettings} ({@code config/terrain-diffusion-mc-client.properties}), which calls
++ * {@link #load(Properties)} and {@link #save(Properties)}. Keys are snake_case; one static getter and setter per key.
++ * Setters clamp, save the file and notify the listeners.
++ *
++ * <p>Step 0 creates every key with its default; WP-D owns the file afterwards (screens, lang). The existing keys
++ * ({@code wind_sounds}, {@code wind_volume}, {@code foliage_volume}, {@code sand_volume}, {@code gust_swells},
++ * {@code hud_*}) stay in {@link ClientSettings}.
++ */
++public final class ExperienceSettings {
++    /** D10: rain slant on vanilla and patched Photon by default; other packs only with ALWAYS. */
++    public enum RainSlant { OFF, VANILLA_AND_PHOTON, ALWAYS }
++
++    public enum LeafFall { VANILLA, WINDY, SEASONAL }
++
++    /** Caps on positional sources and the number of emitters kept per kind (K). */
++    public enum SoundSources {
++        LOW(12, 9), MEDIUM(24, 18), HIGH(32, 26);
++
++        public final int cap, perKind;
++
++        SoundSources(int cap, int perKind) {
++            this.cap = cap;
++            this.perKind = perKind;
++        }
++    }
++
++    /**
++     * The felt-temperature meter drawn just above the health bar in survival and adventure (hidden in creative and
++     * spectator): a gauge from freezing to scorching with a marker, the felt temperature as a number in the chosen
++     * temperature unit, both, or off.
++     */
++    public enum BodyMeter {
++        OFF, GAUGE, NUMBER, GAUGE_AND_NUMBER;
++
++        public boolean gauge() {
++            return this == GAUGE || this == GAUGE_AND_NUMBER;
++        }
++
++        public boolean number() {
++            return this == NUMBER || this == GAUGE_AND_NUMBER;
++        }
++    }
++
++    private static final List<Runnable> LISTENERS = new ArrayList<>();
++
++    private static boolean windEffects = true;
++    private static boolean fallSpeeds = true;
++    private static boolean particleWind = true;
++    private static boolean autumnLeaves = true;
++    private static boolean blowingSnowSand = true;
++    private static boolean blockShelter = true;
++    private static boolean objectScaleGusts = true;
++    private static boolean modParticlesWind = false;
++    private static boolean positionalSounds = true;
++    private static boolean muffleWalls = true;
++    private static boolean sprReevaluate = true;
++    private static boolean bareWinterTrees = false;
++    private static boolean bodyReduceMotion = false;
++    private static boolean bodyHudFeelsLike = true;
++    private static boolean bodyHudStage = true;
++    private static boolean bodyHudCoreTemp = false;
++    private static boolean hudShelteredWind = true;
++    private static int slantStrength = 100;
++    private static int waterVolume = 60;
++    private static int surfVolume = 60;
++    private static int earWindVolume = 100;
++    private static int bodyCameraShake = 100;
++    private static int bodyScreenEffects = 100;
++    private static RainSlant rainSlant = RainSlant.VANILLA_AND_PHOTON;
++    private static LeafFall leafFall = LeafFall.SEASONAL;
++    private static SoundSources soundSources = SoundSources.MEDIUM;
++    private static BodyMeter bodyHudMeter = BodyMeter.GAUGE_AND_NUMBER;
++
++    private ExperienceSettings() {
++    }
++
++    /** Called after any setting of this class changes (client thread). */
++    public static void addListener(Runnable r) {
++        LISTENERS.add(r);
++    }
++
++    private static void changed() {
++        ClientSettings.save();
++        for (Runnable r : LISTENERS) r.run();
++    }
++
++    private static int clamp(int v, int lo, int hi) {
++        return Math.max(lo, Math.min(hi, v));
++    }
++
++    /** Master switch: the area wind moves plants, rain, snow, leaves and smoke everywhere, indoors too. Key wind_effects, default true. */
++    public static boolean windEffects() {
++        return windEffects;
++    }
++
++    public static void setWindEffects(boolean on) {
++        windEffects = on;
++        changed();
++    }
++
++    /** Physical fall speeds of rain and snow (off: vanilla texture speeds). Key fall_speeds, default true. */
++    public static boolean fallSpeeds() {
++        return fallSpeeds;
++    }
++
++    public static void setFallSpeeds(boolean on) {
++        fallSpeeds = on;
++        changed();
++    }
++
++    /** Leaves, smoke, snowflakes, ash and spores drift with the wind. Key particle_wind, default true. */
++    public static boolean particleWind() {
++        return particleWind;
++    }
++
++    public static void setParticleWind(boolean on) {
++        particleWind = on;
++        changed();
++    }
++
++    /** Autumn colours on falling leaves. Key autumn_leaves, default true. */
++    public static boolean autumnLeaves() {
++        return autumnLeaves;
++    }
++
++    public static void setAutumnLeaves(boolean on) {
++        autumnLeaves = on;
++        changed();
++    }
++
++    /** Snow and sand blow along the ground in strong wind. Key blowing_snow_sand, default true. */
++    public static boolean blowingSnowSand() {
++        return blowingSnowSand;
++    }
++
++    public static void setBlowingSnowSand(boolean on) {
++        blowingSnowSand = on;
++        changed();
++    }
++
++    /** Houses, walls and trees shelter the air behind them (visuals and audio; the body always uses it). Key block_shelter, default true. */
++    public static boolean blockShelter() {
++        return blockShelter;
++    }
++
++    public static void setBlockShelter(boolean on) {
++        blockShelter = on;
++        changed();
++    }
++
++    /** Gusts travel at the wind speed (off: at the terrain scale). Key object_scale_gusts, default true. */
++    public static boolean objectScaleGusts() {
++        return objectScaleGusts;
++    }
++
++    public static void setObjectScaleGusts(boolean on) {
++        objectScaleGusts = on;
++        changed();
++    }
++
++    /** Other mods' particle subclasses are carried by the wind too. Key mod_particles_wind, default false. */
++    public static boolean modParticlesWind() {
++        return modParticlesWind;
++    }
++
++    public static void setModParticlesWind(boolean on) {
++        modParticlesWind = on;
++        changed();
++    }
++
++    /** Positional nature sounds (off: today's relative foliage, driven by the area wind). Key positional_sounds, default true. */
++    public static boolean positionalSounds() {
++        return positionalSounds;
++    }
++
++    public static void setPositionalSounds(boolean on) {
++        positionalSounds = on;
++        changed();
++    }
++
++    /** Own envelope occlusion of nature sounds (handled by Sound Physics Remastered when present). Key muffle_walls, default true. */
++    public static boolean muffleWalls() {
++        return muffleWalls;
++    }
++
++    public static void setMuffleWalls(boolean on) {
++        muffleWalls = on;
++        changed();
++    }
++
++    /** With Sound Physics Remastered: re-evaluate moving emitters. Key spr_reevaluate, default true. */
++    public static boolean sprReevaluate() {
++        return sprReevaluate;
++    }
++
++    public static void setSprReevaluate(boolean on) {
++        sprReevaluate = on;
++        changed();
++    }
++
++    /** Winter canopy sound floor 0 instead of 0.35. Key bare_winter_trees, default false. */
++    public static boolean bareWinterTrees() {
++        return bareWinterTrees;
++    }
++
++    public static void setBareWinterTrees(boolean on) {
++        bareWinterTrees = on;
++        changed();
++    }
++
++    /** Tremor at most 0.1 degrees; no sway, drift or warp. Key body_reduce_motion, default false. */
++    public static boolean bodyReduceMotion() {
++        return bodyReduceMotion;
++    }
++
++    public static void setBodyReduceMotion(boolean on) {
++        bodyReduceMotion = on;
++        changed();
++    }
++
++    /** The "Feels like" line of the weather display. Key body_hud_feels_like, default true. */
++    public static boolean bodyHudFeelsLike() {
++        return bodyHudFeelsLike;
++    }
++
++    public static void setBodyHudFeelsLike(boolean on) {
++        bodyHudFeelsLike = on;
++        changed();
++    }
++
++    /** The body stage line and icon of the weather display. Key body_hud_stage, default true. */
++    public static boolean bodyHudStage() {
++        return bodyHudStage;
++    }
++
++    public static void setBodyHudStage(boolean on) {
++        bodyHudStage = on;
++        changed();
++    }
++
++    /** The numeric core temperature in the weather display. Key body_hud_core_temp, default false. */
++    public static boolean bodyHudCoreTemp() {
++        return bodyHudCoreTemp;
++    }
++
++    public static void setBodyHudCoreTemp(boolean on) {
++        bodyHudCoreTemp = on;
++        changed();
++    }
++
++    /** "(sheltered: N km/h)" on the wind line when the felt wind is under half the open wind. Key hud_sheltered_wind, default true. */
++    public static boolean hudShelteredWind() {
++        return hudShelteredWind;
++    }
++
++    public static void setHudShelteredWind(boolean on) {
++        hudShelteredWind = on;
++        changed();
++    }
++
++    /** Scales the rain and snow slant, percent. Key slant_strength, 50 to 150, default 100. */
++    public static int slantStrength() {
++        return slantStrength;
++    }
++
++    public static void setSlantStrength(int value) {
++        slantStrength = clamp(value, 50, 150);
++        changed();
++    }
++
++    /** Ripples, babble, laps and plops, percent (100 after the listening sign-off). Key water_volume, 0 to 200, default 60. */
++    public static int waterVolume() {
++        return waterVolume;
++    }
++
++    public static void setWaterVolume(int value) {
++        waterVolume = clamp(value, 0, 200);
++        changed();
++    }
++
++    /** Wash, waves and distant surf, percent (100 after the listening sign-off). Key surf_volume, 0 to 200, default 60. */
++    public static int surfVolume() {
++        return surfVolume;
++    }
++
++    public static void setSurfVolume(int value) {
++        surfVolume = clamp(value, 0, 200);
++        changed();
++    }
++
++    /** Wind in the ears from the relative air speed, percent. Key ear_wind_volume, 0 to 200, default 100. */
++    public static int earWindVolume() {
++        return earWindVolume;
++    }
++
++    public static void setEarWindVolume(int value) {
++        earWindVolume = clamp(value, 0, 200);
++        changed();
++    }
++
++    /** Shivering tremor amplitude, percent. Key body_camera_shake, 0 to 100, default 100. */
++    public static int bodyCameraShake() {
++        return bodyCameraShake;
++    }
++
++    public static void setBodyCameraShake(int value) {
++        bodyCameraShake = clamp(value, 0, 100);
++        changed();
++    }
++
++    /** Frost, vignettes, tint, grey-out and warp, percent. Key body_screen_effects, 0 to 100, default 100. */
++    public static int bodyScreenEffects() {
++        return bodyScreenEffects;
++    }
++
++    public static void setBodyScreenEffects(int value) {
++        bodyScreenEffects = clamp(value, 0, 100);
++        changed();
++    }
++
++    /** Rain and snow slant: off, vanilla and patched Photon, or always (other packs too). Key rain_slant, default vanilla_and_photon. */
++    public static RainSlant rainSlant() {
++        return rainSlant;
++    }
++
++    public static void setRainSlant(RainSlant value) {
++        if (value == null) return;
++        rainSlant = value;
++        changed();
++    }
++
++    /** Leaf fall: vanilla, windy, or seasonal (phenology). Key leaf_fall, default seasonal. */
++    public static LeafFall leafFall() {
++        return leafFall;
++    }
++
++    public static void setLeafFall(LeafFall value) {
++        if (value == null) return;
++        leafFall = value;
++        changed();
++    }
++
++    /** How many positional nature sources play at once. Key sound_sources, default medium. */
++    public static SoundSources soundSources() {
++        return soundSources;
++    }
++
++    public static void setSoundSources(SoundSources value) {
++        if (value == null) return;
++        soundSources = value;
++        changed();
++    }
++
++    /** The felt-temperature meter above the health bar in survival: off, gauge, number, or both. Key body_hud_meter, default gauge_and_number. */
++    public static BodyMeter bodyHudMeter() {
++        return bodyHudMeter;
++    }
++
++    public static void setBodyHudMeter(BodyMeter value) {
++        if (value == null) return;
++        bodyHudMeter = value;
++        changed();
++    }
++
++    /** Reads every key of this class (missing or malformed keys keep their defaults). */
++    public static void load(Properties p) {
++        windEffects = flag(p, "wind_effects", true);
++        fallSpeeds = flag(p, "fall_speeds", true);
++        particleWind = flag(p, "particle_wind", true);
++        autumnLeaves = flag(p, "autumn_leaves", true);
++        blowingSnowSand = flag(p, "blowing_snow_sand", true);
++        blockShelter = flag(p, "block_shelter", true);
++        objectScaleGusts = flag(p, "object_scale_gusts", true);
++        modParticlesWind = flag(p, "mod_particles_wind", false);
++        positionalSounds = flag(p, "positional_sounds", true);
++        muffleWalls = flag(p, "muffle_walls", true);
++        sprReevaluate = flag(p, "spr_reevaluate", true);
++        bareWinterTrees = flag(p, "bare_winter_trees", false);
++        bodyReduceMotion = flag(p, "body_reduce_motion", false);
++        bodyHudFeelsLike = flag(p, "body_hud_feels_like", true);
++        bodyHudStage = flag(p, "body_hud_stage", true);
++        bodyHudCoreTemp = flag(p, "body_hud_core_temp", false);
++        hudShelteredWind = flag(p, "hud_sheltered_wind", true);
++        slantStrength = number(p, "slant_strength", 100, 50, 150);
++        waterVolume = number(p, "water_volume", 60, 0, 200);
++        surfVolume = number(p, "surf_volume", 60, 0, 200);
++        earWindVolume = number(p, "ear_wind_volume", 100, 0, 200);
++        bodyCameraShake = number(p, "body_camera_shake", 100, 0, 100);
++        bodyScreenEffects = number(p, "body_screen_effects", 100, 0, 100);
++        rainSlant = parse(RainSlant.class, p.getProperty("rain_slant"), RainSlant.VANILLA_AND_PHOTON);
++        leafFall = parse(LeafFall.class, p.getProperty("leaf_fall"), LeafFall.SEASONAL);
++        soundSources = parse(SoundSources.class, p.getProperty("sound_sources"), SoundSources.MEDIUM);
++        bodyHudMeter = parse(BodyMeter.class, p.getProperty("body_hud_meter"), BodyMeter.GAUGE_AND_NUMBER);
++    }
++
++    /** Writes every key of this class. */
++    public static void save(Properties p) {
++        p.setProperty("wind_effects", Boolean.toString(windEffects));
++        p.setProperty("fall_speeds", Boolean.toString(fallSpeeds));
++        p.setProperty("particle_wind", Boolean.toString(particleWind));
++        p.setProperty("autumn_leaves", Boolean.toString(autumnLeaves));
++        p.setProperty("blowing_snow_sand", Boolean.toString(blowingSnowSand));
++        p.setProperty("block_shelter", Boolean.toString(blockShelter));
++        p.setProperty("object_scale_gusts", Boolean.toString(objectScaleGusts));
++        p.setProperty("mod_particles_wind", Boolean.toString(modParticlesWind));
++        p.setProperty("positional_sounds", Boolean.toString(positionalSounds));
++        p.setProperty("muffle_walls", Boolean.toString(muffleWalls));
++        p.setProperty("spr_reevaluate", Boolean.toString(sprReevaluate));
++        p.setProperty("bare_winter_trees", Boolean.toString(bareWinterTrees));
++        p.setProperty("body_reduce_motion", Boolean.toString(bodyReduceMotion));
++        p.setProperty("body_hud_feels_like", Boolean.toString(bodyHudFeelsLike));
++        p.setProperty("body_hud_stage", Boolean.toString(bodyHudStage));
++        p.setProperty("body_hud_core_temp", Boolean.toString(bodyHudCoreTemp));
++        p.setProperty("hud_sheltered_wind", Boolean.toString(hudShelteredWind));
++        p.setProperty("slant_strength", Integer.toString(slantStrength));
++        p.setProperty("water_volume", Integer.toString(waterVolume));
++        p.setProperty("surf_volume", Integer.toString(surfVolume));
++        p.setProperty("ear_wind_volume", Integer.toString(earWindVolume));
++        p.setProperty("body_camera_shake", Integer.toString(bodyCameraShake));
++        p.setProperty("body_screen_effects", Integer.toString(bodyScreenEffects));
++        p.setProperty("rain_slant", rainSlant.name().toLowerCase(Locale.ROOT));
++        p.setProperty("leaf_fall", leafFall.name().toLowerCase(Locale.ROOT));
++        p.setProperty("sound_sources", soundSources.name().toLowerCase(Locale.ROOT));
++        p.setProperty("body_hud_meter", bodyHudMeter.name().toLowerCase(Locale.ROOT));
++    }
++
++    /** Every key of this class, in page order (tests and the settings screens). */
++    public static final String[] KEYS = {
++        "wind_effects", "fall_speeds", "particle_wind", "autumn_leaves", "blowing_snow_sand", "block_shelter", "object_scale_gusts", "mod_particles_wind", "positional_sounds", "muffle_walls", "spr_reevaluate", "bare_winter_trees", "body_reduce_motion", "body_hud_feels_like", "body_hud_stage", "body_hud_core_temp", "hud_sheltered_wind", "slant_strength", "water_volume", "surf_volume", "ear_wind_volume", "body_camera_shake", "body_screen_effects", "rain_slant", "leaf_fall", "sound_sources", "body_hud_meter"
++    };
++
++    private static boolean flag(Properties p, String key, boolean fallback) {
++        String raw = p.getProperty(key);
++        if (raw == null) return fallback;
++        raw = raw.trim();
++        if ("true".equalsIgnoreCase(raw)) return true;
++        if ("false".equalsIgnoreCase(raw)) return false;
++        return fallback;
++    }
++
++    private static int number(Properties p, String key, int fallback, int lo, int hi) {
++        String raw = p.getProperty(key);
++        if (raw == null) return fallback;
++        try {
++            return clamp(Integer.parseInt(raw.trim()), lo, hi);
++        } catch (NumberFormatException e) {
++            return fallback;
++        }
++    }
++
++    private static <E extends Enum<E>> E parse(Class<E> type, String raw, E fallback) {
++        if (raw == null) return fallback;
++        try {
++            return Enum.valueOf(type, raw.trim().toUpperCase(Locale.ROOT));
++        } catch (IllegalArgumentException e) {
++            return fallback;
++        }
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/TerrainDiffusionMcClient.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/TerrainDiffusionMcClient.java
+index f263651..f297933 100644
+--- a/src/client/java/com/github/xandergos/terraindiffusionmc/client/TerrainDiffusionMcClient.java
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/TerrainDiffusionMcClient.java
+@@ -61,11 +61,11 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
+         WeatherClientNet.init();
+         ClientTickEvents.END_CLIENT_TICK.register(client -> {
+             if (client.level != null && !client.isPaused()) ClientWeather.tick();
+-            WindSoundHandler.tick(client);   // the wind heard where the player stands
++            ExperienceClient.tick(client);   // wind, nature sounds and the body (the wind heard as today until WP-B)
+         });
+         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+             ClientWeather.reset();
+-            WindSoundHandler.reset();
++            ExperienceClient.reset();
+         });
+         // the weather to shader packs (Iris, Distant Horizons, Photon)
+         WeatherShaderBridge.init();
+@@ -90,6 +90,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
+                 client.gui.setScreen(new TerrainDiffusionSettingsScreen(client.gui.screen()));
+             }
+         });
++        ExperienceClient.init();
+     }
+ 
+     /**
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/WindSoundHandler.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/WindSoundHandler.java
+index 68aeb25..a35dc94 100644
+--- a/src/client/java/com/github/xandergos/terraindiffusionmc/client/WindSoundHandler.java
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/WindSoundHandler.java
+@@ -84,6 +84,10 @@ public final class WindSoundHandler {
+     private WindSoundHandler() {
+     }
+ 
++    /** Called once from ExperienceClient.init (WP-B: /td-sounds, scanner visitor registration). */
++    public static void init() {
++    }
++
+     /** Called every client tick. */
+     public static void tick(Minecraft mc) {
+         ticks++;
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/atmos/ClientAtmos.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/atmos/ClientAtmos.java
+new file mode 100644
+index 0000000..37b801b
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/atmos/ClientAtmos.java
+@@ -0,0 +1,228 @@
++package com.github.xandergos.terraindiffusionmc.client.atmos;
++
++import com.github.xandergos.terraindiffusionmc.atmos.AirView;
++import com.github.xandergos.terraindiffusionmc.atmos.Calendar;
++import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.multiplayer.ClientLevel;
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.biome.Biome;
++
++import java.util.LinkedHashMap;
++import java.util.Map;
++
++/**
++ * The client's one door to the atmosphere for the experience features (FINAL_EXPERIENCE §2.2, §9.3). Client thread.
++ *
++ * <p>Fallback body (Step 0): today's regional values of {@link ClientWeather}, the same at every node; no water kind
++ * (null; audio uses its own {@code WaterBodies}); waves, swell, wetness, snow depth and pressure NaN (unknown). Step 5
++ * switches the bodies to {@code ClientWeather.air}, {@code windAt}, {@code airDetail} and {@code waterKindAt}; the
++ * signatures stay, except that {@link #waterKind} then returns {@code WaterKind}.
++ *
++ * <p>It also keeps the phenology temperature {@link #tMean7d}: an exponential moving average of the air temperature
++ * per 256-block region, τ = 7 game days, sampled every 100 ticks while the region is within 256 blocks of the camera
++ * ({@link #tick}, called by {@code AreaWind.tick}), initialised on first sight to the estimated daily mean, 64 regions
++ * kept, least recently used evicted.
++ */
++public final class ClientAtmos {
++    public static final int REGION_SHIFT = 8;           // 256-block regions
++    public static final int REGION_RANGE = 256;         // blocks from the camera
++    public static final int SAMPLE_TICKS = 100;
++    public static final double TAU_TICKS = 7 * 24000.0; // 7 game days
++    public static final int MAX_REGIONS = 64;
++
++    private static final class Region {
++        float mean;
++        long lastTick;
++    }
++
++    private static final Map<Long, Region> REGIONS = new LinkedHashMap<>(MAX_REGIONS * 2, 0.75f, true) {
++        @Override
++        protected boolean removeEldestEntry(Map.Entry<Long, Region> e) {
++            return size() > MAX_REGIONS;
++        }
++    };
++    private static int sinceSample;
++
++    private ClientAtmos() {
++    }
++
++    /** Whether the values come from the atmosphere contract (false: the regional fallback). */
++    public static boolean contract() {
++        return false;
++    }
++
++    private static long clock() {
++        ClientLevel level = Minecraft.getInstance().level;
++        return level == null ? 0L : level.getOverworldClockTime();
++    }
++
++    /** Open-air state at a point. Fallback: the regional weather where the player is. */
++    public static AirView air(double x, double y, double z) {
++        float tempC = ClientWeather.temperature();
++        float cloud = Math.max(0f, Math.min(1f, ClientWeather.cloud()));
++        float rate = AirView.precipRateFromRain(ClientWeather.rain(1f));
++        int type = rate > 0f ? precipType(x, y, z, tempC) : 0;
++        if (type == 0) rate = 0f;
++        long clock = clock();
++        Calendar.Sun sun = Calendar.sun(clock, Calendar.latitudeDeg(z), cloud);
++        return new AirView(tempC, ClientWeather.humidity(), ClientWeather.windU(), ClientWeather.windV(),
++                ClientWeather.gustiness(), cloud, 0f, rate, type, sun.altitudeDeg(), sun.beamNormal(),
++                sun.diffuseHorizontal(), Calendar.yearPhase(clock), false);
++    }
++
++    private static int precipType(double x, double y, double z, float tempC) {
++        ClientLevel level = Minecraft.getInstance().level;
++        if (level == null) return tempC <= 0f ? 2 : 1;
++        BlockPos pos = BlockPos.containing(x, y, z);
++        Biome.Precipitation p = level.getBiome(pos).value().getPrecipitationAt(pos, level.getSeaLevel());
++        return p == Biome.Precipitation.SNOW ? 2 : p == Biome.Precipitation.RAIN ? 1 : 0;
++    }
++
++    /** Open-air wind toward +x (m/s) about 10 m above the ground at (x, z). Fallback: regional. */
++    public static float windU(double x, double groundY, double z) {
++        return ClientWeather.windU();
++    }
++
++    /** Open-air wind toward +z (m/s) about 10 m above the ground at (x, z). Fallback: regional. */
++    public static float windV(double x, double groundY, double z) {
++        return ClientWeather.windV();
++    }
++
++    /** Turbulence intensity I = σ/U. Fallback: the player's. */
++    public static float gustiness(double x, double z) {
++        return ClientWeather.gustiness();
++    }
++
++    /** The column's water kind; null in the fallback ({@code WaterKind} after Step 5). Use the helpers below. */
++    public static Object waterKind(int x, int z) {
++        return null;
++    }
++
++    public static boolean isSea(int x, int z) {
++        return false;
++    }
++
++    public static boolean isLake(int x, int z) {
++        return false;
++    }
++
++    public static boolean isRiver(int x, int z) {
++        return false;
++    }
++
++    public static boolean isShore(int x, int z) {
++        return false;
++    }
++
++    /** False: the water kind is unknown and {@code WaterBodies} decides. */
++    public static boolean kindKnown(int x, int z) {
++        return false;
++    }
++
++    /** Significant wind-wave height (m); NaN = unknown. */
++    public static float waveHs(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float wavePeriodS(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float swellHs(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float swellDirDeg(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float whitecap(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float groundWetness(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float snowDepthM(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static float pressureHpa(double x, double z) {
++        return Float.NaN;
++    }
++
++    public static boolean waterFrozen(int x, int z) {
++        return false;
++    }
++
++    /** The 7-day mean air temperature (°C) of the 256-block region around (x, z). */
++    public static float tMean7d(double x, double z) {
++        long key = key(x, z);
++        Region r = REGIONS.get(key);
++        if (r == null) r = create(key);
++        return r.mean;
++    }
++
++    public static int dayOfYear() {
++        return Calendar.dayOfYear(clock());
++    }
++
++    public static float latitudeDeg(double z) {
++        return Calendar.latitudeDeg(z);
++    }
++
++    /** Samples the regions near the camera every 100 ticks (called by {@code AreaWind.tick}). */
++    public static void tick(Minecraft mc) {
++        if (mc.level == null || ++sinceSample < SAMPLE_TICKS) return;
++        sinceSample = 0;
++        Entity cam = mc.getCameraEntity();
++        if (cam == null) return;
++        long now = mc.level.getGameTime();
++        float t = ClientWeather.temperature();
++        int cx = (int) Math.floor(cam.getX()) >> REGION_SHIFT, cz = (int) Math.floor(cam.getZ()) >> REGION_SHIFT;
++        int reach = (REGION_RANGE >> REGION_SHIFT) + 1;
++        for (int dx = -reach; dx <= reach; dx++) {
++            for (int dz = -reach; dz <= reach; dz++) {
++                double ox = ((cx + dx) << REGION_SHIFT) + 128 - cam.getX(), oz = ((cz + dz) << REGION_SHIFT) + 128 - cam.getZ();
++                if (Math.abs(ox) > REGION_RANGE + 128 || Math.abs(oz) > REGION_RANGE + 128) continue;
++                long key = pack(cx + dx, cz + dz);
++                Region r = REGIONS.get(key);
++                if (r == null) {
++                    create(key);
++                    continue;
++                }
++                long dt = Math.max(0L, now - r.lastTick);
++                double a = 1 - Math.exp(-dt / TAU_TICKS);
++                r.mean += (float) ((t - r.mean) * a);
++                r.lastTick = now;
++            }
++        }
++    }
++
++    /** Forgets the regions (disconnect). */
++    public static void reset() {
++        REGIONS.clear();
++        sinceSample = 0;
++    }
++
++    private static Region create(long key) {
++        Region r = new Region();
++        float hour = Calendar.hourOfDay(clock());
++        r.mean = ClientWeather.temperature() - 4f * (float) Math.cos(2 * Math.PI * (hour - 15) / 24.0);
++        ClientLevel level = Minecraft.getInstance().level;
++        r.lastTick = level == null ? 0L : level.getGameTime();
++        REGIONS.put(key, r);
++        return r;
++    }
++
++    private static long key(double x, double z) {
++        return pack((int) Math.floor(x) >> REGION_SHIFT, (int) Math.floor(z) >> REGION_SHIFT);
++    }
++
++    private static long pack(int rx, int rz) {
++        return ((long) rx << 32) ^ (rz & 0xffffffffL);
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyClient.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyClient.java
+new file mode 100644
+index 0000000..724aea5
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyClient.java
+@@ -0,0 +1,24 @@
++package com.github.xandergos.terraindiffusionmc.client.body;
++
++import net.minecraft.client.Minecraft;
++
++/**
++ * Client entry of the body feature (FINAL_EXPERIENCE §9.5, §9.6): payload receiver, HUD elements (feels-like line and
++ * the felt-temperature meter above the health bar), camera, overlay and {@code VisibleSun}.
++ *
++ * <p><b>Step 0 stub</b> (WP-D owns the body): does nothing.
++ */
++public final class BodyClient {
++    private BodyClient() {
++    }
++
++    public static void init() {
++    }
++
++    public static void tick(Minecraft mc) {
++    }
++
++    public static void reset() {
++        ClientBody.reset();
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyWind.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyWind.java
+new file mode 100644
+index 0000000..9793c6a
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/BodyWind.java
+@@ -0,0 +1,68 @@
++package com.github.xandergos.terraindiffusionmc.client.body;
++
++import com.github.xandergos.terraindiffusionmc.client.wind.AreaWind;
++import com.github.xandergos.terraindiffusionmc.wind.WindProfile;
++import net.minecraft.client.Minecraft;
++import net.minecraft.client.multiplayer.ClientLevel;
++import net.minecraft.core.BlockPos;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.LightLayer;
++
++/**
++ * The one felt-wind number for ears, eyes, HUD and windfx (FINAL_EXPERIENCE §7.15, §9.5):
++ * {@code rotate(shelteredU10, AreaWind.gustVeer)·AreaWind.gustFactor·k(z, z0)} from the body payload.
++ *
++ * <p><b>Step 0</b> (WP-D owns the body): always the fallback, {@code AreaWind.sample(point, AT_HEIGHT)·(skyLight/15)²}
++ * at the camera entity, with the log profile of the point's height above the feet. Client thread.
++ */
++public final class BodyWind {
++    public static final float HEAD_Z = 1.6f, BODY_Z = 1.0f;
++
++    private static final AreaWind.Sample SAMPLE = new AreaWind.Sample();
++
++    private BodyWind() {
++    }
++
++    /** Wind at eye height toward +x (m/s), gust and veer included. */
++    public static float headWindU(float pt) {
++        return fallback(HEAD_Z, pt, true);
++    }
++
++    public static float headWindV(float pt) {
++        return fallback(HEAD_Z, pt, false);
++    }
++
++    /** Wind at the body centre toward +x (m/s). */
++    public static float bodyWindU(float pt) {
++        return fallback(BODY_Z, pt, true);
++    }
++
++    public static float bodyWindV(float pt) {
++        return fallback(BODY_Z, pt, false);
++    }
++
++    /** WindProfile.k at the feet's z0. */
++    public static float k(float zMetres) {
++        Entity e = Minecraft.getInstance().getCameraEntity();
++        float z0 = WindProfile.z0(WindProfile.Surface.SHORT_GRASS);
++        if (e != null) z0 = AreaWind.sample(e.getX(), e.getY(), e.getZ(), AreaWind.AT_HEIGHT, 1f, SAMPLE).z0;
++        return WindProfile.k(zMetres, z0);
++    }
++
++    /** False: the fallback (AreaWind × skyView) is in use, no payload. */
++    public static boolean fromPayload() {
++        return false;
++    }
++
++    private static float fallback(float z, float pt, boolean u) {
++        Minecraft mc = Minecraft.getInstance();
++        ClientLevel level = mc.level;
++        Entity e = mc.getCameraEntity();
++        if (level == null || e == null) return 0f;
++        AreaWind.Sample s = AreaWind.sample(e.getX(), e.getY() + z, e.getZ(), AreaWind.AT_HEIGHT, pt, SAMPLE);
++        float sky = level.getBrightness(LightLayer.SKY, BlockPos.containing(e.getX(), e.getEyeY(), e.getZ())) / 15f;
++        float view = sky * sky;
++        float k = WindProfile.k(z, s.z0);
++        return (u ? s.u : s.v) * view * k;
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/ClientBody.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/ClientBody.java
+new file mode 100644
+index 0000000..836e95b
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/body/ClientBody.java
+@@ -0,0 +1,70 @@
++package com.github.xandergos.terraindiffusionmc.client.body;
++
++import com.github.xandergos.terraindiffusionmc.weather.body.BodyPayload;
++
++/**
++ * The player's body as the server reports it (FINAL_EXPERIENCE §7.15, §9.5): the last two payloads, interpolated over
++ * 20 ticks. The felt temperature ({@link #feelsLike}) is the number the body model uses; the survival meter above the
++ * health bar shows it.
++ *
++ * <p><b>Step 0 stub</b> (WP-D owns the body): never active; neutral values.
++ */
++public final class ClientBody {
++    public static final float NEUTRAL_CORE = 37.0f, NEUTRAL_SKIN = 34.0f;
++
++    private ClientBody() {
++    }
++
++    /** A payload arrived within 60 ticks. */
++    public static boolean active() {
++        return false;
++    }
++
++    public static float core(float pt) {
++        return NEUTRAL_CORE;
++    }
++
++    public static float skin(float pt) {
++        return NEUTRAL_SKIN;
++    }
++
++    /** Shivering heat (W/m²). */
++    public static float shiver(float pt) {
++        return 0f;
++    }
++
++    /** Wetness 0..1. */
++    public static float wetness(float pt) {
++        return 0f;
++    }
++
++    /** The felt temperature (°C) of the last payload; NaN when not active. */
++    public static float feelsLike() {
++        return Float.NaN;
++    }
++
++    /** The felt temperature (°C) interpolated between the last two payloads; NaN when not active. */
++    public static float feelsLike(float pt) {
++        return Float.NaN;
++    }
++
++    public static BodyPayload.Stage stage() {
++        return BodyPayload.Stage.NORMAL;
++    }
++
++    /** Felt wind (sheltered, 10 m-equivalent, no gusts), interpolated, m/s. */
++    public static float shelteredU10(float pt) {
++        return 0f;
++    }
++
++    public static float shelteredV10(float pt) {
++        return 0f;
++    }
++
++    /** The newest payload (network thread hands it to the client thread). Step 0: ignored. */
++    public static void receive(BodyPayload p) {
++    }
++
++    public static void reset() {
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/AreaWind.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/AreaWind.java
+new file mode 100644
+index 0000000..2ede5f4
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/AreaWind.java
+@@ -0,0 +1,224 @@
++package com.github.xandergos.terraindiffusionmc.client.wind;
++
++import com.github.xandergos.terraindiffusionmc.client.ExperienceSettings;
++import com.github.xandergos.terraindiffusionmc.client.atmos.ClientAtmos;
++import com.github.xandergos.terraindiffusionmc.wind.GustNoise;
++import com.github.xandergos.terraindiffusionmc.wind.Phenology;
++import com.github.xandergos.terraindiffusionmc.wind.Saltation;
++import com.github.xandergos.terraindiffusionmc.wind.ShelterCells;
++import com.github.xandergos.terraindiffusionmc.wind.WindProfile;
++import net.minecraft.client.Minecraft;
++import net.minecraft.world.entity.Entity;
++import net.minecraft.world.level.Level;
++
++/**
++ * The wind in the area (FINAL_EXPERIENCE §4): the open-air wind at each place, blocks included, independent of where
++ * the player stands. It drives foliage, rain, leaves, particles and sound emitters. API of record: §4.2.
++ *
++ * <p><b>Step 0 stub</b> (WP-A owns the body): the regional wind of {@link ClientAtmos} everywhere, gust factor 1, veer
++ * 0, profile 1, exposure 1, no cells. The air offsets and the phase integrate the regional wind, and the 18-block
++ * patch is the real one, so consumers can be written against it now. Nothing reads it before WP-A merges.
++ */
++public final class AreaWind {
++    public static final float OBJECT_METRES_PER_BLOCK = 1f;
++    public static final double WRAP = GustNoise.WRAP;          // 147456 blocks
++    public static final float PHASE_WRAP = 1000f;
++
++    // sample() flags (combinable)
++    public static final int AT_HEIGHT = 0;        // log profile at y (canopy law inside stands), exposure lerp(eLow, eHigh, smoothstep(2, 10, h))
++    public static final int CROWN = 1;            // profile 1 and eHigh: canopy tops, leaf release, crown emitters
++    public static final int MEAN_ONLY = 2;        // no gust factor and no veer (water emitters, sea state)
++    public static final int NO_BLOCK_SHELTER = 4; // exposure 1
++    public static final int U10_EQUIV = 8;        // profile 1 (10 m-equivalent); exposure eLow for h < 2 else eHigh; gust unless MEAN_ONLY
++
++    /** Client cell window: 48 × 48 cells of 4 blocks (owned here, filled by ColumnScanner in WP-A). */
++    public static final int CELLS = 48;
++
++    private static final GustNoise.Offset OFFSET = new GustNoise.Offset();
++    private static final GustNoise.Offset DRIFT = new GustNoise.Offset();
++    private static final ShelterCells SHELTER = new ShelterCells(CELLS, null);
++    private static final Saltation.State SALTATION = new Saltation.State();
++    private static final Phenology.LeafState SUMMER = new Phenology.LeafState(1f, 0f, 0f, 1f);
++
++    private static float meanU, meanV, gustiness;
++    private static float phase, oPhase;
++    private static long ticks;
++    private static float overrideU = Float.NaN, overrideV = Float.NaN, overrideGust = Float.NaN;
++
++    private AreaWind() {
++    }
++
++    /** Settings listeners and test hooks (WP-A). Step 0: nothing. */
++    public static void init() {
++    }
++
++    /** Called by ExperienceClient.tick after ClientWeather.tick, while a level is loaded and the game not paused. */
++    public static void tick(Minecraft mc) {
++        ClientAtmos.tick(mc);
++        ticks++;
++        Entity cam = mc.getCameraEntity();
++        double x = cam == null ? 0 : cam.getX(), z = cam == null ? 0 : cam.getZ();
++        double y = cam == null ? 0 : cam.getY();
++        meanU = Float.isNaN(overrideU) ? ClientAtmos.windU(x, y, z) : overrideU;
++        meanV = Float.isNaN(overrideV) ? ClientAtmos.windV(x, y, z) : overrideV;
++        gustiness = Float.isNaN(overrideGust) ? ClientAtmos.gustiness(x, z) : overrideGust;
++        OFFSET.advance(meanU, meanV, OBJECT_METRES_PER_BLOCK);
++        DRIFT.advance(meanU, meanV, OBJECT_METRES_PER_BLOCK);
++        oPhase = phase;
++        phase += (0.45f + 0.11f * Math.min(meanSpeed(), 40f)) * 0.05f;
++        if (phase >= PHASE_WRAP) {
++            phase -= PHASE_WRAP;
++            oPhase -= PHASE_WRAP;
++        }
++    }
++
++    /** Disconnect or dimension change. */
++    public static void reset() {
++        meanU = meanV = gustiness = 0f;
++        phase = oPhase = 0f;
++        ticks = 0;
++        OFFSET.reset();
++        DRIFT.reset();
++        ClientAtmos.reset();
++    }
++
++    /** A level is loaded, it is the overworld, and wind_effects is on. */
++    public static boolean active() {
++        Minecraft mc = Minecraft.getInstance();
++        return mc.level != null && mc.level.dimension() == Level.OVERWORLD && ExperienceSettings.windEffects();
++    }
++
++    /** AreaWind ticks since reset (a particle stamp). */
++    public static long ticks() {
++        return ticks;
++    }
++
++    // camera column, open air ~10 m, eased (foliage uniform, HUD)
++    public static float meanU() {
++        return meanU;
++    }
++
++    public static float meanV() {
++        return meanV;
++    }
++
++    public static float meanSpeed() {
++        return (float) Math.hypot(meanU, meanV);
++    }
++
++    public static float gustiness() {
++        return gustiness;
++    }
++
++    /** Open-air mean at (x, z) (MeanGrid, bilinear). Step 0: the regional wind. */
++    public static float meanU(double x, double z) {
++        return meanU;
++    }
++
++    public static float meanV(double x, double z) {
++        return meanV;
++    }
++
++    /** Object-scale air travel (blocks), wraps WRAP. */
++    public static float offsetX(float pt) {
++        return (float) OFFSET.x(pt);
++    }
++
++    public static float offsetZ(float pt) {
++        return (float) OFFSET.z(pt);
++    }
++
++    /** Landscape-scale air travel (blocks), wraps WRAP. */
++    public static float driftX(float pt) {
++        return (float) DRIFT.x(pt);
++    }
++
++    public static float driftZ(float pt) {
++        return (float) DRIFT.z(pt);
++    }
++
++    /** Integrated sway phase (cycles), wraps PHASE_WRAP. */
++    public static float phase(float pt) {
++        return oPhase + (phase - oPhase) * pt;
++    }
++
++    /** §3.1 gust factor; Step 0: 1. */
++    public static float gustFactor(double x, double z, float pt) {
++        return 1f;
++    }
++
++    /** Gust veer (radians); Step 0: 0. */
++    public static float gustVeer(double x, double z, float pt) {
++        return 0f;
++    }
++
++    /** The 18-block octave only, 0..1 (audio texture, foliage-patch sync). */
++    public static float patch(double x, double z, float pt) {
++        return GustNoise.patch(x, z, OFFSET.x(pt), OFFSET.z(pt));
++    }
++
++    /** meanSpeed·(gustFactor(camera) − 1), m/s; Step 0: 0. */
++    public static float gustExcessAtCamera(float pt) {
++        return 0f;
++    }
++
++    /** The wind at a point with the flags applied, into {@code out} (no allocation). Returns {@code out}. */
++    public static Sample sample(double x, double y, double z, int flags, float pt, Sample out) {
++        Sample s = out != null ? out : new Sample();
++        s.meanU = meanU;
++        s.meanV = meanV;
++        s.u = meanU;
++        s.v = meanV;
++        s.speed = (float) Math.hypot(meanU, meanV);
++        s.gust = 1f;
++        s.veer = 0f;
++        s.profile = 1f;
++        s.exposure = 1f;
++        s.z0 = WindProfile.z0(WindProfile.Surface.SHORT_GRASS);
++        s.inCanopy = false;
++        s.known = false;
++        return s;
++    }
++
++    public static float speedAt(double x, double y, double z, int flags, float pt) {
++        return meanSpeed();
++    }
++
++    /** eLow / eHigh of the cell; Step 0: 1. */
++    public static float exposure(double x, double z, boolean high) {
++        return 1f;
++    }
++
++    /** The client cell window, read only for audio. Step 0: empty (nothing known). */
++    public static ShelterCells cells() {
++        return SHELTER;
++    }
++
++    public static Saltation.State saltation(double x, double z) {
++        return SALTATION;
++    }
++
++    /** Leaf state of a kind at (x, z). Step 0: full summer leaves. */
++    public static Phenology.LeafState leaves(double x, double z, Phenology.Kind kind) {
++        return SUMMER;
++    }
++
++    /** Forces the camera mean and gustiness; NaN clears (tests and /td-sounds). */
++    public static void overrideForTest(float u, float v, float gustiness) {
++        overrideU = u;
++        overrideV = v;
++        overrideGust = gustiness;
++    }
++
++    /** Forces the region's 7-day mean and day of year; NaN / −1 clears. Step 0: ignored. */
++    public static void overrideRegionForTest(float tMean7d, int dayOfYear) {
++    }
++
++    public static final class Sample {
++        public float u, v, speed;         // the wind at the point, m/s (with the flags applied)
++        public float meanU, meanV;        // open-air mean there (MeanGrid)
++        public float gust, veer;          // factor and radians that were applied (1 and 0 with MEAN_ONLY)
++        public float profile, exposure, z0;
++        public boolean inCanopy, known;   // known: the cell was scanned
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnInfo.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnInfo.java
+new file mode 100644
+index 0000000..960f79f
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnInfo.java
+@@ -0,0 +1,34 @@
++package com.github.xandergos.terraindiffusionmc.client.wind;
++
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.material.FluidState;
++
++/**
++ * One scanned column, reused by {@link ColumnScanner} for every column (FINAL_EXPERIENCE §4.4). Frozen in Step 0.
++ * Heights are the first free y of the heightmap (WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES).
++ */
++public final class ColumnInfo {
++    /** Block coordinates of the column and its three heightmaps. */
++    public int x, z, ws, mb, mbnl;
++    /** State at mb − 1. */
++    public BlockState top;
++    /** State at ws − 1 when ws > mb (grass, flowers, crops), else null. */
++    public BlockState plant;
++    /** Fluid at mb − 1. */
++    public FluidState fluid;
++
++    public void set(int x, int z, int ws, int mb, int mbnl, BlockState top, BlockState plant, FluidState fluid) {
++        this.x = x;
++        this.z = z;
++        this.ws = ws;
++        this.mb = mb;
++        this.mbnl = mbnl;
++        this.top = top;
++        this.plant = plant;
++        this.fluid = fluid;
++    }
++
++    public void clear() {
++        set(0, 0, 0, 0, 0, null, null, null);
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnScanner.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnScanner.java
+new file mode 100644
+index 0000000..4d09ecd
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnScanner.java
+@@ -0,0 +1,45 @@
++package com.github.xandergos.terraindiffusionmc.client.wind;
++
++import net.minecraft.client.Minecraft;
++
++import java.util.ArrayList;
++import java.util.Collections;
++import java.util.List;
++
++/**
++ * One scan of loaded columns for visuals and audio (FINAL_EXPERIENCE §4.4): at most 4 chunks per tick around the
++ * camera, nearest dirty first, CHUNK_LOAD queued ahead, a full rescan about every 2 s; every registered
++ * {@link ColumnVisitor} sees the same {@link ColumnInfo}.
++ *
++ * <p><b>Step 0 stub</b> (WP-A owns the body): {@link #register} stores visitors; {@link #init} subscribes nothing and
++ * {@link #tick} scans nothing.
++ */
++public final class ColumnScanner {
++    private static final List<ColumnVisitor> VISITORS = new ArrayList<>();
++
++    private ColumnScanner() {
++    }
++
++    /** SurfaceCells (WP-A) and EmitterScanner (WP-B). Idempotent. */
++    public static void register(ColumnVisitor v) {
++        if (v != null && !VISITORS.contains(v)) VISITORS.add(v);
++    }
++
++    /** The registered visitors, read only. */
++    public static List<ColumnVisitor> visitors() {
++        return Collections.unmodifiableList(VISITORS);
++    }
++
++    /** Subscribes ClientChunkEvents.CHUNK_LOAD / CHUNK_UNLOAD (WP-A). Step 0: nothing. */
++    public static void init() {
++    }
++
++    public static void tick(Minecraft mc) {
++    }
++
++    public static void reset() {
++    }
++
++    public static void markDirty(int chunkX, int chunkZ) {
++    }
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnVisitor.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnVisitor.java
+new file mode 100644
+index 0000000..ee79799
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/ColumnVisitor.java
+@@ -0,0 +1,19 @@
++package com.github.xandergos.terraindiffusionmc.client.wind;
++
++import net.minecraft.world.level.chunk.LevelChunk;
++
++/**
++ * One consumer of the shared column scan (FINAL_EXPERIENCE §4.4): WP-A's {@code SurfaceCells} and WP-B's
++ * {@code EmitterScanner}. Register with {@link ColumnScanner#register}. Frozen in Step 0.
++ */
++public interface ColumnVisitor {
++    void beginChunk(LevelChunk chunk);
++
++    /** One loaded column. info is reused; copy what you keep. Client thread. */
++    void column(LevelChunk chunk, int lx, int lz, ColumnInfo info);
++
++    void endChunk(LevelChunk chunk);
++
++    /** The chunk was unloaded. */
++    void forget(int chunkX, int chunkZ);
++}
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/PrecipitationWind.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/PrecipitationWind.java
+new file mode 100644
+index 0000000..539b091
+--- /dev/null
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/wind/PrecipitationWind.java
+@@ -0,0 +1,34 @@
++package com.github.xandergos.terraindiffusionmc.client.wind;
++
++import net.minecraft.client.Minecraft;
++
++/**
++ * Rain and snow columns slanted along the drop path (FINAL_EXPERIENCE §5.2, §9.2).
++ *
++ * <p><b>Step 0 stub</b> (WP-A owns the body): off; no slant, no fall speed.
++ */
++public final class PrecipitationWind {
++    private PrecipitationWind() {
++    }
++
++    public static void tick(Minecraft mc) {
++    }
++
++    public static void reset() {
++    }
++
++    /** Whether slanting applies now (§5.2 rule: setting, vanilla or patched Photon). Step 0: false. */
++    public static boolean enabled() {
++        return false;
++    }
++
++    /** Mean |s| near the camera (horizontal blocks per block of fall), for uPrecipSlant and the HUD. */
++    public static float slantAtCamera(float pt) {
++        return 0f;
++    }
++
++    /** Fall speed w (m/s) near the camera. */
++    public static float fallSpeedAtCamera() {
++        return 0f;
++    }
++}
+diff --git a/src/client/resources/terrain-diffusion-mc.bodyclient.mixins.json b/src/client/resources/terrain-diffusion-mc.bodyclient.mixins.json
+new file mode 100644
+index 0000000..5279e04
+--- /dev/null
++++ b/src/client/resources/terrain-diffusion-mc.bodyclient.mixins.json
+@@ -0,0 +1,10 @@
++{
++  "required": true,
++  "minVersion": "0.8",
++  "package": "com.github.xandergos.terraindiffusionmc.mixin.client.body",
++  "compatibilityLevel": "JAVA_25",
++  "client": [],
++  "injectors": {
++    "defaultRequire": 1
++  }
++}
+diff --git a/src/client/resources/terrain-diffusion-mc.sound.mixins.json b/src/client/resources/terrain-diffusion-mc.sound.mixins.json
+new file mode 100644
+index 0000000..7ef6975
+--- /dev/null
++++ b/src/client/resources/terrain-diffusion-mc.sound.mixins.json
+@@ -0,0 +1,10 @@
++{
++  "required": true,
++  "minVersion": "0.8",
++  "package": "com.github.xandergos.terraindiffusionmc.mixin.client.sound",
++  "compatibilityLevel": "JAVA_25",
++  "client": [],
++  "injectors": {
++    "defaultRequire": 1
++  }
++}
+diff --git a/src/client/resources/terrain-diffusion-mc.wind.mixins.json b/src/client/resources/terrain-diffusion-mc.wind.mixins.json
+new file mode 100644
+index 0000000..96339b0
+--- /dev/null
++++ b/src/client/resources/terrain-diffusion-mc.wind.mixins.json
+@@ -0,0 +1,10 @@
++{
++  "required": true,
++  "minVersion": "0.8",
++  "package": "com.github.xandergos.terraindiffusionmc.mixin.client.wind",
++  "compatibilityLevel": "JAVA_25",
++  "client": [],
++  "injectors": {
++    "defaultRequire": 1
++  }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/TerrainDiffusionMc.java b/src/main/java/com/github/xandergos/terraindiffusionmc/TerrainDiffusionMc.java
+index 8d1b456..a68d50f 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/TerrainDiffusionMc.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/TerrainDiffusionMc.java
+@@ -121,6 +121,7 @@ public class TerrainDiffusionMc implements ModInitializer {
+                 dispatcher.register(literal("td-weather").executes(TerrainDiffusionMc::executeWeather));
+         });
+         com.github.xandergos.terraindiffusionmc.weather.WeatherBootstrap.init();
++        com.github.xandergos.terraindiffusionmc.weather.body.BodyInit.init();
+     }
+ 
+     private static void registerFeature(String name, Feature<?> feature) {
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/AirView.java b/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/AirView.java
+new file mode 100644
+index 0000000..455e888
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/AirView.java
+@@ -0,0 +1,27 @@
++package com.github.xandergos.terraindiffusionmc.atmos;
++
++/**
++ * The open-air state the experience features read (FINAL_EXPERIENCE §2.2, §9.3): the fields of the atmosphere
++ * contract's {@code WeatherService.Air}, plus whether they came from the contract ({@code false}: the fallback built
++ * from today's regional weather).
++ *
++ * <p>Units: tempC °C; humidity 0..1; windU/V m/s toward +x (east) / +z (south), open air about 10 m above ground,
++ * not reduced by blocks; gustiness I = σ/U; cloudCover and lowCloud 0..1; precipRate mm/h (Earth-equivalent);
++ * precipType 0 none, 1 rain, 2 snow, 3 sleet or freezing rain, 4 hail; sunAltitudeDeg physical altitude; directBeam
++ * W/m² normal to the beam; diffuse W/m² on a horizontal surface; yearPhase 0..1 from 1 January.
++ */
++public record AirView(float tempC, float humidity, float windU, float windV, float gustiness, float cloudCover,
++                      float lowCloud, float precipRate, int precipType, float sunAltitudeDeg, float directBeam,
++                      float diffuse, float yearPhase, boolean fromContract) {
++    // Step 5: public static AirView of(com.github.xandergos.terraindiffusionmc.weather.WeatherService.Air a)
++
++    /** Wind speed (m/s). */
++    public float windSpeed() {
++        return (float) Math.hypot(windU, windV);
++    }
++
++    /** Fallback precipitation rate (mm/h) from the legacy 0..1 rain strength: 0.3 + 25·rain² above 0.02. */
++    public static float precipRateFromRain(float rain) {
++        return rain > 0.02f ? 0.3f + 25f * rain * rain : 0f;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Atmos.java b/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Atmos.java
+new file mode 100644
+index 0000000..1da3e56
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Atmos.java
+@@ -0,0 +1,58 @@
++package com.github.xandergos.terraindiffusionmc.atmos;
++
++import com.github.xandergos.terraindiffusionmc.weather.WeatherModel;
++import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
++import net.minecraft.core.BlockPos;
++import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.level.biome.Biome;
++
++/**
++ * The server's one door to the atmosphere for the experience features (FINAL_EXPERIENCE §2.2, §9.3). Server thread.
++ *
++ * <p>Fallback body (Step 0, compiles against today's weather): {@link WeatherService#local} at the point, the regional
++ * (unsheltered) wind, the legacy rain strength turned into a rate, the biome's precipitation kind, and the sun of
++ * {@link Calendar}. Step 5 replaces the body of {@link #air} with {@code AirView.of(WeatherService.air(...))}.
++ */
++public final class Atmos {
++    private Atmos() {
++    }
++
++    /** Open-air state at a block-space point (y as the eye or body height). */
++    public static AirView air(ServerLevel level, double x, double y, double z) {
++        WeatherService.Local local = WeatherService.local(level, x, y, z);
++        WeatherModel.Sample w = local.weather();
++        float cloud = clamp01(w.cloud());
++        float rate = AirView.precipRateFromRain(w.rain());
++        int type = 0;
++        if (rate > 0f) {
++            BlockPos pos = BlockPos.containing(x, y, z);
++            Biome.Precipitation p = level.getBiome(pos).value().getPrecipitationAt(pos, level.getSeaLevel());
++            type = p == Biome.Precipitation.SNOW ? 2 : p == Biome.Precipitation.RAIN ? 1 : 0;
++            if (type == 0) rate = 0f;
++        }
++        long clock = level.getOverworldClockTime();
++        Calendar.Sun sun = Calendar.sun(clock, Calendar.latitudeDeg(z), cloud);
++        return new AirView(local.temperature(), local.humidity(), w.windU(), w.windV(), local.wind().gustiness(),
++                cloud, 0f, rate, type, sun.altitudeDeg(), sun.beamNormal(), sun.diffuseHorizontal(),
++                Calendar.yearPhase(clock), false);
++    }
++
++    /** Water temperature (°C) at a column, or NaN when unknown (the body then keeps its own EMA). Fallback: NaN. */
++    public static float waterTempC(ServerLevel level, double x, double z) {
++        return Float.NaN;
++    }
++
++    /** Whether distant terrain hides the sun at a column. Fallback: false (block rays still see 64 blocks). */
++    public static boolean terrainShaded(ServerLevel level, double x, double z) {
++        return false;
++    }
++
++    /** Physical sun azimuth (degrees from north, clockwise). Fallback: {@link Calendar#sun}. */
++    public static float sunAzimuthDeg(ServerLevel level) {
++        return Calendar.sun(level.getOverworldClockTime(), Calendar.FALLBACK_LATITUDE, 0f).azimuthDeg();
++    }
++
++    private static float clamp01(float v) {
++        return Float.isNaN(v) ? 0f : Math.max(0f, Math.min(1f, v));
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Calendar.java b/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Calendar.java
+new file mode 100644
+index 0000000..86600f3
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/atmos/Calendar.java
+@@ -0,0 +1,98 @@
++package com.github.xandergos.terraindiffusionmc.atmos;
++
++/**
++ * Calendar and sun for the experience features (FINAL_EXPERIENCE §2.2, §2.3). A 365-day year, no leap years,
++ * {@code dayOfYear} 0-based (0 = 1 January), as {@code CalendarHud}. The clock is
++ * {@code level.getOverworldClockTime()} (24000 ticks per day; tick 0 is 06:00).
++ *
++ * <p>Fallback bodies (Step 0). Step 5 delegates every method to {@code weather/Season} once the atmosphere contract
++ * lands; the signatures do not change.
++ */
++public final class Calendar {
++    public static final long TICKS_PER_DAY = 24000L;
++    public static final int DAYS_PER_YEAR = 365;
++    /** Latitude used everywhere until the contract provides one. */
++    public static final float FALLBACK_LATITUDE = 45f;
++    /** Clear-sky Meinel beam: solar constant (W/m²). */
++    public static final float SOLAR_CONSTANT = 1353f;
++
++    private Calendar() {
++    }
++
++    public static long dayIndex(long clock) {
++        return Math.floorDiv(clock, TICKS_PER_DAY);
++    }
++
++    public static int dayOfYear(long clock) {
++        return (int) Math.floorMod(dayIndex(clock), (long) DAYS_PER_YEAR);
++    }
++
++    /** 0..1 through the year: (dayOfYear + fraction of the clock's day) / 365, as {@code Season.yearPhase}. */
++    public static float yearPhase(long clock) {
++        double dayFrac = Math.floorMod(clock, TICKS_PER_DAY) / (double) TICKS_PER_DAY;
++        return (float) ((dayOfYear(clock) + dayFrac) / DAYS_PER_YEAR);
++    }
++
++    /** Hour of the day, 0..24 (tick 0 is 06:00, as vanilla). */
++    public static float hourOfDay(long clock) {
++        return (float) ((Math.floorMod(clock, TICKS_PER_DAY) / 1000.0 + 6.0) % 24.0);
++    }
++
++    /** Solar declination (degrees), Cooper (1969), for a 0-based day of year. */
++    public static float declinationDeg(int dayOfYear) {
++        return (float) (23.45 * Math.sin(2 * Math.PI * (284 + dayOfYear + 1) / (double) DAYS_PER_YEAR));
++    }
++
++    /** Latitude (degrees) at block z. Fallback: 45 everywhere. */
++    public static float latitudeDeg(double z) {
++        return FALLBACK_LATITUDE;
++    }
++
++    /**
++     * The sun: physical altitude and azimuth (degrees; azimuth from north, clockwise), clear-sky Meinel beam normal to
++     * the sun times the Kasten–Czeplak cloud factor (1 − 0.75·cloud^3.4), and the diffuse light on a horizontal
++     * surface (W/m²).
++     */
++    public record Sun(float altitudeDeg, float azimuthDeg, float beamNormal, float diffuseHorizontal) {
++    }
++
++    /**
++     * The sun at a clock time and latitude. The physical day (sunrise to sunset at this date and latitude) is warped
++     * onto vanilla's 06:00–18:00 day, and the night onto 18:00–06:00, so the physical and the visible sun rise and set
++     * together.
++     */
++    public static Sun sun(long clock, float latitudeDeg, float cloudCover) {
++        double h = hourOfDay(clock);
++        double phi = Math.toRadians(Math.max(-89.9, Math.min(89.9, latitudeDeg)));
++        double dec = Math.toRadians(declinationDeg(dayOfYear(clock)));
++        double c = -Math.tan(phi) * Math.tan(dec);
++        double h0 = c >= 1 ? 0 : c <= -1 ? 180 : Math.toDegrees(Math.acos(c));   // half day, degrees of hour angle
++        double dayLen = 2 * h0 / 15.0;                                            // hours
++        double solar;
++        if (h >= 6 && h < 18) {
++            solar = 12 - dayLen / 2 + (h - 6) / 12.0 * dayLen;
++        } else {
++            double f = ((h - 18 + 24) % 24) / 12.0;
++            solar = 12 + dayLen / 2 + f * (24 - dayLen);
++        }
++        double ha = Math.toRadians(15 * (solar - 12));
++        double sinAlt = Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(ha);
++        double alt = Math.toDegrees(Math.asin(Math.max(-1, Math.min(1, sinAlt))));
++        double east = -Math.cos(dec) * Math.sin(ha);
++        double north = Math.sin(dec) * Math.cos(phi) - Math.cos(dec) * Math.sin(phi) * Math.cos(ha);
++        double az = (Math.toDegrees(Math.atan2(east, north)) + 360) % 360;
++
++        float cloud = Math.max(0f, Math.min(1f, Float.isNaN(cloudCover) ? 0f : cloudCover));
++        double beam = 0, diffuse;
++        if (alt > 0) {
++            double s = Math.sin(Math.toRadians(Math.max(alt, 0.5)));
++            double am = 1 / s;
++            double clear = SOLAR_CONSTANT * Math.pow(0.7, Math.pow(am, 0.678));
++            beam = clear * (1 - 0.75 * Math.pow(cloud, 3.4));
++            diffuse = 0.12 * clear * Math.sin(Math.toRadians(alt)) + 20 + 100 * cloud * Math.sin(Math.toRadians(alt));
++        } else {
++            diffuse = alt > -5 ? Math.max(0, 20 + 4 * alt) : 0;
++        }
++        return new Sun((float) alt, (float) az, (float) beam, (float) diffuse);
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyApi.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyApi.java
+new file mode 100644
+index 0000000..1f015b0
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyApi.java
+@@ -0,0 +1,39 @@
++package com.github.xandergos.terraindiffusionmc.weather.body;
++
++import net.minecraft.server.level.ServerPlayer;
++
++/**
++ * What other features may read of a player's body (FINAL_EXPERIENCE §9.4). Server thread, read only.
++ *
++ * <p>Step 0: neutral values (nobody is simulated). WP-C fills the bodies from {@code BodyService}.
++ */
++public final class BodyApi {
++    /** Neutral core temperature (°C). */
++    public static final float NEUTRAL_CORE = 37.0f;
++
++    private BodyApi() {
++    }
++
++    /** Whether the body of this player is simulated (survival or adventure, game rule on, overworld-like level). */
++    public static boolean simulated(ServerPlayer p) {
++        return false;
++    }
++
++    public static float coreC(ServerPlayer p) {
++        return NEUTRAL_CORE;
++    }
++
++    /** The felt temperature (°C) the body model uses; NaN while not simulated. */
++    public static float feelsLikeC(ServerPlayer p) {
++        return Float.NaN;
++    }
++
++    /** Felt wind, m/s (10 m-equivalent, sheltered, no gusts); 0 while not simulated. */
++    public static float shelteredU10(ServerPlayer p) {
++        return 0f;
++    }
++
++    public static BodyPayload.Stage stage(ServerPlayer p) {
++        return BodyPayload.Stage.NORMAL;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyInit.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyInit.java
+new file mode 100644
+index 0000000..eba6671
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyInit.java
+@@ -0,0 +1,23 @@
++package com.github.xandergos.terraindiffusionmc.weather.body;
++
++import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
++
++/**
++ * Common entry of the body feature (FINAL_EXPERIENCE §7.14), called at the end of {@code TerrainDiffusionMc.onInitialize}.
++ *
++ * <p>Step 0: registers both payload types and nothing else. WP-C adds the attachment, game rules, events, the server
++ * tick, the {@code SunTiltPayload} receiver and {@code /td-body}.
++ */
++public final class BodyInit {
++    private static boolean done;
++
++    private BodyInit() {
++    }
++
++    public static void init() {
++        if (done) return;
++        done = true;
++        PayloadTypeRegistry.clientboundPlay().register(BodyPayload.TYPE, BodyPayload.CODEC);
++        PayloadTypeRegistry.serverboundPlay().register(SunTiltPayload.TYPE, SunTiltPayload.CODEC);
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyPayload.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyPayload.java
+new file mode 100644
+index 0000000..2eb7467
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/BodyPayload.java
+@@ -0,0 +1,135 @@
++package com.github.xandergos.terraindiffusionmc.weather.body;
++
++import net.minecraft.network.RegistryFriendlyByteBuf;
++import net.minecraft.network.codec.StreamCodec;
++import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
++import net.minecraft.resources.Identifier;
++
++/**
++ * The body state of one player, server to client (FINAL_EXPERIENCE §7.14, §9.4; design_body §10.2). 37 bytes, in the
++ * field order of the record. Fixed-point fields: {@code core100} °C × 100, {@code shiver2} W/m² / 2, {@code sweat4}
++ * g/(m²h) / 4, {@code wet255} wetness × 255, {@code feelsLike10}, {@code airUsed10} and {@code mrt10} °C × 10,
++ * {@code shelteredU100/V100} the sheltered 10 m-equivalent mean wind (m/s × 100), {@code sunExposure255} and
++ * {@code skyView255} × 255, {@code sourceFlux} W/m², {@code indoorDelta4} K × 4, {@code clo50} clo × 50,
++ * {@code windproof255} × 255, {@code met20} met × 20, {@code k} the physiology speed, {@code coreTrendMilliK} mK per
++ * game minute. Bytes are unsigned except {@code indoorDelta4}.
++ */
++public record BodyPayload(byte version, short flags, short core100, short skin100, short hand100,
++                          byte shiver2, byte sweat4, byte wet255, short feelsLike10, short airUsed10, short mrt10,
++                          short shelteredU100, short shelteredV100, byte z0Code, byte sunExposure255, byte skyView255,
++                          short sourceFlux, byte indoorDelta4, byte clo50, byte windproof255, byte met20,
++                          byte stage, byte slowPct, byte dexPct, byte k, short coreTrendMilliK)
++        implements CustomPacketPayload {
++    public static final byte VERSION = 1;
++    public static final int BYTES = 37;
++    public static final Type<BodyPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "body"));
++    public static final StreamCodec<RegistryFriendlyByteBuf, BodyPayload> CODEC = StreamCodec.of(BodyPayload::write, BodyPayload::read);
++    public static final int F_SIMULATED = 1, F_EFFECTS = 2, F_INDOORS = 4, F_UNDERGROUND = 8, F_IN_SUN = 16,
++            F_NEAR_FIRE = 32, F_WET = 64, F_IMMERSED = 128, F_SLEEPING = 256, F_FIRE_RES = 512, F_LETHAL = 1024,
++            F_POWDER_SNOW = 2048, F_PEACEFUL = 4096, F_GRACE = 8192;
++
++    public enum Stage { NORMAL, CHILLY, SHIVERING, MILD_HYPO, MODERATE_HYPO, SEVERE_HYPO,
++                        HEAT_STRESS, HEAT_EXHAUSTION, SEVERE_HEAT_EXHAUSTION, HEAT_STROKE }
++
++    private static final Stage[] STAGES = Stage.values();
++
++    private static void write(RegistryFriendlyByteBuf buf, BodyPayload p) {
++        buf.writeByte(p.version);
++        buf.writeShort(p.flags);
++        buf.writeShort(p.core100);
++        buf.writeShort(p.skin100);
++        buf.writeShort(p.hand100);
++        buf.writeByte(p.shiver2);
++        buf.writeByte(p.sweat4);
++        buf.writeByte(p.wet255);
++        buf.writeShort(p.feelsLike10);
++        buf.writeShort(p.airUsed10);
++        buf.writeShort(p.mrt10);
++        buf.writeShort(p.shelteredU100);
++        buf.writeShort(p.shelteredV100);
++        buf.writeByte(p.z0Code);
++        buf.writeByte(p.sunExposure255);
++        buf.writeByte(p.skyView255);
++        buf.writeShort(p.sourceFlux);
++        buf.writeByte(p.indoorDelta4);
++        buf.writeByte(p.clo50);
++        buf.writeByte(p.windproof255);
++        buf.writeByte(p.met20);
++        buf.writeByte(p.stage);
++        buf.writeByte(p.slowPct);
++        buf.writeByte(p.dexPct);
++        buf.writeByte(p.k);
++        buf.writeShort(p.coreTrendMilliK);
++    }
++
++    private static BodyPayload read(RegistryFriendlyByteBuf buf) {
++        return new BodyPayload(buf.readByte(), buf.readShort(), buf.readShort(), buf.readShort(), buf.readShort(),
++                buf.readByte(), buf.readByte(), buf.readByte(), buf.readShort(), buf.readShort(), buf.readShort(),
++                buf.readShort(), buf.readShort(), buf.readByte(), buf.readByte(), buf.readByte(),
++                buf.readShort(), buf.readByte(), buf.readByte(), buf.readByte(), buf.readByte(),
++                buf.readByte(), buf.readByte(), buf.readByte(), buf.readByte(), buf.readShort());
++    }
++
++    @Override
++    public Type<? extends CustomPacketPayload> type() {
++        return TYPE;
++    }
++
++    public boolean has(int flag) {
++        return (flags & flag) != 0;
++    }
++
++    /** Core temperature (°C). */
++    public float core() {
++        return core100 / 100f;
++    }
++
++    /** Mean skin temperature (°C). */
++    public float skin() {
++        return skin100 / 100f;
++    }
++
++    /** Hand temperature (°C). */
++    public float hand() {
++        return hand100 / 100f;
++    }
++
++    /** Sheltered 10 m-equivalent mean wind toward +x (m/s): the felt wind U10s of §7.3. */
++    public float shelteredU10() {
++        return shelteredU100 / 100f;
++    }
++
++    public float shelteredV10() {
++        return shelteredV100 / 100f;
++    }
++
++    /** "Feels like" (°C): the felt temperature of §7.13. */
++    public float feelsLike() {
++        return feelsLike10 / 10f;
++    }
++
++    /** The air temperature the body used (°C; room or cave air where that applies). */
++    public float airUsed() {
++        return airUsed10 / 10f;
++    }
++
++    /** Mean radiant temperature (°C). */
++    public float mrt() {
++        return mrt10 / 10f;
++    }
++
++    /** Wetness 0..1. */
++    public float wetness() {
++        return (wet255 & 0xFF) / 255f;
++    }
++
++    /** Shivering heat (W/m²). */
++    public float shiver() {
++        return (shiver2 & 0xFF) * 2f;
++    }
++
++    public Stage stageEnum() {
++        int s = stage & 0xFF;
++        return s < STAGES.length ? STAGES[s] : Stage.NORMAL;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/SunTiltPayload.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/SunTiltPayload.java
+new file mode 100644
+index 0000000..8cb257a
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/body/SunTiltPayload.java
+@@ -0,0 +1,32 @@
++package com.github.xandergos.terraindiffusionmc.weather.body;
++
++import net.minecraft.network.RegistryFriendlyByteBuf;
++import net.minecraft.network.codec.StreamCodec;
++import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
++import net.minecraft.resources.Identifier;
++
++/**
++ * Client to server (FINAL_EXPERIENCE §7.4, §7.14): the shader pack's sun path rotation in degrees (0 without shaders),
++ * so the server's shade test follows the visible sun. 5 bytes. The server clamps it to ±60°.
++ */
++public record SunTiltPayload(byte version, float sunPathRotationDeg) implements CustomPacketPayload {
++    public static final byte VERSION = 1;
++    public static final float MAX_DEG = 60f;
++    public static final Type<SunTiltPayload> TYPE = new Type<>(Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "sun_tilt"));
++    public static final StreamCodec<RegistryFriendlyByteBuf, SunTiltPayload> CODEC = StreamCodec.of(
++            (buf, p) -> {
++                buf.writeByte(p.version);
++                buf.writeFloat(p.sunPathRotationDeg);
++            },
++            buf -> new SunTiltPayload(buf.readByte(), buf.readFloat()));
++
++    /** The tilt clamped to ±60°; NaN gives 0. */
++    public float clampedDeg() {
++        return Float.isNaN(sunPathRotationDeg) ? 0f : Math.max(-MAX_DEG, Math.min(MAX_DEG, sunPathRotationDeg));
++    }
++
++    @Override
++    public Type<? extends CustomPacketPayload> type() {
++        return TYPE;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/BlockShelter.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/BlockShelter.java
+new file mode 100644
+index 0000000..9134abc
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/BlockShelter.java
+@@ -0,0 +1,50 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++import net.minecraft.world.level.Level;
++
++/**
++ * The one block-shelter law (windbreak deficit) for visuals, audio and the body (FINAL_EXPERIENCE §3.3).
++ *
++ * <p>Step 0: {@link #deficit} is complete; {@link #exposure} and {@link #factor} return 1 (no shelter) until WP-A
++ * lands the ray walk over {@link ShelterCells}.
++ */
++public final class BlockShelter {
++    public static final float SOLID_D0 = 0.85f, SOLID_XD = 6f, POROUS_D0 = 0.60f, POROUS_XD = 12f, MIN_E = 0.12f;
++    public static final int REACH = 64;
++    /** Ray weights (centre, each side) and the side-ray angle (degrees). */
++    public static final float RAY_CENTRE = 0.5f, RAY_SIDE = 0.25f, SIDE_DEG = 20f;
++    /** Sample distances along each upwind ray (blocks). */
++    public static final int[] SAMPLES = {4, 8, 12, 16, 20, 24, 32, 40, 48, 56, 64};
++
++    private BlockShelter() {
++    }
++
++    /**
++     * Fraction of the open wind removed at x/H downwind of an obstacle of crosswind width W/H:
++     * {@code d0·min(1, W/(2H))^0.5·exp(−max(0, ξ − 1)/(xd·min(1, 0.5 + W/(4H))))}.
++     */
++    public static float deficit(boolean porous, float xOverH, float wOverH) {
++        float d0 = porous ? POROUS_D0 : SOLID_D0, xd = porous ? POROUS_XD : SOLID_XD;
++        float w = Math.max(0f, wOverH);
++        double width = Math.sqrt(Math.min(1.0, w / 2.0));
++        double reach = xd * Math.min(1.0, 0.5 + w / 4.0);
++        if (reach <= 0) return 0f;
++        return (float) (d0 * width * Math.exp(-Math.max(0.0, xOverH - 1.0) / reach));
++    }
++
++    /** Exposure E (MIN_E..1) at (x, z) for a receiver at refY with the wind blowing toward windDirRad. Step 0: 1. */
++    public static float exposure(ShelterCells cells, double x, double z, double refY, float windDirRad, Scratch s) {
++        return 1f;
++    }
++
++    /** windfx convenience over a one-shot server ShelterCells. Step 0: 1. */
++    public static float factor(Level level, double x, double feetY, double z, float upwindRad, float zc) {
++        return 1f;
++    }
++
++    /** Reusable buffers for {@link #exposure}; no allocation per call. */
++    public static final class Scratch {
++        public final float[] deficits = new float[3];
++        public final float[] widths = new float[SAMPLES.length];
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/GustNoise.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/GustNoise.java
+new file mode 100644
+index 0000000..6d2bb5b
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/GustNoise.java
+@@ -0,0 +1,118 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++/**
++ * The one bounded gust field shared by visuals, audio and the body (FINAL_EXPERIENCE §3.1). Pure math, no game state.
++ *
++ * <p>Positions are in blocks. The field is evaluated at {@code p = position − offset}, where the offset is the integrated
++ * air travel ({@link Offset}), so gusts sweep downwind at the wind speed (Taylor's frozen turbulence). All three octaves
++ * repeat every {@link #WRAP} blocks, so the offset can wrap without a seam.
++ */
++public final class GustNoise {
++    public static final double L1 = 192, L2 = 64, L0 = 18, WRAP = 147456;
++    public static final double SIGMA = 0.2771, AMPN = 1.0336, SKEW = 0.25, KNEE = 2.4, CAP = 3.2, FLOOR = 2.5, I_MAX = 0.4;
++    /** Veer: gain on the unit noises and the clamp (radians). */
++    public static final double VEER_GAIN = 1.261, VEER_MAX = 0.6;
++    /** Veer octaves (blocks): both divide {@link #WRAP} into whole multiples of 256 cells. */
++    public static final double V1 = 96, V2 = 32;
++
++    private GustNoise() {
++    }
++
++    /** td_pcg3(uvec3(x, y, z)).x / 2^32: the shader's hash (td_weather.glsl), bit for bit. */
++    static double hash(int x, int y, int z) {
++        int vx = x * 1664525 + 1013904223, vy = y * 1664525 + 1013904223, vz = z * 1664525 + 1013904223;
++        vx += vy * vz;
++        vy += vz * vx;
++        vz += vx * vy;
++        vx ^= vx >>> 16;
++        vy ^= vy >>> 16;
++        vz ^= vz >>> 16;
++        vx += vy * vz;
++        return (vx & 0xFFFFFFFFL) * (1.0 / 4294967296.0);
++    }
++
++    /** CPU twin of {@code td_noise2_wrap}: 2-D value noise, 0..1, repeating every 256 cells. */
++    public static double noise2wrap(double x, double y) {
++        double ix = Math.floor(x), iy = Math.floor(y);
++        double fx = x - ix, fy = y - iy;
++        double ux = fx * fx * (3 - 2 * fx), uy = fy * fy * (3 - 2 * fy);
++        int cx = (int) ix, cy = (int) iy;
++        double a = hash(cx & 255, cy & 255, 7), b = hash((cx + 1) & 255, cy & 255, 7);
++        double d = hash(cx & 255, (cy + 1) & 255, 7), e = hash((cx + 1) & 255, (cy + 1) & 255, 7);
++        double ab = a + (b - a) * ux, de = d + (e - d) * ux;
++        return ab + (de - ab) * uy;
++    }
++
++    /** The weighted octaves at p = position − offset (blocks); mean about 0, standard deviation {@link #SIGMA}. */
++    public static double raw(double px, double pz) {
++        return 0.55 * (2 * noise2wrap(px / L1 + 101.37, pz / L1 + 57.91) - 1)
++                + 0.30 * (2 * noise2wrap(px / L2 + 17.23, pz / L2 + 211.41) - 1)
++                + 0.15 * (2 * noise2wrap(px / L0, pz / L0) - 1);
++    }
++
++    /**
++     * The gust factor at (x, z): mean about 1, spread about the gustiness I, gusts sharper than lulls, bounded to
++     * [max(0.05, 1 − 2.5 I), 1 + 3.2 I] with a soft knee at 1 + 2.4 I.
++     */
++    public static float factor(double x, double z, double offX, double offZ, float gustiness) {
++        double i = Math.max(0.0, Math.min(I_MAX, gustiness));
++        if (!(i > 0)) return 1f;
++        double n = raw(x - offX, z - offZ) / SIGMA;
++        double f = 1 + i * (n + SKEW * (n * n - 1)) / AMPN;
++        double k0 = 1 + KNEE * i, cap = 1 + CAP * i;
++        if (f > k0) f = k0 + (cap - k0) * Math.tanh((f - k0) / (cap - k0));
++        f = Math.max(f, Math.max(0.05, 1 - FLOOR * i));
++        return (float) f;
++    }
++
++    /** The turn of the gust from the mean direction (radians), larger in light winds; clamped to ±0.6. */
++    public static float veer(double x, double z, double offX, double offZ, float gustiness, float meanSpeed) {
++        double i = Math.max(0.0, Math.min(I_MAX, gustiness));
++        double px = x - offX, pz = z - offZ;
++        double m1 = 2 * noise2wrap(px / V1 + 311.7, pz / V1 + 71.3) - 1;
++        double m2 = 2 * noise2wrap(px / V2 + 53.9, pz / V2 + 401.2) - 1;
++        double v = (1.6 * i + 1.2 / (1 + Math.abs(meanSpeed))) * VEER_GAIN * (0.7 * m1 + 0.3 * m2);
++        return (float) Math.max(-VEER_MAX, Math.min(VEER_MAX, v));
++    }
++
++    /** The 18-block octave alone, 0..1: exactly the shader's foliage patch (audio texture only, never a level). */
++    public static float patch(double x, double z, double offX, double offZ) {
++        return (float) noise2wrap((x - offX) / L0, (z - offZ) / L0);
++    }
++
++    /** Integrated air travel (blocks), wrapping every {@link #WRAP} blocks. One instance per consumer clock. */
++    public static final class Offset {
++        private double x, z, ox, oz;
++
++        /** One tick (0.05 s) of travel with the wind (u, v) in m/s. */
++        public void advance(float u, float v, float metresPerBlock) {
++            double mpb = metresPerBlock > 0 ? metresPerBlock : 1;
++            ox = x;
++            oz = z;
++            x += u / mpb * 0.05;
++            z += v / mpb * 0.05;
++            if (x >= WRAP || x < 0) {
++                double w = Math.floor(x / WRAP) * WRAP;
++                x -= w;
++                ox -= w;
++            }
++            if (z >= WRAP || z < 0) {
++                double w = Math.floor(z / WRAP) * WRAP;
++                z -= w;
++                oz -= w;
++            }
++        }
++
++        public double x(float pt) {
++            return ox + (x - ox) * pt;
++        }
++
++        public double z(float pt) {
++            return oz + (z - oz) * pt;
++        }
++
++        public void reset() {
++            x = z = ox = oz = 0;
++        }
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/Phenology.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/Phenology.java
+new file mode 100644
+index 0000000..8ffa2a3
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/Phenology.java
+@@ -0,0 +1,165 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++import net.minecraft.world.level.block.Block;
++import net.minecraft.world.level.block.Blocks;
++
++/**
++ * Leaf state from temperature, day of year and day length (FINAL_EXPERIENCE §3.6): one state per 256-block region,
++ * the same for the visuals (leaf fall, autumn tint) and the audio (leaves or bare branches).
++ */
++public final class Phenology {
++    public enum Kind { DECIDUOUS, EVERGREEN, CHERRY, OTHER }
++
++    /** {@code releaseFactor} is S of §5.5: 0.35 + 0.65·leafOn + dropRate (about 1 in summer, peak about 3.7). */
++    public record LeafState(float leafOn, float colour, float dropRate, float releaseFactor) {
++    }
++
++    /** Day of year (0-based) after which leaf-out may start (1 February) and colouring may start (1 August). */
++    public static final int LEAF_OUT_AFTER = 31, COLOUR_AFTER = 212;
++    public static final float LEAF_OUT_T7 = 8f, LEAF_OUT_DAYLEN = 11f, COLOUR_T7 = 10f, COLOUR_DAYLEN = 10.5f;
++    public static final float LEAF_OUT_DAYS = 20f, COLOUR_DAYS = 14f, FALL_DAYS = 25f, FALL_DELAY_DAYS = 7f;
++    public static final float DROP_PEAK = 3.0f, EVERGREEN_RELEASE = 0.3f;
++    public static final float CHERRY_BLOSSOM_DAYS = 14f, CHERRY_BLOSSOM = 1.5f, CHERRY_OTHER = 0.6f;
++
++    private static final LeafState OTHER_STATE = new LeafState(1f, 0f, 0f, 1f);
++    private static final LeafState EVERGREEN_STATE = new LeafState(1f, 0f, 0f, EVERGREEN_RELEASE);
++
++    private Phenology() {
++    }
++
++    /** The phenology kind of a leaf block (OTHER for anything that is not a known leaf). */
++    public static Kind kindOf(Block leaves) {
++        if (leaves == null) return Kind.OTHER;
++        if (leaves == Blocks.OAK_LEAVES || leaves == Blocks.BIRCH_LEAVES || leaves == Blocks.DARK_OAK_LEAVES
++                || leaves == Blocks.PALE_OAK_LEAVES || leaves == Blocks.ACACIA_LEAVES) return Kind.DECIDUOUS;
++        if (leaves == Blocks.SPRUCE_LEAVES || leaves == Blocks.JUNGLE_LEAVES || leaves == Blocks.MANGROVE_LEAVES
++                || leaves == Blocks.AZALEA_LEAVES || leaves == Blocks.FLOWERING_AZALEA_LEAVES) return Kind.EVERGREEN;
++        if (leaves == Blocks.CHERRY_LEAVES) return Kind.CHERRY;
++        return Kind.OTHER;
++    }
++
++    /** Hours of daylight (sunrise to sunset) at a day of year (0-based) and latitude (degrees). */
++    public static float dayLengthHours(int dayOfYear, float latitudeDeg) {
++        double phi = Math.toRadians(Math.max(-89.9, Math.min(89.9, latitudeDeg)));
++        double dec = Math.toRadians(declinationDeg(dayOfYear));
++        double c = -Math.tan(phi) * Math.tan(dec);
++        if (c >= 1) return 0f;
++        if (c <= -1) return 24f;
++        return (float) (2 * Math.toDegrees(Math.acos(c)) / 15.0);
++    }
++
++    /** Cooper's declination (degrees) for a 0-based day of year (same as {@code atmos.Calendar}). */
++    static double declinationDeg(int dayOfYear) {
++        return 23.45 * Math.sin(2 * Math.PI * (284 + dayOfYear + 1) / 365.0);
++    }
++
++    /** The leaf season of one 256-block region. Not thread-safe; one owner thread. */
++    public static final class Region {
++        private enum Phase { WINTER, LEAF_OUT, SUMMER, AUTUMN }
++
++        private Phase phase = Phase.WINTER;
++        private boolean initialised;
++        private int lastDay = -1;
++        private float leafOn, colour, fallProgress, autumnDays, daysSinceLeafOut = Float.MAX_VALUE;
++
++        /** Advance to this day; call daily or when an input changes. Repeated calls on the same day only re-check triggers. */
++        public void update(float t7C, int dayOfYear, float latitudeDeg) {
++            int doy = Math.floorMod(dayOfYear, 365);
++            float dayLen = dayLengthHours(doy, latitudeDeg);
++            if (!initialised) {
++                initialise(t7C, doy, dayLen);
++                initialised = true;
++                lastDay = doy;
++                return;
++            }
++            int days = Math.floorMod(doy - lastDay, 365);
++            lastDay = doy;
++            if (days == 0) {
++                trigger(t7C, doy, dayLen);
++                return;
++            }
++            for (int d = 0; d < days; d++) step(t7C, Math.floorMod(doy - days + 1 + d, 365), dayLen);
++        }
++
++        private void initialise(float t7, int doy, float dayLen) {
++            leafOn = colour = fallProgress = autumnDays = 0f;
++            daysSinceLeafOut = Float.MAX_VALUE;
++            if (doy < LEAF_OUT_AFTER || doy >= 330) {
++                phase = Phase.WINTER;
++            } else if (doy < COLOUR_AFTER) {
++                if (t7 > LEAF_OUT_T7 && dayLen > LEAF_OUT_DAYLEN) {
++                    phase = Phase.SUMMER;
++                    leafOn = 1f;
++                } else phase = Phase.WINTER;
++            } else {
++                phase = Phase.SUMMER;
++                leafOn = 1f;
++                trigger(t7, doy, dayLen);
++            }
++        }
++
++        /** Phase changes that depend only on today's inputs. */
++        private void trigger(float t7, int doy, float dayLen) {
++            if (phase == Phase.WINTER && doy >= LEAF_OUT_AFTER && doy < COLOUR_AFTER
++                    && t7 > LEAF_OUT_T7 && dayLen > LEAF_OUT_DAYLEN) {
++                phase = Phase.LEAF_OUT;
++                colour = 0f;
++                fallProgress = 0f;
++                daysSinceLeafOut = 0f;
++            } else if (phase == Phase.SUMMER && doy >= COLOUR_AFTER && (t7 < COLOUR_T7 || dayLen < COLOUR_DAYLEN)) {
++                phase = Phase.AUTUMN;
++                autumnDays = 0f;
++                fallProgress = 0f;
++            }
++        }
++
++        private void step(float t7, int doy, float dayLen) {
++            trigger(t7, doy, dayLen);
++            if (daysSinceLeafOut < Float.MAX_VALUE) daysSinceLeafOut += 1f;
++            switch (phase) {
++                case WINTER -> {
++                    leafOn = 0f;
++                    colour = 0f;
++                }
++                case LEAF_OUT -> {
++                    leafOn = Math.min(1f, leafOn + 1f / LEAF_OUT_DAYS);
++                    if (leafOn >= 1f) phase = Phase.SUMMER;
++                }
++                case SUMMER -> {
++                    leafOn = 1f;
++                    colour = 0f;
++                }
++                case AUTUMN -> {
++                    colour = Math.min(1f, colour + 1f / COLOUR_DAYS);
++                    autumnDays += 1f;
++                    if (autumnDays > FALL_DELAY_DAYS) {
++                        fallProgress = Math.min(1f, fallProgress + (t7 < 0f ? 2f : 1f) / FALL_DAYS);
++                        leafOn = 1f - fallProgress;
++                        if (fallProgress >= 1f) {
++                            phase = Phase.WINTER;
++                            leafOn = 0f;
++                            colour = 0f;
++                            fallProgress = 0f;
++                        }
++                    }
++                }
++            }
++        }
++
++        /** The leaf state of a kind in this region now. */
++        public LeafState state(Kind kind) {
++            switch (kind) {
++                case EVERGREEN:
++                    return EVERGREEN_STATE;
++                case OTHER:
++                    return OTHER_STATE;
++                default:
++                    break;
++            }
++            float drop = phase == Phase.AUTUMN && fallProgress > 0f ? DROP_PEAK * (float) Math.sin(Math.PI * fallProgress) : 0f;
++            float s = 0.35f + 0.65f * leafOn + drop;
++            if (kind == Kind.CHERRY) s *= daysSinceLeafOut <= CHERRY_BLOSSOM_DAYS ? CHERRY_BLOSSOM : CHERRY_OTHER;
++            return new LeafState(leafOn, colour, drop, s);
++        }
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/PrecipPhysics.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/PrecipPhysics.java
+new file mode 100644
+index 0000000..ef22e96
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/PrecipPhysics.java
+@@ -0,0 +1,70 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++/**
++ * Fall speeds and slant of rain, drizzle, snow, sleet and hail (FINAL_EXPERIENCE §3.7). Pure.
++ * precipType: 0 none, 1 rain, 2 snow, 3 sleet or freezing rain, 4 hail (as the atmosphere contract).
++ */
++public final class PrecipPhysics {
++    public static final float CAP_RAIN = 2.0f, CAP_DRIZZLE = 2.75f, CAP_SNOW = 3.5f;
++    /** Atlas coefficient and the air-density exponent (V1). */
++    public static final float ATLAS_K = -0.6f, RHO_EXP = 0.4f;
++    /** Drizzle rule (V2): rate below this (mm/h) under this much low cloud. */
++    public static final float DRIZZLE_RATE = 0.3f, DRIZZLE_LOW_CLOUD = 0.7f;
++    /** Drops carry this fraction of the 10 m wind (their last few metres of fall). */
++    public static final float DROP_WIND = 0.8f;
++    public static final float W_SLEET = 4.0f, W_HAIL = 12.0f;
++
++    private PrecipPhysics() {
++    }
++
++    private static boolean drizzle(float rateMmH, float lowCloud) {
++        return rateMmH < DRIZZLE_RATE && lowCloud > DRIZZLE_LOW_CLOUD;
++    }
++
++    /** Terminal fall speed (m/s). rhoRatio is ρ0/ρ (1 at sea level; NaN or ≤ 0 counts as 1). */
++    public static float fallSpeed(int precipType, float rateMmH, float tempC, float lowCloud, float rhoRatio) {
++        float rho = rhoRatio > 0f ? rhoRatio : 1f;
++        switch (precipType) {
++            case 1: {
++                float r = Math.max(0f, rateMmH);
++                if (drizzle(r, lowCloud)) return 1.5f + 0.5f * r / DRIZZLE_RATE;
++                double d0 = 0.895 * Math.pow(Math.max(1e-4, r), 0.21);
++                double w = (9.65 - 10.3 * Math.exp(ATLAS_K * d0)) * Math.pow(rho, RHO_EXP);
++                return (float) Math.max(2.0, Math.min(9.5, w));
++            }
++            case 2: {
++                float t = Math.max(0f, Math.min(1f, (tempC + 2f) / 2f));
++                float s = t * t * (3f - 2f * t);
++                return 1.0f + 0.6f * s;
++            }
++            case 3:
++                return W_SLEET;
++            case 4:
++                return W_HAIL;
++            default:
++                return 0f;
++        }
++    }
++
++    /** The largest slant (horizontal per vertical) drawn for a kind. */
++    public static float cap(int precipType, float rateMmH, float lowCloud) {
++        return switch (precipType) {
++            case 1 -> drizzle(Math.max(0f, rateMmH), lowCloud) ? CAP_DRIZZLE : CAP_RAIN;
++            case 2 -> CAP_SNOW;
++            case 3, 4 -> CAP_RAIN;
++            default -> 0f;
++        };
++    }
++
++    /** Slant s = min(cap, 0.8·|U10|/w): horizontal blocks per block of fall. */
++    public static float slant(float u10Speed, float w, float cap) {
++        if (!(w > 0f)) return 0f;
++        return Math.min(cap, DROP_WIND * Math.abs(u10Speed) / w);
++    }
++
++    /** Water a standing body catches relative to a breeze (C5): (0.12 + 0.65·min(uRel/w, 3)) / 0.4. */
++    public static float soakFactor(float uRel, float w) {
++        float ww = Math.max(0.1f, w);
++        return (0.12f + 0.65f * Math.min(Math.abs(uRel) / ww, 3f)) / 0.4f;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/Saltation.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/Saltation.java
+new file mode 100644
+index 0000000..33c125b
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/Saltation.java
+@@ -0,0 +1,79 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++/**
++ * Blowing sand and snow, one law for visuals and audio (FINAL_EXPERIENCE §3.5): thresholds, hysteresis, White's flux,
++ * ground wetness and fresh-snow memory.
++ */
++public final class Saltation {
++    public enum Bed { SAND, SNOW }
++
++    public static final float SAND_UT = 5.5f, FRESH_SNOW_UT = 4.5f, HYSTERESIS = 0.82f, FRESH_HOURS = 18f;
++    /** Wet ground: threshold × (1 + WET_GAIN·wetness); wetness decays with this time (game hours) once rain stops. */
++    public static final float WET_GAIN = 2f, DRY_HOURS = 1f;
++    /** Wind (U10, m/s) that packs fresh snow, and the coldest temperature of the Li–Pomeroy fit. */
++    public static final float PACKING_U10 = 10f, LI_POMEROY_TMIN = -27f;
++
++    private Saltation() {
++    }
++
++    /** Threshold wind (U10, m/s) at which grains start to move. */
++    public static float threshold(Bed bed, float tempC, boolean fresh, float wetness) {
++        float ut;
++        if (bed == Bed.SAND) {
++            ut = SAND_UT;
++        } else if (fresh && tempC <= -1f) {
++            ut = FRESH_SNOW_UT;
++        } else {
++            float t = Math.max(tempC, LI_POMEROY_TMIN);
++            ut = 9.43f + 0.18f * t + 0.0033f * t * t;
++        }
++        float w = Float.isNaN(wetness) ? 0f : Math.max(0f, Math.min(1f, wetness));
++        return ut * (1f + WET_GAIN * w);
++    }
++
++    /** White (1979) flux relative to its value at twice the threshold: Q(2·Ut) = 1, 0 at or below the threshold. */
++    public static float flux(float u10, float ut) {
++        if (!(ut > 0f) || u10 <= ut) return 0f;
++        float r = ut / u10;
++        float a = u10 / ut;
++        return a * a * a * (1f - r) * (1f + r) * (1f + r) / 9f;
++    }
++
++    /** One region's saltation state. Not thread-safe; one owner thread. */
++    public static final class State {
++        public boolean activeSand, activeSnow;
++        public float wetness, freshSnowHours;
++        private float lastTemp = 0f;
++
++        public void update(float u10, float tempC, int precipType, float precipRate, float groundWetnessOrNaN,
++                           float dtGameHours) {
++            float dt = Math.max(0f, dtGameHours);
++            lastTemp = tempC;
++            if (!Float.isNaN(groundWetnessOrNaN)) {
++                wetness = Math.max(0f, Math.min(1f, groundWetnessOrNaN));
++            } else if (precipRate > 0.1f && (precipType == 1 || precipType == 3)) {
++                wetness = 1f;
++            } else {
++                wetness *= (float) Math.exp(-dt / DRY_HOURS);
++            }
++            if (precipType == 2 && precipRate > 0.1f) freshSnowHours = FRESH_HOURS;
++            else freshSnowHours = Math.max(0f, freshSnowHours - dt);
++            if (u10 > PACKING_U10 || tempC > 0f) freshSnowHours = 0f;
++
++            float utSand = threshold(Bed.SAND, tempC, false, wetness);
++            activeSand = activeSand ? u10 >= HYSTERESIS * utSand : u10 >= utSand;
++            float utSnow = threshold(Bed.SNOW, tempC, freshSnowHours > 0f, wetness);
++            activeSnow = activeSnow ? u10 >= HYSTERESIS * utSnow : u10 >= utSnow;
++        }
++
++        /** Sand flux (Q(2·Ut) = 1); 0 while inactive. */
++        public float sandQ(float u10) {
++            return activeSand ? flux(u10, threshold(Bed.SAND, lastTemp, false, wetness)) : 0f;
++        }
++
++        /** Snow flux (Q(2·Ut) = 1) at a temperature; 0 while inactive. */
++        public float snowQ(float u10, float tempC) {
++            return activeSnow ? flux(u10, threshold(Bed.SNOW, tempC, freshSnowHours > 0f, wetness)) : 0f;
++        }
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/ShelterCells.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/ShelterCells.java
+new file mode 100644
+index 0000000..4bac9ab
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/ShelterCells.java
+@@ -0,0 +1,113 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.chunk.LevelChunk;
++import net.minecraft.world.level.material.FluidState;
++
++/**
++ * A window of 4-block cells around a centre that describes the surface for the shelter law (FINAL_EXPERIENCE §3.3):
++ * ground, smoothed ground, tops, canopy, plant, water, sand and snow fractions, the leaf kind and the z0 class.
++ * Common code; the client and the server supply chunks through a {@link HeightSource}.
++ *
++ * <p><b>Step 0 stub</b> (WP-A owns the body): it stores no cells, so {@link #known} is always false and every getter
++ * returns a neutral value. An unknown cell casts no shelter.
++ */
++public final class ShelterCells {
++    /** The client or server front end. */
++    public interface HeightSource {
++        boolean loaded(int chunkX, int chunkZ);
++
++        /** The chunk, or null if not loaded. */
++        LevelChunk chunk(int chunkX, int chunkZ);
++    }
++
++    public static final int CELL = 4;
++
++    private final int cellsPerSide;
++    private final HeightSource source;
++    private int centreX, centreZ;
++
++    /** 48 cells per side on the client, 32 on the server. */
++    public ShelterCells(int cellsPerSide, HeightSource source) {
++        this.cellsPerSide = cellsPerSide;
++        this.source = source;
++    }
++
++    public int cellsPerSide() {
++        return cellsPerSide;
++    }
++
++    public HeightSource source() {
++        return source;
++    }
++
++    public void recentre(int blockX, int blockZ) {
++        centreX = blockX;
++        centreZ = blockZ;
++    }
++
++    /** Aggregate a loaded chunk into the cells it covers (or the scanner feeds {@link #acceptColumn}). */
++    public void scanChunk(LevelChunk chunk) {
++    }
++
++    /** One column: heightmaps WORLD_SURFACE, MOTION_BLOCKING, MOTION_BLOCKING_NO_LEAVES; no allocation. */
++    public void acceptColumn(int x, int z, int ws, int mb, int mbnl, BlockState top, BlockState plant, FluidState fluid) {
++    }
++
++    public boolean known(int blockX, int blockZ) {
++        return false;
++    }
++
++    public float ground(int x, int z) {
++        return 0f;
++    }
++
++    public float smoothGround(int x, int z) {
++        return 0f;
++    }
++
++    public float top(int x, int z) {
++        return 0f;
++    }
++
++    public float solidTop(int x, int z) {
++        return 0f;
++    }
++
++    public float tallFrac(int x, int z) {
++        return 0f;
++    }
++
++    public float canopyTop(int x, int z) {
++        return 0f;
++    }
++
++    public float canopyFrac(int x, int z) {
++        return 0f;
++    }
++
++    public float plantFrac(int x, int z) {
++        return 0f;
++    }
++
++    public float waterFrac(int x, int z) {
++        return 0f;
++    }
++
++    public float sandFrac(int x, int z) {
++        return 0f;
++    }
++
++    public float snowFrac(int x, int z) {
++        return 0f;
++    }
++
++    /** Roughness length (m) of the cell; short grass when unknown. */
++    public float z0(int x, int z) {
++        return WindProfile.z0(WindProfile.Surface.SHORT_GRASS);
++    }
++
++    public Phenology.Kind leafKind(int x, int z) {
++        return Phenology.Kind.OTHER;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/wind/WindProfile.java b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/WindProfile.java
+new file mode 100644
+index 0000000..94026b3
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/wind/WindProfile.java
+@@ -0,0 +1,87 @@
++package com.github.xandergos.terraindiffusionmc.wind;
++
++import net.minecraft.tags.BlockTags;
++import net.minecraft.tags.FluidTags;
++import net.minecraft.world.level.block.Block;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.block.CropBlock;
++import net.minecraft.world.level.block.DoublePlantBlock;
++import net.minecraft.world.level.block.SaplingBlock;
++import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.material.FluidState;
++
++/**
++ * Wind with height and ground roughness: one z0 table and the log law (FINAL_EXPERIENCE §3.2).
++ */
++public final class WindProfile {
++    public enum Surface { WATER, SNOW_SAND_ICE, BARE, ROCK, SHORT_GRASS, TALL_PLANTS, SCRUB, FOREST }
++
++    /** Exponent of the in-canopy profile. */
++    public static final float CANOPY_EXP = 2.5f;
++    public static final float K_MIN = 0.2f, K_MAX = 1.25f, CANOPY_FLOOR = 0.08f;
++
++    private WindProfile() {
++    }
++
++    /** Roughness length (m) of a surface class (§3.2 table; snow 0.001, C7). */
++    public static float z0(Surface s) {
++        return switch (s) {
++            case WATER -> 0.0002f;
++            case SNOW_SAND_ICE -> 0.001f;
++            case BARE -> 0.005f;
++            case ROCK -> 0.01f;
++            case SHORT_GRASS -> 0.03f;
++            case TALL_PLANTS -> 0.10f;
++            case SCRUB -> 0.25f;
++            case FOREST -> 1.0f;
++        };
++    }
++
++    /**
++     * The surface class of a column: {@code top} is the state at MOTION_BLOCKING − 1, {@code plant} the state at
++     * WORLD_SURFACE − 1 when that is above the top (grass, flowers, crops), else null, and {@code fluid} the fluid at
++     * MOTION_BLOCKING − 1.
++     */
++    public static Surface surfaceOf(BlockState top, BlockState plant, FluidState fluid) {
++        if (plant != null && (plant.is(Blocks.SNOW) || plant.is(Blocks.POWDER_SNOW))) return Surface.SNOW_SAND_ICE;
++        if (top == null) return fluid != null && !fluid.isEmpty() ? Surface.WATER : Surface.SHORT_GRASS;
++        if (top.is(BlockTags.ICE) || top.is(Blocks.SNOW) || top.is(Blocks.SNOW_BLOCK) || top.is(Blocks.POWDER_SNOW)
++                || top.is(BlockTags.SAND)) return Surface.SNOW_SAND_ICE;
++        if (fluid != null && !fluid.isEmpty() && fluid.is(FluidTags.WATER)) return Surface.WATER;
++        if (top.is(BlockTags.LEAVES) || top.is(BlockTags.LOGS)) return Surface.FOREST;
++        Block b = top.getBlock();
++        if (b instanceof SaplingBlock || top.is(Blocks.SWEET_BERRY_BUSH) || top.is(Blocks.BUSH) || top.is(Blocks.FIREFLY_BUSH)
++                || top.is(Blocks.CACTUS) || top.is(BlockTags.BAMBOO_BLOCKS)) return Surface.SCRUB;
++        if (plant != null) {
++            Block p = plant.getBlock();
++            if (p instanceof SaplingBlock || plant.is(Blocks.SWEET_BERRY_BUSH) || plant.is(Blocks.BUSH)
++                    || plant.is(Blocks.FIREFLY_BUSH) || plant.is(Blocks.DEAD_BUSH)) return Surface.SCRUB;
++            if (p instanceof DoublePlantBlock || p instanceof CropBlock || plant.is(BlockTags.CROPS)
++                    || plant.is(Blocks.SUGAR_CANE) || plant.is(Blocks.TALL_DRY_GRASS)) return Surface.TALL_PLANTS;
++            return Surface.SHORT_GRASS;
++        }
++        if (top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.MOSS_BLOCK) || top.is(Blocks.MYCELIUM) || top.is(Blocks.PODZOL))
++            return Surface.SHORT_GRASS;
++        if (top.is(Blocks.GRAVEL) || top.is(Blocks.DIRT_PATH) || top.is(Blocks.FARMLAND) || top.is(Blocks.MUD)
++                || top.is(BlockTags.DIRT)) return Surface.BARE;
++        if (top.is(BlockTags.BASE_STONE_OVERWORLD) || top.is(BlockTags.TERRACOTTA)) return Surface.ROCK;
++        return Surface.ROCK;
++    }
++
++    /**
++     * Ratio of the wind at height z (m above the displacement) to the 10 m wind over roughness z0 (m), log law:
++     * {@code ln((ze + z0)/z0) / ln((10 + z0)/z0)}, {@code ze = max(z, 3·z0 + 0.05)}, clamped 0.2..1.25.
++     */
++    public static float k(float zMetres, float z0) {
++        double r = Math.max(1e-5, z0);
++        double ze = Math.max(zMetres, 3 * r + 0.05);
++        double k = Math.log((ze + r) / r) / Math.log((10 + r) / r);
++        return (float) Math.max(K_MIN, Math.min(K_MAX, k));
++    }
++
++    /** Inside a stand, below its top: exp(2.5·(h/hc − 1)), 0.08 at the floor, 1 at the top. */
++    public static float canopy(float hOverHc) {
++        double v = Math.exp(CANOPY_EXP * (Math.max(0f, Math.min(1f, hOverHc)) - 1));
++        return (float) Math.max(CANOPY_FLOOR, v);
++    }
++}
+diff --git a/src/main/resources/fabric.mod.json b/src/main/resources/fabric.mod.json
+index 471be19..f532dd6 100644
+--- a/src/main/resources/fabric.mod.json
++++ b/src/main/resources/fabric.mod.json
+@@ -35,7 +35,11 @@
+     {
+       "config": "terrain-diffusion-mc.iris.mixins.json",
+       "environment": "client"
+-    }
++    },
++    "terrain-diffusion-mc.body.mixins.json",
++    {"config": "terrain-diffusion-mc.wind.mixins.json", "environment": "client"},
++    {"config": "terrain-diffusion-mc.sound.mixins.json", "environment": "client"},
++    {"config": "terrain-diffusion-mc.bodyclient.mixins.json", "environment": "client"}
+   ],
+   "depends": {
+     "fabricloader": ">=${loader_version}",
+@@ -47,6 +51,7 @@
+     "modmenu": "*",
+     "iris": "*",
+     "distanthorizons": "*",
+-    "journeymap": "*"
++    "journeymap": "*",
++    "sound_physics_remastered": "*"
+   }
+ }
+diff --git a/src/main/resources/terrain-diffusion-mc.body.mixins.json b/src/main/resources/terrain-diffusion-mc.body.mixins.json
+new file mode 100644
+index 0000000..d4cf658
+--- /dev/null
++++ b/src/main/resources/terrain-diffusion-mc.body.mixins.json
+@@ -0,0 +1,10 @@
++{
++  "required": true,
++  "minVersion": "0.8",
++  "package": "com.github.xandergos.terraindiffusionmc.mixin.body",
++  "compatibilityLevel": "JAVA_25",
++  "mixins": [],
++  "injectors": {
++    "defaultRequire": 1
++  }
++}
+-- 
+2.43.0
+

@@ -1,0 +1,225 @@
+From 4336a86d0d2aff84ae7abb2b87807d9afa16963a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 6 Dec 2026 18:51:25 +0000
+Subject: [PATCH] Sky: Photon's light shafts stop at the weather's cloud base;
+ wider cloud fringes
+
+The clouds vanishing a few seconds after arriving somewhere humid (after a
+teleport into a rain forest), leaving flat dark cloud shapes on a bright sky,
+came from Photon's own light shafts (crepuscular rays). They fill the air from
+the ground up to the middle of Photon's own cloud layer (1.8 km), and its sky
+draws them in front of every cloud. Their amount followed Photon's coverage,
+which with the weather's humidity is high in any humid climate. The weather's
+clouds start lower, so they faded out behind the shafts, and the shadow map's
+shadowed columns showed as dark copies of them. While the weather draws the
+clouds, the patcher now ends the shafts at its cloud base and takes their
+amount from its cover over the player. In game, same place and humidity: the
+clouds stay visible with the new pack and disappear behind a veil with the
+old one.
+
+After a teleport the cloud base no longer slides over a minute from the old
+ground: ground, base and tropopause start over at the first loaded ground
+after a move of more than 256 blocks in a tick (and on joining).
+
+The systems' cloud went from clear to overcast over a 0.15 band of the
+moisture field: across a median 14 km and 2.4 minutes of play, between 0.1
+and 0.9 only 17% of the time (sunny or overcast, little between). The band is
+now 0.4 around the same half-cover line: 76 km, 8 minutes, 44% of the time,
+the same mean cover.
+
+Debug logs (off by default) for the grid worker's wait and the sim step time.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01CY1DhyLiYbzeP16PY1sp8c
+---
+ .../client/shader/ShaderPackInstaller.java    | 24 ++++++++++++++
+ .../client/shader/WeatherShaderBridge.java    | 33 +++++++++++++++++--
+ .../weather/WeatherGridService.java           |  7 ++++
+ .../weather/WeatherModel.java                 | 13 +++++++-
+ .../weather/WeatherService.java               |  3 ++
+ 5 files changed, 76 insertions(+), 4 deletions(-)
+
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/ShaderPackInstaller.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/ShaderPackInstaller.java
+index 445ade0..696d2b6 100644
+--- a/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/ShaderPackInstaller.java
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/ShaderPackInstaller.java
+@@ -155,6 +155,30 @@ public final class ShaderPackInstaller {
+                 new Edit("shaders/include/lighting/cloud_shadows.glsl", "    return vec2(shadow, shadow_cumulus_only);\n",
+                         "    td_photon_shadow(shadow, shadow_cumulus_only, ray_origin); " + tag
+                                 + "    return vec2(shadow, shadow_cumulus_only);\n"))));
++        // Photon's light shafts fill the air from the ground to the middle of its own cloud layer
++        // (1.2 to 2.4 km), with the cloud shadow map, and its sky takes them as lying in front of
++        // every cloud. The weather's clouds start lower (300 m above the ground in humid air), so
++        // the shafts' haze lay over them and their shadows showed as flat dark copies of them on a
++        // bright sky, while the clouds faded out behind. Their amount came from Photon's own
++        // coverage, which with the weather's humidity is high in any humid climate however clear
++        // the sky. While the weather draws the clouds: the shafts stop at its cloud base, and come
++        // with its cover over the player (Photon's thresholds).
++        patches.add(new Patch("light shafts below the weather's clouds", List.of(
++                new Edit("shaders/include/sky/crepuscular_rays.glsl",
++                        "    const float volume_outer_radius\n        = clouds_cumulus_radius + clouds_cumulus_thickness * 0.5;\n",
++                        "    float volume_outer_radius\n        = clouds_cumulus_radius + clouds_cumulus_thickness * 0.5;\n"
++                                + "    " + tag
++                                + "    if (td_replaces_clouds()) {\n"
++                                + "        volume_outer_radius = max(planet_radius + max(uCloudBaseAltitudeY, 0.0) * CLOUDS_SCALE,\n"
++                                + "                                  volume_inner_radius + 1.0);\n"
++                                + "    }\n"),
++                new Edit("shaders/include/weather/clouds.glsl", "\n    return params;\n}\n",
++                        "\n    " + tag
++                                + "    if (td_replaces_clouds()) {\n"
++                                + "        params.crepuscular_rays_amount = dampen(clamp01(2.0 * weather.humidity))\n"
++                                + "            * linear_step(0.45, 0.7, uWeatherHere.x);\n"
++                                + "    }\n"
++                                + "\n    return params;\n}\n"))));
+         patches.add(new Patch("darker sky light under storms", List.of(new Edit("shaders/program/d0_sky_map.vsh",
+                 "    ambient_color = get_ambient_color();\n",
+                 "    ambient_color = get_ambient_color();\n    ambient_color *= td_ambient_dim_here(); " + tag))));
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/WeatherShaderBridge.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/WeatherShaderBridge.java
+index 8e294bf..1cd9a4e 100644
+--- a/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/WeatherShaderBridge.java
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/shader/WeatherShaderBridge.java
+@@ -78,6 +78,11 @@ public final class WeatherShaderBridge {
+     private static long ticks;
+     /** Smoothed height of the ground under the player above sea level (m), the cloud base and the tropopause. */
+     private static float groundMetres = Float.NaN, baseMetres = 1200f, tropoMetres = 11000f;
++    /** Where the player was last tick, and whether the heights start over at the next ground found. */
++    private static double lastX = Double.NaN, lastZ = Double.NaN;
++    private static boolean snapHeights = true;
++    /** A move this far in one tick (blocks) is a teleport, not travel. */
++    private static final double TELEPORT_BLOCKS = 256;
+     private static int viewBlocks = 512;
+     /** Integrated air movement (blocks) and flutter phase (cycles), this tick and last. */
+     private static double windX, windZ, oWindX, oWindZ, phase, oPhase;
+@@ -91,6 +96,14 @@ public final class WeatherShaderBridge {
+         ClientPlayNetworking.registerGlobalReceiver(WeatherGridPayload.TYPE, (payload, context) -> {
+             if (WeatherMapLayers.wanted()) WeatherMapLayers.receive(payload);
+             if (!wanted) return;
++            if (LOG.isDebugEnabled()) {
++                Entity eye = context.client().player;
++                LOG.debug("Weather grid {} received: sampled at tick {}, origin ({}, {}), {} cells of {} blocks; player at ({}, {}), tick {}",
++                        payload.page() == WeatherGridPayload.FAR ? "far" : "near", payload.gameTime(),
++                        payload.originX(), payload.originZ(), payload.size(), payload.cellBlocks(),
++                        eye == null ? 0 : (int) eye.getX(), eye == null ? 0 : (int) eye.getZ(),
++                        context.client().level == null ? -1 : context.client().level.getGameTime());
++            }
+             GRID.receive(payload);
+             ShaderPackSetup.worldScale(payload.metresPerBlock(), payload.seaLevel());
+         });
+@@ -111,6 +124,8 @@ public final class WeatherShaderBridge {
+         WeatherMapLayers.clear();
+         sentRadius = 0;
+         groundMetres = Float.NaN;
++        lastX = lastZ = Double.NaN;
++        snapHeights = true;
+     }
+ 
+     /** Whether the weather goes to the shader pack now: Iris draws with a pack and the setting is on. */
+@@ -189,23 +204,35 @@ public final class WeatherShaderBridge {
+      * The cloud base and the tropopause. The base is the lifting condensation level, about 125 m
+      * for every degree between the air and its dew point, over the ground the player is on (slowly
+      * smoothed, so it does not jump with the terrain); the tropopause is higher in warm air.
++     * After a teleport (or on joining) they start over the new ground at once: smoothed, the
++     * base took a minute to come from the old ground, and the clouds sat in the hills or far up
++     * meanwhile.
+      */
+     private static void heights(Minecraft client, ClientLevel level) {
+         float mpb = metresPerBlock();
+         float sea = seaLevelY();
+         var player = client.player;
++        boolean snap = false;
+         if (player != null) {
++            double px = player.getX(), pz = player.getZ();
++            if (Math.abs(px - lastX) + Math.abs(pz - lastZ) > TELEPORT_BLOCKS) snapHeights = true;
++            lastX = px;
++            lastZ = pz;
+             int h = level.getHeight(Heightmap.Types.MOTION_BLOCKING, player.getBlockX(), player.getBlockZ());
+             float ground = Math.max(0f, (h - sea) * mpb);
+-            if (h > level.getMinY()) groundMetres = Float.isNaN(groundMetres) ? ground : groundMetres + (ground - groundMetres) * 0.004f;
++            if (h > level.getMinY()) {   // (not while the chunk underfoot is still loading)
++                snap = snapHeights;
++                snapHeights = false;
++                groundMetres = Float.isNaN(groundMetres) || snap ? ground : groundMetres + (ground - groundMetres) * 0.004f;
++            }
+         }
+         float t = ClientWeather.active() ? ClientWeather.temperature() : 15f;
+         float rh = ClientWeather.active() ? ClientWeather.humidity() : 0.6f;
+         float lcl = Math.max(300f, Math.min(3500f, 125f * Math.max(0f, t - dewPoint(t, rh))));
+         float base = (Float.isNaN(groundMetres) ? 0f : groundMetres) + lcl;
+         float tropo = Math.max(8000f, Math.min(16000f, 11000f + 150f * (t - 10f)));
+-        baseMetres += (base - baseMetres) * 0.02f;
+-        tropoMetres += (tropo - tropoMetres) * 0.02f;
++        baseMetres = snap ? base : baseMetres + (base - baseMetres) * 0.02f;
++        tropoMetres = snap ? tropo : tropoMetres + (tropo - tropoMetres) * 0.02f;
+         GRID.setHeights(baseMetres, tropoMetres);
+     }
+ 
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherGridService.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherGridService.java
+index 1afce69..7b3930d 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherGridService.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherGridService.java
+@@ -119,10 +119,17 @@ public final class WeatherGridService {
+             if (far) SENT_FAR.put(id, new double[]{px, pz, farReach});
+             float day = WeatherService.dayPhase(level);
+             int sea = HeightConverter.seaLevel();
++            long queued = System.nanoTime();
+             WORKER.execute(() -> {
+                 try {
++                    long t0 = System.nanoTime();
+                     WeatherGridPayload nearGrid = near ? sample(WeatherGridPayload.NEAR, px, pz, reach, tick, day, sea) : null;
+                     WeatherGridPayload farGrid = far ? sample(WeatherGridPayload.FAR, px, pz, farReach, tick, day, sea) : null;
++                    if (LOG.isDebugEnabled()) {
++                        LOG.debug("Weather grid{}{} at ({}, {}) tick {}: waited {} ms, sampled in {} ms",
++                                near ? " near" : "", far ? " far" : "", (int) px, (int) pz, tick,
++                                (t0 - queued) / 1_000_000, (System.nanoTime() - t0) / 1_000_000);
++                    }
+                     server.execute(() -> {
+                         BUSY.remove(id);
+                         ServerPlayer now = server.getPlayerList().getPlayer(id);
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherModel.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherModel.java
+index 16840f9..3529afd 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherModel.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherModel.java
+@@ -94,6 +94,14 @@ public final class WeatherModel {
+     static final float SYNOPTIC_S = 3_600f, MESO_S = 1_500f, CELL_S = 300f, WARM_S = 6_000f;
+     /** Patches of altocumulus and of fair-weather cumulus; streaks of jet-stream cirrus. */
+     static final float PATCH_M = 45_000f, PATCH_S = 2_400f, JET_M = 160_000f, JET_S = 5_000f;
++    /**
++     * Width of the moisture band over which the systems' cloud goes from clear to overcast. It was
++     * 0.15: the cover then went from under 0.1 to over 0.9 across a median 14 km and in a median
++     * 2.4 minutes of play, and lay between them only 17% of the time (the sky either sunny or
++     * overcast). At 0.4: 76 km, 8 minutes, 44% of the time, about as often as partly cloudy skies
++     * are seen; the mean cover is unchanged.
++     */
++    static final float CLOUD_BAND = 0.4f;
+     /** Seconds between changes of the steering wind. */
+     static final float EPOCH_S = 1_800f;
+     /** How fast the weather moves over the ground (world metres per game second). */
+@@ -259,7 +267,10 @@ public final class WeatherModel {
+         float m = moisture(sx, sz, st, mx, mz, mt);
+ 
+         float rain = (float) Math.pow(clamp01((threshold(frac) - m) / 0.10f), 0.8);
+-        float cloud = clamp01((threshold(Math.min(0.85f, 2.2f * frac + 0.1f)) - m) / 0.15f);
++        // the systems' cloud: overcast in their cores, broken over a wide fringe (tens of km, several
++        // minutes of play), clear beyond; half cover where the old, narrower ramp had it, so the mean
++        // cover stays as it was
++        float cloud = clamp01(0.5f + (threshold(Math.min(0.85f, 2.2f * frac + 0.1f)) - 0.075f - m) / CLOUD_BAND);
+         cloud = Math.max(cloud, rain);
+         float synoptic = cloud;
+ 
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherService.java b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherService.java
+index 2beca7b..431570b 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherService.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/weather/WeatherService.java
+@@ -383,6 +383,9 @@ public final class WeatherService {
+                 if (first) {
+                     LOG.info("Weather simulation started: {} tiles around {} player(s) in {} ms", s.tileCount(),
+                             players.size(), (System.nanoTime() - t0) / 1_000_000);
++                } else if (LOG.isDebugEnabled()) {
++                    LOG.debug("Weather simulation step at tick {}: {} tiles in {} ms", tick, s.tileCount(),
++                            (System.nanoTime() - t0) / 1_000_000);
+                 }
+                 CACHE.clear();
+             } catch (Throwable e) {
+-- 
+2.43.0
+

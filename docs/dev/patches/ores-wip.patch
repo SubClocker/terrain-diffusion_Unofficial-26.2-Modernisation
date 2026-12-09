@@ -1,0 +1,2442 @@
+diff --git a/build.gradle b/build.gradle
+index 3946245..36dc938 100644
+--- a/build.gradle
++++ b/build.gradle
+@@ -209,6 +209,12 @@ task pipelineTest(type: JavaExec, dependsOn: compileJava) {
+     jvmArgs '-Xmx8g'
+ }
+ 
++// parse test of the bundled config's ore.* keys (comments must be on their own lines)
++task oreConfigTest(type: JavaExec, dependsOn: [compileJava, processResources]) {
++    classpath = sourceSets.main.runtimeClasspath
++    mainClass = 'com.github.xandergos.terraindiffusionmc.worldgen.ore.OreSettingsParseTest'
++}
++
+ tasks.register('generateModelAssetManifest') {
+     inputs.property('modelRepositorySlug', modelRepositorySlug)
+     inputs.property('modelRepositoryRevision', modelRepositoryRevision)
+diff --git a/src/client/java/com/github/xandergos/terraindiffusionmc/client/WorldScaleSettingsScreen.java b/src/client/java/com/github/xandergos/terraindiffusionmc/client/WorldScaleSettingsScreen.java
+index 9413f3b..d15fb71 100644
+--- a/src/client/java/com/github/xandergos/terraindiffusionmc/client/WorldScaleSettingsScreen.java
++++ b/src/client/java/com/github/xandergos/terraindiffusionmc/client/WorldScaleSettingsScreen.java
+@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.client;
+ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+ import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
+ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
++import com.github.xandergos.terraindiffusionmc.world.WorldGeology;
+ import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
+ import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+ import com.github.xandergos.terraindiffusionmc.world.WorldScaleSelectionState;
+@@ -35,7 +36,8 @@ import java.util.Map;
+ import java.util.Set;
+ 
+ /**
+- * World creation settings for Terrain Diffusion: the terrain scale, rivers on or off, and
++ * World creation settings for Terrain Diffusion: the terrain scale, rivers on or off, the ores
++ * (realistic deposits or the classic strata pockets), and
+  * switches for the azonal and geological biomes.
+  *
+  * <p>Scales 1 to 6 only swap the overworld dimension type (its height). Scales 7 and 8 lower
+@@ -61,6 +63,11 @@ public final class WorldScaleSettingsScreen extends Screen {
+     private static final Component RIVERS_HELP = Component.literal(
+             "Rivers carved along the valleys down to the sea, lakes in closed hollows, flowing water and "
+                     + "riverside forest. Off: no rivers or lakes, only the sea.");
++    private static final Component ORES_LABEL = Component.literal("Ores");
++    private static final Component ORES_HELP = Component.literal(
++            "Deposits: realistic ore deposits (coal seams, iron and copper bodies, gold veins, deep redstone "
++                    + "and lapis, diamond pipes, mountain emeralds, bog iron), each in the rock it forms in. "
++                    + "Classic: the small ore pockets of earlier versions.");
+     private static final Component BIOMES_HEADER = Component.literal("Azonal & geological biomes");
+     private static final Component ERROR_TEXT = Component.literal("Scale must be an integer between 1 and "
+             + WorldScaleManager.MAX_SCALE).withStyle(ChatFormatting.RED);
+@@ -68,6 +75,7 @@ public final class WorldScaleSettingsScreen extends Screen {
+     private final Screen parentScreen;
+     private final Set<TDBiome> disabled;
+     private boolean rivers;
++    private boolean deposits;
+     private EditBox scaleTextField;
+     private StringWidget infoTextWidget;
+ 
+@@ -77,6 +85,7 @@ public final class WorldScaleSettingsScreen extends Screen {
+         this.disabled = EnumSet.noneOf(TDBiome.class);
+         this.disabled.addAll(AzonalBiomeToggles.getPendingOrEmpty());
+         this.rivers = WorldRivers.pendingOrDefault();
++        this.deposits = WorldGeology.pendingOrDefault();
+     }
+ 
+     @Override
+@@ -88,8 +97,8 @@ public final class WorldScaleSettingsScreen extends Screen {
+         addCenteredText(this.title, centerX, Math.max(6, top - 18), 0xFFFFFF);
+         addCenteredText(SCALE_HELP, centerX, top, 0xAAAAAA);
+ 
+-        // the scale and the rivers switch share a row
+-        int rowLeft = centerX - (TEXT_FIELD_WIDTH + RIVERS_GAP + TOGGLE_WIDTH) / 2;
++        // the scale, the rivers switch and the ores switch share a row
++        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 2 * (RIVERS_GAP + TOGGLE_WIDTH)) / 2;
+         scaleTextField = new EditBox(this.font, rowLeft, top + 12, TEXT_FIELD_WIDTH, ROW_HEIGHT, LABEL_TEXT);
+         scaleTextField.setValue(String.valueOf(WorldScaleSelectionState.getPendingScaleOrDefault()));
+         this.addRenderableWidget(scaleTextField);
+@@ -105,6 +114,13 @@ public final class WorldScaleSettingsScreen extends Screen {
+         riversToggle.setTooltip(Tooltip.create(RIVERS_HELP));
+         this.addRenderableWidget(riversToggle);
+ 
++        CycleButton<Boolean> oresToggle = CycleButton.booleanBuilder(Component.literal("Deposits"),
++                        Component.literal("Classic"), deposits)
++                .create(rowLeft + TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + TOGGLE_WIDTH, top + 12, TOGGLE_WIDTH, ROW_HEIGHT,
++                        ORES_LABEL, (button, on) -> deposits = on);
++        oresToggle.setTooltip(Tooltip.create(ORES_HELP));
++        this.addRenderableWidget(oresToggle);
++
+         addCenteredText(BIOMES_HEADER, centerX, top + 50, 0xFFFFFF);
+         int rowY = top + 62;
+         int leftX = centerX - TOGGLE_WIDTH - 4;
+@@ -199,6 +215,7 @@ public final class WorldScaleSettingsScreen extends Screen {
+         WorldScaleSelectionState.setPendingScale(selectedScale);
+         AzonalBiomeToggles.setPending(disabled);
+         WorldRivers.setPending(rivers);
++        WorldGeology.setPending(deposits);
+         onClose();
+     }
+ 
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/mixin/SurfaceRulesContextAccessor.java b/src/main/java/com/github/xandergos/terraindiffusionmc/mixin/SurfaceRulesContextAccessor.java
+new file mode 100644
+index 0000000..e6bfab7
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/mixin/SurfaceRulesContextAccessor.java
+@@ -0,0 +1,14 @@
++package com.github.xandergos.terraindiffusionmc.mixin;
++
++import org.spongepowered.asm.mixin.Mixin;
++import org.spongepowered.asm.mixin.gen.Accessor;
++
++/**
++ * Reads how deep below the top of the ground the surface rules are working ({@code stoneDepthAbove}),
++ * so geology 2 can put bog iron just under the soil whatever its thickness.
++ */
++@Mixin(targets = "net.minecraft.world.level.levelgen.SurfaceRules$Context")
++public interface SurfaceRulesContextAccessor {
++    @Accessor("stoneDepthAbove")
++    int terrainDiffusion$getStoneDepthAbove();
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/world/HeightConverter.java b/src/main/java/com/github/xandergos/terraindiffusionmc/world/HeightConverter.java
+index 51eb993..f76dbc1 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/world/HeightConverter.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/world/HeightConverter.java
+@@ -34,6 +34,7 @@ public class HeightConverter {
+     /** Sea level and highest buildable Y of the loaded world; UNSET outside a world. */
+     private static volatile int worldSeaLevel = UNSET;
+     private static volatile int worldMaxY = UNSET;
++    private static volatile int worldMinY = UNSET;
+ 
+     /** Default sea level of a world created at the given scale. */
+     public static int defaultSeaLevelForScale(int configuredScale) {
+@@ -65,6 +66,29 @@ public class HeightConverter {
+     public static void clearWorldLimits() {
+         worldSeaLevel = UNSET;
+         worldMaxY = UNSET;
++        worldMinY = UNSET;
++    }
++
++    /** Called when the overworld loads, with its real bottom (minY). */
++    public static void setWorldMinY(int minY) {
++        worldMinY = minY;
++    }
++
++    /** Default lowest Y of a world created at the given scale: 128 blocks below sea level (127 at 1-6). */
++    public static int defaultMinYForScale(int configuredScale) {
++        int sea = defaultSeaLevelForScale(configuredScale);
++        return sea == VANILLA_SEA_LEVEL ? -64 : sea - 128;
++    }
++
++    /** Lowest Y of the current world (or the scale default outside a world). */
++    public static int minY() {
++        int m = worldMinY;
++        return m != UNSET ? m : defaultMinYForScale(WorldScaleManager.getCurrentScale());
++    }
++
++    /** Highest buildable Y of the current world (or the scale default outside a world). */
++    public static int maxY() {
++        return maxYFor(WorldScaleManager.getCurrentScale());
+     }
+ 
+     /** Sea level used for the current world (or the scale default outside a world). */
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldGeology.java b/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldGeology.java
+new file mode 100644
+index 0000000..3098053
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldGeology.java
+@@ -0,0 +1,82 @@
++package com.github.xandergos.terraindiffusionmc.world;
++
++import com.github.xandergos.terraindiffusionmc.worldgen.ore.OreSettings;
++
++import java.util.concurrent.atomic.AtomicInteger;
++import java.util.concurrent.atomic.AtomicReference;
++
++/**
++ * Which geology (rock and ore placement) the current world uses, fixed when the world is created
++ * and kept in {@link WorldScaleSettingsState}, so chunks generated later always join the ones
++ * already there.
++ *
++ * <ul>
++ *   <li>{@link #CLASSIC} (1): the strata of the first geology release, with ore in small pockets
++ *   in its host rocks. Worlds saved before geology versions existed keep it, byte for byte.</li>
++ *   <li>{@link #DEPOSITS} (2): the same rock, with ore in large deposits (coal fields, iron and
++ *   copper bodies, gold veins, deep redstone and lapis, kimberlite pipes, mountain emeralds, bog
++ *   iron), see {@code worldgen/ore/OreDeposits}. Its placement is frozen once released; any later
++ *   change to it is a new version.</li>
++ * </ul>
++ * Separate from {@link WorldTerrain}: geology is not part of the terrain cache key.
++ */
++public final class WorldGeology {
++    public static final int CLASSIC = 1, DEPOSITS = 2;
++    public static final int CURRENT = DEPOSITS;
++
++    private static volatile int version = CLASSIC;
++    private static volatile OreSettings settings = OreSettings.DEFAULTS;
++    /** Bumped on every change, so per-thread deposit caches know when to drop their contents. */
++    private static final AtomicInteger GENERATION = new AtomicInteger();
++    private static final AtomicReference<Boolean> PENDING = new AtomicReference<>();
++
++    private WorldGeology() {
++    }
++
++    public static int version() {
++        return version;
++    }
++
++    /** Whether ore comes in large deposits (geology 2 and later). */
++    public static boolean deposits() {
++        return version >= DEPOSITS;
++    }
++
++    public static OreSettings settings() {
++        return settings;
++    }
++
++    public static int generation() {
++        return GENERATION.get();
++    }
++
++    /** Sets the current world's geology version and ore settings. */
++    public static void set(int v, OreSettings s) {
++        version = Math.max(CLASSIC, Math.min(CURRENT, v));
++        settings = s != null ? s : OreSettings.DEFAULTS;
++        GENERATION.incrementAndGet();
++    }
++
++    /** For headless tools: the given version with the default ore settings. */
++    public static void setForTools(int v) {
++        set(v, OreSettings.DEFAULTS);
++    }
++
++    // ---- world-creation handoff (client and integrated server share the JVM) ----
++
++    /** The ores toggle of the creation screen: true = deposits, false = classic strata. */
++    public static void setPending(boolean deposits) {
++        PENDING.set(deposits);
++    }
++
++    /** The creation-screen choice, else the {@code ore.enabled} config key. */
++    public static boolean pendingOrDefault() {
++        Boolean p = PENDING.get();
++        return p != null ? p : OreSettings.enabledInConfig();
++    }
++
++    /** Returns and clears the pending choice; null when nothing was chosen. */
++    public static Boolean consumePending() {
++        return PENDING.getAndSet(null);
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleManager.java b/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleManager.java
+index 347b5ad..fec1c62 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleManager.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleManager.java
+@@ -1,5 +1,6 @@
+ package com.github.xandergos.terraindiffusionmc.world;
+ 
++import com.github.xandergos.terraindiffusionmc.worldgen.ore.OreSettings;
+ import net.minecraft.core.Holder;
+ import net.minecraft.resources.ResourceKey;
+ import net.minecraft.server.MinecraftServer;
+@@ -54,10 +55,17 @@ public final class WorldScaleManager {
+             AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.fromKeys(saved.getDisabledBiomes()));
+             WorldRivers.set(saved.hasRivers());
+             WorldTerrain.set(saved.getTerrainVersion());
++            WorldGeology.set(saved.getGeologyVersion(), saved.getOreSettings());
+         } else {   // a new world: what the creation screen chose, and today's terrain
+             AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.getPendingOrEmpty());
+             WorldRivers.set(WorldRivers.pendingOrDefault());
+             WorldTerrain.set(WorldTerrain.CURRENT);
++            // deposits only for a world that really is new: an old world that lost its settings
++            // file already has chunks with the classic ores
++            boolean fresh = !hasOverworldChunks(server);
++            if (!fresh) LOGGER.info("Terrain Diffusion: world has chunks but no settings; keeping the classic ores");
++            WorldGeology.set(fresh && WorldGeology.pendingOrDefault() ? WorldGeology.CURRENT : WorldGeology.CLASSIC,
++                    OreSettings.fromConfig());
+         }
+         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.init(settings.options().seed());
+     }
+@@ -80,6 +88,21 @@ public final class WorldScaleManager {
+         }
+     }
+ 
++    /** Whether the overworld of the world being started already has region files (generated chunks). */
++    private static boolean hasOverworldChunks(MinecraftServer server) {
++        try {
++            Path root = server.getWorldPath(LevelResource.ROOT).normalize();
++            Path region = DimensionType.getStorageFolder(Level.OVERWORLD, root).resolve("region");
++            if (!Files.isDirectory(region)) return false;
++            try (var files = Files.list(region)) {
++                return files.anyMatch(f -> f.getFileName().toString().endsWith(".mca"));
++            }
++        } catch (Exception e) {
++            LOGGER.warn("Terrain Diffusion: could not check for existing chunks; keeping the classic ores", e);
++            return true;
++        }
++    }
++
+     /** Forgets the per-world limits when a server stops, so nothing carries over to the next world. */
+     public static void resetAfterServer() {
+         HeightConverter.clearWorldLimits();
+@@ -116,9 +139,13 @@ public final class WorldScaleManager {
+             Boolean pendingRivers = WorldRivers.consumePending();
+             if (pendingRivers != null) worldScaleSettingsState.setRivers(pendingRivers);
+             worldScaleSettingsState.setTerrainVersion(WorldTerrain.CURRENT);
++            // decided in prepareForServer, before any chunk was generated
++            worldScaleSettingsState.setGeology(WorldGeology.version(), WorldGeology.settings());
++            WorldGeology.consumePending();
+         } else {
+             AzonalBiomeToggles.consumePending();
+             WorldRivers.consumePending();
++            WorldGeology.consumePending();
+         }
+ 
+         int stored = clampScale(worldScaleSettingsState.getScale());
+@@ -128,6 +155,7 @@ public final class WorldScaleManager {
+         currentScale = stored;
+         int seaLevel = serverWorld.getChunkSource().getGenerator().getSeaLevel();
+         HeightConverter.setWorldLimits(seaLevel, serverWorld.getMaxY());
++        HeightConverter.setWorldMinY(serverWorld.getMinY());
+         RiverWater.setActive(SeaLevelShift.isOurs(serverWorld.getChunkSource().getGenerator()));
+         if (seaLevel > HeightConverter.defaultSeaLevelForScale(currentScale)) {
+             LOGGER.warn("Terrain Diffusion: scale {} expects sea level {} but this world's generator uses {}; "
+@@ -138,11 +166,13 @@ public final class WorldScaleManager {
+                 AzonalBiomeToggles.fromKeys(worldScaleSettingsState.getDisabledBiomes()));
+         boolean riversChanged = WorldRivers.set(worldScaleSettingsState.hasRivers());
+         boolean terrainChanged = WorldTerrain.set(worldScaleSettingsState.getTerrainVersion());
++        WorldGeology.set(worldScaleSettingsState.getGeologyVersion(), worldScaleSettingsState.getOreSettings());
+         if (biomesChanged || riversChanged || terrainChanged) {
+             com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.clearCache();
+         }
+-        LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}",
+-                WorldRivers.enabled() ? "on" : "off", WorldTerrain.version());
++        LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}, geology version {} ({})",
++                WorldRivers.enabled() ? "on" : "off", WorldTerrain.version(), WorldGeology.version(),
++                WorldGeology.deposits() ? "ore deposits" : "classic ores");
+     }
+ 
+     /**
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleSettingsState.java b/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleSettingsState.java
+index 99f5732..ef27e7a 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleSettingsState.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/world/WorldScaleSettingsState.java
+@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.world;
+ 
+ import com.mojang.serialization.Codec;
+ import com.mojang.serialization.codecs.RecordCodecBuilder;
++import com.github.xandergos.terraindiffusionmc.worldgen.ore.OreSettings;
+ import java.util.ArrayList;
+ import java.util.List;
+ import net.minecraft.resources.Identifier;
+@@ -29,7 +30,10 @@ public final class WorldScaleSettingsState extends SavedData {
+             // worlds saved before the switch existed have rivers
+             Codec.BOOL.optionalFieldOf("rivers", true).forGetter(WorldScaleSettingsState::hasRivers),
+             // worlds saved before versions existed keep the terrain they were made with
+-            Codec.INT.optionalFieldOf("terrain_version", WorldTerrain.BILINEAR).forGetter(WorldScaleSettingsState::getTerrainVersion)
++            Codec.INT.optionalFieldOf("terrain_version", WorldTerrain.BILINEAR).forGetter(WorldScaleSettingsState::getTerrainVersion),
++            // worlds saved before geology versions existed keep the classic strata ores
++            Codec.INT.optionalFieldOf("geology_version", WorldGeology.CLASSIC).forGetter(WorldScaleSettingsState::getGeologyVersion),
++            OreSettings.CODEC.optionalFieldOf("ore_settings", OreSettings.DEFAULTS).forGetter(WorldScaleSettingsState::getOreSettings)
+     ).apply(instance, WorldScaleSettingsState::new));
+ 
+     private int scale;
+@@ -37,21 +41,26 @@ public final class WorldScaleSettingsState extends SavedData {
+     private List<String> disabledBiomes;
+     private boolean rivers;
+     private int terrainVersion;
++    private int geologyVersion;
++    private OreSettings oreSettings;
+ 
+     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
+-                                    boolean rivers, int terrainVersion) {
++                                    boolean rivers, int terrainVersion, int geologyVersion, OreSettings oreSettings) {
+         this.scale = WorldScaleManager.clampScale(configuredScale);
+         this.explicitScale = hasExplicitScale;
+         this.disabledBiomes = new ArrayList<>(disabledBiomes);
+         this.rivers = rivers;
+         this.terrainVersion = terrainVersion;
++        this.geologyVersion = geologyVersion;
++        this.oreSettings = oreSettings;
+     }
+ 
+     /**
+      * Creates a default state for worlds that do not yet have saved terrain diffusion settings.
+      */
+     public static WorldScaleSettingsState createDefault() {
+-        return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR);
++        return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
++                WorldGeology.CLASSIC, OreSettings.DEFAULTS);
+     }
+ 
+     /**
+@@ -126,4 +135,21 @@ public final class WorldScaleSettingsState extends SavedData {
+         this.terrainVersion = version;
+         setDirty();
+     }
++
++    /** Which geology this world uses (see {@link WorldGeology}). */
++    public int getGeologyVersion() {
++        return geologyVersion;
++    }
++
++    /** The ore settings copied into this world when it was created. */
++    public OreSettings getOreSettings() {
++        return oreSettings;
++    }
++
++    /** Stores this world's geology version and ore settings and marks the state dirty. */
++    public void setGeology(int version, OreSettings settings) {
++        this.geologyVersion = version;
++        this.oreSettings = settings;
++        setDirty();
++    }
+ }
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/Geology.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/Geology.java
+index 83f24f7..c9b0e1d 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/Geology.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/Geology.java
+@@ -7,7 +7,10 @@ import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+ import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
++import com.github.xandergos.terraindiffusionmc.world.WorldGeology;
+ import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
++import com.github.xandergos.terraindiffusionmc.worldgen.ore.OreConstantsV2;
++import com.github.xandergos.terraindiffusionmc.worldgen.ore.OreDeposits;
+ import net.minecraft.world.level.block.Block;
+ import net.minecraft.world.level.block.Blocks;
+ import net.minecraft.world.level.block.RotatedPillarBlock;
+@@ -229,6 +232,34 @@ public final class Geology {
+         };
+     }
+ 
++    /** Geology 2: host class of each cover formation (OreDeposits.H_*), by what the rock is. */
++    private static final java.util.IdentityHashMap<Formation, Integer> HOSTS = new java.util.IdentityHashMap<>();
++
++    static {
++        for (Sequence sq : new Sequence[]{SANDSTONE_SEQ, LIMESTONE_SEQ, SOFT_SEQ, VOLCANIC_SEQ, GRANITE_SEQ,
++                ORDINARY_SEQ, OCEANIC_SEQ}) {
++            for (Formation f : sq.formations) HOSTS.put(f, hostByName(f.name));
++        }
++    }
++
++    private static int hostByName(String n) {
++        if (n.startsWith("pelagic")) return OreDeposits.H_OC_CLAY;
++        if (n.equals("marble")) return OreDeposits.H_MARBLE;
++        if (n.startsWith("red ")) return OreDeposits.H_REDBED;
++        if (n.contains("limestone") || n.equals("chalk") || n.equals("marl") || n.equals("dolomite")) return OreDeposits.H_CARB;
++        if (n.contains("sandstone") || n.equals("arkose")) return OreDeposits.H_SAND;
++        if (n.contains("basalt") || n.equals("flow top")) return OreDeposits.H_BASALT;
++        if (n.equals("tuff")) return OreDeposits.H_TUFF;
++        if (n.equals("andesite")) return OreDeposits.H_ANDESITE;
++        if (n.equals("breccia")) return OreDeposits.H_BRECCIA;
++        return OreDeposits.H_SHALE;
++    }
++
++    private static int hostOf(Formation f) {
++        Integer h = HOSTS.get(f);
++        return h != null ? h : OreDeposits.H_SHALE;
++    }
++
+     // ------------------------------------------------------------------
+     // Noise
+     // ------------------------------------------------------------------
+@@ -316,6 +347,10 @@ public final class Geology {
+         final float plutonRoof;
+         final boolean inPipe;
+         final int deepTop;
++        /** Geology 2 (ore deposits): the column's deposits and coal-district value; null / 0 in v1. */
++        final OreDeposits.OreColumn ores;
++        final float coalDistrict;
++        private int lastHost;
+ 
+         public Column(int x, int z) {
+             this.x = x;
+@@ -326,6 +361,7 @@ public final class Geology {
+             double mx = x * (double) res, mz = z * (double) res;
+ 
+             float surfaceM = 0f, regionalM = 0f;
++            int biomeId = 0;
+             LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+             if (provider != null) {
+                 int tile = TerrainDiffusionConfig.tileSize();
+@@ -337,6 +373,7 @@ public final class Geology {
+                     int lz = Math.max(0, Math.min(d.height - 1, z - bz));
+                     surfaceM = d.heightmap[lz][lx];
+                     regionalM = d.regional != null ? d.regional[lz][lx] : surfaceM;
++                    if (d.biomeIds != null) biomeId = d.biomeIds[lz][lx];
+                 }
+             }
+ 
+@@ -385,6 +422,208 @@ public final class Geology {
+             }
+             this.inPipe = pipe;
+             this.deepTop = sea - 63;
++
++            if (WorldGeology.deposits()) {
++                TDBiome biome = TDBiome.byId(biomeId);
++                boolean wetland = biome != null && biome.group == TDBiome.Group.WETLAND;
++                int surfaceY = HeightConverter.convertToMinecraftHeight((short) Math.round(surfaceM));
++                int coverBaseY = (int) Math.floor(sea + (datum - seq.cover) / res);
++                this.ores = OreDeposits.column(new OreDeposits.ColumnInput(x, z, surfaceY,
++                        Math.max(0f, regionalM) / res, wetland, coverBaseY));
++                this.coalDistrict = seq.oceanic ? 0f : OreDeposits.coalDistrict(mx, mz, province);
++            } else {
++                this.ores = null;
++                this.coalDistrict = 0f;
++            }
++        }
++
++        /**
++         * Rock (or ore) at height y in this column, {@code stoneDepthAbove} blocks below the top of
++         * the ground (from the surface-rule context). Geology 1 worlds ignore the depth.
++         */
++        public BlockState blockAt(int y, int stoneDepthAbove) {
++            return ores == null ? blockAt(y) : blockAtV2(y, stoneDepthAbove);
++        }
++
++        /** For tools: where the last geology-2 block came from ({@code OreDeposits.SRC_*}). */
++        public int lastSource() {
++            return ores == null ? 0 : ores.source;
++        }
++
++        // ---------------- geology 2: v1 rock, ore in deposits ----------------
++
++        private BlockState blockAtV2(int y, int stoneDepthAbove) {
++            OreDeposits.OreColumn oc = ores;
++            oc.source = OreDeposits.SRC_ROCK;
++            boolean deep = y < deepTop || (y < deepTop + 8 && u01(hash(seed, x, y, z, 5)) * 8f > (y - deepTop));
++            BlockState pipe = oc.pipe(y, stoneDepthAbove, deep);
++            if (pipe != null) return pipe;
++            BlockState rock;
++            int host;
++            if (deep) {
++                rock = deepCrustV2(y);
++                host = OreDeposits.H_DEEP;
++            } else {
++                double mid = (y - sea) * (double) res + 0.5 * res;
++                double L = mid - datum;
++                if (L < plutonRoof) {
++                    rock = plutonRockV2(y);
++                    host = OreDeposits.H_PLUTON;
++                } else if (L < -seq.cover) {
++                    rock = basementV2(y, mid, L);
++                    host = lastHost;
++                } else {
++                    rock = coverV2(y, L);
++                    host = lastHost;
++                }
++                if (oc.source == OreDeposits.SRC_SEAM) return rock;
++            }
++            boolean dark = isDark(rock);
++            BlockState b = oc.deposit(y, stoneDepthAbove, host, rock, dark);
++            if (b != null) return b;
++            b = oc.pocket(y, host, dark);
++            if (b != null) return b;
++            oc.source = OreDeposits.SRC_ROCK;
++            return rock;
++        }
++
++        private static boolean isDark(BlockState s) {
++            Block b = s.getBlock();
++            return b == Blocks.DEEPSLATE || b == Blocks.BASALT || b == Blocks.SMOOTH_BASALT || b == Blocks.BLACKSTONE
++                    || b == Blocks.TUFF;
++        }
++
++        private BlockState coverV2(int y, double L) {
++            double depth = -L;
++            double u = depth - Math.floor(depth / seq.period) * seq.period;
++            Formation[] fs = seq.formations;
++            int fi = 0;
++            double top = 0;
++            while (fi < fs.length - 1 && u >= top + fs[fi].thick) {
++                top += fs[fi].thick;
++                fi++;
++            }
++            Formation f = fs[fi];
++            lastHost = hostOf(f);
++            double o = u - top;
++            int cycle = (int) Math.floor(depth / seq.period);
++
++            for (int b = 0; b < f.beds.length; b++) {
++                Bed bed = f.beds[b];
++                int salt = 1000 + fi * 37 + b * 7 + cycle * 101;
++                boolean coal = bed.ore == Ore.COAL;
++                float presence = bed.presence;
++                int k;
++                if (coal) {
++                    float d = coalDistrict;
++                    presence = Math.min(1f, bed.presence * (0.5f + d) / ores.coalRarity());
++                    k = coalBedIndex(o, bed, u01(hash(seed, cycle, fi, b, 1013)),
++                            bed.thick * (1f + 2f * d) * ores.coalSize());
++                } else {
++                    k = bedIndex(o, bed, u01(hash(seed, cycle, fi, b, 1013)));
++                }
++                if (k == Integer.MIN_VALUE) continue;
++                float pres = PRESENCE.GetNoise((float) (x * res / 700.0) + k * 13.37f + salt * 0.01f,
++                        (float) (z * res / 700.0) - k * 7.11f);
++                if (pres * 0.5f + 0.5f > presence) continue;
++                if (bed.ore != null) {
++                    float mix = coal ? coalMix(coalDistrict) : OreConstantsV2.IRONSTONE_MIX;
++                    if (u01(hash(seed, x, y, z, salt)) < mix) {
++                        ores.source = OreDeposits.SRC_SEAM;
++                        return bed.ore.stone;
++                    }
++                    return bed.state;
++                }
++                return bed.state;
++            }
++
++            if (f.altFrac <= 0f) return f.main;
++            double bedT = Math.max(2.0 * res, 6.0);
++            double wave = 0.55 * value2(seed, (float) (x * res / 320.0), (float) (z * res / 320.0), fi * 31 + cycle * 7);
++            int bedNo = (int) Math.floor(o / bedT + wave) + cycle * 1000;
++            float lateral = value2(seed, (float) (x * res / 260.0), (float) (z * res / 260.0), bedNo);
++            float v = u01(hash(seed, bedNo, fi, 17, 3)) + 0.25f * lateral;
++            return v < f.altFrac ? f.alt : f.main;
++        }
++
++        /** Coal seam beds as whole-block sheets 1-3 blocks thick, at least 8 blocks apart. */
++        private int coalBedIndex(double o, Bed bed, float phase01, float thickM) {
++            double phi = thickM / bed.spacing;
++            int maxT = OreConstantsV2.COAL_MAX_THICK;
++            double minS = OreConstantsV2.COAL_MIN_SPACING_BLOCKS;
++            int tb = (int) Math.max(1, Math.min(maxT, Math.round(thickM / res)));
++            tb = Math.max(tb, (int) Math.min(maxT, Math.ceil(minS * phi)));
++            double sb = Math.max(tb / phi, minS);
++            double rel = o / res - phase01 * sb;
++            if (rel < 0) return Integer.MIN_VALUE;
++            int k = (int) Math.floor(rel / sb);
++            return rel - k * sb < tb ? k : Integer.MIN_VALUE;
++        }
++
++        private static float coalMix(float d) {
++            float t = Math.max(0f, Math.min(1f, (d - 0.5f) / 0.2f));
++            t = t * t * (3 - 2 * t);
++            float in = OreConstantsV2.COAL_MIX_IN, out = OreConstantsV2.COAL_MIX_OUT;
++            return out + (in - out) * t;
++        }
++
++        private BlockState basementV2(int y, double e, double L) {
++            if (seq.oceanic) {
++                lastHost = OreDeposits.H_OC_BASALT;
++                int band = (int) Math.floor((L + 10000) / Math.max(res, 12.0));
++                return (band & 3) == 0 ? SMOOTH_BASALT : BASALT;
++            }
++            double mx = x * (double) res;
++            double g = along * 0.84 + e * 0.54;
++            double bandW = Math.max(55.0, 3.5 * res);
++            double gb = g / bandW;
++            int band = (int) Math.floor(gb);
++            long bh = hash(seed, band, 0, 0, 61);
++
++            // banded iron formation keeps its rock; its iron is now the preferred deposit host
++            if (u01(bh) < seq.bifChance) {
++                double inBand = gb - band;
++                if (inBand > 0.2 && inBand < 0.8) {
++                    lastHost = OreDeposits.H_BIF;
++                    return (Math.floorMod(y, 2) == 0) ? RED_T : DEEPSLATE;
++                }
++            }
++
++            // quartz veins keep a low gold grade
++            if (seq.veinChance > 0f) {
++                double v = across + 0.3 * e;
++                double spacing = 180.0;
++                double rel = v - Math.floor(v / spacing) * spacing;
++                if (rel < Math.max(res * 0.999, 1.0)) {
++                    int vi = (int) Math.floor(v / spacing);
++                    if (u01(hash(seed, vi, 0, 0, 63)) < seq.veinChance
++                            && PRESENCE.GetNoise((float) (mx / 400.0) + vi, (float) (e / 400.0)) > -0.1f) {
++                        lastHost = OreDeposits.H_VEIN;
++                        if (u01(hash(seed, x, y, z, 64)) < OreConstantsV2.VEIN_GOLD) {
++                            ores.source = OreDeposits.SRC_SEAM;
++                            return Ore.GOLD.stone;
++                        }
++                        return CALCITE;
++                    }
++                }
++            }
++
++            lastHost = OreDeposits.H_BASEMENT;
++            float t = u01(bh);
++            if (t < 0.30f) return GRANITE;
++            if (t < 0.58f) return ANDESITE;
++            if (t < 0.72f) return STONE;
++            if (t < 0.84f) return DEEPSLATE;
++            return DIORITE;
++        }
++
++        private BlockState plutonRockV2(int y) {
++            return value2(seed, x / 7f, z / 7f, Math.floorDiv(y, 6)) > 0.8f ? DIORITE : GRANITE;
++        }
++
++        private BlockState deepCrustV2(int y) {
++            if (value2(seed, x / 9f, z / 9f, Math.floorDiv(y, 5)) > 0.72f) return TUFF;
++            return DEEPSLATE;
+         }
+ 
+         /** Rock (or ore) at height y in this column. */
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/TDSurfaceRules.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/TDSurfaceRules.java
+index b7c003d..c874c75 100644
+--- a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/TDSurfaceRules.java
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/TDSurfaceRules.java
+@@ -1,6 +1,7 @@
+ package com.github.xandergos.terraindiffusionmc.worldgen;
+ 
+ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
++import com.github.xandergos.terraindiffusionmc.mixin.SurfaceRulesContextAccessor;
+ import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+@@ -34,14 +35,22 @@ public final class TDSurfaceRules extends SurfaceRules {
+ 
+         @Override
+         public SurfaceRule apply(Context context) {
+-            return new StrataRule();
++            return new StrataRule((SurfaceRulesContextAccessor) (Object) context);
+         }
+     }
+ 
+-    /** Compiled per chunk; rebuilds the geological column when the column changes. */
++    /**
++     * Compiled per chunk; rebuilds the geological column when the column changes. The context is
++     * read only by geology 2 (how deep below the top of the ground the block is).
++     */
+     private static final class StrataRule implements SurfaceRule {
++        private final SurfaceRulesContextAccessor context;
+         private Geology.Column column;
+ 
++        StrataRule(SurfaceRulesContextAccessor context) {
++            this.context = context;
++        }
++
+         @Override
+         public BlockState tryApply(int x, int y, int z) {
+             Geology.Column c = column;
+@@ -49,7 +58,7 @@ public final class TDSurfaceRules extends SurfaceRules {
+                 c = new Geology.Column(x, z);
+                 column = c;
+             }
+-            return c.blockAt(y);
++            return c.blockAt(y, context.terrainDiffusion$getStoneDepthAbove());
+         }
+     }
+ 
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/GeoHash.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/GeoHash.java
+new file mode 100644
+index 0000000..634383c
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/GeoHash.java
+@@ -0,0 +1,66 @@
++package com.github.xandergos.terraindiffusionmc.worldgen.ore;
++
++/** The hash and noise helpers of {@code Geology}, for the deposit field (same functions, frozen with geology 2). */
++final class GeoHash {
++    private GeoHash() {
++    }
++
++    static long mix(long z) {
++        z = (z ^ (z >>> 30)) * 0xbf58476d1ce4e5b9L;
++        z = (z ^ (z >>> 27)) * 0x94d049bb133111ebL;
++        return z ^ (z >>> 31);
++    }
++
++    static long hash(long seed, int a, int b, int c, int salt) {
++        long h = seed ^ (a * 0x9E3779B97F4A7C15L) ^ (b * 0xC2B2AE3D27D4EB4FL) ^ (c * 0x165667B19E3779F9L)
++                ^ ((long) salt * 0x27D4EB2F165667C5L);
++        return mix(h);
++    }
++
++    static float u01(long h) {
++        return (h >>> 40) / (float) (1L << 24);
++    }
++
++    /** i-th independent uniform number of a slot hash. */
++    static float r(long h, int i) {
++        return u01(mix(h + i * 0x632BE59BD9B4E019L));
++    }
++
++    /** Smooth 2D value noise (-1..1). */
++    static float value2(long seed, float x, float z, int salt) {
++        int x0 = (int) Math.floor(x), z0 = (int) Math.floor(z);
++        float fx = x - x0, fz = z - z0;
++        fx = fx * fx * (3 - 2 * fx);
++        fz = fz * fz * (3 - 2 * fz);
++        float a = u01(hash(seed, x0, 0, z0, salt)), b = u01(hash(seed, x0 + 1, 0, z0, salt));
++        float c = u01(hash(seed, x0, 0, z0 + 1, salt)), d = u01(hash(seed, x0 + 1, 0, z0 + 1, salt));
++        float v = a + (b - a) * fx + (c - a) * fz + (a - b - c + d) * fx * fz;
++        return v * 2f - 1f;
++    }
++
++    /** Smooth 1D value noise (-1..1). */
++    static float value1(long seed, float y, int salt) {
++        int y0 = (int) Math.floor(y);
++        float f = y - y0;
++        f = f * f * (3 - 2 * f);
++        float a = u01(hash(seed, 0, y0, 0, salt)), b = u01(hash(seed, 0, y0 + 1, 0, salt));
++        return (a + (b - a) * f) * 2f - 1f;
++    }
++
++    /** Smooth 3D value noise (-1..1), lattice at integer coordinates. */
++    static float value3(long seed, float x, float y, float z) {
++        int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y), z0 = (int) Math.floor(z);
++        float fx = x - x0, fy = y - y0, fz = z - z0;
++        fx = fx * fx * (3 - 2 * fx);
++        fy = fy * fy * (3 - 2 * fy);
++        fz = fz * fz * (3 - 2 * fz);
++        float c000 = u01(hash(seed, x0, y0, z0, 91)), c100 = u01(hash(seed, x0 + 1, y0, z0, 91));
++        float c010 = u01(hash(seed, x0, y0 + 1, z0, 91)), c110 = u01(hash(seed, x0 + 1, y0 + 1, z0, 91));
++        float c001 = u01(hash(seed, x0, y0, z0 + 1, 91)), c101 = u01(hash(seed, x0 + 1, y0, z0 + 1, 91));
++        float c011 = u01(hash(seed, x0, y0 + 1, z0 + 1, 91)), c111 = u01(hash(seed, x0 + 1, y0 + 1, z0 + 1, 91));
++        float x00 = c000 + (c100 - c000) * fx, x10 = c010 + (c110 - c010) * fx;
++        float x01 = c001 + (c101 - c001) * fx, x11 = c011 + (c111 - c011) * fx;
++        float y0v = x00 + (x10 - x00) * fy, y1v = x01 + (x11 - x01) * fy;
++        return (y0v + (y1v - y0v) * fz) * 2f - 1f;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreConstantsV2.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreConstantsV2.java
+new file mode 100644
+index 0000000..eeae60a
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreConstantsV2.java
+@@ -0,0 +1,103 @@
++package com.github.xandergos.terraindiffusionmc.worldgen.ore;
++
++/**
++ * Every constant that decides where geology version 2 puts ore. <b>Frozen once a release jar with
++ * geology 2 ships:</b> any change that moves a block must become geology version 3, with its own
++ * code path and constants class, so existing worlds keep generating the same blocks.
++ *
++ * <p>Province order in the fertility tables: ORDINARY, VOLCANIC, SANDSTONE, LIMESTONE, GRANITE,
++ * SOFT_SEDIMENT (the order of {@code BiomeClassifier.Province}).
++ */
++public final class OreConstantsV2 {
++    private OreConstantsV2() {
++    }
++
++    // ---- deposit styles: IRON, COPPER, GOLD, REDSTONE, LAPIS, DIAMOND (pipe), EMERALD, BOG_IRON ----
++
++    /** Cell side in blocks. */
++    public static final int[] CELL = {64, 64, 48, 48, 48, 128, 48, 48};
++    /** Slots per cell. */
++    public static final int[] SLOTS = {12, 16, 8, 12, 8, 6, 4, 8};
++    /** Slot acceptance at fertility 1 (deposits per chunk = slots * p * 256 / cell^2). */
++    public static final float[] P0 = {0.405f, 0.314f, 0.322f, 0.277f, 0.210f, 0.272f, 0.225f, 0.574f};
++    /**
++     * Calibration of {@link #P0} from the census (ore placed per chunk versus the targets), for the
++     * volume lost to host weights, caves of the census grid and clipping.
++     */
++    public static final float[] P_NORM = {1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f};
++    /** Hash salts of the styles. */
++    public static final int[] SALT = {7101, 7202, 7303, 7404, 7505, 7606, 7707, 7808};
++
++    /** Ore count per deposit: n = NMIN + (NMAX - NMIN) * u^NEXP (means of table 4.1). */
++    public static final float[] NMIN = {60, 60, 15, 40, 40, 60, 15, 40};
++    public static final float[] NMAX = {260, 260, 45, 100, 100, 140, 40, 120};
++    public static final float[] NEXP = {1.15f, 1.5f, 1.3f, 1.4f, 2.0f, 1.0f, 1.8f, 1.67f};
++
++    /** Relative fertility per province (normalised to mean 1, except pipes: absolute vs ORDINARY). */
++    public static final float[][] FERTILITY = {
++            {1.0f, 1.0f, 0.8f, 1.0f, 2.0f, 0.8f},     // iron
++            {0.8f, 3.0f, 1.2f, 0.6f, 0.8f, 1.2f},     // copper (volcanic x (1 + intensity), pluton x 2)
++            {1.0f, 1.5f, 0.6f, 0.6f, 2.0f, 0.6f},     // gold
++            {0.8f, 2.5f, 0.8f, 0.8f, 1.0f, 0.8f},     // redstone
++            {0.6f, 0.3f, 0.6f, 3.0f, 1.2f, 0.6f},     // lapis
++            {1.0f, 0.1f, 0.45f, 0.45f, 3.0f, 0.45f},  // kimberlite pipes (1 per 40 chunks at 1.0)
++            {1f, 1f, 1f, 1f, 1f, 1f},                 // emerald (mountain columns only)
++            {1f, 1f, 1f, 1f, 1f, 1f},                 // bog iron (wetland columns only)
++    };
++    public static final float COPPER_PLUTON_FACTOR = 2.0f;
++    /** Pluton threshold of each province's sequence (as in Geology v1), for "pluton under the slot". */
++    public static final float[] PLUTON_THRESHOLD = {0.3f, 0.5f, 0.35f, 0.35f, 0.1f, 0.35f};
++    /** Mining-district noise (192 blocks): fertility x (DISTRICT_MIN + DISTRICT_SPAN * n01). */
++    public static final float DISTRICT_BLOCKS = 192f, DISTRICT_MIN = 0.4f, DISTRICT_SPAN = 1.2f;
++
++    /** Crustal-band share per province for two-zone ores (gold, redstone, lapis). */
++    public static final float[] GOLD_CRUSTAL = {0.15f, 0.3f, 0.1f, 0.1f, 0.4f, 0.1f};
++    public static final float[] REDSTONE_CRUSTAL = {0f, 0.3f, 0f, 0f, 0f, 0f};
++    public static final float[] LAPIS_CRUSTAL = {0f, 0f, 0f, 0.25f, 0f, 0f};
++
++    // ---- zones (fractions of D = sea - minY, H = maxY - sea) ----
++    /** Lowest ore level above minY (bedrock). */
++    public static final int FLOOR = 5;
++    /** Lowland crustal band floor: dt + 0.2 D is the lowest the band top may go. */
++    public static final float BAND_MIN_TOP = 0.2f;
++    public static final float GOLD_DEEP_TOP = 0.45f, REDSTONE_TOP = 0.40f, REDSTONE_PEAK = 0.15f;
++    public static final float LAPIS_BOTTOM = 0.15f, LAPIS_TOP = 0.55f;
++    public static final float EMERALD_BAND_LOW = 0.30f, EMERALD_TOP_MARGIN = 0.10f, EMERALD_FADE = 0.02f;
++    /** Band fraction range of a crustal deposit centre. */
++    public static final float T_MIN = 0.12f, T_MAX = 0.88f;
++    /** Lowland band thickness as a fraction of D (relief-layer reference). */
++    public static final float T0 = 0.42f;
++
++    // ---- shapes ----
++    public static final float IRON_FILL = 0.75f, COPPER_FILL = 0.65f, COPPER_SHELL = 1.5f, COPPER_SHELL_GRADE = 0.12f;
++    public static final float LOBE_FILL = 0.7f, SHAPE_NOISE = 0.6f, SHAPE_NOISE_BLOCKS = 5f;
++    public static final float HALO_CHANCE = 0.5f, RAW_CORE_CHANCE = 0.03f;
++    public static final int RAW_MIN_BODY = 150, RAW_MIN_VEIN = 35;
++    public static final float PEGMATITE_EMERALD = 0.6f;
++    public static final float PIPE_OUTCROP_SHIELD = 0.4f;
++    public static final float VEIN_POD_VARIANT = 0.25f;
++
++    // ---- shares (trace and background densities) ----
++    /** Lowland targets per chunk: coal, iron, copper, gold, redstone, lapis, diamond, emerald (mountain). */
++    public static final float[] TARGET = {70f, 57f, 55f, 10f, 30f, 14f, 3f, 3f};
++    /** Diamonds outside pipes: single blocks in deep rock, per chunk. */
++    public static final float DIAMOND_SINGLES = 0.45f;
++    /** Calibration of the pocket densities from the census (host weights, blob size). */
++    public static final float[] POCKET_NORM = {1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f};
++    /** Mean ore blocks of a pocket blob (radius 1-2.6, 78% filled). */
++    public static final float POCKET_BLOCKS = 15.6f;
++    public static final int POCKET_SALT = 7909, SINGLE_SALT = 7910;
++
++    // ---- coal districts ----
++    /** Province weight of coal districts (multiplies the 6 km basin noise). */
++    public static final float[] COAL_DISTRICT = {1.6f, 0f, 1.3f, 0.6f, 0.15f, 2.6f};
++    public static final float COAL_BASIN_M = 6000f;
++    /** In districts (d > 0.6) seams are 85% coal, outside 5% ("coaly shale"). */
++    public static final float COAL_MIX_IN = 0.85f, COAL_MIX_OUT = 0.05f;
++    public static final float COAL_MIN_SPACING_BLOCKS = 8f;
++    public static final int COAL_MAX_THICK = 3;
++    /** Global coal grade calibration from the census. */
++    public static final float COAL_NORM = 1f;
++    /** Ironstone beds keep 15% ore (v1: 35%); quartz veins keep a quarter of v1's gold. */
++    public static final float IRONSTONE_MIX = 0.15f, VEIN_GOLD = 0.0175f;
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreDeposits.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreDeposits.java
+new file mode 100644
+index 0000000..7c1d246
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreDeposits.java
+@@ -0,0 +1,1221 @@
++package com.github.xandergos.terraindiffusionmc.worldgen.ore;
++
++import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
++import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
++import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
++import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
++import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
++import com.github.xandergos.terraindiffusionmc.world.WorldGeology;
++import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
++import net.minecraft.world.level.block.Block;
++import net.minecraft.world.level.block.Blocks;
++import net.minecraft.world.level.block.state.BlockState;
++
++import java.util.ArrayList;
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++
++import static com.github.xandergos.terraindiffusionmc.worldgen.ore.GeoHash.*;
++import static com.github.xandergos.terraindiffusionmc.worldgen.ore.OreConstantsV2.*;
++
++/**
++ * The ore deposit field of geology version 2: large deposits placed as a pure function of
++ * (seed, x, y, z), evaluated inside the {@code strata} surface rule.
++ *
++ * <p>Each deposit style has a horizontal grid of cells with a few slots each. A slot holds a deposit
++ * when its hash passes the style's acceptance times the fertility at the slot (province, volcanic
++ * intensity, plutons, a 192-block mining-district noise). A deposit is fully determined by its slot,
++ * so every chunk that asks gets the same body: bodies of hundreds of blocks are seamless across
++ * chunk borders, in any generation order, and nothing is written outside the chunk being built.
++ *
++ * <p>Heights are ratios of the world: {@code D = sea - minY} (the crust below sea level) and
++ * {@code H = maxY - sea}. Iron and copper fill a crustal band from the deepslate top up to a top that
++ * rises with the regional elevation ({@code sea + 0.85 regional - 0.08 D}), so mountains hold ore;
++ * under thick mountain crust up to three extra deposit layers fade in. Gold, redstone and lapis sit
++ * mostly in the deep crust, diamonds in kimberlite pipes rooted at the bottom of the world, emeralds
++ * in pegmatites under high ground, bog iron just under the soil of wetlands.
++ */
++public final class OreDeposits {
++    private OreDeposits() {
++    }
++
++    // ------------------------------------------------------------------
++    // Ores and hosts
++    // ------------------------------------------------------------------
++
++    public enum Kind {
++        COAL(Blocks.COAL_ORE, Blocks.DEEPSLATE_COAL_ORE, null),
++        IRON(Blocks.IRON_ORE, Blocks.DEEPSLATE_IRON_ORE, Blocks.RAW_IRON_BLOCK),
++        COPPER(Blocks.COPPER_ORE, Blocks.DEEPSLATE_COPPER_ORE, Blocks.RAW_COPPER_BLOCK),
++        GOLD(Blocks.GOLD_ORE, Blocks.DEEPSLATE_GOLD_ORE, Blocks.RAW_GOLD_BLOCK),
++        REDSTONE(Blocks.REDSTONE_ORE, Blocks.DEEPSLATE_REDSTONE_ORE, null),
++        LAPIS(Blocks.LAPIS_ORE, Blocks.DEEPSLATE_LAPIS_ORE, null),
++        DIAMOND(Blocks.DIAMOND_ORE, Blocks.DEEPSLATE_DIAMOND_ORE, null),
++        EMERALD(Blocks.EMERALD_ORE, Blocks.DEEPSLATE_EMERALD_ORE, null);
++
++        public final BlockState stone, deep, raw;
++
++        Kind(Block stone, Block deep, Block raw) {
++            this.stone = stone.defaultBlockState();
++            this.deep = deep.defaultBlockState();
++            this.raw = raw != null ? raw.defaultBlockState() : null;
++        }
++
++        public BlockState in(boolean dark) {
++            return dark ? deep : stone;
++        }
++    }
++
++    /** Host classes (which branch of the strata made a rock block). */
++    public static final int H_SHALE = 0, H_SAND = 1, H_REDBED = 2, H_CARB = 3, H_MARBLE = 4, H_BASALT = 5,
++            H_TUFF = 6, H_ANDESITE = 7, H_BRECCIA = 8, H_BASEMENT = 9, H_BIF = 10, H_PLUTON = 11, H_OC_CLAY = 12,
++            H_OC_BASALT = 13, H_DEEP = 14, H_PIPE = 15, H_VEIN = 16, N_HOST = 17;
++
++    private static float[] hostTable(float unlisted, float... pairs) {
++        float[] t = new float[N_HOST];
++        java.util.Arrays.fill(t, unlisted);
++        t[H_OC_CLAY] = 0f;
++        t[H_PIPE] = 0f;
++        for (int i = 0; i < pairs.length; i += 2) t[(int) pairs[i]] = pairs[i + 1];
++        return t;
++    }
++
++    // fill multipliers per host (section 3 of the design); unlisted hosts 0.3
++    static final float[] W_IRON = hostTable(0.3f, H_BASEMENT, 1f, H_BIF, 1.2f, H_CARB, 1f, H_MARBLE, 1f,
++            H_SHALE, 0.6f, H_SAND, 0.6f, H_PLUTON, 0.7f, H_BASALT, 0.7f, H_REDBED, 0.7f, H_OC_BASALT, 0.5f, H_DEEP, 0.4f);
++    static final float[] W_COPPER = hostTable(0.3f, H_ANDESITE, 1f, H_BRECCIA, 1f, H_PLUTON, 1f, H_BASEMENT, 0.8f,
++            H_BIF, 0.8f, H_REDBED, 0.8f, H_SHALE, 0.6f, H_SAND, 0.5f, H_CARB, 0.45f, H_MARBLE, 0.45f,
++            H_OC_BASALT, 0.6f, H_DEEP, 0.3f);
++    static final float[] W_REDSTONE_DEEP = hostTable(0.3f, H_DEEP, 1f);
++    static final float[] W_REDSTONE_CRUST = hostTable(0.3f, H_TUFF, 1f, H_BRECCIA, 1f, H_BASALT, 0.5f, H_ANDESITE, 0.5f);
++    static final float[] W_REDSTONE_BG = hostTable(0.3f, H_DEEP, 1f, H_TUFF, 1f, H_BRECCIA, 1f, H_BASALT, 0.5f, H_ANDESITE, 0.5f);
++    static final float[] W_LAPIS_DEEP = hostTable(0.3f, H_DEEP, 1f);
++    static final float[] W_LAPIS_CRUST = hostTable(0.3f, H_MARBLE, 1f, H_CARB, 0.6f);
++    static final float[] W_LAPIS_BG = hostTable(0.3f, H_DEEP, 1f, H_MARBLE, 1f, H_CARB, 0.6f);
++    /** Gangue-carrying styles (gold veins, pegmatites): any rock but pelagic clay. */
++    static final float[] W_ANY = hostTable(1f);
++    static final float[] W_COAL_BG = hostTable(0f, H_SHALE, 1f, H_SAND, 0.5f);
++
++    /** Pocket ores (trace and background shares): coal, iron, copper, gold, redstone, lapis, emerald. */
++    static final Kind[] POCKET_KIND = {Kind.COAL, Kind.IRON, Kind.COPPER, Kind.GOLD, Kind.REDSTONE, Kind.LAPIS, Kind.EMERALD};
++    static final float[][] POCKET_W = {W_COAL_BG, W_IRON, W_COPPER, W_ANY, W_REDSTONE_BG, W_LAPIS_BG, W_ANY};
++    /** Target index (TARGET) of each pocket ore. */
++    static final int[] POCKET_TARGET = {0, 1, 2, 3, 4, 5, 7};
++    static final int NP = POCKET_KIND.length;
++
++    // ------------------------------------------------------------------
++    // Styles, zones, shapes
++    // ------------------------------------------------------------------
++
++    static final int ST_IRON = 0, ST_COPPER = 1, ST_GOLD = 2, ST_REDSTONE = 3, ST_LAPIS = 4, ST_PIPE = 5,
++            ST_EMERALD = 6, ST_BOG = 7, N_STYLE = 8;
++    static final String[] STYLE_NAME = {"iron", "copper", "gold", "redstone", "lapis", "diamond", "emerald", "bog_iron"};
++    static final Kind[] STYLE_KIND = {Kind.IRON, Kind.COPPER, Kind.GOLD, Kind.REDSTONE, Kind.LAPIS, Kind.DIAMOND,
++            Kind.EMERALD, Kind.IRON};
++
++    static final int Z_CRUST = 0, Z_DEEP = 1, Z_EMERALD = 2, Z_PIPE = 3, Z_BOG = 4;
++    static final int S_TREE = 0, S_VEIN = 1, S_PODS = 2, S_LOBES = 3, S_PEG = 4, S_PIPE = 5, S_BOG = 6;
++
++    /** Where the strata rule's block came from (for the census tool). */
++    public static final int SRC_ROCK = 0, SRC_DEPOSIT = 1, SRC_TRACE = 2, SRC_BACKGROUND = 3, SRC_SEAM = 4,
++            SRC_PIPE = 5, SRC_SINGLE = 6;
++
++    static final BlockState CALCITE = Blocks.CALCITE.defaultBlockState(), DIORITE = Blocks.DIORITE.defaultBlockState(),
++            TUFF = Blocks.TUFF.defaultBlockState(), SMOOTH_BASALT = Blocks.SMOOTH_BASALT.defaultBlockState(),
++            BLACKSTONE = Blocks.BLACKSTONE.defaultBlockState(), COBBLED_DEEPSLATE = Blocks.COBBLED_DEEPSLATE.defaultBlockState(),
++            CYAN_T = Blocks.DYED_TERRACOTTA.cyan().defaultBlockState(),
++            YELLOW_T = Blocks.DYED_TERRACOTTA.yellow().defaultBlockState(),
++            BROWN_T = Blocks.DYED_TERRACOTTA.brown().defaultBlockState(),
++            ORANGE_T = Blocks.DYED_TERRACOTTA.orange().defaultBlockState(),
++            GREEN_T = Blocks.DYED_TERRACOTTA.green().defaultBlockState();
++
++    /** One deposit: everything is in blocks, relative to the centre. */
++    static final class Deposit {
++        int style, zone, shape, layer;
++        Kind kind;
++        float[] hostW;
++        float cx, cz, t, yc, reach, hy, n, fill;
++        long nseed;
++        boolean rawCore;
++        float rawR;
++        // tree: capsules (ax ay az bx by bz ra rb) x count
++        float[] cap;
++        // lobes / pods / pockets: (x y z rx ry rz) x count, frame rotation cos/sin
++        float[] lob;
++        float rc = 1f, rs = 0f;
++        // plane: normal n, strike u (horizontal), dip v, half-lengths, thickness test
++        float nx, ny, nz, ux, uz, vx, vy, vz, hl, hw, thick;
++        // pipe
++        float rRoot, rTop, yTopNom, diamond;
++        boolean outcrop;
++        // bog lens
++        float la, lb;
++    }
++
++    // ------------------------------------------------------------------
++    // World context
++    // ------------------------------------------------------------------
++
++    /** Everything derived from the world (seed, heights, settings), rebuilt when it changes. */
++    static final class World {
++        final long seed;
++        final int gen, scale, m, S, maxY, D, H, dt;
++        final float res;
++        final OreSettings set;
++        final float[] p = new float[N_STYLE], size = new float[N_STYLE], fertNorm = new float[N_STYLE];
++        final int[] lookup = new int[N_STYLE];
++        /** Background per-block density of each pocket ore. */
++        final float[] bg = new float[NP];
++        /** Trace density per block of band thickness (divide by the zone thickness in blocks). */
++        final float[] traceTotal = new float[NP];
++        final float singles;
++        final float coalSize, coalRarity;
++
++        World(long seed, int gen, int scale, int m, int S, int maxY) {
++            this.seed = seed;
++            this.gen = gen;
++            this.scale = scale;
++            this.m = m;
++            this.S = S;
++            this.maxY = maxY;
++            this.D = S - m;
++            this.H = Math.max(1, maxY - S);
++            this.dt = S - 63;
++            this.res = WorldPipelineModelConfig.nativeResolution() / scale;
++            this.set = WorldGeology.settings();
++            for (int s = 0; s < N_STYLE; s++) {
++                float mean = 0f;
++                for (float f : FERTILITY[s]) mean += f;
++                mean /= FERTILITY[s].length;
++                fertNorm[s] = s == ST_PIPE ? 1f : 1f / mean;
++                size[s] = set.sizeOf(STYLE_NAME[s]);
++                p[s] = P0[s] * P_NORM[s] / set.rarityOf(STYLE_NAME[s]);
++                lookup[s] = (int) Math.ceil(reachBound(s, size[s]) / CELL[s]);
++            }
++            coalSize = set.sizeOf("coal");
++            coalRarity = set.rarityOf("coal");
++            for (int k = 0; k < NP; k++) {
++                String name = k == 0 ? "coal" : POCKET_KIND[k] == Kind.EMERALD ? "emerald" : POCKET_KIND[k].name().toLowerCase();
++                float mul = POCKET_NORM[k] * set.sizeOf(name) / set.rarityOf(name);
++                float target = TARGET[POCKET_TARGET[k]];
++                // background: per block over the crust D; never emerald
++                bg[k] = k == 6 ? 0f : set.background() * target * mul / (256f * D);
++                // trace: within the zone, none for coal (its trace are the lean seams outside districts)
++                traceTotal[k] = k == 0 ? 0f : set.trace() * target * mul / 256f;
++            }
++            float window = Math.max(1f, set.deepRoot() * D - FLOOR);
++            singles = DIAMOND_SINGLES * set.sizeOf("diamond") / set.rarityOf("diamond") / (256f * window);
++        }
++
++        boolean same(long seed, int gen, int scale, int m, int S, int maxY) {
++            return this.seed == seed && this.gen == gen && this.scale == scale && this.m == m && this.S == S
++                    && this.maxY == maxY;
++        }
++
++        int deepRootTop() {
++            return m + Math.round(set.deepRoot() * D);
++        }
++    }
++
++    private static volatile World world;
++
++    static World world() {
++        long seed = LocalTerrainProvider.getSeed() * 0x5DEECE66DL + 0x2545F491L;
++        int gen = WorldGeology.generation(), scale = WorldScaleManager.getCurrentScale();
++        int m = HeightConverter.minY(), S = HeightConverter.seaLevel(), maxY = HeightConverter.maxY();
++        World w = world;
++        if (w == null || !w.same(seed, gen, scale, m, S, maxY)) {
++            w = new World(seed, gen, scale, m, S, maxY);
++            world = w;
++        }
++        return w;
++    }
++
++    /** Upper bound of a style's horizontal reach in blocks (for the cell lookup radius). */
++    static float reachBound(int style, float size) {
++        float lin = (float) Math.cbrt(size), plan = (float) Math.sqrt(size);
++        return switch (style) {
++            case ST_IRON, ST_COPPER -> (4f * 1.5f + 3 * 12f * 1.6f) * lin + 2.2f * 1.5f + 6f;
++            case ST_GOLD -> 16f * plan + 4f;
++            case ST_REDSTONE, ST_LAPIS -> (4.8f + 5.6f) * 1.8f * lin + 4f;
++            case ST_PIPE -> 5f * lin + 6f;
++            case ST_EMERALD -> 5f * plan + 3f * lin + 4f;
++            default -> 11f * plan + 2f;
++        };
++    }
++
++    // ------------------------------------------------------------------
++    // Fertility (pure position functions)
++    // ------------------------------------------------------------------
++
++    private static FastNoiseLite noise(int seed, int octaves) {
++        FastNoiseLite n = new FastNoiseLite(seed);
++        n.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
++        n.SetFrequency(1f);
++        if (octaves > 1) {
++            n.SetFractalType(FastNoiseLite.FractalType.FBm);
++            n.SetFractalOctaves(octaves);
++        }
++        return n;
++    }
++
++    // same seeds as Geology's noises, so plutons and foliation line up with the rock
++    private static final FastNoiseLite PLUTON = noise(51515, 3);
++    private static final FastNoiseLite STRIKE = noise(42424, 2);
++    private static final FastNoiseLite FOLIATION_WARP = noise(60606, 2);
++    private static final FastNoiseLite COAL_BASIN = noise(80808, 2);
++
++    private static float fertility(World w, int s, BiomeClassifier.Province prov, double bx, double bz) {
++        double mx = bx * w.res, mz = bz * w.res;
++        int pi = prov.ordinal();
++        float f = FERTILITY[s][pi] * w.fertNorm[s];
++        if (s == ST_COPPER) {
++            if (prov == BiomeClassifier.Province.VOLCANIC) {
++                f *= 1f + Math.max(0f, BiomeClassifier.volcanicIntensity(mx, mz));
++            }
++            float pn = PLUTON.GetNoise((float) (mx / 2600.0), (float) (mz / 2600.0)) - PLUTON_THRESHOLD[pi];
++            if (pn > 0f) f *= COPPER_PLUTON_FACTOR;
++        }
++        if (s <= ST_LAPIS) {
++            float d = value2(w.seed, (float) (bx / DISTRICT_BLOCKS), (float) (bz / DISTRICT_BLOCKS), 7011);
++            f *= DISTRICT_MIN + DISTRICT_SPAN * (0.5f + 0.5f * d);
++        }
++        return f;
++    }
++
++    /** Largest fertility a slot of the style can have (for early rejection). */
++    private static float fertilityMax(World w, int s) {
++        float max = 0f;
++        for (float f : FERTILITY[s]) max = Math.max(max, f);
++        max *= w.fertNorm[s];
++        if (s == ST_COPPER) max *= 2f * COPPER_PLUTON_FACTOR;
++        if (s <= ST_LAPIS) max *= DISTRICT_MIN + DISTRICT_SPAN;
++        return max;
++    }
++
++    /** Coal-district value d in [0, 1] of a column (6 km basins weighted by province). */
++    public static float coalDistrict(double mx, double mz, BiomeClassifier.Province prov) {
++        float n = COAL_BASIN.GetNoise((float) (mx / COAL_BASIN_M), (float) (mz / COAL_BASIN_M));
++        float d = (0.5f + (n - 0.15f) * 2.5f) * COAL_DISTRICT[prov.ordinal()] / 1.6f;
++        return Math.max(0f, Math.min(1f, d));
++    }
++
++    /** Strike angle of the basement foliation at a point (as Geology's bands), radians. */
++    private static float foliationStrike(World w, double bx, double bz) {
++        double strike0 = Math.PI * u01(hash(w.seed, 0, 0, 0, 4242));
++        double c0 = Math.cos(strike0), s0 = Math.sin(strike0);
++        double mx = bx * w.res, mz = bz * w.res, e = 50.0;
++        double a0 = along(mx, mz, c0, s0), ax = along(mx + e, mz, c0, s0), az = along(mx, mz + e, c0, s0);
++        // bands run perpendicular to the gradient of "along"
++        return (float) Math.atan2(-(ax - a0), az - a0);
++    }
++
++    private static double along(double mx, double mz, double c0, double s0) {
++        double wx = 2600.0 * STRIKE.GetNoise((float) (mx / 7000.0), (float) (mz / 7000.0));
++        double wz = 2600.0 * STRIKE.GetNoise((float) (mx / 7000.0) + 57.3f, (float) (mz / 7000.0) - 31.9f);
++        double px = mx + wx, pz = mz + wz;
++        return px * c0 + pz * s0 + 60.0 * FOLIATION_WARP.GetNoise((float) (mx / 900.0), (float) (mz / 900.0));
++    }
++
++    // ------------------------------------------------------------------
++    // Cells
++    // ------------------------------------------------------------------
++
++    private static final Deposit[] NONE = new Deposit[0];
++
++    /** The accepted deposits of one cell of a style. */
++    static Deposit[] buildCell(World w, int s, int cx, int cz) {
++        int C = CELL[s];
++        float pMax = w.p[s] * fertilityMax(w, s);
++        List<Deposit> out = null;
++        for (int j = 0; j < SLOTS[s]; j++) {
++            long h = hash(w.seed, cx, j, cz, SALT[s]);
++            float u = u01(h);
++            if (u >= pMax) continue;
++            double x = (cx + r(h, 1)) * C, z = (cz + r(h, 2)) * C;
++            BiomeClassifier.Province prov = BiomeClassifier.province(x * w.res, z * w.res);
++            float f = fertility(w, s, prov, x, z);
++            if (u >= w.p[s] * f) continue;
++            if (out == null) out = new ArrayList<>(4);
++            buildSlot(w, s, h, (float) x, (float) z, prov, out);
++        }
++        return out == null ? NONE : out.toArray(NONE);
++    }
++
++    private static void buildSlot(World w, int s, long h, float x, float z, BiomeClassifier.Province prov,
++                                  List<Deposit> out) {
++        int pi = prov.ordinal();
++        float size = w.size[s];
++        switch (s) {
++            case ST_IRON, ST_COPPER -> {
++                int layers = 1 + w.set.reliefLayers();
++                for (int i = 0; i < layers; i++) {
++                    long hl = i == 0 ? h : mix(h + 1000L * i);
++                    out.add(tree(w, s, hl, x, z, i, size));
++                }
++            }
++            case ST_GOLD, ST_REDSTONE, ST_LAPIS -> {
++                float[] wc = s == ST_GOLD ? GOLD_CRUSTAL : s == ST_REDSTONE ? REDSTONE_CRUSTAL : LAPIS_CRUSTAL;
++                boolean crustal = r(h, 7) < wc[pi];
++                int layers = crustal ? 1 + w.set.reliefLayers() : 1;
++                for (int i = 0; i < layers; i++) {
++                    long hl = i == 0 ? h : mix(h + 1000L * i);
++                    Deposit d = s == ST_GOLD ? vein(w, hl, x, z, size) : lobes(w, s, hl, x, z, size);
++                    d.layer = i;
++                    if (crustal) {
++                        d.zone = Z_CRUST;
++                        d.t = T_MIN + (T_MAX - T_MIN) * r(hl, 8);
++                        if (s == ST_REDSTONE) d.hostW = W_REDSTONE_CRUST;
++                        if (s == ST_LAPIS) d.hostW = W_LAPIS_CRUST;
++                    } else {
++                        d.zone = Z_DEEP;
++                        d.yc = deepCentre(w, s, hl, d.hy);
++                    }
++                    out.add(d);
++                }
++            }
++            case ST_PIPE -> out.add(pipe(w, h, x, z, prov, size));
++            case ST_EMERALD -> out.add(pegmatite(w, h, x, z, size));
++            default -> out.add(bog(w, h, x, z, size));
++        }
++    }
++
++    private static float drawN(int s, long h, float size) {
++        return (NMIN[s] + (NMAX[s] - NMIN[s]) * (float) Math.pow(r(h, 3), NEXP[s])) * size;
++    }
++
++    private static float deepCentre(World w, int s, long h, float hy) {
++        float lo, hi, u = r(h, 9);
++        if (s == ST_GOLD) {
++            lo = w.m + FLOOR + hy;
++            hi = w.m + GOLD_DEEP_TOP * w.D - hy;
++        } else if (s == ST_REDSTONE) {
++            lo = w.m + FLOOR + hy;
++            hi = w.m + REDSTONE_TOP * w.D - hy;
++            float peak = w.m + REDSTONE_PEAK * w.D;
++            if (hi <= lo) return 0.5f * (lo + hi);
++            peak = Math.max(lo, Math.min(hi, peak));
++            float c = (peak - lo) / (hi - lo);
++            float t = u < c ? (float) Math.sqrt(u * c) : 1f - (float) Math.sqrt((1f - u) * (1f - c));
++            return lo + t * (hi - lo);
++        } else {
++            lo = w.m + LAPIS_BOTTOM * w.D + hy * 0.5f;
++            hi = w.m + LAPIS_TOP * w.D - hy * 0.5f;
++        }
++        if (hi <= lo) return 0.5f * (lo + hi);
++        return lo + u * (hi - lo);
++    }
++
++    /** Iron and copper: a branching cluster ("stockwork tree"). */
++    private static Deposit tree(World w, int s, long h, float x, float z, int layer, float size) {
++        Deposit d = new Deposit();
++        d.style = s;
++        d.kind = STYLE_KIND[s];
++        d.zone = Z_CRUST;
++        d.shape = S_TREE;
++        d.layer = layer;
++        d.hostW = s == ST_IRON ? W_IRON : W_COPPER;
++        d.fill = s == ST_IRON ? IRON_FILL : COPPER_FILL;
++        d.n = drawN(s, h, size);
++        d.nseed = mix(h + 77);
++        d.t = T_MIN + (T_MAX - T_MIN) * r(h, 8);
++        d.cx = x;
++        d.cz = z;
++        int nb = 3 + (int) (r(h, 10) * 5f);
++        float rc = 2f + 2f * r(h, 11);
++        List<float[]> caps = new ArrayList<>();
++        float sx, sz, dipX, dipY, dipZ;
++        if (s == ST_IRON) {
++            // core ellipsoid as a short capsule; branches near the foliation plane
++            float strike = foliationStrike(w, x, z) + 0.3f * (r(h, 12) - 0.5f);
++            float dip = (float) Math.toRadians(40 + 40 * r(h, 13));
++            sx = (float) Math.cos(strike);
++            sz = (float) Math.sin(strike);
++            dipX = -sz * (float) Math.cos(dip);
++            dipY = -(float) Math.sin(dip);
++            dipZ = sx * (float) Math.cos(dip);
++            caps.add(new float[]{-sx * rc * 0.5f, 0, -sz * rc * 0.5f, sx * rc * 0.5f, 0, sz * rc * 0.5f, rc, rc});
++        } else {
++            // porphyry: a vertical stock, branches radiating upward
++            sx = 1f; sz = 0f; dipX = 0; dipY = 1; dipZ = 0;
++            float len = 4f + 4f * r(h, 12);
++            caps.add(new float[]{0, -len * 0.5f, 0, 0, len * 0.5f, 0, rc, rc * 0.8f});
++        }
++        for (int b = 0; b < nb; b++) {
++            long hb = mix(h + 31L * (b + 1));
++            float dx, dy, dz;
++            float phi = (float) (2 * Math.PI * r(hb, 1));
++            if (s == ST_IRON) {
++                float c = (float) Math.cos(phi), si = (float) Math.sin(phi);
++                dx = c * sx + si * dipX + 0.15f * (r(hb, 2) - 0.5f);
++                dy = si * dipY + 0.15f * (r(hb, 3) - 0.5f);
++                dz = c * sz + si * dipZ + 0.15f * (r(hb, 4) - 0.5f);
++            } else {
++                float a = (float) Math.toRadians(15 + 45 * r(hb, 2));
++                dx = (float) (Math.cos(phi) * Math.sin(a));
++                dy = (float) Math.cos(a);
++                dz = (float) (Math.sin(phi) * Math.sin(a));
++            }
++            float px = 0, py = 0, pz = 0, rad = 2.2f;
++            int segs = 2 + (int) (r(hb, 5) * 2f);
++            for (int k = 0; k < segs; k++) {
++                float len = 5f + 7f * r(hb, 6 + k);
++                float l = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
++                float qx = px + dx / l * len, qy = py + dy / l * len, qz = pz + dz / l * len;
++                float rad2 = 2.2f - 1.2f * (k + 1) / segs;
++                caps.add(new float[]{px, py, pz, qx, qy, qz, rad, rad2});
++                px = qx; py = qy; pz = qz; rad = rad2;
++                // bend by up to about 25 degrees
++                dx += 0.45f * (r(hb, 10 + k) - 0.5f);
++                dy += 0.45f * (r(hb, 13 + k) - 0.5f);
++                dz += 0.45f * (r(hb, 16 + k) - 0.5f);
++            }
++        }
++        // scale lengths, then radii, so that volume x fill is about n
++        float target = d.n / d.fill;
++        float v = capsVolume(caps);
++        float sl = clamp((float) Math.cbrt(target / v), 0.5f, 1.6f);
++        for (float[] c : caps) for (int i = 0; i < 6; i++) c[i] *= sl;
++        v = capsVolume(caps);
++        float sr = clamp((float) Math.sqrt(target / v), 0.7f, 1.5f);
++        for (float[] c : caps) {
++            c[6] *= sr;
++            c[7] *= sr;
++        }
++        d.cap = new float[caps.size() * 8];
++        float reach = 0f, hy = 0f;
++        for (int i = 0; i < caps.size(); i++) {
++            float[] c = caps.get(i);
++            System.arraycopy(c, 0, d.cap, i * 8, 8);
++            float rmax = Math.max(c[6], c[7]);
++            reach = Math.max(reach, Math.max(Math.max(Math.abs(c[0]), Math.abs(c[2])), Math.max(Math.abs(c[3]), Math.abs(c[5]))) + rmax);
++            hy = Math.max(hy, Math.max(Math.abs(c[1]), Math.abs(c[4])) + rmax);
++        }
++        float margin = SHAPE_NOISE + (s == ST_COPPER ? COPPER_SHELL + 1f : 1f) + 1f;
++        d.reach = reach + margin;
++        d.hy = hy + margin;
++        d.rawCore = d.n >= RAW_MIN_BODY;
++        d.rawR = reach / 3f;
++        return d;
++    }
++
++    private static float capsVolume(List<float[]> caps) {
++        float v = 0f;
++        for (int i = 0; i < caps.size(); i++) {
++            float[] c = caps.get(i);
++            float dx = c[3] - c[0], dy = c[4] - c[1], dz = c[5] - c[2];
++            float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
++            float r = 0.5f * (c[6] + c[7]);
++            float vi = (float) (Math.PI * r * r * len);
++            if (i == 0) vi += (float) (4.0 / 3.0 * Math.PI * c[6] * c[6] * c[6]);
++            v += i == 0 ? vi : 0.75f * vi;   // branches overlap the core and each other
++        }
++        return Math.max(1f, v);
++    }
++
++    /** Gold: a thin quartz (calcite) vein sheet, or (a quarter of them) pods along a line. */
++    private static Deposit vein(World w, long h, float x, float z, float size) {
++        Deposit d = new Deposit();
++        d.style = ST_GOLD;
++        d.kind = Kind.GOLD;
++        d.hostW = W_ANY;
++        d.n = drawN(ST_GOLD, h, size);
++        d.nseed = mix(h + 77);
++        d.cx = x;
++        d.cz = z;
++        float plan = (float) Math.sqrt(size);
++        float strike = (float) (Math.PI * r(h, 10));
++        float dip = (float) Math.toRadians(60 + 30 * r(h, 11));
++        d.ux = (float) Math.cos(strike);
++        d.uz = (float) Math.sin(strike);
++        float sd = (float) Math.sin(dip), cd = (float) Math.cos(dip);
++        d.nx = -d.uz * sd;
++        d.ny = cd;
++        d.nz = d.ux * sd;
++        // v = n x u
++        d.vx = d.ny * d.uz;
++        d.vy = d.nz * d.ux - d.nx * d.uz;
++        d.vz = -d.ny * d.ux;
++        d.hl = 0.5f * (8f + 8f * r(h, 12)) * plan;
++        d.hw = 0.5f * (5f + 5f * r(h, 13)) * plan;
++        d.thick = 0.5f * (Math.abs(d.nx) + Math.abs(d.ny) + Math.abs(d.nz));
++        if (r(h, 14) < VEIN_POD_VARIANT) {
++            d.shape = S_PODS;
++            int pods = 3 + (int) (r(h, 15) * 3f);
++            d.lob = new float[pods * 6];
++            float vol = 0f;
++            for (int i = 0; i < pods; i++) {
++                float a = d.hl * (2f * (i + 0.5f) / pods - 1f);
++                float rad = 1.2f + 0.6f * r(h, 20 + i);
++                d.lob[i * 6] = d.ux * a;
++                d.lob[i * 6 + 1] = d.vy * d.hw * (r(h, 30 + i) - 0.5f);
++                d.lob[i * 6 + 2] = d.uz * a;
++                d.lob[i * 6 + 3] = d.lob[i * 6 + 4] = d.lob[i * 6 + 5] = rad;
++                vol += (float) (4.0 / 3.0 * Math.PI * rad * rad * rad);
++            }
++            d.fill = clamp(d.n / vol, 0.05f, 0.6f);
++        } else {
++            d.shape = S_VEIN;
++            float vol = (float) (Math.PI * d.hl * d.hw) * 2f * d.thick;
++            d.fill = clamp(d.n / vol, 0.03f, 0.6f);
++        }
++        d.reach = d.hl + d.hw + 3f;
++        d.hy = d.hw + 3f;
++        d.rawCore = d.n >= RAW_MIN_VEIN;
++        d.rawR = d.hl / 3f;
++        return d;
++    }
++
++    /** Redstone and lapis: a cluster of 2-4 flattened lobes (lapis flatter, along a contact). */
++    private static Deposit lobes(World w, int s, long h, float x, float z, float size) {
++        Deposit d = new Deposit();
++        d.style = s;
++        d.kind = STYLE_KIND[s];
++        d.shape = S_LOBES;
++        d.hostW = s == ST_REDSTONE ? W_REDSTONE_DEEP : W_LAPIS_DEEP;
++        d.fill = LOBE_FILL;
++        d.n = drawN(s, h, size);
++        d.nseed = mix(h + 77);
++        d.cx = x;
++        d.cz = z;
++        float ang = (float) (Math.PI * r(h, 10));
++        d.rc = (float) Math.cos(ang);
++        d.rs = (float) Math.sin(ang);
++        int nl = 2 + (int) (r(h, 11) * 3f);
++        float flat = s == ST_LAPIS ? 0.4f : 0.6f, elong = s == ST_LAPIS ? 1.6f : 1f;
++        float[] lob = new float[nl * 6];
++        float vol = 0f;
++        for (int i = 0; i < nl; i++) {
++            float rad = 2f + 1.5f * r(h, 12 + i);
++            lob[i * 6] = (r(h, 20 + i) - 0.5f) * 6f * elong;
++            lob[i * 6 + 1] = (r(h, 25 + i) - 0.5f) * 3f;
++            lob[i * 6 + 2] = (r(h, 30 + i) - 0.5f) * 6f;
++            lob[i * 6 + 3] = rad * elong;
++            lob[i * 6 + 4] = rad * flat;
++            lob[i * 6 + 5] = rad;
++            vol += (float) (4.0 / 3.0 * Math.PI * rad * elong * rad * flat * rad);
++        }
++        float sr = clamp((float) Math.cbrt(d.n / d.fill / (0.85f * vol)), 0.6f, 1.8f);
++        float reach = 0f, hy = 0f;
++        for (int i = 0; i < nl; i++) {
++            for (int k = 0; k < 6; k++) lob[i * 6 + k] *= sr;
++            reach = Math.max(reach, Math.max(Math.abs(lob[i * 6]), Math.abs(lob[i * 6 + 2])) + lob[i * 6 + 3]);
++            hy = Math.max(hy, Math.abs(lob[i * 6 + 1]) + lob[i * 6 + 4]);
++        }
++        d.lob = lob;
++        d.reach = reach + SHAPE_NOISE + 2f;
++        d.hy = hy + SHAPE_NOISE + 1f;
++        return d;
++    }
++
++    /** Emerald: a calcite/diorite pegmatite dyke with 2-4 small pockets. */
++    private static Deposit pegmatite(World w, long h, float x, float z, float size) {
++        Deposit d = vein(w, h, x, z, 1f);   // borrow the plane
++        d.style = ST_EMERALD;
++        d.kind = Kind.EMERALD;
++        d.zone = Z_EMERALD;
++        d.shape = S_PEG;
++        d.hostW = W_ANY;
++        d.n = drawN(ST_EMERALD, h, size);
++        d.t = 0.15f + 0.7f * r(h, 8);
++        float plan = (float) Math.sqrt(size);
++        d.hl = d.hw = (3f + 2f * r(h, 16)) * plan;
++        d.thick = 1f;
++        int np = 2 + (int) (r(h, 17) * 3f);
++        float rad = (float) Math.cbrt(3.0 * d.n / PEGMATITE_EMERALD / (4.0 * Math.PI * np));
++        d.lob = new float[np * 6];
++        for (int i = 0; i < np; i++) {
++            float a = (2f * r(h, 40 + i) - 1f) * (d.hl - 1f), b = (2f * r(h, 45 + i) - 1f) * (d.hw - 1f);
++            d.lob[i * 6] = d.ux * a + d.vx * b;
++            d.lob[i * 6 + 1] = d.vy * b;
++            d.lob[i * 6 + 2] = d.uz * a + d.vz * b;
++            d.lob[i * 6 + 3] = d.lob[i * 6 + 4] = d.lob[i * 6 + 5] = rad;
++        }
++        d.fill = PEGMATITE_EMERALD;
++        d.reach = d.hl + rad + 3f;
++        d.hy = d.hw + rad + 3f;
++        d.rawCore = false;
++        return d;
++    }
++
++    /** Diamond: a kimberlite pipe from the floor of the world upward. */
++    private static Deposit pipe(World w, long h, float x, float z, BiomeClassifier.Province prov, float size) {
++        Deposit d = new Deposit();
++        d.style = ST_PIPE;
++        d.kind = Kind.DIAMOND;
++        d.zone = Z_PIPE;
++        d.shape = S_PIPE;
++        d.hostW = W_ANY;
++        d.n = drawN(ST_PIPE, h, size);
++        d.nseed = mix(h + 77);
++        d.cx = x;
++        d.cz = z;
++        float lin = (float) Math.cbrt(size);
++        d.rRoot = (2f + r(h, 10)) * lin;
++        d.rTop = (3f + 2f * r(h, 11)) * lin;
++        d.outcrop = prov == BiomeClassifier.Province.GRANITE && r(h, 12) < PIPE_OUTCROP_SHIELD;
++        int top = w.deepRootTop();
++        d.yTopNom = d.outcrop ? w.S : top + 4;
++        float vol = 0f;
++        for (int y = w.m + FLOOR; y <= top; y++) {
++            float rr = pipeRadius(d, w.m, y);
++            vol += (float) (Math.PI * rr * rr);
++        }
++        d.diamond = clamp(d.n / Math.max(1f, vol), 0f, 0.6f);
++        d.reach = d.rTop + 2f + 2f;
++        d.hy = 0f;
++        return d;
++    }
++
++    static float pipeRadius(Deposit d, int m, int y) {
++        float f = clamp((y - m) / Math.max(1f, d.yTopNom - m), 0f, 1f);
++        return d.rRoot + (d.rTop - d.rRoot) * (float) Math.pow(f, 0.7);
++    }
++
++    /** Bog iron: a nodular lens just under the soil of a wetland. */
++    private static Deposit bog(World w, long h, float x, float z, float size) {
++        Deposit d = new Deposit();
++        d.style = ST_BOG;
++        d.kind = Kind.IRON;
++        d.zone = Z_BOG;
++        d.shape = S_BOG;
++        d.hostW = W_ANY;
++        d.n = drawN(ST_BOG, h, size);
++        d.nseed = mix(h + 77);
++        d.cx = x;
++        d.cz = z;
++        float plan = (float) Math.sqrt(size);
++        d.la = (6f + 5f * r(h, 10)) * plan;
++        d.lb = d.la * (0.5f + 0.4f * r(h, 11));
++        float ang = (float) (Math.PI * r(h, 12));
++        d.rc = (float) Math.cos(ang);
++        d.rs = (float) Math.sin(ang);
++        // mean radial factor 0.5, depth sum 0.6 x 4.5 below 3 blocks of soil
++        float nominal = (float) (Math.PI * d.la * d.lb) * 0.5f * 2.7f;
++        d.fill = d.n / nominal;
++        d.reach = d.la + 1f;
++        return d;
++    }
++
++    private static float clamp(float v, float lo, float hi) {
++        return Math.max(lo, Math.min(hi, v));
++    }
++
++    // ------------------------------------------------------------------
++    // Per-thread caches
++    // ------------------------------------------------------------------
++
++    private static final class Cache {
++        World world;
++        final LinkedHashMap<Long, Deposit[]> cells = new LinkedHashMap<>(512, 0.75f, true) {
++            @Override
++            protected boolean removeEldestEntry(Map.Entry<Long, Deposit[]> e) {
++                return size() > 512;
++            }
++        };
++        long chunkKey = Long.MIN_VALUE;
++        Deposit[] chunk = NONE;
++    }
++
++    private static final ThreadLocal<Cache> CACHE = ThreadLocal.withInitial(Cache::new);
++
++    /** Deposits whose footprint touches the chunk containing (x, z). */
++    static Deposit[] chunkDeposits(World w, int x, int z) {
++        Cache c = CACHE.get();
++        if (c.world != w) {
++            c.world = w;
++            c.cells.clear();
++            c.chunkKey = Long.MIN_VALUE;
++        }
++        int chx = x >> 4, chz = z >> 4;
++        long key = ((long) chx << 32) ^ (chz & 0xFFFFFFFFL);
++        if (key == c.chunkKey) return c.chunk;
++        int x0 = chx << 4, z0 = chz << 4;
++        List<Deposit> list = new ArrayList<>();
++        for (int s = 0; s < N_STYLE; s++) {
++            int C = CELL[s], L = w.lookup[s];
++            int cx0 = Math.floorDiv(x0, C), cz0 = Math.floorDiv(z0, C);
++            int cx1 = Math.floorDiv(x0 + 15, C), cz1 = Math.floorDiv(z0 + 15, C);
++            for (int cx = cx0 - L; cx <= cx1 + L; cx++) {
++                for (int cz = cz0 - L; cz <= cz1 + L; cz++) {
++                    long ck = ((long) s << 58) ^ (((long) cx & 0x1FFFFFFFL) << 29) ^ ((long) cz & 0x1FFFFFFFL);
++                    Deposit[] cell = c.cells.get(ck);
++                    if (cell == null) {
++                        cell = buildCell(w, s, cx, cz);
++                        c.cells.put(ck, cell);
++                    }
++                    for (Deposit d : cell) {
++                        if (d.cx + d.reach >= x0 && d.cx - d.reach <= x0 + 16
++                                && d.cz + d.reach >= z0 && d.cz - d.reach <= z0 + 16) list.add(d);
++                    }
++                }
++            }
++        }
++        c.chunkKey = key;
++        c.chunk = list.toArray(NONE);
++        return c.chunk;
++    }
++
++    // ------------------------------------------------------------------
++    // Columns
++    // ------------------------------------------------------------------
++
++    /** Inputs a column gives the deposit field: all from the column's own data. */
++    public record ColumnInput(int x, int z, int surfaceY, float regionalBlocks, boolean wetland, int coverBaseY) {
++    }
++
++    /** The deposits of one block column, with the column's own band heights. */
++    public static OreColumn column(ColumnInput in) {
++        return new OreColumn(world(), in);
++    }
++
++    /** One deposit as seen from one column. */
++    private static final class Active {
++        Deposit d;
++        float y0, grade, px, pz;
++        int yMin, yMax;
++        int[] caps;
++        int pipeTop;
++    }
++
++    public static final class OreColumn {
++        final World w;
++        final ColumnInput in;
++        final int x, z;
++        final Active[] act;
++        final int nAct;
++        final float bandTop, rb;
++        /** Pocket chances per cell (background, trace) and trace zones. */
++        final float[] bgChance = new float[NP], trChance = new float[NP];
++        final int[] trLo = new int[NP], trHi = new int[NP];
++        final float maxChance;
++        final int floorY, singlesTop;
++        /** Census hook: where the last block came from (SRC_*). */
++        public int source;
++        /** Tools only: ignore host weights and grades (nominal deposit size). */
++        boolean nominal;
++
++        OreColumn(World w, ColumnInput in) {
++            this.w = w;
++            this.in = in;
++            this.x = in.x();
++            this.z = in.z();
++            this.rb = Math.max(0f, in.regionalBlocks());
++            float follow = w.set.crustFollow(), top = w.set.crustTop();
++            this.bandTop = Math.max(w.dt + BAND_MIN_TOP * w.D, w.S + follow * rb - top * w.D);
++            float T = bandTop - w.dt, T0D = T0 * w.D;
++            float emLo = w.S + EMERALD_BAND_LOW * rb, emHi = w.S + 0.85f * rb - EMERALD_TOP_MARGIN * w.D;
++            float emGrade = clamp((rb / w.H - w.set.emeraldMin()) / EMERALD_FADE, 0f, 1f);
++            if (emHi - emLo < 4f) emGrade = 0f;
++            this.floorY = w.m + FLOOR;
++            this.singlesTop = w.deepRootTop();
++
++            Deposit[] ds = chunkDeposits(w, x, z);
++            Active[] tmp = new Active[ds.length];
++            int n = 0;
++            float fx = x + 0.5f, fz = z + 0.5f;
++            for (Deposit d : ds) {
++                float px = fx - d.cx, pz = fz - d.cz;
++                if (Math.abs(px) > d.reach || Math.abs(pz) > d.reach) continue;
++                float grade = 1f, y0 = 0f;
++                switch (d.zone) {
++                    case Z_CRUST -> {
++                        y0 = w.dt + d.t * T;
++                        if (d.layer > 0) grade = clamp((T / T0D - (2 * d.layer + 2)) / 2f, 0f, 1f);
++                    }
++                    case Z_DEEP -> y0 = d.yc;
++                    case Z_EMERALD -> {
++                        grade = emGrade;
++                        y0 = emLo + d.t * (emHi - emLo);
++                    }
++                    case Z_BOG -> {
++                        if (!in.wetland()) grade = 0f;
++                        float a = (px * d.rc + pz * d.rs) / d.la, b = (-px * d.rs + pz * d.rc) / d.lb;
++                        grade *= Math.max(0f, 1f - (a * a + b * b));
++                    }
++                    default -> {
++                    }
++                }
++                if (grade <= 0f) continue;
++                Active a = new Active();
++                a.d = d;
++                a.grade = grade;
++                a.y0 = y0;
++                a.px = px;
++                a.pz = pz;
++                if (d.shape == S_TREE) {
++                    // keep only the capsules that can reach this column
++                    int[] idx = new int[d.cap.length / 8];
++                    int k = 0;
++                    float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
++                    float margin = SHAPE_NOISE + (d.style == ST_COPPER ? COPPER_SHELL + 1f : 1f);
++                    for (int i = 0; i < idx.length; i++) {
++                        float[] c = d.cap;
++                        int o = i * 8;
++                        float rr = Math.max(c[o + 6], c[o + 7]) + margin;
++                        if (segDist2(px, pz, c[o], c[o + 2], c[o + 3], c[o + 5]) > rr * rr) continue;
++                        idx[k++] = i;
++                        lo = Math.min(lo, Math.min(c[o + 1], c[o + 4]) - rr);
++                        hi = Math.max(hi, Math.max(c[o + 1], c[o + 4]) + rr);
++                    }
++                    if (k == 0) continue;
++                    a.caps = java.util.Arrays.copyOf(idx, k);
++                    a.yMin = (int) Math.floor(y0 + lo);
++                    a.yMax = (int) Math.ceil(y0 + hi);
++                } else if (d.shape == S_PIPE) {
++                    a.yMin = w.m + FLOOR;
++                    if (d.outcrop) {
++                        a.yMax = Integer.MAX_VALUE;
++                    } else {
++                        int blind = Math.max(in.coverBaseY(), singlesTop + 4);
++                        a.yMax = Math.min(blind, in.surfaceY() - Math.round(0.1f * w.D));
++                    }
++                    a.pipeTop = a.yMax;
++                } else if (d.shape == S_BOG) {
++                    a.yMin = Integer.MIN_VALUE;
++                    a.yMax = Integer.MAX_VALUE;
++                } else {
++                    a.yMin = (int) Math.floor(y0 - d.hy);
++                    a.yMax = (int) Math.ceil(y0 + d.hy);
++                }
++                tmp[n++] = a;
++            }
++            this.act = tmp;
++            this.nAct = n;
++
++            // trace and background pockets
++            float mc = 0f;
++            int deepTopGold = w.m + Math.round(GOLD_DEEP_TOP * w.D);
++            for (int k = 0; k < NP; k++) {
++                bgChance[k] = w.bg[k] * (6 * 4 * 6) / POCKET_BLOCKS;
++                int lo, hi;
++                switch (k) {
++                    case 1, 2 -> { lo = w.dt; hi = Math.round(bandTop); }
++                    case 3 -> { lo = floorY; hi = deepTopGold; }
++                    case 4 -> { lo = floorY; hi = w.m + Math.round(REDSTONE_TOP * w.D); }
++                    case 5 -> { lo = w.m + Math.round(LAPIS_BOTTOM * w.D); hi = w.m + Math.round(LAPIS_TOP * w.D); }
++                    case 6 -> {
++                        lo = Math.round(emLo);
++                        hi = emGrade > 0f ? Math.round(emHi) : lo - 1;
++                    }
++                    default -> { lo = 0; hi = -1; }
++                }
++                trLo[k] = lo;
++                trHi[k] = hi;
++                trChance[k] = hi >= lo ? w.traceTotal[k] / (hi - lo + 1) * (6 * 4 * 6) / POCKET_BLOCKS : 0f;
++                mc += bgChance[k] + trChance[k];
++            }
++            this.maxChance = mc;
++        }
++
++        public float bandTop() {
++            return bandTop;
++        }
++
++        /** Coal seam thickness multiplier ({@code ore.size} x {@code ore.coal.size}). */
++        public float coalSize() {
++            return w.coalSize * COAL_NORM;
++        }
++
++        /** Coal rarity multiplier (higher = fewer seams present). */
++        public float coalRarity() {
++            return w.coalRarity;
++        }
++
++        /** Kimberlite pipe rock or diamond at y, or null when y is not in a pipe. */
++        public BlockState pipe(int y, int stoneDepthAbove, boolean deep) {
++            for (int i = 0; i < nAct; i++) {
++                Active a = act[i];
++                Deposit d = a.d;
++                if (d.shape != S_PIPE || y < a.yMin || y > a.yMax) continue;
++                float ox = 2f * value1(d.nseed, y / 8f, 1), oz = 2f * value1(d.nseed, y / 8f, 2);
++                float rr = pipeRadius(d, w.m, y);
++                float dx = a.px - ox, dz = a.pz - oz;
++                if (dx * dx + dz * dz >= rr * rr) continue;
++                source = SRC_PIPE;
++                long hb = hash(w.seed, x, y, z, 7611);
++                if (y <= singlesTop && u01(hb) < d.diamond) {
++                    source = SRC_DEPOSIT;
++                    return Kind.DIAMOND.in(true);
++                }
++                float u = r(hb, 1);
++                if (d.outcrop && stoneDepthAbove < 9) {
++                    int yellow = 1 + (int) (2 * r(d.nseed, 3)), blue = yellow + 3 + (int) (4 * r(d.nseed, 4));
++                    if (stoneDepthAbove <= yellow) return YELLOW_T;
++                    if (stoneDepthAbove <= blue) return u < 0.7f ? CYAN_T : TUFF;
++                }
++                if (y < w.dt) return u < 0.4f ? SMOOTH_BASALT : u < 0.7f ? BLACKSTONE : TUFF;
++                return u < 0.05f ? COBBLED_DEEPSLATE : u < 0.10f ? BLACKSTONE : TUFF;
++            }
++            return null;
++        }
++
++        /** Deposit block at y in the given host rock, or null. */
++        public BlockState deposit(int y, int stoneDepthAbove, int host, BlockState rock, boolean dark) {
++            for (int i = 0; i < nAct; i++) {
++                Active a = act[i];
++                if (y < a.yMin || y > a.yMax) continue;
++                Deposit d = a.d;
++                BlockState b = switch (d.shape) {
++                    case S_TREE -> tree(a, y, host, rock, dark);
++                    case S_VEIN, S_PODS -> vein(a, y, host, dark);
++                    case S_LOBES -> lobes(a, y, host, dark);
++                    case S_PEG -> pegmatite(a, y, host, dark);
++                    case S_BOG -> bog(a, y, stoneDepthAbove);
++                    default -> null;
++                };
++                if (b != null) return b;
++            }
++            return null;
++        }
++
++        private float weight(Deposit d, int host) {
++            return nominal ? 1f : d.hostW[host];
++        }
++
++        private float grade(Active a) {
++            return nominal ? 1f : a.grade;
++        }
++
++        private BlockState tree(Active a, int y, int host, BlockState rock, boolean dark) {
++            Deposit d = a.d;
++            float px = a.px, py = y + 0.5f - a.y0, pz = a.pz;
++            float sdf = Float.MAX_VALUE;
++            float[] c = d.cap;
++            for (int i : a.caps) {
++                int o = i * 8;
++                sdf = Math.min(sdf, capsule(px, py, pz, c, o));
++            }
++            float shellOut = d.style == ST_COPPER ? COPPER_SHELL + 1f : 1f;
++            if (sdf >= SHAPE_NOISE + shellOut) return null;
++            if (Math.abs(sdf) < SHAPE_NOISE + shellOut) {
++                sdf += SHAPE_NOISE * value3(d.nseed, (x + 0.5f) / SHAPE_NOISE_BLOCKS, py / SHAPE_NOISE_BLOCKS,
++                        (z + 0.5f) / SHAPE_NOISE_BLOCKS);
++            }
++            long hb = hash(w.seed, x, y, z, 7612 + d.style);
++            float u = u01(hb);
++            float wgt = weight(d, host) * grade(a);
++            if (sdf < 0f) {
++                if (u < d.fill * wgt) {
++                    source = SRC_DEPOSIT;
++                    if (d.rawCore && r(hb, 1) < RAW_CORE_CHANCE && px * px + py * py + pz * pz < d.rawR * d.rawR) {
++                        return d.kind.raw;
++                    }
++                    return d.kind.in(dark);
++                }
++                return null;
++            }
++            if (sdf >= shellOut) return null;
++            if (d.style == ST_COPPER && sdf < COPPER_SHELL && u < COPPER_SHELL_GRADE * wgt) {
++                source = SRC_DEPOSIT;
++                return d.kind.in(dark);
++            }
++            // alteration halo in coloured hosts (red beds, terracotta and sandstone)
++            if (!nominal && a.grade > 0.5f && colouredHost(host, rock) && r(hb, 2) < HALO_CHANCE) {
++                if (d.style == ST_IRON) return r(hb, 3) < 0.5f ? BROWN_T : ORANGE_T;
++                return r(hb, 3) < 0.6f ? GREEN_T : CYAN_T;
++            }
++            return null;
++        }
++
++        private BlockState vein(Active a, int y, int host, boolean dark) {
++            Deposit d = a.d;
++            float px = a.px, py = y + 0.5f - a.y0, pz = a.pz;
++            float along;
++            if (d.shape == S_VEIN) {
++                float dn = px * d.nx + py * d.ny + pz * d.nz;
++                if (Math.abs(dn) >= d.thick) return null;
++                along = (px * d.ux + pz * d.uz) / d.hl;
++                float across = (px * d.vx + py * d.vy + pz * d.vz) / d.hw;
++                if (along * along + across * across > 1f) return null;
++            } else {
++                if (!inLobes(d.lob, px, py, pz, 0f)) return null;
++                along = (px * d.ux + pz * d.uz) / d.hl;
++            }
++            if (weight(d, host) <= 0f) return null;
++            long hb = hash(w.seed, x, y, z, 7620);
++            // ore shoot: richer in the middle half of the strike
++            float shoot = Math.abs(along) < 0.5f ? 1.5f : 0.5f;
++            source = SRC_DEPOSIT;
++            if (u01(hb) < d.fill * shoot * grade(a)) {
++                if (d.rawCore && r(hb, 1) < RAW_CORE_CHANCE && Math.abs(along) < 0.33f) return d.kind.raw;
++                return d.kind.in(dark);
++            }
++            source = SRC_ROCK;
++            return CALCITE;
++        }
++
++        private BlockState lobes(Active a, int y, int host, boolean dark) {
++            Deposit d = a.d;
++            float px0 = a.px, py = y + 0.5f - a.y0, pz0 = a.pz;
++            float px = px0 * d.rc + pz0 * d.rs, pz = -px0 * d.rs + pz0 * d.rc;
++            float n = SHAPE_NOISE * value3(d.nseed, (x + 0.5f) / SHAPE_NOISE_BLOCKS, py / SHAPE_NOISE_BLOCKS,
++                    (z + 0.5f) / SHAPE_NOISE_BLOCKS);
++            if (!inLobes(d.lob, px, py, pz, n)) return null;
++            long hb = hash(w.seed, x, y, z, 7630 + d.style);
++            if (u01(hb) < d.fill * weight(d, host) * grade(a)) {
++                source = SRC_DEPOSIT;
++                return d.kind.in(dark);
++            }
++            return null;
++        }
++
++        private BlockState pegmatite(Active a, int y, int host, boolean dark) {
++            Deposit d = a.d;
++            float px = a.px, py = y + 0.5f - a.y0, pz = a.pz;
++            long hb = hash(w.seed, x, y, z, 7640);
++            if (inLobes(d.lob, px, py, pz, 0f)) {
++                if (weight(d, host) <= 0f) return null;
++                if (u01(hb) < d.fill * grade(a)) {
++                    source = SRC_DEPOSIT;
++                    return d.kind.in(dark);
++                }
++                source = SRC_ROCK;
++                return CALCITE;
++            }
++            float dn = px * d.nx + py * d.ny + pz * d.nz;
++            if (Math.abs(dn) >= d.thick) return null;
++            float s = (px * d.ux + pz * d.uz) / d.hl, t = (px * d.vx + py * d.vy + pz * d.vz) / d.hw;
++            if (s * s + t * t > 1f || nominal) return null;
++            source = SRC_ROCK;
++            return u01(hb) < 0.7f ? CALCITE : DIORITE;
++        }
++
++        private BlockState bog(Active a, int y, int sda) {
++            if (sda > 12) return null;
++            float depthFill = 0.6f * clamp((12f - sda) / 8f, 0f, 1f);
++            long hb = hash(w.seed, x, y, z, 7650);
++            if (u01(hb) < a.d.fill * depthFill * a.grade) {
++                source = SRC_DEPOSIT;
++                return Kind.IRON.stone;
++            }
++            return null;
++        }
++
++        /** Trace and background pockets, and the diamond singles of the deep rock; null for none. */
++        public BlockState pocket(int y, int host, boolean dark) {
++            if (y < floorY) return null;
++            if (y <= singlesTop && host == H_DEEP && u01(hash(w.seed, x, y, z, SINGLE_SALT)) < w.singles) {
++                source = SRC_SINGLE;
++                return Kind.DIAMOND.in(true);
++            }
++            int cx = Math.floorDiv(x, 6), cy = Math.floorDiv(y, 4), cz = Math.floorDiv(z, 6);
++            long h = hash(w.seed, cx, cy, cz, POCKET_SALT);
++            float u = u01(h);
++            if (u >= maxChance) return null;
++            int pick = -1;
++            boolean trace = false;
++            float acc = 0f;
++            for (int k = 0; k < NP; k++) {
++                acc += bgChance[k];
++                if (u < acc) { pick = k; break; }
++                if (y >= trLo[k] && y <= trHi[k]) {
++                    acc += trChance[k];
++                    if (u < acc) { pick = k; trace = true; break; }
++                }
++            }
++            if (pick < 0) return null;
++            long h2 = mix(h + 1);
++            float pxc = cx * 6 + 1.5f + r(h2, 1) * 3f, pzc = cz * 6 + 1.5f + r(h2, 2) * 3f;
++            float pyc = cy * 4 + 1f + r(h2, 3) * 2f, rad = 1.0f + 1.6f * r(h2, 4);
++            float dx = x + 0.5f - pxc, dy = (y + 0.5f - pyc) * 1.4f, dz = z + 0.5f - pzc;
++            if (dx * dx + dy * dy + dz * dz > rad * rad) return null;
++            if (u01(hash(w.seed, x, y, z, POCKET_SALT + 1)) >= 0.78f * POCKET_W[pick][host]) return null;
++            source = trace ? SRC_TRACE : SRC_BACKGROUND;
++            return POCKET_KIND[pick].in(dark);
++        }
++    }
++
++    private static boolean colouredHost(int host, BlockState rock) {
++        if (host == H_REDBED) return true;
++        if (host != H_SHALE && host != H_SAND) return false;
++        Block b = rock.getBlock();
++        return b == Blocks.TERRACOTTA || b == Blocks.SANDSTONE || b == Blocks.SMOOTH_SANDSTONE
++                || b == Blocks.RED_SANDSTONE || b == Blocks.SMOOTH_RED_SANDSTONE || isDyedTerracotta(b);
++    }
++
++    private static boolean isDyedTerracotta(Block b) {
++        return b == Blocks.DYED_TERRACOTTA.red() || b == Blocks.DYED_TERRACOTTA.orange()
++                || b == Blocks.DYED_TERRACOTTA.brown() || b == Blocks.DYED_TERRACOTTA.white()
++                || b == Blocks.DYED_TERRACOTTA.lightGray() || b == Blocks.DYED_TERRACOTTA.gray()
++                || b == Blocks.DYED_TERRACOTTA.green();
++    }
++
++    private static boolean inLobes(float[] lob, float px, float py, float pz, float noise) {
++        for (int i = 0; i < lob.length; i += 6) {
++            float dx = (px - lob[i]) / lob[i + 3], dy = (py - lob[i + 1]) / lob[i + 4], dz = (pz - lob[i + 2]) / lob[i + 5];
++            float q = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
++            if ((q - 1f) * Math.min(lob[i + 3], lob[i + 5]) + noise < 0f) return true;
++        }
++        return false;
++    }
++
++    /** Signed distance to a tapered capsule (radius ra at a, rb at b). */
++    private static float capsule(float px, float py, float pz, float[] c, int o) {
++        float ax = c[o], ay = c[o + 1], az = c[o + 2];
++        float bx = c[o + 3] - ax, by = c[o + 4] - ay, bz = c[o + 5] - az;
++        float qx = px - ax, qy = py - ay, qz = pz - az;
++        float bb = bx * bx + by * by + bz * bz;
++        float hh = bb > 1e-6f ? clamp((qx * bx + qy * by + qz * bz) / bb, 0f, 1f) : 0f;
++        float dx = qx - bx * hh, dy = qy - by * hh, dz = qz - bz * hh;
++        return (float) Math.sqrt(dx * dx + dy * dy + dz * dz) - (c[o + 6] + (c[o + 7] - c[o + 6]) * hh);
++    }
++
++    /** Squared distance from (px, pz) to the segment (ax, az)-(bx, bz) in plan view. */
++    private static float segDist2(float px, float pz, float ax, float az, float bx, float bz) {
++        float ex = bx - ax, ez = bz - az, qx = px - ax, qz = pz - az;
++        float ee = ex * ex + ez * ez;
++        float hh = ee > 1e-6f ? clamp((qx * ex + qz * ez) / ee, 0f, 1f) : 0f;
++        float dx = qx - ex * hh, dz = qz - ez * hh;
++        return dx * dx + dz * dz;
++    }
++
++    // ------------------------------------------------------------------
++    // Tools
++    // ------------------------------------------------------------------
++
++    /**
++     * Census helper: nominal ore count (fill only, no host weights, lowland band) of every layer-0
++     * deposit whose centre lies in the block rectangle. Returns {style, drawn n, counted} rows.
++     */
++    public static List<float[]> nominalSizes(int x0, int z0, int x1, int z1) {
++        World w = world();
++        List<float[]> rows = new ArrayList<>();
++        java.util.Set<Deposit> seen = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
++        for (int x = x0; x < x1; x += 16) {
++            for (int z = z0; z < z1; z += 16) {
++                for (Deposit d : chunkDeposits(w, x, z)) {
++                    if (d.layer != 0 || d.cx < x0 || d.cx >= x1 || d.cz < z0 || d.cz >= z1 || !seen.add(d)) continue;
++                    if (d.shape == S_PIPE || d.shape == S_BOG) continue;
++                    int cnt = 0;
++                    int R = (int) Math.ceil(d.reach);
++                    for (int dx = -R; dx <= R; dx++) {
++                        for (int dz = -R; dz <= R; dz++) {
++                            int bx = (int) Math.floor(d.cx) + dx, bz = (int) Math.floor(d.cz) + dz;
++                            OreColumn oc = new OreColumn(w, new ColumnInput(bx, bz, w.S + 1000, 0f, true, w.m));
++                            oc.nominal = true;
++                            for (int i = 0; i < oc.nAct; i++) {
++                                Active a = oc.act[i];
++                                if (a.d != d) continue;
++                                for (int y = a.yMin; y <= a.yMax; y++) {
++                                    oc.source = SRC_ROCK;
++                                    BlockState b = switch (d.shape) {
++                                        case S_TREE -> oc.tree(a, y, H_BASEMENT, CALCITE, false);
++                                        case S_VEIN, S_PODS -> oc.vein(a, y, H_BASEMENT, false);
++                                        case S_LOBES -> oc.lobes(a, y, H_BASEMENT, false);
++                                        case S_PEG -> oc.pegmatite(a, y, H_BASEMENT, false);
++                                        default -> null;
++                                    };
++                                    if (b != null && oc.source == SRC_DEPOSIT) cnt++;
++                                }
++                            }
++                        }
++                    }
++                    rows.add(new float[]{d.style, d.n, cnt});
++                }
++            }
++        }
++        return rows;
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreSettings.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreSettings.java
+new file mode 100644
+index 0000000..1efa2e2
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreSettings.java
+@@ -0,0 +1,126 @@
++package com.github.xandergos.terraindiffusionmc.worldgen.ore;
++
++import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
++import com.mojang.serialization.Codec;
++import com.mojang.serialization.codecs.RecordCodecBuilder;
++
++import java.util.LinkedHashMap;
++import java.util.List;
++import java.util.Map;
++import java.util.Properties;
++import java.util.function.Function;
++
++/**
++ * What a player can tune about ore deposits (the {@code ore.*} config keys). The values are
++ * copied into a world when it is created and stored with it ({@code ore_settings}); the config
++ * file is never read again for that world. Everything else that decides where ore goes lives in
++ * {@link OreConstantsV2}.
++ *
++ * <p>Fields added later must get codec defaults that reproduce the older behaviour, so worlds
++ * saved before keep generating the same blocks.
++ */
++public record OreSettings(float size, float rarity, float trace, float background, int reliefLayers,
++                          boolean clues, float crustFollow, float crustTop, float deepRoot, float emeraldMin,
++                          Map<String, OreTuning> perOre) {
++
++    /** Per-ore multipliers. */
++    public record OreTuning(float size, float rarity) {
++        public static final OreTuning ONE = new OreTuning(1f, 1f);
++        public static final Codec<OreTuning> CODEC = RecordCodecBuilder.create(i -> i.group(
++                Codec.FLOAT.optionalFieldOf("size", 1f).forGetter(OreTuning::size),
++                Codec.FLOAT.optionalFieldOf("rarity", 1f).forGetter(OreTuning::rarity)
++        ).apply(i, OreTuning::new));
++    }
++
++    /** Ore names used in {@code ore.<name>.size} / {@code ore.<name>.rarity}. */
++    public static final List<String> ORE_NAMES =
++            List.of("coal", "iron", "bog_iron", "copper", "gold", "redstone", "lapis", "diamond", "emerald");
++
++    public static final OreSettings DEFAULTS = new OreSettings(1f, 1f, 0.10f, 0.10f, 3, true,
++            0.85f, 0.08f, 0.333f, 0.10f, Map.of());
++
++    public static final Codec<OreSettings> CODEC = RecordCodecBuilder.create(i -> i.group(
++            Codec.FLOAT.optionalFieldOf("size", DEFAULTS.size).forGetter(OreSettings::size),
++            Codec.FLOAT.optionalFieldOf("rarity", DEFAULTS.rarity).forGetter(OreSettings::rarity),
++            Codec.FLOAT.optionalFieldOf("trace", DEFAULTS.trace).forGetter(OreSettings::trace),
++            Codec.FLOAT.optionalFieldOf("background", DEFAULTS.background).forGetter(OreSettings::background),
++            Codec.INT.optionalFieldOf("relief_layers", DEFAULTS.reliefLayers).forGetter(OreSettings::reliefLayers),
++            Codec.BOOL.optionalFieldOf("clues", DEFAULTS.clues).forGetter(OreSettings::clues),
++            Codec.FLOAT.optionalFieldOf("crust_follow", DEFAULTS.crustFollow).forGetter(OreSettings::crustFollow),
++            Codec.FLOAT.optionalFieldOf("crust_top", DEFAULTS.crustTop).forGetter(OreSettings::crustTop),
++            Codec.FLOAT.optionalFieldOf("deep_root", DEFAULTS.deepRoot).forGetter(OreSettings::deepRoot),
++            Codec.FLOAT.optionalFieldOf("emerald_min", DEFAULTS.emeraldMin).forGetter(OreSettings::emeraldMin),
++            Codec.unboundedMap(Codec.STRING, OreTuning.CODEC).optionalFieldOf("ores", Map.of()).forGetter(OreSettings::perOre)
++    ).apply(i, OreSettings::new));
++
++    /** Multipliers of one ore ({@link #ORE_NAMES}). */
++    public OreTuning tuning(String ore) {
++        return perOre.getOrDefault(ore, OreTuning.ONE);
++    }
++
++    /** Size multiplier of an ore: global times per-ore, clamped to 0.25-4. */
++    public float sizeOf(String ore) {
++        return clamp(size * tuning(ore).size(), 0.25f, 4f);
++    }
++
++    /** Rarity multiplier of an ore (higher = rarer): global times per-ore, clamped to 0.25-8. */
++    public float rarityOf(String ore) {
++        return clamp(rarity * tuning(ore).rarity(), 0.25f, 8f);
++    }
++
++    /** Whether new worlds get deposits ({@code ore.enabled}); the creation-screen toggle overrides it. */
++    public static boolean enabledInConfig() {
++        return TerrainDiffusionConfig.readBoolean("ore.enabled", true);
++    }
++
++    /** The settings from the mod's config file, clamped. */
++    public static OreSettings fromConfig() {
++        return parse(key -> {
++            String v = TerrainDiffusionConfig.readString(key, null);
++            return v;
++        });
++    }
++
++    /** The settings in a properties file (used by the parse test of the bundled defaults). */
++    public static OreSettings fromProperties(Properties p) {
++        return parse(p::getProperty);
++    }
++
++    private static OreSettings parse(Function<String, String> get) {
++        float size = clamp(num(get, "ore.size", 1f), 0.25f, 4f);
++        float rarity = clamp(num(get, "ore.rarity", 1f), 0.25f, 8f);
++        float trace = clamp(num(get, "ore.trace", DEFAULTS.trace), 0f, 0.5f);
++        float background = clamp(num(get, "ore.background", DEFAULTS.background), 0f, 0.5f);
++        int relief = Math.round(clamp(num(get, "ore.relief_layers", DEFAULTS.reliefLayers), 0f, 3f));
++        String c = get.apply("ore.clues");
++        boolean clues = c == null ? DEFAULTS.clues : Boolean.parseBoolean(c.trim());
++        float follow = clamp(num(get, "ore.zone.crust_follow", DEFAULTS.crustFollow), 0.3f, 1f);
++        float top = clamp(num(get, "ore.zone.crust_top", DEFAULTS.crustTop), 0f, 0.3f);
++        // diamonds stay below the deepslate top (half of the crust)
++        float deep = clamp(num(get, "ore.zone.deep_root", DEFAULTS.deepRoot), 0.15f, 0.45f);
++        float emerald = clamp(num(get, "ore.zone.emerald_min", DEFAULTS.emeraldMin), 0.02f, 0.5f);
++        Map<String, OreTuning> per = new LinkedHashMap<>();
++        for (String ore : ORE_NAMES) {
++            float s = clamp(num(get, "ore." + ore + ".size", 1f), 0.25f, 4f);
++            float r = clamp(num(get, "ore." + ore + ".rarity", 1f), 0.25f, 8f);
++            if (s != 1f || r != 1f) per.put(ore, new OreTuning(s, r));
++        }
++        return new OreSettings(size, rarity, trace, background, relief, clues, follow, top, deep, emerald, Map.copyOf(per));
++    }
++
++    private static float num(Function<String, String> get, String key, float def) {
++        String v = get.apply(key);
++        if (v == null) return def;
++        try {
++            float f = Float.parseFloat(v.trim());
++            return Float.isFinite(f) ? f : def;
++        } catch (NumberFormatException e) {
++            System.err.println("Terrain Diffusion: invalid number for " + key + ": " + v + ", using " + def);
++            return def;
++        }
++    }
++
++    private static float clamp(float v, float lo, float hi) {
++        return Math.max(lo, Math.min(hi, v));
++    }
++}
+diff --git a/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreSettingsParseTest.java b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreSettingsParseTest.java
+new file mode 100644
+index 0000000..657c8da
+--- /dev/null
++++ b/src/main/java/com/github/xandergos/terraindiffusionmc/worldgen/ore/OreSettingsParseTest.java
+@@ -0,0 +1,80 @@
++package com.github.xandergos.terraindiffusionmc.worldgen.ore;
++
++import java.io.InputStream;
++import java.util.List;
++import java.util.Properties;
++import java.util.Set;
++import java.util.TreeSet;
++
++/**
++ * Parse test of the bundled config ({@code gradlew oreConfigTest}): every {@code ore.*} key must
++ * parse to its intended value. {@code java.util.Properties} only treats '#' as a comment at the
++ * start of a line, so a comment after a value would silently make the value invalid.
++ */
++public final class OreSettingsParseTest {
++    private OreSettingsParseTest() {
++    }
++
++    public static void main(String[] args) throws Exception {
++        Properties p = new Properties();
++        try (InputStream in = OreSettingsParseTest.class.getResourceAsStream("/terrain-diffusion-mc.properties")) {
++            if (in == null) throw new IllegalStateException("bundled terrain-diffusion-mc.properties not found");
++            p.load(in);
++        }
++        Set<String> expected = new TreeSet<>(List.of("ore.enabled", "ore.size", "ore.rarity", "ore.trace",
++                "ore.background", "ore.relief_layers", "ore.clues", "ore.zone.crust_follow", "ore.zone.crust_top",
++                "ore.zone.deep_root", "ore.zone.emerald_min"));
++        for (String ore : OreSettings.ORE_NAMES) {
++            expected.add("ore." + ore + ".size");
++            expected.add("ore." + ore + ".rarity");
++        }
++        int failures = 0;
++        Set<String> found = new TreeSet<>();
++        for (String key : p.stringPropertyNames()) {
++            if (!key.startsWith("ore.")) continue;
++            found.add(key);
++            String v = p.getProperty(key).trim();
++            if (!expected.contains(key)) {
++                System.out.println("FAIL unknown key " + key);
++                failures++;
++            }
++            if (v.contains("#")) {
++                System.out.println("FAIL comment after the value of " + key + ": " + v);
++                failures++;
++            }
++            boolean bool = key.equals("ore.enabled") || key.equals("ore.clues");
++            if (bool ? !(v.equals("true") || v.equals("false")) : !isNumber(v)) {
++                System.out.println("FAIL " + key + " does not parse: " + v);
++                failures++;
++            }
++        }
++        for (String key : expected) {
++            if (!found.contains(key)) {
++                System.out.println("FAIL missing key " + key);
++                failures++;
++            }
++        }
++        OreSettings s = OreSettings.fromProperties(p);
++        if (!s.equals(OreSettings.DEFAULTS)) {
++            System.out.println("FAIL bundled values differ from the defaults: " + s + " vs " + OreSettings.DEFAULTS);
++            failures++;
++        }
++        // a trailing comment must not be mistaken for a value
++        Properties bad = new Properties();
++        bad.load(new java.io.StringReader("ore.size=2.0 # bigger\n"));
++        if (OreSettings.fromProperties(bad).size() != 1f) {
++            System.out.println("FAIL a value with a trailing comment was accepted");
++            failures++;
++        }
++        System.out.println(failures == 0 ? "OK: " + found.size() + " ore keys parse" : failures + " failures");
++        if (failures > 0) System.exit(1);
++    }
++
++    private static boolean isNumber(String v) {
++        try {
++            return Float.isFinite(Float.parseFloat(v));
++        } catch (NumberFormatException e) {
++            return false;
++        }
++    }
++}
+diff --git a/src/main/resources/terrain-diffusion-mc.mixins.json b/src/main/resources/terrain-diffusion-mc.mixins.json
+index 6e356a9..2842c4b 100644
+--- a/src/main/resources/terrain-diffusion-mc.mixins.json
++++ b/src/main/resources/terrain-diffusion-mc.mixins.json
+@@ -13,6 +13,7 @@
+     "OceanMonumentStructureMixin",
+     "ServerLevelWeatherMixin",
+     "SpringFeatureMixin",
++    "SurfaceRulesContextAccessor",
+     "TreeFeatureMixin",
+     "VerticalAnchorAbsoluteMixin",
+     "WeatherCommandMixin",
+diff --git a/src/main/resources/terrain-diffusion-mc.properties b/src/main/resources/terrain-diffusion-mc.properties
+index f3ab37e..c37f0c2 100644
+--- a/src/main/resources/terrain-diffusion-mc.properties
++++ b/src/main/resources/terrain-diffusion-mc.properties
+@@ -36,3 +36,53 @@ spawn_search.max_size=128
+ # place's climate; warm and cold spells move the snow line. Set to false for vanilla's single
+ # world-wide weather. (/weather still overrides it everywhere for the command's duration.)
+ weather.regional=true
++
++# ---------------------------------------------------------------------------------------------
++# Realistic ore deposits (geology 2). These values are copied into a world when it is CREATED
++# and stay with that world. Editing them later only affects new worlds. Existing worlds keep
++# the ores they were made with.
++#
++# false: new worlds use the classic strata ores (the world-creation toggle overrides this)
++ore.enabled=true
++# deposit size multiplier (0.25-4); combined with a per-ore size it is clamped to 0.25-4
++ore.size=1.0
++# higher = rarer deposits (0.25-8); "1 deposit per N chunks" is multiplied by this
++ore.rarity=1.0
++# share of each ore kept as small pockets inside its zone (0-0.5)
++ore.trace=0.10
++# share of each ore kept as small pockets in any suitable rock at any depth (0-0.5)
++ore.background=0.10
++# extra crustal deposit layers under thick mountain crust (0-3; 0 = same ore per chunk everywhere)
++ore.relief_layers=3
++# surface clues over shallow deposits (coming in a later version)
++ore.clues=true
++#
++# Per ore: size and rarity multipliers for coal, iron, bog_iron, copper, gold, redstone, lapis,
++# diamond and emerald (1.0 = as designed)
++ore.coal.size=1.0
++ore.coal.rarity=1.0
++ore.iron.size=1.0
++ore.iron.rarity=1.0
++ore.bog_iron.size=1.0
++ore.bog_iron.rarity=1.0
++ore.copper.size=1.0
++ore.copper.rarity=1.0
++ore.gold.size=1.0
++ore.gold.rarity=1.0
++ore.redstone.size=1.0
++ore.redstone.rarity=1.0
++ore.lapis.size=1.0
++ore.lapis.rarity=1.0
++ore.diamond.size=1.0
++ore.diamond.rarity=1.0
++ore.emerald.size=1.0
++ore.emerald.rarity=1.0
++#
++# Zone ratios. D = sea level - minY (the crust below sea level), H = maxY - sea level.
++# Top of the iron/copper band: sea + crust_follow x regional elevation - crust_top x D
++ore.zone.crust_follow=0.85
++ore.zone.crust_top=0.08
++# diamonds in the bottom part of D (0.333 = the bottom third of the crust)
++ore.zone.deep_root=0.333
++# emeralds only where the regional elevation is at least emerald_min x H (0.10 = about 1 km)
++ore.zone.emerald_min=0.10
