@@ -36,6 +36,10 @@ extent, by **FT's Geology** mod (see [Credits](#credits-and-licence)).
 <td><img src="docs/screenshots/forest-valley.webp" alt="A forested valley with streams and a pale limestone plateau"></td>
 <td><img src="docs/screenshots/mountain-valley.webp" alt="A mountain valley with layered red and white rock"></td>
 </tr>
+<tr>
+<td><img src="docs/screenshots/baobab-river.webp" alt="A broad river through baobab woodland, with a homestead on the bank under towering cumulus"></td>
+<td><img src="docs/screenshots/river-rain-shaft.webp" alt="A rain shaft falling from a storm over a wide forested river and its islands"></td>
+</tr>
 </table>
 
 *In-game screenshots of this fork, with Iris and the patched Photon shader pack.*
