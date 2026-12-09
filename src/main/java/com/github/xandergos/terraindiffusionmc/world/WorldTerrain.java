@@ -31,11 +31,16 @@ package com.github.xandergos.terraindiffusionmc.world;
  */
 public final class WorldTerrain {
     public static final int BILINEAR = 1, BICUBIC = 2, NATURAL_RIVERS = 3, RIVER_HIERARCHY = 4, RIVERS_V5 = 5;
+    /** The newest version a saved world may have (a world made with the experimental rivers keeps them). */
+    public static final int MAX = RIVERS_V5;
+
     /**
-     * Rivers v5 is unfinished (work in progress, untested), so new worlds stay on version 4 and its
-     * code paths stay off; raise this to RIVERS_V5 once it is done.
+     * The version new worlds get. Rivers v5 is unfinished (work in progress), so new worlds stay on
+     * version 4 unless the game is started with the JVM argument
+     * {@code -Dterraindiffusion.experimentalRiversV5=true}; worlds created that way are saved as
+     * version 5 and keep the experimental rivers from then on, with or without the argument.
      */
-    public static final int CURRENT = RIVER_HIERARCHY;
+    public static final int CURRENT = Boolean.getBoolean("terraindiffusion.experimentalRiversV5") ? RIVERS_V5 : RIVER_HIERARCHY;
 
     private static volatile int version = CURRENT;
 
@@ -72,7 +77,7 @@ public final class WorldTerrain {
      * @return true if it changed (terrain caches must then be dropped)
      */
     public static boolean set(int v) {
-        int next = Math.max(BILINEAR, Math.min(CURRENT, v));
+        int next = Math.max(BILINEAR, Math.min(MAX, v));
         boolean changed = next != version;
         version = next;
         return changed;
