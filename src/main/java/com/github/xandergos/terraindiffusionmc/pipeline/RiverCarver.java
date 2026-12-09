@@ -78,6 +78,16 @@ final class RiverCarver {
          */
         final float[] toI, toJ, toI2, toJ2, di2, dj2;
         final int[] rid2;
+        /**
+         * Terrain version 4 (null before): the frame braid bars and pools are laid out in. {@code
+         * an} is the distance down the reach counted in local half widths (summed segment by
+         * segment, so a river that widens quickly does not squeeze the pattern into stripes across
+         * it, as the distance from the source divided by the local half width did); {@code nl} is
+         * the signed distance (m) from the line of the nearest segment, carried straight on past
+         * its ends so bars do not fan out into rings and wedges around its vertices. Both run on
+         * past a segment's ends.
+         */
+        final float[] an, nl;
 
         Near(int size, boolean v4) {
             best = new float[size];
@@ -112,6 +122,8 @@ final class RiverCarver {
             dj2 = v4 ? new float[size] : null;
             rid2 = v4 ? new int[size] : null;
             if (v4) Arrays.fill(rid2, -1);
+            an = v4 ? new float[size] : null;
+            nl = v4 ? new float[size] : null;
         }
 
         boolean has(int p) {
@@ -190,8 +202,15 @@ final class RiverCarver {
                     }
                     if (!inWindow) continue;
                     int salt = Math.floorMod(Math.round(r.i[0] * 31f + r.j[0] * 17f), 9973);
+                    float hwRun = 0f;   // distance down the reach in (effective) half widths
                     for (int k = 0; k + 1 < r.n; k++) {
                         float ai = r.i[k], aj = r.j[k], bi = r.i[k + 1], bj = r.j[k + 1];
+                        // half widths are counted no narrower than 7.5 blocks: the bar and thread
+                        // scales bottom out there (24 and 60 blocks)
+                        float runA = hwRun;
+                        hwRun += Math.max(0f, r.along[k + 1] - r.along[k])
+                                / Math.max(0.5f * (r.halfWidth[k] + r.halfWidth[k + 1]), 7.5f * bm);
+                        float runB = hwRun;
                         float lim = Math.max(r.reachLimit[k], r.reachLimit[k + 1]) / RES;   // native px
                         int rr0 = Math.max(cr0, (int) Math.floor((Math.min(ai, bi) - lim) * scale) - i0);
                         int rr1 = Math.min(cr1, (int) Math.ceil((Math.max(ai, bi) + lim) * scale) - i0 + 1);
@@ -209,6 +228,7 @@ final class RiverCarver {
                             for (int x = rc0; x < rc1; x++) {
                                 float pj = (j0 + x + 0.5f) / scale;
                                 float t = l2 > 0f ? ((pi - ai) * di + (pj - aj) * dj) / l2 : 0f;
+                                float tLine = t;
                                 boolean capHere = r.junction && k == r.n - 2 && t >= 1f;
                                 t = Math.max(0f, Math.min(1f, t));
                                 float qi = ai + t * di - pi, qj = aj + t * dj - pj;
@@ -276,6 +296,8 @@ final class RiverCarver {
                                 if (v4) {
                                     near.toI[p] = qi;
                                     near.toJ[p] = qj;
+                                    near.an[p] = runA + tLine * (runB - runA);
+                                    near.nl[p] = segLen > 0f ? ((pi - ai) * dj - (pj - aj) * di) / segLen * RES : near.n[p];
                                 }
                             }
                         }
@@ -549,7 +571,8 @@ final class RiverCarver {
         boolean outer = x * b >= 0f;
         float v = Math.min(1f, Math.abs(x) / (outer ? 1f - Math.abs(n0) : 1f + Math.abs(n0)));
         float prof = outer ? 1f - v * v : lerp(1f - v * v, 1f - v, Math.abs(b));
-        float pool = 1f + detail * (0.22f * (float) Math.sin(2f * Math.PI * near.along[p] / (12f * hw))
+        float poolPhase = near.an != null ? near.an[p] / 12f : near.along[p] / (12f * hw);
+        float pool = 1f + detail * (0.22f * (float) Math.sin(2f * Math.PI * poolPhase)
                 + 0.35f * (Math.abs(b) - 0.25f));
         pool = Math.max(0.65f, Math.min(1.6f, pool));
         float depth = near.depth[p] * pool * prof;
@@ -593,11 +616,11 @@ final class RiverCarver {
     private static float braidBar(Near near, int p, float u, float hw, float bm, float braid) {
         float room = RiverRouter.smoothstepPublic(clamp01((hw / bm - 4f) / 4f));
         if (room <= 0f) return 0f;
-        float along = near.along[p], salt = near.salt[p];
-        float thread = 0.45f * BARS.GetNoise(along / Math.max(7f * hw, 60f * bm) + 0.37f * salt, 101.3f + 0.013f * salt);
+        // the frame in half widths (see Near.an): thread every 7, bars every 3.5, long down the river
+        float an = near.an[p], salt = near.salt[p];
+        float thread = 0.45f * BARS.GetNoise(an / 7f + 0.37f * salt, 101.3f + 0.013f * salt);
         float keep = RiverRouter.smoothstepPublic(clamp01((Math.abs(u - thread) - 0.14f) / 0.12f));
-        float nb = 0.5f + 0.5f * BARS.GetNoise(along / Math.max(3.5f * hw, 24f * bm) + salt,
-                near.n[p] / Math.max(0.9f * hw, 6f * bm));
+        float nb = 0.5f + 0.5f * BARS.GetNoise(an / 3.5f + salt, near.nl[p] / Math.max(0.9f * hw, 6f * bm));
         float thr = 0.72f - 0.2f * braid;
         float e = (nb - thr) / (1f - thr) * keep * room;
         return e > 0.04f ? e : 0f;
