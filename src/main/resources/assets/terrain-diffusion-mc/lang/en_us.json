@@ -147,6 +147,8 @@
   "terrain-diffusion-mc.settings.section.waves": "Waves",
   "terrain-diffusion-mc.settings.ocean_waves": "Ocean Waves",
   "terrain-diffusion-mc.settings.ocean_waves.tooltip": "In Photon + TD Weather: waves on the sea and lakes grow with the wind, its fetch and how long it has blown, run before it, and remain as swell when it drops or turns. Ripples and cat's-paws follow the gusts; calm water is glassy. They never repeat. More waves per pixel from Low to High; Off: Photon's own waves.",
+  "terrain-diffusion-mc.settings.waves_player_scale": "Waves Sized to the Player",
+  "terrain-diffusion-mc.settings.waves_player_scale.tooltip": "On: waves are drawn at 1 m per block, so they look right next to you, plants and boats. Off: true size for the terrain scale (at scale 8 a block is 3.75 m, so waves look about four times smaller).",
   "terrain-diffusion-mc.settings.wave_foam": "Whitecaps and Foam",
   "terrain-diffusion-mc.settings.wave_foam.tooltip": "Whitecaps in strong winds (as much of the sea as measured at sea), foam streaks along the wind in gales, and surf where waves break over shallow water.",
   "terrain-diffusion-mc.settings.wind_slant": "Rain Slants with Wind",

@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "11";
+    static final String VERSION = "12";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";

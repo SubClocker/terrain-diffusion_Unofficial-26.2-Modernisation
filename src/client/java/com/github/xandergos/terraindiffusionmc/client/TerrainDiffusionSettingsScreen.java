@@ -131,6 +131,8 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         choice("ocean_waves", ClientSettings.OceanWaves.values(), ClientSettings.oceanWaves(),
                                 TerrainDiffusionSettingsScreen::words, ClientSettings::setOceanWaves),
                         toggle("wave_foam", ClientSettings.waveFoam(), ClientSettings::setWaveFoam));
+                this.list.addSmall(
+                        toggle("waves_player_scale", ClientSettings.wavesPlayerScale(), ClientSettings::setWavesPlayerScale));
                 // wind-driven rain, snow and falling leaves (#67), in vanilla rendering and in patched Photon
                 this.list.addHeader(Component.translatable(K + "section.weather_visuals"));
                 this.list.addSmall(

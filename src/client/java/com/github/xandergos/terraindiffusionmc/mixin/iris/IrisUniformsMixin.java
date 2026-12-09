@@ -24,6 +24,7 @@ public abstract class IrisUniformsMixin {
                 .uniform2f(f, "uWeatherFarOriginXZ", WeatherShaderBridge::farOrigin)
                 .uniform1f(f, "uWeatherFarWorldSize", WeatherShaderBridge::farWorldSize)
                 .uniform1f(f, "uWorldScaleMetersPerBlock", WeatherShaderBridge::metresPerBlock)
+                .uniform1f(f, "uWaveMetresPerBlock", WeatherShaderBridge::waveMetresPerBlock)
                 .uniform1f(f, "uCloudBaseAltitudeY", WeatherShaderBridge::baseAltitudeY)
                 .uniform1f(f, "uCloudTopAltitudeY", WeatherShaderBridge::topAltitudeY)
                 .uniform1f(f, "uSeaLevelY", WeatherShaderBridge::seaLevelY)

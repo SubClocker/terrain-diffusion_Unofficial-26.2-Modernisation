@@ -587,6 +587,12 @@ public final class WeatherShaderBridge {
         return GRID.farWorldSize();
     }
 
+    /** Metres per block the waves are drawn at: 1 (the player's scale) unless set to the terrain's scale. */
+    public static float waveMetresPerBlock() {
+        float m = metresPerBlock();
+        return ClientSettings.wavesPlayerScale() ? Math.min(1f, m) : m;
+    }
+
     public static float metresPerBlock() {
         float m = GRID.metresPerBlock();
         return Float.isNaN(m) || m <= 0f ? 5f : m;
@@ -1016,7 +1022,7 @@ public final class WeatherShaderBridge {
                         double tp = ws ? here[1] : sw ? here[4] : 0;
                         waveLocalM = tp > 0 ? SeaSpectrum.G * tp * tp / (2 * Math.PI) : Double.NaN;
                         waveDirWs = ws ? here[2] : waveDir;
-                        waveCpBlocks = ws ? SeaSpectrum.G * here[1] / (2 * Math.PI) / metresPerBlock() : 0;
+                        waveCpBlocks = ws ? SeaSpectrum.G * here[1] / (2 * Math.PI) / waveMetresPerBlock() : 0;
                     } else {
                         waveLocalM = waveDir2 = Double.NaN;
                         waveCpBlocks = 0;
@@ -1075,7 +1081,7 @@ public final class WeatherShaderBridge {
         wavePeakM = SeaSpectrum.G * fl[1] * fl[1] / (2 * Math.PI);
         waveDir = waveDirWs = Math.atan2(ClientWeather.openWindV(), ClientWeather.openWindU());
         waveLocalM = waveDir2 = Double.NaN;
-        waveCpBlocks = u >= 1 ? SeaSpectrum.G * fl[1] / (2 * Math.PI) / metresPerBlock() : 0;
+        waveCpBlocks = u >= 1 ? SeaSpectrum.G * fl[1] / (2 * Math.PI) / waveMetresPerBlock() : 0;
     }
 
     /** The waves' texture (uWaveTex), with their phases for this frame. */
@@ -1108,7 +1114,7 @@ public final class WeatherShaderBridge {
                     if (seaPage == null || wavePeakM <= 0) waveFallback();
                     WAVES.setCounts(q.sea, q.ripples);
                     WAVES.update(t, waveDir, wavePeakM, waveLocalM, waveDir2);
-                    float[] texels = WAVES.texels(t, eye.x, eye.z, metresPerBlock());
+                    float[] texels = WAVES.texels(t, eye.x, eye.z, waveMetresPerBlock());
                     uploadTo(waveTexture, texels, WaveField.WIDTH, 2, fresh || !wavesReady);
                     wavesReady = true;
                 }
@@ -1164,7 +1170,7 @@ public final class WeatherShaderBridge {
         waveTextureId();
         double x = WAVES.anchorX(), z = WAVES.anchorZ();
         if (Double.isNaN(x)) return new Vector4f();
-        double mpb = metresPerBlock();
+        double mpb = waveMetresPerBlock();
         return new Vector4f(lattice(x - laceX, mpb / 2.5), lattice(z - laceZ, mpb / 2.5),
                 lattice(x - laceX, mpb / 0.8), lattice(z - laceZ, mpb / 0.8));
     }
@@ -1176,7 +1182,7 @@ public final class WeatherShaderBridge {
         if (Double.isNaN(x)) return new Vector4f();
         float pt = partialTick();
         double ax = oAirX + (airX - oAirX) * pt + airWrapsX * AIR_WRAP, az = oAirZ + (airZ - oAirZ) * pt + airWrapsZ * AIR_WRAP;
-        double s = metresPerBlock() / 220.0;
+        double s = waveMetresPerBlock() / 220.0;
         return new Vector4f(lattice(x - ax, s), lattice(z - az, s), 0f, 0f);
     }
 

@@ -272,10 +272,10 @@ vec2 td_wave_energy(TdWaveState st, vec4 k, vec2 d, vec4 m) {
 TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, float skylight, float footprint, bool full) {
     TdWaveState st;
     st.sea = sea;
-    float mpb = td_mpb();
+    float mpb = td_wave_mpb();
     // the water's depth: the pixel's own (to the bed behind it), but not much shallower than the cell's mean over its
     // water: depthtex1 also holds swimmers, fish, boats, kelp and seagrass, which are no shoal
-    float cell = st.sea.depth;
+    float cell = st.sea.depth * (mpb / td_mpb());   // the server's true metres, at the waves' scale
     float pix = depth_blocks >= 0.0 ? depth_blocks * mpb : -1.0;
     st.depth_m = pix >= 0.0 ? (cell > 0.0 ? max(pix, 0.5 * cell) : pix) : (cell > 0.0 ? cell : -1.0);
 
@@ -412,7 +412,7 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
     s.normal = vec3(0.0, 1.0, 0.0);
     s.height = 0.0; s.jacobian = 1.0; s.sigma_j = 0.0; s.mss = 0.0; s.peak_res = 0.0;
     if (st.calm) return s;
-    float mpb = td_mpb();
+    float mpb = td_wave_mpb();
     float f = max(footprint, 1e-4);
     vec2 grad = vec2(0.0);
     float h = 0.0, sxx = 0.0, szz = 0.0, sxz = 0.0, sum_ka = 0.0, mss = 0.0;
@@ -482,7 +482,7 @@ TdWaveSurface td_wave_surface(TdWaveState st, vec2 p, float footprint) {
 // parallax and heave. Only the waves summed count towards n_max.
 float td_wave_height(TdWaveState st, vec2 p, int n_max, float min_len, float max_len) {
     if (st.calm) return 0.0;
-    float mpb = td_mpb();
+    float mpb = td_wave_mpb();
     float h = 0.0;
     int n = td_wave_sea_count(), got = 0;
     for (int i = 0; i < n && got < n_max; i++) {
@@ -548,7 +548,7 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz)
     if (s.sigma_j > 1e-3 && w > 1e-5) {
         // the edge of the foam is torn (bubbles, spray): the threshold wanders by noise of 1-3 m, which travels
         // with the breaking crests (uWaveNoise)
-        float mpb = td_mpb();
+        float mpb = td_wave_mpb();
         float lace = 0.67 * td_wave_vnoise_p(p * (mpb / 2.5) + uWaveNoise.xy, 21u)
                    + 0.33 * td_wave_vnoise_p(p * (mpb / 0.8) + uWaveNoise.zw, 22u) - 0.5;
         float jt = 1.0 + s.sigma_j * (td_wave_probit(w) + lace);
@@ -558,7 +558,7 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz)
     caps *= st.sea.hs_ws > 0.0 ? 1.0 : 0.0;
     float streak = 0.0;
     // foam blown in streaks along the wind from Beaufort 7 (14 m/s) on, well marked from 8 (17 m/s)
-    if (u > 12.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, w) * smoothstep(12.0, 17.0, u), td_mpb());
+    if (u > 12.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, w) * smoothstep(12.0, 17.0, u), td_wave_mpb());
     float surf = clamp(5.0 * st.qb, 0.0, 0.9);             // breaking plus the foam it leaves (about 5 x as long)
     return clamp(max(max(caps, 0.6 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);
 }

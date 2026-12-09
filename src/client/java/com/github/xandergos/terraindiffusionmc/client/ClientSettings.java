@@ -364,6 +364,7 @@ public final class ClientSettings {
     private static OceanWaves oceanWaves = OceanWaves.MEDIUM;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
+    private static boolean wavesPlayerScale = true;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
@@ -397,6 +398,16 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    /** Waves sized to the player and blocks (1 m per block) instead of the terrain's metres per block. */
+    public static boolean wavesPlayerScale() {
+        return wavesPlayerScale;
+    }
+
+    public static void setWavesPlayerScale(boolean on) {
+        wavesPlayerScale = on;
         save();
     }
 
@@ -823,6 +834,7 @@ public final class ClientSettings {
         cloudShadows = flag(props, "cloud_shadows");
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
         waveFoam = flag(props, "wave_foam");
+        wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
         cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
         temperatureColour = number(props, "temperature_colour", 60, 0, 100);
@@ -914,6 +926,7 @@ public final class ClientSettings {
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
+        props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
         props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
         props.setProperty("temperature_colour", Integer.toString(temperatureColour));

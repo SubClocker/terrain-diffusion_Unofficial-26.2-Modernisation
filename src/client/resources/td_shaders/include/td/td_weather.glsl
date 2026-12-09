@@ -172,6 +172,8 @@ float td_remap(float v, float lo, float hi, float new_lo, float new_hi) {
     return new_lo + (v - lo) / max(hi - lo, 1e-5) * (new_hi - new_lo);
 }
 float td_mpb() { return max(uWorldScaleMetersPerBlock, 0.05); }
+uniform float uWaveMetresPerBlock;       // metres per block the waves are drawn at (1 = the player's scale)
+float td_wave_mpb() { return uWaveMetresPerBlock > 0.0 ? uWaveMetresPerBlock : td_mpb(); }
 
 // Whether there is regional weather to draw.
 bool td_active() { return uWeatherGridWorldSize > 0.0; }
