@@ -780,7 +780,10 @@ public final class ClientSettings {
 
     public static void load() {
         Path p = file();
-        if (!Files.isRegularFile(p)) return;
+        if (!Files.isRegularFile(p)) {   // first start: write every setting at its default
+            save();
+            return;
+        }
         Properties props = new Properties();
         try (InputStream in = Files.newInputStream(p)) {
             props.load(in);
@@ -851,6 +854,8 @@ public final class ClientSettings {
             packScale = 5f;
             packSeaLevel = 63;
         }
+        // a file from an older version: add the settings it lacks, at their defaults
+        if (!props.keySet().containsAll(snapshot().keySet())) save();
     }
 
     private static boolean flag(Properties props, String key) {
@@ -876,7 +881,8 @@ public final class ClientSettings {
         }
     }
 
-    private static void save() {
+    /** Every setting with its current value, as written to the file. */
+    private static Properties snapshot() {
         Properties props = new Properties();
         props.setProperty("weather_display", Boolean.toString(weatherDisplay));
         props.setProperty("wind_sounds", Boolean.toString(windSounds));
@@ -936,6 +942,11 @@ public final class ClientSettings {
         props.setProperty("leaf_release", Integer.toString(leafRelease));
         props.setProperty("calendar", Boolean.toString(calendar));
         props.setProperty("calendar_position", calendarPosition.name().toLowerCase(Locale.ROOT));
+        return props;
+    }
+
+    private static void save() {
+        Properties props = snapshot();
         Path p = file();
         try {
             Files.createDirectories(p.getParent());

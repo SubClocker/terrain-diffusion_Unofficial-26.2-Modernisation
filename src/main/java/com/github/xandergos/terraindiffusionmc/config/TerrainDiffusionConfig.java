@@ -269,12 +269,53 @@ public final class TerrainDiffusionConfig {
                     Properties overrides = new Properties();
                     overrides.load(in);
                     PROPERTIES.putAll(overrides);
+                    appendMissing(configPath, overrides);
                 }
             } else {
                 writeConfig(configPath);
             }
         } catch (IOException e) {
             System.err.println("Failed to read config file: " + e.getMessage());
+        }
+    }
+
+    /**
+     * Adds to the player's file every option of the default file it lacks (with its comment and
+     * default value), so the file always lists every option; values already set are never touched.
+     */
+    private static void appendMissing(Path configPath, Properties present) {
+        java.util.List<String> lines;
+        try (InputStream in = TerrainDiffusionConfig.class.getResourceAsStream(RESOURCE_PATH)) {
+            if (in == null) return;
+            lines = new String(in.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1).lines().toList();
+        } catch (IOException e) {
+            return;
+        }
+        StringBuilder add = new StringBuilder();
+        java.util.List<String> comment = new java.util.ArrayList<>();
+        for (String line : lines) {
+            String t = line.trim();
+            if (t.isEmpty()) {
+                comment.clear();
+            } else if (t.startsWith("#") || t.startsWith("!")) {
+                comment.add(line);
+            } else {
+                int eq = t.indexOf('=');
+                String key = (eq >= 0 ? t.substring(0, eq) : t).trim();
+                if (!present.containsKey(key)) {
+                    add.append(System.lineSeparator());
+                    for (String c : comment) add.append(c).append(System.lineSeparator());
+                    add.append(line).append(System.lineSeparator());
+                }
+                comment.clear();
+            }
+        }
+        if (add.isEmpty()) return;
+        try {
+            Files.writeString(configPath, add, java.nio.charset.StandardCharsets.ISO_8859_1,
+                    java.nio.file.StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            System.err.println("Failed to add new options to config file: " + e.getMessage());
         }
     }
 
