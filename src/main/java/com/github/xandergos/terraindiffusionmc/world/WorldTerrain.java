@@ -30,8 +30,8 @@ package com.github.xandergos.terraindiffusionmc.world;
  * </ul>
  */
 public final class WorldTerrain {
-    public static final int BILINEAR = 1, BICUBIC = 2, NATURAL_RIVERS = 3, RIVER_HIERARCHY = 4;
-    public static final int CURRENT = RIVER_HIERARCHY;
+    public static final int BILINEAR = 1, BICUBIC = 2, NATURAL_RIVERS = 3, RIVER_HIERARCHY = 4, RIVERS_V5 = 5;
+    public static final int CURRENT = RIVERS_V5;
 
     private static volatile int version = CURRENT;
 
@@ -55,6 +55,11 @@ public final class WorldTerrain {
     /** Whether rivers are made the way worlds since terrain version 4 make them. */
     public static boolean riverHierarchy() {
         return version >= RIVER_HIERARCHY;
+    }
+
+    /** Whether rivers are made the way worlds since terrain version 5 make them. */
+    public static boolean riversV5() {
+        return version >= RIVERS_V5;
     }
 
     /**

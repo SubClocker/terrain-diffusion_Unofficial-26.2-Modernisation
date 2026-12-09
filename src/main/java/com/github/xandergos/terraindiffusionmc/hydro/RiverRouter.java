@@ -66,6 +66,17 @@ import java.util.PriorityQueue;
  * carry what the carver needs to shape their beds: distance along the course, curvature, how
  * braided they are, and, at the sea, deltas.
  *
+ * <h2>Carving power (terrain version 5)</h2>
+ * A river cuts into the finished ground only as deep as its discharge lets it ({@link #maxCut}:
+ * a few metres for a brook, tens of metres for a large river). A course of up to
+ * {@link #HILL_MAX_Q} that the low-frequency router sends through a spur or a ridge of the finished
+ * ground is laid anew on the way water takes down that ground ({@code Tree.aroundHills}); where
+ * even that way climbs over a sill higher than the river can cut, the water above ends in a pond
+ * in the hollow before it and the course rises again from a spring below it. Small hollows on the
+ * way hold shallow pools ({@link #POOL_M}) instead of being drained by a notch cut through the sill
+ * beyond. A small river crosses into the next cell at a level taken from the finished ground there
+ * (which both cells see alike), no deeper than it can cut.
+ *
  * <p>Coordinates are native pixels: {@code i} along Z (rows), {@code j} along X (columns).
  */
 public final class RiverRouter {
@@ -136,6 +147,30 @@ public final class RiverRouter {
      * gorge.
      */
     static final float SHORE_RISE_M = 6f;
+    /**
+     * Terrain version 5: the largest discharge (m^3/s) whose course is laid anew on the finished
+     * ground where it would cut deeper than it can ({@link #maxCut}); larger rivers keep the
+     * router's course.
+     */
+    static final float HILL_MAX_Q = 40f;
+    /** Terrain version 5: how far (m) beyond {@link #maxCut} a course may cut before it is laid anew. */
+    static final float HILL_MIN_M = 4f;
+    /** Terrain version 5: the shortest piece (m) of a course split at a ridge that is kept. */
+    static final float PIECE_MIN_M = 300f;
+    /**
+     * Terrain version 5: how far (m) beyond {@link #maxCut} a sill on the finished ground must rise
+     * before a course is split at it ({@link Tree#split}); a lower bump of the 30 m ground is cut
+     * through in a short notch, as water wears it down.
+     */
+    static final float SPLIT_MIN_M = 20f;
+    /**
+     * Terrain version 5: the deepest (m) a course's water may stand above the ground under it in a
+     * hollow it crosses (a pool), rather than cut the sill beyond deeper than it can.
+     */
+    static final float POOL_M = 5f;
+    /** Terrain version 5: how far (m) a tributary's end may lie from the river it joins before it is laid anew down to it. */
+    static final float REJOIN_M = 60f;
+    private static final int[] NEIGHBOUR_R = {-1, 1, 0, 0, -1, -1, 1, 1}, NEIGHBOUR_C = {0, 0, -1, 1, -1, 1, -1, 1};
 
     /** A river course: a polyline with its hydraulic geometry at every vertex. */
     public static final class Reach {
@@ -536,6 +571,58 @@ public final class RiverRouter {
     static float gorgeLevel(float natural, float ground) {
         float drop = Math.max(4f, Math.min(24f, 0.08f * (ground - natural)));
         return Math.max(natural - drop, Math.min(natural, 1f));
+    }
+
+    /**
+     * Terrain version 5: the deepest (m) a river of discharge q cuts below the ground under its
+     * channel: its {@link #incision} plus an entrenchment of two to four bankfull depths
+     * ({@link HydroNetwork#depth}). A bank two to four times as high as the channel is deep is a
+     * deeply incised channel (Rosgen's bank height ratio counts over 1.5 as incised); the larger
+     * figure is for steep reaches, as the power to cut down grows with discharge times slope
+     * (stream power, E = K Q^m S^n), reaching it at a slope of 5%. That gives about 4 to 6 m for a
+     * stream of 1 m^3/s, 19 to 35 m for a river of 100 m^3/s and 50 to 95 m for one of 1000 m^3/s.
+     *
+     * @param slope fall of the ground along the course (m per m)
+     */
+    static float maxCut(float q, float slope) {
+        float steep = Math.max(0f, Math.min(1f, slope / 0.05f));
+        return incision(q) + (2f + 2f * steep) * HydroNetwork.depth(q);
+    }
+
+    /** A priority flood's heap key: the elevation (ordered as a signed int) above the pixel. */
+    static long floodKey(float z, int pixel) {
+        int bits = Float.floatToIntBits(z);
+        bits ^= (bits >> 31) & 0x7fffffff;
+        return ((long) bits << 32) | pixel;
+    }
+
+    /** Adds a key to a binary min-heap of n keys; returns the new size. */
+    static int heapPush(long[] heap, int n, long key) {
+        int i = n;
+        while (i > 0) {
+            int up = (i - 1) >> 1;
+            if (heap[up] <= key) break;
+            heap[i] = heap[up];
+            i = up;
+        }
+        heap[i] = key;
+        return n + 1;
+    }
+
+    /** Removes the smallest key of a binary min-heap of n keys; returns the new size. */
+    static int heapPop(long[] heap, int n) {
+        long key = heap[--n];
+        int i = 0;
+        while (true) {
+            int l = 2 * i + 1;
+            if (l >= n) break;
+            int s = l + 1 < n && heap[l + 1] < heap[l] ? l + 1 : l;
+            if (heap[s] >= key) break;
+            heap[i] = heap[s];
+            i = s;
+        }
+        if (n > 0) heap[i] = key;
+        return n;
     }
 
     // ------------------------------------------------------------------
@@ -1035,6 +1122,7 @@ public final class RiverRouter {
         // (version 4) the rivers on the finished ground, now that every lake of the cell is known
         if (grid.pending != null) for (Runnable r : grid.pending) r.run();
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
+        if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
         CellRivers res = new CellRivers(ci, cj, reaches, lakes, pondRise, info);
         res.gorges = gorges;
         res.turns = turns;
@@ -1167,6 +1255,8 @@ public final class RiverRouter {
         List<Lake> lakes = List.of();
         /** Whether the cell or one beside it is sea in the drainage network (terrain version 4). */
         boolean coast;
+        /** Diagnostics: what {@link Tree#aroundHills} did (terrain version 5). */
+        final StringBuilder hills = new StringBuilder();
         private Water water;
 
         /** Whether each body of {@link #water()} is the open sea: 0 not yet known, 1 yes, 2 no. */
@@ -1752,6 +1842,13 @@ public final class RiverRouter {
             for (Poly p : polys) p.smooth(2);
             for (Poly p : polys) p.place();
             for (Poly p : polys) p.smooth(2);
+            if (WorldTerrain.riversV5()) {
+                aroundHills(polys, lakes, out);
+                for (Poly p : polys) if (p.pondEnd) p.trimForPond();
+                if (tarnWhy[0] + tarnWhy[1] + tarnWhy[2] + tarnWhy[3] > 0) {
+                    grid.hills.append(String.format(" tarn-no %d/%d/%d/%d", tarnWhy[0], tarnWhy[1], tarnWhy[2], tarnWhy[3]));
+                }
+            }
             if (WorldTerrain.riverHierarchy()) {
                 for (Poly p : polys) if (p.joins >= 0) p.endAtRiver(polys.get(p.joins));
             }
@@ -1771,6 +1868,670 @@ public final class RiverRouter {
             }
             for (Poly p : polys) p.owners = polys;
             for (Poly p : polys) p.toReaches(out);
+            if (WorldTerrain.riversV5()) {
+                for (Poly p : polys) {
+                    if (!p.pondEnd || p.endedInWater) continue;
+                    Reach pd = pond(p);
+                    if (pd != null) out.add(pd);
+                }
+            }
+        }
+
+        /**
+         * Terrain version 5: lays each course of up to {@link #HILL_MAX_Q} that would cut a trench
+         * of its own deeper than it can ({@link #maxCut}, by more than {@link #HILL_MIN_M}) on the
+         * way water takes down the finished ground instead. The router lays courses on ground
+         * sampled every 240 m, in which a spur or a ridge a few hundred metres across hardly shows;
+         * on the finished ground a small river sent straight through it would run at the bottom of a
+         * slot canyon (in high mountains hundreds of metres deep). The new way runs round the hill
+         * where there is a way round and over the lowest pass where there is not
+         * ({@link #lowWay}), from where the course starts (its source, or the inner end of the
+         * corridor it comes in by) down to its own course below the last sill it cannot cut, or to
+         * the river it joins. Where even that way climbs over a sill higher than the river can
+         * cut through, the course is split there: the water above ends in a pond in the hollow
+         * before the sill (as tarns and sinks do in high mountains, where streams also vanish into
+         * scree), and the course rises again from a spring below the sill. No course is dropped,
+         * and a course coming in over the cell's edge or leaving over it keeps its crossing, so the
+         * cell beyond always finds it. The new way keeps out of lakes, the sea, the cell's edges as
+         * far as its banks need and the channels and banks of the other courses (not the end of one
+         * joining it), so it crosses none. A tributary whose river has moved away from its end is
+         * laid anew down to the river's new course, or the piece of it nearest its end.
+         */
+        void aroundHills(List<Poly> polys, List<Lake> lakes, List<Reach> laid) {
+            int m0 = polys.size(), cells = HydroNetwork.CELL;
+            boolean[] forced = new boolean[m0];
+            // the course each piece was split from (its own index for a course not split)
+            List<Integer> rootOf = new ArrayList<>();
+            for (int j = 0; j < m0; j++) rootOf.add(j);
+            float[] z = null;
+            boolean[] wet = null;
+            for (int i = 0; i < m0; i++) {
+                Poly p = polys.get(i);
+                Poly target = p.joins >= 0 ? polys.get(p.joins) : null;
+                int a = p.interiorStart, last = Math.min(p.n - 1, p.interiorEnd + 1);
+                if (last - a < 3) continue;
+                // its own discharge (a tributary's last vertex takes on the river's it joins)
+                int own = last;
+                while (target != null && own > a && p.lengthFrom(own) < SAMPLE_M) own--;
+                float qmax = 0f;
+                for (int k = a; k <= own; k++) qmax = Math.max(qmax, p.q[k]);
+                if (qmax > HILL_MAX_Q) continue;
+                float worst = Math.max(p.trench(lakes), p.raised(lakes) - POOL_M);
+                if (!forced[i] && (worst <= HILL_MIN_M || p.throughLake(lakes, a, last))) continue;
+                if (z == null) {
+                    z = new float[cells * cells];
+                    FineGround fg = grid.fine;
+                    int pad = FineGround.PAD;
+                    for (int row = 0; row < cells; row++) System.arraycopy(fg.g, (row + pad) * fg.n + pad, z, row * cells, cells);
+                    // lakes and the sea
+                    wet = new boolean[cells * cells];
+                    for (int v = 0; v < wet.length; v++) wet[v] = z[v] < 0f;
+                    for (Lake lk : lakes) markLake(wet, lk, z);
+                }
+                // it may end on its own course below the last sill it cannot cut (its own end
+                // where there is none), or on the river it joins
+                int tail = last;
+                if (!forced[i]) {
+                    float[] exc = p.sillExcess(a, last);
+                    for (int k = last; k >= a; k--) {
+                        if (exc[k - a] > 0f) {
+                            tail = k + 1;
+                            break;
+                        }
+                    }
+                }
+                // the cell's edges as far as its banks need, lakes, the sea, the other rivers
+                float hw = halfWidthM(qmax);
+                float need = ((hw + bankM(hw) + 30f) / SAMPLE_M) * LC;   // pixels
+                boolean[] edges = wet.clone();
+                for (int row = 0; row < cells; row++) {
+                    for (int col = 0; col < cells; col++) {
+                        float y = row + 0.5f, x = col + 0.5f;
+                        if (y < need || x < need || cells - y < need || cells - x < need) edges[row * cells + col] = true;
+                    }
+                }
+                boolean[] closed = edges.clone(), narrow = edges.clone(), open = wet.clone();
+                int targetRoot = p.joins >= 0 ? rootOf.get(p.joins) : -1;
+                for (int j = 0; j < polys.size(); j++) {
+                    Poly o = polys.get(j);
+                    if (j == i || rootOf.get(j) == targetRoot) continue;
+                    for (int k = 0; k + 1 < o.n; k++) {
+                        // (not where a course joining this one comes to it)
+                        if (o.joins == i && o.lengthFrom(k) < 2f * SAMPLE_M) break;
+                        float ohw = halfWidthM(o.q[k]);
+                        markNear(closed, o.r[k], o.c[k], o.r[k + 1], o.c[k + 1], (ohw + bankM(ohw) + hw) / RES);
+                        markNear(narrow, o.r[k], o.c[k], o.r[k + 1], o.c[k + 1], (ohw + hw) / RES + 0.5f);
+                        markNear(open, o.r[k], o.c[k], o.r[k + 1], o.c[k + 1], (ohw + hw) / RES + 0.5f);
+                    }
+                }
+                // the courses of the cell's other river systems, laid already
+                for (Reach o : laid) {
+                    for (int k = 0; k + 1 < o.n; k++) {
+                        float r0 = o.i[k] / LC - grid.ci * CL, c0 = o.j[k] / LC - grid.cj * CL;
+                        float r1 = o.i[k + 1] / LC - grid.ci * CL, c1 = o.j[k + 1] / LC - grid.cj * CL;
+                        float ohw = o.halfWidth[k];
+                        markNear(closed, r0, c0, r1, c1, (ohw + o.bank[k] + hw) / RES);
+                        markNear(narrow, r0, c0, r1, c1, (ohw + hw) / RES + 0.5f);
+                        markNear(open, r0, c0, r1, c1, (ohw + hw) / RES + 0.5f);
+                    }
+                }
+                int[] seedOf = new int[cells * cells];
+                Arrays.fill(seedOf, -1);
+                if (!forced[i]) {
+                    for (int k = Math.min(tail, last - 1); k < last; k++) markSeeds(seedOf, p.r[k], p.c[k], p.r[k + 1], p.c[k + 1], k + 1);
+                }
+                if (target != null) {
+                    // (any piece of the course it joins, where that was split at a ridge)
+                    for (int j = 0; j < polys.size(); j++) {
+                        if (rootOf.get(j) != targetRoot) continue;
+                        Poly o = polys.get(j);
+                        int t0 = o.interiorStart, t1 = Math.min(o.n - 1, o.interiorEnd + 1);
+                        for (int k = t0; k < t1; k++) markSeeds(seedOf, o.r[k], o.c[k], o.r[k + 1], o.c[k + 1], ON_RIVER + j);
+                    }
+                }
+                int src = pixelOf(p.r[a], p.c[a]);
+                if (seedOf[src] >= 0) {
+                    grid.hills.append(String.format(" %d:atseed %.0f", i, worst));
+                    continue;
+                }
+                float enough = maxCut(qmax, 0f) - incision(qmax);
+                int[] path = lowWay(z, closed, seedOf, src, enough);
+                // (where the banks of the courses about it shut it in, it may pass between them)
+                if (path == null) path = lowWay(z, narrow, seedOf, src, enough);
+                // (and where the cell's edge does, it may come nearer it: its banks are cut off there)
+                if (path == null) path = lowWay(z, open, seedOf, src, enough);
+                if (path == null) {
+                    grid.hills.append(String.format(" %d:noway %.0f", i, worst));
+                    continue;
+                }
+                int seed = seedOf[path[path.length - 1]];
+                List<Poly> pieces = split(p, path, seed, a, z, closed, edges, enough);
+                if (pieces.isEmpty()) continue;
+                List<Lake> withTarns = lakes;
+                if (!tarns.isEmpty()) {
+                    withTarns = new ArrayList<>(lakes);
+                    withTarns.addAll(tarns);
+                }
+                float after = 0f;
+                for (Poly o : pieces) after = Math.max(after, Math.max(o.trench(withTarns), o.raised(withTarns) - POOL_M));
+                grid.hills.append(String.format(" %d:q%.0f %.0f->%.0f/%d/t%d", i, qmax, worst, after, pieces.size(), tarns.size()));
+                if (!forced[i] && after > worst - 0.5f * HILL_MIN_M) continue;
+                if (!tarns.isEmpty()) {
+                    lakes.addAll(tarns);
+                    grid.water = null;
+                    grid.openBody = null;
+                    // (lakes and the sea, for the courses still to be laid)
+                    for (Lake lk : tarns) markLake(wet, lk, z);
+                }
+                // the last piece goes on as this course; those above it end in ponds
+                Poly lower = pieces.get(pieces.size() - 1);
+                boolean whole = pieces.size() == 1 && lower.entryC == p.entryC;
+                p.copyFrom(lower);
+                p.entryC = lower.entryC;
+                p.pondEnd = lower.pondEnd;
+                if (seed >= ON_RIVER && !lower.pondEnd) p.joins = seed - ON_RIVER;
+                if (!whole) splits++;
+                List<Poly> placed = new ArrayList<>();
+                placed.add(p);
+                for (int k = 0; k + 1 < pieces.size(); k++) {
+                    Poly o = pieces.get(k);
+                    polys.add(o);
+                    rootOf.add(rootOf.get(i));
+                    placed.add(o);
+                }
+                if (lower.pondEnd) {
+                    // nothing of it reaches the seed: it ended above a sill (a tributary barred from
+                    // its river); it joins nothing and leaves by no crossing
+                    p.joins = -1;
+                    p.exitC = null;
+                }
+                // a course joining it where it no longer runs joins the nearest piece, laid anew
+                // down to it where that is too far
+                for (int j = i + 1; j < m0; j++) {
+                    Poly t = polys.get(j);
+                    if (t.joins != i) continue;
+                    float er = t.r[t.n - 1], ec = t.c[t.n - 1], bestD = Float.MAX_VALUE;
+                    int bestJ = i;
+                    for (Poly o : placed) {
+                        float d = o.distanceTo(er, ec);
+                        if (d < bestD) {
+                            bestD = d;
+                            bestJ = o == p ? i : polys.indexOf(o);
+                        }
+                    }
+                    t.joins = bestJ;
+                    if (bestD * SAMPLE_M > REJOIN_M) forced[j] = true;
+                }
+            }
+        }
+
+        /** Seeds of {@link #aroundHills} on the river a course joins: this plus the index of the piece of it. */
+        static final int ON_RIVER = 1 << 24;
+
+        /** Terrain version 5: courses split at a ridge by {@link #aroundHills} (diagnostics). */
+        int splits;
+        /** Diagnostics: why tarns were not filled (too shallow, at an edge or lake, too large, spilling). */
+        final int[] tarnWhy = new int[4];
+        /** Terrain version 5: the tarns the last {@link #split} would fill. */
+        List<Lake> tarns = List.of();
+        /** Largest tarn (pixels of 30 m) a course fills behind a sill it cannot cut through: about 3.6 km^2. */
+        static final int TARN_MAX_PX = 4000;
+
+        /** Marks the cell's pixels where lake lk stands. */
+        void markLake(boolean[] wet, Lake lk, float[] z) {
+            int cells = HydroNetwork.CELL;
+            for (int row = 0; row < cells; row++) {
+                float ii = grid.ci * cells + row + 0.5f;
+                if (ii < lk.minI || ii > lk.maxI) continue;
+                for (int col = 0; col < cells; col++) {
+                    float jj = grid.cj * cells + col + 0.5f;
+                    int v = row * cells + col;
+                    if (jj >= lk.minJ && jj <= lk.maxJ && z[v] < lk.level && lk.covers(ii, jj)) wet[v] = true;
+                }
+            }
+        }
+
+        /**
+         * Terrain version 5: a lake filling the hollow of the finished ground around pixel pit up to
+         * level (where the water spills over the sill beyond, cut as deep as the river can), or
+         * null where it would reach the cell's edges, lakes or the sea (closed), be larger than
+         * {@link #TARN_MAX_PX}, or stand above dry ground lower than its level beside it.
+         */
+        Lake tarn(int pit, float level, float[] z, boolean[] closed) {
+            int cells = HydroNetwork.CELL, nn = cells * cells;
+            if (z[pit] >= level - LAKE_MIN_DEPTH) {
+                tarnWhy[0]++;
+                return null;
+            }
+            boolean[] in = new boolean[nn];
+            int[] queue = new int[TARN_MAX_PX + 8];
+            int head = 0, tail = 0;
+            in[pit] = true;
+            queue[tail++] = pit;
+            while (head < tail) {
+                int v = queue[head++];
+                if (closed[v]) {
+                    tarnWhy[1]++;
+                    return null;
+                }
+                int row = v / cells, col = v % cells;
+                for (int d = 0; d < 8; d++) {
+                    int nr = row + NEIGHBOUR_R[d], nc = col + NEIGHBOUR_C[d];
+                    if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) return null;
+                    int u = nr * cells + nc;
+                    if (in[u] || z[u] >= level) continue;
+                    if (tail >= TARN_MAX_PX) {
+                        tarnWhy[2]++;
+                        return null;
+                    }
+                    in[u] = true;
+                    queue[tail++] = u;
+                }
+            }
+            boolean[] mask = new boolean[CL * CL];
+            for (int t = 0; t < tail; t++) mask[(queue[t] / cells / LC) * CL + (queue[t] % cells) / LC] = true;
+            Lake lk = new Lake(grid.ci, grid.cj, level, mask);
+            // no water where the lake covers ground below its level that is not in its hollow and
+            // runs on, below that level, out of what it covers (it would stand above dry ground)
+            int y0 = Math.max(0, (int) Math.floor(lk.minI) - grid.ci * cells), y1 = Math.min(cells - 1, (int) Math.ceil(lk.maxI) - grid.ci * cells);
+            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - grid.cj * cells), x1 = Math.min(cells - 1, (int) Math.ceil(lk.maxJ) - grid.cj * cells);
+            for (int y = y0; y <= y1; y++) {
+                for (int x = x0; x <= x1; x++) {
+                    int v = y * cells + x;
+                    if (in[v] || z[v] >= level || !lk.covers(grid.ci * cells + y + 0.5f, grid.cj * cells + x + 0.5f)) continue;
+                    if (closed[v]) {
+                        tarnWhy[3]++;
+                        return null;
+                    }
+                    for (int d = 0; d < 8; d++) {
+                        int nr = y + NEIGHBOUR_R[d], nc = x + NEIGHBOUR_C[d];
+                        if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) return null;
+                        int u = nr * cells + nc;
+                        if (z[u] < level && !lk.covers(grid.ci * cells + nr + 0.5f, grid.cj * cells + nc + 0.5f)) {
+                            tarnWhy[3]++;
+                            return null;
+                        }
+                    }
+                }
+            }
+            return lk;
+        }
+
+        /**
+         * Terrain version 5: course p laid along pixels path (from its start at vertex a down to a
+         * seed of {@link #aroundHills} of value seed: the vertex of its own course the path reaches,
+         * or {@link #ON_RIVER} and more on the river it joins), in pieces split at every sill higher
+         * than the river can cut through (enough, m, above the lowest ground before it). Each piece
+         * but the last ends in the hollow before its sill, at the bottom of that hollow, and is
+         * marked {@link Poly#pondEnd}; the next rises below the sill, where the ground has fallen
+         * well below its top. A piece shorter than {@link #PIECE_MIN_M} is left out, unless it
+         * carries a river in from the cell's edge or out over it. Discharge grows along the path
+         * as it did along the course it replaces (at the same share of its length); a piece rising
+         * from a spring starts at three tenths of that and gathers the rest on its way.
+         */
+        List<Poly> split(Poly p, int[] path, int seed, int a, float[] z, boolean[] closed, boolean[] edges, float enough) {
+            int cells = HydroNetwork.CELL, len = path.length;
+            tarns = new ArrayList<>();
+            boolean toRiver = seed >= ON_RIVER;
+            // discharge along the path, as along the course it replaces
+            int before = p.n - 1;
+            while (toRiver && before > a && p.lengthFrom(before) < SAMPLE_M) before--;
+            int qEnd = toRiver ? before : Math.min(seed, p.n - 1);
+            float[] so = new float[qEnd + 1];
+            for (int k = a + 1; k <= qEnd; k++) so[k] = so[k - 1] + (float) Math.hypot(p.r[k] - p.r[k - 1], p.c[k] - p.c[k - 1]);
+            float[] qAt = new float[len];
+            int at = a;
+            for (int t = 0; t < len; t++) {
+                float want = len > 1 ? t / (float) (len - 1) * so[qEnd] : 0f;
+                while (at < qEnd && so[at + 1] < want) at++;
+                float span = at < qEnd ? so[at + 1] - so[at] : 0f;
+                float u = span > 0f ? Math.min(1f, (want - so[at]) / span) : 0f;
+                qAt[t] = at < qEnd ? p.q[at] + u * (p.q[at + 1] - p.q[at]) : p.q[qEnd];
+            }
+            Poly full = fromPixels(p, path, qAt, p.entryC != null, true, a, toRiver ? -1 : seed);
+            full.joins = p.joins;
+            // the pieces, as ranges of full's vertices: split at every sill of the ground under the
+            // course higher than the river can cut through
+            List<int[]> segs = new ArrayList<>();
+            int s0 = 0, k0 = full.interiorStart, k1 = full.interiorEnd;
+            float low = Float.MAX_VALUE;
+            int lowAt = k0;
+            // the level the course leaves the cell at, which it cannot cut below
+            float exitLevel = full.exitC != null && full.fix[full.n - 1] ? full.crossingLevel(full.exitC.level, full.n - 1) : -Float.MAX_VALUE;
+            for (int k = k0; k <= k1; k++) {
+                if (full.fix[k]) continue;
+                float gk = full.groundUnder(k);
+
+                if (gk < low) {
+                    low = gk;
+                    lowAt = k;
+                } else if (gk - low > maxCut(full.q[k], 0f) - incision(full.q[k]) + SPLIT_MIN_M) {
+                    // past the sill's top, where the ground has fallen well below it
+                    float top = gk, drop = Math.max(enough, 8f);
+                    int u = k, topAt = k;
+                    while (u + 1 <= k1 && !full.fix[u + 1] && full.groundUnder(u + 1) > top - drop) {
+                        u++;
+                        if (full.groundUnder(u) > top) {
+                            top = full.groundUnder(u);
+                            topAt = u;
+                        }
+                    }
+                    // the hollow before the sill fills to where the water spills over it, cut as
+                    // deep as the river can: a lake (a tarn), where it stays small and inside the cell
+                    Lake tarn = tarn(pixelOf(full.r[lowAt], full.c[lowAt]), top - maxCut(full.q[topAt], 0f), z, edges);
+                    if (tarn != null) {
+                        tarns.add(tarn);
+                        k = u;
+                        low = Float.MAX_VALUE;
+                        continue;
+                    }
+                    segs.add(new int[]{s0, lowAt});
+                    s0 = Math.min(u + 1, full.n - 1);
+                    k = s0;
+                    low = s0 <= k1 ? full.groundUnder(s0) : Float.MAX_VALUE;
+                    lowAt = s0;
+                }
+            }
+            if (exitLevel - low > POOL_M && s0 <= k1 && lowAt >= s0) {
+                // the crossing it leaves by stands higher than the water could rise to in a pool:
+                // the water ends before it, and the crossing is fed by a spring
+                segs.add(new int[]{s0, lowAt});
+                s0 = k1 + 1;
+            }
+            segs.add(new int[]{s0, full.n - 1});
+            List<Poly> out = new ArrayList<>();
+            int nseg = segs.size();
+            for (int g = 0; g < nseg; g++) {
+                int[] sg = segs.get(g);
+                boolean first = g == 0, lastSeg = g == nseg - 1;
+                Poly o = new Poly();
+                if (first) o.entryC = full.entryC;
+                int span = sg[1] - sg[0];
+                for (int k = sg[0]; k <= sg[1]; k++) {
+                    float qk = full.q[k];
+                    // a piece rising from a spring below a sill gathers its water on the way
+                    if (!first && !full.fix[k]) qk *= 0.3f + 0.7f * (k - sg[0]) / Math.max(1f, span);
+                    o.add(full.r[k], full.c[k], full.lv[k], qk, full.fix[k]);
+                }
+                o.interiorStart = first ? full.interiorStart : 0;
+                if (lastSeg) {
+                    o.interiorEnd = Math.max(o.interiorStart, full.interiorEnd - sg[0]);
+                    o.exitC = full.exitC;
+                    o.joins = full.joins;
+                    if (o.exitC != null || toRiver || nseg == 1 || o.lengthFrom(o.interiorStart) >= PIECE_MIN_M) out.add(o);
+                    continue;
+                }
+                // on down to the bottom of the hollow before the sill
+                int[] pit = toPit(new int[]{pixelOf(o.r[o.n - 1], o.c[o.n - 1])}, z, closed);
+                for (int t = 1; t < pit.length; t++) {
+                    float pr = (pit[t] / cells + 0.5f) / LC, pc = (pit[t] % cells + 0.5f) / LC;
+                    o.add(pr, pc, grid.fine.at((grid.ci * CL + pr) * LC, (grid.cj * CL + pc) * LC), o.q[o.n - 1], false);
+                }
+                o.interiorEnd = o.n - 1;
+                o.pondEnd = true;
+                if (o.entryC != null || o.lengthFrom(o.interiorStart) >= PIECE_MIN_M) out.add(o);
+            }
+            // the last piece is the course that goes on (when the one reaching the seed was left
+            // out, a piece ending in a pond takes its place)
+            return out;
+        }
+
+        /** The pixels pix, continued down the steepest way to the bottom of the hollow the last one lies in (at most 8 more, 240 m). */
+        int[] toPit(int[] pix, float[] z, boolean[] closed) {
+            int cells = HydroNetwork.CELL;
+            int[] buf = Arrays.copyOf(pix, pix.length + 8);
+            int m = pix.length, v = pix[m - 1];
+            for (int s = 0; s < 8; s++) {
+                int row = v / cells, col = v % cells, best = -1;
+                float bz = z[v];
+                for (int d = 0; d < 8; d++) {
+                    int nr = row + NEIGHBOUR_R[d], nc = col + NEIGHBOUR_C[d];
+                    if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) continue;
+                    int u = nr * cells + nc;
+                    if (closed[u] || z[u] >= bz) continue;
+                    bz = z[u];
+                    best = u;
+                }
+                if (best < 0) break;
+                buf[m++] = best;
+                v = best;
+            }
+            return Arrays.copyOf(buf, m);
+        }
+
+        /**
+         * Terrain version 5: a course along the cell's pixels pix with discharge qs, in place of
+         * p's course from its vertex a: every second pixel, rounded by two rounds of corner cutting;
+         * after p's entry corridor where keepEntry, from p's own start where atSource, and followed
+         * by the rest of p's course from vertex restFrom where that is 0 or more. Its levels are the
+         * ground's until {@link Poly#groundLevels} works them out.
+         */
+        Poly fromPixels(Poly p, int[] pix, float[] qs, boolean keepEntry, boolean atSource, int a, int restFrom) {
+            int cells = HydroNetwork.CELL, len = pix.length;
+            float[] pr = new float[len / 2 + 3], pc = new float[pr.length], pq = new float[pr.length];
+            int m = 0;
+            pr[m] = atSource ? p.r[a] : (pix[0] / cells + 0.5f) / LC;
+            pc[m] = atSource ? p.c[a] : (pix[0] % cells + 0.5f) / LC;
+            pq[m++] = qs[0];
+            for (int t = 2; t < len - 1; t += 2) {
+                pr[m] = (pix[t] / cells + 0.5f) / LC;
+                pc[m] = (pix[t] % cells + 0.5f) / LC;
+                pq[m++] = qs[t];
+            }
+            if (len > 1) {
+                pr[m] = (pix[len - 1] / cells + 0.5f) / LC;
+                pc[m] = (pix[len - 1] % cells + 0.5f) / LC;
+                pq[m++] = qs[len - 1];
+            }
+            for (int round = 0; round < 2 && m > 2; round++) {
+                float[] nr = new float[2 * m], nc = new float[2 * m], nq = new float[2 * m];
+                int k2 = 0;
+                nr[k2] = pr[0];
+                nc[k2] = pc[0];
+                nq[k2++] = pq[0];
+                for (int k = 0; k + 1 < m; k++) {
+                    if (k > 0) {
+                        nr[k2] = 0.75f * pr[k] + 0.25f * pr[k + 1];
+                        nc[k2] = 0.75f * pc[k] + 0.25f * pc[k + 1];
+                        nq[k2++] = 0.75f * pq[k] + 0.25f * pq[k + 1];
+                    }
+                    if (k + 2 < m) {
+                        nr[k2] = 0.25f * pr[k] + 0.75f * pr[k + 1];
+                        nc[k2] = 0.25f * pc[k] + 0.75f * pc[k + 1];
+                        nq[k2++] = 0.25f * pq[k] + 0.75f * pq[k + 1];
+                    }
+                }
+                nr[k2] = pr[m - 1];
+                nc[k2] = pc[m - 1];
+                nq[k2++] = pq[m - 1];
+                pr = nr;
+                pc = nc;
+                pq = nq;
+                m = k2;
+            }
+            Poly o = new Poly();
+            if (keepEntry) {
+                o.entryC = p.entryC;
+                for (int k = 0; k < a; k++) o.add(p.r[k], p.c[k], p.lv[k], p.q[k], p.fix[k]);
+            }
+            o.interiorStart = o.size();
+            for (int k = 0; k < m; k++) {
+                float ground = grid.fine.at((grid.ci * CL + pr[k]) * LC, (grid.cj * CL + pc[k]) * LC);
+                o.add(pr[k], pc[k], ground, pq[k], false);
+            }
+            int end = o.size() - 1;
+            if (restFrom >= 0) {
+                o.exitC = p.exitC;
+                for (int k = restFrom; k < p.n; k++) o.add(p.r[k], p.c[k], p.lv[k], p.q[k], p.fix[k]);
+                o.interiorEnd = restFrom <= p.interiorEnd ? end + 1 + (p.interiorEnd - restFrom) : end;
+            } else {
+                o.interiorEnd = end;
+            }
+            return o;
+        }
+
+        /**
+         * Terrain version 5: a round pond where course p ends in a hollow before a sill it cannot
+         * cut through (see {@link #split}), dug a little below the lowest ground around it, or null
+         * where there is no room for one inside the cell.
+         */
+        Reach pond(Poly p) {
+            int k = p.n - 1;
+            float qk = p.q[k];
+            float edge = Math.min(Math.min(p.r[k], CL - p.r[k]), Math.min(p.c[k], CL - p.c[k])) * SAMPLE_M;
+            float radius = pondRadius(p);
+            float bank = bankM(radius * 0.5f);
+            if (radius < 20f) return null;
+            float oi = p.ni(k), oj = p.nj(k);
+            float level = Math.min(p.lv[k], grid.fine.minAround(oi, oj, radius / RES) - incision(qk));
+            float lim = edge - 10f;
+            float depth = Math.max(2f, radius / 20f);
+            return new Reach(new float[]{oi, oi + 0.01f}, new float[]{oj, oj}, new float[]{level, level},
+                    new float[]{radius, radius}, new float[]{depth, depth}, new float[]{bank, bank}, new float[]{lim, lim}, false);
+        }
+
+        /** Radius (m) of the pond course p ends in ({@link #pond}): below 20 there is no room for one. */
+        float pondRadius(Poly p) {
+            int k = p.n - 1;
+            float edge = Math.min(Math.min(p.r[k], CL - p.r[k]), Math.min(p.c[k], CL - p.c[k])) * SAMPLE_M;
+            float radius = Math.min(Math.max(30f, 20f + 12f * (float) Math.sqrt(Math.max(p.q[k], 0.5f))), 150f);
+            return Math.min(radius, edge - bankM(radius * 0.5f) - 20f);
+        }
+
+        /** The cell's pixel (row * {@link HydroNetwork#CELL} + column) at local sample position (r, c). */
+        int pixelOf(float r, float c) {
+            int cells = HydroNetwork.CELL;
+            int row = Math.max(0, Math.min(cells - 1, (int) Math.floor(r * LC)));
+            int col = Math.max(0, Math.min(cells - 1, (int) Math.floor(c * LC)));
+            return row * cells + col;
+        }
+
+        /** Marks the cell's pixels within rad pixels of the segment between local sample positions (r0, c0) and (r1, c1). */
+        void markNear(boolean[] mask, float r0, float c0, float r1, float c1, float rad) {
+            int cells = HydroNetwork.CELL;
+            float y0 = r0 * LC, x0 = c0 * LC, dy = (r1 - r0) * LC, dx = (c1 - c0) * LC;
+            float l2 = dy * dy + dx * dx;
+            int a0 = Math.max(0, (int) Math.floor(Math.min(y0, y0 + dy) - rad));
+            int a1 = Math.min(cells - 1, (int) Math.ceil(Math.max(y0, y0 + dy) + rad));
+            int b0 = Math.max(0, (int) Math.floor(Math.min(x0, x0 + dx) - rad));
+            int b1 = Math.min(cells - 1, (int) Math.ceil(Math.max(x0, x0 + dx) + rad));
+            for (int row = a0; row <= a1; row++) {
+                for (int col = b0; col <= b1; col++) {
+                    float py = row + 0.5f, px = col + 0.5f;
+                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((py - y0) * dy + (px - x0) * dx) / l2)) : 0f;
+                    float ey = y0 + t * dy - py, ex = x0 + t * dx - px;
+                    if (ey * ey + ex * ex <= rad * rad) mask[row * cells + col] = true;
+                }
+            }
+        }
+
+        /** Marks the cell's pixels along the segment between local sample positions (r0, c0) and (r1, c1) as seeds of the given value, where none is yet. */
+        void markSeeds(int[] seedOf, float r0, float c0, float r1, float c1, int value) {
+            float len = (float) Math.hypot(r1 - r0, c1 - c0) * LC;
+            int steps = Math.max(1, (int) Math.ceil(len / 0.5f));
+            for (int s = 0; s <= steps; s++) {
+                float t = s / (float) steps;
+                int v = pixelOf(r0 + t * (r1 - r0), c0 + t * (c1 - c0));
+                if (seedOf[v] < 0) seedOf[v] = value;
+            }
+        }
+
+        /**
+         * Terrain version 5: the way water takes down the cell's finished ground z from pixel src
+         * to the nearest seed (a pixel whose seedOf is 0 or more). A priority flood from the seeds
+         * over the pixels not closed, lowest first and across flats and hollows breadth first
+         * (Barnes, Lehman and Mulla 2014), reaches every pixel over the lowest pass between it and a
+         * seed, from its lowest neighbour; the pixels that reached each one lead from src down to a
+         * seed. Returns those pixels, from src to the seed, or null where there is no way; fill
+         * takes the height of that pass at each pixel reached on the way.
+         */
+        int[] downhillPath(float[] z, boolean[] closed, int[] seedOf, int src, float[] fill) {
+            int cells = HydroNetwork.CELL, nn = cells * cells;
+            int[] from = new int[nn];
+            Arrays.fill(from, -2);
+            Arrays.fill(fill, Float.NEGATIVE_INFINITY);
+            long[] heap = new long[nn];
+            int[] pit = new int[nn];
+            int hn = 0, ph = 0, pt = 0;
+            for (int v = 0; v < nn; v++) {
+                if (seedOf[v] < 0) continue;
+                from[v] = -1;
+                fill[v] = z[v];
+                hn = heapPush(heap, hn, floodKey(z[v], v));
+            }
+            while (ph < pt || hn > 0) {
+                int v;
+                if (ph < pt) {
+                    v = pit[ph++];
+                } else {
+                    v = (int) heap[0];
+                    hn = heapPop(heap, hn);
+                }
+                int row = v / cells, col = v % cells;
+                for (int d = 0; d < 8; d++) {
+                    int nr = row + NEIGHBOUR_R[d], nc = col + NEIGHBOUR_C[d];
+                    if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) continue;
+                    int u = nr * cells + nc;
+                    if (from[u] != -2 || closed[u] && u != src) continue;
+                    from[u] = v;
+                    if (u == src) {
+                        int len = 0;
+                        for (int w = src; w >= 0; w = from[w]) len++;
+                        int[] path = new int[len];
+                        int k = 0;
+                        for (int w = src; w >= 0; w = from[w]) path[k++] = w;
+                        return path;
+                    }
+                    if (z[u] <= fill[v]) {
+                        fill[u] = fill[v];
+                        pit[pt++] = u;
+                    } else {
+                        fill[u] = z[u];
+                        hn = heapPush(heap, hn, floodKey(z[u], u));
+                    }
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Terrain version 5: a way from pixel src down to a seed that climbs as little as it can,
+         * at most enough (m) where there is one. The way water takes ({@link #downhillPath}) climbs
+         * only out of the hollows it crosses (a basin it would fill to its brim); where it climbs
+         * more than enough, it is sought again with the deepest parts of those hollows closed
+         * (deeper than half the climb below their brim), up to six times, so that it goes round
+         * them. Returns the way that climbs least (pixels from src to the seed), or null where there
+         * is no way at all.
+         */
+        int[] lowWay(float[] z, boolean[] closed, int[] seedOf, int src, float enough) {
+            float[] fill = new float[z.length];
+            int[] best = downhillPath(z, closed, seedOf, src, fill);
+            if (best == null) return null;
+            float bestClimb = climb(z, best);
+            boolean[] shut = closed;
+            for (int round = 0; round < 6 && bestClimb > enough; round++) {
+                float deep = 0.5f * bestClimb;
+                shut = shut.clone();
+                for (int v = 0; v < z.length; v++) if (v != src && fill[v] - z[v] > deep) shut[v] = true;
+                int[] path = downhillPath(z, shut, seedOf, src, fill);
+                if (path == null) break;
+                float c = climb(z, path);
+                if (c < bestClimb) {
+                    best = path;
+                    bestClimb = c;
+                }
+            }
+            return best;
+        }
+
+        /** How far (m) the ground z rises along pixels path above its lowest point before. */
+        float climb(float[] z, int[] path) {
+            float low = Float.MAX_VALUE, most = 0f;
+            for (int v : path) {
+                low = Math.min(low, z[v]);
+                most = Math.max(most, z[v] - low);
+            }
+            return most;
         }
 
         /** A closed basin in dry country: the river dies away on a salt pan instead of ending in a lake. */
@@ -2372,6 +3133,111 @@ public final class RiverRouter {
                 for (int k = from; k < n; k++) lv[k] = Math.min(lv[k], low);
             }
 
+            /** Terrain version 5: the course ends in a hollow before a sill it cannot cut through, in a pond ({@link Tree#split}). */
+            boolean pondEnd;
+
+            /**
+             * Terrain version 5: shortens a course ending in a pond ({@link #pondEnd}) back to where
+             * there is room for the pond inside the cell, so it never ends dry by the cell's edge.
+             */
+            void trimForPond() {
+                while (n > interiorStart + 3 && pondRadius(this) < 20f) n--;
+                interiorEnd = Math.min(interiorEnd, n - 1);
+            }
+
+            /** Length (m) of the course from vertex k to its end. */
+            float lengthFrom(int k) {
+                float s = 0f;
+                for (int t = Math.max(0, k); t + 1 < n; t++) s += (float) Math.hypot(r[t + 1] - r[t], c[t + 1] - c[t]);
+                return s * SAMPLE_M;
+            }
+
+            /** Distance (samples) from a point to the course. */
+            float distanceTo(float pr, float pc) {
+                float best = Float.MAX_VALUE;
+                for (int k = 0; k + 1 < n; k++) {
+                    float ar = r[k], ac = c[k], dr = r[k + 1] - ar, dc = c[k + 1] - ac;
+                    float l2 = dr * dr + dc * dc;
+                    float t = l2 > 0 ? Math.max(0f, Math.min(1f, ((pr - ar) * dr + (pc - ac) * dc) / l2)) : 0f;
+                    float er = ar + t * dr - pr, ec = ac + t * dc - pc;
+                    best = Math.min(best, er * er + ec * ec);
+                }
+                if (n == 1) best = (r[0] - pr) * (r[0] - pr) + (c[0] - pc) * (c[0] - pc);
+                return (float) Math.sqrt(best);
+            }
+
+            /**
+             * Terrain version 5: how far (m) the ground under the course at each vertex from a to
+             * b rises above the lowest ground under it upstream, beyond what the river can cut
+             * there ({@link #maxCut} on level ground, less its {@link #incision}); above 0 the
+             * course runs through a sill it cannot cut.
+             */
+            float[] sillExcess(int a, int b) {
+                float[] e = new float[b - a + 1];
+                float low = Float.MAX_VALUE;
+                for (int k = a; k <= b; k++) {
+                    float z = groundUnder(k);
+                    low = Math.min(low, z);
+                    e[k - a] = z - low - (maxCut(q[k], 0f) - incision(q[k]));
+                }
+                return e;
+            }
+
+            /**
+             * Terrain version 5: how far (m) the water of this course would lie below the ground
+             * under it at most, beyond what the river can cut on level ground ({@link #maxCut}):
+             * the depth of a canyon of its own, through a sill or into the side of a hill. The levels
+             * are worked out ({@link #groundLevels}) on a copy; this course is left as it is.
+             */
+            float trench(List<Lake> lakes) {
+                Poly t = new Poly();
+                t.copyFrom(this);
+                t.lv = Arrays.copyOf(lv, lv.length);
+                t.entryC = entryC;
+                t.exitC = exitC;
+                t.joins = joins;
+                t.groundLevels(lakes);
+                float most = 0f;
+                for (int k = interiorStart; k <= interiorEnd; k++) {
+                    // (not on a crossing's corridor, whose level both cells work out alike)
+                    if (fix[k]) continue;
+                    most = Math.max(most, groundUnder(k) - t.lv[k] - maxCut(q[k], 0f));
+                }
+                return most;
+            }
+
+            /**
+             * Terrain version 5: how far (m) the water of this course would stand above the ground
+             * under it at most, out of a lake (worked out on a copy, as {@link #trench}).
+             */
+            float raised(List<Lake> lakes) {
+                Poly t = new Poly();
+                t.copyFrom(this);
+                t.lv = Arrays.copyOf(lv, lv.length);
+                t.entryC = entryC;
+                t.exitC = exitC;
+                t.joins = joins;
+                t.groundLevels(lakes);
+                float most = 0f;
+                for (int k = interiorStart; k <= interiorEnd; k++) {
+                    if (fix[k]) continue;
+                    float ii = ni(k), jj = nj(k);
+                    boolean lake = false;
+                    for (Lake lk : lakes) lake |= lk.covers(ii, jj) && t.lv[k] <= lk.level + 0.01f;
+                    if (!lake) most = Math.max(most, t.lv[k] - groundUnder(k));
+                }
+                return most;
+            }
+
+            /** Whether the course runs through a lake between vertices a and b. */
+            boolean throughLake(List<Lake> lakes, int a, int b) {
+                for (int k = a; k <= b; k++) {
+                    float ii = ni(k), jj = nj(k);
+                    for (Lake lk : lakes) if (lk.covers(ii, jj) && groundUnder(k) < lk.level) return true;
+                }
+                return false;
+            }
+
             // ---------------- terrain version 3: on the finished ground ----------------
 
             /** Native row of vertex k. */
@@ -2480,12 +3346,30 @@ public final class RiverRouter {
                     floor[k] = f;
                 }
                 for (int k = n - 2; k >= 0; k--) floor[k] = Math.max(floor[k], floor[k + 1]);
+                // (terrain version 5) where the course crosses a hollow, its water stands in a pool
+                // up to POOL_M deep rather than cut the sill below it deeper than the river can
+                float[] hold = null;
+                if (WorldTerrain.riversV5()) {
+                    hold = new float[n];
+                    float sill = -Float.MAX_VALUE;
+                    for (int k = n - 1; k >= 0; k--) {
+                        if (!fix[k]) sill = Math.max(sill, groundUnder(k) - maxCut(q[k], 0f));
+                        hold[k] = Math.min(sill, groundUnder(k) + POOL_M);
+                    }
+                }
                 float prev = Float.MAX_VALUE;
                 for (int k = 0; k < n; k++) {
                     float level;
+                    float want = groundUnder(k) - incision(q[k]);
+                    if (hold != null) want = Math.max(want, hold[k]);
                     if (k == 0 && in) level = cin;
                     else if (k == n - 1 && out) level = cout;
-                    else level = Math.max(Math.min(prev, Math.min(lv[k], groundUnder(k) - incision(q[k]))), floor[k]);
+                    // (a crossing's corridor: terrain version 5 takes the crossing's level from the
+                    // finished ground, not the router's low-frequency level)
+                    // (terrain version 5: nor a small river's level elsewhere: the low-frequency ground
+                    // may lie far below the finished ground under it)
+                    else if (hold != null && (fix[k] && (in || out) || q[k] <= HILL_MAX_Q)) level = Math.max(Math.min(prev, want), floor[k]);
+                    else level = Math.max(Math.min(prev, Math.min(lv[k], want)), floor[k]);
                     lv[k] = level;
                     prev = level;
                 }
@@ -2499,6 +3383,12 @@ public final class RiverRouter {
             float crossingLevel(float lowfreq, int k) {
                 float floorM = grid.fine.minAround(ni(k), nj(k), CROSSING_FLOOR_M / RES);
                 float g = Math.min(groundUnder(k), floorM) - incision(q[k]);
+                if (WorldTerrain.riversV5() && q[k] <= HILL_MAX_Q) {
+                    // (terrain version 5) a small river crosses where the finished ground lets it,
+                    // which both cells see alike: down on the valley floor beside it, but no deeper
+                    // into the ground under it than it can cut, whatever the low-frequency level
+                    return Math.max(groundUnder(k) - maxCut(q[k], 0f), g);
+                }
                 return Math.max(lowfreq - CROSSING_DROP_MAX, Math.min(lowfreq, g));
             }
 
@@ -2509,7 +3399,7 @@ public final class RiverRouter {
              */
             void toReaches(List<Reach> out) {
                 FineGround fg = grid.fine;
-                if (mode == SEA && joins < 0 && exitC == null) reachSea();
+                if (mode == SEA && joins < 0 && exitC == null && !pondEnd) reachSea();
                 if (WorldTerrain.riverHierarchy()) {
                     toReachesV4(out);
                     return;
@@ -2560,7 +3450,7 @@ public final class RiverRouter {
                 if (end < 0) {
                     // a river ending in a lake or on a salt pan sometimes spreads into an inland
                     // delta, braided threads fanning out over its last kilometres (rare)
-                    if (mode == SINK && joins < 0 && n > 2 && q[n - 1] >= 15f
+                    if (mode == SINK && joins < 0 && !pondEnd && n > 2 && q[n - 1] >= 15f
                             && hash01(Math.round(grid.ci * CL + r[n - 1]), Math.round(grid.cj * CL + c[n - 1]), 19) < 0.35f) {
                         inlandFan = 1f;
                     }
