@@ -10,13 +10,16 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   <li>{@link #CLASSIC} (0): worlds made before: plain noise bumps on very steep slopes only, smooth
  *   ground everywhere else.</li>
  *   <li>{@link #DETAILED} (1): gentle ground gets low swells and, by landscape, glacial hummocks,
- *   limestone sinkholes and granite knolls; slopes get gullies and spurs running downhill. New worlds
- *   get it.</li>
+ *   limestone sinkholes and granite knolls; slopes get gullies and spurs running downhill. Worlds
+ *   made with version 2.3.0 before cliffs were added have it.</li>
+ *   <li>{@link #CLIFFS} (2): as detailed, and steep faces are eroded layer by layer: hard rock
+ *   stands out as ledges and overhangs over recesses cut into the soft rock (see
+ *   {@link com.github.xandergos.terraindiffusionmc.worldgen.CliffRelief}). New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1;
-    public static final int CURRENT = DETAILED;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2;
+    public static final int CURRENT = CLIFFS;
 
     private static volatile int version = CURRENT;
 
@@ -30,6 +33,11 @@ public final class WorldRelief {
     /** Whether tiles generated now get the detailed relief of version 1. */
     public static boolean detailed() {
         return version >= DETAILED;
+    }
+
+    /** Whether steep faces get ledges and overhangs (version 2). */
+    public static boolean cliffs() {
+        return version >= CLIFFS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */
