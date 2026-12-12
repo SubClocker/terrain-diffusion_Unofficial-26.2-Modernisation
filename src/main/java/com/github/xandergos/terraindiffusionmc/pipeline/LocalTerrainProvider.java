@@ -559,16 +559,6 @@ public final class LocalTerrainProvider {
         // Upsample climate (4, nH, nW) → (4, H, W)
         float[] climate = upsampleClimate(climateNativeFlat, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
 
-        // final elevation one pixel wider than the tile, for the river banks
-        float[] elevSmoothBig = cropFlat(elevUp, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, nH * scale, nW * scale);
-        float[] elevPaddedBig = cropFlat(elevUp, cropI1 - 2, cropJ1 - 2, H + 4, W + 4, nH * scale, nW * scale);
-        float[] elevOutBig = addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
-        if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
-            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, H, W, i1 - 1, j1 - 1, pixelSizeM);
-        }
-        RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
-        float[] elevOut = cropInner(elevOutBig, H, W);
-
         // Landform metrics on a wider native window, cropped to the 2-pixel window above and upsampled alike.
         int P = LandformMetrics.PAD;
         int bH = (i2n - i1n) + 2 * P, bW = (j2n - j1n) + 2 * P;
@@ -577,6 +567,16 @@ public final class LocalTerrainProvider {
         float[] landNative = cropChannels(landBig, LandformMetrics.CHANNELS, bH, bW, P - pad, P - pad, nH, nW);
         float[] terrain = upsampleChannels(landNative, LandformMetrics.CHANNELS, nH, nW, cropI1, cropJ1, H, W,
                 nH * scale, nW * scale);
+
+        // final elevation one pixel wider than the tile, for the river banks
+        float[] elevSmoothBig = cropFlat(elevUp, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, nH * scale, nW * scale);
+        float[] elevPaddedBig = cropFlat(elevUp, cropI1 - 2, cropJ1 - 2, H + 4, W + 4, nH * scale, nW * scale);
+        float[] elevOutBig = addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
+        if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
+            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM);
+        }
+        RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
+        float[] elevOut = cropInner(elevOutBig, H, W);
 
         WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);

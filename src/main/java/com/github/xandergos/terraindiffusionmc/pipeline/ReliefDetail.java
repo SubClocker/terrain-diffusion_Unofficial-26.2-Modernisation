@@ -23,6 +23,10 @@ final class ReliefDetail {
 
     private static final FastNoiseLite SWELL = noise(51_771, FastNoiseLite.NoiseType.OpenSimplex2, 2);
     private static final FastNoiseLite HUMMOCK = noise(52_913, FastNoiseLite.NoiseType.OpenSimplex2, 2);
+    /** Regional character (~2 km): how rough the gentle ground is, how closely gullies are spaced. */
+    private static final FastNoiseLite REGION = noise(53_337, FastNoiseLite.NoiseType.OpenSimplex2, 2);
+    /** Warps the swells so they are irregular, not round. */
+    private static final FastNoiseLite WARP = noise(54_601, FastNoiseLite.NoiseType.OpenSimplex2, 1);
 
     private static FastNoiseLite noise(int seed, FastNoiseLite.NoiseType type, int octaves) {
         FastNoiseLite n = new FastNoiseLite(seed);
@@ -47,9 +51,10 @@ final class ReliefDetail {
      * @param smooth  the same window before any noise (m)
      * @param padded  that window grown by one pixel each side, (H+4)x(W+4), for slopes
      * @param climate (4, H, W) climate of the inner tile, or null
+     * @param terrain (4, H, W) landform metrics of the inner tile ({@link LandformMetrics}), or null
      * @param bm      metres per block
      */
-    static void add(float[] out, float[] smooth, float[] padded, float[] climate, int H, int W,
+    static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
         for (int r = 0; r < bH; r++) {
@@ -74,14 +79,33 @@ final class ReliefDetail {
                     t = climate[ir * W + ic];
                     p = climate[2 * H * W + ir * W + ic];
                 }
+                // position on the slope: +1 ridge or crest, -1 hollow or valley floor (TPI ~180 m)
+                float pos = 0f, tpi = 0f;
+                if (terrain != null) {
+                    int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
+                    tpi = terrain[ir * W + ic];
+                    float relief = terrain[2 * H * W + ir * W + ic];
+                    pos = Math.max(-1f, Math.min(1f, tpi / Math.max(8f, 0.6f * relief)));
+                }
+                float down = 0.5f - 0.5f * pos;   // 0 at the crest, 1 at the foot
+                float fxr = (float) (mx / 2200.0), fzr = (float) (mz / 2200.0);
+                float region = REGION.GetNoise(fxr, fzr);
+                float region2 = REGION.GetNoise(fxr + 41.7f, fzr - 13.1f);
                 BiomeClassifier.Province prov = BiomeClassifier.province(mx, mz);
 
                 // 1. micro-relief on gentle ground
-                float gentle = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(0.5f, 3f, e);
+                float gentle = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(0.5f, 3f, e)
+                        // flat valley floors and floodplains stay smooth
+                        * (1f - 0.75f * smoothstep(-2f, -14f, tpi) * (1f - smoothstep(0.04f, 0.15f, slope)))
+                        // some country is nearly flat, some rolling
+                        * (0.3f + 1.05f * smoothstep(-0.55f, 0.55f, region));
                 float d = 0f;
                 if (gentle > 0f) {
                     // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
-                    float micro = 3.2f * SWELL.GetNoise((float) (mx / 110.0), (float) (mz / 110.0));
+                    float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
+                    float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
+                    float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
+                    float micro = 3.2f * SWELL.GetNoise(sx, sz);
                     float cold = smoothstep(6f, -1f, t);
                     if (cold > 0f) {
                         // hummocks and kettles: rounded mounds, sharper hollows
@@ -98,16 +122,22 @@ final class ReliefDetail {
                 }
 
                 // 2. gullies and spurs on slopes
-                float onSlope = smoothstep(0.06f, 0.25f, slope);
+                // ragged start, not blob-shaped patches at one slope
+                float onSlope = smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2));
                 if (onSlope > 0f) {
                     float ux = gx / slope, uz = gz / slope;   // uphill unit vector
                     float k = prov == BiomeClassifier.Province.SOFT_SEDIMENT ? 1.45f
                             : prov == BiomeClassifier.Province.GRANITE ? 0.7f : 1f;
                     float s = Math.min(slope, 1f);
+                    // rills near the crest, merging into wider, deeper gullies lower down: the
+                    // changing spacing makes the phasor stripes fork like a drainage net
+                    float spread = (0.7f + 0.75f * down) * (0.85f + 0.3f * region);
+                    float deepen = 0.45f + 0.8f * down;
+                    float crest = 1f - 0.6f * smoothstep(0.55f, 0.95f, pos);
                     for (int o = 0; o < GULLY_LAMBDA.length; o++) {
-                        float lam = GULLY_LAMBDA[o];
-                        float g = gully(mx, mz, ux, uz, lam, 0x6C1 + 977 * o);
-                        d += onSlope * k * GULLY_DEPTH[o] * lam * s * g;
+                        float lam = GULLY_LAMBDA[o] * (o == 0 ? spread : 0.5f + 0.5f * spread);
+                        float g = gully(mx, mz, ux, uz, GULLY_LAMBDA[o], lam, 0x6C1 + 977 * o);
+                        d += onSlope * crest * k * deepen * GULLY_DEPTH[o] * lam * s * g;
                     }
                 }
 
@@ -119,11 +149,12 @@ final class ReliefDetail {
 
     /**
      * Oriented phasor noise: stripes of wavelength {@code lam} running along the slope (crossing
-     * the contours). Returns a groove profile about -1.3..0.7, V-shaped in the groove, round on the spur.
+     * the contours), on a grid of jittered points spaced {@code base}. Returns a groove profile about -1.3..0.7, V-shaped in the groove, round on the spur.
      */
-    private static float gully(double mx, double mz, float ux, float uz, float lam, int salt) {
-        double cell = lam;                    // one jittered point per lam x lam cell
-        double sigAlong = 2.6 * lam, sigAcross = 0.9 * lam;
+    private static float gully(double mx, double mz, float ux, float uz, float base, float lam, int salt) {
+        // the point grid is fixed (base wavelength) so neighbouring blocks share points whatever lam is
+        double cell = base;
+        double sigAlong = 2.6 * base, sigAcross = 0.9 * base;
         int ci = (int) Math.floor(mx / cell), cj = (int) Math.floor(mz / cell);
         double re = 0, im = 0;
         int R = 3;
