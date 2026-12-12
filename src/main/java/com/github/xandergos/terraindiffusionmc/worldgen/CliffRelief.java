@@ -29,6 +29,16 @@ import java.util.concurrent.ConcurrentHashMap;
  * alcoves the soft ones; thin bedding (sedimentary rock) or flow layering (volcanic rock) adds
  * smaller ledges between them, and a little 3D noise keeps the faces irregular.
  *
+ * <p>Step two adds the work of water at the foot of the cliffs and big rock shelters:
+ * <ul>
+ *   <li>a <b>notch</b> along the foot: wave-cut just above the sea on sea cliffs, cut by the
+ *   current just above the water on river banks, and elsewhere a shallow sapping undercut (deepest
+ *   in sandstone and soft rock, where seeping water and wind loosen the base);</li>
+ *   <li><b>alcoves</b>: big arched, dome-roofed recesses in sandstone walls (as in the canyons of
+ *   the American Southwest), fewer in soft sediment and limestone.</li>
+ * </ul>
+ * Nothing is cut below a river's water line, so the water never stands beside a dry hollow.
+ *
  * <p>The displacement is set in metres and converted with the world scale, so it only shows where
  * blocks are small (scales 4 and up). The heightmap itself, and everything read from it (biomes,
  * rivers, the surface rules' slope), is unchanged.
@@ -41,6 +51,10 @@ public final class CliffRelief {
     private static final float AMP_M = 13f;
     /** The face moves from this slope (rise over run) up, fully from SLOPE_FULL. */
     private static final float SLOPE_MIN = 0.6f, SLOPE_FULL = 1.6f;
+    /** Deepest foot notch (wave-cut, river-cut, elsewhere) and alcove, metres. */
+    private static final float NOTCH_SEA_M = 15f, NOTCH_RIVER_M = 11f, NOTCH_DRY_M = 7f, ALCOVE_M = 24f;
+    /** Alcove cells, metres: at most one alcove per cell. */
+    private static final double ALCOVE_CELL_M = 75.0;
     /** Most rows of hardness kept per column. */
     private static final int MAX_ROWS = 640;
 
@@ -70,8 +84,15 @@ public final class CliffRelief {
         int lo, hi;
         /** Bedding period (blocks) and strength, by rock province. */
         float bedPeriod, bedAmp;
-        /** Centred, smoothed hardness by row from {@code lo}; null until needed. */
-        float[] hard;
+        /** Foot notch: centre row, half height (rows), depth (blocks); depth 0 for none. */
+        float notchY, notchHalf, notchDepth;
+        /** Lowest ground within ten blocks downhill (block y). */
+        float foot;
+        /** Rows at or below this are under river water at the foot: never cut there. */
+        int dryAbove;
+        /** Alcoves at this column: offset along the wall from the centre, unused, centre row, half width, half height, depth (blocks), 6 per alcove. */
+        float[] alcoves;
+        int alcoveCount;
     }
 
     private static final int CACHE = 1024;
@@ -87,11 +108,55 @@ public final class CliffRelief {
      */
     public static double offset(int x, int y, int z, int surface) {
         if (!WorldRelief.cliffs()) return 0.0;
+        double off = shift(x, y, z, surface);
+        // a block made solid by a ledge needs rock below it or on its uphill side, so no lone
+        // block is left hanging off the face
+        if (off > 0.0 && surface - y <= 0 && surface - y + off > 0) {
+            ColumnState c = column(x, z, surface);
+            boolean below = surface - (y - 1) > 0 || surface - (y - 1) + shift(x, y - 1, z, surface) > 0;
+            if (!below) {
+                int ux = Math.round(c.ux), uz = Math.round(c.uz);
+                int hs = heightAt(x + ux, z + uz);
+                if (hs - y <= 0) return 0.0;
+            }
+        }
+        return off;
+    }
+
+    private static double shift(int x, int y, int z, int surface) {
         ColumnState c = column(x, z, surface);
         if (c.amp <= 0f || y < c.lo || y > c.hi) return 0.0;
         float d = c.amp * Math.max(-1.3f, Math.min(1.3f,
-                hardness(c, y) + 0.3f * ROUGH.GetNoise(x / 12f, y / 6f, z / 12f)));
+                hardness(x, z, y, c) + 0.3f * ROUGH.GetNoise(x / 12f, y / 6f, z / 12f)));
+        if (c.notchDepth > 0f) {
+            float t = (y - c.notchY) / c.notchHalf;
+            if (t > -1.6f && t < 2.5f) {
+                // rounded roof, flatter floor: the notch is cut from the bottom up
+                float prof = t < 0f ? 1f - t * t / 2.56f : (float) Math.exp(-0.5 * t * t);
+                d -= c.notchDepth * prof * (0.8f + 0.25f * ROUGH.GetNoise(x / 7f + 31f, z / 7f - 17f));
+            }
+        }
+        for (int k = 0; k < c.alcoveCount; k++) {
+            int o = 6 * k;
+            float ax = c.alcoves[o] / c.alcoves[o + 3];
+            float ay = (y - c.alcoves[o + 2]) / c.alcoves[o + 4];
+            // flat floor, dome roof
+            if (ay < 0f) ay *= 1.8f;
+            float r2 = ax * ax + ay * ay;
+            if (r2 < 1f) d -= c.alcoves[o + 5] * (float) Math.sqrt(1f - r2);
+        }
+        // nothing is cut below a river's water line, nor into the top rows (the rim stays a solid
+        // cap, so no loose blocks are left on it)
+        if (d < 0f && (y <= c.dryAbove || y >= c.hi - 3)) d = 0f;
+        if (d == 0f) return 0.0;
+        // a row moved in (out) is as low (high) as the lowest (highest) ground along the way, so a
+        // cut never stops at the far wall of a narrow canyon
         float shifted = heightBilinear(x + d * c.ux, z + d * c.uz);
+        for (int k = 1; k <= 2; k++) {
+            float t = k / 3f;
+            float h = heightBilinear(x + t * d * c.ux, z + t * d * c.uz);
+            shifted = d < 0f ? Math.min(shifted, h) : Math.max(shifted, h);
+        }
         return shifted - surface;
     }
 
@@ -104,7 +169,6 @@ public final class CliffRelief {
         c.z = z;
         c.stamp = stamp;
         c.surface = surface;
-        c.hard = null;
         c.amp = 0f;
 
         float res = WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale();
@@ -122,14 +186,18 @@ public final class CliffRelief {
         // the contrast between the layers comes and goes along the cliffs (~1 km)
         float contrast = 0.6f + 0.4f * CONTRAST.GetNoise(x * res / 1100f, z * res / 1100f);
         c.amp = ampBlocks * contrast * w;
-        float reach = 1.3f * c.amp + 0.5f;
+        BiomeClassifier.Province prov = BiomeClassifier.province(x * (double) res, z * (double) res);
+        footAndAlcoves(c, prov, res, w);
+        float extra = c.notchDepth;
+        for (int k = 0; k < c.alcoveCount; k++) extra = Math.max(extra, c.alcoves[6 * k + 5]);
+        float reach = 1.3f * c.amp + extra + 0.5f;
         float a = heightBilinear(x - reach * c.ux, z - reach * c.uz);
         float b = heightBilinear(x + reach * c.ux, z + reach * c.uz);
         c.lo = (int) Math.floor(Math.min(a, Math.min(b, surface))) - 1;
         c.hi = (int) Math.ceil(Math.max(a, Math.max(b, surface))) + 1;
+        c.lo = Math.min(c.lo, (int) Math.floor(c.foot) - 2);
         if (c.hi - c.lo + 1 > MAX_ROWS) c.lo = c.hi + 1 - MAX_ROWS;
 
-        BiomeClassifier.Province prov = BiomeClassifier.province(x * (double) res, z * (double) res);
         switch (prov) {
             case SANDSTONE, LIMESTONE, SOFT_SEDIMENT, ORDINARY -> { c.bedPeriod = 16f / res; c.bedAmp = 0.55f; }
             case VOLCANIC -> { c.bedPeriod = 34f / res; c.bedAmp = 0.45f; }
@@ -137,6 +205,114 @@ public final class CliffRelief {
         }
         if (c.bedPeriod > 0f && c.bedPeriod < 2.5f) c.bedPeriod = 2.5f;
         return c;
+    }
+
+    /**
+     * The foot of the face below this column (the lowest ground within ten blocks downhill), the
+     * notch cut along it, and the alcoves whose cells are near.
+     */
+    private static void footAndAlcoves(ColumnState c, BiomeClassifier.Province prov, float res, float w) {
+        int x = c.x, z = c.z;
+        c.notchDepth = 0f;
+        c.dryAbove = Integer.MIN_VALUE;
+        c.alcoveCount = 0;
+        float foot = c.surface;
+        int fx = x, fz = z;
+        for (int k = 3; k <= 10; k += 2) {
+            int sx = Math.round(x - k * c.ux), sz = Math.round(z - k * c.uz);
+            int h = heightAt(sx, sz);
+            if (h < foot) { foot = h; fx = sx; fz = sz; }
+        }
+        c.foot = foot;
+        int water = waterAt(fx, fz);
+        int sea = HeightConverter.seaLevel();
+        float faceHeight = heightBilinear(x + 6 * c.ux, z + 6 * c.uz) - foot;
+        if (faceHeight >= 5f) {
+            if (water != Integer.MIN_VALUE) {
+                c.dryAbove = water;
+                c.notchY = water + 1.5f;
+                c.notchHalf = Math.max(1.2f, 3.5f / res);
+                c.notchDepth = w * NOTCH_RIVER_M / res;
+            } else if (foot <= sea + 2) {
+                c.notchY = sea + 1.5f;
+                c.notchHalf = Math.max(1.4f, 5f / res);
+                c.notchDepth = w * NOTCH_SEA_M / res;
+            } else {
+                float soft = prov == BiomeClassifier.Province.SANDSTONE
+                        || prov == BiomeClassifier.Province.SOFT_SEDIMENT ? 1f : 0.45f;
+                c.notchY = foot + 1.5f;
+                c.notchHalf = Math.max(1.2f, 4f / res);
+                c.notchDepth = w * soft * NOTCH_DRY_M / res;
+            }
+            if (c.notchDepth < 0.6f) c.notchDepth = 0f;
+        }
+
+        float chance = switch (prov) {
+            case SANDSTONE -> 0.55f;
+            case SOFT_SEDIMENT -> 0.25f;
+            case LIMESTONE -> 0.18f;
+            default -> 0f;
+        };
+        if (chance <= 0f || w < 0.5f || faceHeight < 5f) return;
+        double mx = x * (double) res, mz = z * (double) res;
+        int ci = (int) Math.floor(mx / ALCOVE_CELL_M), cj = (int) Math.floor(mz / ALCOVE_CELL_M);
+        for (int a = -1; a <= 1; a++) {
+            for (int b = -1; b <= 1; b++) {
+                long h = hash(ci + a, cj + b);
+                if (unit(h) >= chance) continue;
+                // the cell's point fixes where along the wall the alcove is; its height comes from
+                // this column's own face, so it sits on whatever cliff passes near the point
+                double pxm = (ci + a + 0.2 + 0.6 * unit(h >>> 13)) * ALCOVE_CELL_M;
+                double pzm = (cj + b + 0.2 + 0.6 * unit(h >>> 26)) * ALCOVE_CELL_M;
+                float px = (float) (pxm / res), pz = (float) (pzm / res);
+                float halfW = (14f + 18f * (float) unit(h >>> 45)) / res;
+                float halfH = (6f + 8f * (float) unit(h >>> 39)) / res;
+                // along the wall (perpendicular to the slope) within the half width; across it within a cell
+                float along = (x - px) * -c.uz + (z - pz) * c.ux;
+                float across = (x - px) * c.ux + (z - pz) * c.uz;
+                if (Math.abs(along) >= halfW || Math.abs(across) > ALCOVE_CELL_M / res) continue;
+                float top = heightBilinear(x + 8 * c.ux, z + 8 * c.uz);
+                if (top - foot < 3f * halfH) continue;   // face too low for it
+                float frac = 0.25f + 0.45f * (float) unit(h >>> 51);
+                float cy = foot + halfH + frac * (top - foot - 2f * halfH);
+                float depth = (0.5f + 0.5f * (float) unit(h >>> 20)) * ALCOVE_M / res;
+                if (c.alcoves == null) c.alcoves = new float[6 * 9];
+                int o = 6 * c.alcoveCount++;
+                c.alcoves[o] = along;
+                c.alcoves[o + 1] = 0f;
+                c.alcoves[o + 2] = cy;
+                c.alcoves[o + 3] = halfW;
+                c.alcoves[o + 4] = halfH;
+                c.alcoves[o + 5] = depth;
+            }
+        }
+    }
+
+    /** River or lake water surface (block y) at a column, or MIN_VALUE. */
+    private static int waterAt(int x, int z) {
+        LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+        int tile = TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(tile);
+        int bx = (x >> shift) << shift, bz = (z >> shift) << shift;
+        LocalTerrainProvider.HeightmapData d = provider.fetchHeightmap(bz, bx, bz + tile, bx + tile);
+        if (d == null || d.water == null) return Integer.MIN_VALUE;
+        short w = d.water[Math.max(0, Math.min(d.height - 1, z - bz))][Math.max(0, Math.min(d.width - 1, x - bx))];
+        return w == LocalTerrainProvider.HeightmapData.NO_WATER ? Integer.MIN_VALUE
+                : HeightConverter.convertToMinecraftHeight(w);
+    }
+
+    private static long hash(int a, int b) {
+        long h = a * 0x9E3779B97F4A7C15L ^ b * 0xC2B2AE3D27D4EB4FL ^ 0x2F0B3C5D7E91A3B5L;
+        h ^= h >>> 33;
+        h *= 0xFF51AFD7ED558CCDL;
+        h ^= h >>> 33;
+        h *= 0xC4CEB9FE1A85EC53L;
+        h ^= h >>> 33;
+        return h;
+    }
+
+    private static double unit(long h) {
+        return (h & 0x1FFF) / 8192.0;
     }
 
     private static int heightAt(int x, int z) {
@@ -159,22 +335,71 @@ public final class CliffRelief {
         return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
     }
 
-    /**
-     * Hardness at row y, about -1 (soft, cut back) .. 1 (hard, standing out): the rock's own
-     * hardness smoothed over five rows, less its mean over 25 rows (so a cliff of one rock does not
-     * move as a whole), plus the bedding.
-     */
-    private static float hardness(ColumnState c, int y) {
-        if (c.hard == null) fill(c);
-        int i = y - c.lo;
-        return i >= 0 && i < c.hard.length ? c.hard[i] : 0f;
+    /** Spacing (blocks) of the columns whose rock is read; hardness is blended between them. */
+    private static final int GRID = 4;
+
+    /** Rock hardness profile of one grid column, rows lo..lo+hard.length-1. */
+    private static final class Node {
+        int x, z;
+        long stamp = Long.MIN_VALUE;
+        int lo;
+        float[] hard;
     }
 
-    private static void fill(ColumnState c) {
-        Geology.Column geo = new Geology.Column(c.x, c.z);
-        int n = c.hi - c.lo + 1, pad = 14;
+    private static final int NODE_CACHE = 256;
+    private static final ThreadLocal<Node[]> NODES = ThreadLocal.withInitial(() -> {
+        Node[] a = new Node[NODE_CACHE];
+        for (int i = 0; i < NODE_CACHE; i++) a[i] = new Node();
+        return a;
+    });
+
+    /**
+     * Hardness at (x, y, z), about -1 (soft, cut back) .. 1 (hard, standing out), blended between
+     * the grid columns around, so neighbouring columns move together and no lone block is left
+     * sticking out or cut off (rock varies block by block: ore pockets, pinching beds).
+     */
+    private static float hardness(int x, int z, int y, ColumnState c) {
+        int gx = Math.floorDiv(x, GRID), gz = Math.floorDiv(z, GRID);
+        float tx = (x - gx * GRID) / (float) GRID, tz = (z - gz * GRID) / (float) GRID;
+        float h00 = node(gx, gz, c, y), h10 = node(gx + 1, gz, c, y);
+        float h01 = node(gx, gz + 1, c, y), h11 = node(gx + 1, gz + 1, c, y);
+        return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
+    }
+
+    private static float node(int gx, int gz, ColumnState c, int y) {
+        long stamp = LocalTerrainProvider.cacheStamp();
+        Node n = NODES.get()[((gx & 15) << 4) | (gz & 15)];
+        if (n.x != gx || n.z != gz || n.stamp != stamp || n.hard == null
+                || y < n.lo || y >= n.lo + n.hard.length) {
+            int lo = c.lo, hi = c.hi;
+            if (n.x == gx && n.z == gz && n.stamp == stamp && n.hard != null) {
+                lo = Math.min(lo, n.lo);
+                hi = Math.max(hi, n.lo + n.hard.length - 1);
+            }
+            lo = Math.min(lo, y);
+            hi = Math.max(hi, y);
+            if (hi - lo + 1 > MAX_ROWS) {   // keep the rows around y
+                lo = Math.max(lo, y - MAX_ROWS / 2);
+                hi = lo + MAX_ROWS - 1;
+            }
+            n.x = gx;
+            n.z = gz;
+            n.stamp = stamp;
+            n.lo = lo;
+            n.hard = profile(gx * GRID, gz * GRID, lo, hi, c.bedPeriod, c.bedAmp);
+        }
+        return n.hard[y - n.lo];
+    }
+
+    /**
+     * Hardness by row of the rock at (x, z): its own hardness smoothed over five rows, less its
+     * mean over 25 rows (so a cliff of one rock does not move as a whole), plus the bedding.
+     */
+    private static float[] profile(int x, int z, int lo, int hi, float bedPeriod, float bedAmp) {
+        Geology.Column geo = new Geology.Column(x, z);
+        int n = hi - lo + 1, pad = 14;
         float[] raw = new float[n + 2 * pad];
-        int y0 = c.lo - pad;
+        int y0 = lo - pad;
         for (int k = 0; k < raw.length; k++) {
             raw[k] = rockHardness(geo.blockAt(y0 + k, Geology.Column.ROLE_CLIFF));
         }
@@ -182,18 +407,17 @@ public final class CliffRelief {
         for (int k = 0; k < raw.length; k++) pre[k + 1] = pre[k] + raw[k];
         // bedding: beds of random resistance every bedPeriod rows, their planes undulating a little
         float res = WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale();
-        float shift = c.bedPeriod > 0f
-                ? 1.5f * c.bedPeriod * BED_SHIFT.GetNoise(c.x * res / 600f, c.z * res / 600f) : 0f;
+        float shift = bedPeriod > 0f ? 1.5f * bedPeriod * BED_SHIFT.GetNoise(x * res / 600f, z * res / 600f) : 0f;
         float[] hard = new float[n];
         for (int i = 0; i < n; i++) {
             int k = i + pad;
             float near = (raw[k - 2] + 2f * raw[k - 1] + 3f * raw[k] + 2f * raw[k + 1] + raw[k + 2]) / 9f;
             float mean = (pre[k + 13] - pre[k - 12]) / 25f;
             float h = 1.4f * (near - mean);
-            if (c.bedAmp > 0f) h += c.bedAmp * bedding((c.lo + i + shift) / c.bedPeriod);
+            if (bedAmp > 0f) h += bedAmp * bedding((lo + i + shift) / bedPeriod);
             hard[i] = Math.max(-1f, Math.min(1f, h));
         }
-        c.hard = hard;
+        return hard;
     }
 
     /** Resistance of the bed at position t (in bed periods): a random value per bed, its edges eased over a fifth of a bed. */
@@ -232,7 +456,7 @@ public final class CliffRelief {
         if (b == Blocks.PACKED_MUD || b == Blocks.CLAY || b == Blocks.MUD) return -1f;
         String path = BuiltInRegistries.BLOCK.getKey(b).getPath();
         if (path.contains("terracotta")) return -0.8f;
-        if (path.contains("_ore")) return 0.3f;
+        if (path.contains("_ore")) return 0.5f;   // ore pockets: about as hard as their host
         return 0f;
     }
 
