@@ -21,7 +21,7 @@ final class ReliefDetail {
     private ReliefDetail() {
     }
 
-    private static final FastNoiseLite SWELL = noise(51_771, FastNoiseLite.NoiseType.OpenSimplex2, 3);
+    private static final FastNoiseLite SWELL = noise(51_771, FastNoiseLite.NoiseType.OpenSimplex2, 2);
     private static final FastNoiseLite HUMMOCK = noise(52_913, FastNoiseLite.NoiseType.OpenSimplex2, 2);
 
     private static FastNoiseLite noise(int seed, FastNoiseLite.NoiseType type, int octaves) {
@@ -77,12 +77,11 @@ final class ReliefDetail {
                 BiomeClassifier.Province prov = BiomeClassifier.province(mx, mz);
 
                 // 1. micro-relief on gentle ground
-                float gentle = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(1.5f, 8f, e);
+                float gentle = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(0.5f, 3f, e);
                 float d = 0f;
                 if (gentle > 0f) {
-                    float fx = (float) (mx / 90.0), fz = (float) (mz / 90.0);
-                    float micro = 2.6f * SWELL.GetNoise(fx, fz)
-                            + 0.9f * SWELL.GetNoise(fx * 3.1f + 17.3f, fz * 3.1f - 5.9f);
+                    // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
+                    float micro = 3.2f * SWELL.GetNoise((float) (mx / 110.0), (float) (mz / 110.0));
                     float cold = smoothstep(6f, -1f, t);
                     if (cold > 0f) {
                         // hummocks and kettles: rounded mounds, sharper hollows
