@@ -73,11 +73,12 @@ final class ReliefDetail {
                 float slope = (float) Math.sqrt(gx * gx + gz * gz);
 
                 double mx = (x0 + c) * (double) bm, mz = (z0 + r) * (double) bm;
-                float t = 10f, p = 600f;
+                float t = 10f, p = 600f, pcv = 50f;
                 if (climate != null) {
                     int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
                     t = climate[ir * W + ic];
                     p = climate[2 * H * W + ir * W + ic];
+                    pcv = climate[3 * H * W + ir * W + ic];
                 }
                 // position on the slope: +1 ridge or crest, -1 hollow or valley floor (TPI ~180 m)
                 float pos = 0f, tpi = 0f;
@@ -92,13 +93,17 @@ final class ReliefDetail {
                 float region = REGION.GetNoise(fxr, fzr);
                 float region2 = REGION.GetNoise(fxr + 41.7f, fzr - 13.1f);
                 BiomeClassifier.Province prov = BiomeClassifier.province(mx, mz);
+                // effective rainfall: the same rain does more in a cool climate than a hot one
+                float pEff = p * Math.max(0.45f, Math.min(1.5f, 1f - 0.035f * (t - 10f)));
 
                 // 1. micro-relief on gentle ground
                 float gentle = (1f - smoothstep(0.45f, 1.1f, slope)) * smoothstep(0.5f, 3f, e)
                         // flat valley floors and floodplains stay smooth
                         * (1f - 0.75f * smoothstep(-2f, -14f, tpi) * (1f - smoothstep(0.04f, 0.15f, slope)))
                         // some country is nearly flat, some rolling
-                        * (0.3f + 1.05f * smoothstep(-0.55f, 0.55f, region));
+                        * (0.3f + 1.05f * smoothstep(-0.55f, 0.55f, region))
+                        // desert lowlands are planed into smooth gravel plains and pediments
+                        * (1f - 0.4f * smoothstep(250f, 100f, pEff));
                 float d = 0f;
                 if (gentle > 0f) {
                     // broad swells (~110 m and ~50 m): a block or so of rise and fall, no fine pimpling
@@ -126,17 +131,37 @@ final class ReliefDetail {
                 float onSlope = smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2));
                 if (onSlope > 0f) {
                     float ux = gx / slope, uz = gz / slope;   // uphill unit vector
-                    float k = prov == BiomeClassifier.Province.SOFT_SEDIMENT ? 1.45f
-                            : prov == BiomeClassifier.Province.GRANITE ? 0.7f : 1f;
+                    // ground: soft sediment and volcanic ash gully most, sandstone sharply; on limestone
+                    // the water sinks underground (in wet karst most of all); granite resists
+                    float k, sharpen = 0f;
+                    switch (prov) {
+                        case SOFT_SEDIMENT -> k = 1.45f;
+                        case VOLCANIC -> k = 1.25f;
+                        case SANDSTONE -> { k = 1.15f; sharpen = 0.12f; }
+                        case LIMESTONE -> k = 1f - 0.4f * smoothstep(400f, 900f, p);
+                        case GRANITE -> k = 0.7f;
+                        default -> k = 1f;
+                    }
+                    // climate: gullying peaks in semi-arid country (~250-600 mm, sparse plants, rare
+                    // heavy storms) and falls off in deserts and under humid forest; seasonal rain
+                    // cuts deeper; frozen ground creeps smooth
+                    float lnp = (float) Math.log(Math.max(20f, pEff) / 380f) / 0.75f;
+                    k *= 0.6f + 0.7f * (float) Math.exp(-lnp * lnp);
+                    k *= 0.85f + 0.35f * smoothstep(30f, 110f, pcv);
+                    k *= 1f - 0.35f * smoothstep(2f, -6f, t);
+                    // V-shaped and close in dry country, broad and rounded under wet forest
+                    float q = Math.max(0.35f, 0.45f + 0.65f * smoothstep(500f, 1600f, pEff) - sharpen);
+                    float climSpread = 0.75f + 0.55f * smoothstep(600f, 1800f, pEff)
+                            + 0.25f * smoothstep(250f, 80f, pEff);
                     float s = Math.min(slope, 1f);
                     // rills near the crest, merging into wider, deeper gullies lower down: the
                     // changing spacing makes the phasor stripes fork like a drainage net
-                    float spread = (0.7f + 0.75f * down) * (0.85f + 0.3f * region);
+                    float spread = (0.7f + 0.75f * down) * (0.85f + 0.3f * region) * climSpread;
                     float deepen = 0.45f + 0.8f * down;
                     float crest = 1f - 0.6f * smoothstep(0.55f, 0.95f, pos);
                     for (int o = 0; o < GULLY_LAMBDA.length; o++) {
                         float lam = GULLY_LAMBDA[o] * (o == 0 ? spread : 0.5f + 0.5f * spread);
-                        float g = gully(mx, mz, ux, uz, GULLY_LAMBDA[o], lam, 0x6C1 + 977 * o);
+                        float g = gully(mx, mz, ux, uz, GULLY_LAMBDA[o], lam, q, 0x6C1 + 977 * o);
                         d += onSlope * crest * k * deepen * GULLY_DEPTH[o] * lam * s * g;
                     }
                 }
@@ -149,9 +174,10 @@ final class ReliefDetail {
 
     /**
      * Oriented phasor noise: stripes of wavelength {@code lam} running along the slope (crossing
-     * the contours), on a grid of jittered points spaced {@code base}. Returns a groove profile about -1.3..0.7, V-shaped in the groove, round on the spur.
+     * the contours), on a grid of jittered points spaced {@code base}. Returns a groove profile about
+     * -1.3..0.7, its sharpness set by {@code q} (see below).
      */
-    private static float gully(double mx, double mz, float ux, float uz, float base, float lam, int salt) {
+    private static float gully(double mx, double mz, float ux, float uz, float base, float lam, float q, int salt) {
         // the point grid is fixed (base wavelength) so neighbouring blocks share points whatever lam is
         double cell = base;
         double sigAlong = 2.6 * base, sigAcross = 0.9 * base;
@@ -165,7 +191,11 @@ final class ReliefDetail {
                 double px = (kx + unit(h)) * cell, pz = (kz + unit(h >>> 21)) * cell;
                 double dx = mx - px, dz = mz - pz;
                 double along = dx * ux + dz * uz, across = -dx * uz + dz * ux;
-                double w = Math.exp(-0.5 * (along * along / (sigAlong * sigAlong)
+                // every point within 3 cells lies in this 7x7 search, so tapering each point's weight
+                // to zero at 3 cells keeps the sum continuous (a cut-off Gaussian left seams)
+                double tap = 1.0 - (dx * dx + dz * dz) / (9.0 * cell * cell);
+                if (tap <= 0) continue;
+                double w = tap * tap * Math.exp(-0.5 * (along * along / (sigAlong * sigAlong)
                         + across * across / (sigAcross * sigAcross)));
                 if (w < 1e-4) continue;
                 double ph = 2 * Math.PI * across / lam + 2 * Math.PI * unit(h >>> 42);
@@ -176,9 +206,11 @@ final class ReliefDetail {
         double mag = Math.sqrt(re * re + im * im);
         if (mag < 1e-6) return 0f;
         double v = 0.5 + 0.5 * re / mag;      // 1 on the spur crest, 0 in the groove
+        // profile v^q: q 0.5 is a sharp V groove between rounded spurs, q 1 a smooth wave; the
+        // mean of v^q (about 0.774 - 0.274 q over this range) is taken off so no ground is raised overall
         // fade where the phasors cancel (rare) instead of snapping the phase
         double conf = Math.min(1.0, mag / 0.25);
-        return (float) (conf * (2.0 * Math.sqrt(v) - 1.27));
+        return (float) (conf * 2.0 * (Math.pow(v, q) - (0.774 - 0.274 * q)));
     }
 
     /**
