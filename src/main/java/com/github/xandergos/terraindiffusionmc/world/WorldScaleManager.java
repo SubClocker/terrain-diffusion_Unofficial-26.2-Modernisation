@@ -62,6 +62,7 @@ public final class WorldScaleManager {
             WorldTerrain.set(saved.getTerrainVersion());
             WorldDecor.set(saved.getDecorVersion());
             WorldStrata.set(saved.getStrataVersion());
+            WorldRelief.set(saved.getReliefVersion());
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
@@ -71,6 +72,7 @@ public final class WorldScaleManager {
             WorldTerrain.set(WorldTerrain.CURRENT);
             WorldDecor.set(WorldDecor.CURRENT);
             WorldStrata.set(WorldStrata.CURRENT);
+            WorldRelief.set(WorldRelief.CURRENT);
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
@@ -81,6 +83,7 @@ public final class WorldScaleManager {
             WorldDecor.set(WorldDecor.CURRENT);
             // its chunks already show the classic rock layers: keep them seamless
             WorldStrata.set(WorldStrata.CLASSIC);
+            WorldRelief.set(WorldRelief.CLASSIC);
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
@@ -164,6 +167,7 @@ public final class WorldScaleManager {
             worldScaleSettingsState.setTerrainVersion(WorldTerrain.CURRENT);
             worldScaleSettingsState.setDecorVersion(WorldDecor.CURRENT);
             worldScaleSettingsState.setStrataVersion(WorldStrata.CLASSIC);
+            worldScaleSettingsState.setReliefVersion(WorldRelief.CLASSIC);
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -180,6 +184,7 @@ public final class WorldScaleManager {
             worldScaleSettingsState.setTerrainVersion(WorldTerrain.CURRENT);
             worldScaleSettingsState.setDecorVersion(WorldDecor.CURRENT);
             worldScaleSettingsState.setStrataVersion(WorldStrata.CURRENT);
+            worldScaleSettingsState.setReliefVersion(WorldRelief.CURRENT);
             ContinentSize pendingContinents = ContinentSize.consumePending();
             if (pendingContinents != null) worldScaleSettingsState.setContinentSize(pendingContinents);
             Integer pendingStartMonth = WorldCalendar.consumePending();
@@ -215,6 +220,7 @@ public final class WorldScaleManager {
         boolean terrainChanged = WorldTerrain.set(worldScaleSettingsState.getTerrainVersion());
         WorldDecor.set(worldScaleSettingsState.getDecorVersion());
         WorldStrata.set(worldScaleSettingsState.getStrataVersion());
+        boolean reliefChanged = WorldRelief.set(worldScaleSettingsState.getReliefVersion());
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
@@ -224,13 +230,13 @@ public final class WorldScaleManager {
                             + "lookups made before the overworld loaded (strongholds, spawn) used the wrong land",
                     ContinentSize.current().id, preparedContinents.id);
         }
-        if (biomesChanged || riversChanged || terrainChanged) {
+        if (biomesChanged || riversChanged || terrainChanged || reliefChanged) {
             com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.clearCache();
         }
         LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}, decor version {} (ground decorations {}), "
-                        + "strata version {}, continents {}, calendar offset {} days (today {}), farming {}",
+                        + "strata version {}, relief version {}, continents {}, calendar offset {} days (today {}), farming {}",
                 WorldRivers.enabled() ? "on" : "off", WorldTerrain.version(), WorldDecor.version(),
-                WorldDecor.groundDecorations() ? "on" : "off", WorldStrata.version(), ContinentSize.current().id,
+                WorldDecor.groundDecorations() ? "on" : "off", WorldStrata.version(), WorldRelief.version(), ContinentSize.current().id,
                 worldScaleSettingsState.getCalendarOffsetDays(),
                 com.github.xandergos.terraindiffusionmc.weather.Season.format(
                         com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(serverWorld.getOverworldClockTime())),

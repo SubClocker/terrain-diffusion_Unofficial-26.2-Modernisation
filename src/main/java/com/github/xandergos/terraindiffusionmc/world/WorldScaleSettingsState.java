@@ -42,7 +42,9 @@ public final class WorldScaleSettingsState extends SavedData {
                     .forGetter(WorldScaleSettingsState::getCalendarOffsetDays),
             // and gentle farming (the option did not exist; gentle never makes a crop impossible)
             Codec.STRING.optionalFieldOf("farming", WorldFarming.GENTLE.id)
-                    .forGetter(WorldScaleSettingsState::getFarmingId)
+                    .forGetter(WorldScaleSettingsState::getFarmingId),
+            // and their smooth ground (the detailed relief did not exist)
+            Codec.INT.optionalFieldOf("relief_version", WorldRelief.CLASSIC).forGetter(WorldScaleSettingsState::getReliefVersion)
     ).apply(instance, WorldScaleSettingsState::new));
 
     private int scale;
@@ -60,10 +62,11 @@ public final class WorldScaleSettingsState extends SavedData {
     /** The saved farming mode id as read (an unknown one is written back unchanged). */
     private String farmingId;
     private WorldFarming farming;
+    private int reliefVersion;
 
     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
                                     boolean rivers, int terrainVersion, int decorVersion, int strataVersion,
-                                    String continentSize, long calendarOffsetDays, String farming) {
+                                    String continentSize, long calendarOffsetDays, String farming, int reliefVersion) {
         this.scale = WorldScaleManager.clampScale(configuredScale);
         this.explicitScale = hasExplicitScale;
         this.disabledBiomes = new ArrayList<>(disabledBiomes);
@@ -76,6 +79,18 @@ public final class WorldScaleSettingsState extends SavedData {
         this.calendarOffsetDays = calendarOffsetDays;
         this.farmingId = farming;
         this.farming = WorldFarming.byId(farming);
+        this.reliefVersion = reliefVersion;
+    }
+
+    /** Which small-scale relief this world generates (see {@link WorldRelief}). */
+    public int getReliefVersion() {
+        return reliefVersion;
+    }
+
+    /** Stores this world's relief version and marks the state dirty. */
+    public void setReliefVersion(int version) {
+        this.reliefVersion = version;
+        setDirty();
     }
 
     /**
@@ -84,7 +99,7 @@ public final class WorldScaleSettingsState extends SavedData {
     public static WorldScaleSettingsState createDefault() {
         return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
                 WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L,
-                WorldFarming.GENTLE.id);
+                WorldFarming.GENTLE.id, WorldRelief.CLASSIC);
     }
 
     /**
