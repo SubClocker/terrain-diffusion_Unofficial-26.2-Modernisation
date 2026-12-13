@@ -157,6 +157,10 @@ public final class RiverRouter {
     static final float HILL_MIN_M = 4f;
     /** Terrain version 5: the shortest piece (m) of a course split at a ridge that is kept. */
     static final float PIECE_MIN_M = 300f;
+    /** Relief version 6: {@link #PIECE_MIN_M} (shorter scraps of a split course are left out). */
+    static final float PIECE_MIN_M_VALLEYS = 800f;
+    /** Relief version 6: the height (m) of the faint undulation that leads water across flats. */
+    static final float FLAT_WANDER_M = 0.8f;
     /**
      * Terrain version 5: how far (m) beyond {@link #maxCut} a sill on the finished ground must rise
      * before a course is split at it ({@link Tree#split}); a lower bump of the 30 m ground is cut
@@ -174,6 +178,10 @@ public final class RiverRouter {
      */
     static boolean fineCourses() {
         return WorldTerrain.riversV5() || com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys();
+    }
+
+    static float pieceMinM() {
+        return !WorldTerrain.riversV5() && com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() ? PIECE_MIN_M_VALLEYS : PIECE_MIN_M;
     }
 
     static float splitMinM() {
@@ -1977,10 +1985,24 @@ public final class RiverRouter {
                 float hw = halfWidthM(qmax);
                 float need = ((hw + bankM(hw) + 30f) / SAMPLE_M) * LC;   // pixels
                 boolean[] edges = wet.clone();
+                // relief version 6: the strip kept clear along each edge swings in and out (by up
+                // to about 400 m, over a kilometre or two), so a course held against it, its valley
+                // lying just over the edge, winds instead of running ruler-straight beside the edge
+                float[][] extra = new float[4][cells];
+                if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys()) {
+                    int gr0 = grid.ci * cells, gc0 = grid.cj * cells;
+                    for (int t = 0; t < cells; t++) {
+                        extra[0][t] = edgeSwing(gc0 + t, gr0, 0);
+                        extra[1][t] = edgeSwing(gc0 + t, gr0 + cells, 0);
+                        extra[2][t] = edgeSwing(gr0 + t, gc0, 1);
+                        extra[3][t] = edgeSwing(gr0 + t, gc0 + cells, 1);
+                    }
+                }
                 for (int row = 0; row < cells; row++) {
                     for (int col = 0; col < cells; col++) {
                         float y = row + 0.5f, x = col + 0.5f;
-                        if (y < need || x < need || cells - y < need || cells - x < need) edges[row * cells + col] = true;
+                        if (y < need + extra[0][col] || x < need + extra[2][row] || cells - y < need + extra[1][col]
+                                || cells - x < need + extra[3][row]) edges[row * cells + col] = true;
                     }
                 }
                 boolean[] closed = edges.clone(), narrow = edges.clone(), open = wet.clone();
@@ -2299,7 +2321,7 @@ public final class RiverRouter {
                     o.interiorEnd = Math.max(o.interiorStart, full.interiorEnd - sg[0]);
                     o.exitC = full.exitC;
                     o.joins = full.joins;
-                    if (o.exitC != null || toRiver || nseg == 1 || o.lengthFrom(o.interiorStart) >= PIECE_MIN_M) out.add(o);
+                    if (o.exitC != null || toRiver || nseg == 1 || o.lengthFrom(o.interiorStart) >= pieceMinM()) out.add(o);
                     continue;
                 }
                 // on down to the bottom of the hollow before the sill
@@ -2310,7 +2332,7 @@ public final class RiverRouter {
                 }
                 o.interiorEnd = o.n - 1;
                 o.pondEnd = true;
-                if (o.entryC != null || o.lengthFrom(o.interiorStart) >= PIECE_MIN_M) out.add(o);
+                if (o.entryC != null || o.lengthFrom(o.interiorStart) >= pieceMinM()) out.add(o);
             }
             // the last piece is the course that goes on (when the one reaching the seed was left
             // out, a piece ending in a pond takes its place)
@@ -2486,6 +2508,17 @@ public final class RiverRouter {
          * seed. Returns those pixels, from src to the seed, or null where there is no way; fill
          * takes the height of that pass at each pixel reached on the way.
          */
+        /**
+         * Relief version 6: how far (pixels) the strip a re-laid course keeps clear of a cell's
+         * edge reaches in beyond what its banks need, at world pixel along on the edge at world
+         * pixel line across (horizontal edges when axis is 0): 0 to about 13 pixels, swinging over
+         * a kilometre or two.
+         */
+        float edgeSwing(int along, int line, int axis) {
+            float n = meander.GetNoise(along / 45f, line / 45f + 97.3f * axis + 503.1f);
+            return 13f * Math.max(0f, Math.min(1f, 0.45f + 0.9f * n));
+        }
+
         int[] downhillPath(float[] z, boolean[] closed, int[] seedOf, int src, float[] fill) {
             int cells = HydroNetwork.CELL, nn = cells * cells;
             int[] from = new int[nn];
@@ -2500,6 +2533,11 @@ public final class RiverRouter {
                 fill[v] = z[v];
                 hn = heapPush(heap, hn, floodKey(z[v], v));
             }
+            // relief version 6: across flats and filled hollows the water is led by a faint
+            // undulation of the ground (under a metre) rather than breadth first, which drew it
+            // in ruler-straight lines across them
+            boolean wander = com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys();
+            int gr0 = grid.ci * cells, gc0 = grid.cj * cells;
             while (ph < pt || hn > 0) {
                 int v;
                 if (ph < pt) {
@@ -2514,6 +2552,14 @@ public final class RiverRouter {
                     if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) continue;
                     int u = nr * cells + nc;
                     if (from[u] != -2 || closed[u] && u != src) continue;
+                    if (wander) {
+                        from[u] = v;
+                        if (u == src) break;
+                        fill[u] = Math.max(z[u], fill[v]);
+                        float bump = FLAT_WANDER_M * meander.GetNoise((gr0 + nr) / 9f, (gc0 + nc) / 9f + 311.7f);
+                        hn = heapPush(heap, hn, floodKey(fill[u] + bump, u));
+                        continue;
+                    }
                     from[u] = v;
                     if (u == src) {
                         int len = 0;
@@ -2530,6 +2576,14 @@ public final class RiverRouter {
                         fill[u] = z[u];
                         hn = heapPush(heap, hn, floodKey(z[u], u));
                     }
+                }
+                if (wander && from[src] != -2) {
+                    int len = 0;
+                    for (int w = src; w >= 0; w = from[w]) len++;
+                    int[] path = new int[len];
+                    int k = 0;
+                    for (int w = src; w >= 0; w = from[w]) path[k++] = w;
+                    return path;
                 }
             }
             return null;
