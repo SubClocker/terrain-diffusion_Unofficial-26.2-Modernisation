@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -262,7 +263,10 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         if (win.wTop[k] != Integer.MIN_VALUE) {
             int wl = win.wTop[k], depth = wl - ground, f = win.flow[k];
             float speed = (f & 0xff) / 255f;
-            if (depth < 1 || !(fast(depth, speed) || speed >= 0.45f) || hash(seed, x, z, 1) >= 0.006f) return false;
+            // (relief version 4) steep mountain streams are strewn with boulders the water cannot move
+            float rate = 0.006f;
+            if (WorldRelief.channels() && speed >= 0.75f) rate += 0.03f * Math.min(1f, (speed - 0.75f) / 0.2f);
+            if (depth < 1 || !(fast(depth, speed) || speed >= 0.45f) || hash(seed, x, z, 1) >= rate) return false;
             Climate cl = climateAt(ch, win, x, z, pos);
             boolean any = boulder(ch, win, pos, x, z, wl, cl, true);
             any |= pocket(ch, win, pos, x, z, f, cl);

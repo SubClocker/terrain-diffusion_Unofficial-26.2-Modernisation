@@ -363,7 +363,11 @@ public final class RiverRouter {
         }
     };
     /** The terrain version the cached rivers were made for. */
-    private int madeFor = WorldTerrain.version();
+    private int madeFor = madeFor();
+
+    private static int madeFor() {
+        return WorldTerrain.version() * 64 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version();
+    }
 
     public RiverRouter(HydroNetwork hydro, Lowfreq lowfreq, long seed) {
         this(hydro, lowfreq, null, seed);
@@ -387,12 +391,12 @@ public final class RiverRouter {
     public CellRivers cell(int ci, int cj) {
         long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
         synchronized (cache) {
-            if (madeFor != WorldTerrain.version()) {   // another world, whose rivers are made differently
+            if (madeFor != madeFor()) {   // another world, whose rivers are made differently
                 cache.clear();
                 synchronized (exitMemo) {
                     exitMemo.clear();
                 }
-                madeFor = WorldTerrain.version();
+                madeFor = madeFor();
             }
             CellRivers r = cache.get(key);
             if (r != null) return r;
@@ -3944,6 +3948,13 @@ public final class RiverRouter {
                     while (k1 < m - 1 && along[k1] - along[k] < 250f) k1++;
                     float slope = along[k1] > along[k0] ? Math.max(0f, olRun[k0] - olRun[k1]) / (along[k1] - along[k0]) : 0f;
                     float critical = 0.0125f * (float) Math.pow(Math.max(q[k], 1f), -0.44);
+                    // the banks (relief version 4): loose sand and gravel let a river spread wide and
+                    // shallow and braid at gentler slopes; cohesive, vegetated banks hold it narrow and deep
+                    float form = 1f;
+                    if (v4 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.channels()) {
+                        form = 1f + (channelForm(ni(k), nj(k)) - 1f) * detail[k];   // as sized at a crossing's corridor
+                        critical /= (float) Math.pow(form, 0.8);
+                    }
                     float zone = smoothstep(Math.max(0f, Math.min(1f,
                             (valueNoise(Math.round((grid.ci * CL + r[k]) / 4f), Math.round((grid.cj * CL + c[k]) / 4f)) + 0.1f) / 0.5f)));
                     float bd = smoothstep(Math.max(0f, Math.min(1f, (slope / critical - 1.5f) / 2.5f)))
@@ -3965,6 +3976,15 @@ public final class RiverRouter {
                     braid[k] = bd;
                     h *= 1f + 1.5f * bd;
                     d *= 1f - 0.5f * bd;
+                    if (form != 1f) {
+                        // the same water in a wider bed runs shallower (a little slower, so not quite
+                        // the same cross-section); steep mountain streams run shallow and quick
+                        h *= form;
+                        d /= (float) Math.pow(form, 0.8);
+                        float steep = smoothstep(Math.max(0f, Math.min(1f, (slope - 0.008f) / 0.04f)));
+                        h *= 1f - 0.15f * steep;
+                        d *= 1f - 0.3f * steep;
+                    }
                     if (lobe >= 0 && k >= lobe) {
                         float t = (k - lobe + 1f) / Math.max(1f, m - lobe);
                         h *= 1f - 0.4f * t;
@@ -4093,6 +4113,48 @@ public final class RiverRouter {
     }
 
     /** Smooth value noise in [-1, 1] over global sample coordinates, about four samples across. */
+    /**
+     * How much wider (and, for the same water, shallower) than usual a river runs at native pixel
+     * (i, j), from its banks: about 0.6 (cohesive clay and silt held by roots: narrow and deep) to
+     * 2.2 (sand, gravel or bare dry or frozen ground: wide and shallow, braiding readily). From the
+     * rock it drains (averaged over a kilometre so contacts do not jump), the cell's climate
+     * (bilinear between cells, so a river crossing a cell edge keeps its width): aridity and frost
+     * leave the banks bare, a wet mild climate grows them over, and a slow regional variation.
+     */
+    private float channelForm(float i, float j) {
+        float s = 0f;
+        for (int a = 0; a < 5; a++) {
+            float di = a == 1 ? -20f : a == 2 ? 20f : 0f, dj = a == 3 ? -20f : a == 4 ? 20f : 0f;
+            var prov = com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.province((j + dj) * RES, (i + di) * RES);
+            s += switch (prov) {
+                case SANDSTONE -> 0.3f;        // sand
+                case GRANITE -> 0.15f;         // grus and coarse gravel
+                case VOLCANIC -> 0.1f;         // ash and cinder
+                case LIMESTONE -> -0.15f;      // little load, firm banks
+                case SOFT_SEDIMENT -> -0.25f;  // clay and silt
+                default -> 0f;
+            } / 5f;
+        }
+        float u = i / HydroNetwork.CELL - 0.5f, v = j / HydroNetwork.CELL - 0.5f;
+        int i0 = (int) Math.floor(u), j0 = (int) Math.floor(v);
+        float fu = u - i0, fv = v - j0, t = 0f, p = 0f;
+        for (int a = 0; a < 2; a++) {
+            for (int b = 0; b < 2; b++) {
+                HydroNetwork.Cell c = hydro.cell(i0 + a, j0 + b);
+                float w = (a == 0 ? 1f - fu : fu) * (b == 0 ? 1f - fv : fv);
+                t += w * c.temperature();
+                p += w * c.precipitation();
+            }
+        }
+        float phi = HydroNetwork.pet(t) / Math.max(p, 1f);
+        s += 0.35f * smoothstep(Math.max(0f, Math.min(1f, (phi - 1f) / 2f)));          // dry: sparse riparian cover
+        s += 0.35f * smoothstep(Math.max(0f, Math.min(1f, (2f - t) / 6f)));            // frost and glacial outwash
+        s -= 0.3f * smoothstep(Math.max(0f, Math.min(1f, (p - 700f) / 900f)))
+                * smoothstep(Math.max(0f, Math.min(1f, (t - 2f) / 6f)));               // wet and mild: rooted banks
+        s += 0.18f * meander.GetNoise(i / 400f + 311.7f, j / 400f - 97.3f);           // reach to reach (12 km)
+        return (float) Math.exp(Math.max(-0.5f, Math.min(0.8f, s)));
+    }
+
     private float valueNoise(int i, int j) {
         float x = i / 4f, y = j / 4f;
         int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y);

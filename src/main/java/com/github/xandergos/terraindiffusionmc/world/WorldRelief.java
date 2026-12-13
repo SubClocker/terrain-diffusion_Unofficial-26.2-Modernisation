@@ -16,12 +16,15 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   stands out as ledges and overhangs over recesses cut into the soft rock (see
  *   {@link com.github.xandergos.terraindiffusionmc.worldgen.CliffRelief}).</li>
  *   <li>{@link #LANDFORMS} (3): as cliffs, with sea stacks, hoodoos and arches (see
- *   {@link com.github.xandergos.terraindiffusionmc.worldgen.Landforms}). New worlds get it.</li>
+ *   {@link com.github.xandergos.terraindiffusionmc.worldgen.Landforms}).</li>
+ *   <li>{@link #CHANNELS} (4): as landforms, and river channels take their shape from their banks:
+ *   wide and shallow in sand, gravel and bare dry or cold ground, narrow and deep between cohesive,
+ *   vegetated banks, with boulders in steep streams. New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3;
-    public static final int CURRENT = LANDFORMS;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4;
+    public static final int CURRENT = CHANNELS;
 
     private static volatile int version = CURRENT;
 
@@ -45,6 +48,11 @@ public final class WorldRelief {
     /** Whether sea stacks, hoodoos and arches are placed (version 3). */
     public static boolean landforms() {
         return version >= LANDFORMS;
+    }
+
+    /** Whether river channels take their width, depth and boulders from their banks (version 4). */
+    public static boolean channels() {
+        return version >= CHANNELS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */

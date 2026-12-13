@@ -586,9 +586,12 @@ final class RiverCarver {
             depth += 0.35f * bm * BED.GetNoise(bx, bz);
         }
         float braid = near.braid[p];
-        if (braid > 0.02f && Math.abs(u) < 0.85f) {
+        // (relief version 4) a bar near a bank is joined to it, as a lateral bar: no sliver of
+        // water left between them
+        boolean attach = v4 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.channels();
+        if (braid > 0.02f && (Math.abs(u) < 0.85f || attach)) {
             if (v4) {
-                float bar = braidBar(near, p, u, hw, bm, braid);
+                float bar = braidBar(near, p, u, hw, bm, braid, attach);
                 if (bar > 0f) return -0.1f * bm - bar * 1.6f * bm;
                 depth *= 1f + 0.25f * braid;
             } else {
@@ -613,17 +616,27 @@ final class RiverCarver {
      * a half width of four blocks to hold any. None stands on the main thread, which winds from
      * bank to bank down the reach, so the river always has an open way through its bars.
      */
-    private static float braidBar(Near near, int p, float u, float hw, float bm, float braid) {
-        float room = RiverRouter.smoothstepPublic(clamp01((hw / bm - 4f) / 4f));
+    private static float braidBar(Near near, int p, float u, float hw, float bm, float braid, boolean attach) {
+        // (relief version 4) bars need a wider channel, so a narrow one is not speckled with them
+        float room = RiverRouter.smoothstepPublic(clamp01((hw / bm - (attach ? 5f : 4f)) / 4f));
         if (room <= 0f) return 0f;
+        float nl = near.nl[p];
+        if (attach && Math.abs(u) > 0.7f) {
+            // between 0.7 of the half width and the bank: as at 0.7, so a bar reaching that far
+            // runs on into the bank and none ends a block short of it
+            float k = 0.7f / Math.abs(u);
+            u *= k;
+            nl *= k;
+        }
         // the frame in half widths (see Near.an): thread every 7, bars every 3.5, long down the river
         float an = near.an[p], salt = near.salt[p];
         float thread = 0.45f * BARS.GetNoise(an / 7f + 0.37f * salt, 101.3f + 0.013f * salt);
         float keep = RiverRouter.smoothstepPublic(clamp01((Math.abs(u - thread) - 0.14f) / 0.12f));
-        float nb = 0.5f + 0.5f * BARS.GetNoise(an / 3.5f + salt, near.nl[p] / Math.max(0.9f * hw, 6f * bm));
+        float nb = 0.5f + 0.5f * BARS.GetNoise(an / 3.5f + salt, nl / Math.max(0.9f * hw, 6f * bm));
         float thr = 0.72f - 0.2f * braid;
         float e = (nb - thr) / (1f - thr) * keep * room;
-        return e > 0.04f ? e : 0f;
+        // (relief version 4) only the fuller part of a bar stands out: no thin slivers at its edges
+        return e > (attach ? 0.12f : 0.04f) ? e : 0f;
     }
 
     private static float clamp01(float x) {
