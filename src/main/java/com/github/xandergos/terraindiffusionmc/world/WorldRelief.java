@@ -24,12 +24,17 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   water to their beds in proportion to their width (washes die out, big rivers cross deserts),
  *   semi-arid and drier depressions close when their inflow cannot match the evaporation from a
  *   lake filling them, and a river ending in a closed basin ends in a still lake filling the
- *   hollow to the size its inflow can keep. New worlds get it.</li>
+ *   hollow to the size its inflow can keep.</li>
+ *   <li>{@link #VALLEYS} (6): as basins, and rivers follow the valleys of the finished ground
+ *   instead of being trenched through the spurs and ridges the coarse router could not see: a
+ *   river's water level follows the 30 m ground (a stream cuts only as deep as its discharge lets
+ *   it), and a stream that would cut deeper is laid anew down the way water takes on that ground
+ *   (as worlds made with the experimental rivers v5 do). New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5;
-    public static final int CURRENT = BASINS;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5, VALLEYS = 6;
+    public static final int CURRENT = VALLEYS;
 
     private static volatile int version = CURRENT;
 
@@ -63,6 +68,11 @@ public final class WorldRelief {
     /** Whether drainage basins keep the water balance of version 5. */
     public static boolean basins() {
         return version >= BASINS;
+    }
+
+    /** Whether rivers follow the valleys of the finished ground (version 6). */
+    public static boolean valleys() {
+        return version >= VALLEYS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */

@@ -163,6 +163,22 @@ public final class RiverRouter {
      * through in a short notch, as water wears it down.
      */
     static final float SPLIT_MIN_M = 20f;
+    /** Relief version 6: {@link #SPLIT_MIN_M} (a higher sill is cut in a notch rather than ending the river in a pond). */
+    static final float SPLIT_MIN_M_VALLEYS = 35f;
+    /** Relief version 6: the widest (m) a deeply cut river's banks reach out, so its sides slope back. */
+    static final float VALLEY_BANK_MAX_M = 700f;
+
+    /**
+     * Whether courses follow the finished ground (terrain version 5, or relief version 6): levels
+     * from the 30 m ground, courses laid anew round hills they would trench.
+     */
+    static boolean fineCourses() {
+        return WorldTerrain.riversV5() || com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys();
+    }
+
+    static float splitMinM() {
+        return !WorldTerrain.riversV5() && com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() ? SPLIT_MIN_M_VALLEYS : SPLIT_MIN_M;
+    }
     /**
      * Terrain version 5: the deepest (m) a course's water may stand above the ground under it in a
      * hollow it crosses (a pool), rather than cut the sill beyond deeper than it can.
@@ -1859,7 +1875,7 @@ public final class RiverRouter {
                 for (int i = 0; i < polys.size(); i++) polys.get(i).unhug(i);
                 for (Poly p : polys) p.smooth(1);
             }
-            if (WorldTerrain.riversV5()) {
+            if (fineCourses()) {
                 aroundHills(polys, lakes, out);
                 for (Poly p : polys) if (p.pondEnd) p.trimForPond();
                 if (tarnWhy[0] + tarnWhy[1] + tarnWhy[2] + tarnWhy[3] > 0) {
@@ -1885,7 +1901,7 @@ public final class RiverRouter {
             }
             for (Poly p : polys) p.owners = polys;
             for (Poly p : polys) p.toReaches(out);
-            if (WorldTerrain.riversV5()) {
+            if (fineCourses()) {
                 for (Poly p : polys) {
                     if (!p.pondEnd || p.endedInWater) continue;
                     Reach pd = pond(p);
@@ -2230,7 +2246,7 @@ public final class RiverRouter {
                 if (gk < low) {
                     low = gk;
                     lowAt = k;
-                } else if (gk - low > maxCut(full.q[k], 0f) - incision(full.q[k]) + SPLIT_MIN_M) {
+                } else if (gk - low > maxCut(full.q[k], 0f) - incision(full.q[k]) + splitMinM()) {
                     // past the sill's top, where the ground has fallen well below it
                     float top = gk, drop = Math.max(enough, 8f);
                     int u = k, topAt = k;
@@ -3388,6 +3404,17 @@ public final class RiverRouter {
                     float ends = Math.min(1f, Math.min(s[k] - s[a], s[b] - s[k]) / taper);
                     float wave = 0.6f + 0.55f * meander.GetNoise(s[k] / 9f + 17.3f * phase, 41.7f + salt);
                     float push = 2.5f * w[k] * Math.max(0.15f, Math.min(1f, wave)) * ends * ends * (3f - 2f * ends);
+                    if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() && grid.fine != null) {
+                        // version 6: never onto higher ground (into the valley side): the push is
+                        // halved until the ground there is no more than 3 m above the course's
+                        float rad = Math.max(0.5f, 0.8f * halfWidthM(q[k]) / RES);
+                        float g0 = grid.fine.minAround((grid.ci * CL + r[k]) * LC, (grid.cj * CL + c[k]) * LC, rad);
+                        for (int t = 0; t < 4 && push > 0.05f; t++) {
+                            float g = grid.fine.minAround((grid.ci * CL + r[k] + ir[k] * push) * LC, (grid.cj * CL + c[k] + ic[k] * push) * LC, rad);
+                            if (g <= g0 + 3f) break;
+                            push = t < 3 ? push * 0.5f : 0f;
+                        }
+                    }
                     r[k] += ir[k] * push;
                     c[k] += ic[k] * push;
                 }
@@ -3478,7 +3505,7 @@ public final class RiverRouter {
                 // (terrain version 5) where the course crosses a hollow, its water stands in a pool
                 // up to POOL_M deep rather than cut the sill below it deeper than the river can
                 float[] hold = null;
-                if (WorldTerrain.riversV5()) {
+                if (fineCourses()) {
                     hold = new float[n];
                     float sill = -Float.MAX_VALUE;
                     for (int k = n - 1; k >= 0; k--) {
@@ -3512,7 +3539,7 @@ public final class RiverRouter {
             float crossingLevel(float lowfreq, int k) {
                 float floorM = grid.fine.minAround(ni(k), nj(k), CROSSING_FLOOR_M / RES);
                 float g = Math.min(groundUnder(k), floorM) - incision(q[k]);
-                if (WorldTerrain.riversV5() && q[k] <= HILL_MAX_Q) {
+                if (fineCourses() && q[k] <= HILL_MAX_Q) {
                     // (terrain version 5) a small river crosses where the finished ground lets it,
                     // which both cells see alike: down on the valley floor beside it, but no deeper
                     // into the ground under it than it can cut, whatever the low-frequency level
@@ -4119,6 +4146,25 @@ public final class RiverRouter {
                     bk[k] = bankM(h);
                     float edge = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k])) * SAMPLE_M;
                     lim[k] = fix[k] ? (band(q[k]) - 0.5f) * SAMPLE_M - 20f : Math.max(0f, edge - 10f);
+                }
+                if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() && grid.fine != null) {
+                    // relief version 6: where a river still runs well below the ground beside it (a
+                    // water gap, a gorge through a spur), its banks reach out as far as the cut is
+                    // deep, so its sides slope back as a valley's do rather than stand as the walls
+                    // of a slot; held over a few vertices each way so the valley's width changes gently
+                    float[] want = new float[m];
+                    for (int k = 0; k < m; k++) {
+                        float cut = groundUnder(k) - ol[k];
+                        want[k] = cut > 15f ? Math.min(VALLEY_BANK_MAX_M, (cut - 10f) / 0.7f) : 0f;
+                    }
+                    for (int k = 0; k < m; k++) {
+                        float w = 0f;
+                        for (int d = -3; d <= 3; d++) {
+                            int kk = k + d;
+                            if (kk >= 0 && kk < m) w = Math.max(w, want[kk] * (1f - 0.12f * Math.abs(d)));
+                        }
+                        bk[k] = Math.max(bk[k], w);
+                    }
                 }
                 return new Reach(oi, oj, ol, hw, dp, bk, lim, mouth, along, curv, braid, detail);
             }
