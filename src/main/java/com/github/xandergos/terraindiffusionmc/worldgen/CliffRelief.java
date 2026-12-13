@@ -123,6 +123,16 @@ public final class CliffRelief {
         return off;
     }
 
+    /**
+     * Rows of the column at (x, z) that cliff relief can change, {lo, hi}, or null when it leaves
+     * the column alone (gentle ground, small scales, older worlds).
+     */
+    public static int[] band(int x, int z) {
+        if (!WorldRelief.cliffs()) return null;
+        ColumnState c = column(x, z, heightAt(x, z));
+        return c.amp > 0f ? new int[]{c.lo, c.hi} : null;
+    }
+
     private static double shift(int x, int y, int z, int surface) {
         ColumnState c = column(x, z, surface);
         if (c.amp <= 0f || y < c.lo || y > c.hi) return 0.0;
@@ -289,7 +299,7 @@ public final class CliffRelief {
     }
 
     /** River or lake water surface (block y) at a column, or MIN_VALUE. */
-    private static int waterAt(int x, int z) {
+    static int waterAt(int x, int z) {
         LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
         int tile = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(tile);
@@ -315,7 +325,7 @@ public final class CliffRelief {
         return (h & 0x1FFF) / 8192.0;
     }
 
-    private static int heightAt(int x, int z) {
+    static int heightAt(int x, int z) {
         LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
         int tile = TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(tile);
@@ -327,7 +337,7 @@ public final class CliffRelief {
         return HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
     }
 
-    private static float heightBilinear(float fx, float fz) {
+    static float heightBilinear(float fx, float fz) {
         int x0 = (int) Math.floor(fx), z0 = (int) Math.floor(fz);
         float tx = fx - x0, tz = fz - z0;
         float h00 = heightAt(x0, z0), h10 = heightAt(x0 + 1, z0);

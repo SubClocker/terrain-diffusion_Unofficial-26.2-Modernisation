@@ -8,6 +8,7 @@ import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
 /**
@@ -42,5 +43,15 @@ public class NoiseBasedChunkGeneratorMixin {
         if (RiverWater.isTerrainDiffusion(settings)) {
             cir.setReturnValue(RiverWater.wrap(cir.getReturnValue(), settings.defaultFluid()));
         }
+    }
+
+    /** Before the surface rules: take loose blocks off eroded cliff faces (see {@link com.github.xandergos.terraindiffusionmc.worldgen.LooseBlocks}). */
+    @Inject(method = "buildSurface(Lnet/minecraft/server/level/WorldGenRegion;Lnet/minecraft/world/level/StructureManager;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/chunk/ChunkAccess;)V",
+            at = @At("HEAD"))
+    private void terrainDiffusion$looseBlocks(net.minecraft.server.level.WorldGenRegion region,
+                                              net.minecraft.world.level.StructureManager structures,
+                                              net.minecraft.world.level.levelgen.RandomState random,
+                                              net.minecraft.world.level.chunk.ChunkAccess chunk, CallbackInfo ci) {
+        com.github.xandergos.terraindiffusionmc.worldgen.LooseBlocks.clean(chunk);
     }
 }

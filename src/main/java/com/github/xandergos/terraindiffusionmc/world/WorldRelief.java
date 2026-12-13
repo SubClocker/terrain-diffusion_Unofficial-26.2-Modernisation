@@ -14,12 +14,14 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   made with version 2.3.0 before cliffs were added have it.</li>
  *   <li>{@link #CLIFFS} (2): as detailed, and steep faces are eroded layer by layer: hard rock
  *   stands out as ledges and overhangs over recesses cut into the soft rock (see
- *   {@link com.github.xandergos.terraindiffusionmc.worldgen.CliffRelief}). New worlds get it.</li>
+ *   {@link com.github.xandergos.terraindiffusionmc.worldgen.CliffRelief}).</li>
+ *   <li>{@link #LANDFORMS} (3): as cliffs, with sea stacks, hoodoos and arches (see
+ *   {@link com.github.xandergos.terraindiffusionmc.worldgen.Landforms}). New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2;
-    public static final int CURRENT = CLIFFS;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3;
+    public static final int CURRENT = LANDFORMS;
 
     private static volatile int version = CURRENT;
 
@@ -38,6 +40,11 @@ public final class WorldRelief {
     /** Whether steep faces get ledges and overhangs (version 2). */
     public static boolean cliffs() {
         return version >= CLIFFS;
+    }
+
+    /** Whether sea stacks, hoodoos and arches are placed (version 3). */
+    public static boolean landforms() {
+        return version >= LANDFORMS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */
