@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.hydro;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
 
 import java.util.LinkedHashMap;
@@ -85,9 +86,17 @@ public final class HydroNetwork {
      */
     public static final float RIVER_MIN_Q_V4 = 2.5f;
 
+    /**
+     * The same with the drainage basins of relief version 5: rivers begin at a catchment of about
+     * forty km² in a wet climate, a stream two blocks wide at scale 8, so the uplands between the
+     * rivers are drained by streams too and the network is several times denser.
+     */
+    public static final float RIVER_MIN_Q_BASINS = 1.0f;
+
     /** Smallest discharge drawn as a river in the current world. */
     public static float riverMinQ() {
-        return WorldTerrain.riverHierarchy() ? RIVER_MIN_Q_V4 : RIVER_MIN_Q;
+        if (!WorldTerrain.riverHierarchy()) return RIVER_MIN_Q;
+        return WorldRelief.basins() ? RIVER_MIN_Q_BASINS : RIVER_MIN_Q_V4;
     }
 
     /**
@@ -160,7 +169,7 @@ public final class HydroNetwork {
     /** {@link #MAX_RIVER_KM} in steps from cell to cell. */
     private final int maxSteps;
     /** The terrain version the regions held were solved for. */
-    private int solvedFor = WorldTerrain.version();
+    private int solvedFor = generation();
     private final Map<Long, Region> regions = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, Region> e) {
@@ -174,7 +183,7 @@ public final class HydroNetwork {
      */
     private final Object flowLock = new Object();
     /** The terrain version the blocks held were made for. */
-    private int blocksFor = WorldTerrain.version();
+    private int blocksFor = generation();
     /** The world-wide flow field, by the region owning each block. */
     private final Map<Long, Block> blocks = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -252,8 +261,8 @@ public final class HydroNetwork {
         Flow f = flow(ci, cj);
         float q = f.q();
         int flags = (owner.flags[k] & ~(RIVER | TRUNK | ENDORHEIC)) | (f.state() & (TRUNK | ENDORHEIC));
-        boolean trunk = (flags & TRUNK) != 0 && q >= 0.3f * RIVER_MIN_Q_V4;
-        if ((q >= RIVER_MIN_Q_V4 || trunk) && (flags & SEA) == 0) flags |= RIVER;
+        boolean trunk = (flags & TRUNK) != 0 && q >= 0.3f * riverMinQ();
+        if ((q >= riverMinQ() || trunk) && (flags & SEA) == 0) flags |= RIVER;
         return new Cell(ci, cj, f.dir(), q, lvl, owner.p5[k], owner.elev[k], owner.temp[k], owner.precip[k], flags);
     }
 
@@ -287,9 +296,9 @@ public final class HydroNetwork {
     private Region region(int a, int b) {
         long key = ((long) a << 32) ^ (b & 0xffffffffL);
         synchronized (this) {
-            if (solvedFor != WorldTerrain.version()) {   // another world: its rivers are made differently
+            if (solvedFor != generation()) {   // another world: its rivers are made differently
                 regions.clear();
-                solvedFor = WorldTerrain.version();
+                solvedFor = generation();
             }
             Region r = regions.get(key);
             if (r != null) return r;
@@ -354,18 +363,22 @@ public final class HydroNetwork {
      */
     private Flow flow(int ci, int cj) {
         synchronized (flowLock) {
-            if (blocksFor != WorldTerrain.version() || loops.size() > MAX_LOOP_CELLS) {
+            if (blocksFor != generation() || loops.size() > MAX_LOOP_CELLS) {
                 // another world, whose rivers are made differently (or very many loops seen: the
                 // loops are dropped together with all the discharge that depends on them)
                 blocks.clear();
                 loops.clear();
-                blocksFor = WorldTerrain.version();
+                blocksFor = generation();
             }
             long origin = key(ci, cj);
             Block home = block(ci, cj);
             int hm = home.at(ci, cj);
             if (home.longest[hm] < 0) gather(ci, cj, home, hm);
-            return new Flow(home.q[hm], home.state[hm], isLoopOutlet(origin) ? -1 : home.dir[hm]);
+            boolean loopOutlet = isLoopOutlet(origin);
+            int state = home.state[hm];
+            // (relief version 5) the water of a loop gathers at its outlet with nowhere to go: a closed basin
+            if (loopOutlet && WorldRelief.basins() && (home.kind[hm] & SEA) == 0) state |= ENDORHEIC;
+            return new Flow(home.q[hm], state, loopOutlet ? -1 : home.dir[hm]);
         }
     }
 
@@ -451,16 +464,16 @@ public final class HydroNetwork {
                     float before = in[s] + b.runoff[m], qq = before;
                     boolean closed = false;
                     if ((kind & LAKE) != 0) {
-                        qq = Math.max((kind & HYPERARID) != 0 ? 0f : 0.3f * before, qq - b.lakeLoss[m]);
+                        qq = Math.max(b.floor[m] * before, qq - b.lakeLoss[m]);
                         closed = before > 0.05f && qq <= 0f;
                     }
-                    qq *= b.keep[m];
+                    qq = afterLosses(qq, b.phi[m], b.keep[m]);
                     // a closed basin is endorheic all the way to its floor when nothing leaves it
                     if ((kind & (LAKE | HYPERARID)) == (LAKE | HYPERARID) && qq <= 0.05f) closed = true;
                     q = qq;
                     if (closed) state |= ENDORHEIC;
                     // once a river, a river all the way down
-                    if (trunkIn[s] || (!closed && q >= RIVER_MIN_Q_V4)) state |= TRUNK;
+                    if (trunkIn[s] || (!closed && q >= riverMinQ())) state |= TRUNK;
                 }
                 top--;
                 if (whole[s] || top == 0) {
@@ -505,8 +518,12 @@ public final class HydroNetwork {
         final float[] runoff = new float[R * R];
         /** Open-water evaporation (m^3/s) of a lake cell. */
         final float[] lakeLoss = new float[R * R];
-        /** Share of the discharge left after transmission losses. */
+        /** Share of the discharge left after transmission losses (before relief version 5). */
         final float[] keep = new float[R * R];
+        /** Aridity (relief version 5 seepage). */
+        final float[] phi = new float[R * R];
+        /** Share of a lake cell's inflow that always leaves it. */
+        final float[] floor = new float[R * R];
         /** Discharge (m^3/s) worked out so far. */
         final float[] q = new float[R * R];
         /**
@@ -526,14 +543,16 @@ public final class HydroNetwork {
                     int k = r.index(ci0 + x, cj0 + y), m = x * R + y;
                     float t = r.temp[k], p = r.precip[k], pet = pet(t), phi = pet / Math.max(p, 1f);
                     dir[m] = r.dir[k];
-                    kind[m] = (byte) ((r.flags[k] & (SEA | LAKE)) | (phi > ARID_BASIN_PHI ? HYPERARID : 0));
+                    kind[m] = (byte) ((r.flags[k] & (SEA | LAKE)) | (phi > closingPhi() ? HYPERARID : 0));
+                    this.phi[m] = phi;
+                    floor[m] = lakeFloorShare(phi);
                     level[m] = r.level[k];
                     // the same water and losses as Region.solve applies
                     runoff[m] = (float) (runoff(t, p) / 1000.0 * cellArea / YEAR_S);
                     if ((r.flags[k] & LAKE) != 0) {
                         float frac = Math.min(1f, 0.25f + (r.level[k] - r.p5[k]) / 200f);
                         float loss = (float) (Math.max(0f, pet * 1.25f - p) / 1000.0 * cellArea * frac / YEAR_S);
-                        lakeLoss[m] = loss * (phi > ARID_BASIN_PHI ? 1f : 0.25f);
+                        lakeLoss[m] = loss * lakeLossShare(phi);
                     }
                     keep[m] = phi > 2f ? (float) Math.max(0.93, Math.exp(-0.02 * (phi - 2f))) : 1f;
                 }
@@ -547,6 +566,69 @@ public final class HydroNetwork {
         int at(int ci, int cj) {
             return (ci - ci0) * R + (cj - cj0);
         }
+    }
+
+    // ------------------------------------------------------------------
+    // Water balance (relief version 5)
+    // ------------------------------------------------------------------
+
+    /** The terrain version and whether basins keep their water balance: what the caches were solved for. */
+    private static int generation() {
+        return WorldTerrain.version() * 2 + (WorldRelief.basins() ? 1 : 0);
+    }
+
+    /** How far a basin of aridity phi is from humid: 0 below 1.2 (rain makes up a lake's evaporation), 1 above 2.2. */
+    static float drySide(float phi) {
+        float x = Math.max(0f, Math.min(1f, (phi - 1.2f) / 1.0f));
+        return x * x * (3f - 2f * x);
+    }
+
+    /**
+     * Share of open-water evaporation a lake cell loses (since terrain version 3): all of it in
+     * dry country; a quarter where wetter, as most basins there fill and spill. With the water
+     * balance of relief version 5 the full loss sets in from semi-arid country on (aridity about
+     * 1.2 to 2.2), where real basins close (the Great Basin, the Caspian, Lake Chad), not only in
+     * deserts.
+     */
+    static float lakeLossShare(float phi) {
+        if (WorldRelief.basins()) return 0.25f + 0.75f * drySide(phi);
+        return phi > ARID_BASIN_PHI ? 1f : 0.25f;
+    }
+
+    /** Share of what flows into a lake cell that always leaves it, whatever the evaporation (none where it can dry up). */
+    static float lakeFloorShare(float phi) {
+        if (WorldRelief.basins()) return 0.3f * (1f - drySide(phi));
+        return phi > ARID_BASIN_PHI ? 0f : 0.3f;
+    }
+
+    /** Aridity above which a lake cell with nothing leaving it closes its basin to the floor. */
+    static float closingPhi() {
+        return WorldRelief.basins() ? 1.5f : ARID_BASIN_PHI;
+    }
+
+    /**
+     * Relief version 5: seepage into a river's bed (m/s over its wetted width), in dry country only
+     * (aridity 1 to 3: none to full): about 5 cm a day under a large river, as the Nile loses
+     * across the Sahara, and several times that under small ones ({@link #afterLosses}), as
+     * ephemeral channels lose (Lane 1983). The loss grows with the river's width: a wash of a few
+     * cubic metres a second dies within a hundred kilometres of desert, a river of a thousand
+     * keeps most of its water across a thousand kilometres.
+     */
+    static float seepRate(float phi) {
+        float x = Math.max(0f, Math.min(1f, (phi - 1f) / 2f));
+        return 5.8e-7f * x * x * (3f - 2f * x);
+    }
+
+    /** Discharge left after a cell's transmission losses (relief version 5 seepage, else the share kept). */
+    private float afterLosses(float qq, float phi, float keep) {
+        if (WorldRelief.basins()) {
+            float rate = seepRate(phi);
+            // small channels on loose sand lose far more for their bed than big rivers on silt
+            // (washes: tenths of a metre a day; the Nile: a few centimetres)
+            rate *= 1f + 6f * (float) Math.exp(-qq / 20f);
+            return rate > 0f ? Math.max(0f, qq - width(qq) * (float) Math.sqrt(cellArea) * rate) : qq;
+        }
+        return qq * keep;
     }
 
     // ------------------------------------------------------------------
@@ -769,9 +851,9 @@ public final class HydroNetwork {
                     float loss = (float) (Math.max(0f, pet * 1.25f - precip[c]) / 1000.0 * cellArea * frac / YEAR_S);
                     float phi = pet / Math.max(precip[c], 1f);
                     if (natural) {
-                        // most basins fill and spill: only hyperarid ones dry up
-                        loss *= phi > ARID_BASIN_PHI ? 1f : 0.25f;
-                        qq = Math.max(phi > ARID_BASIN_PHI ? 0f : 0.3f * before, qq - loss);
+                        // most basins fill and spill: only dry ones dry up
+                        loss *= lakeLossShare(phi);
+                        qq = Math.max(lakeFloorShare(phi) * before, qq - loss);
                     } else {
                         qq = Math.max(0f, qq - loss);
                     }
@@ -779,9 +861,9 @@ public final class HydroNetwork {
                 }
                 float phi = pet / Math.max(precip[c], 1f);
                 if (natural) {
-                    // transmission losses: only in truly dry country, and little in each cell, so a
+                    // transmission losses: only in dry country, and little in each cell, so a large
                     // river crossing a desert still reaches the sea, as the Nile and the Colorado do
-                    if (phi > 2f) qq *= (float) Math.max(0.93, Math.exp(-0.02 * (phi - 2f)));
+                    qq = afterLosses(qq, phi, phi > 2f ? (float) Math.max(0.93, Math.exp(-0.02 * (phi - 2f))) : 1f);
                 } else if (phi > 1.5f) {
                     // transmission losses of rivers crossing dry country
                     qq *= (float) Math.max(0.55, Math.exp(-0.08 * (phi - 1.5)));
@@ -797,7 +879,7 @@ public final class HydroNetwork {
                 for (int k = 0; k < tail; k++) {
                     int c = topo[k];
                     if ((flags[c] & (SEA | ENDORHEIC)) != 0) continue;
-                    if (q[c] >= RIVER_MIN_Q_V4) flags[c] |= TRUNK;
+                    if (q[c] >= riverMinQ()) flags[c] |= TRUNK;
                     if ((flags[c] & TRUNK) != 0 && dir[c] >= 0) {
                         int r = c / WIN + DI[dir[c]], col = c % WIN + DJ[dir[c]];
                         flags[r * WIN + col] |= TRUNK;
@@ -809,7 +891,7 @@ public final class HydroNetwork {
                 if ((flags[c] & ENDORHEIC) != 0) continue;
                 if ((flags[c] & LAKE) != 0 && q[c] <= 0.05f) {
                     float phi = pet(temp[c]) / Math.max(precip[c], 1f);
-                    if (phi > (WorldTerrain.naturalRivers() ? ARID_BASIN_PHI : 1.2f)) flags[c] |= ENDORHEIC;
+                    if (phi > (WorldTerrain.naturalRivers() ? closingPhi() : 1.2f)) flags[c] |= ENDORHEIC;
                 }
             }
         }

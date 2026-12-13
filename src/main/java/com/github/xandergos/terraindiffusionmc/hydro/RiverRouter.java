@@ -1830,6 +1830,15 @@ public final class RiverRouter {
             int t = targets.get(0);
             float ti = (grid.ci * CL + t / CL + 0.5f) * LC, tj = (grid.cj * CL + t % CL + 0.5f) * LC;
             if (polys.get(0).endedInWater || grid.water().at(ti, tj, WATER_MIN_PIXELS) != 0) return;
+            if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.basins() && grid.fine != null) {
+                Lake lk = balanceLake(t, qOut, lakes);
+                if (lk != null) {
+                    lakes.add(lk);
+                    grid.water = null;
+                    grid.openBody = null;
+                    return;
+                }
+            }
             Reach lake = lake(t, qOut);
             if (lake != null) out.add(lake);
         }
@@ -1846,6 +1855,10 @@ public final class RiverRouter {
             for (Poly p : polys) p.smooth(2);
             for (Poly p : polys) p.place();
             for (Poly p : polys) p.smooth(2);
+            if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.basins()) {
+                for (int i = 0; i < polys.size(); i++) polys.get(i).unhug(i);
+                for (Poly p : polys) p.smooth(1);
+            }
             if (WorldTerrain.riversV5()) {
                 aroundHills(polys, lakes, out);
                 for (Poly p : polys) if (p.pondEnd) p.trimForPond();
@@ -2102,13 +2115,20 @@ public final class RiverRouter {
          * {@link #TARN_MAX_PX}, or stand above dry ground lower than its level beside it.
          */
         Lake tarn(int pit, float level, float[] z, boolean[] closed) {
+            return tarn(pit, level, z, closed, TARN_MAX_PX);
+        }
+
+        /** Pixels the last lake {@link #tarn} made covers. */
+        int tarnPx;
+
+        Lake tarn(int pit, float level, float[] z, boolean[] closed, int maxPx) {
             int cells = HydroNetwork.CELL, nn = cells * cells;
             if (z[pit] >= level - LAKE_MIN_DEPTH) {
                 tarnWhy[0]++;
                 return null;
             }
             boolean[] in = new boolean[nn];
-            int[] queue = new int[TARN_MAX_PX + 8];
+            int[] queue = new int[maxPx + 8];
             int head = 0, tail = 0;
             in[pit] = true;
             queue[tail++] = pit;
@@ -2124,7 +2144,7 @@ public final class RiverRouter {
                     if (nr < 0 || nc < 0 || nr >= cells || nc >= cells) return null;
                     int u = nr * cells + nc;
                     if (in[u] || z[u] >= level) continue;
-                    if (tail >= TARN_MAX_PX) {
+                    if (tail >= maxPx) {
                         tarnWhy[2]++;
                         return null;
                     }
@@ -2132,6 +2152,7 @@ public final class RiverRouter {
                     queue[tail++] = u;
                 }
             }
+            tarnPx = tail;
             boolean[] mask = new boolean[CL * CL];
             for (int t = 0; t < tail; t++) mask[(queue[t] / cells / LC) * CL + (queue[t] % cells) / LC] = true;
             Lake lk = new Lake(grid.ci, grid.cj, level, mask);
@@ -2541,7 +2562,10 @@ public final class RiverRouter {
         /** A closed basin in dry country: the river dies away on a salt pan instead of ending in a lake. */
         boolean playa() {
             HydroNetwork.Cell c = hydro.cell(grid.ci, grid.cj);
-            return c.is(HydroNetwork.ENDORHEIC) && HydroNetwork.pet(c.temperature()) / Math.max(1f, c.precipitation()) > 2f;
+            boolean dry = HydroNetwork.pet(c.temperature()) / Math.max(1f, c.precipitation()) > 2f;
+            // (relief version 5) a river dying away in dry country, its water lost to its bed and the
+            // air, ends on a dry flat too, not in a lake
+            return dry && (c.is(HydroNetwork.ENDORHEIC) || com.github.xandergos.terraindiffusionmc.world.WorldRelief.basins());
         }
 
         /**
@@ -2614,6 +2638,65 @@ public final class RiverRouter {
         /** Lowest finished ground within {@code radius} native pixels of sample (r, c)'s centre. */
         private float fineAtSample(int r, int c, float radius) {
             return grid.fine.minAround((grid.ci * CL + r + 0.5f) * LC, (grid.cj * CL + c + 0.5f) * LC, radius);
+        }
+
+        /** Largest terminal lake (pixels of 30 m) a closed basin holds in one cell: about 18 km^2. */
+        static final int TERMINAL_MAX_PX = 20000;
+
+        /**
+         * Relief version 5: the still lake a river ends in, in a closed basin, filling the hollow of
+         * the finished ground around sample node from its lowest point up to the level at which
+         * the lake's evaporation takes all that flows in: area = inflow / (lake evaporation - rain)
+         * (the steady state of a terminal lake, as Great Salt Lake or Lake Chad stand), or up to
+         * where it would spill out of the hollow, reach the cell's edge or another lake. Null where
+         * no hollow holds water at least {@link #LAKE_MIN_DEPTH} deep.
+         */
+        Lake balanceLake(int node, float q, List<Lake> lakes) {
+            int cells = HydroNetwork.CELL;
+            float[] z = new float[cells * cells];
+            FineGround fg = grid.fine;
+            int pad = FineGround.PAD;
+            for (int row = 0; row < cells; row++) System.arraycopy(fg.g, (row + pad) * fg.n + pad, z, row * cells, cells);
+            boolean[] closed = new boolean[cells * cells];
+            for (int v = 0; v < closed.length; v++) closed[v] = z[v] < 0f;
+            for (Lake lk : lakes) markLake(closed, lk, z);
+            int margin = 12;   // pixels kept dry by the cell's edge, for the lake's banks
+            for (int row = 0; row < cells; row++) {
+                for (int col = 0; col < cells; col++) {
+                    if (row < margin || col < margin || row >= cells - margin || col >= cells - margin) closed[row * cells + col] = true;
+                }
+            }
+            // the lowest pixel around the river's end
+            int r0 = (node / CL) * LC, c0 = (node % CL) * LC, pit = -1;
+            for (int row = Math.max(0, r0 - LC); row < Math.min(cells, r0 + 2 * LC); row++) {
+                for (int col = Math.max(0, c0 - LC); col < Math.min(cells, c0 + 2 * LC); col++) {
+                    int v = row * cells + col;
+                    if (!closed[v] && (pit < 0 || z[v] < z[pit])) pit = v;
+                }
+            }
+            if (pit < 0) return null;
+            HydroNetwork.Cell c = hydro.cell(grid.ci, grid.cj);
+            float evap = 1.25f * HydroNetwork.pet(c.temperature()) - c.precipitation();   // mm/yr
+            int want = TERMINAL_MAX_PX;
+            if (evap > 0f) {
+                double area = Math.max(q, 0f) / (evap / 1000.0 / HydroNetwork.YEAR_S);   // m^2
+                want = (int) Math.max(1, Math.min(TERMINAL_MAX_PX, area / (RES * RES)));
+            }
+            // the highest level whose lake stays within the area the inflow keeps (and the hollow)
+            float lo = z[pit] + LAKE_MIN_DEPTH + 0.05f, hi = z[pit] + 400f;
+            Lake best = tarn(pit, lo, z, closed, want);
+            if (best == null) return null;
+            for (int it = 0; it < 14 && hi - lo > 0.25f; it++) {
+                float mid = 0.5f * (lo + hi);
+                Lake lk = tarn(pit, mid, z, closed, want);
+                if (lk != null) {
+                    best = lk;
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            return best;
         }
 
         /** A small round lake where a river ends in a closed basin. */
@@ -3266,6 +3349,48 @@ public final class RiverRouter {
                 float reach = (hw + bankM(hw)) / SAMPLE_M;
                 float edge = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k]));
                 return Math.max(0f, edge - reach - 30f / SAMPLE_M);
+            }
+
+            /**
+             * Relief version 5: a course held against the limit of the cell's interior (its valley
+             * lies just over the cell's edge, where this cell may not carve) would run ruler-straight
+             * along it. Within a sample and a half of that limit it is pushed in from the nearest edge
+             * by up to about 500 m, by an amount swinging irregularly along the course (over a few
+             * kilometres), tapered over its ends and smoothed, so it winds along the valley side.
+             */
+            void unhug(int salt) {
+                int a = interiorStart, b = interiorEnd;
+                if (b - a < 4) return;
+                float[] s = new float[n], w = new float[n], ir = new float[n], ic = new float[n];
+                for (int k = 1; k < n; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]);
+                boolean any = false;
+                for (int k = a + 1; k < b; k++) {
+                    float top = r[k], bottom = CL - r[k], left = c[k], right = CL - c[k];
+                    float m = Math.min(Math.min(top, bottom), Math.min(left, right));
+                    // within a sample and a half of the interior's limit (sample centres lie at index + 0.5)
+                    w[k] = Math.max(0f, Math.min(1f, 1f - (m - (grid.lo + 0.5f)) / 1.5f));
+                    any |= w[k] > 0f;
+                    if (m == top) ir[k] = 1f;
+                    else if (m == bottom) ir[k] = -1f;
+                    else if (m == left) ic[k] = 1f;
+                    else ic[k] = -1f;
+                }
+                if (!any) return;
+                for (int it = 0; it < 4; it++) {
+                    float[] w2 = w.clone();
+                    for (int k = a + 1; k < b; k++) w2[k] = Math.max(w[k], 0.5f * (w[k - 1] + w[k + 1]));
+                    w = w2;
+                }
+                float phase = hash01(grid.ci * 131 + salt, grid.cj * 137 - salt, 29) * 6.2832f;
+                float taper = 1.5f;
+                for (int k = a + 1; k < b; k++) {
+                    if (fix[k] || w[k] <= 0f) continue;
+                    float ends = Math.min(1f, Math.min(s[k] - s[a], s[b] - s[k]) / taper);
+                    float wave = 0.6f + 0.55f * meander.GetNoise(s[k] / 9f + 17.3f * phase, 41.7f + salt);
+                    float push = 2.5f * w[k] * Math.max(0.15f, Math.min(1f, wave)) * ends * ends * (3f - 2f * ends);
+                    r[k] += ir[k] * push;
+                    c[k] += ic[k] * push;
+                }
             }
 
             /**

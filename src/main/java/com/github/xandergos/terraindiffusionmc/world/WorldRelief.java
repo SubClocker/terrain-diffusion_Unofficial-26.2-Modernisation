@@ -1,7 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
 /**
- * Which generation of small-scale relief (the detail added between the model's 30 m pixels, see
+ * Which generation of small-scale relief (and, since version 4, of river channels and drainage basins) (the detail added between the model's 30 m pixels, see
  * {@link com.github.xandergos.terraindiffusionmc.pipeline.ReliefDetail}) a world uses, fixed when the
  * world is created and kept in {@link WorldScaleSettingsState}, so chunks generated later in a world
  * made before keep matching the chunks already there.
@@ -19,12 +19,17 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   {@link com.github.xandergos.terraindiffusionmc.worldgen.Landforms}).</li>
  *   <li>{@link #CHANNELS} (4): as landforms, and river channels take their shape from their banks:
  *   wide and shallow in sand, gravel and bare dry or cold ground, narrow and deep between cohesive,
- *   vegetated banks, with boulders in steep streams. New worlds get it.</li>
+ *   vegetated banks, with boulders in steep streams.</li>
+ *   <li>{@link #BASINS} (5): as channels, and drainage basins keep a real water balance: rivers lose
+ *   water to their beds in proportion to their width (washes die out, big rivers cross deserts),
+ *   semi-arid and drier depressions close when their inflow cannot match the evaporation from a
+ *   lake filling them, and a river ending in a closed basin ends in a still lake filling the
+ *   hollow to the size its inflow can keep. New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4;
-    public static final int CURRENT = CHANNELS;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5;
+    public static final int CURRENT = BASINS;
 
     private static volatile int version = CURRENT;
 
@@ -53,6 +58,11 @@ public final class WorldRelief {
     /** Whether river channels take their width, depth and boulders from their banks (version 4). */
     public static boolean channels() {
         return version >= CHANNELS;
+    }
+
+    /** Whether drainage basins keep the water balance of version 5. */
+    public static boolean basins() {
+        return version >= BASINS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */
