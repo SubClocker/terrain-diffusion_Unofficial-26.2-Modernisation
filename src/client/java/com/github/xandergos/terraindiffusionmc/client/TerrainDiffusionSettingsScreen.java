@@ -19,7 +19,7 @@ import java.util.function.IntConsumer;
 /**
  * Terrain Diffusion's settings for this game, on pages like the game's own options: a first page
  * with a button for each kind (the weather display, the calendar, the wind sounds, the clouds and
- * shader packs, the map), each opening its page of options in a scrolling list. Opened from Mod
+ * shader packs, the biome colours, the map), each opening its page of options in a scrolling list. Opened from Mod
  * Menu (when installed) or with its key (Options, Controls, Key Binds, Terrain Diffusion). Changes
  * take effect and are saved at once.
  */
@@ -27,7 +27,7 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
     private static final String K = "terrain-diffusion-mc.settings.";
 
     /** The pages: the first lists the others. */
-    public enum Page { MAIN, DISPLAY, CALENDAR, SOUNDS, CLOUDS, MAP }
+    public enum Page { MAIN, DISPLAY, CALENDAR, SOUNDS, CLOUDS, COLOURS, MAP }
 
     private final Page page;
 
@@ -150,6 +150,15 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         .build();
                 this.list.addSmall(toggle("auto_patch_photon", ClientSettings.autoPatchPhoton(), ClientSettings::setAutoPatchPhoton)
                         .createButton(Minecraft.getInstance().options), install);
+            }
+            case COLOURS -> {
+                // smooth biome colours (grass, leaves, water), for every world with Terrain Diffusion's biomes
+                this.list.addBig(choice("colour_blend", ClientSettings.ColourBlend.values(), ClientSettings.colourBlend(),
+                        c -> c.label, ClientSettings::setColourBlend));
+                this.list.addSmall(
+                        choice("water_blend", ClientSettings.WaterBlend.values(), ClientSettings.waterBlend(),
+                                w -> w.label, ClientSettings::setWaterBlend),
+                        toggle("blend_linear", ClientSettings.blendLinear(), ClientSettings::setBlendLinear));
             }
             case MAP -> this.list.addSmall(
                     choice("map_fill", ClientSettings.MapFill.values(), ClientSettings.mapFill(),

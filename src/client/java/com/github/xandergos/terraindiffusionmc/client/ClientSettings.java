@@ -117,6 +117,68 @@ public final class ClientSettings {
         }
     }
 
+    /** How far biome colours (grass, leaves, water) blend into each other: the Gaussian sigma in blocks. */
+    public enum ColourBlend {
+        OFF("Off (vanilla)", 0f), SHORT("Short (8 blocks)", 8f), NATURAL("Natural (16 blocks)", 16f),
+        WIDE("Wide (24 blocks)", 24f), VERY_WIDE("Very wide (32 blocks)", 32f);
+
+        public final String label;
+        public final float sigma;
+
+        ColourBlend(String label, float sigma) {
+            this.label = label;
+            this.sigma = sigma;
+        }
+    }
+
+    /** How far water colour blends: like the land colours, shorter (at most 12 blocks), or not at all. */
+    public enum WaterBlend {
+        SHORT("Short (up to 12 blocks)"), SAME("Same as land"), OFF("Off (vanilla)");
+
+        public final String label;
+
+        WaterBlend(String label) {
+            this.label = label;
+        }
+    }
+
+    private static ColourBlend colourBlend = ColourBlend.NATURAL;
+    private static WaterBlend waterBlend = WaterBlend.SHORT;
+    private static boolean blendLinear = true;
+
+    public static ColourBlend colourBlend() {
+        return colourBlend;
+    }
+
+    public static void setColourBlend(ColourBlend v) {
+        if (v == colourBlend) return;
+        colourBlend = v;
+        save();
+        com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
+    public static WaterBlend waterBlend() {
+        return waterBlend;
+    }
+
+    public static void setWaterBlend(WaterBlend v) {
+        if (v == waterBlend) return;
+        waterBlend = v;
+        save();
+        com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
+    public static boolean blendLinear() {
+        return blendLinear;
+    }
+
+    public static void setBlendLinear(boolean on) {
+        if (on == blendLinear) return;
+        blendLinear = on;
+        save();
+        com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
     private static WindVision windVision = WindVision.FULL;
     private static int windVisionStrength = 100;
 
@@ -847,6 +909,9 @@ public final class ClientSettings {
         leafRelease = number(props, "leaf_release", 100, 0, 300);
         calendar = flag(props, "calendar");
         calendarPosition = parse(CalendarPosition.class, props.getProperty("calendar_position"), CalendarPosition.TOP_LEFT);
+        colourBlend = parse(ColourBlend.class, props.getProperty("colour_blend"), ColourBlend.NATURAL);
+        waterBlend = parse(WaterBlend.class, props.getProperty("water_blend"), WaterBlend.SHORT);
+        blendLinear = flag(props, "blend_linear");
         try {
             packScale = Math.max(0.5f, Math.min(60f, Float.parseFloat(props.getProperty("pack_scale", "5").trim())));
             packSeaLevel = Integer.parseInt(props.getProperty("pack_sea_level", "63").trim());
@@ -942,6 +1007,9 @@ public final class ClientSettings {
         props.setProperty("leaf_release", Integer.toString(leafRelease));
         props.setProperty("calendar", Boolean.toString(calendar));
         props.setProperty("calendar_position", calendarPosition.name().toLowerCase(Locale.ROOT));
+        props.setProperty("colour_blend", colourBlend.name().toLowerCase(Locale.ROOT));
+        props.setProperty("water_blend", waterBlend.name().toLowerCase(Locale.ROOT));
+        props.setProperty("blend_linear", Boolean.toString(blendLinear));
         return props;
     }
 
@@ -960,7 +1028,8 @@ public final class ClientSettings {
                         + "temperature_colour 0-100 (percent, 0 off); lightning_flash 0-100 (percent, 0 off); thunder_volume 0-200; "
                         + "calendar_position: top_left|top_right; body_meter: off|bar|bar_number; body_effects: full|reduced|off; "
                         + "wind_vision: full|reduced|off; wind_vision_strength 0-150 (percent); "
-                        + "ambient_* 0-200 (percent), ambient_max_sources 4-16, ambient_overlap: auto|full|reduced|minimal");
+                        + "ambient_* 0-200 (percent), ambient_max_sources 4-16, ambient_overlap: auto|full|reduced|minimal; "
+                        + "colour_blend: off|short|natural|wide|very_wide; water_blend: short|same|off");
             }
         } catch (IOException e) {
             LOG.warn("Could not write {}", p, e);

@@ -44,7 +44,9 @@ public final class WorldScaleSettingsState extends SavedData {
             Codec.STRING.optionalFieldOf("farming", WorldFarming.GENTLE.id)
                     .forGetter(WorldScaleSettingsState::getFarmingId),
             // and their smooth ground (the detailed relief did not exist)
-            Codec.INT.optionalFieldOf("relief_version", WorldRelief.CLASSIC).forGetter(WorldScaleSettingsState::getReliefVersion)
+            Codec.INT.optionalFieldOf("relief_version", WorldRelief.CLASSIC).forGetter(WorldScaleSettingsState::getReliefVersion),
+            // and their biome borders (the ecotones did not exist: classic, sharp borders)
+            Codec.INT.optionalFieldOf("biome_version", WorldBiomes.CLASSIC).forGetter(WorldScaleSettingsState::getBiomeVersion)
     ).apply(instance, WorldScaleSettingsState::new));
 
     private int scale;
@@ -63,10 +65,12 @@ public final class WorldScaleSettingsState extends SavedData {
     private String farmingId;
     private WorldFarming farming;
     private int reliefVersion;
+    private int biomeVersion;
 
     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
                                     boolean rivers, int terrainVersion, int decorVersion, int strataVersion,
-                                    String continentSize, long calendarOffsetDays, String farming, int reliefVersion) {
+                                    String continentSize, long calendarOffsetDays, String farming, int reliefVersion,
+                                    int biomeVersion) {
         this.scale = WorldScaleManager.clampScale(configuredScale);
         this.explicitScale = hasExplicitScale;
         this.disabledBiomes = new ArrayList<>(disabledBiomes);
@@ -80,6 +84,18 @@ public final class WorldScaleSettingsState extends SavedData {
         this.farmingId = farming;
         this.farming = WorldFarming.byId(farming);
         this.reliefVersion = reliefVersion;
+        this.biomeVersion = biomeVersion;
+    }
+
+    /** Which biome borders this world generates (see {@link WorldBiomes}). */
+    public int getBiomeVersion() {
+        return biomeVersion;
+    }
+
+    /** Stores this world's biome version and marks the state dirty. */
+    public void setBiomeVersion(int version) {
+        this.biomeVersion = version;
+        setDirty();
     }
 
     /** Which small-scale relief this world generates (see {@link WorldRelief}). */
@@ -99,7 +115,7 @@ public final class WorldScaleSettingsState extends SavedData {
     public static WorldScaleSettingsState createDefault() {
         return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
                 WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L,
-                WorldFarming.GENTLE.id, WorldRelief.CLASSIC);
+                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC);
     }
 
     /**

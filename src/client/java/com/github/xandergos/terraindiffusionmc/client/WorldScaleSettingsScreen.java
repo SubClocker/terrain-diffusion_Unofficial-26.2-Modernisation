@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.world.WorldCalendar;
+import com.github.xandergos.terraindiffusionmc.world.WorldBiomes;
 import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
 import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -40,7 +41,8 @@ import java.util.Set;
 
 /**
  * World creation settings for Terrain Diffusion: the terrain scale, rivers on or off, farming, the
- * continent size, the start month of the calendar and switches for the azonal and geological biomes.
+ * continent size, the start month of the calendar, natural or classic biome borders and switches for
+ * the azonal and geological biomes.
  *
  * <p>Scales 1 to 6 only swap the overworld dimension type (its height). Scales 7 and 8 lower
  * the sea level to fit 10 km of relief under the Y 2031 limit, so they also swap the
@@ -77,6 +79,8 @@ public final class WorldScaleSettingsScreen extends Screen {
     private ContinentSize continents;
     private int startMonth;
     private WorldFarming farming;
+    /** Biome border version: {@link WorldBiomes#ECOTONES} (natural) or {@link WorldBiomes#CLASSIC}. */
+    private int biomeBorders;
     private EditBox scaleTextField;
     private StringWidget infoTextWidget;
 
@@ -89,6 +93,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.continents = ContinentSize.pendingOrDefault();
         this.startMonth = WorldCalendar.pendingStartMonthOrDefault();
         this.farming = WorldFarming.pendingOrDefault();
+        this.biomeBorders = WorldBiomes.pendingOrDefault();
     }
 
     @Override
@@ -129,13 +134,16 @@ public final class WorldScaleSettingsScreen extends Screen {
                         (button, f) -> farming = f);
         this.addRenderableWidget(farmingButton);
 
+        // the continent size, the start month and the biome borders share the second row
+        int row2Width = Math.min(TOGGLE_WIDTH, (this.width - 16) / 3);
+        int row2Left = centerX - (3 * row2Width + 8) / 2;
         CycleButton<ContinentSize> continentsButton = CycleButton
                 .builder((ContinentSize c) -> Component.translatable(MOD_ID + ".world_settings.continents." + c.id),
                         continents)
                 .withValues(ContinentSize.values())
                 .withTooltip(c -> Tooltip.create(
                         Component.translatable(MOD_ID + ".world_settings.continents." + c.id + ".tooltip")))
-                .create(centerX - TOGGLE_WIDTH - 4, top + 34, TOGGLE_WIDTH, ROW_HEIGHT,
+                .create(row2Left, top + 34, row2Width, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.continents"),
                         (button, c) -> continents = c);
         this.addRenderableWidget(continentsButton);
@@ -144,10 +152,21 @@ public final class WorldScaleSettingsScreen extends Screen {
                 .builder((Integer m) -> Component.translatable(MOD_ID + ".month." + Season.monthName(m)), startMonth)
                 .withValues(MONTHS)
                 .withTooltip(m -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.start_month.tooltip")))
-                .create(centerX + 4, top + 34, TOGGLE_WIDTH, ROW_HEIGHT,
+                .create(row2Left + row2Width + 4, top + 34, row2Width, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.start_month"),
                         (button, m) -> startMonth = m);
         this.addRenderableWidget(monthButton);
+
+        CycleButton<Integer> bordersButton = CycleButton
+                .builder((Integer v) -> Component.translatable(MOD_ID + ".world_settings.biome_borders."
+                        + (v >= WorldBiomes.ECOTONES ? "natural" : "classic")), biomeBorders)
+                .withValues(java.util.List.of(WorldBiomes.ECOTONES, WorldBiomes.CLASSIC))
+                .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.biome_borders."
+                        + (v >= WorldBiomes.ECOTONES ? "natural" : "classic") + ".tooltip")))
+                .create(row2Left + 2 * (row2Width + 4), top + 34, row2Width, ROW_HEIGHT,
+                        Component.translatable(MOD_ID + ".world_settings.biome_borders"),
+                        (button, v) -> biomeBorders = v);
+        this.addRenderableWidget(bordersButton);
 
         addCenteredText(BIOMES_HEADER, centerX, top + 70, 0xFFFFFF);
         int rowY = top + 82;
@@ -246,6 +265,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         ContinentSize.setPending(continents);
         WorldCalendar.setPendingStartMonth(startMonth);
         WorldFarming.setPending(farming);
+        WorldBiomes.setPending(biomeBorders);
         onClose();
     }
 
