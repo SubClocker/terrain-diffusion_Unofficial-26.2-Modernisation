@@ -343,12 +343,13 @@ public final class LocalTerrainProvider {
      * long outgrown it and ran into the continent size).
      */
     private static int worldOptions() {
-        return ((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
+        return (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
-                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version();
+                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()) * 2
+                + com.github.xandergos.terraindiffusionmc.world.WorldGround.version();
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
@@ -575,10 +576,26 @@ public final class LocalTerrainProvider {
         float[] elevSmoothBig = cropFlat(elevUp, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, nH * scale, nW * scale);
         float[] elevPaddedBig = cropFlat(elevUp, cropI1 - 2, cropJ1 - 2, H + 4, W + 4, nH * scale, nW * scale);
         float[] elevOutBig = addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
+        // worlds with drainage gullies (ground version 1) keep the striped gullies for the rivers to be
+        // cut into, so every water level and shore stays where it was, and swap them afterwards
+        boolean groundDetail = com.github.xandergos.terraindiffusionmc.world.WorldGround.drainageGullies();
+        float[] noGully = groundDetail ? new float[(H + 2) * (W + 2)] : null;
         if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
-            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM);
+            ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
+                    noGully);
         }
+        float[] preCarve = groundDetail ? elevOutBig.clone() : null;
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
+        if (groundDetail) {
+            long tg = System.nanoTime();
+            int gp = GroundDetail.HALO_NATIVE;
+            float[][] gw = pipeline.get(i1n - gp, j1n - gp, i2n + gp, j2n + gp, true);
+            GroundDetail.Field field = new GroundDetail.Field(gw[0], gw[1], i1n - gp, j1n - gp,
+                    (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
+            GroundDetail.TIMES[4] += System.nanoTime() - tg;
+            GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
+                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink());
+        }
         float[] elevOut = cropInner(elevOutBig, H, W);
 
         short[] biomeFlat;
