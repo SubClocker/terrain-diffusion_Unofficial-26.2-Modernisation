@@ -200,6 +200,12 @@ public final class RiverRouter {
     static final int POND_MAX_PX = 2133;
     /** Relief version 7: deepest pond (m) a course may fill behind a sill; deeper, the course is laid as before (a ridge). */
     static final float RIDGE_POND_M = 60f;
+    /** Relief version 7: deepest gorge (m beyond what it cuts by itself) a river cuts through a sill before a lake is sought instead. */
+    static final float GORGE_MAX_M = 20f;
+    /** Relief version 7: deepest lake (m) a river fills behind a ridge where no pond fits and the gorge would be deeper. */
+    static final float DEEP_LAKE_M = 250f;
+    /** Relief version 7: largest such lake (pixels of 30 m, about 7.7 km^2). */
+    static final int DEEP_LAKE_PX = 8532;
     /** Relief version 7: pixels a pond keeps from the cell's edges, for its banks. */
     static final int POND_EDGE_PX = 6;
     /** Relief version 7: smallest discharge (m^3/s) at which a stream's channel begins. */
@@ -236,6 +242,8 @@ public final class RiverRouter {
      * through; a deeper one holds a pond, or where none fits, ends the streams running into it.
      */
     static final float STREAM_BREACH_M = 15f;
+    /** Relief version 7: deepest a stream coming in at its crossing's level is cut below its own floor before it follows that floor instead. */
+    static final float STREAM_LIFT_M = 6f;
     /** Relief version 7: depth (m) of the pond at the lowest point of a hollow streams end in. */
     static final float SINK_POND_M = 4f;
     /** Relief version 7: pixels up a stream's main stem whose ground its crossing's level may not stand above. */
@@ -522,18 +530,18 @@ public final class RiverRouter {
             return size() > 256;
         }
     };
-    /** Relief version 7: where each cell's streams leave it, with what its neighbours' own ground sends in. */
-    private final Map<Long, StreamTable> tableMemo = new LinkedHashMap<>(512, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Long, StreamTable> e) {
-            return size() > 1024;
-        }
-    };
     /** Relief version 7: where each cell's streams leave it, from its own ground alone. */
     private final Map<Long, StreamTable> ownTableMemo = new LinkedHashMap<>(512, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Long, StreamTable> e) {
             return size() > 1024;
+        }
+    };
+    /** Relief version 7: each cell's {@link DrainBase}. */
+    private final Map<Long, DrainBase> baseMemo = new LinkedHashMap<>(32, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Long, DrainBase> e) {
+            return size() > 24;
         }
     };
     /** The terrain version the cached rivers were made for. */
@@ -573,11 +581,11 @@ public final class RiverRouter {
                 synchronized (networkMemo) {
                     networkMemo.clear();
                 }
-                synchronized (tableMemo) {
-                    tableMemo.clear();
-                }
                 synchronized (ownTableMemo) {
                     ownTableMemo.clear();
+                }
+                synchronized (baseMemo) {
+                    baseMemo.clear();
                 }
                 madeFor = madeFor();
             }
@@ -1412,7 +1420,7 @@ public final class RiverRouter {
         }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
-        if (grid.onFloors + grid.fallbacks > 0) notes.append(String.format(" [v7 floor %d v6 %d gorge %d ponds %d]", grid.onFloors, grid.fallbacks, grid.gorgeTrees, grid.ponds));
+        if (grid.onFloors + grid.fallbacks + grid.ridges > 0) notes.append(String.format(" [v7 floor %d v6 %d gorge %d ponds %d ridges %d]", grid.onFloors, grid.fallbacks, grid.gorgeTrees, grid.ponds, grid.ridges));
         CellRivers res = new CellRivers(ci, cj, reaches, lakes, pondRise, info);
         res.gorges = gorges;
         res.turns = turns;
@@ -1515,34 +1523,6 @@ public final class RiverRouter {
         return r;
     }
 
-    /**
-     * Relief version 7: where a cell's streams leave it (see {@link StreamTable}), with the streams
-     * coming in that its neighbours' own ground makes ({@link #ownTable}). The cell itself and the
-     * cell beyond each crossing both take it from here. Streams coming in add water and never take
-     * it away, so every crossing here is one the cell's streams leave by when all that comes in
-     * from its neighbours comes in too; only a stream made by what comes in from two cells away
-     * can leave where no crossing is (an orphan, which ends at the edge).
-     */
-    private StreamTable streamTable(int ci, int cj) {
-        long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
-        synchronized (tableMemo) {
-            StreamTable t = tableMemo.get(key);
-            if (t != null) return t;
-        }
-        StreamTable t = NO_STREAMS;
-        FineGround fg = seaAround(ci, cj) ? null : fine(ci, cj);
-        if (fg != null) {
-            StreamTable[] in = new StreamTable[4];
-            for (int k = 0; k < 4; k++) in[k] = ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
-            t = new StreamTable();
-            streams(ci, cj, fg, network(ci, cj), in, null, null, null, t);
-        }
-        synchronized (tableMemo) {
-            tableMemo.put(key, t);
-        }
-        return t;
-    }
-
     /** Relief version 7: where a cell's streams leave it, worked out from its own ground alone. */
     private StreamTable ownTable(int ci, int cj) {
         long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
@@ -1582,7 +1562,9 @@ public final class RiverRouter {
         FineGround fg = fine(ci, cj);
         if (fg == null) return res;
         StreamTable[] in = new StreamTable[4];
-        for (int k = 0; k < 4; k++) in[k] = streamTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
+        // (one deep: each neighbour's table from its own ground alone, so a cell needs only its
+        // four neighbours' networks and ground, not those of the cells beyond them)
+        for (int k = 0; k < 4; k++) in[k] = ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
         streams(ci, cj, fg, net, in, reaches, lakes, res.notes, null);
         return res;
     }
@@ -1618,71 +1600,18 @@ public final class RiverRouter {
         int cells = HydroNetwork.CELL, n = fg.n, nn = n * n, pad = FineGround.PAD;
         float[] z = fg.g;
         float px2 = RES * RES;
-        byte[] state = new byte[nn];
-        float[] outLevel = new float[nn];
-        Arrays.fill(outLevel, Float.NaN);
-        for (int v = 0; v < nn; v++) {
-            int y = v / n, x = v % n;
-            if (y == 0 || x == 0 || y == n - 1 || x == n - 1) state[v] = FineDrainage.SEED;
-            if (z[v] < 0f) {
-                state[v] = FineDrainage.SEED;
-                outLevel[v] = 0f;
-            }
-        }
-        // the cell's lakes and the channels of its rivers
-        for (Lake lk : net.lakes) {
-            int y0 = Math.max(0, (int) Math.floor(lk.minI) - fg.i0), y1 = Math.min(n - 1, (int) Math.ceil(lk.maxI) - fg.i0);
-            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - fg.j0), x1 = Math.min(n - 1, (int) Math.ceil(lk.maxJ) - fg.j0);
-            for (int y = y0; y <= y1; y++) {
-                for (int x = x0; x <= x1; x++) {
-                    int v = y * n + x;
-                    if (z[v] >= lk.level || !lk.covers(fg.i0 + y + 0.5f, fg.j0 + x + 0.5f)) continue;
-                    state[v] = FineDrainage.SEED;
-                    outLevel[v] = Float.isNaN(outLevel[v]) ? lk.level : Math.min(outLevel[v], lk.level);
-                }
-            }
-        }
-        boolean[] river = new boolean[nn];
-        for (Reach r : net.reaches) rasterise(r, fg, state, outLevel, river);
+        // what does not depend on the streams coming in: worked out once per cell
+        DrainBase db = drainBase(ci, cj, fg, net);
+        byte[] state = db.state;
+        float[] outLevel = db.outLevel;
+        boolean[] river = db.river;
+        FineDrainage.Flood f = db.f;
+        List<Lake> sinkPonds = db.sinkPonds;
+        int sinks = db.sinks;
+        int[] rank = db.rank;
+        float[] rmm = db.rmm, geo = db.geo;
+        float[] w = db.w.clone(), wa = db.wa.clone();
         boolean[] scratch = new boolean[nn];
-        long fseed = seed ^ 0x57AEA4L;
-        FineDrainage.Flood f = FineDrainage.flood(z, n, n, state, fseed, fg.i0, fg.j0);
-        // hollows too deep to cut through with no room for a pond: the water running in ends there
-        List<Lake> sinkPonds = new ArrayList<>();
-        int sinks = sinkHollows(ci, cj, fg, f, state, outLevel, scratch, sinkPonds);
-        if (sinks > 0) f = FineDrainage.flood(z, n, n, state, fseed, fg.i0, fg.j0);
-        int[] rank = new int[nn];
-        Arrays.fill(rank, Integer.MAX_VALUE);
-        for (int k = 0; k < f.count; k++) rank[f.order[k]] = k;
-
-        // what each pixel of the cell sheds, and what comes in from the neighbours
-        float[] rc = new float[9];
-        for (int a = 0; a < 3; a++) {
-            for (int b = 0; b < 3; b++) {
-                HydroNetwork.Cell c = hydro.cell(ci + a - 1, cj + b - 1);
-                rc[a * 3 + b] = HydroNetwork.runoff(c.temperature(), c.precipitation());
-            }
-        }
-        float[] w = new float[nn], wa = new float[nn], rmm = new float[nn];
-        for (int row = 0; row < cells; row++) {
-            float u = (row + 0.5f) / cells - 0.5f;
-            int a0 = u < 0f ? -1 : 0;
-            float fu = u - a0;
-            for (int col = 0; col < cells; col++) {
-                float t = (col + 0.5f) / cells - 0.5f;
-                int b0 = t < 0f ? -1 : 0;
-                float fv = t - b0;
-                float r = (rc[(a0 + 1) * 3 + b0 + 1] * (1f - fv) + rc[(a0 + 1) * 3 + b0 + 2] * fv) * (1f - fu)
-                        + (rc[(a0 + 2) * 3 + b0 + 1] * (1f - fv) + rc[(a0 + 2) * 3 + b0 + 2] * fv) * fu;
-                int v = (row + pad) * n + col + pad;
-                rmm[v] = r;
-                if (state[v] != FineDrainage.OPEN) continue;
-                w[v] = px2 * r / 1000f / (float) HydroNetwork.YEAR_S;
-                wa[v] = 1f;
-            }
-        }
-        // the main stem up to a crossing: through the pixels the most of the cell's own ground drains through
-        float[] geo = FineDrainage.accumulate(f, wa);
         int[] inflowOf = new int[nn];
         Arrays.fill(inflowOf, -1);
         int intoWater = 0, returned = 0;
@@ -1699,10 +1628,17 @@ public final class RiverRouter {
                         stubs.add(new int[]{k, e, 1});
                         continue;
                     }
+                    if (z[v] - incision(0f) - t.level[e] > STREAM_LIFT_M) {
+                        // the corridor's inner end stands high above the level it comes in at (the
+                        // water runs on along the edge below it): it goes on from the lowest pixel
+                        // near by low enough, if there is one
+                        int u = awayFrom(f, z, state, ci, cj, fg, k, t.along[e], t.level[e] + incision(0f) + STREAM_LIFT_M, 1);
+                        if (u >= 0) v = u;
+                    }
                     if (leavesBy(f, v, k, ci, cj, fg)) {
                         // the ground here sends it straight back over the edge it came by: it goes
                         // on from the lowest pixel near by that leads away from that edge instead
-                        v = awayFrom(f, z, state, ci, cj, fg, k, t.along[e], t.level[e] + incision(0f) + STREAM_BREACH_M);
+                        v = awayFrom(f, z, state, ci, cj, fg, k, t.along[e], t.level[e] + incision(0f) + STREAM_BREACH_M, STREAM_EDGE_PX);
                         if (v < 0) {
                             returned++;
                             stubs.add(new int[]{k, e, 0});
@@ -1825,7 +1761,10 @@ public final class RiverRouter {
                 float edge = Math.min(z[inflowPixel(ci, cj, fg, sd, along, 0)], z[inflowPixel(ci, cj, fg, sd, along, -1)]) - inc;
                 float side = Float.MAX_VALUE;
                 for (int d = 0; d <= STREAM_EDGE_PX; d++) side = Math.min(side, z[inflowPixel(ci, cj, fg, sd, along, d)] - inc);
-                level = Math.max(edge - STREAM_BREACH_M, Math.min(level, Math.min(edge, side)));
+                // (lowered for the ground up the stem by at most STREAM_LIFT_M: the cell beyond
+                // takes it in at this level, and would have to trench its own floor to it)
+                level = Math.max(edge - STREAM_LIFT_M, Math.min(level, Math.min(edge, side)));
+                level = Math.min(level, z[v] - inc);
                 int head = path[0];
                 if (inflowOf[head] >= 0) level = Math.min(level, inflow[inflowOf[head] / 65536].level[inflowOf[head] % 65536]);
                 table.add(sd, along, at, qa[v], area[v] * px2 / 1e6f, level);
@@ -1850,10 +1789,11 @@ public final class RiverRouter {
         float[][] lvs = new float[ns][], qs = new float[ns][];
         int[] tableAt = new int[ns];
         Arrays.fill(tableAt, -1);
+        boolean[] noCorridor = new boolean[ns];
         List<Lake> ponds = new ArrayList<>(sinkPonds);
-        StreamTable own = streamTable(ci, cj);
-        int orphans = 0, cutThrough = 0, below = 0, riseOut = 0, held = 0;
-        float cutMax = 0f, qLost = 0f;
+        StreamTable own = ownTable(ci, cj);
+        int orphans = 0, cutThrough = 0, below = 0, riseOut = 0, held = 0, lifted = 0, unsettled = 0, stubCut = 0;
+        float cutMax = 0f, qLost = 0f, liftMax = 0f;
         for (int id : byRank) {
             int[] path = paths[id];
             int len = path.length;
@@ -1925,15 +1865,17 @@ public final class RiverRouter {
             float[] lv = null;
             List<Lake> mine = new ArrayList<>();
             float gorge = 0f;
+            float[] floor0 = floor.clone();
+            float useStart = startLevel;
             for (int round = 0; round < 64 && lv == null; round++) {
                 mine.clear();
-                float[] l = FineDrainage.levels(g, want, floor, startLevel, endFloor);
+                float[] l = FineDrainage.levels(g, want, floor, useStart, endFloor);
                 int bad = -1;
                 float cap = 0f;
-                if (!Float.isNaN(startLevel) && l[0] > startLevel + 0.01f) {
+                if (!Float.isNaN(useStart) && l[0] > useStart + 0.01f) {
                     // a sill it cannot cut would hold the water above where it comes in
                     bad = 0;
-                    cap = startLevel;
+                    cap = useStart;
                 }
                 for (int t = 0; t < len && bad < 0; ) {
                     if (l[t] - g[t] <= LAKE_MIN_DEPTH) {
@@ -1970,12 +1912,24 @@ public final class RiverRouter {
                         floor[t] = cap;
                     }
                 }
+                if (gorge > STREAM_BREACH_M && !Float.isNaN(useStart)) {
+                    // the level it comes in at would trench it through the ground below (deeper
+                    // than a stream cuts through): the stream coming in ends at the edge, and this
+                    // one rises where it would have come in, on its own floor
+                    useStart = Float.NaN;
+                    noCorridor[id] = true;
+                    System.arraycopy(floor0, 0, floor, 0, len);
+                    gorge = 0f;
+                    lifted++;
+                }
             }
             if (lv == null) {
-                Arrays.fill(floor, -Float.MAX_VALUE);
-                lv = FineDrainage.levels(g, want, floor, startLevel, endFloor);
+                // (no settled levels: as last tried, ponds dropped)
+                lv = FineDrainage.levels(g, want, floor, useStart, endFloor);
                 mine.clear();
+                unsettled++;
             }
+            if (Float.isNaN(useStart) && !Float.isNaN(startLevel)) liftMax = Math.max(liftMax, lv[0] - startLevel);
             if (gorge > 0f) cutThrough++;
             cutMax = Math.max(cutMax, gorge);
             ponds.addAll(mine);
@@ -2005,7 +1959,7 @@ public final class RiverRouter {
             Tree.Poly o = st.new Poly();
             int from = 0;
             int head = path[0];
-            if (inflowOf[head] >= 0) {
+            if (inflowOf[head] >= 0 && !noCorridor[id]) {
                 // in by a straight corridor from the crossing on the edge
                 int k = inflowOf[head] / 65536;
                 StreamTable t = inflow[k];
@@ -2068,6 +2022,16 @@ public final class RiverRouter {
             StreamTable t = inflow[sb[0]];
             int e = sb[1];
             int v = inflowPixel(ci, cj, fg, sb[0], t.along[e], STREAM_EDGE_PX);
+            if (sb[2] == 0) {
+                // (sent straight back: it ends at the edge where its corridor would notch the ground
+                // beside it deeper than a stream cuts through)
+                float top = -Float.MAX_VALUE;
+                for (int d = 0; d <= STREAM_EDGE_PX; d++) top = Math.max(top, z[inflowPixel(ci, cj, fg, sb[0], t.along[e], d)]);
+                if (top - incision(t.q[e]) - t.level[e] > STREAM_LIFT_M) {
+                    stubCut++;
+                    continue;
+                }
+            }
             Tree.Poly o = st.new Poly();
             float[] edge = edgePoint(ci, cj, sb[0], t.along[e]);
             o.add(edge[0], edge[1], t.level[e], t.q[e], true);
@@ -2084,9 +2048,108 @@ public final class RiverRouter {
         outLakes.addAll(ponds);
         if (notes != null) {
             notes.append(String.format(" [streams %d reaches %d ponds %d sinks %d cut %d cutMax %.0f orphan %d edgeHeads %d intoWater %d returned %d"
-                            + " below %d held %d riseOut %d qLost %.2f]", ns, made, ponds.size(), sinks, cutThrough, cutMax, orphans, edgeHeads,
-                    intoWater, returned, below, held, riseOut, qLost));
+                            + " below %d held %d riseOut %d qLost %.2f lifted %d liftMax %.1f unsettled %d stubCut %d]", ns, made, ponds.size(), sinks, cutThrough, cutMax, orphans, edgeHeads,
+                    intoWater, returned, below, held, riseOut, qLost, lifted, liftMax, unsettled, stubCut));
         }
+    }
+
+    /** Relief version 7: what a cell's streams start from, whatever comes in from its neighbours (see {@link #streams}). */
+    static final class DrainBase {
+        byte[] state;
+        float[] outLevel, rmm, w, wa, geo;
+        boolean[] river;
+        FineDrainage.Flood f;
+        List<Lake> sinkPonds;
+        int sinks;
+        int[] rank;
+    }
+
+    /** Relief version 7: a cell's {@link DrainBase}, memoised (the flood of its window is the costly part). */
+    private DrainBase drainBase(int ci, int cj, FineGround fg, CellRivers net) {
+        long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        synchronized (baseMemo) {
+            DrainBase d = baseMemo.get(key);
+            if (d != null) return d;
+        }
+        DrainBase d = makeDrainBase(ci, cj, fg, net);
+        synchronized (baseMemo) {
+            baseMemo.put(key, d);
+        }
+        return d;
+    }
+
+    private DrainBase makeDrainBase(int ci, int cj, FineGround fg, CellRivers net) {
+        int cells = HydroNetwork.CELL, n = fg.n, nn = n * n, pad = FineGround.PAD;
+        float[] z = fg.g;
+        float px2 = RES * RES;
+        byte[] state = new byte[nn];
+        float[] outLevel = new float[nn];
+        Arrays.fill(outLevel, Float.NaN);
+        for (int v = 0; v < nn; v++) {
+            int y = v / n, x = v % n;
+            if (y == 0 || x == 0 || y == n - 1 || x == n - 1) state[v] = FineDrainage.SEED;
+            if (z[v] < 0f) {
+                state[v] = FineDrainage.SEED;
+                outLevel[v] = 0f;
+            }
+        }
+        // the cell's lakes and the channels of its rivers
+        for (Lake lk : net.lakes) {
+            int y0 = Math.max(0, (int) Math.floor(lk.minI) - fg.i0), y1 = Math.min(n - 1, (int) Math.ceil(lk.maxI) - fg.i0);
+            int x0 = Math.max(0, (int) Math.floor(lk.minJ) - fg.j0), x1 = Math.min(n - 1, (int) Math.ceil(lk.maxJ) - fg.j0);
+            for (int y = y0; y <= y1; y++) {
+                for (int x = x0; x <= x1; x++) {
+                    int v = y * n + x;
+                    if (z[v] >= lk.level || !lk.covers(fg.i0 + y + 0.5f, fg.j0 + x + 0.5f)) continue;
+                    state[v] = FineDrainage.SEED;
+                    outLevel[v] = Float.isNaN(outLevel[v]) ? lk.level : Math.min(outLevel[v], lk.level);
+                }
+            }
+        }
+        boolean[] river = new boolean[nn];
+        for (Reach r : net.reaches) rasterise(r, fg, state, outLevel, river);
+        boolean[] scratch = new boolean[nn];
+        long fseed = seed ^ 0x57AEA4L;
+        FineDrainage.Flood f = FineDrainage.flood(z, n, n, state, fseed, fg.i0, fg.j0);
+        // hollows too deep to cut through with no room for a pond: the water running in ends there
+        List<Lake> sinkPonds = new ArrayList<>();
+        int sinks = sinkHollows(ci, cj, fg, f, state, outLevel, scratch, sinkPonds);
+        if (sinks > 0) f = FineDrainage.flood(z, n, n, state, fseed, fg.i0, fg.j0);
+        int[] rank = new int[nn];
+        Arrays.fill(rank, Integer.MAX_VALUE);
+        for (int k = 0; k < f.count; k++) rank[f.order[k]] = k;
+
+        // what each pixel of the cell sheds, and what comes in from the neighbours
+        float[] rc = new float[9];
+        for (int a = 0; a < 3; a++) {
+            for (int b = 0; b < 3; b++) {
+                HydroNetwork.Cell c = hydro.cell(ci + a - 1, cj + b - 1);
+                rc[a * 3 + b] = HydroNetwork.runoff(c.temperature(), c.precipitation());
+            }
+        }
+        float[] w = new float[nn], wa = new float[nn], rmm = new float[nn];
+        for (int row = 0; row < cells; row++) {
+            float u = (row + 0.5f) / cells - 0.5f;
+            int a0 = u < 0f ? -1 : 0;
+            float fu = u - a0;
+            for (int col = 0; col < cells; col++) {
+                float t = (col + 0.5f) / cells - 0.5f;
+                int b0 = t < 0f ? -1 : 0;
+                float fv = t - b0;
+                float r = (rc[(a0 + 1) * 3 + b0 + 1] * (1f - fv) + rc[(a0 + 1) * 3 + b0 + 2] * fv) * (1f - fu)
+                        + (rc[(a0 + 2) * 3 + b0 + 1] * (1f - fv) + rc[(a0 + 2) * 3 + b0 + 2] * fv) * fu;
+                int v = (row + pad) * n + col + pad;
+                rmm[v] = r;
+                if (state[v] != FineDrainage.OPEN) continue;
+                w[v] = px2 * r / 1000f / (float) HydroNetwork.YEAR_S;
+                wa[v] = 1f;
+            }
+        }
+        // the main stem up to a crossing: through the pixels the most of the cell's own ground drains through
+        DrainBase d = new DrainBase();
+        d.state = state; d.outLevel = outLevel; d.river = river; d.f = f; d.sinkPonds = sinkPonds; d.sinks = sinks;
+        d.rank = rank; d.rmm = rmm; d.w = w; d.wa = wa; d.geo = FineDrainage.accumulate(f, wa);
+        return d;
     }
 
     /**
@@ -2101,13 +2164,13 @@ public final class RiverRouter {
      * Only the cell's own ground and flood decide it.
      */
     private static int awayFrom(FineDrainage.Flood f, float[] z, byte[] state, int ci, int cj, FineGround fg,
-                                int k, int along, float top) {
+                                int k, int along, float top, int dMin) {
         int cells = HydroNetwork.CELL;
         int base = k < 2 ? cj * cells : ci * cells;
         int best = -1;
         float bz = Float.MAX_VALUE;
         int bd = Integer.MAX_VALUE;
-        for (int d = STREAM_EDGE_PX; d <= STREAM_EDGE_PX + STREAM_RETURN_PX; d++) {
+        for (int d = dMin; d <= STREAM_EDGE_PX + STREAM_RETURN_PX; d++) {
             for (int o = -STREAM_SHIFT_PX; o <= STREAM_SHIFT_PX; o++) {
                 int a = along + o;
                 if (a < base + STREAM_EDGE_PX || a > base + cells - 1 - STREAM_EDGE_PX) continue;
@@ -2208,7 +2271,11 @@ public final class RiverRouter {
             }
             float depth = level - z[pit];
             int py = pit / n - pad, px = pit % n - pad;
-            if (depth <= STREAM_BREACH_M || py < 0 || px < 0 || py >= cells || px >= cells) continue;
+            // (one whose lowest point lies just over the edge too: the cells either side both end
+            // their streams in it, rather than one sending them over the edge into a hollow they
+            // could only leave by a trench)
+            int e = STREAM_EDGE_PX + 1;
+            if (depth <= STREAM_BREACH_M || py < -e || px < -e || py >= cells + e || px >= cells + e) continue;
             if (!nearEdge && tail <= POND_MAX_PX && depth <= RIDGE_POND_M) continue;   // a pond fills it
             pits.add(pit);
         }
@@ -2522,7 +2589,7 @@ public final class RiverRouter {
          * Diagnostics (relief version 7): trees laid down the finished ground, laid as before, laid
          * down the ground through a gorge, and ponds filled.
          */
-        int onFloors, fallbacks, gorgeTrees, ponds;
+        int onFloors, fallbacks, gorgeTrees, ponds, ridges;
         private Water water;
 
         /** Whether each body of {@link #water()} is the open sea: 0 not yet known, 1 yes, 2 no. */
@@ -3141,6 +3208,19 @@ public final class RiverRouter {
             if (fineDrainage() && grid.fine != null) {
                 String why = onFloor(polys, lakes, out);
                 if (why == null) return;
+                if (why.startsWith("gorge") || why.startsWith("no levels")) {
+                    // a ridge the water cannot get over, but by a canyon: the rivers coming in end
+                    // in lakes in the hollows their way runs into (or leave by the exit where the
+                    // ground takes them there), and the river below rises again in the valley that
+                    // drains to the exit, as where the low-frequency ground has such a ridge
+                    boolean[] met = {false};
+                    String b = entries.isEmpty() ? "none" : basinOnFloor(lakes, out, mode == EDGE ? exit : null, met);
+                    String sp = mode == EDGE && exit != null && !met[0] ? springOnFloor(lakes, out) : null;
+                    grid.hills.append(" [v7 ridge (").append(why).append("): basin ").append(b)
+                            .append(" spring ").append(sp == null ? "ok" : sp).append("]");
+                    grid.ridges++;
+                    return;
+                }
                 // a ridge the water cannot get over: laid as before relief version 7
                 grid.hills.append(" [v6 ").append(why).append("]");
                 grid.fallbacks++;
@@ -3185,6 +3265,25 @@ public final class RiverRouter {
          * @return null where the tree was laid, else why not
          */
         String onFloor(List<Poly> polys, List<Lake> lakes, List<Reach> laid) {
+            String why = onFloor(polys, lakes, laid, 0);
+            if (why != null && (why.startsWith("gorge") || why.startsWith("no levels"))) {
+                // no pond small enough behind the ridge, nor a shallow gorge through it: the water
+                // fills the hollow to where it spills (a large, deep lake where it fits), and where
+                // even that does not fit, cuts the lowest pass on its way if that is not deeper
+                // than RIDGE_POND_M
+                String why2 = onFloor(polys, lakes, laid, 1);
+                if (why2 == null) grid.hills.append(" [v7 deep: ").append(why).append("]");
+                return why2;
+            }
+            return why;
+        }
+
+        /** {@link #onFloor}: in pass 0 with small ponds and shallow gorges, in pass 1 with large lakes and any gorge. */
+        private String onFloor(List<Poly> polys, List<Lake> lakes, List<Reach> laid, int pass) {
+            float pondDepth = pass == 0 ? RIDGE_POND_M : DEEP_LAKE_M;
+            int pondPx = pass == 0 ? POND_MAX_PX : DEEP_LAKE_PX;
+            float gorgeMax = pass == 0 ? GORGE_MAX_M : RIDGE_POND_M;
+            int rounds = pass == 0 ? 64 : 256;
             FineGround fg = grid.fine;
             int cells = HydroNetwork.CELL, nn = cells * cells, pad = FineGround.PAD, m = polys.size();
             if (m == 0) {
@@ -3236,8 +3335,19 @@ public final class RiverRouter {
                 corridorEnd(exit, need, state, FineDrainage.SEED);
             } else if (mode == SINK) {
                 int pit = sinkPit >= 0 && state[sinkPit] == FineDrainage.OPEN ? sinkPit : -1;
-                if (sinkPit < 0) {
-                    int t = targets.get(0), r0 = (t / CL) * LC, c0 = (t % CL) * LC;
+                if (pit < 0) {
+                    int r0, c0;
+                    if (sinkPit >= 0) {
+                        // (its pit taken by water laid since: the lowest open ground about it)
+                        r0 = sinkPit / cells - LC / 2;
+                        c0 = sinkPit % cells - LC / 2;
+                    } else if (!targets.isEmpty()) {
+                        int t = targets.get(0);
+                        r0 = (t / CL) * LC;
+                        c0 = (t % CL) * LC;
+                    } else {
+                        return "no basin";
+                    }
                     for (int row = Math.max(0, r0 - LC); row < Math.min(cells, r0 + 2 * LC); row++) {
                         for (int col = Math.max(0, c0 - LC); col < Math.min(cells, c0 + 2 * LC); col++) {
                             int v = row * cells + col;
@@ -3340,7 +3450,7 @@ public final class RiverRouter {
                 }
                 float[] lv = null;
                 List<Lake> mine = new ArrayList<>();
-                for (int round = 0; round < 64 && lv == null; round++) {
+                for (int round = 0; round < rounds && lv == null; round++) {
                     mine.clear();
                     float[] l = FineDrainage.levels(g, want, floor, startLevel, endFloor);
                     int bad = -1;
@@ -3365,7 +3475,7 @@ public final class RiverRouter {
                         for (Lake lk : ponds) known |= lk.covers(px, py);
                         for (Lake lk : mine) known |= lk.covers(px, py);
                         if (known) continue;
-                        Lake lk = l[pit] - g[pit] > RIDGE_POND_M ? null : pondOf(z, wet, taken, scratch, path[pit], l[pit]);
+                        Lake lk = l[pit] - g[pit] > pondDepth ? null : pondOf(z, wet, taken, scratch, path[pit], l[pit], pondPx);
                         if (lk != null) {
                             mine.add(lk);
                             continue;
@@ -3385,7 +3495,7 @@ public final class RiverRouter {
                             floor[t] = cap;
                         }
                     }
-                    if (gorge > RIDGE_POND_M) return String.format("gorge %.0f m", gorge);
+                    if (gorge > gorgeMax) return String.format("gorge %.0f m", gorge);
                 }
                 if (lv == null) return "no levels";
                 ponds.addAll(mine);
@@ -3668,7 +3778,9 @@ public final class RiverRouter {
                     if (f.rec[u] != cur || state[u] != FineDrainage.OPEN) continue;
                     if (up < 0 || a[u] > a[up] || (a[u] == a[up] && u < up)) up = u;
                 }
-                if (up < 0 || a[up] < amin) break;
+                // (not up into a hollow deeper than a stream cuts through: the river below a ridge
+                // rises below it, and its course needs no gorge)
+                if (up < 0 || a[up] < amin || f.fill[up] - z[up] > STREAM_BREACH_M) break;
                 cur = up;
             }
             if (cur == out) return "no valley";
@@ -3734,9 +3846,9 @@ public final class RiverRouter {
          * channel of another river system of the cell ({@code taken}). {@code scratch} (a cell's
          * worth, all false) is left all false.
          */
-        Lake pondOf(float[] z, boolean[] wet, boolean[] taken, boolean[] scratch, int pit, float level) {
+        Lake pondOf(float[] z, boolean[] wet, boolean[] taken, boolean[] scratch, int pit, float level, int maxPx) {
             int cells = HydroNetwork.CELL;
-            int[] queue = new int[POND_MAX_PX + 8];
+            int[] queue = new int[maxPx + 8];
             int head = 0, tail = 0;
             boolean ok = true;
             scratch[pit] = true;
@@ -3752,7 +3864,7 @@ public final class RiverRouter {
                     int nr = row + NEIGHBOUR_R[d], nc = col + NEIGHBOUR_C[d];
                     int u = nr * cells + nc;
                     if (scratch[u] || z[u] >= level) continue;
-                    if (tail >= POND_MAX_PX) {
+                    if (tail >= maxPx) {
                         ok = false;
                         break;
                     }
