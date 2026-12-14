@@ -28,6 +28,7 @@
     "SnowAndFreezeFeatureMixin",
     "SpringFeatureMixin",
     "StemBlockFarmingMixin",
+    "SurfaceBiomeWarpMixin",
     "SurfaceSystemBandMixin",
     "SweetBerryBushFarmingMixin",
     "TreeFeatureMixin",

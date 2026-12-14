@@ -338,14 +338,17 @@ public final class LocalTerrainProvider {
 
     /**
      * The world's settings that change its tiles (biomes switched off, rivers on or off, terrain
-     * version, continent size), as one number: part of every tile's cache key.
+     * version, continent size, relief and biome border versions), as one number: part of every
+     * tile's cache key. Each setting has its own digit (relief, once packed in a base-4 digit, has
+     * long outgrown it and ran into the continent size).
      */
     private static int worldOptions() {
-        return (((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
+        return ((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
-                + instanceContinents.ordinal()) * 4
-                + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version();
+                + instanceContinents.ordinal()) * 32
+                + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
+                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version();
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
@@ -578,9 +581,42 @@ public final class LocalTerrainProvider {
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
         float[] elevOut = cropInner(elevOutBig, H, W);
 
-        WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
-        short[] biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
+        short[] biomeFlat;
+        if (com.github.xandergos.terraindiffusionmc.world.WorldBiomes.ecotones()) {
+            biomeFlat = classifyEcotones(elevUp, i1, j1, H, W, i1n, j1n, i2n, j2n, cropI1, cropJ1, nH, nW, scale, pixelSizeM);
+        } else {
+            WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
+            biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
+        }
         return buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+    }
+
+    /**
+     * Biomes of a tile of an ecotone world (see {@link com.github.xandergos.terraindiffusionmc.world.WorldBiomes}):
+     * the native climate, elevation and landform (with the round sea fraction) over a window wide
+     * enough for the displacement, the smooth block elevation and the water over the tile plus a margin
+     * of quarts, classified at quart centres by {@link BiomeClassifier#classifyEcotones}.
+     */
+    private short[] classifyEcotones(float[][] elevUp, int i1, int j1, int H, int W, int i1n, int j1n, int i2n, int j2n,
+                                     int cropI1, int cropJ1, int nH, int nW, int scale, float pixelSizeM) {
+        int m = BiomeClassifier.ECO_MARGIN_BLOCKS;
+        int HE = H + 2 * m, WE = W + 2 * m;
+        float[] elevE = cropFlat(elevUp, cropI1 - m, cropJ1 - m, HE, WE, nH * scale, nW * scale);
+        float[] elevPadE = cropFlat(elevUp, cropI1 - m - 1, cropJ1 - m - 1, HE + 2, WE + 2, nH * scale, nW * scale);
+        WaterContext waterE = WaterContext.compute(HE, WE, i1 - m, j1 - m, scale, rivers(), pipeline.hydro());
+
+        int ep = EcotoneField.nativePad(scale, m);
+        int ai = i1n - ep, aj = j1n - ep, aH = (i2n - i1n) + 2 * ep, aW = (j2n - j1n) + 2 * ep;
+        float[][] wide = pipeline.get(ai, aj, ai + aH, aj + aW, true);
+        int P = LandformMetrics.PAD;
+        int bH = aH + 2 * P, bW = aW + 2 * P;
+        float[] elevBig = pipeline.get(ai - P, aj - P, ai + aH + P, aj + aW + P, false)[0];
+        float[] landBig = LandformMetrics.compute(elevBig, bH, bW);
+        System.arraycopy(LandformMetrics.seaDisc(elevBig, bH, bW), 0, landBig, 3 * bH * bW, bH * bW);
+        float[] land = cropChannels(landBig, LandformMetrics.CHANNELS, bH, bW, P, P, aH, aW);
+        EcotoneField field = new EcotoneField(wide[1], wide[0], land, aH, aW, ai, aj, scale);
+        return BiomeClassifier.classifyEcotones(elevE, elevPadE, HE, WE, i1 - m, j1 - m, pixelSizeM, waterE, field,
+                i1, j1, H, W);
     }
 
     // =========================================================================

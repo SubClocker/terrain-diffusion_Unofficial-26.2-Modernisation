@@ -73,5 +73,42 @@ public final class LandformMetrics {
         return total / ((double) (r1 - r0) * (c1 - c0));
     }
 
+    /**
+     * Fraction of sea pixels (elevation &lt; 0) within a disc of radius {@link #R_LARGE}: the sea channel
+     * of ecotone worlds. The square window of {@link #compute} has square iso-lines, so "any sea within
+     * the box" drew straight, axis-aligned borders around coasts; a disc draws round ones. Only rows
+     * whose full disc lies in the window are exact (callers pad by {@link #PAD} as for {@link #compute}).
+     */
+    public static float[] seaDisc(float[] elev, int H, int W) {
+        int R = R_LARGE;
+        int w1 = W + 1;
+        int[] rowSum = new int[H * w1];   // per-row prefix counts of sea pixels
+        for (int r = 0; r < H; r++) {
+            int acc = 0;
+            for (int c = 0; c < W; c++) {
+                if (elev[r * W + c] < 0f) acc++;
+                rowSum[r * w1 + c + 1] = acc;
+            }
+        }
+        int[] half = new int[2 * R + 1];
+        for (int dy = -R; dy <= R; dy++) half[dy + R] = (int) Math.floor(Math.sqrt((double) R * R - (double) dy * dy));
+        float[] out = new float[H * W];
+        for (int r = 0; r < H; r++) {
+            for (int c = 0; c < W; c++) {
+                int sea = 0, area = 0;
+                for (int dy = -R; dy <= R; dy++) {
+                    int rr = r + dy;
+                    if (rr < 0 || rr >= H) continue;
+                    int h = half[dy + R];
+                    int c0 = Math.max(0, c - h), c1 = Math.min(W, c + h + 1);
+                    sea += rowSum[rr * w1 + c1] - rowSum[rr * w1 + c0];
+                    area += c1 - c0;
+                }
+                out[r * W + c] = area > 0 ? (float) sea / area : 0f;
+            }
+        }
+        return out;
+    }
+
     private LandformMetrics() {}
 }

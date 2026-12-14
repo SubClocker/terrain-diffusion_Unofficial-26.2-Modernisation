@@ -165,6 +165,162 @@ public final class BiomeClassifier {
         return out;
     }
 
+    // ------------------------------------------------------------------
+    // Ecotone worlds (WorldBiomes 1)
+    // ------------------------------------------------------------------
+
+    /** Clean-up passes; the second absorbs the specks the first one leaves. */
+    private static final int CLEAN_PASSES = 2;
+
+    /** Quarts of margin classified around the tile so the clean-up sees every neighbour. */
+    static final int ECO_MARGIN_QUARTS = 2;
+    /** Blocks of margin the inputs of {@link #classifyEcotones} must cover around the tile. */
+    static final int ECO_MARGIN_BLOCKS = 4 * ECO_MARGIN_QUARTS + 4;
+
+    /**
+     * Classifies a tile of an ecotone world. The game reads one biome per 4x4-block column (quart, at
+     * its centre block), so only quart centres are classified, over the tile and a margin of
+     * {@link #ECO_MARGIN_QUARTS}; the zonal decisions read the climate through the displacement of
+     * {@link EcotoneField} (corrected to the pixel's own height by the lapse rate) and the
+     * topoclimate of the slope's aspect; then single stray quarts are absorbed by their neighbourhood
+     * ({@link #cleanQuarts}); the result is filled per block (each block takes its quart's biome).
+     *
+     * @param elevE      smooth elevation (m) of the window of {@code HE x WE} blocks from block row
+     *                   {@code i0E}, column {@code j0E}; it must reach {@link #ECO_MARGIN_BLOCKS} past the tile
+     * @param elevPadE   the same with one more block all round, {@code (HE + 2) x (WE + 2)}
+     * @param waterE     the water context of that window; may be null
+     * @param field      native climate, elevation and landform around the tile
+     * @param i1         block row of the tile's first row; j1 its first column; H x W its size
+     */
+    static short[] classifyEcotones(float[] elevE, float[] elevPadE, int HE, int WE, int i0E, int j0E,
+                                    float pixelSizeM, WaterContext waterE, EcotoneField field,
+                                    int i1, int j1, int H, int W) {
+        int qz0 = Math.floorDiv(i1, 4) - ECO_MARGIN_QUARTS, qx0 = Math.floorDiv(j1, 4) - ECO_MARGIN_QUARTS;
+        int qz1 = Math.floorDiv(i1 + H - 1, 4) + ECO_MARGIN_QUARTS, qx1 = Math.floorDiv(j1 + W - 1, 4) + ECO_MARGIN_QUARTS;
+        int QH = qz1 - qz0 + 1, QW = qx1 - qx0 + 1;
+        short[] q = new short[QH * QW];
+        boolean[] crisp = new boolean[QH * QW];
+        Pixel p = new Pixel();
+        float[] clim = new float[4], terr = new float[4], d = new float[2];
+        int nE = HE * WE;
+        for (int a = 0; a < QH; a++) {
+            int bz = 4 * (qz0 + a) + 2;
+            int r = Math.max(0, Math.min(HE - 1, bz - i0E));
+            for (int b = 0; b < QW; b++) {
+                int bx = 4 * (qx0 + b) + 2;
+                int c = Math.max(0, Math.min(WE - 1, bx - j0E));
+                int idx = r * WE + c;
+                for (int ch = 0; ch < 4; ch++) {
+                    clim[ch] = field.sample(EcotoneField.CLIMATE + ch, bz, bx);
+                    terr[ch] = field.sample(EcotoneField.LAND + ch, bz, bx);
+                }
+                float slope = sobelSlope(elevPadE, WE + 2, r, c, pixelSizeM);
+                double mx = (double) bx * pixelSizeM, mz = (double) bz * pixelSizeM;
+                p.set(elevE[idx], slope, clim, terr, 0, 1, mx, mz, pixelSizeM);
+                p.water(waterE, idx);
+
+                // the climate read through the displacement, brought to this pixel's height
+                EcotoneField.displacement(bz, bx, d);
+                double wz = bz + d[0], wx = bx + d[1];
+                float elevHere = Math.max(0f, field.sample(EcotoneField.ELEV, bz, bx));
+                float elevThere = Math.max(0f, field.sample(EcotoneField.ELEV, wz, wx));
+                float jit = EcotoneField.elevationJitter(bz, bx);
+                float tW = field.sample(EcotoneField.CLIMATE, wz, wx) + EcotoneField.LAPSE * (elevThere - elevHere - jit);
+                float sW = field.sample(EcotoneField.CLIMATE + 1, wz, wx);
+                float pW = field.sample(EcotoneField.CLIMATE + 2, wz, wx);
+                float cvW = field.sample(EcotoneField.CLIMATE + 3, wz, wx);
+                float seaW = field.sample(EcotoneField.LAND + 3, wz, wx);
+
+                // topoclimate: pole-facing slopes (the ground rising to the south, +z) are cooler and moister.
+                // Capped by what the displacement could do with the local climate gradient, so it shifts
+                // borders on slopes and in the mountains but cannot spread a mosaic over the plains.
+                int rn = Math.max(0, r - 2), rs = Math.min(HE - 1, r + 2);
+                float gz = (elevE[rs * WE + c] - elevE[rn * WE + c]) / ((rs - rn) * pixelSizeM);
+                float north = Math.max(-1f, Math.min(1f, 2.5f * gz));
+                float gT = gradient(field, EcotoneField.CLIMATE, bz, bx);
+                float gP = gradient(field, EcotoneField.CLIMATE + 2, bz, bx) / Math.max(50f, clim[2]);
+                float reach = EcotoneField.WARP_BLOCKS;
+                float dT = clampAbs(-EcotoneField.TOPO_T * north, gT * reach);
+                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * reach);
+                p.eco(tW, sW, pW, cvW, seaW, wx * pixelSizeM, wz * pixelSizeM, dT, pf);
+
+                int k = a * QW + b;
+                q[k] = classifyPixel(p).id();
+                crisp[k] = !p.zonal;
+            }
+        }
+        short[] clean = q;
+        for (int pass = 0; pass < CLEAN_PASSES; pass++) clean = cleanQuarts(clean, crisp, QH, QW);
+        short[] out = new short[H * W];
+        for (int r = 0; r < H; r++) {
+            int a = Math.floorDiv(i1 + r, 4) - qz0;
+            for (int c = 0; c < W; c++) {
+                out[r * W + c] = clean[a * QW + Math.floorDiv(j1 + c, 4) - qx0];
+            }
+        }
+        return out;
+    }
+
+    /** Slope (m/m) by the 3x3 Sobel stencil at (r, c) of a grid whose padded copy is {@code pw} wide. */
+    private static float sobelSlope(float[] elevPadded, int pw, int r, int c, float pixelSizeM) {
+        int b = r * pw + c;
+        float a00 = elevPadded[b], a01 = elevPadded[b + 1], a02 = elevPadded[b + 2];
+        float a10 = elevPadded[b + pw], a12 = elevPadded[b + pw + 2];
+        float a20 = elevPadded[b + 2 * pw], a21 = elevPadded[b + 2 * pw + 1], a22 = elevPadded[b + 2 * pw + 2];
+        float dx = ((a02 + 2 * a12 + a22) - (a00 + 2 * a10 + a20)) / 8f;
+        float dy = ((a20 + 2 * a21 + a22) - (a00 + 2 * a01 + a02)) / 8f;
+        return (float) Math.sqrt(dx * dx + dy * dy) / pixelSizeM;
+    }
+
+    /** Magnitude of a channel's gradient per block, over 16 blocks. */
+    private static float gradient(EcotoneField f, int ch, double bz, double bx) {
+        float gx = f.sample(ch, bz, bx + 8) - f.sample(ch, bz, bx - 8);
+        float gz = f.sample(ch, bz + 8, bx) - f.sample(ch, bz - 8, bx);
+        return (float) Math.sqrt(gx * gx + gz * gz) / 16f;
+    }
+
+    private static float clampAbs(float v, float lim) {
+        return Math.max(-lim, Math.min(lim, v));
+    }
+
+    /**
+     * Absorbs stray quarts: a quart sharing its biome with at most one of its 8 neighbours takes the
+     * most common biome around it, unless it is a landform or azonal biome ({@code crisp}: beaches,
+     * wetlands, scree, salt flats...), which keep their exact outline. Reads the input only, so the
+     * result does not depend on the order; the outer ring (margin) is left as it is.
+     */
+    static short[] cleanQuarts(short[] q, boolean[] crisp, int QH, int QW) {
+        short[] out = q.clone();
+        short[] ids = new short[8];
+        int[] cnt = new int[8];
+        for (int a = 1; a < QH - 1; a++) {
+            for (int b = 1; b < QW - 1; b++) {
+                int k = a * QW + b;
+                if (crisp[k]) continue;
+                short own = q[k];
+                int same = 0, nd = 0;
+                for (int da = -1; da <= 1; da++) {
+                    for (int db = -1; db <= 1; db++) {
+                        if (da == 0 && db == 0) continue;
+                        short id = q[k + da * QW + db];
+                        if (id == own) { same++; continue; }
+                        int j = 0;
+                        while (j < nd && ids[j] != id) j++;
+                        if (j == nd) { ids[nd] = id; cnt[nd] = 0; nd++; }
+                        cnt[j]++;
+                    }
+                }
+                if (same > 1) continue;
+                int best = -1;
+                for (int j = 0; j < nd; j++) {
+                    if (best < 0 || cnt[j] > cnt[best] || (cnt[j] == cnt[best] && ids[j] < ids[best])) best = j;
+                }
+                if (best >= 0 && cnt[best] >= 2) out[k] = ids[best];
+            }
+        }
+        return out;
+    }
+
     /** Backwards-compatible entry without landform input. */
     public static short[] classify(float[] elev, float[] climate, int i0, int j0,
                                    float[] elevPadded, int H, int W, float pixelSizeM) {
@@ -180,6 +336,8 @@ public final class BiomeClassifier {
         float tpiS, tpiL, relief, sea;
         float patch, detail;
         double mx, mz;
+        /** Where the variant patches are read: the pixel itself, or its displaced position in an ecotone world. */
+        double vmx, vmz;
         float pixelSizeM;
         Province province;
         Realm realm;
@@ -204,6 +362,9 @@ public final class BiomeClassifier {
             this.slope = slope;
             this.mx = mx;
             this.mz = mz;
+            this.vmx = mx;
+            this.vmz = mz;
+            this.hasEco = false;
             this.pixelSizeM = pixelSizeM;
             // climate, gently perturbed so zone borders are irregular rather than iso-lines
             float tNoise = TEMP_NOISE.GetNoise((float) (mx / 9000.0), (float) (mz / 9000.0));
@@ -233,6 +394,68 @@ public final class BiomeClassifier {
             this.province = province(mx, mz);
             this.realm = realm(mx, mz);
             this.volcanic = volcanicIntensity(mx, mz);
+        }
+
+        // ---- ecotone worlds (WorldBiomes 1): a raw and a displaced ("eco") climate ----
+        /** Whether {@link #eco} was set: the zonal decisions then read the displaced climate. */
+        boolean hasEco;
+        /** Whether the last {@link #baseBiome} reached the climate (zonal) decisions. */
+        boolean zonal;
+        private final float[] raw = new float[11], eco = new float[11];
+        private double rawVx, rawVz, ecoVx, ecoVz;
+
+        /**
+         * Sets the displaced climate of an ecotone world: the four climate channels (as the model gives
+         * them), the sea fraction and the noise read at the displaced position (metres), plus the
+         * topoclimate offsets. The raw state (as {@link #set} left it) is kept for the azonal decisions.
+         */
+        void eco(float tRaw, float tStdRaw, float pRaw, float pCvRaw, float seaD, double wmx, double wmz,
+                 float dT, float pFactor) {
+            save(raw);
+            rawVx = mx; rawVz = mz;
+            float tNoise = TEMP_NOISE.GetNoise((float) (wmx / 9000.0), (float) (wmz / 9000.0));
+            float mNoise = MOIST_NOISE.GetNoise((float) (wmx / 7000.0), (float) (wmz / 7000.0));
+            this.t = tRaw + 0.8f * tNoise + dT;
+            this.p = Math.max(0f, pRaw) * (1f + 0.12f * mNoise) * pFactor;
+            float sNoise = SEASON_NOISE.GetNoise((float) (wmx / 1800.0), (float) (wmz / 1800.0));
+            this.pCv = pCvRaw + 4f * sNoise;
+            this.pth = 20f * Math.max(t, 0f) + 140f;
+            this.dry = p / pth;
+            this.tStd = correctedSeasonality(Math.max(0f, tStdRaw / 100f), t, dry) - 0.3f * sNoise;
+            float amp = 1.414f * tStd;
+            this.tMax = t + amp;
+            this.tMin = t - amp;
+            this.sea = seaD;
+            this.patch = PATCH_NOISE.GetNoise((float) (wmx / 2500.0), (float) (wmz / 2500.0));
+            this.detail = DETAIL_NOISE.GetNoise((float) (wmx / 700.0), (float) (wmz / 700.0));
+            save(eco);
+            ecoVx = wmx; ecoVz = wmz;
+            hasEco = true;
+            useRaw();
+        }
+
+        /** The pixel's own climate (sea, ice, coast and azonal decisions). No-op in classic worlds. */
+        void useRaw() {
+            if (!hasEco) return;
+            load(raw);
+            vmx = rawVx; vmz = rawVz;
+        }
+
+        /** The displaced climate (tree line, zonal biomes and their variants). No-op in classic worlds. */
+        void useEco() {
+            if (!hasEco) return;
+            load(eco);
+            vmx = ecoVx; vmz = ecoVz;
+        }
+
+        private void save(float[] a) {
+            a[0] = t; a[1] = tStd; a[2] = tMax; a[3] = tMin; a[4] = p; a[5] = pCv; a[6] = pth; a[7] = dry;
+            a[8] = sea; a[9] = patch; a[10] = detail;
+        }
+
+        private void load(float[] a) {
+            t = a[0]; tStd = a[1]; tMax = a[2]; tMin = a[3]; p = a[4]; pCv = a[5]; pth = a[6]; dry = a[7];
+            sea = a[8]; patch = a[9]; detail = a[10];
         }
 
         /**
@@ -342,6 +565,8 @@ public final class BiomeClassifier {
     }
 
     static TDBiome baseBiome(Pixel x) {
+        x.useRaw();
+        x.zonal = false;
         if (x.elev < 0f) return sea(x);
 
         // perennial ice
@@ -357,6 +582,9 @@ public final class BiomeClassifier {
         TDBiome azonal = azonal(x);
         if (azonal != null) return azonal;
 
+        // from here on the climate decides: in ecotone worlds, the displaced climate
+        x.useEco();
+        x.zonal = true;
         // tree line
         float j = x.jitter();
         // krummholz (or, in oceanic ranges, mountain birch) belt straddling the mountain tree line
@@ -432,8 +660,8 @@ public final class BiomeClassifier {
         int h = (o + 1) * 0x9E3779B9;
         float u = ((h >>> 8) & 0xFFFF) / 65535f;
         double scale = 2000.0 * Math.pow(4.0, u);
-        float px = (float) (x.mx / scale + 31.7 * o);
-        float pz = (float) (x.mz / scale - 17.3 * o);
+        float px = (float) (x.vmx / scale + 31.7 * o);
+        float pz = (float) (x.vmz / scale - 17.3 * o);
         float wx = VARIANT_WARP.GetNoise(px * 0.25f, pz * 0.25f);
         float wz = VARIANT_WARP.GetNoise(px * 0.25f + 57.1f, pz * 0.25f - 43.9f);
         float n = VARIANT_NOISE.GetNoise(px + 0.7f * wx, pz + 0.7f * wz);

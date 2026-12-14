@@ -103,11 +103,17 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.reset();
             WindHazardClient.reset();
             com.github.xandergos.terraindiffusionmc.client.weather.PrecipSlant.reset();
+            com.github.xandergos.terraindiffusionmc.client.tint.TintField.reset();
         });
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) ->
-                com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos()));
-        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) ->
-                com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos()));
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
+            com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos());
+            com.github.xandergos.terraindiffusionmc.client.tint.TintField.onChunkUnload(chunk);
+        });
+        net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
+            com.github.xandergos.terraindiffusionmc.client.ambient.AmbientScanner.forget(chunk.getPos());
+            // smooth biome colours: this chunk's biomes, and a refresh of the colours around it
+            com.github.xandergos.terraindiffusionmc.client.tint.TintField.onChunkLoad(level, chunk);
+        });
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) ->
                 com.github.xandergos.terraindiffusionmc.client.ambient.AmbientCommand.register(dispatcher));
         // the weather to shader packs (Iris, Distant Horizons, Photon)
