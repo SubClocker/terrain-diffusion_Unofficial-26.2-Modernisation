@@ -15,10 +15,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Smooth biome colours (grass, foliage, dry foliage and water) for Terrain Diffusion's biomes: a
@@ -30,7 +32,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * its quart centres plus a one-quart apron, and read per block by bilinear interpolation: continuous,
  * no steps. Fields are made on demand by whatever thread asks for a colour (Sodium's meshing threads,
  * vanilla's section compiler), and refreshed by one low-priority worker when chunks load nearby;
- * a section is rebuilt only if its colours changed visibly (by more than one step of 255).
+ * the worker waits for a burst of chunk loads to settle, and a chunk's non-empty sections are rebuilt
+ * only if its colours changed visibly (by more than one step of 255).
  *
  * <p>Read through the four {@link BiomeColors} resolvers (see {@code BiomeColorsMixin}), which both
  * vanilla and Sodium (and so Iris and shader packs, which take the vertex colour) use. Biomes of other
@@ -55,10 +58,21 @@ public final class TintField {
     /** A biome with vanilla's swamp grass modifier, to ask for the mottled swamp grass at a block. */
     private static volatile Biome swampBiome;
     /** Bumped when the settings change: fields made under older settings are dropped. */
-    private static volatile int epoch;
+    private static final AtomicInteger EPOCH = new AtomicInteger();
+    /**
+     * Fields being computed on demand right now (count per chunk): a chunk loading meanwhile queues them
+     * for a refresh, as it does fields already made, so no field misses a neighbour that arrived while
+     * it was being computed.
+     */
+    private static final ConcurrentHashMap<Long, Integer> IN_FLIGHT = new ConcurrentHashMap<>();
+    /** The level the samples belong to: another level (dimension change, new world) starts afresh. */
+    private static volatile ClientLevel sampledLevel;
 
     private static final Object QUEUE_LOCK = new Object();
-    private static final LinkedHashSet<Long> QUEUE = new LinkedHashSet<>();
+    /** Chunks whose fields want a refresh, with the time (ns) they were last queued. */
+    private static final LinkedHashMap<Long, Long> QUEUE = new LinkedHashMap<>();
+    /** The worker refreshes once nothing was queued for this long (ns), or the oldest entry waited {@link #MAX_WAIT_NS}. */
+    private static final long QUIET_NS = 250_000_000L, MAX_WAIT_NS = 1_000_000_000L;
     private static volatile Thread worker;
 
     /** A chunk's blurred quart colours, 16-bit fixed point (see {@link TintBlur#quantise}). */
@@ -86,6 +100,11 @@ public final class TintField {
         return ClientSettings.colourBlend().sigma;
     }
 
+    /** Whether water colours are blended (otherwise they are vanilla's, see {@link TintResolver}). */
+    static boolean waterBlended() {
+        return ClientSettings.waterBlend() != ClientSettings.WaterBlend.OFF;
+    }
+
     /** Blur sigma (blocks) of water colour; 0 when water keeps vanilla's colours. */
     static float waterSigma() {
         float s = sigma();
@@ -107,8 +126,8 @@ public final class TintField {
 
     /** Drops every field and redraws the world (after a settings change). */
     public static void settingsChanged() {
-        epoch++;
-        version++;
+        EPOCH.incrementAndGet();
+        VERSION.incrementAndGet();
         FIELDS.clear();
         Minecraft mc = Minecraft.getInstance();
         ClientLevel level = mc.level;
@@ -127,20 +146,42 @@ public final class TintField {
             QUEUE.clear();
         }
         swampBiome = null;
-        version++;
+        sampledLevel = null;
+        VERSION.incrementAndGet();
     }
 
     // ------------------------------------------------------------------ chunk events (main thread)
 
     public static void onChunkLoad(ClientLevel level, LevelChunk chunk) {
+        if (level != sampledLevel) {
+            // another dimension or world: the samples held are of chunks that are not there any more
+            if (sampledLevel != null) {
+                RAW.clear();
+                FIELDS.clear();
+                synchronized (QUEUE_LOCK) {
+                    QUEUE.clear();
+                }
+                VERSION.incrementAndGet();
+            }
+            sampledLevel = level;
+        }
         sampleChunk(level, chunk);
         invalidateAround(chunk.getPos().x(), chunk.getPos().z());
+    }
+
+    /** The server changed a chunk's biomes (e.g. {@code /fillbiome}): sample it again. Main thread. */
+    public static void onBiomesChanged(ClientLevel level, int cx, int cz) {
+        if (level != sampledLevel) return;
+        LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
+        if (chunk == null) return;
+        sampleChunk(level, chunk);
+        invalidateAround(cx, cz);
     }
 
     public static void onChunkUnload(LevelChunk chunk) {
         long key = key(chunk.getPos().x(), chunk.getPos().z());
         RAW.remove(key);
-        if (FIELDS.remove(key) != null) version++;
+        if (FIELDS.remove(key) != null) VERSION.incrementAndGet();
     }
 
     private static void sampleChunk(ClientLevel level, LevelChunk chunk) {
@@ -163,7 +204,7 @@ public final class TintField {
                 boolean swamp = b.getSpecialEffects().grassColorModifier() == BiomeSpecialEffects.GrassColorModifier.SWAMP;
                 if (swamp && swampBiome == null) swampBiome = b;
                 raw[s] = swamp ? -1 : origGrass.getColor(b, x, z) & 0xFFFFFF;
-                raw[s + 1] = origFoliage.getColor(b, x, z) & 0xFFFFFF;
+                raw[s + 1] = (origFoliage.getColor(b, x, z) & 0xFFFFFF) | (isNarrow(h) ? TintBlur.NARROW : 0);
                 raw[s + 2] = origDry.getColor(b, x, z) & 0xFFFFFF;
                 raw[s + 3] = origWater.getColor(b, x, z) & 0xFFFFFF;
             }
@@ -173,19 +214,44 @@ public final class TintField {
         else RAW.remove(key);
     }
 
-    /** Queues the fields that read this chunk for a refresh (worker thread). */
+    /**
+     * The mod's narrow landform biomes (river banks, beaches, marshes, oases): strips a few quarts
+     * wide that keep their own colour instead of melting into the wide blend.
+     */
+    private static final Set<String> NARROW_BIOMES = Set.of(
+            "riparian_forest", "desert_palm_oasis", "bottomland_hardwood_forest", "alder_carr",
+            "freshwater_marsh", "reed_bed", "fen", "mangrove_forest", "nipa_palm_swamp",
+            "sandy_beach", "shingle_beach", "black_sand_beach", "coastal_dune_field",
+            "salt_marsh", "tidal_mudflats", "sea_cliffs", "chalk_cliffs");
+
+    private static boolean isNarrow(Holder<Biome> h) {
+        return h.unwrapKey().map(k -> "terrain-diffusion-mc".equals(k.identifier().getNamespace())
+                && NARROW_BIOMES.contains(k.identifier().getPath())).orElse(false);
+    }
+
+    /**
+     * Queues the fields that read this chunk (made, or being made right now) for a refresh on the
+     * worker thread. Called after the chunk's samples are stored, so a field being computed either
+     * read them or is queued here.
+     */
     private static void invalidateAround(int cx, int cz) {
         if (!active()) return;
         int R = reachChunks();
+        long now = System.nanoTime();
+        boolean any = false;
         synchronized (QUEUE_LOCK) {
             for (int dz = -R; dz <= R; dz++)
                 for (int dx = -R; dx <= R; dx++) {
                     long k = key(cx + dx, cz + dz);
-                    if (FIELDS.containsKey(k)) QUEUE.add(k);
+                    if (FIELDS.containsKey(k) || IN_FLIGHT.containsKey(k)) {
+                        QUEUE.remove(k);
+                        QUEUE.put(k, now);
+                        any = true;
+                    }
                 }
-            QUEUE_LOCK.notifyAll();
+            if (any) QUEUE_LOCK.notifyAll();
         }
-        ensureWorker();
+        if (any) ensureWorker();
     }
 
     /** Kernel radius in quarts of the wider of the two blurs. */
@@ -209,14 +275,22 @@ public final class TintField {
     private static Field field(int cx, int cz) {
         long key = key(cx, cz);
         Field f = FIELDS.get(key);
-        int e = epoch;
+        int e = EPOCH.get();
         if (f != null && f.epoch == e) return f;
-        float[] grid = compute(cx, cz);
-        if (grid == null) return null;
-        Field made = new Field(TintBlur.quantise(grid), e);
-        Field prev = FIELDS.putIfAbsent(key, made);
-        if (prev != null && prev.epoch == e) return prev;
-        if (prev != null) FIELDS.put(key, made);
+        IN_FLIGHT.merge(key, 1, Integer::sum);
+        Field made;
+        try {
+            float[] grid = compute(cx, cz);
+            if (grid == null) return null;
+            made = new Field(TintBlur.quantise(grid), e);
+            Field prev = FIELDS.putIfAbsent(key, made);
+            if (prev != null && prev.epoch == e) return prev;
+            if (prev != null) FIELDS.put(key, made);
+        } finally {
+            IN_FLIGHT.computeIfPresent(key, (k, n) -> n <= 1 ? null : n - 1);
+        }
+        // the chunk unloaded while its field was computed: don't keep it
+        if (!RAW.containsKey(key)) FIELDS.remove(key, made);
         return made;
     }
 
@@ -235,7 +309,7 @@ public final class TintField {
         Memo memo = MEMO.get();
         int slot = ((bx * 0x9E3779B1) ^ (bz * 0x85EBCA6B) ^ (channel * 0x27D4EB2F)) >>> (32 - Memo.BITS);
         long mk = ((long) bx << 34) ^ ((long) (bz & 0x3FFFFFFF) << 2) ^ channel;
-        int ver = version;
+        int ver = VERSION.get();
         if (whole && memo.keys[slot] == mk && memo.ver[slot] == ver) return memo.vals[slot];
         int c = sampleField(channel, x, z, bx, bz);
         if (whole && c >= 0) {   // "no field yet" is not remembered: the chunk may arrive any moment
@@ -246,7 +320,7 @@ public final class TintField {
         return c;
     }
 
-    /** Per-thread memo of recent colours, valid while {@link #version} is unchanged. */
+    /** Per-thread memo of recent colours, valid while {@link #VERSION} is unchanged. */
     private static final class Memo {
         static final int BITS = 11;
         final long[] keys = new long[1 << BITS];
@@ -260,7 +334,13 @@ public final class TintField {
 
     private static final ThreadLocal<Memo> MEMO = ThreadLocal.withInitial(Memo::new);
     /** Bumped whenever a published field changes or is dropped, which voids the memos. */
-    private static volatile int version;
+    private static final AtomicInteger VERSION = new AtomicInteger();
+    /** Vanilla's mottled swamp grass at a block. */
+    private static final TintBlur.SwampColour SWAMP = (x, z) -> {
+        Biome sb = swampBiome;
+        ColorResolver g = origGrass;
+        return sb != null && g != null ? g.getColor(sb, x, z) : -1;
+    };
 
     private static int sampleField(int channel, double x, double z, int bx, int bz) {
         int cx = bx >> 4, cz = bz >> 4;
@@ -268,17 +348,14 @@ public final class TintField {
         long[] lk = LAST_KEY.get();
         Field[] lf = LAST_FIELD.get();
         Field f = lf[0];
-        if (lk[0] != key || f == null || f.epoch != epoch || FIELDS.get(key) != f) {
+        if (lk[0] != key || f == null || f.epoch != EPOCH.get() || FIELDS.get(key) != f) {
             f = field(cx, cz);
             if (f == null) return -1;
             lk[0] = key;
             lf[0] = f;
         }
         float lx = (float) (x - (cx << 4)), lz = (float) (z - (cz << 4));
-        return TintBlur.colour(f.grid, channel, lx, lz, ClientSettings.blendLinear(), () -> {
-            Biome sb = swampBiome;
-            return sb != null ? origGrass.getColor(sb, x, z) : -1;
-        });
+        return TintBlur.colour(f.grid, channel, lx, lz, ClientSettings.blendLinear(), SWAMP, x, z);
     }
 
     // ------------------------------------------------------------------ worker
@@ -295,41 +372,74 @@ public final class TintField {
         }
     }
 
-    /** Refreshes queued fields in batches; rebuilds the sections of the chunks whose colours changed visibly. */
+    /**
+     * Refreshes queued fields in batches, once the chunk loads around them have settled (nothing queued
+     * for {@link #QUIET_NS}, or the oldest waited {@link #MAX_WAIT_NS}), so a field is refreshed once per
+     * burst rather than once per ring of chunks arriving; rebuilds the chunks whose colours changed visibly.
+     */
     private static void workLoop() {
         List<Long> batch = new ArrayList<>();
         while (true) {
             try {
                 synchronized (QUEUE_LOCK) {
-                    while (QUEUE.isEmpty()) QUEUE_LOCK.wait();
-                }
-                Thread.sleep(150);   // let a burst of chunk loads settle before refreshing
-                synchronized (QUEUE_LOCK) {
-                    batch.addAll(QUEUE);
+                    while (true) {
+                        if (QUEUE.isEmpty()) {
+                            QUEUE_LOCK.wait();
+                            continue;
+                        }
+                        long now = System.nanoTime(), oldest = Long.MAX_VALUE, newest = Long.MIN_VALUE;
+                        for (long t : QUEUE.values()) {
+                            oldest = Math.min(oldest, t);
+                            newest = Math.max(newest, t);
+                        }
+                        long wait = Math.min(newest + QUIET_NS, oldest + MAX_WAIT_NS) - now;
+                        if (wait <= 0) break;
+                        QUEUE_LOCK.wait(Math.max(1L, wait / 1_000_000L));
+                    }
+                    batch.addAll(QUEUE.keySet());
                     QUEUE.clear();
                 }
                 List<Long> changed = new ArrayList<>();
-                int e = epoch;
+                List<Long> retry = new ArrayList<>();
+                int e = EPOCH.get();
                 for (long key : batch) {
                     Field old = FIELDS.get(key);
-                    if (old == null) continue;   // never asked for: made on demand later
+                    if (old == null) {
+                        // being made on demand right now (it may have missed a neighbour): look again later
+                        if (IN_FLIGHT.containsKey(key)) retry.add(key);
+                        continue;
+                    }
                     int cx = (int) (key >> 32), cz = (int) key;
                     float[] grid = compute(cx, cz);
                     if (grid == null) {
-                        FIELDS.remove(key);
-                        version++;
+                        if (FIELDS.remove(key, old)) VERSION.incrementAndGet();
                         continue;
                     }
                     char[] q = TintBlur.quantise(grid);
                     if (old.epoch == e && !visiblyDifferent(old.grid, q)) continue;
-                    FIELDS.put(key, new Field(q, e));
-                    version++;
+                    Field made = new Field(q, e);
+                    if (!FIELDS.replace(key, old, made)) continue;   // unloaded or replaced meanwhile
+                    if (!RAW.containsKey(key)) {
+                        FIELDS.remove(key, made);
+                        continue;
+                    }
+                    VERSION.incrementAndGet();
                     changed.add(key);
                 }
                 batch.clear();
+                if (!retry.isEmpty()) {
+                    long now = System.nanoTime();
+                    synchronized (QUEUE_LOCK) {
+                        for (long k : retry) QUEUE.putIfAbsent(k, now);
+                    }
+                }
                 if (!changed.isEmpty()) {
                     Minecraft mc = Minecraft.getInstance();
-                    mc.execute(() -> redraw(mc, changed));
+                    synchronized (DIRTY) {
+                        boolean schedule = DIRTY.isEmpty();
+                        DIRTY.addAll(changed);
+                        if (schedule) mc.execute(() -> redraw(mc));
+                    }
                 }
             } catch (InterruptedException ie) {
                 return;
@@ -338,6 +448,9 @@ public final class TintField {
             }
         }
     }
+
+    /** Chunks whose colours changed, waiting for the main thread to rebuild them (each once). */
+    private static final Set<Long> DIRTY = new LinkedHashSet<>();
 
     /** Whether any blurred quart colour differs by more than one sRGB step (or appears / disappears). */
     private static boolean visiblyDifferent(char[] a, char[] b) {
@@ -358,14 +471,38 @@ public final class TintField {
         return false;
     }
 
-    private static void redraw(Minecraft mc, List<Long> chunks) {
+    /**
+     * Drops the cached colours of the changed chunks and rebuilds their sections that hold blocks (all
+     * empty sections stay as they are). With vanilla's own blend radius above 0 the blocks next to a
+     * chunk read its colours too, so the neighbours are refreshed with it. Main thread.
+     */
+    private static void redraw(Minecraft mc) {
+        Set<Long> columns = new LinkedHashSet<>();
+        int blend = mc.options.biomeBlendRadius().get();
+        synchronized (DIRTY) {
+            for (long key : DIRTY) {
+                int cx = (int) (key >> 32), cz = (int) key;
+                if (blend <= 0) {
+                    columns.add(key);
+                    continue;
+                }
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++) columns.add(key(cx + dx, cz + dz));
+            }
+            DIRTY.clear();
+        }
         ClientLevel level = mc.level;
         if (level == null) return;
-        int y0 = level.getMinSectionY(), y1 = level.getMaxSectionY();
-        for (long key : chunks) {
+        for (long key : columns) {
             int cx = (int) (key >> 32), cz = (int) key;
+            LevelChunk chunk = level.getChunkSource().getChunk(cx, cz, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, false);
+            if (chunk == null) continue;
             ClientTintCaches.invalidate(level, cx, cz);
-            for (int sy = y0; sy <= y1; sy++) mc.levelExtractor.setSectionDirty(cx, sy, cz);
+            var sections = chunk.getSections();
+            for (int i = 0; i < sections.length; i++) {
+                if (sections[i] == null || sections[i].hasOnlyAir()) continue;
+                mc.levelExtractor.setSectionDirty(cx, level.getSectionYFromSectionIndex(i), cz);
+            }
         }
     }
 

@@ -25,7 +25,7 @@ public final class TintResolver implements ColorResolver {
 
     @Override
     public int getColor(Biome biome, double x, double z) {
-        if (TintField.active() && TintField.covers(biome)) {
+        if (TintField.active() && TintField.covers(biome) && (channel != TintField.WATER || TintField.waterBlended())) {
             int c = TintField.sample(channel, x, z);
             if (c >= 0) return c;
         }

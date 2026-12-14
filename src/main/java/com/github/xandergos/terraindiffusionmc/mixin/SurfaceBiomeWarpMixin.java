@@ -25,4 +25,12 @@ public abstract class SurfaceBiomeWarpMixin {
     private Function<BlockPos, Holder<Biome>> terrainDiffusion$warpSurfaceBiomes(Function<BlockPos, Holder<Biome>> getter) {
         return SurfaceBiomeWarp.wrap(getter);
     }
+
+    /** The same for the top block a carver exposes (canyon and cave floors open to the sky). */
+    @ModifyArg(method = "topMaterial", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/levelgen/SurfaceRules$Context;<init>(Lnet/minecraft/world/level/levelgen/SurfaceSystem;Lnet/minecraft/world/level/levelgen/RandomState;Lnet/minecraft/world/level/chunk/ChunkAccess;Lnet/minecraft/world/level/levelgen/NoiseChunk;Ljava/util/function/Function;Lnet/minecraft/world/level/levelgen/WorldGenerationContext;Ljava/util/Set;)V"),
+            index = 4)
+    private Function<BlockPos, Holder<Biome>> terrainDiffusion$warpCarverTopBiomes(Function<BlockPos, Holder<Biome>> getter) {
+        return SurfaceBiomeWarp.wrap(getter);
+    }
 }
