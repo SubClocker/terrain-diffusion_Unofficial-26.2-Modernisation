@@ -29,12 +29,18 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   instead of being trenched through the spurs and ridges the coarse router could not see: a
  *   river's water level follows the 30 m ground (a stream cuts only as deep as its discharge lets
  *   it), and a stream that would cut deeper is laid anew down the way water takes on that ground
- *   (as worlds made with the experimental rivers v5 do). New worlds get it.</li>
+ *   (as worlds made with the experimental rivers v5 do).</li>
+ *   <li>{@link #DRAINAGE} (7): as valleys, and water follows the lowest ground of the finished
+ *   30 m terrain all the way: rivers cross from cell to cell over the lowest pass of the ground
+ *   along the shared edge, run down the way water takes on that ground and meet at real
+ *   confluences on the valley floors; small hollows on the way are cut through or hold ponds; and
+ *   a dense network of streams, one block wide at their heads, rises wherever enough ground drains
+ *   to a point. New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5, VALLEYS = 6;
-    public static final int CURRENT = VALLEYS;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5, VALLEYS = 6, DRAINAGE = 7;
+    public static final int CURRENT = DRAINAGE;
 
     private static volatile int version = CURRENT;
 
@@ -73,6 +79,11 @@ public final class WorldRelief {
     /** Whether rivers follow the valleys of the finished ground (version 6). */
     public static boolean valleys() {
         return version >= VALLEYS;
+    }
+
+    /** Whether water follows the lowest ground of the finished terrain, with a dense stream network (version 7). */
+    public static boolean drainage() {
+        return version >= DRAINAGE;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */

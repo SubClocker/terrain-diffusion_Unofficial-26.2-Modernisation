@@ -16,7 +16,7 @@ import java.util.Arrays;
  * standing across a river where its level steps down a block. Beside it the banks rise from
  * just above the water, cutting whatever stands higher and building a bank wherever the ground
  * lies below the water, and blend back into the untouched terrain further out. Channels are at
- * least two blocks wide.
+ * least two blocks wide (one block since relief version 7, whose streams start that narrow).
  *
  * <p>In worlds since terrain version 3 ({@link WorldTerrain#naturalRivers()}) the bed is shaped:
  * its deepest line swings towards the outer bank of a bend, where the bank is cut steep, while a
@@ -142,6 +142,10 @@ final class RiverCarver {
         if (router == null) return null;
         boolean natural = WorldTerrain.naturalRivers();
         float bm = RES / scale;    // metres per block
+        // half width a channel is carved at the least: a block (two blocks wide); where relief
+        // version 7 lays the rivers (not in worlds with the experimental rivers v5) half a block,
+        // so the streams of the denser network start one block wide
+        float minHw = RiverRouter.fineDrainage() ? 0.5f * bm : bm;
         int ci0 = Math.floorDiv(Math.floorDiv(i0, scale), HydroNetwork.CELL);
         int ci1 = Math.floorDiv(Math.floorDiv(i0 + H - 1, scale), HydroNetwork.CELL);
         int cj0 = Math.floorDiv(Math.floorDiv(j0, scale), HydroNetwork.CELL);
@@ -233,7 +237,7 @@ final class RiverCarver {
                                 t = Math.max(0f, Math.min(1f, t));
                                 float qi = ai + t * di - pi, qj = aj + t * dj - pj;
                                 float d = (float) Math.sqrt(qi * qi + qj * qj) * RES;
-                                float hw = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), bm);
+                                float hw = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), minHw);
                                 float bank = Math.max(lerp(r.bank[k], r.bank[k + 1], t), 2.5f * bm);
                                 float reach = Math.min(hw + bank, lerp(r.reachLimit[k], r.reachLimit[k + 1], t));
                                 if (d >= reach) continue;
