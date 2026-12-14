@@ -135,6 +135,9 @@ final class RiverCarver {
         }
     }
 
+    /** Relief version 7: the most (m) a bank is built up over the ground to keep water in. */
+    private static final float LIP_M = 2f;
+
     /**
      * Carves the rivers into {@code elev} (metres; H x W block pixels starting at block row i0 and
      * column j0) in place.
@@ -232,6 +235,11 @@ final class RiverCarver {
                         float segLen = (float) Math.sqrt(l2);
                         float ui = segLen > 0f ? di / segLen : 0f, uj = segLen > 0f ? dj / segLen : 0f;
                         float slope = segLen > 0f ? Math.max(0f, r.level[k] - r.level[k + 1]) / (segLen * RES) : 0f;
+                        // (relief version 7) the narrowest channel is as wide across as a line of
+                        // blocks drawn edge to edge along it: one block where it runs along the
+                        // blocks, a staircase whose steps share a side (not only a corner) where it
+                        // runs across them, so a stream a block wide is one body of water
+                        float segMinHw = v7 ? Math.max(minHw, 0.5f * bm * (Math.abs(ui) + Math.abs(uj))) : minHw;
                         for (int y = rr0; y < rr1; y++) {
                             float pi = (i0 + y + 0.5f) / scale;
                             for (int x = rc0; x < rc1; x++) {
@@ -242,7 +250,7 @@ final class RiverCarver {
                                 t = Math.max(0f, Math.min(1f, t));
                                 float qi = ai + t * di - pi, qj = aj + t * dj - pj;
                                 float d = (float) Math.sqrt(qi * qi + qj * qj) * RES;
-                                float hw = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), minHw);
+                                float hw = Math.max(lerp(r.halfWidth[k], r.halfWidth[k + 1], t), segMinHw);
                                 float bank = Math.max(lerp(r.bank[k], r.bank[k + 1], t), 2.5f * bm);
                                 float reach = Math.min(hw + bank, lerp(r.reachLimit[k], r.reachLimit[k + 1], t));
                                 if (d >= reach) continue;
@@ -367,7 +375,10 @@ final class RiverCarver {
                 jd = jtmp[0];
                 junctionHalfWidth = jtmp[1];
             }
-            if (d < hw) {
+            // (relief version 7: a half-open band, by a hundredth of a block to one side, so a line
+            // through the middles of blocks takes the blocks on one side of it, not both or neither)
+            boolean inChannel = v7 ? Math.abs(near.n[p] - 0.01f * bm) < hw : d < hw;
+            if (inChannel) {
                 float depth = natural ? shapedDepth(near, p, bm, bx, bz) : bedDepth(near, p, bm);
                 float u = d / hw;
                 if (v4 && jd < Float.MAX_VALUE) {
@@ -381,6 +392,9 @@ final class RiverCarver {
                     h = Math.min(ground, L - depth);
                     // at least one block of water, however the heights round to blocks
                     h = Math.min(h, highestAtOrBelow(yw - 1, scale));
+                    // (relief version 7) a stream up to three blocks wide is a block deep, its
+                    // bed the block under its water
+                    if (v7 && hw < 1.5f * bm) h = Math.min(ground, highestAtOrBelow(yw - 1, scale));
                     if (yw > sea && !(v4 && ground0[p] < 0f)) {
                         water[p] = toShort(L);
                         // current: along the channel, faster on steeper reaches and mid-stream
@@ -397,6 +411,8 @@ final class RiverCarver {
                 }
             } else {
                 h = natural ? shapedBank(near, p, ground, bm, bx, bz, v7) : classicBank(near, p, ground, bm);
+                // (relief version 7) a bank is built up no more than a lip over the ground
+                if (v7) h = Math.min(h, ground + LIP_M);
                 if (v4) {
                     // a river at the sea's level holds no water above it: its banks only cut
                     if (yw <= sea) h = Math.min(h, ground);
@@ -466,6 +482,77 @@ final class RiverCarver {
             if (!anyBar) return null;
         }
 
+        if (v7 && anyWater) {
+            // relief version 7: where two blocks of water touch only at a corner (as where a
+            // course bends, two courses meet, or a pond's shore runs across the blocks) the block beside them both that lies
+            // lower holds water too, at the lower of their levels, with its bed a block under it:
+            // the water is one body, not two touching at a corner. Judged on the water as carved
+            // above, so the blocks filled are the same whichever window they are carved in
+            short[] wa = water.clone();
+            for (int y = 0; y + 1 < H; y++) {
+                for (int x = 0; x + 1 < W; x++) {
+                    int p00 = y * W + x, p01 = p00 + 1, p10 = p00 + W, p11 = p10 + 1;
+                    boolean a = wa[p00] != NO_WATER, b = wa[p01] != NO_WATER, c = wa[p10] != NO_WATER, d = wa[p11] != NO_WATER;
+                    int u, v, e, f;
+                    if (a && d && wa[p01] == NO_WATER && wa[p10] == NO_WATER) {
+                        u = p00;
+                        v = p11;
+                        e = p01;
+                        f = p10;
+                    } else if (b && c && wa[p00] == NO_WATER && wa[p11] == NO_WATER) {
+                        u = p01;
+                        v = p10;
+                        e = p00;
+                        f = p11;
+                    } else {
+                        continue;
+                    }
+                    int fill = elev[e] < elev[f] || (elev[e] == elev[f] && ((x + y) & 1) == 0) ? e : f;
+                    short lv = (short) Math.min(wa[u], wa[v]);
+                    int yw = yOf(lv, scale);
+                    if (yw <= sea || (v4 && ground0[fill] < 0f)) continue;
+                    if (water[fill] == NO_WATER || water[fill] > lv) {
+                        water[fill] = lv;
+                        flow[fill] = flow[wa[u] <= wa[v] ? u : v];
+                    }
+                    elev[fill] = Math.min(elev[fill], highestAtOrBelow(yw - 1, scale));
+                }
+            }
+            // relief version 7: water a bank beside it could only keep in standing more than a lip
+            // over the ground there comes down to what such a lip keeps in (the bed below it
+            // with it): water never stands over the ground beside it on a built-up bank. Each
+            // block is judged by its four neighbours as carved above (beyond the window's edge
+            // none), so the water lowered is the same whichever window a block is carved in;
+            // at the window's ring a neighbour may be judged higher, which only keeps a bank
+            // within the window as high as the water there (never lower)
+            short[] w0 = water.clone();
+            for (int p = 0; p < H * W; p++) {
+                if (w0[p] == NO_WATER || (flow[p] & 0xff) == 0) continue;   // (a lake's still water: its basin holds it)
+                int y = p / W, x = p % W;
+                float cap = Float.MAX_VALUE;
+                for (int k = 0; k < 4; k++) {
+                    int yy = y + (k == 0 ? -1 : k == 1 ? 1 : 0), xx = x + (k == 2 ? -1 : k == 3 ? 1 : 0);
+                    if (yy < 0 || xx < 0 || yy >= H || xx >= W) continue;
+                    int q = yy * W + xx;
+                    if (w0[q] != NO_WATER) continue;
+                    int yw = yOf(w0[p], scale);
+                    if (yOf(toShort(elev[q]), scale) >= yw) continue;   // holds it already
+                    float nat = ground0 != null ? ground0[q] : elev[q];
+                    cap = Math.min(cap, nat + LIP_M);
+                }
+                if (cap == Float.MAX_VALUE || cap >= w0[p]) continue;
+                short ws = toShort(cap);
+                int yw = yOf(ws, scale);
+                if (yw <= sea) {
+                    water[p] = NO_WATER;
+                    flow[p] = 0;
+                } else {
+                    water[p] = ws;
+                    elev[p] = Math.min(elev[p], highestAtOrBelow(yw - 1, scale));
+                }
+            }
+        }
+
         // keep the water in: ground beside a channel reaches at least the water's surface
         for (int y = 0; y < H; y++) {
             for (int x = 0; x < W; x++) {
@@ -479,12 +566,23 @@ final class RiverCarver {
                 if (x > 0 && holds(water, flow, p - 1, lakesOnly)) need = Math.max(need, yOf(water[p - 1], scale));
                 if (x + 1 < W && holds(water, flow, p + 1, lakesOnly)) need = Math.max(need, yOf(water[p + 1], scale));
                 if (need == Integer.MIN_VALUE) continue;
+                if (v7) {
+                    // (relief version 7: to the water's surface, in metres as in blocks)
+                    float needM = -Float.MAX_VALUE;
+                    if (y > 0 && holds(water, flow, p - W, lakesOnly)) needM = Math.max(needM, water[p - W]);
+                    if (y + 1 < H && holds(water, flow, p + W, lakesOnly)) needM = Math.max(needM, water[p + W]);
+                    if (x > 0 && holds(water, flow, p - 1, lakesOnly)) needM = Math.max(needM, water[p - 1]);
+                    if (x + 1 < W && holds(water, flow, p + 1, lakesOnly)) needM = Math.max(needM, water[p + 1]);
+                    elev[p] = Math.max(elev[p], needM);
+                    continue;
+                }
                 if (yOf(toShort(elev[p]), scale) >= need) continue;
                 elev[p] = Math.max(elev[p], lowestAt(need, scale));
             }
         }
         return new Result(water, flow);
     }
+
 
     /** Whether pixel {@code q} holds water a bank must keep in (only lake water, if {@code lakesOnly}). */
     private static boolean holds(short[] water, short[] flow, int q, boolean lakesOnly) {

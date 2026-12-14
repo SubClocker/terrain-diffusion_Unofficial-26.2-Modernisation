@@ -1566,7 +1566,169 @@ public final class RiverRouter {
         // four neighbours' networks and ground, not those of the cells beyond them)
         for (int k = 0; k < 4; k++) in[k] = ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
         streams(ci, cj, fg, net, in, reaches, lakes, res.notes, null);
+        int lowered = lowerToStreams(ci, cj, in, reaches);
+        if (lowered > 0) res.notes.append(" [entries lowered ").append(lowered).append("]");
+        int met = meetEntries(ci, cj, net, fg, reaches);
+        if (met > 0) res.notes.append(" [met ").append(met).append("]");
+        settleOnGround(reaches, lakes, fg, res.notes);
         return res;
+    }
+
+    /** The lowest level of the crossings of table t on side s within a pixel of native position a along it, or +infinity. */
+    private static float tableLevelAt(StreamTable t, int s, float a) {
+        float m = Float.POSITIVE_INFINITY;
+        for (int e = 0; e < t.n; e++) if (t.side[e] == s && Math.abs(t.along[e] + 0.5f - a) <= 1f) m = Math.min(m, t.level[e]);
+        return m;
+    }
+
+    /**
+     * Relief version 7: a river of the drainage network coming into this cell where a stream
+     * of the neighbour's crosses the same edge at the same point, lower, comes in at the
+     * stream's level (and no higher on its way down from there): the two cells meet there at
+     * one level, and the water never rises from the stream into the river.
+     *
+     * @return the rivers lowered
+     */
+    private int lowerToStreams(int ci, int cj, StreamTable[] in, List<Reach> reaches) {
+        int cells = HydroNetwork.CELL, made = 0;
+        for (int idx = 0; idx < reaches.size(); idx++) {
+            Reach r = reaches.get(idx);
+            if (r.n < 2 || r.kind == 3) continue;
+            for (int k = 0; k < 4; k++) {
+                boolean horiz = k <= 1;
+                float edge = horiz ? (k == 0 ? ci * cells : (ci + 1) * cells) : (k == 2 ? cj * cells : (cj + 1) * cells);
+                if (Math.abs((horiz ? r.i[0] : r.j[0]) - edge) > 1e-3f) continue;
+                float m = tableLevelAt(in[k], OPPOSITE[k], horiz ? r.j[0] : r.i[0]);
+                if (!(m < r.level[0])) continue;
+                float[] lv = r.level.clone();
+                float prev = m;
+                for (int v = 0; v < r.n; v++) {
+                    lv[v] = Math.min(lv[v], prev);
+                    prev = lv[v];
+                }
+                Reach o = new Reach(r.i, r.j, lv, r.halfWidth, r.depth, r.bank, r.reachLimit, r.mouth, r.along, r.curvature,
+                        r.braid, r.detail);
+                o.junction = r.junction;
+                o.discharge = r.discharge;
+                o.kind = r.kind;
+                reaches.set(idx, o);
+                made++;
+                break;
+            }
+        }
+        return made;
+    }
+
+    /**
+     * Relief version 7: where a neighbour's river of the drainage network comes in over an edge
+     * of this cell's but this cell laid no river of its network to it (no valley here drains
+     * to the crossing, as on the far side of a ridge), the river rises here all the same, at
+     * the inner end of the crossing's straight corridor, and runs out over the edge as the cell
+     * beyond takes it in: with the level, width and banks it has there. So a crossing is never
+     * drawn on one side of the edge only, and the two sides meet alike (each cell works it out
+     * from the two cells' networks alone).
+     *
+     * @return the rivers so begun
+     */
+    private int meetEntries(int ci, int cj, CellRivers net, FineGround fg, List<Reach> out) {
+        int cells = HydroNetwork.CELL, made = 0;
+        for (int k = 0; k < 4; k++) {
+            CellRivers nb = network(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
+            boolean horiz = k <= 1;
+            float edge = horiz ? (k == 0 ? ci * cells : (ci + 1) * cells) : (k == 2 ? cj * cells : (cj + 1) * cells);
+            float lo = horiz ? cj * cells : ci * cells, hi = lo + cells;
+            for (Reach r : nb.reaches) {
+                if (r.n < 2) continue;
+                float e0 = horiz ? r.i[0] : r.j[0], a0 = horiz ? r.j[0] : r.i[0];
+                if (Math.abs(e0 - edge) > 1e-3f || a0 <= lo || a0 >= hi) continue;
+                // (its second point lies beyond the edge, in the neighbour: it comes in from here)
+                float e1 = horiz ? r.i[1] : r.j[1];
+                float inward = Math.signum(edge - e1);
+                if (inward == 0f) continue;
+                boolean found = false;
+                for (Reach o : net.reaches) {
+                    if (o.n >= 2 && Math.abs(o.i[o.n - 1] - r.i[0]) < 0.05f && Math.abs(o.j[o.n - 1] - r.j[0]) < 0.05f) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (found) continue;
+                float depthPx = 3f;
+                float ii = horiz ? r.i[0] + inward * depthPx : r.i[0], jj = horiz ? r.j[0] : r.j[0] + inward * depthPx;
+                float q = r.discharge != null ? r.discharge[0] : 0f;
+                // (as the neighbour lowers it to a stream of this cell's crossing there: see lowerToStreams)
+                float lv = Math.min(r.level[0], tableLevelAt(ownTable(ci, cj), k, horiz ? r.j[0] : r.i[0]));
+                float lvIn = Math.max(lv, fg.at(ii, jj) - incision(q));   // (falling from the ground there to the crossing, not cut into it)
+                float hw = r.halfWidth[0];
+                Reach c = new Reach(new float[]{ii, r.i[0]}, new float[]{jj, r.j[0]}, new float[]{lvIn, lv},
+                        new float[]{0.6f * hw, hw}, new float[]{r.depth[0], r.depth[0]}, new float[]{r.bank[0], r.bank[0]},
+                        new float[]{r.reachLimit[0], r.reachLimit[0]}, false, new float[]{0f, depthPx * RES}, new float[2], new float[2],
+                        new float[2]);
+                c.discharge = new float[]{0.6f * q, q};
+                c.kind = 1;
+                out.add(c);
+                made++;
+            }
+        }
+        return made;
+    }
+
+    /**
+     * Relief version 7: no course's water stands above the finished ground under it, where
+     * smoothing a course, or a level eased between two points, would hold it there on banks
+     * built up over the ground. At each vertex inside the cell (not its ends: a crossing, which
+     * the cell beyond carves alike, a confluence, a lake or the sea) and outside the lakes, the
+     * level comes down to the ground; then each vertex takes the highest of those levels from
+     * it down to the end, so the water still never rises downstream and never stands lower than
+     * it did behind a sill it cannot cut through (no deeper cut than before: a pond held there
+     * stays). The courses are replaced, not changed (the network's are shared with other cells').
+     */
+    private static void settleOnGround(List<Reach> reaches, List<Lake> lakes, FineGround fg, StringBuilder notes) {
+        int settled = 0;
+        float most = 0f;
+        for (int idx = 0; idx < reaches.size(); idx++) {
+            Reach r = reaches.get(idx);
+            int n = r.n;
+            if (n < 3) continue;
+            float[] c = r.level.clone();
+            boolean any = false;
+            for (int k = 1; k < n - 1; k++) {
+                boolean inLake = false;
+                for (Lake lk : lakes) {
+                    if (lk.covers(r.i[k], r.j[k])) {
+                        inLake = true;
+                        break;
+                    }
+                }
+                if (inLake) continue;
+                float g = fg.at(r.i[k], r.j[k]);
+                if (c[k] > g) {
+                    c[k] = g;
+                    any = true;
+                }
+            }
+            if (!any) continue;
+            float[] lv = new float[n];
+            float m = -Float.MAX_VALUE;
+            boolean changed = false;
+            for (int k = n - 1; k >= 0; k--) {
+                m = Math.max(m, c[k]);
+                lv[k] = Math.min(r.level[k], m);
+                if (lv[k] < r.level[k]) {
+                    changed = true;
+                    most = Math.max(most, r.level[k] - lv[k]);
+                }
+            }
+            if (!changed) continue;
+            Reach o = new Reach(r.i, r.j, lv, r.halfWidth, r.depth, r.bank, r.reachLimit, r.mouth, r.along, r.curvature,
+                    r.braid, r.detail);
+            o.junction = r.junction;
+            o.discharge = r.discharge;
+            o.kind = r.kind;
+            reaches.set(idx, o);
+            settled++;
+        }
+        if (notes != null) notes.append(String.format(" [settled %d most %.1f]", settled, most));
     }
 
     /**
