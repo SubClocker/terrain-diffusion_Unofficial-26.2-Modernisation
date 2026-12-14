@@ -570,6 +570,17 @@ public final class WorldPipeline implements AutoCloseable {
         return new float[][]{elevFlat, climate};
     }
 
+    /**
+     * The climate of a bounding box without the local elevation term, from the coarse model alone (no
+     * diffusion inference): {@code (5, H, W)} flat, channels sea-level temperature {@code tBase},
+     * temperature SD, precipitation, precipitation CV and the lapse rate {@code beta}, such that the
+     * temperature {@link #get} gives is {@code tBase + beta * max(0, elev)}.
+     */
+    public float[] getClimateBase(int i1, int j1, int i2, int j2) {
+        int H = i2 - i1, W = j2 - j1;
+        return computeClimate(i1, j1, i2, j2, new float[H * W], H, W);
+    }
+
     // =========================================================================
     // Elevation
     // =========================================================================

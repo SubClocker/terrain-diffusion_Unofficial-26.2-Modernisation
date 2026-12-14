@@ -181,8 +181,8 @@ public final class BiomeClassifier {
      * Classifies a tile of an ecotone world. The game reads one biome per 4x4-block column (quart, at
      * its centre block), so only quart centres are classified, over the tile and a margin of
      * {@link #ECO_MARGIN_QUARTS}; the zonal decisions read the climate through the displacement of
-     * {@link EcotoneField} (corrected to the pixel's own height by the lapse rate) and the
-     * topoclimate of the slope's aspect; then single stray quarts are absorbed by their neighbourhood
+     * {@link EcotoneField} (at the pixel's own height), with a height dither and the topoclimate of the
+     * slope's aspect bounded to the borders; then single stray quarts are absorbed by their neighbourhood
      * ({@link #cleanQuarts}); the result is filled per block (each block takes its quart's biome).
      *
      * @param elevE      smooth elevation (m) of the window of {@code HE x WE} blocks from block row
@@ -202,7 +202,7 @@ public final class BiomeClassifier {
         boolean[] crisp = new boolean[QH * QW];
         Pixel p = new Pixel();
         float[] clim = new float[4], terr = new float[4], d = new float[2];
-        int nE = HE * WE;
+        float seaK = field.seaWarpFraction();
         for (int a = 0; a < QH; a++) {
             int bz = 4 * (qz0 + a) + 2;
             int r = Math.max(0, Math.min(HE - 1, bz - i0E));
@@ -211,38 +211,47 @@ public final class BiomeClassifier {
                 int c = Math.max(0, Math.min(WE - 1, bx - j0E));
                 int idx = r * WE + c;
                 for (int ch = 0; ch < 4; ch++) {
-                    clim[ch] = field.sample(EcotoneField.CLIMATE + ch, bz, bx);
-                    terr[ch] = field.sample(EcotoneField.LAND + ch, bz, bx);
+                    clim[ch] = field.land(EcotoneField.L_CLIMATE + ch, bz, bx);
+                    terr[ch] = field.land(EcotoneField.L_LAND + ch, bz, bx);
                 }
                 float slope = sobelSlope(elevPadE, WE + 2, r, c, pixelSizeM);
                 double mx = (double) bx * pixelSizeM, mz = (double) bz * pixelSizeM;
                 p.set(elevE[idx], slope, clim, terr, 0, 1, mx, mz, pixelSizeM);
                 p.water(waterE, idx);
 
-                // the climate read through the displacement, brought to this pixel's height
+                // The zonal climate read through the displacement. The temperature keeps this pixel's own
+                // height and lapse rate: only the large-scale sea-level temperature of the model's own
+                // regression (t = tBase + beta * elev) is read there, so a displacement never carries a
+                // valley's warmth onto a ridge or back (that would bias every curved slope), nor another
+                // lapse rate onto high ground.
                 EcotoneField.displacement(bz, bx, d);
                 double wz = bz + d[0], wx = bx + d[1];
-                float elevHere = Math.max(0f, field.sample(EcotoneField.ELEV, bz, bx));
-                float elevThere = Math.max(0f, field.sample(EcotoneField.ELEV, wz, wx));
-                float jit = EcotoneField.elevationJitter(bz, bx);
-                float tW = field.sample(EcotoneField.CLIMATE, wz, wx) + EcotoneField.LAPSE * (elevThere - elevHere - jit);
-                float sW = field.sample(EcotoneField.CLIMATE + 1, wz, wx);
-                float pW = field.sample(EcotoneField.CLIMATE + 2, wz, wx);
-                float cvW = field.sample(EcotoneField.CLIMATE + 3, wz, wx);
-                float seaW = field.sample(EcotoneField.LAND + 3, wz, wx);
+                float betaHere = field.base(EcotoneField.C_BETA, bz, bx);
+                float tW = clim[0] + field.base(EcotoneField.C_TBASE, wz, wx) - field.base(EcotoneField.C_TBASE, bz, bx);
+                float sW = field.base(EcotoneField.C_TSTD, wz, wx);
+                float pW = field.base(EcotoneField.C_P, wz, wx);
+                float cvW = field.base(EcotoneField.C_PCV, wz, wx);
+                float seaW = field.land(EcotoneField.L_LAND + 3, bz + seaK * d[0], bx + seaK * d[1]);
 
-                // topoclimate: pole-facing slopes (the ground rising to the south, +z) are cooler and moister.
-                // Capped by what the displacement could do with the local climate gradient, so it shifts
-                // borders on slopes and in the mountains but cannot spread a mosaic over the plains.
+                // Local terms, bounded by how far they may move a border (LOCAL_REACH_BLOCKS along the
+                // local temperature gradient), so they ruffle borders and belts but never scatter a
+                // neighbouring zone over plains where the climate hardly changes:
+                // - a height dither: ragged tree line and altitudinal belts;
+                // - topoclimate: pole-facing slopes (the ground rising to the south, +z; the world lies in
+                //   one, northern hemisphere, see weather.Seasons) are cooler and moister. The aspect's
+                //   cooling may also move a border by what the displacement could along the large-scale
+                //   (sea-level) temperature gradient; its moisture only by the local reach.
+                float gT = gradient(field, true, EcotoneField.L_CLIMATE, bz, bx);
+                float gBase = gradient(field, false, EcotoneField.C_TBASE, bz, bx);
+                float localCap = gT * EcotoneField.LOCAL_REACH_BLOCKS;
+                float dJit = clampAbs(betaHere * EcotoneField.elevationJitter(bz, bx), localCap);
                 int rn = Math.max(0, r - 2), rs = Math.min(HE - 1, r + 2);
                 float gz = (elevE[rs * WE + c] - elevE[rn * WE + c]) / ((rs - rn) * pixelSizeM);
                 float north = Math.max(-1f, Math.min(1f, 2.5f * gz));
-                float gT = gradient(field, EcotoneField.CLIMATE, bz, bx);
-                float gP = gradient(field, EcotoneField.CLIMATE + 2, bz, bx) / Math.max(50f, clim[2]);
-                float reach = EcotoneField.WARP_BLOCKS;
-                float dT = clampAbs(-EcotoneField.TOPO_T * north, gT * reach);
-                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * reach);
-                p.eco(tW, sW, pW, cvW, seaW, wx * pixelSizeM, wz * pixelSizeM, dT, pf);
+                float gP = gradient(field, false, EcotoneField.C_P, bz, bx) / Math.max(50f, clim[2]);
+                float dT = clampAbs(-EcotoneField.TOPO_T * north, localCap + gBase * EcotoneField.WARP_BLOCKS);
+                float pf = 1f + clampAbs(EcotoneField.TOPO_P * north, gP * EcotoneField.LOCAL_REACH_BLOCKS);
+                p.eco(tW + dJit, sW, pW, cvW, seaW, wx * pixelSizeM, wz * pixelSizeM, dT, pf);
 
                 int k = a * QW + b;
                 q[k] = classifyPixel(p).id();
@@ -272,10 +281,10 @@ public final class BiomeClassifier {
         return (float) Math.sqrt(dx * dx + dy * dy) / pixelSizeM;
     }
 
-    /** Magnitude of a channel's gradient per block, over 16 blocks. */
-    private static float gradient(EcotoneField f, int ch, double bz, double bx) {
-        float gx = f.sample(ch, bz, bx + 8) - f.sample(ch, bz, bx - 8);
-        float gz = f.sample(ch, bz + 8, bx) - f.sample(ch, bz - 8, bx);
+    /** Magnitude of a channel's gradient per block, over 16 blocks, on the land or the climate grid. */
+    private static float gradient(EcotoneField f, boolean land, int ch, double bz, double bx) {
+        float gx = land ? f.land(ch, bz, bx + 8) - f.land(ch, bz, bx - 8) : f.base(ch, bz, bx + 8) - f.base(ch, bz, bx - 8);
+        float gz = land ? f.land(ch, bz + 8, bx) - f.land(ch, bz - 8, bx) : f.base(ch, bz + 8, bx) - f.base(ch, bz - 8, bx);
         return (float) Math.sqrt(gx * gx + gz * gz) / 16f;
     }
 
@@ -285,7 +294,7 @@ public final class BiomeClassifier {
 
     /**
      * Absorbs stray quarts: a quart sharing its biome with at most one of its 8 neighbours takes the
-     * most common biome around it, unless it is a landform or azonal biome ({@code crisp}: beaches,
+     * most common climate (zonal) biome around it, unless it is a landform or azonal biome ({@code crisp}: beaches,
      * wetlands, scree, salt flats...), which keep their exact outline. Reads the input only, so the
      * result does not depend on the order; the outer ring (margin) is left as it is.
      */
@@ -302,8 +311,12 @@ public final class BiomeClassifier {
                 for (int da = -1; da <= 1; da++) {
                     for (int db = -1; db <= 1; db++) {
                         if (da == 0 && db == 0) continue;
-                        short id = q[k + da * QW + db];
+                        int kn = k + da * QW + db;
+                        short id = q[kn];
                         if (id == own) { same++; continue; }
+                        // a landform or azonal neighbour (beach, riverbank, wetland, scree...) is no
+                        // candidate: it belongs where its landform is, not on this quart
+                        if (crisp[kn]) continue;
                         int j = 0;
                         while (j < nd && ids[j] != id) j++;
                         if (j == nd) { ids[nd] = id; cnt[nd] = 0; nd++; }

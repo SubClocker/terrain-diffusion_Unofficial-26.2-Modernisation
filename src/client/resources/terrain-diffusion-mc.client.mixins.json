@@ -7,6 +7,7 @@
     "BiomeColorsMixin",
     "ClientLevelDataMixin",
     "ClientLevelTintAccessor",
+    "ClientPacketListenerBiomesMixin",
     "ClientLevelRainSplashMixin",
     "ClientLevelSkyFlashMixin",
     "CloudRendererMixin",

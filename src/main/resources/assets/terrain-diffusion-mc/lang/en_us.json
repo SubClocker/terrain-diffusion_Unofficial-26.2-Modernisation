@@ -131,7 +131,7 @@
   "terrain-diffusion-mc.settings.page.colours": "Biome Colours...",
   "terrain-diffusion-mc.settings.page.colours.tooltip": "How smoothly the colours of grass, leaves and water change from one biome to the next.",
   "terrain-diffusion-mc.settings.colour_blend": "Colour Blending",
-  "terrain-diffusion-mc.settings.colour_blend.tooltip": "How far the grass, leaf and water colours of neighbouring biomes blend into each other, in place of the game's Biome Blend (at most 15 blocks). Natural: a soft change over about 40 blocks; Very wide: about 80. Blended in the world with Terrain Diffusion's biomes, also with Sodium, Iris and shader packs. With this on, the game's own Biome Blend (in Video Settings, or Sodium's) can be set to Off.",
+  "terrain-diffusion-mc.settings.colour_blend.tooltip": "How far the grass, leaf and water colours of neighbouring biomes blend into each other, in place of the game's Biome Blend (at most 15 blocks). Natural: a soft change over about 40 blocks; Wide (default): about 60; Very wide: about 80, and colours keep shifting further inside the loaded area as new chunks arrive. Blended in the world with Terrain Diffusion's biomes, also with Sodium, Iris and shader packs. With this on, the game's own Biome Blend (in Video Settings, or Sodium's) can be set to Off.",
   "terrain-diffusion-mc.settings.water_blend": "Water Colours",
   "terrain-diffusion-mc.settings.water_blend.tooltip": "How far water colours blend: Short keeps lake and sea colours from running far up rivers; Same as land blends them as far as the grass; Off keeps the game's own.",
   "terrain-diffusion-mc.settings.blend_linear": "Blend in Linear Light",

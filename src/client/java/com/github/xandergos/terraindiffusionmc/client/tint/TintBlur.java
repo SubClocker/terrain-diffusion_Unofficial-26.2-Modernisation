@@ -49,14 +49,20 @@ public final class TintBlur {
      * @param kw    kernel for water (radius at most that of {@code k})
      */
     public static void blur(float[] samples, boolean[] known, int L, int n, float[] k, float[] kw, float[] out) {
+        blur(samples, known, L, n, k, kw, out, Math.max((k.length - 1) / 2, (kw.length - 1) / 2));
+    }
+
+    /** As above, for a window whose margin {@code R} may be wider than the kernels. */
+    static void blur(float[] samples, boolean[] known, int L, int n, float[] k, float[] kw, float[] out, int R) {
         int r = (k.length - 1) / 2, rw = (kw.length - 1) / 2;
-        int R = Math.max(r, rw);
         // horizontal pass: rows L, columns n; accumulators: 11 land channels + weight, 3 water + weight
         int A = 16;
-        float[] h = new float[L * n * A];
+        Scratch sc = SCRATCH.get();
+        float[] h = sc.h(L * n * A);
+        float[] acc = sc.acc;
         for (int row = 0; row < L; row++) {
             for (int col = 0; col < n; col++) {
-                float[] acc = new float[A];
+                java.util.Arrays.fill(acc, 0f);
                 int cx = col + R;
                 for (int t = -r; t <= r; t++) {
                     int i = row * L + cx + t;
@@ -80,7 +86,6 @@ public final class TintBlur {
             }
         }
         // vertical pass
-        float[] acc = new float[A];
         for (int row = 0; row < n; row++) {
             for (int col = 0; col < n; col++) {
                 java.util.Arrays.fill(acc, 0f);
@@ -130,6 +135,13 @@ public final class TintBlur {
     public static final int GRASS = 0, FOLIAGE = 1, DRY_FOLIAGE = 2, WATER = 3;
     /** Raw ints per quart: grass (-1 for swamp grass), foliage, dry foliage, water (0xRRGGBB). */
     public static final int RAW_PER_QUART = 4;
+    /**
+     * Flag on a quart's foliage entry: its biome is a narrow landform biome (river banks, beaches,
+     * marshes, oases) that keeps its own colour, blended only over {@link #NARROW_SIGMA_BLOCKS}.
+     */
+    public static final int NARROW = 1 << 24;
+    /** Blend distance (blocks) of the narrow biomes' colours into their surroundings. */
+    public static final float NARROW_SIGMA_BLOCKS = 4f;
     public static final char NONE = 0xFFFF;
 
     /** The raw quart samples of a chunk (16 quarts, {@link #RAW_PER_QUART} each), or null if not loaded. */
@@ -137,10 +149,30 @@ public final class TintBlur {
         int[] get(int cx, int cz);
     }
 
-    /** Vanilla's mottled swamp grass colour at the block being coloured, or -1 if unknown. */
+    /** Vanilla's mottled swamp grass colour at a block, or -1 if unknown. */
     public interface SwampColour {
-        int get();
+        int get(double x, double z);
     }
+
+    /** Per-thread work arrays (fields are made on the meshing threads), grown as needed. */
+    private static final class Scratch {
+        float[] samples = new float[0], h = new float[0], narrow = new float[0];
+        boolean[] known = new boolean[0];
+        final float[] acc = new float[16];
+
+        float[] narrow(int n) {
+            if (narrow.length < n) narrow = new float[n];
+            java.util.Arrays.fill(narrow, 0, n, 0f);
+            return narrow;
+        }
+
+        float[] h(int n) {
+            if (h.length < n) h = new float[n];
+            return h;
+        }
+    }
+
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
 
     /**
      * The blurred field of chunk (cx, cz): {@code N x N} quarts of {@link #OUT} channels, from the raw
@@ -151,10 +183,16 @@ public final class TintBlur {
         int r = (k.length - 1) / 2, rw = (kw.length - 1) / 2, R = Math.max(r, rw);
         int L = N + 2 * R;
         int q0x = (cx << 2) - 1 - R, q0z = (cz << 2) - 1 - R;   // first quart of the window
-        float[] samples = new float[L * L * CH];
-        boolean[] known = new boolean[L * L];
+        Scratch sc = SCRATCH.get();
+        if (sc.samples.length < L * L * CH) sc.samples = new float[L * L * CH];
+        if (sc.known.length < L * L) sc.known = new boolean[L * L];
+        float[] samples = sc.samples;
+        boolean[] known = sc.known;
+        java.util.Arrays.fill(samples, 0, L * L * CH, 0f);
+        java.util.Arrays.fill(known, 0, L * L, false);
         int c0x = q0x >> 2, c1x = (q0x + L - 1) >> 2, c0z = q0z >> 2, c1z = (q0z + L - 1) >> 2;
-        boolean own = false;
+        boolean own = false, anyNarrow = false;
+        float[] narrow = sc.narrow(L * L);
         for (int ccz = c0z; ccz <= c1z; ccz++) {
             for (int ccx = c0x; ccx <= c1x; ccx++) {
                 int[] raw = lookup.get(ccx, ccz);
@@ -169,6 +207,10 @@ public final class TintBlur {
                         int i = wz * L + wx;
                         known[i] = true;
                         int s = (qz * 4 + qx) * RAW_PER_QUART, o = i * CH;
+                        if ((raw[s + 1] & NARROW) != 0) {
+                            narrow[i] = 1f;
+                            anyNarrow = true;
+                        }
                         if (raw[s] < 0) {
                             samples[o + 4] = 1f;
                         } else {
@@ -184,8 +226,45 @@ public final class TintBlur {
         }
         if (!own) return null;
         float[] out = new float[N * N * OUT];
-        blur(samples, known, L, N, k, kw, out);
+        blur(samples, known, L, N, k, kw, out, R);
+        if (anyNarrow && r > 0) keepNarrow(samples, known, narrow, L, R, out);
         return out;
+    }
+
+    /**
+     * Narrow landform biomes (a riverside forest a few quarts wide, a beach) would vanish under a wide
+     * blur: where they are, the colour is mostly that of a short blur, by the share of narrow biome
+     * around (itself blurred over {@link #NARROW_SIGMA_BLOCKS}), so they keep their colour and still
+     * meet their surroundings softly.
+     */
+    private static void keepNarrow(float[] samples, boolean[] known, float[] narrow, int L, int R, float[] out) {
+        float[] ks = kernel(NARROW_SIGMA_BLOCKS / 4f);
+        int rs = (ks.length - 1) / 2;
+        float[] near = new float[N * N * OUT];
+        blur(samples, known, L, N, ks, new float[]{1f}, near, R);
+        for (int row = 0; row < N; row++) {
+            for (int col = 0; col < N; col++) {
+                float sum = 0f, wsum = 0f;
+                for (int a = -rs; a <= rs; a++) {
+                    for (int b = -rs; b <= rs; b++) {
+                        int i = (row + R + a) * L + col + R + b;
+                        if (!known[i]) continue;
+                        float w = ks[a + rs] * ks[b + rs];
+                        sum += w * narrow[i];
+                        wsum += w;
+                    }
+                }
+                float c = wsum > 1e-6f ? sum / wsum : 0f;
+                if (c <= 0f) continue;
+                c = Math.min(1f, 1.5f * c);   // the strip itself (share ~0.6-1) takes its own colour fully
+                int o = (row * N + col) * OUT;
+                for (int ch = 0; ch < O_WATER; ch++) {
+                    float a = out[o + ch], b = near[o + ch];
+                    if (Float.isNaN(a) || Float.isNaN(b)) continue;
+                    out[o + ch] = a + (b - a) * c;
+                }
+            }
+        }
     }
 
     /** A field in 16-bit fixed point: 0..1 as 0..65534, {@link #NONE} where no colour is known. */
@@ -221,9 +300,11 @@ public final class TintBlur {
 
     /**
      * The colour (0xRRGGBB) of a channel at block offset (lx, lz) of a chunk's field, or -1 where the
-     * field has none. Swamp grass: vanilla's mottled colour, faded with the share of swamp around.
+     * field has none. Swamp grass: vanilla's mottled colour at block (x, z), faded with the share of
+     * swamp around.
      */
-    public static int colour(char[] g, int channel, float lx, float lz, boolean linear, SwampColour swampColour) {
+    public static int colour(char[] g, int channel, float lx, float lz, boolean linear, SwampColour swampColour,
+                             double x, double z) {
         float[] t = TMP.get();
         switch (channel) {
             case GRASS -> {
@@ -231,7 +312,7 @@ public final class TintBlur {
                 float swamp = t[0];
                 if (Float.isNaN(swamp)) return -1;
                 float sr = 0f, sg = 0f, sb = 0f;
-                int sc = swamp > 0.002f ? swampColour.get() : -1;
+                int sc = swamp > 0.002f ? swampColour.get(x, z) : -1;
                 if (sc >= 0) {
                     unpack(sc, linear, t, 0);
                     sr = t[0]; sg = t[1]; sb = t[2];

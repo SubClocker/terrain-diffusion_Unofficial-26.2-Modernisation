@@ -142,7 +142,7 @@ public final class ClientSettings {
         }
     }
 
-    private static ColourBlend colourBlend = ColourBlend.NATURAL;
+    private static ColourBlend colourBlend = ColourBlend.WIDE;
     private static WaterBlend waterBlend = WaterBlend.SHORT;
     private static boolean blendLinear = true;
 
@@ -909,7 +909,7 @@ public final class ClientSettings {
         leafRelease = number(props, "leaf_release", 100, 0, 300);
         calendar = flag(props, "calendar");
         calendarPosition = parse(CalendarPosition.class, props.getProperty("calendar_position"), CalendarPosition.TOP_LEFT);
-        colourBlend = parse(ColourBlend.class, props.getProperty("colour_blend"), ColourBlend.NATURAL);
+        colourBlend = parse(ColourBlend.class, props.getProperty("colour_blend"), ColourBlend.WIDE);
         waterBlend = parse(WaterBlend.class, props.getProperty("water_blend"), WaterBlend.SHORT);
         blendLinear = flag(props, "blend_linear");
         try {

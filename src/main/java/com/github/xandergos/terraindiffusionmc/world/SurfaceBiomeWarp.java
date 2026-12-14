@@ -26,15 +26,27 @@ public final class SurfaceBiomeWarp {
     public static Function<BlockPos, Holder<Biome>> wrap(Function<BlockPos, Holder<Biome>> getter) {
         if (!WorldBiomes.ecotones()) return getter;
         BlockPos.MutableBlockPos m = new BlockPos.MutableBlockPos();   // one surface pass runs on one thread
-        return pos -> {
-            Holder<Biome> own = getter.apply(pos);
-            if (!TDBiomeMembership.contains(own.value())) return own;
-            float x = pos.getX() / WAVELENGTH, z = pos.getZ() / WAVELENGTH;
-            int dx = Math.round(AMPLITUDE * WX.GetNoise(x, z)), dz = Math.round(AMPLITUDE * WZ.GetNoise(x, z));
-            if (dx == 0 && dz == 0) return own;
-            Holder<Biome> there = getter.apply(m.set(pos.getX() + dx, pos.getY(), pos.getZ() + dz));
-            return TDBiomeMembership.contains(there.value()) ? there : own;
-        };
+        return pos -> at(getter, pos, m);
+    }
+
+    /**
+     * The biome the surface rules see at {@code pos} (the displaced one), for the other places that
+     * must agree with the soil: the placement biome check of features (so trees and plants grow on
+     * the soil of their own biome) and the top block carvers expose. Unchanged in classic worlds.
+     */
+    public static Holder<Biome> at(Function<BlockPos, Holder<Biome>> getter, BlockPos pos) {
+        if (!WorldBiomes.ecotones()) return getter.apply(pos);
+        return at(getter, pos, new BlockPos.MutableBlockPos());
+    }
+
+    private static Holder<Biome> at(Function<BlockPos, Holder<Biome>> getter, BlockPos pos, BlockPos.MutableBlockPos m) {
+        Holder<Biome> own = getter.apply(pos);
+        if (!TDBiomeMembership.contains(own.value())) return own;
+        float x = pos.getX() / WAVELENGTH, z = pos.getZ() / WAVELENGTH;
+        int dx = Math.round(AMPLITUDE * WX.GetNoise(x, z)), dz = Math.round(AMPLITUDE * WZ.GetNoise(x, z));
+        if (dx == 0 && dz == 0) return own;
+        Holder<Biome> there = getter.apply(m.set(pos.getX() + dx, pos.getY(), pos.getZ() + dz));
+        return TDBiomeMembership.contains(there.value()) ? there : own;
     }
 
     private static FastNoiseLite simplex(int seed) {
