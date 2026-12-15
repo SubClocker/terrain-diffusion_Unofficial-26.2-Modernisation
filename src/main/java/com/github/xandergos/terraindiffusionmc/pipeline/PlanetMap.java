@@ -16,8 +16,9 @@ import java.util.stream.IntStream;
  * {@link SyntheticMapFactory}'s endless noise.
  *
  * <p><b>Land.</b> A field of continents built in block space (so they are not distorted in game). Earth: six
- * continents of Earth's sizes and latitude spans (a Eurasia, an Africa, two Americas, an Australia, a Greenland) and a
- * polar continent at one pole (per seed, the north or the south one), with lobes, bays, multi-scale domain warp for
+ * continents of Earth's sizes and latitude spans (a Eurasia, an Africa, two Americas, an Australia, a Greenland) and,
+ * per seed, no polar continent, one (at the north or the south pole) or one at each pole ({@link PolarConfig}), with
+ * lobes, bays, multi-scale domain warp for
  * peninsulas and coasts, and islands; Supercontinent: one Pangaea (Laurasia and Gondwana joined at the equator, a
  * Tethys gulf, an inland sea, bays) reaching the polar land, with micro-continents and island arcs. The field is
  * rank-mapped onto Earth's elevation distribution over the whole planet, so land covers {@link #LAND_SHARE} of the
@@ -68,10 +69,54 @@ public final class PlanetMap implements HintMap {
         return table(RESP_T0, RESP_T, t0);
     }
 
+    /** The poles of a planet that hold a polar continent. */
+    public enum PolarConfig {
+        /** Both poles are open sea (most of Earth's history): at most scattered islands. */
+        NONE,
+        /** One polar continent, at the north pole; the south pole is open sea. */
+        NORTH,
+        /** One polar continent, at the south pole (as on Earth now); the north pole is open sea. */
+        SOUTH,
+        /** A polar continent at each pole, of different shapes and sizes. */
+        BOTH;
+
+        /** Whether the given pole holds a polar continent. */
+        public boolean at(boolean north) {
+            return this == BOTH || this == (north ? NORTH : SOUTH);
+        }
+
+        /** The number of polar continents. */
+        public int count() {
+            return this == NONE ? 0 : this == BOTH ? 2 : 1;
+        }
+    }
+
+    /** Odds of a world having no, one and two polar continents (one: at the north or the south pole, evenly). */
+    static final double[] POLAR_ODDS = {0.25, 0.50, 0.25};
+
+    /**
+     * The polar configuration of a world seed (the same for every preset): how many polar continents from
+     * {@link #POLAR_ODDS}; a single one lies at the pole the continents' arrangement leaves free (north or south,
+     * evenly per seed).
+     */
+    public static PolarConfig polarConfigOf(long worldSeed) {
+        double u = new SplittableRandom(worldSeed ^ 0x9017C0F16L).nextDouble();
+        if (u < POLAR_ODDS[0]) return PolarConfig.NONE;
+        boolean north = new SplittableRandom(worldSeed ^ 0x51A7E7L).nextBoolean();
+        if (u < POLAR_ODDS[0] + POLAR_ODDS[1]) return north ? PolarConfig.NORTH : PolarConfig.SOUTH;
+        return PolarConfig.BOTH;
+    }
+
     private final long seed;
     private final boolean supercontinent;
-    /** Whether the land pole is the north pole (else the south one, as on Earth). */
+    /**
+     * The sense of the continents' arrangement: whether Earth's southern hemisphere (the emptier one, whose pole a
+     * single polar continent takes) is the planet's northern one. Which poles do hold a polar continent is
+     * {@link #polarConfig}.
+     */
     final boolean landNorth;
+    /** Which poles hold a polar continent (per seed). */
+    private final PolarConfig polarConfig;
     private final List<Lobe> lobes = new ArrayList<>();
     private final float poleDepth;
     /** Column shift that puts the seam in the widest ocean. */
@@ -99,9 +144,15 @@ public final class PlanetMap implements HintMap {
 
     private record Lobe(double cx, double cy, double a, double b, double angle, double weight, boolean carve) {}
 
-    /** The polar continent (built in a frame centred on the land pole), its block-space islands and its sea level. */
-    final PolarContinent polar;
-    private final Lobe[] polarIslands;
+    /**
+     * The polar continents (each built in a frame centred on its pole), or null where a pole has none: {@code polar}
+     * at the pole of Earth's southern hemisphere in the arrangement's sense ({@link #landNorth}), {@code polar2} at
+     * the other pole (only when the planet has two; from its own seed, smaller).
+     */
+    final PolarContinent polar, polar2;
+    /** The same by pole, their block-space islands, and their sea level. */
+    private final PolarContinent polarN, polarS;
+    private final Lobe[] polarIslandsN, polarIslandsS;
     /** The field value the polar continent's coast is put at (the hint's sea level, by a fixed point). */
     private double polarSea;
     private final FastNoiseLite polDet;
@@ -113,6 +164,7 @@ public final class PlanetMap implements HintMap {
         this.supercontinent = size == ContinentSize.SUPERCONTINENT;
         SplittableRandom rnd = new SplittableRandom(worldSeed ^ 0x51A7E7L);
         this.landNorth = rnd.nextBoolean();
+        this.polarConfig = polarConfigOf(worldSeed);
         int s = (int) (worldSeed ^ (worldSeed >>> 32));
         warp1x = fbm(s ^ 0x1001, 1f / 520f, 3);
         warp1y = fbm(s ^ 0x1002, 1f / 520f, 3);
@@ -134,13 +186,24 @@ public final class PlanetMap implements HintMap {
         anomS = fbm(s ^ 0x100D, 1f / 57f, 3);
         poleDepth = buildContinents(rnd);
         polDet = fbm(s ^ 0x1012, 1f / 8f, 3);
-        polar = new PolarContinent(worldSeed, NC, ZP, KM_PER_CELL, supercontinent, landNorth, polarAnchorLon,
-                polarAusLon, polarSense);
-        polarIslands = new Lobe[polar.islands.size()];
-        for (int k = 0; k < polarIslands.length; k++) {
-            double[] q = polar.islands.get(k);
-            polarIslands[k] = new Lobe(q[0], q[1], q[2], q[3], q[4], q[5], false);
+        polar = polarConfig.at(landNorth) ? new PolarContinent(worldSeed, NC, ZP, KM_PER_CELL, supercontinent, landNorth,
+                polarAnchorLon, polarAusLon, polarSense) : null;
+        if (polarConfig.at(!landNorth)) {
+            // the second one: an island continent of its own seed (so no mirror image), smaller, among the polar
+            // coasts of the northern continents (Earth sense), which it may join
+            long seed2 = worldSeed ^ 0x2D0B1E5EEDL;
+            SplittableRandom r2 = new SplittableRandom(seed2 ^ 0x7E57L);
+            double anchor2 = r2.nextDouble() * 360, sense2 = r2.nextBoolean() ? 1 : -1;
+            double size2 = 0.55 + 0.4 * r2.nextDouble();
+            polar2 = new PolarContinent(seed2, NC, ZP, KM_PER_CELL, false, !landNorth, anchor2, Double.NaN, sense2, size2);
+        } else {
+            polar2 = null;
         }
+        polarN = landNorth ? polar : polar2;
+        polarS = landNorth ? polar2 : polar;
+        polarIslandsN = islandLobes(polarN);
+        polarIslandsS = islandLobes(polarS);
+        if (polar == null) openPoleIslands();
 
         // seam: the column with the least land within +-60 degrees (Earth); Pangaea is centred at longitude 0
         float[] raw = gridField(0);
@@ -194,6 +257,68 @@ public final class PlanetMap implements HintMap {
         buildClimate();
     }
 
+    private static Lobe[] islandLobes(PolarContinent pc) {
+        if (pc == null) return new Lobe[0];
+        Lobe[] out = new Lobe[pc.islands.size()];
+        for (int k = 0; k < out.length; k++) {
+            double[] q = pc.islands.get(k);
+            out[k] = new Lobe(q[0], q[1], q[2], q[3], q[4], q[5], false);
+        }
+        return out;
+    }
+
+    /** The polar continent on a canonical row's side of the equator, or null if that pole has none. */
+    PolarContinent polarOf(double row) {
+        return row < 0 ? polarN : row > 0 ? polarS : null;
+    }
+
+    /** The polar continent at the north or the south pole, or null if that pole is open sea. */
+    PolarContinent polarAt(boolean north) {
+        return north ? polarN : polarS;
+    }
+
+    /** Which poles of this planet hold a polar continent (none, the north one, the south one or both; per seed). */
+    public PolarConfig polarConfig() {
+        return polarConfig;
+    }
+
+    /** Whether the given pole holds a polar continent (else it is open sea). */
+    public boolean hasPolarContinent(boolean north) {
+        return polarAt(north) != null;
+    }
+
+    /** Whether the pole of the hemisphere of a latitude (degrees, north positive) holds a polar continent. */
+    private boolean polarSide(double lat) {
+        return lat > 0 ? polarN != null : lat < 0 && polarS != null;
+    }
+
+    /** One line for the log: the polar configuration and the continents' sizes. */
+    public String polarSummary() {
+        StringBuilder sb = new StringBuilder("polar continents: ").append(polarConfig);
+        for (int k = 0; k < 2; k++) {
+            PolarContinent pc = k == 0 ? polarN : polarS;
+            if (pc != null) sb.append(String.format(java.util.Locale.ROOT, ", %s %.1f M km2 grounded + %.1f M km2 ice shelf",
+                    k == 0 ? "north" : "south", pc.groundedKm2 / 1e6, pc.shelfKm2 / 1e6));
+        }
+        return sb.toString();
+    }
+
+    /**
+     * No polar continent at the pole of Earth's southern hemisphere (in the arrangement's sense): its open sea gets a
+     * few scattered islands and one small archipelago at 52-76 degrees. From its own random stream, so nothing else
+     * moves.
+     */
+    private void openPoleIslands() {
+        SplittableRandom ra = new SplittableRandom(seed ^ 0x0BE2501EL);
+        int n = 3 + ra.nextInt(7);
+        for (int k = 0; k < n; k++) island(ra, ra.nextDouble() * NC, rowOf(lat(-jit(ra, 64, 12))),
+                pareto(ra, 0.003, 0.9, 0.12));
+        double lon = ra.nextDouble() * 360, la = jit(ra, 66, 7);
+        int m = 4 + ra.nextInt(6);
+        for (int k = 0; k < m; k++) island(ra, (lon + jit(ra, 0, 14)) / 360 * NC, rowOf(lat(-(la + jit(ra, 0, 3.5)))),
+                pareto(ra, 0.004, 0.9, 0.2));
+    }
+
     /** Earth's land share per 10-degree band, 90S..90N (ETOPO, 20'). */
     private static final double[] EARTH_BANDS = {.95, .68, .10, .01, .03, .11, .23, .22, .23, .23, .26, .37, .42, .51,
             .57, .72, .30, .06};
@@ -221,7 +346,7 @@ public final class PlanetMap implements HintMap {
         boolean[] polarCell = new boolean[gridF.length];
         IntStream.range(0, GH).parallel().forEach(g -> {
             double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
-            if (towardLand(lat[g]) < POLAR_LAT0) return;
+            if (polarOf(row) == null || Math.abs(lat[g]) < POLAR_LAT0) return;
             for (int c = 0; c < GW; c++) {
                 double fp = polarField(c * G + shift, row);
                 // (only the continent and its near sea: the open ocean is the bands' own)
@@ -256,7 +381,13 @@ public final class PlanetMap implements HintMap {
                 double target = earthLand(landNorth ? -mid : mid);
                 // towards the land pole: Earth's land other than Antarctica (South America's tip, islands) to 60
                 // degrees, none beyond (the polar continent is left out of the bands)
-                if (towardLand(mid) > 60) target = 0.0;
+                if (towardLand(mid) > 60) {
+                    // (an open polar sea there: its scattered islands stay, only more land than that is pulled down)
+                    if (polar == null && frac <= 0.04) continue;
+                    target = polar == null ? 0.03 : 0.0;
+                }
+                // a second polar continent (among the northern continents' polar coasts): no pull beyond 60 degrees
+                else if (Math.abs(mid) > 60 && polarSide(mid)) continue;
                 // Pangaea: its polar end is Gondwana's own (no pull there at all)
                 if (supercontinent && towardLand(mid) > 58) continue;
                 // Pangaea: only a light pull at high latitude (a firm one would cut its polar coast along a parallel)
@@ -298,21 +429,21 @@ public final class PlanetMap implements HintMap {
     }
 
     /**
-     * The band calibration fades out from 60 to 66 degrees towards the land pole. The polar continent takes no part
+     * The band calibration fades out from 60 to 66 degrees towards a pole that holds a polar continent. The polar continent takes no part
      * in it (its template is the authority: a per-row shift would put its coast back on a parallel), and the other
      * land there (the tips of the southern continents and islands) must not be grown to make up Earth's share of the
      * polar bands; up to 60 degrees it still calibrates them (South America's tip to about 55 degrees).
      */
     private double polarTaper(double row) {
-        double lat = towardLand(WorldPlanet.latitudeOfRow(row));
-        return 1 - smooth(60, 66, lat);
+        if (polarOf(row) == null) return 1;
+        return 1 - smooth(60, 66, Math.abs(WorldPlanet.latitudeOfRow(row)));
     }
 
     /** Recomputes the grid rows the polar continent reaches (after its sea level changed). */
     private void refreshPolarRows() {
         IntStream.range(0, GH).parallel().forEach(g -> {
             double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
-            if (towardLand(WorldPlanet.latitudeOfRow(row)) < POLAR_LAT0) return;
+            if (polarOf(row) == null || Math.abs(WorldPlanet.latitudeOfRow(row)) < POLAR_LAT0) return;
             for (int c = 0; c < GW; c++) gridF[g * GW + c] = field(c * G, row);
         });
     }
@@ -529,7 +660,8 @@ public final class PlanetMap implements HintMap {
             island(r, ((eur + aus) / 2 + jit(r, 0, 25)) / 360 * NC, rowOf(lat(jit(r, 0, 12))), area);
         }
         islands(r, 70, 0, 180, 0.75);
-        arctic(nam, grn, eur);
+        // (the Arctic-type islands of an open polar sea: not when that pole holds a polar continent)
+        if (!polarConfig.at(!landNorth)) arctic(nam, grn, eur);
         // the polar continent's peninsula aims at the South America analogue
         polarAnchorLon = sam;
         polarAusLon = aus;
@@ -583,12 +715,13 @@ public final class PlanetMap implements HintMap {
         f += 0.16 * near * cyl(coastN, col, row);
         f += rowBiasAt(row);
         // the polar continent (its own coast detail, no band calibration), joined to the rest
-        if (polar != null) f = Math.max(f, polarField(col, row));
-        // the ocean pole's flat polar sea (WorldPipeline.polarCap, 21 coarse cells) must not cut land along a
+        final PolarContinent pc = polarOf(row);
+        if (pc != null) f = Math.max(f, polarField(col, row));
+        // an ocean pole's flat polar sea (WorldPipeline.polarCap, 21 coarse cells) must not cut land along a
         // parallel: land fades into the sea before the cap begins
         // (at a ragged distance, so the polar coast does not follow a parallel either)
-        double fromOceanPole = landNorth ? ZP - row : ZP + row;
-        if (fromOceanPole < OCEAN_POLE_SEA + 40) {
+        double fromOceanPole = ZP - Math.abs(row);
+        if (pc == null && fromOceanPole < OCEAN_POLE_SEA + 40) {
             // (Earth: from about 75-76N on: Earth's Arctic islands reach 80N, the cap (80N, faded to 77N) leaves room to 76N)
             double d0 = supercontinent ? Math.max(OCEAN_POLE_SEA + 4, OCEAN_POLE_SEA + 13 + 14 * cyl(poleEdge, col + 977, row))
                     : Math.max(OCEAN_POLE_SEA + 2, OCEAN_POLE_SEA + 4 + 6 * cyl(poleEdge, col + 977, row));
@@ -598,7 +731,7 @@ public final class PlanetMap implements HintMap {
         return (float) f;
     }
 
-    /** Latitude (towards the land pole) from which the polar continent and its islands are evaluated. */
+    /** Latitude (towards its pole) from which a polar continent and its islands are evaluated. */
     static final double POLAR_LAT0 = 44;
     /** Field gradient of the polar continent's coast (as the other continents': about 0.0035 per cell). */
     private static final double K_C = 0.14;
@@ -616,14 +749,17 @@ public final class PlanetMap implements HintMap {
      * only the small warps).
      */
     private double polarField(double col, double row) {
-        if (towardLand(WorldPlanet.latitudeOfRow(row)) < POLAR_LAT0) return Double.NEGATIVE_INFINITY;
+        final PolarContinent polar = polarOf(row);
+        final double absLat = Math.abs(WorldPlanet.latitudeOfRow(row));
+        if (polar == null || absLat < POLAR_LAT0) return Double.NEGATIVE_INFINITY;
         double[] xy = polar.plane(col, row);
         if (xy == null) return Double.NEGATIVE_INFINITY;
+        final Lobe[] polarIslands = row < 0 ? polarIslandsN : polarIslandsS;
         double rho = Math.hypot(xy[0], xy[1]);
         double p = polar.signedDistance(xy[0], xy[1]);
         p += 12 * cyl(polDet, col, row) * smooth(PolarContinent.KEEP_OUT, PolarContinent.KEEP_OUT * 1.5, rho);
         // fade the polar sea in from 44 degrees, so it joins the open ocean without a step (islands keep their own)
-        double f = polarF(p) - 0.8 * (1 - smooth(POLAR_LAT0, POLAR_LAT0 + 8, towardLand(WorldPlanet.latitudeOfRow(row))));
+        double f = polarF(p) - 0.8 * (1 - smooth(POLAR_LAT0, POLAR_LAT0 + 8, absLat));
         if (polarIslands.length > 0) {
             double wx = col + 2.5 * cyl(warp4x, col, row), wy = row + 1.2 * cyl(warp4y, col, row);
             final double sea = f;
@@ -813,7 +949,7 @@ public final class PlanetMap implements HintMap {
         // first temperature without continentality, to find the sea ice
         float[] t0 = new float[GW * GH];
         for (int g = 0; g < GH; g++) {
-            double z = table(ZLAT, towardLand(lat[g]) > 0 ? ZT_LANDPOLE : ZT, Math.abs(lat[g]));
+            double z = table(ZLAT, polarSide(lat[g]) ? ZT_LANDPOLE : ZT, Math.abs(lat[g]));
             for (int c = 0; c < GW; c++) t0[g * GW + c] = (float) (z + oceanA[g * GW + c]);
         }
         // continentality: land (and sea ice) upwind, fetch-weighted; and ocean anomalies carried inland
@@ -859,7 +995,7 @@ public final class PlanetMap implements HintMap {
         // the fields
         IntStream.range(0, GH).parallel().forEach(g -> {
             double row = GR0 + g * G;
-            boolean landSide = towardLand(lat[g]) > 0;
+            boolean landSide = polarSide(lat[g]);   // the hemisphere of a polar continent
             for (int c = 0; c < GW; c++) {
                 int k = g * GW + c;
                 boolean land = gLand[k] == 1;
@@ -1005,7 +1141,8 @@ public final class PlanetMap implements HintMap {
         double[] cr = canon(col, row);
         float f = field(cr[0], cr[1]);
         float e = elevation(f);
-        if (towardLand(WorldPlanet.latitudeOfRow(cr[1])) < 50) return e;
+        final PolarContinent polar = polarOf(cr[1]);
+        if (polar == null || Math.abs(WorldPlanet.latitudeOfRow(cr[1])) < 50) return e;
         double[] xy = polar.plane(cr[0] + shift, cr[1]);
         if (xy == null || !PolarContinent.inside(xy[0], xy[1])) return e;
         if (f > seaF) {
@@ -1019,10 +1156,9 @@ public final class PlanetMap implements HintMap {
         return (float) (e * (1 - sh) + Math.min(e, dep) * sh);
     }
 
-    /** Whether a row is on the ocean pole's side of the equator (rows past a pole fold back). */
+    /** Whether a row is on the side of the equator of a pole without a polar continent (rows past a pole fold back). */
     private boolean isOceanPoleSide(double row) {
-        double r = canon(0, row)[1];
-        return landNorth ? r > 0 : r < 0;
+        return polarOf(canon(0, row)[1]) == null;
     }
 
     /** Hint elevation (m) at a field value. */
@@ -1038,7 +1174,7 @@ public final class PlanetMap implements HintMap {
      */
     private float hintElevation(double col, double row, float tSea) {
         double[] cr = canon(col, row);
-        boolean oceanPoleSide = landNorth ? cr[1] > 0 : cr[1] < 0;   // rows grow southwards
+        boolean oceanPoleSide = polarOf(cr[1]) == null;
         if (!oceanPoleSide) return hintElevation(col, row);
         float e = elevation(field(cr[0], cr[1]));
         if (e <= 0f) return e;
@@ -1131,7 +1267,8 @@ public final class PlanetMap implements HintMap {
     }
 
     /**
-     * The polar continent's ice biomes on a window of blocks (z rows from i1, x columns from j1; {@code scale} blocks
+     * The polar biomes of a planet: no ice shelf on a polar sea without a polar continent (pack ice instead), and a
+     * polar continent's ice biomes on a window of blocks (z rows from i1, x columns from j1; {@code scale} blocks
      * per native pixel), after the classifier: ice shelf only where the continent has a shelf (pack ice instead of
      * shelf elsewhere), ice sheet on the ice (blue ice kept), nunataks where the ground rises out of it, dry valleys
      * in the ice-free oases; the coastal fringe of the ice is ice sheet too. Ground off the ice (beyond the supercontinent's
@@ -1150,7 +1287,13 @@ public final class PlanetMap implements HintMap {
             if (i > poleB) { ii = 2 * poleB - i; mirrored = true; }
             else if (i < -poleB) { ii = -2 * poleB - i; mirrored = true; }
             double row = ii / (double) cellB;
-            if (row * polar.side <= 0 || Math.abs(row) < minRow) continue;
+            if (Math.abs(row) < minRow) continue;
+            final PolarContinent polar = polarOf(row);
+            if (polar == null) {
+                // an open polar sea has sea ice but no ice shelf (a shelf is the floating edge of an ice sheet)
+                for (int k = r * W, k1 = k + W; k < k1; k++) if (ids[k] == shelfId || ids[k] == meltId) ids[k] = pack;
+                continue;
+            }
             double rho = polar.rhoOfRow(row);
             for (int c = 0; c < W; c++) {
                 long jj = mirrored ? (long) j1 + c + periodB / 2 : (long) j1 + c;

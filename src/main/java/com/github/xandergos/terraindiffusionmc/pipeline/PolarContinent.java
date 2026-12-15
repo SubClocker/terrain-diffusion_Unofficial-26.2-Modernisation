@@ -7,8 +7,9 @@ import java.util.SplittableRandom;
 import java.util.stream.IntStream;
 
 /**
- * The polar continent of a planet world (an "Antarctica"; on the Supercontinent the polar end of Gondwana), built in
- * a frame centred on the land pole so that its large shapes are true on the globe.
+ * A polar continent of a planet world (an "Antarctica"; on the Supercontinent the polar end of Gondwana), built in
+ * a frame centred on its pole so that its large shapes are true on the globe. A planet has none, one (at either pole)
+ * or two of them ({@link PlanetMap.PolarConfig}); each is its own instance, on its own side of the equator.
  *
  * <p><b>Frame.</b> Lambert's azimuthal equal-area projection centred on the land pole, in km: a canonical coarse
  * position on the land-pole side with {@code delta} cells from the pole line lies at {@code rho = R sqrt(2 delta /
@@ -143,6 +144,16 @@ final class PolarContinent {
      */
     PolarContinent(long seed, int nc, int zp, double kmPerCell, boolean pangaea, boolean landNorth, double anchorDeg,
                    double ausDeg, double sense) {
+        this(seed, nc, zp, kmPerCell, pangaea, landNorth, anchorDeg, ausDeg, sense, 1.0);
+    }
+
+    /**
+     * @param landNorth  whether this continent lies at the north pole (a planet may have one at each pole: each is
+     *                   its own instance, from its own seed)
+     * @param sizeFactor the grounded area as a share of Antarctica's (Earth template only; 1 = Antarctica)
+     */
+    PolarContinent(long seed, int nc, int zp, double kmPerCell, boolean pangaea, boolean landNorth, double anchorDeg,
+                   double ausDeg, double sense, double sizeFactor) {
         long t0 = System.nanoTime();
         this.nc = nc;
         this.zp = zp;
@@ -183,10 +194,12 @@ final class PolarContinent {
         double k = 1;
         if (!pangaea) {
             // (searched on the template itself, every other cell: the coast displacement averages out)
-            double target = 12.25e6;
+            double target = 12.25e6 * sizeFactor;
+            // (a smaller continent may shrink its lobes further)
+            final double kMin = sizeFactor < 1 ? 0.8 * Math.sqrt(sizeFactor) : 0.8;
             double k1 = 1, a1 = quickArea(k1, wxA, wyA), k2 = k1 * Math.sqrt(target / a1);
             for (int it = 0; it < 4; it++) {
-                k2 = Math.max(0.8, Math.min(1.25, k2));
+                k2 = Math.max(kMin, Math.min(1.25, k2));
                 double a2 = quickArea(k2, wxA, wyA);
                 if (Math.abs(a2 - target) < 0.03e6) break;
                 double kn = Math.abs(a2 - a1) > 1 ? k2 + (target - a2) * (k2 - k1) / (a2 - a1) : k2 * Math.sqrt(target / a2);

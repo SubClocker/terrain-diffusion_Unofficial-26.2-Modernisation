@@ -63,6 +63,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
                 PlanetMap pm = new PlanetMap(seed, size);
+                LOG.info("Planet world (seed {}, {}): {}", seed, size, pm.polarSummary());
                 return new Conditioning(pm, snr, vals, size, pm);
             }
             return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null);
@@ -721,8 +722,8 @@ public final class WorldPipeline implements AutoCloseable {
             double t = Math.max(0, Math.min(1, (CAP_PX + CAP_FADE_PX - d) / CAP_FADE_PX));
             double w = t * t * (3 - 2 * t);
             boolean north = i < 0;
-            // the land pole has its ice sheet instead (polarIce)
-            if (north == pm.landNorth) continue;
+            // a pole with a polar continent has its ice sheet instead (polarIce)
+            if (pm.polarAt(north) != null) continue;
             float target = -oceanPoleDepth();
             for (int c = 0; c < W; c++) flat[r * W + c] = (float) (w * target + (1 - w) * flat[r * W + c]);
         }
@@ -737,7 +738,6 @@ public final class WorldPipeline implements AutoCloseable {
      */
     private static void polarIce(PlanetMap pm, float[] flat, float[][] elevP, float[][] residualP, int oi, int oj,
                                  int i1, int j1, int H, int W) {
-        PolarContinent pc = pm.polar;
         int pole = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.POLE_PX;
         int period = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_PX;
         int cell = pole / PlanetMap.ZP;
@@ -749,7 +749,9 @@ public final class WorldPipeline implements AutoCloseable {
             if (i > pole) { ii = 2 * pole - i; mirrored = true; }
             else if (i < -pole) { ii = -2 * pole - i; mirrored = true; }
             double row = ii / (double) cell;
-            if (row * pc.side <= 0 || Math.abs(row) < minRow) continue;
+            if (Math.abs(row) < minRow) continue;
+            final PolarContinent pc = pm.polarOf(row);
+            if (pc == null) continue;
             double rho = pc.rhoOfRow(row);
             double delta = PlanetMap.ZP - Math.abs(row);
             double wr = smoothstep(2, 6, delta);
