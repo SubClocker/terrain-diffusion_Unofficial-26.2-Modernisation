@@ -295,6 +295,13 @@ public final class FarmClimate {
         float tAnn = normals[0], hi = normals[3];
         String path = td != null ? td.path : null, group = td != null ? td.group.name() : null;
         float base = td != null ? FarmModel.soilBase(td.path, group, td.ocean) : FarmModel.soilBaseFromClimate(tAnn, hi);
+        // --- soils (feat-soils): the soil order drawn in the ground, in soil-version worlds only ---
+        if (td != null && com.github.xandergos.terraindiffusionmc.world.WorldSoils.profiles()) {
+            var se = com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilCatalogue.of(td);
+            var so = com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilColumn.at(x, z, se).order();
+            if (so != com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilOrder.NONE) base = 0.5f * base + 0.5f * so.fertility;
+        }
+        // --- end soils ---
         double mpb = WeatherService.metresPerBlock();
         String province = BiomeClassifier.province(x * mpb, z * mpb).name();
         float volcanic = BiomeClassifier.volcanicIntensity(x * mpb, z * mpb);

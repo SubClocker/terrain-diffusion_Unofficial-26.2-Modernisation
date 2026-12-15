@@ -8,7 +8,7 @@ import java.util.Map;
  * ({@code RecordCodecBuilder.group} takes at most 16). A key that is missing reads 0: the world was made
  * before that feature existed and keeps the chunks it had.
  *
- * <p>Keys in use: {@code "sea_ice"} ({@link WorldSeaIce}).
+ * <p>Keys in use: {@code "sea_ice"} ({@link WorldSeaIce}), {@code "soils"} ({@link WorldSoils}).
  */
 public final class WorldFeatureVersions {
     private WorldFeatureVersions() {

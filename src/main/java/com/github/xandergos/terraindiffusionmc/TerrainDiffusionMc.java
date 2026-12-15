@@ -64,6 +64,8 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.worldgen.TDSurfaceRules.StrataRuleSource.CODEC);
         Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MOD_ID, "shore"),
                 com.github.xandergos.terraindiffusionmc.worldgen.CoastSurfaceRule.Source.CODEC);
+        Registry.register(BuiltInRegistries.MATERIAL_RULE, Identifier.fromNamespaceAndPath(MOD_ID, "soil"),   // feat-soils
+                com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilRuleSource.CODEC);
         registerFeature("surface_pools", new SurfacePoolsFeature());
         registerFeature("dunes", new DunesFeature());
         registerFeature("channels", new ChannelsFeature());
