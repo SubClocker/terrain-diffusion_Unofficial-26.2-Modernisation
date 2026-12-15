@@ -6,1328 +6,1753 @@
 <title>Terrain Explorer</title>
 <style>
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
   :root {
-    --bg: #0f1117;
-    --surface: #161924;
-    --card: #1e2235;
-    --border: #2d3458;
-    --accent: #4f8ef7;
-    --accent-dim: #1e3570;
-    --text: #e2e8f0;
-    --muted: #6b7a99;
-    --highlight: #f97316;
-    --track: #2a2f4a;
+    --bg: #0f1117; --surface: #161924; --card: #1e2235; --border: #2d3458;
+    --accent: #4f8ef7; --accent-dim: #1e3570; --text: #e2e8f0; --muted: #8391b0;
+    --highlight: #f97316; --track: #2a2f4a; --ok: #22c55e; --bad: #ef4444;
   }
-
+  html, body { height: 100%; }
   body {
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, -apple-system, sans-serif;
-    font-size: 13px;
-    height: 100vh;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, sans-serif; font-size: 13px;
+    display: flex; flex-direction: column; overflow: hidden;
   }
+  .layout { display: flex; flex: 1; min-height: 0; position: relative; }
 
-  /* ── App layout ── */
-  .layout {
-    display: flex;
-    flex: 1;
-    min-height: 0;
+  /* ── Side panel ── */
+  .panel {
+    width: 300px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
+    overflow-y: auto; display: flex; flex-direction: column; z-index: 20;
   }
-
-  /* ── Sidebar ── */
-  .sidebar {
-    width: 270px;
-    flex-shrink: 0;
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
+  .panel.collapsed { display: none; }
+  .panel-head {
+    display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border);
   }
-
-  .sidebar h1 {
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--accent);
-    padding: 12px 14px 10px;
-    border-bottom: 1px solid var(--border);
-    letter-spacing: 0.03em;
+  .panel-head h1 { font-size: 14px; color: var(--accent); letter-spacing: 0.03em; flex: 1; }
+  details.sec { border-bottom: 1px solid var(--border); }
+  details.sec > summary {
+    list-style: none; cursor: pointer; padding: 9px 12px; font-size: 10px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px;
   }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary::before { content: '▸'; font-size: 10px; transition: transform 0.15s; }
+  details.sec[open] > summary::before { transform: rotate(90deg); }
+  details.sec > summary .badge { margin-left: auto; color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 600; }
+  .sec-body { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 7px; }
 
-  .section {
-    padding: 12px 14px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+  /* Layers */
+  .layer-row { display: grid; grid-template-columns: 18px 1fr 80px; align-items: center; gap: 6px; }
+  .layer-row label { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .layer-row input[type="range"] { width: 80px; accent-color: var(--accent); }
+  .layer-row input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
+  .layer-sub { margin: -3px 0 2px 24px; display: flex; gap: 4px; flex-wrap: wrap; }
+  .layer-sub button { padding: 1px 7px; font-size: 11px; }
+  .hint { font-size: 11px; color: var(--muted); }
+  .hint.warn { color: #fbbf24; }
+
+  /* Generic controls */
+  input[type="number"], input[type="text"], input[type="search"], textarea, select {
+    background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text);
+    padding: 4px 7px; font-size: 12px; outline: none; min-width: 0; font-family: inherit;
   }
-
-  .section-title {
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-    color: var(--muted);
-  }
-
-  /* ── Seed ── */
-  .seed-display {
-    font-size: 18px;
-    font-weight: 600;
-    font-family: monospace;
-    color: var(--text);
-  }
-
-  .seed-row {
-    display: flex;
-    gap: 6px;
-  }
-
-  /* ── Channel buttons ── */
-  .channel-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-  }
-
-  /* ── Filter ── */
-  .filter-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
-
-  .toggle-label {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    cursor: pointer;
-    color: var(--muted);
-    font-size: 12px;
-  }
-
-  .toggle-label input[type="checkbox"] {
-    accent-color: var(--accent);
-    cursor: pointer;
-    width: 14px;
-    height: 14px;
-  }
-
-  .fch {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 5px;
-    padding: 8px 10px;
-  }
-
-  .fch-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 6px;
-  }
-
-  .fch-name {
-    font-weight: 600;
-    font-size: 12px;
-  }
-
-  .fch-vals {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-    font-family: monospace;
-    color: var(--accent);
-    margin-top: 4px;
-  }
-
-  /* Dual-range slider */
-  .dual-range {
-    position: relative;
-    height: 20px;
-  }
-
-  .dual-range .track-bg {
-    position: absolute;
-    top: 9px;
-    left: 0;
-    right: 0;
-    height: 3px;
-    background: var(--track);
-    border-radius: 2px;
-    pointer-events: none;
-  }
-
-  .dual-range .track-fill {
-    position: absolute;
-    top: 9px;
-    height: 3px;
-    background: var(--accent);
-    border-radius: 2px;
-    pointer-events: none;
-  }
-
-  .dual-range input[type="range"] {
-    position: absolute;
-    width: 100%;
-    height: 20px;
-    top: 0;
-    background: transparent;
-    pointer-events: none;
-    -webkit-appearance: none;
-    appearance: none;
-    outline: none;
-  }
-
-  .dual-range input[type="range"]::-webkit-slider-thumb {
-    pointer-events: all;
-    -webkit-appearance: none;
-    appearance: none;
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: var(--accent);
-    cursor: pointer;
-    border: 2px solid var(--bg);
-    box-shadow: 0 0 0 1px var(--accent);
-  }
-
-  .dual-range input[type="range"]::-moz-range-thumb {
-    pointer-events: all;
-    width: 12px;
-    height: 12px;
-    border-radius: 50%;
-    background: var(--accent);
-    cursor: pointer;
-    border: 2px solid var(--bg);
-  }
-
-  .dual-range input[type="range"]:disabled::-webkit-slider-thumb {
-    background: var(--muted);
-    box-shadow: none;
-  }
-
-  .fch-hint {
-    font-size: 10px;
-    color: var(--muted);
-    text-align: center;
-    padding: 4px 0 2px;
-  }
-
-  /* ── Map area ── */
-  .map-area {
-    flex: 1;
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    padding: 8px;
-    min-width: 0;
-    min-height: 0;
-  }
-
-  .map-panel {
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    overflow: hidden;
-  }
-
-  .panel-header {
-    padding: 6px 10px;
-    border-bottom: 1px solid var(--border);
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-shrink: 0;
-  }
-
-  .panel-title { font-weight: 600; font-size: 12px; flex-shrink: 0; }
-
-  .panel-info {
-    color: var(--muted);
-    font-size: 11px;
-    font-family: monospace;
-    margin-left: auto;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    min-width: 0;
-  }
-
-  /* nav grid (pan buttons around map) */
-  .nav-grid {
-    display: grid;
-    grid-template-columns: 28px 1fr 28px;
-    grid-template-rows: 28px 1fr 28px;
-    flex: 1;
-    min-height: 0;
-    padding: 5px;
-    gap: 3px;
-  }
-
-  .pan-btn {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text);
-    cursor: pointer;
-    font-size: 13px;
-    width: 100%;
-    height: 100%;
-    transition: background 0.12s;
-  }
-  .pan-btn:hover { background: var(--accent-dim); border-color: var(--accent); }
-  .pan-btn:active { background: var(--accent); }
-
-  .map-container {
-    grid-column: 2;
-    grid-row: 2;
-    position: relative;
-    overflow: hidden;
-    background: #090b11;
-    border-radius: 3px;
-    cursor: crosshair;
-  }
-
-  .map-img {
-    width: 100%;
-    height: 100%;
-    display: block;
-    transition: opacity 0.2s;
-  }
-
-  .map-img.loading { opacity: 0.35; }
-
-  #coarse-img { image-rendering: pixelated; }
-
-  .map-placeholder {
-    position: absolute;
-    inset: 0;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    color: var(--muted);
-    font-size: 12px;
-    pointer-events: none;
-  }
-
-  .spinner {
-    position: absolute;
-    top: 8px;
-    right: 8px;
-    width: 16px;
-    height: 16px;
-    border: 2px solid var(--border);
-    border-top-color: var(--accent);
-    border-radius: 50%;
-    animation: spin 0.7s linear infinite;
-    display: none;
-  }
-  .spinner.active { display: block; }
-  @keyframes spin { to { transform: rotate(360deg); } }
-
-  .tile-marker {
-    position: absolute;
-    border: 2px solid var(--highlight);
-    box-shadow: 0 0 0 1px rgba(249,115,22,0.3);
-    pointer-events: none;
-    display: none;
-  }
-
-  .btn-up    { grid-column: 2; grid-row: 1; }
-  .btn-down  { grid-column: 2; grid-row: 3; }
-  .btn-left  { grid-column: 1; grid-row: 2; }
-  .btn-right { grid-column: 3; grid-row: 2; }
-
-  /* ── Generic controls ── */
-  input[type="number"], input[type="text"] {
-    background: var(--bg);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text);
-    padding: 4px 7px;
-    font-size: 12px;
-    outline: none;
-    flex: 1;
-    min-width: 0;
-  }
-  input[type="number"]:focus, input[type="text"]:focus { border-color: var(--accent); }
-
+  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
   button {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text);
-    padding: 4px 10px;
-    font-size: 12px;
-    cursor: pointer;
-    white-space: nowrap;
-    transition: background 0.12s, border-color 0.12s;
-    flex-shrink: 0;
+    background: var(--card); border: 1px solid var(--border); border-radius: 4px; color: var(--text);
+    padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
   }
-  button:hover { background: var(--accent-dim); border-color: var(--accent); }
-  button:active { background: var(--accent); }
+  button:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent); }
+  button:disabled { opacity: 0.45; cursor: not-allowed; }
   button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary:hover { opacity: 0.85; }
+  button.small { padding: 1px 6px; font-size: 11px; }
+  .row { display: flex; gap: 6px; align-items: center; }
+  .row > input[type="text"], .row > input[type="search"], .row > input[type="number"] { flex: 1; }
+  .seed-display { font-size: 15px; font-weight: 600; font-family: monospace; }
 
-  button.fch-clear {
-    padding: 0 6px;
-    font-size: 13px;
-    line-height: 1;
-    color: var(--muted);
-    background: transparent;
-    border: none;
-    min-width: 20px;
+  /* Search */
+  .results { display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow-y: auto; }
+  .result {
+    display: grid; grid-template-columns: 10px 1fr auto auto; gap: 6px; align-items: center;
+    background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font-size: 12px;
   }
-  button.fch-clear:hover { color: var(--text); background: transparent; }
+  .result .sw { width: 10px; height: 10px; border-radius: 2px; }
+  .result .rt { overflow: hidden; }
+  .result .rt div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .result .rd { color: var(--muted); font-size: 11px; font-family: monospace; }
 
-  /* ── Status bar ── */
-  .status-bar {
-    background: var(--surface);
-    border-top: 1px solid var(--border);
-    padding: 3px 14px;
-    color: var(--muted);
-    font-size: 11px;
-    font-family: monospace;
-    flex-shrink: 0;
+  /* Waypoints */
+  .wp-list { display: flex; flex-direction: column; gap: 3px; max-height: 280px; overflow-y: auto; }
+  .wp {
+    display: grid; grid-template-columns: 12px 1fr auto; gap: 6px; align-items: center; cursor: pointer;
+    background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px;
   }
+  .wp:hover { border-color: var(--accent); }
+  .wp .sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #0008; }
+  .wp .wn { overflow: hidden; }
+  .wp .wn div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .wp .wc { color: var(--muted); font-size: 11px; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wp .wb { display: flex; gap: 3px; }
 
-  /* ── Hover tooltip ── */
-  .hover-tooltip {
-    position: fixed;
-    background: rgba(10, 12, 22, 0.95);
-    border: 1px solid var(--border);
-    border-radius: 7px;
-    padding: 10px 14px;
-    font-family: monospace;
-    font-size: 13px;
-    line-height: 1.7;
-    pointer-events: none;
-    display: none;
-    z-index: 200;
-    min-width: 180px;
-    box-shadow: 0 4px 20px rgba(0,0,0,0.5);
-  }
+  /* Filter */
+  .fch { background: var(--card); border: 1px solid var(--border); border-radius: 5px; padding: 6px 9px; }
+  .fch-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .fch-name { font-weight: 600; font-size: 12px; }
+  .fch-vals { display: flex; justify-content: space-between; font-size: 11px; font-family: monospace; color: var(--accent); margin-top: 2px; }
+  .dual-range { position: relative; height: 20px; }
+  .dual-range .track-bg { position: absolute; top: 9px; left: 0; right: 0; height: 3px; background: var(--track); border-radius: 2px; pointer-events: none; }
+  .dual-range .track-fill { position: absolute; top: 9px; height: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; }
+  .dual-range input[type="range"] { position: absolute; width: 100%; height: 20px; top: 0; background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none; outline: none; }
+  .dual-range input[type="range"]::-webkit-slider-thumb { pointer-events: all; -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); cursor: pointer; border: 2px solid var(--bg); }
+  .dual-range input[type="range"]::-moz-range-thumb { pointer-events: all; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); cursor: pointer; border: 2px solid var(--bg); }
+  button.fch-clear { padding: 0 6px; font-size: 13px; color: var(--muted); background: transparent; border: none; }
 
-  .hover-tooltip .ht-coord {
-    font-size: 11px;
-    color: var(--muted);
-    margin-bottom: 4px;
-  }
-
-  .hover-tooltip .ht-row {
-    display: flex;
-    justify-content: space-between;
-    gap: 16px;
-  }
-
-  .hover-tooltip .ht-label { color: var(--muted); }
-  .hover-tooltip .ht-val   { color: var(--text); font-weight: 600; }
-
-  /* ── Coordinate Helper ── */
-  .coord-scale-btns { display: flex; gap: 4px; }
-  .coord-scale-btn {
-    flex: 1;
-    padding: 3px 0;
-    font-size: 11px;
-    background: var(--card);
-    border: 1px solid var(--border);
-    color: var(--muted);
-    border-radius: 4px;
-    cursor: pointer;
-  }
-  .coord-scale-btn.active { background: var(--accent-dim); border-color: var(--accent); color: var(--accent); }
-  .coord-block-size { font-size: 11px; color: var(--muted); }
-  .coord-scale-row {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
-  .coord-scale-track {
-    flex: 1;
-    height: 8px;
-    position: relative;
-    border-left: 2px solid var(--accent);
-    border-right: 2px solid var(--accent);
-    border-bottom: 2px solid var(--accent);
-    border-radius: 0 0 2px 2px;
-  }
-  .coord-scale-fill {
-    position: absolute;
-    left: 0; top: 0;
-    height: 100%;
-    background: var(--accent);
-    opacity: 0.3;
-    border-radius: 0 0 2px 2px;
-    width: 0;
-  }
-  .coord-scale-lbl { font-size: 11px; color: var(--accent); white-space: nowrap; font-weight: 600; }
-  .coord-hint      { font-size: 11px; color: var(--muted); font-style: italic; }
-  .coord-xyz { display: flex; flex-direction: column; gap: 3px; }
-  .coord-xy-row {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11px;
-  }
-  .coord-xy-lbl { color: var(--muted); }
-  .coord-xy-val { font-family: monospace; color: var(--text); font-weight: 600; }
   .coord-tp {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    background: var(--card);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    padding: 5px 8px;
-    font-family: monospace;
-    font-size: 11px;
-    color: var(--text);
-    cursor: pointer;
-    user-select: all;
+    background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px;
+    font-family: monospace; font-size: 11px; cursor: pointer; user-select: all;
   }
   .coord-tp:hover { border-color: var(--accent); }
-  .coord-tp-copied { border-color: #22c55e !important; color: #22c55e; }
+  .kv { display: flex; justify-content: space-between; font-size: 12px; }
+  .kv span:first-child { color: var(--muted); }
+  .kv span:last-child { font-family: monospace; font-weight: 600; }
 
-  /* ── Player markers ── */
-  .player-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-  .player-marker {
-    position: absolute;
-    width: 0; height: 0;
-    transform: translate(-50%, -50%);
-    z-index: 5;
+  /* ── Map ── */
+  .map-wrap { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #0a0c12; }
+  #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; display: block; }
+  #map.dragging { cursor: grabbing; }
+  .map-btns { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 6; }
+  .map-btns button { width: 32px; height: 32px; padding: 0; font-size: 16px; background: rgba(22,25,36,0.9); }
+  .map-top { position: absolute; top: 8px; left: 48px; right: 8px; display: flex; gap: 6px; align-items: flex-start; z-index: 6; pointer-events: none; }
+  .map-top > * { pointer-events: auto; }
+  .chip { background: rgba(22,25,36,0.9); border: 1px solid var(--border); border-radius: 4px; padding: 5px 9px; font-size: 12px; }
+  .info {
+    position: absolute; top: 8px; right: 8px; z-index: 7; min-width: 230px; max-width: 300px;
+    background: rgba(10,12,22,0.92); border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px;
+    font-size: 12px; line-height: 1.55; pointer-events: none; box-shadow: 0 4px 20px rgba(0,0,0,0.45);
   }
-  .player-marker .pm-arrow {
-    position: absolute;
-    left: -7px; top: -9px;
-    width: 14px; height: 18px;
-    clip-path: polygon(50% 0, 100% 100%, 50% 72%, 0 100%);
-    background: #facc15;
-    filter: drop-shadow(0 0 1px #000) drop-shadow(0 0 2px #000);
-    transform-origin: 50% 50%;
+  .info .ih { color: var(--muted); font-size: 11px; margin-bottom: 2px; font-family: monospace; }
+  .info .ir { display: flex; justify-content: space-between; gap: 14px; }
+  .info .ir span:first-child { color: var(--muted); }
+  .info .ir span:last-child { font-weight: 600; font-family: monospace; text-align: right; }
+  .legends { position: absolute; right: 8px; bottom: 30px; z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-height: 60%; overflow-y: auto; }
+  .legend { background: rgba(10,12,22,0.88); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 11px; min-width: 190px; }
+  .legend .lt { font-weight: 700; margin-bottom: 4px; }
+  .legend .bar { height: 10px; border-radius: 2px; border: 1px solid #0006; }
+  .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); font-family: monospace; margin-top: 2px; }
+  .legend .bl-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; line-height: 1.5; }
+  .legend .bl-sw { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.4); }
+  .legend .bl-pct { color: var(--muted); margin-left: auto; padding-left: 8px; font-family: monospace; }
+  .scalebar { position: absolute; left: 10px; bottom: 30px; z-index: 6; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
+  .scalebar .sb { height: 6px; border: 2px solid #fff; border-top: none; box-shadow: 0 1px 2px #000; }
+  .loadbar { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: rgba(10,12,22,0.75); font-size: 11px; font-family: monospace; color: var(--muted); }
+  .loadbar .spin { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; visibility: hidden; }
+  .loadbar .spin.on { visibility: visible; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .ctx { position: fixed; z-index: 100; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px; display: none; flex-direction: column; min-width: 190px; box-shadow: 0 6px 24px rgba(0,0,0,0.55); }
+  .ctx button { text-align: left; background: transparent; border: none; padding: 6px 10px; }
+  .ctx .ch { font-size: 11px; color: var(--muted); padding: 4px 10px; font-family: monospace; }
+  .dialog-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 200; display: none; align-items: center; justify-content: center; }
+  .dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; width: min(360px, 92vw); display: flex; flex-direction: column; gap: 8px; }
+  .dialog h2 { font-size: 14px; }
+  .dialog textarea { min-height: 60px; resize: vertical; }
+  .swatches { display: flex; gap: 5px; flex-wrap: wrap; }
+  .swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  .swatches button.sel { border-color: #fff; }
+  .toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; z-index: 300; display: none; max-width: 80vw; }
+  @media (max-width: 760px) {
+    .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(300px, 88vw); box-shadow: 4px 0 20px rgba(0,0,0,0.5); }
+    .info { min-width: 0; max-width: 58vw; font-size: 11px; }
+    .legends { max-height: 40%; }
   }
-  .player-marker .pm-name {
-    position: absolute;
-    left: 10px; top: -8px;
-    font-size: 11px;
-    font-weight: 700;
-    color: #fff;
-    white-space: nowrap;
-    text-shadow: 0 0 3px #000, 0 0 2px #000;
-  }
-
-  /* ── Biome legend ── */
-  .biome-legend {
-    position: absolute;
-    left: 8px; bottom: 8px;
-    max-height: 60%;
-    overflow-y: auto;
-    background: rgba(10, 12, 22, 0.82);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 6px 8px;
-    font-size: 11px;
-    line-height: 1.55;
-    display: none;
-    z-index: 4;
-    pointer-events: auto;
-  }
-  .biome-legend .bl-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
-  .biome-legend .bl-sw { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.4); }
-  .biome-legend .bl-pct { color: var(--muted); margin-left: auto; padding-left: 8px; font-family: monospace; }
-  .biome-legend { cursor: pointer; }
-  .biome-legend .bl-more { color: var(--accent); }
 </style>
 </head>
 <body>
-
 <div class="layout">
 
-  <!-- ── Sidebar ── -->
-  <aside class="sidebar">
-    <h1>Terrain Explorer</h1>
-
-    <!-- Seed -->
-    <div class="section">
-      <div class="section-title">Seed</div>
-      <div class="seed-display" id="seed-display">—</div>
-      <div class="seed-row">
-        <input type="number" id="seed-input" placeholder="Enter seed…">
-        <button id="btn-set-seed" class="primary">Set</button>
-      </div>
-      <button id="btn-new-seed">Random</button>
+  <!-- ── Side panel ── -->
+  <aside class="panel" id="panel">
+    <div class="panel-head">
+      <h1>Terrain Explorer</h1>
+      <button class="small" id="btn-collapse" title="Hide the panel (also: P)">⟨</button>
     </div>
 
-    <!-- Channel -->
-    <div class="section">
-      <div class="section-title">Coarse Channel</div>
-      <div class="channel-grid" id="channel-buttons"></div>
-    </div>
+    <details class="sec" open id="sec-layers">
+      <summary>Layers</summary>
+      <div class="sec-body" id="layer-list"></div>
+    </details>
 
-    <!-- Filter -->
-    <div class="section">
-      <div class="filter-header">
-        <div class="section-title">Filter</div>
-        <label class="toggle-label">
-          <input type="checkbox" id="filter-enable">
-          Enable
-        </label>
-      </div>
-      <button id="btn-stats">Load Stats for Sliders</button>
-      <div id="filter-channels"></div>
-    </div>
-
-    <!-- Coordinate Helper -->
-    <div class="section">
-      <div class="section-title">Coordinate Helper</div>
-      <div class="coord-block-size" id="coord-block-size">—</div>
-      <div class="coord-scale-row">
-        <div class="coord-scale-track">
-          <div class="coord-scale-fill" id="coord-scale-fill"></div>
+    <details class="sec" id="sec-search">
+      <summary>Biome search <span class="badge" id="search-badge"></span></summary>
+      <div class="sec-body">
+        <div class="row">
+          <input type="search" id="search-input" list="search-options" placeholder="Biome or group (forest, desert…)" autocomplete="off">
+          <button class="primary" id="btn-search">Find</button>
         </div>
-        <span class="coord-scale-lbl" id="coord-scale-lbl">—</span>
+        <datalist id="search-options"></datalist>
+        <div class="row hint">
+          <span>From</span>
+          <select id="search-origin"><option value="player">my player</option><option value="centre">map centre</option></select>
+          <span>within</span>
+          <select id="search-radius"><option value="1">~45 km</option><option value="2" selected>~75 km</option><option value="3">~105 km</option><option value="4">~135 km</option></select>
+        </div>
+        <div class="hint" id="search-status">Highlights every area of a biome (or group) and lists the nearest.</div>
+        <div class="row"><button id="btn-search-more" disabled>Search further</button><button id="btn-search-clear" disabled>Clear</button></div>
+        <div class="results" id="search-results"></div>
       </div>
-      <div id="coord-rows"><span class="coord-hint">Click detail map to see coordinates</span></div>
-    </div>
+    </details>
+
+    <details class="sec" id="sec-wp">
+      <summary>Waypoints <span class="badge" id="wp-badge"></span></summary>
+      <div class="sec-body">
+        <div class="hint" id="wp-status">Right-click the map to add a waypoint.</div>
+        <div class="row"><button id="btn-wp-add">Add at map centre</button><button id="btn-wp-addme">Add at my player</button></div>
+        <div class="wp-list" id="wp-list"></div>
+        <div class="row"><button id="btn-export-jm">Export JourneyMap</button><button id="btn-export-xaero">Export Xaero</button></div>
+        <div class="hint" id="tp-status"></div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-filter">
+      <summary>Climate filter</summary>
+      <div class="sec-body">
+        <div class="hint">Dims the land outside the ranges (the "Climate filter" layer).</div>
+        <button id="btn-stats">Fit sliders to the view</button>
+        <div id="filter-channels"></div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-coords">
+      <summary>Coordinates</summary>
+      <div class="sec-body">
+        <div class="hint" id="coord-scale">—</div>
+        <div id="coord-rows"><span class="hint">Click the map to see coordinates</span></div>
+        <div class="row"><input type="text" id="goto-input" placeholder="Go to x z (blocks)"><button id="btn-goto">Go</button></div>
+      </div>
+    </details>
+
+    <details class="sec" id="sec-seed">
+      <summary>Seed &amp; world</summary>
+      <div class="sec-body">
+        <div class="seed-display" id="seed-display">—</div>
+        <div class="row"><input type="number" id="seed-input" placeholder="Enter seed…"><button id="btn-set-seed" class="primary">Set</button></div>
+        <button id="btn-new-seed">Random</button>
+        <div class="hint" id="world-info"></div>
+      </div>
+    </details>
   </aside>
 
-  <!-- ── Maps ── -->
-  <div class="map-area">
-
-    <!-- Coarse -->
-    <div class="map-panel">
-      <div class="panel-header">
-        <span class="panel-title">Coarse Map</span>
-        <button id="coarse-zoom-in">Zoom In</button>
-        <button id="coarse-zoom-out">Zoom Out</button>
-        <span class="coord-scale-lbl" id="coarse-zoom-label">100x100</span>
-        <button id="btn-find-player" title="Centre both maps on your player">Find me</button>
-        <span class="panel-info" id="coarse-info">click a tile to load detail</span>
-      </div>
-      <div class="nav-grid">
-        <button class="pan-btn btn-up"    id="coarse-up">↑</button>
-        <button class="pan-btn btn-left"  id="coarse-left">←</button>
-        <div class="map-container" id="coarse-container">
-          <img id="coarse-img" class="map-img" alt="coarse map">
-          <div class="tile-marker" id="tile-marker"></div>
-          <div class="player-layer" id="coarse-players"></div>
-          <div class="spinner" id="coarse-spinner"></div>
-          <div class="map-placeholder" id="coarse-placeholder">Loading…</div>
-        </div>
-        <button class="pan-btn btn-right" id="coarse-right">→</button>
-        <button class="pan-btn btn-down"  id="coarse-down">↓</button>
-      </div>
+  <!-- ── Map ── -->
+  <div class="map-wrap" id="map-wrap">
+    <canvas id="map"></canvas>
+    <div class="map-btns">
+      <button id="btn-panel" title="Show or hide the panel (P)">☰</button>
+      <button id="btn-zin" title="Zoom in (+)">+</button>
+      <button id="btn-zout" title="Zoom out (−)">−</button>
+      <button id="btn-find" title="Centre on my player (F)">◎</button>
     </div>
+    <div class="info" id="info"><div class="ih">Move the mouse over the map</div></div>
+    <div class="legends" id="legends"></div>
+    <div class="scalebar" id="scalebar"><div id="sb-label"></div><div class="sb" id="sb-bar"></div></div>
+    <div class="loadbar"><div class="spin" id="spin"></div><span id="status">Connecting…</span><span style="margin-left:auto" id="zoom-info"></span></div>
+  </div>
+</div>
 
-    <!-- Detail -->
-    <div class="map-panel">
-      <div class="panel-header">
-        <span class="panel-title">Detail Map</span>
-        <button class="active" id="mode-relief">Relief</button>
-        <button id="mode-elevation">Elevation</button>
-        <button id="mode-temperature">Temperature</button>
-        <button id="mode-biome">Biomes</button>
-        <label class="toggle-label" id="rivers-label" title="Rivers and lakes as the game carves them">
-          <input type="checkbox" id="rivers-enable" checked>
-          Rivers
-        </label>
-        <span class="panel-info" id="detail-info">click coarse map to load</span>
-      </div>
-      <div class="nav-grid">
-        <button class="pan-btn btn-up"    id="detail-up">↑</button>
-        <button class="pan-btn btn-left"  id="detail-left">←</button>
-        <div class="map-container" id="detail-container">
-          <img id="detail-img" class="map-img" alt="detail map" style="display:none">
-          <div class="player-layer" id="detail-players"></div>
-          <div class="biome-legend" id="biome-legend"></div>
-          <div class="spinner" id="detail-spinner"></div>
-          <div class="map-placeholder" id="detail-placeholder">Click coarse map to generate</div>
-        </div>
-        <button class="pan-btn btn-right" id="detail-right">→</button>
-        <button class="pan-btn btn-down"  id="detail-down">↓</button>
-      </div>
-    </div>
+<div class="ctx" id="ctx">
+  <div class="ch" id="ctx-head"></div>
+  <button id="ctx-wp">Add waypoint here</button>
+  <button id="ctx-tp">Teleport here</button>
+  <button id="ctx-copy">Copy /tp command</button>
+  <button id="ctx-centre">Centre here</button>
+</div>
 
-  </div><!-- .map-area -->
-</div><!-- .layout -->
-
-<div class="status-bar" id="status-bar">Connecting…</div>
-<div class="hover-tooltip" id="hover-tooltip"></div>
+<div class="dialog-bg" id="wp-dialog-bg">
+  <div class="dialog">
+    <h2 id="wp-dialog-title">New waypoint</h2>
+    <div class="hint" id="wp-dialog-pos"></div>
+    <input type="text" id="wp-name" maxlength="64" placeholder="Name">
+    <textarea id="wp-note" maxlength="500" placeholder="Note (optional)"></textarea>
+    <div class="swatches" id="wp-swatches"></div>
+    <div class="row" style="justify-content:flex-end"><button id="wp-cancel">Cancel</button><button class="primary" id="wp-save">Save</button></div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
 
 <script>
-  const COARSE_PAN_STEP = 20;
-  const COARSE_WINDOW_MIN = 8;
-  const COARSE_WINDOW_MAX = 120;
-  const DETAIL_PAN_STEP = 256;
-  const DETAIL_SIZE = 1024;
+'use strict';
+// =====================================================================================================================
+// Constants and state
+// =====================================================================================================================
+const T = 256;                 // tile side (pixels)
+let PAD = 8, S = T + 2 * PAD;  // elevation border of a base tile
+let MAX_LEVEL = 2;
+let C = 64;                    // coarse cells per climate tile
+const CELL = 256;              // native pixels per coarse cell
+const ZMIN = 1 / 100, ZMAX = 8;
+const NATIVE_FROM = 1 / 6;     // native tiles from this zoom (screen px per native px) in
+const MAX_INFLIGHT_NATIVE = 2, MAX_INFLIGHT_CLIMATE = 3;
 
-  const CHANNEL_META = [
-    { ch: 0, name: 'Elev',    unit: 'm',  step: 50,   defMin: -8000, defMax: 8000 },
-    { ch: 2, name: 'Temp',    unit: '°',  step: 1,    defMin: -30,   defMax: 40   },
-    { ch: 3, name: 'T std',   unit: '°',  step: 0.5,  defMin: 0,     defMax: 20   },
-    { ch: 4, name: 'Precip',  unit: '',   step: 10,   defMin: 0,     defMax: 2000 },
-    { ch: 5, name: 'P CV',    unit: '',   step: 1,    defMin: 0,     defMax: 200  },
-  ];
+const LAYERS = [
+  { id: 'relief',      name: 'Relief',             on: true,  op: 1.0, coarse: true,  smooth: true },
+  { id: 'elevation',   name: 'Elevation',          on: false, op: 1.0, coarse: true,  smooth: true },
+  { id: 'temperature', name: 'Temperature (year)', on: false, op: 0.75, coarse: true, smooth: true },
+  { id: 'rainfall',    name: 'Annual rainfall',    on: false, op: 0.75, coarse: true, smooth: true },
+  { id: 'seasons',     name: 'Seasons',            on: false, op: 0.75, coarse: true, smooth: true },
+  { id: 'biomes',      name: 'Biomes',             on: false, op: 0.85, coarse: false, smooth: false },
+  { id: 'rivers',      name: 'Rivers & lakes',     on: true,  op: 1.0, coarse: false, smooth: false },
+  { id: 'filter',      name: 'Climate filter',     on: false, op: 0.7, coarse: true,  smooth: false },
+  { id: 'contours',    name: 'Contours',           on: false, op: 0.8, vector: true },
+  { id: 'wind',        name: 'Prevailing wind',    on: false, op: 0.9, vector: true },
+  { id: 'frontiers',   name: 'Frontiers',          on: true,  op: 0.9, vector: true },
+  { id: 'search',      name: 'Search highlight',   on: true,  op: 0.9, coarse: false, smooth: false },
+  { id: 'waypoints',   name: 'Waypoints',          on: true,  op: 1.0, vector: true },
+];
+const LAYER = Object.fromEntries(LAYERS.map(l => [l.id, l]));
 
-  const state = {
-    seed: null,
-    channel: 0,
-    channels: [],
-    nativeResolution: null,
-    coordScale: 1,
-    coarseOffsetI: 0,
-    coarseOffsetJ: 0,
-    coarseWindow: 50,
-    coarseData: null,
-    detailRaw: null,
-    detailCI: null,
-    detailCJ: null,
-    detailPanI: 0,
-    detailPanJ: 0,
-    detailMode: 'relief',
-    showRivers: true,
-    detailBiomes: null,
-    biomeInfo: {},
-    players: [],
-    playerScale: 1,
-    legendExpanded: false,
+const state = {
+  seed: null, worldKey: '', scale: 1, res: 30, seaLevel: 63, worldOpen: false, rivers: true,
+  cx: 0, cz: 0, z: 1 / 16,               // view centre (native j, i) and zoom (screen px per native px)
+  biomeInfo: {}, biomeList: [],
+  players: [], playerScale: 1,
+  seasonMode: 'summer',                   // summer | winter | range
+  waypoints: [], wpAvailable: false,
+  key: null, canTeleport: false, tpReason: 'Checking…',
+  frontiers: [], frontierStatus: 'missing', frontierAll: false,
+  search: null,                           // {label, ids:Set, ring, maxRing, origin:{i,j}, patches:Map}
+  mouse: null,                            // {sx, sy}
+  lastClick: null,
+};
+
+// =====================================================================================================================
+// DOM
+// =====================================================================================================================
+const $ = id => document.getElementById(id);
+const canvas = $('map'), ctx2 = canvas.getContext('2d');
+const layerCanvas = document.createElement('canvas'), lctx = layerCanvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+const statusEl = $('status');
+function status(t) { statusEl.textContent = t; }
+function toast(t, ms = 2600) { const el = $('toast'); el.textContent = t; el.style.display = 'block'; clearTimeout(toast._t); toast._t = setTimeout(() => el.style.display = 'none', ms); }
+function escapeHtml(t) { return String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]); }
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+// =====================================================================================================================
+// Colours
+// =====================================================================================================================
+function ramp(stops) {   // stops: [[value, [r,g,b]], ...] ascending -> f(v) -> [r,g,b]
+  return v => {
+    if (!(v > stops[0][0])) return stops[0][1];
+    for (let k = 1; k < stops.length; k++) {
+      if (v <= stops[k][0]) {
+        const [a, ca] = stops[k - 1], [b, cb] = stops[k], t = (v - a) / (b - a);
+        return [ca[0] + (cb[0] - ca[0]) * t, ca[1] + (cb[1] - ca[1]) * t, ca[2] + (cb[2] - ca[2]) * t];
+      }
+    }
+    return stops[stops.length - 1][1];
   };
+}
+const HYPSO_STOPS = [[0, [84, 150, 90]], [200, [120, 170, 95]], [600, [178, 190, 120]], [1200, [205, 180, 125]],
+  [2000, [176, 135, 95]], [3000, [150, 120, 110]], [4200, [200, 195, 195]], [5500, [250, 250, 252]]];
+const SEA_STOPS = [[-8000, [10, 30, 90]], [-4000, [25, 70, 140]], [-1000, [60, 120, 190]], [-150, [120, 180, 225]], [0, [170, 215, 245]]];
+const hypso = ramp(HYPSO_STOPS), sea = ramp(SEA_STOPS);
+const TEMP_STOPS = [[-40, [60, 0, 110]], [-25, [40, 60, 190]], [-10, [70, 150, 230]], [0, [200, 235, 250]], [8, [180, 230, 170]],
+  [16, [250, 230, 120]], [24, [245, 150, 60]], [32, [210, 40, 40]], [42, [110, 0, 30]]];
+const tempCol = ramp(TEMP_STOPS);
+const RAIN_STOPS = [[0, [160, 90, 40]], [150, [210, 170, 100]], [400, [235, 225, 140]], [800, [150, 200, 110]],
+  [1500, [50, 150, 90]], [2500, [30, 120, 170]], [4000, [50, 50, 160]], [6000, [110, 30, 140]]];
+const rainCol = ramp(RAIN_STOPS);
+const RANGE_STOPS = [[0, [40, 120, 160]], [6, [90, 180, 170]], [14, [220, 220, 150]], [24, [240, 160, 80]], [36, [200, 60, 60]], [50, [120, 20, 70]]];
+const rangeCol = ramp(RANGE_STOPS);
+function gradientCss(stops, lo, hi) {
+  return 'linear-gradient(to right,' + stops.map(([v, c]) => `rgb(${c.map(Math.round)}) ${((v - lo) / (hi - lo) * 100).toFixed(1)}%`).join(',') + ')';
+}
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 
-  // ── DOM refs ──
-  const seedDisplay     = document.getElementById('seed-display');
-  const seedInput       = document.getElementById('seed-input');
-  const btnSetSeed      = document.getElementById('btn-set-seed');
-  const btnNewSeed      = document.getElementById('btn-new-seed');
-  const channelButtons  = document.getElementById('channel-buttons');
-  const filterEnable    = document.getElementById('filter-enable');
-  const filterChannels  = document.getElementById('filter-channels');
-  const btnStats        = document.getElementById('btn-stats');
-  const coarseContainer = document.getElementById('coarse-container');
-  const coarseImg       = document.getElementById('coarse-img');
-  const coarseSpinner   = document.getElementById('coarse-spinner');
-  const coarsePlaceholder = document.getElementById('coarse-placeholder');
-  const coarseInfo      = document.getElementById('coarse-info');
-  const coarseZoomLabel = document.getElementById('coarse-zoom-label');
-  const tileMarker      = document.getElementById('tile-marker');
-  const detailImg       = document.getElementById('detail-img');
-  const detailSpinner   = document.getElementById('detail-spinner');
-  const detailPlaceholder = document.getElementById('detail-placeholder');
-  const detailInfo      = document.getElementById('detail-info');
-  const statusBar       = document.getElementById('status-bar');
-  const tooltip         = document.getElementById('hover-tooltip');
-  const coordRows       = document.getElementById('coord-rows');
-  const coordScaleFill  = document.getElementById('coord-scale-fill');
-  const coordScaleLbl   = document.getElementById('coord-scale-lbl');
-  const coordBlockSize  = document.getElementById('coord-block-size');
-  const coarsePlayers   = document.getElementById('coarse-players');
-  const detailPlayers   = document.getElementById('detail-players');
-  const biomeLegend     = document.getElementById('biome-legend');
+/** Shade (0..~1.3) from a 3x3 / wider gradient; e: elevation grid with row stride st, at index p; px metres per pixel. */
+function shadeAt(e, st, p, px, exag) {
+  const dx1 = (e[p + 1] - e[p - 1]) / (2 * px), dz1 = (e[p + st] - e[p - st]) / (2 * px);
+  const dx4 = (e[p + 4] - e[p - 4]) / (8 * px), dz4 = (e[p + 4 * st] - e[p - 4 * st]) / (8 * px);
+  const dx = (0.45 * dx1 + 0.55 * dx4) * exag, dz = (0.45 * dz1 + 0.55 * dz4) * exag;
+  // light from the north-west, 45 degrees up
+  const n = Math.sqrt(1 + dx * dx + dz * dz);
+  const l = (0.5 * dx + 0.5 * dz + 0.7071) / n;   // dot with (-(-.5), -(-.5), .7071) normalised
+  return clamp(0.35 + 0.65 * (l / 0.7071) ** 0.85, 0.2, 1.25);
+}
 
-  function clamp(value, min, max) {
-    return Math.min(Math.max(value, min), max);
+// =====================================================================================================================
+// Tile store
+// =====================================================================================================================
+const tiles = new Map();   // key -> {kind, L, ti, tj, state, data, canvases:{}, paths:{}, used}
+let tick = 0, inflightNative = 0, inflightClimate = 0;
+const MAX_TILES = 420;
+function tkey(kind, L, ti, tj) { return kind + ':' + L + ':' + ti + ':' + tj; }
+
+function getTile(kind, L, ti, tj) {
+  const k = tkey(kind, L, ti, tj);
+  let t = tiles.get(k);
+  if (t) t.used = tick;
+  return t;
+}
+
+function wantTile(kind, L, ti, tj, prio, wanted) {
+  const k = tkey(kind, L, ti, tj);
+  let t = tiles.get(k);
+  if (!t) { t = { kind, L, ti, tj, state: 'want', data: null, canvases: {}, paths: {}, used: tick }; tiles.set(k, t); }
+  t.used = tick;
+  if (t.state === 'want' || (t.state === 'err' && performance.now() - t.errAt > 15000)) wanted.push([prio, t]);
+  return t;
+}
+
+async function fetchTile(t) {
+  t.state = 'loading';
+  const native = t.kind !== 'c';
+  if (native) inflightNative++; else inflightClimate++;
+  const url = t.kind === 'c' ? `/api/climate_tile?ti=${t.ti}&tj=${t.tj}&w=${encodeURIComponent(state.worldKey)}`
+    : `/api/tile_${t.kind === 'b' ? 'base' : 'biome'}?L=${t.L}&ti=${t.ti}&tj=${t.tj}&w=${encodeURIComponent(state.worldKey)}`;
+  const wk = state.worldKey;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const buf = await res.arrayBuffer();
+    if (wk !== state.worldKey) return;
+    t.data = decodeTile(t.kind, buf);
+    t.state = 'ok';
+    onTileLoaded(t);
+  } catch (e) {
+    t.state = 'err'; t.errAt = performance.now();
+  } finally {
+    if (native) inflightNative--; else inflightClimate--;
+    schedule();
   }
+}
 
-  // ── Build filter channel widgets ──
-  CHANNEL_META.forEach(({ ch, name, unit, step, defMin, defMax }) => {
+function decodeTile(kind, buf) {
+  if (kind === 'c') {
+    const n = C * C, d = {};
+    ['elev', 'temp', 'tstd', 'precip', 'pcv', 'amp', 'windU', 'windV'].forEach((name, k) => d[name] = new Float32Array(buf, k * n * 4, n));
+    return d;
+  }
+  if (kind === 'm') return { ids: new Uint8Array(buf) };
+  let o = 0;
+  const elev = new Float32Array(buf, o, S * S); o += S * S * 4;
+  const blockY = new Int16Array(buf, o, T * T); o += T * T * 2;
+  const water = new Uint8Array(buf, o, T * T); o += T * T;
+  const temp = new Int16Array(buf, o, T * T); o += T * T * 2;
+  const amp = new Int16Array(buf, o, T * T); o += T * T * 2;
+  const precip = new Uint16Array(buf, o, T * T);
+  return { elev, blockY, water, temp, amp, precip };
+}
+
+function onTileLoaded(t) {
+  if (t.kind === 'c') { mosaicDirty = true; contourCoarseDirty = true; }
+  if (t.kind === 'm' && state.search) searchTileArrived(t);
+  if (t.kind === 'm' && LAYER.biomes.on) legendDirty = true;
+  draw();
+}
+
+function pruneTiles() {
+  if (tiles.size <= MAX_TILES) return;
+  const arr = [...tiles.values()].filter(t => t.state !== 'loading').sort((a, b) => a.used - b.used);
+  for (let k = 0; k < arr.length && tiles.size > MAX_TILES; k++) {
+    const t = arr[k];
+    if (state.search && t.kind === 'm' && t.L === MAX_LEVEL) continue;   // keep what the search found
+    tiles.delete(tkey(t.kind, t.L, t.ti, t.tj));
+  }
+}
+
+// =====================================================================================================================
+// View geometry
+// =====================================================================================================================
+function sx(j) { return (j - state.cx) * state.z + W / 2; }
+function sy(i) { return (i - state.cz) * state.z + H / 2; }
+function nj(x) { return (x - W / 2) / state.z + state.cx; }
+function ni(y) { return (y - H / 2) / state.z + state.cz; }
+function nativeLevel() { return clamp(Math.round(Math.log2(1 / state.z)), 0, MAX_LEVEL); }
+function nativeOn() { return state.z >= NATIVE_FROM; }
+function needBiomes() { return LAYER.biomes.on || (state.search && LAYER.search.on); }
+
+function visibleRange(sizeNative, pad = 0) {
+  const i0 = Math.floor((ni(0) - pad) / sizeNative), i1 = Math.floor((ni(H) + pad) / sizeNative);
+  const j0 = Math.floor((nj(0) - pad) / sizeNative), j1 = Math.floor((nj(W) + pad) / sizeNative);
+  return { i0, i1, j0, j1 };
+}
+
+// =====================================================================================================================
+// Scheduling: what to fetch next (nearest the centre first, a few at a time)
+// =====================================================================================================================
+let scheduled = false;
+function schedule() {
+  if (scheduled) return;
+  scheduled = true;
+  requestAnimationFrame(() => { scheduled = false; pump(); });
+}
+
+function pump() {
+  tick++;
+  const wanted = [];
+  const ccx = state.cx, ccz = state.cz;
+  // climate tiles: always, for the whole view (they are small)
+  const cs = C * CELL, cr = visibleRange(cs, CELL);
+  for (let ti = cr.i0; ti <= cr.i1; ti++) for (let tj = cr.j0; tj <= cr.j1; tj++) {
+    const d = Math.hypot((tj + 0.5) * cs - ccx, (ti + 0.5) * cs - ccz);
+    wantTile('c', 0, ti, tj, d, wanted);
+  }
+  if (nativeOn()) {
+    const L = nativeLevel(), ns = T << L, r = visibleRange(ns);
+    for (let ti = r.i0; ti <= r.i1; ti++) for (let tj = r.j0; tj <= r.j1; tj++) {
+      const d = Math.hypot((tj + 0.5) * ns - ccx, (ti + 0.5) * ns - ccz) / ns;
+      wantTile('b', L, ti, tj, 1e9 + d, wanted);
+      if (needBiomes()) wantTile('m', L, ti, tj, 1e9 + d + 0.5, wanted);
+    }
+  }
+  if (state.search) searchWants(wanted);
+  wanted.sort((a, b) => a[0] - b[0]);
+  for (const [, t] of wanted) {
+    if (t.kind === 'c') { if (inflightClimate < MAX_INFLIGHT_CLIMATE) fetchTile(t); }
+    else if (inflightNative < MAX_INFLIGHT_NATIVE) fetchTile(t);
+  }
+  $('spin').classList.toggle('on', inflightNative + inflightClimate > 0);
+  const pend = wanted.length;
+  $('zoom-info').textContent = (pend ? `${pend} tiles to load · ` : '') + zoomText();
+  pruneTiles();
+}
+
+function zoomText() {
+  const mpp = state.res / state.z;
+  const lvl = nativeOn() ? `detail level ${nativeLevel()}` : 'overview';
+  return `${mpp >= 1000 ? (mpp / 1000).toFixed(1) + ' km' : Math.round(mpp) + ' m'}/px · ${lvl}`;
+}
+
+// =====================================================================================================================
+// Rendering of tiles into per-layer canvases
+// =====================================================================================================================
+function tileCanvas(t, layerId) {
+  const key = layerId + (layerId === 'seasons' ? ':' + state.seasonMode : '') + (layerId === 'search' ? ':' + (state.search ? state.search.gen : '') : '')
+    + (layerId === 'biomes' ? ':' + baseOf(t)?.state : '');
+  let c = t.canvases[key];
+  if (c !== undefined) return c;
+  c = renderTileLayer(t, layerId);
+  // drop older variants of this layer
+  for (const k of Object.keys(t.canvases)) if (k.split(':')[0] === layerId) delete t.canvases[k];
+  t.canvases[key] = c;
+  return c;
+}
+
+function baseOf(t) { return t.kind === 'm' ? tiles.get(tkey('b', t.L, t.ti, t.tj)) : t; }
+
+function renderTileLayer(t, layerId) {
+  const c = document.createElement('canvas');
+  c.width = T; c.height = T;
+  const g = c.getContext('2d');
+  const img = g.createImageData(T, T), px = img.data;
+  const L = t.L, mpp = state.res * (1 << L);
+  if (t.kind === 'b') {
+    const d = t.data, e = d.elev;
+    for (let r = 0; r < T; r++) {
+      for (let q = 0; q < T; q++) {
+        const o = r * T + q, p = (r + PAD) * S + q + PAD, w = o * 4;
+        let col = null, a = 255;
+        const el = e[p];
+        switch (layerId) {
+          case 'relief': {
+            if (el < 0) col = sea(el);
+            else { const s = shadeAt(e, S, p, mpp, 1.6 + 0.5 * L); const h = hypso(el); col = [h[0] * s, h[1] * s, h[2] * s]; }
+            break;
+          }
+          case 'elevation': col = el < 0 ? sea(el) : hypso(el); break;
+          case 'temperature': col = tempCol(d.temp[o] / 100); break;
+          case 'rainfall': col = rainCol(d.precip[o]); break;
+          case 'seasons': {
+            const tm = d.temp[o] / 100, am = d.amp[o] / 100;
+            col = state.seasonMode === 'range' ? rangeCol(2 * am) : tempCol(state.seasonMode === 'summer' ? tm + am : tm - am);
+            break;
+          }
+          case 'rivers': {
+            const k = d.water[o];
+            if (k === 1) col = [33, 102, 217]; else if (k === 2) col = [61, 135, 230]; else a = 0;
+            break;
+          }
+          default: a = 0;
+        }
+        if (col) { px[w] = col[0]; px[w + 1] = col[1]; px[w + 2] = col[2]; }
+        px[w + 3] = col ? a : 0;
+      }
+    }
+  } else if (t.kind === 'm') {
+    const ids = t.data.ids, b = baseOf(t), e = b && b.state === 'ok' ? b.data.elev : null;
+    const sr = state.search;
+    for (let r = 0; r < T; r++) {
+      for (let q = 0; q < T; q++) {
+        const o = r * T + q, w = o * 4, id = ids[o];
+        if (layerId === 'biomes') {
+          const info = state.biomeInfo[id];
+          let col = info ? info.rgb : [255, 0, 255];
+          if (e) {
+            const p = (r + PAD) * S + q + PAD;
+            const s = e[p] < 0 ? 1 : clamp(0.55 + 0.5 * shadeAt(e, S, p, mpp, 1.2), 0.6, 1.25);
+            col = [col[0] * s, col[1] * s, col[2] * s];
+          }
+          px[w] = col[0]; px[w + 1] = col[1]; px[w + 2] = col[2]; px[w + 3] = 255;
+        } else if (layerId === 'search' && sr) {
+          if (sr.ids.has(id)) {
+            // the outline of each area brighter, so small patches stand out
+            const edge = q === 0 || q === T - 1 || r === 0 || r === T - 1 || !sr.ids.has(ids[o - 1]) || !sr.ids.has(ids[o + 1]) || !sr.ids.has(ids[o - T]) || !sr.ids.has(ids[o + T]);
+            px[w] = 255; px[w + 1] = edge ? 255 : 40; px[w + 2] = edge ? 255 : 200; px[w + 3] = edge ? 255 : 170;
+          } else { px[w + 3] = 0; }
+        }
+      }
+    }
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+// ── Coarse mosaic (overview layers from climate tiles) ──
+let mosaicDirty = true, mosaic = null;   // {ci0, cj0, w, h, canvases:{layer:canvas}, elev:Float32Array}
+function climateAt(ci, cj) {
+  const ti = Math.floor(ci / C), tj = Math.floor(cj / C);
+  const t = tiles.get(tkey('c', 0, ti, tj));
+  if (!t || t.state !== 'ok') return null;
+  return [t.data, (ci - ti * C) * C + (cj - tj * C)];
+}
+
+function buildMosaic() {
+  const r = { i0: Math.floor(ni(0) / CELL) - 2, i1: Math.floor(ni(H) / CELL) + 2, j0: Math.floor(nj(0) / CELL) - 2, j1: Math.floor(nj(W) / CELL) + 2 };
+  const w = r.j1 - r.j0 + 1, h = r.i1 - r.i0 + 1;
+  if (mosaic && !mosaicDirty && mosaic.ci0 === r.i0 && mosaic.cj0 === r.j0 && mosaic.w === w && mosaic.h === h) return mosaic;
+  if (w * h > 1500 * 1000) return mosaic;
+  const elev = new Float32Array(w * h).fill(NaN);
+  const cells = new Array(w * h);
+  for (let a = 0; a < h; a++) for (let b = 0; b < w; b++) {
+    const ref = climateAt(r.i0 + a, r.j0 + b);
+    if (ref) { cells[a * w + b] = ref; elev[a * w + b] = ref[0].elev[ref[1]]; }
+  }
+  mosaic = { ci0: r.i0, cj0: r.j0, w, h, cells, elev, canvases: {} };
+  mosaicDirty = false;
+  return mosaic;
+}
+
+function mosaicCanvas(layerId) {
+  const m = mosaic;
+  if (!m) return null;
+  const key = layerId + (layerId === 'seasons' ? ':' + state.seasonMode : '') + (layerId === 'filter' ? ':' + filterGen : '');
+  if (m.canvases[key]) return m.canvases[key];
+  const c = document.createElement('canvas');
+  c.width = m.w; c.height = m.h;
+  const g = c.getContext('2d'), img = g.createImageData(m.w, m.h), px = img.data;
+  const cellM = state.res * CELL, flt = filterRanges();
+  for (let a = 0; a < m.h; a++) for (let b = 0; b < m.w; b++) {
+    const o = a * m.w + b, ref = m.cells[o], w = o * 4;
+    if (!ref) { px[w + 3] = 0; continue; }
+    const [d, k] = ref, el = d.elev[k];
+    let col = null, alpha = 255;
+    switch (layerId) {
+      case 'relief': {
+        if (el < 0) col = sea(el);
+        else {
+          let s = 1;
+          if (a > 0 && b > 0 && a < m.h - 1 && b < m.w - 1) {
+            const E = m.elev, dx = (E[o + 1] - E[o - 1]) / (2 * cellM), dz = (E[o + m.w] - E[o - m.w]) / (2 * cellM);
+            if (Number.isFinite(dx) && Number.isFinite(dz)) {
+              const ex = 14, n = Math.sqrt(1 + (dx * ex) ** 2 + (dz * ex) ** 2);
+              s = clamp(0.35 + 0.65 * (((0.5 * dx * ex + 0.5 * dz * ex + 0.7071) / n) / 0.7071) ** 0.85, 0.2, 1.25);
+            }
+          }
+          const hc = hypso(el); col = [hc[0] * s, hc[1] * s, hc[2] * s];
+        }
+        break;
+      }
+      case 'elevation': col = el < 0 ? sea(el) : hypso(el); break;
+      case 'temperature': col = tempCol(d.temp[k]); break;
+      case 'rainfall': col = rainCol(d.precip[k]); break;
+      case 'seasons': col = state.seasonMode === 'range' ? rangeCol(2 * d.amp[k]) : tempCol(state.seasonMode === 'summer' ? d.temp[k] + d.amp[k] : d.temp[k] - d.amp[k]); break;
+      case 'filter': {
+        const pass = flt.every(f => { const v = d[f.ch][k]; return v >= f.lo && v <= f.hi; });
+        if (pass) alpha = 0; else col = [0, 0, 0];
+        break;
+      }
+    }
+    if (col) { px[w] = col[0]; px[w + 1] = col[1]; px[w + 2] = col[2]; px[w + 3] = alpha; } else px[w + 3] = 0;
+  }
+  g.putImageData(img, 0, 0);
+  m.canvases[key] = c;
+  return c;
+}
+
+// =====================================================================================================================
+// Contours (marching squares into native-coordinate paths)
+// =====================================================================================================================
+function niceStep(v) {
+  const steps = [5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000];
+  for (const s of steps) if (s >= v) return s;
+  return 2000;
+}
+function contourInterval() { return niceStep((state.res / state.z) * 2.2); }
+
+/** Marching squares over grid g (w x h, row stride w), cell spacing sp native px, origin (i0, j0). */
+function contourPaths(g, w, h, sp, i0, j0, iv) {
+  const minor = new Path2D(), major = new Path2D();
+  for (let a = 0; a < h - 1; a++) {
+    for (let b = 0; b < w - 1; b++) {
+      const v0 = g[a * w + b], v1 = g[a * w + b + 1], v2 = g[(a + 1) * w + b + 1], v3 = g[(a + 1) * w + b];
+      if (!(Number.isFinite(v0) && Number.isFinite(v1) && Number.isFinite(v2) && Number.isFinite(v3))) continue;
+      const lo = Math.min(v0, v1, v2, v3), hi = Math.max(v0, v1, v2, v3);
+      let k = Math.ceil(lo / iv);
+      if (k * iv > hi) continue;
+      for (; k * iv <= hi; k++) {
+        const L = k * iv;
+        if (L === lo && L === hi) continue;
+        const pts = [];
+        const edge = (va, vb, xa, ya, xb, yb) => {
+          if ((va < L) !== (vb < L)) { const t = (L - va) / (vb - va); pts.push([xa + (xb - xa) * t, ya + (yb - ya) * t]); }
+        };
+        edge(v0, v1, b, a, b + 1, a); edge(v1, v2, b + 1, a, b + 1, a + 1);
+        edge(v2, v3, b + 1, a + 1, b, a + 1); edge(v3, v0, b, a + 1, b, a);
+        const path = (k % 5 === 0) ? major : minor;
+        for (let p = 0; p + 1 < pts.length; p += 2) {
+          path.moveTo(j0 + pts[p][0] * sp, i0 + pts[p][1] * sp);
+          path.lineTo(j0 + pts[p + 1][0] * sp, i0 + pts[p + 1][1] * sp);
+        }
+      }
+    }
+  }
+  return { minor, major };
+}
+
+function tileContours(t, iv) {
+  const key = 'c' + iv;
+  if (t.paths[key]) return t.paths[key];
+  const s = 1 << t.L, e = t.data.elev;
+  // the tile plus one border pixel on each side, so lines join across tiles
+  const w = T + 2, g = new Float32Array(w * w);
+  for (let a = 0; a < w; a++) for (let b = 0; b < w; b++) g[a * w + b] = Math.max(e[(a + PAD - 1) * S + b + PAD - 1], -1e9);
+  const i0 = t.ti * T * s + (-1 + 0.5) * s, j0 = t.tj * T * s + (-1 + 0.5) * s;
+  t.paths = {};
+  return (t.paths[key] = contourPaths(g, w, w, s, i0, j0, iv));
+}
+
+let contourCoarseDirty = true, coarseContours = null;
+function coarseContourPaths(iv) {
+  const m = mosaic;
+  if (!m) return null;
+  if (!contourCoarseDirty && coarseContours && coarseContours.iv === iv && coarseContours.m === m) return coarseContours;
+  const p = contourPaths(m.elev, m.w, m.h, CELL, m.ci0 * CELL + CELL / 2, m.cj0 * CELL + CELL / 2, iv);
+  coarseContours = { iv, m, ...p };
+  contourCoarseDirty = false;
+  return coarseContours;
+}
+
+// =====================================================================================================================
+// Drawing
+// =====================================================================================================================
+let drawQueued = false, legendDirty = true;
+function draw() {
+  if (drawQueued) return;
+  drawQueued = true;
+  requestAnimationFrame(() => { drawQueued = false; render(); });
+}
+
+function resize() {
+  const r = $('map-wrap').getBoundingClientRect();
+  DPR = window.devicePixelRatio || 1;
+  W = Math.max(1, Math.round(r.width)); H = Math.max(1, Math.round(r.height));
+  for (const c of [canvas, layerCanvas]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  mosaicDirty = true;
+  draw(); schedule();
+}
+
+function drawTileImage(g, img, L, ti, tj, smooth) {
+  const ns = T << L;
+  const x = sx(tj * ns), y = sy(ti * ns), sz = ns * state.z;
+  g.imageSmoothingEnabled = smooth && state.z < 2 / (1 << L) ? true : smooth && state.z < 4;
+  // a hair of overlap hides the seams between tiles
+  g.drawImage(img, x - 0.25, y - 0.25, sz + 0.5, sz + 0.5);
+}
+
+/** All loaded native tiles of a kind covering the view: coarser levels first, the current level last (on top). */
+function nativeDraws(kind) {
+  const out = [];
+  if (!nativeOn() && kind !== 'm-search') return out;
+  const cur = nativeLevel();
+  const levels = [];
+  for (let L = MAX_LEVEL; L >= 0; L--) if (L >= cur - 1) levels.push(L);
+  for (const L of levels) {
+    const ns = T << L, r = visibleRange(ns);
+    if ((r.i1 - r.i0 + 1) * (r.j1 - r.j0 + 1) > 600) continue;
+    for (let ti = r.i0; ti <= r.i1; ti++) for (let tj = r.j0; tj <= r.j1; tj++) {
+      const t = getTile(kind === 'm-search' ? 'm' : kind, L, ti, tj);
+      if (t && t.state === 'ok') out.push(t);
+    }
+  }
+  return out;
+}
+
+function render() {
+  const g = ctx2;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.fillStyle = '#0a0c12'; g.fillRect(0, 0, W, H);
+  buildMosaic();
+  for (const layer of LAYERS) {
+    if (!layer.on || layer.op <= 0) continue;
+    if (layer.vector) { g.globalAlpha = layer.op; drawVector(g, layer.id); g.globalAlpha = 1; continue; }
+    // draw the layer opaque into its own canvas, then onto the map at the layer's opacity
+    lctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    lctx.clearRect(0, 0, W, H);
+    let any = false;
+    if (layer.coarse) {
+      const mc = mosaicCanvas(layer.id);
+      if (mc) {
+        const m = mosaic;
+        lctx.imageSmoothingEnabled = layer.smooth;
+        lctx.imageSmoothingQuality = 'high';
+        lctx.drawImage(mc, sx(m.cj0 * CELL), sy(m.ci0 * CELL), m.w * CELL * state.z, m.h * CELL * state.z);
+        any = true;
+      }
+    }
+    if (layer.id !== 'filter') {
+      const kind = (layer.id === 'biomes') ? 'm' : layer.id === 'search' ? 'm-search' : 'b';
+      for (const t of nativeDraws(kind)) {
+        if (layer.id === 'search' && t.L !== nativeOrSearchLevel(t)) continue;
+        drawTileImage(lctx, tileCanvas(t, layer.id), t.L, t.ti, t.tj, layer.smooth);
+        any = true;
+      }
+    }
+    if (any) {
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = layer.op;
+      g.drawImage(layerCanvas, 0, 0);
+      g.globalAlpha = 1;
+      g.setTransform(DPR, 0, 0, DPR, 0, 0);
+    }
+  }
+  drawPlayers(g);
+  drawScaleBar();
+  if (legendDirty) { legendDirty = false; buildLegends(); }
+  updateInfo();
+}
+
+function nativeOrSearchLevel(t) { return t.L; }
+
+function drawVector(g, id) {
+  if (id === 'contours') drawContours(g);
+  else if (id === 'wind') drawWind(g);
+  else if (id === 'frontiers') drawFrontiers(g);
+  else if (id === 'waypoints') drawWaypoints(g);
+}
+
+function withNativeTransform(g, fn) {
+  g.save();
+  g.setTransform(DPR * state.z, 0, 0, DPR * state.z, DPR * (W / 2 - state.cx * state.z), DPR * (H / 2 - state.cz * state.z));
+  fn();
+  g.restore();
+}
+
+function drawContours(g) {
+  const iv = contourInterval();
+  const z = state.z;
+  const strokes = (paths) => {
+    g.strokeStyle = 'rgba(40,25,10,0.75)'; g.lineWidth = 0.8 / z; g.stroke(paths.minor);
+    g.strokeStyle = 'rgba(40,25,10,0.95)'; g.lineWidth = 1.6 / z; g.stroke(paths.major);
+  };
+  withNativeTransform(g, () => {
+    const natives = nativeOn() ? nativeDraws('b').filter(t => t.L === nativeLevel()) : [];
+    const covered = new Set(natives.map(t => t.ti + ',' + t.tj));
+    // coarse lines where no detail tile is loaded yet
+    const r = visibleRange(T << nativeLevel());
+    const full = nativeOn() && covered.size >= (r.i1 - r.i0 + 1) * (r.j1 - r.j0 + 1);
+    if (!full) { const cp = coarseContourPaths(iv); if (cp) strokes(cp); }
+    for (const t of natives) strokes(tileContours(t, iv));
+  });
+}
+
+function sampleClimate(i, j) {   // bilinear between coarse cell centres
+  const u = i / CELL - 0.5, v = j / CELL - 0.5, a0 = Math.floor(u), b0 = Math.floor(v), fa = u - a0, fb = v - b0;
+  const out = {}; let wsum = 0;
+  const names = ['elev', 'temp', 'tstd', 'precip', 'pcv', 'amp', 'windU', 'windV'];
+  names.forEach(n => out[n] = 0);
+  for (let da = 0; da <= 1; da++) for (let db = 0; db <= 1; db++) {
+    const ref = climateAt(a0 + da, b0 + db);
+    if (!ref) continue;
+    const wgt = (da ? fa : 1 - fa) * (db ? fb : 1 - fb);
+    for (const n of names) out[n] += wgt * ref[0][n][ref[1]];
+    wsum += wgt;
+  }
+  if (wsum < 1e-6) return null;
+  for (const n of names) out[n] /= wsum;
+  return out;
+}
+
+function drawWind(g) {
+  const step = 64;
+  g.lineCap = 'round';
+  for (let y = step / 2; y < H; y += step) {
+    for (let x = step / 2; x < W; x += step) {
+      const c = sampleClimate(ni(y), nj(x));
+      if (!c) continue;
+      const sp = Math.hypot(c.windU, c.windV);
+      if (sp < 0.05) continue;
+      const len = clamp(sp * 4.5, 8, step * 0.8), ux = c.windU / sp, uz = c.windV / sp;
+      const x0 = x - ux * len / 2, y0 = y - uz * len / 2, x1 = x + ux * len / 2, y1 = y + uz * len / 2;
+      const head = () => {
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1);
+        g.moveTo(x1, y1); g.lineTo(x1 - ux * 7 - uz * 4.5, y1 - uz * 7 + ux * 4.5);
+        g.moveTo(x1, y1); g.lineTo(x1 - ux * 7 + uz * 4.5, y1 - uz * 7 - ux * 4.5);
+      };
+      head(); g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineWidth = 4; g.stroke();
+      head(); g.strokeStyle = sp > 7 ? '#ffd166' : '#ffffff'; g.lineWidth = 2; g.stroke();
+    }
+  }
+}
+
+// ── Frontiers (MapFrontiers) ──
+function frontierVisible(f) { return state.frontierAll || f.webmap; }
+function drawFrontiers(g) {
+  const sc = state.scale;
+  g.lineJoin = 'round';
+  for (const f of state.frontiers) {
+    if (!frontierVisible(f)) continue;
+    const col = f.color || '#ffffff';
+    g.beginPath();
+    let cx = 0, cz = 0, n = 0;
+    if (f.shape === 'chunk') {
+      for (const [x, z] of (f.chunks || [])) {
+        const X = sx(x * 16 / sc), Z = sy(z * 16 / sc), d = 16 / sc * state.z;
+        g.rect(X, Z, d, d); cx += X + d / 2; cz += Z + d / 2; n++;
+      }
+    } else {
+      const v = f.vertices || [];
+      v.forEach(([x, z], k) => { const X = sx(x / sc), Z = sy(z / sc); if (k) g.lineTo(X, Z); else g.moveTo(X, Z); cx += X; cz += Z; n++; });
+      if (f.shape !== 'path' && v.length > 2) g.closePath();
+    }
+    if (!n) continue;
+    if (f.shape !== 'path') { g.fillStyle = col + '40'; g.fill(); }
+    g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 4; g.stroke();
+    g.strokeStyle = col; g.lineWidth = 2; g.stroke();
+    const name = [f.name1, f.name2].filter(s => s && s !== 'null').join(' ');
+    if (name && (f.webmapName || state.frontierAll)) {
+      g.font = '600 13px system-ui'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#000';
+      g.strokeText(name, cx / n, cz / n); g.fillStyle = '#fff'; g.fillText(name, cx / n, cz / n); g.textAlign = 'start';
+    }
+  }
+}
+
+// ── Waypoints ──
+function drawWaypoints(g) {
+  const sc = state.scale;
+  for (const w of state.waypoints) {
+    const X = sx(w.x / sc), Y = sy(w.z / sc);
+    if (X < -50 || Y < -50 || X > W + 50 || Y > H + 50) continue;
+    g.beginPath();
+    g.moveTo(X, Y); g.bezierCurveTo(X - 9, Y - 12, X - 7, Y - 22, X, Y - 22); g.bezierCurveTo(X + 7, Y - 22, X + 9, Y - 12, X, Y);
+    g.fillStyle = w.color; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#000'; g.stroke();
+    g.beginPath(); g.arc(X, Y - 15, 3, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
+    g.font = '600 12px system-ui'; g.lineWidth = 3; g.strokeStyle = '#000';
+    g.strokeText(w.name, X + 9, Y - 12); g.fillStyle = '#fff'; g.fillText(w.name, X + 9, Y - 12);
+  }
+}
+
+// ── Players ──
+function drawPlayers(g) {
+  const sc = state.playerScale || state.scale;
+  for (const p of state.players) {
+    if (p.dimension !== 'minecraft:overworld') continue;
+    const X = sx(p.x / sc), Y = sy(p.z / sc);
+    if (X < -40 || Y < -40 || X > W + 40 || Y > H + 40) continue;
+    g.save(); g.translate(X, Y); g.rotate((p.yaw + 180) * Math.PI / 180);
+    g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 9); g.lineTo(0, 4); g.lineTo(-7, 9); g.closePath();
+    g.fillStyle = '#facc15'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#000'; g.stroke(); g.restore();
+    g.font = '700 12px system-ui'; g.lineWidth = 3; g.strokeStyle = '#000';
+    g.strokeText(p.name, X + 11, Y + 4); g.fillStyle = '#fff'; g.fillText(p.name, X + 11, Y + 4);
+  }
+}
+
+function drawScaleBar() {
+  const mpp = state.res / state.z, target = mpp * 120;
+  const opts = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000];
+  let best = opts[0];
+  for (const o of opts) if (o <= target) best = o;
+  $('sb-bar').style.width = (best / mpp) + 'px';
+  $('sb-label').textContent = best >= 1000 ? `${best / 1000} km` : `${best} m`;
+}
+
+// =====================================================================================================================
+// Legends
+// =====================================================================================================================
+function legendBar(title, stops, lo, hi, ticks, unit) {
+  return `<div class="legend"><div class="lt">${title}</div><div class="bar" style="background:${gradientCss(stops, lo, hi)}"></div>` +
+    `<div class="ticks">${ticks.map(t => `<span>${t}${unit}</span>`).join('')}</div></div>`;
+}
+function buildLegends() {
+  let h = '';
+  if (LAYER.elevation.on) h += legendBar('Elevation', [...SEA_STOPS, ...HYPSO_STOPS.slice(1)], -8000, 5500, [-8000, -4000, 0, 2000, 5500], ' m');
+  if (LAYER.temperature.on) h += legendBar('Mean annual temperature', TEMP_STOPS, -40, 42, [-40, -20, 0, 20, 40], '°C');
+  if (LAYER.rainfall.on) h += legendBar('Annual rainfall', RAIN_STOPS, 0, 6000, [0, 1500, 3000, 4500, 6000], ' mm');
+  if (LAYER.seasons.on) {
+    if (state.seasonMode === 'range') h += legendBar('Annual range (warmest − coldest month)', RANGE_STOPS, 0, 50, [0, 10, 20, 30, 40, 50], ' K');
+    else h += legendBar(state.seasonMode === 'summer' ? 'Warmest month (mean)' : 'Coldest month (mean)', TEMP_STOPS, -40, 42, [-40, -20, 0, 20, 40], '°C');
+  }
+  if (LAYER.wind.on) {
+    const base = state.windBase;
+    h += `<div class="legend"><div class="lt">Prevailing wind (surface, yearly mean)</div>` +
+      `<div class="hint">Arrows point downwind; length ∝ speed, gold over 7 m/s. Turned along slopes, faster on heights and over the sea.</div></div>`;
+  }
+  if (LAYER.contours.on) h += `<div class="legend"><div class="lt">Contours</div><div class="hint">every ${contourInterval()} m, bold every ${contourInterval() * 5} m</div></div>`;
+  if (LAYER.frontiers.on && state.frontierStatus !== 'missing') {
+    const shown = state.frontiers.filter(frontierVisible).length;
+    h += `<div class="legend"><div class="lt">Frontiers (MapFrontiers)</div><div class="hint">${state.frontierStatus === 'ready'
+      ? `${shown} of ${state.frontiers.length} global frontiers shown` : 'waiting for a world'}</div>` +
+      `<label class="hint" style="display:flex;gap:5px;align-items:center;margin-top:3px;pointer-events:auto"><input type="checkbox" id="fr-all" ${state.frontierAll ? 'checked' : ''}> include those hidden from web maps</label></div>`;
+  }
+  if (LAYER.biomes.on) h += biomeLegendHtml();
+  $('legends').innerHTML = h;
+  const fa = $('fr-all');
+  if (fa) fa.addEventListener('change', () => { state.frontierAll = fa.checked; legendDirty = true; draw(); });
+}
+function biomeLegendHtml() {
+  if (!nativeOn()) return `<div class="legend"><div class="lt">Biomes</div><div class="hint">Zoom in to see biomes</div></div>`;
+  const counts = new Map();
+  let total = 0;
+  for (const t of nativeDraws('m')) {
+    if (t.L !== nativeLevel()) continue;
+    const ids = t.data.ids;
+    for (let k = 0; k < ids.length; k += 7) { counts.set(ids[k], (counts.get(ids[k]) || 0) + 1); total++; }
+  }
+  const rows = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10);
+  return `<div class="legend"><div class="lt">Biomes in view</div>` + rows.map(([id, n]) => {
+    const info = state.biomeInfo[id] || { name: '#' + id, color: '#ff00ff' };
+    const pct = 100 * n / Math.max(1, total);
+    return `<div class="bl-row"><span class="bl-sw" style="background:${info.color}"></span><span>${escapeHtml(info.name)}</span><span class="bl-pct">${pct < 0.1 ? '<0.1' : pct.toFixed(1)}%</span></div>`;
+  }).join('') + (rows.length ? '' : '<div class="hint">loading…</div>') + '</div>';
+}
+
+// =====================================================================================================================
+// Mouse-over info
+// =====================================================================================================================
+function nativeSample(i, j) {
+  const cur = nativeOn() ? nativeLevel() : MAX_LEVEL;
+  for (let L = Math.max(0, cur - 1); L <= MAX_LEVEL; L++) {
+    const ns = T << L, ti = Math.floor(i / ns), tj = Math.floor(j / ns);
+    const t = getTile('b', L, ti, tj);
+    if (!t || t.state !== 'ok') continue;
+    const r = Math.floor((i - ti * ns) / (1 << L)), q = Math.floor((j - tj * ns) / (1 << L));
+    const o = r * T + q, p = (r + PAD) * S + q + PAD, e = t.data.elev, mpp = state.res * (1 << L);
+    const dx = (e[p + 1] - e[p - 1]) / (2 * mpp), dz = (e[p + S] - e[p - S]) / (2 * mpp);
+    const m = getTile('m', L, ti, tj);
+    return {
+      L, elev: e[p], blockY: t.data.blockY[o], water: t.data.water[o], temp: t.data.temp[o] / 100, amp: t.data.amp[o] / 100,
+      precip: t.data.precip[o], slope: Math.atan(Math.hypot(dx, dz)) * 180 / Math.PI,
+      biome: m && m.state === 'ok' ? m.data.ids[o] : null,
+    };
+  }
+  return null;
+}
+
+function compass(u, v) {   // direction the wind comes from (x east, z south)
+  const names = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+  return names[((Math.round(Math.atan2(-v, -u) / (Math.PI / 4)) % 8) + 8) % 8];
+}
+function fmtKm(blocks) { const m = blocks * state.res / state.scale; return m >= 1000 ? (m / 1000).toFixed(m >= 10000 ? 0 : 1) + ' km' : Math.round(m) + ' m'; }
+
+function updateInfo() {
+  const el = $('info');
+  if (!state.mouse) { el.innerHTML = '<div class="ih">Move the mouse over the map</div>'; return; }
+  const i = ni(state.mouse.sy), j = nj(state.mouse.sx);
+  const bx = Math.floor(j * state.scale), bz = Math.floor(i * state.scale);
+  const rows = [];
+  const n = nativeSample(i, j), c = sampleClimate(i, j);
+  if (n) {
+    rows.push(['Height', `${Math.round(n.elev)} m · y ${n.blockY}`]);
+    rows.push(['Slope', `${n.slope.toFixed(1)}°`]);
+    if (n.water) rows.push(['Water', n.water === 2 ? 'lake' : 'river']);
+    const info = n.biome != null ? state.biomeInfo[n.biome] : null;
+    rows.push(['Biome', info ? escapeHtml(info.name) : (needBiomes() ? 'loading…' : '<span style="color:var(--muted)">turn on Biomes</span>')]);
+    rows.push(['Mean temp.', `${n.temp.toFixed(1)} °C`]);
+    rows.push(['Warmest month', `${(n.temp + n.amp).toFixed(1)} °C`]);
+    rows.push(['Coldest month', `${(n.temp - n.amp).toFixed(1)} °C`]);
+    rows.push(['Rainfall', `${n.precip} mm/yr`]);
+  } else if (c) {
+    const approxY = c.elev >= 0 ? state.seaLevel + Math.floor(c.elev / (state.res / state.scale)) : null;
+    rows.push(['Height (cell mean)', `${Math.round(c.elev)} m${approxY != null ? ' · y≈' + approxY : ''}`]);
+    rows.push(['Biome', '<span style="color:var(--muted)">zoom in</span>']);
+    rows.push(['Mean temp.', `${c.temp.toFixed(1)} °C`]);
+    rows.push(['Warmest month', `${(c.temp + c.amp).toFixed(1)} °C`]);
+    rows.push(['Coldest month', `${(c.temp - c.amp).toFixed(1)} °C`]);
+    rows.push(['Rainfall', `${Math.round(c.precip)} mm/yr`]);
+  } else rows.push(['', 'loading…']);
+  if (c) {
+    const sp = Math.hypot(c.windU, c.windV);
+    rows.push(['Prevailing wind', `${sp.toFixed(1)} m/s from ${compass(c.windU, c.windV)}`]);
+  }
+  const me = myPlayer();
+  if (me) rows.push(['From ' + escapeHtml(me.name), `${fmtKm(Math.hypot(bx - me.x, bz - me.z))} ${bearing(me.x, me.z, bx, bz)}`]);
+  el.innerHTML = `<div class="ih">x ${bx} · z ${bz}</div>` + rows.map(([a, b]) => `<div class="ir"><span>${a}</span><span>${b}</span></div>`).join('');
+}
+function bearing(x0, z0, x1, z1) {
+  const names = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
+  if (Math.hypot(x1 - x0, z1 - z0) < 1) return '';
+  return names[((Math.round(Math.atan2(z1 - z0, x1 - x0) / (Math.PI / 4)) % 8) + 8) % 8];
+}
+function myPlayer() {
+  const ow = state.players.filter(p => p.dimension === 'minecraft:overworld');
+  if (!ow.length) return null;
+  return ow.find(p => p.name === state.me) || ow[0];
+}
+
+// =====================================================================================================================
+// Interaction: zoom, pan, keys, clicks
+// =====================================================================================================================
+function setView(cx, cz, z) {
+  state.cx = cx; state.cz = cz; state.z = clamp(z, ZMIN, ZMAX);
+  legendDirty = true;
+  draw(); schedule(); saveView();
+}
+function zoomAt(f, sxp, syp) {
+  const i = ni(syp), j = nj(sxp);
+  const z = clamp(state.z * f, ZMIN, ZMAX);
+  state.z = z;
+  state.cx = j - (sxp - W / 2) / z; state.cz = i - (syp - H / 2) / z;
+  legendDirty = true; draw(); schedule(); saveView();
+}
+// smooth zoom: the wheel sets a target, frames ease towards it
+let zoomTarget = null, zoomAnchor = null;
+function animateZoom() {
+  if (zoomTarget == null) return;
+  const k = Math.log(zoomTarget / state.z);
+  if (Math.abs(k) < 0.01) { zoomAt(zoomTarget / state.z, zoomAnchor.x, zoomAnchor.y); zoomTarget = null; return; }
+  zoomAt(Math.exp(k * 0.35), zoomAnchor.x, zoomAnchor.y);
+  requestAnimationFrame(animateZoom);
+}
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  const f = Math.exp(-clamp(e.deltaY, -300, 300) * (e.deltaMode === 1 ? 0.05 : 0.0022));
+  const start = zoomTarget == null;
+  zoomTarget = clamp((zoomTarget ?? state.z) * f, ZMIN, ZMAX);
+  zoomAnchor = { x: e.clientX - r.left, y: e.clientY - r.top };
+  if (start) requestAnimationFrame(animateZoom);
+}, { passive: false });
+
+let drag = null;
+canvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  hideCtx();
+  canvas.setPointerCapture(e.pointerId);
+  drag = { x: e.clientX, y: e.clientY, cx: state.cx, cz: state.cz, moved: false };
+});
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  state.mouse = { sx: e.clientX - r.left, sy: e.clientY - r.top };
+  if (drag) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; canvas.classList.add('dragging'); }
+    if (drag.moved) { state.cx = drag.cx - dx / state.z; state.cz = drag.cz - dy / state.z; draw(); schedule(); return; }
+  }
+  updateInfoThrottled();
+});
+let infoQueued = false;
+function updateInfoThrottled() { if (infoQueued) return; infoQueued = true; requestAnimationFrame(() => { infoQueued = false; updateInfo(); }); }
+canvas.addEventListener('pointerup', e => {
+  if (!drag) return;
+  canvas.classList.remove('dragging');
+  if (!drag.moved) mapClick(e);
+  else saveView();
+  drag = null;
+});
+canvas.addEventListener('pointerleave', () => { state.mouse = null; updateInfo(); });
+canvas.addEventListener('dblclick', e => { const r = canvas.getBoundingClientRect(); zoomTarget = clamp(state.z * 2, ZMIN, ZMAX); zoomAnchor = { x: e.clientX - r.left, y: e.clientY - r.top }; requestAnimationFrame(animateZoom); });
+window.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select')) return;
+  const step = 120 / state.z;
+  const k = e.key;
+  if (k === 'ArrowLeft') setView(state.cx - step, state.cz, state.z);
+  else if (k === 'ArrowRight') setView(state.cx + step, state.cz, state.z);
+  else if (k === 'ArrowUp') setView(state.cx, state.cz - step, state.z);
+  else if (k === 'ArrowDown') setView(state.cx, state.cz + step, state.z);
+  else if (k === '+' || k === '=') zoomAt(1.5, W / 2, H / 2);
+  else if (k === '-' || k === '_') zoomAt(1 / 1.5, W / 2, H / 2);
+  else if (k === 'f' || k === 'F') findPlayer();
+  else if (k === 'p' || k === 'P') togglePanel();
+  else if (k === 'Escape') { hideCtx(); closeDialog(); }
+  else return;
+  e.preventDefault();
+});
+$('btn-zin').onclick = () => zoomAt(1.6, W / 2, H / 2);
+$('btn-zout').onclick = () => zoomAt(1 / 1.6, W / 2, H / 2);
+$('btn-find').onclick = () => findPlayer();
+function togglePanel() { $('panel').classList.toggle('collapsed'); setTimeout(resize, 0); }
+$('btn-panel').onclick = togglePanel;
+$('btn-collapse').onclick = togglePanel;
+window.addEventListener('resize', resize);
+
+function blockAt(sxp, syp) { return { x: Math.floor(nj(sxp) * state.scale), z: Math.floor(ni(syp) * state.scale) }; }
+function groundYAt(x, z) {
+  const n = nativeSample(z / state.scale, x / state.scale);
+  return n ? Math.max(n.blockY, n.elev < 0 ? state.seaLevel : n.blockY) + 1 : null;
+}
+
+function mapClick(e) {
+  const r = canvas.getBoundingClientRect();
+  const b = blockAt(e.clientX - r.left, e.clientY - r.top);
+  // a waypoint pin under the pointer?
+  const hit = waypointAt(e.clientX - r.left, e.clientY - r.top);
+  if (hit) { showWaypointCoords(hit); return; }
+  state.lastClick = b;
+  showCoords(b.x, b.z);
+}
+function waypointAt(X, Y) {
+  if (!LAYER.waypoints.on) return null;
+  for (const w of state.waypoints) {
+    const px = sx(w.x / state.scale), py = sy(w.z / state.scale);
+    if (Math.abs(X - px) < 9 && Y < py + 2 && Y > py - 24) return w;
+  }
+  return null;
+}
+function showCoords(x, z) {
+  const y = groundYAt(x, z);
+  const tp = `/tp ${x} ${y ?? '~'} ${z}`;
+  $('coord-rows').innerHTML = `<div class="kv"><span>x</span><span>${x}</span></div><div class="kv"><span>z</span><span>${z}</span></div>` +
+    (y != null ? `<div class="kv"><span>ground y</span><span>${y - 1}</span></div>` : '') +
+    `<div class="coord-tp" id="coord-tp" title="Click to copy">${tp}</div>`;
+  $('coord-tp').onclick = () => copyText(tp);
+  $('sec-coords').open = true;
+}
+function showWaypointCoords(w) { showCoords(w.x, w.z); toast(`${w.name}${w.note ? ' — ' + w.note : ''}`); }
+function copyText(t) {
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => toast('Copied: ' + t), () => toast(t));
+}
+$('btn-goto').onclick = () => {
+  const m = $('goto-input').value.trim().match(/^(-?\d+)[\s,]+(?:(-?\d+|~)[\s,]+)?(-?\d+)$/);
+  if (!m) { toast('Type x z, for example 1200 -3400'); return; }
+  const x = +m[1], z = +m[3];
+  setView(x / state.scale, z / state.scale, Math.max(state.z, 1));
+  showCoords(x, z);
+};
+
+// ── Context menu ──
+let ctxPos = null;
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault();
+  const r = canvas.getBoundingClientRect();
+  ctxPos = blockAt(e.clientX - r.left, e.clientY - r.top);
+  const m = $('ctx');
+  $('ctx-head').textContent = `x ${ctxPos.x} · z ${ctxPos.z}`;
+  $('ctx-tp').disabled = !state.canTeleport;
+  $('ctx-tp').title = state.canTeleport ? '' : state.tpReason;
+  $('ctx-wp').disabled = !state.wpAvailable;
+  $('ctx-wp').title = state.wpAvailable ? '' : 'Waypoints are kept with a world: open one first';
+  m.style.display = 'flex';
+  m.style.left = Math.min(e.clientX, window.innerWidth - 200) + 'px';
+  m.style.top = Math.min(e.clientY, window.innerHeight - 170) + 'px';
+});
+function hideCtx() { $('ctx').style.display = 'none'; }
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#ctx')) hideCtx(); });
+$('ctx-wp').onclick = () => { hideCtx(); openWaypointDialog(null, ctxPos.x, ctxPos.z); };
+$('ctx-tp').onclick = () => { hideCtx(); teleport(ctxPos.x, ctxPos.z); };
+$('ctx-copy').onclick = () => { hideCtx(); const y = groundYAt(ctxPos.x, ctxPos.z); copyText(`/tp ${ctxPos.x} ${y ?? '~'} ${ctxPos.z}`); };
+$('ctx-centre').onclick = () => { hideCtx(); setView(ctxPos.x / state.scale, ctxPos.z / state.scale, state.z); };
+
+// =====================================================================================================================
+// Layer panel
+// =====================================================================================================================
+function buildLayerPanel() {
+  const box = $('layer-list');
+  box.innerHTML = '';
+  for (const l of LAYERS) {
+    if (l.id === 'rivers' && !state.rivers) { l.on = false; }
+    const row = document.createElement('div');
+    row.className = 'layer-row';
+    row.innerHTML = `<input type="checkbox" id="ly-${l.id}" ${l.on ? 'checked' : ''}><label for="ly-${l.id}">${l.name}</label>` +
+      `<input type="range" min="0" max="100" value="${Math.round(l.op * 100)}" id="lo-${l.id}" title="Opacity">`;
+    box.appendChild(row);
+    const cb = row.querySelector('input[type=checkbox]'), op = row.querySelector('input[type=range]');
+    if (l.id === 'rivers' && !state.rivers) { cb.disabled = true; row.title = 'This world was made without rivers'; }
+    if (l.id === 'frontiers' && state.frontierStatus === 'missing') { row.title = 'MapFrontiers is not installed'; row.style.opacity = 0.55; }
+    cb.onchange = () => { l.on = cb.checked; legendDirty = true; draw(); schedule(); saveLayers(); };
+    op.oninput = () => { l.op = op.value / 100; draw(); saveLayers(); };
+    if (l.id === 'seasons') {
+      const sub = document.createElement('div');
+      sub.className = 'layer-sub';
+      sub.innerHTML = ['summer:Warmest month', 'winter:Coldest month', 'range:Annual range'].map(s => {
+        const [k, n] = s.split(':'); return `<button data-m="${k}" class="${state.seasonMode === k ? 'active' : ''}">${n}</button>`;
+      }).join('');
+      sub.querySelectorAll('button').forEach(b => b.onclick = () => {
+        state.seasonMode = b.dataset.m;
+        sub.querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+        if (!l.on) { l.on = true; cb.checked = true; }
+        legendDirty = true; draw(); saveLayers();
+      });
+      box.appendChild(sub);
+    }
+  }
+  const hint = document.createElement('div');
+  hint.className = 'hint';
+  hint.innerHTML = 'Drag to pan, wheel to zoom, right-click for waypoints and teleport. Keys: arrows, + −, F (find me), P (panel).';
+  box.appendChild(hint);
+}
+function saveLayers() {
+  try { localStorage.setItem('tdx-layers', JSON.stringify({ l: LAYERS.map(l => [l.id, l.on, l.op]), s: state.seasonMode })); } catch (_) {}
+}
+function loadLayers() {
+  try {
+    const d = JSON.parse(localStorage.getItem('tdx-layers') || 'null');
+    if (!d) return;
+    for (const [id, on, op] of d.l) if (LAYER[id]) { LAYER[id].on = !!on; LAYER[id].op = clamp(+op, 0, 1); }
+    if (['summer', 'winter', 'range'].includes(d.s)) state.seasonMode = d.s;
+  } catch (_) {}
+}
+let saveViewTimer = null;
+function saveView() {
+  clearTimeout(saveViewTimer);
+  saveViewTimer = setTimeout(() => { try { localStorage.setItem('tdx-view-' + state.worldKey, JSON.stringify([state.cx, state.cz, state.z])); } catch (_) {} }, 400);
+}
+
+// =====================================================================================================================
+// Climate filter
+// =====================================================================================================================
+const FILTERS = [
+  { ch: 'elev', name: 'Elevation', unit: ' m', step: 50, lo: -8000, hi: 8000 },
+  { ch: 'temp', name: 'Mean temperature', unit: '°C', step: 1, lo: -40, hi: 40 },
+  { ch: 'tstd', name: 'Temperature seasonality (BIO4)', unit: '', step: 10, lo: 0, hi: 2000 },
+  { ch: 'precip', name: 'Annual rainfall', unit: ' mm', step: 10, lo: 0, hi: 6000 },
+  { ch: 'pcv', name: 'Rainfall seasonality (CV %)', unit: '', step: 1, lo: 0, hi: 200 },
+];
+let filterGen = 0;
+function filterRanges() {
+  return FILTERS.map(f => ({ ch: f.ch, lo: +$(`f-${f.ch}-min`).value, hi: +$(`f-${f.ch}-max`).value, f }))
+    .filter(r => r.lo > +r.f.minEl.min || r.hi < +r.f.minEl.max);
+}
+function buildFilters() {
+  const box = $('filter-channels');
+  FILTERS.forEach(f => {
     const div = document.createElement('div');
     div.className = 'fch';
-    div.id = `fch-${ch}`;
-    div.innerHTML = `
-      <div class="fch-header">
-        <span class="fch-name">${name}</span>
-        <button class="fch-clear" title="Clear">×</button>
-      </div>
-      <div class="dual-range">
-        <div class="track-bg"></div>
-        <div class="track-fill" id="fch-${ch}-fill"></div>
-        <input type="range" id="fch-${ch}-min" min="${defMin}" max="${defMax}" step="${step}" value="${defMin}">
-        <input type="range" id="fch-${ch}-max" min="${defMin}" max="${defMax}" step="${step}" value="${defMax}">
-      </div>
-      <div class="fch-vals">
-        <span id="fch-${ch}-min-val">—</span>
-        <span id="fch-${ch}-max-val">—</span>
-      </div>
-      <div class="fch-hint" id="fch-${ch}-hint">Click "Load Stats" for accurate ranges</div>
-    `;
-    filterChannels.appendChild(div);
-
-    const minEl  = document.getElementById(`fch-${ch}-min`);
-    const maxEl  = document.getElementById(`fch-${ch}-max`);
-    const fill   = document.getElementById(`fch-${ch}-fill`);
-    const minVal = document.getElementById(`fch-${ch}-min-val`);
-    const maxVal = document.getElementById(`fch-${ch}-max-val`);
-
-    function updateFill() {
-      const lo = parseFloat(minEl.value);
-      const hi = parseFloat(maxEl.value);
-      const rangeMin = parseFloat(minEl.min);
-      const rangeMax = parseFloat(minEl.max);
-      const span = rangeMax - rangeMin || 1;
-      fill.style.left  = ((lo - rangeMin) / span * 100) + '%';
-      fill.style.width = ((hi - lo) / span * 100) + '%';
-      const prec = step < 1 ? 2 : 0;
-      minVal.textContent = lo.toFixed(prec) + unit;
-      maxVal.textContent = hi.toFixed(prec) + unit;
-    }
-
-    minEl.addEventListener('input', () => {
-      if (parseFloat(minEl.value) > parseFloat(maxEl.value)) maxEl.value = minEl.value;
-      updateFill();
-      debouncedLoadCoarse();
-    });
-    maxEl.addEventListener('input', () => {
-      if (parseFloat(maxEl.value) < parseFloat(minEl.value)) minEl.value = maxEl.value;
-      updateFill();
-      debouncedLoadCoarse();
-    });
-    div.querySelector('.fch-clear').addEventListener('click', () => {
-      minEl.value = minEl.min;
-      maxEl.value = minEl.max;
-      updateFill();
-      debouncedLoadCoarse();
-    });
-
-    updateFill();
+    div.innerHTML = `<div class="fch-header"><span class="fch-name">${f.name}</span><button class="fch-clear" title="Clear">×</button></div>
+      <div class="dual-range"><div class="track-bg"></div><div class="track-fill" id="f-${f.ch}-fill"></div>
+      <input type="range" id="f-${f.ch}-min" min="${f.lo}" max="${f.hi}" step="${f.step}" value="${f.lo}">
+      <input type="range" id="f-${f.ch}-max" min="${f.lo}" max="${f.hi}" step="${f.step}" value="${f.hi}"></div>
+      <div class="fch-vals"><span id="f-${f.ch}-lov"></span><span id="f-${f.ch}-hiv"></span></div>`;
+    box.appendChild(div);
+    const mn = $(`f-${f.ch}-min`), mx = $(`f-${f.ch}-max`), fill = $(`f-${f.ch}-fill`);
+    f.minEl = mn; f.maxEl = mx;
+    f.update = () => {
+      const lo = +mn.value, hi = +mx.value, a = +mn.min, b = +mn.max, sp = b - a || 1;
+      fill.style.left = ((lo - a) / sp * 100) + '%'; fill.style.width = ((hi - lo) / sp * 100) + '%';
+      $(`f-${f.ch}-lov`).textContent = lo + f.unit; $(`f-${f.ch}-hiv`).textContent = hi + f.unit;
+    };
+    const changed = () => { filterGen++; if (mosaic) mosaic.canvases = {}; if (!LAYER.filter.on) { LAYER.filter.on = true; $('ly-filter').checked = true; } draw(); };
+    mn.oninput = () => { if (+mn.value > +mx.value) mx.value = mn.value; f.update(); changed(); };
+    mx.oninput = () => { if (+mx.value < +mn.value) mn.value = mx.value; f.update(); changed(); };
+    div.querySelector('.fch-clear').onclick = () => { mn.value = mn.min; mx.value = mx.max; f.update(); changed(); };
+    f.update();
   });
+}
+$('btn-stats').onclick = () => {
+  const m = mosaic;
+  if (!m) return;
+  FILTERS.forEach(f => {
+    let lo = Infinity, hi = -Infinity;
+    for (const ref of m.cells) if (ref) { const v = ref[0][f.ch][ref[1]]; if (v < lo) lo = v; if (v > hi) hi = v; }
+    if (!Number.isFinite(lo)) return;
+    lo = Math.floor(lo / f.step) * f.step; hi = Math.ceil(hi / f.step) * f.step;
+    for (const el of [f.minEl, f.maxEl]) { el.min = lo; el.max = hi; }
+    f.minEl.value = lo; f.maxEl.value = hi; f.update();
+  });
+  filterGen++; if (mosaic) mosaic.canvases = {}; draw();
+};
 
-  // ── Coordinate helper ──
-  function niceScaleKm(targetKm) {
-    const options = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000];
-    return options.reduce((best, v) => Math.abs(v - targetKm) < Math.abs(best - targetKm) ? v : best);
+// =====================================================================================================================
+// Biome search
+// =====================================================================================================================
+const GROUP_PREFIX = 'Group: ';
+function buildSearchOptions() {
+  const opts = [];
+  const groups = new Set();
+  for (const b of state.biomeList) {
+    if (!b.enabled) continue;
+    opts.push(b.name);
+    (b.search_groups || []).forEach(g => groups.add(g));
   }
-
-  function updateCoordScale() {
-    const res = state.nativeResolution;
-    if (!res) return;
-    const scale = state.coordScale;
-    const mPerBlock = res / scale;
-    coordBlockSize.textContent = `1 block = ${mPerBlock % 1 === 0 ? mPerBlock : mPerBlock.toFixed(2)} m`;
-    const totalKm = DETAIL_SIZE * res / 1000;
-    const barKm = niceScaleKm(totalKm * 0.25);
-    coordScaleFill.style.width = (barKm / totalKm * 100).toFixed(1) + '%';
-    coordScaleLbl.textContent = barKm >= 1 ? `${barKm} km` : `${barKm * 1000} m`;
+  const html = [...groups].sort().map(g => `<option value="${escapeHtml(GROUP_PREFIX + g)}">`).join('') +
+    opts.sort().map(n => `<option value="${escapeHtml(n)}">`).join('');
+  $('search-options').innerHTML = html;
+}
+function resolveQuery(q) {
+  q = q.trim().toLowerCase();
+  if (!q) return null;
+  const enabled = state.biomeList.filter(b => b.enabled);
+  let g = q.startsWith(GROUP_PREFIX.toLowerCase()) ? q.slice(GROUP_PREFIX.length).trim() : null;
+  if (g == null) {
+    const exact = enabled.filter(b => b.name.toLowerCase() === q || b.key === q);
+    if (exact.length) return { label: exact[0].name, ids: new Set(exact.map(b => b.id)) };
+    const allGroups = new Set(enabled.flatMap(b => b.search_groups || []));
+    if (allGroups.has(q)) g = q;
   }
-
-  function updateCoarseZoomLabel() {
-    const size = state.coarseWindow * 2;
-    coarseZoomLabel.textContent = `${size}x${size}`;
+  if (g != null) {
+    const ids = enabled.filter(b => (b.search_groups || []).includes(g)).map(b => b.id);
+    return ids.length ? { label: 'all ' + g, ids: new Set(ids) } : null;
   }
+  const part = enabled.filter(b => b.name.toLowerCase().includes(q) || b.key.includes(q.replace(/\s+/g, '_')));
+  return part.length ? { label: part.length === 1 ? part[0].name : `"${q}" (${part.length} biomes)`, ids: new Set(part.map(b => b.id)) } : null;
+}
 
-  function setCoarseWindow(nextWindow) {
-    const clamped = clamp(nextWindow, COARSE_WINDOW_MIN, COARSE_WINDOW_MAX);
-    if (clamped === state.coarseWindow) return;
-    state.coarseWindow = clamped;
-    updateCoarseZoomLabel();
-    loadCoarse();
+const SL = () => MAX_LEVEL;   // the search scans at the coarsest detail level: ~30 km per tile at 30 m pixels
+function startSearch() {
+  const r = resolveQuery($('search-input').value);
+  if (!r) { $('search-status').textContent = 'No biome or group by that name (switched-off biomes are left out).'; return; }
+  let origin = { i: state.cz, j: state.cx };
+  if ($('search-origin').value === 'player') {
+    const me = myPlayer();
+    if (me) origin = { i: me.z / state.scale, j: me.x / state.scale };
   }
-
-  let _lastDetailClick = null;
-
-  function showDetailCoords(row, col) {
-    const { detailCI: ci, detailCJ: cj, detailPanI: pi, detailPanJ: pj, detailRaw } = state;
-    if (ci === null || !detailRaw) return;
-    _lastDetailClick = { row, col };
-    const scale = state.coordScale;
-    const centerI = ci * 256 + pi;
-    const centerJ = cj * 256 + pj;
-    const i1x = centerI - detailRaw.h / 2 + row;
-    const j1x = centerJ - detailRaw.w / 2 + col;
-    const mcX = Math.round(j1x * scale);
-    const mcZ = Math.round(i1x * scale);
-    const tp = `/tp ${mcX} ~ ${mcZ}`;
-    coordRows.innerHTML = `
-      <div class="coord-xyz">
-        <div class="coord-xy-row"><span class="coord-xy-lbl">x (j)</span><span class="coord-xy-val">${mcX}</span></div>
-        <div class="coord-xy-row"><span class="coord-xy-lbl">z (i)</span><span class="coord-xy-val">${mcZ}</span></div>
-      </div>
-      <div class="coord-tp" id="coord-tp-btn" title="Click to copy">${tp}</div>`;
-    document.getElementById('coord-tp-btn').addEventListener('click', () => {
-      navigator.clipboard.writeText(tp).then(() => {
-        const btn = document.getElementById('coord-tp-btn');
-        btn.classList.add('coord-tp-copied');
-        btn.textContent = 'Copied!';
-        setTimeout(() => { btn.classList.remove('coord-tp-copied'); btn.textContent = tp; }, 1200);
-      });
-    });
-  }
-
-  // ── Debounce ──
-  let debounceTimer = null;
-  function debouncedLoadCoarse() {
-    clearTimeout(debounceTimer);
-    debounceTimer = setTimeout(loadCoarse, 350);
-  }
-
-  // ── URL builders ──
-  function coarseUrl() {
-    const { seed, channel, coarseOffsetI, coarseOffsetJ, coarseWindow } = state;
-    const ci0 = coarseOffsetI - coarseWindow, ci1 = coarseOffsetI + coarseWindow;
-    const cj0 = coarseOffsetJ - coarseWindow, cj1 = coarseOffsetJ + coarseWindow;
-    let url = `/api/coarse.png?channel=${channel}&ci0=${ci0}&ci1=${ci1}&cj0=${cj0}&cj1=${cj1}&_s=${seed}`;
-    if (filterEnable.checked) {
-      CHANNEL_META.forEach(({ ch }) => {
-        const minEl = document.getElementById(`fch-${ch}-min`);
-        const maxEl = document.getElementById(`fch-${ch}-max`);
-        const lo = parseFloat(minEl.value), hi = parseFloat(maxEl.value);
-        if (lo > parseFloat(minEl.min)) url += `&ch${ch}_min=${lo}`;
-        if (hi < parseFloat(maxEl.max)) url += `&ch${ch}_max=${hi}`;
-      });
+  const ns = T << SL();
+  state.search = {
+    label: r.label, ids: r.ids, gen: Math.random(), origin,
+    oti: Math.floor(origin.i / ns), otj: Math.floor(origin.j / ns),
+    maxRing: +$('search-radius').value, done: new Set(), patches: [],
+  };
+  LAYER.search.on = true; $('ly-search').checked = true;
+  $('btn-search-more').disabled = false; $('btn-search-clear').disabled = false;
+  // what is already loaded at any level counts at once
+  for (const t of tiles.values()) if (t.kind === 'm' && t.state === 'ok') searchTileArrived(t);
+  renderSearchResults();
+  schedule(); draw();
+}
+function searchWants(wanted) {
+  const s = state.search, L = SL();
+  for (let ring = 0; ring <= s.maxRing; ring++) {
+    for (let a = -ring; a <= ring; a++) for (let b = -ring; b <= ring; b++) {
+      if (Math.max(Math.abs(a), Math.abs(b)) !== ring) continue;
+      const t = wantTile('m', L, s.oti + a, s.otj + b, 2e9 + ring * 10 + Math.hypot(a, b), wanted);
+      if (t.state === 'ok' && !s.done.has(tkey('m', L, t.ti, t.tj))) searchTileArrived(t);
     }
-    return url;
   }
-
-  function detailUrl() {
-    const { seed, detailCI: ci, detailCJ: cj, detailPanI: pi, detailPanJ: pj, detailMode: mode } = state;
-    return `/api/detail.png?ci=${ci}&cj=${cj}&detail_size=${DETAIL_SIZE}&pan_i=${pi}&pan_j=${pj}&mode=${mode}&rivers=${state.showRivers ? 1 : 0}&_s=${seed}`;
-  }
-
-  // ── Load helpers ──
-  function loadCoarse() {
-    state.coarseData = null;
-    coarseImg.classList.add('loading');
-    coarseSpinner.classList.add('active');
-    coarsePlaceholder.style.display = 'none';
-    coarseImg.src = coarseUrl();
-  }
-
-  async function loadCoarseData() {
-    const { coarseOffsetI: oi, coarseOffsetJ: oj, coarseWindow: w, seed } = state;
-    const ci0 = oi - w, ci1 = oi + w, cj0 = oj - w, cj1 = oj + w;
-    try {
-      const res = await fetch(`/api/coarse_data.json?ci0=${ci0}&ci1=${ci1}&cj0=${cj0}&cj1=${cj1}&_s=${seed}`);
-      state.coarseData = await res.json();
-    } catch (_) {}
-  }
-
-  function loadDetail() {
-    if (state.detailCI === null) return;
-    state.detailRaw = null;
-    state.detailBiomes = null;
-    biomeLegend.style.display = 'none';
-    detailImg.style.display = 'block';
-    detailImg.classList.add('loading');
-    detailSpinner.classList.add('active');
-    detailPlaceholder.style.display = 'none';
-    detailImg.src = detailUrl();
-    detailInfo.textContent = `ci=${state.detailCI}, cj=${state.detailCJ} | pan=(${state.detailPanI},${state.detailPanJ})`;
-    renderPlayers();
-  }
-
-  async function loadDetailBiomes() {
-    if (state.detailCI === null || state.detailMode !== 'biome') return;
-    const { detailCI: ci, detailCJ: cj, detailPanI: pi, detailPanJ: pj, seed } = state;
-    try {
-      const res = await fetch(`/api/detail_biomes?ci=${ci}&cj=${cj}&detail_size=${DETAIL_SIZE}&pan_i=${pi}&pan_j=${pj}&_s=${seed}`);
-      const h = parseInt(res.headers.get('X-Height'));
-      const w = parseInt(res.headers.get('X-Width'));
-      const ids = new Uint8Array(await res.arrayBuffer());
-      // ignore a late answer for a window the user has already left
-      if (ci !== state.detailCI || cj !== state.detailCJ || pi !== state.detailPanI || pj !== state.detailPanJ) return;
-      state.detailBiomes = { ids, h, w };
-      buildBiomeLegend();
-    } catch (_) {}
-  }
-
-  function buildBiomeLegend() {
-    const b = state.detailBiomes;
-    if (!b) { biomeLegend.style.display = 'none'; return; }
+}
+function searchTileArrived(t) {
+  const s = state.search;
+  if (!s) return;
+  const key = tkey('m', t.L, t.ti, t.tj);
+  t.canvases = {};
+  if (t.L !== SL() || s.done.has(key)) { draw(); return; }
+  s.done.add(key);
+  // connected patches of matching pixels in this tile
+  const ids = t.data.ids, seen = new Uint8Array(T * T), st = 1 << t.L, ns = T * st;
+  const stack = [];
+  for (let o = 0; o < T * T; o++) {
+    if (seen[o] || !s.ids.has(ids[o])) continue;
+    let n = 0, si = 0, sj = 0, best = Infinity, bi = 0, bj = 0;
     const counts = new Map();
-    for (let i = 0; i < b.ids.length; i++) counts.set(b.ids[i], (counts.get(b.ids[i]) || 0) + 1);
-    const all = [...counts.entries()].sort((a, c) => c[1] - a[1]);
-    const LEGEND_ROWS = 8;
-    const rows = state.legendExpanded ? all : all.slice(0, LEGEND_ROWS);
-    const more = all.length - rows.length;
-    biomeLegend.title = 'Click to ' + (state.legendExpanded ? 'collapse' : 'show all biomes');
-    biomeLegend.innerHTML = rows.map(([id, n]) => {
-      const info = state.biomeInfo[id] || { name: `#${id}`, color: '#ff00ff' };
-      const pct = 100 * n / b.ids.length;
-      return `<div class="bl-row"><span class="bl-sw" style="background:${info.color}"></span>` +
-             `<span>${escapeHtml(info.name)}</span><span class="bl-pct">${pct < 0.1 ? '<0.1' : pct.toFixed(1)}%</span></div>`;
-    }).join('') + (more > 0 ? `<div class="bl-row bl-more">+ ${more} more…</div>` : '');
-    biomeLegend.style.display = 'block';
-  }
-
-  // ── Players ──
-  function markerHtml(p) {
-    const rot = (p.yaw + 180) % 360;
-    return `<div class="pm-arrow" style="transform: rotate(${rot}deg)"></div><span class="pm-name">${escapeHtml(p.name)}</span>`;
-  }
-
-  function escapeHtml(t) {
-    return String(t).replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
-  }
-
-  function placeMarkers(layer, players, toPct) {
-    layer.innerHTML = '';
-    players.forEach(p => {
-      const pos = toPct(p);
-      if (!pos || pos.left < 0 || pos.left > 100 || pos.top < 0 || pos.top > 100) return;
-      const m = document.createElement('div');
-      m.className = 'player-marker';
-      m.style.left = pos.left + '%';
-      m.style.top = pos.top + '%';
-      m.title = `${p.name}  x=${Math.round(p.x)} y=${Math.round(p.y)} z=${Math.round(p.z)}`;
-      m.innerHTML = markerHtml(p);
-      layer.appendChild(m);
-    });
-  }
-
-  function renderPlayers() {
-    const scale = state.playerScale || 1;
-    const here = state.players.filter(p => p.dimension === 'minecraft:overworld');
-    const { coarseOffsetI: oi, coarseOffsetJ: oj, coarseWindow: w } = state;
-    placeMarkers(coarsePlayers, here, p => {
-      const ci = p.z / scale / 256, cj = p.x / scale / 256;
-      return { top: (ci - (oi - w)) / (2 * w) * 100, left: (cj - (oj - w)) / (2 * w) * 100 };
-    });
-    if (state.detailCI === null) { detailPlayers.innerHTML = ''; return; }
-    const i0 = state.detailCI * 256 + state.detailPanI - DETAIL_SIZE / 2;
-    const j0 = state.detailCJ * 256 + state.detailPanJ - DETAIL_SIZE / 2;
-    placeMarkers(detailPlayers, here, p => ({
-      top: (p.z / scale - i0) / DETAIL_SIZE * 100,
-      left: (p.x / scale - j0) / DETAIL_SIZE * 100,
-    }));
-  }
-
-  async function pollPlayers() {
-    try {
-      const res = await fetch('/api/players');
-      const data = await res.json();
-      state.players = data.players || [];
-      state.playerScale = data.scale || state.coordScale || 1;
-      renderPlayers();
-    } catch (_) {}
-  }
-
-  function findPlayer() {
-    const p = state.players.find(q => q.dimension === 'minecraft:overworld');
-    if (!p) { statusBar.textContent = 'No player in the overworld'; return; }
-    const scale = state.playerScale || 1;
-    const i = Math.round(p.z / scale), j = Math.round(p.x / scale);
-    state.coarseOffsetI = Math.floor(i / 256);
-    state.coarseOffsetJ = Math.floor(j / 256);
-    state.detailCI = Math.floor(i / 256);
-    state.detailCJ = Math.floor(j / 256);
-    state.detailPanI = i - state.detailCI * 256;
-    state.detailPanJ = j - state.detailCJ * 256;
-    loadCoarse();
-    loadDetail();
-    statusBar.textContent = `${p.name} at x=${Math.round(p.x)} y=${Math.round(p.y)} z=${Math.round(p.z)}`;
-  }
-
-  async function loadDetailRaw() {
-    if (state.detailCI === null) return;
-    const { detailCI: ci, detailCJ: cj, detailPanI: pi, detailPanJ: pj, seed } = state;
-    try {
-      const res = await fetch(`/api/detail_raw?ci=${ci}&cj=${cj}&detail_size=${DETAIL_SIZE}&pan_i=${pi}&pan_j=${pj}&rivers=${state.showRivers ? 1 : 0}&_s=${seed}`);
-      const h = parseInt(res.headers.get('X-Height'));
-      const w = parseInt(res.headers.get('X-Width'));
-      const hasTemp = res.headers.get('X-Has-Temp') === '1';
-      const hasWater = res.headers.get('X-Has-Water') === '1';
-      const buf = await res.arrayBuffer();
-      const waterAt = h * w * 2 + (hasTemp ? h * w * 4 : 0);
-      state.detailRaw = {
-        elev: new Int16Array(buf, 0, h * w),
-        temp: hasTemp ? new Float32Array(buf, h * w * 2, h * w) : null,
-        water: hasWater ? new Uint8Array(buf, waterAt, h * w) : null,
-        h, w,
-      };
-    } catch (_) {}
-  }
-
-  // ── Image events ──
-  coarseImg.onload = () => {
-    coarseImg.classList.remove('loading');
-    coarseSpinner.classList.remove('active');
-    const { coarseOffsetI: oi, coarseOffsetJ: oj, coarseWindow: w } = state;
-    coarseInfo.textContent = `ci=[${oi-w}…${oi+w}], cj=[${oj-w}…${oj+w}]`;
-    updateTileMarker();
-    renderPlayers();
-    loadCoarseData();
-  };
-  coarseImg.onerror = () => {
-    coarseImg.classList.remove('loading');
-    coarseSpinner.classList.remove('active');
-    statusBar.textContent = 'Error loading coarse map';
-  };
-  detailImg.onload = () => {
-    detailImg.classList.remove('loading');
-    detailSpinner.classList.remove('active');
-    loadDetailRaw();
-    loadDetailBiomes();
-  };
-  detailImg.onerror = () => {
-    detailImg.classList.remove('loading');
-    detailSpinner.classList.remove('active');
-    statusBar.textContent = 'Error loading detail map';
-  };
-
-  // ── Tile marker ──
-  function updateTileMarker() {
-    if (state.detailCI === null) { tileMarker.style.display = 'none'; return; }
-    const { detailCI: dci, detailCJ: dcj, coarseOffsetI: oi, coarseOffsetJ: oj, coarseWindow: w } = state;
-    const ci0 = oi - w, ci1 = oi + w, cj0 = oj - w, cj1 = oj + w;
-    if (dci < ci0 || dci >= ci1 || dcj < cj0 || dcj >= cj1) { tileMarker.style.display = 'none'; return; }
-    const tI = ci1 - ci0, tJ = cj1 - cj0;
-    tileMarker.style.left   = ((dcj - cj0) / tJ * 100) + '%';
-    tileMarker.style.top    = ((dci - ci0) / tI * 100) + '%';
-    tileMarker.style.width  = (1 / tJ * 100) + '%';
-    tileMarker.style.height = (1 / tI * 100) + '%';
-    tileMarker.style.display = 'block';
-  }
-
-  // ── Tooltip helpers ──
-  function showTooltip(e, html) {
-    tooltip.innerHTML = html;
-    tooltip.style.display = 'block';
-    const x = e.clientX + 18;
-    const y = e.clientY - tooltip.offsetHeight / 2;
-    tooltip.style.left = Math.min(x, window.innerWidth  - tooltip.offsetWidth  - 8) + 'px';
-    tooltip.style.top  = Math.max(8, Math.min(y, window.innerHeight - tooltip.offsetHeight - 8)) + 'px';
-  }
-
-  function hideTooltip() { tooltip.style.display = 'none'; }
-
-  // ── Coarse hover ──
-  coarseImg.addEventListener('mousemove', (e) => {
-    if (!state.coarseData) return;
-    const { ci0, ci1, cj0, cj1, channels } = state.coarseData;
-    const rect = coarseImg.getBoundingClientRect();
-    const ci = Math.floor(ci0 + (e.clientY - rect.top)  / rect.height * (ci1 - ci0));
-    const cj = Math.floor(cj0 + (e.clientX - rect.left) / rect.width  * (cj1 - cj0));
-    const row = ci - ci0, col = cj - cj0;
-    if (row < 0 || row >= ci1 - ci0 || col < 0 || col >= cj1 - cj0) return;
-    let html = `<div class="ht-coord">ci=${ci}, cj=${cj}</div>`;
-    Object.entries(channels).forEach(([name, data]) => {
-      html += `<div class="ht-row"><span class="ht-label">${name}</span><span class="ht-val">${data[row][col].toFixed(1)}</span></div>`;
-    });
-    showTooltip(e, html);
-  });
-  coarseImg.addEventListener('mouseleave', hideTooltip);
-
-  // ── Coarse click → load detail ──
-  coarseImg.addEventListener('click', (e) => {
-    const { coarseOffsetI: oi, coarseOffsetJ: oj, coarseWindow: w } = state;
-    const ci0 = oi - w, ci1 = oi + w, cj0 = oj - w, cj1 = oj + w;
-    const rect = coarseImg.getBoundingClientRect();
-    state.detailCI = Math.floor(ci0 + (e.clientY - rect.top)  / rect.height * (ci1 - ci0));
-    state.detailCJ = Math.floor(cj0 + (e.clientX - rect.left) / rect.width  * (cj1 - cj0));
-    state.detailPanI = 0;
-    state.detailPanJ = 0;
-    updateTileMarker();
-    loadDetail();
-    statusBar.textContent = `Selected tile ci=${state.detailCI}, cj=${state.detailCJ}`;
-  });
-
-  // ── Detail hover ──
-  detailImg.addEventListener('mousemove', (e) => {
-    if (!state.detailRaw) return;
-    const { elev, temp, water, h, w } = state.detailRaw;
-    const rect = detailImg.getBoundingClientRect();
-    const col = Math.floor((e.clientX - rect.left) / rect.width  * w);
-    const row = Math.floor((e.clientY - rect.top)  / rect.height * h);
-    if (row < 0 || row >= h || col < 0 || col >= w) return;
-    const idx = row * w + col;
-    let html = `<div class="ht-row"><span class="ht-label">Elevation</span><span class="ht-val">${elev[idx]} m</span></div>`;
-    if (temp) html += `<div class="ht-row"><span class="ht-label">Temperature</span><span class="ht-val">${temp[idx].toFixed(2)}°</span></div>`;
-    if (water && water[idx]) html += `<div class="ht-row"><span class="ht-label">Water</span><span class="ht-val">${water[idx] === 2 ? 'Lake' : 'River'}</span></div>`;
-    const bm = state.detailBiomes;
-    if (bm && bm.h === h && bm.w === w) {
-      const info = state.biomeInfo[bm.ids[idx]];
-      if (info) html += `<div class="ht-row"><span class="ht-label">Biome</span><span class="ht-val">${escapeHtml(info.name)}</span></div>`;
+    stack.push(o); seen[o] = 1;
+    while (stack.length) {
+      const p = stack.pop(), r = (p / T) | 0, q = p % T;
+      const i = t.ti * ns + (r + 0.5) * st, j = t.tj * ns + (q + 0.5) * st;
+      n++; si += i; sj += j;
+      counts.set(ids[p], (counts.get(ids[p]) || 0) + 1);
+      const d = Math.hypot(i - s.origin.i, j - s.origin.j);
+      if (d < best) { best = d; bi = i; bj = j; }
+      if (q > 0 && !seen[p - 1] && s.ids.has(ids[p - 1])) { seen[p - 1] = 1; stack.push(p - 1); }
+      if (q < T - 1 && !seen[p + 1] && s.ids.has(ids[p + 1])) { seen[p + 1] = 1; stack.push(p + 1); }
+      if (r > 0 && !seen[p - T] && s.ids.has(ids[p - T])) { seen[p - T] = 1; stack.push(p - T); }
+      if (r < T - 1 && !seen[p + T] && s.ids.has(ids[p + T])) { seen[p + T] = 1; stack.push(p + T); }
     }
-    showTooltip(e, html);
-  });
-  detailImg.addEventListener('mouseleave', hideTooltip);
-
-  detailImg.addEventListener('click', (e) => {
-    if (!state.detailRaw) return;
-    const { h, w } = state.detailRaw;
-    const rect = detailImg.getBoundingClientRect();
-    const col = Math.floor((e.clientX - rect.left) / rect.width  * w);
-    const row = Math.floor((e.clientY - rect.top)  / rect.height * h);
-    if (row < 0 || row >= h || col < 0 || col >= w) return;
-    showDetailCoords(row, col);
-  });
-
-  // ── Channel buttons ──
-  function buildChannelButtons(names) {
-    channelButtons.innerHTML = '';
-    names.forEach((name, i) => {
-      const btn = document.createElement('button');
-      btn.textContent = name;
-      if (i === state.channel) btn.classList.add('active');
-      btn.addEventListener('click', () => {
-        state.channel = i;
-        channelButtons.querySelectorAll('button').forEach((b, j) => b.classList.toggle('active', j === i));
-        loadCoarse();
-      });
-      channelButtons.appendChild(btn);
-    });
+    const main = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+    s.patches.push({ id: main, n, area: n * (st * state.res) ** 2, dist: best, i: bi, j: bj, ci: si / n, cj: sj / n });
   }
-
-  // ── Detail mode ──
-  const DETAIL_MODES = ['relief', 'elevation', 'temperature', 'biome'];
-  DETAIL_MODES.forEach(mode => {
-    document.getElementById(`mode-${mode}`).addEventListener('click', () => {
-      state.detailMode = mode;
-      DETAIL_MODES.forEach(m =>
-        document.getElementById(`mode-${m}`).classList.toggle('active', m === mode));
-      loadDetail();
-    });
-  });
-
-  // ── Rivers overlay ──
-  const riversEnable = document.getElementById('rivers-enable');
-  riversEnable.addEventListener('change', () => {
-    state.showRivers = riversEnable.checked;
-    loadDetail();
-  });
-
-  // ── Seed ──
-  btnSetSeed.addEventListener('click', async () => {
-    const v = seedInput.value.trim();
-    if (!/^-?\d+$/.test(v)) return;
-    const res = await fetch('/api/seed', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ seed: v }),
-    });
-    const data = await res.json();
-    if (!res.ok) { statusBar.textContent = data.error || 'Seed change failed'; return; }
-    state.seed = data.seed;
-    seedDisplay.textContent = data.seed;
-    seedInput.value = '';
-    resetDetail();
-    loadCoarse();
-    statusBar.textContent = `Seed set to ${data.seed}`;
-  });
-
-  btnNewSeed.addEventListener('click', async () => {
-    const res = await fetch('/api/new_seed', { method: 'POST' });
-    const data = await res.json();
-    if (!res.ok) { statusBar.textContent = data.error || 'Seed change failed'; return; }
-    state.seed = data.seed;
-    seedDisplay.textContent = data.seed;
-    resetDetail();
-    loadCoarse();
-    statusBar.textContent = `New seed: ${data.seed}`;
-  });
-
-  function resetDetail() {
-    state.detailCI = state.detailCJ = null;
-    state.detailPanI = state.detailPanJ = 0;
-    state.detailRaw = null;
-    detailImg.style.display = 'none';
-    detailPlaceholder.style.display = '';
-    detailInfo.textContent = 'click coarse map to load';
-    tileMarker.style.display = 'none';
-    state.detailBiomes = null;
-    biomeLegend.style.display = 'none';
-    detailPlayers.innerHTML = '';
+  renderSearchResults();
+  draw();
+}
+function renderSearchResults() {
+  const s = state.search;
+  if (!s) { $('search-results').innerHTML = ''; $('search-badge').textContent = ''; return; }
+  const total = (2 * s.maxRing + 1) ** 2, done = [...s.done].length;
+  // patches touching across tile borders are listed separately; merge those whose nearest points lie close
+  const list = s.patches.slice().sort((a, b) => a.dist - b.dist);
+  const shown = [];
+  for (const p of list) {
+    if (shown.length >= 40) break;
+    if (shown.some(q => q.id === p.id && Math.hypot(q.i - p.i, q.j - p.j) < 24 * (1 << SL()))) continue;
+    shown.push(p);
   }
-
-  // ── Filter toggle ──
-  filterEnable.addEventListener('change', loadCoarse);
-
-  // ── Stats ──
-  btnStats.addEventListener('click', async () => {
-    const { coarseOffsetI: oi, coarseOffsetJ: oj, coarseWindow: w } = state;
-    const ci0 = oi - w, ci1 = oi + w, cj0 = oj - w, cj1 = oj + w;
-    const res = await fetch(`/api/coarse_stats?ci0=${ci0}&ci1=${ci1}&cj0=${cj0}&cj1=${cj1}`);
-    const data = await res.json();
-    CHANNEL_META.forEach(({ ch, step }) => {
-      if (!data[ch]) return;
-      const minEl = document.getElementById(`fch-${ch}-min`);
-      const maxEl = document.getElementById(`fch-${ch}-max`);
-      const hint  = document.getElementById(`fch-${ch}-hint`);
-      minEl.min = minEl.value = data[ch].min;
-      minEl.max = data[ch].max;
-      minEl.step = step;
-      maxEl.min = data[ch].min;
-      maxEl.max = maxEl.value = data[ch].max;
-      maxEl.step = step;
-      if (hint) hint.style.display = 'none';
-      // trigger fill update
-      minEl.dispatchEvent(new Event('input'));
-    });
-    const parts = Object.values(data).map(s => `${s.name}: [${s.min}, ${s.max}]`);
-    statusBar.textContent = 'Stats — ' + parts.join('  |  ');
+  $('search-badge').textContent = s.patches.length ? `${s.patches.length}` : '';
+  $('search-status').textContent = `${s.label}: ${s.patches.length} areas in ${done} of ${total} tiles searched` + (done < total ? ' (searching…)' : '.');
+  const sc = state.scale, me = myPlayer();
+  $('search-results').innerHTML = shown.map((p, k) => {
+    const info = state.biomeInfo[p.id] || { name: '#' + p.id, color: '#f0f' };
+    const bx = Math.floor(p.j * sc), bz = Math.floor(p.i * sc);
+    const ox = s.origin.j * sc, oz = s.origin.i * sc;
+    const km2 = p.area / 1e6;
+    return `<div class="result"><span class="sw" style="background:${info.color}"></span>` +
+      `<div class="rt"><div>${escapeHtml(info.name)}</div><div class="rd">${fmtKm(Math.hypot(bx - ox, bz - oz))} ${bearing(ox, oz, bx, bz)} · ${km2 < 1 ? km2.toFixed(2) : km2.toFixed(km2 < 10 ? 1 : 0)} km²</div></div>` +
+      `<button class="small" data-k="${k}" data-a="show">Show</button><button class="small" data-k="${k}" data-a="tp" ${state.canTeleport ? '' : 'disabled title="' + escapeHtml(state.tpReason) + '"'}>Teleport</button></div>`;
+  }).join('');
+  $('search-results').querySelectorAll('button').forEach(b => b.onclick = () => {
+    const p = shown[+b.dataset.k];
+    const bx = Math.floor(p.j * sc), bz = Math.floor(p.i * sc);
+    if (b.dataset.a === 'show') { setView(p.j, p.i, Math.max(state.z, 1 / 3)); showCoords(bx, bz); }
+    else teleport(bx, bz);
   });
+}
+$('btn-search').onclick = startSearch;
+$('search-input').addEventListener('keydown', e => { if (e.key === 'Enter') startSearch(); });
+$('btn-search-more').onclick = () => { if (state.search) { state.search.maxRing++; renderSearchResults(); schedule(); } };
+$('btn-search-clear').onclick = () => {
+  state.search = null; renderSearchResults();
+  $('search-status').textContent = 'Highlights every area of a biome (or group) and lists the nearest.';
+  $('btn-search-more').disabled = true; $('btn-search-clear').disabled = true; draw();
+};
 
-  // ── Pan ──
-  document.getElementById('coarse-up').addEventListener('click',    () => { state.coarseOffsetI -= COARSE_PAN_STEP; loadCoarse(); });
-  document.getElementById('coarse-down').addEventListener('click',  () => { state.coarseOffsetI += COARSE_PAN_STEP; loadCoarse(); });
-  document.getElementById('coarse-left').addEventListener('click',  () => { state.coarseOffsetJ -= COARSE_PAN_STEP; loadCoarse(); });
-  document.getElementById('coarse-right').addEventListener('click', () => { state.coarseOffsetJ += COARSE_PAN_STEP; loadCoarse(); });
-  document.getElementById('coarse-zoom-in').addEventListener('click', () => setCoarseWindow(Math.round(state.coarseWindow * 0.8)));
-  document.getElementById('coarse-zoom-out').addEventListener('click', () => setCoarseWindow(Math.round(state.coarseWindow * 1.25)));
-  document.getElementById('btn-find-player').addEventListener('click', findPlayer);
-  biomeLegend.addEventListener('click', () => { state.legendExpanded = !state.legendExpanded; buildBiomeLegend(); });
+// =====================================================================================================================
+// Waypoints, teleport, export
+// =====================================================================================================================
+const WP_COLORS = ['#ff5555', '#ffaa00', '#ffff55', '#55ff55', '#55ffff', '#5555ff', '#ff55ff', '#ffffff', '#aa0000', '#00aa00', '#0000aa', '#aa00aa'];
+function apiPost(url, body) {
+  const h = { 'Content-Type': 'application/json', 'X-TD-Explorer': '1' };
+  if (state.key) h['X-TD-Key'] = state.key;
+  return fetch(url, { method: 'POST', headers: h, body: JSON.stringify(body) }).then(async r => {
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || ('HTTP ' + r.status));
+    return d;
+  });
+}
+async function loadWaypoints() {
+  try {
+    const d = await (await fetch('/api/waypoints')).json();
+    state.wpAvailable = !!d.available;
+    state.waypoints = d.waypoints || [];
+  } catch (_) {}
+  renderWaypoints(); draw();
+}
+function renderWaypoints() {
+  $('wp-badge').textContent = state.waypoints.length || '';
+  $('wp-status').textContent = state.wpAvailable ? 'Stored with this world. Right-click the map to add one; click one to go there.'
+    : 'Waypoints are kept with a world: open a world to use them.';
+  ['btn-wp-add', 'btn-wp-addme'].forEach(id => $(id).disabled = !state.wpAvailable);
+  $('btn-wp-addme').disabled = !state.wpAvailable || !myPlayer();
+  ['btn-export-jm', 'btn-export-xaero'].forEach(id => $(id).disabled = !state.waypoints.length);
+  $('tp-status').textContent = state.canTeleport ? `Teleport moves ${state.me}.` : 'Teleport: ' + state.tpReason;
+  $('wp-list').innerHTML = state.waypoints.map((w, k) => `<div class="wp" data-k="${k}" title="${escapeHtml(w.note || '')}">` +
+    `<span class="sw" style="background:${w.color}"></span><div class="wn"><div>${escapeHtml(w.name)}</div><div class="wc">${w.x} ${w.y ?? '~'} ${w.z}${w.note ? ' · ' + escapeHtml(w.note) : ''}</div></div>` +
+    `<div class="wb"><button class="small" data-a="edit" title="Rename, note, colour">✎</button>` +
+    `<button class="small" data-a="tp" ${state.canTeleport ? '' : 'disabled'} title="${state.canTeleport ? 'Teleport' : escapeHtml(state.tpReason)}">⇢</button>` +
+    `<button class="small" data-a="del" title="Delete">✕</button></div></div>`).join('');
+  $('wp-list').querySelectorAll('.wp').forEach(row => {
+    const w = state.waypoints[+row.dataset.k];
+    row.onclick = e => {
+      const a = e.target.closest('button')?.dataset.a;
+      if (a === 'edit') openWaypointDialog(w);
+      else if (a === 'tp') teleport(w.x, w.z, w.y);
+      else if (a === 'del') { if (confirm(`Delete waypoint "${w.name}"?`)) apiPost('/api/waypoints', { op: 'delete', id: w.id }).then(loadWaypoints, err => toast(err.message)); }
+      else { setView(w.x / state.scale, w.z / state.scale, Math.max(state.z, 1 / 2)); showCoords(w.x, w.z); }
+    };
+  });
+}
+let dialogWp = null, dialogPos = null, dialogColor = WP_COLORS[0];
+function openWaypointDialog(w, x, z) {
+  dialogWp = w; dialogPos = w ? { x: w.x, z: w.z } : { x, z };
+  $('wp-dialog-title').textContent = w ? 'Edit waypoint' : 'New waypoint';
+  const y = w ? w.y : groundYAt(x, z);
+  dialogPos.y = y;
+  $('wp-dialog-pos').textContent = `x ${dialogPos.x} · ${y != null ? 'y ' + y + ' · ' : ''}z ${dialogPos.z}`;
+  $('wp-name').value = w ? w.name : ''; $('wp-note').value = w ? w.note : '';
+  dialogColor = w ? w.color : WP_COLORS[state.waypoints.length % WP_COLORS.length];
+  $('wp-swatches').innerHTML = WP_COLORS.map(c => `<button style="background:${c}" data-c="${c}" class="${c === dialogColor ? 'sel' : ''}"></button>`).join('');
+  $('wp-swatches').querySelectorAll('button').forEach(b => b.onclick = () => {
+    dialogColor = b.dataset.c; $('wp-swatches').querySelectorAll('button').forEach(x => x.classList.toggle('sel', x === b));
+  });
+  $('wp-dialog-bg').style.display = 'flex';
+  setTimeout(() => $('wp-name').focus(), 0);
+}
+function closeDialog() { $('wp-dialog-bg').style.display = 'none'; }
+$('wp-cancel').onclick = closeDialog;
+$('wp-save').onclick = async () => {
+  const name = $('wp-name').value.trim();
+  if (!name) { $('wp-name').focus(); return; }
+  const body = { name, note: $('wp-note').value.trim(), color: dialogColor };
+  try {
+    if (dialogWp) await apiPost('/api/waypoints', { op: 'update', id: dialogWp.id, ...body });
+    else await apiPost('/api/waypoints', { op: 'add', x: dialogPos.x, z: dialogPos.z, y: dialogPos.y ?? null, ...body });
+    closeDialog(); loadWaypoints(); $('sec-wp').open = true;
+  } catch (e) { toast(e.message); }
+};
+$('wp-name').addEventListener('keydown', e => { if (e.key === 'Enter') $('wp-save').click(); });
+$('btn-wp-add').onclick = () => openWaypointDialog(null, Math.floor(state.cx * state.scale), Math.floor(state.cz * state.scale));
+$('btn-wp-addme').onclick = () => { const me = myPlayer(); if (me) openWaypointDialog(null, Math.floor(me.x), Math.floor(me.z)); };
 
-  coarseContainer.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    const factor = e.deltaY < 0 ? 0.85 : 1.15;
-    setCoarseWindow(Math.round(state.coarseWindow * factor));
-  }, { passive: false });
+async function teleport(x, z, y) {
+  if (!state.canTeleport) { toast(state.tpReason); return; }
+  try {
+    const d = await apiPost('/api/teleport', y != null ? { x, z, y } : { x, z });
+    toast(`Teleported ${state.me} to ${d.x} ${Math.round(d.y)} ${d.z}`);
+    setTimeout(pollPlayers, 300);
+  } catch (e) { toast('Teleport refused: ' + e.message, 4000); }
+}
+async function whoami() {
+  try {
+    const h = state.key ? { 'X-TD-Key': state.key } : {};
+    const d = await (await fetch('/api/whoami', { headers: h })).json();
+    state.me = d.player; state.canTeleport = !!d.can_teleport; state.tpReason = d.reason || '';
+  } catch (_) { state.canTeleport = false; state.tpReason = 'Explorer not reachable'; }
+  renderWaypoints(); if (state.search) renderSearchResults();
+}
 
-  document.getElementById('detail-up').addEventListener('click',    () => { if (state.detailCI !== null) { state.detailPanI -= DETAIL_PAN_STEP; loadDetail(); } });
-  document.getElementById('detail-down').addEventListener('click',  () => { if (state.detailCI !== null) { state.detailPanI += DETAIL_PAN_STEP; loadDetail(); } });
-  document.getElementById('detail-left').addEventListener('click',  () => { if (state.detailCI !== null) { state.detailPanJ -= DETAIL_PAN_STEP; loadDetail(); } });
-  document.getElementById('detail-right').addEventListener('click', () => { if (state.detailCI !== null) { state.detailPanJ += DETAIL_PAN_STEP; loadDetail(); } });
-
-  // ── Init ──
-  async function init() {
-    try {
-      const res = await fetch('/api/status');
-      const data = await res.json();
-      state.seed = data.seed;
-      state.channels = data.channels;
-      state.nativeResolution = data.native_resolution ?? state.nativeResolution;
-      // Scale is fixed to the mod's configured value (blocks per native pixel)
-      state.coordScale = data.scale || 1;
-      seedDisplay.textContent = data.seed;
-      buildChannelButtons(data.channels);
-      updateCoordScale();
-      updateCoarseZoomLabel();
-      statusBar.textContent = `Connected — seed ${data.seed} | scale ${data.scale}×`;
-      if (data.rivers === false) {
-        // this world was made without rivers
-        state.showRivers = false;
-        riversEnable.checked = false;
-        riversEnable.disabled = true;
-        document.getElementById('rivers-label').title = 'This world has no rivers (switched off when it was created)';
-      }
-      if (data.world_open) {
-        // the explorer shares the game's terrain pipeline: the seed is the open world's
-        [seedInput, btnSetSeed, btnNewSeed].forEach(el => {
-          el.disabled = true;
-          el.title = 'Close the world to browse other seeds';
-        });
-      }
-      loadCoarse();
-      try {
-        const biomes = await (await fetch('/api/biomes')).json();
-        biomes.forEach(b => { state.biomeInfo[b.id] = b; });
-      } catch (_) {}
-      pollPlayers();
-      setInterval(pollPlayers, 2000);
-    } catch (e) {
-      statusBar.textContent = 'Failed to connect to server';
-    }
+// ── Export: JourneyMap (zip of waypoint files) and Xaero's Minimap (text) ──
+const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+function makeZip(files) {   // [{name, text}] -> Blob (stored, no compression)
+  const enc = new TextEncoder(), parts = [], central = [];
+  let off = 0;
+  for (const f of files) {
+    const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
+    parts.push(lh, name, data);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint32(42, off, true);
+    central.push(ch, name);
+    off += 30 + name.length + data.length;
   }
+  const csize = central.reduce((s, p) => s + p.byteLength, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, off, true);
+  return new Blob([...parts, ...central, end], { type: 'application/zip' });
+}
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+function wpY(w) { return w.y ?? groundYAt(w.x, w.z) ?? state.seaLevel + 1; }
+function safeFile(s) { return s.replace(/[^A-Za-z0-9 _\-]/g, '_').slice(0, 40) || 'waypoint'; }
+$('btn-export-jm').onclick = () => {
+  const files = state.waypoints.map(w => {
+    const y = wpY(w), [r, g, b] = hexRgb(w.color), id = `${w.name}_${w.x},${y},${w.z}`;
+    return {
+      name: `waypoints/${safeFile(w.name)}_${w.x},${y},${w.z}.json`,
+      text: JSON.stringify({ id, name: w.name, icon: 'waypoint-normal.png', x: w.x, y, z: w.z, r, g, b, enable: true,
+        type: 'Normal', origin: 'journeymap', dimensions: ['minecraft:overworld'], persistent: true }, null, 2),
+    };
+  });
+  files.push({ name: 'README.txt', text: 'Terrain Diffusion explorer waypoints for JourneyMap.\r\n\r\nUnzip into the folder of this world in JourneyMap\'s data folder:\r\n' +
+    '  .minecraft/journeymap/data/sp/<world name>/   (single player)\r\n  .minecraft/journeymap/data/mp/<server name>/   (multiplayer)\r\n' +
+    'so that the files end up in its "waypoints" folder, then start the game. JourneyMap reads (migrates) waypoint files\r\nfound there the next time it loads that world.\r\n' +
+    'Notes are not part of this format.\r\n' });
+  download(makeZip(files), 'journeymap-waypoints.zip');
+};
+const XAERO = [[0, 0, 0], [0, 0, 170], [0, 170, 0], [0, 170, 170], [170, 0, 0], [170, 0, 170], [255, 170, 0], [170, 170, 170],
+  [85, 85, 85], [85, 85, 255], [85, 255, 85], [85, 255, 255], [255, 85, 85], [255, 85, 255], [255, 255, 85], [255, 255, 255]];
+$('btn-export-xaero').onclick = () => {
+  const lines = ['#', '#waypoint:name:initials:x:y:z:color:disabled:type:set:rotate_on_tp:tp_yaw:visibility_type:destination', '#'];
+  for (const w of state.waypoints) {
+    const c = hexRgb(w.color);
+    let best = 0, bd = Infinity;
+    XAERO.forEach((x, k) => { const d = (x[0] - c[0]) ** 2 + (x[1] - c[1]) ** 2 + (x[2] - c[2]) ** 2; if (d < bd) { bd = d; best = k; } });
+    const name = w.name.replace(/:/g, '§§');
+    const initials = (w.name.match(/\p{L}|\p{N}/gu) || ['W']).slice(0, 2).join('').toUpperCase().replace(/:/g, '');
+    lines.push(`waypoint:${name}:${initials}:${w.x}:${wpY(w)}:${w.z}:${best}:false:0:gui.xaero_default:false:0:0:false`);
+  }
+  const text = lines.join('\n') + '\n';
+  download(new Blob([text], { type: 'text/plain' }), 'mw$default_1.txt');
+  toast('Put mw$default_1.txt into XaeroWaypoints/<world>/dim%0/ (back up the old one first)', 6000);
+};
 
-  init();
+// =====================================================================================================================
+// Players, frontiers, polling
+// =====================================================================================================================
+async function pollPlayers() {
+  try {
+    const d = await (await fetch('/api/players')).json();
+    state.players = d.players || []; state.playerScale = d.scale || state.scale;
+    $('btn-wp-addme').disabled = !state.wpAvailable || !myPlayer();
+    draw();
+  } catch (_) {}
+}
+function findPlayer() {
+  const p = myPlayer();
+  if (!p) { toast('No player in the overworld'); return; }
+  const sc = state.playerScale || state.scale;
+  setView(p.x / sc, p.z / sc, Math.max(state.z, 1));
+  status(`${p.name} at x=${Math.round(p.x)} y=${Math.round(p.y)} z=${Math.round(p.z)}`);
+}
+async function pollFrontiers() {
+  if (state.frontierStatus === 'missing') return;
+  try {
+    const d = await (await fetch('/api/frontiers')).json();
+    state.frontierStatus = d.status; state.frontiers = d.frontiers || [];
+    legendDirty = true; draw();
+  } catch (_) {}
+}
+
+// =====================================================================================================================
+// Seed
+// =====================================================================================================================
+$('btn-set-seed').onclick = async () => {
+  const v = $('seed-input').value.trim();
+  if (!/^-?\d+$/.test(v)) return;
+  try { const d = await apiPost('/api/seed', { seed: v }); afterSeed(d.seed); } catch (e) { toast(e.message); }
+};
+$('btn-new-seed').onclick = async () => {
+  try { const d = await apiPost('/api/new_seed', {}); afterSeed(d.seed); } catch (e) { toast(e.message); }
+};
+async function afterSeed(seed) {
+  $('seed-input').value = '';
+  const d = await (await fetch('/api/status')).json();
+  applyStatus(d);
+  tiles.clear(); mosaic = null; mosaicDirty = true; state.search = null; renderSearchResults();
+  draw(); schedule();
+  status(`Seed set to ${seed}`);
+}
+
+// =====================================================================================================================
+// Init
+// =====================================================================================================================
+function applyStatus(d) {
+  state.seed = d.seed; state.worldKey = d.world_key || ''; state.scale = d.scale || 1;
+  state.res = d.native_resolution || 30; state.seaLevel = d.sea_level ?? 63; state.worldOpen = !!d.world_open;
+  state.rivers = d.rivers !== false; state.frontierStatus = d.frontiers || 'missing';
+  if (d.tile_pad != null) { PAD = d.tile_pad; S = T + 2 * PAD; }
+  if (d.max_level != null) MAX_LEVEL = d.max_level;
+  if (d.climate_tile) C = d.climate_tile;
+  $('seed-display').textContent = d.seed;
+  const mpb = state.res / state.scale;
+  $('coord-scale').textContent = `World scale ${state.scale}: 1 block = ${mpb % 1 === 0 ? mpb : mpb.toFixed(2)} m, 1 map pixel at full zoom = ${state.scale} blocks`;
+  $('world-info').textContent = d.world_open ? 'A world is open: the seed is the world\'s and cannot be changed here.' : 'No world open: browse any seed.';
+  ['seed-input', 'btn-set-seed', 'btn-new-seed'].forEach(id => $(id).disabled = !!d.world_open);
+}
+
+async function init() {
+  const m = location.hash.match(/k=([0-9a-f]{32})/);
+  if (m) { state.key = m[1]; try { sessionStorage.setItem('tdx-key', m[1]); } catch (_) {} }
+  else { try { state.key = sessionStorage.getItem('tdx-key'); } catch (_) {} }
+  loadLayers();
+  try {
+    const d = await (await fetch('/api/status')).json();
+    applyStatus(d);
+    status(`Connected — seed ${d.seed} · scale ${d.scale}×`);
+  } catch (e) { status('Failed to connect to the explorer'); return; }
+  try {
+    const list = await (await fetch('/api/biomes')).json();
+    state.biomeList = list;
+    list.forEach(b => { b.rgb = hexRgb(b.color); state.biomeInfo[b.id] = b; });
+    buildSearchOptions();
+  } catch (_) {}
+  buildLayerPanel();
+  buildFilters();
+  if (window.innerWidth < 760) $('panel').classList.add('collapsed');
+  try {
+    const v = JSON.parse(localStorage.getItem('tdx-view-' + state.worldKey) || 'null');
+    if (v) { state.cx = v[0]; state.cz = v[1]; state.z = clamp(v[2], ZMIN, ZMAX); }
+  } catch (_) {}
+  resize();
+  await pollPlayers();
+  if (!localStorage.getItem('tdx-view-' + state.worldKey) && myPlayer()) findPlayer();
+  whoami(); loadWaypoints(); pollFrontiers();
+  setInterval(pollPlayers, 2000);
+  setInterval(pollFrontiers, 10000);
+  setInterval(whoami, 15000);
+  setInterval(loadWaypoints, 20000);
+}
+init();
 </script>
 </body>
 </html>

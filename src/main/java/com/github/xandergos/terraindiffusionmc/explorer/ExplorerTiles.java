@@ -1,0 +1,351 @@
+package com.github.xandergos.terraindiffusionmc.explorer;
+
+import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.weather.Seasons;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherModel;
+import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.function.Supplier;
+
+/**
+ * Multi-resolution data tiles for the explorer's big map. The page draws every layer itself from these raw tiles, so
+ * one tile serves all layers, the mouse-over panel, contours and the biome search. Nothing here changes the world:
+ * every call only reads the pipeline, and the results are cached (least recently used, bounded by bytes).
+ *
+ * <p>Native tiles: level L (0..{@link #MAX_LEVEL}) has 2^L native pixels per tile pixel; tile (ti, tj) covers native
+ * rows ti*256*2^L .. (ti+1)*256*2^L (i = z) and the same columns (j = x).
+ *
+ * <p>Climate tiles: 64 x 64 coarse cells (one cell = 256 native pixels), the climate the terrain is made from.
+ */
+final class ExplorerTiles {
+
+    private ExplorerTiles() {}
+
+    /** Tile side in pixels, and the elevation border sent around it (so hill shading has no seams). */
+    static final int T = 256, PAD = 8, S = T + 2 * PAD;
+    /** Finest native level is 0; at most 2^MAX_LEVEL native pixels per tile pixel. */
+    static final int MAX_LEVEL = 2;
+    /** Coarse cells per side of a climate tile. */
+    static final int C = 64;
+    /** Climate tile channels (float32 each, C*C). */
+    static final String[] CLIMATE_CHANNELS = {"elev", "temp", "tstd", "precip", "pcv", "amp", "windU", "windV"};
+
+    private static final long CACHE_BYTES = 96L << 20;
+    private static final LinkedHashMap<String, byte[]> CACHE = new LinkedHashMap<>(64, 0.75f, true);
+    private static long cacheBytes;
+    private static final Map<String, CompletableFuture<byte[]>> PENDING = new ConcurrentHashMap<>();
+
+    private static volatile long windSeed = Long.MIN_VALUE;
+    private static volatile double[] windBase;
+
+    /** What the tiles depend on besides their position: a different world gives different tiles. */
+    static String worldKey() {
+        return Long.toUnsignedString(LocalTerrainProvider.getSeed()) + "-" + LocalTerrainProvider.getContinentSize().id
+                + "-" + WorldScaleManager.getCurrentScale() + "-" + (WorldRivers.enabled() ? 1 : 0) + "-"
+                + Integer.toHexString(AzonalBiomeToggles.disabledSet().hashCode());
+    }
+
+    static boolean validLevel(int level) {
+        return level >= 0 && level <= MAX_LEVEL;
+    }
+
+    /** Tile indices far outside any world are refused (the pipeline would still answer, but slowly and uselessly). */
+    static boolean validIndex(int level, int ti, int tj) {
+        long lim = (1L << 24) >> level;   // ~16.7 M native pixels either way: far beyond a 30 M-block border at scale 1
+        return Math.abs((long) ti) * T <= lim && Math.abs((long) tj) * T <= lim;
+    }
+
+    static boolean validClimateIndex(int ti, int tj) {
+        return Math.abs((long) ti) * C * 256 <= (1L << 24) && Math.abs((long) tj) * C * 256 <= (1L << 24);
+    }
+
+    // =========================================================================
+    // Cache
+    // =========================================================================
+
+    private static byte[] cached(String key, Supplier<byte[]> compute) throws Exception {
+        synchronized (CACHE) {
+            byte[] hit = CACHE.get(key);
+            if (hit != null) return hit;
+        }
+        CompletableFuture<byte[]> mine = new CompletableFuture<>();
+        CompletableFuture<byte[]> running = PENDING.putIfAbsent(key, mine);
+        if (running != null) {
+            try {
+                return running.get();
+            } catch (ExecutionException e) {
+                throw e.getCause() instanceof Exception ex ? ex : e;
+            }
+        }
+        try {
+            byte[] data = compute.get();
+            synchronized (CACHE) {
+                CACHE.put(key, data);
+                cacheBytes += data.length;
+                Iterator<Map.Entry<String, byte[]>> it = CACHE.entrySet().iterator();
+                while (cacheBytes > CACHE_BYTES && it.hasNext()) {
+                    Map.Entry<String, byte[]> e = it.next();
+                    if (e.getKey().equals(key)) continue;
+                    cacheBytes -= e.getValue().length;
+                    it.remove();
+                }
+            }
+            mine.complete(data);
+            return data;
+        } catch (RuntimeException e) {
+            mine.completeExceptionally(e);
+            throw e.getCause() instanceof Exception ex ? ex : e;
+        } catch (Error e) {
+            mine.completeExceptionally(e);
+            throw e;
+        } finally {
+            PENDING.remove(key);
+        }
+    }
+
+    static void clear() {
+        synchronized (CACHE) {
+            CACHE.clear();
+            cacheBytes = 0;
+        }
+    }
+
+    private static RuntimeException wrap(Exception e) {
+        return e instanceof RuntimeException r ? r : new RuntimeException(e);
+    }
+
+    // =========================================================================
+    // Native tiles
+    // =========================================================================
+
+    /**
+     * Base tile, little-endian: float32 elevation (m, carved by rivers) S*S with a PAD-pixel border; int16 block Y T*T;
+     * uint8 water T*T (0 dry, 1 river, 2 lake); int16 mean annual temperature (0.01 degC) T*T; int16 seasonal
+     * half-range (0.01 K, warmest and coldest month = mean +- this) T*T; uint16 annual precipitation (mm) T*T.
+     */
+    static byte[] baseTile(int level, int ti, int tj) throws Exception {
+        String key = "b:" + worldKey() + ":" + level + ":" + ti + ":" + tj;
+        return cached(key, () -> {
+            try {
+                return computeBase(level, ti, tj);
+            } catch (Exception e) {
+                throw wrap(e);
+            }
+        });
+    }
+
+    /** Biome tile: uint8 biome id per tile pixel (T*T), as the world classifies the native pixel at its centre. */
+    static byte[] biomeTile(int level, int ti, int tj) throws Exception {
+        String key = "m:" + worldKey() + ":" + level + ":" + ti + ":" + tj;
+        return cached(key, () -> {
+            try {
+                return computeBiomes(level, ti, tj);
+            } catch (Exception e) {
+                throw wrap(e);
+            }
+        });
+    }
+
+    private static byte[] computeBase(int level, int ti, int tj) throws Exception {
+        int s = 1 << level, n = T * s;
+        int i0 = ti * n, j0 = tj * n;
+        int pad = PAD * s;
+        int wi1 = i0 - pad, wj1 = j0 - pad, side = n + 2 * pad;
+        LocalTerrainProvider.NativeWater water = LocalTerrainProvider.getPipelineWater(wi1, wj1, wi1 + side, wj1 + side);
+        float[] elevN = water.elev();
+        byte[] kindN = water.kind();
+
+        // elevation of the padded tile: the mean of each s x s block
+        float[] elev = new float[S * S];
+        for (int r = 0; r < S; r++) {
+            for (int c = 0; c < S; c++) {
+                double sum = 0;
+                for (int a = 0; a < s; a++) {
+                    int row = (r * s + a) * side + c * s;
+                    for (int b = 0; b < s; b++) sum += elevN[row + b];
+                }
+                elev[r * S + c] = (float) (sum / (s * s));
+            }
+        }
+        // water: a river anywhere in the block shows (rivers stay visible zoomed out); a lake where half of it is lake
+        byte[] kind = new byte[T * T];
+        if (kindN != null) {
+            for (int r = 0; r < T; r++) {
+                for (int c = 0; c < T; c++) {
+                    int river = 0, lake = 0;
+                    for (int a = 0; a < s; a++) {
+                        int row = (pad + r * s + a) * side + pad + c * s;
+                        for (int b = 0; b < s; b++) {
+                            byte k = kindN[row + b];
+                            if (k == LocalTerrainProvider.NativeWater.RIVER) river++;
+                            else if (k == LocalTerrainProvider.NativeWater.LAKE) lake++;
+                        }
+                    }
+                    kind[r * T + c] = lake * 2 >= s * s ? LocalTerrainProvider.NativeWater.LAKE
+                            : river > 0 ? LocalTerrainProvider.NativeWater.RIVER : lake > 0 ? LocalTerrainProvider.NativeWater.LAKE : 0;
+                }
+            }
+        }
+
+        // climate at the centre of each block: the coarse model's climate with the elevation term of this ground
+        float[] base = LocalTerrainProvider.getPipelineClimateBase(i0, j0, i0 + n, j0 + n);
+        int nn = n * n, half = s / 2;
+        float seasonScale = Seasons.scale();
+        ByteBuffer buf = ByteBuffer.allocate(S * S * 4 + T * T * (2 + 1 + 2 + 2 + 2)).order(ByteOrder.LITTLE_ENDIAN);
+        for (float e : elev) buf.putFloat(e);
+        for (int r = 0; r < T; r++) {
+            for (int c = 0; c < T; c++) {
+                float e = elev[(r + PAD) * S + c + PAD];
+                buf.putShort((short) HeightConverter.convertToMinecraftHeight((short) Math.max(-32768, Math.min(32767, Math.round(e)))));
+            }
+        }
+        buf.put(kind);
+        short[] temp = new short[T * T], amp = new short[T * T];
+        char[] precip = new char[T * T];
+        for (int r = 0; r < T; r++) {
+            for (int c = 0; c < T; c++) {
+                int p = (r * s + half) * n + c * s + half;
+                float e = elev[(r + PAD) * S + c + PAD];
+                float t = base[p] + base[4 * nn + p] * Math.max(0f, e);
+                float tStd = base[nn + p], pr = Math.max(0f, base[2 * nn + p]);
+                float a = Math.min(30f, Seasons.climateAmplitude(tStd, t, pr, e) * seasonScale);
+                temp[r * T + c] = (short) Math.max(-32768, Math.min(32767, Math.round(t * 100f)));
+                amp[r * T + c] = (short) Math.max(0, Math.min(32767, Math.round(a * 100f)));
+                precip[r * T + c] = (char) Math.max(0, Math.min(65535, Math.round(pr)));
+            }
+        }
+        for (short v : temp) buf.putShort(v);
+        for (short v : amp) buf.putShort(v);
+        for (char v : precip) buf.putChar(v);
+        return buf.array();
+    }
+
+    private static byte[] computeBiomes(int level, int ti, int tj) throws Exception {
+        int s = 1 << level, n = T * s;
+        int i0 = ti * n, j0 = tj * n;
+        LocalTerrainProvider.NativeBiomes nb = LocalTerrainProvider.getPipelineBiomes(i0, j0, i0 + n, j0 + n);
+        short[] ids = nb.biomes();
+        byte[] out = new byte[T * T];
+        int half = s / 2;
+        for (int r = 0; r < T; r++)
+            for (int c = 0; c < T; c++)
+                out[r * T + c] = (byte) ids[(r * s + half) * n + c * s + half];
+        return out;
+    }
+
+    // =========================================================================
+    // Climate tiles (coarse cells)
+    // =========================================================================
+
+    /** Climate tile: {@link #CLIMATE_CHANNELS} as float32 little-endian, each C*C, row-major (rows = z). */
+    static byte[] climateTile(int ti, int tj) throws Exception {
+        String key = "c:" + worldKey() + ":" + ti + ":" + tj;
+        return cached(key, () -> {
+            try {
+                return computeClimate(ti, tj);
+            } catch (Exception e) {
+                throw wrap(e);
+            }
+        });
+    }
+
+    private static byte[] computeClimate(int ti, int tj) throws Exception {
+        int ci0 = ti * C - 2, cj0 = tj * C - 2, P = C + 4;
+        FloatTensor slice = LocalTerrainProvider.getPipelineCoarse(ci0, cj0, ci0 + P, cj0 + P);
+        int hw = P * P;
+        float[][] ch = new float[6][hw];
+        for (int i = 0; i < hw; i++) {
+            float w = slice.data[6 * hw + i];
+            for (int k = 0; k < 6; k++) {
+                float raw = w > 1e-8f ? slice.data[k * hw + i] / w : 0f;
+                ch[k][i] = k <= 1 ? (float) (Math.signum(raw) * raw * raw) : raw;
+            }
+        }
+        float[] elev = ch[0], temp = ch[2], tStd = ch[3], precip = ch[4], pcv = ch[5];
+        float seasonScale = Seasons.scale();
+        double[] wind = prevailingWind();
+        double cellM = 256.0 * WorldPipelineModelConfig.nativeResolution();
+
+        ByteBuffer buf = ByteBuffer.allocate(CLIMATE_CHANNELS.length * C * C * 4).order(ByteOrder.LITTLE_ENDIAN);
+        float[][] out = new float[CLIMATE_CHANNELS.length][C * C];
+        for (int r = 0; r < C; r++) {
+            for (int c = 0; c < C; c++) {
+                int p = (r + 2) * P + c + 2, o = r * C + c;
+                float e = elev[p];
+                out[0][o] = e;
+                out[1][o] = temp[p];
+                out[2][o] = tStd[p];
+                out[3][o] = Math.max(0f, precip[p]);
+                out[4][o] = pcv[p];
+                out[5][o] = Math.min(30f, Seasons.climateAmplitude(tStd[p], temp[p], Math.max(0f, precip[p]), e) * seasonScale);
+                float[] uv = terrainWind(wind, elev, P, r + 2, c + 2, cellM);
+                out[6][o] = uv[0];
+                out[7][o] = uv[1];
+            }
+        }
+        for (float[] a : out) for (float v : a) buf.putFloat(v);
+        return buf.array();
+    }
+
+    /**
+     * The weather model's climatological surface wind ({@link WeatherModel#prevailingWind}) for this seed. The regional
+     * weather has no geography of its own wind, so it blows the same way everywhere before the ground bends it.
+     */
+    static double[] prevailingWind() {
+        long seed = LocalTerrainProvider.getSeed();
+        double[] w = windBase;
+        if (w != null && windSeed == seed) return w;
+        w = new WeatherModel(seed).prevailingWind(20_000);
+        windBase = w;
+        windSeed = seed;
+        return w;
+    }
+
+    /**
+     * The prevailing wind over one coarse cell, bent by the ground: air turns along the slopes rather than up them
+     * (most where the ground climbs steeply into the wind), slows over high rough land in the lee of ridges and blows
+     * faster over the open sea and on exposed heights. An approximation for the map, after the same ideas as the
+     * game's local wind; not the simulated weather of any day.
+     */
+    private static float[] terrainWind(double[] base, float[] elev, int P, int r, int c, double cellM) {
+        double u = base[0], v = base[1];
+        float e = elev[r * P + c];
+        float ex = Math.max(0f, elev[r * P + c + 1]) - Math.max(0f, elev[r * P + c - 1]);
+        float ez = Math.max(0f, elev[(r + 1) * P + c]) - Math.max(0f, elev[(r - 1) * P + c]);
+        double gx = ex / (2 * cellM), gz = ez / (2 * cellM);
+        double g = Math.hypot(gx, gz);
+        if (g > 1e-6) {
+            double nx = gx / g, nz = gz / g;
+            double up = u * nx + v * nz;   // > 0: blowing uphill
+            if (up > 0) {
+                double k = 0.8 * Math.min(1.0, g / 0.03);
+                u -= k * up * nx;
+                v -= k * up * nz;
+            }
+        }
+        // exposure: height above the surrounding ground (5 x 5 cells) speeds the wind; hollows shelter it
+        double sum = 0;
+        int cnt = 0;
+        for (int a = -2; a <= 2; a++)
+            for (int b = -2; b <= 2; b++) {
+                sum += Math.max(0f, elev[(r + a) * P + c + b]);
+                cnt++;
+            }
+        double rel = Math.max(0f, e) - sum / cnt;
+        double f = e < 0 ? 1.3 : 1.0 + Math.max(-0.35, Math.min(0.5, rel / 1200.0));
+        return new float[]{(float) (u * f), (float) (v * f)};
+    }
+}

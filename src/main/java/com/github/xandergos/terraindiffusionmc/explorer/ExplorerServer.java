@@ -32,8 +32,20 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.security.SecureRandom;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
+import com.sun.net.httpserver.HttpHandler;
+import net.minecraft.commands.Commands;
+import net.minecraft.server.level.ServerLevel;
 
 /**
  * Embedded terrain explorer HTTP server. Java port of
@@ -89,20 +101,28 @@ public final class ExplorerServer {
         int port = TerrainDiffusionConfig.explorerPort();
         InetSocketAddress addr = new InetSocketAddress("127.0.0.1", port);
         HttpServer server = HttpServer.create(addr, 0);
-        server.createContext("/", ExplorerServer::handleRoot);
-        server.createContext("/api/status", ExplorerServer::handleStatus);
-        server.createContext("/api/seed", ExplorerServer::handleSeed);
-        server.createContext("/api/new_seed", ExplorerServer::handleNewSeed);
-        server.createContext("/api/coarse.png", ExplorerServer::handleCoarsePng);
-        server.createContext("/api/coarse_data.json", ExplorerServer::handleCoarseData);
-        server.createContext("/api/coarse_stats", ExplorerServer::handleCoarseStats);
-        server.createContext("/api/detail.png", ExplorerServer::handleDetailPng);
-        server.createContext("/api/detail_raw", ExplorerServer::handleDetailRaw);
-        server.createContext("/api/detail_biomes", ExplorerServer::handleDetailBiomes);
-        server.createContext("/api/biomes", ExplorerServer::handleBiomeList);
-        server.createContext("/api/players", ExplorerServer::handlePlayers);
-        // Single-thread executor matches Python's threaded=False
-        server.setExecutor(Executors.newSingleThreadExecutor(r -> {
+        server.createContext("/", guard(ExplorerServer::handleRoot));
+        server.createContext("/api/status", guard(ExplorerServer::handleStatus));
+        server.createContext("/api/seed", guard(ExplorerServer::handleSeed));
+        server.createContext("/api/new_seed", guard(ExplorerServer::handleNewSeed));
+        server.createContext("/api/coarse.png", guard(ExplorerServer::handleCoarsePng));
+        server.createContext("/api/coarse_data.json", guard(ExplorerServer::handleCoarseData));
+        server.createContext("/api/coarse_stats", guard(ExplorerServer::handleCoarseStats));
+        server.createContext("/api/detail.png", guard(ExplorerServer::handleDetailPng));
+        server.createContext("/api/detail_raw", guard(ExplorerServer::handleDetailRaw));
+        server.createContext("/api/detail_biomes", guard(ExplorerServer::handleDetailBiomes));
+        server.createContext("/api/biomes", guard(ExplorerServer::handleBiomeList));
+        server.createContext("/api/players", guard(ExplorerServer::handlePlayers));
+        server.createContext("/api/tile_base", guard(ExplorerServer::handleTileBase));
+        server.createContext("/api/tile_biome", guard(ExplorerServer::handleTileBiome));
+        server.createContext("/api/climate_tile", guard(ExplorerServer::handleClimateTile));
+        server.createContext("/api/waypoints", guard(ExplorerServer::handleWaypoints));
+        server.createContext("/api/teleport", guard(ExplorerServer::handleTeleport));
+        server.createContext("/api/whoami", guard(ExplorerServer::handleWhoAmI));
+        server.createContext("/api/frontiers", guard(ExplorerServer::handleFrontiers));
+        // a few threads, so the map's tiles, the players and the mouse-over keep answering while a tile computes;
+        // the pipeline itself still runs one job at a time on its inference thread
+        server.setExecutor(Executors.newFixedThreadPool(4, r -> {
             Thread t = new Thread(r, "terrain-explorer-http");
             t.setDaemon(true);
             return t;
@@ -119,6 +139,9 @@ public final class ExplorerServer {
             SERVER.stop(0);
             SERVER = null;
             SERVER_PORT = -1;
+            KEYS.clear();
+            ExplorerTiles.clear();
+            ExplorerWaypoints.forget();
             LOG.info("Terrain explorer stopped.");
         }
     }
@@ -165,6 +188,14 @@ public final class ExplorerServer {
             resp.put("world_open", GAME_SERVER != null);
             resp.put("rivers", WorldRivers.enabled());
             resp.put("continents", LocalTerrainProvider.getContinentSize().id);
+            resp.put("world_key", ExplorerTiles.worldKey());
+            resp.put("tile", ExplorerTiles.T);
+            resp.put("tile_pad", ExplorerTiles.PAD);
+            resp.put("max_level", ExplorerTiles.MAX_LEVEL);
+            resp.put("climate_tile", ExplorerTiles.C);
+            resp.put("climate_channels", Arrays.asList(ExplorerTiles.CLIMATE_CHANNELS));
+            resp.put("sea_level", HeightConverter.seaLevel());
+            resp.put("frontiers", MapFrontiersBridge.status());
             sendJson(ex, 200, resp);
         } catch (Exception e) {
             sendError(ex, 500, e.getMessage());
@@ -504,6 +535,9 @@ public final class ExplorerServer {
             e.put("name", b.displayName);
             e.put("group", b.group.name());
             e.put("color", String.format("#%06x", b.mapColor));
+            e.put("ocean", b.ocean);
+            e.put("enabled", AzonalBiomeToggles.enabled(b));
+            e.put("search_groups", searchGroups(b));
             list.add(e);
         }
         sendJson(ex, 200, list);
@@ -644,6 +678,348 @@ public final class ExplorerServer {
         resp.put("scale", WorldScaleManager.getCurrentScale());
         resp.put("players", players);
         sendJson(ex, 200, resp);
+    }
+
+    // =========================================================================
+    // Access: host check, session keys
+    // =========================================================================
+
+    /** Who opened the explorer with /td-explore: the key in the link names them. */
+    private record Owner(UUID player, String name, long issued) {}
+
+    private static final Map<String, Owner> KEYS = new ConcurrentHashMap<>();
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final int MAX_KEYS = 64;
+
+    /**
+     * A fresh key for a link to the explorer, bound to the player who asked for it (null for the console). The page
+     * keeps it in the address after '#', which browsers never send to a server; it must come back in the X-TD-Key
+     * header of a teleport, which then moves that player and no other.
+     */
+    public static String issueKey(UUID player, String name) {
+        byte[] b = new byte[16];
+        RANDOM.nextBytes(b);
+        StringBuilder sb = new StringBuilder();
+        for (byte x : b) sb.append(String.format("%02x", x));
+        if (KEYS.size() >= MAX_KEYS) {
+            KEYS.entrySet().stream().min((a, c) -> Long.compare(a.getValue().issued(), c.getValue().issued()))
+                    .ifPresent(e -> KEYS.remove(e.getKey()));
+        }
+        KEYS.put(sb.toString(), new Owner(player, name, System.nanoTime()));
+        return sb.toString();
+    }
+
+    private static Owner ownerOf(HttpExchange ex) {
+        String k = ex.getRequestHeaders().getFirst("X-TD-Key");
+        if (k == null || !k.matches("[0-9a-f]{32}")) return null;
+        return KEYS.get(k);
+    }
+
+    /**
+     * Every request: the Host header must name this machine (so a web page elsewhere cannot reach the explorer
+     * through a DNS name pointing at 127.0.0.1), and anything that changes state must be a POST carrying the
+     * X-TD-Explorer header, which a page on another site cannot send without the browser asking first (CORS).
+     */
+    private static HttpHandler guard(HttpHandler h) {
+        return ex -> {
+            try {
+                String host = ex.getRequestHeaders().getFirst("Host");
+                if (host == null || !host.matches("(localhost|127\\.0\\.0\\.1|\\[::1\\])(:\\d{1,5})?")) {
+                    sendError(ex, 403, "Forbidden host");
+                    return;
+                }
+                ex.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
+                ex.getResponseHeaders().set("Referrer-Policy", "no-referrer");
+                if (ex.getRequestMethod().equalsIgnoreCase("POST")
+                        && !"1".equals(ex.getRequestHeaders().getFirst("X-TD-Explorer"))) {
+                    sendError(ex, 403, "Missing X-TD-Explorer header");
+                    return;
+                }
+                h.handle(ex);
+            } catch (IOException e) {
+                throw e;
+            } catch (RuntimeException e) {
+                LOG.warn("Terrain explorer request failed", e);
+                try { sendError(ex, 500, "internal error"); } catch (Exception ignored) { }
+            } finally {
+                ex.close();
+            }
+        };
+    }
+
+    // =========================================================================
+    // Big map tiles
+    // =========================================================================
+
+    /** GET /api/tile_base?L&ti&tj — see {@link ExplorerTiles#baseTile}. */
+    private static void handleTileBase(HttpExchange ex) throws IOException {
+        handleTile(ex, false);
+    }
+
+    /** GET /api/tile_biome?L&ti&tj — see {@link ExplorerTiles#biomeTile}. */
+    private static void handleTileBiome(HttpExchange ex) throws IOException {
+        handleTile(ex, true);
+    }
+
+    private static void handleTile(HttpExchange ex, boolean biomes) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
+        Map<String, String> q = parseQuery(ex.getRequestURI());
+        Integer level = getStrictInt(q, "L"), ti = getStrictInt(q, "ti"), tj = getStrictInt(q, "tj");
+        if (level == null || ti == null || tj == null || !ExplorerTiles.validLevel(level)
+                || !ExplorerTiles.validIndex(level, ti, tj)) {
+            sendError(ex, 400, "bad tile");
+            return;
+        }
+        try {
+            byte[] data = biomes ? ExplorerTiles.biomeTile(level, ti, tj) : ExplorerTiles.baseTile(level, ti, tj);
+            sendBinary(ex, data, q);
+        } catch (Exception e) {
+            LOG.error("explorer tile error", e);
+            sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
+    }
+
+    /** GET /api/climate_tile?ti&tj — see {@link ExplorerTiles#climateTile}. */
+    private static void handleClimateTile(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
+        Map<String, String> q = parseQuery(ex.getRequestURI());
+        Integer ti = getStrictInt(q, "ti"), tj = getStrictInt(q, "tj");
+        if (ti == null || tj == null || !ExplorerTiles.validClimateIndex(ti, tj)) {
+            sendError(ex, 400, "bad tile");
+            return;
+        }
+        try {
+            sendBinary(ex, ExplorerTiles.climateTile(ti, tj), q);
+        } catch (Exception e) {
+            LOG.error("explorer climate tile error", e);
+            sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
+    }
+
+    /** Binary answer; cached by the browser when the URL names the world it was made for. */
+    private static void sendBinary(HttpExchange ex, byte[] data, Map<String, String> q) throws IOException {
+        ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
+        boolean keyed = ExplorerTiles.worldKey().equals(q.get("w"));
+        ex.getResponseHeaders().set("Cache-Control", keyed ? "private, max-age=86400" : "no-store");
+        ex.sendResponseHeaders(200, data.length);
+        try (OutputStream os = ex.getResponseBody()) { os.write(data); }
+    }
+
+    // =========================================================================
+    // Waypoints and teleport
+    // =========================================================================
+
+    /**
+     * GET /api/waypoints → {available, waypoints:[...]}. POST /api/waypoints {op: add|update|delete, ...}. Kept per
+     * world in the world's save folder; with no world open there is nowhere to keep them.
+     */
+    private static void handleWaypoints(HttpExchange ex) throws IOException {
+        MinecraftServer server = GAME_SERVER;
+        if (ex.getRequestMethod().equalsIgnoreCase("GET")) {
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("available", server != null);
+            List<Object> list = new ArrayList<>();
+            if (server != null) for (ExplorerWaypoints.Waypoint w : ExplorerWaypoints.list(server)) list.add(GSON.fromJson(ExplorerWaypoints.toJson(w), Map.class));
+            resp.put("waypoints", list);
+            sendJson(ex, 200, resp);
+            return;
+        }
+        if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
+        if (server == null) { sendError(ex, 409, "Waypoints are kept with a world: open a world first."); return; }
+        try {
+            JsonObject in = readJsonObject(ex, 4096);
+            String op = in.has("op") && in.get("op").isJsonPrimitive() ? in.get("op").getAsString() : "";
+            Object result;
+            switch (op) {
+                case "add" -> result = GSON.fromJson(ExplorerWaypoints.toJson(ExplorerWaypoints.add(server, in)), Map.class);
+                case "update" -> result = GSON.fromJson(ExplorerWaypoints.toJson(ExplorerWaypoints.update(server, in)), Map.class);
+                case "delete" -> result = Map.of("deleted", ExplorerWaypoints.delete(server,
+                        in.has("id") && in.get("id").isJsonPrimitive() ? in.get("id").getAsString() : null));
+                default -> { sendError(ex, 400, "op must be add, update or delete"); return; }
+            }
+            sendJson(ex, 200, result);
+        } catch (IllegalArgumentException e) {
+            sendError(ex, 400, e.getMessage());
+        } catch (IOException e) {
+            LOG.warn("Explorer waypoints could not be saved", e);
+            sendError(ex, 500, "could not save the waypoints");
+        }
+    }
+
+    /** The player a key names, if online; plus whether they may teleport (the same permission /tp needs). */
+    private record Requester(ServerPlayer player, String reason) {}
+
+    private static Requester requester(HttpExchange ex, MinecraftServer server) throws Exception {
+        Owner owner = ownerOf(ex);
+        if (server == null) return new Requester(null, "No world is open.");
+        if (owner == null) return new Requester(null, "Open the explorer from the link /td-explore gives you in game to teleport.");
+        if (owner.player() == null) return new Requester(null, "This link was opened from the server console: there is no player to teleport.");
+        return server.submit(() -> {
+            ServerPlayer p = server.getPlayerList().getPlayer(owner.player());
+            if (p == null) return new Requester(null, owner.name() + " is not online.");
+            if (!Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(p.createCommandSourceStack()))
+                return new Requester(null, owner.name() + " may not teleport (needs operator rights or cheats, as /tp does).");
+            return new Requester(p, null);
+        }).get(2, TimeUnit.SECONDS);
+    }
+
+    /** GET /api/whoami (X-TD-Key) → {player, can_teleport, reason}. */
+    private static void handleWhoAmI(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
+        Map<String, Object> resp = new LinkedHashMap<>();
+        Owner owner = ownerOf(ex);
+        resp.put("player", owner != null ? owner.name() : null);
+        try {
+            Requester r = requester(ex, GAME_SERVER);
+            resp.put("can_teleport", r.player() != null);
+            resp.put("reason", r.reason());
+        } catch (Exception e) {
+            resp.put("can_teleport", false);
+            resp.put("reason", "The server is busy; try again.");
+        }
+        sendJson(ex, 200, resp);
+    }
+
+    /**
+     * POST /api/teleport (X-TD-Key) {x, z, y?}: moves the player who opened this explorer link, and nobody else, to
+     * block (x, z) of the overworld, on the server thread, if that player may use /tp. Without y they land on the
+     * ground (or the water surface) the terrain has there.
+     */
+    private static void handleTeleport(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
+        MinecraftServer server = GAME_SERVER;
+        try {
+            JsonObject in = readJsonObject(ex, 512);
+            double x = ExplorerWaypoints.num(in, "x"), z = ExplorerWaypoints.num(in, "z");
+            if (Math.abs(x) > 29_999_000 || Math.abs(z) > 29_999_000) { sendError(ex, 400, "outside the world"); return; }
+            Double yIn = null;
+            if (in.has("y") && !in.get("y").isJsonNull()) {
+                double y = ExplorerWaypoints.num(in, "y");
+                if (y < -2048 || y > 4096) { sendError(ex, 400, "y out of range"); return; }
+                yIn = y;
+            }
+            Requester r = requester(ex, server);
+            if (r.player() == null) { sendError(ex, 403, r.reason()); return; }
+            int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+            double y = yIn != null ? yIn : groundY(bx, bz) + 1.0;
+            UUID who = r.player().getUUID();
+            String result = server.submit(() -> {
+                ServerPlayer p = server.getPlayerList().getPlayer(who);
+                if (p == null) return "gone";
+                // checked again on the server thread, at the moment of the teleport
+                if (!Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(p.createCommandSourceStack())) return "denied";
+                ServerLevel overworld = server.overworld();
+                p.teleportTo(overworld, bx + 0.5, y, bz + 0.5, Set.of(), p.getYRot(), p.getXRot(), true);
+                return "ok";
+            }).get(10, TimeUnit.SECONDS);
+            if (!"ok".equals(result)) { sendError(ex, 403, result.equals("gone") ? "The player left." : "Not allowed to teleport."); return; }
+            LOG.info("Terrain explorer: teleported {} to {} {} {}", r.player().getName().getString(), bx, Math.round(y), bz);
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("x", bx); resp.put("y", y); resp.put("z", bz);
+            sendJson(ex, 200, resp);
+        } catch (IllegalArgumentException e) {
+            sendError(ex, 400, e.getMessage());
+        } catch (Exception e) {
+            LOG.warn("Explorer teleport failed", e);
+            sendError(ex, 500, "teleport failed");
+        }
+    }
+
+    /** Block Y of the ground (or of the water over it) at block (x, z), from the same terrain tiles the world uses. */
+    private static int groundY(int x, int z) {
+        int size = TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(size);
+        int x0 = (x >> shift) << shift, z0 = (z >> shift) << shift;
+        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(z0, x0, z0 + size, x0 + size);
+        int lx = x - x0, lz = z - z0;
+        int ground = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
+        int top = Math.max(ground, HeightConverter.seaLevel());
+        if (d.water != null && d.water[lz][lx] != LocalTerrainProvider.HeightmapData.NO_WATER)
+            top = Math.max(top, HeightConverter.convertToMinecraftHeight(d.water[lz][lx]));
+        return top;
+    }
+
+    // =========================================================================
+    // MapFrontiers
+    // =========================================================================
+
+    /** GET /api/frontiers → {status, frontiers:[...]} (see {@link MapFrontiersBridge#overworldFrontiers}). */
+    private static void handleFrontiers(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("status", MapFrontiersBridge.status());
+        resp.put("frontiers", MapFrontiersBridge.overworldFrontiers());
+        sendJson(ex, 200, resp);
+    }
+
+    // =========================================================================
+    // Biome search groups
+    // =========================================================================
+
+    /** Groups the biome search offers besides names: forest, grassland, desert, tundra, wetland, alpine, coast... */
+    static List<String> searchGroups(TDBiome b) {
+        String k = b.path;
+        List<String> g = new ArrayList<>();
+        java.util.function.Predicate<String> has = re -> java.util.regex.Pattern.compile(re).matcher(k).find();
+        if (b.ocean) g.add("ocean");
+        switch (b.group) {
+            case FOREST, TEMPERATE_RAINFOREST -> g.add("forest");
+            case STEPPE, PLAINS, SAVANNA -> g.add("grassland");
+            case DESERT -> g.add(k.startsWith("polar") || k.equals("polygon_ground") ? "tundra" : "desert");
+            case TUNDRA -> g.add("tundra");
+            case WETLAND -> g.add("wetland");
+            case POLAR -> g.add("ice");
+            case MEDITERRANEAN -> g.add("shrubland");
+            case AZONAL -> g.add("rock and volcanic");
+            default -> { }
+        }
+        if (!b.ocean) {
+            if (has.test("forest|woodland|grove|taiga|rainforest|carr|_bor$|flatwoods|parkland|mallee|muskeg|kipuka|thicket|treeline|krummholz|hemlock|redwood|kauri|beech|dipterocarp|saxaul|palm_swamp|mangrove|eucalypt|bamboo|kerangas|larch"))
+                addOnce(g, "forest");
+            if (has.test("prairie|grassland|steppe|meadow|savanna|pasture|dehesa|veld|pampas|potholes|palmares|bowal|espinal|oak_barrens"))
+                addOnce(g, "grassland");
+            if (has.test("desert|hamada|takyr|salt_flats|playa|bajada|gibber|karoo|oasis|gypsum|coppice_dunes|chenopod"))
+                addOnce(g, "desert");
+            if (has.test("tundra|fellfield|polygon|palsa|lichen"))
+                addOnce(g, "tundra");
+            if (has.test("marsh|swamp|bog|fen|mire|carr|reed|mudflat|muskeg|flooded|bofedal|potholes|wet_|riparian|bottomland|mangrove|nipa"))
+                addOnce(g, "wetland");
+            if (has.test("alpine|subalpine|montane|glacier|scree|krummholz|nunatak|puna|treeline|avalanche|fellfield|kobresia|mountain|cloud_forest|bristlecone|dwarf_mountain_pine"))
+                addOnce(g, "alpine");
+            if (has.test("beach|cliff|coastal|maritime|salt_marsh|mudflat|mangrove|nipa|lomas|sea_"))
+                addOnce(g, "coast");
+            if (has.test("ice|glacier|nunatak|dry_valley"))
+                addOnce(g, "ice");
+            if (has.test("scrub|heath|chaparral|fynbos|mallee|maquis|renosterveld|kwongan|thicket|shrubland"))
+                addOnce(g, "shrubland");
+        } else {
+            if (has.test("reef|lagoon|seagrass|kelp")) addOnce(g, "coast");
+            if (has.test("ice|iceberg|polynya|polar")) addOnce(g, "ice");
+        }
+        return g;
+    }
+
+    private static void addOnce(List<String> g, String s) {
+        if (!g.contains(s)) g.add(s);
+    }
+
+    private static JsonObject readJsonObject(HttpExchange ex, int maxBytes) throws IOException {
+        String body = readBody(ex, maxBytes + 1);
+        if (body.length() > maxBytes) throw new IllegalArgumentException("request too large");
+        JsonElement e;
+        try {
+            e = JsonParser.parseString(body);
+        } catch (RuntimeException bad) {
+            throw new IllegalArgumentException("bad JSON");
+        }
+        if (!e.isJsonObject()) throw new IllegalArgumentException("expected a JSON object");
+        return e.getAsJsonObject();
+    }
+
+    private static Integer getStrictInt(Map<String, String> q, String key) {
+        String v = q.get(key);
+        if (v == null || !v.matches("-?\\d{1,9}")) return null;
+        return Integer.parseInt(v);
     }
 
     // =========================================================================

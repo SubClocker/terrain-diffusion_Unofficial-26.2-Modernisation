@@ -465,17 +465,27 @@ redder in stronger wind. A panel in the bottom right shows the legend and the we
 fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
 
 ### Terrain explorer (`/td-explore`)
-`/td-explore` prints a link (e.g. `http://localhost:19801`) to an interactive map in your browser. Click the overview to
-open a detail view; click the detail view to get coordinates in the bottom left; filter for climates. Use it to scout
-continents, mountains and islands before travelling there.
+`/td-explore` prints a link (e.g. `http://localhost:19801/#k=…`) to an interactive map in your browser. Use it to scout
+continents, mountains, islands, climates and biomes before travelling there.
 
-*(fork)* additions:
-- a **Biomes** view (with hillshading, a legend sorted by area and the biome name under the mouse), beside Relief,
-  Elevation and Temperature;
-- **rivers and lakes** drawn as the game carves them, with a Rivers checkbox;
-- **live player markers** with heading arrows, refreshed every 2 seconds, and a **Find me** button;
-- the world's biome switches are respected; the seed can no longer be changed while a world is open (the Set-seed
-  button was also fixed).
+*(fork)* The explorer is one big map that fills the window: drag to pan, smooth wheel zoom from the whole continent down
+to single blocks (detail tiles at several resolutions load as you zoom), arrow keys, and a collapsible side panel that
+also works in small windows. In the panel:
+- **layers** with on/off switches and opacity: relief, elevation, temperature, biomes, rivers and lakes, annual
+  rainfall, seasons (warmest month, coldest month, annual range), prevailing-wind arrows, contour lines whose interval
+  follows the zoom, MapFrontiers frontiers (drawn like countries), and climate-filter dimming; each with a legend. The
+  climate layers use the same data as the world generator and the weather;
+- a **mouse-over panel** with block x/z, height (m and block y), slope, biome, mean/summer/winter temperature, rainfall,
+  wind and distance from you;
+- a **biome search** (any biome switched on in the world, or a group such as forest, grassland, desert, tundra,
+  wetland, alpine or coast) that highlights the matches and lists the nearest with *Show* and *Teleport*;
+- **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
+  centre, edit, delete, teleport and export to JourneyMap or Xaero's Minimap;
+- the **climate filter**, the coordinate helper, live player markers and **Find me**.
+
+Teleporting works like `/tp`: only for operators (or with cheats on in single player), only for the player who opened
+the link, and run on the server thread. The explorer only listens on localhost and only reads the world. Details on
+the wiki page [HUD, Settings and Maps](wiki/HUD-Settings-and-Maps.md#terrain-explorer-td-explore).
 
 ---
 
