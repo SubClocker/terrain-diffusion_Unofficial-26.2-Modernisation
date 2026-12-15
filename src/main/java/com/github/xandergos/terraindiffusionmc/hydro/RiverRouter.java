@@ -548,7 +548,8 @@ public final class RiverRouter {
     private int madeFor = madeFor();
 
     private static int madeFor() {
-        return WorldTerrain.version() * 64 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version();
+        return WorldTerrain.version() * 64 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()
+                + com.github.xandergos.terraindiffusionmc.world.WorldGlacial.version() * 4096;   // glacial (feat-glacial)
     }
 
     public RiverRouter(HydroNetwork hydro, Lowfreq lowfreq, long seed) {

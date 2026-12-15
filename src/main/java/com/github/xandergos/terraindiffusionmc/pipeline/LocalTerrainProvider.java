@@ -348,7 +348,9 @@ public final class LocalTerrainProvider {
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
-                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version();
+                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()
+                // --- glacial (feat-glacial): own high bits, 0 for worlds without it ---
+                + (com.github.xandergos.terraindiffusionmc.world.WorldGlacial.version() << 24);
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */

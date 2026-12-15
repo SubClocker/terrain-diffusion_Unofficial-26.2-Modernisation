@@ -585,7 +585,24 @@ public final class WorldPipeline implements AutoCloseable {
     // Elevation
     // =========================================================================
 
+    // --- glacial (feat-glacial) ---
     private float[] computeElev(int i1, int j1, int i2, int j2) {
+        float[] flat = computeElevRaw(i1, j1, i2, j2);
+        return com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on()
+                ? GlacialSculpt.apply(this, i1, j1, i2, j2, flat) : flat;
+    }
+
+    long glacialSeed() {
+        return seed;
+    }
+
+    int glacialContinents() {
+        return conditioning.size().ordinal();
+    }
+    // --- end glacial ---
+
+    /** The model's elevation before any landform pass (see {@link #computeElev}). */
+    float[] computeElevRaw(int i1, int j1, int i2, int j2) {
         int lc = LATENT_COMPRESSION;
         float sigma = 5.0f;
         int ks = ((int) (sigma * 2) / 2) * 2 + 1;
