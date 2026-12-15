@@ -204,7 +204,7 @@ public final class WorldPipeline implements AutoCloseable {
      * temperature SD put back (the model saw them compressed), so runoff, evaporation and the weather see the
      * real cold.
      */
-    private FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) {
+    FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) {
         FloatTensor t = getCoarseSlice(ci0, cj0, ci1, cj1);
         PlanetMap pm = conditioning.planet();
         if (pm == null) return t;

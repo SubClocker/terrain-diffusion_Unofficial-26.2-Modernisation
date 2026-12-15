@@ -182,6 +182,9 @@ public final class LocalTerrainProvider {
         }
     }
 
+    /** The live pipeline or null, without building one (SeaIceField, open seas). */
+    static WorldPipeline livePipeline() { LocalTerrainProvider p = INSTANCE; return p == null ? null : p.pipeline; }
+
     public static LocalTerrainProvider getInstance() {
         if (INSTANCE != null) return INSTANCE;
 
@@ -414,6 +417,7 @@ public final class LocalTerrainProvider {
      */
     private static int laterOptions() {
         int f = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() ? 1 : 0;
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaIce.version() << 1;       // 1 bit
         return f;
     }
 

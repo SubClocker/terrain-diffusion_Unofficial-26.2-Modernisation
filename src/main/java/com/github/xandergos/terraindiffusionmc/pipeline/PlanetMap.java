@@ -1442,6 +1442,9 @@ public final class PlanetMap implements HintMap {
         long periodB = (long) WorldPlanet.PERIOD_PX * scale;
         double minRow = Math.abs(rowOf(50));
         short shelfId = TDBiome.ICE_SHELF.id(), meltId = TDBiome.MELT_POND_ICE_SHELF.id(), pack = TDBiome.PACK_ICE.id();
+        // open seas (WorldSeaIce): the classifier's shelves are already only those an ice sheet feeds (SeaIceField),
+        // so none is turned into pack ice; the continent's own shelves are added to them
+        boolean openSeas = com.github.xandergos.terraindiffusionmc.world.WorldSeaIce.openSeas();
         short sheet = TDBiome.ICE_SHEET.id(), blue = TDBiome.BLUE_ICE_AREA.id(), nun = TDBiome.NUNATAKS.id();
         short dry = TDBiome.DRY_VALLEY.id();
         for (int r = 0; r < H; r++) {
@@ -1453,6 +1456,7 @@ public final class PlanetMap implements HintMap {
             if (Math.abs(row) < minRow) continue;
             final PolarContinent polar = polarOf(row);
             if (polar == null) {
+                if (openSeas) continue;
                 // an open polar sea has sea ice but no ice shelf (a shelf is the floating edge of an ice sheet)
                 for (int k = r * W, k1 = k + W; k < k1; k++) if (ids[k] == shelfId || ids[k] == meltId) ids[k] = pack;
                 continue;
@@ -1468,7 +1472,7 @@ public final class PlanetMap implements HintMap {
                 if (elev[k] < 0) {
                     if (polar.shelf(x, y) >= 0.5) {
                         if (id != shelfId && id != meltId) ids[k] = shelfId;
-                    } else if (id == shelfId || id == meltId) {
+                    } else if (!openSeas && (id == shelfId || id == meltId)) {
                         ids[k] = pack;
                     }
                     continue;

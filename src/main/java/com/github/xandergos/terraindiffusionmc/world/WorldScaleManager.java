@@ -67,6 +67,7 @@ public final class WorldScaleManager {
             WorldGround.set(saved.getGroundVersion());
             WorldFlora.set(saved.getFloraVersion());
             WorldCoast.set(saved.getCoastVersion());
+            WorldSeaIce.set(WorldSeaIce.saved(saved));   // feature versions
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
@@ -82,6 +83,7 @@ public final class WorldScaleManager {
             WorldGround.set(WorldGround.CURRENT);
             WorldFlora.set(WorldFlora.pendingOrDefault());
             WorldCoast.set(WorldCoast.CURRENT);
+            WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
@@ -101,6 +103,7 @@ public final class WorldScaleManager {
             WorldGround.set(WorldGround.CLASSIC);
             WorldFlora.set(WorldFlora.CLASSIC);
             WorldCoast.set(WorldCoast.CLASSIC);
+            WorldSeaIce.set(WorldSeaIce.CLASSIC);   // feature versions
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
@@ -158,6 +161,7 @@ public final class WorldScaleManager {
         WorldBiomes.set(WorldBiomes.CURRENT);
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, DEFAULT_SCALE);
         WorldFlora.set(WorldFlora.CURRENT);
+        WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
     }
 
     /**
@@ -202,6 +206,7 @@ public final class WorldScaleManager {
             // and the plants of the biome lists
             worldScaleSettingsState.setFloraVersion(WorldFlora.CLASSIC);
             worldScaleSettingsState.setCoastVersion(WorldCoast.CLASSIC);
+            WorldSeaIce.save(worldScaleSettingsState, WorldSeaIce.CLASSIC);   // feature versions
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -225,6 +230,7 @@ public final class WorldScaleManager {
             Integer pendingFlora = WorldFlora.consumePending();
             worldScaleSettingsState.setFloraVersion(pendingFlora != null ? pendingFlora : WorldFlora.CURRENT);
             worldScaleSettingsState.setCoastVersion(WorldCoast.CURRENT);
+            WorldSeaIce.save(worldScaleSettingsState, WorldSeaIce.CURRENT);   // feature versions
             ContinentSize pendingContinents = ContinentSize.consumePending();
             if (pendingContinents != null) worldScaleSettingsState.setContinentSize(pendingContinents);
             Integer pendingStartMonth = WorldCalendar.consumePending();
@@ -284,6 +290,7 @@ public final class WorldScaleManager {
             com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature.prepare(serverWorld.registryAccess());
         }
         groundChanged |= WorldCoast.set(worldScaleSettingsState.getCoastVersion());
+        bordersChanged |= WorldSeaIce.set(WorldSeaIce.saved(worldScaleSettingsState));   // feature versions
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
