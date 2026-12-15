@@ -213,7 +213,7 @@ final class GlacialSculpt {
             h[x] = axis[x] ? hn[x] / Math.max(an[x], 1e-6f) : 0f;
             st[x] = axis[x] && h[x] > 100f;
         }
-        dropShort(st, n, 80);   // axes running on for 2.4 km (< the 92 px a cut-off one keeps: seam-free)
+        dropShort(st, n, 80, 50);   // axes of >= 80 px spanning >= 50 px (a cut-off one keeps >= 92: seam-free)
         float[] s1 = new float[nn], fz = new float[nn], fh = new float[nn], fd = new float[nn];
         boolean anySt = false;
         for (int x = 0; x < nn; x++) {
@@ -257,7 +257,8 @@ final class GlacialSculpt {
                 float tex = 0.2f + 0.8f * sstep(0.15f, 0.8f, u);
                 float on = sstep(0f, 20f, -cut);
                 float fade = din == null ? 1f : 1f - sstep(0f, 1000f, din[x]);
-                cut = (cut - (z[x] - zl[x]) * (1f - tex) * on) * fade;
+                // the cut fades out with the axis weight, so the truncated filters leave no edge
+                cut = (cut - (z[x] - zl[x]) * (1f - tex) * on) * fade * cov;
                 // below sea level only near the sea (fjords); elsewhere basins stay above it
                 float lim = -600f + (Math.min(z[x], 2f) + 600f) * sstep(2400f, 3300f, dsea[x]);
                 float z1 = Math.max(z[x] + cut, Math.min(lim, z[x]));
@@ -478,20 +479,21 @@ final class GlacialSculpt {
         }
     }
 
-    /** Clears 8-connected components smaller than {@code min} pixels. */
-    private static void dropShort(boolean[] m, int n, int min) {
+    /** Clears 8-connected components smaller than {@code min} pixels or spanning fewer than {@code span} rows and columns. */
+    private static void dropShort(boolean[] m, int n, int min, int span) {
         boolean[] seen = new boolean[n * n];
         int[] comp = new int[n * n];
         ArrayDeque<Integer> q = new ArrayDeque<>();
         for (int s = 0; s < n * n; s++) {
             if (!m[s] || seen[s]) continue;
-            int cnt = 0;
+            int cnt = 0, i0 = n, i1 = -1, j0 = n, j1 = -1;
             q.add(s);
             seen[s] = true;
             while (!q.isEmpty()) {
                 int x = q.poll();
                 comp[cnt++] = x;
                 int i = x / n, j = x % n;
+                i0 = Math.min(i0, i); i1 = Math.max(i1, i); j0 = Math.min(j0, j); j1 = Math.max(j1, j);
                 for (int di = -1; di <= 1; di++)
                     for (int dj = -1; dj <= 1; dj++) {
                         int ii = i + di, jj = j + dj;
@@ -503,7 +505,7 @@ final class GlacialSculpt {
                         }
                     }
             }
-            if (cnt < min) for (int k = 0; k < cnt; k++) m[comp[k]] = false;
+            if (cnt < min || Math.max(i1 - i0, j1 - j0) < span) for (int k = 0; k < cnt; k++) m[comp[k]] = false;
         }
     }
 }
