@@ -70,6 +70,7 @@ public final class WorldScaleManager {
             WorldSeaIce.set(WorldSeaIce.saved(saved));   // feature versions
             WorldSoils.set(saved.getFeatureVersion(WorldSoils.KEY));
             WorldDesert.set(saved.getDesertVersion());   // feat-desert
+            FeatureVersions.applySaved(saved);
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
@@ -88,6 +89,7 @@ public final class WorldScaleManager {
             WorldSeaIce.set(WorldSeaIce.CURRENT);   // feature versions
             WorldSoils.set(WorldSoils.CURRENT);
             WorldDesert.set(WorldDesert.CURRENT);   // feat-desert
+            FeatureVersions.applyNew();
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
@@ -110,6 +112,7 @@ public final class WorldScaleManager {
             WorldSeaIce.set(WorldSeaIce.CLASSIC);   // feature versions
             WorldSoils.set(WorldSoils.CLASSIC);
             WorldDesert.set(WorldDesert.CLASSIC);   // feat-desert
+            FeatureVersions.applyClassic();
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
@@ -216,6 +219,7 @@ public final class WorldScaleManager {
             WorldSeaIce.save(worldScaleSettingsState, WorldSeaIce.CLASSIC);   // feature versions
             worldScaleSettingsState.setFeatureVersion(WorldSoils.KEY, WorldSoils.CLASSIC);
             worldScaleSettingsState.setDesertVersion(WorldDesert.CLASSIC);   // feat-desert
+            FeatureVersions.storeClassic(worldScaleSettingsState);
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -242,6 +246,7 @@ public final class WorldScaleManager {
             worldScaleSettingsState.setCoastVersion(WorldCoast.CURRENT);
             WorldSeaIce.save(worldScaleSettingsState, WorldSeaIce.CURRENT);   // feature versions
             worldScaleSettingsState.setFeatureVersion(WorldSoils.KEY, WorldSoils.CURRENT);
+            FeatureVersions.storeNew(worldScaleSettingsState);
             ContinentSize pendingContinents = ContinentSize.consumePending();
             if (pendingContinents != null) worldScaleSettingsState.setContinentSize(pendingContinents);
             Integer pendingStartMonth = WorldCalendar.consumePending();
@@ -305,6 +310,7 @@ public final class WorldScaleManager {
         // soils change blocks under the surface only, no tile
         WorldSoils.set(worldScaleSettingsState.getFeatureVersion(WorldSoils.KEY));
         bordersChanged |= WorldDesert.set(worldScaleSettingsState.getDesertVersion());   // feat-desert
+        boolean featuresChanged = FeatureVersions.applySaved(worldScaleSettingsState);
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
@@ -322,7 +328,8 @@ public final class WorldScaleManager {
                             + "lookups made before the overworld loaded (strongholds, spawn) used the wrong land",
                     ContinentSize.current().id, preparedContinents.id);
         }
-        if (biomesChanged || riversChanged || terrainChanged || reliefChanged || bordersChanged || groundChanged || planetChanged) {
+        if (biomesChanged || riversChanged || terrainChanged || reliefChanged || bordersChanged || groundChanged || planetChanged
+                || featuresChanged) {
             com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.clearCache();
         }
         LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}, decor version {} (ground decorations {}), "
