@@ -63,6 +63,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
             if (planet) {
                 PlanetMap pm = new PlanetMap(seed, size);
+                LOG.info("Planet world (seed {}, {}): {}", seed, size, pm.polarSummary());
                 return new Conditioning(pm, snr, vals, size, pm);
             }
             return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null);
@@ -694,7 +695,10 @@ public final class WorldPipeline implements AutoCloseable {
                 flat[r * W + c] = (float) (Math.signum(es) * es * es);
             }
         PlanetMap pm = conditioning.planet();
-        if (pm != null) polarCap(pm, flat, i1, H, W);
+        if (pm != null) {
+            polarCap(pm, flat, i1, H, W);
+            polarIce(pm, flat, elevP, residualP, oi, oj, i1, j1, H, W);
+        }
         return flat;
     }
 
@@ -718,9 +722,74 @@ public final class WorldPipeline implements AutoCloseable {
             double t = Math.max(0, Math.min(1, (CAP_PX + CAP_FADE_PX - d) / CAP_FADE_PX));
             double w = t * t * (3 - 2 * t);
             boolean north = i < 0;
-            float target = north == pm.landNorth ? CAP_ICE_M : -oceanPoleDepth();
+            // a pole with a polar continent has its ice sheet instead (polarIce)
+            if (pm.polarAt(north) != null) continue;
+            float target = -oceanPoleDepth();
             for (int c = 0; c < W; c++) flat[r * W + c] = (float) (w * target + (1 - w) * flat[r * W + c]);
         }
+    }
+
+    /**
+     * The land pole's ice (planet worlds): the polar continent's ice surface replaces the model's ground inland (with a
+     * gentle undulation from the model's fine relief), the ranges' bed shows through it with the model's relief,
+     * the model's own coast is kept within 15 km of the margin, and the sea under the ice shelves is 300-650 m deep.
+     * The model's relief fades out within 6 cells of the pole line, so the pole line is the ice surface at the pole
+     * for every column (and the ground runs on unchanged over it).
+     */
+    private static void polarIce(PlanetMap pm, float[] flat, float[][] elevP, float[][] residualP, int oi, int oj,
+                                 int i1, int j1, int H, int W) {
+        int pole = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.POLE_PX;
+        int period = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_PX;
+        int cell = pole / PlanetMap.ZP;
+        double minRow = Math.abs(PlanetMap.rowOf(50));
+        for (int r = 0; r < H; r++) {
+            int i = i1 + r;
+            boolean mirrored = false;
+            int ii = i;
+            if (i > pole) { ii = 2 * pole - i; mirrored = true; }
+            else if (i < -pole) { ii = -2 * pole - i; mirrored = true; }
+            double row = ii / (double) cell;
+            if (Math.abs(row) < minRow) continue;
+            final PolarContinent pc = pm.polarOf(row);
+            if (pc == null) continue;
+            double rho = pc.rhoOfRow(row);
+            double delta = PlanetMap.ZP - Math.abs(row);
+            double wr = smoothstep(2, 6, delta);
+            for (int c = 0; c < W; c++) {
+                int j = j1 + c;
+                long jj = mirrored ? (long) j + period / 2 : j;
+                double col = Math.floorMod(jj, (long) period) / (double) cell + pm.shift;
+                double th = pc.thetaOf(col);
+                double x = rho * Math.cos(th), y = rho * Math.sin(th);
+                if (!PolarContinent.inside(x, y)) continue;
+                int k = r * W + c;
+                double e = flat[k];
+                double lo = elevP[oi + r][oj + c] - residualP[oi + r][oj + c];
+                double fine = e - Math.signum(lo) * lo * lo;
+                double out = e;
+                double wi = smoothstep(15, 50, pc.iceDistance(x, y)) * (1 - pc.iceFree(x, y));
+                if (wi > 0) {
+                    double hs = pc.iceSurface(x, y), bed = pc.rangeBed(x, y);
+                    double ice = hs + Math.max(-40, Math.min(40, 0.08 * fine)) * wr;
+                    double rock = bed > hs ? bed + 0.9 * fine * wr * smoothstep(0, 150, bed - hs) : Double.NEGATIVE_INFINITY;
+                    out = wi * Math.max(ice, rock) + (1 - wi) * e;
+                }
+                double dIce = pc.iceDistance(x, y);
+                if (pc.shelf(x, y) >= 0.5) {
+                    if (out < 0) out = Math.min(out, -pc.shelfDepth(x, y));
+                } else if (dIce > 0.3 && wi < 1) {
+                    // the ice reaches the template's coast: an ice front 25 m high rising inland, never sea
+                    double front = Math.min(pc.iceSurface(x, y), 25 + 6 * dIce) * (1 - pc.iceFree(x, y));
+                    if (front > 1) out = Math.max(out, front);
+                }
+                flat[k] = (float) out;
+            }
+        }
+    }
+
+    private static double smoothstep(double e0, double e1, double x) {
+        double t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
     }
 
     /** Depth (m) of the sea at the ocean pole: at most 1,000 m, and at most 100 blocks of the world's scale. */

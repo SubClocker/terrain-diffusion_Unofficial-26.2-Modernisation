@@ -371,6 +371,12 @@ public final class LocalTerrainProvider {
         return instancePlanet;
     }
 
+    /** Planet worlds: the polar continent's ice biomes (see {@link PlanetMap#polarBiomes}); no-op elsewhere. */
+    private void planetPolarBiomes(short[] ids, float[] elev, int i1, int j1, int H, int W, int scale) {
+        PlanetMap pm = pipeline.planet();
+        if (pm != null) pm.polarBiomes(ids, elev, i1, j1, H, W, scale);
+    }
+
     /** The planet hint of the current world, or null when it is not a planet. */
     public static PlanetMap planetMap() {
         LocalTerrainProvider p = INSTANCE;
@@ -694,6 +700,7 @@ public final class LocalTerrainProvider {
             float[] elevPadE = pipeline.get(i1 - m - 1, j1 - m - 1, i2 + m + 1, j2 + m + 1, false)[0];
             float[] elevE = cropChannels(elevPadE, 1, H + 2 * m + 2, W + 2 * m + 2, 1, 1, H + 2 * m, W + 2 * m);
             short[] eco = classifyEcotones(elevE, elevPadE, i1, j1, H, W, 1, NATIVE_RESOLUTION);
+            planetPolarBiomes(eco, nb.elev(), i1, j1, H, W, 1);
             nb = new NativeBiomes(nb.elev(), eco, nb.regional(), nb.height(), nb.width(), nb.elevPadded());
         }
         // rivers are cut into a window one pixel wider, so the banks beside every channel are known
@@ -765,6 +772,7 @@ public final class LocalTerrainProvider {
 
         WaterContext water = WaterContext.compute(H, W, i1, j1, 1, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevFlat, climate, terrain, i1, j1, elevPadded, H, W, NATIVE_RESOLUTION, water);
+        planetPolarBiomes(biomeFlat, elevFlat, i1, j1, H, W, 1);
         return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded);
     }
 
@@ -864,6 +872,7 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
+        planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
         return buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
     }
 
