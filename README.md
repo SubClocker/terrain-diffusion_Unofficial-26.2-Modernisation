@@ -471,10 +471,13 @@ continents, mountains, islands, climates and biomes before travelling there.
 *(fork)* The explorer is one big map that fills the window: drag to pan, smooth wheel zoom from the whole continent down
 to single blocks (detail tiles at several resolutions load as you zoom), arrow keys, and a collapsible side panel that
 also works in small windows. In the panel:
-- **layers** with on/off switches and opacity: relief, elevation, temperature, biomes, rivers and lakes, annual
-  rainfall, seasons (warmest month, coldest month, annual range), prevailing-wind arrows, contour lines whose interval
-  follows the zoom, MapFrontiers frontiers (drawn like countries), and climate-filter dimming; each with a legend. The
-  climate layers use the same data as the world generator and the weather;
+- **layers** with on/off switches and opacity: relief, elevation, a **physical map** (atlas look: depth-blue sea with a
+  thin coastline, land in each biome's natural ground colour or an elevation tint over a soft relief, with a biome
+  filter that greys out all other land), temperature, biomes, rivers and lakes, annual rainfall, seasons (warmest
+  month, coldest month, annual range), prevailing-wind arrows, contour lines whose interval follows the zoom,
+  MapFrontiers frontiers (tinting the ground like countries on a political wall map, the relief showing through), and
+  climate-filter dimming; each with a legend. The climate layers use the same data as the world generator and the
+  weather;
 - a **mouse-over panel** with block x/z, height (m and block y), slope, biome, mean/summer/winter temperature, rainfall,
   wind and distance from you;
 - a **biome search** (any biome switched on in the world, or a group such as forest, grassland, desert, tundra,

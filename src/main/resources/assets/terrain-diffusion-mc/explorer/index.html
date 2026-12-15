@@ -140,6 +140,9 @@
   .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); font-family: monospace; margin-top: 2px; }
   .legend .bl-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; line-height: 1.5; }
   .legend .bl-sw { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.4); }
+  .pchips { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pchip { display: inline-flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 2px 4px 2px 8px; font-size: 11px; }
+  .pchip button { padding: 0 5px; font-size: 11px; line-height: 1.4; border-radius: 8px; }
   .legend .bl-pct { color: var(--muted); margin-left: auto; padding-left: 8px; font-family: monospace; }
   .scalebar { position: absolute; left: 10px; bottom: 30px; z-index: 6; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
   .scalebar .sb { height: 6px; border: 2px solid #fff; border-top: none; box-shadow: 0 1px 2px #000; }
@@ -178,6 +181,19 @@
     <details class="sec" open id="sec-layers">
       <summary>Layers</summary>
       <div class="sec-body" id="layer-list"></div>
+    </details>
+
+    <details class="sec" id="sec-phys">
+      <summary>Physical map <span class="badge" id="phys-badge"></span></summary>
+      <div class="sec-body">
+        <div class="hint">The "Physical map (water contour)" layer: the sea in depth blues, a thin coastline, and land in the ground colour of its biomes over a soft relief, like a printed physical atlas.</div>
+        <div class="row hint"><span>Colour land by</span><select id="phys-land"><option value="biome">biome ground shade</option><option value="elev">elevation tint</option></select></div>
+        <div class="hint" style="font-weight:700;color:var(--text)">Biome filter</div>
+        <div class="hint">Keep these biomes or groups in colour; all other land fades to grey.</div>
+        <div class="row"><input type="search" id="phys-input" list="search-options" placeholder="Biome or group (forest, desert…)" autocomplete="off"><button id="btn-phys-add">Keep</button></div>
+        <div class="pchips" id="phys-chips"></div>
+        <div class="row"><button id="btn-phys-search" title="Keep the biomes of the current biome search">Use search result</button><button id="btn-phys-clear">Clear filter</button></div>
+      </div>
     </details>
 
     <details class="sec" id="sec-search">
@@ -293,15 +309,16 @@ const MAX_INFLIGHT_NATIVE = 2, MAX_INFLIGHT_CLIMATE = 3;
 const LAYERS = [
   { id: 'relief',      name: 'Relief',             on: true,  op: 1.0, coarse: true,  smooth: true },
   { id: 'elevation',   name: 'Elevation',          on: false, op: 1.0, coarse: true,  smooth: true },
+  { id: 'physical',    name: 'Physical map (water contour)', on: false, op: 1.0, coarse: true, smooth: true },
   { id: 'temperature', name: 'Temperature (year)', on: false, op: 0.75, coarse: true, smooth: true },
   { id: 'rainfall',    name: 'Annual rainfall',    on: false, op: 0.75, coarse: true, smooth: true },
   { id: 'seasons',     name: 'Seasons',            on: false, op: 0.75, coarse: true, smooth: true },
   { id: 'biomes',      name: 'Biomes',             on: false, op: 0.85, coarse: false, smooth: false },
   { id: 'rivers',      name: 'Rivers & lakes',     on: true,  op: 1.0, coarse: false, smooth: false },
   { id: 'filter',      name: 'Climate filter',     on: false, op: 0.7, coarse: true,  smooth: false },
+  { id: 'frontiers',   name: 'Frontiers',          on: true,  op: 0.8, vector: true },
   { id: 'contours',    name: 'Contours',           on: false, op: 0.8, vector: true },
   { id: 'wind',        name: 'Prevailing wind',    on: false, op: 0.9, vector: true },
-  { id: 'frontiers',   name: 'Frontiers',          on: true,  op: 0.9, vector: true },
   { id: 'search',      name: 'Search highlight',   on: true,  op: 0.9, coarse: false, smooth: false },
   { id: 'waypoints',   name: 'Waypoints',          on: true,  op: 1.0, vector: true },
 ];
@@ -311,6 +328,8 @@ const state = {
   seed: null, worldKey: '', scale: 1, res: 30, seaLevel: 63, worldOpen: false, rivers: true,
   cx: 0, cz: 0, z: 1 / 16,               // view centre (native j, i) and zoom (screen px per native px)
   biomeInfo: {}, biomeList: [],
+  // physical map: land colour mode, biome filter (items of {label, ids}; filter = their union or null), cache generation
+  phys: { land: 'biome', items: [], filter: null, gen: 0 },
   players: [], playerScale: 1,
   seasonMode: 'summer',                   // summer | winter | range
   waypoints: [], wpAvailable: false,
@@ -361,6 +380,40 @@ const RAIN_STOPS = [[0, [160, 90, 40]], [150, [210, 170, 100]], [400, [235, 225,
 const rainCol = ramp(RAIN_STOPS);
 const RANGE_STOPS = [[0, [40, 120, 160]], [6, [90, 180, 170]], [14, [220, 220, 150]], [24, [240, 160, 80]], [36, [200, 60, 60]], [50, [120, 20, 70]]];
 const rangeCol = ramp(RANGE_STOPS);
+// Physical map: bathymetric blues (pale turquoise on the shelf to navy in the abyss) and a soft atlas elevation tint
+const BATHY_STOPS = [[-8000, [22, 48, 112]], [-6000, [34, 66, 140]], [-4500, [48, 88, 160]], [-3000, [68, 114, 184]],
+  [-1500, [94, 146, 205]], [-600, [124, 176, 222]], [-200, [156, 205, 233]], [-60, [182, 225, 238]], [0, [204, 238, 242]]];
+const bathy = ramp(BATHY_STOPS);
+const PHYS_HYPSO_STOPS = [[0, [150, 190, 135]], [150, [172, 202, 145]], [400, [205, 214, 162]], [800, [226, 214, 166]],
+  [1400, [214, 188, 148]], [2200, [190, 160, 130]], [3200, [172, 152, 138]], [4200, [214, 210, 206]], [5500, [248, 248, 250]]];
+const physHypso = ramp(PHYS_HYPSO_STOPS);
+const ICE_RGB = [242, 245, 247], LAKE_RGB = [112, 172, 224], RIVER_RGB = [70, 140, 214], COAST_RGB = [58, 92, 122];
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+/**
+ * Ground colour from climate alone (mean temperature degC, rainfall mm, elevation m), for the overview and for detail
+ * tiles whose biomes have not arrived: Koeppen's aridity threshold sorts desert, steppe, grassland and forest, warmth
+ * turns grassland to savanna and forest to rainforest, cold turns forest boreal, then tundra, then ice.
+ */
+function climateGround(t, p, e) {
+  const hot = clamp((t - 8) / 14, 0, 1), cold = clamp((6 - t) / 8, 0, 1);
+  const m = p / (20 * Math.max(t + 7, 1));
+  const stops = [
+    [0.45, mix3([221, 209, 182], [232, 218, 187], hot)],
+    [0.9, [206, 200, 152]],
+    [1.5, mix3([180, 196, 131], [189, 191, 120], hot)],
+    [2.4, mix3(mix3([121, 160, 96], [86, 142, 82], hot), [106, 144, 98], cold)],
+    [4.0, mix3(mix3([100, 142, 92], [76, 134, 80], hot), [98, 136, 94], cold)],
+  ];
+  let col = stops[0][1];
+  if (m >= stops[stops.length - 1][0]) col = stops[stops.length - 1][1];
+  else for (let k = 1; k < stops.length; k++) if (m < stops[k][0]) {
+    col = m <= stops[k - 1][0] ? stops[k - 1][1] : mix3(stops[k - 1][1], stops[k][1], (m - stops[k - 1][0]) / (stops[k][0] - stops[k - 1][0]));
+    break;
+  }
+  col = mix3(col, [184, 190, 165], clamp((1 - t) / 5, 0, 1));   // tundra
+  if (e > 0) col = mix3(col, ICE_RGB, clamp((-8 - t) / 4, 0, 1));   // ice sheets
+  return col;
+}
 function gradientCss(stops, lo, hi) {
   return 'linear-gradient(to right,' + stops.map(([v, c]) => `rgb(${c.map(Math.round)}) ${((v - lo) / (hi - lo) * 100).toFixed(1)}%`).join(',') + ')';
 }
@@ -374,7 +427,7 @@ function shadeAt(e, st, p, px, exag) {
   // light from the north-west, 45 degrees up
   const n = Math.sqrt(1 + dx * dx + dz * dz);
   const l = (0.5 * dx + 0.5 * dz + 0.7071) / n;   // dot with (-(-.5), -(-.5), .7071) normalised
-  return clamp(0.35 + 0.65 * (l / 0.7071) ** 0.85, 0.2, 1.25);
+  return clamp(0.35 + 0.65 * Math.max(0, l / 0.7071) ** 0.85, 0.2, 1.25);
 }
 
 // =====================================================================================================================
@@ -467,7 +520,8 @@ function nj(x) { return (x - W / 2) / state.z + state.cx; }
 function ni(y) { return (y - H / 2) / state.z + state.cz; }
 function nativeLevel() { return clamp(Math.round(Math.log2(1 / state.z)), 0, MAX_LEVEL); }
 function nativeOn() { return state.z >= NATIVE_FROM; }
-function needBiomes() { return LAYER.biomes.on || (state.search && LAYER.search.on); }
+function needBiomes() { return LAYER.biomes.on || (state.search && LAYER.search.on) || (LAYER.physical.on && (state.phys.land === 'biome' || state.phys.filter)); }
+function physKey() { return state.phys.land + ':' + state.phys.gen; }
 
 function visibleRange(sizeNative, pad = 0) {
   const i0 = Math.floor((ni(0) - pad) / sizeNative), i1 = Math.floor((ni(H) + pad) / sizeNative);
@@ -526,7 +580,8 @@ function zoomText() {
 // =====================================================================================================================
 function tileCanvas(t, layerId) {
   const key = layerId + (layerId === 'seasons' ? ':' + state.seasonMode : '') + (layerId === 'search' ? ':' + (state.search ? state.search.gen : '') : '')
-    + (layerId === 'biomes' ? ':' + baseOf(t)?.state : '');
+    + (layerId === 'biomes' ? ':' + baseOf(t)?.state : '')
+    + (layerId === 'physical' ? ':' + physKey() + ':' + (tiles.get(tkey('m', t.L, t.ti, t.tj))?.state === 'ok' ? 1 : 0) : '');
   let c = t.canvases[key];
   if (c !== undefined) return c;
   c = renderTileLayer(t, layerId);
@@ -539,6 +594,7 @@ function tileCanvas(t, layerId) {
 function baseOf(t) { return t.kind === 'm' ? tiles.get(tkey('b', t.L, t.ti, t.tj)) : t; }
 
 function renderTileLayer(t, layerId) {
+  if (layerId === 'physical') return renderPhysicalTile(t);
   const c = document.createElement('canvas');
   c.width = T; c.height = T;
   const g = c.getContext('2d');
@@ -558,6 +614,7 @@ function renderTileLayer(t, layerId) {
             break;
           }
           case 'elevation': col = el < 0 ? sea(el) : hypso(el); break;
+          case 'seamask': if (el < 0 || d.water[o] === 2) col = [0, 0, 0]; else a = 0; break;
           case 'temperature': col = tempCol(d.temp[o] / 100); break;
           case 'rainfall': col = rainCol(d.precip[o]); break;
           case 'seasons': {
@@ -605,6 +662,68 @@ function renderTileLayer(t, layerId) {
   return c;
 }
 
+/**
+ * Physical-atlas look of one detail tile: sea in bathymetric blues with a soft sea-floor shade, a thin coastline,
+ * lakes and rivers in clear blue, land in the biomes' ground shades (or an elevation tint) blended across biome
+ * borders and lit by a soft hillshade. Land outside the biome filter turns neutral grey.
+ */
+function renderPhysicalTile(t) {
+  const c = document.createElement('canvas');
+  c.width = T; c.height = T;
+  const g = c.getContext('2d'), img = g.createImageData(T, T), px = img.data;
+  const d = t.data, e = d.elev, L = t.L, mpp = state.res * (1 << L);
+  const mt = tiles.get(tkey('m', t.L, t.ti, t.tj)), ids = mt && mt.state === 'ok' ? mt.data.ids : null;
+  const byElev = state.phys.land === 'elev', flt = state.phys.filter;
+  const N = T * T, R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N), M = new Uint8Array(N);
+  // 1) ground colour of every land pixel
+  for (let r = 0; r < T; r++) for (let q = 0; q < T; q++) {
+    const o = r * T + q, p = (r + PAD) * S + q + PAD, el = e[p];
+    if (el < 0 || d.water[o] === 2) continue;
+    const info = ids ? state.biomeInfo[ids[o]] : null;
+    const col = byElev ? physHypso(el) : info && info.groundRgb ? info.groundRgb : climateGround(d.temp[o] / 100, d.precip[o], el);
+    R[o] = col[0]; G[o] = col[1]; B[o] = col[2]; M[o] = 1;
+  }
+  // 2) blend across biome borders: a masked 5 x 5 box blur (two passes), so the sea never bleeds into the land
+  if (!byElev) {
+    const rad = 2, tr = new Float32Array(N), tg = new Float32Array(N), tb = new Float32Array(N), tw = new Float32Array(N);
+    for (let r = 0; r < T; r++) for (let q = 0; q < T; q++) {
+      let sr = 0, sg = 0, sb = 0, sw = 0;
+      for (let k = Math.max(0, q - rad); k <= Math.min(T - 1, q + rad); k++) { const o = r * T + k; if (M[o]) { sr += R[o]; sg += G[o]; sb += B[o]; sw++; } }
+      const o = r * T + q; tr[o] = sr; tg[o] = sg; tb[o] = sb; tw[o] = sw;
+    }
+    for (let r = 0; r < T; r++) for (let q = 0; q < T; q++) {
+      const o = r * T + q;
+      if (!M[o]) continue;
+      let sr = 0, sg = 0, sb = 0, sw = 0;
+      for (let k = Math.max(0, r - rad); k <= Math.min(T - 1, r + rad); k++) { const u = k * T + q; sr += tr[u]; sg += tg[u]; sb += tb[u]; sw += tw[u]; }
+      if (sw > 0) { R[o] = sr / sw; G[o] = sg / sw; B[o] = sb / sw; }
+    }
+  }
+  // 3) light, water, ice, coastline, filter
+  const exag = 1.4 + 0.5 * L;
+  for (let r = 0; r < T; r++) for (let q = 0; q < T; q++) {
+    const o = r * T + q, p = (r + PAD) * S + q + PAD, w = o * 4, el = e[p], wk = d.water[o];
+    const info = ids ? state.biomeInfo[ids[o]] : null;
+    let col;
+    if (wk === 2) col = LAKE_RGB;
+    else if (el < 0) {
+      if (info && info.ice) col = ICE_RGB;
+      else { const s = shadeAt(e, S, p, mpp, exag * 2.5); const b = bathy(el), f = clamp(1 + 0.3 * (s - 1), 0.8, 1.1); col = [b[0] * f, b[1] * f, b[2] * f]; }
+    } else if (wk === 1) col = RIVER_RGB;
+    else {
+      col = info && info.ice ? ICE_RGB : [R[o], G[o], B[o]];
+      if (flt && ids && !flt.has(ids[o])) { const l = 0.3 * col[0] + 0.59 * col[1] + 0.11 * col[2]; const v = 0.45 * l + 112; col = [v, v, v + 2]; }
+      const s = shadeAt(e, S, p, mpp, exag), f = clamp(1 + 0.72 * (s - 1), 0.55, 1.18);
+      col = [col[0] * f, col[1] * f, col[2] * f];
+      // coastline: land touching the sea
+      if (e[p - 1] < 0 || e[p + 1] < 0 || e[p - S] < 0 || e[p + S] < 0) col = mix3(col, COAST_RGB, 0.55);
+    }
+    px[w] = col[0]; px[w + 1] = col[1]; px[w + 2] = col[2]; px[w + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
 // ── Coarse mosaic (overview layers from climate tiles) ──
 let mosaicDirty = true, mosaic = null;   // {ci0, cj0, w, h, canvases:{layer:canvas}, elev:Float32Array}
 function climateAt(ci, cj) {
@@ -633,7 +752,8 @@ function buildMosaic() {
 function mosaicCanvas(layerId) {
   const m = mosaic;
   if (!m) return null;
-  const key = layerId + (layerId === 'seasons' ? ':' + state.seasonMode : '') + (layerId === 'filter' ? ':' + filterGen : '');
+  const key = layerId + (layerId === 'seasons' ? ':' + state.seasonMode : '') + (layerId === 'filter' ? ':' + filterGen : '')
+    + (layerId === 'physical' ? ':' + state.phys.land : '');
   if (m.canvases[key]) return m.canvases[key];
   const c = document.createElement('canvas');
   c.width = m.w; c.height = m.h;
@@ -653,7 +773,7 @@ function mosaicCanvas(layerId) {
             const E = m.elev, dx = (E[o + 1] - E[o - 1]) / (2 * cellM), dz = (E[o + m.w] - E[o - m.w]) / (2 * cellM);
             if (Number.isFinite(dx) && Number.isFinite(dz)) {
               const ex = 14, n = Math.sqrt(1 + (dx * ex) ** 2 + (dz * ex) ** 2);
-              s = clamp(0.35 + 0.65 * (((0.5 * dx * ex + 0.5 * dz * ex + 0.7071) / n) / 0.7071) ** 0.85, 0.2, 1.25);
+              s = clamp(0.35 + 0.65 * Math.max(0, ((0.5 * dx * ex + 0.5 * dz * ex + 0.7071) / n) / 0.7071) ** 0.85, 0.2, 1.25);
             }
           }
           const hc = hypso(el); col = [hc[0] * s, hc[1] * s, hc[2] * s];
@@ -661,6 +781,23 @@ function mosaicCanvas(layerId) {
         break;
       }
       case 'elevation': col = el < 0 ? sea(el) : hypso(el); break;
+      case 'physical': {
+        let s = 1;
+        if (a > 0 && b > 0 && a < m.h - 1 && b < m.w - 1) {
+          const E = m.elev, dx = (E[o + 1] - E[o - 1]) / (2 * cellM), dz = (E[o + m.w] - E[o - m.w]) / (2 * cellM);
+          if (Number.isFinite(dx) && Number.isFinite(dz)) {
+            const ex = el < 0 ? 30 : 14, n = Math.sqrt(1 + (dx * ex) ** 2 + (dz * ex) ** 2);
+            s = clamp(0.35 + 0.65 * Math.max(0, ((0.5 * dx * ex + 0.5 * dz * ex + 0.7071) / n) / 0.7071) ** 0.85, 0.2, 1.25);
+          }
+        }
+        if (el < 0) { const bc = bathy(el), f = clamp(1 + 0.3 * (s - 1), 0.8, 1.1); col = [bc[0] * f, bc[1] * f, bc[2] * f]; }
+        else {
+          const gc = state.phys.land === 'elev' ? physHypso(el) : climateGround(d.temp[k], d.precip[k], el);
+          const f = clamp(1 + 0.72 * (s - 1), 0.55, 1.18); col = [gc[0] * f, gc[1] * f, gc[2] * f];
+        }
+        break;
+      }
+      case 'seamask': if (el < 0) col = [0, 0, 0]; else alpha = 0; break;
       case 'temperature': col = tempCol(d.temp[k]); break;
       case 'rainfall': col = rainCol(d.precip[k]); break;
       case 'seasons': col = state.seasonMode === 'range' ? rangeCol(2 * d.amp[k]) : tempCol(state.seasonMode === 'summer' ? d.temp[k] + d.amp[k] : d.temp[k] - d.amp[k]); break;
@@ -685,7 +822,7 @@ function niceStep(v) {
   for (const s of steps) if (s >= v) return s;
   return 2000;
 }
-function contourInterval() { return niceStep((state.res / state.z) * 2.2); }
+function contourInterval() { return niceStep((state.res / state.z) * 0.6); }
 
 /** Marching squares over grid g (w x h, row stride w), cell spacing sp native px, origin (i0, j0). */
 function contourPaths(g, w, h, sp, i0, j0, iv) {
@@ -904,34 +1041,72 @@ function drawWind(g) {
 
 // ── Frontiers (MapFrontiers) ──
 function frontierVisible(f) { return state.frontierAll || f.webmap; }
+const frCanvas = document.createElement('canvas'), frCtx = frCanvas.getContext('2d');
+function frontierPath(f) {
+  const sc = state.scale, path = new Path2D();
+  let cx = 0, cz = 0, n = 0;
+  if (f.shape === 'chunk') {
+    for (const [x, z] of (f.chunks || [])) {
+      const X = sx(x * 16 / sc), Z = sy(z * 16 / sc), d = 16 / sc * state.z;
+      path.rect(X, Z, d, d); cx += X + d / 2; cz += Z + d / 2; n++;
+    }
+  } else {
+    const v = f.vertices || [];
+    v.forEach(([x, z], k) => { const X = sx(x / sc), Z = sy(z / sc); if (k) path.lineTo(X, Z); else path.moveTo(X, Z); cx += X; cz += Z; n++; });
+    if (f.shape !== 'path' && v.length > 2) path.closePath();
+  }
+  return n ? { path, x: cx / n, y: cz / n } : null;
+}
+/**
+ * Frontiers like countries on a political wall map: the colour tints the land while the relief (or whatever base map
+ * is on) shows through, and the sea stays sea. The fills are drawn into their own canvas, the sea and lakes are cut out
+ * of it, and it is laid on the map twice: with the 'color' blend (hue and saturation from the frontier, light and shade
+ * from the map) and a light 'multiply' so pale ground (desert, ice) still shows the colour. The layer's opacity sets
+ * the strength of the tint.
+ */
 function drawFrontiers(g) {
-  const sc = state.scale;
-  g.lineJoin = 'round';
+  const shapes = [];
   for (const f of state.frontiers) {
     if (!frontierVisible(f)) continue;
-    const col = f.color || '#ffffff';
-    g.beginPath();
-    let cx = 0, cz = 0, n = 0;
-    if (f.shape === 'chunk') {
-      for (const [x, z] of (f.chunks || [])) {
-        const X = sx(x * 16 / sc), Z = sy(z * 16 / sc), d = 16 / sc * state.z;
-        g.rect(X, Z, d, d); cx += X + d / 2; cz += Z + d / 2; n++;
-      }
-    } else {
-      const v = f.vertices || [];
-      v.forEach(([x, z], k) => { const X = sx(x / sc), Z = sy(z / sc); if (k) g.lineTo(X, Z); else g.moveTo(X, Z); cx += X; cz += Z; n++; });
-      if (f.shape !== 'path' && v.length > 2) g.closePath();
-    }
-    if (!n) continue;
-    if (f.shape !== 'path') { g.fillStyle = col + '40'; g.fill(); }
-    g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 4; g.stroke();
-    g.strokeStyle = col; g.lineWidth = 2; g.stroke();
+    const p = frontierPath(f);
+    if (p) shapes.push([f, p]);
+  }
+  if (!shapes.length) return;
+  const op = g.globalAlpha;
+  if (frCanvas.width !== canvas.width || frCanvas.height !== canvas.height) { frCanvas.width = canvas.width; frCanvas.height = canvas.height; }
+  const fc = frCtx;
+  fc.setTransform(1, 0, 0, 1, 0, 0); fc.globalCompositeOperation = 'source-over'; fc.globalAlpha = 1;
+  fc.clearRect(0, 0, frCanvas.width, frCanvas.height);
+  fc.setTransform(DPR, 0, 0, DPR, 0, 0);
+  let fills = 0;
+  for (const [f, p] of shapes) if (f.shape !== 'path') { fc.fillStyle = f.color || '#ffffff'; fc.fill(p.path, 'evenodd'); fills++; }
+  if (fills) {
+    // cut out the sea and the lakes
+    fc.globalCompositeOperation = 'destination-out';
+    const mc = mosaic && mosaicCanvas('seamask');
+    if (mc) { fc.imageSmoothingEnabled = true; fc.drawImage(mc, sx(mosaic.cj0 * CELL), sy(mosaic.ci0 * CELL), mosaic.w * CELL * state.z, mosaic.h * CELL * state.z); }
+    for (const t of nativeDraws('b')) drawTileImage(fc, tileCanvas(t, 'seamask'), t.L, t.ti, t.tj, true);
+    fc.globalCompositeOperation = 'source-over';
+    g.save();
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalCompositeOperation = 'color'; g.globalAlpha = op * 0.9; g.drawImage(frCanvas, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = op * 0.22; g.drawImage(frCanvas, 0, 0);
+    g.restore();
+  }
+  g.lineJoin = 'round';
+  for (const [f, p] of shapes) {
+    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 3; g.stroke(p.path);
+    g.strokeStyle = f.color || '#ffffff'; g.lineWidth = 1.6; g.stroke(p.path);
+  }
+  g.globalAlpha = Math.max(op, 0.85);
+  for (const [f, p] of shapes) {
     const name = [f.name1, f.name2].filter(s => s && s !== 'null').join(' ');
     if (name && (f.webmapName || state.frontierAll)) {
       g.font = '600 13px system-ui'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#000';
-      g.strokeText(name, cx / n, cz / n); g.fillStyle = '#fff'; g.fillText(name, cx / n, cz / n); g.textAlign = 'start';
+      g.strokeText(name, p.x, p.y); g.fillStyle = '#fff'; g.fillText(name, p.x, p.y); g.textAlign = 'start';
     }
   }
+  g.globalAlpha = op;
 }
 
 // ── Waypoints ──
@@ -982,6 +1157,7 @@ function legendBar(title, stops, lo, hi, ticks, unit) {
 }
 function buildLegends() {
   let h = '';
+  if (LAYER.physical.on) h += physLegendHtml();
   if (LAYER.elevation.on) h += legendBar('Elevation', [...SEA_STOPS, ...HYPSO_STOPS.slice(1)], -8000, 5500, [-8000, -4000, 0, 2000, 5500], ' m');
   if (LAYER.temperature.on) h += legendBar('Mean annual temperature', TEMP_STOPS, -40, 42, [-40, -20, 0, 20, 40], '°C');
   if (LAYER.rainfall.on) h += legendBar('Annual rainfall', RAIN_STOPS, 0, 6000, [0, 1500, 3000, 4500, 6000], ' mm');
@@ -1005,6 +1181,22 @@ function buildLegends() {
   $('legends').innerHTML = h;
   const fa = $('fr-all');
   if (fa) fa.addEventListener('change', () => { state.frontierAll = fa.checked; legendDirty = true; draw(); });
+}
+const PHYS_KEY = [['Rainforest', [76, 134, 80]], ['Forest', [121, 160, 96]], ['Boreal / conifer', [106, 144, 98]], ['Wetland', [120, 151, 122]],
+  ['Savanna, woodland', [189, 191, 120]], ['Grassland', [180, 196, 131]], ['Steppe, scrub', [206, 200, 152]], ['Desert', [232, 218, 187]],
+  ['Tundra', [184, 190, 165]], ['Bare rock', [189, 186, 179]], ['Ice', ICE_RGB]];
+function physLegendHtml() {
+  let h = legendBar('Sea depth', BATHY_STOPS, -8000, 0, [-8, -6, -4, -2, 0], ' km');
+  if (state.phys.land === 'elev') h += legendBar('Land height', PHYS_HYPSO_STOPS, 0, 5500, [0, 1000, 2000, 3500, 5500], ' m');
+  else {
+    h += `<div class="legend"><div class="lt">Ground cover (biome ground shade)</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">` +
+      PHYS_KEY.map(([n, c]) => `<div class="bl-row"><span class="bl-sw" style="background:rgb(${c.map(Math.round)})"></span><span>${n}</span></div>`).join('') +
+      `<div class="bl-row"><span class="bl-sw" style="background:rgb(${LAKE_RGB})"></span><span>Lake, river</span></div></div>` +
+      (nativeOn() ? '' : '<div class="hint">Overview: ground estimated from the climate; zoom in for the biomes</div>') + '</div>';
+  }
+  if (state.phys.filter) h += `<div class="legend"><div class="lt">Biome filter</div><div class="hint">In colour: ${state.phys.items.map(it => escapeHtml(it.label)).join(', ')}; other land grey` +
+    (nativeOn() ? '' : ' (zoom in to apply)') + '</div></div>';
+  return h;
 }
 function biomeLegendHtml() {
   if (!nativeOn()) return `<div class="legend"><div class="lt">Biomes</div><div class="hint">Zoom in to see biomes</div></div>`;
@@ -1267,6 +1459,19 @@ function buildLayerPanel() {
     if (l.id === 'frontiers' && state.frontierStatus === 'missing') { row.title = 'MapFrontiers is not installed'; row.style.opacity = 0.55; }
     cb.onchange = () => { l.on = cb.checked; legendDirty = true; draw(); schedule(); saveLayers(); };
     op.oninput = () => { l.op = op.value / 100; draw(); saveLayers(); };
+    if (l.id === 'physical') {
+      const sub = document.createElement('div');
+      sub.className = 'layer-sub';
+      sub.innerHTML = '<button data-m="biome">Biome ground</button><button data-m="elev">Elevation tint</button><button data-m="filter">Filter…</button>';
+      const mark = () => sub.querySelectorAll('button').forEach(x => x.classList.toggle('active', x.dataset.m === state.phys.land));
+      mark();
+      sub.querySelectorAll('button').forEach(b => b.onclick = () => {
+        if (b.dataset.m === 'filter') { $('sec-phys').open = true; $('sec-phys').scrollIntoView({ block: 'nearest' }); $('phys-input').focus(); return; }
+        $('phys-land').value = b.dataset.m; $('phys-land').onchange(); mark();
+      });
+      $('phys-land').addEventListener('change', mark);
+      box.appendChild(sub);
+    }
     if (l.id === 'seasons') {
       const sub = document.createElement('div');
       sub.className = 'layer-sub';
@@ -1288,14 +1493,53 @@ function buildLayerPanel() {
   box.appendChild(hint);
 }
 function saveLayers() {
-  try { localStorage.setItem('tdx-layers', JSON.stringify({ l: LAYERS.map(l => [l.id, l.on, l.op]), s: state.seasonMode })); } catch (_) {}
+  try {
+    localStorage.setItem('tdx-layers', JSON.stringify({ l: LAYERS.map(l => [l.id, l.on, l.op]), s: state.seasonMode, pl: state.phys.land,
+      pf: state.phys.items.map(it => it.query) }));
+  } catch (_) {}
 }
+
+// ── Physical map: land colouring and biome filter ──
+function physChanged() {
+  const items = state.phys.items;
+  state.phys.filter = items.length ? new Set(items.flatMap(it => [...it.ids])) : null;
+  state.phys.gen++;
+  if (!LAYER.physical.on) { LAYER.physical.on = true; const cb = $('ly-physical'); if (cb) cb.checked = true; }
+  $('phys-badge').textContent = items.length ? items.length + ' kept' : '';
+  $('phys-chips').innerHTML = items.map((it, k) => `<span class="pchip">${escapeHtml(it.label)}<button data-k="${k}" title="Remove">×</button></span>`).join('');
+  $('phys-chips').querySelectorAll('button').forEach(b => b.onclick = () => { state.phys.items.splice(+b.dataset.k, 1); physChanged(); });
+  legendDirty = true; draw(); schedule(); saveLayers();
+}
+function physAdd(query) {
+  const r = resolveQuery(query);
+  if (!r) { toast('No biome or group by that name'); return false; }
+  if (!state.phys.items.some(it => it.label === r.label)) state.phys.items.push({ label: r.label, ids: r.ids, query });
+  physChanged();
+  return true;
+}
+$('phys-land').onchange = () => {
+  state.phys.land = $('phys-land').value; state.phys.gen++;
+  mosaicDirty = true;
+  if (!LAYER.physical.on) { LAYER.physical.on = true; const cb = $('ly-physical'); if (cb) cb.checked = true; }
+  legendDirty = true; draw(); schedule(); saveLayers();
+};
+$('btn-phys-add').onclick = () => { if (physAdd($('phys-input').value)) $('phys-input').value = ''; };
+$('phys-input').addEventListener('keydown', e => { if (e.key === 'Enter') $('btn-phys-add').onclick(); });
+$('btn-phys-clear').onclick = () => { state.phys.items = []; physChanged(); };
+$('btn-phys-search').onclick = () => {
+  if (!state.search) { toast('Run a biome search first'); return; }
+  state.phys.items = state.phys.items.filter(it => it.label !== state.search.label);
+  state.phys.items.push({ label: state.search.label, ids: state.search.ids, query: $('search-input').value });
+  physChanged();
+};
 function loadLayers() {
   try {
     const d = JSON.parse(localStorage.getItem('tdx-layers') || 'null');
     if (!d) return;
     for (const [id, on, op] of d.l) if (LAYER[id]) { LAYER[id].on = !!on; LAYER[id].op = clamp(+op, 0, 1); }
     if (['summer', 'winter', 'range'].includes(d.s)) state.seasonMode = d.s;
+    if (['biome', 'elev'].includes(d.pl)) state.phys.land = d.pl;
+    if (Array.isArray(d.pf)) state.phys.pending = d.pf.filter(q => typeof q === 'string').slice(0, 20);
   } catch (_) {}
 }
 let saveViewTimer = null;
@@ -1733,8 +1977,11 @@ async function init() {
   try {
     const list = await (await fetch('/api/biomes')).json();
     state.biomeList = list;
-    list.forEach(b => { b.rgb = hexRgb(b.color); state.biomeInfo[b.id] = b; });
+    list.forEach(b => { b.rgb = hexRgb(b.color); if (b.ground) b.groundRgb = hexRgb(b.ground); state.biomeInfo[b.id] = b; });
     buildSearchOptions();
+    $('phys-land').value = state.phys.land;
+    for (const q of state.phys.pending || []) { const r = resolveQuery(q); if (r) state.phys.items.push({ label: r.label, ids: r.ids, query: q }); }
+    if (state.phys.items.length) { const on = LAYER.physical.on; physChanged(); LAYER.physical.on = on; }
   } catch (_) {}
   buildLayerPanel();
   buildFilters();

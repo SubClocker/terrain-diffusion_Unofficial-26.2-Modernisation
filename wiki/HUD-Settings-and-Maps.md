@@ -287,6 +287,7 @@ The page is one big map that fills the window, with a panel on the left (**☰**
 |---|---|
 | **Relief** | Hillshaded terrain coloured by height, sea by depth (on by default) |
 | **Elevation** | Height colours without shading |
+| **Physical map (water contour)** | A printed-atlas look: the sea and lakes in depth blues (see below), a thin coastline, and land in the natural ground colour of its biomes over a soft relief. Off by default; it covers *Relief* when on |
 | **Temperature (year)** | Mean annual temperature |
 | **Annual rainfall** | Yearly precipitation in mm |
 | **Seasons** | Warmest month, coldest month or the annual range (pick with the buttons under the layer). These are the same seasonal ranges the weather and the calendar use, including `seasons.strength` |
@@ -295,11 +296,22 @@ The page is one big map that fills the window, with a panel on the left (**☰**
 | **Climate filter** | Dims land outside the ranges set in the *Climate filter* section |
 | **Contours** | Height lines; the interval adapts to the zoom (e.g. 10 m close in, 500 m far out), every fifth line bold; the legend gives the interval |
 | **Prevailing wind** | Arrows for the average surface wind over many simulated weeks of the world's weather model, bent around high ground and stronger on exposed ridges and over sea; longer and redder arrows are stronger |
-| **Frontiers** | MapFrontiers frontiers, filled and outlined in their colour with their names, like countries (only with MapFrontiers installed) |
+| **Frontiers** | MapFrontiers frontiers like countries on a political wall map: their colour tints the ground while the relief (or the physical map) shows through, with a thin border and the name (only with MapFrontiers installed). The opacity slider sets how strong the tint is |
 | **Search highlight** | The areas found by the biome search |
 | **Waypoints** | Your explorer waypoints |
 
 Each layer that has a scale shows a legend in the bottom right. Temperatures, rainfall and seasons come from the same climate data the world generator and the weather use.
+
+**Physical map.** The *Physical map (water contour)* layer draws the world the way a printed physical atlas does:
+
+- **Sea**: bathymetric blues from the real water depth: pale turquoise over the continental shelf and in shallow seas, deeper blue down the slope, navy in the abyss, with a soft shading of the sea floor so ridges, trenches and seamounts show. A thin dark line marks the coast.
+- **Lakes and rivers** in clear blue. Ice shelves and sea ice are white.
+- **Land**, coloured by one of (*Physical map* section, or the buttons under the layer):
+  - **Biome ground shade** (default): every biome has a soft ground-cover colour: dense greens for rainforest and forests, darker green for wetlands, olive and yellow-green for savanna and grassland, khaki for steppe and scrub, pale sand for deserts, grey-green for tundra, grey for bare rock and high scree, white for ice and glaciers. The colours blend smoothly across biome borders and are lit by a soft hillshade, so mountain ranges read as on a wall map. Zoomed far out, where no biome tiles are loaded, the ground colour is estimated from the climate (temperature and rainfall) and turns into the biome colours as you zoom in.
+  - **Elevation tint**: green lowlands, yellow and tan hills, brown mountains, white peaks.
+- **Biome filter**: type a biome or a group (`Group: forest`…) and press **Keep**; the kept biomes stay in full colour while all other land fades to neutral grey. Several can be kept; each chip has a **×**. **Use search result** keeps the biomes of the current biome search. The filter applies to detail tiles (zoom in); the legend says so when you are too far out.
+
+The legend shows the depth scale and the ground-cover key (or the height scale). The look works at every zoom; the tiles are drawn in the browser from the same cached data tiles as the other layers.
 
 **Information under the mouse.** A panel in the top right shows the block x/z, the height in metres and as block y, the slope, the biome, the mean, warmest-month and coldest-month temperature, rainfall, the prevailing wind and the distance from you. Far out (no detail tile loaded) the values come from the coarse grid and are marked approximate.
 

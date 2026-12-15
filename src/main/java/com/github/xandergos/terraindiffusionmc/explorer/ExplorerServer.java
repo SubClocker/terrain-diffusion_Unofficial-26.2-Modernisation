@@ -105,23 +105,29 @@ public final class ExplorerServer {
         server.createContext("/api/status", guard(ExplorerServer::handleStatus));
         server.createContext("/api/seed", guard(ExplorerServer::handleSeed));
         server.createContext("/api/new_seed", guard(ExplorerServer::handleNewSeed));
-        server.createContext("/api/coarse.png", guard(ExplorerServer::handleCoarsePng));
-        server.createContext("/api/coarse_data.json", guard(ExplorerServer::handleCoarseData));
-        server.createContext("/api/coarse_stats", guard(ExplorerServer::handleCoarseStats));
-        server.createContext("/api/detail.png", guard(ExplorerServer::handleDetailPng));
-        server.createContext("/api/detail_raw", guard(ExplorerServer::handleDetailRaw));
-        server.createContext("/api/detail_biomes", guard(ExplorerServer::handleDetailBiomes));
+        server.createContext("/api/coarse.png", heavy(guard(ExplorerServer::handleCoarsePng)));
+        server.createContext("/api/coarse_data.json", heavy(guard(ExplorerServer::handleCoarseData)));
+        server.createContext("/api/coarse_stats", heavy(guard(ExplorerServer::handleCoarseStats)));
+        server.createContext("/api/detail.png", heavy(guard(ExplorerServer::handleDetailPng)));
+        server.createContext("/api/detail_raw", heavy(guard(ExplorerServer::handleDetailRaw)));
+        server.createContext("/api/detail_biomes", heavy(guard(ExplorerServer::handleDetailBiomes)));
         server.createContext("/api/biomes", guard(ExplorerServer::handleBiomeList));
         server.createContext("/api/players", guard(ExplorerServer::handlePlayers));
-        server.createContext("/api/tile_base", guard(ExplorerServer::handleTileBase));
-        server.createContext("/api/tile_biome", guard(ExplorerServer::handleTileBiome));
-        server.createContext("/api/climate_tile", guard(ExplorerServer::handleClimateTile));
+        server.createContext("/api/tile_base", heavy(guard(ExplorerServer::handleTileBase)));
+        server.createContext("/api/tile_biome", heavy(guard(ExplorerServer::handleTileBiome)));
+        server.createContext("/api/climate_tile", heavy(guard(ExplorerServer::handleClimateTile)));
         server.createContext("/api/waypoints", guard(ExplorerServer::handleWaypoints));
         server.createContext("/api/teleport", guard(ExplorerServer::handleTeleport));
         server.createContext("/api/whoami", guard(ExplorerServer::handleWhoAmI));
         server.createContext("/api/frontiers", guard(ExplorerServer::handleFrontiers));
-        // a few threads, so the map's tiles, the players and the mouse-over keep answering while a tile computes;
-        // the pipeline itself still runs one job at a time on its inference thread
+        // Requests that may wait for the terrain pipeline run on their own pool (see heavy()), so the page, the
+        // players, waypoints and teleport keep answering while tiles compute. The pipeline itself still runs one
+        // job at a time on its inference thread.
+        HEAVY_POOL = Executors.newFixedThreadPool(8, r -> {
+            Thread t = new Thread(r, "terrain-explorer-tiles");
+            t.setDaemon(true);
+            return t;
+        });
         server.setExecutor(Executors.newFixedThreadPool(4, r -> {
             Thread t = new Thread(r, "terrain-explorer-http");
             t.setDaemon(true);
@@ -139,6 +145,7 @@ public final class ExplorerServer {
             SERVER.stop(0);
             SERVER = null;
             SERVER_PORT = -1;
+            if (HEAVY_POOL != null) { HEAVY_POOL.shutdownNow(); HEAVY_POOL = null; }
             KEYS.clear();
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
@@ -538,6 +545,8 @@ public final class ExplorerServer {
             e.put("ocean", b.ocean);
             e.put("enabled", AzonalBiomeToggles.enabled(b));
             e.put("search_groups", searchGroups(b));
+            e.put("ground", String.format("#%06x", ExplorerGround.groundColor(b)));
+            e.put("ice", ExplorerGround.isIce(b));
             list.add(e);
         }
         sendJson(ex, 200, list);
@@ -720,6 +729,24 @@ public final class ExplorerServer {
      * through a DNS name pointing at 127.0.0.1), and anything that changes state must be a POST carrying the
      * X-TD-Explorer header, which a page on another site cannot send without the browser asking first (CORS).
      */
+    /** Pool for requests that wait on the pipeline; created with the server, shut down with it. */
+    private static volatile java.util.concurrent.ExecutorService HEAVY_POOL;
+
+    /** Hands the exchange to the heavy pool, freeing the HTTP thread at once (the guard closes the exchange). */
+    private static HttpHandler heavy(HttpHandler h) {
+        return ex -> {
+            java.util.concurrent.ExecutorService pool = HEAVY_POOL;
+            if (pool == null) { ex.close(); return; }
+            try {
+                pool.execute(() -> {
+                    try { h.handle(ex); } catch (Throwable t) { ex.close(); }
+                });
+            } catch (java.util.concurrent.RejectedExecutionException e) {
+                ex.close();
+            }
+        };
+    }
+
     private static HttpHandler guard(HttpHandler h) {
         return ex -> {
             try {
