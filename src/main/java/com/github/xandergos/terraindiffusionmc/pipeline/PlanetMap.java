@@ -603,7 +603,8 @@ public final class PlanetMap implements HintMap {
         double rho = Math.hypot(xy[0], xy[1]);
         double p = polar.signedDistance(xy[0], xy[1]);
         p += 12 * cyl(polDet, col, row) * smooth(PolarContinent.KEEP_OUT, PolarContinent.KEEP_OUT * 1.5, rho);
-        double f = polarF(p);
+        // fade the polar sea in from 44 degrees, so it joins the open ocean without a step (islands keep their own)
+        double f = polarF(p) - 0.8 * (1 - smooth(POLAR_LAT0, POLAR_LAT0 + 8, towardLand(WorldPlanet.latitudeOfRow(row))));
         if (polarIslands.length > 0) {
             double wx = col + 2.5 * cyl(warp4x, col, row), wy = row + 1.2 * cyl(warp4y, col, row);
             for (Lobe l : polarIslands) {
@@ -618,8 +619,7 @@ public final class PlanetMap implements HintMap {
                 f = Math.max(f, polarF(pk));
             }
         }
-        // fade the polar sea in from 44 degrees, so it joins the open ocean without a step
-        return f - 0.8 * (1 - smooth(POLAR_LAT0, POLAR_LAT0 + 8, towardLand(WorldPlanet.latitudeOfRow(row))));
+        return f;
     }
 
     /** Coarse cells from the ocean pole with no land (the cap is 21). */
