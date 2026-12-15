@@ -1,0 +1,98 @@
+package com.github.xandergos.terraindiffusionmc.explorer;
+
+import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+
+import java.util.regex.Pattern;
+
+/**
+ * "Ground shade" of each biome for the explorer's physical map: the soft, slightly desaturated colour the ground cover
+ * of that biome has on a printed physical atlas (dense greens for rainforest, olive for savanna and grassland, sand for
+ * desert, khaki for steppe and scrub, grey-green for tundra, grey for bare rock, white for ice). Only a map colour;
+ * nothing here touches the world.
+ */
+final class ExplorerGround {
+
+    private ExplorerGround() {}
+
+    private record Rule(Pattern key, int rgb) {}
+
+    private static Rule r(String re, int rgb) {
+        return new Rule(Pattern.compile(re), rgb);
+    }
+
+    /** Checked in order against the biome key; the first match wins. */
+    private static final Rule[] RULES = {
+            // ice and snow
+            r("ice_sheet|ice_shelf|pack_ice|blue_ice|multiyear_ice|melt_pond|alpine_glacier", 0xf2f5f7),
+            r("debris_covered_glacier|rock_glacier", 0xc4c2bd),
+            // bare rock, scree, volcanic ground
+            r("nunataks|dry_valley|fellfield|scree|avalanche", 0xbdbab3),
+            r("black_sand|basalt|lava_tubes", 0x8c8984),
+            r("mossy_lava|kipuka", 0x7f9470),
+            r("geothermal|travertine", 0xcfc6b2),
+            r("badlands|painted_hills|slot_canyon|slickrock|gibber|balancing_rocks|inselbergs", 0xcfa98a),
+            r("karst|limestone_pavement|chalk_cliffs|sea_cliffs", 0xc9c7b9),
+            // pale ground: salt, gypsum, sand
+            r("salt_flats|gypsum", 0xf0ece2),
+            r("beach|dune_field|coppice_dunes", 0xeadfc2),
+            r("tidal_mudflats|takyr", 0xc9c0aa),
+            r("polygon_ground|polar_desert", 0xd8d7d0),
+            r("hot_desert|coastal_desert|hamada", 0xe8dabb),
+            r("cold_desert|puna_desert|desert_chaparral", 0xddd1b6),
+            r("desert_palm_oasis|lomas_fog_oasis|bofedal", 0xa9b98a),
+            r("alluvial_fan|cactus_bajada|joshua_tree", 0xd9c9a2),
+            // wetlands (darker greens)
+            r("mangrove|nipa_palm|deepwater_swamp|bottomland|alder_carr|riparian", 0x5f8a62),
+            r("salt_marsh|seagrass", 0x8fa585),
+            r("bog|fen|muskeg|mire|marsh|reed_bed|prairie_potholes|flooded", 0x78977a),
+            // tundra
+            r("high_arctic", 0xc9cdbd),
+            r("wet_sedge_tundra|tussock_tundra|shrub_tundra", 0xaab597),
+            r("alpine_tundra|kobresia|afroalpine", 0xb7bb9c),
+            r("forest_tundra|lichen_woodland|krummholz|mountain_birch|moth_killed", 0x9caa8a),
+            // dense forests
+            r("tropical_rainforest|kerangas|dipterocarp|cloud_forest|elfin", 0x4c8650),
+            r("perhumid|redwood|valdivian|kauri|sequoia|mossy_maple|hemlock|boreal_rainforest", 0x55875a),
+            r("monsoon|semi_evergreen|bamboo|subtropical_evergreen", 0x669a58),
+            r("boreal_forest|taiga|subalpine_forest|montane_conifer|larch|black_spruce|stone_pine|dwarf_mountain_pine|bor$", 0x6a9062),
+            r("burn", 0x8f9474),
+            r("deciduous|beech|hemiboreal|silver_birch|aspen|eucalypt|longleaf|closed_cone|bristlecone", 0x79a060),
+            // woodlands, savanna, scrub
+            r("mediterranean_woodland|blue_oak|dehesa|pinyon|gambel|oak_barrens|grassy_gum|mopane|yatay|saxaul", 0x9aa86c),
+            r("forest_savanna|wooded_savanna|montane_savanna|murundu|baobab", 0xa5b26a),
+            r("thorn|spiny|espinal|thornveld|mesquite", 0xbcb67a),
+            r("savanna|palm_grassland", 0xbdbf78),
+            r("chaparral|sage_scrub|succulent|fynbos|mallee|renosterveld|kwongan|heath", 0xa7aa7a),
+            // steppe and grassland
+            r("desert_steppe|semi_desert|chenopod|saline_steppe|karoo|scabland|shrub_steppe", 0xd2c99c),
+            r("steppe|shortgrass|sandhills", 0xc8c690),
+            r("meadow|tussock_sedge", 0xa3bf80),
+            r("prairie|parkland|flint_hills|grassland|forest_steppe", 0xb4c483),
+    };
+
+    /** Ground shade as 0xRRGGBB. */
+    static int groundColor(TDBiome b) {
+        String k = b.path;
+        boolean ice = RULES[0].key.matcher(k).find();
+        if (b.ocean && !ice) return 0xe2dcc4;   // a sea biome where the ground is above water: shoals and sand bars
+        for (Rule rule : RULES) if (rule.key.matcher(k).find()) return rule.rgb;
+        return switch (b.group) {
+            case FOREST, TEMPERATE_RAINFOREST -> 0x6f9a5e;
+            case MEDITERRANEAN -> 0xa7aa7a;
+            case STEPPE -> 0xc8c690;
+            case DESERT -> 0xe3d6b8;
+            case PLAINS -> 0xb4c483;
+            case TUNDRA -> 0xb3b99f;
+            case SAVANNA -> 0xbdbf78;
+            case WETLAND -> 0x78977a;
+            case POLAR -> 0xf2f5f7;
+            case AZONAL -> 0xbdbab3;
+            case TRANSITIONAL -> 0xb0b88a;
+        };
+    }
+
+    /** True where the biome's surface is ice (also ice shelves and sea ice, which the physical map paints white). */
+    static boolean isIce(TDBiome b) {
+        return groundColor(b) == 0xf2f5f7;
+    }
+}

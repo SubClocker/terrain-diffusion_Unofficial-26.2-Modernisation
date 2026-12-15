@@ -275,18 +275,57 @@ Temperature and Rain and snow are one at a time (clicking the lit one switches i
 
 ## Terrain explorer (`/td-explore`)
 
-`/td-explore` prints a clickable link (by default `http://localhost:19801`, see `explorer.port`) to an interactive map of the world in your browser. Use it to scout continents, mountains, islands and climates before travelling.
+`/td-explore` prints a clickable link (by default `http://localhost:19801`, see `explorer.port`) to an interactive map of the world in your browser. Use it to scout continents, mountains, islands, climates and biomes before travelling, and to keep waypoints. The link carries a private key (`#k=…`) that tells the explorer which player opened it; keep the link to yourself.
 
-| Part | What it does |
+The page is one big map that fills the window, with a panel on the left (**☰** or **P** folds it away; on narrow windows it opens over the map).
+
+**Moving around.** Drag to pan, turn the mouse wheel to zoom smoothly (towards the mouse), double-click to zoom in, or use the arrow keys, **+** / **−** and the buttons on the right. **◎** / **F** (*Find me*) centres the map on you. Far out, the map is drawn from the coarse climate grid (one pixel = 256 native pixels); closer in, it loads detailed tiles at three resolutions (1, 2 and 4 native pixels per map pixel) as you need them. The view is remembered per world.
+
+**Layers** (each with a checkbox and an opacity slider; the choice is remembered):
+
+| Layer | What it shows |
 |---|---|
-| **Overview map** | The whole region around the origin at coarse resolution. **Zoom In** / **Zoom Out** and the arrow buttons move it. Click it to open the detail view there. |
-| **Detail map** | A close view. Views: **Relief** (default), **Elevation**, **Temperature**, **Biomes**. The arrow buttons pan it. |
-| **Biomes view** | The biome map with hillshading, a legend sorted by area, and the biome name under the mouse. The world's azonal biome switches are respected. |
-| **Rivers** checkbox | Rivers and lakes drawn as the game carves them (on by default; hidden when the world has rivers switched off) |
-| **Climate filter** | Sliders for elevation (m), temperature (°), temperature variation (T std), precipitation and precipitation variation (P CV). Switch the filter on with its checkbox; places outside the chosen ranges are dimmed on the overview. **Load Stats for Sliders** sets each slider's range to the lowest and highest values in the area the overview shows. |
-| **Coordinate Helper** | Shows how many metres one block is and a scale bar; click the detail map to get the block x and z there and a `/tp x ~ z` command you can click to copy |
-| **Live players** | Markers with heading arrows for the players in the world, refreshed every 2 seconds; **Find me** centres both maps on you |
-| **Seed** | The world's seed is shown; it cannot be changed while a world is open |
+| **Relief** | Hillshaded terrain coloured by height, sea by depth (on by default) |
+| **Elevation** | Height colours without shading |
+| **Physical map (water contour)** | A printed-atlas look: the sea and lakes in depth blues (see below), a thin coastline, and land in the natural ground colour of its biomes over a soft relief. Off by default; it covers *Relief* when on |
+| **Temperature (year)** | Mean annual temperature |
+| **Annual rainfall** | Yearly precipitation in mm |
+| **Seasons** | Warmest month, coldest month or the annual range (pick with the buttons under the layer). These are the same seasonal ranges the weather and the calendar use, including `seasons.strength` |
+| **Biomes** | The biome of every block, from the same classifier the world uses, with the world's azonal switches. Only when zoomed in (detail tiles) |
+| **Rivers & lakes** | Rivers and lakes as the game carves them (hidden when the world has rivers switched off) |
+| **Climate filter** | Dims land outside the ranges set in the *Climate filter* section |
+| **Contours** | Height lines; the interval adapts to the zoom (e.g. 10 m close in, 500 m far out), every fifth line bold; the legend gives the interval |
+| **Prevailing wind** | Arrows for the average surface wind over many simulated weeks of the world's weather model, bent around high ground and stronger on exposed ridges and over sea; longer and redder arrows are stronger |
+| **Frontiers** | MapFrontiers frontiers like countries on a political wall map: their colour tints the ground while the relief (or the physical map) shows through, with a thin border and the name (only with MapFrontiers installed). The opacity slider sets how strong the tint is |
+| **Search highlight** | The areas found by the biome search |
+| **Waypoints** | Your explorer waypoints |
+
+Each layer that has a scale shows a legend in the bottom right. Temperatures, rainfall and seasons come from the same climate data the world generator and the weather use.
+
+**Physical map.** The *Physical map (water contour)* layer draws the world the way a printed physical atlas does:
+
+- **Sea**: bathymetric blues from the real water depth: pale turquoise over the continental shelf and in shallow seas, deeper blue down the slope, navy in the abyss, with a soft shading of the sea floor so ridges, trenches and seamounts show. A thin dark line marks the coast.
+- **Lakes and rivers** in clear blue. Ice shelves and sea ice are white.
+- **Land**, coloured by one of (*Physical map* section, or the buttons under the layer):
+  - **Biome ground shade** (default): every biome has a soft ground-cover colour: dense greens for rainforest and forests, darker green for wetlands, olive and yellow-green for savanna and grassland, khaki for steppe and scrub, pale sand for deserts, grey-green for tundra, grey for bare rock and high scree, white for ice and glaciers. The colours blend smoothly across biome borders and are lit by a soft hillshade, so mountain ranges read as on a wall map. Zoomed far out, where no biome tiles are loaded, the ground colour is estimated from the climate (temperature and rainfall) and turns into the biome colours as you zoom in.
+  - **Elevation tint**: green lowlands, yellow and tan hills, brown mountains, white peaks.
+- **Biome filter**: type a biome or a group (`Group: forest`…) and press **Keep**; the kept biomes stay in full colour while all other land fades to neutral grey. Several can be kept; each chip has a **×**. **Use search result** keeps the biomes of the current biome search. The filter applies to detail tiles (zoom in); the legend says so when you are too far out.
+
+The legend shows the depth scale and the ground-cover key (or the height scale). The look works at every zoom; the tiles are drawn in the browser from the same cached data tiles as the other layers.
+
+**Information under the mouse.** A panel in the top right shows the block x/z, the height in metres and as block y, the slope, the biome, the mean, warmest-month and coldest-month temperature, rainfall, the prevailing wind and the distance from you. Far out (no detail tile loaded) the values come from the coarse grid and are marked approximate.
+
+**Biome search.** Type a biome (the list suggests every biome that is switched on in this world) or a group such as `Group: forest`, `Group: grassland`, `Group: desert`, `Group: tundra`, `Group: wetland`, `Group: alpine` or `Group: coast`, choose to search from your player or the map centre and how far (about 45 to 135 km), and press **Find**. The matching areas light up on the map and the nearest are listed with their distance; **Show** centres the map on one, **Teleport** takes you there. **Search further** widens the search. Searching computes detail tiles, so wide searches take a while the first time.
+
+**Waypoints.** Right-click the map (or use **Add at map centre** / **Add at my player**) to add a waypoint with a name, a note and a colour. Waypoints are stored per world in `<world>/terrain-diffusion/explorer_waypoints.json`. Click one in the list to centre it; edit, delete or teleport with its buttons. **Export JourneyMap** downloads a zip with one JourneyMap waypoint file per waypoint (unzip its `waypoints` folder into `journeymap/data/<sp or mp>/<world>/` while the game is closed; JourneyMap 6 imports them at the next start). **Export Xaero** downloads a Xaero's Minimap waypoint file (copy it over `mw$default_1.txt` in the world's `XaeroWaypoints/<world>/dim%0/` folder, or merge the lines).
+
+**Teleport.** The right-click menu, the search results and the waypoint list can teleport you. It works like `/tp`: you need operator rights (permission level 2), or cheats enabled in single player. The explorer only teleports the player whose `/td-explore` link is open, on the server thread, to the ground (or water surface) at the chosen x/z. Without the right, the buttons are greyed out and the right-click menu still offers **Copy /tp command**.
+
+**Frontiers (MapFrontiers).** With MapFrontiers installed, the global overworld frontiers appear as a layer. Frontiers hidden from web maps in MapFrontiers (the *Webmap* visibility flag) stay hidden unless you tick *include those hidden from web maps* in the layer's legend. Personal frontiers are not shown. The list refreshes every 10 seconds.
+
+**Climate filter, coordinates, seed.** The climate filter dims places outside the chosen elevation, temperature, seasonality and rainfall ranges; **Fit sliders to the view** sets the ranges to what the view shows. The *Coordinates* section shows metres per block and the block coordinates of the last click (with a `/tp` command to copy), and **Go** jumps to typed coordinates. The seed is shown and cannot be changed while a world is open. Live players are drawn with heading arrows and refreshed every 2 seconds.
+
+**Safety.** The explorer listens on `localhost` only. It refuses requests whose `Host` is not localhost, and changes (waypoints, teleport) need a header a foreign web page cannot send without the browser asking first. It only reads the world; it never changes how chunks generate.
 
 The explorer runs inside the game (or server) and only while it is running.
 

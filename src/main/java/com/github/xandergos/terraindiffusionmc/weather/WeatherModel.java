@@ -548,4 +548,21 @@ public final class WeatherModel {
     private static float clamp01(float v) {
         return v < 0f ? 0f : (v > 1f ? 1f : v);
     }
+
+    /**
+     * The climatological surface wind of this model (m/s, x east, z south): the mean over many epochs of the steering
+     * flow's direction times the surface speed {@link #sample} gives it, before the turns around lows and highs, which
+     * average out. Read-only; for maps of the prevailing wind.
+     */
+    public double[] prevailingWind(int epochs) {
+        double su = 0, sv = 0;
+        for (long k = 0; k < epochs; k++) {
+            double[] u = steer(k);
+            double us = Math.hypot(u[0], u[1]);
+            double speed = 2.5 + 5.0 * (us - SPEED_MIN) / (SPEED_MAX - SPEED_MIN);
+            su += u[0] / Math.max(1e-6, us) * speed;
+            sv += u[1] / Math.max(1e-6, us) * speed;
+        }
+        return new double[]{su / Math.max(1, epochs), sv / Math.max(1, epochs)};
+    }
 }
