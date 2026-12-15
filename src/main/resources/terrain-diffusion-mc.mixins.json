@@ -33,6 +33,8 @@
     "SurfaceSystemBandMixin",
     "SweetBerryBushFarmingMixin",
     "TreeFeatureMixin",
+    "TreeFeatureDisturbanceMixin",
+    "SnowAndFreezeDisturbanceMixin",
     "VerticalAnchorAbsoluteMixin",
     "WeatherCommandMixin",
     "WorldCarverMixin",

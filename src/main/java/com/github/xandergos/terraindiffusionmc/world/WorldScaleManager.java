@@ -141,6 +141,8 @@ public final class WorldScaleManager {
         WorldFarming.set(WorldFarming.GENTLE);
         // and today's biome borders
         WorldBiomes.set(WorldBiomes.CURRENT);
+        // --- disturbance (feat-disturbance) ---
+        WorldDisturbance.reset();
     }
 
     /**
@@ -253,6 +255,8 @@ public final class WorldScaleManager {
                 com.github.xandergos.terraindiffusionmc.weather.Season.format(
                         com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(serverWorld.getOverworldClockTime())),
                 WorldFarming.current().id);
+        // --- disturbance (feat-disturbance) ---
+        WorldDisturbance.initialize(serverWorld, startingNewWorld);
     }
 
     /**
