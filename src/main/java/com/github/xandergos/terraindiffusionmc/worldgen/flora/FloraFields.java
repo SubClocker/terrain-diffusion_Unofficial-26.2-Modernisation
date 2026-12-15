@@ -56,14 +56,15 @@ final class FloraFields {
     private static final java.util.concurrent.atomic.AtomicReferenceArray<FloraFields> PATCHES =
             new java.util.concurrent.atomic.AtomicReferenceArray<>(SLOTS);
 
-    private final int scale;
+    /** The tiles' cache stamp (seed, scale, world options) the patch was computed for: a new world never reuses it. */
+    private final long stamp;
 
     /** The fields of the decision window of the chunk at (cx, cz), assembled from cached patches. */
     FloraFields(LocalTerrainProvider provider, int cx, int cz) {
         this.provider = provider;
         this.tileSize = TerrainDiffusionConfig.tileSize();
         this.tileShift = Integer.numberOfTrailingZeros(tileSize);
-        this.scale = WorldScaleManager.getCurrentScale();
+        this.stamp = LocalTerrainProvider.cacheStamp();
         this.n = N;
         this.x0 = cx - M;
         this.z0 = cz - M;
@@ -122,12 +123,12 @@ final class FloraFields {
      * computes a patch twice, with the same result.
      */
     private static FloraFields patch(LocalTerrainProvider provider, int px, int pz) {
-        int scale = WorldScaleManager.getCurrentScale();
+        long stamp = LocalTerrainProvider.cacheStamp();
         int slot = (int) (FloraFeature.hash(0x5EEDL, px >> 3, pz >> 3, 77) & (SLOTS - 1)) & ~1;
         FloraFields q = PATCHES.get(slot);
-        if (q != null && q.x0 == px && q.z0 == pz && q.provider == provider && q.scale == scale) return q;
+        if (q != null && q.x0 == px && q.z0 == pz && q.provider == provider && q.stamp == stamp) return q;
         FloraFields q2 = PATCHES.get(slot | 1);
-        if (q2 != null && q2.x0 == px && q2.z0 == pz && q2.provider == provider && q2.scale == scale) return q2;
+        if (q2 != null && q2.x0 == px && q2.z0 == pz && q2.provider == provider && q2.stamp == stamp) return q2;
         FloraFields fresh = new FloraFields(provider, px, pz, P);
         if (!fresh.ok) return null;
         if (q != null) PATCHES.set(slot | 1, q);
@@ -140,7 +141,7 @@ final class FloraFields {
         this.provider = provider;
         this.tileSize = TerrainDiffusionConfig.tileSize();
         this.tileShift = Integer.numberOfTrailingZeros(tileSize);
-        this.scale = WorldScaleManager.getCurrentScale();
+        this.stamp = LocalTerrainProvider.cacheStamp();
         this.n = size;
         this.x0 = px;
         this.z0 = pz;
