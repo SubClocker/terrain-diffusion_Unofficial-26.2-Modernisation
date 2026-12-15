@@ -14,13 +14,23 @@ import java.util.stream.IntStream;
  * x (one period = {@link WorldPlanet#PERIOD_CELLS} coarse cells) and with true latitude along z, in place of
  * {@link SyntheticMapFactory}'s endless noise.
  *
- * <p><b>Land.</b> A field of continents built in block space (so they are not distorted in game). Earth: six
+ * <p><b>Geometry.</b> The map's rows are equally spaced in latitude ({@link WorldPlanet}: true north-south
+ * distance), so a cell's ground is {@code cos(latitude)} of an equatorial cell's east-west. Everything here is
+ * authored ON THE SPHERE and only read out on the flat map: noise is sampled at the point's place on a sphere of
+ * radius {@link #RC} cells ({@link #sph}), continents and islands are ellipses in true distances round their centres
+ * (great-circle distance and bearing, {@link Lobe#e}), the polar continent is a cap round the pole, and every
+ * share of the planet (land share, land per latitude band, the elevation ranks) is AREA-WEIGHTED
+ * ({@link #areaSample}). So the shapes are right on a globe and merely stretched east-west on the flat world
+ * towards the poles, where a pole (a point) is a whole row.
+ *
+ * <p><b>Land.</b> A field of continents built in true distances. Earth: six
  * continents of Earth's sizes and latitude spans (a Eurasia, an Africa, two Americas, an Australia, a Greenland) and a
  * polar continent at one pole (per seed, the north or the south one), with lobes, bays, multi-scale domain warp for
  * peninsulas and coasts, and islands; Supercontinent: one Pangaea (Laurasia and Gondwana joined at the equator, a
  * Tethys gulf, an inland sea, bays) reaching the polar land, with micro-continents and island arcs. The field is
  * rank-mapped onto Earth's elevation distribution over the whole planet, so land covers {@link #LAND_SHARE} of the
- * planet (equal-area projection: of the blocks too). The seam (longitude 180) is put in the widest ocean.
+ * planet's true area (of the flat world's blocks it is more: high latitudes are stretched). The seam (longitude
+ * 180) is put in the widest ocean.
  *
  * <p><b>Climate.</b> Annual sea-level temperature from latitude (Earth's zonal means) bent by the general
  * circulation: the ITCZ follows the land, ocean currents warm or cool coasts by their place in the gyres (cold
@@ -35,7 +45,7 @@ public final class PlanetMap implements HintMap {
     static final int NC = WorldPlanet.PERIOD_CELLS;
     static final int ZP = WorldPlanet.POLE_CELLS;
     static final double KM_PER_CELL = 7.68;
-    /** Cylinder radius of the periodic noise, in cells. */
+    /** The planet's radius in cells (of true distance). */
     static final double RC = NC / (2 * Math.PI);
     /** Grid stride (cells) of the precomputed fields. */
     static final int G = 4;
@@ -96,7 +106,98 @@ public final class PlanetMap implements HintMap {
     final byte[] gLand;
     private final float[] lapseConst;
 
-    private record Lobe(double cx, double cy, double a, double b, double angle, double weight, boolean carve) {}
+    /**
+     * An ellipse of land (or a carved gulf) on the sphere: centre at (col {@code cx}, row {@code cy}), half-axes
+     * {@code a} and {@code b} in cells of true distance, the a-axis turned {@code angle} from east towards south.
+     */
+    private static final class Lobe {
+        final double cx, cy, a, b, angle, weight;
+        final boolean carve;
+        /** Unit vectors: the centre, and the two axes in its tangent plane. */
+        private final double[] c, ax1, ax2;
+        private final double cosReach;
+
+        Lobe(double cx, double cy, double a, double b, double angle, double weight, boolean carve) {
+            this.cx = cx;
+            this.cy = cy;
+            this.a = a;
+            this.b = b;
+            this.angle = angle;
+            this.weight = weight;
+            this.carve = carve;
+            double lam = 2 * Math.PI * cx / NC, phi = Math.toRadians(WorldPlanet.latitudeOfRow(cy));
+            double cl = Math.cos(lam), sl = Math.sin(lam), cp = Math.cos(phi), sp = Math.sin(phi);
+            c = new double[]{cp * cl, cp * sl, sp};
+            double[] east = {-sl, cl, 0}, south = {sp * cl, sp * sl, -cp};
+            double ca = Math.cos(angle), sa = Math.sin(angle);
+            ax1 = new double[3];
+            ax2 = new double[3];
+            for (int k = 0; k < 3; k++) {
+                ax1[k] = east[k] * ca + south[k] * sa;
+                ax2[k] = -east[k] * sa + south[k] * ca;
+            }
+            cosReach = Math.cos(Math.min(Math.PI, Math.max(a, b) * 1.6 / RC));
+        }
+
+        /**
+         * 1 at the centre, 0 on the ellipse, negative outside, at unit vector (ux, uy, uz): the point's great-circle
+         * distance and bearing from the centre, laid out flat (azimuthal equidistant), in the ellipse's axes.
+         * NaN beyond 1.6 of the larger half-axis when {@code cut}.
+         */
+        double e(double ux, double uy, double uz, boolean cut) {
+            double cosd = ux * c[0] + uy * c[1] + uz * c[2];
+            if (cut && cosd < cosReach) return Double.NaN;
+            double x = ux * ax1[0] + uy * ax1[1] + uz * ax1[2], y = ux * ax2[0] + uy * ax2[1] + uz * ax2[2];
+            double sind = Math.sqrt(x * x + y * y);
+            double d = Math.atan2(sind, cosd);
+            double k = sind > 1e-9 ? d / sind * RC : RC;
+            double u = x * k / a, v = y * k / b;
+            return 1 - Math.sqrt(u * u + v * v);
+        }
+    }
+
+    /** Unit vector of the point (col, row) on the sphere. */
+    private static double[] unit(double col, double row) {
+        double lam = 2 * Math.PI * col / NC, phi = Math.toRadians(WorldPlanet.latitudeOfRow(row));
+        double cp = Math.cos(phi);
+        return new double[]{cp * Math.cos(lam), cp * Math.sin(lam), Math.sin(phi)};
+    }
+
+    /** Noise at a unit vector's place on the sphere (cells of true distance; no seam, no pole artefact). */
+    private static float sph(FastNoiseLite n, double[] u) {
+        return n.GetNoise((float) (RC * u[0]), (float) (RC * u[1]), (float) (RC * u[2]));
+    }
+
+    /** {@link #sph} of another, independent part of the same noise ({@code off} cells away in 3-D). */
+    private static float sph(FastNoiseLite n, double[] u, double off) {
+        return n.GetNoise((float) (RC * u[0] + off), (float) (RC * u[1] - 0.7 * off), (float) (RC * u[2] + 0.4 * off));
+    }
+
+    /** The column {@code dxTrue} cells of true distance east of column {@code cx}, on row {@code row}. */
+    private static double colAt(double cx, double row, double dxTrue) {
+        return cx + dxTrue / Math.max(0.15, WorldPlanet.areaWeight(WorldPlanet.latitudeOfRow(row)));
+    }
+
+    /** Area weight (cos latitude) of grid row g. */
+    private static double gridWeight(int g) {
+        int row = GR0 + g * G;
+        return Math.abs(row) > ZP ? 0 : WorldPlanet.areaWeight(WorldPlanet.latitudeOfRow(row));
+    }
+
+    /**
+     * An equal-area sample of a grid field: of each row, a share cos(latitude) of its cells, evenly spaced, so
+     * that plain statistics of the sample (quantiles, shares) are those of the planet's true area.
+     */
+    static float[] areaSample(float[] grid) {
+        int[] n = new int[GH];
+        int total = 0;
+        for (int g = 0; g < GH; g++) total += n[g] = (int) Math.round(GW * gridWeight(g));
+        float[] out = new float[total];
+        int k = 0;
+        for (int g = 0; g < GH; g++)
+            for (int i = 0; i < n[g]; i++) out[k++] = grid[g * GW + (int) ((long) i * GW / n[g])];
+        return out;
+    }
 
     public PlanetMap(long worldSeed, ContinentSize size) {
         this.seed = worldSeed;
@@ -129,11 +230,12 @@ public final class PlanetMap implements HintMap {
         int sh = 0;
         if (!supercontinent) {
             double[] colLand = new double[GW];
-            float thr = quantile(raw, 1 - LAND_SHARE);
+            float thr = quantile(areaSample(raw), 1 - LAND_SHARE);
             for (int g = 0; g < GH; g++) {
                 double lat = WorldPlanet.latitudeOfRow(GR0 + g * G);
                 if (Math.abs(lat) > 60) continue;
-                for (int c = 0; c < GW; c++) if (raw[g * GW + c] > thr) colLand[c]++;
+                double w = gridWeight(g);
+                for (int c = 0; c < GW; c++) if (raw[g * GW + c] > thr) colLand[c] += w;
             }
             int win = (int) Math.round(5.0 / 360 * GW);
             double best = Double.MAX_VALUE;
@@ -155,9 +257,9 @@ public final class PlanetMap implements HintMap {
         float p0 = seaPercentile(dq);
         float shiftQ = Math.max(0f, Math.min(0.95f, (1f - p0) - hintLandShare));
         this.elevTable = SyntheticMapFactory.shiftElevationQuantiles(SyntheticMapFactory.dataTables(), shiftQ)[0];
-        float[] sorted = gridF.clone();
-        this.fieldQuantiles = SyntheticMapFactory.quantilesOfSorted(sorted, 64, 1e-4f);
-        this.seaF = quantile(gridF, 1 - hintLandShare);
+        float[] sample = areaSample(gridF);
+        this.seaF = quantile(sample, 1 - hintLandShare);
+        this.fieldQuantiles = SyntheticMapFactory.quantilesOfSorted(sample, 64, 1e-4f);
         this.gLand = new byte[GW * GH];
         for (int k = 0; k < gLand.length; k++) gLand[k] = (byte) (gridF[k] > seaF ? 1 : 0);
         this.lapseConst = SyntheticMapFactory.tempStdConstants();
@@ -184,7 +286,8 @@ public final class PlanetMap implements HintMap {
     }
 
     /**
-     * Moves the land of each latitude band {@code strength} of the way towards Earth's share there, by a per-row bias
+     * Moves the land of each latitude band {@code strength} of the way towards Earth's share there (shares of true
+     * area: the sea level is the area-weighted quantile; within a 2.5-degree band the rows weigh alike), by a per-row bias
      * of the land field that is smooth in latitude (a gentle correction on top of where the continents are placed, so
      * coasts keep following the continents' shapes). Two passes; the bias is applied to the grid in place.
      */
@@ -193,7 +296,7 @@ public final class PlanetMap implements HintMap {
         double[] lat = new double[GH];
         for (int g = 0; g < GH; g++) lat[g] = WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G)));
         for (int pass = 0; pass < 2; pass++) {
-            float sea = quantile(gridF, 1 - hintLandShare);
+            float sea = quantile(areaSample(gridF), 1 - hintLandShare);
             double[] bias = new double[nb];
             for (int b = 0; b < nb; b++) {
                 double lo = -90 + b * 2.5, hi = lo + 2.5;
@@ -279,14 +382,26 @@ public final class PlanetMap implements HintMap {
         return n;
     }
 
-    /** Noise on the cylinder of the planet: periodic in col with period NC, same scale in col and row. */
-    private static float cyl(FastNoiseLite n, double col, double row) {
+    /**
+     * Noise round the planet by longitude only (col, period NC), on the circle of radius {@code radius} x RC,
+     * {@code ring} cells along the axis.
+     */
+    private static float ringNoise(FastNoiseLite n, double col, double radius, double ring) {
         double th = 2 * Math.PI * col / NC;
-        return n.GetNoise((float) (RC * Math.cos(th)), (float) (RC * Math.sin(th)), (float) row);
+        return n.GetNoise((float) (radius * RC * Math.cos(th)), (float) (radius * RC * Math.sin(th)), (float) ring);
     }
 
     static double rowOf(double latDeg) {
-        return -ZP * Math.sin(Math.toRadians(latDeg));
+        return WorldPlanet.rowOfLatitude(latDeg);
+    }
+
+    /**
+     * Cells of true distance from a pole as the area of the cap inside that circle, in cells of an equal-area
+     * (Lambert) map from the pole line: {@code RC (1 - cos(colatitude))}. The polar continent's extent is kept in
+     * this measure, so that its edge varies by equal steps of area.
+     */
+    static double capDepth(double cosColat) {
+        return RC * (1 - cosColat);
     }
 
     // =========================================================================
@@ -307,13 +422,14 @@ public final class PlanetMap implements HintMap {
         double rx = cells / (Math.PI * ry) * 0.92;
         double cx = lon / 360.0 * NC;
         // a core smaller than the whole, and lobes reaching out of it (peninsulas, subcontinents): no plain ellipse
+        // (rx, ry and every offset are cells of true distance: columns are found with colAt)
         lobes.add(new Lobe(cx, cy, rx * 0.74, ry * 0.8, tilt, 1, false));
         for (int k = 1; k < nLobes; k++) {
             double ox = (r.nextDouble() * 2 - 1) * 0.85 * rx, oy = (r.nextDouble() * 2 - 1) * 0.8 * ry;
             double f = 0.26 + 0.3 * r.nextDouble();
             double asp = 0.5 + r.nextDouble() * 1.6;
             double m = Math.sqrt(rx * ry) * f;
-            lobes.add(new Lobe(cx + ox, cy + oy, m * Math.sqrt(asp), m / Math.sqrt(asp),
+            lobes.add(new Lobe(colAt(cx, cy + oy, ox), cy + oy, m * Math.sqrt(asp), m / Math.sqrt(asp),
                     (r.nextDouble() - 0.5) * Math.PI, 1, false));
         }
         for (int k = 0; k < bays; k++) {
@@ -321,7 +437,8 @@ public final class PlanetMap implements HintMap {
             double rad = 0.75 + 0.35 * r.nextDouble();
             double m = Math.sqrt(rx * ry) * (0.10 + 0.12 * r.nextDouble());
             double asp = 0.5 + r.nextDouble() * 1.5;
-            lobes.add(new Lobe(cx + Math.cos(ang) * rad * rx, cy + Math.sin(ang) * rad * ry, m * Math.sqrt(asp),
+            double by = cy + Math.sin(ang) * rad * ry;
+            lobes.add(new Lobe(colAt(cx, by, Math.cos(ang) * rad * rx), by, m * Math.sqrt(asp),
                     m / Math.sqrt(asp), r.nextDouble() * Math.PI, 1, true));
         }
     }
@@ -340,9 +457,10 @@ public final class PlanetMap implements HintMap {
             double asp = 0.5 + r.nextDouble() * 1.5, rot = r.nextDouble() * Math.PI, depth = 0.25 + 0.3 * r.nextDouble();
             // walk out from the core's centre to where the (unwarped) land ends, and set the gulf on that coast
             double ux = Math.cos(ang) * rx, uy = Math.sin(ang) * ry, s = 0.3;
-            while (s < 3 && lobeLand(core.cx + ux * s, core.cy + uy * s) > 0) s += 0.01;
+            while (s < 3 && lobeLand(colAt(core.cx, core.cy + uy * s, ux * s), core.cy + uy * s) > 0) s += 0.01;
             double back = depth * m / Math.hypot(ux, uy);   // the gulf's middle a little inland
-            bays.add(new Lobe(core.cx + ux * (s - back), core.cy + uy * (s - back), m * Math.sqrt(asp), m / Math.sqrt(asp),
+            double by = core.cy + uy * (s - back);
+            bays.add(new Lobe(colAt(core.cx, by, ux * (s - back)), by, m * Math.sqrt(asp), m / Math.sqrt(asp),
                     rot, 1, true));
         }
         lobes.addAll(bays);
@@ -351,11 +469,9 @@ public final class PlanetMap implements HintMap {
     /** The lobes' land value at (col, row) in lobe space, without warps or detail (positive: land). */
     private double lobeLand(double x, double y) {
         double c = Double.NEGATIVE_INFINITY, carve = Double.NEGATIVE_INFINITY;
+        double[] p = unit(x, y);
         for (Lobe l : lobes) {
-            double dx = WorldPlanet.wrap(x - l.cx, (double) NC), dy = y - l.cy;
-            double ca = Math.cos(l.angle), sa = Math.sin(l.angle);
-            double u = (dx * ca + dy * sa) / l.a, v = (-dx * sa + dy * ca) / l.b;
-            double e = 1 - Math.sqrt(u * u + v * v);
+            double e = l.e(p[0], p[1], p[2], false);
             if (l.carve) carve = Math.max(carve, e);
             else c = Math.max(c, e);
         }
@@ -383,20 +499,21 @@ public final class PlanetMap implements HintMap {
                 double ang = r.nextDouble() * 2 * Math.PI, rad = 1.02 + 0.25 * r.nextDouble();
                 double u = Math.cos(ang) * rad * l.a, v = Math.sin(ang) * rad * l.b;
                 double ca = Math.cos(l.angle), sa = Math.sin(l.angle);
-                col = l.cx + u * ca - v * sa;
                 row = l.cy + u * sa + v * ca;
+                col = colAt(l.cx, row, u * ca - v * sa);
                 // a short arc of smaller islands along the same margin
                 int arc = r.nextDouble() < 0.35 ? 2 + r.nextInt(4) : 0;
                 for (int q = 1; q <= arc; q++) {
                     double a2 = ang + q * (0.03 + 0.03 * r.nextDouble());
                     double u2 = Math.cos(a2) * rad * l.a, v2 = Math.sin(a2) * rad * l.b;
-                    island(r, l.cx + u2 * ca - v2 * sa, l.cy + u2 * sa + v2 * ca, area * (0.2 + 0.5 * r.nextDouble()));
+                    double row2 = l.cy + u2 * sa + v2 * ca;
+                    island(r, colAt(l.cx, row2, u2 * ca - v2 * sa), row2, area * (0.2 + 0.5 * r.nextDouble()));
                 }
             } else {
                 col = (lon0 + jit(r, 0, spread)) / 360 * NC;
                 row = rowOf(lat(jit(r, 0, 62)));
             }
-            if (Math.abs(row) > ZP - 20) continue;
+            if (Math.abs(WorldPlanet.latitudeOfRow(row)) > 77.5) continue;
             island(r, col, row, area);
         }
     }
@@ -412,7 +529,7 @@ public final class PlanetMap implements HintMap {
         return v + (r.nextDouble() * 2 - 1) * amp;
     }
 
-    /** @return the polar continent's mean depth from the pole line, in cells */
+    /** @return the polar continent's mean extent as {@link #capDepth} (30 = to 74.5 degrees, 44 = to 71.2) */
     private float buildContinents(SplittableRandom r) {
         double l0 = r.nextDouble() * 360;
         double mirror = r.nextBoolean() ? 1 : -1;   // the arrangement east-west mirrored
@@ -429,7 +546,7 @@ public final class PlanetMap implements HintMap {
             outerBays(rb, lobes.get(i1), mirror, +1);
             // Tethys: a wide gulf cut into the east side at the equator, and an inland sea in Laurasia
             double tethysLat = lat(jit(r, 12, 4));
-            lobes.add(new Lobe(jit(r, 40, 6) * mirror / 360 * NC, rowOf(tethysLat), 0.075 * NC, 0.11 * ZP,
+            lobes.add(new Lobe(jit(r, 40, 6) * mirror / 360 * NC, rowOf(tethysLat), 0.075 * NC, 0.11 * RC,
                     jit(r, 0, 0.25), 1, true));
             double seaLat = lat(jit(r, 45, 6));
             double seaR = Math.sqrt(1.6e6 / (KM_PER_CELL * KM_PER_CELL) / Math.PI);
@@ -482,59 +599,90 @@ public final class PlanetMap implements HintMap {
                 pareto(ra, 0.02, 0.9, 0.15));
     }
 
+    /** Adds amp x the 3-D vector noise (a, b, a elsewhere) at u to q. */
+    private static void push(double[] q, FastNoiseLite a, FastNoiseLite b, double[] u, double amp) {
+        q[0] += amp * sph(a, u);
+        q[1] += amp * sph(b, u);
+        q[2] += amp * sph(a, u, 3571);
+    }
+
+    private static void normalize(double[] q) {
+        double n = Math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2]);
+        q[0] /= n;
+        q[1] /= n;
+        q[2] /= n;
+    }
+
     /** The land field at canonical (col, row): about 1 deep inland, 0 on the coast, negative at sea. */
     float field(double col, double row) {
         col += shift;
-        double wx = col + 190 * cyl(warp1x, col, row) + 40 * cyl(warp2x, col, row) + 13 * cyl(warp3x, col, row)
-                + 4 * cyl(warp4x, col, row);
-        double wy = row + 110 * cyl(warp1y, col, row) + 28 * cyl(warp2y, col, row) + 9 * cyl(warp3y, col, row)
-                + 4 * cyl(warp4y, col, row);
+        double[] p = unit(col, row);
+        // domain warp on the sphere: the point is moved by a 3-D vector noise at four scales (cells of true
+        // distance) and put back on the sphere, so coasts are bent alike in every direction and at every latitude
+        double[] q = {RC * p[0], RC * p[1], RC * p[2]};
+        double[] qs = q.clone();
+        push(q, warp1x, warp1y, p, 150);
+        push(q, warp2x, warp2y, p, 34);
+        push(q, warp3x, warp3y, p, 11);
+        push(q, warp4x, warp4y, p, 4);
+        normalize(q);
         double c = Double.NEGATIVE_INFINITY, carve = Double.NEGATIVE_INFINITY;
         for (Lobe l : lobes) {
-            double dx = WorldPlanet.wrap(wx - l.cx, (double) NC), dy = wy - l.cy;
-            double reach = Math.max(l.a, l.b) * 1.6;
-            if (Math.abs(dx) > reach || Math.abs(dy) > reach) {
-                continue;
-            }
-            double ca = Math.cos(l.angle), sa = Math.sin(l.angle);
-            double u = (dx * ca + dy * sa) / l.a, v = (-dx * sa + dy * ca) / l.b;
-            double e = (1 - Math.sqrt(u * u + v * v)) * Math.sqrt(Math.min(l.a, l.b) / 200.0);
+            double e = l.e(q[0], q[1], q[2], true);
+            if (e != e) continue;
+            e *= Math.sqrt(Math.min(l.a, l.b) / 200.0);
             if (l.carve) carve = Math.max(carve, e);
             else c = Math.max(c, e);
         }
-        // the polar continent: a band along the land pole with a ragged edge
-        // (from the row with only the small warps: the big ones would move the polar coast off the pole)
-        double py = row + 6.5 * cyl(warp3y, col, row) + 2.5 * cyl(warp4y, col, row);
-        double depthFromPole = landNorth ? py + ZP : ZP - py;
-        double edge = poleDepth * (1 + 0.42 * cyl(poleEdge, col, landNorth ? -ZP : ZP));
+        // the polar continent: a cap round the land pole with a ragged edge
+        // (from the point moved by the small warps only: the big ones would move the polar coast off the pole);
+        // its extent is measured as cap area (capDepth), its edge varies with longitude
+        push(qs, warp3x, warp3y, p, 20);
+        push(qs, warp4x, warp4y, p, 8);
+        normalize(qs);
+        double depthFromPole = capDepth(landNorth ? qs[2] : -qs[2]);
+        double edge = poleDepth * (1 + 0.42 * poleEdgeNoise(col));
         double pol = (edge - depthFromPole) / 22.0;
         if (carve > Double.NEGATIVE_INFINITY) c = Math.min(c, -carve);
         double shaped = c == Double.NEGATIVE_INFINITY ? -1.0
                 : c > 0 ? 0.35 * Math.tanh(c / 0.35) : Math.tanh(c);
-        double d = 0.26 * cyl(detail, col, row) + 0.10 * (cyl(ridge, col, row) - 0.3);
+        double d = 0.26 * sph(detail, p) + 0.10 * (sph(ridge, p) - 0.3);
         // the polar continent: one ice-covered mass round the pole (the detail only roughens its coast)
         double polShaped = pol > 0 ? 0.35 * Math.tanh(pol / 0.35) : Math.tanh(pol);
         double f = Math.max(shaped + d, polShaped + 0.35 * d);
         // coast detail (bays, capes, skerries) where the field is near sea level
         double near = Math.exp(-Math.abs(f) / 0.15);
-        f += 0.16 * near * cyl(coastN, col, row);
+        f += 0.16 * near * sph(coastN, p);
         f += rowBiasAt(row);
-        // the ocean pole's flat polar sea (WorldPipeline.polarCap, 21 coarse cells) must not cut land along a
-        // parallel: land fades into the sea before the cap begins
-        // (at a ragged distance, so the polar coast does not follow a parallel either)
+        // the ocean pole's flat polar sea (WorldPipeline.polarCap, 21 coarse cells of true distance: 160 km) must
+        // not cut land along a parallel: land fades into the sea before the cap begins
+        // (at a ragged distance, so the last coast does not follow a parallel either)
         double fromOceanPole = landNorth ? ZP - row : ZP + row;
-        if (fromOceanPole < OCEAN_POLE_SEA + 40) {
-            // (Earth: from about 75-76N on: Earth's Arctic islands reach 80N, the cap (80N, faded to 77N) leaves room to 76N)
-            double d0 = supercontinent ? Math.max(OCEAN_POLE_SEA + 4, OCEAN_POLE_SEA + 13 + 14 * cyl(poleEdge, col + 977, row))
-                    : Math.max(OCEAN_POLE_SEA + 2, OCEAN_POLE_SEA + 4 + 6 * cyl(poleEdge, col + 977, row));
-            double t = Math.max(smooth(d0 + 6, d0 - 3, fromOceanPole), smooth(OCEAN_POLE_SEA + 3, OCEAN_POLE_SEA, fromOceanPole));
+        if (fromOceanPole < (supercontinent ? OCEAN_POLE_SEA + 40 : ARCTIC_SEA + 65)) {
+            // (Earth: an Arctic ocean round the pole, its last land between about 81 and 85 degrees, as Earth's 83.6;
+            // the supercontinent may reach nearly to the cap)
+            double d0 = supercontinent ? Math.max(OCEAN_POLE_SEA + 4, OCEAN_POLE_SEA + 13 + 14 * sph(poleEdge, p, 977))
+                    : Math.max(OCEAN_POLE_SEA + 2, ARCTIC_SEA + 30 * sph(poleEdge, p, 977));
+            double t = supercontinent ? smooth(d0 + 6, d0 - 3, fromOceanPole) : smooth(d0 + 30, d0 - 10, fromOceanPole);
+            t = Math.max(t, smooth(OCEAN_POLE_SEA + 3, OCEAN_POLE_SEA, fromOceanPole));
             f = (1 - t) * f + t * -0.6;
         }
         return (float) f;
     }
 
-    /** Coarse cells from the ocean pole with no land (the cap is 21). */
+    /**
+     * The raggedness of the polar continent's coast at a longitude: noise along the circle of its mean coast on the
+     * sphere (true distances along the coast, so the coast's capes and bays are as wide as they are deep).
+     */
+    private float poleEdgeNoise(double col) {
+        double cosT = 1 - poleDepth / RC, sinT = Math.sqrt(1 - cosT * cosT);
+        return ringNoise(poleEdge, col, sinT, landNorth ? -RC * cosT : RC * cosT);
+    }
+
+    /** Coarse cells (true distance, 177 km) from the ocean pole with no land (the cap is 21). */
     static final double OCEAN_POLE_SEA = 23;
+    /** Earth preset: mean reach (cells of true distance: 6.6 degrees, 730 km) of the open polar ocean round the ocean pole. */
+    static final double ARCTIC_SEA = 95;
 
     /** The field at any (col, row), folding positions past a pole to the far side of it. */
     float fieldAny(double col, double row) {
@@ -624,6 +772,9 @@ public final class PlanetMap implements HintMap {
         double km = G * KM_PER_CELL;
         double[] lat = new double[GH];
         for (int g = 0; g < GH; g++) lat[g] = WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G)));
+        // true km east-west per grid step of each row (not below 5 %: a pole's row is a point)
+        double[] kmE = new double[GH];
+        for (int g = 0; g < GH; g++) kmE[g] = km * Math.max(0.05, WorldPlanet.areaWeight(lat[g]));
         // ITCZ (annual mean) per column: north of the equator where the land is, as on Earth (5 N)
         double[] itcz = new double[GW];
         double[] landN = new double[GW], landS = new double[GW];
@@ -684,7 +835,7 @@ public final class PlanetMap implements HintMap {
             for (int c = 0; c < GW; c++) {
                 int k = g * GW + c;
                 if (gLand[k] == 1) continue;
-                double de = dE[k] * km, dw = dW[k] * km;
+                double de = dE[k] * kmE[g], dw = dW[k] * kmE[g];
                 // near a continent's west coast (land close eastwards): the eastern side of the basin; blended
                 // smoothly by the two distances so no basin splits into straight-edged halves
                 double we = de > 5e8 && dw > 5e8 ? 0.5 : dw / (de + dw + 1e-6);
@@ -709,7 +860,7 @@ public final class PlanetMap implements HintMap {
             double a = Math.abs(lat[g]);
             double wW = westerly(a);
             double lam = a < 30 ? 800 : a < 60 ? 1500 : 700;
-            double decay = Math.exp(-km / lam), advDecay = Math.exp(-km / 1100.0);
+            double decay = Math.exp(-kmE[g] / lam), advDecay = Math.exp(-kmE[g] / 1100.0);
             int base = g * GW;
             float[] fromW = new float[GW], fromE = new float[GW], aW = new float[GW], aE = new float[GW];
             double cv = 0, av = 0;
@@ -738,31 +889,31 @@ public final class PlanetMap implements HintMap {
         }
         // humid subtropical east coasts: how near the sea is eastwards (the summer monsoon blows onshore there)
         float[] eastNear = new float[GW * GH];
-        for (int k = 0; k < eastNear.length; k++) eastNear[k] = (float) Math.exp(-seaE[k] * km / 1600.0);
+        for (int k = 0; k < eastNear.length; k++) eastNear[k] = (float) Math.exp(-seaE[k] * kmE[k / GW] / 1600.0);
         // the fetch runs along rows: smooth across them (and a little along), so no row-by-row streaks
         blur(cont, 2, 5);
         blur(adv, 2, 5);
         blur(eastNear, 2, 5);
         // the fields
         IntStream.range(0, GH).parallel().forEach(g -> {
-            double row = GR0 + g * G;
+            double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
             boolean landSide = towardLand(lat[g]) > 0;
             for (int c = 0; c < GW; c++) {
                 int k = g * GW + c;
+                double[] pu = unit(c * G, row);
                 boolean land = gLand[k] == 1;
                 // the belts meander with the long (stationary) waves of the circulation, more over a supercontinent
                 // (its monsoon and the bends of its jet); none at the poles, whose caps stay whole
                 double a0 = Math.abs(lat[g]);
                 double mAmp = (supercontinent ? 6.0 : 3.0) * (1 - smooth(68, 82, a0));
-                double la = lat[g] + mAmp * cyl(meanderN, c * G, row);
+                double la = lat[g] + mAmp * sph(meanderN, pu);
                 double a = Math.abs(la);
                 double sinA = Math.sin(Math.toRadians(a));
                 double zt = table(ZLAT, landSide ? ZT_LANDPOLE : ZT, a);
                 double C = cont[k];
-                double col = c * G;
                 double anomaly = land ? adv[k] : oceanA[k];
                 double contT = land ? -6.0 * C * sinA * sinA + 2.0 * C * smooth(12, 22, a) * (1 - smooth(32, 40, a)) : 0;
-                double w = 2.5 * cyl(wave, col, row);
+                double w = 2.5 * sph(wave, pu);
                 double t = zt + anomaly + contT + w;
                 gT[k] = (float) t;
                 // temperature seasonality (BIO4): latitude x continentality (sea ice counts as land)
@@ -789,7 +940,7 @@ public final class PlanetMap implements HintMap {
                     double mid = smooth(38, 44, a) * (1 - smooth(62, 68, a));
                     p *= 1 + 0.6 * (1 - C) * mid;
                 }
-                p *= 1 + 0.12 * cyl(wave, col + 1000, row);
+                p *= 1 + 0.12 * sph(wave, pu, 1000);
                 gP[k] = (float) Math.max(15, p);
                 // precipitation seasonality (BIO15)
                 double v = 25;
@@ -840,9 +991,10 @@ public final class PlanetMap implements HintMap {
     public float[] targets(double col, double row) {
         double[] cr = canon(col, row);
         double c = cr[0], r = cr[1];
-        float t = bilinear(gT, c, r) + 2.0f * cyl(anomT, c + shift, r);
-        float s = bilinear(gS, c, r) * (1 + 0.15f * cyl(anomS, c + shift, r));
-        float p = bilinear(gP, c, r) * (1 + 0.25f * cyl(anomP, c + shift, r));
+        double[] pu = unit(c + shift, r);
+        float t = bilinear(gT, c, r) + 2.0f * sph(anomT, pu);
+        float s = bilinear(gS, c, r) * (1 + 0.15f * sph(anomS, pu));
+        float p = bilinear(gP, c, r) * (1 + 0.25f * sph(anomP, pu));
         float v = bilinear(gV, c, r);
         return new float[]{t, s, p, v};
     }
@@ -978,8 +1130,8 @@ public final class PlanetMap implements HintMap {
         return true;
     }
 
-    /** Mean depth of the polar continent from the pole line (cells); for the polar cap. */
+    /** Mean reach of the polar continent from the pole (cells of true distance). */
     public float poleDepthCells() {
-        return poleDepth;
+        return (float) (Math.acos(1 - poleDepth / RC) / (Math.PI / 2) * ZP);
     }
 }

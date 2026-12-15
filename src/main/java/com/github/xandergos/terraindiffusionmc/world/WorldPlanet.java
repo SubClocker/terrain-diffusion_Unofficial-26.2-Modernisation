@@ -10,12 +10,18 @@ import java.util.concurrent.atomic.AtomicReference;
  * <ul>
  *   <li>{@link #ENDLESS} (0): the endless plane of every world made before (and of the other presets).</li>
  *   <li>{@link #V1} (1): a planet. x is longitude and repeats every {@link #periodNative()} native pixels
- *   (Earth's circumference, 39,813 km); z is latitude on Lambert's cylindrical equal-area projection
- *   ({@code z = -R sin(latitude)}), so every block stands for the same ground area everywhere and the world
- *   has exactly Earth's surface area. The north pole is the line {@code z = -Zp}, the south pole
- *   {@code z = +Zp}, the equator {@code z = 0}. Walking off the east or west edge brings the player back in on the
- *   other side; walking over a pole brings them out on the far side of it.</li>
+ *   (Earth's circumference, 39,813 km); z is latitude at TRUE north-south distance (the equirectangular or
+ *   plate carree map: {@code z = -(latitude / 90) * C / 4}, C the circumference), so a block north-south is the same
+ *   ground everywhere and pole to pole is half the circumference (the world is 2:1). The north pole is the line
+ *   {@code z = -Zp}, the south pole {@code z = +Zp}, the equator {@code z = 0}. East-west a block stands for
+ *   {@code cos(latitude)} of its equatorial ground ({@link #areaWeight}): the map is stretched east-west by
+ *   {@code 1 / cos(latitude)} away from the equator, like any flat world map, and the poles (points on a globe) are
+ *   lines. Walking off the east or west edge brings the player back in on the other side; walking over a pole
+ *   brings them out on the far side of it.</li>
  * </ul>
+ *
+ * <p>Every conversion between z (blocks, native pixels, coarse rows, metres) and latitude goes through
+ * {@link #latitudeAt} and {@link #positionOf} of this class; nothing else may assume the mapping.
  *
  * <p>All lengths have one period in every unit: native pixel (30 m), coarse cell (256 px, 7.68 km), block
  * ({@code px * scale}). The period is 5,184 coarse cells, a multiple of every tile and window grid of the
@@ -31,11 +37,8 @@ public final class WorldPlanet {
     public static final int CELL_PX = 256;
     /** Native pixels around the planet. */
     public static final int PERIOD_PX = PERIOD_CELLS * CELL_PX;
-    /**
-     * Coarse cells from the equator to a pole. Equal area: the pole-to-pole height is the circumference / pi
-     * (1650.1 cells), rounded to whole cells (area -0.008 %).
-     */
-    public static final int POLE_CELLS = 825;
+    /** Coarse cells from the equator to a pole: a quarter of the circumference (true north-south distance). */
+    public static final int POLE_CELLS = PERIOD_CELLS / 4;
     /** Native pixels from the equator to a pole. */
     public static final int POLE_PX = POLE_CELLS * CELL_PX;
     /** Highest scale whose planet fits Minecraft's +-29,999,984 limit with room for the margin past the edge. */
@@ -65,7 +68,10 @@ public final class WorldPlanet {
         return s == ContinentSize.SUPERCONTINENT || s == ContinentSize.EARTH;
     }
 
-    /** Whether the planet at this scale fits inside Minecraft's coordinate limit (with 32k blocks of margin). */
+    /**
+     * Whether the planet at this scale fits inside Minecraft's coordinate limit (with 32k blocks of margin). The
+     * east-west half-width (C/2) is the limit; the poles are at half of it (C/4).
+     */
     public static boolean fits(int scale) {
         return scale >= 1 && (long) PERIOD_PX * scale / 2 + 32_768 <= 29_999_984L;
     }
@@ -145,12 +151,38 @@ public final class WorldPlanet {
         return active() ? wrap(x, periodBlocks()) : x;
     }
 
-    /** Latitude (degrees, north positive) of a position given in units where the pole is at {@code pole}. */
+    /**
+     * Latitude (degrees, north positive) of a position given in units where the pole is at {@code pole}: linear in
+     * z (true north-south distance), clamped at the poles. THE z-to-latitude mapping of planet worlds.
+     */
     public static double latitudeAt(double z, double pole) {
         double s = -z / pole;
         if (s >= 1) return 90.0;
         if (s <= -1) return -90.0;
-        return Math.toDegrees(Math.asin(s));
+        return 90.0 * s;
+    }
+
+    /** The position (north negative) of a latitude (degrees) in units where the pole is at {@code pole}: the inverse of {@link #latitudeAt}. */
+    public static double positionOf(double latDeg, double pole) {
+        return -pole * Math.max(-90.0, Math.min(90.0, latDeg)) / 90.0;
+    }
+
+    /** Coarse row of a latitude (degrees). */
+    public static double rowOfLatitude(double latDeg) {
+        return positionOf(latDeg, POLE_CELLS);
+    }
+
+    /**
+     * Ground area of a block (or cell) at a latitude against one at the equator, and the same for its east-west
+     * ground length: {@code cos(latitude)}. Statistics over the planet must weigh each cell by this.
+     */
+    public static double areaWeight(double latDeg) {
+        return Math.max(0.0, Math.cos(Math.toRadians(latDeg)));
+    }
+
+    /** Ground metres east-west per block at block z (north-south it is {@link #metresPerBlock} everywhere). */
+    public static double eastWestMetresPerBlock(double blockZ) {
+        return metresPerBlock() * areaWeight(latitudeDeg(canonical(0, blockZ)[1]));
     }
 
     /** Latitude (degrees, north positive) at block z of the current world, for |z| <= pole. */
@@ -165,7 +197,7 @@ public final class WorldPlanet {
 
     /** Block z of a latitude (degrees). */
     public static double blockZOf(double latDeg) {
-        return -poleBlocks() * Math.sin(Math.toRadians(latDeg));
+        return positionOf(latDeg, poleBlocks());
     }
 
     /** Longitude (degrees, east positive, the seam at +-180) at block x. */
@@ -265,7 +297,7 @@ public final class WorldPlanet {
     /** Short text for logs and the creation screen: the extent of the planet at a scale. */
     public static String describe(int sc) {
         long c = (long) PERIOD_PX * sc, zp = (long) POLE_PX * sc;
-        return String.format(java.util.Locale.ROOT, "%,d x %,d blocks (x %,d..%,d, poles at z %,d / %,d)",
-                c, 2 * zp, -c / 2, c / 2, -zp, zp);
+        return String.format(java.util.Locale.ROOT, "%,d x %,d blocks (x %,d..%,d, poles at z %,d / %,d, true "
+                        + "north-south distance)", c, 2 * zp, -c / 2, c / 2, -zp, zp);
     }
 }
