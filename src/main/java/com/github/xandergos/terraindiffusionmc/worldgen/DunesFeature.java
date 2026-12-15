@@ -206,6 +206,8 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
         Config cfg = ctx.config();
         // coast version 1: the beach profile builds the foredune (CoastStep), not the sandy beach's dunes
         if (com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() && cfg.biome().identifier().getPath().equals("sandy_beach")) return false;
+        // feat-desert: heightmap dunes replace the feature in the deserts of desert version 1 worlds
+        if (DesertDunesHandover.yields(cfg.biome())) return false;
         WorldGenLevel level = ctx.level();
         int cx = ctx.origin().getX() & ~15, cz = ctx.origin().getZ() & ~15;
         ColumnFeatureUtil.BiomeGrid grid = new ColumnFeatureUtil.BiomeGrid(level, new BlockPos(cx, 0, cz), cfg.biome(), EDGE_RADIUS);
@@ -221,6 +223,7 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
             for (int dx = 0; dx < 16; dx++) {
                 int x = cx + dx, z = cz + dz;
                 if (!grid.inside(x, z)) continue;
+                if (DesertDunesHandover.duneColumn(x, z)) continue;   // feat-desert: no second layer on heightmap dunes
                 float edge = ColumnFeatureUtil.smoothstep(0.35f, 0.95f, grid.edgeFactor(x, z, EDGE_RADIUS));
                 if (edge <= 0f) continue;
                 float h = relief.height(x, z) * edge;

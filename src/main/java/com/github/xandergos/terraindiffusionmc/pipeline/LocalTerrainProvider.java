@@ -59,6 +59,11 @@ public final class LocalTerrainProvider {
         public final int height;
         /** Climate and landform on a coarse grid, for the vegetation (see {@link FloraGrid}); null when unknown. */
         public FloraGrid flora;
+        /**
+         * feat-desert: desert surface class per column ({@link DesertDunes}: 0 none), or null (desert version 0 and
+         * tiles without desert). Set once, right after construction, by the tile generator.
+         */
+        public byte[][] desert;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -418,6 +423,7 @@ public final class LocalTerrainProvider {
     private static int laterOptions() {
         int f = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() ? 1 : 0;
         f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaIce.version() << 1;       // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldDesert.version() << 2;       // 1 bit
         return f;
     }
 
@@ -542,6 +548,10 @@ public final class LocalTerrainProvider {
         HeightmapData o = new HeightmapData(flip(d.heightmap, H), flip(d.biomeIds, H), flip(d.regional, H), flip(d.water, H),
                 flip(d.flow, H), d.width, H);
         o.flora = d.flora == null ? null : d.flora.flipRows();
+        if (d.desert != null) {
+            o.desert = new byte[H][];
+            for (int r = 0; r < H; r++) o.desert[r] = d.desert[H - 1 - r];
+        }
         if (d.shore != null) {
             int W = d.width;
             o.shore = new short[H * W];
@@ -587,8 +597,18 @@ public final class LocalTerrainProvider {
             heights[k] = p[k].height;
         }
         out.flora = FloraGrid.stackRows(grids, heights);
-        boolean shore = false;
-        for (HeightmapData d : p) shore |= d.shore != null;
+        boolean shore = false, desert = false;
+        for (HeightmapData d : p) {
+            shore |= d.shore != null;
+            desert |= d.desert != null;
+        }
+        if (desert) {
+            out.desert = new byte[H][];
+            int row = 0;
+            for (HeightmapData d : p) {
+                for (int r = 0; r < d.height; r++, row++) out.desert[row] = d.desert != null ? d.desert[r] : new byte[W];
+            }
+        }
         if (shore) {
             out.shore = new short[H * W];
             int row = 0;
@@ -618,6 +638,7 @@ public final class LocalTerrainProvider {
         boolean anyWater = a.water != null || b.water != null;
         short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
+        byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
         int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
         for (int r = 0; r < H; r++) {
             long i = (long) i1 + r;
@@ -628,6 +649,7 @@ public final class LocalTerrainProvider {
                     h[r][col] = a.heightmap[r][col];
                     bio[r][col] = a.biomeIds[r][col];
                     if (shore != null && a.shore != null) shore[r * W + col] = a.shore[r * W + col];
+                    if (desert != null && a.desert != null) desert[r][col] = a.desert[r][col];
                     if (reg != null) reg[r][col] = a.regional[r][col];
                     if (water != null) {
                         water[r][col] = a.water != null ? a.water[r][col] : HeightmapData.NO_WATER;
@@ -644,6 +666,7 @@ public final class LocalTerrainProvider {
                 HeightmapData s = w > 0.5 + 0.25 * n ? a : b;
                 bio[r][col] = s.biomeIds[r][col];
                 if (shore != null && s.shore != null) shore[r * W + col] = s.shore[r * W + col];
+                if (desert != null && s.desert != null) desert[r][col] = s.desert[r][col];
                 if (water != null) {
                     water[r][col] = s.water != null ? s.water[r][col] : HeightmapData.NO_WATER;
                     flow[r][col] = s.flow != null ? s.flow[r][col] : 0;
@@ -654,6 +677,7 @@ public final class LocalTerrainProvider {
         // the plants' climate: this side's (the pole's two sides have the same latitude and nearly one climate)
         out.flora = a.flora != null ? a.flora : b.flora;
         out.shore = shore;
+        out.desert = desert;
         return out;
     }
 
@@ -755,6 +779,7 @@ public final class LocalTerrainProvider {
         boolean anyWater = a.water != null || b.water != null;
         short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
+        byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
         for (int c = 0; c < W; c++) {
             double t = (c + 0.5) / W;
             double w = 1 - t * t * (3 - 2 * t);
@@ -764,6 +789,7 @@ public final class LocalTerrainProvider {
                 h[r][c] = (short) Math.round(w * a.heightmap[r][c] + (1 - w) * b.heightmap[r][c]);
                 bio[r][c] = s.biomeIds[r][c];
                 if (shore != null && s.shore != null) shore[r * W + c] = s.shore[r * W + c];
+                if (desert != null && s.desert != null) desert[r][c] = s.desert[r][c];
                 if (reg != null) reg[r][c] = (short) Math.round(w * a.regional[r][c] + (1 - w) * b.regional[r][c]);
                 if (water != null) {
                     water[r][c] = s.water != null ? s.water[r][c] : HeightmapData.NO_WATER;
@@ -774,6 +800,7 @@ public final class LocalTerrainProvider {
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
         out.flora = FloraGrid.fadeColumns(a.flora, b.flora);
         out.shore = shore;
+        out.desert = desert;
         return out;
     }
 
@@ -994,8 +1021,11 @@ public final class LocalTerrainProvider {
             ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
                     noGully);
         }
-        float[] preCarve = groundDetail ? elevOutBig.clone() : null;
+        boolean desertOn = com.github.xandergos.terraindiffusionmc.world.WorldDesert.on();
+        float[] preCarve = groundDetail || desertOn ? elevOutBig.clone() : null;
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
+        // the dunes come after the drainage gullies and must still know how deep the rivers alone cut
+        float[] carved = groundDetail && desertOn ? elevOutBig.clone() : null;
         if (groundDetail) {
             long tg = System.nanoTime();
             int gp = GroundDetail.HALO_NATIVE;
@@ -1005,6 +1035,19 @@ public final class LocalTerrainProvider {
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink());
+        }
+        // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
+        // be cut and fanned over the sand); biomes still use elevSmooth
+        DesertDunes.Tile desert = null;
+        if (desertOn) {
+            float[] before = preCarve;
+            if (carved != null) {
+                // the ground as it would be now had no river been cut: keeps the dunes clear of carved channels only
+                for (int b = 0; b < carved.length; b++) carved[b] = preCarve[b] + (elevOutBig[b] - carved[b]);
+                before = carved;
+            }
+            desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
+                    climate, terrain, H, W, i1, j1, pixelSizeM, instanceSeed);
         }
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
@@ -1028,6 +1071,7 @@ public final class LocalTerrainProvider {
         HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
         if (coast != null) data.shore = coast.zones();
+        if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
         return data;
     }
 

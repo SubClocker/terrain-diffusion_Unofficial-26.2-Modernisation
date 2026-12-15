@@ -288,6 +288,11 @@ def soil(role, rule, bid=""):
         r["biome"] = bid
     return r
 # --- end soils ---
+# feat-desert: the desert surface class stored with the heightmap tile (top block, to depth 3, backing to depth 7)
+DESERT_SURFACE = r_if({"type": "minecraft:above_preliminary_surface"}, r_seq([
+    r_if({"type": "minecraft:stone_depth", "offset": o, "surface_type": "floor", "add_surface_depth": False,
+          "secondary_depth_range": 0}, {"type": "terrain-diffusion-mc:desert_surface", "layer": l})
+    for o, l in ((0, 0), (3, 1), (7, 2))]))
 
 
 def full_rule(biome_surfaces):
@@ -300,6 +305,7 @@ def full_rule(biome_surfaces):
         r_if({"type": "minecraft:vertical_gradient", "random_name": "minecraft:bedrock_floor",
               "true_at_and_below": {"above_bottom": 0}, "false_at_and_above": {"above_bottom": 5}},
              r_block(S("bedrock"))),
+        DESERT_SURFACE,   # feat-desert: heightmap dunes, sand sheets, pavement (desert version 1 worlds only)
         # the shore zones of coast version 1 first (nothing in classic worlds): CoastSurfaceRule
         r_if({"type": "minecraft:above_preliminary_surface"}, r_seq([{"type": "terrain-diffusion-mc:shore"}] + per_biome)),
         # rock layers, ores and the deepslate crust (which starts 63 blocks below sea level),
