@@ -17,7 +17,7 @@ import java.util.Set;
  *
  * <p>The routed water level of a reach follows the 30 m ground, so a resistant step in the ground
  * becomes a ramp a few hundred metres long. Here a knickzone is a contiguous stretch steeper than
- * 0.05 and at least 2.5 times steeper than the stretches just above and just below it, carrying at
+ * 0.05, 1.4 times steeper than the median within 500 m, and 1.6 times steeper than the stretches just above and just below it, carrying at
  * least {@link #Q_MIN} m^3/s (smaller, steeper channels are colluvial: left as they are). Its lip
  * sits at the top of the zone; below it the level is only ever <b>lowered</b>
  * ({@code L' = min(L, lip - H - pool gradient * s)}) until it meets the routed profile again, so
@@ -33,7 +33,11 @@ public final class Waterfalls {
     /** Least discharge of a fall (m^3/s); 0.5 and more counts as a notable fall in diagnostics. */
     public static final float Q_MIN = 0.3f;
     /** Least steepness of a knickzone, and how much steeper than its surroundings it must be. */
-    static final float S_ZONE = 0.05f, CONTRAST = 2.5f;
+    static final float S_ZONE = 0.05f, CONTRAST = 1.6f;
+    /** A zone stands out from the median gradient within BG_M (m) by REL. */
+    static final float BG_M = 500f, REL = 1.4f;
+    /** Longest knickzone: LEN_W channel widths, at least LEN_M (m). */
+    static final float LEN_W = 40f, LEN_M = 800f;
     /** Least distance between two falls in a cell (m). */
     static final float SPACING_M = 1000f;
     /** Highest single drop (m); the rest of the zone stays a cascade below the fall. */
@@ -177,6 +181,11 @@ public final class Waterfalls {
         return new Shaped(cr, version, scale, shaped, List.copyOf(falls));
     }
 
+    /** Diagnostics: the reach's water level at distance s along it. */
+    public static float levelAtPublic(RiverRouter.Reach r, float s) {
+        return levelAt(r, s);
+    }
+
     /** Level at distance s along the reach (linear between vertices, clamped). */
     private static float levelAt(RiverRouter.Reach r, float s) {
         if (s <= r.along[0]) return r.level[0];
@@ -194,61 +203,70 @@ public final class Waterfalls {
 
     private static void findZones(RiverRouter.Reach r, int id, float bm, List<Cand> out) {
         if (r.n < 6 || r.discharge == null) return;
-        float total = r.along[r.n - 1] - r.along[0];
-        if (!(total > 0f)) return;
-        // local gradient over a window of three channel widths (at least 60 m)
-        float[] S = new float[r.n];
-        for (int k = 0; k < r.n; k++) {
+        int n = r.n;
+        if (!(r.along[n - 1] - r.along[0] > 0f)) return;
+        // local gradient over a window of three channel widths each way (at least 30 m)
+        float[] S = new float[n];
+        for (int k = 0; k < n; k++) {
             float h = Math.max(3f * r.halfWidth[k], 30f);
-            float s0 = Math.max(r.along[0], r.along[k] - h), s1 = Math.min(r.along[r.n - 1], r.along[k] + h);
+            float s0 = Math.max(r.along[0], r.along[k] - h), s1 = Math.min(r.along[n - 1], r.along[k] + h);
             S[k] = s1 > s0 ? (levelAt(r, s0) - levelAt(r, s1)) / (s1 - s0) : 0f;
         }
+        // steeper than 0.05 and than REL x the median gradient within BG_M (so that on an alpine
+        // stream steep all along only its real steps stand out)
+        float[] T = new float[n];
+        float[] win = new float[n];
+        for (int k = 0; k < n; k++) {
+            int m = 0;
+            for (int q = 0; q < n; q++) if (Math.abs(r.along[q] - r.along[k]) <= BG_M) win[m++] = S[q];
+            java.util.Arrays.sort(win, 0, m);
+            float med = (m & 1) == 1 ? win[m / 2] : 0.5f * (win[m / 2 - 1] + win[m / 2]);
+            T[k] = Math.max(S_ZONE, REL * med);
+        }
         int k = 0;
-        while (k < r.n) {
-            if (S[k] <= S_ZONE) {
+        while (k < n) {
+            if (S[k] <= T[k]) {
                 k++;
                 continue;
             }
             int a = k;
-            while (k < r.n && S[k] > S_ZONE) k++;
-            int b = k - 1;
-            Cand c = zone(r, id, a, b, bm);
+            while (k < n && S[k] > T[k]) k++;
+            // the zone runs from the last gentle vertex above to the first gentle one below
+            Cand c = zone(r, id, Math.max(a - 1, 0), Math.min(k, n - 1), bm);
             if (c != null) out.add(c);
         }
     }
 
     private static Cand zone(RiverRouter.Reach r, int id, int a, int b, float bm) {
-        if (a < 1 || b > r.n - 3 || b <= a) return null;
+        int n = r.n;
+        float q = r.discharge[a];
+        // colluvial and debris-track channels (tiny discharge): left as they are
+        if (!(q >= Q_MIN)) return null;
+        // a zone may start at the reach's first vertex only where that is no crossing from another
+        // cell (a lake outlet or a source); never near the reach's end (crossing, confluence, mouth)
+        boolean startOk = r.detail[0] >= 0.99f;
+        if ((a < 1 && !startOk) || b > n - 3 || b <= a) return null;
         float sa = r.along[a], sb = r.along[b];
         float len = sb - sa, drop = r.level[a] - r.level[b];
         float w = 2f * r.halfWidth[a];
-        if (len < 30f || len > Math.max(20f * w, 300f) || drop < 2f * bm) return null;
-        float sz = drop / len;
-        float q = r.discharge[a];
-        // colluvial and debris-track channels: tiny discharge or steeper than a river can step
-        if (!(q >= Q_MIN)) return null;
-        // contrast only with the stretches just above and below (3 zone lengths, 120 m .. 1.5 km)
-        float look = Math.min(1500f, Math.max(120f, 3f * len));
-        float up0 = sa - look, dn1 = sb + look;
-        if (up0 < r.along[0] + 0.5f * look - 1e-3f || dn1 > r.along[r.n - 1] - 0.5f * look + 1e-3f) {
-            // too close to an end of the reach to see both sides (and to stay clear of it)
-            if (sa - r.along[0] < 120f || r.along[r.n - 1] - sb < 120f) return null;
-        }
-        up0 = Math.max(r.along[0], up0);
-        dn1 = Math.min(r.along[r.n - 1], dn1);
+        if (len < 30f || len > Math.max(LEN_W * w, LEN_M) || drop < 2f * bm) return null;
+        if ((sa - r.along[0] < 120f && !startOk) || r.along[n - 1] - sb < 120f) return null;
+        // contrast only with the stretches just above and below (3 zone lengths, 120 .. 600 m)
+        float look = Math.min(600f, Math.max(120f, 3f * len));
+        float up0 = Math.max(r.along[0], sa - look), dn1 = Math.min(r.along[n - 1], sb + look);
         float sUp = (levelAt(r, up0) - r.level[a]) / Math.max(1f, sa - up0);
         float sDn = (r.level[b] - levelAt(r, dn1)) / Math.max(1f, dn1 - sb);
         float bg = Math.max(0.002f, Math.max(sUp, sDn));
+        float sz = drop / len;
         if (sz < Math.max(S_ZONE, CONTRAST * bg)) return null;
-        // away from both ends of the reach (crossings into other cells, confluences, sources)
         float lim = 1.5f * Math.max(r.reachLimit[a], r.reachLimit[b]);
-        if (sa - r.along[0] < lim || r.along[r.n - 1] - sb < lim) return null;
+        if ((sa - r.along[0] < lim && !startOk) || r.along[n - 1] - sb < lim) return null;
         // fully detailed (never on the straight corridor at a cell edge) and straight around the lip
         float wl = Math.max(w, 20f);
-        for (int k = 0; k < r.n; k++) {
-            if (Math.abs(r.along[k] - sa) > Math.max(wl, 35f)) continue;
-            if (r.detail[k] < 0.99f) return null;
-            if (Math.abs(r.curvature[k]) * wl > 0.12f) return null;
+        for (int v = 0; v < n; v++) {
+            if (Math.abs(r.along[v] - sa) > Math.max(wl, 35f)) continue;
+            if (r.detail[v] < 0.99f) return null;
+            if (Math.abs(r.curvature[v]) * wl > 0.12f) return null;
         }
         // soft rock makes rapids, not falls; layered rock keeps a cap rock and a high, clean fall
         BiomeClassifier.Province p = BiomeClassifier.province(r.j[a] * (double) RES, r.i[a] * (double) RES);
@@ -257,10 +275,9 @@ public final class Waterfalls {
                 || p == BiomeClassifier.Province.VOLCANIC;
         float u = hash(r.i[a], r.j[a], 0x5f1a);
         float f = layered ? 0.65f + 0.2f * u : 0.5f + 0.2f * u;
-        float h = Math.min(f * drop, H_MAX_M);
-        // whole blocks (the carver draws whole blocks anyway); at least two
-        h = Math.round(h / bm) * bm;
-        if (h < 2f * bm) return null;
+        // whole blocks (the carver draws whole blocks anyway); at least three
+        float h = Math.round(Math.min(f * drop, H_MAX_M) / bm) * bm;
+        if (h < 3f * bm) return null;
         float poolS = Math.min(0.1f * sz, 0.5f * bg);
         return new Cand(id, a, b, h, q, drop, len, poolS);
     }
