@@ -772,7 +772,14 @@ public final class WorldPipeline implements AutoCloseable {
                     double rock = bed > hs ? bed + 0.9 * fine * wr * smoothstep(0, 150, bed - hs) : Double.NEGATIVE_INFINITY;
                     out = wi * Math.max(ice, rock) + (1 - wi) * e;
                 }
-                if (out < 0 && pc.shelf(x, y) >= 0.5) out = Math.min(out, -pc.shelfDepth(x, y));
+                double dIce = pc.iceDistance(x, y);
+                if (pc.shelf(x, y) >= 0.5) {
+                    if (out < 0) out = Math.min(out, -pc.shelfDepth(x, y));
+                } else if (dIce > 0.3 && wi < 1) {
+                    // the ice reaches the template's coast: an ice front 25 m high rising inland, never sea
+                    double front = Math.min(pc.iceSurface(x, y), 25 + 6 * dIce) * (1 - pc.iceFree(x, y));
+                    if (front > 1) out = Math.max(out, front);
+                }
                 flat[k] = (float) out;
             }
         }

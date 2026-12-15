@@ -1130,12 +1130,13 @@ public final class PlanetMap implements HintMap {
                 double wi = smooth(15, 50, polar.iceDistance(x, y)) * (1 - free);
                 if (wi <= 0.5) {
                     // the coastal fringe keeps the model's ground, but it is still under the ice sheet's edge
-                    if (polar.iceDistance(x, y) > 2 && id != blue && id != nun) ids[k] = sheet;
+                    if (polar.iceDistance(x, y) > 0.3 && id != nun) ids[k] = sheet;
                     continue;
                 }
                 if (elev[k] > polar.iceSurface(x, y) + 40) {
                     if (id != dry) ids[k] = nun;
-                } else if (id != blue) {
+                } else if (id != blue || polar.rangeBed(x, y) < polar.iceSurface(x, y) - 400) {
+                    // blue ice only where the wind scours it beside the ranges
                     ids[k] = sheet;
                 }
             }
