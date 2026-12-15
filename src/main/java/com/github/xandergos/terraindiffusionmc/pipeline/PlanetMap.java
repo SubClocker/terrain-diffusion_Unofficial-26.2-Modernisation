@@ -626,16 +626,21 @@ public final class PlanetMap implements HintMap {
         double f = polarF(p) - 0.8 * (1 - smooth(POLAR_LAT0, POLAR_LAT0 + 8, towardLand(WorldPlanet.latitudeOfRow(row))));
         if (polarIslands.length > 0) {
             double wx = col + 2.5 * cyl(warp4x, col, row), wy = row + 1.2 * cyl(warp4y, col, row);
+            final double sea = f;
             for (Lobe l : polarIslands) {
                 double dx = WorldPlanet.wrap(wx - l.cx, (double) NC), dy = wy - l.cy;
-                double reach = Math.max(l.a, l.b) + 3;
-                if (Math.abs(dy) > reach || Math.abs(dx) > reach) continue;
                 double ca = Math.cos(l.angle), sa = Math.sin(l.angle);
                 double u = (dx * ca + dy * sa) / l.a, v = (-dx * sa + dy * ca) / l.b;
-                double e = 1 - Math.sqrt(u * u + v * v);
+                double rr = Math.sqrt(u * u + v * v);
+                // the island's shoal fades radially into the surrounding sea (no box around it)
+                double halo = 1 + 3.0 / Math.max(1.0, Math.min(l.a, l.b)) + 0.6;
+                if (rr >= halo) continue;
+                double e = 1 - rr;
                 // about km on the globe: the island's half width times its share inside
                 double pk = e * Math.max(1.0, Math.min(l.a, l.b)) * KM_PER_CELL * 2.5;
-                f = Math.max(f, polarF(pk));
+                double fi = polarF(pk);
+                if (pk < 0) fi = sea + (fi - sea) * smooth(halo, 1, rr);
+                f = Math.max(f, fi);
             }
         }
         return f;

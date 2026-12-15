@@ -670,7 +670,7 @@ final class PolarContinent {
             double rc = Math.min(coastRho(ph, 1.0), rhoOfLat(66));
             fields(polar(rc - 220, ph), ph, 160, 45);
         }
-        int no = 3 + r.nextInt(3);
+        int no = 5 + r.nextInt(4);
         for (int i = 0; i < no; i++) {
             double ph = away + Math.toRadians(jit(r, 0, 100));
             double rc = coastRho(ph, 1.0);
@@ -1012,7 +1012,7 @@ final class PolarContinent {
         Wedge wed = wedges.get(1);
         // South Shetland-type chain off the peninsula's outer coast, parallel to it
         double[] tipD = penDir(1.0);
-        int ns = 8 + r.nextInt(5);
+        int ns = 12 + r.nextInt(5);
         for (int i = 0; i < ns; i++) {
             double t = 0.68 + 0.36 * i / (ns - 1.0);
             double[] at = t <= 1 ? penAt(t) : new double[]{penAt(1)[0] + tipD[0] * (t - 1) * 900, penAt(1)[1] + tipD[1] * (t - 1) * 900};
@@ -1020,7 +1020,18 @@ final class PolarContinent {
             double out = outerSign(at, dir, wed);
             double off = penHalfWidth(Math.min(1, t)) + 100 + 50 * r.nextDouble();
             double x = at[0] - dir[1] * out * off, y = at[1] + dir[0] * out * off;
-            addIsland(x, y, paretoArea(r, 70, 1200), 1.5 + 1.5 * r.nextDouble(), Math.atan2(dir[1], dir[0]) - Math.atan2(y, x));
+            addIsland(x, y, paretoArea(r, 150, 1500), 1.5 + 1.5 * r.nextDouble(), Math.atan2(dir[1], dir[0]) - Math.atan2(y, x));
+        }
+        // a fringe of small islands all along the outer coast (Biscoe, Palmer archipelago analogues)
+        int nf = 10 + r.nextInt(6);
+        for (int i = 0; i < nf; i++) {
+            double t = 0.15 + 0.8 * (i + r.nextDouble()) / nf;
+            double[] at = penAt(t), dir = penDir(t);
+            double out = (r.nextDouble() < 0.8 ? 1 : -1) * outerSign(at, dir, wed);
+            double area = paretoArea(r, 40, 600);
+            double off = penHalfWidth(t) + 8 + 35 * r.nextDouble() + Math.sqrt(area / Math.PI);
+            double x = at[0] - dir[1] * out * off, y = at[1] + dir[0] * out * off;
+            addIsland(x, y, area, 1.2 + r.nextDouble(), r.nextDouble() * Math.PI);
         }
         // Anvers / Adelaide: just off the outer coast
         int na = 2 + r.nextInt(3);
@@ -1044,7 +1055,7 @@ final class PolarContinent {
         }
         // the Scotia arc: South Orkney, South Sandwich, South Georgia (bulging away from the peninsula's outer side)
         double arcSide = s;
-        int no = 3 + r.nextInt(3);
+        int no = 5 + r.nextInt(4);
         double dOrk = Math.toRadians(jit(r, 15, 3)), latOrk = jit(r, 60.6, 0.4);
         for (int i = 0; i < no; i++) {
             double[] c = polar(rhoOfLat(latOrk + jit(r, 0, 0.3)), phiP + arcSide * (dOrk + Math.toRadians(jit(r, 0, 2.5))));
