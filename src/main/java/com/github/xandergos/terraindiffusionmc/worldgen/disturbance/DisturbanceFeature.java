@@ -191,6 +191,9 @@ public final class DisturbanceFeature {
 
         // -------------------------------------------------------------------------------- lattices
 
+        // Densities: undisturbed forest here carries about 30 stems/ha; spacing 4 is 625 points/ha and spacing 6 is
+        // 278. About a tenth of the attempts on burned ground succeed (space, soil, slope), so the young stand of
+        // 15-45 years uses 0.15-0.3 to land near 15-30 stems/ha against about 30 in the mature forest.
         void lattice() {
             latticePass(4, 0);
             latticePass(6, 1);
@@ -214,13 +217,13 @@ public final class DisturbanceFeature {
                 String what = null;
                 boolean crown = type == DisturbanceField.BURN && s.sev[c] != DisturbanceField.SEV_SURFACE;
                 if (pass == 0) {
-                    if (crown && age >= 8 && age < 25 && p < 0.45) what = pickOf(r.shrubs(), pick);
-                    else if (crown && age >= 15 && age < 45 && p < (age < 25 ? 0.35 : 0.8)) what = pickOf(r.cohort(), pick);
-                    else if ((type == DisturbanceField.CHUTE && s.strength[c] >= 50 || type == DisturbanceField.FAN) && p < 0.55) what = pickOf(r.shrubs(), pick);
-                    else if ((type == DisturbanceField.SCAR || type == DisturbanceField.SLIDE || type == DisturbanceField.DEPOSIT) && age >= 10 && p < 0.35) what = pickOf(r.shrubs(), pick);
+                    if (crown && age >= 8 && age < 25 && p < 0.14) what = pickOf(r.shrubs(), pick);
+                    else if (crown && age >= 15 && age < 45 && p < (age < 25 ? 0.15 : 0.3)) what = pickOf(r.cohort(), pick);
+                    else if ((type == DisturbanceField.CHUTE && s.strength[c] >= 50 || type == DisturbanceField.FAN) && p < 0.3) what = pickOf(r.shrubs(), pick);
+                    else if ((type == DisturbanceField.SCAR || type == DisturbanceField.SLIDE || type == DisturbanceField.DEPOSIT) && age >= 10 && p < 0.25) what = pickOf(r.shrubs(), pick);
                 } else {
-                    if (crown && age >= 45 && age < 80 && p < 0.55) what = pickOf(r.cohort(), pick);
-                    else if (type == DisturbanceField.WINDTHROW && age >= 10 && p < 0.45) what = pickOf(r.cohort(), pick);
+                    if (crown && age >= 45 && age < 80 && p < 0.1) what = pickOf(r.cohort(), pick);
+                    else if (type == DisturbanceField.WINDTHROW && age >= 10 && p < 0.12) what = pickOf(r.cohort(), pick);
                     else if (type == DisturbanceField.CHUTE && s.strength[c] < 50 && p < 0.4) what = pickOf(r.shrubs(), pick);
                 }
                 if (what != null) placeTree(what, x, ground[c] + 1, z, DHash.h(seed, S_TREE, x, z));

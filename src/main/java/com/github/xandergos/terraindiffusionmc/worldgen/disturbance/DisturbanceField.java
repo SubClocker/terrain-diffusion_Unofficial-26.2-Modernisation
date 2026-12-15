@@ -318,6 +318,11 @@ public final class DisturbanceField {
         // object lists near the chunk
         cx.chutes = strips(seed, S_CHUTE, x0, z0, mpb, 325, 2, true);
         cx.slides = strips(seed, S_SLIDE, x0, z0, mpb, 220, 3, false);
+        // drop seeds that no column of the window can accept (the smoothed regime is a box mean, so it never exceeds
+        // the window's maximum; 1.25 is the largest dither, 1.2 the fan's extra reach, 1.6 the hollow weight)
+        double avalMax = win.maxCh[Window.C_AVAL] / 1000.0 * 1.25, slideMax = win.maxCh[Window.C_SLIDE] / 1000.0 * 1.25;
+        cx.chutes.removeIf(st -> st.acc >= avalMax * st.lee * K_CHUTE * 1.2);
+        cx.slides.removeIf(st -> st.acc >= slideMax * K_SLIDE * 1.6);
         cx.gaps = gaps(seed, x0, z0, mpb);
         cx.fires = win.anyFire ? fires(seed, stamp, x0, z0, mpb) : List.of();
         if (!cx.fires.isEmpty()) {
@@ -602,12 +607,12 @@ public final class DisturbanceField {
 
     /** Strength (0 = outside) of the avalanche track of {@code st} at region point (ri, rj). */
     private static double chuteTrack(Ctx cx, Strip st, int ri, int rj, double aval) {
+        if (st.acc >= aval * st.lee * K_CHUTE) return 0;
         int k = rj * ROI + ri;
         double gx = cx.cgx[k], gz = cx.cgz[k], sc = hyp(gx, gz);
         if (sc < 0.12) return 0;
         double dx = -gx / sc, dz = -gz / sc;
         if (dx * st.ex + dz * st.ez < ASPECT_COS) return 0;            // other face of a ridge, or a side slope
-        if (st.acc >= aval * st.lee * K_CHUTE) return 0;
         double rx = cx.wx(ri) + 0.5 - st.px, rz = cx.wz(rj) + 0.5 - st.pz;
         double a = rx * dx + rz * dz, cAcross = Math.abs(rx * dz - rz * dx);
         if (a < -st.up || a > st.len + st.taper) return 0;
