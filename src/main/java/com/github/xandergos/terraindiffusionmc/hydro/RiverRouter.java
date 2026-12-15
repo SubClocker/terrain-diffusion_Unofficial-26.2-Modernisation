@@ -588,6 +588,9 @@ public final class RiverRouter {
                 synchronized (baseMemo) {
                     baseMemo.clear();
                 }
+                synchronized (fines) {   // glacial (feat-glacial): the finished ground differs too
+                    fines.clear();
+                }
                 madeFor = madeFor();
             }
             CellRivers r = cache.get(key);
