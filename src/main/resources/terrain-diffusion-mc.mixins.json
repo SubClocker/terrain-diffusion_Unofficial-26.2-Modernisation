@@ -21,6 +21,7 @@
     "OceanMonumentStructureMixin",
     "PitcherCropFarmingMixin",
     "PlanetEntityTickMixin",
+    "PlanetPortalMixin",
     "PlanetSpawnMixin",
     "PlanetVehicleMoveMixin",
     "PlanetWorldgenRandomMixin",

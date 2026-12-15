@@ -529,11 +529,28 @@ public final class PlanetMap implements HintMap {
             island(r, ((eur + aus) / 2 + jit(r, 0, 25)) / 360 * NC, rowOf(lat(jit(r, 0, 12))), area);
         }
         islands(r, 70, 0, 180, 0.75);
+        arctic(nam, grn, eur);
         // the polar continent's peninsula aims at the South America analogue
         polarAnchorLon = sam;
         polarAusLon = aus;
         polarSense = mirror;
         return 44f;
+    }
+
+    /**
+     * Earth: the Arctic's land beyond the continents' polar coasts (Earth sense north, the ocean pole's side): an
+     * archipelago between the northern continents and Greenland, larger islands off Eurasia's polar coast, a few
+     * scattered ones. From its own random stream, so nothing else moves.
+     */
+    private void arctic(double nam, double grn, double eur) {
+        SplittableRandom ra = new SplittableRandom(seed ^ 0xA2C71CL);
+        double arch = (nam + grn) / 2;
+        for (int k = 0; k < 16; k++) island(ra, (arch + jit(ra, 0, 30)) / 360 * NC, rowOf(lat(jit(ra, 72.5, 4))),
+                pareto(ra, 0.03, 0.9, 0.5));
+        for (int k = 0; k < 9; k++) island(ra, (eur + jit(ra, 0, 70)) / 360 * NC, rowOf(lat(jit(ra, 74, 3.5))),
+                pareto(ra, 0.03, 0.9, 0.35));
+        for (int k = 0; k < 6; k++) island(ra, ra.nextDouble() * NC, rowOf(lat(jit(ra, 72, 4))),
+                pareto(ra, 0.02, 0.9, 0.15));
     }
 
     /** The land field at canonical (col, row): about 1 deep inland, 0 on the coast, negative at sea. */
@@ -572,7 +589,9 @@ public final class PlanetMap implements HintMap {
         // (at a ragged distance, so the polar coast does not follow a parallel either)
         double fromOceanPole = landNorth ? ZP - row : ZP + row;
         if (fromOceanPole < OCEAN_POLE_SEA + 40) {
-            double d0 = Math.max(OCEAN_POLE_SEA + 4, OCEAN_POLE_SEA + 13 + 14 * cyl(poleEdge, col + 977, row));
+            // (Earth: from about 75-76N on: Earth's Arctic islands reach 80N, the cap (80N, faded to 77N) leaves room to 76N)
+            double d0 = supercontinent ? Math.max(OCEAN_POLE_SEA + 4, OCEAN_POLE_SEA + 13 + 14 * cyl(poleEdge, col + 977, row))
+                    : Math.max(OCEAN_POLE_SEA + 2, OCEAN_POLE_SEA + 4 + 6 * cyl(poleEdge, col + 977, row));
             double t = Math.max(smooth(d0 + 6, d0 - 3, fromOceanPole), smooth(OCEAN_POLE_SEA + 3, OCEAN_POLE_SEA, fromOceanPole));
             f = (1 - t) * f + t * -0.6;
         }
@@ -995,9 +1014,30 @@ public final class PlanetMap implements HintMap {
         return (float) (e * (1 - sh) + Math.min(e, dep) * sh);
     }
 
+    /** Whether a row is on the ocean pole's side of the equator (rows past a pole fold back). */
+    private boolean isOceanPoleSide(double row) {
+        double r = canon(0, row)[1];
+        return landNorth ? r > 0 : r < 0;
+    }
+
     /** Hint elevation (m) at a field value. */
     float elevation(float f) {
         return SyntheticMapFactory.interp(f, fieldQuantiles, elevTable);
+    }
+
+    /**
+     * Hint elevation (m) at (col, row) for true sea-level temperature tSea: cold land on the ocean pole's side
+     * (continental interiors of the boreal and tundra belts) lowered by up to a quarter, because the model lifts cold
+     * hints (real-model strips 2026-12-15: cold hints at 0-500 m, median 270 m, came out at 393 m). The land pole's
+     * ice is left as it is.
+     */
+    private float hintElevation(double col, double row, float tSea) {
+        double[] cr = canon(col, row);
+        boolean oceanPoleSide = landNorth ? cr[1] > 0 : cr[1] < 0;   // rows grow southwards
+        if (!oceanPoleSide) return hintElevation(col, row);
+        float e = elevation(field(cr[0], cr[1]));
+        if (e <= 0f) return e;
+        return (float) (e * (1 - 0.25 * smooth(3, -6, tSea)));
     }
 
     @Override
@@ -1007,8 +1047,8 @@ public final class PlanetMap implements HintMap {
         for (int r = 0; r < H; r++)
             for (int c = 0; c < W; c++) {
                 double col = x1 + c, row = y1 + r;
-                float elev = hintElevation(col, row);
                 float[] tg = targets(col, row);
+                float elev = hintElevation(col, row, tg[0]);
                 float precip = tg[2];
                 float lapse = Math.max(-9.8f, Math.min(-4.0f, -6.5f + 0.0015f * precip)) / 1000f;
                 float tTrue = tg[0] + lapse * Math.max(0f, elev);
@@ -1037,8 +1077,8 @@ public final class PlanetMap implements HintMap {
             for (int c = 0; c < w; c++) {
                 int k = r * w + c;
                 double col = cj0 + c, row = ci0 + r;
-                float elev = trueElevation(col, row);
                 float[] tg = targets(col, row);
+                float elev = isOceanPoleSide(row) ? hintElevation(col, row, tg[0]) : trueElevation(col, row);
                 float lapse = Math.max(-9.8f, Math.min(-4.0f, -6.5f + 0.0015f * tg[2])) / 1000f;
                 out[0][k] = elev;
                 out[1][k] = tg[0] + lapse * Math.max(0f, elev);

@@ -381,14 +381,17 @@ public final class WeatherModel {
         double planetLat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
         double doyCal = doy;
         doy = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(doy, z);
+        // near a planet's equator (8S-8N) every seasonal quantity is the blend of the two hemispheres' (they nearly
+        // cancel there, as on Earth), so neither temperature nor rain, cloud or sun steps at the equator line
+        final boolean eqBlend = !Double.isNaN(doy) && !Double.isNaN(planetLat) && Math.abs(planetLat) < 8;
+        final float wS = eqBlend ? (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(planetLat) : 0f;
+        final double dN = doyCal, dS = eqBlend ? (doyCal + 182.5) % 365.0 : doyCal;
+        float sPN = 1f, sPS = 1f;
         if (!Double.isNaN(doy)) {
             float ac = Seasons.climateAmplitude(tStd, temp, precip, h), t0 = Seasons.t0(temp, h);
             season = Seasons.tempOffset(doy, ac);
             seaSeason = Seasons.seaOffset(doy, temp);
-            if (!Double.isNaN(planetLat) && Math.abs(planetLat) < 8) {
-                // near the equator the two hemispheres' seasons blend (they nearly cancel there, as on Earth)
-                float wS = (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(planetLat);
-                double dN = doyCal, dS = (doyCal + 182.5) % 365.0;
+            if (eqBlend) {
                 season = (1 - wS) * Seasons.tempOffset(dN, ac) + wS * Seasons.tempOffset(dS, ac);
                 seaSeason = (1 - wS) * Seasons.seaOffset(dN, temp) + wS * Seasons.seaOffset(dS, temp);
             }
@@ -396,6 +399,12 @@ public final class WeatherModel {
             sP = Seasons.precipFactor(doy, regime);
             phi = Double.isNaN(planetLat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(planetLat);
             sun = Seasons.sunFactor(doy, phi);
+            if (eqBlend) {
+                sPN = Seasons.precipFactor(dN, regime);
+                sPS = Seasons.precipFactor(dS, regime);
+                sP = (1 - wS) * sPN + wS * sPS;
+                sun = (1 - wS) * Seasons.sunFactor(dN, phi) + wS * Seasons.sunFactor(dS, phi);
+            }
         }
         float pEff = precip * sP;   // this season's rain, as an annual rate
 
@@ -404,7 +413,8 @@ public final class WeatherModel {
         frac *= Math.max(0.5f, Math.min(2f, 1f + 40f * lift)) * (1f - shadow);
         frac = Math.max(0.005f, Math.min(Seasons.FRAC_CAP, frac));
         // the season moves it within the year and keeps the year's mean (a monsoon's wet season may rain most of the time)
-        if (!Double.isNaN(doy)) frac = Seasons.rainFraction(frac, sP, regime);
+        if (eqBlend) frac = (1 - wS) * Seasons.rainFraction(frac, sPN, regime) + wS * Seasons.rainFraction(frac, sPS, regime);
+        else if (!Double.isNaN(doy)) frac = Seasons.rainFraction(frac, sP, regime);
 
         // the moisture field, carried along by the steering wind
         double ax = x - d[0], az = z - d[1];
@@ -436,7 +446,9 @@ public final class WeatherModel {
         float warmN = direct ? warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), (float) (t / WARM_S))
                 : airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), (float) (t / WARM_S)),
                 wW, ax, az, bx, bz, cm);
-        float spell = Seasons.spell(doy, phi, 6f * warmN, temp + season);
+        float spell = eqBlend
+                ? (1 - wS) * Seasons.spell(dN, phi, 6f * warmN, temp + season) + wS * Seasons.spell(dS, phi, 6f * warmN, temp + season)
+                : Seasons.spell(doy, phi, 6f * warmN, temp + season);
         float aridity = clamp01((1200f - Math.min(precip, pEff)) / 1000f);
         float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
         float anomaly = spell + season - RAIN_COOLING * rain + diurnal;
