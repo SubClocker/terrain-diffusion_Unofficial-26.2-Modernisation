@@ -91,6 +91,9 @@ public final class WorldScaleManager {
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
         }
+        // --- feature versions (feat-soils): soils and later features, in their own saved file ---
+        WorldFeatureVersions.prepare(server, !(saved != null && saved.hasExplicitScale()) && startingNewWorld);
+        // --- end feature versions ---
         preparedContinents = ContinentSize.current();
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.init(settings.options().seed());
     }
@@ -141,6 +144,7 @@ public final class WorldScaleManager {
         WorldFarming.set(WorldFarming.GENTLE);
         // and today's biome borders
         WorldBiomes.set(WorldBiomes.CURRENT);
+        WorldFeatureVersions.reset();   // feat-soils
     }
 
     /**
@@ -158,6 +162,9 @@ public final class WorldScaleManager {
     public static void initializeForWorld(ServerLevel serverWorld) {
         WorldScaleSettingsState worldScaleSettingsState = serverWorld.getDataStorage()
                 .computeIfAbsent(WorldScaleSettingsState.TYPE);
+        // --- feature versions (feat-soils) ---
+        WorldFeatureVersions.initialize(serverWorld, !worldScaleSettingsState.hasExplicitScale() && startingNewWorld);
+        // --- end feature versions ---
 
         if (!worldScaleSettingsState.hasExplicitScale() && !startingNewWorld) {
             // a played world without saved settings: the creation screen's choices are not its own

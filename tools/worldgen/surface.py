@@ -248,7 +248,7 @@ class Surface:
         self.under_extra = under_extra
         self.own_rock = own_rock
 
-    def rule(self, key="", group=0):
+    def rule(self, key="", group=0, bid=""):
         top_rules = [r_if(c_not(water(0)), layer(self.wet_top))]
         under_rules = [r_if(c_not(water(0)), layer(self.wet_under))]
         if self.steep is not None:
@@ -267,29 +267,41 @@ class Surface:
                 top_rules.append(slope(TOR_FROM, strata("tor"), hi=scree_from))
                 # ... reaching down through the soil, so a cut shows rock, not a skin over dirt
                 under_rules.append(slope(TOR_FROM, strata("tor"), hi=scree_from))
-        top_rules.append(layer(self.top))
-        under_rules.append(layer(self.under))
+        top_rules.append(soil("top", layer(self.top), bid))       # soils (feat-soils)
+        under_rules.append(soil("under", layer(self.under), bid))
 
         seq = [
             r_if(depth(0), r_seq(top_rules)),
             r_if(depth(self.under_extra, add_surface=True), r_seq(under_rules)),
         ]
         if self.deep is not None:
-            seq.append(r_if(depth(self.deep_depth, add_surface=True, secondary=4), layer(self.deep)))
+            seq.append(r_if(depth(self.deep_depth, add_surface=True, secondary=4), soil("under", layer(self.deep), bid)))
         return r_seq(seq)
+
+
+# --- soils (feat-soils) ---
+def soil(role, rule, bid=""):
+    """terrain-diffusion-mc:soil: the soil profile around a biome ground rule (SoilRuleSource). Classic
+    worlds get the wrapped rule unchanged."""
+    r = {"type": "terrain-diffusion-mc:soil", "role": role, "then_run": rule}
+    if bid:
+        r["biome"] = bid
+    return r
+# --- end soils ---
 
 
 def full_rule(biome_surfaces):
     """The noise-settings surface rule: bedrock floor, per-biome ground near the surface, strata everywhere below.
 
     biome_surfaces: (biome id, Surface, key, group) tuples."""
-    per_biome = [r_if({"type": "minecraft:biome", "biome_is": [bid]}, surf.rule(key, group))
+    per_biome = [r_if({"type": "minecraft:biome", "biome_is": [bid]}, surf.rule(key, group, bid))
                  for bid, surf, key, group in biome_surfaces]
     return r_seq([
         r_if({"type": "minecraft:vertical_gradient", "random_name": "minecraft:bedrock_floor",
               "true_at_and_below": {"above_bottom": 0}, "false_at_and_above": {"above_bottom": 5}},
              r_block(S("bedrock"))),
         r_if({"type": "minecraft:above_preliminary_surface"}, r_seq(per_biome)),
-        # rock layers, ores and the deepslate crust (which starts 63 blocks below sea level)
-        STRATA,
+        # rock layers, ores and the deepslate crust (which starts 63 blocks below sea level),
+        # with the regolith of the soil profile on top of them (soil version 1 worlds)
+        soil("regolith", STRATA),
     ])

@@ -84,7 +84,7 @@ public final class TDSurfaceRules extends SurfaceRules {
      * The geological column at (x, z), shared by every strata rule on this thread: the surface
      * rule holds hundreds of them and a cliff or scree column asks several, so it is built once.
      */
-    static Geology.Column sharedColumn(int x, int z) {
+    public static Geology.Column sharedColumn(int x, int z) {   // public for the soil rule (feat-soils)
         Geology.Column[] slot = SHARED_COLUMN.get();
         Geology.Column c = slot[0];
         if (c == null || c.x != x || c.z != z || c.stamp != LocalTerrainProvider.cacheStamp()
