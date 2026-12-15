@@ -30,6 +30,8 @@ import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
+import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
+import net.minecraft.world.level.levelgen.feature.trunkplacers.DarkOakTrunkPlacer;
 import net.minecraft.world.level.levelgen.placement.PlacedFeature;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -164,7 +166,16 @@ public final class FloraFeature {
     // what the forms and blocks of the catalogue resolve to, per registry
 
     /** A tree, shrub or plant that can be placed: a placed feature (with its soil filter) or a configured one. */
-    private record Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured) {
+    private record Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured, boolean squareTrunk) {
+        Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured) {
+            this(placed, configured, squareTrunk(placed != null ? placed.feature().value() : configured));
+        }
+
+        /** Dark-oak-style 2x2 trunks only grow a layer where the corner block is air or leaves (vanilla rule). */
+        private static boolean squareTrunk(ConfiguredFeature<?, ?> cf) {
+            return cf != null && cf.config() instanceof TreeConfiguration tc && tc.trunkPlacer instanceof DarkOakTrunkPlacer;
+        }
+
         boolean place(WorldGenLevel level, ChunkGenerator gen, RandomSource r, BlockPos p) {
             return placed != null ? placed.place(level, gen, r, p) : configured.place(level, gen, r, p);
         }
@@ -481,6 +492,14 @@ public final class FloraFeature {
         float sCover(Species s, int k) {
             float v = trap(s.env(Axis.DRY), f.dry[k] + 1.5f * s.phi * f.w[k]);
             if (v <= 0f) return 0f;
+            if (s.riparian) {
+                // riparian species: on wet ground (banks, flood plains, seeps) anywhere; on dry upland only where
+                // the climate itself is well wetter than the species needs (figs in rainforest, not in savanna)
+                float[] e = s.env(Axis.DRY);
+                float b = e != null && !Float.isNaN(e[1]) ? e[1] : 1f;
+                v *= Math.max(smooth(0.3f, 0.65f, f.w[k]), smooth(b + 0.6f, b + 1.4f, f.dry[k]));
+                if (v <= 0f) return 0f;
+            }
             v *= trap(s.env(Axis.TMAX), f.tMax[k]);
             if (v <= 0f) return 0f;
             v *= trap(s.env(Axis.TMIN), f.tMin[k]);
@@ -765,7 +784,7 @@ public final class FloraFeature {
                 best = Math.max(best, v);
             }
             // under a closed canopy shrubs stay scattered (light-limited, browsed): the forest floor stays walkable
-            float p = clamp(best * site * (1f - 0.55f * canopy) * (0.85f + 0.3f * nz(CLUMP, x, z, 57f)), 0f, 0.7f);
+            float p = clamp(best * site * (1f - 0.75f * canopy) * (0.85f + 0.3f * nz(CLUMP, x, z, 57f)), 0f, 0.6f);
             if (u(seed, x, z, L_U * 16 + 3) >= p) return null;
             Species s = pick(spUS, x, z, k, u(seed, x, z, L_U * 16 + 4), 2f);
             if (s == null) return null;
@@ -926,6 +945,7 @@ public final class FloraFeature {
             if (p == null) { if (DBG) why.merge("noplacer-" + t.form.id(), 1, Integer::sum); return false; }
             RandomSource r = new XoroshiroRandomSource(hash(seed, x, z, t.layer * 16 + 9));
             BlockPos pos = new BlockPos(x, y, z);
+            if (p.squareTrunk() && !t.snag) clearTrunkPath(x, y, z);
             boolean[] growing = GROWING.get();
             growing[0] = true;
             boolean ok;
@@ -955,6 +975,30 @@ public final class FloraFeature {
                         BlockState s = level.getBlockState(mp.set(x, y, z));
                         if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
                     }
+                }
+            }
+        }
+
+        /**
+         * A 2x2 (dark oak style) trunk skips a whole layer where its corner holds anything but air or leaves, which
+         * left crowns standing on a two-block stub when a vine or tall plant (hanging from or planted under a
+         * neighbouring crown) was in the way. Soft plants on the corner column and on the columns the trunk may bend
+         * to (two blocks along each axis) are cleared first; the trunk itself replaces them anyway.
+         */
+        private void clearTrunkPath(int x, int y, int z) {
+            int[][] cols = {{0, 0}, {1, 0}, {2, 0}, {-1, 0}, {-2, 0}, {0, 1}, {0, 2}, {0, -1}, {0, -2}};
+            for (int[] c : cols) {
+                int px = x + c[0], pz = z + c[1];
+                int h = c[0] == 0 && c[1] == 0 ? 0 : 4;  // the trunk bends only in its upper part
+                for (int i = h; i < 16; i++) {
+                    BlockState s = level.getBlockState(mp.set(px, y + i, pz));
+                    if (s.isAir() || s.is(BlockTags.LEAVES) || s.is(BlockTags.LOGS) || !s.getFluidState().isEmpty() || !s.canBeReplaced()) continue;
+                    if (s.getBlock() instanceof DoublePlantBlock) {
+                        BlockPos o = s.getValue(DoublePlantBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER
+                                ? mp.above() : mp.below();
+                        if (level.getBlockState(o).getBlock() == s.getBlock()) level.setBlock(o, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                    level.setBlock(mp.set(px, y + i, pz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
                 }
             }
         }

@@ -72,9 +72,9 @@ C dipterocarp | small=rainforest_understory mature=rainforest_tree | t=20,23,28,
 E ceiba | mature=kapok | t=20,22,28,30 tMin=14,17,27,29 p=1200,1600,5000,8000 dry=1.3,1.8,_,_ | c=0.15 tau=0.3 phi=0.3 w=0.6 r=3 o=0.85 log=jungle_log
 C tectona | mature=teak,sal | t=20,23,28,31 tMin=12,15,24,27 tMax=26,28,33,35 p=800,1100,2200,3000 dry=0.9,1.2,2.5,3.5 pCv=45,65,_,_ | c=0.75 tau=0.4 phi=0.2 w=1 r=3 o=0.8 log=oak_log
 C semi_evergreen | small=rainforest_understory mature=rainforest_tree,teak | t=20,22,28,30 tMin=14,17,27,29 p=900,1200,2000,2600 dry=1,1.3,_,_ pCv=15,25,55,70 | c=0.85 tau=0.6 phi=0.2 w=1 r=3 o=0.85 log=jungle_log
-C brachystegia | mature=miombo | t=17,19,24,26 tMin=10,13,20,22 tMax=22,24,29,31 p=600,800,1300,1600 dry=0.7,0.9,1.6,2.2 pCv=50,70,_,_ | c=0.5 tau=0.3 phi=0.1 w=1 r=3 o=0.7 log=acacia_log fire
-C colophospermum | mature=mopane | t=19,21,27,29 tMin=11,14,22,25 tMax=27,28,33,35 p=300,400,700,900 dry=0.4,0.5,1,1.3 | c=0.4 tau=0.2 phi=0.2 w=0.8 r=2 o=0.7 log=acacia_log
-C vachellia | small=acacia mature=acacia,acacia_wide | t=18,21,29,32 tMin=8,13,25,28 tMax=24,27,34,37 p=200,300,900,1300 dry=0.3,0.4,1.2,1.6 | c=0.35 tau=0.1 phi=0.3 w=1 r=3 o=0.5 log=acacia_log fire
+C brachystegia | mature=miombo | t=17,19,24,26 tMin=10,13,20,22 tMax=22,24,29,31 p=600,800,1300,1600 dry=0.7,0.9,1.6,2.2 pCv=50,70,_,_ | c=0.38 tau=0.3 phi=0.1 w=1 r=3 o=0.7 log=acacia_log fire
+C colophospermum | mature=mopane | t=19,21,27,29 tMin=11,14,22,25 tMax=27,28,33,35 p=300,400,700,900 dry=0.4,0.5,1,1.3 | c=0.3 tau=0.2 phi=0.2 w=0.8 r=2 o=0.7 log=acacia_log
+C vachellia | small=acacia mature=acacia,acacia_wide | t=18,21,29,32 tMin=8,13,25,28 tMax=24,27,34,37 p=200,300,900,1300 dry=0.3,0.4,1.2,1.6 | c=0.22 tau=0.1 phi=0.3 w=1 r=3 o=0.5 log=acacia_log fire
 C adansonia | mature=baobab old=baobab_big | t=20,23,28,31 tMin=12,16,25,27 tMax=26,28,33,36 p=250,350,900,1300 dry=0.3,0.4,1,1.4 | c=0.2 tau=0.1 phi=0.1 w=0.12 r=3 o=0.6 log=acacia_log
 C ficus | mature=fig | t=18,21,28,30 tMin=10,14,26,28 p=300,600,4000,8000 dry=0.8,1.2,_,_ | c=0.6 tau=0.6 phi=1 w=0.6 r=3 o=0.85 log=jungle_log riparian
 C montane_cloud | cold=elfin_tree small=cloud_tree mature=cloud_tree old=cloud_tree_tall | t=9,12,19,22 tMin=5,8,17,19 p=1400,2000,5000,8000 dry=1.8,2.5,_,_ tStd=_,_,2,3 | c=0.9 tau=0.8 phi=0.2 w=1 r=3 o=0.9 log=jungle_log
