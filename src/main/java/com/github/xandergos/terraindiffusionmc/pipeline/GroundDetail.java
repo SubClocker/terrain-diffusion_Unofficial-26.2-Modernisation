@@ -45,8 +45,8 @@ final class GroundDetail {
     /** Diagnostics (system property td.ground.debug): the layers of the last tile, see {@link #apply}. */
     private static final boolean DEBUG = Boolean.getBoolean("td.ground.debug");
     static volatile float[] lastDebug;
-    /** Diagnostics: nanoseconds spent per phase (heads+traces, rasters inside, outcrops, water, total). */
-    static final long[] TIMES = new long[6];
+    /** Diagnostics: nanoseconds spent per phase (lattice, gullies, rock, water, field window, tiles, final pass). */
+    static final long[] TIMES = new long[7];
 
     /** A fresh array for the diagnostic layers of the next tile, or null when not asked for. */
     static float[] debugSink() {
@@ -115,6 +115,44 @@ final class GroundDetail {
             float v2 = row(clampR(r0 + 1), ca, cb, cc, cd, wc0, wc1, wc2, wc3);
             float v3 = row(clampR(r0 + 2), ca, cb, cc, cd, wc0, wc1, wc2, wc3);
             return wr0 * v0 + wr1 * v1 + wr2 * v2 + wr3 * v3;
+        }
+
+        /**
+         * Elevation and its gradient at world metres, from the same bicubic as {@link #at}: writes
+         * the elevation (m), d/dx and d/dz (m per m) into {@code out[0..2]} and returns the elevation.
+         */
+        float atGrad(double x, double z, float[] out) {
+            double u = z / RES - 0.5 - i0, v = x / RES - 0.5 - j0;
+            int r0 = (int) Math.floor(u), c0 = (int) Math.floor(v);
+            float tr = (float) (u - r0), tc = (float) (v - c0);
+            float t2 = tr * tr, t3 = t2 * tr;
+            float wr0 = 0.5f * (-t3 + 2f * t2 - tr), wr1 = 0.5f * (3f * t3 - 5f * t2 + 2f);
+            float wr2 = 0.5f * (-3f * t3 + 4f * t2 + tr), wr3 = 0.5f * (t3 - t2);
+            float dr0 = 0.5f * (-3f * t2 + 4f * tr - 1f), dr1 = 0.5f * (9f * t2 - 10f * tr);
+            float dr2 = 0.5f * (-9f * t2 + 8f * tr + 1f), dr3 = 0.5f * (3f * t2 - 2f * tr);
+            t2 = tc * tc;
+            t3 = t2 * tc;
+            float wc0 = 0.5f * (-t3 + 2f * t2 - tc), wc1 = 0.5f * (3f * t3 - 5f * t2 + 2f);
+            float wc2 = 0.5f * (-3f * t3 + 4f * t2 + tc), wc3 = 0.5f * (t3 - t2);
+            float dc0 = 0.5f * (-3f * t2 + 4f * tc - 1f), dc1 = 0.5f * (9f * t2 - 10f * tc);
+            float dc2 = 0.5f * (-9f * t2 + 8f * tc + 1f), dc3 = 0.5f * (3f * t2 - 2f * tc);
+            int ca = clampC(c0 - 1), cb = clampC(c0), cc = clampC(c0 + 1), cd = clampC(c0 + 2);
+            float val = 0f, ddx = 0f, ddz = 0f;
+            for (int k = 0; k < 4; k++) {
+                int o = clampR(r0 - 1 + k) * w;
+                float a = elev[o + ca], b = elev[o + cb], c = elev[o + cc], d = elev[o + cd];
+                float rv = wc0 * a + wc1 * b + wc2 * c + wc3 * d;
+                float rd = dc0 * a + dc1 * b + dc2 * c + dc3 * d;
+                float wr = k == 0 ? wr0 : k == 1 ? wr1 : k == 2 ? wr2 : wr3;
+                float dr = k == 0 ? dr0 : k == 1 ? dr1 : k == 2 ? dr2 : dr3;
+                val += wr * rv;
+                ddx += wr * rd;
+                ddz += dr * rv;
+            }
+            out[0] = val;
+            out[1] = ddx / RES;
+            out[2] = ddz / RES;
+            return val;
         }
 
         /** Whether the ground at world metres is read from real pixels (not the clamped edge). */
@@ -194,16 +232,22 @@ final class GroundDetail {
         TIMES[3] += t4 - t3;
         TIMES[5]++;
 
+        long t5 = System.nanoTime();
+        float[] tex = unevenness(H2, W2, z0, x0, bm);
         for (int p = 0; p < n; p++) {
             float pre = preCarve[p];
             float f = fade[p];
             if (pre <= 0f) f = 0f;
-            else f *= smoothstep(0.5f, 4f, pre);
+            else f *= smoothstep(0.5f, 4f, Math.min(pre, ground[p]));
             float delta = (noGully[p] - pre) + Math.max(fan[p], rock[p]) - cut[p];
-            if (f > 0f) delta += slopeTexture(noGully, p, H2, W2, z0, x0, bm);
-            float g = ground[p] + f * delta;
-            if (g < ground[p]) g = Math.max(g, Math.min(ground[p], floorMin[p]));
-            ground[p] = Math.max(0f, g);
+            if (f > 0f) delta += slopeTexture(noGully, tex, p, H2, W2, bm);
+            // ground at or below sea level (sea floor, low lake and river beds) is left as it is
+            if (f > 0f && ground[p] > 0f) {
+                float g0 = ground[p];
+                float g = g0 + f * delta;
+                if (g < g0) g = Math.max(g, Math.min(g0, floorMin[p]));
+                ground[p] = Math.max(0f, g);
+            }
             if (debug != null) {
                 debug[p] = cut[p];
                 debug[n + p] = Math.max(fan[p], rock[p]);
@@ -211,6 +255,7 @@ final class GroundDetail {
                 debug[3 * n + p] = noGully[p] - pre;
             }
         }
+        TIMES[6] += System.nanoTime() - t5;
     }
 
     /**
@@ -309,12 +354,13 @@ final class GroundDetail {
         int maxSteps = (int) (MAX_LEN / STEP);
         float[] px = new float[maxSteps + 3], pz = new float[maxSteps + 3], pd = new float[maxSteps + 3],
                 pw = new float[maxSteps + 3];
+        java.util.HashMap<Long, Float> scores = new java.util.HashMap<>();
         for (int b = b0; b <= b1; b++) {
             for (int a = a0; a <= a1; a++) {
                 long key = ((long) a << 32) ^ (b & 0xFFFFFFFFL);
                 float[] g = cached(key, stamp);
                 if (g == null) {
-                    g = gullyAt(field, lat, a, b, px, pz, pd, pw, maxSteps, bm);
+                    g = gullyAt(field, lat, a, b, px, pz, pd, pw, maxSteps, bm, scores);
                     if (g == null) continue;   // not wholly over real pixels: traced again next time
                     remember(key, stamp, g);
                 }
@@ -336,68 +382,104 @@ final class GroundDetail {
         }
     }
 
+    /** Heads closer than this (m) to a stronger head give way to it: gullies do not run side by side. */
+    private static final float HEAD_SPACING = 46f;
+
+    /**
+     * How strongly a gully wants to head in grid cell (a, b): below 1 it is a candidate (the lower
+     * the stronger), {@link Float#POSITIVE_INFINITY} if not, NaN if the field cannot tell. A function
+     * of the cell alone. {@code hd} receives the head position.
+     */
+    private static float headScore(Field field, Lattice lat, int a, int b, double[] hd, float[] gr) {
+        long h = hash(a, b, 0x6A11E7);
+        double hx = (a + 0.1 + 0.8 * unit(h)) * HEAD_GRID, hz = (b + 0.1 + 0.8 * unit(h >>> 20)) * HEAD_GRID;
+        hd[0] = hx;
+        hd[1] = hz;
+        float draw = (float) unit(h >>> 40);
+        if (!field.inside(hx - POS_R - 25, hz - POS_R - 25) || !field.inside(hx + POS_R + 25, hz + POS_R + 25)) {
+            return Float.NaN;
+        }
+        float rho = lat.ero(hx, hz);
+        if (draw >= rho) return Float.POSITIVE_INFINITY;
+        float e = field.atGrad(hx, hz, gr);
+        if (e < 4f) return Float.POSITIVE_INFINITY;
+        float gx = gr[1], gz = gr[2];
+        float s = (float) Math.sqrt(gx * gx + gz * gz);
+        if (s < 0.12f || s > 1.5f) return Float.POSITIVE_INFINITY;
+        float p = rho * smoothstep(0.12f, 0.3f, s);
+        if (draw >= p) return Float.POSITIVE_INFINITY;
+        // a hollow: the ground across the slope rises on both sides
+        float nx = -gz / s, nz = gx / s;
+        float rr = 22f;
+        float across = 0.5f * (field.at(hx + rr * nx, hz + rr * nz) + field.at(hx - rr * nx, hz - rr * nz)) - e;
+        p *= smoothstep(0.03f, 0.12f, across / (rr * s));
+        if (draw >= p) return Float.POSITIVE_INFINITY;
+        // below the crest: the head stands well down from the ground around it
+        float sum = 0f, mx = -1e9f, mn = 1e9f;
+        for (int k = 0; k < 8; k++) {
+            double ang = k * Math.PI / 4;
+            float v = field.at(hx + POS_R * Math.cos(ang), hz + POS_R * Math.sin(ang));
+            sum += v;
+            mx = Math.max(mx, v);
+            mn = Math.min(mn, v);
+        }
+        float pos = (e - sum / 8f) / Math.max(3f, 0.5f * (mx - mn));
+        p *= smoothstep(0.3f, -0.1f, pos);
+        if (draw >= p) return Float.POSITIVE_INFINITY;
+        return draw / p;
+    }
+
     /**
      * The gully heading in grid cell (a, b): {@link #NO_GULLY} if none, or null if it could not be
-     * traced wholly over real pixels of this field.
+     * traced wholly over real pixels of this field. A head gives way to any stronger head within
+     * {@link #HEAD_SPACING}, so neighbouring hollows do not send down twin gullies side by side.
      */
     private static float[] gullyAt(Field field, Lattice lat, int a, int b, float[] px, float[] pz, float[] pd,
-                                   float[] pw, int maxSteps, float bm) {
-        {
-            {
-                long h = hash(a, b, 0x6A11E7);
-                double hx = (a + 0.1 + 0.8 * unit(h)) * HEAD_GRID, hz = (b + 0.1 + 0.8 * unit(h >>> 20)) * HEAD_GRID;
-                float draw = (float) unit(h >>> 40);
-                if (!field.inside(hx - POS_R - 25, hz - POS_R - 25) || !field.inside(hx + POS_R + 25, hz + POS_R + 25)) {
-                    return null;
+                                   float[] pw, int maxSteps, float bm, java.util.HashMap<Long, Float> scores) {
+        double[] hd = new double[2];
+        float[] gr = new float[3];
+        float sc = headScore(field, lat, a, b, hd, gr);
+        if (Float.isNaN(sc)) return null;
+        if (!(sc < 1f)) return NO_GULLY;
+        double hx = hd[0], hz = hd[1];
+        int rad = (int) Math.ceil(HEAD_SPACING / HEAD_GRID);
+        for (int db = -rad; db <= rad; db++) {
+            for (int da = -rad; da <= rad; da++) {
+                if (da == 0 && db == 0) continue;
+                long nk = ((long) (a + da) << 32) ^ ((b + db) & 0xFFFFFFFFL);
+                Float o = scores.get(nk);
+                double ox, oz;
+                long hn = hash(a + da, b + db, 0x6A11E7);
+                ox = (a + da + 0.1 + 0.8 * unit(hn)) * HEAD_GRID;
+                oz = (b + db + 0.1 + 0.8 * unit(hn >>> 20)) * HEAD_GRID;
+                double ddx = ox - hx, ddz = oz - hz;
+                if (ddx * ddx + ddz * ddz >= HEAD_SPACING * HEAD_SPACING) continue;
+                if (o == null) {
+                    o = headScore(field, lat, a + da, b + db, hd, gr);
+                    scores.put(nk, o);
                 }
-                float rho = lat.ero(hx, hz);
-                if (draw >= rho) return NO_GULLY;
-                float e = field.at(hx, hz);
-                if (e < 4f) return NO_GULLY;
-                float gx = (field.at(hx + 1.5, hz) - field.at(hx - 1.5, hz)) / 3f;
-                float gz = (field.at(hx, hz + 1.5) - field.at(hx, hz - 1.5)) / 3f;
-                float s = (float) Math.sqrt(gx * gx + gz * gz);
-                if (s < 0.12f || s > 1.5f) return NO_GULLY;
-                float slopeOk = smoothstep(0.12f, 0.3f, s);
-                if (draw >= rho * slopeOk) return NO_GULLY;
-                // a hollow: the ground across the slope rises on both sides
-                float nx = -gz / s, nz = gx / s;
-                float rr = 22f;
-                float across = 0.5f * (field.at(hx + rr * nx, hz + rr * nz) + field.at(hx - rr * nx, hz - rr * nz)) - e;
-                float hollow = across / (rr * s);
-                float hollowOk = smoothstep(0.03f, 0.12f, hollow);
-                if (draw >= rho * slopeOk * hollowOk) return NO_GULLY;
-                // below the crest: the head stands well down from the ground around it
-                float sum = 0f, mx = -1e9f, mn = 1e9f;
-                for (int k = 0; k < 8; k++) {
-                    double ang = k * Math.PI / 4;
-                    float v = field.at(hx + POS_R * Math.cos(ang), hz + POS_R * Math.sin(ang));
-                    sum += v;
-                    mx = Math.max(mx, v);
-                    mn = Math.min(mn, v);
-                }
-                float pos = (e - sum / 8f) / Math.max(3f, 0.5f * (mx - mn));
-                float belowCrest = smoothstep(0.3f, -0.1f, pos);
-                if (draw >= rho * slopeOk * hollowOk * belowCrest) return NO_GULLY;
-
-                // depth of this gully: irregular, from gullies a block deep to deep ones in soft ground
-                float depthRnd = 0.45f + 1.25f * (float) Math.pow(unit(h >>> 3), 1.6);
-                float dHead = (2.2f + 4.5f * rho) * depthRnd;
-                int m = trace(field, hx, hz, dHead, px, pz, pd, pw, maxSteps, bm);
-                if (m < 0) return null;
-                if (m < 2) return NO_GULLY;
-                float[] g = new float[2 + 4 * m];
-                g[0] = m;
-                g[1] = pd[m + 1];
-                for (int k = 0; k < m; k++) {
-                    g[2 + 4 * k] = px[k];
-                    g[3 + 4 * k] = pz[k];
-                    g[4 + 4 * k] = pd[k];
-                    g[5 + 4 * k] = pw[k];
-                }
-                return g;
+                if (Float.isNaN(o)) return null;
+                if (o < sc || (o == sc && (da < 0 || (da == 0 && db < 0)))) return NO_GULLY;
             }
         }
+        long h = hash(a, b, 0x6A11E7);
+        float rho = lat.ero(hx, hz);
+        // depth of this gully: irregular, from gullies a block deep to deep ones in soft ground
+        float depthRnd = 0.45f + 1.25f * (float) Math.pow(unit(h >>> 3), 1.6);
+        float dHead = (2.2f + 4.5f * rho) * depthRnd;
+        int m = trace(field, hx, hz, dHead, px, pz, pd, pw, maxSteps, bm);
+        if (m < 0) return null;
+        if (m < 2) return NO_GULLY;
+        float[] g = new float[2 + 4 * m];
+        g[0] = m;
+        g[1] = pd[m + 1];
+        for (int k = 0; k < m; k++) {
+            g[2 + 4 * k] = px[k];
+            g[3 + 4 * k] = pz[k];
+            g[4 + 4 * k] = pd[k];
+            g[5 + 4 * k] = pw[k];
+        }
+        return g;
     }
 
     /**
@@ -414,20 +496,24 @@ final class GroundDetail {
         int m = 0;
         boolean ranOut = false;
         float dirX = 0f, dirZ = 0f;
+        float[] gr = new float[3];
+        float wv = 1f;
         for (int k = 0; k <= maxSteps; k++) {
             if (!f.inside(x - 20, z - 20) || !f.inside(x + 20, z + 20)) return -1;
-            float xa = f.at(x + 1.5, z), xb = f.at(x - 1.5, z), za = f.at(x, z + 1.5), zb = f.at(x, z - 1.5);
-            float e = 0.25f * (xa + xb + za + zb);
-            float gx = (xa - xb) / 3f;
-            float gz = (za - zb) / 3f;
+            float e = f.atGrad(x, z, gr);
+            float gx = gr[1];
+            float gz = gr[2];
             float slope = (float) Math.sqrt(gx * gx + gz * gz);
             if (e < 1.5f || slope < 1e-4f) break;
             float ux = -gx / slope, uz = -gz / slope;
             // convergence of the ground across the path: deeper and wider in the valley line
-            float rr = 15f;
-            float across = 0.5f * (f.at(x - rr * uz, z + rr * ux) + f.at(x + rr * uz, z - rr * ux)) - e;
-            float c = Math.max(0.75f, Math.min(1.5f, 1f + 4f * across / (rr * Math.max(slope, 0.05f))));
-            conv += 0.15f * (c - conv);
+            // (read every other step: it changes slowly)
+            if ((k & 1) == 0) {
+                float rr = 15f;
+                float across = 0.5f * (f.at(x - rr * uz, z + rr * ux) + f.at(x + rr * uz, z - rr * ux)) - e;
+                float c = Math.max(0.75f, Math.min(1.5f, 1f + 4f * across / (rr * Math.max(slope, 0.05f))));
+                conv += 0.28f * (c - conv);
+            }
 
             float head = smoothstep(0f, 7f, s);
             float grow = 0.55f + 0.75f * (float) Math.sqrt(Math.min(s, 260f) / 260f);
@@ -446,7 +532,11 @@ final class GroundDetail {
             px[m] = (float) x;
             pz[m] = (float) z;
             pd[m] = d;
-            pw[m] = Math.max(0.8f * bm, 1.35f * d + 0.012f * s + 0.6f);
+            // the width wanders along the gully: narrow slots, wider bays where the sides slumped
+            if ((k & 1) == 0) {
+                wv = 0.7f + 0.6f * (0.5f + 0.5f * WIGGLE.GetNoise((float) (x / 28.0) + 71.3f, (float) (z / 28.0) - 13.9f));
+            }
+            pw[m] = Math.max(0.8f * bm, (1.35f * d + 0.012f * s + 0.6f) * wv);
             m++;
             if (slope < 0.05f && s > 20f) {
                 ranOut = true;
@@ -583,7 +673,7 @@ final class GroundDetail {
      * a few tens of metres, so the block steps of a slope wander and break up instead of running on
      * as straight, evenly spaced terraces. Gentle ground has its swells already ({@link ReliefDetail}).
      */
-    private static float slopeTexture(float[] g, int p, int H2, int W2, int z0, int x0, float bm) {
+    private static float slopeTexture(float[] g, float[] tex, int p, int H2, int W2, float bm) {
         int r = p / W2, c = p % W2;
         if (r == 0 || c == 0 || r == H2 - 1 || c == W2 - 1) {
             r = Math.max(1, Math.min(H2 - 2, r));
@@ -593,12 +683,44 @@ final class GroundDetail {
         float gx = (g[q + 1] - g[q - 1]) / (2f * bm), gz = (g[q + W2] - g[q - W2]) / (2f * bm);
         float slope = (float) Math.sqrt(gx * gx + gz * gz);
         float on = smoothstep(0.1f, 0.35f, slope) * (1f - 0.5f * smoothstep(1.2f, 2f, slope));
-        if (on <= 0f) return 0f;
-        float mx = (x0 + p % W2 + 0.5f) * bm, mz = (z0 + p / W2 + 0.5f) * bm;
-        float wx = mx + 18f * UNEVEN_WARP.GetNoise(mx / 90f, mz / 90f);
-        float wz = mz + 18f * UNEVEN_WARP.GetNoise(mx / 90f + 37.1f, mz / 90f - 11.7f);
-        float v = UNEVEN.GetNoise(wx / 34f, wz / 34f);
-        return on * Math.max(1.6f, 0.45f * bm) * v;
+        return on * tex[p];
+    }
+
+    /**
+     * The broad rise and fall laid on hillsides (m) per pixel: noise of ~55 m read on a lattice of
+     * whole blocks fixed in the world (about 12 m apart) and interpolated, so it is smooth and cheap.
+     */
+    private static float[] unevenness(int H2, int W2, int z0, int x0, float bm) {
+        int L = Math.max(1, Math.round(12f / bm));
+        int la0 = Math.floorDiv(x0, L), lb0 = Math.floorDiv(z0, L);
+        int la1 = Math.floorDiv(x0 + W2 - 1, L) + 1, lb1 = Math.floorDiv(z0 + H2 - 1, L) + 1;
+        int na = la1 - la0 + 1, nb = lb1 - lb0 + 1;
+        float amp = Math.max(1.2f, 0.35f * bm);
+        float[] node = new float[na * nb];
+        for (int b = 0; b < nb; b++) {
+            for (int a = 0; a < na; a++) {
+                float mx = (la0 + a) * L * bm, mz = (lb0 + b) * L * bm;
+                float wx = mx + 22f * UNEVEN_WARP.GetNoise(mx / 120f, mz / 120f);
+                float wz = mz + 22f * UNEVEN_WARP.GetNoise(mx / 120f + 37.1f, mz / 120f - 11.7f);
+                node[b * na + a] = amp * UNEVEN.GetNoise(wx / 55f, wz / 55f);
+            }
+        }
+        float[] tex = new float[H2 * W2];
+        for (int r = 0; r < H2; r++) {
+            int zb = z0 + r;
+            int b = Math.floorDiv(zb, L) - lb0;
+            float tv = (zb - (b + lb0) * L) / (float) L;
+            for (int c = 0; c < W2; c++) {
+                int xb = x0 + c;
+                int a = Math.floorDiv(xb, L) - la0;
+                float tu = (xb - (a + la0) * L) / (float) L;
+                int o = b * na + a;
+                float top = node[o] + tu * (node[o + 1] - node[o]);
+                float bot = node[o + na] + tu * (node[o + na + 1] - node[o + na]);
+                tex[r * W2 + c] = top + tv * (bot - top);
+            }
+        }
+        return tex;
     }
 
     // ------------------------------------------------------------------------------------------
@@ -615,6 +737,7 @@ final class GroundDetail {
      */
     private static void placeOutcrops(Field f, Lattice lat, float[] rock, int H2, int W2, double wx0, double wz0,
                                       double wx1, double wz1, float bm) {
+        float[] gr = new float[3];
         double m = 30.0;
         int a0 = (int) Math.floor((wx0 - m) / ROCK_CELL), a1 = (int) Math.floor((wx1 + m) / ROCK_CELL);
         int b0 = (int) Math.floor((wz0 - m) / ROCK_CELL), b1 = (int) Math.floor((wz1 + m) / ROCK_CELL);
@@ -626,10 +749,10 @@ final class GroundDetail {
                 if (draw > 0.6f) continue;
                 float hard = lat.hard(cx, cz);
                 if (draw >= 0.6f * hard) continue;
-                float e = f.at(cx, cz);
+                float e = f.atGrad(cx, cz, gr);
                 if (e < 6f) continue;
-                float gx = (f.at(cx + 1.5, cz) - f.at(cx - 1.5, cz)) / 3f;
-                float gz = (f.at(cx, cz + 1.5) - f.at(cx, cz - 1.5)) / 3f;
+                float gx = gr[1];
+                float gz = gr[2];
                 float s = (float) Math.sqrt(gx * gx + gz * gz);
                 // how much it stands out: crest and spur noses (convex), steep ground
                 float sum = 0f, mx = -1e9f, mn = 1e9f;
@@ -642,8 +765,11 @@ final class GroundDetail {
                 }
                 float pos = (e - sum / 8f) / Math.max(3f, 0.5f * (mx - mn));
                 float convex = smoothstep(0.1f, 0.6f, pos);
+                // no knobs on plains: the ground around must rise and fall by some metres
+                float relief = smoothstep(8f, 20f, mx - mn);
+                if (relief <= 0f) continue;
                 float steep = smoothstep(0.35f, 0.9f, s) * smoothstep(-0.1f, 0.25f, pos);
-                float p = hard * Math.max(convex * smoothstep(0.03f, 0.15f, s + 0.1f), 0.6f * steep);
+                float p = hard * relief * Math.max(convex * smoothstep(0.03f, 0.15f, s + 0.1f), 0.6f * steep);
                 if (draw >= 0.6f * p) continue;
                 // the knobs: elongated along the contour
                 float ang = s > 0.02f ? (float) Math.atan2(gx, -gz) : (float) (unit(h >>> 3) * Math.PI);
@@ -697,6 +823,7 @@ final class GroundDetail {
      */
     private static void placeTalus(Field f, Lattice lat, float[] rock, int H2, int W2, double wx0, double wz0,
                                    double wx1, double wz1, float bm) {
+        float[] gr = new float[3];
         double m = 110.0;
         int a0 = (int) Math.floor((wx0 - m) / TALUS_CELL), a1 = (int) Math.floor((wx1 + m) / TALUS_CELL);
         int b0 = (int) Math.floor((wz0 - m) / TALUS_CELL), b1 = (int) Math.floor((wz1 + m) / TALUS_CELL);
@@ -706,10 +833,10 @@ final class GroundDetail {
                 float draw = (float) unit(h >>> 40);
                 if (draw > 0.8f) continue;
                 double cx = (a + 0.1 + 0.8 * unit(h)) * TALUS_CELL, cz = (b + 0.1 + 0.8 * unit(h >>> 20)) * TALUS_CELL;
-                float e = f.at(cx, cz);
+                float e = f.atGrad(cx, cz, gr);
                 if (e < 4f) continue;
-                float gx = (f.at(cx + 2, cz) - f.at(cx - 2, cz)) / 4f;
-                float gz = (f.at(cx, cz + 2) - f.at(cx, cz - 2)) / 4f;
+                float gx = gr[1];
+                float gz = gr[2];
                 float s = (float) Math.sqrt(gx * gx + gz * gz);
                 if (s < 0.08f || s > 0.8f) continue;
                 float ux = gx / s, uz = gz / s;   // uphill

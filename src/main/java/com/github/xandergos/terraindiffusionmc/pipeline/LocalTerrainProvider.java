@@ -578,7 +578,9 @@ public final class LocalTerrainProvider {
         float[] elevOutBig = addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
         // worlds with drainage gullies (ground version 1) keep the striped gullies for the rivers to be
         // cut into, so every water level and shore stays where it was, and swap them afterwards
-        boolean groundDetail = com.github.xandergos.terraindiffusionmc.world.WorldGround.drainageGullies();
+        // (only over the detailed relief, which supplies the ground without its striped gullies)
+        boolean groundDetail = com.github.xandergos.terraindiffusionmc.world.WorldGround.drainageGullies()
+                && com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed();
         float[] noGully = groundDetail ? new float[(H + 2) * (W + 2)] : null;
         if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
             ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
