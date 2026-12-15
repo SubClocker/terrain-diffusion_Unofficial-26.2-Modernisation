@@ -256,7 +256,7 @@ public final class ColumnEngine {
         float floor = WeatherService.legacySeaFloor(xM, zM);
         WeatherModel.Sample s = legacySample(xM, zM);
         if (s == null) return false;
-        double doy = Season.doyContinuous(clock);
+        double doy = Season.doyContinuous(clock);   // a planet's hemispheres: through WorldPlanet.seasonal below
         f.groundM = Math.max(0, elev);
         f.sea = !Float.isNaN(floor) && floor < 0f;
         double ring = 0;
@@ -272,9 +272,9 @@ public final class ColumnEngine {
         f.albedoBare = 0.17 + 0.15 * (1 - f.soilBeta) * (1 - f.soilBeta);
         f.z0M = f.sea ? 2e-4 : 0.05 + 0.25 * f.soilBeta;
         float amp = Seasons.climateAmplitude(climate.temperatureStd(xM, zM), tc, p, elev);
-        double tClimDay = tc + Seasons.tempOffset(doy, amp);
-        f.tDeepClimC = tc + 1.0 + 0.7 * Seasons.tempOffset(doy - 20, amp);   // ~0.5 m: damped, ~3 weeks late
-        f.sstC = f.sea ? tc + Seasons.seaOffset(doy, tc) : Double.NaN;
+        double tClimDay = tc + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> Seasons.tempOffset(d, amp), doy, zM);
+        f.tDeepClimC = tc + 1.0 + 0.7 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> Seasons.tempOffset(d, amp), doy - 20, zM);   // ~0.5 m: damped, ~3 weeks late
+        f.sstC = f.sea ? tc + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(d -> Seasons.seaOffset(d, tc), doy, zM) : Double.NaN;
         f.snowCover = f.sea || p < 150 ? 0 : Math.max(0, Math.min(1, (-2.0 - tClimDay) / 4.0));
         f.tRefC = tc + (s.tempAnomaly() - s.diurnal());
         f.rhAirMass = Math.max(0.1, Math.min(0.99, s.humidity()));

@@ -116,6 +116,8 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         });
         net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback.EVENT.register((dispatcher, context) ->
                 com.github.xandergos.terraindiffusionmc.client.ambient.AmbientCommand.register(dispatcher));
+        // planet worlds: whether the world is one, and the hold after a wrap over an edge
+        PlanetClient.init();
         // the weather to shader packs (Iris, Distant Horizons, Photon)
         WeatherShaderBridge.init();
         com.github.xandergos.terraindiffusionmc.client.storm.LightningClient.init();

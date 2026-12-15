@@ -108,13 +108,15 @@ public final class LocalTerrainProvider {
     private static long instanceSeed;
     /** The continent size the pipeline is built for; part of every tile's cache key, like the seed. */
     private static volatile ContinentSize instanceContinents = ContinentSize.DEFAULT;
+    /** Whether the pipeline is built for a planet world. */
+    private static volatile boolean instancePlanet = false;
 
     private final WorldPipeline pipeline;
 
     private static final Object INIT_LOCK = new Object();
 
-    private LocalTerrainProvider(long seed, ContinentSize continents, PipelineModels models) {
-        this.pipeline = new WorldPipeline(seed, continents, models);
+    private LocalTerrainProvider(long seed, ContinentSize continents, boolean planet, PipelineModels models) {
+        this.pipeline = new WorldPipeline(seed, continents, planet, models);
     }
 
     /**
@@ -127,15 +129,17 @@ public final class LocalTerrainProvider {
         PipelineModels models = PipelineModels.getInstance();
         if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         ContinentSize continents = ContinentSize.current();
+        boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
         if (INSTANCE == null) {
-            INSTANCE = new LocalTerrainProvider(seed, continents, models);
+            INSTANCE = new LocalTerrainProvider(seed, continents, planet, models);
             instanceSeed = seed;
             instanceContinents = continents;
-        } else if (instanceSeed != seed || instanceContinents != continents) {
+            instancePlanet = planet;
+        } else if (instanceSeed != seed || instanceContinents != continents || instancePlanet != planet) {
             LocalTerrainProvider provider = INSTANCE;
             try {
                 submitToInferenceThread(() -> {
-                    provider.pipeline.setWorld(seed, continents);
+                    provider.pipeline.setWorld(seed, continents, planet);
                     return null;
                 });
             } catch (Exception e) {
@@ -143,6 +147,7 @@ public final class LocalTerrainProvider {
             }
             instanceSeed = seed;
             instanceContinents = continents;
+            instancePlanet = planet;
             CACHE.clear();
             PENDING.clear();
         }
@@ -156,7 +161,8 @@ public final class LocalTerrainProvider {
             PipelineModels.awaitLoad();
             PipelineModels models = PipelineModels.getInstance();
             if (models == null) throw new IllegalStateException("PipelineModels failed to load");
-            INSTANCE = new LocalTerrainProvider(0L, ContinentSize.current(), models);
+            instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+            INSTANCE = new LocalTerrainProvider(0L, ContinentSize.current(), instancePlanet, models);
             instanceSeed = 0L;
             instanceContinents = ContinentSize.current();
         }
@@ -220,9 +226,11 @@ public final class LocalTerrainProvider {
             LocalTerrainProvider provider = getInstance();
             // the open world's continent size (Default with no world open)
             ContinentSize continents = ContinentSize.current();
-            provider.pipeline.setWorld(newSeed, continents);
+            boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+            provider.pipeline.setWorld(newSeed, continents, planet);
             instanceSeed = newSeed;
             instanceContinents = continents;
+            instancePlanet = planet;
             CACHE.clear();
             PENDING.clear();
             return null;
@@ -268,6 +276,7 @@ public final class LocalTerrainProvider {
         LocalTerrainProvider p = INSTANCE;
         if (p == null) return null;
         var h = p.pipeline.hydro();
+        if (instancePlanet) cj = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(cj, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS);
         return h != null ? h.peekClimate(ci, cj) : null;
     }
 
@@ -285,15 +294,17 @@ public final class LocalTerrainProvider {
     public static void requestClimate(int ci, int cj) {
         LocalTerrainProvider p = INSTANCE;
         if (p == null || p.pipeline.hydro() == null) return;
+        if (instancePlanet) cj = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(cj, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS);
+        final int cjw = cj;
         long key = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.regionKey(ci, cj);
         if (CLIMATE_REQUESTS.size() >= MAX_CLIMATE_REQUESTS || !CLIMATE_REQUESTS.add(key)) return;
         try {
             INFERENCE_EXECUTOR.execute(() -> {
                 try {
                     var h = p.pipeline.hydro();
-                    if (h != null && h.peekClimate(ci, cj) == null) h.solveRegion(ci, cj);
+                    if (h != null && h.peekClimate(ci, cjw) == null) h.solveRegion(ci, cjw);
                 } catch (Throwable e) {
-                    LOG.warn("Could not solve the climate around coarse cell ({}, {})", ci, cj, e);
+                    LOG.warn("Could not solve the climate around coarse cell ({}, {})", ci, cjw, e);
                 } finally {
                     CLIMATE_REQUESTS.remove(key);
                 }
@@ -320,6 +331,7 @@ public final class LocalTerrainProvider {
      * starts generation, so it is safe on the client and in entity ticks.
      */
     public static HeightmapData peekTile(int x, int z) {
+        if (instancePlanet) x = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrapBlockX(x);
         int tileSize = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
         int shift = Integer.numberOfTrailingZeros(tileSize);
         int x0 = (x >> shift) << shift, z0 = (z >> shift) << shift;
@@ -349,7 +361,20 @@ public final class LocalTerrainProvider {
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
                 + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()) * 2
-                + com.github.xandergos.terraindiffusionmc.world.WorldGround.version();
+                + com.github.xandergos.terraindiffusionmc.world.WorldGround.version()
+                // planet worlds: the top bit, so every other world keeps its value
+                | (instancePlanet ? 0x40000000 : 0);
+    }
+
+    /** Whether the pipeline is built for a planet world (see {@link com.github.xandergos.terraindiffusionmc.world.WorldPlanet}). */
+    public static boolean isPlanet() {
+        return instancePlanet;
+    }
+
+    /** The planet hint of the current world, or null when it is not a planet. */
+    public static PlanetMap planetMap() {
+        LocalTerrainProvider p = INSTANCE;
+        return p == null ? null : p.pipeline.planet();
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
@@ -368,15 +393,202 @@ public final class LocalTerrainProvider {
      * If the caller is the server or a chunk worker, the game will stall until this returns.
      */
     public HeightmapData fetchHeightmap(int i1, int j1, int i2, int j2) {
-        CacheKey key = new CacheKey(i1, j1, i2, j2, WorldScaleManager.getCurrentScale(), instanceSeed,
-                worldOptions());
+        if (instancePlanet) return fetchPlanet(i1, j1, i2, j2);
+        return fetchRaw(new CacheKey(i1, j1, i2, j2, WorldScaleManager.getCurrentScale(), instanceSeed,
+                worldOptions()), i1, j1, i2, j2);
+    }
+
+    /** The cached tile of a key, else made now (the generator's own output for the window). */
+    private HeightmapData fetchRaw(CacheKey key, int i1, int j1, int i2, int j2) {
         CacheEntry cached = CACHE.get(key);
         if (cached != null) {
             cached.lastAccessed.set(CACHE_CLOCK.incrementAndGet());
             return cached.data;
         }
-
         return this.genHeightmap(key, i1, j1, i2, j2);
+    }
+
+    /** Cache-key bit of a planet tile as the generator made it, before the ground over the pole is joined in. */
+    private static final int RAW_BIT = 0x20000000;
+    /** Blocks before a pole over which the ground is blended with the ground on the same row half way round. */
+    public static final int POLE_BAND = 256;
+
+    /**
+     * A planet's tile: every place is served from where it really is. x repeats (tiles come from [-C/2, C/2)); rows
+     * past a pole are the rows the same distance before it, half way round the planet, in mirror order, so the
+     * margin over a pole is exactly the ground a player arrives on; and within {@link #POLE_BAND} blocks of a pole
+     * the ground is blended with the ground on the same row half way round, so it runs on over the pole line.
+     */
+    private HeightmapData fetchPlanet(int i1, int j1, int i2, int j2) {
+        int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
+        long zp = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.poleBlocks();
+        int dj = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(j1, c) - j1;
+        j1 += dj;
+        j2 += dj;
+        int scale = WorldScaleManager.getCurrentScale();
+        CacheKey key = new CacheKey(i1, j1, i2, j2, scale, instanceSeed, worldOptions());
+        CacheEntry cached = CACHE.get(key);
+        if (cached != null) {
+            cached.lastAccessed.set(CACHE_CLOCK.incrementAndGet());
+            return cached.data;
+        }
+        boolean canonical = i1 >= -zp && i2 <= zp;
+        HeightmapData data;
+        if (canonical && i1 >= -zp + POLE_BAND && i2 <= zp - POLE_BAND) {
+            return fetchRaw(key, i1, j1, i2, j2);
+        } else if (canonical) {
+            int half = c / 2;
+            int jb = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(j1 + half, c);
+            HeightmapData a = fetchRaw(new CacheKey(i1, j1, i2, j2, scale, instanceSeed, worldOptions() | RAW_BIT),
+                    i1, j1, i2, j2);
+            HeightmapData b = fetchRaw(new CacheKey(i1, jb, i2, jb + (j2 - j1), scale, instanceSeed,
+                    worldOptions() | RAW_BIT), i1, jb, i2, jb + (j2 - j1));
+            data = poleBlend(a, b, i1, j1, zp);
+        } else {
+            // rows past a pole (or straddling one): each run of rows from its fold, in mirror order
+            HeightmapData[] parts = new HeightmapData[0];
+            java.util.List<HeightmapData> list = new java.util.ArrayList<>();
+            int r = i1;
+            while (r < i2) {
+                long m = Math.floorMod(r + zp, 4 * zp);
+                boolean mir = m >= 2 * zp;
+                long left = mir ? 4 * zp - m : 2 * zp - m;   // rows to the next fold line
+                int n = (int) Math.min(i2 - r, left);
+                if (!mir) {
+                    int a1 = (int) (m - zp);
+                    list.add(fetchPlanet(a1, j1, a1 + n, j2));
+                } else {
+                    int top = (int) (3 * zp - m);   // exclusive end of the canonical rows, read backwards
+                    int jb = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(j1 + c / 2, c);
+                    list.add(flipRows(fetchPlanet(top - n, jb, top, jb + (j2 - j1))));
+                }
+                r += n;
+            }
+            data = list.size() == 1 ? list.get(0) : stackRows(list.toArray(parts));
+        }
+        if (pipeline.getSeed() == key.seed() && worldOptions() == key.options()) {
+            CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
+            evictLruTo(MAX_CACHE_SIZE);
+        }
+        return data;
+    }
+
+    private static HeightmapData flipRows(HeightmapData d) {
+        int H = d.height;
+        return new HeightmapData(flip(d.heightmap, H), flip(d.biomeIds, H), flip(d.regional, H), flip(d.water, H),
+                flip(d.flow, H), d.width, H);
+    }
+
+    private static short[][] flip(short[][] a, int H) {
+        if (a == null) return null;
+        short[][] o = new short[H][];
+        for (int r = 0; r < H; r++) o[r] = a[H - 1 - r];
+        return o;
+    }
+
+    private static HeightmapData stackRows(HeightmapData[] p) {
+        int H = 0, W = p[0].width;
+        boolean reg = true, water = false;
+        for (HeightmapData d : p) {
+            H += d.height;
+            reg &= d.regional != null;
+            water |= d.water != null;
+        }
+        short[][] h = new short[H][], bio = new short[H][], rg = reg ? new short[H][] : null;
+        short[][] wa = water ? new short[H][] : null, fl = water ? new short[H][] : null;
+        int o = 0;
+        for (HeightmapData d : p) {
+            for (int r = 0; r < d.height; r++, o++) {
+                h[o] = d.heightmap[r];
+                bio[o] = d.biomeIds[r];
+                if (rg != null) rg[o] = d.regional[r];
+                if (wa != null) {
+                    wa[o] = d.water != null ? d.water[r] : filled(W, HeightmapData.NO_WATER);
+                    fl[o] = d.flow != null ? d.flow[r] : new short[W];
+                }
+            }
+        }
+        return new HeightmapData(h, bio, rg, wa, fl, W, H);
+    }
+
+    private static short[] filled(int n, short v) {
+        short[] a = new short[n];
+        java.util.Arrays.fill(a, v);
+        return a;
+    }
+
+    /**
+     * Blends a tile {@code a} near a pole with {@code b}, the same rows half way round the planet: heights by
+     * {@link com.github.xandergos.terraindiffusionmc.world.WorldPlanet#poleOwnWeight}, biomes and water from one or
+     * the other in irregular patches (a smooth noise threshold on the weight).
+     */
+    private static HeightmapData poleBlend(HeightmapData a, HeightmapData b, int i1, int j1, long zp) {
+        int H = a.height, W = a.width;
+        short[][] h = new short[H][W], bio = new short[H][W];
+        short[][] reg = a.regional == null || b.regional == null ? null : new short[H][W];
+        boolean anyWater = a.water != null || b.water != null;
+        short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
+        int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
+        for (int r = 0; r < H; r++) {
+            long i = (long) i1 + r;
+            double d = zp - Math.abs(i + 0.5);   // blocks from the pole line
+            double w = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.poleOwnWeight(d, POLE_BAND);
+            for (int col = 0; col < W; col++) {
+                if (w >= 1) {
+                    h[r][col] = a.heightmap[r][col];
+                    bio[r][col] = a.biomeIds[r][col];
+                    if (reg != null) reg[r][col] = a.regional[r][col];
+                    if (water != null) {
+                        water[r][col] = a.water != null ? a.water[r][col] : HeightmapData.NO_WATER;
+                        flow[r][col] = a.flow != null ? a.flow[r][col] : 0;
+                    }
+                    continue;
+                }
+                h[r][col] = (short) Math.round(w * a.heightmap[r][col] + (1 - w) * b.heightmap[r][col]);
+                if (reg != null) reg[r][col] = (short) Math.round(w * a.regional[r][col] + (1 - w) * b.regional[r][col]);
+                // the patches: noise of the place, and the opposite of it half way round, so the two sides agree
+                // on which ground each patch is (one side's own is the other's far)
+                int x = j1 + col;
+                double n = patchNoise(x, i) - patchNoise(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(x + c / 2, c), i);
+                HeightmapData s = w > 0.5 + 0.25 * n ? a : b;
+                bio[r][col] = s.biomeIds[r][col];
+                if (water != null) {
+                    water[r][col] = s.water != null ? s.water[r][col] : HeightmapData.NO_WATER;
+                    flow[r][col] = s.flow != null ? s.flow[r][col] : 0;
+                }
+            }
+        }
+        return new HeightmapData(h, bio, reg, water, flow, W, H);
+    }
+
+    /**
+     * Smooth value noise in [-1, 1] with features of about 48 blocks, from block coordinates: the threshold that
+     * makes the ground of two blended tiles meet in irregular patches instead of a straight line.
+     */
+    static double patchNoise(long x, long z) {
+        double v = 0, amp = 1, norm = 0;
+        for (int o = 0; o < 2; o++) {
+            double cell = o == 0 ? 48.0 : 17.0;
+            double fx = x / cell, fz = z / cell;
+            long gx = (long) Math.floor(fx), gz = (long) Math.floor(fz);
+            double tx = fx - gx, tz = fz - gz;
+            tx = tx * tx * (3 - 2 * tx);
+            tz = tz * tz * (3 - 2 * tz);
+            double v00 = lattice(gx, gz, o), v10 = lattice(gx + 1, gz, o);
+            double v01 = lattice(gx, gz + 1, o), v11 = lattice(gx + 1, gz + 1, o);
+            v += amp * ((v00 + (v10 - v00) * tx) * (1 - tz) + (v01 + (v11 - v01) * tx) * tz);
+            norm += amp;
+            amp *= 0.45;
+        }
+        return v / norm;
+    }
+
+    private static double lattice(long x, long z, int salt) {
+        long h = x * 0x9E3779B97F4A7C15L ^ z * 0xC2B2AE3D27D4EB4FL ^ (salt + 1) * 0x165667B19E3779F9L;
+        h = (h ^ (h >>> 30)) * 0xbf58476d1ce4e5b9L;
+        h = (h ^ (h >>> 27)) * 0x94d049bb133111ebL;
+        h ^= h >>> 31;
+        return ((h >>> 11) / (double) (1L << 53)) * 2 - 1;
     }
 
     private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2) {
@@ -386,11 +598,20 @@ public final class LocalTerrainProvider {
             // no world any more, so it is computed for the caller but not kept
             boolean current = pipeline.getSeed() == key.seed()
                     && pipeline.getContinentSize() == instanceContinents
-                    && worldOptions() == key.options();
+                    && worldOptions() == (key.options() & ~RAW_BIT);
             long computedWindowCountBefore = pipeline.getTotalComputedWindowCount();
             HeightmapData data = scale <= 1
                     ? handle1x(i1, j1, i2, j2)
                     : handleUpsampled(i1, j1, i2, j2, scale);
+            int period = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
+            if (instancePlanet && j2 == period / 2) {
+                // the last tile before the seam fades into its repeat one period west, so the small-scale
+                // relief (made from absolute positions) runs on without a step into the first tile
+                HeightmapData west = scale <= 1
+                        ? handle1x(i1, j1 - period, i2, j2 - period)
+                        : handleUpsampled(i1, j1 - period, i2, j2 - period, scale);
+                data = seamBlend(data, west, i1, j1);
+            }
             long computedWindowCountAfter = pipeline.getTotalComputedWindowCount();
 
             long newlyComputedWindowCount = computedWindowCountAfter - computedWindowCountBefore;
@@ -422,6 +643,31 @@ public final class LocalTerrainProvider {
             PENDING.remove(key);
             throw new RuntimeException("Terrain tile failed: " + key, e);
         }
+    }
+
+    /** Fades tile {@code a} (west part) into {@code b} (east part) across its width. */
+    private static HeightmapData seamBlend(HeightmapData a, HeightmapData b, int i1, int j1) {
+        int H = a.height, W = a.width;
+        short[][] h = new short[H][W], bio = new short[H][W];
+        short[][] reg = a.regional == null || b.regional == null ? null : new short[H][W];
+        boolean anyWater = a.water != null || b.water != null;
+        short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
+        for (int c = 0; c < W; c++) {
+            double t = (c + 0.5) / W;
+            double w = 1 - t * t * (3 - 2 * t);
+            for (int r = 0; r < H; r++) {
+                // biomes and water from one tile or the other in irregular patches, not along a straight line
+                HeightmapData s = w > 0.5 + 0.42 * patchNoise(j1 + c, i1 + r) ? a : b;
+                h[r][c] = (short) Math.round(w * a.heightmap[r][c] + (1 - w) * b.heightmap[r][c]);
+                bio[r][c] = s.biomeIds[r][c];
+                if (reg != null) reg[r][c] = (short) Math.round(w * a.regional[r][c] + (1 - w) * b.regional[r][c]);
+                if (water != null) {
+                    water[r][c] = s.water != null ? s.water[r][c] : HeightmapData.NO_WATER;
+                    flow[r][c] = s.flow != null ? s.flow[r][c] : 0;
+                }
+            }
+        }
+        return new HeightmapData(h, bio, reg, water, flow, W, H);
     }
 
     private static void evictLruTo(int maxSize) {

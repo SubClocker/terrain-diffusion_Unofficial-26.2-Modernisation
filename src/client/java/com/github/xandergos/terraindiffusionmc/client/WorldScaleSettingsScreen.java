@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.client;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.world.WorldCalendar;
@@ -77,6 +78,15 @@ public final class WorldScaleSettingsScreen extends Screen {
     private final Set<TDBiome> disabled;
     private boolean rivers;
     private ContinentSize continents;
+    /** For the Supercontinent and Earth presets: a planet of Earth's size (true) or the endless plane. */
+    private boolean planet;
+
+    /** One choice of the continents button: a preset, and for the planet presets the planet or the endless plane. */
+    private record ContinentChoice(ContinentSize size, boolean planet) {
+        String key() {
+            return size.id + (WorldPlanet.supports(size) ? (planet ? ".planet" : ".endless") : "");
+        }
+    }
     private int startMonth;
     private WorldFarming farming;
     /** Biome border version: {@link WorldBiomes#ECOTONES} (natural) or {@link WorldBiomes#CLASSIC}. */
@@ -91,6 +101,8 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.disabled.addAll(AzonalBiomeToggles.getPendingOrEmpty());
         this.rivers = WorldRivers.pendingOrDefault();
         this.continents = ContinentSize.pendingOrDefault();
+        Integer pendingPlanet = WorldPlanet.peekPending();
+        this.planet = pendingPlanet == null || pendingPlanet != WorldPlanet.ENDLESS;
         this.startMonth = WorldCalendar.pendingStartMonthOrDefault();
         this.farming = WorldFarming.pendingOrDefault();
         this.biomeBorders = WorldBiomes.pendingOrDefault();
@@ -137,15 +149,36 @@ public final class WorldScaleSettingsScreen extends Screen {
         // the continent size, the start month and the biome borders share the second row
         int row2Width = Math.min(TOGGLE_WIDTH, (this.width - 16) / 3);
         int row2Left = centerX - (3 * row2Width + 8) / 2;
-        CycleButton<ContinentSize> continentsButton = CycleButton
-                .builder((ContinentSize c) -> Component.translatable(MOD_ID + ".world_settings.continents." + c.id),
-                        continents)
-                .withValues(ContinentSize.values())
-                .withTooltip(c -> Tooltip.create(
-                        Component.translatable(MOD_ID + ".world_settings.continents." + c.id + ".tooltip")))
+        java.util.List<ContinentChoice> choices = new java.util.ArrayList<>();
+        for (ContinentSize c : ContinentSize.values()) {
+            if (WorldPlanet.supports(c)) {
+                choices.add(new ContinentChoice(c, true));
+                choices.add(new ContinentChoice(c, false));
+            } else {
+                choices.add(new ContinentChoice(c, false));
+            }
+        }
+        ContinentChoice initial = new ContinentChoice(continents, WorldPlanet.supports(continents) && planet);
+        CycleButton<ContinentChoice> continentsButton = CycleButton
+                .builder((ContinentChoice c) -> WorldPlanet.supports(c.size())
+                                ? Component.translatable(MOD_ID + ".world_settings.continents." + c.size().id)
+                                        .append(Component.translatable(MOD_ID + ".world_settings.shape." + (c.planet() ? "planet" : "endless")))
+                                : Component.translatable(MOD_ID + ".world_settings.continents." + c.size().id),
+                        initial)
+                .withValues(choices)
+                .withTooltip(c -> Tooltip.create(Component.translatable(
+                                MOD_ID + ".world_settings.continents." + c.size().id + ".tooltip")
+                        .append(c.planet() ? Component.translatable(MOD_ID + ".world_settings.shape.planet.tooltip")
+                                : WorldPlanet.supports(c.size())
+                                ? Component.translatable(MOD_ID + ".world_settings.shape.endless.tooltip")
+                                : Component.empty())))
                 .create(row2Left, top + 34, row2Width, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.continents"),
-                        (button, c) -> continents = c);
+                        (button, c) -> {
+                            continents = c.size();
+                            planet = c.planet();
+                            updateInfo(scaleTextField.getValue());
+                        });
         this.addRenderableWidget(continentsButton);
 
         CycleButton<Integer> monthButton = CycleButton
@@ -215,6 +248,12 @@ public final class WorldScaleSettingsScreen extends Screen {
                 if (scale == 8) {
                     c.append(Component.literal("  (experimental)").withStyle(ChatFormatting.GOLD));
                 }
+                if (planet && WorldPlanet.supports(continents) && WorldPlanet.fits(scale)) {
+                    long around = (long) WorldPlanet.PERIOD_PX * scale, poles = (long) WorldPlanet.POLE_PX * scale;
+                    c.append(Component.literal(String.format(java.util.Locale.ROOT,
+                            "  Planet: %,d blocks around, poles at z %,d", around, poles))
+                            .withStyle(ChatFormatting.AQUA));
+                }
                 info = c;
             }
         } catch (NumberFormatException e) {
@@ -263,6 +302,8 @@ public final class WorldScaleSettingsScreen extends Screen {
         AzonalBiomeToggles.setPending(disabled);
         WorldRivers.setPending(rivers);
         ContinentSize.setPending(continents);
+        WorldPlanet.setPending(WorldPlanet.supports(continents) && planet && WorldPlanet.fits(selectedScale)
+                ? WorldPlanet.CURRENT : WorldPlanet.ENDLESS);
         WorldCalendar.setPendingStartMonth(startMonth);
         WorldFarming.setPending(farming);
         WorldBiomes.setPending(biomeBorders);

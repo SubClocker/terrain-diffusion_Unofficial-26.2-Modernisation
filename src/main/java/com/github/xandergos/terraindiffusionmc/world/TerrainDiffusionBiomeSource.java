@@ -89,7 +89,8 @@ public class TerrainDiffusionBiomeSource extends BiomeSource {
         Holder<Biome>[] table = requireBiomes();
 
         // x, y, z are in quart coordinates (block / 4); sample the centre of the 4x4 cell.
-        int blockX = (x << 2) + 2;
+        // a planet repeats every circumference: the margin past an edge has the biomes of the ground it copies
+        int blockX = WorldPlanet.wrapBlockX((x << 2) + 2);
         int blockZ = (z << 2) + 2;
 
         int tileSize = TerrainDiffusionConfig.tileSize();

@@ -98,6 +98,14 @@ public class TerrainDiffusionMc implements ModInitializer {
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
                 com.github.xandergos.terraindiffusionmc.world.WorldCalendar.sendTo(handler.getPlayer()));
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> WeatherGridService.forget(handler.getPlayer().getUUID()));
+        // planet worlds: whether the world is one (to each player as they join), the wrap over its edges
+        PayloadTypeRegistry.clientboundPlay().register(com.github.xandergos.terraindiffusionmc.world.PlanetPayload.TYPE,
+                com.github.xandergos.terraindiffusionmc.world.PlanetPayload.CODEC);
+        PayloadTypeRegistry.clientboundPlay().register(com.github.xandergos.terraindiffusionmc.world.PlanetWrapPayload.TYPE,
+                com.github.xandergos.terraindiffusionmc.world.PlanetWrapPayload.CODEC);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
+                com.github.xandergos.terraindiffusionmc.world.PlanetWrap.sendTo(handler.getPlayer()));
+        com.github.xandergos.terraindiffusionmc.world.PlanetWrap.register();
         // farming: the soil and crop verdict under each player's crosshair, for the weather HUD
         PayloadTypeRegistry.clientboundPlay().register(com.github.xandergos.terraindiffusionmc.farming.FarmInfoPayload.TYPE,
                 com.github.xandergos.terraindiffusionmc.farming.FarmInfoPayload.CODEC);

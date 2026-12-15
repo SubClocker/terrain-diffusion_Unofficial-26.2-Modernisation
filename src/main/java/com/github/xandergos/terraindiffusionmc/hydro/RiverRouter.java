@@ -909,7 +909,7 @@ public final class RiverRouter {
                 s += 1e6f;   // m drains into c: crossing back would loop
             }
             if (r.dir() >= 0 && r.receiverI() == m.ci() && r.receiverJ() == m.cj()) s += 1e6f;
-            if (s < bestS || (s == bestS && hash01(m.ci(), m.cj(), 7) < 0.5f)) {
+            if (s < bestS || (s == bestS && hash01(m.ci(), wc(m.cj(), 1), 7) < 0.5f)) {
                 bestS = s;
                 best = k;
             }
@@ -2648,7 +2648,7 @@ public final class RiverRouter {
             if (avoid > -100 && Math.abs(k - avoid) < 6) continue;
             float t = (k - mid) / mid;
             float s = edgeGround(g, side, k) + 8f * t * t * t * t
-                    + 4f * hash01(ea * 2 + (horizontal ? 0 : 1), eb, k);
+                    + 4f * hash01(ea * 2 + (horizontal ? 0 : 1), wc(eb, 1), k);
             if (s < best) {
                 best = s;
                 bk = k;
@@ -2868,7 +2868,7 @@ public final class RiverRouter {
         /** {@link #cost(int, int, float, float)} for a node whose water stands at {@code e}. */
         float cost(int r, int c, float e, float len, float ref) {
             float lift = e >= ref ? (e - ref) / VALLEY_H : 3f * (ref - e) / VALLEY_H;
-            float wander = 0.25f * valueNoise(ci * CL + r, cj * CL + c);
+            float wander = 0.25f * valueNoise(ci * CL + r, wc(cj * CL + c, CL));
             return len * (1f + lift) * (1f + wander);
         }
     }
@@ -4725,7 +4725,7 @@ public final class RiverRouter {
                         from[u] = v;
                         if (u == src) break;
                         fill[u] = Math.max(z[u], fill[v]);
-                        float bump = FLAT_WANDER_M * meander.GetNoise((gr0 + nr) / 9f, (gc0 + nc) / 9f + 311.7f);
+                        float bump = FLAT_WANDER_M * meander.GetNoise((gr0 + nr) / 9f, wc(gc0 + nc, HydroNetwork.CELL) / 9f + 311.7f);
                         hn = heapPush(heap, hn, floodKey(fill[u] + bump, u));
                         continue;
                     }
@@ -5034,7 +5034,7 @@ public final class RiverRouter {
                         farI = v;
                     }
                     if (l < springRange[0] || l > springRange[1] || grid.at(r, c) < floor) continue;
-                    float s = grid.at(r, c) + 6f * hash01(grid.ci * CL + r, grid.cj * CL + c, 11);
+                    float s = grid.at(r, c) + 6f * hash01(grid.ci * CL + r, wc(grid.cj * CL + c, CL), 11);
                     if (s < best) {
                         best = s;
                         bi = v;
@@ -5061,7 +5061,7 @@ public final class RiverRouter {
                     float around = 0f;
                     for (int d = 0; d < 8; d++) around += grid.at(r + HydroNetwork.DI[d], c + HydroNetwork.DJ[d]);
                     if (around / 8f - e < 1.5f) continue;   // on a slope or a crest, not in a hollow
-                    float s = l + 3f * hash01(grid.ci * CL + r, grid.cj * CL + c, 13);
+                    float s = l + 3f * hash01(grid.ci * CL + r, wc(grid.cj * CL + c, CL), 13);
                     if (s <= bestS) continue;
                     // the way down must not climb over a saddle
                     float cm = e, rise = 0f;
@@ -5137,7 +5137,7 @@ public final class RiverRouter {
                     for (int d = 0; d < 8; d++) around += grid.at(r + 2 * HydroNetwork.DI[d], c + 2 * HydroNetwork.DJ[d]);
                     float hollow = around / 8f - e;
                     if (hollow < 1f) continue;
-                    float score = hollow + 0.6f * dist[v] + 4f * hash01(grid.ci * CL + r, grid.cj * CL + c, 17);
+                    float score = hollow + 0.6f * dist[v] + 4f * hash01(grid.ci * CL + r, wc(grid.cj * CL + c, CL), 17);
                     cands.add(new int[]{v, Math.round(score * 100f)});
                 }
             }
@@ -5358,7 +5358,7 @@ public final class RiverRouter {
                     amp = Math.min(amp, Math.max(0f, edge - reach - 30f / SAMPLE_M));
                     float ends = Math.min(s[k] - s[a], s[b] - s[k]) / taper;
                     amp *= smoothstep(Math.max(0f, Math.min(1f, ends)));
-                    float gi = (grid.ci * CL + r[k]) / lambda, gj = (grid.cj * CL + c[k]) / lambda;
+                    float gi = (grid.ci * CL + r[k]) / lambda, gj = wf(grid.cj * CL + c[k], CL) / lambda;
                     float off = amp * meander.GetNoise(gi, gj);
                     nr[k] = r[k] + off * (-dc / len);
                     nc[k] = c[k] + off * (dr / len);
@@ -5643,7 +5643,7 @@ public final class RiverRouter {
                     for (int k = a + 1; k < b; k++) w2[k] = Math.max(w[k], 0.5f * (w[k - 1] + w[k + 1]));
                     w = w2;
                 }
-                float phase = hash01(grid.ci * 131 + salt, grid.cj * 137 - salt, 29) * 6.2832f;
+                float phase = hash01(grid.ci * 131 + salt, wc(grid.cj, 1) * 137 - salt, 29) * 6.2832f;
                 float taper = 1.5f;
                 for (int k = a + 1; k < b; k++) {
                     if (fix[k] || w[k] <= 0f) continue;
@@ -5722,7 +5722,7 @@ public final class RiverRouter {
                 for (int k = a + 1; k < b; k++) {
                     float ends = Math.min(s[k] - s[a], s[b] - s[k]) / taper;
                     float w = smoothstep(Math.max(0f, Math.min(1f, ends)));
-                    float gi = (grid.ci * CL + r[k]) / lambda, gj = (grid.cj * CL + c[k]) / lambda;
+                    float gi = (grid.ci * CL + r[k]) / lambda, gj = wf(grid.cj * CL + c[k], CL) / lambda;
                     float o = off[k] + flat[k] * amp * meander.GetNoise(gi, gj);
                     o = Math.max(-room[k], Math.min(room[k], o)) * w;
                     r[k] += o * nr[k];
@@ -5824,7 +5824,7 @@ public final class RiverRouter {
                 boolean mouth = end >= 0;
                 if (!mouth) end = n - 1;
                 if (end < 1) return;
-                if (mouth && q[end] >= DELTA_MIN_Q && hash01(Math.round(grid.ci * CL + r[end]), Math.round(grid.cj * CL + c[end]), 11) < 0.7f) {
+                if (mouth && q[end] >= DELTA_MIN_Q && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f) {
                     delta(end, out);
                     return;
                 }
@@ -5861,7 +5861,7 @@ public final class RiverRouter {
                     // a river ending in a lake or on a salt pan sometimes spreads into an inland
                     // delta, braided threads fanning out over its last kilometres (rare)
                     if (mode == SINK && joins < 0 && !pondEnd && n > 2 && q[n - 1] >= 15f
-                            && hash01(Math.round(grid.ci * CL + r[n - 1]), Math.round(grid.cj * CL + c[n - 1]), 19) < 0.35f) {
+                            && hash01(Math.round(grid.ci * CL + r[n - 1]), wc(Math.round(grid.cj * CL + c[n - 1]), CL), 19) < 0.35f) {
                         inlandFan = 1f;
                     }
                     Reach rc = reachOf(n, false, false, -1);
@@ -5872,7 +5872,7 @@ public final class RiverRouter {
                     return;
                 }
                 if (q[end] >= DELTA_MIN_Q && joins < 0
-                        && hash01(Math.round(grid.ci * CL + r[end]), Math.round(grid.cj * CL + c[end]), 11) < 0.7f) {
+                        && hash01(Math.round(grid.ci * CL + r[end]), wc(Math.round(grid.cj * CL + c[end]), CL), 11) < 0.7f) {
                     delta(end, out);
                     return;
                 }
@@ -6194,7 +6194,7 @@ public final class RiverRouter {
                 if (bl < 1e-6f) return;
                 br /= bl;
                 bc /= bl;
-                int arms = hash01(Math.round(grid.ci * CL + r[ka]), Math.round(grid.cj * CL + c[ka]), 12) < 0.4f ? 1 : 2;
+                int arms = hash01(Math.round(grid.ci * CL + r[ka]), wc(Math.round(grid.cj * CL + c[ka]), CL), 12) < 0.4f ? 1 : 2;
                 for (int side = -1; side <= 1; side += 2) {
                     if (arms == 1 && side != (hash01(ka, end, 13) < 0.5f ? -1 : 1)) continue;
                     float ang = side * (float) Math.toRadians(26f + 16f * hash01(Math.round(r[ka] * 7), Math.round(c[ka] * 7), 14 + side));
@@ -6262,7 +6262,7 @@ public final class RiverRouter {
                 float step = 30f / SAMPLE_M;
                 int steps = (int) (length / 30f);
                 for (int t = 1; t <= steps; t++) {
-                    float wob = 0.35f * meander.GetNoise((grid.ci * CL + r[n - 1]) * 3f, (grid.cj * CL + c[n - 1]) * 3f);
+                    float wob = 0.35f * meander.GetNoise((grid.ci * CL + r[n - 1]) * 3f, wf(grid.cj * CL + c[n - 1], CL) * 3f);
                     float wr = dr - wob * dc, wc = dc + wob * dr;
                     float wl = (float) Math.hypot(wr, wc);
                     add(r[n - 1] + wr / wl * step, c[n - 1] + wc / wl * step, 0f, q[end] * (1f - 0.4f * t / steps), false);
@@ -6362,7 +6362,7 @@ public final class RiverRouter {
                         critical /= (float) Math.pow(form, 0.8);
                     }
                     float zone = smoothstep(Math.max(0f, Math.min(1f,
-                            (valueNoise(Math.round((grid.ci * CL + r[k]) / 4f), Math.round((grid.cj * CL + c[k]) / 4f)) + 0.1f) / 0.5f)));
+                            (valueNoise(Math.round((grid.ci * CL + r[k]) / 4f), wc(Math.round((grid.cj * CL + c[k]) / 4f), CL / 4)) + 0.1f) / 0.5f)));
                     float bd = smoothstep(Math.max(0f, Math.min(1f, (slope / critical - 1.5f) / 2.5f)))
                             * smoothstep(Math.max(0f, Math.min(1f, (q[k] - 15f) / 30f)))
                             * (1f - smoothstep(Math.max(0f, Math.min(1f, (slope - 0.02f) / 0.02f))))
@@ -6578,8 +6578,26 @@ public final class RiverRouter {
         s += 0.35f * smoothstep(Math.max(0f, Math.min(1f, (2f - t) / 6f)));            // frost and glacial outwash
         s -= 0.3f * smoothstep(Math.max(0f, Math.min(1f, (p - 700f) / 900f)))
                 * smoothstep(Math.max(0f, Math.min(1f, (t - 2f) / 6f)));               // wet and mild: rooted banks
-        s += 0.18f * meander.GetNoise(i / 400f + 311.7f, j / 400f - 97.3f);           // reach to reach (12 km)
+        s += 0.18f * meander.GetNoise(i / 400f + 311.7f, wf(j, HydroNetwork.CELL) / 400f - 97.3f);           // reach to reach (12 km)
         return (float) Math.exp(Math.max(-0.5f, Math.min(0.8f, s)));
+    }
+
+    /**
+     * A column in units of {@code perCell} per coarse cell moved into a planet's canonical range (unchanged in every
+     * other world): the hashes and noises of the river courses repeat with the planet, so a river is drawn the same
+     * by the cells on both sides of the seam.
+     */
+    private static int wc(int j, int perCell) {
+        return com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
+                ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(j, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS * perCell)
+                : j;
+    }
+
+    /** {@link #wc} for a fractional column. */
+    private static float wf(float j, int perCell) {
+        return com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
+                ? (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap((double) j, (double) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS * perCell)
+                : j;
     }
 
     private float valueNoise(int i, int j) {

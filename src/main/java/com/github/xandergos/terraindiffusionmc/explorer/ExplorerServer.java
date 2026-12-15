@@ -539,7 +539,7 @@ public final class ExplorerServer {
     }
 
     private static LocalTerrainProvider.NativeBiomes detailBiomes(int i1, int j1, int size) throws Exception {
-        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":" + i1 + ":" + j1 + ":" + size + ":"
+        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version() + ":" + i1 + ":" + j1 + ":" + size + ":"
                 + com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.disabledSet() + ":" + WorldRivers.enabled();
         synchronized (BIOME_CACHE_LOCK) {
             if (key.equals(biomeCacheKey)) return biomeCache;
@@ -558,7 +558,7 @@ public final class ExplorerServer {
     }
 
     private static LocalTerrainProvider.NativeWater detailWater(int i1, int j1, int size) throws Exception {
-        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":" + i1 + ":" + j1 + ":" + size;
+        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version() + ":" + i1 + ":" + j1 + ":" + size;
         synchronized (WATER_CACHE_LOCK) {
             if (key.equals(waterCacheKey)) return waterCache;
         }

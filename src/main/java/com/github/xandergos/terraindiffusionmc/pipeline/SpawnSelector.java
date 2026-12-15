@@ -37,13 +37,24 @@ public final class SpawnSelector {
         int maxSize = TerrainDiffusionConfig.spawnSearchMaxSize();
         int scale = WorldScaleManager.getCurrentScale();
 
+        // a planet: start from temperate land (40-50 degrees) near longitude 0 instead of the equator
+        int oi = 0, oj = 0;
+        PlanetMap planet = LocalTerrainProvider.planetMap();
+        if (planet != null) {
+            int[] cell = planet.temperateLandCell();
+            if (cell != null) {
+                oi = cell[0];
+                oj = cell[1];
+                LOG.info("SpawnSelector: planet world, searching from temperate land at coarse ({}, {})", oi, oj);
+            }
+        }
         for (int regionSize = initialSize; regionSize <= maxSize; regionSize += 8) {
             int halfSize = regionSize / 2;
             // Coarse pixel bounds centered at native origin (coarse 0,0)
-            int ci0 = -halfSize;
-            int cj0 = -halfSize;
-            int ci1 = halfSize;
-            int cj1 = halfSize;
+            int ci0 = oi - halfSize;
+            int cj0 = oj - halfSize;
+            int ci1 = oi + halfSize;
+            int cj1 = oj + halfSize;
 
             LOG.info("Querying coarse map to find spawn. Region size: {} x {}", regionSize, regionSize);
             FloatTensor coarse;

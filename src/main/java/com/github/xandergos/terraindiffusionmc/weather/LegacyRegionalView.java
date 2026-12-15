@@ -144,7 +144,10 @@ public final class LegacyRegionalView implements RegionalView {
 
         // winds: today's regional wind is the 10 m wind; the free air above it carries the driver's seasonal shear
         double u10 = s.windU(), v10 = s.windV();
-        double c = Math.cos(BACKING), sn = Math.sin(BACKING);
+        // the surface wind backs from the free air's (friction against the Coriolis turn): anticlockwise in the north,
+        // clockwise in the south of a planet, and less near the equator
+        double hs = WeatherModel.hemisphere(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM));
+        double c = Math.cos(BACKING * hs), sn = Math.sin(BACKING * hs);
         double u850 = (u10 * c - v10 * sn) / V10_RATIO, v850 = (u10 * sn + v10 * c) / V10_RATIO;
         out.u10 = (float) u10;
         out.v10 = (float) v10;
@@ -210,10 +213,19 @@ public final class LegacyRegionalView implements RegionalView {
         out.lakeSurfaceC = Float.NaN;
         // the seasons as the weather has them (WeatherModel.forcing, WeatherSim's sea surface)
         float ac = Seasons.climateAmplitude(climate.temperatureStd(xM, zM), tc, p, elev);
-        out.sstC = sea ? tc + Seasons.seaOffset(doy, tc) : Float.NaN;
+        final float tcF = tc;
+        out.sstC = sea ? tc + (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(dd -> Seasons.seaOffset(dd, tcF), doy, zM) : Float.NaN;
         out.tClimC = tc;
         out.amplitudeK = Math.min(30f, ac * Seasons.scale());
         out.coldestDoy = Seasons.coldestDoy(ac);
+        // a planet's southern hemisphere: the coldest day half a year on; over 8S-8N the two hemispheres' seasons
+        // blend, and as the shape is a cosine the blend is the nearer hemisphere's phase at amplitude |1 - 2 wS|
+        double planetLat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
+        if (!Double.isNaN(planetLat) && Math.abs(planetLat) < 8) {
+            double wS = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(planetLat);
+            out.amplitudeK = (float) (out.amplitudeK * Math.abs(1 - 2 * wS));
+            if (wS > 0.5) out.coldestDoy = (float) ((out.coldestDoy + 182.5) % 365.0);
+        } else if (planetLat < 0) out.coldestDoy = (float) ((out.coldestDoy + 182.5) % 365.0);
         out.maritime = sea ? 1f : 0.5f;
         out.phiEffDeg = (float) com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(xM, zM);
         out.pAnnualMm = p;

@@ -68,6 +68,7 @@ public final class WorldScaleManager {
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
+            WorldPlanet.set(saved.getPlanetVersion(), saved.getContinentSize(), currentScale);
         } else if (startingNewWorld) {   // a new world: what the creation screen chose, and today's terrain
             AzonalBiomeToggles.setDisabled(AzonalBiomeToggles.getPendingOrEmpty());
             WorldRivers.set(WorldRivers.pendingOrDefault());
@@ -80,6 +81,10 @@ public final class WorldScaleManager {
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
+            Integer pendingPlanet = WorldPlanet.peekPending();
+            WorldPlanet.set(pendingPlanet != null ? pendingPlanet
+                            : WorldPlanet.defaultFor(ContinentSize.current(), currentScale),
+                    ContinentSize.current(), currentScale);
         } else {   // a played world without saved settings: the defaults
             AzonalBiomeToggles.setDisabled(java.util.Set.of());
             WorldRivers.set(true);
@@ -93,6 +98,7 @@ public final class WorldScaleManager {
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
+            WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, currentScale);
         }
         preparedContinents = ContinentSize.current();
         com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.init(settings.options().seed());
@@ -144,6 +150,7 @@ public final class WorldScaleManager {
         WorldFarming.set(WorldFarming.GENTLE);
         // and today's biome borders
         WorldBiomes.set(WorldBiomes.CURRENT);
+        WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, DEFAULT_SCALE);
     }
 
     /**
@@ -161,6 +168,7 @@ public final class WorldScaleManager {
     public static void initializeForWorld(ServerLevel serverWorld) {
         WorldScaleSettingsState worldScaleSettingsState = serverWorld.getDataStorage()
                 .computeIfAbsent(WorldScaleSettingsState.TYPE);
+        boolean planetCreatedNow = false;
 
         if (!worldScaleSettingsState.hasExplicitScale() && !startingNewWorld) {
             // a played world without saved settings: the creation screen's choices are not its own
@@ -171,6 +179,7 @@ public final class WorldScaleManager {
             WorldCalendar.consumePending();
             WorldFarming.consumePending();
             WorldBiomes.consumePending();
+            WorldPlanet.consumePending();
             Integer typeScale = scaleFromDimensionType(serverWorld);
             worldScaleSettingsState.setScale(typeScale != null ? typeScale : DEFAULT_SCALE);
             worldScaleSettingsState.setTerrainVersion(WorldTerrain.CURRENT);
@@ -180,6 +189,8 @@ public final class WorldScaleManager {
             // its chunks already show the classic biome borders
             worldScaleSettingsState.setBiomeVersion(WorldBiomes.CLASSIC);
             worldScaleSettingsState.setGroundVersion(WorldGround.CLASSIC);
+            // and the endless plane
+            worldScaleSettingsState.setPlanetVersion(WorldPlanet.ENDLESS);
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -208,6 +219,19 @@ public final class WorldScaleManager {
             }
             WorldFarming pendingFarming = WorldFarming.consumePending();
             if (pendingFarming != null) worldScaleSettingsState.setFarming(pendingFarming);
+            // a planet for the Supercontinent and Earth presets, unless "Endless" was chosen
+            Integer pendingPlanet = WorldPlanet.consumePending();
+            ContinentSize sizeChosen = worldScaleSettingsState.getContinentSize();
+            int planet = pendingPlanet != null ? pendingPlanet : WorldPlanet.defaultFor(sizeChosen, resolvedScale);
+            if (!WorldPlanet.supports(sizeChosen) || !WorldPlanet.fits(resolvedScale)) {
+                if (planet != WorldPlanet.ENDLESS) {
+                    LOGGER.warn("Terrain Diffusion: a planet needs the Supercontinent or Earth preset and a scale up to {}; "
+                            + "this world ({}, scale {}) is endless", WorldPlanet.MAX_FIT_SCALE, sizeChosen.id, resolvedScale);
+                }
+                planet = WorldPlanet.ENDLESS;
+            }
+            worldScaleSettingsState.setPlanetVersion(planet);
+            planetCreatedNow = planet != WorldPlanet.ENDLESS;
         } else {
             AzonalBiomeToggles.consumePending();
             WorldRivers.consumePending();
@@ -215,6 +239,7 @@ public final class WorldScaleManager {
             WorldCalendar.consumePending();
             WorldFarming.consumePending();
             WorldBiomes.consumePending();
+            WorldPlanet.consumePending();
         }
 
         int stored = clampScale(worldScaleSettingsState.getScale());
@@ -243,12 +268,20 @@ public final class WorldScaleManager {
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
         WorldFarming.set(worldScaleSettingsState.getFarming());
+        boolean planetChanged = WorldPlanet.set(worldScaleSettingsState.getPlanetVersion(),
+                worldScaleSettingsState.getContinentSize(), currentScale);
+        if (WorldPlanet.active()) {
+            LOGGER.info("Terrain Diffusion: planet world (version {}): {}", WorldPlanet.version(),
+                    WorldPlanet.describe(currentScale));
+            // a new planet: the world border beyond the margin past its edges (never in the way, still a bound)
+            if (planetCreatedNow) PlanetWrap.setBorder(serverWorld);
+        }
         if (ContinentSize.current() != preparedContinents) {
             LOGGER.warn("Terrain Diffusion: continent size {} differs from the {} assumed at server start; "
                             + "lookups made before the overworld loaded (strongholds, spawn) used the wrong land",
                     ContinentSize.current().id, preparedContinents.id);
         }
-        if (biomesChanged || riversChanged || terrainChanged || reliefChanged || bordersChanged || groundChanged) {
+        if (biomesChanged || riversChanged || terrainChanged || reliefChanged || bordersChanged || groundChanged || planetChanged) {
             com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.clearCache();
         }
         LOGGER.info("Terrain Diffusion: rivers and lakes {}, terrain version {}, decor version {} (ground decorations {}), "

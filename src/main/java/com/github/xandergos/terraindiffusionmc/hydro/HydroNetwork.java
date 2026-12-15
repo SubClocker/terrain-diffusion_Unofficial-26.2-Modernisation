@@ -899,6 +899,11 @@ public final class HydroNetwork {
 
     /** Smooth value noise in [-1, 1] with a correlation length of about two cells. */
     private float roughness(int ci, int cj) {
+        // a planet repeats every circumference: so does this noise (the same cell has the same roughness whichever
+        // side of the seam the region solving it lies)
+        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()) {
+            cj = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(cj, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS);
+        }
         float x = ci / 2.3f, y = cj / 2.3f;
         int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y);
         float fx = x - x0, fy = y - y0;

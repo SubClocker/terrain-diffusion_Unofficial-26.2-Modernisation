@@ -48,7 +48,9 @@ public final class WorldScaleSettingsState extends SavedData {
             // and their biome borders (the ecotones did not exist: classic, sharp borders)
             Codec.INT.optionalFieldOf("biome_version", WorldBiomes.CLASSIC).forGetter(WorldScaleSettingsState::getBiomeVersion),
             // and their ground shape (the drainage gullies did not exist: the striped gullies)
-            Codec.INT.optionalFieldOf("ground_version", WorldGround.CLASSIC).forGetter(WorldScaleSettingsState::getGroundVersion)
+            Codec.INT.optionalFieldOf("ground_version", WorldGround.CLASSIC).forGetter(WorldScaleSettingsState::getGroundVersion),
+            // and their endless plane (planets did not exist)
+            Codec.INT.optionalFieldOf("planet_version", WorldPlanet.ENDLESS).forGetter(WorldScaleSettingsState::getPlanetVersion)
     ).apply(instance, WorldScaleSettingsState::new));
 
     private int scale;
@@ -69,11 +71,12 @@ public final class WorldScaleSettingsState extends SavedData {
     private int reliefVersion;
     private int biomeVersion;
     private int groundVersion;
+    private int planetVersion;
 
     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
                                     boolean rivers, int terrainVersion, int decorVersion, int strataVersion,
                                     String continentSize, long calendarOffsetDays, String farming, int reliefVersion,
-                                    int biomeVersion, int groundVersion) {
+                                    int biomeVersion, int groundVersion, int planetVersion) {
         this.scale = WorldScaleManager.clampScale(configuredScale);
         this.explicitScale = hasExplicitScale;
         this.disabledBiomes = new ArrayList<>(disabledBiomes);
@@ -89,6 +92,7 @@ public final class WorldScaleSettingsState extends SavedData {
         this.reliefVersion = reliefVersion;
         this.biomeVersion = biomeVersion;
         this.groundVersion = groundVersion;
+        this.planetVersion = planetVersion;
     }
 
     /** Which walking-scale ground shape this world generates (see {@link WorldGround}). */
@@ -99,6 +103,17 @@ public final class WorldScaleSettingsState extends SavedData {
     /** Stores this world's ground version and marks the state dirty. */
     public void setGroundVersion(int version) {
         this.groundVersion = version;
+        setDirty();
+    }
+
+    /** Whether this world is a planet and which generation of it (see {@link WorldPlanet}). */
+    public int getPlanetVersion() {
+        return planetVersion;
+    }
+
+    /** Stores this world's planet version and marks the state dirty. */
+    public void setPlanetVersion(int version) {
+        this.planetVersion = version;
         setDirty();
     }
 
@@ -130,7 +145,7 @@ public final class WorldScaleSettingsState extends SavedData {
     public static WorldScaleSettingsState createDefault() {
         return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
                 WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L,
-                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC, WorldGround.CLASSIC);
+                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC, WorldGround.CLASSIC, WorldPlanet.ENDLESS);
     }
 
     /**

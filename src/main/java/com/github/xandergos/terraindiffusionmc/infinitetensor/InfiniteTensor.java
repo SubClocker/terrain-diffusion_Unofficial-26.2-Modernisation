@@ -50,6 +50,27 @@ public class InfiniteTensor {
      */
     final long cacheLimitBytes;
 
+    /**
+     * Period in window indices per dimension (0 = none), or null: window {@code w} and {@code w + period} are
+     * then the same window, computed once from the canonical index {@code floorMod(w, period)} and placed at
+     * every repeat. Planet worlds set it on x; null (every other world) leaves every code path as before.
+     */
+    private volatile int[] period;
+
+    /** Sets the period in window indices per dimension (0 = none), or null for none. */
+    public void setPeriod(int[] period) {
+        this.period = period == null ? null : period.clone();
+    }
+
+    /** The canonical index of a window: the same array when there is no period. */
+    int[] canon(int[] wi) {
+        int[] p = period;
+        if (p == null) return wi;
+        int[] c = wi.clone();
+        for (int d = 0; d < c.length; d++) if (p[d] > 0) c[d] = Math.floorMod(c[d], p[d]);
+        return c;
+    }
+
     InfiniteTensor(
             String id,
             Integer[] shape,
@@ -95,7 +116,7 @@ public class InfiniteTensor {
         int[] hi = outputWindow.getHighestIntersection(pixelRange);
 
         iterateWindows(lo, hi, windowIndex -> {
-            FloatTensor cached = store.getCachedWindow(id, windowIndex);
+            FloatTensor cached = store.getCachedWindow(id, canon(windowIndex));
             if (cached == null) return;
 
             int[][] wBounds = outputWindow.getBounds(windowIndex);
@@ -143,7 +164,8 @@ public class InfiniteTensor {
         for (int[][] range : pixelRanges) {
             int[] lo = outputWindow.getLowestIntersection(range);
             int[] hi = outputWindow.getHighestIntersection(range);
-            iterateWindows(lo, hi, wi -> {
+            iterateWindows(lo, hi, wi0 -> {
+                int[] wi = canon(wi0);
                 if (!store.isWindowCached(id, wi)) {
                     List<Integer> key = new ArrayList<>(wi.length);
                     for (int v : wi) key.add(v);
