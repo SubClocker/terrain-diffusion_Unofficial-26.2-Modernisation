@@ -20,12 +20,12 @@ import java.util.Map;
  *   0.45; lowland ice sheets where the sea-level temperature is below 4-8 C.</li>
  *   <li>Trough axes: thalwegs of the 600 m parabolic closing (fill > 15 m), kept only where the
  *   1.5 km closing says the valley is deep (ice thickness H = fill, > 100 m) and the axis runs on
- *   for > 1.2 km: the hierarchy that keeps gullies from becoming troughs. Near a glaciated coast
+ *   for > 2.4 km: the hierarchy that keeps gullies from becoming troughs. Near a glaciated coast
  *   the thalwegs get the ice of the hinterland (outlet glaciers), which is what lets fjords form
  *   on a straight coast.</li>
  *   <li>Cross-section: E = F - D + (H + D) p(d / W), p flat over the inner 40 % and a power 2.5
- *   beyond, W = 1.7 H, D = 0.45 H (0.4 of it at the mouth: the sill); the ground is cut to E
- *   (never raised) and the model's small relief is kept on the walls, faded out on the floor.</li>
+ *   beyond, W = 1.7 H, D = 0.45 H inland and up to 1.0 H near the coast (0.4 of it at the mouth: the sill); the ground is cut to E
+ *   (never raised) and the model's small relief is kept on the walls, 20 % of it on the floor.</li>
  *   <li>Today's glaciers are left as they are (the cut fades out over 1 km into present ice).</li>
  * </ul>
  *
@@ -213,14 +213,17 @@ final class GlacialSculpt {
             h[x] = axis[x] ? hn[x] / Math.max(an[x], 1e-6f) : 0f;
             st[x] = axis[x] && h[x] > 100f;
         }
-        dropShort(st, n, 40);
+        dropShort(st, n, 80);   // axes running on for 2.4 km (< the 92 px a cut-off one keeps: seam-free)
         float[] s1 = new float[nn], fz = new float[nn], fh = new float[nn], fd = new float[nn];
         boolean anySt = false;
         for (int x = 0; x < nn; x++) {
             if (!st[x]) continue;
             anySt = true;
             float hv = h[x];
-            float dv = 0.45f * hv * (0.4f + 0.6f * sstep(300f, 1500f, dsea[x]));
+            // deepening: 0.45 H inland, up to 1.0 H for outlet glaciers at the coast (fjord basins),
+            // 0.4 of that at the mouth itself (the sill)
+            float kd = 0.45f + 0.55f * sstep(2700f, 900f, dsea[x]);
+            float dv = kd * hv * (0.4f + 0.6f * sstep(300f, 1500f, dsea[x]));
             s1[x] = 1f;
             fz[x] = zs[x];
             fh[x] = hv;
@@ -251,7 +254,7 @@ final class GlacialSculpt {
                 float E = F - D + (H + D) * pr + Math.max(d - Wd, 0f) * 2.5f;
                 float cut = Math.min(smin(zl[x], E, 10f) - zl[x], 0f);
                 if (cut >= 0f) continue;
-                float tex = sstep(0.15f, 0.8f, u);
+                float tex = 0.2f + 0.8f * sstep(0.15f, 0.8f, u);
                 float on = sstep(0f, 20f, -cut);
                 float fade = din == null ? 1f : 1f - sstep(0f, 1000f, din[x]);
                 cut = (cut - (z[x] - zl[x]) * (1f - tex) * on) * fade;
