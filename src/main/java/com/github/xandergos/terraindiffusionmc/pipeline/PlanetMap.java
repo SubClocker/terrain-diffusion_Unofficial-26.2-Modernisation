@@ -96,6 +96,9 @@ public final class PlanetMap implements HintMap {
     final byte[] gLand;
     private final float[] lapseConst;
 
+    /** Peninsulas, subcontinents, capes and isthmuses of the non-polar continents; null until built (or none). */
+    PlanetPeninsulas peninsulas;
+
     private record Lobe(double cx, double cy, double a, double b, double angle, double weight, boolean carve) {}
 
     public PlanetMap(long worldSeed, ContinentSize size) {
@@ -149,6 +152,36 @@ public final class PlanetMap implements HintMap {
         this.gridF = shift == 0 ? raw : gridField(shift);
         // land per latitude band towards Earth's: firmly for Earth, as a loose guide for the supercontinent
         calibrateBands(supercontinent ? 0.5 : 0.85);
+        // peninsulas on the coasts the continents now have; the grid is redone where they reach, twice, so that
+        // they stand on the sea level that results
+        PlanetPeninsulas pen = PlanetPeninsulas.build(worldSeed, supercontinent, landNorth, gridF,
+                quantile(gridF, 1 - hintLandShare));
+        if (pen != null) {
+            this.peninsulas = pen;
+            byte[] nearPen = pen.nearMask();
+            for (int pass = 0; pass < 2; pass++) {
+                // first on every second cell each way (enough for the sea level), then on all of them
+                final int every = pass == 0 ? 2 : 1;
+                float[] dst = pass == 0 ? gridF.clone() : gridF;
+                IntStream.range(0, GH / every).parallel().forEach(gi -> {
+                    int g = gi * every;
+                    double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
+                    for (int c = 0; c < GW; c += every) {
+                        if (nearPen[g * GW + c] == 0) continue;
+                        float v = field(c * G, row);
+                        dst[g * GW + c] = v;
+                        if (every == 2) {
+                            dst[g * GW + c + 1] = v;
+                            if (g + 1 < GH) {
+                                dst[(g + 1) * GW + c] = v;
+                                dst[(g + 1) * GW + c + 1] = v;
+                            }
+                        }
+                    }
+                });
+                if (pass == 0) pen.sea = quantile(dst, 1 - hintLandShare);
+            }
+        }
 
         float[] dq = SyntheticMapFactory.dataTables()[0];
         // percentile of sea level in the elevation table, then move it so the hint's land share is the target
@@ -484,6 +517,7 @@ public final class PlanetMap implements HintMap {
 
     /** The land field at canonical (col, row): about 1 deep inland, 0 on the coast, negative at sea. */
     float field(double col, double row) {
+        final double canonCol = col;
         col += shift;
         double wx = col + 190 * cyl(warp1x, col, row) + 40 * cyl(warp2x, col, row) + 13 * cyl(warp3x, col, row)
                 + 4 * cyl(warp4x, col, row);
@@ -515,6 +549,8 @@ public final class PlanetMap implements HintMap {
         // the polar continent: one ice-covered mass round the pole (the detail only roughens its coast)
         double polShaped = pol > 0 ? 0.35 * Math.tanh(pol / 0.35) : Math.tanh(pol);
         double f = Math.max(shaped + d, polShaped + 0.35 * d);
+        PlanetPeninsulas pen = peninsulas;
+        if (pen != null) f = pen.apply(f, d, canonCol, row, rowBiasAt(row));
         // coast detail (bays, capes, skerries) where the field is near sea level
         double near = Math.exp(-Math.abs(f) / 0.15);
         f += 0.16 * near * cyl(coastN, col, row);
