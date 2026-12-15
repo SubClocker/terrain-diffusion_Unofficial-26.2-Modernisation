@@ -100,6 +100,7 @@ public final class FloraFeature {
     /** Debug: placement time and count per woody layer (E, C, U, S), and ground sub-steps (scan, snow, field, plant). */
     private static final java.util.concurrent.atomic.AtomicLongArray PL = new java.util.concurrent.atomic.AtomicLongArray(16);
     private static final Map<String, java.util.concurrent.atomic.AtomicLongArray> FORMT = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> WHY = new java.util.concurrent.ConcurrentHashMap<>();
 
     private static FastNoiseLite noise(int seed, float frequency) {
         FastNoiseLite f = new FastNoiseLite(seed);
@@ -132,6 +133,9 @@ public final class FloraFeature {
                 StringBuilder fb = new StringBuilder();
                 new java.util.TreeMap<>(FORMT).forEach((k, v) -> fb.append(String.format(java.util.Locale.ROOT, " %s=%.3fms/%.2f", k, v.get(0) / 1e6 / PROF_N.get(), v.get(1) / (double) PROF_N.get())));
                 LOG.info("FLORAFORMS{}", fb);
+                StringBuilder wb = new StringBuilder();
+                new java.util.TreeMap<>(WHY).forEach((k, v) -> wb.append(' ').append(k).append('=').append(v.get()));
+                LOG.info("FLORAWHY{}", wb);
             }
             return r;
         } catch (RuntimeException e) {
@@ -546,16 +550,20 @@ public final class FloraFeature {
         private BiomeClassifier.Realm rpRealm;
         private BiomeClassifier.Province rpProv;
 
-        /** Regional weighting: floristic realm and geological province at the position. */
+        /**
+         * Regional weighting: floristic realm and geological province, read once per 64-block cell (both change
+         * over hundreds of kilometres), so every window sees the same value for a cell.
+         */
         double realmProv(Species s, int x, int z) {
             if (s.realm.isEmpty() && s.province.isEmpty()) return 1.0;
-            if (rpX != x || rpZ != z) {
-                rpX = x;
-                rpZ = z;
+            int qx = x >> 6, qz = z >> 6;
+            if (rpX != qx || rpZ != qz) {
+                rpX = qx;
+                rpZ = qz;
                 rpRealm = null;
                 rpProv = null;
             }
-            double mx = x * (double) f.mpb, mz = z * (double) f.mpb;
+            double mx = ((qx << 6) + 32) * (double) f.mpb, mz = ((qz << 6) + 32) * (double) f.mpb;
             double v = 1.0;
             if (!s.realm.isEmpty()) {
                 if (rpRealm == null) rpRealm = BiomeClassifier.realm(mx, mz);
@@ -584,9 +592,13 @@ public final class FloraFeature {
         }
 
         /** Lottery among {@code list}: weight = w * realm * stand * suitability^k. */
+        private double[] pickW = new double[16];
+
         Species pick(List<Species> list, int x, int z, int k, float u, float exp) {
             double total = 0;
-            double[] w = new double[list.size()];
+            if (pickW.length < list.size()) pickW = new double[list.size()];
+            double[] w = pickW;
+            java.util.Arrays.fill(w, 0, list.size(), 0.0);
             for (int i = 0; i < list.size(); i++) {
                 Species s = list.get(i);
                 float sc = sCover(s, k);
@@ -599,11 +611,12 @@ public final class FloraFeature {
             }
             if (total <= 0) return null;
             double t = u * total;
-            for (int i = 0; i < w.length; i++) {
+            int n = list.size();
+            for (int i = 0; i < n; i++) {
                 t -= w[i];
                 if (t < 0 && w[i] > 0) return list.get(i);
             }
-            for (int i = w.length - 1; i >= 0; i--) if (w[i] > 0) return list.get(i);
+            for (int i = n - 1; i >= 0; i--) if (w[i] > 0) return list.get(i);
             return null;
         }
 
@@ -643,6 +656,7 @@ public final class FloraFeature {
                 PROF[3].addAndGet(t3 - t2);
                 PROF[4].addAndGet(t4 - t3);
             }
+            if (DBG) why.forEach((k, v) -> WHY.computeIfAbsent(k, q -> new java.util.concurrent.atomic.AtomicLong()).addAndGet(v));
             if (DBG && Boolean.getBoolean("td.flora.debug.chunks")) LOG.info("FLORADBG chunk {} {} sp E{} C{} US{} F{} G{} trees {} in {} placed {} ground {} why {} forms {} conf {}",
                     cx, cz, spE.size(), spC.size(), spUS.size(), spF.size(), spG.size(), trees.size(), dbgIn, dbgOk, g, why, res.forms.size(), res.configured.size());
             return any;
@@ -733,7 +747,8 @@ public final class FloraFeature {
                 if (s.layer == Layer.U) v *= 0.6f;
                 best = Math.max(best, v);
             }
-            float p = clamp(best * site * (0.85f + 0.3f * nz(CLUMP, x, z, 57f)), 0f, 0.8f);
+            // under a closed canopy shrubs stay scattered (light-limited, browsed): the forest floor stays walkable
+            float p = clamp(best * site * (1f - 0.55f * canopy) * (0.85f + 0.3f * nz(CLUMP, x, z, 57f)), 0f, 0.7f);
             if (u(seed, x, z, L_U * 16 + 3) >= p) return null;
             Species s = pick(spUS, x, z, k, u(seed, x, z, L_U * 16 + 4), 2f);
             if (s == null) return null;
@@ -843,7 +858,7 @@ public final class FloraFeature {
         private boolean placeWoody(Tree t) {
             int x = t.x, z = t.z;
             int y = groundY(x, z);
-            if (y == NO_GROUND) { if (DBG) { int hh = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z); BlockState bs = level.getBlockState(new BlockPos(x, hh - 1, z)); why.merge("noground h=" + hh + " min=" + level.getMinY() + " b=" + bs + " solid=" + bs.isSolid(), 1, Integer::sum); } return false; }
+            if (y == NO_GROUND) { if (DBG) { int hh = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z); BlockState bs = level.getBlockState(new BlockPos(x, hh - 1, z)); why.merge("noground-" + bs.getBlock(), 1, Integer::sum); } return false; }
             int depth = waterDepth(x, y, z);
             if (depth > t.sp.maxWater) { if (DBG) why.merge("water", 1, Integer::sum); return false; }
             if (RiverWater.inChannel(x, z) && t.sp.maxWater == 0) { if (DBG) why.merge("river", 1, Integer::sum); return false; }

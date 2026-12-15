@@ -102,7 +102,7 @@ S quercus_scrub | mature=shrub_scrub_oak | t=8,11,18,21 tMin=-6,0,10,13 p=250,35
 S protea | mature=shrub_protea | t=12,14,18,20 tMin=3,6,12,14 p=300,400,1000,1500 dry=0.6,0.8,1.8,2.5 pCv=45,60,_,_ | c=0.55 tau=0.1 phi=0 w=1 r=1 o=0.7 realm=H:0.05,C:1,A:0.3
 S prosopis | mature=shrub_thorn | t=18,21,28,31 tMin=5,10,24,27 p=150,250,700,1000 dry=0.25,0.35,1,1.4 | c=0.4 tau=0.1 phi=0.4 w=1 r=2 o=0.6 open
 S corylus | mature=shrub_hazel | t=3,6,12,15 tMin=-15,-8,4,7 p=500,650,1500,2200 dry=0.9,1.2,_,_ | c=0.35 tau=0.7 phi=0.2 w=1 r=2 o=0.8 shrubedge
-S rhododendron | mature=shrub_rhododendron | t=2,5,14,18 tMin=-10,-4,8,12 p=1000,1400,3500,5000 dry=1.5,2,_,_ | c=0.45 tau=0.8 phi=0.2 w=1 r=2 o=0.85 prov=GRANITE:1.3,SANDSTONE:1.3
+S rhododendron | mature=shrub_rhododendron | t=2,5,14,18 tMin=-10,-4,8,12 p=1000,1400,3500,5000 dry=1.5,2,_,_ | c=0.25 tau=0.8 phi=0.2 w=0.5 r=2 o=0.85 prov=GRANITE:1.3,SANDSTONE:1.3
 S ilex | mature=shrub_laurel | t=10,13,20,23 tMin=0,4,14,17 p=700,1000,3000,4500 dry=1.1,1.4,_,_ | c=0.4 tau=0.85 phi=0.2 w=1 r=2 o=0.85
 S psychotria | mature=shrub_jungle | t=19,22,28,30 tMin=13,17,27,29 p=1200,1600,5000,8000 dry=1.3,1.8,_,_ | c=0.5 tau=0.9 phi=0.2 w=1 r=2 o=0.85
 S serenoa | mature=shrub_palmetto | t=17,19,23,25 tMin=6,9,16,19 p=1000,1200,1600,1900 dry=1.1,1.3,_,_ | c=0.5 tau=0.6 phi=0.2 w=1 r=1 o=0.7 keep=sand:1 fire
