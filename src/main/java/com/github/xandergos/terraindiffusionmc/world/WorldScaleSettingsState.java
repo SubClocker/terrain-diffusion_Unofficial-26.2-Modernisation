@@ -22,6 +22,25 @@ import net.minecraft.world.level.saveddata.SavedDataType;
 public final class WorldScaleSettingsState extends SavedData {
     // 26.2: SavedDataType takes a Codec<T> (not MapCodec<T>). SavedData is serialized
     // as a single NBT compound, so a plain Codec is correct here.
+    /**
+     * The versions added after the first fourteen fields (a codec group holds sixteen at most). Its keys sit
+     * beside the others in the same compound; an absent key reads the classic value, so a world made before
+     * a feature existed keeps generating as it did.
+     */
+    private record Later(int flora, int coast, int desert, java.util.Map<String, Integer> features) {
+        static final com.mojang.serialization.MapCodec<Later> CODEC = RecordCodecBuilder.mapCodec(i -> i.group(
+                // their plants (chosen per biome: plants by species did not exist)
+                Codec.INT.optionalFieldOf("flora_version", 0).forGetter(Later::flora),
+                // their beaches (the shore profile did not exist: the classic beach strip)
+                Codec.INT.optionalFieldOf("coast_version", 0).forGetter(Later::coast),
+                // their decoration-step dunes (the heightmap desert landforms did not exist)
+                Codec.INT.optionalFieldOf("desert_version", 0).forGetter(Later::desert),
+                // one shared map for the features after that; a missing key is version 0
+                Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("feature_versions", java.util.Map.of())
+                        .forGetter(Later::features)
+        ).apply(i, Later::new));
+    }
+
     private static final Codec<WorldScaleSettingsState> CODEC = RecordCodecBuilder.create(instance -> instance.group(
             Codec.INT.optionalFieldOf("scale", WorldScaleManager.DEFAULT_SCALE).forGetter(WorldScaleSettingsState::getScale),
             Codec.BOOL.optionalFieldOf("explicit_scale", false).forGetter(WorldScaleSettingsState::hasExplicitScale),
@@ -50,7 +69,9 @@ public final class WorldScaleSettingsState extends SavedData {
             // and their ground shape (the drainage gullies did not exist: the striped gullies)
             Codec.INT.optionalFieldOf("ground_version", WorldGround.CLASSIC).forGetter(WorldScaleSettingsState::getGroundVersion),
             // and their endless plane (planets did not exist)
-            Codec.INT.optionalFieldOf("planet_version", WorldPlanet.ENDLESS).forGetter(WorldScaleSettingsState::getPlanetVersion)
+            Codec.INT.optionalFieldOf("planet_version", WorldPlanet.ENDLESS).forGetter(WorldScaleSettingsState::getPlanetVersion),
+            Later.CODEC.forGetter(s -> new Later(s.floraVersion, s.coastVersion, s.desertVersion,
+                    java.util.Map.copyOf(s.featureVersions)))
     ).apply(instance, WorldScaleSettingsState::new));
 
     private int scale;
@@ -72,11 +93,15 @@ public final class WorldScaleSettingsState extends SavedData {
     private int biomeVersion;
     private int groundVersion;
     private int planetVersion;
+    private int floraVersion;
+    private int coastVersion;
+    private int desertVersion;
+    private final java.util.Map<String, Integer> featureVersions = new java.util.concurrent.ConcurrentSkipListMap<>();
 
     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
                                     boolean rivers, int terrainVersion, int decorVersion, int strataVersion,
                                     String continentSize, long calendarOffsetDays, String farming, int reliefVersion,
-                                    int biomeVersion, int groundVersion, int planetVersion) {
+                                    int biomeVersion, int groundVersion, int planetVersion, Later later) {
         this.scale = WorldScaleManager.clampScale(configuredScale);
         this.explicitScale = hasExplicitScale;
         this.disabledBiomes = new ArrayList<>(disabledBiomes);
@@ -93,6 +118,64 @@ public final class WorldScaleSettingsState extends SavedData {
         this.biomeVersion = biomeVersion;
         this.groundVersion = groundVersion;
         this.planetVersion = planetVersion;
+        this.floraVersion = later.flora();
+        this.coastVersion = later.coast();
+        this.desertVersion = later.desert();
+        this.featureVersions.putAll(later.features());
+    }
+
+    /** Which vegetation this world generates (see {@link WorldFlora}). */
+    public int getFloraVersion() {
+        return floraVersion;
+    }
+
+    /** Stores this world's vegetation version and marks the state dirty. */
+    public void setFloraVersion(int version) {
+        this.floraVersion = version;
+        setDirty();
+    }
+
+    /** Which beaches and coasts this world generates (WorldCoast). */
+    public int getCoastVersion() {
+        return coastVersion;
+    }
+
+    /** Stores this world's coast version and marks the state dirty. */
+    public void setCoastVersion(int version) {
+        this.coastVersion = version;
+        setDirty();
+    }
+
+    /** Which desert landforms this world generates (WorldDesert). */
+    public int getDesertVersion() {
+        return desertVersion;
+    }
+
+    /** Stores this world's desert version and marks the state dirty. */
+    public void setDesertVersion(int version) {
+        this.desertVersion = version;
+        setDirty();
+    }
+
+    /** The per-feature versions as saved (sea ice, glacial, waterfalls ...); a missing key is version 0. */
+    public java.util.Map<String, Integer> getFeatureVersions() {
+        return featureVersions;
+    }
+
+    /** Version of one feature in this world (0 where never set: a world made before it). */
+    public int getFeatureVersion(String key) {
+        return featureVersions.getOrDefault(key, 0);
+    }
+
+    /** The saved version of a feature, or {@code dflt} when the world has none. */
+    public int getFeatureVersion(String key, int dflt) {
+        return featureVersions.getOrDefault(key, dflt);
+    }
+
+    /** Stores one feature's version and marks the state dirty. */
+    public void setFeatureVersion(String key, int version) {
+        featureVersions.put(key, version);
+        setDirty();
     }
 
     /** Which walking-scale ground shape this world generates (see {@link WorldGround}). */
@@ -145,7 +228,8 @@ public final class WorldScaleSettingsState extends SavedData {
     public static WorldScaleSettingsState createDefault() {
         return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
                 WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L,
-                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC, WorldGround.CLASSIC, WorldPlanet.ENDLESS);
+                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC, WorldGround.CLASSIC, WorldPlanet.ENDLESS,
+                new Later(0, 0, 0, java.util.Map.of()));
     }
 
     /**

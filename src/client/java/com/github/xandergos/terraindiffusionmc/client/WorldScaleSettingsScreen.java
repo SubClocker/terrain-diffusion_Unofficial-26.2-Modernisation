@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.world.WorldCalendar;
 import com.github.xandergos.terraindiffusionmc.world.WorldBiomes;
 import com.github.xandergos.terraindiffusionmc.world.WorldFarming;
+import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleSelectionState;
@@ -91,6 +92,8 @@ public final class WorldScaleSettingsScreen extends Screen {
     private WorldFarming farming;
     /** Biome border version: {@link WorldBiomes#ECOTONES} (natural) or {@link WorldBiomes#CLASSIC}. */
     private int biomeBorders;
+    /** Vegetation version: {@link WorldFlora#SPECIES_V1} (by climate) or {@link WorldFlora#CLASSIC}. */
+    private int flora;
     private EditBox scaleTextField;
     private StringWidget infoTextWidget;
 
@@ -106,6 +109,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         this.startMonth = WorldCalendar.pendingStartMonthOrDefault();
         this.farming = WorldFarming.pendingOrDefault();
         this.biomeBorders = WorldBiomes.pendingOrDefault();
+        this.flora = WorldFlora.pendingOrDefault();
     }
 
     @Override
@@ -119,8 +123,8 @@ public final class WorldScaleSettingsScreen extends Screen {
 
         // the scale, the rivers switch and farming share a row; the continent size and the start month the next one,
         // in the columns of the biome switches below. A very narrow window shrinks the two switches.
-        int rowToggle = Math.max(60, Math.min(TOGGLE_WIDTH, (this.width - TEXT_FIELD_WIDTH - 2 * RIVERS_GAP - 8) / 2));
-        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + 2 * rowToggle) / 2;
+        int rowToggle = Math.max(60, Math.min(TOGGLE_WIDTH, (this.width - TEXT_FIELD_WIDTH - 3 * RIVERS_GAP - 8) / 3));
+        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 3 * RIVERS_GAP + 3 * rowToggle) / 2;
         scaleTextField = new EditBox(this.font, rowLeft, top + 12, TEXT_FIELD_WIDTH, ROW_HEIGHT, LABEL_TEXT);
         scaleTextField.setValue(String.valueOf(WorldScaleSelectionState.getPendingScaleOrDefault()));
         this.addRenderableWidget(scaleTextField);
@@ -145,6 +149,17 @@ public final class WorldScaleSettingsScreen extends Screen {
                         Component.translatable(MOD_ID + ".world_settings.farming"),
                         (button, f) -> farming = f);
         this.addRenderableWidget(farmingButton);
+
+        CycleButton<Integer> floraButton = CycleButton
+                .builder((Integer v) -> Component.translatable(MOD_ID + ".world_settings.flora."
+                        + (v >= WorldFlora.SPECIES_V1 ? "species" : "classic")), flora)
+                .withValues(java.util.List.of(WorldFlora.SPECIES_V1, WorldFlora.CLASSIC))
+                .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.flora."
+                        + (v >= WorldFlora.SPECIES_V1 ? "species" : "classic") + ".tooltip")))
+                .create(rowLeft + TEXT_FIELD_WIDTH + 3 * RIVERS_GAP + 2 * rowToggle, top + 12, rowToggle, ROW_HEIGHT,
+                        Component.translatable(MOD_ID + ".world_settings.flora"),
+                        (button, v) -> flora = v);
+        this.addRenderableWidget(floraButton);
 
         // the continent size, the start month and the biome borders share the second row
         int row2Width = Math.min(TOGGLE_WIDTH, (this.width - 16) / 3);
@@ -307,6 +322,7 @@ public final class WorldScaleSettingsScreen extends Screen {
         WorldCalendar.setPendingStartMonth(startMonth);
         WorldFarming.setPending(farming);
         WorldBiomes.setPending(biomeBorders);
+        WorldFlora.setPending(flora);
         onClose();
     }
 

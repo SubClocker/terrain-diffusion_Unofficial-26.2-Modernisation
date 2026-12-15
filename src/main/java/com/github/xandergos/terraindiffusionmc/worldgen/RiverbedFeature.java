@@ -180,7 +180,8 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 Climate cl = climate[dz * 16 + dx];
                 if (win.wTop[k] != Integer.MIN_VALUE) {
                     bedPlants(level, pos, x, z, top, win.wTop[k], win.flow[k], cl, seed, win);
-                } else if (!win.bar[k]) {
+                } else if (!win.bar[k] && !com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled()) {
+                    // in worlds with plants by species the bank plants come from the flora feature
                     int[] near = nearestWater(win, x, z);
                     if (near != null) shorePlants(level, pos, x, z, top, near[0], near[2], cl, seed);
                 }
@@ -395,6 +396,8 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
             level.setBlock(pos, waterlogged(slab(cl, p)), 2);
             return;
         }
+        // worlds with plants by species: the water plants come from the flora feature, with the real climate
+        if (com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled()) return;
         float grass = cl == Climate.WET ? 0.32f : cl == Climate.TEMPERATE ? 0.22f : cl == Climate.COLD ? 0.07f : 0.05f;
         if (speed < 0.5f && h2 < grass) {
             if (depth >= 2 && h3 < 0.35f && isWater(level.getBlockState(pos.set(x, top + 2, z)))) {

@@ -55,6 +55,8 @@ public final class LocalTerrainProvider {
         public final short[][] flow;
         public final int width;
         public final int height;
+        /** Climate and landform on a coarse grid, for the vegetation (see {@link FloraGrid}); null when unknown. */
+        public FloraGrid flora;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -519,8 +521,10 @@ public final class LocalTerrainProvider {
 
     private static HeightmapData flipRows(HeightmapData d) {
         int H = d.height;
-        return new HeightmapData(flip(d.heightmap, H), flip(d.biomeIds, H), flip(d.regional, H), flip(d.water, H),
+        HeightmapData o = new HeightmapData(flip(d.heightmap, H), flip(d.biomeIds, H), flip(d.regional, H), flip(d.water, H),
                 flip(d.flow, H), d.width, H);
+        o.flora = d.flora == null ? null : d.flora.flipRows();
+        return o;
     }
 
     private static short[][] flip(short[][] a, int H) {
@@ -552,7 +556,15 @@ public final class LocalTerrainProvider {
                 }
             }
         }
-        return new HeightmapData(h, bio, rg, wa, fl, W, H);
+        HeightmapData out = new HeightmapData(h, bio, rg, wa, fl, W, H);
+        FloraGrid[] grids = new FloraGrid[p.length];
+        int[] heights = new int[p.length];
+        for (int k = 0; k < p.length; k++) {
+            grids[k] = p[k].flora;
+            heights[k] = p[k].height;
+        }
+        out.flora = FloraGrid.stackRows(grids, heights);
+        return out;
     }
 
     private static short[] filled(int n, short v) {
@@ -602,7 +614,10 @@ public final class LocalTerrainProvider {
                 }
             }
         }
-        return new HeightmapData(h, bio, reg, water, flow, W, H);
+        HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
+        // the plants' climate: this side's (the pole's two sides have the same latitude and nearly one climate)
+        out.flora = a.flora != null ? a.flora : b.flora;
+        return out;
     }
 
     /**
@@ -717,7 +732,9 @@ public final class LocalTerrainProvider {
                 }
             }
         }
-        return new HeightmapData(h, bio, reg, water, flow, W, H);
+        HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
+        out.flora = FloraGrid.fadeColumns(a.flora, b.flora);
+        return out;
     }
 
     private static void evictLruTo(int maxSize) {
@@ -745,17 +762,21 @@ public final class LocalTerrainProvider {
             float[] elevE = cropChannels(elevPadE, 1, H + 2 * m + 2, W + 2 * m + 2, 1, 1, H + 2 * m, W + 2 * m);
             short[] eco = classifyEcotones(elevE, elevPadE, i1, j1, H, W, 1, NATIVE_RESOLUTION);
             planetPolarBiomes(eco, nb.elev(), i1, j1, H, W, 1);
-            nb = new NativeBiomes(nb.elev(), eco, nb.regional(), nb.height(), nb.width(), nb.elevPadded());
+            nb = new NativeBiomes(nb.elev(), eco, nb.regional(), nb.height(), nb.width(), nb.elevPadded(),
+                    nb.climate(), nb.terrain());
         }
         // rivers are cut into a window one pixel wider, so the banks beside every channel are known
         float[] big = nb.elevPadded().clone();
         RiverCarver.Result rivers = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers());
-        return buildHeightmapData(cropInner(big, H, W), nb.biomes(), nb.regional(), rivers, H, W);
+        HeightmapData data = buildHeightmapData(cropInner(big, H, W), nb.biomes(), nb.regional(), rivers, H, W);
+        // the vegetation's climate grid is kept for every tile (cheap; nothing else reads it, so no terrain changes)
+        data.flora = FloraGrid.of(nb.climate(), nb.terrain(), nb.elev(), H, W);
+        return data;
     }
 
     /** Elevation (m) and biome ids of a window at native model resolution; elevPadded has one more pixel per side. */
     public record NativeBiomes(float[] elev, short[] biomes, float[] regional, int height, int width,
-                               float[] elevPadded) {}
+                               float[] elevPadded, float[] climate, float[] terrain) {}
 
     /**
      * Classifies a window of native pixels (i = Z, j = X) exactly as a scale-1 world would, for the
@@ -857,7 +878,8 @@ public final class LocalTerrainProvider {
         WaterContext water = WaterContext.compute(H, W, i1, j1, 1, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevFlat, climate, terrain, i1, j1, elevPadded, H, W, NATIVE_RESOLUTION, water);
         planetPolarBiomes(biomeFlat, elevFlat, i1, j1, H, W, 1);
-        return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded);
+        return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded,
+                climate, terrain);
     }
 
     // =========================================================================
@@ -957,7 +979,9 @@ public final class LocalTerrainProvider {
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
-        return buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
+        return data;
     }
 
     /**

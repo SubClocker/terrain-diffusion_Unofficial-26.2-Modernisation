@@ -239,6 +239,14 @@ Full list and rules: [BIOMES.md](BIOMES.md).
   high in mountains. Deep deepslate still has the usual deep ores.
 - **Forests that look like forests**: tree density recalibrated per biome (closed forests have 80-93 % canopy). This also
   fixes a 26.x change that left forests with about one tree per chunk. No trees on steep bare rock or in river channels.
+- **Plants by species** *(new worlds, plants version 1)*: every tree, shrub and ground plant is chosen from the climate
+  of its own column (temperature corrected for height, slope aspect and cold hollows; rainfall, seasons, wetness near
+  rivers and lakes, salt, exposure), species by species, about 130 of them, instead of from each biome's fixed list. So
+  forests change gradually across the climate in stands of one species or another, thin out at their edges and open
+  into clearings; trees come in mixed ages (old big trees, young ones in gaps, stunted ones at the tree line, standing
+  dead trees, fallen logs), with shrubs, ferns, saplings, flowers in drifts, moss and litter underneath by how much
+  light the crowns let through, and pondweed and lily pads in still fresh water. Worlds made before keep the plants of
+  their biomes; the **Plants** creation option can choose the classic lists for a new world too.
 - **Custom features**: bog pools, marshes, thermokarst ponds and hot springs that do not leak; dune fields; slot canyons
   and lava tubes; ice shelves.
 - **Caves stay underground**: caves do not open within 8 blocks of the ground, sea or river floor (except in karst and
@@ -512,6 +520,7 @@ use other settings there, create the world in singleplayer and copy it to the se
 | **Farming** *(fork)* | How much soil and climate change crop growth: Off (vanilla), Gentle (about 0.5-1.5 times vanilla, frost slows, hard frost pauses) or Realistic (0.1-2 times, hard frost sets crops back, heat stress). Can be changed later with `/td-farming`. See [Farming](#farming-soil-quality-and-crop-climate-fork) | Gentle |
 | **Continents** *(fork)* | How large the land masses are: Archipelago (smaller islands and land masses), Default (the original Terrain Diffusion terrain), Continental (larger land, broader climate zones), Supercontinent (very large land, very broad climate zones) or Earth (about 29% land in separate continents 5,000-10,000 km across, with open ocean between them and only the odd pair joined by an isthmus) | Default |
 | **Start month** *(fork)* | The month of the world's first day, so a world can start in summer. Seasons (temperature, rain, snow) follow the calendar. Unlike the other options it can be changed later with `/td-date month` | January |
+| **Plants** *(fork)* | By climate: trees, shrubs and ground plants chosen species by species from the local climate (see [Ground, rock, trees and caves](#ground-rock-trees-and-caves-fork)). Classic: each biome's own plant lists, as in worlds made before | By climate |
 | **Azonal & geological biomes** *(fork)*, one switch each (listed below) | Off: land that would get that biome gets the surrounding climate biome instead (also in the explorer) | All on |
 
 The azonal and geological biomes with a switch: Geothermal Fields, Basalt/Ash Plains, Lava Tubes, Riparian Forest,

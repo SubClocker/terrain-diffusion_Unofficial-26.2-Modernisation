@@ -1,0 +1,1314 @@
+package com.github.xandergos.terraindiffusionmc.worldgen.flora;
+
+import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.world.RiverWater;
+import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
+import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Axis;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Form;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Layer;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Species;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.Registry;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.DoublePlantBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.chunk.ChunkGenerator;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
+import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
+import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
+import net.minecraft.world.level.levelgen.feature.trunkplacers.DarkOakTrunkPlacer;
+import net.minecraft.world.level.levelgen.placement.PlacedFeature;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Plants by species (flora version 1, {@link WorldFlora}): every tree, shrub, ground plant, standing dead tree
+ * and fallen log of a chunk, chosen from the climate of each column rather than from the biome's lists.
+ *
+ * <p>Runs once per chunk, just before {@code freeze_top_layer} ({@code PlacedFeatureFloraMixin}); it has no placed
+ * feature of its own, so no biome's feature list and no feature index changes, and worlds made before never get
+ * here.
+ *
+ * <p>The model, after the design of task #80:
+ * <ul>
+ *   <li>Each species has trapezoid envelopes on the column's climate and site ({@link FloraFields}). The axes that
+ *   limit how dense a stand can be (water balance, warmth of the growing season, frost, waterlogging, salt, slope)
+ *   give the cover suitability; all axes together give the competitive suitability.</li>
+ *   <li>Canopy cover = the best species' cover × a steep sigmoid of its cover suitability, so forests stay closed
+ *   until the climate fails and then open over a short distance; site multipliers from the few biomes that encode
+ *   disturbance or substrate (avalanche tracks, meadows, salt flats, scree, glaciers...) only scale cover.</li>
+ *   <li>Trees stand on world-anchored grids with bounded jitter (emergent 12, canopy 5, understory and shrubs 3
+ *   blocks), so trunks keep their spacing without any thinning, and every decision is a pure function of the seed,
+ *   the cell and the terrain tiles: identical from every chunk that sees the cell, so crowns and light agree across
+ *   chunk borders.</li>
+ *   <li>Clumps and clearings come from two noises; open woodland clumps more than closed forest. Which species wins
+ *   a cell is a lottery weighted by suitability^2.5 and a per-species stand noise (about 70 blocks), so species
+ *   change gradually across the climate, in stands rather than salt and pepper.</li>
+ *   <li>Age and form: old big trees on good sites, young trees in gaps and at the edges, stunted or krummholz forms
+ *   near the cold limit, standing dead trees where the species is stressed or fire has passed.</li>
+ *   <li>Understory trees and shrubs by shade tolerance under the expected canopy; ground plants per column by the
+ *   exact light under the crowns placed in and around the chunk; flowers in drifts; nothing green on snowy ground;
+ *   fallen logs by canopy cover; pondweed and lily pads in still fresh water.</li>
+ * </ul>
+ *
+ * <p>Reads blocks and biomes only inside the chunk (the ground under its own columns) and writes like any tree
+ * feature; all state is per call, so chunks may be decorated on any thread in any order.
+ */
+public final class FloraFeature {
+    private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc");
+    private static final String NS = "terrain-diffusion-mc";
+
+    /** Trunks this far outside the chunk still shade it (the widest crown). */
+    private static final int DM = 5;
+    /** Trunks closer than this share of the two crown radii compete: the smaller tree is not grown. */
+    private static final float THIN = 0.6f;
+
+    /**
+     * Set while this thread grows one of the woody plants: vanilla tree placement then skips its pass that updates
+     * the shapes of the blocks round the finished tree (TreeFeatureEdgeMixin). That pass costs about a third of a
+     * tree and changes nothing on fresh ground: plants and soil keep their shape next to leaves, and the leaves of
+     * a neighbouring tree keep the distance their own logs gave them. Only flora worlds reach it.
+     */
+    private static final ThreadLocal<boolean[]> GROWING = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /** True while this thread places a flora tree (see {@link #GROWING}). */
+    public static boolean growingTree() {
+        return GROWING.get()[0];
+    }
+    /**
+     * Grid spacing and jitter bound per woody grid. Emergents keep a bounded jitter (at least 4 blocks apart); the
+     * canopy, understory and shrub grids are stratified (one candidate anywhere in each cell, {@code -1}), so trunks
+     * stand irregularly, sometimes side by side, never on a lattice.
+     */
+    private static final int GE = 12, JE = 4, GC = 4, JC = -1, GU = 3, JU = -1;
+    private static final int NO_GROUND = Integer.MIN_VALUE;
+    private static final int L_E = 1, L_C = 2, L_U = 3, L_S = 4, L_F = 5, L_G = 6, L_D = 7, L_A = 8;
+
+    private static final FastNoiseLite CLUMP = noise(0x51F7, 1f / 18f), GAP = noise(0x0A3D, 1f / 40f),
+            FIRE = noise(0x7E11, 1f / 160f), STAND = noise(0x2B67, 1f / 70f), DRIFT = noise(0x6C2D, 1f / 11f);
+
+    private FloraFeature() {
+    }
+
+    private static final boolean DBG = Boolean.getBoolean("td.flora.debug");
+    private static final java.util.concurrent.atomic.AtomicLong[] PROF = {new java.util.concurrent.atomic.AtomicLong(),
+            new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong(),
+            new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong()};
+    private static final java.util.concurrent.atomic.AtomicLong PROF_N = new java.util.concurrent.atomic.AtomicLong();
+    /** Debug: placement time and count per woody layer (E, C, U, S), and ground sub-steps (scan, snow, field, plant). */
+    private static final java.util.concurrent.atomic.AtomicLongArray PL = new java.util.concurrent.atomic.AtomicLongArray(16);
+    private static final Map<String, java.util.concurrent.atomic.AtomicLongArray> FORMT = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<String, java.util.concurrent.atomic.AtomicLong> WHY = new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static FastNoiseLite noise(int seed, float frequency) {
+        FastNoiseLite f = new FastNoiseLite(seed);
+        f.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        f.SetFrequency(frequency);
+        return f;
+    }
+
+    /** Places the vegetation of the chunk holding {@code origin}. */
+    public static boolean placeChunk(WorldGenLevel level, ChunkGenerator generator, BlockPos origin) {
+        if (!WorldFlora.enabled() || !SeaLevelShift.isOurs(generator)) return false;
+        LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+        if (provider == null) return false;
+        FloraCatalogue cat = FloraCatalogue.get();
+        if (cat.all.isEmpty()) return false;
+        int cx = origin.getX() & ~15, cz = origin.getZ() & ~15;
+        try {
+            long t0 = DBG ? System.nanoTime() : 0L;
+            FloraFields f = new FloraFields(provider, cx, cz);
+            if (!f.ok) return false;
+            if (DBG) PROF[0].addAndGet(System.nanoTime() - t0);
+            boolean r = new Run(level, generator, cat, f, cx, cz).run();
+            if (DBG && PROF_N.incrementAndGet() % 100 == 0) {
+                LOG.info("FLORAPROF n {} fields {} decide {} trees {} dead {} ground {} (ms/chunk)", PROF_N.get(),
+                        PROF[0].get() / 1e6 / PROF_N.get(), PROF[1].get() / 1e6 / PROF_N.get(), PROF[2].get() / 1e6 / PROF_N.get(),
+                        PROF[3].get() / 1e6 / PROF_N.get(), PROF[4].get() / 1e6 / PROF_N.get());
+                StringBuilder sb = new StringBuilder();
+                for (int i = 1; i <= 4; i++) sb.append(" L").append(i).append(' ').append(PL.get(i) / 1e6 / PROF_N.get()).append("ms/").append(PL.get(i + 4) / (double) PROF_N.get());
+                LOG.info("FLORAPROF2{} ok {}", sb, PL.get(9) / (double) PROF_N.get());
+                StringBuilder fb = new StringBuilder();
+                new java.util.TreeMap<>(FORMT).forEach((k, v) -> fb.append(String.format(java.util.Locale.ROOT, " %s=%.3fms/%.2f", k, v.get(0) / 1e6 / PROF_N.get(), v.get(1) / (double) PROF_N.get())));
+                LOG.info("FLORAFORMS{}", fb);
+                StringBuilder wb = new StringBuilder();
+                new java.util.TreeMap<>(WHY).forEach((k, v) -> wb.append(' ').append(k).append('=').append(v.get()));
+                LOG.info("FLORAWHY{}", wb);
+            }
+            return r;
+        } catch (RuntimeException e) {
+            LOG.error("Terrain Diffusion: plants by species failed in chunk {} {}", cx >> 4, cz >> 4, e);
+            return false;
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // what the forms and blocks of the catalogue resolve to, per registry
+
+    /** A tree, shrub or plant that can be placed: a placed feature (with its soil filter) or a configured one. */
+    private record Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured, boolean squareTrunk) {
+        Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured) {
+            this(placed, configured, squareTrunk(placed != null ? placed.feature().value() : configured));
+        }
+
+        /** Dark-oak-style 2x2 trunks only grow a layer where the corner block is air or leaves (vanilla rule). */
+        private static boolean squareTrunk(ConfiguredFeature<?, ?> cf) {
+            return cf != null && cf.config() instanceof TreeConfiguration tc && tc.trunkPlacer instanceof DarkOakTrunkPlacer;
+        }
+
+        boolean place(WorldGenLevel level, ChunkGenerator gen, RandomSource r, BlockPos p) {
+            return placed != null ? placed.place(level, gen, r, p) : configured.place(level, gen, r, p);
+        }
+    }
+
+    private record Resolved(Registry<PlacedFeature> registry, Map<Form, Placer> forms, Map<String, Placer> configured) {
+    }
+
+    private static volatile Resolved resolved;
+    private static final Map<String, BlockState> BLOCKS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final BlockState NONE = Blocks.AIR.defaultBlockState();
+
+    /**
+     * Loads the species table and resolves its features when a world with plants by species starts, so the first
+     * chunks do not pay for it.
+     */
+    public static void prepare(net.minecraft.core.RegistryAccess access) {
+        try {
+            FloraCatalogue cat = FloraCatalogue.get();
+            if (!cat.all.isEmpty()) resolve(access, cat);
+            FloraGate.prepare(access);
+        } catch (RuntimeException e) {
+            LOG.warn("Terrain Diffusion: plants by species: could not prepare the species table", e);
+        }
+    }
+
+    private static Resolved resolve(WorldGenLevel level, FloraCatalogue cat) {
+        return resolve(level.registryAccess(), cat);
+    }
+
+    private static Resolved resolve(net.minecraft.core.RegistryAccess access, FloraCatalogue cat) {
+        Registry<PlacedFeature> reg = access.lookupOrThrow(Registries.PLACED_FEATURE);
+        Resolved r = resolved;
+        if (r != null && r.registry == reg) return r;
+        synchronized (FloraFeature.class) {
+            r = resolved;
+            if (r != null && r.registry == reg) return r;
+            Registry<ConfiguredFeature<?, ?>> cfs = access.lookupOrThrow(Registries.CONFIGURED_FEATURE);
+            Map<Form, Placer> forms = new IdentityHashMap<>();
+            Map<String, Placer> conf = new java.util.HashMap<>();
+            List<String> missing = new ArrayList<>();
+            for (Species s : cat.all) {
+                for (Form[] fs : new Form[][]{s.cold, s.small, s.mature, s.old}) {
+                    for (Form fm : fs) {
+                        if (forms.containsKey(fm)) continue;
+                        Placer p = placer(fm.id(), reg, cfs);
+                        if (p == null) missing.add(fm.id());
+                        else forms.put(fm, p);
+                    }
+                }
+                for (FloraCatalogue.Block b : s.blocks) {
+                    if (b.id().startsWith("cf:") && !conf.containsKey(b.id())) {
+                        Placer p = placer(b.id(), reg, cfs);
+                        if (p == null) missing.add(b.id());
+                        else conf.put(b.id(), p);
+                    }
+                }
+            }
+            for (String extra : new String[]{"snag", "snag_charred", "cf:minecraft:fallen_oak_tree", "cf:minecraft:fallen_spruce_tree",
+                    "cf:minecraft:fallen_birch_tree", "cf:minecraft:fallen_jungle_tree"}) {
+                Placer p = placer(extra, reg, cfs);
+                if (p == null) missing.add(extra);
+                else conf.put(extra, p);
+            }
+            if (!missing.isEmpty()) LOG.warn("Terrain Diffusion: plants by species: unknown features {}", missing);
+            r = new Resolved(reg, forms, conf);
+            resolved = r;
+            return r;
+        }
+    }
+
+    private static Placer placer(String id, Registry<PlacedFeature> reg, Registry<ConfiguredFeature<?, ?>> cfs) {
+        if (id.startsWith("cf:")) {
+            String n = id.substring(3);
+            Identifier key = n.contains(":") ? Identifier.parse(n) : Identifier.fromNamespaceAndPath(NS, n);
+            ConfiguredFeature<?, ?> cf = cfs.getValue(key);
+            return cf == null ? null : new Placer(null, cf);
+        }
+        Identifier key = id.contains(":") ? Identifier.parse(id) : Identifier.fromNamespaceAndPath(NS, "tree/" + id);
+        PlacedFeature pf = reg.getValue(key);
+        return pf == null ? null : new Placer(pf, null);
+    }
+
+    private static BlockState block(String id) {
+        return BLOCKS.computeIfAbsent(id, k -> {
+            Identifier key = Identifier.withDefaultNamespace(k);
+            if (!BuiltInRegistries.BLOCK.containsKey(key)) {
+                LOG.warn("Terrain Diffusion: plants by species: unknown block {}", k);
+                return NONE;
+            }
+            return BuiltInRegistries.BLOCK.getValue(key).defaultBlockState();
+        });
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // hashing
+
+    private static long mix(long z) {
+        z = (z ^ (z >>> 30)) * 0xBF58476D1CE4E5B9L;
+        z = (z ^ (z >>> 27)) * 0x94D049BB133111EBL;
+        return z ^ (z >>> 31);
+    }
+
+    static long hash(long seed, int x, int z, int salt) {
+        return mix(seed ^ mix(x * 0x9E3779B97F4A7C15L + z * 0xC2B2AE3D27D4EB4FL + salt * 0x165667B19E3779F9L));
+    }
+
+    /** Uniform in [0, 1). */
+    static float u(long seed, int x, int z, int salt) {
+        return (hash(seed, x, z, salt) >>> 40) / (float) (1L << 24);
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // envelopes
+
+    static float trap(float[] t, float v) {
+        if (t == null) return 1f;
+        float a = t[0], b = t[1], c = t[2], d = t[3];
+        if (!Float.isNaN(b) && v < b) {
+            if (Float.isNaN(a)) return 1f;
+            if (v <= a) return 0f;
+            return (v - a) / (b - a);
+        }
+        if (!Float.isNaN(c) && v > c) {
+            if (Float.isNaN(d)) return 1f;
+            if (v >= d) return 0f;
+            return (d - v) / (d - c);
+        }
+        return 1f;
+    }
+
+    private static boolean overlaps(float[] t, float lo, float hi) {
+        if (t == null) return true;
+        float a = Float.isNaN(t[0]) ? (Float.isNaN(t[1]) ? Float.NEGATIVE_INFINITY : t[1]) : t[0];
+        float d = Float.isNaN(t[3]) ? (Float.isNaN(t[2]) ? Float.POSITIVE_INFINITY : t[2]) : t[3];
+        return !(hi <= a || lo >= d);
+    }
+
+    /** sf^2 or sf^2.5 with exact operations only (identical on every machine). */
+    private static double pow(float sf, float exp) {
+        double v = (double) sf * sf;
+        return exp > 2.25f ? v * Math.sqrt(sf) : v;
+    }
+
+    private static float smooth(float a, float b, float x) {
+        return FloraFields.smooth(a, b, x);
+    }
+
+    private static float clamp(float v, float lo, float hi) {
+        return FloraFields.clamp(v, lo, hi);
+    }
+
+    /** Cover a site multiplier allows, per layer (canopy, shrubs, field), for the biomes that encode structure. */
+    private static float siteC(TDBiome b) {
+        if (b == null) return 1f;
+        return switch (b) {
+            case AVALANCHE_TRACK, TIDAL_MUDFLATS, SALT_MARSH, SALT_FLATS, TAKYR_CLAY_PAN, ROCK_GLACIER, POLYGON_GROUND,
+                 ALPINE_GLACIER, DEBRIS_COVERED_GLACIER, ICE_SHEET -> 0f;
+            case SUBALPINE_MEADOW, PRAIRIE_POTHOLES, WET_MEADOW, GYPSUM_DUNES, COASTAL_DUNE_FIELD -> 0.05f;
+            case HEATHLAND, FLOODED_GRASSLAND, FLOODED_SAVANNA, ALPINE_SCREE, SLICKROCK_DOMES, LIMESTONE_PAVEMENT,
+                 KARST_STONE_FOREST, HAMADA, TRAVERTINE_TERRACES, GEOTHERMAL_FIELDS, PALSA_MIRE -> 0.1f;
+            case OPEN_SAVANNA, MOSSY_LAVA_FIELD, BASALT_PLAINS, BASALT_SCABLAND, LAVA_TUBES -> 0.15f;
+            case DEHESA -> 0.3f;
+            case BURNED_TAIGA -> 0.3f;
+            case OAK_BARRENS -> 0.35f;
+            case KIPUKA_FOREST -> 1.2f;
+            default -> 1f;
+        };
+    }
+
+    private static float siteS(TDBiome b) {
+        if (b == null) return 1f;
+        return switch (b) {
+            case ROCK_GLACIER, ALPINE_GLACIER, DEBRIS_COVERED_GLACIER, ICE_SHEET, TIDAL_MUDFLATS -> 0f;
+            case SALT_FLATS, TAKYR_CLAY_PAN -> 0.05f;
+            case PRAIRIE_POTHOLES, WET_MEADOW, GYPSUM_DUNES, COASTAL_DUNE_FIELD, SALT_MARSH, ALPINE_SCREE, POLYGON_GROUND,
+                 TRAVERTINE_TERRACES, GEOTHERMAL_FIELDS -> 0.3f;
+            case MOSSY_LAVA_FIELD, BASALT_PLAINS, BASALT_SCABLAND, LAVA_TUBES, SLICKROCK_DOMES, LIMESTONE_PAVEMENT,
+                 KARST_STONE_FOREST, HAMADA, SUBALPINE_MEADOW, FLOODED_GRASSLAND, FLOODED_SAVANNA -> 0.45f;
+            case AVALANCHE_TRACK, PALSA_MIRE -> 0.6f;
+            case HEATHLAND, BURNED_TAIGA -> 1.25f;
+            default -> 1f;
+        };
+    }
+
+    private static float siteF(TDBiome b) {
+        if (b == null) return 1f;
+        return switch (b) {
+            case ALPINE_GLACIER, DEBRIS_COVERED_GLACIER, ICE_SHEET -> 0f;
+            case SALT_FLATS, TAKYR_CLAY_PAN -> 0.05f;
+            case ROCK_GLACIER -> 0.1f;
+            case TIDAL_MUDFLATS -> 0.2f;
+            case TRAVERTINE_TERRACES, GEOTHERMAL_FIELDS, SLICKROCK_DOMES, LIMESTONE_PAVEMENT, KARST_STONE_FOREST, HAMADA -> 0.4f;
+            case GYPSUM_DUNES, COASTAL_DUNE_FIELD, ALPINE_SCREE -> 0.5f;
+            case MOSSY_LAVA_FIELD, BASALT_PLAINS, BASALT_SCABLAND, LAVA_TUBES, POLYGON_GROUND -> 0.6f;
+            case SUBALPINE_MEADOW, BURNED_TAIGA -> 1.2f;
+            default -> 1f;
+        };
+    }
+
+    // ---------------------------------------------------------------------------------------------
+
+    /** One woody plant decided for a grid cell. */
+    private record Tree(int x, int z, Species sp, Form form, int layer, float radius, float opacity, boolean snag,
+                        boolean charred) {
+    }
+
+    /** One chunk's work. */
+    private static final class Run {
+        final WorldGenLevel level;
+        final ChunkGenerator gen;
+        final FloraCatalogue cat;
+        final FloraFields f;
+        final int cx, cz;
+        final long seed;
+        final Resolved res;
+        final float noiseOx, noiseOz;
+        /** Species that can grow somewhere in the window, per layer. */
+        final List<Species> spE = new ArrayList<>(), spC = new ArrayList<>(), spUS = new ArrayList<>(),
+                spF = new ArrayList<>(), spG = new ArrayList<>();
+        /** Cover potential of the canopy and emergent layers per window column; NaN until asked for. */
+        final float[] cC, cE;
+        final List<Tree> trees = new ArrayList<>();
+        final float[] light = new float[256];
+        final BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
+
+        Run(WorldGenLevel level, ChunkGenerator gen, FloraCatalogue cat, FloraFields f, int cx, int cz) {
+            this.level = level;
+            this.gen = gen;
+            this.cat = cat;
+            this.f = f;
+            this.cx = cx;
+            this.cz = cz;
+            this.seed = level.getSeed();
+            this.res = resolve(level, cat);
+            long m = mix(seed);
+            this.noiseOx = (float) ((m & 0xFFFF) * 3.7);
+            this.noiseOz = (float) (((m >>> 16) & 0xFFFF) * 3.7);
+            int n = FloraFields.N * FloraFields.N;
+            cC = new float[n];
+            cE = new float[n];
+            java.util.Arrays.fill(cC, Float.NaN);
+            java.util.Arrays.fill(cE, Float.NaN);
+            prefilter();
+        }
+
+        float nz(FastNoiseLite n, int x, int z, float shift) {
+            return n.GetNoise(x + noiseOx + shift, z + noiseOz - shift);
+        }
+
+        /** Drops the species whose envelope misses the whole window (exact: they would score zero everywhere). */
+        private void prefilter() {
+            int n = FloraFields.N * FloraFields.N;
+            float[] lo = new float[Axis.values().length], hi = new float[Axis.values().length];
+            java.util.Arrays.fill(lo, Float.POSITIVE_INFINITY);
+            java.util.Arrays.fill(hi, Float.NEGATIVE_INFINITY);
+            for (Axis a : Axis.values()) {
+                float[] arr = array(a);
+                float l = Float.POSITIVE_INFINITY, h = Float.NEGATIVE_INFINITY;
+                if (a == Axis.DRY) {
+                    float[] w = f.w;
+                    for (int k = 0; k < n; k++) {
+                        float v = arr[k];
+                        l = Math.min(l, v);
+                        h = Math.max(h, v + 1.5f * w[k]);
+                    }
+                } else {
+                    for (int k = 0; k < n; k++) {
+                        float v = arr[k];
+                        l = Math.min(l, v);
+                        h = Math.max(h, v);
+                    }
+                }
+                lo[a.ordinal()] = l;
+                hi[a.ordinal()] = h;
+            }
+            for (Species s : cat.all) {
+                boolean ok = true;
+                for (Axis a : Axis.values()) {
+                    if (!overlaps(s.env(a), lo[a.ordinal()], hi[a.ordinal()])) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (!ok) continue;
+                switch (s.layer) {
+                    case E -> spE.add(s);
+                    case C -> spC.add(s);
+                    case U, S -> spUS.add(s);
+                    case F -> spF.add(s);
+                    case G -> spG.add(s);
+                }
+            }
+        }
+
+        float[] array(Axis a) {
+            return switch (a) {
+                case DRY -> f.dry;
+                case TMAX -> f.tMax;
+                case TMIN -> f.tMin;
+                case W -> f.w;
+                case SAL -> f.sal;
+                case SLOPE -> f.slope;
+                case T -> f.t;
+                case P -> f.p;
+                case PCV -> f.pCv;
+                case TSTD -> f.tStd;
+                case ELEV -> f.elev;
+                case COAST -> f.coast;
+            };
+        }
+
+        /** Suitability on the axes that limit stand density. */
+        float sCover(Species s, int k) {
+            float v = trap(s.env(Axis.DRY), f.dry[k] + 1.5f * s.phi * f.w[k]);
+            if (v <= 0f) return 0f;
+            if (s.riparian) {
+                // riparian species: on wet ground (banks, flood plains, seeps) anywhere; on dry upland only where
+                // the climate itself is well wetter than the species needs (figs in rainforest, not in savanna)
+                float[] e = s.env(Axis.DRY);
+                float b = e != null && !Float.isNaN(e[1]) ? e[1] : 1f;
+                v *= Math.max(smooth(0.3f, 0.65f, f.w[k]), smooth(b + 0.6f, b + 1.4f, f.dry[k]));
+                if (v <= 0f) return 0f;
+            }
+            v *= trap(s.env(Axis.TMAX), f.tMax[k]);
+            if (v <= 0f) return 0f;
+            v *= trap(s.env(Axis.TMIN), f.tMin[k]);
+            v *= trap(s.env(Axis.W), f.w[k]);
+            v *= trap(s.env(Axis.SAL), f.sal[k]);
+            v *= trap(s.env(Axis.SLOPE), f.slope[k]);
+            return v;
+        }
+
+        /** Suitability on every axis. */
+        float sFull(Species s, int k, float cover) {
+            if (cover <= 0f) return 0f;
+            float v = cover * trap(s.env(Axis.T), f.t[k]);
+            if (v <= 0f) return 0f;
+            v *= trap(s.env(Axis.P), f.p[k]);
+            v *= trap(s.env(Axis.PCV), f.pCv[k]);
+            v *= trap(s.env(Axis.TSTD), f.tStd[k]);
+            v *= trap(s.env(Axis.ELEV), f.elev[k]);
+            v *= trap(s.env(Axis.COAST), f.coast[k]);
+            return v;
+        }
+
+        /** Steep response of cover to suitability. */
+        static float gCover(float s) {
+            return smooth(0.08f, 0.45f, s);
+        }
+
+
+        float coverC(int k) {
+            float v = cC[k];
+            if (Float.isNaN(v)) {
+                v = 0f;
+                for (Species s : spC) v = Math.max(v, s.cover * gCover(sFull(s, k, sCover(s, k))));
+                v *= siteC(f.biome[k]);
+                cC[k] = v;
+            }
+            return v;
+        }
+
+        float coverE(int k) {
+            float v = cE[k];
+            if (Float.isNaN(v)) {
+                v = 0f;
+                for (Species s : spE) v = Math.max(v, s.cover * gCover(sFull(s, k, sCover(s, k))));
+                v *= siteC(f.biome[k]);
+                cE[k] = v;
+            }
+            return v;
+        }
+
+        /** Canopy cover at a column, averaged with its neighbours three blocks away (edges thin out). */
+        float coverCEff(int x, int z) {
+            float c = coverC(f.k(x, z));
+            float n = 0f;
+            int m = 0;
+            int[][] d = {{3, 0}, {-3, 0}, {0, 3}, {0, -3}};
+            for (int[] o : d) {
+                if (f.inside(x + o[0], z + o[1])) {
+                    n += coverC(f.k(x + o[0], z + o[1]));
+                    m++;
+                }
+            }
+            return m == 0 ? c : Math.min(c, 0.5f * c + 0.5f * n / m);
+        }
+
+        /** Fire disturbance 0..1: patches of burns where the climate has a fire season. */
+        float disturbance(int x, int z, int k) {
+            float season = smooth(35f, 65f, f.pCv[k]) * (1f - smooth(1.6f, 2.6f, f.dry[k])) * smooth(0.15f, 0.4f, f.dry[k]);
+            float d = smooth(0.45f, 0.8f, nz(FIRE, x, z, 0f)) * season;
+            if (f.biome[k] == TDBiome.BURNED_TAIGA) d = Math.max(d, 0.7f);
+            return d;
+        }
+
+        float gapFactor(int x, int z) {
+            return 0.12f + 0.88f * smooth(-0.8f, -0.42f, nz(GAP, x, z, 0f));
+        }
+
+        float stand(Species s, int x, int z) {
+            return 0.35f + 0.65f * (1f + nz(STAND, x, z, 101.3f * (s.index + 1))) ;
+        }
+
+        private int rpX = Integer.MIN_VALUE, rpZ;
+        private BiomeClassifier.Realm rpRealm;
+        private BiomeClassifier.Province rpProv;
+
+        /**
+         * Regional weighting: floristic realm and geological province, read once per 64-block cell (both change
+         * over hundreds of kilometres), so every window sees the same value for a cell.
+         */
+        double realmProv(Species s, int x, int z) {
+            if (s.realm.isEmpty() && s.province.isEmpty()) return 1.0;
+            int qx = x >> 6, qz = z >> 6;
+            if (rpX != qx || rpZ != qz) {
+                rpX = qx;
+                rpZ = qz;
+                rpRealm = null;
+                rpProv = null;
+            }
+            double mx = ((qx << 6) + 32) * (double) f.mpb, mz = ((qz << 6) + 32) * (double) f.mpb;
+            double v = 1.0;
+            if (!s.realm.isEmpty()) {
+                if (rpRealm == null) rpRealm = BiomeClassifier.realm(mx, mz);
+                v *= s.realmFactor(rpRealm);
+            }
+            if (!s.province.isEmpty()) {
+                if (rpProv == null) rpProv = BiomeClassifier.province(mx, mz);
+                v *= s.provinceFactor(rpProv);
+            }
+            return v;
+        }
+
+        /** How close a species is to its cold limit: 0 at the limit, 1 well inside. */
+        float coldVigour(Species s, int k) {
+            float v = 1f;
+            float[] tm = s.env(Axis.TMAX);
+            if (tm != null && !Float.isNaN(tm[0]) && !Float.isNaN(tm[1]) && tm[1] > tm[0]) {
+                v = Math.min(v, clamp((f.tMax[k] - tm[0]) / (tm[1] - tm[0]), 0f, 1f));
+            }
+            float[] t = s.env(Axis.T);
+            if (t != null && !Float.isNaN(t[0]) && !Float.isNaN(t[1]) && t[1] > t[0]) {
+                v = Math.min(v, clamp((f.t[k] - t[0]) / (t[1] - t[0]), 0f, 1f));
+            }
+            // exposure (ridges near the sea or high up) stunts trees too
+            return v * (1f - 0.5f * f.expo[k]);
+        }
+
+        /** Lottery among {@code list}: weight = w * realm * stand * suitability^k. */
+        private double[] pickW = new double[16];
+
+        Species pick(List<Species> list, int x, int z, int k, float u, float exp) {
+            double total = 0;
+            if (pickW.length < list.size()) pickW = new double[list.size()];
+            double[] w = pickW;
+            java.util.Arrays.fill(w, 0, list.size(), 0.0);
+            for (int i = 0; i < list.size(); i++) {
+                Species s = list.get(i);
+                float sc = sCover(s, k);
+                float sf = sFull(s, k, sc);
+                if (sf <= 0f) continue;
+                double wi = s.weight * realmProv(s, x, z) * stand(s, x, z) * pow(sf, exp);
+                if (s.oldOnly) wi *= 0.35;
+                w[i] = wi;
+                total += wi;
+            }
+            if (total <= 0) return null;
+            double t = u * total;
+            int n = list.size();
+            for (int i = 0; i < n; i++) {
+                t -= w[i];
+                if (t < 0 && w[i] > 0) return list.get(i);
+            }
+            for (int i = n - 1; i >= 0; i--) if (w[i] > 0) return list.get(i);
+            return null;
+        }
+
+        boolean run() {
+            long t0 = DBG ? System.nanoTime() : 0L;
+            decideWoody();
+            lightMap();
+            long t1 = DBG ? System.nanoTime() : 0L;
+            boolean any = false;
+            int dbgIn = 0, dbgOk = 0;
+            for (Tree t : trees) {
+                if (t.x >= cx && t.x < cx + 16 && t.z >= cz && t.z < cz + 16) {
+                    if (thinned(t)) continue;
+                    dbgIn++;
+                    long tp = DBG ? System.nanoTime() : 0L;
+                    boolean ok = placeWoody(t);
+                    if (DBG) {
+                        long dt = System.nanoTime() - tp;
+                        FORMT.computeIfAbsent((t.snag ? "snag" : t.form.id()) + (ok ? "" : "!"), q -> new java.util.concurrent.atomic.AtomicLongArray(2)).addAndGet(0, dt);
+                        FORMT.get((t.snag ? "snag" : t.form.id()) + (ok ? "" : "!")).incrementAndGet(1);
+                        PL.addAndGet(t.layer, System.nanoTime() - tp);
+                        PL.incrementAndGet(t.layer + 4);
+                        if (ok) PL.incrementAndGet(9);
+                    }
+                    if (ok) dbgOk++;
+                    any |= ok;
+                }
+            }
+            long t2 = DBG ? System.nanoTime() : 0L;
+            any |= deadwood();
+            long t3 = DBG ? System.nanoTime() : 0L;
+            boolean g = ground();
+            any |= g;
+            if (DBG) {
+                long t4 = System.nanoTime();
+                PROF[1].addAndGet(t1 - t0);
+                PROF[2].addAndGet(t2 - t1);
+                PROF[3].addAndGet(t3 - t2);
+                PROF[4].addAndGet(t4 - t3);
+            }
+            if (DBG) why.forEach((k, v) -> WHY.computeIfAbsent(k, q -> new java.util.concurrent.atomic.AtomicLong()).addAndGet(v));
+            if (DBG && Boolean.getBoolean("td.flora.debug.chunks")) LOG.info("FLORADBG chunk {} {} sp E{} C{} US{} F{} G{} trees {} in {} placed {} ground {} why {} forms {} conf {}",
+                    cx, cz, spE.size(), spC.size(), spUS.size(), spF.size(), spG.size(), trees.size(), dbgIn, dbgOk, g, why, res.forms.size(), res.configured.size());
+            return any;
+        }
+
+        // ------------------------------------------------------------------ woody layers
+
+        private void decideWoody() {
+            int x0 = cx - DM, z0 = cz - DM, x1 = cx + 15 + DM, z1 = cz + 15 + DM;
+            // emergent, canopy, understory and shrubs: one candidate per cell
+            grid(GE, JE, L_E, x0, z0, x1, z1);
+            grid(GC, JC, L_C, x0, z0, x1, z1);
+            grid(GU, JU, L_U, x0, z0, x1, z1);
+        }
+
+        private void grid(int g, int j, int layer, int x0, int z0, int x1, int z1) {
+            int i0, i1, k0, k1;
+            if (j < 0) {
+                i0 = Math.floorDiv(x0, g);
+                i1 = Math.floorDiv(x1, g);
+                k0 = Math.floorDiv(z0, g);
+                k1 = Math.floorDiv(z1, g);
+            } else {
+                i0 = Math.floorDiv(x0 - j - g / 2, g);
+                i1 = Math.floorDiv(x1 + j, g);
+                k0 = Math.floorDiv(z0 - j - g / 2, g);
+                k1 = Math.floorDiv(z1 + j, g);
+            }
+            for (int cj = k0; cj <= k1; cj++) {
+                for (int ci = i0; ci <= i1; ci++) {
+                    int x, z;
+                    if (j < 0) {
+                        x = ci * g + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 1), (long) g);
+                        z = cj * g + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 2), (long) g);
+                    } else {
+                        x = ci * g + g / 2 + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 1), 2L * j + 1) - j;
+                        z = cj * g + g / 2 + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 2), 2L * j + 1) - j;
+                    }
+                    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+                    Tree t = switch (layer) {
+                        case L_E -> decideE(x, z);
+                        case L_C -> decideC(x, z);
+                        default -> decideUS(x, z);
+                    };
+                    if (t != null) trees.add(t);
+                }
+            }
+        }
+
+        private Tree decideE(int x, int z) {
+            if (spE.isEmpty()) return null;
+            int k = f.k(x, z);
+            float p = 0.75f * coverE(k) * gapFactor(x, z);
+            if (u(seed, x, z, L_E * 16 + 3) >= p) return null;
+            Species s = pick(spE, x, z, k, u(seed, x, z, L_E * 16 + 4), 2.5f);
+            if (s == null) return null;
+            return finish(s, x, z, k, L_E, 1f);
+        }
+
+        private Tree decideC(int x, int z) {
+            if (spC.isEmpty()) return null;
+            int k = f.k(x, z);
+            float c = coverCEff(x, z);
+            if (c <= 0.005f) return null;
+            float gap = gapFactor(x, z);
+            float amp = 0.25f + 0.75f * (1f - c);
+            float p = clamp(c * gap * (1f + amp * nz(CLUMP, x, z, 0f)), 0f, 0.97f);
+            if (u(seed, x, z, L_C * 16 + 3) >= p) return null;
+            Species s = pick(spC, x, z, k, u(seed, x, z, L_C * 16 + 4), 2.5f);
+            if (s == null) return null;
+            return finish(s, x, z, k, L_C, gap);
+        }
+
+        private Tree decideUS(int x, int z) {
+            if (spUS.isEmpty()) return null;
+            int k = f.k(x, z);
+            float canopy = coverCEff(x, z);
+            float lbar = 1f - 0.85f * canopy;
+            float edge = 4f * canopy * (1f - canopy);
+            float site = siteS(f.biome[k]);
+            if (site <= 0f) return null;
+            float best = 0f;
+            for (Species s : spUS) {
+                float sc = sCover(s, k);
+                if (sc <= 0f) continue;
+                float v = s.cover * gCover(sFull(s, k, sc)) * s.light(lbar);
+                if (s.shrubEdge) v *= 1f + 1.5f * edge;
+                if (s.layer == Layer.U) v *= 0.6f;
+                best = Math.max(best, v);
+            }
+            // under a closed canopy shrubs stay scattered (light-limited, browsed): the forest floor stays walkable
+            float p = clamp(best * site * (1f - 0.75f * canopy) * (0.85f + 0.3f * nz(CLUMP, x, z, 57f)), 0f, 0.6f);
+            if (u(seed, x, z, L_U * 16 + 3) >= p) return null;
+            Species s = pick(spUS, x, z, k, u(seed, x, z, L_U * 16 + 4), 2f);
+            if (s == null) return null;
+            return finish(s, x, z, k, s.layer == Layer.U ? L_U : L_S, 1f);
+        }
+
+        /** Age, form, crown and death of a tree whose species is decided. */
+        private Tree finish(Species s, int x, int z, int k, int layer, float gap) {
+            float sc = sCover(s, k);
+            float vCold = coldVigour(s, k);
+            float d = disturbance(x, z, k);
+            int salt = layer * 16;
+            Form[] forms;
+            float radius = s.crown;
+            if (vCold < 0.5f && s.cold.length > 0) {
+                forms = s.cold;
+                radius = Math.max(1f, radius - 1f);
+            } else {
+                float a = u(seed, x, z, salt + 5);
+                float pOld = gap > 0.6f ? 0.03f + 0.07f * sc : 0f;
+                float pYoung = 0.15f + 0.35f * (1f - sc) + 0.45f * (1f - gap) + 0.3f * d;
+                if (s.oldOnly || a < pOld) {
+                    forms = s.old;
+                    radius += 1f;
+                } else if (a > 1f - pYoung) {
+                    forms = s.small;
+                    radius = Math.max(1f, radius - 1f);
+                } else {
+                    forms = s.mature;
+                }
+            }
+            if (forms.length == 0) return null;
+            Form form = forms[(int) Math.floorMod(hash(seed, x, z, salt + 6), (long) forms.length)];
+            boolean snag = false, charred = false;
+            if (layer == L_C || layer == L_E) {
+                float pSnag = 0.025f + 0.1f * (1f - Math.min(vCold, sc)) + 0.4f * d;
+                if (u(seed, x, z, salt + 7) < pSnag) {
+                    snag = true;
+                    charred = d > 0.3f;
+                }
+            }
+            return new Tree(x, z, s, form, layer, radius, snag ? 0.1f : s.opacity, snag, charred);
+        }
+
+        /**
+         * Self-thinning: a canopy or emergent tree whose trunk stands well inside the crown of a bigger (or, at equal
+         * size, older-ranked) neighbour is not grown. Decided against the candidates only (Matern type II), so the
+         * answer does not depend on the chunk: every candidate within reach (at most {@link #DM}) is in the window.
+         * The thinned trees still count in the light map; their shade lies mostly under the crown that won.
+         */
+        private boolean thinned(Tree t) {
+            if (t.snag || (t.layer != L_C && t.layer != L_E)) return false;
+            float rankT = rank(t);
+            for (Tree o : trees) {
+                if (o == t || o.snag || (o.layer != L_C && o.layer != L_E)) continue;
+                int dx = o.x - t.x, dz = o.z - t.z;
+                float reach = Math.min(DM, THIN * (o.radius + t.radius));
+                if (dx * dx + dz * dz >= reach * reach) continue;
+                if (rank(o) > rankT) return true;
+            }
+            return false;
+        }
+
+        private float rank(Tree t) {
+            return (t.layer == L_E ? 100f : 0f) + t.radius + 0.5f * u(seed, t.x, t.z, t.layer * 16 + 10);
+        }
+
+        /** Light reaching the ground of each column of the chunk under the decided crowns. */
+        private void lightMap() {
+            java.util.Arrays.fill(light, 1f);
+            for (Tree t : trees) {
+                if (t.layer == L_S || t.opacity <= 0f) continue;
+                int r = (int) Math.ceil(t.radius);
+                float r2 = (t.radius + 0.5f) * (t.radius + 0.5f);
+                float keep = 1f - 0.85f * t.opacity;
+                for (int dz = -r; dz <= r; dz++) {
+                    int z = t.z + dz;
+                    if (z < cz || z >= cz + 16) continue;
+                    for (int dx = -r; dx <= r; dx++) {
+                        int x = t.x + dx;
+                        if (x < cx || x >= cx + 16 || dx * dx + dz * dz > r2) continue;
+                        light[((z - cz) << 4) | (x - cx)] *= keep;
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------ placing
+
+        /**
+         * The block above the ground of a column, found down from the live ocean-floor heightmap past leaves,
+         * plants and snow (so plants land on dunes and boulders placed earlier); {@link #NO_GROUND} under a trunk
+         * (worlds reach far below y 0 at large scales, so no negative sentinel).
+         */
+        private int groundY(int x, int z) {
+            int y = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z) - 1;
+            // start below tall crowns: the ground lies near the tile's ground (boulders, dunes and the relief raise
+            // it a few blocks at most); a column whose ground stands higher is found inside solid and skipped
+            if (f.inside(x, z)) y = Math.min(y, f.ground[f.k(x, z)] + 12);
+            int min = level.getMinY();
+            for (; y > min; y--) {
+                BlockState s = level.getBlockState(mp.set(x, y, z));
+                if (s.isAir()) continue;
+                if (s.is(BlockTags.LOGS)) return NO_GROUND;
+                if (s.is(BlockTags.LEAVES)) continue;
+                if (!s.isSolid()) {
+                    if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
+                    continue;
+                }
+                return y + 1;
+            }
+            return NO_GROUND;
+        }
+
+        /**
+         * A tall plant cut in half by a crown, or a vine whose support a crown replaced, is taken away (flora
+         * trees skip vanilla's shape update round the tree: {@link #GROWING}).
+         */
+        private void tidy(BlockState s, int x, int y, int z) {
+            BlockPos pos = new BlockPos(x, y, z);
+            BlockState t = Block.updateFromNeighbourShapes(s, level, pos);
+            if (t != s) level.setBlock(pos, t, Block.UPDATE_CLIENTS);
+        }
+
+        /** Water standing on the ground at y (blocks). */
+        private int waterDepth(int x, int y, int z) {
+            int d = 0;
+            while (d < 8 && !level.getBlockState(mp.set(x, y + d, z)).getFluidState().isEmpty()) d++;
+            return d;
+        }
+
+        private static String groundClass(BlockState s) {
+            if (s.is(BlockTags.SAND)) return "sand";
+            if (s.is(Blocks.GRAVEL) || s.is(Blocks.SUSPICIOUS_GRAVEL)) return "gravel";
+            if (s.is(Blocks.SNOW_BLOCK) || s.is(Blocks.POWDER_SNOW) || s.is(BlockTags.ICE)) return "snow";
+            if (s.is(Blocks.MUD) || s.is(Blocks.MUDDY_MANGROVE_ROOTS) || s.is(Blocks.CLAY)) return "mud";
+            if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.TERRACOTTA) || s.is(Blocks.SANDSTONE)
+                    || s.is(Blocks.RED_SANDSTONE) || s.is(Blocks.COBBLESTONE) || s.is(Blocks.CALCITE)
+                    || s.is(Blocks.BASALT) || s.is(Blocks.SMOOTH_BASALT)) return "rock";
+            return "soil";
+        }
+
+        final java.util.Map<String, Integer> why = new java.util.TreeMap<>();
+
+        private boolean placeWoody(Tree t) {
+            int x = t.x, z = t.z;
+            int y = groundY(x, z);
+            if (y == NO_GROUND) { if (DBG) { int hh = level.getHeight(Heightmap.Types.OCEAN_FLOOR, x, z); BlockState bs = level.getBlockState(new BlockPos(x, hh - 1, z)); why.merge("noground-" + bs.getBlock(), 1, Integer::sum); } return false; }
+            int depth = waterDepth(x, y, z);
+            if (depth > t.sp.maxWater) { if (DBG) why.merge("water", 1, Integer::sum); return false; }
+            if (RiverWater.inChannel(x, z) && t.sp.maxWater == 0) { if (DBG) why.merge("river", 1, Integer::sum); return false; }
+            BlockState below = level.getBlockState(mp.set(x, y - 1, z));
+            float keep = t.sp.keep(groundClass(below));
+            if (keep < 1f && u(seed, x, z, t.layer * 16 + 8) >= keep) { if (DBG) why.merge("keep-" + groundClass(below), 1, Integer::sum); return false; }
+            Placer p;
+            if (t.snag) p = res.configured.get(t.charred ? "snag_charred" : "snag");
+            else p = res.forms.get(t.form);
+            if (p == null) { if (DBG) why.merge("noplacer-" + t.form.id(), 1, Integer::sum); return false; }
+            RandomSource r = new XoroshiroRandomSource(hash(seed, x, z, t.layer * 16 + 9));
+            BlockPos pos = new BlockPos(x, y, z);
+            if (p.squareTrunk() && !t.snag) clearTrunkPath(x, y, z);
+            boolean[] growing = GROWING.get();
+            growing[0] = true;
+            boolean ok;
+            try {
+                ok = grow(t, p, r, pos, x, y, z);
+            } finally {
+                growing[0] = false;
+            }
+            if (ok) tidyUnder(t);
+            return ok;
+        }
+
+        /**
+         * Low branches of the new crown may have cut tall plants in half or taken a vine's support in a
+         * neighbouring chunk already planted: the plants near the ground there are tidied (this chunk's own columns
+         * are tidied by the ground scan, which runs after the trees).
+         */
+        private void tidyUnder(Tree t) {
+            int r = (int) Math.ceil(t.radius) + 2;
+            if (t.x - r >= cx && t.x + r < cx + 16 && t.z - r >= cz && t.z + r < cz + 16) return;
+            for (int z = t.z - r; z <= t.z + r; z++) {
+                boolean rowIn = z >= cz && z < cz + 16;
+                for (int x = t.x - r; x <= t.x + r; x++) {
+                    if ((rowIn && x >= cx && x < cx + 16) || !f.inside(x, z)) continue;
+                    int g = f.ground[f.k(x, z)];
+                    for (int y = g - 1; y <= g + 5; y++) {
+                        BlockState s = level.getBlockState(mp.set(x, y, z));
+                        if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
+                    }
+                }
+            }
+        }
+
+        /**
+         * A 2x2 (dark oak style) trunk skips a whole layer where its corner holds anything but air or leaves, which
+         * left crowns standing on a two-block stub when a vine or tall plant (hanging from or planted under a
+         * neighbouring crown) was in the way. Soft plants on the corner column and on the columns the trunk may bend
+         * to (two blocks along each axis) are cleared first; the trunk itself replaces them anyway.
+         */
+        private void clearTrunkPath(int x, int y, int z) {
+            int[][] cols = {{0, 0}, {1, 0}, {2, 0}, {-1, 0}, {-2, 0}, {0, 1}, {0, 2}, {0, -1}, {0, -2}};
+            for (int[] c : cols) {
+                int px = x + c[0], pz = z + c[1];
+                int h = c[0] == 0 && c[1] == 0 ? 0 : 4;  // the trunk bends only in its upper part
+                for (int i = h; i < 16; i++) {
+                    BlockState s = level.getBlockState(mp.set(px, y + i, pz));
+                    if (s.isAir() || s.is(BlockTags.LEAVES) || s.is(BlockTags.LOGS) || !s.getFluidState().isEmpty() || !s.canBeReplaced()) continue;
+                    if (s.getBlock() instanceof DoublePlantBlock) {
+                        BlockPos o = s.getValue(DoublePlantBlock.HALF) == net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER
+                                ? mp.above() : mp.below();
+                        if (level.getBlockState(o).getBlock() == s.getBlock()) level.setBlock(o, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                    }
+                    level.setBlock(mp.set(px, y + i, pz), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+                }
+            }
+        }
+
+        private boolean grow(Tree t, Placer p, RandomSource r, BlockPos pos, int x, int y, int z) {
+            boolean ok = p.place(level, gen, r, pos);
+            if (DBG && !ok) why.merge("fail-" + t.form.id() + "@" + level.getBlockState(pos.below()).getBlock(), 1, Integer::sum);
+            if (t.form.cluster() && !t.snag) {
+                int n = 1 + r.nextInt(3);
+                for (int i = 0; i < n; i++) {
+                    int ox = x + r.nextInt(5) - 2, oz = z + r.nextInt(5) - 2;
+                    if (ox < cx || ox >= cx + 16 || oz < cz || oz >= cz + 16 || (ox == x && oz == z)) continue;
+                    int oy = groundY(ox, oz);
+                    if (oy == NO_GROUND || waterDepth(ox, oy, oz) > t.sp.maxWater) continue;
+                    ok |= p.place(level, gen, r, new BlockPos(ox, oy, oz));
+                }
+            }
+            return ok;
+        }
+
+        private boolean deadwood() {
+            int k = f.k(cx + 8, cz + 8);
+            float c = coverC(k);
+            if (c <= 0.05f) return false;
+            float d = disturbance(cx + 8, cz + 8, k);
+            float lambda = 0.45f * c * (1f + 2f * d);
+            boolean any = false;
+            for (int i = 0; i < 2; i++) {
+                if (u(seed, cx, cz, L_D * 16 + i) >= lambda / 2f) continue;
+                int x = cx + 3 + (int) Math.floorMod(hash(seed, cx, cz, L_D * 16 + 4 + i), 10L);
+                int z = cz + 3 + (int) Math.floorMod(hash(seed, cx, cz, L_D * 16 + 8 + i), 10L);
+                int kk = f.k(x, z);
+                Species s = pick(spC, x, z, kk, u(seed, x, z, L_D * 16 + 12), 2.5f);
+                if (s == null) continue;
+                int y = groundY(x, z);
+                if (y == NO_GROUND || waterDepth(x, y, z) > 0) continue;
+                BlockState below = level.getBlockState(mp.set(x, y - 1, z));
+                if (!below.is(BlockTags.DIRT) && !below.is(Blocks.MOSS_BLOCK)) continue;
+                String log = s.log == null ? "oak_log" : s.log;
+                String fallen = log.contains("spruce") || log.contains("mangrove") ? "cf:minecraft:fallen_spruce_tree"
+                        : log.contains("birch") ? "cf:minecraft:fallen_birch_tree"
+                        : log.contains("jungle") ? "cf:minecraft:fallen_jungle_tree" : "cf:minecraft:fallen_oak_tree";
+                Placer p = res.configured.get(fallen);
+                if (p == null) continue;
+                any |= p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_D * 16 + 13)), new BlockPos(x, y, z));
+            }
+            return any;
+        }
+
+        // ------------------------------------------------------------------ field and ground layers, water plants
+
+        // per-chunk state of the field and ground layers
+        private int nF, nG, seaLevel;
+        private float[] wF, wG, gF, gG;
+        private boolean[] cellDone;
+
+        private boolean ground() {
+            boolean any = false;
+            seaLevel = level.getSeaLevel();
+            nF = spF.size();
+            nG = spG.size();
+            wF = new float[nF];
+            wG = new float[nG];
+            // suitability response of the field and ground species on 2x2-column cells (the climate fields are
+            // smooth at that size), computed when a cell is first needed
+            gF = new float[64 * nF];
+            gG = new float[64 * nG];
+            cellDone = new boolean[64];
+            for (int lz = 0; lz < 16; lz++) {
+                for (int lx = 0; lx < 16; lx++) {
+                    any |= groundColumn(lx, lz);
+                }
+            }
+            return any;
+        }
+
+        private void cellSuitability(int cell, int lx, int lz) {
+            cellDone[cell] = true;
+            int kc = f.k(cx + (lx & ~1), cz + (lz & ~1));
+            for (int i = 0; i < nF; i++) {
+                Species s = spF.get(i);
+                float sf = sFull(s, kc, sCover(s, kc));
+                gF[cell * nF + i] = sf <= 0f ? 0f : smooth(0.03f, 0.4f, sf);
+            }
+            for (int i = 0; i < nG; i++) {
+                Species s = spG.get(i);
+                float sf = sFull(s, kc, sCover(s, kc));
+                gG[cell * nG + i] = sf <= 0f ? 0f : smooth(0.03f, 0.4f, sf);
+            }
+        }
+
+        private boolean groundColumn(int lx, int lz) {
+            int x = cx + lx, z = cz + lz, k = f.k(x, z);
+            int y = groundY(x, z);
+            if (y == NO_GROUND) return false;
+            BlockPos pos = new BlockPos(x, y, z);
+            BlockState at = level.getBlockState(pos);
+            if (!at.isAir()) {
+                return !at.getFluidState().isEmpty() && water(x, y, z, k);
+            }
+            float l = light[(lz << 4) | lx];
+            TDBiome b = f.biome[k];
+            float site = siteF(b) * (1f - 0.85f * f.rockP[k]);
+            if (site <= 0f) return false;
+            boolean snowy = level.getBiome(pos).value().coldEnoughToSnow(pos, seaLevel);
+            int cell = ((lz >> 1) << 3) | (lx >> 1);
+            if (!cellDone[cell]) cellSuitability(cell, lx, lz);
+            // saplings of the canopy species in the gaps and at the edges, where light comes through
+            if (!snowy && l > 0.2f && l < 0.95f && !spC.isEmpty() && sapling(x, z, k, l, site, pos)) return true;
+            if (fieldLayer(x, y, z, l, snowy, site, cell)) return true;
+            if (snowy) return false;   // no carpets on snowy ground: the snow layer must lie whole
+            return groundLayer(x, y, z, l, site, cell);
+        }
+
+        private boolean sapling(int x, int z, int k, float l, float site, BlockPos pos) {
+            float c = coverC(k);
+            float gapLight = smooth(0.2f, 0.5f, l) * (1f - smooth(0.75f, 0.95f, l));
+            if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site) {
+                Species sp = pick(spC, x, z, k, u(seed, x, z, L_F * 16 + 7), 2.5f);
+                BlockState sap = sp == null ? NONE : sapling(sp.log);
+                return sap != NONE && setPlant(sap, pos, x, z);
+            }
+            return false;
+        }
+
+        private boolean fieldLayer(int x, int y, int z, float l, boolean snowy, float site, int cell) {
+            float best = 0f, total = 0f;
+            for (int i = 0; i < nF; i++) {
+                Species s = spF.get(i);
+                wF[i] = 0f;
+                if (snowy && !s.snowOk) continue;
+                float g = gF[cell * nF + i];
+                if (g <= 0f) continue;
+                float lu = s.light(l);
+                if (s.under) lu *= 1f - l;
+                float pot = s.cover * g * lu * (snowy ? 0.25f : 1f);
+                best = Math.max(best, pot);
+                wF[i] = s.cover * g * g * lu;
+            }
+            if (best > 0f && u(seed, x, z, L_F * 16) < best * site) {
+                // drifts of flowers and clumps weigh the choice only (the noise is asked for when planting)
+                for (int i = 0; i < nF; i++) {
+                    Species s = spF.get(i);
+                    if (wF[i] > 0f && (s.flower || s.clump)) {
+                        // flowers thin out between their drifts; clonal plants (bamboo, berries, heath)
+                        // grow only in their thickets
+                        float dr = nz(DRIFT, x, z, 37.7f * (s.index + 1));
+                        wF[i] *= s.clump ? 6f * smooth(0.35f, 0.7f, dr) : 0.15f + 6f * smooth(0.3f, 0.7f, dr);
+                    }
+                    total += wF[i];
+                }
+                Species s = choose(spF, wF, total, u(seed, x, z, L_F * 16 + 1));
+                return s != null && plant(s, x, y, z, u(seed, x, z, L_F * 16 + 2));
+            }
+            return false;
+        }
+
+        private boolean groundLayer(int x, int y, int z, float l, float site, int cell) {
+            float best = 0f, total = 0f;
+            for (int i = 0; i < nG; i++) {
+                Species s = spG.get(i);
+                wG[i] = 0f;
+                float g = gG[cell * nG + i];
+                if (g <= 0f) continue;
+                float lu = s.light(l);
+                if (s.under) lu *= 1f - l;
+                float pot = s.cover * g * lu;
+                best = Math.max(best, pot);
+                wG[i] = pot;
+                total += pot;
+            }
+            if (total > 0f && u(seed, x, z, L_G * 16) < best * site) {
+                Species s = choose(spG, wG, total, u(seed, x, z, L_G * 16 + 1));
+                return s != null && plant(s, x, y, z, u(seed, x, z, L_G * 16 + 2));
+            }
+            return false;
+        }
+
+        private static BlockState sapling(String log) {
+            if (log == null) return NONE;
+            String l = log.replace("stripped_", "");
+            String n = l.startsWith("mangrove") ? "mangrove_propagule" : l.startsWith("stripped") ? null
+                    : l.endsWith("_log") ? l.substring(0, l.length() - 4) + "_sapling" : null;
+            return n == null ? NONE : block(n);
+        }
+
+        private static Species choose(List<Species> list, float[] w, float total, float u) {
+            float t = u * total;
+            for (int i = 0; i < list.size(); i++) {
+                t -= w[i];
+                if (t < 0f && w[i] > 0f) return list.get(i);
+            }
+            return null;
+        }
+
+        /** Places one of the species' blocks (or a configured plant) at the column; false if it cannot grow there. */
+        private boolean plant(Species s, int x, int y, int z, float u) {
+            if (s.blocks.length == 0 || s.blockWeight <= 0) return false;
+            int t = (int) (u * s.blockWeight);
+            FloraCatalogue.Block chosen = s.blocks[s.blocks.length - 1];
+            for (FloraCatalogue.Block b : s.blocks) {
+                t -= b.weight();
+                if (t < 0) {
+                    chosen = b;
+                    break;
+                }
+            }
+            BlockPos pos = new BlockPos(x, y, z);
+            if (chosen.id().startsWith("cf:")) {
+                Placer p = res.configured.get(chosen.id());
+                if (p == null) return false;
+                if (s.needWater && !nearWater(x, y - 1, z)) return false;
+                return p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
+            }
+            BlockState st = block(chosen.id());
+            if (st == NONE) return false;
+            if (setPlant(st, pos, x, z)) return true;
+            // a plant that cannot grow on this ground (grass on sand): the dry-ground alternative, once
+            BlockState below = level.getBlockState(mp.set(x, y - 1, z));
+            if (!s.sandOk && below.is(BlockTags.SAND)) {
+                BlockState alt = u > 0.7f ? Blocks.DEAD_BUSH.defaultBlockState() : block("short_dry_grass");
+                return alt != NONE && setPlant(alt, pos, x, z);
+            }
+            return false;
+        }
+
+        private boolean nearWater(int x, int y, int z) {
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                if (!level.getBlockState(mp.set(x + d.getStepX(), y, z + d.getStepZ())).getFluidState().isEmpty()) return true;
+            }
+            return false;
+        }
+
+        private boolean setPlant(BlockState st, BlockPos pos, int x, int z) {
+            Block b = st.getBlock();
+            st = vary(st, x, z);
+            if (!st.canSurvive(level, pos)) return false;
+            if (b instanceof DoublePlantBlock) {
+                if (pos.getY() + 1 >= level.getMaxY() || !level.getBlockState(pos.above()).isAir()) return false;
+                DoublePlantBlock.placeAt(level, st, pos, 2);
+                return true;
+            }
+            if (st.is(Blocks.PUMPKIN) || st.is(Blocks.MELON)) {
+                if (!level.getBlockState(pos.below()).is(BlockTags.DIRT)) return false;
+            }
+            level.setBlock(pos, st, 2);
+            return true;
+        }
+
+        /** Random facing, flower count and age where a plant has them. */
+        private BlockState vary(BlockState st, int x, int z) {
+            long h = hash(seed, x, z, L_G * 16 + 9);
+            for (Property<?> p : st.getProperties()) {
+                String n = p.getName();
+                if (n.equals("facing") || n.equals("flower_amount") || n.equals("segment_amount") || n.equals("age")) {
+                    st = setAny(st, p, h);
+                    h = mix(h);
+                }
+            }
+            return st;
+        }
+
+        private static <T extends Comparable<T>> BlockState setAny(BlockState st, Property<T> p, long h) {
+            List<T> values = new ArrayList<>(p.getPossibleValues());
+            if (p.getName().equals("facing")) values.removeIf(v -> v instanceof Direction d && !d.getAxis().isHorizontal());
+            if (values.isEmpty()) return st;
+            return st.setValue(p, values.get((int) Math.floorMod(h, (long) values.size())));
+        }
+
+        /**
+         * Fresh-water plants: pondweed (seagrass, tall where it is deep) on the slow margins of rivers and in lakes and
+         * pools, lily pads on warm still shallows; the fast centre of a river stays bare. More of both where it is warm
+         * and wet; none in salt water (the sea keeps its own) or under ice-cold climates.
+         */
+        private boolean water(int x, int y, int z, int k) {
+            if (f.sal[k] > 0.3f) return false;
+            int depth = waterDepth(x, y, z);
+            if (depth == 0 || depth > 5) return false;
+            boolean river = f.waterTop[k] != Integer.MIN_VALUE && f.current[k] != 0;
+            float speed = river ? f.current[k] / 255f : 0f;
+            if (speed >= 0.45f || (river && depth >= 4 && speed > 0.25f)) return false;
+            float warm = smooth(4f, 14f, f.t[k]);
+            float wet = smooth(250f, 900f, f.p[k]);
+            float calm = 1f - smooth(0.05f, 0.45f, speed);
+            float patch = smooth(-0.3f, 0.5f, nz(DRIFT, x, z, 911f));
+            BlockState top = level.getBlockState(mp.set(x, y + depth, z));
+            if (depth <= 2 && top.isAir() && speed < 0.2f
+                    && u(seed, x, z, L_A * 16) < 0.07f * warm * wet * patch) {
+                level.setBlock(new BlockPos(x, y + depth, z), Blocks.LILY_PAD.defaultBlockState(), 2);
+                return true;
+            }
+            float pGrass = 0.3f * smooth(0f, 8f, f.t[k]) * (0.3f + 0.7f * wet) * calm * (0.35f + 0.65f * patch);
+            if (u(seed, x, z, L_A * 16 + 1) >= pGrass || !level.getBlockState(mp.set(x, y, z)).is(Blocks.WATER)) return false;
+            BlockPos p = new BlockPos(x, y, z);
+            if (depth >= 2 && u(seed, x, z, L_A * 16 + 2) < 0.35f && level.getBlockState(p.above()).is(Blocks.WATER)) {
+                BlockState lower = Blocks.TALL_SEAGRASS.defaultBlockState()
+                        .setValue(net.minecraft.world.level.block.TallSeagrassBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.LOWER);
+                if (lower.canSurvive(level, p)) {
+                    level.setBlock(p, lower, 2);
+                    level.setBlock(p.above(), Blocks.TALL_SEAGRASS.defaultBlockState()
+                            .setValue(net.minecraft.world.level.block.TallSeagrassBlock.HALF, net.minecraft.world.level.block.state.properties.DoubleBlockHalf.UPPER), 2);
+                    return true;
+                }
+            }
+            BlockState sg = Blocks.SEAGRASS.defaultBlockState();
+            if (sg.canSurvive(level, p)) {
+                level.setBlock(p, sg, 2);
+                return true;
+            }
+            return false;
+        }
+    }
+}
