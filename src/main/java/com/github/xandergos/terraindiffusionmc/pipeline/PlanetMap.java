@@ -51,8 +51,21 @@ public final class PlanetMap implements HintMap {
     static float K_T = 0.2f;
     /** Temperature-SD hint compression (towards the SD the compressed temperature implies). */
     static float K_S = 0.35f;
-    /** The model's mean sea-level temperature for a hint t0: a + b t0 (fitted on planet probes). */
-    static float RESP_A = 3.95f, RESP_B = 0.705f;
+    /**
+     * The model's mean sea-level temperature for a hint t0 (median over sea and lowland cells of three real-model
+     * planet strips, 2026-12-15): it follows its hint where the hint is uncompressed (t0 >= 18) and runs up to 2 K
+     * colder than the hint for strongly compressed (cold) hints.
+     */
+    static final double[] RESP_T0 = {9.5, 10.5, 11.5, 12.5, 13.5, 14.5, 15.5, 16.5, 17.5, 18.5, 19.5, 20.5, 30.0};
+    static final double[] RESP_T = {7.1, 8.4, 10.3, 11.1, 12.3, 13.5, 14.6, 15.8, 16.95, 18.4, 19.85, 20.9, 30.3};
+
+    /** The model's sea-level temperature for hint t0 (linear past the fitted ends). */
+    static double response(double t0) {
+        if (t0 < RESP_T0[0]) return RESP_T[0] - 1.3 * (RESP_T0[0] - t0);
+        int n = RESP_T0.length;
+        if (t0 > RESP_T0[n - 1]) return RESP_T[n - 1] + (t0 - RESP_T0[n - 1]);
+        return table(RESP_T0, RESP_T, t0);
+    }
 
     private final long seed;
     private final boolean supercontinent;
@@ -64,7 +77,7 @@ public final class PlanetMap implements HintMap {
     final int shift;
 
     private final FastNoiseLite warp1x, warp1y, warp2x, warp2y, warp3x, warp3y, warp4x, warp4y, detail, ridge,
-            coastN, poleEdge, wave, anomT, anomP, anomS;
+            coastN, poleEdge, wave, meanderN, anomT, anomP, anomS;
     /**
      * Land bias per coarse row (index {@code row + ZP + 3}): a gentle, smooth-in-latitude correction so the land per
      * latitude band comes close to Earth's (see {@link #calibrateBands}); zero before calibration.
@@ -105,6 +118,7 @@ public final class PlanetMap implements HintMap {
         ridge.SetFractalType(FastNoiseLite.FractalType.Ridged);
         poleEdge = fbm(s ^ 0x1009, 1f / 60f, 4);
         wave = fbm(s ^ 0x100A, 1f / 390f, 2);
+        meanderN = fbm(s ^ 0x1011, 1f / 300f, 2);
         anomT = fbm(s ^ 0x100B, 1f / 57f, 3);
         anomP = fbm(s ^ 0x100C, 1f / 57f, 3);
         anomS = fbm(s ^ 0x100D, 1f / 57f, 3);
@@ -312,6 +326,42 @@ public final class PlanetMap implements HintMap {
         }
     }
 
+    /**
+     * Gulfs cut into a continent's outer coasts: four on the side away from the Tethys and three on the polar side ({@code poleSide}
+     * -1 north, +1 south, in rows), so no coast runs straight for long.
+     */
+    private void outerBays(SplittableRandom r, Lobe core, double mirror, int poleSide) {
+        double rx = core.a / 0.74, ry = core.b / 0.8;
+        List<Lobe> bays = new ArrayList<>();
+        for (int k = 0; k < 7; k++) {
+            double ang = k < 4 ? (mirror > 0 ? Math.PI : 0) + (k - 1.5) * 0.5 + (r.nextDouble() - 0.5) * 0.3
+                    : poleSide * Math.PI / 2 + (k - 5) * 0.55 + (r.nextDouble() - 0.5) * 0.3;
+            double m = Math.sqrt(rx * ry) * (0.16 + 0.14 * r.nextDouble());
+            double asp = 0.5 + r.nextDouble() * 1.5, rot = r.nextDouble() * Math.PI, depth = 0.25 + 0.3 * r.nextDouble();
+            // walk out from the core's centre to where the (unwarped) land ends, and set the gulf on that coast
+            double ux = Math.cos(ang) * rx, uy = Math.sin(ang) * ry, s = 0.3;
+            while (s < 3 && lobeLand(core.cx + ux * s, core.cy + uy * s) > 0) s += 0.01;
+            double back = depth * m / Math.hypot(ux, uy);   // the gulf's middle a little inland
+            bays.add(new Lobe(core.cx + ux * (s - back), core.cy + uy * (s - back), m * Math.sqrt(asp), m / Math.sqrt(asp),
+                    rot, 1, true));
+        }
+        lobes.addAll(bays);
+    }
+
+    /** The lobes' land value at (col, row) in lobe space, without warps or detail (positive: land). */
+    private double lobeLand(double x, double y) {
+        double c = Double.NEGATIVE_INFINITY, carve = Double.NEGATIVE_INFINITY;
+        for (Lobe l : lobes) {
+            double dx = WorldPlanet.wrap(x - l.cx, (double) NC), dy = y - l.cy;
+            double ca = Math.cos(l.angle), sa = Math.sin(l.angle);
+            double u = (dx * ca + dy * sa) / l.a, v = (-dx * sa + dy * ca) / l.b;
+            double e = 1 - Math.sqrt(u * u + v * v);
+            if (l.carve) carve = Math.max(carve, e);
+            else c = Math.max(c, e);
+        }
+        return carve > 0 ? Math.min(c, -carve) : c;
+    }
+
     /** An island area (M km^2) from a power law (Earth's islands: exponent about 0.9), at least min, at most max. */
     private static double pareto(SplittableRandom r, double min, double alpha, double max) {
         return Math.min(max, min / Math.pow(1 - r.nextDouble() * 0.9999, 1 / alpha));
@@ -369,8 +419,14 @@ public final class PlanetMap implements HintMap {
         if (supercontinent) {
             // Pangaea at longitude 0: Laurasia and Gondwana joined at the equator
             // (Laurasia north-east, Gondwana south-west, so the whole leans like a C opening east round the Tethys)
+            int i0 = lobes.size();
             continent(r, jit(r, 6, 3), jit(r, 69, 4), jit(r, 58, 6), jit(r, 22, 5) * mirror, 10, 7, jit(r, 0.25, 0.15) * mirror);
+            int i1 = lobes.size();
             continent(r, jit(r, -78, 2), jit(r, 10, 3), jit(r, 55, 6), jit(r, -20, 5) * mirror, 10, 7, jit(r, 0.25, 0.15) * mirror);
+            // more embayments on the long outer coasts (east, and the polar side), from their own random stream
+            SplittableRandom rb = r.split();
+            outerBays(rb, lobes.get(i0), mirror, -1);
+            outerBays(rb, lobes.get(i1), mirror, +1);
             // Tethys: a wide gulf cut into the east side at the equator, and an inland sea in Laurasia
             double tethysLat = lat(jit(r, 12, 4));
             lobes.add(new Lobe(jit(r, 40, 6) * mirror / 360 * NC, rowOf(tethysLat), 0.075 * NC, 0.11 * ZP,
@@ -445,8 +501,21 @@ public final class PlanetMap implements HintMap {
         // coast detail (bays, capes, skerries) where the field is near sea level
         double near = Math.exp(-Math.abs(f) / 0.15);
         f += 0.16 * near * cyl(coastN, col, row);
-        return (float) (f + rowBiasAt(row));
+        f += rowBiasAt(row);
+        // the ocean pole's flat polar sea (WorldPipeline.polarCap, 21 coarse cells) must not cut land along a
+        // parallel: land fades into the sea before the cap begins
+        // (at a ragged distance, so the polar coast does not follow a parallel either)
+        double fromOceanPole = landNorth ? ZP - row : ZP + row;
+        if (fromOceanPole < OCEAN_POLE_SEA + 40) {
+            double d0 = Math.max(OCEAN_POLE_SEA + 4, OCEAN_POLE_SEA + 13 + 14 * cyl(poleEdge, col + 977, row));
+            double t = Math.max(smooth(d0 + 6, d0 - 3, fromOceanPole), smooth(OCEAN_POLE_SEA + 3, OCEAN_POLE_SEA, fromOceanPole));
+            f = (1 - t) * f + t * -0.6;
+        }
+        return (float) f;
     }
+
+    /** Coarse cells from the ocean pole with no land (the cap is 21). */
+    static final double OCEAN_POLE_SEA = 23;
 
     /** The field at any (col, row), folding positions past a pole to the far side of it. */
     float fieldAny(double col, double row) {
@@ -597,12 +666,18 @@ public final class PlanetMap implements HintMap {
                 int k = g * GW + c;
                 if (gLand[k] == 1) continue;
                 double de = dE[k] * km, dw = dW[k] * km;
-                boolean eastern = de < dw;   // near a continent's west coast: the eastern side of the basin
+                // near a continent's west coast (land close eastwards): the eastern side of the basin; blended
+                // smoothly by the two distances so no basin splits into straight-edged halves
+                double we = de > 5e8 && dw > 5e8 ? 0.5 : dw / (de + dw + 1e-6);
+                we = smooth(0.25, 0.75, we);
                 double prox = Math.exp(-Math.min(de, dw) / 1500.0);
-                double v = eastern ? (-6.5 * sub + 10.0 * subpol) : (4.0 * sub - 4.0 * subpol);
+                double v = we * (-6.5 * sub + 10.0 * subpol) + (1 - we) * (4.0 * sub - 4.0 * subpol);
                 oceanA[k] = (float) (v * prox);
             }
         }
+        // the distances run along rows: smooth across them so the currents have no row-by-row blocks
+        blur(oceanA, 2, 4);
+        for (int k = 0; k < oceanA.length; k++) if (gLand[k] == 1) oceanA[k] = 0;
         // first temperature without continentality, to find the sea ice
         float[] t0 = new float[GW * GH];
         for (int g = 0; g < GH; g++) {
@@ -651,14 +726,19 @@ public final class PlanetMap implements HintMap {
         blur(eastNear, 2, 5);
         // the fields
         IntStream.range(0, GH).parallel().forEach(g -> {
-            double la = lat[g], a = Math.abs(la);
-            double sinA = Math.sin(Math.toRadians(a));
-            boolean landSide = towardLand(la) > 0;
-            double zt = table(ZLAT, landSide ? ZT_LANDPOLE : ZT, a);
             double row = GR0 + g * G;
+            boolean landSide = towardLand(lat[g]) > 0;
             for (int c = 0; c < GW; c++) {
                 int k = g * GW + c;
                 boolean land = gLand[k] == 1;
+                // the belts meander with the long (stationary) waves of the circulation, more over a supercontinent
+                // (its monsoon and the bends of its jet); none at the poles, whose caps stay whole
+                double a0 = Math.abs(lat[g]);
+                double mAmp = (supercontinent ? 6.0 : 3.0) * (1 - smooth(68, 82, a0));
+                double la = lat[g] + mAmp * cyl(meanderN, c * G, row);
+                double a = Math.abs(la);
+                double sinA = Math.sin(Math.toRadians(a));
+                double zt = table(ZLAT, landSide ? ZT_LANDPOLE : ZT, a);
                 double C = cont[k];
                 double col = c * G;
                 double anomaly = land ? adv[k] : oceanA[k];
@@ -768,7 +848,7 @@ public final class PlanetMap implements HintMap {
     public float[] correction(double row, double col) {
         float[] tg = targets(col, row);
         float t0 = compressT(tg[0]);
-        float dT = tg[0] - (RESP_A + RESP_B * t0);
+        float dT = (float) (tg[0] - response(t0));
         // the SD: the model follows its hint (r 0.96); its hint was the compressed SD at sea level
         float dS = tg[1] - compressS(tg[1], tg[0], t0);
         return new float[]{dT, dS};

@@ -246,6 +246,58 @@ public final class WeatherModel {
         return grown;
     }
 
+    /**
+     * Steering velocity at game second t and world metres z (world m/s). On a planet ({@link
+     * com.github.xandergos.terraindiffusionmc.world.WorldPlanet}) the general circulation sets its sense by latitude:
+     * the day's flow in the westerlies (30-60 degrees), the same flow mirrored east-west in the trades and the polar
+     * easterlies, and the weak, variable winds of the horse latitudes and near 60 degrees between them.
+     */
+    public double[] steering(double t, double zM) {
+        double[] u = steering(t);
+        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
+        if (Double.isNaN(lat)) return u;
+        double w = westerlyWeight(lat);
+        return new double[]{u[0] * (2 * w - 1), u[1]};
+    }
+
+    /** A planet's westerly weight at a latitude: 1 in the westerlies, 0 in the trades and the polar easterlies. */
+    static double westerlyWeight(double latDeg) {
+        double a = Math.abs(latDeg);
+        return smooth(25, 35, a) * (1 - smooth(57, 67, a));
+    }
+
+    /**
+     * The sign of the Coriolis parameter at a latitude: +1 in the north (lows turn anticlockwise seen from above), -1
+     * in the south, fading to 0 at the equator (f = 2 Omega sin(lat)); +1 off a planet.
+     */
+    public static double hemisphere(double latDeg) {
+        return Double.isNaN(latDeg) ? 1.0 : Math.tanh(latDeg / 6.0);
+    }
+
+    private static double smooth(double e0, double e1, double x) {
+        double q = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+        return q * q * (3 - 2 * q);
+    }
+
+    /** A noise field anchored to the moving air at (ax, az) world metres. */
+    private interface AirField {
+        float at(double ax, double az);
+    }
+
+    /** Offset (m) of the easterlies' own weather pattern, so the two patterns are unrelated. */
+    private static final double EASTERLY_OFFSET_M = 5.3e7;
+
+    /**
+     * A field on a planet: in the westerlies carried by the steering displacement (ax, az), in the easterlies by the
+     * mirrored one (bx, bz), blended across the boundary at the same spread (the two patterns are independent).
+     */
+    private static float airField(AirField f, double w, double ax, double az, double bx, double bz) {
+        if (w >= 1) return f.at(ax, az);
+        if (w <= 0) return f.at(bx, bz);
+        double n = Math.sqrt(w * w + (1 - w) * (1 - w));
+        return (float) ((w * f.at(ax, az) + (1 - w) * f.at(bx, bz)) / n);
+    }
+
     /** Steering velocity at game second t (world m/s). */
     public double[] steering(double t) {
         long k = (long) Math.floor(t / EPOCH_S);
@@ -266,7 +318,7 @@ public final class WeatherModel {
      * @param doy day of the year from the overworld clock ({@link Season#doyContinuous}); NaN for no seasons
      */
     public Sample sample(double x, double z, double t, Climate climate, float day, double doy) {
-        double[] u = steering(t);
+        double[] u = steering(t, z);
         double us = Math.hypot(u[0], u[1]);
         double ux = u[0] / Math.max(1e-6, us), uz = u[1] / Math.max(1e-6, us);
 
@@ -296,7 +348,7 @@ public final class WeatherModel {
     public Forcing forcing(double x, double z, double t, float precip, float temp, float h, float lift, float ridge,
                            float day, float tStd, float pCv, double doy) {
         double[] d = displacement(t);
-        double[] u = steering(t);
+        double[] u = steering(t, z);
         double us = Math.hypot(u[0], u[1]);
         double ux = u[0] / Math.max(1e-6, us), uz = u[1] / Math.max(1e-6, us);
         if (Float.isNaN(precip)) precip = 700f;
@@ -340,7 +392,13 @@ public final class WeatherModel {
         double ax = x - d[0], az = z - d[1];
         float sx = (float) (ax / SYNOPTIC_M), sz = (float) (az / SYNOPTIC_M), st = (float) (t / SYNOPTIC_S);
         float mx = (float) (ax / MESO_M), mz = (float) (az / MESO_M), mt = (float) (t / MESO_S);
-        float m = moisture(sx, sz, st, mx, mz, mt);
+        // a planet: the trades and polar easterlies carry their own pattern westwards (see steering(t, z))
+        final double wW = Double.isNaN(planetLat) ? 1.0 : westerlyWeight(planetLat);
+        final double bx = x + d[0] + EASTERLY_OFFSET_M, bz = z - d[1];
+        final float stF = st, mtF = mt;
+        AirField moistF = (px, pz) -> moisture((float) (px / SYNOPTIC_M), (float) (pz / SYNOPTIC_M), stF,
+                (float) (px / MESO_M), (float) (pz / MESO_M), mtF);
+        float m = wW >= 1 ? moisture(sx, sz, st, mx, mz, mt) : airField(moistF, wW, ax, az, bx, bz);
 
         float rain = (float) Math.pow(clamp01((threshold(frac) - m) / 0.10f), 0.8);
         // the systems' cloud: overcast in their cores, broken over a wide fringe (tens of km, several
@@ -353,8 +411,10 @@ public final class WeatherModel {
         // warm and cold spells, rain-cooled air, and the day-night swing: wide where the air is dry
         // (deserts: about 8.5 degC either way under a clear sky, rainforest 3.5), damped by cloud, wider under
         // the long days of summer; a dry season dries the air like a desert's, a wet one keeps the climate's
-        float spell = Seasons.spell(doy, phi,
-                6f * warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), (float) (t / WARM_S)), temp + season);
+        float warmN = wW >= 1 ? warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), (float) (t / WARM_S))
+                : airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), (float) (t / WARM_S)),
+                wW, ax, az, bx, bz);
+        float spell = Seasons.spell(doy, phi, 6f * warmN, temp + season);
         float aridity = clamp01((1200f - Math.min(precip, pEff)) / 1000f);
         float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
         float anomaly = spell + season - RAIN_COOLING * rain + diurnal;
@@ -367,27 +427,49 @@ public final class WeatherModel {
         humidity = Math.max(0.12f, Math.min(0.97f, humidity));
 
         // thunderstorms: convective cells in heavy rain where it is warm and wet
-        float c = cell.GetNoise((float) (ax / CELL_M), (float) (az / CELL_M), (float) (t / CELL_S));
+        float c = wW >= 1 ? cell.GetNoise((float) (ax / CELL_M), (float) (az / CELL_M), (float) (t / CELL_S))
+                : airField((px, pz) -> cell.GetNoise((float) (px / CELL_M), (float) (pz / CELL_M), (float) (t / CELL_S)),
+                wW, ax, az, bx, bz);
         float unstable = clamp01((temp + anomaly - 10f) / 12f) * Math.max(0.3f, Math.min(1f, pEff / 1200f))
                 * (1f + Math.max(0f, 20f * lift));
         float thunder = clamp01((rain - 0.4f) / 0.3f) * clamp01(c / 0.35f) * Math.min(1f, unstable);
 
         // wind: the steering flow plus the turn around lows (rain) and highs (fair weather)
         float e = 0.02f;
-        float gx = (moisture(sx + e * MESO_M / SYNOPTIC_M, sz, st, mx + e, mz, mt) - m) / e;
-        float gz = (moisture(sx, sz + e * MESO_M / SYNOPTIC_M, st, mx, mz + e, mt) - m) / e;
+        float gx, gz;
+        if (wW >= 1) {
+            gx = (moisture(sx + e * MESO_M / SYNOPTIC_M, sz, st, mx + e, mz, mt) - m) / e;
+            gz = (moisture(sx, sz + e * MESO_M / SYNOPTIC_M, st, mx, mz + e, mt) - m) / e;
+        } else {
+            double de = e * MESO_M;
+            gx = (airField(moistF, wW, ax + de, az, bx + de, bz) - m) / e;
+            gz = (airField(moistF, wW, ax, az + de, bx, bz + de) - m) / e;
+        }
         float speed = (float) (2.5 + 5.0 * (us - SPEED_MIN) / (SPEED_MAX - SPEED_MIN));
+        if (wW < 1) speed = Math.max(1.0f, speed);   // the calms between the trades and the westerlies
         // squalls: the rain bands and storm outflows blow harder
         float push = 3f * rain + 4f * thunder;
-        float wu = (float) (ux * speed) - 4f * gz + push * (float) ux;
-        float wv = (float) (uz * speed) + 4f * gx + push * (float) uz;
+        // the turn round lows and highs. (-gz, gx) turns clockwise round a low seen from above with north (-z) up:
+        // the south's sense. On a planet: anticlockwise in the north, clockwise in the south, none at the equator
+        // (Coriolis). Off a planet the old single sense is kept, so endless worlds' weather is unchanged.
+        float hs = (float) hemisphere(planetLat);
+        float turn = Double.isNaN(planetLat) ? 1f : -hs;
+        float wu = (float) (ux * speed) - 4f * gz * turn + push * (float) ux;
+        float wv = (float) (uz * speed) + 4f * gx * turn + push * (float) uz;
+        if (!Double.isNaN(planetLat)) {
+            // the surface branch of the cells: the trades and polar easterlies blow towards the equator, the
+            // westerlies towards the pole (+z is south)
+            wv += (float) (hs * 0.35 * speed * (1 - 2 * wW));
+        }
 
         // --- cloud types ---
         float air = temp + anomaly;
         // the sun warming the ground: bubbles of rising air on a sunny afternoon (not in the cold,
         // not in very dry air, where the bubbles never reach their condensation level)
         float heating = clamp01(day) * clamp01((air + 2f) / 18f);
-        float pm = patches.GetNoise((float) (ax / PATCH_M), (float) (az / PATCH_M), (float) (t / PATCH_S));
+        float pm = wW >= 1 ? patches.GetNoise((float) (ax / PATCH_M), (float) (az / PATCH_M), (float) (t / PATCH_S))
+                : airField((px, pz) -> patches.GetNoise((float) (px / PATCH_M), (float) (pz / PATCH_M), (float) (t / PATCH_S)),
+                wW, ax, az, bx, bz);
         float fairCu = heating * clamp01((humidity - 0.28f) / 0.35f) * (0.18f + 0.22f * clamp01(pm + 0.5f))
                 * (1f - 0.8f * shadow);
         cloud = Math.max(cloud, fairCu);
@@ -412,7 +494,9 @@ public final class WeatherModel {
         float mid = Math.max(shield * (0.55f + 0.45f * clamp01(rain * 2f)), ac);
         // the high layer: cirrus and cirrostratus further ahead still, and streaks along the jet
         float far = clamp01((threshold(Math.min(0.92f, 1.8f * frac + 0.15f)) - m) / 0.25f);
-        float jet = patches.GetNoise((float) (ax / JET_M) + 31.7f, (float) (az / JET_M), (float) (t / JET_S));
+        float jet = wW >= 1 ? patches.GetNoise((float) (ax / JET_M) + 31.7f, (float) (az / JET_M), (float) (t / JET_S))
+                : airField((px, pz) -> patches.GetNoise((float) (px / JET_M) + 31.7f, (float) (pz / JET_M), (float) (t / JET_S)),
+                wW, ax, az, bx, bz);
         float high = Math.max(far * 0.9f, clamp01((jet - 0.05f) / 0.45f) * 0.65f);
         // wave clouds: in the lee of a high range, in a strong wind, with moist air aloft
         float lens = 0f;

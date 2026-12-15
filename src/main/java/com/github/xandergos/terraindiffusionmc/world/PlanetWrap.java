@@ -37,8 +37,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li><b>The poles.</b> An entity that walks over a pole comes out on the far side of it: half way round the planet
  *   (longitude + 180), as far from the pole as it went past it, its north-south speed and heading reversed (yaw
  *   mirrored), as walking over a real pole. The polar cap makes both sides the same flat ice or sea.</li>
- *   <li><b>Everything else</b> wraps by the same rule (items, mobs, boats, arrows); a non-player waits in the margin
- *   until its destination is loaded, so nothing lands in unloaded ground. Leashed mobs wrap with their holder.</li>
+ *   <li><b>Everything else</b> that crosses an edge wraps by the same rule (items, mobs, boats, arrows). A vehicle with
+ *   a player aboard moves at once, like the player; any other entity waits in the margin until its destination is
+ *   loaded and entity-ticking, so nothing lands in unloaded ground. Leashed mobs wrap with their holder. What the
+ *   generator itself placed in the margin (a structure's mobs, paintings) never crossed, and stays there.</li>
  *   <li>While a player is near an edge, the ground beyond it (where they will land) is loaded ahead at their full
  *   view distance, so the crossing shows terrain at once.</li>
  *   <li>The margin past the edge (a copy of the other side) stays as generated: no natural spawns, no building.</li>
@@ -97,31 +99,56 @@ public final class PlanetWrap {
         return x0 + 15 >= half || x0 < -half || z0 + 15 > zp || z0 < -zp;
     }
 
-    /** After a root entity's tick (players included): wrap it when it has left the planet. */
+    /** Entity tag (saved with the entity) of a non-player that crossed an edge and waits to be moved over. */
+    static final String CROSSING_TAG = "terrain_diffusion_planet_crossing";
+    /**
+     * Radius of the ticket that keeps a waiting entity's destination ticking: 2 gives ticket level 31 (33 - 2) at its
+     * centre, which is entity-ticking (level 32, radius 1, would never be).
+     */
+    static final int CROSSING_RADIUS = 2;
+
+    /** Whether an entity is a player or carries one (a vehicle with a player aboard moves as the player does). */
+    static boolean carriesPlayer(Entity e) {
+        return e instanceof ServerPlayer || e.countPlayerPassengers() > 0;
+    }
+
+    /** After a root entity's tick (players and vehicles included): wrap it when it has left the planet. */
     public static void afterTick(ServerLevel level, Entity e) {
         if (!WorldPlanet.active() || level.dimension() != Level.OVERWORLD || e.isRemoved() || e.isPassenger()) return;
         double x = e.getX(), z = e.getZ();
         double half = WorldPlanet.periodBlocks() / 2.0, zp = WorldPlanet.poleBlocks();
         boolean out = x < -half || x >= half || Math.abs(z) > zp;
+        boolean player = carriesPlayer(e);
         if (!out) {
-            if (e instanceof ServerPlayer p && level.getGameTime() % 20 == 0) preload(level, p);
+            if (player && level.getGameTime() % 20 == 0) preload(level, e);
             return;
         }
         double[] c = WorldPlanet.canonical(x, z);
         boolean mirrored = c[2] != 0;
-        if (e instanceof ServerPlayer p) {
-            // just wrapped and stepping back over the line: let them, briefly (no reload at every step)
-            Long last = LAST_WRAP.get(p.getUUID());
+        if (player) {
+            // just wrapped and stepping back over the line (an edge or a pole): let them, briefly, so standing on
+            // the line does not throw them to and fro
+            Long last = LAST_WRAP.get(e.getUUID());
             double over = Math.max(Math.max(-half - x, x - half), Math.abs(z) - zp);
-            if (!mirrored && last != null && level.getGameTime() - last < HYSTERESIS_TICKS && over < HYSTERESIS_BLOCKS) return;
+            if (last != null && level.getGameTime() - last < HYSTERESIS_TICKS && over < HYSTERESIS_BLOCKS) return;
         } else {
-            // a mob or an item waits in the margin until the ground it lands on is loaded and ticking
+            // only what crossed the line moves over; what the generator put in the margin (a structure's villagers,
+            // paintings, item frames) stays in it, a copy that is never brought into the world
+            if (!e.entityTags().contains(CROSSING_TAG)) {
+                if (inside(e.xo, e.zo, half, zp)) e.addTag(CROSSING_TAG);
+                else return;
+            }
+            // it waits in the margin until the ground it lands on is loaded and ticking
             BlockPos dest = BlockPos.containing(c[0], e.getY(), c[1]);
-            ChunkPos dc = ChunkPos.containing(dest);
-            level.getChunkSource().addTicketWithRadius(CROSSING, dc, 1);
+            level.getChunkSource().addTicketWithRadius(CROSSING, ChunkPos.containing(dest), CROSSING_RADIUS);
             if (!level.isPositionEntityTicking(dest)) return;
+            e.removeTag(CROSSING_TAG);
         }
         wrap(level, e, c[0] - x, c[1], mirrored);
+    }
+
+    private static boolean inside(double x, double z, double half, double zp) {
+        return x >= -half && x < half && Math.abs(z) <= zp;
     }
 
     private static void wrap(ServerLevel level, Entity e, double dx, double zc, boolean mirrored) {
@@ -130,9 +157,12 @@ public final class PlanetWrap {
         for (Entity r : e.getIndirectPassengers()) riders.add(r);
         // leashed mobs come along (a leash breaks past 12 blocks)
         List<Entity> leashed = new java.util.ArrayList<>();
-        if (player != null) {
+        java.util.Set<Entity> holders = new java.util.HashSet<>();
+        if (player != null) holders.add(player);
+        for (Entity r : riders) if (r instanceof ServerPlayer) holders.add(r);
+        if (!holders.isEmpty()) {
             for (Entity m : level.getEntities(e, new AABB(e.blockPosition()).inflate(14), m -> m instanceof Leashable l
-                    && l.isLeashed() && l.getLeashHolder() == player)) {
+                    && l.isLeashed() && holders.contains(l.getLeashHolder()) && !riders.contains(m))) {
                 leashed.add(m);
             }
         }
@@ -140,8 +170,8 @@ public final class PlanetWrap {
         float yaw = e.getYRot();
         float[] riderYaw = new float[riders.size()];
         for (int i = 0; i < riderYaw.length; i++) riderYaw[i] = riders.get(i).getYRot();
+        if (player != null || carriesPlayer(e)) LAST_WRAP.put(e.getUUID(), level.getGameTime());
         if (player != null) {
-            LAST_WRAP.put(player.getUUID(), level.getGameTime());
             if (ServerPlayNetworking.canSend(player, PlanetWrapPayload.TYPE)) {
                 ServerPlayNetworking.send(player, new PlanetWrapPayload(dx, mirrored));
             }
@@ -179,33 +209,37 @@ public final class PlanetWrap {
             m.teleport(new TeleportTransition(level, after.add(off), m.getDeltaMovement(),
                     mirrored ? 180f - m.getYRot() : m.getYRot(), m.getXRot(), Set.of(), TeleportTransition.DO_NOTHING));
         }
-        if (player != null) {
-            player.resetFallDistance();
-            var flight = (com.github.xandergos.terraindiffusionmc.mixin.ServerGamePacketListenerFlightAccessor) player.connection;
+        List<ServerPlayer> aboard = new java.util.ArrayList<>();
+        if (player != null) aboard.add(player);
+        for (Entity r : riders) if (r instanceof ServerPlayer rp) aboard.add(rp);
+        for (ServerPlayer sp : aboard) {
+            sp.resetFallDistance();
+            var flight = (com.github.xandergos.terraindiffusionmc.mixin.ServerGamePacketListenerFlightAccessor) sp.connection;
             flight.terrainDiffusion$setAboveGroundTickCount(0);
             flight.terrainDiffusion$setAboveGroundVehicleTickCount(0);
         }
     }
 
-    /** Keeps the ground beyond the nearest edge loaded while a player is near it. */
-    private static void preload(ServerLevel level, ServerPlayer p) {
+    /**
+     * Keeps the ground beyond the nearby edges loaded while a player (or a vehicle carrying one) is near them: over
+     * the east or west edge, over the pole, and at a corner of the map both.
+     */
+    private static void preload(ServerLevel level, Entity p) {
         int view = level.getServer().getPlayerList().getViewDistance();
         double reach = (view + 8) * 16.0;
         double half = WorldPlanet.periodBlocks() / 2.0, zp = WorldPlanet.poleBlocks();
         double x = p.getX(), z = p.getZ();
         boolean nearEW = half - Math.abs(x) < reach, nearPole = zp - Math.abs(z) < reach;
         if (!nearEW && !nearPole) return;
-        // where the player would land if they walked straight over the nearest edge
-        double tx = x, tz = z;
-        if (nearEW) tx = x - Math.signum(x) * 2 * half;
-        if (nearPole && !nearEW) {
-            double[] c = WorldPlanet.canonical(x, Math.signum(z) * (2 * zp) - z);
-            tx = c[0];
-            tz = c[1];
+        // where they would land if they went straight over each edge near them
+        List<double[]> dests = new java.util.ArrayList<>(2);
+        if (nearEW) dests.add(new double[]{x - Math.signum(x) * 2 * half, z});
+        if (nearPole) dests.add(WorldPlanet.canonical(x, Math.signum(z) * (2 * zp) - z));
+        for (double[] d : dests) {
+            ChunkPos dest = ChunkPos.containing(BlockPos.containing(d[0], p.getY(), d[1]));
+            level.getChunkSource().addTicketWithRadius(PRELOAD, dest, Math.min(view, 16));
+            level.getChunkSource().addTicketWithRadius(CROSSING, dest, CROSSING_RADIUS);
         }
-        ChunkPos dest = ChunkPos.containing(BlockPos.containing(tx, p.getY(), tz));
-        level.getChunkSource().addTicketWithRadius(PRELOAD, dest, Math.min(view, 16));
-        level.getChunkSource().addTicketWithRadius(CROSSING, dest, 2);
     }
 
     /** The world border of a new planet world: beyond the margin, so it never shows, but it still bounds strays. */

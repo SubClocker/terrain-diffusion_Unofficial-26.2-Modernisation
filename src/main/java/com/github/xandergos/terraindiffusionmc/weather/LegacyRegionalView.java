@@ -144,7 +144,10 @@ public final class LegacyRegionalView implements RegionalView {
 
         // winds: today's regional wind is the 10 m wind; the free air above it carries the driver's seasonal shear
         double u10 = s.windU(), v10 = s.windV();
-        double c = Math.cos(BACKING), sn = Math.sin(BACKING);
+        // the surface wind backs from the free air's (friction against the Coriolis turn): anticlockwise in the north,
+        // clockwise in the south of a planet, and less near the equator
+        double hs = WeatherModel.hemisphere(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM));
+        double c = Math.cos(BACKING * hs), sn = Math.sin(BACKING * hs);
         double u850 = (u10 * c - v10 * sn) / V10_RATIO, v850 = (u10 * sn + v10 * c) / V10_RATIO;
         out.u10 = (float) u10;
         out.v10 = (float) v10;
