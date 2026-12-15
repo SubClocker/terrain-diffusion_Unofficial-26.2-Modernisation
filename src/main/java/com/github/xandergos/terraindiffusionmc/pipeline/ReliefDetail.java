@@ -56,7 +56,18 @@ final class ReliefDetail {
      */
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm) {
+        add(out, smooth, padded, climate, terrain, H, W, z0, x0, bm, null);
+    }
+
+    /**
+     * As {@link #add(float[], float[], float[], float[], float[], int, int, int, int, float)}, and,
+     * if {@code noGully} is not null, fills it with what {@code out} would have become without the
+     * gullies and spurs ({@code out} itself comes out exactly the same).
+     */
+    static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
+                    int z0, int x0, float bm, float[] noGully) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
+        if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
             for (int c = 0; c < bW; c++) {
                 int idx = r * bW + c;
@@ -124,6 +135,10 @@ final class ReliefDetail {
                         micro += pits(mx, mz, 150.0, 0.35, 18.0, 42.0, 6.0, 0x7A11, 1.5);
                     }
                     d += gentle * micro;
+                }
+
+                if (noGully != null) {
+                    noGully[idx] = Math.max(0f, out[idx] + Math.max(-MAX_DELTA, Math.min(MAX_DELTA, d)));
                 }
 
                 // 2. gullies and spurs on slopes
