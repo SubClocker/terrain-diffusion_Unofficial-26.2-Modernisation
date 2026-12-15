@@ -745,10 +745,12 @@ final class RiverCarver {
             if (v4) {
                 float bar = braidBar(near, p, u, hw, bm, braid, attach);
                 // (relief version 7) bars are islands within the channel: none within a third of
-                // the half width of either bank, so the bank line runs on unbroken beside them
+                // the half width of either bank (a sixth in a fully braided reach, whose bars
+                // spread across its belt), so the bank line runs on unbroken beside them
                 if (steady) {
-                    bar *= 1f - RiverRouter.smoothstepPublic(clamp01((Math.abs(u) - 0.5f) / 0.17f));
-                    if (bar < 0.08f) bar = 0f;
+                    float keep = 0.5f + 0.2f * clamp01(braid);
+                    bar *= 1f - RiverRouter.smoothstepPublic(clamp01((Math.abs(u) - keep) / 0.15f));
+                    if (bar < 0.08f - 0.04f * clamp01(braid)) bar = 0f;
                 }
                 if (bar > 0f) return -0.1f * bm - bar * 1.6f * bm;
                 depth *= 1f + 0.25f * braid;

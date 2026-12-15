@@ -271,6 +271,10 @@ public final class RiverRouter {
     static final int PLAN_EVEN = 6;
     /** Relief version 7: the sharpest turn (1 - cos) opening out a bend may leave by a vertex it moves, unless sharper ones were there. */
     static final float PLAN_CORNER = 0.3f;
+    /** Relief version 7: widths of a wide river's corridor kept ruler straight in from a cell's edge ({@code Poly.planform}). */
+    static final float CORRIDOR_KEEP = 0.5f;
+    /** Relief version 7: furthest a wide river's corridor swings across per unit along beyond its straight stretch. */
+    static final float CORRIDOR_SWING = 0.5f;
 
     /** Relief version 7: how far (m) a river's course may move onto ground higher than the pixel it was laid on. */
     static float planLift(float q) {
@@ -5386,6 +5390,13 @@ public final class RiverRouter {
                 float wmax = 0f;
                 for (int k = a; k <= b; k++) wmax = Math.max(wmax, 2f * halfWidthM(q[k]));
                 if (wmax * FORM_MAX < PLAN_MIN_W) return;
+                // (the straight run from a corridor's inner end to where the course was laid from,
+                // past the strip kept clear along the edges, gets vertices of its own a pixel apart,
+                // so the bend there can open out along it)
+                ground = densifyEnds(ground);
+                a = interiorStart;
+                b = interiorEnd;
+                len = b - a + 1;
                 float px = 1f / LC;   // samples per native pixel
                 float[] s = new float[len], w = new float[len];
                 for (int t = 1; t < len; t++) s[t] = s[t - 1] + (float) Math.hypot(r[a + t] - r[a + t - 1], c[a + t] - c[a + t - 1]) * SAMPLE_M;
@@ -5491,20 +5502,28 @@ public final class RiverRouter {
                 // it), so the course leaves the corridor's straight stretch on a bend of its size
                 // rather than at a kink.
                 float mean = Math.max(1e-3f, s[len - 1] / (len - 1)) / SAMPLE_M;   // mean spacing (samples)
-                float[][] head = corridorGhosts(a - 1, a - 2, r[a], c[a], mean);
-                float[][] tail = corridorGhosts(b + 1, b + 2, r[b], c[b], mean);
-                int pre = head == null ? 0 : head.length, post = tail == null ? 0 : tail.length, nw = pre + len + post;
-                float[] xr = new float[nw], xc = new float[nw], rmin = new float[nw];
+                // (a wide river's corridor keeps only its first stretch, about half a width, ruler
+                // straight across the edge; its inner vertex swings with the bend, never nearer the
+                // edge and never more than CORRIDOR_SWING across per unit along, so the ground at
+                // the edge is carved as the cell beside carves it)
+                float[] hs = corridorSwing(a - 1, a - 2, w[0]), ts = corridorSwing(b + 1, b + 2, w[len - 1]);
+                float[][] head = hs != null ? swingGhosts(hs, mean) : corridorGhosts(a - 1, a - 2, r[a], c[a], mean);
+                float[][] tail = ts != null ? swingGhosts(ts, mean) : corridorGhosts(b + 1, b + 2, r[b], c[b], mean);
+                int hx = hs != null ? 1 : 0, tx = ts != null ? 1 : 0;
+                int pre = (head == null ? 0 : head.length) + hx, post = (tail == null ? 0 : tail.length) + tx, nw = pre + len + post;
+                float[] xr = new float[nw], xc = new float[nw], rmin = new float[nw], wn = new float[nw];
+                float[] mg = new float[nw], lo = new float[nw], hi = new float[nw];
                 int[] span = new int[nw];
                 boolean[] free = new boolean[nw];
-                for (int g = 0; g < pre; g++) {
+                for (int g = 0; g < pre - hx; g++) {
                     xr[g] = head[g][0];
                     xc[g] = head[g][1];
                 }
-                for (int g = 0; g < post; g++) {
-                    xr[pre + len + g] = tail[post - 1 - g][0];
-                    xc[pre + len + g] = tail[post - 1 - g][1];
+                for (int g = 0; g < post - tx; g++) {
+                    xr[pre + len + tx + g] = tail[post - tx - 1 - g][0];
+                    xc[pre + len + tx + g] = tail[post - tx - 1 - g][1];
                 }
+                float rmin0 = PLAN_RC / SAMPLE_M;
                 for (int t = 0; t < len; t++) {
                     int x = pre + t;
                     xr[x] = pr[t];
@@ -5512,10 +5531,31 @@ public final class RiverRouter {
                     // the interior's ends stay put, unless a corridor carries the course on past them
                     // (and they do not lie on its end)
                     free[x] = t > 0 && t < len - 1
-                            || t == 0 && head != null && Math.hypot(r[a] - r[a - 1], c[a] - c[a - 1]) > 0.3f * mean
-                            || t == len - 1 && tail != null && Math.hypot(r[b] - r[b + 1], c[b] - c[b + 1]) > 0.3f * mean;
-                    rmin[x] = PLAN_RC * w[t] * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W))) / SAMPLE_M;
-                    span[x] = Math.max(1, Math.min(Math.min(x, nw - 1 - x), Math.round(0.5f * w[t] / SAMPLE_M / mean)));
+                            || t == 0 && head != null && (hs != null || Math.hypot(r[a] - r[a - 1], c[a] - c[a - 1]) > 0.3f * mean)
+                            || t == len - 1 && tail != null && (ts != null || Math.hypot(r[b] - r[b + 1], c[b] - c[b + 1]) > 0.3f * mean);
+                    wn[x] = w[t];
+                    rmin[x] = rmin0 * w[t] * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W)));
+                    mg[x] = margin[t];
+                    lo[x] = gmin[t];
+                    hi[x] = gmax[t];
+                }
+                // (a swinging corridor's inner vertex: on the floor, no nearer the edge than laid)
+                for (int e = 0; e < 2; e++) {
+                    float[] sw = e == 0 ? hs : ts;
+                    if (sw == null) continue;
+                    int k = e == 0 ? a - 1 : b + 1, t = e == 0 ? 0 : len - 1, x = e == 0 ? pre - 1 : pre + len;
+                    xr[x] = r[k];
+                    xc[x] = c[k];
+                    free[x] = true;
+                    wn[x] = w[t];
+                    rmin[x] = rmin0 * w[t] * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W)));
+                    float g0 = grid.fine.at((grid.ci * CL + r[k]) * LC, (grid.cj * CL + c[k]) * LC);
+                    mg[x] = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k])) - 1e-3f;
+                    lo[x] = Math.min(g0, lv[k]) - 0.5f;
+                    hi[x] = Math.max(g0, lv[k]) + planAllow(q[k], w[t]);
+                }
+                for (int x = 0; x < nw; x++) {
+                    if (rmin[x] > 0f) span[x] = Math.max(1, Math.min(Math.min(x, nw - 1 - x), Math.round(0.5f * wn[x] / SAMPLE_M / mean)));
                 }
                 // (first the wiggles shorter than a few widths that the floor left where it held
                 // the smoothed course back are evened out: each vertex drawn half way towards the
@@ -5524,8 +5564,7 @@ public final class RiverRouter {
                 for (int it = 0; it < PLAN_EVEN; it++) {
                     for (int x = 1; x + 1 < nw; x++) {
                         if (!free[x] || rmin[x] <= 0f) continue;
-                        int t = x - pre, sp = Math.max(1, Math.min(Math.min(x, nw - 1 - x),
-                                Math.round(0.75f * w[t] / SAMPLE_M / mean)));
+                        int sp = Math.max(1, Math.min(Math.min(x, nw - 1 - x), Math.round(0.75f * wn[x] / SAMPLE_M / mean)));
                         float mr = 0f, mc = 0f;
                         for (int u = x - sp; u <= x + sp; u++) {
                             mr += xr[u];
@@ -5533,7 +5572,7 @@ public final class RiverRouter {
                         }
                         float bx = xr[x], by = xc[x];
                         float rr = bx + 0.5f * (mr / (2 * sp + 1) - bx), cc = by + 0.5f * (mc / (2 * sp + 1) - by);
-                        if (!planFits(rr, cc, margin[t], gmin[t], gmax[t])) continue;
+                        if (!nodeFits(x, rr, cc, pre, len, hs, ts, mg, lo, hi)) continue;
                         float before = Math.max(turnAt(xr, xc, x, x, bx, by), Math.max(turnAt(xr, xc, x - 1, x, bx, by), turnAt(xr, xc, x + 1, x, bx, by)));
                         float after = Math.max(turnAt(xr, xc, x, x, rr, cc), Math.max(turnAt(xr, xc, x - 1, x, rr, cc), turnAt(xr, xc, x + 1, x, rr, cc)));
                         if (after > Math.max(before, PLAN_CORNER)) continue;
@@ -5546,7 +5585,7 @@ public final class RiverRouter {
                     boolean moved = false;
                     for (int x = 1; x + 1 < nw; x++) {
                         if (!free[x] || rmin[x] <= 0f) continue;
-                        int t = x - pre, sp = span[x];
+                        int sp = span[x];
                         float ax = xr[x - sp], ay = xc[x - sp], bx = xr[x], by = xc[x], cx = xr[x + sp], cy = xc[x + sp];
                         float A = (float) Math.hypot(bx - ax, by - ay), B = (float) Math.hypot(cx - bx, cy - by), C = (float) Math.hypot(cx - ax, cy - ay);
                         float cr = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
@@ -5555,7 +5594,7 @@ public final class RiverRouter {
                         boolean done = false;
                         for (float f : tryR) {
                             float rr = bx + f * mr, cc = by + f * mc;
-                            if (!planFits(rr, cc, margin[t], gmin[t], gmax[t])) continue;
+                            if (!nodeFits(x, rr, cc, pre, len, hs, ts, mg, lo, hi)) continue;
                             // (where the floor stops a bend opening out, the move must not leave a
                             // sharper corner by it than the sharpest it takes away: the turn is
                             // spread, not pushed along)
@@ -5574,9 +5613,8 @@ public final class RiverRouter {
                         float turn0 = turnAt(xr, xc, x, x, bx, by);
                         for (int y = x - 1; y <= x + 1; y += 2) {
                             if (!free[y]) continue;
-                            int ty = y - pre;
                             float yr = xr[y], yc = xc[y], rr = yr - 0.4f * mr, cc = yc - 0.4f * mc;
-                            if (!planFits(rr, cc, margin[ty], gmin[ty], gmax[ty])) continue;
+                            if (!nodeFits(y, rr, cc, pre, len, hs, ts, mg, lo, hi)) continue;
                             float before = Math.max(turnAt(xr, xc, y, y, yr, yc), Math.max(turnAt(xr, xc, y - 1, y, yr, yc), turnAt(xr, xc, y + 1, y, yr, yc)));
                             float after = Math.max(turnAt(xr, xc, y, y, rr, cc), Math.max(turnAt(xr, xc, y - 1, y, rr, cc), turnAt(xr, xc, y + 1, y, rr, cc)));
                             if (after > Math.max(before, PLAN_CORNER) || turnAt(xr, xc, x, y, rr, cc) >= turn0) continue;
@@ -5592,6 +5630,129 @@ public final class RiverRouter {
                     r[a + t] = xr[pre + t];
                     c[a + t] = xc[pre + t];
                 }
+                // a corridor whose inner vertex swung keeps its straight first stretch as a fixed
+                // vertex of its own (the tail first, so the head's indices hold)
+                if (ts != null && Math.hypot(xr[pre + len] - r[b + 1], xc[pre + len] - c[b + 1]) > 1e-4f) {
+                    r[b + 1] = xr[pre + len];
+                    c[b + 1] = xc[pre + len];
+                    insertFixed(b + 2, ts[0], ts[1], lv[b + 1], q[b + 1]);
+                }
+                if (hs != null && Math.hypot(xr[pre - 1] - r[a - 1], xc[pre - 1] - c[a - 1]) > 1e-4f) {
+                    r[a - 1] = xr[pre - 1];
+                    c[a - 1] = xc[pre - 1];
+                    insertFixed(a - 1, hs[0], hs[1], lv[a - 1], q[a - 1]);
+                    interiorStart++;
+                    interiorEnd++;
+                }
+            }
+
+            /**
+             * Relief version 7: where a river of width w (m) crosses by the corridor whose inner
+             * fixed vertex is {@code in} (its end on the edge, {@code edge}), and is wide enough to
+             * have a planform, the point about half a width in along it where its straight stretch
+             * now ends, and the corridor's direction, inwards: {r, c, dr, dc}; null where it keeps
+             * its full straight stretch.
+             */
+            private float[] corridorSwing(int in, int edge, float w) {
+                if (w <= PLAN_MIN_W || in < 0 || edge < 0 || in >= n || edge >= n || !fix[in] || !fix[edge]) return null;
+                if (Math.abs(in - edge) != 1) return null;
+                float dr = r[in] - r[edge], dc = c[in] - c[edge], l = (float) Math.hypot(dr, dc);
+                float d0 = Math.min(0.5f * l, CORRIDOR_KEEP * w / SAMPLE_M);
+                if (l - d0 < 0.1f) return null;
+                dr /= l;
+                dc /= l;
+                return new float[]{r[edge] + d0 * dr, c[edge] + d0 * dc, dr, dc, d0};
+            }
+
+            /** Points along a swinging corridor's straight first stretch, up to its end. */
+            private static float[][] swingGhosts(float[] sw, float mean) {
+                float step = Math.min(mean, 0.45f * sw[4]);
+                return new float[][]{{sw[0] - 2f * step * sw[2], sw[1] - 2f * step * sw[3]},
+                        {sw[0] - step * sw[2], sw[1] - step * sw[3]}, {sw[0], sw[1]}};
+            }
+
+            /**
+             * Whether node x of a planform's working course may lie at (rr, cc): on the floor and
+             * off the edges, and a swinging corridor's inner vertex no nearer its edge than its
+             * straight stretch's end and swung across no more than {@link #CORRIDOR_SWING} per
+             * unit along from there.
+             */
+            private boolean nodeFits(int x, float rr, float cc, int pre, int len, float[] hs, float[] ts,
+                                     float[] mg, float[] lo, float[] hi) {
+                float[] sw = hs != null && x == pre - 1 ? hs : ts != null && x == pre + len ? ts : null;
+                if (sw != null) {
+                    float vr = rr - sw[0], vc = cc - sw[1];
+                    float along = vr * sw[2] + vc * sw[3], across = Math.abs(vr * sw[3] - vc * sw[2]);
+                    if (along <= 0f || across > CORRIDOR_SWING * along) return false;
+                }
+                return planFits(rr, cc, mg[x], lo[x], hi[x]);
+            }
+
+            /**
+             * Relief version 7: splits the interior's first and last stretches, where they run
+             * straight on from a crossing's corridor for more than a couple of pixels, into
+             * stretches a pixel long (new interior vertices along the same line, levels between
+             * those at its ends); returns {@code ground} for the interior as it then lies.
+             */
+            private float[] densifyEnds(float[] ground) {
+                float px = 1f / LC;
+                float[] g = ground;
+                int b = interiorEnd;
+                if (exitC != null && b + 1 < n && fix[b + 1] && b > interiorStart) {
+                    float d = (float) Math.hypot(r[b + 1] - r[b], c[b + 1] - c[b]);
+                    int m = (int) Math.floor(d / px);
+                    if (m >= 3) {
+                        float[] ng = Arrays.copyOf(g, g.length + m - 1);
+                        float r0 = r[b], c0 = c[b], r1 = r[b + 1], c1 = c[b + 1], l0 = lv[b], l1 = lv[b + 1], qq = q[b];
+                        for (int j = 1; j < m; j++) {
+                            float t = j / (float) m;
+                            float rr = r0 + t * (r1 - r0), cc = c0 + t * (c1 - c0);
+                            insertAt(b + j, rr, cc, l0 + t * (l1 - l0), qq, false);
+                            ng[g.length + j - 1] = grid.fine.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                        }
+                        interiorEnd += m - 1;
+                        g = ng;
+                    }
+                }
+                int a = interiorStart;
+                if (entryC != null && a >= 1 && fix[a - 1] && a < interiorEnd) {
+                    float d = (float) Math.hypot(r[a] - r[a - 1], c[a] - c[a - 1]);
+                    int m = (int) Math.floor(d / px);
+                    if (m >= 3) {
+                        float[] ng = new float[g.length + m - 1];
+                        System.arraycopy(g, 0, ng, m - 1, g.length);
+                        float r0 = r[a - 1], c0 = c[a - 1], r1 = r[a], c1 = c[a], l0 = lv[a - 1], l1 = lv[a], qq = q[a];
+                        for (int j = 1; j < m; j++) {
+                            float t = j / (float) m;
+                            float rr = r0 + t * (r1 - r0), cc = c0 + t * (c1 - c0);
+                            insertAt(a + j - 1, rr, cc, l0 + t * (l1 - l0), qq, false);
+                            ng[j - 1] = grid.fine.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                        }
+                        interiorEnd += m - 1;
+                        g = ng;
+                    }
+                }
+                return g;
+            }
+
+            /** Inserts a fixed vertex before index at (the interior's bounds are the caller's). */
+            private void insertFixed(int at, float rr, float cc, float l, float qq) {
+                insertAt(at, rr, cc, l, qq, true);
+            }
+
+            /** Inserts a vertex before index at (the interior's bounds are the caller's). */
+            private void insertAt(int at, float rr, float cc, float l, float qq, boolean f) {
+                add(0f, 0f, 0f, 0f, false);
+                System.arraycopy(r, at, r, at + 1, n - 1 - at);
+                System.arraycopy(c, at, c, at + 1, n - 1 - at);
+                System.arraycopy(lv, at, lv, at + 1, n - 1 - at);
+                System.arraycopy(q, at, q, at + 1, n - 1 - at);
+                System.arraycopy(fix, at, fix, at + 1, n - 1 - at);
+                r[at] = rr;
+                c[at] = cc;
+                lv[at] = l;
+                q[at] = qq;
+                fix[at] = f;
             }
 
             /**
