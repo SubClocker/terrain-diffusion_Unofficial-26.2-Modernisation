@@ -425,6 +425,7 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldSeaIce.version() << 1;       // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldDesert.version() << 2;       // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldGlacial.version() << 3;      // 2 bits
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 5;        // 2 bits
         return f;
     }
 

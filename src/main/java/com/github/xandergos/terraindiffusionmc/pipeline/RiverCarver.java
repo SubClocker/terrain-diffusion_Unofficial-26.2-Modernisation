@@ -170,7 +170,7 @@ final class RiverCarver {
         int nJunctions = 0;
         for (int ci = ci0; ci <= ci1; ci++) {
             for (int cj = cj0; cj <= cj1; cj++) {
-                RiverRouter.CellRivers cr = router.cell(ci, cj);
+                RiverRouter.CellRivers cr = com.github.xandergos.terraindiffusionmc.hydro.Waterfalls.shape(router.cell(ci, cj));   // waterfalls (identity when off)
                 if (cr.isEmpty()) continue;
                 // block pixels of this window inside this cell
                 int cr0 = Math.max(0, ci * HydroNetwork.CELL * scale - i0);

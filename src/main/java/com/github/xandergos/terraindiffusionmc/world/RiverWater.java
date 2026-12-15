@@ -99,6 +99,11 @@ public final class RiverWater {
                     int ground = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
                     // only the channel itself: caves far below the bed keep the usual fluids
                     if (y < level && y >= ground - 2) return new Aquifer.FluidStatus(level, water);
+                    // waterfalls: a curtain over a drop of two blocks or more (identity when off)
+                    if (y >= level && WorldFalls.falls()) {
+                        BlockState c = RiverCurtain.at(x, y, z, level, water);
+                        if (c != null) return new Aquifer.FluidStatus(y + 1, c);
+                    }
                 }
             }
             return base.computeFluid(x, y, z);

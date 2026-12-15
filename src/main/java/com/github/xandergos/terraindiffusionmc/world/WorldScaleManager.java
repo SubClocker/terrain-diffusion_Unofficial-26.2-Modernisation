@@ -71,6 +71,7 @@ public final class WorldScaleManager {
             WorldSoils.set(saved.getFeatureVersion(WorldSoils.KEY));
             WorldDesert.set(saved.getDesertVersion());   // feat-desert
             FeatureVersions.applySaved(saved);
+            WorldFalls.set(saved.getFeatureVersion(WorldFalls.KEY));   // waterfalls
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
@@ -90,6 +91,7 @@ public final class WorldScaleManager {
             WorldSoils.set(WorldSoils.CURRENT);
             WorldDesert.set(WorldDesert.CURRENT);   // feat-desert
             FeatureVersions.applyNew();
+            WorldFalls.set(WorldFalls.CURRENT);   // waterfalls
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
@@ -113,6 +115,7 @@ public final class WorldScaleManager {
             WorldSoils.set(WorldSoils.CLASSIC);
             WorldDesert.set(WorldDesert.CLASSIC);   // feat-desert
             FeatureVersions.applyClassic();
+            WorldFalls.set(WorldFalls.NONE);   // waterfalls
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
@@ -220,6 +223,7 @@ public final class WorldScaleManager {
             worldScaleSettingsState.setFeatureVersion(WorldSoils.KEY, WorldSoils.CLASSIC);
             worldScaleSettingsState.setDesertVersion(WorldDesert.CLASSIC);   // feat-desert
             FeatureVersions.storeClassic(worldScaleSettingsState);
+            worldScaleSettingsState.setFeatureVersion(WorldFalls.KEY, WorldFalls.NONE);   // waterfalls
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -247,6 +251,7 @@ public final class WorldScaleManager {
             WorldSeaIce.save(worldScaleSettingsState, WorldSeaIce.CURRENT);   // feature versions
             worldScaleSettingsState.setFeatureVersion(WorldSoils.KEY, WorldSoils.CURRENT);
             FeatureVersions.storeNew(worldScaleSettingsState);
+            worldScaleSettingsState.setFeatureVersion(WorldFalls.KEY, WorldFalls.CURRENT);   // waterfalls
             ContinentSize pendingContinents = ContinentSize.consumePending();
             if (pendingContinents != null) worldScaleSettingsState.setContinentSize(pendingContinents);
             Integer pendingStartMonth = WorldCalendar.consumePending();
@@ -311,6 +316,7 @@ public final class WorldScaleManager {
         WorldSoils.set(worldScaleSettingsState.getFeatureVersion(WorldSoils.KEY));
         bordersChanged |= WorldDesert.set(worldScaleSettingsState.getDesertVersion());   // feat-desert
         boolean featuresChanged = FeatureVersions.applySaved(worldScaleSettingsState);
+        bordersChanged |= WorldFalls.set(worldScaleSettingsState.getFeatureVersion(WorldFalls.KEY));   // waterfalls
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
