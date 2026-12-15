@@ -56,6 +56,11 @@ public final class LocalTerrainProvider {
         public final short[][] flow;
         public final int width;
         public final int height;
+        /**
+         * feat-desert: desert surface class per column ({@link DesertDunes}: 0 none), or null (desert version 0 and
+         * tiles without desert). Set once, right after construction, by the tile generator.
+         */
+        public byte[][] desert;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -348,7 +353,9 @@ public final class LocalTerrainProvider {
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
-                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version();
+                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()
+                // feat-desert: only worlds with desert landforms get a different key (version 0 keys unchanged)
+                + com.github.xandergos.terraindiffusionmc.world.WorldDesert.version() * 0x1000_0000;
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
@@ -586,7 +593,15 @@ public final class LocalTerrainProvider {
         if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
             ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM);
         }
+        // feat-desert begin: ground before carving, so the dunes can keep clear of the carved channels
+        float[] preCarve = com.github.xandergos.terraindiffusionmc.world.WorldDesert.on() ? elevOutBig.clone() : null;
+        // feat-desert end
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
+        // feat-desert begin: heightmap dunes (one contiguous block after the carver; biomes still use elevSmooth)
+        DesertDunes.Tile desert = preCarve == null ? null
+                : DesertDunes.apply(elevOutBig, preCarve, elevSmoothBig, rivers.water(), climate, terrain, H, W, i1, j1, pixelSizeM,
+                        instanceSeed);
+        // feat-desert end
         float[] elevOut = cropInner(elevOutBig, H, W);
 
         short[] biomeFlat;
@@ -599,7 +614,9 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
-        return buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
+        return data;
     }
 
     /**

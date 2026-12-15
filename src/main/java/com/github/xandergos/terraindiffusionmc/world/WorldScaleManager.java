@@ -64,6 +64,7 @@ public final class WorldScaleManager {
             WorldStrata.set(saved.getStrataVersion());
             WorldRelief.set(saved.getReliefVersion());
             WorldBiomes.set(saved.getBiomeVersion());
+            WorldDesert.set(saved.getDesertVersion());   // feat-desert
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
@@ -75,6 +76,7 @@ public final class WorldScaleManager {
             WorldStrata.set(WorldStrata.CURRENT);
             WorldRelief.set(WorldRelief.CURRENT);
             WorldBiomes.set(WorldBiomes.pendingOrDefault());
+            WorldDesert.set(WorldDesert.CURRENT);   // feat-desert
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
@@ -87,6 +89,7 @@ public final class WorldScaleManager {
             WorldStrata.set(WorldStrata.CLASSIC);
             WorldRelief.set(WorldRelief.CLASSIC);
             WorldBiomes.set(WorldBiomes.CLASSIC);
+            WorldDesert.set(WorldDesert.CLASSIC);   // feat-desert
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
@@ -176,6 +179,7 @@ public final class WorldScaleManager {
             worldScaleSettingsState.setReliefVersion(WorldRelief.CLASSIC);
             // its chunks already show the classic biome borders
             worldScaleSettingsState.setBiomeVersion(WorldBiomes.CLASSIC);
+            worldScaleSettingsState.setDesertVersion(WorldDesert.CLASSIC);   // feat-desert
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -193,6 +197,7 @@ public final class WorldScaleManager {
             worldScaleSettingsState.setDecorVersion(WorldDecor.CURRENT);
             worldScaleSettingsState.setStrataVersion(WorldStrata.CURRENT);
             worldScaleSettingsState.setReliefVersion(WorldRelief.CURRENT);
+            worldScaleSettingsState.setDesertVersion(WorldDesert.CURRENT);   // feat-desert
             Integer pendingBiomes = WorldBiomes.consumePending();
             worldScaleSettingsState.setBiomeVersion(pendingBiomes != null ? pendingBiomes : WorldBiomes.CURRENT);
             ContinentSize pendingContinents = ContinentSize.consumePending();
@@ -233,6 +238,7 @@ public final class WorldScaleManager {
         WorldStrata.set(worldScaleSettingsState.getStrataVersion());
         boolean reliefChanged = WorldRelief.set(worldScaleSettingsState.getReliefVersion());
         boolean bordersChanged = WorldBiomes.set(worldScaleSettingsState.getBiomeVersion());
+        bordersChanged |= WorldDesert.set(worldScaleSettingsState.getDesertVersion());   // feat-desert
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
