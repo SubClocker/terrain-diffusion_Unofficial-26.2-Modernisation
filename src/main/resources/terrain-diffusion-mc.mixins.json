@@ -33,6 +33,8 @@
     "SurfaceSystemBandMixin",
     "SweetBerryBushFarmingMixin",
     "TreeFeatureMixin",
+    "ConfiguredFeatureCoastMixin",
+    "ChunkGeneratorCoastMixin",
     "VerticalAnchorAbsoluteMixin",
     "WeatherCommandMixin",
     "WorldCarverMixin",

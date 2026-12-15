@@ -54,6 +54,8 @@ public final class LocalTerrainProvider {
         public final short[][] water;
         /** River current per column (angle in the high byte, 256 steps from +X towards +Z; strength in the low byte), or null. */
         public final short[][] flow;
+        /** Shore zones of coast version 1 ({@link CoastStep}), H x W row-major, or null (classic worlds, inland tiles). */
+        public short[] shore;
         public final int width;
         public final int height;
 
@@ -343,13 +345,15 @@ public final class LocalTerrainProvider {
      * long outgrown it and ran into the continent size).
      */
     private static int worldOptions() {
-        return (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
+        int o = (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
                 + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()) * 2
                 + com.github.xandergos.terraindiffusionmc.world.WorldGround.version();
+        // coast version 1 flips every bit: classic worlds keep the number (and their caches) they had
+        return com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() ? ~o : o;
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
@@ -606,6 +610,10 @@ public final class LocalTerrainProvider {
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink());
         }
+        // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
+        CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
+                ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
+                        elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
 
         short[] biomeFlat;
@@ -618,7 +626,10 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
-        return buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        if (coast != null) coast.overrideBiomes(biomeFlat);
+        HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        if (coast != null) data.shore = coast.zones();
+        return data;
     }
 
     /**

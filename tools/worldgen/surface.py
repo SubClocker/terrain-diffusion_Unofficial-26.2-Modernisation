@@ -289,7 +289,8 @@ def full_rule(biome_surfaces):
         r_if({"type": "minecraft:vertical_gradient", "random_name": "minecraft:bedrock_floor",
               "true_at_and_below": {"above_bottom": 0}, "false_at_and_above": {"above_bottom": 5}},
              r_block(S("bedrock"))),
-        r_if({"type": "minecraft:above_preliminary_surface"}, r_seq(per_biome)),
+        # the shore zones of coast version 1 first (nothing in classic worlds): CoastSurfaceRule
+        r_if({"type": "minecraft:above_preliminary_surface"}, r_seq([{"type": "terrain-diffusion-mc:shore"}] + per_biome)),
         # rock layers, ores and the deepslate crust (which starts 63 blocks below sea level)
         STRATA,
     ])

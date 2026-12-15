@@ -65,6 +65,7 @@ public final class WorldScaleManager {
             WorldRelief.set(saved.getReliefVersion());
             WorldBiomes.set(saved.getBiomeVersion());
             WorldGround.set(saved.getGroundVersion());
+            WorldCoast.set(saved.getCoastVersion());
             ContinentSize.set(saved.getContinentSize());
             WorldCalendar.apply(saved.getCalendarOffsetDays());
             WorldFarming.set(saved.getFarming());
@@ -77,6 +78,7 @@ public final class WorldScaleManager {
             WorldRelief.set(WorldRelief.CURRENT);
             WorldBiomes.set(WorldBiomes.pendingOrDefault());
             WorldGround.set(WorldGround.CURRENT);
+            WorldCoast.set(WorldCoast.CURRENT);
             ContinentSize.set(ContinentSize.pendingOrDefault());
             WorldCalendar.apply(WorldCalendar.offsetForStartMonth(WorldCalendar.pendingStartMonthOrDefault()));
             WorldFarming.set(WorldFarming.pendingOrDefault());
@@ -90,6 +92,7 @@ public final class WorldScaleManager {
             WorldRelief.set(WorldRelief.CLASSIC);
             WorldBiomes.set(WorldBiomes.CLASSIC);
             WorldGround.set(WorldGround.CLASSIC);
+            WorldCoast.set(WorldCoast.CLASSIC);
             ContinentSize.set(ContinentSize.DEFAULT);
             WorldCalendar.apply(0L);
             WorldFarming.set(WorldFarming.GENTLE);
@@ -180,6 +183,7 @@ public final class WorldScaleManager {
             // its chunks already show the classic biome borders
             worldScaleSettingsState.setBiomeVersion(WorldBiomes.CLASSIC);
             worldScaleSettingsState.setGroundVersion(WorldGround.CLASSIC);
+            worldScaleSettingsState.setCoastVersion(WorldCoast.CLASSIC);
         } else if (!worldScaleSettingsState.hasExplicitScale()) {
             Integer pendingScale = WorldScaleSelectionState.consumePendingScale();
             Integer typeScale = scaleFromDimensionType(serverWorld);
@@ -200,6 +204,7 @@ public final class WorldScaleManager {
             Integer pendingBiomes = WorldBiomes.consumePending();
             worldScaleSettingsState.setBiomeVersion(pendingBiomes != null ? pendingBiomes : WorldBiomes.CURRENT);
             worldScaleSettingsState.setGroundVersion(WorldGround.CURRENT);
+            worldScaleSettingsState.setCoastVersion(WorldCoast.CURRENT);
             ContinentSize pendingContinents = ContinentSize.consumePending();
             if (pendingContinents != null) worldScaleSettingsState.setContinentSize(pendingContinents);
             Integer pendingStartMonth = WorldCalendar.consumePending();
@@ -239,6 +244,7 @@ public final class WorldScaleManager {
         boolean reliefChanged = WorldRelief.set(worldScaleSettingsState.getReliefVersion());
         boolean bordersChanged = WorldBiomes.set(worldScaleSettingsState.getBiomeVersion());
         boolean groundChanged = WorldGround.set(worldScaleSettingsState.getGroundVersion());
+        groundChanged |= WorldCoast.set(worldScaleSettingsState.getCoastVersion());
         // a changed continent size rebuilds the pipeline in LocalTerrainProvider.init, which follows
         ContinentSize.set(worldScaleSettingsState.getContinentSize());
         WorldCalendar.apply(worldScaleSettingsState.getCalendarOffsetDays());
