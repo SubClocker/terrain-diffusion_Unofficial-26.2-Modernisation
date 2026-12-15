@@ -1089,7 +1089,8 @@ public final class PlanetMap implements HintMap {
      * The polar continent's ice biomes on a window of blocks (z rows from i1, x columns from j1; {@code scale} blocks
      * per native pixel), after the classifier: ice shelf only where the continent has a shelf (pack ice instead of
      * shelf elsewhere), ice sheet on the ice (blue ice kept), nunataks where the ground rises out of it, dry valleys
-     * in the ice-free oases. Other places (the peninsula's tip, islands) keep the classifier's biome.
+     * in the ice-free oases; the coastal fringe of the ice is ice sheet too. Ground off the ice (beyond the supercontinent's
+     * ice margin, block islands, land the model adds past the coast) keeps the classifier's biome.
      */
     public void polarBiomes(short[] ids, float[] elev, int i1, int j1, int H, int W, int scale) {
         long cellB = (long) WorldPlanet.CELL_PX * scale, poleB = (long) WorldPlanet.POLE_PX * scale;
@@ -1127,7 +1128,11 @@ public final class PlanetMap implements HintMap {
                     continue;
                 }
                 double wi = smooth(15, 50, polar.iceDistance(x, y)) * (1 - free);
-                if (wi <= 0.5) continue;
+                if (wi <= 0.5) {
+                    // the coastal fringe keeps the model's ground, but it is still under the ice sheet's edge
+                    if (polar.iceDistance(x, y) > 2 && id != blue && id != nun) ids[k] = sheet;
+                    continue;
+                }
                 if (elev[k] > polar.iceSurface(x, y) + 40) {
                     if (id != dry) ids[k] = nun;
                 } else if (id != blue) {
