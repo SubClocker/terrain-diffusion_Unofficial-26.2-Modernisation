@@ -218,9 +218,14 @@ public final class LegacyRegionalView implements RegionalView {
         out.tClimC = tc;
         out.amplitudeK = Math.min(30f, ac * Seasons.scale());
         out.coldestDoy = Seasons.coldestDoy(ac);
-        // a planet's southern hemisphere: the coldest day half a year on
+        // a planet's southern hemisphere: the coldest day half a year on; over 8S-8N the two hemispheres' seasons
+        // blend, and as the shape is a cosine the blend is the nearer hemisphere's phase at amplitude |1 - 2 wS|
         double planetLat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
-        if (planetLat < 0) out.coldestDoy = (float) ((out.coldestDoy + 182.5) % 365.0);
+        if (!Double.isNaN(planetLat) && Math.abs(planetLat) < 8) {
+            double wS = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(planetLat);
+            out.amplitudeK = (float) (out.amplitudeK * Math.abs(1 - 2 * wS));
+            if (wS > 0.5) out.coldestDoy = (float) ((out.coldestDoy + 182.5) % 365.0);
+        } else if (planetLat < 0) out.coldestDoy = (float) ((out.coldestDoy + 182.5) % 365.0);
         out.maritime = sea ? 1f : 0.5f;
         out.phiEffDeg = (float) com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(xM, zM);
         out.pAnnualMm = p;

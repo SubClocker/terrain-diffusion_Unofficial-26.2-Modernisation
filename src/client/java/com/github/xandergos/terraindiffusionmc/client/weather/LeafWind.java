@@ -110,8 +110,11 @@ public final class LeafWind {
         float temp = ClientWeather.temperature();
         if (!(temp >= 20f) && level.getBlockState(pos).is(AUTUMN_LEAVES)) {
             int doy = Season.dayOfYearOfDay(Season.dayIndex(level.getOverworldClockTime()));
-            double d = (doy - 290) / 28.0;
-            autumn = Math.exp(-d * d);
+            // a planet's southern hemisphere has its autumn half a year on (blended over 8S-8N)
+            autumn = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(dd -> {
+                double d = (dd - 290) / 28.0;
+                return Math.exp(-d * d);
+            }, doy, pos.getZ() * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.metresPerBlock());
         }
         double exposed = level.canSeeSky(pos.above()) ? 1.0 : 0.4;
         double extra = 5.0 * windT * (1.0 + 3.0 * autumn) * exposed * setting / 100.0;
