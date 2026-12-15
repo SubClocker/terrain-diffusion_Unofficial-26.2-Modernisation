@@ -46,6 +46,8 @@ final class PlanetPeninsulas {
         double[] x, y, z, rad, h;
         /** Length (km) of the coastal field ramp; interior rise (field units) of wide bodies. */
         double ramp, inner;
+        /** The crest: its offset from the axis (share of the half-width, signed) and how far it is broken into massifs (0-1). */
+        double off, massif;
         double cx, cy, cz, cosReach, cosNear, reach;
     }
 
@@ -62,13 +64,18 @@ final class PlanetPeninsulas {
     private byte[] near;
     /** The field value of sea level the features are built on (set by {@link PlanetMap}). */
     float sea;
-    private final FastNoiseLite w1x, w1y, w1z, w2x, w2y, w2z, e1, e2;
+    private final FastNoiseLite w1x, w1y, w1z, w2x, w2y, w2z, e1, e2, e3;
 
     // ---- placement state
     private final SplittableRandom r;
     private final boolean landNorth;
     private final boolean[] land;
     private final int[] comp;
+    private List<Integer> sizes;
+    private double[] areaM;
+    private int curId;
+    /** Unit vectors of the grid cells (for stamping placed features into the land mask). */
+    private double[] gx, gy, gz;
     private final List<double[]> roots = new ArrayList<>();   // x, y, z, exclusion km
 
     private PlanetPeninsulas(long seed, boolean landNorth, boolean[] land, int[] comp) {
@@ -85,6 +92,7 @@ final class PlanetPeninsulas {
         w2z = noise(s ^ 0x2006, 1f / 170f, 2);
         e1 = noise(s ^ 0x2007, 1f / 230f, 3);
         e2 = noise(s ^ 0x2008, 1f / 60f, 3);
+        e3 = noise(s ^ 0x2009, 1f / 360f, 2);
     }
 
     private static FastNoiseLite noise(int seed, float frequency, int octaves) {
@@ -139,7 +147,7 @@ final class PlanetPeninsulas {
         for (Chain c : chains) {
             if (qx * c.cx + qy * c.cy + qz * c.cz < c.cosReach) continue;
             // nearest point of the chain: the largest (radius - distance)
-            double best = Double.NEGATIVE_INFINITY, bestR = 1, bestH = 0, bestD = 0;
+            double best = Double.NEGATIVE_INFINITY, bestR = 1, bestH = 0, bestD = 0, bestSide = 1;
             int n = c.x.length;
             for (int i = 0; i < n - 1; i++) {
                 double ax = c.x[i], ay = c.y[i], az = c.z[i];
@@ -154,6 +162,9 @@ final class PlanetPeninsulas {
                     bestR = rad;
                     bestD = dist;
                     bestH = c.h[i] + t * (c.h[i + 1] - c.h[i]);
+                    // which side of the axis: the sign of q . (a x b)
+                    bestSide = qx * (ay * c.z[i + 1] - az * c.y[i + 1]) + qy * (az * c.x[i + 1] - ax * c.z[i + 1])
+                            + qz * (ax * c.y[i + 1] - ay * c.x[i + 1]) < 0 ? -1 : 1;
                 }
             }
             if (best < -c.reach - 0.8 * bestR) continue;
@@ -164,8 +175,10 @@ final class PlanetPeninsulas {
                         rough1 = e1.GetNoise(nx, ny, nz);
                         rough2 = e2.GetNoise(nx, ny, nz);
                     }
-                    double u = best / bestR;
-                    range = Math.max(range, bestH * (0.8 + 0.6 * rough1 + 0.4 * rough2) * u * Math.sqrt(u));
+                    // massifs and passes along it, the crest off the middle
+                    double m = (1 - c.massif) + c.massif * smooth(-0.3, 0.15, e3.GetNoise(nx, ny, nz));
+                    double u = Math.max(0, 1 - Math.abs(bestSide * bestD - c.off * bestR) / (bestR * (1 - 0.6 * Math.abs(c.off))));
+                    range = Math.max(range, bestH * m * (0.8 + 0.6 * rough1 + 0.4 * rough2) * u * Math.sqrt(u));
                 }
                 continue;
             }
@@ -173,20 +186,25 @@ final class PlanetPeninsulas {
                 rough1 = e1.GetNoise(nx, ny, nz);
                 rough2 = e2.GetNoise(nx, ny, nz);
             }
-            // the edge wanders by up to a third of the local half-width, so a narrow neck is never cut
-            double amp = c.kind == CARVE ? Math.min(80, 0.6 * bestR) : Math.min(150, 0.8 * bestR);
-            double p = best + amp * rough1 + Math.min(22, 0.3 * bestR) * rough2;
+            // the edge wanders by less than the local half-width (0.45 + 0.2 of it at most), so the axis of a narrow
+            // peninsula stays above the sea and it is never cut into slivers
+            double amp = c.kind == CARVE ? Math.min(80, 0.5 * bestR) : Math.min(150, 0.45 * bestR);
+            double p = best + amp * rough1 + Math.min(22, 0.2 * bestR) * rough2;
             if (c.kind == LAND) {
                 double u = p / c.ramp;
                 double v = p > 0 ? K * Math.tanh(u) + c.inner * smooth(0, 5 * c.ramp, p) + 0.6 * d * smooth(0, 160, p)
                         : K * u * (1 + (p / 120) * (p / 120));
-                // the spine: a ridge along the axis (a low one on every peninsula, so coast detail cannot cut it)
                 if (p > 0) {
-                    double across = bestD / (0.5 * bestR + 25);
-                    if (across < 1) {
-                        // peaks and saddles along the crest
-                        double crest = bestH * (0.75 + 0.5 * rough1 + 0.35 * rough2);
-                        v += (0.04 + Math.max(0, crest)) * Math.pow(1 - across, 1.4) * smooth(0, 0.3 * bestR, p);
+                    // a low flat back on every peninsula (no crest line), so coast detail cannot cut it
+                    v += 0.035 * smooth(0, 0.5 * bestR, p);
+                    // the range, where the form has one: off the axis towards one coast, in massifs with passes between
+                    if (bestH > 0) {
+                        double across = Math.abs(bestSide * bestD - c.off * bestR) / (0.45 * bestR + 20);
+                        if (across < 1) {
+                            double m = (1 - c.massif) + c.massif * smooth(-0.3, 0.15, e3.GetNoise(nx, ny, nz));
+                            double crest = bestH * m * (0.75 + 0.5 * rough1 + 0.35 * rough2);
+                            v += Math.max(0, crest) * Math.pow(1 - across, 1.4) * smooth(0, 0.3 * bestR, p);
+                        }
                     }
                 }
                 if (v > landV) landV = v;
@@ -317,6 +335,19 @@ final class PlanetPeninsulas {
         }
         PlanetPeninsulas pp = new PlanetPeninsulas(seed, landNorth, land, comp);
         pp.sea = sea0;
+        pp.sizes = sizes;
+        pp.gx = new double[GW * GH];
+        pp.gy = new double[GW * GH];
+        pp.gz = new double[GW * GH];
+        for (int g = 0; g < GH; g++) {
+            double lat = WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G)));
+            for (int c = 0; c < GW; c++) {
+                double[] v = vec(lat, 2 * Math.PI * c / GW);
+                pp.gx[g * GW + c] = v[0];
+                pp.gy[g * GW + c] = v[1];
+                pp.gz[g * GW + c] = v[2];
+            }
+        }
         // coast cells of each landmass
         List<List<Integer>> coasts = new ArrayList<>();
         for (int i = 0; i < sizes.size(); i++) coasts.add(null);
@@ -329,27 +360,41 @@ final class PlanetPeninsulas {
                 if (coasts.get(id) == null) coasts.set(id, new ArrayList<>());
                 coasts.get(id).add(k);
             }
-        double cellM = (G * PlanetMap.KM_PER_CELL) * (G * PlanetMap.KM_PER_CELL) / 1e6;
-        int isthmuses = 0;
+        // the area of a landmass: its cells weighted by their true size (the grid's cells are not equal in area in
+        // every layout), in million km2
+        double[] areaM = new double[sizes.size()];
+        double cellKm = G * PlanetMap.KM_PER_CELL;
+        for (int g = 0; g < GH; g++) {
+            double la = WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G)));
+            double lb = WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G + G)));
+            // a cell: its east-west size at this latitude times its north-south size
+            double a = cellKm * Math.cos(Math.toRadians(la)) * Math.abs(Math.toRadians(la - lb)) * R_KM / 1e6;
+            for (int c = 0; c < GW; c++) areaM[comp[g * GW + c]] += a;
+        }
+        pp.areaM = areaM;
+        boolean isthmus = false;
         for (int id = 1; id < sizes.size(); id++) {
-            double area = sizes.get(id) * cellM;
+            double area = areaM[id];
             List<Integer> coast = coasts.get(id);
             if (area < 0.25 || coast == null || coast.size() < 8) continue;
+            pp.curId = id;
             SplittableRandom r = pp.r;
-            // how many: with the continent's size (a Eurasia: several subcontinents and many peninsulas)
-            // (the supercontinent's coast is plainer to start with, so it gets more per area)
-            double perSub = supercontinent ? 14 : 20, perNar = supercontinent ? 6.5 : 10, perCape = supercontinent ? 9 : 13;
-            int nSub = (int) Math.min(supercontinent ? 9 : 5, Math.floor(area / perSub * (0.6 + 0.8 * r.nextDouble()) + 0.8 * r.nextDouble()));
-            int nNar = (int) Math.min(supercontinent ? 16 : 9, Math.floor(area / perNar * (0.6 + 0.8 * r.nextDouble())
-                    + r.nextDouble() * (area > 2 ? 1.5 : 0.6)));
-            if (area > 3) nNar = Math.max(1, nNar);
-            int nCape = (int) Math.min(8, Math.floor(area / perCape * (0.5 + r.nextDouble()) + r.nextDouble()));
+            // how many: with the continent's size. Earth's continents are already about as ragged as Earth's at the
+            // scale of peninsulas, so only a few organised forms are added: per 100 M km2 about 2 subcontinents,
+            // 4 narrow peninsulas and 3 capes (the supercontinent's coast is plainer, it gets a little more)
+            double perSub = supercontinent ? 36 : 48, perNar = supercontinent ? 17 : 24, perCape = supercontinent ? 24 : 34;
+            int nSub = (int) Math.min(supercontinent ? 5 : 3, Math.floor(area / perSub * (0.6 + 0.8 * r.nextDouble()) + 0.5 * r.nextDouble()));
+            int nNar = (int) Math.min(supercontinent ? 9 : 5, Math.floor(area / perNar * (0.6 + 0.8 * r.nextDouble())
+                    + r.nextDouble() * (area > 2 ? 0.9 : 0.3)));
+            if (area > 6) nNar = Math.max(1, nNar);
+            int nCape = (int) Math.min(5, Math.floor(area / perCape * (0.5 + r.nextDouble()) + 0.6 * r.nextDouble()));
             for (int k = 0; k < nSub; k++) pp.tryPlace(coast, id, T_SUB_BLOCK, area);
-            if (isthmuses < 2 && area > 2.5 && r.nextDouble() < (supercontinent ? 0.25 : 0.7) && pp.tryPlace(coast, id, T_ISTHMUS, area))
-                isthmuses++;
+            if (!isthmus && area > 2.5 && r.nextDouble() < (supercontinent ? 0.2 : 0.5) && pp.tryPlace(coast, id, T_ISTHMUS, area))
+                isthmus = true;
             for (int k = 0; k < nNar; k++) pp.tryPlace(coast, id, T_NARROW, area);
             for (int k = 0; k < nCape; k++) pp.tryPlace(coast, id, T_CAPE, area);
         }
+        pp.gx = pp.gy = pp.gz = null;
         if (pp.list.isEmpty()) return null;
         pp.finish();
         return pp;
@@ -393,20 +438,76 @@ final class PlanetPeninsulas {
         return max;
     }
 
+    /** Free sea (km) from p along heading t, looked at from {@code from} km out, up to max. */
+    private double seaRun(double[] p, double[] t, double from, double max) {
+        double[] h = t.clone();
+        double[] q = step(p, h, from);
+        for (double s = from; s < max; s += 60) {
+            if (landAt(q)) return s;
+            q = step(q, h, 60);
+        }
+        return max;
+    }
+
+    /** Of 12 directions round p, how many have free sea all the way from {@code from} to {@code far} km. */
+    private int openDirs(double[] p, double from, double far) {
+        double[] north = toward(p, new double[]{0, 0, 1});
+        int n = 0;
+        for (int a = 0; a < 12; a++) if (seaRun(p, turn(p, north, a * Math.PI / 6), from, far) >= far) n++;
+        return n;
+    }
+
     private boolean clearOfRoots(double[] p, double ex) {
         for (double[] q : roots) if (dist(p, q) < ex + q[3]) return false;
         return true;
     }
 
+    /**
+     * Draws a placed chain into the land mask the placement reads (without warp or edge noise), so that what comes
+     * after sees it: nothing is put in the bay or strait a feature has just made, or across it.
+     */
+    private void stamp(Chain c) {
+        if (c.kind == RANGE) return;
+        double sx = 0, sy = 0, sz = 0;
+        for (int i = 0; i < c.x.length; i++) {
+            sx += c.x[i];
+            sy += c.y[i];
+            sz += c.z[i];
+        }
+        double n = Math.sqrt(sx * sx + sy * sy + sz * sz);
+        double[] ctr = {sx / n, sy / n, sz / n};
+        double ext = 0;
+        for (int i = 0; i < c.x.length; i++) ext = Math.max(ext, dist(ctr, new double[]{c.x[i], c.y[i], c.z[i]}) + c.rad[i]);
+        double cosR = Math.cos(Math.min(Math.PI, (ext + 60) / R_KM));
+        for (int k = 0; k < land.length; k++) {
+            double px = gx[k], py = gy[k], pz = gz[k];
+            if (px * ctr[0] + py * ctr[1] + pz * ctr[2] < cosR) continue;
+            for (int i = 0; i < c.x.length - 1; i++) {
+                double ax = c.x[i], ay = c.y[i], az = c.z[i];
+                double bx = c.x[i + 1] - ax, by = c.y[i + 1] - ay, bz = c.z[i + 1] - az;
+                double t = ((px - ax) * bx + (py - ay) * by + (pz - az) * bz) / (bx * bx + by * by + bz * bz);
+                t = t < 0 ? 0 : t > 1 ? 1 : t;
+                double ex = px - ax - t * bx, ey = py - ay - t * by, ez = pz - az - t * bz;
+                if (c.rad[i] + t * (c.rad[i + 1] - c.rad[i]) > Math.sqrt(ex * ex + ey * ey + ez * ez) * R_KM) {
+                    if (c.kind == LAND) {
+                        if (!land[k]) comp[k] = curId;
+                        land[k] = true;
+                    } else land[k] = false;
+                    break;
+                }
+            }
+        }
+    }
+
     private boolean tryPlace(List<Integer> coast, int id, int type, double area) {
-        for (int attempt = 0; attempt < 50; attempt++) {
+        for (int attempt = 0; attempt < 60; attempt++) {
             int k = coast.get(r.nextInt(coast.size()));
             int g = k / GW, c = k % GW;
             double lat = WorldPlanet.latitudeOfRow(Math.max(-ZP, Math.min(ZP, GR0 + g * G)));
             // fewer at high latitude (the grid's cells crowd there)
             if (r.nextDouble() > Math.cos(Math.toRadians(lat))) continue;
             double[] p = vec(lat, 2 * Math.PI * c / GW);
-            if (!inZone(p)) continue;
+            if (!inZone(p) || !land[k]) continue;
             double[] nrm = normalAt(p);
             if (nrm == null) continue;
             double open = nrm[3];
@@ -416,12 +517,12 @@ final class PlanetPeninsulas {
                     : fetch < 2400 ? (r.nextDouble() < 0.8 ? M_COLLISION : M_PASSIVE)
                     : (r.nextDouble() < 0.75 ? M_PASSIVE : r.nextBoolean() ? M_ACTIVE : M_COLLISION);
             boolean ok = switch (type) {
-                case T_SUB_BLOCK -> open > 0.3 && open < 0.72 && fetch > 1400
+                case T_SUB_BLOCK -> open > 0.3 && open < 0.72 && fetch > 1700
                         && (margin != M_ACTIVE || r.nextDouble() < 0.4) && subcontinent(p, nrm, margin, area);
-                case T_NARROW -> open > 0.25 && open < 0.8 && fetch > 700 && narrow(p, nrm, margin, area, null);
-                case T_CAPE -> open > 0.3 && fetch > 500 && cape(p, nrm, margin);
-                case T_ISTHMUS -> fetch > 300 && fetch < 1500 && hit[0] >= 0 && comp[hit[0]] != id
-                        && isthmus(p, nrm, fetch, margin);
+                case T_NARROW -> open > 0.3 && open < 0.75 && fetch > 1000 && narrow(p, nrm, margin, area, null);
+                case T_CAPE -> open > 0.35 && fetch > 800 && cape(p, nrm, margin);
+                case T_ISTHMUS -> fetch > 300 && fetch < 1300 && hit[0] >= 0 && comp[hit[0]] != id && comp[hit[0]] != 0
+                        && areaM[comp[hit[0]]] > 1 && isthmus(p, nrm, fetch, margin);
                 default -> false;
             };
             if (ok) return true;
@@ -450,6 +551,20 @@ final class PlanetPeninsulas {
         return c;
     }
 
+    /** A chain with a crest: {@code off} its offset from the axis, {@code massif} how broken it is. */
+    private Chain chain(int kind, List<double[]> pts, List<Double> rad, List<Double> h, double ramp, double inner,
+                        double off, double massif) {
+        Chain c = chain(kind, pts, rad, h, ramp, inner);
+        c.off = off;
+        c.massif = massif;
+        return c;
+    }
+
+    private void add(Chain c) {
+        list.add(c);
+        stamp(c);
+    }
+
     /** All points clear of the polar regions. */
     private boolean zoneOk(List<double[]> pts, List<Double> rad) {
         for (int i = 0; i < pts.size(); i++) {
@@ -461,85 +576,102 @@ final class PlanetPeninsulas {
     }
 
     /**
-     * A narrow peninsula from root p heading out along nrm: 300-1,500 km long, 50-300 km wide, bent, with islands.
+     * A narrow peninsula from root p heading out along nrm: 400-1,600 km long, 120-420 km wide, bent, with islands.
      * {@code from}: the heading to use instead (a peninsula on a subcontinent), else null.
      */
     private boolean narrow(double[] p, double[] nrm, int margin, double area, double[] from) {
         double u = r.nextDouble();
-        double len = 300 + 1200 * Math.pow(u, 1.6);
-        if (area < 3) len = Math.min(len, 250 + 180 * Math.sqrt(area) * (0.6 + 0.8 * r.nextDouble()));
-        if (from != null) len = 300 + 600 * r.nextDouble();
-        double r0 = Math.max(34, Math.min(150, len * (0.06 + 0.09 * r.nextDouble())));
+        double len = 400 + 1200 * Math.pow(u, 1.5);
+        if (area < 3) len = Math.min(len, 300 + 200 * Math.sqrt(area) * (0.6 + 0.8 * r.nextDouble()));
+        if (from != null) len = 350 + 500 * r.nextDouble();
+        // Baja California 1:10, Italy and Malaya 1:5, Kamchatka 1:4, Florida and Korea 1:3
+        double r0 = Math.max(60, Math.min(210, len * (0.08 + 0.14 * r.nextDouble())));
+        if (from != null) r0 = Math.min(r0, 120);
         double side = r.nextBoolean() ? 1 : -1;
         // active margins: oblique to the coast, a gulf between the peninsula and the mainland (Baja, Kamchatka)
-        double oblique = from != null ? 0 : margin == M_ACTIVE ? Math.toRadians(35 + 30 * r.nextDouble())
-                : Math.toRadians(32 * r.nextDouble());
+        double oblique = from != null ? 0 : margin == M_ACTIVE ? Math.toRadians(30 + 30 * r.nextDouble())
+                : Math.toRadians(30 * r.nextDouble());
         double[] t = from != null ? from.clone() : turn(p, nrm, side * oblique);
-        if (from == null && !clearOfRoots(p, 0.42 * len)) return false;
+        double excl = 0.6 * len + 150;
+        if (from == null && !clearOfRoots(p, excl)) return false;
+        // the sea it runs out into must be wider than it is long: not into a bay or an inland sea
+        if (seaRun(p, t, 200, (margin == M_ACTIVE ? 0.85 : 1.3) * len + 350) < (margin == M_ACTIVE ? 0.85 : 1.3) * len + 350) return false;
         int n = 11;
         double ds = len / (n - 1);
-        double bend = Math.toRadians((20 + 70 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1)) / n;
-        // on an active margin the peninsula curls back along the coast
-        if (margin == M_ACTIVE && from == null) bend = -side * Math.abs(bend) * 0.6;
+        // always bent: 30-90 degrees in all
+        double bend = Math.toRadians((30 + 60 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1)) / n;
+        // on an active margin the peninsula turns back towards the open sea
+        if (margin == M_ACTIVE && from == null) bend = -side * Math.abs(bend) * 0.7;
         double hook = r.nextDouble() < 0.3 ? Math.toRadians((25 + 35 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1)) / 3 : 0;
         double ph = r.nextDouble() * 6.28, fr = 1 + 2 * r.nextDouble(), bulge = 0.12 + 0.2 * r.nextDouble();
-        double spine = margin == M_PASSIVE ? (r.nextDouble() < 0.25 ? 0.1 : 0) : 0.18 + 0.27 * r.nextDouble();
+        // relief: none on passive margins and on one in five of the others; else a range off the axis, in massifs
+        double spine = margin == M_PASSIVE || r.nextDouble() < 0.2 ? 0 : 0.18 + 0.27 * r.nextDouble();
+        double off = (r.nextBoolean() ? 1 : -1) * (0.15 + 0.4 * r.nextDouble());
+        double massif = margin == M_ACTIVE ? 0.1 + 0.6 * r.nextDouble() : 0.3 + 0.7 * r.nextDouble();
         List<double[]> pts = new ArrayList<>();
         List<Double> rad = new ArrayList<>(), hs = new ArrayList<>();
         double[] h = t.clone();
         double[] q = step(p, h, -0.7 * r0);
+        boolean wide = false;
         for (int i = 0; i < n; i++) {
             double s = i / (double) (n - 1);
             double rr = r0 * (1.3 - 0.4 * s) * (1 - 0.62 * smooth(0.72, 1, s)) * (1 + bulge * Math.sin(ph + fr * 6.28 * s));
             pts.add(q);
             rad.add(rr);
             hs.add(spine * smooth(0.02, 0.25, s) * (1 - 0.55 * s));
-            if (s > 0.18 && landAt(q)) return false;
-            if (s > 0.4) {
-                // open water on both sides of the outer part: it stands out, it does not merge into other land
-                double w = rr + 80;
-                if (landAt(go(q, turn(q, h, Math.PI / 2), w)) && landAt(go(q, turn(q, h, -Math.PI / 2), w))) return false;
+            if (s > 0.25 && landAt(q)) return false;
+            if (s > 0.38) {
+                // open water on both sides of the outer part, and a wide sea on at least one: it stands out, it does
+                // not fill a bay or merge into other land
+                double[] left = turn(q, h, Math.PI / 2), right = turn(q, h, -Math.PI / 2);
+                double w = Math.max(110, 1.1 * r0);
+                double a = seaRun(q, left, rr + 40, rr + 0.4 * len), b = seaRun(q, right, rr + 40, rr + 0.4 * len);
+                if (a < rr + w || b < rr + w) return false;
+                if (a >= rr + 0.4 * len || b >= rr + 0.4 * len) wide = true;
+                else if (s > 0.55) return false;
             }
             h = turn(q, h, bend + (s > 0.66 ? hook : 0) + Math.toRadians(16 * (r.nextDouble() - 0.5)));
             q = step(q, h, ds);
         }
-        if (!zoneOk(pts, rad)) return false;
+        if (!wide || !zoneOk(pts, rad)) return false;
         double[] tip = pts.get(n - 1);
         double tipR = rad.get(n - 1);
-        list.add(chain(LAND, pts, rad, hs, Math.max(45, Math.min(110, 0.9 * r0)), 0));
+        // the tip in open sea: at most a third of the horizon closed within 0.4 of the length
+        if (openDirs(tip, tipR + 50, Math.max(300, 0.4 * len)) < 8) return false;
+        add(chain(LAND, pts, rad, hs, Math.max(45, Math.min(110, 0.9 * r0)), 0, off, massif));
         info.add(new Info(T_NARROW, margin, Math.toDegrees(lonOf(p)), latOf(p), len, 2 * r0, Math.toDegrees(lonOf(tip)), latOf(tip)));
-        roots.add(new double[]{p[0], p[1], p[2], 0.42 * len});
+        roots.add(new double[]{p[0], p[1], p[2], excl});
         // an island continuing the line (Sicily, Sri Lanka, Sakhalin)
         double[] hh = h.clone();
         double[] end = tip;
-        if (r.nextDouble() < 0.55) {
+        if (r.nextDouble() < 0.5) {
             double gap = tipR + 45 + 90 * r.nextDouble(), il = len * (0.1 + 0.18 * r.nextDouble());
-            double ir = Math.max(18, tipR * (0.8 + 0.9 * r.nextDouble()));
+            double ir = Math.max(24, tipR * (0.8 + 0.9 * r.nextDouble()));
             hh = turn(end, hh, Math.toRadians(50 * (r.nextDouble() - 0.5)));
             double[] a = step(end, hh, gap + ir);
             double[] b = go(a, hh, il);
             if (island(a, b, ir, spine * 0.6)) end = b;
         }
         // an island arc running on from an active margin's peninsula (Aleutians, Kurils)
-        if (margin == M_ACTIVE && r.nextDouble() < 0.35) {
-            int m = 4 + r.nextInt(5);
+        if (margin == M_ACTIVE && r.nextDouble() < 0.3) {
+            int m = 4 + r.nextInt(4);
             double curve = Math.toRadians((4 + 8 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1));
             double[] a = end;
             for (int i = 0; i < m; i++) {
                 hh = turn(a, hh, curve + Math.toRadians(8 * (r.nextDouble() - 0.5)));
-                a = step(a, hh, 110 + 110 * r.nextDouble());
-                double ir = 12 + 26 * r.nextDouble() * (1 - 0.5 * i / m);
+                a = step(a, hh, 120 + 120 * r.nextDouble());
+                double ir = 16 + 26 * r.nextDouble() * (1 - 0.5 * i / m);
                 island(a, go(a, hh, ir * (0.5 + 2 * r.nextDouble())), ir, 0.2);
             }
         }
         // islets off one flank
-        if (r.nextDouble() < 0.4) {
-            int m = 1 + r.nextInt(3);
+        if (r.nextDouble() < 0.25) {
+            int m = 1 + r.nextInt(2);
             for (int i = 0; i < m; i++) {
                 int j = 3 + r.nextInt(n - 4);
                 double[] a = pts.get(j), ta = toward(a, pts.get(j + 1));
-                double[] o = go(a, turn(a, ta, side * Math.PI / 2), rad.get(j) + 60 + 110 * r.nextDouble());
-                double ir = 10 + 22 * r.nextDouble();
+                double[] o = go(a, turn(a, ta, side * Math.PI / 2), rad.get(j) + 70 + 110 * r.nextDouble());
+                double ir = 16 + 22 * r.nextDouble();
                 island(o, go(o, ta, ir * (0.5 + 2.5 * r.nextDouble())), ir, 0);
             }
         }
@@ -552,51 +684,54 @@ final class PlanetPeninsulas {
         if (landAt(a) || landAt(b) || landAt(mid) || !inZone(a) || !inZone(b)) return false;
         double[] ta = toward(a, b);
         for (double ang : new double[]{Math.PI / 2, -Math.PI / 2})
-            if (landAt(go(mid, turn(mid, ta, ang), rad + 35))) return false;
-        list.add(chain(LAND, List.of(a, mid, b), List.of(rad * 0.75, rad, rad * 0.7), List.of(spine, spine, spine),
-                Math.max(22, 0.8 * rad), 0));
+            if (landAt(go(mid, turn(mid, ta, ang), rad + 45))) return false;
+        if (landAt(go(a, ta, -rad - 45)) || landAt(go(b, ta, rad + 45))) return false;
+        add(chain(LAND, List.of(a, mid, b), List.of(rad * 0.75, rad, rad * 0.7), List.of(spine, spine, spine),
+                Math.max(22, 0.8 * rad), 0, 0.3 * (r.nextDouble() - 0.5), 0.5));
         info.add(new Info(T_ISLAND, M_PASSIVE, Math.toDegrees(lonOf(mid)), latOf(mid), dist(a, b) + 2 * rad, 2 * rad));
         return true;
     }
 
     /** A short tapering cape or horn. */
     private boolean cape(double[] p, double[] nrm, int margin) {
-        double len = 180 + 380 * r.nextDouble();
+        double len = 200 + 380 * r.nextDouble();
         double r0 = len * (0.4 + 0.3 * r.nextDouble());
-        if (!clearOfRoots(p, 0.35 * len)) return false;
-        double[] t = turn(p, nrm, Math.toRadians(90 * (r.nextDouble() - 0.5)));
-        double bend = Math.toRadians(40 * (r.nextDouble() - 0.5)) / 6;
+        if (!clearOfRoots(p, 0.5 * len + 100)) return false;
+        double[] t = turn(p, nrm, Math.toRadians(80 * (r.nextDouble() - 0.5)));
+        if (seaRun(p, t, 150, len + 450) < len + 450) return false;
+        double bend = Math.toRadians(50 * (r.nextDouble() - 0.5)) / 6;
         List<double[]> pts = new ArrayList<>();
         List<Double> rad = new ArrayList<>(), hs = new ArrayList<>();
         double[] h = t.clone();
         double[] q = step(p, h, -0.8 * r0);
         int n = 7;
         double ds = (len + 0.8 * r0) / (n - 1);
-        double spine = margin == M_PASSIVE ? 0 : 0.2 + 0.2 * r.nextDouble();
+        double spine = margin == M_PASSIVE || r.nextDouble() < 0.3 ? 0 : 0.2 + 0.2 * r.nextDouble();
         double shape = 0.8 + 0.6 * r.nextDouble();
         for (int i = 0; i < n; i++) {
             double s = i / (double) (n - 1);
             pts.add(q);
-            rad.add(Math.max(14, r0 * Math.pow(1 - s, shape)));
+            rad.add(Math.max(20, r0 * Math.pow(1 - s, shape)));
             hs.add(spine * smooth(0.2, 0.5, s) * (1.3 - s));
             if (s > 0.6 && landAt(q)) return false;
             h = turn(q, h, bend);
             q = step(q, h, ds);
         }
         if (!zoneOk(pts, rad)) return false;
-        list.add(chain(LAND, pts, rad, hs, Math.max(50, Math.min(120, 0.5 * r0)), 0));
+        if (openDirs(pts.get(n - 1), 80, 300) < 8) return false;
+        add(chain(LAND, pts, rad, hs, Math.max(50, Math.min(120, 0.5 * r0)), 0, 0.6 * (r.nextDouble() - 0.5), 0.3 + 0.7 * r.nextDouble()));
         info.add(new Info(T_CAPE, margin, Math.toDegrees(lonOf(p)), latOf(p), len, 2 * r0));
-        roots.add(new double[]{p[0], p[1], p[2], 0.35 * len});
+        roots.add(new double[]{p[0], p[1], p[2], 0.5 * len + 100});
         return true;
     }
 
-    /** A neck of land to the landmass across a narrow sea (Panama, Sinai). */
+    /** A neck of land to another landmass across a narrow sea (Panama, Sinai), open sea on both sides of it. */
     private boolean isthmus(double[] p, double[] nrm, double gap, int margin) {
-        if (!clearOfRoots(p, 0.4 * gap)) return false;
+        if (!clearOfRoots(p, 0.5 * gap + 150)) return false;
         double len = gap + 240;
         int n = 12;
-        double r0 = 32 + 45 * r.nextDouble();
-        double amp = Math.toRadians((25 + 40 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1));
+        double r0 = 45 + 35 * r.nextDouble();
+        double amp = Math.toRadians((12 + 22 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1));
         double spine = margin == M_PASSIVE || r.nextDouble() < 0.35 ? 0 : 0.25 + 0.2 * r.nextDouble();
         double ph = r.nextDouble() * 6.28;
         List<double[]> pts = new ArrayList<>();
@@ -604,39 +739,56 @@ final class PlanetPeninsulas {
         double[] h = turn(p, nrm, amp);
         double[] q = step(p, h, -120);
         double ds = len / Math.cos(amp * 0.6) / (n - 1);
+        int own = comp[cellOf(p)];
         for (int i = 0; i < n; i++) {
             double s = i / (double) (n - 1);
             pts.add(q);
             // wider where it joins each continent, an S-bend between
             rad.add(r0 * (1 + 1.1 * Math.pow(Math.abs(2 * s - 1), 2.5)) * (1 + 0.2 * Math.sin(ph + 9 * s)));
             hs.add(spine);
+            if (s > 0.3 && s < 0.7) {
+                // a sea on each side, not a lagoon: 600 km of water both ways from the middle part
+                if (landAt(q) || seaRun(q, turn(q, h, Math.PI / 2), 80, 600) < 600 || seaRun(q, turn(q, h, -Math.PI / 2), 80, 600) < 600)
+                    return false;
+            }
             h = turn(q, h, -2 * amp / (n - 1) * (1 + 0.6 * Math.cos(Math.PI * s)));
             q = step(q, h, ds);
         }
-        // it must reach the other land
-        if (!landAt(pts.get(n - 1)) && !landAt(pts.get(n - 2)) && !landAt(pts.get(n - 3))) return false;
-        if (!zoneOk(pts, rad)) return false;
-        list.add(chain(LAND, pts, rad, hs, 50, 0));
+        // it must reach the other landmass (not its own: that would only close a bay)
+        boolean reaches = false;
+        for (int i = n - 3; i < n; i++) {
+            int k = cellOf(pts.get(i));
+            if (land[k] && comp[k] != own && comp[k] != 0 && areaM[comp[k]] > 1) reaches = true;
+        }
+        if (!reaches || !zoneOk(pts, rad)) return false;
+        add(chain(LAND, pts, rad, hs, 50, 0, 0.5 * (r.nextDouble() - 0.5), 0.3 + 0.6 * r.nextDouble()));
         info.add(new Info(T_ISTHMUS, margin, Math.toDegrees(lonOf(p)), latOf(p), len, 2 * r0));
-        roots.add(new double[]{p[0], p[1], p[2], 0.4 * gap});
+        roots.add(new double[]{p[0], p[1], p[2], 0.5 * gap + 150});
         double[] far = pts.get(n - 1);
-        roots.add(new double[]{far[0], far[1], far[2], 0.3 * gap});
+        roots.add(new double[]{far[0], far[1], far[2], 0.4 * gap + 150});
         return true;
     }
 
     /**
-     * A peninsular subcontinent: tapering (India) or a block (Arabia, Iberia, Alaska), 700-2,800 km long, with what
+     * A peninsular subcontinent: tapering (India) or a block (Arabia, Iberia, Alaska), 900-3,000 km long, with what
      * its margin gives it: a mountain wall across the root, a narrow neck, a gulf beside it, a peninsula of its own, an
      * island off the tip.
      */
     private boolean subcontinent(double[] p, double[] nrm, int margin, double area) {
         double u = r.nextDouble();
-        double len = 700 + 2100 * Math.pow(u, 1.3);
+        // India 2,000 km, Arabia 2,200, Indochina 1,800, Iberia 900: none longer than about 2,300
+        double len = 900 + 1400 * Math.pow(u, 1.3);
         len = Math.min(len, 500 + 330 * Math.sqrt(area));
-        double w0 = Math.max(480, Math.min(2100, len * (0.45 + 0.5 * r.nextDouble())));
+        if (len < 800) return false;
+        double w0 = Math.max(650, Math.min(1700, len * (0.5 + 0.4 * r.nextDouble())));
+        // lobes along the body, so a large one is not a plain oval
+        double lobePh = r.nextDouble() * 6.28, lobeFr = 1.2 + 1.6 * r.nextDouble(), lobe = 0.1 + 0.16 * r.nextDouble();
         boolean taper = margin == M_COLLISION ? r.nextDouble() < 0.6 : r.nextDouble() < 0.3;
-        if (!clearOfRoots(p, 0.55 * len + 0.3 * w0)) return false;
-        double[] t = turn(p, nrm, Math.toRadians(50 * (r.nextDouble() - 0.5)));
+        double excl = 0.6 * len + 0.4 * w0;
+        if (!clearOfRoots(p, excl)) return false;
+        double[] t = turn(p, nrm, Math.toRadians(40 * (r.nextDouble() - 0.5)));
+        // room: the sea ahead is wider than the subcontinent is long
+        if (seaRun(p, t, 260, len + 650) < len + 650) return false;
         double ds = Math.min(len / 9, 170);
         int n = (int) Math.ceil(len / ds) + 1;
         double bend = Math.toRadians(45 * (r.nextDouble() - 0.5)) / n;
@@ -648,9 +800,12 @@ final class PlanetPeninsulas {
         double back = 0.3 * w0;
         double[] q = step(p, h, -back);
         int nb = (int) Math.ceil(back / ds);
-        // a spine along the body: on active margins (a range along it), sometimes on collision ones
-        double spine = margin == M_ACTIVE ? 0.2 + 0.25 * r.nextDouble() : margin == M_COLLISION && !taper ? 0.25 * r.nextDouble() : 0;
+        // a range along the body: on active margins (near one coast), sometimes on collision ones
+        double spine = margin == M_ACTIVE ? 0.2 + 0.25 * r.nextDouble() : margin == M_COLLISION && !taper && r.nextDouble() < 0.5 ? 0.1 + 0.2 * r.nextDouble() : 0;
+        double off = (r.nextBoolean() ? 1 : -1) * (0.25 + 0.4 * r.nextDouble());
         double inner = margin == M_PASSIVE ? 0.03 + 0.07 * r.nextDouble() : 0.08 + 0.12 * r.nextDouble();
+        int seaN = 0, tot = 0;
+        double newKm2 = 0;
         for (int i = -nb; i < n; i++) {
             double s = Math.max(0, i / (double) (n - 1));
             double rr;
@@ -658,30 +813,44 @@ final class PlanetPeninsulas {
             else {
                 // neck at the root, widest at `peak`, a round end
                 double body = s < peak ? neck + (1 - neck) * smooth(0, peak, s) : 1 - 0.55 * smooth(peak, 1.05, s);
-                rr = w0 / 2 * body;
+                rr = w0 / 2 * body * (1 + lobe * Math.sin(lobePh + lobeFr * 6.28 * s));
             }
             pts.add(q);
             rad.add(rr);
             hs.add(spine * smooth(0.05, 0.3, s));
-            if (s > 0.3 && landAt(q)) return false;
-            if (s > 0.55) {
-                double w = 0.6 * rr;
-                if (landAt(go(q, turn(q, h, Math.PI / 2), w)) || landAt(go(q, turn(q, h, -Math.PI / 2), w))) return false;
+            if (s > 0.25 && landAt(q)) return false;
+            double[] left = turn(q, h, Math.PI / 2);
+            if (i >= 1) {
+                // what it adds: its body must lie over what is sea now, or it is no peninsula, only a bulge
+                for (double o : new double[]{-0.85, -0.45, 0, 0.45, 0.85}) {
+                    boolean sea = !landAt(go(q, left, o * rr));
+                    if (s > 0.2) {
+                        tot++;
+                        if (sea) seaN++;
+                    }
+                    if (sea) newKm2 += 0.4 * rr * ds;
+                }
             }
-            h = turn(q, h, bend);
+            if (s > 0.45) {
+                // open water beside the outer half
+                double w = rr + Math.max(150, 0.18 * w0);
+                if (seaRun(q, left, rr + 40, w) < w || seaRun(q, turn(q, h, -Math.PI / 2), rr + 40, w) < w) return false;
+            }
+            h = turn(q, h, bend + (i >= 1 ? Math.toRadians(14 * (r.nextDouble() - 0.5)) : 0));
             q = step(q, h, ds);
         }
-        if (!zoneOk(pts, rad)) return false;
+        if (seaN < 0.8 * tot || newKm2 < 0.35e6 || !zoneOk(pts, rad)) return false;
+        double[] tipP = pts.get(pts.size() - 1);
+        if (openDirs(tipP, rad.get(pts.size() - 1) + 60, Math.max(400, 0.3 * len)) < 7) return false;
         int i0 = nb;   // the node at the root
         double[] root = pts.get(i0), tr = toward(root, pts.get(i0 + 1));
-        double rootR = rad.get(i0);
-        list.add(chain(LAND, pts, rad, hs, 190, inner));
-        info.add(new Info(taper ? T_SUB_TAPER : T_SUB_BLOCK, margin, Math.toDegrees(lonOf(p)), latOf(p), len, w0));
-        roots.add(new double[]{p[0], p[1], p[2], 0.55 * len + 0.3 * w0});
         double side = r.nextBoolean() ? 1 : -1;
-        // the mountain wall across the root (Himalaya, Pyrenees, Zagros, Alaska Range)
+        // the mountain wall across the root (Himalaya, Pyrenees, Zagros, Alaska Range): only where it stands on the
+        // continent behind the root, and then built before the body is drawn into the mask
+        Chain wall = null;
+        Info wallInfo = null;
         if (margin == M_COLLISION || (margin == M_ACTIVE && r.nextDouble() < 0.5) || r.nextDouble() < 0.15) {
-            double half = w0 * (0.5 + 0.25 * r.nextDouble()), inland = 120 + 200 * r.nextDouble();
+            double half = w0 * (0.5 + 0.25 * r.nextDouble()), inland = 150 + 200 * r.nextDouble();
             double arc = Math.toRadians(25 + 35 * r.nextDouble()) * (r.nextDouble() < 0.75 ? 1 : -1);
             int m = 9;
             List<double[]> wp = new ArrayList<>();
@@ -702,19 +871,31 @@ final class PlanetPeninsulas {
                 if (k == 0) for (int i = half1.size() - 1; i >= 0; i--) wp.add(half1.get(i));
                 else for (int i = 1; i < half1.size(); i++) wp.add(half1.get(i));
             }
+            int onLand = 0;
             for (int i = 0; i < wp.size(); i++) {
                 double s = Math.abs(2.0 * i / (wp.size() - 1) - 1);
                 wr.add(wid * (1 - 0.4 * s));
                 wh.add(hgt * (1 - 0.6 * s * s));
+                if (landAt(wp.get(i))) onLand++;
             }
-            list.add(chain(RANGE, wp, wr, wh, 1, 0));
-            info.add(new Info(T_WALL, margin, Math.toDegrees(lonOf(c0)), latOf(c0), 2 * half, 2 * wid));
+            if (onLand >= 0.75 * wp.size() && landAt(c0) && landAt(go(c0, tr, -150))) {
+                wall = chain(RANGE, wp, wr, wh, 1, 0, 0.5 * (r.nextDouble() - 0.5), 0.2 + 0.6 * r.nextDouble());
+                wallInfo = new Info(T_WALL, margin, Math.toDegrees(lonOf(c0)), latOf(c0), 2 * half, 2 * wid);
+            }
+        }
+        add(chain(LAND, pts, rad, hs, 190, inner, off, 0.3 + 0.6 * r.nextDouble()));
+        info.add(new Info(taper ? T_SUB_TAPER : T_SUB_BLOCK, margin, Math.toDegrees(lonOf(p)), latOf(p), len, w0,
+                Math.toDegrees(lonOf(tipP)), latOf(tipP)));
+        roots.add(new double[]{p[0], p[1], p[2], excl});
+        if (wall != null) {
+            add(wall);
+            info.add(wallInfo);
         }
         // gulfs beside the root (Persian Gulf, Red Sea, Bay of Bengal's head, Gulf of Mexico)
         int gulfs = margin == M_ACTIVE ? (r.nextDouble() < 0.3 ? 1 : 0) : r.nextDouble() < 0.75 ? (r.nextDouble() < 0.3 ? 2 : 1) : 0;
         for (int k = 0; k < gulfs; k++) {
             double sg = k == 0 ? side : -side;
-            double gl = len * (0.25 + 0.35 * r.nextDouble()), gr = 60 + 120 * r.nextDouble();
+            double gl = len * (0.25 + 0.35 * r.nextDouble()), gr = 70 + 120 * r.nextDouble();
             // from the sea beside the body, back past the root into the continent, leaning away from the axis
             int j = i0 + Math.max(1, (int) ((n - 1) * 0.3));
             double[] a = pts.get(j), ta = toward(a, pts.get(j + 1));
@@ -734,25 +915,25 @@ final class PlanetPeninsulas {
                 hg = turn(gq, hg, gb);
                 gq = step(gq, hg, total / (m - 1));
             }
-            // land must remain behind the head (no cutting the continent through)
+            // it opens to the sea, and land remains behind the head (no cutting the continent through)
             double[] head = gp.get(m - 1);
-            if (!landAt(go(head, hg, 250)) || !landAt(go(head, hg, 450)) || !zoneOk(gp, grd)) continue;
-            list.add(chain(CARVE, gp, grd, gh, 120, 0));
+            if (landAt(start) || !landAt(go(head, hg, 250)) || !landAt(go(head, hg, 450)) || !zoneOk(gp, grd)) continue;
+            add(chain(CARVE, gp, grd, gh, 120, 0));
             info.add(new Info(T_GULF, margin, Math.toDegrees(lonOf(start)), latOf(start), total, 2 * gr));
         }
         // a peninsula of its own (Malay on Indochina, the Alaska Peninsula, Kola)
-        if (r.nextDouble() < (margin == M_ACTIVE ? 0.7 : 0.4)) {
+        if (r.nextDouble() < (margin == M_ACTIVE ? 0.4 : 0.2)) {
             int j = i0 + (int) ((n - 1) * (0.55 + 0.4 * r.nextDouble()));
             j = Math.min(j, pts.size() - 2);
             double[] a = pts.get(j), ta = toward(a, pts.get(j + 1));
             double ang = side * Math.toRadians(20 + 60 * r.nextDouble());
             double[] hd = turn(a, ta, ang);
-            double[] rootP = go(a, hd, rad.get(j) * 0.85);
-            double[] hp = toward(rootP, go(a, hd, rad.get(j) * 0.85 + 50));
+            double[] rootP = go(a, hd, rad.get(j));
+            double[] hp = toward(rootP, go(a, hd, rad.get(j) + 50));
             narrow(rootP, hp, margin, 50, hp);
         }
         // an island off the tip (Sri Lanka, Socotra)
-        if (r.nextDouble() < 0.45) {
+        if (r.nextDouble() < 0.4) {
             double[] tip = pts.get(pts.size() - 1);
             double[] tt = turn(tip, parallel(pts.get(pts.size() - 2), toward(pts.get(pts.size() - 2), tip), tip),
                     -side * Math.toRadians(20 + 50 * r.nextDouble()));

@@ -152,35 +152,19 @@ public final class PlanetMap implements HintMap {
         this.gridF = shift == 0 ? raw : gridField(shift);
         // land per latitude band towards Earth's: firmly for Earth, as a loose guide for the supercontinent
         calibrateBands(supercontinent ? 0.5 : 0.85);
-        // peninsulas on the coasts the continents now have; the grid is redone where they reach, twice, so that
-        // they stand on the sea level that results
-        PlanetPeninsulas pen = PlanetPeninsulas.build(worldSeed, supercontinent, landNorth, gridF,
-                quantile(gridF, 1 - hintLandShare));
+        // peninsulas on the coasts the continents now have. The sea level and the field-to-elevation table stay those
+        // of the continents alone, so no other coast moves; the grid is redone only where the peninsulas reach
+        final float sea0 = quantile(gridF, 1 - hintLandShare);
+        float[] baseGrid = gridF;
+        PlanetPeninsulas pen = PlanetPeninsulas.build(worldSeed, supercontinent, landNorth, gridF, sea0);
         if (pen != null) {
             this.peninsulas = pen;
+            baseGrid = gridF.clone();
             byte[] nearPen = pen.nearMask();
-            for (int pass = 0; pass < 2; pass++) {
-                // first on every second cell each way (enough for the sea level), then on all of them
-                final int every = pass == 0 ? 2 : 1;
-                float[] dst = pass == 0 ? gridF.clone() : gridF;
-                IntStream.range(0, GH / every).parallel().forEach(gi -> {
-                    int g = gi * every;
-                    double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
-                    for (int c = 0; c < GW; c += every) {
-                        if (nearPen[g * GW + c] == 0) continue;
-                        float v = field(c * G, row);
-                        dst[g * GW + c] = v;
-                        if (every == 2) {
-                            dst[g * GW + c + 1] = v;
-                            if (g + 1 < GH) {
-                                dst[(g + 1) * GW + c] = v;
-                                dst[(g + 1) * GW + c + 1] = v;
-                            }
-                        }
-                    }
-                });
-                if (pass == 0) pen.sea = quantile(dst, 1 - hintLandShare);
-            }
+            IntStream.range(0, GH).parallel().forEach(g -> {
+                double row = Math.max(-ZP, Math.min(ZP, GR0 + g * G));
+                for (int c = 0; c < GW; c++) if (nearPen[g * GW + c] != 0) gridF[g * GW + c] = field(c * G, row);
+            });
         }
 
         float[] dq = SyntheticMapFactory.dataTables()[0];
@@ -188,9 +172,9 @@ public final class PlanetMap implements HintMap {
         float p0 = seaPercentile(dq);
         float shiftQ = Math.max(0f, Math.min(0.95f, (1f - p0) - hintLandShare));
         this.elevTable = SyntheticMapFactory.shiftElevationQuantiles(SyntheticMapFactory.dataTables(), shiftQ)[0];
-        float[] sorted = gridF.clone();
+        float[] sorted = baseGrid.clone();
         this.fieldQuantiles = SyntheticMapFactory.quantilesOfSorted(sorted, 64, 1e-4f);
-        this.seaF = quantile(gridF, 1 - hintLandShare);
+        this.seaF = sea0;
         this.gLand = new byte[GW * GH];
         for (int k = 0; k < gLand.length; k++) gLand[k] = (byte) (gridF[k] > seaF ? 1 : 0);
         this.lapseConst = SyntheticMapFactory.tempStdConstants();
