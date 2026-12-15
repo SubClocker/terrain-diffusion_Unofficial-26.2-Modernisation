@@ -69,16 +69,6 @@ public final class ExplorerServer {
     private static volatile MinecraftServer GAME_SERVER;
     private static volatile List<Map<String, Object>> lastPlayers = List.of();
 
-    /** Biome classification of the last detail window, shared by the PNG and the id endpoint. */
-    private static final Object BIOME_CACHE_LOCK = new Object();
-    private static String biomeCacheKey;
-    private static LocalTerrainProvider.NativeBiomes biomeCache;
-
-    /** Rivers and lakes of the last detail window, shared by the PNG and the raw endpoint. */
-    private static final Object WATER_CACHE_LOCK = new Object();
-    private static String waterCacheKey;
-    private static LocalTerrainProvider.NativeWater waterCache;
-
     /** Map colours of river and lake water: deeper than the pale blue of shallow sea. */
     private static final float[] RIVER_RGB = {0.13f, 0.40f, 0.85f}, LAKE_RGB = {0.24f, 0.53f, 0.90f};
 
@@ -400,11 +390,12 @@ public final class ExplorerServer {
             int centerI = ci * 256 + panI;
             int centerJ = cj * 256 + panJ;
             int half    = detailSize / 2;
-            LocalTerrainProvider.NativeWater water = showRivers(q)
-                    ? detailWater(centerI - half, centerJ - half, detailSize) : null;
+            boolean biomeMode = mode.equals("biome");
+            Detail d = detail(centerI - half, centerJ - half, detailSize, showRivers(q), biomeMode);
+            LocalTerrainProvider.NativeWater water = showRivers(q) ? d.water : null;
 
-            if (mode.equals("biome")) {
-                LocalTerrainProvider.NativeBiomes nb = detailBiomes(centerI - half, centerJ - half, detailSize);
+            if (biomeMode) {
+                LocalTerrainProvider.NativeBiomes nb = d.biomes;
                 float[][] biomeRgba = biomeRgba(nb);
                 paintWater(biomeRgba, water);
                 byte[] png = toPng(biomeRgba, nb.height(), nb.width());
@@ -414,12 +405,9 @@ public final class ExplorerServer {
                 return;
             }
 
-            float[][] out = LocalTerrainProvider.getPipelineData(
-                    centerI - half, centerJ - half, centerI + half, centerJ + half,
-                    mode.equals("temperature"));
             // with rivers shown, the land as the game carves it (channels, lake beds, banks)
-            float[] elevFlat  = water != null ? water.elev() : out[0];
-            float[] climate   = out[1];
+            float[] elevFlat  = water != null ? water.elev() : d.elev;
+            float[] temperature = mode.equals("temperature") ? d.temperature : null;
             int H = detailSize, W = detailSize;
 
             float[][] rgba;
@@ -427,9 +415,8 @@ public final class ExplorerServer {
                 float vmin = nanMin(elevFlat), vmax = nanMax(elevFlat);
                 if (vmax == vmin) vmax = vmin + 1f;
                 rgba = applyColormap1D(elevFlat, H, W, vmin, vmax, "terrain");
-            } else if (mode.equals("temperature") && climate != null) {
-                // climate[0] = temperature channel (H*W floats)
-                float[] temp = Arrays.copyOfRange(climate, 0, H * W);
+            } else if (temperature != null) {
+                float[] temp = temperature;
                 float vmin = nanMin(temp), vmax = nanMax(temp);
                 if (vmax == vmin) vmax = vmin + 1f;
                 rgba = applyColormap1D(temp, H, W, vmin, vmax, "rdbu_r");
@@ -478,12 +465,10 @@ public final class ExplorerServer {
             int half    = detailSize / 2;
             int H = detailSize, W = detailSize;
 
-            float[][] out = LocalTerrainProvider.getPipelineData(
-                    centerI - half, centerJ - half, centerI + half, centerJ + half, true);
-            LocalTerrainProvider.NativeWater water = showRivers(q)
-                    ? detailWater(centerI - half, centerJ - half, detailSize) : null;
-            float[] elevFlat = water != null ? water.elev() : out[0];
-            float[] climate  = out[1];
+            Detail d = detail(centerI - half, centerJ - half, detailSize, showRivers(q), false);
+            LocalTerrainProvider.NativeWater water = showRivers(q) ? d.water : null;
+            float[] elevFlat = water != null ? water.elev() : d.elev;
+            float[] climate  = d.temperature;
             byte[] waterKind = water != null ? water.kind() : null;
 
             // Elevation → int16 LE (matching Python: clip(floor(elev), -32768, 32767).astype('<i2'))
@@ -563,7 +548,8 @@ public final class ExplorerServer {
             int detailSize = getInt(q, "detail_size", 1024);
             int centerI = getInt(q, "ci", 0) * 256 + getInt(q, "pan_i", 0);
             int centerJ = getInt(q, "cj", 0) * 256 + getInt(q, "pan_j", 0);
-            LocalTerrainProvider.NativeBiomes nb = detailBiomes(centerI - detailSize / 2, centerJ - detailSize / 2, detailSize);
+            LocalTerrainProvider.NativeBiomes nb = detail(centerI - detailSize / 2, centerJ - detailSize / 2, detailSize,
+                    false, true).biomes;
             short[] ids = nb.biomes();
             byte[] payload = new byte[ids.length];
             for (int i = 0; i < ids.length; i++) payload[i] = (byte) ids[i];
@@ -581,36 +567,41 @@ public final class ExplorerServer {
         }
     }
 
-    private static LocalTerrainProvider.NativeBiomes detailBiomes(int i1, int j1, int size) throws Exception {
-        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version() + ":" + i1 + ":" + j1 + ":" + size + ":"
+    /**
+     * The last detail window asked for: its ground, temperature, rivers and biomes as far as they have
+     * been asked for. The page's requests for one window (picture, raw values, biome ids) are answered
+     * from it, so the window is generated once.
+     */
+    private record Detail(String key, float[] elev, float[] temperature, LocalTerrainProvider.NativeWater water,
+                          LocalTerrainProvider.NativeBiomes biomes) {}
+
+    private static Detail detailCache;
+
+    /**
+     * The detail window of {@code size} native pixels from (i1, j1), with its rivers and biomes when asked
+     * for. Whatever is missing is made in one visit to the inference thread.
+     */
+    private static synchronized Detail detail(int i1, int j1, int size, boolean withWater, boolean withBiomes) throws Exception {
+        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":"
+                + LocalTerrainProvider.cacheStamp() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version()
+                + ":" + i1 + ":" + j1 + ":" + size + ":"
                 + com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.disabledSet() + ":" + WorldRivers.enabled();
-        synchronized (BIOME_CACHE_LOCK) {
-            if (key.equals(biomeCacheKey)) return biomeCache;
+        Detail d = detailCache != null && detailCache.key.equals(key) ? detailCache : null;
+        boolean needData = d == null, needWater = withWater && (d == null || d.water == null);
+        boolean needBiomes = withBiomes && (d == null || d.biomes == null);
+        if (needData || needWater || needBiomes) {
+            LocalTerrainProvider.NativeDetail n = LocalTerrainProvider.getPipelineDetail(i1, j1, i1 + size, j1 + size,
+                    needData, needWater, needBiomes);
+            d = new Detail(key, needData ? n.elev() : d.elev, needData ? n.temperature() : d.temperature,
+                    needWater ? n.water() : d == null ? null : d.water, needBiomes ? n.biomes() : d == null ? null : d.biomes);
+            detailCache = d;
         }
-        LocalTerrainProvider.NativeBiomes nb = LocalTerrainProvider.getPipelineBiomes(i1, j1, i1 + size, j1 + size);
-        synchronized (BIOME_CACHE_LOCK) {
-            biomeCacheKey = key;
-            biomeCache = nb;
-        }
-        return nb;
+        return d;
     }
 
     /** Rivers are drawn unless the page asks otherwise ({@code rivers=0}) or the world has none. */
     private static boolean showRivers(Map<String, String> q) {
         return !"0".equals(q.get("rivers")) && WorldRivers.enabled();
-    }
-
-    private static LocalTerrainProvider.NativeWater detailWater(int i1, int j1, int size) throws Exception {
-        String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version() + ":" + i1 + ":" + j1 + ":" + size;
-        synchronized (WATER_CACHE_LOCK) {
-            if (key.equals(waterCacheKey)) return waterCache;
-        }
-        LocalTerrainProvider.NativeWater w = LocalTerrainProvider.getPipelineWater(i1, j1, i1 + size, j1 + size);
-        synchronized (WATER_CACHE_LOCK) {
-            waterCacheKey = key;
-            waterCache = w;
-        }
-        return w;
     }
 
     /** Paints river and lake pixels over a map. */

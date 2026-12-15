@@ -22,6 +22,8 @@ public class MemoryTileStore {
     private final Map<String, InfiniteTensor> tensors = new HashMap<>();
     /** Monotonic count of newly computed/cached windows across all tensors. */
     private final AtomicLong totalComputedWindowCount = new AtomicLong(0L);
+    /** Monotonic count of windows dropped to keep a tensor under its cache limit (each may have to be computed again). */
+    private final AtomicLong totalEvictedWindowCount = new AtomicLong(0L);
 
     // -------------------------------------------------------------------------
     // Factory
@@ -113,6 +115,11 @@ public class MemoryTileStore {
         return totalComputedWindowCount.get();
     }
 
+    /** Returns how many cached windows have been dropped to keep the tensors under their cache limits. */
+    public long getTotalEvictedWindowCount() {
+        return totalEvictedWindowCount.get();
+    }
+
     void evictIfNeeded(String id, long limitBytes) {
         if (limitBytes == Long.MAX_VALUE) return;
         LinkedHashMap<List<Integer>, FloatTensor> cache = windowCaches.get(id);
@@ -125,6 +132,7 @@ public class MemoryTileStore {
             Map.Entry<List<Integer>, FloatTensor> entry = it.next();
             size[0] -= entry.getValue().byteSize();
             it.remove();
+            totalEvictedWindowCount.incrementAndGet();
         }
     }
 

@@ -14,7 +14,6 @@ import java.util.Comparator;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicLong;
@@ -97,12 +96,38 @@ public final class LocalTerrainProvider {
     private static final Map<CacheKey, CacheEntry> CACHE = new ConcurrentHashMap<>();
     private static final AtomicLong CACHE_CLOCK = new AtomicLong();
     private static final Map<CacheKey, Future<HeightmapData>> PENDING = new ConcurrentHashMap<>();
-    /** Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. */
-    private static final ExecutorService INFERENCE_EXECUTOR = Executors.newSingleThreadExecutor(r -> {
+    /**
+     * Single thread for pipeline.get() so MemoryTileStore is not accessed concurrently. Its queue is
+     * ordered by {@link Job#priority}, then by arrival: what a person is waiting to see (the explorer,
+     * the spawn search) and a change of world go first, then the game's tiles and the weather's
+     * climate requests in the order they came. Every job is a function of the world alone, so the
+     * order changes how long each waits and nothing else.
+     */
+    private static final ExecutorService INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+            0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.PriorityBlockingQueue<>(), r -> {
         Thread t = new Thread(r, "terrain-diffusion-inference");
         t.setDaemon(true);
         return t;
     });
+    /** {@link Job} priorities: lower runs first. */
+    private static final int INTERACTIVE = 0, TILE = 1;
+    private static final AtomicLong JOB_CLOCK = new AtomicLong();
+
+    /** A task of the inference thread with its place in the queue. */
+    private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
+        final int priority;
+        final long order = JOB_CLOCK.incrementAndGet();
+
+        Job(Callable<T> task, int priority) {
+            super(task);
+            this.priority = priority;
+        }
+
+        @Override
+        public int compareTo(Job<?> o) {
+            return priority != o.priority ? Integer.compare(priority, o.priority) : Long.compare(order, o.order);
+        }
+    }
 
     private static volatile LocalTerrainProvider INSTANCE;
     private static long instanceSeed;
@@ -308,7 +333,7 @@ public final class LocalTerrainProvider {
         long key = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.regionKey(ci, cj);
         if (CLIMATE_REQUESTS.size() >= MAX_CLIMATE_REQUESTS || !CLIMATE_REQUESTS.add(key)) return;
         try {
-            INFERENCE_EXECUTOR.execute(() -> {
+            INFERENCE_EXECUTOR.execute(new Job<Void>(() -> {
                 try {
                     var h = p.pipeline.hydro();
                     if (h != null && h.peekClimate(ci, cjw) == null) h.solveRegion(ci, cjw);
@@ -317,7 +342,8 @@ public final class LocalTerrainProvider {
                 } finally {
                     CLIMATE_REQUESTS.remove(key);
                 }
-            });
+                return null;
+            }, TILE));
         } catch (java.util.concurrent.RejectedExecutionException e) {
             CLIMATE_REQUESTS.remove(key);
         }
@@ -397,8 +423,11 @@ public final class LocalTerrainProvider {
         return com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? pipeline.rivers() : null;
     }
 
+    /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
-        return INFERENCE_EXECUTOR.submit(task).get();
+        Job<T> job = new Job<>(task, INTERACTIVE);
+        INFERENCE_EXECUTOR.execute(job);
+        return job.get();
     }
 
     /**
@@ -608,13 +637,15 @@ public final class LocalTerrainProvider {
 
     private HeightmapData genHeightmap(CacheKey key, int i1, int j1, int i2, int j2) {
         int scale = key.scale();
-        FutureTask<HeightmapData> task = new FutureTask<>(() -> {
+        FutureTask<HeightmapData> task = new Job<>(() -> {
             // the seed may have been switched since this tile was asked for: then it belongs to
             // no world any more, so it is computed for the caller but not kept
             boolean current = pipeline.getSeed() == key.seed()
                     && pipeline.getContinentSize() == instanceContinents
                     && worldOptions() == (key.options() & ~RAW_BIT);
             long computedWindowCountBefore = pipeline.getTotalComputedWindowCount();
+            long runsBefore = OnnxModel.totalRuns(), runNanosBefore = OnnxModel.totalRunNanos();
+            long swapsBefore = OnnxModel.totalSlotSwaps(), startNanos = System.nanoTime();
             HeightmapData data = scale <= 1
                     ? handle1x(i1, j1, i2, j2)
                     : handleUpsampled(i1, j1, i2, j2, scale);
@@ -635,13 +666,17 @@ public final class LocalTerrainProvider {
             LOG.info(
                     "Terrain Diffusion ({}) finished generating region {}x{} ({} newly computed windows)",
                     OnnxModel.getResolvedInferenceProvider(), regionWidth, regionHeight, newlyComputedWindowCount);
+            LOG.info("Terrain Diffusion tile at x={} z={}: {} ms, of which {} ms in {} model runs ({} model reloads); {} tiles waiting",
+                    j1, i1, (System.nanoTime() - startNanos) / 1_000_000,
+                    (OnnxModel.totalRunNanos() - runNanosBefore) / 1_000_000, OnnxModel.totalRuns() - runsBefore,
+                    OnnxModel.totalSlotSwaps() - swapsBefore, Math.max(0, PENDING.size() - 1));
             if (current) {
                 CACHE.put(key, new CacheEntry(data, new AtomicLong(CACHE_CLOCK.incrementAndGet())));
                 evictLruTo(MAX_CACHE_SIZE);
             }
             PENDING.remove(key);
             return data;
-        });
+        }, TILE);
         Future<HeightmapData> existing = PENDING.putIfAbsent(key, task);
         FutureTask<HeightmapData> toRun = (existing == null) ? task : (FutureTask<HeightmapData>) existing;
         if (existing == null) {
@@ -650,7 +685,7 @@ public final class LocalTerrainProvider {
             LOG.info(
                     "Terrain Diffusion ({}) uncached region requested: ({}, {})-({}, {}) size {}x{}",
                     OnnxModel.getResolvedInferenceProvider(), j1, i1, j2, i2, regionWidth, regionHeight);
-            INFERENCE_EXECUTOR.submit(toRun);
+            INFERENCE_EXECUTOR.execute(toRun);
         }
         try {
             return toRun.get();
@@ -745,6 +780,46 @@ public final class LocalTerrainProvider {
     /** See {@link NativeWater}. Runs on the inference thread. */
     public static NativeWater getPipelineWater(int i1, int j1, int i2, int j2) throws Exception {
         return submitToInferenceThread(() -> getInstance().waterNative(i1, j1, i2, j2));
+    }
+
+    /**
+     * What the explorer shows of one window of native pixels (i = Z, j = X), made in a single visit to
+     * the inference thread: each part is exactly what {@link #getPipelineData}, {@link #getPipelineWater}
+     * and {@link #getPipelineBiomes} return, but the request waits in the queue once, not once per part,
+     * and no tile of the game can push the window's model output out of the caches between the parts.
+     *
+     * @param elev        elevation (m), or null when not asked for
+     * @param temperature mean temperature (degC), or null when not asked for
+     * @param water       rivers and lakes, or null when not asked for
+     * @param biomes      biomes, or null when not asked for
+     */
+    public record NativeDetail(float[] elev, float[] temperature, NativeWater water, NativeBiomes biomes) {}
+
+    /** See {@link NativeDetail}. Runs on the inference thread, ahead of the game's tiles. */
+    public static NativeDetail getPipelineDetail(int i1, int j1, int i2, int j2, boolean withData, boolean withWater,
+                                                 boolean withBiomes) throws Exception {
+        return submitToInferenceThread(() -> {
+            LocalTerrainProvider p = getInstance();
+            long t0 = System.nanoTime(), runs0 = OnnxModel.totalRuns(), nanos0 = OnnxModel.totalRunNanos();
+            long swaps0 = OnnxModel.totalSlotSwaps();
+            float[] elev = null, temperature = null;
+            if (withData) {
+                float[][] out = p.pipeline.get(i1, j1, i2, j2, true);
+                elev = out[0];
+                temperature = java.util.Arrays.copyOf(out[1], elev.length);   // the first of the climate's planes
+            }
+            long t1 = System.nanoTime();
+            NativeWater water = withWater ? p.waterNative(i1, j1, i2, j2) : null;
+            long t2 = System.nanoTime();
+            NativeBiomes biomes = withBiomes ? p.classifyNative(i1, j1, i2, j2) : null;
+            long t3 = System.nanoTime();
+            LOG.info("Terrain explorer window {}x{} at i={} j={}: {} ms (ground {} ms, rivers {} ms, biomes {} ms), of which"
+                            + " {} ms in {} model runs ({} model reloads)",
+                    i2 - i1, j2 - j1, i1, j1, (t3 - t0) / 1_000_000, (t1 - t0) / 1_000_000, (t2 - t1) / 1_000_000,
+                    (t3 - t2) / 1_000_000, (OnnxModel.totalRunNanos() - nanos0) / 1_000_000, OnnxModel.totalRuns() - runs0,
+                    OnnxModel.totalSlotSwaps() - swaps0);
+            return new NativeDetail(elev, temperature, water, biomes);
+        });
     }
 
     private NativeWater waterNative(int i1, int j1, int i2, int j2) {

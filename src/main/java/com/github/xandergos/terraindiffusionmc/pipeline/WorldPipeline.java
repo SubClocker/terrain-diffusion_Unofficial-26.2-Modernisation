@@ -586,6 +586,11 @@ public final class WorldPipeline implements AutoCloseable {
         return tileStore.getTotalComputedWindowCount();
     }
 
+    /** Returns how many cached windows were dropped since startup to stay under the cache limits. */
+    public long getTotalEvictedWindowCount() {
+        return tileStore.getTotalEvictedWindowCount();
+    }
+
     /**
      * The large-scale climate the coarse model is conditioned on (the world's synthetic hint map), for coarse rows
      * {@code ci0..ci1} (z) and columns {@code cj0..cj1} (x): {@code [elevation m, temperature degC as conditioned,
