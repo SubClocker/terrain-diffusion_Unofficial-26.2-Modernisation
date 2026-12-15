@@ -204,6 +204,8 @@ public class DunesFeature extends Feature<DunesFeature.Config> {
     @Override
     public boolean place(FeaturePlaceContext<Config> ctx) {
         Config cfg = ctx.config();
+        // coast version 1: the beach profile builds the foredune (CoastStep), not the sandy beach's dunes
+        if (com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() && cfg.biome().identifier().getPath().equals("sandy_beach")) return false;
         WorldGenLevel level = ctx.level();
         int cx = ctx.origin().getX() & ~15, cz = ctx.origin().getZ() & ~15;
         ColumnFeatureUtil.BiomeGrid grid = new ColumnFeatureUtil.BiomeGrid(level, new BlockPos(cx, 0, cz), cfg.biome(), EDGE_RADIUS);

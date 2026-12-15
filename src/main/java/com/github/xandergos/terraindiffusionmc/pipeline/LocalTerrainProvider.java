@@ -53,6 +53,8 @@ public final class LocalTerrainProvider {
         public final short[][] water;
         /** River current per column (angle in the high byte, 256 steps from +X towards +Z; strength in the low byte), or null. */
         public final short[][] flow;
+        /** Shore zones of coast version 1 ({@link CoastStep}), H x W row-major, or null (classic worlds, inland tiles). */
+        public short[] shore;
         public final int width;
         public final int height;
         /** Climate and landform on a coarse grid, for the vegetation (see {@link FloraGrid}); null when unknown. */
@@ -392,15 +394,27 @@ public final class LocalTerrainProvider {
      * long outgrown it and ran into the continent size).
      */
     private static int worldOptions() {
-        return (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
+        int o = (((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
                 + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()) * 2
-                + com.github.xandergos.terraindiffusionmc.world.WorldGround.version()
-                // planet worlds: the top bit, so every other world keeps its value
-                | (instancePlanet ? 0x40000000 : 0);
+                + com.github.xandergos.terraindiffusionmc.world.WorldGround.version();
+        // the later features: nothing changes while all of them are classic, so worlds made before keep the
+        // number (and the caches) they had; bits 14-28 only, below the planet and raw-tile bits
+        o ^= (laterOptions() & 0x7FFF) << 14;
+        // planet worlds: the top bit, so every other world keeps its value
+        return o | (instancePlanet ? 0x40000000 : 0);
+    }
+
+    /**
+     * The versions of the features added after the ground version that change a tile, packed (0 = all classic).
+     * Plants by species, soils and disturbance are not here: they change no tile.
+     */
+    private static int laterOptions() {
+        int f = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches() ? 1 : 0;
+        return f;
     }
 
     /** Whether the pipeline is built for a planet world (see {@link com.github.xandergos.terraindiffusionmc.world.WorldPlanet}). */
@@ -524,6 +538,11 @@ public final class LocalTerrainProvider {
         HeightmapData o = new HeightmapData(flip(d.heightmap, H), flip(d.biomeIds, H), flip(d.regional, H), flip(d.water, H),
                 flip(d.flow, H), d.width, H);
         o.flora = d.flora == null ? null : d.flora.flipRows();
+        if (d.shore != null) {
+            int W = d.width;
+            o.shore = new short[H * W];
+            for (int r = 0; r < H; r++) System.arraycopy(d.shore, (H - 1 - r) * W, o.shore, r * W, W);
+        }
         return o;
     }
 
@@ -564,6 +583,16 @@ public final class LocalTerrainProvider {
             heights[k] = p[k].height;
         }
         out.flora = FloraGrid.stackRows(grids, heights);
+        boolean shore = false;
+        for (HeightmapData d : p) shore |= d.shore != null;
+        if (shore) {
+            out.shore = new short[H * W];
+            int row = 0;
+            for (HeightmapData d : p) {
+                if (d.shore != null) System.arraycopy(d.shore, 0, out.shore, row * W, d.height * W);
+                row += d.height;
+            }
+        }
         return out;
     }
 
@@ -584,6 +613,7 @@ public final class LocalTerrainProvider {
         short[][] reg = a.regional == null || b.regional == null ? null : new short[H][W];
         boolean anyWater = a.water != null || b.water != null;
         short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
+        short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
         for (int r = 0; r < H; r++) {
             long i = (long) i1 + r;
@@ -593,6 +623,7 @@ public final class LocalTerrainProvider {
                 if (w >= 1) {
                     h[r][col] = a.heightmap[r][col];
                     bio[r][col] = a.biomeIds[r][col];
+                    if (shore != null && a.shore != null) shore[r * W + col] = a.shore[r * W + col];
                     if (reg != null) reg[r][col] = a.regional[r][col];
                     if (water != null) {
                         water[r][col] = a.water != null ? a.water[r][col] : HeightmapData.NO_WATER;
@@ -608,6 +639,7 @@ public final class LocalTerrainProvider {
                 double n = patchNoise(x, i) - patchNoise(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(x + c / 2, c), i);
                 HeightmapData s = w > 0.5 + 0.25 * n ? a : b;
                 bio[r][col] = s.biomeIds[r][col];
+                if (shore != null && s.shore != null) shore[r * W + col] = s.shore[r * W + col];
                 if (water != null) {
                     water[r][col] = s.water != null ? s.water[r][col] : HeightmapData.NO_WATER;
                     flow[r][col] = s.flow != null ? s.flow[r][col] : 0;
@@ -617,6 +649,7 @@ public final class LocalTerrainProvider {
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
         // the plants' climate: this side's (the pole's two sides have the same latitude and nearly one climate)
         out.flora = a.flora != null ? a.flora : b.flora;
+        out.shore = shore;
         return out;
     }
 
@@ -717,6 +750,7 @@ public final class LocalTerrainProvider {
         short[][] reg = a.regional == null || b.regional == null ? null : new short[H][W];
         boolean anyWater = a.water != null || b.water != null;
         short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
+        short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         for (int c = 0; c < W; c++) {
             double t = (c + 0.5) / W;
             double w = 1 - t * t * (3 - 2 * t);
@@ -725,6 +759,7 @@ public final class LocalTerrainProvider {
                 HeightmapData s = w > 0.5 + 0.42 * patchNoise(j1 + c, i1 + r) ? a : b;
                 h[r][c] = (short) Math.round(w * a.heightmap[r][c] + (1 - w) * b.heightmap[r][c]);
                 bio[r][c] = s.biomeIds[r][c];
+                if (shore != null && s.shore != null) shore[r * W + c] = s.shore[r * W + c];
                 if (reg != null) reg[r][c] = (short) Math.round(w * a.regional[r][c] + (1 - w) * b.regional[r][c]);
                 if (water != null) {
                     water[r][c] = s.water != null ? s.water[r][c] : HeightmapData.NO_WATER;
@@ -734,6 +769,7 @@ public final class LocalTerrainProvider {
         }
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
         out.flora = FloraGrid.fadeColumns(a.flora, b.flora);
+        out.shore = shore;
         return out;
     }
 
@@ -966,6 +1002,10 @@ public final class LocalTerrainProvider {
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink());
         }
+        // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
+        CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
+                ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
+                        elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
 
         short[] biomeFlat;
@@ -978,9 +1018,12 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
+        if (coast != null) coast.overrideBiomes(biomeFlat);
+        // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
         HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
+        if (coast != null) data.shore = coast.zones();
         return data;
     }
 

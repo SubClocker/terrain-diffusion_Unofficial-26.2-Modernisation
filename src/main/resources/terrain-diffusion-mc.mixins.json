@@ -41,6 +41,8 @@
     "TreeFeatureMixin",
     "TreeFeatureEdgeMixin",
     "PlacedFeatureFloraMixin",
+    "ConfiguredFeatureCoastMixin",
+    "ChunkGeneratorCoastMixin",
     "VerticalAnchorAbsoluteMixin",
     "WeatherCommandMixin",
     "WorldCarverMixin",
