@@ -651,7 +651,7 @@ function renderTileLayer(t, layerId) {
         } else if (layerId === 'search' && sr) {
           if (sr.ids.has(id)) {
             // the outline of each area brighter, so small patches stand out
-            const edge = q === 0 || q === T - 1 || r === 0 || r === T - 1 || !sr.ids.has(ids[o - 1]) || !sr.ids.has(ids[o + 1]) || !sr.ids.has(ids[o - T]) || !sr.ids.has(ids[o + T]);
+            const edge = (q > 0 && !sr.ids.has(ids[o - 1])) || (q < T - 1 && !sr.ids.has(ids[o + 1])) || (r > 0 && !sr.ids.has(ids[o - T])) || (r < T - 1 && !sr.ids.has(ids[o + T]));
             px[w] = 255; px[w + 1] = edge ? 255 : 40; px[w + 2] = edge ? 255 : 200; px[w + 3] = edge ? 255 : 170;
           } else { px[w + 3] = 0; }
         }
@@ -1186,8 +1186,8 @@ const PHYS_KEY = [['Rainforest', [76, 134, 80]], ['Forest', [121, 160, 96]], ['B
   ['Savanna, woodland', [189, 191, 120]], ['Grassland', [180, 196, 131]], ['Steppe, scrub', [206, 200, 152]], ['Desert', [232, 218, 187]],
   ['Tundra', [184, 190, 165]], ['Bare rock', [189, 186, 179]], ['Ice', ICE_RGB]];
 function physLegendHtml() {
-  let h = legendBar('Sea depth', BATHY_STOPS, -8000, 0, [-8, -6, -4, -2, 0], ' km');
-  if (state.phys.land === 'elev') h += legendBar('Land height', PHYS_HYPSO_STOPS, 0, 5500, [0, 1000, 2000, 3500, 5500], ' m');
+  let h = legendBar('Sea depth', BATHY_STOPS, -8000, 0, [-8, -4, 0], ' km');
+  if (state.phys.land === 'elev') h += legendBar('Land height', PHYS_HYPSO_STOPS, 0, 6000, [0, 2, 4, 6], ' km');
   else {
     h += `<div class="legend"><div class="lt">Ground cover (biome ground shade)</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">` +
       PHYS_KEY.map(([n, c]) => `<div class="bl-row"><span class="bl-sw" style="background:rgb(${c.map(Math.round)})"></span><span>${n}</span></div>`).join('') +
@@ -1845,11 +1845,11 @@ function makeZip(files) {   // [{name, text}] -> Blob (stored, no compression)
   for (const f of files) {
     const name = enc.encode(f.name), data = enc.encode(f.text), crc = crc32(data);
     const lh = new DataView(new ArrayBuffer(30));
-    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true); lh.setUint16(12, 0x21, true);   // date 1980-01-01 (a valid DOS date)
     lh.setUint32(14, crc, true); lh.setUint32(18, data.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true);
     parts.push(lh, name, data);
     const ch = new DataView(new ArrayBuffer(46));
-    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true);
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(14, 0x21, true);
     ch.setUint32(16, crc, true); ch.setUint32(20, data.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
     ch.setUint32(42, off, true);
     central.push(ch, name);
