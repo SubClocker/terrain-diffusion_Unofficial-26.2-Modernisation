@@ -22,6 +22,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.DoublePlantBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
@@ -77,6 +78,21 @@ public final class FloraFeature {
 
     /** Trunks this far outside the chunk still shade it (the widest crown). */
     private static final int DM = 5;
+    /** Trunks closer than this share of the two crown radii compete: the smaller tree is not grown. */
+    private static final float THIN = 0.6f;
+
+    /**
+     * Set while this thread grows one of the woody plants: vanilla tree placement then skips its pass that updates
+     * the shapes of the blocks round the finished tree (TreeFeatureEdgeMixin). That pass costs about a third of a
+     * tree and changes nothing on fresh ground: plants and soil keep their shape next to leaves, and the leaves of
+     * a neighbouring tree keep the distance their own logs gave them. Only flora worlds reach it.
+     */
+    private static final ThreadLocal<boolean[]> GROWING = ThreadLocal.withInitial(() -> new boolean[1]);
+
+    /** True while this thread places a flora tree (see {@link #GROWING}). */
+    public static boolean growingTree() {
+        return GROWING.get()[0];
+    }
     /**
      * Grid spacing and jitter bound per woody grid. Emergents keep a bounded jitter (at least 4 blocks apart); the
      * canopy, understory and shrub grids are stratified (one candidate anywhere in each cell, {@code -1}), so trunks
@@ -629,6 +645,7 @@ public final class FloraFeature {
             int dbgIn = 0, dbgOk = 0;
             for (Tree t : trees) {
                 if (t.x >= cx && t.x < cx + 16 && t.z >= cz && t.z < cz + 16) {
+                    if (thinned(t)) continue;
                     dbgIn++;
                     long tp = DBG ? System.nanoTime() : 0L;
                     boolean ok = placeWoody(t);
@@ -768,7 +785,7 @@ public final class FloraFeature {
                 radius = Math.max(1f, radius - 1f);
             } else {
                 float a = u(seed, x, z, salt + 5);
-                float pOld = gap > 0.6f ? 0.06f + 0.14f * sc : 0f;
+                float pOld = gap > 0.6f ? 0.03f + 0.07f * sc : 0f;
                 float pYoung = 0.15f + 0.35f * (1f - sc) + 0.45f * (1f - gap) + 0.3f * d;
                 if (s.oldOnly || a < pOld) {
                     forms = s.old;
@@ -791,6 +808,29 @@ public final class FloraFeature {
                 }
             }
             return new Tree(x, z, s, form, layer, radius, snag ? 0.1f : s.opacity, snag, charred);
+        }
+
+        /**
+         * Self-thinning: a canopy or emergent tree whose trunk stands well inside the crown of a bigger (or, at equal
+         * size, older-ranked) neighbour is not grown. Decided against the candidates only (Matern type II), so the
+         * answer does not depend on the chunk: every candidate within reach (at most {@link #DM}) is in the window.
+         * The thinned trees still count in the light map; their shade lies mostly under the crown that won.
+         */
+        private boolean thinned(Tree t) {
+            if (t.snag || (t.layer != L_C && t.layer != L_E)) return false;
+            float rankT = rank(t);
+            for (Tree o : trees) {
+                if (o == t || o.snag || (o.layer != L_C && o.layer != L_E)) continue;
+                int dx = o.x - t.x, dz = o.z - t.z;
+                float reach = Math.min(DM, THIN * (o.radius + t.radius));
+                if (dx * dx + dz * dz >= reach * reach) continue;
+                if (rank(o) > rankT) return true;
+            }
+            return false;
+        }
+
+        private float rank(Tree t) {
+            return (t.layer == L_E ? 100f : 0f) + t.radius + 0.5f * u(seed, t.x, t.z, t.layer * 16 + 10);
         }
 
         /** Light reaching the ground of each column of the chunk under the decided crowns. */
@@ -828,11 +868,26 @@ public final class FloraFeature {
             int min = level.getMinY();
             for (; y > min; y--) {
                 BlockState s = level.getBlockState(mp.set(x, y, z));
+                if (s.isAir()) continue;
                 if (s.is(BlockTags.LOGS)) return NO_GROUND;
-                if (s.isAir() || s.is(BlockTags.LEAVES) || !s.isSolid()) continue;
+                if (s.is(BlockTags.LEAVES)) continue;
+                if (!s.isSolid()) {
+                    if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
+                    continue;
+                }
                 return y + 1;
             }
             return NO_GROUND;
+        }
+
+        /**
+         * A tall plant cut in half by a crown, or a vine whose support a crown replaced, is taken away (flora
+         * trees skip vanilla's shape update round the tree: {@link #GROWING}).
+         */
+        private void tidy(BlockState s, int x, int y, int z) {
+            BlockPos pos = new BlockPos(x, y, z);
+            BlockState t = Block.updateFromNeighbourShapes(s, level, pos);
+            if (t != s) level.setBlock(pos, t, Block.UPDATE_CLIENTS);
         }
 
         /** Water standing on the ground at y (blocks). */
@@ -871,6 +926,40 @@ public final class FloraFeature {
             if (p == null) { if (DBG) why.merge("noplacer-" + t.form.id(), 1, Integer::sum); return false; }
             RandomSource r = new XoroshiroRandomSource(hash(seed, x, z, t.layer * 16 + 9));
             BlockPos pos = new BlockPos(x, y, z);
+            boolean[] growing = GROWING.get();
+            growing[0] = true;
+            boolean ok;
+            try {
+                ok = grow(t, p, r, pos, x, y, z);
+            } finally {
+                growing[0] = false;
+            }
+            if (ok) tidyUnder(t);
+            return ok;
+        }
+
+        /**
+         * Low branches of the new crown may have cut tall plants in half or taken a vine's support in a
+         * neighbouring chunk already planted: the plants near the ground there are tidied (this chunk's own columns
+         * are tidied by the ground scan, which runs after the trees).
+         */
+        private void tidyUnder(Tree t) {
+            int r = (int) Math.ceil(t.radius) + 2;
+            if (t.x - r >= cx && t.x + r < cx + 16 && t.z - r >= cz && t.z + r < cz + 16) return;
+            for (int z = t.z - r; z <= t.z + r; z++) {
+                boolean rowIn = z >= cz && z < cz + 16;
+                for (int x = t.x - r; x <= t.x + r; x++) {
+                    if ((rowIn && x >= cx && x < cx + 16) || !f.inside(x, z)) continue;
+                    int g = f.ground[f.k(x, z)];
+                    for (int y = g - 1; y <= g + 5; y++) {
+                        BlockState s = level.getBlockState(mp.set(x, y, z));
+                        if (s.getBlock() instanceof DoublePlantBlock || s.getBlock() instanceof VineBlock) tidy(s, x, y, z);
+                    }
+                }
+            }
+        }
+
+        private boolean grow(Tree t, Placer p, RandomSource r, BlockPos pos, int x, int y, int z) {
             boolean ok = p.place(level, gen, r, pos);
             if (DBG && !ok) why.merge("fail-" + t.form.id() + "@" + level.getBlockState(pos.below()).getBlock(), 1, Integer::sum);
             if (t.form.cluster() && !t.snag) {
