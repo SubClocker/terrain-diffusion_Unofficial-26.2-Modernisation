@@ -17,8 +17,7 @@ import java.util.PriorityQueue;
  * cells only (8-neighbour chamfer, at most {@value #MAX_CELLS} cells): an inland ice cap, or one across a strait,
  * feeds no shelf on a coast without a glacier.
  *
- * <p>A pixel is shelf when its distance (bilinear between the 4 surrounding cell centres; land other than ice sheet
- * counts as far away) is at most {@code Dmax(t) * (1 + 0.25 warp)} with
+ * <p>A pixel is shelf when its distance (bilinear between the 4 surrounding cell centres, over those that are a source or sea within reach) is at most {@code Dmax(t) * (1 + 0.25 warp)} with
  * {@code Dmax = 20 km * smoothstep(-8, -10, t) + 100 km * smoothstep(-9, -20, t)}: no step at the -9 degC viability
  * limit, 20 km at -10 degC, 120 km at -20 degC and colder. Distances are from cell centres and not reduced by half a
  * cell, so the coarse grid's error (about half a cell) makes shelves smaller, never larger.
@@ -33,6 +32,8 @@ final class SeaIceField {
     /** Deepest sea floor (m) a shelf floats over. */
     static final float MAX_DEPTH_M = -1200f;
     static final int MAX_CELLS = 16;
+    /** A source cell's warmest month must be this far below ICE_TMAX, so the ice sheet (not tundra) reaches the coast at pixel level. */
+    static float SEED_MARGIN = Float.parseFloat(System.getProperty("td.seaice.margin", "3"));
     static final int B = 16;
     private static final float FAR = 1000f;
     private static final int MAX_BLOCKS = 256;
@@ -86,7 +87,7 @@ final class SeaIceField {
 
     /** Distance (km) through the sea to an ice sheet that reaches the coast; large where there is none. */
     static synchronized float distanceKm(double mx, double mz) {
-        WorldPipeline p = LocalTerrainProvider.livePipeline();
+        Object p = testSource != null ? testSource : LocalTerrainProvider.livePipeline();
         if (p == null) return FAR;
         if (owner != p) {
             BLOCKS.clear();
@@ -97,11 +98,16 @@ final class SeaIceField {
         int ci = (int) Math.floor(u), cj = (int) Math.floor(v);
         float fu = (float) (u - ci), fv = (float) (v - cj);
         float d00 = node(p, ci, cj), d01 = node(p, ci, cj + 1), d10 = node(p, ci + 1, cj), d11 = node(p, ci + 1, cj + 1);
-        float d = (1 - fu) * ((1 - fv) * d00 + fv * d01) + fu * ((1 - fv) * d10 + fv * d11);
+        // land that is not a source (and sea out of reach) is left out of the interpolation, so the shelf meets the coast
+        float w00 = d00 < FAR ? (1 - fu) * (1 - fv) : 0f, w01 = d01 < FAR ? (1 - fu) * fv : 0f;
+        float w10 = d10 < FAR ? fu * (1 - fv) : 0f, w11 = d11 < FAR ? fu * fv : 0f;
+        float ws = w00 + w01 + w10 + w11;
+        if (ws < 1e-4f) return FAR;
+        float d = (w00 * d00 + w01 * d01 + w10 * d10 + w11 * d11) / ws;
         return d * cellKm();
     }
 
-    private static float node(WorldPipeline p, int ci, int cj) {
+    private static float node(Object p, int ci, int cj) {
         int bi = Math.floorDiv(ci, B), bj = Math.floorDiv(cj, B);
         long key = ((long) bi << 32) ^ (bj & 0xffffffffL);
         float[] blk = BLOCKS.get(key);
@@ -113,7 +119,7 @@ final class SeaIceField {
     }
 
     /** Distances (cells) for the block of cells [ci0, ci0+B) x [cj0, cj0+B). */
-    static float[] solve(WorldPipeline p, int ci0, int cj0) {
+    static float[] solve(Object p, int ci0, int cj0) {
         int pad = MAX_CELLS + 1, W = B + 2 * pad, n = W * W;
         int ai = ci0 - pad, aj = cj0 - pad;
         FloatTensor t = coarse(p, ai, aj, ai + W, aj + W);
@@ -126,7 +132,7 @@ final class SeaIceField {
             float temp = t.data[2 * n + k] / w;
             float std = Math.max(0f, t.data[3 * n + k] / w) / 100f;
             sea[k] = elev < 0f;
-            ice[k] = elev > 0f && temp + 1.414f * std < BiomeClassifier.ICE_TMAX + 0.5f;
+            ice[k] = elev > 0f && temp + 1.414f * std < BiomeClassifier.ICE_TMAX - SEED_MARGIN;
         }
         float[] dist = new float[n];
         java.util.Arrays.fill(dist, FAR);
@@ -173,7 +179,15 @@ final class SeaIceField {
      * The coarse cells read (channels as {@link WorldPipeline#getCoarseSlice}). Planet worlds: the merge must read the
      * planet-corrected temperatures here (the planet branch's {@code getHydroCoarse}), see planet_note.md.
      */
-    static FloatTensor coarse(WorldPipeline p, int ci0, int cj0, int ci1, int cj1) {
-        return p.getCoarseSlice(ci0, cj0, ci1, cj1);
+    static FloatTensor coarse(Object p, int ci0, int cj0, int ci1, int cj1) {
+        if (p instanceof Source s) return s.get(ci0, cj0, ci1, cj1);
+        return ((WorldPipeline) p).getCoarseSlice(ci0, cj0, ci1, cj1);
     }
+
+    /** Coarse slices [7, h, w] (weighted channels, weight in 6). Tests only: replaces the pipeline when set. */
+    interface Source {
+        FloatTensor get(int ci0, int cj0, int ci1, int cj1);
+    }
+
+    static volatile Source testSource;
 }
