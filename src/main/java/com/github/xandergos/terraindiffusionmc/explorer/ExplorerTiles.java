@@ -55,7 +55,8 @@ final class ExplorerTiles {
     static String worldKey() {
         return Long.toUnsignedString(LocalTerrainProvider.getSeed()) + "-" + LocalTerrainProvider.getContinentSize().id
                 + "-" + WorldScaleManager.getCurrentScale() + "-" + (WorldRivers.enabled() ? 1 : 0) + "-"
-                + Integer.toHexString(AzonalBiomeToggles.disabledSet().hashCode());
+                + Integer.toHexString(AzonalBiomeToggles.disabledSet().hashCode())
+                + (LocalTerrainProvider.isPlanet() ? "-planet" : "");
     }
 
     static boolean validLevel(int level) {

@@ -120,6 +120,7 @@ public final class ExplorerServer {
         server.createContext("/api/teleport", guard(ExplorerServer::handleTeleport));
         server.createContext("/api/whoami", guard(ExplorerServer::handleWhoAmI));
         server.createContext("/api/frontiers", guard(ExplorerServer::handleFrontiers));
+        server.createContext("/api/planet_grid", heavy(guard(ExplorerServer::handlePlanetGrid)));
         // Requests that may wait for the terrain pipeline run on their own pool (see heavy()), so the page, the
         // players, waypoints and teleport keep answering while tiles compute. The pipeline itself still runs one
         // job at a time on its inference thread.
@@ -203,6 +204,7 @@ public final class ExplorerServer {
             resp.put("climate_channels", Arrays.asList(ExplorerTiles.CLIMATE_CHANNELS));
             resp.put("sea_level", HeightConverter.seaLevel());
             resp.put("frontiers", MapFrontiersBridge.status());
+            resp.putAll(ExplorerPlanet.info());
             sendJson(ex, 200, resp);
         } catch (Exception e) {
             sendError(ex, 500, e.getMessage());
@@ -970,12 +972,31 @@ public final class ExplorerServer {
     // MapFrontiers
     // =========================================================================
 
-    /** GET /api/frontiers → {status, frontiers:[...]} (see {@link MapFrontiersBridge#overworldFrontiers}). */
+    /** GET /api/planet_grid → the whole planet as a longitude/latitude grid ({@link ExplorerPlanet#grid}); 404 if not a planet. */
+    private static void handlePlanetGrid(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
+        try {
+            byte[] g = ExplorerPlanet.grid();
+            if (g == null) { sendError(ex, 404, "not a planet world"); return; }
+            ex.getResponseHeaders().set("Content-Encoding", "gzip");
+            sendBinary(ex, g, parseQuery(ex.getRequestURI()));
+        } catch (Exception e) {
+            LOG.error("explorer planet grid error", e);
+            sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
+    }
+
+    /**
+     * GET /api/frontiers → {status, frontiers:[...]} (see {@link MapFrontiersBridge#overworldFrontiers}): the global
+     * frontiers, and the personal ones of the player whose /td-explore link this page was opened with (X-TD-Key).
+     */
     private static void handleFrontiers(HttpExchange ex) throws IOException {
         if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
         Map<String, Object> resp = new LinkedHashMap<>();
+        Owner owner = ownerOf(ex);
         resp.put("status", MapFrontiersBridge.status());
-        resp.put("frontiers", MapFrontiersBridge.overworldFrontiers());
+        resp.put("frontiers", MapFrontiersBridge.overworldFrontiers(owner != null ? owner.player() : null));
+        resp.put("personal", owner != null && owner.player() != null);
         sendJson(ex, 200, resp);
     }
 
