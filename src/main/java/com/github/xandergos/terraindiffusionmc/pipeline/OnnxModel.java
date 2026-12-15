@@ -43,6 +43,32 @@ public final class OnnxModel implements AutoCloseable {
     private static OnnxModel gpuSlotHolder = null;
     private static OrtSession activeGpuSession = null;
 
+    /** Model runs since start-up, their wall time (ns) and how often the one GPU slot changed hands. */
+    private static final java.util.concurrent.atomic.AtomicLong RUNS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong RUN_NANOS = new java.util.concurrent.atomic.AtomicLong();
+    private static final java.util.concurrent.atomic.AtomicLong SLOT_SWAPS = new java.util.concurrent.atomic.AtomicLong();
+    private final java.util.concurrent.atomic.AtomicLong runs = new java.util.concurrent.atomic.AtomicLong();
+
+    /** Model runs (of all models) since start-up: one per batch handed to a model. */
+    public static long totalRuns() {
+        return RUNS.get();
+    }
+
+    /** Wall time (ns) spent in model runs since start-up, session changes included. */
+    public static long totalRunNanos() {
+        return RUN_NANOS.get();
+    }
+
+    /** How often a model had to be loaded onto the GPU in place of another ({@code inference.offload_models}). */
+    public static long totalSlotSwaps() {
+        return SLOT_SWAPS.get();
+    }
+
+    /** Runs of this model since start-up. */
+    public long runs() {
+        return runs.get();
+    }
+
     private final OrtEnvironment env;
     private final byte[] optimizedModelBytes;
     private final String name;
@@ -242,6 +268,17 @@ public final class OnnxModel implements AutoCloseable {
      * @return the output tensor as a flat float array
      */
     public float[] run(Object[][] inputs) {
+        long t0 = System.nanoTime();
+        try {
+            return runCounted(inputs);
+        } finally {
+            RUNS.incrementAndGet();
+            runs.incrementAndGet();
+            RUN_NANOS.addAndGet(System.nanoTime() - t0);
+        }
+    }
+
+    private float[] runCounted(Object[][] inputs) {
         if (cpuSession != null) {
             return runWithSession(cpuSession, inputs);
         }
@@ -298,6 +335,7 @@ public final class OnnxModel implements AutoCloseable {
      */
     private void claimGpuSlot() {
         if (gpuSlotHolder == this) return;
+        SLOT_SWAPS.incrementAndGet();
 
         if (activeGpuSession != null) {
             LOG.debug("Evicting '{}' from GPU, loading '{}'",
