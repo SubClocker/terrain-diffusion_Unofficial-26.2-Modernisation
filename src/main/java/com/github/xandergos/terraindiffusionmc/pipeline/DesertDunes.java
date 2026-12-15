@@ -79,7 +79,7 @@ public final class DesertDunes {
     /** Per-tile result: dune height (m) and the fields the surface classes need. */
     public static final class Tile {
         final int H, W;
-        final float[] dune, supply, arid, slope, temp;
+        final float[] dune, supply, arid, slope, temp, wind;
         final float blockM;
         final Noises nz;
         final int i1, j1;
@@ -97,6 +97,7 @@ public final class DesertDunes {
             arid = new float[n];
             slope = new float[n];
             temp = new float[n];
+            wind = new float[n];
         }
 
         /** Surface class per column; the biomes (classified from the ground before the dunes) only gate sheets and pavement. */
@@ -116,7 +117,10 @@ public final class DesertDunes {
                     TDBiome b = TDBiome.byId(biomes[q]);
                     boolean desert = b == TDBiome.HOT_DESERT || b == TDBiome.COLD_DESERT || b == TDBiome.COASTAL_DESERT;
                     if (!desert) continue;
-                    if (supply[q] > 0.08f) out[r][c] = SHEET;
+                    // sand sheets on the margins of the sand seas and between crescentic dunes; elsewhere the
+                    // interdune corridors and the bare plains are reg (desert pavement)
+                    float S = supply[q];
+                    if ((S >= 0.12f && S < 0.3f) || (S >= 0.3f && wind[q] > 0.66f)) out[r][c] = SHEET;
                     else if (arid[q] > 0.7f && slope[q] < 0.05f) out[r][c] = PAVEMENT;
                 }
             }
@@ -158,6 +162,21 @@ public final class DesertDunes {
         Noises nz = noises(seed);
         Tile t = new Tile(H, W, blockM, nz, i1, j1);
         int WB = W + 2;
+        // the slow fields (15-60 km) on an 8-block lattice in world coordinates, bilinear in between
+        final int L = 8;
+        int lj0 = Math.floorDiv(j1, L), li0 = Math.floorDiv(i1, L);
+        int lw = Math.floorDiv(j1 + W - 1, L) - lj0 + 2, lh = Math.floorDiv(i1 + H - 1, L) - li0 + 2;
+        float[][] lat = new float[4][lw * lh];
+        for (int li = 0; li < lh; li++) {
+            for (int lj = 0; lj < lw; lj++) {
+                double X = (double) (lj0 + lj) * L * blockM, Z = (double) (li0 + li) * L * blockM;
+                int k = li * lw + lj;
+                lat[0][k] = nz.u.GetNoise((float) (X / 60000.0), (float) (Z / 60000.0));
+                lat[1][k] = nz.erg.GetNoise((float) (X / 25000.0), (float) (Z / 25000.0));
+                lat[2][k] = nz.drift.GetNoise((float) (X / 15000.0), (float) (Z / 15000.0));
+                lat[3][k] = nz.drift.GetNoise((float) (X / 15000.0) + 57.3f, (float) (Z / 15000.0) - 31.9f);
+            }
+        }
         for (int r = 0; r < H; r++) {
             for (int c = 0; c < W; c++) {
                 int q = r * W + c, b = (r + 1) * WB + c + 1;
@@ -171,11 +190,15 @@ public final class DesertDunes {
                 float slope = (float) Math.sqrt(gx * gx + gz * gz);
                 t.slope[q] = slope;
                 double X = (j1 + c) * (double) blockM, Z = (i1 + r) * (double) blockM;
+                int gj = j1 + c - lj0 * L, gi = i1 + r - li0 * L;
+                int k00 = (gi / L) * lw + gj / L;
+                float fx = (gj % L) / (float) L, fz = (gi % L) / (float) L;
+                float w00 = (1 - fx) * (1 - fz), w01 = fx * (1 - fz), w10 = (1 - fx) * fz, w11 = fx * fz;
 
                 float tpiL = terrain[n + q], relief = terrain[2 * n + q], sea = terrain[3 * n + q];
                 float basin = Math.max(0f, Math.min(1f, 0.5f - tpiL / 60f));
                 float flat = 1f - smoothstep(60f, 200f, relief);
-                float erg = smoothstep(-0.15f, 0.3f, nz.erg.GetNoise((float) (X / 25000.0), (float) (Z / 25000.0)));
+                float erg = smoothstep(-0.15f, 0.3f, bil(lat[1], k00, lw, w00, w01, w10, w11));
                 float dryRatio = Math.max(0f, climate[2 * n + q]) / (20f * Math.max(tC, 0f) + 140f);
                 float S = A * erg * (0.4f + 0.6f * basin) * flat + (dryRatio < 0.1f ? 0.1f * erg : 0f);
                 S = Math.max(0f, Math.min(1f, S));
@@ -189,10 +212,13 @@ public final class DesertDunes {
                 if (waterBig != null && waterBig[b] != RiverCarver.NO_WATER) fade = 0f;
                 if (fade <= 0f) continue;
 
-                float U = 0.645f + 0.42f * nz.u.GetNoise((float) (X / 60000.0), (float) (Z / 60000.0));
+                float U = 0.645f + 0.42f * bil(lat[0], k00, lw, w00, w01, w10, w11);
                 U += (0.9f - U) * smoothstep(0.02f, 0.2f, sea) * (U < 0.9f ? 1f : 0f);
                 U = Math.max(0.05f, Math.min(0.98f, U));
-                float h = duneHeight(nz, X, Z, U, S, blockM);
+                t.wind[q] = U;
+                double px = X + 1000.0 * bil(lat[2], k00, lw, w00, w01, w10, w11);
+                double pz = Z + 1000.0 * bil(lat[3], k00, lw, w00, w01, w10, w11);
+                float h = duneHeight(nz, px, pz, U, S, blockM);
                 h *= fade;
                 t.dune[q] = h;
                 big[b] += h;
@@ -216,14 +242,20 @@ public final class DesertDunes {
 
     /** The dune height (m) for a given regime and supply, before the fades: for probes and tests. */
     public static float shape(long seed, double X, double Z, float U, float S, float blockM) {
-        return duneHeight(noises(seed), X, Z, U, S, blockM);
-    }
-
-    static float duneHeight(Noises nz, double X, double Z, float U, float S, float blockM) {
-        float[] w = familyWeights(U);
-        // wind frame: a fixed per-seed direction bent by a smooth domain warp (never a varying rotation)
+        Noises nz = noises(seed);
         double px = X + 1000.0 * nz.drift.GetNoise((float) (X / 15000.0), (float) (Z / 15000.0));
         double pz = Z + 1000.0 * nz.drift.GetNoise((float) (X / 15000.0) + 57.3f, (float) (Z / 15000.0) - 31.9f);
+        return duneHeight(nz, px, pz, U, S, blockM);
+    }
+
+    private static float bil(float[] g, int k, int lw, float w00, float w01, float w10, float w11) {
+        return g[k] * w00 + g[k + 1] * w01 + g[k + lw] * w10 + g[k + lw + 1] * w11;
+    }
+
+    /** @param px, pz the position (m) after the domain warp of the wind frame */
+    static float duneHeight(Noises nz, double px, double pz, float U, float S, float blockM) {
+        float[] w = familyWeights(U);
+        // wind frame: a fixed per-seed direction bent by a smooth domain warp (never a varying rotation)
         double a = px * nz.c0 + pz * nz.s0;      // downwind
         double cr = -px * nz.s0 + pz * nz.c0;    // across the wind
         float h = 0f;
