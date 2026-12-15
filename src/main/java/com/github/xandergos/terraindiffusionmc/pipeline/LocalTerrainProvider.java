@@ -599,7 +599,7 @@ public final class LocalTerrainProvider {
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
         // feat-desert begin: heightmap dunes (one contiguous block after the carver; biomes still use elevSmooth)
         DesertDunes.Tile desert = preCarve == null ? null
-                : DesertDunes.apply(elevOutBig, preCarve, elevSmoothBig, rivers.water(), climate, terrain, H, W, i1, j1, pixelSizeM,
+                : DesertDunes.apply(elevOutBig, preCarve, elevSmoothBig, rivers == null ? null : rivers.water(), climate, terrain, H, W, i1, j1, pixelSizeM,
                         instanceSeed);
         // feat-desert end
         float[] elevOut = cropInner(elevOutBig, H, W);
