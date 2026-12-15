@@ -147,6 +147,7 @@ public final class WeatherSim {
 
         /** Whether the cells around world metres (x, z) are held (where {@link #sample} answers). */
         public boolean covers(double x, double z) {
+            x = toSim(x);
             double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
             int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
             return view(gi, gj) != null && view(gi + 1, gj) != null && view(gi, gj + 1) != null
@@ -155,6 +156,7 @@ public final class WeatherSim {
 
         /** Depth (m) of the boundary layer at world metres (x, z), bilinear over the cells held; NaN where none is. */
         public float blDepth(double x, double z) {
+            x = toSim(x);
             double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
             int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
             float fx = (float) (u - gi), fz = (float) (v - gj);
@@ -174,6 +176,7 @@ public final class WeatherSim {
 
         /** See {@link WeatherSim#probe}. */
         public float[] probe(double x, double z) {
+            x = toSim(x);
             int gi = (int) Math.floor(x / CELL_M), gj = (int) Math.floor(z / CELL_M);
             View t = view(gi, gj);
             if (t == null) return null;
@@ -189,6 +192,7 @@ public final class WeatherSim {
 
         /** See {@link WeatherSim#sample}. */
         public WeatherModel.Sample sample(double x, double z) {
+            x = toSim(x);
             double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
             int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
             float fx = (float) (u - gi), fz = (float) (v - gj);
@@ -269,7 +273,34 @@ public final class WeatherSim {
     }
 
     private static long key(int ti, int tj) {
+        int nt = planetTiles();
+        if (nt > 0) ti = Math.floorMod(ti + nt / 2, nt) - nt / 2;   // a planet: the tiles repeat round it
         return ((long) ti << 32) ^ (tj & 0xffffffffL);
+    }
+
+    /**
+     * Tiles round a planet (0 when the world is not one). The sim's x on a planet is the world's, moved into the
+     * canonical range and stretched by under 0.1 % so that a whole number of tiles goes round: the air is then the
+     * same on both sides of the seam, and a player crossing it lands in weather that is already running.
+     */
+    static int planetTiles() {
+        return com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
+                ? (int) Math.round(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres() / TILE_M) : 0;
+    }
+
+    /** World metres x to the sim's x (see {@link #planetTiles}). */
+    static double toSim(double x) {
+        int nt = planetTiles();
+        if (nt == 0) return x;
+        double cm = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres();
+        return com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(x, cm) * (nt * TILE_M / cm);
+    }
+
+    /** The sim's x to world metres. */
+    static double toWorld(double xs) {
+        int nt = planetTiles();
+        if (nt == 0) return xs;
+        return xs * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres() / (nt * TILE_M);
     }
 
     /** Whether a step has finished (before that, {@link #sample} answers null everywhere). */
@@ -331,7 +362,8 @@ public final class WeatherSim {
         List<Tile> fresh = new ArrayList<>();
         Map<Long, Boolean> want = new java.util.HashMap<>();
         double reach = RADIUS_M + EDGE_M;
-        for (double[] p : players) {
+        for (double[] pw : players) {
+            double[] p = {toSim(pw[0]), pw[1]};
             int ti0 = (int) Math.floor((p[0] - reach) / TILE_M), ti1 = (int) Math.floor((p[0] + reach) / TILE_M);
             int tj0 = (int) Math.floor((p[1] - reach) / TILE_M), tj1 = (int) Math.floor((p[1] + reach) / TILE_M);
             for (int ti = ti0; ti <= ti1; ti++) {
@@ -379,7 +411,7 @@ public final class WeatherSim {
     }
 
     private void readGround(Tile tile, int k) {
-        double x = (tile.ti * TS + (k % TS) + 0.5) * CELL_M, z = (tile.tj * TS + (k / TS) + 0.5) * CELL_M;
+        double x = toWorld((tile.ti * TS + (k % TS) + 0.5) * CELL_M), z = (tile.tj * TS + (k / TS) + 0.5) * CELL_M;
         float e = ground.elevation(x, z), tc = ground.temperature(x, z), pr = ground.precipitation(x, z);
         tile.tstd[k] = ground.temperatureStd(x, z);   // NaN stays NaN: Seasons has its fallbacks
         tile.pcv[k] = ground.precipitationCv(x, z);
@@ -445,7 +477,7 @@ public final class WeatherSim {
         for (double d : new double[]{6000, 12000, 21000, 33000}) {
             ridge = Math.max(ridge, elevationAt(x - ux * d, z - uz * d, h));
         }
-        WeatherModel.Forcing fc = model.forcing(x, z, t, tile.precip[k], tile.tclim[k], h, lift, ridge, day,
+        WeatherModel.Forcing fc = model.forcing(toWorld(x), z, t, tile.precip[k], tile.tclim[k], h, lift, ridge, day,
                 tile.tstd[k], tile.pcv[k], doy);
         WeatherModel.Sample s = fc.sample();
         f[F_TEQ][k] = tile.tclim[k] + s.tempAnomaly();

@@ -209,12 +209,57 @@ public final class WorldPlanet {
     }
 
     /**
+     * A seasonal quantity {@code f(day of year)} at world metres z: on a planet the southern hemisphere's is half a
+     * year on, blended with the northern one's over 8S-8N ({@link #southWeight}) so nothing flips at the equator;
+     * anywhere else {@code f(doy)}. {@code doy} is the calendar's day; NaN stays NaN.
+     */
+    public static double seasonal(java.util.function.DoubleUnaryOperator f, double doy, double zM) {
+        if (Double.isNaN(doy) || !active()) return f.applyAsDouble(doy);
+        double wS = southWeight(latitudeAtMetres(zM));
+        if (wS <= 0) return f.applyAsDouble(doy);
+        double s = f.applyAsDouble((doy + 182.5) % 365.0);
+        if (wS >= 1) return s;
+        return (1 - wS) * f.applyAsDouble(doy) + wS * s;
+    }
+
+    /**
      * How much of the southern hemisphere's season applies at a latitude (degrees): 0 north of 8N, 1 south of 8S,
      * a smooth blend between, so the seasons do not flip at the equator.
      */
     public static double southWeight(double latDeg) {
         double t = Math.max(0, Math.min(1, (8 - latDeg) / 16));
         return t * t * (3 - 2 * t);
+    }
+
+    /** Metres around the planet (the x period in world metres). */
+    public static double periodMetres() {
+        return PERIOD_PX * com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution();
+    }
+
+    /**
+     * Block row {@code z} folded over the poles into [-Zp, Zp), for a pole at {@code zp} blocks: row
+     * {@code Zp + k} past the south pole is row {@code Zp - 1 - k} (the plane z = Zp is the mirror), and so on with
+     * period 4 Zp. Same fold as {@link #canonical}.
+     */
+    public static long foldRow(long z, long zp) {
+        long m = Math.floorMod(z + zp, 4 * zp);
+        return m < 2 * zp ? m - zp : 3 * zp - m - 1;
+    }
+
+    /** Whether block row {@code z} is past a pole (its fold is half way round the planet). */
+    public static boolean rowMirrored(long z, long zp) {
+        return Math.floorMod(z + zp, 4 * zp) >= 2 * zp;
+    }
+
+    /**
+     * Weight (0.5 .. 1) of a place's own ground against the ground on the same row half way round the planet, at
+     * {@code d} blocks from the pole line: the two are blended over {@code band} blocks before a pole so that the
+     * ground runs on without a step over it (at the line both sides are the same mean).
+     */
+    public static double poleOwnWeight(double d, double band) {
+        if (d >= band) return 1.0;
+        double t = Math.max(0, d / band);
+        return 0.5 + 0.5 * t * t * (3 - 2 * t);
     }
 
     /** Short text for logs and the creation screen: the extent of the planet at a scale. */

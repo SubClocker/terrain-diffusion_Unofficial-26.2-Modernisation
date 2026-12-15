@@ -78,7 +78,22 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
             return Landforms.apply(x, y, z, targetHeight - y + CliffRelief.offset(x, y, z, targetHeight));
         }
         int c = WorldPlanet.periodBlocks();
-        int xc = WorldPlanet.wrap(x, c);
+        long zp = WorldPlanet.poleBlocks();
+        // past a pole: the place the same distance before it, half way round (the margin is that ground)
+        int zc = (int) WorldPlanet.foldRow(z, zp);
+        int xc = WorldPlanet.rowMirrored(z, zp) ? WorldPlanet.wrap(x + c / 2, c) : WorldPlanet.wrap(x, c);
+        double a = seamRelief(xc, y, zc, targetHeight, c);
+        // near a pole the relief is blended with the relief on the same row half way round, as the heights are
+        double d = zp - Math.abs(zc + 0.5);
+        double w = WorldPlanet.poleOwnWeight(d,
+                com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.POLE_BAND);
+        if (w >= 1) return a;
+        double b = seamRelief(WorldPlanet.wrap(xc + c / 2, c), y, zc, targetHeight, c);
+        return w * a + (1 - w) * b;
+    }
+
+    /** The relief at canonical (xc, z), faded just before the seam into the relief one circumference west. */
+    private static double seamRelief(int xc, int y, int z, int targetHeight, int c) {
         double a = Landforms.apply(xc, y, z, targetHeight - y + CliffRelief.offset(xc, y, z, targetHeight));
         int d = c / 2 - xc;   // 1 .. c: blocks to the seam
         if (d > SEAM_FADE) return a;

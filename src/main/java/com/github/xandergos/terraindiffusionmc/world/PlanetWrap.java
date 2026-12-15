@@ -67,8 +67,16 @@ public final class PlanetWrap {
                 Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "planet_crossing"),
                 new TicketType(60L, TicketType.FLAG_LOADING | TicketType.FLAG_SIMULATION));
         // the margin beyond an edge stays as generated
-        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) ->
-                !level.isClientSide() && inMargin(level, hit.getBlockPos()) ? InteractionResult.FAIL : InteractionResult.PASS);
+        net.fabricmc.fabric.api.event.player.UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
+            if (level.isClientSide()) return InteractionResult.PASS;
+            if (inMargin(level, hit.getBlockPos())) return InteractionResult.FAIL;
+            // a block or fluid placed against the outer face of the last block lands in the margin
+            net.minecraft.world.item.Item item = player.getItemInHand(hand).getItem();
+            boolean places = item instanceof net.minecraft.world.item.BlockItem
+                    || item instanceof net.minecraft.world.item.BucketItem;
+            return places && inMargin(level, hit.getBlockPos().relative(hit.getDirection()))
+                    ? InteractionResult.FAIL : InteractionResult.PASS;
+        });
         net.fabricmc.fabric.api.event.player.AttackBlockCallback.EVENT.register((player, level, hand, pos, dir) ->
                 !level.isClientSide() && inMargin(level, pos) ? InteractionResult.FAIL : InteractionResult.PASS);
         net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, be) ->
@@ -88,7 +96,8 @@ public final class PlanetWrap {
     public static boolean inMargin(Level level, BlockPos pos) {
         if (!WorldPlanet.active() || level.dimension() != Level.OVERWORLD) return false;
         int half = WorldPlanet.periodBlocks() / 2;
-        return pos.getX() < -half || pos.getX() >= half || Math.abs(pos.getZ()) > WorldPlanet.poleBlocks();
+        int zp = WorldPlanet.poleBlocks();
+        return pos.getX() < -half || pos.getX() >= half || pos.getZ() < -zp || pos.getZ() >= zp;
     }
 
     /** Whether chunk (cx, cz) lies wholly or partly in the margin. */
@@ -96,7 +105,7 @@ public final class PlanetWrap {
         if (!WorldPlanet.active() || level.dimension() != Level.OVERWORLD) return false;
         int half = WorldPlanet.periodBlocks() / 2, zp = WorldPlanet.poleBlocks();
         int x0 = cx << 4, z0 = cz << 4;
-        return x0 + 15 >= half || x0 < -half || z0 + 15 > zp || z0 < -zp;
+        return x0 + 15 >= half || x0 < -half || z0 + 15 >= zp || z0 < -zp;
     }
 
     /** Entity tag (saved with the entity) of a non-player that crossed an edge and waits to be moved over. */

@@ -489,9 +489,11 @@ public final class WeatherService {
         int cx = Math.floorDiv(surface.getX(), CACHE_BLOCKS), cz = Math.floorDiv(surface.getZ(), CACHE_BLOCKS);
         float[] c = NORMALS.get((((long) cx) << 32) ^ (cz & 0xffffffffL));
         float ac = c != null ? c[4] : 0f;
+        double zS = surface.getZ() * metresPerBlock();
         return com.github.xandergos.terraindiffusionmc.indoor.core.RoomPhysics.groundTemperature(n[0],
-                doy -> Seasons.tempOffset(doy, ac),
-                com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(seasonDoy, surface.getZ() * metresPerBlock()),
+                doy -> (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonal(
+                        d -> Seasons.tempOffset(d, ac), doy, zS),
+                seasonDoy,
                 depth);
     }
 

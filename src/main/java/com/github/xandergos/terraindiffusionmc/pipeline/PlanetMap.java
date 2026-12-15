@@ -719,7 +719,7 @@ public final class PlanetMap implements HintMap {
         }
         // humid subtropical east coasts: how near the sea is eastwards (the summer monsoon blows onshore there)
         float[] eastNear = new float[GW * GH];
-        for (int k = 0; k < eastNear.length; k++) eastNear[k] = (float) Math.exp(-seaE[k] * km / 1000.0);
+        for (int k = 0; k < eastNear.length; k++) eastNear[k] = (float) Math.exp(-seaE[k] * km / 1600.0);
         // the fetch runs along rows: smooth across them (and a little along), so no row-by-row streaks
         blur(cont, 2, 5);
         blur(adv, 2, 5);
@@ -763,9 +763,10 @@ public final class PlanetMap implements HintMap {
                     double subDry = smooth(12, 18, a) * (1 - smooth(30, 36, a));
                     if (anomaly < -1) p *= Math.max(0.2, 1 + 0.16 * anomaly * subDry);
                     if (anomaly > 1) p = Math.max(p, 1350 * Math.min(1.0, anomaly / 3.0) * sub);
-                    // humid subtropical east coasts (summer monsoon onshore), fading inland over ~1,000 km
-                    double eastWet = eastNear[k] * smooth(22, 27, a) * (1 - smooth(38, 44, a));
-                    p = Math.max(p, 1100 * eastWet);
+                    // humid subtropical east coasts (summer monsoon onshore), fading inland over ~1,600 km (south-east
+                    // China and the south-east of North America are humid 1,500 km and more from the coast)
+                    double eastWet = eastNear[k] * smooth(20, 25, a) * (1 - smooth(38, 44, a));
+                    p = Math.max(p, 1200 * eastWet);
                     double mid = smooth(38, 44, a) * (1 - smooth(62, 68, a));
                     p *= 1 + 0.6 * (1 - C) * mid;
                 }

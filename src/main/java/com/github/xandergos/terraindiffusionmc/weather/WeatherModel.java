@@ -291,11 +291,29 @@ public final class WeatherModel {
      * A field on a planet: in the westerlies carried by the steering displacement (ax, az), in the easterlies by the
      * mirrored one (bx, bz), blended across the boundary at the same spread (the two patterns are independent).
      */
-    private static float airField(AirField f, double w, double ax, double az, double bx, double bz) {
-        if (w >= 1) return f.at(ax, az);
-        if (w <= 0) return f.at(bx, bz);
+    private static float airField(AirField f, double w, double ax, double az, double bx, double bz, double cm) {
+        if (w >= 1) return periodic(f, ax, az, cm);
+        if (w <= 0) return periodic(f, bx, bz, cm);
         double n = Math.sqrt(w * w + (1 - w) * (1 - w));
-        return (float) ((w * f.at(ax, az) + (1 - w) * f.at(bx, bz)) / n);
+        return (float) ((w * periodic(f, ax, az, cm) + (1 - w) * periodic(f, bx, bz, cm)) / n);
+    }
+
+    /** Width (m) of the band before a planet's seam over which the air's patterns fade into their repeat. */
+    static final double SEAM_BAND_M = 1.0e6;
+
+    /**
+     * A field that repeats every {@code cm} metres in x (a planet's circumference; 0: the plane, the field as it is):
+     * read at x moved into [-cm/2, cm/2), and over the last {@link #SEAM_BAND_M} before cm/2 faded into its value one
+     * circumference west (variance kept), so it runs on without a step over the seam.
+     */
+    static float periodic(AirField f, double x, double z, double cm) {
+        if (cm <= 0) return f.at(x, z);
+        double u = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(x, cm);
+        double dd = cm / 2 - u;
+        if (dd >= SEAM_BAND_M) return f.at(u, z);
+        double t = dd / SEAM_BAND_M, w = t * t * (3 - 2 * t);
+        double n = Math.sqrt(w * w + (1 - w) * (1 - w));
+        return (float) ((w * f.at(u, z) + (1 - w) * f.at(u - cm, z)) / n);
     }
 
     /** Steering velocity at game second t (world m/s). */
@@ -394,11 +412,15 @@ public final class WeatherModel {
         float mx = (float) (ax / MESO_M), mz = (float) (az / MESO_M), mt = (float) (t / MESO_S);
         // a planet: the trades and polar easterlies carry their own pattern westwards (see steering(t, z))
         final double wW = Double.isNaN(planetLat) ? 1.0 : westerlyWeight(planetLat);
+        // a planet: every pattern repeats round it (read through periodic); the plane reads them directly
+        final double cm = Double.isNaN(planetLat) ? 0.0
+                : com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres();
+        final boolean direct = cm == 0.0;
         final double bx = x + d[0] + EASTERLY_OFFSET_M, bz = z - d[1];
         final float stF = st, mtF = mt;
         AirField moistF = (px, pz) -> moisture((float) (px / SYNOPTIC_M), (float) (pz / SYNOPTIC_M), stF,
                 (float) (px / MESO_M), (float) (pz / MESO_M), mtF);
-        float m = wW >= 1 ? moisture(sx, sz, st, mx, mz, mt) : airField(moistF, wW, ax, az, bx, bz);
+        float m = direct ? moisture(sx, sz, st, mx, mz, mt) : airField(moistF, wW, ax, az, bx, bz, cm);
 
         float rain = (float) Math.pow(clamp01((threshold(frac) - m) / 0.10f), 0.8);
         // the systems' cloud: overcast in their cores, broken over a wide fringe (tens of km, several
@@ -411,9 +433,9 @@ public final class WeatherModel {
         // warm and cold spells, rain-cooled air, and the day-night swing: wide where the air is dry
         // (deserts: about 8.5 degC either way under a clear sky, rainforest 3.5), damped by cloud, wider under
         // the long days of summer; a dry season dries the air like a desert's, a wet one keeps the climate's
-        float warmN = wW >= 1 ? warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), (float) (t / WARM_S))
+        float warmN = direct ? warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), (float) (t / WARM_S))
                 : airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), (float) (t / WARM_S)),
-                wW, ax, az, bx, bz);
+                wW, ax, az, bx, bz, cm);
         float spell = Seasons.spell(doy, phi, 6f * warmN, temp + season);
         float aridity = clamp01((1200f - Math.min(precip, pEff)) / 1000f);
         float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
@@ -427,9 +449,9 @@ public final class WeatherModel {
         humidity = Math.max(0.12f, Math.min(0.97f, humidity));
 
         // thunderstorms: convective cells in heavy rain where it is warm and wet
-        float c = wW >= 1 ? cell.GetNoise((float) (ax / CELL_M), (float) (az / CELL_M), (float) (t / CELL_S))
+        float c = direct ? cell.GetNoise((float) (ax / CELL_M), (float) (az / CELL_M), (float) (t / CELL_S))
                 : airField((px, pz) -> cell.GetNoise((float) (px / CELL_M), (float) (pz / CELL_M), (float) (t / CELL_S)),
-                wW, ax, az, bx, bz);
+                wW, ax, az, bx, bz, cm);
         float unstable = clamp01((temp + anomaly - 10f) / 12f) * Math.max(0.3f, Math.min(1f, pEff / 1200f))
                 * (1f + Math.max(0f, 20f * lift));
         float thunder = clamp01((rain - 0.4f) / 0.3f) * clamp01(c / 0.35f) * Math.min(1f, unstable);
@@ -437,13 +459,13 @@ public final class WeatherModel {
         // wind: the steering flow plus the turn around lows (rain) and highs (fair weather)
         float e = 0.02f;
         float gx, gz;
-        if (wW >= 1) {
+        if (direct) {
             gx = (moisture(sx + e * MESO_M / SYNOPTIC_M, sz, st, mx + e, mz, mt) - m) / e;
             gz = (moisture(sx, sz + e * MESO_M / SYNOPTIC_M, st, mx, mz + e, mt) - m) / e;
         } else {
             double de = e * MESO_M;
-            gx = (airField(moistF, wW, ax + de, az, bx + de, bz) - m) / e;
-            gz = (airField(moistF, wW, ax, az + de, bx, bz + de) - m) / e;
+            gx = (airField(moistF, wW, ax + de, az, bx + de, bz, cm) - m) / e;
+            gz = (airField(moistF, wW, ax, az + de, bx, bz + de, cm) - m) / e;
         }
         float speed = (float) (2.5 + 5.0 * (us - SPEED_MIN) / (SPEED_MAX - SPEED_MIN));
         if (wW < 1) speed = Math.max(1.0f, speed);   // the calms between the trades and the westerlies
@@ -467,9 +489,9 @@ public final class WeatherModel {
         // the sun warming the ground: bubbles of rising air on a sunny afternoon (not in the cold,
         // not in very dry air, where the bubbles never reach their condensation level)
         float heating = clamp01(day) * clamp01((air + 2f) / 18f);
-        float pm = wW >= 1 ? patches.GetNoise((float) (ax / PATCH_M), (float) (az / PATCH_M), (float) (t / PATCH_S))
+        float pm = direct ? patches.GetNoise((float) (ax / PATCH_M), (float) (az / PATCH_M), (float) (t / PATCH_S))
                 : airField((px, pz) -> patches.GetNoise((float) (px / PATCH_M), (float) (pz / PATCH_M), (float) (t / PATCH_S)),
-                wW, ax, az, bx, bz);
+                wW, ax, az, bx, bz, cm);
         float fairCu = heating * clamp01((humidity - 0.28f) / 0.35f) * (0.18f + 0.22f * clamp01(pm + 0.5f))
                 * (1f - 0.8f * shadow);
         cloud = Math.max(cloud, fairCu);
@@ -494,9 +516,9 @@ public final class WeatherModel {
         float mid = Math.max(shield * (0.55f + 0.45f * clamp01(rain * 2f)), ac);
         // the high layer: cirrus and cirrostratus further ahead still, and streaks along the jet
         float far = clamp01((threshold(Math.min(0.92f, 1.8f * frac + 0.15f)) - m) / 0.25f);
-        float jet = wW >= 1 ? patches.GetNoise((float) (ax / JET_M) + 31.7f, (float) (az / JET_M), (float) (t / JET_S))
+        float jet = direct ? patches.GetNoise((float) (ax / JET_M) + 31.7f, (float) (az / JET_M), (float) (t / JET_S))
                 : airField((px, pz) -> patches.GetNoise((float) (px / JET_M) + 31.7f, (float) (pz / JET_M), (float) (t / JET_S)),
-                wW, ax, az, bx, bz);
+                wW, ax, az, bx, bz, cm);
         float high = Math.max(far * 0.9f, clamp01((jet - 0.05f) / 0.45f) * 0.65f);
         // wave clouds: in the lee of a high range, in a strong wind, with moist air aloft
         float lens = 0f;
