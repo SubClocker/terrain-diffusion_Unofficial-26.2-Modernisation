@@ -244,6 +244,8 @@ public final class Landforms {
         float sx = (CliffRelief.heightAt(x + 2, z) - CliffRelief.heightAt(x - 2, z)) / 4f;
         float sz = (CliffRelief.heightAt(x, z + 2) - CliffRelief.heightAt(x, z - 2)) / 4f;
         if (sx * sx + sz * sz > 0.8f * 0.8f) return null;
+        if (com.github.xandergos.terraindiffusionmc.world.WorldGround.version() >= com.github.xandergos.terraindiffusionmc.world.WorldGround.DRAINAGE
+                && (!badlandsOnly(x, z) || localReliefM(x, z, res) < 30f)) return null;
         f.base = g - 2;
         f.top = g + Math.max(5f, (14f + 28f * (float) unit(h >>> 45)) / res);
         f.r = Math.max(1.25f, (2.5f + 3f * (float) unit(h >>> 50)) / res);
@@ -301,6 +303,45 @@ public final class Landforms {
         return base.group == TDBiome.Group.DESERT || base.group == TDBiome.Group.STEPPE
                 || base.path.equals("semi_desert_grassland") || base.path.equals("desert_steppe")
                 || base.path.equals("chenopod_shrubland");
+    }
+
+    /**
+     * Ground version 1 and later: hoodoos stand only in bare, eroded country (badlands, slot canyons, deserts and
+     * bare cold ground), never in grassland or steppe, where a sod cover holds the soil and nothing cuts spires.
+     */
+    private static boolean badlandsOnly(int x, int z) {
+        if (!dry(x, z)) return false;
+        TDBiome b = biomeAt(x, z);
+        if (b == null) return false;
+        TDBiome base = b.base();
+        if (b == TDBiome.BADLANDS || b == TDBiome.SLOT_CANYONS) return true;
+        if (base.group == TDBiome.Group.STEPPE || base.path.contains("grassland") || base.path.contains("prairie")
+                || base.path.contains("steppe") || base.path.contains("savanna")) return false;
+        return true;
+    }
+
+    /** Height range (m) within about 40 blocks: hoodoos are cut on breaks and in dissected ground, not on flats. */
+    private static float localReliefM(int x, int z, float res) {
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int r = 12; r <= 40; r += 14) {
+            for (int k = 0; k < 8; k++) {
+                double ang = k * Math.PI / 4;
+                int h = CliffRelief.heightAt((int) Math.round(x + r * Math.cos(ang)), (int) Math.round(z + r * Math.sin(ang)));
+                lo = Math.min(lo, h);
+                hi = Math.max(hi, h);
+            }
+        }
+        return (hi - lo) * res;
+    }
+
+    private static TDBiome biomeAt(int x, int z) {
+        LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+        int tile = TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(tile);
+        int bx = (x >> shift) << shift, bz = (z >> shift) << shift;
+        LocalTerrainProvider.HeightmapData d = provider.fetchHeightmap(bz, bx, bz + tile, bx + tile);
+        if (d == null || d.biomeIds == null) return null;
+        return TDBiome.byId(d.biomeIds[Math.max(0, Math.min(d.height - 1, z - bz))][Math.max(0, Math.min(d.width - 1, x - bx))]);
     }
 
     private static long hash(int a, int b, int salt) {
