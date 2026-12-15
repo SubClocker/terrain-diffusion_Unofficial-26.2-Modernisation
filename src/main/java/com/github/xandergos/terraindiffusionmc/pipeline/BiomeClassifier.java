@@ -687,6 +687,7 @@ public final class BiomeClassifier {
      * by the landform, substrate or climate it favours, clears {@link #VARIANT_THRESHOLD}.
      */
     static TDBiome variant(TDBiome b, Pixel x) {
+        if (b == COLD_SEA && SeaIceRules.openSeas()) return b;   // open seas (WorldSeaIce): no Iceberg Alley
         TDBiome v = VARIANT_OF[b.ordinal()];
         if (v == null) return b;
         float bias = variantBias(b, x);
@@ -811,6 +812,7 @@ public final class BiomeClassifier {
     }
 
     static TDBiome sea(Pixel x) {
+        if (SeaIceRules.openSeas()) return SeaIceRules.sea(x);   // open seas (WorldSeaIce)
         if (x.t < -12f && x.elev > -700f) return ICE_SHELF;
         if (x.t < -4f) return PACK_ICE;
         if (x.t < 3f) return POLAR_SEA;

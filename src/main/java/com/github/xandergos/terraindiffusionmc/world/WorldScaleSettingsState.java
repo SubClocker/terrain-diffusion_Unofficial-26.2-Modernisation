@@ -46,7 +46,10 @@ public final class WorldScaleSettingsState extends SavedData {
             // and their smooth ground (the detailed relief did not exist)
             Codec.INT.optionalFieldOf("relief_version", WorldRelief.CLASSIC).forGetter(WorldScaleSettingsState::getReliefVersion),
             // and their biome borders (the ecotones did not exist: classic, sharp borders)
-            Codec.INT.optionalFieldOf("biome_version", WorldBiomes.CLASSIC).forGetter(WorldScaleSettingsState::getBiomeVersion)
+            Codec.INT.optionalFieldOf("biome_version", WorldBiomes.CLASSIC).forGetter(WorldScaleSettingsState::getBiomeVersion),
+            // ---- feature versions (WorldFeatureVersions): one shared map, a missing key is version 0 ----
+            Codec.unboundedMap(Codec.STRING, Codec.INT).optionalFieldOf("feature_versions", java.util.Map.of())
+                    .forGetter(WorldScaleSettingsState::getFeatureVersions)
     ).apply(instance, WorldScaleSettingsState::new));
 
     private int scale;
@@ -66,11 +69,12 @@ public final class WorldScaleSettingsState extends SavedData {
     private WorldFarming farming;
     private int reliefVersion;
     private int biomeVersion;
+    private java.util.Map<String, Integer> featureVersions;
 
     private WorldScaleSettingsState(int configuredScale, boolean hasExplicitScale, List<String> disabledBiomes,
                                     boolean rivers, int terrainVersion, int decorVersion, int strataVersion,
                                     String continentSize, long calendarOffsetDays, String farming, int reliefVersion,
-                                    int biomeVersion) {
+                                    int biomeVersion, java.util.Map<String, Integer> featureVersions) {
         this.scale = WorldScaleManager.clampScale(configuredScale);
         this.explicitScale = hasExplicitScale;
         this.disabledBiomes = new ArrayList<>(disabledBiomes);
@@ -85,6 +89,23 @@ public final class WorldScaleSettingsState extends SavedData {
         this.farming = WorldFarming.byId(farming);
         this.reliefVersion = reliefVersion;
         this.biomeVersion = biomeVersion;
+        this.featureVersions = new java.util.TreeMap<>(featureVersions);
+    }
+
+    /** All saved feature versions (see {@link WorldFeatureVersions}). */
+    public java.util.Map<String, Integer> getFeatureVersions() {
+        return java.util.Collections.unmodifiableMap(featureVersions);
+    }
+
+    /** One feature's saved version, 0 when absent. */
+    public int getFeatureVersion(String key) {
+        return WorldFeatureVersions.get(featureVersions, key);
+    }
+
+    /** Stores one feature's version and marks the state dirty. */
+    public void setFeatureVersion(String key, int version) {
+        featureVersions.put(key, version);
+        setDirty();
     }
 
     /** Which biome borders this world generates (see {@link WorldBiomes}). */
@@ -115,7 +136,7 @@ public final class WorldScaleSettingsState extends SavedData {
     public static WorldScaleSettingsState createDefault() {
         return new WorldScaleSettingsState(WorldScaleManager.DEFAULT_SCALE, false, List.of(), true, WorldTerrain.BILINEAR,
                 WorldDecor.CLASSIC, WorldStrata.CLASSIC, ContinentSize.DEFAULT.id, 0L,
-                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC);
+                WorldFarming.GENTLE.id, WorldRelief.CLASSIC, WorldBiomes.CLASSIC, java.util.Map.of());
     }
 
     /**

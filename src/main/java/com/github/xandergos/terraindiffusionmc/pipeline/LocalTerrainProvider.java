@@ -148,6 +148,9 @@ public final class LocalTerrainProvider {
         }
     }
 
+    /** The live pipeline or null, without building one (SeaIceField, open seas). */
+    static WorldPipeline livePipeline() { LocalTerrainProvider p = INSTANCE; return p == null ? null : p.pipeline; }
+
     public static LocalTerrainProvider getInstance() {
         if (INSTANCE != null) return INSTANCE;
 
@@ -343,6 +346,10 @@ public final class LocalTerrainProvider {
      * long outgrown it and ran into the continent size).
      */
     private static int worldOptions() {
+        return com.github.xandergos.terraindiffusionmc.world.WorldFeatureVersions.mixInto(worldOptionsBase());   // feature versions
+    }
+
+    private static int worldOptionsBase() {
         return ((((com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.version() * 2
                 + (com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? 1 : 0)) * 8
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
