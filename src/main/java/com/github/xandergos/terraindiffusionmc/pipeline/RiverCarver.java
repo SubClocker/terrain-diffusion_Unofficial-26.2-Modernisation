@@ -739,10 +739,17 @@ final class RiverCarver {
         float braid = near.braid[p];
         // (relief version 4) a bar near a bank is joined to it, as a lateral bar: no sliver of
         // water left between them
-        boolean attach = v4 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.channels();
+        boolean steady = RiverRouter.fineDrainage();
+        boolean attach = v4 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.channels() && !steady;
         if (braid > 0.02f && (Math.abs(u) < 0.85f || attach)) {
             if (v4) {
                 float bar = braidBar(near, p, u, hw, bm, braid, attach);
+                // (relief version 7) bars are islands within the channel: none within a third of
+                // the half width of either bank, so the bank line runs on unbroken beside them
+                if (steady) {
+                    bar *= 1f - RiverRouter.smoothstepPublic(clamp01((Math.abs(u) - 0.5f) / 0.17f));
+                    if (bar < 0.08f) bar = 0f;
+                }
                 if (bar > 0f) return -0.1f * bm - bar * 1.6f * bm;
                 depth *= 1f + 0.25f * braid;
             } else {
@@ -755,7 +762,10 @@ final class RiverCarver {
         if (!outer && Math.abs(b) > 0.3f && hw > 2.5f * bm) {
             float start = 1f - 0.5f * Math.abs(b);
             float e = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (v - start) / (1f - start))));
-            depth -= e * (depth + 0.5f * bm) * Math.min(1f, (hw / bm - 2.5f) / 3f) * detail;
+            float shoal = e * (depth + 0.5f * bm) * Math.min(1f, (hw / bm - 2.5f) / 3f) * detail;
+            // (relief version 7) the point bar shoals the inner side of the bend under shallow
+            // water, but stands out of it nowhere: the water's edge stays at the bank
+            depth = steady ? Math.max(depth - shoal, Math.min(depth, 0.3f * bm)) : depth - shoal;
         }
         return depth;
     }

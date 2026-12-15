@@ -250,6 +250,37 @@ public final class RiverRouter {
     static final int STREAM_LEVEL_PX = 96;
     /** Relief version 7: how far (m) smoothing may lift a course onto higher ground than the pixels it was laid on. */
     static final float SMOOTH_LIFT_M = 1f;
+    /** Relief version 7: narrowest channel (m) whose course is given the planform of a river ({@code Poly.planform}). */
+    static final float PLAN_MIN_W = 24f;
+    /** Relief version 7: how far (channel widths, one standard deviation) a river's course is smoothed. */
+    static final float PLAN_SIGMA = 0.9f;
+    /** Relief version 7: meander wavelength (channel widths). */
+    static final float PLAN_WAVE = 12f;
+    /** Relief version 7: channel widths either way over which a river's width and depth are eased ({@code steadyWidth}). */
+    static final float WIDTH_EASE = 12f;
+    /** Relief version 7: meander amplitude (channel widths, before the course is held to its valley floor). */
+    static final float PLAN_MEANDER = 1.4f;
+    /** The most {@code channelForm} widens a river. */
+    static final float FORM_MAX = 2.23f;
+
+    /** Relief version 7: the tightest bend radius of a river's course (channel widths). */
+    static final float PLAN_RC = 2.5f;
+    /** Relief version 7: most rounds of opening out a river's bends ({@code Poly.planform}). */
+    static final int PLAN_RELAX = 40;
+
+    /** Relief version 7: how far (m) a river's course may move onto ground higher than the pixel it was laid on. */
+    static float planLift(float q) {
+        return Math.max(SMOOTH_LIFT_M, Math.min(4f, 0.35f * HydroNetwork.depth(q)));
+    }
+
+    /**
+     * Relief version 7: how far (m) above its water level, or the pixel it was laid on if that is
+     * higher, a river of width {@code w} (m) may move its course: a cut bank a little higher than
+     * its channel is deep, never the valley's side.
+     */
+    static float planAllow(float q, float w) {
+        return Math.max(planLift(q), Math.min(6f, 0.12f * w));
+    }
 
     static float pieceMinM() {
         return !WorldTerrain.riversV5() && com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() ? PIECE_MIN_M_VALLEYS : PIECE_MIN_M;
@@ -3696,8 +3727,11 @@ public final class RiverRouter {
                 }
                 o.joins = joinsTo[i];
                 o.smoothOnGround(gp);
+                o.planform(gp);
                 polys.set(i, o);
             }
+            // (a tributary ends where it first reaches its river as the river now lies)
+            for (Poly p : polys) if (p.joins >= 0) p.endNearRiver(polys.get(p.joins));
             if (!ponds.isEmpty()) {
                 lakes.addAll(ponds);
                 grid.water = null;
@@ -4062,6 +4096,10 @@ public final class RiverRouter {
                 if (tarnWhy[0] + tarnWhy[1] + tarnWhy[2] + tarnWhy[3] > 0) {
                     grid.hills.append(String.format(" tarn-no %d/%d/%d/%d", tarnWhy[0], tarnWhy[1], tarnWhy[2], tarnWhy[3]));
                 }
+            }
+            if (fineDrainage() && grid.fine != null) {
+                // (relief version 7) a river laid this way also gets the planform of its size
+                for (Poly p : polys) p.planform(p.groundUnder());
             }
             if (WorldTerrain.riverHierarchy()) {
                 for (Poly p : polys) if (p.joins >= 0) p.endAtRiver(polys.get(p.joins));
@@ -5319,6 +5357,234 @@ public final class RiverRouter {
                 }
             }
 
+            /**
+             * Relief version 7: gives a river the planform of its size. A course laid pixel by
+             * pixel down the valley floor turns as tightly as a stream whatever it carries; a
+             * river's bends open out with its width (the tightest about two to three widths in
+             * radius, most wider) and it meanders with a wavelength of about twelve widths. The
+             * interior is smoothed over about a channel width ({@link #PLAN_SIGMA}, a Gaussian
+             * whose window shrinks to nothing at the interior's ends, so the corridors at the
+             * cell's edges stay where both cells lay them), then swung side to side about a
+             * width ({@link #PLAN_MEANDER}). Wherever the course would move onto ground more
+             * than a cut bank above its water ({@link #planAllow}), out of its valley floor, below
+             * its water, or closer to the cell's edges than its channel and banks need, it moves
+             * less (a smaller share of the move, by vertex). Last, every bend still tighter than
+             * {@link #PLAN_RC} widths in radius is opened out, a vertex at a time drawn towards
+             * the middle of its neighbours, wherever that keeps it on the floor; where the valley
+             * itself turns tighter the course follows the valley. Courses narrower than
+             * {@link #PLAN_MIN_W} keep their tight wiggles.
+             *
+             * @param ground the ground of the pixel each interior vertex was laid on (m)
+             */
+            void planform(float[] ground) {
+                int a = interiorStart, b = interiorEnd, len = b - a + 1;
+                if (len < 6 || a < 0 || b >= n || ground.length != len) return;
+                float wmax = 0f;
+                for (int k = a; k <= b; k++) wmax = Math.max(wmax, 2f * halfWidthM(q[k]));
+                if (wmax * FORM_MAX < PLAN_MIN_W) return;
+                float px = 1f / LC;   // samples per native pixel
+                float[] s = new float[len], w = new float[len];
+                for (int t = 1; t < len; t++) s[t] = s[t - 1] + (float) Math.hypot(r[a + t] - r[a + t - 1], c[a + t] - c[a + t - 1]) * SAMPLE_M;
+                // the width its banks give it (channelForm, which changes over kilometres: taken
+                // every few vertices and interpolated between)
+                int step = 8, prev = 0;
+                float fPrev = channelForm(ni(a), nj(a));
+                w[0] = 2f * halfWidthM(q[a]) * fPrev;
+                for (int t = step; ; t += step) {
+                    int u = Math.min(t, len - 1);
+                    float f = channelForm(ni(a + u), nj(a + u));
+                    for (int v = prev + 1; v <= u; v++) w[v] = 2f * halfWidthM(q[a + v]) * (fPrev + (f - fPrev) * (v - prev) / (float) (u - prev));
+                    prev = u;
+                    fPrev = f;
+                    if (u == len - 1) break;
+                }
+                // 1) smoothed over about a width; the window is symmetric and shrinks at the ends
+                float[] sr = new float[len], sc = new float[len];
+                for (int t = 0; t < len; t++) {
+                    float sig = PLAN_SIGMA * w[t];
+                    float rad = Math.min(3f * sig, Math.min(s[t], s[len - 1] - s[t]));
+                    if (sig < 0.5f * RES || rad < 0.5f * RES) {
+                        sr[t] = r[a + t];
+                        sc[t] = c[a + t];
+                        continue;
+                    }
+                    float sum = 0f, ar = 0f, ac = 0f;
+                    for (int u = t; u >= 0 && s[t] - s[u] <= rad; u--) {
+                        float d = (s[t] - s[u]) / sig, e = (float) Math.exp(-0.5f * d * d);
+                        sum += e;
+                        ar += e * r[a + u];
+                        ac += e * c[a + u];
+                    }
+                    for (int u = t + 1; u < len && s[u] - s[t] <= rad; u++) {
+                        float d = (s[u] - s[t]) / sig, e = (float) Math.exp(-0.5f * d * d);
+                        sum += e;
+                        ar += e * r[a + u];
+                        ac += e * c[a + u];
+                    }
+                    sr[t] = ar / sum;
+                    sc[t] = ac / sum;
+                }
+                // 2) meanders: a swing to the side of the smoothed line, its phase counted in local
+                // wavelengths (about twelve widths) so it stretches as the river widens
+                float[] or = new float[len], oc = new float[len];
+                long h = seed ^ (Math.round(grid.ci * CL + r[a]) * 0x9E3779B97F4A7C15L) ^ (Math.round(grid.cj * CL + c[a]) * 0xC2B2AE3D27D4EB4FL);
+                float p0 = (float) (2 * Math.PI * hash01((int) h, (int) (h >>> 32), 29)), p1 = (float) (2 * Math.PI * hash01((int) h, (int) (h >>> 32), 31));
+                float phase = 0f;
+                for (int t = 0; t < len; t++) {
+                    if (t > 0) phase += (s[t] - s[t - 1]) / (PLAN_WAVE * 0.5f * (w[t] + w[t - 1]));
+                    float lam = PLAN_WAVE * w[t];
+                    float ends = Math.min(s[t], s[len - 1] - s[t]) / (0.5f * lam);
+                    int t0 = t, t1 = t;
+                    while (t0 > 0 && s[t] - s[t0] < 0.25f * w[t]) t0--;
+                    while (t1 < len - 1 && s[t1] - s[t] < 0.25f * w[t]) t1++;
+                    float dr = sr[t1] - sr[t0], dc = sc[t1] - sc[t0], dl = (float) Math.hypot(dr, dc);
+                    if (dl < 1e-6f || w[t] < PLAN_MIN_W) continue;
+                    float ds = Math.max(1e-3f, s[t1] - s[t0]);
+                    float slope = Math.abs(lv[a + t0] - lv[a + t1]) / ds;
+                    float flat = Math.max(0f, Math.min(1f, 1f - slope / 0.004f));
+                    float amp = PLAN_MEANDER * w[t] * flat * smoothstep(Math.max(0f, Math.min(1f, ends)))
+                            * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W)));
+                    float m = 0.8f * (float) Math.sin(2 * Math.PI * phase + p0) + 0.4f * (float) Math.sin(Math.PI * 1.13f * phase + p1);
+                    float off = amp * m / SAMPLE_M;
+                    or[t] = off * (-dc / dl);
+                    oc[t] = off * (dr / dl);
+                }
+                // 3) how far it may move: the largest of a few shares of the move that keeps the
+                // course on its valley floor ({@link #planAllow}) and off the cell's edges, by vertex
+                float[] gmax = new float[len], gmin = new float[len], margin = new float[len];
+                for (int t = 0; t < len; t++) {
+                    int k = a + t;
+                    float hw = 0.5f * w[t];
+                    gmax[t] = Math.max(ground[t], lv[k]) + planAllow(q[k], w[t]);
+                    gmin[t] = Math.min(ground[t], lv[k]) - 0.5f;
+                    margin[t] = (hw + bankM(hw) + 30f) / SAMPLE_M;
+                }
+                float[] pr = new float[len], pc = new float[len];
+                float[] tryS = {1f, 0.8f, 0.6f, 0.4f, 0.2f};
+                for (int t = 0; t < len; t++) {
+                    int k = a + t;
+                    pr[t] = r[k];
+                    pc[t] = c[k];
+                    if (t == 0 || t == len - 1) continue;
+                    float dr = sr[t] + or[t] - r[k], dc = sc[t] + oc[t] - c[k];
+                    if (Math.abs(dr) + Math.abs(dc) < 0.05f * px) continue;
+                    for (float f : tryS) {
+                        float rr = r[k] + f * dr, cc = c[k] + f * dc;
+                        if (planFits(rr, cc, margin[t], gmin[t], gmax[t])) {
+                            pr[t] = rr;
+                            pc[t] = cc;
+                            break;
+                        }
+                    }
+                }
+                // 4) the bends opened out to their size: wherever the course turns on a radius
+                // under PLAN_RC widths (judged over about a width each way), its vertex is drawn
+                // towards the middle of its neighbours, as long as that keeps it on the floor
+                float[] rmin = new float[len];
+                int[] span = new int[len];
+                float mean = Math.max(1e-3f, s[len - 1] / (len - 1)) / SAMPLE_M;   // mean spacing (samples)
+                for (int t = 0; t < len; t++) {
+                    rmin[t] = PLAN_RC * w[t] * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W))) / SAMPLE_M;
+                    span[t] = Math.max(1, Math.min(Math.min(t, len - 1 - t), Math.round(0.5f * w[t] / SAMPLE_M / mean)));
+                }
+                for (int it = 0; it < PLAN_RELAX; it++) {
+                    boolean moved = false;
+                    for (int t = 1; t + 1 < len; t++) {
+                        if (rmin[t] <= 0f) continue;
+                        int sp = span[t];
+                        float ax = pr[t - sp], ay = pc[t - sp], bx = pr[t], by = pc[t], cx = pr[t + sp], cy = pc[t + sp];
+                        float A = (float) Math.hypot(bx - ax, by - ay), B = (float) Math.hypot(cx - bx, cy - by), C = (float) Math.hypot(cx - ax, cy - ay);
+                        float cr = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+                        if (cr * 2f * rmin[t] <= A * B * C) continue;   // radius A*B*C/(2*cr) at least rmin
+                        float rr = bx + 0.6f * (0.5f * (pr[t - 1] + pr[t + 1]) - bx), cc = by + 0.6f * (0.5f * (pc[t - 1] + pc[t + 1]) - by);
+                        if (planFits(rr, cc, margin[t], gmin[t], gmax[t])) {
+                            pr[t] = rr;
+                            pc[t] = cc;
+                            moved = true;
+                        }
+                    }
+                    if (!moved) break;
+                }
+                for (int t = 1; t + 1 < len; t++) {
+                    r[a + t] = pr[t];
+                    c[a + t] = pc[t];
+                }
+            }
+
+            /** The fine ground (m) under each interior vertex, as the course now lies. */
+            float[] groundUnder() {
+                int a = Math.max(0, interiorStart), b = Math.max(a, Math.min(n - 1, interiorEnd));
+                float[] g = new float[b - a + 1];
+                for (int k = a; k <= b; k++) g[k - a] = grid.fine.at((grid.ci * CL + r[k]) * LC, (grid.cj * CL + c[k]) * LC);
+                return g;
+            }
+
+            /** Whether a river's course may lie at (rr, cc): off the cell's edges and on ground in [lo, hi]. */
+            private boolean planFits(float rr, float cc, float margin, float lo, float hi) {
+                if (Math.min(Math.min(rr, CL - rr), Math.min(cc, CL - cc)) < margin) return false;
+                float g = grid.fine.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                return g <= hi && g >= lo;
+            }
+
+            /**
+             * Relief version 7: a tributary whose river has moved ({@link #planform}) ends where it
+             * first reaches it: where it crosses the river's centre line or comes within its half
+             * width, looking only along its last stretch (as far as the river may have moved).
+             */
+            void endNearRiver(Poly o) {
+                float reachM = 0f;
+                for (int k = 0; k < o.n; k++) reachM = Math.max(reachM, 2f * halfWidthM(o.q[k]) * (1f + PLAN_MEANDER) + 3f * RES);
+                float back = 0f;
+                int k0 = n - 1;
+                while (k0 > interiorStart + 1 && back < 2f * reachM) {
+                    back += (float) Math.hypot(r[k0] - r[k0 - 1], c[k0] - c[k0 - 1]) * SAMPLE_M;
+                    k0--;
+                }
+                float lim = reachM * 3f / SAMPLE_M;
+                int m0 = o.n, m1 = -1;
+                for (int m = 0; m < o.n; m++) {
+                    if (Math.abs(o.r[m] - r[n - 1]) + Math.abs(o.c[m] - c[n - 1]) < lim) {
+                        m0 = Math.min(m0, m);
+                        m1 = Math.max(m1, m);
+                    }
+                }
+                if (m1 < 0) return;
+                m0 = Math.max(0, m0 - 1);
+                m1 = Math.min(o.n - 1, m1 + 1);
+                for (int k = k0 + 1; k < n - 1; k++) {
+                    float ar = r[k - 1], ac = c[k - 1], er = r[k] - ar, ec = c[k] - ac;
+                    float cross = Float.MAX_VALUE, near = Float.MAX_VALUE, nearQ = 0f;
+                    for (int m = m0; m < m1; m++) {
+                        float pr0 = o.r[m], pc0 = o.c[m], dr = o.r[m + 1] - pr0, dc = o.c[m + 1] - pc0;
+                        float den = er * dc - ec * dr;
+                        if (Math.abs(den) > 1e-9f) {
+                            float u = ((pr0 - ar) * dc - (pc0 - ac) * dr) / den;
+                            float v = ((pr0 - ar) * ec - (pc0 - ac) * er) / den;
+                            if (u > 0f && u <= 1f && v >= 0f && v <= 1f) cross = Math.min(cross, u);
+                        }
+                        float l2 = dr * dr + dc * dc;
+                        float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((r[k] - pr0) * dr + (c[k] - pc0) * dc) / l2)) : 0f;
+                        float pr = pr0 + t * dr - r[k], pc = pc0 + t * dc - c[k];
+                        float d = pr * pr + pc * pc;
+                        if (d < near) {
+                            near = d;
+                            nearQ = o.q[m] + t * (o.q[m + 1] - o.q[m]);
+                        }
+                    }
+                    if (cross <= 1f) {
+                        r[k] = ar + cross * er;
+                        c[k] = ac + cross * ec;
+                        lv[k] = lv[k - 1] + cross * (lv[k] - lv[k - 1]);
+                        q[k] = q[k - 1] + cross * (q[k] - q[k - 1]);
+                    } else if ((float) Math.sqrt(near) * SAMPLE_M >= halfWidthM(nearQ)) {
+                        continue;
+                    }
+                    n = k + 1;
+                    interiorEnd = Math.min(interiorEnd, k);
+                    return;
+                }
+            }
+
             private void copyFrom(Poly o) {
                 r = o.r;
                 c = o.c;
@@ -6278,6 +6544,73 @@ public final class RiverRouter {
             }
 
             /**
+             * Relief version 7: a river's width follows what it carries and changes only
+             * gradually down it. The share of its discharge's width that its banks and slope give
+             * it (loose or cohesive banks, braiding, steepness), and of its depth, and how
+             * braided it is, are each averaged along the river over about {@link #WIDTH_EASE}
+             * channel widths either way, so no stretch pinches or bulges over a few dozen blocks
+             * where the bank material or the slope changes; changes in what the river carries (a
+             * tributary joining, an estuary opening out) stay where they are. The average comes
+             * back to the share as laid (one at a crossing's corridor, which the cell beside lays
+             * alike) over the last {@link #WIDTH_EASE} widths before each corridor.
+             */
+            private void steadyWidth(int m, float[] along, float[] baseH, float[] baseD, float[] hw, float[] dp, float[] bk,
+                                     float[] braid) {
+                float[] lh = new float[m], ld = new float[m];
+                for (int k = 0; k < m; k++) {
+                    lh[k] = (float) Math.log(Math.max(1e-3f, hw[k]) / Math.max(1e-3f, baseH[k]));
+                    ld[k] = (float) Math.log(Math.max(1e-3f, dp[k]) / Math.max(1e-3f, baseD[k]));
+                }
+                // distance (m) to the nearest corridor vertex, each way
+                float[] toFix = new float[m];
+                float last = -Float.MAX_VALUE;
+                for (int k = 0; k < m; k++) {
+                    if (fix[k]) last = along[k];
+                    toFix[k] = along[k] - last;
+                }
+                last = Float.MAX_VALUE;
+                for (int k = m - 1; k >= 0; k--) {
+                    if (fix[k]) last = along[k];
+                    toFix[k] = Math.min(toFix[k], last - along[k]);
+                }
+                float[] sh = new float[m], sd = new float[m], sb = new float[m];
+                int lo = 0, hi = 0;
+                for (int k = 0; k < m; k++) {
+                    float sig = Math.max(60f, WIDTH_EASE * 0.5f * 2f * baseH[k]);
+                    float rad = 2f * sig;
+                    while (along[k] - along[lo] > rad) lo++;
+                    while (hi + 1 < m && along[hi + 1] - along[k] <= rad) hi++;
+                    float ws = 0f, ah = 0f, ad = 0f, ab = 0f;
+                    for (int u = lo; u <= hi; u++) {
+                        if (fix[u]) continue;
+                        float x = (along[u] - along[k]) / sig, e = (float) Math.exp(-0.5f * x * x);
+                        ws += e;
+                        ah += e * lh[u];
+                        ad += e * ld[u];
+                        ab += e * braid[u];
+                    }
+                    if (ws <= 0f) {
+                        sh[k] = lh[k];
+                        sd[k] = ld[k];
+                        sb[k] = braid[k];
+                        continue;
+                    }
+                    sh[k] = ah / ws;
+                    sd[k] = ad / ws;
+                    sb[k] = ab / ws;
+                }
+                for (int k = 0; k < m; k++) {
+                    if (fix[k]) continue;
+                    float span = Math.max(300f, WIDTH_EASE * 2f * baseH[k]);
+                    float e = smoothstep(Math.max(0f, Math.min(1f, toFix[k] / span)));
+                    hw[k] = baseH[k] * (float) Math.exp(sh[k] * e);
+                    dp[k] = baseD[k] * (float) Math.exp(sd[k] * e);
+                    braid[k] = sb[k] * e;
+                    bk[k] = bankM(hw[k]);
+                }
+            }
+
+            /**
              * The reach of vertices 0..m-1 with terrain version 3's hydraulic geometry, arc length,
              * curvature, braiding and room for bed detail.
              *
@@ -6344,9 +6677,17 @@ public final class RiverRouter {
                         if (u < 1f) ol[k] = Math.min(ol[k], ol[k] - ol[k] * (1f - smoothstep(Math.max(0f, u))) * detail[k]);
                     }
                 }
+                // (relief version 7) the width and depth each vertex would take from its banks and
+                // slope, as a share of what its discharge gives, eased along the river below
+                boolean steady = fineDrainage();
+                float[] baseH = steady ? new float[m] : null, baseD = steady ? new float[m] : null;
                 for (int k = 0; k < m; k++) {
                     float h = halfWidthM(q[k]);
                     float d = HydroNetwork.depth(q[k]);
+                    if (steady) {
+                        baseH[k] = h;
+                        baseD[k] = d;
+                    }
                     if (estuary) {
                         float e = Math.max(1000f, 8f * 2f * h);
                         float u = Math.max(0f, 1f - (along[m - 1] - along[k]) / e);
@@ -6405,6 +6746,7 @@ public final class RiverRouter {
                     float edge = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k])) * SAMPLE_M;
                     lim[k] = fix[k] ? (band(q[k]) - 0.5f) * SAMPLE_M - 20f : Math.max(0f, edge - 10f);
                 }
+                if (steady) steadyWidth(m, along, baseH, baseD, hw, dp, bk, braid);
                 if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.valleys() && grid.fine != null) {
                     // relief version 6: where a river still runs well below the ground beside it (a
                     // water gap, a gorge through a spur), its banks reach out as far as the cut is
