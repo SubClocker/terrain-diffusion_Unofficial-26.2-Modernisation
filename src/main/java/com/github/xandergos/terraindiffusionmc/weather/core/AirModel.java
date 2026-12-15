@@ -518,7 +518,7 @@ public final class AirModel {
         out.hoar = micro && m.hoar;
         byte kind = micro ? m.waterKind : (byte) (r.seaFraction > 0.5f ? WaterKind.SEA.ordinal() : WaterKind.LAND.ordinal());
         out.waterKind = kind;
-        out.iceThicknessM = kind == WaterKind.SEA.ordinal() || kind == WaterKind.LAKE.ordinal() ? Math.max(0, r.lakeIceM) : 0f;
+        out.iceThicknessM = kind == WaterKind.LAKE.ordinal() ? Math.max(0, r.lakeIceM) : 0f;   // open seas: the sea never freezes
         out.waterFrozen = SnowIce.frozen(kind, out.iceThicknessM, Double.NaN);
         out.waterTempC = kind == WaterKind.SEA.ordinal() ? r.sstC
                 : kind == WaterKind.LAKE.ordinal() ? (micro && Float.isFinite(m.lakeSurfaceC) ? m.lakeSurfaceC : r.lakeSurfaceC)
