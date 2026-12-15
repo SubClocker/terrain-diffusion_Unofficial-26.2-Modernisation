@@ -209,6 +209,15 @@ public final class LocalTerrainProvider {
     }
 
     /**
+     * The climate of a window of native pixels without the local elevation term ({@link WorldPipeline#getClimateBase}):
+     * (5, H, W) flat, sea-level temperature, temperature SD, precipitation, precipitation CV and lapse rate. For the
+     * explorer; runs on the inference thread and only reads.
+     */
+    public static float[] getPipelineClimateBase(int i1, int j1, int i2, int j2) throws Exception {
+        return submitToInferenceThread(() -> getInstance().pipeline.getClimateBase(i1, j1, i2, j2));
+    }
+
+    /**
      * The conditioning climate of coarse rows ci0..ci1 and columns cj0..cj1
      * ({@link WorldPipeline#conditioningClimate}); null before the pipeline exists. No model runs: any thread.
      */

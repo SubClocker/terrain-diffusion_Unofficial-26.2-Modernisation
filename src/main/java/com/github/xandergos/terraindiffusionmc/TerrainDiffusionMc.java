@@ -157,6 +157,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.body.BodyCommands.register(dispatcher);
         });
         com.github.xandergos.terraindiffusionmc.weather.WeatherBootstrap.init();
+        com.github.xandergos.terraindiffusionmc.explorer.MapFrontiersBridge.register();
     }
 
     private static void registerFeature(String name, Feature<?> feature) {
@@ -200,7 +201,11 @@ public class TerrainDiffusionMc implements ModInitializer {
     private static int executeExplore(CommandContext<CommandSourceStack> ctx) {
         try {
             int port = ExplorerServer.startIfNotRunning();
-            String url = "http://localhost:" + port;
+            // the key after '#' stays in the browser; it names the player who asked, for the map's teleport button
+            var player = ctx.getSource().getPlayer();
+            String key = ExplorerServer.issueKey(player != null ? player.getUUID() : null,
+                    player != null ? player.getName().getString() : "console");
+            String url = "http://localhost:" + port + "/#k=" + key;
             MutableComponent link = Component.literal(url)
                     .withStyle(s -> s.withClickEvent(new ClickEvent.OpenUrl(URI.create(url)))
                                   .withUnderlined(true));
