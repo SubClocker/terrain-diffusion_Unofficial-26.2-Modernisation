@@ -251,7 +251,7 @@ public final class PlanetMap implements HintMap {
      * the other pole (only when the planet has two; from its own seed, smaller).
      */
     final PolarContinent polar, polar2;
-    /** The same by pole, their block-space islands, and their sea level. */
+    /** The same by pole, and their small islands (ellipses of true distances on the sphere). */
     private final PolarContinent polarN, polarS;
     private final Lobe[] polarIslandsN, polarIslandsS;
     /** Per island: cosine of the angle from its centre beyond which its shoal has surely ended. */
