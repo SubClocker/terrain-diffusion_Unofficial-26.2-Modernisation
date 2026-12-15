@@ -348,7 +348,8 @@ public final class LocalTerrainProvider {
                 + com.github.xandergos.terraindiffusionmc.world.WorldTerrain.version()) * 8
                 + instanceContinents.ordinal()) * 32
                 + com.github.xandergos.terraindiffusionmc.world.WorldRelief.version()) * 4
-                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version();
+                + com.github.xandergos.terraindiffusionmc.world.WorldBiomes.version()
+                ^ com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 30;   // waterfalls (0: key unchanged)
     }
 
     /** This world's river courses, or null when the world has no rivers. Inference thread only. */
