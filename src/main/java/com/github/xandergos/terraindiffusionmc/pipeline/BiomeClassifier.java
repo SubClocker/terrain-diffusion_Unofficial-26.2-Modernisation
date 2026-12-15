@@ -82,7 +82,7 @@ public final class BiomeClassifier {
     public enum Province { ORDINARY, VOLCANIC, SANDSTONE, LIMESTONE, GRANITE, SOFT_SEDIMENT }
 
     /** Floristic realm used to pick the regional flavour of Mediterranean scrub and temperate rainforest. */
-    enum Realm { HOLARCTIC, CAPE, AUSTRALASIAN }
+    public enum Realm { HOLARCTIC, CAPE, AUSTRALASIAN }
 
     /**
      * Classify biomes for a grid of pixels.
@@ -516,6 +516,24 @@ public final class BiomeClassifier {
         return Math.max(0.4f, sdRaw - bias);
     }
 
+    /**
+     * The climate a pixel is classified with, for the vegetation: the model's channels (t °C, tStd ×100,
+     * p mm, pCv %) at world position (metres) perturbed and corrected exactly as {@code Pixel.set} does.
+     * Writes t, tStd, p and pCv into {@code out[0..3]}.
+     */
+    public static void floraClimate(float tRaw, float tStdRaw, float pRaw, float pCvRaw, double mx, double mz, float[] out) {
+        float tNoise = TEMP_NOISE.GetNoise((float) (mx / 9000.0), (float) (mz / 9000.0));
+        float mNoise = MOIST_NOISE.GetNoise((float) (mx / 7000.0), (float) (mz / 7000.0));
+        float t = tRaw + 0.8f * tNoise;
+        float p = Math.max(0f, pRaw) * (1f + 0.12f * mNoise);
+        float sNoise = SEASON_NOISE.GetNoise((float) (mx / 1800.0), (float) (mz / 1800.0));
+        float dry = p / (20f * Math.max(t, 0f) + 140f);
+        out[0] = t;
+        out[1] = correctedSeasonality(Math.max(0f, tStdRaw / 100f), t, dry) - 0.3f * sNoise;
+        out[2] = p;
+        out[3] = pCvRaw + 4f * sNoise;
+    }
+
     /** Province at world position (metres). Pure function of position. */
     public static Province province(double mx, double mz) {
         float wx = (float) (mx / 1000.0), wz = (float) (mz / 1000.0);
@@ -539,7 +557,7 @@ public final class BiomeClassifier {
         return VOLCANIC_DETAIL.GetNoise((float) (mx / 3000.0), (float) (mz / 3000.0));
     }
 
-    static Realm realm(double mx, double mz) {
+    public static Realm realm(double mx, double mz) {
         // ~600 km Voronoi cells; unwarped they meet along ruler-straight lines, so wander the border at
         // continental (250 km), regional (30 km) and local (4 km) scale, independently in x and z.
         float kx = (float) (mx / 1000.0), kz = (float) (mz / 1000.0);

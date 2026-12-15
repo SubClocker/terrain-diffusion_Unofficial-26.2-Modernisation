@@ -483,6 +483,8 @@ def write_riverbed():
 def main():
     clean_generated()
     write_riverbed()
+    # plants by species (Java: worldgen/flora/FloraFeature) have no placed feature: they run just before
+    # freeze_top_layer (PlacedFeatureFloraMixin), so no biome's feature list or feature index changes
     biome_list = BI.build_all()
     check_steps(biome_list)
     check_refs()
@@ -517,6 +519,9 @@ def main():
     write_wolf_variants(biome_list)
     write_lang(biome_list)
     write_java_enum(biome_list)
+    # the classic plant features that worlds with plants by species switch off
+    import flora_gate
+    flora_gate.main()
 
     n_cf, n_pf = len(REG.configured), len(REG.placed)
     print(f"biomes={len(biome_list)} configured={n_cf} placed={n_pf} noises={len(SF.CUSTOM_NOISES)}")

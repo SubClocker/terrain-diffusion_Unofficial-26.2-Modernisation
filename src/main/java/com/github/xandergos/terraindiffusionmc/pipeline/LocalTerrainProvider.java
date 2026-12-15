@@ -56,6 +56,8 @@ public final class LocalTerrainProvider {
         public final short[][] flow;
         public final int width;
         public final int height;
+        /** Climate and landform on a coarse grid, for the vegetation (see {@link FloraGrid}); null when unknown. */
+        public FloraGrid flora;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -444,12 +446,15 @@ public final class LocalTerrainProvider {
         // rivers are cut into a window one pixel wider, so the banks beside every channel are known
         float[] big = nb.elevPadded().clone();
         RiverCarver.Result rivers = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers());
-        return buildHeightmapData(cropInner(big, H, W), nb.biomes(), nb.regional(), rivers, H, W);
+        HeightmapData data = buildHeightmapData(cropInner(big, H, W), nb.biomes(), nb.regional(), rivers, H, W);
+        // the vegetation's climate grid is kept for every tile (cheap; nothing else reads it, so no terrain changes)
+        data.flora = FloraGrid.of(nb.climate(), nb.terrain(), nb.elev(), H, W);
+        return data;
     }
 
     /** Elevation (m) and biome ids of a window at native model resolution; elevPadded has one more pixel per side. */
     public record NativeBiomes(float[] elev, short[] biomes, float[] regional, int height, int width,
-                               float[] elevPadded) {}
+                               float[] elevPadded, float[] climate, float[] terrain) {}
 
     /**
      * Classifies a window of native pixels (i = Z, j = X) exactly as a scale-1 world would, for the
@@ -510,7 +515,8 @@ public final class LocalTerrainProvider {
 
         WaterContext water = WaterContext.compute(H, W, i1, j1, 1, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevFlat, climate, terrain, i1, j1, elevPadded, H, W, NATIVE_RESOLUTION, water);
-        return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded);
+        return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded,
+                climate, terrain);
     }
 
     // =========================================================================
@@ -588,7 +594,9 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
-        return buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
+        data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
+        return data;
     }
 
     /**

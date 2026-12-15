@@ -1,0 +1,156 @@
+# Plants by species, version 1 (Java: worldgen/flora/FloraCatalogue). Design: task #80 (vegetation by
+# species climate envelopes). One line per species:
+#   layer id | forms | envelope | parameters
+# layer: E emergent, C canopy, U understory tree, S shrub (woody, placed on world-anchored grids);
+#        F field layer, G ground layer (one plant per column).
+# forms (woody): cold= (cold/wind limit: stunted, krummholz), small= (young trees, drought- or site-limited),
+#        mature=, old= (old growth). Names are tree/<name> placed features; "minecraft:x" a vanilla placed
+#        feature; "cf:x" a configured feature of the mod; a trailing * places 2-4 stems in a clump.
+# blocks (F, G): block:weight,... ; "cf:x" places a configured feature.
+# envelope: axis=a,b,c,d trapezoids (0 below a, 1 from b to c, 0 above d; "_" = open end).
+#   t annual mean, tMin/tMax coldest/warmest month (°C), p (mm), dry (effective aridity p/(20t+140),
+#   plus groundwater access), W wetness 0..1, sal salinity 0..1, slope (rise/run), pCv (%), tStd (°C),
+#   elev (m above sea), coast (sea fraction 0..1).
+# parameters: c max cover (woody) / h max share of columns (F, G); tau shade tolerance; phi groundwater
+#   access; w weight; r crown radius (blocks); o crown opacity; log fallen-log block; keep=class:factor
+#   (live ground veto: sand, rock, gravel, snow, mud); realm=H:x,C:x,A:x; prov=NAME:x; water=n (may stand
+#   in n blocks of water); flags: pioneer fire clone riparian open under clump flower coastal snowok sandok
+#   needwater shrubedge.
+
+# ---------------- conifers ----------------
+C picea | cold=krummholz*,spruce_stunted small=spruce_stunted,spruce mature=spruce old=spruce_tall | t=-9,-4,6,10 tMin=-45,-32,-3,3 tMax=9.5,12.5,18,23 p=250,450,1500,2500 dry=0.6,1,_,_ W=_,_,0.7,0.9 | c=0.88 tau=0.8 phi=0.2 w=1 r=2 o=0.9 log=spruce_log keep=sand:0.6,rock:0.3
+C picea_mariana | cold=spruce_stunted small=spruce_stunted mature=black_spruce | t=-12,-7,1,5 tMin=-50,-38,-14,-5 tMax=9.5,11,16,19 p=200,330,900,1300 dry=0.6,0.9,_,_ W=0.2,0.5,_,_ | c=0.6 tau=0.5 phi=0.4 w=0.8 r=1 o=0.8 log=spruce_log
+E picea_sitchensis | small=spruce mature=spruce_tall old=sitka_spruce | t=3,5,10,13 tMin=-6,-2,5,8 tMax=12,13,17,20 p=1200,1800,4500,7000 dry=1.5,2.5,_,_ tStd=_,_,4,5.5 | c=0.9 tau=0.8 phi=0.3 w=0.9 r=3 o=0.9 log=spruce_log coastal
+C abies_lasiocarpa | cold=krummholz* small=subalpine_fir mature=subalpine_fir,engelmann old=engelmann | t=-5,-2,4,7 tMin=-24,-15,-6,-2 tMax=9.5,10.5,14,16.5 p=450,700,1800,2800 dry=0.9,1.3,_,_ slope=_,_,1.0,1.25 | c=0.7 tau=0.85 phi=0.2 w=1 r=2 o=0.9 log=spruce_log keep=rock:0.5
+C abies_alba | small=subalpine_fir mature=subalpine_fir,spruce old=spruce_tall | t=1,4,9,12 tMin=-20,-12,-2,2 tMax=13,15,19,22 p=700,1000,2200,3000 dry=1.2,1.6,_,_ W=_,_,0.75,0.9 | c=0.9 tau=0.95 phi=0.2 w=0.7 r=2 o=0.9 log=spruce_log
+C tsuga | small=spruce mature=hemlock old=hemlock | t=3,5,11,14 tMin=-12,-6,4,8 tMax=14,15,20,23 p=800,1200,3200,5000 dry=1.3,1.8,_,_ | c=0.9 tau=0.95 phi=0.3 w=0.9 r=2 o=0.9 log=spruce_log
+E pseudotsuga | small=spruce mature=hemlock old=douglas_fir | t=3,6,12,15 tMin=-10,-4,5,8 tMax=14,16,22,25 p=400,700,2500,4000 dry=0.8,1.1,_,_ | c=0.85 tau=0.5 phi=0.2 w=1 r=3 o=0.85 log=spruce_log
+C thuja | small=hemlock mature=red_cedar | t=3,5,10,13 tMin=-8,-3,5,8 tMax=13,15,19,22 p=900,1400,3500,5500 dry=1.5,2,_,_ W=_,_,0.9,1 | c=0.85 tau=0.9 phi=0.5 w=0.6 r=3 o=0.9 log=mangrove_log
+E sequoia | small=redwood_young mature=redwood old=redwood_giant | t=9,10,14,16 tMin=3,5,10,12 tMax=14,15,19,22 p=700,1000,2500,3500 dry=1.2,1.6,_,_ tStd=_,_,3.5,4.5 elev=_,_,600,1000 | c=0.92 tau=0.8 phi=0.4 w=0.8 r=3 o=0.9 log=mangrove_log
+E sequoiadendron | small=redwood_young mature=sequoia_giant | t=6,8,12,14 tMin=-6,-2,3,6 tMax=16,18,22,25 p=700,900,1500,2000 dry=0.9,1.2,_,_ pCv=45,60,_,_ | c=0.3 tau=0.4 phi=0.3 w=0.15 r=4 o=0.9 log=mangrove_log
+C pinus_sylvestris | cold=pine_twisted small=pine_twisted mature=pine old=pine | t=-6,-2,8,12 tMin=-45,-30,-2,4 tMax=11,14,20,24 p=250,400,1000,1800 dry=0.5,0.8,_,_ W=_,_,0.8,0.95 | c=0.75 tau=0.2 phi=0.1 w=1 r=2 o=0.6 log=spruce_log keep=rock:0.7 pioneer fire
+C pinus_ponderosa | small=pine mature=ponderosa | t=3,6,12,15 tMin=-12,-6,3,6 tMax=15,17,23,26 p=300,400,800,1100 dry=0.5,0.7,1.6,2.5 | c=0.45 tau=0.2 phi=0.1 w=1 r=3 o=0.6 log=spruce_log fire
+C pinus_palustris | mature=longleaf_pine | t=15,17,21,23 tMin=4,7,13,16 tMax=24,26,28,30 p=1000,1200,1600,2000 dry=1.2,1.4,_,_ | c=0.5 tau=0.15 phi=0.1 w=0.8 r=2 o=0.6 log=spruce_log fire
+C pinus_flexilis | mature=limber_pine | t=-5,-2,5,8 tMin=-20,-12,-4,0 tMax=9.5,10.5,15,18 p=300,450,1200,1800 dry=0.6,0.9,_,_ slope=_,_,1.1,1.3 | c=0.4 tau=0.2 phi=0 w=0.6 r=2 o=0.6 log=spruce_log keep=rock:1
+C pinus_longaeva | mature=bristlecone | t=-3,-1,4,6 tMin=-18,-12,-5,-1 tMax=9.5,10,14,16 p=200,300,500,700 dry=0.4,0.6,1.3,2 | c=0.25 tau=0.1 phi=0 w=0.4 r=2 o=0.5 log=spruce_log keep=rock:1 prov=LIMESTONE:2
+C pinus_cembra | cold=krummholz* mature=arolla_pine | t=-4,-1,3,6 tMin=-22,-14,-5,-1 tMax=9.5,10.5,13,15 p=600,800,1600,2200 dry=1,1.3,_,_ tStd=5,7,_,_ | c=0.6 tau=0.5 phi=0 w=0.6 r=2 o=0.8 log=spruce_log
+C pinus_pinea | mature=stone_pine | t=12,14,18,20 tMin=2,5,11,13 tMax=20,22,27,30 p=250,350,800,1100 dry=0.5,0.7,1.6,2.2 pCv=45,60,_,_ | c=0.45 tau=0.2 phi=0.1 w=0.8 r=3 o=0.6 log=spruce_log keep=sand:1
+C pinus_edulis | mature=pinyon | t=6,8,14,17 tMin=-10,-5,3,6 tMax=17,19,25,28 p=200,280,500,650 dry=0.3,0.45,0.9,1.3 | c=0.35 tau=0.3 phi=0.1 w=1 r=2 o=0.7 log=spruce_log
+C juniperus_osteosperma | mature=juniper | t=5,8,16,19 tMin=-12,-6,6,9 tMax=16,19,27,31 p=150,230,500,700 dry=0.25,0.4,0.9,1.3 | c=0.3 tau=0.3 phi=0.1 w=1 r=2 o=0.7 log=oak_log keep=rock:0.9
+S juniperus_communis | small=shrub_juniper mature=shrub_juniper old=juniper_column | t=-4,0,10,13 tMin=-30,-15,3,6 tMax=10,12,20,23 p=300,500,1200,2000 dry=0.7,1,_,_ | c=0.25 tau=0.1 phi=0 w=0.6 r=1 o=0.8 keep=sand:1 open
+C larix | cold=krummholz* small=larch mature=larch | t=-14,-10,3,7 tMin=-50,-42,-12,-4 tMax=9.5,11,17,20 p=180,250,800,1200 dry=0.5,0.8,_,_ tStd=5,8,_,_ | c=0.6 tau=0.1 phi=0.2 w=1 r=2 o=0.6 log=spruce_log pioneer
+C cupressus | mature=monterey_cypress | t=10,12,15,17 tMin=6,8,12,14 tMax=14,15,19,21 p=300,400,800,1000 dry=0.6,0.8,_,_ coast=0.05,0.15,_,_ tStd=_,_,3.5,4.5 | c=0.4 tau=0.3 phi=0 w=0.6 r=3 o=0.8 log=oak_log coastal
+C cupressus_sempervirens | mature=med_cypress | t=12,14,19,21 tMin=1,4,11,13 tMax=21,23,28,31 p=250,350,900,1200 dry=0.5,0.7,1.6,2.2 pCv=45,60,_,_ | c=0.25 tau=0.2 phi=0.1 w=0.35 r=1 o=0.8 log=oak_log
+C taxodium | mature=bald_cypress | t=12,15,22,24 tMin=0,4,14,17 tMax=24,26,29,31 p=900,1100,1700,2200 dry=1,1.2,_,_ W=0.55,0.8,_,_ | c=0.8 tau=0.5 phi=0.8 w=1 r=3 o=0.8 log=spruce_log water=2 keep=mud:1
+E agathis | mature=kauri | t=13,14,17,19 tMin=7,9,12,14 tMax=18,19,22,24 p=1100,1300,2500,3200 dry=1.5,2,_,_ | c=0.3 tau=0.6 phi=0.1 w=0.4 r=3 o=0.8 log=spruce_log realm=H:0.1,C:0.1,A:1
+E podocarpus | mature=podocarp | t=8,10,16,19 tMin=2,4,11,14 tMax=14,16,21,24 p=1200,1500,4000,6000 dry=1.8,2.5,_,_ | c=0.25 tau=0.7 phi=0.2 w=0.5 r=3 o=0.8 log=jungle_log realm=H:0.3,C:0.6,A:1
+
+# ---------------- temperate and warm broadleaf ----------------
+C quercus | small=oak mature=oak old=oak_big | t=4,7,14,18 tMin=-15,-8,6,10 tMax=15,17,24,28 p=400,550,1200,1800 dry=0.7,1,_,_ W=_,_,0.8,0.95 | c=0.85 tau=0.4 phi=0.2 w=1 r=3 o=0.85 log=oak_log
+C fagus | small=beech mature=beech old=beech_tall | t=5,7,11,14 tMin=-8,-4,4,7 tMax=14,16,20,23 p=600,750,1600,2500 dry=1.1,1.4,_,_ pCv=_,_,55,75 W=_,_,0.6,0.8 tStd=_,_,7,9 | c=0.92 tau=0.95 phi=0.1 w=1 r=3 o=0.95 log=pale_oak_log keep=sand:0.5,rock:0.2
+C acer | small=maple mature=maple old=maple_mossy | t=2,5,11,14 tMin=-18,-12,2,6 tMax=16,18,23,26 p=600,800,1600,2600 dry=1,1.3,_,_ | c=0.88 tau=0.85 phi=0.3 w=0.8 r=3 o=0.9 log=oak_log
+C tilia | small=linden mature=linden | t=4,6,12,15 tMin=-15,-10,3,6 tMax=16,18,23,26 p=500,650,1200,1700 dry=0.9,1.2,_,_ | c=0.85 tau=0.7 phi=0.4 w=0.6 r=3 o=0.9 log=oak_log
+C carpinus | small=hornbeam mature=hornbeam | t=5,7,12,14 tMin=-10,-5,4,7 tMax=16,18,22,25 p=500,650,1100,1500 dry=0.9,1.1,_,_ | c=0.8 tau=0.9 phi=0.2 w=0.5 r=2 o=0.9 log=pale_oak_log
+C quercus_old | mature=minecraft:dark_oak_checked | t=6,8,13,16 tMin=-8,-3,5,8 tMax=16,18,23,26 p=700,900,1800,2600 dry=1.2,1.5,_,_ | c=0.92 tau=0.8 phi=0.2 w=0.12 r=4 o=0.95 log=dark_oak_log oldonly
+C betula | cold=shrub_dwarf_birch small=birch mature=birch old=birch_tall | t=-6,-2,8,12 tMin=-40,-25,0,5 tMax=10,12,20,24 p=300,450,1300,2000 dry=0.7,1,_,_ | c=0.7 tau=0.2 phi=0.3 w=0.8 r=2 o=0.7 log=birch_log pioneer shrubedge
+C populus_tremula | small=aspen mature=aspen | t=-4,0,8,11 tMin=-30,-20,-4,2 tMax=13,15,20,23 p=300,400,900,1300 dry=0.6,0.8,_,_ | c=0.7 tau=0.15 phi=0.4 w=0.9 r=2 o=0.7 log=birch_log pioneer clone
+C alnus | small=alder mature=alder | t=-2,2,12,16 tMin=-30,-15,4,8 tMax=12,14,22,25 p=400,600,2500,4000 dry=0.9,1.3,_,_ W=0.4,0.7,_,_ | c=0.8 tau=0.5 phi=0.9 w=0.8 r=2 o=0.85 log=birch_log riparian keep=mud:1
+C salix | small=willow mature=willow | t=-2,4,18,23 tMin=-30,-15,12,16 tMax=13,15,27,30 p=200,400,2500,4000 dry=0.8,1.2,_,_ W=0.5,0.75,_,_ | c=0.7 tau=0.3 phi=1 w=0.8 r=3 o=0.8 log=oak_log riparian keep=mud:1
+C populus_deltoides | small=aspen mature=cottonwood | t=4,8,18,22 tMin=-18,-10,8,12 tMax=18,21,30,33 p=150,250,1200,1600 dry=0.9,1.2,_,_ W=0.4,0.7,_,_ | c=0.6 tau=0.2 phi=1 w=0.8 r=3 o=0.75 log=oak_log riparian
+U notholithocarpus | mature=tanoak | t=9,11,15,17 tMin=3,5,10,12 tMax=14,16,22,25 p=800,1100,2500,3500 dry=1.2,1.6,_,_ | c=0.5 tau=0.9 phi=0.2 w=0.6 r=2 o=0.85
+C prunus | mature=minecraft:cherry_checked | t=6,9,14,17 tMin=-6,-2,5,8 tMax=20,22,26,28 p=1000,1300,2500,3500 dry=1.4,1.8,_,_ | c=0.6 tau=0.4 phi=0.2 w=0.12 r=3 o=0.8 log=cherry_log
+C quercus_virginiana | mature=live_oak | t=15,17,22,24 tMin=3,7,14,17 tMax=25,26,29,31 p=700,900,1500,1900 dry=0.9,1.1,_,_ | c=0.75 tau=0.5 phi=0.3 w=1 r=4 o=0.85 log=oak_log
+C quercus_ilex | mature=holm_oak | t=11,13,17,19 tMin=2,4,10,12 tMax=20,22,27,29 p=350,450,900,1200 dry=0.6,0.8,_,_ pCv=45,60,_,_ | c=0.6 tau=0.6 phi=0.2 w=1 r=3 o=0.85 log=oak_log
+C olea | mature=olive | t=13,15,19,21 tMin=3,6,12,14 tMax=22,24,29,31 p=200,300,700,900 dry=0.4,0.6,1.3,1.8 pCv=45,60,_,_ | c=0.35 tau=0.3 phi=0.1 w=0.6 r=2 o=0.7 log=oak_log
+C laurus | small=laurel mature=laurel old=laurel_big | t=12,14,20,23 tMin=4,7,14,17 tMax=18,20,27,29 p=900,1200,3000,4500 dry=1.3,1.7,_,_ | c=0.9 tau=0.85 phi=0.3 w=1 r=3 o=0.9 log=oak_log
+C eucalyptus | cold=mallee_eucalypt* small=eucalypt mature=eucalypt old=eucalypt_tall | t=8,11,19,23 tMin=1,4,14,17 tMax=16,19,28,32 p=400,600,1800,2600 dry=0.6,0.9,_,_ | c=0.65 tau=0.2 phi=0.6 w=1 r=3 o=0.55 log=stripped_birch_log realm=H:0.05,C:0.05,A:1 fire
+C eucalyptus_mallee | mature=mallee_eucalypt* | t=13,15,20,23 tMin=3,5,12,14 tMax=23,25,30,33 p=200,250,450,600 dry=0.3,0.45,0.9,1.2 | c=0.45 tau=0.2 phi=0.2 w=1 r=2 o=0.55 log=stripped_birch_log realm=H:0.05,C:0.05,A:1 prov=SANDSTONE:1.3,GRANITE:1.3 fire
+C nothofagus | small=southern_beech mature=southern_beech | t=3,5,11,14 tMin=-4,0,6,9 tMax=10,12,17,20 p=800,1200,3500,5000 dry=1.5,2,_,_ tStd=_,_,4,5.5 | c=0.85 tau=0.8 phi=0.3 w=0.9 r=3 o=0.9 log=dark_oak_log realm=H:0.3,C:0.3,A:1
+
+# ---------------- tropical, palms, dryland ----------------
+C dipterocarp | small=rainforest_understory mature=rainforest_tree | t=20,23,28,30 tMin=15,18,27,29 tMax=23,25,31,33 p=1400,1800,5000,8000 dry=1.6,2.2,_,_ pCv=_,_,50,70 | c=0.93 tau=0.7 phi=0.3 w=1 r=2 o=0.9 log=jungle_log
+E ceiba | mature=kapok | t=20,22,28,30 tMin=14,17,27,29 p=1200,1600,5000,8000 dry=1.3,1.8,_,_ | c=0.15 tau=0.3 phi=0.3 w=0.6 r=3 o=0.85 log=jungle_log
+C tectona | mature=teak,sal | t=20,23,28,31 tMin=12,15,24,27 tMax=26,28,33,35 p=800,1100,2200,3000 dry=0.9,1.2,2.5,3.5 pCv=45,65,_,_ | c=0.75 tau=0.4 phi=0.2 w=1 r=3 o=0.8 log=oak_log
+C semi_evergreen | small=rainforest_understory mature=rainforest_tree,teak | t=20,22,28,30 tMin=14,17,27,29 p=900,1200,2000,2600 dry=1,1.3,_,_ pCv=15,25,55,70 | c=0.85 tau=0.6 phi=0.2 w=1 r=3 o=0.85 log=jungle_log
+C brachystegia | mature=miombo | t=17,19,24,26 tMin=10,13,20,22 tMax=22,24,29,31 p=600,800,1300,1600 dry=0.7,0.9,1.6,2.2 pCv=50,70,_,_ | c=0.5 tau=0.3 phi=0.1 w=1 r=3 o=0.7 log=acacia_log fire
+C colophospermum | mature=mopane | t=19,21,27,29 tMin=11,14,22,25 tMax=27,28,33,35 p=300,400,700,900 dry=0.4,0.5,1,1.3 | c=0.4 tau=0.2 phi=0.2 w=0.8 r=2 o=0.7 log=acacia_log
+C vachellia | small=acacia mature=acacia,acacia_wide | t=18,21,29,32 tMin=8,13,25,28 tMax=24,27,34,37 p=200,300,900,1300 dry=0.3,0.4,1.2,1.6 | c=0.35 tau=0.1 phi=0.3 w=1 r=3 o=0.5 log=acacia_log fire
+C adansonia | mature=baobab old=baobab_big | t=20,23,28,31 tMin=12,16,25,27 tMax=26,28,33,36 p=250,350,900,1300 dry=0.3,0.4,1,1.4 | c=0.2 tau=0.1 phi=0.1 w=0.12 r=3 o=0.6 log=acacia_log
+C ficus | mature=fig | t=18,21,28,30 tMin=10,14,26,28 p=300,600,4000,8000 dry=0.8,1.2,_,_ | c=0.6 tau=0.6 phi=1 w=0.6 r=3 o=0.85 log=jungle_log riparian
+C montane_cloud | cold=elfin_tree small=cloud_tree mature=cloud_tree old=cloud_tree_tall | t=9,12,19,22 tMin=5,8,17,19 p=1400,2000,5000,8000 dry=1.8,2.5,_,_ tStd=_,_,2,3 | c=0.9 tau=0.8 phi=0.2 w=1 r=3 o=0.9 log=jungle_log
+U cyathea | mature=tree_fern | t=10,12,20,24 tMin=2,5,16,18 p=1200,1600,5000,8000 dry=1.8,2.5,_,_ | c=0.4 tau=0.9 phi=0.3 w=0.8 r=2 o=0.7 realm=H:1,C:1,A:1.5
+C polylepis | mature=polylepis | t=2,4,10,12 tMin=-3,0,8,10 tMax=6,7,12,14 p=300,400,1200,1800 dry=0.6,0.9,_,_ tStd=_,_,2.5,3.5 | c=0.4 tau=0.2 phi=0.1 w=0.6 r=2 o=0.7 log=birch_log
+S dendrosenecio | mature=giant_groundsel | t=2,4,9,11 tMin=-1,1,7,9 tMax=5,6,10,12 p=700,1000,2500,3500 dry=1.2,1.6,_,_ tStd=_,_,2.5,3.5 W=0.2,0.4,_,_ | c=0.25 tau=0.2 phi=0.4 w=0.5 r=1 o=0.5
+C cocos | mature=palm | t=22,24,29,31 tMin=18,20,28,29 p=800,1200,4000,6000 dry=1,1.3,_,_ coast=0.02,0.1,_,_ elev=_,_,40,120 | c=0.4 tau=0.1 phi=0.5 w=1 r=2 o=0.5 log=jungle_log keep=sand:1 coastal
+C phoenix | mature=date_palm | t=18,21,28,31 tMin=8,11,20,24 tMax=28,30,36,40 p=0,0,250,500 dry=0.8,1.1,_,_ W=0.4,0.6,_,_ | c=0.5 tau=0.2 phi=1 w=0.8 r=2 o=0.5 log=jungle_log keep=sand:1 riparian
+C washingtonia | mature=fan_palm | t=17,19,28,30 tMin=5,8,26,28 p=100,150,2500,3500 dry=0.9,1.2,_,_ W=0.5,0.75,_,_ | c=0.5 tau=0.3 phi=1 w=0.6 r=2 o=0.5 log=jungle_log riparian
+S nypa | mature=nipa | t=23,25,29,31 tMin=18,20,28,29 p=1500,2000,_,_ sal=0.2,0.4,0.8,1 W=0.5,0.8,_,_ | c=0.6 tau=0.3 phi=1 w=0.8 r=2 o=0.5 water=2 keep=mud:1
+C rhizophora | cold=shrub_mangrove small=mangrove mature=mangrove,minecraft:mangrove_checked | t=19,22,29,31 tMin=13,16,28,29 p=700,1000,_,_ sal=0.4,0.7,_,_ | c=0.85 tau=0.3 phi=1 w=1 r=2 o=0.85 log=mangrove_log water=3 keep=mud:1 coastal
+C yucca | mature=joshua_tree | t=12,14,18,20 tMin=0,3,8,10 tMax=24,26,31,33 p=100,130,280,350 dry=0.15,0.25,0.5,0.7 elev=500,700,1500,2000 | c=0.12 tau=0 phi=0 w=0.8 r=1 o=0.4 open
+C pinus_tropical | mature=pine | t=14,16,24,26 tMin=6,9,22,24 tMax=17,19,28,30 p=700,1000,2500,3500 dry=0.7,1,_,_ tStd=_,_,3,5 | c=0.6 tau=0.2 phi=0.1 w=0.8 r=2 o=0.6 log=spruce_log fire
+C quercus_montane | small=oak mature=oak,live_oak | t=12,14,20,23 tMin=4,7,18,20 tMax=16,18,24,27 p=900,1200,3000,4000 dry=1,1.3,_,_ tStd=_,_,3,5 | c=0.85 tau=0.6 phi=0.2 w=0.9 r=3 o=0.85 log=oak_log
+
+# ---------------- shrubs and succulents ----------------
+S artemisia | mature=sagebrush | t=0,4,10,13 tMin=-18,-10,-2,2 tMax=17,19,25,28 p=150,200,400,500 dry=0.2,0.35,0.9,1.2 | c=0.45 tau=0.1 phi=0.1 w=1 r=1 o=0.6 open
+S saltbush | mature=sagebrush | t=4,8,_,_ dry=0.1,0.2,0.8,1.2 sal=0.2,0.4,_,_ | c=0.3 tau=0.1 phi=0.2 w=1 r=1 o=0.6 open
+S larrea | mature=saxaul | t=8,13,25,29 tMin=-6,-2,14,18 p=40,70,250,350 dry=0.08,0.12,0.45,0.6 sal=_,_,0.6,0.8 | c=0.2 tau=0 phi=0.3 w=1 r=1 o=0.5 keep=sand:1 open
+S haloxylon | mature=saxaul | t=2,5,12,15 tMin=-30,-22,-6,-2 tMax=20,23,30,33 p=50,80,200,280 dry=0.1,0.15,0.5,0.7 sal=_,_,0.6,0.85 | c=0.2 tau=0 phi=0.4 w=1 r=1 o=0.5 keep=sand:1,gravel:1 open
+S adenostoma | mature=shrub_chamise | t=11,13,18,21 tMin=2,5,12,14 p=200,300,700,1000 dry=0.4,0.6,1.3,1.8 pCv=50,65,_,_ | c=0.6 tau=0.1 phi=0 w=1 r=1 o=0.8 fire
+S arctostaphylos | mature=shrub_manzanita | t=8,11,17,20 tMin=-2,2,10,13 p=300,400,1000,1400 dry=0.5,0.7,1.6,2.2 pCv=50,65,_,_ | c=0.45 tau=0.1 phi=0 w=1 r=2 o=0.7 keep=rock:0.8
+S ceanothus | mature=shrub_ceanothus | t=9,12,17,20 tMin=0,3,10,13 p=300,400,1000,1500 dry=0.6,0.8,1.8,2.5 pCv=50,65,_,_ | c=0.4 tau=0.3 phi=0 w=1 r=2 o=0.8
+S quercus_scrub | mature=shrub_scrub_oak | t=8,11,18,21 tMin=-6,0,10,13 p=250,350,900,1300 dry=0.5,0.7,1.5,2 | c=0.5 tau=0.3 phi=0.1 w=1 r=2 o=0.8
+S protea | mature=shrub_protea | t=12,14,18,20 tMin=3,6,12,14 p=300,400,1000,1500 dry=0.6,0.8,1.8,2.5 pCv=45,60,_,_ | c=0.55 tau=0.1 phi=0 w=1 r=1 o=0.7 realm=H:0.05,C:1,A:0.3
+S prosopis | mature=shrub_thorn | t=18,21,28,31 tMin=5,10,24,27 p=150,250,700,1000 dry=0.25,0.35,1,1.4 | c=0.4 tau=0.1 phi=0.4 w=1 r=2 o=0.6 open
+S corylus | mature=shrub_hazel | t=3,6,12,15 tMin=-15,-8,4,7 p=500,650,1500,2200 dry=0.9,1.2,_,_ | c=0.35 tau=0.7 phi=0.2 w=1 r=2 o=0.8 shrubedge
+S rhododendron | mature=shrub_rhododendron | t=2,5,14,18 tMin=-10,-4,8,12 p=1000,1400,3500,5000 dry=1.5,2,_,_ | c=0.45 tau=0.8 phi=0.2 w=1 r=2 o=0.85 prov=GRANITE:1.3,SANDSTONE:1.3
+S ilex | mature=shrub_laurel | t=10,13,20,23 tMin=0,4,14,17 p=700,1000,3000,4500 dry=1.1,1.4,_,_ | c=0.4 tau=0.85 phi=0.2 w=1 r=2 o=0.85
+S psychotria | mature=shrub_jungle | t=19,22,28,30 tMin=13,17,27,29 p=1200,1600,5000,8000 dry=1.3,1.8,_,_ | c=0.5 tau=0.9 phi=0.2 w=1 r=2 o=0.85
+S serenoa | mature=shrub_palmetto | t=17,19,23,25 tMin=6,9,16,19 p=1000,1200,1600,1900 dry=1.1,1.3,_,_ | c=0.5 tau=0.6 phi=0.2 w=1 r=1 o=0.7 keep=sand:1 fire
+S salix_arctica | mature=shrub_willow | t=-14,-8,4,8 tMin=-45,-30,-4,2 tMax=6,8,15,18 p=150,250,1500,2500 dry=0.6,0.9,_,_ W=0.2,0.5,_,_ | c=0.5 tau=0.3 phi=0.8 w=1 r=1 o=0.7 snowok
+S betula_nana | mature=shrub_dwarf_birch | t=-15,-9,0,4 tMin=-45,-30,-8,0 tMax=5,7,12,15 p=150,250,800,1200 dry=0.6,0.9,_,_ W=_,_,0.9,1 | c=0.4 tau=0.2 phi=0.3 w=1 r=1 o=0.7 snowok
+S carnegiea | mature=cf:plant/saguaro | t=17,19,24,26 tMin=3,6,14,17 p=120,180,350,450 dry=0.1,0.18,0.45,0.6 | c=0.08 tau=0 phi=0 w=1 r=0 o=0 keep=sand:1,gravel:1,rock:1 open
+S cylindropuntia | mature=cf:plant/cholla | t=8,12,24,28 tMin=-12,-6,15,18 p=100,150,500,700 dry=0.15,0.25,0.8,1.1 | c=0.1 tau=0 phi=0 w=1 r=0 o=0 keep=sand:1,gravel:1 open
+S cactaceae | mature=cf:plant/cactus | t=14,17,28,32 tMin=0,4,22,25 p=30,60,400,550 dry=0.05,0.1,0.5,0.7 | c=0.08 tau=0 phi=0 w=1 r=0 o=0 keep=sand:1 open
+
+# ---------------- field layer (one plant per column) ----------------
+F grass_c3 | blocks=short_grass:4,tall_grass:1 | t=-8,-2,20,26 tMax=6,9,_,_ p=150,300,_,_ dry=0.3,0.6,_,_ | h=0.6 tau=0.15
+F grass_dry | blocks=short_dry_grass:3,tall_dry_grass:2 | t=8,14,_,_ tMax=20,24,_,_ p=80,150,1400,2000 dry=0.12,0.25,1.2,1.8 | h=0.55 tau=0.05 sandok
+F grass_seasonal | blocks=short_grass:3,short_dry_grass:2,tall_grass:1 | t=12,16,_,_ pCv=55,70,_,_ dry=0.5,0.8,1.6,2.2 | h=0.5 tau=0.15
+F tundra_sward | blocks=short_grass:3,pale_moss_carpet:1 | tMax=1,3,10,13 p=80,150,_,_ | h=0.4 tau=0.2 snowok
+F sedge | blocks=tall_grass:2,short_grass:2,large_fern:1 | tMax=3,5,_,_ W=0.5,0.7,_,_ | h=0.55 tau=0.3
+F halophyte | blocks=short_dry_grass:2,bush:1 | sal=0.3,0.5,_,_ | h=0.4 tau=0.2 sandok
+F fern | blocks=fern:3,large_fern:1 | t=-4,2,24,28 p=500,800,_,_ dry=0.9,1.3,_,_ | h=0.35 tau=0.9
+F bamboo | blocks=cf:plant/bamboo:1 | t=15,18,28,30 tMin=3,5,_,_ p=1000,1400,_,_ dry=1.2,1.6,_,_ | h=0.25 tau=0.5 clump
+F reeds | blocks=cf:plant/reeds:1 | t=8,12,_,_ W=0.5,0.7,_,_ | h=0.45 tau=0.2 needwater sandok
+F papyrus | blocks=cf:plant/papyrus:1 | t=20,23,_,_ W=0.5,0.7,_,_ | h=0.45 tau=0.2 needwater sandok
+F dripleaf_big | blocks=big_dripleaf:1 | t=12,18,_,_ p=1500,2000,_,_ dry=1.6,2,_,_ W=0.3,0.5,_,_ | h=0.06 tau=0.9
+F dripleaf_small | blocks=small_dripleaf:1 | t=10,14,24,28 p=1500,2000,_,_ dry=1.6,2,_,_ tStd=_,_,3,4 | h=0.05 tau=0.8
+F berries | blocks=sweet_berry_bush:1 | t=-6,-2,8,12 tMin=-35,-25,-2,3 tMax=11,13,19,22 p=300,450,1500,2200 dry=0.8,1.1,_,_ | h=0.05 tau=0.6 clump
+F heath | blocks=azalea:1,flowering_azalea:2 | t=-2,3,12,15 tMin=-20,-8,6,9 p=500,700,2500,4000 dry=1,1.4,_,_ | h=0.12 tau=0.3 clump
+F bush | blocks=bush:1 | t=2,6,20,25 p=300,500,2000,3000 dry=0.7,1,_,_ | h=0.05 tau=0.4
+F firefly_bush | blocks=firefly_bush:1 | t=10,14,24,28 p=600,900,_,_ dry=1,1.3,_,_ W=0.4,0.6,_,_ | h=0.06 tau=0.4
+F dead_bush | blocks=dead_bush:1 | tMax=12,15,_,_ p=0,20,300,450 dry=0,0.05,0.4,0.6 | h=0.06 tau=0 sandok
+F dandelion | blocks=dandelion:1 | t=-2,4,20,25 p=300,500,_,_ | h=0.03 tau=0.2 flower
+F poppy | blocks=poppy:1 | t=2,7,20,24 p=250,400,1200,1800 | h=0.03 tau=0.1 flower
+F cornflower | blocks=cornflower:1 | t=3,7,15,18 p=400,550,1000,1400 | h=0.025 tau=0.1 flower
+F oxeye | blocks=oxeye_daisy:1 | t=0,5,15,18 p=500,650,1500,2200 | h=0.03 tau=0.1 flower
+F bluet | blocks=azure_bluet:1 | t=2,6,18,22 p=700,900,2000,3000 W=0.2,0.35,_,_ | h=0.03 tau=0.3 flower
+F allium | blocks=allium:1 | t=0,5,15,18 dry=0.4,0.6,1.2,1.6 tStd=5,6,_,_ | h=0.03 tau=0.1 flower
+F tulips | blocks=red_tulip:1,orange_tulip:1,white_tulip:1,pink_tulip:1 | t=2,6,14,17 dry=0.35,0.5,1,1.4 tStd=6,8,_,_ | h=0.03 tau=0.1 flower
+F lily_valley | blocks=lily_of_the_valley:1 | t=0,4,12,15 p=500,700,_,_ | h=0.04 tau=0.95 flower under
+F orchid | blocks=blue_orchid:1 | t=12,16,28,30 W=0.6,0.8,_,_ | h=0.04 tau=0.4 flower
+F sunflower | blocks=sunflower:1 | t=6,10,20,24 tMax=20,23,_,_ p=300,400,900,1200 | h=0.02 tau=0 flower
+F mantle_flowers | blocks=lilac:1,peony:1,rose_bush:1 | t=4,7,15,18 p=400,550,1200,1600 | h=0.02 tau=0.3 flower shrubedge
+F torchflower | blocks=torchflower:1 | t=20,23,30,32 p=1500,2000,_,_ | h=0.02 tau=0.3 flower
+F pitcher | blocks=pitcher_plant:1 | t=-2,4,20,24 W=0.7,0.85,_,_ | h=0.03 tau=0.2 flower
+F wildflowers | blocks=wildflowers:1 | t=6,10,22,26 p=300,400,1200,1800 | h=0.06 tau=0.2 flower
+F alpine_flowers | blocks=golden_dandelion:1 | tMax=4,6,12,15 p=300,500,_,_ | h=0.03 tau=0.1 flower snowok
+F eyeblossom | blocks=closed_eyeblossom:1 | t=4,7,13,16 p=800,1000,_,_ | h=0.02 tau=0.9 flower under
+F wild_pumpkin | blocks=pumpkin:1 | t=6,10,20,24 p=400,600,1500,2200 dry=0.8,1,_,_ | h=0.0015 tau=0.2 open
+F wild_melon | blocks=melon:1 | t=18,22,30,32 p=500,800,2500,3500 dry=0.9,1.1,_,_ | h=0.0015 tau=0.3 open
+
+# ---------------- ground layer (carpets, litter, fungi) ----------------
+G moss | blocks=moss_carpet:1 | t=_,_,14,21 p=700,1000,_,_ dry=1.2,1.8,_,_ | h=0.4 tau=0.95
+G lichen | blocks=pale_moss_carpet:1 | t=_,_,4,8 tMax=_,_,14,18 | h=0.3 tau=0.3 snowok sandok
+G litter | blocks=leaf_litter:1 | t=0,4,_,_ | h=0.3 tau=1 under
+G fungi | blocks=brown_mushroom:3,red_mushroom:1 | t=-2,2,18,24 p=500,800,_,_ | h=0.02 tau=1 under
