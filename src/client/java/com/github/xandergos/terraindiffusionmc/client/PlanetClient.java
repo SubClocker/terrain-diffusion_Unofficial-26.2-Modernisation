@@ -25,6 +25,9 @@ public final class PlanetClient {
     private static final int HOLD_TICKS = 60;
     private static int holdTicks;
     private static Vec3 playerVelocity, vehicleVelocity;
+    /** The player's x when the wrap was announced; the hold waits for the teleport itself before judging the ground. */
+    private static double wrapFromX;
+    private static boolean arrived;
 
     public static void init() {
         ClientPlayNetworking.registerGlobalReceiver(PlanetPayload.TYPE, (payload, context) -> {
@@ -57,6 +60,10 @@ public final class PlanetClient {
         Entity v = player.getControlledVehicle();
         vehicleVelocity = v == null ? null : mirror(v.getDeltaMovement(), p.mirrored());
         holdTicks = HOLD_TICKS;
+        // the payload comes before the teleport: until the position packet moves the player (by a whole or half a
+        // circumference in x) the chunks round them are the old place's, loaded, and would end the hold at once
+        wrapFromX = player.getX();
+        arrived = false;
     }
 
     private static void tick(Minecraft client) {
@@ -66,8 +73,9 @@ public final class PlanetClient {
             holdTicks = 0;
             return;
         }
+        if (!arrived) arrived = Math.abs(player.getX() - wrapFromX) > WorldPlanet.periodBlocks() / 4.0;
         int cx = player.blockPosition().getX() >> 4, cz = player.blockPosition().getZ() >> 4;
-        boolean ready = true;
+        boolean ready = arrived;
         for (int dx = -1; dx <= 1 && ready; dx++)
             for (int dz = -1; dz <= 1 && ready; dz++)
                 ready = client.level.getChunkSource().hasChunk(cx + dx, cz + dz);

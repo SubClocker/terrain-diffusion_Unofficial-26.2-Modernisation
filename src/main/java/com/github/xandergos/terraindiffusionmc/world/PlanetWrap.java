@@ -156,6 +156,36 @@ public final class PlanetWrap {
         wrap(level, e, c[0] - x, c[1], mirrored);
     }
 
+    /**
+     * An entity added while the world runs (not by the generator): an item, experience or a projectile that appears
+     * already in the margin (dropped on death or thrown just after a wrap, shot from the margin) is marked as crossing,
+     * so it moves over to the real place rather than staying in the copy.
+     */
+    public static void onFreshEntity(ServerLevel level, Entity e) {
+        if (!WorldPlanet.active() || level.dimension() != Level.OVERWORLD || e instanceof ServerPlayer) return;
+        if (!(e instanceof net.minecraft.world.entity.item.ItemEntity
+                || e instanceof net.minecraft.world.entity.ExperienceOrb
+                || e instanceof net.minecraft.world.entity.projectile.Projectile)) return;
+        double half = WorldPlanet.periodBlocks() / 2.0, zp = WorldPlanet.poleBlocks();
+        if (!inside(e.getX(), e.getZ(), half, zp)) e.addTag(CROSSING_TAG);
+    }
+
+    /**
+     * A Nether portal's overworld target ({@code x, z} from the Nether's times 8) folded back onto the planet, so the
+     * exit portal is found or built in the real world and not in the margin copy (which the player would be wrapped
+     * away from, breaking the way back).
+     */
+    public static BlockPos canonicalPortalTarget(ServerLevel destination, BlockPos target) {
+        if (!WorldPlanet.active() || destination.dimension() != Level.OVERWORLD) return target;
+        double half = WorldPlanet.periodBlocks() / 2.0, zp = WorldPlanet.poleBlocks();
+        double x = target.getX() + 0.5, z = target.getZ() + 0.5;
+        if (inside(x, z, half, zp)) return target;
+        double[] c = WorldPlanet.canonical(x, z);
+        // a few blocks inside the edge, so the portal's frame and the search round it stay in the world
+        double cx = Math.max(-half + 8, Math.min(half - 9, c[0])), cz = Math.max(-zp + 8, Math.min(zp - 9, c[1]));
+        return BlockPos.containing(cx, target.getY(), cz);
+    }
+
     private static boolean inside(double x, double z, double half, double zp) {
         return x >= -half && x < half && Math.abs(z) <= zp;
     }

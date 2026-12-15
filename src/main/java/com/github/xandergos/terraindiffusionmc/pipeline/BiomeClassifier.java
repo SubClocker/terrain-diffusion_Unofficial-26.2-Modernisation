@@ -728,7 +728,9 @@ public final class BiomeClassifier {
             case TROPICAL_RAINFOREST -> prov(x, Province.SANDSTONE) ? 0.15f : -0.15f;                         // kerangas: white sands
             case MONSOON_FOREST -> 0.15f * r(x.slope, 0.05f, 0.25f) - 0.05f;                                  // bamboo: slopes
             case TEMPERATE_DECIDUOUS_FOREST -> 0.15f * r(x.dry, 1.6f, 3f) + 0.1f * r(x.elev, 300, 900) - 0.1f; // beech: wetter uplands
-            case BOREAL_FOREST -> 0.15f * inv(x.dry, 1f, 2.5f) - 0.12f;                                       // burned: drier taiga
+            // burned: drier taiga (planet worlds: about 14 % of dry and 7 % of wet taiga, not a quarter to a third)
+            case BOREAL_FOREST -> 0.15f * inv(x.dry, 1f, 2.5f)
+                    - (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? 0.40f : 0.12f);
             case SUBTROPICAL_EVERGREEN_FOREST -> 0.25f * inv(x.slope, 0.03f, 0.12f)
                     + (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.05f) - 0.1f + 0.1f * inv(x.elev, 100, 400); // longleaf: sandy lowlands
             // plains
