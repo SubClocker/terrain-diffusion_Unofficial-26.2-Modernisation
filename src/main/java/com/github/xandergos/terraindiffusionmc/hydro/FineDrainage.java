@@ -238,6 +238,7 @@ final class FineDrainage {
      * across), by which steps across a flat cost more or less ({@link #FLAT_WANDER}).
      */
     static float wander(long seed, int i, int j) {
+        j = wrapCol(j);
         return 0.6f * valueNoise(seed, i, j, 7, 11) + 0.4f * valueNoise(seed, i, j, 19, 12);
     }
 
@@ -364,8 +365,20 @@ final class FineDrainage {
         return lv;
     }
 
+    /**
+     * A native column moved into a planet's canonical range (unchanged in every other world): a planet repeats
+     * every circumference, so the hashes of the drainage must too, or the courses of a river would not meet over
+     * the seam.
+     */
+    static int wrapCol(int j) {
+        return com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
+                ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrap(j, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_PX)
+                : j;
+    }
+
     /** A hash of the seed and an absolute pixel, 16 bits, for breaking ties. */
     static int tie(long seed, int i, int j) {
+        j = wrapCol(j);
         long h = seed ^ (i * 0x9E3779B97F4A7C15L) ^ (j * 0xC2B2AE3D27D4EB4FL) ^ 0x3C6EF372FE94F82BL;
         h = (h ^ (h >>> 30)) * 0xbf58476d1ce4e5b9L;
         h = (h ^ (h >>> 27)) * 0x94d049bb133111ebL;

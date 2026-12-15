@@ -310,7 +310,7 @@ public final class AirModel {
     }
 
     private static double zJet(RegionalSample r) {
-        return r.zJetM > 1000 ? r.zJetM : FreeAir.zJet(r.phiEffDeg > 0 ? r.phiEffDeg : 45);
+        return r.zJetM > 1000 ? r.zJetM : FreeAir.zJet(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() && !Float.isNaN(r.phiEffDeg) ? Math.abs(r.phiEffDeg) : r.phiEffDeg > 0 ? r.phiEffDeg : 45);
     }
 
     /** Brunt-Väisälä frequency (s⁻¹) from θ850 and Γθ; 0.01 when unknown. */

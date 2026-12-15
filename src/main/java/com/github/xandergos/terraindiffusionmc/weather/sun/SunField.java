@@ -72,6 +72,8 @@ public final class SunField {
     public static double phi(double xM, double zM) {
         double o = override;
         if (!Double.isNaN(o)) return o;
+        double planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
+        if (!Double.isNaN(planet)) return SunModel.clampPhi(planet);   // a planet: its true latitude
         double u = xM / CELL_M, v = zM / CELL_M;          // lattice coordinates (cell corners)
         long i0 = (long) Math.floor(u), k0 = (long) Math.floor(v);
         double fu = u - i0, fv = v - k0;

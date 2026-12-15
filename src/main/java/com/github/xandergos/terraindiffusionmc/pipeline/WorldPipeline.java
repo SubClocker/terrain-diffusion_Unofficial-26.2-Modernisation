@@ -56,12 +56,16 @@ public final class WorldPipeline implements AutoCloseable {
      * each hint channel is followed (SNR) and the matching model input log(SNR / 8), as in
      * training. Replaced as a whole, between tiles.
      */
-    private record Conditioning(SyntheticMapFactory map, float[] snr, float[] vals, ContinentSize size) {
-        static Conditioning of(long seed, ContinentSize size) {
+    private record Conditioning(HintMap map, float[] snr, float[] vals, ContinentSize size, PlanetMap planet) {
+        static Conditioning of(long seed, ContinentSize size, boolean planet) {
             float[] snr = size.condSnr(CONFIG_COND_SNR);
             float[] vals = new float[snr.length];
             for (int i = 0; i < snr.length; i++) vals[i] = (float) Math.log(snr[i] / 8.0);
-            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size);
+            if (planet) {
+                PlanetMap pm = new PlanetMap(seed, size);
+                return new Conditioning(pm, snr, vals, size, pm);
+            }
+            return new Conditioning(new SyntheticMapFactory(seed, size.frequencyMult(CONFIG_FREQUENCY_MULT), size.seaShift, size.continentCells), snr, vals, size, null);
         }
     }
 
@@ -90,6 +94,7 @@ public final class WorldPipeline implements AutoCloseable {
     private final long cacheLimitBytes = 100L * 1024 * 1024;
 
     final InfiniteTensor coarse;
+    private InfiniteTensor initLatent;
     final InfiniteTensor latents;
     final InfiniteTensor residual;
 
@@ -105,17 +110,23 @@ public final class WorldPipeline implements AutoCloseable {
 
     /** As {@link #WorldPipeline(long, PipelineModels)}, for a world with the given continent size. */
     public WorldPipeline(long seed, ContinentSize continents, PipelineModels models) {
+        this(seed, continents, false, models);
+    }
+
+    /** As {@link #WorldPipeline(long, ContinentSize, PipelineModels)}, a planet world when {@code planet}. */
+    public WorldPipeline(long seed, ContinentSize continents, boolean planet, PipelineModels models) {
         this.seed = seed & 0xFFFFFFFFFFFFFFFFL;
         this.coarseModel = models.getCoarseModel();
         this.baseModel = models.getBaseModel();
         this.decoderModel = models.getDecoderModel();
         this.ownModels = false;
-        this.conditioning = Conditioning.of(this.seed, continents);
+        this.conditioning = Conditioning.of(this.seed, continents, planet);
         this.tileStore = new MemoryTileStore();
         this.coarse = buildCoarseStage();
         this.latents = buildLatentStage();
         this.residual = buildDecoderStage();
-        this.hydro = new HydroNetwork(this::getCoarseSlice, this.seed);
+        applyPeriods();
+        this.hydro = new HydroNetwork(this::getHydroCoarse, this.seed);
         this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, this.seed);
     }
 
@@ -132,18 +143,19 @@ public final class WorldPipeline implements AutoCloseable {
         this.baseModel = new OnnxModel(ModelAssetManager.resolveAssetPath("base_model.onnx"), "base");
         this.decoderModel = new OnnxModel(ModelAssetManager.resolveAssetPath("decoder_model.onnx"), "decoder");
         this.ownModels = true;
-        this.conditioning = Conditioning.of(this.seed, continents);
+        this.conditioning = Conditioning.of(this.seed, continents, false);
         this.tileStore = new MemoryTileStore();
         this.coarse = buildCoarseStage();
         this.latents = buildLatentStage();
         this.residual = buildDecoderStage();
-        this.hydro = new HydroNetwork(this::getCoarseSlice, this.seed);
+        applyPeriods();
+        this.hydro = new HydroNetwork(this::getHydroCoarse, this.seed);
         this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, this.seed);
     }
 
     /** Lightweight seed change (Python change_seed): update seed and synthetic map, clear tile caches. Models stay loaded. */
     public void setSeed(long newSeed) {
-        setWorld(newSeed, conditioning.size());
+        setWorld(newSeed, conditioning.size(), conditioning.planet() != null);
     }
 
     /**
@@ -151,13 +163,62 @@ public final class WorldPipeline implements AutoCloseable {
      * drainage. Models stay loaded. Nothing happens when both are unchanged.
      */
     public void setWorld(long newSeed, ContinentSize continents) {
+        setWorld(newSeed, continents, false);
+    }
+
+    /** {@link #setWorld(long, ContinentSize)} for a planet world when {@code planet}. */
+    public void setWorld(long newSeed, ContinentSize continents, boolean planet) {
         long s = newSeed & 0xFFFFFFFFFFFFFFFFL;
-        if (s == this.seed && continents == conditioning.size()) return;
+        if (s == this.seed && continents == conditioning.size() && planet == (conditioning.planet() != null)) return;
         this.seed = s;
-        this.conditioning = Conditioning.of(s, continents);
+        this.conditioning = Conditioning.of(s, continents, planet);
         tileStore.clearAllCaches();
-        this.hydro = new HydroNetwork(this::getCoarseSlice, s);
+        applyPeriods();
+        this.hydro = new HydroNetwork(this::getHydroCoarse, s);
         this.rivers = new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter(hydro, this::getLowfreqElevation, this::getFineElevation, s);
+    }
+
+    /**
+     * Planet worlds repeat every {@link com.github.xandergos.terraindiffusionmc.world.WorldPlanet#PERIOD_CELLS}
+     * coarse cells in x: each stage's windows then repeat too (the same window computed once, from its canonical
+     * index). Other worlds: no period, every code path as before.
+     */
+    private void applyPeriods() {
+        boolean p = conditioning.planet() != null;
+        int nc = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_CELLS;
+        coarse.setPeriod(p ? new int[]{0, 0, nc / COARSE_TILE_STRIDE} : null);
+        int latentPeriod = nc * (256 / LATENT_COMPRESSION) / LATENT_TILE_STRIDE;
+        initLatent.setPeriod(p ? new int[]{0, 0, latentPeriod} : null);
+        latents.setPeriod(p ? new int[]{0, 0, latentPeriod} : null);
+        residual.setPeriod(p ? new int[]{0, 0, nc * 256 / DECODER_TILE_STRIDE} : null);
+    }
+
+    /** The planet hint of this world, or null when it is not a planet. */
+    public PlanetMap planet() {
+        return conditioning.planet();
+    }
+
+    /**
+     * Coarse slices for the drainage network: in a planet world with the planet's true temperature and
+     * temperature SD put back (the model saw them compressed), so runoff, evaporation and the weather see the
+     * real cold.
+     */
+    private FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) {
+        FloatTensor t = getCoarseSlice(ci0, cj0, ci1, cj1);
+        PlanetMap pm = conditioning.planet();
+        if (pm == null) return t;
+        int h = ci1 - ci0, w = cj1 - cj0, n = h * w;
+        FloatTensor out = new FloatTensor(t.shape);
+        System.arraycopy(t.data, 0, out.data, 0, t.data.length);
+        for (int r = 0; r < h; r++)
+            for (int c = 0; c < w; c++) {
+                int px = r * w + c;
+                float wt = out.data[6 * n + px];
+                float[] corr = pm.correction(ci0 + r, cj0 + c);
+                out.data[2 * n + px] += corr[0] * wt;
+                out.data[3 * n + px] += corr[1] * wt;
+            }
+        return out;
     }
 
     /** Drainage network of this world. Call only on the inference thread. */
@@ -305,7 +366,7 @@ public final class WorldPipeline implements AutoCloseable {
         float[] ww = linearWeightWindow(S);
         float tInit = (float) Math.atan(EDMScheduler.SIGMA_MAX / SIGMA_DATA);
 
-        InfiniteTensor initLatent = tileStore.getOrCreateBatched(
+        initLatent = tileStore.getOrCreateBatched(
                 "init_latent_map", new Integer[]{6, null, null},
                 (wis, args) -> latentBatch(wis, null, args.get(0), tInit, 5819, ww),
                 outWin, new InfiniteTensor[]{coarse}, new TensorWindow[]{coarseWin},
@@ -532,6 +593,7 @@ public final class WorldPipeline implements AutoCloseable {
      */
     public float[][] conditioningClimate(int ci0, int cj0, int ci1, int cj1) {
         Conditioning cond = conditioning;
+        if (cond.planet() != null) return cond.planet().trueClimate(ci0, cj0, ci1, cj1);
         int h = ci1 - ci0, w = cj1 - cj0;
         float[][][] syn = cond.map().sample(cj0, ci0, cj1, ci1);   // (x, y) = (column, row), as coarseTile
         float[][] out = new float[5][h * w];
@@ -631,7 +693,39 @@ public final class WorldPipeline implements AutoCloseable {
                 float es = elevP[oi + r][oj + c];
                 flat[r * W + c] = (float) (Math.signum(es) * es * es);
             }
+        PlanetMap pm = conditioning.planet();
+        if (pm != null) polarCap(pm, flat, i1, H, W);
         return flat;
+    }
+
+    /** Native pixels from the pole line that are flat polar cap, and the width of the fade into the terrain. */
+    static final int CAP_PX = 3333, CAP_FADE_PX = 2000;
+    /** Height (m) of the ice plateau at the land pole. */
+    static final float CAP_ICE_M = 2700f;
+
+    /**
+     * The poles: a planet's pole is a line along the whole width of the world, and no model output can be the same
+     * all along it, so within {@link #CAP_PX} (100 km) of it on both sides the ground is a flat cap: an ice plateau
+     * at the land pole, a polar sea at the other, fading into the terrain over {@link #CAP_FADE_PX} (60 km). Crossing
+     * the pole (to the far side of it) is then seamless.
+     */
+    private static void polarCap(PlanetMap pm, float[] flat, int i1, int H, int W) {
+        int pole = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.POLE_PX;
+        for (int r = 0; r < H; r++) {
+            int i = i1 + r;
+            double d = Math.abs(pole - Math.abs((double) i));
+            if (d >= CAP_PX + CAP_FADE_PX) continue;
+            double t = Math.max(0, Math.min(1, (CAP_PX + CAP_FADE_PX - d) / CAP_FADE_PX));
+            double w = t * t * (3 - 2 * t);
+            boolean north = i < 0;
+            float target = north == pm.landNorth ? CAP_ICE_M : -oceanPoleDepth();
+            for (int c = 0; c < W; c++) flat[r * W + c] = (float) (w * target + (1 - w) * flat[r * W + c]);
+        }
+    }
+
+    /** Depth (m) of the sea at the ocean pole: at most 1,000 m, and at most 100 blocks of the world's scale. */
+    static float oceanPoleDepth() {
+        return (float) Math.min(1000.0, 100 * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.metresPerBlock());
     }
 
     // =========================================================================
@@ -662,6 +756,17 @@ public final class WorldPipeline implements AutoCloseable {
                 float w = coarseSlice.data[6 * cH * cW + px];
                 coarseMap[ch][px] = (w > 1e-6f) ? coarseSlice.data[ch * cH * cW + px] / w : 0f;
             }
+
+        // Planet worlds: the model saw a temperature compressed towards 20 degC; put the planet's back
+        PlanetMap pm = conditioning.planet();
+        if (pm != null) {
+            for (int r = 0; r < cH; r++)
+                for (int c = 0; c < cW; c++) {
+                    float[] corr = pm.correction(ci1 - pad + r, cj1 - pad + c);
+                    coarseMap[2][r * cW + c] += corr[0];
+                    coarseMap[3][r * cW + c] += corr[1];
+                }
+        }
 
         // Coarse elevation (undo sqrt): max(0, v)^2  — ocean pixels clamp to 0, matching Python
         float[] coarseElev = new float[cH * cW];

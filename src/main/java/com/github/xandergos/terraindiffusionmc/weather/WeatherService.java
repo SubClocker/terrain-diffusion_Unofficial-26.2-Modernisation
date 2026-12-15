@@ -300,7 +300,15 @@ public final class WeatherService {
     }
 
     private static float seasonOffset(double doy, double xM, double zM) {
-        return Double.isNaN(doy) ? 0f : Seasons.tempOffset(doy, climateAmplitude(xM, zM));
+        if (Double.isNaN(doy)) return 0f;
+        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
+        if (!Double.isNaN(lat) && Math.abs(lat) < 8) {
+            // a planet near the equator: the two hemispheres' seasons blend
+            float ac = climateAmplitude(xM, zM), wS = (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(lat);
+            return (1 - wS) * Seasons.tempOffset(doy, ac) + wS * Seasons.tempOffset((doy + 182.5) % 365.0, ac);
+        }
+        return Seasons.tempOffset(
+                com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(doy, zM), climateAmplitude(xM, zM));
     }
 
     /** The climate's seasonal half-range (K) at world metres ({@link Seasons#climateAmplitude}). */
@@ -482,7 +490,9 @@ public final class WeatherService {
         float[] c = NORMALS.get((((long) cx) << 32) ^ (cz & 0xffffffffL));
         float ac = c != null ? c[4] : 0f;
         return com.github.xandergos.terraindiffusionmc.indoor.core.RoomPhysics.groundTemperature(n[0],
-                doy -> Seasons.tempOffset(doy, ac), seasonDoy, depth);
+                doy -> Seasons.tempOffset(doy, ac),
+                com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(seasonDoy, surface.getZ() * metresPerBlock()),
+                depth);
     }
 
     /** The sun's azimuth (degrees clockwise from north) over block (x, z) now. */

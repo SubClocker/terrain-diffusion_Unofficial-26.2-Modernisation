@@ -256,7 +256,7 @@ public final class ColumnEngine {
         float floor = WeatherService.legacySeaFloor(xM, zM);
         WeatherModel.Sample s = legacySample(xM, zM);
         if (s == null) return false;
-        double doy = Season.doyContinuous(clock);
+        double doy = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(Season.doyContinuous(clock), zM);
         f.groundM = Math.max(0, elev);
         f.sea = !Float.isNaN(floor) && floor < 0f;
         double ring = 0;

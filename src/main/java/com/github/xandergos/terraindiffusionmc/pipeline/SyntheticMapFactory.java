@@ -17,7 +17,7 @@ import java.nio.file.Path;
  * <p>Uses precomputed quantile tables from pipeline_data.json (generated once from WorldClim data).
  * Per-world variation comes from the worldSeed used to initialize each channel's FastNoiseLite.
  */
-public final class SyntheticMapFactory {
+public final class SyntheticMapFactory implements HintMap {
 
     private static final int N_CHANNELS = 5;
     private static final float BASE_FREQUENCY = 0.05f;
@@ -122,8 +122,19 @@ public final class SyntheticMapFactory {
         }
     }
 
+    /** The WorldClim/ETOPO data quantile tables (5 channels) and the temperature-SD constants {a, b, p1, p99}. */
+    static float[][] dataTables() {
+        loadDataIfNeeded();
+        return cachedDataQuantiles;
+    }
+
+    static float[] tempStdConstants() {
+        loadDataIfNeeded();
+        return new float[]{cachedATempStd, cachedBTempStd, cachedTempStdP1, cachedTempStdP99};
+    }
+
     /** Copies the data quantile tables with the elevation one read {@code shift} lower in percentile (clamped). */
-    private static float[][] shiftElevationQuantiles(float[][] dq, float shift) {
+    static float[][] shiftElevationQuantiles(float[][] dq, float shift) {
         float[][] out = dq.clone();
         float[] e = dq[0];
         int n = e.length;
@@ -166,7 +177,7 @@ public final class SyntheticMapFactory {
         return quantilesOfSorted(values, nQuantiles, eps);
     }
 
-    private static float[] quantilesOfSorted(float[] values, int nQuantiles, float eps) {
+    static float[] quantilesOfSorted(float[] values, int nQuantiles, float eps) {
         Arrays.sort(values);
 
         float[] q = new float[nQuantiles];

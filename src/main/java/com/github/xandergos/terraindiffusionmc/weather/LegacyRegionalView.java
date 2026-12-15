@@ -210,10 +210,13 @@ public final class LegacyRegionalView implements RegionalView {
         out.lakeSurfaceC = Float.NaN;
         // the seasons as the weather has them (WeatherModel.forcing, WeatherSim's sea surface)
         float ac = Seasons.climateAmplitude(climate.temperatureStd(xM, zM), tc, p, elev);
-        out.sstC = sea ? tc + Seasons.seaOffset(doy, tc) : Float.NaN;
+        out.sstC = sea ? tc + Seasons.seaOffset(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(doy, zM), tc) : Float.NaN;
         out.tClimC = tc;
         out.amplitudeK = Math.min(30f, ac * Seasons.scale());
         out.coldestDoy = Seasons.coldestDoy(ac);
+        // a planet's southern hemisphere: the coldest day half a year on
+        double planetLat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
+        if (planetLat < 0) out.coldestDoy = (float) ((out.coldestDoy + 182.5) % 365.0);
         out.maritime = sea ? 1f : 0.5f;
         out.phiEffDeg = (float) com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(xM, zM);
         out.pAnnualMm = p;

@@ -739,6 +739,8 @@ public final class MicroClimate {
     }
 
     static double phi(RegionalSample r) {
+        // a planet: the southern hemisphere is the same latitude mirrored (only the north was ever positive)
+        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() && !Float.isNaN(r.phiEffDeg)) return Math.abs(r.phiEffDeg);
         return r.phiEffDeg > 0f ? r.phiEffDeg : 45.0;
     }
 

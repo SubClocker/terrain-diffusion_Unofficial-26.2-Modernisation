@@ -1,0 +1,226 @@
+package com.github.xandergos.terraindiffusionmc.world;
+
+import java.util.concurrent.atomic.AtomicReference;
+
+/**
+ * Planet worlds: a finite world of Earth's true size for the {@link ContinentSize#SUPERCONTINENT} and
+ * {@link ContinentSize#EARTH} presets, fixed when the world is created and kept in
+ * {@link WorldScaleSettingsState} ({@code planet_version}), like {@link WorldBiomes}.
+ *
+ * <ul>
+ *   <li>{@link #ENDLESS} (0): the endless plane of every world made before (and of the other presets).</li>
+ *   <li>{@link #V1} (1): a planet. x is longitude and repeats every {@link #periodNative()} native pixels
+ *   (Earth's circumference, 39,813 km); z is latitude on Lambert's cylindrical equal-area projection
+ *   ({@code z = -R sin(latitude)}), so every block stands for the same ground area everywhere and the world
+ *   has exactly Earth's surface area. The north pole is the line {@code z = -Zp}, the south pole
+ *   {@code z = +Zp}, the equator {@code z = 0}. Walking off the east or west edge brings the player back in on the
+ *   other side; walking over a pole brings them out on the far side of it.</li>
+ * </ul>
+ *
+ * <p>All lengths have one period in every unit: native pixel (30 m), coarse cell (256 px, 7.68 km), block
+ * ({@code px * scale}). The period is 5,184 coarse cells, a multiple of every tile and window grid of the
+ * generator (coarse stride 48, drainage region 32, decoder 4/3), so the generator repeats exactly.
+ */
+public final class WorldPlanet {
+    public static final int ENDLESS = 0, V1 = 1;
+    public static final int CURRENT = V1;
+
+    /** Coarse cells around the planet (x period). */
+    public static final int PERIOD_CELLS = 5184;
+    /** Native pixels per coarse cell. */
+    public static final int CELL_PX = 256;
+    /** Native pixels around the planet. */
+    public static final int PERIOD_PX = PERIOD_CELLS * CELL_PX;
+    /**
+     * Coarse cells from the equator to a pole. Equal area: the pole-to-pole height is the circumference / pi
+     * (1650.1 cells), rounded to whole cells (area -0.008 %).
+     */
+    public static final int POLE_CELLS = 825;
+    /** Native pixels from the equator to a pole. */
+    public static final int POLE_PX = POLE_CELLS * CELL_PX;
+    /** Highest scale whose planet fits Minecraft's +-29,999,984 limit with room for the margin past the edge. */
+    public static final int MAX_FIT_SCALE = 45;
+
+    private static volatile int version = ENDLESS;
+    private static volatile ContinentSize size = ContinentSize.DEFAULT;
+    private static volatile int scale = 2;
+    private static final AtomicReference<Integer> PENDING = new AtomicReference<>();
+
+    private WorldPlanet() {
+    }
+
+    // ---- state ----
+
+    public static int version() {
+        return version;
+    }
+
+    /** Whether the current world is a planet (a planet version, a planet preset, and a scale that fits). */
+    public static boolean active() {
+        return version >= V1 && supports(size) && fits(scale);
+    }
+
+    /** Whether a continent preset can be a planet. */
+    public static boolean supports(ContinentSize s) {
+        return s == ContinentSize.SUPERCONTINENT || s == ContinentSize.EARTH;
+    }
+
+    /** Whether the planet at this scale fits inside Minecraft's coordinate limit (with 32k blocks of margin). */
+    public static boolean fits(int scale) {
+        return scale >= 1 && (long) PERIOD_PX * scale / 2 + 32_768 <= 29_999_984L;
+    }
+
+    /** @return true if whether the world is a planet changed (caches and the pipeline must then be rebuilt) */
+    public static boolean set(int v, ContinentSize s, int sc) {
+        boolean before = active();
+        version = Math.max(ENDLESS, Math.min(CURRENT, v));
+        size = s;
+        scale = sc;
+        return before != active();
+    }
+
+    /** The version a new world of this preset and scale gets when nothing was chosen. */
+    public static int defaultFor(ContinentSize s, int sc) {
+        return supports(s) && fits(sc) ? CURRENT : ENDLESS;
+    }
+
+    // ---- world-creation handoff (client and integrated server share the JVM) ----
+
+    public static void setPending(int v) {
+        PENDING.set(Math.max(ENDLESS, Math.min(CURRENT, v)));
+    }
+
+    public static Integer peekPending() {
+        return PENDING.get();
+    }
+
+    public static Integer consumePending() {
+        return PENDING.getAndSet(null);
+    }
+
+    // ---- geometry ----
+
+    public static int scale() {
+        return scale;
+    }
+
+    /** Native pixels around the planet. */
+    public static int periodNative() {
+        return PERIOD_PX;
+    }
+
+    /** Blocks around the planet (the x period). */
+    public static int periodBlocks() {
+        return PERIOD_PX * scale;
+    }
+
+    /** Blocks from the equator to a pole. */
+    public static int poleBlocks() {
+        return POLE_PX * scale;
+    }
+
+    /** Metres per block of this world. */
+    public static double metresPerBlock() {
+        return com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution() / (double) scale;
+    }
+
+    /** x moved by whole periods into [-period/2, period/2). */
+    public static int wrap(int x, int period) {
+        return Math.floorMod(x + period / 2, period) - period / 2;
+    }
+
+    public static long wrap(long x, long period) {
+        return Math.floorMod(x + period / 2, period) - period / 2;
+    }
+
+    public static double wrap(double x, double period) {
+        double h = period / 2;
+        double r = (x + h) % period;
+        if (r < 0) r += period;
+        return r - h;
+    }
+
+    /** Block x moved into the canonical range [-C/2, C/2) (unchanged when the world is not a planet). */
+    public static int wrapBlockX(int x) {
+        return active() ? wrap(x, periodBlocks()) : x;
+    }
+
+    /** Latitude (degrees, north positive) of a position given in units where the pole is at {@code pole}. */
+    public static double latitudeAt(double z, double pole) {
+        double s = -z / pole;
+        if (s >= 1) return 90.0;
+        if (s <= -1) return -90.0;
+        return Math.toDegrees(Math.asin(s));
+    }
+
+    /** Latitude (degrees, north positive) at block z of the current world, for |z| <= pole. */
+    public static double latitudeDeg(double blockZ) {
+        return latitudeAt(blockZ, poleBlocks());
+    }
+
+    /** Latitude (degrees) at coarse row {@code row} (coarse cell centres at native row*256). */
+    public static double latitudeOfRow(double row) {
+        return latitudeAt(row, POLE_CELLS);
+    }
+
+    /** Block z of a latitude (degrees). */
+    public static double blockZOf(double latDeg) {
+        return -poleBlocks() * Math.sin(Math.toRadians(latDeg));
+    }
+
+    /** Longitude (degrees, east positive, the seam at +-180) at block x. */
+    public static double longitudeDeg(double blockX) {
+        return 360.0 * wrap(blockX, periodBlocks()) / periodBlocks();
+    }
+
+    /**
+     * Where a position past a pole really is: the same distance from the pole on its far side, half way
+     * round the planet. Positions inside the planet are returned unchanged. Closed form with period 4 Zp in z,
+     * so any position folds in one step.
+     *
+     * @return {x, z, mirrored (1) or not (0)}
+     */
+    public static double[] canonical(double x, double z) {
+        double zp = poleBlocks(), c = periodBlocks();
+        double m = (z + zp) % (4 * zp);
+        if (m < 0) m += 4 * zp;
+        boolean mirrored = m > 2 * zp;
+        double zc = mirrored ? 4 * zp - m - zp : m - zp;
+        double xc = wrap(mirrored ? x + c / 2 : x, c);
+        return new double[]{xc, zc, mirrored ? 1 : 0};
+    }
+
+    /** Latitude (degrees) at world metres z (positions past a pole fold back); NaN when not a planet. */
+    public static double latitudeAtMetres(double zM) {
+        if (!active()) return Double.NaN;
+        double zb = zM / metresPerBlock();
+        double[] c = canonical(0, zb);
+        return latitudeDeg(c[1]);
+    }
+
+    /**
+     * The day of the year whose season it is at world metres z: half a year on in the southern hemisphere of a
+     * planet (seasons are opposite there), the day itself anywhere else.
+     */
+    public static double seasonDoy(double doy, double zM) {
+        if (Double.isNaN(doy) || !active()) return doy;
+        double lat = latitudeAtMetres(zM);
+        return lat < 0 ? (doy + 182.5) % 365.0 : doy;
+    }
+
+    /**
+     * How much of the southern hemisphere's season applies at a latitude (degrees): 0 north of 8N, 1 south of 8S,
+     * a smooth blend between, so the seasons do not flip at the equator.
+     */
+    public static double southWeight(double latDeg) {
+        double t = Math.max(0, Math.min(1, (8 - latDeg) / 16));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** Short text for logs and the creation screen: the extent of the planet at a scale. */
+    public static String describe(int sc) {
+        long c = (long) PERIOD_PX * sc, zp = (long) POLE_PX * sc;
+        return String.format(java.util.Locale.ROOT, "%,d x %,d blocks (x %,d..%,d, poles at z %,d / %,d)",
+                c, 2 * zp, -c / 2, c / 2, -zp, zp);
+    }
+}

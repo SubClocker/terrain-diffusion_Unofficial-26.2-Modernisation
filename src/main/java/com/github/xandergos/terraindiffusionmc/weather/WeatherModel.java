@@ -307,13 +307,24 @@ public final class WeatherModel {
         // the season (Seasons): the day's mean against the year's, the share of the year's rain that falls now
         // (sP, mean 1 over the year) and the sun's strength
         float season = 0f, seaSeason = 0f, sP = 1f, sun = 1f, phi = 45f, regime = 0f;
+        // a planet: the southern hemisphere has the opposite season, and the sun its true latitude
+        double planetLat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        double doyCal = doy;
+        doy = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(doy, z);
         if (!Double.isNaN(doy)) {
             float ac = Seasons.climateAmplitude(tStd, temp, precip, h), t0 = Seasons.t0(temp, h);
             season = Seasons.tempOffset(doy, ac);
             seaSeason = Seasons.seaOffset(doy, temp);
+            if (!Double.isNaN(planetLat) && Math.abs(planetLat) < 8) {
+                // near the equator the two hemispheres' seasons blend (they nearly cancel there, as on Earth)
+                float wS = (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(planetLat);
+                double dN = doyCal, dS = (doyCal + 182.5) % 365.0;
+                season = (1 - wS) * Seasons.tempOffset(dN, ac) + wS * Seasons.tempOffset(dS, ac);
+                seaSeason = (1 - wS) * Seasons.seaOffset(dN, temp) + wS * Seasons.seaOffset(dS, temp);
+            }
             regime = Seasons.regime(t0, ac, precip, temp, pCv);
             sP = Seasons.precipFactor(doy, regime);
-            phi = Seasons.phiEff(t0, ac);
+            phi = Double.isNaN(planetLat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(planetLat);
             sun = Seasons.sunFactor(doy, phi);
         }
         float pEff = precip * sP;   // this season's rain, as an annual rate

@@ -39,6 +39,10 @@ public final class SunModel {
     }
 
     public static double clampPhi(double phiEffDeg) {
+        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()) {
+            // a planet: true signed latitude, up to the poles (polar day and night), southern seasons opposite
+            return Double.isNaN(phiEffDeg) ? 45.0 : Math.max(-89.9, Math.min(89.9, phiEffDeg));
+        }
         return Double.isNaN(phiEffDeg) ? 45.0 : Math.max(0.0, Math.min(PHI_MAX, phiEffDeg));
     }
 
@@ -75,7 +79,7 @@ public final class SunModel {
     public static SunState atFixedDay(long clock, double phiEffDeg, double observerZM) {
         double doy = Season.doyContinuous(clock), h = Season.hourOfDay(clock);
         double decDeg = declinationDeg(doy), dec = decDeg * D2R;
-        double phi = clampPhi(Math.min(66.0, phiEffDeg)) * D2R;
+        double phi = clampPhi(Math.max(-66.0, Math.min(66.0, phiEffDeg))) * D2R;   // signed on a planet
         double h0 = StrictMath.acos(Math.max(-1.0, Math.min(1.0, -StrictMath.tan(phi) * StrictMath.tan(dec))));
         double dayLen = 24.0 * h0 / StrictMath.PI;
         double omega;                                                                    // hour angle, + afternoon

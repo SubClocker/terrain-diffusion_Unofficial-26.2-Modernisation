@@ -62,7 +62,30 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
         int localZ = Math.max(0, Math.min(data.height - 1, z - blockStartZ));
 
         int targetHeight = HeightConverter.convertToMinecraftHeight(data.heightmap[localZ][localX]);
-        return Landforms.apply(x, y, z, targetHeight - y + CliffRelief.offset(x, y, z, targetHeight));
+        return relief(x, y, z, targetHeight);
+    }
+
+    /** Blocks before a planet's seam over which the small-scale relief fades into the relief one circumference west. */
+    static final int SEAM_FADE = 512;
+
+    /**
+     * The column density {@code targetHeight - y} with cliff relief and landforms. Planet worlds: made from the place
+     * within one circumference (so the margin past an edge is the same ground), and just before the seam faded into
+     * the relief one circumference west, which runs on without a step into the first column past it.
+     */
+    static double relief(int x, int y, int z, int targetHeight) {
+        if (!WorldPlanet.active()) {
+            return Landforms.apply(x, y, z, targetHeight - y + CliffRelief.offset(x, y, z, targetHeight));
+        }
+        int c = WorldPlanet.periodBlocks();
+        int xc = WorldPlanet.wrap(x, c);
+        double a = Landforms.apply(xc, y, z, targetHeight - y + CliffRelief.offset(xc, y, z, targetHeight));
+        int d = c / 2 - xc;   // 1 .. c: blocks to the seam
+        if (d > SEAM_FADE) return a;
+        double t = (d - 0.5) / SEAM_FADE, w = t * t * (3 - 2 * t);
+        int xw = xc - c;
+        double b = Landforms.apply(xw, y, z, targetHeight - y + CliffRelief.offset(xw, y, z, targetHeight));
+        return w * a + (1 - w) * b;
     }
 
     private static final class FillContext {
@@ -120,7 +143,7 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
 
             int targetHeight = HeightConverter
                 .convertToMinecraftHeight(data.heightmap[localZ][localX]);
-            densities[i] = Landforms.apply(x, y, z, targetHeight - y + CliffRelief.offset(x, y, z, targetHeight));
+            densities[i] = relief(x, y, z, targetHeight);
         }
     }
 

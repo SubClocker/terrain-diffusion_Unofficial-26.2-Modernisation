@@ -226,6 +226,8 @@ public final class TerrainDiffusionConfig {
             System.err.println("Invalid tile_size: " + configuredTileSize + ", using default " + DEFAULT_TILE_SIZE);
             return DEFAULT_TILE_SIZE;
         }
+        // a planet's half circumference is 2^13 * 81 * scale blocks: larger tiles would straddle its seam
+        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() && configuredTileSize > 8192) return 8192;
         return configuredTileSize;
     }
 
