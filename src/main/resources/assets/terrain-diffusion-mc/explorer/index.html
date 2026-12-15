@@ -119,6 +119,11 @@
   .map-wrap { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #0a0c12; }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; display: block; }
   #map.dragging { cursor: grabbing; }
+  #world { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; display: none; }
+  #world.dragging { cursor: grabbing; }
+  .viewbar { position: absolute; top: 8px; left: 48px; display: none; gap: 3px; z-index: 6; flex-wrap: wrap; max-width: calc(100% - 330px); }
+  .viewbar button { background: rgba(22,25,36,0.9); padding: 5px 10px; font-size: 12px; white-space: nowrap; }
+  .viewbar button.active { background: var(--accent); }
   .map-btns { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 6; }
   .map-btns button { width: 32px; height: 32px; padding: 0; font-size: 16px; background: rgba(22,25,36,0.9); }
   .map-top { position: absolute; top: 8px; left: 48px; right: 8px; display: flex; gap: 6px; align-items: flex-start; z-index: 6; pointer-events: none; }
@@ -134,7 +139,7 @@
   .info .ir span:first-child { color: var(--muted); }
   .info .ir span:last-child { font-weight: 600; font-family: monospace; text-align: right; }
   .legends { position: absolute; right: 8px; bottom: 30px; z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-height: 60%; overflow-y: auto; }
-  .legend { background: rgba(10,12,22,0.88); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 11px; min-width: 190px; }
+  .legend { background: rgba(10,12,22,0.88); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 11px; min-width: 190px; max-width: 330px; }
   .legend .lt { font-weight: 700; margin-bottom: 4px; }
   .legend .bar { height: 10px; border-radius: 2px; border: 1px solid #0006; }
   .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); font-family: monospace; margin-top: 2px; }
@@ -181,6 +186,11 @@
     <details class="sec" open id="sec-layers">
       <summary>Layers</summary>
       <div class="sec-body" id="layer-list"></div>
+    </details>
+
+    <details class="sec" id="sec-world" style="display:none">
+      <summary>Globe &amp; world maps</summary>
+      <div class="sec-body" id="world-body"></div>
     </details>
 
     <details class="sec" id="sec-phys">
@@ -259,6 +269,8 @@
   <!-- ── Map ── -->
   <div class="map-wrap" id="map-wrap">
     <canvas id="map"></canvas>
+    <canvas id="world"></canvas>
+    <div class="viewbar" id="viewbar"></div>
     <div class="map-btns">
       <button id="btn-panel" title="Show or hide the panel (P)">☰</button>
       <button id="btn-zin" title="Zoom in (+)">+</button>
@@ -334,7 +346,9 @@ const state = {
   seasonMode: 'summer',                   // summer | winter | range
   waypoints: [], wpAvailable: false,
   key: null, canTeleport: false, tpReason: 'Checking…',
-  frontiers: [], frontierStatus: 'missing', frontierAll: false,
+  frontiers: [], frontierStatus: 'missing', frontierAll: false, frontierGen: 0,
+  planet: null,                           // {period, pole (blocks), gw, gh, metres} on a planet world
+  view: 'map',                            // map | globe | equi | robin | north | south
   search: null,                           // {label, ids:Set, ring, maxRing, origin:{i,j}, patches:Map}
   mouse: null,                            // {sx, sy}
   lastClick: null,
@@ -891,8 +905,8 @@ function resize() {
   const r = $('map-wrap').getBoundingClientRect();
   DPR = window.devicePixelRatio || 1;
   W = Math.max(1, Math.round(r.width)); H = Math.max(1, Math.round(r.height));
-  for (const c of [canvas, layerCanvas]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
-  mosaicDirty = true;
+  for (const c of [canvas, layerCanvas, wcanvas]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  mosaicDirty = true; world.rasterKey = '';
   draw(); schedule();
 }
 
@@ -923,6 +937,7 @@ function nativeDraws(kind) {
 }
 
 function render() {
+  if (state.view !== 'map') { renderWorld(); return; }
   const g = ctx2;
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.fillStyle = '#0a0c12'; g.fillRect(0, 0, W, H);
@@ -960,6 +975,7 @@ function render() {
       g.setTransform(DPR, 0, 0, DPR, 0, 0);
     }
   }
+  drawPlanetEdges(g);
   drawPlayers(g);
   drawScaleBar();
   if (legendDirty) { legendDirty = false; buildLegends(); }
@@ -1040,36 +1056,43 @@ function drawWind(g) {
 }
 
 // ── Frontiers (MapFrontiers) ──
-function frontierVisible(f) { return state.frontierAll || f.webmap; }
+function frontierVisible(f) { return state.frontierAll || f.webmap || f.personal; }
 const frCanvas = document.createElement('canvas'), frCtx = frCanvas.getContext('2d');
-function frontierPath(f) {
-  const sc = state.scale, path = new Path2D();
-  let cx = 0, cz = 0, n = 0;
-  if (f.shape === 'chunk') {
-    for (const [x, z] of (f.chunks || [])) {
-      const X = sx(x * 16 / sc), Z = sy(z * 16 / sc), d = 16 / sc * state.z;
-      path.rect(X, Z, d, d); cx += X + d / 2; cz += Z + d / 2; n++;
+/** Screen paths of a frontier, one per copy of the planet in view: {path, x, y (centre), w (width on screen)}. */
+function frontierPaths(f) {
+  const sc = state.scale, out = [];
+  for (const off of wrapOffsets()) {
+    const path = new Path2D();
+    let cx = 0, cz = 0, n = 0, x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+    const add = (X, Z) => { cx += X; cz += Z; n++; x0 = Math.min(x0, X); x1 = Math.max(x1, X); y0 = Math.min(y0, Z); y1 = Math.max(y1, Z); };
+    if (f.shape === 'chunk') {
+      for (const [x, z] of (f.chunks || [])) {
+        const X = sx(x * 16 / sc + off), Z = sy(z * 16 / sc), d = 16 / sc * state.z;
+        path.rect(X, Z, d, d); add(X + d / 2, Z + d / 2);
+      }
+    } else {
+      const v = frontierRing(f);
+      v.forEach(([x, z], k) => { const X = sx(x / sc + off), Z = sy(z / sc); if (k) path.lineTo(X, Z); else path.moveTo(X, Z); add(X, Z); });
+      if (f.shape !== 'path' && v.length > 2) path.closePath();
     }
-  } else {
-    const v = f.vertices || [];
-    v.forEach(([x, z], k) => { const X = sx(x / sc), Z = sy(z / sc); if (k) path.lineTo(X, Z); else path.moveTo(X, Z); cx += X; cz += Z; n++; });
-    if (f.shape !== 'path' && v.length > 2) path.closePath();
+    if (!n || x1 < -20 || x0 > W + 20 || y1 < -20 || y0 > H + 20) continue;
+    out.push({ path, x: cx / n, y: cz / n, w: x1 - x0, h: y1 - y0 });
   }
-  return n ? { path, x: cx / n, y: cz / n } : null;
+  return out;
 }
 /**
  * Frontiers like countries on a political wall map: the colour tints the land while the relief (or whatever base map
  * is on) shows through, and the sea stays sea. The fills are drawn into their own canvas, the sea and lakes are cut out
  * of it, and it is laid on the map twice: with the 'color' blend (hue and saturation from the frontier, light and shade
  * from the map) and a light 'multiply' so pale ground (desert, ice) still shows the colour. The layer's opacity sets
- * the strength of the tint.
+ * the strength of the tint. Borders are a darker shade of the colour over a thin light halo; names are in spaced
+ * capitals sized to the frontier, and a name that would run into another is left out.
  */
 function drawFrontiers(g) {
   const shapes = [];
   for (const f of state.frontiers) {
     if (!frontierVisible(f)) continue;
-    const p = frontierPath(f);
-    if (p) shapes.push([f, p]);
+    for (const p of frontierPaths(f)) shapes.push([f, p]);
   }
   if (!shapes.length) return;
   const op = g.globalAlpha;
@@ -1079,7 +1102,7 @@ function drawFrontiers(g) {
   fc.clearRect(0, 0, frCanvas.width, frCanvas.height);
   fc.setTransform(DPR, 0, 0, DPR, 0, 0);
   let fills = 0;
-  for (const [f, p] of shapes) if (f.shape !== 'path') { fc.fillStyle = f.color || '#ffffff'; fc.fill(p.path, 'evenodd'); fills++; }
+  for (const [f, p] of shapes) if (f.shape !== 'path') { fc.fillStyle = f.color || '#ffffff'; fc.fill(p.path, f.shape === 'chunk' ? 'nonzero' : 'evenodd'); fills++; }
   if (fills) {
     // cut out the sea and the lakes
     fc.globalCompositeOperation = 'destination-out';
@@ -1093,18 +1116,22 @@ function drawFrontiers(g) {
     g.globalCompositeOperation = 'multiply'; g.globalAlpha = op * 0.22; g.drawImage(frCanvas, 0, 0);
     g.restore();
   }
+  g.globalAlpha = Math.max(op, 0.85);
   g.lineJoin = 'round';
   for (const [f, p] of shapes) {
-    g.strokeStyle = 'rgba(0,0,0,0.55)'; g.lineWidth = 3; g.stroke(p.path);
-    g.strokeStyle = f.color || '#ffffff'; g.lineWidth = 1.6; g.stroke(p.path);
+    const line = f.shape === 'path';
+    g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = line ? 4.2 : 3.4; g.stroke(p.path);
+    g.strokeStyle = shadeHex(f.color, 0.62); g.lineWidth = line ? 2.4 : 1.6; g.stroke(p.path);
   }
-  g.globalAlpha = Math.max(op, 0.85);
+  const placed = [];
+  shapes.sort((a, b) => b[1].w * b[1].h - a[1].w * a[1].h);
   for (const [f, p] of shapes) {
-    const name = [f.name1, f.name2].filter(s => s && s !== 'null').join(' ');
-    if (name && (f.webmapName || state.frontierAll)) {
-      g.font = '600 13px system-ui'; g.textAlign = 'center'; g.lineWidth = 3; g.strokeStyle = '#000';
-      g.strokeText(name, p.x, p.y); g.fillStyle = '#fff'; g.fillText(name, p.x, p.y); g.textAlign = 'start';
-    }
+    const name = frontierName(f);
+    if (!name || !(f.webmapName || state.frontierAll || f.personal)) continue;
+    if (p.x < -40 || p.y < -20 || p.x > W + 40 || p.y > H + 20) continue;
+    const size = Math.min(f.shape === 'path' ? 11 : 30, Math.max(p.w, p.h * 0.6) / (name.length * 0.82));
+    if (size < 8.5) continue;   // too small to name at this zoom
+    capsLabel(g, name, p.x, p.y, Math.max(10, size), shadeHex(f.color, 0.38), placed);
   }
   g.globalAlpha = op;
 }
@@ -1112,8 +1139,8 @@ function drawFrontiers(g) {
 // ── Waypoints ──
 function drawWaypoints(g) {
   const sc = state.scale;
-  for (const w of state.waypoints) {
-    const X = sx(w.x / sc), Y = sy(w.z / sc);
+  for (const off of wrapOffsets()) for (const w of state.waypoints) {
+    const X = sx(w.x / sc + off), Y = sy(w.z / sc);
     if (X < -50 || Y < -50 || X > W + 50 || Y > H + 50) continue;
     g.beginPath();
     g.moveTo(X, Y); g.bezierCurveTo(X - 9, Y - 12, X - 7, Y - 22, X, Y - 22); g.bezierCurveTo(X + 7, Y - 22, X + 9, Y - 12, X, Y);
@@ -1127,9 +1154,9 @@ function drawWaypoints(g) {
 // ── Players ──
 function drawPlayers(g) {
   const sc = state.playerScale || state.scale;
-  for (const p of state.players) {
+  for (const off of wrapOffsets()) for (const p of state.players) {
     if (p.dimension !== 'minecraft:overworld') continue;
-    const X = sx(p.x / sc), Y = sy(p.z / sc);
+    const X = sx(p.x / sc + off), Y = sy(p.z / sc);
     if (X < -40 || Y < -40 || X > W + 40 || Y > H + 40) continue;
     g.save(); g.translate(X, Y); g.rotate((p.yaw + 180) * Math.PI / 180);
     g.beginPath(); g.moveTo(0, -10); g.lineTo(7, 9); g.lineTo(0, 4); g.lineTo(-7, 9); g.closePath();
@@ -1155,8 +1182,15 @@ function legendBar(title, stops, lo, hi, ticks, unit) {
   return `<div class="legend"><div class="lt">${title}</div><div class="bar" style="background:${gradientCss(stops, lo, hi)}"></div>` +
     `<div class="ticks">${ticks.map(t => `<span>${t}${unit}</span>`).join('')}</div></div>`;
 }
+function frontierLegendHtml() {
+  const shown = state.frontiers.filter(frontierVisible).length, mine = state.frontiers.filter(f => f.personal).length;
+  return `<div class="legend"><div class="lt">Frontiers (MapFrontiers)</div><div class="hint">${state.frontierStatus === 'ready'
+    ? `${shown} of ${state.frontiers.length} shown${mine ? ` (${mine} personal, yours)` : ''}` : 'waiting for a world'}</div>` +
+    `<label class="hint" style="display:flex;gap:5px;align-items:center;margin-top:3px;pointer-events:auto"><input type="checkbox" id="fr-all" ${state.frontierAll ? 'checked' : ''}> include those hidden from web maps</label></div>`;
+}
 function buildLegends() {
   let h = '';
+  if (state.view !== 'map') h = worldLegendHtml(); else {
   if (LAYER.physical.on) h += physLegendHtml();
   if (LAYER.elevation.on) h += legendBar('Elevation', [...SEA_STOPS, ...HYPSO_STOPS.slice(1)], -8000, 5500, [-8000, -4000, 0, 2000, 5500], ' m');
   if (LAYER.temperature.on) h += legendBar('Mean annual temperature', TEMP_STOPS, -40, 42, [-40, -20, 0, 20, 40], '°C');
@@ -1171,16 +1205,12 @@ function buildLegends() {
       `<div class="hint">Arrows point downwind; length ∝ speed, gold over 7 m/s. Turned along slopes, faster on heights and over the sea.</div></div>`;
   }
   if (LAYER.contours.on) h += `<div class="legend"><div class="lt">Contours</div><div class="hint">every ${contourInterval()} m, bold every ${contourInterval() * 5} m</div></div>`;
-  if (LAYER.frontiers.on && state.frontierStatus !== 'missing') {
-    const shown = state.frontiers.filter(frontierVisible).length;
-    h += `<div class="legend"><div class="lt">Frontiers (MapFrontiers)</div><div class="hint">${state.frontierStatus === 'ready'
-      ? `${shown} of ${state.frontiers.length} global frontiers shown` : 'waiting for a world'}</div>` +
-      `<label class="hint" style="display:flex;gap:5px;align-items:center;margin-top:3px;pointer-events:auto"><input type="checkbox" id="fr-all" ${state.frontierAll ? 'checked' : ''}> include those hidden from web maps</label></div>`;
-  }
+  if (LAYER.frontiers.on && state.frontierStatus !== 'missing') h += frontierLegendHtml();
   if (LAYER.biomes.on) h += biomeLegendHtml();
+  }
   $('legends').innerHTML = h;
   const fa = $('fr-all');
-  if (fa) fa.addEventListener('change', () => { state.frontierAll = fa.checked; legendDirty = true; draw(); });
+  if (fa) fa.addEventListener('change', () => { state.frontierAll = fa.checked; legendDirty = true; draw(); drawWorld(); });
 }
 const PHYS_KEY = [['Rainforest', [76, 134, 80]], ['Forest', [121, 160, 96]], ['Boreal / conifer', [106, 144, 98]], ['Wetland', [120, 151, 122]],
   ['Savanna, woodland', [189, 191, 120]], ['Grassland', [180, 196, 131]], ['Steppe, scrub', [206, 200, 152]], ['Desert', [232, 218, 187]],
@@ -1275,7 +1305,8 @@ function updateInfo() {
   }
   const me = myPlayer();
   if (me) rows.push(['From ' + escapeHtml(me.name), `${fmtKm(Math.hypot(bx - me.x, bz - me.z))} ${bearing(me.x, me.z, bx, bz)}`]);
-  el.innerHTML = `<div class="ih">x ${bx} · z ${bz}</div>` + rows.map(([a, b]) => `<div class="ir"><span>${a}</span><span>${b}</span></div>`).join('');
+  const geo = state.planet ? ' · ' + fmtLatLon(...blockToGeo(bx, bz)) : '';
+  el.innerHTML = `<div class="ih">x ${bx} · z ${bz}${geo}</div>` + rows.map(([a, b]) => `<div class="ir"><span>${a}</span><span>${b}</span></div>`).join('');
 }
 function bearing(x0, z0, x1, z1) {
   const names = ['E', 'SE', 'S', 'SW', 'W', 'NW', 'N', 'NE'];
@@ -1352,8 +1383,17 @@ canvas.addEventListener('pointerleave', () => { state.mouse = null; updateInfo()
 canvas.addEventListener('dblclick', e => { const r = canvas.getBoundingClientRect(); zoomTarget = clamp(state.z * 2, ZMIN, ZMAX); zoomAnchor = { x: e.clientX - r.left, y: e.clientY - r.top }; requestAnimationFrame(animateZoom); });
 window.addEventListener('keydown', e => {
   if (e.target.closest('input, textarea, select')) return;
-  const step = 120 / state.z;
   const k = e.key;
+  if (state.view !== 'map') {
+    if (k === 'ArrowLeft') worldPanKeys(-60, 0); else if (k === 'ArrowRight') worldPanKeys(60, 0);
+    else if (k === 'ArrowUp') worldPanKeys(0, -60); else if (k === 'ArrowDown') worldPanKeys(0, 60);
+    else if (k === '+' || k === '=') worldZoom(1.4, W / 2, H / 2); else if (k === '-' || k === '_') worldZoom(1 / 1.4, W / 2, H / 2);
+    else if (k === 'p' || k === 'P') togglePanel(); else if (k === 'm' || k === 'M' || k === 'Escape') setViewMode('map');
+    else return;
+    e.preventDefault(); return;
+  }
+  if ((k === 'g' || k === 'G') && state.planet) { setViewMode('globe'); e.preventDefault(); return; }
+  const step = 120 / state.z;
   if (k === 'ArrowLeft') setView(state.cx - step, state.cz, state.z);
   else if (k === 'ArrowRight') setView(state.cx + step, state.cz, state.z);
   else if (k === 'ArrowUp') setView(state.cx, state.cz - step, state.z);
@@ -1366,9 +1406,14 @@ window.addEventListener('keydown', e => {
   else return;
   e.preventDefault();
 });
-$('btn-zin').onclick = () => zoomAt(1.6, W / 2, H / 2);
-$('btn-zout').onclick = () => zoomAt(1 / 1.6, W / 2, H / 2);
-$('btn-find').onclick = () => findPlayer();
+$('btn-zin').onclick = () => state.view === 'map' ? zoomAt(1.6, W / 2, H / 2) : worldZoom(1.5, W / 2, H / 2);
+$('btn-zout').onclick = () => state.view === 'map' ? zoomAt(1 / 1.6, W / 2, H / 2) : worldZoom(1 / 1.5, W / 2, H / 2);
+$('btn-find').onclick = () => {
+  const p = myPlayer();
+  if (state.view === 'map' || !p) { findPlayer(); return; }
+  const sc = state.playerScale || state.scale, ge = blockToGeo(p.x * state.scale / sc, p.z * state.scale / sc);
+  world.lon0 = ge[0]; world.lat0 = clamp(ge[1], -80, 80); world.ox = 0; world.oy = 0; clampWorld(); worldTouched();
+};
 function togglePanel() { $('panel').classList.toggle('collapsed'); setTimeout(resize, 0); }
 $('btn-panel').onclick = togglePanel;
 $('btn-collapse').onclick = togglePanel;
@@ -1457,8 +1502,8 @@ function buildLayerPanel() {
     const cb = row.querySelector('input[type=checkbox]'), op = row.querySelector('input[type=range]');
     if (l.id === 'rivers' && !state.rivers) { cb.disabled = true; row.title = 'This world was made without rivers'; }
     if (l.id === 'frontiers' && state.frontierStatus === 'missing') { row.title = 'MapFrontiers is not installed'; row.style.opacity = 0.55; }
-    cb.onchange = () => { l.on = cb.checked; legendDirty = true; draw(); schedule(); saveLayers(); };
-    op.oninput = () => { l.op = op.value / 100; draw(); saveLayers(); };
+    cb.onchange = () => { l.on = cb.checked; legendDirty = true; draw(); schedule(); saveLayers(); if (l.id === 'frontiers' && $('world-fr')) $('world-fr').checked = l.on; };
+    op.oninput = () => { l.op = op.value / 100; draw(); saveLayers(); if (l.id === 'frontiers' && $('world-fr-op')) $('world-fr-op').value = op.value; };
     if (l.id === 'physical') {
       const sub = document.createElement('div');
       sub.className = 'layer-sub';
@@ -1489,7 +1534,7 @@ function buildLayerPanel() {
   }
   const hint = document.createElement('div');
   hint.className = 'hint';
-  hint.innerHTML = 'Drag to pan, wheel to zoom, right-click for waypoints and teleport. Keys: arrows, + −, F (find me), P (panel).';
+  hint.innerHTML = 'Drag to pan, wheel to zoom, right-click for waypoints and teleport. Keys: arrows, + −, F (find me), P (panel)' + (state.planet ? ', G (globe), M (map).' : '.');
   box.appendChild(hint);
 }
 function saveLayers() {
@@ -1918,12 +1963,17 @@ function findPlayer() {
   setView(p.x / sc, p.z / sc, Math.max(state.z, 1));
   status(`${p.name} at x=${Math.round(p.x)} y=${Math.round(p.y)} z=${Math.round(p.z)}`);
 }
+let frontierRaw = '';
 async function pollFrontiers() {
   if (state.frontierStatus === 'missing') return;
   try {
-    const d = await (await fetch('/api/frontiers')).json();
-    state.frontierStatus = d.status; state.frontiers = d.frontiers || [];
-    legendDirty = true; draw();
+    // the key of the /td-explore link says whose personal frontiers may be shown besides the global ones
+    const txt = await (await fetch('/api/frontiers', { headers: state.key ? { 'X-TD-Key': state.key } : {} })).text();
+    if (txt === frontierRaw) return;
+    frontierRaw = txt;
+    const d = JSON.parse(txt);
+    state.frontierStatus = d.status; state.frontiers = d.frontiers || []; state.frontierGen++;
+    legendDirty = true; draw(); drawWorld();
   } catch (_) {}
 }
 
@@ -1943,8 +1993,761 @@ async function afterSeed(seed) {
   const d = await (await fetch('/api/status')).json();
   applyStatus(d);
   tiles.clear(); mosaic = null; mosaicDirty = true; state.search = null; renderSearchResults();
+  world.grid = null; world.bases = {}; world.tex = null; world.texKey = ''; world.seaMask = null; world.rasterKey = ''; buildWorldPanel();
   draw(); schedule();
   status(`Seed set to ${seed}`);
+}
+
+// =====================================================================================================================
+// Globe and world maps (planet worlds only)
+// =====================================================================================================================
+// The whole planet from its own large-scale map (/api/planet_grid: land, elevation and climate on a longitude/latitude
+// grid), drawn as a globe or a flat world map. A texture in plate carree (the physical-map look, with the frontier
+// tint laid on it) is resampled per screen pixel through the inverse of the projection; lines, names and markers are
+// drawn on top through the forward projection. East-west the texture wraps; the poles are points again.
+const D2R = Math.PI / 180, R2D = 180 / Math.PI, TAU = 2 * Math.PI;
+const WORLD_VIEWS = [['map', 'Map'], ['globe', 'Globe'], ['equi', 'World map'], ['robin', 'Robinson'], ['north', 'North pole'], ['south', 'South pole']];
+const WORLD_SHORT = { map: 'Map', globe: 'Globe', equi: 'Flat', robin: 'Robinson', north: 'N pole', south: 'S pole' };
+const WORLD_BASES = [['physical', 'Physical map'], ['koppen', 'Climate zones'], ['temperature', 'Temperature (year)'], ['rainfall', 'Annual rainfall'], ['elevation', 'Elevation tint']];
+const world = {
+  lon0: 0, lat0: 15, k: 1, ox: 0, oy: 0, base: 'physical', grat: true, labels: true, markers: true,
+  grid: null, loading: false, error: null, bases: {}, building: null,
+  tex: null, tw: 0, th: 0, texKey: '', frGeo: null, frGen: 0,
+  raster: null, rasterKey: '', interactUntil: 0, mouse: null,
+};
+const wcanvas = $('world'), wctx = wcanvas.getContext('2d');
+const wraster = document.createElement('canvas'), wrctx = wraster.getContext('2d');
+const RHO_MAX = (90 + 12) * D2R;   // polar maps reach 12 degrees past the equator
+const ROB_X = [1, 0.9986, 0.9954, 0.99, 0.9822, 0.973, 0.96, 0.9427, 0.9216, 0.8962, 0.8679, 0.835, 0.7986, 0.7597, 0.7186, 0.6732, 0.6213, 0.5722, 0.5322];
+const ROB_Y = [0, 0.062, 0.124, 0.186, 0.248, 0.31, 0.372, 0.434, 0.4958, 0.5571, 0.6176, 0.6769, 0.7346, 0.7903, 0.8435, 0.8936, 0.9394, 0.9761, 1];
+const ROB_A = 0.8487, ROB_B = 1.3523;
+function robAt(latDeg) {   // -> [X, Y] of Robinson's table at |lat|
+  const a = Math.min(89.9999, Math.abs(latDeg)) / 5, i = Math.floor(a), f = a - i;
+  return [ROB_X[i] + (ROB_X[i + 1] - ROB_X[i]) * f, ROB_Y[i] + (ROB_Y[i + 1] - ROB_Y[i]) * f];
+}
+function robInv(yAbs) {   // |y| in table units (0..1) -> [|lat| deg, X]
+  let i = 0;
+  while (i < 17 && ROB_Y[i + 1] < yAbs) i++;
+  const f = clamp((yAbs - ROB_Y[i]) / (ROB_Y[i + 1] - ROB_Y[i]), 0, 1);
+  return [(i + f) * 5, ROB_X[i] + (ROB_X[i + 1] - ROB_X[i]) * f];
+}
+function wrapDeg(l) { return ((l + 180) % 360 + 360) % 360 - 180; }
+
+// ── Planet geometry: blocks <-> longitude/latitude (WorldPlanet: x is longitude, z is latitude at true distance) ──
+function blockToGeo(x, z) {
+  const P = state.planet, zp = P.pole, c = P.period;
+  let m = (z + zp) % (4 * zp); if (m < 0) m += 4 * zp;
+  const mir = m > 2 * zp, zc = mir ? 3 * zp - m : m - zp;   // past a pole: the far side of it
+  return [wrapDeg(360 * (mir ? x + c / 2 : x) / c), clamp(-90 * zc / zp, -90, 90)];
+}
+function geoToBlock(lon, lat) { const P = state.planet; return [Math.round(wrapDeg(lon) / 360 * P.period), Math.round(-lat / 90 * P.pole)]; }
+function fmtLatLon(lon, lat) {
+  return `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? 'E' : 'W'}`;
+}
+
+// ── Projection of the current view ──
+function worldR() {   // screen px per projection unit
+  const m = 0.94;
+  switch (state.view) {
+    case 'globe': return Math.min(W, H) * 0.5 * m * world.k;
+    case 'equi': return Math.min(W / TAU, H / Math.PI) * m * world.k;
+    case 'robin': return Math.min(W / (TAU * ROB_A), H / (2 * ROB_B)) * m * world.k;
+    default: return Math.min(W, H) * 0.5 / RHO_MAX * m * world.k;
+  }
+}
+/** lon, lat (degrees) -> [screen x, y] or null where the view does not show it. */
+function wproj(lon, lat) {
+  const R = worldR(), v = state.view;
+  const dl = wrapDeg(lon - world.lon0) * D2R, la = lat * D2R;
+  let u, w;
+  if (v === 'globe') {
+    const s0 = Math.sin(world.lat0 * D2R), c0 = Math.cos(world.lat0 * D2R), cl = Math.cos(la), sl = Math.sin(la), cd = Math.cos(dl);
+    if (s0 * sl + c0 * cl * cd < 0) return null;
+    u = cl * Math.sin(dl); w = -(c0 * sl - s0 * cl * cd);
+  } else if (v === 'equi') { u = dl; w = -la; }
+  else if (v === 'robin') { const [X, Y] = robAt(lat); u = ROB_A * X * dl; w = -ROB_B * Y * Math.sign(lat); }
+  else {
+    const sg = v === 'north' ? 1 : -1, rho = Math.PI / 2 - sg * la;
+    if (rho > RHO_MAX) return null;
+    u = rho * Math.sin(dl); w = sg * rho * Math.cos(dl);
+  }
+  return [W / 2 + (u - world.ox) * R, H / 2 + (w - world.oy) * R];
+}
+/** screen x, y -> [lon, lat] (degrees) or null off the map. */
+function winv(X, Y) {
+  const R = worldR(), v = state.view;
+  const u = (X - W / 2) / R + world.ox, w = (Y - H / 2) / R + world.oy;
+  if (v === 'globe') {
+    const r2 = u * u + w * w;
+    if (r2 > 1) return null;
+    const z = Math.sqrt(1 - r2), s0 = Math.sin(world.lat0 * D2R), c0 = Math.cos(world.lat0 * D2R), y = -w;
+    return [wrapDeg(world.lon0 + Math.atan2(u, z * c0 - y * s0) * R2D), Math.asin(clamp(z * s0 + y * c0, -1, 1)) * R2D];
+  }
+  if (v === 'equi') {
+    if (Math.abs(w) > Math.PI / 2 || Math.abs(u) > Math.PI) return null;
+    return [wrapDeg(world.lon0 + u * R2D), -w * R2D];
+  }
+  if (v === 'robin') {
+    const ya = Math.abs(w) / ROB_B;
+    if (ya > 1) return null;
+    const [la, X] = robInv(ya), dl = u / (ROB_A * X);
+    if (Math.abs(dl) > Math.PI) return null;
+    return [wrapDeg(world.lon0 + dl * R2D), -Math.sign(w) * la];
+  }
+  const sg = v === 'north' ? 1 : -1, rho = Math.hypot(u, w);
+  if (rho > RHO_MAX) return null;
+  return [wrapDeg(world.lon0 + Math.atan2(u, sg * w) * R2D), sg * (90 - rho * R2D)];
+}
+
+// ── Data ──
+async function loadPlanetGrid() {
+  if (world.grid || world.loading || !state.planet) return;
+  world.loading = true; world.error = null;
+  status('Reading the planet…');
+  try {
+    const r = await fetch('/api/planet_grid?w=' + encodeURIComponent(state.worldKey));
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const a = new Int16Array(await r.arrayBuffer()), P = state.planet, n = P.gw * P.gh;
+    if (a.length < 5 * n) throw new Error('incomplete planet grid');
+    world.grid = { elev: a.subarray(0, n), temp: a.subarray(n, 2 * n), sd: a.subarray(2 * n, 3 * n), precip: a.subarray(3 * n, 4 * n), cv: a.subarray(4 * n, 5 * n) };
+    status('Planet loaded');
+  } catch (e) { world.error = String(e.message || e); status('Could not read the planet: ' + world.error); }
+  world.loading = false;
+  drawWorld();
+}
+
+// Koeppen-like zones from what the planet map holds: yearly mean temperature, its spread over the year (warmest and
+// coldest month from a sine of that spread), yearly rainfall and how seasonal it is.
+const KOPPEN = [['Af', 'Tropical rainforest', '#0a3cdc'], ['Am', 'Tropical monsoon', '#2f7df0'], ['Aw', 'Tropical savanna', '#6fb6f5'],
+  ['BWh', 'Hot desert', '#e8463c'], ['BWk', 'Cold desert', '#f0a09a'], ['BSh', 'Hot steppe', '#eea02c'], ['BSk', 'Cold steppe', '#f5d878'],
+  ['Cs', 'Mediterranean', '#e6e03c'], ['Cw', 'Subtropical, dry winter', '#9fe39a'], ['Cfa', 'Humid subtropical', '#c2ee5a'], ['Cfb', 'Oceanic', '#63d04a'],
+  ['Df', 'Humid continental', '#58c8ee'], ['Dc', 'Subarctic', '#1f8a8a'], ['ET', 'Tundra', '#b4b4b4'], ['EF', 'Ice cap', '#eef2f5']];
+KOPPEN.forEach(k => k.rgb = hexRgb(k[2]));
+function koppen(t, sd, p, cv, lat) {
+  const amp = 1.414 * sd, tw = t + amp, tc = t - amp;
+  if (tw < 10) return tw < 0 ? 14 : 13;
+  const thr = 20 * t + 140;
+  if (p < thr) return p < thr / 2 ? (t >= 18 ? 3 : 4) : (t >= 18 ? 5 : 6);
+  const pdry = p / 12 * Math.max(0, 1 - 1.3 * cv / 100);   // driest month, roughly
+  if (tc >= 18) return pdry >= 60 ? 0 : pdry >= 100 - p / 25 ? 1 : 2;
+  if (tc > 0) {
+    if (pdry < 30 && cv >= 55) return Math.abs(lat) > 27 && Math.abs(lat) < 47 ? 7 : 8;
+    return tw >= 22 ? 9 : 10;
+  }
+  const warmMonths = amp > 0.01 ? 12 / Math.PI * Math.acos(clamp((10 - t) / amp, -1, 1)) : (t >= 10 ? 12 : 0);
+  return warmMonths < 4 ? 12 : 11;
+}
+
+/** The base picture of a look, GW x GH in plate carree, built in slices so the page keeps answering. */
+async function buildWorldBase(kind) {
+  if (world.bases[kind] || world.building === kind || !world.grid) return;
+  world.building = kind;
+  const P = state.planet, w = P.gw, h = P.gh, G = world.grid, E = G.elev;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'), img = g.createImageData(w, h), px = img.data;
+  const cellM = P.metres / w;
+  const pale = [214, 228, 238];
+  for (let r = 0; r < h; r++) {
+    const lat = 90 - (r + 0.5) * 180 / h, cl = Math.max(0.06, Math.cos(lat * D2R));
+    const ru = Math.max(0, r - 1) * w, rd = Math.min(h - 1, r + 1) * w, ro = r * w;
+    for (let c = 0; c < w; c++) {
+      const o = ro + c, cL = ro + (c + w - 1) % w, cR = ro + (c + 1) % w;
+      const el = E[o], t = G.temp[o] / 100, p = G.precip[o];
+      const dx = (E[cR] - E[cL]) / (2 * cellM * cl), dz = (E[rd + c] - E[ru + c]) / (2 * cellM);
+      const ex = el < 0 ? 70 : 55, n = Math.sqrt(1 + (dx * ex) ** 2 + (dz * ex) ** 2);
+      const s = clamp(0.35 + 0.65 * Math.max(0, ((0.5 * dx * ex + 0.5 * dz * ex + 0.7071) / n) / 0.7071) ** 0.85, 0.2, 1.25);
+      let col;
+      if (el < 0) {
+        const f = clamp(1 + 0.3 * (s - 1), 0.8, 1.1);
+        col = bathy(el); col = [col[0] * f, col[1] * f, col[2] * f];
+        if (kind === 'physical' || kind === 'elevation') col = mix3(col, ICE_RGB, 0.92 * clamp((-9.5 - t) / 3, 0, 1));   // sea ice
+        else if (kind === 'temperature') col = mix3(tempCol(t), pale, 0.45);
+        else col = mix3(col, pale, 0.55);
+        if (E[cL] >= 0 || E[cR] >= 0 || E[ru + c] >= 0 || E[rd + c] >= 0) col = mix3(col, COAST_RGB, 0.6);   // coastline
+      } else {
+        let gc, k = 0.72;
+        switch (kind) {
+          case 'koppen': gc = KOPPEN[koppen(t, G.sd[o] / 100, p, G.cv[o] / 100, lat)].rgb; k = 0.4; break;
+          case 'temperature': gc = tempCol(t); k = 0.4; break;
+          case 'rainfall': gc = rainCol(p); k = 0.4; break;
+          case 'elevation': gc = physHypso(el); break;
+          default: gc = climateGround(t, p, el);
+        }
+        const f = clamp(1 + k * (s - 1), 0.55, 1.18);
+        col = [gc[0] * f, gc[1] * f, gc[2] * f];
+      }
+      const q = o * 4;
+      px[q] = col[0]; px[q + 1] = col[1]; px[q + 2] = col[2]; px[q + 3] = 255;
+    }
+    if (r % 72 === 71) await new Promise(res => setTimeout(res, 0));
+  }
+  g.putImageData(img, 0, 0);
+  world.bases[kind] = cv;
+  if (!world.seaMask) {
+    const mc = document.createElement('canvas'); mc.width = w; mc.height = h;
+    const mg = mc.getContext('2d'), mi = mg.createImageData(w, h);
+    for (let o = 0; o < w * h; o++) if (E[o] < 0) mi.data[o * 4 + 3] = 255;
+    mg.putImageData(mi, 0, 0);
+    world.seaMask = mc;
+  }
+  world.building = null;
+  drawWorld();
+}
+
+// ── Frontiers on the planet ──
+/** A frontier's outline in block coordinates, taken the short way round the planet between its corners (the seam). */
+function frontierRing(f) {
+  const v = f.vertices || [];
+  if (!state.planet || v.length < 2) return v;
+  const C = state.planet.period, out = [[v[0][0], v[0][1]]];
+  for (let k = 1; k < v.length; k++) {
+    let x = v[k][0];
+    const prev = out[k - 1][0];
+    x += Math.round((prev - x) / C) * C;
+    out.push([x, v[k][1]]);
+  }
+  return out;
+}
+function frontierName(f) { return [f.name1, f.name2].filter(s => s && s !== 'null').join(' '); }
+function shadeHex(hex, f) { const c = hexRgb(/^#[0-9a-f]{6}$/i.test(hex || '') ? hex : '#ffffff'); return `rgb(${c.map(v => Math.round(v * f))})`; }
+function worldFrontiers() {
+  const key = state.frontierGen + ':' + state.frontierAll;
+  if (world.frGeo && world.frKey === key) return world.frGeo;
+  const P = state.planet, out = [];
+  for (const f of state.frontiers) {
+    if (!frontierVisible(f)) continue;
+    const rings = [];
+    let line = false;
+    if (f.shape === 'chunk') {
+      for (const [cx, cz] of (f.chunks || []).slice(0, 6000)) {
+        const a = cx * 16, b = cz * 16;
+        rings.push([[a, b], [a + 16, b], [a + 16, b + 16], [a, b + 16]]);
+      }
+    } else { const r = frontierRing(f); if (r.length >= 2) { rings.push(r); line = f.shape === 'path' || r.length < 3; } }
+    if (!rings.length) continue;
+    const geo = [];
+    let sx = 0, sy = 0, n = 0, lo0 = Infinity, lo1 = -Infinity, la0 = Infinity, la1 = -Infinity;
+    for (const ring of rings) {
+      const pts = [], m = ring.length, last = line ? m - 1 : m;
+      for (let k = 0; k < last; k++) {
+        const a = ring[k], b = ring[(k + 1) % m];
+        const A = [360 * a[0] / P.period, clamp(-90 * a[1] / P.pole, -90, 90)], B = [360 * b[0] / P.period, clamp(-90 * b[1] / P.pole, -90, 90)];
+        const steps = Math.max(1, Math.ceil(Math.max(Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])) / 1.5));
+        for (let s = 0; s < steps; s++) pts.push([A[0] + (B[0] - A[0]) * s / steps, A[1] + (B[1] - A[1]) * s / steps]);
+        if (line && k === last - 1) pts.push(B);
+        sx += A[0]; sy += A[1]; n++;
+        lo0 = Math.min(lo0, A[0]); lo1 = Math.max(lo1, A[0]); la0 = Math.min(la0, A[1]); la1 = Math.max(la1, A[1]);
+      }
+      geo.push(pts);
+    }
+    // area centroid of the (first) ring for the name; the mean of the corners when it is degenerate
+    let cen = line ? geo[0][geo[0].length >> 1] : [sx / n, sy / n];
+    if (!line && f.shape !== 'chunk') {
+      const p = geo[0]; let A2 = 0, cx = 0, cy = 0;
+      for (let k = 0; k < p.length; k++) { const a = p[k], b = p[(k + 1) % p.length], cr = a[0] * b[1] - b[0] * a[1]; A2 += cr; cx += (a[0] + b[0]) * cr; cy += (a[1] + b[1]) * cr; }
+      if (Math.abs(A2) > 1e-6) cen = [cx / (3 * A2), cy / (3 * A2)];
+    }
+    out.push({ f, geo, line, chunk: f.shape === 'chunk', cen, span: [lo1 - lo0, la1 - la0], name: frontierName(f) });
+  }
+  out.sort((a, b) => b.span[0] * b.span[1] - a.span[0] * a.span[1]);
+  world.frGeo = out; world.frKey = key;
+  return out;
+}
+
+/** The texture the globe and maps sample: the base look with the frontier tint (land only) laid on it. */
+function worldTexture() {
+  const base = world.bases[world.base];
+  if (!base) { buildWorldBase(world.base); return world.tex; }
+  // the tint belongs to the physical looks; over a climate map it would read as another climate colour
+  const frOn = LAYER.frontiers.on && LAYER.frontiers.op > 0 && state.frontierStatus !== 'missing' && (world.base === 'physical' || world.base === 'elevation');
+  const key = world.base + ':' + (frOn ? state.frontierGen + ':' + state.frontierAll + ':' + LAYER.frontiers.op : '-');
+  if (world.tex && world.texKey === key) return world.tex;
+  const UP = 2, w = base.width * UP, h = base.height * UP;
+  if (!world.texCanvas) { world.texCanvas = document.createElement('canvas'); world.frCanvas = document.createElement('canvas'); }
+  const tc = world.texCanvas, g = tc.getContext('2d', { willReadFrequently: true });
+  tc.width = w; tc.height = h;
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.drawImage(base, 0, 0, w, h);
+  const frs = frOn ? worldFrontiers().filter(q => !q.line) : [];
+  if (frs.length) {
+    const fcv = world.frCanvas, fg = fcv.getContext('2d');
+    fcv.width = w; fcv.height = h;
+    for (const q of frs) {
+      fg.fillStyle = /^#[0-9a-f]{6}$/i.test(q.f.color || '') ? q.f.color : '#ffffff';
+      for (const off of [-360, 0, 360]) {   // the seam: the same shape one turn east and west
+        fg.beginPath();
+        for (const ring of q.geo) {
+          ring.forEach((p, k) => { const X = (p[0] + off + 180) / 360 * w, Y = (90 - p[1]) / 180 * h; if (k) fg.lineTo(X, Y); else fg.moveTo(X, Y); });
+          fg.closePath();
+        }
+        fg.fill(q.chunk ? 'nonzero' : 'evenodd');
+      }
+    }
+    fg.globalCompositeOperation = 'destination-out';   // water stays water
+    fg.imageSmoothingEnabled = true;
+    fg.drawImage(world.seaMask, 0, 0, w, h);
+    fg.globalCompositeOperation = 'source-over';
+    const op = LAYER.frontiers.op;
+    g.globalCompositeOperation = 'color'; g.globalAlpha = op * 0.9; g.drawImage(fcv, 0, 0);
+    g.globalCompositeOperation = 'multiply'; g.globalAlpha = op * 0.22; g.drawImage(fcv, 0, 0);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  }
+  world.tex = new Uint32Array(g.getImageData(0, 0, w, h).data.buffer);
+  world.tw = w; world.th = h; world.texKey = key;
+  return world.tex;
+}
+
+// ── Raster: every pixel of the view looked up in the texture ──
+function renderWorldRaster(maxPixels) {
+  const tex = worldTexture();
+  if (!tex) return false;
+  const full = W * H * DPR * DPR, q = Math.min(1, Math.sqrt(maxPixels / full));
+  const rw = Math.max(2, Math.round(W * DPR * q)), rh = Math.max(2, Math.round(H * DPR * q));
+  const v = state.view;
+  const key = [v, world.lon0.toFixed(4), world.lat0.toFixed(4), world.k.toFixed(5), world.ox.toFixed(5), world.oy.toFixed(5), rw, rh, world.texKey].join('|');
+  if (key === world.rasterKey) return true;
+  if (wraster.width !== rw || wraster.height !== rh) { wraster.width = rw; wraster.height = rh; }
+  const img = wrctx.createImageData(rw, rh), out = new Uint32Array(img.data.buffer);
+  const TW = world.tw, TH = world.th, BG = 0xff120c0a;
+  const Rp = worldR() * rw / W, inv = 1 / Rp, hx = rw / 2, hy = rh / 2, ox = world.ox, oy = world.oy;
+  const lon0 = world.lon0 * D2R, PI = Math.PI;
+  const txOf = lon => { let f = (lon / TAU + 0.5) % 1; if (f < 0) f += 1; return Math.min(TW - 1, (f * TW) | 0); };
+  const tyOf = lat => clamp(((0.5 - lat / PI) * TH) | 0, 0, TH - 1);
+  if (v === 'globe') {
+    const s0 = Math.sin(world.lat0 * D2R), c0 = Math.cos(world.lat0 * D2R);
+    for (let y = 0; y < rh; y++) {
+      const Y = -((y + 0.5 - hy) * inv), ro = y * rw;
+      for (let x = 0; x < rw; x++) {
+        const X = (x + 0.5 - hx) * inv, r2 = X * X + Y * Y;
+        if (r2 > 1) {
+          if (r2 < 1.1) {   // a thin blue haze round the limb
+            const a = Math.max(0, 1 - (Math.sqrt(r2) - 1) / 0.045) ** 2 * 0.55;
+            out[ro + x] = 0xff000000 | (Math.round(18 + 237 * a * 0.85) << 16) | (Math.round(12 + 150 * a) << 8) | Math.round(10 + 80 * a);
+          } else out[ro + x] = BG;
+          continue;
+        }
+        const z = Math.sqrt(1 - r2);
+        const lat = Math.asin(clamp(z * s0 + Y * c0, -1, 1)), lon = lon0 + Math.atan2(X, z * c0 - Y * s0);
+        const c = tex[tyOf(lat) * TW + txOf(lon)];
+        const sh = 0.72 + 0.28 * Math.sqrt(z);   // darker towards the limb
+        out[ro + x] = 0xff000000 | ((((c >> 16) & 255) * sh) << 16) | ((((c >> 8) & 255) * sh) << 8) | ((c & 255) * sh);
+      }
+    }
+  } else if (v === 'equi' || v === 'robin') {
+    const cols = new Int32Array(rw);
+    for (let y = 0; y < rh; y++) {
+      const w = (y + 0.5 - hy) * inv + oy, ro = y * rw;
+      let lat, xs = 1, lim = PI;
+      if (v === 'equi') { if (Math.abs(w) > PI / 2) { out.fill(BG, ro, ro + rw); continue; } lat = -w; }
+      else {
+        const ya = Math.abs(w) / ROB_B;
+        if (ya > 1) { out.fill(BG, ro, ro + rw); continue; }
+        const [la, Xr] = robInv(ya); lat = -Math.sign(w) * la * D2R; xs = 1 / (ROB_A * Xr);
+      }
+      const to = tyOf(lat) * TW;
+      for (let x = 0; x < rw; x++) {
+        const dl = ((x + 0.5 - hx) * inv + ox) * xs;
+        out[ro + x] = Math.abs(dl) > lim ? BG : tex[to + txOf(lon0 + dl)];
+      }
+    }
+  } else {
+    const sg = v === 'north' ? 1 : -1;
+    for (let y = 0; y < rh; y++) {
+      const w = (y + 0.5 - hy) * inv + oy, ro = y * rw;
+      for (let x = 0; x < rw; x++) {
+        const u = (x + 0.5 - hx) * inv + ox, rho = Math.sqrt(u * u + w * w);
+        if (rho > RHO_MAX) { out[ro + x] = BG; continue; }
+        out[ro + x] = tex[tyOf(sg * (PI / 2 - rho)) * TW + txOf(lon0 + Math.atan2(u, sg * w))];
+      }
+    }
+  }
+  wrctx.putImageData(img, 0, 0);
+  world.rasterKey = key;
+  return true;
+}
+
+// ── Lines, names and markers through the forward projection ──
+function geoLine(g, pts, close) {
+  const jump = Math.max(W, H) * 0.25 + worldR() * 0.6;
+  let pen = false, px = 0, py = 0;
+  const n = pts.length + (close ? 1 : 0);
+  for (let k = 0; k < n; k++) {
+    const p = pts[k % pts.length], q = wproj(p[0], p[1]);
+    if (!q) { pen = false; continue; }
+    if (pen && (Math.abs(q[0] - px) > jump || Math.abs(q[1] - py) > jump)) pen = false;   // the seam of a flat map
+    if (pen) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]);
+    pen = true; px = q[0]; py = q[1];
+  }
+}
+function parallel(lat) { const p = []; for (let l = -180; l <= 180; l += 2) p.push([world.lon0 + l * 0.99999, lat]); return p; }
+function meridian(lon) { const p = []; for (let l = -90; l <= 90; l += 2) p.push([lon, l]); return p; }
+const PARALLELS = [[0, 'Equator', 'eq'], [23.44, 'Tropic of Cancer', 'tr'], [-23.44, 'Tropic of Capricorn', 'tr'], [66.56, 'Arctic Circle', 'pc'], [-66.56, 'Antarctic Circle', 'pc']];
+function haloText(g, text, x, y, fill, size, align) {
+  g.font = `600 ${size}px system-ui, sans-serif`; g.textAlign = align || 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = 3; g.strokeStyle = 'rgba(255,255,255,0.8)'; g.strokeText(text, x, y);
+  g.fillStyle = fill; g.fillText(text, x, y);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+}
+/** A name in capitals with letter spacing and a light halo, centred at x, y; returns its box, or null if it was not drawn. */
+function capsLabel(g, text, x, y, size, fill, placed) {
+  const chars = [...text.toUpperCase()], sp = size * 0.2;
+  g.font = `700 ${size}px system-ui, sans-serif`;
+  const ws = chars.map(ch => g.measureText(ch).width), total = ws.reduce((a, b) => a + b, 0) + sp * (chars.length - 1);
+  const box = [x - total / 2 - 3, y - size * 0.7, x + total / 2 + 3, y + size * 0.7];
+  if (placed) {
+    for (const b of placed) if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return null;
+    placed.push(box);
+  }
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = Math.max(2.5, size * 0.24); g.strokeStyle = 'rgba(255,255,255,0.78)'; g.fillStyle = fill;
+  for (const pass of [0, 1]) {
+    let cx = x - total / 2;
+    chars.forEach((ch, k) => { if (pass) g.fillText(ch, cx, y); else g.strokeText(ch, cx, y); cx += ws[k] + sp; });
+  }
+  g.textBaseline = 'alphabetic';
+  return box;
+}
+function drawWorldOverlay(g) {
+  const v = state.view, R = worldR();
+  // the edge of the map
+  g.lineWidth = 1; g.strokeStyle = 'rgba(20,30,50,0.65)';
+  g.beginPath();
+  if (v === 'globe') g.arc(W / 2, H / 2, R, 0, TAU);
+  else if (v === 'north' || v === 'south') g.arc(W / 2 - world.ox * R, H / 2 - world.oy * R, RHO_MAX * R, 0, TAU);
+  else if (v === 'equi') g.rect(W / 2 - Math.PI * R, H / 2 - (Math.PI / 2 + world.oy) * R, TAU * R, Math.PI * R);
+  else {
+    const e = [];
+    for (let la = -90; la <= 90; la += 5) { const [X, Y] = robAt(la); e.push([ROB_A * X * Math.PI, -ROB_B * Y * Math.sign(la)]); }
+    e.forEach(([a, b], k) => { const X = W / 2 + a * R, Y = H / 2 + (b - world.oy) * R; if (k) g.lineTo(X, Y); else g.moveTo(X, Y); });
+    for (let k = e.length - 1; k >= 0; k--) g.lineTo(W / 2 - e[k][0] * R, H / 2 + (e[k][1] - world.oy) * R);
+    g.closePath();
+  }
+  g.stroke();
+  if (world.grat) {
+    g.lineWidth = 0.7; g.strokeStyle = 'rgba(30,50,85,0.26)';
+    g.beginPath();
+    for (let lon = -180; lon < 180; lon += 30) geoLine(g, meridian(lon));
+    for (const lat of [-60, -30, 30, 60]) geoLine(g, parallel(lat));
+    g.stroke();
+    for (const [lat, , kind] of PARALLELS) {
+      g.beginPath(); geoLine(g, parallel(lat));
+      g.lineWidth = kind === 'eq' ? 1.3 : 1.1;
+      g.strokeStyle = kind === 'eq' ? 'rgba(25,35,55,0.75)' : kind === 'tr' ? 'rgba(175,80,25,0.8)' : 'rgba(35,85,165,0.8)';
+      g.setLineDash(kind === 'eq' ? [] : [7, 4]); g.stroke(); g.setLineDash([]);
+    }
+    if (world.labels) {
+      const at = v === 'globe' ? world.lon0 - 48 : v === 'north' || v === 'south' ? world.lon0 + 150 : world.lon0 - 176;
+      for (const [lat, name, kind] of PARALLELS) {
+        const q = wproj(at, lat);
+        if (q && q[0] > 4 && q[0] < W - 60 && q[1] > 10 && q[1] < H - 30) haloText(g, name, q[0] + 4, q[1] - 7, kind === 'eq' ? '#1b2436' : kind === 'tr' ? '#8a3f12' : '#1d4c8f', 10.5);
+      }
+      const at2 = v === 'globe' ? world.lon0 + 48 : v === 'north' || v === 'south' ? world.lon0 - 150 : world.lon0 + 176;   // the plain degrees on the other side
+      for (const lat of [-60, -30, 30, 60]) {
+        const q = wproj(at2, lat);
+        if (q && q[0] > 40 && q[0] < W - 4 && q[1] > 10 && q[1] < H - 30) haloText(g, `${Math.abs(lat)}°${lat > 0 ? 'N' : 'S'}`, q[0] - 4, q[1] - 7, '#3a4a66', 10, 'right');
+      }
+    }
+  }
+  // frontiers: borders, then names
+  if (LAYER.frontiers.on && state.frontierStatus !== 'missing') {
+    const frs = worldFrontiers();
+    g.lineJoin = 'round'; g.lineCap = 'round';
+    for (const q of frs) {
+      if (q.chunk && q.geo.length > 300) continue;
+      g.beginPath();
+      for (const ring of q.geo) geoLine(g, ring, !q.line);
+      g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = q.line ? 3.6 : 3; g.stroke();
+      g.strokeStyle = shadeHex(q.f.color, 0.62); g.lineWidth = q.line ? 2 : 1.3; g.stroke();
+    }
+    if (world.labels) {
+      const placed = [], pxDeg = (v === 'globe' ? R : v === 'robin' ? R * ROB_A : R) * D2R;
+      for (const q of frs) {
+        if (!q.name || !(q.f.webmapName || state.frontierAll || q.f.personal)) continue;
+        const c = wproj(q.cen[0], q.cen[1]);
+        if (!c || c[0] < 0 || c[1] < 0 || c[0] > W || c[1] > H) continue;
+        const spanPx = Math.max(q.span[0] * Math.cos(q.cen[1] * D2R), q.span[1] * 0.6) * pxDeg;
+        const size = Math.min(q.line ? 11 : 24, spanPx / (q.name.length * 0.82));
+        if (size < 8.5) continue;   // too small to name at this zoom
+        capsLabel(g, q.name, c[0], c[1], Math.max(9.5, size), shadeHex(q.f.color, 0.38), placed);
+      }
+    }
+  }
+  if (world.markers) {
+    // where the main map is looking
+    const mc = blockToGeo(state.cx * state.scale, state.cz * state.scale), mq = wproj(mc[0], mc[1]);
+    if (mq) { g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(mq[0] - 6, mq[1] - 6, 12, 12); g.strokeStyle = '#d1262d'; g.lineWidth = 1.5; g.strokeRect(mq[0] - 6, mq[1] - 6, 12, 12); }
+    if (LAYER.waypoints.on) for (const wpt of state.waypoints) {
+      const p = blockToGeo(wpt.x, wpt.z), q = wproj(p[0], p[1]);
+      if (!q) continue;
+      g.beginPath(); g.moveTo(q[0], q[1]); g.bezierCurveTo(q[0] - 7, q[1] - 10, q[0] - 6, q[1] - 18, q[0], q[1] - 18); g.bezierCurveTo(q[0] + 6, q[1] - 18, q[0] + 7, q[1] - 10, q[0], q[1]);
+      g.fillStyle = wpt.color; g.fill(); g.lineWidth = 1.3; g.strokeStyle = '#000'; g.stroke();
+      if (world.labels) haloText(g, wpt.name, q[0] + 8, q[1] - 11, '#1b2436', 11.5);
+    }
+    const sc = state.playerScale || state.scale;
+    for (const p of state.players) {
+      if (p.dimension !== 'minecraft:overworld') continue;
+      const ge = blockToGeo(p.x * state.scale / sc, p.z * state.scale / sc), q = wproj(ge[0], ge[1]);
+      if (!q) continue;
+      g.beginPath(); g.arc(q[0], q[1], 5.5, 0, TAU); g.fillStyle = '#facc15'; g.fill(); g.lineWidth = 1.6; g.strokeStyle = '#000'; g.stroke();
+      haloText(g, p.name, q[0] + 9, q[1], '#1b2436', 12);
+    }
+  }
+}
+
+let worldQueued = false, worldRefine = null;
+function drawWorld() {
+  if (state.view === 'map' || worldQueued) return;
+  worldQueued = true;
+  requestAnimationFrame(() => { worldQueued = false; renderWorld(); });
+}
+function renderWorld() {
+  if (state.view === 'map') return;
+  const g = wctx;
+  g.setTransform(DPR, 0, 0, DPR, 0, 0);
+  g.fillStyle = '#0a0c12'; g.fillRect(0, 0, W, H);
+  if (!world.grid) {
+    g.fillStyle = '#8391b0'; g.font = '14px system-ui'; g.textAlign = 'center';
+    g.fillText(world.error ? 'Could not read the planet: ' + world.error : 'Reading the planet…', W / 2, H / 2); g.textAlign = 'left';
+    $('spin').classList.toggle('on', !world.error);
+    loadPlanetGrid();
+    return;
+  }
+  const moving = performance.now() < world.interactUntil;
+  const ok = renderWorldRaster(moving ? 260000 : 1700000);
+  $('spin').classList.toggle('on', !ok || !!world.building);
+  if (ok) { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(wraster, 0, 0, W, H); drawWorldOverlay(g); }
+  else { g.fillStyle = '#8391b0'; g.font = '14px system-ui'; g.textAlign = 'center'; g.fillText('Drawing the planet…', W / 2, H / 2); g.textAlign = 'left'; }
+  if (moving) { clearTimeout(worldRefine); worldRefine = setTimeout(drawWorld, 170); }
+  if (legendDirty) { legendDirty = false; buildLegends(); }
+  $('zoom-info').textContent = `${WORLD_VIEWS.find(x => x[0] === state.view)[1]} · ${world.k.toFixed(1)}×`;
+  updateWorldInfo();
+}
+function worldTouched() { world.interactUntil = performance.now() + 150; drawWorld(); }
+function clampWorld() {
+  const v = state.view;
+  world.k = clamp(world.k, v === 'globe' ? 0.6 : 0.8, 14);
+  world.lon0 = wrapDeg(world.lon0); world.lat0 = clamp(world.lat0, -90, 90);
+  if (v === 'globe') { world.ox = 0; world.oy = 0; }
+  else if (v === 'equi') { world.ox = 0; world.oy = clamp(world.oy, -Math.PI / 2, Math.PI / 2); }
+  else if (v === 'robin') { world.ox = clamp(world.ox, -ROB_A * Math.PI, ROB_A * Math.PI); world.oy = clamp(world.oy, -ROB_B, ROB_B); }
+  else { world.ox = clamp(world.ox, -RHO_MAX, RHO_MAX); world.oy = clamp(world.oy, -RHO_MAX, RHO_MAX); }
+  if (world.k <= 1 && v !== 'globe') { world.ox = 0; world.oy = 0; }
+}
+function worldZoom(f, X, Y) {
+  const v = state.view, R0 = worldR();
+  const u = (X - W / 2) / R0 + world.ox, w = (Y - H / 2) / R0 + world.oy;
+  world.k = clamp(world.k * f, v === 'globe' ? 0.6 : 0.8, 14);
+  const R1 = worldR();
+  if (v !== 'globe') {   // keep the place under the pointer
+    const nox = u - (X - W / 2) / R1;
+    if (v === 'equi') world.lon0 += nox * R2D; else world.ox = nox;
+    world.oy = w - (Y - H / 2) / R1;
+  }
+  clampWorld(); worldTouched();
+}
+function worldPanKeys(dx, dy) {
+  const R = worldR(), v = state.view;
+  if (v === 'globe') { world.lon0 += dx / R * R2D; world.lat0 -= dy / R * R2D; }
+  else if (v === 'equi' || v === 'robin') { world.lon0 += dx / (R * (v === 'robin' ? ROB_A : 1)) * R2D; world.oy += dy / R; }
+  else if (world.k > 1.02) { world.ox += dx / R; world.oy += dy / R; }
+  else world.lon0 += dx / 4;
+  clampWorld(); worldTouched();
+}
+let wdrag = null;
+wcanvas.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return;
+  hideCtx();
+  wcanvas.setPointerCapture(e.pointerId);
+  const r = wcanvas.getBoundingClientRect();
+  wdrag = { x: e.clientX, y: e.clientY, lon0: world.lon0, lat0: world.lat0, ox: world.ox, oy: world.oy, moved: false,
+    ang: Math.atan2(e.clientX - r.left - W / 2, e.clientY - r.top - H / 2) };
+});
+wcanvas.addEventListener('pointermove', e => {
+  const r = wcanvas.getBoundingClientRect();
+  world.mouse = { sx: e.clientX - r.left, sy: e.clientY - r.top };
+  if (wdrag) {
+    const dx = e.clientX - wdrag.x, dy = e.clientY - wdrag.y, R = worldR(), v = state.view;
+    if (Math.abs(dx) + Math.abs(dy) > 3) { wdrag.moved = true; wcanvas.classList.add('dragging'); }
+    if (wdrag.moved) {
+      if (v === 'globe') { world.lon0 = wdrag.lon0 - dx / R * R2D / Math.max(0.35, Math.cos(wdrag.lat0 * D2R)); world.lat0 = wdrag.lat0 + dy / R * R2D; }
+      else if (v === 'equi' || v === 'robin') { world.lon0 = wdrag.lon0 - dx / (R * (v === 'robin' ? ROB_A : 1)) * R2D; world.oy = wdrag.oy - dy / R; }
+      else if (world.k > 1.02) { world.ox = wdrag.ox - dx / R; world.oy = wdrag.oy - dy / R; }
+      else {   // a polar map turns about the pole
+        const a = Math.atan2(world.mouse.sx - W / 2, world.mouse.sy - H / 2);
+        world.lon0 = wdrag.lon0 - (v === 'north' ? 1 : -1) * (a - wdrag.ang) * R2D;
+      }
+      clampWorld(); worldTouched();
+      return;
+    }
+  }
+  updateWorldInfo();
+});
+wcanvas.addEventListener('pointerup', e => {
+  if (!wdrag) return;
+  wcanvas.classList.remove('dragging');
+  const moved = wdrag.moved;
+  wdrag = null;
+  if (!moved) { const r = wcanvas.getBoundingClientRect(); worldClick(e.clientX - r.left, e.clientY - r.top); }
+});
+wcanvas.addEventListener('pointerleave', () => { world.mouse = null; updateWorldInfo(); });
+wcanvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  const r = wcanvas.getBoundingClientRect();
+  worldZoom(Math.exp(-clamp(e.deltaY, -300, 300) * (e.deltaMode === 1 ? 0.05 : 0.0022)), e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+wcanvas.addEventListener('contextmenu', e => e.preventDefault());
+
+/** A click on the globe or a world map opens that place in the main map. */
+function worldClick(X, Y) {
+  const ge = winv(X, Y);
+  if (!ge) return;
+  const [bx, bz] = geoToBlock(ge[0], ge[1]);
+  setViewMode('map');
+  setView(bx / state.scale, bz / state.scale, 1 / 40);
+  state.lastClick = { x: bx, z: bz };
+  showCoords(bx, bz);
+  toast(`Opened ${fmtLatLon(ge[0], ge[1])} (x ${bx}, z ${bz}) in the map`);
+}
+function updateWorldInfo() {
+  if (state.view === 'map') return;
+  const el = $('info');
+  if (!world.mouse || !world.grid) { el.innerHTML = '<div class="ih">Drag to turn, wheel to zoom, click to open a place in the map</div>'; return; }
+  const ge = winv(world.mouse.sx, world.mouse.sy);
+  if (!ge) { el.innerHTML = '<div class="ih">Drag to turn, wheel to zoom, click to open a place in the map</div>'; return; }
+  const P = state.planet, G = world.grid;
+  const c = clamp(Math.floor((ge[0] + 180) / 360 * P.gw), 0, P.gw - 1), r = clamp(Math.floor((90 - ge[1]) / 180 * P.gh), 0, P.gh - 1), o = r * P.gw + c;
+  const [bx, bz] = geoToBlock(ge[0], ge[1]);
+  const el0 = G.elev[o], t = G.temp[o] / 100, sd = G.sd[o] / 100;
+  const rows = [['Block', `x ${bx} · z ${bz}`], [el0 < 0 ? 'Depth' : 'Height', `${Math.abs(el0)} m`], ['Mean temp.', `${t.toFixed(1)} °C`]];
+  if (el0 >= 0) {
+    rows.push(['Warmest / coldest', `${(t + 1.414 * sd).toFixed(0)} / ${(t - 1.414 * sd).toFixed(0)} °C`]);
+    rows.push(['Rainfall', `${G.precip[o]} mm/yr`]);
+    const kz = KOPPEN[koppen(t, sd, G.precip[o], G.cv[o] / 100, ge[1])];
+    rows.push(['Climate zone', `${kz[1]} (${kz[0]})`]);
+  }
+  if (LAYER.frontiers.on) for (const q of worldFrontiers()) {
+    if (q.line || !q.name) continue;
+    if (q.geo.some(ring => [-360, 0, 360].some(off => pointInRing(ge[0] - off, ge[1], ring)))) { rows.push(['Frontier', escapeHtml(q.name)]); break; }
+  }
+  el.innerHTML = `<div class="ih">${fmtLatLon(ge[0], ge[1])}</div>` + rows.map(([a, b]) => `<div class="ir"><span>${a}</span><span>${b}</span></div>`).join('');
+}
+function pointInRing(x, y, ring) {
+  let ins = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i], b = ring[j];
+    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) ins = !ins;
+  }
+  return ins;
+}
+
+function setViewMode(mode) {
+  if (mode !== 'map' && !state.planet) mode = 'map';
+  const from = state.view;
+  state.view = mode;
+  const isWorld = mode !== 'map';
+  wcanvas.style.display = isWorld ? 'block' : 'none';
+  canvas.style.visibility = isWorld ? 'hidden' : 'visible';
+  $('scalebar').style.display = isWorld ? 'none' : '';
+  document.querySelectorAll('#viewbar button').forEach(b => b.classList.toggle('active', b.dataset.v === mode));
+  if (isWorld && from === 'map') {   // start where the main map is looking
+    const ge = blockToGeo(state.cx * state.scale, state.cz * state.scale);
+    world.lon0 = ge[0]; world.lat0 = clamp(ge[1], -75, 75);
+  }
+  if (isWorld) { if (from !== mode) { world.ox = 0; world.oy = 0; world.k = 1; $('sec-world').open = true; } clampWorld(); world.rasterKey = ''; }
+  legendDirty = true;
+  try { localStorage.setItem('tdx-world', JSON.stringify({ b: world.base, g: world.grat, l: world.labels, m: world.markers })); } catch (_) {}
+  if (isWorld) { loadPlanetGrid(); drawWorld(); } else { status(''); draw(); schedule(); }
+}
+function worldLegendHtml() {
+  let h = '';
+  switch (world.base) {
+    case 'koppen':
+      h += `<div class="legend"><div class="lt">Climate zones (Köppen-like)</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">` +
+        KOPPEN.map(k => `<div class="bl-row"><span class="bl-sw" style="background:${k[2]}"></span><span>${k[0]} ${k[1]}</span></div>`).join('') +
+        `</div><div class="hint">Estimated from the yearly temperature, its range, the rainfall and how seasonal it is.</div></div>`;
+      break;
+    case 'temperature': h += legendBar('Mean annual temperature', TEMP_STOPS, -40, 42, [-40, -20, 0, 20, 40], '°C'); break;
+    case 'rainfall': h += legendBar('Annual rainfall', RAIN_STOPS, 0, 6000, [0, 1500, 3000, 4500, 6000], ' mm'); break;
+    case 'elevation': h += legendBar('Sea depth', BATHY_STOPS, -8000, 0, [-8, -4, 0], ' km') + legendBar('Land height', PHYS_HYPSO_STOPS, 0, 6000, [0, 2, 4, 6], ' km'); break;
+    default:
+      h += legendBar('Sea depth', BATHY_STOPS, -8000, 0, [-8, -4, 0], ' km') +
+        `<div class="legend"><div class="lt">Ground cover (from the climate)</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">` +
+        PHYS_KEY.filter(k => !/Wetland|Bare/.test(k[0])).map(([n, c]) => `<div class="bl-row"><span class="bl-sw" style="background:rgb(${c.map(Math.round)})"></span><span>${n}</span></div>`).join('') + '</div></div>';
+  }
+  if (world.grat) h += `<div class="legend"><div class="lt">Latitude lines</div><div class="hint"><span style="color:#cbd5e1">━</span> Equator · <span style="color:#e08a4a">╍</span> Tropics (23.4°) · <span style="color:#6aa3ee">╍</span> Polar circles (66.6°)</div></div>`;
+  if (LAYER.frontiers.on && state.frontierStatus !== 'missing') h += frontierLegendHtml();
+  return h;
+}
+function buildWorldPanel() {
+  const P = state.planet;
+  $('viewbar').style.display = P ? 'flex' : 'none';
+  $('sec-world').style.display = P ? '' : 'none';
+  if (!P) { if (state.view !== 'map') setViewMode('map'); return; }
+  $('viewbar').innerHTML = WORLD_VIEWS.map(([v, n]) => `<button data-v="${v}" title="${n}" class="${state.view === v ? 'active' : ''}">${WORLD_SHORT[v]}</button>`).join('');
+  $('viewbar').querySelectorAll('button').forEach(b => b.onclick = () => setViewMode(b.dataset.v));
+  try { const s = JSON.parse(localStorage.getItem('tdx-world') || 'null'); if (s) { if (WORLD_BASES.some(b => b[0] === s.b)) world.base = s.b; world.grat = s.g !== false; world.labels = s.l !== false; world.markers = s.m !== false; } } catch (_) {}
+  const km = Math.round(P.metres / 1000).toLocaleString('en-US');
+  $('world-body').innerHTML =
+    `<div class="hint">This world is a planet: ${km} km round (${P.period.toLocaleString('en-US')} blocks), poles at z = ∓${P.pole.toLocaleString('en-US')}. The globe and world maps show its large-scale map; click a place to open it in the main map.</div>` +
+    `<div class="row" style="flex-wrap:wrap">${WORLD_VIEWS.slice(1).map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('')}</div>` +
+    `<div class="row hint"><span>Look</span><select id="world-base" style="flex:1">${WORLD_BASES.map(([v, n]) => `<option value="${v}" ${world.base === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>` +
+    `<label class="row hint"><input type="checkbox" id="world-grat" ${world.grat ? 'checked' : ''}> Latitude lines, equator, tropics, polar circles</label>` +
+    `<label class="row hint"><input type="checkbox" id="world-labels" ${world.labels ? 'checked' : ''}> Names</label>` +
+    `<label class="row hint"><input type="checkbox" id="world-markers" ${world.markers ? 'checked' : ''}> Players, waypoints and the map view</label>` +
+    `<label class="row hint"><input type="checkbox" id="world-fr" ${LAYER.frontiers.on ? 'checked' : ''}> Frontiers <span style="margin-left:auto">tint</span><input type="range" min="0" max="100" value="${Math.round(LAYER.frontiers.op * 100)}" id="world-fr-op" style="width:80px"></label>`;
+  $('world-body').querySelectorAll('button[data-v]').forEach(b => b.onclick = () => setViewMode(b.dataset.v));
+  const changed = () => { legendDirty = true; setViewMode(state.view); };
+  $('world-base').onchange = () => { world.base = $('world-base').value; changed(); };
+  $('world-grat').onchange = () => { world.grat = $('world-grat').checked; changed(); };
+  $('world-labels').onchange = () => { world.labels = $('world-labels').checked; changed(); };
+  $('world-markers').onchange = () => { world.markers = $('world-markers').checked; changed(); };
+  const sync = () => {
+    const cb = $('ly-frontiers'), op = $('lo-frontiers');
+    if (cb) cb.checked = LAYER.frontiers.on;
+    if (op) op.value = Math.round(LAYER.frontiers.op * 100);
+    legendDirty = true; saveLayers(); draw(); drawWorld();
+  };
+  $('world-fr').onchange = () => { LAYER.frontiers.on = $('world-fr').checked; sync(); };
+  $('world-fr-op').oninput = () => { LAYER.frontiers.op = $('world-fr-op').value / 100; world.interactUntil = performance.now() + 150; sync(); };
+  const fr = state.frontierStatus === 'missing';
+  $('world-fr').disabled = fr; $('world-fr-op').disabled = fr;
+  if (fr) $('world-fr').parentElement.title = 'MapFrontiers is not installed';
+}
+
+/** Native-x offsets at which a planet's content repeats inside the main map's view (0 alone on an endless world). */
+function wrapOffsets() {
+  if (!state.planet) return [0];
+  const per = state.planet.period / state.scale, out = [];
+  const a = Math.floor((nj(0) + per / 2) / per) - 1, b = Math.floor((nj(W) + per / 2) / per) + 1;
+  for (let n = a; n <= b && out.length < 7; n++) out.push(n * per);
+  return out;
+}
+/** The edges of a planet on the main map: the poles and the seam where east meets west. */
+function drawPlanetEdges(g) {
+  const P = state.planet;
+  if (!P) return;
+  const per = P.period / state.scale, pole = P.pole / state.scale;
+  g.save();
+  g.lineWidth = 1.4; g.setLineDash([8, 5]);
+  for (const [z, name] of [[-pole, 'North pole'], [pole, 'South pole'], [0, 'Equator']]) {
+    const Y = sy(z);
+    if (Y < -2 || Y > H + 2) continue;
+    g.strokeStyle = name === 'Equator' ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.8)';
+    g.beginPath(); g.moveTo(0, Y); g.lineTo(W, Y); g.stroke();
+    g.font = '600 11px system-ui'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 3; g.setLineDash([]);
+    g.strokeText(name, 48, Y - 5); g.fillText(name, 48, Y - 5);
+    g.lineWidth = 1.4; g.setLineDash([8, 5]);
+  }
+  for (const off of wrapOffsets()) for (const e of [-per / 2, per / 2]) {
+    const X = sx(off + e);
+    if (X < -2 || X > W + 2) continue;
+    g.strokeStyle = 'rgba(255,255,255,0.6)';
+    g.beginPath(); g.moveTo(X, 0); g.lineTo(X, H); g.stroke();
+    g.font = '600 11px system-ui'; g.fillStyle = 'rgba(255,255,255,0.85)'; g.strokeStyle = 'rgba(0,0,0,0.7)'; g.lineWidth = 3; g.setLineDash([]);
+    g.strokeText('180° — east meets west', X + 5, 96); g.fillText('180° — east meets west', X + 5, 96);
+    g.lineWidth = 1.4; g.setLineDash([8, 5]);
+  }
+  g.restore();
 }
 
 // =====================================================================================================================
@@ -1954,6 +2757,9 @@ function applyStatus(d) {
   state.seed = d.seed; state.worldKey = d.world_key || ''; state.scale = d.scale || 1;
   state.res = d.native_resolution || 30; state.seaLevel = d.sea_level ?? 63; state.worldOpen = !!d.world_open;
   state.rivers = d.rivers !== false; state.frontierStatus = d.frontiers || 'missing';
+  const wasPlanet = !!state.planet;
+  state.planet = d.planet ? { period: d.period_blocks, pole: d.pole_blocks, gw: d.grid_w, gh: d.grid_h, metres: d.metres_round, preset: d.preset } : null;
+  if (wasPlanet !== !!state.planet || !state.planet) { world.grid = null; world.bases = {}; world.tex = null; world.texKey = ''; world.seaMask = null; world.rasterKey = ''; }
   if (d.tile_pad != null) { PAD = d.tile_pad; S = T + 2 * PAD; }
   if (d.max_level != null) MAX_LEVEL = d.max_level;
   if (d.climate_tile) C = d.climate_tile;
@@ -1984,6 +2790,7 @@ async function init() {
     if (state.phys.items.length) { const on = LAYER.physical.on; physChanged(); LAYER.physical.on = on; }
   } catch (_) {}
   buildLayerPanel();
+  buildWorldPanel();
   buildFilters();
   if (window.innerWidth < 760) $('panel').classList.add('collapsed');
   try {
@@ -1995,7 +2802,7 @@ async function init() {
   if (!localStorage.getItem('tdx-view-' + state.worldKey) && myPlayer()) findPlayer();
   whoami(); loadWaypoints(); pollFrontiers();
   setInterval(pollPlayers, 2000);
-  setInterval(pollFrontiers, 10000);
+  setInterval(pollFrontiers, 4000);
   setInterval(whoami, 15000);
   setInterval(loadWaypoints, 20000);
 }

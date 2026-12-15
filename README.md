@@ -485,6 +485,12 @@ also works in small windows. In the panel:
 - **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
   centre, edit, delete, teleport and export to JourneyMap or Xaero's Minimap;
 - the **climate filter**, the coordinate helper, live player markers and **Find me**.
+- on **planet worlds** (Supercontinent and Earth presets): a **globe** you can turn and zoom, and flat **world maps**
+  (plate carrée, Robinson, north and south polar), in the physical-map look or as climate zones, temperature, rainfall
+  or elevation, with latitude lines, the equator, tropics and polar circles, players and waypoints; click a place to
+  open it in the main map. Hidden on endless worlds;
+- **MapFrontiers** frontiers on all of these like countries: tinted land with the relief showing through, a border,
+  and the name in capitals (global frontiers, plus your own personal ones).
 
 Teleporting works like `/tp`: only for operators (or with cheats on in single player), only for the player who opened
 the link, and run on the server thread. The explorer only listens on localhost and only reads the world. Details on

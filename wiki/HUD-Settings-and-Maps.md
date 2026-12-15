@@ -321,7 +321,32 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 
 **Teleport.** The right-click menu, the search results and the waypoint list can teleport you. It works like `/tp`: you need operator rights (permission level 2), or cheats enabled in single player. The explorer only teleports the player whose `/td-explore` link is open, on the server thread, to the ground (or water surface) at the chosen x/z. Without the right, the buttons are greyed out and the right-click menu still offers **Copy /tp command**.
 
-**Frontiers (MapFrontiers).** With MapFrontiers installed, the global overworld frontiers appear as a layer. Frontiers hidden from web maps in MapFrontiers (the *Webmap* visibility flag) stay hidden unless you tick *include those hidden from web maps* in the layer's legend. Personal frontiers are not shown. The list refreshes every 10 seconds.
+**Frontiers (MapFrontiers).** With [MapFrontiers](https://modrinth.com/mod/mapfrontiers) installed, the overworld's frontiers are drawn like countries on a political wall map, on the main map, the world maps and the globe alike:
+
+- **Tint, not paint.** A frontier's colour tints the land while the relief keeps its light and shade, so mountains, valleys and rivers stay visible through it. The sea is left sea-coloured. The layer's opacity slider (also *Frontiers tint* in the *Globe & world maps* section) sets how strong the tint is.
+- **Border** in a darker shade of the frontier's colour over a thin light halo. Frontiers drawn as a path show as a line.
+- **Name** in spaced capitals with a light halo, at the middle of the frontier, sized to it. A name that would not fit at the current zoom, or would run into another name, is left out until you zoom in.
+- **Which frontiers.** All global frontiers, plus **your own personal frontiers** when the page was opened from your `/td-explore` link (the link's key says who you are; other players' personal frontiers are never sent). Frontiers hidden from web maps in MapFrontiers (the *Webmap* visibility flag) stay hidden unless you tick *include those hidden from web maps* in the legend; names follow the *WebmapName* flag.
+- On a planet world a frontier that crosses the line where east meets west is drawn across it in one piece.
+- The list is read again every 4 seconds, so new and changed frontiers appear on their own. Without MapFrontiers the layer is greyed out and nothing else changes. The explorer only reads frontiers; it never edits them.
+
+**Globe and world maps (planet worlds).** In a planet world (the *Supercontinent* and *Earth* presets) a row of buttons appears at the top of the map, and a *Globe & world maps* section in the panel:
+
+| View | What it is |
+|---|---|
+| **Map** | The main map described above. On a planet it also marks the poles, the equator and the line where east meets west, shows the latitude and longitude under the mouse, and repeats frontiers, waypoints and players across that line |
+| **Globe** | The planet as a sphere. Drag to turn it, wheel to zoom |
+| **Flat** | The whole world as one flat map (plate carrée). Drag left or right and it runs round through the east-west line |
+| **Robinson** | The classic rounded world map, with less stretching near the poles |
+| **N pole / S pole** | The world seen from above a pole, out to a little past the equator. Drag to turn it; drag to move it once zoomed in |
+
+- **Look** (the *Look* list): **Physical map** (default: depth-blue sea, sea ice, a thin coastline, land in the ground colour its climate gives, over a soft relief), **Climate zones** (15 Köppen-like zones, from tropical rainforest to ice cap), **Temperature (year)**, **Annual rainfall** or **Elevation tint**, each with its legend.
+- **Latitude lines**: a grid every 30°, the **equator**, the **tropics** (23.4°, dashed orange) and the **polar circles** (66.6°, dashed blue), named on the map.
+- **Markers**: players, your waypoints, and a small red square where the main map is looking. **◎** turns the globe to you.
+- **Under the mouse**: latitude and longitude, block x/z, height or depth, temperature, rainfall, the climate zone and the frontier there.
+- **Click a place** to open it in the main map (**M** or the *Map* button goes back without moving; **G** opens the globe).
+
+These views are drawn from the planet's own large-scale map: the layout of land and sea, the broad heights and the climate that the terrain is generated to follow. Mountain ranges and the exact coast only exist once the terrain there is generated, so they show on the main map, not here; heights on the globe are the broad ones. The first time a world's globe is opened the planet is read once (some seconds). Endless worlds (all other presets, and worlds made before planets) have no globe: the buttons and the section are hidden.
 
 **Climate filter, coordinates, seed.** The climate filter dims places outside the chosen elevation, temperature, seasonality and rainfall ranges; **Fit sliders to the view** sets the ranges to what the view shows. The *Coordinates* section shows metres per block and the block coordinates of the last click (with a `/tp` command to copy), and **Go** jumps to typed coordinates. The seed is shown and cannot be changed while a world is open. Live players are drawn with heading arrows and refreshed every 2 seconds.
 
