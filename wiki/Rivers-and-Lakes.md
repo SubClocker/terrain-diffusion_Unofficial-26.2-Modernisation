@@ -101,12 +101,45 @@ grid (one sample every 240 m), then laid onto the finished 30 m terrain.
 - **On the finished ground.** Each course is then moved sideways onto the lowest ground of the 30 m terrain within
   reach (moving costs 1.5 m of height per 100 m, so it keeps its line unless the floor is clearly lower), smoothed so
   it swings rather than steps, and cut a little into the valley floor (1.5 to 6 m, more for bigger rivers).
-- **Meanders.** Where the valley floor is flat, the river meanders across it: about one channel width each way
-  (80 to 350 m), at a wavelength of about fourteen channel widths (600 m to 4 km). Steeper ground straightens it.
+- **Meanders.** Where the valley floor is flat, the river meanders across it. With `worldgen.river_meanders` on (the
+  default) see [Meander belts and oxbow lakes](#meander-belts-and-oxbow-lakes); with it off, the river swings about one
+  channel width each way (80 to 350 m), at a wavelength of about fourteen channel widths (600 m to 4 km). Steeper
+  ground straightens it.
 - **Cell crossings.** Where a river passes from one drainage cell into the next, it crosses the shared edge at the
   lowest stretch of that edge and runs straight across it for a short way, so both cells carve it the same. Within
-  about 300 m of such a crossing the bed has less detail. You may notice these short straight stretches every 7.68 km
-  along big rivers.
+  about 300 m of such a crossing the bed has less detail. The river keeps its full width through the crossing (both
+  cells size it the same way), and the bends either side open out into it rather than turning on the edge.
+
+## Meander belts and oxbow lakes
+
+Alluvial rivers (wide enough, gentle enough to keep a single channel, on a valley floor, above the sea) get their
+course from a **meander-migration model**, a Java implementation of the method of
+[meanderpy](https://github.com/zsylvester/meanderpy) (Z. Sylvester; Howard and Knutson 1984; Sylvester et al. 2019):
+
+- The river's planned course is the starting centre line, nudged slightly sideways. At each step every point of the
+  centre line moves sideways at a rate set by the curvature there and, more strongly, by the curvature upstream (an
+  exponentially weighted average over a friction length of a few channel widths). Bends grow, skew downstream and
+  migrate down the valley; the line is resampled to an even spacing after each step.
+- Where a loop's neck closes (two stretches come within about 1.25 channel widths), the loop is **cut off** and left
+  as an **oxbow lake** of still water at the river's level. Older oxbows are narrower and shallower, filling in towards
+  a marsh.
+- The run stops once most of the reach has matured to a sinuosity between about 1.35 and 1.75, then runs on a while,
+  so the belt holds bends of all ages.
+- **Size:** the model works in channel widths, so the meander wavelength stays near 10 to 14 widths and bends have a
+  radius of about 2 to 3 widths: bigger rivers swing in wider, longer bends. The channel's width follows its discharge
+  only, so it stays steady along the reach (no widening and narrowing from bend to bend).
+- **Kept to the valley floor:** no point of the centre line may leave the band of low ground the river was planned on
+  or move more than five channel widths from the planned course, so meanders never climb valley walls. The water level
+  follows each point's place along the planned course, so it only falls downstream. Bedrock canyons, mountain torrents,
+  braided reaches and deltas keep their own forms.
+- **Fixed ends:** a reach's ends stay where the drainage network put them, so it joins the next cell and its
+  tributaries exactly, and the result is the same whichever chunks are generated first. Every reach is simulated from
+  the world seed and its own ends.
+- **On the ground:** the inner banks of bends carry point bars (shoals of sand and gravel), and on gentle rivers the
+  floodplain inside a bend shows **scroll bars**, low ridges and swales parallel to the bank left as the river migrated.
+
+`worldgen.river_meanders=false` in `config/terrain-diffusion-mc.properties` keeps the earlier, simpler planform for
+chunks generated from then on (changing it in an existing world leaves seams along rivers).
 
 ## How big rivers get
 
@@ -297,3 +330,10 @@ Each world keeps the river generation of the terrain version it was created with
 - The current is only applied where the terrain tile is already loaded, and only by a server running the mod.
 - The bed dressing, rocks, driftwood and plants are not versioned like the river courses: an update that changes them
   applies to new chunks of every terrain version 4 world.
+
+## Credits
+
+The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
+2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:
+a simulation approach*, Water Resources Research 20(11), 1659-1667; Sylvester, Z., Durkin, P. and Covault, J.A.
+(2019), *High curvatures drive river meandering*, Geology 47(3), 263-266.

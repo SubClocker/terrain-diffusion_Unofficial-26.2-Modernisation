@@ -258,7 +258,11 @@ Rivers follow a drainage network worked out from the terrain and the climate: sp
 valleys into tributaries, which feed main rivers that widen at every confluence (the largest are hundreds of metres
 across) and reach the sea in a delta or an estuary. Rivers gather water from up to 4000 km upstream. Closed hollows fill
 to their rim as lakes; dry closed basins end in salt pans. Where a ridge bars a river's way it cuts a gorge through it.
-Rivers meander, braid, form pools, riffles and gravel bars. Beds are dressed by current and depth (cobbles in fast
+Rivers meander, braid, form pools, riffles and gravel bars. On flat valley floors, wide gentle rivers get a **meander
+belt grown by a meander-migration model** (after [meanderpy](https://github.com/zsylvester/meanderpy): bends grow,
+skew downstream and are cut off at their necks), so bends widen with the river, and **oxbow lakes** (filling in with
+age), point bars and scroll-bar ridges inside the bends are left on the floodplain (`worldgen.river_meanders`, on by
+default). Beds are dressed by current and depth (cobbles in fast
 water, gravel, then sand, mud and clay in the slow shallows), with damp banks, boulders, driftwood and water plants that
 follow the climate.
 
@@ -838,6 +842,12 @@ plausible; please report anything odd.
 - **Modernisation features**: written by Claude Code (Anthropic), directed and play-tested by this fork's maintainer.
 - **Inspiration**: this fork's realism features were inspired by the **Still Life** mod and, to some extent, by
   **FT's Geology** mod. No code or assets were taken from either.
+- **Meander model**: the river meander-migration model (`hydro/MeanderModel.java`) is a Java implementation of the
+  method of [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License 2.0), after
+  Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering: a simulation approach*, Water
+  Resources Research 20(11), and Sylvester, Z., Durkin, P. and Covault, J.A. (2019), *High curvatures drive river
+  meandering*, Geology 47(3). It is adapted (fixed reach ends, a valley-floor belt, a recursive upstream convolution)
+  and carries meanderpy's notice in its header.
 - **Photon** is by Benjamin Stott ([sixthsurge](https://github.com/sixthsurge/photon)) and is under
   [its own licence](https://github.com/sixthsurge/photon/blob/main/LICENSE); this fork ships none of its code and only
   patches a copy on your computer.
@@ -848,6 +858,8 @@ headers:
 - `pipeline/EDMScheduler.java`: Apache License 2.0, from the TSAIL Team and the Hugging Face Team;
 - `pipeline/FastNoiseLite.java`: MIT License, Jordan Peck and contributors;
 - `explorer/Colormaps.java`: colour tables from matplotlib, under the matplotlib licence.
+- `hydro/MeanderModel.java`: after meanderpy, Copyright (c) Zoltán Sylvester, Apache License 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0); changes from meanderpy are described in the file.
 
 The Terrain Diffusion models are downloaded from their original source at first launch and are not part of this
 repository.
