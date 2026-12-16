@@ -681,6 +681,19 @@ final class PlanetOrogeny {
         return new double[]{open * a, open * (plat + b - 0.8 * Math.min(plat, b)), cliff};
     }
 
+    /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
+    double latWeight(double row) {
+        double gy = (Math.max(-PlanetMap.ZP, Math.min(PlanetMap.ZP, row)) - GR0) / G;
+        int y0 = Math.max(0, Math.min(GH - 2, (int) Math.floor(gy)));
+        double fy = Math.max(0, Math.min(1, gy - y0));
+        return wLat[y0] * (1 - fy) + wLat[y0 + 1] * fy;
+    }
+
+    /** Cliffed coast, 0-1, at canonical (col, row): smooth, periodic in col; none in the polar regions. */
+    double cliff(double col, double row) {
+        return PlanetMap.bilinear(gCliff, col, row) * latWeight(row);
+    }
+
     private static double lift(double e0, double[] ab, double ga, double gb) {
         // (lowlands a fifth lower: the model lifts them; the relief comes in over the first metres above the sea on
         // a cliffed coast, over the first 100 m on a low one)

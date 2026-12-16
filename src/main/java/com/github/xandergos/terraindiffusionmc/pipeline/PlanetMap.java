@@ -1298,6 +1298,24 @@ public final class PlanetMap implements HintMap {
         return o.rugged(cr[0], cr[1], unit(cr[0] + shift, cr[1]));
     }
 
+    /**
+     * How cliffed the coast is meant to be at any (col, row), 0-1 ({@link PlanetOrogeny}: active, collision,
+     * escarpment, fjord and rocky coasts): a smooth field that repeats exactly round the planet and folds over the
+     * poles as the ground does. 0 without the planet's relief.
+     */
+    public float cliffedCoast(double col, double row) {
+        PlanetOrogeny o = orogeny;
+        if (o == null) return 0f;
+        double[] cr = canon(col, row);
+        return (float) o.cliff(cr[0], cr[1]);
+    }
+
+    /** How much of the planet's relief any (col, row) keeps, 0-1 (none in the polar regions, none when switched off). */
+    public float reliefWeight(double col, double row) {
+        PlanetOrogeny o = orogeny;
+        return o == null ? 0f : (float) o.latWeight(canon(col, row)[1]);
+    }
+
     /** The temperature hint (before the lapse) for a true sea-level temperature. */
     static float compressT(float t) {
         return t >= 20f ? t : 20f + K_T * (t - 20f);

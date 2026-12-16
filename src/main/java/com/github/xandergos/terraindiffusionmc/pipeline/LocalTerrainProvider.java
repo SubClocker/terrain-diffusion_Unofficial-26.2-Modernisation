@@ -1016,6 +1016,16 @@ public final class LocalTerrainProvider {
             smoothCoastline(elevUp, elevNative2D, nH, nW, scale);
         }
 
+        // planet worlds: cliffed coasts, scarps and rolling uplands, raised on the smooth ground before anything
+        // reads it (the wider native window is the one the landform metrics fetch below)
+        int P = LandformMetrics.PAD;
+        float[] elevBigEarly = null;
+        if (PlanetCliffs.ON && scale >= 2 && pipeline.planet() != null) {
+            elevBigEarly = pipeline.get(i1n - P, j1n - P, i2n + P, j2n + P, false)[0];
+            PlanetCliffs.apply(elevUp, scale, i1p, j1p, elevBigEarly, (i2n - i1n) + 2 * P, (j2n - j1n) + 2 * P, i1n - P, j1n - P,
+                    i1n, j1n, i2n, j2n, (13 + scale) / scale + 2, pipeline.planet(), rivers());
+        }
+
         // Crop offsets in the upsampled array
         int padUp   = pad * scale;
         int offsetI = i1 - i1n * scale;
@@ -1030,9 +1040,8 @@ public final class LocalTerrainProvider {
         float[] climate = upsampleClimate(climateNativeFlat, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
 
         // Landform metrics on a wider native window, cropped to the 2-pixel window above and upsampled alike.
-        int P = LandformMetrics.PAD;
         int bH = (i2n - i1n) + 2 * P, bW = (j2n - j1n) + 2 * P;
-        float[] elevBig = pipeline.get(i1n - P, j1n - P, i2n + P, j2n + P, false)[0];
+        float[] elevBig = elevBigEarly != null ? elevBigEarly : pipeline.get(i1n - P, j1n - P, i2n + P, j2n + P, false)[0];
         float[] landBig = LandformMetrics.compute(elevBig, bH, bW);
         float[] landNative = cropChannels(landBig, LandformMetrics.CHANNELS, bH, bW, P - pad, P - pad, nH, nW);
         float[] terrain = upsampleChannels(landNative, LandformMetrics.CHANNELS, nH, nW, cropI1, cropJ1, H, W,
