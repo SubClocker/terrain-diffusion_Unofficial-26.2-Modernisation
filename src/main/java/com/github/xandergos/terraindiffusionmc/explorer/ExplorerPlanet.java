@@ -47,6 +47,21 @@ final class ExplorerPlanet {
         return m;
     }
 
+    /** The grid of {@link #grid} unpacked: one short array per channel of {@link #CHANNELS}; null when not a planet. */
+    static short[][] channels() throws java.io.IOException {
+        byte[] gz = grid();
+        if (gz == null) return null;
+        byte[] raw;
+        try (java.util.zip.GZIPInputStream in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(gz), 1 << 16)) {
+            raw = in.readAllBytes();
+        }
+        int n = GW * GH;
+        short[][] out = new short[CHANNELS.length][n];
+        java.nio.ShortBuffer sb = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        for (short[] a : out) sb.get(a);
+        return out;
+    }
+
     /**
      * Int16 little-endian, channel-major, each GW*GH row-major: row 0 at the north pole, column 0 at longitude -180
      * (pixel centres at lat 90-(r+.5)*180/GH, lon -180+(c+.5)*360/GW). Units: elevation m, temperature degC x100,
