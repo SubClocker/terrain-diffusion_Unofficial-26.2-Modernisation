@@ -1192,11 +1192,12 @@ public final class FloraFeature {
 
         /**
          * A forking trunk that starts to lean in its first block, or whose first blocks were refused (a step in the
-         * ground, a neighbour's trunk), leaves its fork hanging in the air. Every log of such a tree with no log
+         * ground, a neighbour's trunk), leaves its fork hanging in the air; a 2x2 trunk can leave a corner over a dip
+         * (only its lowest {@code layers} are looked at then, so that the branches of a giant are left alone). Every log of such a tree with no log
          * under it or diagonally under it gets a stem down to the ground.
          */
-        private void propForks(int x, int y, int z) {
-            for (int dy = 0; dy <= 8; dy++) {
+        private void propForks(int x, int y, int z, int layers) {
+            for (int dy = 0; dy <= layers; dy++) {
                 for (int dz = -4; dz <= 4; dz++) {
                     for (int dx = -4; dx <= 4; dx++) {
                         int px = x + dx, pz = z + dz;
@@ -1228,7 +1229,7 @@ public final class FloraFeature {
 
         private boolean grow(Tree t, Placer p, RandomSource r, BlockPos pos, int x, int y, int z) {
             boolean ok = p.place(level, gen, r, pos);
-            if (ok && p.forkTrunk() && !t.snag) propForks(x, y, z);
+            if (ok && !t.snag) { if (p.forkTrunk()) propForks(x, y, z, 8); else if (p.wideTrunk()) propForks(x, y, z, 1); }
             if (DBG && !ok) why.merge("fail-" + t.form.id() + "@" + level.getBlockState(pos.below()).getBlock(), 1, Integer::sum);
             if (t.form.cluster() && !t.snag) {
                 int n = 1 + r.nextInt(3);
@@ -1241,7 +1242,7 @@ public final class FloraFeature {
                     if (g.equals("rock") || g.equals("gravel")) continue;
                     if (p.place(level, gen, r, new BlockPos(ox, oy, oz))) {
                         ok = true;
-                        if (p.forkTrunk()) propForks(ox, oy, oz);
+                        if (p.forkTrunk()) propForks(ox, oy, oz, 8); else if (p.wideTrunk()) propForks(ox, oy, oz, 1);
                     }
                 }
             }
