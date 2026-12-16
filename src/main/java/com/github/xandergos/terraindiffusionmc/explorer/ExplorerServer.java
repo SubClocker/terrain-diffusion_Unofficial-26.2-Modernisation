@@ -110,6 +110,7 @@ public final class ExplorerServer {
         server.createContext("/api/teleport", guard(ExplorerServer::handleTeleport));
         server.createContext("/api/whoami", guard(ExplorerServer::handleWhoAmI));
         server.createContext("/api/frontiers", guard(ExplorerServer::handleFrontiers));
+        server.createContext("/api/frontier_edit", guard(ExplorerServer::handleFrontierEdit));
         server.createContext("/api/frontier_stats", heavy(guard(ExplorerServer::handleFrontierStats)));
         server.createContext("/api/planet_grid", heavy(guard(ExplorerServer::handlePlanetGrid)));
         // Requests that may wait for the terrain pipeline run on their own pool (see heavy()), so the page, the
@@ -988,8 +989,148 @@ public final class ExplorerServer {
         Owner owner = ownerOf(ex);
         resp.put("status", MapFrontiersBridge.status());
         resp.put("frontiers", MapFrontiersBridge.overworldFrontiers(owner != null ? owner.player() : null));
+        String why = frontierEditRefusal(owner);
+        Map<String, Object> edit = new LinkedHashMap<>();
+        edit.put("ok", why == null);
+        edit.put("reason", why);
+        resp.put("edit", edit);
         resp.put("personal", owner != null && owner.player() != null);
         sendJson(ex, 200, resp);
+    }
+
+    /** Why this page may not edit frontiers (null when it may try): MapFrontiers missing or not ready, or no player behind the link. */
+    private static String frontierEditRefusal(Owner owner) {
+        String st = MapFrontiersBridge.status();
+        if (st.equals("missing")) return "MapFrontiers is not installed.";
+        if (st.equals("waiting")) return "MapFrontiers is not ready: open a world first.";
+        if (owner == null) return "Open the explorer from the link /td-explore gives you in game to edit frontiers.";
+        if (owner.player() == null) return "This link was opened from the server console: frontiers are edited as a player.";
+        return null;
+    }
+
+    static final int FRONTIER_MAX_VERTICES = 5000, FRONTIER_MAX_NAME = 48;
+    private static final java.util.regex.Pattern UUID_IN = java.util.regex.Pattern.compile(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+    /**
+     * POST /api/frontier_edit (X-TD-Key) {op: create | update | delete, id, name1, name2, color "#rrggbb",
+     * vertices [[x, z], ...], personal} → {frontier} or {deleted}. Changes a MapFrontiers frontier as the player whose
+     * /td-explore link the page was opened with: MapFrontiers decides whether that player may (see
+     * {@link MapFrontiersBridge}), saves it and tells every client. Like a teleport it needs the key of the link, so a
+     * page without one (or another program on this machine that does not know the key) cannot change anything.
+     */
+    private static void handleFrontierEdit(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
+        Owner owner = ownerOf(ex);
+        String why = frontierEditRefusal(owner);
+        if (why != null) { sendError(ex, owner == null || owner.player() == null ? 403 : 409, why); return; }
+        MinecraftServer server = GAME_SERVER;
+        try {
+            JsonObject in = readJsonObject(ex, 512 << 10);
+            String op = in.has("op") && in.get("op").isJsonPrimitive() ? in.get("op").getAsString() : "";
+            Map<String, Object> resp = new LinkedHashMap<>();
+            switch (op) {
+                case "create" -> {
+                    List<int[]> v = frontierVertices(in);
+                    if (v == null) throw new IllegalArgumentException("vertices required");
+                    String n1 = frontierName(in, "name1"), n2 = frontierName(in, "name2");
+                    Integer c = frontierColor(in);
+                    boolean personal = !in.has("personal") || in.get("personal").isJsonNull() || frontierBool(in, "personal");
+                    resp.put("frontier", MapFrontiersBridge.create(server, owner.player(), owner.name(), personal,
+                            n1 == null || (n1.isEmpty() && (n2 == null || n2.isEmpty())) ? "New frontier" : n1, n2 == null ? "" : n2,
+                            c == null ? 0x4f7fd9 : c, v));
+                }
+                case "update" -> {
+                    UUID id = frontierId(in);
+                    List<int[]> v = frontierVertices(in);
+                    String n1 = frontierName(in, "name1"), n2 = frontierName(in, "name2");
+                    Integer c = frontierColor(in);
+                    if (v == null && n1 == null && n2 == null && c == null) throw new IllegalArgumentException("nothing to change");
+                    resp.put("frontier", MapFrontiersBridge.update(server, owner.player(), owner.name(), id, n1, n2, c, v));
+                }
+                case "delete" -> {
+                    MapFrontiersBridge.delete(server, owner.player(), owner.name(), frontierId(in));
+                    resp.put("deleted", true);
+                }
+                default -> { sendError(ex, 400, "op must be create, update or delete"); return; }
+            }
+            sendJson(ex, 200, resp);
+        } catch (IllegalArgumentException e) {
+            sendError(ex, 400, e.getMessage());
+        } catch (MapFrontiersBridge.EditException e) {
+            sendError(ex, e.status, e.getMessage());
+        }
+    }
+
+    private static UUID frontierId(JsonObject in) {
+        if (!in.has("id") || !in.get("id").isJsonPrimitive()) throw new IllegalArgumentException("id required");
+        String s = in.get("id").getAsString();
+        java.util.regex.Matcher m = s.length() <= 80 ? UUID_IN.matcher(s) : null;
+        if (m == null || !m.find()) throw new IllegalArgumentException("bad frontier id");
+        return UUID.fromString(m.group());
+    }
+
+    private static boolean frontierBool(JsonObject in, String key) {
+        JsonElement e = in.get(key);
+        if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isBoolean()) throw new IllegalArgumentException(key + " must be true or false");
+        return e.getAsBoolean();
+    }
+
+    /** A name as MapFrontiers takes it (48 characters at most, one line), or null when the request has none. */
+    private static String frontierName(JsonObject in, String key) {
+        if (!in.has(key) || in.get(key).isJsonNull()) return null;
+        JsonElement e = in.get(key);
+        if (!e.isJsonPrimitive() || !e.getAsJsonPrimitive().isString()) throw new IllegalArgumentException(key + " must be text");
+        String s = e.getAsString().strip();
+        if (s.length() > FRONTIER_MAX_NAME) throw new IllegalArgumentException("name too long (" + FRONTIER_MAX_NAME + " characters at most)");
+        for (int k = 0; k < s.length(); k++) {
+            if (Character.isISOControl(s.charAt(k))) throw new IllegalArgumentException("name must be one line of plain text");
+        }
+        return s;
+    }
+
+    private static Integer frontierColor(JsonObject in) {
+        if (!in.has("color") || in.get("color").isJsonNull()) return null;
+        JsonElement e = in.get("color");
+        String s = e.isJsonPrimitive() && e.getAsJsonPrimitive().isString() ? e.getAsString() : "";
+        if (!s.matches("#[0-9a-fA-F]{6}")) throw new IllegalArgumentException("color must be #rrggbb");
+        return Integer.parseInt(s.substring(1), 16);
+    }
+
+    /** The corners of a polygon in whole blocks, or null when the request has none: 3 to 5000, finite, inside the world, not all on one line. */
+    private static List<int[]> frontierVertices(JsonObject in) {
+        if (!in.has("vertices") || in.get("vertices").isJsonNull()) return null;
+        if (!in.get("vertices").isJsonArray()) throw new IllegalArgumentException("vertices must be a list of [x, z]");
+        com.google.gson.JsonArray a = in.getAsJsonArray("vertices");
+        if (a.size() > FRONTIER_MAX_VERTICES) throw new IllegalArgumentException("too many corners (" + FRONTIER_MAX_VERTICES + " at most)");
+        List<int[]> out = new ArrayList<>();
+        for (JsonElement e : a) {
+            if (!e.isJsonArray() || e.getAsJsonArray().size() != 2) throw new IllegalArgumentException("vertices must be a list of [x, z]");
+            int[] p = new int[2];
+            for (int k = 0; k < 2; k++) {
+                JsonElement c = e.getAsJsonArray().get(k);
+                double d;
+                try {
+                    if (!c.isJsonPrimitive() || !c.getAsJsonPrimitive().isNumber()) throw new NumberFormatException();
+                    d = c.getAsDouble();
+                } catch (NumberFormatException bad) {
+                    throw new IllegalArgumentException("vertices must be numbers");
+                }
+                if (!Double.isFinite(d) || Math.abs(d) > 29_999_000) throw new IllegalArgumentException("a corner is outside the world");
+                p[k] = (int) Math.floor(d);
+            }
+            if (!out.isEmpty() && out.get(out.size() - 1)[0] == p[0] && out.get(out.size() - 1)[1] == p[1]) continue;   // a doubled corner
+            out.add(p);
+        }
+        if (out.size() > 1 && out.get(0)[0] == out.get(out.size() - 1)[0] && out.get(0)[1] == out.get(out.size() - 1)[1]) out.remove(out.size() - 1);
+        if (out.size() < 3) throw new IllegalArgumentException("a frontier needs at least 3 different corners");
+        double area = 0;
+        for (int k = 0; k < out.size(); k++) {
+            int[] p = out.get(k), q = out.get((k + 1) % out.size());
+            area += (double) p[0] * q[1] - (double) q[0] * p[1];
+        }
+        if (area == 0) throw new IllegalArgumentException("the corners enclose no area");
+        return out;
     }
 
     /**

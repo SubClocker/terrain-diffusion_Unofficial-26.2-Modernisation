@@ -328,7 +328,7 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 - **Name** in spaced capitals with a light halo, at the middle of the frontier, sized to it. A name that would not fit at the current zoom, or would run into another name, is left out until you zoom in.
 - **Which frontiers.** All global frontiers, plus **your own personal frontiers** when the page was opened from your `/td-explore` link (the link's key says who you are; other players' personal frontiers are never sent). Frontiers hidden from web maps in MapFrontiers (the *Webmap* visibility flag) stay hidden unless you tick *include those hidden from web maps* in the legend; names follow the *WebmapName* flag.
 - On a planet world a frontier that crosses the line where east meets west is drawn across it in one piece.
-- The list is read again every 4 seconds, so new and changed frontiers appear on their own. Without MapFrontiers the layer is greyed out and nothing else changes. The explorer only reads frontiers; it never edits them.
+- The list is read again every 4 seconds, so new and changed frontiers appear on their own. Without MapFrontiers the layer is greyed out, the *Frontier* section stays hidden and nothing else changes.
 
 **Measuring a frontier.** Click inside a frontier (on the main map, a world map or the globe) to select it: its border turns bright, the rest of the map darkens a little, and the *Frontier* section of the panel shows its figures. Where frontiers overlap, each further click selects the next one. Click outside every frontier, press **Esc** or use *Deselect* to drop the selection; dragging the map never selects. On a world map or the globe a click outside any frontier still opens that place in the main map when nothing is selected.
 
@@ -350,6 +350,20 @@ The blue values are links: click one to move the map to that place (a red ring m
 - **All frontiers.** The list at the bottom of the section shows every visible frontier; *Measure all* fills in the quick (coarse) figures and sorts by area, a click on a row selects and centres that frontier, and *Copy CSV* puts the measured ones on the clipboard as spreadsheet text with every figure.
 - Temperature and rainfall are the climate the terrain is generated from (the same as the *Temperature* and *Rainfall* layers), not the weather of a given day.
 
+**Editing frontiers.** The *Frontier* section also creates and changes frontiers. Every change is made in MapFrontiers itself, as the player whose `/td-explore` link opened the page: MapFrontiers applies its own rules (your personal frontiers are yours; global frontiers as its settings allow), saves the change and shows it on its own map, for you and everyone else, at once. The figures of the frontier are measured again after a change.
+
+| Tool | How |
+|---|---|
+| **New frontier** | Click *New frontier*, then click on the main map to place the corners one after another. **Double-click** (or **Enter**, *Finish*, or a click on the first corner) closes the outline and asks for the name (two lines, 48 characters each, as in MapFrontiers), the colour and whether it is a personal or a global frontier. **Esc** or *Cancel* drops the drawing; **Ctrl+Z** or **Backspace** takes the last corner back. |
+| **Edit shape** | Select a frontier, click *Edit shape*: every corner gets a handle. **Drag** a handle to move the corner (the outline follows while you drag), click the small **+** in the middle of an edge to add a corner there (keep the button down to drag it on), **right-click** a corner, or point at it and press **Delete**, to remove it (a frontier keeps at least 3). **Ctrl+Z** undoes step by step. *Save* (or Enter) writes the new outline, *Cancel* (or Esc) leaves the frontier as it was. |
+| **Rename / colour** | Name and colour (colour picker) of the selected frontier |
+| **Delete** | Deletes the selected frontier, after asking |
+
+- **Moving the map while editing** works as always: drag the map, scroll to zoom, use the arrow keys. A drag that starts on a handle moves the corner and never the map; a double-click does not zoom while you edit.
+- **Planet worlds.** A frontier across the line where east meets west is edited in one piece, from either side of the line. Corners you did not touch are stored exactly as they were; corners you moved or added are stored inside the planet's own range of x.
+- **Polygon frontiers** can be reshaped. Frontiers made of **chunks** and **path** frontiers can be renamed, recoloured and deleted here; their shape is edited on the MapFrontiers map. New frontiers are always polygons, with at most 5000 corners.
+- **Who may edit.** You must have opened the explorer from your own `/td-explore` link and be online in the world: the change is made as you. If MapFrontiers refuses (a global frontier you may not change, somebody else's frontier), the page says so and nothing changes; an unsaved shape stays on screen so you can cancel or try again. A page opened without the link, or from the server console, shows the tools greyed out with the reason. Should a MapFrontiers version hide the per-player operations the explorer uses, it falls back to MapFrontiers' public interface, which only knows global frontiers; the explorer then allows it for operators only.
+
 **Globe and world maps (planet worlds).** In a planet world (the *Supercontinent* and *Earth* presets) a row of buttons appears at the top of the map, and a *Globe & world maps* section in the panel:
 
 | View | What it is |
@@ -370,7 +384,7 @@ These views are drawn from the planet's own large-scale map: the layout of land 
 
 **Climate filter, coordinates, seed.** The climate filter dims places outside the chosen elevation, temperature, seasonality and rainfall ranges; **Fit sliders to the view** sets the ranges to what the view shows. The *Coordinates* section shows metres per block and the block coordinates of the last click (with a `/tp` command to copy), and **Go** jumps to typed coordinates. The seed is shown and cannot be changed while a world is open. Live players are drawn with heading arrows and refreshed every 2 seconds.
 
-**Safety.** The explorer listens on `localhost` only. It refuses requests whose `Host` is not localhost, and changes (waypoints, teleport) need a header a foreign web page cannot send without the browser asking first. Measuring a frontier goes the same way (its outline is posted to the server with that header) and only reads the world. It only reads the world; it never changes how chunks generate.
+**Safety.** The explorer listens on `localhost` only. It refuses requests whose `Host` is not localhost, and changes (waypoints, teleport) need a header a foreign web page cannot send without the browser asking first. Measuring a frontier goes the same way (its outline is posted to the server with that header) and only reads the world. Editing a frontier needs, on top of that header, the key of your `/td-explore` link (as a teleport does), so another program on the machine that does not know the key cannot change a frontier; the input is checked (corner count, coordinates inside the world, name length, colour) before MapFrontiers sees it. The explorer never changes how chunks generate.
 
 The explorer runs inside the game (or server) and only while it is running.
 

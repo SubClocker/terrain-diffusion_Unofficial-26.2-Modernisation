@@ -175,6 +175,13 @@
   .dialog-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 200; display: none; align-items: center; justify-content: center; }
   .dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; width: min(360px, 92vw); display: flex; flex-direction: column; gap: 8px; }
   .dialog h2 { font-size: 14px; }
+  .fr-editbar { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 7; display: none; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
+    background: rgba(22,25,36,0.95); border: 1px solid var(--accent); border-radius: 6px; padding: 5px 8px; font-size: 12px; max-width: calc(100% - 110px); }
+  .fr-editbar button { padding: 2px 9px; }
+  .fr-err { color: #ff8a8a; font-size: 11.5px; }
+  #map.editing { cursor: crosshair; }
+  #map.editing.onhandle { cursor: move; }
+  input[type="color"] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--border); background: transparent; cursor: pointer; }
   .dialog textarea { min-height: 60px; resize: vertical; }
   .swatches { display: flex; gap: 5px; flex-wrap: wrap; }
   .swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
@@ -290,6 +297,7 @@
     <canvas id="map"></canvas>
     <canvas id="world"></canvas>
     <div class="viewbar" id="viewbar"></div>
+    <div class="fr-editbar" id="fr-editbar"><span id="fr-edit-text"></span><button id="fr-edit-undo" title="Ctrl+Z">Undo</button><button class="primary" id="fr-edit-save">Save</button><button id="fr-edit-cancel" title="Esc">Cancel</button></div>
     <div class="map-btns">
       <button id="btn-panel" title="Show or hide the panel (P)">☰</button>
       <button id="btn-zin" title="Zoom in (+)">+</button>
@@ -319,6 +327,20 @@
     <textarea id="wp-note" maxlength="500" placeholder="Note (optional)"></textarea>
     <div class="swatches" id="wp-swatches"></div>
     <div class="row" style="justify-content:flex-end"><button id="wp-cancel">Cancel</button><button class="primary" id="wp-save">Save</button></div>
+  </div>
+</div>
+<div class="dialog-bg" id="fr-dialog-bg">
+  <div class="dialog">
+    <h2 id="fr-dialog-title">Frontier</h2>
+    <div class="hint" id="fr-dialog-text"></div>
+    <div id="fr-dialog-fields" style="display:flex;flex-direction:column;gap:8px">
+      <input type="text" id="fr-name1" maxlength="48" placeholder="Name">
+      <input type="text" id="fr-name2" maxlength="48" placeholder="Second line of the name (optional)">
+      <label class="row hint">Colour <input type="color" id="fr-color" value="#4f7fd9"><span id="fr-color-hex" style="font-family:monospace"></span></label>
+      <label class="row hint" id="fr-kind-row">Kind <select id="fr-kind"><option value="personal">Personal (yours)</option><option value="global">Global (for everyone)</option></select></label>
+    </div>
+    <div class="fr-err" id="fr-dialog-err"></div>
+    <div class="row" style="justify-content:flex-end"><button id="fr-dialog-cancel">Cancel</button><button class="primary" id="fr-dialog-ok">Save</button></div>
   </div>
 </div>
 <div class="toast" id="toast"></div>
@@ -365,7 +387,7 @@ const state = {
   seasonMode: 'summer',                   // summer | winter | range
   waypoints: [], wpAvailable: false,
   key: null, canTeleport: false, tpReason: 'Checking…',
-  frontiers: [], frontierStatus: 'missing', frontierAll: false, frontierGen: 0,
+  frontiers: [], frontierStatus: 'missing', frontierAll: false, frontierGen: 0, frontierEdit: null,
   planet: null,                           // {period, pole (blocks), gw, gh, metres} on a planet world
   view: 'map',                            // map | globe | equi | robin | north | south
   search: null,                           // {label, ids:Set, ring, maxRing, origin:{i,j}, patches:Map}
@@ -996,6 +1018,7 @@ function render() {
   }
   drawPlanetEdges(g);
   drawPlayers(g);
+  drawFrontierEdit(g);
   drawScaleBar();
   if (legendDirty) { legendDirty = false; buildLegends(); }
   updateInfo();
@@ -1173,6 +1196,8 @@ function drawFrontiers(g) {
 // A click inside a frontier selects it. The figures come from the server (/api/frontier_stats), which rasterises the
 // frontier on the world's own data: first the coarse climate cells (at once), then detail tiles when it is small enough.
 const frSel = { id: null, overlap: 1, mark: null, stats: new Map(), measuring: false };
+/** The edit in progress: mode 'new' (drawing a frontier) or 'shape' (reshaping frontier id); pts are block coordinates, continuous across the seam. */
+const frEdit = { mode: null, id: null, pts: [], name: '', undo: [], drag: null, active: -1, hover: -1, ring: null, error: '', busy: false };
 function frontierSig(f) {
   const a = (f.shape === 'chunk' ? f.chunks : f.vertices) || [];
   let h = a.length;
@@ -1272,7 +1297,7 @@ function frontierPanelHtml(f) {
   tags.push(f.shape === 'chunk' ? `${(f.chunks || []).length} chunks` : `${(f.vertices || []).length} corners`);
   h += `<div class="hint">${tags.join(' · ')}</div>`;
   if (frSel.overlap > 1) h += `<div class="hint">${frSel.overlap} frontiers overlap here: click again for the next one.</div>`;
-  if (!d) return h + `<div class="hint" id="fr-state">${e.error ? 'Could not measure it: ' + escapeHtml(e.error) : 'Measuring…'}</div>` + frontierButtons();
+  if (!d) return h + `<div class="hint" id="fr-state">${e.error ? 'Could not measure it: ' + escapeHtml(e.error) : 'Measuring…'}</div>` + frontierButtons(f);
   h += '<div class="fr-box" id="fr-figures">';
   const a = d.area;
   if (a) {
@@ -1312,26 +1337,37 @@ function frontierPanelHtml(f) {
   h += `<div class="hint" id="fr-source">${frontierSource(d)}${state.planet ? ' Planet world: every cell is weighed by cos(latitude), since the flat map stretches the ground east–west towards the poles.' : ''}</div>`;
   if (e.refining) h += `<div class="hint" id="fr-refining">Refining from ${d.finer_tiles} detail tile${d.finer_tiles === 1 ? '' : 's'} (${fmtDist(d.finer_resolution_m)} per cell${d.finer_new ? ', ' + d.finer_new + ' to generate' : ''})…</div>`;
   else if (e.fineError && d.finer) h += `<div class="hint">The detailed measurement did not finish (${escapeHtml(e.fineError)}); select the frontier again to retry.</div>`;
-  return h + frontierButtons();
+  return h + frontierButtons(f);
 }
-function frontierButtons() { return '<div class="row"><button id="fr-centre">Centre map</button><button id="fr-clear" title="Also: Esc, or click outside any frontier">Deselect</button></div>'; }
+function frontierButtons(f) {
+  const ok = canEditFrontiers(), busy = frEditing(), why = ok ? '' : frontierEditWhy(), poly = f.shape === 'vertex';
+  const at = (on, t) => `${on ? '' : 'disabled'} title="${escapeHtml(on ? t : ok ? (busy ? 'Finish or cancel the edit in progress first' : t) : why)}"`;
+  let h = '<div class="row"><button id="fr-centre">Centre map</button><button id="fr-clear" title="Also: Esc, or click outside any frontier">Deselect</button></div>';
+  h += `<div class="row"><button id="fr-shape" ${at(ok && !busy && poly, poly ? 'Move, add and remove corners on the map' : 'Only polygon frontiers can be reshaped here')}>Edit shape</button>` +
+    `<button id="fr-rename" ${at(ok && !busy, 'Change the name and the colour')}>Rename / colour</button><button id="fr-delete" ${at(ok && !busy, 'Delete this frontier')}>Delete</button></div>`;
+  if (ok && !poly) h += `<div class="hint" id="fr-shape-note">This frontier is made of ${f.shape === 'chunk' ? 'chunks' : 'a path'}: it can be renamed, recoloured and deleted here; its shape is edited on the MapFrontiers map.</div>`;
+  return h;
+}
 function frontierRows() {   // visible area frontiers, the measured ones first by area
   const rows = state.frontiers.filter(f => frontierVisible(f) && f.shape !== 'path').map(f => ({ f, d: frontierEntry(f).data }));
   const ar = r => r.d && r.d.area ? r.d.area.total_m2 : -1;
   return rows.sort((a, b) => ar(b) - ar(a));
 }
 function renderFrontierPanel() {
-  const sec = $('sec-frontier'), rows = state.frontierStatus === 'missing' ? [] : frontierRows();
-  sec.style.display = rows.length ? '' : 'none';
-  if (!rows.length) return;
-  const f = selectedFrontier();
-  let h = f ? frontierPanelHtml(f) : '<div class="hint" id="fr-state">Click inside a frontier on the map to select it and see its area, size, climate and relief.</div>';
-  h += `<div class="fr-sub">All frontiers (${rows.length})</div><div class="fr-list" id="fr-list">` + rows.map(r => {
+  const missing = state.frontierStatus === 'missing';
+  const sec = $('sec-frontier'), rows = missing ? [] : frontierRows();
+  sec.style.display = missing ? 'none' : '';   // without MapFrontiers there is nothing to show or edit
+  if (missing) return;
+  const f = selectedFrontier(), canEdit = canEditFrontiers();
+  let h = f ? frontierPanelHtml(f) : `<div class="hint" id="fr-state">${rows.length ? 'Click inside a frontier on the map to select it and see its area, size, climate and relief.' : 'No frontiers to show yet.'}</div>`;
+  h += `<div class="row"><button id="fr-new" ${canEdit && !frEditing() ? '' : 'disabled'} title="${escapeHtml(canEdit ? 'Draw a new frontier on the map' : frontierEditWhy())}">New frontier</button></div>`;
+  if (!canEdit) h += `<div class="hint" id="fr-edit-why">Frontiers cannot be edited from here: ${escapeHtml(frontierEditWhy())}</div>`;
+  if (rows.length) h += `<div class="fr-sub">All frontiers (${rows.length})</div><div class="fr-list" id="fr-list">` + rows.map(r => {
     const a = r.d && r.d.area;
     return `<div class="fr-li${f === r.f ? ' sel' : ''}" data-id="${escapeHtml(r.f.id)}"><span class="fr-sw" style="background:${/^#[0-9a-f]{6}$/i.test(r.f.color || '') ? r.f.color : '#fff'}"></span>` +
       `<span class="n">${escapeHtml(frontierTitle(r.f))}</span><span class="a">${a ? fmtArea(a.total_m2) + (a.land_m2 != null && a.total_m2 > 0 ? ' · ' + fmtNum(100 * a.land_m2 / a.total_m2) + ' % land' : '') : '—'}</span></div>`;
   }).join('') + '</div>';
-  h += `<div class="row"><button id="fr-all-measure" ${frSel.measuring ? 'disabled' : ''}>${frSel.measuring ? 'Measuring…' : 'Measure all'}</button><button id="fr-csv" title="Copy the measured frontiers as CSV (spreadsheet) text">Copy CSV</button></div>`;
+  if (rows.length) h += `<div class="row"><button id="fr-all-measure" ${frSel.measuring ? 'disabled' : ''}>${frSel.measuring ? 'Measuring…' : 'Measure all'}</button><button id="fr-csv" title="Copy the measured frontiers as CSV (spreadsheet) text">Copy CSV</button></div>`;
   const body = $('frontier-body'), list = $('fr-list'), top = list ? list.scrollTop : 0;
   body.innerHTML = h;
   if ($('fr-list')) $('fr-list').scrollTop = top;
@@ -1339,9 +1375,279 @@ function renderFrontierPanel() {
   body.querySelectorAll('.fr-li').forEach(li => li.onclick = () => { const g = state.frontiers.find(q => q.id === li.dataset.id); if (g) { selectFrontier(g); centreFrontier(g); } });
   if ($('fr-centre')) $('fr-centre').onclick = () => centreFrontier(f);
   if ($('fr-clear')) $('fr-clear').onclick = () => selectFrontier(null);
-  $('fr-all-measure').onclick = measureAllFrontiers;
-  $('fr-csv').onclick = copyFrontierCsv;
+  if ($('fr-all-measure')) { $('fr-all-measure').onclick = measureAllFrontiers; $('fr-csv').onclick = copyFrontierCsv; }
+  $('fr-new').onclick = startNewFrontier;
+  if ($('fr-shape')) { $('fr-shape').onclick = () => startShapeEdit(f); $('fr-rename').onclick = () => openFrontierDialog('edit', f); $('fr-delete').onclick = () => openFrontierDialog('delete', f); }
 }
+
+// ── Frontier editing ──
+// Changes go to MapFrontiers through POST /api/frontier_edit, as the player whose /td-explore link opened this page:
+// MapFrontiers decides whether that player may, saves the change and shows it on its own map at once.
+const FR_COLORS = ['#4f7fd9', '#d94f4f', '#3fae6a', '#c9a227', '#9a5fd0', '#d97a3f', '#3fb5b5', '#d05f9a'];
+function canEditFrontiers() { return !!(state.frontierEdit && state.frontierEdit.ok); }
+function frontierEditWhy() {
+  if (state.frontierStatus === 'missing') return 'MapFrontiers is not installed.';
+  return (state.frontierEdit && state.frontierEdit.reason) || 'This explorer cannot edit frontiers.';
+}
+function frEditing() { return frEdit.mode != null; }
+/** A block x brought back into the planet's own range (unchanged on an endless world). */
+function frWrapX(x) { if (!state.planet) return x; const C = state.planet.period; return x - Math.floor((x + C / 2) / C) * C; }
+function frEditTouch() { frEdit.ring = null; frEditUi(); draw(); }
+function frPushUndo() { frEdit.undo.push(frEdit.pts.map(p => ({ ...p }))); if (frEdit.undo.length > 300) frEdit.undo.shift(); }
+function frUndo() { if (!frEdit.undo.length) return; frEdit.pts = frEdit.undo.pop(); frEdit.active = -1; frEdit.hover = -1; frEditTouch(); }
+function frEditStart(mode, id, pts, name) {
+  if (state.view !== 'map') setViewMode('map');
+  if (!LAYER.frontiers.on) { LAYER.frontiers.on = true; if ($('ly-frontiers')) $('ly-frontiers').checked = true; legendDirty = true; saveLayers(); }
+  Object.assign(frEdit, { mode, id, pts, name: name || '', undo: [], drag: null, active: -1, hover: -1, ring: null, error: '', busy: false });
+  hideCtx(); canvas.classList.add('editing');
+  renderFrontierPanel(); frEditTouch();
+}
+function frEditEnd() {
+  Object.assign(frEdit, { mode: null, id: null, pts: [], undo: [], drag: null, active: -1, hover: -1, ring: null, error: '', busy: false });
+  canvas.classList.remove('editing', 'onhandle');
+  renderFrontierPanel(); frEditUi(); draw(); drawWorld();
+}
+function startNewFrontier() {
+  if (!canEditFrontiers()) { toast(frontierEditWhy(), 4000); return; }
+  if (frEditing()) return;
+  frEditStart('new', null, []);
+}
+function startShapeEdit(f) {
+  if (!f || frEditing()) return;
+  if (!canEditFrontiers()) { toast(frontierEditWhy(), 4000); return; }
+  if (f.shape !== 'vertex') { toast('Only polygon frontiers can be reshaped here.', 4000); return; }
+  const ring = frontierRing(f);   // the short way round the planet: corners either side of the seam stay next to each other
+  frEditStart('shape', f.id, ring.map((p, k) => ({ x: p[0], z: p[1], ux: p[0], uz: p[1], o: f.vertices[k] })), frontierTitle(f));
+}
+function frEditUi() {
+  const bar = $('fr-editbar');
+  bar.style.display = frEditing() ? 'flex' : 'none';
+  if (!frEditing()) return;
+  const n = frEdit.pts.length, t = $('fr-edit-text');
+  t.className = frEdit.error ? 'fr-err' : '';
+  t.textContent = frEdit.error ? frEdit.error : frEdit.mode === 'new'
+    ? `New frontier, ${n} corner${n === 1 ? '' : 's'}: click to place corners; double-click or Enter to finish.`
+    : `Editing ${frEdit.name}: drag a corner, click a + to add one, right-click a corner (or Delete) to remove it.`;
+  $('fr-edit-undo').disabled = !frEdit.undo.length || frEdit.busy;
+  $('fr-edit-save').textContent = frEdit.busy ? 'Saving…' : frEdit.mode === 'new' ? 'Finish' : 'Save';
+  $('fr-edit-save').disabled = frEdit.busy || n < 3 || (frEdit.mode === 'shape' && !frEdit.undo.length);
+}
+/** The corner (kind 'v') or edge midpoint (kind 'm', shape editing only) under a screen point, on any copy of the planet in view. */
+function frEditHit(X, Y) {
+  const sc = state.scale, pts = frEdit.pts, n = pts.length, offs = wrapOffsets();
+  let best = null, bd = 11 * 11;
+  for (const off of offs) for (let k = 0; k < n; k++) {
+    const dx = sx(pts[k].x / sc + off) - X, dy = sy(pts[k].z / sc) - Y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = { kind: 'v', k, off }; }
+  }
+  if (best || frEdit.mode !== 'shape' || n < 2) return best;
+  bd = 9 * 9;
+  for (const off of offs) for (let k = 0; k < n; k++) {
+    const a = pts[k], b = pts[(k + 1) % n];
+    const ax = sx(a.x / sc + off), ay = sy(a.z / sc), bx = sx(b.x / sc + off), by = sy(b.z / sc);
+    if (Math.hypot(bx - ax, by - ay) < 30) continue;   // too short on screen for a handle of its own
+    const dx = (ax + bx) / 2 - X, dy = (ay + by) / 2 - Y, d = dx * dx + dy * dy;
+    if (d < bd) { bd = d; best = { kind: 'm', k, off, x: Math.round((a.x + b.x) / 2), z: Math.round((a.z + b.z) / 2) }; }
+  }
+  return best;
+}
+function frEditPointerDown(e) {
+  const r = canvas.getBoundingClientRect(), hit = frEdit.busy ? null : frEditHit(e.clientX - r.left, e.clientY - r.top);
+  if (!hit) return false;
+  canvas.setPointerCapture(e.pointerId);
+  let k = hit.k, undo = false;
+  if (hit.kind === 'm') {   // a click on a midpoint adds a corner there; keeping the button down drags it on
+    frPushUndo(); undo = true; k = hit.k + 1;
+    frEdit.pts.splice(k, 0, { x: hit.x, z: hit.z, o: null });
+  }
+  frEdit.drag = { k, off: hit.off, x0: e.clientX, y0: e.clientY, undo, far: false };
+  frEdit.active = k; frEdit.error = '';
+  frEditTouch();
+  return true;
+}
+function frEditPointerMove(e) {
+  const r = canvas.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top, d = frEdit.drag;
+  if (d) {
+    if (!d.far && Math.abs(e.clientX - d.x0) + Math.abs(e.clientY - d.y0) > 3) { d.far = true; if (!d.undo) { frPushUndo(); d.undo = true; } }
+    if (d.far) {
+      const p = frEdit.pts[d.k];
+      p.x = Math.round((nj(X) - d.off) * state.scale); p.z = clamp(Math.round(ni(Y) * state.scale), -29999000, 29999000);
+      if (state.planet) p.z = clamp(p.z, -state.planet.pole, state.planet.pole);
+      frEdit.ring = null; draw(); updateInfoThrottled();
+    }
+    return true;
+  }
+  const hit = frEdit.busy ? null : frEditHit(X, Y), h = hit && hit.kind === 'v' ? hit.k : -1;
+  canvas.classList.toggle('onhandle', !!hit);
+  if (h !== frEdit.hover || frEdit.mode === 'new') { frEdit.hover = h; draw(); }
+  return false;
+}
+function frEditPointerUp() {
+  if (!frEdit.drag) return false;
+  frEdit.drag = null; frEditUi(); draw();
+  return true;
+}
+/** A plain click while editing: a new corner when drawing a frontier (on the first corner: finish); nothing when reshaping. */
+function frEditClick(e) {
+  if (frEdit.mode !== 'new' || frEdit.busy) return;
+  const r = canvas.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top, sc = state.scale, pts = frEdit.pts;
+  const near = p => Math.hypot(sx(p.x / sc) - X, sy(p.z / sc) - Y);
+  if (pts.length && near(pts[pts.length - 1]) < 6) return;   // the second click of a double-click
+  if (pts.length >= 3 && near(pts[0]) < 11) { finishFrontierEdit(); return; }
+  if (pts.length >= 5000) { toast('A frontier has 5000 corners at most.'); return; }
+  let z = Math.round(ni(Y) * sc);
+  if (state.planet) z = clamp(z, -state.planet.pole, state.planet.pole);
+  frPushUndo();
+  pts.push({ x: Math.round(nj(X) * sc), z, o: null });
+  frEdit.active = pts.length - 1; frEdit.error = '';
+  frEditTouch();
+}
+function frDeleteVertex(k) {
+  if (k < 0 || k >= frEdit.pts.length || frEdit.busy) return;
+  if (frEdit.mode === 'shape' && frEdit.pts.length <= 3) { toast('A frontier needs at least 3 corners.'); return; }
+  frPushUndo();
+  frEdit.pts.splice(k, 1);
+  frEdit.active = -1; frEdit.hover = -1;
+  frEditTouch();
+}
+/** Keys while editing on the main map; true when the key was used. Other keys (arrows, + and −) keep moving the map. */
+function frontierEditKey(e) {
+  if (!frEditing() || state.view !== 'map') return false;
+  const k = e.key;
+  if (k === 'Escape') cancelFrontierEdit();
+  else if (k === 'Enter') finishFrontierEdit();
+  else if ((k === 'z' || k === 'Z') && (e.ctrlKey || e.metaKey)) frUndo();
+  else if (k === 'Delete' || k === 'Backspace') {
+    const t = frEdit.hover >= 0 ? frEdit.hover : frEdit.active >= 0 ? frEdit.active : frEdit.mode === 'new' ? frEdit.pts.length - 1 : -1;
+    if (t >= 0) frDeleteVertex(t); else toast('Point at a corner (or click one) to remove it.');
+  } else return false;
+  e.preventDefault();
+  return true;
+}
+function cancelFrontierEdit() { if (frEditing() && !frEdit.busy) frEditEnd(); }
+/** The corners as they are stored: an untouched corner exactly as MapFrontiers had it, a moved or new one inside the planet's own range. */
+function frEditVertices() {
+  return frEdit.pts.map(p => p.o && p.x === p.ux && p.z === p.uz ? [p.o[0], p.o[1]] : [frWrapX(p.x), p.z]);
+}
+async function refreshFrontiers() { frontierRaw = ''; await pollFrontiers(); }
+async function finishFrontierEdit() {
+  if (!frEditing() || frEdit.busy) return;
+  if (frEdit.pts.length < 3) { toast('Place at least 3 corners first.'); return; }
+  if (frEdit.mode === 'new') { openFrontierDialog('create', null); return; }
+  if (!frEdit.undo.length) { frEditEnd(); return; }   // nothing was changed
+  frEdit.busy = true; frEdit.error = ''; frEditUi();
+  try {
+    await apiPost('/api/frontier_edit', { op: 'update', id: frEdit.id, vertices: frEditVertices() });
+    frEditEnd(); await refreshFrontiers(); toast('Frontier saved');
+  } catch (err) {
+    frEdit.busy = false; frEdit.error = 'Not saved: ' + err.message; frEditUi(); toast(frEdit.error, 5000);
+  }
+}
+$('fr-edit-undo').onclick = frUndo;
+$('fr-edit-save').onclick = finishFrontierEdit;
+$('fr-edit-cancel').onclick = cancelFrontierEdit;
+
+function drawFrontierEdit(g) {
+  if (!frEditing() || state.view !== 'map') return;
+  const sc = state.scale, pts = frEdit.pts, n = pts.length, isNew = frEdit.mode === 'new';
+  g.save(); g.globalAlpha = 1; g.lineJoin = 'round'; g.setLineDash([]);
+  for (const off of wrapOffsets()) {
+    const P = pts.map(p => [sx(p.x / sc + off), sy(p.z / sc)]);
+    if (n && (Math.max(...P.map(q => q[0])) < -30 || Math.min(...P.map(q => q[0])) > W + 30)) continue;
+    if (n > 1) {
+      const path = new Path2D();
+      P.forEach((q, k) => k ? path.lineTo(q[0], q[1]) : path.moveTo(q[0], q[1]));
+      if (isNew) {
+        if (n > 2) { const fill = new Path2D(path); fill.closePath(); g.fillStyle = 'rgba(110,160,255,0.16)'; g.fill(fill, 'evenodd'); }
+      } else path.closePath();
+      g.strokeStyle = 'rgba(10,14,26,0.85)'; g.lineWidth = 4; g.stroke(path);
+      g.strokeStyle = '#ffffff'; g.lineWidth = 1.6; g.stroke(path);
+    }
+    if (isNew && n && off === 0 && state.mouse && !frEdit.busy) {   // from the last corner to the pointer, and back to the first
+      g.setLineDash([5, 4]); g.strokeStyle = 'rgba(255,255,255,0.85)'; g.lineWidth = 1.4;
+      g.beginPath(); g.moveTo(P[n - 1][0], P[n - 1][1]); g.lineTo(state.mouse.sx, state.mouse.sy);
+      if (n > 1) g.lineTo(P[0][0], P[0][1]);
+      g.stroke(); g.setLineDash([]);
+    }
+    if (!isNew) for (let k = 0; k < n; k++) {   // where a corner can be added
+      const a = P[k], b = P[(k + 1) % n];
+      if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 30) continue;
+      const mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
+      if (mx < -10 || my < -10 || mx > W + 10 || my > H + 10) continue;
+      g.beginPath(); g.arc(mx, my, 5, 0, 6.2832); g.fillStyle = 'rgba(20,26,44,0.8)'; g.fill(); g.strokeStyle = 'rgba(255,255,255,0.8)'; g.lineWidth = 1; g.stroke();
+      g.beginPath(); g.moveTo(mx - 2.5, my); g.lineTo(mx + 2.5, my); g.moveTo(mx, my - 2.5); g.lineTo(mx, my + 2.5); g.stroke();
+    }
+    for (let k = 0; k < n; k++) {
+      const q = P[k];
+      if (q[0] < -10 || q[1] < -10 || q[0] > W + 10 || q[1] > H + 10) continue;
+      const hot = k === frEdit.hover || k === frEdit.active;
+      g.beginPath(); g.arc(q[0], q[1], hot ? 6.5 : 5.5, 0, 6.2832);
+      g.fillStyle = hot ? '#ffd24a' : '#ffffff'; g.fill();
+      g.strokeStyle = '#0a0e1a'; g.lineWidth = 1.6; g.stroke();
+    }
+  }
+  g.restore();
+}
+
+// name, colour and kind of a new frontier; name and colour of an existing one; the question before a delete
+let frDialog = null;
+function openFrontierDialog(mode, f) {
+  if (mode !== 'create' && (!f || frEditing())) return;
+  if (!canEditFrontiers()) { toast(frontierEditWhy(), 4000); return; }
+  frDialog = { mode, id: f ? f.id : null, f, busy: false };
+  const del = mode === 'delete', clean = v => v && v !== 'null' ? v : '';
+  $('fr-dialog-title').textContent = mode === 'create' ? 'New frontier' : del ? 'Delete frontier' : 'Rename / colour';
+  $('fr-dialog-text').textContent = mode === 'create' ? `${frEdit.pts.length} corners. It is saved in MapFrontiers as yours.`
+    : del ? `Delete “${frontierTitle(f)}”? It is removed from MapFrontiers, for everyone who sees it, and cannot be brought back.` : '';
+  $('fr-dialog-fields').style.display = del ? 'none' : 'flex';
+  $('fr-kind-row').style.display = mode === 'create' ? '' : 'none';
+  $('fr-name1').value = f ? clean(f.name1) : 'New frontier'; $('fr-name2').value = f ? clean(f.name2) : '';
+  $('fr-color').value = f && /^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color.toLowerCase() : FR_COLORS[state.frontiers.length % FR_COLORS.length];
+  $('fr-color-hex').textContent = $('fr-color').value;
+  $('fr-dialog-err').textContent = '';
+  $('fr-dialog-ok').textContent = del ? 'Delete' : mode === 'create' ? 'Create' : 'Save'; $('fr-dialog-ok').disabled = false;
+  $('fr-dialog-bg').style.display = 'flex';
+  setTimeout(() => { if (del) $('fr-dialog-cancel').focus(); else { $('fr-name1').focus(); $('fr-name1').select(); } }, 0);
+}
+function closeFrontierDialog() { if (frDialog && frDialog.busy) return; frDialog = null; $('fr-dialog-bg').style.display = 'none'; }
+async function submitFrontierDialog() {
+  const dlg = frDialog;
+  if (!dlg || dlg.busy) return;
+  const name1 = $('fr-name1').value.trim(), name2 = $('fr-name2').value.trim(), color = $('fr-color').value.toLowerCase();
+  let body;
+  if (dlg.mode === 'delete') body = { op: 'delete', id: dlg.id };
+  else {
+    if (!name1 && !name2) { $('fr-dialog-err').textContent = 'Give the frontier a name.'; $('fr-name1').focus(); return; }
+    if (dlg.mode === 'create') body = { op: 'create', name1, name2, color, personal: $('fr-kind').value !== 'global', vertices: frEditVertices() };
+    else {
+      const f = dlg.f, clean = v => v && v !== 'null' ? v : '';
+      body = { op: 'update', id: dlg.id };
+      if (name1 !== clean(f.name1) || name2 !== clean(f.name2)) { body.name1 = name1; body.name2 = name2; }
+      if (color !== String(f.color || '').toLowerCase()) body.color = color;
+      if (Object.keys(body).length === 2) { closeFrontierDialog(); return; }   // nothing changed
+    }
+  }
+  dlg.busy = true; $('fr-dialog-ok').disabled = true; $('fr-dialog-err').textContent = '';
+  try {
+    const d = await apiPost('/api/frontier_edit', body);
+    dlg.busy = false; closeFrontierDialog();
+    if (dlg.mode === 'create') frEditEnd();
+    if (dlg.mode === 'delete' && frSel.id === dlg.id) { frSel.id = null; frSel.stats.delete(dlg.id); }
+    await refreshFrontiers();
+    if (dlg.mode === 'create' && d.frontier) { const nf = state.frontiers.find(q => q.id === d.frontier.id); if (nf) selectFrontier(nf); }
+    toast(dlg.mode === 'create' ? 'Frontier created' : dlg.mode === 'delete' ? 'Frontier deleted' : 'Frontier saved');
+  } catch (err) {
+    dlg.busy = false; $('fr-dialog-ok').disabled = false;
+    $('fr-dialog-err').textContent = (dlg.mode === 'delete' ? 'Not deleted: ' : 'Not saved: ') + err.message;
+  }
+}
+$('fr-dialog-cancel').onclick = closeFrontierDialog;
+$('fr-dialog-ok').onclick = submitFrontierDialog;
+$('fr-color').addEventListener('input', () => { $('fr-color-hex').textContent = $('fr-color').value; });
+$('fr-dialog-bg').addEventListener('keydown', e => {
+  if (e.key === 'Escape') { closeFrontierDialog(); e.preventDefault(); e.stopPropagation(); }
+  else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { submitFrontierDialog(); e.preventDefault(); e.stopPropagation(); }
+});
 function lookAt(x, z, zoom) {
   if (state.view === 'map') { setView(x / state.scale, z / state.scale, zoom || state.z); return; }
   const ge = blockToGeo(x, z);
@@ -1643,12 +1949,14 @@ let drag = null;
 canvas.addEventListener('pointerdown', e => {
   if (e.button !== 0) return;
   hideCtx();
+  if (frEditing() && frEditPointerDown(e)) return;   // a handle: it moves, the map does not
   canvas.setPointerCapture(e.pointerId);
   drag = { x: e.clientX, y: e.clientY, cx: state.cx, cz: state.cz, moved: false };
 });
 canvas.addEventListener('pointermove', e => {
   const r = canvas.getBoundingClientRect();
   state.mouse = { sx: e.clientX - r.left, sy: e.clientY - r.top };
+  if (frEditing() && !drag && frEditPointerMove(e)) return;
   if (drag) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (Math.abs(dx) + Math.abs(dy) > 3) { drag.moved = true; canvas.classList.add('dragging'); }
@@ -1659,6 +1967,7 @@ canvas.addEventListener('pointermove', e => {
 let infoQueued = false;
 function updateInfoThrottled() { if (infoQueued) return; infoQueued = true; requestAnimationFrame(() => { infoQueued = false; updateInfo(); }); }
 canvas.addEventListener('pointerup', e => {
+  if (frEditPointerUp()) return;
   if (!drag) return;
   canvas.classList.remove('dragging');
   if (!drag.moved) mapClick(e);
@@ -1666,9 +1975,11 @@ canvas.addEventListener('pointerup', e => {
   drag = null;
 });
 canvas.addEventListener('pointerleave', () => { state.mouse = null; updateInfo(); });
-canvas.addEventListener('dblclick', e => { const r = canvas.getBoundingClientRect(); zoomTarget = clamp(state.z * 2, ZMIN, ZMAX); zoomAnchor = { x: e.clientX - r.left, y: e.clientY - r.top }; requestAnimationFrame(animateZoom); });
+canvas.addEventListener('dblclick', e => { if (frEditing()) { if (frEdit.mode === 'new') finishFrontierEdit(); return; } const r = canvas.getBoundingClientRect(); zoomTarget = clamp(state.z * 2, ZMIN, ZMAX); zoomAnchor = { x: e.clientX - r.left, y: e.clientY - r.top }; requestAnimationFrame(animateZoom); });
 window.addEventListener('keydown', e => {
   if (e.target.closest('input, textarea, select')) return;
+  if ($('fr-dialog-bg').style.display === 'flex') { if (e.key === 'Escape') { closeFrontierDialog(); e.preventDefault(); } return; }
+  if (frontierEditKey(e)) return;
   const k = e.key;
   if (state.view !== 'map') {
     if (k === 'ArrowLeft') worldPanKeys(-60, 0); else if (k === 'ArrowRight') worldPanKeys(60, 0);
@@ -1713,6 +2024,7 @@ function groundYAt(x, z) {
 }
 
 function mapClick(e) {
+  if (frEditing()) { frEditClick(e); return; }
   const r = canvas.getBoundingClientRect();
   const b = blockAt(e.clientX - r.left, e.clientY - r.top);
   // a waypoint pin under the pointer?
@@ -1756,6 +2068,11 @@ let ctxPos = null;
 canvas.addEventListener('contextmenu', e => {
   e.preventDefault();
   const r = canvas.getBoundingClientRect();
+  if (frEditing()) {   // while editing a right-click removes the corner under it
+    const hit = frEditHit(e.clientX - r.left, e.clientY - r.top);
+    if (hit && hit.kind === 'v') frDeleteVertex(hit.k);
+    return;
+  }
   ctxPos = blockAt(e.clientX - r.left, e.clientY - r.top);
   const m = $('ctx');
   $('ctx-head').textContent = `x ${ctxPos.x} · z ${ctxPos.z}`;
@@ -2261,6 +2578,7 @@ async function pollFrontiers() {
     frontierRaw = txt;
     const d = JSON.parse(txt);
     state.frontierStatus = d.status; state.frontiers = d.frontiers || []; state.frontierGen++;
+    state.frontierEdit = d.edit || { ok: false, reason: 'This explorer cannot edit frontiers.' };
     if (frSel.id != null && !selectedFrontier()) frSel.id = null;
     renderFrontierPanel();
     const sf = selectedFrontier();
@@ -2489,6 +2807,7 @@ async function buildWorldBase(kind) {
 // ── Frontiers on the planet ──
 /** A frontier's outline in block coordinates, taken the short way round the planet between its corners (the seam). */
 function frontierRing(f) {
+  if (frEdit.mode === 'shape' && frEdit.id === f.id) return frEdit.ring || (frEdit.ring = frEdit.pts.map(p => [p.x, p.z]));   // being reshaped: as it is right now
   const v = f.vertices || [];
   if (!state.planet || v.length < 2) return v;
   const C = state.planet.period, out = [[v[0][0], v[0][1]]];
