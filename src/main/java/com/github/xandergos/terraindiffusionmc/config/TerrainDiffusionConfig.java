@@ -79,6 +79,13 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether new chunks get hoodoos (thin rock spires in dry, eroded country). Off by default.
+     */
+    public static boolean hoodoos() {
+        return readBoolean("worldgen.hoodoos", false);
+    }
+
+    /**
      * Whether worlds created from now on get the experimental, unfinished rivers v5 (terrain version
      * 5). Worlds keep the version they were created with whatever this says.
      */

@@ -1802,7 +1802,8 @@ def _(b):
 
 @veg("badlands")
 def _(b):
-    columns(b, "hoodoos", [(uniform(3, 7), BANDS_COLUMN), (uniform(1, 1), S("smooth_sandstone"))], 0.12, tries=6, xz=3)
+    # hoodoos removed at the user's request (worldgen.hoodoos in the config governs the terrain ones)
+    # columns(b, "hoodoos", [(uniform(3, 7), BANDS_COLUMN), (uniform(1, 1), S("smooth_sandstone"))], 0.12, tries=6, xz=3)
     patch(b, "dead_bush", PLANT["dead_bush"], 1.2, tries=8)
     patch(b, "dry_grass", PLANT["dry_grass"], 0.8, tries=10)
     trees(b, "junipers", [("juniper", 1)], 0.05)
