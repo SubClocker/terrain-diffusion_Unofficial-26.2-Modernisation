@@ -25,6 +25,11 @@ final class FloraFields {
     static final int WM = 8;
     static final int N = 16 + 2 * M;
     static final int NW = N + 2 * WM;
+    /** Reach (blocks) of the zone mixing at biome borders; at most {@link #WM}, so the reads stay in the 3x3 chunks. */
+    static final int ZR = 8;
+    private static final int[][] ZONE_RING = {{4, 0}, {-4, 0}, {0, 4}, {0, -4}, {3, 3}, {-3, 3}, {3, -3}, {-3, -3},
+            {8, 0}, {-8, 0}, {0, 8}, {0, -8}, {6, 6}, {-6, 6}, {6, -6}, {-6, -6}};
+    private static final int ZONE_OWN = 4;
     private static final float LAPSE = -0.0065f;
     private static final int NO_WATER_Y = Integer.MIN_VALUE;
 
@@ -37,6 +42,13 @@ final class FloraFields {
     // per column of the decision window (n x n), row-major by z
     final float[] t, tMin, tMax, tStd, p, pCv, dry, w, sal, coast, slope, elev, rockP, expo, tpiS;
     final TDBiome[] biome;
+    /**
+     * Vegetation zone of the column ({@link FloraZones}), the other zone met within {@link #ZR} blocks (the same
+     * zone where there is none) and that zone's share (0 well inside the column's own zone, up to one half at the
+     * border): the plants of two neighbouring biomes mix across their border and thin out into each other.
+     */
+    final byte[] zoneA, zoneB;
+    final float[] zoneMix;
     /** Top of the tile's river or lake water (Minecraft Y), {@link Integer#MIN_VALUE} where there is none. */
     final int[] waterTop;
     /** Ground (Minecraft Y of the top solid block) as the tile gives it. */
@@ -75,6 +87,7 @@ final class FloraFields {
         sal = new float[N * N]; coast = new float[N * N]; slope = new float[N * N]; elev = new float[N * N];
         rockP = new float[N * N]; expo = new float[N * N]; tpiS = new float[N * N];
         biome = new TDBiome[N * N];
+        zoneA = new byte[N * N]; zoneB = new byte[N * N]; zoneMix = new float[N * N];
         waterTop = new int[N * N];
         ground = new int[N * N];
         current = new int[N * N];
@@ -112,6 +125,9 @@ final class FloraFields {
         System.arraycopy(q.expo, src, expo, dst, P);
         System.arraycopy(q.tpiS, src, tpiS, dst, P);
         System.arraycopy(q.biome, src, biome, dst, P);
+        System.arraycopy(q.zoneA, src, zoneA, dst, P);
+        System.arraycopy(q.zoneB, src, zoneB, dst, P);
+        System.arraycopy(q.zoneMix, src, zoneMix, dst, P);
         System.arraycopy(q.waterTop, src, waterTop, dst, P);
         System.arraycopy(q.ground, src, ground, dst, P);
         System.arraycopy(q.current, src, current, dst, P);
@@ -153,6 +169,7 @@ final class FloraFields {
         sal = new float[nn]; coast = new float[nn]; slope = new float[nn]; elev = new float[nn];
         rockP = new float[nn]; expo = new float[nn]; tpiS = new float[nn];
         biome = new TDBiome[nn];
+        zoneA = new byte[nn]; zoneB = new byte[nn]; zoneMix = new float[nn];
         waterTop = new int[nn];
         ground = new int[nn];
         current = new int[nn];
@@ -189,6 +206,7 @@ final class FloraFields {
         int[] wLevel = new int[NW * NW];
         int[] dist = new int[NW * NW];
         final int INF = 1 << 20;
+        boolean anyWater = false;
         for (int z = 0; z < NW; z++) {
             for (int x = 0; x < NW; x++) {
                 int i = z * NW + x;
@@ -201,11 +219,12 @@ final class FloraFields {
                 if (wv != HeightmapData.NO_WATER) {
                     wLevel[i] = wv;   // metres
                     dist[i] = 0;
+                    anyWater = true;
                 }
             }
         }
-        // chamfer distance (3-4), carrying the level of the nearest water
-        for (int z = 0; z < NW; z++) {
+        // chamfer distance (3-4), carrying the level of the nearest water (nothing to carry on dry land)
+        for (int z = 0; anyWater && z < NW; z++) {
             for (int x = 0; x < NW; x++) {
                 int i = z * NW + x;
                 if (x > 0) relax(dist, wLevel, i, i - 1, 3);
@@ -216,7 +235,7 @@ final class FloraFields {
                 }
             }
         }
-        for (int z = NW - 1; z >= 0; z--) {
+        for (int z = NW - 1; anyWater && z >= 0; z--) {
             for (int x = NW - 1; x >= 0; x--) {
                 int i = z * NW + x;
                 if (x < NW - 1) relax(dist, wLevel, i, i + 1, 3);
@@ -260,6 +279,8 @@ final class FloraFields {
 
         // 3. every column of the decision window
         float seaTable = Math.max(2f, mpb);
+        FloraZones zones = FloraZones.get();
+        int[] zoneCount = new int[zones.count];
         for (int z = z0; z < z0 + N; z++) {
             for (int x = x0; x < x0 + N; x++) {
                 int k = k(x, z);
@@ -307,6 +328,7 @@ final class FloraFields {
                 expo[k] = clamp(tpi / R, 0f, 1f) * clamp(sea * 4f + (eCol > 1500f ? 0.5f : 0f), 0f, 1f);
                 TDBiome b = d.biomeIds != null ? TDBiome.byId(d.biomeIds[lz][lx]) : null;
                 biome[k] = b;
+                zone(zones, zoneCount, x, z, k, b);
                 ground[k] = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]) - 1;
 
                 // wetness: rivers and lakes, the water table, hollows, very wet climates
@@ -339,6 +361,40 @@ final class FloraFields {
             }
         }
         return true;
+    }
+
+    /**
+     * The column's zone and its mix with the neighbouring zone, from the biomes on two rings round it. A biome
+     * without a zone of its own (coast, cliff, azonal landform, sea) takes the commonest zone on the rings.
+     */
+    private void zone(FloraZones zones, int[] count, int x, int z, int k, TDBiome own) {
+        int zo = zones.zoneOf(own);
+        java.util.Arrays.fill(count, 0);
+        for (int[] o : ZONE_RING) {
+            HeightmapData d = tile(x + o[0], z + o[1]);
+            if (d == null || d.biomeIds == null) continue;
+            int px = x + o[0], pz = z + o[1];
+            int lx = px - ((px >> tileShift) << tileShift), lz = pz - ((pz >> tileShift) << tileShift);
+            count[zones.zoneOf(TDBiome.byId(d.biomeIds[lz][lx]))]++;
+        }
+        int best = FloraZones.ANY, bestN = 0;
+        for (int i = 1; i < count.length; i++) {
+            if (i != zo && count[i] > bestN) {
+                bestN = count[i];
+                best = i;
+            }
+        }
+        if (zo == FloraZones.ANY) {
+            // the commonest zonal biome round the column decides
+            int zn = bestN > 0 ? best : FloraZones.ANY;
+            zoneA[k] = (byte) zn;
+            zoneB[k] = (byte) zn;
+            zoneMix[k] = 0f;
+            return;
+        }
+        zoneA[k] = (byte) zo;
+        zoneB[k] = (byte) (bestN > 0 ? best : zo);
+        zoneMix[k] = bestN > 0 ? Math.min(0.5f, bestN / (float) (ZONE_RING.length + ZONE_OWN)) : 0f;
     }
 
     private static void relax(int[] dist, int[] level, int i, int j, int step) {
