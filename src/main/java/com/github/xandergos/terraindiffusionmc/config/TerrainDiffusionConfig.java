@@ -86,6 +86,22 @@ public final class TerrainDiffusionConfig {
         return readSwitch("worldgen.experimental_rivers_v5", false);
     }
 
+    /**
+     * Experimental: the relief below the terrain models' 30 m pixel comes from the models themselves, run once
+     * more with one pixel per block, instead of from the rule-based fine relief (scales 4 and up; many more
+     * model runs per tile). 0 = off (default); 1 = {@code on}: replaces the rule-based fine relief and the
+     * drainage gullies; 2 = {@code gullies}: replaces the fine relief and keeps the drainage gullies.
+     */
+    public static int experimentalModelDetail() {
+        String v = readString("worldgen.experimental_model_detail", "off");
+        if (v == null) return 0;
+        return switch (v.trim().toLowerCase(java.util.Locale.ROOT)) {
+            case "on", "true", "yes", "1" -> 1;
+            case "gullies", "2" -> 2;
+            default -> 0;
+        };
+    }
+
     /** Whether rooms get their own temperature (indoor temperature: insulation, heat sources, thermal mass). */
     public static boolean indoorEnabled() {
         return readBoolean("indoor.enabled", true);

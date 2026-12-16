@@ -426,6 +426,7 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldDesert.version() << 2;       // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldGlacial.version() << 3;      // 2 bits
         f |= com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 5;        // 2 bits
+        f |= modelDetailMode << 7;                                                            // 2 bits
         return f;
     }
 
@@ -955,6 +956,34 @@ public final class LocalTerrainProvider {
     // Scale > 1: pipeline at native res → bilinear upsample to block res
     // =========================================================================
 
+    /**
+     * 0: rule-based fine relief; 1: the experimental model detail in its place (and in place of the drainage
+     * gullies); 2: model detail, drainage gullies kept. From {@code worldgen.experimental_model_detail}.
+     */
+    private static volatile int modelDetailMode =
+            com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.experimentalModelDetail();
+    /** Test hook: gets every upsampled tile's finished ground in metres ({i1, j1, H, W}, row-major). */
+    private static volatile java.util.function.BiConsumer<int[], float[]> floatSink;
+
+    /** Largest change the model detail makes, metres (approached smoothly). */
+    private static final float MODEL_DETAIL_MAX = 10f;
+
+    /**
+     * The upsampled ground of a window plus the models' own fine relief ({@link WorldPipeline#modelDetail}):
+     * none under the sea, fading in over the first 2 m above it.
+     */
+    private float[] withModelDetail(float[] smooth, int z0, int x0, int bH, int bW, int scale) {
+        float[] d = pipeline.modelDetail(z0, x0, z0 + bH, x0 + bW, scale);
+        float[] out = smooth.clone();
+        for (int p = 0; p < out.length; p++) {
+            float e = smooth[p];
+            if (e <= 0f) continue;
+            float v = MODEL_DETAIL_MAX * (float) Math.tanh(d[p] / MODEL_DETAIL_MAX);
+            out[p] = e + v * Math.min(1f, e / 2f);
+        }
+        return out;
+    }
+
     private HeightmapData handleUpsampled(int i1, int j1, int i2, int j2, int scale) {
         int H = i2 - i1, W = j2 - j1;
         float pixelSizeM = NATIVE_RESOLUTION / scale;
@@ -1012,14 +1041,21 @@ public final class LocalTerrainProvider {
         // final elevation one pixel wider than the tile, for the river banks
         float[] elevSmoothBig = cropFlat(elevUp, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, nH * scale, nW * scale);
         float[] elevPaddedBig = cropFlat(elevUp, cropI1 - 2, cropJ1 - 2, H + 4, W + 4, nH * scale, nW * scale);
-        float[] elevOutBig = addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
+        // experimental model detail: the models' own relief below the 30 m pixel, in place of the rule-based one
+        // (before the rivers, which cut through it as they cut through the rule-based relief)
+        int modelDetail = scale >= 4 ? modelDetailMode : 0;
+        float[] elevOutBig = modelDetail != 0 ? withModelDetail(elevSmoothBig, i1 - 1, j1 - 1, H + 2, W + 2, scale)
+                : addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
         // worlds with drainage gullies (ground version 1) keep the striped gullies for the rivers to be
         // cut into, so every water level and shore stays where it was, and swap them afterwards
         // (only over the detailed relief, which supplies the ground without its striped gullies)
         boolean groundDetail = com.github.xandergos.terraindiffusionmc.world.WorldGround.drainageGullies()
-                && com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed();
+                && com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed() && modelDetail != 1;
         float[] noGully = groundDetail ? new float[(H + 2) * (W + 2)] : null;
-        if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
+        if (modelDetail != 0) {
+            // the model's relief has no striped gullies to swap for the drainage gullies
+            if (noGully != null) System.arraycopy(elevOutBig, 0, noGully, 0, noGully.length);
+        } else if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
             ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
                     noGully);
         }
@@ -1056,6 +1092,8 @@ public final class LocalTerrainProvider {
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
                         elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
+        java.util.function.BiConsumer<int[], float[]> sink = floatSink;
+        if (sink != null) sink.accept(new int[]{i1, j1, H, W}, elevOut);
 
         short[] biomeFlat;
         if (com.github.xandergos.terraindiffusionmc.world.WorldBiomes.ecotones()) {
