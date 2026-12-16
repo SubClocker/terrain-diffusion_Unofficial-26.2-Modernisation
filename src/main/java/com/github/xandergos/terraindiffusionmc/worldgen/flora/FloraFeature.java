@@ -114,6 +114,10 @@ public final class FloraFeature {
     private static final java.util.concurrent.atomic.AtomicLong[] PROF = {new java.util.concurrent.atomic.AtomicLong(),
             new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong(),
             new java.util.concurrent.atomic.AtomicLong(), new java.util.concurrent.atomic.AtomicLong()};
+    private static final java.util.concurrent.atomic.DoubleAdder[] CLIM = {new java.util.concurrent.atomic.DoubleAdder(),
+            new java.util.concurrent.atomic.DoubleAdder(), new java.util.concurrent.atomic.DoubleAdder(),
+            new java.util.concurrent.atomic.DoubleAdder(), new java.util.concurrent.atomic.DoubleAdder(),
+            new java.util.concurrent.atomic.DoubleAdder(), new java.util.concurrent.atomic.DoubleAdder()};
     private static final java.util.concurrent.atomic.AtomicLong PROF_N = new java.util.concurrent.atomic.AtomicLong();
     /** Debug: placement time and count per woody layer (E, C, U, S), and ground sub-steps (scan, snow, field, plant). */
     private static final java.util.concurrent.atomic.AtomicLongArray PL = new java.util.concurrent.atomic.AtomicLongArray(16);
@@ -154,6 +158,9 @@ public final class FloraFeature {
                 StringBuilder wb = new StringBuilder();
                 new java.util.TreeMap<>(WHY).forEach((k, v) -> wb.append(' ').append(k).append('=').append(v.get()));
                 LOG.info("FLORAWHY{}", wb);
+                double n = PROF_N.get();
+                LOG.info(String.format(java.util.Locale.ROOT, "FLORACLIM cover %.3f dry %.2f pCv %.1f wet %.2f tStd %.1f t %.1f p %.0f",
+                        CLIM[0].sum() / n, CLIM[1].sum() / n, CLIM[2].sum() / n, CLIM[3].sum() / n, CLIM[4].sum() / n, CLIM[5].sum() / n, CLIM[6].sum() / n));
             }
             return r;
         } catch (RuntimeException e) {
@@ -691,6 +698,11 @@ public final class FloraFeature {
                 PROF[2].addAndGet(t2 - t1);
                 PROF[3].addAndGet(t3 - t2);
                 PROF[4].addAndGet(t4 - t3);
+            }
+            if (DBG) {
+                int kc = f.k(cx + 8, cz + 8);
+                CLIM[0].add(coverC(kc)); CLIM[1].add(f.dry[kc]); CLIM[2].add(f.pCv[kc]); CLIM[3].add(f.w[kc]);
+                CLIM[4].add(f.tStd[kc]); CLIM[5].add(f.t[kc]); CLIM[6].add(f.p[kc]);
             }
             if (DBG) why.forEach((k, v) -> WHY.computeIfAbsent(k, q -> new java.util.concurrent.atomic.AtomicLong()).addAndGet(v));
             if (DBG && Boolean.getBoolean("td.flora.debug.chunks")) LOG.info("FLORADBG chunk {} {} sp E{} C{} US{} F{} G{} trees {} in {} placed {} ground {} why {} forms {} conf {}",

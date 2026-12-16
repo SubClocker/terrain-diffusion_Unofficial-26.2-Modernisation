@@ -189,6 +189,7 @@ final class FloraFields {
         int[] wLevel = new int[NW * NW];
         int[] dist = new int[NW * NW];
         final int INF = 1 << 20;
+        boolean anyWater = false;
         for (int z = 0; z < NW; z++) {
             for (int x = 0; x < NW; x++) {
                 int i = z * NW + x;
@@ -201,11 +202,12 @@ final class FloraFields {
                 if (wv != HeightmapData.NO_WATER) {
                     wLevel[i] = wv;   // metres
                     dist[i] = 0;
+                    anyWater = true;
                 }
             }
         }
-        // chamfer distance (3-4), carrying the level of the nearest water
-        for (int z = 0; z < NW; z++) {
+        // chamfer distance (3-4), carrying the level of the nearest water (nothing to carry on dry land)
+        for (int z = 0; anyWater && z < NW; z++) {
             for (int x = 0; x < NW; x++) {
                 int i = z * NW + x;
                 if (x > 0) relax(dist, wLevel, i, i - 1, 3);
@@ -216,7 +218,7 @@ final class FloraFields {
                 }
             }
         }
-        for (int z = NW - 1; z >= 0; z--) {
+        for (int z = NW - 1; anyWater && z >= 0; z--) {
             for (int x = NW - 1; x >= 0; x--) {
                 int i = z * NW + x;
                 if (x < NW - 1) relax(dist, wLevel, i, i + 1, 3);
