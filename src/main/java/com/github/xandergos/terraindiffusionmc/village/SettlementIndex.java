@@ -16,14 +16,14 @@ import java.util.concurrent.ConcurrentHashMap;
  * candidate per cell at a hashed position). A candidate becomes a settlement with probability
  * {@code suitability^1.5 * 0.25 * (cell / L)^2}, where {@code L} ({@link #goodSpacing()}) is the mean distance between
  * settlements in the best farmland (so in good land the candidates form a Poisson field of that mean spacing), and
- * suitability ({@link SiteClimate}) comes from the climate's livability and soil. Each accepted candidate draws a
+ * suitability ({@link SiteClimate#suitabilityAt}) comes from the climate's livability, soil and coarse relief. Each accepted candidate draws a
  * size (skewed: most are hamlets, few reach 50 buildings) and keeps a footprint radius; it is then dropped if a
  * higher-priority candidate (larger, then by hash) lies closer than a minimum distance that depends on both their
  * footprints and on a per-pair random factor (1.05-1.55 x the sum of the radii). Because the acceptance is a sparse
  * random thinning and the minimum distance varies, the pattern has no fixed spacing.
  *
- * <p><b>Rarity.</b> {@code L = 500 x scale^1.15 x worldgen.village_rarity} blocks: 500 blocks (15 km of world) at
- * scale 1, about 2,400 at scale 4 and 5,500 (about 21 km) at scale 8, in the best land; poorer land is
+ * <p><b>Rarity.</b> {@code L = 400 x scale^0.85 x worldgen.village_rarity} blocks: 400 blocks (12 km of world) at
+ * scale 1, about 1,300 at scale 4 and 2,350 (about 9 km) at scale 8, in the best land; poorer land is
  * {@code suitability^-0.75} times sparser.
  *
  * <p><b>Cost.</b> Only the coarse conditioning climate is read (no model runs, no terrain tiles). Whether the site
@@ -123,7 +123,7 @@ public final class SettlementIndex {
 
     /** Mean spacing (blocks) of settlements in the best land. */
     public static double goodSpacing() {
-        return 500.0 * Math.pow(scale(), 1.15) * rarity();
+        return 400.0 * Math.pow(scale(), 0.85) * rarity();
     }
 
     /** Built-up radius (blocks) of a settlement of n buildings. */
@@ -185,8 +185,7 @@ public final class SettlementIndex {
         double jx = unit(h), jz = unit(mix(h, 1, 2));
         int x = (int) Math.floor((cx + jx) * C), z = (int) Math.floor((cz + jz) * C);
         if (toolScale == 0 && WorldPlanet.active() && Math.abs(z) > WorldPlanet.poleBlocks() - 4L * C) return NONE;
-        float[] clim = SiteClimate.at(x + 0.5, z + 0.5, coarseBlocks());
-        float suit = SiteClimate.suitability(clim);
+        float suit = SiteClimate.suitabilityAt(x + 0.5, z + 0.5, coarseBlocks());
         if (suit < 0.05f) return NONE;
         double L = goodSpacing();
         double p = Math.pow(suit, 1.5) * 0.25 * (C / L) * (C / L);

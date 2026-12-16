@@ -89,6 +89,10 @@ public final class SettlementPlan {
     /** Final number of buildings aimed for and actually placed (counting buildings, not wells and stalls). */
     public int targetBuildings, placedBuildings;
     public int coreRadius, radius;
+    /** Cells of the village proper (within {@link #VILLAGE_PAD} of anything built), set by the planner. */
+    public long villageArea;
+    /** Distance (blocks) from built cells within which open ground is village, not farmland. */
+    public static final int VILLAGE_PAD = 5;
     public Palette palette;
     public float tAnn, hi, warmMonth, waterScore, flatScore, siteScore;
     public boolean riverSite, coastSite, hasQuay;
@@ -145,10 +149,14 @@ public final class SettlementPlan {
         return false;
     }
 
-    /** Whether (x, z) lies in the farmland ring (outside the built-up core, inside the footprint). */
+    /**
+     * Whether (x, z) is farmland: inside the (wobbly) footprint and more than {@link #VILLAGE_PAD} blocks from anything
+     * built, so open ground between and behind the houses is farmed too (infields), not only the outer ring.
+     */
     public boolean inFarmland(int x, int z) {
         double d = Math.hypot(x - centreX, z - centreZ);
         double wob = 1 + 0.12 * Math.sin(Math.atan2(z - centreZ, x - centreX) * 3 + settlement.seed() % 7);
-        return d > coreRadius * wob && d < radius * wob;
+        if (d >= radius * wob) return false;
+        return d > (coreRadius + VILLAGE_PAD + 2) * wob || !builtNear(x, z, VILLAGE_PAD);
     }
 }

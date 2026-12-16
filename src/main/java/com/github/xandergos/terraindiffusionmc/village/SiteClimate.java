@@ -99,6 +99,32 @@ public final class SiteClimate {
         return (float) Math.sqrt(warmth * water) * (0.3f + 0.7f * soil) * alt;
     }
 
+    /**
+     * Coarse relief (m per km): the elevation gradient of the conditioning field across one coarse cell each way. The
+     * conditioning field is smooth (a cell is 7.7 km of world at every scale), so this only separates mountain and
+     * hill country from plains and broad valleys; the planner still checks the real slopes.
+     */
+    public static float relief(double x, double z, int cellBlocks) {
+        float[] e = at(x + cellBlocks, z, cellBlocks), w = at(x - cellBlocks, z, cellBlocks);
+        float[] n = at(x, z - cellBlocks, cellBlocks), s = at(x, z + cellBlocks, cellBlocks);
+        if (e == null || w == null || n == null || s == null) return 0f;
+        double km = 2.0 * 7.68;   // a coarse cell (256 x scale blocks) is 7.68 km of world at every scale
+        double gx = (e[0] - w[0]) / km, gz = (s[0] - n[0]) / km;
+        return (float) Math.hypot(gx, gz);
+    }
+
+    /** Relief factor 0.15..1 for {@link #relief}: 1 below 8 m/km, 0.15 above 40 m/km. */
+    public static float flatness(float relief) {
+        return 1f - 0.85f * smooth(relief, 8f, 40f);
+    }
+
+    /** Full suitability of a place: climate and soil ({@link #suitability}) times the relief factor. */
+    public static float suitabilityAt(double x, double z, int cellBlocks) {
+        float[] c = at(x, z, cellBlocks);
+        float s = suitability(c);
+        return s <= 0f ? 0f : s * flatness(relief(x, z, cellBlocks));
+    }
+
     /** Suitability class for statistics: 0 none (<0.05), 1 poor, 2 fair, 3 good, 4 excellent. */
     public static int suitabilityClass(float s) {
         return s < 0.05f ? 0 : s < 0.25f ? 1 : s < 0.45f ? 2 : s < 0.65f ? 3 : 4;

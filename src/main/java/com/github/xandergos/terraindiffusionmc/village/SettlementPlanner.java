@@ -185,10 +185,39 @@ public final class SettlementPlanner {
             // ---- buildings ----------------------------------------------------------------------------------------------
             buildings(n);
             gardens();
+            fitFootprint();
             props();
             exits();
             farmsteadsAndTracks(n);
             return p;
+        }
+
+        /**
+         * Sizes the farmland so it is about 80 % of the footprint: the village proper is every cell within
+         * {@link SettlementPlan#VILLAGE_PAD} of something built (streets, plots, yards, gardens...), and the footprint
+         * disc is five times that area (never larger than the listed footprint, never inside the core).
+         */
+        void fitFootprint() {
+            int w = p.gw, h = p.gh, r = SettlementPlan.VILLAGE_PAD;
+            boolean[] rowDil = new boolean[w * h];
+            for (int z = 0; z < h; z++) {
+                int last = Integer.MIN_VALUE / 2;
+                for (int x = 0; x < w; x++) { if (p.kind[z * w + x] != SettlementPlan.NONE) last = x; if (x - last <= r) rowDil[z * w + x] = true; }
+                last = Integer.MAX_VALUE / 2;
+                for (int x = w - 1; x >= 0; x--) { if (p.kind[z * w + x] != SettlementPlan.NONE) last = x; if (last - x <= r) rowDil[z * w + x] = true; }
+            }
+            long area = 0;
+            for (int x = 0; x < w; x++) {
+                int last = Integer.MIN_VALUE / 2;
+                boolean[] col = new boolean[h];
+                for (int z = 0; z < h; z++) { if (rowDil[z * w + x]) last = z; if (z - last <= r) col[z] = true; }
+                last = Integer.MAX_VALUE / 2;
+                for (int z = h - 1; z >= 0; z--) { if (rowDil[z * w + x]) last = z; if (last - z <= r) col[z] = true; }
+                for (int z = 0; z < h; z++) if (col[z]) area++;
+            }
+            p.villageArea = area;
+            int fit = (int) Math.round(Math.sqrt(5.6 * area / Math.PI));   // 5.6, not 5: the wobbly rim and fields past it
+            p.radius = Math.max((int) Math.round(p.coreRadius * 1.1), Math.min(p.radius, fit));
         }
 
         // ============================================================================================ terrain grid

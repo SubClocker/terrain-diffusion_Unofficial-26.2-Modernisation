@@ -272,7 +272,7 @@ public final class SettlementPlacer {
         if (!sink.writable(x, z)) return 0;
         if (sink.waterSurface(x, z) != Integer.MIN_VALUE) return 0;
         double dC = Math.hypot(x - p.centreX, z - p.centreZ);
-        double outer = (dC - p.coreRadius) / Math.max(1, p.radius - p.coreRadius);   // 0 at the village, 1 at the rim
+        double outer = Math.max(0, Math.min(1, (dC - p.coreRadius) / Math.max(1.0, p.radius - p.coreRadius)));   // 0 at the village, 1 at the rim
         // fields: Voronoi cells, small near the village, larger out in the country
         int F = outer < 0.35 ? 14 : outer < 0.7 ? 22 : 32;
         long seed = p.settlement.seed() + F;
