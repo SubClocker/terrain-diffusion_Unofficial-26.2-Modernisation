@@ -12,11 +12,11 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 public enum BuildingType {
     // ---- dwellings -------------------------------------------------------------------------------------------------
     /** Cottage, one room or two; the longhouse of the reference screenshots is variant 3. */
-    HOUSE(Siting.ANY, 4, new int[][]{{7, 6}, {9, 7}, {11, 8}, {13, 7}}, 1, 2, 3, 3),
+    HOUSE(Siting.ANY, 4, new int[][]{{9, 8}, {11, 8}, {13, 9}, {15, 9}}, 2, 2, 3, 3),
     /** Two-storey town house, stone ground floor and timber upper floor; larger villages, near the centre. */
-    HOUSE_TALL(Siting.NEAR_CENTRE, 7, new int[][]{{8, 8}, {10, 8}}, 2, 3),
+    HOUSE_TALL(Siting.NEAR_CENTRE, 7, new int[][]{{10, 9}, {12, 10}}, 2, 3),
     /** Farmhouse of an outlying farmstead or the village edge. */
-    FARMHOUSE(Siting.EDGE, 4, new int[][]{{9, 7}, {11, 8}}, 2, 3),
+    FARMHOUSE(Siting.EDGE, 4, new int[][]{{11, 9}, {13, 10}}, 2, 3),
 
     // ---- worship and civic -----------------------------------------------------------------------------------------
     /** Small chapel (hamlets and small villages). */
@@ -26,10 +26,10 @@ public enum BuildingType {
     /** Village hall / moot hall: on the square. Bell of the village (meeting point). */
     VILLAGE_HALL(Siting.SQUARE, 9, new int[][]{{13, 11}}, 0),
     /** Tavern / inn with a yard: on the main street or the square. */
-    TAVERN(Siting.MAIN_STREET, 8, new int[][]{{11, 11}, {13, 12}}, 2, 3),
+    TAVERN(Siting.MAIN_STREET, 8, new int[][]{{13, 12}, {15, 13}}, 2, 3),
 
     // ---- crafts ----------------------------------------------------------------------------------------------------
-    SMITHY(Siting.MAIN_STREET, 6, new int[][]{{9, 9}}, 1),
+    SMITHY(Siting.MAIN_STREET, 6, new int[][]{{11, 9}}, 1),
     /** Communal bakehouse (oven house). */
     BAKEHOUSE(Siting.NEAR_CENTRE, 5, new int[][]{{7, 7}}, 0),
     SMOKEHOUSE(Siting.EDGE, 5, new int[][]{{5, 7}}, 0),
@@ -50,7 +50,7 @@ public enum BuildingType {
     /** Watermill: on a river or stream bank, the wheel side over the water. */
     WATERMILL(Siting.RIVER_BANK, 8, new int[][]{{9, 9}}, 1),
     /** Windmill: exposed higher ground at the edge. */
-    WINDMILL(Siting.HIGH_EDGE, 14, new int[][]{{7, 7}}, 1),
+    WINDMILL(Siting.HIGH_EDGE, 14, new int[][]{{9, 9}}, 1),
 
     // ---- street furniture with a footprint --------------------------------------------------------------------------
     MARKET_STALL(Siting.SQUARE, 3, new int[][]{{3, 3}}, 0),

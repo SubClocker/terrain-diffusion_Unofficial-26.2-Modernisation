@@ -49,9 +49,9 @@ final class Dwellings {
         int beds = k.s.type().beds(k.s.variant());
         sh.two = kind == Kind.TALL || kind == Kind.TAVERN || kind == Kind.FARM && k.chance(0.4)
                 || kind == Kind.HOUSE && k.s.variant() >= 2 && k.s.settlementSize() >= 20 && k.chance(0.2);
-        if (sh.bz1 - sh.bz0 - 1 < 4) sh.two = false;   // no room for the stair
+        if (sh.bz1 - sh.bz0 - 1 < 5) sh.two = false;   // no room for the stair
         sh.stoneGround = kind == Kind.TALL || kind == Kind.TAVERN && k.chance(0.7) || k.chance(sh.two ? 0.5 : 0.15);
-        sh.h1 = sh.two ? 3 : (w >= 11 && k.chance(0.5) ? 4 : 3);
+        sh.h1 = sh.two ? 3 : (w >= 11 && k.chance(0.6) ? 5 : 4);
         sh.h2 = sh.two ? 3 : 0;
         int wallTop = sh.two ? sh.h1 + sh.h2 : sh.h1 - 1;
         sh.roofBase = wallTop + 1;
@@ -131,19 +131,22 @@ final class Dwellings {
         if (sh.two) {
             int sx = sh.doorX > (sh.bx0 + sh.bx1) / 2 ? sh.bx0 + 1 : sh.bx1 - 1;
             int z0 = sh.bz1 - 1;
-            for (int i = 0; i < 3; i++) {
+            // h1 + 1 steps: the last one lies in the upper floor, so every step is half a block (walkable by villagers)
+            for (int i = 0; i <= sh.h1; i++) {
                 int z = z0 - i;
                 k.set(sx, i, z, stair(st.woodStair, Direction.NORTH, false));
                 for (int y = 0; y < i; y++) k.set(sx, y, z, st.floorUpper);
                 keepG.add(new int[]{sx, z, 0});
-                if (i >= 1) k.set(sx, sh.h1, z, Blocks.AIR.defaultBlockState());
+                for (int y = i + 1; y <= i + 2; y++) k.set(sx, y, z, Blocks.AIR.defaultBlockState());   // headroom
+                keepU.add(new int[]{sx, z, 0});
             }
             k.set(sx, sh.h1, z0, st.floorUpper);
-            keepG.add(new int[]{sx, z0 - 3, 0});
-            keepU.add(new int[]{sx, z0 - 3});
-            keepU.add(new int[]{sx, z0, 0});
+            keepG.add(new int[]{sx, z0 - sh.h1 - 1, 0});
+            keepU.add(new int[]{sx, z0 - sh.h1 - 1});
+            // the way onto the bottom step (from the side: the back wall is behind it) stays clear
+            keepG.add(new int[]{sx == sh.bx0 + 1 ? sx + 1 : sx - 1, z0, 0});
             int rx = sx == sh.bx0 + 1 ? sx + 1 : sx - 1;
-            for (int z = z0 - 2; z <= z0 - 1; z++) { k.set(rx, sh.h1 + 1, z, st.fence); keepU.add(new int[]{rx, z, 0}); keepU.add(new int[]{sx, z, 0}); }
+            for (int z = z0 - 2; z <= z0 - 1; z++) { k.set(rx, sh.h1 + 1, z, st.fence); keepU.add(new int[]{rx, z, 0}); }
         }
         // ---- rooms
         int ix0 = sh.bx0 + 1, iz0 = sh.bz0 + 1, ix1 = sh.bx1 - 1, iz1 = sh.bz1 - 1;
@@ -451,20 +454,19 @@ final class Dwellings {
         windows(k, sh, bay, h1 + 2, 2, k.chance(0.5), k.chance(0.6));
         k.roof(0, 0, w - 1, d - 1, roofBase, k.chance(0.6) ? Kit.HIP : Kit.GABLE_X, Math.max(3, st.pitch2), st.roof);
         k.gables(bx0, bz0, bx1, bz1, roofBase, st.infillUpper, st.infillSlab);
-        // outside stair up the side to a door in the hall's side wall (left side, from the front)
-        int sx = 0, top = h1 + 1;
-        for (int i = 0; i < top; i++) {
-            int z = bz1 - top + 1 + i;
-            if (z < bz0 + 1) continue;
-            k.set(sx, i, z, stair(st.baseStair, Direction.SOUTH, false));
+        // outside stair up the side to a door in the hall's side wall (left side, from the front): it climbs from the
+        // back corner towards the front, one half block per step, the last step level with a landing at the door
+        int sx = 0, zs = d - 1, zl = zs - h1 - 1;
+        for (int i = 0; i <= h1; i++) {
+            int z = zs - i;
+            k.set(sx, i, z, stair(st.baseStair, Direction.NORTH, false));
             for (int y = 0; y < i; y++) k.set(sx, y, z, st.base);
-            for (int y = i + 1; y <= i + 2; y++) k.set(sx, y, z, Blocks.AIR.defaultBlockState());
+            for (int y = i + 1; y <= i + 3; y++) k.set(sx, y, z, Blocks.AIR.defaultBlockState());
         }
-        k.set(sx, h1, bz1, st.base);
-        k.air(sx, h1 + 1, bz1, sx, h1 + 2, bz1);
-        k.door(bx0, h1 + 1, bz1 - 1, Direction.WEST, st.door);
-        k.air(sx, h1 + 1, bz1 - 1, sx, h1 + 2, bz1 - 1);
-        k.set(sx, h1, bz1 - 1, st.base);
+        for (int y = 0; y <= h1; y++) k.set(sx, y, zl, st.base);
+        k.air(sx, h1 + 1, zl, sx, h1 + 3, zl);
+        k.door(bx0, h1 + 1, zl, Direction.WEST, st.door);
+        k.set(sx, h1 + 1, zl - 1, st.baseWall);
         // the hall: long table, benches, lectern, bookshelves, banners
         int y = h1 + 1;
         int zt = (bz0 + bz1) / 2;

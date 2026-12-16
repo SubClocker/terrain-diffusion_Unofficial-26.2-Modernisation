@@ -10,6 +10,7 @@ import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.IronBarsBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
@@ -175,6 +176,9 @@ final class Kit {
             if (blk instanceof CrossCollisionBlock || blk instanceof WallBlock) {
                 long k = e.getKey();
                 fixes.add(Map.entry(k, connect(kx(k), ky(k), kz(k), b)));
+            } else if (blk instanceof StairBlock) {
+                long k = e.getKey();
+                fixes.add(Map.entry(k, b.setValue(StairBlock.SHAPE, stairShape(kx(k), ky(k), kz(k), b))));
             }
         }
         for (var f : fixes) buf.put(f.getKey(), f.getValue());
@@ -184,6 +188,33 @@ final class Kit {
             if (isLight(b)) lights++;
             c.set(kx(k), ky(k), kz(k), b);
         }
+    }
+
+    /** The vanilla stair-shape rule (corners) worked out on the buffer, so roofs come out with their final shapes. */
+    private net.minecraft.world.level.block.state.properties.StairsShape stairShape(int x, int y, int z, BlockState b) {
+        Direction f = b.getValue(StairBlock.FACING);
+        Half half = b.getValue(StairBlock.HALF);
+        BlockState front = at(x + f.getStepX(), y, z + f.getStepZ());
+        if (front.getBlock() instanceof StairBlock && front.getValue(StairBlock.HALF) == half) {
+            Direction d1 = front.getValue(StairBlock.FACING);
+            if (d1.getAxis() != f.getAxis() && canTakeShape(x, y, z, b, d1.getOpposite()))
+                return d1 == f.getCounterClockWise() ? net.minecraft.world.level.block.state.properties.StairsShape.OUTER_LEFT
+                        : net.minecraft.world.level.block.state.properties.StairsShape.OUTER_RIGHT;
+        }
+        BlockState back = at(x - f.getStepX(), y, z - f.getStepZ());
+        if (back.getBlock() instanceof StairBlock && back.getValue(StairBlock.HALF) == half) {
+            Direction d2 = back.getValue(StairBlock.FACING);
+            if (d2.getAxis() != f.getAxis() && canTakeShape(x, y, z, b, d2))
+                return d2 == f.getCounterClockWise() ? net.minecraft.world.level.block.state.properties.StairsShape.INNER_LEFT
+                        : net.minecraft.world.level.block.state.properties.StairsShape.INNER_RIGHT;
+        }
+        return net.minecraft.world.level.block.state.properties.StairsShape.STRAIGHT;
+    }
+
+    private boolean canTakeShape(int x, int y, int z, BlockState b, Direction face) {
+        BlockState n = at(x + face.getStepX(), y, z + face.getStepZ());
+        return !(n.getBlock() instanceof StairBlock) || n.getValue(StairBlock.FACING) != b.getValue(StairBlock.FACING)
+                || n.getValue(StairBlock.HALF) != b.getValue(StairBlock.HALF);
     }
 
     static boolean isLight(BlockState b) {
@@ -389,6 +420,59 @@ final class Kit {
      * slabs; a stair only where a column steps a whole block above its lower neighbour at the top of the slope.
      */
     void roof(int x0, int z0, int x1, int z1, int baseY, int shape, int pitch2, Mat m) {
+        if (shape != FLAT && pitch2 >= 3) { stairRoof(x0, z0, x1, z1, baseY, shape, m); return; }
+        slabRoof(x0, z0, x1, z1, baseY, shape, pitch2, m);
+    }
+
+    /**
+     * A 45-degree roof of stairs (one row up per block), as built by hand: each row a line of stairs facing up the slope,
+     * the hip corners turned by the stair shapes, a slab ridge cap over an odd middle row. Gambrels: stairs up to the
+     * knee, then slabs at half a block per row. No full blocks.
+     */
+    private void stairRoof(int x0, int z0, int x1, int z1, int baseY, int shape, Mat m) {
+        int nx = x1 - x0 + 1, nz = z1 - z0 + 1;
+        boolean gambrel = shape == GAMBREL_X || shape == GAMBREL_Z;
+        int halfAcross = shape == GAMBREL_X || shape == GABLE_X ? (nz - 1) / 2 : (nx - 1) / 2;
+        int knee = gambrel ? Math.max(1, (halfAcross + 1) / 2) : Integer.MAX_VALUE;
+        for (int i = 0; i < nx; i++)
+            for (int j = 0; j < nz; j++) {
+                int kx = Math.min(i, nx - 1 - i), kz = Math.min(j, nz - 1 - j);
+                boolean alongZ;   // the slope rises along z (towards the middle in z)
+                int k;
+                switch (shape) {
+                    case GABLE_X, GAMBREL_X -> { k = kz; alongZ = true; }
+                    case GABLE_Z, GAMBREL_Z -> { k = kx; alongZ = false; }
+                    default -> { k = Math.min(kx, kz); alongZ = kz <= kx; }
+                }
+                int n = alongZ ? nz : nx, c = alongZ ? j : i;
+                Direction up = alongZ ? (2 * c < n - 1 ? Direction.SOUTH : Direction.NORTH) : (2 * c < n - 1 ? Direction.EAST : Direction.WEST);
+                boolean peak = 2 * c == n - 1;   // the single middle row of an odd span: ridge cap
+                int x = x0 + i, z = z0 + j;
+                boolean ridge = peak;
+                if (k <= knee) {
+                    int y = baseY + k;
+                    if (ridge) {
+                        BlockState b = bottom(slabFor(m, x, y, z, true));
+                        set(x, y, z, b);
+                        roofBottom.put(ck(x, z), 2 * y);
+                        roofTop.put(ck(x, z), 2 * y + 1);
+                    } else {
+                        set(x, y, z, stair(m.stair, up, false));
+                        roofBottom.put(ck(x, z), 2 * y);
+                        roofTop.put(ck(x, z), 2 * y + 2);
+                    }
+                } else {
+                    int hu = 2 * (baseY + knee + 1) + (k - knee - 1);
+                    int y = hu >> 1;
+                    boolean hiHalf = (hu & 1) == 1;
+                    set(x, y, z, hiHalf ? top(slabFor(m, x, y, z, ridge)) : bottom(slabFor(m, x, y, z, ridge)));
+                    roofBottom.put(ck(x, z), hu);
+                    roofTop.put(ck(x, z), hu + 1);
+                }
+            }
+    }
+
+    private void slabRoof(int x0, int z0, int x1, int z1, int baseY, int shape, int pitch2, Mat m) {
         int nx = x1 - x0 + 1, nz = z1 - z0 + 1;
         int[][] top = new int[nx][nz];
         for (int i = 0; i < nx; i++)
