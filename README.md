@@ -480,7 +480,7 @@ Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page
   arteries and lanes; bridges, and quays that follow the river bank or the coast. About 80 % of a settlement's area is
   farmland (fields, pasture, orchards, outlying farmsteads), sprawling further round larger villages.
 - **Buildings drawn procedurally** in a regional style: timber frames with log posts standing proud of plank or daub
-  infill, stone ground floors, slab-shingle roofs (gabled, hipped, gambrel, flat in the dry south) with a 1-block
+  infill, stone ground floors, stair and slab roofs (gabled, hipped, gambrel, flat in the dry south) with a 1-block
   overhang, shutters, flower boxes, chimneys, furnished rooms and clutter outside. Materials follow the climate and the
   trees that grow there (oak and dark oak, spruce in the cold, acacia and mud brick in hot dry country, jungle and
   bamboo in the wet tropics). Types: cottages and longhouses, two-storey houses, farmhouses, chapel or parish church

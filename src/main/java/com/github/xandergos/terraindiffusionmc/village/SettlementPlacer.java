@@ -50,6 +50,8 @@ public final class SettlementPlacer {
         if (p.rejected) return st;
         BlockSink sink = shiftX == 0 ? world : new Shifted(world, shiftX);
         int x0 = (chunkX << 4) - shiftX, z0 = chunkZ << 4;
+        // fields keep off the farm tracks (with a verge) and off the farmyards of outlying farmsteads
+        byte[] noField = fieldMask(p, x0, z0);
         // ---- 1. cells: fields, streets, yards, gardens, quays ------------------------------------------------------
         for (int z = z0; z < z0 + 16; z++)
             for (int x = x0; x < x0 + 16; x++) {
@@ -58,6 +60,9 @@ public final class SettlementPlacer {
                     cell(p, sink, x, z, k);
                     if (k == SettlementPlan.STREET || k == SettlementPlan.SQUARE) st.streetCells++;
                 } else if (k == SettlementPlan.NONE && p.inFarmland(x, z)) {
+                    int m = noField[((z - z0) << 4) | (x - x0)];
+                    if (m == 2) { farmyard(p, sink, x, z); continue; }
+                    if (m == 1) { verge(p, sink, x, z); continue; }
                     int r = field(p, sink, x, z);
                     if (r > 0) st.fieldCells++;
                     if (r == 2) st.arableCells++;
@@ -199,9 +204,72 @@ public final class SettlementPlacer {
     private static void clearPlants(BlockSink sink, int x, int s, int z) {
         for (int yy = s; yy < s + 3; yy++) {
             BlockState b = sink.get(x, yy, z);
-            if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES)))
+            if (!b.isAir() && (b.canBeReplaced() || b.is(BlockTags.FLOWERS) || b.is(BlockTags.LEAVES) || b.is(BlockTags.CROPS)
+                    || b.getBlock() instanceof net.minecraft.world.level.block.VegetationBlock
+                    || b.getBlock() instanceof net.minecraft.world.level.block.StemBlock))
                 sink.set(x, yy, z, AIR);
         }
+    }
+
+    /** Farmyard half-widths around a farmstead's yard point (covers the farmhouse, barn and third building plus a margin). */
+    static final int YARD_W = 24, YARD_N = 26, YARD_S = 14;
+
+    /**
+     * Per column of the chunk: 0 field allowed, 1 verge of a farm track (grass, no crops), 2 farmyard of an outlying
+     * farmstead. Worked out from the plan alone (no terrain), so every chunk agrees.
+     */
+    static byte[] fieldMask(SettlementPlan p, int x0, int z0) {
+        byte[] m = new byte[256];
+        for (SettlementPlan.Farmstead f : p.farmsteads) {
+            int ax = f.x() - YARD_W, bx = f.x() + YARD_W, az = f.z() - YARD_N, bz = f.z() + YARD_S;
+            if (bx < x0 || ax > x0 + 15 || bz < z0 || az > z0 + 15) continue;
+            for (int z = Math.max(az, z0); z <= Math.min(bz, z0 + 15); z++)
+                for (int x = Math.max(ax, x0); x <= Math.min(bx, x0 + 15); x++) {
+                    // rounded corners
+                    int cx = Math.max(0, Math.max(ax + 6 - x, x - (bx - 6))), cz = Math.max(0, Math.max(az + 6 - z, z - (bz - 6)));
+                    if (cx * cx + cz * cz <= 36) m[((z - z0) << 4) | (x - x0)] = 2;
+                }
+        }
+        for (SettlementPlan.Track t : p.tracks) {
+            double hw = t.width() / 2.0 + 1.6;
+            for (int i = 0; i < t.xs().length - 1; i++) {
+                double ax = t.xs()[i], az = t.zs()[i], bx = t.xs()[i + 1], bz = t.zs()[i + 1];
+                if (Math.max(ax, bx) + hw < x0 || Math.min(ax, bx) - hw > x0 + 16 || Math.max(az, bz) + hw < z0 || Math.min(az, bz) - hw > z0 + 16) continue;
+                double dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
+                for (int z = z0; z < z0 + 16; z++)
+                    for (int x = x0; x < x0 + 16; x++) {
+                        double px = x + 0.5 - ax, pz = z + 0.5 - az;
+                        double u = l2 == 0 ? 0 : Math.max(0, Math.min(1, (px * dx + pz * dz) / l2));
+                        double ex = px - u * dx, ez = pz - u * dz;
+                        int c = ((z - z0) << 4) | (x - x0);
+                        if (ex * ex + ez * ez <= hw * hw && m[c] == 0) m[c] = 1;
+                    }
+            }
+        }
+        return m;
+    }
+
+    /** Grass verge beside a farm track: no crops, a few weeds. */
+    private static void verge(SettlementPlan p, BlockSink sink, int x, int z) {
+        if (!sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) return;
+        int s = sink.surface(x, z);
+        BlockState top = sink.get(x, s - 1, z);
+        if (!(top.is(BlockTags.DIRT) || top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.FARMLAND))) return;
+        clearPlants(sink, x, s, z);
+        sink.set(x, s - 1, z, Blocks.GRASS_BLOCK.defaultBlockState());
+        if ((hash(p, x, z) & 7) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
+    }
+
+    /** The trodden yard of an outlying farmstead: grass and coarse dirt, no crops. */
+    private static void farmyard(SettlementPlan p, BlockSink sink, int x, int z) {
+        if (!sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) return;
+        int s = sink.surface(x, z);
+        BlockState top = sink.get(x, s - 1, z);
+        if (!(top.is(BlockTags.DIRT) || top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.FARMLAND))) return;
+        clearPlants(sink, x, s, z);
+        long h = hash(p, x, z);
+        sink.set(x, s - 1, z, (h & 7) < 2 ? Blocks.COARSE_DIRT.defaultBlockState() : Blocks.GRASS_BLOCK.defaultBlockState());
+        if ((h & 31) == 3) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
     }
 
     private static boolean waterCell(SettlementPlan p, int x, int z) {

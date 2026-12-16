@@ -429,9 +429,10 @@ final class Works {
         // hay loft over the back half, ladder, loft door with a hoist beam in the front gable
         int lz = z0 + (z1 - z0) / 2;
         k.floor(x0 + 1, lz, x1 - 1, z1 - 1, h - 2, st.floorUpper);
-        for (int x = x0 + 1; x <= x1 - 1; x++) for (int z = lz + 1; z <= z1 - 1; z++) if (k.h(x, 1, z) < 0.6) { k.set(x, h - 1, z, B("hay_block")); if (k.h(x, 2, z) < 0.4) k.set(x, h, z, B("hay_block")); }
+        // a walkway along the loft's front rail, from the ladder; bales behind it
+        for (int x = x0 + 1; x <= x1 - 1; x++) for (int z = lz + 2; z <= z1 - 1; z++) if (k.h(x, 1, z) < 0.6) { k.set(x, h - 1, z, B("hay_block")); if (k.h(x, 2, z) < 0.4) k.set(x, h, z, B("hay_block")); }
         for (int pass = 0; pass < 2; pass++)       // no dark nooks between the bales: fill cells walled in on three sides
-            for (int x = x0 + 1; x <= x1 - 1; x++) for (int z = lz + 1; z <= z1 - 1; z++) {
+            for (int x = x0 + 1; x <= x1 - 1; x++) for (int z = lz + 2; z <= z1 - 1; z++) {
                 if (k.drawn(x, h - 1, z) && !k.at(x, h - 1, z).isAir()) continue;
                 int shut = 0;
                 for (int[] o : new int[][]{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) { int ax = x + o[0], az = z + o[1]; if (ax <= x0 || ax >= x1 || az <= lz || az >= z1 || k.drawn(ax, h - 1, az) && !k.at(ax, h - 1, az).isAir()) shut++; }
@@ -462,7 +463,6 @@ final class Works {
         k.torch(cx, h, z1 - 1, Direction.NORTH);
         k.set(x1 - 1, h - 1, lz + 1, B("lantern"));
         k.set(x0 + 2, h - 1, z1 - 1, B("lantern"));
-        k.set(x0 + 2, h - 1, lz + 1, B("lantern"));
         k.set(cx, h - 1, z1 - 1, B("lantern"));
         k.yardClutter(x0, z0, x1, z1, 0.25);
         k.flush();

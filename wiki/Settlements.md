@@ -25,7 +25,8 @@ already has, so placing a village never runs the terrain model again.
 - **Bridges** where a street crosses water and **quays** along the river bank or the coast in some waterside villages.
 - About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
   cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
-  round a yard). Larger villages sprawl further.
+  round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
+  buildings) and leave a grass verge along every farm track, so no crops grow under houses or on paths.
 - Every building faces a street, the square, a quay or (for farmsteads) its yard; its door opens onto that frontage.
 
 ## What a settlement contains
@@ -67,9 +68,12 @@ the same building (designs are drawn chunk by chunk and agree across chunk borde
   - *Steppe*: low houses, packed mud and granite, shallow roofs.
   - *Wet tropics*: jungle, mangrove and bamboo, steep roofs with wide eaves.
 - **Frames**: log corner and bay posts standing proud of the wall plane, beams at each floor, corbels under jetties.
-- **Roofs**: gabled, hipped or (barns) gambrel, drawn as a slab heightfield so slopes are smooth half-block steps with
-  a 1-block overhang; a few percent of the slabs in an alternate shade for weathering; ridge slabs; gable ends filled
-  with infill and king posts. About 94 % of roof blocks are slabs, the rest stairs at the top step.
+- **Roofs**: gabled, hipped or (barns) gambrel with a 1-block overhang. Steep roofs are rows of stairs rising one block
+  per row (hip corners take the stair corner shapes) with a slab ridge cap; shallow roofs (dry and steppe country) are
+  slabs rising half a block per row; gambrels have stairs up to the knee and slabs above. No full blocks in the roof
+  slopes. A few percent of the slabs in an alternate shade for weathering; gable ends filled with infill and king posts.
+- **Stairs** inside two-storey houses rise half a block per step, the last step level with the upper floor, with
+  headroom kept and the way onto the bottom step kept free of furniture.
 - **Ground floors** of two-storey houses in stone; plinths on sloping plots; mossy and cracked stone here and there.
 - **Details**: shutters (open trapdoors), window boxes and flower pots, door lanterns on brackets, benches, firewood
   stacks, barrels, composters, laundry lines, lantern posts, chimneys with smoking campfires.
@@ -80,7 +84,7 @@ the same building (designs are drawn chunk by chunk and agree across chunk borde
 
 | Type | Design |
 |---|---|
-| House | Cottage or longhouse (living end and byre with hay and a cow or sheep), one or two storeys, sizes 7x6 to 13x7 |
+| House | Cottage or longhouse (living end and byre with hay and a cow or sheep), one or two storeys, sizes 9x8 to 15x9 (footprint with eaves), walls 4-5 blocks high |
 | Tall house | Two storeys, stone ground floor, stair, often a jetty |
 | Farmhouse | Larger house with a composter (farmer) outside, often with a byre |
 | Tavern | Two storeys, double doors, taproom with counter, barrels and tables, sign and lantern, rooms upstairs |
