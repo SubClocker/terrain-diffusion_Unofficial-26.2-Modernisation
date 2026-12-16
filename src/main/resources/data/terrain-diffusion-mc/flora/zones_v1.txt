@@ -1,0 +1,79 @@
+# Vegetation zones (Java: worldgen/flora/FloraZones). Every biome belongs to one zone; the zone says which
+# species of species_v1.txt belong to the biome's character, how much tree and shrub cover it carries and how
+# big its trees grow. The climate envelopes then choose among the zone's species and thin them.
+#   zone NAME | parameters | core=... | minor=... | field=... | nofield=... | biomes=...
+# parameters: tree, shrub (cover factors, 0 = none), size (0 no trees; 1 stunted: cold or small forms only;
+#   2 no old-growth forms; 3 all), giant (share of emergent giants and old-growth 2x2 trunks, 0 = none).
+# core: the species that make the biome; they grow there even where the column's own climate misses their
+#   envelope (the classifier reads a displaced, corrected climate). minor: admixture, only where the climate
+#   fits. Species not listed do not grow in the zone. field: zoned ground plants (flag "zoned") allowed;
+#   nofield: ground plants kept out. Where two zones meet, the species of both mix over about 8 blocks, each
+#   thinning towards the other side. Biomes of zone ANY (coasts, cliffs, azonal landforms, seas) take the zone
+#   of the zonal biome next to them, or grow by climate alone where there is none within 8 blocks.
+
+zone ANY | tree=1 shrub=0.5 size=3 giant=0.3 | biomes=coral_reef,tropical_sea,temperate_sea,cold_sea,polar_sea,sandy_beach,shingle_beach,sea_cliffs,coral_lagoon,seagrass_meadow,kelp_forest,iceberg_sea,polynya,coastal_dune_field,black_sand_beach,chalk_cliffs,salt_marsh,tidal_mudflats,geothermal_fields,basalt_plains,lava_tubes,riparian_forest,alluvial_fan,badlands,slot_canyons,karst_stone_forest,salt_flats,inselbergs,travertine_terraces,mossy_lava_field,kipuka_forest,painted_hills,slickrock_domes,limestone_pavement,gypsum_dunes,balancing_rocks
+
+# ---------------- cold ----------------
+zone POLAR | tree=0 shrub=0 size=0 giant=0 | nofield=fern,fern_tropical,bush,berries,firefly_bush,grass_c3,sedge,dandelion,oxeye,poppy,lily_valley,pitcher,moss,litter,fungi | biomes=ice_sheet,ice_shelf,pack_ice,nunataks,blue_ice_area,melt_pond_ice_shelf,ridged_multiyear_ice,dry_valley,alpine_glacier,debris_covered_glacier,rock_glacier,polar_desert,polygon_ground
+zone TUNDRA_BARE | tree=0 shrub=0.12 size=0 giant=0 | core=salix_arctica | nofield=fern,fern_tropical,bush,berries,firefly_bush,dandelion,oxeye,poppy,lily_valley,pitcher,litter,fungi | biomes=high_arctic_tundra,alpine_fellfield,alpine_scree
+zone TUNDRA | tree=0 shrub=0.2 size=0 giant=0 | core=salix_arctica,betula_nana | nofield=fern,fern_tropical,bush,berries,firefly_bush,dandelion,oxeye,poppy,lily_valley,litter,fungi | biomes=alpine_tundra,tussock_tundra,wet_sedge_tundra,palsa_mire,kobresia_meadow,alpine_steppe
+zone TUNDRA_SHRUB | tree=0 shrub=0.45 size=0 giant=0 | core=betula_nana,salix_arctica | minor=juniperus_communis | nofield=fern,fern_tropical,bush,firefly_bush,dandelion,oxeye,poppy,lily_valley,litter,fungi | biomes=shrub_tundra
+zone FOREST_TUNDRA | tree=0.3 shrub=0.3 size=1 giant=0 | core=picea,picea_mariana,larix,betula,betula_nana,salix_arctica | minor=pinus_sylvestris,juniperus_communis | nofield=fern_tropical,bush,firefly_bush,poppy,lily_valley | biomes=forest_tundra
+zone KRUMMHOLZ | tree=0.4 shrub=0.3 size=1 giant=0 | core=abies_lasiocarpa,pinus_cembra,picea,larix,juniperus_communis | minor=pinus_flexilis,betula,betula_nana,salix_arctica | nofield=fern_tropical,bush,firefly_bush,poppy | biomes=krummholz_treeline,dwarf_mountain_pine
+zone MOUNTAIN_BIRCH | tree=0.6 shrub=0.3 size=2 giant=0 | core=betula,juniperus_communis | minor=populus_tremula,picea,pinus_sylvestris,betula_nana,salix_arctica | nofield=fern_tropical,firefly_bush | biomes=mountain_birch_woodland,moth_killed_birch_woodland
+zone SUBALPINE | tree=1 shrub=0.3 size=3 giant=0 | core=abies_lasiocarpa,picea,larix,pinus_cembra,juniperus_communis | minor=pinus_flexilis,pinus_longaeva,betula,populus_tremula,pinus_sylvestris,tsuga,alnus,betula_nana,salix_arctica | nofield=fern_tropical,firefly_bush | biomes=subalpine_forest,larch_stone_pine_forest,subalpine_meadow,avalanche_track,mountain_hemlock_parkland
+zone BOREAL | tree=1 shrub=0.3 size=3 giant=0 | core=picea,pinus_sylvestris,larix,betula,picea_mariana,populus_tremula,juniperus_communis | minor=abies_lasiocarpa,alnus,salix,salix_arctica,betula_nana | nofield=fern_tropical,firefly_bush | biomes=boreal_forest,burned_taiga,lichen_woodland,black_spruce_muskeg,larch_burn,steppe_pine_bor
+zone BOREAL_RAIN | tree=1 shrub=0.3 size=3 giant=0.5 | core=picea_sitchensis,tsuga,picea,alnus | minor=thuja,abies_lasiocarpa,betula,salix,juniperus_communis,salix_arctica | field=heath | nofield=fern_tropical,firefly_bush | biomes=boreal_rainforest
+
+# ---------------- temperate ----------------
+zone HEMIBOREAL | tree=1 shrub=0.35 size=3 giant=0 | core=picea,pinus_sylvestris,betula,populus_tremula,quercus,tilia,corylus | minor=acer,abies_alba,fagus,alnus,salix,carpinus,juniperus_communis | field=heath | nofield=fern_tropical | biomes=hemiboreal_forest,silver_birch_forest,quaking_aspen_grove
+zone TEMPERATE | tree=1 shrub=0.35 size=3 giant=0.12 | core=quercus,fagus,acer,tilia,carpinus,betula,corylus | minor=quercus_old,prunus,abies_alba,tsuga,pinus_sylvestris,populus_tremula,alnus,salix,populus_deltoides,picea,rhododendron,ilex | field=heath | nofield=fern_tropical | biomes=temperate_deciduous_forest,old_growth_beech_forest,oak_barrens
+zone PARKLAND | tree=0.5 shrub=0.3 size=3 giant=0 | core=quercus,populus_tremula,betula,pinus_sylvestris | minor=tilia,acer,populus_deltoides,salix,alnus,corylus,artemisia,juniperus_communis | nofield=fern_tropical | biomes=forest_steppe,mountain_forest_steppe,aspen_parkland,oak_savanna
+zone MONTANE_CONIFER | tree=1 shrub=0.3 size=3 giant=0.2 | core=abies_alba,picea,pseudotsuga,pinus_ponderosa,tsuga | minor=larix,pinus_sylvestris,acer,fagus,populus_tremula,betula,thuja,corylus,juniperus_communis,arctostaphylos,ceanothus | nofield=fern_tropical | biomes=montane_conifer_forest
+zone TEMP_RAINFOREST | tree=1 shrub=0.4 size=3 giant=1 | core=tsuga,thuja,picea_sitchensis,pseudotsuga,acer,alnus | minor=abies_alba,notholithocarpus,rhododendron,corylus,ilex | field=heath | nofield=fern_tropical | biomes=perhumid_rainforest,mossy_maple_flats
+zone REDWOOD | tree=1 shrub=0.4 size=3 giant=1 | core=sequoia,pseudotsuga,notholithocarpus,tsuga,acer | minor=thuja,alnus,quercus,rhododendron,corylus,ilex | nofield=fern_tropical | biomes=redwood_rainforest,old_growth_redwood_grove
+zone SEQUOIA | tree=1 shrub=0.3 size=3 giant=1 | core=sequoiadendron,abies_alba,pinus_ponderosa,pseudotsuga | minor=quercus,acer,arctostaphylos,ceanothus,corylus | nofield=fern_tropical | biomes=giant_sequoia_grove
+zone VALDIVIAN | tree=1 shrub=0.4 size=3 giant=0.6 | core=nothofagus,podocarpus,laurus,cyathea | minor=agathis,eucalyptus,ilex | field=bamboo | biomes=valdivian_rainforest
+zone KAURI | tree=1 shrub=0.4 size=3 giant=1 | core=agathis,podocarpus,nothofagus,cyathea | minor=laurus,eucalyptus,ilex | biomes=kauri_forest
+zone HEATH | tree=0.15 shrub=0.55 size=2 giant=0 | core=juniperus_communis | minor=betula,pinus_sylvestris,quercus,corylus | field=heath | nofield=fern_tropical | biomes=heathland,juniper_sand_heath
+zone MIRE | tree=0.2 shrub=0.3 size=2 giant=0 | core=salix_arctica | minor=picea_mariana,betula,alnus,salix,pinus_sylvestris,betula_nana,juniperus_communis | field=heath | nofield=fern_tropical | biomes=peat_bog,fen,string_bog,freshwater_marsh,reed_bed,wet_meadow,tussock_sedge_meadow,prairie_potholes
+zone CARR | tree=1 shrub=0.3 size=3 giant=0 | core=alnus,salix | minor=betula,picea,populus_tremula,quercus,corylus | nofield=fern_tropical | biomes=alder_carr
+zone BOTTOMLAND | tree=1 shrub=0.3 size=3 giant=0.1 | core=quercus,acer,populus_deltoides,salix,taxodium | minor=alnus,carpinus,quercus_virginiana,ilex,corylus | biomes=bottomland_hardwood_forest
+
+# ---------------- Mediterranean and dry woodland ----------------
+zone MED_WOODLAND | tree=0.8 shrub=0.5 size=3 giant=0 | core=quercus_ilex,pinus_pinea,olea,quercus,quercus_scrub | minor=cupressus_sempervirens,cupressus,eucalyptus,adenostoma,arctostaphylos,ceanothus,protea | nofield=fern_tropical | biomes=mediterranean_woodland,blue_oak_woodland,dehesa,closed_cone_pine_forest
+zone CHAPARRAL | tree=0.2 shrub=0.55 size=2 giant=0 | core=adenostoma,arctostaphylos,ceanothus,quercus_scrub | minor=protea,artemisia,quercus_ilex,pinus_pinea,olea,cupressus,pinus_edulis,juniperus_osteosperma,yucca,cylindropuntia | nofield=fern,fern_tropical,moss | biomes=desert_chaparral,coastal_sage_scrub,chamise_chaparral,maritime_chaparral,montane_chaparral,maritime_succulent_scrub,gambel_oak_scrub
+zone FYNBOS | tree=0.1 shrub=0.55 size=2 giant=0 | core=protea,quercus_scrub | minor=adenostoma,arctostaphylos,ceanothus,olea,eucalyptus_mallee | nofield=fern,fern_tropical,moss | biomes=fynbos,renosterveld,kwongan_heath
+zone MALLEE | tree=0.6 shrub=0.5 size=2 giant=0 | core=eucalyptus_mallee,saltbush | minor=eucalyptus,protea,quercus_scrub | nofield=fern,fern_tropical,moss | biomes=mallee
+zone DRY_WOODLAND | tree=0.6 shrub=0.5 size=3 giant=0 | core=pinus_edulis,juniperus_osteosperma,artemisia | minor=pinus_ponderosa,pinus_flexilis,quercus_scrub,arctostaphylos,cylindropuntia,yucca | nofield=fern,fern_tropical,moss | biomes=pinyon_juniper_woodland
+zone BRISTLECONE | tree=0.5 shrub=0.3 size=3 giant=0 | core=pinus_longaeva,pinus_flexilis | minor=pinus_edulis,juniperus_osteosperma,artemisia,juniperus_communis | nofield=fern,fern_tropical,moss,bush | biomes=bristlecone_pine_woodland
+zone JOSHUA | tree=0.5 shrub=0.5 size=3 giant=0 | core=yucca,larrea | minor=juniperus_osteosperma,cylindropuntia,cactaceae,artemisia | nofield=fern,fern_tropical,moss,bush | biomes=joshua_tree_woodland
+
+# ---------------- steppe and desert ----------------
+zone STEPPE_COLD | tree=0.08 shrub=0.12 size=2 giant=0 | core=artemisia | minor=saltbush,haloxylon,juniperus_communis,populus_deltoides,salix,populus_tremula,betula,pinus_sylvestris,quercus,juniperus_osteosperma | nofield=fern,fern_tropical,moss | biomes=cold_steppe,saline_steppe,shortgrass_prairie,sandhills_prairie,mixed_grass_prairie,tallgrass_prairie,flint_hills_prairie,desert_steppe
+zone SHRUB_STEPPE | tree=0.05 shrub=0.5 size=2 giant=0 | core=artemisia | minor=saltbush,haloxylon,juniperus_osteosperma,pinus_edulis,populus_deltoides,salix | nofield=fern,fern_tropical,moss | biomes=shrub_steppe,basalt_scabland
+zone STEPPE_WARM | tree=0.1 shrub=0.4 size=2 giant=0 | core=prosopis,saltbush | minor=larrea,artemisia,vachellia,populus_deltoides,salix,washingtonia,cylindropuntia,cactaceae,yucca | nofield=fern,fern_tropical,moss | biomes=warm_steppe,succulent_karoo,chenopod_shrubland,semi_desert_grassland
+zone THORN | tree=1 shrub=0.6 size=2 giant=0 | core=vachellia,prosopis | minor=colophospermum,washingtonia,cactaceae,cylindropuntia,salix,adansonia | nofield=fern,fern_tropical,moss | biomes=espinal,thornveld,black_clay_thornveld,mesquite_coppice_dunes,spiny_thicket,thorn_savanna
+zone PALM_GROVE | tree=0.5 shrub=0.3 size=3 giant=0 | core=washingtonia | minor=vachellia,prosopis,salix,phoenix | nofield=fern,fern_tropical,moss | biomes=yatay_palm_grove,palm_grassland
+zone DESERT_HOT | tree=0.05 shrub=0.4 size=2 giant=0 | core=larrea,cactaceae | minor=carnegiea,cylindropuntia,saltbush,prosopis,phoenix,washingtonia,vachellia,yucca | nofield=fern,fern_tropical,moss,bush,firefly_bush | biomes=hot_desert,coastal_desert,hamada,lomas_fog_oasis,gibber_plain
+zone CACTUS | tree=0.05 shrub=0.6 size=2 giant=0 | core=carnegiea,cylindropuntia,cactaceae,larrea | minor=prosopis,yucca,saltbush | nofield=fern,fern_tropical,moss,bush,firefly_bush | biomes=cactus_bajada
+zone OASIS | tree=1 shrub=0.3 size=3 giant=0 | core=phoenix,washingtonia | minor=prosopis,vachellia,saltbush | nofield=fern,moss | biomes=desert_palm_oasis
+zone DESERT_COLD | tree=0.03 shrub=0.35 size=2 giant=0 | core=haloxylon,artemisia | minor=saltbush,populus_deltoides,salix | nofield=fern,fern_tropical,moss,bush,firefly_bush | biomes=cold_desert,takyr_clay_pan,saxaul_woodland
+zone PUNA | tree=0.3 shrub=0.3 size=2 giant=0 | core=polylepis,dendrosenecio | nofield=fern,fern_tropical,bush,firefly_bush,litter | biomes=puna_desert,bofedal,afroalpine_moorland
+
+# ---------------- warm and tropical ----------------
+zone SUBTROPICAL | tree=1 shrub=0.4 size=3 giant=0.15 | core=laurus,quercus_virginiana,quercus_montane,ilex | minor=pinus_palustris,pinus_tropical,acer,quercus,taxodium,salix,serenoa,washingtonia,cyathea | field=bamboo | biomes=subtropical_evergreen_forest
+zone LONGLEAF | tree=0.6 shrub=0.5 size=3 giant=0 | core=pinus_palustris,serenoa | minor=quercus_virginiana,laurus,taxodium,ilex | biomes=longleaf_pine_flatwoods
+zone EUCALYPT | tree=1 shrub=0.35 size=3 giant=0.1 | core=eucalyptus | minor=laurus,cyathea,ilex,protea,podocarpus | biomes=eucalypt_forest
+zone GUM_WOODLAND | tree=0.5 shrub=0.3 size=3 giant=0 | core=eucalyptus | minor=eucalyptus_mallee,vachellia,prosopis | nofield=fern,fern_tropical,moss | biomes=grassy_gum_woodland
+zone SWAMP | tree=1 shrub=0.3 size=3 giant=0.1 | core=taxodium | minor=salix,acer,quercus_virginiana,washingtonia,alnus,laurus,serenoa,ilex | biomes=deepwater_swamp
+zone CLOUD | tree=1 shrub=0.3 size=3 giant=0.1 | core=montane_cloud,cyathea,quercus_montane | minor=podocarpus,laurus,ilex,psychotria | field=bamboo | biomes=cloud_forest
+zone CLOUD_ELFIN | tree=0.8 shrub=0.4 size=1 giant=0 | core=montane_cloud,ilex | minor=polylepis,cyathea | biomes=elfin_cloud_forest
+zone TROPICAL_RAIN | tree=1 shrub=0.35 size=3 giant=0.5 | core=dipterocarp,semi_evergreen,ceiba,psychotria | minor=ficus,cyathea,cocos | field=bamboo | biomes=tropical_rainforest,kerangas_heath_forest
+zone MONSOON | tree=1 shrub=0.35 size=3 giant=0.2 | core=tectona,semi_evergreen,psychotria | minor=dipterocarp,ficus,ceiba,brachystegia,vachellia | field=bamboo | biomes=monsoon_forest,semi_evergreen_forest,dry_dipterocarp_woodland,forest_savanna_mosaic
+zone BAMBOO | tree=0.5 shrub=0.3 size=3 giant=0.1 | core=semi_evergreen,tectona | minor=dipterocarp,ficus,psychotria | field=bamboo | biomes=bamboo_forest
+zone SAVANNA | tree=1 shrub=0.25 size=3 giant=0.15 | core=vachellia | minor=brachystegia,adansonia,colophospermum,ficus,washingtonia,prosopis | nofield=fern,fern_tropical,moss | biomes=open_savanna,wooded_savanna,montane_savanna,murundu_savanna,flooded_savanna,bowal_ironstone_grassland,flooded_grassland
+zone BAOBAB | tree=1 shrub=0.25 size=3 giant=0.6 | core=vachellia,adansonia | minor=colophospermum,prosopis | nofield=fern,fern_tropical,moss | biomes=baobab_savanna
+zone MOPANE | tree=1 shrub=0.25 size=3 giant=0.1 | core=colophospermum | minor=vachellia,adansonia,prosopis | nofield=fern,fern_tropical,moss | biomes=mopane_woodland
+zone MANGROVE | tree=1 shrub=0.4 size=3 giant=0 | core=rhizophora | minor=nypa,cocos | nofield=fern,moss | biomes=mangrove_forest
+zone NIPA | tree=0.5 shrub=0.7 size=3 giant=0 | core=nypa | minor=rhizophora,cocos | nofield=fern,moss | biomes=nipa_palm_swamp

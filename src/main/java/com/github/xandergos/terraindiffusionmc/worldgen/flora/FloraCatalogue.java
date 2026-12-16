@@ -61,7 +61,7 @@ public final class FloraCatalogue {
         public final Set<String> flags = new HashSet<>();
         /** Flags as booleans, for the hot paths. */
         public boolean pioneer, fire, clone, riparian, open, under, clump, flower, coastal, snowOk, sandOk,
-                needWater, shrubEdge, oldOnly, regen;
+                needWater, shrubEdge, oldOnly, regen, zoned;
 
         Species(String id, Layer layer, int index, Form[] cold, Form[] small, Form[] mature, Form[] old, Block[] blocks) {
             this.id = id;
@@ -269,6 +269,7 @@ public final class FloraCatalogue {
         s.shrubEdge = s.flags.contains("shrubedge");
         s.oldOnly = s.flags.contains("oldonly");
         s.regen = s.flags.contains("regen");
+        s.zoned = s.flags.contains("zoned");
         return s;
     }
 
