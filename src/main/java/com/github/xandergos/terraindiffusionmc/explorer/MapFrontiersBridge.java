@@ -72,7 +72,7 @@ public final class MapFrontiersBridge {
 
     /**
      * The overworld's frontiers as plain maps: id, name1, name2, color (#rrggbb), webmap (whether the owner shows it on
-     * web maps), personal, shape ("vertex", "path" or "chunk") and vertices [[x, z], ...] in block coordinates (chunk
+     * web maps), personal, owner (the owner's name, when known), shape ("vertex", "path" or "chunk") and vertices [[x, z], ...] in block coordinates (chunk
      * shapes: chunks [[cx, cz], ...]). The global frontiers always (through the public API); the personal frontiers
      * of {@code viewer} too when one is given (the player whose /td-explore link the page was opened with) and
      * MapFrontiers' store can be reached, which the public API does not offer: other players' personal frontiers are
@@ -143,6 +143,11 @@ public final class MapFrontiersBridge {
             points[0]++;
         }
         f.put(type.equals("chunk") ? "chunks" : "vertices", pts);
+        try {   // the owner's name, where this MapFrontiers version gives one
+            Object owner = call(v, "owner");
+            Object name = owner == null ? null : call(owner, "name");
+            if (name != null && !String.valueOf(name).isBlank()) f.put("owner", String.valueOf(name));
+        } catch (ReflectiveOperationException | RuntimeException ignored) { }
         Object coll = call(v, "collectionId");
         if (coll instanceof Optional<?> o && o.isPresent()) f.put("collection", String.valueOf(o.get()));
         return f;

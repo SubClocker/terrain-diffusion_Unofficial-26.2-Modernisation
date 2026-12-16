@@ -110,6 +110,7 @@ public final class ExplorerServer {
         server.createContext("/api/teleport", guard(ExplorerServer::handleTeleport));
         server.createContext("/api/whoami", guard(ExplorerServer::handleWhoAmI));
         server.createContext("/api/frontiers", guard(ExplorerServer::handleFrontiers));
+        server.createContext("/api/frontier_stats", heavy(guard(ExplorerServer::handleFrontierStats)));
         server.createContext("/api/planet_grid", heavy(guard(ExplorerServer::handlePlanetGrid)));
         // Requests that may wait for the terrain pipeline run on their own pool (see heavy()), so the page, the
         // players, waypoints and teleport keep answering while tiles compute. The pipeline itself still runs one
@@ -989,6 +990,25 @@ public final class ExplorerServer {
         resp.put("frontiers", MapFrontiersBridge.overworldFrontiers(owner != null ? owner.player() : null));
         resp.put("personal", owner != null && owner.player() != null);
         sendJson(ex, 200, resp);
+    }
+
+    /**
+     * POST /api/frontier_stats {rings | chunks, mode} → the true ground areas (land, sea, lakes, rivers), perimeter,
+     * length, width and the climate and relief of one frontier: see {@link ExplorerFrontierStats#stats}. A POST only
+     * because a frontier does not fit a query string; it reads the world and changes nothing.
+     */
+    private static void handleFrontierStats(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
+        try {
+            sendJson(ex, 200, ExplorerFrontierStats.stats(readJsonObject(ex, 8 << 20)));
+        } catch (ExplorerFrontierStats.Superseded e) {
+            sendError(ex, 409, "replaced by a newer request");
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException | IndexOutOfBoundsException e) {
+            sendError(ex, 400, String.valueOf(e.getMessage()));
+        } catch (Exception e) {
+            LOG.error("explorer frontier stats error", e);
+            sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
     }
 
     // =========================================================================

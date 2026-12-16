@@ -330,6 +330,26 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 - On a planet world a frontier that crosses the line where east meets west is drawn across it in one piece.
 - The list is read again every 4 seconds, so new and changed frontiers appear on their own. Without MapFrontiers the layer is greyed out and nothing else changes. The explorer only reads frontiers; it never edits them.
 
+**Measuring a frontier.** Click inside a frontier (on the main map, a world map or the globe) to select it: its border turns bright, the rest of the map darkens a little, and the *Frontier* section of the panel shows its figures. Where frontiers overlap, each further click selects the next one. Click outside every frontier, press **Esc** or use *Deselect* to drop the selection; dragging the map never selects. On a world map or the globe a click outside any frontier still opens that place in the main map when nothing is selected.
+
+| Figure | What it is |
+|---|---|
+| **Area** | Total, land and water, in km² (hectares and m² for small frontiers), with the share of each; the number of blocks² on the map as a second figure. Small frontiers also split the water into sea, lakes and rivers. |
+| **Length** | The greatest ground distance between two points of the frontier, with its compass direction (solid yellow line on the map) |
+| **Width** | The greatest extent across that length (dashed yellow line) |
+| **North–south, east–west, perimeter** | The plain extents and the length of the border (holes included) |
+| **Temperature** | The average over the frontier (yearly mean), the coldest and the hottest place by their yearly mean, and the seasonal extremes (the lowest coldest-month and the highest warmest-month temperature found inside), in °C |
+| **Precipitation** | Average, driest place and wettest place, in mm per year |
+| **Elevation** | Average of the land, lowest point (the sea floor where the frontier reaches the sea) and highest point, in metres |
+| **Position** | Centre and bounding box in blocks (and latitude / longitude on a planet world), with *Centre map* |
+
+The blue values are links: click one to move the map to that place (a red ring marks it); the highest point also carries a ▲ on the map.
+
+- **True ground values.** An area is blocks times the square of the world's metres per block (30 m divided by the world scale), and distances likewise. On a **planet world** the flat map stretches the ground east–west towards the poles, so every cell is weighed by cos(latitude), lengths are great-circle distances and the east–west extent is taken along the frontier's own latitude: the same outline covers half the ground at 60° that it covers on the equator. Averages are weighed by the same true area.
+- **From the terrain, not the picture.** The server rasterises the frontier (polygons, and chunk frontiers with their holes and separate parts) on the data the map layers are drawn from: sea is ground below sea level, lakes and rivers are the world's own water. A first answer comes at once from the coarse terrain model (cells of 256 map pixels, about 7.7 km; land and sea only). A frontier small enough to fit in at most 16 new detail tiles (96 with those already loaded) is then measured again on the terrain itself, at 30, 60 or 120 m per cell, and the figures update in place. On a planet world a frontier too large even for the coarse model is read from the planet's large-scale map (about 23 km per cell); on an endless world such a frontier gets its outline figures only. The note under the figures always says which of these was used, at what cell size, and whether the split is an estimate. Rivers narrower than a cell count for their share of it.
+- **All frontiers.** The list at the bottom of the section shows every visible frontier; *Measure all* fills in the quick (coarse) figures and sorts by area, a click on a row selects and centres that frontier, and *Copy CSV* puts the measured ones on the clipboard as spreadsheet text with every figure.
+- Temperature and rainfall are the climate the terrain is generated from (the same as the *Temperature* and *Rainfall* layers), not the weather of a given day.
+
 **Globe and world maps (planet worlds).** In a planet world (the *Supercontinent* and *Earth* presets) a row of buttons appears at the top of the map, and a *Globe & world maps* section in the panel:
 
 | View | What it is |
@@ -350,7 +370,7 @@ These views are drawn from the planet's own large-scale map: the layout of land 
 
 **Climate filter, coordinates, seed.** The climate filter dims places outside the chosen elevation, temperature, seasonality and rainfall ranges; **Fit sliders to the view** sets the ranges to what the view shows. The *Coordinates* section shows metres per block and the block coordinates of the last click (with a `/tp` command to copy), and **Go** jumps to typed coordinates. The seed is shown and cannot be changed while a world is open. Live players are drawn with heading arrows and refreshed every 2 seconds.
 
-**Safety.** The explorer listens on `localhost` only. It refuses requests whose `Host` is not localhost, and changes (waypoints, teleport) need a header a foreign web page cannot send without the browser asking first. It only reads the world; it never changes how chunks generate.
+**Safety.** The explorer listens on `localhost` only. It refuses requests whose `Host` is not localhost, and changes (waypoints, teleport) need a header a foreign web page cannot send without the browser asking first. Measuring a frontier goes the same way (its outline is posted to the server with that header) and only reads the world. It only reads the world; it never changes how chunks generate.
 
 The explorer runs inside the game (or server) and only while it is running.
 

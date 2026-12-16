@@ -114,6 +114,19 @@
   .kv { display: flex; justify-content: space-between; font-size: 12px; }
   .kv span:first-child { color: var(--muted); }
   .kv span:last-child { font-family: monospace; font-weight: 600; }
+  .fr-head { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; }
+  .fr-sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.5); flex: none; }
+  .fr-sub { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 5px; border-top: 1px solid var(--border); padding-top: 5px; }
+  .fr-box { display: flex; flex-direction: column; gap: 3px; }
+  .fr-box .kv span:last-child { text-align: right; }
+  .fr-box .kv.in span:first-child { padding-left: 10px; }
+  .fr-go { color: var(--accent); cursor: pointer; text-decoration: none; font-weight: 400; }
+  .fr-go:hover { text-decoration: underline; }
+  .fr-list { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .fr-li { display: flex; gap: 6px; align-items: center; font-size: 11.5px; padding: 2px 4px; border-radius: 3px; cursor: pointer; }
+  .fr-li:hover, .fr-li.sel { background: var(--accent-dim); }
+  .fr-li .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fr-li .a { font-family: monospace; color: var(--muted); white-space: nowrap; }
 
   /* ── Map ── */
   .map-wrap { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #0a0c12; }
@@ -191,6 +204,11 @@
     <details class="sec" id="sec-world" style="display:none">
       <summary>Globe &amp; world maps</summary>
       <div class="sec-body" id="world-body"></div>
+    </details>
+
+    <details class="sec" id="sec-frontier" style="display:none">
+      <summary>Frontier</summary>
+      <div class="sec-body" id="frontier-body"></div>
     </details>
 
     <details class="sec" id="sec-phys">
@@ -1123,6 +1141,20 @@ function drawFrontiers(g) {
     g.strokeStyle = 'rgba(255,255,255,0.55)'; g.lineWidth = line ? 4.2 : 3.4; g.stroke(p.path);
     g.strokeStyle = shadeHex(f.color, 0.62); g.lineWidth = line ? 2.4 : 1.6; g.stroke(p.path);
   }
+  // the selected frontier: everything else a little darker, a bright border, its length and width axes
+  const sel = selectedFrontier(), mine = sel ? shapes.filter(([f]) => f === sel) : [];
+  if (mine.length) {
+    g.save(); g.globalAlpha = 1;
+    const dim = new Path2D(); dim.rect(0, 0, W, H);
+    for (const [, p] of mine) dim.addPath(p.path);
+    g.fillStyle = 'rgba(8,12,24,0.34)'; g.fill(dim, 'evenodd');
+    for (const [f, p] of mine) {
+      g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 6; g.stroke(p.path);
+      g.strokeStyle = shadeHex(f.color, 0.85); g.lineWidth = 2.4; g.stroke(p.path);
+    }
+    g.restore();
+  }
+  if (sel) { g.save(); g.globalAlpha = 1; drawFrontierMarks(g, sel); g.restore(); }
   const placed = [];
   shapes.sort((a, b) => b[1].w * b[1].h - a[1].w * a[1].h);
   for (const [f, p] of shapes) {
@@ -1134,6 +1166,259 @@ function drawFrontiers(g) {
     capsLabel(g, name, p.x, p.y, Math.max(10, size), shadeHex(f.color, 0.38), placed);
   }
   g.globalAlpha = op;
+}
+
+// ── Frontier selection and measurements ──
+// A click inside a frontier selects it. The figures come from the server (/api/frontier_stats), which rasterises the
+// frontier on the world's own data: first the coarse climate cells (at once), then detail tiles when it is small enough.
+const frSel = { id: null, overlap: 1, mark: null, stats: new Map(), measuring: false };
+function frontierSig(f) {
+  const a = (f.shape === 'chunk' ? f.chunks : f.vertices) || [];
+  let h = a.length;
+  for (const p of a) h = (Math.imul(h, 31) + p[0] * 7 + p[1]) | 0;
+  return f.shape + ':' + h + ':' + state.worldKey;
+}
+function selectedFrontier() { return frSel.id == null ? null : state.frontiers.find(f => f.id === frSel.id && frontierVisible(f)) || null; }
+function frontierChunkSet(f) {
+  if (!f._cs) { f._cs = new Set(); for (const [x, z] of f.chunks || []) f._cs.add(x + ',' + z); }
+  return f._cs;
+}
+function frontierBox(f) {   // [x0, z0, x1, z1] in blocks
+  if (f._box) return f._box;
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  const k = f.shape === 'chunk' ? 16 : 1, e = f.shape === 'chunk' ? 16 : 0;
+  for (const [x, z] of (f.shape === 'chunk' ? f.chunks || [] : frontierRing(f))) { x0 = Math.min(x0, x * k); z0 = Math.min(z0, z * k); x1 = Math.max(x1, x * k + e); z1 = Math.max(z1, z * k + e); }
+  return f._box = [x0, z0, x1, z1];
+}
+/** Whether block (x, z) is inside the frontier (on a planet: on any copy of it round the planet). */
+function frontierHas(f, x, z) {
+  if (f.shape === 'path') return false;
+  const per = state.planet ? state.planet.period : 0;
+  for (const off of per ? [0, -per, per] : [0]) {
+    if (f.shape === 'chunk') { if (frontierChunkSet(f).has(Math.floor((x + off) / 16) + ',' + Math.floor(z / 16))) return true; }
+    else { const r = frontierRing(f); if (r.length > 2 && pointInRing(x + off, z, r)) return true; }
+  }
+  return false;
+}
+function frontiersAt(x, z) {
+  const size = f => { const b = frontierBox(f); return (b[2] - b[0]) * (b[3] - b[1]); };
+  return state.frontiers.filter(f => frontierVisible(f) && frontierHas(f, x, z)).sort((a, b) => size(a) - size(b));
+}
+/** A click at block (x, z): selects the frontier there (the next one where several overlap), or drops the selection. True when it did either. */
+function clickFrontiers(x, z) {
+  if (!LAYER.frontiers.on || state.frontierStatus === 'missing') return false;
+  const hits = frontiersAt(x, z);
+  if (!hits.length) { const had = frSel.id != null; if (had) selectFrontier(null); return had; }
+  const cur = hits.findIndex(f => f.id === frSel.id);
+  selectFrontier(hits[(cur + 1) % hits.length], hits.length);
+  return true;
+}
+function selectFrontier(f, overlap = 1) {
+  if (!f && frSel.id == null) return;
+  frSel.id = f ? f.id : null; frSel.overlap = overlap; frSel.mark = null;
+  renderFrontierPanel(); draw(); drawWorld();
+  if (f) { $('sec-frontier').open = true; loadFrontierStats(f, true); }
+}
+function frontierEntry(f) {
+  const sig = frontierSig(f);
+  let e = frSel.stats.get(f.id);
+  if (!e || e.sig !== sig) { e = { sig, data: null }; frSel.stats.set(f.id, e); }
+  return e;
+}
+function frontierBody(f, mode) { return f.shape === 'chunk' ? { chunks: f.chunks, mode } : { rings: [frontierRing(f)], mode }; }
+/** The quick answer first; with {@code refine}, the detailed one after it when the server says the frontier is small enough. */
+async function loadFrontierStats(f, refine) {
+  const e = frontierEntry(f), redraw = () => { renderFrontierPanel(); if (frSel.id === f.id) { draw(); drawWorld(); } };
+  if (!e.data) {
+    if (!e.promise) {
+      e.error = null;
+      e.promise = apiPost('/api/frontier_stats', frontierBody(f, 'coarse')).then(d => { e.data = d; }, err => { e.error = err.message; }).then(() => { e.promise = null; redraw(); });
+      renderFrontierPanel();
+    }
+    await e.promise;
+  }
+  if (refine && e.data && e.data.finer && !e.refining && frSel.id === f.id) {
+    e.refining = true; e.fineError = null; renderFrontierPanel();
+    try { e.data = await apiPost('/api/frontier_stats', frontierBody(f, 'fine')); } catch (err) { e.fineError = err.message; }
+    e.refining = false; redraw();
+  }
+}
+function fmtNum(v, d = 0) { return Number(v).toLocaleString('en-US', { maximumFractionDigits: d, minimumFractionDigits: d }); }
+function fmtArea(m2) {
+  if (m2 >= 1e6) { const k = m2 / 1e6; return fmtNum(k, k >= 100 ? 0 : k >= 10 ? 1 : 2) + ' km²'; }
+  if (m2 >= 1e4) return fmtNum(m2 / 1e4, 2) + ' ha';
+  return fmtNum(m2, 0) + ' m²';
+}
+function fmtDist(m) { return m >= 1000 ? fmtNum(m / 1000, m >= 100000 ? 0 : m >= 10000 ? 1 : 2) + ' km' : fmtNum(m, 0) + ' m'; }
+const COMPASS16 = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+function axisName(b) { const i = Math.round(b / 22.5) % 16; return COMPASS16[i] + '–' + COMPASS16[(i + 8) % 16]; }
+function frontierTitle(f) { return frontierName(f) || '(no name)'; }
+function goLink(at, text) { return at ? `<a class="fr-go" data-x="${at[0]}" data-z="${at[1]}" title="x ${at[0]}, z ${at[1]}: click to go there">${text}</a>` : text; }
+function frontierSource(d) {
+  const res = d.resolution_m != null ? fmtDist(d.resolution_m) : '';
+  if (d.tier === 'detail') return d.estimate ? `Estimate: the terrain sampled every ${res} (${d.tiles} detail tile${d.tiles === 1 ? '' : 's'}); a river narrower than a cell counts for its share of it.`
+    : `Measured on the terrain itself, cell by cell (${res} per cell, ${d.tiles} detail tile${d.tiles === 1 ? '' : 's'}).`;
+  if (d.tier === 'climate') return `Estimate from the coarse terrain model, ${res} per cell: land is what lies above sea level; lakes and rivers are too small to count at this size.`;
+  if (d.tier === 'planet') return `Estimate from the planet's large-scale map, ${res} per cell: land is what lies above sea level; lakes and rivers are not counted.`;
+  return 'Too large to read the terrain for it here: only the outline is measured (no land / water split, no climate).';
+}
+function frontierPanelHtml(f) {
+  const e = frontierEntry(f), d = e.data, kv = (a, b, cls = '') => `<div class="kv ${cls}"><span>${a}</span><span>${b}</span></div>`;
+  let h = `<div class="fr-head"><span class="fr-sw" style="background:${/^#[0-9a-f]{6}$/i.test(f.color || '') ? f.color : '#fff'}"></span><span id="fr-name">${escapeHtml(frontierTitle(f))}</span></div>`;
+  const tags = [];
+  if (f.owner) tags.push('owner ' + escapeHtml(f.owner));
+  if (f.personal) tags.push('personal');
+  tags.push(f.shape === 'chunk' ? `${(f.chunks || []).length} chunks` : `${(f.vertices || []).length} corners`);
+  h += `<div class="hint">${tags.join(' · ')}</div>`;
+  if (frSel.overlap > 1) h += `<div class="hint">${frSel.overlap} frontiers overlap here: click again for the next one.</div>`;
+  if (!d) return h + `<div class="hint" id="fr-state">${e.error ? 'Could not measure it: ' + escapeHtml(e.error) : 'Measuring…'}</div>` + frontierButtons();
+  h += '<div class="fr-box" id="fr-figures">';
+  const a = d.area;
+  if (a) {
+    const pct = v => a.total_m2 > 0 ? ` (${fmtNum(100 * v / a.total_m2, 1)} %)` : '';
+    h += '<div class="fr-sub">Area (true ground area)</div>' + kv('Total', `<span id="fr-total">${fmtArea(a.total_m2)}</span>`);
+    if (a.land_m2 != null) {
+      const water = a.sea_m2 + a.lake_m2 + a.river_m2;
+      h += kv('Land', `<span id="fr-land">${fmtArea(a.land_m2)}</span>${pct(a.land_m2)}`) + kv('Water', `<span id="fr-water">${fmtArea(water)}</span>${pct(water)}`);
+      if (a.inland_water) h += kv('sea', fmtArea(a.sea_m2), 'in') + kv('lakes', fmtArea(a.lake_m2), 'in') + kv('rivers', fmtArea(a.river_m2), 'in');
+    }
+    const small = a.total_m2 < 1e6 ? `${fmtNum(a.total_m2)} m² · ${fmtNum(a.total_m2 / 1e4, 2)} ha · ` : '';
+    h += `<div class="hint">${small}${fmtNum(a.blocks)} blocks² on the map</div>`;
+  }
+  h += '<div class="fr-sub">Size (true ground distances)</div>';
+  h += kv('Length', `<span id="fr-length">${fmtDist(d.length.m)}</span> · ${Math.round(d.length.bearing) % 180}° ${axisName(d.length.bearing)}`);
+  h += kv('Width', `<span id="fr-width">${fmtDist(d.width.m)}</span>`);
+  h += kv('North–south', fmtDist(d.ns_m)) + kv('East–west', fmtDist(d.ew_m)) + kv('Perimeter', `<span id="fr-perim">${fmtDist(d.perimeter_m)}</span>`);
+  if (d.temp) {
+    const t = d.temp, p = d.precip, el = d.elev, deg = v => `${Number(v).toFixed(1)} °C`;
+    h += '<div class="fr-sub">Temperature</div>' + kv('Average (year)', `<span id="fr-tmean">${deg(t.mean)}</span>`);
+    h += kv('Coldest place', goLink(t.min_at, deg(t.min)), 'in') + kv('Hottest place', goLink(t.max_at, deg(t.max)), 'in');
+    h += `<div class="hint">Places by their yearly mean. With the seasons:</div>`;
+    h += kv('Lowest (coldest month)', goLink(t.coldest_month_at, `<span id="fr-tlow">${deg(t.coldest_month)}</span>`), 'in') + kv('Highest (warmest month)', goLink(t.warmest_month_at, `<span id="fr-thigh">${deg(t.warmest_month)}</span>`), 'in');
+    h += '<div class="fr-sub">Precipitation</div>' + kv('Average', `<span id="fr-pmean">${fmtNum(p.mean)} mm/yr</span>`);
+    h += kv('Driest place', goLink(p.min_at, `${fmtNum(p.min)} mm/yr`), 'in') + kv('Wettest place', goLink(p.max_at, `${fmtNum(p.max)} mm/yr`), 'in');
+    h += '<div class="fr-sub">Elevation</div>';
+    h += kv('Average (land)', `<span id="fr-emean">${el.mean_land != null ? fmtNum(el.mean_land) + ' m' : 'no land'}</span>`);
+    h += kv('Lowest', goLink(el.min_at, el.min < 0 ? `${fmtNum(el.min)} m (sea floor)` : `${fmtNum(el.min)} m`), 'in');
+    h += kv('Highest point', goLink(el.max_at, `<span id="fr-emax">▲ ${fmtNum(el.max)} m</span>`), 'in');
+    if (el.max_at) h += `<div class="hint">Highest point at x ${el.max_at[0]}, z ${el.max_at[1]}${state.planet ? ' · ' + fmtLatLon(...blockToGeo(el.max_at[0], el.max_at[1])) : ''}</div>`;
+  }
+  h += '<div class="fr-sub">Position</div>';
+  h += kv('Centre', goLink(d.centre, `x ${d.centre[0]} · z ${d.centre[1]}`));
+  if (state.planet) h += kv('', fmtLatLon(...blockToGeo(d.centre[0], d.centre[1])));
+  h += kv('Box', `x ${d.bbox[0]} … ${d.bbox[2]}`) + kv('', `z ${d.bbox[1]} … ${d.bbox[3]}`);
+  h += '</div>';
+  h += `<div class="hint" id="fr-source">${frontierSource(d)}${state.planet ? ' Planet world: every cell is weighed by cos(latitude), since the flat map stretches the ground east–west towards the poles.' : ''}</div>`;
+  if (e.refining) h += `<div class="hint" id="fr-refining">Refining from ${d.finer_tiles} detail tile${d.finer_tiles === 1 ? '' : 's'} (${fmtDist(d.finer_resolution_m)} per cell${d.finer_new ? ', ' + d.finer_new + ' to generate' : ''})…</div>`;
+  else if (e.fineError && d.finer) h += `<div class="hint">The detailed measurement did not finish (${escapeHtml(e.fineError)}); select the frontier again to retry.</div>`;
+  return h + frontierButtons();
+}
+function frontierButtons() { return '<div class="row"><button id="fr-centre">Centre map</button><button id="fr-clear" title="Also: Esc, or click outside any frontier">Deselect</button></div>'; }
+function frontierRows() {   // visible area frontiers, the measured ones first by area
+  const rows = state.frontiers.filter(f => frontierVisible(f) && f.shape !== 'path').map(f => ({ f, d: frontierEntry(f).data }));
+  const ar = r => r.d && r.d.area ? r.d.area.total_m2 : -1;
+  return rows.sort((a, b) => ar(b) - ar(a));
+}
+function renderFrontierPanel() {
+  const sec = $('sec-frontier'), rows = state.frontierStatus === 'missing' ? [] : frontierRows();
+  sec.style.display = rows.length ? '' : 'none';
+  if (!rows.length) return;
+  const f = selectedFrontier();
+  let h = f ? frontierPanelHtml(f) : '<div class="hint" id="fr-state">Click inside a frontier on the map to select it and see its area, size, climate and relief.</div>';
+  h += `<div class="fr-sub">All frontiers (${rows.length})</div><div class="fr-list" id="fr-list">` + rows.map(r => {
+    const a = r.d && r.d.area;
+    return `<div class="fr-li${f === r.f ? ' sel' : ''}" data-id="${escapeHtml(r.f.id)}"><span class="fr-sw" style="background:${/^#[0-9a-f]{6}$/i.test(r.f.color || '') ? r.f.color : '#fff'}"></span>` +
+      `<span class="n">${escapeHtml(frontierTitle(r.f))}</span><span class="a">${a ? fmtArea(a.total_m2) + (a.land_m2 != null && a.total_m2 > 0 ? ' · ' + fmtNum(100 * a.land_m2 / a.total_m2) + ' % land' : '') : '—'}</span></div>`;
+  }).join('') + '</div>';
+  h += `<div class="row"><button id="fr-all-measure" ${frSel.measuring ? 'disabled' : ''}>${frSel.measuring ? 'Measuring…' : 'Measure all'}</button><button id="fr-csv" title="Copy the measured frontiers as CSV (spreadsheet) text">Copy CSV</button></div>`;
+  const body = $('frontier-body'), list = $('fr-list'), top = list ? list.scrollTop : 0;
+  body.innerHTML = h;
+  if ($('fr-list')) $('fr-list').scrollTop = top;
+  body.querySelectorAll('.fr-go').forEach(a => a.onclick = () => gotoBlock(+a.dataset.x, +a.dataset.z));
+  body.querySelectorAll('.fr-li').forEach(li => li.onclick = () => { const g = state.frontiers.find(q => q.id === li.dataset.id); if (g) { selectFrontier(g); centreFrontier(g); } });
+  if ($('fr-centre')) $('fr-centre').onclick = () => centreFrontier(f);
+  if ($('fr-clear')) $('fr-clear').onclick = () => selectFrontier(null);
+  $('fr-all-measure').onclick = measureAllFrontiers;
+  $('fr-csv').onclick = copyFrontierCsv;
+}
+function lookAt(x, z, zoom) {
+  if (state.view === 'map') { setView(x / state.scale, z / state.scale, zoom || state.z); return; }
+  const ge = blockToGeo(x, z);
+  world.lon0 = ge[0]; if (state.view === 'globe') world.lat0 = clamp(ge[1], -85, 85);
+  world.ox = 0; world.oy = 0; clampWorld(); worldTouched();
+}
+function gotoBlock(x, z) { frSel.mark = { x, z }; lookAt(x, z); if (state.view === 'map') showCoords(x, z); draw(); drawWorld(); }
+function centreFrontier(f) {
+  if (!f) return;
+  const b = frontierBox(f), w = Math.max(1, b[2] - b[0]) / state.scale, h = Math.max(1, b[3] - b[1]) / state.scale;
+  lookAt((b[0] + b[2]) / 2, (b[1] + b[3]) / 2, clamp(0.62 * Math.min(W / w, H / h), ZMIN, ZMAX));
+}
+async function measureAllFrontiers() {
+  if (frSel.measuring) return;
+  frSel.measuring = true; renderFrontierPanel();
+  try { for (const r of frontierRows().slice(0, 400)) if (!r.d) await loadFrontierStats(r.f, false); } finally { frSel.measuring = false; renderFrontierPanel(); }
+}
+const FR_CSV = ['name', 'owner', 'shape', 'total_km2', 'land_km2', 'water_km2', 'sea_km2', 'lakes_km2', 'rivers_km2', 'land_percent', 'blocks2', 'perimeter_km', 'length_km',
+  'length_bearing_deg', 'width_km', 'north_south_km', 'east_west_km', 'temp_mean_c', 'temp_coldest_place_c', 'temp_hottest_place_c', 'temp_coldest_month_c', 'temp_warmest_month_c',
+  'precip_mean_mm', 'precip_min_mm', 'precip_max_mm', 'elev_mean_land_m', 'elev_min_m', 'elev_max_m', 'highest_x', 'highest_z', 'centre_x', 'centre_z', 'cell_m', 'source'];
+function frontierCsv() {
+  const q = v => v == null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v), km2 = v => v == null ? '' : +(v / 1e6).toFixed(4), km = v => +(v / 1000).toFixed(3);
+  const lines = [FR_CSV.join(',')];
+  for (const { f, d } of frontierRows()) {
+    if (!d) continue;
+    const a = d.area || {}, t = d.temp || {}, p = d.precip || {}, e = d.elev || {}, split = a.land_m2 != null;
+    lines.push([frontierName(f), f.owner, f.shape, km2(a.total_m2), km2(a.land_m2), split ? km2(a.sea_m2 + a.lake_m2 + a.river_m2) : '', km2(a.sea_m2), a.inland_water ? km2(a.lake_m2) : '', a.inland_water ? km2(a.river_m2) : '',
+      split && a.total_m2 > 0 ? +(100 * a.land_m2 / a.total_m2).toFixed(2) : '', a.blocks, km(d.perimeter_m), km(d.length.m), Math.round(d.length.bearing), km(d.width.m), km(d.ns_m), km(d.ew_m),
+      t.mean, t.min, t.max, t.coldest_month, t.warmest_month, p.mean, p.min, p.max, e.mean_land, e.min, e.max, e.max_at && e.max_at[0], e.max_at && e.max_at[1], d.centre[0], d.centre[1],
+      d.resolution_m != null ? Math.round(d.resolution_m) : '', d.tier].map(q).join(','));
+  }
+  return lines.join('\n');
+}
+function copyFrontierCsv() {
+  const csv = frontierCsv(), n = csv.split('\n').length - 1;
+  window.lastFrontierCsv = csv;
+  if (!n) { toast('Nothing measured yet: select a frontier or press Measure all'); return; }
+  (navigator.clipboard ? navigator.clipboard.writeText(csv) : Promise.reject()).then(() => toast(`CSV copied: ${n} frontier${n === 1 ? '' : 's'}`), () => toast('The browser refused the clipboard'));
+}
+/** Length (solid) and width (dashed) axes, the highest point and the place last jumped to, through {@code line}: block points -> screen path. */
+function frontierMarks(g, f, trace, point) {
+  const e = frSel.stats.get(f.id), d = e && e.data;
+  const stroke = (pts, dash) => {
+    g.setLineDash([]); g.lineCap = 'round'; g.beginPath(); trace(pts); g.strokeStyle = 'rgba(15,20,35,0.85)'; g.lineWidth = 4.5; g.stroke();
+    g.setLineDash(dash); g.beginPath(); trace(pts); g.strokeStyle = '#ffe14a'; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
+  };
+  if (d) {
+    stroke(d.length.line, []); stroke(d.width.line, [7, 5]);
+    for (const [line, text] of [[d.length.line, 'Length ' + fmtDist(d.length.m)], [d.width.line, 'Width ' + fmtDist(d.width.m)]]) {
+      const u = 0.3 * (line.length - 1), k = Math.min(line.length - 2, Math.floor(u)), t = u - k;
+      const q = point([line[k][0] + (line[k + 1][0] - line[k][0]) * t, line[k][1] + (line[k + 1][1] - line[k][1]) * t]);
+      if (q) haloText(g, text, q[0] + 7, q[1] - 9, '#1b2436', 11.5);
+    }
+    const top = d.elev && d.elev.max_at && point(d.elev.max_at);
+    if (top) {
+      g.beginPath(); g.moveTo(top[0], top[1] - 7); g.lineTo(top[0] + 6, top[1] + 4); g.lineTo(top[0] - 6, top[1] + 4); g.closePath();
+      g.fillStyle = '#1b2436'; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke();
+      haloText(g, fmtNum(d.elev.max) + ' m', top[0] + 9, top[1], '#1b2436', 11);
+    }
+  }
+  const m = frSel.mark && point([frSel.mark.x, frSel.mark.z]);
+  if (m) { g.beginPath(); g.arc(m[0], m[1], 8, 0, 2 * Math.PI); g.strokeStyle = '#fff'; g.lineWidth = 4; g.stroke(); g.strokeStyle = '#d1262d'; g.lineWidth = 2; g.stroke(); }
+}
+function drawFrontierMarks(g, f) {
+  const sc = state.scale;
+  for (const off of wrapOffsets()) {
+    const point = p => [sx(p[0] / sc + off), sy(p[1] / sc)];
+    frontierMarks(g, f, pts => pts.forEach((p, k) => { const q = point(p); if (k) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); }), point);
+  }
+}
+function drawFrontierMarksWorld(g, f) {
+  const P = state.planet, geo = p => [360 * p[0] / P.period, clamp(-90 * p[1] / P.pole, -90, 90)];
+  frontierMarks(g, f, pts => {
+    const fine = [];   // a straight flat-map segment is not straight on a globe: walk it in small steps
+    for (let k = 0; k + 1 < pts.length; k++) for (let s = 0; s < 8; s++) fine.push(geo([pts[k][0] + (pts[k + 1][0] - pts[k][0]) * s / 8, pts[k][1] + (pts[k + 1][1] - pts[k][1]) * s / 8]));
+    fine.push(geo(pts[pts.length - 1]));
+    geoLine(g, fine, false);
+  }, p => { const ge = geo(p); return wproj(ge[0], ge[1]); });
 }
 
 // ── Waypoints ──
@@ -1210,7 +1495,7 @@ function buildLegends() {
   }
   $('legends').innerHTML = h;
   const fa = $('fr-all');
-  if (fa) fa.addEventListener('change', () => { state.frontierAll = fa.checked; legendDirty = true; draw(); drawWorld(); });
+  if (fa) fa.addEventListener('change', () => { state.frontierAll = fa.checked; if (frSel.id != null && !selectedFrontier()) frSel.id = null; renderFrontierPanel(); legendDirty = true; draw(); drawWorld(); });
 }
 const PHYS_KEY = [['Rainforest', [76, 134, 80]], ['Forest', [121, 160, 96]], ['Boreal / conifer', [106, 144, 98]], ['Wetland', [120, 151, 122]],
   ['Savanna, woodland', [189, 191, 120]], ['Grassland', [180, 196, 131]], ['Steppe, scrub', [206, 200, 152]], ['Desert', [232, 218, 187]],
@@ -1388,6 +1673,7 @@ window.addEventListener('keydown', e => {
     if (k === 'ArrowLeft') worldPanKeys(-60, 0); else if (k === 'ArrowRight') worldPanKeys(60, 0);
     else if (k === 'ArrowUp') worldPanKeys(0, -60); else if (k === 'ArrowDown') worldPanKeys(0, 60);
     else if (k === '+' || k === '=') worldZoom(1.4, W / 2, H / 2); else if (k === '-' || k === '_') worldZoom(1 / 1.4, W / 2, H / 2);
+    else if (k === 'Escape' && frSel.id != null) selectFrontier(null);
     else if (k === 'p' || k === 'P') togglePanel(); else if (k === 'm' || k === 'M' || k === 'Escape') setViewMode('map');
     else return;
     e.preventDefault(); return;
@@ -1402,7 +1688,7 @@ window.addEventListener('keydown', e => {
   else if (k === '-' || k === '_') zoomAt(1 / 1.5, W / 2, H / 2);
   else if (k === 'f' || k === 'F') findPlayer();
   else if (k === 'p' || k === 'P') togglePanel();
-  else if (k === 'Escape') { hideCtx(); closeDialog(); }
+  else if (k === 'Escape') { hideCtx(); closeDialog(); selectFrontier(null); }
   else return;
   e.preventDefault();
 });
@@ -1433,6 +1719,7 @@ function mapClick(e) {
   if (hit) { showWaypointCoords(hit); return; }
   state.lastClick = b;
   showCoords(b.x, b.z);
+  clickFrontiers(b.x, b.z);
 }
 function waypointAt(X, Y) {
   if (!LAYER.waypoints.on) return null;
@@ -1973,6 +2260,10 @@ async function pollFrontiers() {
     frontierRaw = txt;
     const d = JSON.parse(txt);
     state.frontierStatus = d.status; state.frontiers = d.frontiers || []; state.frontierGen++;
+    if (frSel.id != null && !selectedFrontier()) frSel.id = null;
+    renderFrontierPanel();
+    const sf = selectedFrontier();
+    if (sf) loadFrontierStats(sf, true);
     legendDirty = true; draw(); drawWorld();
   } catch (_) {}
 }
@@ -2452,12 +2743,23 @@ function drawWorldOverlay(g) {
   if (LAYER.frontiers.on && state.frontierStatus !== 'missing') {
     const frs = worldFrontiers();
     g.lineJoin = 'round'; g.lineCap = 'round';
+    const selF = selectedFrontier();
     for (const q of frs) {
-      if (q.chunk && q.geo.length > 300) continue;
+      if (q.chunk && q.geo.length > 300 && q.f !== selF) continue;
       g.beginPath();
       for (const ring of q.geo) geoLine(g, ring, !q.line);
+      g.globalAlpha = selF && q.f !== selF ? 0.45 : 1;   // with a selection the other borders step back
       g.strokeStyle = 'rgba(255,255,255,0.5)'; g.lineWidth = q.line ? 3.6 : 3; g.stroke();
       g.strokeStyle = shadeHex(q.f.color, 0.62); g.lineWidth = q.line ? 2 : 1.3; g.stroke();
+      g.globalAlpha = 1;
+    }
+    const selQ = selF && frs.find(q => q.f === selF);
+    if (selQ) {
+      g.beginPath();
+      for (const ring of selQ.geo.slice(0, 3000)) geoLine(g, ring, !selQ.line);
+      g.strokeStyle = 'rgba(255,255,255,0.95)'; g.lineWidth = 6; g.stroke();
+      g.strokeStyle = shadeHex(selF.color, 0.85); g.lineWidth = 2.4; g.stroke();
+      drawFrontierMarksWorld(g, selF);
     }
     if (world.labels) {
       const placed = [], pxDeg = (v === 'globe' ? R : v === 'robin' ? R * ROB_A : R) * D2R;
@@ -2602,6 +2904,7 @@ function worldClick(X, Y) {
   const ge = winv(X, Y);
   if (!ge) return;
   const [bx, bz] = geoToBlock(ge[0], ge[1]);
+  if (clickFrontiers(bx, bz)) return;   // a frontier was selected (or the selection dropped): stay on this map
   setViewMode('map');
   setView(bx / state.scale, bz / state.scale, 1 / 40);
   state.lastClick = { x: bx, z: bz };

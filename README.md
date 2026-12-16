@@ -498,7 +498,10 @@ also works in small windows. In the panel:
   or elevation, with latitude lines, the equator, tropics and polar circles, players and waypoints; click a place to
   open it in the main map. Hidden on endless worlds;
 - **MapFrontiers** frontiers on all of these like countries: tinted land with the relief showing through, a border,
-  and the name in capitals (global frontiers, plus your own personal ones).
+  and the name in capitals (global frontiers, plus your own personal ones). **Click a frontier** to select it and
+  read its true ground area (total, land and water, in km²), length, width and perimeter, and its average, lowest and
+  highest temperature, rainfall and elevation, measured on the world's own terrain; *Measure all* lists every
+  frontier by area, with a CSV copy.
 
 Teleporting works like `/tp`: only for operators (or with cheats on in single player), only for the player who opened
 the link, and run on the server thread. The explorer only listens on localhost and only reads the world. Details on
