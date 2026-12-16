@@ -263,7 +263,7 @@ public final class RiverRouter {
     /** Diagnostics kind of an oxbow: a loop a meandering river cut off ({@link Reach#kind}). */
     public static final int OXBOW = 5;
     /** Relief version 7 with meanders: half width of the meander belt about the valley's course (channel widths). */
-    static final float MEANDER_BELT = 5f;
+    static final float MEANDER_BELT = 6f;
     /** Relief version 7 with meanders: most migration steps of a reach's meander belt. */
     static final int MEANDER_STEPS = 700;
 
@@ -6082,6 +6082,32 @@ public final class RiverRouter {
                     n = k + 1;
                     interiorEnd = Math.min(interiorEnd, k);
                     return;
+                }
+                // (relief version 7 with meanders) the river's meander belt swung away from where
+                // the tributary was to join it: the tributary runs on, straight, to the nearest
+                // point of the river as it now lies, at its own last level
+                if (!meanders() || n < 2) return;
+                float er = r[n - 1], ec = c[n - 1], best = Float.MAX_VALUE, br = 0f, bc = 0f, bq = 0f;
+                for (int m = 0; m + 1 < o.n; m++) {
+                    float pr0 = o.r[m], pc0 = o.c[m], dr = o.r[m + 1] - pr0, dc = o.c[m + 1] - pc0;
+                    if (Math.abs(pr0 - er) + Math.abs(pc0 - ec) > lim + Math.abs(dr) + Math.abs(dc)) continue;
+                    float l2 = dr * dr + dc * dc;
+                    float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((er - pr0) * dr + (ec - pc0) * dc) / l2)) : 0f;
+                    float pr = pr0 + t * dr - er, pc = pc0 + t * dc - ec, d = pr * pr + pc * pc;
+                    if (d < best) {
+                        best = d;
+                        br = pr0 + t * dr;
+                        bc = pc0 + t * dc;
+                        bq = o.q[m] + t * (o.q[m + 1] - o.q[m]);
+                    }
+                }
+                float gap = best == Float.MAX_VALUE ? 0f : (float) Math.sqrt(best) * SAMPLE_M;
+                if (best == Float.MAX_VALUE || gap < halfWidthM(bq) || gap > reachM * 3f) return;
+                int steps = Math.max(1, (int) Math.ceil(gap / RES));
+                float last = lv[n - 1], lq = q[n - 1];
+                for (int s = 1; s <= steps; s++) {
+                    float f = s / (float) steps;
+                    add(er + f * (br - er), ec + f * (bc - ec), last, lq, false);
                 }
             }
 

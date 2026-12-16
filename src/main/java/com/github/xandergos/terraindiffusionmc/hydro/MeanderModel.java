@@ -46,7 +46,7 @@ public final class MeanderModel {
     /** Howard and Knutson's constants (meanderpy's defaults). */
     static final double OMEGA = -1.0, GAMMA = 2.5;
     /** Friction length 1/alpha = D / (2 Cf), in channel widths. Sets the meander wavelength (about 10-14 widths). */
-    public static double FRICTION_W = 1.6;
+    public static double FRICTION_W = 2.0;
     /** Node spacing, channel widths. */
     static final double SPACING_W = 0.5;
     /** Neck cutoff distance, channel widths (between centre lines). */
@@ -62,13 +62,15 @@ public final class MeanderModel {
     /** Stretch at the upstream end given a stronger initial perturbation, channel widths. */
     static final double INLET_W = 40.0;
     /** Steps run on after the belt matured, as a share of the steps it took to mature. */
-    public static double AGE = 0.6;
+    public static double AGE = 0.5;
     /** How far past its target sinuosity a stretch may still grow (slowing to a stop). */
-    static final double OVERSHOOT = 0.4;
+    public static double OVERSHOOT = 0.3;
     /** Longest loop a neck cutoff takes off, channel widths along the channel. */
     static final double LOOP_W = 60.0;
     /** Largest move of a node in one step, as a share of the node spacing. */
     static final double CFL = 0.25;
+    /** Width of the belt's soft edge (where outward moves slow to a stop), channel widths. */
+    public static double SOFT_W = 3.0;
     /** Migration taper at the reach's ends, channel widths. */
     public static double TAPER_W = 4.0;
 
@@ -288,7 +290,7 @@ public final class MeanderModel {
                 double d0 = belt.at(x[k], y[k]);
                 double d1 = belt.at(x[k] + mx, y[k] + my);
                 if (d1 > d0) {
-                    double f = Math.max(0.0, Math.min(1.0, (lim - d0) / wq));
+                    double f = Math.max(0.0, Math.min(1.0, (lim - d0) / (SOFT_W * wq)));
                     mx *= f;
                     my *= f;
                 }
