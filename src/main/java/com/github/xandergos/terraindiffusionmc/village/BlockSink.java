@@ -31,4 +31,8 @@ public interface BlockSink {
      * called for writable columns.
      */
     void spawnVillager(double x, double y, double z, String profession);
+
+    /** An animal (vanilla entity id: horse, chicken, cow, sheep, pig...) standing at (x, y, z). Only for writable columns. */
+    default void spawnAnimal(double x, double y, double z, String type) {
+    }
 }

@@ -224,7 +224,7 @@ geological provinces and floristic realms, and was calibrated against real model
 ground, riparian forest follows rivers, salt flats sit on the floors of closed basins. Vanilla's cooling with altitude is
 switched off for these biomes because the model's climate already includes it.
 
-Biomes bring the right **structures and mobs**: matching village styles, desert pyramids, jungle temples, igloos, swamp
+Biomes bring the right **structures and mobs**: desert pyramids, jungle temples, igloos, swamp
 huts, mansions, ocean ruins, ancient cities under mountains; wolf variants, warm and cold farm animals, frog variants.
 
 Full list and rules: [BIOMES.md](BIOMES.md).
@@ -472,6 +472,23 @@ them; shadows away from the sun; stacks over a colour fill), and **Wind** draws 
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
 fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
 
+### Settlements in place of vanilla villages *(fork)*
+Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.
+- **Placed by livability**, not on a grid: climate (warmth, growing season), water, soil quality, altitude and relief
+  decide where settlements are and how large they grow (3 to 50 buildings). The spacing grows with the world scale.
+- **Laid out on the terrain**: a main street (paved more often the larger the place), a square in larger villages,
+  arteries and lanes; bridges, and quays that follow the river bank or the coast. About 80 % of a settlement's area is
+  farmland (fields, pasture, orchards, outlying farmsteads), sprawling further round larger villages.
+- **Buildings drawn procedurally** in a regional style: timber frames with log posts standing proud of plank or daub
+  infill, stone ground floors, slab-shingle roofs (gabled, hipped, gambrel, flat in the dry south) with a 1-block
+  overhang, shutters, flower boxes, chimneys, furnished rooms and clutter outside. Materials follow the climate and the
+  trees that grow there (oak and dark oak, spruce in the cold, acacia and mud brick in hot dry country, jungle and
+  bamboo in the wet tropics). Types: cottages and longhouses, two-storey houses, farmhouses, chapel or parish church
+  (west tower with belfry and spire, buttressed nave, chancel, walled churchyard), village hall, tavern, smithy,
+  communal bakehouse, smokehouse, tannery, woodcutter's yard, kilns, granary, root cellar, barn, stable (horses),
+  coop (chickens), watermill or windmill, market stalls, well. Villagers live in the beds and work at the job blocks.
+- `/td-village` finds the nearest settlement; `worldgen.villages` and `worldgen.village_rarity` in the configuration.
+
 ### Terrain explorer (`/td-explore`)
 `/td-explore` prints a link (e.g. `http://localhost:19801/#k=…`) to an interactive map in your browser. Use it to scout
 continents, mountains, islands, climates and biomes before travelling there.
@@ -576,6 +593,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
 | `/td-ambient` *(fork, client)* | The positional ambient sounds: `status` (what plays, where, how loud, occlusion; the scanner's cost per tick), `cells` (the best clusters of leaves, grass, sand, rivers, lakes and shore near you; the distant shore), `probe` (wind, gusts, wave height and period, ridge, shelter here) |
+| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file

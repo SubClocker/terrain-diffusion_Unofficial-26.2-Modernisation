@@ -22,7 +22,7 @@ public enum BuildingType {
     /** Small chapel (hamlets and small villages). */
     CHAPEL(Siting.CENTRE, 7, new int[][]{{7, 11}}, 0),
     /** Parish church: nave, chancel, west tower; fronts the square or the main street. */
-    CHURCH(Siting.CENTRE, 18, new int[][]{{11, 21}, {13, 25}}, 0, 0),
+    CHURCH(Siting.CENTRE, 18, new int[][]{{11, 21}, {17, 27}}, 0, 0),
     /** Village hall / moot hall: on the square. Bell of the village (meeting point). */
     VILLAGE_HALL(Siting.SQUARE, 9, new int[][]{{13, 11}}, 0),
     /** Tavern / inn with a yard: on the main street or the square. */

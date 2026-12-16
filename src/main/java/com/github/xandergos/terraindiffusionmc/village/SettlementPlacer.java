@@ -547,6 +547,7 @@ public final class SettlementPlacer {
         public int minY() { return w.minY(); }
         public int maxY() { return w.maxY(); }
         public void spawnVillager(double x, double y, double z, String prof) { w.spawnVillager(x + shift, y, z, prof); }
+        public void spawnAnimal(double x, double y, double z, String type) { w.spawnAnimal(x + shift, y, z, type); }
     }
 
     /** Settlements touching chunk (chunkX, chunkZ) and draws each (the generator's entry point). */

@@ -940,7 +940,7 @@ public final class SettlementPlanner {
             if (n >= 12) special.add(BuildingType.STABLE);
             if (n >= 18) special.add(BuildingType.SMOKEHOUSE);
             if (n >= 22 && nearFreshWater()) special.add(BuildingType.TANNERY);
-            if (n >= 16) special.add(BuildingType.WOODCUTTER_YARD);
+            if (n >= 16 && woodlandShare() > 0.04) special.add(BuildingType.WOODCUTTER_YARD);   // only with trees to fell
             if (n >= 25) special.add(BuildingType.KILN);
             for (int i = 0; i < n / 12; i++) special.add(BuildingType.COOP);
             for (int i = 0; i < n / 15; i++) special.add(BuildingType.ROOT_CELLAR);
@@ -950,6 +950,7 @@ public final class SettlementPlanner {
             for (BuildingType t : special) {
                 if (placed >= n - 2) break;   // houses first in tiny places
                 if (placeBest(t, n)) placed++;
+                else if (t == BuildingType.WATERMILL && placeBest(BuildingType.WINDMILL, n)) placed++;   // no bank plot: a windmill
             }
             // street furniture on the square
             if (squareR > 0) {
@@ -976,6 +977,18 @@ public final class SettlementPlanner {
                 if (ok) placed++;
             }
             p.placedBuildings = placed;
+        }
+
+        /** Share of the planned area in forest biomes (sampled). */
+        double woodlandShare() {
+            int all = 0, wood = 0;
+            for (int i = 0; i < p.biome.length; i += 37) {
+                TDBiome b = TDBiome.byId(p.biome[i] & 0x3FFF);
+                if (b == null) continue;
+                all++;
+                if (b.base().group == TDBiome.Group.FOREST || b.base().group == TDBiome.Group.TEMPERATE_RAINFOREST) wood++;
+            }
+            return all == 0 ? 0 : wood / (double) all;
         }
 
         boolean nearFreshWater() {

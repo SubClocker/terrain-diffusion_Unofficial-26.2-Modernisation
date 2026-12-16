@@ -86,6 +86,12 @@ public final class BuildingCanvas {
         if (sink.writable(wx, wz)) sink.spawnVillager(wx + 0.5, site.groundY() + ly, wz + 0.5, profession);
     }
 
+    /** An animal (entity id, e.g. "horse", "chicken") standing at local (lx, ly, lz). */
+    public void animal(int lx, int ly, int lz, String type) {
+        int wx = site.worldX(lx, lz), wz = site.worldZ(lx, lz);
+        if (sink.writable(wx, wz)) sink.spawnAnimal(wx + 0.5, site.groundY() + ly, wz + 0.5, type);
+    }
+
     /** Beds drawn so far by this canvas (all chunks count the same beds; for statistics). */
     public int beds() {
         return beds;

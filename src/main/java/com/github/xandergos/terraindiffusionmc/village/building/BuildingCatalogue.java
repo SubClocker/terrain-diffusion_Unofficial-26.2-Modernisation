@@ -22,6 +22,9 @@ public final class BuildingCatalogue {
 
     /** Hook for the real designs: register them here so they load with the catalogue. */
     private static void registerDefaults() {
+        Dwellings.register();
+        Churches.register();
+        Works.register();
     }
 
     /** Replaces the design of a type. */
