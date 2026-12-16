@@ -86,6 +86,16 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether meandering rivers (wide, gentle, single-channel reaches) get a meander belt grown by a
+     * migration model after meanderpy (Howard and Knutson 1984; Sylvester et al. 2019), with oxbow
+     * lakes where loops were cut off. False keeps the previous planform. Applies to chunks generated
+     * from now on (relief version 7 worlds).
+     */
+    public static boolean riverMeanders() {
+        return readBoolean("worldgen.river_meanders", true);
+    }
+
+    /**
      * Whether worlds created from now on get the experimental, unfinished rivers v5 (terrain version
      * 5). Worlds keep the version they were created with whatever this says.
      */
