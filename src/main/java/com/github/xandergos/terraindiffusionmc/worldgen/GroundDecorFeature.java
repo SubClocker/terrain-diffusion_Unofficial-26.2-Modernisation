@@ -267,6 +267,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                     continue;
                 }
                 if (kind == Kind.BOULDER && !wet && !level.getBlockState(pos.set(x, y + 1, z)).isAir()) continue;
+                if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(x, z, false)) continue;
                 level.setBlock(pos.set(x, y, z), block.defaultBlockState().setValue(GroundDecorBlock.WATERLOGGED, wet), 2);
                 placed++;
             }

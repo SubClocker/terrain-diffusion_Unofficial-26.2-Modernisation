@@ -1,0 +1,138 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.world.entity.EntitySpawnReason;
+import net.minecraft.world.entity.npc.villager.Villager;
+import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.feature.Feature;
+import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
+import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+/**
+ * Draws the settlements of Terrain Diffusion worlds (in place of vanilla villages): once per chunk, at the surface
+ * structures step, every settlement whose footprint touches the chunk draws its part of it
+ * ({@link SettlementPlacer}). The settlement list ({@link SettlementIndex}) costs nothing to query; a settlement's plan
+ * is made the first time one of its chunks generates and kept for the others.
+ */
+public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
+    private static final Logger LOG = LoggerFactory.getLogger(SettlementFeature.class);
+
+    public SettlementFeature() {
+        super(NoneFeatureConfiguration.CODEC);
+    }
+
+    @Override
+    public boolean place(FeaturePlaceContext<NoneFeatureConfiguration> ctx) {
+        if (!SeaLevelShift.isOurs(ctx.chunkGenerator()) || !SettlementIndex.enabled()) return false;
+        BlockPos o = ctx.origin();
+        int chunkX = o.getX() >> 4, chunkZ = o.getZ() >> 4;
+        try {
+            return SettlementPlacer.placeChunk(new LevelSink(ctx.level(), chunkX, chunkZ), chunkX, chunkZ) > 0;
+        } catch (RuntimeException e) {
+            LOG.warn("Settlement drawing failed in chunk {}, {}", chunkX, chunkZ, e);
+            return false;
+        }
+    }
+
+    /** The chunk being generated, as a {@link BlockSink}. */
+    static final class LevelSink implements BlockSink {
+        private final WorldGenLevel level;
+        private final int chunkX, chunkZ;
+        private final int[] surface = new int[256], water = new int[256];
+        private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+
+        LevelSink(WorldGenLevel level, int chunkX, int chunkZ) {
+            this.level = level;
+            this.chunkX = chunkX;
+            this.chunkZ = chunkZ;
+            java.util.Arrays.fill(surface, Integer.MAX_VALUE);
+        }
+
+        @Override
+        public boolean writable(int x, int z) {
+            return x >> 4 == chunkX && z >> 4 == chunkZ;
+        }
+
+        @Override
+        public BlockState get(int x, int y, int z) {
+            if (y < level.getMinY() || y > level.getMaxY()) return Blocks.AIR.defaultBlockState();
+            return level.getBlockState(pos.set(x, y, z));
+        }
+
+        @Override
+        public void set(int x, int y, int z, BlockState state) {
+            if (!writable(x, z) || y < level.getMinY() || y > level.getMaxY()) return;
+            level.setBlock(pos.set(x, y, z), state, 2);
+        }
+
+        private void scan(int x, int z) {
+            int i = ((z & 15) << 4) | (x & 15);
+            if (surface[i] != Integer.MAX_VALUE) return;
+            int top = level.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x, z);
+            int w = Integer.MIN_VALUE;
+            int y = top - 1;
+            for (; y > level.getMinY(); y--) {
+                BlockState b = level.getBlockState(pos.set(x, y, z));
+                if (b.isAir()) continue;
+                if (b.is(Blocks.WATER) || !b.getFluidState().isEmpty() && b.canBeReplaced()) {
+                    if (w == Integer.MIN_VALUE) w = y + 1;
+                    continue;
+                }
+                if (b.is(BlockTags.LEAVES) || b.is(BlockTags.LOGS) || b.canBeReplaced() || b.is(BlockTags.FLOWERS)
+                        || b.is(Blocks.SNOW) || b.is(Blocks.BAMBOO) || b.is(Blocks.SUGAR_CANE) || b.is(Blocks.CACTUS)) {
+                    if (w != Integer.MIN_VALUE) break;
+                    continue;
+                }
+                break;
+            }
+            surface[i] = y + 1;
+            water[i] = w;
+        }
+
+        @Override
+        public int surface(int x, int z) {
+            scan(x, z);
+            return surface[((z & 15) << 4) | (x & 15)];
+        }
+
+        @Override
+        public int waterSurface(int x, int z) {
+            scan(x, z);
+            return water[((z & 15) << 4) | (x & 15)];
+        }
+
+        @Override
+        public int minY() {
+            return level.getMinY();
+        }
+
+        @Override
+        public int maxY() {
+            return level.getMaxY();
+        }
+
+        @Override
+        public void spawnVillager(double x, double y, double z, String profession) {
+            Villager v = net.minecraft.world.entity.EntityTypes.VILLAGER.create(level.getLevel(), EntitySpawnReason.STRUCTURE);
+            if (v == null) return;
+            BlockPos at = BlockPos.containing(x, y, z);
+            v.snapTo(x, y, z, (float) (Math.floorMod((long) (x * 31 + z * 17), 360L)), 0f);
+            v.finalizeSpawn(level, level.getCurrentDifficultyAt(at), EntitySpawnReason.STRUCTURE, null);
+            if (profession != null) {
+                BuiltInRegistries.VILLAGER_PROFESSION.get(Identifier.fromNamespaceAndPath("minecraft", profession))
+                        .ifPresent(h -> v.setVillagerData(v.getVillagerData().withProfession(h)));
+            }
+            v.setPersistenceRequired();
+            level.addFreshEntityWithPassengers(v);
+        }
+    }
+}

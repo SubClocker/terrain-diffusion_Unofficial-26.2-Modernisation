@@ -1,0 +1,34 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * Where a settlement is drawn: the world during chunk generation ({@code SettlementFeature}) or an in-memory world in
+ * the test tools. Placement code writes only the columns {@link #writable} answers true for (the chunk being
+ * generated), so a settlement that spans many chunks is drawn identically whatever order they generate in.
+ */
+public interface BlockSink {
+    /** Whether column (x, z) belongs to the chunk being drawn. */
+    boolean writable(int x, int z);
+
+    BlockState get(int x, int y, int z);
+
+    /** Sets a block; ignored outside {@link #writable} columns and outside the world's height. */
+    void set(int x, int y, int z, BlockState state);
+
+    /** Y of the first block above the terrain surface (ignores plants, leaves and logs) in a writable column. */
+    int surface(int x, int z);
+
+    /** Y of the top of the water column + 1, or Integer.MIN_VALUE where the column holds no water at its surface. */
+    int waterSurface(int x, int z);
+
+    int minY();
+
+    int maxY();
+
+    /**
+     * A villager standing at (x, y, z), with a profession key (vanilla: farmer, librarian, ...; null for none). Only
+     * called for writable columns.
+     */
+    void spawnVillager(double x, double y, double z, String profession);
+}

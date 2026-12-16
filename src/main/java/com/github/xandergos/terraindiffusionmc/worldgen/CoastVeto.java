@@ -45,7 +45,7 @@ public final class CoastVeto {
     }
 
     /** 0 not vegetation, 1 vegetation or ground decoration, 2 a tree (the feature or any it may place). */
-    static int kind(ConfiguredFeature<?, ?> feature) {
+    public static int kind(ConfiguredFeature<?, ?> feature) {
         return kind(feature, 0);
     }
 
