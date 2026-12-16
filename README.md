@@ -501,10 +501,14 @@ also works in small windows. In the panel:
   and the name in capitals (global frontiers, plus your own personal ones). **Click a frontier** to select it and
   read its true ground area (total, land and water, in km²), length, width and perimeter, and its average, lowest and
   highest temperature, rainfall and elevation, measured on the world's own terrain; *Measure all* lists every
-  frontier by area, with a CSV copy.
+  frontier by area, with a CSV copy;
+- **Edit frontiers** from the map: *New frontier* (click the corners, double-click to finish, then name and colour),
+  *Edit shape* (drag a corner, click a + on an edge to add one, right-click to remove one, Ctrl+Z to undo, also across
+  the east-west seam of a planet), *Rename / colour* and *Delete*. The change is made in MapFrontiers as you, under
+  its own permissions, and shows on the MapFrontiers map at once.
 
 Teleporting works like `/tp`: only for operators (or with cheats on in single player), only for the player who opened
-the link, and run on the server thread. The explorer only listens on localhost and only reads the world. Details on
+the link, and run on the server thread. The explorer only listens on localhost; apart from frontier edits made through MapFrontiers it only reads the world. Details on
 the wiki page [HUD, Settings and Maps](wiki/HUD-Settings-and-Maps.md#terrain-explorer-td-explore).
 
 ---
