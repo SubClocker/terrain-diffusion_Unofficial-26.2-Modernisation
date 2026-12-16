@@ -199,13 +199,16 @@ public final class FloraFeature {
     // what the forms and blocks of the catalogue resolve to, per registry
 
     /** A tree, shrub or plant that can be placed: a placed feature (with its soil filter) or a configured one. */
-    private record Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured, boolean squareTrunk, boolean wideTrunk, boolean forkTrunk) {
+    private record Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured, boolean squareTrunk, boolean wideTrunk, boolean forkTrunk, boolean bendTrunk) {
         Placer(PlacedFeature placed, ConfiguredFeature<?, ?> configured) {
             this(placed, configured, squareTrunk(placed != null ? placed.feature().value() : configured),
                     wideTrunk(placed != null ? placed.feature().value() : configured),
                     (placed != null ? placed.feature().value() : configured) instanceof ConfiguredFeature<?, ?> cf
                             && cf.config() instanceof TreeConfiguration tc
-                            && tc.trunkPlacer instanceof net.minecraft.world.level.levelgen.feature.trunkplacers.ForkingTrunkPlacer);
+                            && tc.trunkPlacer instanceof net.minecraft.world.level.levelgen.feature.trunkplacers.ForkingTrunkPlacer,
+                    (placed != null ? placed.feature().value() : configured) instanceof ConfiguredFeature<?, ?> cf2
+                            && cf2.config() instanceof TreeConfiguration tc2
+                            && tc2.trunkPlacer instanceof net.minecraft.world.level.levelgen.feature.trunkplacers.BendingTrunkPlacer);
         }
 
         /** Trunks two blocks wide (dark-oak style and the giant conifers, kapok, baobab). */
@@ -1192,10 +1195,17 @@ public final class FloraFeature {
 
         /**
          * A forking trunk that starts to lean in its first block, or whose first blocks were refused (a step in the
-         * ground, a neighbour's trunk), leaves its fork hanging in the air; a 2x2 trunk can leave a corner over a dip
-         * (only its lowest {@code layers} are looked at then, so that the branches of a giant are left alone). Every log of such a tree with no log
+         * ground, a neighbour's trunk), leaves its fork hanging in the air; a bending trunk that bends in its first
+         * block stands beside its base, over a dip or a neighbour's crown; a 2x2 trunk can leave a corner over a dip.
+         * Only the lowest {@code layers} are looked at, so that the branches of a giant are left alone. Every log of such a tree with no log
          * under it or diagonally under it gets a stem down to the ground.
          */
+        private void prop(Placer p, int x, int y, int z) {
+            if (p.forkTrunk()) propForks(x, y, z, 8);
+            else if (p.bendTrunk()) propForks(x, y, z, 3);
+            else if (p.wideTrunk()) propForks(x, y, z, 1);
+        }
+
         private void propForks(int x, int y, int z, int layers) {
             for (int dy = 0; dy <= layers; dy++) {
                 for (int dz = -4; dz <= 4; dz++) {
@@ -1218,7 +1228,11 @@ public final class FloraFeature {
                             if (b.is(BlockTags.LOGS) || (b.isSolid() && !b.is(BlockTags.LEAVES))) break;
                             depth++;
                         }
-                        if (depth > 6) { level.setBlock(mp.set(px, y + dy, pz), Blocks.AIR.defaultBlockState(), 2); continue; }
+                        if (depth > 6) {
+                            // only a fork's own stray log is taken away; low layers of other trunks are left as they are
+                            if (layers == 8) level.setBlock(mp.set(px, y + dy, pz), Blocks.AIR.defaultBlockState(), 2);
+                            continue;
+                        }
                         BlockState log = s.hasProperty(net.minecraft.world.level.block.RotatedPillarBlock.AXIS)
                                 ? s.setValue(net.minecraft.world.level.block.RotatedPillarBlock.AXIS, net.minecraft.core.Direction.Axis.Y) : s;
                         for (int i = 1; i < depth; i++) level.setBlock(mp.set(px, y + dy - i, pz), log, 2);
@@ -1229,7 +1243,7 @@ public final class FloraFeature {
 
         private boolean grow(Tree t, Placer p, RandomSource r, BlockPos pos, int x, int y, int z) {
             boolean ok = p.place(level, gen, r, pos);
-            if (ok && !t.snag) { if (p.forkTrunk()) propForks(x, y, z, 8); else if (p.wideTrunk()) propForks(x, y, z, 1); }
+            if (ok && !t.snag) prop(p, x, y, z);
             if (DBG && !ok) why.merge("fail-" + t.form.id() + "@" + level.getBlockState(pos.below()).getBlock(), 1, Integer::sum);
             if (t.form.cluster() && !t.snag) {
                 int n = 1 + r.nextInt(3);
@@ -1242,7 +1256,7 @@ public final class FloraFeature {
                     if (g.equals("rock") || g.equals("gravel")) continue;
                     if (p.place(level, gen, r, new BlockPos(ox, oy, oz))) {
                         ok = true;
-                        if (p.forkTrunk()) propForks(ox, oy, oz, 8); else if (p.wideTrunk()) propForks(ox, oy, oz, 1);
+                        prop(p, ox, oy, oz);
                     }
                 }
             }
