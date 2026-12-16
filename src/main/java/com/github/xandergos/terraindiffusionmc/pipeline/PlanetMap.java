@@ -34,6 +34,11 @@ import java.util.stream.IntStream;
  * planet's true area (of the flat world's blocks it is more: high latitudes are stretched). The seam (longitude
  * 180) is put in the widest ocean.
  *
+ * <p><b>Relief.</b> The rank-mapped field alone stops near 700 m and has no ranges; {@link PlanetOrogeny} puts the
+ * planet's relief on it (cordilleras along active margins, collision ranges, plateaus, old ranges, rifts, uplands,
+ * hills, cliffed coasts), calibrated per world to Earth's hypsometry. The sea, the coastline and the land share are
+ * untouched (only land is raised).
+ *
  * <p><b>Climate.</b> Annual sea-level temperature from latitude (Earth's zonal means) bent by the general
  * circulation: the ITCZ follows the land, ocean currents warm or cool coasts by their place in the gyres (cold
  * eastern-boundary currents in the subtropics, a warm North-Atlantic-drift analogue on subpolar west coasts) and are
@@ -41,7 +46,9 @@ import java.util.stream.IntStream;
  * far more seasonal, and slow stationary waves bend the bands. Precipitation follows the ITCZ, the subtropical
  * highs and the westerlies. The model does not get the cold as it is (it turns cold hints into mountains): the
  * temperature hint is compressed towards 20 degC ({@link #K_T}) and the true climate is put back after the model
- * ({@link #correction}).
+ * ({@link #correction}). Where the relief is meant to be rugged the hint is a little cooler and more seasonal
+ * ({@link PlanetOrogeny#RUG_T}, {@link PlanetOrogeny#RUG_S}): that, not latitude, is what tells the model to draw
+ * relief inside a coarse cell; the correction takes it out again.
  */
 public final class PlanetMap implements HintMap {
     static final int NC = WorldPlanet.PERIOD_CELLS;
@@ -203,6 +210,10 @@ public final class PlanetMap implements HintMap {
     }
 
     /** Unit vector of the point (col, row) on the sphere. */
+    static double[] unitOf(double col, double row) {
+        return unit(col, row);
+    }
+
     private static double[] unit(double col, double row) {
         double lam = 2 * Math.PI * col / NC, phi = Math.toRadians(WorldPlanet.latitudeOfRow(row));
         double cp = Math.cos(phi);
@@ -264,6 +275,8 @@ public final class PlanetMap implements HintMap {
 
     /** Peninsulas, subcontinents, capes and isthmuses of the non-polar continents; null until built (or none). */
     PlanetPeninsulas peninsulas;
+    /** The planet's relief (ranges, plateaus, uplands, cliffed coasts), or null when switched off. */
+    PlanetOrogeny orogeny;
 
     public PlanetMap(long worldSeed, ContinentSize size) {
         this.seed = worldSeed;
@@ -336,7 +349,14 @@ public final class PlanetMap implements HintMap {
             sh = sh * G - NC / 2;
         }
         this.shift = Math.floorMod(sh, NC);
-        this.gridF = shift == 0 ? raw : gridField(shift);
+        // the field depends on the column only through column + shift: the shifted grid is the same grid, rolled
+        if (shift == 0) this.gridF = raw;
+        else {
+            this.gridF = new float[GW * GH];
+            int roll = shift / G;
+            for (int g = 0; g < GH; g++)
+                for (int c = 0; c < GW; c++) gridF[g * GW + c] = raw[g * GW + (c + roll) % GW];
+        }
         // land per latitude band towards Earth's: firmly for Earth, as a loose guide for the supercontinent
         calibrateBands(supercontinent ? 0.5 : 0.85);
         // the polar continent's coast exactly on its template coast: its field crosses the hint's sea level there
@@ -372,6 +392,11 @@ public final class PlanetMap implements HintMap {
         this.gLand = new byte[GW * GH];
         for (int k = 0; k < gLand.length; k++) gLand[k] = (byte) (gridF[k] > seaF ? 1 : 0);
         this.lapseConst = SyntheticMapFactory.tempStdConstants();
+        if (PlanetOrogeny.enabled) {
+            float[] e0 = new float[GW * GH];
+            for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
+            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen);
+        }
 
         gT = new float[GW * GH];
         gS = new float[GW * GH];
@@ -1215,7 +1240,7 @@ public final class PlanetMap implements HintMap {
     }
 
     /** Box blur of a grid field, +-rx columns (periodic) and +-ry rows (clamped), twice (about a tent). */
-    private static void blur(float[] f, int rx, int ry) {
+    static void blur(float[] f, int rx, int ry) {
         for (int pass = 0; pass < 2; pass++) {
             float[] t = new float[f.length];
             for (int g = 0; g < GH; g++)
@@ -1237,7 +1262,7 @@ public final class PlanetMap implements HintMap {
     // Sampling
     // =========================================================================
 
-    private static float bilinear(float[] f, double col, double row) {
+    static float bilinear(float[] f, double col, double row) {
         double gx = col / G, gy = (Math.max(-ZP, Math.min(ZP, row)) - GR0) / G;
         int x0 = (int) Math.floor(gx), y0 = (int) Math.floor(gy);
         double fx = gx - x0, fy = gy - y0;
@@ -1257,6 +1282,20 @@ public final class PlanetMap implements HintMap {
         float p = bilinear(gP, c, r) * (1 + 0.25f * sph(anomP, pu));
         float v = bilinear(gV, c, r);
         return new float[]{t, s, p, v};
+    }
+
+    /** Lowland elevation e0 (m) at canonical (c, r) with the planet's relief on it. */
+    private float raised(float e0, double c, double r) {
+        PlanetOrogeny o = orogeny;
+        return o == null || e0 <= 0f ? e0 : o.raise(e0, c, r, unit(c + shift, r));
+    }
+
+    /** How rugged the ground is meant to be at any (col, row), 0-1: lowers the temperature hint and raises its SD. */
+    private float rugged(double col, double row) {
+        PlanetOrogeny o = orogeny;
+        if (o == null) return 0f;
+        double[] cr = canon(col, row);
+        return o.rugged(cr[0], cr[1], unit(cr[0] + shift, cr[1]));
     }
 
     /** The temperature hint (before the lapse) for a true sea-level temperature. */
@@ -1279,10 +1318,11 @@ public final class PlanetMap implements HintMap {
      */
     public float[] correction(double row, double col) {
         float[] tg = targets(col, row);
-        float t0 = compressT(tg[0]);
+        float rug = rugged(col, row);
+        float t0 = compressT(tg[0]) - PlanetOrogeny.RUG_T * rug;
         float dT = (float) (tg[0] - response(t0));
         // the SD: the model follows its hint (r 0.96); its hint was the compressed SD at sea level
-        float dS = tg[1] - compressS(tg[1], tg[0], t0);
+        float dS = tg[1] - (compressS(tg[1], tg[0], t0) + PlanetOrogeny.RUG_S * rug);
         return new float[]{dT, dS};
     }
 
@@ -1303,7 +1343,7 @@ public final class PlanetMap implements HintMap {
     private float polarElevation(double col, double row, boolean compress) {
         double[] cr = canon(col, row);
         float f = field(cr[0], cr[1]);
-        float e = elevation(f);
+        float e = raised(elevation(f), cr[0], cr[1]);
         final PolarContinent polar = polarOf(cr[1]);
         if (polar == null || Math.abs(WorldPlanet.latitudeOfRow(cr[1])) < 50) return e;
         double[] xy = polar.plane(cr[0] + shift, cr[1]);
@@ -1341,7 +1381,7 @@ public final class PlanetMap implements HintMap {
         if (!oceanPoleSide) return hintElevation(col, row);
         float e = elevation(field(cr[0], cr[1]));
         if (e <= 0f) return e;
-        return (float) (e * (1 - 0.25 * smooth(3, -6, tSea)));
+        return raised((float) (e * (1 - 0.25 * smooth(3, -6, tSea))), cr[0], cr[1]);
     }
 
     @Override
@@ -1355,10 +1395,11 @@ public final class PlanetMap implements HintMap {
                 float elev = hintElevation(col, row, tg[0]);
                 float precip = tg[2];
                 float lapse = Math.max(-9.8f, Math.min(-4.0f, -6.5f + 0.0015f * precip)) / 1000f;
+                float rug = elev > 0f ? rugged(col, row) : 0f;
                 float tTrue = tg[0] + lapse * Math.max(0f, elev);
-                float temp = compressT(tg[0]) + lapse * Math.max(0f, elev);
+                float temp = compressT(tg[0]) - PlanetOrogeny.RUG_T * rug + lapse * Math.max(0f, elev);
                 temp = Math.max(-10f, Math.min(40f, temp));
-                float sd = compressS(tg[1], tTrue, temp);
+                float sd = compressS(tg[1], tTrue, temp) + PlanetOrogeny.RUG_S * rug;
                 float pStd = tg[3] * Math.max(0f, (185f - 0.04111f * precip) / 185f);
                 out[0][r][c] = (float) (Math.signum(elev) * Math.sqrt(Math.abs(elev)));
                 out[1][r][c] = temp;
@@ -1423,6 +1464,8 @@ public final class PlanetMap implements HintMap {
     }
 
     private boolean inland(int col, int row) {
+        // not in the mountains
+        if (orogeny != null && hintElevation(col, row) > 700f) return false;
         for (int dr = -3; dr <= 3; dr += 3)
             for (int dc = -3; dc <= 3; dc += 3)
                 if (fieldAny(col + dc, row + dr) <= seaF + 0.03f) return false;

@@ -40,6 +40,8 @@ final class PlanetPeninsulas {
     static final int T_SUB_TAPER = 0, T_SUB_BLOCK = 1, T_NARROW = 2, T_CAPE = 3, T_ISTHMUS = 4, T_ISLAND = 5,
             T_GULF = 6, T_WALL = 7;
     static final int M_ACTIVE = 0, M_COLLISION = 1, M_PASSIVE = 2;
+    /** Sea (km) a coast faces: from this much on it is an active margin, below the other a collision margin. */
+    static final double FETCH_ACTIVE = 6000, FETCH_COLLISION = 2400;
 
     private static final class Chain {
         int kind;
@@ -117,6 +119,31 @@ final class PlanetPeninsulas {
         g = Math.max(0, Math.min(GH - 1, g));
         int c = Math.floorMod((int) Math.round(col / G), GW);
         return g * GW + c;
+    }
+
+    /** The warped place a unit vector is read at by the chains (as in {@link #apply}). */
+    double[] warp(double px, double py, double pz) {
+        float nx = (float) (px * R_KM), ny = (float) (py * R_KM), nz = (float) (pz * R_KM);
+        double qx = px + (105 * w1x.GetNoise(nx, ny, nz) + 32 * w2x.GetNoise(nx, ny, nz)) / R_KM;
+        double qy = py + (105 * w1y.GetNoise(nx, ny, nz) + 32 * w2y.GetNoise(nx, ny, nz)) / R_KM;
+        double qz = pz + (105 * w1z.GetNoise(nx, ny, nz) + 32 * w2z.GetNoise(nx, ny, nz)) / R_KM;
+        double qn = 1 / Math.sqrt(qx * qx + qy * qy + qz * qz);
+        return new double[]{qx * qn, qy * qn, qz * qn};
+    }
+
+    /**
+     * The lines that carry a mountain spine (spined peninsulas, isthmuses and capes; the walls across a
+     * subcontinent's root): per line {x, y, z, half-width km, spine height in field units} per vertex.
+     */
+    List<double[][]> spines() {
+        List<double[][]> out = new ArrayList<>();
+        for (Chain c : list) {
+            if (c.kind == CARVE) continue;
+            boolean any = false;
+            for (double h : c.h) any |= h > 0;
+            if (any) out.add(new double[][]{c.x, c.y, c.z, c.rad, c.h});
+        }
+        return out;
     }
 
     /** Whether any feature can change the field at canonical (col, row). */
@@ -521,8 +548,8 @@ final class PlanetPeninsulas {
             double open = nrm[3];
             int[] hit = new int[1];
             double fetch = fetch(p, nrm, 9000, hit);
-            int margin = fetch >= 6000 ? (r.nextDouble() < 0.85 ? M_ACTIVE : M_PASSIVE)
-                    : fetch < 2400 ? (r.nextDouble() < 0.8 ? M_COLLISION : M_PASSIVE)
+            int margin = fetch >= FETCH_ACTIVE ? (r.nextDouble() < 0.85 ? M_ACTIVE : M_PASSIVE)
+                    : fetch < FETCH_COLLISION ? (r.nextDouble() < 0.8 ? M_COLLISION : M_PASSIVE)
                     : (r.nextDouble() < 0.75 ? M_PASSIVE : r.nextBoolean() ? M_ACTIVE : M_COLLISION);
             boolean ok = switch (type) {
                 case T_SUB_BLOCK -> open > 0.3 && open < 0.72 && fetch > 1700
