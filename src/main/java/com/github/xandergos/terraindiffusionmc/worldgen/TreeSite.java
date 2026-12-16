@@ -32,6 +32,7 @@ public final class TreeSite {
     public static boolean blocked(WorldGenLevel level, ChunkGenerator generator, BlockPos origin) {
         if (!SeaLevelShift.isOurs(generator)) return false;
         if (RiverWater.inChannel(origin.getX(), origin.getZ())) return true;
+        if (com.github.xandergos.terraindiffusionmc.village.SettlementVeto.vetoed(origin.getX(), origin.getZ(), true)) return true;
         if (TDSurfaceRules.SlopeRuleSource.slopeAt(origin.getX(), origin.getZ()) >= MAX_SLOPE) return true;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         int rock = 0;
