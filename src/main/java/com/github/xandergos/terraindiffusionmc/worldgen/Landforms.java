@@ -229,6 +229,7 @@ public final class Landforms {
 
     /** Hoodoo: in fields on dry, gentle-to-moderate ground of soft or volcanic rock. */
     private static Form hoodoo(int ci, int cj, float res) {
+        if (!com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.hoodoos()) return null;
         long h = hash(ci, cj, SALT[HOODOO]);
         double cell = CELL_M[HOODOO];
         float field = FIELD.GetNoise((float) (ci * cell / 520.0), (float) (cj * cell / 520.0));

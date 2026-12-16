@@ -30,8 +30,7 @@
       "terrain-diffusion-mc:underground/lake_lava_deep"
     ],
     [
-      "minecraft:amethyst_geode",
-      "terrain-diffusion-mc:badlands/hoodoos"
+      "minecraft:amethyst_geode"
     ],
     [
       "minecraft:monster_room",
