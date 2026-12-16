@@ -268,7 +268,7 @@ public final class RiverRouter {
     static final int MEANDER_STEPS = 700;
 
     /** Relief version 7: whether alluvial rivers grow a meander belt ({@code worldgen.river_meanders}). */
-    static boolean meanders() {
+    public static boolean meanders() {
         return fineDrainage() && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.riverMeanders();
     }
 
@@ -370,6 +370,8 @@ public final class RiverRouter {
         public int kind;
         /** Relief version 7 with meanders: for an oxbow ({@link #OXBOW}), how old it is, 0 (just cut off) to 1. */
         public float oxbowAge;
+        /** Relief version 7 with meanders: whether the reach was laid along a meander belt (diagnostics). */
+        public boolean meandered;
 
         Reach(float[] i, float[] j, float[] level, float[] halfWidth, float[] depth, float[] bank, float[] reachLimit,
               boolean mouth) {
@@ -5682,6 +5684,8 @@ public final class RiverRouter {
 
             /** Relief version 7 with meanders: the loops this course's meander belt cut off, or null. */
             List<Oxbow> oxbows;
+            /** Relief version 7 with meanders: whether the interior is a meander belt ({@link #meanderBelt}). */
+            boolean meandered;
 
             /**
              * Relief version 7 with meanders ({@code worldgen.river_meanders}): grows the interior's
@@ -5813,6 +5817,7 @@ public final class RiverRouter {
                 }
                 copyFrom(o);
                 oxbows = obs.isEmpty() ? null : obs;
+                meandered = true;
                 return true;
             }
 
@@ -6574,6 +6579,12 @@ public final class RiverRouter {
              */
             void toReaches(List<Reach> out) {
                 emitOxbows(out);
+                int first = out.size();
+                toReaches0(out);
+                if (meandered) for (int k = first; k < out.size(); k++) out.get(k).meandered = true;
+            }
+
+            private void toReaches0(List<Reach> out) {
                 FineGround fg = grid.fine;
                 if (mode == SEA && joins < 0 && exitC == null && !pondEnd) reachSea();
                 if (WorldTerrain.riverHierarchy()) {

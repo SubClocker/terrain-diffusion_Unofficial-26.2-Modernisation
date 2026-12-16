@@ -838,6 +838,21 @@ final class RiverCarver {
             }
             float u = out / zone;
             float w = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (u - 0.5f) / 0.5f)));
+            if (v7 && !outer && hw > 3f * bm && RiverRouter.meanders()) {
+                // (relief version 7 with meanders) scroll bars: on the inner side of a bend of a
+                // gentle, meandering river, the point bars the channel left as it migrated
+                // outwards stand as low ridges with wet swales between, parallel to the bank, a
+                // little more than half a channel width apart, fading away from the river
+                float tight = RiverRouter.smoothstepPublic(clamp01((Math.abs(b) - 0.15f) / 0.3f));
+                float gentle = 1f - RiverRouter.smoothstepPublic(clamp01((near.slope[p] - 0.0015f) / 0.002f));
+                float low = 1f - RiverRouter.smoothstepPublic(clamp01((ground - rim) / (2f * bm)));
+                float a = tight * gentle * low * (1f - RiverRouter.smoothstepPublic(clamp01((u - 0.4f) / 0.6f)));
+                if (a > 0f) {
+                    float c = (float) Math.cos(2.0 * Math.PI * out / (1.2f * hw));
+                    hb = Math.max(rim - 0.3f * bm, hb - 0.55f * bm * a * (0.5f + 0.5f * c));
+                    ground = Math.min(ground, Math.max(hb, ground - 0.55f * bm * a * (0.5f + 0.5f * c)));
+                }
+            }
             return hb + (ground - hb) * w;
         }
         float sl = Math.max(0.08f, (rim - ground) / Math.max(bm, 0.85f * zone));

@@ -72,6 +72,12 @@ public final class MeanderModel {
     /** Migration taper at the reach's ends, channel widths. */
     public static double TAPER_W = 4.0;
 
+    /** Diagnostics: runs of the model and the time they took (ns). */
+    public static final java.util.concurrent.atomic.LongAdder RUNS = new java.util.concurrent.atomic.LongAdder(),
+            NANOS = new java.util.concurrent.atomic.LongAdder();
+
+    static final boolean DEBUG = Boolean.getBoolean("td.meander.debug");
+
     /** Where the centre line may lie: u is the node's parameter along the planned course, 0 to 1. */
     public interface Floor {
         boolean fits(double x, double y, double u);
@@ -114,6 +120,17 @@ public final class MeanderModel {
      */
     public static Result run(double[] px, double[] py, double[] width, double[] mobility, double beltW, Floor floor,
                              long seed, double target, int maxSteps) {
+        long t0 = System.nanoTime();
+        try {
+            return run0(px, py, width, mobility, beltW, floor, seed, target, maxSteps);
+        } finally {
+            RUNS.increment();
+            NANOS.add(System.nanoTime() - t0);
+        }
+    }
+
+    private static Result run0(double[] px, double[] py, double[] width, double[] mobility, double beltW, Floor floor,
+                               long seed, double target, int maxSteps) {
         int m = px.length;
         double[] s0 = new double[m];
         for (int k = 1; k < m; k++) s0[k] = s0[k - 1] + Math.hypot(px[k] - px[k - 1], py[k] - py[k - 1]);
@@ -150,10 +167,12 @@ public final class MeanderModel {
                 y[k] = ny;
             }
         }
+        Belt belt = new Belt(px, py, width, beltW);
         Result res = new Result();
-        double[] loc = new double[0];
+        double[] loc = new double[0], wk = new double[0];
         double[] cur = new double[0], r0 = new double[0], r1 = new double[0], ds = new double[0], s = new double[0];
-        int step = 0, matureAt = -1;
+        int step = 0, matureAt = -1, mobileN = 0, maturedN = 0;
+        long tried = 0, held = 0;
         double sin = 1.0;
         for (; step < maxSteps; step++) {
             n = x.length;
@@ -175,18 +194,31 @@ public final class MeanderModel {
             // rather than only where meanders first grew
             if (loc.length < n) loc = new double[n];
             int matured = 0, mobile = 0;
+            if (wk.length < n) wk = new double[n];
+            for (int k = 0; k < n; k++) wk[k] = at(width, u0, u[k]);
+            // (the window's ends move along with k: two pointers, back and forth as the width varies)
+            int wa = 0, wb = 0;
             for (int k = 0; k < n; k++) {
-                double wk = at(width, u0, u[k]);
-                int a = k, b = k;
-                while (a > 0 && s[k] - s[a] < LOCAL_W * wk) a--;
-                while (b < n - 1 && s[b] - s[k] < LOCAL_W * wk) b++;
+                double half = LOCAL_W * wk[k];
+                int a = wa, b = wb;
+                while (a < k && s[k] - s[a] > half) a++;
+                while (a > 0 && s[k] - s[a - 1] <= half) a--;
+                if (b < k) b = k;
+                while (b < n - 1 && s[b + 1] - s[k] <= half) b++;
+                while (b > k && s[b] - s[k] > half) b--;
+                if (a > 0 && s[k] - s[a] < half) a--;
+                if (b < n - 1 && s[b] - s[k] < half) b++;
+                wa = a;
+                wb = b;
                 double chord = Math.hypot(x[b] - x[a], y[b] - y[a]);
                 loc[k] = chord > 1e-6 ? (s[b] - s[a]) / chord : 1.0;
-                if (at(mobility, u0, u[k]) > 0.5 && Math.min(s[k], s[n - 1] - s[k]) > 2 * LOCAL_W * wk) {
+                if (at(mobility, u0, u[k]) > 0.5 && Math.min(s[k], s[n - 1] - s[k]) > 2 * LOCAL_W * wk[k]) {
                     mobile++;
                     if (loc[k] >= target) matured++;
                 }
             }
+            mobileN = mobile;
+            maturedN = matured;
             if (mobile == 0) break;
             // (once mature, the belt keeps migrating a while longer: loops grow on, slowing past
             // their target, and the tightest are cut off, as in a belt in equilibrium)
@@ -252,17 +284,20 @@ public final class MeanderModel {
                 double v = Math.max(-CFL * deltas, Math.min(CFL * deltas, r1[k] * dt + jit));
                 double mx = v * ty / tl, my = -v * tx / tl;
                 // (the belt's edge is soft: a node slows as it nears it moving outwards)
-                double wk = at(width, u0, u[k]), lim = beltW * wk;
-                double d0 = beltDist(px, py, s0, u0, width, beltW, x[k], y[k], u[k]);
-                double d1 = beltDist(px, py, s0, u0, width, beltW, x[k] + mx, y[k] + my, u[k]);
+                double wq = wk[k], lim = beltW * wq;
+                double d0 = belt.at(x[k], y[k]);
+                double d1 = belt.at(x[k] + mx, y[k] + my);
                 if (d1 > d0) {
-                    double f = Math.max(0.0, Math.min(1.0, (lim - d0) / wk));
+                    double f = Math.max(0.0, Math.min(1.0, (lim - d0) / wq));
                     mx *= f;
                     my *= f;
                 }
+                tried++;
+                boolean moved = false;
                 for (int tr = 0; tr < 2; tr++) {
                     double cx = x[k] + mx, cy = y[k] + my;
-                    if (beltDist(px, py, s0, u0, width, beltW, cx, cy, u[k]) <= lim && floor.fits(cx, cy, u[k])) {
+                    if (belt.at(cx, cy) <= lim && floor.fits(cx, cy, u[k])) {
+                        moved = true;
                         nx[k] = cx;
                         ny[k] = cy;
                         break;
@@ -270,6 +305,7 @@ public final class MeanderModel {
                     mx *= 0.5;
                     my *= 0.5;
                 }
+                if (!moved) held++;
             }
             // a little smoothing of the moved nodes damps the grid-scale noise the model would
             // otherwise amplify (meanderpy's spline resampling does some of this); meanders many
@@ -322,6 +358,9 @@ public final class MeanderModel {
         res.u = u;
         res.steps = step;
         res.sinuosity = sin;
+        if (DEBUG) System.out.printf(java.util.Locale.ROOT,
+                "meander L0 %.0f m W %.0f m n %d steps %d matureAt %d mobile %d matured %d sin %.2f oxbows %d held %.2f%n",
+                L0, wMed, x.length, step, matureAt, mobileN, maturedN, sin, res.oxbows.size(), tried > 0 ? held / (double) tried : 0.0);
         return res;
     }
 
@@ -332,6 +371,63 @@ public final class MeanderModel {
         if (e <= 0) return 0;
         double t = Math.min(1.0, e);
         return at(mobility, u0, u) * t * t * (3 - 2 * t);
+    }
+
+    /**
+     * Distance (m) to the planned course, on a grid (a channel width or so a cell) filled out to a
+     * little past the belt's edge, read bilinearly; farther than that reads as far.
+     */
+    private static final class Belt {
+        final double x0, y0, cell, far;
+        final int nx, ny;
+        final float[] d;
+
+        Belt(double[] px, double[] py, double[] width, double beltW) {
+            int m = px.length;
+            double wmax = 0, minX = Double.MAX_VALUE, minY = Double.MAX_VALUE, maxX = -Double.MAX_VALUE, maxY = -Double.MAX_VALUE;
+            for (int k = 0; k < m; k++) {
+                wmax = Math.max(wmax, width[k]);
+                minX = Math.min(minX, px[k]);
+                maxX = Math.max(maxX, px[k]);
+                minY = Math.min(minY, py[k]);
+                maxY = Math.max(maxY, py[k]);
+            }
+            far = (beltW + 2.0) * wmax;
+            double c = Math.max(0.5 * median(width), Math.max(maxX - minX, maxY - minY) / 1500.0);
+            cell = c;
+            x0 = minX - far - c;
+            y0 = minY - far - c;
+            nx = (int) Math.ceil((maxX - minX + 2 * far + 2 * c) / c) + 1;
+            ny = (int) Math.ceil((maxY - minY + 2 * far + 2 * c) / c) + 1;
+            d = new float[nx * ny];
+            Arrays.fill(d, (float) far);
+            int r = (int) Math.ceil(far / c) + 1;
+            for (int k = 0; k + 1 < m; k++) {
+                double ax = px[k], ay = py[k], dx = px[k + 1] - ax, dy = py[k + 1] - ay, l2 = dx * dx + dy * dy;
+                int gx0 = (int) Math.floor((Math.min(ax, ax + dx) - x0) / c) - r, gx1 = (int) Math.ceil((Math.max(ax, ax + dx) - x0) / c) + r;
+                int gy0 = (int) Math.floor((Math.min(ay, ay + dy) - y0) / c) - r, gy1 = (int) Math.ceil((Math.max(ay, ay + dy) - y0) / c) + r;
+                for (int gx = Math.max(0, gx0); gx <= Math.min(nx - 1, gx1); gx++) {
+                    double cx = x0 + gx * c;
+                    for (int gy = Math.max(0, gy0); gy <= Math.min(ny - 1, gy1); gy++) {
+                        double cy = y0 + gy * c;
+                        double t = l2 > 0 ? Math.max(0, Math.min(1, ((cx - ax) * dx + (cy - ay) * dy) / l2)) : 0;
+                        double ex = ax + t * dx - cx, ey = ay + t * dy - cy;
+                        float dd = (float) Math.sqrt(ex * ex + ey * ey);
+                        int i = gx * ny + gy;
+                        if (dd < d[i]) d[i] = dd;
+                    }
+                }
+            }
+        }
+
+        double at(double x, double y) {
+            double fx = (x - x0) / cell, fy = (y - y0) / cell;
+            int gx = (int) Math.floor(fx), gy = (int) Math.floor(fy);
+            if (gx < 0 || gy < 0 || gx + 1 >= nx || gy + 1 >= ny) return far;
+            double tx = fx - gx, ty = fy - gy;
+            int i = gx * ny + gy;
+            return (1 - tx) * ((1 - ty) * d[i] + ty * d[i + 1]) + tx * ((1 - ty) * d[i + ny] + ty * d[i + ny + 1]);
+        }
     }
 
     /** Distance (m) from (cx, cy) to the planned course near parameter u (searching a few belt widths either way). */
