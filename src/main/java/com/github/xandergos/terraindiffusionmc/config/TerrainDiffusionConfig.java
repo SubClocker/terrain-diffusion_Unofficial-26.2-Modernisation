@@ -86,6 +86,14 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether the native ground gets the landscape-evolution pass (valleys graded by river incision,
+     * walls cut back to the rock's critical slope; a port of Tadpole and Landlab). Off by default.
+     */
+    public static boolean landscapeEvolution() {
+        return readBoolean("worldgen.landscape_evolution", false);
+    }
+
+    /**
      * Whether new chunks get hoodoos (thin rock spires in dry, eroded country). Off by default.
      */
     public static boolean hoodoos() {
