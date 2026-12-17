@@ -1,6 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
+import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.google.gson.JsonArray;
@@ -693,5 +696,177 @@ final class ExplorerFrontierStats {
         out.put("width", wid);
         out.put("bbox", List.of(Math.round(s.minX), Math.round(s.minZ), Math.round(s.maxX), Math.round(s.maxZ)));
         out.put("centre", List.of(Math.round(mid), Math.round((s.minZ + s.maxZ) / 2)));
+    }
+
+    // =========================================================================
+    // Longest river (coarse drainage network)
+    // =========================================================================
+
+    /** Coarse cells one river answer may read. */
+    private static final int RIVER_MAX_CELLS = 40_000;
+    /** Cells followed out of the frontier to a river's mouth or source. */
+    private static final int RIVER_MAX_OUTSIDE = 4_000;
+
+    /**
+     * The longest river inside the frontier on the drainage network (cells of 256 native pixels): the longest
+     * chain of river cells inside it, each flowing to the next. Its length inside, its whole length (up its largest
+     * branch to the source and down to its mouth), the mouth, and the main stem and its tributaries inside the
+     * frontier as block-coordinate lines (x continuous across a planet's seam).
+     */
+    static Map<String, Object> river(JsonObject req) throws Exception {
+        Shape s = parse(req);
+        String key = ExplorerTiles.worldKey() + ":" + s.hash + ":river";
+        synchronized (CACHE) {
+            Map<String, Object> hit = CACHE.get(key);
+            if (hit != null) return hit;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        int scale = WorldScaleManager.getCurrentScale();
+        double cs = (double) HydroNetwork.CELL * scale;
+        double cellKm = HydroNetwork.CELL * WorldPipelineModelConfig.nativeResolution() / 1000.0;
+        out.put("cell_km", cellKm);
+        if (!WorldRivers.enabled()) { out.put("status", "no_rivers"); return out; }
+        Plan p = plan(s, cs, 0, 0, 0, (a, b) -> true);
+        if (p == null) { out.put("status", "too_small"); return out; }
+        if ((long) p.nx * p.ny > RIVER_MAX_CELLS) { out.put("status", "too_large"); return out; }
+        float maxCov = 0;
+        for (float v : p.cov) maxCov = Math.max(maxCov, v);
+        final float inTh = Math.min(0.5f, maxCov);
+        final boolean planet = WorldPlanet.active();
+        final int nx = p.nx, ny = p.ny;
+        final long gi0 = p.gi0, gj0 = p.gj0;
+        Map<String, Object> res = LocalTerrainProvider.withHydro(net -> {
+            Map<String, Object> o = new LinkedHashMap<>();
+            if (net == null) { o.put("status", "no_rivers"); return o; }
+            java.util.function.BiFunction<Long, Long, HydroNetwork.Cell> at = (ci, cj) -> net.cell((int) (long) ci,
+                    planet ? WorldPlanet.wrap((int) (long) cj, WorldPlanet.PERIOD_CELLS) : (int) (long) cj);
+            int n = nx * ny;
+            HydroNetwork.Cell[] cell = new HydroNetwork.Cell[n];
+            boolean[] in = new boolean[n];
+            for (int r = 0; r < ny; r++)
+                for (int c = 0; c < nx; c++) {
+                    int k = r * nx + c;
+                    if (p.cov[k] < inTh || p.cos[r] <= 0) continue;
+                    HydroNetwork.Cell h = at.apply(gi0 + r, gj0 + c);
+                    if (h.isRiver() && !h.is(HydroNetwork.SEA)) { cell[k] = h; in[k] = true; }
+                }
+            // receiver index inside the grid (-1 when it leaves the frontier or the river ends)
+            int[] rec = new int[n];
+            double[] step = new double[n];
+            int[] donors = new int[n];
+            for (int k = 0; k < n; k++) {
+                rec[k] = -1;
+                if (!in[k] || cell[k].dir() < 0) continue;
+                int r = k / nx, c = k % nx, r2 = r + HydroNetwork.DI[cell[k].dir()], c2 = c + HydroNetwork.DJ[cell[k].dir()];
+                double dx = HydroNetwork.DJ[cell[k].dir()] * cellKm * p.cos[r], dz = HydroNetwork.DI[cell[k].dir()] * cellKm;
+                step[k] = Math.hypot(dx, dz);
+                if (r2 < 0 || r2 >= ny || c2 < 0 || c2 >= nx || !in[r2 * nx + c2]) continue;
+                rec[k] = r2 * nx + c2;
+                donors[rec[k]]++;
+            }
+            // longest chain upstream of each cell (km inside), in topological order from the sources
+            double[] up = new double[n];
+            int[] best = new int[n];
+            Arrays.fill(best, -1);
+            int[] left = donors.clone();
+            int[] queue = new int[n];
+            int qh = 0, qt = 0;
+            for (int k = 0; k < n; k++) if (in[k] && left[k] == 0) queue[qt++] = k;
+            while (qh < qt) {
+                int k = queue[qh++], d = rec[k];
+                if (d < 0) continue;
+                double v = up[k] + step[k];
+                if (best[d] < 0 || v > up[d] || (v == up[d] && cell[k].discharge() > cell[best[d]].discharge())) { up[d] = v; best[d] = k; }
+                if (--left[d] == 0) queue[qt++] = d;
+            }
+            int end = -1;
+            for (int k = 0; k < n; k++) if (in[k] && (end < 0 || up[k] > up[end])) end = k;
+            if (end < 0 || up[end] <= 0) { o.put("status", "none"); return o; }
+            // the main stem inside: from the end up the longest chain
+            List<Integer> stem = new ArrayList<>();
+            boolean[] onStem = new boolean[n];
+            for (int k = end; k >= 0; k = best[k]) { stem.add(k); onStem[k] = true; }
+            java.util.Collections.reverse(stem);
+            double inside = up[end] + 0;
+            // the part past the frontier's edge: down to the mouth, and up the largest branch to the source
+            HydroNetwork.Cell h = cell[end];
+            double down = 0;
+            String mouthKind = "edge";
+            HydroNetwork.Cell mouth = h;
+            for (int i = 0; i < RIVER_MAX_OUTSIDE; i++) {
+                if (h.dir() < 0) { mouthKind = h.is(HydroNetwork.ENDORHEIC) || h.is(HydroNetwork.LAKE) ? "basin" : "sea"; mouth = h; break; }
+                double lat = planet ? WorldPlanet.areaWeight(WorldPlanet.latitudeDeg((h.ci() + 0.5) * cs)) : 1.0;
+                down += Math.hypot(HydroNetwork.DJ[h.dir()] * cellKm * lat, HydroNetwork.DI[h.dir()] * cellKm);
+                HydroNetwork.Cell nxt = net.cell(h.ci() + HydroNetwork.DI[h.dir()], planet
+                        ? WorldPlanet.wrap(h.cj() + HydroNetwork.DJ[h.dir()], WorldPlanet.PERIOD_CELLS) : h.cj() + HydroNetwork.DJ[h.dir()]);
+                mouth = nxt;
+                if (nxt.is(HydroNetwork.SEA)) { mouthKind = "sea"; break; }
+                if (nxt.is(HydroNetwork.LAKE) && !nxt.isRiver()) { mouthKind = "lake"; break; }
+                h = nxt;
+            }
+            double upKm = 0;
+            int top = stem.get(0);
+            HydroNetwork.Cell src = cell[top];
+            for (int i = 0; i < RIVER_MAX_OUTSIDE; i++) {
+                HydroNetwork.Cell bestD = null;
+                for (int d = 0; d < 8; d++) {
+                    int ci = src.ci() - HydroNetwork.DI[d], cj = src.cj() - HydroNetwork.DJ[d];
+                    int r = (int) (ci - gi0), c = (int) (cj - gj0);
+                    // only branches outside the frontier: those inside were already weighed
+                    if (r >= 0 && r < ny && c >= 0 && c < nx && in[r * nx + c]) continue;
+                    HydroNetwork.Cell dc = at.apply((long) ci, (long) cj);
+                    if (dc.isRiver() && dc.dir() == d && (bestD == null || dc.discharge() > bestD.discharge())) bestD = dc;
+                }
+                if (bestD == null) break;
+                double lat = planet ? WorldPlanet.areaWeight(WorldPlanet.latitudeDeg((bestD.ci() + 0.5) * cs)) : 1.0;
+                upKm += Math.hypot(HydroNetwork.DJ[bestD.dir()] * cellKm * lat, HydroNetwork.DI[bestD.dir()] * cellKm);
+                src = bestD;
+            }
+            // tributaries inside: river cells draining to the stem, above a share of its discharge
+            float minQ = Math.max(HydroNetwork.riverMinQ(), 0.01f * cell[end].discharge());
+            byte[] joins = new byte[n];   // 0 unknown, 1 reaches the stem, 2 does not
+            List<List<Long>> tribs = new ArrayList<>();
+            for (int k = 0; k < n; k++) {
+                if (!in[k] || onStem[k] || cell[k].discharge() < minQ) continue;
+                int j = k;
+                List<Integer> path = new ArrayList<>();
+                while (j >= 0 && !onStem[j] && joins[j] == 0) { path.add(j); joins[j] = 3; j = rec[j]; }
+                byte v = (j >= 0 && (onStem[j] || joins[j] == 1)) ? (byte) 1 : (byte) 2;
+                for (int q : path) joins[q] = v;
+                if (joins[k] == 1 && rec[k] >= 0) {
+                    int r = k / nx, c = k % nx, r2 = rec[k] / nx, c2 = rec[k] % nx;
+                    tribs.add(List.of(Math.round((gj0 + c + 0.5) * cs), Math.round((gi0 + r + 0.5) * cs),
+                            Math.round((gj0 + c2 + 0.5) * cs), Math.round((gi0 + r2 + 0.5) * cs)));
+                }
+            }
+            List<List<Long>> line = new ArrayList<>();
+            for (int k : stem) line.add(List.of(Math.round((gj0 + k % nx + 0.5) * cs), Math.round((gi0 + k / nx + 0.5) * cs)));
+            int last = stem.get(stem.size() - 1);
+            if (rec[last] < 0 && cell[last].dir() >= 0) {   // run the line on to the frontier's edge
+                line.add(List.of(Math.round((gj0 + last % nx + HydroNetwork.DJ[cell[last].dir()] + 0.5) * cs),
+                        Math.round((gi0 + last / nx + HydroNetwork.DI[cell[last].dir()] + 0.5) * cs)));
+            }
+            o.put("status", "ok");
+            o.put("inside_km", r1(inside));
+            o.put("total_km", r1(inside + down + upKm));
+            o.put("complete", down + upKm < RIVER_MAX_OUTSIDE * cellKm);
+            o.put("mouth", mouthKind);
+            long mx = Math.round((mouth.cj() + 0.5) * cs), mz = Math.round((mouth.ci() + 0.5) * cs);
+            if (planet) {   // the copy of the mouth nearest the river's end inside
+                long per = WorldPlanet.periodBlocks(), ex = line.get(line.size() - 1).get(0);
+                mx += Math.round((ex - mx) / (double) per) * per;
+            }
+            o.put("mouth_at", List.of(mx, mz));
+            o.put("discharge", Math.round(cell[end].discharge()));
+            o.put("line", line);
+            o.put("tributaries", tribs);
+            o.put("tributary_min_q", Math.round(minQ));
+            return o;
+        });
+        out.putAll(res);
+        synchronized (CACHE) {
+            CACHE.put(key, out);
+        }
+        return out;
     }
 }

@@ -299,6 +299,12 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /** Runs {@code task} with this world's drainage network on the inference thread and waits for it. */
+    public static <T> T withHydro(java.util.function.Function<com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork, T> task)
+            throws Exception {
+        return submitToInferenceThread(() -> task.apply(getInstance().pipeline.hydro()));
+    }
+
     /** River courses of a block of coarse cells (rows ci0..ci1, columns cj0..cj1), for the explorer and tools. */
     public static com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers[] getRiverCells(
             int ci0, int cj0, int ci1, int cj1) throws Exception {
