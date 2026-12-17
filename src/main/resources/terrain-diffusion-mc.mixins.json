@@ -18,6 +18,7 @@
     "LivingEntityWindMixin",
     "MinecraftServerMixin",
     "NoiseBasedChunkGeneratorMixin",
+    "JigsawOutpostDryLandMixin",
     "OceanMonumentStructureMixin",
     "StrongholdStructureMixin",
     "EnderEyeItemMixin",
