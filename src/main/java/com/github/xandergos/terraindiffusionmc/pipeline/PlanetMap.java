@@ -36,8 +36,9 @@ import java.util.stream.IntStream;
  *
  * <p><b>Relief.</b> The rank-mapped field alone stops near 700 m and has no ranges; {@link PlanetOrogeny} puts the
  * planet's relief on it (cordilleras along active margins, collision ranges, plateaus, old ranges, rifts, uplands,
- * hills, cliffed coasts), calibrated per world to Earth's hypsometry. The sea, the coastline and the land share are
- * untouched (only land is raised).
+ * hills, cliffed coasts) and its regional landforms ({@link PlanetLandforms}: basin and range, volcanoes, mesas,
+ * piedmonts, domes), calibrated per world to Earth's hypsometry. The sea, the coastline and the
+ * land share are untouched (only land is raised).
  *
  * <p><b>Climate.</b> Annual sea-level temperature from latitude (Earth's zonal means) bent by the general
  * circulation: the ITCZ follows the land, ocean currents warm or cool coasts by their place in the gyres (cold
@@ -392,17 +393,17 @@ public final class PlanetMap implements HintMap {
         this.gLand = new byte[GW * GH];
         for (int k = 0; k < gLand.length; k++) gLand[k] = (byte) (gridF[k] > seaF ? 1 : 0);
         this.lapseConst = SyntheticMapFactory.tempStdConstants();
-        if (PlanetOrogeny.enabled) {
-            float[] e0 = new float[GW * GH];
-            for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
-            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen);
-        }
-
         gT = new float[GW * GH];
         gS = new float[GW * GH];
         gP = new float[GW * GH];
         gV = new float[GW * GH];
         buildClimate();
+        // (after the climate, which does not depend on it: the landforms are placed by it)
+        if (PlanetOrogeny.enabled) {
+            float[] e0 = new float[GW * GH];
+            for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
+            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP);
+        }
     }
 
     private static Lobe[] islandLobes(PolarContinent pc) {
