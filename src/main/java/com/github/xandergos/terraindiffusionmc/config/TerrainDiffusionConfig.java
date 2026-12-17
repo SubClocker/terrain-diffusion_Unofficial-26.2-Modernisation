@@ -93,6 +93,15 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
+     * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
+     * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.
+     */
+    public static boolean riverDeltasRcm() {
+        return readBoolean("worldgen.river_deltas_rcm", true);
+    }
+
+    /**
      * Whether meandering rivers (wide, gentle, single-channel reaches) get a meander belt grown by a
      * migration model after meanderpy (Howard and Knutson 1984; Sylvester et al. 2019), with oxbow
      * lakes where loops were cut off. False keeps the previous planform. Applies to chunks generated

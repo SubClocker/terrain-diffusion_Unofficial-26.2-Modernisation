@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.hydro;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
@@ -127,6 +129,12 @@ public final class RiverRouter {
     static final float CROSSING_FLOOR_M = 150f;
     /** Smallest discharge (m^3/s) that builds a delta where it reaches the sea. */
     static final float DELTA_MIN_Q = 40f;
+    /** Smallest discharge (m^3/s) that grows a {@link DeltaRCM} delta; smaller rivers keep a plain mouth. */
+    static final float DELTA_RCM_Q = 120f;
+    /** Time spent in, and number of, {@link DeltaRCM} deltas grown (for measurement). */
+    public static final java.util.concurrent.atomic.AtomicLong DELTA_NS = new java.util.concurrent.atomic.AtomicLong(),
+            DELTA_COUNT = new java.util.concurrent.atomic.AtomicLong(),
+            DELTA_CHANNELS = new java.util.concurrent.atomic.AtomicLong();
     /**
      * How close (m) standing water must come to the edge of a river's channel for the river to
      * run into it rather than along its shore (terrain version 4).
@@ -5720,8 +5728,11 @@ public final class RiverRouter {
                     int k = a + t;
                     u1[t] = s1[t] / total;
                     int t0 = t, t1 = t;
-                    while (t0 > 0 && s1[t] - s1[t0] < 250f) t0--;
-                    while (t1 < len - 1 && s1[t1] - s1[t] < 250f) t1++;
+                    // (the reach's slope, over about twenty widths: a riffle or a step in the
+                    // routed levels does not make a stretch count as steep)
+                    float win = Math.max(500f, 10f * w[t]);
+                    while (t0 > 0 && s1[t] - s1[t0] < win) t0--;
+                    while (t1 < len - 1 && s1[t1] - s1[t] < win) t1++;
                     float slope = s1[t1] > s1[t0] ? Math.max(0f, lv[a + t0] - lv[a + t1]) / (s1[t1] - s1[t0]) : 0f;
                     // (the banks' share of its width, as reachOf sizes it)
                     float form = Math.max(1f, w[t] / Math.max(1e-3f, 2f * halfWidthM(q[k])));
@@ -6973,6 +6984,104 @@ public final class RiverRouter {
              * river keeps half its water; each distributary takes a quarter or less.
              */
             void delta(int end, List<Reach> out) {
+                if (TerrainDiffusionConfig.riverDeltasRcm()) {
+                    if (q[end] < DELTA_RCM_Q) {
+                        Reach rc = reachOf(end + 1, true, true, -1);
+                        if (rc != null) out.add(rc);
+                        return;
+                    }
+                    long t0 = System.nanoTime();
+                    boolean done = deltaRcm(end, out);
+                    DELTA_NS.addAndGet(System.nanoTime() - t0);
+                    DELTA_COUNT.incrementAndGet();
+                    if (done) return;
+                }
+                deltaArms(end, out);
+            }
+
+            /**
+             * A delta grown by {@link DeltaRCM}: the river ends at its apex and the distributaries the
+             * model traces carry its water on to the sea, each with its share and a lobe at its mouth.
+             * Returns false (nothing added) if the model found no channel reaching the sea.
+             */
+            boolean deltaRcm(int end, List<Reach> out) {
+                FineGround fg = grid.fine;
+                float[] s = new float[n];
+                for (int k = 1; k < n; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]) * SAMPLE_M;
+                float qMain = q[end];
+                float widthM = HydroNetwork.width(qMain);
+                // the delta must fit in this cell (its distributaries end in the sea before the cell's edge)
+                float apexDist = Math.max(900f, Math.min(2500f, 8f * widthM));
+                int ka = end;
+                while (ka > interiorStart + 1 && s[end] - s[ka] < apexDist && !fix[ka - 1]) ka--;
+                if (ka >= end - 1) return false;
+                int k0 = Math.max(0, ka - 3), k1 = Math.min(end, ka + 3);
+                float br = r[k1] - r[k0], bc = c[k1] - c[k0];
+                float bl = (float) Math.hypot(br, bc);
+                if (bl < 1e-6f) return false;
+                br /= bl;
+                bc /= bl;
+                DeltaRCM.Ground g = (rr, cc) -> fg.at((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                // wave exposure: how much of the sea ahead of the mouth is open and deep
+                int deep = 0, all = 0;
+                for (int a = -3; a <= 3; a++) {
+                    double ang = Math.toRadians(20 * a);
+                    float dr = (float) (br * Math.cos(ang) - bc * Math.sin(ang)), dc = (float) (br * Math.sin(ang) + bc * Math.cos(ang));
+                    for (int t = 1; t <= 12; t++) {
+                        float d = t * 1000f / SAMPLE_M;
+                        all++;
+                        if (g.at(r[end] + dr * d, c[end] + dc * d) < -20f) deep++;
+                    }
+                }
+                float exposure = deep / (float) all;
+                int gi = Math.round(grid.ci * CL + r[ka]), gj = wc(Math.round(grid.cj * CL + c[ka]), CL);
+                long mouthSeed = seed ^ (gi * 0x9E3779B97F4A7C15L) ^ (gj * 0xC2B2AE3D27D4EB4FL) ^ 0xDE17AL;
+                List<DeltaRCM.Channel> chans = DeltaRCM.grow(r[ka], c[ka], br, bc, 2.2f * apexDist / SAMPLE_M, qMain,
+                        exposure, mouthSeed, g);
+                float step = 30f / SAMPLE_M;
+                List<Reach> made = new ArrayList<>();
+                for (DeltaRCM.Channel ch : chans) {
+                    Poly d = new Poly();
+                    float qq = Math.max(0.05f, ch.share) * qMain;
+                    d.add(ch.r[0], ch.c[0], lv[ka], qq, false);
+                    boolean cut = false;
+                    for (int k = 1; k < ch.r.length && !cut; k++) {
+                        float sr = ch.r[k] - ch.r[k - 1], sc = ch.c[k] - ch.c[k - 1];
+                        int m = Math.max(1, Math.round((float) Math.hypot(sr, sc) / step));
+                        for (int t = 1; t <= m; t++) {
+                            d.add(ch.r[k - 1] + sr * t / m, ch.c[k - 1] + sc * t / m, 0f, qq, false);
+                            if (d.room(d.n - 1) <= 0f) {
+                                d.n--;
+                                cut = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (d.n < 4) continue;
+                    d.interiorStart = 0;
+                    d.interiorEnd = d.n - 1;
+                    d.lv[d.n - 1] = 0f;
+                    d.reachSea();
+                    // it must end in the sea: the open sea, or (cut at the cell's edge) water at least
+                    if (!(WorldTerrain.riverHierarchy() && d.openSea(d.n - 1)) && fg.at(d.ni(d.n - 1), d.nj(d.n - 1)) >= 0f) continue;
+                    int dm = d.n;
+                    for (int k = 0; k < dm; k++) d.lv[k] = lv[ka] * (1f - k / (float) (dm - 1));
+                    d.interiorEnd = dm - 1;
+                    d.smooth(2);
+                    int dEnd = d.n - 1;
+                    d.lobe(dEnd, 0.4f + 0.6f * ch.share);
+                    Reach rc = d.reachOf(d.n, true, false, dEnd + 1);
+                    if (rc != null) made.add(rc);
+                }
+                DELTA_CHANNELS.addAndGet(chans.size() * 1000L + made.size());
+                if (made.isEmpty()) return false;
+                Reach main = reachOf(ka + 1, false, false, -1);
+                if (main != null) out.add(main);
+                out.addAll(made);
+                return true;
+            }
+
+            void deltaArms(int end, List<Reach> out) {
                 FineGround fg = grid.fine;
                 float[] s = new float[n];
                 for (int k = 1; k < n; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]) * SAMPLE_M;
