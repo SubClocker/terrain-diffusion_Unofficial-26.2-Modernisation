@@ -959,7 +959,9 @@ public final class WorldPipeline implements AutoCloseable {
         float[] flat = computeElevRaw(i1, j1, i2, j2);
         if (com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on())
             flat = GlacialSculpt.apply(this, i1, j1, i2, j2, flat);
-        return LandscapeEvolutionPass.on() ? LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat) : flat;
+        if (LandscapeEvolutionPass.on()) flat = LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat);
+        // wave-driven sandy coastlines (CoastEvolution)
+        return CoastEvolution.on() ? CoastEvolution.apply(this, i1, j1, i2, j2, flat) : flat;
     }
 
     long glacialSeed() {

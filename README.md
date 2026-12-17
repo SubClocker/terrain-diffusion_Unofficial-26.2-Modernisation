@@ -853,6 +853,11 @@ plausible; please report anything odd.
   Resources Research 20(11), and Sylvester, Z., Durkin, P. and Covault, J.A. (2019), *High curvatures drive river
   meandering*, Geology 47(3). It is adapted (fixed reach ends, a valley-floor belt, a recursive upstream convolution)
   and carries meanderpy's notice in its header.
+- **Coastline evolution** (wave-shaped sandy coasts: smooth bays, spits, cuspate forelands) re-implements the method of
+  the **Coastline Evolution Model** (CEM) of A. Ashton, A. B. Murray and O. Arnoult ("Formation of coastline features
+  by large-scale instabilities induced by high-angle waves", Nature 414, 2001) and A. Ashton and A. B. Murray
+  ("High-angle wave instability and emergent shoreline shapes", JGR 111, 2006), distributed through CSDMS. No CEM
+  code is included. Switch: `worldgen.coastline_evolution` (on by default).
 - **Photon** is by Benjamin Stott ([sixthsurge](https://github.com/sixthsurge/photon)) and is under
   [its own licence](https://github.com/sixthsurge/photon/blob/main/LICENSE); this fork ships none of its code and only
   patches a copy on your computer.

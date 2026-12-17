@@ -91,6 +91,11 @@ public final class TerrainDiffusionConfig {
      */
     public static boolean landscapeEvolution() {
         return readBoolean("worldgen.landscape_evolution", false);
+     * Whether sandy coasts are reshaped by waves (smooth bays, spits, cuspate forelands; see the coastline
+     * evolution pass of the pipeline). On by default.
+     */
+    public static boolean coastlineEvolution() {
+        return readBoolean("worldgen.coastline_evolution", false);
     }
 
     /**
