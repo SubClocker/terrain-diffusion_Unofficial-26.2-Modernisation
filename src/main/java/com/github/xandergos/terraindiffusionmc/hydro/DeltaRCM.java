@@ -47,6 +47,9 @@ public final class DeltaRCM {
     private static final int[] DU = {1, 1, 0, -1, -1, -1, 0, 1};
     private static final int[] DV = {0, 1, 1, 1, 0, -1, -1, -1};
 
+    /** The last grown bed (depths), for inspection. */
+    public static float[] debugH;
+
     private DeltaRCM() {}
 
     /**
@@ -85,7 +88,7 @@ public final class DeltaRCM {
         int[] path = new int[4 * N];
         long[] rng = {seed ^ 0x5DEECE66DL};
         int stampId = 0;
-        int rounds = 36, np = 100, ns = 100;
+        int rounds = 28, np = 80, ns = 90;
         // more water erodes more: big rivers keep more, longer distributaries
         float ero = 0.04f * Math.min(1.6f, Math.max(0.7f, (float) Math.log10(Math.max(10f, q)) - 1.2f));
         for (int it = 0; it < rounds; it++) {
@@ -122,12 +125,12 @@ public final class DeltaRCM {
                     int i = path[k];
                     float share = cnt[i] / np;
                     float vel = share / Math.max(0.05f, h[i]);
-                    if (vel < 0.35f) {
-                        float d = Math.min(load, 0.06f * (1f - vel / 0.35f));
+                    if (vel < 0.5f) {
+                        float d = Math.min(load, 0.02f * (1f - vel / 0.5f));
                         h[i] = Math.max(0f, h[i] - d);
                         load -= d;
-                    } else if (vel > 0.9f && h[i] < 1.4f) {
-                        h[i] += ero * Math.min(1f, vel - 0.9f + 0.2f);
+                    } else if (vel > 0.9f && h[i] < 1f) {
+                        h[i] += ero * Math.min(1f, vel - 0.7f);
                     }
                 }
             }
@@ -158,6 +161,7 @@ public final class DeltaRCM {
                 if (k + 1 < len) edge[i * 8 + dirOf(i, path[k + 1])] += 1f;
             }
         }
+        debugH = h;
         List<Channel> out = new ArrayList<>();
         boolean[] seen = new boolean[N * M];
         trace(0 * M + v0, 1f, cnt, edge, nf, sea0, h, seen, ar, ac, br, bc, dx, v0, out, new ArrayList<>());
@@ -182,6 +186,10 @@ public final class DeltaRCM {
             if (u >= N - 1 || v <= 0 || v >= M - 1) break;
             float sum = 0f;
             for (int d = 0; d < 8; d++) {
+                if (u + DU[d] < 0) {
+                    w[d] = 0f;
+                    continue;
+                }
                 int j = (u + DU[d]) * M + v + DV[d];
                 float hd = h[j];
                 if (stamp[j] == id || hd <= 0.02f) {
@@ -226,7 +234,13 @@ public final class DeltaRCM {
             course.add(i);
             seen[i] = true;
             int u = i / M, v = i % M;
-            boolean done = u >= N - 1 || v <= 0 || v >= M - 1 || (sea0[i] && h[i] > 0.6f && course.size() > 4);
+            boolean done = u >= N - 1 || v <= 0 || v >= M - 1;
+            if (!done && sea0[i] && course.size() > 4) {
+                // out past the bars and levees, in open water
+                int bars = 0;
+                for (int d = 0; d < 8; d++) if (h[(u + DU[d]) * M + v + DV[d]] < 0.3f) bars++;
+                done = bars == 0;
+            }
             if (done) break;
             float tot = 0f;
             for (int d = 0; d < 8; d++) tot += edge[i * 8 + d];
@@ -242,7 +256,7 @@ public final class DeltaRCM {
             float ea = edge[i * 8 + a] / tot, eb = b >= 0 ? edge[i * 8 + b] / tot : 0f;
             int ja = (u + DU[a]) * M + v + DV[a];
             int gap = b >= 0 ? (a - b + 8) % 8 : 0;
-            boolean split = b >= 0 && eb >= 0.3f && cnt[i] / nf * eb >= 0.07f && out.size() < 5
+            boolean split = b >= 0 && eb >= 0.22f && cnt[i] / nf * eb >= 0.06f && out.size() < 5
                     && gap >= 2 && gap <= 6 && course.size() > 2;
             if (split) {
                 int jb = (u + DU[b]) * M + v + DV[b];

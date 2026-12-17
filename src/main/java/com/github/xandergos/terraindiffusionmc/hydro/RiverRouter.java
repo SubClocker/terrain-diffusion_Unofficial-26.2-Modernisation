@@ -133,7 +133,8 @@ public final class RiverRouter {
     static final float DELTA_RCM_Q = 120f;
     /** Time spent in, and number of, {@link DeltaRCM} deltas grown (for measurement). */
     public static final java.util.concurrent.atomic.AtomicLong DELTA_NS = new java.util.concurrent.atomic.AtomicLong(),
-            DELTA_COUNT = new java.util.concurrent.atomic.AtomicLong();
+            DELTA_COUNT = new java.util.concurrent.atomic.AtomicLong(),
+            DELTA_CHANNELS = new java.util.concurrent.atomic.AtomicLong();
     /**
      * How close (m) standing water must come to the edge of a river's channel for the river to
      * run into it rather than along its shore (terrain version 4).
@@ -7009,7 +7010,8 @@ public final class RiverRouter {
                 for (int k = 1; k < n; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]) * SAMPLE_M;
                 float qMain = q[end];
                 float widthM = HydroNetwork.width(qMain);
-                float apexDist = Math.max(1500f, Math.min(6000f, 22f * widthM));
+                // the delta must fit in this cell (its distributaries end in the sea before the cell's edge)
+                float apexDist = Math.max(900f, Math.min(2500f, 8f * widthM));
                 int ka = end;
                 while (ka > interiorStart + 1 && s[end] - s[ka] < apexDist && !fix[ka - 1]) ka--;
                 if (ka >= end - 1) return false;
@@ -7034,7 +7036,7 @@ public final class RiverRouter {
                 float exposure = deep / (float) all;
                 int gi = Math.round(grid.ci * CL + r[ka]), gj = wc(Math.round(grid.cj * CL + c[ka]), CL);
                 long mouthSeed = seed ^ (gi * 0x9E3779B97F4A7C15L) ^ (gj * 0xC2B2AE3D27D4EB4FL) ^ 0xDE17AL;
-                List<DeltaRCM.Channel> chans = DeltaRCM.grow(r[ka], c[ka], br, bc, 2.4f * apexDist / SAMPLE_M, qMain,
+                List<DeltaRCM.Channel> chans = DeltaRCM.grow(r[ka], c[ka], br, bc, 2.2f * apexDist / SAMPLE_M, qMain,
                         exposure, mouthSeed, g);
                 float step = 30f / SAMPLE_M;
                 List<Reach> made = new ArrayList<>();
@@ -7070,6 +7072,7 @@ public final class RiverRouter {
                     Reach rc = d.reachOf(d.n, true, false, dEnd + 1);
                     if (rc != null) made.add(rc);
                 }
+                DELTA_CHANNELS.addAndGet(chans.size() * 1000L + made.size());
                 if (made.isEmpty()) return false;
                 Reach main = reachOf(ka + 1, false, false, -1);
                 if (main != null) out.add(main);
