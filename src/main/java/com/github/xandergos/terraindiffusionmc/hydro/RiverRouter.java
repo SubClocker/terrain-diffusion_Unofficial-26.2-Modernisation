@@ -5720,8 +5720,11 @@ public final class RiverRouter {
                     int k = a + t;
                     u1[t] = s1[t] / total;
                     int t0 = t, t1 = t;
-                    while (t0 > 0 && s1[t] - s1[t0] < 250f) t0--;
-                    while (t1 < len - 1 && s1[t1] - s1[t] < 250f) t1++;
+                    // (the reach's slope, over about twenty widths: a riffle or a step in the
+                    // routed levels does not make a stretch count as steep)
+                    float win = Math.max(500f, 10f * w[t]);
+                    while (t0 > 0 && s1[t] - s1[t0] < win) t0--;
+                    while (t1 < len - 1 && s1[t1] - s1[t] < win) t1++;
                     float slope = s1[t1] > s1[t0] ? Math.max(0f, lv[a + t0] - lv[a + t1]) / (s1[t1] - s1[t0]) : 0f;
                     // (the banks' share of its width, as reachOf sizes it)
                     float form = Math.max(1f, w[t] / Math.max(1e-3f, 2f * halfWidthM(q[k])));
