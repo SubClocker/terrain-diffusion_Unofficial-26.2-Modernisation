@@ -13,17 +13,20 @@ import java.util.Map;
  * {@code worldgen.landscape_evolution}. Applied in {@link WorldPipeline#computeElev} before rivers are
  * traced, so rivers, tiles, biomes and the explorer all see the same graded valleys.
  *
- * <p>Blocks of one coarse drainage cell (256 px) are solved on a window with a 160 px margin; the
- * change is kept on the block plus a 32 px overlap and blended with its neighbours by a partition of
+ * <p>Blocks of one coarse drainage cell (256 px) are solved on a window with a {@link #MG} px margin
+ * (64 by default: the margin is the costly part, since its ground must be decoded before its own
+ * chunks are needed; the coarse drainage network supplies what lies beyond); the change is kept on the block plus a 32 px overlap and blended with its neighbours by a partition of
  * unity, so the result is a pure function of position (same in every tile order and window).
  * Water from upstream coarse cells outside the window ({@link HydroNetwork}) is injected where it
  * enters, so big rivers carry their real discharge inside every block. Runoff comes from the coarse
  * climate (Budyko), rock strength from the geological province.
  */
 final class LandscapeEvolutionPass {
-    static final int B = 256, MG = 160, N = B + 2 * MG, O = 32, K = B + 2 * O;
+    static final int B = 256, O = 32, K = B + 2 * O;
+    /** Margin (px) around a block; debug property {@code td.lem.margin} (at least the overlap). */
+    static final int MG = Math.max(O + 8, Integer.getInteger("td.lem.margin", 64)), N = B + 2 * MG;
     /** Bump to invalidate cached blocks when the kernel changes. */
-    static final int VERSION = 1;
+    static final int VERSION = 2;
 
     private record Key(long seed, int continents, int glacial, int version, long strength, int bi, int bj) {
     }
@@ -49,6 +52,7 @@ final class LandscapeEvolutionPass {
     /** Adds the landscape-evolution change to {@code flat} (rows i1..i2, columns j1..j2). */
     static float[] apply(WorldPipeline p, int i1, int j1, int i2, int j2, float[] flat) {
         int W = j2 - j1;
+        boolean planet = p.planet() != null;
         for (int bi = Math.floorDiv(i1 - O, B); bi <= Math.floorDiv(i2 - 1 + O, B); bi++)
             for (int bj = Math.floorDiv(j1 - O, B); bj <= Math.floorDiv(j2 - 1 + O, B); bj++) {
                 float[] d = block(p, bi, bj);
@@ -57,7 +61,8 @@ final class LandscapeEvolutionPass {
                 int r0 = Math.max(i1, oi), r1 = Math.min(i2, oi + K);
                 int c0 = Math.max(j1, oj), c1 = Math.min(j2, oj + K);
                 for (int r = r0; r < r1; r++) {
-                    float wr = weight(r - oi);
+                    float wr = weight(r - oi) * (planet ? poleWeight(r) : 1f);
+                    if (wr == 0f) continue;
                     for (int c = c0; c < c1; c++)
                         flat[(r - i1) * W + c - j1] += wr * weight(c - oj) * d[(r - oi) * K + c - oj];
                 }
@@ -69,6 +74,12 @@ final class LandscapeEvolutionPass {
     static float weight(int u) {
         float a = sstep((u + 0.5f) / (2f * O)), b = sstep((u + 0.5f - B) / (2f * O));
         return a * (1f - b);
+    }
+
+    /** 0 on a planet's polar cap, 1 beyond its fade band (the cap stays as the pipeline made it). */
+    static float poleWeight(int i) {
+        double d = Math.abs(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.POLE_PX - Math.abs((double) i));
+        return sstep((float) ((d - WorldPipeline.CAP_PX) / WorldPipeline.CAP_FADE_PX));
     }
 
     private static float sstep(float t) {
@@ -83,7 +94,7 @@ final class LandscapeEvolutionPass {
     }
 
     static double strength() {
-        return Math.max(0, Math.min(2, TerrainDiffusionConfig.readDouble("worldgen.landscape_evolution.strength", 1.0)));
+        return Math.max(0, Math.min(4, TerrainDiffusionConfig.readDouble("worldgen.landscape_evolution.strength", 1.0)));
     }
 
     static double hillslopes() {
@@ -92,6 +103,14 @@ final class LandscapeEvolutionPass {
 
     private static float[] block(WorldPipeline p, int bi, int bj) {
         double s = strength();
+        if (p.planet() != null) {
+            // Planet: the inputs repeat every period, so one solve serves every copy of a block (the
+            // seam is then blended like any other block edge). Blocks wholly on a polar cap are skipped.
+            bj = Math.floorMod(bj, com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_PX / B);
+            boolean cap = true;
+            for (int i = bi * B - O; i < bi * B + B + O && cap; i += 8) cap = poleWeight(i) == 0f;
+            if (cap) return NONE;
+        }
         Key k = new Key(p.glacialSeed(), p.glacialContinents(), WorldGlacial.on() ? WorldGlacial.version() : -1,
                 VERSION, Double.doubleToLongBits(s), bi, bj);
         synchronized (CACHE) {
@@ -200,9 +219,11 @@ final class LandscapeEvolutionPass {
     }
 
     /**
-     * Water (m^3/yr) from coarse cells wholly outside the window whose receiver cell lies inside:
-     * injected one pixel inside the window edge, at the lowest pixel of the receiver cell's edge
-     * segment facing the donor (ties by position hash).
+     * Water (m^3/yr) from coarse cells whose centre lies outside the window but whose receiver cell's
+     * centre lies inside: a donor wholly outside gives its whole discharge, one reaching into the window
+     * gives what enters it from upstream plus the part of its own runoff produced outside. It is
+     * injected one pixel inside the window edge, at the lowest pixel of the donor's stretch of the edge
+     * (or of the receiver's stretch facing the donor); ties by position hash.
      */
     static float[] inflow(WorldPipeline p, int wi0, int wj0, int n, float[] z) {
         HydroNetwork hy = p.hydro();
@@ -212,23 +233,42 @@ final class LandscapeEvolutionPass {
         int c0j = Math.floorDiv(wj0, B), c1j = Math.floorDiv(wj0 + n - 1, B);
         for (int ci = c0i - 1; ci <= c1i + 1; ci++)
             for (int cj = c0j - 1; cj <= c1j + 1; cj++) {
-                // donor wholly outside the window
-                if (ci * B + B > wi0 && ci * B < wi0 + n && cj * B + B > wj0 && cj * B < wj0 + n) continue;
+                if (inside(ci, cj, wi0, wj0, n)) continue;
                 HydroNetwork.Cell c = hy.cell(ci, cj);
                 if (c.dir() < 0 || c.discharge() <= 0f || c.elev() <= 0f) continue;
                 int ri = ci + HydroNetwork.DI[c.dir()], rj = cj + HydroNetwork.DJ[c.dir()];
-                int si = Integer.signum(ci - ri), sj = Integer.signum(cj - rj);
-                // receiver rectangle clipped to the window interior ring (1 px inside the edge)
-                int i0 = Math.max(1, ri * B - wi0), i1 = Math.min(n - 2, ri * B + B - 1 - wi0);
-                int j0 = Math.max(1, rj * B - wj0), j1 = Math.min(n - 2, rj * B + B - 1 - wj0);
-                if (i0 > i1 || j0 > j1) continue;
+                if (!inside(ri, rj, wi0, wj0, n)) continue;
+                float qd = c.discharge();
+                // donor's own part of the window
+                int di0 = Math.max(1, ci * B - wi0), di1 = Math.min(n - 2, ci * B + B - 1 - wi0);
+                int dj0 = Math.max(1, cj * B - wj0), dj1 = Math.min(n - 2, cj * B + B - 1 - wj0);
+                boolean partial = di0 <= di1 && dj0 <= dj1;
+                int i0, i1, j0, j1, si = 0, sj = 0;
+                if (partial) {
+                    double up = 0;
+                    for (int d = 0; d < 8; d++) {
+                        int ui = ci + HydroNetwork.DI[d], uj = cj + HydroNetwork.DJ[d];
+                        HydroNetwork.Cell u = hy.cell(ui, uj);
+                        if (u.dir() >= 0 && ui + HydroNetwork.DI[u.dir()] == ci && uj + HydroNetwork.DJ[u.dir()] == cj)
+                            up += u.discharge();
+                    }
+                    double frac = (di1 - di0 + 1.0) * (dj1 - dj0 + 1.0) / (B * (double) B);
+                    qd = (float) Math.max(up, qd - Math.max(0, qd - up) * frac);
+                    i0 = di0; i1 = di1; j0 = dj0; j1 = dj1;
+                } else {
+                    si = Integer.signum(ci - ri);
+                    sj = Integer.signum(cj - rj);
+                    i0 = Math.max(1, ri * B - wi0); i1 = Math.min(n - 2, ri * B + B - 1 - wi0);
+                    j0 = Math.max(1, rj * B - wj0); j1 = Math.min(n - 2, rj * B + B - 1 - wj0);
+                }
+                if (i0 > i1 || j0 > j1 || qd <= 0f) continue;
                 int best = -1;
                 float bz = Float.MAX_VALUE;
                 int bh = 0;
                 for (int i = i0; i <= i1; i++)
                     for (int j = j0; j <= j1; j++) {
-                        boolean edge = (si < 0 && i == 1) || (si > 0 && i == n - 2)
-                                || (sj < 0 && j == 1) || (sj > 0 && j == n - 2);
+                        boolean edge = partial ? (i == 1 || i == n - 2 || j == 1 || j == n - 2)
+                                : (si < 0 && i == 1) || (si > 0 && i == n - 2) || (sj < 0 && j == 1) || (sj > 0 && j == n - 2);
                         if (!edge) continue;
                         float v = z[i * n + j];
                         int h = (int) ((wi0 + i) * 0x9E3779B1L ^ (wj0 + j) * 0x85EBCA77L);
@@ -240,8 +280,13 @@ final class LandscapeEvolutionPass {
                     }
                 if (best < 0) continue;
                 if (f == null) f = new float[n * n];
-                f[best] += c.discharge() * 3.156e7f;
+                f[best] += qd * 3.156e7f;
             }
         return f;
+    }
+
+    private static boolean inside(int ci, int cj, int wi0, int wj0, int n) {
+        int mi = ci * B + B / 2, mj = cj * B + B / 2;
+        return mi >= wi0 && mi < wi0 + n && mj >= wj0 && mj < wj0 + n;
     }
 }
