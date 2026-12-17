@@ -937,15 +937,17 @@ public final class HydroNetwork {
      * Bankfull channel width (m): W = 4.5 Q^0.5 (Leopold and Maddock); W = 6 Q^0.5 since terrain
      * version 3, so rivers widen more as they gather their tributaries; since version 4 W = 8 Q^0.5
      * up to 100 m^3/s and faster above, as wide lowland rivers on their own sediment spread
-     * (W = 8 Q^0.5 (Q/100)^0.3: 10 m^3/s: 25 m; 100: 80 m; 200: 139 m; 500: 289 m; 1000: 505 m),
+     * (W = 8 Q^0.5 (Q/100)^0.15: 10 m^3/s: 25 m; 100: 80 m; 200: 125 m; 500: 228 m; 1000: 357 m),
      * so every river that joins widens the one it joins and the largest are hundreds of metres
-     * across.
+     * across. The faster growth above 100 m^3/s is Q^0.15 since 2026-12 (was Q^0.3, which made a
+     * 5000 m^3/s river 1.8 km wide, 3.6 times the W = 7.2 Q^0.5 of Moody and Troutman 2002 over
+     * about a thousand gauged rivers): 1000 m^3/s: 357 m; 5000: 1.1 km.
      */
     public static float width(float q) {
         q = Math.max(q, 0f);
         if (WorldTerrain.riverHierarchy()) {
             float w = 8f * (float) Math.sqrt(q);
-            return q > 100f ? w * (float) Math.pow(q / 100f, 0.3) : w;
+            return q > 100f ? w * (float) Math.pow(q / 100f, 0.15) : w;
         }
         float a = WorldTerrain.naturalRivers() ? 6f : 4.5f;
         return a * (float) Math.sqrt(q);
