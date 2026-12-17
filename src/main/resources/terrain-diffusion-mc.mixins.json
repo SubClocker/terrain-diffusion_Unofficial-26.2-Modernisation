@@ -19,6 +19,8 @@
     "MinecraftServerMixin",
     "NoiseBasedChunkGeneratorMixin",
     "OceanMonumentStructureMixin",
+    "StrongholdStructureMixin",
+    "EnderEyeItemMixin",
     "PitcherCropFarmingMixin",
     "PlanetEntityTickMixin",
     "PlanetPortalMixin",

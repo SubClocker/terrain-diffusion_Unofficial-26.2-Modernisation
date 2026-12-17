@@ -123,6 +123,9 @@
   .fr-box .kv.in span:first-child { padding-left: 10px; }
   .fr-go { color: var(--accent); cursor: pointer; text-decoration: none; font-weight: 400; }
   .fr-go:hover { text-decoration: underline; }
+  .fr-river { cursor: pointer; }
+  .fr-river:hover span:first-child, .fr-river.on span:first-child { color: #e0249a; text-decoration: underline; }
+  .fr-key { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 6px; }
   .fr-list { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
   .fr-li { display: flex; gap: 6px; align-items: center; font-size: 11.5px; padding: 2px 4px; border-radius: 3px; cursor: pointer; }
   .fr-li:hover, .fr-li.sel { background: var(--accent-dim); }
@@ -1241,9 +1244,35 @@ function clickFrontiers(x, z) {
 }
 function selectFrontier(f, overlap = 1) {
   if (!f && frSel.id == null) return;
-  frSel.id = f ? f.id : null; frSel.overlap = overlap; frSel.mark = null;
+  frSel.id = f ? f.id : null; frSel.overlap = overlap; frSel.mark = null; frSel.river = false;
   renderFrontierPanel(); draw(); drawWorld();
-  if (f) { $('sec-frontier').open = true; loadFrontierStats(f, true); }
+  if (f) { $('sec-frontier').open = true; loadFrontierStats(f, true); loadFrontierRiver(f); }
+}
+/** The longest river inside the frontier, from the coarse drainage network (/api/frontier_river). */
+function loadFrontierRiver(f) {
+  const e = frontierEntry(f);
+  if (e.river || e.riverPromise) return;
+  e.riverPromise = apiPost('/api/frontier_river', frontierBody(f, 'coarse')).then(d => { e.river = d; }, err => { e.river = { status: 'error', error: err.message }; })
+    .then(() => { e.riverPromise = null; renderFrontierPanel(); if (frSel.id === f.id) { draw(); drawWorld(); } });
+}
+const RIVER_STEM = '#e0249a', RIVER_TRIB = '#ff9f1c';
+function frontierRiverHtml(e, kv) {
+  const rv = e.river;
+  let h = '<div class="fr-sub">Rivers</div>';
+  if (!rv) return h + kv('Longest river', 'measuring…');
+  if (rv.status !== 'ok') {
+    const why = { none: 'none (no river on the drainage network here)', too_small: 'none (frontier smaller than a drainage cell)', too_large: 'frontier too large to trace',
+      no_rivers: 'this world has no rivers', error: 'could not trace: ' + escapeHtml(rv.error || '') }[rv.status] || rv.status;
+    return h + kv('Longest river', why);
+  }
+  const mouth = { sea: 'into the sea', lake: 'into a lake', basin: 'ends inland (closed basin)', edge: 'beyond the traced reach' }[rv.mouth] || rv.mouth;
+  h += `<div class="kv fr-river${frSel.river ? ' on' : ''}" id="fr-river" title="Click to show it on the map; click again to hide it"><span>Longest river ▸</span><span>${fmtNum(rv.inside_km, 1)} km inside</span></div>`;
+  h += kv('Whole length', (rv.complete ? '≈ ' : '> ') + fmtNum(rv.total_km, 0) + ' km', 'in');
+  h += kv('Mouth', goLink(rv.mouth_at, `x ${rv.mouth_at[0]} · z ${rv.mouth_at[1]}`), 'in') + kv('', mouth, 'in');
+  h += kv('Flow leaving the frontier', fmtNum(rv.discharge) + ' m³/s', 'in');
+  if (frSel.river) h += `<div class="hint"><span class="fr-key" style="background:${RIVER_STEM}"></span>main stem <span class="fr-key" style="background:${RIVER_TRIB}"></span>tributaries inside (over ${fmtNum(rv.tributary_min_q)} m³/s). Traced on the drainage network's ${fmtNum(rv.cell_km, 2)} km cells, so the lines are schematic.</div>`;
+  else h += `<div class="hint">Named by its mouth. Click "Longest river" to show it on the map.</div>`;
+  return h;
 }
 function frontierEntry(f) {
   const sig = frontierSig(f);
@@ -1329,6 +1358,7 @@ function frontierPanelHtml(f) {
     h += kv('Highest point', goLink(el.max_at, `<span id="fr-emax">▲ ${fmtNum(el.max)} m</span>`), 'in');
     if (el.max_at) h += `<div class="hint">Highest point at x ${el.max_at[0]}, z ${el.max_at[1]}${state.planet ? ' · ' + fmtLatLon(...blockToGeo(el.max_at[0], el.max_at[1])) : ''}</div>`;
   }
+  h += frontierRiverHtml(e, kv);
   h += '<div class="fr-sub">Position</div>';
   h += kv('Centre', goLink(d.centre, `x ${d.centre[0]} · z ${d.centre[1]}`));
   if (state.planet) h += kv('', fmtLatLon(...blockToGeo(d.centre[0], d.centre[1])));
@@ -1372,6 +1402,7 @@ function renderFrontierPanel() {
   body.innerHTML = h;
   if ($('fr-list')) $('fr-list').scrollTop = top;
   body.querySelectorAll('.fr-go').forEach(a => a.onclick = () => gotoBlock(+a.dataset.x, +a.dataset.z));
+  if ($('fr-river')) $('fr-river').onclick = () => { frSel.river = !frSel.river; renderFrontierPanel(); draw(); drawWorld(); };
   body.querySelectorAll('.fr-li').forEach(li => li.onclick = () => { const g = state.frontiers.find(q => q.id === li.dataset.id); if (g) { selectFrontier(g); centreFrontier(g); } });
   if ($('fr-centre')) $('fr-centre').onclick = () => centreFrontier(f);
   if ($('fr-clear')) $('fr-clear').onclick = () => selectFrontier(null);
@@ -1694,6 +1725,18 @@ function frontierMarks(g, f, trace, point) {
     g.setLineDash([]); g.lineCap = 'round'; g.beginPath(); trace(pts); g.strokeStyle = 'rgba(15,20,35,0.85)'; g.lineWidth = 4.5; g.stroke();
     g.setLineDash(dash); g.beginPath(); trace(pts); g.strokeStyle = '#ffe14a'; g.lineWidth = 2; g.stroke(); g.setLineDash([]);
   };
+  const rv = e && e.river;
+  if (frSel.river && rv && rv.status === 'ok') {
+    const line = (paths, colour, w) => {
+      g.setLineDash([]); g.lineCap = 'round'; g.lineJoin = 'round';
+      g.beginPath(); paths.forEach(trace); g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = w + 2.5; g.stroke();
+      g.beginPath(); paths.forEach(trace); g.strokeStyle = colour; g.lineWidth = w; g.stroke();
+    };
+    line(rv.tributaries.map(t => [[t[0], t[1]], [t[2], t[3]]]), RIVER_TRIB, 2);
+    line([rv.line], RIVER_STEM, 3.5);
+    const m = rv.mouth_at && point(rv.mouth_at);
+    if (m) { g.beginPath(); g.arc(m[0], m[1], 5, 0, 2 * Math.PI); g.fillStyle = RIVER_STEM; g.fill(); g.lineWidth = 1.5; g.strokeStyle = '#fff'; g.stroke(); }
+  }
   if (d) {
     stroke(d.length.line, []); stroke(d.width.line, [7, 5]);
     for (const [line, text] of [[d.length.line, 'Length ' + fmtDist(d.length.m)], [d.width.line, 'Width ' + fmtDist(d.width.m)]]) {
