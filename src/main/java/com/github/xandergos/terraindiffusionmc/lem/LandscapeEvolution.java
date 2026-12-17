@@ -31,16 +31,22 @@ package com.github.xandergos.terraindiffusionmc.lem;
  *
  * <p>Each of {@code steps} operator-split steps:
  * <ol>
+ *   <li><b>Breaching</b>: pits are joined to lower ground by least-cost breaching (Lindsay 2016), so
+ *       short dams across valleys are cut instead of filled.</li>
  *   <li><b>Routing</b>: Priority-Flood + epsilon (Barnes, Lehman &amp; Mulla 2014) from the outlets
  *       (sea / fixed pixels and the window edge), ties broken by a hash of absolute position so the
- *       result does not depend on the window; D8 steepest descent on the filled surface; the flood
- *       order is the receivers-first stack (Braun &amp; Willett 2013).</li>
+ *       result does not depend on the window; the flood order is the receivers-first stack
+ *       (Braun &amp; Willett 2013). Flow is split by D-infinity (Tarboton 1997) in channels and by
+ *       Freeman (1991) multiple flow directions on hillslopes and low-gradient floors.</li>
  *   <li><b>Discharge</b>: Q = sum of upstream runoff x pixel area (+ injected inflow), m^3/yr.</li>
  *   <li><b>Incision</b>: E = K F(Q^m S), n = 1, with Tadpole's smooth threshold
  *       F(x) = x - Xc (1 - exp(-x/Xc)) (Shobe, Tucker &amp; Barnhart 2017), solved implicitly
  *       receivers-first (Tadpole SolveZT: Newton from an upper bound on a convex monotone
- *       function), only where the drainage area exceeds Ac. Lakes do not erode; rivers entering a lake
- *       grade to its surface; never below the receiver (pit limiter); capped per pixel.</li>
+ *       function), only where the drainage area exceeds Ac, with the slope taken to all receivers.
+ *       Sediment is deposited at G Qs / A (Yuan et al. 2019, efficient Gauss-Seidel form of the
+ *       xi-q model of Davy &amp; Lague 2009), filling valley floors and building fans where gradients
+ *       drop; lakes trap what reaches them (Tadpole). Rivers entering a lake grade to its surface;
+ *       never below the receivers (pit limiter); cut and fill capped per pixel.</li>
  *   <li><b>Threshold slopes</b> (Landlab ThresholdEroder, Campforts et al. 2022): near lowered
  *       pixels, ground is cut back to the material's critical slope Sc by a priority sweep. Steep
  *       walls stay planar and steep instead of being rounded.</li>
@@ -78,6 +84,14 @@ public final class LandscapeEvolution {
         public double strength = 1.0;
         /** Largest lowering at any pixel (m), times strength. */
         public double maxCut = 40.0;
+        /** Largest raise by deposition at any pixel (m), times strength. */
+        public double maxFill = 20.0;
+        /** Deposition coefficient G (Yuan et al. 2019); 0 = detachment-limited. */
+        public double deposition = 0.8;
+        /** Gauss-Seidel sweeps for the sediment flux. */
+        public int sweeps = 3;
+        /** Longest pit breach (px); 0 = fill only. */
+        public int breachLength = 40;
         /** Final clamp on |delta| (m), times strength. */
         public double clamp = 60.0;
         /** Width (px) of the band near channels where the ground may change. */
@@ -129,40 +143,51 @@ public final class LandscapeEvolution {
         for (int k = 0; k < n; k++) z[k] = raw[k];
         final boolean[] fixed = new boolean[n];
         for (int k = 0; k < n; k++) fixed[k] = in.fixed != null ? in.fixed[k] : raw[k] <= 0f;
+        final boolean[] outlet = new boolean[n];
+        for (int k = 0; k < n; k++) {
+            int i = k / w, j = k % w;
+            outlet[k] = fixed[k] || i == 0 || j == 0 || i == h - 1 || j == w - 1;
+        }
         final int[] hash = new int[n];
         for (int i = 0; i < h; i++)
             for (int j = 0; j < w; j++) hash[i * w + j] = mix(p.seed, in.i0 + i, in.j0 + j);
 
         final double dt = p.time / p.steps;
         final double str = p.strength;
-        final double cutCap = p.maxCut * str;
+        final double cutCap = p.maxCut * str, fillCap = p.maxFill * str;
+        final double cell = p.dx * p.dx;
         final double[] zf = new double[n];
         final int[] rec = new int[n];
         final int[] stack = new int[n];
         final double[] q = new double[n];
         final int[] area = new int[n];
         final double[] af = new double[n];
+        final float[] wts = new float[8 * n];
         final boolean[] lowered = new boolean[n];
         final double[] own = new double[n];
+        final double[] z0 = new double[n], qs = new double[n];
         for (int k = 0; k < n; k++) {
             double r = in.runoff != null ? in.runoff[k] : in.runoffConst;
-            own[k] = Math.max(0, r) * p.dx * p.dx + (in.inflow != null ? in.inflow[k] : 0);
+            own[k] = Math.max(0, r) * cell + (in.inflow != null ? in.inflow[k] : 0);
         }
         final Heap heap = new Heap(n);
         final boolean[] seen = new boolean[n];
+        final Breach br = p.breachLength > 0 ? new Breach(n) : null;
+        final double[] wgt = new double[8];
         int ns = 0;
         for (int step = 0; step < p.steps; step++) {
-            // 1. Priority-Flood + epsilon from outlets.
+            // 0. Least-cost breaching of pits (Lindsay 2016) before the fill.
+            if (br != null) br.run(z, raw, outlet, w, h, hash, heap, p.breachLength, 0.5 * cutCap, lowered);
+            // 1. Priority-Flood + epsilon from outlets (pop order = receivers-first stack).
             java.util.Arrays.fill(seen, false);
             heap.clear();
-            for (int k = 0; k < n; k++) {
-                int i = k / w, j = k % w;
-                if (fixed[k] || i == 0 || j == 0 || i == h - 1 || j == w - 1) {
+            for (int k = 0; k < n; k++)
+                if (outlet[k]) {
                     zf[k] = z[k];
                     seen[k] = true;
+                    rec[k] = k;
                     heap.push(z[k], k, hash[k]);
                 }
-            }
             ns = 0;
             while (heap.size > 0) {
                 int c = heap.pop();
@@ -175,81 +200,97 @@ public final class LandscapeEvolution {
                     if (seen[nb]) continue;
                     seen[nb] = true;
                     zf[nb] = Math.max(z[nb], zf[c] + 1e-3);
+                    rec[nb] = c; // flood parent: strictly lower, the fallback receiver
                     heap.push(zf[nb], nb, hash[nb]);
                 }
             }
-            // D8 steepest descent on the filled surface.
-            for (int k = 0; k < n; k++) {
-                int i = k / w, j = k % w;
-                if (fixed[k] || i == 0 || j == 0 || i == h - 1 || j == w - 1) {
-                    rec[k] = k;
-                    continue;
-                }
-                double best = 0;
-                int r = k;
-                for (int d = 0; d < 8; d++) {
-                    int nb = (i + DI[d]) * w + j + DJ[d];
-                    double s = (zf[k] - zf[nb]) / ((DI[d] != 0 && DJ[d] != 0) ? SQ2 : 1.0);
-                    if (s > best || (s == best && s > 0 && hash[nb] < hash[r])) {
-                        best = s;
-                        r = nb;
-                    }
-                }
-                rec[k] = r;
-            }
-            // 2. Discharge and area, donors before receivers (reverse stack).
-            // Multiple flow directions (Freeman 1991, exponent 1.1) as in Landlab's MFD router, so
-            // planar slopes spread their water instead of forming parallel D8 channels.
+            // 2. Discharge, area and routing weights, donors first (reverse stack): a cell's area is
+            // final when it is reached, so it picks its own rule: Freeman (1991) MFD (exponent 1.1) on
+            // hillslopes and on low-gradient floors (floodplains, fans spread their water), Tarboton (1997)
+            // D-infinity in steeper channels. No D8 anywhere, so streams do not follow grid lines.
             for (int k = 0; k < n; k++) {
                 q[k] = own[k];
                 af[k] = 1;
             }
-            double[] wgt = new double[8];
+            java.util.Arrays.fill(wts, 0f);
             for (int s = ns - 1; s >= 0; s--) {
                 int k = stack[s];
-                if (rec[k] == k) continue;
+                if (outlet[k]) continue;
+                routeWeights(k, w, zf, af[k] >= p.areaThreshold, p.dx, wgt);
                 int i = k / w, j = k % w;
                 double sum = 0;
-                for (int d = 0; d < 8; d++) {
-                    int nb = (i + DI[d]) * w + j + DJ[d];
-                    double sl = (zf[k] - zf[nb]) / ((DI[d] != 0 && DJ[d] != 0) ? SQ2 : 1.0);
-                    wgt[d] = sl > 0 ? Math.pow(sl, 1.1) * ((DI[d] != 0 && DJ[d] != 0) ? 0.5 * SQ2 : 0.5) : 0;
-                    sum += wgt[d];
-                }
+                for (int d = 0; d < 8; d++) sum += wgt[d];
                 if (sum <= 0) {
-                    q[rec[k]] += q[k];
-                    af[rec[k]] += af[k];
-                    continue;
+                    int r = rec[k];
+                    for (int d = 0; d < 8; d++)
+                        if ((i + DI[d]) * w + j + DJ[d] == r) wgt[d] = sum = 1;
                 }
                 for (int d = 0; d < 8; d++) {
                     if (wgt[d] <= 0) continue;
                     int nb = (i + DI[d]) * w + j + DJ[d];
                     double f = wgt[d] / sum;
+                    wts[8 * k + d] = (float) f;
                     q[nb] += f * q[k];
                     af[nb] += f * af[k];
                 }
             }
             for (int k = 0; k < n; k++) area[k] = (int) Math.min(Integer.MAX_VALUE, af[k]);
-            // 3. Implicit incision, receivers first.
-            for (int s = 0; s < ns; s++) {
-                int k = stack[s], r = rec[k];
-                if (r == k || area[k] < p.areaThreshold) continue;
-                if (zf[k] - z[k] > 0.05) continue; // lake bed: no erosion
-                double zr = (zf[r] - z[r] > 0.05) ? zf[r] : z[r];
-                double drop = z[k] - zr;
-                if (drop <= 0) continue;
-                int di = r / w - k / w, dj = r % w - k % w;
-                double len = p.dx * ((di != 0 && dj != 0) ? SQ2 : 1.0);
-                double kk = p.kr * str * (in.kFactor != null ? in.kFactor[k] : 1.0);
-                double a = Math.pow(q[k], p.m) / len;
-                double x = solveX(a, dt * kk, p.omegaC, drop);
-                double zn = zr + x / a;
-                zn = Math.max(zn, raw[k] - cutCap);
-                if (zn < z[k]) {
-                    if (raw[k] - zn > 0.5) lowered[k] = true;
+            // 3. Implicit incision with deposition (Yuan et al. 2019, the G form of Davy & Lague's
+            // xi-q model): dz/dt = -K F(Q^m S) + G Qs / A, solved receivers-first per cell, with the
+            // sediment inflow Qs taken from the previous Gauss-Seidel sweep. S is the weighted slope to all
+            // receivers, S = lambda z - sigma, so the multi-receiver solve keeps Tadpole's closed form.
+            System.arraycopy(z, 0, z0, 0, n);
+            java.util.Arrays.fill(qs, 0);
+            int sweeps = p.deposition > 0 ? p.sweeps : 1;
+            for (int sw = 0; sw < sweeps; sw++) {
+                for (int s = 0; s < ns; s++) {
+                    int k = stack[s];
+                    if (outlet[k]) continue;
+                    boolean lake = zf[k] - z0[k] > 0.05;
+                    double dep = 0;
+                    if (p.deposition > 0 && qs[k] > 0)
+                        dep = lake ? qs[k] / cell : p.deposition * qs[k] / (af[k] * cell);
+                    double h0 = z0[k] + dt * dep;
+                    double zn = h0;
+                    if (!lake && area[k] >= p.areaThreshold) {
+                        int i = k / w, j = k % w;
+                        double lam = 0, sig = 0;
+                        for (int d = 0; d < 8; d++) {
+                            float f = wts[8 * k + d];
+                            if (f <= 0) continue;
+                            int r = (i + DI[d]) * w + j + DJ[d];
+                            double zr = (zf[r] - z0[r] > 0.05) ? Math.max(z[r], zf[r]) : z[r];
+                            double L = p.dx * ((DI[d] != 0 && DJ[d] != 0) ? SQ2 : 1.0);
+                            lam += f / L;
+                            sig += f * zr / L;
+                        }
+                        double ze = sig / lam, drop = h0 - ze;
+                        if (drop > 0) {
+                            double kk = p.kr * str * (in.kFactor != null ? in.kFactor[k] : 1.0);
+                            double a = Math.pow(q[k], p.m) * lam;
+                            zn = ze + solveX(a, dt * kk, p.omegaC, drop) / a;
+                        }
+                    }
+                    if (lake) zn = Math.min(zn, Math.max(z0[k], zf[k]));
+                    zn = Math.max(raw[k] - cutCap, Math.min(raw[k] + fillCap, zn));
                     z[k] = zn;
                 }
+                if (sw == sweeps - 1) break;
+                // Sediment flux, donors first: what arrives plus what the cell lost (minus what it gained).
+                java.util.Arrays.fill(qs, 0);
+                for (int s = ns - 1; s >= 0; s--) {
+                    int k = stack[s];
+                    if (outlet[k]) continue;
+                    double out = qs[k] - (z[k] - z0[k]) * cell / dt;
+                    if (out <= 0) continue;
+                    int i = k / w, j = k % w;
+                    for (int d = 0; d < 8; d++) {
+                        float f = wts[8 * k + d];
+                        if (f > 0) qs[(i + DI[d]) * w + j + DJ[d]] += f * out;
+                    }
+                }
             }
+            for (int k = 0; k < n; k++) if (raw[k] - z[k] > 0.5) lowered[k] = true;
             // 4. Threshold slopes near lowered pixels.
             thresholdSlopes(z, w, h, in.sc, lowered, p, raw, cutCap, hash, heap);
             // 5. Nonlinear creep, masked; channel pixels are sinks.
@@ -265,7 +306,7 @@ public final class LandscapeEvolution {
         if (p.detailRestore > 0) {
             double[] g = gauss(delta, w, h, 1.5);
             for (int k = 0; k < n; k++) {
-                boolean floor = area[k] >= p.areaThreshold && delta[k] < -1;
+                boolean floor = area[k] >= p.areaThreshold && Math.abs(delta[k]) > 1;
                 double beta = floor ? 0 : p.detailRestore;
                 delta[k] = (1 - beta) * delta[k] + beta * g[k];
             }
@@ -284,6 +325,145 @@ public final class LandscapeEvolution {
             if (area[k] >= p.areaThreshold) res.channelPixels++;
         }
         return res;
+    }
+
+    // Tarboton facets: (cardinal, diagonal) neighbour indices into DI/DJ.
+    private static final int[] FC = {1, 1, 3, 3, 4, 4, 6, 6}, FD = {0, 2, 0, 5, 2, 7, 5, 7};
+
+    /**
+     * Routing weights of cell k on the filled surface: D-infinity (Tarboton 1997, steepest of the
+     * eight triangular facets, split between its two edges by angle) for channels steeper than 1%,
+     * otherwise Freeman (1991) multiple flow directions with exponent 1.1. Unnormalised.
+     */
+    private static void routeWeights(int k, int w, double[] zf, boolean channel, double dx, double[] out) {
+        java.util.Arrays.fill(out, 0);
+        int i = k / w, j = k % w;
+        double z0 = zf[k];
+        if (channel) {
+            double best = 0, br = 0;
+            int bf = -1;
+            for (int f = 0; f < 8; f++) {
+                int c = FC[f], g = FD[f];
+                double zc = zf[(i + DI[c]) * w + j + DJ[c]], zg = zf[(i + DI[g]) * w + j + DJ[g]];
+                double s1 = (z0 - zc) / dx, s2 = (zc - zg) / dx, r = Math.atan2(s2, s1), s;
+                if (r < 0) { r = 0; s = s1; }
+                else if (r > Math.PI / 4) { r = Math.PI / 4; s = (z0 - zg) / (dx * SQ2); }
+                else s = Math.hypot(s1, s2);
+                if (s > best) { best = s; bf = f; br = r; }
+            }
+            if (bf >= 0 && best >= 0.01) {
+                double t = br / (Math.PI / 4);
+                out[FC[bf]] = 1 - t;
+                out[FD[bf]] += t;
+                return;
+            }
+        }
+        for (int d = 0; d < 8; d++) {
+            boolean dg = DI[d] != 0 && DJ[d] != 0;
+            double sl = (z0 - zf[(i + DI[d]) * w + j + DJ[d]]) / (dx * (dg ? SQ2 : 1.0));
+            out[d] = sl > 0 ? Math.pow(sl, 1.1) * (dg ? 0.5 * SQ2 : 0.5) : 0;
+        }
+    }
+
+    /**
+     * Least-cost pit breaching (Lindsay 2016, Hydrol. Process. 30, 846-857; as in RichDEM / Whitebox):
+     * pits, lowest first, are joined to the nearest lower ground or outlet by the path of least total
+     * cut (Dijkstra, at most {@code maxLen} px long and {@code maxDepth} deep) and the path is lowered
+     * to a monotone grade. Pits that cannot be breached within the limits are filled afterwards.
+     */
+    private static final class Breach {
+        final double[] cost;
+        final int[] prev, stamp, closed, steps;
+        int id;
+
+        Breach(int n) {
+            cost = new double[n];
+            prev = new int[n];
+            stamp = new int[n];
+            closed = new int[n];
+            steps = new int[n];
+        }
+
+        void run(double[] z, float[] raw, boolean[] outlet, int w, int h, int[] hash, Heap heap,
+                 int maxLen, double maxDepth, boolean[] lowered) {
+            int n = w * h;
+            int np = 0;
+            long[] pits = new long[64];
+            for (int k = 0; k < n; k++) {
+                if (outlet[k]) continue;
+                int i = k / w, j = k % w;
+                boolean pit = true;
+                for (int d = 0; d < 8 && pit; d++) if (z[(i + DI[d]) * w + j + DJ[d]] < z[k]) pit = false;
+                if (!pit) continue;
+                if (np == pits.length) pits = java.util.Arrays.copyOf(pits, np * 2);
+                pits[np++] = k;
+            }
+            final double[] zz = z;
+            Long[] order = new Long[np];
+            for (int t = 0; t < np; t++) order[t] = pits[t];
+            java.util.Arrays.sort(order, (x, y) -> {
+                int a = (int) (long) x, b = (int) (long) y;
+                int c = Double.compare(zz[a], zz[b]);
+                return c != 0 ? c : Integer.compare(hash[a], hash[b]);
+            });
+            int[] path = new int[maxLen + 2];
+            for (Long o : order) {
+                int pk = (int) (long) o;
+                int pi = pk / w, pj = pk % w;
+                boolean pit = true;
+                for (int d = 0; d < 8 && pit; d++) if (z[(pi + DI[d]) * w + pj + DJ[d]] < z[pk]) pit = false;
+                if (!pit) continue;
+                double zp = z[pk];
+                id++;
+                heap.clear();
+                cost[pk] = 0;
+                prev[pk] = -1;
+                steps[pk] = 0;
+                stamp[pk] = id;
+                heap.push(0, pk, hash[pk]);
+                int found = -1, visited = 0;
+                while (heap.size > 0 && visited < 4000) {
+                    int c = heap.pop();
+                    if (closed[c] == id) continue;
+                    closed[c] = id;
+                    visited++;
+                    if (c != pk && (z[c] < zp || outlet[c])) {
+                        found = c;
+                        break;
+                    }
+                    if (steps[c] >= maxLen) continue;
+                    int ci = c / w, cj = c % w;
+                    for (int d = 0; d < 8; d++) {
+                        int ii = ci + DI[d], jj = cj + DJ[d];
+                        if (ii < 0 || jj < 0 || ii >= h || jj >= w) continue;
+                        int nb = ii * w + jj;
+                        if (closed[nb] == id) continue;
+                        double dz = z[nb] - zp;
+                        if (dz > maxDepth) continue;
+                        double nc = cost[c] + Math.max(0, dz) + 1e-3;
+                        if (stamp[nb] == id && cost[nb] <= nc) continue;
+                        stamp[nb] = id;
+                        cost[nb] = nc;
+                        prev[nb] = c;
+                        steps[nb] = steps[c] + 1;
+                        heap.push(nc, nb, hash[nb]);
+                    }
+                }
+                if (found < 0) continue;
+                int len = 0;
+                for (int c = prev[found]; c != pk && c >= 0; c = prev[c]) path[len++] = c;
+                double zx = z[found];
+                // path[] runs from the exit back to the pit; grade it linearly from zp down to zx.
+                for (int t = 0; t < len; t++) {
+                    int c = path[t];
+                    double target = zx + (zp - zx) * (t + 1) / (len + 1);
+                    if (z[c] > target) {
+                        z[c] = target;
+                        if (raw[c] - target > 0.5) lowered[c] = true;
+                    }
+                }
+            }
+        }
     }
 
     /**
