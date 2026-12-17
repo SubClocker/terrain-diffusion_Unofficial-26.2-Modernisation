@@ -820,6 +820,11 @@ plausible; please report anything odd.
 - **Modernisation features**: written by Claude Code (Anthropic), directed and play-tested by this fork's maintainer.
 - **Inspiration**: this fork's realism features were inspired by the **Still Life** mod and, to some extent, by
   **FT's Geology** mod. No code or assets were taken from either.
+- **Coastline evolution** (wave-shaped sandy coasts: smooth bays, spits, cuspate forelands) re-implements the method of
+  the **Coastline Evolution Model** (CEM) of A. Ashton, A. B. Murray and O. Arnoult ("Formation of coastline features
+  by large-scale instabilities induced by high-angle waves", Nature 414, 2001) and A. Ashton and A. B. Murray
+  ("High-angle wave instability and emergent shoreline shapes", JGR 111, 2006), distributed through CSDMS. No CEM
+  code is included. Switch: `worldgen.coastline_evolution` (on by default).
 - **Photon** is by Benjamin Stott ([sixthsurge](https://github.com/sixthsurge/photon)) and is under
   [its own licence](https://github.com/sixthsurge/photon/blob/main/LICENSE); this fork ships none of its code and only
   patches a copy on your computer.
