@@ -45,6 +45,9 @@ public final class FeltIndex {
      * @param in  the body's inputs (air, radiant, wind at the body, humidity, immersion)
      * @param wet wetness 0..1
      */
+    /** Upper end of the 10 m wind range the Steadman / BoM fit was made over, m/s. */
+    static final double WARM_WIND_CAP = 15.0;
+
     public static double felt(BodyInputs in, double wet) {
         double v = Math.max(0.1, in.v);
         double hc = BodyPhysics.hcAir(v);
@@ -53,7 +56,10 @@ public final class FeltIndex {
         double tcap = Math.min(to, 10);
         double cold = windChill(tcap, v10Kmh) + (to - tcap);
         double eHpa = in.pa() * 10;
-        double warm = to + 0.33 * eHpa - 0.70 * (1.5 * v) - 4.0;
+        // The apparent-temperature fit is only valid up to ~15 m/s of 10 m wind; past that the linear wind term
+        // extrapolates to absurd chills (a 22 degC gale reading near freezing), so the wind it sees is capped.
+        double ws10 = Math.min(1.5 * v, WARM_WIND_CAP);
+        double warm = to + 0.33 * eHpa - 0.70 * ws10 - 4.0;
         double dry;
         if (to <= 10) dry = cold;
         else if (to >= 20) dry = warm;
