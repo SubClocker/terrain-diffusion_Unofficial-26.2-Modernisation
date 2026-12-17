@@ -41,7 +41,7 @@ zone CARR | tree=1 shrub=0.3 size=3 giant=0 | core=alnus,salix | minor=betula,pi
 zone BOTTOMLAND | tree=1 shrub=0.3 size=3 giant=0.1 | core=quercus,acer,populus_deltoides,salix,taxodium | minor=alnus,carpinus,quercus_virginiana,ilex,corylus | biomes=bottomland_hardwood_forest
 
 # ---------------- Mediterranean and dry woodland ----------------
-zone MED_WOODLAND | tree=0.8 shrub=0.5 size=3 giant=0 | core=quercus_ilex,pinus_pinea,olea,quercus,quercus_scrub | minor=cupressus_sempervirens,cupressus,eucalyptus,adenostoma,arctostaphylos,ceanothus,protea | nofield=fern_tropical | biomes=mediterranean_woodland,blue_oak_woodland,dehesa,closed_cone_pine_forest
+zone MED_WOODLAND | tree=0.8 shrub=0.5 size=3 giant=0 | core=quercus_ilex,pinus_pinea,olea,quercus,quercus_scrub | minor=cupressus_sempervirens,cupressus,adenostoma,arctostaphylos,ceanothus,protea | nofield=fern_tropical | biomes=mediterranean_woodland,blue_oak_woodland,dehesa,closed_cone_pine_forest
 zone CHAPARRAL | tree=0.2 shrub=0.55 size=2 giant=0 | core=adenostoma,arctostaphylos,ceanothus,quercus_scrub | minor=protea,artemisia,quercus_ilex,pinus_pinea,olea,cupressus,pinus_edulis,juniperus_osteosperma,yucca,cylindropuntia | nofield=fern,fern_tropical,moss | biomes=desert_chaparral,coastal_sage_scrub,chamise_chaparral,maritime_chaparral,montane_chaparral,maritime_succulent_scrub,gambel_oak_scrub
 zone FYNBOS | tree=0.1 shrub=0.55 size=2 giant=0 | core=protea,quercus_scrub | minor=adenostoma,arctostaphylos,ceanothus,olea,eucalyptus_mallee | nofield=fern,fern_tropical,moss | biomes=fynbos,renosterveld,kwongan_heath
 zone MALLEE | tree=0.6 shrub=0.5 size=2 giant=0 | core=eucalyptus_mallee,saltbush | minor=eucalyptus,protea,quercus_scrub | nofield=fern,fern_tropical,moss | biomes=mallee
