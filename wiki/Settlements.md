@@ -114,15 +114,53 @@ without beds that has a job block. Job blocks match the building (see the table)
 workplaces. Animals (cows, sheep, horses, donkeys, chickens) are spawned in barns, byres, stables and coops and do not
 despawn.
 
+## Roads and travellers
+
+**Which settlements are linked.** A relative-neighbourhood graph over the settlement list: two settlements are joined
+when no third one is closer to both of them than they are to each other, up to 6 times the settlement spacing of the
+world scale. Large villages (20+ buildings) are also joined to each other by trunk roads up to 10 times the spacing.
+Links that touch a hamlet of 5 or fewer buildings are footpaths, and about a third of the links between two small
+hamlets are left out, so some remote hamlets stay unlinked. Links whose line would cross open sea are dropped. The
+graph is worked out from the settlement list alone (no terrain), so any chunk knows which roads pass through it.
+
+**Routing.** The rough line of a road meanders gently between the two settlements' farmland edges. Inside each
+terrain tile the real road is a least-cost path over the finished ground between the points where that line crosses
+the tile's edges: climbing costs a lot (a 2-block step almost forbids a column), so roads keep to valley floors and
+follow contours with zig-zags on hills; rivers cost per column crossed, so they are crossed where narrow; the sea is
+avoided. Inside a settlement's own area the road runs on from the farmland edge to the nearest street exit, around the
+plots and farmsteads. The walking level follows a running mean of the ground, at most 2 blocks above or below it
+(light cuts and embankments) and at most 1 block between neighbouring columns.
+
+**Classes.** Footpaths 1-2 wide (dirt path), roads 3 wide (dirt path, coarse dirt, gravel), trunk roads 4-5 wide
+(gravel and coarse dirt, packed mud in dry country). Near villages of 25+ buildings the roads are paved (cobblestone
+and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
+water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
+
+**Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
+road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at
+crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
+buildings.
+
+**Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
+foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
+They follow the routed road towards one of its two settlements; on arrival villagers stay as residents (a rider gets
+off; the horse stays if the village has few horses) and traders go about their trade. One that makes no progress is
+pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every player are
+removed, and travellers saved with a world are removed when they load (their trip is not saved), so they never pile up.
+
 ## Configuration and commands
 
 | Key | Default | Meaning |
 |---|---|---|
 | `worldgen.villages` | `true` | Generate settlements at all |
 | `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
+| `worldgen.village_roads` | `true` | Roads between settlements |
+| `worldgen.travellers` | `true` | Travellers on the roads near players |
 
 `/td-village` reports the nearest settlement: where it is, how many buildings, how suitable the site is, its footprint
 and whether it has been generated yet. It only searches the settlement list and never generates terrain.
+`/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
+counts the travellers on the roads and what became of them.
 
 Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
 chunks.

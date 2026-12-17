@@ -487,7 +487,12 @@ Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page
   (west tower with belfry and spire, buttressed nave, chancel, walled churchyard), village hall, tavern, smithy,
   communal bakehouse, smokehouse, tannery, woodcutter's yard, kilns, granary, root cellar, barn, stable (horses),
   coop (chickens), watermill or windmill, market stalls, well. Villagers live in the beds and work at the job blocks.
-- `/td-village` finds the nearest settlement; `worldgen.villages` and `worldgen.village_rarity` in the configuration.
+- **Roads between settlements** that follow the terrain (valley floors, contours, zig-zags on hills, bridges where
+  rivers are narrow): footpaths to hamlets, dirt and gravel roads, wider trunk roads between large villages, paved near
+  large ones; milestones, wayside crosses, signposts, the odd inn at a crossroads and outlying houses near larger
+  villages. **Travellers** walk or ride the roads near players and stay in the village they reach.
+- `/td-village` finds the nearest settlement (`/td-village roads` lists its roads); `worldgen.villages`,
+  `worldgen.village_rarity`, `worldgen.village_roads` and `worldgen.travellers` in the configuration.
 
 ### Terrain explorer (`/td-explore`)
 `/td-explore` prints a link (e.g. `http://localhost:19801/#k=…`) to an interactive map in your browser. Use it to scout
@@ -593,7 +598,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
 | `/td-ambient` *(fork, client)* | The positional ambient sounds: `status` (what plays, where, how loud, occlusion; the scanner's cost per tick), `cells` (the best clusters of leaves, grass, sand, rivers, lakes and shore near you; the distant shore), `probe` (wind, gusts, wave height and period, ridge, shelter here) |
-| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet |
+| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet; `roads` lists its roads, `travellers` counts the travellers on the roads |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
