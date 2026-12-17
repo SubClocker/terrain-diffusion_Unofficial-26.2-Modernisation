@@ -141,6 +141,7 @@ public final class LandscapeEvolution {
         final int[] stack = new int[n];
         final double[] q = new double[n];
         final int[] area = new int[n];
+        final double[] af = new double[n];
         final boolean[] lowered = new boolean[n];
         final double[] own = new double[n];
         for (int k = 0; k < n; k++) {
@@ -197,17 +198,38 @@ public final class LandscapeEvolution {
                 rec[k] = r;
             }
             // 2. Discharge and area, donors before receivers (reverse stack).
+            // Multiple flow directions (Freeman 1991, exponent 1.1) as in Landlab's MFD router, so
+            // planar slopes spread their water instead of forming parallel D8 channels.
             for (int k = 0; k < n; k++) {
                 q[k] = own[k];
-                area[k] = 1;
+                af[k] = 1;
             }
+            double[] wgt = new double[8];
             for (int s = ns - 1; s >= 0; s--) {
-                int k = stack[s], r = rec[k];
-                if (r != k) {
-                    q[r] += q[k];
-                    area[r] += area[k];
+                int k = stack[s];
+                if (rec[k] == k) continue;
+                int i = k / w, j = k % w;
+                double sum = 0;
+                for (int d = 0; d < 8; d++) {
+                    int nb = (i + DI[d]) * w + j + DJ[d];
+                    double sl = (zf[k] - zf[nb]) / ((DI[d] != 0 && DJ[d] != 0) ? SQ2 : 1.0);
+                    wgt[d] = sl > 0 ? Math.pow(sl, 1.1) * ((DI[d] != 0 && DJ[d] != 0) ? 0.5 * SQ2 : 0.5) : 0;
+                    sum += wgt[d];
+                }
+                if (sum <= 0) {
+                    q[rec[k]] += q[k];
+                    af[rec[k]] += af[k];
+                    continue;
+                }
+                for (int d = 0; d < 8; d++) {
+                    if (wgt[d] <= 0) continue;
+                    int nb = (i + DI[d]) * w + j + DJ[d];
+                    double f = wgt[d] / sum;
+                    q[nb] += f * q[k];
+                    af[nb] += f * af[k];
                 }
             }
+            for (int k = 0; k < n; k++) area[k] = (int) Math.min(Integer.MAX_VALUE, af[k]);
             // 3. Implicit incision, receivers first.
             for (int s = 0; s < ns; s++) {
                 int k = stack[s], r = rec[k];
@@ -305,7 +327,10 @@ public final class LandscapeEvolution {
                 int nb = ii * w + jj;
                 double len = p.dx * ((DI[d] != 0 && DJ[d] != 0) ? SQ2 : 1.0);
                 double s = sc != null ? sc[nb] : 0.85;
-                double lim = Math.max(z[c] + s * len, raw[nb] - cutCap);
+                // Only the steepening the incision created is cut back to Sc: the model's own cliffs keep
+                // their drop, and no wall pixel is cut deeper than the incision next to it.
+                double lim = z[c] + Math.max(s * len, raw[nb] - raw[c]);
+                lim = Math.max(lim, raw[nb] - Math.min(cutCap, raw[c] - z[c]));
                 if (z[nb] > lim + 1e-6) {
                     z[nb] = lim;
                     if (dist[nb] > dist[c] + 1) {
