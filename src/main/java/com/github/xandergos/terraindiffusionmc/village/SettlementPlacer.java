@@ -513,7 +513,7 @@ public final class SettlementPlacer {
     // ================================================================================================= buildings
 
     /** Levels the plot (foundation up to the floor, air above) and draws the building. */
-    private static void build(BlockSink sink, BuildingSite b) {
+    static void build(BlockSink sink, BuildingSite b) {
         int gy = b.groundY();
         BlockState found = b.palette().foundation(), alt = b.palette().foundationAlt();
         int clear = b.type().height + b.depth() / 2 + 4;
@@ -530,7 +530,7 @@ public final class SettlementPlacer {
     }
 
     /** Farmsteads: a ring of trodden yard around each building at its level. */
-    private static void yardAround(BlockSink sink, BuildingSite b, Palette pal) {
+    static void yardAround(BlockSink sink, BuildingSite b, Palette pal) {
         int gy = b.groundY();
         for (int z = b.minZ() - 2; z < b.minZ() + b.sizeZ() + 2; z++)
             for (int x = b.minX() - 2; x < b.minX() + b.sizeX() + 2; x++) {
@@ -629,6 +629,7 @@ public final class SettlementPlacer {
             place(plan, pl.shiftX(), sink, chunkX, chunkZ);
             n++;
         }
+        if (RoadNetwork.enabled()) n += RoadPlacer.drawChunk(sink, chunkX, chunkZ, near).cells > 0 ? 1 : 0;
         return n;
     }
 }

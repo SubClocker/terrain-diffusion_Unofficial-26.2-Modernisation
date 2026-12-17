@@ -170,6 +170,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.body.BodyCommands.register(dispatcher);
                 com.github.xandergos.terraindiffusionmc.village.VillageCommands.register(dispatcher);
         });
+        com.github.xandergos.terraindiffusionmc.village.Travellers.register();
         com.github.xandergos.terraindiffusionmc.weather.WeatherBootstrap.init();
         com.github.xandergos.terraindiffusionmc.explorer.MapFrontiersBridge.register();
     }

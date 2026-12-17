@@ -24,6 +24,8 @@ import java.util.stream.IntStream;
  * it, and small landmasses are often mountainous (island arcs). Between them: uplands and shields against basins by
  * a slow noise, with sharp rims in places (escarpments), and hills whose height follows the ground they stand on.
  * Coastal plains stay along passive margins; active, collision, escarpment and fjord coasts rise at once (cliffs).
+ * On top of these, {@link PlanetLandforms} adds regional landforms (basin and range, volcanoes, mesas, piedmonts,
+ * domes), placed after the climate, which it reads.
  *
  * <p><b>How much.</b> Two gains (uplands, ranges) are solved per world so that the share of the land outside the
  * polar regions above 1,000 m and above 2,000 m is Earth's ({@link #TARGET_1000}, {@link #TARGET_2000}) in what
@@ -56,6 +58,8 @@ final class PlanetOrogeny {
     final double[] shares = new double[4];
 
     private final int shift;
+    /** The regional landforms (basin and range, volcanoes, mesas, piedmonts, ...); null when switched off. */
+    final PlanetLandforms landforms;
     private final FastNoiseLite nU1, nU2, nE, nR1, nR2, nH1, nH2, nAct, nBelt, nW1, nW2;
 
     private final boolean[] land;
@@ -110,20 +114,20 @@ final class PlanetOrogeny {
         return g * GW + c;
     }
 
-    private static double[] step(double[] p, double[] t, double km) {
+    static double[] step(double[] p, double[] t, double km) {
         double a = km / R_KM, ca = Math.cos(a), sa = Math.sin(a);
         double[] q = {p[0] * ca + t[0] * sa, p[1] * ca + t[1] * sa, p[2] * ca + t[2] * sa};
         for (int i = 0; i < 3; i++) t[i] = t[i] * ca - p[i] * sa;
         return q;
     }
 
-    private static double[] turn(double[] p, double[] t, double a) {
+    static double[] turn(double[] p, double[] t, double a) {
         double ca = Math.cos(a), sa = Math.sin(a);
         return new double[]{t[0] * ca + (p[1] * t[2] - p[2] * t[1]) * sa, t[1] * ca + (p[2] * t[0] - p[0] * t[2]) * sa,
                 t[2] * ca + (p[0] * t[1] - p[1] * t[0]) * sa};
     }
 
-    private static double[] northAt(double[] p) {
+    static double[] northAt(double[] p) {
         double[] t = {-p[2] * p[0], -p[2] * p[1], 1 - p[2] * p[2]};
         double n = Math.sqrt(t[0] * t[0] + t[1] * t[1] + t[2] * t[2]);
         if (n < 1e-9) return new double[]{1, 0, 0};
@@ -140,7 +144,7 @@ final class PlanetOrogeny {
     }
 
     PlanetOrogeny(long seed, boolean supercontinent, boolean polarNorth, boolean polarSouth, float[] gridF, float seaF,
-                  float[] gridE0, int shift, PlanetPeninsulas pen) {
+                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP) {
         this.shift = shift;
         int s = (int) (seed ^ (seed >>> 32));
         nU1 = noise(s ^ 0x3001, 1f / 260f, 3, false);
@@ -451,6 +455,12 @@ final class PlanetOrogeny {
             info.add(new double[]{ch.kind, len, ch.crest, Math.toDegrees(Math.atan2(ch.y[0], ch.x[0])), Math.toDegrees(Math.asin(ch.z[0])),
                     Math.toDegrees(Math.atan2(ch.y[n - 1], ch.x[n - 1])), Math.toDegrees(Math.asin(ch.z[n - 1]))});
         }
+        if (PlanetLandforms.enabled) {
+            float[] areaOf = new float[N];
+            for (int k = 0; k < N; k++) areaOf[k] = land[k] ? (float) area[comp[k]] : 0f;
+            landforms = new PlanetLandforms(seed, supercontinent, shift, land, dist, areaOf, aAct, gRange, gPlat, gT, gP,
+                    wLat, cosLat, sinLat, cosLon, sinLon);
+        } else landforms = null;
         calibrate(gridE0);
     }
 
@@ -653,11 +663,11 @@ final class PlanetOrogeny {
 
     /**
      * The relief at canonical (col, row), read at unit vector {@code pu}: {uplands (m, before {@link #gainA}),
-     * ranges (m, before {@link #gainB}), cliffed coast 0-1}.
+     * ranges (m, before {@link #gainB}), cliffed coast 0-1, landforms (m, no gain), multiplier of the rugged lever}.
      */
     private double[] shape(double col, double row, double[] pu) {
         double open = PlanetMap.bilinear(gOpen, col, row), cliff = PlanetMap.bilinear(gCliff, col, row);
-        if (open < 1e-3) return new double[]{0, 0, cliff};
+        if (open < 1e-3) return new double[]{0, 0, cliff, 0, 1, 0};
         double env = PlanetMap.bilinear(gRange, col, row), plat = PlanetMap.bilinear(gPlat, col, row);
         double u2 = sph(nU2, pu), u = sph(nU1, pu) + 0.4 * u2;
         // uplands and shields against basins; in escarpment country their rim is a step
@@ -677,8 +687,13 @@ final class PlanetOrogeny {
             double r1 = 0.5 + 0.5 * sph(nR1, pu), r2 = 0.5 + 0.5 * sph(nR2, pu);
             b = env * Math.max(0.1, Math.min(1.12, 0.12 + 0.5 * r1 * Math.sqrt(r1) + 0.5 * r2 * Math.sqrt(r2)));
         }
+        double[] r = {a, b, env, 0, 1, plat, 0};
+        if (landforms != null) landforms.apply(col, row, pu, r);
+        a = r[0];
+        b = r[1];
+        plat = r[5];
         // a range on a plateau stands on it with its upper part only (its roots are the plateau)
-        return new double[]{open * a, open * (plat + b - 0.8 * Math.min(plat, b)), cliff};
+        return new double[]{open * a, open * (plat + b - 0.8 * Math.min(plat, b)), cliff, open * r[3], r[4], open * r[6]};
     }
 
     /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
@@ -698,7 +713,7 @@ final class PlanetOrogeny {
         // (lowlands a fifth lower: the model lifts them; the relief comes in over the first metres above the sea on
         // a cliffed coast, over the first 100 m on a low one)
         double c1 = 1 - Math.min(1, ab[2]);
-        double e = 0.8 * e0 + smooth(0, 6 + 110 * c1 * c1, e0) * (ga * ab[0] + gb * ab[1]);
+        double e = 0.8 * e0 + smooth(0, 6 + 110 * c1 * c1, e0) * (ga * ab[0] + gb * ab[1] + ab[3]);
         return e > 5600 ? 5600 + 1200 * Math.tanh((e - 5600) / 1200) : e;
     }
 
@@ -715,8 +730,11 @@ final class PlanetOrogeny {
      */
     float rugged(double col, double row, double[] pu) {
         double[] ab = shape(col, row, pu);
-        double up = gainA * ab[0] + gainB * ab[1];
-        return (float) (smooth(40, 450, up) * smooth(2400, 1300, up));
+        double up = gainA * ab[0] + gainB * ab[1] + ab[3];
+        // (the landforms set it: none on basin floors and mesa treads, all of it on their ranges and risers; cold
+        // ranges get it whatever their height, for their glacial relief)
+        double rug = smooth(40, 450, up) * smooth(2400, 1300, up) * Math.max(0, Math.min(1, ab[4]));
+        return (float) Math.max(rug, Math.min(1, ab[5]));
     }
 
     /**
@@ -765,7 +783,7 @@ final class PlanetOrogeny {
                 if (share(gridE0, at, ab, n, ga, gb, 2000) > TARGET_2000) hi = gb;
                 else lo = gb;
             }
-            lo = 0.5;
+            lo = 0.3;
             hi = 1.5;
             for (int q = 0; q < 14; q++) {
                 ga = 0.5 * (lo + hi);
