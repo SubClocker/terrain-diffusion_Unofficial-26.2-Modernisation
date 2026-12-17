@@ -52,7 +52,7 @@ final class PlanetLandforms {
     private static boolean on(int type) {
         // (glacial character is off unless asked for: on the final strips it did not come through on two seeds of
         // three, where it lowered cold ranges about 200 m and made them no more rugged)
-        if (type == GLAC && !Boolean.getBoolean("td.planet.glacial")) return false;
+        if (type == GLAC && !com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.glacialLandforms()) return false;
         return enabled && !Arrays.asList(OFF.split(",")).contains(NAMES[type]);
     }
 
