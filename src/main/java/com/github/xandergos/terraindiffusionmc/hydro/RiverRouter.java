@@ -7062,7 +7062,8 @@ public final class RiverRouter {
                     d.interiorEnd = d.n - 1;
                     d.lv[d.n - 1] = 0f;
                     d.reachSea();
-                    if (!(WorldTerrain.riverHierarchy() ? d.openSea(d.n - 1) : fg.at(d.ni(d.n - 1), d.nj(d.n - 1)) < 0f)) continue;
+                    // it must end in the sea: the open sea, or (cut at the cell's edge) water at least
+                    if (!(WorldTerrain.riverHierarchy() && d.openSea(d.n - 1)) && fg.at(d.ni(d.n - 1), d.nj(d.n - 1)) >= 0f) continue;
                     int dm = d.n;
                     for (int k = 0; k < dm; k++) d.lv[k] = lv[ka] * (1f - k / (float) (dm - 1));
                     d.interiorEnd = dm - 1;
