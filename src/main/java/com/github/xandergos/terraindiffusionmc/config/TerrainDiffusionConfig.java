@@ -79,6 +79,13 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether new chunks get forest-fire scars (stands of dead, charred trunks in fire-prone forests). Off by default.
+     */
+    public static boolean forestFires() {
+        return readBoolean("worldgen.forest_fires", false);
+    }
+
+    /**
      * Whether new chunks get hoodoos (thin rock spires in dry, eroded country). Off by default.
      */
     public static boolean hoodoos() {

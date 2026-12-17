@@ -512,7 +512,8 @@ public final class DisturbanceField {
         int fi = wi + (int) Math.round(8 * DHash.noise(cx.seed, S_DITHER + 1, cx.wx(ri), cx.wz(rj), 18));
         int fj = wj + (int) Math.round(8 * DHash.noise(cx.seed, S_DITHER + 2, cx.wx(ri), cx.wz(rj), 18));
         double rate = win.reg(Window.C_RATE, fi, fj);
-        if (rate > 0 && !nearWater(win, wi, wj)) {
+        if (rate > 0 && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.forestFires()
+                && !nearWater(win, wi, wj)) {
             Fire f = youngestFire(cx, ri, rj, fi, fj, dith);
             if (f != null && f.age < bestAge && !island(cx, ri, rj)) {
                 double sevQ = win.reg(Window.C_RSEV, fi, fj) / rate;
