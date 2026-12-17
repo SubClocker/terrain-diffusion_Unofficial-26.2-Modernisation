@@ -830,6 +830,14 @@ headers:
 - `pipeline/EDMScheduler.java`: Apache License 2.0, from the TSAIL Team and the Hugging Face Team;
 - `pipeline/FastNoiseLite.java`: MIT License, Jordan Peck and contributors;
 - `explorer/Colormaps.java`: colour tables from matplotlib, under the matplotlib licence.
+- `lem/LandscapeEvolution.java` (optional landscape-evolution pass, `worldgen.landscape_evolution`): a Java
+  translation of parts of **Tadpole 2.0** (MIT License, copyright (c) 2017-2026 MITGeomorph; Perron, Kirchner &
+  Dietrich 2008, 2009; Perron 2011) and **Landlab** (MIT License, copyright (c) 2013 The Landlab Team; Hobley et al.
+  2017, Barnhart et al. 2020: FastscapeEroder, ThresholdEroder, TaylorNonLinearDiffuser, PriorityFloodFlowRouter).
+  Methods: Braun & Willett 2013 (implicit stream power), Barnes, Lehman & Mulla 2014 (Priority-Flood), Shobe, Tucker
+  & Barnhart 2017 (smooth threshold), Roering, Kirchner & Dietrich 1999 and Ganti et al. 2012 (nonlinear creep),
+  Freeman 1991 (multiple flow directions), Campforts et al. 2022 (threshold slopes). Both notices are kept in the
+  source header.
 
 The Terrain Diffusion models are downloaded from their original source at first launch and are not part of this
 repository.

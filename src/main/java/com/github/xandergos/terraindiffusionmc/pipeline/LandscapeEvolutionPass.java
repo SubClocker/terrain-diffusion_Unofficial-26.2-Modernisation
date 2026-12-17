@@ -37,7 +37,7 @@ final class LandscapeEvolutionPass {
     };
 
     /** Last block solve time (ms), for logs and probes. */
-    static volatile double lastBlockMs, lastKernelMs, lastInputMs;
+    static volatile double lastBlockMs, lastKernelMs, lastInputMs, lastGroundMs, lastInflowMs;
 
     private LandscapeEvolutionPass() {
     }
@@ -112,6 +112,7 @@ final class LandscapeEvolutionPass {
         int wi0 = bi * B - MG, wj0 = bj * B - MG;
         float[] z = p.computeElevRaw(wi0, wj0, wi0 + n, wj0 + n);
         if (WorldGlacial.on()) z = GlacialSculpt.apply(p, wi0, wj0, wi0 + n, wj0 + n, z);
+        lastGroundMs = (System.nanoTime() - t0) / 1e6;
         float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
         for (float v : z) {
             lo = Math.min(lo, v);
@@ -176,7 +177,9 @@ final class LandscapeEvolutionPass {
         in.kFactor = bilerp(kf, m, L, n);
         in.sc = bilerp(sc, m, L, n);
         in.hardness = bilerp(hd, m, L, n);
+        long ti = System.nanoTime();
         in.inflow = inflow(p, wi0, wj0, n, z);
+        lastInflowMs = (System.nanoTime() - ti) / 1e6;
         return in;
     }
 
