@@ -39,15 +39,15 @@ public final class FeltIndex {
         return tw < 36 ? 36 - 1.7 * (36 - tw) : tw;
     }
 
+    /** Upper end of the 10 m wind range the Steadman / BoM fit was made over, m/s. */
+    static final double WARM_WIND_CAP = 15.0;
+
     /**
      * Felt temperature at the body, degC.
      *
      * @param in  the body's inputs (air, radiant, wind at the body, humidity, immersion)
      * @param wet wetness 0..1
      */
-    /** Upper end of the 10 m wind range the Steadman / BoM fit was made over, m/s. */
-    static final double WARM_WIND_CAP = 15.0;
-
     public static double felt(BodyInputs in, double wet) {
         double v = Math.max(0.1, in.v);
         double hc = BodyPhysics.hcAir(v);
