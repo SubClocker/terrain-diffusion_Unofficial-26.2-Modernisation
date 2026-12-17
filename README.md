@@ -842,6 +842,8 @@ headers:
 - `explorer/Colormaps.java`: colour tables from matplotlib, under the matplotlib licence.
 - `hydro/MeanderModel.java`: after meanderpy, Copyright (c) Zoltán Sylvester, Apache License 2.0
   (http://www.apache.org/licenses/LICENSE-2.0); changes from meanderpy are described in the file.
+- `hydro/DeltaRCM.java`: deltas after [pyDeltaRCM](https://github.com/DeltaRCM/pyDeltaRCM) (MIT License; Moodie et al.
+  2021, JOSS; Liang et al. 2015, Earth Surface Dynamics), an independent reduced-complexity rewrite.
 
 The Terrain Diffusion models are downloaded from their original source at first launch and are not part of this
 repository.
