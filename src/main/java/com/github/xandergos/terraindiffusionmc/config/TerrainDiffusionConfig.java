@@ -414,4 +414,11 @@ public final class TerrainDiffusionConfig {
         }
     }
 
+
+    /**
+     * Planet worlds: glacial character in cold mountain ranges (broad troughs between sharp ridges). On by default.
+     */
+    public static boolean glacialLandforms() {
+        return readBoolean("worldgen.glacial_landforms", true);
+    }
 }
