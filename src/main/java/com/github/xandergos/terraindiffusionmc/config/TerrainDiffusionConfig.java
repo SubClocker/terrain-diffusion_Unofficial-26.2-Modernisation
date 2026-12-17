@@ -86,6 +86,14 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether sandy coasts are reshaped by waves (smooth bays, spits, cuspate forelands; see the coastline
+     * evolution pass of the pipeline). On by default.
+     */
+    public static boolean coastlineEvolution() {
+        return readBoolean("worldgen.coastline_evolution", true);
+    }
+
+    /**
      * Whether new chunks get hoodoos (thin rock spires in dry, eroded country). Off by default.
      */
     public static boolean hoodoos() {
