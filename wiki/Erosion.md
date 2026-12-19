@@ -51,6 +51,15 @@ Each iteration, on the block's ground plus a routing margin:
    (`criticalErosionRate`). The older hard area cutoff remains available with
    `thresholdSmooth = false`.
 
+   **Sediment (SPACE):** on top of incision, the bed carries a sediment thickness `H`, and the
+   model follows Shobe et al. 2017 / Yuan et al. 2019 (Tadpole's SPACE): bedrock erosion is reduced
+   by cover (`exp(-H/H*)`), the cover is entrained where channels flow
+   (`Es = F(Ks Ω; Ecs)(1 - exp(-H/H*))`), and sediment settles by `D = Vs Qs / Q`, so big rivers
+   carry their load on and quiet water drops it. A fraction of eroded bedrock becomes wash load and
+   leaves the model; lakes trap sediment at their inlets as deltas without aggrading their beds.
+   Solid sediment mass is conserved exactly. Processes are operator-split rather than Tadpole's
+   fully coupled solve.
+
    **Climate grounding:** `A` is not just drainage area but the **runoff-weighted effective
    area**. Effective runoff (precipitation minus actual evapotranspiration from the Budyko curve,
    Fu's form, with PET from temperature — the same water balance as the river router) is read from
