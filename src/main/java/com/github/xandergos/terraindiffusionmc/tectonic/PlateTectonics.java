@@ -66,7 +66,7 @@ public final class PlateTectonics {
         /** Maximum crust age (Myr); older crust is capped at this age. */
         public double maxCrustAgeMyr = 200.0;
         /** Whether to use crust age for subduction polarity (older crust subducts). */
-        public boolean ageBasedSubduction = true;
+        public boolean ageBasedSubduction = false;
         /** Crust age difference (Myr) above which the older plate subducts; below this, fall back to speed. */
         public double subductionAgeThresholdMyr = 20.0;
         /** Thermal subsidence: depth increase at age 1 Myr (m). Depth = rate * sqrt(age). */
