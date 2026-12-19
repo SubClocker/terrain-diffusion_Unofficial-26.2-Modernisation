@@ -294,12 +294,24 @@ public final class PlateTectonics {
 
         // --- thermal subsidence of oceanic crust: the lithosphere cools and thickens as it ages,
         // deepening the seafloor. Parsons & Sclater (1977): depth = ridge_crest + rate * sqrt(age).
-        // Applied as a negative delta everywhere; young crust near ridges stays shallow, old crust
-        // in abyssal plains deepens. Continental crust is not modelled separately here.
+        // Only applied to oceanic crust: cells near convergent boundaries (within the orogenic
+        // belt width) are continental and are excluded, with a smooth transition outward.
         if (p.thermalSubsidence) {
             for (int i = 0; i < n; i++) {
+                int k = nearest[i];
+                double oceanic = 1.0;
+                if (k >= 0) {
+                    Edge e = edges.get(k);
+                    if (e.type == 1) {
+                        // near a convergent boundary: continental crust, no thermal subsidence
+                        double belt = p.beltWidthKm;
+                        if (dist[i] < belt) oceanic = 0.0;
+                        else if (dist[i] < 2.0 * belt) oceanic = (dist[i] - belt) / belt;
+                    }
+                }
+                if (oceanic <= 0) continue;
                 double age = Math.max(0, crustAge[i]);
-                other[i] -= (float) (p.thermalSubsidenceRate * Math.sqrt(age));
+                other[i] -= (float) (oceanic * p.thermalSubsidenceRate * Math.sqrt(age));
             }
         }
 
