@@ -73,8 +73,9 @@ public final class PlateTectonics {
         public double thermalSubsidenceRate = 350.0;
         /** Reference ridge crest depth (m) below which subsidence adds. */
         public double ridgeCrestDepth = 2500.0;
-        /** Whether to apply thermal subsidence to oceanic crust. */
-        public boolean thermalSubsidence = true;
+        /** Whether to apply thermal subsidence to oceanic crust. Default off: PlateTectonics does not
+         * know which cells are oceanic vs continental, so global subsidence drowns continents. */
+        public boolean thermalSubsidence = false;
     }
 
     /** The evolved tectonic field. */
