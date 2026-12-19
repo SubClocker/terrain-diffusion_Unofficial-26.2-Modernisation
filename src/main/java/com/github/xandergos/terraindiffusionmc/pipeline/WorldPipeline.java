@@ -1128,8 +1128,8 @@ public final class WorldPipeline implements AutoCloseable {
     // Climate
     // =========================================================================
 
-    private float[] computeClimate(int i1, int j1, int i2, int j2,
-                                    float[] elevFlat, int H, int W) {
+    float[] computeClimate(int i1, int j1, int i2, int j2,
+                           float[] elevFlat, int H, int W) {
         int lc = LATENT_COMPRESSION;
         int S = 32 * lc;  // native pixels per coarse pixel in stride sense
 

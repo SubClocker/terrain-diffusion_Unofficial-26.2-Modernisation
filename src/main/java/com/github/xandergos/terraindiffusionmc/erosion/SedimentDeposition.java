@@ -67,13 +67,14 @@ public final class SedimentDeposition {
             }
             double L = router.receiverDist[i];
             double S = Math.max(0.0, (h[i] - h[rec]) / L);
-            double capacity = p.capacityK * Math.pow(router.area[i], p.m) * S * cellArea;
+            double areaEff = router.effectiveArea(i);   // runoff-weighted when climate is given
+            double capacity = p.capacityK * Math.pow(areaEff, p.m) * S * cellArea;
             double out = supply;
             if (supply > capacity) {
                 double dep = deposit(h, i, (supply - capacity) * p.depositFraction, cellArea, p, depositedVolume);
                 out = supply - dep;
             }
-            if (router.area[i] >= criticalArea && S < p.valleyFloorSlope && out > 0) {
+            if (areaEff >= criticalArea && S < p.valleyFloorSlope && out > 0) {
                 // valley floor alluviation: aggrade toward the floor slope, so floors stay flat
                 double dep = Math.min(out, p.flattenFactor * (p.valleyFloorSlope - S) * L * cellArea);
                 out -= deposit(h, i, dep, cellArea, p, depositedVolume);

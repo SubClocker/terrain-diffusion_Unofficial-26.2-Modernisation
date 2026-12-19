@@ -43,6 +43,13 @@ Each iteration, on the block's ground plus a routing margin:
    receiver's new height, so it is unconditionally stable. Lake beds are not incised, and
    headwaters below the critical drainage area (8 cells) are left to hillslope processes, so small
    streams keep their shape.
+
+   **Climate grounding:** `A` is not just drainage area but the **runoff-weighted effective
+   area**. Effective runoff (precipitation minus actual evapotranspiration from the Budyko curve,
+   Fu's form, with PET from temperature — the same water balance as the river router) is read from
+   the world's climate maps, and the router accumulates **discharge** downstream. Wet climates
+   therefore erode more and arid ones less; land with no runoff has no fluvial incision at all.
+   The reference runoff is the land mean, so uniform runoff changes nothing.
 3. **Hillslope diffusion** (after `LinearDiffuser`): `dh/dt = D ∇²h`, the explicit 5-point stencil
    substepped to stay stable. Soil creep smooths convex ground into hollows.
 4. **Sediment deposition**: the flow carries the eroded load downstream and drops the part its
@@ -95,8 +102,8 @@ is in iterations, not years):
   each 7.68 km block): water and sediment from beyond the window are not counted, as in
   `HydroNetwork`. Only the central block is used, so the truncation stays out at the margin, but
   very large basins are only partly counted.
-- **Runoff is uniform**; the cycle does not yet use the climate maps' precipitation minus
-  evapotranspiration to vary discharge (the river router does that).
+- **Runoff comes from the coarse climate maps**, so it is smooth and regional rather than
+  block-exact; the water balance is the same Budyko form the river router uses.
 - **The window edge is an open boundary** and the sea is fixed; diffusion exchanges with the sea
   are not tracked in the mass balance (on land it is exact).
 - **It is slow when on**: routing dominates the first visit to a block. It is meant for comparing

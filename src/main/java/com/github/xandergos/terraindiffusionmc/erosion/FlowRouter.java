@@ -24,6 +24,10 @@ public final class FlowRouter {
     public final float[] receiverDist;
     /** Drainage area (m^2), including the cell's own runoff. */
     public final double[] area;
+    /** Discharge (m^3/yr), runoff-weighted drainage area, or null when runoff was not given. */
+    public final double[] discharge;
+    /** Reference runoff (m/yr): the land mean, so uniform runoff reproduces uniform behaviour. */
+    public final double runoffRef;
     /** Pop order of the flood: downstream-first. */
     public final int[] downstreamFirst;
     /** The same order reversed: upstream-first. */
@@ -35,19 +39,26 @@ public final class FlowRouter {
     public final int height, width;
 
     private FlowRouter(float[] filled, float[] fillDepth, int[] receiver, float[] receiverDist,
-                       double[] area, int[] downstreamFirst, int[] upstreamFirst, boolean[] lake,
-                       boolean[] outlet, int height, int width) {
+                       double[] area, double[] discharge, double runoffRef, int[] downstreamFirst,
+                       int[] upstreamFirst, boolean[] lake, boolean[] outlet, int height, int width) {
         this.filled = filled;
         this.fillDepth = fillDepth;
         this.receiver = receiver;
         this.receiverDist = receiverDist;
         this.area = area;
+        this.discharge = discharge;
+        this.runoffRef = runoffRef;
         this.downstreamFirst = downstreamFirst;
         this.upstreamFirst = upstreamFirst;
         this.lake = lake;
         this.outlet = outlet;
         this.height = height;
         this.width = width;
+    }
+
+    /** Runoff-weighted contributing area (m^2): discharge over the reference runoff, else plain area. */
+    public double effectiveArea(int i) {
+        return discharge != null ? discharge[i] / runoffRef : area[i];
     }
 
     /**
@@ -58,6 +69,15 @@ public final class FlowRouter {
      * @param lakeMinDepth filled depth (m) above which a depression counts as a lake
      */
     public static FlowRouter route(float[] h, int H, int W, double seaLevel, double cellSize, double lakeMinDepth) {
+        return route(h, H, W, seaLevel, cellSize, lakeMinDepth, null);
+    }
+
+    /**
+     * Routes flow on {@code h} (row-major H*W, metres), with optional per-cell effective runoff
+     * (m/yr) that weights the discharge each cell contributes downstream.
+     */
+    public static FlowRouter route(float[] h, int H, int W, double seaLevel, double cellSize,
+                                   double lakeMinDepth, double[] runoff) {
         final int n = H * W;
         final float eps = 1e-4f;   // gradient across filled flats; stays far below lakeMinDepth over a window
         float[] filled = new float[n];
@@ -131,12 +151,30 @@ public final class FlowRouter {
         double[] area = new double[n];
         double cellArea = cellSize * cellSize;
         java.util.Arrays.fill(area, cellArea);
+        double[] discharge = null;
+        double runoffRef = 1;
+        if (runoff != null) {
+            discharge = new double[n];
+            double sum = 0;
+            int land = 0;
+            for (int i = 0; i < n; i++) {
+                discharge[i] = runoff[i] * cellArea;
+                if (h[i] > seaLevel) {   // the reference runoff is the land mean
+                    sum += runoff[i];
+                    land++;
+                }
+            }
+            if (land > 0 && sum > 0) runoffRef = sum / land;
+        }
         int[] upstreamFirst = new int[n];
         for (int k = 0; k < n; k++) upstreamFirst[k] = popOrder[n - 1 - k];
         for (int k = 0; k < n; k++) {
             int p = upstreamFirst[k];
             int rec = receiver[p];
-            if (rec >= 0) area[rec] += area[p];
+            if (rec >= 0) {
+                area[rec] += area[p];
+                if (discharge != null) discharge[rec] += discharge[p];
+            }
         }
         float[] fillDepth = new float[n];
         boolean[] lake = new boolean[n];
@@ -144,7 +182,7 @@ public final class FlowRouter {
             fillDepth[p] = Math.max(0f, filled[p] - h[p]);
             lake[p] = !outlet[p] && fillDepth[p] > lakeMinDepth;
         }
-        return new FlowRouter(filled, fillDepth, receiver, receiverDist, area, popOrder, upstreamFirst,
-                lake, outlet, H, W);
+        return new FlowRouter(filled, fillDepth, receiver, receiverDist, area, discharge, runoffRef,
+                popOrder, upstreamFirst, lake, outlet, H, W);
     }
 }

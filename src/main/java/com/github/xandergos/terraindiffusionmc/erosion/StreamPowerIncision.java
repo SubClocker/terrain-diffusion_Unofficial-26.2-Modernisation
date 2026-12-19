@@ -36,12 +36,13 @@ public final class StreamPowerIncision {
             int i = router.downstreamFirst[k];
             int rec = router.receiver[i];
             if (rec < 0 || router.outlet[i] || router.lake[i]) continue;   // base level or standing water
-            if (router.area[i] < criticalArea) continue;                   // headwater: hillslope only
+            double areaEff = router.effectiveArea(i);                      // runoff-weighted when climate is given
+            if (areaEff < criticalArea) continue;                          // headwater: hillslope only
             double K = p.erodibility;
             if (freshness != null) K *= freshness[i];
             if (K <= 0) continue;
             double L = router.receiverDist[i];
-            double Am = Math.pow(router.area[i], p.m);
+            double Am = Math.pow(areaEff, p.m);
             double hi = h[i], hr = h[rec];
             double next;
             if (p.n == 1.0) {

@@ -23,8 +23,11 @@ package com.github.xandergos.terraindiffusionmc.erosion;
  * </ul>
  *
  * <p>The sea is fixed base level and the window edge is an open boundary: water and sediment
- * leaving the window are exported. Runoff is uniform (drainage area stands for discharge); a
- * lithology field can modulate erodibility per cell.
+ * leaving the window are exported. Runoff can be uniform (drainage area stands for discharge) or
+ * climate-driven: {@link ErosionParams#runoff} supplies per-cell effective runoff, the router
+ * accumulates discharge, and incision and deposition work on the runoff-weighted effective area
+ * (referenced to the land mean runoff, so uniform runoff changes nothing). A lithology field can
+ * modulate erodibility per cell.
  */
 public final class LandscapeEvolution {
     /** The evolved ground and what it means for water. */
@@ -74,16 +77,16 @@ public final class LandscapeEvolution {
         double[] erodedStep = new double[n], depositedStep = new double[n], exportedStep = new double[1];
         FlowRouter router = null;
         for (int it = 0; it < p.iterations; it++) {
-            router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth);
+            router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
             StreamPowerIncision.step(router, work, freshness, erodedStep, p, cellSize);
             for (int i = 0; i < n; i++) eroded += erodedStep[i];
             HillslopeDiffusion.step(work, H, W, cellSize, p);
-            router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth);
+            router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
             SedimentDeposition.step(router, work, erodedStep, depositedStep, exportedStep, p, cellSize);
             for (int i = 0; i < n; i++) deposited += depositedStep[i];
             exported += exportedStep[0];
         }
-        if (router == null) router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth);
+        if (router == null) router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
         // final guard: lakes and the sea are water, a channel under sea level is an estuary
         // (wet), and no other ground is left below sea level as a dry hole
         boolean[] water = new boolean[n];
@@ -97,7 +100,7 @@ public final class LandscapeEvolution {
                 continue;
             }
             if (work[i] < p.seaLevel) {
-                if (router.area[i] >= criticalArea) {
+                if (router.effectiveArea(i) >= criticalArea) {
                     water[i] = true;   // an estuary: wet, not a dry channel
                 } else {
                     work[i] = (float) p.seaLevel;   // no dry ground below sea level

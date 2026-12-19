@@ -56,6 +56,14 @@ public final class ErosionParams {
      * top of the freshness factor; the mod can feed its geological provinces here.
      */
     public float[] erodibilityField = null;
+    /**
+     * Optional per-cell effective runoff (m of water per year), row-major H*W, or null. When given,
+     * discharge (runoff x drainage area) stands for stream power instead of drainage area alone, so
+     * wet climates erode more and arid ones less; the reference runoff is the land mean, so uniform
+     * runoff reproduces the uniform-runoff behaviour exactly. The mod fills it from its climate maps
+     * with the Budyko water balance ({@code HydroNetwork.runoff}).
+     */
+    public double[] runoff = null;
 
     public ErosionParams validate(int cellCount) {
         if (erodibility < 0 || diffusivity < 0 || capacityK < 0) throw new IllegalArgumentException("negative rate");
@@ -67,6 +75,7 @@ public final class ErosionParams {
         if (lakeMinDepth < 0 || valleyFloorSlope < 0 || flattenFactor < 0) throw new IllegalArgumentException("bad thresholds");
         if (depositFraction < 0 || depositFraction > 1) throw new IllegalArgumentException("depositFraction in [0,1]");
         if (erodibilityField != null && erodibilityField.length != cellCount) throw new IllegalArgumentException("erodibilityField must be H*W");
+        if (runoff != null && runoff.length != cellCount) throw new IllegalArgumentException("runoff must be H*W");
         return this;
     }
 }

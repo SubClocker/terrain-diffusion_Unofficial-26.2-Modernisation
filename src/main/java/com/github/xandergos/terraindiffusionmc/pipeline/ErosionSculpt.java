@@ -86,6 +86,15 @@ final class ErosionSculpt {
         if (!anyLand) return NONE;   // open sea: nothing to erode
         ErosionParams params = new ErosionParams();
         params.iterations = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.erosionIterations();
+        // climate grounding: effective runoff from the climate maps with the same Budyko water
+        // balance the river router uses (plane 0 = temperature degC, plane 2 = precipitation mm/yr)
+        float[] climate = p.computeClimate(wi0, wj0, wi0 + n, wj0 + n, z, n, n);
+        double[] runoff = new double[n * n];
+        for (int i = 0; i < runoff.length; i++) {
+            runoff[i] = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.runoff(
+                    climate[i], climate[2 * n * n + i]) / 1000.0;   // mm/yr -> m/yr
+        }
+        params.runoff = runoff;
         LandscapeEvolution.Result res = LandscapeEvolution.apply(z, n, n,
                 com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution(), params);
         float[] d = new float[B * B];
