@@ -30,7 +30,7 @@ import java.util.SplittableRandom;
  */
 public final class PlateTectonics {
     /** Bump this whenever the tectonic field computation changes, so explorer caches are invalidated. */
-    public static final int CODE_VERSION = 2;
+    public static final int CODE_VERSION = 3;
 
     /** Model parameters; lengths in metres or kilometres as named, rates in degrees per Myr. */
     public static final class Params {
@@ -61,7 +61,7 @@ public final class PlateTectonics {
         /** Grid of the computation; longitude wraps, latitude does not. */
         public int gridW = 720, gridH = 360;
         /** Amplitude of boundary irregularity noise, as a fraction of the feature width (0 = straight). */
-        public double boundaryNoiseAmp = 0.0;
+        public double boundaryNoiseAmp = 0.6;
         /** Wavelength of boundary irregularity noise (km). */
         public double boundaryNoiseWavelengthKm = 400;
         /** Half-spreading rate at divergent boundaries (km/Myr); crust age = distance / rate. */
@@ -69,7 +69,7 @@ public final class PlateTectonics {
         /** Maximum crust age (Myr); older crust is capped at this age. */
         public double maxCrustAgeMyr = 200.0;
         /** Whether to use crust age for subduction polarity (older crust subducts). */
-        public boolean ageBasedSubduction = false;
+        public boolean ageBasedSubduction = true;
         /** Crust age difference (Myr) above which the older plate subducts; below this, fall back to speed. */
         public double subductionAgeThresholdMyr = 20.0;
         /** Thermal subsidence: depth increase at age 1 Myr (m). Depth = rate * sqrt(age). */
@@ -134,6 +134,15 @@ public final class PlateTectonics {
             omega[k] = Math.toRadians(p.minSpeedDegMyr + rnd.nextDouble() * (p.maxSpeedDegMyr - p.minSpeedDegMyr));
         }
 
+        // --- plate boundary irregularity: pure Voronoi boundaries are straight great-circle arcs.
+        // Perturb each plate's assignment score with per-plate 3D noise so boundaries wiggle like
+        // real plate boundaries instead of following straight Voronoi edges.
+        FastNoiseLite plateNoise = new FastNoiseLite((int) (seed ^ 0xPL4TEB0UND));
+        plateNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        plateNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
+        plateNoise.SetFractalOctaves(3);
+        plateNoise.SetFrequency(2.5f);   // large-scale wiggles (~1/2.5 of the sphere)
+
         // --- cell positions on the sphere and spherical Voronoi assignment
         double[][] pos = new double[n][3];
         int[] plate = new int[n];
@@ -147,6 +156,12 @@ public final class PlateTectonics {
                 int bestK = 0;
                 for (int k = 0; k < P; k++) {
                     double d = dot(pos[i], seedPos[k]);
+                    // per-plate noise: each plate gets a different noise offset, so the
+                    // perturbation breaks the symmetry and makes boundaries irregular
+                    float nv = plateNoise.GetNoise((float) (pos[i][0] * 3.0 + k * 17.3),
+                                                   (float) (pos[i][1] * 3.0 + k * 31.7),
+                                                   (float) (pos[i][2] * 3.0 + k * 53.1));
+                    d += nv * 0.08;
                     if (d > best) { best = d; bestK = k; }
                 }
                 plate[i] = bestK;
