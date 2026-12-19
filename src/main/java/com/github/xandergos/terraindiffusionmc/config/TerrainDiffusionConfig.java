@@ -130,6 +130,16 @@ public final class TerrainDiffusionConfig {
         return Math.max(1, Math.min(64, readInt("worldgen.erosion_iterations", 12)));
     }
 
+    /**
+     * Whether planet worlds get kinematic plate tectonics (plates with rotation poles and angular
+     * velocities; convergent belts with trenches, divergent ridges, transform scarps and hotspot
+     * chains, isostatically adjusted by Airy thickening with elastic flexure). Off by default; see
+     * {@code pipeline.PlanetTectonics} and {@code wiki/Plate-Tectonics.md}.
+     */
+    public static boolean planetTectonics() {
+        return readBoolean("worldgen.planet_tectonics", false);
+    }
+
     /** Whether rooms get their own temperature (indoor temperature: insulation, heat sources, thermal mass). */
     public static boolean indoorEnabled() {
         return readBoolean("indoor.enabled", true);

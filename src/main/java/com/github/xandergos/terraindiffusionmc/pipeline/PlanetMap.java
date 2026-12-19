@@ -277,6 +277,7 @@ public final class PlanetMap implements HintMap {
     PlanetPeninsulas peninsulas;
     /** The planet's relief (ranges, plateaus, uplands, cliffed coasts), or null when switched off. */
     PlanetOrogeny orogeny;
+    PlanetTectonics tectonics;
 
     public PlanetMap(long worldSeed, ContinentSize size) {
         this.seed = worldSeed;
@@ -396,6 +397,9 @@ public final class PlanetMap implements HintMap {
             float[] e0 = new float[GW * GH];
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
             this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen);
+        }
+        if (com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on()) {
+            this.tectonics = new PlanetTectonics(worldSeed);
         }
 
         gT = new float[GW * GH];
@@ -1287,7 +1291,9 @@ public final class PlanetMap implements HintMap {
     /** Lowland elevation e0 (m) at canonical (c, r) with the planet's relief on it. */
     private float raised(float e0, double c, double r) {
         PlanetOrogeny o = orogeny;
-        return o == null || e0 <= 0f ? e0 : o.raise(e0, c, r, unit(c + shift, r));
+        double[] u = unit(c + shift, r);
+        float e = o == null || e0 <= 0f ? e0 : o.raise(e0, c, r, u);
+        return tectonics == null ? e : tectonics.apply(e, u);
     }
 
     /** How rugged the ground is meant to be at any (col, row), 0-1: lowers the temperature hint and raises its SD. */

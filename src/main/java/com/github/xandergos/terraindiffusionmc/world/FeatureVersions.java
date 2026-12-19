@@ -30,6 +30,7 @@ public final class FeatureVersions {
         boolean changed = false;
         changed |= WorldGlacial.set(s.getFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC));
         changed |= WorldErosion.set(s.getFeatureVersion(WorldErosion.KEY, WorldErosion.CLASSIC));
+        changed |= WorldTectonics.set(s.getFeatureVersion(WorldTectonics.KEY, WorldTectonics.CLASSIC));
         return changed;
     }
 
@@ -37,23 +38,27 @@ public final class FeatureVersions {
     public static void applyNew() {
         WorldGlacial.set(WorldGlacial.CURRENT);
         WorldErosion.set(WorldErosion.CURRENT);
+        WorldTectonics.set(WorldTectonics.CURRENT);
     }
 
     /** A played world without saved settings: the classic versions. */
     public static void applyClassic() {
         WorldGlacial.set(WorldGlacial.CLASSIC);
         WorldErosion.set(WorldErosion.CLASSIC);
+        WorldTectonics.set(WorldTectonics.CLASSIC);
     }
 
     /** Stores the current versions in a new world's settings. */
     public static void storeNew(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
         s.setFeatureVersion(WorldErosion.KEY, WorldErosion.CURRENT);
+        s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.CURRENT);
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
     public static void storeClassic(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC);
         s.setFeatureVersion(WorldErosion.KEY, WorldErosion.CLASSIC);
+        s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.CLASSIC);
     }
 }
