@@ -29,6 +29,9 @@ import java.util.SplittableRandom;
  * <p>Everything is a pure function of the seed and the parameters.
  */
 public final class PlateTectonics {
+    /** Bump this whenever the tectonic field computation changes, so explorer caches are invalidated. */
+    public static final int CODE_VERSION = 2;
+
     /** Model parameters; lengths in metres or kilometres as named, rates in degrees per Myr. */
     public static final class Params {
         public int plateCount = 14;
