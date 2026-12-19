@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.tectonic;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import java.util.PriorityQueue;
 import java.util.SplittableRandom;
 
@@ -56,6 +57,10 @@ public final class PlateTectonics {
         public double earthRadiusKm = 6371;
         /** Grid of the computation; longitude wraps, latitude does not. */
         public int gridW = 720, gridH = 360;
+        /** Amplitude of boundary irregularity noise, as a fraction of the feature width (0 = straight). */
+        public double boundaryNoiseAmp = 0.6;
+        /** Wavelength of boundary irregularity noise (km). */
+        public double boundaryNoiseWavelengthKm = 400;
     }
 
     /** The evolved tectonic field. */
@@ -176,6 +181,16 @@ public final class PlateTectonics {
 
         // --- tectonic loads: orogenic thickening (isostatically adjusted) and direct surface
         // features (trenches, ridges, scarps, hotspot chains, whose buoyancy is thermal or dynamic)
+        // Boundary irregularity: real plate boundaries are not straight great-circle arcs; perturb
+        // the distance to the nearest edge with 3D noise sampled on the sphere so ridges, rifts,
+        // trenches and scarps wiggle along strike instead of following the Voronoi edges exactly.
+        FastNoiseLite boundaryNoise = new FastNoiseLite((int) (seed ^ 0x5EED5EED));
+        boundaryNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        boundaryNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
+        boundaryNoise.SetFractalOctaves(4);
+        // frequency: noise features at ~boundaryNoiseWavelengthKm on the sphere of radius R
+        float noiseFreq = (float) (R / Math.max(1.0, p.boundaryNoiseWavelengthKm));
+        boundaryNoise.SetFrequency(noiseFreq);
         float[] thicken = new float[n], other = new float[n];
         double refRate = p.referenceRateKmMyr;
         double thickScale = p.rhoMantle / (p.rhoMantle - p.rhoCrust);   // surface height -> thickening
@@ -184,6 +199,13 @@ public final class PlateTectonics {
             if (k < 0) continue;
             Edge e = edges.get(k);
             double d = dist[i];
+            // perturb the distance with noise near the boundary so features are irregular
+            if (d >= 0 && d < 3.0 * p.beltWidthKm && p.boundaryNoiseAmp > 0) {
+                double[] pp = pos[i];
+                float nv = boundaryNoise.GetNoise((float) pp[0], (float) pp[1], (float) pp[2]);
+                double featureWidth = e.type == 2 ? p.ridgeWidthKm : e.type == 1 ? p.beltWidthKm : p.scarpWidthKm;
+                d = Math.max(0, d + nv * p.boundaryNoiseAmp * featureWidth);
+            }
             double norm = Math.min(1.0, Math.abs(e.approach) / refRate);
             if (e.type == 1) {   // convergent: orogenic belt, trench on the subducting side
                 thicken[i] = (float) (p.orogenHeight * thickScale * norm * e.strength
