@@ -186,12 +186,17 @@ public final class PlateTectonics {
             int u = (int) top[1];
             if (top[0] > dist[u] + 1e-4) continue;   // stale entry
             int r = u / W, c = u % W;
-            for (int dc : new int[]{-1, 1}) {
-                int v = r * W + Math.floorMod(c + dc, W);
-                relax(u, v, pos, R, dist, nearest, pq);
+            // 8-connected propagation (cardinal + diagonal) so the distance field is isotropic;
+            // 4-connected Dijkstra overestimates diagonal distances, creating grid-aligned artifacts
+            for (int dr : new int[]{-1, 0, 1}) {
+                for (int dc : new int[]{-1, 0, 1}) {
+                    if (dr == 0 && dc == 0) continue;
+                    int rr = r + dr, cc = Math.floorMod(c + dc, W);
+                    if (rr < 0 || rr >= H) continue;
+                    int v = rr * W + cc;
+                    relax(u, v, pos, R, dist, nearest, pq);
+                }
             }
-            if (r > 0) relax(u, u - W, pos, R, dist, nearest, pq);
-            if (r + 1 < H) relax(u, u + W, pos, R, dist, nearest, pq);
         }
 
         // --- crust age: distance from the nearest divergent boundary (ridge) divided by the
@@ -215,28 +220,18 @@ public final class PlateTectonics {
             int u = (int) top[1];
             if (top[0] > ageDist[u] + 1e-4) continue;
             int r = u / W, c = u % W;
-            for (int dc : new int[]{-1, 1}) {
-                int v = r * W + Math.floorMod(c + dc, W);
-                double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
-                if (ageDist[v] < 0 || nd < ageDist[v]) {
-                    ageDist[v] = (float) nd;
-                    agePq.add(new double[]{nd, v});
-                }
-            }
-            if (r > 0) {
-                int v = u - W;
-                double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
-                if (ageDist[v] < 0 || nd < ageDist[v]) {
-                    ageDist[v] = (float) nd;
-                    agePq.add(new double[]{nd, v});
-                }
-            }
-            if (r + 1 < H) {
-                int v = u + W;
-                double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
-                if (ageDist[v] < 0 || nd < ageDist[v]) {
-                    ageDist[v] = (float) nd;
-                    agePq.add(new double[]{nd, v});
+            // 8-connected propagation (cardinal + diagonal) for isotropic distances
+            for (int dr : new int[]{-1, 0, 1}) {
+                for (int dc : new int[]{-1, 0, 1}) {
+                    if (dr == 0 && dc == 0) continue;
+                    int rr = r + dr, cc = Math.floorMod(c + dc, W);
+                    if (rr < 0 || rr >= H) continue;
+                    int v = rr * W + cc;
+                    double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
+                    if (ageDist[v] < 0 || nd < ageDist[v]) {
+                        ageDist[v] = (float) nd;
+                        agePq.add(new double[]{nd, v});
+                    }
                 }
             }
         }
