@@ -137,7 +137,7 @@ public final class PlateTectonics {
         // --- plate boundary irregularity: pure Voronoi boundaries are straight great-circle arcs.
         // Perturb each plate's assignment score with per-plate 3D noise so boundaries wiggle like
         // real plate boundaries instead of following straight Voronoi edges.
-        FastNoiseLite plateNoise = new FastNoiseLite((int) (seed ^ 0xPL4TEB0UND));
+        FastNoiseLite plateNoise = new FastNoiseLite((int) (seed ^ 0xDEC0DE));
         plateNoise.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
         plateNoise.SetFractalType(FastNoiseLite.FractalType.FBm);
         plateNoise.SetFractalOctaves(3);
