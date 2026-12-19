@@ -61,6 +61,20 @@ public final class PlateTectonics {
         public double boundaryNoiseAmp = 0.6;
         /** Wavelength of boundary irregularity noise (km). */
         public double boundaryNoiseWavelengthKm = 400;
+        /** Half-spreading rate at divergent boundaries (km/Myr); crust age = distance / rate. */
+        public double halfSpreadRateKmMyr = 20.0;
+        /** Maximum crust age (Myr); older crust is capped at this age. */
+        public double maxCrustAgeMyr = 200.0;
+        /** Whether to use crust age for subduction polarity (older crust subducts). */
+        public boolean ageBasedSubduction = true;
+        /** Crust age difference (Myr) above which the older plate subducts; below this, fall back to speed. */
+        public double subductionAgeThresholdMyr = 20.0;
+        /** Thermal subsidence: depth increase at age 1 Myr (m). Depth = rate * sqrt(age). */
+        public double thermalSubsidenceRate = 350.0;
+        /** Reference ridge crest depth (m) below which subsidence adds. */
+        public double ridgeCrestDepth = 2500.0;
+        /** Whether to apply thermal subsidence to oceanic crust. */
+        public boolean thermalSubsidence = true;
     }
 
     /** The evolved tectonic field. */
@@ -179,6 +193,89 @@ public final class PlateTectonics {
             if (r + 1 < H) relax(u, u + W, pos, R, dist, nearest, pq);
         }
 
+        // --- crust age: distance from the nearest divergent boundary (ridge) divided by the
+        // half-spreading rate. Young crust near ridges, old crust in abyssal plains. Used for
+        // density-dependent subduction polarity and thermal subsidence of oceanic crust.
+        float[] ageDist = new float[n];
+        java.util.Arrays.fill(ageDist, -1f);
+        PriorityQueue<double[]> agePq = new PriorityQueue<>((x, y) -> Double.compare(x[0], y[0]));
+        for (int k = 0; k < edges.size(); k++) {
+            Edge e = edges.get(k);
+            if (e.type != 2) continue;   // divergent boundaries only
+            for (int i : new int[]{e.a, e.b}) {
+                if (ageDist[i] < 0) {
+                    ageDist[i] = 0f;
+                    agePq.add(new double[]{0, i});
+                }
+            }
+        }
+        while (!agePq.isEmpty()) {
+            double[] top = agePq.poll();
+            int u = (int) top[1];
+            if (top[0] > ageDist[u] + 1e-4) continue;
+            int r = u / W, c = u % W;
+            for (int dc : new int[]{-1, 1}) {
+                int v = r * W + Math.floorMod(c + dc, W);
+                double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
+                if (ageDist[v] < 0 || nd < ageDist[v]) {
+                    ageDist[v] = (float) nd;
+                    agePq.add(new double[]{nd, v});
+                }
+            }
+            if (r > 0) {
+                int v = u - W;
+                double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
+                if (ageDist[v] < 0 || nd < ageDist[v]) {
+                    ageDist[v] = (float) nd;
+                    agePq.add(new double[]{nd, v});
+                }
+            }
+            if (r + 1 < H) {
+                int v = u + W;
+                double nd = ageDist[u] + sphericalDist(pos[u], pos[v], R);
+                if (ageDist[v] < 0 || nd < ageDist[v]) {
+                    ageDist[v] = (float) nd;
+                    agePq.add(new double[]{nd, v});
+                }
+            }
+        }
+        float[] crustAge = new float[n];
+        for (int i = 0; i < n; i++) {
+            double d = ageDist[i] < 0 ? p.maxCrustAgeMyr * p.halfSpreadRateKmMyr : ageDist[i];
+            crustAge[i] = (float) Math.min(p.maxCrustAgeMyr, d / p.halfSpreadRateKmMyr);
+        }
+
+        // --- subduction polarity: at convergent boundaries, the plate with older (denser, colder)
+        // crust subducts. If the age difference is below the threshold, fall back to speed.
+        if (p.ageBasedSubduction) {
+            for (Edge e : edges) {
+                if (e.type != 1) continue;
+                double ageA = crustAge[e.a], ageB = crustAge[e.b];
+                if (ageA > ageB + p.subductionAgeThresholdMyr) {
+                    e.subPlate = plate[e.a];
+                } else if (ageB > ageA + p.subductionAgeThresholdMyr) {
+                    e.subPlate = plate[e.b];
+                } else {
+                    // similar ages: fall back to the slower plate (preserves old behaviour)
+                    double[] va = velocity(plate[e.a], pos[e.a], axis, omega, R);
+                    double[] vb = velocity(plate[e.b], pos[e.b], axis, omega, R);
+                    double speedA = Math.hypot(va[0], Math.hypot(va[1], va[2]));
+                    double speedB = Math.hypot(vb[0], Math.hypot(vb[1], vb[2]));
+                    e.subPlate = speedA <= speedB ? plate[e.a] : plate[e.b];
+                }
+            }
+        } else {
+            // fallback: slower plate subducts
+            for (Edge e : edges) {
+                if (e.type != 1) continue;
+                double[] va = velocity(plate[e.a], pos[e.a], axis, omega, R);
+                double[] vb = velocity(plate[e.b], pos[e.b], axis, omega, R);
+                double speedA = Math.hypot(va[0], Math.hypot(va[1], va[2]));
+                double speedB = Math.hypot(vb[0], Math.hypot(vb[1], vb[2]));
+                e.subPlate = speedA <= speedB ? plate[e.a] : plate[e.b];
+            }
+        }
+
         // --- tectonic loads: orogenic thickening (isostatically adjusted) and direct surface
         // features (trenches, ridges, scarps, hotspot chains, whose buoyancy is thermal or dynamic)
         // Boundary irregularity: real plate boundaries are not straight great-circle arcs; perturb
@@ -194,6 +291,18 @@ public final class PlateTectonics {
         float[] thicken = new float[n], other = new float[n];
         double refRate = p.referenceRateKmMyr;
         double thickScale = p.rhoMantle / (p.rhoMantle - p.rhoCrust);   // surface height -> thickening
+
+        // --- thermal subsidence of oceanic crust: the lithosphere cools and thickens as it ages,
+        // deepening the seafloor. Parsons & Sclater (1977): depth = ridge_crest + rate * sqrt(age).
+        // Applied as a negative delta everywhere; young crust near ridges stays shallow, old crust
+        // in abyssal plains deepens. Continental crust is not modelled separately here.
+        if (p.thermalSubsidence) {
+            for (int i = 0; i < n; i++) {
+                double age = Math.max(0, crustAge[i]);
+                other[i] -= (float) (p.thermalSubsidenceRate * Math.sqrt(age));
+            }
+        }
+
         for (int i = 0; i < n; i++) {
             int k = nearest[i];
             if (k < 0) continue;
@@ -263,7 +372,7 @@ public final class PlateTectonics {
         if (approach > 0.35 * scale) {
             e.type = 1;
             e.approach = approach;
-            e.subPlate = speedA <= speedB ? plate[a] : plate[b];   // slower plate subducts (simplification)
+            e.subPlate = -1;   // determined later from crust age (density-dependent subduction)
         } else if (approach < -0.35 * scale) {
             e.type = 2;
             e.approach = approach;
@@ -479,6 +588,12 @@ public final class PlateTectonics {
 
     private static double dot(double[] a, double[] b) {
         return a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    }
+
+    /** Great-circle distance (km) between two unit vectors on a sphere of radius R. */
+    private static double sphericalDist(double[] a, double[] b, double R) {
+        double d = Math.max(-1.0, Math.min(1.0, dot(a, b)));
+        return R * Math.acos(d);
     }
 
     private static double square(double x) {
