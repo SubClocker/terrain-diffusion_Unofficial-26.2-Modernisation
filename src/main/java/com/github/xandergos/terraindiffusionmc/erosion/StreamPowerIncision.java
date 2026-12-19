@@ -2,16 +2,16 @@ package com.github.xandergos.terraindiffusionmc.erosion;
 
 /**
  * Detachment-limited stream power incision, E = K A^m S^n, after Landlab's
- * {@code FastscapeEroder} and the implicit scheme of Braun and Willett (2013): the update is
- * implicit in the receiver's new height, so it is unconditionally stable and needs no small
+ * {@code FastscapeEroder}, Tadpole and the implicit scheme of Braun and Willett (2013): the update
+ * is implicit in the receiver's new height, so it is unconditionally stable and needs no small
  * time step. Cells are visited downstream-first, so the receiver's updated height is already
  * known when a cell is solved.
  *
- * <p>Lakes are not incised (standing water does not abrade its bed), headwaters below the
- * critical drainage area are left to hillslope processes, and no step cuts deeper than
- * {@link ErosionParams#maxIncisionPerIteration}. A channel that cuts below sea level is not
- * clamped here: on the next routing it fills as a lake or an estuary, and the final guard of
- * {@link LandscapeEvolution} makes sure no dry ground is left below sea level.
+ * <p>Two threshold laws are available: the hard area cutoff ({@link ErosionParams#criticalAreaCells},
+ * headwaters left to hillslope processes), or the smoothed threshold of Shobe et al. 2017
+ * ({@link ErosionParams#thresholdSmooth}), where every cell follows F(x; Ec) and erosion fades out
+ * gradually below the threshold instead of switching off. Either way, lakes are not incised and no
+ * step cuts deeper than {@link ErosionParams#maxIncisionPerIteration}.
  */
 public final class StreamPowerIncision {
     private StreamPowerIncision() {
@@ -37,30 +37,38 @@ public final class StreamPowerIncision {
             int rec = router.receiver[i];
             if (rec < 0 || router.outlet[i] || router.lake[i]) continue;   // base level or standing water
             double areaEff = router.effectiveArea(i);                      // runoff-weighted when climate is given
-            if (areaEff < criticalArea) continue;                          // headwater: hillslope only
+            if (!p.thresholdSmooth && areaEff < criticalArea) continue;    // headwater: hillslope only
             double K = p.erodibility;
             if (freshness != null) K *= freshness[i];
             if (K <= 0) continue;
             double L = router.receiverDist[i];
             double Am = Math.pow(areaEff, p.m);
-            double hi = h[i], hr = h[rec];
+            double hi = h[i], hr = h[rec];   // hr is the receiver's NEW height
+            double S0 = (hi - hr) / L;
+            if (S0 <= 0) continue;           // no downhill slope: no erosion
             double next;
-            if (p.n == 1.0) {
+            if (!p.thresholdSmooth && p.n == 1.0) {
                 // h' = (h + c hr') / (1 + c), c = dt K A^m / L
                 double c = p.dt * K * Am / L;
                 next = (hi + c * hr) / (1.0 + c);
             } else {
-                // general n: solve f(x) = x - hi + dt K Am ((x - hr)/L)^n = 0 by Newton, x >= hr
-                next = hi;
-                for (int it = 0; it < 20; it++) {
-                    double s = Math.max(0.0, (next - hr) / L);
-                    double f = next - hi + p.dt * K * Am * Math.pow(s, p.n);
-                    double df = 1.0 + (s > 0 ? p.dt * K * Am * p.n * Math.pow(s, p.n - 1) / L : 0.0);
-                    double dx = f / df;
-                    next -= dx;
-                    if (next < hr) next = 0.5 * (hr + hi);
-                    if (Math.abs(dx) < 1e-9) break;
+                // implicit in the slope: S + (dt/L) F(K A^m S^n) = S0, with F the smoothed
+                // threshold when enabled (Tadpole's SolveZ: Newton safeguarded by bisection)
+                double beta = p.dt / L, KAm = K * Am, ec = p.criticalErosionRate;
+                double lo = 0, hiS = S0, S = S0;
+                for (int it = 0; it < 100; it++) {
+                    double x = KAm * Math.pow(S, p.n);
+                    double F = p.thresholdSmooth ? Shobe.smoothF(x, ec) : x;
+                    double f = S + beta * F - S0;
+                    if (f > 0) hiS = S; else lo = S;
+                    double dF = p.thresholdSmooth ? Shobe.smoothdF(x, ec) : 1.0;
+                    double df = 1 + beta * dF * KAm * p.n * Math.pow(S, p.n - 1);
+                    double Snew = S - f / df;
+                    if (!(Snew > lo && Snew < hiS)) Snew = 0.5 * (lo + hiS);
+                    if (Math.abs(Snew - S) <= 1e-12 * S0) { S = Snew; break; }
+                    S = Snew;
                 }
+                next = hr + L * S;
             }
             if (next > hi) next = hi;   // deposition is not incision's job
             double cut = hi - next;

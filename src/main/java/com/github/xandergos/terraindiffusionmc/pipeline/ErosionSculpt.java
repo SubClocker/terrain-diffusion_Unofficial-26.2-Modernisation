@@ -86,6 +86,10 @@ final class ErosionSculpt {
         if (!anyLand) return NONE;   // open sea: nothing to erode
         ErosionParams params = new ErosionParams();
         params.iterations = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.erosionIterations();
+        // Tadpole's default threshold law: erosion fades out smoothly below the threshold (Shobe
+        // et al. 2017) instead of switching off at a hard drainage-area cutoff
+        params.thresholdSmooth = true;
+        params.criticalErosionRate = 0.2;
         // climate grounding: effective runoff from the climate maps with the same Budyko water
         // balance the river router uses (plane 0 = temperature degC, plane 2 = precipitation mm/yr)
         float[] climate = p.computeClimate(wi0, wj0, wi0 + n, wj0 + n, z, n, n);

@@ -67,8 +67,6 @@ public final class LandscapeEvolution {
     public static Result apply(float[] h, int H, int W, double cellSize, ErosionParams params) {
         final int n = H * W;
         final ErosionParams p = params.validate(n);
-        final double cellArea = cellSize * cellSize;
-        final double criticalArea = p.criticalAreaCells * cellArea;
         float[] work = h.clone();
         boolean[] wasLand = new boolean[n];
         for (int i = 0; i < n; i++) wasLand[i] = h[i] > p.seaLevel;
@@ -76,17 +74,22 @@ public final class LandscapeEvolution {
         double eroded = 0.0, deposited = 0.0, exported = 0.0;
         double[] erodedStep = new double[n], depositedStep = new double[n], exportedStep = new double[1];
         FlowRouter router = null;
+        boolean[] channels = null;
         for (int it = 0; it < p.iterations; it++) {
             router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
             StreamPowerIncision.step(router, work, freshness, erodedStep, p, cellSize);
             for (int i = 0; i < n; i++) eroded += erodedStep[i];
             HillslopeDiffusion.step(work, H, W, cellSize, p);
             router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
-            SedimentDeposition.step(router, work, erodedStep, depositedStep, exportedStep, p, cellSize);
+            channels = Shobe.channels(router, work, p, cellSize);
+            SedimentDeposition.step(router, work, erodedStep, depositedStep, exportedStep, channels, p, cellSize);
             for (int i = 0; i < n; i++) deposited += depositedStep[i];
             exported += exportedStep[0];
         }
-        if (router == null) router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
+        if (router == null) {
+            router = FlowRouter.route(work, H, W, p.seaLevel, cellSize, p.lakeMinDepth, p.runoff);
+            channels = Shobe.channels(router, work, p, cellSize);
+        }
         // final guard: lakes and the sea are water, a channel under sea level is an estuary
         // (wet), and no other ground is left below sea level as a dry hole
         boolean[] water = new boolean[n];
@@ -100,7 +103,7 @@ public final class LandscapeEvolution {
                 continue;
             }
             if (work[i] < p.seaLevel) {
-                if (router.effectiveArea(i) >= criticalArea) {
+                if (channels[i]) {
                     water[i] = true;   // an estuary: wet, not a dry channel
                 } else {
                     work[i] = (float) p.seaLevel;   // no dry ground below sea level

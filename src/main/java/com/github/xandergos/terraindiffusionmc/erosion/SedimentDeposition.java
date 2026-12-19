@@ -36,13 +36,12 @@ public final class SedimentDeposition {
      *        the window, or null
      */
     public static void step(FlowRouter router, float[] h, double[] erodedVolume, double[] depositedVolume,
-                            double[] exportedVolume, ErosionParams p, double cellSize) {
+                            double[] exportedVolume, boolean[] channels, ErosionParams p, double cellSize) {
         final int n = h.length;
         final double cellArea = cellSize * cellSize;
         if (depositedVolume != null) java.util.Arrays.fill(depositedVolume, 0.0);
         double exported = 0.0;
         double[] sedIn = new double[n];
-        final double criticalArea = p.criticalAreaCells * cellArea;
         // upstream-first: every contributor's outflow is already known
         for (int k = 0; k < n; k++) {
             int i = router.upstreamFirst[k];
@@ -74,7 +73,7 @@ public final class SedimentDeposition {
                 double dep = deposit(h, i, (supply - capacity) * p.depositFraction, cellArea, p, depositedVolume);
                 out = supply - dep;
             }
-            if (areaEff >= criticalArea && S < p.valleyFloorSlope && out > 0) {
+            if (channels[i] && S < p.valleyFloorSlope && out > 0) {
                 // valley floor alluviation: aggrade toward the floor slope, so floors stay flat
                 double dep = Math.min(out, p.flattenFactor * (p.valleyFloorSlope - S) * L * cellArea);
                 out -= deposit(h, i, dep, cellArea, p, depositedVolume);

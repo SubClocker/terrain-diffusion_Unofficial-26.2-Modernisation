@@ -25,9 +25,19 @@ public final class ErosionParams {
     public int iterations = 12;
     /**
      * Smallest drainage area (in cells) that incision acts on. Smaller headwater cells keep their
-     * shape: only hillslope diffusion touches them, so small streams are not wiped out.
+     * shape: only hillslope diffusion touches them, so small streams are not wiped out. Used when
+     * {@link #thresholdSmooth} is false.
      */
     public int criticalAreaCells = 8;
+    /**
+     * Whether incision uses the smoothed erosion threshold of Shobe et al. 2017 instead of the hard
+     * area cutoff: every cell follows the law with F(x; Ec), so erosion fades out gradually below
+     * the threshold rather than switching off. Channels (for alluviation and the sea-level guard)
+     * are then where K Omega > Ec.
+     */
+    public boolean thresholdSmooth = false;
+    /** Threshold erosion rate Ec (m per iteration) of the smoothed law; 0 disables the threshold. */
+    public double criticalErosionRate = 0.05;
     /** Largest incision (m) one cell may lose in one iteration. Keeps a step stable and local. */
     public double maxIncisionPerIteration = 2.0;
     /** Largest deposition (m) one cell may gain in one iteration. */

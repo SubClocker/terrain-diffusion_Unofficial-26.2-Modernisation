@@ -44,6 +44,13 @@ Each iteration, on the block's ground plus a routing margin:
    headwaters below the critical drainage area (8 cells) are left to hillslope processes, so small
    streams keep their shape.
 
+   The threshold law is Tadpole's default: the **smoothed threshold of Shobe et al. 2017**,
+   `F(x; Ec) = x − Ec (1 − exp(−x/Ec))`, so erosion fades out gradually below the threshold instead
+   of switching off at a hard cutoff. Channels (for alluviation and the sea-level guard) are where
+   `K Ω > Ec`; `worldgen`-level tuning of `Ec` is in `erosion/ErosionParams.java`
+   (`criticalErosionRate`). The older hard area cutoff remains available with
+   `thresholdSmooth = false`.
+
    **Climate grounding:** `A` is not just drainage area but the **runoff-weighted effective
    area**. Effective runoff (precipitation minus actual evapotranspiration from the Budyko curve,
    Fu's form, with PET from temperature — the same water balance as the river router) is read from
