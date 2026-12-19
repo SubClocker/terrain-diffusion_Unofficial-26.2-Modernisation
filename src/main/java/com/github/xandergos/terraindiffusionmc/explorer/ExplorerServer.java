@@ -586,6 +586,9 @@ public final class ExplorerServer {
      * for. Whatever is missing is made in one visit to the inference thread.
      */
     private static synchronized Detail detail(int i1, int j1, int size, boolean withWater, boolean withBiomes) throws Exception {
+        // a detail window holds several H*W arrays (and the PNG pass more): cap the side so a
+        // large export request cannot exhaust the heap; 2048 native pixels is about 61 km
+        size = Math.max(64, Math.min(2048, size));
         String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":"
                 + LocalTerrainProvider.cacheStamp() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version()
                 + ":" + i1 + ":" + j1 + ":" + size + ":"

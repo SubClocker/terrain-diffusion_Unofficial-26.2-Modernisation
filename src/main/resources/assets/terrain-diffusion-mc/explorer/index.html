@@ -281,6 +281,18 @@
       </div>
     </details>
 
+    <details class="sec" id="sec-export">
+      <summary>Image export</summary>
+      <div class="sec-body">
+        <div class="hint">Save the map centre as a high-resolution PNG: hillshaded relief, biomes, elevation or temperature, with rivers.</div>
+        <div class="row hint"><span>Map</span><select id="export-mode"><option value="relief">relief (hillshaded)</option><option value="biome">biomes</option><option value="elevation">elevation</option><option value="temperature">temperature</option></select></div>
+        <div class="row hint"><span>Size</span><select id="export-size"><option value="1024" selected>1024 &times; 1024</option><option value="2048">2048 &times; 2048</option></select></div>
+        <div class="row"><label class="hint"><input type="checkbox" id="export-rivers" checked> rivers and lakes</label></div>
+        <div class="row"><button id="btn-export-image" class="primary">Export PNG</button></div>
+        <div class="hint" id="export-status"></div>
+      </div>
+    </details>
+
     <details class="sec" id="sec-seed">
       <summary>Seed &amp; world</summary>
       <div class="sec-body">
@@ -2518,6 +2530,31 @@ function download(blob, name) {
 }
 function wpY(w) { return w.y ?? groundYAt(w.x, w.z) ?? state.seaLevel + 1; }
 function safeFile(s) { return s.replace(/[^A-Za-z0-9 _\-]/g, '_').slice(0, 40) || 'waypoint'; }
+$('btn-export-image').onclick = async () => {
+  const status = $('export-status');
+  if (state.view !== 'map') { status.textContent = 'Image export uses the map view: switch back to the map first.'; return; }
+  const mode = $('export-mode').value, size = parseInt($('export-size').value, 10);
+  const rivers = $('export-rivers').checked ? 1 : 0;
+  status.textContent = 'Rendering ' + size + ' px ' + mode + ' map of the view centre… (large windows take a while)';
+  const url = '/api/detail.png?ci=0&cj=0&pan_i=' + Math.round(state.cz) + '&pan_j=' + Math.round(state.cx)
+    + '&detail_size=' + size + '&mode=' + encodeURIComponent(mode) + '&rivers=' + rivers;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) throw new Error((await res.text()) || String(res.status));
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'terrain-' + mode + '-' + size + '.png';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    status.textContent = 'Saved ' + a.download;
+  } catch (e) {
+    status.textContent = 'Export failed: ' + e.message;
+  }
+};
+
 $('btn-export-jm').onclick = () => {
   const files = state.waypoints.map(w => {
     const y = wpY(w), [r, g, b] = hexRgb(w.color), id = `${w.name}_${w.x},${y},${w.z}`;
