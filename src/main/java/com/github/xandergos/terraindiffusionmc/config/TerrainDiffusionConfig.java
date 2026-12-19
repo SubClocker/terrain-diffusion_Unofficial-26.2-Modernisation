@@ -116,6 +116,20 @@ public final class TerrainDiffusionConfig {
         };
     }
 
+    /**
+     * Whether new worlds get the Landlab-style erosion cycle (priority-flood routing, implicit
+     * stream power incision, hillslope diffusion and sediment deposition) on the model's ground.
+     * Off by default; see {@code pipeline.ErosionSculpt} and {@code wiki/Erosion.md}.
+     */
+    public static boolean erosion() {
+        return readBoolean("worldgen.erosion", false);
+    }
+
+    /** Number of erosion iterations of {@link #erosion()}, 1..64. More iterations rework the ground further. */
+    public static int erosionIterations() {
+        return Math.max(1, Math.min(64, readInt("worldgen.erosion_iterations", 12)));
+    }
+
     /** Whether rooms get their own temperature (indoor temperature: insulation, heat sources, thermal mass). */
     public static boolean indoorEnabled() {
         return readBoolean("indoor.enabled", true);

@@ -492,6 +492,8 @@ also works in small windows. In the panel:
   wetland, alpine or coast) that highlights the matches and lists the nearest with *Show* and *Teleport*;
 - **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
   centre, edit, delete, teleport and export to JourneyMap or Xaero's Minimap;
+- **image export** (Image export panel): saves the map centre as a high-resolution PNG — hillshaded relief, biomes,
+  elevation or temperature, at 1024 or 2048 px, with rivers and lakes optional;
 - the **climate filter**, the coordinate helper, live player markers and **Find me**.
 - on **planet worlds** (Supercontinent and Earth presets): a **globe** you can turn and zoom, and flat **world maps**
   (plate carrée, Robinson, north and south polar), in the physical-map look or as climate zones, temperature, rainfall
@@ -631,6 +633,8 @@ weather.regional=true
 `weather.regional` was added by this fork, as were `indoor.enabled` (rooms have their own temperature; `false`
 turns it off), `indoor.max_room_blocks` (largest room in air blocks, default 2048) and `indoor.entities` (players and
 animals warm rooms), and the `body.*` and `wind_hazards.*` keys (see the Body Temperature and Wind Hazards wiki pages).
+The experimental `worldgen.erosion` / `worldgen.erosion_iterations` keys switch on the Landlab-style erosion cycle
+(off by default; see [Erosion](wiki/Erosion.md)).
 
 If a GPU session fails during play, the mod falls back to the CPU for that model instead of crashing.
 
@@ -659,6 +663,9 @@ If a GPU session fails during play, the mod falls back to the CPU for that model
 - **Rivers (terrain version 4) are still being refined.** Fixes in progress (river courses through lakes, confluences,
   small streams cutting less) change river output; the intent is to release them as a new terrain version so that
   existing worlds keep the rivers they were created with.
+- **The erosion cycle is experimental and off by default.** `worldgen.erosion=true` reworks the model's ground with a
+  Landlab-style cycle; drainage area is truncated at each block's routing margin, runoff is uniform, and the first
+  visit to a block is slow (see [Erosion](wiki/Erosion.md)). Worlds keep the choice they were created with.
 - **Wind on exposed summits and in canyons can read unrealistically high** (for example well over 150 km/h on an alpine
   scree slope).
 - **Seasons are a first version.** The model's temperature seasonality hardly tells oceanic from continental climates of

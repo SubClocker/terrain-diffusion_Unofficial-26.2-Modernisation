@@ -957,6 +957,10 @@ public final class WorldPipeline implements AutoCloseable {
     // --- glacial (feat-glacial) ---
     private float[] computeElev(int i1, int j1, int i2, int j2) {
         float[] flat = computeElevRaw(i1, j1, i2, j2);
+        // erosion runs before the glacial pass: both read the raw ground of their windows, so
+        // neither recurses into the other, and the glacial overprint lands on the eroded ground
+        if (com.github.xandergos.terraindiffusionmc.world.WorldErosion.on())
+            flat = ErosionSculpt.apply(this, i1, j1, i2, j2, flat);
         return com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on()
                 ? GlacialSculpt.apply(this, i1, j1, i2, j2, flat) : flat;
     }
