@@ -58,7 +58,7 @@ public final class PlateTectonics {
         /** Grid of the computation; longitude wraps, latitude does not. */
         public int gridW = 720, gridH = 360;
         /** Amplitude of boundary irregularity noise, as a fraction of the feature width (0 = straight). */
-        public double boundaryNoiseAmp = 0.6;
+        public double boundaryNoiseAmp = 0.0;
         /** Wavelength of boundary irregularity noise (km). */
         public double boundaryNoiseWavelengthKm = 400;
         /** Half-spreading rate at divergent boundaries (km/Myr); crust age = distance / rate. */
