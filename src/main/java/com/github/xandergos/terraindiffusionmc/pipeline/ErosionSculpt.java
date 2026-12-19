@@ -99,7 +99,9 @@ final class ErosionSculpt {
                     climate[i], climate[2 * n * n + i]) / 1000.0;   // mm/yr -> m/yr
         }
         params.runoff = runoff;
-        LandscapeEvolution.Result res = LandscapeEvolution.apply(z, n, n,
+        // SPACE sediment model: sediment cover, entrainment and settling deposition on top of the
+        // stream power incision (Shobe et al. 2017; Yuan et al. 2019)
+        LandscapeEvolution.Result res = com.github.xandergos.terraindiffusionmc.erosion.SpaceEvolution.apply(z, n, n,
                 com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution(), params);
         float[] d = new float[B * B];
         for (int r = 0; r < B; r++) {

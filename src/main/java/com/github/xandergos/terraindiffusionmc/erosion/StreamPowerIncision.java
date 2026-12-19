@@ -27,6 +27,15 @@ public final class StreamPowerIncision {
      */
     public static void step(FlowRouter router, float[] h, float[] freshness, double[] erodedVolume,
                             ErosionParams p, double cellSize) {
+        step(router, h, freshness, erodedVolume, null, p, cellSize);
+    }
+
+    /**
+     * As {@link #step}, with an optional per-cell cover multiplier on the erosion rate (SPACE:
+     * bedrock erosion is reduced by sediment cover, exp(-H/H*)). Null cover means no cover.
+     */
+    public static void step(FlowRouter router, float[] h, float[] freshness, double[] erodedVolume,
+                            double[] cover, ErosionParams p, double cellSize) {
         final int n = h.length;
         final double cellArea = cellSize * cellSize;
         if (erodedVolume != null) java.util.Arrays.fill(erodedVolume, 0.0);
@@ -46,22 +55,23 @@ public final class StreamPowerIncision {
             double hi = h[i], hr = h[rec];   // hr is the receiver's NEW height
             double S0 = (hi - hr) / L;
             if (S0 <= 0) continue;           // no downhill slope: no erosion
+            double cov = cover == null ? 1.0 : cover[i];
             double next;
             if (!p.thresholdSmooth && p.n == 1.0) {
-                // h' = (h + c hr') / (1 + c), c = dt K A^m / L
-                double c = p.dt * K * Am / L;
+                // h' = (h + c hr') / (1 + c), c = dt K A^m cover / L
+                double c = p.dt * K * Am * cov / L;
                 next = (hi + c * hr) / (1.0 + c);
             } else {
-                // implicit in the slope: S + (dt/L) F(K A^m S^n) = S0, with F the smoothed
+                // implicit in the slope: S + (dt/L) F(K A^m S^n) cover = S0, with F the smoothed
                 // threshold when enabled (Tadpole's SolveZ: Newton safeguarded by bisection)
                 double beta = p.dt / L, KAm = K * Am, ec = p.criticalErosionRate;
                 double lo = 0, hiS = S0, S = S0;
                 for (int it = 0; it < 100; it++) {
                     double x = KAm * Math.pow(S, p.n);
-                    double F = p.thresholdSmooth ? Shobe.smoothF(x, ec) : x;
+                    double F = (p.thresholdSmooth ? Shobe.smoothF(x, ec) : x) * cov;
                     double f = S + beta * F - S0;
                     if (f > 0) hiS = S; else lo = S;
-                    double dF = p.thresholdSmooth ? Shobe.smoothdF(x, ec) : 1.0;
+                    double dF = (p.thresholdSmooth ? Shobe.smoothdF(x, ec) : 1.0) * cov;
                     double df = 1 + beta * dF * KAm * p.n * Math.pow(S, p.n - 1);
                     double Snew = S - f / df;
                     if (!(Snew > lo && Snew < hiS)) Snew = 0.5 * (lo + hiS);

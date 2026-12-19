@@ -66,6 +66,20 @@ public final class ErosionParams {
      * top of the freshness factor; the mod can feed its geological provinces here.
      */
     public float[] erodibilityField = null;
+    // --- SPACE sediment model (Shobe et al. 2017; Yuan et al. 2019), used by SpaceEvolution
+    /** Effective settling velocity Vs (m per iteration): deposition D = Vs Qs / Q. */
+    public double settlingVelocity = 0.5;
+    /** Bed roughness length scale H* (m): cover reduces bedrock erosion by exp(-H/H*). */
+    public double bedRoughness = 2.0;
+    /** Sediment porosity phi: solid volume = bulk thickness x (1 - phi) x area. */
+    public double porosity = 0.4;
+    /** Fraction Ff of eroded bedrock that becomes wash load and leaves the model. */
+    public double washLoadFraction = 0.1;
+    /** Sediment erodibility Ks (entrainment of the sediment cover). */
+    public double sedimentErodibility = 0.05;
+    /** Threshold erosion rate Ecs (m per iteration) of sediment entrainment. */
+    public double sedimentThreshold = 0.1;
+
     /**
      * Optional per-cell effective runoff (m of water per year), row-major H*W, or null. When given,
      * discharge (runoff x drainage area) stands for stream power instead of drainage area alone, so

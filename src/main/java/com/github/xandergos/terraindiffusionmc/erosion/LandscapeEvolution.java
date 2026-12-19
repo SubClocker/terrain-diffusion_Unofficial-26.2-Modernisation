@@ -118,7 +118,7 @@ public final class LandscapeEvolution {
      * exposed rock (slope at or above the freshness threshold), 1 on weathered mantle, times the
      * optional lithology field.
      */
-    private static float[] freshnessField(float[] h, int H, int W, double cellSize, ErosionParams p) {
+    static float[] freshnessField(float[] h, int H, int W, double cellSize, ErosionParams p) {
         float[] f = new float[h.length];
         double diag = cellSize * Math.sqrt(2.0);
         for (int row = 0; row < H; row++) {
