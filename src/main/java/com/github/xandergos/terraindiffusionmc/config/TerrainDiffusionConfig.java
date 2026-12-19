@@ -140,6 +140,32 @@ public final class TerrainDiffusionConfig {
         return readBoolean("worldgen.planet_tectonics", false);
     }
 
+    /**
+     * Whether rivers get physics-based meander migration (Howard & Knutson 1984, ported from
+     * meanderpy) instead of pure noise-based wandering. Off by default; see
+     * {@code hydro.MeanderMigration}.
+     */
+    public static boolean meanderMigration() {
+        return readBoolean("worldgen.meander_migration", false);
+    }
+
+    /**
+     * Whether coastal barrier islands get BRIE-style dynamics (overwash rollover and tidal inlet
+     * breaching, after Lorenzo-Trueba et al. 2019). Off by default; see
+     * {@code erosion.CoastalBarriers}.
+     */
+    public static boolean coastalBarriers() {
+        return readBoolean("worldgen.coastal_barriers", false);
+    }
+
+    /**
+     * Whether riverbeds get pool-riffle sequences and thalweg development (after Keller & Best
+     * 2002). Off by default; see {@code hydro.RiverbedForms}.
+     */
+    public static boolean riverbedForms() {
+        return readBoolean("worldgen.riverbed_forms", false);
+    }
+
     /** Whether rooms get their own temperature (indoor temperature: insulation, heat sources, thermal mass). */
     public static boolean indoorEnabled() {
         return readBoolean("indoor.enabled", true);

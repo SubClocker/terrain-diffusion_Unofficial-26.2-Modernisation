@@ -5342,6 +5342,11 @@ public final class RiverRouter {
                 float qmax = 0f;
                 for (int k = a; k <= b; k++) qmax = Math.max(qmax, q[k]);
                 float widthM = HydroNetwork.width(qmax);
+                // Physics-based meander migration (Howard & Knutson 1984, meanderpy port)
+                if (com.github.xandergos.terraindiffusionmc.world.WorldFluvial.meandersOn()) {
+                    meanderHK(a, b, widthM);
+                    return;
+                }
                 float lambda = Math.max(300f, Math.min(4000f, 12f * widthM)) / SAMPLE_M;   // samples
                 float[] s = new float[n];
                 for (int k = 1; k < n; k++) s[k] = s[k - 1] + (float) Math.hypot(r[k] - r[k - 1], c[k] - c[k - 1]);
@@ -5369,6 +5374,38 @@ public final class RiverRouter {
                 }
                 r = nr;
                 c = nc;
+            }
+
+            /**
+             * Physics-based meander migration after Howard & Knutson (1984), ported from meanderpy.
+             * Computes curvature along the centerline, applies the weighted upstream convolution,
+             * and migrates each vertex perpendicular to the local channel direction.
+             */
+            private void meanderHK(int a, int b, float widthM) {
+                int count = b - a + 1;
+                if (count < 5) return;
+                // extract the interior centerline
+                float[] xs = new float[count], ys = new float[count], ws = new float[count];
+                for (int k = 0; k < count; k++) {
+                    xs[k] = c[a + k];  // x = column
+                    ys[k] = r[a + k];  // y = row
+                    ws[k] = Math.max(30f, widthM);
+                }
+                MeanderMigration mm = new MeanderMigration();
+                mm.migrate(xs, ys, ws, SAMPLE_M);
+                // copy back, keeping fixed vertices and edge margins
+                for (int k = 0; k < count; k++) {
+                    int idx = a + k;
+                    if (fix[idx]) continue;
+                    // stay clear of the cell edges by the river's reach
+                    float hw = halfWidthM(q[idx]);
+                    float reach = (hw + bankM(hw)) / SAMPLE_M;
+                    float nr = ys[k], nc = xs[k];
+                    float edgeR = Math.min(nr, CL - nr), edgeC = Math.min(nc, CL - nc);
+                    if (edgeR < reach || edgeC < reach) continue;
+                    r[idx] = nr;
+                    c[idx] = nc;
+                }
             }
 
             /** Ends a tributary on the stream it joins. */

@@ -103,6 +103,13 @@ final class ErosionSculpt {
         // stream power incision (Shobe et al. 2017; Yuan et al. 2019)
         LandscapeEvolution.Result res = com.github.xandergos.terraindiffusionmc.erosion.SpaceEvolution.apply(z, n, n,
                 com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution(), params);
+        // BRIE-style coastal barrier dynamics: overwash rollover and tidal inlet breaching
+        if (com.github.xandergos.terraindiffusionmc.world.WorldFluvial.barriersOn()) {
+            double cellSize = com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig.nativeResolution();
+            com.github.xandergos.terraindiffusionmc.erosion.CoastalBarriers barriers =
+                    new com.github.xandergos.terraindiffusionmc.erosion.CoastalBarriers();
+            barriers.apply(res.elevation, n, n, cellSize);
+        }
         float[] d = new float[B * B];
         for (int r = 0; r < B; r++) {
             int src = (r + MG) * n + MG, dst = r * B;
