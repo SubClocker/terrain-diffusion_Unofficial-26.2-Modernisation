@@ -93,9 +93,13 @@ public final class CliffRelief {
         /** Alcoves at this column: offset along the wall from the centre, unused, centre row, half width, half height, depth (blocks), 6 per alcove. */
         float[] alcoves;
         int alcoveCount;
+        /** Height each row lo..hi is cut to, filled as asked (NaN: not yet); null until asked. */
+        float[] rows;
+        boolean rowsSet;
     }
 
-    private static final int CACHE = 1024;
+    /** Columns cached per thread: 64 x 64, so the checks' walks around a chunk do not evict its own columns. */
+    private static final int CACHE = 4096;
     private static final ThreadLocal<ColumnState[]> COLUMNS = ThreadLocal.withInitial(() -> {
         ColumnState[] a = new ColumnState[CACHE];
         for (int i = 0; i < CACHE; i++) a[i] = new ColumnState();
@@ -105,22 +109,76 @@ public final class CliffRelief {
     /**
      * Density to add at (x, y, z) to the column density {@code surface - y}: zero away from steep
      * ground, outside the rows a displacement can reach, or in worlds without cliff relief.
+     *
+     * <p>Each row of a column is moved on its own, so the rock a row would gain or lose is checked
+     * against the columns along the slope before it is kept, the way a real face weathers:
+     * <ul>
+     *   <li>a recess is only cut where the air reaches it from the open face, so nothing is
+     *   hollowed out behind a skin of rock (no sealed pockets, no shells that break open into
+     *   pits);</li>
+     *   <li>rock standing out over air must be joined to the face on its own row, and may reach
+     *   out at most as far as it is thick: a thinner overhang has fallen.</li>
+     * </ul>
      */
     public static double offset(int x, int y, int z, int surface) {
         if (!WorldRelief.cliffs()) return 0.0;
-        double off = shift(x, y, z, surface);
-        // a block made solid by a ledge needs rock below it or on its uphill side, so no lone
-        // block is left hanging off the face
-        if (off > 0.0 && surface - y <= 0 && surface - y + off > 0) {
-            ColumnState c = column(x, z, surface);
-            boolean below = surface - (y - 1) > 0 || surface - (y - 1) + shift(x, y - 1, z, surface) > 0;
-            if (!below) {
-                int ux = Math.round(c.ux), uz = Math.round(c.uz);
-                int hs = heightAt(x + ux, z + uz);
-                if (hs - y <= 0) return 0.0;
+        ColumnState c = column(x, z, surface);
+        if (c.amp <= 0f || y < c.lo || y > c.hi) return 0.0;
+        float s = rowHeight(c, y);
+        boolean base = y < surface, raw = y < s;
+        if (raw) {
+            // the slab this rock belongs to: if it stands over air it must hold
+            int bottom = y, thick = 1;
+            while (y - bottom < WALK && solidRaw(c, bottom - 1)) bottom--;
+            if (y - bottom < WALK) {
+                while (thick < WALK && solidRaw(c, bottom + thick)) thick++;
+                if (!holds(c, bottom, thick)) return base ? y - surface - 0.5 : 0.0;
             }
+        } else if (base && !open(c, y)) {
+            return 0.0;
         }
-        return off;
+        return s - surface;
+    }
+
+    /** Raw state of row y of a column: solid after its own displacement, before the checks. */
+    private static boolean solidRaw(ColumnState c, int y) {
+        if (c.amp <= 0f || y < c.lo || y > c.hi) return y < c.surface;
+        return y < rowHeight(c, y);
+    }
+
+    /** Most columns walked along the slope by the checks. */
+    private static final int WALK = 12;
+
+    private static ColumnState step(ColumnState c, int k, int sign) {
+        int px = Math.round(c.x + sign * k * c.ux), pz = Math.round(c.z + sign * k * c.uz);
+        return column(px, pz, heightAt(px, pz));
+    }
+
+    /** A cut at row y reaches the open air, from above or downhill through cut rock of the same row. */
+    private static boolean open(ColumnState c, int y) {
+        if (y + 1 >= c.surface && !solidRaw(c, y + 1)) return true;
+        for (int k = 1; k <= WALK; k++) {
+            ColumnState n = step(c, k, -1);
+            if (n == c) continue;
+            if (solidRaw(n, y)) return false;
+            if (y >= n.surface) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A slab of rock (rows bottom .. bottom + thick - 1 of a column) with air under it holds if,
+     * walking uphill along its bottom row, it joins rock standing on the row below, no further
+     * away than the slab is thick: an overhang deeper than its thickness breaks off and falls.
+     */
+    private static boolean holds(ColumnState c, int bottom, int thick) {
+        for (int k = 1; k <= Math.min(WALK, thick + 1); k++) {
+            ColumnState n = step(c, k, 1);
+            if (n == c) continue;
+            if (!solidRaw(n, bottom)) return false;      // not joined to the face on its row
+            if (solidRaw(n, bottom - 1)) return k <= thick;
+        }
+        return false;
     }
 
     /**
@@ -133,17 +191,32 @@ public final class CliffRelief {
         return c.amp > 0f ? new int[]{c.lo, c.hi} : null;
     }
 
-    private static double shift(int x, int y, int z, int surface) {
-        ColumnState c = column(x, z, surface);
-        if (c.amp <= 0f || y < c.lo || y > c.hi) return 0.0;
+    /** Height the row y of a column is cut to (the heightmap read along the slope), cached per column. */
+    private static float rowHeight(ColumnState c, int y) {
+        if (!c.rowsSet) {
+            int n = c.hi - c.lo + 1;
+            if (c.rows == null || c.rows.length < n) c.rows = new float[Math.max(n, 64)];
+            java.util.Arrays.fill(c.rows, 0, n, Float.NaN);
+            c.rowsSet = true;
+        }
+        int i = y - c.lo;
+        float v = c.rows[i];
+        if (Float.isNaN(v)) {
+            v = shifted(c.x, y, c.z, c);
+            c.rows[i] = v;
+        }
+        return v;
+    }
+
+    private static float shifted(int x, int y, int z, ColumnState c) {
         float d = c.amp * Math.max(-1.3f, Math.min(1.3f,
-                hardness(x, z, y, c) + 0.3f * ROUGH.GetNoise(x / 12f, y / 6f, z / 12f)));
+                hardness(x, z, y, c) + 0.3f * ROUGH.GetNoise(x / 20f, y / 8f, z / 20f)));
         if (c.notchDepth > 0f) {
             float t = (y - c.notchY) / c.notchHalf;
             if (t > -1.6f && t < 2.5f) {
                 // rounded roof, flatter floor: the notch is cut from the bottom up
                 float prof = t < 0f ? 1f - t * t / 2.56f : (float) Math.exp(-0.5 * t * t);
-                d -= c.notchDepth * prof * (0.8f + 0.25f * ROUGH.GetNoise(x / 7f + 31f, z / 7f - 17f));
+                d -= c.notchDepth * prof * (0.8f + 0.25f * ROUGH.GetNoise(x / 16f + 31f, z / 16f - 17f));
             }
         }
         for (int k = 0; k < c.alcoveCount; k++) {
@@ -158,7 +231,7 @@ public final class CliffRelief {
         // nothing is cut below a river's water line, nor into the top rows (the rim stays a solid
         // cap, so no loose blocks are left on it)
         if (d < 0f && (y <= c.dryAbove || y >= c.hi - 3)) d = 0f;
-        if (d == 0f) return 0.0;
+        if (d == 0f) return c.surface;
         // a row moved in (out) is as low (high) as the lowest (highest) ground along the way, so a
         // cut never stops at the far wall of a narrow canyon
         float shifted = heightBilinear(x + d * c.ux, z + d * c.uz);
@@ -167,12 +240,12 @@ public final class CliffRelief {
             float h = heightBilinear(x + t * d * c.ux, z + t * d * c.uz);
             shifted = d < 0f ? Math.min(shifted, h) : Math.max(shifted, h);
         }
-        return shifted - surface;
+        return shifted;
     }
 
     private static ColumnState column(int x, int z, int surface) {
         long stamp = LocalTerrainProvider.cacheStamp();
-        int slot = ((x & 31) << 5) | (z & 31);
+        int slot = ((x & 63) << 6) | (z & 63);
         ColumnState c = COLUMNS.get()[slot];
         if (c.x == x && c.z == z && c.stamp == stamp && c.surface == surface) return c;
         c.x = x;
@@ -180,6 +253,7 @@ public final class CliffRelief {
         c.stamp = stamp;
         c.surface = surface;
         c.amp = 0f;
+        c.rowsSet = false;
 
         float res = WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale();
         float ampBlocks = AMP_M / res;
@@ -191,8 +265,21 @@ public final class CliffRelief {
         float g = (float) Math.sqrt(gx * gx + gz * gz);
         float w = smoothstep(SLOPE_MIN, SLOPE_FULL, g);
         if (w <= 0f) return c;
-        c.ux = gx / g;
-        c.uz = gz / g;
+        // the direction the rows move in, from a wider stencil: neighbouring columns move the
+        // same way, so the rows they cut and build join up along the face
+        float sx = 0f, sz = 0f;
+        for (int o = -2; o <= 2; o += 2) {
+            sx += heightAt(x + 3, z + o) - heightAt(x - 3, z + o);
+            sz += heightAt(x + o, z + 3) - heightAt(x + o, z - 3);
+        }
+        float sg = (float) Math.sqrt(sx * sx + sz * sz);
+        if (sg > 1e-3f) {
+            c.ux = sx / sg;
+            c.uz = sz / sg;
+        } else {
+            c.ux = gx / g;
+            c.uz = gz / g;
+        }
         // the contrast between the layers comes and goes along the cliffs (~1 km)
         float contrast = 0.6f + 0.4f * CONTRAST.GetNoise(x * res / 1100f, z * res / 1100f);
         c.amp = ampBlocks * contrast * w;
@@ -281,10 +368,21 @@ public final class CliffRelief {
                 float along = (x - px) * -c.uz + (z - pz) * c.ux;
                 float across = (x - px) * c.ux + (z - pz) * c.uz;
                 if (Math.abs(along) >= halfW || Math.abs(across) > ALCOVE_CELL_M / res) continue;
-                float top = heightBilinear(x + 8 * c.ux, z + 8 * c.uz);
-                if (top - foot < 3f * halfH) continue;   // face too low for it
+                // its height on the wall is fixed by the face around the cell's point, the same for
+                // every column, so an alcove is one recess and not a stack of holes up the slope
+                float lowP = heightAt(Math.round(px), Math.round(pz)), topP = lowP;
+                for (int r = 6; r <= 18; r += 6) {
+                    for (int q = 0; q < 8; q++) {
+                        double ang = q * Math.PI / 4;
+                        int hq = heightAt((int) Math.round(px + r * Math.cos(ang)), (int) Math.round(pz + r * Math.sin(ang)));
+                        lowP = Math.min(lowP, hq);
+                        topP = Math.max(topP, hq);
+                    }
+                }
+                if (topP - lowP < 3f * halfH) continue;   // face too low for it
                 float frac = 0.25f + 0.45f * (float) unit(h >>> 51);
-                float cy = foot + halfH + frac * (top - foot - 2f * halfH);
+                float cy = lowP + halfH + frac * (topP - lowP - 2f * halfH);
+                if (c.surface < cy + halfH || foot > cy) continue;   // this column's face does not span it
                 float depth = (0.5f + 0.5f * (float) unit(h >>> 20)) * ALCOVE_M / res;
                 if (c.alcoves == null) c.alcoves = new float[6 * 9];
                 int o = 6 * c.alcoveCount++;
@@ -345,8 +443,11 @@ public final class CliffRelief {
         return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
     }
 
+    /** Columns read around a grid column (blocks): the rock is averaged over them. */
+    private static final int[][] SPREAD = {{0, 0}, {4, 0}, {-4, 0}, {0, 4}, {0, -4}};
+
     /** Spacing (blocks) of the columns whose rock is read; hardness is blended between them. */
-    private static final int GRID = 4;
+    private static final int GRID = 8;
 
     /** Rock hardness profile of one grid column, rows lo..lo+hard.length-1. */
     private static final class Node {
@@ -364,13 +465,14 @@ public final class CliffRelief {
     });
 
     /**
-     * Hardness at (x, y, z), about -1 (soft, cut back) .. 1 (hard, standing out), blended between
-     * the grid columns around, so neighbouring columns move together and no lone block is left
-     * sticking out or cut off (rock varies block by block: ore pockets, pinching beds).
+     * Hardness at (x, y, z), about -1 (soft, cut back) .. 1 (hard, standing out), blended smoothly
+     * between the grid columns around, so neighbouring columns move together and a bed stands out
+     * or is cut back as one ledge along the face, not block by block.
      */
     private static float hardness(int x, int z, int y, ColumnState c) {
         int gx = Math.floorDiv(x, GRID), gz = Math.floorDiv(z, GRID);
-        float tx = (x - gx * GRID) / (float) GRID, tz = (z - gz * GRID) / (float) GRID;
+        float tx = smoothstep(0f, 1f, (x - gx * GRID) / (float) GRID);
+        float tz = smoothstep(0f, 1f, (z - gz * GRID) / (float) GRID);
         float h00 = node(gx, gz, c, y), h10 = node(gx + 1, gz, c, y);
         float h01 = node(gx, gz + 1, c, y), h11 = node(gx + 1, gz + 1, c, y);
         return (h00 * (1 - tx) + h10 * tx) * (1 - tz) + (h01 * (1 - tx) + h11 * tx) * tz;
@@ -402,16 +504,29 @@ public final class CliffRelief {
     }
 
     /**
-     * Hardness by row of the rock at (x, z): its own hardness smoothed over five rows, less its
+     * Hardness by row of the rock around (x, z): its hardness smoothed over five rows, less its
      * mean over 25 rows (so a cliff of one rock does not move as a whole), plus the bedding.
+     *
+     * <p>The rock is read in five columns a few metres apart and averaged. A bed runs on along the
+     * face and keeps its hardness in all five; the patches of a mottled rock (the granite and
+     * diorite of a pluton, lobes of a lava pile) and ore specks do not, and average out. Real faces
+     * weather back along beds, not around every patch of a different mineral, so massive rock
+     * stands as a plain wall instead of being pitted where its colour changes.
      */
     private static float[] profile(int x, int z, int lo, int hi, float bedPeriod, float bedAmp) {
-        Geology.Column geo = new Geology.Column(x, z);
         int n = hi - lo + 1, pad = 14;
         float[] raw = new float[n + 2 * pad];
         int y0 = lo - pad;
-        for (int k = 0; k < raw.length; k++) {
-            raw[k] = rockHardness(geo.blockAt(y0 + k, Geology.Column.ROLE_CLIFF));
+        for (int[] o : SPREAD) {
+            Geology.Column geo = new Geology.Column(x + o[0], z + o[1]);
+            float prev = 0f;
+            for (int k = 0; k < raw.length; k++) {
+                float r = rockHardness(geo.blockAt(y0 + k, Geology.Column.ROLE_CLIFF));
+                // ore pockets weather with their host rock: they are specks in a bed, not beds
+                if (Float.isNaN(r)) r = prev;
+                raw[k] += r / SPREAD.length;
+                prev = r;
+            }
         }
         float[] pre = new float[raw.length + 1];
         for (int k = 0; k < raw.length; k++) pre[k + 1] = pre[k] + raw[k];
@@ -449,7 +564,7 @@ public final class CliffRelief {
 
     private static final ConcurrentHashMap<Block, Float> HARDNESS = new ConcurrentHashMap<>();
 
-    /** How well a rock resists weathering, -1..1. */
+    /** How well a rock resists weathering, -1..1; NaN for ore, which weathers with its host rock. */
     static float rockHardness(BlockState s) {
         if (s == null) return 0f;
         return HARDNESS.computeIfAbsent(s.getBlock(), CliffRelief::classify);
@@ -466,7 +581,7 @@ public final class CliffRelief {
         if (b == Blocks.PACKED_MUD || b == Blocks.CLAY || b == Blocks.MUD) return -1f;
         String path = BuiltInRegistries.BLOCK.getKey(b).getPath();
         if (path.contains("terracotta")) return -0.8f;
-        if (path.contains("_ore")) return 0.5f;   // ore pockets: about as hard as their host
+        if (path.contains("_ore")) return Float.NaN;   // ore pockets: as hard as their host
         return 0f;
     }
 
