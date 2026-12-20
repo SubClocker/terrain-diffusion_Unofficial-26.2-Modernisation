@@ -276,8 +276,18 @@ public final class RiverRouter {
     static final float PLAN_WAVE = 12f;
     /** Relief version 7: channel widths either way over which a river's width and depth are eased ({@code steadyWidth}). */
     static final float WIDTH_EASE = 12f;
-    /** Relief version 7: meander amplitude (channel widths, before the course is held to its valley floor). */
-    static final float PLAN_MEANDER = 1.4f;
+    /** Relief version 7: greatest turn (radians, about 70 degrees) of a sine-generated meander on a gentle alluvial reach. */
+    static final float OMEGA_MAX = 1.22f;
+    /** Relief version 7: greatest turn (radians) of a river's winding where it is steep for its size (a swing down its valley). */
+    static final float OMEGA_SWING = 0.5f;
+    /** Kinoshita's skewness and flatness coefficients of a meander bend. */
+    static final double KINOSHITA_JS = 1.0 / 32.0, KINOSHITA_JF = 1.0 / 192.0;
+    /** Relief version 7: tightest bend radius (channel widths) a sine-generated meander is drawn with. */
+    static final float SINE_RC = 2f;
+    /** Relief version 7: most times a sine-generated meander is eased and drawn again to fit its valley floor. */
+    static final int SINE_ROUNDS = 10;
+    /** Relief version 7: greatest amplitude (channel widths) of a river's winding about its smoothed course ({@code sineMeanders}). */
+    static final float PLAN_MEANDER = 3f;
     /** Diagnostics kind of an oxbow: a loop a meandering river cut off ({@link Reach#kind}). */
     public static final int OXBOW = 5;
     /** Relief version 7 with meanders: half width of the meander belt about the valley's course (channel widths). */
@@ -5442,8 +5452,8 @@ public final class RiverRouter {
              * radius, most wider) and it meanders with a wavelength of about twelve widths. The
              * interior is smoothed over about a channel width ({@link #PLAN_SIGMA}, a Gaussian
              * whose window shrinks to nothing at the interior's ends, so the corridors at the
-             * cell's edges stay where both cells lay them), then swung side to side about a
-             * width ({@link #PLAN_MEANDER}). Wherever the course would move onto ground more
+             * cell's edges stay where both cells lay them), then wound about that line as a
+             * sine-generated curve ({@link #sineMeanders}). Wherever the course would move onto ground more
              * than a cut bank above its water ({@link #planAllow}), out of its valley floor, below
              * its water, or closer to the cell's edges than its channel and banks need, it moves
              * less (a smaller share of the move, by vertex). Last, every bend still tighter than
@@ -5527,35 +5537,7 @@ public final class RiverRouter {
                     planform(groundUnder(), true);
                     return;
                 }
-                // 2) meanders: a swing to the side of the smoothed line, its phase counted in local
-                // wavelengths (about twelve widths) so it stretches as the river widens
-                float[] or = new float[len], oc = new float[len];
-                long h = seed ^ (Math.round(grid.ci * CL + r[a]) * 0x9E3779B97F4A7C15L) ^ (Math.round(grid.cj * CL + c[a]) * 0xC2B2AE3D27D4EB4FL);
-                float p0 = (float) (2 * Math.PI * hash01((int) h, (int) (h >>> 32), 29)), p1 = (float) (2 * Math.PI * hash01((int) h, (int) (h >>> 32), 31));
-                float phase = 0f;
-                for (int t = 0; t < len; t++) {
-                    if (t > 0) phase += (s[t] - s[t - 1]) / (PLAN_WAVE * 0.5f * (w[t] + w[t - 1]));
-                    float lam = PLAN_WAVE * w[t];
-                    float ends = Math.min(s[t], s[len - 1] - s[t]) / (0.5f * lam);
-                    int t0 = t, t1 = t;
-                    while (t0 > 0 && s[t] - s[t0] < 0.25f * w[t]) t0--;
-                    while (t1 < len - 1 && s[t1] - s[t] < 0.25f * w[t]) t1++;
-                    float dr = sr[t1] - sr[t0], dc = sc[t1] - sc[t0], dl = (float) Math.hypot(dr, dc);
-                    if (meandered || dl < 1e-6f || w[t] < PLAN_MIN_W) continue;
-                    float ds = Math.max(1e-3f, s[t1] - s[t0]);
-                    float slope = Math.abs(lv[a + t0] - lv[a + t1]) / ds;
-                    // (steeper rivers still wind down their valleys, if less: about sinuosity 1.4 under
-                    // 2 %, 1.2 at 2-4 % and little above, after Rosgen's channel types)
-                    float flat = 1f / (1f + slope / 0.015f);
-                    float amp = PLAN_MEANDER * w[t] * flat * smoothstep(Math.max(0f, Math.min(1f, ends)))
-                            * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W)));
-                    float m = 0.8f * (float) Math.sin(2 * Math.PI * phase + p0) + 0.4f * (float) Math.sin(Math.PI * 1.13f * phase + p1);
-                    float off = amp * m / SAMPLE_M;
-                    or[t] = off * (-dc / dl);
-                    oc[t] = off * (dr / dl);
-                }
-                // 3) how far it may move: the largest of a few shares of the move that keeps the
-                // course on its valley floor ({@link #planAllow}) and off the cell's edges, by vertex
+                // where it may lie: on its valley floor ({@link #planAllow}) and off the cell's edges, by vertex
                 float[] gmax = new float[len], gmin = new float[len], margin = new float[len];
                 for (int t = 0; t < len; t++) {
                     int k = a + t;
@@ -5567,6 +5549,12 @@ public final class RiverRouter {
                     float e0 = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k]));
                     margin[t] = Math.min((hw + bankM(hw) + 30f) / SAMPLE_M, e0 - 1e-3f);
                 }
+                // 2) meanders: the course winds about the smoothed line as a sine-generated curve
+                // ({@link #sineMeanders})
+                float[] or = new float[len], oc = new float[len];
+                if (!meandered) sineMeanders(sr, sc, s, w, gmin, gmax, margin, or, oc);
+                // 3) how far it may move: the largest of a few shares of the move that keeps the
+                // course on its valley floor and off the cell's edges, by vertex
                 float[] pr = new float[len], pc = new float[len];
                 float[] tryS = {1f, 0.8f, 0.6f, 0.4f, 0.2f};
                 for (int t = 0; t < len; t++) {
@@ -6148,6 +6136,231 @@ public final class RiverRouter {
                     }
                     graded = true;
                     return;
+                }
+            }
+
+            /**
+             * Relief version 7: where the meander belt cannot grow ({@link #meanderBelt}: a reach
+             * too short or too steep for it), the course still winds about its smoothed line
+             * {@code (sr, sc)} as a sine-generated curve (Langbein and Leopold 1966), the planform
+             * that bends least for their length and the commonest form of real meanders: its
+             * direction turns from the valley's by theta = omega sin(2 pi s / M) along the channel,
+             * here with Kinoshita's skewed and flattened terms (theta + omega^3 (Js cos 3phi - Jf sin
+             * 3phi); Kinoshita 1961, Abad and Garcia 2009), so a bend leans downstream and is
+             * fuller than a sine. The wavelength down the valley is {@link #PLAN_WAVE} widths (it
+             * drifts a little along the river, as does omega, so no two bends are alike). The
+             * greatest turn omega goes with the river's regime: {@link #OMEGA_MAX} (about 70
+             * degrees, sinuosity about 1.5) on a gentle alluvial reach well below the slope at
+             * which it would braid, only {@link #OMEGA_SWING} where it is steep for its size, and
+             * less still the steeper it runs (about sinuosity 1.4 under 2 %, 1.2 at 2-4 % and little
+             * above, after Rosgen's channel types). It fades in over half a wavelength from the
+             * interior's ends, and a river reaching the sea runs straight over its last widths
+             * ({@link #MOUTH_STRAIGHT_W}). The curve winds about the belt's axis: the smoothed line
+             * smoothed again over about a third of a wavelength where the river winds, moved over
+             * to the side with room where a valley side or the cell's edge stands nearer than the
+             * bends swing. Wherever the curve would still leave the valley floor, come
+             * near the cell's edges, or bend on a radius under {@link #SINE_RC} widths, its turn is
+             * eased over about a wavelength there and the curve drawn again, a few times over, so
+             * the bends shrink where the valley is narrow rather than kink. The offsets from the
+             * smoothed line go into {@code or, oc} (samples).
+             */
+            private void sineMeanders(float[] sr, float[] sc, float[] s, float[] w, float[] gmin, float[] gmax, float[] margin,
+                                      float[] or, float[] oc) {
+                int a = interiorStart, len = s.length;
+                float total = s[len - 1];
+                if (len < 3 || total < 1f) return;
+                long h = seed ^ (Math.round(grid.ci * CL + r[a]) * 0x9E3779B97F4A7C15L) ^ (Math.round(grid.cj * CL + c[a]) * 0xC2B2AE3D27D4EB4FL);
+                float p0 = (float) (2 * Math.PI * hash01((int) h, (int) (h >>> 32), 29)), p1 = (float) (2 * Math.PI * hash01((int) h, (int) (h >>> 32), 31));
+                float[] om = new float[len], lam = new float[len], nr = new float[len], nc = new float[len], red = new float[len];
+                boolean any = false;
+                for (int t = 0; t < len; t++) {
+                    int k = a + t;
+                    red[t] = 1f;
+                    float lam0 = PLAN_WAVE * w[t];
+                    lam[t] = lam0 * (1f + 0.12f * (float) Math.sin(2 * Math.PI * s[t] / (3.3f * lam0) + p1));
+                    int t0 = t, t1 = t;
+                    while (t0 > 0 && s[t] - s[t0] < 0.25f * w[t]) t0--;
+                    while (t1 < len - 1 && s[t1] - s[t] < 0.25f * w[t]) t1++;
+                    float dr = sr[t1] - sr[t0], dc = sc[t1] - sc[t0], dl = (float) Math.hypot(dr, dc);
+                    if (dl < 1e-6f || w[t] < PLAN_MIN_W) continue;
+                    nr[t] = -dc / dl;
+                    nc[t] = dr / dl;
+                    // the reach's slope, over about twenty widths (on a river graded to the sea the
+                    // gentler side, so the lower course winds right up to the knickzone's foot)
+                    float win = Math.max(500f, 10f * w[t]);
+                    t0 = t;
+                    t1 = t;
+                    while (t0 > 0 && s[t] - s[t0] < win) t0--;
+                    while (t1 < len - 1 && s[t1] - s[t] < win) t1++;
+                    float up = s[t] > s[t0] ? Math.max(0f, lv[a + t0] - lv[k]) / (s[t] - s[t0]) : 0f;
+                    float down = s[t1] > s[t] ? Math.max(0f, lv[k] - lv[a + t1]) / (s[t1] - s[t]) : 0f;
+                    float slope = graded ? Math.min(up, down) : (s[t1] > s[t0] ? Math.max(0f, lv[a + t0] - lv[a + t1]) / (s[t1] - s[t0]) : 0f);
+                    float form = Math.max(1f, w[t] / Math.max(1e-3f, 2f * halfWidthM(q[k])));
+                    float critical = 0.0125f * (float) Math.pow(Math.max(q[k], 1f), -0.44) / (float) Math.pow(form, 0.8);
+                    float alluvial = 1f - smoothstep(clamp01((slope / critical - 0.6f) / 0.6f));
+                    float rosgen = 1f / (1f + slope / 0.015f);
+                    float ends = smoothstep(clamp01(s[t] / (0.5f * lam0)));
+                    ends *= mode == SEA ? smoothstep(clamp01(((total - s[t]) / w[t] - MOUTH_STRAIGHT_W) / MOUTH_STRAIGHT_W))
+                            : smoothstep(clamp01((total - s[t]) / (0.5f * lam0)));
+                    om[t] = rosgen * (OMEGA_SWING + (OMEGA_MAX - OMEGA_SWING) * alluvial) * ends
+                            * smoothstep(clamp01((w[t] - PLAN_MIN_W) / PLAN_MIN_W))
+                            * (1f + 0.1f * (float) Math.sin(2 * Math.PI * s[t] / (2.7f * lam0) + 2f * p1));
+                    any |= om[t] > 0.05f;
+                }
+                if (!any) return;
+                // the belt's axis: where the river winds, the line smoothed over about a third of a
+                // wavelength (the laid course's lesser wiggles are no part of its meanders), easing
+                // back to the smoothed line where it barely winds; the normals are taken from it
+                float[] ar = new float[len], ac = new float[len];
+                for (int t = 0; t < len; t++) {
+                    float sig = lam[t] / 6f, rad = Math.min(3f * sig, Math.min(s[t], total - s[t]));
+                    float sum = 0f, xr = 0f, xc = 0f;
+                    for (int u = t; u >= 0 && s[t] - s[u] <= rad; u--) {
+                        float d = (s[t] - s[u]) / sig, e = (float) Math.exp(-0.5f * d * d);
+                        sum += e;
+                        xr += e * sr[u];
+                        xc += e * sc[u];
+                    }
+                    for (int u = t + 1; u < len && s[u] - s[t] <= rad; u++) {
+                        float d = (s[u] - s[t]) / sig, e = (float) Math.exp(-0.5f * d * d);
+                        sum += e;
+                        xr += e * sr[u];
+                        xc += e * sc[u];
+                    }
+                    float g = smoothstep(clamp01(om[t] / (0.65f * OMEGA_MAX)));
+                    ar[t] = sr[t] + g * (xr / sum - sr[t]);
+                    ac[t] = sc[t] + g * (xc / sum - sc[t]);
+                }
+                for (int t = 0; t < len; t++) {
+                    int t0 = t, t1 = t;
+                    while (t0 > 0 && s[t] - s[t0] < 0.5f * w[t]) t0--;
+                    while (t1 < len - 1 && s[t1] - s[t] < 0.5f * w[t]) t1++;
+                    float dr = ar[t1] - ar[t0], dc = ac[t1] - ac[t0], dl = (float) Math.hypot(dr, dc);
+                    if (dl < 1e-6f) continue;
+                    nr[t] = -dc / dl;
+                    nc[t] = dr / dl;
+                }
+                // the belt is centred where it has room: where a valley side or the cell's edge
+                // stands nearer than its bends swing (about a quarter of a wavelength at the
+                // greatest turn), its axis moves over towards the other side, as far as there is
+                // room, eased along the river over a quarter wavelength
+                float[] sh = new float[len];
+                for (int t = 0; t < len; t++) {
+                    float[] rm = new float[2];
+                    for (int e = 0; e < 2; e++) {
+                        float sg = e == 0 ? 1f : -1f, stp = 0.2f * w[t], d = 0f;
+                        while (d < 1.5f * PLAN_MEANDER * w[t]
+                                && planFits(ar[t] + sg * (d + stp) / SAMPLE_M * nr[t], ac[t] + sg * (d + stp) / SAMPLE_M * nc[t], margin[t], gmin[t], gmax[t])) d += stp;
+                        rm[e] = d;
+                    }
+                    float need = (0.25f * Math.min(1f, om[t] / OMEGA_MAX) + 0.03f) * lam[t];
+                    sh[t] = rm[0] + rm[1] >= 2f * need ? Math.max(need - rm[1], Math.min(0f, rm[0] - need)) : 0.5f * (rm[0] - rm[1]);
+                }
+                float[] shs = new float[len];
+                for (int t = 0; t < len; t++) {
+                    float sig = 0.25f * lam[t], rad = Math.min(3f * sig, Math.min(s[t], total - s[t]));
+                    float sum = 0f, v = 0f;
+                    for (int u = t; u >= 0 && s[t] - s[u] <= rad; u--) {
+                        float d = (s[t] - s[u]) / sig, e = (float) Math.exp(-0.5f * d * d);
+                        sum += e;
+                        v += e * sh[u];
+                    }
+                    for (int u = t + 1; u < len && s[u] - s[t] <= rad; u++) {
+                        float d = (s[u] - s[t]) / sig, e = (float) Math.exp(-0.5f * d * d);
+                        sum += e;
+                        v += e * sh[u];
+                    }
+                    shs[t] = v / sum;
+                }
+                for (int t = 0; t < len; t++) {
+                    ar[t] += shs[t] / SAMPLE_M * nr[t];
+                    ac[t] += shs[t] / SAMPLE_M * nc[t];
+                }
+                float[] y = new float[len], tr = new float[len], tc = new float[len];
+                boolean[] bad = new boolean[len];
+                for (int it = 0; it < SINE_ROUNDS; it++) {
+                    sineCurve(s, om, red, lam, p0, y);
+                    for (int t = 0; t < len; t++) {
+                        tr[t] = ar[t] + y[t] / SAMPLE_M * nr[t];
+                        tc[t] = ac[t] + y[t] / SAMPLE_M * nc[t];
+                    }
+                    int nb = 0;
+                    for (int t = 1; t < len - 1; t++) {
+                        bad[t] = false;
+                        if (Math.abs(y[t]) < 0.05f * w[t] && Math.hypot(tr[t] - sr[t], tc[t] - sc[t]) < 0.05f * w[t] / SAMPLE_M) continue;
+                        boolean b = !planFits(tr[t], tc[t], margin[t], gmin[t], gmax[t]);
+                        if (!b) {
+                            int t0 = t, t1 = t;
+                            while (t0 > 0 && s[t] - s[t0] < w[t]) t0--;
+                            while (t1 < len - 1 && s[t1] - s[t] < w[t]) t1++;
+                            float ax = tr[t0], ay = tc[t0], bx = tr[t], by = tc[t], cx = tr[t1], cy = tc[t1];
+                            float A = (float) Math.hypot(bx - ax, by - ay), B = (float) Math.hypot(cx - bx, cy - by), C = (float) Math.hypot(cx - ax, cy - ay);
+                            float cr = Math.abs((bx - ax) * (cy - ay) - (by - ay) * (cx - ax));
+                            b = t0 < t && t1 > t && cr * 2f * SINE_RC * w[t] / SAMPLE_M > A * B * C;
+                        }
+                        bad[t] = b;
+                        if (b) nb++;
+                    }
+                    if (nb == 0 || it == SINE_ROUNDS - 1) break;
+                    float[] red0 = red.clone();
+                    for (int t = 1; t < len - 1; t++) {
+                        if (!bad[t]) continue;
+                        float half = 0.5f * lam[t], rt = red0[t];
+                        for (int u = t; u >= 0 && s[t] - s[u] < half; u--) red[u] = Math.min(red[u], ease(rt, (s[t] - s[u]) / half));
+                        for (int u = t + 1; u < len && s[u] - s[t] < half; u++) red[u] = Math.min(red[u], ease(rt, (s[u] - s[t]) / half));
+                    }
+                }
+                for (int t = 1; t < len - 1; t++) {
+                    or[t] = tr[t] - sr[t];
+                    oc[t] = tc[t] - sc[t];
+                }
+            }
+
+            /** A turn's share eased from 0.7 of {@code red} at a failing vertex back to 1 at distance 1 (a wavelength's half). */
+            private float ease(float red, float d) {
+                return 1f - (1f - 0.7f * red) * (1f - smoothstep(clamp01(d)));
+            }
+
+            /**
+             * The sine-generated curve's offset (m) from the valley line at each distance {@code
+             * s} down it: integrated along the channel, its phase advancing 2 pi J0(omega) per
+             * valley wavelength of channel (a channel M long spans M J0(omega) of valley), less
+             * its drift (the mean over a wavelength, the window shrinking to nothing at the ends,
+             * which therefore stay on the line).
+             */
+            private void sineCurve(float[] s, float[] om, float[] red, float[] lam, float p0, float[] y) {
+                int len = s.length;
+                float total = s[len - 1];
+                float[] raw = new float[len];
+                double x = 0, yy = 0, phi = p0;
+                int t = 1;
+                while (t < len) {
+                    float f = s[t] > s[t - 1] ? (float) Math.max(0, Math.min(1, (x - s[t - 1]) / (s[t] - s[t - 1]))) : 1f;
+                    double o = (om[t - 1] * red[t - 1]) * (1 - f) + (om[t] * red[t]) * f;
+                    double l = lam[t - 1] * (1 - f) + lam[t] * f;
+                    double st = l / 120.0;
+                    double th = o * Math.sin(phi) + o * o * o * (KINOSHITA_JS * Math.cos(3 * phi) - KINOSHITA_JF * Math.sin(3 * phi));
+                    double nx = x + st * Math.cos(th), ny = yy + st * Math.sin(th);
+                    phi += 2 * Math.PI * besselJ0(o) * st / l;
+                    while (t < len && nx >= s[t]) {
+                        raw[t] = (float) (yy + (ny - yy) * (s[t] - x) / Math.max(1e-9, nx - x));
+                        t++;
+                    }
+                    x = nx;
+                    yy = ny;
+                }
+                for (int k = 0; k < len; k++) {
+                    float half = Math.min(0.5f * lam[k], Math.min(s[k], total - s[k]));
+                    double sum = 0, n = 0;
+                    for (int u = k; u >= 0 && s[k] - s[u] <= half; u--) {
+                        sum += raw[u];
+                        n++;
+                    }
+                    for (int u = k + 1; u < len && s[u] - s[k] <= half; u++) {
+                        sum += raw[u];
+                        n++;
+                    }
+                    y[k] = raw[k] - (float) (sum / n);
                 }
             }
 
@@ -7613,14 +7826,32 @@ public final class RiverRouter {
                 if (graded && grid.fine != null) {
                     // a river graded to the sea has cut down below the ground it was laid on, and
                     // its bends, sweeping to and fro, plane a valley floor wider than the channel
-                    // (an incised river's floodplain, a few channel widths across) before its
-                    // valley's sides rise: the floor reaches about one and a half widths beyond each
-                    // bank, as far as the river is cut in, and the banks reach on past it
+                    // (an incised river's floodplain, its meander belt) before its valley's sides
+                    // rise: the floor reaches beyond each bank about one and a half widths, or as far
+                    // as the bends swing from the belt's middle (the course's mean over a
+                    // wavelength) if that is further, as far as the river is cut in, and the banks
+                    // reach on past it
                     floor = new float[m];
-                    float[] want = new float[m];
+                    float[] want = new float[m], dev = new float[m];
                     for (int k = 0; k < m; k++) {
+                        float half = 0.5f * PLAN_WAVE * 2f * hw[k], mr = 0f, mc = 0f;
+                        int nn = 0;
+                        for (int u = k; u >= 0 && along[k] - along[u] <= half; u--, nn++) {
+                            mr += r[u];
+                            mc += c[u];
+                        }
+                        for (int u = k + 1; u < m && along[u] - along[k] <= half; u++, nn++) {
+                            mr += r[u];
+                            mc += c[u];
+                        }
+                        dev[k] = (float) Math.hypot(r[k] - mr / nn, c[k] - mc / nn) * SAMPLE_M;
+                    }
+                    for (int k = 0; k < m; k++) {
+                        float half = 0.5f * PLAN_WAVE * 2f * hw[k], belt = 0f;
+                        for (int u = k; u >= 0 && along[k] - along[u] <= half; u--) belt = Math.max(belt, dev[u]);
+                        for (int u = k + 1; u < m && along[u] - along[k] <= half; u++) belt = Math.max(belt, dev[u]);
                         float cut = groundUnder(k) - ol[k];
-                        want[k] = 3f * hw[k] * smoothstep(clamp01((cut - 2f) / 8f)) * detail[k];
+                        want[k] = Math.max(3f * hw[k], belt) * smoothstep(clamp01((cut - 2f) / 8f)) * detail[k];
                     }
                     for (int k = 0; k < m; k++) {
                         for (int d = -3; d <= 3; d++) {
@@ -7738,6 +7969,16 @@ public final class RiverRouter {
 
     static float smoothstep(float x) {
         return x * x * (3f - 2f * x);
+    }
+
+    /** Bessel function J0 (its series; for the turns of a meander, under 1.5). */
+    static double besselJ0(double x) {
+        double q = 0.25 * x * x, term = 1, sum = 1;
+        for (int k = 1; k < 10; k++) {
+            term *= -q / (k * (double) k);
+            sum += term;
+        }
+        return sum;
     }
 
     static float clamp01(float x) {
