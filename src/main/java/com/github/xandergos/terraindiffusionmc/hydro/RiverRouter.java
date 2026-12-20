@@ -117,8 +117,12 @@ public final class RiverRouter {
     static final float CUT_MAX = 20f;
     /** Deepest a river's way out of a lake, or down from where it enters a cell, is cut (m); deeper, it is barred. */
     static final float OUTLET_MAX_CUT = 60f;
-    /** Steepest grade (m/m) of a river's water over its way down to the sea. */
+    /** Steepest grade (m/m) of a river's water over its way down to the sea (one not graded by {@code gradeToSea}). */
     static final float MOUTH_GRADE = 0.008f;
+    /** Share of its braiding threshold slope a river graded to the sea runs at (a meandering channel). */
+    static final float GRADE_SHARE = 0.55f;
+    /** Steepest grade (m/m) a river graded to the sea keeps over its knickzone: rapids, short of a waterfall's. */
+    static final float KNICK_SLOPE = 0.04f;
     /** Channel widths before the sea over which a river runs straight (and as many again easing into its bends). */
     static final float MOUTH_STRAIGHT_W = 5f;
     /** Widths of a reach that must be free to meander (about two bends) for its meander belt to grow. */
@@ -374,6 +378,8 @@ public final class RiverRouter {
         public boolean junction;
         /** Diagnostics: discharge (m^3/s) at each vertex, or null. */
         public float[] discharge;
+        /** Valley floor (m) kept flat beyond the foot of each vertex's banks, or null (none). */
+        public float[] floor;
         /**
          * Diagnostics: how the reach was laid: 0 as before relief version 7, 1 down the finished
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a
@@ -1697,6 +1703,7 @@ public final class RiverRouter {
                         r.braid, r.detail);
                 o.junction = r.junction;
                 o.discharge = r.discharge;
+                o.floor = r.floor;
                 o.kind = r.kind;
                 reaches.set(idx, o);
                 made++;
@@ -1811,6 +1818,7 @@ public final class RiverRouter {
                     r.braid, r.detail);
             o.junction = r.junction;
             o.discharge = r.discharge;
+            o.floor = r.floor;
             o.kind = r.kind;
             reaches.set(idx, o);
             settled++;
@@ -5300,6 +5308,10 @@ public final class RiverRouter {
             int n;
             int interiorStart, interiorEnd;
             int joins = -1;
+            /** Whether its levels were graded to the sea ({@link #gradeToSea}). */
+            boolean graded;
+            /** How far (m) {@link #gradeToSea} lowered each interior vertex's water, while the planform is laid; else null. */
+            float[] incision;
             /** The crossing it comes in by (its first vertex lies on the cell's edge), or null. */
             Crossing entryC;
             /** The crossing it leaves by (its last vertex lies on the cell's edge), or null. */
@@ -5444,6 +5456,7 @@ public final class RiverRouter {
              */
             void planform(float[] ground) {
                 planform(ground, false);
+                incision = null;
             }
 
             /**
@@ -5479,6 +5492,7 @@ public final class RiverRouter {
                     fPrev = f;
                     if (u == len - 1) break;
                 }
+                if (!meandered) gradeToSea(s, w);
                 // 1) smoothed over about a width; the window is symmetric and shrinks at the ends
                 float[] sr = new float[len], sc = new float[len];
                 for (int t = 0; t < len; t++) {
@@ -5509,6 +5523,7 @@ public final class RiverRouter {
                 // belt grows from the smoothed line by migration (MeanderModel); the rest of the
                 // planform then only opens out its bends
                 if (!meandered && meanders() && meanderBelt(sr, sc, w, ground)) {
+                    incision = null;
                     planform(groundUnder(), true);
                     return;
                 }
@@ -5545,7 +5560,7 @@ public final class RiverRouter {
                 for (int t = 0; t < len; t++) {
                     int k = a + t;
                     float hw = 0.5f * w[t];
-                    gmax[t] = Math.max(ground[t], lv[k]) + planAllow(q[k], w[t]);
+                    gmax[t] = Math.max(ground[t], lv[k]) + planAllow(q[k], w[t]) + incisionAt(t, len);
                     gmin[t] = Math.min(ground[t], lv[k]) - 0.5f;
                     // (a vertex laid nearer the edge than that, by a crossing's corridor, may still
                     // move as long as it comes no nearer)
@@ -5765,13 +5780,22 @@ public final class RiverRouter {
                     while (t0 > 0 && s1[t] - s1[t0] < win) t0--;
                     while (t1 < len - 1 && s1[t1] - s1[t] < win) t1++;
                     float slope = s1[t1] > s1[t0] ? Math.max(0f, lv[a + t0] - lv[a + t1]) / (s1[t1] - s1[t0]) : 0f;
+                    if (graded) {
+                        // (on a river graded to the sea, the gentler side: the lower course runs
+                        // graded right up to the foot of its knickzone)
+                        float up = s1[t] > s1[t0] ? Math.max(0f, lv[a + t0] - lv[k]) / (s1[t] - s1[t0]) : slope;
+                        float down = s1[t1] > s1[t] ? Math.max(0f, lv[k] - lv[a + t1]) / (s1[t1] - s1[t]) : slope;
+                        slope = Math.min(up, down);
+                    }
                     // (the banks' share of its width, as reachOf sizes it)
                     float form = Math.max(1f, w[t] / Math.max(1e-3f, 2f * halfWidthM(q[k])));
                     float critical = 0.0125f * (float) Math.pow(Math.max(q[k], 1f), -0.44) / (float) Math.pow(form, 0.8);
+                    // (water at sea level does not migrate, unless the river was graded to the sea:
+                    // its lower course then runs barely above it and meanders the more)
                     double m = smoothstep(clamp01((w[t] - PLAN_MIN_W) / PLAN_MIN_W))
                             * (1f - smoothstep(clamp01((slope / critical - 0.6f) / 0.6f)))
                             * (1f - smoothstep(clamp01((slope - 0.0015f) / 0.0025f)))
-                            * smoothstep(clamp01((lv[k] - 0.5f) / 2f));
+                            * (graded ? 1f : smoothstep(clamp01((lv[k] - 0.5f) / 2f)));
                     if (mode == SEA) {
                         // (a river running to the sea comes in straight over its last few widths,
                         // easing into its bends over as many again, so no loop is squeezed
@@ -5788,13 +5812,21 @@ public final class RiverRouter {
                 // takes the side-to-side swing that follows its valley instead)
                 double free = 0.0;
                 for (int t = 1; t < len; t++) if (mob[t] >= 0.3 && mob[t - 1] >= 0.3) free += s1[t] - s1[t - 1];
-                if (best < 0.3 || total < 30.0 * wsum / len || free < MEANDER_MIN_FREE_W * wsum / len) return false;
+                // (and a stretch free to meander far enough from both ends for the model to judge
+                // how far its belt has grown, LOCAL_W widths either way and as far again: on a
+                // shorter reach the run stops before its first step and leaves the course as it was
+                // nudged)
+                boolean judged = false;
+                for (int t = 0; t < len && !judged; t++) {
+                    judged = mob[t] > 0.5 && Math.min(s1[t], total - s1[t]) > 2.0 * MeanderModel.LOCAL_W * w[t];
+                }
+                if (best < 0.3 || total < 30.0 * wsum / len || free < MEANDER_MIN_FREE_W * wsum / len || !judged) return false;
                 // where a node may lie: the band planform allows by the vertex nearest its place along
                 float[] gmax = new float[len], gmin = new float[len], margin = new float[len];
                 for (int t = 0; t < len; t++) {
                     int k = a + t;
                     float hw = 0.5f * w[t];
-                    gmax[t] = Math.max(ground[t], lv[k]) + planAllow(q[k], w[t]);
+                    gmax[t] = Math.max(ground[t], lv[k]) + planAllow(q[k], w[t]) + incisionAt(t, len);
                     gmin[t] = Math.min(ground[t], lv[k]) - 0.5f;
                     float e0 = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k]));
                     margin[t] = Math.min((hw + bankM(hw) + 30f) / SAMPLE_M, e0 - 1e-3f);
@@ -6062,6 +6094,72 @@ public final class RiverRouter {
                 float lu = (float) Math.hypot(ur, uc), lv = (float) Math.hypot(vr, vc);
                 if (lu < 1e-6f || lv < 1e-6f) return 0f;
                 return 1f - (ur * vr + uc * vc) / (lu * lv);
+            }
+
+            /**
+             * Relief version 7: the long profile of a river that reaches the sea, graded to it.
+             * Water routed over the ground runs as the ground does, and a coastal rise or
+             * escarpment leaves it level a long way inland and then falling steeply to the shore.
+             * A real river cuts down through such a step from below: its bed erodes at a rate
+             * that grows with its discharge and slope (detachment limited stream power, E = K A^m
+             * S^n; Whipple and Tucker 1999), so the steep step retreats upstream as a knickzone
+             * (Crosby and Whipple 2006), and below it the river settles to the gentle, steady
+             * grade at which its discharge just carries its load (a graded river; at steady state
+             * Flint's law, S = ks A^-theta, a slope set by the size of the river). Here that grade
+             * is {@link #GRADE_SHARE} of the slope at which a river of its discharge and banks
+             * braids rather than meanders (the threshold {@link #meanderBelt} uses; Leopold and
+             * Wolman 1957, van den Berg 1995), so the lower course is a meandering one, and the
+             * river is cut down to it from its mouth up to the knickpoint, then climbs through the
+             * knickzone at {@link #KNICK_SLOPE} (rapids, short of the waterfalls of {@code
+             * Waterfalls}) until it meets its routed level. The knickpoint has retreated as far
+             * upstream as it can while the river is cut no deeper than {@link #OUTLET_MAX_CUT}
+             * below its routed level and the knickzone ends inside the cell, so the level where
+             * the river comes in stays where the cell beside sets it. Water is only ever lowered.
+             * Courses too small for a planform keep their levels: a stream falls to the sea over
+             * its cliff.
+             *
+             * @param s distance (m) of each interior vertex from the interior's start
+             * @param w the width each interior vertex's banks give it (m)
+             */
+            private void gradeToSea(float[] s, float[] w) {
+                if (mode != SEA || joins >= 0 || exitC != null || pondEnd || !WorldTerrain.riverHierarchy()) return;
+                int a = interiorStart, b = interiorEnd, len = b - a + 1;
+                float total = s[len - 1];
+                if (len < 3 || total < 1f) return;
+                float form = Math.max(1f, w[len - 1] / Math.max(1e-3f, 2f * halfWidthM(q[b])));
+                float critical = 0.0125f * (float) Math.pow(Math.max(q[b], 1f), -0.44) / (float) Math.pow(form, 0.8);
+                float sg = GRADE_SHARE * critical, base = Math.max(0f, lv[b]);
+                float[] nl = new float[len];
+                for (int tk = 0; tk < len - 1; tk++) {
+                    float gk = base + sg * (total - s[tk]);
+                    boolean ok = true, lower = false;
+                    for (int t = 0; t < len && ok; t++) {
+                        float env = t >= tk ? base + sg * (total - s[t]) : gk + KNICK_SLOPE * (s[tk] - s[t]);
+                        nl[t] = Math.min(lv[a + t], env);
+                        ok = lv[a + t] - nl[t] <= OUTLET_MAX_CUT;
+                        lower |= nl[t] < lv[a + t] - 0.05f;
+                    }
+                    if (!ok || nl[0] < lv[a] - 1e-3f) continue;
+                    if (!lower) return;
+                    incision = new float[len];
+                    for (int t = 0; t < len; t++) {
+                        incision[t] = lv[a + t] - nl[t];
+                        lv[a + t] = nl[t];
+                    }
+                    graded = true;
+                    return;
+                }
+            }
+
+            /**
+             * How much higher ground (m) interior vertex t of a course len vertices long may move
+             * onto than the floor alone allows: as far as its river has cut down below where it was
+             * laid ({@link #gradeToSea}). A river incised into its valley planes its sides back as
+             * its bends sweep to and fro, so its course winds across a floor cut into the higher
+             * ground beside it (entrenched meanders), not only across the floor it started on.
+             */
+            private float incisionAt(int t, int len) {
+                return incision != null && incision.length == len ? incision[t] : 0f;
             }
 
             /** The fine ground (m) under each interior vertex, as the course now lies. */
@@ -7410,8 +7508,9 @@ public final class RiverRouter {
                         // behind a coastal rise cuts its valley down through it to the sea rather
                         // than falling to sea level over its last few widths (which made a fall
                         // with a dry trench below sea level beyond it)
+                        // (a river graded to the sea is there already, knickzone and all)
                         float cap = Math.max(0f, (endAlong - along[k]) * MOUTH_GRADE);
-                        if (ol[k] > cap) ol[k] -= (ol[k] - cap) * detail[k];
+                        if (ol[k] > cap && !graded) ol[k] -= (ol[k] - cap) * detail[k];
                     }
                 }
                 // (relief version 7) the width and depth each vertex would take from its banks and
@@ -7510,7 +7609,29 @@ public final class RiverRouter {
                         bk[k] = Math.max(bk[k], w);
                     }
                 }
+                float[] floor = null;
+                if (graded && grid.fine != null) {
+                    // a river graded to the sea has cut down below the ground it was laid on, and
+                    // its bends, sweeping to and fro, plane a valley floor wider than the channel
+                    // (an incised river's floodplain, a few channel widths across) before its
+                    // valley's sides rise: the floor reaches about one and a half widths beyond each
+                    // bank, as far as the river is cut in, and the banks reach on past it
+                    floor = new float[m];
+                    float[] want = new float[m];
+                    for (int k = 0; k < m; k++) {
+                        float cut = groundUnder(k) - ol[k];
+                        want[k] = 3f * hw[k] * smoothstep(clamp01((cut - 2f) / 8f)) * detail[k];
+                    }
+                    for (int k = 0; k < m; k++) {
+                        for (int d = -3; d <= 3; d++) {
+                            int kk = k + d;
+                            if (kk >= 0 && kk < m) floor[k] = Math.max(floor[k], want[kk] * (1f - 0.12f * Math.abs(d)));
+                        }
+                        bk[k] += floor[k];
+                    }
+                }
                 Reach made = new Reach(oi, oj, ol, hw, dp, bk, lim, mouth, along, curv, braid, detail);
+                made.floor = floor;
                 made.discharge = Arrays.copyOf(q, m);
                 return made;
             }

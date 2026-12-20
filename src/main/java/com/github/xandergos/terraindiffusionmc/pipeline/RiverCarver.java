@@ -60,6 +60,8 @@ final class RiverCarver {
     /** What the nearest channel says about each pixel. */
     private static final class Near {
         final float[] best, d, n, level, hw, depth, reach, di, dj, slope, along, curv, braid, detail;
+        /** Valley floor (m) the nearest channel keeps flat beyond its banks' foot (0 for most rivers). */
+        final float[] floor;
         final int[] salt;
         /** The reach that gave the nearest channel, and the nearest channel of any other reach. */
         final int[] rid;
@@ -109,6 +111,7 @@ final class RiverCarver {
             curv = new float[size];
             braid = new float[size];
             detail = new float[size];
+            floor = new float[size];
             salt = new int[size];
             rid = new int[size];
             Arrays.fill(rid, -1);
@@ -319,6 +322,7 @@ final class RiverCarver {
                                 near.curv[p] = lerp(r.curvature[k], r.curvature[k + 1], t);
                                 near.braid[p] = lerp(r.braid[k], r.braid[k + 1], t);
                                 near.detail[p] = lerp(r.detail[k], r.detail[k + 1], t);
+                                near.floor[p] = r.floor == null ? 0f : lerp(r.floor[k], r.floor[k + 1], t);
                                 near.salt[p] = salt;
                                 if (v4) {
                                     near.toI[p] = qi;
@@ -819,11 +823,14 @@ final class RiverCarver {
      * rises from just above it (half a block to a block, varying along the river) at a slope
      * that varies too: steep where a bend cuts into it, gentle on the inner side; on some
      * stretches in flights of terraces. Where the ground lies below the water a natural levee
-     * slopes away from the bank until it meets the ground.
+     * slopes away from the bank until it meets the ground. A river cut down into its valley
+     * (one graded to the sea) has a flat valley floor beside it first, where its bends have planed
+     * the ground away, and its banks rise beyond that.
      */
     private static float shapedBank(Near near, int p, float ground, float bm, float bx, float bz, boolean v7) {
-        float L = near.level[p], hw = near.hw[p], out = near.d[p] - hw;
-        float zone = Math.max(1e-3f, near.reach[p] - hw);
+        float vf = near.floor[p];
+        float L = near.level[p], hw = near.hw[p], out = Math.max(0f, near.d[p] - hw - vf);
+        float zone = Math.max(1e-3f, near.reach[p] - hw - vf);
         float k = 0.5f + 0.5f * BANK.GetNoise(bx, bz);
         float b = Math.max(-1f, Math.min(1f, near.curv[p] * 4f * hw)) * near.detail[p];
         boolean outer = near.n[p] * b > 0f;
