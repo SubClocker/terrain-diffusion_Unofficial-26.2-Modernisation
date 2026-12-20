@@ -312,7 +312,7 @@ public final class ExplorerServer {
                 }
             }
 
-            byte[] png = toImage(rgba, H, W, false);
+            byte[] png = toPng(rgba, H, W);
             ex.getResponseHeaders().set("Content-Type", "image/png");
             ex.getResponseHeaders().set("X-Vmin", String.format("%.3f", vmin));
             ex.getResponseHeaders().set("X-Vmax", String.format("%.3f", vmax));
@@ -379,8 +379,7 @@ public final class ExplorerServer {
 
     /**
      * GET /api/detail.png — port of detail_png().
-     * Query params: ci, cj, detail_size (square) or width/height (rectangular), pan_i, pan_j, mode,
-     * format (png|jpeg|jpg, default png).
+     * Query params: ci, cj, detail_size, pan_i, pan_j, mode
      */
     private static void handleDetailPng(HttpExchange ex) throws IOException {
         if (!ex.getRequestMethod().equalsIgnoreCase("GET")) { send405(ex); return; }
@@ -389,39 +388,32 @@ public final class ExplorerServer {
             int ci         = getInt(q, "ci", 0);
             int cj         = getInt(q, "cj", 0);
             int detailSize = getInt(q, "detail_size", 1024);
-            int width      = getInt(q, "width", detailSize);
-            int height     = getInt(q, "height", detailSize);
             int panI       = getInt(q, "pan_i", 0);
             int panJ       = getInt(q, "pan_j", 0);
             String mode    = q.getOrDefault("mode", "relief");
-            String format  = q.getOrDefault("format", "png").toLowerCase();
-            boolean jpeg   = format.equals("jpeg") || format.equals("jpg");
-            String mime    = jpeg ? "image/jpeg" : "image/png";
-            String ext     = jpeg ? "jpg" : "png";
 
             int centerI = ci * 256 + panI;
             int centerJ = cj * 256 + panJ;
-            int halfW   = width / 2;
-            int halfH   = height / 2;
+            int half    = detailSize / 2;
             boolean biomeMode = mode.equals("biome");
-            Detail d = detail(centerI - halfH, centerJ - halfW, width, height, showRivers(q), biomeMode);
+            Detail d = detail(centerI - half, centerJ - half, detailSize, showRivers(q), biomeMode);
             LocalTerrainProvider.NativeWater water = showRivers(q) ? d.water : null;
 
             if (biomeMode) {
                 LocalTerrainProvider.NativeBiomes nb = d.biomes;
                 float[][] biomeRgba = biomeRgba(nb);
                 paintWater(biomeRgba, water);
-                byte[] img = toImage(biomeRgba, nb.height(), nb.width(), jpeg);
-                ex.getResponseHeaders().set("Content-Type", mime);
-                ex.sendResponseHeaders(200, img.length);
-                ex.getResponseBody().write(img);
+                byte[] png = toPng(biomeRgba, nb.height(), nb.width());
+                ex.getResponseHeaders().set("Content-Type", "image/png");
+                ex.sendResponseHeaders(200, png.length);
+                ex.getResponseBody().write(png);
                 return;
             }
 
             // with rivers shown, the land as the game carves it (channels, lake beds, banks)
             float[] elevFlat  = water != null ? water.elev() : d.elev;
             float[] temperature = mode.equals("temperature") ? d.temperature : null;
-            int H = height, W = width;
+            int H = detailSize, W = detailSize;
 
             float[][] rgba;
             if (mode.equals("elevation")) {
@@ -446,10 +438,10 @@ public final class ExplorerServer {
             }
             paintWater(rgba, water);
 
-            byte[] img = toImage(rgba, H, W, jpeg);
-            ex.getResponseHeaders().set("Content-Type", mime);
-            ex.sendResponseHeaders(200, img.length);
-            ex.getResponseBody().write(img);
+            byte[] png = toPng(rgba, H, W);
+            ex.getResponseHeaders().set("Content-Type", "image/png");
+            ex.sendResponseHeaders(200, png.length);
+            ex.getResponseBody().write(png);
         } catch (Exception e) {
             LOG.error("detail.png error", e);
             sendError(ex, 400, e.getMessage());
@@ -478,7 +470,7 @@ public final class ExplorerServer {
             int half    = detailSize / 2;
             int H = detailSize, W = detailSize;
 
-            Detail d = detail(centerI - half, centerJ - half, detailSize, detailSize, showRivers(q), false);
+            Detail d = detail(centerI - half, centerJ - half, detailSize, showRivers(q), false);
             LocalTerrainProvider.NativeWater water = showRivers(q) ? d.water : null;
             float[] elevFlat = water != null ? water.elev() : d.elev;
             float[] climate  = d.temperature;
@@ -562,7 +554,7 @@ public final class ExplorerServer {
             int centerI = getInt(q, "ci", 0) * 256 + getInt(q, "pan_i", 0);
             int centerJ = getInt(q, "cj", 0) * 256 + getInt(q, "pan_j", 0);
             LocalTerrainProvider.NativeBiomes nb = detail(centerI - detailSize / 2, centerJ - detailSize / 2, detailSize,
-                    detailSize, false, true).biomes;
+                    false, true).biomes;
             short[] ids = nb.biomes();
             byte[] payload = new byte[ids.length];
             for (int i = 0; i < ids.length; i++) payload[i] = (byte) ids[i];
@@ -591,23 +583,19 @@ public final class ExplorerServer {
     private static Detail detailCache;
 
     /**
-     * The detail window of {@code width}×{@code height} native pixels from (i1, j1), with its rivers
-     * and biomes when asked for. Whatever is missing is made in one visit to the inference thread.
+     * The detail window of {@code size} native pixels from (i1, j1), with its rivers and biomes when asked
+     * for. Whatever is missing is made in one visit to the inference thread.
      */
-    private static synchronized Detail detail(int i1, int j1, int width, int height, boolean withWater, boolean withBiomes) throws Exception {
-        // a detail window holds several H*W arrays (and the image pass more): cap the side so a
-        // large export request cannot exhaust the heap; 4096 native pixels is about 122 km
-        width  = Math.max(64, Math.min(4096, width));
-        height = Math.max(64, Math.min(4096, height));
+    private static synchronized Detail detail(int i1, int j1, int size, boolean withWater, boolean withBiomes) throws Exception {
         String key = LocalTerrainProvider.getSeed() + ":" + LocalTerrainProvider.getContinentSize() + ":"
                 + LocalTerrainProvider.cacheStamp() + ":p" + com.github.xandergos.terraindiffusionmc.world.WorldPlanet.version()
-                + ":" + i1 + ":" + j1 + ":" + width + "x" + height + ":"
+                + ":" + i1 + ":" + j1 + ":" + size + ":"
                 + com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles.disabledSet() + ":" + WorldRivers.enabled();
         Detail d = detailCache != null && detailCache.key.equals(key) ? detailCache : null;
         boolean needData = d == null, needWater = withWater && (d == null || d.water == null);
         boolean needBiomes = withBiomes && (d == null || d.biomes == null);
         if (needData || needWater || needBiomes) {
-            LocalTerrainProvider.NativeDetail n = LocalTerrainProvider.getPipelineDetail(i1, j1, i1 + height, j1 + width,
+            LocalTerrainProvider.NativeDetail n = LocalTerrainProvider.getPipelineDetail(i1, j1, i1 + size, j1 + size,
                     needData, needWater, needBiomes);
             d = new Detail(key, needData ? n.elev() : d.elev, needData ? n.temperature() : d.temperature,
                     needWater ? n.water() : d == null ? null : d.water, needBiomes ? n.biomes() : d == null ? null : d.biomes);
@@ -1270,28 +1258,24 @@ public final class ExplorerServer {
     }
 
     // =========================================================================
-    // Image rendering
+    // PNG rendering
     // =========================================================================
 
-    /** Encode RGBA channels (float[4][H*W]) to a PNG or JPEG byte array. */
-    private static byte[] toImage(float[][] rgba, int H, int W, boolean jpeg) throws IOException {
-        BufferedImage img = new BufferedImage(W, H, jpeg ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
+    /** Encode RGBA channels (float[4][H*W]) to a PNG byte array. */
+    private static byte[] toPng(float[][] rgba, int H, int W) throws IOException {
+        BufferedImage img = new BufferedImage(W, H, BufferedImage.TYPE_INT_ARGB);
         for (int r = 0; r < H; r++) {
             for (int c = 0; c < W; c++) {
                 int idx = r * W + c;
                 int ri = (int) (clamp01(rgba[0][idx]) * 255f + 0.5f);
                 int gi = (int) (clamp01(rgba[1][idx]) * 255f + 0.5f);
                 int bi = (int) (clamp01(rgba[2][idx]) * 255f + 0.5f);
-                if (jpeg) {
-                    img.setRGB(c, r, (ri << 16) | (gi << 8) | bi);
-                } else {
-                    int ai = (int) (clamp01(rgba[3][idx]) * 255f + 0.5f);
-                    img.setRGB(c, r, (ai << 24) | (ri << 16) | (gi << 8) | bi);
-                }
+                int ai = (int) (clamp01(rgba[3][idx]) * 255f + 0.5f);
+                img.setRGB(c, r, (ai << 24) | (ri << 16) | (gi << 8) | bi);
             }
         }
         ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        ImageIO.write(img, jpeg ? "jpg" : "png", baos);
+        ImageIO.write(img, "png", baos);
         return baos.toByteArray();
     }
 

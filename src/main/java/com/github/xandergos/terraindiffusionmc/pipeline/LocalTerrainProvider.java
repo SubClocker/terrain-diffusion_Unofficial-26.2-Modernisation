@@ -434,8 +434,6 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 5;        // 2 bits
         f |= modelDetailMode << 7;                                                            // 2 bits
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldErosion.version() << 10;      // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 11;    // 1 bit
         return f;
     }
 

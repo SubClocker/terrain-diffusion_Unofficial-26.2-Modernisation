@@ -70,8 +70,7 @@ final class ExplorerPlanet {
     static synchronized byte[] grid() {
         PlanetMap pm = LocalTerrainProvider.planetMap();
         if (pm == null || !LocalTerrainProvider.isPlanet()) return null;
-        String key = ExplorerTiles.worldKey() + ":p" + WorldPlanet.version()
-                + ":t" + com.github.xandergos.terraindiffusionmc.tectonic.PlateTectonics.CODE_VERSION;
+        String key = ExplorerTiles.worldKey() + ":p" + WorldPlanet.version();
         if (key.equals(cachedKey) && cached != null) return cached;
         int n = GW * GH;
         short[][] out = new short[CHANNELS.length][n];

@@ -29,41 +29,26 @@ public final class FeatureVersions {
     public static boolean applySaved(WorldScaleSettingsState s) {
         boolean changed = false;
         changed |= WorldGlacial.set(s.getFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC));
-        changed |= WorldErosion.set(s.getFeatureVersion(WorldErosion.KEY, WorldErosion.CLASSIC));
-        changed |= WorldTectonics.set(s.getFeatureVersion(WorldTectonics.KEY, WorldTectonics.CLASSIC));
-        changed |= WorldFluvial.set(s.getFeatureVersion(WorldFluvial.KEY, WorldFluvial.CLASSIC));
         return changed;
     }
 
     /** A world being created: every feature at its current version. */
     public static void applyNew() {
         WorldGlacial.set(WorldGlacial.CURRENT);
-        WorldErosion.set(WorldErosion.CURRENT);
-        WorldTectonics.set(WorldTectonics.CURRENT);
-        WorldFluvial.set(WorldFluvial.CURRENT);
     }
 
     /** A played world without saved settings: the classic versions. */
     public static void applyClassic() {
         WorldGlacial.set(WorldGlacial.CLASSIC);
-        WorldErosion.set(WorldErosion.CLASSIC);
-        WorldTectonics.set(WorldTectonics.CLASSIC);
-        WorldFluvial.set(WorldFluvial.CLASSIC);
     }
 
     /** Stores the current versions in a new world's settings. */
     public static void storeNew(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
-        s.setFeatureVersion(WorldErosion.KEY, WorldErosion.CURRENT);
-        s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.CURRENT);
-        s.setFeatureVersion(WorldFluvial.KEY, WorldFluvial.CURRENT);
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
     public static void storeClassic(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC);
-        s.setFeatureVersion(WorldErosion.KEY, WorldErosion.CLASSIC);
-        s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.CLASSIC);
-        s.setFeatureVersion(WorldFluvial.KEY, WorldFluvial.CLASSIC);
     }
 }
