@@ -119,6 +119,8 @@ public final class RiverRouter {
     static final float OUTLET_MAX_CUT = 60f;
     /** Steepest grade (m/m) of a river's water over its way down to the sea. */
     static final float MOUTH_GRADE = 0.008f;
+    /** Channel widths before the sea over which a river runs straight (and as many again easing into its bends). */
+    static final float MOUTH_STRAIGHT_W = 5f;
     /** Water this much (m) above the ground makes a lake that fills its basin, not just a channel. */
     static final float LAKE_MIN_DEPTH = 3f;
     /** {@code Tree.badness()} of a way out that is barred. */
@@ -5766,6 +5768,13 @@ public final class RiverRouter {
                             * (1f - smoothstep(clamp01((slope / critical - 0.6f) / 0.6f)))
                             * (1f - smoothstep(clamp01((slope - 0.0015f) / 0.0025f)))
                             * smoothstep(clamp01((lv[k] - 0.5f) / 2f));
+                    if (mode == SEA) {
+                        // (a river running to the sea comes in straight over its last few widths,
+                        // easing into its bends over as many again, so no loop is squeezed
+                        // against its mouth, which stays where it is)
+                        float wd0 = Math.max(1f, w[t]);
+                        m *= smoothstep(clamp01(((total - s1[t]) / wd0 - MOUTH_STRAIGHT_W) / MOUTH_STRAIGHT_W));
+                    }
                     mob[t] = m;
                     best = Math.max(best, m);
                     wsum += w[t];
@@ -6188,7 +6197,9 @@ public final class RiverRouter {
                     float reach = (hw + bankM(hw)) / SAMPLE_M;
                     float edge = Math.min(Math.min(r[k], CL - r[k]), Math.min(c[k], CL - c[k]));
                     amp = Math.min(amp, Math.max(0f, edge - reach - 30f / SAMPLE_M));
-                    float ends = Math.min(s[k] - s[a], s[b] - s[k]) / taper;
+                    // (a river running to the sea comes in straighter over its last widths: no
+                    // bend squeezed against its mouth)
+                    float ends = Math.min((s[k] - s[a]) / taper, (s[b] - s[k]) / (mode == SEA ? Math.max(taper, MOUTH_STRAIGHT_W * widthM / SAMPLE_M) : taper));
                     amp *= smoothstep(Math.max(0f, Math.min(1f, ends)));
                     float gi = (grid.ci * CL + r[k]) / lambda, gj = wf(grid.cj * CL + c[k], CL) / lambda;
                     float off = amp * meander.GetNoise(gi, gj);
