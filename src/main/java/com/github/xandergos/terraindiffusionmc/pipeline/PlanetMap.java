@@ -280,6 +280,11 @@ public final class PlanetMap implements HintMap {
     PlanetOrogeny orogeny;
 
     public PlanetMap(long worldSeed, ContinentSize size) {
+        this(worldSeed, size, false);
+    }
+
+    /** A planet; its relief from the plates ({@link PlanetTectonics}) when {@code plates}, else placed. */
+    public PlanetMap(long worldSeed, ContinentSize size, boolean plates) {
         this.seed = worldSeed;
         this.supercontinent = size == ContinentSize.SUPERCONTINENT;
         SplittableRandom rnd = new SplittableRandom(worldSeed ^ 0x51A7E7L);
@@ -402,7 +407,7 @@ public final class PlanetMap implements HintMap {
         if (PlanetOrogeny.enabled) {
             float[] e0 = new float[GW * GH];
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
-            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP);
+            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates);
         }
     }
 
@@ -1288,7 +1293,8 @@ public final class PlanetMap implements HintMap {
     /** Lowland elevation e0 (m) at canonical (c, r) with the planet's relief on it. */
     private float raised(float e0, double c, double r) {
         PlanetOrogeny o = orogeny;
-        return o == null || e0 <= 0f ? e0 : o.raise(e0, c, r, unit(c + shift, r));
+        if (o == null) return e0;
+        return e0 <= 0f ? o.seaFloor(e0, c, r) : o.raise(e0, c, r, unit(c + shift, r));
     }
 
     /** How rugged the ground is meant to be at any (col, row), 0-1: lowers the temperature hint and raises its SD. */
@@ -1399,7 +1405,7 @@ public final class PlanetMap implements HintMap {
         boolean oceanPoleSide = polarOf(cr[1]) == null;
         if (!oceanPoleSide) return hintElevation(col, row);
         float e = elevation(field(cr[0], cr[1]));
-        if (e <= 0f) return e;
+        if (e <= 0f) return raised(e, cr[0], cr[1]);
         return raised((float) (e * (1 - 0.25 * smooth(3, -6, tSea))), cr[0], cr[1]);
     }
 

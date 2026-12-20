@@ -642,7 +642,7 @@ public final class LandscapeEvolution {
     }
 
     /** Binary min-heap on (key, hash) with int payloads. */
-    private static final class Heap {
+    static final class Heap {
         double[] key;
         int[] id, hs;
         int size;
