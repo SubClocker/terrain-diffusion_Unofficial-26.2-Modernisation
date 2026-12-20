@@ -235,6 +235,8 @@ final class RiverCarver {
                         float segLen = (float) Math.sqrt(l2);
                         float ui = segLen > 0f ? di / segLen : 0f, uj = segLen > 0f ? dj / segLen : 0f;
                         float slope = segLen > 0f ? Math.max(0f, r.level[k] - r.level[k + 1]) / (segLen * RES) : 0f;
+                        // (an oxbow lake is still water: marked by a negative slope)
+                        if (r.kind == RiverRouter.OXBOW) slope = -1f;
                         // (relief version 7) the narrowest channel is as wide across as a line of
                         // blocks drawn edge to edge along it: one block where it runs along the
                         // blocks, a staircase whose steps share a side (not only a corner) where it
@@ -400,7 +402,7 @@ final class RiverCarver {
                         // current: along the channel, faster on steeper reaches and mid-stream
                         int angle = Math.floorMod(Math.round((float) Math.atan2(near.di[p], near.dj[p]) / (2f * (float) Math.PI) * 256f), 256);
                         float strength = Math.max(0.3f, Math.min(1f, 0.35f + near.slope[p] * 120f)) * (1f - 0.4f * u * u);
-                        flow[p] = (short) ((angle << 8) | Math.max(1, Math.min(255, Math.round(strength * 255f))));
+                        flow[p] = near.slope[p] < 0f ? 0 : (short) ((angle << 8) | Math.max(1, Math.min(255, Math.round(strength * 255f))));
                         anyWater = true;
                     }
                 } else {
@@ -739,10 +741,19 @@ final class RiverCarver {
         float braid = near.braid[p];
         // (relief version 4) a bar near a bank is joined to it, as a lateral bar: no sliver of
         // water left between them
-        boolean attach = v4 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.channels();
+        boolean steady = RiverRouter.fineDrainage();
+        boolean attach = v4 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.channels() && !steady;
         if (braid > 0.02f && (Math.abs(u) < 0.85f || attach)) {
             if (v4) {
                 float bar = braidBar(near, p, u, hw, bm, braid, attach);
+                // (relief version 7) bars are islands within the channel: none within a third of
+                // the half width of either bank (a sixth in a fully braided reach, whose bars
+                // spread across its belt), so the bank line runs on unbroken beside them
+                if (steady) {
+                    float keep = 0.5f + 0.2f * clamp01(braid);
+                    bar *= 1f - RiverRouter.smoothstepPublic(clamp01((Math.abs(u) - keep) / 0.15f));
+                    if (bar < 0.08f - 0.04f * clamp01(braid)) bar = 0f;
+                }
                 if (bar > 0f) return -0.1f * bm - bar * 1.6f * bm;
                 depth *= 1f + 0.25f * braid;
             } else {
@@ -755,7 +766,10 @@ final class RiverCarver {
         if (!outer && Math.abs(b) > 0.3f && hw > 2.5f * bm) {
             float start = 1f - 0.5f * Math.abs(b);
             float e = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (v - start) / (1f - start))));
-            depth -= e * (depth + 0.5f * bm) * Math.min(1f, (hw / bm - 2.5f) / 3f) * detail;
+            float shoal = e * (depth + 0.5f * bm) * Math.min(1f, (hw / bm - 2.5f) / 3f) * detail;
+            // (relief version 7) the point bar shoals the inner side of the bend under shallow
+            // water, but stands out of it nowhere: the water's edge stays at the bank
+            depth = steady ? Math.max(depth - shoal, Math.min(depth, 0.3f * bm)) : depth - shoal;
         }
         return depth;
     }
@@ -826,6 +840,21 @@ final class RiverCarver {
             }
             float u = out / zone;
             float w = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (u - 0.5f) / 0.5f)));
+            if (v7 && !outer && hw > 3f * bm && RiverRouter.meanders()) {
+                // (relief version 7 with meanders) scroll bars: on the inner side of a bend of a
+                // gentle, meandering river, the point bars the channel left as it migrated
+                // outwards stand as low ridges with wet swales between, parallel to the bank, a
+                // little more than half a channel width apart, fading away from the river
+                float tight = RiverRouter.smoothstepPublic(clamp01((Math.abs(b) - 0.15f) / 0.3f));
+                float gentle = near.slope[p] < 0f ? 0f : 1f - RiverRouter.smoothstepPublic(clamp01((near.slope[p] - 0.0015f) / 0.002f));
+                float low = 1f - RiverRouter.smoothstepPublic(clamp01((ground - rim) / (2f * bm)));
+                float a = tight * gentle * low * (1f - RiverRouter.smoothstepPublic(clamp01((u - 0.4f) / 0.6f)));
+                if (a > 0f) {
+                    float c = (float) Math.cos(2.0 * Math.PI * out / (1.2f * hw));
+                    hb = Math.max(rim - 0.3f * bm, hb - 0.55f * bm * a * (0.5f + 0.5f * c));
+                    ground = Math.min(ground, Math.max(hb, ground - 0.55f * bm * a * (0.5f + 0.5f * c)));
+                }
+            }
             return hb + (ground - hb) * w;
         }
         float sl = Math.max(0.08f, (rim - ground) / Math.max(bm, 0.85f * zone));

@@ -232,6 +232,10 @@ def write_tags(biome_list):
             lst = groups.setdefault("has_structure/pillager_outpost", [])
             if bid not in lst:
                 lst.append(bid)
+    # vanilla villages are replaced by the mod's own settlements (village/SettlementFeature): the village tags are
+    # used above for the outposts only and are not written
+    for t in [t for t in groups if t.startswith("has_structure/village_")]:
+        del groups[t]
     for t, ids in sorted(groups.items()):
         write_json(os.path.join(RES, "data", "minecraft", "tags", "worldgen", "biome", t + ".json"),
                    {"replace": False, "values": ids})

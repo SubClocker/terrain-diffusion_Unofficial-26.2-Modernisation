@@ -46,13 +46,20 @@ E agathis | mature=kauri | t=13,14,17,19 tMin=7,9,12,14 tMax=18,19,22,24 p=1100,
 E podocarpus | mature=podocarp | t=8,10,16,19 tMin=2,4,11,14 tMax=14,16,21,24 p=1200,1500,4000,6000 dry=1.8,2.5,_,_ | c=0.25 tau=0.7 phi=0.2 w=0.5 r=3 o=0.8 log=jungle_log realm=H:0.3,C:0.6,A:1
 
 # ---------------- temperate and warm broadleaf ----------------
-C quercus | small=oak mature=oak old=oak_big | t=4,7,14,18 tMin=-15,-8,6,10 tMax=15,17,24,28 p=400,550,1200,1800 dry=0.7,1,_,_ W=_,_,0.8,0.95 | c=0.85 tau=0.4 phi=0.2 w=1 r=3 o=0.85 log=oak_log
+# Envelopes checked 2026-12 against: Thompson et al. 1999-2006 (USGS PP 1650, climate atlas of North American
+#   trees), San-Miguel-Ayanz et al. 2016 (European Atlas of Forest Tree Species), EUFORGEN distribution maps.
+#   Changes: quercus widened to t 16-19 / tMin 7-10 (Q. pubescens, Q. cerris, Q. faginea reach the warm
+#   sub-Mediterranean belt); quercus_ilex widened to cold inland meseta (t 8, coldest month ~0 C) and wetter
+#   coasts, weight raised so evergreen oak dominates Mediterranean woodland; quercus_suber added; betula
+#   capped at July mean ~19-22 C (absent from warm summer-dry lowlands); eucalyptus widened to its subtropical
+#   range (coldest month up to ~20 C in Queensland).
+C quercus | small=oak mature=oak old=oak_big | t=3,6,16,19 tMin=-18,-10,7,10 tMax=15,17,24,28 p=400,550,1200,1800 dry=0.7,1,_,_ W=_,_,0.8,0.95 | c=0.85 tau=0.4 phi=0.2 w=1 r=3 o=0.85 log=oak_log
 C fagus | small=beech mature=beech old=beech_tall | t=5,7,11,14 tMin=-8,-4,4,7 tMax=14,16,20,23 p=600,750,1600,2500 dry=1.1,1.4,_,_ pCv=_,_,55,75 W=_,_,0.6,0.8 tStd=_,_,7,9 | c=0.92 tau=0.95 phi=0.1 w=1 r=3 o=0.95 log=pale_oak_log keep=sand:0.5,rock:0.2
 C acer | small=maple mature=maple old=maple_mossy | t=2,5,11,14 tMin=-18,-12,2,6 tMax=16,18,23,26 p=600,800,1600,2600 dry=1,1.3,_,_ | c=0.88 tau=0.85 phi=0.3 w=0.8 r=3 o=0.9 log=oak_log
 C tilia | small=linden mature=linden | t=4,6,12,15 tMin=-15,-10,3,6 tMax=16,18,23,26 p=500,650,1200,1700 dry=0.9,1.2,_,_ | c=0.85 tau=0.7 phi=0.4 w=0.6 r=3 o=0.9 log=oak_log
 C carpinus | small=hornbeam mature=hornbeam | t=5,7,12,14 tMin=-10,-5,4,7 tMax=16,18,22,25 p=500,650,1100,1500 dry=0.9,1.1,_,_ | c=0.8 tau=0.9 phi=0.2 w=0.5 r=2 o=0.9 log=pale_oak_log
 C quercus_old | mature=minecraft:dark_oak_checked | t=6,8,13,16 tMin=-8,-3,5,8 tMax=16,18,23,26 p=700,900,1800,2600 dry=1.2,1.5,_,_ | c=0.92 tau=0.8 phi=0.2 w=0.12 r=4 o=0.95 log=dark_oak_log oldonly
-C betula | cold=birch_stunted small=birch_stunted,birch mature=birch old=birch_tall | t=-6,-2,8,12 tMin=-40,-25,0,5 tMax=10,12,20,24 p=300,450,1300,2000 dry=0.7,1,_,_ | c=0.7 tau=0.2 phi=0.3 w=0.8 r=2 o=0.7 log=birch_log pioneer shrubedge
+C betula | cold=birch_stunted small=birch_stunted,birch mature=birch old=birch_tall | t=-6,-2,7,10 tMin=-40,-25,0,4 tMax=10,12,19,22 p=300,450,1300,2000 dry=0.7,1,_,_ | c=0.7 tau=0.2 phi=0.3 w=0.8 r=2 o=0.7 log=birch_log pioneer shrubedge
 C populus_tremula | small=aspen mature=aspen | t=-4,0,8,11 tMin=-30,-20,-4,2 tMax=13,15,20,23 p=300,400,900,1300 dry=0.6,0.8,_,_ | c=0.7 tau=0.15 phi=0.4 w=0.9 r=2 o=0.7 log=birch_log pioneer clone
 C alnus | small=alder mature=alder | t=-2,2,12,16 tMin=-30,-15,4,8 tMax=12,14,22,25 p=400,600,2500,4000 dry=0.9,1.3,_,_ W=0.4,0.7,_,_ | c=0.8 tau=0.5 phi=0.9 w=0.8 r=2 o=0.85 log=birch_log riparian keep=mud:1
 C salix | small=willow mature=willow | t=-2,4,18,23 tMin=-30,-15,12,16 tMax=13,15,27,30 p=200,400,2500,4000 dry=0.8,1.2,_,_ W=0.5,0.75,_,_ | c=0.7 tau=0.3 phi=1 w=0.8 r=3 o=0.8 log=oak_log riparian keep=mud:1
@@ -60,10 +67,13 @@ C populus_deltoides | small=aspen mature=cottonwood | t=4,8,18,22 tMin=-18,-10,8
 U notholithocarpus | mature=tanoak | t=9,11,15,17 tMin=3,5,10,12 tMax=14,16,22,25 p=800,1100,2500,3500 dry=1.2,1.6,_,_ | c=0.5 tau=0.9 phi=0.2 w=0.6 r=2 o=0.85
 C prunus | mature=minecraft:cherry_checked | t=6,9,14,17 tMin=-6,-2,5,8 tMax=20,22,26,28 p=1000,1300,2500,3500 dry=1.4,1.8,_,_ | c=0.6 tau=0.4 phi=0.2 w=0.12 r=3 o=0.8 log=cherry_log
 C quercus_virginiana | small=oak mature=oak,oak_big old=live_oak | t=15,17,22,24 tMin=3,7,14,17 tMax=25,26,29,31 p=700,900,1500,1900 dry=0.9,1.1,_,_ | c=0.75 tau=0.5 phi=0.3 w=1 r=4 o=0.85 log=oak_log
-C quercus_ilex | mature=holm_oak | t=11,13,17,19 tMin=2,4,10,12 tMax=20,22,27,29 p=350,450,900,1200 dry=0.6,0.8,_,_ pCv=45,60,_,_ | c=0.6 tau=0.6 phi=0.2 w=1 r=3 o=0.85 log=oak_log
+C quercus_ilex | small=holm_oak mature=holm_oak old=holm_oak | t=8,11,18,20 tMin=-3,1,10,12 tMax=19,21,27,30 p=300,400,1200,1600 dry=0.5,0.7,_,_ pCv=35,50,_,_ | c=0.7 tau=0.6 phi=0.2 w=1.4 r=3 o=0.85 log=oak_log
+# quercus_suber: cork oak, west Mediterranean; t 13-18 C, coldest month mean >= ~3 C (frost-sensitive), p 450-1200 mm
+#   with mild humid winters (European Atlas of Forest Tree Species 2016; EUFORGEN Q. suber technical guideline).
+C quercus_suber | small=holm_oak mature=holm_oak,oak_big old=oak_big | t=11,13,18,20 tMin=1,4,11,13 tMax=19,21,26,29 p=400,550,1200,1600 dry=0.7,0.9,_,_ pCv=35,50,_,_ | c=0.6 tau=0.4 phi=0.2 w=1 r=3 o=0.8 log=oak_log fire
 C olea | mature=olive | t=13,15,19,21 tMin=3,6,12,14 tMax=22,24,29,31 p=200,300,700,900 dry=0.4,0.6,1.3,1.8 pCv=45,60,_,_ | c=0.35 tau=0.3 phi=0.1 w=0.6 r=2 o=0.7 log=oak_log
 C laurus | small=laurel mature=laurel old=laurel_big | t=12,14,20,23 tMin=4,7,14,17 tMax=18,20,27,29 p=900,1200,3000,4500 dry=1.3,1.7,_,_ | c=0.9 tau=0.85 phi=0.3 w=1 r=3 o=0.9 log=oak_log
-C eucalyptus | cold=mallee_eucalypt* small=eucalypt mature=eucalypt old=eucalypt_tall | t=8,11,19,23 tMin=1,4,14,17 tMax=16,19,28,32 p=400,600,1800,2600 dry=0.6,0.9,_,_ | c=0.65 tau=0.2 phi=0.6 w=1 r=3 o=0.55 log=stripped_birch_log realm=H:0.05,C:0.05,A:1 fire
+C eucalyptus | cold=mallee_eucalypt* small=eucalypt mature=eucalypt old=eucalypt_tall | t=9,12,22,26 tMin=2,5,18,21 tMax=16,19,28,32 p=400,600,1800,2600 dry=0.6,0.9,_,_ | c=0.65 tau=0.2 phi=0.6 w=1 r=3 o=0.55 log=stripped_birch_log realm=H:0.05,C:0.05,A:1 fire
 C eucalyptus_mallee | mature=mallee_eucalypt* | t=13,15,20,23 tMin=3,5,12,14 tMax=23,25,30,33 p=200,250,450,600 dry=0.3,0.45,0.9,1.2 | c=0.45 tau=0.2 phi=0.2 w=1 r=2 o=0.55 log=stripped_birch_log realm=H:0.05,C:0.05,A:1 prov=SANDSTONE:1.3,GRANITE:1.3 fire
 C nothofagus | small=southern_beech mature=southern_beech | t=3,5,11,14 tMin=-4,0,6,9 tMax=10,12,17,20 p=800,1200,3500,5000 dry=1.5,2,_,_ tStd=_,_,4,5.5 | c=0.85 tau=0.8 phi=0.3 w=0.9 r=3 o=0.9 log=dark_oak_log realm=H:0.05,C:0.3,A:1
 

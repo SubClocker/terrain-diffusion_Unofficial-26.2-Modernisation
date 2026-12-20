@@ -224,7 +224,7 @@ geological provinces and floristic realms, and was calibrated against real model
 ground, riparian forest follows rivers, salt flats sit on the floors of closed basins. Vanilla's cooling with altitude is
 switched off for these biomes because the model's climate already includes it.
 
-Biomes bring the right **structures and mobs**: matching village styles, desert pyramids, jungle temples, igloos, swamp
+Biomes bring the right **structures and mobs**: desert pyramids, jungle temples, igloos, swamp
 huts, mansions, ocean ruins, ancient cities under mountains; wolf variants, warm and cold farm animals, frog variants.
 
 Full list and rules: [BIOMES.md](BIOMES.md).
@@ -258,7 +258,11 @@ Rivers follow a drainage network worked out from the terrain and the climate: sp
 valleys into tributaries, which feed main rivers that widen at every confluence (the largest are hundreds of metres
 across) and reach the sea in a delta or an estuary. Rivers gather water from up to 4000 km upstream. Closed hollows fill
 to their rim as lakes; dry closed basins end in salt pans. Where a ridge bars a river's way it cuts a gorge through it.
-Rivers meander, braid, form pools, riffles and gravel bars. Beds are dressed by current and depth (cobbles in fast
+Rivers meander, braid, form pools, riffles and gravel bars. On flat valley floors, wide gentle rivers get a **meander
+belt grown by a meander-migration model** (after [meanderpy](https://github.com/zsylvester/meanderpy): bends grow,
+skew downstream and are cut off at their necks), so bends widen with the river, and **oxbow lakes** (filling in with
+age), point bars and scroll-bar ridges inside the bends are left on the floodplain (`worldgen.river_meanders`, on by
+default). Beds are dressed by current and depth (cobbles in fast
 water, gravel, then sand, mud and clay in the slow shallows), with damp banks, boulders, driftwood and water plants that
 follow the climate.
 
@@ -472,6 +476,28 @@ them; shadows away from the sun; stacks over a colour fill), and **Wind** draws 
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
 fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
 
+### Settlements in place of vanilla villages *(fork)*
+Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.
+- **Placed by livability**, not on a grid: climate (warmth, growing season), water, soil quality, altitude and relief
+  decide where settlements are and how large they grow (3 to 50 buildings). The spacing grows with the world scale.
+- **Laid out on the terrain**: a main street (paved more often the larger the place), a square in larger villages,
+  arteries and lanes; bridges, and quays that follow the river bank or the coast. About 80 % of a settlement's area is
+  farmland (fields, pasture, orchards, outlying farmsteads), sprawling further round larger villages.
+- **Buildings drawn procedurally** in a regional style: timber frames with log posts standing proud of plank or daub
+  infill, stone ground floors, stair and slab roofs (gabled, hipped, gambrel, flat in the dry south) with a 1-block
+  overhang, shutters, flower boxes, chimneys, furnished rooms and clutter outside. Materials follow the climate and the
+  trees that grow there (oak and dark oak, spruce in the cold, acacia and mud brick in hot dry country, jungle and
+  bamboo in the wet tropics). Types: cottages and longhouses, two-storey houses, farmhouses, chapel or parish church
+  (west tower with belfry and spire, buttressed nave, chancel, walled churchyard), village hall, tavern, smithy,
+  communal bakehouse, smokehouse, tannery, woodcutter's yard, kilns, granary, root cellar, barn, stable (horses),
+  coop (chickens), watermill or windmill, market stalls, well. Villagers live in the beds and work at the job blocks.
+- **Roads between settlements** that follow the terrain (valley floors, contours, zig-zags on hills, bridges where
+  rivers are narrow): footpaths to hamlets, dirt and gravel roads, wider trunk roads between large villages, paved near
+  large ones; milestones, wayside crosses, signposts, the odd inn at a crossroads and outlying houses near larger
+  villages. **Travellers** walk or ride the roads near players and stay in the village they reach.
+- `/td-village` finds the nearest settlement (`/td-village roads` lists its roads); `worldgen.villages`,
+  `worldgen.village_rarity`, `worldgen.village_roads` and `worldgen.travellers` in the configuration.
+
 ### Terrain explorer (`/td-explore`)
 `/td-explore` prints a link (e.g. `http://localhost:19801/#k=…`) to an interactive map in your browser. Use it to scout
 continents, mountains, islands, climates and biomes before travelling there.
@@ -582,6 +608,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
 | `/td-ambient` *(fork, client)* | The positional ambient sounds: `status` (what plays, where, how loud, occlusion; the scanner's cost per tick), `cells` (the best clusters of leaves, grass, sand, rivers, lakes and shore near you; the distant shore), `probe` (wind, gusts, wave height and period, ridge, shelter here) |
+| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet; `roads` lists its roads, `travellers` counts the travellers on the roads |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
@@ -827,6 +854,17 @@ plausible; please report anything odd.
 - **Modernisation features**: written by Claude Code (Anthropic), directed and play-tested by this fork's maintainer.
 - **Inspiration**: this fork's realism features were inspired by the **Still Life** mod and, to some extent, by
   **FT's Geology** mod. No code or assets were taken from either.
+- **Meander model**: the river meander-migration model (`hydro/MeanderModel.java`) is a Java implementation of the
+  method of [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License 2.0), after
+  Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering: a simulation approach*, Water
+  Resources Research 20(11), and Sylvester, Z., Durkin, P. and Covault, J.A. (2019), *High curvatures drive river
+  meandering*, Geology 47(3). It is adapted (fixed reach ends, a valley-floor belt, a recursive upstream convolution)
+  and carries meanderpy's notice in its header.
+- **Coastline evolution** (wave-shaped sandy coasts: smooth bays, spits, cuspate forelands) re-implements the method of
+  the **Coastline Evolution Model** (CEM) of A. Ashton, A. B. Murray and O. Arnoult ("Formation of coastline features
+  by large-scale instabilities induced by high-angle waves", Nature 414, 2001) and A. Ashton and A. B. Murray
+  ("High-angle wave instability and emergent shoreline shapes", JGR 111, 2006), distributed through CSDMS. No CEM
+  code is included. Switch: `worldgen.coastline_evolution` (on by default).
 - **Photon** is by Benjamin Stott ([sixthsurge](https://github.com/sixthsurge/photon)) and is under
   [its own licence](https://github.com/sixthsurge/photon/blob/main/LICENSE); this fork ships none of its code and only
   patches a copy on your computer.
@@ -837,6 +875,18 @@ headers:
 - `pipeline/EDMScheduler.java`: Apache License 2.0, from the TSAIL Team and the Hugging Face Team;
 - `pipeline/FastNoiseLite.java`: MIT License, Jordan Peck and contributors;
 - `explorer/Colormaps.java`: colour tables from matplotlib, under the matplotlib licence.
+- `hydro/MeanderModel.java`: after meanderpy, Copyright (c) Zoltán Sylvester, Apache License 2.0
+  (http://www.apache.org/licenses/LICENSE-2.0); changes from meanderpy are described in the file.
+- `hydro/DeltaRCM.java`: deltas after [pyDeltaRCM](https://github.com/DeltaRCM/pyDeltaRCM) (MIT License; Moodie et al.
+  2021, JOSS; Liang et al. 2015, Earth Surface Dynamics), an independent reduced-complexity rewrite.
+- `lem/LandscapeEvolution.java` (optional landscape-evolution pass, `worldgen.landscape_evolution`): a Java
+  translation of parts of **Tadpole 2.0** (MIT License, copyright (c) 2017-2026 MITGeomorph; Perron, Kirchner &
+  Dietrich 2008, 2009; Perron 2011) and **Landlab** (MIT License, copyright (c) 2013 The Landlab Team; Hobley et al.
+  2017, Barnhart et al. 2020: FastscapeEroder, ThresholdEroder, TaylorNonLinearDiffuser, PriorityFloodFlowRouter).
+  Methods: Braun & Willett 2013 (implicit stream power), Barnes, Lehman & Mulla 2014 (Priority-Flood), Shobe, Tucker
+  & Barnhart 2017 (smooth threshold), Roering, Kirchner & Dietrich 1999 and Ganti et al. 2012 (nonlinear creep),
+  Freeman 1991 (multiple flow directions), Campforts et al. 2022 (threshold slopes). Both notices are kept in the
+  source header.
 
 The Terrain Diffusion models are downloaded from their original source at first launch and are not part of this
 repository.

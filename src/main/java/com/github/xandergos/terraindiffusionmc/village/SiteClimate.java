@@ -1,0 +1,137 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.farming.FarmModel;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.weather.Seasons;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * How well the large-scale climate of a place suits farming villages, from the climate the terrain model is
+ * conditioned on (one value per 7.68 km coarse cell, {@link LocalTerrainProvider#conditioningClimate}): pure,
+ * deterministic per seed and cheap (no model runs), so settlement placement never generates terrain.
+ *
+ * <p>Livability is the product of:
+ * <ul>
+ *   <li><b>warmth</b>: a warmest month of 10-16 degC and up (cereals ripen) and a growing season (months above
+ *   5 degC) of a quarter to over half the year, with a mild penalty for very hot annual means;</li>
+ *   <li><b>water</b>: the moisture index P/PET 0.15-0.55 and up (deserts ~0), slightly less in the very wettest
+ *   climates;</li>
+ * </ul>
+ * then multiplied by the <b>soil</b> the climate makes ({@link FarmModel#soilBaseFromClimate}: rich in temperate
+ * sub-humid country, leached in the wet tropics, thin in the cold and the desert) and by an altitude penalty (none
+ * below 1800 m, zero by 3500 m). Water access, flatness and the biome of the actual site are judged later from the
+ * terrain itself ({@link SettlementPlanner}).
+ */
+public final class SiteClimate {
+    /** Coarse-cell climate supplier, replaceable for tools: {@code [elev m, T degC, BIO4 x100, P mm, BIO15 %]} of one cell. */
+    public interface Source {
+        float[] cell(int ci, int cj);
+    }
+
+    /** Default source: the world pipeline's conditioning climate (null before a world is loaded). */
+    public static final Source WORLD = (ci, cj) -> {
+        float[][] c = LocalTerrainProvider.conditioningClimate(ci, cj, ci + 1, cj + 1);
+        return c == null ? null : new float[]{c[0][0], c[1][0], c[2][0], c[3][0], c[4][0]};
+    };
+
+    private static volatile Source source = WORLD;
+    private static final ConcurrentHashMap<Long, float[]> CELLS = new ConcurrentHashMap<>();
+
+    private SiteClimate() {
+    }
+
+    public static void setSource(Source s) {
+        source = s;
+        CELLS.clear();
+    }
+
+    public static void clear() {
+        CELLS.clear();
+    }
+
+    /** Climate of a coarse cell, cached. */
+    static float[] cell(int ci, int cj) {
+        long k = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        float[] v = CELLS.get(k);
+        if (v != null) return v;
+        v = source.cell(ci, cj);
+        if (v == null) return null;
+        if (CELLS.size() > 65536) CELLS.clear();
+        CELLS.put(k, v);
+        return v;
+    }
+
+    /**
+     * The climate at block (x, z), bilinear between coarse cell centres: {elevation m, annual mean degC at that
+     * elevation, warmest-month amplitude K, precipitation mm, P/PET}; null without a world.
+     *
+     * @param cellBlocks width of a coarse cell in blocks (256 x scale)
+     */
+    public static float[] at(double x, double z, int cellBlocks) {
+        double fx = x / cellBlocks - 0.5, fz = z / cellBlocks - 0.5;
+        int cj = (int) Math.floor(fx), ci = (int) Math.floor(fz);
+        double tx = fx - cj, tz = fz - ci;
+        float[] a = cell(ci, cj), b = cell(ci, cj + 1), c = cell(ci + 1, cj), d = cell(ci + 1, cj + 1);
+        if (a == null || b == null || c == null || d == null) return null;
+        float[] m = new float[5];
+        for (int k = 0; k < 5; k++)
+            m[k] = (float) ((a[k] * (1 - tx) + b[k] * tx) * (1 - tz) + (c[k] * (1 - tx) + d[k] * tx) * tz);
+        float elev = m[0];
+        float t = m[1] - 6.5f * Math.max(0f, elev) / 1000f;
+        float amp = (float) (Math.max(0f, m[2]) / 100f * Math.sqrt(2.0));
+        float p = Math.max(0f, m[3]);
+        return new float[]{elev, t, amp, p, Seasons.humidityIndex(p, t)};
+    }
+
+    /** Suitability 0..1 of a climate from {@link #at} (0 at sea, on ice, in desert interiors and high mountains). */
+    public static float suitability(float[] c) {
+        if (c == null) return 0f;
+        float elev = c[0], t = c[1], amp = c[2], hi = c[4];
+        if (elev < -30f) return 0f;
+        float warm = t + amp;
+        float season;
+        if (amp < 0.5f) season = t > 5f ? 1f : 0f;
+        else season = (float) (Math.acos(Math.max(-1f, Math.min(1f, (5f - t) / amp))) / Math.PI);
+        float warmth = smooth(warm, 10f, 16f) * smooth(season, 0.25f, 0.55f) * (1f - 0.45f * smooth(t, 26f, 32f));
+        float water = smooth(hi, 0.15f, 0.55f) * (1f - 0.35f * smooth(hi, 2.5f, 5f));
+        float soil = FarmModel.soilBaseFromClimate(t, hi);
+        float alt = 1f - smooth(elev, 1800f, 3500f);
+        return (float) Math.sqrt(warmth * water) * (0.3f + 0.7f * soil) * alt;
+    }
+
+    /**
+     * Coarse relief (m per km): the elevation gradient of the conditioning field across one coarse cell each way. The
+     * conditioning field is smooth (a cell is 7.7 km of world at every scale), so this only separates mountain and
+     * hill country from plains and broad valleys; the planner still checks the real slopes.
+     */
+    public static float relief(double x, double z, int cellBlocks) {
+        float[] e = at(x + cellBlocks, z, cellBlocks), w = at(x - cellBlocks, z, cellBlocks);
+        float[] n = at(x, z - cellBlocks, cellBlocks), s = at(x, z + cellBlocks, cellBlocks);
+        if (e == null || w == null || n == null || s == null) return 0f;
+        double km = 2.0 * 7.68;   // a coarse cell (256 x scale blocks) is 7.68 km of world at every scale
+        double gx = (e[0] - w[0]) / km, gz = (s[0] - n[0]) / km;
+        return (float) Math.hypot(gx, gz);
+    }
+
+    /** Relief factor 0.15..1 for {@link #relief}: 1 below 8 m/km, 0.15 above 40 m/km. */
+    public static float flatness(float relief) {
+        return 1f - 0.85f * smooth(relief, 8f, 40f);
+    }
+
+    /** Full suitability of a place: climate and soil ({@link #suitability}) times the relief factor. */
+    public static float suitabilityAt(double x, double z, int cellBlocks) {
+        float[] c = at(x, z, cellBlocks);
+        float s = suitability(c);
+        return s <= 0f ? 0f : s * flatness(relief(x, z, cellBlocks));
+    }
+
+    /** Suitability class for statistics: 0 none (<0.05), 1 poor, 2 fair, 3 good, 4 excellent. */
+    public static int suitabilityClass(float s) {
+        return s < 0.05f ? 0 : s < 0.25f ? 1 : s < 0.45f ? 2 : s < 0.65f ? 3 : 4;
+    }
+
+    static float smooth(float x, float a, float b) {
+        float u = Math.max(0f, Math.min(1f, (x - a) / (b - a)));
+        return u * u * (3 - 2 * u);
+    }
+}

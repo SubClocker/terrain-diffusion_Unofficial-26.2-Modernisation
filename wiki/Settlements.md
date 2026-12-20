@@ -1,0 +1,166 @@
+# Settlements
+
+Terrain Diffusion worlds do not generate vanilla villages. The mod places its own settlements instead: hamlets of 3
+buildings up to villages of about 50, sited by how livable the land is, laid out on the real terrain, and built from
+procedurally drawn buildings in a regional style. Everything is decided from the coarse terrain and climate the world
+already has, so placing a village never runs the terrain model again.
+
+## Where settlements are
+
+- **Livability** decides both where a settlement is and how large it grows: warmth and growing season, fresh water
+  nearby (rivers, lakes, springs; the coast counts less), soil quality (the same soil model as
+  [Farming and Soil](Farming-and-Soil.md)), altitude and relief. Deserts, ice, high mountains and swamps get few or
+  none; fertile river valleys get the most and the largest.
+- **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
+  farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
+  2,350 at scale 8). Poorer land is sparser.
+- The site needs flat enough ground for a core; buildings never stand in water, on cliffs or cut more than 3 blocks
+  into a slope (6 for root cellars, which are dug into it).
+
+## Layout
+
+- A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
+  (dirt path, gravel, cobbles, stone bricks in villages of 25+). Arteries and lanes branch off it.
+- A **square** in villages of 12+ buildings, with a well and, from 20 buildings, market stalls.
+- **Bridges** where a street crosses water and **quays** along the river bank or the coast in some waterside villages.
+- About 80 % of a settlement's area is **farmland**: fields, pasture, orchards, fenced or walled (dry-stone walls in
+  cold uplands, hedges elsewhere), and outlying **farmsteads** (a farmhouse, a barn and a coop, stable or granary
+  round a yard). Larger villages sprawl further. Fields stop at a farmstead's yard (grass and trodden earth round the
+  buildings) and leave a grass verge along every farm track, so no crops grow under houses or on paths.
+- Every building faces a street, the square, a quay or (for farmsteads) its yard; its door opens onto that frontage.
+
+## What a settlement contains
+
+Houses fill most plots. Special buildings depend on size and surroundings:
+
+| Building | When | Notes |
+|---|---|---|
+| Well | 5+ buildings | On the square in larger places |
+| Granary | 6+ | One more per 16 buildings beyond the first 16 |
+| Chapel | 7-14 | Replaced by the church from 15 |
+| Smithy | 8+ | |
+| Barn | 9+ | One more per 16 buildings beyond the first 16 |
+| Tavern | 10+ | |
+| Watermill or windmill | 10+ | Watermill only on a river or lake bank; otherwise a windmill on high ground |
+| Stable | 12+ | Horses or donkeys |
+| Coop | one per 12 buildings | Chickens |
+| Bakehouse (communal) | 14+ | |
+| Parish church | 15+ | Walled churchyard from 25 buildings |
+| Root cellar | one per 15 buildings | Dug into a slope where there is one |
+| Woodcutter's yard | 16+ | Only where woodland is near (at least ~4 % of the surroundings forested) |
+| Smokehouse | 18+ | |
+| Village hall | 20+ | |
+| Tannery | 22+ | Only near fresh water |
+| Kiln | 25+ | A second from 30 buildings; charcoal clamp or brick bottle kiln |
+| Market stalls | 20+ | 2 + 1 per 12 buildings |
+
+## How the buildings are drawn
+
+Each building is a procedural design drawn from its plot's seed, so no two are alike, but the same plot always draws
+the same building (designs are drawn chunk by chunk and agree across chunk borders).
+
+- **Regional style** from the climate and the trees that grow there:
+  - *Temperate*: oak, dark oak or birch frames; plank, white daub (calcite) or stripped-log infill; cobblestone or
+    stone-brick ground floors; oak, spruce, dark-oak or slate (deepslate) roofs.
+  - *Cold*: spruce frames and boards, dark roofs, steeper pitch, heavier chimneys.
+  - *Hot and dry*: mud brick, packed mud, sandstone or terracotta walls with acacia beams; flat roofs with parapets and
+    projecting vigas (45 %), otherwise shallow tile roofs.
+  - *Steppe*: low houses, packed mud and granite, shallow roofs.
+  - *Wet tropics*: jungle, mangrove and bamboo, steep roofs with wide eaves.
+- **Frames**: log corner and bay posts standing proud of the wall plane, beams at each floor, corbels under jetties.
+- **Roofs**: gabled, hipped or (barns) gambrel with a 1-block overhang. Steep roofs are rows of stairs rising one block
+  per row (hip corners take the stair corner shapes) with a slab ridge cap; shallow roofs (dry and steppe country) are
+  slabs rising half a block per row; gambrels have stairs up to the knee and slabs above. No full blocks in the roof
+  slopes. A few percent of the slabs in an alternate shade for weathering; gable ends filled with infill and king posts.
+- **Stairs** inside two-storey houses rise half a block per step, the last step level with the upper floor, with
+  headroom kept and the way onto the bottom step kept free of furniture.
+- **Ground floors** of two-storey houses in stone; plinths on sloping plots; mossy and cracked stone here and there.
+- **Details**: shutters (open trapdoors), window boxes and flower pots, door lanterns on brackets, benches, firewood
+  stacks, barrels, composters, laundry lines, lantern posts, chimneys with smoking campfires.
+- **Interiors**: beds, tables and chairs, stoves, rugs, chests, bookshelves, hanging lanterns. Every enclosed floor is
+  lit (no hostile spawns indoors).
+
+### Types
+
+| Type | Design |
+|---|---|
+| House | Cottage or longhouse (living end and byre with hay and a cow or sheep), one or two storeys, sizes 9x8 to 15x9 (footprint with eaves), walls 4-5 blocks high |
+| Tall house | Two storeys, stone ground floor, stair, often a jetty |
+| Farmhouse | Larger house with a composter (farmer) outside, often with a byre |
+| Tavern | Two storeys, double doors, taproom with counter, barrels and tables, sign and lantern, rooms upstairs |
+| Village hall | Stone arcade and office below (librarian lectern, cartographer table), timber-framed hall above with a long table, outside stair, bell turret |
+| Chapel | Nave and narrower chancel, tall windows, bell-cote with a bell on the west gable, pews, altar (cleric's brewing stand) |
+| Parish church | West tower with string courses, belfry with louvres and bell, spire or battlements; buttressed nave with tall windows, lower chancel, pews, aisle carpet, lectern. Stone, or timber in cold wooded country, adobe-coloured in the dry south. Larger villages: walled churchyard with lych-gate, path, graves and a yew |
+| Smithy | Open forge front, hearth with chimney, blast furnace (armorer), smithing table (toolsmith), grindstone (weaponsmith), anvil |
+| Bakehouse | Brick dome oven at the back, smoker (butcher), furnaces, flour sacks, woodpile |
+| Smokehouse | Tall shed with vents, smouldering campfire, hanging chains, smoker (butcher) |
+| Tannery | Open shed with vats, drying racks, cauldron (leatherworker) |
+| Woodcutter's yard | Fenced yard, open log shed, log piles, sawhorse, chopping block, hut with a fletching table (fletcher) |
+| Kiln | Charcoal clamp (earth mound with fires) or brick bottle kiln; stonecutter (mason), clay and bricks |
+| Granary | Raised on staddle stones, steps up, hay, sacks and barrels, composter (farmer) |
+| Root cellar | Earth mound or hillside with a stone vault below ground, stair down, stores, vent |
+| Barn | Stone plinth, board walls, gambrel or gable roof, big doors, hay loft with ladder and hoist beam, stalls with cows or sheep |
+| Stable | Aisle with stalls and gates, hay and water, horses or donkeys (12+ buildings), loom (shepherd) |
+| Coop | Fenced run and raised hen house, 2-4 chickens |
+| Watermill | Stone ground floor on the bank, wheel on a water race, millstone and hopper |
+| Windmill | Octagonal tower, turning cap, four sails with cloth, millstone, ladder to the upper floor |
+| Market stall | Wool canopy and counter with wares |
+| Well | Stone shaft with water, posts, roof, chain |
+
+### Villagers and animals
+
+Villagers are spawned with the buildings: one per bed in houses, the tavern and the hall, and one for each building
+without beds that has a job block. Job blocks match the building (see the table), so villagers can claim them as
+workplaces. Animals (cows, sheep, horses, donkeys, chickens) are spawned in barns, byres, stables and coops and do not
+despawn.
+
+## Roads and travellers
+
+**Which settlements are linked.** A relative-neighbourhood graph over the settlement list: two settlements are joined
+when no third one is closer to both of them than they are to each other, up to 6 times the settlement spacing of the
+world scale. Large villages (20+ buildings) are also joined to each other by trunk roads up to 10 times the spacing.
+Links that touch a hamlet of 5 or fewer buildings are footpaths, and about a third of the links between two small
+hamlets are left out, so some remote hamlets stay unlinked. Links whose line would cross open sea are dropped. The
+graph is worked out from the settlement list alone (no terrain), so any chunk knows which roads pass through it.
+
+**Routing.** The rough line of a road meanders gently between the two settlements' farmland edges. Inside each
+terrain tile the real road is a least-cost path over the finished ground between the points where that line crosses
+the tile's edges: climbing costs a lot (a 2-block step almost forbids a column), so roads keep to valley floors and
+follow contours with zig-zags on hills; rivers cost per column crossed, so they are crossed where narrow; the sea is
+avoided. Inside a settlement's own area the road runs on from the farmland edge to the nearest street exit, around the
+plots and farmsteads. The walking level follows a running mean of the ground, at most 2 blocks above or below it
+(light cuts and embankments) and at most 1 block between neighbouring columns.
+
+**Classes.** Footpaths 1-2 wide (dirt path), roads 3 wide (dirt path, coarse dirt, gravel), trunk roads 4-5 wide
+(gravel and coarse dirt, packed mud in dry country). Near villages of 25+ buildings the roads are paved (cobblestone
+and stone bricks, mud bricks in dry country) with slab half-steps. Rivers are crossed on plank decks just above the
+water with fence rails and posts that let the water through (nothing is dammed); high embankments get a guard fence.
+
+**Along the roads.** Milestones every 500 blocks, a wayside cross on some long roads, a cross and a signpost where a
+road meets a site that could not hold a village (a crossroads, or a lone farmstead at a dead end), an inn at
+crossroads of trunk roads, and one or two outlying houses or farmhouses beside each road near villages of 15+
+buildings.
+
+**Travellers.** Near players (40-96 blocks away, on a road already generated) a few travellers set out: villagers on
+foot, some riding a saddled horse, and the odd wandering trader, at most 3 within 160 blocks of a player and 24 in all.
+They follow the routed road towards one of its two settlements; on arrival villagers stay as residents (a rider gets
+off; the horse stays if the village has few horses) and traders go about their trade. One that makes no progress is
+pushed ahead along the road; a stuck rider gets off and walks. Travellers more than 160 blocks from every player are
+removed, and travellers saved with a world are removed when they load (their trip is not saved), so they never pile up.
+
+## Configuration and commands
+
+| Key | Default | Meaning |
+|---|---|---|
+| `worldgen.villages` | `true` | Generate settlements at all |
+| `worldgen.village_rarity` | `1.0` | Distance factor between settlements (2 = a quarter as many, 0.5 = four times as many); 0.05-20 |
+| `worldgen.village_roads` | `true` | Roads between settlements |
+| `worldgen.travellers` | `true` | Travellers on the roads near players |
+
+`/td-village` reports the nearest settlement: where it is, how many buildings, how suitable the site is, its footprint
+and whether it has been generated yet. It only searches the settlement list and never generates terrain.
+`/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
+counts the travellers on the roads and what became of them.
+
+Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
+chunks.

@@ -86,10 +86,45 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether the native ground gets the landscape-evolution pass (valleys graded by river incision,
+     * walls cut back to the rock's critical slope; a port of Tadpole and Landlab). Off by default.
+     */
+    public static boolean landscapeEvolution() {
+        return readBoolean("worldgen.landscape_evolution", false);
+    }
+
+    /**
+     * Whether sandy coasts are reshaped by waves (smooth bays, spits, cuspate forelands; see the coastline
+     * evolution pass of the pipeline). Off by default.
+     */
+    public static boolean coastlineEvolution() {
+        return readBoolean("worldgen.coastline_evolution", false);
+    }
+
+    /**
      * Whether new chunks get hoodoos (thin rock spires in dry, eroded country). Off by default.
      */
     public static boolean hoodoos() {
         return readBoolean("worldgen.hoodoos", false);
+    }
+
+    /**
+     * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
+     * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
+     * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.
+     */
+    public static boolean riverDeltasRcm() {
+        return readBoolean("worldgen.river_deltas_rcm", true);
+    }
+
+    /**
+     * Whether meandering rivers (wide, gentle, single-channel reaches) get a meander belt grown by a
+     * migration model after meanderpy (Howard and Knutson 1984; Sylvester et al. 2019), with oxbow
+     * lakes where loops were cut off. False keeps the previous planform. Applies to chunks generated
+     * from now on (relief version 7 worlds).
+     */
+    public static boolean riverMeanders() {
+        return readBoolean("worldgen.river_meanders", true);
     }
 
     /**
@@ -454,4 +489,11 @@ public final class TerrainDiffusionConfig {
         }
     }
 
+
+    /**
+     * Planet worlds: glacial character in cold mountain ranges (broad troughs between sharp ridges). On by default.
+     */
+    public static boolean glacialLandforms() {
+        return readBoolean("worldgen.glacial_landforms", true);
+    }
 }

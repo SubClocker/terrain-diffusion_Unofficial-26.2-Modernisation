@@ -112,6 +112,7 @@ public final class ExplorerServer {
         server.createContext("/api/frontiers", guard(ExplorerServer::handleFrontiers));
         server.createContext("/api/frontier_edit", guard(ExplorerServer::handleFrontierEdit));
         server.createContext("/api/frontier_stats", heavy(guard(ExplorerServer::handleFrontierStats)));
+        server.createContext("/api/frontier_river", heavy(guard(ExplorerServer::handleFrontierRiver)));
         server.createContext("/api/planet_grid", heavy(guard(ExplorerServer::handlePlanetGrid)));
         // Requests that may wait for the terrain pipeline run on their own pool (see heavy()), so the page, the
         // players, waypoints and teleport keep answering while tiles compute. The pipeline itself still runs one
@@ -1150,6 +1151,19 @@ public final class ExplorerServer {
      * length, width and the climate and relief of one frontier: see {@link ExplorerFrontierStats#stats}. A POST only
      * because a frontier does not fit a query string; it reads the world and changes nothing.
      */
+    /** POST /api/frontier_river {rings | chunks} → the longest river inside one frontier: see {@link ExplorerFrontierStats#river}. */
+    private static void handleFrontierRiver(HttpExchange ex) throws IOException {
+        if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
+        try {
+            sendJson(ex, 200, ExplorerFrontierStats.river(readJsonObject(ex, 8 << 20)));
+        } catch (IllegalArgumentException | IllegalStateException | ClassCastException | IndexOutOfBoundsException e) {
+            sendError(ex, 400, String.valueOf(e.getMessage()));
+        } catch (Exception e) {
+            LOG.error("explorer frontier river error", e);
+            sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
+    }
+
     private static void handleFrontierStats(HttpExchange ex) throws IOException {
         if (!ex.getRequestMethod().equalsIgnoreCase("POST")) { send405(ex); return; }
         try {

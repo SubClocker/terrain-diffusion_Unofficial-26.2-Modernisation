@@ -299,6 +299,12 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /** Runs {@code task} with this world's drainage network on the inference thread and waits for it. */
+    public static <T> T withHydro(java.util.function.Function<com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork, T> task)
+            throws Exception {
+        return submitToInferenceThread(() -> task.apply(getInstance().pipeline.hydro()));
+    }
+
     /** River courses of a block of coarse cells (rows ci0..ci1, columns cj0..cj1), for the explorer and tools. */
     public static com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers[] getRiverCells(
             int ci0, int cj0, int ci1, int cj1) throws Exception {
@@ -427,8 +433,9 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldGlacial.version() << 3;      // 2 bits
         f |= com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 5;        // 2 bits
         f |= modelDetailMode << 7;                                                            // 2 bits
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldErosion.version() << 9;       // 1 bit
-        f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;      // 1 bit
+        f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldErosion.version() << 10;      // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 11;    // 1 bit
         return f;
     }
 

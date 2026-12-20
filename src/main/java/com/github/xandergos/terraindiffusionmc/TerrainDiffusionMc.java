@@ -77,6 +77,11 @@ public class TerrainDiffusionMc implements ModInitializer {
         registerFeature("palm", new com.github.xandergos.terraindiffusionmc.worldgen.PalmFeature());
         registerFeature("cypress", new com.github.xandergos.terraindiffusionmc.worldgen.CypressFeature());
         com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.register();
+        // settlements (in place of vanilla villages): drawn at the surface-structures step in every biome of the mod
+        registerFeature("settlement", new com.github.xandergos.terraindiffusionmc.village.SettlementFeature());
+        BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
+                GenerationStep.Decoration.SURFACE_STRUCTURES,
+                ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "settlement")));
         // river beds and banks in every biome of the mod (the feature does nothing without rivers)
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
                 GenerationStep.Decoration.LOCAL_MODIFICATIONS,
@@ -88,6 +93,8 @@ public class TerrainDiffusionMc implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LocalTerrainProvider.clearCache();
+            com.github.xandergos.terraindiffusionmc.village.SettlementIndex.clear();
+            com.github.xandergos.terraindiffusionmc.village.SettlementVeto.clear();
             ExplorerServer.setGameServer(server);
             WorldScaleManager.prepareForServer(server);
         });
@@ -161,7 +168,9 @@ public class TerrainDiffusionMc implements ModInitializer {
                 com.github.xandergos.terraindiffusionmc.farming.FarmCommands.register(dispatcher);
                 com.github.xandergos.terraindiffusionmc.indoor.IndoorCommands.register(dispatcher);
                 com.github.xandergos.terraindiffusionmc.body.BodyCommands.register(dispatcher);
+                com.github.xandergos.terraindiffusionmc.village.VillageCommands.register(dispatcher);
         });
+        com.github.xandergos.terraindiffusionmc.village.Travellers.register();
         com.github.xandergos.terraindiffusionmc.weather.WeatherBootstrap.init();
         com.github.xandergos.terraindiffusionmc.explorer.MapFrontiersBridge.register();
     }

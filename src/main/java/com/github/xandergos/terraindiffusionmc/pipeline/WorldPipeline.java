@@ -961,8 +961,11 @@ public final class WorldPipeline implements AutoCloseable {
         // neither recurses into the other, and the glacial overprint lands on the eroded ground
         if (com.github.xandergos.terraindiffusionmc.world.WorldErosion.on())
             flat = ErosionSculpt.apply(this, i1, j1, i2, j2, flat);
-        return com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on()
-                ? GlacialSculpt.apply(this, i1, j1, i2, j2, flat) : flat;
+        if (com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on())
+            flat = GlacialSculpt.apply(this, i1, j1, i2, j2, flat);
+        if (LandscapeEvolutionPass.on()) flat = LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat);
+        // wave-driven sandy coastlines (CoastEvolution)
+        return CoastEvolution.on() ? CoastEvolution.apply(this, i1, j1, i2, j2, flat) : flat;
     }
 
     long glacialSeed() {
