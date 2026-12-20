@@ -121,6 +121,8 @@ public final class RiverRouter {
     static final float MOUTH_GRADE = 0.008f;
     /** Channel widths before the sea over which a river runs straight (and as many again easing into its bends). */
     static final float MOUTH_STRAIGHT_W = 5f;
+    /** Widths of a reach that must be free to meander (about two bends) for its meander belt to grow. */
+    static final float MEANDER_MIN_FREE_W = 24f;
     /** Water this much (m) above the ground makes a lake that fills its basin, not just a channel. */
     static final float LAKE_MIN_DEPTH = 3f;
     /** {@code Tree.badness()} of a way out that is barred. */
@@ -5527,7 +5529,9 @@ public final class RiverRouter {
                     if (meandered || dl < 1e-6f || w[t] < PLAN_MIN_W) continue;
                     float ds = Math.max(1e-3f, s[t1] - s[t0]);
                     float slope = Math.abs(lv[a + t0] - lv[a + t1]) / ds;
-                    float flat = Math.max(0f, Math.min(1f, 1f - slope / 0.004f));
+                    // (steeper rivers still wind down their valleys, if less: about sinuosity 1.4 under
+                    // 2 %, 1.2 at 2-4 % and little above, after Rosgen's channel types)
+                    float flat = 1f / (1f + slope / 0.015f);
                     float amp = PLAN_MEANDER * w[t] * flat * smoothstep(Math.max(0f, Math.min(1f, ends)))
                             * smoothstep(Math.max(0f, Math.min(1f, (w[t] - PLAN_MIN_W) / PLAN_MIN_W)));
                     float m = 0.8f * (float) Math.sin(2 * Math.PI * phase + p0) + 0.4f * (float) Math.sin(Math.PI * 1.13f * phase + p1);
@@ -5779,7 +5783,12 @@ public final class RiverRouter {
                     best = Math.max(best, m);
                     wsum += w[t];
                 }
-                if (best < 0.3 || total < 30.0 * wsum / len) return false;
+                // (and enough of it free to meander, about two bends' length: a short gentle stretch
+                // between steeper ones grows no bend, and the river would run straight; it then
+                // takes the side-to-side swing that follows its valley instead)
+                double free = 0.0;
+                for (int t = 1; t < len; t++) if (mob[t] >= 0.3 && mob[t - 1] >= 0.3) free += s1[t] - s1[t - 1];
+                if (best < 0.3 || total < 30.0 * wsum / len || free < MEANDER_MIN_FREE_W * wsum / len) return false;
                 // where a node may lie: the band planform allows by the vertex nearest its place along
                 float[] gmax = new float[len], gmin = new float[len], margin = new float[len];
                 for (int t = 0; t < len; t++) {
