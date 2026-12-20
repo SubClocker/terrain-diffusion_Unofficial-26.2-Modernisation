@@ -5788,7 +5788,15 @@ public final class RiverRouter {
                 // takes the side-to-side swing that follows its valley instead)
                 double free = 0.0;
                 for (int t = 1; t < len; t++) if (mob[t] >= 0.3 && mob[t - 1] >= 0.3) free += s1[t] - s1[t - 1];
-                if (best < 0.3 || total < 30.0 * wsum / len || free < MEANDER_MIN_FREE_W * wsum / len) return false;
+                // (and a stretch free to meander far enough from both ends for the model to judge
+                // how far its belt has grown, LOCAL_W widths either way and as far again: on a
+                // shorter reach the run stops before its first step and leaves the course as it was
+                // nudged)
+                boolean judged = false;
+                for (int t = 0; t < len && !judged; t++) {
+                    judged = mob[t] > 0.5 && Math.min(s1[t], total - s1[t]) > 2.0 * MeanderModel.LOCAL_W * w[t];
+                }
+                if (best < 0.3 || total < 30.0 * wsum / len || free < MEANDER_MIN_FREE_W * wsum / len || !judged) return false;
                 // where a node may lie: the band planform allows by the vertex nearest its place along
                 float[] gmax = new float[len], gmin = new float[len], margin = new float[len];
                 for (int t = 0; t < len; t++) {
