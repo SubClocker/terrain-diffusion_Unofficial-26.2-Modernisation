@@ -404,6 +404,12 @@ final class RiverCarver {
                         float strength = Math.max(0.3f, Math.min(1f, 0.35f + near.slope[p] * 120f)) * (1f - 0.4f * u * u);
                         flow[p] = near.slope[p] < 0f ? 0 : (short) ((angle << 8) | Math.max(1, Math.min(255, Math.round(strength * 255f))));
                         anyWater = true;
+                    } else if (v4 && yw == sea && ground0[p] >= 0f && yOf(toShort(h), scale) < sea) {
+                        // a channel at sea level cut into land by the coast is the sea's: its water
+                        // stands at sea level (still), so no dry trench lies below the sea inland
+                        water[p] = toShort(0f);
+                        flow[p] = 0;
+                        anyWater = true;
                     }
                 } else {
                     // a bar standing out of the water: flush with it, or a block above
