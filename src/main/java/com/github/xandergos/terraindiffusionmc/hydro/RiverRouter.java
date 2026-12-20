@@ -2046,9 +2046,11 @@ public final class RiverRouter {
                 float l = endType[id] == JOIN ? lvAt[path[len - 1]] : outLevel[path[len - 1]];
                 if (!Float.isNaN(l)) endFloor = l;
                 // (never held above the ground of its own course by the water it ends in: it
-                // meets that below its surface)
+                // meets that below its surface only where its ground dips below that water; where
+                // the ground only lies within its incision of it, the stream runs shallower there
+                // and meets the water at its level, an accordant junction)
                 float low = Float.MAX_VALUE;
-                for (int t = 0; t < len - 1; t++) low = Math.min(low, z[path[t]] - incision(q[t]));
+                for (int t = 0; t < len - 1; t++) low = Math.min(low, z[path[t]]);
                 if (len > 1 && endFloor > low) {
                     endFloor = low;
                     held++;
