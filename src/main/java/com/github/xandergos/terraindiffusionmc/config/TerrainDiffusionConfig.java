@@ -446,4 +446,12 @@ public final class TerrainDiffusionConfig {
     public static boolean glacialLandforms() {
         return readBoolean("worldgen.glacial_landforms", true);
     }
+
+    /**
+     * Planet worlds: mountain ranges, plateaus and the sea floor from simulated plate motions and the erosion of
+     * what they raise, instead of placed by the coasts. Read when a planet world is created; it keeps its choice.
+     */
+    public static boolean planetTectonics() {
+        return readBoolean("worldgen.planet_tectonics", false);
+    }
 }

@@ -12,7 +12,7 @@ import java.util.Map;
  * generating the chunks they had.
  *
  * <p>To add a feature: a holder like {@link WorldGlacial} with a {@code KEY}, and one line in each
- * of {@link #applySaved}, {@link #applyNew}, {@link #applyClassic} and {@link #storeNew}.
+ * of {@link #applySaved}, {@link #applyNew}, {@link #applyClassic}, {@link #storeNew} and {@link #storeClassic}.
  */
 public final class FeatureVersions {
     public static final Codec<Map<String, Integer>> CODEC = Codec.unboundedMap(Codec.STRING, Codec.INT);
@@ -29,26 +29,31 @@ public final class FeatureVersions {
     public static boolean applySaved(WorldScaleSettingsState s) {
         boolean changed = false;
         changed |= WorldGlacial.set(s.getFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC));
+        changed |= WorldTectonics.set(s.getFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED));
         return changed;
     }
 
     /** A world being created: every feature at its current version. */
     public static void applyNew() {
         WorldGlacial.set(WorldGlacial.CURRENT);
+        WorldTectonics.set(WorldTectonics.forNewWorld());
     }
 
     /** A played world without saved settings: the classic versions. */
     public static void applyClassic() {
         WorldGlacial.set(WorldGlacial.CLASSIC);
+        WorldTectonics.set(WorldTectonics.PLACED);
     }
 
     /** Stores the current versions in a new world's settings. */
     public static void storeNew(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
+        s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.version());
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
     public static void storeClassic(WorldScaleSettingsState s) {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC);
+        s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED);
     }
 }

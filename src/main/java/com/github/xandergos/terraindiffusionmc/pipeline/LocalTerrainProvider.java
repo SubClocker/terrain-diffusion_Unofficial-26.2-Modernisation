@@ -144,6 +144,8 @@ public final class LocalTerrainProvider {
     private static volatile ContinentSize instanceContinents = ContinentSize.DEFAULT;
     /** Whether the pipeline is built for a planet world. */
     private static volatile boolean instancePlanet = false;
+    /** Whether the planet the pipeline is built for has its relief from the plates. */
+    private static volatile boolean instanceTectonics = false;
 
     private final WorldPipeline pipeline;
 
@@ -164,12 +166,15 @@ public final class LocalTerrainProvider {
         if (models == null) throw new IllegalStateException("PipelineModels failed to load");
         ContinentSize continents = ContinentSize.current();
         boolean planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+        boolean plates = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
         if (INSTANCE == null) {
             INSTANCE = new LocalTerrainProvider(seed, continents, planet, models);
             instanceSeed = seed;
             instanceContinents = continents;
             instancePlanet = planet;
-        } else if (instanceSeed != seed || instanceContinents != continents || instancePlanet != planet) {
+            instanceTectonics = plates;
+        } else if (instanceSeed != seed || instanceContinents != continents || instancePlanet != planet
+                || planet && instanceTectonics != plates) {
             LocalTerrainProvider provider = INSTANCE;
             try {
                 submitToInferenceThread(() -> {
@@ -182,6 +187,7 @@ public final class LocalTerrainProvider {
             instanceSeed = seed;
             instanceContinents = continents;
             instancePlanet = planet;
+            instanceTectonics = plates;
             CACHE.clear();
             PENDING.clear();
         }
@@ -199,6 +205,7 @@ public final class LocalTerrainProvider {
             PipelineModels models = PipelineModels.getInstance();
             if (models == null) throw new IllegalStateException("PipelineModels failed to load");
             instancePlanet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active();
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
             INSTANCE = new LocalTerrainProvider(0L, ContinentSize.current(), instancePlanet, models);
             instanceSeed = 0L;
             instanceContinents = ContinentSize.current();
@@ -277,6 +284,7 @@ public final class LocalTerrainProvider {
             instanceSeed = newSeed;
             instanceContinents = continents;
             instancePlanet = planet;
+            instanceTectonics = com.github.xandergos.terraindiffusionmc.world.WorldTectonics.on();
             CACHE.clear();
             PENDING.clear();
             return null;
@@ -434,6 +442,7 @@ public final class LocalTerrainProvider {
         f |= com.github.xandergos.terraindiffusionmc.world.WorldFalls.version() << 5;        // 2 bits
         f |= modelDetailMode << 7;                                                            // 2 bits
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
+        f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         return f;
     }
 
