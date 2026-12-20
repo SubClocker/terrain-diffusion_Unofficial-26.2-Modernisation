@@ -64,6 +64,11 @@ public final class LocalTerrainProvider {
          * tiles without desert). Set once, right after construction, by the tile generator.
          */
         public byte[][] desert;
+        /**
+         * Relief version 7: the river bed per channel column ({@link Riverbed}: grain size and
+         * morphological unit; 0 unknown), or null. Set once, right after construction.
+         */
+        public byte[][] bed;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -571,6 +576,10 @@ public final class LocalTerrainProvider {
             o.desert = new byte[H][];
             for (int r = 0; r < H; r++) o.desert[r] = d.desert[H - 1 - r];
         }
+        if (d.bed != null) {
+            o.bed = new byte[H][];
+            for (int r = 0; r < H; r++) o.bed[r] = d.bed[H - 1 - r];
+        }
         if (d.shore != null) {
             int W = d.width;
             o.shore = new short[H * W];
@@ -616,10 +625,18 @@ public final class LocalTerrainProvider {
             heights[k] = p[k].height;
         }
         out.flora = FloraGrid.stackRows(grids, heights);
-        boolean shore = false, desert = false;
+        boolean shore = false, desert = false, bed = false;
         for (HeightmapData d : p) {
             shore |= d.shore != null;
             desert |= d.desert != null;
+            bed |= d.bed != null;
+        }
+        if (bed) {
+            out.bed = new byte[H][];
+            int row = 0;
+            for (HeightmapData d : p) {
+                for (int r = 0; r < d.height; r++, row++) out.bed[row] = d.bed != null ? d.bed[r] : new byte[W];
+            }
         }
         if (desert) {
             out.desert = new byte[H][];
@@ -658,6 +675,7 @@ public final class LocalTerrainProvider {
         short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
+        byte[][] bed = a.bed != null || b.bed != null ? new byte[H][W] : null;
         int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
         for (int r = 0; r < H; r++) {
             long i = (long) i1 + r;
@@ -674,6 +692,7 @@ public final class LocalTerrainProvider {
                         water[r][col] = a.water != null ? a.water[r][col] : HeightmapData.NO_WATER;
                         flow[r][col] = a.flow != null ? a.flow[r][col] : 0;
                     }
+                    if (bed != null && a.bed != null) bed[r][col] = a.bed[r][col];
                     continue;
                 }
                 h[r][col] = (short) Math.round(w * a.heightmap[r][col] + (1 - w) * b.heightmap[r][col]);
@@ -690,6 +709,7 @@ public final class LocalTerrainProvider {
                     water[r][col] = s.water != null ? s.water[r][col] : HeightmapData.NO_WATER;
                     flow[r][col] = s.flow != null ? s.flow[r][col] : 0;
                 }
+                if (bed != null && s.bed != null) bed[r][col] = s.bed[r][col];
             }
         }
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
@@ -697,6 +717,7 @@ public final class LocalTerrainProvider {
         out.flora = a.flora != null ? a.flora : b.flora;
         out.shore = shore;
         out.desert = desert;
+        out.bed = bed;
         return out;
     }
 
@@ -799,6 +820,7 @@ public final class LocalTerrainProvider {
         short[][] water = anyWater ? new short[H][W] : null, flow = anyWater ? new short[H][W] : null;
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
+        byte[][] bed = a.bed != null || b.bed != null ? new byte[H][W] : null;
         for (int c = 0; c < W; c++) {
             double t = (c + 0.5) / W;
             double w = 1 - t * t * (3 - 2 * t);
@@ -814,12 +836,14 @@ public final class LocalTerrainProvider {
                     water[r][c] = s.water != null ? s.water[r][c] : HeightmapData.NO_WATER;
                     flow[r][c] = s.flow != null ? s.flow[r][c] : 0;
                 }
+                if (bed != null && s.bed != null) bed[r][c] = s.bed[r][c];
             }
         }
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
         out.flora = FloraGrid.fadeColumns(a.flora, b.flora);
         out.shore = shore;
         out.desert = desert;
+        out.bed = bed;
         return out;
     }
 
@@ -1369,13 +1393,16 @@ public final class LocalTerrainProvider {
     private static HeightmapData buildHeightmapData(float[] elevFlat, short[] biomeFlat, float[] regionalFlat,
                                                     RiverCarver.Result rivers, int H, int W) {
         short[][] water = null, flow = null;
+        byte[][] bed = null;
         if (rivers != null) {
             short[] wf = cropInner(rivers.water(), H, W), ff = cropInner(rivers.flow(), H, W);
             water = new short[H][W];
             flow = new short[H][W];
+            if (rivers.bed() != null) bed = new byte[H][W];
             for (int r = 0; r < H; r++) {
                 System.arraycopy(wf, r * W, water[r], 0, W);
                 System.arraycopy(ff, r * W, flow[r], 0, W);
+                if (bed != null) System.arraycopy(rivers.bed(), (r + 1) * (W + 2) + 1, bed[r], 0, W);
             }
         }
         short[][] heightmap = new short[H][W];
@@ -1388,6 +1415,8 @@ public final class LocalTerrainProvider {
                 biomeIds[r][c]  = biomeFlat[r * W + c];
                 regional[r][c]  = (short) Math.max(-32768, Math.min(32767, Math.round(regionalFlat[r * W + c])));
             }
-        return new HeightmapData(heightmap, biomeIds, regional, water, flow, W, H);
+        HeightmapData out = new HeightmapData(heightmap, biomeIds, regional, water, flow, W, H);
+        out.bed = bed;
+        return out;
     }
 }

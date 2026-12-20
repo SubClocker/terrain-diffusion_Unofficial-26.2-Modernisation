@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
+import com.github.xandergos.terraindiffusionmc.pipeline.Riverbed;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
@@ -51,6 +52,14 @@ import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConf
  * moss; rivers of wet, warm country are muddy, mossy and full of plants; cold rivers are gravel
  * and cobbles with little growing in them.
  *
+ * <p>Where the terrain tile carries the bed of the channel (relief version 7, see {@link
+ * Riverbed}) its material follows the grain size the river's own flow sorts there, by the
+ * Shields criterion: boulders and cobbles in steep mountain streams, gravel down the middle
+ * course, sand in the gentle lower course and silt and mud by the sea; riffles coarser than
+ * pools, point bars sand or fine gravel. Steep streams step down over rows of boulders
+ * (step-pools) and cascades are strewn with them. The climate still tints each material (moss
+ * in wet country, red sand in the desert).
+ *
  * <p>The work goes in three passes over the chunk: the ground, then rocks and driftwood, then
  * plants, so nothing placed later breaks what was placed before. Whether a rock or a log lies at
  * a spot, and how it lies, depends only on the terrain tile and the position, so one that
@@ -81,6 +90,8 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         final boolean[] bar = new boolean[n * n];
         /** Top solid block of the terrain as generated. */
         final int[] ground = new int[n * n];
+        /** The bed of the channel ({@link Riverbed} code; 0 unknown). */
+        final byte[] bed = new byte[n * n];
 
         Window(int cx, int cz) {
             x0 = cx - MARGIN;
@@ -122,6 +133,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 if (d.water == null) continue;
                 short w = d.water[lz][lx];
                 int f = d.flow != null ? d.flow[lz][lx] & 0xffff : 0;
+                if (d.bed != null) win.bed[k] = d.bed[lz][lx];
                 if (w != HeightmapData.NO_WATER) {
                     win.wTop[k] = HeightConverter.convertToMinecraftHeight(w) - 1;
                     win.flow[k] = f;
@@ -155,9 +167,9 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 int top = tops[dz * 16 + dx];
                 Climate cl = climate[dz * 16 + dx];
                 if (win.wTop[k] != Integer.MIN_VALUE) {
-                    placed |= bedGround(level, pos, x, z, top, win.wTop[k], win.flow[k], cl);
+                    placed |= bedGround(level, pos, x, z, top, win.wTop[k], win.flow[k], win.bed[k], cl);
                 } else if (win.bar[k]) {
-                    placed |= barGround(level, pos, x, z, top, nearestFlow(win, x, z), cl);
+                    placed |= barGround(level, pos, x, z, top, nearestFlow(win, x, z), win.bed[k], cl);
                 } else {
                     int[] near = nearestWater(win, x, z);
                     if (near != null) placed |= shoreGround(level, pos, x, z, top, near[0], near[2], cl, seed);
@@ -210,15 +222,17 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         return speed >= 0.75f || (depth >= 3 && speed >= 0.45f);
     }
 
-    /** A column under river or lake water: its bed by depth and current. */
-    private boolean bedGround(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, int wl, int f, Climate cl) {
+    /** A column under river or lake water: its bed by grain size where known, else by depth and current. */
+    private boolean bedGround(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, int wl, int f, int code,
+                              Climate cl) {
         int depth = wl - top;   // blocks of water over the bed
         if (depth < 1) return false;
         float speed = (f & 0xff) / 255f;   // 0 in a lake
         float p = PATCH.GetNoise(x, z), zone = ZONE.GetNoise(x, z);
         boolean fast = fast(depth, speed);
         boolean mid = !fast && (depth >= 2 || speed >= 0.5f);
-        BlockState bedState = fast ? scour(cl, p, zone) : mid ? middle(cl, p, zone, depth) : fine(cl, p, zone);
+        BlockState bedState = Riverbed.known(code) ? grain(Riverbed.psi(code), cl, p, zone)
+                : fast ? scour(cl, p, zone) : mid ? middle(cl, p, zone, depth) : fine(cl, p, zone);
         if (!soft(level.getBlockState(pos.set(x, top, z)))) return false;
         level.setBlock(pos, bedState, 2);
         if (soft(level.getBlockState(pos.set(x, top - 1, z)))) level.setBlock(pos, under(bedState), 2);
@@ -226,10 +240,13 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     }
 
     /** A bar standing out of the water: gravel by fast water, sand or silt by slow. */
-    private boolean barGround(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, int f, Climate cl) {
+    private boolean barGround(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, int f, int code, Climate cl) {
         if (!soft(level.getBlockState(pos.set(x, top, z)))) return false;
         float speed = (f & 0xff) / 255f, p = PATCH.GetNoise(x, z), zone = ZONE.GetNoise(x, z);
-        BlockState s = speed >= 0.5f || cl == Climate.COLD ? (p > 0.45f ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState())
+        // (relief version 7) a bar of the river's finer load: gravel where that is gravel, else sand
+        BlockState s = Riverbed.known(code) ? (Riverbed.psi(code) >= 2 ? (p > 0.6f ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState())
+                : Riverbed.psi(code) >= -4 ? sand(cl, zone) : grain(Riverbed.psi(code), cl, p, zone))
+                : speed >= 0.5f || cl == Climate.COLD ? (p > 0.45f ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState())
                 : fine(cl, p, zone);
         level.setBlock(pos, s, 2);
         if (soft(level.getBlockState(pos.set(x, top - 1, z)))) level.setBlock(pos, under(s), 2);
@@ -262,8 +279,23 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         long seed = ch.seed();
         int ground = win.ground[k];
         if (win.wTop[k] != Integer.MIN_VALUE) {
-            int wl = win.wTop[k], depth = wl - ground, f = win.flow[k];
+            int wl = win.wTop[k], depth = wl - ground, f = win.flow[k], code = win.bed[k];
             float speed = (f & 0xff) / 255f;
+            if (Riverbed.known(code)) {
+                // (relief version 7) a step of a step-pool stream: a row of boulders across it
+                if (Riverbed.unit(code) == Riverbed.STEP && ch.contains(x, z) && depth >= 1) {
+                    if (step(ch, win, pos, x, z, climateAt(ch, win, x, z, pos))) return true;
+                }
+                // boulders where the bed is boulders and cobbles, thickest in cascades
+                int psi = Riverbed.psi(code);
+                float rate = Riverbed.unit(code) == Riverbed.CASCADE ? 0.07f : psi >= 8 ? 0.035f : psi >= 7 ? 0.012f
+                        : psi >= 5 ? 0.004f : 0f;
+                if (depth < 1 || hash(seed, x, z, 1) >= rate) return false;
+                Climate cl = climateAt(ch, win, x, z, pos);
+                boolean any = boulder(ch, win, pos, x, z, wl, cl, true);
+                any |= pocket(ch, win, pos, x, z, f, cl);
+                return any;
+            }
             // (relief version 4) steep mountain streams are strewn with boulders the water cannot move
             float rate = 0.006f;
             if (WorldRelief.channels() && speed >= 0.75f) rate += 0.03f * Math.min(1f, (speed - 0.75f) / 0.2f);
@@ -327,6 +359,26 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
             }
         }
         return any;
+    }
+
+    /**
+     * The step of a step-pool stream at a column: a boulder standing to the water's surface, or a
+     * waterlogged slab, a submerged lip the water pours over; a stream a block or two wide gets
+     * the lip, so the row never dams it.
+     */
+    private boolean step(Chunk ch, Window win, BlockPos.MutableBlockPos pos, int x, int z, Climate cl) {
+        WorldGenLevel level = ch.level();
+        int t = ch.top(x, z);
+        pos.set(x, t + 1, z);
+        if (!isWater(level.getBlockState(pos))) return false;
+        int wet = (win.water(x - 1, z) ? 1 : 0) + (win.water(x + 1, z) ? 1 : 0) + (win.water(x, z - 1) ? 1 : 0) + (win.water(x, z + 1) ? 1 : 0);
+        float hh = hash(ch.seed(), x, z, 30);
+        if (wet >= 3 && hh < 0.5f) {
+            level.setBlock(pos, rock(cl, hash(ch.seed(), x, z, 31)), 2);
+        } else {
+            level.setBlock(pos, waterlogged(slab(cl, PATCH.GetNoise(x, z))), 2);
+        }
+        return true;
     }
 
     /** Gravel or sand dropped in the slack water a few blocks downstream of a boulder. */
@@ -446,6 +498,42 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     // ------------------------------------------------------------------
     // Materials
     // ------------------------------------------------------------------
+
+    /**
+     * The bed by its grain size class (log2 of the D50 in mm): boulders (256 mm and up),
+     * cobbles (64 to 256), gravel (2 to 64), sand (1/16 to 2), silt and clay; the climate tints
+     * each (moss on wet stones, red sand in the desert, mud in warm wet country).
+     */
+    private static BlockState grain(int psi, Climate cl, float p, float zone) {
+        float v = 0.5f + 0.5f * p;
+        boolean mossy = cl == Climate.WET || (cl == Climate.TEMPERATE && zone > -0.2f);
+        if (psi >= 8) {   // boulders
+            if (mossy && v < 0.35f) return Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+            if (v < 0.65f) return Blocks.COBBLESTONE.defaultBlockState();
+            return v < 0.85f ? Blocks.STONE.defaultBlockState() : Blocks.ANDESITE.defaultBlockState();
+        }
+        if (psi >= 6) {   // cobbles
+            if (v < 0.55f) return mossy && v < 0.2f ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
+            return Blocks.GRAVEL.defaultBlockState();
+        }
+        if (psi >= 3) {   // medium and coarse gravel
+            return v < 0.85f ? Blocks.GRAVEL.defaultBlockState() : Blocks.COBBLESTONE.defaultBlockState();
+        }
+        if (psi >= 1) {   // fine gravel
+            return v < 0.6f ? Blocks.GRAVEL.defaultBlockState() : sand(cl, zone);
+        }
+        if (psi >= -4) {   // sand
+            return psi >= 0 && v > 0.85f ? Blocks.GRAVEL.defaultBlockState() : sand(cl, zone);
+        }
+        // silt and clay
+        if (cl == Climate.ARID) return v < 0.5f ? Blocks.CLAY.defaultBlockState() : sand(cl, zone);
+        if (cl == Climate.WET) return v < 0.6f ? Blocks.MUD.defaultBlockState() : Blocks.CLAY.defaultBlockState();
+        return v < 0.45f ? Blocks.MUD.defaultBlockState() : Blocks.CLAY.defaultBlockState();
+    }
+
+    private static BlockState sand(Climate cl, float zone) {
+        return cl == Climate.ARID && zone > 0.35f ? Blocks.RED_SAND.defaultBlockState() : Blocks.SAND.defaultBlockState();
+    }
 
     /** Deep, fast water: scoured cobbles and bare rock. */
     private static BlockState scour(Climate cl, float p, float zone) {

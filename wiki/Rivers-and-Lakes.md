@@ -237,6 +237,11 @@ In new worlds a dedicated feature dresses the beds and banks of every river and 
 water depth and current come with the terrain, so the materials follow the river's own shape: noise only breaks each
 material into patches.
 
+Since relief version 7 the bed of a river channel is shaped and sorted by physical models instead: pools and point
+bars in bends after pyRiverBed, riffles and pools, step-pools in steep streams, and a grain size by the Shields
+criterion that fines downstream to sand and, by the sea, mud. See [[Riverbeds]]. What follows still holds for lakes
+and older worlds.
+
 **Sorting by current and depth:**
 
 | Where | Rule | Material |

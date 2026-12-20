@@ -1,0 +1,249 @@
+package com.github.xandergos.terraindiffusionmc.pipeline;
+
+import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
+
+/**
+ * The bed of a river channel as its flow shapes and sorts it (relief version 7): bend
+ * topography, riffles and pools, step-pools, and the size of the bed material. Every quantity
+ * is a function of the reach and the position in it, so the bed is the same whichever tile
+ * carves it; nothing here moves a channel or its water.
+ *
+ * <ul>
+ *   <li><b>Bend topography</b>, as in pyRiverBed (Li and Garcia 2021) after Beck (1988),
+ *       Ikeda, Parker and Sawai (1981) and Johannesson and Parker (1989): the transverse bed
+ *       slope is {@code S_T = A H C_lag xi}, with Beck's scour factor
+ *       {@code A = 3.8 (1 + beta / 6.96 exp(-6.96 / beta))}, {@code beta = b / H}, and the
+ *       curvature phase-lagged downstream by an upstream-only triangular kernel four channel
+ *       widths long. The depth grows linearly towards the outer bank, {@code h_c + S_T n}, and
+ *       decays exponentially towards the inner bank, {@code h_c exp(-S_T n / H)}, with the
+ *       centre-line depth {@code h_c} fixed by conserving the cross-section's area.</li>
+ *   <li><b>Riffles and pools</b> in gravel-bed, low-gradient reaches (slope under about 1%):
+ *       pools at the (lagged) bends and riffles at the crossings between them; on straight
+ *       stretches free pools every five to seven channel widths (Leopold, Wolman and Miller
+ *       1964; Keller and Melhorn 1978). Sand-bed reaches keep only the bend pools.</li>
+ *   <li><b>Channel type by slope</b> (Montgomery and Buffington 1997): pool-riffle below 1%,
+ *       plane-bed 1 to 3%, step-pool 3 to 8%, cascade above. Steps lie
+ *       {@code L = 0.31 S^-1.19} metres apart (Chin 1999), between one and four channel widths,
+ *       and stand as high as the boulders that build them (about the D84, twice the D50), held
+ *       to {@code 0.5 .. 2 S L} (Abrahams, Li and Atkinson 1995).</li>
+ *   <li><b>Bed material</b> by the Shields criterion: the D50 at which
+ *       {@code tau* = H S / (R D)} ({@code R = 1.65}) is 0.045 at bankfull, the threshold of a
+ *       mobile armour (Parker et al. 2007), which fines the bed downstream as the slope falls.
+ *       On slopes over about 0.8% the threshold rises as {@code 0.15 S^0.25} (Lamb, Dietrich and
+ *       Venditti 2008), and the D50 is held to 1.5 m.
+ *       Where that is finer than fine gravel the bed is sand, carried in live bed at a bankfull
+ *       Shields number of about one (sand-bed rivers, Parker et al. 2007), and in the backwater
+ *       zone of a river's mouth ({@code L_b = H / S}) it fines on to silt and mud
+ *       (Nittrouer et al. 2012; Lamb et al. 2012). Pools are finer than riffles and point bars
+ *       finer still.</li>
+ * </ul>
+ */
+public final class Riverbed {
+    /** Submerged specific gravity of quartz, (rho_s - rho) / rho. */
+    static final float R = 1.65f;
+    /** Bankfull Shields number of a gravel bed at the threshold of its armour. */
+    static final float TAU_GRAVEL = 0.045f;
+    /** Bankfull Shields number of a sand bed in live-bed transport. */
+    static final float TAU_SAND = 1.0f;
+    /** The finest gravel a gravel bed keeps (m): finer than this, the bed is sand. */
+    static final float GRAVEL_MIN = 0.004f;
+    /** pyRiverBed's phase lag strength, in channel widths, and its transverse slope corrector. */
+    static final float LAG_WIDTHS = 4f, XI = 1f;
+    /** The coarsest D50 (m): steeper still, a channel is cut in bedrock and strewn with boulders of about this size. */
+    static final float D_MAX = 1.5f;
+    /** Pool and riffle depth: {@code 1 +- RP_AMP} times the mean depth. */
+    static final float RP_AMP = 0.3f;
+
+    /** Morphological units, stored with the grain size in a bed code. */
+    public static final int RUN = 0, POOL = 1, RIFFLE = 2, STEP = 3, BAR = 4, CASCADE = 5;
+
+    private Riverbed() {
+    }
+
+    // ------------------------------------------------------------------
+    // Bed codes: grain size class (log2 of D50 in mm, rounded) and unit
+    // ------------------------------------------------------------------
+
+    /** The bed code of a column: 0 where unknown. */
+    static byte code(float d50m, int unit) {
+        int psi = Math.round((float) (Math.log(Math.max(1e-6f, d50m) * 1000f) / Math.log(2)));
+        int g = Math.max(-9, Math.min(12, psi)) + 10;   // 1 .. 22
+        return (byte) ((unit << 5) | g);
+    }
+
+    /** Whether a bed code says anything. */
+    public static boolean known(int code) {
+        return (code & 31) != 0;
+    }
+
+    /** The grain size class of a bed code: log2 of the D50 in millimetres (sand 2 mm is 1, a 256 mm boulder 8). */
+    public static int psi(int code) {
+        return (code & 31) - 10;
+    }
+
+    /** The morphological unit of a bed code. */
+    public static int unit(int code) {
+        return (code >> 5) & 7;
+    }
+
+    // ------------------------------------------------------------------
+    // Along a reach
+    // ------------------------------------------------------------------
+
+    /** What the bed model needs of a reach, per vertex. */
+    static final class Profile {
+        /** Phase-lagged curvature (1/m), signed as the reach's. */
+        final float[] cLag;
+        /** Largest lagged bend tightness |C_lag| B within four widths either way. */
+        final float[] bendEnv;
+        /** Water-surface slope, averaged over ten widths (at least 300 m). */
+        final float[] slope;
+        /** Reach-scale D50 (m). */
+        final float[] d50;
+        /** Mean flow depth at bankfull (m), unfloored. */
+        final float[] h;
+        /** Free riffle-pool wavelength, in half widths (10 to 14: five to seven widths). */
+        final float freeWave;
+        final boolean still;
+
+        Profile(int n, float freeWave, boolean still) {
+            cLag = new float[n];
+            bendEnv = new float[n];
+            slope = new float[n];
+            d50 = new float[n];
+            h = new float[n];
+            this.freeWave = freeWave;
+            this.still = still;
+        }
+    }
+
+    /** The bed profile of a reach; {@code salt} varies the free riffle spacing between rivers. */
+    static Profile profile(RiverRouter.Reach r, int salt) {
+        int n = r.n;
+        float freeWave = 2f * (5f + 2f * ((salt * 0.618034f) % 1f));
+        boolean still = r.kind == RiverRouter.OXBOW;
+        Profile pr = new Profile(n, freeWave, still);
+        float[] al = r.along;
+        // phase lag (pyRiverBed planform.phase_lag): C_lag(s) = sum w(xi) C(s - xi), w falling
+        // linearly from the node to zero LAG_WIDTHS channel widths upstream; the continuous
+        // form of its node kernel, weighted by the nodes' spacing as the vertices here are not
+        // evenly spaced. Kept to zero on a crossing's corridor (detail 0), as the curvature is
+        for (int k = 0; k < n; k++) {
+            float win = LAG_WIDTHS * 2f * r.halfWidth[k];
+            float sw = 0f, s = 0f;
+            for (int j = k; j >= 0; j--) {
+                float xi = al[k] - al[j];
+                if (xi >= win && j < k) break;
+                float w = win > 0f ? Math.max(0f, 1f - xi / win) : 1f;
+                float ds = 0.5f * ((j + 1 < n ? al[j + 1] - al[j] : 0f) + (j > 0 ? al[j] - al[j - 1] : 0f));
+                w *= Math.max(1e-3f, ds);
+                s += w * r.curvature[j];
+                sw += w;
+            }
+            pr.cLag[k] = (sw > 0f ? s / sw : r.curvature[k]) * r.detail[k];
+        }
+        for (int k = 0; k < n; k++) {
+            float b = 2f * r.halfWidth[k], reach = 4f * b, env = 0f;
+            for (int j = k; j >= 0 && al[k] - al[j] <= reach; j--) env = Math.max(env, Math.abs(pr.cLag[j]) * 2f * r.halfWidth[j]);
+            for (int j = k + 1; j < n && al[j] - al[k] <= reach; j++) env = Math.max(env, Math.abs(pr.cLag[j]) * 2f * r.halfWidth[j]);
+            pr.bendEnv[k] = env;
+        }
+        // water-surface slope over ten widths (at least 300 m), so the steps of the
+        // block-rounded levels and short falls do not set the bed
+        for (int k = 0; k < n; k++) {
+            float half = Math.max(150f, 10f * r.halfWidth[k]);
+            int k0 = k, k1 = k;
+            while (k0 > 0 && al[k] - al[k0 - 1] <= half) k0--;
+            while (k1 < n - 1 && al[k1 + 1] - al[k] <= half) k1++;
+            float len = al[k1] - al[k0];
+            pr.slope[k] = still || len <= 0f ? 0f : Math.max(0f, r.level[k0] - r.level[k1]) / len;
+        }
+        float end = al[n - 1];
+        for (int k = 0; k < n; k++) {
+            float h = Math.max(0.05f, r.depth[k]);
+            pr.h[k] = h;
+            float s = pr.slope[k];
+            float d;
+            if (still) {
+                d = 8e-6f;   // an oxbow: still water settles mud
+            } else {
+                // (on steep slopes the threshold rises, 0.15 S^0.25, Lamb, Dietrich and Venditti
+                // 2008; the same 0.045 below a slope of about 0.8%)
+                d = h * s / (R * Math.max(TAU_GRAVEL, 0.15f * (float) Math.pow(s, 0.25)));
+                if (d < GRAVEL_MIN) {
+                    // too gentle to hold gravel: a sand bed in live-bed transport
+                    d = h * s / (R * TAU_SAND);
+                    d = Math.max(d, 1.25e-4f);
+                }
+                if (r.mouth) {
+                    // the backwater zone of the mouth: the flow slows towards the sea and drops
+                    // its sand, leaving silt and mud by the shore
+                    float lb = Math.max(300f, Math.min(30000f, h / Math.max(1e-5f, s)));
+                    float f = Math.min(1f, (end - al[k]) / lb);
+                    d *= 0.04f + 0.96f * f * f;
+                }
+                d = Math.min(d, D_MAX);
+            }
+            pr.d50[k] = d;
+        }
+        return pr;
+    }
+
+    // ------------------------------------------------------------------
+    // Across and along the channel
+    // ------------------------------------------------------------------
+
+    /** Beck's (1988) scour factor from the half-width to depth ratio. */
+    static float scourFactor(float b, float h) {
+        float beta = Math.max(0.05f, b / h);
+        return 3.8f * (1f + beta / 6.96f * (float) Math.exp(-6.96f / beta));
+    }
+
+    /**
+     * The flow depth (m) at signed distance {@code n} (m, positive towards the side the
+     * curvature's sign calls outer) from the centre line of a channel of half width {@code b}
+     * and mean depth {@code h} whose transverse bed slope is {@code st}, by pyRiverBed's
+     * {@code compute_bed}. {@code out[1]} gets how far the column is up the point bar (0 to 1).
+     */
+    static float beckDepth(float n, float b, float h, float st, float[] out) {
+        float mag = Math.max(Math.abs(st), 1e-8f);
+        float hc = (4f * b * h * mag - mag * mag * b * b) / (2f * b * mag + 2f * h - 2f * h * (float) Math.exp(-mag * b / h));
+        float p = st * n;   // positive on the pool side
+        float z;
+        if (p >= 0f) {
+            z = hc + p;
+            out[1] = 0f;
+        } else {
+            z = hc * (float) Math.exp(p / h);
+            out[1] = 1f - z / hc;
+        }
+        out[0] = hc;
+        return z;
+    }
+
+    /** Montgomery and Buffington (1997): pool-riffle weight, fading out between 0.8 and 1.2% slope. */
+    static float poolRiffle(float s) {
+        return 1f - RiverRouter.smoothstepPublic(clamp01((s - 0.008f) / 0.004f));
+    }
+
+    /** Step-pool weight: in from 2.5 to 3.5%, out to cascade from 7.5 to 8.5%. */
+    static float stepPool(float s) {
+        return RiverRouter.smoothstepPublic(clamp01((s - 0.025f) / 0.01f)) * (1f - cascade(s));
+    }
+
+    /** Cascade weight: steeper than about 8%. */
+    static float cascade(float s) {
+        return RiverRouter.smoothstepPublic(clamp01((s - 0.075f) / 0.01f));
+    }
+
+    /** Chin (1999) step wavelength (m), held between one and four channel widths and at least {@code least}. */
+    static float stepLength(float s, float width, float least) {
+        float l = 0.31f * (float) Math.pow(Math.max(s, 1e-3f), -1.19);
+        l = Math.max(width, Math.min(4f * width, l));
+        return Math.max(least, l);
+    }
+
+    static float clamp01(float x) {
+        return Math.max(0f, Math.min(1f, x));
+    }
+}
