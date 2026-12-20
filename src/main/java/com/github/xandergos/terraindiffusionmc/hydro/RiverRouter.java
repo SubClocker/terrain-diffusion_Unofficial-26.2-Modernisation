@@ -117,6 +117,8 @@ public final class RiverRouter {
     static final float CUT_MAX = 20f;
     /** Deepest a river's way out of a lake, or down from where it enters a cell, is cut (m); deeper, it is barred. */
     static final float OUTLET_MAX_CUT = 60f;
+    /** Steepest grade (m/m) of a river's water over its way down to the sea. */
+    static final float MOUTH_GRADE = 0.008f;
     /** Water this much (m) above the ground makes a lake that fills its basin, not just a channel. */
     static final float LAKE_MIN_DEPTH = 3f;
     /** {@code Tree.badness()} of a way out that is barred. */
@@ -1315,7 +1317,16 @@ public final class RiverRouter {
                 if (!v4 || entries.isEmpty()) continue;
                 finalExit = -1;
             }
-            int mode = finalExit >= 0 ? Tree.EDGE : (ownSea && !lost ? Tree.SEA : Tree.SINK);
+            boolean toCoast = v4 && ex != null && ex.level < 0f && grid.fineSea();
+            if (toCoast) {
+                // the network sends the river over the cell's edge into the sea, but the real coast
+                // lies in this cell: the river ends where its course first meets the sea here, with
+                // its mouth there, not in a trench run out to a crossing offshore
+                notes.append(String.format(" [mouth at the coast: exit %d at %.0f offshore]", finalExit, ex.level));
+                finalExit = -1;
+                ex = null;
+            }
+            int mode = finalExit >= 0 ? Tree.EDGE : ((ownSea || toCoast) && !lost ? Tree.SEA : Tree.SINK);
             float qOut = ex != null ? ex.q : 0f;
             if (mode != Tree.EDGE) {
                 for (Crossing e : entries) qOut += e.q;
@@ -2830,6 +2841,18 @@ public final class RiverRouter {
 
         /** Whether each body of {@link #water()} is the open sea: 0 not yet known, 1 yes, 2 no. */
         private byte[] openBody;
+
+        /** Whether the finished ground of the cell itself holds sea (a few hectares below sea level). */
+        boolean fineSea() {
+            if (fine == null) return false;
+            int pad = FineGround.PAD, cells = HydroNetwork.CELL, wetPx = 0;
+            for (int row = 0; row < cells; row += 2) {
+                for (int col = 0; col < cells; col += 2) {
+                    if (fine.g[(row + pad) * fine.n + col + pad] < 0f && ++wetPx >= 64) return true;
+                }
+            }
+            return false;
+        }
 
         /** Standing water on the finished ground with all of the cell's lakes (terrain version 4). */
         Water water() {
@@ -7363,6 +7386,12 @@ public final class RiverRouter {
                         float u = (endAlong - along[k]) / span;
                         // (not on a crossing's corridor, which the cell beside carves at the crossing's level)
                         if (u < 1f) ol[k] = Math.min(ol[k], ol[k] - ol[k] * (1f - smoothstep(Math.max(0f, u))) * detail[k]);
+                        // and no steeper than MOUTH_GRADE over the way there: a river held up
+                        // behind a coastal rise cuts its valley down through it to the sea rather
+                        // than falling to sea level over its last few widths (which made a fall
+                        // with a dry trench below sea level beyond it)
+                        float cap = Math.max(0f, (endAlong - along[k]) * MOUTH_GRADE);
+                        if (ol[k] > cap) ol[k] -= (ol[k] - cap) * detail[k];
                     }
                 }
                 // (relief version 7) the width and depth each vertex would take from its banks and
