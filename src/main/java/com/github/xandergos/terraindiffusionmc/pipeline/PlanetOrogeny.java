@@ -63,6 +63,8 @@ final class PlanetOrogeny {
      * relief of their thickening, and the sea floor their depth.
      */
     final boolean fromPlates;
+    /** With the plates: a compact read-only copy of them for maps (plate of each cell, crust age, boundaries); else null. */
+    PlanetMap.Tectonics tectonics;
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
     private float[] gRug, gFloor;
     float gainA = 1, gainB = 1;
@@ -218,6 +220,7 @@ final class PlanetOrogeny {
         }
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
+        this.tectonics = tect == null ? null : PlanetMap.Tectonics.of(tect);
         final PlanetTectonics tc = tect;
 
         // ---- landmasses and their true areas (M km2)

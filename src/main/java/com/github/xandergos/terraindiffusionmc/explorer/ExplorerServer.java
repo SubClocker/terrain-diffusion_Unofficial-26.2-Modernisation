@@ -72,6 +72,11 @@ public final class ExplorerServer {
     /** Map colours of river and lake water: deeper than the pale blue of shallow sea. */
     private static final float[] RIVER_RGB = {0.13f, 0.40f, 0.85f}, LAKE_RGB = {0.24f, 0.53f, 0.90f};
 
+    /** Whether a world is open (the live weather and the game clock are then the game's). */
+    static boolean worldOpen() {
+        return GAME_SERVER != null;
+    }
+
     public static void setGameServer(MinecraftServer server) {
         GAME_SERVER = server;
         lastPlayers = List.of();
@@ -114,6 +119,7 @@ public final class ExplorerServer {
         server.createContext("/api/frontier_stats", heavy(guard(ExplorerServer::handleFrontierStats)));
         server.createContext("/api/frontier_river", heavy(guard(ExplorerServer::handleFrontierRiver)));
         server.createContext("/api/planet_grid", heavy(guard(ExplorerServer::handlePlanetGrid)));
+        ExplorerApi.register(server);
         // Requests that may wait for the terrain pipeline run on their own pool (see heavy()), so the page, the
         // players, waypoints and teleport keep answering while tiles compute. The pipeline itself still runs one
         // job at a time on its inference thread.
@@ -140,9 +146,11 @@ public final class ExplorerServer {
             SERVER = null;
             SERVER_PORT = -1;
             if (HEAVY_POOL != null) { HEAVY_POOL.shutdownNow(); HEAVY_POOL = null; }
+            ExplorerExport.cancelAll();
             KEYS.clear();
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
+            ExplorerNames.forget();
             LOG.info("Terrain explorer stopped.");
         }
     }
@@ -729,7 +737,7 @@ public final class ExplorerServer {
     private static volatile java.util.concurrent.ExecutorService HEAVY_POOL;
 
     /** Hands the exchange to the heavy pool, freeing the HTTP thread at once (the guard closes the exchange). */
-    private static HttpHandler heavy(HttpHandler h) {
+    static HttpHandler heavy(HttpHandler h) {
         return ex -> {
             java.util.concurrent.ExecutorService pool = HEAVY_POOL;
             if (pool == null) { ex.close(); return; }
@@ -743,7 +751,7 @@ public final class ExplorerServer {
         };
     }
 
-    private static HttpHandler guard(HttpHandler h) {
+    static HttpHandler guard(HttpHandler h) {
         return ex -> {
             try {
                 String host = ex.getRequestHeaders().getFirst("Host");
@@ -820,7 +828,7 @@ public final class ExplorerServer {
     }
 
     /** Binary answer; cached by the browser when the URL names the world it was made for. */
-    private static void sendBinary(HttpExchange ex, byte[] data, Map<String, String> q) throws IOException {
+    static void sendBinary(HttpExchange ex, byte[] data, Map<String, String> q) throws IOException {
         ex.getResponseHeaders().set("Content-Type", "application/octet-stream");
         boolean keyed = ExplorerTiles.worldKey().equals(q.get("w"));
         ex.getResponseHeaders().set("Cache-Control", keyed ? "private, max-age=86400" : "no-store");
@@ -1004,9 +1012,24 @@ public final class ExplorerServer {
         String st = MapFrontiersBridge.status();
         if (st.equals("missing")) return "MapFrontiers is not installed.";
         if (st.equals("waiting")) return "MapFrontiers is not ready: open a world first.";
-        if (owner == null) return "Open the explorer from the link /td-explore gives you in game to edit frontiers.";
-        if (owner.player() == null) return "This link was opened from the server console: frontiers are edited as a player.";
+        return playerRefusal(owner, "edit frontiers");
+    }
+
+    /** The player part of the frontier rule, shared by every edit the page makes to a world: a player's /td-explore link. */
+    private static String playerRefusal(Owner owner, String what) {
+        if (owner == null) return "Open the explorer from the link /td-explore gives you in game to " + what + ".";
+        if (owner.player() == null) return "This link was opened from the server console: only a player can " + what + ".";
         return null;
+    }
+
+    /** Why this request may not rename map features (null: it may): an open world and the frontier rule's player. */
+    static String renameRefusal(HttpExchange ex) {
+        if (GAME_SERVER == null) return "Open a world: names are kept in its save folder.";
+        return playerRefusal(ownerOf(ex), "rename places");
+    }
+
+    static MinecraftServer gameServer() {
+        return GAME_SERVER;
     }
 
     static final int FRONTIER_MAX_VERTICES = 5000, FRONTIER_MAX_NAME = 48;
@@ -1217,7 +1240,7 @@ public final class ExplorerServer {
         if (!g.contains(s)) g.add(s);
     }
 
-    private static JsonObject readJsonObject(HttpExchange ex, int maxBytes) throws IOException {
+    static JsonObject readJsonObject(HttpExchange ex, int maxBytes) throws IOException {
         String body = readBody(ex, maxBytes + 1);
         if (body.length() > maxBytes) throw new IllegalArgumentException("request too large");
         JsonElement e;
@@ -1230,7 +1253,7 @@ public final class ExplorerServer {
         return e.getAsJsonObject();
     }
 
-    private static Integer getStrictInt(Map<String, String> q, String key) {
+    static Integer getStrictInt(Map<String, String> q, String key) {
         String v = q.get(key);
         if (v == null || !v.matches("-?\\d{1,9}")) return null;
         return Integer.parseInt(v);
@@ -1298,7 +1321,7 @@ public final class ExplorerServer {
     // HTTP utilities
     // =========================================================================
 
-    private static void sendJson(HttpExchange ex, int status, Object obj) throws IOException {
+    static void sendJson(HttpExchange ex, int status, Object obj) throws IOException {
         byte[] body = GSON.toJson(obj).getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         ex.sendResponseHeaders(status, body.length);
@@ -1306,13 +1329,13 @@ public final class ExplorerServer {
         ex.close();
     }
 
-    private static void sendError(HttpExchange ex, int status, String msg) throws IOException {
+    static void sendError(HttpExchange ex, int status, String msg) throws IOException {
         Map<String, String> err = new HashMap<>();
         err.put("error", msg != null ? msg : "unknown error");
         sendJson(ex, status, err);
     }
 
-    private static void send405(HttpExchange ex) throws IOException {
+    static void send405(HttpExchange ex) throws IOException {
         sendError(ex, 405, "Method Not Allowed");
     }
 
@@ -1323,7 +1346,7 @@ public final class ExplorerServer {
         }
     }
 
-    private static Map<String, String> parseQuery(URI uri) {
+    static Map<String, String> parseQuery(URI uri) {
         Map<String, String> map = new HashMap<>();
         String rawQuery = uri.getRawQuery();
         if (rawQuery == null || rawQuery.isEmpty()) return map;

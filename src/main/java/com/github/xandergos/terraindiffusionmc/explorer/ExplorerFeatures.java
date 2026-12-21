@@ -1,0 +1,1150 @@
+package com.github.xandergos.terraindiffusionmc.explorer;
+
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap;
+import com.github.xandergos.terraindiffusionmc.weather.Seasons;
+import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Named map features of a planet world, found on the explorer's planet grid ({@link ExplorerPlanet}: 1728 x 864 cells,
+ * about 23 km at the equator on an Earth-sized planet) from the elevation and climate the world generator is steered by.
+ * Computed once per world in a few seconds, cached, read-only (nothing here changes generation):
+ * <ul>
+ *   <li><b>Landmasses</b>: 8-connected land; a continent when it covers at least 1 % of the planet (Australia 1.5 %,
+ *       Greenland 0.4 % of the Earth), else an island. Area, coastline (cell edges, so at this grid's 23 km
+ *       "ruler" in Richardson's sense), highest and lowest point, mean height, hypsometric curve, Koeppen shares.</li>
+ *   <li><b>Summits</b> by topographic prominence (the drop to the key col; union-find over cells from the highest down,
+ *       the "elder" rule) and isolation (great-circle distance to the nearest higher cell).</li>
+ *   <li><b>Ocean basins</b>: the same persistence on the sea floor upside down (deep basins separated by ridges and
+ *       continents keep their own identity while their depth below the saddle exceeds 1000 m).</li>
+ *   <li><b>Drainage</b>: priority-flood (Barnes, Lehman and Mulla 2014) from the world ocean gives every land cell a way
+ *       down; closed depressions whose catchment is arid (UNEP aridity P/PET below 0.5, PET by Thornthwaite 1948) are
+ *       endorheic and keep their water. Runoff by Budyko (1974); discharge accumulated downstream; rivers where it
+ *       exceeds {@link #Q_RIVER}; Strahler (1957) stream order; watersheds by outlet.</li>
+ *   <li><b>Continentality</b>: great-circle-ish distance to the world ocean (Dijkstra over the grid).</li>
+ *   <li><b>Volcanoes and hazards</b> (with {@code worldgen.planet_tectonics}): arc volcanoes 120-260 km inside the
+ *       overriding plate of convergent boundaries, rift volcanoes on subaerial spreading ridges; a seismic hazard index
+ *       falling off with distance from the nearest boundary, scaled by its rate (a heuristic, not a hazard model).</li>
+ * </ul>
+ * Names are generated from the world and the feature's place, and can be renamed ({@link ExplorerNames}). Feature ids
+ * are the block position of the defining cell (peak, deepest point, mouth, outlet), so they stay with the place.
+ */
+final class ExplorerFeatures {
+    private ExplorerFeatures() {}
+
+    static final double CONTINENT_FRACTION = 0.01;
+    static final double SUMMIT_MIN_PROMINENCE = 400;
+    static final double BASIN_MIN_PERSISTENCE = 1000;
+    static final double Q_RIVER = 60;          // m3/s: a river on this grid
+    static final double DEPRESSION_MIN = 15;   // m below its spill level
+
+    private static volatile Features cached;
+    private static volatile String cachedKey;
+
+    /** The features of the open planet world (computed on first use; null when the world is not a planet). */
+    static Features get() throws java.io.IOException {
+        if (!ExplorerPlanet.active()) return null;
+        String key = ExplorerTiles.worldKey() + ":" + WorldPlanet.version();
+        Features f = cached;
+        if (f != null && key.equals(cachedKey)) return f;
+        synchronized (ExplorerFeatures.class) {
+            f = cached;
+            if (f != null && key.equals(cachedKey)) return f;
+            ExplorerRaster.PlanetGrid g = ExplorerRaster.PlanetGrid.get();
+            if (g == null) return null;
+            long t0 = System.nanoTime();
+            f = new Features(g, key);
+            f.millis = (System.nanoTime() - t0) / 1_000_000;
+            cached = f;
+            cachedKey = key;
+            return f;
+        }
+    }
+
+    /** The cached features, or null when not computed yet (never computes). */
+    static Features peek() {
+        Features f = cached;
+        return f != null && (ExplorerTiles.worldKey() + ":" + WorldPlanet.version()).equals(cachedKey) ? f : null;
+    }
+
+    // =========================================================================
+    // Records
+    // =========================================================================
+
+    record Place(int cell, double lat, double lon, long x, long z, double elev) {}
+
+    static final class Landmass {
+        int id;
+        String fid;
+        boolean continent;
+        int cells;
+        double areaKm2, coastKm, meanElev;
+        Place peak, low, centroid;
+        double[] hypsometry = new double[11];   // elevation at 0, 10, ..., 100 % of the area (highest first)
+        double[] koppenShare = new double[ExplorerPaint.KOPPEN.length];
+        int summits;
+        River longest;
+    }
+
+    static final class Summit {
+        String fid;
+        Place at;
+        double prominence, isolationKm;
+        Place col;
+        int land;
+    }
+
+    static final class Basin {
+        int id;
+        String fid;
+        Place deepest;
+        double areaKm2, meanDepth;
+        int cells;
+    }
+
+    static final class Watershed {
+        int id;
+        String fid;
+        Place outlet;
+        boolean endorheic;
+        double areaKm2, dischargeM3s;
+        int land;
+        River main;
+    }
+
+    static final class River {
+        String fid;
+        Place mouth, source;
+        double lengthKm, dischargeM3s;
+        int order, land, watershed;
+        boolean endorheic;
+        float[] path;   // lat, lon pairs from the mouth up the main stem
+    }
+
+    static final class Volcano {
+        String fid;
+        Place at;
+        String kind;   // arc | rift
+    }
+
+    // =========================================================================
+    // The computation
+    // =========================================================================
+
+    static final class Features {
+        final String key;
+        final int w, h, n;
+        final double R;
+        long millis;
+        final float[] elev, temp, amp, precip;
+        final int[] land;          // landmass index, -1 sea
+        final int[] basin;         // ocean basin index (world ocean and inland seas), -1 land
+        final int[] shed;          // watershed index, -1 sea or a basin too small to name
+        final int[] down;          // next cell downstream (-1: into the sea or the end of an endorheic basin)
+        final float[] q;           // discharge m3/s
+        final byte[] order;        // Strahler order of river cells (0: no river)
+        final float[] distSea;     // km to the world ocean (land), 0 at sea
+        final byte[] edge;         // bit 1: landmass edge, 2: watershed divide, 4: basin edge
+        final float[] hazard;      // 0..1, null without plates
+        final List<Landmass> landmasses = new ArrayList<>();
+        final List<Summit> summits = new ArrayList<>();
+        final List<Basin> basins = new ArrayList<>();
+        final List<Watershed> watersheds = new ArrayList<>();
+        final List<River> rivers = new ArrayList<>();
+        final List<Volcano> volcanoes = new ArrayList<>();
+        final List<float[]> streams = new ArrayList<>();   // {order, lat0, lon0, lat1, lon1, ...}
+
+        Features(ExplorerRaster.PlanetGrid g, String key) {
+            this.key = key;
+            w = g.w;
+            h = g.h;
+            n = w * h;
+            R = WorldPlanet.periodMetres() / (2 * Math.PI);
+            elev = g.ch[ExplorerRaster.PlanetGrid.ELEV];
+            temp = g.ch[ExplorerRaster.PlanetGrid.TEMP];
+            precip = g.ch[ExplorerRaster.PlanetGrid.PRECIP];
+            amp = new float[n];
+            float sc = Seasons.scale();
+            for (int c = 0; c < n; c++)
+                amp[c] = Math.min(30f, Seasons.climateAmplitude(g.ch[ExplorerRaster.PlanetGrid.TSTD][c], temp[c], Math.max(0, precip[c]), elev[c]) * sc);
+            land = new int[n];
+            basin = new int[n];
+            shed = new int[n];
+            down = new int[n];
+            q = new float[n];
+            order = new byte[n];
+            distSea = new float[n];
+            edge = new byte[n];
+            boolean[] ocean = worldOcean();
+            landmasses(g);
+            summits();
+            basins(ocean);
+            drainage(ocean);
+            continentality(ocean);
+            PlanetMap pm = LocalTerrainProvider.planetMap();
+            PlanetMap.Tectonics t = pm != null ? pm.tectonics() : null;
+            hazard = t != null ? new float[n] : null;
+            if (t != null) tectonics(t);
+            edges();
+        }
+
+        // ---- geometry
+        double lat(int r) { return 90.0 - (r + 0.5) * 180.0 / h; }
+        double lon(int c) { return -180.0 + (c + 0.5) * 360.0 / w; }
+        double dyM() { return Math.PI * R / h; }
+        double dxM(int r) { return 2 * Math.PI * R * Math.max(1e-4, Math.cos(Math.toRadians(lat(r)))) / w; }
+        double areaKm2(int r) { return dxM(r) * dyM() / 1e6; }
+        int cellAt(double latDeg, double lonDeg) {
+            int r = (int) Math.floor((90.0 - latDeg) / 180.0 * h), c = (int) Math.floor((lonDeg + 180.0) / 360.0 * w);
+            return Math.max(0, Math.min(h - 1, r)) * w + Math.floorMod(c, w);
+        }
+        double km(int a, int b) {
+            double f1 = Math.toRadians(lat(a / w)), f2 = Math.toRadians(lat(b / w)), dl = Math.toRadians(lon(b % w) - lon(a % w));
+            double s = Math.sin((f2 - f1) / 2), t = Math.sin(dl / 2);
+            return 2 * R * Math.asin(Math.min(1, Math.sqrt(s * s + Math.cos(f1) * Math.cos(f2) * t * t))) / 1000;
+        }
+        /** The 8 neighbours of cell c (wrapped east-west), written into nb; returns how many. */
+        int neighbours(int c, int[] nb) {
+            int r = c / w, col = c % w, k = 0;
+            for (int dr = -1; dr <= 1; dr++) {
+                int rr = r + dr;
+                if (rr < 0 || rr >= h) continue;
+                for (int dc = -1; dc <= 1; dc++) {
+                    if (dr == 0 && dc == 0) continue;
+                    nb[k++] = rr * w + Math.floorMod(col + dc, w);
+                }
+            }
+            return k;
+        }
+        Place place(int c) {
+            double la = lat(c / w), lo = lon(c % w);
+            long x = Math.round(lo / 360.0 * WorldPlanet.periodBlocks()), z = Math.round(-la / 90.0 * WorldPlanet.poleBlocks());
+            return new Place(c, la, lo, x, z, elev[c]);
+        }
+        String fid(String kind, int c) {
+            Place p = place(c);
+            return kind + ":" + p.x() + ":" + p.z();
+        }
+        boolean isLand(int c) { return elev[c] >= 0; }
+
+        /** The world ocean: the largest 8-connected body of sea; other seas count as land for drainage. */
+        private boolean[] worldOcean() {
+            int[] comp = new int[n];
+            Arrays.fill(comp, -1);
+            int[] stack = new int[n], nb = new int[8];
+            int best = -1, bestSize = 0, id = 0;
+            for (int s = 0; s < n; s++) {
+                if (isLand(s) || comp[s] >= 0) continue;
+                int sp = 0, size = 0;
+                stack[sp++] = s;
+                comp[s] = id;
+                while (sp > 0) {
+                    int c = stack[--sp];
+                    size++;
+                    int k = neighbours(c, nb);
+                    for (int i = 0; i < k; i++) if (!isLand(nb[i]) && comp[nb[i]] < 0) { comp[nb[i]] = id; stack[sp++] = nb[i]; }
+                }
+                if (size > bestSize) { bestSize = size; best = id; }
+                id++;
+            }
+            boolean[] o = new boolean[n];
+            for (int c = 0; c < n; c++) o[c] = comp[c] == best && best >= 0;
+            return o;
+        }
+
+        // ---- landmasses
+        private void landmasses(ExplorerRaster.PlanetGrid g) {
+            Arrays.fill(land, -1);
+            int[] stack = new int[n], nb = new int[8];
+            double planetKm2 = 4 * Math.PI * R * R / 1e6;
+            float[] sd = g.ch[ExplorerRaster.PlanetGrid.TSTD], cv = g.ch[ExplorerRaster.PlanetGrid.PCV];
+            for (int s = 0; s < n; s++) {
+                if (!isLand(s) || land[s] >= 0) continue;
+                int id = landmasses.size(), sp = 0, cnt = 0;
+                Landmass L = new Landmass();
+                L.id = id;
+                int[] buf = new int[64];
+                stack[sp++] = s;
+                land[s] = id;
+                int peak = s, low = s;
+                double area = 0, sumE = 0, coast = 0, cx = 0, cy = 0, cz = 0;
+                while (sp > 0) {
+                    int c = stack[--sp];
+                    if (cnt == buf.length) buf = Arrays.copyOf(buf, cnt * 2);
+                    buf[cnt++] = c;
+                    int r = c / w;
+                    double a = areaKm2(r);
+                    area += a;
+                    sumE += a * elev[c];
+                    if (elev[c] > elev[peak]) peak = c;
+                    if (elev[c] < elev[low]) low = c;
+                    double la = Math.toRadians(lat(r)), lo = Math.toRadians(lon(c % w));
+                    cx += a * Math.cos(la) * Math.cos(lo);
+                    cy += a * Math.cos(la) * Math.sin(lo);
+                    cz += a * Math.sin(la);
+                    // coastline: the land-sea edges of the 4 sides
+                    int col = c % w;
+                    if (!isLand(r * w + Math.floorMod(col - 1, w))) coast += dyM() / 1000;
+                    if (!isLand(r * w + Math.floorMod(col + 1, w))) coast += dyM() / 1000;
+                    if (r > 0 && !isLand(c - w)) coast += dxM(r) / 1000;
+                    if (r < h - 1 && !isLand(c + w)) coast += dxM(r) / 1000;
+                    int k = neighbours(c, nb);
+                    for (int i = 0; i < k; i++) if (isLand(nb[i]) && land[nb[i]] < 0) { land[nb[i]] = id; stack[sp++] = nb[i]; }
+                }
+                L.cells = cnt;
+                L.areaKm2 = area;
+                L.coastKm = coast;
+                L.meanElev = sumE / area;
+                L.peak = place(peak);
+                L.low = place(low);
+                L.fid = fid("land", peak);
+                L.continent = area >= CONTINENT_FRACTION * planetKm2;
+                double cl = Math.toDegrees(Math.atan2(cz, Math.hypot(cx, cy))), cn = Math.toDegrees(Math.atan2(cy, cx));
+                L.centroid = place(cellAt(cl, cn));
+                // hypsometry and Koeppen shares
+                int[] mem = Arrays.copyOf(buf, cnt);
+                if (cnt >= 8) {
+                    Integer[] idx = new Integer[cnt];
+                    for (int i = 0; i < cnt; i++) idx[i] = mem[i];
+                    Arrays.sort(idx, (a, b) -> Float.compare(elev[b], elev[a]));
+                    double acc = 0;
+                    int next = 0;
+                    for (int i = 0; i < cnt && next <= 10; i++) {
+                        acc += areaKm2(idx[i] / w);
+                        while (next <= 10 && acc >= area * next / 10.0 - 1e-9) { L.hypsometry[next] = elev[idx[i]]; next++; }
+                    }
+                    while (next <= 10) L.hypsometry[next++] = elev[idx[cnt - 1]];
+                } else Arrays.fill(L.hypsometry, elev[peak]);
+                for (int c : mem) {
+                    int k = ExplorerPaint.koppen(temp[c], sd[c] / 100.0, Math.max(0, precip[c]), cv[c], lat(c / w));
+                    L.koppenShare[k] += areaKm2(c / w) / area;
+                }
+                landmasses.add(L);
+            }
+        }
+
+        // ---- summits by prominence and isolation
+        private void summits() {
+            int m = 0;
+            for (int c = 0; c < n; c++) if (isLand(c)) m++;
+            long[] ord = new long[m];
+            int k = 0;
+            for (int c = 0; c < n; c++) if (isLand(c)) ord[k++] = sortKey(-elev[c], c);
+            Arrays.sort(ord);
+            int[] parent = new int[n], peakOf = new int[n];
+            Arrays.fill(parent, -1);
+            double[] prom = new double[n];
+            int[] col = new int[n];
+            Arrays.fill(col, -1);
+            int[] nb = new int[8], roots = new int[8];
+            for (long key : ord) {
+                int c = (int) key;
+                parent[c] = c;
+                peakOf[c] = c;
+                int nr = 0;
+                int kk = neighbours(c, nb);
+                for (int i = 0; i < kk; i++) {
+                    if (parent[nb[i]] < 0) continue;
+                    int r = find(parent, nb[i]);
+                    boolean seen = false;
+                    for (int j = 0; j < nr; j++) if (roots[j] == r) { seen = true; break; }
+                    if (!seen) roots[nr++] = r;
+                }
+                if (nr == 0) continue;
+                int top = roots[0];
+                for (int j = 1; j < nr; j++) if (elev[peakOf[roots[j]]] > elev[peakOf[top]]) top = roots[j];
+                for (int j = 0; j < nr; j++) {
+                    int r = roots[j];
+                    if (r == top) continue;
+                    int p = peakOf[r];
+                    prom[p] = elev[p] - elev[c];
+                    col[p] = c;
+                    parent[r] = top;
+                }
+                parent[c] = top;
+            }
+            for (int c = 0; c < n; c++) if (isLand(c) && parent[c] == c) { prom[peakOf[c]] = elev[peakOf[c]]; }
+            List<Integer> cand = new ArrayList<>();
+            for (int c = 0; c < n; c++) if (isLand(c) && prom[c] >= SUMMIT_MIN_PROMINENCE && (peakIsLocal(c))) cand.add(c);
+            cand.sort((a, b) -> Float.compare(elev[b], elev[a]));
+            if (cand.size() > 600) cand = cand.subList(0, 600);
+            for (int c : cand) {
+                Summit s = new Summit();
+                s.at = place(c);
+                s.fid = fid("peak", c);
+                s.prominence = prom[c];
+                s.col = col[c] >= 0 ? place(col[c]) : null;
+                s.land = land[c];
+                s.isolationKm = isolation(c);
+                summits.add(s);
+                if (s.land >= 0) landmasses.get(s.land).summits++;
+            }
+        }
+
+        private boolean peakIsLocal(int c) {
+            int[] nb = new int[8];
+            int k = neighbours(c, nb);
+            for (int i = 0; i < k; i++) if (elev[nb[i]] > elev[c]) return false;
+            return true;
+        }
+
+        /** Distance to the nearest higher cell: rings of growing radius until one is found and no closer can exist. */
+        private double isolation(int c) {
+            int r0 = c / w, c0 = c % w;
+            double best = Double.POSITIVE_INFINITY;
+            double rowKm = dyM() / 1000;
+            for (int rad = 1; rad < Math.max(w, h); rad++) {
+                if ((rad - 1) * rowKm > best) break;   // every cell further out in rows is further than the best
+                int dcMax = Math.min(w / 2, (int) Math.ceil(rad / Math.max(0.02, Math.cos(Math.toRadians(lat(r0))))));
+                for (int dr = -rad; dr <= rad; dr++) {
+                    int r = r0 + dr;
+                    if (r < 0 || r >= h) continue;
+                    boolean rimRow = Math.abs(dr) == rad;
+                    for (int dc = -dcMax; dc <= dcMax; dc++) {
+                        if (!rimRow && Math.abs(dc) != dcMax && Math.abs(dc) < rad) continue;
+                        int o = r * w + Math.floorMod(c0 + dc, w);
+                        if (elev[o] > elev[c]) {
+                            double d = km(c, o);
+                            if (d < best) best = d;
+                        }
+                    }
+                }
+            }
+            return Double.isInfinite(best) ? Math.PI * R / 1000 : best;
+        }
+
+        // ---- ocean basins: persistence of the sea floor
+        private void basins(boolean[] ocean) {
+            Arrays.fill(basin, -1);
+            int m = 0;
+            for (int c = 0; c < n; c++) if (!isLand(c)) m++;
+            long[] ord = new long[m];
+            int k = 0;
+            for (int c = 0; c < n; c++) if (!isLand(c)) ord[k++] = sortKey(elev[c], c);   // deepest first
+            Arrays.sort(ord);
+            int[] parent = new int[n], deepOf = new int[n], size = new int[n], insert = new int[n], merged = new int[n];
+            Arrays.fill(parent, -1);
+            Arrays.fill(merged, -1);
+            boolean[] keep = new boolean[n];
+            int[] nb = new int[8], roots = new int[8];
+            for (long key : ord) {
+                int c = (int) key;
+                parent[c] = c;
+                deepOf[c] = c;
+                size[c] = 1;
+                int nr = 0, kk = neighbours(c, nb);
+                for (int i = 0; i < kk; i++) {
+                    if (parent[nb[i]] < 0) continue;
+                    int r = find(parent, nb[i]);
+                    boolean seen = false;
+                    for (int j = 0; j < nr; j++) if (roots[j] == r) { seen = true; break; }
+                    if (!seen) roots[nr++] = r;
+                }
+                if (nr == 0) { insert[c] = c; continue; }
+                int top = roots[0];
+                for (int j = 1; j < nr; j++) if (elev[deepOf[roots[j]]] < elev[deepOf[top]]) top = roots[j];
+                for (int j = 0; j < nr; j++) {
+                    int r = roots[j];
+                    if (r == top) continue;
+                    int d = deepOf[r];
+                    if (elev[c] - elev[d] >= BASIN_MIN_PERSISTENCE && size[r] >= 300) keep[d] = true;
+                    merged[d] = deepOf[top];
+                    parent[r] = top;
+                    size[top] += size[r];
+                }
+                parent[c] = top;
+                size[top]++;
+                insert[c] = deepOf[top];
+            }
+            for (int c = 0; c < n; c++) if (!isLand(c) && parent[c] == c) keep[deepOf[c]] = true;
+            int[] idOf = new int[n];
+            Arrays.fill(idOf, -1);
+            for (int c = 0; c < n; c++) {
+                if (isLand(c)) continue;
+                int d = insert[c];
+                int start = d;
+                while (!keep[d] && merged[d] >= 0) d = merged[d];
+                if (idOf[d] < 0) {
+                    Basin b = new Basin();
+                    b.id = basins.size();
+                    b.deepest = place(d);
+                    b.fid = fid("sea", d);
+                    idOf[d] = b.id;
+                    basins.add(b);
+                }
+                Basin b = basins.get(idOf[d]);
+                basin[c] = b.id;
+                b.cells++;
+                double a = areaKm2(c / w);
+                b.areaKm2 += a;
+                b.meanDepth += a * elev[c];
+                if (start != d) insert[c] = d;   // shorten later walks
+            }
+            for (Basin b : basins) b.meanDepth /= Math.max(1e-9, b.areaKm2);
+        }
+
+        // ---- drainage: priority flood, endorheic depressions, discharge, Strahler order, watersheds, rivers
+        private void drainage(boolean[] ocean) {
+            Arrays.fill(down, -1);
+            Arrays.fill(shed, -1);
+            float[] fill = new float[n];
+            boolean[] done = new boolean[n];
+            int[] pop = new int[n];
+            int np = 0;
+            Heap heap = new Heap(n / 4 + 16);
+            int[] nb = new int[8];
+            for (int c = 0; c < n; c++) if (ocean[c]) { done[c] = true; fill[c] = elev[c]; }
+            for (int c = 0; c < n; c++) {
+                if (!ocean[c]) continue;
+                int k = neighbours(c, nb);
+                for (int i = 0; i < k; i++) {
+                    int o = nb[i];
+                    if (done[o]) continue;
+                    done[o] = true;
+                    fill[o] = Math.max(elev[o], 0f);
+                    down[o] = -1;   // into the sea
+                    heap.push(fill[o], o);
+                }
+            }
+            while (heap.size > 0) {
+                int c = heap.pop();
+                pop[np++] = c;
+                int k = neighbours(c, nb);
+                for (int i = 0; i < k; i++) {
+                    int o = nb[i];
+                    if (done[o]) continue;
+                    done[o] = true;
+                    fill[o] = Math.max(elev[o], fill[c] + 0.01f);
+                    down[o] = c;
+                    heap.push(fill[o], o);
+                }
+            }
+            // climate: Thornthwaite PET, Budyko runoff
+            float[] pet = new float[n], run = new float[n];
+            for (int t = 0; t < np; t++) {
+                int c = pop[t];
+                double la = lat(c / w);
+                pet[c] = (float) thornthwaite(temp[c], amp[c], la);
+                double p = Math.max(0, precip[c]);
+                if (p <= 0) continue;
+                double phi = pet[c] / p;
+                double ep = phi <= 1e-6 ? 0 : Math.sqrt(phi * Math.tanh(1 / phi) * (1 - Math.exp(-phi)));
+                run[c] = (float) (p * Math.max(0, 1 - ep));
+            }
+            // depressions: connected cells filled more than DEPRESSION_MIN above the ground
+            int[] dep = new int[n];
+            Arrays.fill(dep, -1);
+            List<int[]> depList = new ArrayList<>();   // {lowest cell}
+            int[] stack = new int[n];
+            for (int t = 0; t < np; t++) {
+                int s = pop[t];
+                if (dep[s] >= 0 || fill[s] - elev[s] < DEPRESSION_MIN) continue;
+                int id = depList.size(), sp = 0, low = s;
+                stack[sp++] = s;
+                dep[s] = id;
+                while (sp > 0) {
+                    int c = stack[--sp];
+                    if (elev[c] < elev[low]) low = c;
+                    int k = neighbours(c, nb);
+                    for (int i = 0; i < k; i++) {
+                        int o = nb[i];
+                        if (!ocean[o] && dep[o] < 0 && fill[o] - elev[o] >= DEPRESSION_MIN) { dep[o] = id; stack[sp++] = o; }
+                    }
+                }
+                depList.add(new int[]{low});
+            }
+            // the first depression downstream of each cell, in pop order (a cell's downstream cell was popped before it)
+            int[] firstDep = new int[n];
+            Arrays.fill(firstDep, -1);
+            for (int t = 0; t < np; t++) {
+                int c = pop[t];
+                firstDep[c] = dep[c] >= 0 ? dep[c] : down[c] >= 0 ? firstDep[down[c]] : -1;
+            }
+            double[] depP = new double[depList.size()], depE = new double[depList.size()];
+            for (int t = 0; t < np; t++) {
+                int c = pop[t], d = firstDep[c];
+                if (d < 0) continue;
+                double a = areaKm2(c / w);
+                depP[d] += a * Math.max(0, precip[c]);
+                depE[d] += a * pet[c];
+            }
+            boolean[] endo = new boolean[depList.size()];
+            for (int d = 0; d < endo.length; d++) endo[d] = depE[d] > 0 && depP[d] / depE[d] < 0.5;
+            // discharge downstream (upstream cells first); water reaching an endorheic depression stays there
+            for (int t = np - 1; t >= 0; t--) {
+                int c = pop[t];
+                q[c] += (float) (run[c] * areaKm2(c / w) * 1e6 / 1000 / 3.15576e7);
+                int dn = down[c];
+                if (dn < 0) continue;
+                if (dep[c] >= 0 && endo[dep[c]]) continue;
+                q[dn] += q[c];
+            }
+            // Strahler order
+            byte[] inMax = new byte[n], inCnt = new byte[n];
+            for (int t = np - 1; t >= 0; t--) {
+                int c = pop[t];
+                if (q[c] < Q_RIVER || (dep[c] >= 0 && endo[dep[c]])) continue;
+                int o = inMax[c] == 0 ? 1 : inCnt[c] >= 2 ? inMax[c] + 1 : inMax[c];
+                order[c] = (byte) Math.min(12, o);
+                int dn = down[c];
+                if (dn < 0) continue;
+                if (order[c] > inMax[dn]) { inMax[dn] = order[c]; inCnt[dn] = 1; }
+                else if (order[c] == inMax[dn] && inCnt[dn] < 100) inCnt[dn]++;
+            }
+            // watersheds: by the outlet into the sea, or the endorheic depression they drain into
+            int[] shedOfOutlet = new int[n];
+            Arrays.fill(shedOfOutlet, -1);
+            int[] endoShed = new int[depList.size()];
+            Arrays.fill(endoShed, -1);
+            int[] tmpShed = new int[n];
+            Arrays.fill(tmpShed, -1);
+            List<double[]> shedAcc = new ArrayList<>();   // area, discharge
+            List<int[]> shedOut = new ArrayList<>();      // outlet cell, endorheic
+            for (int t = 0; t < np; t++) {
+                int c = pop[t];
+                int s;
+                if (dep[c] >= 0 && endo[dep[c]]) {
+                    int d = dep[c];
+                    if (endoShed[d] < 0) { endoShed[d] = shedOut.size(); shedOut.add(new int[]{depList.get(d)[0], 1}); shedAcc.add(new double[2]); }
+                    s = endoShed[d];
+                } else if (down[c] < 0) {
+                    s = shedOut.size();
+                    shedOut.add(new int[]{c, 0});
+                    shedAcc.add(new double[2]);
+                } else s = tmpShed[down[c]];
+                tmpShed[c] = s;
+                shedAcc.get(s)[0] += areaKm2(c / w);
+            }
+            for (int s = 0; s < shedOut.size(); s++) {
+                int[] o = shedOut.get(s);
+                shedAcc.get(s)[1] = o[1] == 1 ? 0 : q[o[0]];
+            }
+            // name only the large ones: at least 100 000 km2, or an endorheic basin of 20 000 km2
+            int[] idOf = new int[shedOut.size()];
+            Arrays.fill(idOf, -1);
+            for (int s = 0; s < shedOut.size(); s++) {
+                int[] o = shedOut.get(s);
+                double a = shedAcc.get(s)[0];
+                if (a < (o[1] == 1 ? 20_000 : 100_000)) continue;
+                Watershed ws = new Watershed();
+                ws.id = watersheds.size();
+                ws.outlet = place(o[0]);
+                ws.fid = fid(o[1] == 1 ? "sink" : "shed", o[0]);
+                ws.endorheic = o[1] == 1;
+                ws.areaKm2 = a;
+                ws.dischargeM3s = shedAcc.get(s)[1];
+                ws.land = land[o[0]];
+                idOf[s] = ws.id;
+                watersheds.add(ws);
+            }
+            for (int c = 0; c < n; c++) if (tmpShed[c] >= 0) shed[c] = idOf[tmpShed[c]];
+            // rivers: the main stems of the larger mouths, up the branch of largest discharge
+            int[] head = new int[n], nxt = new int[n];
+            Arrays.fill(head, -1);
+            for (int t = 0; t < np; t++) {
+                int c = pop[t], dn = down[c];
+                if (dn >= 0 && order[c] > 0) { nxt[c] = head[dn]; head[dn] = c; }
+            }
+            List<Integer> mouths = new ArrayList<>();
+            for (int t = 0; t < np; t++) {
+                int c = pop[t];
+                if (order[c] <= 0) continue;
+                int dn = down[c];
+                boolean end = dn < 0 || order[dn] == 0;
+                if (end && order[c] >= 3) mouths.add(c);
+            }
+            mouths.sort((a, b) -> Float.compare(q[b], q[a]));
+            if (mouths.size() > 250) mouths = mouths.subList(0, 250);
+            for (int mth : mouths) {
+                River rv = new River();
+                rv.mouth = place(mth);
+                rv.fid = fid("river", mth);
+                rv.dischargeM3s = q[mth];
+                rv.order = order[mth];
+                rv.land = land[mth];
+                rv.watershed = shed[mth];
+                rv.endorheic = down[mth] >= 0 && dep[down[mth]] >= 0 && endo[dep[down[mth]]];
+                List<Integer> path = new ArrayList<>();
+                int c = mth;
+                double len = 0;
+                while (c >= 0 && path.size() < 20000) {
+                    path.add(c);
+                    int best = -1;
+                    for (int u = head[c]; u >= 0; u = nxt[u]) if (best < 0 || q[u] > q[best]) best = u;
+                    if (best >= 0) len += km(c, best);
+                    c = best;
+                }
+                rv.lengthKm = len + Math.sqrt(areaKm2(mth / w)) / 2;
+                rv.source = place(path.get(path.size() - 1));
+                rv.path = new float[path.size() * 2];
+                for (int i = 0; i < path.size(); i++) { rv.path[2 * i] = (float) lat(path.get(i) / w); rv.path[2 * i + 1] = (float) lon(path.get(i) % w); }
+                rivers.add(rv);
+                if (rv.land >= 0) {
+                    Landmass L = landmasses.get(rv.land);
+                    if (L.longest == null || L.longest.lengthKm < rv.lengthKm) L.longest = rv;
+                }
+                if (rv.watershed >= 0) {
+                    Watershed ws = watersheds.get(rv.watershed);
+                    if (ws.main == null || ws.main.dischargeM3s < rv.dischargeM3s) ws.main = rv;
+                }
+            }
+            // stream chains for drawing: runs of one order, each cell to the next downstream
+            for (int t = np - 1; t >= 0; t--) {
+                int c = pop[t];
+                if (order[c] <= 0) continue;
+                int same = 0;
+                for (int u = head[c]; u >= 0; u = nxt[u]) if (order[u] == order[c]) same++;
+                if (same == 1) continue;   // the middle of a chain: drawn from its start
+                List<Integer> chain = new ArrayList<>();
+                int x = c;
+                chain.add(x);
+                while (true) {
+                    int dn = down[x];
+                    if (dn < 0) break;
+                    chain.add(dn);
+                    if (order[dn] != order[c]) break;
+                    int s2 = 0;
+                    for (int u = head[dn]; u >= 0; u = nxt[u]) if (order[u] == order[c]) s2++;
+                    if (s2 != 1) break;
+                    x = dn;
+                    if (chain.size() > 4000) break;
+                }
+                float[] a = new float[1 + 2 * chain.size()];
+                a[0] = order[c];
+                for (int i = 0; i < chain.size(); i++) { a[1 + 2 * i] = (float) lat(chain.get(i) / w); a[2 + 2 * i] = (float) lon(chain.get(i) % w); }
+                streams.add(a);
+            }
+        }
+
+        // ---- continentality: distance to the world ocean
+        private void continentality(boolean[] ocean) {
+            Arrays.fill(distSea, Float.POSITIVE_INFINITY);
+            Heap heap = new Heap(n / 4 + 16);
+            int[] nb = new int[8];
+            for (int c = 0; c < n; c++) if (ocean[c]) { distSea[c] = 0; }
+            for (int c = 0; c < n; c++) {
+                if (!ocean[c]) continue;
+                int k = neighbours(c, nb);
+                for (int i = 0; i < k; i++) if (!ocean[nb[i]]) { heap.push(0, c); break; }
+            }
+            while (heap.size > 0) {
+                float d0 = heap.topKey();
+                int c = heap.pop();
+                if (d0 > distSea[c]) continue;
+                int k = neighbours(c, nb);
+                for (int i = 0; i < k; i++) {
+                    int o = nb[i];
+                    if (ocean[o]) continue;
+                    float d = (float) (distSea[c] + km(c, o));
+                    if (d < distSea[o]) { distSea[o] = d; heap.push(d, o); }
+                }
+            }
+        }
+
+        // ---- volcanoes and hazards from the plates
+        private void tectonics(PlanetMap.Tectonics t) {
+            int[] tk = new int[n];
+            for (int c = 0; c < n; c++) {
+                double[] ij = ExplorerRaster.nativeOfGeo(lat(c / w), lon(c % w));
+                tk[c] = t.index(ij[1] / ExplorerRaster.CELL, ij[0] / ExplorerRaster.CELL);
+            }
+            float[] dist = new float[n];
+            int[] src = new int[n];
+            Arrays.fill(dist, Float.POSITIVE_INFINITY);
+            Arrays.fill(src, -1);
+            Heap heap = new Heap(n / 8 + 16);
+            for (int c = 0; c < n; c++) if (t.boundary()[tk[c]] != 0) { dist[c] = 0; src[c] = c; heap.push(0, c); }
+            int[] nb = new int[8];
+            while (heap.size > 0) {
+                float d0 = heap.topKey();
+                int c = heap.pop();
+                if (d0 > dist[c]) continue;
+                int k = neighbours(c, nb);
+                for (int i = 0; i < k; i++) {
+                    int o = nb[i];
+                    float d = (float) (dist[c] + km(c, o));
+                    if (d < dist[o]) { dist[o] = d; src[o] = src[c]; heap.push(d, o); }
+                }
+            }
+            for (int c = 0; c < n; c++) {
+                int s = src[c];
+                if (s < 0) continue;
+                int b = t.boundary()[tk[s]];
+                double rate = Math.abs(t.rate()[tk[s]]), d = dist[c];
+                double rf = Math.min(1.0, 0.25 + rate / 60.0);
+                double hz = b == PlanetMap.Tectonics.CONVERGENT ? rf * Math.exp(-d / 250)
+                        : b == PlanetMap.Tectonics.TRANSFORM ? 0.7 * rf * Math.exp(-d / 120) : 0.35 * rf * Math.exp(-d / 60);
+                hazard[c] = (float) Math.min(1, hz);
+            }
+            // arc volcanoes: inside the overriding plate (continental over oceanic, else the younger), 120-260 km in
+            List<Integer> cand = new ArrayList<>();
+            for (int c = 0; c < n; c++) {
+                int s = src[c];
+                if (s < 0 || dist[c] < 120 || dist[c] > 260 || t.boundary()[tk[s]] != PlanetMap.Tectonics.CONVERGENT) continue;
+                int ac = across(t, tk, s);
+                if (ac < 0) continue;
+                int me = t.plate()[tk[c]], ps = t.plate()[tk[s]], pa = t.plate()[tk[ac]];
+                int subCell = me == ps ? ac : me == pa ? s : -1;   // a cell of the other (subducting) plate at the boundary
+                if (subCell < 0) continue;
+                int sub = t.plate()[tk[subCell]];
+                boolean meCont = me >= 0 && me < t.continental().length && t.continental()[me];
+                boolean subCont = sub >= 0 && sub < t.continental().length && t.continental()[sub];
+                if (meCont && subCont) continue;   // continent-continent collision: mountains, no arc
+                // the denser plate goes down: oceanic under continental, else the older oceanic plate
+                boolean over = meCont || !subCont && t.age()[tk[c]] <= t.age()[tk[subCell]];
+                if (!over) continue;
+                cand.add(c);
+            }
+            cand.sort((a, b) -> Float.compare(elev[b], elev[a]));
+            pick(cand, 350, "arc");
+            List<Integer> rift = new ArrayList<>();
+            for (int c = 0; c < n; c++) if (isLand(c) && t.boundary()[tk[c]] == PlanetMap.Tectonics.DIVERGENT) rift.add(c);
+            rift.sort((a, b) -> Float.compare(elev[b], elev[a]));
+            pick(rift, 350, "rift");
+        }
+
+        /** A cell next to boundary cell s on another plate than s's (-1: none). */
+        private int across(PlanetMap.Tectonics t, int[] tk, int s) {
+            int me = t.plate()[tk[s]];
+            int[] nb = new int[8];
+            int k = neighbours(s, nb);
+            for (int i = 0; i < k; i++) if (t.plate()[tk[nb[i]]] != me) return nb[i];
+            return -1;
+        }
+
+        private void pick(List<Integer> cand, double spacingKm, String kind) {
+            List<Integer> chosen = new ArrayList<>();
+            for (int c : cand) {
+                if (volcanoes.size() >= 400) break;
+                boolean ok = true;
+                for (int o : chosen) if (km(c, o) < spacingKm) { ok = false; break; }
+                if (!ok) continue;
+                chosen.add(c);
+                Volcano v = new Volcano();
+                v.at = place(c);
+                v.kind = kind;
+                v.fid = fid("volcano", c);
+                volcanoes.add(v);
+            }
+        }
+
+        private void edges() {
+            for (int c = 0; c < n; c++) {
+                int r = c / w, col = c % w;
+                int[] nb4 = {r * w + Math.floorMod(col + 1, w), r < h - 1 ? c + w : -1};
+                for (int o : nb4) {
+                    if (o < 0) continue;
+                    if (land[c] != land[o]) { edge[c] |= 1; edge[o] |= 1; }
+                    if (shed[c] != shed[o] && land[c] >= 0 && land[o] >= 0) { edge[c] |= 2; edge[o] |= 2; }
+                    if (basin[c] != basin[o] && basin[c] >= 0 && basin[o] >= 0) { edge[c] |= 4; edge[o] |= 4; }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Helpers
+    // =========================================================================
+
+    /** A sort key ordering by value then index (ascending), for float values. */
+    static long sortKey(float v, int idx) {
+        int b = Float.floatToIntBits(v);
+        b ^= (b >> 31) & 0x7fffffff;   // negative floats in order
+        return ((long) b << 32) | (idx & 0xffffffffL);
+    }
+
+    static int find(int[] parent, int x) {
+        int r = x;
+        while (parent[r] != r) r = parent[r];
+        while (parent[x] != r) { int nx = parent[x]; parent[x] = r; x = nx; }
+        return r;
+    }
+
+    /**
+     * Potential evapotranspiration (mm/yr) by Thornthwaite (1948) from a sine year of monthly means (mean t, amplitude
+     * a, warmest month in July north of the equator and January south) with the day-length correction.
+     */
+    static double thornthwaite(double t, double a, double latDeg) {
+        double[] tm = new double[12];
+        double heat = 0;
+        for (int m = 0; m < 12; m++) {
+            double phase = 2 * Math.PI * (m - (latDeg >= 0 ? 6 : 0)) / 12.0;
+            tm[m] = t + a * Math.cos(phase);
+            if (tm[m] > 0) heat += Math.pow(tm[m] / 5, 1.514);
+        }
+        if (heat <= 0) return 0;
+        double ex = 6.75e-7 * heat * heat * heat - 7.71e-5 * heat * heat + 1.792e-2 * heat + 0.49239;
+        double sum = 0;
+        for (int m = 0; m < 12; m++) {
+            if (tm[m] <= 0) continue;
+            double doy = 15.5 + m * 30.44;
+            double L = SunModel.dayLengthHours(latDeg, doy);
+            double tt = Math.min(tm[m], 38);
+            double e = tt > 26.5 ? -415.85 + 32.24 * tt - 0.43 * tt * tt : 16 * Math.pow(10 * tt / heat, ex);   // Willmott et al. 1985 above 26.5 degC
+            sum += Math.max(0, e) * (L / 12) * (30.44 / 30);
+        }
+        return sum;
+    }
+
+    /** A binary min-heap of (float key, int value). */
+    static final class Heap {
+        float[] k;
+        int[] v;
+        int size;
+
+        Heap(int cap) {
+            k = new float[cap];
+            v = new int[cap];
+        }
+
+        void push(float key, int val) {
+            if (size == k.length) { k = Arrays.copyOf(k, size * 2); v = Arrays.copyOf(v, size * 2); }
+            int i = size++;
+            while (i > 0) {
+                int p = (i - 1) >> 1;
+                if (k[p] <= key) break;
+                k[i] = k[p];
+                v[i] = v[p];
+                i = p;
+            }
+            k[i] = key;
+            v[i] = val;
+        }
+
+        float topKey() { return k[0]; }
+
+        int pop() {
+            int top = v[0];
+            float lk = k[--size];
+            int lv = v[size], i = 0;
+            while (true) {
+                int l = 2 * i + 1;
+                if (l >= size) break;
+                int c = l + 1 < size && k[l + 1] < k[l] ? l + 1 : l;
+                if (k[c] >= lk) break;
+                k[i] = k[c];
+                v[i] = v[c];
+                i = c;
+            }
+            k[i] = lk;
+            v[i] = lv;
+            return top;
+        }
+    }
+
+    // =========================================================================
+    // Names
+    // =========================================================================
+
+    private static final String[] ON = {"", "b", "br", "c", "d", "dr", "f", "g", "gr", "h", "k", "kh", "l", "m", "n", "p", "r", "s",
+            "sh", "st", "t", "th", "tr", "v", "z", "y", "w"};
+    private static final String[] NU = {"a", "e", "i", "o", "u", "a", "e", "o", "ai", "ei", "ou", "ia", "ae"};
+    private static final String[] CO = {"", "", "n", "r", "l", "s", "th", "nd", "rn", "m", "x", "sk", "lt"};
+    private static final String[] END = {"ia", "or", "an", "ar", "eth", "on", "ara", "is", "um", "ea", "ond", "ir", "oa", "ane", "ur"};
+
+    /** A pronounceable generated name from the world and a feature id. */
+    static String baseName(String fid) {
+        long s = mix(ExplorerTiles.worldKey().hashCode() * 0x9E3779B97F4A7C15L ^ fid.hashCode());
+        int syl = 1 + (int) ((s >>> 60) % 2);
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < syl; i++) {
+            s = mix(s + i);
+            b.append(ON[(int) ((s >>> 8) % ON.length)]).append(NU[(int) ((s >>> 20) % NU.length)]).append(CO[(int) ((s >>> 32) % CO.length)]);
+        }
+        s = mix(s);
+        b.append(END[(int) ((s >>> 12) % END.length)]);
+        String r = b.toString().replaceAll("(.)\\1\\1+", "$1$1");
+        if (r.length() > 12) r = r.substring(0, 12);
+        return Character.toUpperCase(r.charAt(0)) + r.substring(1);
+    }
+
+    private static long mix(long z) {
+        z = (z ^ (z >>> 33)) * 0xff51afd7ed558ccdL;
+        z = (z ^ (z >>> 33)) * 0xc4ceb9fe1a85ec53L;
+        return z ^ (z >>> 33);
+    }
+
+    static String generated(Landmass l) { return l.continent ? baseName(l.fid) : baseName(l.fid) + " Island"; }
+    static String generated(Summit s) { return (s.prominence > 2500 ? "Mount " : "") + baseName(s.fid) + (s.prominence > 2500 ? "" : " Peak"); }
+    static String generated(Basin b) { return baseName(b.fid) + (b.areaKm2 > 2e7 ? " Ocean" : b.areaKm2 > 1e6 ? " Sea" : " Basin"); }
+    static String generated(Watershed ws) { return baseName(ws.fid) + (ws.endorheic ? " Depression" : " Watershed"); }
+    static String generated(River r) { return baseName(r.fid) + " River"; }
+    static String generated(Volcano v) { return "Mount " + baseName(v.fid); }
+
+    // =========================================================================
+    // JSON for the page and the exports
+    // =========================================================================
+
+    private static Map<String, Object> place(Place p) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("lat", Math.round(p.lat() * 1000) / 1000.0);
+        m.put("lon", Math.round(p.lon() * 1000) / 1000.0);
+        m.put("x", p.x());
+        m.put("z", p.z());
+        m.put("elev", Math.round(p.elev()));
+        return m;
+    }
+
+    private static Map<String, Object> named(String fid, String gen, Map<String, String> names) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", fid);
+        String o = names.get(fid);
+        m.put("name", o != null ? o : gen);
+        m.put("generated", gen);
+        m.put("renamed", o != null);
+        return m;
+    }
+
+    private static double r1(double v) { return Math.round(v * 10) / 10.0; }
+
+    static Map<String, Object> json(Features f, Map<String, String> names, boolean withStreams) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("available", true);
+        m.put("grid", List.of(f.w, f.h));
+        m.put("cell_km", Math.round(f.dyM() / 100) / 10.0);
+        m.put("compute_ms", f.millis);
+        List<Object> lm = new ArrayList<>();
+        for (Landmass l : f.landmasses) {
+            if (l.areaKm2 < 2000 && !names.containsKey(l.fid)) continue;   // islets: not named
+            Map<String, Object> o = named(l.fid, generated(l), names);
+            o.put("kind", l.continent ? "continent" : "island");
+            o.put("area_km2", Math.round(l.areaKm2));
+            o.put("coast_km", Math.round(l.coastKm));
+            o.put("mean_elev", Math.round(l.meanElev));
+            o.put("peak", place(l.peak));
+            o.put("low", place(l.low));
+            o.put("centre", place(l.centroid));
+            double[] hy = new double[11];
+            for (int i = 0; i < 11; i++) hy[i] = Math.round(l.hypsometry[i]);
+            o.put("hypsometry", hy);
+            List<Object> kp = new ArrayList<>();
+            for (int k = 0; k < l.koppenShare.length; k++)
+                if (l.koppenShare[k] >= 0.005) kp.add(List.of(ExplorerPaint.KOPPEN[k][0], ExplorerPaint.KOPPEN[k][1], ExplorerPaint.KOPPEN[k][2], r1(100 * l.koppenShare[k])));
+            kp.sort((a, b) -> Double.compare((Double) ((List<?>) b).get(3), (Double) ((List<?>) a).get(3)));
+            o.put("koppen", kp);
+            o.put("summits", l.summits);
+            if (l.longest != null) {
+                Map<String, Object> rv = named(l.longest.fid, generated(l.longest), names);
+                rv.put("length_km", Math.round(l.longest.lengthKm));
+                o.put("longest_river", rv);
+            }
+            lm.add(o);
+        }
+        m.put("landmasses", lm);
+        List<Object> sm = new ArrayList<>();
+        for (Summit s : f.summits) {
+            Map<String, Object> o = named(s.fid, generated(s), names);
+            o.put("at", place(s.at));
+            o.put("prominence", Math.round(s.prominence));
+            o.put("isolation_km", Math.round(s.isolationKm));
+            if (s.col != null) o.put("col", place(s.col));
+            o.put("land", s.land >= 0 ? f.landmasses.get(s.land).fid : null);
+            sm.add(o);
+        }
+        m.put("summits", sm);
+        // the "seven summits": the highest point of each continent
+        List<Object> seven = new ArrayList<>();
+        for (Landmass l : f.landmasses) if (l.continent) {
+            Summit best = null;
+            for (Summit s : f.summits) if (s.land == l.id && (best == null || s.at.elev() > best.at.elev())) best = s;
+            if (best != null) seven.add(List.of(best.fid, l.fid));
+        }
+        m.put("continent_summits", seven);
+        List<Object> bs = new ArrayList<>();
+        for (Basin b : f.basins) {
+            if (b.areaKm2 < 50_000 && !names.containsKey(b.fid)) continue;
+            Map<String, Object> o = named(b.fid, generated(b), names);
+            o.put("deepest", place(b.deepest));
+            o.put("area_km2", Math.round(b.areaKm2));
+            o.put("mean_depth", Math.round(b.meanDepth));
+            bs.add(o);
+        }
+        m.put("basins", bs);
+        List<Object> ws = new ArrayList<>();
+        for (Watershed s : f.watersheds) {
+            Map<String, Object> o = named(s.fid, generated(s), names);
+            o.put("outlet", place(s.outlet));
+            o.put("endorheic", s.endorheic);
+            o.put("area_km2", Math.round(s.areaKm2));
+            o.put("discharge_m3s", Math.round(s.dischargeM3s));
+            if (s.main != null) o.put("river", s.main.fid);
+            ws.add(o);
+        }
+        m.put("watersheds", ws);
+        List<Object> rs = new ArrayList<>();
+        for (River r : f.rivers) {
+            Map<String, Object> o = named(r.fid, generated(r), names);
+            o.put("mouth", place(r.mouth));
+            o.put("source", place(r.source));
+            o.put("length_km", Math.round(r.lengthKm));
+            o.put("discharge_m3s", Math.round(r.dischargeM3s));
+            o.put("order", r.order);
+            o.put("endorheic", r.endorheic);
+            float[] pth = r.path;
+            int step = Math.max(1, pth.length / 2 / 400);
+            List<Object> pts = new ArrayList<>();
+            for (int i = 0; i < pth.length / 2; i += step) pts.add(List.of(Math.round(pth[2 * i] * 100) / 100.0, Math.round(pth[2 * i + 1] * 100) / 100.0));
+            o.put("path", pts);
+            rs.add(o);
+        }
+        m.put("rivers", rs);
+        List<Object> vs = new ArrayList<>();
+        for (Volcano v : f.volcanoes) {
+            Map<String, Object> o = named(v.fid, generated(v), names);
+            o.put("at", place(v.at));
+            o.put("kind", v.kind);
+            vs.add(o);
+        }
+        m.put("volcanoes", vs);
+        m.put("tectonics", f.hazard != null);
+        if (withStreams) {
+            List<Object> st = new ArrayList<>();
+            for (float[] a : f.streams) {
+                double[] d = new double[a.length];
+                d[0] = a[0];
+                for (int i = 1; i < a.length; i++) d[i] = Math.round(a[i] * 100) / 100.0;
+                st.add(d);
+            }
+            m.put("streams", st);
+        }
+        return m;
+    }
+
+    /** What the feature layers know at a place, for the hover readout: [layer, label, value]. */
+    static List<String[]> readout(Features f, double lat, double lon, Map<String, String> names) {
+        List<String[]> out = new ArrayList<>();
+        int c = f.cellAt(lat, lon);
+        if (f.land[c] >= 0) {
+            Landmass l = f.landmasses.get(f.land[c]);
+            String nm = l.areaKm2 < 2000 && !names.containsKey(l.fid) ? "islet" : names.getOrDefault(l.fid, generated(l));
+            out.add(new String[]{"landmasses", "Landmass", nm + " (" + (l.continent ? "continent" : "island") + ")"});
+            if (l.areaKm2 >= 2000 || names.containsKey(l.fid)) out.add(new String[]{"landmasses", "_id", l.fid});
+            out.add(new String[]{"continentality", "From the sea", Math.round(f.distSea[c]) + " km"});
+            if (f.shed[c] >= 0) {
+                Watershed ws = f.watersheds.get(f.shed[c]);
+                out.add(new String[]{"watersheds", "Watershed", names.getOrDefault(ws.fid, generated(ws)) + (ws.endorheic ? " (endorheic)" : "")});
+                out.add(new String[]{"watersheds", "_id", ws.fid});
+            }
+        } else if (f.basin[c] >= 0) {
+            Basin b = f.basins.get(f.basin[c]);
+            out.add(new String[]{"ocean_basins", "Ocean basin", names.getOrDefault(b.fid, generated(b))});
+            if (b.areaKm2 >= 50_000 || names.containsKey(b.fid)) out.add(new String[]{"ocean_basins", "_id", b.fid});
+        }
+        if (f.order[c] > 0) out.add(new String[]{"streams", "Stream", "Strahler order " + f.order[c] + ", ~" + Math.round(f.q[c]) + " m³/s"});
+        if (f.hazard != null) out.add(new String[]{"hazards", "Seismic hazard index", String.valueOf(Math.round(f.hazard[c] * 100) / 100.0)});
+        // terrain ruggedness index (Riley et al. 1999) of the grid cell
+        int[] nb = new int[8];
+        int k = f.neighbours(c, nb);
+        double s = 0;
+        for (int i = 0; i < k; i++) s += (f.elev[nb[i]] - f.elev[c]) * (f.elev[nb[i]] - f.elev[c]);
+        out.add(new String[]{"slope", "TRI (grid)", Math.round(Math.sqrt(s)) + " m"});
+        return out;
+    }
+}
