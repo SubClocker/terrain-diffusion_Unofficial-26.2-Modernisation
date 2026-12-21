@@ -26,6 +26,10 @@ public final class CelestialFrame {
         public final Quaternionf sun = new Quaternionf(), moon = new Quaternionf(), stars = new Quaternionf();
         public final Vector3f sunDir = new Vector3f(), moonDir = new Vector3f();
         public double phiDeg, sunAzimuthDeg, sunAltitudeDeg;
+        /** The sun angle shader packs get ({@link SunModel#phaseAngleDeg}, vanilla's convention, degrees). */
+        public double phaseDeg;
+        /** Whether it is day for the shader packs: the phase's day half, the real sun's centre above the horizon. */
+        public boolean day;
     }
 
     /** Fills {@code out} for the overworld clock (fractional ticks allowed) and an effective latitude. */
@@ -52,6 +56,8 @@ public final class CelestialFrame {
         out.phiDeg = phi;
         out.sunAzimuthDeg = s.azimuthDeg();
         out.sunAltitudeDeg = s.altitudeDeg();
+        out.phaseDeg = SunModel.phaseAngleDeg(doy, hour, phi);
+        out.day = SunModel.angleIsDay(out.phaseDeg);
         return out;
     }
 

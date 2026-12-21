@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "com.github.xandergos.terraindiffusionmc.mixin.journeymap",
+  "plugin": "com.github.xandergos.terraindiffusionmc.mixin.journeymap.JourneyMapMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "JourneyMapGameTimeMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}

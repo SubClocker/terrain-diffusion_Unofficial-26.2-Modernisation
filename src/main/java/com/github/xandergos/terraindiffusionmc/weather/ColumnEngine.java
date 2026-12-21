@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.weather.column.ColumnGrid;
 import com.github.xandergos.terraindiffusionmc.weather.column.ColumnPhysics;
 import com.github.xandergos.terraindiffusionmc.weather.column.ColumnView;
@@ -236,7 +237,7 @@ public final class ColumnEngine {
 
         @Override
         public void sun(double xM, double zM, long clock, ColumnPhysics.Forcing f) {
-            SunState s = SunModel.forWorld(clock, f.phiDeg, Math.max(0, f.groundM));
+            SunState s = SunModel.forWorld(SolarTime.localClockAtMetres(clock, xM), f.phiDeg, Math.max(0, f.groundM));
             f.sunSin = s.dirY();
             f.swClear = s.globalClear();
         }
@@ -287,7 +288,7 @@ public final class ColumnEngine {
         f.rainMmH = 8.0 * s.rain() * s.rain();
         f.divergence = 2e-6 * (1 - 2 * Math.max(0, Math.min(1, s.rain() / 0.3)));
         f.phiDeg = SunField.phi(xM, zM);
-        SunState sun = SunModel.forWorld(clock, f.phiDeg, f.groundM);
+        SunState sun = SunModel.forWorld(SolarTime.localClockAtMetres(clock, xM), f.phiDeg, f.groundM);
         f.sunSin = sun.dirY();
         f.swClear = sun.globalClear();
         return true;

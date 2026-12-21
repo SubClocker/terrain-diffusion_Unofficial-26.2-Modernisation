@@ -21,7 +21,7 @@ public abstract class IrisShadowSunMixin {
                                                     float a, float b, CallbackInfo ci) {
         if (!ClientSky.active()) return;
         CelestialFrame.Sky sky = ClientSky.sky();
-        Vector3f l = sky.sunDir.y > 0 ? sky.sunDir : sky.moonDir;
+        Vector3f l = sky.day ? sky.sunDir : sky.moonDir;   // the same test as Iris's isDay and shadowLightPosition
         CelestialFrame.shadowRotation(l, sky.phiDeg, target.last().pose());
         target.last().normal().set(target.last().pose().get3x3(new org.joml.Matrix3f()));
     }

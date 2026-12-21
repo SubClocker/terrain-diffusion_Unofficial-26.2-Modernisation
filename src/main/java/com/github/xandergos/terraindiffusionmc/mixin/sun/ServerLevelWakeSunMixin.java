@@ -18,9 +18,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Climate sun (WP2 S0): when everyone sleeps, the overworld clock skips to the latest of the sleepers' next local
- * sunrises (each at the bed's own latitude-equivalent), instead of to the vanilla wake marker. The calendar stays on
- * the one global clock; only how far it jumps changes.
+ * Climate sun (WP2 S0): when enough players sleep, the overworld clock skips to the latest of the sleepers' local
+ * wake times (each at the bed's own latitude and, on a planet world, the bed's local solar time:
+ * {@code LocalSun.wakeTick}), instead of to the vanilla wake marker. The clock stays one for everyone; only how far it
+ * jumps changes.
  */
 @Mixin(ServerLevel.class)
 public abstract class ServerLevelWakeSunMixin {

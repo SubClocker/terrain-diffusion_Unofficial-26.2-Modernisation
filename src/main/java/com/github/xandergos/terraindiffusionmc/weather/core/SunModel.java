@@ -11,8 +11,9 @@ import com.github.xandergos.terraindiffusionmc.weather.Season;
  * ≥ 500 km). Both run up to the pole ({@link #PHI_MAX}; the config key {@code weather.sun.max_latitude} can lower it,
  * {@code SunField}). The sun follows the real astronomy of that latitude on the calendar date of the overworld clock:
  * the declination of the day of the year ({@link #declinationDeg}, Spencer 1971, the series NOAA's solar calculations
- * use), the hour angle 15° per hour from local solar noon at 12:00 of the clock (clock tick 6000, the same everywhere:
- * the world has no longitudes). Day length therefore changes with φ and the date; polar day and polar night happen
+ * use), the hour angle 15° per hour from local solar noon at 12:00 of the clock given (clock tick 6000). Callers pass
+ * the place's local clock: on planet worlds the overworld clock plus the longitude's offset ({@link SolarTime}); endless
+ * worlds have no longitude and use the clock itself. Day length therefore changes with φ and the date; polar day and polar night happen
  * where |φ| + |δ| ≥ 90° − 0.833°: about six months each at the pole, tapering to a day at the polar circles. Southern
  * latitudes (planets) have the opposite seasons by the same formulas.
  *
@@ -28,7 +29,8 @@ import com.github.xandergos.terraindiffusionmc.weather.Season;
  * behaviour before S0, on StrictMath).
  *
  * <p>The mapping from the real sun to vanilla's timeline ({@link #vanillaTickOfDay}) and to vanilla's sun angle
- * ({@link #vanillaSunAngleDeg}) lets Minecraft's own day-night machinery follow the local sun: see {@code LocalSun}.
+ * ({@link #phaseAngleDeg}) lets Minecraft's own day-night machinery and shader packs follow the local sun: see
+ * {@code LocalSun}.
  */
 public final class SunModel {
     private SunModel() {}
@@ -184,7 +186,8 @@ public final class SunModel {
 
     /**
      * Vanilla's sun angle (degrees, 0 at the zenith, 90 in the west, 270 in the east) of a real sun direction: the
-     * angle of its projection onto the east-west vertical plane, the plane vanilla's sun moves in. It is above 270 or
+     * angle of its projection onto the east-west vertical plane, the plane vanilla's sun moves in. (What SUN_ANGLE
+     * carried until 2026-12; now {@link #phaseAngleDeg}, which moves at an even rate. Kept for comparison.) It is above 270 or
      * below 90 exactly when the sun is above the horizon, so vanilla's and shader packs' "is it day" tests
      * ({@code sunAngle < 0.5}) follow the real sun; it is continuous except for a sun exactly due north or south on the
      * horizon.
@@ -192,6 +195,62 @@ public final class SunModel {
     public static double vanillaSunAngleDeg(SunState s) {
         double a = StrictMath.atan2(-s.dirX(), s.dirY()) * R2D;
         return a < 0 ? a + 360.0 : a;
+    }
+
+    /**
+     * The sun angle (vanilla's convention: degrees from the zenith toward the west, 90 the western horizon, 180 the
+     * nadir, 270 the eastern horizon) that vanilla's SUN_ANGLE attribute, and through it Iris's {@code sunAngle},
+     * {@code shadowAngle} and day test, carry for the climate sun: the <i>phase</i> of the local day, uniform in time
+     * within the day and within the night.
+     * <ul>
+     *   <li>Day (the sun's centre above the geometric horizon, hour angle within ±H): {@code 90 · d / H}, d the hours
+     *   from local noon and H the half day; sunrise 270 (= −90), noon 0, sunset 90, at 180°/(2H) per hour.</li>
+     *   <li>Night: from 90 at sunset through 180 at local midnight to 270 at sunrise, at 180°/(24 − 2H) per hour.</li>
+     *   <li>Polar day (the sun never sets): {@code (90 − m) · d / 12}, m the midnight sun's altitude, so the angle
+     *   sweeps from just above the eastern horizon (at the midnight sun's height) through the zenith at noon to just
+     *   above the western one, and steps back east at local midnight.</li>
+     *   <li>Polar night: the same below the horizon, stepping at local noon.</li>
+     * </ul>
+     * Why not the real direction projected onto the east-west plane ({@link #vanillaSunAngleDeg}, used until
+     * 2026-12): a pack that rebuilds a sun direction from sunAngle and its own {@code sunPathRotation} (Complementary
+     * does) sees a projected angle run slowly near the horizon and fast through noon wherever the real path is tilted
+     * (latitude), a second sun out of step with the drawn one. The phase is the hour angle stretched so that its day
+     * half is exactly the real day: sunAngle &lt; 0.5 holds exactly while the real sun (Iris's sunPosition) is up, and
+     * it moves at a constant rate. Vanilla's own light and colours do not read it (they come from the timeline at
+     * {@link #vanillaTickOfDay}).
+     */
+    public static double phaseAngleDeg(double doy, double hour, double phiEffDeg) {
+        double phi = clampPhi(phiEffDeg) * D2R, dec = declinationDeg(doy) * D2R;
+        double sp = StrictMath.sin(phi), cp = StrictMath.cos(phi), sd = StrictMath.sin(dec), cd = StrictMath.cos(dec);
+        double d = hour - 12.0;                                  // hours from local noon, -12..12
+        double half = crossingHours(0.0, sp, cp, sd, cd);        // half the day above the geometric horizon
+        double v;
+        if (half >= 12.0) {                                      // polar day
+            double m = Math.max(0.0, StrictMath.asin(Math.max(-1, Math.min(1, sp * sd - cp * cd))) * R2D);
+            v = (90.0 - m) * d / 12.0;
+        } else if (half <= 0.0) {                                // polar night
+            double n = Math.max(0.0, -StrictMath.asin(Math.max(-1, Math.min(1, sp * sd + cp * cd))) * R2D);
+            v = d >= 0 ? 90.0 + n + (90.0 - n) * d / 12.0 : 270.0 - n + (90.0 - n) * d / 12.0;
+        } else if (Math.abs(d) <= half) {
+            v = 90.0 * d / half;
+        } else {
+            double night = 12.0 - half;
+            v = d > 0 ? 90.0 + 90.0 * (d - half) / night : 270.0 - 90.0 * (-d - half) / night;
+        }
+        v %= 360.0;
+        return v < 0 ? v + 360.0 : v;
+    }
+
+    /** Whether a vanilla-convention sun angle (degrees) stands for a sun above the horizon. */
+    public static boolean angleIsDay(double vanillaAngleDeg) {
+        double a = ((vanillaAngleDeg % 360.0) + 360.0) % 360.0;
+        return a < 90.0 || a >= 270.0;
+    }
+
+    /** OptiFine's / Iris's sunAngle (0..1, 0 = sunrise, 0.25 = noon, 0.5 = sunset) of a vanilla-convention angle. */
+    public static double optifineSunAngle(double vanillaAngleDeg) {
+        double a = (vanillaAngleDeg + 90.0) / 360.0;
+        return a - Math.floor(a);
     }
 
     /** Ticks per table step of {@link #VANILLA_ALT}. */

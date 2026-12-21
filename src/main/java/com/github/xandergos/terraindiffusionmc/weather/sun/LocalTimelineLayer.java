@@ -16,7 +16,8 @@ import net.minecraft.world.timeline.AttributeTrackSampler;
 
 /**
  * One track of an overworld-clock timeline, sampled at the local sun's timeline tick of the queried position
- * ({@link LocalSun#localTicks}); the sun, moon and star angles come straight from the real sun direction. With the
+ * ({@link LocalSun#localTicks}); the sun, moon and star angles are the phase of the local day ({@link LocalSun#sunAngleDeg}:
+ * uniform in time, above the horizon exactly while the real sun is; the moon opposite). With the
  * climate sun off it samples the global clock, exactly as the wrapped vanilla sampler.
  */
 @SuppressWarnings({"rawtypes", "unchecked"})

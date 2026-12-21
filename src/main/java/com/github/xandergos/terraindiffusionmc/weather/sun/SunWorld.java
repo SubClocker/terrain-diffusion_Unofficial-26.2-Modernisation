@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.weather.sun;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.weather.Season;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunState;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
@@ -178,7 +179,9 @@ public final class SunWorld {
         CommandSourceStack src = c.getSource();
         ServerLevel level = src.getLevel();
         double bx = src.getPosition().x, bz = src.getPosition().z, mpb = metresPerBlock();
-        long clock = level.getOverworldClockTime();
+        long world = level.getOverworldClockTime();
+        double off = LocalSun.longitudeOffsetHours(level, bx);
+        long clock = SolarTime.localClock(world, off);   // local solar
         double phi = SunField.phi(bx * mpb, bz * mpb);
         double doy = Season.doyContinuous(clock);
         SunState sun = SunModel.at(clock, phi, 0);
@@ -196,6 +199,16 @@ public final class SunWorld {
                 2 * half, hhmm(12 - half, half), hhmm(12 + half, half), 2 * civil, polarSpell(phi, doy),
                 Math.floorMod(local, 24000L), Math.floorMod(clock, 24000L), LocalSun.skyDarken(level, pos), SunField.stats());
         src.sendSuccess(() -> Component.literal(txt), false);
+        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()) {
+            int zone = LocalSun.zoneOffsetHours(level, bx);
+            String tz = String.format(java.util.Locale.ROOT,
+                    "Longitude %.2f deg | local solar time %s (%s) | zone %s: %s | clock (longitude 0) %s, %s",
+                    com.github.xandergos.terraindiffusionmc.world.WorldPlanet.longitudeDeg(bx),
+                    SolarTime.formatTime(clock), SolarTime.formatOffset(off), SolarTime.formatZone(zone),
+                    SolarTime.formatTime(SolarTime.localClock(world, zone)), SolarTime.formatTime(world),
+                    Season.format(Season.dayIndex(world)));
+            src.sendSuccess(() -> Component.literal(tz), false);
+        }
         return 1;
     }
 

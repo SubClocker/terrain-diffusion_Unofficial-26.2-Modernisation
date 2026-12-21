@@ -68,7 +68,8 @@ If you already use a mod for one of these, expect the two to overlap or disagree
 ### Iris and Sodium
 
 - Use **Sodium 0.9.2** with Iris 1.11.4: the Sodium 0.9.4 beta refuses to load alongside that Iris.
-- The mod's Iris hooks (extra uniforms and textures for shader programs) are applied only when Iris is installed. A shader pack that does not declare the weather's uniforms is not affected at all.
+- The mod's Iris hooks (extra uniforms and textures for shader programs) are applied only when Iris is installed. A shader pack that does not declare the weather's uniforms gets none of the weather.
+- With the climate sun every pack's sun uniforms (`sunPosition`, `sunAngle`, `shadowAngle`, the shadow camera, `worldTime` and so on) describe the local sun; packs that draw their own sun path from `sunAngle` (Complementary) keep that path but rise, set and move at an even pace with the real sun (see [Shader packs](Weather-and-Climate#shader-packs-iris)).
 - With Iris installed, the mod writes `Terrain Diffusion Weather (standalone).zip` (and patched Photon copies) into `shaderpacks` at start-up. Switch off **Auto-Install Packs** in the settings if you do not want that.
 
 ### Photon
@@ -87,6 +88,7 @@ If you already use a mod for one of these, expect the two to overlap or disagree
 
 - Loaded through JourneyMap's own plugin entry point, so nothing of it runs without JourneyMap.
 - Adds three buttons and a legend/readout panel to the **full-screen** map only (not the minimap), in the overworld.
+- On a planet world with the climate sun, JourneyMap's **Game Time** info slot (minimap) shows the local solar time where you stand, and its Daytime/Sunset/Night/Sunrise label follows the local sun; its day counter follows the local date. Elsewhere it is unchanged.
 - Needs the mod on the server, like all the weather.
 
 ### Mod Menu

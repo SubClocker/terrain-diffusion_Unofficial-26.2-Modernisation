@@ -352,15 +352,15 @@ Settings are on the Sounds page (see [[HUD Settings and Maps]]). `/td-ambient st
 The mod counts a **365-day calendar** from the overworld clock:
 
 - Day 0 is **1 January of Year 1**; every game day counts, sleeping included.
-- The date changes at 06:00 on the game clock (every 24,000 ticks).
+- The date changes at 06:00 on the game clock (every 24,000 ticks); on a planet world with the climate sun, at 06:00 **local** time (see [Time zones](#time-zones-planet-worlds)), so the date also changes across the date line at ±180°.
 - Months have their usual lengths (31, 28, 31, 30, ...); there are no leap years.
 - It is shown as "14 Mar, Year 1" by the calendar display ([[HUD Settings and Maps]]).
 
-Time of day used by the weather: tick 0 of a day is 06:00, 6000 is noon, 18,000 is midnight; one game hour is 1000 ticks.
+Time of day used by the weather: tick 0 of a day is 06:00, 6000 is noon, 18,000 is midnight; one game hour is 1000 ticks. On planet worlds with the climate sun it is the local solar time of the place.
 
 ## Sun, day length and twilight
 
-With `weather.sun=climate` (the default in Terrain Diffusion worlds) every place has its own sun (`SunModel`, `LocalSun`). The clock is local **solar time**: noon at 12:00 everywhere (the world has no longitudes), and the sun's height follows real astronomy for the place's latitude and the date.
+With `weather.sun=climate` (the default in Terrain Diffusion worlds) every place has its own sun (`SunModel`, `LocalSun`). The clock is local **solar time**: noon at 12:00 (on endless worlds everywhere, which have no longitudes; on planet worlds see [Time zones](#time-zones-planet-worlds)), and the sun's height follows real astronomy for the place's latitude and the date.
 
 | Part | How |
 |---|---|
@@ -371,9 +371,38 @@ With `weather.sun=climate` (the default in Terrain Diffusion worlds) every place
 | Twilight | Civil (sun to −6°), nautical (−12°) and astronomical (−18°) twilight. Vanilla's day already has a dusk band (sky light 15 → 4, the sky light turning blue) between sun heights +23.5° and −14.5°; the real sun's height is matched onto it, with 0 to −18° laid onto vanilla's 0 to −14.5°, so the sky light is about 9.5 at sunset, 7.5 at the end of civil twilight, 6 at the end of nautical twilight and vanilla's night (4) from astronomical night on. A polar winter's noon is a long blue dusk: about 8.4 at 70°N, 6.9 at 75°N, 5.4 at 80°N at the winter solstice. |
 | Game mechanics | Sky colours, sky light, stars, monsters burning, bees, villagers' schedule and so on follow the local sun's timeline. Beds: you can sleep where it is dark; you wake when the bed's sun is as high as at vanilla's wake (12.4°), else when it turns bright, else at sunrise, else at civil dawn, else (deep polar night) at the clock's 06:00, so a sleep never skips more than about a day. In polar night the bed stays dark and each sleep skips a day; in polar day it is never dark, so you cannot sleep (as in vanilla's daytime). Phantoms come only under a dark local sky. |
 
-`weather.sun.max_latitude` (default 90) caps the latitude the sun may take; 70 brings back the earlier cap (at most about 55 days of polar night and 70 of midnight sun). `/td-weather sun` shows the place's latitude, the sun's height and twilight, sunrise and sunset, the length of the civil-twilight day and where you are in a polar day or night ("polar night: day 12 of 47"); `/td-weather sun phi <deg>` fixes the latitude everywhere for tests (−90 to 90; negative only on planets).
+`weather.sun.max_latitude` (default 90) caps the latitude the sun may take; 70 brings back the earlier cap (at most about 55 days of polar night and 70 of midnight sun). `/td-weather sun` shows the place's latitude (on planets also its longitude, local solar time, offset, zone and the clock at longitude 0), the sun's height and twilight, sunrise and sunset, the length of the civil-twilight day and where you are in a polar day or night ("polar night: day 12 of 47"); `/td-weather sun phi <deg>` fixes the latitude everywhere for tests (−90 to 90; negative only on planets).
 
 Before 2026-12 effective latitudes were capped at 70° (planets were not), the declination was a plain sine, polar twilight turned to full night at −14.5° and the climate sun scaled the night-time cooling of the micro-climate by the night's length (which stopped it in polar day). Not shown in game yet: the sun's maths was checked by `SunDaylightCheck` (a self-checking test) against NOAA's algorithm.
+
+### Time zones (planet worlds)
+
+A planet world has longitudes (block x across the planet's east-west period, −180° to 180°, east positive; the terrain explorer shows it under the mouse), so with the climate sun each place has its own **local solar time** (`SolarTime`, `LocalSun.longitudeOffsetHours`):
+
+- The game clock is the solar time at longitude 0. A place is `longitude / 15` hours ahead (east) or behind (west): at 90°E it is 6 hours later, at 90°W 6 hours earlier; when it is noon at 0° it is midnight at ±180°.
+- Everything that goes by the time of day uses the local time: the sun and moon, sky colours, sky light and stars, monsters burning, bees, villagers' schedule, phantoms, beds and waking, the shader-pack uniforms (including `worldTime` and `worldDay`), the weather's daily warming and cooling, and the date (which changes at 06:00 local time). Teleporting far east or west makes the sun jump at once, as it would.
+- **Zones.** For display the planet has 24 nautical zones, `round(longitude / 15)`, UTC−12 to UTC+12, 15° wide and centred on multiples of 15° (`LocalSun.zoneOffsetHours`). They are only labels; the game uses the exact solar time.
+- **Date line** at ±180°: crossing it eastward goes back a day, westward forward a day (just west of it, at 179.9°E, it is a day later than just east of it, at 179.9°W).
+- The calendar display shows the local date and, under it, the zone time, the zone and the solar time ("15:00 UTC+9 · sun 15:18"); JourneyMap's minimap game time shows the local solar time ([[HUD Settings and Maps]]).
+- Endless worlds have no longitudes and nothing changes there; neither does a planet with `weather.sun=vanilla`.
+
+**Sleeping in multiplayer.** There is one clock, so a skip moves everyone's day. Players who are awake under a bright local sky (who could not lie down where they stand) are left out of the sleep count (`playersSleepingPercentage`) instead of blocking the night for everyone (`SleepStatusLocalMixin`); once their own sky darkens they count again (the count is refreshed when someone lies down, gets up, joins or leaves). The night is skipped to the latest local wake time among the sleepers; everybody elsewhere sees their own day jump forward by the same amount, as everyone's does in vanilla.
+
+Not yet seen in game: checked by `SunTimeZoneCheck` (a self-checking test: offsets, zones, the date line, local dates, the sun across the planet, sleeping and waking, the weather's daily cycle).
+
+### Shader packs (Iris)
+
+A shader pack learns where the sun is from several Iris uniforms; with the climate sun they all describe the same local sky (`IrisCelestialSunMixin`, `IrisShadowSunMixin`, `IrisHardcodedTimeMixin`, computed once per frame at the camera by `CelestialFrame`):
+
+| Uniform | With the climate sun |
+|---|---|
+| `sunPosition`, `moonPosition`, `shadowLightPosition`, the shadow camera (`shadowModelView`) | The real directions on the sky tilted by the latitude; the sun moves along its small circle at 15°/h · cos δ. |
+| `sunAngle` | The **phase of the local day** (`SunModel.phaseAngleDeg`): 0 at the real sunrise, 0.25 at local noon, 0.5 at the real sunset, 0.75 at local midnight, **linear in time** by day (0.5 / day length per hour) and by night. Below 0.5 exactly while `sunPosition` is above the horizon. Polar day: it sweeps from just above the eastern horizon (at the midnight sun's height) to just above the western one and steps back at local midnight; polar night the same below the horizon, stepping at local noon. |
+| `shadowAngle` | `sunAngle` by day, `sunAngle − 0.5` by night (the moon), as in OptiFine. |
+| Iris's day test (picks `shadowLightPosition`, `shadowFade`) | The same day half as `sunAngle`: the real sun's centre above the horizon. |
+| `timeAngle`, `timeBrightness`, `day`, `night`, `dawnDusk` (Iris's built-in compatibility uniforms) | Computed from the phase's day tick (0 at sunrise, 6000 at noon, 12000 at sunset). |
+
+Before 2026-12 `sunAngle` was the real direction projected on the east-west plane. That kept day and night right but, wherever the sun's path is tilted, it crawled near the horizon and raced through noon (its rate changed by 2–6× at 50°, 15–170× at 75°, and it swung back and forth in polar day). Packs that rebuild a sun from `sunAngle` and their own `sunPathRotation` constant — **Complementary** does: its sun glow, sky, light direction, `noonFactor`/`nightFactor` and day/night colours all come from `sunAngle` (through its `timeAngle`), not from `sunPosition` — showed a second sun that slowed, sped up and slowed again on its own path while the drawn sun and the shadows followed the real one. Now that sun rises and sets with the real one and moves at an even pace. It still runs on the pack's own path (Complementary Unbound: a great circle tilted 40° to the south, through 50° at noon), which no uniform can bend into the latitude's sky without editing the pack: by day its direction differs from the real sun by about 7° on average at the equinox at 50°N, 20–35° in summer and winter, and 45–50° in polar day (a fixed path cannot circle the sky), about as much as before. Packs that light from `sunPosition` / `shadowLightPosition` (the mod's own pack, Photon, which reads `sunAngle` only as a day/night switch) follow the real sun exactly. Checked by `SunShaderCompatCheck` (a self-checking test); not yet seen in game.
 
 ## The `/weather` and `/td-weather` commands
 
@@ -450,3 +479,4 @@ Known quirk: wind on exposed summits and in canyons can read unrealistically hig
 | Displayed gust | strongest of the last 10 s |
 | Wind sounds silent below | 2 m/s |
 | Calendar | 365 days, starting 1 Jan, Year 1 |
+| Time zones (planet worlds, climate sun) | local solar time = clock + longitude / 15 h; zones round(longitude / 15), UTC−12 to UTC+12; date line ±180° |

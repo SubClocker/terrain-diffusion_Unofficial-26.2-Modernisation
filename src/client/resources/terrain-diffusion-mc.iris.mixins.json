@@ -6,6 +6,8 @@
   "compatibilityLevel": "JAVA_25",
   "client": [
     "IrisCelestialSunMixin",
+    "IrisHardcodedTimeMixin",
+    "IrisWorldTimeMixin",
     "IrisSamplersMixin",
     "IrisShadowSunMixin",
     "IrisUniformsMixin"
