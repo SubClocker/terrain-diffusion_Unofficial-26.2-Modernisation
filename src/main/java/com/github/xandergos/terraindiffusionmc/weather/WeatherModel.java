@@ -81,9 +81,37 @@ public final class WeatherModel {
      * @param season   the season's part of {@code sample.tempAnomaly}: the day's mean against the annual mean on
      *                 land (degC, {@link Seasons#tempOffset})
      * @param seaSeason the same for the sea surface ({@link Seasons#seaOffset})
+     * @param ls       the large-scale precipitation forcing of the physical column ({@link LargeScale}); null only
+     *                 from callers that do not ask for it
      */
     public record Forcing(Sample sample, float synoptic, float fairCu, float heating, float advU, float advV,
-                          float season, float seaSeason) {
+                          float season, float seaSeason, LargeScale ls) {
+    }
+
+    /**
+     * The large-scale precipitation the physical column ({@link WeatherSimPhysics}, weather.stage.4) is forced with,
+     * calibrated to the place's climate (WP2 PLAN §5.2), without the legacy model's slope and rain-shadow factors (the
+     * column has its own orography, Smith &amp; Barstad):
+     *
+     * @param rate   the large-scale precipitation rate here and now (mm per model hour): the climate's (or, on a
+     *               planet, the GCM's bias-corrected) rate for the day concentrated on the rain areas of the moving
+     *               field, rate = P̄ · r₀² / E[r₀²], so that its long-term mean is the climate's
+     * @param occ    the ascent occupancy (0..1) of that field: the rain areas' r₀ (the legacy rain level without the
+     *               terrain factors) or, around them, the cloud shield's
+     * @param frac   the share of the area under rain areas now (0..1)
+     * @param target the climate's share of the time it rains on this day (the closure's target, before calibration)
+     * @param mean   the climate's mean precipitation rate on this day (mm per model hour)
+     * @param rhLow  planet with a running GCM: relative humidity of its lowest level (σ 0.95), else NaN
+     * @param rhMid  the same at 500 hPa
+     * @param rhHigh the same at 300 hPa
+     * @param omega  the GCM's 500 hPa vertical velocity (Pa/s, negative rising), else NaN
+     * @param u500   the GCM's 500 hPa wind (m/s, x east), else NaN
+     * @param v500   the same towards +z (south)
+     * @param u250   the GCM's 250 hPa wind (m/s, x east), else NaN
+     * @param v250   the same towards +z (south)
+     */
+    public record LargeScale(float rate, float occ, float frac, float target, float mean, float rhLow, float rhMid,
+                             float rhHigh, float omega, float u500, float v500, float u250, float v250) {
     }
 
     /** What the weather knows of a place: its climate and the lie of the land. NaN where unknown. */
@@ -126,6 +154,18 @@ public final class WeatherModel {
     static final float EPOCH_S = 1_800f;
     /** How fast the weather moves over the ground (world metres per game second). */
     static final float SPEED_MIN = 40f, SPEED_MAX = 120f;
+    /**
+     * How much faster the moving systems travel when the physical column runs (weather.stage.4; set by
+     * {@link WeatherSim}): the column carries its air at the model's winds, 72 times game time (WP2 D1), about 700 world
+     * metres per game second at 10 m/s, so the systems that force it must move at a model-time synoptic speed too, 5-15
+     * m/s (9 × 40-120 world metres per game second / 72), or the air would cross their rain areas long before it could
+     * saturate in them. A planet's GCM steering is already in model time.
+     */
+    static volatile double systemSpeedup = 1.0;
+    /** Whether a planet's GCM sets the air's large-scale humidity (with weather.stage.4; see WeatherSim.applyStages). */
+    static volatile boolean gcmHumidity = false;
+    /** Weight of the cloud shield's ascent against the rain areas' in the large-scale forcing (closure). */
+    static final float SHIELD_W = 0.2f;
 
     private final long seed;
     private final FastNoiseLite synoptic, meso, cell, warm, patches;
@@ -133,6 +173,11 @@ public final class WeatherModel {
     private final float[] quantiles = new float[201];
     /** The same for the sub-grid texture alone ({@link #texture}), which shapes the rain of a planet's GCM. */
     private final float[] quantilesTex = new float[201];
+    /**
+     * E[r₀²] over the moving field at rain fractions 0, 0.005, ..., 1 (r₀ the rain level of {@link #forcing}): the
+     * normalisation that makes the large-scale rate's mean the climate's ({@link LargeScale#rate}); same for the texture.
+     */
+    private final float[] meanR2 = new float[201], meanR2Tex = new float[201];
 
     /**
      * The steering displacement at the start of each epoch 0..n-1 (cumulative, summed in epoch order), replaced whole
@@ -169,6 +214,30 @@ public final class WeatherModel {
         }
         Arrays.sort(v);
         for (int k = 0; k <= 200; k++) quantilesTex[k] = v[Math.min(n - 1, (int) ((long) k * n / 200))];
+        meanR2(v, quantilesTex, meanR2Tex);
+        for (int i = 0; i < n; i++) {
+            float sx = r.nextFloat() * 1000f, sz = r.nextFloat() * 1000f, st = r.nextFloat() * 1000f;
+            v[i] = moisture(sx, sz, st, sx * 7.3f, sz * 7.3f, st * 3.1f);
+        }
+        Arrays.sort(v);
+        meanR2(v, quantiles, meanR2);
+    }
+
+    /** E[r₀²] of the sorted samples v at each tabled fraction (r₀ = min(1, (threshold − m)/0.1)^0.8, see forcing). */
+    private static void meanR2(float[] v, float[] q, float[] out) {
+        for (int k = 0; k <= 200; k++) {
+            float thr = q[k];
+            double s = 0;
+            for (float m : v) {
+                if (m >= thr) break;
+                s += Math.pow(Math.min(1.0, (thr - m) / 0.10), 1.6);
+            }
+            out[k] = (float) Math.max(1e-6, s / v.length);
+        }
+    }
+
+    private float meanR2(float f, boolean tex) {
+        return quantile(tex ? meanR2Tex : meanR2, f);
     }
 
     private static FastNoiseLite noise(long seed, int octaves) {
@@ -410,6 +479,16 @@ public final class WeatherModel {
      */
     public Forcing forcing(double x, double z, double t, float precip, float temp, float h, float lift, float ridge,
                            float day, float tStd, float pCv, double doy) {
+        return forcing(x, z, t, precip, temp, h, lift, ridge, day, tStd, pCv, doy, 1f);
+    }
+
+    /**
+     * As {@link #forcing(double, double, double, float, float, float, float, float, float, float, float, double)}, with
+     * the large-scale forcing's rain areas widened by {@code fracGain} ({@link RainCalibration}: the share of the time
+     * the physical column's rain shows matches the climate's).
+     */
+    public Forcing forcing(double x, double z, double t, float precip, float temp, float h, float lift, float ridge,
+                           float day, float tStd, float pCv, double doy, float fracGain) {
         day = SolarTime.dayPhaseAt(day, x);   // planet worlds: the day-night swing at the place's local time
         // a planet whose GCM runs: its 850 hPa wind steers, its rain places the rain, its surface wind blows, and the
         // weather's sub-grid textures drift with the latitude's mean flow (see GcmView); otherwise the noise model's
@@ -417,6 +496,7 @@ public final class WeatherModel {
                 Double.isNaN(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z)) ? null
                         : com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.view();
         double[] d = gcm != null ? new double[]{gcm.textureShift(z), 0.0} : displacement(t);
+        if (gcm == null && systemSpeedup != 1.0) d = new double[]{d[0] * systemSpeedup, d[1] * systemSpeedup};
         double[] u = gcm != null ? gcm.steering(x, z) : steering(t, z);
         double us = Math.hypot(u[0], u[1]);
         double ux = u[0] / Math.max(1e-6, us), uz = u[1] / Math.max(1e-6, us);
@@ -466,13 +546,43 @@ public final class WeatherModel {
         // the season moves it within the year and keeps the year's mean (a monsoon's wet season may rain most of the time)
         if (eqBlend) frac = (1 - wS) * Seasons.rainFraction(frac, sPN, regime) + wS * Seasons.rainFraction(frac, sPS, regime);
         else if (!Double.isNaN(doy)) frac = Seasons.rainFraction(frac, sP, regime);
+        // the physical column's large-scale forcing (LargeScale): the same rain areas without the slope and shadow
+        // factors (its own orography does that), the climate's rate for the day spread over them
+        float base0 = Math.max(0.02f, Math.min(0.45f, 0.02f + 0.16f * precip / 800f));
+        float frac0 = base0, target0;
+        if (eqBlend) frac0 = (1 - wS) * Seasons.rainFraction(base0, sPN, regime) + wS * Seasons.rainFraction(base0, sPS, regime);
+        else if (!Double.isNaN(doy)) frac0 = Seasons.rainFraction(base0, sP, regime);
+        target0 = frac0;
+        double meanRate = precip * sP / 8766.0;   // mm per model hour (one model year = 8766 model hours)
+        double lsRate = meanRate;
+        float rhLow = Float.NaN, rhMid = Float.NaN, rhHigh = Float.NaN, omega = Float.NaN;
+        float u5 = Float.NaN, v5 = Float.NaN, u2 = Float.NaN, v2 = Float.NaN;
         if (gcm != null) {
             // the GCM's rain here now (bias-corrected to the place's climate; its seasons are its own)
             double pr = gcm.precip(x, z, precip);
             frac = (float) (1.0 - Math.exp(-pr / GCM_RAIN_MM));
             frac *= Math.max(0.5f, Math.min(2f, 1f + 40f * lift)) * (1f - shadow);
             frac = Math.max(0.002f, Math.min(Seasons.FRAC_CAP, frac));
+            // the column's rain areas: 1 - exp(-P/P0) with P0 such that its long-term mean is the climate's share
+            // (an exponential distribution of the GCM's daily rate with the climate's mean; closure), the GCM's rate
+            // spread over them
+            double mu = Math.max(0.05, precip / 365.0);
+            frac0 = (float) (1.0 - Math.exp(-pr * base0 / (mu * (1 - base0))));
+            target0 = base0;
+            meanRate = precip / 8766.0;
+            lsRate = pr / 24.0;
+            double[] rh = gcm.relHumidity(x, z);
+            rhLow = (float) rh[0];
+            rhMid = (float) rh[1];
+            rhHigh = (float) rh[2];
+            omega = (float) gcm.omega500(x, z);
+            double[] w5 = gcm.wind(x, z, 500), w2 = gcm.wind(x, z, 250);
+            u5 = (float) w5[0];
+            v5 = (float) -w5[1];
+            u2 = (float) w2[0];
+            v2 = (float) -w2[1];
         }
+        frac0 = Math.max(0.002f, Math.min(0.85f, frac0 * fracGain));
 
         // the moisture field, carried along by the steering wind
         double ax = x - d[0], az = z - d[1];
@@ -493,6 +603,13 @@ public final class WeatherModel {
         float m = direct ? moisture(sx, sz, st, mx, mz, mt) : airField(moistF, wW, ax, az, bx, bz, cm);
 
         float rain = (float) Math.pow(clamp01((threshold(frac, tex) - m) / 0.10f), 0.8);
+        // the ascent: strongest in the rain areas (r₀²), weak over the cloud shield around them (twice their area), where
+        // the rising air approaching the rain is brought to saturation (closure: frontal cloud shields are about twice
+        // as wide as their rain, cf. the legacy cloud band); the climate's rate spread over both, its mean kept
+        float occ = (float) Math.pow(clamp01((threshold(frac0, tex) - m) / 0.10f), 0.8);
+        float fracShield = Math.min(0.9f, 2f * frac0);
+        float asc = (float) Math.pow(clamp01((threshold(fracShield, tex) - m) / 0.10f), 0.8);
+        lsRate *= (occ * occ + SHIELD_W * asc * asc) / (meanR2(frac0, tex) + SHIELD_W * meanR2(fracShield, tex));
         // the systems' cloud: overcast in their cores, broken over a wide fringe (tens of km, several
         // minutes of play), clear beyond; half cover where the old, narrower ramp had it, so the mean
         // cover stays as it was
@@ -516,6 +633,9 @@ public final class WeatherModel {
         // humidity at the day's mean temperature: the climate's own, moister near rain and cloud,
         // drier in the fair weather far from the rain bands
         float rhBase = Math.max(0.3f, Math.min(0.8f, 0.30f + 0.5f * pEff / (pEff + 600f)));
+        // a planet's GCM under the physical column (weather.stage.4): the air's humidity is its lowest level's (the air
+        // mass flowing in), not the climate's guess
+        if (gcmHumidity && !Float.isNaN(rhLow)) rhBase = Math.max(0.25f, Math.min(0.9f, rhLow));
         float dryAir = clamp01((m - threshold(Math.min(0.95f, 3f * frac + 0.2f), tex)) / 0.3f);
         float humidity = rhBase + (0.95f - rhBase) * Math.max(rain, 0.7f * cloud) - 0.3f * rhBase * dryAir;
         humidity = Math.max(0.12f, Math.min(0.97f, humidity));
@@ -609,7 +729,9 @@ public final class WeatherModel {
         double carry = us / speed;
         float advU = gcm != null ? (float) u[0] : (float) (wu * carry), advV = gcm != null ? (float) u[1] : (float) (wv * carry);
         return new Forcing(new Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, form, mid, high, lens,
-                0f, 0f, 0f), synoptic, fairCu, heating, advU, advV, season, seaSeason);
+                0f, 0f, 0f), synoptic, fairCu, heating, advU, advV, season, seaSeason,
+                new LargeScale((float) lsRate, Math.max(occ, asc), frac0, target0, (float) meanRate, rhLow, rhMid, rhHigh, omega,
+                        u5, v5, u2, v2));
     }
 
     private static float clamp01(float v) {

@@ -82,7 +82,11 @@ public final class WeatherSim {
     // tropopause (m), the legacy cloud (for the swing), warm-advection ascent (m/s), the smoothed temperature gradient (K/m)
             F_TLSL = 23, F_TLS = 24, F_COR = 25, F_UBL = 26, F_VBL = 27, F_UG = 28, F_VG = 29, F_UM = 30, F_VM = 31,
             F_UH = 32, F_VH = 33, F_ORO = 34, F_WORO = 35, F_ZT = 36, F_CLEG = 37, F_WTA = 38, F_TGX = 39, F_TGZ = 40,
-            NF = 41;
+    // calibration (WP2 §5.2): the large-scale precipitation forcing (mm per model hour) and its rain-area occupancy
+    // (WeatherModel.LargeScale), the climate's rain share for the day; a planet's GCM: relative humidity of its lowest
+    // level, at 500 and 300 hPa, its 500 and 250 hPa winds (m/s; NaN off a planet); the climate's mean rate for the day
+            F_LSR = 41, F_OCC = 42, F_FT = 43, F_RHB = 44, F_RH2 = 45, F_RH3 = 46, F_GU5 = 47, F_GV5 = 48, F_GU2 = 49,
+            F_GV2 = 50, F_PM = 51, NF = 52;
 
     /**
      * Switches of the WP2 stages in this sim ({@code weather.stage.N = on|off}): 3 layered winds (thermal wind, Ekman
@@ -103,7 +107,17 @@ public final class WeatherSim {
         } catch (Throwable t) {
             // headless or no configuration: the defaults stand
         }
+        applyStages();
     }
+
+    /** What follows from the switches elsewhere: the moving systems' model-time speed under the physical column. */
+    static void applyStages() {
+        WeatherModel.systemSpeedup = STAGE4 ? SYSTEM_SPEEDUP : 1.0;
+        WeatherModel.gcmHumidity = STAGE4;
+    }
+
+    /** See {@link WeatherModel#systemSpeedup}. */
+    static final double SYSTEM_SPEEDUP = 9.0;
 
     private static boolean on(String key, boolean def) {
         String v = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.readString(key, def ? "on" : "off");
@@ -427,7 +441,7 @@ public final class WeatherSim {
     /** Smith-Barstad windows, one per player (weather.stage.5): their centre cells and sources, recomputed every few steps. */
     private static final int ORO_N = 256, ORO_EVERY = 12;
     private SmithBarstad oro;
-    private float[] oroH, oroS;
+    private float[] oroH, oroS, oroC;
     /** Nanoseconds spent in the last step's parts: forcing, blocks + orography, advection + physics. */
     public final long[] lastCost = new long[3];
 
@@ -560,14 +574,27 @@ public final class WeatherSim {
             tile.blocksReady = true;
         }
         double len = BLOCK * CELL_M;
+        double sx = 0, sz = 0;
+        int nb = 0;
         for (Tile tile : tiles.values()) {
             for (int b = 0; b < 16; b++) {
                 int bx = tile.ti * 4 + (b & 3), bz = tile.tj * 4 + (b >> 2);
                 tile.blockGX[b] = (float) gradient(bx, bz, 1, 0, len);
                 tile.blockGZ[b] = (float) gradient(bx, bz, 0, 1, len);
+                sx += tile.blockGX[b];
+                sz += tile.blockGZ[b];
+                nb++;
             }
         }
+        meanGX = nb > 0 ? (float) (sx / nb) : 0f;
+        meanGZ = nb > 0 ? (float) (sz / nb) : 0f;
     }
+
+    /**
+     * Mean temperature gradient (K/m) over all held blocks: on a planet the GCM's winds hold the large-scale thermal
+     * wind, the layer winds add only the departures from this (the sub-GCM-grid structure).
+     */
+    private float meanGX, meanGZ;
 
     /** Centred difference of the block temperatures along (dx, dz) blocks, shortening the baseline where blocks are missing. */
     private double gradient(int bx, int bz, int dx, int dz, double len) {
@@ -674,18 +701,42 @@ public final class WeatherSim {
         f[F_VG][k] = (float) vg;
         double tBar = 255.0;
         double cM = Thermo.G * 3200.0 / (fs * fa * tBar), cH = Thermo.G * 7500.0 / (fs * fa * tBar);
-        double tux = gz, tuz = -gx;   // k × ∇T
-        double um = ug + cM * tux, vm = vg + cM * tuz, uh = ug + cH * tux, vh = vg + cH * tuz;
+        // the free troposphere feels the temperature contrasts of the ground only as far up as their scale allows: a
+        // contrast of horizontal scale L reaches about f L / N (the Rossby penetration depth; Hoskins, McIntyre &
+        // Robertson 1985), so the ~150 km departures of the smoothed field from its mean over the simulated area are
+        // attenuated by exp(-Δz N / (f L)) at each layer (Δz 3.2 and 7.5 km): coasts and mountain climates do not
+        // make 40 m/s jets aloft; the area's mean gradient (hundreds of km) acts in full
+        double pen = 0.011 / (fa * 150_000.0);
+        double aM = Math.exp(-3200.0 * pen), aH = Math.exp(-7500.0 * pen);
+        double dgx = gx - meanGX, dgz = gz - meanGZ;
+        boolean gcm = !Float.isNaN(f[F_GU5][k]) && !Float.isNaN(f[F_GU2][k]);
+        // a planet's GCM holds the large-scale thermal wind in its own 500 and 250 hPa winds: only the departures
+        double mgx = gcm ? 0 : meanGX, mgz = gcm ? 0 : meanGZ;
+        double gxM = mgx + aM * dgx, gzM = mgz + aM * dgz, gxH = mgx + aH * dgx, gzH = mgz + aH * dgz;
+        double um, vm, uh, vh;
+        if (gcm) {
+            um = f[F_GU5][k] + cM * gzM;
+            vm = f[F_GV5][k] - cM * gxM;
+            uh = f[F_GU2][k] + cH * gzH;
+            vh = f[F_GV2][k] - cH * gxH;
+        } else {
+            um = ug + cM * gzM;   // k × ∇T in (x east, z south) is (∂T/∂z, −∂T/∂x)
+            vm = vg - cM * gxM;
+            uh = ug + cH * gzH;
+            vh = vg - cH * gxH;
+        }
+        double bm = gcm ? f[F_GU5][k] : ug, bmv = gcm ? f[F_GV5][k] : vg, bh = gcm ? f[F_GU2][k] : ug, bhv = gcm ? f[F_GV2][k] : vg;
         double lim = 45.0;
-        double tm = Math.hypot(um - ug, vm - vg), th = Math.hypot(uh - ug, vh - vg);
-        if (tm > lim) { um = ug + (um - ug) * lim / tm; vm = vg + (vm - vg) * lim / tm; }
-        if (th > 2 * lim) { uh = ug + (uh - ug) * 2 * lim / th; vh = vg + (vh - vg) * 2 * lim / th; }
+        double tm = Math.hypot(um - bm, vm - bmv), th = Math.hypot(uh - bh, vh - bhv);
+        if (tm > lim) { um = bm + (um - bm) * lim / tm; vm = bmv + (vm - bmv) * lim / tm; }
+        if (th > 2 * lim) { uh = bh + (uh - bh) * 2 * lim / th; vh = bhv + (vh - bhv) * 2 * lim / th; }
         f[F_UM][k] = (float) um;
         f[F_VM][k] = (float) vm;
         f[F_UH][k] = (float) uh;
         f[F_VH][k] = (float) vh;
-        // warm advection by the lower-tropospheric mean wind (geostrophic and middle layer)
-        double adv = 0.5 * (ug + um) * gx + 0.5 * (vg + vm) * gz;   // V·∇T (K/s)
+        // warm advection by the lower-tropospheric mean wind (geostrophic and middle layer) of the free troposphere's
+        // gradient (on a planet only its sub-grid departures: the GCM's large-scale ascent comes with its precipitation)
+        double adv = 0.5 * (ug + um) * gxM + 0.5 * (vg + vm) * gzM;   // V·∇T (K/s)
         f[F_WTA][k] = (float) (-WeatherSimPhysics.KAPPA_WTA * Thermo.G / (1.2e-4 * tBar) * adv);
     }
 
@@ -711,6 +762,7 @@ public final class WeatherSim {
             oro = new SmithBarstad(ORO_N, CELL_M);
             oroH = new float[ORO_N * ORO_N];
             oroS = new float[ORO_N * ORO_N];
+            oroC = new float[ORO_N * ORO_N];
         }
         int np = players.size();
         int[] ci = new int[np], cj = new int[np];
@@ -767,7 +819,7 @@ public final class WeatherSim {
             double pRef = Thermo.pressure(sel / nw);
             double cw = Thermo.upliftSensitivity(tRef, pRef, MoistAdiabat.GAMMA_STD);
             double hw = Thermo.vapourScaleHeight(tRef, MoistAdiabat.GAMMA_STD);
-            oro.source(oroH, u, v, 0.005, 0.01, cw, hw, oroS);
+            oro.source(oroH, u, v, 0.005, 0.01, cw, hw, oroS, oroC);
             double rhoRef = Thermo.esatW(tRef) / (tRef + Thermo.T0);
             for (Map.Entry<Tile, Integer> e : owner.entrySet()) {
                 if (e.getValue() != p) continue;
@@ -788,7 +840,7 @@ public final class WeatherSim {
                     double scale = Thermo.esatW(tc) / (tc + Thermo.T0) / rhoRef;
                     double src = oroS[j * ORO_N + i] * scale;
                     f[F_ORO][k] = (float) src;
-                    f[F_WORO][k] = (float) (oroS[j * ORO_N + i] / Math.max(1e-6, cw));
+                    f[F_WORO][k] = (float) (oroC[j * ORO_N + i] / Math.max(1e-6, cw));
                 }
             }
         }
@@ -920,9 +972,22 @@ public final class WeatherSim {
         for (double d : new double[]{6000, 12000, 21000, 33000}) {
             ridge = Math.max(ridge, elevationAt(x - ux * d, z - uz * d, h));
         }
+        float gain = STAGE4 ? (float) RainCalibration.fracGain(tile.precip[k], tile.land[k], h) : 1f;
         WeatherModel.Forcing fc = model.forcing(toWorld(x), z, t, tile.precip[k], tile.tclim[k], h, lift, ridge, day,
-                tile.tstd[k], tile.pcv[k], doy);
+                tile.tstd[k], tile.pcv[k], doy, gain);
         WeatherModel.Sample s = fc.sample();
+        WeatherModel.LargeScale ls = fc.ls();
+        f[F_LSR][k] = ls.rate();
+        f[F_OCC][k] = ls.occ();
+        f[F_FT][k] = ls.target();
+        f[F_PM][k] = ls.mean();
+        f[F_RHB][k] = ls.rhLow();
+        f[F_RH2][k] = ls.rhMid();
+        f[F_RH3][k] = ls.rhHigh();
+        f[F_GU5][k] = ls.u500();
+        f[F_GV5][k] = ls.v500();
+        f[F_GU2][k] = ls.u250();
+        f[F_GV2][k] = ls.v250();
         f[F_TEQ][k] = tile.tclim[k] + s.tempAnomaly();
         f[F_HUM][k] = s.humidity();
         f[F_SYN][k] = fc.synoptic();
