@@ -103,6 +103,7 @@ dependencies {
     // optional mods the weather-to-shaders bridge talks to when they are installed; never bundled
     clientCompileOnly "maven.modrinth:iris:${project.iris_version}"
     clientCompileOnly "maven.modrinth:distanthorizons:${project.distanthorizons_version}"
+    // Voxy (tested with 0.2.19-beta): no compile dependency; VoxyCompat reads its config by reflection, as it has no API
     // JourneyMap's API (weather layers on its map), from inside the JourneyMap jar
     journeymapBundle "maven.modrinth:journeymap:${project.journeymap_version}"
     clientCompileOnly files(provider {

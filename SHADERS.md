@@ -15,6 +15,7 @@ program. The client gets a grid of it around the player and hands it to the shad
 - Iris and Sodium. Iris 1.11.4 for 26.2 needs **Sodium 0.9.2**: the Sodium 0.9.4 beta refuses to
   load alongside it.
 - Optional: Distant Horizons (3.4 for 26.2). The weather then reaches as far as Distant Horizons draws.
+- Optional: Voxy (0.2.19-beta for 26.2). The same: the weather reaches as far as Voxy draws, with cloud shadows on its terrain (see the wiki's Shaders and Photon: Voxy).
 - A world with Terrain Diffusion's regional weather (any Terrain Diffusion world in the overworld).
   The server must run this mod too; on a server without it the packs draw their own weather.
 
@@ -131,7 +132,7 @@ All positions are world block coordinates, all heights block y.
 | `float uCloudBaseAltitudeY` | cloud base: the lifting condensation level, from the temperature and humidity |
 | `float uCloudTopAltitudeY` | tropopause, the highest storm tops (8–16 km, higher in warm air) |
 | `float uSeaLevelY` | sea level |
-| `float uDhRenderDistanceBlocks` | how far the world is drawn: Distant Horizons' distance, else the view distance |
+| `float uDhRenderDistanceBlocks` | how far the world is drawn: the farthest of Distant Horizons', Voxy's and the view distance |
 | `vec2 uWindVector` | mean wind where the player is, m/s (x towards east, y towards south) |
 | `float uWindGust` | how far the gust now exceeds the mean wind, m/s |
 | `vec3 uLightningFlashPos` | where the last lightning flash lit the cloud |

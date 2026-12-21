@@ -78,7 +78,7 @@ uniform float uWorldScaleMetersPerBlock;  // 5 at scale 6, 15 at scale 2
 uniform float uCloudBaseAltitudeY;        // cloud base (lifting condensation level)
 uniform float uCloudTopAltitudeY;         // tropopause: the highest storm tops
 uniform float uSeaLevelY;
-uniform float uDhRenderDistanceBlocks;    // how far the world is drawn (Distant Horizons, else view distance)
+uniform float uDhRenderDistanceBlocks;    // how far the world is drawn: the farthest of Distant Horizons, Voxy, view distance
 uniform vec2 uWindVector;                 // mean wind where the player is, m/s (x east, y = world z south)
 uniform float uWindGust;                  // how far the gust now exceeds the mean, m/s
 uniform vec3 uLightningFlashPos;          // where the last flash lit the cloud

@@ -28,7 +28,7 @@ The builds of the official mod (for Minecraft 1.21.x) do not run on 26.2, and th
 
 ## Optional mods it integrates with
 
-None of these are needed; each adds something when it is installed. The mod is compiled against the APIs of Iris, Distant Horizons and JourneyMap only, and **bundles none of these mods**. Every integration is loaded only when its mod is present, so leaving a mod out changes nothing else.
+None of these are needed; each adds something when it is installed. The mod is compiled against the APIs of Iris, Distant Horizons and JourneyMap only (Voxy, which has no API, is read by reflection), and **bundles none of these mods**. Every integration is loaded only when its mod is present, so leaving a mod out changes nothing else.
 
 | Mod | Tested version (26.2) | What it adds | More |
 |---|---|---|---|
@@ -36,6 +36,7 @@ None of these are needed; each adds something when it is installed. The mod is c
 | [Iris](https://modrinth.com/mod/iris) + [Sodium](https://modrinth.com/mod/sodium) | Iris 1.11.4, **Sodium 0.9.2** | The regional weather drawn by shader packs: clouds, storms, rain shafts, cloud shadows, swaying plants; the mod's own standalone shader pack | [[Shaders and Photon]] |
 | [Photon](https://modrinth.com/shader/photon-shader) shader pack | v1.4 | The mod writes a patched copy that draws the weather, its clouds, and wet ground and puddles that dry after the rain | [[Shaders and Photon]] |
 | [Distant Horizons](https://modrinth.com/mod/distanthorizons) | 3.4 | Clouds and weather reach as far as Distant Horizons draws, with cloud shadows on its terrain | [Shaders and Photon: Distant Horizons](Shaders-and-Photon#distant-horizons) |
+| [Voxy](https://modrinth.com/mod/voxy) (needs Sodium) | 0.2.19-beta | The same as Distant Horizons: the weather reaches as far as Voxy draws, with cloud shadows, storm darkening and haze on its terrain | [Shaders and Photon: Voxy](Shaders-and-Photon#voxy) |
 | [JourneyMap](https://modrinth.com/mod/journeymap) | 6.0.11 | Temperature, rain/snow and wind layers on the full-screen map | [[HUD Settings and Maps]] |
 | Ambient sound mods (e.g. AmbientSounds, Atmosfera) | any | No code link: every biome carries the shared `c:` convention tags, so these mods pick fitting sounds | [below](#ambient-sound-mods-ambientsounds-atmosfera) |
 
@@ -83,6 +84,15 @@ If you already use a mod for one of these, expect the two to overlap or disagree
 
 - The mod reads Distant Horizons' render distance (and whether it draws at all) to request weather that far, so clouds, storms and rain shafts reach the edge of Distant Horizons' terrain, with cloud shadows on it.
 - This needs a shader pack that draws the weather (the standalone pack or patched Photon). Without Iris, Distant Horizons works as usual.
+
+### Voxy
+
+- Voxy 0.2.19-beta (the latest for 26.2) is supported the way Distant Horizons is. Voxy has no public API, so the mod reads its config (`me.cortex.voxy.client.config.VoxyConfig`: `sectionRenderDistance`, `isRenderingEnabled()`) by reflection; if a later Voxy renames these, the weather simply reaches the vanilla (or Distant Horizons) distance instead, and nothing breaks.
+- Voxy's render distance is `sectionRenderDistance` × 512 blocks (its default of 16 is 8192 blocks). The weather grid is requested out to the farthest of Voxy, Distant Horizons and the view distance.
+- With a shader pack, Voxy's terrain is drawn by the pack only if the pack carries a `voxy.json` (without one Voxy falls back to its own pipeline, which the pack's light, clouds and fog do not reach): the standalone pack has one (from this version) and so does Photon v1.4 (and its patched copy). See [Shaders and Photon: Voxy](Shaders-and-Photon#voxy).
+- **Tall worlds:** Voxy keeps its LODs in 32-block sections with an 8-bit section y, so it stores y −4096 to 4095, and it draws every 512-block layer between the dimension's lowest and highest y. The tallest preset (scale 8: y −784 to 2032) fits with room to spare; nothing to configure.
+- Voxy only shows terrain the client has loaded (or imported): flying out to see far land once fills it in, and later visits draw it from Voxy's own store. Distant Horizons, by contrast, generates distant chunks itself, through the full world generator.
+- Both installed: they would draw over each other; use one. The standalone pack takes the nearer of the two at each pixel; Photon then takes Voxy's.
 
 ### JourneyMap
 

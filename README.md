@@ -121,6 +121,7 @@ Distant Horizons and JourneyMap only, and bundles none of these mods.
 | [Iris](https://modrinth.com/mod/iris) + [Sodium](https://modrinth.com/mod/sodium) | Iris 1.11.4, **Sodium 0.9.2** (the 0.9.4 beta refuses to load with this Iris) | The regional weather drawn by shader packs: clouds, storms, rain shafts, cloud shadows, swaying plants |
 | [Photon](https://modrinth.com/shader/photon-shader) shader pack | v1.4 | The mod writes a patched copy of it that draws the weather (see [SHADERS.md](SHADERS.md)) |
 | [Distant Horizons](https://modrinth.com/mod/distanthorizons) | 3.4 | Clouds and weather reach as far as Distant Horizons draws, with cloud shadows on its terrain |
+| [Voxy](https://modrinth.com/mod/voxy) | 0.2.19-beta | The same for Voxy (its config read by reflection; the standalone pack has Voxy programs) |
 | [JourneyMap](https://modrinth.com/mod/journeymap) | 6.0.11 | Temperature, rain/snow and wind layers on the full-screen map |
 | Ambient sound mods (e.g. AmbientSounds, Atmosfera) | any | No code link: every biome carries the shared `c:` convention tags, so these mods pick fitting sounds |
 

@@ -1,0 +1,16 @@
+{
+    "version": 1,
+    "excludeLodsFromVanillaDepth": true,
+    "opaqueDrawBuffers": [0, 4],
+    "translucentDrawBuffers": [0, 4],
+    "blending": {
+        "-1": "off",
+        "0": "SRC_ALPHA ONE_MINUS_SRC_ALPHA ONE ONE_MINUS_SRC_ALPHA"
+    },
+    "uniforms": [
+        "td_vx_light_dir"
+    ],
+    "samplers": [
+        "lightmap"
+    ]
+}

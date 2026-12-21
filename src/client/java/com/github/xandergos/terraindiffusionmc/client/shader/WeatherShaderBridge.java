@@ -40,7 +40,9 @@ import java.nio.FloatBuffer;
  * Hands the regional weather to shader packs: the texture {@code uWeatherGridTex} and the
  * uniforms below, which Iris gives every program of the pack (gbuffers, shadow, Distant Horizons,
  * composite, final) once our mixins have added them. A pack that does not declare them is not
- * affected. All heights are block y; all positions are world block coordinates.
+ * affected. Voxy's LOD programs get only what the pack's voxy.json lists: of these, the textures
+ * and the float and vec3 uniforms (Voxy 0.2.19 leaves vec2 and vec4 uniforms out of its uniform
+ * block). All heights are block y; all positions are world block coordinates.
  *
  * <table>
  *   <caption>Uniforms</caption>
@@ -50,7 +52,7 @@ import java.nio.FloatBuffer;
  *   <tr><td>float uWorldScaleMetersPerBlock</td><td>metres per block, horizontally and vertically (5 at scale 6)</td></tr>
  *   <tr><td>float uCloudBaseAltitudeY, uCloudTopAltitudeY</td><td>cloud base and tropopause (G = 0 and G = 1)</td></tr>
  *   <tr><td>float uSeaLevelY</td><td>sea level</td></tr>
- *   <tr><td>float uDhRenderDistanceBlocks</td><td>how far the world is drawn: Distant Horizons, else the view distance</td></tr>
+ *   <tr><td>float uDhRenderDistanceBlocks</td><td>how far the world is drawn (blocks): the farthest of Distant Horizons, Voxy and the view distance (the name predates Voxy support)</td></tr>
  *   <tr><td>vec2 uWindVector</td><td>mean open-air wind of the area around the player (not sheltered by the player's roof), m/s, x east, y = world z south</td></tr>
  *   <tr><td>float uWindGust</td><td>how far the gust now exceeds the mean wind, m/s</td></tr>
  *   <tr><td>vec3 uLightningFlashPos</td><td>where the last flash lit the cloud</td></tr>
@@ -91,6 +93,7 @@ public final class WeatherShaderBridge {
     private static final Logger LOG = LoggerFactory.getLogger(WeatherShaderBridge.class);
     private static final boolean IRIS = FabricLoader.getInstance().isModLoaded("iris");
     private static final boolean DH = FabricLoader.getInstance().isModLoaded("distanthorizons");
+    private static final boolean VOXY = FabricLoader.getInstance().isModLoaded("voxy");
     /** Ticks between checks of the view distance and whether a shader pack is on. */
     private static final int CHECK_EVERY = 20;
 
@@ -237,18 +240,21 @@ public final class WeatherShaderBridge {
         sentRadius = radius;
     }
 
-    /** How far the world is drawn (blocks): Distant Horizons' distance if it draws, else the view distance. */
+    /**
+     * How far the world is drawn (blocks): the farthest of Distant Horizons' distance, Voxy's (each
+     * if installed and drawing) and the view distance.
+     */
     private static int renderDistanceBlocks(Minecraft client) {
-        int vanilla = client.options.getEffectiveRenderDistance() * 16;
+        int blocks = client.options.getEffectiveRenderDistance() * 16;
         if (DH) {
             try {
-                int dh = DhCompat.renderDistanceBlocks();
-                if (dh > 0) return Math.max(dh, vanilla);
+                blocks = Math.max(blocks, DhCompat.renderDistanceBlocks());
             } catch (Throwable ignored) {
                 // an older API: the view distance it is
             }
         }
-        return vanilla;
+        if (VOXY) blocks = Math.max(blocks, VoxyCompat.renderDistanceBlocks());
+        return blocks;
     }
 
     /**
