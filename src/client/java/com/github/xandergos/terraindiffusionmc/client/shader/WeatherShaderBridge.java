@@ -111,6 +111,16 @@ public final class WeatherShaderBridge {
     /** Where the player was last tick, and whether the heights start over at the next ground found. */
     private static double lastX = Double.NaN, lastZ = Double.NaN;
     private static boolean snapHeights = true;
+    /**
+     * The server's last cloud base, its cell's ground and tropopause (m a.s.l.), held through a late server for up to
+     * {@link #HOLD_TICKS}; ticks since they were last fresh ({@code HOLD_TICKS} before the first). NaN easedOnce: the
+     * heights have not been set yet, so the next ones are taken at once.
+     */
+    private static float heldBase = Float.NaN, heldCellGround = Float.NaN, heldTropo = Float.NaN, easedOnce = Float.NaN;
+    private static int serverHeldTicks = Integer.MAX_VALUE;
+    private static final int HOLD_TICKS = 20 * 120;
+    /** The heights' easing per tick (about 10 s). */
+    private static final float EASE = 0.005f;
     /** A move this far in one tick (blocks) is a teleport, not travel. */
     private static final double TELEPORT_BLOCKS = 256;
     private static int viewBlocks = 512;
@@ -176,6 +186,8 @@ public final class WeatherShaderBridge {
         groundMetres = Float.NaN;
         lastX = lastZ = Double.NaN;
         snapHeights = true;
+        heldBase = heldCellGround = heldTropo = easedOnce = Float.NaN;
+        serverHeldTicks = Integer.MAX_VALUE;
         gradeTemp = Float.NaN;
         outdoors = oOutdoors = shimmer = oShimmer = 0f;
     }
@@ -283,8 +295,11 @@ public final class WeatherShaderBridge {
                 groundMetres = Float.isNaN(groundMetres) || snap ? ground : groundMetres + (ground - groundMetres) * 0.004f;
             }
         }
-        float t = ClientWeather.active() ? ClientWeather.temperature() : 15f;
-        float rh = ClientWeather.active() ? ClientWeather.humidity() : 0.6f;
+        // (the eased temperature and humidity keep their last values while the server is late, so they are used
+        // whenever the server has reported at all; 15 degC and 60 % only before the first report)
+        boolean known = ClientWeather.active() || serverHeldTicks < HOLD_TICKS;
+        float t = known ? ClientWeather.temperature() : 15f;
+        float rh = known ? ClientWeather.humidity() : 0.6f;
         float lcl = Math.max(300f, Math.min(3500f, 125f * Math.max(0f, t - dewPoint(t, rh))));
         float base = (Float.isNaN(groundMetres) ? 0f : groundMetres) + lcl;
         float tropo = Math.max(8000f, Math.min(16000f, 11000f + 150f * (t - 10f)));
@@ -298,17 +313,41 @@ public final class WeatherShaderBridge {
             float zt = col[com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column.Z_TROP];
             float cg = col[com.github.xandergos.terraindiffusionmc.weather.ClientPages.Column.CELL_GROUND];
             if (Float.isFinite(cb) && Float.isFinite(cg)) {
-                // a well-mixed layer condenses at one pressure level, so the base is one altitude a.s.l. over the cell;
-                // the shader's layer is kept just above the ground under the player (cap cloud on high ground is the
-                // regional capCloud's, not this layer's)
-                float g = Float.isNaN(groundMetres) ? cg : groundMetres;
-                base = Math.max(g + 30f, Math.min(cg + 6000f, cb));
+                if (serverHeldTicks >= HOLD_TICKS) snap = true;   // the first column (or one after a long silence)
+                heldBase = cb;
+                heldCellGround = cg;
+                serverHeldTicks = 0;
             }
-            if (Float.isFinite(zt) && zt > 4000f) tropo = Math.min(18000f, zt);
+            if (Float.isFinite(zt) && zt > 4000f) heldTropo = Math.min(18000f, zt);
+        } else if (serverHeldTicks < HOLD_TICKS) {
+            serverHeldTicks++;
         }
-        baseMetres = snap ? base : baseMetres + (base - baseMetres) * 0.02f;
-        tropoMetres = snap ? tropo : tropoMetres + (tropo - tropoMetres) * 0.02f;
+        // The server's last column is held through a late server (a CPU stall on a single-player world stops its
+        // packets for seconds at a time): falling back to the estimate above for those seconds lifted or dropped
+        // the cloud base, the cirrus and the tropopause by hundreds of metres, and back again once it caught up.
+        if (serverHeldTicks < HOLD_TICKS) {
+            // a well-mixed layer condenses at one pressure level, so the base is one altitude a.s.l. over the cell;
+            // the shader's layer is kept just above the ground under the player (cap cloud on high ground is the
+            // regional capCloud's, not this layer's)
+            float g = Float.isNaN(groundMetres) ? heldCellGround : groundMetres;
+            base = Math.max(g + 30f, Math.min(heldCellGround + 6000f, heldBase));
+            if (Float.isFinite(heldTropo)) tropo = heldTropo;
+        }
+        if (snap || Float.isNaN(easedOnce)) {
+            baseMetres = base;
+            tropoMetres = tropo;
+            easedOnce = 0f;
+        } else {
+            // a cloud deck rises and sinks over minutes, not seconds: eased over about 10 s and never faster than
+            // 1.5 m a tick (30 m/s), so crossing into a cell with another base slides the deck instead of hopping it
+            baseMetres += clampStep((base - baseMetres) * EASE, 1.5f);
+            tropoMetres += clampStep((tropo - tropoMetres) * EASE, 6f);
+        }
         GRID.setHeights(baseMetres, tropoMetres);
+    }
+
+    private static float clampStep(float d, float max) {
+        return Math.max(-max, Math.min(max, d));
     }
 
     /**

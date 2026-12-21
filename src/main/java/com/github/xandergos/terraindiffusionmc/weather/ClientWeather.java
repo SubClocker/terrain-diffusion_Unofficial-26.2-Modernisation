@@ -15,8 +15,13 @@ import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
  * its own, from noise on three time scales (about 20, 6 and 2 seconds).
  */
 public final class ClientWeather {
-    /** Ticks without a report after which the server is taken not to run regional weather. */
-    private static final int STALE_TICKS = 100;
+    /**
+     * Ticks without a report after which the server is taken not to run regional weather. 30 s: on a single-player
+     * world a CPU stall holds the integrated server's packets back for seconds while the client keeps ticking, and at
+     * 5 s the shaders flipped to the pack's own sky and clouds (and the cloud base to an estimate) until it caught up.
+     * Leaving the world ({@link #reset()}) and changing dimension ({@link #forgetReports()}) end it at once.
+     */
+    private static final int STALE_TICKS = 600;
 
     private static volatile Thread clientThread;
     private static int sinceReport = Integer.MAX_VALUE;
@@ -434,6 +439,12 @@ public final class ClientWeather {
         f.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
         f.SetFrequency(1f);
         return f;
+    }
+
+    /** The reports no longer apply (a dimension change): inactive at once, until the server reports here. */
+    public static void forgetReports() {
+        sinceReport = Integer.MAX_VALUE;
+        since2 = Integer.MAX_VALUE;
     }
 
     /** Forgets everything (on leaving a world). */

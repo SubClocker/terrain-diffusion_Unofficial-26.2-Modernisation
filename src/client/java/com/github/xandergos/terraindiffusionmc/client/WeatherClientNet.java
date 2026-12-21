@@ -58,7 +58,10 @@ public final class WeatherClientNet {
             // the pages describe the overworld: drop them on a dimension change (the server sends new ones on return)
             Object dim = client.level != null ? client.level.dimension() : null;
             if (dim != lastDimension) {
-                if (lastDimension != null) ClientWeather.dropPages();
+                if (lastDimension != null) {
+                    ClientWeather.dropPages();
+                    ClientWeather.forgetReports();
+                }
                 lastDimension = dim;
             }
         });
