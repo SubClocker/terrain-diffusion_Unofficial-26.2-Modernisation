@@ -88,6 +88,11 @@ public final class DisturbanceFeature {
         final Sample s;
         final long seed;
         final int[] ground = new int[256];
+        /**
+         * Plants by species grows the young trees of burns and windthrow gaps itself (an even-aged cohort chosen from
+         * the zone's species by the time since the event), so the regime's cohort trees and seedlings are left out.
+         */
+        final boolean flora = com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled();
         final BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
 
         Placer(WorldGenLevel level, ChunkGenerator gen, Sample s) {
@@ -142,7 +147,7 @@ public final class DisturbanceFeature {
                         else if (u0 < 0.22) plant(above, Blocks.SHORT_GRASS);
                         else if (u0 < 0.27 && age >= 4) doublePlant(above, Blocks.TALL_GRASS);
                         else if (u0 < 0.29 && r != null && r.cohort() != null && r.aval() > 0) plant(above, Blocks.SWEET_BERRY_BUSH);
-                        else if (u0 < 0.31 && age >= 3 && age < 15) plant(above, sapling(r, u1));
+                        else if (u0 < 0.31 && age >= 3 && age < 15 && !flora) plant(above, sapling(r, u1));
                     }
                 }
                 case DisturbanceField.CHUTE, DisturbanceField.FAN -> {
@@ -169,7 +174,7 @@ public final class DisturbanceFeature {
                     if (age < 30) {
                         if (u0 < 0.10) plant(above, Blocks.FERN);
                         else if (u0 < 0.14) doublePlant(above, Blocks.LARGE_FERN);
-                        else if (u0 < 0.16 && age >= 2) plant(above, sapling(r, u1));
+                        else if (u0 < 0.16 && age >= 2 && !flora) plant(above, sapling(r, u1));
                     }
                 }
                 default -> {
@@ -218,12 +223,12 @@ public final class DisturbanceFeature {
                 boolean crown = type == DisturbanceField.BURN && s.sev[c] != DisturbanceField.SEV_SURFACE;
                 if (pass == 0) {
                     if (crown && age >= 8 && age < 25 && p < 0.14) what = pickOf(r.shrubs(), pick);
-                    else if (crown && age >= 15 && age < 45 && p < (age < 25 ? 0.15 : 0.3)) what = pickOf(r.cohort(), pick);
+                    else if (crown && !flora && age >= 15 && age < 45 && p < (age < 25 ? 0.15 : 0.3)) what = pickOf(r.cohort(), pick);
                     else if ((type == DisturbanceField.CHUTE && s.strength[c] >= 50 || type == DisturbanceField.FAN) && p < 0.3) what = pickOf(r.shrubs(), pick);
                     else if ((type == DisturbanceField.SCAR || type == DisturbanceField.SLIDE || type == DisturbanceField.DEPOSIT) && age >= 10 && p < 0.25) what = pickOf(r.shrubs(), pick);
                 } else {
-                    if (crown && age >= 45 && age < 80 && p < 0.1) what = pickOf(r.cohort(), pick);
-                    else if (type == DisturbanceField.WINDTHROW && age >= 10 && p < 0.12) what = pickOf(r.cohort(), pick);
+                    if (crown && !flora && age >= 45 && age < 80 && p < 0.1) what = pickOf(r.cohort(), pick);
+                    else if (type == DisturbanceField.WINDTHROW && !flora && age >= 10 && p < 0.12) what = pickOf(r.cohort(), pick);
                     else if (type == DisturbanceField.CHUTE && s.strength[c] < 50 && p < 0.4) what = pickOf(r.shrubs(), pick);
                 }
                 if (what != null) placeTree(what, x, ground[c] + 1, z, DHash.h(seed, S_TREE, x, z));

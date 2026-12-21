@@ -5,8 +5,12 @@ import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
+import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceHooks;
+import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.WindField;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Axis;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Form;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Layer;
@@ -111,8 +115,20 @@ public final class FloraFeature {
     private static final int NO_GROUND = Integer.MIN_VALUE;
     private static final int L_E = 1, L_C = 2, L_U = 3, L_S = 4, L_F = 5, L_G = 6, L_D = 7, L_A = 8;
 
-    private static final FastNoiseLite CLUMP = noise(0x51F7, 1f / 18f), GAP = noise(0x0A3D, 1f / 40f),
-            FIRE = noise(0x7E11, 1f / 160f), STAND = noise(0x2B67, 1f / 70f), DRIFT = noise(0x6C2D, 1f / 11f);
+    private static final FastNoiseLite CLUMP = noise(0x51F7, 1f / 18f), STAND = noise(0x2B67, 1f / 70f),
+            DRIFT = noise(0x6C2D, 1f / 11f);
+
+    // stand development (see {@link Run#finish}): development age (years at a good site) below which trees are
+    // young, and from which old-growth forms appear
+    private static final float DEV_SMALL = 30f, DEV_OLD = 150f;
+    /** Relative light under a closed canopy (Canham et al. 1990: about 1-5 % of full sun). */
+    private static final float L_UNDER = 0.05f;
+    /** Years over which the canopy of a gap or burn cohort is replaced by trees that grew up in its shade. */
+    private static final float GENERATION = 120f;
+    /** Stand kinds: the youngest event of a column was a canopy gap (or none), a stand-replacing fire, a windthrow. */
+    private static final byte K_GAP = 0, K_BURN = 1, K_WIND = 2;
+    /** Pre-disturbance trees are kept (as remnants the veto turns into snags and logs) this long after a burn / windthrow. */
+    private static final int PRE_BURN = 40, PRE_WIND = 30;
 
     private FloraFeature() {
     }
@@ -193,6 +209,32 @@ public final class FloraFeature {
             LOG.error("Terrain Diffusion: plants by species failed in chunk {} {}", cx >> 4, cz >> 4, e);
             return false;
         }
+    }
+
+    /**
+     * Measurement hook (no world): the woody plants decided for the chunk at (cx, cz), without placing them. One
+     * row per plant rooted in the chunk: x, z, layer, species index, form class (0 cold, 1 small, 2 mature, 3 old),
+     * crown radius, snag, dead (pre-disturbance remnant), exempt (young cohort), stand age, thinned; then one row
+     * per column of the chunk: -1, x, z, stand age, stand kind, establishment light.
+     */
+    static List<float[]> decideOnly(long seed, FloraFields f, int cx, int cz) {
+        Run run = new Run(null, null, seed, null, FloraCatalogue.get(), f, cx, cz);
+        run.decideWoody();
+        List<float[]> out = new ArrayList<>();
+        for (Tree t : run.trees) {
+            if (t.x < cx || t.x >= cx + 16 || t.z < cz || t.z >= cz + 16) continue;
+            Species s = t.sp;
+            int cls = t.cls;
+            out.add(new float[]{t.x, t.z, t.layer, s.index, cls, t.radius, t.snag ? 1 : 0, t.dead ? 1 : 0,
+                    t.exempt ? 1 : 0, t.age, run.thinned(t) ? 1 : 0});
+        }
+        for (int z = cz; z < cz + 16; z++) {
+            for (int x = cx; x < cx + 16; x++) {
+                int k = run.stand(x, z);
+                out.add(new float[]{-1, x, z, run.sAge[k], run.sKind[k], run.sLight[k]});
+            }
+        }
+        return out;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -280,7 +322,7 @@ public final class FloraFeature {
                     }
                 }
             }
-            for (String extra : new String[]{"snag", "snag_charred", "cf:minecraft:fallen_oak_tree", "cf:minecraft:fallen_spruce_tree",
+            for (String extra : new String[]{"snag", "cf:minecraft:fallen_oak_tree", "cf:minecraft:fallen_spruce_tree",
                     "cf:minecraft:fallen_birch_tree", "cf:minecraft:fallen_jungle_tree"}) {
                 Placer p = placer(extra, reg, cfs);
                 if (p == null) missing.add(extra);
@@ -430,8 +472,15 @@ public final class FloraFeature {
     // ---------------------------------------------------------------------------------------------
 
     /** One woody plant decided for a grid cell. */
+    /**
+     * One woody plant decided for a grid cell. {@code dead}: a tree of the stand before a burn or windthrow, placed
+     * as a live tree for the disturbance veto to remove (it leaves a charred or weathered snag or a fallen log of
+     * the same species and size); {@code exempt}: a tree of the young cohort after such an event, which the veto
+     * must not remove; {@code age}: the stand age it was decided with; {@code cls}: its size class (0 cold or
+     * stunted, 1 young, 2 mature, 3 old growth).
+     */
     private record Tree(int x, int z, Species sp, Form form, int layer, float radius, float opacity, boolean snag,
-                        boolean charred) {
+                        boolean dead, boolean exempt, float age, int cls) {
     }
 
     /** One chunk's work. */
@@ -454,7 +503,24 @@ public final class FloraFeature {
         final float[] light = new float[256];
         final BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
 
+        /** Gaps of the shifting mosaic that may cover a column of the window, youngest first. */
+        final List<StandMosaic.Gap> gaps;
+        /** Per window column, computed when first asked for: stand age (-1 = not yet), kind, establishment light, pre-event stand age and light. */
+        final short[] sAge;
+        final byte[] sKind;
+        final float[] sLight, sPreLight;
+        final short[] sPre, sEvent;
+        /** Disturbance field samples of the 3 x 3 chunks round this one (null: not fetched or none). */
+        private final DisturbanceField.Sample[] dist = new DisturbanceField.Sample[9];
+        private final boolean[] distDone = new boolean[9];
+        private final boolean distOn;
+
         Run(WorldGenLevel level, ChunkGenerator gen, FloraCatalogue cat, FloraFields f, int cx, int cz) {
+            this(level, gen, level.getSeed(), resolve(level, cat), cat, f, cx, cz);
+        }
+
+        /** {@code level}, {@code gen} and {@code res} may be null to decide the woody plants only (measurements). */
+        Run(WorldGenLevel level, ChunkGenerator gen, long seed, Resolved res, FloraCatalogue cat, FloraFields f, int cx, int cz) {
             this.level = level;
             this.gen = gen;
             this.cat = cat;
@@ -462,8 +528,18 @@ public final class FloraFeature {
             this.zones = FloraZones.get();
             this.cx = cx;
             this.cz = cz;
-            this.seed = level.getSeed();
-            this.res = resolve(level, cat);
+            this.seed = seed;
+            this.res = res;
+            this.gaps = StandMosaic.near(seed, cx - DM, cz - DM, cx + 15 + DM, cz + 15 + DM);
+            int nn = FloraFields.N * FloraFields.N;
+            sAge = new short[nn];
+            java.util.Arrays.fill(sAge, (short) -1);
+            sKind = new byte[nn];
+            sLight = new float[nn];
+            sPreLight = new float[nn];
+            sPre = new short[nn];
+            sEvent = new short[nn];
+            distOn = WorldDisturbance.enabled();
             long m = mix(seed);
             this.noiseOx = (float) ((m & 0xFFFF) * 3.7);
             this.noiseOz = (float) (((m >>> 16) & 0xFFFF) * 3.7);
@@ -648,16 +724,122 @@ public final class FloraFeature {
             return m == 0 ? c : Math.min(c, 0.5f * c + 0.5f * n / m);
         }
 
-        /** Fire disturbance 0..1: patches of burns where the climate has a fire season. */
-        float disturbance(int x, int z, int k) {
-            float season = smooth(35f, 65f, f.pCv[k]) * (1f - smooth(1.6f, 2.6f, f.dry[k])) * smooth(0.15f, 0.4f, f.dry[k]);
-            float d = smooth(0.45f, 0.8f, nz(FIRE, x, z, 0f)) * season;
-            if (f.biome[k] == TDBiome.BURNED_TAIGA) d = Math.max(d, 0.7f);
-            return d;
+        // ------------------------------------------------------------------ stand age
+
+        /**
+         * The stand at a window column (its index, after filling the memo): the youngest of the canopy gap of the
+         * shifting mosaic ({@link StandMosaic}) and the stand-replacing burn or windthrow of the disturbance field
+         * ({@link DisturbanceField}; burns only exist where forest fires are switched on). Gives the stand age
+         * (years since that event), its kind, and the light its canopy trees grew up in: about full light in a
+         * burn or a big gap, little in a small gap, falling towards the light under a closed canopy as the trees
+         * of the first generation die and those that grew up in their shade take their place.
+         */
+        int stand(int x, int z) {
+            int k = f.k(x, z);
+            if (sAge[k] >= 0) return k;
+            float st = stretch(x, z, k);
+            StandMosaic.Stand m = StandMosaic.at(gaps, x, z, st, st > 1f ? WindField.dirAt(seed, x, z) : 0.0);
+            int age = m.age();
+            float lEst = m.establishmentLight();
+            byte kind = K_GAP;
+            int ev = -1;
+            DisturbanceField.Sample s = distOn ? sample(x, z) : null;
+            if (s != null && s.any) {
+                int c = s.idx(x, z);
+                byte t = s.type[c];
+                boolean burn = t == DisturbanceField.BURN && s.sev[c] != DisturbanceField.SEV_SURFACE;
+                if ((burn || t == DisturbanceField.WINDTHROW) && s.age[c] <= age) {
+                    ev = s.age[c];
+                    kind = burn ? K_BURN : K_WIND;
+                }
+            }
+            float lMos = L_UNDER + (lEst - L_UNDER) * (float) Math.exp(-age / GENERATION);
+            if (kind == K_GAP) {
+                sAge[k] = (short) age;
+                sLight[k] = Math.max(L_UNDER, lMos);
+            } else {
+                // the stand before the event had grown since the gap that made it
+                sPre[k] = (short) Math.max(0, age - ev);
+                sPreLight[k] = Math.max(L_UNDER, L_UNDER + (lEst - L_UNDER) * (float) Math.exp(-(age - ev) / GENERATION));
+                sEvent[k] = (short) ev;
+                sAge[k] = (short) ev;
+                float lOpen = kind == K_BURN ? 1f : 0.85f;
+                sLight[k] = L_UNDER + (lOpen - L_UNDER) * (float) Math.exp(-ev / GENERATION);
+            }
+            sKind[k] = kind;
+            return k;
         }
 
-        float gapFactor(int x, int z) {
-            return 0.12f + 0.88f * smooth(-0.8f, -0.42f, nz(GAP, x, z, 0f));
+        /** The disturbance field over the chunk holding (x, z) (one of the 3 x 3 round this one). */
+        private DisturbanceField.Sample sample(int x, int z) {
+            int i = ((x >> 4) - (cx >> 4) + 1) + 3 * ((z >> 4) - (cz >> 4) + 1);
+            if (i < 0 || i >= 9) return null;
+            if (!distDone[i]) {
+                distDone[i] = true;
+                dist[i] = DisturbanceHooks.sample(seed, x, z);
+            }
+            return dist[i];
+        }
+
+        /**
+         * How far gaps are drawn out across the storm wind at a column (1 = round): upper slopes facing into the
+         * wind (topographic position over 20 m above the surroundings, ground rising into the wind) only.
+         */
+        private float stretch(int x, int z, int k) {
+            float e = clamp(f.tpiS[k] / 20f, 0f, 1f) * smooth(0.1f, 0.4f, f.slope[k]);
+            if (e <= 0f || !f.inside(x - 3, z - 3) || !f.inside(x + 3, z + 3)) return 1f;
+            float gx = (f.ground[f.k(x + 3, z)] - f.ground[f.k(x - 3, z)]) / 6f;
+            float gz = (f.ground[f.k(x, z + 3)] - f.ground[f.k(x, z - 3)]) / 6f;
+            float g = (float) Math.sqrt(gx * gx + gz * gz);
+            if (g < 1e-3f) return 1f;
+            double w = WindField.dirAt(seed, x, z);
+            // a face looks into the wind where the ground rises in the direction the wind blows
+            float windward = Math.max(0f, (float) ((gx * Math.cos(w) + gz * Math.sin(w)) / g));
+            return 1f + (float) (StandMosaic.STRETCH_MAX - 1) * e * windward;
+        }
+
+        /**
+         * Canopy trees per candidate by stand age: none in the open gap (the first years: herbs, shrubs and
+         * seedlings), a closing thicket of young trees by about 12 years, a little denser than the mature stand
+         * while young (self-thinning then takes stems out through the crown competition of {@link #thinned}).
+         */
+        static float density(float age) {
+            return smooth(3f, 12f, age) * (1f + 0.15f * (1f - smooth(20f, 60f, age)));
+        }
+
+        // stand context of the lottery (succession light; negative: none)
+        private float succL = -1f, succAge = StandMosaic.HORIZON;
+        private boolean succFire;
+
+        private void succession(float light, float age, boolean fire) {
+            succL = light;
+            succAge = age;
+            succFire = fire;
+        }
+
+        private void noSuccession() {
+            succL = -1f;
+            succAge = StandMosaic.HORIZON;
+            succFire = false;
+        }
+
+        /**
+         * Weight of a species in the canopy of a stand whose trees grew up in relative light {@code l}, after the
+         * juvenile growth of SORTIE (Pacala et al. 1993, 1996): a Michaelis-Menten response
+         * {@code G = a l / (a / s + l)} whose asymptote {@code a} is high for light-demanding species and whose
+         * slope at low light {@code s} is high for shade-tolerant ones (from the species' shade tolerance tau; the
+         * curves of tau 0.1 and 0.9 cross at about 30 % light). Growth decides who reaches the canopy, as in
+         * SORTIE's growth-dependent juvenile mortality (Kobe et al. 1995) and FORMIND's light competition (Kohler
+         * and Huth 1998), so the weight is G cubed. After a fire the species that regenerate from serotinous cones,
+         * root suckers or light seed (flags pioneer, fire, clone) arrive first: three times the weight.
+         */
+        static double successionWeight(Species s, float l, boolean fire) {
+            double tau = Math.max(0, Math.min(1, s.tau));
+            double a = 1.6 - tau, half = 0.6 * StrictMath.pow(0.05 / 0.6, tau);
+            double g = a * l / (half + l);
+            double w = g * g * g;
+            if (fire && (s.pioneer || s.fire || s.clone)) w *= 3;
+            return w;
         }
 
         float stand(Species s, int x, int z) {
@@ -711,7 +893,10 @@ public final class FloraFeature {
             return v * (1f - 0.5f * f.expo[k]);
         }
 
-        /** Lottery among {@code list}: weight = w * realm * stand * suitability^k. */
+        /**
+         * Lottery among {@code list}: weight = w * realm * stand * suitability^k, times the succession weight of
+         * the stand when one is set ({@link #succession}).
+         */
         private double[] pickW = new double[16];
 
         Species pick(List<Species> list, int x, int z, int k, float u, float exp) {
@@ -727,7 +912,8 @@ public final class FloraFeature {
                 double rp = realmProv(s, x, z);
                 double co = zCore(s, k);
                 double wi = s.weight * (rp + co * (1.0 - rp)) * stand(s, x, z) * pow(sf, exp);
-                if (s.oldOnly) wi *= 0.35;
+                if (s.oldOnly) wi *= succAge < DEV_OLD ? 0 : 0.35;
+                if (succL >= 0f) wi *= successionWeight(s, succL, succFire);
                 w[i] = wi;
                 total += wi;
             }
@@ -815,53 +1001,87 @@ public final class FloraFeature {
             }
             for (int cj = k0; cj <= k1; cj++) {
                 for (int ci = i0; ci <= i1; ci++) {
-                    int x, z;
-                    if (j < 0) {
-                        x = ci * g + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 1), (long) g);
-                        z = cj * g + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 2), (long) g);
-                    } else {
-                        x = ci * g + g / 2 + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 1), 2L * j + 1) - j;
-                        z = cj * g + g / 2 + (int) Math.floorMod(hash(seed, ci, cj, layer * 16 + 2), 2L * j + 1) - j;
+                    // the cell's candidate, and (emergent and canopy grids) a second one for the tree that stood
+                    // there before a burn or windthrow, at its own place in the cell
+                    for (int pass = 0; pass < (layer == L_U ? 1 : 2); pass++) {
+                        int sx = pass == 0 ? layer * 16 + 1 : layer * 16 + 12, sz = pass == 0 ? layer * 16 + 2 : layer * 16 + 15;
+                        int x, z;
+                        if (j < 0) {
+                            x = ci * g + (int) Math.floorMod(hash(seed, ci, cj, sx), (long) g);
+                            z = cj * g + (int) Math.floorMod(hash(seed, ci, cj, sz), (long) g);
+                        } else {
+                            x = ci * g + g / 2 + (int) Math.floorMod(hash(seed, ci, cj, sx), 2L * j + 1) - j;
+                            z = cj * g + g / 2 + (int) Math.floorMod(hash(seed, ci, cj, sz), 2L * j + 1) - j;
+                        }
+                        if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+                        Tree t = pass == 1 ? decidePre(layer, x, z) : switch (layer) {
+                            case L_E -> decideE(x, z);
+                            case L_C -> decideC(x, z);
+                            default -> decideUS(x, z);
+                        };
+                        if (t != null) trees.add(t);
                     }
-                    if (x < x0 || x > x1 || z < z0 || z > z1) continue;
-                    Tree t = switch (layer) {
-                        case L_E -> decideE(x, z);
-                        case L_C -> decideC(x, z);
-                        default -> decideUS(x, z);
-                    };
-                    if (t != null) trees.add(t);
                 }
             }
         }
 
+        /** Emergents (the giants above the canopy) stand in stands old enough to have grown them. */
         private Tree decideE(int x, int z) {
             if (spE.isEmpty()) return null;
-            int k = f.k(x, z);
-            float p = 0.75f * coverE(k) * gapFactor(x, z);
+            int k = stand(x, z);
+            float age = sAge[k];
+            float p = 0.75f * coverE(k) * smooth(20f, 100f, age);
             if (u(seed, x, z, L_E * 16 + 3) >= p) return null;
+            succession(sLight[k], age, sKind[k] == K_BURN);
             Species s = pick(spE, x, z, k, u(seed, x, z, L_E * 16 + 4), 2.5f);
+            noSuccession();
             if (s == null) return null;
-            return finish(s, x, z, k, L_E, 1f);
+            return finish(s, x, z, k, L_E, age, sKind[k] != K_GAP, false);
         }
 
         private Tree decideC(int x, int z) {
             if (spC.isEmpty()) return null;
-            int k = f.k(x, z);
             float c = coverCEff(x, z);
             if (c <= 0.005f) return null;
-            float gap = gapFactor(x, z);
+            int k = stand(x, z);
+            float age = sAge[k];
             float amp = 0.25f + 0.75f * (1f - c);
-            float p = clamp(c * gap * (1f + amp * nz(CLUMP, x, z, 0f)), 0f, 0.97f);
+            float p = clamp(c * density(age) * (1f + amp * nz(CLUMP, x, z, 0f)), 0f, 0.97f);
             if (u(seed, x, z, L_C * 16 + 3) >= p) return null;
+            succession(sLight[k], age, sKind[k] == K_BURN);
             Species s = pick(spC, x, z, k, u(seed, x, z, L_C * 16 + 4), 2.5f);
+            noSuccession();
             if (s == null) return null;
-            return finish(s, x, z, k, L_C, gap);
+            return finish(s, x, z, k, L_C, age, sKind[k] != K_GAP, false);
+        }
+
+        /**
+         * A tree of the stand that stood before a burn or windthrow (the first decades after it only): decided as
+         * that stand was, and kept as a dead remnant where the disturbance veto will remove it (it then leaves a
+         * snag or a fallen log of its species and size: charred in a fresh burn), else as a survivor.
+         */
+        private Tree decidePre(int layer, int x, int z) {
+            List<Species> list = layer == L_E ? spE : spC;
+            if (list.isEmpty()) return null;
+            int k = stand(x, z);
+            byte kind = sKind[k];
+            if (kind == K_GAP || sEvent[k] >= (kind == K_BURN ? PRE_BURN : PRE_WIND)) return null;
+            float age = sPre[k];
+            float p = layer == L_E ? 0.75f * coverE(k) * smooth(20f, 100f, age)
+                    : clamp(coverCEff(x, z) * density(age), 0f, 0.97f);
+            if (u(seed, x, z, layer * 16 + 13) >= p) return null;
+            succession(sPreLight[k], age, false);
+            Species s = pick(list, x, z, k, u(seed, x, z, layer * 16 + 14), 2.5f);
+            noSuccession();
+            if (s == null) return null;
+            return finish(s, x, z, k, layer, age, false, DisturbanceHooks.wouldVeto(seed, x, z));
         }
 
         private Tree decideUS(int x, int z) {
             if (spUS.isEmpty()) return null;
-            int k = f.k(x, z);
-            float canopy = coverCEff(x, z);
+            int k = stand(x, z);
+            // the canopy the stand carries at its age: open in young gaps and burns, where shrubs take the light
+            float canopy = coverCEff(x, z) * Math.min(1f, density(sAge[k]));
             float lbar = 1f - 0.85f * canopy;
             float edge = 4f * canopy * (1f - canopy);
             float site = siteS(f.biome[k]);
@@ -883,16 +1103,24 @@ public final class FloraFeature {
             if (u(seed, x, z, L_U * 16 + 3) >= p) return null;
             Species s = pick(spUS, x, z, k, u(seed, x, z, L_U * 16 + 4), 2f);
             if (s == null) return null;
-            return finish(s, x, z, k, s.layer == Layer.U ? L_U : L_S, 1f);
+            return finish(s, x, z, k, s.layer == Layer.U ? L_U : L_S, sAge[k], false, false);
         }
 
-        /** Age, form, crown and death of a tree whose species is decided. */
-        private Tree finish(Species s, int x, int z, int k, int layer, float gap) {
+        /**
+         * Size class, form, crown and death of a tree whose species is decided, from the age of its stand: the
+         * development age (stand age times the site's growth, 0.55-1, times a spread of +-25 % between the trees
+         * of one cohort, as dominance sorts them) makes it young below {@link #DEV_SMALL}, mature, and from
+         * {@link #DEV_OLD} more and more often an old-growth form (the size classes of FORMIND and SORTIE-ND,
+         * reduced to the three forms of the catalogue). Snags: stress (cold limit, poor site) and senescence in old
+         * stands. {@code exempt}: a tree of the young cohort of a burn or windthrow; {@code dead}: a remnant of the
+         * stand before it.
+         */
+        private Tree finish(Species s, int x, int z, int k, int layer, float age, boolean exempt, boolean dead) {
             float sc = Math.min(1f, suit(s, k) / Math.max(0.05f, zAllow(s, k)));
             float vCold = coldVigour(s, k);
-            float d = disturbance(x, z, k);
             int salt = layer * 16;
             Form[] forms;
+            int cls;
             float radius = s.crown;
             boolean tree = layer != L_S;
             // tree size: the zone's limit (forest-tundra, krummholz and elfin belts grow stunted trees only), and
@@ -903,52 +1131,54 @@ public final class FloraFeature {
             if (tree && size < 1.5f) {
                 if (layer == L_E) return null;
                 forms = s.cold.length > 0 ? s.cold : s.small;
+                cls = 0;
                 radius = Math.max(1f, radius - 1f);
             } else if (vCold < 0.5f && s.cold.length > 0) {
                 forms = s.cold;
+                cls = 0;
                 radius = Math.max(1f, radius - 1f);
             } else {
-                float a = u(seed, x, z, salt + 5);
-                float pOld = gap > 0.6f ? 0.03f + 0.07f * sc : 0f;
+                float dev = age * (0.55f + 0.45f * sc) * (0.75f + 0.5f * u(seed, x, z, salt + 5));
+                float pOld = smooth(DEV_OLD, 1.8f * DEV_OLD, dev) * (0.35f + 0.65f * sc);
                 // emergents stand only in the zones with giants: a third of them old growth on good sites
-                if (layer == L_E) pOld = 0.1f + 0.25f * sc;
-                float pYoung = 0.15f + 0.35f * (1f - sc) + 0.45f * (1f - gap) + 0.3f * d;
+                if (layer == L_E) pOld = (0.1f + 0.25f * sc) * smooth(0.5f * DEV_OLD, DEV_OLD, dev);
                 if (size < 2.5f) pOld = 0f;
-                if ((s.oldOnly && size >= 2.5f) || a < pOld) {
+                if ((s.oldOnly && size >= 2.5f) || u(seed, x, z, salt + 12) < pOld) {
                     forms = s.old;
+                    cls = 3;
                     radius += 1f;
-                } else if (a > 1f - pYoung) {
+                } else if (dev < DEV_SMALL) {
                     forms = s.small;
+                    cls = 1;
                     radius = Math.max(1f, radius - 1f);
                 } else {
                     forms = s.mature;
+                    cls = 2;
                 }
             }
             if (forms.length == 0) return null;
             Form form = forms[(int) Math.floorMod(hash(seed, x, z, salt + 6), (long) forms.length)];
             // trunks two blocks wide are the giants of old-growth forest: a minority even there, and only in the
             // zones that have them (elsewhere the tree grows in its ordinary form, or not at all)
-            Placer pl = res.forms.get(form);
+            Placer pl = res == null ? null : res.forms.get(form);
             if (pl != null && pl.wideTrunk()) {
                 // (the emergent layer is already thinned by the zone's share of giants)
                 if (layer != L_E && u(seed, x, z, salt + 11) >= 0.5f * zBlend(zones.giant, k)) {
                     if (forms == s.mature || s.mature.length == 0) return null;
                     forms = s.mature;
+                    cls = 2;
                     form = forms[(int) Math.floorMod(hash(seed, x, z, salt + 6), (long) forms.length)];
-                    pl = res.forms.get(form);
+                    pl = res == null ? null : res.forms.get(form);
                     if (pl != null && pl.wideTrunk()) return null;
                     radius = s.crown;
                 }
             }
-            boolean snag = false, charred = false;
-            if (layer == L_C || layer == L_E) {
-                float pSnag = 0.025f + 0.1f * (1f - Math.min(vCold, sc)) + 0.4f * d;
-                if (u(seed, x, z, salt + 7) < pSnag) {
-                    snag = true;
-                    charred = d > 0.3f;
-                }
+            boolean snag = false;
+            if ((layer == L_C || layer == L_E) && !dead) {
+                float pSnag = 0.02f + 0.1f * (1f - Math.min(vCold, sc)) + 0.06f * smooth(150f, 350f, age);
+                snag = u(seed, x, z, salt + 7) < pSnag;
             }
-            return new Tree(x, z, s, form, layer, radius, snag ? 0.1f : s.opacity, snag, charred);
+            return new Tree(x, z, s, form, layer, radius, snag || dead ? 0.1f : s.opacity, snag, dead, exempt && !snag, age, cls);
         }
 
         /**
@@ -958,10 +1188,10 @@ public final class FloraFeature {
          * The thinned trees still count in the light map; their shade lies mostly under the crown that won.
          */
         private boolean thinned(Tree t) {
-            if (t.snag || (t.layer != L_C && t.layer != L_E)) return false;
+            if (t.snag || t.dead || (t.layer != L_C && t.layer != L_E)) return false;
             float rankT = rank(t);
             for (Tree o : trees) {
-                if (o == t || o.snag || (o.layer != L_C && o.layer != L_E)) continue;
+                if (o == t || o.snag || o.dead || (o.layer != L_C && o.layer != L_E)) continue;
                 int dx = o.x - t.x, dz = o.z - t.z;
                 float reach = Math.min(DM, THIN * (o.radius + t.radius));
                 if (dx * dx + dz * dz >= reach * reach) continue;
@@ -1074,7 +1304,7 @@ public final class FloraFeature {
                 if (!rockTree && rockAround(x, z) > 8) { if (DBG) why.merge("rocky", 1, Integer::sum); return false; }
             }
             Placer p;
-            if (t.snag) p = res.configured.get(t.charred ? "snag_charred" : "snag");
+            if (t.snag) p = res.configured.get("snag");
             else p = res.forms.get(t.form);
             if (p == null) { if (DBG) why.merge("noplacer-" + t.form.id(), 1, Integer::sum); return false; }
             RandomSource r = new XoroshiroRandomSource(hash(seed, x, z, t.layer * 16 + 9));
@@ -1096,6 +1326,7 @@ public final class FloraFeature {
             if (p.squareTrunk() && !t.snag) clearTrunkPath(x, y, z);
             boolean[] growing = GROWING.get();
             growing[0] = true;
+            if (t.exempt) DisturbanceHooks.exempt(true);
             boolean ok;
             try {
                 ok = grow(t, p, r, pos, x, y, z);
@@ -1106,6 +1337,7 @@ public final class FloraFeature {
                 ok = true;
             } finally {
                 growing[0] = false;
+                if (t.exempt) DisturbanceHooks.exempt(false);
             }
             if (ok) tidyUnder(t);
             if (DBG && ok) {
@@ -1267,8 +1499,11 @@ public final class FloraFeature {
             int k = f.k(cx + 8, cz + 8);
             float c = coverC(k);
             if (c <= 0.05f) return false;
-            float d = disturbance(cx + 8, cz + 8, k);
-            float lambda = 0.45f * c * (1f + 2f * d);
+            // the gap makers: fallen trees lie in young canopy gaps (the logs of burns and windthrow are the
+            // disturbance feature's remnants)
+            int ks = stand(cx + 8, cz + 8);
+            float fresh = sKind[ks] == K_GAP ? 1f - smooth(10f, 30f, sAge[ks]) : 0f;
+            float lambda = 0.45f * c * (1f + 2f * fresh);
             boolean any = false;
             for (int i = 0; i < 2; i++) {
                 if (u(seed, cx, cz, L_D * 16 + i) >= lambda / 2f) continue;
@@ -1362,7 +1597,10 @@ public final class FloraFeature {
             float c = coverC(k);
             float gapLight = smooth(0.2f, 0.5f, l) * (1f - smooth(0.75f, 0.95f, l));
             if (c > 0.2f && u(seed, x, z, L_F * 16 + 6) < 0.035f * c * gapLight * site) {
+                // the light at the spot decides which saplings get on: pioneers in the open, shade-tolerant ones under crowns
+                succession(l, StandMosaic.HORIZON, false);
                 Species sp = pick(spC, x, z, k, u(seed, x, z, L_F * 16 + 7), 2.5f);
+                noSuccession();
                 BlockState sap = sp == null ? NONE : sapling(sp.log);
                 return sap != NONE && setPlant(sap, pos, x, z);
             }
