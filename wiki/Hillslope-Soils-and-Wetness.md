@@ -45,10 +45,13 @@ last stripped:
 3 m of a brown forest soil: laterites produce soil about seven times faster than a cambisol) and by the parent rock
 (granite 1.3, soft sediment 1.2, sandstone 0.8, limestone 0.4, others 1). The thickness the model gives is then
 scaled so that level, unconvex ground has the zone's nominal regolith (3 m for a cambisol, 20 m for a laterite,
-as before), at most 3.5 times that in filled hollows, and never over 40 m. In blocks (3.75 m at scale 8) this is
-bare rock or one block of stony soil on noses and ridges, the zone's usual 1-3 blocks on plain slopes, and up to
-several blocks of colluvium in hollows and at the foot of slopes. Steep ground (a rise over 0.5) still keeps at most
-one block of soil.
+as before), at most 3.5 times that in filled hollows, and never over 40 m. Whole blocks come from the thickness
+by ordered dithering on 3-block cells: a mantle of 0.4 blocks covers about 40 % of a nose in small patches and
+leaves the rest bare rock, 1.5 blocks in a hollow is one or two blocks deep, so the mean over an area is the
+model's (alluvium, gley and peat keep at least one block). On the test world's cambisol hills (scale 8, 3.75 m
+blocks) the model gives about 1.4 m on noses (Laplacian below -0.01 per m), 2.9 m on plain slopes, 5.5 m in
+hollows (above +0.01 per m) and 8.7 m in the sharpest hollows and footslopes. Steep ground (a rise over 0.5)
+still keeps at most one block of soil.
 
 **Glaciers.** The ice of the last glacial maximum that the glacial landforms (U-shaped troughs and fjords) reconstruct is
 kept per tile. Ground it covered has till as its parent material and a younger soil. Ground within its glacier

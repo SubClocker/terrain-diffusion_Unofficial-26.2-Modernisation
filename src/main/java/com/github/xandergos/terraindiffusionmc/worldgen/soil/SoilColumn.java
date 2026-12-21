@@ -116,14 +116,12 @@ public final class SoilColumn {
         metres = (float) Math.min(40.0, Math.min(MAX_GAIN, h / href) * zone * parent);
         float n = metres / (float) res;
         int nominal = nominalSolum(o);
-        if (n < 0.15f) {
-            solum = 0;
-            regolith = 0;
-        } else {
-            int nb = Math.round(n);
-            solum = Math.min(nominal, Math.max(1, nb));
-            regolith = Math.max(0, nb - solum);
-        }
+        // whole blocks by ordered dithering on 3-block cells: a mantle of 0.4 blocks covers 40 % of a nose in patches
+        // and leaves the rest bare rock, 1.5 blocks in a hollow is one or two blocks deep, and the mean is the model's
+        int nb = (int) Math.floor(n + cell(x, 0, z, 3, 131));
+        if (!zonal && n >= 0.15f) nb = Math.max(1, nb);   // alluvium, gley and peat keep their horizon
+        solum = Math.min(nominal, nb);
+        regolith = Math.max(0, nb - solum);
         if (v.s16 > 0.5f) {   // steep: a thin stony soil on rock
             solum = Math.min(solum, 1);
             regolith = 0;
