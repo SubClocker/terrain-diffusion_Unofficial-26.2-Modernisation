@@ -107,9 +107,9 @@ final class ExplorerTime {
             m.put("zone_name", zoneName(zone));
             m.put("zone_time", hhmm(zoneHour));
             m.put("solar_time", hhmm(solarHour));
-            rows.add(List.of("Local time", hhmm(zoneHour) + " " + zoneName(zone) + " (solar " + hhmm(solarHour) + ")"));
+            rows.add(List.of("Local time", hhmm(zoneHour) + " " + zoneName(zone) + " · solar " + hhmm(solarHour)));
         } else {
-            rows.add(List.of("Time", hhmm(zoneHour) + " (one clock: an endless world has no time zones)"));
+            rows.add(List.of("Time", hhmm(zoneHour) + " (one world clock)"));
         }
         int doyZ = Season.dayOfYear(zoneClock);
         int mon = Season.monthOfDoy(doyZ);
@@ -143,8 +143,9 @@ final class ExplorerTime {
             else if (!polarDay) rows.add(List.of("Civil twilight", "none today"));
         } else {
             rows.add(List.of("Sunrise / sunset", clockAt(12 - half + shift) + " / " + clockAt(12 + half + shift)));
-            rows.add(List.of("Day length", String.format("%d:%02d", (int) Math.floor(dayLen), Math.round((dayLen - Math.floor(dayLen)) * 60) % 60)
-                    + (planet ? "" : " (at the climate latitude " + Math.round(phi) + "°)")));
+            long mins = Math.round(dayLen * 60);
+            rows.add(List.of("Day length", String.format("%d:%02d", mins / 60, mins % 60)
+                    + (planet ? "" : " (climate lat. " + Math.round(phi) + "°)")));
             rows.add(List.of("Civil twilight", civ >= 12 ? "all night (white night)"
                     : "dawn " + clockAt(12 - civ + shift) + ", dusk " + clockAt(12 + civ + shift)));
             m.put("sunrise", hhmm(12 - half + shift));

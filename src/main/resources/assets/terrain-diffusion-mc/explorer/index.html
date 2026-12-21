@@ -4889,7 +4889,7 @@ function requestSun(q, key) {
 function sunRows(key) {
   const d = sunInfo.data;
   if (!d || sunInfo.key !== key + '@' + state.wx.clock || !d.rows) return [];
-  return d.rows.map(([a, b], n) => [(n ? '' : '<span style="color:#f5c26b">☀</span> ') + escapeHtml(a), escapeHtml(b)]);
+  return d.rows.map(([a, b]) => [escapeHtml(a), escapeHtml(b)]);
 }
 
 // ── Time zones: labels with each zone's clock now (the server paints the bands, borders, date line and the night) ──
@@ -4922,16 +4922,25 @@ function drawZoneLabels(g) {
     if (state.view === 'map') {
       const P = state.planet, j = lon / 360 * P.period / state.scale;
       for (const off of wrapOffsets()) { const X = sx(j + off); if (X > -40 && X < W + 40) pts.push([X, topY]); }
+    } else if (state.view === 'globe') {
+      // only zones facing us, on one latitude above the centre: no crowding at the limb
+      if (Math.abs(wrapDeg(lon - world.lon0)) > 62) continue;
+      const q = wproj(lon, clamp(world.lat0 + 28, -70, 70));
+      if (q && q[1] > 46 && q[1] < H - 20) pts.push(q);
     } else {
       for (const lat of [62, 50, 38, 25, 10, 0]) {
         const q = wproj(lon, lat);
         if (q && q[1] > 46 && q[1] < H - 20 && q[0] > 20 && q[0] < W - 20) { pts.push(q); break; }
       }
     }
+    const sub = hm + (date !== utcDate ? ' · ' + date : '');
     for (const [X, Y] of pts) {
-      if (!zoneText(g, zoneName(k), X, Y, 12, k === 0 ? '#ffe08a' : '#f4f6fa', placed)) continue;
-      zoneText(g, hm + (date !== utcDate ? ' · ' + date : ''), X, Y + 14, 11, '#cfe3ff', null);
-      placed.push([X - 30, Y + 6, X + 30, Y + 22]);
+      g.font = '600 12px system-ui, sans-serif';
+      const w = Math.max(g.measureText(zoneName(k)).width, g.measureText(sub).width * 0.95) / 2 + 3, box = [X - w, Y - 9, X + w, Y + 22];
+      if (placed.some(b => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      placed.push(box);
+      zoneText(g, zoneName(k), X, Y, 12, k === 0 ? '#ffe08a' : '#f4f6fa', null);
+      zoneText(g, sub, X, Y + 14, 11, '#cfe3ff', null);
     }
   }
   // the date line's name
