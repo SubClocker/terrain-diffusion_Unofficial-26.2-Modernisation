@@ -107,7 +107,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 
 With a pack that reads the weather:
 
-- **Every cloud type** from the weather at every point: fair-weather cumulus, towering congestus and cumulonimbus with anvils and overshooting tops, stratocumulus, stratus and nimbostratus, altocumulus and altostratus, cirrus and cirrostratus, and lenticular (wave) clouds over mountains in strong wind; and the species and features that follow the air aloft: altocumulus castellanus, virga and fall streaks, Kelvin-Helmholtz billows, cirrus uncinus and fibratus, cirrostratus halos, pileus over towers. How each type forms is on [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs).
+- **Every cloud type** from the weather at every point: fair-weather cumulus, towering congestus and cumulonimbus with anvils and overshooting tops, stratocumulus, stratus and nimbostratus, altocumulus and altostratus, cirrus and cirrostratus, and lenticular (wave) clouds over mountains in strong wind; and the species and features that follow the air aloft: altocumulus castellanus, virga and fall streaks, Kelvin-Helmholtz billows, cirrus uncinus and fibratus, cirrostratus halos, pileus over towers, mammatus under anvils; and in the polar twilight noctilucent and nacreous clouds. A clear sky stays clear: every layer needs the air that makes it (see [Weather and Climate: When the sky is clear](Weather-and-Climate#when-the-sky-is-clear)). How each type forms is on [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs).
 - **Organised cloud**: cloud streets, open cells and lee-wave bands from the weather simulation.
 - **Storm cells** with anvils spread downwind from the storm tops, **shelf clouds** along the gust front, **rain shafts** and virga.
 - **Light**: clouds are raymarched with light scattering (a bright rim when you look towards the sun, dark thick bases under deep cloud) and shade each other.
@@ -173,7 +173,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 |---|---|---|
 | 1 | The weather's uniforms and functions are included everywhere | `include/global.glsl` |
 | 2 | Photon's low cloud layer takes its coverage from the weather, blending into Photon's own at the edge of the weather grids (about 300 km out) | `include/sky/clouds/coverage_map.glsl` |
-| 3 | The weather's clouds: all of them in place of Photon's (with **Replace Pack Clouds** on), or only the storm cells, anvils, shelf clouds and rain shafts over Photon's own | `include/sky/clouds.glsl` |
+| 3 | The weather's clouds: all of them in place of Photon's (with **Replace Pack Clouds** on), or only the storm cells, anvils, shelf clouds and rain shafts over Photon's own; and noctilucent and nacreous clouds in the open twilight sky | `include/sky/clouds.glsl` |
 | 4 | Cloud shadows: the weather's clouds and storms darken Photon's cloud shadow map, so their shadows move over vanilla and Distant Horizons terrain | `include/lighting/cloud_shadows.glsl` |
 | 5 | Light shafts stop at the weather's cloud base, and their amount follows the cloud cover over you, while the weather draws the clouds | `include/sky/crepuscular_rays.glsl`, `include/weather/clouds.glsl` |
 | 6 | Wet ground and puddles that dry after the rain (see below) | `include/surface/rain_puddles.glsl`, `program/d4_deferred_shading.fsh` |
@@ -187,6 +187,8 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
+
+The weather does not wash out the blue sky beyond Photon's own design. Photon's clear-air fog grows with its humidity by its own formula: the Mie density is the base plus `8 · AIR_FOG_MIE_DENSITY_NOON · (humidity / 0.8)²`. With the weather, a dry day has a deeper blue sky and a humid one a milkier sky, as in Photon's own weather. Change 12 scales only the clear-air haze with the temperature. The weather's own haze (`td_haze`) fades distant clouds only; it never touches the sky.
 
 When the regional weather is not running (another world, the Nether, a server without the mod), every patched part falls back to Photon's own behaviour.
 
@@ -315,6 +317,7 @@ All positions are world block coordinates, all heights block y.
 | `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting) |
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
+| `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
 | `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry (a pack should then not tilt rain itself) |
 
 ### Functions
@@ -328,6 +331,7 @@ All positions are world block coordinates, all heights block y.
 | `td_sun_transmittance_fast(p, light_dir)` | A softer, much cheaper cloud shadow from the grid alone, for vertex shaders |
 | `td_ambient_dim(xz)`, `td_ambient_dim_here()` | How much the sky's light is dimmed under the clouds |
 | `td_wind_displacement(p, exposure, tall_top)` | Sway of a plant or leaf vertex; call it with the same inputs in `gbuffers_terrain` and `shadow` |
+| `td_middle_atmosphere(dir, sun, sun_irr)` | Light of noctilucent and nacreous clouds along an open-sky ray in the twilight (0 otherwise); add it times the clouds' transmittance |
 | `td_temperature_grade(rgb, lum_weights, daylight)`, `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, far, view_res)` | The colour that follows the temperature (linear colour, before tone mapping), a factor for haze density, and the heat shimmer's read offset |
 
 The standalone pack shows each of these in use. More detail for pack authors is in `SHADERS.md` in the repository.

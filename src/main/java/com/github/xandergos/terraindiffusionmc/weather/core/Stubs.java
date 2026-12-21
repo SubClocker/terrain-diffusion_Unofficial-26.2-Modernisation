@@ -69,7 +69,7 @@ public final class Stubs {
                 o.u10 = (float) (0.55 * (d.u850 * Math.cos(a) + d.v850 * Math.sin(a)));
                 o.v10 = (float) (0.55 * (-d.u850 * Math.sin(a) + d.v850 * Math.cos(a)));
                 o.uBl = 0.8f * d.u850; o.vBl = 0.8f * d.v850; o.ustar = 0.3f; o.z0M = 0.1f; o.sensibleWm2 = 0; o.latentWm2 = 0;
-                o.cloudLow = 0.2f; o.cloudMid = 0.1f; o.cloudHigh = 0.1f; o.cloudBaseM = c.groundMeanM() + 1000; o.cloudTopM = o.cloudBaseM + 800;
+                o.cloudLow = 0f; o.cloudMid = 0f; o.cloudHigh = 0f; o.cloudBaseM = c.groundMeanM() + 1000; o.cloudTopM = o.cloudBaseM + 800;
                 o.capCloud = 0; o.fog = 0; o.precipMmH = 0; o.convectiveShare = 0; o.accumClock = 72;
                 o.freezingLevelM = (float) Math.max(0, c.groundMeanM() + o.t2C / 0.0065); o.warmNoseKm = 0; o.coldLayerKm = 0;
                 o.thunder = 0; o.capeJkg = 0; o.cinJkg = 0; o.form = 0.2f; o.streets = 0; o.openCells = 0; o.waves = 0; o.lens = 0; o.anvil = 0;

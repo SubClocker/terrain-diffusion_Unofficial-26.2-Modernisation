@@ -145,12 +145,28 @@ public final class LegacyRegionalView implements RegionalView {
         out.seaFraction = sea ? 1f : 0f;
         double t850 = tc + lapse * (1500.0 - elev) + spell;
         out.theta850K = (float) Thermo.theta(t850 + Thermo.T0, 850.0);
-        out.gammaThetaKPerKm = d.gammaThetaKPerKm > 0 ? d.gammaThetaKPerKm : 3.5f;
+        // the free air's stability: the driver's climatological Γθ (one seasonal value for the region), moved by today's
+        // weather: the sinking air of fair weather far from the systems is more stable (subsidence warms it aloft:
+        // +1.5 K/km under a clear sky), while the warm, moist air lifted ahead of and around a system is brought towards
+        // the moist adiabat at mid levels (-2.5 K/km where a warm-season middle layer stands, more with storms), where
+        // altocumulus turns turreted (castellanus). An estimate from the legacy model's covers, not a column; the
+        // physical driver (WP2) replaces it.
+        float gClim = d.gammaThetaKPerKm > 0 ? d.gammaThetaKPerKm : 3.5f;
+        float cloudy = Math.max(s.mid(), Math.max(s.cloud(), s.high()));
+        double warmMoist = Math.max(0, Math.min(1, (t850 - 2.0) / 12.0)) * Math.max(0, Math.min(1, (s.humidity() - 0.5) / 0.3));
+        double unstableAloft = Math.max(s.thunder(), warmMoist * Math.min(1f, 2.5f * s.mid()) * (1 - s.rain()));
+        out.gammaThetaKPerKm = (float) Math.max(1.0, Math.min(8.0, gClim + 1.5 * (1 - cloudy) - 2.5 * unstableAloft));
         out.zTropM = d.zTropM;
         out.zJetM = d.zJetM;
         out.invBaseM = d.invBaseM;
         out.invDThetaK = d.invDThetaK;
-        out.rhFree = (float) Math.max(0.1, Math.min(0.95, 0.25 + 0.65 * Math.max(s.mid(), 0.8f * s.cloud())));
+        // the free air's humidity: where a middle layer stands, the humidity its cover implies (WeatherModel's
+        // altocumulus is Sundqvist cover over 80 %: RH = 1 - 0.2 (1 - mid / 0.85)^2, saturated in a deck); without one,
+        // under the critical 80 %, moister where low cloud and cirrus stand, dry (25 %) in clear sinking air
+        double mid = s.mid();
+        double rhf = mid > 0.01 ? 1.0 - 0.2 * Math.pow(Math.max(0.0, 1.0 - mid / 0.85), 2.0)
+                : 0.25 + 0.55 * Math.max(0.8 * s.cloud(), 0.6 * s.high());
+        out.rhFree = (float) Math.max(0.1, Math.min(0.97, rhf));
 
         // winds: today's regional wind is the 10 m wind; the free air above it carries the driver's seasonal shear
         double u10 = s.windU(), v10 = s.windV();

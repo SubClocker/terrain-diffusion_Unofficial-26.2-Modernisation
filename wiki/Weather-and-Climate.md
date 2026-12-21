@@ -452,6 +452,41 @@ The weather describes the sky in several layers. Without a shader pack you see v
 | Wave clouds | Lenticular | In the lee of high ranges (ridge above about 900 m) in a strong wind with moist air, not in rain |
 | Organisation | Cloud streets, open cells, lee-wave bands | From the simulation, see above |
 
+### When the sky is clear
+
+Each layer forms only where the air can make it, so a sky with none of those conditions is fully clear:
+
+| Layer | Needs | How |
+|---|---|---|
+| Fair-weather cumulus | Thermals that reach their condensation level | The convective layer's top (350 m plus 1.5-3 km by the afternoon's heating, deeper over dry ground) against the lifting condensation level (125 m per degree between the day-mean temperature and its dew point); the cumulus fade in over the last 500 m. Under it the thermals stay dry: the hot desert afternoon with a 3-4 km condensation level is clear. |
+| Stratocumulus, stratus, fog | A stirred layer that reaches saturation | By day the mixed layer, at night over land only the shallow stable layer the cooling ground makes (at most 400 m): the day's residual layer above it makes no cloud unless it is saturated. |
+| Altocumulus, altostratus | Middle-level humidity over 80 % | Sundqvist et al. (1989) cover, `C = 1 - sqrt((1 - RH) / (1 - 0.8))`. The humidity aloft is the GCM's on a planet; elsewhere the climate's (18 % plus up to 45 % with the annual precipitation, less in dry air), rising to 97 % near the rain areas. |
+| Cirrus, cirrostratus | Ice supersaturation | Cirrus starts where the high layer's ice relative humidity (about 1.5 times its water value at cirrus temperatures) passes 105 % and covers fully at 135 % (ice nucleation: Kärcher & Lohmann 2002; supersaturated layers: Gierens et al. 1999). |
+
+Once the source stops, heaped cloud is gone within one to two hours of model time, as thermals collapse in the evening (Stull 1988). Layered low cloud lingers 6-18 hours while the air stays moist. Middle and high cloud thin out over about half a day behind a system, where they used to take one to one and a half days.
+
+Four non-physical causes kept the sky from ever clearing, and are fixed:
+
+- the land's vapour source used the afternoon's saturation vapour, not the day mean's, about 40 % too much water;
+- afternoon cumulus lingered half a game day, through the night;
+- the night's residual layer made stratocumulus;
+- cumulus formed wherever the sun heated moist ground, whether or not thermals reached the condensation level.
+
+The client's stand-in covers before the server's first column are now 0, where they were 0.2, 0.1 and 0.1.
+
+**How often it is clear.** The table gives the share of hours with total cover under 1/8 in a headless run of the default weather: one column per climate, 92 days of June-August and 90 days of December-February, at 5 game seconds a step. The observed ranges are from surface synoptic reports (Hahn & Warren's edited cloud reports, NDP-026; the Warren, Hahn et al. cloud atlases over land and ocean).
+
+| Climate | Jun-Aug before | Jun-Aug after | Dec-Feb before | Dec-Feb after | Observed (annual, approx.) |
+|---|---|---|---|---|---|
+| Hot desert (25 °C, 80 mm) | 20 % | 73 % | 12 % | 60 % | 60-80 % |
+| Steppe (9 °C, 330 mm) | 3 % | 44 % | 9 % | 55 % | not given |
+| Continental interior (9 °C, 620 mm) | 0 % | 15 % | 6 % | 47 % | 20-35 % |
+| Maritime, west coast (10 °C, 950 mm) | 0 % | 20 % | 0 % | 9 % | not given |
+| Tropical, wet (26 °C, 2400 mm) | 0 % | 1 % | 0 % | 0 % | not given |
+| Open ocean (17 °C, 1100 mm) | 1 % | 11 % | 0 % | 2 % | under about 10 % |
+
+The deserts are now in their observed range, the ocean is at its edge (11 % in summer, 2 % in winter), and the continental interior is in range over the year (15 % in summer, 47 % in winter). Two biases remain: the continental winter is too clear, because winter inversion stratus is under-made, and the steppe and maritime summers are on the clear side. The simulation takes 13-15 ms a step for the area before and after.
+
 ### Cloud species and features (shader packs)
 
 Within each layer the shader picks the cloud's species and features from the air's state, not at random, so each appears only in the weather that makes it. The free troposphere over the player (static stability, free-air humidity and the shear between the 850, 500 and 250 hPa winds of the server's column) reaches the pack as `uCloudAir`, the middle layer's wind as `uCloudMidWind`. Before the server has sent a column the shader assumes neutral, half-saturated air without shear instability, and none of the condition-bound features below appear except those tied to the cloud texture itself.
@@ -459,19 +494,22 @@ Within each layer the shader picks the cloud's species and features from the air
 | Type or feature | When it appears | Reference |
 |---|---|---|
 | Altocumulus (rounded elements 0.4-0.7 km across, in rows across the shear where the wind changes by 6-16 m/s through the layer: undulatus) | Middle cover in patches (not thick, no steady rain) | WMO International Cloud Atlas (2017) |
-| Altocumulus castellanus (turrets 250-700 m tall on some elements) | Mid-level conditional instability: d(theta)/dz below about 3.5-4 K/km with free-air humidity above about 0.55-0.8; or towering cumulus in the cell reaching the middle levels. Never under a full altostratus sheet | WMO Atlas; Ludlam (1948) |
+| Altocumulus castellanus (turrets 250-700 m tall on some elements) | Mid-level conditional instability: d(theta)/dz below about 3.5-4 K/km with free-air humidity above about 0.55-0.8; or towering cumulus in the cell reaching the middle levels. Never under a full altostratus sheet. With the default weather d(theta)/dz is an estimate, not a column: the region's seasonal value, 1.5 K/km more stable under clear sinking air and up to 2.5 K/km less where warm moist air holds a middle layer or storms stand, so castellanus comes with warm-season systems and storms | WMO Atlas; Ludlam (1948) |
 | Virga and fall streaks under altocumulus (up to 1.5 km long, trailing behind with the shear) | The layer glaciated (its temperature below about -8 to -20 °C, Wegener-Bergeron-Findeisen) and the air under it dry (free-air humidity below about 0.75-0.9, no rain at the ground); about half the elements shed; the lag is the shear times the fall height squared over twice the fall speed | Heymsfield (1975); WMO Atlas |
 | Altostratus (translucidus: the sun shows as through ground glass) | Middle cover above about 0.6-0.9, or steady rain from a deep cloud under it; optical depth about 2-10, more over steady rain (then opaque: nimbostratus above) | WMO Atlas |
 | Kelvin-Helmholtz billows on a continuous middle layer or in cirrus | Bulk Richardson number between 850 and 500 hPa (middle) or 500 and 250 hPa (high) below about 1-2, and only where the layer is continuous | Miles (1961), Howard (1961); WMO Atlas (fluctus) |
 | Cirrus fibratus (straight fibres along the upper wind) | High cover with weak shear between the high and middle layers | WMO Atlas |
-| Cirrus uncinus (commas: a tuft with a falling tail) | Shear between the high and middle layer winds above about 6-18 m/s: the falling ice trails behind | Heymsfield (1975); WMO Atlas |
+| Cirrus uncinus (hooks: a curled tuft with a short trail of falling ice, bent by the shear) | Shear between the high and middle layer winds above about 6-18 m/s: the falling ice trails behind | Heymsfield (1975); WMO Atlas |
 | Cirrostratus with 22° and 46° halos | Thick high cover (a veil); the halos from hexagonal ice, with their red inner edge | Baum et al. (2005); Yang et al. (2013) |
 | Cirrus spissatus, cirrocumulus | Dense high cover in patches; small cells in patches | WMO Atlas |
-| Pileus (a smooth cap over a rising tower) | Towering cumulus (tops 0.32-0.66 of the way to the tropopause) pushing into a moist middle layer (middle cover above about 0.1-0.35, or free-air humidity above about 0.72-0.9); on about a third of the tallest towers | WMO Atlas |
+| Pileus (a smooth cap over a rising tower) | Towering cumulus (tops 0.32-0.66 of the way to the tropopause) pushing into a layer within a few hundred metres' lift of saturation: middle cover above about 0.3-0.6, or free-air humidity above about 0.88-0.97; on about one tall tower in eight (a cap lasts minutes before the tower punches through) | WMO Atlas |
+| Mammatus (rounded pouches 1 km across, hundreds of metres deep, under an anvil) | The anvil's thick underside some way out from the storm's core, where ice-laden air sinks and cools as the ice sublimates | Schultz et al. (2006); WMO Atlas |
+| Noctilucent cloud (thin blue-white bands at about 83 km, in the twilight) | Latitudes about 50-70°, within about 30-55 days of their season's peak (mid-July in the north, early January in the south), the sun 6-16° below the horizon, lit above the Earth's shadow; some nights none | Gadsden & Schröder (1989) |
+| Nacreous cloud (polar stratospheric, about 22 km, pastel iridescence) | Latitudes above about 60°, in the coldest weeks of the polar stratosphere (around late July in the south; around late January in the north, about half as often), at twilight while the sun lights them from below the horizon; some nights none | WMO Atlas |
 
-**Light.** Water droplets scatter through an approximate Mie phase function for 15 µm droplets (a Henyey-Greenstein plus Draine mix, Jendersie & d'Eon 2023; Draine 2003): a strong forward peak (the bright silver lining of a cloud against the sun) and a weak backward lobe. Multiple scattering uses octaves with weaker extinction and a flatter phase (Wrenninge et al. 2013) with the dark "powder" edge of the sunlit side (Schneider & Vos 2015). Ice (cirrus, cirrostratus, glaciated altocumulus and its virga) scatters through a rough-crystal phase with the halos. A thin sheet (altostratus) scatters as a two-stream slab: reflectance `0.1875 τ / (1 + 0.1875 τ)`, so it is a bright grey, not a white wall, and the sun shows through. Under a full low deck the sunlight and skylight that reach the base pass through it diffusely, about `1 / (1 + 0.75 (1 - g) τ)` (Bohren 1987), so stratus and nimbostratus are neutral grey, not blue-black.
+**Light.** Water droplets scatter through an approximate Mie phase function for 15 µm droplets (a Henyey-Greenstein plus Draine mix, Jendersie & d'Eon 2023; Draine 2003): a strong forward peak (the bright silver lining of a cloud against the sun) and a weak backward lobe. Multiple scattering uses octaves with weaker extinction and a flatter phase (Wrenninge et al. 2013; each order 0.6 times the last's extinction) with the dark "powder" edge of the sunlit side (Schneider & Vos 2015). A cumulus' shaded flank sees only part of the sky, since the cloud itself hides the rest: its skylight falls to about half low on the cloud and on the side facing away from the open sky. So the shaded sides are blue-grey and the bases grey, as in photographs, where before they glowed nearly white. Ice (cirrus, cirrostratus, glaciated altocumulus and its virga) scatters through a rough-crystal phase with the halos. A thin sheet (altostratus) scatters as a two-stream slab: reflectance `0.1875 τ / (1 + 0.1875 τ)`, so it is a bright grey, not a white wall, and the sun shows through. Under a full low deck the sunlight and skylight that reach the base pass through it diffusely, about `1 / (1 + 0.75 (1 - g) τ)` (Bohren 1987), so stratus and nimbostratus are neutral grey, not blue-black; a stratus deck is mottled darker and lighter over a few kilometres, as its thickness varies. Under an overcast the far haze the clouds fade into is grey, not the clear sky's blue. Altostratus seen towards the sun lets through less forward-scattered light than before, so the sun shows as through ground glass, not a bright blaze.
 
-**Not drawn.** Noctilucent and nacreous (polar stratospheric) clouds, contrails, orographic cap and banner clouds (the weather has no peak-by-peak data for them) and mammatus.
+**Not drawn.** Contrails, and orographic cap and banner clouds: the weather has no peak-by-peak data for them, and the legacy weather's cap cloud is always 0.
 
 The systems' cloud cover goes from clear to overcast over a wide fringe (tens of kilometres, several minutes of play), so partly cloudy skies are common.
 

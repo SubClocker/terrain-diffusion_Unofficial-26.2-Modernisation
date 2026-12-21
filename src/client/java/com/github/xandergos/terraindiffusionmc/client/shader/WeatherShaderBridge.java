@@ -736,6 +736,20 @@ public final class WeatherShaderBridge {
         return ClientWeather.active() ? 1f : 0f;
     }
 
+    /**
+     * Where on the planet and when, for the clouds of the middle atmosphere (noctilucent in the summer twilight at 50-65
+     * degrees, nacreous in the polar winter): x the camera's effective latitude (degrees, north positive), y the day of
+     * the year, z the sun's altitude (degrees), w 1 (0 without a level).
+     */
+    public static Vector4f skyContext() {
+        ClientLevel level = Minecraft.getInstance().level;
+        if (level == null) return new Vector4f();
+        var sky = com.github.xandergos.terraindiffusionmc.client.sun.ClientSky.sky();
+        int doy = com.github.xandergos.terraindiffusionmc.weather.Season.dayOfYearOfDay(
+                com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(level.getOverworldClockTime()));
+        return new Vector4f((float) sky.phiDeg, doy, (float) sky.sunAltitudeDeg, 1f);
+    }
+
     public static Vector4f here() {
         Minecraft mc = Minecraft.getInstance();
         float[] rg = mc.player == null ? new float[2] : GRID.here(mc.player.getX(), mc.player.getZ(), time());
