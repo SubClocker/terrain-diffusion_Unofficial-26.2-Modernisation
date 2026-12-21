@@ -66,6 +66,8 @@ final class PlanetOrogeny {
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
     private float[] gRug, gFloor;
     float gainA = 1, gainB = 1;
+    /** The plates' structure below the model's reach (fold belts, volcanic fields), or null. */
+    final TectonicRelief.Grids tectGrids;
     /** The placed chains, for maps and tests: {kind, length km, crest m, lon0, lat0, lon1, lat1}. */
     final List<double[]> info = new ArrayList<>();
     /** Hypsometry of the calibrated land as the model is expected to make it: shares above 500, 1,000, 2,000, 3,000 m. */
@@ -215,6 +217,7 @@ final class PlanetOrogeny {
                 }
         }
         this.fromPlates = plates;
+        this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
         final PlanetTectonics tc = tect;
 
         // ---- landmasses and their true areas (M km2)
@@ -535,7 +538,7 @@ final class PlanetOrogeny {
             float[] areaOf = new float[N];
             for (int k = 0; k < N; k++) areaOf[k] = land[k] ? (float) area[comp[k]] : 0f;
             landforms = new PlanetLandforms(seed, supercontinent, shift, land, dist, areaOf, aAct, gRange, gPlat, gT, gP,
-                    wLat, cosLat, sinLat, cosLon, sinLon);
+                    wLat, cosLat, sinLat, cosLon, sinLon, tc);
         } else landforms = null;
         calibrate(gridE0);
     }

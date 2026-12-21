@@ -98,7 +98,7 @@ final class PlanetTectonics {
     private final int shift;
 
     /** The rank-mapped elevation (m) the plates were built on. */
-    private final float[] e0ref;
+    final float[] e0ref;
 
     PlanetTectonics(long seed, boolean supercontinent, float[] e0, int shift) {
         this.shift = shift;
@@ -163,6 +163,15 @@ final class PlanetTectonics {
         paleoSutures(rnd);
         margins(e0);
         hotspots(rnd);
+        // (the mechanisms added since draw from their own stream, so the plates, sutures and hotspots stay)
+        SplittableRandom rnd2 = new SplittableRandom(seed ^ 0x2C0111DE5L);
+        collisionStyle(rnd2);
+        flatSlabs(rnd2);
+        presentThickening();
+        failedRifts(rnd2);
+        reactivation();
+        plumes(rnd2);
+        foldBelts(rnd2);
         seaFloor(e0);
     }
 
@@ -1101,32 +1110,68 @@ final class PlanetTectonics {
         thickNow = new float[N];
         act = new float[N];
         col = new float[N];
+        flatNow = new float[N];
+        flatPast = new float[N];
+        gArc = new float[N];
+        gFlat = new float[N];
+        gFlatD = new float[N];
+        gRoll = new float[N];
+        // ---- subduction: the edge's numbers carried to each cell of the upper plate, then smoothed over about 200 km,
+        // so neighbouring cells reached from different stretches of the boundary do not differ (no wedges)
+        float[][] sp = new float[7][N];
+        float[] sw = new float[N];
+        for (int k = 0; k < N; k++) {
+            int e = sSub[k];
+            if (e < 0 || dSub[k] >= 1800) continue;
+            sw[k] = 1;
+            sp[0][k] = eArc[e];
+            sp[1][k] = eBack[e];
+            sp[2][k] = eComp[e];
+            sp[3][k] = (float) Math.min(1.6, Math.max(0.25, eConv[e] / 60));
+            sp[4][k] = eFlat[e];
+            sp[5][k] = eFlatPast[e];
+            sp[6][k] = eFlatD[e];
+        }
+        for (float[] f : sp) {
+            for (int k = 0; k < N; k++) f[k] *= sw[k];
+            PlanetMap.blur(f, 3, 3);
+        }
+        float[] sws = sw.clone();
+        PlanetMap.blur(sws, 3, 3);
         for (int k = 0; k < N; k++) {
             double t = 0;
             int e = sSub[k];
-            if (e >= 0 && dSub[k] < 1800) {
-                double d = dSub[k], g = Math.min(1.6, Math.max(0.25, eConv[e] / 60));
+            if (e >= 0 && dSub[k] < 1800 && sws[k] > 1e-4f) {
+                double inv = 1.0 / sws[k];
+                double da = sp[0][k] * inv, bw = sp[1][k] * inv, comp = sp[2][k] * inv, g = sp[3][k] * inv;
+                double fl = sp[4][k] * inv, fp = sp[5][k] * inv, fd = sp[6][k] * inv;
+                double d = dSub[k];
                 // under a continent the arc stands 100-250 km from the trench, which is about 100 km off the coast:
                 // where the shelf is wider, the distance is counted from the coast
                 boolean cu = plates.get(plate[eUpper[e]]).continental;
                 if (cu) d = Math.min(d, dCoast[k] + 110);
-                double da = eArc[e], w = d < da ? 75 : 125;
-                double arc = 430 * Math.exp(-((d - da) / w) * ((d - da) / w));
-                double back = eComp[e] * 380 * smooth(da - 90, da + 70, d) * smooth(da + eBack[e], da + eBack[e] - 220, d);
+                double w = d < da ? 75 : 125;
+                double arcShape = Math.exp(-((d - da) / w) * ((d - da) / w));
+                // a flat slab has no mantle wedge above it: no arc where it is flat now (Gutscher et al. 2000)
+                double arc = 430 * (1 - fl) * arcShape;
+                double back = comp * 380 * smooth(da - 90, da + 70, d) * smooth(da + bw, da + bw - 220, d);
                 t += g * (arc + back);
-                if (cu) act[k] = (float) (smooth(da + eBack[e] + 300, da + 100, d) * Math.min(1, g * 1.4));
-            }
-            e = sColU[k];
-            if (e >= 0 && dColU[k] < eRad[e] + 200) {
-                double d = dColU[k], g = Math.min(1.6, Math.max(0.25, eConv[e] / 40)) * eColW[e], r = eRad[e];
-                t += g * (520 * Math.exp(-(d / 150) * (d / 150)) + 380 * smooth(50, 230, d) * smooth(r, 0.72 * r, d));
-                col[k] = (float) Math.max(col[k], smooth(r + 150, 0.6 * r, d));
-            }
-            e = sColL[k];
-            if (e >= 0 && dColL[k] < 700) {
-                double d = dColL[k], g = Math.min(1.6, Math.max(0.25, eConv[e] / 40)) * eColW[e];
-                t += g * 520 * Math.exp(-(d / 115) * (d / 115));
-                col[k] = (float) Math.max(col[k], smooth(450, 150, d));
+                if (cu) {
+                    act[k] = (float) (smooth(da + bw + 300, da + 100, d) * Math.min(1, g * 1.4));
+                    if (e0ref[k] > 0) gArc[k] = (float) ((1 - fl) * Math.exp(-((d - da + 15) / 45) * ((d - da + 15) / 45)) * Math.min(1, g * 1.4));
+                    if (fl + fp > 0.02) {
+                        // the flat slab drags the base of the upper plate far inland: distributed shortening and
+                        // basement uplifts between the arc's old place and the slab's end (Bird 1998)
+                        double band = smooth(da + 60, da + 220, d) * smooth(fd, fd - 260, d);
+                        flatNow[k] = (float) (fl * band * g);
+                        flatPast[k] = (float) (fp * band * g);
+                        gFlat[k] = (float) ((fl + fp) * smooth(da + 150, da + 320, d) * smooth(fd - 60, fd - 240, d));
+                        gFlatD[k] = dSub[k];
+                        // where a past flat slab rolled back, the crust it had thickened stretched: basin and range
+                        // between the arc and the uplifts (Great Basin)
+                        gRoll[k] = (float) (fp * smooth(da + 40, da + 160, d) * smooth(0.62 * fd, 0.45 * fd, d));
+                    }
+                }
             }
             e = sRift[k];
             if (e >= 0 && dRift[k] < 900) {
@@ -1136,15 +1181,292 @@ final class PlanetTectonics {
             }
             thickNow[k] = (float) t;
         }
+        // ---- collisions: the final belt's crust, for the coasts' kind
+        for (int k = 0; k < N; k++) {
+            if (colFlux[k] <= 0) continue;
+            double dt = colProfile(colS[k], colFlux[k] * colT[k], colDt[k], colCap[k]);
+            col[k] = (float) smooth(2500, 9000, dt);
+        }
+    }
+
+    // ---- collisions: a narrow doubly vergent wedge, or a wedge and a plateau (mechanism 1)
+
+    /**
+     * Width (km) a doubly vergent wedge has when its core reaches the thickest crust the plates can hold (Willett,
+     * Beaumont and Fullsack 1993: an Alpine belt is about 200-300 km across), and the share of it on the lower plate
+     * (the pro-wedge, the gentler side).
+     */
+    static final double W_CRIT = 260, F_PRO = 0.6;
+    /** Crust thickness (km) the colliding plates bring, and the share of it that stays in the belt. */
+    static final double H0 = 35, KEEP = 0.3;
+
+    /** Per collision edge: how long ago it began (Myr), the thickest crust it can build (km), the cap of its plateau (km). */
+    float[] eColT, eColDt, eColCap;
+    /** Per cell: signed distance (km) from the nearest suture (upper plate +), the rate (km2/Myr) of crust its belt
+     * keeps, how long ago it began (Myr), the thickest crust (km) and the plateau cap (km). */
+    float[] colS, colFlux, colT, colDt, colCap;
+
+    /**
+     * Crustal thickening (m) of a collision belt at signed distance {@code s} (km; the upper plate positive) once it
+     * holds {@code area} km2 of extra crust per km of suture. A doubly vergent critical wedge (Willett, Beaumont and
+     * Fullsack 1993) grows self-similarly, its width as the square root of what it holds, until its core reaches the
+     * thickest crust {@code dtMax} the lithosphere can hold (England and Houseman 1986: the gravitational limit of a
+     * thin viscous sheet); past that it grows only as a plateau behind the retro-wedge, on the upper plate (Vanderhaeghe
+     * et al. 2003), at most {@code cap} km wide (what an indenter of its width can push: Houseman and England 1986; the
+     * rest escapes sideways).
+     */
+    static final double PLAT_STEP = 280;
+
+    static double colProfile(double s, double area, double dtMax, double cap) {
+        if (area <= 0) return 0;
+        double aCrit = 0.5 * W_CRIT * dtMax;
+        double w, peak, lp = 0;
+        if (area < aCrit) {
+            w = Math.sqrt(2 * area * W_CRIT / dtMax);
+            peak = dtMax * w / W_CRIT;
+        } else {
+            w = W_CRIT;
+            peak = dtMax;
+            lp = Math.min(cap, (area - aCrit) / dtMax);
+        }
+        double x;
+        if (s < 0) x = -s / (F_PRO * w);
+        else if (s < lp) {
+            // the plateau grew outwards in steps, each a thrust range with a basin behind it, on the old terrane
+            // sutures (Tapponnier et al. 2001): ranges about every 280 km, 1.5-2 km above the basins between them
+            return 1000 * peak * (1 - 0.09 * (1 - Math.cos(2 * Math.PI * s / PLAT_STEP)) * smooth(lp, lp - 80, s));
+        } else x = (s - lp) / ((1 - F_PRO) * w);
+        if (x >= 1) return 0;
+        // straight flanks (a constant taper), the crest rounded over its last tenth
+        double u = 1 - x;
+        double r = u > 0.9 ? 0.9 + 0.1 * smooth(0.9, 1.0, u) * (u - 0.9) / 0.1 : u;
+        return 1000 * peak * Math.min(1, r / 0.95);
+    }
+
+    /**
+     * Each collision gets a start time; its convergence since then is the shortening the belt took up. Short or slow
+     * collisions (a microplate, a narrow ocean closing) build a narrow arcuate wedge (Alps, Pyrenees); long, fast ones
+     * a plateau (Tibet). The closure of an ocean runs along its length (scissor closure), so one belt can be young at one
+     * end and old at the other.
+     */
+    private void collisionStyle(SplittableRandom rnd) {
+        eColT = new float[nEdge];
+        eColDt = new float[nEdge];
+        eColCap = new float[nEdge];
+        FastNoiseLite nSc = noise((int) (0xC0111 ^ shift), 1f / 260f, 1);
+        Map<Long, double[]> pair = new HashMap<>();
+        for (int i = 0; i < nEdge; i++) {
+            if (!collision(i)) continue;
+            long key = pairKey(plate[eA[i]], plate[eB[i]]);
+            double[] pr = pair.get(key);
+            if (pr == null) {
+                // start of collision at the end that closed first: most belts are young (most of Earth's active
+                // collision belts are Alpine in size), a few as old as India's (50-60 Myr)
+                double u = rnd.nextDouble();
+                pr = new double[]{4 + 56 * u * u, 0, rnd.nextDouble()};
+                pair.put(key, pr);
+            }
+            pr[1] += edgeLen(i);
+        }
+        // scissor closure: position of each edge along its belt's long axis (0-1, from the end that closed last)
+        Map<Long, double[]> axis = new HashMap<>();
+        for (int i = 0; i < nEdge; i++) {
+            if (!collision(i)) continue;
+            double[] m = mid(i), ax = axis.computeIfAbsent(pairKey(plate[eA[i]], plate[eB[i]]), z -> new double[16]);
+            for (int q = 0; q < 3; q++) ax[q] += m[q];
+            ax[3]++;
+            for (int q = 0; q < 3; q++) for (int r = 0; r < 3; r++) ax[4 + 3 * q + r] += m[q] * m[r];
+        }
+        Map<Long, double[]> dir = new HashMap<>();
+        for (Map.Entry<Long, double[]> en : axis.entrySet()) {
+            double[] ax = en.getValue();
+            double n = ax[3];
+            double[] c = new double[9];
+            for (int q = 0; q < 3; q++) for (int r = 0; r < 3; r++) c[3 * q + r] = ax[4 + 3 * q + r] / n - ax[q] * ax[r] / (n * n);
+            double[] v = {1, 0.7, 0.3};
+            for (int it = 0; it < 40; it++) {
+                double[] w = {c[0] * v[0] + c[1] * v[1] + c[2] * v[2], c[3] * v[0] + c[4] * v[1] + c[5] * v[2], c[6] * v[0] + c[7] * v[1] + c[8] * v[2]};
+                double l = Math.sqrt(dot(w, w));
+                if (l < 1e-15) break;
+                v = new double[]{w[0] / l, w[1] / l, w[2] / l};
+            }
+            double sg = pair.get(en.getKey())[2] < 0.5 ? 1 : -1;
+            dir.put(en.getKey(), new double[]{sg * v[0], sg * v[1], sg * v[2], Double.MAX_VALUE, -Double.MAX_VALUE});
+        }
+        for (int i = 0; i < nEdge; i++) {
+            if (!collision(i)) continue;
+            double[] d = dir.get(pairKey(plate[eA[i]], plate[eB[i]]));
+            double x = dot(mid(i), d);
+            d[3] = Math.min(d[3], x);
+            d[4] = Math.max(d[4], x);
+        }
+        for (int i = 0; i < nEdge; i++) {
+            if (!collision(i)) continue;
+            long key = pairKey(plate[eA[i]], plate[eB[i]]);
+            double[] pr = pair.get(key), d = dir.get(key);
+            int low = eUpper[i] == eA[i] ? eB[i] : eA[i];
+            double sAx = d[4] - d[3] > 1e-9 ? (dot(mid(i), d) - d[3]) / (d[4] - d[3]) : 1;
+            double t = pr[0] * (0.12 + 0.88 * sAx) * (1 + 0.2 * noiseAt(nSc, eA[i], 91));
+            // a microplate or narrow promontory closes a narrow ocean: short-lived
+            if (plates.get(plate[low]).area < 10) t *= 0.6;
+            eColT[i] = (float) Math.max(1.5, t);
+            // the thickest crust grows with the strain rate the sheet is pushed at (stress ~ rate^(1/n), n = 3)
+            eColDt[i] = (float) Math.max(20, Math.min(30, 28 * Math.cbrt(Math.max(5, eConv[i]) / 40)));
+            // a plateau reaches at most about half its indenter's width inland
+            eColCap[i] = (float) Math.max(150, Math.min(1100, 0.45 * pr[1]));
+        }
+        eColT = smoothEdges(eColT, 300);
+        colS = new float[N];
+        colFlux = new float[N];
+        colT = new float[N];
+        colDt = new float[N];
+        colCap = new float[N];
+        float[] w = new float[N];
+        for (int k = 0; k < N; k++) {
+            boolean up = dColU[k] <= dColL[k];
+            int e = up ? sColU[k] : sColL[k];
+            if (e < 0) continue;
+            double d = up ? dColU[k] : dColL[k];
+            if (d > (up ? 2000 : 700)) continue;
+            colS[k] = (float) (up ? d : -d);
+            w[k] = 1;
+            colFlux[k] = (float) (KEEP * Math.max(5, Math.min(50, eConv[e])) * H0 * eColW[e]);
+            colT[k] = eColT[e];
+            colDt[k] = eColDt[e];
+            colCap[k] = eColCap[e];
+        }
+        // (smoothed, so a cell's numbers do not jump where its nearest suture edge changes)
+        float[] ws = w.clone();
+        PlanetMap.blur(ws, 2, 2);
+        for (float[] f : new float[][]{colFlux, colT, colDt, colCap}) {
+            for (int k = 0; k < N; k++) f[k] *= w[k];
+            PlanetMap.blur(f, 2, 2);
+            for (int k = 0; k < N; k++) f[k] = w[k] > 0 && ws[k] > 1e-4f ? f[k] / ws[k] : 0f;
+        }
+        for (int k = 0; k < N; k++) if (colFlux[k] > 0) colFlux[k] *= Math.min(1f, ws[k] * 1.6f);
+    }
+
+    // ---- flat slabs (mechanism 2)
+
+    /** Per edge: how flat the slab under it is now (0-1), was until it rolled back (0-1), and how far inland it reaches (km). */
+    float[] eFlat, eFlatPast, eFlatD;
+    /** Per cell: flat-slab thickening weight now and in the past; Laramide uplift weight and distance from the trench (km);
+     * basin-and-range after roll-back; the volcanic arc (0-1). */
+    float[] flatNow, flatPast, gFlat, gFlatD, gRoll, gArc;
+    static final double FLAT_RATE = 230, FLAT_MYR = 30, FLAT_PAST0 = 75, FLAT_PAST1 = 40;
+    /** Where buoyant sea floor (aseismic ridges, oceanic plateaus) reaches a trench: {x, y, z, half length km, reach km, past}. */
+    final List<double[]> flatHits = new ArrayList<>();
+
+    /**
+     * Flat slabs: where buoyant oceanic crust (an aseismic ridge a hotspot left, or an oceanic plateau) reaches a
+     * trench under a continent whose plate advances on the trench, the slab flattens under it (Gutscher, Spakman, Bijwaard
+     * and Engdahl 2000; van Hunen, van den Berg and Vlaar 2002): the arc goes out over it and the shortening moves far
+     * inland, as thick-skinned basement uplifts (Laramide, Sierras Pampeanas). Some flat slabs belong to the past: their
+     * slab has rolled back, the arc is back, and the crust it had thickened is stretching (basin and range).
+     */
+    private void flatSlabs(SplittableRandom rnd) {
+        eFlat = new float[nEdge];
+        eFlatPast = new float[nEdge];
+        eFlatD = new float[nEdge];
+        // subduction edges under continents, and the lower plate of each
+        List<Integer> cand = new ArrayList<>();
+        for (int i = 0; i < nEdge; i++)
+            if (subduction(i) && eUpper[i] >= 0 && block[eUpper[i]] != 0 && plates.get(plate[eUpper[i]]).continental) cand.add(i);
+        if (cand.isEmpty()) return;
+        // aseismic ridges: the track of a hotspot carried by its plate to a trench
+        for (double[] h : hot) {
+            if (h[3] != 0) continue;
+            int p = plate[cellOf(h)];
+            double[] om = plates.get(p).omega;
+            double wv = Math.sqrt(dot(om, om)) / R_KM;
+            if (wv <= 0) continue;
+            double[] axis = {om[0] / (wv * R_KM), om[1] / (wv * R_KM), om[2] / (wv * R_KM)};
+            double[] last = null;
+            for (double t = 0; t <= 140; t += 1.5) {
+                double[] q = rotate(h, axis, wv * t);
+                int kq = cellOf(q);
+                if (plate[kq] != p) break;
+                last = q;
+            }
+            if (last != null) hitTrench(cand, last, p, 260 + 160 * rnd.nextDouble(), false, rnd);
+        }
+        // oceanic plateaus on their way to a trench (Ontong Java, Shatsky Rise): one or two per world
+        int nPlat = rnd.nextDouble() < 0.9 ? 1 + rnd.nextInt(2) : 0;
+        List<Integer> push = new ArrayList<>();
+        for (int i : cand) if (eComp[i] > 0.5) push.add(i);
+        if (push.isEmpty()) push = cand;
+        for (int j = 0; j < nPlat; j++) {
+            int i = push.get(rnd.nextInt(push.size()));
+            int low = eUpper[i] == eA[i] ? eB[i] : eA[i];
+            if (block[low] != 0) continue;
+            hitTrench(cand, mid(i), plate[low], 320 + 200 * rnd.nextDouble(), rnd.nextDouble() < 0.45, rnd);
+        }
+        for (int i : cand) {
+            double[] m = mid(i);
+            int up = eUpper[i], low = up == eA[i] ? eB[i] : eA[i];
+            double sg = up == eA[i] ? 1 : -1;
+            double[] n = {sg * eN[3 * i], sg * eN[3 * i + 1], sg * eN[3 * i + 2]};
+            // van Hunen et al. 2002: an upper plate moving on the trench, and young (warm, buoyant) slab, help
+            double adv = smooth(-12, 12, dot(velocity(plate[up], m), n));
+            double young = smooth(60, 25, Math.max(0, age[low]));
+            double now = 0, past = 0, reach = 0;
+            for (double[] h : flatHits) {
+                double dd = gc(m, new double[]{h[0], h[1], h[2]});
+                double f = Math.exp(-(dd / h[3]) * (dd / h[3]));
+                if (h[5] > 0) past = Math.max(past, f);
+                else now = Math.max(now, f);
+                if (f > 0.1) reach = Math.max(reach, h[4]);
+            }
+            eFlat[i] = (float) smooth(0.3, 0.6, now * (0.45 + 0.55 * adv) + 0.15 * young * adv);
+            eFlatPast[i] = (float) smooth(0.3, 0.6, past * (0.45 + 0.55 * adv));
+            eFlatD[i] = (float) (reach > 0 ? reach : 800);
+        }
+        // smoothed along the trench only: the pair's other edges (transform, ridge) carry no slab
+        float[] on = new float[nEdge];
+        for (int i : cand) on[i] = 1;
+        eFlat = smoothOn(eFlat, on, 200);
+        eFlatPast = smoothOn(eFlatPast, on, 200);
+        eFlatD = smoothOn(eFlatD, on, 300);
+    }
+
+    /** {@link #smoothEdges} over the edges where {@code on} is 1 only. */
+    private float[] smoothOn(float[] v, float[] on, double radiusKm) {
+        float[] vw = new float[nEdge];
+        for (int i = 0; i < nEdge; i++) vw[i] = v[i] * on[i];
+        float[] a = smoothEdges(vw, radiusKm), b = smoothEdges(on, radiusKm);
+        float[] out = new float[nEdge];
+        for (int i = 0; i < nEdge; i++) out[i] = on[i] > 0 && b[i] > 1e-6f ? a[i] / b[i] : v[i];
+        return out;
+    }
+
+    /** A ridge or plateau of plate {@code p} near {@code q}: if a trench under a continent is within reach, a flat slab there. */
+    private void hitTrench(List<Integer> cand, double[] q, int p, double half, boolean past, SplittableRandom rnd) {
+        double best = 260;
+        int bi = -1;
+        for (int i : cand) {
+            int low = eUpper[i] == eA[i] ? eB[i] : eA[i];
+            if (plate[low] != p) continue;
+            double dd = gc(q, mid(i));
+            if (dd < best) {
+                best = dd;
+                bi = i;
+            }
+        }
+        if (bi < 0) return;
+        double[] m = mid(bi);
+        // Gutscher et al. 2000: flat segments carry the slab 300-700 km past the arc; the Laramide slab over 1,000 km
+        flatHits.add(new double[]{m[0], m[1], m[2], half, 650 + 650 * rnd.nextDouble(), past ? 1 : 0});
     }
 
     // ---- old orogens: the sutures of an earlier assembly of each large continent
 
-    /** Earlier sutures found: {age Myr, gain, length km}. */
+    /** The older blocks of the large continents, the distance (km) from their sutures and the suture pair. */
+    int[] paleoRegion, paleoSrc;
+    float[] paleoD;
+    /** Earlier sutures found: {age Myr, gain, length km, region a, region b}. */
     final List<double[]> paleo = new ArrayList<>();
 
     private void paleoSutures(SplittableRandom rnd) {
-        presentThickening();
         thickOld = new float[N];
         ageOld = new float[N];
         int[] region = new int[N];
@@ -1188,7 +1510,7 @@ final class PlanetTectonics {
                     pairId.put(key, id);
                     boolean young = rnd.nextDouble() < 0.55;
                     pairs.add(new double[]{young ? 260 + 230 * rnd.nextDouble() : 600 + 1400 * rnd.nextDouble(),
-                            0.65 + 0.6 * rnd.nextDouble(), 0});
+                            0.65 + 0.6 * rnd.nextDouble(), 0, region[k], region[q]});
                 }
                 pairs.get(id)[2] += CELL_KM;
                 d[k] = 0;
@@ -1198,6 +1520,9 @@ final class PlanetTectonics {
             }
         }
         spread(d, src, at, heap, (k, q) -> block[q] == block[k], 600);
+        paleoRegion = region;
+        paleoD = d;
+        paleoSrc = src;
         for (int k = 0; k < N; k++) {
             if (src[k] < 0) continue;
             double[] pr = pairs.get(src[k]);
@@ -1268,9 +1593,316 @@ final class PlanetTectonics {
             int k = cellOf(h);
             hot.add(new double[]{h[0], h[1], h[2], block[k] != 0 ? 1 : 0, 0.7 + 0.6 * rnd.nextDouble()});
         }
+    }
+
+    // ---- failed rifts and the reactivation of weak zones (mechanism 3)
+
+    /** Weak zones of the continents: 1 an old suture, 2 a failed rift arm. */
+    byte[] weak;
+    /** Inversion of weak zones under far-field compression: thickening rate (m/Myr) over the last {@link #INV_MYR} Myr. */
+    float[] thickInv;
+    /** Far-field compression (0-1.3) transmitted into each continental cell. */
+    float[] stress;
+    static final double INV_MYR = 25, INV_RATE = 560, INV_HALF = 46;
+
+    /**
+     * Failed rift arms: where a continent broke up, the third arm of each triple junction often stopped, leaving a
+     * graben running inland from the passive margin (Burke and Dewey 1973: Benue Trough, Reelfoot rift). Its thinned,
+     * faulted crust is weak.
+     */
+    private void failedRifts(SplittableRandom rnd) {
+        weak = new byte[N];
+        for (int k = 0; k < N; k++) if (paleoD != null && paleoSrc[k] >= 0 && paleoD[k] < 1) weak[k] = 1;
+        for (int b = 0; b < blockArea.length; b++) {
+            if (blockArea[b] < 6) continue;
+            int n = (int) Math.max(1, Math.min(4, Math.round(blockArea[b] / 14 * (0.5 + rnd.nextDouble()))));
+            List<Integer> starts = new ArrayList<>();
+            for (int k = 0; k < N; k++) if (block[k] == b + 1 && thickFlank[k] > 0 && dCoast[k] < 60) starts.add(k);
+            final int id = b + 1;
+            for (int j = 0; j < n && !starts.isEmpty(); j++) {
+                int k0 = starts.get(rnd.nextInt(starts.size()));
+                double[] p = vec(k0);
+                // inland: up the gradient of the distance from the coast
+                double[] t = gradDir(dCoast, k0);
+                if (t == null) continue;
+                double len = 450 + 650 * rnd.nextDouble(), turn = 0;
+                for (double s = 0; s < len; s += 30) {
+                    final double[] pp = p;
+                    near(pp, 28, (k, d) -> {
+                        if (block[k] == id) weak[k] = 2;
+                    });
+                    turn = 0.8 * turn + 0.12 * (rnd.nextDouble() - 0.5);
+                    t = PlanetOrogeny.turn(p, t, turn);
+                    p = PlanetOrogeny.step(p, t, 30);
+                    int kk = cellOf(p);
+                    if (block[kk] != b + 1 || s > 250 && dCoast[kk] < 120) break;
+                }
+            }
+        }
+    }
+
+    /** The unit tangent (grid frame) pointing up the gradient of a cell field at k, or null if flat. */
+    double[] gradDir(float[] f, int k) {
+        int g = k / GW, c = k % GW;
+        if (g < 1 || g > GH - 2) return null;
+        double ge = (f[g * GW + (c + 1) % GW] - f[g * GW + (c + GW - 1) % GW]) / (2 * dxRow[g]);
+        double gn = (f[k - GW] - f[k + GW]) / (2 * CELL_KM);
+        if (!(Math.abs(ge) + Math.abs(gn) > 1e-6) || Math.abs(ge) > 1e6 || Math.abs(gn) > 1e6) return null;
+        double[] e = {-sinLon[c], cosLon[c], 0}, nn = {-sinLat[g] * cosLon[c], -sinLat[g] * sinLon[c], cosLat[g]};
+        double l = Math.hypot(ge, gn);
+        return new double[]{(ge * e[0] + gn * nn[0]) / l, (ge * e[1] + gn * nn[1]) / l, (ge * e[2] + gn * nn[2]) / l};
+    }
+
+    /**
+     * Far-field compression reactivates weak zones (Atlas, High Atlas, Tian Shan): the stress a collision or a
+     * compressive (Andean) margin puts on its plate is carried into the interior, fading over a distance set by the
+     * length of the boundary that pushes (a thin viscous sheet: about a third of the wavelength of the boundary's
+     * velocity, less as the stress exponent n grows, as 1/sqrt(n); England, Houseman and Sonder 1985). Where it meets a
+     * weak zone striking across it, the zone inverts (Ziegler, Cloetingh and van Wees 1995): a narrow range, 2-4 km high,
+     * over the old rift or suture, while the strong crust round it stays as it was.
+     */
+    private void reactivation() {
+        thickInv = new float[N];
+        stress = new float[N];
+        // ---- compressive boundaries: their push, decay length and direction
+        Map<Long, Double> pairLen = new HashMap<>();
+        for (int i = 0; i < nEdge; i++)
+            if (eType[i] == CONVERGENT) pairLen.merge(pairKey(plate[eA[i]], plate[eB[i]]), edgeLen(i), Double::sum);
+        float[] mag = new float[nEdge], ls = new float[nEdge];
+        for (int i = 0; i < nEdge; i++) {
+            if (eType[i] != CONVERGENT) continue;
+            double m = 0;
+            if (collision(i)) m = Math.min(1.3, Math.max(5, eConv[i]) / 32) * eColW[i];
+            else if (subduction(i) && eUpper[i] >= 0 && plates.get(plate[eUpper[i]]).continental)
+                m = (0.75 * eComp[i] + 0.6 * eFlat[i]) * Math.min(1.2, eConv[i] / 60);
+            mag[i] = (float) m;
+            double lambda = 2 * pairLen.get(pairKey(plate[eA[i]], plate[eB[i]]));
+            ls[i] = (float) Math.max(250, Math.min(1100, lambda / (3 * Math.sqrt(3))));
+        }
+        mag = smoothEdges(mag, 350);
+        ls = smoothEdges(ls, 350);
+        float[] d = new float[N];
+        int[] src = new int[N];
+        Arrays.fill(d, Float.MAX_VALUE);
+        Arrays.fill(src, -1);
+        int[] at = new int[N];
+        Heap heap = new Heap(1 << 12);
+        for (int i = 0; i < nEdge; i++) {
+            if (mag[i] <= 0.05) continue;
+            for (int k : new int[]{eA[i], eB[i]}) {
+                if (block[k] == 0) continue;
+                if (subduction(i) && k != eUpper[i]) continue;
+                d[k] = 0;
+                src[k] = i;
+                at[k] = k;
+                heap.push(0, k);
+            }
+        }
+        spread(d, src, at, heap, (k, q) -> plate[q] == plate[k] && block[q] != 0, 3000);
+        // compression direction (east, north) per cell: the boundary's normal at the cell
+        float[] ce = new float[N], cn = new float[N];
+        for (int k = 0; k < N; k++) {
+            int i = src[k];
+            if (i < 0) continue;
+            stress[k] = (float) (mag[i] * Math.exp(-d[k] / ls[i]));
+            int g = k / GW, c = k % GW;
+            double[] e = {-sinLon[c], cosLon[c], 0}, nn = {-sinLat[g] * cosLon[c], -sinLat[g] * sinLon[c], cosLat[g]};
+            double[] n = {eN[3 * i], eN[3 * i + 1], eN[3 * i + 2]};
+            ce[k] = (float) dot(n, e);
+            cn[k] = (float) dot(n, nn);
+        }
+        // (smoothed: where the nearest pushing boundary changes, the stress does not step)
+        PlanetMap.blur(stress, 3, 3);
+        PlanetMap.blur(ce, 3, 3);
+        PlanetMap.blur(cn, 3, 3);
+        for (int k = 0; k < N; k++) {
+            double l = Math.hypot(ce[k], cn[k]);
+            if (l > 1e-6) {
+                ce[k] /= (float) l;
+                cn[k] /= (float) l;
+            }
+            if (block[k] == 0) stress[k] = 0;
+        }
+        // ---- weak zones: distance, and their strike from the structure tensor of that distance (doubled angles)
+        float[] dw = new float[N];
+        int[] ws = new int[N];
+        Arrays.fill(dw, Float.MAX_VALUE);
+        Arrays.fill(ws, -1);
+        Heap h2 = new Heap(1 << 12);
+        int[] at2 = new int[N];
+        for (int k = 0; k < N; k++)
+            if (weak[k] != 0) {
+                dw[k] = 0;
+                ws[k] = weak[k];
+                at2[k] = k;
+                h2.push(0, k);
+            }
+        spread(dw, ws, at2, h2, (k, q) -> block[q] != 0, 260);
+        float[] jxx = new float[N], jxy = new float[N];
+        for (int g = 1; g < GH - 1; g++)
+            for (int c = 0; c < GW; c++) {
+                int k = g * GW + c;
+                if (dw[k] > 200) continue;
+                int ke = g * GW + (c + 1) % GW, kw = g * GW + (c + GW - 1) % GW;
+                if (dw[ke] > 1e6 || dw[kw] > 1e6 || dw[k - GW] > 1e6 || dw[k + GW] > 1e6) continue;
+                double ge = (dw[ke] - dw[kw]) / (2 * dxRow[g]), gn = (dw[k - GW] - dw[k + GW]) / (2 * CELL_KM);
+                jxx[k] = (float) (ge * ge - gn * gn);
+                jxy[k] = (float) (2 * ge * gn);
+            }
+        PlanetMap.blur(jxx, 2, 2);
+        PlanetMap.blur(jxy, 2, 2);
+        for (int k = 0; k < N; k++) {
+            if (dw[k] > 200 || stress[k] <= 0 || ws[k] < 0) continue;
+            double l = Math.hypot(jxx[k], jxy[k]);
+            if (l < 1e-6) continue;
+            // the zone's normal is the dominant gradient direction; compression along it inverts the zone
+            double ang = 0.5 * Math.atan2(jxy[k], jxx[k]);
+            double ne = Math.cos(ang), nn = Math.sin(ang);
+            double orient = (ne * ce[k] + nn * cn[k]) * (ne * ce[k] + nn * cn[k]);
+            double weakness = ws[k] == 2 ? 1.0 : 0.8;
+            double inv = stress[k] * orient * weakness;
+            // (not inside the belt that pushes: that is its own range)
+            double amp = smooth(0.18, 0.5, inv) * smooth(220, 420, d[k]);
+            thickInv[k] = (float) (INV_RATE * amp * Math.exp(-(dw[k] / INV_HALF) * (dw[k] / INV_HALF)));
+        }
+    }
+
+    // ---- plumes under continents (mechanism 4)
+
+    /** Plumes under continents: {x, y, z (mantle frame), buoyancy flux Mg/s, swell radius km, swell height m, field radius km}. */
+    final List<double[]> plumes = new ArrayList<>();
+    /** Flood basalt provinces: {x, y, z, radius km, lava thickness m}. */
+    final List<double[]> traps = new ArrayList<>();
+    /** Per cell: volcanic field (0-1: scoria cones, maars, lava), flood basalt (0-1), volcanic rock (0-1). */
+    float[] gVolc, gTrap, gVrock;
+
+    /**
+     * A plume under a continent lifts a swell whose cross-section is set by the plume's buoyancy flux B and the plate's
+     * speed v over it, {@code B = rho_m W E v} (Sleep 1990; at sea rho_m - rho_w), with a width W that grows as
+     * B^(1/2): a weak plume under a slow plate lifts a few hundred metres over 250-400 km (Massif Central, Eifel,
+     * Hoggar). Small plumes rise preferentially under old orogens, whose lithosphere is thin and faulted (the
+     * Cenozoic volcanism of Variscan Europe). A volcanic field stands over the plume; a plume with a large head
+     * erupted a flood basalt (Deccan, Columbia River), since carried away from it by the plate.
+     */
+    private void plumes(SplittableRandom rnd) {
+        thickHot = new float[N];
+        gVolc = new float[N];
+        gTrap = new float[N];
+        gVrock = new float[N];
+        List<double[]> pl = new ArrayList<>();
         for (double[] h : hot) {
             if (h[3] == 0) continue;
-            near(h, 800, (k, d) -> thickHot[k] += (float) (h[4] * 130 * Math.exp(-(d / 320) * (d / 320))));
+            // buoyancy flux (Mg/s): Sleep's 1990 list is mostly 0.3-2, a few up to 8
+            double b = Math.min(6, Math.exp(Math.log(0.9) + 0.75 * gauss(rnd))) * h[4];
+            pl.add(new double[]{h[0], h[1], h[2], b});
+        }
+        // small plumes under old orogens
+        List<Integer> old = new ArrayList<>();
+        for (int k = 0; k < N; k++) if (thickOld[k] > 150 && e0ref[k] > 0 && Math.abs(latDeg[k / GW]) < 60) old.add(k);
+        int extra = old.isEmpty() ? 0 : 1 + rnd.nextInt(2);
+        for (int j = 0; j < extra; j++) {
+            double[] v = vec(old.get(rnd.nextInt(old.size())));
+            boolean ok = true;
+            for (double[] q : pl) ok &= gc(v, q) > 900;
+            if (ok) pl.add(new double[]{v[0], v[1], v[2], 0.2 + 0.4 * rnd.nextDouble()});
+        }
+        // the head of a starting plume is far larger than its tail's flux tells (Campbell and Griffiths 1990): the
+        // largest plume under a continent most often left a flood basalt, any very strong one did
+        double[] biggest = null;
+        for (double[] q : pl) if (block[cellOf(q)] != 0 && (biggest == null || q[3] > biggest[3])) biggest = q;
+        boolean bigHead = rnd.nextDouble() < 0.75;
+        for (double[] q : pl) {
+            int k0 = cellOf(q);
+            if (block[k0] == 0) continue;
+            double[] vel = velocity(plate[k0], q);
+            double v = Math.max(8, Math.sqrt(dot(vel, vel)));          // mm/yr
+            double b = q[3];
+            double rad = Math.max(120, Math.min(480, 190 * Math.sqrt(b)));       // swell half-width (km)
+            double wM = 2 * rad * 1000, vMs = v * 1e-3 / 3.156e7;
+            double e = Math.max(150, Math.min(1200, b * 1000 / (3300 * vMs * wM)));
+            double rf = Math.max(45, Math.min(160, 0.38 * rad));
+            plumes.add(new double[]{q[0], q[1], q[2], b, rad, e, rf});
+            // dynamic uplift, as the equivalent crustal load over HOT_MYR (the surface rises by 1 - rho_c / rho_m of it)
+            double rate = e / (1 - 2700.0 / 3300.0) / HOT_MYR;
+            near(q, 2.3 * rad, (k, d) -> thickHot[k] += (float) (rate * Math.exp(-(d / rad) * (d / rad))));
+            near(q, rf * 1.4, (k, d) -> {
+                if (block[k] != 0) gVolc[k] = (float) Math.max(gVolc[k], smooth(rf * 1.35, rf * 0.6, d));
+            });
+            // a large plume head: flood basalt, erupted 15-60 Myr ago and carried along with the plate
+            if ((b > 2.2 || (q == biggest && bigHead)) && traps.size() < 2) {
+                double[] om = plates.get(plate[k0]).omega;
+                double wv = Math.sqrt(dot(om, om)) / R_KM;
+                double[] c = q;
+                if (wv > 0) {
+                    double[] axis = {om[0] / (wv * R_KM), om[1] / (wv * R_KM), om[2] / (wv * R_KM)};
+                    double t = 15 + 45 * rnd.nextDouble();
+                    double[] c2 = rotate(q, axis, wv * t);
+                    if (block[cellOf(c2)] != 0 && plate[cellOf(c2)] == plate[k0]) c = c2;
+                }
+                double tr = 260 + 300 * rnd.nextDouble();
+                traps.add(new double[]{c[0], c[1], c[2], tr, 700 + 900 * rnd.nextDouble()});
+            }
+        }
+        for (double[] t : traps)
+            near(t, t[3] * 1.3, (k, d) -> {
+                if (block[k] != 0) gTrap[k] = (float) Math.max(gTrap[k], smooth(t[3] * 1.25, t[3] * 0.75, d));
+            });
+        for (int k = 0; k < N; k++) gVrock[k] = Math.max(Math.max(gVolc[k], gTrap[k]), 0.9f * gArc[k]);
+    }
+
+    private static double gauss(SplittableRandom r) {
+        return Math.sqrt(-2 * Math.log(1 - r.nextDouble())) * Math.cos(2 * Math.PI * r.nextDouble());
+    }
+
+    // ---- fold-thrust belts (mechanism 5)
+
+    /**
+     * Per cell: fold-thrust belt weight in the forelands of old orogens (0-1, folds since eroded into valley and ridge),
+     * and of young collision belts (0-1, folds that still stand: Jura, Zagros), the distance (km) across the belt the
+     * folds run parallel to, and their wavelength (km).
+     */
+    float[] gVR, gVRy, gVRd, gVRlam;
+
+    /**
+     * Fold-thrust belts. Each old suture had a lower plate whose margin was thrust over its foreland; the cover there was
+     * folded into long folds parallel to the suture (fault-bend folds over a basal detachment: Rich 1934, Suppe 1983),
+     * 100-250 km from it (Appalachian Valley and Ridge, Ouachitas, Cape Fold Belt). Young collision belts have the same
+     * on their lower plate just outside the pro-wedge (Jura, Zagros).
+     */
+    private void foldBelts(SplittableRandom rnd) {
+        gVR = new float[N];
+        gVRy = new float[N];
+        gVRd = new float[N];
+        gVRlam = new float[N];
+        FastNoiseLite nVR = noise((int) (0xF01D ^ shift), 1f / 160f, 2);
+        Map<Integer, double[]> side = new HashMap<>();
+        if (paleoSrc != null)
+            for (int k = 0; k < N; k++) {
+                int s = paleoSrc[k];
+                if (s < 0) continue;
+                double[] pr = paleo.get(s);
+                if (pr[0] > 520 || paleoRegion[k] < 0) continue;
+                double[] f = side.computeIfAbsent(s, z -> new double[]{rnd.nextDouble() < 0.5 ? pr[3] : pr[4],
+                        6 + 8 * rnd.nextDouble(), rnd.nextDouble() < 0.5 ? 1 : 0, 1000 * rnd.nextDouble()});
+                if (f[2] == 0 || paleoRegion[k] != (int) f[0]) continue;
+                double d = paleoD[k];
+                // (along part of the suture only: the foreland was folded where a promontory met it)
+                double along = smooth(-0.05, 0.25, noiseAt(nVR, k, f[3]));
+                gVR[k] = (float) (along * smooth(70, 115, d) * smooth(290, 225, d));
+                gVRd[k] = (float) d;
+                gVRlam[k] = (float) f[1];
+            }
+        for (int k = 0; k < N; k++) {
+            if (colFlux[k] <= 0 || colS[k] >= 0 || e0ref[k] <= 0) continue;
+            double area = colFlux[k] * colT[k];
+            double aCrit = 0.5 * W_CRIT * colDt[k];
+            double w = area < aCrit ? Math.sqrt(2 * area * W_CRIT / colDt[k]) : W_CRIT;
+            double wp = F_PRO * w, s = -colS[k];
+            gVRy[k] = (float) (smooth(wp - 30, wp + 10, s) * smooth(wp + 170, wp + 110, s));
+            if (gVR[k] <= 0) {
+                gVRd[k] = (float) s;
+                gVRlam[k] = 9;
+            }
         }
     }
 
@@ -1278,8 +1910,16 @@ final class PlanetTectonics {
     void rate(double t0, double t1, float[] out) {
         double dt = t1 - t0;
         double now = overlap(t0, t1, -ACTIVE_MYR, 0) / dt, hotW = overlap(t0, t1, -HOT_MYR, 0) / dt;
+        double flatW = overlap(t0, t1, -FLAT_MYR, 0) / dt, pastW = overlap(t0, t1, -FLAT_PAST0, -FLAT_PAST1) / dt;
+        double invW = overlap(t0, t1, -INV_MYR, 0) / dt;
         for (int k = 0; k < N; k++) {
-            double r = now * thickNow[k] + hotW * thickHot[k];
+            double r = now * thickNow[k] + hotW * thickHot[k] + invW * thickInv[k];
+            if (flatNow[k] > 0) r += flatW * FLAT_RATE * flatNow[k];
+            if (flatPast[k] > 0) r += pastW * FLAT_RATE * flatPast[k];
+            if (colFlux[k] > 0 && t1 > -colT[k]) {
+                double a0 = colFlux[k] * Math.max(0, t0 + colT[k]), a1 = colFlux[k] * Math.max(0, t1 + colT[k]);
+                r += (colProfile(colS[k], a1, colDt[k], colCap[k]) - colProfile(colS[k], a0, colDt[k], colCap[k])) / dt;
+            }
             if (thickOld[k] > 0) r += thickOld[k] * overlap(t0, t1, -ageOld[k] - OLD_PULSE, -ageOld[k]) / dt;
             if (thickFlank[k] > 0) r += thickFlank[k] * overlap(t0, t1, -ageFlank[k] - FLANK_PULSE * 0.75, -ageFlank[k] + FLANK_PULSE * 0.25) / dt;
             out[k] = (float) r;
