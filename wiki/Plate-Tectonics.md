@@ -4,9 +4,10 @@ Planet worlds can take their mountain ranges, plateaus, old worn ranges and thei
 motions and the erosion of what those motions raise, instead of from rules that read the shape of the coasts. The
 continents themselves (where land and sea are) do not change: the plates are built around them.
 
-Option: `worldgen.planet_tectonics` in `config/terrain-diffusion-mc.properties` (off by default for now). It is read when a
-planet world is created and stored with the world, so a world keeps the relief it was made with. Worlds made before
-the option existed keep the placed relief.
+Option: `worldgen.planet_tectonics` in `config/terrain-diffusion-mc.properties` (**on by default**; `false` gives the
+placed relief: ranges by the coasts' rules, uplands, basins and hills from noise). It is read when a planet world is
+created and stored with the world, so a world keeps the relief it was made with. Worlds made before the option existed
+keep the placed relief. A config file written by an older version keeps the value it has.
 
 Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 
@@ -267,9 +268,70 @@ Tectonic Uplift and Fluvial Erosion*, Computer Graphics Forum 35(2), with flexur
   rock that is no longer being deformed harder than rock in an active belt (Molnar, Anderson and Anderson 2007).
   Discharge is the rain that runs off, more of it on high ground.
 - **Hillslope diffusion** smooths what rivers leave.
+- **Erodibility** K = 3.5e-7 (Q in m3/yr), calibrated once on Earth 3997601788640906987 so that the land comes out
+  with Earth's hypsometry; on a 30 km grid every cell is a channel, so the grid's K is well below a single channel's.
+- Thickening never lifts the surface past the plateau limit within a step: the crust that would stand higher spreads
+  away and takes its load with it. (Before, the front of a thick collision wedge rose as a strip one or two cells
+  wide to 14-16 km, which the hint's cap then showed as a 6-7 km wall.)
 
 The result is a 30 km elevation field with drainage basins, valleys cut into ranges and old ranges worn to rolling
 hills. The diffusion model then draws the terrain at 30 m from it, as before.
+
+### The continents' platform: isostasy, heat and the mantle
+
+The ranges stand on a continental platform whose height is computed too, not drawn from noise (before, the plates'
+ranges stood on the continents' own lowland field, and uplands, basins and hills came from noise). All of it is a
+sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
+
+- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 360 m above the sea before erosion (stable
+  shields stand at 200-500 m; constant freeboard: Wise 1974, Galer 1991). Old cratons stand there too: their thick, cold
+  lithosphere is chemically depleted and about as buoyant as it is cold (the isopycnic hypothesis, Jordan 1978), so
+  they are low, flat, stable shields.
+- **Stretched lithosphere** (McKenzie 1978). Stretching by a factor beta thins the crust and lifts hot asthenosphere;
+  then the lithosphere cools back:
+
+      S_i = a [ (rho_m - rho_c)(t_c/a)(1 - alpha T_m t_c / 2a) - alpha T_m rho_m / 2 ] (1 - 1/beta) / [ rho_m (1 - alpha T_m) - rho_f ]
+      S_t = E_0 (beta/pi) sin(pi/beta) (1 - exp(-t/tau)),   E_0 = 4 a rho_m alpha T_m / (pi^2 (rho_m - rho_f)),   tau = a^2 / (pi^2 kappa)
+
+  with McKenzie's own constants (a = 125 km, t_c = 35 km, rho_m = 3330, rho_c = 2800 kg/m3, alpha = 3.28e-5 /K,
+  T_m = 1333 degC, kappa = 8e-7 m2/s, so tau = 62.8 Myr), loaded by air (land; a basin below its outlet fills with
+  sediment). Used for: the stretched rim of every margin that is not active or a collision (the stretching fades
+  inland over 140 km and is as strong at the shore as it must be for the shore to stand at the top of its coastal
+  plain, 25 m, after the margin's age: the hinge zone and coastal plain); the floors of active continental rifts
+  (syn-rift subsidence, beta up to 1.35); and the failed rift arms (aulacogens, beta 1.25-1.5, stretched when their
+  ocean opened), now sediment-filled lowland corridors (Benue Trough, Mississippi Embayment).
+- **Hot back-arcs** (Hyndman, Currie and Mazzotti 2005; Hyndman and Currie 2011). The lithosphere behind a subduction
+  zone is thin and hot (Moho 800-900 degC against 400-500 under a craton) and thermal expansion holds it about 1.1 km
+  higher than a craton on crust no thicker (the North American Cordillera stands about 1.5 km, the craton 0.4 km).
+  Hot: the upper plate behind active subduction zones, collision belts, and where a past flat slab rolled back (the
+  Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
+- **Dynamic topography** (Hager and Richards 1989; Lithgow-Bertelloni and Silver 1998). The mantle's flow holds the
+  surface down above sinking slabs and up above the broad upwellings between them. The density anomalies are the slabs
+  of the present subduction zones (convergence x length, under the upper plate 500 km behind the trench); the surface
+  takes their field smoothed at the long wavelengths that dominate the mantle's response (a Gaussian of 1,500 km on the
+  sphere), with zero mean over the planet and an rms of 300 m (a few hundred metres at these wavelengths:
+  Molnar, England and Jones 2015). A continent ringed by trenches sits low and floods
+  (Western Interior Seaway: Mitrovica, Beaumont and Jarvis 1989; Gurnis 1990), one far from every trench stands high
+  (the African superswell).
+- **Plume swells** (Sleep 1990): `B = rho_m W E v`, the height from the plume's buoyancy flux and the plate's speed
+  over it, a few hundred metres to 1.2 km over 250-950 km. The swell is the dome over the plume (no separate placed
+  domes with the plates).
+
+The old parts (freeboard, margins, aulacogens, the heat old orogens keep) are the surface the erosion run starts from
+and wears down towards the sea, with isostatic rebound, faster where more rain runs off: old shields end at 300-500 m,
+sediment-covered lowlands near the sea. The young parts (back-arc heat, dynamic topography, swells, rift floors) rise
+during the present plate motions, and rivers cut into what rises. The terrain model draws the relief inside each 30 km
+cell, its ruggedness steered by the eroded relief (below): there are no hills of noise any more (`PlanetCliffs` keeps
+its coastal cliffs and hint-following scarps, but its noise hills on 300-600 m uplands are off with the plates).
+
+**Islands, peninsulas and provinces.** With the plates, small islands no longer get random mountains (three in five
+before): an island is as high as its plates made it (an arc, a fragment, a hotspot volcano). Peninsulas keep their
+shapes, but their template mountain spines are left out: their mountains are the plates'. Basin and range is placed
+only where the crust stretches (behind a margin whose past flat slab rolled back), and cuts tilted blocks into the
+hot back-arc's own surface instead of setting the floor at 0.9-1.4 km; mesas are placed only on flat-lying cover that
+a young broad uplift has raised (the Colorado Plateau) and are cut down in steps from that surface instead of being set
+at 1.3-2 km; separate domes are not placed (the swells are the domes). Piedmonts, arc volcanoes, the large volcanoes
+of continental plumes, Laramide uplifts and flood basalts stay as they were.
 
 ### How rugged the ground is
 
@@ -285,11 +347,46 @@ Two worlds (Earth 3997601788640906987, Supercontinent 20261220), with the plates
 |---|---|---|
 | Collision belt width, 10th / 50th / 90th percentile | 120 / 615 / 959 km | 121 / 205 / 570 km |
 | Share of collision length with a plateau | 0.75 | 0.40 |
-| Land above 1,000 / 2,000 / 3,000 m | 27 / 8.5 / 1.8 % | 27 / 8.9 / 2.2 % |
+| Land above 1,000 / 2,000 / 3,000 m | 26 / 9.2 / 3.3 % | 19 / 6.0 / 2.2 % |
 | Before these mechanisms | 27 / 10.3 / 4.7 % | 27 / 17.7 / 14.8 % |
 | Flat-slab uplift field | 676 cells, uplifts 150-200 km apart | 2,171 cells (under polar ice) |
 | Plumes / flood basalts | 4 / 1 (412 km, 1.5 km thick) | 6 / 1 (279 km, 0.7 km thick) |
-| Building the planet | 17-20 s | 17-24 s |
+| Building the planet | 20-22 s | 27 s (busy machine) |
+
+The continents' platform (Earth 3997601788640906987 and Supercontinent 20261220; the share of the land outside
+the polar regions, area weighted, above each height in what the terrain model makes of the hint):
+
+| | above 500 m | 1,000 m | 2,000 m | 3,000 m | 4,000 m |
+|---|---|---|---|---|---|
+| Earth, plates on, platform from physics | 62.0 % | 26.1 % | 9.2 % | 3.3 % | 1.1 % |
+| Earth, plates on, before (noise uplands and hills) | 56.5 % | 27.0 % | 8.6 % | 1.8 % | 0.6 % |
+| Earth, placed relief (plates off) | 54.3 % | 27.1 % | 10.2 % | 4.7 % | 1.8 % |
+| Supercontinent, plates on, platform from physics | 38.8 % | 18.8 % | 6.0 % | 2.2 % | 1.0 % |
+| Supercontinent, plates on, before | 56.5 % | 27.0 % | 9.0 % | 2.2 % | 1.3 % |
+| Supercontinent, placed relief | 55.6 % | 26.9 % | 8.5 % | 3.8 % | 1.2 % |
+| Real Earth, all land with the ice sheets (Kossinna 1933) | | 28.5 % | 13.1 % | 5.5 % | 1.7 % |
+
+Without the ice sheets of Antarctica and Greenland, Earth's land stands lower (about 27 % above 1,000 m and 10-11 %
+above 2,000 m, the target the placed relief is fitted to); its median is 420 m with them (Eakins and Sharman 2012).
+The heights with the plates are not fitted to these shares: only the erodibility was set once, on the Earth world.
+The land between 500 and 1,000 m is a third more than with the placed relief (hot back-arcs and the high side of the
+dynamic topography: Africa-like plateaus), the land above 3,000 m a third less.
+
+Height against the age of the last heating or deformation (Earth world, outside the polar regions; eroded surface on
+the 30 km grid, 10th / 50th / 90th percentile):
+
+| | Share of the land | Height |
+|---|---|---|
+| Active belts, back-arcs, swells, rifts | 33 % | 150 / 965 / 2,860 m |
+| 1-250 Myr | 8 % | 120 / 450 / 830 m |
+| 250-600 Myr (most still warm: back-arc heat decays over 160 Myr) | 9 % | 170 / 830 / 2,010 m |
+| 600-2,400 Myr | 10 % | 6 / 435 / 605 m |
+| Cratons (2,500 Myr) | 41 % | 1 / 400 / 605 m |
+
+Along a section through a collision belt (grid row 150, latitude 48 degrees) the belt stands up to 5.7 km, its
+flexural foreland basins on both sides fall to 0-260 m, and the cratons beyond stand at 200-400 m.
+Run through the terrain model at scale 8 (four windows of 983 km), the model follows the new hint more closely than
+the old ones: correlation 0.94-0.97 (0.93-0.95 before with the plates, 0.81-0.93 with the placed relief).
 
 Earth's collision belts are mostly old and fast, so most of their length carries a plateau, about as on Earth, where
 Tibet and the Iranian and Anatolian plateaus take more than half the Alpine-Himalayan belt. The valley and ridge
@@ -322,7 +419,16 @@ The sea floor of Earth 3997601788640906987 (plates on):
   standing out as a single range.
 - A flat slab or a plume can fall under a polar continent, where the ice-sheet surface hides it.
 - The large volcano in a volcanic field and the stepped edges of a flood basalt are softened by the terrain model.
-- Building a planet takes 17-24 s, against about 10 s with the placed relief.
+- Building a planet takes about 20 s on a quiet 4-core machine (up to 27 s on a busy one), against about 11 s with
+  the placed relief: the plates 4-5 s, the sea floor 1.5-2 s, the platform 0.5 s, the erosion run 3-3.5 s. It is
+  done once, when the world loads.
+- The platform's erodibility was set once, on one Earth world; the Supercontinent comes out lower (19 % of its land
+  above 1,000 m against Earth's 27 %): its interior is mostly old craton, and the dynamic topography only knows the
+  slabs, not the heat a supercontinent traps under itself (Gurnis 1988), which would lift it.
+- The dynamic topography is a smoothed field of the slabs, not a solution of mantle flow with depth-dependent
+  response kernels.
+- On the 30 km grid the hint keeps some steps between cells; the terrain model smooths them out. The stepped levels of
+  a mesa province are not followed by the model.
 - Ridge segments are offset along the flow lines, but the ridge crest itself follows the plates' boundary, which the
   plate growth left irregular rather than as a staircase of straight segments and transforms.
 - Hotspot chains on young plates near a ridge come out closely spaced (11-25 km: the thin plate's flexural parameter

@@ -50,6 +50,14 @@ public final class ContinentalErosion {
     public interface Thickening {
         /** Mean thickening rate (m/Myr) of each cell over [t0, t1] (Myr, negative in the past), into {@code out}. */
         void rate(double t0, double t1, float[] out);
+
+        /**
+         * Change of the surface (m) over [t0, t1] that is not carried by a change of the crust's load (heat in the
+         * lithosphere, dynamic topography, plume swells, the sinking of stretched lithosphere), added to {@code out};
+         * none by default.
+         */
+        default void surface(double t0, double t1, float[] out) {
+        }
     }
 
     public static final class Params {
@@ -113,7 +121,7 @@ public final class ContinentalErosion {
         final int[] rec = new int[n], stack = new int[n];
         final double[] q = new double[n], len = new double[n];
         final float[] th = new float[n];
-        final double[] load = new double[n], ePrev = new double[n], eroded = new double[n];
+        final double[] load = new double[n], ePrev = new double[n], eroded = new double[n], spread = new double[n];
         final int[] hash = new int[n];
         for (int k = 0; k < n; k++) hash[k] = LandscapeEvolution.mix(p.seed, k / w, k % w);
         // outlets: fixed cells next to a free one
@@ -136,6 +144,7 @@ public final class ContinentalErosion {
         final LandscapeEvolution.Heap heap = new LandscapeEvolution.Heap(1 << 16);
         final boolean[] seen = new boolean[n];
         double[] rate = new double[n];
+        final float[] disp = new float[n];
         int ns = 0;
         for (int step = 0; step + 1 < p.times.length; step++) {
             double t0 = p.times[step], t1 = p.times[step + 1], dt = t1 - t0, dtYr = dt * 1e6;
@@ -150,10 +159,23 @@ public final class ContinentalErosion {
             // 1. uplift with flexural isostasy of the change in load (thickening minus last step's erosion)
             for (int k = 0; k < n; k++) load[k] = fixed[k] ? 0 : (th[k] - ePrev[k]) * dt;
             double[] defl = flex.deflect(load);
+            Arrays.fill(disp, 0f);
+            thick.surface(t0, t1, disp);
             for (int k = 0; k < n; k++) {
                 if (fixed[k]) continue;
                 // (what erosion took last step left the surface already; only its rebound is new)
-                z[k] += th[k] * dt - p.rhoRatio * defl[k];
+                double z0 = z[k];
+                z[k] += th[k] * dt - p.rhoRatio * defl[k] + disp[k];
+                // thickening never pushes the surface past the plateau limit within a step: a narrow belt is not held
+                // down by the plate as a wide one is (the cap above credits it with full Airy compensation), and the
+                // crust that would stand higher spreads away (without this, the front of a thick collision wedge rose
+                // as a strip one or two cells wide to 14-16 km)
+                if (th[k] > 0 && z[k] > p.zMax && z[k] > z0) {
+                    double zc = Math.max(z0, p.zMax);
+                    // (and leaves the load with it)
+                    spread[k] = (z[k] - zc) / dt;
+                    z[k] = zc;
+                } else spread[k] = 0;
             }
             // 2. Priority-Flood + epsilon from the outlets: pop order = receivers-first stack
             Arrays.fill(seen, false);
@@ -241,7 +263,7 @@ public final class ContinentalErosion {
             if (p.kd > 0) diffuse(g, z, fixed, base, p.kd * dtYr, rate, dt, stack, ns);
             for (int k = 0; k < n; k++) {
                 if (fixed[k]) continue;
-                ePrev[k] = rate[k];
+                ePrev[k] = rate[k] + spread[k];
                 eroded[k] += rate[k] * dt;
             }
         }
