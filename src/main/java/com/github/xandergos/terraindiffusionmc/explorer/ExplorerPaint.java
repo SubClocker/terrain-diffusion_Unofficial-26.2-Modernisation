@@ -247,7 +247,10 @@ final class ExplorerPaint {
         return c;
     }
 
-    /** True-colour ground from the climate alone, where no biome is known (Blue Marble tones). */
+    /**
+     * True-colour ground from the climate alone (Blue Marble tones): only a fallback where the classifier's coarse
+     * ground ({@link ExplorerVegetation}) was not gathered.
+     */
     static int satClimateGround(double t, double p, double e) {
         double hot = clamp01((t - 8) / 14), cold = clamp01((6 - t) / 8);
         double m = p / (20 * Math.max(t + 7, 1));
@@ -375,8 +378,12 @@ final class ExplorerPaint {
             if (si > 0) col = mix(col, 0xdde6ee, 0.9);
         } else {
             int g = biome >= 0 ? satBiome(biome, r.province != null ? r.province[p] : 0) : -1;
-            if (g < 0) g = satClimateGround(t, r.precip[p], e);
-            if (biome < 0 && landIce(t, amp)) g = 0xe9eef3;
+            // no biome classified here yet: the biomes the game's classifier gives the coarse climate
+            if (g < 0 && r.vegSat != null) g = r.vegSat[p];
+            if (g < 0) {
+                g = satClimateGround(t, r.precip[p], e);
+                if (landIce(t, amp)) g = 0xe9eef3;
+            }
             // seasonal snow: the day's mean temperature (the season's offset on the yearly mean) below freezing
             double d = doy;
             if (r.lat != null && r.lat[p] < 0) d = (doy + 182.5) % 365.0;
@@ -705,6 +712,7 @@ final class ExplorerPaint {
         int g;
         if ("elev".equals(o.physLand)) g = PHYS_HYPSO.at(e);
         else if (r.biome != null && r.biome[p] >= 0 && TDBiome.byId(r.biome[p]) != null) g = ExplorerGround.groundColor(TDBiome.byId(r.biome[p]));
+        else if (r.vegPhys != null && r.vegPhys[p] >= 0) g = r.vegPhys[p];
         else g = climateGround(r.temp[p], r.precip[p], e);
         double s = shadeNW(r.gx[p], r.gz[p], exag(r, false));
         g = scale(g, Math.max(0.55, Math.min(1.18, 1 + 0.72 * (s - 1))));

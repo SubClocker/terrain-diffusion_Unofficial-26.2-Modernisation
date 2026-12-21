@@ -841,6 +841,8 @@ function decodeTile(kind, buf) {
   if (kind === 'c') {
     const n = C * C, d = {};
     ['elev', 'temp', 'tstd', 'precip', 'pcv', 'amp', 'windU', 'windV'].forEach((name, k) => d[name] = new Float32Array(buf, k * n * 4, n));
+    // the physical-map colour of the biomes the game's classifier gives each cell (0xRRGGBB, -1 at sea), when sent
+    if (buf.byteLength >= 10 * n * 4) d.ground = new Float32Array(buf, 9 * n * 4, n);
     return d;
   }
   if (kind === 'm') return { ids: new Uint8Array(buf) };
@@ -1155,7 +1157,9 @@ function mosaicCanvas(layerId) {
         }
         if (el < 0) { const bc = bathy(el), f = clamp(1 + 0.3 * (s - 1), 0.8, 1.1); col = [bc[0] * f, bc[1] * f, bc[2] * f]; }
         else {
-          const gc = state.phys.land === 'elev' ? physHypso(el) : climateGround(d.temp[k], d.precip[k], el);
+          const gv = d.ground ? d.ground[k] : -1;
+          const gc = state.phys.land === 'elev' ? physHypso(el)
+            : gv >= 0 ? [(gv >> 16) & 255, (gv >> 8) & 255, gv & 255] : climateGround(d.temp[k], d.precip[k], el);
           const f = clamp(1 + 0.72 * (s - 1), 0.55, 1.18); col = [gc[0] * f, gc[1] * f, gc[2] * f];
         }
         break;

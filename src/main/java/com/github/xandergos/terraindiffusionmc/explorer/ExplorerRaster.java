@@ -54,6 +54,11 @@ final class ExplorerRaster {
         boolean[] coast;
         float[] temp, amp, tstd, precip, pcv;
         short[] biome;
+        /**
+         * Where no biome is known (coarse views, detail tiles without their biome tile): the satellite and physical
+         * colours of the ground the game's classifier gives the place ({@link ExplorerVegetation}); NONE at sea.
+         */
+        int[] vegSat, vegPhys;
         byte[] water;
         // weather now
         float[] t2, wu, wv, low, mid, high, form, lens, fog, rain, thunder, press;
@@ -223,6 +228,20 @@ final class ExplorerRaster {
             return ws > 1e-6 ? (float) (sum / ws) : Float.NaN;
         }
 
+        /** Colour k (0 satellite, 1 physical) of coarse cell (ci, cj): the game's biomes over it; NONE at sea or unknown. */
+        int vegCell(int k, int ci, int cj) {
+            float v = cell(8 + k, ci, cj);
+            return Float.isNaN(v) ? ExplorerVegetation.NONE : (int) v;
+        }
+
+        /** Colour k at native (i, j): bilinear between the cell centres over the land cells. */
+        int veg(int k, double i, double j) {
+            double u = i / CELL - 0.5, v = j / CELL - 0.5;
+            int a0 = (int) Math.floor(u), b0 = (int) Math.floor(v);
+            return ExplorerVegetation.blend(vegCell(k, a0, b0), vegCell(k, a0, b0 + 1), vegCell(k, a0 + 1, b0),
+                    vegCell(k, a0 + 1, b0 + 1), u - a0, v - b0);
+        }
+
         /** Channel k at native (i, j), bicubic (Catmull-Rom) between cell centres; bilinear where a neighbour is unknown. */
         float bicubic(int k, double i, double j) {
             double u = i / CELL - 0.5, v = j / CELL - 0.5;
@@ -339,6 +358,8 @@ final class ExplorerRaster {
         final int level;
         final int needs;
         final PlanetGrid planet;
+        /** The planet grid's ground colours (when the layers need ground cover). */
+        final ExplorerVegetation.Planet planetVeg;
         final ClimateCells cells;
         final NativeTiles natives;
         final WeatherGrid weather;
@@ -361,6 +382,7 @@ final class ExplorerRaster {
             this.level = level;
             this.needs = needs;
             this.planet = this.detail == Detail.PLANET ? PlanetGrid.get() : null;
+            this.planetVeg = (needs & BIOME) != 0 ? ExplorerVegetation.Planet.get(planet) : null;
             this.cells = new ClimateCells(this.detail != Detail.PLANET);
             this.natives = this.detail == Detail.NATIVE ? new NativeTiles(level, (needs & BIOME) != 0) : null;
             this.weather = weather;
@@ -440,6 +462,14 @@ final class ExplorerRaster {
         r.precip = new float[n];
         r.pcv = new float[n];
         boolean biomes = src.detail == Detail.NATIVE && (src.needs & BIOME) != 0;
+        boolean veg = (src.needs & BIOME) != 0;
+        if (veg) {
+            r.vegSat = new int[n];
+            r.vegPhys = new int[n];
+            java.util.Arrays.fill(r.vegSat, ExplorerVegetation.NONE);
+            java.util.Arrays.fill(r.vegPhys, ExplorerVegetation.NONE);
+        }
+        int[] vc = new int[2];
         if (src.detail == Detail.NATIVE) {
             r.water = new byte[n];
             if (biomes) {
@@ -499,6 +529,10 @@ final class ExplorerRaster {
                 r.precip[p] = Math.max(0f, g.at(PlanetGrid.PRECIP, lat, lon));
                 r.pcv[p] = g.at(PlanetGrid.PCV, lat, lon);
                 r.amp[p] = Math.min(30f, Seasons.climateAmplitude(r.tstd[p], r.temp[p], r.precip[p], e) * scale);
+                if (veg && e >= 0 && src.planetVeg != null) {
+                    r.vegSat[p] = src.planetVeg.at(0, lat, lon);
+                    r.vegPhys[p] = src.planetVeg.at(1, lat, lon);
+                }
             } else if (det == Detail.CLIMATE) {
                 ClimateCells c = src.cells;
                 double dd = CELL;   // the slope over a cell either side, as the page shades its overview
@@ -527,6 +561,10 @@ final class ExplorerRaster {
                 r.precip[p] = Math.max(0f, c.bilinear(3, i, j));
                 r.pcv[p] = c.bilinear(4, i, j);
                 r.amp[p] = c.bilinear(5, i, j);
+                if (veg && e >= 0) {
+                    r.vegSat[p] = c.veg(0, i, j);
+                    r.vegPhys[p] = c.veg(1, i, j);
+                }
             } else {
                 NativeTiles nt = src.natives;
                 int span = NativeTiles.T << nt.level;
@@ -549,6 +587,14 @@ final class ExplorerRaster {
                 // seasonality is not in the detail tiles: the climate cell's
                 r.tstd[p] = src.cells.bilinear(2, i, j);
                 r.pcv[p] = src.cells.bilinear(4, i, j);
+                // no biome tile here: the game's classifier at this pixel, from its climate (one place a pixel)
+                if (veg && e >= 0 && (r.biome == null || r.biome[p] < 0) && Float.isFinite(r.temp[p])) {
+                    float sl = (float) Math.hypot(r.gx[p], r.gz[p]);
+                    ExplorerVegetation.colours(e, sl, r.temp[p], r.tstd[p], r.precip[p], r.pcv[p], j * M_PER_NATIVE,
+                            i * M_PER_NATIVE, d * M_PER_NATIVE, 1, vc);
+                    r.vegSat[p] = vc[0];
+                    r.vegPhys[p] = vc[1];
+                }
             }
             if (Float.isNaN(e)) { r.valid[p] = false; continue; }
             r.elev[p] = e;

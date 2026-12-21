@@ -41,7 +41,11 @@ final class ExplorerTiles {
     /** Coarse cells per side of a climate tile. */
     static final int C = 64;
     /** Climate tile channels (float32 each, C*C). */
-    static final String[] CLIMATE_CHANNELS = {"elev", "temp", "tstd", "precip", "pcv", "amp", "windU", "windV"};
+    /**
+     * Channels of a climate tile. {@code sat} and {@code ground}: the satellite and physical-map colours (0xRRGGBB
+     * stored as a float, exact; -1 at sea) of the biomes the game's classifier gives the cell ({@link ExplorerVegetation}).
+     */
+    static final String[] CLIMATE_CHANNELS = {"elev", "temp", "tstd", "precip", "pcv", "amp", "windU", "windV", "sat", "ground"};
 
     private static final long CACHE_BYTES = 96L << 20;
     private static final LinkedHashMap<String, byte[]> CACHE = new LinkedHashMap<>(64, 0.75f, true);
@@ -292,6 +296,18 @@ final class ExplorerTiles {
                 ch[k][i] = k <= 1 ? (float) (Math.signum(raw) * raw * raw) : raw;
             }
         }
+        // planet worlds: the model saw a temperature compressed towards 20 degC; put the planet's back, as the world's
+        // own climate does (WorldPipeline.computeClimate), so these cells read what the biomes are classified from
+        com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap pm =
+                LocalTerrainProvider.isPlanet() ? LocalTerrainProvider.planetMap() : null;
+        if (pm != null) {
+            for (int r = 0; r < P; r++)
+                for (int c = 0; c < P; c++) {
+                    float[] corr = pm.correction(ci0 + r, cj0 + c);
+                    ch[2][r * P + c] += corr[0];
+                    ch[3][r * P + c] += corr[1];
+                }
+        }
         float[] elev = ch[0], temp = ch[2], tStd = ch[3], precip = ch[4], pcv = ch[5];
         float seasonScale = Seasons.scale();
         double[] wind = prevailingWind();
@@ -313,6 +329,11 @@ final class ExplorerTiles {
                 out[6][o] = uv[0];
                 out[7][o] = uv[1];
             }
+        }
+        int[][] veg = ExplorerVegetation.cells(elev, temp, tStd, precip, pcv, P, 2, ci0 + 2, cj0 + 2, C);
+        for (int o = 0; o < C * C; o++) {
+            out[8][o] = veg[0][o];
+            out[9][o] = veg[1][o];
         }
         for (float[] a : out) for (float v : a) buf.putFloat(v);
         return buf.array();
