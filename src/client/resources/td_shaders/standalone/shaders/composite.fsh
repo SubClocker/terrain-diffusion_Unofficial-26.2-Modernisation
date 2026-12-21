@@ -68,6 +68,9 @@ void main() {
     float detail = clamp(uCloudQuality.z, 0.0, 1.0);
     TdClouds c = td_render_clouds(origin, dir, terrain, lightDir, lightColor, sky, haze, 0.0, dither,
                                   steps, lightSteps, detail, sunlit);
+    // noctilucent and nacreous clouds in the twilight, high above everything (open sky only), lit by
+    // the sun above the atmosphere from below the horizon
+    if (terrain < 0.0) c.scattering += c.transmittance * td_middle_atmosphere(dir, sunDir, vec3(1.0, 0.97, 0.92) * 2.6 * 12.566);
     clouds = vec4(c.scattering, c.transmittance);
 
     // the clouds' shadow on the ground (detailed cloud shadows; otherwise the terrain's vertices

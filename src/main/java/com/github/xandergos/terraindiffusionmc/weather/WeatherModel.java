@@ -75,7 +75,8 @@ public final class WeatherModel {
      *
      * @param sample   the weather this model alone gives the place
      * @param synoptic cloud of the moving systems alone (their rain bands and shields), 0..1
-     * @param fairCu   fair-weather cumulus the sun's heating would raise here, 0..1
+     * @param fairCu   fair-weather cumulus the sun's heating would raise here if its thermals reach their
+     *                 condensation level (the caller checks that against its own boundary layer), 0..1
      * @param heating  how strongly the sun heats the ground now, 0..1
      * @param advU     how fast the air carries the weather, world metres per game second (x)
      * @param advV     the same towards +z
@@ -714,8 +715,19 @@ public final class WeatherModel {
         float pm = direct ? patches.GetNoise((float) (ax / PATCH_M), (float) (az / PATCH_M), (float) (t / PATCH_S))
                 : airField((px, pz) -> patches.GetNoise((float) (px / PATCH_M), (float) (pz / PATCH_M), (float) (t / PATCH_S)),
                 wW, ax, az, bx, bz, cm);
-        float fairCu = heating * clamp01((humidity - 0.28f) / 0.35f) * (0.18f + 0.22f * clamp01(pm + 0.5f))
+        // fair-weather cumulus only where the thermals reach their condensation level: the convective boundary layer's
+        // top (about 350 m at dawn, 2-3.5 km on a hot afternoon, deepest in dry climates, where the ground's heat goes
+        // into the air rather than into evaporation) against the lifting condensation level, 125 m per K of the dew-point
+        // depression (Espy); the air's vapour is the day-mean humidity's, so its dew point holds through the day while
+        // the afternoon warms away from it. Under the LCL the thermals stay dry: a clear sky, as on most desert and many
+        // continental summer afternoons. (Before, any warm afternoon with more than 28 % humidity raised cumulus.)
+        float potentialCu = heating * clamp01((humidity - 0.2f) / 0.3f) * (0.18f + 0.22f * clamp01(pm + 0.5f))
                 * (1f - 0.8f * shadow);
+        float meanC = air - diurnal;
+        float dewC = dewPointC(meanC, humidity);
+        float lclM = 125f * Math.max(0f, air - dewC);
+        float cblM = 350f + (1500f + 1500f * aridity) * heating;
+        float fairCu = potentialCu * clamp01((cblM - lclM + 100f) / 500f);
         cloud = Math.max(cloud, fairCu);
         // the low cloud's form: steady rain from a front lifts a whole layer (nimbostratus); damp,
         // still air at night and in the morning, and cool air, spread it into stratocumulus and
@@ -734,14 +746,33 @@ public final class WeatherModel {
         // covers savanna (900 mm) about 40% of the time, and its sky is clear about 10%, a desert's
         // (250 mm) a third
         float shield = clamp01((threshold(Math.min(0.9f, 1.8f * frac + 0.12f), tex) - m) / 0.18f);
-        float ac = clamp01((pm - 0.15f) / 0.4f) * clamp01((humidity - 0.35f) / 0.35f) * 0.6f;
+        // the free troposphere's humidity (about 500 hPa): the GCM's where there is one; else the climate's (dry under
+        // the subtropical highs, about 25 %, moister in wet climates), drier still in the sinking air of the fair
+        // weather far from the systems (dryAir), and rising towards saturation over a broad fringe round them, where
+        // the air ahead of the rain is lifted (a wider ramp than the shield's)
+        float rhClim = 0.18f + 0.45f * pEff / (pEff + 500f);
+        float near = clamp01((threshold(Math.min(0.95f, 2.6f * frac + 0.2f), tex) - m) / 0.35f);
+        float rhDry = rhClim * (1f - 0.45f * dryAir);
+        float rhAloft = !Float.isNaN(rhMid) ? Math.max(0.05f, Math.min(1f, rhMid)) : rhDry + (0.97f - rhDry) * near;
+        // altocumulus where that air (with its sub-grid spread over the patches, +/-12 %) passes the critical humidity
+        // of a layer cloud, 80 % (Sundqvist et al. 1989: cover 1 - sqrt((1 - RH) / (1 - RHc))); none in dry air aloft.
+        // (Before: patches wherever the surface humidity passed 35 %, whatever the air aloft held.)
+        float ac = 0.85f * sundqvist(rhAloft + 0.12f * pm, 0.8f);
         float mid = Math.max(shield * (0.55f + 0.45f * clamp01(rain * 2f)), ac);
-        // the high layer: cirrus and cirrostratus further ahead still, and streaks along the jet
+        // the high layer: cirrus and cirrostratus further ahead still, and streaks along the jet where the air up there
+        // is supersaturated over ice: at -40 to -55 degC ice saturation is reached at about 65-70 % relative humidity
+        // over water (e_w/e_i about 1.45-1.6), and cirrus needs some 0-20 % of supersaturation over ice to form
+        // (Kärcher & Lohmann 2002; Gierens et al. 1999: ice-supersaturated regions cover roughly 10-30 % of the upper
+        // troposphere at mid-latitudes, few in the subtropics). The jet's streaks add their moisture (+/-15 %); dry
+        // sinking air aloft has none. (Before: jet-noise cirrus in every climate, the main cause of never-clear skies.)
         float far = clamp01((threshold(Math.min(0.92f, 1.8f * frac + 0.15f), tex) - m) / 0.25f);
         float jet = direct ? patches.GetNoise((float) (ax / JET_M) + 31.7f, (float) (az / JET_M), (float) (t / JET_S))
                 : airField((px, pz) -> patches.GetNoise((float) (px / JET_M) + 31.7f, (float) (pz / JET_M), (float) (t / JET_S)),
                 wW, ax, az, bx, bz, cm);
-        float high = Math.max(far * 0.9f, clamp01((jet - 0.05f) / 0.45f) * 0.65f);
+        float rhUpper = !Float.isNaN(rhHigh) ? Math.max(0.05f, Math.min(1f, rhHigh)) : rhAloft;
+        float rhIce = 1.5f * (rhUpper + 0.15f * jet);
+        float ci = 0.7f * clamp01((rhIce - 1.05f) / 0.3f);
+        float high = Math.max(far * 0.9f, ci);
         // wave clouds: in the lee of a high range, in a strong wind, with moist air aloft
         float lens = 0f;
         if (!Float.isNaN(ridge) && !Float.isNaN(h)) {
@@ -753,13 +784,25 @@ public final class WeatherModel {
         double carry = us / speed;
         float advU = gcm != null ? (float) u[0] : (float) (wu * carry), advV = gcm != null ? (float) u[1] : (float) (wv * carry);
         return new Forcing(new Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, form, mid, high, lens,
-                0f, 0f, 0f), synoptic, fairCu, heating, advU, advV, season, seaSeason,
+                0f, 0f, 0f), synoptic, potentialCu, heating, advU, advV, season, seaSeason,
                 new LargeScale((float) lsRate, Math.max(occ, asc), frac0, target0, (float) meanRate, rhLow, rhMid, rhHigh, omega,
                         u5, v5, u2, v2, (float) dayRate));
     }
 
     private static float clamp01(float v) {
         return v < 0f ? 0f : (v > 1f ? 1f : v);
+    }
+
+    /** Layer-cloud cover at relative humidity rh with critical humidity rhc (Sundqvist et al. 1989); 0 below it. */
+    static float sundqvist(float rh, float rhc) {
+        if (rh <= rhc) return 0f;
+        return 1f - (float) Math.sqrt(Math.max(0f, 1f - Math.min(rh, 1f)) / (1f - rhc));
+    }
+
+    /** Dew point (degC) of air at tC with relative humidity rh (Magnus, over water). */
+    static float dewPointC(float tC, float rh) {
+        double g = Math.log(Math.max(0.02, rh)) + 17.62 * tC / (243.12 + tC);
+        return (float) (243.12 * g / (17.62 - g));
     }
 
     // ------------------------------------------------------------------

@@ -1501,7 +1501,7 @@ public final class WeatherSim {
             float land = tile.land[k];
             float tsfc = surfaceTemp(tile, f, k);
             st[AT] = land * f[F_TEQ][k] + (1f - land) * (0.5f * f[F_TEQ][k] + 0.5f * tsfc);
-            st[Q] = f[F_HUM][k] * qs(st[AT]) * (land + (1f - land) * 1.05f);
+            st[Q] = f[F_HUM][k] * qs(st[AT] - land * f[F_DIUR][k]) * (land + (1f - land) * 1.05f);
             st[H] = 350f + land * 1700f * f[F_HEAT][k];
             st[C] = Math.max(f[F_SYN][k], land * f[F_FAIR][k]);
             st[R] = f[F_RAIN][k];
@@ -1537,7 +1537,11 @@ public final class WeatherSim {
         float kT = (tsfc > at ? 1f / 4000f : 1f / 9000f) * wf;
         at = relax(at, d, kT, tsfc, 1f / 14400f, teq);
         float q = Math.max(0.1f, st[Q]);
-        float qsfc = land * hum * qs(teq) + (1f - land) * 0.8f * qs(tsfc);
+        // (the forcing's humidity is at the day's mean temperature: the ground's vapour is that humidity of the day-mean
+        // air, not of this hour's; at the afternoon's temperature (teq holds the day-night swing) it pumped the air up
+        // to the afternoon's saturation vapour, some 40 % more water than the climate's, and the boundary layer stood at
+        // its condensation level in every moist climate, day and night: low cloud nearly always)
+        float qsfc = land * hum * qs(teq - f[F_DIUR][k]) + (1f - land) * 0.8f * qs(tsfc);
         float kq = (qsfc > q ? 1f / 3500f : 1f / 9000f) * wf;
         // (rain takes water out of the air as it falls; the storms' showers rain the boundary layer's own water: their
         // mean rate over the cell, P mm/h, takes P·τ/3600 kg/m² per game second out of the layer's ρ·h·q, so storms
@@ -1567,16 +1571,30 @@ public final class WeatherSim {
         float lift = f[F_LIFT][k], ridge = f[F_RIDGE][k], elev = tile.elev[k];
         float up = sat01(lift * 30f);
         float lee = Math.max(0f, Math.min(0.7f, (ridge - elev - 300f) / 1500f)) + 0.5f * sat01(-lift * 30f);
-        float layer = sat01((h - lcl) / (stable > 0.5f ? 250f : 900f));
+        // (at night over land the stirred layer is the shallow stable one the cooling ground makes, a few hundred
+        // metres: the day's deep layer above it is a residual, no longer mixed, and makes no cloud of its own unless it
+        // is saturated; taking the residual's depth, every moist night clouded over with stratocumulus)
+        float hEff = h + (Math.min(h, 400f) - h) * land * stable;
+        float layer = sat01((hEff - lcl) / (stable > 0.5f ? 250f : 900f));
         float cBL = layer * (0.35f + 0.65f * stable) * (1f - 0.6f * Math.min(1f, lee));
-        float cFair = land * f[F_FAIR][k];
+        // (fair-weather cumulus only where the thermals reach their condensation level: the convective layer's top
+        // against the LCL; under it the thermals stay dry and the sky clear)
+        float cFair = land * f[F_FAIR][k] * sat01((h - lcl + 100f) / 500f);
         float cSyn = f[F_SYN][k] * (1f + 0.5f * up) * (1f - 0.5f * Math.min(1f, lee));
         float upSlope = 0.35f * up * sat01((h - lcl + 400f) / 600f);
         float cGen = Math.min(1f, Math.max(cSyn, Math.max(cBL, cFair)) + upSlope);
         // cloud forms quickly, and lingers while the air stays moist (dries fast in sinking air)
         float c = st[C];
-        float wet = sat01(1f - lcl / 1500f);
-        float tau = cGen > c ? 400f : 600f * (0.5f + wet) * (1f - 0.6f * Math.min(1f, lee));
+        // (it lingers only where the layer is near saturation: its condensation level not far above the stirred layer)
+        float wet = sat01(1f - Math.max(0f, lcl - hEff) / 700f);
+        // (heaped cloud over land lives on the sun's thermals: once the heating stops they collapse and the cumulus
+        // evaporate within an hour or two of model time (some tens of game seconds; Stull 1988); only a layer
+        // (stratocumulus, stratus: the cell's form) lingers while the air stays moist. Before, a cell's afternoon cumulus
+        // lingered half a game day, through the night, and a moist climate's sky was never clear. Over the sea the
+        // surface fluxes feed the cumulus day and night: there they fade only as the large-scale air dries, as before)
+        float layered = sat01((st[FORM] - 0.3f) / 0.3f);
+        float heapedDecay = 1f - land * 0.88f * (1f - layered);
+        float tau = cGen > c ? 400f : 600f * (0.5f + wet) * (1f - 0.6f * Math.min(1f, lee)) * heapedDecay;
         c = relax(c, d, 1f / Math.max(60f, tau), cGen, 0f, 0f);
 
         // storms: the large-scale weather's, and where warm, moist air rises over hot ground or
@@ -1616,9 +1634,12 @@ public final class WeatherSim {
 
         // the middle and high cloud: the large-scale weather's, and storms' outflow (anvils)
         float mGen = Math.max(f[F_MID][k], 0.7f * s);
-        float m = relax(st[M], d, mGen > st[M] ? 1f / 700f : 1f / 1200f, mGen, 0f, 0f);
+        // (they thin out over half a day of model time (700-900 game s) once the moist air that makes them has gone: ice
+        // sublimates in the sinking air behind a system; before, 1200 and 1800 game s, a day to a day and a half of
+        // model time, so the shield's veil trailed for a day behind every system)
+        float m = relax(st[M], d, 1f / 700f, mGen, 0f, 0f);
         float iGen = Math.max(f[F_HIGH][k], 0.85f * s);
-        float i = relax(st[I], d, iGen > st[I] ? 1f / 700f : 1f / 1800f, iGen, 0f, 0f);
+        float i = relax(st[I], d, iGen > st[I] ? 1f / 700f : 1f / 900f, iGen, 0f, 0f);
 
         // the low cloud's form: the large-scale weather's where its systems make the cloud, else
         // layered in stable air (stratocumulus, stratus, fog) and heaped where the air is stirred
