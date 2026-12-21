@@ -28,7 +28,9 @@ Related pages: [[Terrain and Scales]] · [[Rivers and Lakes]] · [[Biome Selecti
 ## At a glance
 
 - The world is divided into **geological provinces** about **22 km** across: volcanic, sandstone, limestone, granite
-  shield, soft sediment (coal basins) and ordinary platform. Deep ocean floor has its own column.
+  shield, soft sediment (coal basins) and ordinary platform. Deep ocean floor has its own column. The volcanic
+  province is not a noise cell: it is the ground of the world's volcanoes, rifts, hotspots and flood basalts
+  (see [[Volcanism]]).
 - Each province has a **cover** of sedimentary or volcanic layers (formations) over a crystalline **basement**.
 - **Thicknesses are real metres**, converted with the world scale. A 150 m limestone is 10 blocks thick at scale 2
   and 30 at scale 6, and every layer sits at the same real elevation at every scale.
@@ -64,18 +66,21 @@ The provinces also change farm soil: volcanic ash and soft sediment (loess) are 
 Every column belongs to one province. Provinces are cells about **22 km** across whose borders are warped at a
 regional scale (about 18 km) and an outcrop scale (about 1.5 km), so contacts wander like real geological borders
 instead of running straight. The province map depends only on the position: it does not change with the world seed
-or the terrain, and it is the same in every session.
+or the terrain, and it is the same in every session. The exception is the volcanic ground on planets, which
+follows that planet's volcanoes and plates.
 
 | Province | Share of the map (about) | Cover | Typical landscape it feeds |
 |---|---|---|---|
-| **Ordinary platform** | 47% | 1300 m of grey shale, sandstone, limestone, mudstone and arkose | most land |
+| **Ordinary platform** | about 50% | 1300 m of grey shale, sandstone, limestone, mudstone and arkose | most land |
 | **Sandstone (plateau)** | 14% | 2600 m of strongly coloured sandstones, shales and limestones, Colorado Plateau style | sandy heaths and plains, Kerangas, Sandhills Prairie, kwongan |
 | **Limestone (karst)** | 13% | 2000 m of massive limestone, chalk, marl, dolomite and marble | Flint Hills, bristlecone pines on dolomite, chalk Sea Cliffs |
 | **Granite (shield)** | 12% | only 120 m of arkose and shale over the basement | Inselbergs and Balancing Rock Hills, shingle beaches, sandy oak barrens |
 | **Soft sediment (basin)** | 9% | 3000 m of mudstone, red beds and thick coal measures | renosterveld on shale, sandhills, heath |
-| **Volcanic** | 5% | 1600 m of basalt and andesite flows, tuff and breccia | Basalt Scabland, black sand beaches, volcanic biomes |
+| **Volcanic** | 2-8% (see [[Volcanism]]) | 1600 m of basalt and andesite flows, tuff and breccia | Basalt Scabland, black sand beaches, volcanic biomes |
 
-The shares follow from the thresholds the code applies to the province noise; any one area can differ. Provinces also steer
+The shares follow from the thresholds the code applies to the province noise; the volcanic ground is laid over the
+other provinces where the world's volcanoes, rifts and flood basalts are (see [[Volcanism]]), so its share depends
+on the world. Any one area can differ. Provinces also steer
 which biome variants appear (see [[Biome Selection]]).
 
 **Ocean floor.** Where the mean elevation within about 1 km is deeper than **900 m below sea level**, the column is

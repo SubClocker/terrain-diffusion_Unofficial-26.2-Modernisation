@@ -69,6 +69,10 @@ public final class TectonicRelief {
     /** The plates' grids this needs (on {@link PlanetMap}'s grid), or null. */
     public static final class Grids {
         final float[] vr, vry, vrd, vrlam, volc, vrock;
+        /** For Volcanism: arc line weight, flood basalt, distance (km) from a continental rift and its strength (0-1.5). */
+        final float[] arc, trap, riftD, riftG;
+        /** For Volcanism: the continental plumes {x, y, z, B, swell km, swell m, field radius km}. */
+        final java.util.List<double[]> plumes;
         /** The sea floor (abyssal hills), or null. */
         final PlanetSeaFloor sea;
 
@@ -80,6 +84,15 @@ public final class TectonicRelief {
             vrlam = t.gVRlam;
             volc = t.gVolc;
             vrock = t.gVrock;
+            arc = t.gArc;
+            trap = t.gTrap;
+            riftD = t.dRift;
+            plumes = t.plumes;
+            riftG = new float[t.dRift.length];
+            for (int k = 0; k < riftG.length; k++) {
+                int e = t.sRift[k];
+                if (e >= 0 && t.dRift[k] < 900) riftG[k] = (float) Math.min(1.5, Math.max(0.4, -t.eConv[e] / 10));
+            }
         }
     }
 
