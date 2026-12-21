@@ -333,6 +333,34 @@ public final class BiomeClassifier {
         return out;
     }
 
+    /**
+     * The biome the game's decision tree gives a place from large-scale data alone, for maps drawn from coarse cells
+     * (the explorer's planet and climate views): the same {@link #classifyPixel} as the world, with the climate
+     * perturbed and corrected exactly as {@code Pixel.set} does at (mx, mz) metres, on a site with no river, lake,
+     * basin or sea air and no local hollows or crests (the landforms below a coarse cell are unknown).
+     *
+     * @param elev    elevation (m)
+     * @param slope   slope (m/m) of the coarse ground
+     * @param relief  local relief (m) to assume: it decides the montane belts and whether flat wet ground floods
+     * @param t       temperature (degC at this elevation), tStdRaw the model's temperature SD (x100), p rainfall
+     *                (mm), pCv its CV (%), as the model's climate channels give them
+     */
+    public static TDBiome coarse(float elev, float slope, float relief, float t, float tStdRaw, float p, float pCv,
+                                 double mx, double mz) {
+        Pixel x = COARSE.get();
+        float[] c = x.coarseClimate, l = x.coarseLand;
+        c[0] = t;
+        c[1] = tStdRaw;
+        c[2] = p;
+        c[3] = pCv;
+        l[2] = relief;
+        x.set(elev, slope, c, l, 0, 1, mx, mz, 30f);
+        x.water(null, 0);
+        return classifyPixel(x);
+    }
+
+    private static final ThreadLocal<Pixel> COARSE = ThreadLocal.withInitial(Pixel::new);
+
     /** Backwards-compatible entry without landform input. */
     public static short[] classify(float[] elev, float[] climate, int i0, int j0,
                                    float[] elevPadded, int H, int W, float pixelSizeM) {
@@ -367,6 +395,8 @@ public final class BiomeClassifier {
         float basin, basinFloor;
         /** Nearness to open fresh water (1 at the channel edge, 0 beyond ~1 km). */
         float waterNear;
+        /** Input buffers of {@link #coarse} (climate, landform), reused per thread. */
+        final float[] coarseClimate = new float[4], coarseLand = new float[4];
 
         void water(WaterContext w, int idx) {
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
