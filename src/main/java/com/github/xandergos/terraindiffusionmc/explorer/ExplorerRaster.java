@@ -358,7 +358,8 @@ final class ExplorerRaster {
          * Slopes in true ground metres on the planet's sphere (pictures by latitude and longitude: exports, the world
          * textures). East-west a native pixel is cos(latitude) of its equatorial ground, so the flat world's east-west
          * slopes are 1 / cos(latitude) steeper on the sphere; they are taken over the same ground either way (up to
-         * {@link #GROUND_SPAN} native steps east-west), as the planet grid's always were. Off: the flat world's own metres
+         * {@link #GROUND_SPAN} native steps east-west), as the planet grid's always were, and like those at most 20 times
+         * steeper (cos taken as at least 0.05, past 87 degrees). Off: the flat world's own metres
          * (the block map, and endless worlds).
          */
         boolean groundMetric;
@@ -547,7 +548,7 @@ final class ExplorerRaster {
                     boolean cub = smooth || src.detail != Detail.CLIMATE;
                     float gE = k == 1 ? eE : cub ? c.bicubic(0, i, j + dd * k) : c.bilinear(0, i, j + dd * k);
                     float gW = k == 1 ? eW : cub ? c.bicubic(0, i, j - dd * k) : c.bilinear(0, i, j - dd * k);
-                    r.gx[p] = (float) ((gE - gW) / (m * k * Math.max(1e-6, cosl)));
+                    r.gx[p] = (float) ((gE - gW) / (m * k * Math.max(0.05, cosl)));
                 }
                 r.temp[p] = c.bilinear(1, i, j);
                 r.tstd[p] = c.bilinear(2, i, j);
@@ -570,7 +571,7 @@ final class ExplorerRaster {
                 if (ground) {   // east-west over the ground of a pixel north-south, in metres of the sphere
                     double k = groundStretch(r.lat[p]), cosl = Math.cos(Math.toRadians(r.lat[p]));
                     float gE = k == 1 ? eE : nativeElev(nt, i, j + d * k, ti, tj), gW = k == 1 ? eW : nativeElev(nt, i, j - d * k, ti, tj);
-                    r.gx[p] = (float) ((gE - gW) / (m * k * Math.max(1e-6, cosl)));
+                    r.gx[p] = (float) ((gE - gW) / (m * k * Math.max(0.05, cosl)));
                 }
                 nativeCell(nt, i, j, tmp);
                 r.temp[p] = tmp[0];
