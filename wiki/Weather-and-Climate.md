@@ -452,6 +452,27 @@ The weather describes the sky in several layers. Without a shader pack you see v
 | Wave clouds | Lenticular | In the lee of high ranges (ridge above about 900 m) in a strong wind with moist air, not in rain |
 | Organisation | Cloud streets, open cells, lee-wave bands | From the simulation, see above |
 
+### Cloud species and features (shader packs)
+
+Within each layer the shader picks the cloud's species and features from the air's state, not at random, so each appears only in the weather that makes it. The free troposphere over the player (static stability, free-air humidity and the shear between the 850, 500 and 250 hPa winds of the server's column) reaches the pack as `uCloudAir`, the middle layer's wind as `uCloudMidWind`. Before the server has sent a column the shader assumes neutral, half-saturated air without shear instability, and none of the condition-bound features below appear except those tied to the cloud texture itself.
+
+| Type or feature | When it appears | Reference |
+|---|---|---|
+| Altocumulus (rounded elements 0.4-0.7 km across, in rows across the shear where the wind changes by 6-16 m/s through the layer: undulatus) | Middle cover in patches (not thick, no steady rain) | WMO International Cloud Atlas (2017) |
+| Altocumulus castellanus (turrets 250-700 m tall on some elements) | Mid-level conditional instability: d(theta)/dz below about 3.5-4 K/km with free-air humidity above about 0.55-0.8; or towering cumulus in the cell reaching the middle levels. Never under a full altostratus sheet | WMO Atlas; Ludlam (1948) |
+| Virga and fall streaks under altocumulus (up to 1.5 km long, trailing behind with the shear) | The layer glaciated (its temperature below about -8 to -20 °C, Wegener-Bergeron-Findeisen) and the air under it dry (free-air humidity below about 0.75-0.9, no rain at the ground); about half the elements shed; the lag is the shear times the fall height squared over twice the fall speed | Heymsfield (1975); WMO Atlas |
+| Altostratus (translucidus: the sun shows as through ground glass) | Middle cover above about 0.6-0.9, or steady rain from a deep cloud under it; optical depth about 2-10, more over steady rain (then opaque: nimbostratus above) | WMO Atlas |
+| Kelvin-Helmholtz billows on a continuous middle layer or in cirrus | Bulk Richardson number between 850 and 500 hPa (middle) or 500 and 250 hPa (high) below about 1-2, and only where the layer is continuous | Miles (1961), Howard (1961); WMO Atlas (fluctus) |
+| Cirrus fibratus (straight fibres along the upper wind) | High cover with weak shear between the high and middle layers | WMO Atlas |
+| Cirrus uncinus (commas: a tuft with a falling tail) | Shear between the high and middle layer winds above about 6-18 m/s: the falling ice trails behind | Heymsfield (1975); WMO Atlas |
+| Cirrostratus with 22° and 46° halos | Thick high cover (a veil); the halos from hexagonal ice, with their red inner edge | Baum et al. (2005); Yang et al. (2013) |
+| Cirrus spissatus, cirrocumulus | Dense high cover in patches; small cells in patches | WMO Atlas |
+| Pileus (a smooth cap over a rising tower) | Towering cumulus (tops 0.32-0.66 of the way to the tropopause) pushing into a moist middle layer (middle cover above about 0.1-0.35, or free-air humidity above about 0.72-0.9); on about a third of the tallest towers | WMO Atlas |
+
+**Light.** Water droplets scatter through an approximate Mie phase function for 15 µm droplets (a Henyey-Greenstein plus Draine mix, Jendersie & d'Eon 2023; Draine 2003): a strong forward peak (the bright silver lining of a cloud against the sun) and a weak backward lobe. Multiple scattering uses octaves with weaker extinction and a flatter phase (Wrenninge et al. 2013) with the dark "powder" edge of the sunlit side (Schneider & Vos 2015). Ice (cirrus, cirrostratus, glaciated altocumulus and its virga) scatters through a rough-crystal phase with the halos. A thin sheet (altostratus) scatters as a two-stream slab: reflectance `0.1875 τ / (1 + 0.1875 τ)`, so it is a bright grey, not a white wall, and the sun shows through. Under a full low deck the sunlight and skylight that reach the base pass through it diffusely, about `1 / (1 + 0.75 (1 - g) τ)` (Bohren 1987), so stratus and nimbostratus are neutral grey, not blue-black.
+
+**Not drawn.** Noctilucent and nacreous (polar stratospheric) clouds, contrails, orographic cap and banner clouds (the weather has no peak-by-peak data for them) and mammatus.
+
 The systems' cloud cover goes from clear to overcast over a wide fringe (tens of kilometres, several minutes of play), so partly cloudy skies are common.
 
 **Clouds drift with the wind of their own layer** at your position (never the sheltered wind where you stand), instead of always westward: the low layer with the wind near the cloud base, the middle and high layers with the faster winds aloft (cirrus typically 2-4 times as fast as the low clouds, in its own direction). A layer moves at its true speed at every world scale: 10 m/s carries it 12 km of the world per game day. A change of wind is eased in over 5 seconds, so the clouds never jump. Vanilla clouds follow the low layer's rule at their own height and glide at frame rate. The mod's shader packs move all their cloud noise with the low layer for now; the middle and high layers' drift is handed to packs as `uCloudDriftMidXZ` / `uCloudDriftHighXZ` (see [[Shaders and Photon]]).
