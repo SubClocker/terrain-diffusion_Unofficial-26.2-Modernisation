@@ -148,7 +148,7 @@ With them on, **Leaves & grass** and **Blowing sand** above set the soft all-aro
 | Detailed Cloud Shadows | on / off | on |
 | Replace Pack Clouds | on / off | on |
 | Auto-Install Packs | on / off | on |
-| Install / Update Now | button | |
+| Patch compatible shaderpacks | button | |
 
 These only matter with Iris; each is explained on [Shaders and Photon: Settings](Shaders-and-Photon#settings).
 

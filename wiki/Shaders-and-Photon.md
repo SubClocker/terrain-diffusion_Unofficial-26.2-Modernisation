@@ -58,7 +58,7 @@ Then pick one in **Options → Video Settings → Shader Packs**.
 
 Otherwise the start-up check is quick and writes nothing.
 
-**Install / Update Now** (in the settings) runs the installer at once on a background thread, for the scale of the last world played, and shows a small notice listing what it wrote (or that everything was up to date).
+**Patch compatible shaderpacks** (in the settings) runs the installer at once on a background thread, for the scale of the last world played, and shows a small notice listing what it wrote (or that everything was up to date).
 
 **Do not share the patched Photon copies.** They contain Photon's code under [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE), which allows changing it for personal use but not sharing changed copies. The mod ships none of Photon's code: it carries only its own files and edits the copy on your computer. The marker file in each copy says the same.
 
@@ -89,7 +89,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 | Leaves Drift with Wind | `leaf_drift` | on | Falling leaves drift and flutter with the wind. |
 | Leaves in Gusts | `leaf_release` | 100 % | Extra leaves torn off in gusts, more in autumn (0 %: vanilla rate). |
 | Auto-Install Packs | `auto_patch_photon` | on | Writes the standalone pack and the patched Photon copies at start-up, and re-patches after a change of world scale. |
-| Install / Update Now | (button) | | Writes them now. |
+| Patch compatible shaderpacks | (button) | | Writes them now. |
 
 **Cloud Quality levels:**
 
@@ -225,7 +225,7 @@ Without Iris (or with Weather in Shader Packs off) you get vanilla's sky, but th
 
 **Frame rate drops under heavy cloud.** Lower **Cloud Quality**, set a **Cloud Distance**, or turn off **Detailed Cloud Shadows**.
 
-**The copy was not updated after changing scale.** Use **Install / Update Now**, or check that **Auto-Install Packs** is on.
+**The copy was not updated after changing scale.** Use **Patch compatible shaderpacks**, or check that **Auto-Install Packs** is on.
 
 ## For shader pack authors
 

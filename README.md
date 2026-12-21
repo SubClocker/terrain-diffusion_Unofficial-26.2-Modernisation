@@ -590,7 +590,7 @@ Diffusion; unbound by default). Changes apply at once and are saved to `config/t
 | Weather Display | on/off; position (left or right of the hotbar, or a screen corner); size 50-200 %; backdrop opacity; wind arrow relative to view or north; temperature and wind units; thermometer, humidity and gust parts |
 | Calendar | on/off; top left or top right |
 | Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume; thunder volume; **Sounds around you**: on/off, trees, grass & crops, drifting sand, rivers & lakes, surf, wind direction (0-200 %), most at once (4-16), gale whistle, with AmbientSounds (auto/full/reduced/minimal) |
-| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); ocean waves (off to high); whitecaps and foam; auto-install packs; **Install / Update Now** |
+| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); ocean waves (off to high); whitecaps and foam; auto-install packs; **Patch compatible shaderpacks** |
 | Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
 
 Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Diffusion settings**.
