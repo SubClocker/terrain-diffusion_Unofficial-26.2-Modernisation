@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.sun;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame;
 import com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun;
 import com.github.xandergos.terraindiffusionmc.weather.sun.SunPayload;
@@ -36,6 +37,15 @@ public final class ClientSky {
     public static boolean active() {
         ClientLevel level = Minecraft.getInstance().level;
         return level != null && LocalSun.active(level);
+    }
+
+    /**
+     * The tick of an OptiFine-style day (0..23999: 0 at the real sunrise, 6000 at local noon, 12000 at the real sunset)
+     * of this frame's sun phase ({@link CelestialFrame.Sky#phaseDeg}), for shader uniforms that count the day in ticks.
+     */
+    public static int phaseTick() {
+        int t = (int) Math.floor(SunModel.optifineSunAngle(sky().phaseDeg) * 24000.0);
+        return Math.max(0, Math.min(23999, t));
     }
 
     /** The sky at the camera for this frame (recomputed when the clock or the camera block changes). */

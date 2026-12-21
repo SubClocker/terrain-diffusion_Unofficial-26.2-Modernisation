@@ -375,6 +375,20 @@ With `weather.sun=climate` (the default in Terrain Diffusion worlds) every place
 
 Before 2026-12 effective latitudes were capped at 70° (planets were not), the declination was a plain sine, polar twilight turned to full night at −14.5° and the climate sun scaled the night-time cooling of the micro-climate by the night's length (which stopped it in polar day). Not shown in game yet: the sun's maths was checked by `SunDaylightCheck` (a self-checking test) against NOAA's algorithm.
 
+### Shader packs (Iris)
+
+A shader pack learns where the sun is from several Iris uniforms; with the climate sun they all describe the same local sky (`IrisCelestialSunMixin`, `IrisShadowSunMixin`, `IrisHardcodedTimeMixin`, computed once per frame at the camera by `CelestialFrame`):
+
+| Uniform | With the climate sun |
+|---|---|
+| `sunPosition`, `moonPosition`, `shadowLightPosition`, the shadow camera (`shadowModelView`) | The real directions on the sky tilted by the latitude; the sun moves along its small circle at 15°/h · cos δ. |
+| `sunAngle` | The **phase of the local day** (`SunModel.phaseAngleDeg`): 0 at the real sunrise, 0.25 at local noon, 0.5 at the real sunset, 0.75 at local midnight, **linear in time** by day (0.5 / day length per hour) and by night. Below 0.5 exactly while `sunPosition` is above the horizon. Polar day: it sweeps from just above the eastern horizon (at the midnight sun's height) to just above the western one and steps back at local midnight; polar night the same below the horizon, stepping at local noon. |
+| `shadowAngle` | `sunAngle` by day, `sunAngle − 0.5` by night (the moon), as in OptiFine. |
+| Iris's day test (picks `shadowLightPosition`, `shadowFade`) | The same day half as `sunAngle`: the real sun's centre above the horizon. |
+| `timeAngle`, `timeBrightness`, `day`, `night`, `dawnDusk` (Iris's built-in compatibility uniforms) | Computed from the phase's day tick (0 at sunrise, 6000 at noon, 12000 at sunset). |
+
+Before 2026-12 `sunAngle` was the real direction projected on the east-west plane. That kept day and night right but, wherever the sun's path is tilted, it crawled near the horizon and raced through noon (its rate changed by 2–6× at 50°, 15–170× at 75°, and it swung back and forth in polar day). Packs that rebuild a sun from `sunAngle` and their own `sunPathRotation` constant — **Complementary** does: its sun glow, sky, light direction, `noonFactor`/`nightFactor` and day/night colours all come from `sunAngle` (through its `timeAngle`), not from `sunPosition` — showed a second sun that slowed, sped up and slowed again on its own path while the drawn sun and the shadows followed the real one. Now that sun rises and sets with the real one and moves at an even pace. It still runs on the pack's own path (Complementary Unbound: a great circle tilted 40° to the south, through 50° at noon), which no uniform can bend into the latitude's sky without editing the pack: by day its direction differs from the real sun by about 7° on average at the equinox at 50°N, 20–35° in summer and winter, and 45–50° in polar day (a fixed path cannot circle the sky), about as much as before. Packs that light from `sunPosition` / `shadowLightPosition` (the mod's own pack, Photon, which reads `sunAngle` only as a day/night switch) follow the real sun exactly. Checked by `SunShaderCompatCheck` (a self-checking test); not yet seen in game.
+
 ## The `/weather` and `/td-weather` commands
 
 **`/weather clear|rain|thunder`** (vanilla) still works and overrides the regional weather **everywhere** for its duration:

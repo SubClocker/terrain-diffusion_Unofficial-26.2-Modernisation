@@ -18,7 +18,7 @@ import net.minecraft.world.level.Level;
  * schedule. {@code EnvironmentAttributeSystemBuilderMixin} wraps every track sampler of a timeline on the overworld clock
  * in a positional layer ({@link LocalTimelineLayer}) that samples the track at the <i>local</i> timeline tick of the
  * queried position ({@link SunModel#vanillaTickOfDay}: the local sun's time and altitude mapped onto vanilla's day), and
- * sets the sun, moon and star angles from the real sun direction ({@link SunModel#vanillaSunAngleDeg}). Everything that
+ * sets the sun, moon and star angles from the phase of the local day ({@link SunModel#phaseAngleDeg}). Everything that
  * reads these attributes at a position follows the local sun with no further change; position-free reads
  * ({@code getDimensionValue}) use the world spawn.
  *
@@ -172,9 +172,14 @@ public final class LocalSun {
         return SunModel.at(clock, phiAtBlock(level, bx, bz), 0.0);
     }
 
-    /** Vanilla's sun angle (degrees) of the local sun. */
+    /**
+     * Vanilla's sun angle (degrees) of the local sun: the phase of the local day ({@link SunModel#phaseAngleDeg}),
+     * uniform in time by day and by night, above the horizon exactly while the real sun is. It feeds SUN_ANGLE,
+     * MOON_ANGLE and STAR_ANGLE, and through them Iris's sunAngle and shadowAngle.
+     */
     public static float sunAngleDeg(Level level, long clock, double bx, double bz) {
-        return (float) SunModel.vanillaSunAngleDeg(sunAt(level, clock, bx, bz));
+        double phi = phiAtBlock(level, bx, bz);
+        return (float) SunModel.phaseAngleDeg(Season.doyContinuous(clock), Season.hourOfDay(clock), phi);
     }
 
     // ------------------------------------------------------------------
