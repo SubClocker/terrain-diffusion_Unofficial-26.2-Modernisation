@@ -86,7 +86,9 @@ public final class WeatherSim {
     // (WeatherModel.LargeScale), the climate's rain share for the day; a planet's GCM: relative humidity of its lowest
     // level, at 500 and 300 hPa, its 500 and 250 hPa winds (m/s; NaN off a planet); the climate's mean rate for the day
             F_LSR = 41, F_OCC = 42, F_FT = 43, F_RHB = 44, F_RH2 = 45, F_RH3 = 46, F_GU5 = 47, F_GV5 = 48, F_GU2 = 49,
-            F_GV2 = 50, F_PM = 51, NF = 52;
+            F_GV2 = 50, F_PM = 51,
+    // the rate the legacy rain is drawn from today (WeatherModel.LargeScale#day, mm per model hour)
+            F_PDAY = 52, NF = 53;
 
     /**
      * Switches of the WP2 stages in this sim ({@code weather.stage.N = on|off}): 3 layered winds (thermal wind, Ekman
@@ -153,6 +155,12 @@ public final class WeatherSim {
                 precip = new float[TS * TS], tstd = new float[TS * TS], pcv = new float[TS * TS];
         final boolean[] known = new boolean[TS * TS];
         final float[][] force = new float[NF][TS * TS];
+        /** Climatological mean of the legacy rain's slope-and-lee factor on the rain amount (NaN: not worked out yet). */
+        final float[] oroMean = new float[TS * TS];
+        /** Whether {@link #oroMean} is to be worked out again (new ground upwind); the old value serves meanwhile. */
+        final boolean[] oroStale = new boolean[TS * TS];
+        /** Running mean (mm per model hour, over about two model days) of the legacy storms' rain over each cell. */
+        final float[] convMean = new float[TS * TS];
         /** Mean sea-level air-mass temperature of the tile's 4 × 4 blocks of 8 × 8 cells, and its gradient (K/m). */
         final float[] blockT = new float[16], blockGX = new float[16], blockGZ = new float[16];
         /** Whether the blocks have been worked out (after the first {@link #blocks} that saw the tile). */
@@ -165,6 +173,7 @@ public final class WeatherSim {
         Tile(int ti, int tj) {
             this.ti = ti;
             this.tj = tj;
+            java.util.Arrays.fill(oroMean, Float.NaN);
         }
     }
 
@@ -331,6 +340,28 @@ public final class WeatherSim {
             return out;
         }
 
+        /**
+         * The legacy rain (mm/h) at sim metres (x, z) of a cell whose large-scale rain is pLs, under its storm envelope
+         * S. A storm rains in showers covering {@link #showerCover} of its area (10-35 %), each living a
+         * {@link #SHOWER_LIFE_S} generation (36 model minutes: a convective cell's life, Byers &amp; Braham 1949) and
+         * raining through its mature stage ({@link #mature}). Inside
+         * the large-scale rain the storms are the systems' embedded convection: their showers gather up to half of that
+         * rain into their cores, the cell's mean kept (the systems' water, not more). Outside it they are air-mass
+         * storms: their showers rain at {@link #SHOWER_I} times the day's wet-hour intensity (convective cores rain
+         * several times harder than the stratiform rain around them), from the boundary layer's own water
+         * ({@link WeatherSim#physics}). Before, the whole envelope rained at 0.9 S, about 6 mm/h, as long as it lived (a
+         * model day), on top of the systems' rain.
+         */
+        private double legacyRain(double x, double z, float[] acc, double pLs) {
+            float s = sat01(acc[S]);
+            float cover = showerCover(s);
+            float m = mature(showerMask(x, z, time, acc[NS + 6], acc[NS + 7], cover));
+            double w = embedded(pLs), a = 0.5 * sat01(2f * s);
+            double emb = pLs * ((1 - a) + a * m / (cover * matureMean(cover)));
+            double air = pLs + m * SHOWER_I * WeatherModel.wetIntensity(acc[AT]) * sat01(2f * s);
+            return w * emb + (1 - w) * air;
+        }
+
         /** See {@link WeatherSim#sample}. */
         public WeatherModel.Sample sample(double x, double z) {
             x = toSim(x);
@@ -365,7 +396,12 @@ public final class WeatherSim {
             if (wsum < 0.5f) return null;
             for (int n = 0; n < acc.length; n++) acc[n] /= wsum;
             float rain = sat01(acc[R]);
-            float thunder = sat01(acc[S]) * sat01(rain * 3f);
+            // legacy storms: the envelope (S) as it was, the rain its showers'
+            float thunder = sat01(acc[S]) * sat01(Math.max(rain, 0.9f * acc[S]) * 3f);
+            if (!physical && acc[S] > 0.02f) {   // the storms' showers
+                double p = legacyRain(x, z, acc, 8.0 * rain * rain);
+                rain = (float) Math.sqrt(Math.min(8.0, p) / 8.0);
+            }
             float shower = 1f;
             if (physical && acc[PCONV] > 1e-3f) {   // the convective rain falls in showers covering part of the cell
                 float cover = showerCover(acc[S]);
@@ -373,7 +409,8 @@ public final class WeatherSim {
                 float pst = Math.max(0f, acc[PMM] - acc[PCONV]);
                 rain = sat01((float) Math.sqrt((pst + acc[PCONV] * shower / cover) / 8f));
             }
-            float cloud = sat01(Math.max(physical ? Math.max(acc[C], 0.9f * shower * sat01(acc[PCONV] * 5f)) : acc[C], rain));
+            float cloud = sat01(Math.max(physical ? Math.max(acc[C], 0.9f * shower * sat01(acc[PCONV] * 5f))
+                    : Math.max(acc[C], 0.9f * acc[S]), rain));
             // the carried air is the air mass: it changes over hours of play (spells, air off the sea, cold air
             // pouring out), far slower than a game day, so it holds the day's mean, hardly any of the day-night
             // swing, and hardly any of the cooling of a shower passing over. Both come from here and now: the
@@ -888,6 +925,15 @@ public final class WeatherSim {
             tile.seen = steps;
         }
         tiles.values().removeIf(tile -> steps - tile.seen > KEEP_STEPS);
+        // the ground upwind of the cells beside new tiles has changed: their mean slope factor is worked out again
+        for (Tile tile : fresh) {
+            for (int a = -1; a <= 1; a++) {
+                for (int b = -1; b <= 1; b++) {
+                    Tile n = tiles.get(key(tile.ti + a, tile.tj + b));
+                    if (n != null && n != tile && !fresh.contains(n)) java.util.Arrays.fill(n.oroStale, true);
+                }
+            }
+        }
         // the new tiles' weather: their ground first (orography needs the neighbours'), then the air
         for (Tile tile : fresh) {
             for (int k = 0; k < TS * TS; k++) force(tile, k, t, day, doy);
@@ -972,6 +1018,10 @@ public final class WeatherSim {
         for (double d : new double[]{6000, 12000, 21000, 33000}) {
             ridge = Math.max(ridge, elevationAt(x - ux * d, z - uz * d, h));
         }
+        if (tile.oroStale[k] || Float.isNaN(tile.oroMean[k])) {
+            tile.oroMean[k] = oroMean(x, z, h);
+            tile.oroStale[k] = false;
+        }
         float gain = STAGE4 ? (float) RainCalibration.fracGain(tile.precip[k], tile.land[k], h) : 1f;
         WeatherModel.Forcing fc = model.forcing(toWorld(x), z, t, tile.precip[k], tile.tclim[k], h, lift, ridge, day,
                 tile.tstd[k], tile.pcv[k], doy, gain);
@@ -981,6 +1031,7 @@ public final class WeatherSim {
         f[F_OCC][k] = ls.occ();
         f[F_FT][k] = ls.target();
         f[F_PM][k] = ls.mean();
+        f[F_PDAY][k] = ls.day();
         f[F_RHB][k] = ls.rhLow();
         f[F_RH2][k] = ls.rhMid();
         f[F_RH3][k] = ls.rhHigh();
@@ -1024,6 +1075,63 @@ public final class WeatherSim {
         f[F_COR][k] = (float) (Double.isNaN(lat) ? 1.0e-4 : 2 * OMEGA * Math.sin(Math.toRadians(lat)));
         f[F_CLEG][k] = s.cloud();
         winds(tile, k);
+    }
+
+    /**
+     * The legacy rain's factor on the rain amount from the slope and the lee for the air's direction (ux, uz): the
+     * square of the rain level's factor (1 + 0.6 up)(1 − 0.6 lee), up from the slope along the wind and lee from the
+     * highest ground upwind ({@link #physics}).
+     */
+    static float oroFactor(float lift, float ridge, float elev) {
+        float up = sat01(lift * 30f);
+        float lee = Math.max(0f, Math.min(0.7f, (ridge - elev - 300f) / 1500f)) + 0.5f * sat01(-lift * 30f);
+        float o = (1f + 0.6f * up) * (1f - 0.6f * Math.min(1f, lee));
+        return o * o;
+    }
+
+    /** Directions of the steering wind for the climatological mean of the slope factor, and their weights. */
+    private static final int OR_DIRS = 16;
+    private static final float[] OR_W = new float[OR_DIRS];
+
+    static {
+        // the steering wind's directions (WeatherModel.steer): within 1.2 rad of eastward, in 15 % of the epochs turned
+        // by π(0.5 + U) (blocking); the binned density, worked out once from a fixed sequence
+        java.util.Random r = new java.util.Random(0x5EEDL);
+        int n = 200_000;
+        for (int i = 0; i < n; i++) {
+            double a = (r.nextDouble() - 0.5) * 2.4;
+            if (r.nextDouble() < 0.15) a += Math.PI * (0.5 + r.nextDouble());
+            int b = (int) Math.floorMod(Math.round(a / (2 * Math.PI) * OR_DIRS), (long) OR_DIRS);
+            OR_W[b] += 1f / n;
+        }
+    }
+
+    /**
+     * Climatological mean, over the steering wind's directions, of the slope-and-lee factor on the rain amount at the
+     * cell centred at sim metres (x, z) of ground height h. The climate's precipitation map already holds the long-run
+     * orographic pattern (wet windward slopes, dry lees): today's wind only moves rain within it, so the factor is
+     * divided by its mean (before, it multiplied the climate's rain a second time: up to 2.6 times on windward slopes).
+     * On a planet the trades and polar easterlies blow the other way (WeatherModel.steering).
+     */
+    private float oroMean(double x, double z, float h) {
+        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        double ww = Double.isNaN(lat) ? 1.0 : WeatherModel.westerlyWeight(lat);
+        float gx = (elevationAt(x + CELL_M, z, h) - elevationAt(x - CELL_M, z, h)) / (float) (2 * CELL_M);
+        float gz = (elevationAt(x, z + CELL_M, h) - elevationAt(x, z - CELL_M, h)) / (float) (2 * CELL_M);
+        double sum = 0, wsum = 0;
+        for (int d = 0; d < OR_DIRS; d++) {
+            double a = 2 * Math.PI * d / OR_DIRS;
+            double w = ww * OR_W[d] + (1 - ww) * OR_W[Math.floorMod(OR_DIRS / 2 - d, OR_DIRS)];   // mirrored east-west
+            if (w <= 0) continue;
+            double ux = Math.cos(a), uz = Math.sin(a);
+            float ridge = h;
+            for (double dd : new double[]{6000, 12000, 21000, 33000}) {
+                ridge = Math.max(ridge, elevationAt(x - ux * dd, z - uz * dd, h));
+            }
+            sum += w * oroFactor((float) (ux * gx + uz * gz), ridge, h);
+            wsum += w;
+        }
+        return (float) Math.max(0.05, sum / Math.max(1e-9, wsum));
     }
 
     /** Ground elevation (m) at world metres from the tiles held, else {@code fallback}. */
@@ -1271,6 +1379,25 @@ public final class WeatherSim {
     // Sub-grid convective showers (physical sim): where in its 3 km cell the cell's convective rain falls
     // ------------------------------------------------------------------
 
+    /** In-shower rate of the legacy storms against the day's mean wet-hour rate ({@link WeatherModel#wetIntensity}). */
+    static final double SHOWER_I = 4.0;
+
+    /**
+     * Rain of a legacy storm's shower, 0..1, from its {@link #showerMask}: only the mature stage rains. A convective
+     * cell rains through its mature stage, about the middle third to half of its life (Byers &amp; Braham 1949:
+     * cumulus 10-15 min, mature 15-30 min, dissipating ~30 min), so a shower rains where its generation is more than
+     * half faded in: the area raining at a time is about the showers' cover, not the two crossfading generations'
+     * union (about 2.5 times the cover).
+     */
+    static float mature(float mask) {
+        return Math.max(0f, 2f * mask - 1f);
+    }
+
+    /** Mean of {@link #mature} over the area against the cover (measured on the shower lattice: 0.47-0.65). */
+    static float matureMean(float cover) {
+        return 0.41f + 0.7f * cover;
+    }
+
     /** Spacing (m) of the shower lattice, life (game s) of one generation of showers. */
     private static final double SHOWER_M = 7000.0, SHOWER_LIFE_S = 30.0;
 
@@ -1412,8 +1539,17 @@ public final class WeatherSim {
         float q = Math.max(0.1f, st[Q]);
         float qsfc = land * hum * qs(teq) + (1f - land) * 0.8f * qs(tsfc);
         float kq = (qsfc > q ? 1f / 3500f : 1f / 9000f) * wf;
-        // (rain takes water out of the air as it falls)
-        q = (q + d * (kq * qsfc + hum * qs(at) / 14400f)) / (1f + d * (kq + 1f / 14400f + st[R] / 4000f));
+        // (rain takes water out of the air as it falls; the storms' showers rain the boundary layer's own water: their
+        // mean rate over the cell, P mm/h, takes P·τ/3600 kg/m² per game second out of the layer's ρ·h·q, so storms
+        // can rain no more than the ground evaporates into the layer and the air brings: they die when it is spent)
+        float sOld = sat01(st[S]);
+        // (air-mass storms only: the storms embedded in the large-scale rain only gather its water, Snapshot.legacyRain)
+        double pLs0 = 8.0 * f[F_RAIN][k] * f[F_RAIN][k] * oroFactor(f[F_LIFT][k], f[F_RIDGE][k], tile.elev[k]) / tile.oroMean[k];
+        float cov = showerCover(sOld);
+        double pConv = cov * matureMean(cov) * SHOWER_I * WeatherModel.wetIntensity(at) * sat01(2f * sOld) * (1 - embedded(pLs0));
+        float drain = (float) (1000.0 * WeatherSimPhysics.TAU / 3600.0 / RHO_AIR * pConv
+                / (Math.max(250f, st[H]) * Math.max(0.5f, q)));
+        q = (q + d * (kq * qsfc + hum * qs(at) / 14400f)) / (1f + d * (kq + 1f / 14400f + st[R] / 4000f + drain));
         q = Math.min(q, 1.15f * qs(at));
 
         // the boundary layer: deep over heated land by day and over sea warmer than the air
@@ -1447,18 +1583,36 @@ public final class WeatherSim {
         // cold air over a much warmer sea
         float convLand = heat * sat01((q - 8f) / 6f) * sat01((at - 14f) / 10f);
         float convSea = sat01((instab - 4f) / 6f) * sat01((q - 7f) / 6f) * 0.5f;
-        float conv = land * convLand + (1f - land) * convSea;
+        // only where the air around is moist enough: dry air mixed into the plumes kills them (the rate rises from
+        // nothing at 50 % to full at 80 % relative humidity: Bretherton, Peters & Back 2004, Holloway & Neelin 2009, as
+        // the physical column's stage 6); before, hot dry-climate afternoons stormed most days
+        float conv = (land * convLand + (1f - land) * convSea) * sat01((hum - 0.5f) / 0.3f);
         float sGen = Math.max(f[F_THUN][k], sat01((conv - 0.45f) / 0.35f) * (0.5f + 0.5f * up));
+        // storms grow over a couple of hours of model time and die over about six once nothing feeds them (organised
+        // systems live 6-12 h, single cells under one: Houze 2004); before, 8 and 24 model hours
         float s = st[S];
-        s = relax(s, d, sGen > s ? 1f / 400f : 1f / 1200f, sGen, 0f, 0f);
+        s = relax(s, d, sGen > s ? 1f / STORM_GROW_S : 1f / STORM_DECAY_S, sGen, 0f, 0f);
 
-        // rain: the large-scale bands (heavier up a slope, little in the lee), deep cloud, storms
-        float rGen = Math.max(f[F_RAIN][k] * (1f + 0.6f * up) * (1f - 0.6f * Math.min(1f, lee)),
-                0.4f * sat01((c - 0.8f) / 0.2f) * sat01((h - lcl - 600f) / 800f));
-        rGen = Math.max(rGen, 0.9f * s);
+        // rain: the large-scale rain (WeatherModel.rainLevel, the climate's amount), heavier where today's wind blows up
+        // a slope and lighter in the lee, by the factor against its climatological mean (the climate map holds the mean
+        // pattern; oroMean). It follows its forcing within the time cloud water takes to turn into rain and fall out,
+        // τ_c + τ_f ≈ 2000 s of model time (Smith & Barstad 2004), about 28 game seconds: before, 200-250 game s (4-5
+        // model hours) smeared every rain area into a long tail. The storms' showers are added where the air is read
+        // (Snapshot.sample); drizzle from deep boundary-layer cloud is below 0.1 mm/h (Khairoutdinov & Kogan 2000) and
+        // is no longer shown as 1.3 mm/h rain.
+        // The storms' showers draw on the same water: what they have rained over the last days (convMean) is taken from
+        // the large-scale rain, so that both together rain the day's rate, the climate's (or the GCM's) water.
+        tile.convMean[k] = relax(tile.convMean[k], d, 1f / CONV_MEAN_S, (float) pConv, 0f, 0f);
+        float share = Math.max(0f, 1f - tile.convMean[k] / Math.max(1e-4f, f[F_PDAY][k]));
+        float pLs = (float) pLs0 * share;
+        // the rain follows its source as a rate (mm/h), not as a level: the water is what is conserved (relaxing the
+        // level, √(P/8), and carrying it smooths it, and the mean of its square, the rate, fell by up to a quarter)
         float r = st[R];
-        r = relax(r, d, rGen > r ? 1f / 200f : 1f / 250f, rGen, 0f, 0f);
-        r = Math.min(r, Math.max(c, s));
+        float pR = relax(8f * r * r, d, 1f / RAIN_TAU_S, Math.min(8f, pLs), 0f, 0f);
+        r = (float) Math.sqrt(pR / 8f);
+        // only under cloud: the cell's own, or the systems' cloud that brings the rain (the cell's own lags it by hours
+        // where a rain area moves in, and capped the rain there)
+        r = Math.min(r, Math.max(Math.max(c, f[F_SYN][k]), s));
 
         // the middle and high cloud: the large-scale weather's, and storms' outflow (anvils)
         float mGen = Math.max(f[F_MID][k], 0.7f * s);
@@ -1497,6 +1651,23 @@ public final class WeatherSim {
         st[OPEN] = open;
         st[WAVES] = waves;
     }
+
+    /** Averaging time (game s) of the storms' rain over a cell, {@link Tile#convMean}: two model days. */
+    static final float CONV_MEAN_S = (float) (2 * 86400 / WeatherSimPhysics.TAU);
+
+    /** How much (0..1) a storm is embedded in large-scale rain of pLs mm/h (none below 0.1 mm/h, a wet hour). */
+    static double embedded(double pLs) {
+        return Math.max(0.0, Math.min(1.0, pLs / WeatherModel.WET_MM));
+    }
+
+    /** Density of the boundary layer's air (kg/m³). */
+    static final double RHO_AIR = 1.2;
+
+    /** Growth and decay times (game s) of the legacy storms: 2 and 6 hours of model time. */
+    static final float STORM_GROW_S = (float) (2 * 3600 / WeatherSimPhysics.TAU), STORM_DECAY_S = (float) (6 * 3600 / WeatherSimPhysics.TAU);
+
+    /** Response time (game s) of the legacy rain to its forcing: τ_c + τ_f ≈ 2000 model s (Smith &amp; Barstad 2004). */
+    static final float RAIN_TAU_S = (float) (2000.0 / WeatherSimPhysics.TAU);
 
     /** x relaxed for d seconds towards a at rate ka and towards b at rate kb (backward Euler). */
     private static float relax(float x, float d, float ka, float a, float kb, float b) {

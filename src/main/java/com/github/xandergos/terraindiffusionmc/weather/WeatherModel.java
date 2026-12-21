@@ -13,14 +13,15 @@ import java.util.Random;
  * <ul>
  *   <li><b>Moving systems.</b> A moisture field of large systems (~500 km) and rain bands
  *   (~60 km) drifts with a steering wind that changes direction and speed every game day and a
- *   half, and evolves as it goes. Rain falls where the field is low enough for the place's
- *   climate: the share of the time it rains follows the annual precipitation of the place.</li>
- *   <li><b>Orography.</b> Air forced up a slope rains more, and the lee of a high range lies in
- *   a rain shadow, depending on today's wind, not only on the climate average.</li>
+ *   half, and evolves as it goes. The climate's water for the day falls on the field's lowest
+ *   part, sized so that the share of wet hours is the observed one for that amount and temperature, with observed
+ *   intensities inside ({@link #rainLevel}): the long-run total is the climate's.</li>
+ *   <li><b>Orography.</b> The cloud thickens up a slope and thins in the lee of a high range with today's wind;
+ *   the rain's orographic pattern is the climate map's, moved about by today's wind in {@link WeatherSim}.</li>
  *   <li><b>Temperature.</b> The seasons ({@link Seasons}: the climate's own yearly cycle), warm
  *   and cold spells (a few degrees either way), cooling under rain, and a day-night swing, wide in
  *   dry climates and in summer, damped by cloud, shift the snow line up and down.</li>
- *   <li><b>Seasonal rain.</b> The share of the time it rains follows the climate's rain season:
+ *   <li><b>Seasonal rain.</b> The amount follows the climate's rain season:
  *   dry summers and wet winters around the Mediterranean, a summer monsoon in the seasonal tropics,
  *   summer showers inland; the year's total stays the climate's.</li>
  *   <li><b>Humidity.</b> Moist air near the rain bands and in wet climates, dry air in the fair
@@ -109,9 +110,11 @@ public final class WeatherModel {
      * @param v500   the same towards +z (south)
      * @param u250   the GCM's 250 hPa wind (m/s, x east), else NaN
      * @param v250   the same towards +z (south)
+     * @param day    the rate (mm per model hour) the rain here is drawn from today: the climate's for the day, or on a
+     *               planet the GCM's bias-corrected rate now ({@link #rainLevel})
      */
     public record LargeScale(float rate, float occ, float frac, float target, float mean, float rhLow, float rhMid,
-                             float rhHigh, float omega, float u500, float v500, float u250, float v250) {
+                             float rhHigh, float omega, float u500, float v500, float u250, float v250, float day) {
     }
 
     /** What the weather knows of a place: its climate and the lie of the land. NaN where unknown. */
@@ -178,6 +181,9 @@ public final class WeatherModel {
      * normalisation that makes the large-scale rate's mean the climate's ({@link LargeScale#rate}); same for the texture.
      */
     private final float[] meanR2 = new float[201], meanR2Tex = new float[201];
+    /** Quantiles of the moisture field (and of the texture) at the shares (k / FINE_N)²: the rain areas' ranks. */
+    private static final int FINE_N = 400;
+    private final float[] fine = new float[FINE_N + 1], fineTex = new float[FINE_N + 1];
 
     /**
      * The steering displacement at the start of each epoch 0..n-1 (cumulative, summed in epoch order), replaced whole
@@ -208,12 +214,14 @@ public final class WeatherModel {
         }
         Arrays.sort(v);
         for (int k = 0; k <= 200; k++) quantiles[k] = v[Math.min(n - 1, (int) ((long) k * n / 200))];
+        fineTable(v, fine);
         for (int i = 0; i < n; i++) {
             float sx = r.nextFloat() * 1000f, sz = r.nextFloat() * 1000f, st = r.nextFloat() * 1000f;
             v[i] = texture(sx, sz, st);
         }
         Arrays.sort(v);
         for (int k = 0; k <= 200; k++) quantilesTex[k] = v[Math.min(n - 1, (int) ((long) k * n / 200))];
+        fineTable(v, fineTex);
         meanR2(v, quantilesTex, meanR2Tex);
         for (int i = 0; i < n; i++) {
             float sx = r.nextFloat() * 1000f, sz = r.nextFloat() * 1000f, st = r.nextFloat() * 1000f;
@@ -221,6 +229,15 @@ public final class WeatherModel {
         }
         Arrays.sort(v);
         meanR2(v, quantiles, meanR2);
+    }
+
+    /** Quantiles of the sorted samples v at the shares (k / FINE_N)², k = 0..FINE_N: fine where the rain areas lie. */
+    private static void fineTable(float[] v, float[] out) {
+        int n = v.length;
+        for (int k = 0; k <= FINE_N; k++) {
+            double u = (k / (double) FINE_N) * (k / (double) FINE_N);
+            out[k] = v[(int) Math.min(n - 1, Math.round(u * (n - 1)))];
+        }
     }
 
     /** E[r₀²] of the sorted samples v at each tabled fraction (r₀ = min(1, (threshold − m)/0.1)^0.8, see forcing). */
@@ -555,6 +572,9 @@ public final class WeatherModel {
         target0 = frac0;
         double meanRate = precip * sP / 8766.0;   // mm per model hour (one model year = 8766 model hours)
         double lsRate = meanRate;
+        // the rain that falls here (rainLevel): the climate's rate for the day, or the GCM's
+        double dayRate = meanRate;
+        final double tDay = temp + season;
         float rhLow = Float.NaN, rhMid = Float.NaN, rhHigh = Float.NaN, omega = Float.NaN;
         float u5 = Float.NaN, v5 = Float.NaN, u2 = Float.NaN, v2 = Float.NaN;
         if (gcm != null) {
@@ -571,6 +591,7 @@ public final class WeatherModel {
             target0 = base0;
             meanRate = precip / 8766.0;
             lsRate = pr / 24.0;
+            dayRate = lsRate;
             double[] rh = gcm.relHumidity(x, z);
             rhLow = (float) rh[0];
             rhMid = (float) rh[1];
@@ -602,7 +623,10 @@ public final class WeatherModel {
         final boolean tex = gcm != null;
         float m = direct ? moisture(sx, sz, st, mx, mz, mt) : airField(moistF, wW, ax, az, bx, bz, cm);
 
-        float rain = (float) Math.pow(clamp01((threshold(frac, tex) - m) / 0.10f), 0.8);
+        // the rain: the day's rate on rain areas sized to the observed share of wet hours, with observed intensities
+        // inside them (rainLevel); frac (with today's slope and shadow) shapes the cloud around them as before
+        float rain = rainLevel(m, tex, dayRate, tDay);
+        target0 = (float) rainShare(dayRate, tDay);
         // the ascent: strongest in the rain areas (r₀²), weak over the cloud shield around them (twice their area), where
         // the rising air approaching the rain is brought to saturation (closure: frontal cloud shields are about twice
         // as wide as their rain, cf. the legacy cloud band); the climate's rate spread over both, its mean kept
@@ -731,11 +755,122 @@ public final class WeatherModel {
         return new Forcing(new Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, form, mid, high, lens,
                 0f, 0f, 0f), synoptic, fairCu, heating, advU, advV, season, seaSeason,
                 new LargeScale((float) lsRate, Math.max(occ, asc), frac0, target0, (float) meanRate, rhLow, rhMid, rhHigh, omega,
-                        u5, v5, u2, v2));
+                        u5, v5, u2, v2, (float) dayRate));
     }
 
     private static float clamp01(float v) {
         return v < 0f ? 0f : (v > 1f ? 1f : v);
+    }
+
+    // ------------------------------------------------------------------
+    // How often and how hard it rains (observed hourly statistics)
+    // ------------------------------------------------------------------
+
+    /**
+     * Mean intensity (mm/h) of the hours with at least {@link #WET_MM} at 15 degC: the near-global hourly frequency
+     * (Trenberth &amp; Zhang 2018: 11.0 % of the hours at 0.25 deg, 8.2 % over land; gauge-trained PPDIST, Beck et al.
+     * 2020: 7.4 % of 3-hour periods over land, about a quarter fewer hours) against the land's mean precipitation
+     * (GPCP, about 2.1 mm/day) gives 1.4-1.7 mm/h at a point at the ~20 degC under which most land rain falls.
+     */
+    static final double WET_I15 = 1.2;
+    /**
+     * Growth of the wet-hour intensity with the day's temperature (per K): the water a saturated column holds grows by
+     * Clausius-Clapeyron's ~6-7 %/K, and rain rates with it (Trenberth et al. 2003); winter rain is lighter and more
+     * frequent, summer rain heavier and rarer at the same amount (as station records show, e.g. KNMI De Bilt).
+     */
+    static final double WET_CC = 0.06;
+    /** Threshold (mm/h) of a wet hour, as in the observations above. */
+    static final double WET_MM = 0.1;
+    /** Most of the hours it may rain (the wettest monsoon seasons, Trenberth &amp; Zhang's ITCZ: over 30 %). */
+    static final double SHARE_CAP = 0.6;
+    /**
+     * Shape of the distribution of rain rates inside the rain areas: a stretched exponential (Weibull) with exponent 2/3,
+     * the form Wilson &amp; Toumi (2005) derive for heavy rain from the product of moisture, ascent and efficiency.
+     */
+    static final double WEIBULL_K = 2.0 / 3.0;
+    /** Rate (mm/h) of rain level 1: the contract rain = sqrt(P / 8 mm/h); heavier rain is shown as level 1. */
+    static final double P_TOP = 8.0;
+
+    /** Mean rate (mm/h) of a wet hour on a day of mean temperature tDay (degC). */
+    public static double wetIntensity(double tDay) {
+        double t = Double.isNaN(tDay) ? 10.0 : Math.max(-15.0, Math.min(30.0, tDay));
+        return WET_I15 * Math.exp(WET_CC * (t - 15.0));
+    }
+
+    /** Share of the hours with at least 0.1 mm/h at a mean rate (mm/h) on a day of mean temperature tDay. */
+    public static double rainShare(double rate, double tDay) {
+        return rate > 0 ? Math.min(SHARE_CAP, rate / wetIntensity(tDay)) : 0.0;
+    }
+
+    /** log λ (mm/h) of the Weibull scale for the table below. */
+    private static final double LAM_LO = Math.log(0.02), LAM_HI = Math.log(40.0);
+    private static final int LAM_N = 240;
+    /** G(λ) = E[min(X, P_TOP)] / P(X ≥ WET_MM): the mean wet-hour rate a scale λ gives (the rising branch). */
+    private static final double[] LAM_G = new double[LAM_N + 1];
+    private static final int LAM_MIN;
+
+    static {
+        int best = 0;
+        for (int i = 0; i <= LAM_N; i++) {
+            double lam = Math.exp(LAM_LO + (LAM_HI - LAM_LO) * i / LAM_N);
+            double mean = 0, n = 400, dx = P_TOP / n;
+            for (int j = 0; j < n; j++) mean += survive((j + 0.5) * dx, lam) * dx;   // E[min(X, c)] = ∫0^c S
+            LAM_G[i] = mean / Math.max(1e-300, survive(WET_MM, lam));
+            if (LAM_G[i] < LAM_G[best]) best = i;
+        }
+        LAM_MIN = best;
+    }
+
+    private static double survive(double x, double lam) {
+        return Math.exp(-Math.pow(x / lam, WEIBULL_K));
+    }
+
+    /** The Weibull scale whose wet-hour mean (capped at the top level) is I mm/h. */
+    private static double lambdaFor(double I) {
+        int lo = LAM_MIN, hi = LAM_N;
+        if (I <= LAM_G[lo]) return Math.exp(LAM_LO + (LAM_HI - LAM_LO) * lo / LAM_N);
+        if (I >= LAM_G[hi]) return Math.exp(LAM_HI);
+        while (hi - lo > 1) {
+            int mid = (lo + hi) >>> 1;
+            if (LAM_G[mid] < I) lo = mid;
+            else hi = mid;
+        }
+        double f = (I - LAM_G[lo]) / (LAM_G[hi] - LAM_G[lo]);
+        return Math.exp(LAM_LO + (LAM_HI - LAM_LO) * (lo + f) / LAM_N);
+    }
+
+    /** Share of the moving field below m (the inverse of the quantile table). */
+    private float below(float m, boolean tex) {
+        float[] q = tex ? fineTex : fine;
+        if (m <= q[0]) return 0f;
+        if (m >= q[FINE_N]) return 1f;
+        int lo = 0, hi = FINE_N;
+        while (hi - lo > 1) {
+            int mid = (lo + hi) >>> 1;
+            if (q[mid] <= m) lo = mid;
+            else hi = mid;
+        }
+        float d = q[hi] - q[lo];
+        double k = lo + (d > 0 ? (m - q[lo]) / d : 0f);
+        return (float) ((k / FINE_N) * (k / FINE_N));
+    }
+
+    /**
+     * Rain level (0..1, rain = sqrt(P / 8 mm/h)) at moisture m: the rate (mm/h) falls on the share of the moving field
+     * with the lowest moisture, sized so that the hours of at least 0.1 mm/h are rate / wetIntensity of the observed
+     * share; inside, the rate grows from nothing at the edge to the cores along the Weibull quantiles (the field's
+     * moisture ranks the place within the rain area), so that its mean over the field is the rate: the long-run total is
+     * the climate's (P = moisture convergence + evaporation), never more.
+     */
+    private float rainLevel(float m, boolean tex, double rate, double tDay) {
+        if (!(rate > 1e-6)) return 0f;
+        double f = rainShare(rate, tDay);
+        double lam = lambdaFor(rate / f);
+        double area = Math.min(0.9, f / survive(WET_MM, lam));
+        double u = below(m, tex);
+        if (u >= area) return 0f;
+        double p = lam * Math.pow(-Math.log(Math.max(1e-6, u / area)), 1.0 / WEIBULL_K);
+        return (float) Math.sqrt(Math.min(P_TOP, p) / P_TOP);
     }
 
     /**
