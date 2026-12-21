@@ -40,9 +40,10 @@ import java.util.zip.ZipOutputStream;
  * served as one zip.
  *
  * <p>Projections: flat (equirectangular, with a world file and the sphere's .prj), Robinson, globe (orthographic about
- * a chosen centre, with a Rayleigh haze to the limb and a thin limb glow), north and south polar (azimuthal
+ * a chosen centre, with a Rayleigh haze to the limb and a thin limb glow), Lambert azimuthal equal-area (about a box's
+ * middle or the view's centre: true areas and shapes at high latitudes), north and south polar (azimuthal
  * equidistant to 12 degrees past the equator) on planet worlds; the block map's own plane (with a world file in block
- * coordinates) everywhere.
+ * coordinates) everywhere. Each pixel averages its footprint on the world ({@link ExplorerRender#paintRows}).
  *
  * <p>One export runs at a time on a low-priority thread; rows are painted on {@link ExplorerPool}. Detail tiles and
  * climate tiles are asked for through the explorer's caches, so the terrain pipeline keeps running one job at a time
@@ -310,6 +311,93 @@ final class ExplorerExport {
         String name() {
             return sg > 0 ? "north-polar azimuthal equidistant" : "south-polar azimuthal equidistant";
         }
+    }
+
+    /**
+     * Lambert azimuthal equal-area about any centre (oblique; polar when the centre is a pole): true area everywhere and
+     * true shape near the centre, with no seam and nothing special at a pole, so a high-latitude box keeps its outline.
+     * Unit-sphere coordinates: rho = 2 sin(c / 2) at angular distance c from the centre (2 at the antipode); the picture
+     * shows {@code R} pixels per unit about pixel (cx, cy).
+     */
+    static final class Laea extends Proj {
+        final double lat0, lon0, R, s0, c0, cx, cy, rhoMax;
+
+        Laea(int w, int h, double lat0, double lon0, double R, double cx, double cy, double rhoMax) {
+            super(w, h, true);
+            this.lat0 = lat0;
+            this.lon0 = lon0;
+            this.R = R;
+            this.cx = cx;
+            this.cy = cy;
+            this.rhoMax = rhoMax;
+            this.s0 = Math.sin(lat0 * D2R);
+            this.c0 = Math.cos(lat0 * D2R);
+        }
+
+        /** Unit coordinates {u east, v down} of a place seen from (lat0, lon0). */
+        static double[] unit(double lat0, double lon0, double lat, double lon) {
+            double s0 = Math.sin(lat0 * D2R), c0 = Math.cos(lat0 * D2R);
+            double dl = wrapDeg(lon - lon0) * D2R, la = lat * D2R, cl = Math.cos(la), sl = Math.sin(la), cd = Math.cos(dl);
+            double k = Math.sqrt(2 / Math.max(1e-12, 1 + s0 * sl + c0 * cl * cd));
+            return new double[]{k * cl * Math.sin(dl), -k * (c0 * sl - s0 * cl * cd)};
+        }
+
+        @Override
+        boolean inv(double x, double y, double[] o) {
+            double X = (x - cx) / R, Y = -(y - cy) / R, rho = Math.hypot(X, Y);
+            if (rho > rhoMax || rho > 2) return false;
+            if (rho < 1e-12) { o[0] = lat0; o[1] = wrapDeg(lon0); return true; }
+            double c = 2 * Math.asin(Math.min(1, rho / 2)), sc = Math.sin(c), cc = Math.cos(c);
+            o[0] = Math.asin(Math.max(-1, Math.min(1, cc * s0 + Y * sc * c0 / rho))) / D2R;
+            o[1] = wrapDeg(lon0 + Math.atan2(X * sc, rho * c0 * cc - Y * s0 * sc) / D2R);
+            return true;
+        }
+
+        @Override
+        double[] fwd(double lat, double lon) {
+            double[] q = unit(lat0, lon0, lat, lon);
+            if (Math.hypot(q[0], q[1]) > rhoMax) return null;
+            return new double[]{cx + q[0] * R, cy + q[1] * R};
+        }
+
+        @Override
+        boolean disc() {
+            return true;
+        }
+
+        @Override
+        String name() {
+            return "lambert azimuthal equal-area";
+        }
+    }
+
+    /**
+     * A Lambert azimuthal equal-area view of a latitude-longitude box, centred on its middle (on the pole for a polar
+     * cap) and fitted to its outline; a box larger than a hemisphere shows the hemisphere's disc.
+     */
+    static Laea regionLaea(int width, double la0, double la1, double lo0, double span) {
+        double clat = (la0 + la1) / 2, clon = wrapDeg(lo0 + span / 2);
+        if (span >= 359.9 && la1 >= 89.99) clat = 90;
+        else if (span >= 359.9 && la0 <= -89.99) clat = -90;
+        double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9, far = 0;
+        int n = 96;
+        for (int a = 0; a <= n; a++)
+            for (int b = 0; b <= n; b++) {
+                double[] q = Laea.unit(clat, clon, la0 + (la1 - la0) * a / n, lo0 + span * b / n);
+                far = Math.max(far, Math.hypot(q[0], q[1]));
+                u0 = Math.min(u0, q[0]); u1 = Math.max(u1, q[0]);
+                v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
+            }
+        double hemi = Math.sqrt(2);   // 90 degrees from the centre
+        if (far > hemi) { u0 = -hemi; u1 = hemi; v0 = -hemi; v1 = hemi; }
+        double pu = (u1 - u0) * 0.03, pv = (v1 - v0) * 0.03;
+        u0 -= pu; u1 += pu; v0 -= pv; v1 += pv;
+        if (u1 - u0 < 1e-5 || v1 - v0 < 1e-5) throw new IllegalArgumentException("The selection is too small.");
+        int h = (int) Math.max(16, Math.round(width * (v1 - v0) / (u1 - u0)));
+        if (h > MAX_W) { width = (int) Math.max(16, width * (double) MAX_W / h); h = MAX_W; }
+        width &= ~1;
+        double R = width / (u1 - u0);
+        return new Laea(width, h, clat, clon, R, -u0 * R, -v0 * R, hemi * 1.0001);
     }
 
     /** The block map's own plane: a box of native pixels (x east, z south). */
@@ -608,6 +696,19 @@ final class ExplorerExport {
                     if (gb[3] < 359.9 || gb[1] - gb[0] < 179.9) job.box = geoBox(gb[0], gb[1], gb[2], gb[3]);
                 }
             }
+            case "laea" -> {
+                double[] gb = selGeo(sel, selType, planet);
+                Laea l;
+                if (gb == null) {   // the hemisphere about the centre
+                    double r = Math.sqrt(2) * 1.0001;
+                    l = new Laea(width, width, cLat, cLon, width / 2.0 * 0.96 / r, width / 2.0, width / 2.0, r);
+                } else {
+                    l = regionLaea(width, gb[0], gb[1], gb[2], gb[3]);
+                    if (gb[3] < 359.9 || gb[1] - gb[0] < 179.9) job.box = geoBox(gb[0], gb[1], gb[2], gb[3]);
+                }
+                job.proj = l;
+                nativePerPx = WorldPlanet.periodNative() / (2 * Math.PI * l.R);
+            }
             case "north", "south" -> {
                 job.proj = new Polar(width, "north".equals(projection), cLon);
                 nativePerPx = 2 * RHO_MAX / (2 * Math.PI) * WorldPlanet.periodNative() / (width * 0.98);
@@ -900,6 +1001,7 @@ final class ExplorerExport {
             ExplorerRaster.Sources src = new ExplorerRaster.Sources(job.detail, job.level, needs, wg, clk);
             src.cancelled = () -> job.cancelled;
             src.pixelNative = job.smooth ? Math.max(1e-3, job.nativePerPx) : 0;
+            src.groundMetric = planet && pr.geo;   // a picture of the sphere: its slopes in the sphere's metres
             if (src.natives != null && job.cachedOnly) { src.natives.cachedOnly = true; src.nativeFallback = true; }
             // ---- vectors in output pixels
             List<Seg> segs = new ArrayList<>();
@@ -1021,6 +1123,7 @@ final class ExplorerExport {
         if (p instanceof Equi e) return (float) (e.span / 360.0 * WorldPlanet.periodMetres() / p.w);
         if (p instanceof Robinson r) return (float) ((r.u1 - r.u0) / (2 * Math.PI * ROB_A) * WorldPlanet.periodMetres() / p.w);
         if (p instanceof Globe) return (float) (WorldPlanet.periodMetres() / Math.PI / (p.w * 0.94));
+        if (p instanceof Laea l) return (float) (WorldPlanet.periodMetres() / (2 * Math.PI * l.R));
         return (float) (2 * RHO_MAX / (2 * Math.PI) * WorldPlanet.periodMetres() / (p.w * 0.98));
     }
 
@@ -1695,6 +1798,10 @@ final class ExplorerExport {
         } else if (job.proj instanceof Globe g) {
             pr.put("centre", Map.of("lat", g.lat0, "lon", g.lon0));
             pr.put("disc_radius_px", g.R);
+        } else if (job.proj instanceof Laea l) {
+            pr.put("centre", Map.of("lat", l.lat0, "lon", l.lon0));
+            pr.put("px_per_unit", l.R);
+            pr.put("units", "unit sphere: rho = 2 sin(c/2) at angular distance c from the centre");
         } else if (job.proj instanceof Polar p) {
             pr.put("pole", p.sg > 0 ? "north" : "south");
             pr.put("central_meridian", p.lon0);

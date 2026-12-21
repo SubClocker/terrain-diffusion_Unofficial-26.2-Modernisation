@@ -3269,6 +3269,38 @@ function worldTexture() {
   return world.tex;
 }
 
+// ── East-west levels of the texture, for pixels that span many of its columns ──
+// The texture is plate carree: towards a pole its rows are rings ever shorter on the sphere, so a globe or polar-map
+// pixel there spans 1 / cos(latitude) more of its columns than of its rows, and near the pole a whole row. Level k
+// averages 2^k columns of each row (the last level is the row's mean: a pole's ring), and such a pixel reads the level
+// of its east-west footprint instead of one column of it, which would alias into streaks fanning out from the pole.
+function worldRipmap() {
+  const r = world.rip;
+  if (r && r.tex === world.tex) return r.lv;
+  const TH = world.th, lv = [world.tex];
+  for (let w = world.tw >> 1, k = 1; w >= 1; w >>= 1, k++) {
+    const src = lv[k - 1], dst = new Uint32Array(w * TH), up = k & 1;   // floor and ceiling halves in turn: no drift
+    for (let y = 0; y < TH; y++) {
+      const so = y * w * 2, d0 = y * w;
+      for (let x = 0; x < w; x++) {
+        const a = src[so + 2 * x], b = src[so + 2 * x + 1], h = ((a ^ b) & 0xfefefefe) >>> 1;
+        dst[d0 + x] = (up ? (a | b) - h : (a & b) + h) >>> 0;
+      }
+    }
+    lv.push(dst);
+  }
+  world.rip = { tex: world.tex, lv };
+  return lv;
+}
+/** The texture at lat, lon (radians) averaged over `ratio` of its columns: the two levels either side, blended. */
+function ripSample(lv, ratio, lat, lon) {
+  const TW = world.tw, TH = world.th, K = lv.length - 1, l = Math.min(K, Math.log2(ratio)), k0 = Math.floor(l), k1 = Math.min(K, k0 + 1), t = l - k0;
+  const y = clamp(((0.5 - lat / Math.PI) * TH) | 0, 0, TH - 1);
+  let f = (lon / TAU + 0.5) % 1; if (f < 0) f += 1;
+  const w0 = TW >> k0, w1 = TW >> k1, a = lv[k0][y * w0 + Math.min(w0 - 1, (f * w0) | 0)], b = lv[k1][y * w1 + Math.min(w1 - 1, (f * w1) | 0)], u = 1 - t;
+  return 0xff000000 | ((((a >> 16) & 255) * u + ((b >> 16) & 255) * t) << 16) | ((((a >> 8) & 255) * u + ((b >> 8) & 255) * t) << 8) | ((a & 255) * u + (b & 255) * t);
+}
+
 // ── Raster: every pixel of the view looked up in the texture ──
 function renderWorldRaster(maxPixels) {
   const tex = worldTexture();
@@ -3285,6 +3317,7 @@ function renderWorldRaster(maxPixels) {
   const lon0 = world.lon0 * D2R, PI = Math.PI;
   const txOf = lon => { let f = (lon / TAU + 0.5) % 1; if (f < 0) f += 1; return Math.min(TW - 1, (f * TW) | 0); };
   const tyOf = lat => clamp(((0.5 - lat / PI) * TH) | 0, 0, TH - 1);
+  const lv = v === 'globe' || v === 'north' || v === 'south' ? worldRipmap() : null, S = inv * TH / PI;   // texels a pixel spans per radian
   if (v === 'globe') {
     const s0 = Math.sin(world.lat0 * D2R), c0 = Math.cos(world.lat0 * D2R);
     for (let y = 0; y < rh; y++) {
@@ -3298,9 +3331,14 @@ function renderWorldRaster(maxPixels) {
           } else out[ro + x] = BG;
           continue;
         }
-        const z = Math.sqrt(1 - r2);
-        const lat = Math.asin(clamp(z * s0 + Y * c0, -1, 1)), lon = lon0 + Math.atan2(X, z * c0 - Y * s0);
-        const c = tex[tyOf(lat) * TW + txOf(lon)];
+        const z = Math.sqrt(1 - r2), D = z * c0 - Y * s0, h2 = X * X + D * D;
+        const lat = Math.asin(clamp(z * s0 + Y * c0, -1, 1)), lon = lon0 + Math.atan2(X, D);
+        // the pixel's span of longitude over its span of latitude, in texels (|grad lon|, |grad lat| of the view)
+        const zz = Math.max(z, 1e-3), hl = Math.sqrt(Math.max(h2, 1e-12));
+        const ga = D + c0 * X * X / zz, gb = X * (c0 * Y / zz + s0), gc = s0 * X / zz, gd = c0 - s0 * Y / zz;
+        const gLon = Math.sqrt(ga * ga + gb * gb) / Math.max(h2, 1e-12), gLat = Math.sqrt(gc * gc + gd * gd) / hl;
+        const ratio = Math.max(1, gLon * S) / Math.max(1, gLat * S);
+        const c = ratio > 1.4 ? ripSample(lv, ratio, lat, lon) : tex[tyOf(lat) * TW + txOf(lon)];
         const sh = 0.8 + 0.2 * Math.sqrt(z), a = 1 - Math.exp(-0.035 / Math.max(0.02, z)), b = sh * (1 - a);   // Rayleigh haze, thicker at the limb
         out[ro + x] = 0xff000000 | ((((c >> 16) & 255) * b + 143 * a) << 16) | ((((c >> 8) & 255) * b + 180 * a) << 8) | ((c & 255) * b + 227 * a);
       }
@@ -3329,7 +3367,8 @@ function renderWorldRaster(maxPixels) {
       for (let x = 0; x < rw; x++) {
         const u = (x + 0.5 - hx) * inv + ox, rho = Math.sqrt(u * u + w * w);
         if (rho > RHO_MAX) { out[ro + x] = BG; continue; }
-        out[ro + x] = tex[tyOf(sg * (PI / 2 - rho)) * TW + txOf(lon0 + Math.atan2(u, sg * w))];
+        const lat = sg * (PI / 2 - rho), lon = lon0 + Math.atan2(u, sg * w), ratio = Math.max(1, S / Math.max(rho, 1e-9)) / Math.max(1, S);   // a ring of radius rho: 1 / rho radians of longitude per radian
+        out[ro + x] = ratio > 1.4 ? ripSample(lv, ratio, lat, lon) : tex[tyOf(lat) * TW + txOf(lon)];
       }
     }
   }
@@ -4102,7 +4141,7 @@ function selPointer(e, kind, el) {
 }
 
 // ── Export dialog ──
-const EX_PROJ = [['equi', 'Flat (equirectangular)'], ['robin', 'Robinson'], ['globe', 'Globe (orthographic)'], ['north', 'North polar'], ['south', 'South polar'], ['block', 'Block map (plane)']];
+const EX_PROJ = [['equi', 'Flat (equirectangular)'], ['robin', 'Robinson'], ['globe', 'Globe (orthographic)'], ['laea', 'Lambert azimuthal equal-area'], ['north', 'North polar'], ['south', 'South polar'], ['block', 'Block map (plane)']];
 const ex = { job: null, timer: null };
 function exportableLayers() {
   const out = [];
@@ -6133,6 +6172,8 @@ openExport = function () {
   const P = !!state.planet, v = state.view, pr = exPrefs();
   $('ex-proj').innerHTML = EX_PROJ.filter(p => P || p[0] === 'block').map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
   $('ex-proj').value = !P || v === 'map' ? 'block' : v;
+  const polarBox = () => P && state.sel && Math.abs(selCentre(state.sel).lat) >= 60;   // the flat maps stretch it 2x and more east-west
+  if (polarBox() && ($('ex-proj').value === 'equi' || $('ex-proj').value === 'robin')) $('ex-proj').value = 'laea';
   $('ex-quality').innerHTML = EX_QUALITY.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
   if (pr.w) $('ex-width').value = pr.w;
   if (pr.q) $('ex-quality').value = pr.q;
@@ -6149,15 +6190,16 @@ openExport = function () {
     const hasBox = !!s && (pj === 'block' ? s.type === 'block' : P);
     if (pj === 'block') { areas.push(['view', 'Current view']); if (hasBox) areas.push(['box', 'Selected area']); }
     else if (pj === 'equi' || pj === 'robin') { areas.push(['world', 'Whole planet']); if (v === 'equi' || v === 'robin') areas.push(['view', 'Current view']); if (hasBox) areas.push(['box', 'Selected area']); }
-    else if (pj === 'globe') { areas.push(['world', 'The hemisphere about the centre']); if (hasBox) areas.push(['box', 'Selected area, seen from above its centre']); }
+    else if (pj === 'globe' || pj === 'laea') { areas.push(['world', 'The hemisphere about the centre']); if (hasBox) areas.push(['box', 'Selected area, seen from above its centre']); }
     else areas.push(['world', 'Pole to 12° past the equator']);
     const prev = $('ex-area').value;
     $('ex-area').innerHTML = areas.map(([a, n]) => `<option value="${a}">${n}</option>`).join('');
     $('ex-area').value = areas.some(a => a[0] === prev) ? prev : (areas.some(a => a[0] === 'box') ? 'box' : areas[0][0]);
-    const c = pj === 'globe' && $('ex-area').value === 'box' && s ? selCentre(s) : exportCentre();
-    $('ex-centre').textContent = pj === 'block' ? '—' : fmtLatLon(c.lon, c.lat) + (pj === 'globe' && $('ex-area').value === 'box' ? ' (the area\'s)' : ' (the view\'s)');
+    const az = pj === 'globe' || pj === 'laea', c = az && $('ex-area').value === 'box' && s ? selCentre(s) : exportCentre();
+    $('ex-centre').textContent = pj === 'block' ? '—' : fmtLatLon(c.lon, c.lat) + (az && $('ex-area').value === 'box' ? ' (the area\'s)' : ' (the view\'s)');
     $('ex-grat').disabled = !P;
-    $('ex-note').textContent = 'Coarse data are drawn smooth at the picture\'s pixels (no cells). Rivers, lakes and biomes come with detail tiles.' +
+    $('ex-note').textContent = (polarBox() && (pj === 'equi' || pj === 'robin') && $('ex-area').value === 'box' ? 'This box is at high latitude: Lambert azimuthal equal-area or the globe show it without the flat map\'s east-west stretch. ' : '') +
+      'Coarse data are drawn smooth at the picture\'s pixels (no cells). Rivers, lakes and biomes come with detail tiles.' +
       ' Weather layers are at the time in the Weather panel.' + (ruler.pts.length > 1 && LAYER.ruler && LAYER.ruler.on ? ' The ruler\'s path is included.' : '');
     const n = [...$('ex-layers').querySelectorAll('input:checked')].length + ($('ex-comp').checked ? 1 : 0);
     $('ex-count').textContent = n ? `${n} picture${n === 1 ? '' : 's'}` : 'Nothing chosen';
@@ -6180,10 +6222,10 @@ function exportBody() {
     if (area === 'box' && state.sel && state.sel.type === 'block') selection = state.sel;
     else if (state.view === 'map') { const a = blockAt(0, 0), b = blockAt(W, H); selection = { type: 'block', x0: a.x, z0: a.z, x1: b.x, z1: b.z }; }
     else { const g = exportCentre(), c = state.planet ? geoToBlock(g.lon, g.lat) : [0, 0], h = 20000; selection = { type: 'block', x0: c[0] - h, z0: c[1] - h, x1: c[0] + h, z1: c[1] + h }; }
-  } else if (area === 'box' && state.sel) { selection = state.sel; if (pj === 'globe') centre = selCentre(state.sel); }
+  } else if (area === 'box' && state.sel) { selection = state.sel; if (pj === 'globe' || pj === 'laea') centre = selCentre(state.sel); }
   else if ((pj === 'equi' || pj === 'robin') && area === 'view') selection = currentGeoBox() || { type: 'world' };
   const layers = [...$('ex-layers').querySelectorAll('input:checked')].map(c => c.dataset.id);
-  const vk = pj === 'block' ? 'map' : pj === 'north' || pj === 'south' ? 'polar' : pj;
+  const vk = pj === 'block' ? 'map' : pj === 'north' || pj === 'south' ? 'polar' : pj === 'laea' ? 'globe' : pj;
   const composite = $('ex-comp').checked ? LAYERS.filter(l => l.reg && l.reg.export && l.reg.export !== 'vector' && l.on && l.op > 0 && !whyOff(l, vk)
     && !(l.reg.features && featMode(l) !== 'full')).map(l => [l.id, l.op]) : [];
   return { projection: pj, selection, centre, width: +$('ex-width').value, layers, composite, quality: $('ex-quality').value, labels: $('ex-names').checked,
