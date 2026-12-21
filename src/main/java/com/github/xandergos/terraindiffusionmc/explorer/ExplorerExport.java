@@ -64,6 +64,20 @@ final class ExplorerExport {
     private static final double[] ROB_Y = {0, 0.062, 0.124, 0.186, 0.248, 0.31, 0.372, 0.434, 0.4958, 0.5571, 0.6176,
             0.6769, 0.7346, 0.7903, 0.8435, 0.8936, 0.9394, 0.9761, 1};
 
+    /** Coarse cells of the world's drainage network an export reads for its lakes at most (about 1700 km square). */
+    static final int WORLD_LAKE_CELLS = 25_000;
+    /**
+     * Reading the world's lakes solves the drainage network over the box: about 130 s for 15 000 coarse cells the first
+     * time (cached after). A picture from detail tiles takes minutes anyway, so it reads them up to WORLD_LAKE_CELLS; one
+     * from climate tiles only for a box of 4 000 cells (about 500 km square) or less; the rest name the planet grid's lakes.
+     */
+    static final int WORLD_LAKE_CELLS_CLIMATE = 4_000;
+
+    static boolean worldLakesFit(Job job) {
+        if (job.box == null || job.detail == ExplorerRaster.Detail.PLANET) return false;
+        double cells = (job.box[2] - job.box[0]) / ExplorerRaster.CELL * ((job.box[3] - job.box[1]) / ExplorerRaster.CELL);
+        return cells <= (job.detail == ExplorerRaster.Detail.NATIVE ? WORLD_LAKE_CELLS : WORLD_LAKE_CELLS_CLIMATE);
+    }
     private static final Map<String, Job> JOBS = new ConcurrentHashMap<>();
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ExecutorService RUNNER = Executors.newSingleThreadExecutor(r -> {
@@ -374,6 +388,28 @@ final class ExplorerExport {
         int nTiles, nCached, cTiles, cCached;
         /** Names lettered into the composite; coarse data read smoothly at the picture's pixels (false: as before, for comparisons). */
         boolean names = true, smooth = true;
+        /** Geographic name categories to letter ({@link ExplorerGeoLabels#CATEGORIES}); empty: none. */
+        final Set<String> geo = new java.util.LinkedHashSet<>();
+        /** Why geographic names were left out (null: they were not). */
+        String geoNote;
+        /** Placed names per category, for the metadata. */
+        final Map<String, Integer> geoCounts = new java.util.TreeMap<>();
+        /** The labels' colour set used on the composite or the first labelled picture. */
+        String labelTheme;
+        /** Where the lakes named came from. */
+        String lakeSource;
+        /** Frontiers drawn over every picture (tint, borders, names), at the page's Frontiers opacity. */
+        boolean frontierDraw;
+        double frontierOpacity = 0.8;
+        /** The frontiers' fills in output pixels (lines have none), and their names as label candidates. */
+        final List<Front> fronts = new ArrayList<>();
+        final List<ExplorerGeoLabels.Cand> frontierNames = new ArrayList<>();
+        int frontierCount;
+        /** A cut-out: the frontier (as the page sends one), whether its sea and lakes stay, a border just inside its edge. */
+        JsonObject cutFrontier;
+        boolean cutWater, cutBorder;
+        /** The cut-out's outline in output pixels (set when the job runs). */
+        java.awt.geom.Path2D cutPath;
         Path dir;
         final List<FileEntry> files = new ArrayList<>();
         volatile String state = "queued";
@@ -384,6 +420,13 @@ final class ExplorerExport {
 
         Job(String id) {
             this.id = id;
+        }
+
+        /** Whether the page showed feature layer id (vectors.features). */
+        boolean vectorsOn(String id) {
+            if (vectors == null || !vectors.has("features") || !vectors.get("features").isJsonArray()) return false;
+            for (JsonElement e : vectors.getAsJsonArray("features")) if (e.isJsonPrimitive() && id.equals(e.getAsString())) return true;
+            return false;
         }
 
         boolean running() {
@@ -706,6 +749,36 @@ final class ExplorerExport {
         job.arrows = !in.has("arrows") || in.get("arrows").getAsBoolean();
         job.graticule = planet && (!in.has("graticule") || in.get("graticule").getAsBoolean());
         job.vectors = in.has("vectors") && in.get("vectors").isJsonObject() ? in.getAsJsonObject("vectors") : new JsonObject();
+        if (in.has("frontiers") && in.get("frontiers").isJsonObject()) {
+            JsonObject fr = in.getAsJsonObject("frontiers");
+            job.frontierDraw = fr.has("draw") && fr.get("draw").isJsonPrimitive() && fr.get("draw").getAsBoolean();
+            job.frontierOpacity = Math.max(0, Math.min(1, d(fr, "opacity", 0.8)));
+        }
+        if (in.has("cutout") && in.get("cutout").isJsonObject()) {
+            JsonObject co = in.getAsJsonObject("cutout");
+            if (!co.has("frontier") || !co.get("frontier").isJsonObject()) throw new IllegalArgumentException("Choose a frontier to cut out.");
+            JsonObject cf = co.getAsJsonObject("frontier");
+            if (cf.has("line") && cf.get("line").isJsonPrimitive() && cf.get("line").getAsBoolean())
+                throw new IllegalArgumentException("A path frontier has no area to cut out.");
+            if ("north".equals(projection) || "south".equals(projection))
+                throw new IllegalArgumentException("A cut-out needs a flat, Robinson, globe or block-map projection.");
+            job.cutFrontier = cf;
+            job.cutWater = co.has("water") && co.get("water").isJsonPrimitive() && co.get("water").getAsBoolean();
+            job.cutBorder = !co.has("border") || !co.get("border").isJsonPrimitive() || co.get("border").getAsBoolean();
+        }
+        // geographic names: the categories asked for, or (from an older page) those of the feature layers it shows
+        if (in.has("geo_labels") && in.get("geo_labels").isJsonArray()) {
+            for (JsonElement e : in.getAsJsonArray("geo_labels"))
+                if (e.isJsonPrimitive() && ExplorerGeoLabels.CATEGORIES.contains(e.getAsString())) job.geo.add(e.getAsString());
+        } else if (job.vectors.has("features") && job.vectors.get("features").isJsonArray()) {
+            Map<String, String> old = Map.of("landmasses", "landmasses", "summits", "peaks", "ocean_basins", "oceans", "hazards", "volcanoes", "streams", "rivers");
+            for (JsonElement e : job.vectors.getAsJsonArray("features")) if (e.isJsonPrimitive() && old.containsKey(e.getAsString())) job.geo.add(old.get(e.getAsString()));
+        }
+        if (!job.names) job.geo.clear();
+        if (!planet && !job.geo.isEmpty()) {
+            job.geo.clear();
+            job.geoNote = "Geographic names need a planet world: an endless world has no planet-wide map of its features.";
+        }
         String t = s(in, "title", "map");
         job.title = t.isEmpty() ? "map" : t.length() > 40 ? t.substring(0, 40) : t;
         return job;
@@ -883,6 +956,15 @@ final class ExplorerExport {
             List<String> render = new ArrayList<>(job.layers);
             for (String[] c : job.composite) if (!render.contains(c[0])) render.add(c[0]);
             int needs = ExplorerRender.needs(render);
+            // frontier tints are cut out of the sea and lakes: a mask painted with the layers
+            boolean tint = job.frontierDraw && hasFills(job.vectors);
+            boolean cut = job.cutFrontier != null;
+            List<String> paint = render;
+            if (tint || (cut && !job.cutWater)) {
+                paint = new ArrayList<>(render);
+                paint.add(ExplorerRender.SEA_MASK);
+                needs |= ExplorerRaster.TERRAIN;
+            }
             // ---- weather: one grid for the whole export
             ExplorerRaster.WeatherGrid wg = null;
             boolean wantsWind = job.arrows && (render.contains("wind_now"));
@@ -906,10 +988,73 @@ final class ExplorerExport {
             List<Map<String, Object>> features = new ArrayList<>();
             if (job.graticule) graticule(pr, segs);
             vectors(job, pr, segs, features, planet);
+            if (cut) {
+                job.cutPath = cutOutline(job, pr, planet, segs);
+                if (job.cutPath.getBounds2D().isEmpty()) throw new IllegalArgumentException("The frontier is not on the picture.");
+            }
             ruler(job, pr, segs, features, planet);
-            if (planet) mapFeatures(job, pr, segs, features);
+            ExplorerFeatures.Features feats = planet ? mapFeatures(job, pr, segs, features) : null;
             if (wantsWind && wg != null) windArrows(pr, wg, segs, features, planet);
-            List<Sprite> sprites = !job.composite.isEmpty() && job.names ? placeLabels(job.labels, W, H) : List.of();
+            // ---- names: the page's (frontiers, waypoints, ruler) and the planet's, placed once for every picture
+            List<ExplorerGeoLabels.Cand> cands = new ArrayList<>();
+            cands.addAll(job.frontierNames);
+            if (job.names) for (Label l : job.labels) {
+                ExplorerGeoLabels.Cand c = new ExplorerGeoLabels.Cand();
+                c.text = l.text(); c.size = l.size(); c.fill = l.fill(); c.halo = l.halo(); c.bold = l.bold();
+                c.x = l.x(); c.y = l.y(); c.anchor = l.anchor(); c.prio = 2000 + l.prio(); c.category = "map";
+                cands.add(c);
+            }
+            if (feats != null && !job.geo.isEmpty()) {
+                job.message = "Placing the names";
+                float u = Math.max(1f, pr.w / 2048f);
+                boolean lines = !job.vectorsOn("streams") && job.detail != ExplorerRaster.Detail.NATIVE;
+                Map<String, String> nm = ExplorerNames.all(ExplorerServer.gameServer());
+                ExplorerGeoLabels.collect(pr, job.geo, feats, nm, u, pixelMetres(job) / 1000.0, lines, cands, segs);
+                // a regional picture drawn from the world's tiles: the lakes the game carves (its drainage network's), not the
+                // planet grid's. A picture drawn from the planet grid keeps the grid's lakes, so names sit on the lakes it shows.
+                if (job.geo.contains("lakes") && job.box != null && worldLakesFit(job)) {
+                    job.message = "Finding the lakes";
+                    List<ExplorerGeoLabels.WorldLake> wl = null;
+                    long tl = System.nanoTime();
+                    try {
+                        wl = ExplorerGeoLabels.worldLakes(job.box[0], job.box[1], job.box[2], job.box[3], WORLD_LAKE_CELLS);
+                        LOG.info("explorer export: {} world lakes in {} ms", wl == null ? "no" : String.valueOf(wl.size()), (System.nanoTime() - tl) / 1_000_000);
+                    } catch (Exception e) {
+                        LOG.warn("explorer export: world lakes failed", e);
+                    }
+                    if (wl != null) {
+                        job.lakeSource = "the world's drainage network (" + Math.round(ExplorerRaster.CELL * ExplorerRaster.M_PER_NATIVE / 100) / 10.0 + " km cells, as the Rivers & lakes layer)";
+                        cands.removeIf(c -> "lakes".equals(c.category));
+                        ExplorerGeoLabels.collectWorldLakes(pr, wl, nm, u, pixelMetres(job) / 1000.0, cands);
+                        for (ExplorerGeoLabels.WorldLake l : wl) {
+                            double[] g = ExplorerRaster.geoOfNative(l.i() * ExplorerRaster.CELL, l.j() * ExplorerRaster.CELL);
+                            Map<String, Object> props = new LinkedHashMap<>();
+                            props.put("kind", "lake");
+                            props.put("name", nm.getOrDefault(l.fid(), "Lake " + ExplorerFeatures.baseName(l.fid())));
+                            props.put("id", l.fid());
+                            props.put("area_km2", Math.round(l.areaKm2()));
+                            props.put("level_m", Math.round(l.level()));
+                            props.put("source", "world drainage network");
+                            Map<String, Object> geom = new LinkedHashMap<>();
+                            geom.put("type", "Point");
+                            geom.put("coordinates", List.of(Math.round(g[1] * 1e4) / 1e4, Math.round(g[0] * 1e4) / 1e4));
+                            features.add(feature(geom, props));
+                        }
+                    } else job.lakeSource = "the planet grid (the box is too large to read the world's own lakes)";
+                } else if (job.geo.contains("lakes")) job.lakeSource = "the planet grid (about " + Math.round(WorldPlanet.periodMetres() / ExplorerPlanet.GW / 1000) + " km cells)";
+            }
+            List<ExplorerGeoLabels.Placed> placed = job.names || !job.frontierNames.isEmpty() ? ExplorerGeoLabels.place(cands, W, H) : List.of();
+            for (ExplorerGeoLabels.Placed pl : placed) if (pl.c().category != null && pl.textShown()) job.geoCounts.merge(pl.c().category, 1, Integer::sum);
+            Map<Boolean, List<Sprite>> spriteSets = new java.util.HashMap<>();
+            java.util.function.Function<Boolean, List<Sprite>> spritesFor = dark -> spriteSets.computeIfAbsent(dark,
+                    d -> ExplorerGeoLabels.render(placed, d ? ExplorerGeoLabels.DARK : ExplorerGeoLabels.LIGHT));
+            // without a composite, a labelled copy of each layer's picture (the plain ones stay clean for GIS use); with
+            // frontiers drawn, always (they go over every picture)
+            boolean fronted = job.frontierDraw && job.frontierCount > 0;
+            boolean labelled = !job.layers.isEmpty() && ((job.composite.isEmpty() && !placed.isEmpty()) || fronted || (cut && job.cutBorder && job.composite.isEmpty()));
+            boolean compDark = !job.composite.isEmpty() && ExplorerGeoLabels.DARK_BASES.contains(job.composite.get(0)[0]);
+            job.labelTheme = placed.isEmpty() ? null : (job.composite.isEmpty() ? !job.layers.isEmpty() && ExplorerGeoLabels.DARK_BASES.contains(job.layers.get(0)) : compDark)
+                    ? ExplorerGeoLabels.DARK.name() : ExplorerGeoLabels.LIGHT.name();
             // ---- files
             List<String> names = new ArrayList<>();
             for (String id : job.layers) {
@@ -918,7 +1063,16 @@ final class ExplorerExport {
                 names.add(id);
             }
             Job.PngOut comp = job.composite.isEmpty() ? null : job.new PngOut("composite.png");
-            List<ExplorerPaint.Options> opts = ExplorerApi.optionsFor(render, job.options);
+            List<Job.PngOut> lab = new ArrayList<>();
+            if (labelled) for (String id : job.layers) {
+                Job.PngOut o = job.new PngOut("labelled/" + id + ".png");
+                outs.add(o);
+                lab.add(o);
+            }
+            List<ExplorerPaint.Options> opts = ExplorerApi.optionsFor(paint, job.options);
+            List<String> paintF = paint;
+            FrontRaster fras = tint && !job.fronts.isEmpty() ? new FrontRaster(job.fronts, W) : null;
+            FrontRaster cras = cut ? new FrontRaster(List.of(new Front(0xffffff, job.cutPath, job.cutPath.getBounds2D())), W) : null;
             // ---- strips
             int rows = Math.max(8, Math.min(128, 262144 / W));
             int strips = (H + rows - 1) / rows;
@@ -957,14 +1111,30 @@ final class ExplorerExport {
                 int y0 = s * rows, y1 = Math.min(H, y0 + rows), n = (y1 - y0) * W;
                 if (src.natives != null) preload(job, src, pos, W, y0, y1, s, strips);
                 job.message = "Painting rows " + y0 + "-" + y1 + " of " + H;
-                int[][] out = new int[render.size()][n];
-                ExplorerRender.paintRows(W, y0, y1, safePos, src, pixelM, render, opts, out, () -> job.cancelled);
+                int[][] out = new int[paintF.size()][n];
+                ExplorerRender.paintRows(W, y0, y1, safePos, src, pixelM, paintF, opts, out, () -> job.cancelled);
                 if (job.cancelled) throw new InterruptedException();
-                for (int k = 0; k < job.layers.size(); k++) outs.get(k).png.rows(out[k], 0, y1 - y0);
+                int[] fill = fras != null ? fras.strip(y0, y1) : null, sea = paintF != render ? out[paintF.size() - 1] : null;
+                int[] cov = cras != null ? cras.strip(y0, y1) : null;
+                for (int k = 0; k < job.layers.size(); k++) {
+                    int[] c = out[k];
+                    if (cut) { c = c.clone(); cutMask(c, cov, job.cutWater ? null : sea); }
+                    outs.get(k).png.rows(c, 0, y1 - y0);
+                }
+                for (int k = 0; k < lab.size(); k++) {
+                    int[] c = out[k].clone();
+                    if (fill != null) tintFronts(c, fill, sea, job.frontierOpacity);
+                    draw(c, W, y0, y1, byStrip.get(s));
+                    drawSprites(c, W, y0, y1, spritesFor.apply(ExplorerGeoLabels.DARK_BASES.contains(job.layers.get(k))));
+                    if (cut) cutMask(c, cov, job.cutWater ? null : sea);
+                    lab.get(k).png.rows(c, 0, y1 - y0);
+                }
                 if (comp != null) {
                     int[] c = composite(job, render, out, n, W, y0);
+                    if (fill != null) tintFronts(c, fill, sea, job.frontierOpacity);
                     draw(c, W, y0, y1, byStrip.get(s));
-                    drawSprites(c, W, y0, y1, sprites);
+                    if (!placed.isEmpty()) drawSprites(c, W, y0, y1, spritesFor.apply(compDark));
+                    if (cut) cutMask(c, cov, job.cutWater ? null : sea);
                     comp.png.rows(c, 0, y1 - y0);
                 }
                 job.progress = 0.02 + 0.93 * (s + 1) / strips;
@@ -985,13 +1155,19 @@ final class ExplorerExport {
                 if (lg != null) legends.put(id, lg);
             }
             legendIds.clear();
+            if (!job.geo.isEmpty() && !placed.isEmpty()) {
+                boolean dark = labelled ? !job.layers.isEmpty() && ExplorerGeoLabels.DARK_BASES.contains(job.layers.get(0)) : compDark;
+                job.text("legends/labels.svg", ExplorerGeoLabels.legendSvg(job.geo, dark ? ExplorerGeoLabels.DARK : ExplorerGeoLabels.LIGHT));
+                legends.put("labels", Map.of("title", "Names and symbols", "categories", new ArrayList<>(job.geo), "file", "legends/labels.svg"));
+            }
             job.text("legends.json", GSON.toJson(legends));
             Map<String, Object> fc = new LinkedHashMap<>();
             fc.put("type", "FeatureCollection");
             if (!planet || !pr.geo) fc.put("coordinates", "Minecraft blocks [x, z] (z south); not geographic");
+            if (cut) features.removeIf(ft -> !insideCut(job, pr, planet, ft));
             fc.put("features", features);
             job.text("vectors.geojson", GSON.toJson(fc));
-            worldFiles(job, names, comp != null);
+            worldFiles(job, names, comp != null, labelled);
             job.text("metadata.json", GSON.toJson(metadata(job, render, clk, (System.nanoTime() - t0) / 1e9)));
             job.text("README.txt", readme(job));
             job.progress = 1;
@@ -1119,55 +1295,6 @@ final class ExplorerExport {
     /** A rasterised name: ARGB pixels (not premultiplied) of a w x h box at (x0, y0). */
     record Sprite(int x0, int y0, int w, int h, int[] argb) {}
 
-    /**
-     * Letters the names like the page does: highest priority first, each in a light halo, and a name that would
-     * overlap one already placed (or run off the picture) is left out, as on a printed map.
-     */
-    static List<Sprite> placeLabels(List<Label> labels, int W, int H) {
-        List<Sprite> out = new ArrayList<>();
-        if (labels.isEmpty()) return out;
-        List<Label> order = new ArrayList<>(labels);
-        order.sort((a, b) -> Integer.compare(b.prio(), a.prio()));
-        List<int[]> placed = new ArrayList<>();
-        java.awt.image.BufferedImage scratch = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-        java.awt.Graphics2D sg = scratch.createGraphics();
-        sg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
-        sg.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
-        java.awt.font.FontRenderContext frc = sg.getFontRenderContext();
-        int count = 0;
-        for (Label l : order) {
-            if (l.text() == null || l.text().isBlank() || ++count > 4000) continue;
-            java.awt.Font font = new java.awt.Font(java.awt.Font.SANS_SERIF, l.bold() ? java.awt.Font.BOLD : java.awt.Font.PLAIN, 1).deriveFont(l.size());
-            java.awt.font.TextLayout tl = new java.awt.font.TextLayout(l.text(), font, frc);
-            java.awt.geom.Rectangle2D b = tl.getBounds();
-            float halo = Math.max(1.5f, l.size() * 0.18f);
-            int pad = (int) Math.ceil(halo) + 1;
-            int w = (int) Math.ceil(b.getWidth()) + 2 * pad, h = (int) Math.ceil(b.getHeight()) + 2 * pad;
-            float tx = l.anchor() == 0 ? l.x() - (float) b.getWidth() / 2 : l.x();
-            int x0 = Math.round(tx) - pad, y0 = Math.round(l.y() - (float) b.getHeight() / 2) - pad;
-            if (x0 < 0 || y0 < 0 || x0 + w > W || y0 + h > H) continue;
-            int[] box = {x0, y0, x0 + w, y0 + h};
-            boolean hit = false;
-            for (int[] q : placed) if (box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]) { hit = true; break; }
-            if (hit) continue;
-            placed.add(box);
-            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
-            java.awt.Graphics2D g = img.createGraphics();
-            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
-            g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
-            java.awt.Shape shape = tl.getOutline(java.awt.geom.AffineTransform.getTranslateInstance(pad - b.getX(), pad - b.getY()));
-            g.setColor(new java.awt.Color(l.halo(), true));
-            g.setStroke(new java.awt.BasicStroke(2 * halo, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
-            g.draw(shape);
-            g.setColor(new java.awt.Color(l.fill(), true));
-            g.fill(shape);
-            g.dispose();
-            out.add(new Sprite(x0, y0, w, h, img.getRGB(0, 0, w, h, null, 0, w)));
-        }
-        sg.dispose();
-        return out;
-    }
-
     private static int darker(int rgb, double f) {
         return ((int) (((rgb >> 16) & 255) * f) << 16) | ((int) (((rgb >> 8) & 255) * f) << 8) | (int) ((rgb & 255) * f);
     }
@@ -1180,25 +1307,13 @@ final class ExplorerExport {
         return m2 >= 1e6 ? String.format(java.util.Locale.ROOT, m2 >= 1e8 ? "%,.0f km\u00b2" : "%,.1f km\u00b2", m2 / 1e6) : String.format(java.util.Locale.ROOT, "%,.0f m\u00b2", m2);
     }
 
-    /** A feature's name at a place (the projection's copy nearest the picture), if it lands on the picture. */
-    private static void featureLabel(Job job, Proj p, double lat, double lon, String text, float size, int fill, int halo,
-                                     int prio, boolean bold, int anchor, float dx, float dy) {
-        double[] q = geoAt(p, lat, lon), s = p.fwd(q[0], q[1]);
-        if (s == null) return;
-        job.labels.add(new Label((float) s[0] + dx, (float) s[1] + dy, text, size, fill, halo, prio, bold, anchor));
-    }
-
-    private static String elevText(double m) {
-        return String.format(java.util.Locale.ROOT, "%,d m", Math.round(m));
-    }
-
     /** Lays the names over rows [y0, y1) of an ARGB strip. */
     static void drawSprites(int[] c, int W, int y0, int y1, List<Sprite> sprites) {
         for (Sprite s : sprites) {
             int ya = Math.max(y0, s.y0()), yb = Math.min(y1, s.y0() + s.h());
             for (int y = ya; y < yb; y++) {
                 int so = (y - s.y0()) * s.w(), o = (y - y0) * W + s.x0();
-                for (int x = 0; x < s.w(); x++) {
+                for (int x = Math.max(0, -s.x0()); x < Math.min(s.w(), W - s.x0()); x++) {
                     int t = s.argb()[so + x];
                     if ((t >>> 24) == 0) continue;
                     c[o + x] = ExplorerPaint.over(c[o + x], t, 1.0);
@@ -1280,7 +1395,176 @@ final class ExplorerExport {
         return planet ? List.of(Math.round(pl[1] * 1e5) / 1e5, Math.round(pl[0] * 1e5) / 1e5) : List.of(x, z);
     }
 
-    /** Frontier outlines, waypoints and players the page sent: into the composite and the GeoJSON. */
+    /**
+     * The cut-out frontier's outline in output pixels (rings densified a degree at a time on geographic projections;
+     * chunk squares nonzero, polygons even-odd), and its border: a line twice the width wanted along the edge, whose
+     * outer half the mask then removes, so it sits just inside.
+     */
+    private static java.awt.geom.Path2D cutOutline(Job job, Proj p, boolean planet, List<Seg> segs) {
+        JsonObject f = job.cutFrontier;
+        boolean chunk = f.has("chunk") && f.get("chunk").isJsonPrimitive() && f.get("chunk").getAsBoolean();
+        java.awt.geom.Path2D.Float path = new java.awt.geom.Path2D.Float(chunk ? java.awt.geom.Path2D.WIND_NON_ZERO : java.awt.geom.Path2D.WIND_EVEN_ODD);
+        int col = parseColour(s(f, "color", "#ffffff")) & 0xffffff;
+        float u = Math.max(1f, p.w / 2048f);
+        JsonArray rings = f.has("rings") && f.get("rings").isJsonArray() ? f.getAsJsonArray("rings") : new JsonArray();
+        for (JsonElement re : rings) {
+            if (!re.isJsonArray()) continue;
+            JsonArray ring = re.getAsJsonArray();
+            int m = Math.min(ring.size(), 20000);
+            if (m < 3) continue;
+            List<double[]> pts = new ArrayList<>();
+            for (int k = 0; k <= m; k++) {
+                JsonArray a = ring.get(k % m).getAsJsonArray();
+                double x = a.get(0).getAsDouble(), z = a.get(1).getAsDouble();
+                if (k > 0 && p.geo) {
+                    JsonArray b = ring.get(k - 1).getAsJsonArray();
+                    double bx = b.get(0).getAsDouble(), bz = b.get(1).getAsDouble();
+                    double[] A = place(p, bx, bz, planet), B = place(p, x, z, planet);
+                    int steps = (int) Math.min(200, Math.max(1, Math.ceil(Math.max(Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])))));
+                    for (int st = 1; st < steps; st++) pts.add(place(p, bx + (x - bx) * (st / (double) steps), bz + (z - bz) * (st / (double) steps), planet));
+                }
+                pts.add(place(p, x, z, planet));
+            }
+            boolean first = true;
+            for (double[] q : pts) {
+                double[] sc = p.fwd(q[0], q[1]);
+                if (sc == null) continue;
+                if (first) path.moveTo(sc[0], sc[1]); else path.lineTo(sc[0], sc[1]);
+                first = false;
+            }
+            if (!first) path.closePath();
+            if (job.cutBorder && !chunk) polyline(p, pts, 2 * u * 1.3f, 0xff000000 | darker(col, 0.55), segs);
+        }
+        if (job.cutBorder && chunk) {   // a chunk frontier's border is its outline, not each square's: trace the area's edge
+            java.awt.geom.Area area = new java.awt.geom.Area(path);
+            double[] c = new double[6], prev = null, start = null;
+            for (java.awt.geom.PathIterator it = area.getPathIterator(null, 0.5); !it.isDone(); it.next()) {
+                int t = it.currentSegment(c);
+                if (t == java.awt.geom.PathIterator.SEG_MOVETO) { prev = new double[]{c[0], c[1]}; start = prev; }
+                else if (prev != null) {
+                    double[] q = t == java.awt.geom.PathIterator.SEG_CLOSE ? start : new double[]{c[0], c[1]};
+                    segs.add(new Seg((float) prev[0], (float) prev[1], (float) q[0], (float) q[1], 2 * u * 1.3f, 0xff000000 | darker(col, 0.55)));
+                    prev = q;
+                }
+            }
+        }
+        return path;
+    }
+
+    /** Alpha outside the cut-out (and, without water, on its sea and lakes) to 0; the edge keeps its sub-pixel coverage. */
+    static void cutMask(int[] c, int[] cov, int[] sea) {
+        for (int p = 0; p < c.length; p++) {
+            int a = cov == null || p >= cov.length ? 0 : cov[p] >>> 24;
+            if (sea != null && sea[p] != 0) a = 0;
+            if (a == 255) continue;
+            int b = c[p];
+            c[p] = (b & 0xffffff) | ((((b >>> 24) * a + 127) / 255) << 24);
+        }
+    }
+
+    /** Whether a GeoJSON feature has a point inside the cut-out (the frontier itself always does). */
+    @SuppressWarnings("unchecked")
+    private static boolean insideCut(Job job, Proj p, boolean planet, Map<String, Object> ft) {
+        Map<String, Object> props = (Map<String, Object>) ft.get("properties");
+        String kind = props == null ? "" : String.valueOf(props.get("kind"));
+        if ("frontier".equals(kind)) return true;
+        Map<String, Object> geom = (Map<String, Object>) ft.get("geometry");
+        if (geom == null) return false;
+        // coordinates: lon, lat on a planet (the page's waypoints and players as native j, i on a block map); blocks otherwise
+        boolean nativeJI = planet && !p.geo && ("waypoint".equals(kind) || "player".equals(kind) || "ruler".equals(kind));
+        java.util.ArrayDeque<Object> st = new java.util.ArrayDeque<>();
+        st.push(geom.get("coordinates"));
+        while (!st.isEmpty()) {
+            Object o = st.pop();
+            if (!(o instanceof List<?> l) || l.isEmpty()) continue;
+            if (l.get(0) instanceof Number a && l.size() >= 2 && l.get(1) instanceof Number b) {
+                double u = a.doubleValue(), v = b.doubleValue();
+                double[] q;
+                if (!planet) q = place(p, u, v, false);
+                else if (nativeJI) q = new double[]{v, u};
+                else if (p.geo) q = new double[]{v, u};
+                else q = ExplorerRaster.nativeOfGeo(v, u);
+                double[] s = p.fwd(q[0], q[1]);
+                if (s != null && job.cutPath.contains(s[0], s[1])) return true;
+            } else for (Object e : l) st.push(e);
+        }
+        return false;
+    }
+
+    /** A frontier's fill in output pixels: its colour (RGB) and outline. */
+    record Front(int rgb, java.awt.geom.Path2D path, java.awt.geom.Rectangle2D bounds) {}
+
+    /** Whether the page sent a frontier with an area to fill (not only paths). */
+    private static boolean hasFills(JsonObject v) {
+        if (!v.has("frontiers") || !v.get("frontiers").isJsonArray()) return false;
+        for (JsonElement e : v.getAsJsonArray("frontiers"))
+            if (e.isJsonObject() && !(e.getAsJsonObject().has("line") && e.getAsJsonObject().get("line").getAsBoolean())) return true;
+        return false;
+    }
+
+    /** The frontiers' fills rasterised a strip at a time (anti-aliased, ARGB; later frontiers over earlier ones). */
+    static final class FrontRaster {
+        final List<Front> fronts;
+        final int W;
+        java.awt.image.BufferedImage img;
+
+        FrontRaster(List<Front> fronts, int W) {
+            this.fronts = fronts;
+            this.W = W;
+        }
+
+        /** Rows [y0, y1): null where no frontier reaches them. */
+        int[] strip(int y0, int y1) {
+            int h = y1 - y0;
+            java.awt.Graphics2D g = null;
+            for (Front fr : fronts) {
+                java.awt.geom.Rectangle2D b = fr.bounds();
+                if (b.getMaxY() < y0 || b.getMinY() > y1 || b.getMaxX() < 0 || b.getMinX() > W) continue;
+                if (g == null) {
+                    if (img == null || img.getHeight() != h) img = new java.awt.image.BufferedImage(W, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+                    java.util.Arrays.fill(((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData(), 0);
+                    g = img.createGraphics();
+                    g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+                    g.translate(0, -y0);
+                }
+                g.setColor(new java.awt.Color(fr.rgb()));
+                g.fill(fr.path());
+            }
+            if (g == null) return null;
+            g.dispose();
+            return ((java.awt.image.DataBufferInt) img.getRaster().getDataBuffer()).getData();
+        }
+    }
+
+    /**
+     * Tints a strip with the frontiers' fills as the page does: the 'color' blend (hue and saturation from the frontier,
+     * luminosity from the picture, as in the W3C compositing spec) at 0.9 of the opacity, then a light 'multiply' at 0.22
+     * so pale ground (desert, ice) still shows the colour. Sea and lakes (mask 1) are left as they are.
+     */
+    static void tintFronts(int[] c, int[] fill, int[] sea, double op) {
+        for (int p = 0; p < c.length && p < fill.length; p++) {
+            int f = fill[p], a8 = f >>> 24;
+            if (a8 == 0 || (sea != null && sea[p] != 0)) continue;
+            int b = c[p];
+            if ((b >>> 24) == 0) continue;
+            double a = a8 / 255.0;
+            double br = (b >> 16 & 255) / 255.0, bg = (b >> 8 & 255) / 255.0, bb = (b & 255) / 255.0;
+            double sr = (f >> 16 & 255) / 255.0, sg = (f >> 8 & 255) / 255.0, sb = (f & 255) / 255.0;
+            // SetLum(Cs, Lum(Cb)) with ClipColor
+            double d = (0.3 * br + 0.59 * bg + 0.11 * bb) - (0.3 * sr + 0.59 * sg + 0.11 * sb);
+            double r = sr + d, g = sg + d, bl = sb + d, l = 0.3 * r + 0.59 * g + 0.11 * bl;
+            double n = Math.min(r, Math.min(g, bl)), x = Math.max(r, Math.max(g, bl));
+            if (n < 0) { r = l + (r - l) * l / (l - n); g = l + (g - l) * l / (l - n); bl = l + (bl - l) * l / (l - n); }
+            if (x > 1) { r = l + (r - l) * (1 - l) / (x - l); g = l + (g - l) * (1 - l) / (x - l); bl = l + (bl - l) * (1 - l) / (x - l); }
+            double k1 = a * op * 0.9, k2 = a * op * 0.22;
+            br += (r - br) * k1; bg += (g - bg) * k1; bb += (bl - bb) * k1;
+            br += (br * sr - br) * k2; bg += (bg * sg - bg) * k2; bb += (bb * sb - bb) * k2;
+            c[p] = (b & 0xff000000) | (int) Math.round(Math.max(0, Math.min(1, br)) * 255) << 16
+                    | (int) Math.round(Math.max(0, Math.min(1, bg)) * 255) << 8 | (int) Math.round(Math.max(0, Math.min(1, bb)) * 255);
+        }
+    }
+
+    /** Frontier outlines, waypoints and players the page sent: into the GeoJSON, and over every picture when asked. */
     private static void vectors(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features, boolean planet) {
         JsonObject v = job.vectors;
         boolean geoOut = planet;
@@ -1293,12 +1577,17 @@ final class ExplorerExport {
                 JsonArray rings = f.has("rings") && f.get("rings").isJsonArray() ? f.getAsJsonArray("rings") : new JsonArray();
                 boolean line = f.has("line") && f.get("line").getAsBoolean();
                 List<Object> coords = new ArrayList<>();
+                boolean chunk = f.has("chunk") && f.get("chunk").isJsonPrimitive() && f.get("chunk").getAsBoolean();
+                // chunk frontiers fill their squares nonzero; polygons even-odd (holes stay holes)
+                java.awt.geom.Path2D.Float fp = new java.awt.geom.Path2D.Float(chunk ? java.awt.geom.Path2D.WIND_NON_ZERO : java.awt.geom.Path2D.WIND_EVEN_ODD);
+                double[] nb = {Double.MAX_VALUE, Double.MAX_VALUE, -Double.MAX_VALUE, -Double.MAX_VALUE, 0, 0, 0};   // bounds, sums, count
                 for (JsonElement re : rings) {
                     if (!re.isJsonArray()) continue;
                     JsonArray ring = re.getAsJsonArray();
                     List<double[]> pts = new ArrayList<>();
                     List<Object> rc = new ArrayList<>();
                     int m = Math.min(ring.size(), 20000);
+                    if (m < 2) continue;
                     for (int k = 0; k <= (line ? m - 1 : m); k++) {
                         JsonArray a = ring.get(k % m).getAsJsonArray();
                         double x = a.get(0).getAsDouble(), z = a.get(1).getAsDouble();
@@ -1316,23 +1605,49 @@ final class ExplorerExport {
                         pts.add(pl);
                         rc.add(coord(pl, x, z, geoOut));
                     }
-                    polyline(p, pts, Math.max(1.2f, p.w / 1600f) + 1.5f, 0x99000000, segs);
-                    polyline(p, pts, Math.max(1.2f, p.w / 1600f), col, segs);
                     coords.add(rc);
-                    if (!line && coords.size() == 1) {   // the name at the middle of its first ring, sized to it
-                        double sx = 0, sy = 0, xa = Double.MAX_VALUE, xb = -Double.MAX_VALUE;
-                        int nq = 0;
-                        for (double[] q : pts) {
-                            double[] sc = p.fwd(q[0], q[1]);
-                            if (sc == null) continue;
-                            sx += sc[0]; sy += sc[1]; nq++;
-                            xa = Math.min(xa, sc[0]); xb = Math.max(xb, sc[0]);
-                        }
-                        String nm = s(f, "name", "");
-                        if (nq > 2 && !nm.isBlank()) {
-                            float size = (float) Math.min(Math.max(10, p.w / 110.0), (xb - xa) / Math.max(1, nm.length() * 0.62));
-                            if (size >= 9) job.labels.add(new Label((float) (sx / nq), (float) (sy / nq), nm.toUpperCase(java.util.Locale.ROOT), size,
-                                    0xff000000 | darker(col & 0xffffff, 0.45), 0xd8ffffff, 50 + (int) Math.min(40, (xb - xa) / 40), true, 0));
+                    if (!job.frontierDraw) continue;
+                    // borders as on the page: a darker shade of the colour over a thin light halo
+                    float u = Math.max(1f, p.w / 2048f);
+                    polyline(p, pts, u * (line ? 4.2f : 3.4f), 0x8cffffff, segs);
+                    polyline(p, pts, u * (line ? 2.4f : 1.6f), 0xff000000 | darker(col & 0xffffff, 0.62), segs);
+                    // the ring in output pixels, for the fill (a ring broken by the picture's edge or seam is not filled)
+                    boolean whole = !line;
+                    java.awt.geom.Path2D.Float rp = new java.awt.geom.Path2D.Float();
+                    double[] prev = null;
+                    for (double[] q : pts) {
+                        double[] sc = p.fwd(q[0], q[1]);
+                        if (sc == null) { whole = false; prev = null; continue; }
+                        if (prev != null && Math.hypot(sc[0] - prev[0], sc[1] - prev[1]) > Math.max(p.w, p.h) * 0.25) whole = false;
+                        if (prev == null && rp.getCurrentPoint() == null) rp.moveTo(sc[0], sc[1]); else rp.lineTo(sc[0], sc[1]);
+                        prev = sc;
+                        nb[0] = Math.min(nb[0], sc[0]); nb[1] = Math.min(nb[1], sc[1]); nb[2] = Math.max(nb[2], sc[0]); nb[3] = Math.max(nb[3], sc[1]);
+                        nb[4] += sc[0]; nb[5] += sc[1]; nb[6]++;
+                    }
+                    if (whole) { rp.closePath(); fp.append(rp, false); }
+                }
+                if (job.frontierDraw && nb[6] > 0) {
+                    job.frontierCount++;
+                    if (!line && !fp.getBounds2D().isEmpty()) job.fronts.add(new Front(col & 0xffffff, fp, fp.getBounds2D()));
+                    // the name in spaced capitals at the middle, sized to the frontier as on the page; dropped if it collides
+                    String nm = s(f, "name", "");
+                    boolean show = !f.has("show_name") || !f.get("show_name").isJsonPrimitive() || f.get("show_name").getAsBoolean();
+                    float u = Math.max(1f, p.w / 2048f);
+                    double w = nb[2] - nb[0], h = nb[3] - nb[1], cx = nb[4] / nb[6], cy = nb[5] / nb[6];
+                    if (show && !nm.isBlank() && cx >= -40 && cy >= -20 && cx <= p.w + 40 && cy <= p.h + 20) {
+                        float size = (float) Math.min(u * (line ? 11 : 30), Math.max(w, h * 0.6) / (nm.length() * 0.82));
+                        if (size >= 8.5f * u) {
+                            ExplorerGeoLabels.Cand c = new ExplorerGeoLabels.Cand();
+                            c.text = nm.toUpperCase(java.util.Locale.ROOT);
+                            c.size = Math.max(10 * u, size);
+                            c.bold = true;
+                            c.spacing = c.size * 0.2f;
+                            c.fill = 0xff000000 | darker(col & 0xffffff, 0.38);
+                            c.halo = 0xd8ffffff;
+                            c.x = (float) cx; c.y = (float) cy; c.anchor = 0;
+                            c.prio = 2500 + Math.log10(1 + w * h);
+                            c.category = "frontiers";
+                            job.frontierNames.add(c);
                         }
                     }
                 }
@@ -1464,7 +1779,7 @@ final class ExplorerExport {
     }
 
     /** A latitude and longitude in the projection's coordinates (on the block plane: the copy nearest the box). */
-    private static double[] geoAt(Proj p, double lat, double lon) {
+    static double[] geoAt(Proj p, double lat, double lon) {
         if (p.geo) return new double[]{lat, lon};
         double[] ij = ExplorerRaster.nativeOfGeo(lat, lon);
         if (p instanceof Plane pl) {
@@ -1474,34 +1789,20 @@ final class ExplorerExport {
         return ij;
     }
 
-    private static void marker(Proj p, double lat, double lon, float r, int argb, List<Seg> segs, boolean up) {
-        double[] q = geoAt(p, lat, lon);
-        double[] s = p.fwd(q[0], q[1]);
-        if (s == null || s[0] < -r || s[1] < -r || s[0] > p.w + r || s[1] > p.h + r) return;
-        float cx = (float) s[0], cy = (float) s[1], d = up ? -1 : 1;
-        float[][] tri = {{cx, cy + d * r}, {cx + r * 0.9f, cy - d * r * 0.6f}, {cx - r * 0.9f, cy - d * r * 0.6f}};
-        for (int k = 0; k < 3; k++) {
-            float[] a = tri[k], b = tri[(k + 1) % 3];
-            segs.add(new Seg(a[0], a[1], b[0], b[1], r * 0.55f, 0xdd000000));
-        }
-        for (int k = 0; k < 3; k++) {
-            float[] a = tri[k], b = tri[(k + 1) % 3];
-            segs.add(new Seg(a[0], a[1], b[0], b[1], r * 0.3f, argb));
-        }
-    }
-
     /**
-     * The planet's named features the page shows (vectors.features: layer ids): rivers by Strahler order, summit,
-     * peak, deepest-point and volcano markers in the composite; all of them, with their names, in the GeoJSON and in
-     * features.json.
+     * The planet's named features: the river network as the page draws it (when its layer is on), and in the GeoJSON
+     * and features.json every kind the page shows or the names were asked for. The names and symbols themselves are
+     * lettered by {@link ExplorerGeoLabels}. Returns the features (null: none asked for or not a planet).
      */
-    private static void mapFeatures(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features) throws IOException {
+    private static ExplorerFeatures.Features mapFeatures(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features) throws IOException {
         JsonObject v = job.vectors;
-        if (!v.has("features") || !v.get("features").isJsonArray() || v.getAsJsonArray("features").isEmpty()) return;
         java.util.Set<String> on = new java.util.HashSet<>();
-        for (JsonElement e : v.getAsJsonArray("features")) if (e.isJsonPrimitive()) on.add(e.getAsString());
+        if (v.has("features") && v.get("features").isJsonArray())
+            for (JsonElement e : v.getAsJsonArray("features")) if (e.isJsonPrimitive()) on.add(e.getAsString());
+        java.util.Set<String> geo = job.geo;
+        if (on.isEmpty() && geo.isEmpty()) return null;
         ExplorerFeatures.Features f = ExplorerFeatures.get();
-        if (f == null) return;
+        if (f == null) return null;
         Map<String, String> names = ExplorerNames.all(ExplorerServer.gameServer());
         float u = Math.max(1f, p.w / 2048f);
         if (on.contains("streams")) for (float[] a : f.streams) {
@@ -1509,37 +1810,28 @@ final class ExplorerExport {
             for (int i = 1; i + 1 < a.length; i += 2) pts.add(geoAt(p, a[i], a[i + 1]));
             polyline(p, pts, u * (0.5f + 0.45f * a[0]), 0xff2a6fd6, segs);
         }
-        List<Object[]> pts = new ArrayList<>();   // kind, name, id, place
-        if (on.contains("landmasses")) for (ExplorerFeatures.Landmass l : f.landmasses) {
+        List<Object[]> pts = new ArrayList<>();   // kind, name, id, place, extra properties
+        if (on.contains("landmasses") || geo.contains("landmasses")) for (ExplorerFeatures.Landmass l : f.landmasses) {
             if (l.areaKm2 < 2000) continue;
-            marker(p, l.peak.lat(), l.peak.lon(), u * (l.continent ? 6 : 4), 0xff7a1f1f, segs, true);
-            String ln = names.getOrDefault(l.fid, ExplorerFeatures.generated(l));
-            if (l.centroid != null) featureLabel(job, p, l.centroid.lat(), l.centroid.lon(), l.continent ? ln.toUpperCase(java.util.Locale.ROOT) : ln,
-                    u * (l.continent ? 15 : 10.5f), 0xff2a1a10, 0xd9ffffff, l.continent ? 80 : 40 + (int) Math.min(30, l.areaKm2 / 20000), l.continent, 0, 0, 0);
-            pts.add(new Object[]{"landmass_peak", names.getOrDefault(l.fid, ExplorerFeatures.generated(l)), l.fid, l.peak});
+            pts.add(new Object[]{"landmass_peak", names.getOrDefault(l.fid, ExplorerFeatures.generated(l)), l.fid, l.peak,
+                    Map.of("landmass", l.continent ? "continent" : "island", "area_km2", Math.round(l.areaKm2))});
         }
-        if (on.contains("summits")) for (ExplorerFeatures.Summit s : f.summits) {
-            if (s.prominence < 1000) continue;
-            marker(p, s.at.lat(), s.at.lon(), u * 4, 0xff8e2c1c, segs, true);
-            featureLabel(job, p, s.at.lat(), s.at.lon(), names.getOrDefault(s.fid, ExplorerFeatures.generated(s)) + " " + elevText(s.at.elev()),
-                    u * 9.5f, 0xff4a2a08, 0xccffffff, 30 + (int) Math.min(30, s.prominence / 200), false, 1, u * 6, 0);
-            pts.add(new Object[]{"summit", names.getOrDefault(s.fid, ExplorerFeatures.generated(s)), s.fid, s.at});
-        }
-        if (on.contains("ocean_basins")) for (ExplorerFeatures.Basin b : f.basins) {
+        if (on.contains("summits") || geo.contains("peaks")) for (ExplorerFeatures.Summit s : f.summits)
+            pts.add(new Object[]{"summit", names.getOrDefault(s.fid, ExplorerFeatures.generated(s)), s.fid, s.at, Map.of("prominence", Math.round(s.prominence))});
+        if (on.contains("ocean_basins") || geo.contains("oceans")) for (ExplorerFeatures.Basin b : f.basins) {
             if (b.areaKm2 < 50_000) continue;
-            marker(p, b.deepest.lat(), b.deepest.lon(), u * 5, 0xff1f4f9a, segs, false);
-            featureLabel(job, p, b.deepest.lat(), b.deepest.lon(), names.getOrDefault(b.fid, ExplorerFeatures.generated(b)),
-                    u * 11, 0xffe6f0ff, 0xb0102a52, 45 + (int) Math.min(30, b.areaKm2 / 200_000), false, 0, 0, -u * 12);
-            pts.add(new Object[]{"basin_deepest", names.getOrDefault(b.fid, ExplorerFeatures.generated(b)), b.fid, b.deepest});
+            pts.add(new Object[]{"basin_deepest", names.getOrDefault(b.fid, ExplorerFeatures.generated(b)), b.fid, b.deepest, Map.of("area_km2", Math.round(b.areaKm2))});
         }
+        if (on.contains("ocean_basins") || geo.contains("oceans") || geo.contains("gulfs")) for (ExplorerFeatures.Gulf g : f.gulfs)
+            pts.add(new Object[]{g.type, names.getOrDefault(g.fid, ExplorerFeatures.generated(g)), g.fid, g.at,
+                    Map.of("area_km2", Math.round(g.areaKm2), "mouth_km", Math.round(g.mouthKm))});
+        if (on.contains("streams") || geo.contains("lakes")) for (ExplorerFeatures.Lake l : f.lakes)
+            pts.add(new Object[]{"lake", names.getOrDefault(l.fid, ExplorerFeatures.generated(l)), l.fid, l.at,
+                    Map.of("area_km2", Math.round(l.areaKm2), "level_m", Math.round(l.levelM), "closed", l.closed, "source", "planet grid")});
         if (on.contains("watersheds")) for (ExplorerFeatures.Watershed ws : f.watersheds)
-            pts.add(new Object[]{ws.endorheic ? "endorheic_sink" : "watershed_outlet", names.getOrDefault(ws.fid, ExplorerFeatures.generated(ws)), ws.fid, ws.outlet});
-        if (on.contains("hazards")) for (ExplorerFeatures.Volcano vo : f.volcanoes) {
-            marker(p, vo.at.lat(), vo.at.lon(), u * 4, vo.kind.equals("arc") ? 0xffc0392b : 0xffe67e22, segs, true);
-            featureLabel(job, p, vo.at.lat(), vo.at.lon(), names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), u * 8.5f,
-                    0xff7f1d1d, 0xccffffff, 10, false, 1, u * 6, 0);
-            pts.add(new Object[]{"volcano_" + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid, vo.at});
-        }
+            pts.add(new Object[]{ws.endorheic ? "endorheic_sink" : "watershed_outlet", names.getOrDefault(ws.fid, ExplorerFeatures.generated(ws)), ws.fid, ws.outlet, Map.of()});
+        if (on.contains("hazards") || geo.contains("volcanoes")) for (ExplorerFeatures.Volcano vo : f.volcanoes)
+            pts.add(new Object[]{"volcano_" + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid, vo.at, Map.of()});
         for (Object[] o : pts) {
             ExplorerFeatures.Place pl = (ExplorerFeatures.Place) o[3];
             Map<String, Object> props = new LinkedHashMap<>();
@@ -1547,14 +1839,14 @@ final class ExplorerExport {
             props.put("name", o[1]);
             props.put("id", o[2]);
             props.put("elev", Math.round(pl.elev()));
+            @SuppressWarnings("unchecked") Map<String, Object> extra = (Map<String, Object>) o[4];
+            props.putAll(extra);
             Map<String, Object> geom = new LinkedHashMap<>();
             geom.put("type", "Point");
             geom.put("coordinates", List.of(Math.round(pl.lon() * 1e4) / 1e4, Math.round(pl.lat() * 1e4) / 1e4));
             features.add(feature(geom, props));
         }
-        if (on.contains("streams")) for (ExplorerFeatures.River r : f.rivers) {
-            List<Object> c = new ArrayList<>();
-            for (int i = 0; i + 1 < r.path.length; i += 2) c.add(List.of(Math.round(r.path[i + 1] * 1e3) / 1e3, Math.round(r.path[i] * 1e3) / 1e3));
+        if (on.contains("streams") || geo.contains("rivers")) for (ExplorerFeatures.River r : f.rivers) {
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", "river");
             props.put("name", names.getOrDefault(r.fid, ExplorerFeatures.generated(r)));
@@ -1562,12 +1854,32 @@ final class ExplorerExport {
             props.put("length_km", Math.round(r.lengthKm));
             props.put("discharge_m3s", Math.round(r.dischargeM3s));
             props.put("strahler", r.order);
-            Map<String, Object> geom = new LinkedHashMap<>();
-            geom.put("type", "LineString");
-            geom.put("coordinates", c);
-            features.add(feature(geom, props));
+            features.add(feature(line(r.path), props));
+        }
+        if (on.contains("summits") || geo.contains("ranges")) for (ExplorerFeatures.Range r : f.ranges) {
+            Map<String, Object> props = new LinkedHashMap<>();
+            props.put("kind", "mountain_range");
+            props.put("name", names.getOrDefault(r.fid, ExplorerFeatures.generated(r)));
+            props.put("id", r.fid);
+            props.put("type", r.type);
+            props.put("area_km2", Math.round(r.areaKm2));
+            props.put("length_km", Math.round(r.lengthKm));
+            props.put("highest_m", Math.round(r.top.elev()));
+            props.put("geometry_is", "the range's spine (axis)");
+            features.add(feature(line(r.spine), props));
         }
         job.text("features.json", GSON.toJson(ExplorerFeatures.json(f, names, false)));
+        return f;
+    }
+
+    /** A GeoJSON LineString of lat, lon pairs. */
+    private static Map<String, Object> line(float[] latLon) {
+        List<Object> c = new ArrayList<>();
+        for (int i = 0; i + 1 < latLon.length; i += 2) c.add(List.of(Math.round(latLon[i + 1] * 1e3) / 1e3, Math.round(latLon[i] * 1e3) / 1e3));
+        Map<String, Object> geom = new LinkedHashMap<>();
+        geom.put("type", "LineString");
+        geom.put("coordinates", c);
+        return geom;
     }
 
     private static Map<String, Object> feature(Map<String, Object> geom, Map<String, Object> props) {
@@ -1649,7 +1961,7 @@ final class ExplorerExport {
     // World files and metadata
     // =========================================================================
 
-    private static void worldFiles(Job job, List<String> layers, boolean composite) throws IOException {
+    private static void worldFiles(Job job, List<String> layers, boolean composite, boolean labelled) throws IOException {
         String pgw;
         String prj = null;
         if (job.proj instanceof Equi e) {
@@ -1667,6 +1979,10 @@ final class ExplorerExport {
         for (String id : layers) {
             job.text("layers/" + id + ".pgw", pgw);
             if (prj != null) job.text("layers/" + id + ".prj", prj);
+            if (labelled) {
+                job.text("labelled/" + id + ".pgw", pgw);
+                if (prj != null) job.text("labelled/" + id + ".prj", prj);
+            }
         }
         if (composite) {
             job.text("composite.pgw", pgw);
@@ -1731,6 +2047,19 @@ final class ExplorerExport {
         Map<String, Object> wt = new LinkedHashMap<>(ExplorerWeather.status(job.clock));
         wt.put("clock_used", clock);
         m.put("game_time", wt);
+        Map<String, Object> lb = new LinkedHashMap<>();
+        lb.put("names", job.names);
+        lb.put("geographic", new ArrayList<>(job.geo));
+        if (job.geoNote != null) lb.put("note", job.geoNote);
+        if (job.labelTheme != null) lb.put("colours", job.labelTheme);
+        if (job.lakeSource != null) lb.put("lakes_from", job.lakeSource);
+        lb.put("placed", job.geoCounts);
+        if ((job.composite.isEmpty() && !job.geoCounts.isEmpty()) || (job.frontierDraw && job.frontierCount > 0 && !job.layers.isEmpty()))
+            lb.put("pictures", "labelled/<id>.png (the layers/<id>.png stay without names and frontiers)");
+        if (job.frontierDraw) lb.put("frontiers", Map.of("drawn", job.frontierCount, "tint_opacity", job.frontierOpacity));
+        if (job.cutFrontier != null) m.put("cutout", Map.of("frontier", s(job.cutFrontier, "name", ""), "water_included", job.cutWater, "border", job.cutBorder,
+                "outside", "transparent (alpha 0); the edge anti-aliased", "geojson", "the frontier and the features inside it"));
+        m.put("labels", lb);
         m.put("render_seconds", Math.round(seconds * 10) / 10.0);
         return m;
     }
@@ -1738,11 +2067,19 @@ final class ExplorerExport {
     private static String readme(Job job) {
         return "Terrain Diffusion explorer export\n\n"
                 + "layers/<id>.png   one image per layer (transparent where the layer shows nothing)\n"
-                + (job.composite.isEmpty() ? "" : "composite.png     the page's visible style: its layers over each other at their opacities\n")
+                + (job.composite.isEmpty() ? "" : "composite.png     the page's visible style: its layers over each other at their opacities, with the names\n")
+                + ((job.composite.isEmpty() && !job.geoCounts.isEmpty()) || (job.frontierDraw && job.frontierCount > 0 && !job.layers.isEmpty())
+                ? "labelled/<id>.png each layer's picture with the names, symbols and frontiers (layers/ keeps them clean)\n" : "")
+                + (job.cutFrontier != null ? "Cut-out:          every picture is transparent outside the frontier \"" + s(job.cutFrontier, "name", "") + "\""
+                + (job.cutWater ? "" : " and on its sea and lakes") + " (RGBA PNG);\n                  vectors.geojson holds the frontier and the features inside it\n" : "")
+                + (job.frontierDraw && job.frontierCount > 0 ? "Frontiers:        " + job.frontierCount + " drawn over every picture: a colour tint on land (sea and lakes left clear), borders and names\n" : "")
+                + (job.geoCounts.isEmpty() ? "" : "legends/labels.svg the name styles and symbols\n")
+                + (job.geoNote != null ? "Names: " + job.geoNote + "\n" : "")
                 + "legends/<id>.svg  a legend per layer; legends.json the same as data\n"
                 + "vectors.geojson   frontiers, waypoints, players, wind arrows and the ruler's path\n"
                 + "ruler.txt         the ruler's measurements (when its path was included)\n"
-                + "features.json     the planet's named features (landmasses, summits, basins, watersheds, rivers, volcanoes)\n"
+                + "features.json     the planet's named features (landmasses, summits, basins, watersheds, rivers, volcanoes,\n"
+                + "                  mountain ranges, lakes, seas, gulfs and bays)\n"
                 + "metadata.json     seed, scale, projection, bounds, layers, game time of the weather\n"
                 + (job.proj instanceof Equi ? "*.pgw / *.prj     world files: longitude and latitude on the planet's sphere\n"
                 : job.proj instanceof Plane ? "*.pgw             world files in blocks (X = x, Y = -z, north up)\n" : "")
