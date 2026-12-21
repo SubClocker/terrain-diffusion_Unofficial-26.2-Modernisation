@@ -351,7 +351,7 @@ Two worlds (Earth 3997601788640906987, Supercontinent 20261220), with the plates
 | Before these mechanisms | 27 / 10.3 / 4.7 % | 27 / 17.7 / 14.8 % |
 | Flat-slab uplift field | 676 cells, uplifts 150-200 km apart | 2,171 cells (under polar ice) |
 | Plumes / flood basalts | 4 / 1 (412 km, 1.5 km thick) | 6 / 1 (279 km, 0.7 km thick) |
-| Building the planet | 20-22 s | 27 s |
+| Building the planet | 20-22 s | 27 s (busy machine) |
 
 The continents' platform (Earth 3997601788640906987 and Supercontinent 20261220; the share of the land outside
 the polar regions, area weighted, above each height in what the terrain model makes of the hint):
@@ -383,8 +383,10 @@ the 30 km grid, 10th / 50th / 90th percentile):
 | 600-2,400 Myr | 10 % | 6 / 435 / 605 m |
 | Cratons (2,500 Myr) | 41 % | 1 / 400 / 605 m |
 
-Along a section through a collision belt (grid row 150, latitude 48 degrees) the belt stands 2.7-5.7 km, flexural
-foreland basins on both sides fall to 0-110 m, and the craton beyond stands 290-490 m.
+Along a section through a collision belt (grid row 150, latitude 48 degrees) the belt stands up to 5.7 km, its
+flexural foreland basins on both sides fall to 0-260 m, and the cratons beyond stand at 200-400 m.
+Run through the terrain model at scale 8 (four windows of 983 km), the model follows the new hint more closely than
+the old ones: correlation 0.94-0.97 (0.93-0.95 before with the plates, 0.81-0.93 with the placed relief).
 
 Earth's collision belts are mostly old and fast, so most of their length carries a plateau, about as on Earth, where
 Tibet and the Iranian and Anatolian plateaus take more than half the Alpine-Himalayan belt. The valley and ridge
@@ -417,8 +419,9 @@ The sea floor of Earth 3997601788640906987 (plates on):
   standing out as a single range.
 - A flat slab or a plume can fall under a polar continent, where the ice-sheet surface hides it.
 - The large volcano in a volcanic field and the stepped edges of a flood basalt are softened by the terrain model.
-- Building a planet takes 20-27 s on a busy 4-core machine, against about 15 s with the placed relief (the plates
-  6-7 s, the sea floor 3-4 s, the platform under 1 s, the erosion run 4-8 s); it is done once, when the world loads.
+- Building a planet takes about 20 s on a quiet 4-core machine (up to 27 s on a busy one), against about 11 s with
+  the placed relief: the plates 4-5 s, the sea floor 1.5-2 s, the platform 0.5 s, the erosion run 3-3.5 s. It is
+  done once, when the world loads.
 - The platform's erodibility was set once, on one Earth world; the Supercontinent comes out lower (19 % of its land
   above 1,000 m against Earth's 27 %): its interior is mostly old craton, and the dynamic topography only knows the
   slabs, not the heat a supercontinent traps under itself (Gurnis 1988), which would lift it.
