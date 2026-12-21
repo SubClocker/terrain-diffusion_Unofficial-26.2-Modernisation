@@ -227,13 +227,13 @@ On top of the moving systems, `WeatherSim` simulates the air itself on a grid th
 | Tiles | 32 × 32 cells (96 km), fixed to the world, so nearby players share their weather |
 | Simulated area | 300 km around every player |
 | Edge ring | another 100 km held at the large-scale weather: the air that flows in |
-| Step | every 100 ticks (5 seconds), on a background thread |
+| Step | every 100 ticks (5 seconds), on a background thread; the transport is split into up to 8 sub-steps when the fastest air would move more than 6 cells (18 km) in one step (fast steering on a planet's westerlies, jets aloft), so fast weather is not slowed down |
 | New ground | run forward 60 steps of 80 seconds (80 minutes of simulated time) before it is shown, so it appears fully developed |
 | Unused tiles | dropped after 48 steps (4 minutes) nobody needs them |
 
 What the simulation does each step:
 
-- **Transport.** Every field is carried from upwind: low cloud, rain and storms with the wind near the ground, the middle cloud layer 1.3 times and the high layer 1.7 times as fast (the faster winds aloft). Cloud raised in one place drifts on and lingers while the air stays moist: plumes downwind of hills, anvil cirrus carried away from storms, rain bands that move as one.
+- **Transport.** Every field is carried from upwind, each layer by its own wind (see *Winds by layer* below): the boundary layer's air and cloud with the wind in it, the middle layer's water with the ~500 hPa wind, the high layer's ice with the ~250 hPa wind, storm cells with the mean of the cloud layer. The air is carried at the model's speed (72 × the game's time, like everything else in the weather), so a 10 m/s wind moves weather 0.36 km per 5-second step. Cloud raised in one place drifts on and lingers while the air stays moist: plumes downwind of hills, anvil cirrus carried away from storms, rain bands that move as one. The boundary layer's temperature is carried reduced to sea level, so air cools as it flows up a slope and warms as it comes down. (With `weather.stage.3=off` the middle and high layers move 1.3 and 1.7 times as fast as the low cloud, in the same direction, as before.)
 - **Air masses.** Air takes on the temperature and moisture of the surface under it, quickly when the surface is warmer (it stirs the air) and slowly when colder, and drifts back to the large-scale air mass over about four hours of play. Over the sea the surface is the water; over land the land, the day's heating included. Rain takes water out of the air.
 - **The boundary layer.** It is deep (up to 3000 m) over land heated by the sun and over sea warmer than the air. Cold air flowing off land over warmer sea gets a deeper and deeper layer with distance: a clear strip off the coast, then **cloud streets**, then **open cells** further out. Warm moist air over colder water turns to stratus and fog.
 - **Cloud** forms where the boundary layer reaches its condensation level (about 125 m higher for every degree between the air temperature and the dew point). It forms quickly and dries quickly in sinking air.
@@ -241,6 +241,62 @@ What the simulation does each step:
 - **Storms** come from the large-scale weather, from warm moist air over hot ground (air warmer than about 14 °C and moisture above about 8 g/kg) and from cold air over a much warmer sea.
 
 Where the simulation has no tiles yet, the moving-systems model is used directly.
+
+The bullets above describe the simulation with its physics switched off (`weather.stage.4=off`, the default for now). With `weather.stage.4=on` (experimental, see *Status* at the end of the next section) each cell is a column of air worked out as below.
+
+## Cloud and rain physics (the simulation's columns)
+
+Each 3 km cell holds a column of air: a **boundary layer** (temperature, water, depth) under three free layers: the **middle layer** (about 2.5-6.5 km, its vapour + cloud water and its cloud ice), the **high layer** (6.5 km to the tropopause, vapour and ice) and the **storm cells** in it. The free air's temperature is the air mass's: a profile no steeper than 6.5 K/km and no warmer aloft than a saturated parcel from the ground would be (convective quasi-equilibrium; a pseudo-adiabat table from Bolton's θe). Cloud, rain, snow, thunder and the cloud type all come out of this column; noise only places showers inside a cell. Each part can be switched off for comparison (`weather.stage.3` to `.6`, see [[HUD Settings and Maps]]).
+
+Until the planet-wide circulation feeds it, the large-scale weather that moves over the area (fronts, highs, the steering wind, the climate-calibrated rain of the moving systems above) is the column's forcing (all closures, to be replaced by the circulation's own ascent):
+- its rain becomes a **condensation forcing**: ascent with the first-baroclinic profile sin(πσ) through the column's moisture lapse, the rain divided by an efficiency of 1.5;
+- inside its rain areas the air aloft is rising and saturates within half an hour of model time (the frontal cloud sheet); outside them it sinks and dries towards the large-scale humidity in 1.5 hours (6 hours at the fringes). The rain areas move with the slow steering wind while the air crosses them with the layer winds, so without the sinking their cloud would rain on far downwind;
+- the free air is as dry as the climate: its humidity target is (0.10 + 0.70 × the day's humidity) × (0.55 to 1, from 300 to 1200 mm of annual precipitation).
+
+The boundary layer exchanges heat and water with the ground and the sea (bulk formulas), entrains the drier free air at its top (5 mm/s, Stevens 2002), and grows at least until its dry adiabat meets the free air (encroachment). Everything after the condensation (how much cloud, whether and where it rains, rain or snow) is the column's own.
+
+### Winds by layer (stage 3)
+
+| Layer | Wind |
+|---|---|
+| Surface layer / boundary layer | the 10 m wind of the moving systems, raised with the neutral log law ln(z/z₀) to the middle of the boundary layer (z₀ 0.1 m on land, 0.2 mm at sea) |
+| ~850 hPa (top of the boundary layer) | the boundary-layer wind turned and sped up as in an Ekman slab: **V_g = V_b + (C_D·|V_b| / (f·h)) k×V_b** (C_D 6·10⁻³ land, 2·10⁻³ sea, at most 1.2): the ground backs the wind by 10-40° |
+| ~500 and ~250 hPa | **thermal wind** from the temperature field: **V = V_g + (g·Δz / (f·T̄)) k×∇T**, Δz 3.2 and 7.5 km, T̄ 255 K, the gradient of the sea-level air-mass temperature over blocks of 24 km; at most 45 and 90 m/s more than V_g |
+
+f is the Coriolis parameter (2Ω sin φ on a planet, 10⁻⁴ s⁻¹ elsewhere, never below 3·10⁻⁵). The wind turns with height towards the cold air on the left (northern hemisphere): the high cloud ahead of a warm front crosses the low cloud at an angle, and **warm advection** (−V·∇T > 0) lifts the free layers by w = −κ·g·V·∇T/(N²·T̄) (thermodynamic method, κ = 0.25, N² = 1.2·10⁻⁴ s⁻²), the slow ascent that thickens cirrostratus into altostratus ahead of the rain.
+
+### Clouds and precipitation (stage 4)
+
+| Process | Model |
+|---|---|
+| Partial cloud | uniform sub-grid total water of half-width (1 − RH_c)·q_s (Smith 1990, the RH_c idea of Sundqvist et al. 1989), RH_c 0.8: cloud begins at 80 % relative humidity and covers the cell at 120 % of the grid mean's saturation. A boundary layer stirred by the sun or a warmer sea and without a capping inversion tops out in cumulus covering at most 35 %, not a sheet; the cloud in the boundary layer is at most 800 m deep |
+| Drizzle from low cloud | Khairoutdinov & Kogan (2000): 1350·q_c^2.47·N_d^−1.79 in cloud, N_d 300 cm⁻³ over land and 80 over sea |
+| Rain from middle cloud | Kessler (1969) autoconversion 10⁻³ s⁻¹·(q_c − q_c0), q_c0 0.3 g/kg sea, 0.7 land; accretion 2.2·q_c·q_r^0.875 (Klemp & Wilhelmson 1978) |
+| Ice | Bergeron-Findeisen glaciation of supercooled cloud, fastest near −13 °C (30 min of model time), slow near 0 and below −30 °C; homogeneous freezing below −38 °C; deposition and sublimation towards ice saturation; ice to snow after Lin, Farley & Orville (1983); riming and aggregation by falling snow; cloud ice falls at 0.5 m/s (fall streaks from the high into the middle layer) |
+| Cirrus | ice nucleates in the high layer as the vapour nears 130 % ice saturation (or water saturation if lower; the same sub-grid spread, so patches start a little below); clouds thinner than optical depth ~0.03 are not drawn |
+| Seeder-feeder | rain and snow from above collect the boundary layer's cloud (heavier rain on hills under frontal cloud) |
+| Evaporation of falling rain | Klemp & Wilhelmson (1978) ventilation formula in the clear part of each layer and below the cloud base; snow sublimates at 0.6 of it. The heat it takes cools the boundary layer (rain-cooled air, cold pools); rain that evaporates before reaching the ground is **virga** |
+| Rain, sleet, freezing rain or snow | Bourgouin (2000) energy areas of the wet-bulb profile: the melting area aloft and the refreezing area below it, passed to the precipitation type at the ground |
+
+### Mountains (stage 5)
+
+Orographic rain follows the linear theory of **Smith & Barstad (2004)**: over a 768 km window around each player (recomputed every minute of play), the condensation source of air flowing over the terrain is, in Fourier space,
+
+Ŝ(k, l) = C_w · iσ ĥ / (1 − i·m·H_w),  σ = U·k + V·l,  m² = (N_m² − σ²)/σ² · (k² + l²)
+
+with C_w the uplift sensitivity and H_w the water-vapour scale height from the air's temperature, N_m = 0.005 s⁻¹ (m real for mountain waves that propagate upward, imaginary for decaying ones). It is added to the column's water: the paper assumes saturated air, so the uplift's part fades in from 60 % to 95 % relative humidity (air lifted a few hundred metres first only cools towards saturation), and the descent's drying scales with the humidity; so the windward slopes get cloud and rain and the lee dries out (**rain shadows**); the microphysics then decides how much falls and where (the paper's conversion and fall-out delays are left to it). Two closures: terrain wider than about 80 km (σ) is left out (a whole plateau lifting air is the large-scale weather's), and a range much higher than U/N lifts the air only by about U/N, the rest of the flow goes round it (Sheppard 1956; N = 0.01 s⁻¹).
+
+### Showers and thunderstorms (stage 6)
+
+The boundary-layer parcel is lifted through the column: **CAPE and CIN**. Convection starts where the boundary layer's turbulence can overcome the CIN (Mapes 2000: rate ∝ exp(−CIN/E), E larger over hot ground and over sea warmer than the air) or where slopes or warm advection lift the air through its level of free convection within an hour, and only as far as the air aloft is moist: dry air mixed into the plumes kills them (Bretherton, Peters & Back 2004; Holloway & Neelin 2009), so the rate rises from nothing at 50 % to full at 80 % relative humidity of the middle layer. It then removes the CAPE in an hour of model time (CAPE closure, Fritsch & Chappell 1980, Kain & Fritsch 1990): 70 % of the condensed water rains out (a quarter of that evaporates in downdrafts, cooling the air: cold pools), 30 % is carried into an anvil (high layer) or a middle cloud. Cells whose top passes the −10 °C level are thunderstorms. A cell's convective rain falls in showers covering 10-35 % of the cell (more for organised storms), placed by drifting noise; the cell's total rain stays the physics'.
+
+### Cloud type
+
+The type is read off the state, layer by layer: **cumulus** where thermals reach their condensation level inside the boundary layer by day, **towering cumulus** and **cumulonimbus** from the convection, **stratocumulus** under an inversion at the top of the boundary layer, **stratus** with a base under 200-500 m in stable air, **nimbostratus** under thick middle cloud in steady rain; **altocumulus** and **altostratus** by the middle layer's cover and water, **cirrus** and **cirrostratus** (a sheet thick enough to see) by the high layer's ice. **Lenticular** clouds where stable air (N² of the middle layer) flows fast enough over a ridge with moist air aloft, **lee-wave bands** where Scorer's criterion traps waves under a less stable layer, **cloud streets** for −h/L between 3 and 25 in a fresh wind and **open cells** over warmer sea beyond 25 (Weckwerth et al. 1999, Atkinson & Zhang 1996). The shader fields the client receives are unchanged (low cover and form, middle, high, lenticular, streets, open cells, waves), so no shader pack needs changing.
+
+### Status (why stages 4-6 are off by default)
+
+Headless runs on the test world (5 model days of summer around one player, the climate from the terrain model) give the same rain frequency over the whole area as before (27 % of the time against 28 %, rain level above 0.15) and 18 % more rain, but not yet the same **distribution**: seas under dry climates rain about twice as often as the moving systems say, land in wet mountain climates less than half as often (25 % against 65 %). On a synthetic coast with a 2.5 km ridge it rains 14 % of the time against 23 %. Cloud types come out as roughly 14 % cumulus, 43 % stratocumulus, 11 % stratus, 7 % nimbostratus, 5 % towering cumulus, 3 % cumulonimbus, 10 % altostratus, 8 % altocumulus, 3 % lenticular, 28 % cirrostratus and 5 % cirrus. The sim costs about 2.5 times as much (about 140 ms instead of 40 ms per 5-second step on a busy 4-core machine, plus 30 ms of large-scale forcing either way). Until the planet-wide circulation replaces the moving systems as the forcing and the rain is calibrated per climate cell (as the climate maps require), the physics stays a switch to try; `weather.stage.3` (layered winds) is on.
 
 ## Rain, snow and thunder
 

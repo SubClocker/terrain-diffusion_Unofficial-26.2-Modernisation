@@ -1,5 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.MoistAdiabat;
+import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
+import com.github.xandergos.terraindiffusionmc.weather.core.SmithBarstad;
+import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -52,18 +57,58 @@ public final class WeatherSim {
     static final float RAIN_COOLING = WeatherModel.RAIN_COOLING;
     /** Width of the ring held at the large-scale weather beyond it. */
     static final double EDGE_M = 100_000.0;
-    private static final int HALO = 4, P = TS + 2 * HALO;
+    /** Halo of the padded tile (cells): the furthest a field is carried in one step is HALO − 1.6 cells. */
+    private static final int HALO = 8, P = TS + 2 * HALO;
     /** Steps after which a tile nobody needs is dropped. */
     private static final int KEEP_STEPS = 48;
 
-    // the air's state: carried by the wind
-    static final int AT = 0, Q = 1, H = 2, C = 3, R = 4, S = 5, M = 6, I = 7, NP = 8;
+    // the air's state: carried by the wind. Legacy physics: AT..I. Physical (weather.stage.4): AT, Q, H the boundary
+    // layer; S the convective cells; QT2, QI2 the middle layer's vapour + liquid and ice, QV3, QI3 the high layer's vapour
+    // and ice (g/kg); C, R, M, I are then diagnosed each step (low cover, rain, middle and high cover)
+    static final int AT = 0, Q = 1, H = 2, C = 3, R = 4, S = 5, M = 6, I = 7, QT2 = 8, QI2 = 9, QV3 = 10, QI3 = 11, NP = 12;
     // worked out from it each step (not carried)
-    static final int FORM = 8, STREETS = 9, OPEN = 10, WAVES = 11, NS = 12;
+    static final int FORM = 12, STREETS = 13, OPEN = 14, WAVES = 15,
+    // physical diagnostics (weather.stage.4): lenticular, CAPE and CIN (J/kg), cloud top (m a.s.l.), precipitation and its
+    // convective part (mm/h), Bourgouin energy areas (K·m), snow share, freezing level (m), middle-layer RH, inversion at
+    // the boundary-layer top (K), cloud base (m a.s.l.), the day-night swing, genus code, liquid and ice paths (kg/m²)
+            LENS = 16, CAPE = 17, CIN = 18, TOP = 19, PMM = 20, PCONV = 21, WNOSE = 22, CLAYER = 23, SNOWF = 24, FRZ = 25,
+            RHMID = 26, INV = 27, BASE = 28, DIURN = 29, GENUS = 30, LWP = 31, IWP = 32, NS = 33;
     // the large-scale weather and the ground under each cell
     static final int F_TEQ = 0, F_HUM = 1, F_SYN = 2, F_FAIR = 3, F_RAIN = 4, F_THUN = 5, F_MID = 6, F_HIGH = 7,
             F_LENS = 8, F_AU = 9, F_AV = 10, F_WU = 11, F_WV = 12, F_HEAT = 13, F_ANOM = 14, F_DIUR = 15,
-            F_FORM = 16, F_LIFT = 17, F_RIDGE = 18, F_SEAS = 19, F_SSEA = 20, F_PU = 21, F_PV = 22, NF = 23;
+            F_FORM = 16, F_LIFT = 17, F_RIDGE = 18, F_SEAS = 19, F_SSEA = 20, F_PU = 21, F_PV = 22,
+    // WP2 S3-S6: sea-level air-mass temperature (cell, and smoothed over ~50 km), Coriolis parameter, layer winds (BL,
+    // geostrophic ~850 hPa, middle ~500, high ~250; m/s), orographic condensation source (kg m⁻² s⁻¹) and its uplift (m/s),
+    // tropopause (m), the legacy cloud (for the swing), warm-advection ascent (m/s), the smoothed temperature gradient (K/m)
+            F_TLSL = 23, F_TLS = 24, F_COR = 25, F_UBL = 26, F_VBL = 27, F_UG = 28, F_VG = 29, F_UM = 30, F_VM = 31,
+            F_UH = 32, F_VH = 33, F_ORO = 34, F_WORO = 35, F_ZT = 36, F_CLEG = 37, F_WTA = 38, F_TGX = 39, F_TGZ = 40,
+            NF = 41;
+
+    /**
+     * Switches of the WP2 stages in this sim ({@code weather.stage.N = on|off}): 3 layered winds (thermal wind, Ekman
+     * and surface-layer winds instead of the 1.3x/1.7x rule; default on), 4 cloud and precipitation microphysics with the
+     * diagnosed cloud genus (off: the legacy relaxation rules), 5 Smith-Barstad orographic condensation, 6 convection
+     * (CAPE closure). 5 and 6 need 4. 4-6 default off until their rain matches the climate maps region by region (see
+     * the wiki's Weather and Climate page).
+     */
+    static volatile boolean STAGE3 = true, STAGE4 = false, STAGE5 = false, STAGE6 = false;
+
+    /** Reads the stage switches from the mod's configuration (defaults on; unreadable configuration keeps them). */
+    static void readStages() {
+        try {
+            STAGE3 = on("weather.stage.3", true);
+            STAGE4 = on("weather.stage.4", false);
+            STAGE5 = on("weather.stage.5", false);
+            STAGE6 = on("weather.stage.6", false);
+        } catch (Throwable t) {
+            // headless or no configuration: the defaults stand
+        }
+    }
+
+    private static boolean on(String key, boolean def) {
+        String v = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.readString(key, def ? "on" : "off");
+        return def ? !"off".equals(v) : "on".equals(v);
+    }
 
     /** What the sim knows of the ground: NaN where it is not known yet. */
     public interface Ground {
@@ -94,6 +139,10 @@ public final class WeatherSim {
                 precip = new float[TS * TS], tstd = new float[TS * TS], pcv = new float[TS * TS];
         final boolean[] known = new boolean[TS * TS];
         final float[][] force = new float[NF][TS * TS];
+        /** Mean sea-level air-mass temperature of the tile's 4 × 4 blocks of 8 × 8 cells, and its gradient (K/m). */
+        final float[] blockT = new float[16], blockGX = new float[16], blockGZ = new float[16];
+        /** Whether the blocks have been worked out (after the first {@link #blocks} that saw the tile). */
+        boolean blocksReady;
         volatile float[][] state;
         boolean edge;
         long seen;
@@ -122,18 +171,96 @@ public final class WeatherSim {
     public static final class Snapshot {
         /** One tile's carried state and the forcing rows the readers use, copied at publication (wind without push). */
         private record View(float[][] state, float[] tclim, float[] land, float[] teq, float[] anom, float[] diur,
-                            float[] wu, float[] wv, float[] lens, float[] surf) {}
+                            float[] wu, float[] wv, float[] lens, float[] surf, float[][] winds, float[] elev) {}
 
         private final Map<Long, View> views;
         /** Game second of the step this holds. */
         public final double time;
         /** Steps finished before this one was published (1 for the first). */
         public final long step;
+        /** Whether the step was made by the physical column (weather.stage.4) and with the layered winds (stage 3). */
+        public final boolean physical, layered;
 
-        private Snapshot(Map<Long, View> views, double time, long step) {
+        private Snapshot(Map<Long, View> views, double time, long step, boolean physical, boolean layered) {
             this.views = views;
             this.time = time;
             this.step = step;
+            this.physical = physical;
+            this.layered = layered;
+        }
+
+        /** Raw value of carried or diagnosed field n ({@link WeatherSim} state ids) of the cell at world metres; NaN if none. */
+        public float field(double x, double z, int n) {
+            x = toSim(x);
+            int gi = (int) Math.floor(x / CELL_M), gj = (int) Math.floor(z / CELL_M);
+            View t = view(gi, gj);
+            if (t == null || n < 0 || n >= NS) return Float.NaN;
+            return t.state[n][Math.floorMod(gj, TS) * TS + Math.floorMod(gi, TS)];
+        }
+
+        /**
+         * The physical sim's column at world metres into a regional sample (after {@link LegacyRegionalView#fill}): the
+         * layer winds (850, 500, 250 hPa and the boundary layer's), CAPE and CIN, cloud top and the stratiform/convective
+         * precipitation (unless {@code keepPrecip}), the Bourgouin energy areas of the precipitation type, the freezing
+         * level and the middle layer's humidity. Bilinear over the cells held; nothing where they are not
+         * (or the step was not physical, or the winds legacy).
+         */
+        public void physics(double x, double z, RegionalSample out, boolean keepPrecip) {
+            if (!physical && !layered) return;
+            x = toSim(x);
+            double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
+            int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
+            float fx = (float) (u - gi), fz = (float) (v - gj);
+            float[] acc = new float[NS + W_N];
+            float wsum = 0f;
+            float topMax = Float.NaN;
+            for (int b = 0; b <= 1; b++) {
+                for (int a = 0; a <= 1; a++) {
+                    View t = view(gi + a, gj + b);
+                    if (t == null) continue;
+                    float w = (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fz : fz);
+                    if (w <= 0f) continue;
+                    int k = Math.floorMod(gj + b, TS) * TS + Math.floorMod(gi + a, TS);
+                    for (int n = 0; n < NS; n++) {
+                        float val = t.state[n][k];
+                        if (!Float.isNaN(val)) acc[n] += w * val;
+                    }
+                    for (int n = 0; n < W_N; n++) acc[NS + n] += w * t.winds[n][k];
+                    float top = t.state[TOP][k];
+                    if (!Float.isNaN(top)) topMax = Float.isNaN(topMax) ? top : Math.max(topMax, top);
+                    wsum += w;
+                }
+            }
+            if (wsum < 0.5f) return;
+            for (int n = 0; n < acc.length; n++) acc[n] /= wsum;
+            out.u850 = acc[NS + W_UG];
+            out.v850 = acc[NS + W_VG];
+            out.u500 = acc[NS + W_UM];
+            out.v500 = acc[NS + W_VM];
+            out.u250 = acc[NS + W_UH];
+            out.v250 = acc[NS + W_VH];
+            out.uBl = acc[NS + W_UBL];
+            out.vBl = acc[NS + W_VBL];
+            if (!physical) return;
+            out.capeJkg = acc[CAPE];
+            out.cinJkg = acc[CIN];
+            if (!Float.isNaN(topMax)) out.cloudTopM = Math.max(topMax, out.cloudBaseM + 200f);
+            if (!keepPrecip) {
+                float shower = 1f, pc = acc[PCONV], pst = Math.max(0f, acc[PMM] - pc);
+                if (pc > 1e-3f) {
+                    float cover = showerCover(acc[S]);
+                    shower = showerMask(x, z, time, acc[NS + W_UM], acc[NS + W_VM], cover);
+                    pc *= shower / cover;
+                }
+                out.precipMmH = pst + pc;
+                out.convectiveShare = out.precipMmH > 1e-3f ? Math.min(1f, pc / out.precipMmH) : 0f;
+                out.thunder = sat01(acc[S]) * sat01((acc[CAPE] - 150f) / 450f) * shower;
+            }
+            out.warmNoseKm = acc[WNOSE];
+            out.coldLayerKm = acc[CLAYER];
+            out.freezingLevelM = acc[FRZ];
+            out.rhFree = acc[RHMID];
+            out.anvil = sat01(acc[S]) * sat01(acc[I]);
         }
 
         private View view(int ci, int cj) {
@@ -196,7 +323,7 @@ public final class WeatherSim {
             double u = x / CELL_M - 0.5, v = z / CELL_M - 0.5;
             int gi = (int) Math.floor(u), gj = (int) Math.floor(v);
             float fx = (float) (u - gi), fz = (float) (v - gj);
-            float[] acc = new float[NS + 6];
+            float[] acc = new float[NS + 8];
             float wsum = 0f;
             for (int b = 0; b <= 1; b++) {
                 for (int a = 0; a <= 1; a++) {
@@ -207,12 +334,17 @@ public final class WeatherSim {
                     float w = (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fz : fz);
                     if (w <= 0f) continue;
                     int k = Math.floorMod(cj, TS) * TS + Math.floorMod(ci, TS);
-                    for (int n = 0; n < NS; n++) acc[n] += w * st[n][k];
+                    for (int n = 0; n < NS; n++) {
+                        float val = st[n][k];
+                        if (!Float.isNaN(val)) acc[n] += w * val;
+                    }
                     acc[NS] += w * t.tclim[k];
                     acc[NS + 1] += w * t.diur[k];
                     acc[NS + 2] += w * t.wu[k];
                     acc[NS + 3] += w * t.wv[k];
                     acc[NS + 4] += w * t.lens[k];
+                    acc[NS + 6] += w * t.winds[W_UM][k];
+                    acc[NS + 7] += w * t.winds[W_VM][k];
                     wsum += w;
                 }
             }
@@ -220,13 +352,21 @@ public final class WeatherSim {
             for (int n = 0; n < acc.length; n++) acc[n] /= wsum;
             float rain = sat01(acc[R]);
             float thunder = sat01(acc[S]) * sat01(rain * 3f);
-            float cloud = sat01(Math.max(acc[C], rain));
+            float shower = 1f;
+            if (physical && acc[PCONV] > 1e-3f) {   // the convective rain falls in showers covering part of the cell
+                float cover = showerCover(acc[S]);
+                shower = showerMask(x, z, time, acc[NS + 6], acc[NS + 7], cover);
+                float pst = Math.max(0f, acc[PMM] - acc[PCONV]);
+                rain = sat01((float) Math.sqrt((pst + acc[PCONV] * shower / cover) / 8f));
+            }
+            float cloud = sat01(Math.max(physical ? Math.max(acc[C], 0.9f * shower * sat01(acc[PCONV] * 5f)) : acc[C], rain));
             // the carried air is the air mass: it changes over hours of play (spells, air off the sea, cold air
             // pouring out), far slower than a game day, so it holds the day's mean, hardly any of the day-night
             // swing, and hardly any of the cooling of a shower passing over. Both come from here and now: the
             // swing from the large-scale weather's sun and cloud, the cooling from the rain falling here.
-            float diurnal = acc[NS + 1];
-            float anomaly = acc[AT] - acc[NS] + diurnal - RAIN_COOLING * rain;
+            float diurnal = physical ? acc[DIURN] : acc[NS + 1];
+            // the physical column cools its air by the rain's evaporation itself (no imposed rain cooling)
+            float anomaly = acc[AT] - acc[NS] + diurnal - (physical ? 0f : RAIN_COOLING * rain);
             float humidity = Math.max(0.12f, Math.min(0.97f, acc[Q] / qs(acc[AT])));
             // storms' outflow: gusts out ahead of the rain (once: the forcing's wind is stored without the model's)
             float push = 3f * rain + 4f * thunder;
@@ -236,11 +376,18 @@ public final class WeatherSim {
                 wu += push * wu / ws;
                 wv += push * wv / ws;
             }
+            if (physical) {   // storms: the convective cells' intensity where the column is deep and unstable enough
+                thunder = sat01(acc[S]) * sat01((acc[CAPE] - 150f) / 450f) * shower;
+            }
+            float lens = physical ? sat01(acc[LENS]) : sat01(acc[NS + 4]);
             return new WeatherModel.Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, sat01(acc[FORM]),
-                    sat01(acc[M]), sat01(acc[I]), sat01(acc[NS + 4]), sat01(acc[STREETS]), sat01(acc[OPEN]),
+                    sat01(acc[M]), sat01(acc[I]), lens, sat01(acc[STREETS]), sat01(acc[OPEN]),
                     sat01(acc[WAVES]));
         }
     }
+
+    /** The layer winds copied into the snapshot: F_UBL.. in order (BL, 850, 500, 250 hPa; u, v). */
+    static final int W_UBL = 0, W_VBL = 1, W_UG = 2, W_VG = 3, W_UM = 4, W_VM = 5, W_UH = 6, W_VH = 7, W_N = 8;
 
     /** The state readers see (null before the first step finishes). */
     public Snapshot snapshot() {
@@ -261,16 +408,28 @@ public final class WeatherSim {
                 wv[k] = f[F_WV][k] - f[F_PV][k];
                 surf[k] = surfaceTemp(tile, f, k);
             }
+            float[][] winds = new float[W_N][];
+            for (int n = 0; n < W_N; n++) winds[n] = f[F_UBL + n].clone();
             views.put(e.getKey(), new Snapshot.View(st, tile.tclim.clone(), tile.land.clone(), f[F_TEQ].clone(),
-                    f[F_ANOM].clone(), f[F_DIUR].clone(), wu, wv, f[F_LENS].clone(), surf));
+                    f[F_ANOM].clone(), f[F_DIUR].clone(), wu, wv, f[F_LENS].clone(), surf, winds, tile.elev.clone()));
         }
-        snapshot = new Snapshot(java.util.Collections.unmodifiableMap(views), t, steps);
+        snapshot = new Snapshot(java.util.Collections.unmodifiableMap(views), t, steps, STAGE4, STAGE3);
     }
 
     public WeatherSim(WeatherModel model, Ground ground) {
         this.model = model;
         this.ground = ground;
+        readStages();
     }
+
+    /** The column physics of the worker thread (weather.stage.4). */
+    private final WeatherSimPhysics phys = new WeatherSimPhysics();
+    /** Smith-Barstad windows, one per player (weather.stage.5): their centre cells and sources, recomputed every few steps. */
+    private static final int ORO_N = 256, ORO_EVERY = 12;
+    private SmithBarstad oro;
+    private float[] oroH, oroS;
+    /** Nanoseconds spent in the last step's parts: forcing, blocks + orography, advection + physics. */
+    public final long[] lastCost = new long[3];
 
     private static long key(int ti, int tj) {
         int nt = planetTiles();
@@ -330,6 +489,7 @@ public final class WeatherSim {
         // the calendar jumped (a /time set, a long sleep): the air takes the new season at once
         boolean jump = !Double.isNaN(doy) && !Double.isNaN(lastDoy) && seasonGap(doy, lastDoy) > 2.0;
         lastDoy = doy;
+        long c0 = System.nanoTime();
         List<Tile> fresh = place(players, t, day, doy);
         if (jump) {
             for (Tile tile : tiles.values()) {
@@ -340,15 +500,298 @@ public final class WeatherSim {
         } else {
             refreshForcing(t, day, doy);
         }
-        boolean spin = !ready || jump || fresh.size() * 4 > tiles.size();
-        if (spin) {
-            // new ground: run it forward an hour and a half with the weather as it is now, long
-            // enough for the air to cross a few hundred kilometres (air off a coast, plumes)
-            for (int k = 0; k < 60; k++) advance(80.0);
+        long c1 = System.nanoTime();
+        // the smoothed temperature field and its gradient (thermal wind), then the new tiles' winds with it
+        blocks();
+        if (jump || !fresh.isEmpty()) {
+            for (Tile tile : jump ? tiles.values() : fresh) {
+                for (int k = 0; k < TS * TS; k++) winds(tile, k);
+            }
         }
-        advance(dt);
+        boolean spin = !ready || jump || fresh.size() * 4 > tiles.size();
+        if (STAGE4 && STAGE5 && (spin || steps % ORO_EVERY == 0)) orography(players);
+        else if (!(STAGE4 && STAGE5)) clearOrography();
+        long c2 = System.nanoTime();
+        if (spin) {
+            if (STAGE4) {
+                // new ground: run it forward with the weather as it is now, long enough for the air to cross a few
+                // hundred kilometres (air off a coast, plumes): 30 steps of 15 game s (18 model hours)
+                for (int k = 0; k < 30; k++) advance(15.0, 15.0);
+            } else {
+                // new ground: run it forward an hour and a half with the weather as it is now, long
+                // enough for the air to cross a few hundred kilometres (air off a coast, plumes)
+                for (int k = 0; k < 60; k++) advance(80.0, 80.0);
+            }
+        }
+        // sub-steps when the fastest air would cross more cells in one step than the halo holds (fast steering on a
+        // planet's westerlies, a jet aloft): the transport stays a true semi-Lagrangian step instead of clamping speed
+        int sub = (int) Math.ceil(maxDisplacement(dt) / SUB_LIMIT);
+        sub = Math.max(1, Math.min(8, sub));
+        for (int s = 0; s < sub; s++) advance(dt / sub, s == sub - 1 ? dt : 0);   // the columns' physics once, at the end
+        lastSubsteps = sub;
+        long c3 = System.nanoTime();
+        lastCost[0] = c1 - c0;
+        lastCost[1] = c2 - c1;
+        lastCost[2] = c3 - c2;
         publish(t);
         ready = true;
+    }
+
+    // ------------------------------------------------------------------
+    // WP2 S3: the smoothed temperature field, the layer winds
+    // ------------------------------------------------------------------
+
+    /** Block size (cells) of the smoothed temperature field, and the half-baseline (blocks) of its gradient. */
+    private static final int BLOCK = 8, GRAD_R = 3;
+
+    /** Each tile's block means of the sea-level air-mass temperature, then their gradients (centred, ±GRAD_R blocks). */
+    private void blocks() {
+        for (Tile tile : tiles.values()) {
+            float[] f = tile.force[F_TLSL];
+            for (int b = 0; b < 16; b++) {
+                int bi = b & 3, bj = b >> 2;
+                double sum = 0;
+                for (int j = 0; j < BLOCK; j++) {
+                    int row = (bj * BLOCK + j) * TS + bi * BLOCK;
+                    for (int i = 0; i < BLOCK; i++) sum += f[row + i];
+                }
+                tile.blockT[b] = (float) (sum / (BLOCK * BLOCK));
+            }
+            tile.blocksReady = true;
+        }
+        double len = BLOCK * CELL_M;
+        for (Tile tile : tiles.values()) {
+            for (int b = 0; b < 16; b++) {
+                int bx = tile.ti * 4 + (b & 3), bz = tile.tj * 4 + (b >> 2);
+                tile.blockGX[b] = (float) gradient(bx, bz, 1, 0, len);
+                tile.blockGZ[b] = (float) gradient(bx, bz, 0, 1, len);
+            }
+        }
+    }
+
+    /** Centred difference of the block temperatures along (dx, dz) blocks, shortening the baseline where blocks are missing. */
+    private double gradient(int bx, int bz, int dx, int dz, double len) {
+        for (int r = GRAD_R; r >= 1; r--) {
+            float a = blockT(bx + dx * r, bz + dz * r), b = blockT(bx - dx * r, bz - dz * r);
+            if (!Float.isNaN(a) && !Float.isNaN(b)) return (a - b) / (2 * r * len);
+        }
+        float c = blockT(bx, bz);
+        for (int r = GRAD_R; r >= 1; r--) {
+            float a = blockT(bx + dx * r, bz + dz * r);
+            if (!Float.isNaN(a) && !Float.isNaN(c)) return (a - c) / (r * len);
+            float b = blockT(bx - dx * r, bz - dz * r);
+            if (!Float.isNaN(b) && !Float.isNaN(c)) return (c - b) / (r * len);
+        }
+        return 0;
+    }
+
+    private float blockT(int bx, int bz) {
+        Tile t = tiles.get(key(Math.floorDiv(bx, 4), Math.floorDiv(bz, 4)));
+        if (t == null || !t.blocksReady) return Float.NaN;
+        return t.blockT[Math.floorMod(bz, 4) * 4 + Math.floorMod(bx, 4)];
+    }
+
+    /** Bilinear value of a tile block field (0 mean, 1 gx, 2 gz) at cell (gi, gj); NaN where no block is held. */
+    private float blockAt(int gi, int gj, int which) {
+        double u = (gi + 0.5) / BLOCK - 0.5, v = (gj + 0.5) / BLOCK - 0.5;
+        int bx = (int) Math.floor(u), bz = (int) Math.floor(v);
+        double fx = u - bx, fz = v - bz;
+        double acc = 0, wsum = 0;
+        for (int b = 0; b <= 1; b++) {
+            for (int a = 0; a <= 1; a++) {
+                int x = bx + a, z = bz + b;
+                Tile t = tiles.get(key(Math.floorDiv(x, 4), Math.floorDiv(z, 4)));
+                if (t == null || !t.blocksReady) continue;
+                int idx = Math.floorMod(z, 4) * 4 + Math.floorMod(x, 4);
+                float val = which == 0 ? t.blockT[idx] : which == 1 ? t.blockGX[idx] : t.blockGZ[idx];
+                double w = (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fz : fz);
+                acc += w * val;
+                wsum += w;
+            }
+        }
+        return wsum < 0.25 ? Float.NaN : (float) (acc / wsum);
+    }
+
+    /** Earth's rotation rate (1/s) and the smallest |f| the thermal wind and Ekman balance use (about 12 degrees). */
+    static final double OMEGA = 7.2921e-5, F_MIN = 3.0e-5;
+    /** Drag coefficients of the boundary-layer slab (closure): rough land (form drag included), sea. */
+    static final double CD_LAND = 6e-3, CD_SEA = 2e-3;
+
+    /**
+     * WP2 S3: the cell's layer winds. The forcing's 10 m wind (its squall push taken out) is the surface wind; the
+     * boundary layer's mean wind follows from it by the neutral logarithmic profile (Monin-Obukhov similarity at
+     * neutral stability, z0 by land/sea); the geostrophic wind above the layer from the slab Ekman balance
+     * f k × (V_g − V) = −C_D |V| V / h, i.e. V_g = V + (C_D |V| / (f h)) k × V (the surface wind backs from the
+     * geostrophic by atan(C_D|V|/(fh)), 5-30 degrees); the middle and high layers add the thermal wind of the smoothed
+     * temperature field, V_T = (g Δz / (f T̄)) k × ∇T (Holton 2004 §3.4). The warm-advection ascent of the free layers
+     * follows from the thermodynamic equation: w = −κ g/(N² T̄) V̄·∇T. With weather.stage.3 off the legacy column rule
+     * (V850 = V10/0.55 veered 30°, 500 and 250 hPa at 2.0 and 3.2 times it) stands in.
+     */
+    private void winds(Tile tile, int k) {
+        float[][] f = tile.force;
+        int gi = tile.ti * TS + (k % TS), gj = tile.tj * TS + (k / TS);
+        float tls = blockAt(gi, gj, 0);
+        f[F_TLS][k] = Float.isNaN(tls) ? f[F_TLSL][k] : tls;
+        float gx = blockAt(gi, gj, 1), gz = blockAt(gi, gj, 2);
+        if (Float.isNaN(gx) || Float.isNaN(gz)) {
+            gx = 0f;
+            gz = 0f;
+        }
+        f[F_TGX][k] = gx;
+        f[F_TGZ][k] = gz;
+        f[F_ZT][k] = (float) Math.max(8000, Math.min(16500, 11000 + 200 * (f[F_TLS][k] - 12)));
+        double u10 = f[F_WU][k] - f[F_PU][k], v10 = f[F_WV][k] - f[F_PV][k];
+        float land = tile.land[k];
+        if (!STAGE3) {
+            double c = Math.cos(LegacyRegionalView.BACKING), sn = Math.sin(LegacyRegionalView.BACKING);
+            double u850 = (u10 * c - v10 * sn) / LegacyRegionalView.V10_RATIO, v850 = (u10 * sn + v10 * c) / LegacyRegionalView.V10_RATIO;
+            f[F_UBL][k] = (float) (0.8 * u850);
+            f[F_VBL][k] = (float) (0.8 * v850);
+            f[F_UG][k] = (float) u850;
+            f[F_VG][k] = (float) v850;
+            f[F_UM][k] = (float) (2.0 * u850);
+            f[F_VM][k] = (float) (2.0 * v850);
+            f[F_UH][k] = (float) (3.2 * u850);
+            f[F_VH][k] = (float) (3.2 * v850);
+            f[F_WTA][k] = 0f;
+            return;
+        }
+        double cor = f[F_COR][k];
+        double fa = Math.max(F_MIN, Math.abs(cor)), fs = cor < 0 ? -1 : 1;
+        float[][] st = tile.state;
+        double h = st != null ? Math.max(250, st[H][k]) : 800;
+        double z0 = land > 0.5 ? 0.1 : 2e-4;
+        double ratio = Math.log(10 / z0) / Math.log(Math.max(50, 0.4 * h) / z0);
+        double ub = u10 / ratio, vb = v10 / ratio;
+        double sp = Math.hypot(ub, vb);
+        double cd = land * CD_LAND + (1 - land) * CD_SEA;
+        double rf = Math.min(1.2, cd * sp / (fa * h)) * fs;
+        // k × V in (x east, z south) is (v_z, −u)
+        double ug = ub + rf * vb, vg = vb - rf * ub;
+        f[F_UBL][k] = (float) ub;
+        f[F_VBL][k] = (float) vb;
+        f[F_UG][k] = (float) ug;
+        f[F_VG][k] = (float) vg;
+        double tBar = 255.0;
+        double cM = Thermo.G * 3200.0 / (fs * fa * tBar), cH = Thermo.G * 7500.0 / (fs * fa * tBar);
+        double tux = gz, tuz = -gx;   // k × ∇T
+        double um = ug + cM * tux, vm = vg + cM * tuz, uh = ug + cH * tux, vh = vg + cH * tuz;
+        double lim = 45.0;
+        double tm = Math.hypot(um - ug, vm - vg), th = Math.hypot(uh - ug, vh - vg);
+        if (tm > lim) { um = ug + (um - ug) * lim / tm; vm = vg + (vm - vg) * lim / tm; }
+        if (th > 2 * lim) { uh = ug + (uh - ug) * 2 * lim / th; vh = vg + (vh - vg) * 2 * lim / th; }
+        f[F_UM][k] = (float) um;
+        f[F_VM][k] = (float) vm;
+        f[F_UH][k] = (float) uh;
+        f[F_VH][k] = (float) vh;
+        // warm advection by the lower-tropospheric mean wind (geostrophic and middle layer)
+        double adv = 0.5 * (ug + um) * gx + 0.5 * (vg + vm) * gz;   // V·∇T (K/s)
+        f[F_WTA][k] = (float) (-WeatherSimPhysics.KAPPA_WTA * Thermo.G / (1.2e-4 * tBar) * adv);
+    }
+
+    // ------------------------------------------------------------------
+    // WP2 S5: orographic condensation (Smith & Barstad 2004)
+    // ------------------------------------------------------------------
+
+    private void clearOrography() {
+        for (Tile tile : tiles.values()) {
+            java.util.Arrays.fill(tile.force[F_ORO], 0f);
+            java.util.Arrays.fill(tile.force[F_WORO], 0f);
+        }
+    }
+
+    /**
+     * The Smith-Barstad condensation source over a 768 km window around each player, with the window's mean geostrophic
+     * wind, written to the cells nearest that player. C_w and H_w from the window's mean temperature at the ground and the
+     * standard lapse rate, then scaled per cell by the saturation vapour density of its own air (cold mountains condense
+     * less); the uplift w = S / C_w.
+     */
+    private void orography(List<double[]> players) {
+        if (oro == null) {
+            oro = new SmithBarstad(ORO_N, CELL_M);
+            oroH = new float[ORO_N * ORO_N];
+            oroS = new float[ORO_N * ORO_N];
+        }
+        int np = players.size();
+        int[] ci = new int[np], cj = new int[np];
+        for (int p = 0; p < np; p++) {
+            ci[p] = (int) Math.floor(toSim(players.get(p)[0]) / CELL_M);
+            cj[p] = (int) Math.floor(players.get(p)[1] / CELL_M);
+        }
+        // which window each tile takes its source from: the nearest player's
+        Map<Tile, Integer> owner = new java.util.HashMap<>();
+        for (Tile tile : tiles.values()) {
+            double cx = tile.ti * TS + TS / 2.0, cz = tile.tj * TS + TS / 2.0;
+            int best = 0;
+            double bd = Double.MAX_VALUE;
+            for (int p = 0; p < np; p++) {
+                double dd = Math.hypot(cx - ci[p], cz - cj[p]);
+                if (dd < bd) { bd = dd; best = p; }
+            }
+            owner.put(tile, best);
+        }
+        int half = ORO_N / 2;
+        for (int p = 0; p < np; p++) {
+            final int pp = p;
+            if (owner.values().stream().noneMatch(o -> o == pp)) continue;
+            int oi = ci[p] - half, oj = cj[p] - half;
+            double sumH = 0, su = 0, sv = 0, stl = 0, sel = 0;
+            int n = 0, nw = 0;
+            for (int j = 0; j < ORO_N; j++) {
+                for (int i = 0; i < ORO_N; i++) {
+                    int gi = oi + i, gj = oj + j;
+                    Tile t = tiles.get(key(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS)));
+                    int idx = j * ORO_N + i;
+                    if (t == null) {
+                        oroH[idx] = Float.NaN;
+                        continue;
+                    }
+                    int k = Math.floorMod(gj, TS) * TS + Math.floorMod(gi, TS);
+                    oroH[idx] = t.elev[k];
+                    sumH += t.elev[k];
+                    n++;
+                    if (((i | j) & 3) == 0 && !t.edge) {
+                        su += t.force[F_UG][k];
+                        sv += t.force[F_VG][k];
+                        stl += t.force[F_TLS][k];
+                        sel += t.elev[k];
+                        nw++;
+                    }
+                }
+            }
+            if (n == 0 || nw == 0) continue;
+            float mean = (float) (sumH / n);
+            for (int idx = 0; idx < oroH.length; idx++) if (Float.isNaN(oroH[idx])) oroH[idx] = mean;
+            double u = su / nw, v = sv / nw;
+            double tRef = stl / nw - MoistAdiabat.GAMMA_STD * sel / nw;
+            double pRef = Thermo.pressure(sel / nw);
+            double cw = Thermo.upliftSensitivity(tRef, pRef, MoistAdiabat.GAMMA_STD);
+            double hw = Thermo.vapourScaleHeight(tRef, MoistAdiabat.GAMMA_STD);
+            oro.source(oroH, u, v, 0.005, 0.01, cw, hw, oroS);
+            double rhoRef = Thermo.esatW(tRef) / (tRef + Thermo.T0);
+            for (Map.Entry<Tile, Integer> e : owner.entrySet()) {
+                if (e.getValue() != p) continue;
+                Tile t = e.getKey();
+                float[][] f = t.force;
+                for (int k = 0; k < TS * TS; k++) {
+                    int gi = t.ti * TS + (k % TS), gj = t.tj * TS + (k / TS);
+                    int i = gi - oi, j = gj - oj;
+                    // (a planet's tiles wrap: the window is in unwrapped cells around the player)
+                    int nt = planetTiles();
+                    if (nt > 0) i = Math.floorMod(gi - oi, nt * TS);
+                    if (i < 0 || j < 0 || i >= ORO_N || j >= ORO_N) {
+                        f[F_ORO][k] = 0f;
+                        f[F_WORO][k] = 0f;
+                        continue;
+                    }
+                    double tc = f[F_TLS][k] - MoistAdiabat.GAMMA_STD * t.elev[k];
+                    double scale = Thermo.esatW(tc) / (tc + Thermo.T0) / rhoRef;
+                    double src = oroS[j * ORO_N + i] * scale;
+                    f[F_ORO][k] = (float) src;
+                    f[F_WORO][k] = (float) (oroS[j * ORO_N + i] / Math.max(1e-6, cw));
+                }
+            }
+        }
     }
 
     /** Days between two days of the year, the short way round. */
@@ -509,6 +952,13 @@ public final class WeatherSim {
         f[F_RIDGE][k] = ridge;
         f[F_SEAS][k] = fc.season();
         f[F_SSEA][k] = fc.seaSeason();
+        // WP2 S3: the air mass at sea level (the day's mean, without the imposed rain cooling), the Coriolis parameter,
+        // the legacy cloud (whose damping of the day-night swing the physical column replaces), then the layer winds
+        f[F_TLSL][k] = f[F_TEQ][k] - s.diurnal() + RAIN_COOLING * s.rain() + (float) (MoistAdiabat.GAMMA_STD * h);
+        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        f[F_COR][k] = (float) (Double.isNaN(lat) ? 1.0e-4 : 2 * OMEGA * Math.sin(Math.toRadians(lat)));
+        f[F_CLEG][k] = s.cloud();
+        winds(tile, k);
     }
 
     /** Ground elevation (m) at world metres from the tiles held, else {@code fallback}. */
@@ -526,32 +976,113 @@ public final class WeatherSim {
     }
 
     /** One step of dt game seconds: carry every field from upwind, then let the ground and the sky act. */
-    private void advance(double dt) {
+    /** Displacement (cells) per step up to which one transport step is taken (below the halo's HALO − 1.6). */
+    private static final double SUB_LIMIT = HALO - 2.0;
+    /** Transport sub-steps of the last step (1 unless the air was faster than {@link #SUB_LIMIT} cells per step). */
+    public int lastSubsteps = 1;
+
+    /** The largest displacement (cells) of any carried field over dt game seconds in the held interior tiles. */
+    private double maxDisplacement(double dt) {
+        double m = 0;
+        boolean physical = STAGE4;
+        double sc = (physical ? WeatherSimPhysics.TAU : 1.0) * dt / CELL_M;
+        for (Tile tile : tiles.values()) {
+            if (tile.edge) continue;
+            float[][] f = tile.force;
+            for (int k = 0; k < TS * TS; k++) {
+                double v;
+                if (physical) {
+                    v = Math.max(Math.max(Math.abs(f[F_UBL][k]), Math.abs(f[F_VBL][k])),
+                            Math.max(Math.max(Math.abs(f[F_UM][k]), Math.abs(f[F_VM][k])),
+                                    Math.max(Math.abs(f[F_UH][k]), Math.abs(f[F_VH][k]))));
+                } else {
+                    // the legacy middle and high layers move 1.3 and 1.7 times as fast, or (stage 3) as the layer
+                    // winds are to the boundary layer's, at most 3 times ({@link #turn})
+                    double ratio = 1.7;
+                    if (STAGE3) {
+                        double b = Math.hypot(f[F_UBL][k], f[F_VBL][k]);
+                        ratio = b < 0.5 ? 1 : Math.min(3, Math.max(Math.hypot(f[F_UM][k], f[F_VM][k]),
+                                Math.hypot(f[F_UH][k], f[F_VH][k])) / b);
+                        ratio = Math.max(1, ratio);
+                    }
+                    v = ratio * Math.max(Math.abs(f[F_AU][k]), Math.abs(f[F_AV][k]));
+                }
+                if (v > m) m = v;
+            }
+        }
+        return m * sc;
+    }
+
+    /**
+     * One transport step of dt game seconds, then (dtPhys &gt; 0) the columns' physics over dtPhys (the whole step's when
+     * the transport is sub-stepped; the ring's tiles are stepped only then).
+     */
+    private void advance(double dt, double dtPhys) {
         Map<Tile, float[][]> next = new java.util.HashMap<>();
         float[] st = new float[NS];
         float[][] pad = new float[NP][P * P];
+        boolean physical = STAGE4;
+        phys.convection = STAGE6;
         for (Tile tile : tiles.values()) {
             if (tile.edge) {
-                next.put(tile, equilibrium(tile));
+                if (dtPhys <= 0) continue;
+                if (!physical) {
+                    next.put(tile, equilibrium(tile));
+                } else if (tile.state == null || tile.state.length != NS
+                        || ((steps + tile.ti * 3L + tile.tj) & 7) == 0) {
+                    // the ring's air: the large-scale air mass, its columns stepped in place every eighth step
+                    next.put(tile, tile.state == null || tile.state.length != NS ? equilibrium(tile) : edgeStep(tile, 8 * dtPhys));
+                }
                 continue;
             }
-            gather(tile, pad);
+            gather(tile, pad, physical);
             float[][] out = new float[NS][TS * TS];
             float[][] f = tile.force;
-            double scale = dt / CELL_M, lim = HALO - 1.6;
+            double lim = HALO - 1.6;
             for (int j = 0; j < TS; j++) {
                 for (int i = 0; i < TS; i++) {
                     int k = j * TS + i;
-                    double dx = Math.max(-lim, Math.min(lim, f[F_AU][k] * scale));
-                    double dz = Math.max(-lim, Math.min(lim, f[F_AV][k] * scale));
-                    double px = HALO + i - dx, pz = HALO + j - dz;
-                    for (int v = AT; v <= S; v++) st[v] = cubic(pad[v], px, pz);
-                    // the middle and high cloud ride the faster winds aloft
-                    double mx = Math.max(-lim, Math.min(lim, dx * 1.3)), mz = Math.max(-lim, Math.min(lim, dz * 1.3));
-                    st[M] = cubic(pad[M], HALO + i - mx, HALO + j - mz);
-                    double hx = Math.max(-lim, Math.min(lim, dx * 1.7)), hz = Math.max(-lim, Math.min(lim, dz * 1.7));
-                    st[I] = cubic(pad[I], HALO + i - hx, HALO + j - hz);
-                    physics(tile, k, st, dt);
+                    if (physical) {
+                        // each layer carried by its own wind, at the model's speed (τ = 72 t)
+                        double sc = WeatherSimPhysics.TAU * dt / CELL_M;
+                        carry(pad, st, i, j, f[F_UBL][k] * sc, f[F_VBL][k] * sc, lim, AT, H, Q);
+                        st[AT] -= (float) (MoistAdiabat.GAMMA_STD * tile.elev[k]);
+                        carry(pad, st, i, j, 0.5 * (f[F_UG][k] + f[F_UM][k]) * sc, 0.5 * (f[F_VG][k] + f[F_VM][k]) * sc, lim, S);
+                        carry(pad, st, i, j, f[F_UM][k] * sc, f[F_VM][k] * sc, lim, QT2, QI2);
+                        carry(pad, st, i, j, f[F_UH][k] * sc, f[F_VH][k] * sc, lim, QV3, QI3);
+                        // the covers are diagnosed again by the column; its own last ones damp the day's swing
+                        float[][] old = tile.state;
+                        st[C] = old[C][k];
+                        st[M] = old[M][k];
+                        st[I] = old[I][k];
+                        if (dtPhys > 0) phys.step(f, k, tile.land[k], tile.elev[k], tile.tclim[k], tile.precip[k], st, dtPhys);
+                    } else {
+                        double scale = dt / CELL_M;
+                        double dx = Math.max(-lim, Math.min(lim, f[F_AU][k] * scale));
+                        double dz = Math.max(-lim, Math.min(lim, f[F_AV][k] * scale));
+                        double px = HALO + i - dx, pz = HALO + j - dz;
+                        for (int v = AT; v <= S; v++) st[v] = cubic(pad[v], px, pz);
+                        double mx, mz, hx, hz;
+                        if (STAGE3) {
+                            // the middle and high cloud with their own winds: the low cloud's displacement turned and
+                            // stretched as the layer wind is against the boundary layer's (thermal wind)
+                            double[] m = turn(dx, dz, f[F_UM][k], f[F_VM][k], f[F_UBL][k], f[F_VBL][k]);
+                            double[] hh = turn(dx, dz, f[F_UH][k], f[F_VH][k], f[F_UBL][k], f[F_VBL][k]);
+                            mx = m[0]; mz = m[1]; hx = hh[0]; hz = hh[1];
+                        } else {
+                            // the middle and high cloud ride the faster winds aloft
+                            mx = dx * 1.3; mz = dz * 1.3; hx = dx * 1.7; hz = dz * 1.7;
+                        }
+                        mx = Math.max(-lim, Math.min(lim, mx)); mz = Math.max(-lim, Math.min(lim, mz));
+                        hx = Math.max(-lim, Math.min(lim, hx)); hz = Math.max(-lim, Math.min(lim, hz));
+                        st[M] = cubic(pad[M], HALO + i - mx, HALO + j - mz);
+                        st[I] = cubic(pad[I], HALO + i - hx, HALO + j - hz);
+                        if (dtPhys > 0) physics(tile, k, st, dtPhys);
+                    }
+                    if (dtPhys <= 0) {   // a transport-only sub-step: the diagnosed fields stay the cell's own
+                        float[][] old = tile.state;
+                        for (int v = NP; v < NS; v++) st[v] = old[v][k];
+                    }
                     for (int v = 0; v < NS; v++) out[v][k] = st[v];
                 }
             }
@@ -560,8 +1091,39 @@ public final class WeatherSim {
         for (Map.Entry<Tile, float[][]> e : next.entrySet()) e.getKey().state = e.getValue();
     }
 
+    /** Fields {@code vs} of the padded tile taken from (dx, dz) cells upwind of cell (i, j) (clamped to lim). */
+    private static void carry(float[][] pad, float[] st, int i, int j, double dx, double dz, double lim, int... vs) {
+        dx = Math.max(-lim, Math.min(lim, dx));
+        dz = Math.max(-lim, Math.min(lim, dz));
+        double px = HALO + i - dx, pz = HALO + j - dz;
+        for (int v : vs) st[v] = cubic(pad[v], px, pz);
+    }
+
+    /** Displacement (dx, dz) multiplied by the complex ratio of wind (u, v) to (ub, vb), the ratio's size at most 3. */
+    private static double[] turn(double dx, double dz, double u, double v, double ub, double vb) {
+        double b2 = ub * ub + vb * vb;
+        if (b2 < 0.25) return new double[]{dx, dz};
+        double re = (u * ub + v * vb) / b2, im = (v * ub - u * vb) / b2;
+        double mag = Math.hypot(re, im);
+        if (mag > 3) { re *= 3 / mag; im *= 3 / mag; }
+        return new double[]{dx * re - dz * im, dx * im + dz * re};
+    }
+
+    /** The physical column of a ring tile stepped in place over dt game seconds (no transport). */
+    private float[][] edgeStep(Tile tile, double dt) {
+        float[][] prev = tile.state;
+        float[][] out = new float[NS][TS * TS];
+        float[] st = new float[NS];
+        for (int k = 0; k < TS * TS; k++) {
+            for (int v = 0; v < NS; v++) st[v] = prev[v][k];
+            phys.step(tile.force, k, tile.land[k], tile.elev[k], tile.tclim[k], tile.precip[k], st, dt);
+            for (int v = 0; v < NS; v++) out[v][k] = st[v];
+        }
+        return out;
+    }
+
     /** The carried fields of a tile and a ring of its neighbours' cells around it. */
-    private void gather(Tile tile, float[][] pad) {
+    private void gather(Tile tile, float[][] pad, boolean reduce) {
         Tile[] around = new Tile[9];
         for (int b = -1; b <= 1; b++) {
             for (int a = -1; a <= 1; a++) around[(b + 1) * 3 + a + 1] = tiles.get(key(tile.ti + a, tile.tj + b));
@@ -586,6 +1148,9 @@ public final class WeatherSim {
                 }
                 int o = pj * P + pi;
                 for (int v = 0; v < NP; v++) pad[v][o] = src[v][k];
+                // physical sim: the air's temperature is carried reduced to sea level (air flowing up a slope cools,
+                // down one warms, by the standard lapse rate: closure, the climate's own), restored at its new ground
+                if (reduce) pad[AT][o] += (float) (MoistAdiabat.GAMMA_STD * (src == own ? tile.elev[k] : n.elev[k]));
             }
         }
     }
@@ -637,6 +1202,63 @@ public final class WeatherSim {
         return v < 0f ? 0f : (v > 1f ? 1f : v);
     }
 
+    // ------------------------------------------------------------------
+    // Sub-grid convective showers (physical sim): where in its 3 km cell the cell's convective rain falls
+    // ------------------------------------------------------------------
+
+    /** Spacing (m) of the shower lattice, life (game s) of one generation of showers. */
+    private static final double SHOWER_M = 7000.0, SHOWER_LIFE_S = 30.0;
+
+    /**
+     * Area fraction of a cell's convective rain under showers (closure: updraft-downdraft cores cover ~10 % of the area
+     * of shallow convection and up to ~35 % of an organised storm's; Yanai et al. 1973, Houze 1993 order of magnitude).
+     */
+    static float showerCover(float cells) {
+        return 0.1f + 0.25f * sat01(cells);
+    }
+
+    /**
+     * Whether (0..1) the point lies under one of the showers that cover the fraction {@code cover} of the area: a
+     * sub-grid shape only (the cell's convective rain is the physics', the noise places it). Two crossfading generations
+     * of value noise, each carried by the cloud-layer wind (u, v; m/s) for its life, so showers drift and are reborn.
+     */
+    static float showerMask(double x, double z, double t, float u, float v, float cover) {
+        double gen = t / SHOWER_LIFE_S;
+        long g0 = (long) Math.floor(gen);
+        double ph = gen - g0;
+        float m0 = showerGen(x, z, t, u, v, cover, g0, ph);
+        float m1 = showerGen(x, z, t, u, v, cover, g0 - 1, ph + 1);
+        // each generation fades in over its first half life and out over its second
+        double w0 = Math.sin(Math.PI * ph * 0.5), w1 = Math.cos(Math.PI * ph * 0.5);
+        return (float) (w0 * w0 * m0 + w1 * w1 * m1);
+    }
+
+    private static float showerGen(double x, double z, double t, float u, float v, float cover, long g, double age) {
+        double d = age * SHOWER_LIFE_S * WeatherSimPhysics.TAU;   // model seconds this generation has drifted
+        double px = (x - u * d) / SHOWER_M, pz = (z - v * d) / SHOWER_M;
+        long ix = (long) Math.floor(px), iz = (long) Math.floor(pz);
+        double fx = px - ix, fz = pz - iz;
+        double sx = fx * fx * (3 - 2 * fx), sz = fz * fz * (3 - 2 * fz);
+        double n = lerp(lerp(hash01(ix, iz, g), hash01(ix + 1, iz, g), sx), lerp(hash01(ix, iz + 1, g),
+                hash01(ix + 1, iz + 1, g), sx), sz);
+        // the bilinear-smoothstep value noise is roughly triangular about 0.5: threshold at its (1 - cover) quantile
+        double thr = cover < 0.5 ? 1 - Math.sqrt(cover / 2) * 0.9 : Math.sqrt((1 - cover) / 2) * 0.9 + 0.05;
+        double e = (n - thr) / 0.06;
+        return (float) (e <= -1 ? 0 : e >= 1 ? 1 : 0.5 * (1 + e));
+    }
+
+    private static double lerp(double a, double b, double t) {
+        return a + (b - a) * t;
+    }
+
+    private static double hash01(long x, long z, long g) {
+        long h = x * 0x9E3779B97F4A7C15L ^ z * 0xC2B2AE3D27D4EB4FL ^ g * 0x165667B19E3779F9L;
+        h ^= h >>> 31;
+        h *= 0xBF58476D1CE4E5B9L;
+        h ^= h >>> 29;
+        return (h >>> 11) * 0x1.0p-53;
+    }
+
     /**
      * Temperature of the surface under the air: the land's (the sun's heating in it) or the sea's. The sea follows
      * its own season (smaller and later, {@link Seasons#seaOffset}) and 30% of the spells.
@@ -649,6 +1271,37 @@ public final class WeatherSim {
 
     /** The state a cell's air would settle at under its large-scale weather (new and edge cells). */
     private float[][] equilibrium(Tile tile) {
+        if (STAGE4) return equilibriumPhysical(tile);
+        return equilibriumLegacy(tile);
+    }
+
+    /**
+     * The physical column's starting state under its large-scale weather: the air mass (the sea's where it is sea), the
+     * large-scale humidity in every layer, no condensate yet, then two hours of τ of its own physics in place.
+     */
+    private float[][] equilibriumPhysical(Tile tile) {
+        float[][] out = new float[NS][TS * TS];
+        float[][] f = tile.force;
+        float[] st = new float[NS];
+        for (int k = 0; k < TS * TS; k++) {
+            float land = tile.land[k];
+            double tl = f[F_TEQ][k] - f[F_DIUR][k] + RAIN_COOLING * f[F_RAIN][k];
+            double sst = WeatherSimPhysics.surfaceTempSea(f, k, tile.tclim[k]);
+            java.util.Arrays.fill(st, 0f);
+            st[AT] = (float) (land * tl + (1 - land) * (0.5 * tl + 0.5 * sst));
+            st[Q] = f[F_HUM][k] * qs(st[AT]);
+            st[H] = 600f;
+            double hum = f[F_HUM][k];
+            double t2 = f[F_TLS][k] - MoistAdiabat.GAMMA_STD * 4500, t3 = f[F_TLS][k] - MoistAdiabat.GAMMA_STD * 9000;
+            st[QT2] = (float) (1e3 * (0.15 + 0.75 * hum) * Thermo.qsat(t2, 580));
+            st[QV3] = (float) (1e3 * (0.10 + 0.80 * hum) * Thermo.qFromE(Thermo.esatI(Math.min(0, t3)), 300));
+            for (int it = 0; it < 2; it++) phys.step(f, k, land, tile.elev[k], tile.tclim[k], tile.precip[k], st, 50.0);
+            for (int v = 0; v < NS; v++) out[v][k] = st[v];
+        }
+        return out;
+    }
+
+    private float[][] equilibriumLegacy(Tile tile) {
         float[][] out = new float[NS][TS * TS];
         float[][] f = tile.force;
         float[] st = new float[NS];

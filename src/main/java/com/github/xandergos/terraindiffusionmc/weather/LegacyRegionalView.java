@@ -81,9 +81,19 @@ public final class LegacyRegionalView implements RegionalView {
         WeatherModel.Sample s = snapshot == null ? null : snapshot.sample(xM, zM);
         if (s == null) s = model.sample(xM, zM, weatherTime, WeatherService.legacyClimate(), day,
                 Season.doyContinuous(clock));
-        s = override.apply(s, (long) Math.floor(weatherTime * 20));
+        long tick = (long) Math.floor(weatherTime * 20);
+        s = override.apply(s, tick);
         float bl = snapshot == null ? Float.NaN : snapshot.blDepth(xM, zM);
         fill(s, xM, zM, weatherTime, clock, bl, generation, out);
+        physics(xM, zM, out, override.active(tick));
+    }
+
+    /**
+     * WP2 S3-S6: the physical sim's column over today's fill (layer winds, CAPE/CIN, cloud top, precipitation and its
+     * type's energy areas, freezing level); the precipitation stays the {@code /weather} command's while one is in force.
+     */
+    public void physics(double xM, double zM, RegionalSample out, boolean overridden) {
+        if (snapshot != null) snapshot.physics(xM, zM, out, overridden);
     }
 
     /** Today's raw weather at world metres (snapshot or model, the {@code /weather} override applied; no S1 column). */

@@ -795,6 +795,7 @@ public final class WeatherService {
             // the BL lid of the published view (the sim's H), so local() and air() agree on it at the same point
             float bl = v instanceof LegacyRegionalView lv ? lv.blDepth(xM, zM) : Float.NaN;
             LegacyRegionalView.fill(s, xM, zM, level.getGameTime() / 20.0, clock, bl, v.generation(), out);
+            if (v instanceof LegacyRegionalView lv) lv.physics(xM, zM, out, override.active(level.getGameTime()));
             return List.of();
         }
         v.sample(xM, zM, out);
