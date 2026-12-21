@@ -5,309 +5,431 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Terrain Explorer</title>
 <style>
+  /* ── Design system: a field chart at night. Slate glass instruments over the map, brass for the instrument in use,
+     chart cyan for what is selected, DIN-style type (Bahnschrift on Windows). ── */
   *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
   :root {
-    --bg: #0f1117; --surface: #161924; --card: #1e2235; --border: #2d3458;
-    --accent: #4f8ef7; --accent-dim: #1e3570; --text: #e2e8f0; --muted: #8391b0;
-    --highlight: #f97316; --track: #2a2f4a; --ok: #22c55e; --bad: #ef4444;
+    --ink: #0f1a22; --glass: rgba(17, 27, 36, 0.9); --glass-2: rgba(28, 41, 53, 0.95); --well: rgba(8, 14, 20, 0.55);
+    --line: rgba(178, 206, 224, 0.15); --line-2: rgba(178, 206, 224, 0.28);
+    --text: #e5ecef; --muted: #98abb7; --faint: #6b7f8c;
+    --brass: #e5ae4a; --brass-ink: #1d1404; --brass-dim: rgba(229, 174, 74, 0.16);
+    --chart: #67c1d3; --chart-dim: rgba(103, 193, 211, 0.16);
+    --danger: #ec7462; --ok: #78c99f;
+    --bg: var(--ink); --surface: var(--glass); --card: rgba(255,255,255,0.04); --border: var(--line);
+    --accent: var(--chart); --accent-dim: var(--chart-dim); --highlight: var(--brass); --track: rgba(178,206,224,0.18); --bad: var(--danger);
+    --font: "Bahnschrift", "DIN Alternate", "DIN 2014", "D-DIN", "Barlow", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --fs-xs: 11px; --fs-s: 12px; --fs-m: 13.5px; --fs-l: 16px; --fs-xl: 20px;
+    --r-s: 6px; --r-m: 10px; --r-pill: 999px;
+    --shadow: 0 10px 34px rgba(0, 0, 0, 0.42), 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+    --rail: 52px; --panel-w: 328px; --pane-bg: #15222c;
+    --ease: cubic-bezier(.2, .7, .2, 1);
   }
   html, body { height: 100%; }
-  body {
-    background: var(--bg); color: var(--text);
-    font-family: system-ui, -apple-system, sans-serif; font-size: 13px;
-    display: flex; flex-direction: column; overflow: hidden;
-  }
-  .layout { display: flex; flex: 1; min-height: 0; position: relative; }
+  body { background: var(--ink); color: var(--text); font-family: var(--font); font-size: var(--fs-m); line-height: 1.4;
+    display: flex; overflow: hidden; font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+  :focus-visible { outline: 2px solid var(--chart); outline-offset: 2px; }
+  ::-webkit-scrollbar { width: 9px; height: 9px; }
+  ::-webkit-scrollbar-thumb { background: rgba(178,206,224,0.2); border-radius: 9px; border: 2px solid transparent; background-clip: padding-box; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  .glass { background: var(--glass); border: 1px solid var(--line); border-radius: var(--r-m); box-shadow: var(--shadow);
+    backdrop-filter: blur(14px) saturate(1.2); -webkit-backdrop-filter: blur(14px) saturate(1.2); }
+  svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  kbd { font-family: var(--font); font-size: var(--fs-xs); padding: 0 5px; min-width: 18px; display: inline-block; text-align: center; border-radius: 4px;
+    border: 1px solid var(--line-2); border-bottom-width: 2px; color: var(--text); background: rgba(255,255,255,0.05); line-height: 16px; }
 
-  /* ── Side panel ── */
-  .panel {
-    width: 300px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border);
-    overflow-y: auto; display: flex; flex-direction: column; z-index: 20;
-  }
+  /* Rail: the panel's views, then the tools */
+  .rail { width: var(--rail); flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 0;
+    background: #121e27; border-right: 1px solid var(--line); z-index: 30; overflow-y: auto; overflow-x: hidden; }
+  .rail .mark { width: 34px; height: 34px; margin-bottom: 6px; color: var(--brass); display: grid; place-items: center; flex: none; }
+  .rail .sep { width: 26px; height: 1px; background: var(--line); margin: 6px 0; flex: none; }
+  .rail .grow { flex: 1; }
+  .rbtn { position: relative; width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 9px; border: 1px solid transparent;
+    background: transparent; color: var(--muted); cursor: pointer; padding: 0; transition: background .15s, color .15s; }
+  .rbtn:hover:not(:disabled) { background: rgba(255,255,255,0.06); color: var(--text); border-color: transparent; }
+  .rbtn.on { color: var(--text); background: rgba(255,255,255,0.08); }
+  .rbtn.on::before { content: ''; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--chart); }
+  .rbtn.active, .rbtn.active:hover:not(:disabled) { background: var(--brass); color: var(--brass-ink); }
+  .tip { position: fixed; z-index: 400; pointer-events: none; background: var(--glass-2); border: 1px solid var(--line-2); color: var(--text);
+    border-radius: 7px; padding: 5px 9px; font-size: var(--fs-s); max-width: 320px; box-shadow: var(--shadow); opacity: 0; transition: opacity .12s; }
+  .tip.show { opacity: 1; }
+  .tip kbd { margin-left: 6px; }
+
+  /* Panel */
+  .panel { width: var(--panel-w); flex: none; display: flex; flex-direction: column; background: var(--pane-bg); border-right: 1px solid var(--line); z-index: 20; min-height: 0; }
   .panel.collapsed { display: none; }
-  .panel-head {
-    display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border);
-  }
-  .panel-head h1 { font-size: 14px; color: var(--accent); letter-spacing: 0.03em; flex: 1; }
-  details.sec { border-bottom: 1px solid var(--border); }
-  details.sec > summary {
-    list-style: none; cursor: pointer; padding: 9px 12px; font-size: 10px; font-weight: 700;
-    letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 6px;
-  }
+  .panel-head { display: flex; align-items: center; gap: 8px; padding: 12px 10px 11px 16px; border-bottom: 1px solid var(--line); }
+  .panel-head h1 { font-size: var(--fs-l); font-weight: 600; letter-spacing: 0.01em; flex: 1; line-height: 1.2; }
+  .panel-head .sub { color: var(--faint); font-size: var(--fs-xs); font-weight: 400; display: block; margin-top: 2px; }
+  .iconbtn { width: 30px; height: 30px; padding: 0; display: grid; place-items: center; background: transparent; border: 1px solid transparent; color: var(--muted); }
+  .iconbtn:hover:not(:disabled) { background: rgba(255,255,255,0.07); border-color: transparent; color: var(--text); }
+  .pane { display: none; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .pane.on { display: block; }
+  details.sec { border-bottom: 1px solid var(--line); }
+  details.sec > summary { list-style: none; cursor: pointer; padding: 12px 16px; font-size: var(--fs-m); font-weight: 600; display: flex; align-items: center; gap: 8px; user-select: none; }
   details.sec > summary::-webkit-details-marker { display: none; }
-  details.sec > summary::before { content: '▸'; font-size: 10px; transition: transform 0.15s; }
-  details.sec[open] > summary::before { transform: rotate(90deg); }
-  details.sec > summary .badge { margin-left: auto; color: var(--accent); text-transform: none; letter-spacing: 0; font-weight: 600; }
-  .sec-body { padding: 2px 12px 12px; display: flex; flex-direction: column; gap: 7px; }
+  details.sec > summary::after { content: ''; width: 7px; height: 7px; border-right: 1.6px solid var(--faint); border-bottom: 1.6px solid var(--faint); transform: rotate(-45deg); transition: transform .15s; margin-left: 4px; order: 9; }
+  details.sec[open] > summary::after { transform: rotate(45deg); }
+  details.sec > summary:hover { background: rgba(255,255,255,0.025); }
+  details.sec > summary .badge { margin-left: auto; color: var(--chart); font-weight: 500; font-size: var(--fs-s); }
+  .sec-body { padding: 0 16px 16px; display: flex; flex-direction: column; gap: 8px; }
+
+  .hint { font-size: var(--fs-s); color: var(--muted); line-height: 1.45; }
+  .hint.warn { color: #f1c56b; }
+  input[type="number"], input[type="text"], input[type="search"], textarea, select {
+    background: var(--well); border: 1px solid var(--line); border-radius: var(--r-s); color: var(--text);
+    padding: 6px 9px; font-size: var(--fs-m); outline: none; min-width: 0; font-family: inherit; transition: border-color .15s, box-shadow .15s; }
+  input:focus, textarea:focus, select:focus { border-color: var(--chart); box-shadow: 0 0 0 3px var(--chart-dim); }
+  select option { background: #15222c; }
+  button { background: rgba(255,255,255,0.05); border: 1px solid var(--line-2); border-radius: var(--r-s); color: var(--text);
+    padding: 5px 11px; font-size: var(--fs-s); font-family: inherit; cursor: pointer; white-space: nowrap; flex-shrink: 0; transition: background .12s, border-color .12s; }
+  button:hover:not(:disabled) { background: rgba(255,255,255,0.1); border-color: rgba(178,206,224,0.4); }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  button.active { background: var(--chart-dim); border-color: var(--chart); color: #dff6fb; }
+  button.primary { background: var(--brass); border-color: var(--brass); color: var(--brass-ink); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #f0bd5c; border-color: #f0bd5c; }
+  button.small { padding: 2px 8px; font-size: var(--fs-xs); }
+  button.ghost { background: transparent; border-color: transparent; color: var(--chart); padding: 2px 5px; }
+  button.ghost:hover:not(:disabled) { background: var(--chart-dim); border-color: transparent; }
+  input[type="checkbox"] { accent-color: var(--chart); width: 15px; height: 15px; cursor: pointer; }
+  input[type="range"] { accent-color: var(--chart); height: 16px; cursor: pointer; }
+  .row { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .row > input[type="text"], .row > input[type="search"], .row > input[type="number"] { flex: 1; }
+  .seed-display { font-size: var(--fs-l); font-weight: 600; letter-spacing: 0.02em; }
+  .seg { display: inline-flex; background: var(--well); border: 1px solid var(--line); border-radius: var(--r-s); padding: 2px; gap: 2px; }
+  .seg button { border: none; background: transparent; padding: 2px 8px; border-radius: 4px; color: var(--muted); font-size: var(--fs-xs); }
+  .seg button:hover:not(:disabled) { background: rgba(255,255,255,0.07); border: none; color: var(--text); }
+  .seg button.active { background: rgba(103,193,211,0.22); color: #fff; border: none; }
 
   /* Layers */
-  .layer-row { display: grid; grid-template-columns: 18px 1fr 80px; align-items: center; gap: 6px; }
-  .layer-row label { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .layer-row input[type="range"] { width: 80px; accent-color: var(--accent); }
-  .layer-row input[type="checkbox"] { accent-color: var(--accent); width: 14px; height: 14px; cursor: pointer; }
-  .layer-sub { margin: -3px 0 2px 24px; display: flex; gap: 4px; flex-wrap: wrap; }
-  .layer-sub button { padding: 1px 7px; font-size: 11px; }
-  .hint { font-size: 11px; color: var(--muted); }
-  .hint.warn { color: #fbbf24; }
+  .lsearch-wrap { position: sticky; top: 0; z-index: 2; background: var(--pane-bg); padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
+  input.lsearch { width: 100%; padding-left: 30px !important; background-repeat: no-repeat; background-position: 9px 50%;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2398abb7' stroke-width='1.6'%3E%3Ccircle cx='7' cy='7' r='4.5'/%3E%3Cpath d='M10.5 10.5l3.5 3.5'/%3E%3C/svg%3E"); }
+  .presets { display: flex; gap: 4px; margin-top: 9px; flex-wrap: wrap; }
+  .presets button { flex: 1; padding: 5px 6px; font-size: var(--fs-s); }
+  .presets button.cur { border-color: var(--chart); background: var(--chart-dim); }
+  .lsum { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: var(--fs-s); color: var(--muted); }
+  .lsum input[type=range] { flex: 1; min-width: 60px; }
+  .lsum .lsl { white-space: nowrap; }
+  #layer-list { padding: 4px 8px 16px; }
+  details.lgroup { margin-top: 2px; }
+  details.lgroup > summary { list-style: none; cursor: pointer; font-size: var(--fs-s); font-weight: 600; color: var(--muted); padding: 9px 8px 4px; display: flex; gap: 6px; align-items: center; user-select: none; }
+  details.lgroup > summary::-webkit-details-marker { display: none; }
+  details.lgroup > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid var(--faint); border-bottom: 1.5px solid var(--faint); transform: rotate(-45deg); transition: transform .15s; margin-right: 3px; }
+  details.lgroup[open] > summary::before { transform: rotate(45deg); }
+  details.lgroup > summary .gcount { margin-left: auto; color: var(--chart); font-weight: 500; }
+  .lgroup .lbody { display: flex; flex-direction: column; gap: 1px; padding: 2px 0 4px; }
+  .layer-row { display: grid; grid-template-columns: 22px 1fr auto auto; align-items: center; gap: 2px; padding: 3px 4px 3px 6px; border-radius: 7px; min-height: 30px; }
+  .layer-row:hover { background: rgba(255,255,255,0.045); }
+  .layer-row.is-on { background: rgba(103,193,211,0.08); }
+  .layer-row label { cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 3px 0; }
+  .layer-row.is-on label { color: #fff; }
+  .layer-row .star, .layer-row .solo { opacity: 0; border: none; background: transparent; padding: 2px 6px; color: var(--faint); font-size: var(--fs-s); }
+  .layer-row:hover .star, .layer-row:hover .solo, .layer-row .star.on, .layer-row:focus-within .star, .layer-row:focus-within .solo { opacity: 1; }
+  .layer-row .star.on { color: var(--brass); }
+  .layer-row .star:hover:not(:disabled), .layer-row .solo:hover:not(:disabled) { color: var(--text); background: rgba(255,255,255,0.08); border: none; }
+  .layer-row.off { opacity: 0.45; }
+  .layer-row.off label { cursor: help; }
+  .layer-more { margin: 0 4px 6px 28px; padding: 4px 0 6px 10px; border-left: 2px solid var(--chart-dim); display: flex; flex-direction: column; gap: 6px; }
+  .layer-more .oprow { display: flex; gap: 8px; align-items: center; font-size: var(--fs-xs); color: var(--muted); }
+  .layer-more .oprow input[type=range] { flex: 1; min-width: 50px; }
+  .layer-more .oprow .pct { width: 32px; text-align: right; }
+  .layer-sub { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+  .layer-sub button { padding: 2px 8px; font-size: var(--fs-xs); }
+  .layer-sub label { display: inline-flex; gap: 4px; align-items: center; }
+  .mini-leg .bar { height: 7px; border-radius: 3px; }
+  .mini-leg .ticks { display: flex; justify-content: space-between; color: var(--faint); font-size: 10.5px; margin-top: 2px; }
+  .mini-leg .cls { display: flex; flex-wrap: wrap; gap: 2px 9px; font-size: 10.5px; color: var(--muted); }
+  .mini-leg .cls span { display: inline-flex; align-items: center; gap: 4px; }
+  .mini-leg .cls i { width: 9px; height: 9px; border-radius: 2px; display: inline-block; border: 1px solid rgba(0,0,0,0.35); }
 
-  /* Generic controls */
-  input[type="number"], input[type="text"], input[type="search"], textarea, select {
-    background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text);
-    padding: 4px 7px; font-size: 12px; outline: none; min-width: 0; font-family: inherit;
-  }
-  input:focus, textarea:focus, select:focus { border-color: var(--accent); }
-  button {
-    background: var(--card); border: 1px solid var(--border); border-radius: 4px; color: var(--text);
-    padding: 4px 10px; font-size: 12px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-  }
-  button:hover:not(:disabled) { background: var(--accent-dim); border-color: var(--accent); }
-  button:disabled { opacity: 0.45; cursor: not-allowed; }
-  button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  button.small { padding: 1px 6px; font-size: 11px; }
-  .row { display: flex; gap: 6px; align-items: center; }
-  .row > input[type="text"], .row > input[type="search"], .row > input[type="number"] { flex: 1; }
-  .seed-display { font-size: 15px; font-weight: 600; font-family: monospace; }
-
-  /* Search */
-  .results { display: flex; flex-direction: column; gap: 3px; max-height: 260px; overflow-y: auto; }
-  .result {
-    display: grid; grid-template-columns: 10px 1fr auto auto; gap: 6px; align-items: center;
-    background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px; font-size: 12px;
-  }
+  .results { display: flex; flex-direction: column; gap: 4px; max-height: 280px; overflow-y: auto; }
+  .result { display: grid; grid-template-columns: 10px 1fr auto auto; gap: 6px; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 7px; font-size: var(--fs-s); }
   .result .sw { width: 10px; height: 10px; border-radius: 2px; }
   .result .rt { overflow: hidden; }
   .result .rt div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .result .rd { color: var(--muted); font-size: 11px; font-family: monospace; }
-
-  /* Waypoints */
-  .wp-list { display: flex; flex-direction: column; gap: 3px; max-height: 280px; overflow-y: auto; }
-  .wp {
-    display: grid; grid-template-columns: 12px 1fr auto; gap: 6px; align-items: center; cursor: pointer;
-    background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 4px 6px;
-  }
-  .wp:hover { border-color: var(--accent); }
+  .result .rd { color: var(--muted); font-size: var(--fs-xs); }
+  .wp-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
+  .wp { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 7px; }
+  .wp:hover { border-color: var(--chart); }
   .wp .sw { width: 12px; height: 12px; border-radius: 50%; border: 1px solid #0008; }
   .wp .wn { overflow: hidden; }
   .wp .wn div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
-  .wp .wc { color: var(--muted); font-size: 11px; font-family: monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .wp .wc { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .wp .wb { display: flex; gap: 3px; }
-
-  /* Filter */
-  .fch { background: var(--card); border: 1px solid var(--border); border-radius: 5px; padding: 6px 9px; }
+  .fch { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 7px 10px; }
   .fch-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-  .fch-name { font-weight: 600; font-size: 12px; }
-  .fch-vals { display: flex; justify-content: space-between; font-size: 11px; font-family: monospace; color: var(--accent); margin-top: 2px; }
+  .fch-name { font-weight: 600; font-size: var(--fs-s); }
+  .fch-vals { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--chart); margin-top: 2px; }
   .dual-range { position: relative; height: 20px; }
   .dual-range .track-bg { position: absolute; top: 9px; left: 0; right: 0; height: 3px; background: var(--track); border-radius: 2px; pointer-events: none; }
-  .dual-range .track-fill { position: absolute; top: 9px; height: 3px; background: var(--accent); border-radius: 2px; pointer-events: none; }
+  .dual-range .track-fill { position: absolute; top: 9px; height: 3px; background: var(--chart); border-radius: 2px; pointer-events: none; }
   .dual-range input[type="range"] { position: absolute; width: 100%; height: 20px; top: 0; background: transparent; pointer-events: none; -webkit-appearance: none; appearance: none; outline: none; }
-  .dual-range input[type="range"]::-webkit-slider-thumb { pointer-events: all; -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--accent); cursor: pointer; border: 2px solid var(--bg); }
-  .dual-range input[type="range"]::-moz-range-thumb { pointer-events: all; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); cursor: pointer; border: 2px solid var(--bg); }
+  .dual-range input[type="range"]::-webkit-slider-thumb { pointer-events: all; -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--chart); cursor: pointer; border: 2px solid var(--ink); }
+  .dual-range input[type="range"]::-moz-range-thumb { pointer-events: all; width: 12px; height: 12px; border-radius: 50%; background: var(--chart); cursor: pointer; border: 2px solid var(--ink); }
   button.fch-clear { padding: 0 6px; font-size: 13px; color: var(--muted); background: transparent; border: none; }
-
-  .coord-tp {
-    background: var(--card); border: 1px solid var(--border); border-radius: 4px; padding: 5px 8px;
-    font-family: monospace; font-size: 11px; cursor: pointer; user-select: all;
-  }
-  .coord-tp:hover { border-color: var(--accent); }
-  .kv { display: flex; justify-content: space-between; font-size: 12px; }
+  .coord-tp { background: var(--well); border: 1px dashed var(--line-2); border-radius: var(--r-s); padding: 6px 9px; font-size: var(--fs-s); cursor: pointer; user-select: all; }
+  .coord-tp:hover { border-color: var(--chart); border-style: solid; }
+  .kv { display: flex; justify-content: space-between; gap: 10px; font-size: var(--fs-s); }
   .kv span:first-child { color: var(--muted); }
-  .kv span:last-child { font-family: monospace; font-weight: 600; }
-  .fr-head { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 700; }
+  .kv span:last-child { font-weight: 600; text-align: right; }
+  .fr-head { display: flex; align-items: center; gap: 8px; font-size: var(--fs-l); font-weight: 600; }
   .fr-sw { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(255,255,255,0.5); flex: none; }
-  .fr-sub { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 5px; border-top: 1px solid var(--border); padding-top: 5px; }
+  .fr-sub { font-size: var(--fs-s); font-weight: 600; color: var(--muted); margin-top: 6px; border-top: 1px solid var(--line); padding-top: 6px; }
   .fr-box { display: flex; flex-direction: column; gap: 3px; }
-  .fr-box .kv span:last-child { text-align: right; }
   .fr-box .kv > span:last-child span { color: inherit; }
   .fr-box .kv.in span:first-child { padding-left: 10px; }
-  .fr-go { color: var(--accent); cursor: pointer; text-decoration: none; font-weight: 400; }
+  .fr-go { color: var(--chart); cursor: pointer; text-decoration: none; font-weight: 400; }
   .fr-go:hover { text-decoration: underline; }
   .fr-river { cursor: pointer; }
   .fr-river:hover span:first-child, .fr-river.on span:first-child { color: #e0249a; text-decoration: underline; }
   .fr-key { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 6px; }
-  .fr-list { max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
-  .fr-li { display: flex; gap: 6px; align-items: center; font-size: 11.5px; padding: 2px 4px; border-radius: 3px; cursor: pointer; }
-  .fr-li:hover, .fr-li.sel { background: var(--accent-dim); }
+  .fr-list { max-height: 220px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; }
+  .fr-li { display: flex; gap: 6px; align-items: center; font-size: var(--fs-s); padding: 3px 5px; border-radius: 4px; cursor: pointer; }
+  .fr-li:hover, .fr-li.sel { background: var(--chart-dim); }
   .fr-li .n { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .fr-li .a { font-family: monospace; color: var(--muted); white-space: nowrap; }
+  .fr-li .a { color: var(--muted); white-space: nowrap; }
+  .wx-time { font-size: var(--fs-xl); font-weight: 600; }
+  .wx-steps button { padding: 2px 8px; font-size: var(--fs-xs); }
 
-  /* ── Map ── */
-  .map-wrap { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: #0a0c12; }
+  /* Map */
+  .map-wrap { flex: 1; position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--ink); }
   #map { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; display: block; }
-  #map.dragging { cursor: grabbing; }
   #world { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; display: none; }
-  #world.dragging { cursor: grabbing; }
-  .viewbar { position: absolute; top: 8px; left: 48px; display: none; gap: 3px; z-index: 6; flex-wrap: wrap; max-width: calc(100% - 330px); }
-  .viewbar button { background: rgba(22,25,36,0.9); padding: 5px 10px; font-size: 12px; white-space: nowrap; }
-  .viewbar button.active { background: var(--accent); }
-  .map-btns { position: absolute; top: 8px; left: 8px; display: flex; flex-direction: column; gap: 4px; z-index: 6; }
-  .map-btns button { width: 32px; height: 32px; padding: 0; font-size: 16px; background: rgba(22,25,36,0.9); }
-  .map-top { position: absolute; top: 8px; left: 48px; right: 8px; display: flex; gap: 6px; align-items: flex-start; z-index: 6; pointer-events: none; }
-  .map-top > * { pointer-events: auto; }
-  .chip { background: rgba(22,25,36,0.9); border: 1px solid var(--border); border-radius: 4px; padding: 5px 9px; font-size: 12px; }
-  .info {
-    position: absolute; top: 8px; right: 8px; z-index: 7; min-width: 230px; max-width: 300px;
-    background: rgba(10,12,22,0.92); border: 1px solid var(--border); border-radius: 7px; padding: 8px 11px;
-    font-size: 12px; line-height: 1.55; pointer-events: none; box-shadow: 0 4px 20px rgba(0,0,0,0.45);
-  }
-  .info .ih { color: var(--muted); font-size: 11px; margin-bottom: 2px; font-family: monospace; }
-  .info .ir { display: flex; justify-content: space-between; gap: 14px; }
-  .info .ir span:first-child { color: var(--muted); }
-  .info .ir span:last-child { font-weight: 600; font-family: monospace; text-align: right; }
-  .legends { position: absolute; right: 8px; bottom: 30px; z-index: 6; display: flex; flex-direction: column; gap: 6px; align-items: flex-end; max-height: 60%; overflow-y: auto; }
-  .legend { background: rgba(10,12,22,0.88); border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px; font-size: 11px; min-width: 190px; max-width: 330px; }
-  .legend .lt { font-weight: 700; margin-bottom: 4px; }
-  .legend .bar { height: 10px; border-radius: 2px; border: 1px solid #0006; }
-  .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); font-family: monospace; margin-top: 2px; }
-  .legend .bl-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; line-height: 1.5; }
-  .legend .bl-sw { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.4); }
+  #map.dragging, #world.dragging { cursor: grabbing; }
+  #map.editing, #map.measuring, #world.measuring, #map.selecting, #world.selecting { cursor: crosshair; }
+  #map.measuring.onhandle, #world.measuring.onhandle, #map.editing.onhandle { cursor: move; }
+  #map.naming, #world.naming { cursor: text; }
+  .loadline { position: absolute; left: 0; top: 0; height: 2px; width: 0; background: var(--brass); z-index: 9; opacity: 0; transition: width .4s var(--ease), opacity .5s; box-shadow: 0 0 8px rgba(229,174,74,0.6); pointer-events: none; }
+  .loadline.on { opacity: 1; }
+  .topbar { position: absolute; top: 12px; left: 12px; right: 316px; display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; z-index: 7; pointer-events: none; }
+  .topbar > * { pointer-events: auto; }
+  .viewbar { display: none; padding: 3px; gap: 2px; }
+  .viewbar button { border: none; background: transparent; color: var(--muted); padding: 6px 11px; border-radius: 7px; font-size: var(--fs-s); }
+  .viewbar button:hover:not(:disabled) { background: rgba(255,255,255,0.07); border: none; color: var(--text); }
+  .viewbar button.active { background: rgba(255,255,255,0.14); color: #fff; }
+  .goto { display: flex; align-items: center; padding: 2px 3px 2px 10px; width: min(330px, 100%); }
+  .goto input { flex: 1; background: transparent !important; border: none; box-shadow: none !important; padding: 7px 6px; }
+  .goto svg { color: var(--muted); }
+  .goto button { border: none; background: transparent; color: var(--chart); }
+  .info { position: absolute; top: 12px; right: 12px; z-index: 8; width: 292px; max-width: calc(100% - 24px); padding: 10px 12px 9px;
+    font-size: var(--fs-s); line-height: 1.5; pointer-events: none; }
+  .info .ih { color: var(--muted); font-size: var(--fs-s); }
+  .info .ro-head { padding-bottom: 6px; margin-bottom: 5px; border-bottom: 1px solid var(--line); }
+  .info .ro-place { font-size: var(--fs-l); font-weight: 600; color: #fff; }
+  .info .ro-xz { color: var(--muted); }
+  .info .ir { display: flex; justify-content: space-between; gap: 12px; }
+  .info .ir span:first-child { color: var(--muted); white-space: nowrap; }
+  .info .ir span:last-child { font-weight: 500; text-align: right; color: #fff; }
+  .info .ro-foot { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); color: var(--faint); font-size: var(--fs-xs); }
+  .info.min .ir.lo { display: none; }
+  .mapctl { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; z-index: 7; padding: 3px; gap: 2px; }
+  .mapctl button { width: 34px; height: 34px; padding: 0; display: grid; place-items: center; background: transparent; border: none; color: var(--text); border-radius: 7px; font-size: 18px; }
+  .mapctl button:hover:not(:disabled) { background: rgba(255,255,255,0.09); border: none; }
+  .mapctl .sep { height: 1px; background: var(--line); margin: 2px 4px; }
+  .legends { position: absolute; right: 12px; bottom: 40px; z-index: 6; display: flex; flex-direction: column; width: 280px; max-height: calc(50% - 130px); min-height: 0; overflow: hidden; }   /* stays below the zoom buttons */
+  .legends.empty { display: none; }
+  .legends .lg-head { display: flex; align-items: center; gap: 6px; padding: 7px 10px; font-size: var(--fs-s); font-weight: 600; cursor: pointer; user-select: none; color: var(--muted); flex: none; }
+  .legends .lg-head::after { content: ''; margin-left: auto; width: 6px; height: 6px; border-right: 1.5px solid var(--faint); border-bottom: 1.5px solid var(--faint); transform: rotate(45deg); }
+  .legends.closed .lg-head::after { transform: rotate(-135deg); }
+  .legends .lg-body { overflow-y: auto; padding: 0 10px 9px; display: flex; flex-direction: column; gap: 8px; }
+  .legends.closed .lg-body { display: none; }
+  .legend { font-size: var(--fs-xs); }
+  .legend .lt { font-weight: 600; margin-bottom: 4px; font-size: var(--fs-s); }
+  .legend .bar { height: 9px; border-radius: 3px; border: 1px solid rgba(0,0,0,0.35); }
+  .legend .ticks { display: flex; justify-content: space-between; color: var(--muted); margin-top: 2px; }
+  .legend .bl-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; line-height: 1.55; overflow: hidden; }
+  .legend .bl-row span:nth-child(2) { overflow: hidden; text-overflow: ellipsis; }
+  .bl-sw { width: 11px; height: 11px; border-radius: 2px; flex-shrink: 0; border: 1px solid rgba(0,0,0,0.4); display: inline-block; }
+  .legend .bl-pct { color: var(--muted); margin-left: auto; padding-left: 8px; }
+  .legend + .legend { border-top: 1px solid var(--line); padding-top: 8px; }
   .pchips { display: flex; flex-wrap: wrap; gap: 4px; }
-  .pchip { display: inline-flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 2px 4px 2px 8px; font-size: 11px; }
-  .pchip button { padding: 0 5px; font-size: 11px; line-height: 1.4; border-radius: 8px; }
-  .legend .bl-pct { color: var(--muted); margin-left: auto; padding-left: 8px; font-family: monospace; }
-  .scalebar { position: absolute; left: 10px; bottom: 30px; z-index: 6; font-size: 11px; color: #fff; text-shadow: 0 0 3px #000; }
-  .scalebar .sb { height: 6px; border: 2px solid #fff; border-top: none; box-shadow: 0 1px 2px #000; }
-  .loadbar { position: absolute; left: 0; right: 0; bottom: 0; height: 22px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 0 10px; background: rgba(10,12,22,0.75); font-size: 11px; font-family: monospace; color: var(--muted); }
-  .loadbar .spin { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; visibility: hidden; }
-  .loadbar .spin.on { visibility: visible; }
+  .pchip { display: inline-flex; align-items: center; gap: 4px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-pill); padding: 2px 4px 2px 9px; font-size: var(--fs-xs); }
+  .pchip button { padding: 0 5px; font-size: var(--fs-xs); line-height: 1.4; border-radius: var(--r-pill); }
+
+  /* Map marginalia: north arrow, scale bar, overview inset (the one bold element: drawn like a printed map's) */
+  .margin { position: absolute; left: 12px; bottom: 40px; z-index: 6; display: flex; align-items: flex-end; gap: 8px; pointer-events: none; }
+  .margin > * { pointer-events: auto; }
+  .north { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+  .north svg { width: 34px; height: 34px; transition: transform .25s var(--ease); }
+  .scalebar { padding: 7px 11px 6px; font-size: var(--fs-xs); min-width: 140px; }
+  .scalebar .sb { display: flex; height: 6px; border: 1px solid #eef2f3; box-shadow: 0 0 0 1px rgba(0,0,0,0.55); }
+  .scalebar .sb i { flex: 1; background: #eef2f3; }
+  .scalebar .sb i:nth-child(2n) { background: #15222c; }
+  .scalebar .sbl { display: flex; justify-content: space-between; margin-top: 3px; color: var(--muted); }
+  .scalebar .sbl b { color: var(--text); font-weight: 600; }
+  .inset { position: relative; padding: 4px; cursor: crosshair; }
+  .inset canvas { width: 200px; height: 100px; display: block; border-radius: 6px; }
+  .inset .x { position: absolute; top: 7px; right: 7px; width: 18px; height: 18px; padding: 0; font-size: 12px; line-height: 1; display: grid; place-items: center; background: rgba(0,0,0,0.5); border: none; border-radius: 4px; opacity: 0; }
+  .inset:hover .x { opacity: 1; }
+  .inset-btn { display: none; }
+  .statusbar { position: absolute; left: 0; right: 0; bottom: 0; height: 28px; z-index: 6; display: flex; align-items: center; gap: 10px; padding: 0 12px;
+    background: rgba(12, 20, 27, 0.86); border-top: 1px solid var(--line); font-size: var(--fs-s); color: var(--muted); backdrop-filter: blur(8px); }
+  .statusbar .spin { width: 13px; height: 13px; border: 2px solid var(--line-2); border-top-color: var(--brass); border-radius: 50%; animation: spin 0.8s linear infinite; visibility: hidden; flex: none; }
+  .statusbar .spin.on { visibility: visible; }
+  .statusbar #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .statusbar #status.warn { color: #f1c56b; }
+  .statusbar #zoom-info { margin-left: auto; white-space: nowrap; }
+  .statusbar .keyhint { color: var(--faint); white-space: nowrap; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  .ctx { position: fixed; z-index: 100; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px; display: none; flex-direction: column; min-width: 190px; box-shadow: 0 6px 24px rgba(0,0,0,0.55); }
-  .ctx button { text-align: left; background: transparent; border: none; padding: 6px 10px; }
-  .ctx .ch { font-size: 11px; color: var(--muted); padding: 4px 10px; font-family: monospace; }
-  .dialog-bg { position: fixed; inset: 0; background: rgba(0,0,0,0.5); z-index: 200; display: none; align-items: center; justify-content: center; }
-  .dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 14px; width: min(360px, 92vw); display: flex; flex-direction: column; gap: 8px; }
-  .dialog h2 { font-size: 14px; }
-  .fr-editbar { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 7; display: none; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center;
-    background: rgba(22,25,36,0.95); border: 1px solid var(--accent); border-radius: 6px; padding: 5px 8px; font-size: 12px; max-width: calc(100% - 110px); }
-  .fr-editbar button { padding: 2px 9px; }
-  .fr-err { color: #ff8a8a; font-size: 11.5px; }
-  #map.editing { cursor: crosshair; }
-  #map.measuring, #world.measuring { cursor: crosshair; }
-  #map.measuring.onhandle, #world.measuring.onhandle { cursor: move; }
-  .map-btns button.active { background: #b45309; border-color: #fbbf24; }
-  .feat-card { position: absolute; left: 48px; top: 46px; z-index: 8; width: 310px; max-height: calc(100% - 120px); overflow-y: auto; display: none; background: rgba(10,12,22,0.95); border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
-  .feat-card .fc-kind { font-size: 10.5px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
-  .feat-card .fc-name { font-size: 15px; font-weight: 700; margin: 2px 0 4px; cursor: text; }
-  .feat-card .fc-pen { font-size: 11px; color: var(--muted); }
-  .feat-card .fc-kv { display: flex; justify-content: space-between; gap: 10px; line-height: 1.6; }
+  .banner { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 12; display: none; align-items: center; gap: 10px; padding: 9px 14px; border-color: rgba(236,116,98,0.6); max-width: 90%; }
+  .banner b { color: var(--danger); }
+  .ctx { position: fixed; z-index: 100; padding: 4px; display: none; flex-direction: column; min-width: 220px; }
+  .ctx button { text-align: left; background: transparent; border: none; padding: 7px 10px; display: flex; justify-content: space-between; gap: 16px; }
+  .ctx button:hover:not(:disabled) { border: none; }
+  .ctx .ch { font-size: var(--fs-xs); color: var(--muted); padding: 5px 10px 4px; }
+  .pop { position: absolute; z-index: 9; display: none; min-width: 240px; max-width: 300px; padding: 10px 12px; transform: translate(-50%, calc(-100% - 14px)); }
+  .pop::after { content: ''; position: absolute; left: 50%; bottom: -7px; width: 12px; height: 12px; background: #16232d; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: translateX(-50%) rotate(45deg); }
+  .pop.below { transform: translate(-50%, 14px); }
+  .pop.below::after { top: -7px; bottom: auto; transform: translateX(-50%) rotate(225deg); }
+  .pop .pt { font-size: var(--fs-l); font-weight: 600; color: #fff; padding-right: 22px; }
+  .pop .ps { color: var(--muted); font-size: var(--fs-s); margin: 1px 0 8px; }
+  .pop .pb { display: flex; flex-wrap: wrap; gap: 4px; }
+  .pop .pb button { font-size: var(--fs-xs); padding: 3px 8px; }
+  .pop .px { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; }
+  .dialog-bg { position: fixed; inset: 0; background: rgba(4, 8, 12, 0.55); z-index: 200; display: none; align-items: center; justify-content: center; }
+  .dialog { background: #172530; border: 1px solid var(--line-2); border-radius: 14px; padding: 18px; width: min(380px, 92vw); display: flex; flex-direction: column; gap: 10px; box-shadow: 0 24px 60px rgba(0,0,0,0.55); animation: pop .18s var(--ease); }
+  @keyframes pop { from { opacity: 0; transform: translateY(6px) scale(.985); } }
+  .dialog h2 { font-size: var(--fs-l); font-weight: 600; }
+  .dialog .dh { display: flex; align-items: center; gap: 8px; }
+  .dialog .dh h2 { flex: 1; }
+  .fr-editbar { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 8; display: none; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; padding: 7px 10px; font-size: var(--fs-s); max-width: calc(100% - 110px); border-color: var(--chart); }
+  .fr-editbar button { padding: 3px 10px; }
+  .fr-err { color: #ff9a8a; font-size: var(--fs-s); }
+  .feat-card { position: absolute; left: 12px; top: 64px; z-index: 8; width: 320px; max-height: calc(100% - 150px); overflow-y: auto; display: none; padding: 12px 14px; font-size: var(--fs-s); }
+  .feat-card .fc-kind { font-size: var(--fs-xs); color: var(--brass); font-weight: 600; }
+  .feat-card .fc-name { font-size: var(--fs-xl); font-weight: 600; margin: 1px 0 6px; cursor: text; line-height: 1.2; }
+  .feat-card .fc-name:hover .fc-pen { color: var(--brass); }
+  .feat-card .fc-pen { font-size: var(--fs-s); color: var(--muted); }
+  .feat-card .fc-kv { display: flex; justify-content: space-between; gap: 10px; line-height: 1.65; }
   .feat-card .fc-kv span:first-child { color: var(--muted); }
-  .feat-card .fc-kv span:last-child { font-family: monospace; text-align: right; }
-  .feat-card .fc-sub { margin-top: 6px; font-weight: 600; font-size: 11px; color: var(--muted); }
-  .feat-card canvas { width: 280px; height: 70px; display: block; margin-top: 3px; background: rgba(255,255,255,0.03); }
-  .feat-card .fc-bar { display: grid; grid-template-columns: 12px 1fr 70px 38px; gap: 5px; align-items: center; font-size: 11px; line-height: 1.5; }
+  .feat-card .fc-kv span:last-child { text-align: right; font-weight: 500; }
+  .feat-card .fc-sub { margin-top: 8px; font-weight: 600; font-size: var(--fs-s); color: var(--muted); }
+  .feat-card canvas { width: 290px; height: 70px; display: block; margin-top: 3px; background: rgba(255,255,255,0.03); border-radius: 4px; }
+  .feat-card .fc-bar { display: grid; grid-template-columns: 12px 1fr 70px 38px; gap: 5px; align-items: center; font-size: var(--fs-xs); line-height: 1.55; }
   .feat-card .fc-b { height: 7px; background: rgba(255,255,255,0.08); border-radius: 3px; overflow: hidden; }
   .feat-card .fc-b i { display: block; height: 100%; }
-  .feat-card .rc-btns { flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-  .feat-card .rc-btns button { padding: 2px 8px; font-size: 11.5px; }
-  .ruler-card { position: absolute; left: 48px; bottom: 54px; z-index: 7; width: 318px; display: none; background: rgba(10,12,22,0.94); border: 1px solid #fbbf24; border-radius: 7px; padding: 7px 9px; font-size: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.5); }
-  .ruler-card .rc-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 3px; }
-  .ruler-card .rc-segs { max-height: 130px; overflow-y: auto; font-family: monospace; font-size: 11px; }
+  .feat-card .rc-btns { flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+  .feat-card #fc-name { font-size: var(--fs-l); font-weight: 600; }
+  .ruler-card { position: absolute; left: 12px; bottom: 100px; z-index: 8; width: 334px; display: none; padding: 10px 12px; font-size: var(--fs-s); border-color: rgba(229,174,74,0.55); }
+  .ruler-card .rc-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 4px; }
+  .ruler-card .rc-head b { color: var(--brass); font-size: var(--fs-m); }
+  .ruler-card .rc-segs { max-height: 120px; overflow-y: auto; font-size: var(--fs-xs); }
   .ruler-card .rc-seg { display: grid; grid-template-columns: 26px 1fr 1fr 74px; gap: 4px; }
   .ruler-card .rc-seg span:first-child { color: var(--muted); }
-  .ruler-card .rc-tot { display: flex; gap: 8px; align-items: baseline; margin-top: 3px; font-family: monospace; font-size: 11.5px; flex-wrap: wrap; }
-  .ruler-card .rc-tot span:first-child { color: var(--muted); font-family: system-ui; }
-  .ruler-card canvas { width: 300px; height: 92px; display: block; margin-top: 5px; background: rgba(255,255,255,0.03); border-radius: 3px; }
-  .ruler-card .rc-btns { flex-wrap: wrap; gap: 4px; margin-top: 5px; }
-  .ruler-card .rc-btns button { padding: 2px 8px; font-size: 11.5px; }
-  #map.editing.onhandle { cursor: move; }
-  input[type="color"] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--border); background: transparent; cursor: pointer; }
+  .ruler-card .rc-tot { display: flex; gap: 8px; align-items: baseline; margin-top: 4px; font-size: var(--fs-s); flex-wrap: wrap; }
+  .ruler-card .rc-tot span:first-child { color: var(--muted); }
+  .ruler-card .rc-tot b { font-size: var(--fs-l); color: #fff; }
+  .ruler-card canvas { width: 308px; height: 92px; display: block; margin-top: 6px; background: rgba(255,255,255,0.03); border-radius: 4px; }
+  .ruler-card .rc-btns { flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+  input[type="color"] { width: 44px; height: 26px; padding: 0; border: 1px solid var(--line); background: transparent; cursor: pointer; border-radius: 4px; }
   .dialog textarea { min-height: 60px; resize: vertical; }
-  .swatches { display: flex; gap: 5px; flex-wrap: wrap; }
-  .swatches button { width: 22px; height: 22px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
-  .swatches button.sel { border-color: #fff; }
-  /* Layer groups, search, disabled layers */
-  .lsearch { width: 100%; }
-  details.lgroup > summary { list-style: none; cursor: pointer; font-size: 10.5px; font-weight: 700; color: var(--muted); letter-spacing: 0.06em; text-transform: uppercase; padding: 4px 0 2px; display: flex; gap: 6px; align-items: center; }
-  details.lgroup > summary::-webkit-details-marker { display: none; }
-  details.lgroup > summary::before { content: '▸'; font-size: 9px; transition: transform 0.15s; }
-  details.lgroup[open] > summary::before { transform: rotate(90deg); }
-  details.lgroup > summary .gcount { margin-left: auto; color: var(--accent); text-transform: none; letter-spacing: 0; }
-  .lgroup .lbody { display: flex; flex-direction: column; gap: 5px; padding: 2px 0 4px; }
-  .layer-row.off { opacity: 0.42; }
-  .layer-row.off label { cursor: help; text-decoration: line-through dotted rgba(255,255,255,0.35); }
-  .layer-row .new { font-size: 9px; color: var(--highlight); margin-left: 4px; }
-  .wx-time { font-size: 13px; font-weight: 600; font-family: monospace; }
-  .wx-steps button { padding: 1px 6px; font-size: 11px; }
-  .wx-chip { position: absolute; left: 48px; bottom: 30px; z-index: 6; background: rgba(10,12,22,0.85); border: 1px solid var(--border); border-radius: 5px; padding: 3px 8px; font-size: 11px; font-family: monospace; display: none; }
-  .dialog.wide { width: min(560px, 94vw); max-height: 90vh; overflow-y: auto; }
-  .ex-grid { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; align-items: center; }
-  .ex-layers { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; max-height: 210px; overflow-y: auto; border: 1px solid var(--border); border-radius: 4px; padding: 5px 7px; }
-  .ex-layers label { display: flex; gap: 5px; align-items: center; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .swatches { display: flex; gap: 6px; flex-wrap: wrap; }
+  .swatches button { width: 24px; height: 24px; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  .swatches button.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--chart); }
+  .wx-chip { position: absolute; left: 50%; transform: translateX(-50%); bottom: 40px; z-index: 6; padding: 4px 12px; font-size: var(--fs-s); display: none; border-radius: var(--r-pill); }
+  .dialog.wide { width: min(740px, 95vw); max-height: 92vh; overflow-y: auto; }
+  .ex-cols { display: grid; grid-template-columns: 240px 1fr; gap: 18px; }
+  .ex-grid { display: flex; flex-direction: column; gap: 4px; }
+  .ex-grid > .hint { margin-top: 8px; font-weight: 600; }
+  .ex-grid > .hint:first-child { margin-top: 0; }
+  .ex-grid select { width: 100%; }
+  .ex-opts { display: flex; flex-direction: column; gap: 4px; }
+  .ex-opts label { display: flex; gap: 7px; align-items: center; font-size: var(--fs-s); }
+  .ex-layers { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 12px; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 9px; background: var(--well); }
+  .ex-layers label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
   .ex-layers label.off { opacity: 0.45; cursor: help; }
-  .ex-layers .eg { grid-column: 1 / -1; font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 4px; }
+  .ex-layers .eg { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--muted); font-weight: 600; margin-top: 6px; }
+  .ex-sum { font-size: var(--fs-s); }
   .progress { height: 8px; background: var(--track); border-radius: 4px; overflow: hidden; }
-  .progress > div { height: 100%; width: 0; background: var(--accent); transition: width 0.3s; }
-  .selbar { position: absolute; top: 46px; left: 50%; transform: translateX(-50%); z-index: 7; display: none; gap: 6px; align-items: center; background: rgba(22,25,36,0.95); border: 1px solid var(--highlight); border-radius: 6px; padding: 5px 9px; font-size: 12px; }
-  #map.selecting, #world.selecting { cursor: crosshair; }
-  .toast { position: fixed; left: 50%; bottom: 40px; transform: translateX(-50%); background: var(--card); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; z-index: 300; display: none; max-width: 80vw; }
-  @media (max-width: 760px) {
-    .panel { position: absolute; top: 0; bottom: 0; left: 0; width: min(300px, 88vw); box-shadow: 4px 0 20px rgba(0,0,0,0.5); }
-    .info { min-width: 0; max-width: 58vw; font-size: 11px; }
-    .legends { max-height: 40%; }
+  .progress > div { height: 100%; width: 0; background: linear-gradient(90deg, var(--brass), #f3cf86); transition: width 0.3s; }
+  .ex-foot { display: flex; align-items: center; gap: 8px; justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 12px; flex-wrap: wrap; }
+  .ex-foot .grow { flex: 1; }
+  .selbar { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); z-index: 8; display: none; gap: 8px; align-items: center; padding: 6px 10px; font-size: var(--fs-s); border-color: var(--brass); }
+  .toast { position: fixed; left: 50%; bottom: 46px; transform: translateX(-50%); background: var(--glass-2); border: 1px solid var(--line-2); border-radius: var(--r-m); padding: 9px 15px; z-index: 300; display: none; max-width: 80vw; box-shadow: var(--shadow); }
+  .help { width: min(860px, 95vw); max-height: 90vh; overflow-y: auto; }
+  .help-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+  .help h3 { font-size: var(--fs-m); font-weight: 600; color: var(--brass); margin: 10px 0 4px; }
+  .help .k { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; border-bottom: 1px solid var(--line); font-size: var(--fs-s); }
+  .help .k span:first-child { color: var(--muted); }
+  .help .tasks { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .help .task { background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 8px 10px; font-size: var(--fs-s); color: var(--muted); }
+  .help .task b { display: block; margin-bottom: 2px; color: var(--text); }
+  @media (max-width: 1100px) { :root { --panel-w: 300px; } .info { width: 262px; } .topbar { right: 286px; } .legends { width: 250px; } }
+  @media (max-width: 900px) {
+    .panel { position: absolute; top: 0; bottom: 0; left: var(--rail); box-shadow: 8px 0 30px rgba(0,0,0,0.5); }
+    .info { width: min(250px, 52vw); font-size: var(--fs-xs); } .topbar { right: 12px; top: auto; bottom: 40px; }
+    .legends { max-height: 30%; width: 220px; } .inset { display: none; }
+    .ex-cols, .help-cols, .help .tasks { grid-template-columns: 1fr; } .statusbar .keyhint { display: none; }
   }
+  @media (max-height: 720px) { .ruler-card canvas { height: 66px; } .inset canvas { width: 160px; height: 80px; } }
 </style>
 </head>
 <body>
-<div class="layout">
+<!-- ── Rail: the panel's views, then the tools (each with its key) ── -->
+<nav class="rail" id="rail" aria-label="Explorer">
+  <div class="mark" aria-hidden="true"><svg class="i" viewBox="0 0 24 24" style="width:26px;height:26px"><circle cx="12" cy="12" r="9.2"/><path d="M12 4.5l2.2 7.5L12 19.5 9.8 12z" fill="currentColor" stroke="none"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2"/></svg></div>
+  <button class="rbtn" data-tab="layers" data-tip="Layers" data-key="1" aria-label="Layers"><svg class="i" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5z"/><path d="M3 12.5l9 5 9-5"/><path d="M3 16.5l9 5 9-5"/></svg></button>
+  <button class="rbtn" data-tab="places" data-tip="Places: coordinates, search, waypoints" data-key="2" aria-label="Places"><svg class="i" viewBox="0 0 24 24"><path d="M12 21s-6.5-6.1-6.5-11a6.5 6.5 0 0113 0c0 4.9-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg></button>
+  <button class="rbtn" data-tab="time" data-tip="Weather and time" data-key="3" aria-label="Weather and time"><svg class="i" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.2"/><path d="M9 2.5v1.6M3.9 4.4l1.1 1.1M2.5 9h1.6M13 5l1.1-1.1"/><path d="M8.5 19.5h9a3.5 3.5 0 00.3-7 5 5 0 00-9.4 1.2A2.9 2.9 0 008.5 19.5z"/></svg></button>
+  <button class="rbtn" data-tab="world" data-tip="World, seed and export" data-key="4" aria-label="World"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 3.9 5.5 3.9 9s-1.3 6.5-3.9 9c-2.6-2.5-3.9-5.5-3.9-9S9.4 5.5 12 3z"/></svg></button>
+  <div class="sep"></div>
+  <button class="rbtn" id="tool-pan" data-tool="pan" data-tip="Pan and inspect" data-key="H" aria-label="Pan"><svg class="i" viewBox="0 0 24 24"><path d="M8 13V5.5a1.5 1.5 0 013 0V11M11 10.5V4a1.5 1.5 0 013 0v6.5M14 10.5V5.5a1.5 1.5 0 013 0V14c0 4-2.6 7-6.5 7-2.6 0-4.2-1.3-5.6-3.6L3.4 14.6a1.5 1.5 0 012.5-1.6L8 15.5"/></svg></button>
+  <button class="rbtn" id="btn-ruler" data-tool="ruler" data-tip="Measure a distance" data-key="R" aria-label="Measure a distance"><svg class="i" viewBox="0 0 24 24"><rect x="2.5" y="8" width="19" height="8" rx="1.2"/><path d="M6 8v3M9.5 8v4.5M13 8v3M16.5 8v4.5"/></svg></button>
+  <button class="rbtn" id="tool-area" data-tool="area" data-tip="Measure an area" data-key="A" aria-label="Measure an area"><svg class="i" viewBox="0 0 24 24"><path d="M5 18L4 7l8-4 8 6-3 10z"/><circle cx="5" cy="18" r="1.3" fill="currentColor"/><circle cx="4" cy="7" r="1.3" fill="currentColor"/><circle cx="12" cy="3" r="1.3" fill="currentColor"/><circle cx="20" cy="9" r="1.3" fill="currentColor"/><circle cx="17" cy="19" r="1.3" fill="currentColor"/></svg></button>
+  <button class="rbtn" id="tool-box" data-tool="box" data-tip="Select an area to export" data-key="B" aria-label="Select an area"><svg class="i" viewBox="0 0 24 24"><path d="M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4"/><path d="M10 4h4M10 20h4M4 10v4M20 10v4" stroke-dasharray="1.5 2"/></svg></button>
+  <button class="rbtn" id="tool-names" data-tool="names" data-tip="Rename a place: click its name" data-key="N" aria-label="Rename places"><svg class="i" viewBox="0 0 24 24"><path d="M4 19h4L19 8a2.1 2.1 0 00-3-3L5 16z"/><path d="M14 7l3 3"/></svg></button>
+  <button class="rbtn" id="tool-export" data-tip="Export a map" data-key="E" aria-label="Export a map"><svg class="i" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 17v3h16v-3"/></svg></button>
+  <div class="grow"></div>
+  <button class="rbtn" id="btn-help" data-tip="Shortcuts and help" data-key="?" aria-label="Help"><svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 114 2c-1 .7-1.5 1.2-1.5 2.5"/><circle cx="12" cy="17.2" r=".6" fill="currentColor"/></svg></button>
+</nav>
 
-  <!-- ── Side panel ── -->
-  <aside class="panel" id="panel">
-    <div class="panel-head">
-      <h1>Terrain Explorer</h1>
-      <button class="small" id="btn-collapse" title="Hide the panel (also: P)">⟨</button>
+<!-- ── Panel ── -->
+<aside class="panel" id="panel">
+  <div class="panel-head">
+    <h1><span id="pane-title">Layers</span><span class="sub" id="pane-sub">Terrain Explorer</span></h1>
+    <button class="iconbtn" id="btn-collapse" title="Hide the panel (P)" aria-label="Hide the panel"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M14 6l-6 6 6 6"/></svg></button>
+  </div>
+
+  <div class="pane on" data-pane="layers">
+    <div id="sec-layers">
+      <div class="lsearch-wrap">
+        <input type="search" id="layer-search" class="lsearch" placeholder="Find a layer" autocomplete="off" aria-label="Find a layer (/)">
+        <div class="presets" id="presets"></div>
+        <div class="lsum"><span class="lsl" title="How many names the map shows, across every layer">Names</span><input type="range" id="label-density" min="5" max="100" aria-label="How many names"><span id="layers-badge"></span></div>
+      </div>
+      <div id="layer-list"></div>
     </div>
-
-    <details class="sec" open id="sec-layers">
-      <summary>Layers <span class="badge" id="layers-badge"></span></summary>
-      <div class="sec-body">
-        <input type="search" id="layer-search" class="lsearch" placeholder="Find a layer… ( / )" autocomplete="off">
-        <div id="layer-list" style="display:flex;flex-direction:column;gap:4px"></div>
-      </div>
-    </details>
-
-    <details class="sec" open id="sec-weather">
-      <summary>Weather now <span class="badge" id="wx-badge"></span></summary>
-      <div class="sec-body">
-        <div class="wx-time" id="wx-time">—</div>
-        <div class="hint" id="wx-src"></div>
-        <div class="row"><button id="wx-refresh" title="Read the weather again (Shift+R)">Refresh</button><label class="row hint"><input type="checkbox" id="wx-auto"> Auto-update</label></div>
-        <div class="row wx-steps" id="wx-steps"><span class="hint">No world open — time:</span><button data-h="-6">−6 h</button><button data-h="-1">−1 h</button><button data-h="1">+1 h</button><button data-h="6">+6 h</button><button data-h="24">+1 d</button><button data-h="0" title="Back to the running clock">now</button></div>
-      </div>
-    </details>
-
-    <details class="sec" id="sec-export">
-      <summary>Export</summary>
-      <div class="sec-body">
-        <div class="hint">High-quality maps of any layers, in flat, Robinson, globe or polar projection (planets) or the block map's plane, as a zip with legends and metadata.</div>
-        <div class="row"><button class="primary" id="btn-export">Export map… (E)</button><button id="btn-selbox" title="Drag a box on the map or world map (B)">Select box</button></div>
-        <div class="hint" id="sel-info">No box selected.</div>
-      </div>
-    </details>
-
-    <details class="sec" id="sec-world" style="display:none">
-      <summary>Globe &amp; world maps</summary>
-      <div class="sec-body" id="world-body"></div>
-    </details>
-
-    <details class="sec" id="sec-frontier" style="display:none">
-      <summary>Frontier</summary>
-      <div class="sec-body" id="frontier-body"></div>
-    </details>
-
     <details class="sec" id="sec-phys">
-      <summary>Physical map <span class="badge" id="phys-badge"></span></summary>
+      <summary>Physical map options <span class="badge" id="phys-badge"></span></summary>
       <div class="sec-body">
-        <div class="hint">The "Physical map (water contour)" layer: the sea in depth blues, a thin coastline, and land in the ground colour of its biomes over a soft relief, like a printed physical atlas.</div>
+        <div class="hint">The sea in depth blues, a thin coastline, and land in the ground colour of its biomes over a soft relief, like a printed physical atlas.</div>
         <div class="row hint"><span>Colour land by</span><select id="phys-land"><option value="biome">biome ground shade</option><option value="elev">elevation tint</option></select></div>
-        <div class="hint" style="font-weight:700;color:var(--text)">Biome filter</div>
+        <div class="hint" style="font-weight:600;color:var(--text)">Biome filter</div>
         <div class="hint">Keep these biomes or groups in colour; all other land fades to grey.</div>
         <div class="row"><input type="search" id="phys-input" list="search-options" placeholder="Biome or group (forest, desert…)" autocomplete="off"><button id="btn-phys-add">Keep</button></div>
         <div class="pchips" id="phys-chips"></div>
         <div class="row"><button id="btn-phys-search" title="Keep the biomes of the current biome search">Use search result</button><button id="btn-phys-clear">Clear filter</button></div>
       </div>
     </details>
+    <details class="sec" id="sec-filter">
+      <summary>Climate filter</summary>
+      <div class="sec-body">
+        <div class="hint">Dims the land outside the ranges (the "Climate filter" layer).</div>
+        <button id="btn-stats">Fit sliders to the view</button>
+        <div id="filter-channels"></div>
+      </div>
+    </details>
+  </div>
 
+  <div class="pane" data-pane="places">
+    <details class="sec" open id="sec-coords">
+      <summary>Coordinates</summary>
+      <div class="sec-body">
+        <div id="coord-rows"><span class="hint">Click the map for a place's coordinates and its /tp command.</span></div>
+        <div class="hint" id="coord-scale">—</div>
+      </div>
+    </details>
     <details class="sec" id="sec-search">
       <summary>Biome search <span class="badge" id="search-badge"></span></summary>
       <div class="sec-body">
@@ -327,8 +449,7 @@
         <div class="results" id="search-results"></div>
       </div>
     </details>
-
-    <details class="sec" id="sec-wp">
+    <details class="sec" open id="sec-wp">
       <summary>Waypoints <span class="badge" id="wp-badge"></span></summary>
       <div class="sec-body">
         <div class="hint" id="wp-status">Right-click the map to add a waypoint.</div>
@@ -338,65 +459,90 @@
         <div class="hint" id="tp-status"></div>
       </div>
     </details>
+    <details class="sec" id="sec-frontier" style="display:none">
+      <summary>Frontier</summary>
+      <div class="sec-body" id="frontier-body"></div>
+    </details>
+  </div>
 
-    <details class="sec" id="sec-filter">
-      <summary>Climate filter</summary>
+  <div class="pane" data-pane="time">
+    <details class="sec" open id="sec-weather">
+      <summary>Weather now <span class="badge" id="wx-badge"></span></summary>
       <div class="sec-body">
-        <div class="hint">Dims the land outside the ranges (the "Climate filter" layer).</div>
-        <button id="btn-stats">Fit sliders to the view</button>
-        <div id="filter-channels"></div>
+        <div class="wx-time" id="wx-time">—</div>
+        <div class="hint" id="wx-src"></div>
+        <div class="row"><button id="wx-refresh" title="Read the weather again (Shift+R)">Refresh</button><label class="row hint"><input type="checkbox" id="wx-auto"> Update every minute</label></div>
+        <div class="row wx-steps" id="wx-steps"><span class="hint">No world open — time:</span><button data-h="-6">−6 h</button><button data-h="-1">−1 h</button><button data-h="1">+1 h</button><button data-h="6">+6 h</button><button data-h="24">+1 d</button><button data-h="0" title="Back to the running clock">now</button></div>
+        <div class="hint">The weather layers (clouds, rain, wind, temperature now) are under Layers › Weather now.</div>
       </div>
     </details>
+  </div>
 
-    <details class="sec" id="sec-coords">
-      <summary>Coordinates</summary>
+  <div class="pane" data-pane="world">
+    <details class="sec" open id="sec-world" style="display:none">
+      <summary>Globe &amp; world maps</summary>
+      <div class="sec-body" id="world-body"></div>
+    </details>
+    <details class="sec" open id="sec-export">
+      <summary>Export</summary>
       <div class="sec-body">
-        <div class="hint" id="coord-scale">—</div>
-        <div id="coord-rows"><span class="hint">Click the map to see coordinates</span></div>
-        <div class="row"><input type="text" id="goto-input" placeholder="Go to x z (blocks)"><button id="btn-goto">Go</button></div>
+        <div class="hint">Maps of any layers in flat, Robinson, orthographic or polar projection (planets) or the block map's plane, as a zip with legends and metadata; or the view exactly as on screen.</div>
+        <div class="row"><button class="primary" id="btn-export">Export map…</button><button id="btn-snap" title="Save the map exactly as on screen (PNG)">Save view as PNG</button></div>
+        <div class="row"><button id="btn-selbox" title="Drag a box on the map or a world map (B)">Select an area</button></div>
+        <div class="hint" id="sel-info">No area selected.</div>
       </div>
     </details>
-
-    <details class="sec" id="sec-seed">
+    <details class="sec" open id="sec-seed">
       <summary>Seed &amp; world</summary>
       <div class="sec-body">
         <div class="seed-display" id="seed-display">—</div>
         <div class="row"><input type="number" id="seed-input" placeholder="Enter seed…"><button id="btn-set-seed" class="primary">Set</button></div>
-        <button id="btn-new-seed">Random</button>
+        <div class="row"><button id="btn-new-seed">Random seed</button></div>
         <div class="hint" id="world-info"></div>
       </div>
     </details>
-  </aside>
-
-  <!-- ── Map ── -->
-  <div class="map-wrap" id="map-wrap">
-    <canvas id="map"></canvas>
-    <canvas id="world"></canvas>
-    <div class="viewbar" id="viewbar"></div>
-    <div class="fr-editbar" id="fr-editbar"><span id="fr-edit-text"></span><button id="fr-edit-undo" title="Ctrl+Z">Undo</button><button class="primary" id="fr-edit-save">Save</button><button id="fr-edit-cancel" title="Esc">Cancel</button></div>
-    <div class="map-btns">
-      <button id="btn-panel" title="Show or hide the panel (P)">☰</button>
-      <button id="btn-zin" title="Zoom in (+)">+</button>
-      <button id="btn-zout" title="Zoom out (−)">−</button>
-      <button id="btn-find" title="Centre on my player (F)">◎</button>
-      <button id="btn-ruler" title="Ruler: measure distances, areas and the elevation profile (R)"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="6" width="15" height="6" rx="1"/><path d="M4.5 6v2.5M7.5 6v3.5M10.5 6v2.5M13.5 6v3.5"/></svg></button>
-    </div>
-    <div class="info" id="info"><div class="ih">Move the mouse over the map</div></div>
-    <div class="legends" id="legends"></div>
-    <div class="scalebar" id="scalebar"><div id="sb-label"></div><div class="sb" id="sb-bar"></div></div>
-    <div class="selbar" id="selbar"><span id="selbar-text">Drag a box on the map</span><button id="selbar-cancel">Cancel</button></div>
-    <div class="wx-chip" id="wx-chip"></div>
-    <div class="ruler-card" id="ruler-card"></div>
-    <div class="feat-card" id="feat-card"></div>
-    <div class="loadbar"><div class="spin" id="spin"></div><span id="status">Connecting…</span><span style="margin-left:auto" id="zoom-info"></span></div>
   </div>
-</div>
+</aside>
 
-<div class="ctx" id="ctx">
+<!-- ── Map ── -->
+<main class="map-wrap" id="map-wrap">
+  <canvas id="map"></canvas>
+  <canvas id="world"></canvas>
+  <div class="loadline" id="loadline"></div>
+  <div class="topbar">
+    <div class="goto glass"><svg class="i" viewBox="0 0 24 24" style="width:16px;height:16px"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5 5"/></svg><input type="text" id="goto-input" placeholder="Go to x z, or a place name" aria-label="Go to"><button id="btn-goto">Go</button></div>
+    <div class="viewbar glass" id="viewbar"></div>
+  </div>
+  <div class="fr-editbar glass" id="fr-editbar"><span id="fr-edit-text"></span><button id="fr-edit-undo" title="Ctrl+Z">Undo</button><button class="primary" id="fr-edit-save">Save</button><button id="fr-edit-cancel" title="Esc">Cancel</button></div>
+  <div class="info glass" id="info"><div class="ih">Move the pointer over the map</div></div>
+  <div class="mapctl glass">
+    <button id="btn-zin" title="Zoom in (+)" aria-label="Zoom in">+</button>
+    <button id="btn-zout" title="Zoom out (−)" aria-label="Zoom out">−</button>
+    <div class="sep"></div>
+    <button id="btn-find" title="Centre on my player (F)" aria-label="Find me"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
+    <button id="btn-panel" title="Show or hide the panel (P)" aria-label="Panel"><svg class="i" viewBox="0 0 24 24" style="width:18px;height:18px"><rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M9 4.5v15"/></svg></button>
+  </div>
+  <div class="legends glass empty" id="legend-dock"><div class="lg-head" id="lg-head" title="Show or hide the legend">Legend</div><div class="lg-body" id="legends"></div></div>
+  <div class="margin">
+    <div class="north glass" id="north" title="North"><svg viewBox="0 0 40 40" aria-label="North arrow"><path d="M20 4l6 17h-12z" fill="#eef2f3"/><path d="M20 36l6-15h-12z" fill="#3c5262"/><path d="M20 4l6 17h-6z" fill="#b8c6cf"/><text x="20" y="31.5" text-anchor="middle" font-size="8.5" font-weight="700" fill="#0f1a22" font-family="Bahnschrift, DIN Alternate, Barlow, sans-serif">N</text></svg></div>
+    <div class="scalebar glass" id="scalebar"><div class="sb" id="sb-bar"><i></i><i></i><i></i><i></i></div><div class="sbl" id="sb-label"></div></div>
+    <div class="inset glass" id="inset" title="Overview: click to go there"><canvas id="inset-cv" width="400" height="200"></canvas><button class="x" id="inset-x" title="Hide the overview (O)" aria-label="Hide the overview">×</button></div>
+  </div>
+  <div class="selbar glass" id="selbar"><span id="selbar-text">Drag a box on the map</span><button id="selbar-cancel">Cancel</button></div>
+  <div class="wx-chip glass" id="wx-chip"></div>
+  <div class="ruler-card glass" id="ruler-card"></div>
+  <div class="feat-card glass" id="feat-card"></div>
+  <div class="pop glass" id="pop"></div>
+  <div class="banner glass" id="banner"><b>No connection.</b><span id="banner-text">The explorer is not answering; trying again…</span></div>
+  <div class="statusbar"><div class="spin" id="spin"></div><span id="status">Connecting…</span><span id="zoom-info"></span><span class="keyhint"><kbd>?</kbd> shortcuts</span></div>
+</main>
+
+<div class="ctx glass" id="ctx">
   <div class="ch" id="ctx-head"></div>
-  <button id="ctx-wp">Add waypoint here</button>
+  <button id="ctx-copy">Copy /tp command <kbd>C</kbd></button>
+  <button id="ctx-wp">Add a waypoint here</button>
   <button id="ctx-tp">Teleport here</button>
-  <button id="ctx-copy">Copy /tp command</button>
+  <button id="ctx-measure">Measure from here</button>
   <button id="ctx-centre">Centre here</button>
 </div>
 
@@ -417,30 +563,50 @@
     <div id="fr-dialog-fields" style="display:flex;flex-direction:column;gap:8px">
       <input type="text" id="fr-name1" maxlength="48" placeholder="Name">
       <input type="text" id="fr-name2" maxlength="48" placeholder="Second line of the name (optional)">
-      <label class="row hint">Colour <input type="color" id="fr-color" value="#4f7fd9"><span id="fr-color-hex" style="font-family:monospace"></span></label>
+      <label class="row hint">Colour <input type="color" id="fr-color" value="#4f7fd9"><span id="fr-color-hex"></span></label>
       <label class="row hint" id="fr-kind-row">Kind <select id="fr-kind"><option value="personal">Personal (yours)</option><option value="global">Global (for everyone)</option></select></label>
     </div>
     <div class="fr-err" id="fr-dialog-err"></div>
     <div class="row" style="justify-content:flex-end"><button id="fr-dialog-cancel">Cancel</button><button class="primary" id="fr-dialog-ok">Save</button></div>
   </div>
 </div>
-<div class="toast" id="toast"></div>
+<div class="toast" id="toast" role="status"></div>
 <div class="dialog-bg" id="ex-dialog-bg">
   <div class="dialog wide" id="ex-dialog">
-    <h2>Export map</h2>
-    <div class="ex-grid">
-      <span class="hint">Projection</span><select id="ex-proj"></select>
-      <span class="hint">Area</span><select id="ex-area"></select>
-      <span class="hint">Centre</span><span class="hint" id="ex-centre">—</span>
-      <span class="hint">Width</span><select id="ex-width"><option value="1024">1024 px</option><option value="2048" selected>2048 px</option><option value="4096">4096 px</option><option value="8192">8192 px</option></select>
-      <span class="hint">Composite</span><span><label class="hint"><input type="checkbox" id="ex-comp" checked> the visible style</label> <label class="hint"><input type="checkbox" id="ex-arrows" checked> wind arrows</label> <label class="hint"><input type="checkbox" id="ex-grat" checked> latitude lines</label></span>
+    <div class="dh"><h2>Export map</h2><button class="iconbtn" id="ex-x" aria-label="Close">×</button></div>
+    <div class="ex-cols">
+      <div class="ex-grid">
+        <span class="hint">Projection</span><select id="ex-proj"></select>
+        <span class="hint">Area</span><select id="ex-area"></select>
+        <span class="hint">Centre</span><span class="ex-sum" id="ex-centre">—</span>
+        <span class="hint">Width</span><select id="ex-width"><option value="1024">1024 px</option><option value="2048" selected>2048 px</option><option value="4096">4096 px</option><option value="8192">8192 px</option></select>
+        <span class="hint">Quality</span><select id="ex-quality"><option value="auto">Automatic</option></select>
+        <span class="hint" id="ex-est">—</span>
+        <span class="hint">On the map picture</span>
+        <div class="ex-opts">
+          <label><input type="checkbox" id="ex-comp" checked> The layers as you see them</label>
+          <label><input type="checkbox" id="ex-names" checked> Names</label>
+          <label><input type="checkbox" id="ex-arrows" checked> Wind arrows</label>
+          <label><input type="checkbox" id="ex-grat" checked> Latitude lines</label>
+        </div>
+      </div>
+      <div>
+        <div class="row hint"><span>Layers, one picture each</span><span style="margin-left:auto"></span><button class="small" id="ex-vis">Visible</button><button class="small" id="ex-all">All</button><button class="small" id="ex-none">None</button></div>
+        <div class="ex-layers" id="ex-layers"></div>
+        <div class="hint" id="ex-note" style="margin-top:8px"></div>
+      </div>
     </div>
-    <div class="row hint"><span>Layers (one image each)</span><span style="margin-left:auto"></span><button class="small" id="ex-all">All</button><button class="small" id="ex-none">None</button><button class="small" id="ex-vis">Visible</button></div>
-    <div class="ex-layers" id="ex-layers"></div>
-    <div class="hint" id="ex-note"></div>
     <div class="progress" id="ex-prog" style="display:none"><div></div></div>
     <div class="hint" id="ex-status"></div>
-    <div class="row" style="justify-content:flex-end"><button id="ex-cancel">Close</button><a id="ex-dl" style="display:none"><button class="primary">Download zip</button></a><button class="primary" id="ex-start">Start export</button></div>
+    <div class="ex-foot"><button id="ex-snap" title="The map exactly as on screen, as a PNG, at once">Save the view as PNG</button><span class="grow"></span><span class="hint" id="ex-count"></span><button id="ex-cancel">Close</button><a id="ex-dl" style="display:none"><button class="primary">Download zip</button></a><button class="primary" id="ex-start">Export</button></div>
+  </div>
+</div>
+<div class="dialog-bg" id="help-bg">
+  <div class="dialog help" role="dialog" aria-labelledby="help-title">
+    <div class="dh"><h2 id="help-title">Shortcuts and help</h2><button class="iconbtn" id="help-x" aria-label="Close">×</button></div>
+    <div class="help-cols" id="help-keys"></div>
+    <h3>Common tasks</h3>
+    <div class="tasks" id="help-tasks"></div>
   </div>
 </div>
 
@@ -648,7 +814,7 @@ function wantTile(kind, L, ti, tj, prio, wanted) {
 async function fetchTile(t) {
   t.state = 'loading';
   const native = t.kind !== 'c';
-  if (native) inflightNative++; else inflightClimate++;
+  if (native) { inflightNative++; t.started = performance.now(); slowNative.add(t); } else inflightClimate++;
   const url = t.kind === 'c' ? `/api/climate_tile?ti=${t.ti}&tj=${t.tj}&w=${encodeURIComponent(state.worldKey)}`
     : `/api/tile_${t.kind === 'b' ? 'base' : 'biome'}?L=${t.L}&ti=${t.ti}&tj=${t.tj}&w=${encodeURIComponent(state.worldKey)}`;
   const wk = state.worldKey;
@@ -659,10 +825,13 @@ async function fetchTile(t) {
     if (wk !== state.worldKey) return;
     t.data = decodeTile(t.kind, buf);
     t.state = 'ok';
+    if (ui.errs) { ui.errs--; if (!ui.errs) status(''); }
     onTileLoaded(t);
   } catch (e) {
     t.state = 'err'; t.errAt = performance.now();
+    if (wk === state.worldKey) { ui.errs++; status(`${ui.errs} tile${ui.errs === 1 ? '' : 's'} could not be loaded (${e.message || e}); trying again every 15 s`, true); }
   } finally {
+    slowNative.delete(t);
     if (native) inflightNative--; else inflightClimate--;
     schedule();
   }
@@ -758,8 +927,7 @@ function pump() {
     else if (inflightNative < MAX_INFLIGHT_NATIVE) fetchTile(t);
   }
   $('spin').classList.toggle('on', inflightNative + inflightClimate + inflightServer > 0);
-  const pend = wanted.length;
-  $('zoom-info').textContent = (pend ? `${pend} tiles to load · ` : '') + zoomText();
+  progressUpdate(wanted.length);
   pruneTiles();
   pruneServer();
 }
@@ -1122,6 +1290,7 @@ function render() {
   const g = ctx2;
   g.setTransform(DPR, 0, 0, DPR, 0, 0);
   g.fillStyle = '#0a0c12'; g.fillRect(0, 0, W, H);
+  if (state.planet) drawPlanetBackdrop(g);
   buildMosaic();
   for (const layer of LAYERS) {
     if (!layer.on || layer.op <= 0 || whyOff(layer, 'map')) continue;
@@ -1158,15 +1327,16 @@ function render() {
     }
     if (layer.id === 'wind_now') { g.globalAlpha = Math.max(0.6, layer.op); drawWindNowMap(g); g.globalAlpha = 1; }
     if (layer.id === 'timezones') drawZoneLabels(g);
-    if (typeof drawFeatures === 'function' && layer.reg && layer.reg.features) drawFeatures(g, layer);
+    if (layer.reg && layer.reg.features) drawFeatures(g, layer);
   }
+  flushLabels(g);
   if (shownIn(LAYER.graticule, 'map')) drawPlanetEdges(g);
   if (shownIn(LAYER.players, 'map')) drawPlayers(g);
   drawRuler(g);
   drawSelection(g);
   if (ruler.active) drawProfile();
   drawFrontierEdit(g);
-  drawScaleBar();
+  updateMarginalia();
   if (legendDirty) { legendDirty = false; buildLegends(); }
   updateInfo();
 }
@@ -1946,14 +2116,6 @@ function drawPlayers(g) {
   }
 }
 
-function drawScaleBar() {
-  const mpp = state.res / state.z, target = mpp * 120;
-  const opts = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000];
-  let best = opts[0];
-  for (const o of opts) if (o <= target) best = o;
-  $('sb-bar').style.width = (best / mpp) + 'px';
-  $('sb-label').textContent = best >= 1000 ? `${best / 1000} km` : `${best} m`;
-}
 
 // =====================================================================================================================
 // Legends
@@ -2310,46 +2472,6 @@ $('ctx-centre').onclick = () => { hideCtx(); setView(ctxPos.x / state.scale, ctx
 // =====================================================================================================================
 // Layer panel
 // =====================================================================================================================
-function buildLayerPanel() {
-  const box = $('layer-list');
-  box.innerHTML = '';
-  const vk = viewKind(), q = state.layerQuery;
-  const groups = state.reg ? state.reg.groups : [null];
-  if (!state.groupsOpen) { try { state.groupsOpen = JSON.parse(localStorage.getItem('tdx-groups') || 'null') || {}; } catch (_) { state.groupsOpen = {}; } }
-  let shown = 0;
-  for (const gname of groups) {
-    const ls = LAYERS.filter(l => (gname == null || (l.reg && l.reg.group === gname)) &&
-      (!q || (l.name + ' ' + (l.reg ? l.reg.desc + ' ' + l.reg.group : '')).toLowerCase().includes(q)));
-    if (!ls.length) continue;
-    const det = document.createElement('details');
-    det.className = 'lgroup';
-    det.open = !!q || state.groupsOpen[gname] !== false;
-    const nOn = ls.filter(l => shownIn(l, vk)).length;
-    det.innerHTML = `<summary>${escapeHtml(gname || 'Layers')}<span class="gcount">${nOn ? nOn + ' on' : ''}</span></summary><div class="lbody"></div>`;
-    det.addEventListener('toggle', () => { if (!state.layerQuery) { state.groupsOpen[gname] = det.open; try { localStorage.setItem('tdx-groups', JSON.stringify(state.groupsOpen)); } catch (_) {} } });
-    box.appendChild(det);
-    const body = det.querySelector('.lbody');
-    for (const l of ls) { body.appendChild(layerRow(l, vk)); const sub = layerSub(l); if (sub) body.appendChild(sub); shown++; }
-  }
-  if (!shown) box.innerHTML = '<div class="hint">No layer matches.</div>';
-  const hint = document.createElement('div');
-  hint.className = 'hint';
-  hint.innerHTML = 'Drag to pan, wheel to zoom, right-click for waypoints and teleport. Keys: arrows, + −, F find me, P panel, / find a layer, R ruler, Shift+R weather, E export, B box' + (state.planet ? ', G globe, M map.' : '.');
-  box.appendChild(hint);
-  $('layers-badge').textContent = LAYERS.filter(l => shownIn(l, vk)).length + ' on';
-}
-function layerRow(l, vk) {
-  const why = whyOff(l, vk);
-  const row = document.createElement('div');
-  row.className = 'layer-row' + (why ? ' off' : '');
-  row.title = why || (l.reg ? l.reg.desc : '');
-  row.innerHTML = `<input type="checkbox" id="ly-${l.id}" ${l.on ? 'checked' : ''} ${why ? 'disabled' : ''}><label for="ly-${l.id}">${escapeHtml(l.name)}</label>` +
-    `<input type="range" min="0" max="100" value="${Math.round(l.op * 100)}" id="lo-${l.id}" title="Opacity" ${why ? 'disabled' : ''}>`;
-  const cb = row.querySelector('input[type=checkbox]'), op = row.querySelector('input[type=range]');
-  cb.onchange = () => { l.on = cb.checked; layerToggled(l); };
-  op.oninput = () => { l.op = op.value / 100; world.interactUntil = performance.now() + 150; draw(); drawWorld(); saveLayers(); };
-  return row;
-}
 function layerToggled(l) {
   legendDirty = true; world.texKey = '';
   if (l.id === 'wind_now') windNow.key = '';
@@ -3108,7 +3230,7 @@ function worldTexture() {
   const have = ids.filter(id => world.ltex[id]);
   if (ids.length && !have.length) return world.tex;
   const frOn = shownIn(LAYER.frontiers) && state.frontierStatus !== 'missing' && !!ensureSeaMask();
-  const key = have.map(id => id + '@' + world.ltex[id].ver + '@' + LAYER[id].op).join('|') + ':' + (frOn ? state.frontierGen + ':' + state.frontierAll + ':' + LAYER.frontiers.op : '-');
+  const key = have.map(id => id + '@' + world.ltex[id].ver + '@' + LAYER[id].op + '@' + (LAYER[id].reg && LAYER[id].reg.features ? featMode(LAYER[id]) : '')).join('|') + ':' + (frOn ? state.frontierGen + ':' + state.frontierAll + ':' + LAYER.frontiers.op : '-');
   if (world.tex && world.texKey === key) return world.tex;
   const w = have.length ? world.ltex[have[0]].bmp.width : 512, h = w / 2;
   if (!world.texCanvas) { world.texCanvas = document.createElement('canvas'); world.frCanvas = document.createElement('canvas'); }
@@ -3116,7 +3238,7 @@ function worldTexture() {
   tc.width = w; tc.height = h;
   g.fillStyle = '#1b2a44'; g.fillRect(0, 0, w, h);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-  for (const id of have) { g.globalAlpha = LAYER[id].op; g.drawImage(world.ltex[id].bmp, 0, 0, w, h); }
+  for (const id of have) { const im = layerImage(id, world.ltex[id].bmp); if (!im) continue; g.globalAlpha = LAYER[id].op; g.drawImage(im, 0, 0, w, h); }
   g.globalAlpha = 1;
   const frs = frOn ? worldFrontiers().filter(q => !q.line) : [];
   if (frs.length) {
@@ -3378,9 +3500,10 @@ function renderWorld() {
   $('spin').classList.toggle('on', !ok || world.fetching);
   if (ok) {
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(wraster, 0, 0, W, H);
-    if (typeof drawFeatures === 'function') for (const l of LAYERS) if (l.reg && l.reg.features && shownIn(l)) drawFeatures(g, l);
+    for (const l of LAYERS) if (l.reg && l.reg.features && shownIn(l)) drawFeatures(g, l);
     if (shownIn(LAYER.wind_now)) drawWindNowWorld(g);
     if (shownIn(LAYER.timezones)) drawZoneLabels(g);
+    flushLabels(g);
     drawWorldOverlay(g); drawRuler(g); drawSelection(g);
     if (ruler.active) drawProfile();
   }
@@ -3388,6 +3511,7 @@ function renderWorld() {
   if (moving) { clearTimeout(worldRefine); worldRefine = setTimeout(drawWorld, 170); }
   if (legendDirty) { legendDirty = false; buildLegends(); }
   $('zoom-info').textContent = `${WORLD_VIEWS.find(x => x[0] === state.view)[1]} · ${world.k.toFixed(1)}×`;
+  updateMarginalia();
   updateWorldInfo();
 }
 function worldTouched() { world.interactUntil = performance.now() + 150; drawWorld(); }
@@ -3532,7 +3656,8 @@ function setViewMode(mode) {
   const isWorld = mode !== 'map';
   wcanvas.style.display = isWorld ? 'block' : 'none';
   canvas.style.visibility = isWorld ? 'hidden' : 'visible';
-  $('scalebar').style.display = isWorld ? 'none' : '';
+  hidePop();
+  try { localStorage.setItem('tdx-viewmode-' + state.worldKey, mode); } catch (_) {}
   document.querySelectorAll('#viewbar button').forEach(b => b.classList.toggle('active', b.dataset.v === mode));
   if (isWorld && from === 'map') {   // start where the main map is looking
     const ge = blockToGeo(state.cx * state.scale, state.cz * state.scale);
@@ -3722,19 +3847,19 @@ function drawServerLayer(g, id) {
   const cs = C * CELL, cr = visibleRange(cs, 0);
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   for (let ti = cr.i0; ti <= cr.i1; ti++) for (let tj = cr.j0; tj <= cr.j1; tj++) {
-    const rec = stiles.get('c:0:' + ti + ':' + tj), h = rec && rec.lay[id];
-    if (!h) continue;
+    const rec = stiles.get('c:0:' + ti + ':' + tj), h = rec && rec.lay[id], im = h && layerImage(id, h.bmp);
+    if (!im) continue;
     const sz = cs * state.z;
-    g.drawImage(h.bmp, sx(tj * cs) - 0.25, sy(ti * cs) - 0.25, sz + 0.5, sz + 0.5);
+    g.drawImage(im, sx(tj * cs) - 0.25, sy(ti * cs) - 0.25, sz + 0.5, sz + 0.5);
     any = true;
   }
   if (nativeOn()) {
     const L = nativeLevel(), ns = T << L, r = visibleRange(ns);
     if ((r.i1 - r.i0 + 1) * (r.j1 - r.j0 + 1) <= 64)
       for (let ti = r.i0; ti <= r.i1; ti++) for (let tj = r.j0; tj <= r.j1; tj++) {
-        const rec = stiles.get('n:' + L + ':' + ti + ':' + tj), h = rec && rec.lay[id];
-        if (!h) continue;
-        drawTileImage(g, h.bmp, L, ti, tj, true);
+        const rec = stiles.get('n:' + L + ':' + ti + ':' + tj), h = rec && rec.lay[id], im = h && layerImage(id, h.bmp);
+        if (!im) continue;
+        drawTileImage(g, im, L, ti, tj, true);
         any = true;
       }
   }
@@ -4594,111 +4719,316 @@ function fScreens(lat, lon, pad = 60) {
 }
 function fmtElev(m) { return `${Math.round(m).toLocaleString('en-US')} m`; }
 function fmtKm2(a) { return a >= 1e6 ? (a / 1e6).toFixed(2) + ' million km²' : Math.round(a).toLocaleString('en-US') + ' km²'; }
+// ── How a feature layer is shown: full (fills, lines, names), outline (thin lines only) or labels (names and symbols) ──
+const FEAT_MODE_DEFAULT = { landmasses: 'labels', ocean_basins: 'labels', watersheds: 'outline', streams: 'full', summits: 'labels', hazards: 'labels' };
+const FEAT_MODES_OF = { hazards: ['full', 'labels'], summits: ['outline', 'labels'] };
+feat.modes = {};
+function featMode(l) {
+  const id = typeof l === 'string' ? l : l.id, m = feat.modes[id] || FEAT_MODE_DEFAULT[id] || 'full';
+  const ok = FEAT_MODES_OF[id] || ['full', 'outline', 'labels'];
+  return ok.includes(m) ? m : ok[ok.length - 1];
+}
+/** Outline styles: the server's fill turned into its edges (coasts, basin borders, divides). */
+const OUTLINE_STYLE = {
+  landmasses: { rgb: [44, 34, 24], a: 190, dash: 0 },
+  ocean_basins: { rgb: [150, 200, 235], a: 120, dash: 0 },
+  watersheds: { rgb: [36, 64, 92], a: 150, dash: 3 },
+};
+const edgeCache = new WeakMap();
+/** The picture a server layer draws with: its fill, its edges, or nothing (labels only). */
+function layerImage(id, bmp) {
+  const l = LAYER[id];
+  if (!l || !l.reg || !l.reg.features) return bmp;
+  const m = featMode(l);
+  if (m === 'full') return bmp;
+  const st = OUTLINE_STYLE[id];
+  if (m === 'labels' || !st) return null;
+  let per = edgeCache.get(bmp);
+  if (!per) edgeCache.set(bmp, per = {});
+  return per[id] || (per[id] = edgeImage(bmp, st));
+}
+function edgeImage(bmp, st) {
+  const w = bmp.width, h = bmp.height, c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  const g = c.getContext('2d', { willReadFrequently: true });
+  g.drawImage(bmp, 0, 0);
+  const d = g.getImageData(0, 0, w, h).data, out = g.createImageData(w, h), o = out.data;
+  const differs = (p, q) => Math.abs(d[p] - d[q]) + Math.abs(d[p + 1] - d[q + 1]) + Math.abs(d[p + 2] - d[q + 2]) + 2 * Math.abs(d[p + 3] - d[q + 3]) > 60;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const p = (y * w + x) * 4;
+    if (!((x + 1 < w && differs(p, p + 4)) || (y + 1 < h && differs(p, p + 4 * w)))) continue;
+    if (st.dash && ((x + y) % (3 * st.dash)) >= 2 * st.dash) continue;
+    o[p] = st.rgb[0]; o[p + 1] = st.rgb[1]; o[p + 2] = st.rgb[2]; o[p + 3] = st.a;
+  }
+  g.putImageData(out, 0, 0);
+  return c;
+}
+
+// ── One label pass for every layer: candidates by priority, no overlaps, a cap per screen area, fewer when zoomed out ──
+let labelQ = [];
+/** Kilometres per screen pixel at the middle of the view. */
+function kmPerPx() { return viewMpp() / 1000; }
+/** The smallest on-screen size (px) a feature must have for its name, from the names setting. */
+function nameThreshold() { return 130 - 115 * feat.density; }
+function addLabel(c) { labelQ.push(c); }
+function labelFont(c) { return `${c.italic ? 'italic ' : ''}${c.bold ? 700 : 600} ${c.size}px ${MAP_FONT}`; }
+function spacedWidth(g, text, sp) {
+  if (!sp) return g.measureText(text).width;
+  let w = 0;
+  for (const ch of text) w += g.measureText(ch).width + sp;
+  return w - sp;
+}
+function drawSpaced(g, text, x, y, sp, stroke) {
+  if (!sp) { if (stroke) g.strokeText(text, x, y); else g.fillText(text, x, y); return; }
+  for (const ch of text) { if (stroke) g.strokeText(ch, x, y); else g.fillText(ch, x, y); x += g.measureText(ch).width + sp; }
+}
+/** A point along a screen polyline at distance s: {x, y, a (tangent angle)}. */
+function alongPath(P, L, s, win) {
+  const at = t => {
+    t = clamp(t, 0, L[L.length - 1]);
+    let k = 1;
+    while (k < L.length - 1 && L[k] < t) k++;
+    const f = (t - L[k - 1]) / Math.max(1e-6, L[k] - L[k - 1]);
+    return [P[k - 1][0] + (P[k][0] - P[k - 1][0]) * f, P[k - 1][1] + (P[k][1] - P[k - 1][1]) * f];
+  };
+  const p = at(s), a = at(s - win), b = at(s + win);
+  return { x: p[0], y: p[1], a: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+}
+/** Places a name along a river: the straightest stretch near the middle, read left to right. Null when none fits. */
+function pathPlacement(g, c, tw) {
+  let P = c.path;
+  if (P.length < 2) return null;
+  const L = [0];
+  for (let k = 1; k < P.length; k++) L.push(L[k - 1] + Math.hypot(P[k][0] - P[k - 1][0], P[k][1] - P[k - 1][1]));
+  const total = L[L.length - 1];
+  if (total < tw + 16) return null;
+  for (const f of [0.5, 0.38, 0.62, 0.26, 0.74]) {
+    const s0 = clamp(total * f - tw / 2, 4, total - tw - 4);
+    let a0 = alongPath(P, L, s0, 6).a, turn = 0, ok = true;
+    const glyphs = [];
+    let s = s0;
+    const chars = [...c.text];
+    for (const ch of chars) {
+      const cw = g.measureText(ch).width;
+      const q = alongPath(P, L, s + cw / 2, Math.max(6, cw));
+      let d = q.a - a0; d = Math.atan2(Math.sin(d), Math.cos(d));
+      turn += Math.abs(d); a0 = q.a;
+      if (q.x < 0 || q.y < 0 || q.x > W || q.y > H) { ok = false; break; }
+      glyphs.push({ ch, x: q.x, y: q.y, a: q.a, w: cw });
+      s += cw + (c.spacing || 0);
+    }
+    if (!ok || turn > 1.1) continue;
+    // upside down: read the other way along the same stretch
+    const mean = Math.atan2(glyphs.reduce((t, q) => t + Math.sin(q.a), 0), glyphs.reduce((t, q) => t + Math.cos(q.a), 0));
+    if (Math.abs(mean) > Math.PI / 2 && !c.reversed) {
+      const rev = P.slice().reverse();
+      return pathPlacement(g, Object.assign({}, c, { path: rev, reversed: true }), tw);
+    }
+    return glyphs;
+  }
+  return null;
+}
+function boxesHit(b, placed) {
+  for (const q of placed) if (b[0] < q[2] && b[2] > q[0] && b[1] < q[3] && b[3] > q[1]) return true;
+  return false;
+}
+/** Draws the queued names (and their symbols) of every feature layer, most important first. */
+function flushLabels(g) {
+  if (!labelQ.length) return;
+  const q = labelQ.sort((a, b) => b.prio - a.prio);
+  labelQ = [];
+  const placed = featPlaced, cellW = 240, cellH = 170, cells = new Map(), cap = Math.max(1, Math.round(1 + 4 * feat.density));
+  g.save();
+  g.lineJoin = 'round'; g.textBaseline = 'middle'; g.textAlign = 'left';
+  let n = 0;
+  for (const c of q) {
+    if (n > 400) break;
+    g.font = labelFont(c);
+    const tw = spacedWidth(g, c.text, c.spacing);
+    if (c.path) {
+      const gl = pathPlacement(g, c, tw);
+      if (!gl) continue;
+      const boxes = gl.map(p => [p.x - c.size * 0.55, p.y - c.size * 0.6, p.x + c.size * 0.55, p.y + c.size * 0.6]);
+      if (boxes.some(b => boxesHit(b, placed))) continue;
+      const key = Math.floor(gl[gl.length >> 1].x / cellW) + ':' + Math.floor(gl[gl.length >> 1].y / cellH);
+      if ((cells.get(key) || 0) >= cap && c.prio < 900) continue;
+      cells.set(key, (cells.get(key) || 0) + 1);
+      for (const ph of [0, 1]) for (const p of gl) {
+        g.save(); g.translate(p.x, p.y); g.rotate(p.a);
+        if (ph === 0) { g.lineWidth = 3; g.strokeStyle = c.halo; g.strokeText(p.ch, -p.w / 2, 0); }
+        else { g.fillStyle = c.fill; g.fillText(p.ch, -p.w / 2, 0); }
+        g.restore();
+      }
+      for (const b of boxes) { placed.push(b); feat.hits.push({ box: b, o: c.o }); }
+      n++;
+      continue;
+    }
+    const symW = c.sym ? c.symR * 2 + 4 : 0;
+    let x0 = c.anchor === 'c' ? c.x - tw / 2 : c.x + symW / 2 + 2;
+    const y = c.y;
+    // keep names inside the window: a centred name slides in (its place stays under it), others give way
+    if (c.anchor === 'c' && tw < W - 12) x0 = clamp(x0, 6, W - tw - 6);
+    if (x0 < 2 || x0 + tw > W - 2 || y < 8 || y > H - 8) { if (c.symAlways) c.sym(g); continue; }
+    const box = [Math.min(x0, c.x - symW / 2) - 3, y - c.size * 0.7 - 1, x0 + tw + 3, y + c.size * 0.7 + (c.sub ? c.size : 0) + 1];
+    if (boxesHit(box, placed)) { if (c.symAlways) c.sym(g); continue; }
+    const key = Math.floor(c.x / cellW) + ':' + Math.floor(c.y / cellH);
+    if ((cells.get(key) || 0) >= cap && c.prio < 900) { if (c.symAlways) c.sym(g); continue; }
+    cells.set(key, (cells.get(key) || 0) + 1);
+    if (c.sym) c.sym(g);
+    g.font = labelFont(c);
+    g.lineWidth = c.size > 13 ? 4 : 3; g.strokeStyle = c.halo; drawSpaced(g, c.text, x0, y, c.spacing, true);
+    g.fillStyle = c.fill; drawSpaced(g, c.text, x0, y, c.spacing, false);
+    if (c.sub) {
+      g.font = `600 ${Math.round(c.size * 0.82)}px ${MAP_FONT}`;
+      g.lineWidth = 3; g.strokeText(c.sub, x0, y + c.size * 0.95); g.fillStyle = c.subFill || c.fill; g.fillText(c.sub, x0, y + c.size * 0.95);
+    }
+    placed.push(box); feat.hits.push({ box, o: c.o });
+    n++;
+  }
+  g.restore();
+}
+
 function triangle(g, X, Y, r, fill, down) {
   const d = down ? -1 : 1;
   g.beginPath(); g.moveTo(X, Y - d * r); g.lineTo(X + r * 0.9, Y + d * r * 0.6); g.lineTo(X - r * 0.9, Y + d * r * 0.6); g.closePath();
-  g.fillStyle = fill; g.fill(); g.lineWidth = 1.2; g.strokeStyle = '#111'; g.stroke();
+  g.fillStyle = fill; g.fill(); g.lineWidth = 1.1; g.strokeStyle = 'rgba(255,255,255,0.85)'; g.stroke();
 }
 function star(g, X, Y, r, fill) {
   g.beginPath();
   for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? r * 0.45 : r; g.lineTo(X + rr * Math.cos(a), Y + rr * Math.sin(a)); }
-  g.closePath(); g.fillStyle = fill; g.fill(); g.lineWidth = 1; g.strokeStyle = '#111'; g.stroke();
+  g.closePath(); g.fillStyle = fill; g.fill(); g.lineWidth = 1; g.strokeStyle = 'rgba(20,14,4,0.9)'; g.stroke();
 }
-/** A name with a halo; recorded as a hit box for clicks (rename). Returns false when it would overlap another. */
-function featLabel(g, o, text, X, Y, size, fill, placed, opts = {}) {
-  g.font = `${opts.bold ? 700 : 600} ${size}px system-ui, sans-serif`;
-  const w = g.measureText(text).width, x0 = opts.center ? X - w / 2 : X, box = [x0 - 2, Y - size * 0.65, x0 + w + 2, Y + size * 0.65];
-  if (placed) {
-    for (const b of placed) if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return false;
-    placed.push(box);
+/** Screen polyline of a geo path (lat, lon pairs): on the block map the copy round the planet nearest the view. */
+function screenPath(path) {
+  if (state.view !== 'map') {
+    let best = [], cur = [];
+    for (const [la, lo] of path) { const q = wproj(lo, la); if (q) cur.push(q); else { if (cur.length > best.length) best = cur; cur = []; } }
+    return cur.length > best.length ? cur : best;
   }
-  g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
-  g.lineWidth = 3; g.strokeStyle = opts.dark ? 'rgba(0,0,0,0.75)' : 'rgba(255,255,255,0.85)'; g.strokeText(text, x0, Y);
-  g.fillStyle = fill; g.fillText(text, x0, Y);
-  g.textBaseline = 'alphabetic';
-  feat.hits.push({ box, o });
-  return true;
+  const P = state.planet, per = P.period / state.scale, mid = path[path.length >> 1];
+  const jm = mid[1] / 360 * per;
+  let off = 0, bestD = Infinity;
+  for (const o of wrapOffsets()) { const dd = Math.abs(sx(jm + o) - W / 2); if (dd < bestD) { bestD = dd; off = o; } }
+  const out = [];
+  let prevJ = null;
+  for (const [la, lo] of path) {
+    let j = lo / 360 * per + off;
+    if (prevJ != null) j += Math.round((prevJ - j) / per) * per;
+    prevJ = j;
+    out.push([sx(j), sy(-la / 90 * P.pole / state.scale)]);
+  }
+  return out;
 }
-let featPlaced = [];
+
+const LBL = {
+  land: { fill: '#ffffff', halo: 'rgba(18,14,10,0.78)' },
+  island: { fill: '#f4efe6', halo: 'rgba(18,14,10,0.72)' },
+  sea: { fill: '#cfe6fa', halo: 'rgba(8,30,62,0.72)' },
+  river: { fill: '#bfe0ff', halo: 'rgba(6,26,52,0.78)' },
+  peak: { fill: '#fbf2dc', halo: 'rgba(24,16,6,0.8)' },
+  peakMark: '#5b3a1c',
+  shed: { fill: '#e2efe6', halo: 'rgba(10,30,24,0.72)' },
+  volcano: { fill: '#ffe3d6', halo: 'rgba(50,12,6,0.78)' },
+};
 function drawFeatures(g, layer) {
   const d = feat.data;
   if (!state.planet) return;
   if (!d) { loadFeatures(false); return; }
-  const placed = featPlaced, dens = feat.density, dark = state.view === 'map';
-  const nameOf = o => o.name;
+  const mode = featMode(layer), names = mode !== 'outline', km = kmPerPx(), thr = nameThreshold();
   g.save();
   switch (layer.id) {
     case 'streams': {
-      g.lineCap = 'round'; g.lineJoin = 'round';
-      const wOf = o => Math.max(0.6, (o - 0.5) * 0.7 * Math.min(1.6, Math.max(0.6, state.view === 'map' ? Math.log2(state.z * 64 + 1) : world.k)));
-      for (const s of d.streamGeo) {
-        g.beginPath();
-        if (state.view === 'map') {
-          for (const off of wrapOffsets()) {
-            const b = s.box;
-            if (sx(b[2] + off) < 0 || sx(b[0] + off) > W || sy(b[3]) < 0 || sy(b[1]) > H) continue;
-            for (let k = 0; k < s.nj.length; k++) { const X = sx(s.nj[k] + off), Y = sy(s.ni[k]); if (k) g.lineTo(X, Y); else g.moveTo(X, Y); }
-          }
-        } else geoLine(g, s.geo);
-        g.strokeStyle = 'rgba(20,70,160,0.9)'; g.lineWidth = wOf(s.order); g.stroke();
-      }
-      // names along the main stems of the larger rivers
-      const n = Math.round(10 + 150 * dens);
-      for (const r of (d.rivers || []).slice(0, n)) {
-        const mid = r.path[Math.floor(r.path.length * 0.4)] || r.path[0];
-        for (const [X, Y] of fScreens(mid[0], mid[1])) featLabel(g, r, nameOf(r), X + 4, Y, 10.5, '#1d4fa0', placed, { dark: false });
-      }
-      break;
-    }
-    case 'landmasses': {
-      const lms = d.landmasses.slice().sort((a, b) => b.area_km2 - a.area_km2);
-      const n = Math.max(3, Math.round(lms.length * (0.05 + 0.6 * dens * dens)));
-      for (const l of lms.slice(0, n)) {
-        for (const [X, Y] of fScreens(l.peak.lat, l.peak.lon)) {
-          triangle(g, X, Y, l.kind === 'continent' ? 6 : 4.5, '#7a1f1f');
-          if (l.kind === 'continent' || dens > 0.4) featLabel(g, l, fmtElev(l.peak.elev), X + 7, Y - 6, 9.5, dark ? '#fde68a' : '#5a1414', placed, { dark });
+      if (mode !== 'labels') {
+        // thin lines, wider with the order; the small ones only when zoomed in
+        const minOrder = km > 15 ? 4 : km > 6 ? 3 : km > 2.5 ? 2 : 1;
+        const zf = clamp(1.4 / Math.sqrt(Math.max(0.3, km)), 0.6, 1.6);
+        g.lineCap = 'round'; g.lineJoin = 'round';
+        for (const s of d.streamGeo) {
+          if (s.order < minOrder) continue;
+          g.beginPath();
+          if (state.view === 'map') {
+            for (const off of wrapOffsets()) {
+              const b = s.box;
+              if (sx(b[2] + off) < 0 || sx(b[0] + off) > W || sy(b[3]) < 0 || sy(b[1]) > H) continue;
+              for (let k = 0; k < s.nj.length; k++) { const X = sx(s.nj[k] + off), Y = sy(s.ni[k]); if (k) g.lineTo(X, Y); else g.moveTo(X, Y); }
+            }
+          } else geoLine(g, s.geo);
+          g.strokeStyle = `rgba(52,128,214,${0.55 + 0.08 * s.order})`; g.lineWidth = (0.45 + 0.4 * (s.order - minOrder)) * zf; g.stroke();
         }
-        const big = l.kind === 'continent';
-        for (const [X, Y] of fScreens(l.centre.lat, l.centre.lon)) featLabel(g, l, big ? nameOf(l).toUpperCase() : nameOf(l), X, Y, big ? 15 : 11, dark ? '#fff' : '#2a1a10', placed, { bold: big, center: true, dark });
       }
-      break;
-    }
-    case 'summits': {
-      const ss = d.summits.slice().sort((a, b) => b.prominence - a.prominence);
-      const n = Math.max(5, Math.round(ss.length * (0.04 + 0.5 * dens * dens)));
-      ss.forEach((s, k) => {
-        const top = d.continentSummits.has(s.id);
-        if (k >= n && !top) return;
-        for (const [X, Y] of fScreens(s.at.lat, s.at.lon)) {
-          if (top) star(g, X, Y, 7, '#facc15'); else triangle(g, X, Y, 3 + Math.min(4, s.prominence / 1200), '#b45309');
-          if (top || k < n * 0.6) featLabel(g, s, `${nameOf(s)} ${fmtElev(s.at.elev)}`, X + 8, Y, 10, dark ? '#fff' : '#4a2a08', placed, { dark });
-        }
+      if (names && mode !== 'outline') (d.rivers || []).forEach((r, k) => {
+        if (r.length_km / km < thr * 2.2) return;
+        const path = screenPath(r.path);
+        if (path.length < 2) return;
+        addLabel({ o: r, text: r.name, path, size: 11, italic: true, spacing: 0.6, prio: 700 - k, ...LBL.river });
       });
       break;
     }
+    case 'landmasses': {
+      if (!names) break;
+      const peaksToo = !shownIn(LAYER.summits || {});
+      d.landmasses.forEach(l => {
+        const big = l.kind === 'continent', size = Math.sqrt(l.area_km2) / km;
+        if (big || size >= thr) for (const [X, Y] of fScreens(l.centre.lat, l.centre.lon)) {
+          const fs = big ? clamp(10 + size / 40, 13, 20) : clamp(9 + size / 30, 10, 13);
+          addLabel({ o: l, text: big ? l.name.toUpperCase() : l.name, x: X, y: Y, anchor: 'c', size: fs, bold: big, spacing: big ? fs * 0.18 : 0,
+            prio: big ? 1000 + Math.log10(l.area_km2) : 480 + Math.log10(l.area_km2) * 10, ...(big ? LBL.land : LBL.island) });
+        }
+        if (peaksToo && (big || size >= thr * 2)) for (const [X, Y] of fScreens(l.peak.lat, l.peak.lon))
+          addLabel({ o: l, text: fmtElev(l.peak.elev), x: X, y: Y, size: 10, prio: 560 + Math.log10(l.area_km2), symR: 4,
+            sym: gg => triangle(gg, X, Y, 4.5, LBL.peakMark), ...LBL.peak });
+      });
+      break;
+    }
+    case 'summits': {
+      const ss = d.summits;
+      const minProm = km * 40 * (1.6 - feat.density);
+      for (const s of ss) {
+        const top = d.continentSummits.has(s.id);
+        if (!top && s.prominence < minProm) continue;
+        for (const [X, Y] of fScreens(s.at.lat, s.at.lon)) {
+          const r = top ? 6.5 : 3 + Math.min(2.5, s.prominence / 2000);
+          const sym = gg => top ? star(gg, X, Y, r, '#f3c14b') : triangle(gg, X, Y, r, LBL.peakMark);
+          if (!names) { sym(g); continue; }
+          addLabel({ o: s, text: s.name, sub: fmtElev(s.at.elev), x: X, y: Y, size: 10.5, prio: (top ? 640 : 520) + s.prominence / 1000, symR: r, sym,
+            symAlways: top, subFill: '#e6d7b4', ...LBL.peak });
+        }
+      }
+      break;
+    }
     case 'ocean_basins': {
-      const bs = d.basins.slice().sort((a, b) => b.area_km2 - a.area_km2);
-      const n = Math.max(3, Math.round(bs.length * (0.2 + 0.8 * dens)));
-      for (const b of bs.slice(0, n)) for (const [X, Y] of fScreens(b.deepest.lat, b.deepest.lon)) {
-        triangle(g, X, Y, 5, '#1f4f9a', true);
-        featLabel(g, b, b.area_km2 > 1e7 ? nameOf(b).toUpperCase() : nameOf(b), X + 8, Y - 2, b.area_km2 > 1e7 ? 13 : 11, dark ? '#dbeafe' : '#173a73', placed, { bold: b.area_km2 > 1e7, dark });
-        if (dens > 0.5) featLabel(g, b, fmtElev(b.deepest.elev), X + 8, Y + 11, 9, dark ? '#bfdbfe' : '#173a73', placed, { dark });
+      if (!names) break;
+      for (const b of d.basins) {
+        const ocean = b.area_km2 > 1e7, size = Math.sqrt(b.area_km2) / km;
+        if (!ocean && size < thr * 1.2) continue;
+        for (const [X, Y] of fScreens(b.deepest.lat, b.deepest.lon)) {
+          const fs = ocean ? clamp(11 + size / 60, 12, 17) : 11;
+          addLabel({ o: b, text: b.name, x: X, y: Y, anchor: 'c', size: fs, italic: true, spacing: ocean ? fs * 0.3 : 1,
+            prio: ocean ? 900 + Math.log10(b.area_km2) : 800 + Math.log10(b.area_km2), ...LBL.sea });
+          if (mode === 'full' && size > thr * 2) addLabel({ o: b, text: fmtElev(b.deepest.elev), x: X, y: Y + fs + 4, size: 9.5, prio: 300, symR: 4,
+            sym: gg => triangle(gg, X, Y + fs + 4, 4, '#1f4f9a', true), ...LBL.sea });
+        }
       }
       break;
     }
     case 'watersheds': {
-      const ws = d.watersheds.slice().sort((a, b) => b.area_km2 - a.area_km2);
-      const n = Math.max(3, Math.round(ws.length * (0.1 + 0.6 * dens)));
-      for (const w of ws.slice(0, n)) for (const [X, Y] of fScreens(w.outlet.lat, w.outlet.lon)) {
-        g.beginPath(); g.arc(X, Y, 3.5, 0, TAU); g.fillStyle = w.endorheic ? '#ea580c' : '#0f766e'; g.fill(); g.lineWidth = 1; g.strokeStyle = '#111'; g.stroke();
-        featLabel(g, w, nameOf(w), X + 6, Y, 10, dark ? '#fff' : (w.endorheic ? '#7c2d12' : '#134e4a'), placed, { dark });
+      if (!names) break;
+      for (const w of d.watersheds) {
+        const size = Math.sqrt(w.area_km2) / km;
+        if (size < thr * 1.6) continue;
+        for (const [X, Y] of fScreens(w.outlet.lat, w.outlet.lon))
+          addLabel({ o: w, text: w.name, x: X, y: Y, size: 10, prio: 300 + Math.log10(w.area_km2), symR: 3,
+            sym: gg => { gg.beginPath(); gg.arc(X, Y, 3, 0, TAU); gg.fillStyle = w.endorheic ? '#ea580c' : '#0f766e'; gg.fill(); gg.lineWidth = 1; gg.strokeStyle = '#fff'; gg.stroke(); },
+            ...LBL.shed });
       }
       break;
     }
     case 'hazards': {
+      if (!names) break;
       for (const v of d.volcanoes || []) for (const [X, Y] of fScreens(v.at.lat, v.at.lon)) {
-        triangle(g, X, Y, 5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
-        if (dens > 0.55) featLabel(g, v, nameOf(v), X + 7, Y, 9.5, dark ? '#fff' : '#7f1d1d', placed, { dark });
+        const sym = gg => triangle(gg, X, Y, 4.5, v.kind === 'arc' ? '#c0392b' : '#e67e22');
+        if (km > 12 * (0.3 + feat.density)) { sym(g); continue; }
+        addLabel({ o: v, text: v.name, x: X, y: Y, size: 9.5, prio: 200, symR: 4.5, sym, symAlways: true, ...LBL.volcano });
       }
       break;
     }
@@ -4706,10 +5036,11 @@ function drawFeatures(g, layer) {
   g.restore();
 }
 // a new frame starts with every render of the map or a world view: new hit boxes, no labels placed yet
+let featPlaced = [];
 const _renderOrig = render;
-render = function () { feat.hits = []; featPlaced = []; return _renderOrig(); };
+render = function () { feat.hits = []; featPlaced = []; labelQ = []; return _renderOrig(); };
 const _renderWorldOrig = renderWorld;
-renderWorld = function () { feat.hits = []; featPlaced = []; return _renderWorldOrig(); };
+renderWorld = function () { feat.hits = []; featPlaced = []; labelQ = []; return _renderWorldOrig(); };
 
 /** A click on a name or marker opens that feature's card (and its rename field). Area clicks look the place up. */
 function featureClick(X, Y) {
@@ -4722,7 +5053,7 @@ function featureClick(X, Y) {
     if (!featureLayerOn(id)) continue;
     const list = id === 'landmasses' ? feat.data.landmasses.map(l => [l, l.peak]) : id === 'summits' ? feat.data.summits.map(s => [s, s.at])
       : id === 'ocean_basins' ? feat.data.basins.map(b => [b, b.deepest]) : id === 'watersheds' ? feat.data.watersheds.map(w => [w, w.outlet]) : (feat.data.volcanoes || []).map(v => [v, v.at]);
-    for (const [o, p] of list) for (const [Xs, Ys] of fScreens(p.lat, p.lon, 0)) if (Math.hypot(X - Xs, Y - Ys) < 8) { openFeatCard(o, false); return true; }
+    for (const [o, p] of list) for (const [Xs, Ys] of fScreens(p.lat, p.lon, 0)) if (Math.hypot(X - Xs, Y - Ys) < 8) { openFeatCard(o, !!feat.naming); return true; }
   }
   // an area: which landmass, watershed or basin is it?
   const want = ['landmasses', 'watersheds', 'ocean_basins'].filter(featureLayerOn);
@@ -4733,7 +5064,7 @@ function featureClick(X, Y) {
   fetch(`/api/point?lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`).then(r => r.json()).then(p => {
     for (const [key, val] of p.extra || []) {
       const [lid, lab] = key.split(':');
-      if (lab === '_id' && want.includes(lid) && feat.data.byId[val]) { openFeatCard(feat.data.byId[val], false); return; }
+      if (lab === '_id' && want.includes(lid) && feat.data.byId[val]) { openFeatCard(feat.data.byId[val], !!feat.naming); return; }
     }
   }).catch(() => {});
   return state.view !== 'map';   // on a world view the click shows the card instead of opening the map
@@ -4976,12 +5307,14 @@ async function init() {
   const m = location.hash.match(/k=([0-9a-f]{32})/);
   if (m) { state.key = m[1]; try { sessionStorage.setItem('tdx-key', m[1]); } catch (_) {} }
   else { try { state.key = sessionStorage.getItem('tdx-key'); } catch (_) {} }
+  uiLoad();
   loadLayers();
   try {
     const d = await (await fetch('/api/status')).json();
     applyStatus(d);
     status(`Connected — seed ${d.seed} · scale ${d.scale}×`);
-  } catch (e) { status('Failed to connect to the explorer'); return; }
+  } catch (e) { netDown(); status('Could not reach the explorer: is the game or the explorer server running?', true); setTimeout(init, 4000); return; }
+  netUp();
   try {
     const list = await (await fetch('/api/biomes')).json();
     state.biomeList = list;
@@ -4994,6 +5327,7 @@ async function init() {
   await loadRegistry();
   // layers added by the registry (not in the page's list) take their saved state too
   for (const [id, on, op] of state.savedLayers || []) if (LAYER[id]) { LAYER[id].on = !!on; LAYER[id].op = clamp(+op, 0, 1); }
+  buildPresets();
   buildLayerPanel();
   buildWorldPanel();
   buildFilters();
@@ -5001,12 +5335,14 @@ async function init() {
   refreshWeather(false);
   try { if (localStorage.getItem('tdx-wx-auto') === '1') { $('wx-auto').checked = true; setAutoWeather(true); } } catch (_) {}
   if (typeof loadFeatures === 'function') loadFeatures(false);
-  if (window.innerWidth < 760) $('panel').classList.add('collapsed');
+  if (ui.closed || window.innerWidth < 900) { $('panel').classList.add('collapsed'); syncTabs(); } else openPanel(ui.tab);
+  setReadout(ui.ro); syncTools();
   try {
     const v = JSON.parse(localStorage.getItem('tdx-view-' + state.worldKey) || 'null');
     if (v) { state.cx = v[0]; state.cz = v[1]; state.z = clamp(v[2], ZMIN, ZMAX); }
   } catch (_) {}
   resize();
+  try { const vm = localStorage.getItem('tdx-viewmode-' + state.worldKey); if (vm && vm !== 'map' && state.planet) setViewMode(vm); } catch (_) {}
   await pollPlayers();
   if (!localStorage.getItem('tdx-view-' + state.worldKey) && myPlayer()) findPlayer();
   whoami(); loadWaypoints(); pollFrontiers();
@@ -5015,6 +5351,951 @@ async function init() {
   setInterval(whoami, 15000);
   setInterval(loadWaypoints, 20000);
 }
+
+// =====================================================================================================================
+// The page around the map: panel tabs, tools, readout, click card, marginalia (scale, north, overview), progress,
+// connection, help, touch and trackpad, remembered settings
+// =====================================================================================================================
+const MAP_FONT = '"Bahnschrift", "DIN Alternate", "Barlow", "Segoe UI", system-ui, sans-serif';
+const ui = { tab: 'layers', ro: 'min', mini: true, lgClosed: false, fav: [], recent: [], peak: 0, errs: 0, slowShown: false, down: false, pop: null };
+function uiLoad() {
+  try {
+    const d = JSON.parse(localStorage.getItem('tdx-ui') || 'null') || {};
+    if (['layers', 'places', 'time', 'world'].includes(d.tab)) ui.tab = d.tab;
+    if (d.ro === 'full' || d.ro === 'min') ui.ro = d.ro;
+    if (d.mini === false) ui.mini = false;
+    ui.lgClosed = !!d.lg;
+    ui.closed = !!d.closed;
+    ui.fav = Array.isArray(d.fav) ? d.fav.filter(x => typeof x === 'string').slice(0, 30) : [];
+    ui.recent = Array.isArray(d.recent) ? d.recent.filter(x => typeof x === 'string').slice(0, 6) : [];
+  } catch (_) {}
+}
+function uiSave() {
+  try {
+    localStorage.setItem('tdx-ui', JSON.stringify({ tab: ui.tab, ro: ui.ro, mini: ui.mini, lg: ui.lgClosed, closed: $('panel').classList.contains('collapsed'),
+      fav: ui.fav, recent: ui.recent }));
+  } catch (_) {}
+}
+
+// ── Tabs ──
+const PANE_TITLES = { layers: 'Layers', places: 'Places', time: 'Weather & time', world: 'World & export' };
+function openPanel(tab, toggle) {
+  const p = $('panel');
+  if (toggle && !p.classList.contains('collapsed') && ui.tab === tab) { p.classList.add('collapsed'); syncTabs(); uiSave(); setTimeout(resize, 0); return; }
+  ui.tab = tab;
+  const was = p.classList.contains('collapsed');
+  p.classList.remove('collapsed');
+  document.querySelectorAll('.pane').forEach(el => el.classList.toggle('on', el.dataset.pane === tab));
+  $('pane-title').textContent = PANE_TITLES[tab];
+  syncTabs(); uiSave();
+  if (was) setTimeout(resize, 0);
+}
+function syncTabs() {
+  const open = !$('panel').classList.contains('collapsed');
+  document.querySelectorAll('.rbtn[data-tab]').forEach(b => b.classList.toggle('on', open && b.dataset.tab === ui.tab));
+}
+/** Opens the tab holding a section, the section itself, and scrolls it into view. */
+function showSection(id) {
+  const el = $(id);
+  if (!el) return;
+  const pane = el.closest('.pane');
+  if (pane) openPanel(pane.dataset.pane);
+  if (el.tagName === 'DETAILS') el.open = true;
+  setTimeout(() => el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 30);
+}
+document.querySelectorAll('.rbtn[data-tab]').forEach(b => b.onclick = () => openPanel(b.dataset.tab, true));
+{
+  const tp = togglePanel;
+  togglePanel = function () { tp(); syncTabs(); uiSave(); };
+  $('btn-panel').onclick = togglePanel;
+  $('btn-collapse').onclick = togglePanel;
+}
+
+// ── Tooltips for the rail and map controls (name and key) ──
+{
+  const tip = document.createElement('div');
+  tip.className = 'tip'; document.body.appendChild(tip);
+  let tipT = null;
+  document.querySelectorAll('[data-tip]').forEach(b => {
+    b.addEventListener('pointerenter', () => {
+      clearTimeout(tipT);
+      tipT = setTimeout(() => {
+        tip.innerHTML = escapeHtml(b.dataset.tip) + (b.dataset.key ? `<kbd>${escapeHtml(b.dataset.key)}</kbd>` : '');
+        const r = b.getBoundingClientRect();
+        tip.style.left = (r.right + 10) + 'px'; tip.style.top = (r.top + r.height / 2 - 14) + 'px';
+        tip.classList.add('show');
+      }, 260);
+    });
+    b.addEventListener('pointerleave', () => { clearTimeout(tipT); tip.classList.remove('show'); });
+    b.addEventListener('click', () => { clearTimeout(tipT); tip.classList.remove('show'); });
+  });
+}
+
+// ── Tools: pan, ruler, area, box, names, export ──
+function currentTool() {
+  if (ruler.active) return ruler.area ? 'area' : 'ruler';
+  if (state.selecting) return 'box';
+  if (feat.naming) return 'names';
+  return 'pan';
+}
+function syncTools() {
+  const t = currentTool();
+  document.querySelectorAll('.rbtn[data-tool]').forEach(b => b.classList.toggle('active', b.dataset.tool === t && t !== 'pan'));
+  $('tool-pan').classList.toggle('on', t === 'pan');
+  canvas.classList.toggle('naming', t === 'names'); wcanvas.classList.toggle('naming', t === 'names');
+}
+function setTool(t) {
+  const cur = currentTool();
+  if (t === cur && t !== 'pan') t = 'pan';   // a second press puts the tool down
+  if (cur === 'ruler' || cur === 'area') rulerToggle(false);
+  if (cur === 'box') endSelect();
+  if (cur === 'names') feat.naming = false;
+  if (t === 'ruler' || t === 'area') {
+    ruler.area = t === 'area';
+    if (ruler.area && !ruler.closed && ruler.pts.length) { rulerPush(); ruler.pts = []; }
+    rulerToggle(true);
+    if (ruler.area) toast('Area: click the corners; the shape closes itself from the third. Backspace undoes, Esc clears', 4200);
+  } else if (t === 'box') startSelect();
+  else if (t === 'names') {
+    feat.naming = true;
+    if (!state.planet) { feat.naming = false; toast('Places have names on planet worlds only'); }
+    else {
+      const anyNames = ['landmasses', 'summits', 'ocean_basins', 'watersheds', 'streams', 'hazards'].some(id => LAYER[id] && shownIn(LAYER[id]) && featMode(LAYER[id]) !== 'outline');
+      if (!anyNames) { for (const id of ['landmasses', 'summits']) if (LAYER[id]) { feat.modes[id] = 'labels'; layerOn(LAYER[id]); } buildLayerPanelKeep(); }
+      toast('Click a name to rename it (Enter saves). Esc or N puts the tool down', 3600);
+    }
+  }
+  syncTools(); draw(); drawWorld();
+}
+document.querySelectorAll('.rbtn[data-tool]').forEach(b => b.onclick = () => setTool(b.dataset.tool));
+$('tool-export').onclick = () => openExport();
+{
+  const rt = rulerToggle;
+  rulerToggle = function (on = !ruler.active) { if (!on) ruler.area = false; rt(on); syncTools(); };
+  const rc = rulerClick;
+  rulerClick = function (X, Y) {
+    if (!ruler.active || !ruler.area) return rc(X, Y);
+    const p = rulerPointAt(X, Y);
+    if (!p) return true;
+    rulerPush();
+    if (ruler.pts.length >= 500) { toast('A shape holds up to 500 points'); return true; }
+    ruler.pts.push(p); ruler.closed = ruler.pts.length >= 3;
+    rulerChanged();
+    return true;
+  };
+  const ss = startSelect;
+  startSelect = function () { ss(); syncTools(); };
+  const es = endSelect;
+  endSelect = function () { es(); syncTools(); };
+}
+$('btn-selbox').onclick = () => setTool('box');
+
+// ── Readout: the place under the pointer, compact by default ──
+function readoutHtml(head, sub, rows) {
+  const r = rows.map(([a, b, lo]) => `<div class="ir${lo ? ' lo' : ''}"><span>${a}</span><span>${b}</span></div>`).join('');
+  const nLo = rows.filter(x => x[2]).length;
+  return `<div class="ro-head"><div class="ro-place">${head}</div>${sub ? `<div class="ro-xz">${sub}</div>` : ''}</div>${r}` +
+    `<div class="ro-foot">${ui.ro === 'min' && nLo ? `${nLo} more · ` : ''}<kbd>I</kbd> ${ui.ro === 'min' ? 'more' : 'less'} · <kbd>C</kbd> copies /tp</div>`;
+}
+function setReadout(mode) { ui.ro = mode; $('info').classList.toggle('min', mode === 'min'); uiSave(); if (state.view === 'map') updateInfo(); else updateWorldInfo(); }
+updateInfo = function () {
+  const el = $('info');
+  if (!state.mouse) { el.innerHTML = '<div class="ih">Point at the map to read a place</div>'; return; }
+  const i = ni(state.mouse.sy), j = nj(state.mouse.sx);
+  const bx = Math.floor(j * state.scale), bz = Math.floor(i * state.scale);
+  const rows = [];
+  const n = nativeSample(i, j), c = sampleClimate(i, j);
+  let yTxt = '';
+  if (n) {
+    yTxt = ` · y ${n.blockY}`;
+    rows.push([n.elev < 0 ? 'Depth' : 'Height', `${Math.abs(Math.round(n.elev)).toLocaleString('en-US')} m`]);
+    const info = n.biome != null ? state.biomeInfo[n.biome] : null;
+    rows.push(['Biome', info ? escapeHtml(info.name) : (needBiomes() ? 'loading…' : '<span style="color:var(--faint)">turn on Biomes</span>')]);
+    if (n.water) rows.push(['Water', n.water === 2 ? 'lake' : 'river']);
+    rows.push(['Mean temperature', `${n.temp.toFixed(1)} °C`]);
+    rows.push(['Rainfall', `${n.precip.toLocaleString('en-US')} mm/yr`]);
+    rows.push(['Slope', `${n.slope.toFixed(1)}°`, 1]);
+    rows.push(['Warmest / coldest month', `${(n.temp + n.amp).toFixed(1)} / ${(n.temp - n.amp).toFixed(1)} °C`, 1]);
+  } else if (c) {
+    const approxY = c.elev >= 0 ? state.seaLevel + Math.floor(c.elev / (state.res / state.scale)) : null;
+    if (approxY != null) yTxt = ` · y≈${approxY}`;
+    rows.push([c.elev < 0 ? 'Depth (cell mean)' : 'Height (cell mean)', `${Math.abs(Math.round(c.elev)).toLocaleString('en-US')} m`]);
+    rows.push(['Mean temperature', `${c.temp.toFixed(1)} °C`]);
+    rows.push(['Rainfall', `${Math.round(c.precip).toLocaleString('en-US')} mm/yr`]);
+    rows.push(['Warmest / coldest month', `${(c.temp + c.amp).toFixed(1)} / ${(c.temp - c.amp).toFixed(1)} °C`, 1]);
+    rows.push(['Biome', '<span style="color:var(--faint)">zoom in</span>', 1]);
+  } else rows.push(['', 'loading…']);
+  if (c) rows.push(['Prevailing wind', `${Math.hypot(c.windU, c.windV).toFixed(1)} m/s from ${compass(c.windU, c.windV)}`, 1]);
+  const me = myPlayer();
+  if (me) rows.push(['From ' + escapeHtml(me.name), `${fmtKm(Math.hypot(bx - me.x, bz - me.z))} ${bearing(me.x, me.z, bx, bz)}`]);
+  const pk = Math.round(i * state.z / 3) + ':' + Math.round(j * state.z / 3) + ':' + state.z.toFixed(5);
+  requestPoint(`i=${i.toFixed(1)}&j=${j.toFixed(1)}`, pk);
+  pointRows(pk).forEach(r => rows.push([r[0], r[1]]));
+  const sk = state.planet ? 'g' + blockToGeo(bx, bz).map(v => v.toFixed(2)).join(':') : 's' + Math.round(i / 64) + ':' + Math.round(j / 64);
+  requestSun(state.planet ? `lat=${blockToGeo(bx, bz)[1].toFixed(3)}&lon=${blockToGeo(bx, bz)[0].toFixed(3)}` : `i=${i.toFixed(1)}&j=${j.toFixed(1)}`, sk);
+  sunRows(sk).forEach(r => rows.push([r[0], r[1], 1]));
+  const geo = state.planet ? fmtLatLon(...blockToGeo(bx, bz)) : '';
+  el.innerHTML = readoutHtml(`x ${bx} &nbsp;z ${bz}`, (geo + yTxt).replace(/^ · /, ''), rows);
+};
+updateWorldInfo = function () {
+  if (state.view === 'map') return;
+  const el = $('info');
+  const ge = world.mouse && world.grid ? winv(world.mouse.sx, world.mouse.sy) : null;
+  if (!ge) { el.innerHTML = '<div class="ih">Drag to turn, wheel to zoom, click a place to open it in the map</div>'; return; }
+  const P = state.planet, G = world.grid;
+  const c = clamp(Math.floor((ge[0] + 180) / 360 * P.gw), 0, P.gw - 1), r = clamp(Math.floor((90 - ge[1]) / 180 * P.gh), 0, P.gh - 1), o = r * P.gw + c;
+  const [bx, bz] = geoToBlock(ge[0], ge[1]);
+  const el0 = G.elev[o], t = G.temp[o] / 100, sd = G.sd[o] / 100;
+  const rows = [[el0 < 0 ? 'Depth' : 'Height', `${Math.abs(el0).toLocaleString('en-US')} m`], ['Mean temperature', `${t.toFixed(1)} °C`]];
+  if (el0 >= 0) {
+    rows.push(['Rainfall', `${G.precip[o].toLocaleString('en-US')} mm/yr`]);
+    const kz = KOPPEN[koppen(t, sd, G.precip[o], G.cv[o] / 100, ge[1])];
+    rows.push(['Climate zone', `${kz[1]} (${kz[0]})`]);
+    rows.push(['Warmest / coldest', `${(t + 1.414 * sd).toFixed(0)} / ${(t - 1.414 * sd).toFixed(0)} °C`, 1]);
+  }
+  const pk = 'g' + ge[0].toFixed(1) + ':' + ge[1].toFixed(1);
+  requestPoint(`lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`, pk);
+  pointRows(pk).forEach(x => rows.push([x[0], x[1]]));
+  const sk = 'g' + ge[0].toFixed(2) + ':' + ge[1].toFixed(2);
+  requestSun(`lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`, sk);
+  sunRows(sk).forEach(x => rows.push([x[0], x[1], 1]));
+  if (shownIn(LAYER.frontiers)) for (const q of worldFrontiers()) {
+    if (q.line || !q.name) continue;
+    if (q.geo.some(ring => [-360, 0, 360].some(off => pointInRing(ge[0] - off, ge[1], ring)))) { rows.push(['Frontier', escapeHtml(q.name)]); break; }
+  }
+  el.innerHTML = readoutHtml(fmtLatLon(ge[0], ge[1]), `x ${bx} · z ${bz}`, rows);
+};
+
+// ── The click card: a place's coordinates and what to do there ──
+function tpCommand(x, z) { const y = groundYAt(x, z); return `/tp ${x} ${y ?? '~'} ${z}`; }
+function showPop(X, Y, b) {
+  const pop = $('pop'), y = groundYAt(b.x, b.z);
+  const geo = state.planet ? fmtLatLon(...blockToGeo(b.x, b.z)) + ' · ' : '';
+  ui.pop = { X, Y, b };
+  pop.innerHTML = `<button class="iconbtn px" id="pop-x" aria-label="Close">×</button><div class="pt">x ${b.x} &nbsp;z ${b.z}</div>` +
+    `<div class="ps">${geo}${y != null ? 'ground y ' + (y - 1) : 'height loading'}</div>` +
+    `<div class="pb"><button class="primary" id="pop-tp" title="C">Copy /tp</button><button id="pop-xz">Copy x z</button>` +
+    `<button id="pop-wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints are kept with a world: open one first"'}>Waypoint</button>` +
+    `<button id="pop-go" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button>` +
+    `<button id="pop-ruler">Measure from here</button><button id="pop-c">Centre</button></div>`;
+  pop.classList.toggle('below', Y < 170);
+  pop.style.left = clamp(X, 130, W - 130) + 'px'; pop.style.top = Y + 'px';
+  pop.style.display = 'block';
+  $('pop-x').onclick = hidePop;
+  $('pop-tp').onclick = () => copyText(tpCommand(b.x, b.z));
+  $('pop-xz').onclick = () => copyText(`${b.x} ${b.z}`);
+  $('pop-wp').onclick = () => { hidePop(); openWaypointDialog(null, b.x, b.z); };
+  $('pop-go').onclick = () => { hidePop(); teleport(b.x, b.z); };
+  $('pop-ruler').onclick = () => { hidePop(); measureFrom(b.x, b.z); };
+  $('pop-c').onclick = () => { hidePop(); setView(b.x / state.scale, b.z / state.scale, state.z); };
+}
+function hidePop() { $('pop').style.display = 'none'; ui.pop = null; }
+function measureFrom(x, z) {
+  setTool('pan'); ruler.area = false; rulerToggle(true);
+  rulerPush(); ruler.pts = [{ x, z }]; ruler.closed = false; rulerChanged();
+}
+{
+  const mc = mapClick;
+  mapClick = function (e) {
+    hidePop();
+    if (frEditing() || ruler.active || state.selecting) { mc(e); return; }
+    const r = canvas.getBoundingClientRect(), X = e.clientX - r.left, Y = e.clientY - r.top;
+    if (feat.naming && featureClick(X, Y)) return;
+    if (featureClick(X, Y)) return;
+    const hit = waypointAt(X, Y);
+    if (hit) { showWaypointCoords(hit); return; }
+    const b = blockAt(X, Y);
+    state.lastClick = b;
+    showCoords(b.x, b.z, true);
+    if (clickFrontiers(b.x, b.z)) return;
+    showPop(X, Y, b);
+  };
+  const sc = showCoords;
+  showCoords = function (x, z, quiet) { sc(x, z); if (!quiet) showSection('sec-coords'); };
+  const sf = selectFrontier;
+  selectFrontier = function (f, overlap) { sf(f, overlap); if (f) showSection('sec-frontier'); };
+}
+$('ctx-measure').onclick = () => { hideCtx(); measureFrom(ctxPos.x, ctxPos.z); };
+$('ctx-copy').onclick = () => { hideCtx(); copyText(tpCommand(ctxPos.x, ctxPos.z)); };
+/** C: the /tp command of the place under the pointer (or the one clicked last). */
+function copyTpHere() {
+  let b = null;
+  if (state.view === 'map' && state.mouse) b = blockAt(state.mouse.sx, state.mouse.sy);
+  else if (state.view !== 'map' && world.mouse) { const ge = winv(world.mouse.sx, world.mouse.sy); if (ge) { const q = geoToBlock(ge[0], ge[1]); b = { x: q[0], z: q[1] }; } }
+  if (!b && state.lastClick) b = state.lastClick;
+  if (!b) { toast('Point at a place first'); return; }
+  copyText(tpCommand(b.x, b.z));
+}
+
+// ── Marginalia: scale bar, north arrow, overview inset ──
+function niceLen(m) {
+  const opts = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 50000, 100000, 200000, 500000, 1000000, 2000000, 5000000];
+  let best = opts[0];
+  for (const o of opts) if (o <= m) best = o;
+  return best;
+}
+function fmtNice(m) { return m >= 1000 ? `${(m / 1000).toLocaleString('en-US')} km` : `${m} m`; }
+/** Metres per screen pixel at the middle of the view. */
+function viewMpp() {
+  if (state.view === 'map') return state.res / state.z;   // on a planet: true north-south everywhere on the map
+  if (!state.planet) return NaN;
+  return state.planet.metres / TAU / worldR();
+}
+function updateMarginalia() {
+  const mpp = viewMpp();
+  if (Number.isFinite(mpp) && mpp > 0) {
+    const best = niceLen(mpp * 130), px = best / mpp;
+    $('sb-bar').style.width = px + 'px';
+    $('sb-label').innerHTML = `<span>0</span><span>${fmtNice(best / 2).replace(/ (k?m)$/, '')}</span><b>${fmtNice(best)}</b>`;
+    $('scalebar').style.display = '';
+  } else $('scalebar').style.display = 'none';
+  // north: up on the block map and the flat maps; on the globe the way to the pole from the centre
+  let ang = 0, show = true;
+  if (state.view === 'globe') {
+    const a = wproj(world.lon0, world.lat0), b = wproj(world.lon0, Math.min(89.9, world.lat0 + 0.5));
+    if (a && b && world.lat0 < 89) ang = Math.atan2(b[0] - a[0], -(b[1] - a[1])) * R2D; else show = false;
+  } else if (state.view === 'north' || state.view === 'south') show = false;
+  $('north').style.display = show ? '' : 'none';
+  $('north').querySelector('svg').style.transform = `rotate(${ang}deg)`;
+  drawInset();
+}
+const inset = { key: '', img: null };
+function insetOn() { return ui.mini && !!state.planet && state.view === 'map' && W > 760; }
+function drawInset() {
+  const el = $('inset');
+  el.style.display = insetOn() ? '' : 'none';
+  if (!insetOn()) return;
+  if (!world.grid) { loadPlanetGrid(); return; }
+  const cv = $('inset-cv'), g = cv.getContext('2d'), w = cv.width, h = cv.height, P = state.planet;
+  if (inset.key !== state.worldKey) {
+    const img = g.createImageData(w, h), px = img.data, G = world.grid;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const e = G.elev[Math.floor(y / h * P.gh) * P.gw + Math.floor(x / w * P.gw)], k = (y * w + x) * 4;
+      const c = e < 0 ? [24 + 30 * clamp(1 + e / 6000, 0, 1), 52 + 50 * clamp(1 + e / 6000, 0, 1), 78 + 60 * clamp(1 + e / 6000, 0, 1)] : hypso(e);
+      px[k] = c[0]; px[k + 1] = c[1]; px[k + 2] = c[2]; px[k + 3] = 255;
+    }
+    inset.img = img; inset.key = state.worldKey;
+  }
+  g.putImageData(inset.img, 0, 0);
+  // the view's outline (on the planet's longitude-latitude grid)
+  const pts = [[0, 0], [W, 0], [W, H], [0, H]].map(([X, Y]) => blockToGeo(nj(X) * state.scale, ni(Y) * state.scale));
+  const cx = (wrapDeg(blockToGeo(state.cx * state.scale, state.cz * state.scale)[0]) + 180) / 360 * w;
+  const spanX = (nj(W) - nj(0)) * state.scale / P.period * w, spanY = (ni(H) - ni(0)) * state.scale / P.pole / 2 * h;
+  const cy = (90 - blockToGeo(state.cx * state.scale, state.cz * state.scale)[1]) / 180 * h;
+  g.lineWidth = 3; g.strokeStyle = 'rgba(229,174,74,0.95)';
+  const bw = Math.max(5, spanX), bh = Math.max(5, spanY);
+  for (const off of [-w, 0, w]) g.strokeRect(cx - bw / 2 + off, cy - bh / 2, bw, bh);
+  void pts;
+}
+$('inset').addEventListener('click', e => {
+  if (e.target.id === 'inset-x') return;
+  const r = $('inset-cv').getBoundingClientRect(), P = state.planet;
+  const lon = (e.clientX - r.left) / r.width * 360 - 180, lat = 90 - (e.clientY - r.top) / r.height * 180;
+  const [bx, bz] = geoToBlock(lon, lat);
+  setView(bx / state.scale, bz / state.scale, state.z);
+  void P;
+});
+$('inset-x').onclick = () => { ui.mini = false; uiSave(); drawInset(); toast('Overview hidden; O shows it again'); };
+
+// ── Legend dock ──
+{
+  const bl = buildLegends;
+  buildLegends = function () {
+    bl();
+    const dock = $('legend-dock'), has = $('legends').innerHTML.trim() !== '';
+    dock.classList.toggle('empty', !has);
+    dock.classList.toggle('closed', ui.lgClosed);
+  };
+  $('lg-head').onclick = () => { ui.lgClosed = !ui.lgClosed; $('legend-dock').classList.toggle('closed', ui.lgClosed); uiSave(); };
+}
+
+// ── Progress, slow detail, errors, connection ──
+const slowNative = new Set();
+function progressUpdate(pend) {
+  const line = $('loadline');
+  if (pend > 0) {
+    ui.peak = Math.max(ui.peak, pend);
+    line.classList.add('on');
+    line.style.width = (8 + 92 * (1 - pend / ui.peak)) + '%';
+  } else if (ui.peak) {
+    ui.peak = 0; line.style.width = '100%';
+    setTimeout(() => { if (!ui.peak) { line.classList.remove('on'); setTimeout(() => { if (!ui.peak) line.style.width = '0'; }, 500); } }, 250);
+  }
+  const now = performance.now();
+  let slow = false;
+  for (const t of slowNative) if (now - t.started > 6000) slow = true;
+  if (slow && !ui.slowShown) { ui.slowShown = true; status('Making detail terrain here for the first time: each new tile can take minutes. The overview stays usable meanwhile.', true); }
+  else if (!slow && ui.slowShown) { ui.slowShown = false; status(ui.errs ? `${ui.errs} tiles failed; they are tried again every 15 s` : '', !!ui.errs); }
+  if (state.view !== 'map') return;   // the world views write their own zoom
+  const txt = pend ? `Loading ${pend} tile${pend === 1 ? '' : 's'} · ` : '';
+  $('zoom-info').textContent = txt + zoomText();
+}
+setInterval(() => { if (slowNative.size) progressUpdate(ui.peak ? Math.max(1, slowNative.size) : slowNative.size); }, 2000);
+{
+  const st = status;
+  status = function (t, warn) { st(t); statusEl.classList.toggle('warn', !!warn); statusEl.title = t || ''; };
+}
+function netDown() {
+  if (ui.down) return;
+  ui.down = true; $('banner').style.display = 'flex'; status('No connection to the explorer', true);
+}
+function netUp() { if (!ui.down) return; ui.down = false; $('banner').style.display = 'none'; status('Connected again'); draw(); schedule(); }
+pollPlayers = async function () {
+  try {
+    const d = await (await fetch('/api/players')).json();
+    netUp();
+    state.players = d.players || []; state.playerScale = d.scale || state.scale;
+    $('btn-wp-addme').disabled = !state.wpAvailable || !myPlayer();
+    draw();
+  } catch (_) { netDown(); }
+};
+
+// ── Help ──
+const HELP_KEYS = [
+  ['Map', [['Pan', 'drag, or arrow keys'], ['Zoom', 'wheel, pinch, + and −'], ['Centre on my player', 'F'], ['Globe / back to the map', 'G / M'], ['Overview inset', 'O']]],
+  ['Tools', [['Pan and inspect', 'H'], ['Measure a distance', 'R'], ['Measure an area', 'A'], ['Select an area to export', 'B'], ['Rename a place', 'N'], ['Export', 'E'], ['Undo a point / clear', 'Backspace / Esc']]],
+  ['Panel', [['Layers, Places, Weather, World', '1 2 3 4'], ['Find a layer', '/'], ['Show or hide the panel', 'P'], ['More or fewer readout rows', 'I']]],
+  ['Places', [['Copy /tp of the place under the pointer', 'C'], ['Waypoint, teleport, measure', 'right-click'], ['Read the weather again', 'Shift+R'], ['This help', '?']]],
+];
+const HELP_TASKS = [
+  ['Where am I?', 'Press F. The readout at the top right shows the place under the pointer.'],
+  ['Look at a layer', 'Press 1, type its name, tick it. Hover a row and press "only" to see it alone.'],
+  ['A clean map with names', 'Layers › Clean physical: relief, rivers and the planet\'s names, nothing else.'],
+  ['Measure', 'R, then click the points; A for an area. The card shows lengths, area and the profile.'],
+  ['Rename a place', 'N, then click its name on the map, type, Enter.'],
+  ['Teleport or copy /tp', 'Click the map: the card has Copy /tp and Teleport. Or point and press C.'],
+];
+function openHelp() {
+  $('help-keys').innerHTML = HELP_KEYS.map(([h, ks]) => `<div><h3>${h}</h3>` + ks.map(([a, k]) => `<div class="k"><span>${a}</span><span>${k.split(' / ').map(x => /^[A-Z?/+−0-9 ]{1,9}$|^Shift|^Esc|^Backspace/.test(x) ? `<kbd>${escapeHtml(x)}</kbd>` : escapeHtml(x)).join(' / ')}</span></div>`).join('') + '</div>').join('');
+  $('help-tasks').innerHTML = HELP_TASKS.map(([t, d]) => `<div class="task"><b>${t}</b>${escapeHtml(d)}</div>`).join('');
+  $('help-bg').style.display = 'flex';
+}
+function closeHelp() { $('help-bg').style.display = 'none'; }
+$('btn-help').onclick = openHelp;
+$('help-x').onclick = closeHelp;
+$('help-bg').addEventListener('pointerdown', e => { if (e.target.id === 'help-bg') closeHelp(); });
+
+// ── Keys added by the page around the map (before the map's own) ──
+window.addEventListener('keydown', e => {
+  if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key;
+  const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+  if ($('help-bg').style.display === 'flex') { if (k === 'Escape' || k === '?') { closeHelp(); stop(); } return; }
+  if (['wp-dialog-bg', 'fr-dialog-bg', 'ex-dialog-bg'].some(id => $(id).style.display === 'flex')) return;
+  if (k === '?') { openHelp(); stop(); return; }
+  if (k === 'Escape' && ui.pop) { hidePop(); stop(); return; }
+  if (k === 'Escape' && feat.naming && !feat.card) { setTool('pan'); stop(); return; }
+  if (/^[1-4]$/.test(k)) { openPanel(['layers', 'places', 'time', 'world'][+k - 1], true); stop(); return; }
+  const lk = k.toLowerCase();
+  if (lk === 'h' && !e.shiftKey) { setTool('pan'); stop(); return; }
+  if (lk === 'a' && !e.shiftKey) { setTool('area'); stop(); return; }
+  if (lk === 'n' && !e.shiftKey) { setTool('names'); stop(); return; }
+  if (lk === 'b' && !e.shiftKey) { setTool('box'); stop(); return; }
+  if (k === 'r' && !e.shiftKey) { setTool(ruler.active && !ruler.area ? 'pan' : 'ruler'); stop(); return; }
+  if (lk === 'c' && !e.shiftKey) { copyTpHere(); stop(); return; }
+  if (lk === 'i') { setReadout(ui.ro === 'min' ? 'full' : 'min'); stop(); return; }
+  if (lk === 'o') { ui.mini = !ui.mini; uiSave(); drawInset(); stop(); return; }
+  if (k === '/') { openPanel('layers'); $('layer-search').focus(); $('layer-search').select(); stop(); }
+}, true);
+
+// ── Touch pinch and trackpads ──
+{
+  const touches = new Map();
+  let pinch = null;
+  const pinchState = () => { const [a, b] = [...touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  for (const el of [canvas, wcanvas]) {
+    el.addEventListener('pointerdown', e => {
+      if (e.pointerType !== 'touch') return;
+      const r = el.getBoundingClientRect();
+      touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (touches.size === 2) { drag = null; wdrag = null; pinch = pinchState(); el.classList.remove('dragging'); }
+    });
+    el.addEventListener('pointermove', e => {
+      if (!touches.has(e.pointerId)) return;
+      const r = el.getBoundingClientRect();
+      touches.set(e.pointerId, { x: e.clientX - r.left, y: e.clientY - r.top });
+      if (touches.size !== 2 || !pinch) return;
+      const now = pinchState(), f = now.d / Math.max(1, pinch.d);
+      if (state.view === 'map') {
+        state.cx -= (now.x - pinch.x) / state.z; state.cz -= (now.y - pinch.y) / state.z;
+        zoomAt(f, now.x, now.y);
+      } else { worldPanKeys(-(now.x - pinch.x), -(now.y - pinch.y)); worldZoom(f, now.x, now.y); }
+      pinch = now;
+    });
+    const end = e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; };
+    el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
+  }
+  // trackpads: a pinch arrives as a wheel with ctrlKey; two-finger scrolling (sideways deltas) pans
+  canvas.addEventListener('wheel', e => {
+    if (e.ctrlKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const r = canvas.getBoundingClientRect();
+      zoomAt(Math.exp(-clamp(e.deltaY, -60, 60) * 0.012), e.clientX - r.left, e.clientY - r.top);
+    } else if (e.deltaMode === 0 && Math.abs(e.deltaX) > 0.5 && Math.abs(e.deltaY) < 60) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      state.cx += e.deltaX / state.z; state.cz += e.deltaY / state.z; hidePop(); draw(); schedule(); saveView();
+    }
+  }, { passive: false, capture: true });
+  wcanvas.addEventListener('wheel', e => {
+    if (e.ctrlKey) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      const r = wcanvas.getBoundingClientRect();
+      worldZoom(Math.exp(-clamp(e.deltaY, -60, 60) * 0.012), e.clientX - r.left, e.clientY - r.top);
+    } else if (e.deltaMode === 0 && Math.abs(e.deltaX) > 0.5 && Math.abs(e.deltaY) < 60) {
+      e.preventDefault(); e.stopImmediatePropagation(); worldPanKeys(e.deltaX, e.deltaY);
+    }
+  }, { passive: false, capture: true });
+  canvas.addEventListener('pointerdown', () => hidePop(), true);
+}
+
+// ── Save the view exactly as on screen ──
+function saveViewPng() {
+  const src = state.view === 'map' ? canvas : wcanvas, c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  // the scale bar, as in the corner of the page
+  const mpp = viewMpp();
+  if (Number.isFinite(mpp)) {
+    const best = niceLen(mpp * 130), px = best / mpp * DPR, x0 = 16 * DPR, y0 = c.height - 22 * DPR, hh = 6 * DPR;
+    g.fillStyle = 'rgba(15,26,34,0.82)'; g.fillRect(x0 - 8 * DPR, y0 - 20 * DPR, px + 16 * DPR, 34 * DPR);
+    for (let k = 0; k < 4; k++) { g.fillStyle = k % 2 ? '#15222c' : '#eef2f3'; g.fillRect(x0 + px * k / 4, y0, px / 4, hh); }
+    g.strokeStyle = '#eef2f3'; g.lineWidth = DPR; g.strokeRect(x0, y0, px, hh);
+    g.fillStyle = '#e5ecef'; g.font = `600 ${11 * DPR}px ${MAP_FONT}`; g.textBaseline = 'bottom';
+    g.fillText('0', x0, y0 - 3 * DPR); g.textAlign = 'right'; g.fillText(fmtNice(best), x0 + px, y0 - 3 * DPR);
+  }
+  c.toBlob(b => {
+    if (!b) { toast('Could not make the picture'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b); a.download = `terrain-explorer-${state.seed}-${state.view}-view.png`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    toast(`Saved the view (${c.width} × ${c.height} px)`);
+  }, 'image/png');
+}
+$('btn-snap').onclick = saveViewPng;
+$('ex-snap').onclick = saveViewPng;
+
+// ── Planet backdrop: on a planet, the block map shows the planet grid (relief colours, soft shade) wherever
+// its tiles are still loading, instead of black. Lat and lon are linear in z and x, so it is one image. ──
+const backdrop = { key: '', cv: null };
+function planetBackdrop() {
+  const P = state.planet;
+  if (!P || !world.grid) { if (P && !world.grid) loadPlanetGrid(); return null; }
+  if (backdrop.key === state.worldKey && backdrop.cv) return backdrop.cv;
+  const w = P.gw, h = P.gh, G = world.grid.elev;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'), img = g.createImageData(w, h), px = img.data;
+  const cellM = P.metres / w;
+  for (let y = 0; y < h; y++) {
+    const yn = Math.max(0, y - 1), ys = Math.min(h - 1, y + 1), cl = Math.max(0.05, Math.cos((0.5 - (y + 0.5) / h) * Math.PI));
+    for (let x = 0; x < w; x++) {
+      const e = G[y * w + x], xe = (x + 1) % w, xw = (x - 1 + w) % w;
+      const dx = (G[y * w + xe] - G[y * w + xw]) / (2 * cellM * cl), dy = (G[ys * w + x] - G[yn * w + x]) / (2 * cellM);
+      const sh = e < 0 ? 1 : clamp(1 + 9 * (-dx * 0.7 - dy * 0.7) / Math.hypot(1, 12 * dx, 12 * dy), 0.55, 1.25);
+      const c = e < 0 ? sea(e) : hypso(e), k = (y * w + x) * 4;
+      px[k] = clamp(c[0] * sh, 0, 255); px[k + 1] = clamp(c[1] * sh, 0, 255); px[k + 2] = clamp(c[2] * sh, 0, 255); px[k + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  backdrop.cv = cv; backdrop.key = state.worldKey;
+  return cv;
+}
+function drawPlanetBackdrop(g) {
+  const cv = planetBackdrop();
+  if (!cv) return;
+  const P = state.planet, wN = P.period / state.scale, hN = 2 * P.pole / state.scale;
+  g.save();
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+  g.globalAlpha = 0.75;
+  for (const k of [-1, 0, 1]) {
+    const X0 = sx(-wN / 2 + k * wN), X1 = sx(wN / 2 + k * wN);
+    if (X1 < 0 || X0 > W) continue;
+    g.drawImage(cv, X0, sy(-hN / 2), X1 - X0, hN * state.z);
+  }
+  g.restore();
+}
+
+// =====================================================================================================================
+// Layer panel: groups, search, pinned and recent layers, one compact row per layer (switch, name, pin, only) and,
+// for a layer that is on, its opacity, display mode, options and a small legend; presets
+// =====================================================================================================================
+const BASES = ['satellite', 'relief', 'elevation', 'physical'];
+const KEEP = ['frontiers', 'waypoints', 'players', 'ruler', 'labels', 'search', 'graticule'];
+function buildLayerPanelKeep() {
+  const box = $('layer-list'), pane = box.closest('.pane'), top = pane ? pane.scrollTop : 0;
+  buildLayerPanel();
+  if (pane) pane.scrollTop = top;
+}
+function layerMatches(l, q) { return !q || (l.name + ' ' + (l.reg ? l.reg.desc + ' ' + l.reg.group : '')).toLowerCase().includes(q); }
+function buildLayerPanel() {
+  const box = $('layer-list');
+  box.innerHTML = '';
+  const vk = viewKind(), q = state.layerQuery;
+  const groups = state.reg ? state.reg.groups : [null];
+  if (!state.groupsOpen) { try { state.groupsOpen = JSON.parse(localStorage.getItem('tdx-groups') || 'null') || {}; } catch (_) { state.groupsOpen = {}; } }
+  let shown = 0;
+  const addGroup = (name, ls, key, main) => {
+    const det = document.createElement('details');
+    det.className = 'lgroup';
+    det.open = !!q || state.groupsOpen[key] !== false;
+    const nOn = ls.filter(l => shownIn(l, vk)).length;
+    det.innerHTML = `<summary>${escapeHtml(name)}<span class="gcount">${nOn ? nOn + ' on' : ''}</span></summary><div class="lbody"></div>`;
+    det.addEventListener('toggle', () => { if (!state.layerQuery) { state.groupsOpen[key] = det.open; try { localStorage.setItem('tdx-groups', JSON.stringify(state.groupsOpen)); } catch (_) {} } });
+    box.appendChild(det);
+    const body = det.querySelector('.lbody');
+    for (const l of ls) { body.appendChild(layerRow(l, vk, main)); if (main && l.on && !whyOff(l, vk)) body.appendChild(layerMore(l)); }
+  };
+  if (!q) {
+    const fav = ui.fav.map(id => LAYER[id]).filter(Boolean);
+    if (fav.length) addGroup('Pinned', fav, '_pinned', false);
+    const rec = ui.recent.map(id => LAYER[id]).filter(l => l && !ui.fav.includes(l.id)).slice(0, 4);
+    if (rec.length) addGroup('Recent', rec, '_recent', false);
+  }
+  for (const gname of groups) {
+    const ls = LAYERS.filter(l => (gname == null || (l.reg && l.reg.group === gname)) && layerMatches(l, q));
+    if (!ls.length) continue;
+    addGroup(gname || 'Layers', ls, gname, true);
+    shown += ls.length;
+  }
+  if (!shown) box.innerHTML = `<div class="hint" style="padding:10px 8px">No layer matches “${escapeHtml(q)}”.</div>`;
+  $('layers-badge').textContent = LAYERS.filter(l => shownIn(l, vk)).length + ' on';
+  markPreset();
+}
+function layerRow(l, vk, main) {
+  const why = whyOff(l, vk);
+  const row = document.createElement('div');
+  row.className = 'layer-row' + (why ? ' off' : '') + (l.on && !why ? ' is-on' : '');
+  row.title = why || (l.reg ? l.reg.desc : '');
+  const cid = main ? `ly-${l.id}` : `ly-${l.id}-${Math.random().toString(36).slice(2, 7)}`;
+  const fav = ui.fav.includes(l.id);
+  row.innerHTML = `<input type="checkbox" id="${cid}" ${l.on ? 'checked' : ''} ${why ? 'disabled' : ''}><label for="${cid}">${escapeHtml(l.name)}</label>` +
+    `<button class="solo" title="Show only this layer (with the map's markers)" ${why ? 'disabled' : ''}>only</button>` +
+    `<button class="star${fav ? ' on' : ''}" title="${fav ? 'Unpin' : 'Pin to the top'}" aria-label="Pin">${fav ? '★' : '☆'}</button>`;
+  const cb = row.querySelector('input[type=checkbox]');
+  cb.onchange = () => { l.on = cb.checked; noteRecent(l.id); layerToggled(l); buildLayerPanelKeep(); };
+  row.querySelector('.star').onclick = () => { ui.fav = fav ? ui.fav.filter(x => x !== l.id) : [...ui.fav, l.id]; uiSave(); buildLayerPanelKeep(); };
+  row.querySelector('.solo').onclick = () => soloLayer(l);
+  return row;
+}
+function noteRecent(id) { ui.recent = [id, ...ui.recent.filter(x => x !== id)].slice(0, 6); uiSave(); }
+/** Only this layer (and the markers): a base under an overlay, so there is something to read it against. */
+function soloLayer(l) {
+  for (const x of LAYERS) if (!KEEP.includes(x.id)) x.on = false;
+  l.on = true;
+  if (!BASES.includes(l.id) && l.op < 1) LAYER.relief.on = true;
+  noteRecent(l.id); afterBulkChange();
+  toast(`Showing ${l.name} only`);
+}
+function afterBulkChange() {
+  legendDirty = true; world.texKey = ''; windNow.key = '';
+  if (LAYERS.some(x => isWeather(x) && x.on) && !state.wx.info) refreshWeather(false);
+  draw(); schedule(); drawWorld(); saveLayers(); updateWxChip(); buildLayerPanelKeep();
+}
+function miniLegend(l) {
+  const lg = l.reg && l.reg.legend;
+  let stops = null, lo = 0, hi = 1, ticks = [], unit = '';
+  if (lg && lg.type === 'ramp') ({ stops, lo, hi, ticks, unit } = { stops: lg.stops, lo: lg.lo, hi: lg.hi, ticks: lg.ticks || [], unit: lg.unit || '' });
+  else if (l.id === 'elevation') { stops = [...SEA_STOPS, ...HYPSO_STOPS.slice(1)]; lo = -8000; hi = 5500; ticks = [-8000, 0, 5500]; unit = ' m'; }
+  else if (l.id === 'temperature') { stops = TEMP_STOPS; lo = -40; hi = 42; ticks = [-40, 0, 40]; unit = '°C'; }
+  else if (l.id === 'rainfall') { stops = RAIN_STOPS; lo = 0; hi = 6000; ticks = [0, 3000, 6000]; unit = ' mm'; }
+  if (stops) {
+    const tk = ticks.length > 3 ? [ticks[0], ticks[ticks.length >> 1], ticks[ticks.length - 1]] : ticks;
+    return `<div class="mini-leg"><div class="bar" style="background:${gradientCss(stops, lo, hi)}"></div><div class="ticks">${tk.map(t => `<span>${+(+t).toFixed(2)}${escapeHtml(unit)}</span>`).join('')}</div></div>`;
+  }
+  if (lg && lg.type === 'classes' && lg.items) {
+    const items = lg.items.slice(0, 8);
+    return `<div class="mini-leg"><div class="cls">${items.map(([n, c]) => `<span><i style="background:${c}"></i>${escapeHtml(n)}</span>`).join('')}${lg.items.length > 8 ? `<span>+${lg.items.length - 8} more in the legend</span>` : ''}</div></div>`;
+  }
+  return '';
+}
+const MODE_NAMES = { full: ['Full', 'Fills, lines and names'], outline: ['Outline', 'Thin lines only, no fills or names'], labels: ['Labels', 'Names and point symbols only'] };
+function layerMore(l) {
+  const box = document.createElement('div');
+  box.className = 'layer-more';
+  let h = '';
+  if (l.reg && l.reg.features) {
+    const ok = FEAT_MODES_OF[l.id] || ['full', 'outline', 'labels'], cur = featMode(l);
+    h += `<div class="oprow"><span class="seg" role="group" aria-label="Display">${['full', 'outline', 'labels'].map(m =>
+      `<button data-fm="${m}" class="${cur === m ? 'active' : ''}" ${ok.includes(m) ? '' : 'disabled'} title="${MODE_NAMES[m][1]}">${MODE_NAMES[m][0]}</button>`).join('')}</span>` +
+      `<input type="range" min="0" max="100" value="${Math.round(l.op * 100)}" aria-label="Opacity" title="Opacity of the fills and lines"><span class="pct">${Math.round(l.op * 100)}%</span></div>`;
+  } else {
+    h += `<div class="oprow"><span>Opacity</span><input type="range" min="0" max="100" value="${Math.round(l.op * 100)}" aria-label="Opacity"><span class="pct">${Math.round(l.op * 100)}%</span></div>`;
+  }
+  box.innerHTML = h;
+  const op = box.querySelector('input[type=range]'), pct = box.querySelector('.pct');
+  op.id = 'lo-' + l.id;
+  op.oninput = () => { l.op = op.value / 100; pct.textContent = op.value + '%'; world.interactUntil = performance.now() + 150; world.texKey = ''; draw(); drawWorld(); saveLayers(); };
+  box.querySelectorAll('button[data-fm]').forEach(b => b.onclick = () => {
+    feat.modes[l.id] = b.dataset.fm; world.texKey = ''; legendDirty = true;
+    box.querySelectorAll('button[data-fm]').forEach(x => x.classList.toggle('active', x === b));
+    saveLayers(); draw(); drawWorld(); markPreset();
+  });
+  const sub = layerSub(l);
+  if (sub) box.appendChild(sub);
+  const ml = miniLegend(l);
+  if (ml) box.insertAdjacentHTML('beforeend', ml);
+  return box;
+}
+layerToggled = function (l) {
+  legendDirty = true; world.texKey = '';
+  if (l.id === 'wind_now') windNow.key = '';
+  if (isWeather(l) && l.on && !state.wx.info) refreshWeather(false);
+  draw(); schedule(); drawWorld(); saveLayers(); updateWxChip();
+  const vk = viewKind();
+  $('layers-badge').textContent = LAYERS.filter(x => shownIn(x, vk)).length + ' on';
+  markPreset();
+};
+layerOn = function (l) { if (!l.on) { l.on = true; noteRecent(l.id); layerToggled(l); buildLayerPanelKeep(); } };
+featureSub = function () { return null; };
+saveLayers = function () {
+  try {
+    localStorage.setItem('tdx-layers', JSON.stringify({ l: LAYERS.map(l => [l.id, l.on, l.op]), s: state.seasonMode, pl: state.phys.land,
+      pf: state.phys.items.map(it => it.query), cs: state.cloudStyle, sc: state.satClouds, ss: state.satSun, sn: state.satNight, fm: feat.modes, pr: ui.preset || null }));
+  } catch (_) {}
+};
+{
+  const ll = loadLayers;
+  loadLayers = function () {
+    ll();
+    try {
+      const d = JSON.parse(localStorage.getItem('tdx-layers') || 'null');
+      if (d && d.fm && typeof d.fm === 'object') for (const [k, v] of Object.entries(d.fm)) if (['full', 'outline', 'labels'].includes(v)) feat.modes[k] = v;
+      if (d && d.pr) ui.preset = d.pr;
+    } catch (_) {}
+  };
+}
+
+// ── Presets: a whole look in one click ──
+const GEO_IDS = ['landmasses', 'ocean_basins', 'watersheds', 'streams', 'summits', 'hazards'];
+const PRESETS = [
+  { id: 'clean', name: 'Clean physical', tip: 'Shaded relief, rivers and the planet\'s names; no fills', base: 'relief',
+    on: { rivers: 1, graticule: 1 }, geo: { landmasses: 'labels', ocean_basins: 'labels', watersheds: ['outline', 0.5], streams: 'full', summits: 'labels' } },
+  { id: 'sat', name: 'Satellite', tip: 'True colour from space with the same restrained names', base: 'satellite',
+    on: { graticule: 1 }, geo: { landmasses: 'labels', ocean_basins: 'labels', streams: 'labels', summits: 'labels' } },
+  { id: 'atlas', name: 'Atlas', tip: 'The printed-atlas physical map with names and pale landmass tints', base: 'physical',
+    on: { graticule: 1 }, geo: { landmasses: ['full', 0.3], ocean_basins: 'labels', streams: 'full', summits: 'labels' } },
+  { id: 'analysis', name: 'Analysis', tip: 'Every geography layer in full, for reading the drainage and basins', base: 'relief',
+    on: { rivers: 1, graticule: 1 }, geo: { landmasses: 'outline', ocean_basins: ['full', 0.55], watersheds: ['full', 0.55], streams: 'full', summits: 'labels', hazards: 'labels' } },
+];
+function applyPreset(p) {
+  for (const l of LAYERS) if (!KEEP.includes(l.id)) l.on = false;
+  if (LAYER[p.base]) { LAYER[p.base].on = true; LAYER[p.base].op = 1; }
+  for (const id of Object.keys(p.on)) if (LAYER[id]) LAYER[id].on = true;
+  if (state.planet) for (const [id, v] of Object.entries(p.geo)) {
+    const l = LAYER[id];
+    if (!l) continue;
+    const [m, op] = Array.isArray(v) ? v : [v, 1];
+    l.on = true; l.op = op; feat.modes[id] = m;
+  }
+  ui.preset = p.id;
+  afterBulkChange();
+  toast(`${p.name}: ${p.tip.toLowerCase()}`);
+}
+function presetMatches(p) {
+  if (!LAYER[p.base] || !LAYER[p.base].on) return false;
+  for (const l of LAYERS) {
+    if (KEEP.includes(l.id) || l.id === p.base || p.on[l.id]) continue;
+    const g = p.geo[l.id];
+    if (g && state.planet) { if (!l.on || featMode(l) !== (Array.isArray(g) ? g[0] : g)) return false; }
+    else if (l.on) return false;
+  }
+  return true;
+}
+function markPreset() { document.querySelectorAll('#presets button').forEach(b => b.classList.toggle('cur', presetMatches(PRESETS.find(p => p.id === b.dataset.p)))); }
+function buildPresets() {
+  $('presets').innerHTML = PRESETS.map(p => `<button data-p="${p.id}" title="${escapeHtml(p.tip)}">${p.name}</button>`).join('');
+  $('presets').querySelectorAll('button').forEach(b => b.onclick = () => applyPreset(PRESETS.find(p => p.id === b.dataset.p)));
+}
+$('label-density').value = Math.round(feat.density * 100);
+$('label-density').oninput = e => { feat.density = e.target.value / 100; try { localStorage.setItem('tdx-feat-density', feat.density); } catch (_) {} draw(); drawWorld(); };
+
+// =====================================================================================================================
+// Export dialog: the visible layers by default, a quality with its time, the selected area in any projection
+// (orthographic about its centre included), remembered choices, download when ready
+// =====================================================================================================================
+const EX_QUALITY = [['auto', 'Automatic'], ['fast', 'Fast — planet grid'], ['standard', 'Standard — climate tiles (7.7 km)'],
+  ['cached', 'Best ready — detail where already made'], ['detail', 'Full detail — make detail tiles (slow)']];
+function exPrefs() { try { return JSON.parse(localStorage.getItem('tdx-export') || 'null') || {}; } catch (_) { return {}; } }
+function exSavePrefs() {
+  try {
+    localStorage.setItem('tdx-export', JSON.stringify({ w: $('ex-width').value, q: $('ex-quality').value, comp: $('ex-comp').checked, names: $('ex-names').checked,
+      arrows: $('ex-arrows').checked, grat: $('ex-grat').checked }));
+  } catch (_) {}
+}
+function fmtSecs(s) { return s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
+function selCentre(b) {
+  if (b.type === 'geo') { const span = ((b.lon1 - b.lon0) % 360 + 360) % 360 || 360; return { lat: (b.lat0 + b.lat1) / 2, lon: wrapDeg(b.lon0 + span / 2) }; }
+  const g = blockToGeo((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2); return { lat: g[1], lon: g[0] };
+}
+openExport = function () {
+  if (!state.reg) { toast('The layer list is still loading'); return; }
+  const P = !!state.planet, v = state.view, pr = exPrefs();
+  $('ex-proj').innerHTML = EX_PROJ.filter(p => P || p[0] === 'block').map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  $('ex-proj').value = !P || v === 'map' ? 'block' : v;
+  $('ex-quality').innerHTML = EX_QUALITY.map(([k, n]) => `<option value="${k}">${n}</option>`).join('');
+  if (pr.w) $('ex-width').value = pr.w;
+  if (pr.q) $('ex-quality').value = pr.q;
+  for (const [id, k] of [['ex-comp', 'comp'], ['ex-names', 'names'], ['ex-arrows', 'arrows'], ['ex-grat', 'grat']]) if (typeof pr[k] === 'boolean') $(id).checked = pr[k];
+  let lastG = '';
+  const vk = v === 'map' ? 'map' : viewKind();
+  $('ex-layers').innerHTML = exportableLayers().map(l => {
+    const why = l.reg.export_unavailable, g = l.reg.group !== lastG ? `<div class="eg">${escapeHtml(lastG = l.reg.group)}</div>` : '';
+    const base = LAYER[l.id === 'satellite_clear' ? 'satellite' : l.id], vis = !!(base && base.on && base.op > 0 && !whyOff(base, vk)) && l.id !== 'satellite_clear';
+    return g + `<label class="${why ? 'off' : ''}" title="${escapeHtml(why || l.reg.desc || '')}"><input type="checkbox" data-id="${l.id}" ${why ? 'disabled' : vis ? 'checked' : ''}> ${escapeHtml(l.name)}</label>`;
+  }).join('');
+  const sync = () => {
+    const pj = $('ex-proj').value, areas = [], s = state.sel;
+    const hasBox = !!s && (pj === 'block' ? s.type === 'block' : P);
+    if (pj === 'block') { areas.push(['view', 'Current view']); if (hasBox) areas.push(['box', 'Selected area']); }
+    else if (pj === 'equi' || pj === 'robin') { areas.push(['world', 'Whole planet']); if (v === 'equi' || v === 'robin') areas.push(['view', 'Current view']); if (hasBox) areas.push(['box', 'Selected area']); }
+    else if (pj === 'globe') { areas.push(['world', 'The hemisphere about the centre']); if (hasBox) areas.push(['box', 'Selected area, seen from above its centre']); }
+    else areas.push(['world', 'Pole to 12° past the equator']);
+    const prev = $('ex-area').value;
+    $('ex-area').innerHTML = areas.map(([a, n]) => `<option value="${a}">${n}</option>`).join('');
+    $('ex-area').value = areas.some(a => a[0] === prev) ? prev : (areas.some(a => a[0] === 'box') ? 'box' : areas[0][0]);
+    const c = pj === 'globe' && $('ex-area').value === 'box' && s ? selCentre(s) : exportCentre();
+    $('ex-centre').textContent = pj === 'block' ? '—' : fmtLatLon(c.lon, c.lat) + (pj === 'globe' && $('ex-area').value === 'box' ? ' (the area\'s)' : ' (the view\'s)');
+    $('ex-grat').disabled = !P;
+    $('ex-note').textContent = 'Coarse data are drawn smooth at the picture\'s pixels (no cells). Rivers, lakes and biomes come with detail tiles.' +
+      ' Weather layers are at the time in the Weather panel.' + (ruler.pts.length > 1 && LAYER.ruler && LAYER.ruler.on ? ' The ruler\'s path is included.' : '');
+    const n = [...$('ex-layers').querySelectorAll('input:checked')].length + ($('ex-comp').checked ? 1 : 0);
+    $('ex-count').textContent = n ? `${n} picture${n === 1 ? '' : 's'}` : 'Nothing chosen';
+    $('ex-start').disabled = !n;
+    exEstimate();
+  };
+  ex.sync = sync;
+  $('ex-proj').onchange = sync; $('ex-area').onchange = sync; $('ex-width').onchange = sync; $('ex-quality').onchange = sync;
+  for (const id of ['ex-comp', 'ex-names', 'ex-arrows', 'ex-grat']) $(id).onchange = sync;
+  $('ex-layers').onchange = sync;
+  sync();
+  $('ex-status').textContent = ''; $('ex-prog').style.display = 'none'; $('ex-dl').style.display = 'none';
+  $('ex-start').style.display = ''; $('ex-cancel').textContent = 'Close';
+  $('ex-dialog-bg').style.display = 'flex';
+};
+function exportBody() {
+  const pj = $('ex-proj').value, area = $('ex-area').value;
+  let selection = { type: 'world' }, centre = exportCentre();
+  if (pj === 'block') {
+    if (area === 'box' && state.sel && state.sel.type === 'block') selection = state.sel;
+    else if (state.view === 'map') { const a = blockAt(0, 0), b = blockAt(W, H); selection = { type: 'block', x0: a.x, z0: a.z, x1: b.x, z1: b.z }; }
+    else { const g = exportCentre(), c = state.planet ? geoToBlock(g.lon, g.lat) : [0, 0], h = 20000; selection = { type: 'block', x0: c[0] - h, z0: c[1] - h, x1: c[0] + h, z1: c[1] + h }; }
+  } else if (area === 'box' && state.sel) { selection = state.sel; if (pj === 'globe') centre = selCentre(state.sel); }
+  else if ((pj === 'equi' || pj === 'robin') && area === 'view') selection = currentGeoBox() || { type: 'world' };
+  const layers = [...$('ex-layers').querySelectorAll('input:checked')].map(c => c.dataset.id);
+  const vk = pj === 'block' ? 'map' : pj === 'north' || pj === 'south' ? 'polar' : pj;
+  const composite = $('ex-comp').checked ? LAYERS.filter(l => l.reg && l.reg.export && l.reg.export !== 'vector' && l.on && l.op > 0 && !whyOff(l, vk)
+    && !(l.reg.features && featMode(l) !== 'full')).map(l => [l.id, l.op]) : [];
+  return { projection: pj, selection, centre, width: +$('ex-width').value, layers, composite, quality: $('ex-quality').value, labels: $('ex-names').checked,
+    options: { season: state.seasonMode, phys: state.phys.land, clouds: state.cloudStyle, satclouds: state.satClouds ? '1' : '0', satsun: state.satSun, satnight: state.satNight ? '1' : '0',
+      filter: filterRanges().map(x => `${x.ch}:${x.lo}:${x.hi}`).join(',') },
+    clock: state.wx.fixed != null ? state.wx.fixed : state.wx.live ? null : state.wx.clock,
+    arrows: $('ex-arrows').checked, graticule: $('ex-grat').checked && LAYER.graticule.on,
+    vectors: exportVectors(), title: String(state.seed) };
+}
+let exEstT = null;
+function exEstimate() {
+  clearTimeout(exEstT);
+  $('ex-est').textContent = 'Working out the time…';
+  exEstT = setTimeout(async () => {
+    const body = exportBody();
+    if (!body.layers.length && !body.composite.length) { $('ex-est').textContent = ''; return; }
+    try {
+      const d = await apiPost('/api/export/estimate', body);
+      const qs = d.qualities || [], byQ = Object.fromEntries(qs.map(q => [q.quality, q]));
+      $('ex-quality').querySelectorAll('option').forEach(o => {
+        const q = byQ[o.value], base = EX_QUALITY.find(x => x[0] === o.value)[1];
+        o.disabled = !q || !q.ok;
+        o.textContent = base + (q && q.ok ? ` · about ${fmtSecs(q.seconds)}` : ' · not for this area');
+        o.title = q && !q.ok ? q.reason : '';
+      });
+      const cur = byQ[$('ex-quality').value];
+      if (!cur || !cur.ok) { $('ex-est').innerHTML = `<span class="warn">${escapeHtml(cur ? cur.reason : '')}</span>`; $('ex-est').className = 'hint warn'; return; }
+      $('ex-est').className = 'hint';
+      const newT = cur.new_detail_tiles ? `${cur.new_detail_tiles} new detail tiles (about ${d.tile_seconds.detail} s each${d.tile_seconds.measured ? '' : ', a guess'})` :
+        cur.new_climate_tiles ? `${cur.new_climate_tiles} new climate tiles` : 'everything it needs is ready';
+      $('ex-est').textContent = `${cur.width} × ${cur.height} px, ${cur.pixel_m.toLocaleString('en-US')} m a pixel, from ${cur.detail}; ${newT}; about ${fmtSecs(cur.seconds)}.`;
+    } catch (e) { $('ex-est').textContent = 'Could not work out the time: ' + e.message; }
+  }, 220);
+}
+startExport = async function () {
+  const body = exportBody();
+  exSavePrefs();
+  $('ex-start').disabled = true;
+  try {
+    const d = await apiPost('/api/export/start', body);
+    ex.job = d.job; ex.t0 = performance.now();
+    $('ex-prog').style.display = ''; $('ex-prog').firstElementChild.style.width = '2%'; $('ex-cancel').textContent = 'Cancel export';
+    $('ex-status').textContent = `${d.width} × ${d.height} px from ${d.detail}…`;
+    clearInterval(ex.timer); ex.timer = setInterval(pollExport, 700);
+  } catch (e) { $('ex-status').textContent = 'Could not start: ' + e.message; $('ex-start').disabled = false; }
+};
+pollExport = async function () {
+  if (!ex.job) return;
+  try {
+    const d = await (await fetch('/api/export/status?job=' + ex.job)).json();
+    const pc = Math.round(100 * (d.progress || 0));
+    $('ex-prog').firstElementChild.style.width = Math.max(2, pc) + '%';
+    let eta = '';
+    if (d.progress > 0.05 && d.state === 'running') eta = ` · about ${fmtSecs(d.elapsed_s * (1 - d.progress) / d.progress)} left`;
+    $('ex-status').textContent = `${pc}% · ${d.message} · ${d.elapsed_s} s` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
+    if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') {
+      clearInterval(ex.timer);
+      $('ex-cancel').textContent = 'Close'; $('ex-start').disabled = false;
+      if (d.state === 'done') {
+        const url = '/api/export/download?job=' + ex.job;
+        $('ex-dl').href = url; $('ex-dl').style.display = ''; $('ex-start').style.display = 'none';
+        const a = document.createElement('a'); a.href = url; a.download = ''; document.body.appendChild(a); a.click(); a.remove();
+        toast('Export ready: downloading');
+      } else ex.job = null;
+    }
+  } catch (_) {}
+};
+$('ex-start').onclick = () => startExport();
+$('ex-x').onclick = () => $('ex-cancel').onclick();
+$('btn-export').onclick = () => openExport();
+{
+  const all = $('ex-all').onclick, none = $('ex-none').onclick, vis = $('ex-vis').onclick;
+  $('ex-all').onclick = () => { all(); ex.sync && ex.sync(); };
+  $('ex-none').onclick = () => { none(); ex.sync && ex.sync(); };
+  $('ex-vis').onclick = () => { vis(); ex.sync && ex.sync(); };
+}
+
+// ── Selecting an area on any view (globe and polar maps included) ──
+startSelect = function () {
+  if (ruler.active) rulerToggle(false);
+  state.selecting = { armed: true };
+  $('selbar').style.display = 'flex'; $('selbar-text').textContent = 'Drag a box over the area to export (Esc cancels)';
+  canvas.classList.add('selecting'); wcanvas.classList.add('selecting');
+  syncTools();
+};
+finishSelect = function (x0, y0, x1, y1) {
+  if (Math.abs(x1 - x0) < 6 || Math.abs(y1 - y0) < 6) { endSelect(); return; }
+  const X0 = Math.min(x0, x1), X1 = Math.max(x0, x1), Y0 = Math.min(y0, y1), Y1 = Math.max(y0, y1);
+  if (state.view === 'map') {
+    const a = blockAt(X0, Y0), b = blockAt(X1, Y1);
+    state.sel = { type: 'block', x0: a.x, z0: a.z, x1: b.x, z1: b.z };
+  } else {
+    // longitudes unwrapped about the box's middle, so a box across the 180th meridian keeps its width; a pole inside
+    // the box takes in every longitude
+    const mid = winv((X0 + X1) / 2, (Y0 + Y1) / 2), pts = [];
+    for (let a = 0; a <= 12; a++) for (let b = 0; b <= 12; b++) { const q = winv(X0 + (X1 - X0) * a / 12, Y0 + (Y1 - Y0) * b / 12); if (q) pts.push(q); }
+    if (pts.length < 4 || !mid) { toast('The box is off the planet'); endSelect(); return; }
+    let lat0 = Math.min(...pts.map(p => p[1])), lat1 = Math.max(...pts.map(p => p[1]));
+    const un = pts.map(p => mid[0] + wrapDeg(p[0] - mid[0]));
+    let lon0 = Math.min(...un), lon1 = Math.max(...un);
+    for (const pole of [90, -90]) {
+      const q = wproj(0, pole);
+      if (q && q[0] >= X0 && q[0] <= X1 && q[1] >= Y0 && q[1] <= Y1) { if (pole > 0) lat1 = 90; else lat0 = -90; lon0 = mid[0] - 180; lon1 = mid[0] + 180; }
+    }
+    if (lon1 - lon0 >= 359.5) { lon0 = mid[0] - 180; lon1 = mid[0] + 180; }
+    state.sel = { type: 'geo', lat0, lat1, lon0: wrapDeg(lon0), lon1: lon1 - lon0 >= 359.5 ? wrapDeg(lon0) : wrapDeg(lon1) };
+  }
+  $('sel-info').textContent = selText();
+  endSelect();
+  toast(selText() + ' · E exports it');
+};
+
 init();
 </script>
 </body>

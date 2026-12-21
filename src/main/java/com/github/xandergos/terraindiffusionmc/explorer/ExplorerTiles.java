@@ -79,6 +79,9 @@ final class ExplorerTiles {
     // Cache
     // =========================================================================
 
+    /** Recent time to make one detail (base) tile and one climate tile, ms (negative: none made yet); for export estimates. */
+    static volatile double msBase = -1, msClimate = -1;
+
     private static byte[] cached(String key, Supplier<byte[]> compute) throws Exception {
         synchronized (CACHE) {
             byte[] hit = CACHE.get(key);
@@ -94,7 +97,11 @@ final class ExplorerTiles {
             }
         }
         try {
+            long t0 = System.nanoTime();
             byte[] data = compute.get();
+            double ms = (System.nanoTime() - t0) / 1e6;
+            if (key.startsWith("b:")) msBase = msBase < 0 ? ms : 0.7 * msBase + 0.3 * ms;
+            else if (key.startsWith("c:")) msClimate = msClimate < 0 ? ms : 0.8 * msClimate + 0.2 * ms;
             synchronized (CACHE) {
                 CACHE.put(key, data);
                 cacheBytes += data.length;
@@ -121,7 +128,7 @@ final class ExplorerTiles {
 
     /** Whether a base ("b") or climate ("c") tile is in the cache already (reading it costs nothing). */
     static boolean isCached(String kind, int level, int ti, int tj) {
-        String key = kind.equals("c") ? "c:" + worldKey() + ":" + ti + ":" + tj : "b:" + worldKey() + ":" + level + ":" + ti + ":" + tj;
+        String key = kind.equals("c") ? "c:" + worldKey() + ":" + ti + ":" + tj : (kind.equals("m") ? "m:" : "b:") + worldKey() + ":" + level + ":" + ti + ":" + tj;
         synchronized (CACHE) {
             return CACHE.containsKey(key);
         }
