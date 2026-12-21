@@ -1625,6 +1625,44 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     return exp(-0.4 * od);
 }
 
+/*
+    The higher layers' shade on cloud below them: of the direct light from light_dir, x what still
+    comes straight through the middle layer (with_mid) and the high cloud above p, y what they pass
+    on scattered (light from the grey underside of an altostratus deck, from all over the sky above).
+    (1, 0) with nothing above. A thick deck turns the heaps under it from sunlit white to flat grey,
+    a thin veil only dims them a little. Two-stream total transmission of a layer of optical depth
+    od, forward-peaked (g 0.85): 1 / (1 + 0.75 od (1 - g)); the direct share as for the ground's
+    shadow (exp(-0.4 od), the forward scattering counted in it).
+*/
+vec2 td_upper_shade(vec3 p, vec3 light_dir, bool with_mid) {
+    if (!td_active() || light_dir.y < 0.015) return vec2(1.0, 0.0);
+    float mpb = td_mpb();
+    float hm0 = td_alt(p.y);
+    float od = 0.0;
+    float saved_lod = td_lod;
+    td_lod = max(td_lod, 1.0);
+    float mb = td_mid_base_m();
+    if (with_mid && hm0 < mb) {
+        float a = mb + 0.5 * TD_MID_THICK;
+        vec3 s = p + light_dir * ((td_y(a) - p.y) / light_dir.y);
+        vec4 w = td_sample(s.xz), l = td_layers(s.xz);
+        if (l.g + l.a >= 0.01) {
+            vec2 q = (s.xz - uCloudDriftMidXZ) * mpb;
+            od += td_mid_cloud(q, s.xz * mpb, a, w, l, 0.0) * TD_MID_EXTINCTION * TD_MID_THICK / light_dir.y;
+        }
+    }
+    float hh = td_high_m();
+    if (hm0 < hh) {
+        vec3 s = p + light_dir * ((td_y(hh) - p.y) / light_dir.y);
+        vec4 l = td_layers(s.xz);
+        if (l.b >= 0.01) od += td_high_cloud((s.xz - uCloudDriftHighXZ) * mpb, l).x / max(light_dir.y, 0.1);
+    }
+    td_lod = saved_lod;
+    float direct = exp(-0.4 * od);
+    float total = 1.0 / (1.0 + 0.1125 * od);
+    return vec2(direct, max(total - direct, 0.0));
+}
+
 // A cheaper, softer cloud shadow from the grid alone (three texture reads, no noise), for vertex shaders.
 float td_sun_transmittance_fast(vec3 p, vec3 light_dir) {
     if (!td_active() || light_dir.y < 0.01) return 1.0;
@@ -1958,7 +1996,10 @@ void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, ve
         }
         vec3 sun = L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
         float above = 1.0 - 0.4 * td_saturate((hm - td_mid_base_m()) / TD_MID_THICK);
-        vec3 s = sun * td_sun_scatter(od, sigma, L.cos_view) * L.day + L.sky * TD_ISO * (0.55 + 0.45 * (1.0 - above));
+        // (the cirrus above shades it: less straight sunlight, some of it passed on scattered)
+        vec2 up = td_upper_shade(p, L.dir, false);
+        vec3 s = sun * (td_sun_scatter(od, sigma, L.cos_view) * up.x + up.y * TD_ISO * 0.7) * L.day
+               + L.sky * TD_ISO * (0.55 + 0.45 * (1.0 - above));
         s += td_flash_light(p, d) * TD_ISO;
         s *= 0.96;
         s = mix(s, L.haze * TD_ISO, td_haze(metres, hm - td_alt(origin.y)));
@@ -2070,6 +2111,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     float hit_t = 0.0;
     float lit_od = -1.0, lit_occ = 0.0;     // the light of the last lit sample
     float occ_at = -1e9;                    // (and where its skylight occlusion was reckoned)
+    float up_at = -1e9;                     // (and where the higher layers' shade on it was)
+    vec2 up = vec2(1.0, 0.0);
     // (once little of what lies behind still shows, the rest of the cloud along the ray is taken
     // to send what the last sample sent: the deep inside costs no more light marches)
     vec3 last_s = vec3(0.0);
@@ -2264,7 +2307,14 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
                     * mix(0.12, 0.5, snow) * TD_ISO * (1.0 - td_saturate((hm - base_m) / 2000.0));
         float rain_share = d.y / max(d.x + d.y, 1e-4);
         float albedo = mix(0.98, 0.55, rain_share);
-        vec3 s = sun * sun_s + L.sky * (sky_t * TD_ISO) + ground * (L.day * 0.6 * base_l.x);
+        // the middle and high layers above shade it (a deck of altostratus over heaps of cumulus
+        // leaves them grey); they change over kilometres, so reckoned again only every few hundred
+        // metres along the ray
+        if (abs(ta - up_at) * mpb > max(300.0, 0.02 * metres)) {
+            up = td_upper_shade(p, L.dir, true);
+            up_at = ta;
+        }
+        vec3 s = sun * (sun_s * up.x + up.y * sky_t * TD_ISO) + L.sky * (sky_t * TD_ISO) + ground * (L.day * 0.6 * (up.x + up.y) * base_l.x);
         // lightning: the flash lights the cloud around it from within, the rain core most
         s += td_flash_light(p, d.x) * (TD_ISO * (1.0 + 0.3 * rain_share));
         s *= albedo;
