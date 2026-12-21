@@ -1134,7 +1134,7 @@ public final class LocalTerrainProvider {
                 before = carved;
             }
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
-                    climate, terrain, H, W, i1, j1, pixelSizeM, instanceSeed);
+                    climate, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
         }
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()

@@ -149,6 +149,18 @@ public final class DesertDunes {
      */
     public static Tile apply(float[] big, float[] preCarve, float[] smoothBig, short[] waterBig, float[] climate,
                              float[] terrain, int H, int W, int i1, int j1, float blockM, long seed) {
+        return apply(big, preCarve, smoothBig, waterBig, climate, terrain, H, W, i1, j1, blockM, seed, null, 0, 0);
+    }
+
+    /**
+     * As above; {@code ground} is the smooth ground around the tile (the upsampled native elevation, metres) with the
+     * tile's first column at row {@code groundI}, column {@code groundJ}, at least {@link #GROUND_R} + 1 blocks inside it. The
+     * Werner dunes need it: their hillside and shore fades are averaged over {@link #GROUND_R} blocks around each
+     * column, so tall dunes thin out over a few hundred metres at the edge of a field instead of ending in a wall.
+     */
+    public static Tile apply(float[] big, float[] preCarve, float[] smoothBig, short[] waterBig, float[] climate,
+                             float[] terrain, int H, int W, int i1, int j1, float blockM, long seed,
+                             float[][] ground, int groundI, int groundJ) {
         int n = H * W;
         // early out on a 9 x 9 sample of the climate
         boolean any = false;
@@ -160,6 +172,10 @@ public final class DesertDunes {
         }
         if (!any) return null;
         Noises nz = noises(seed);
+        boolean werner = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.wernerDunes();
+        float[] groundFade = werner && ground != null && groundI > GROUND_R && groundJ > GROUND_R
+                && groundI + H + GROUND_R < ground.length && groundJ + W + GROUND_R < ground[0].length
+                ? groundFade(ground, groundI, groundJ, H, W, blockM) : null;
         Tile t = new Tile(H, W, blockM, nz, i1, j1);
         int WB = W + 2;
         // the slow fields (15-60 km) on an 8-block lattice in world coordinates, bilinear in between
@@ -207,8 +223,9 @@ public final class DesertDunes {
                 float presence = smoothstep(0.12f, 0.3f, S);
                 if (presence <= 0f) continue;
                 // fades: ground slope (no dunes draped over hillsides), shore, carved channels and water
-                float fade = presence * (1f - smoothstep(0.04f, 0.10f, slope)) * smoothstep(2f, 10f, preCarve[b])
-                        * (1f - smoothstep(0.3f, 2f, preCarve[b] - big[b]));
+                float ground1 = groundFade != null ? groundFade[q]
+                        : (1f - smoothstep(0.04f, 0.10f, slope)) * smoothstep(2f, 10f, preCarve[b]);
+                float fade = presence * ground1 * (1f - smoothstep(0.3f, 2f, preCarve[b] - big[b]));
                 if (waterBig != null && waterBig[b] != RiverCarver.NO_WATER) fade = 0f;
                 if (fade <= 0f) continue;
 
@@ -218,13 +235,49 @@ public final class DesertDunes {
                 t.wind[q] = U;
                 double px = X + 1000.0 * bil(lat[2], k00, lw, w00, w01, w10, w11);
                 double pz = Z + 1000.0 * bil(lat[3], k00, lw, w00, w01, w10, w11);
-                float h = duneHeight(nz, px, pz, U, S, blockM);
+                float h = werner ? wernerHeight(nz, px, pz, U, S) : duneHeight(nz, px, pz, U, S, blockM);
                 h *= fade;
                 t.dune[q] = h;
                 big[b] += h;
             }
         }
         return t;
+    }
+
+    /** Radius (blocks) over which the Werner dunes' hillside and shore fades are averaged. */
+    public static final int GROUND_R = 28;
+
+    /**
+     * The hillside and shore fade of every column (gentle ground above the sea), averaged over a square of
+     * 2 {@link #GROUND_R} + 1 blocks: a box mean of a pure function of the smooth ground, so neighbouring tiles agree.
+     * A dune scaled by a fade that changes within a few blocks becomes a wall as high as the dune; averaged, the
+     * fade takes 2 R blocks (~200 m at scale 8) to change, which keeps the flank of a 60 m dune near 17 deg.
+     */
+    static float[] groundFade(float[][] g, int gi, int gj, int H, int W, float blockM) {
+        int R = GROUND_R, h = H + 2 * R, w = W + 2 * R;
+        // summed-area table of the per-column fade over the tile and its margin
+        double[] sat = new double[(h + 1) * (w + 1)];
+        for (int r = 0; r < h; r++) {
+            float[] row = g[gi - R + r], up = g[gi - R + r - 1], dn = g[gi - R + r + 1];
+            double acc = 0;
+            for (int c = 0; c < w; c++) {
+                int x = gj - R + c;
+                float gx = (row[x + 1] - row[x - 1]) / (2f * blockM), gz = (dn[x] - up[x]) / (2f * blockM);
+                float f = (1f - smoothstep(0.04f, 0.10f, (float) Math.sqrt(gx * gx + gz * gz))) * smoothstep(2f, 10f, row[x]);
+                acc += f;
+                sat[(r + 1) * (w + 1) + c + 1] = sat[r * (w + 1) + c + 1] + acc;
+            }
+        }
+        float[] out = new float[H * W];
+        float inv = 1f / ((2 * R + 1) * (2 * R + 1));
+        for (int r = 0; r < H; r++) {
+            for (int c = 0; c < W; c++) {
+                int r0 = r, r1 = r + 2 * R + 1, c0 = c, c1 = c + 2 * R + 1;
+                double sum = sat[r1 * (w + 1) + c1] - sat[r0 * (w + 1) + c1] - sat[r1 * (w + 1) + c0] + sat[r0 * (w + 1) + c0];
+                out[r * W + c] = (float) sum * inv;
+            }
+        }
+        return out;
     }
 
     /** Wind regime U at a column (for probes and the type histogram), without the coastal raise. */
@@ -242,10 +295,65 @@ public final class DesertDunes {
 
     /** The dune height (m) for a given regime and supply, before the fades: for probes and tests. */
     public static float shape(long seed, double X, double Z, float U, float S, float blockM) {
+        return shape(seed, X, Z, U, S, blockM, false);
+    }
+
+    /** As {@link #shape(long, double, double, float, float, float)}, from the Werner templates when {@code werner}. */
+    public static float shape(long seed, double X, double Z, float U, float S, float blockM, boolean werner) {
         Noises nz = noises(seed);
         double px = X + 1000.0 * nz.drift.GetNoise((float) (X / 15000.0), (float) (Z / 15000.0));
         double pz = Z + 1000.0 * nz.drift.GetNoise((float) (X / 15000.0) + 57.3f, (float) (Z / 15000.0) - 31.9f);
-        return duneHeight(nz, px, pz, U, S, blockM);
+        return werner ? wernerHeight(nz, px, pz, U, S) : duneHeight(nz, px, pz, U, S, blockM);
+    }
+
+    // ---- Werner (1995) sand-slab dunes ------------------------------------------------------------------
+
+    /*
+     * Metres per lattice cell of each template. A slab is a third of a cell, so the templates are scaled the same
+     * way across and up and keep the model's slopes (slip faces at the angle of repose, shadow zones at 15 deg).
+     * The cell sizes put the emergent spacings at real ones: transverse ridges ~250 m (57 cells) and, on the
+     * highest supply, ~500 m; barchans 15-25 m high; linear dunes ~730 m apart (73 cells) and ~60 m high; star
+     * dunes ~1 km apart (64 cells) and 100-170 m high; small pyramidal dunes ~170 m apart and ~15 m high.
+     */
+    static final float W_TRANSVERSE = 4.4f, W_BARCHAN = 3.75f, W_LINEAR = 10f, W_STAR = 15f, W_DOME = 4f;
+
+    /** One template laid out over the world: (a, cr) in metres in the wind frame, height in metres. */
+    static float template(Noises nz, WernerDunes.Kind k, double a, double cr, float cellM) {
+        WernerDunes.Template t = WernerDunes.template(k);
+        long hsh = hash(nz.seed, k.ordinal(), Float.floatToIntBits(cellM), 0x3E);
+        double u = a / cellM + u01(hsh, 0) * t.n, v = cr / cellM + u01(hsh, 1) * t.n;
+        return t.at(u, v) * cellM / (float) WernerDunes.CELL_IN_SLABS;
+    }
+
+    /**
+     * The dune height (m) from the Werner templates: the regime U and the supply S pick the template as the drawn
+     * shapes do (Fryberger 1979, Wasson and Hyde 1983), and neighbouring types meet in a weighted max.
+     */
+    static float wernerHeight(Noises nz, double px, double pz, float U, float S) {
+        float[] w = familyWeights(U);
+        double a = px * nz.c0 + pz * nz.s0;      // downwind: the templates' x axis
+        double cr = -px * nz.s0 + pz * nz.c0;
+        float h = 0f;
+        if (w[0] > 0f) {
+            float wB = 1f - smoothstep(0.22f, 0.38f, S);
+            float hc = 0f;
+            if (wB < 1f) {
+                // larger crescentic ridges on the highest supply (the wavelength grows with the sand available)
+                float mega = smoothstep(0.65f, 0.85f, S), tr = 0f;
+                if (mega < 1f) tr = (1f - mega) * template(nz, WernerDunes.Kind.TRANSVERSE, a, cr, W_TRANSVERSE);
+                if (mega > 0f) tr = Math.max(tr, mega * template(nz, WernerDunes.Kind.TRANSVERSE, a, cr, 2f * W_TRANSVERSE));
+                hc = (1f - wB) * tr;
+            }
+            if (wB > 0f) hc = Math.max(hc, wB * template(nz, WernerDunes.Kind.BARCHAN, a, cr, W_BARCHAN));
+            h = Math.max(h, w[0] * hc);
+        }
+        if (w[1] > 0f) h = Math.max(h, w[1] * template(nz, WernerDunes.Kind.LINEAR, a, cr, W_LINEAR));
+        if (w[2] > 0f) {
+            float big = smoothstep(0.4f, 0.6f, S);
+            if (big > 0f) h = Math.max(h, w[2] * big * template(nz, WernerDunes.Kind.STAR, a, cr, W_STAR));
+            if (big < 1f) h = Math.max(h, w[2] * (1f - big) * template(nz, WernerDunes.Kind.DOME, a, cr, W_DOME));
+        }
+        return h;
     }
 
     private static float bil(float[] g, int k, int lw, float w00, float w01, float w10, float w11) {

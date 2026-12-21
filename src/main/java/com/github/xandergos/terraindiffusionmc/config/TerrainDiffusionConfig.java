@@ -109,6 +109,17 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether desert dune fields come from Werner's (1995) sand-slab cellular model (self-organised barchans,
+     * transverse, linear and star dunes, grown once on periodic templates) instead of the drawn dune shapes.
+     */
+    public static boolean wernerDunes() {
+        return readBoolean("worldgen.werner_dunes", DEFAULT_WERNER_DUNES);
+    }
+
+    /** Default of {@code worldgen.werner_dunes}. */
+    public static final boolean DEFAULT_WERNER_DUNES = false;
+
+    /**
      * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
      * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
      * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.
