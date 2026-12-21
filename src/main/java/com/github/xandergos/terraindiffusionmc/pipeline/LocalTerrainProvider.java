@@ -448,6 +448,7 @@ public final class LocalTerrainProvider {
         f |= modelDetailMode << 7;                                                            // 2 bits
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
+        f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
         return f;
     }
 
@@ -1139,7 +1140,8 @@ public final class LocalTerrainProvider {
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
-                        elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale) : null;
+                        elevBig, bH, bW, i1n - P, j1n - P, climate, H, W, i1, j1, scale,
+                        BarrierIslands.on() ? BarrierIslands.lagoonMask(pipeline, i1n - P, j1n - P, bH, bW) : null) : null;
         float[] elevOut = cropInner(elevOutBig, H, W);
         java.util.function.BiConsumer<int[], float[]> sink = floatSink;
         if (sink != null) sink.accept(new int[]{i1, j1, H, W}, elevOut);
