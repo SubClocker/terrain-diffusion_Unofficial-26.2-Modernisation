@@ -110,7 +110,7 @@ With a pack that reads the weather:
 - **Every cloud type** from the weather at every point: fair-weather cumulus, towering congestus and cumulonimbus with anvils and overshooting tops, stratocumulus, stratus and nimbostratus, altocumulus and altostratus, cirrus and cirrostratus, and lenticular (wave) clouds over mountains in strong wind; and the species and features that follow the air aloft: altocumulus castellanus, virga and fall streaks, Kelvin-Helmholtz billows, cirrus uncinus and fibratus, cirrostratus halos, pileus over towers, mammatus under anvils; and in the polar twilight noctilucent and nacreous clouds. A clear sky stays clear: every layer needs the air that makes it (see [Weather and Climate: When the sky is clear](Weather-and-Climate#when-the-sky-is-clear)). How each type forms is on [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs).
 - **Organised cloud**: cloud streets, open cells and lee-wave bands from the weather simulation.
 - **Storm cells** with anvils spread downwind from the storm tops, **shelf clouds** along the gust front, **rain shafts** and virga.
-- **Light**: clouds are raymarched with light scattering (a bright rim when you look towards the sun, dark thick bases under deep cloud) and shade each other.
+- **Light**: clouds are raymarched with light scattering (a bright rim when you look towards the sun, dark thick bases under deep cloud) and shade each other. The light scattered many times inside a cloud is fitted to radiative-transfer results for thick clouds (see [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs)), so a sunlit cumulus is about as bright as a white surface in the same sun, with grey shaded sides and bases. Since the clouds-v4 build sunlit cloud is about three times brighter than before, against Photon's own exposure; Photon's own cumulus are brighter still.
 - **Cloud shadows** moving over the ground, Distant Horizons and Voxy terrain included; **darker skies** under thick cloud and storms.
 - **Lightning** lights the cloud above each strike; the flash flickers over about half a second.
 - **Plants and leaves sway** with the real wind speed plus gusts, and their shadows sway with them.
@@ -352,6 +352,7 @@ The vanilla sky's sun and moon discs follow the same choice: Iris tilts them by 
 ## Known limits
 
 - **Shader clouds are work in progress.** The weather-to-shader link and the pack installer are stable, but the look of the clouds is still being tuned and changes between builds; a build from the tip of the development branch can have unfinished clouds.
+- The cloud look is tuned in an offline harness (a software OpenGL renderer with a physical clear sky of its own and a fixed "sunny 16" exposure), not in the game: the brightness against Photon's sky and its auto exposure in game can differ.
 - Only **Photon v1.4** has been tested for patching.
 - The standalone pack has been exercised less than the patched Photon.
 - On a server without the mod there is no regional weather; the packs draw their own.
