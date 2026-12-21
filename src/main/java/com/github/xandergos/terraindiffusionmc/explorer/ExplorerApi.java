@@ -27,7 +27,8 @@ import java.util.Map;
  *   <li>{@code GET /api/wind_now?i0&j0&i1&j1&nx&ny} or {@code ?global=1} wind vectors for the arrows;</li>
  *   <li>{@code GET /api/features} the planet's named features ({@link ExplorerFeatures}) with their names;</li>
  *   <li>{@code GET /api/names}, {@code POST /api/names {id, name}} renamed features ({@link ExplorerNames});</li>
- *   <li>{@code POST /api/export/start}, {@code GET /api/export/status}, {@code POST /api/export/cancel},
+ *   <li>{@code POST /api/export/start}, {@code POST /api/export/estimate} (each quality's detail and a rough time),
+ *       {@code GET /api/export/status}, {@code POST /api/export/cancel},
  *       {@code GET /api/export/download} the export jobs ({@link ExplorerExport}).</li>
  * </ul>
  * Layer requests take the page's drawing options ({@link ExplorerPaint.Options}) and a clock {@code t} for the
@@ -49,6 +50,7 @@ final class ExplorerApi {
         server.createContext("/api/features", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleFeatures)));
         server.createContext("/api/names", ExplorerServer.guard(ExplorerApi::handleNames));
         server.createContext("/api/export/start", ExplorerServer.guard(ExplorerApi::handleExportStart));
+        server.createContext("/api/export/estimate", ExplorerServer.guard(ExplorerApi::handleExportEstimate));
         server.createContext("/api/export/status", ExplorerServer.guard(ExplorerApi::handleExportStatus));
         server.createContext("/api/export/cancel", ExplorerServer.guard(ExplorerApi::handleExportCancel));
         server.createContext("/api/export/download", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleExportDownload)));
@@ -534,6 +536,18 @@ final class ExplorerApi {
         } catch (IllegalArgumentException | IllegalStateException e) {
             ExplorerServer.sendError(ex, 400, e.getMessage());
         }
+    }
+
+    private static void handleExportEstimate(HttpExchange ex) throws IOException {
+        if (!post(ex)) return;
+        JsonObject in;
+        try {
+            in = ExplorerServer.readJsonObject(ex, 4 << 20);
+        } catch (IllegalArgumentException e) {
+            ExplorerServer.sendError(ex, 400, e.getMessage());
+            return;
+        }
+        ExplorerServer.sendJson(ex, 200, ExplorerExport.estimate(in));
     }
 
     private static void handleExportStatus(HttpExchange ex) throws IOException {

@@ -212,24 +212,41 @@ final class ExplorerExport {
 
     static final class Globe extends Proj {
         final double lat0, lon0, R, s0, c0;
+        /** Pixel position of the disc's centre (the middle of the picture, or off it for a region of the globe). */
+        final double cx, cy;
 
         Globe(int w, double lat0, double lon0) {
-            super(w, w, true);
+            this(w, w, lat0, lon0, w / 2.0 * 0.94, w / 2.0, w / 2.0);
+        }
+
+        /** A region of the globe: radius R pixels, the disc's centre at pixel (cx, cy). */
+        Globe(int w, int h, double lat0, double lon0, double R, double cx, double cy) {
+            super(w, h, true);
             this.lat0 = lat0;
             this.lon0 = lon0;
-            this.R = w / 2.0 * 0.94;
+            this.R = R;
+            this.cx = cx;
+            this.cy = cy;
             this.s0 = Math.sin(lat0 * D2R);
             this.c0 = Math.cos(lat0 * D2R);
         }
 
+        /** Unit-disc coordinates {u east, v down} of a place seen from (lat0, lon0); null on the far side. */
+        static double[] unit(double lat0, double lon0, double lat, double lon) {
+            double s0 = Math.sin(lat0 * D2R), c0 = Math.cos(lat0 * D2R);
+            double dl = wrapDeg(lon - lon0) * D2R, la = lat * D2R, cl = Math.cos(la), sl = Math.sin(la), cd = Math.cos(dl);
+            if (s0 * sl + c0 * cl * cd < -1e-9) return null;
+            return new double[]{cl * Math.sin(dl), -(c0 * sl - s0 * cl * cd)};
+        }
+
         /** Distance from the disc's centre in radii. */
         double rho(double x, double y) {
-            return Math.hypot(x - w / 2.0, y - h / 2.0) / R;
+            return Math.hypot(x - cx, y - cy) / R;
         }
 
         @Override
         boolean inv(double x, double y, double[] o) {
-            double X = (x - w / 2.0) / R, Y = -(y - h / 2.0) / R, r2 = X * X + Y * Y;
+            double X = (x - cx) / R, Y = -(y - cy) / R, r2 = X * X + Y * Y;
             if (r2 > 1) return false;
             double z = Math.sqrt(1 - r2);
             o[0] = Math.asin(Math.max(-1, Math.min(1, z * s0 + Y * c0))) / D2R;
@@ -243,7 +260,7 @@ final class ExplorerExport {
             double cl = Math.cos(la), sl = Math.sin(la), cd = Math.cos(dl);
             if (s0 * sl + c0 * cl * cd < 0) return null;
             double u = cl * Math.sin(dl), v = -(c0 * sl - s0 * cl * cd);
-            return new double[]{w / 2.0 + u * R, h / 2.0 + v * R};
+            return new double[]{cx + u * R, cy + v * R};
         }
 
         @Override
@@ -344,9 +361,19 @@ final class ExplorerExport {
         Long clock;
         boolean arrows, graticule;
         JsonObject vectors;
+        /** Names to letter into the composite (placed and rasterised once the vectors are known). */
+        final List<Label> labels = new ArrayList<>();
         JsonObject request;
         String title = "map";
         double[] box;   // native box of the selection (for the weather grid) or null for the whole planet
+        /** Native pixels per output pixel at the centre; the quality asked for; detail tiles only where made already. */
+        double nativePerPx;
+        String quality = "auto";
+        boolean cachedOnly;
+        /** Tiles the box reads: detail tiles (at level) and climate tiles, and how many of each are made already. */
+        int nTiles, nCached, cTiles, cCached;
+        /** Names lettered into the composite; coarse data read smoothly at the picture's pixels (false: as before, for comparisons). */
+        boolean names = true, smooth = true;
         Path dir;
         final List<FileEntry> files = new ArrayList<>();
         volatile String state = "queued";
@@ -384,7 +411,8 @@ final class ExplorerExport {
             return switch (detail) {
                 case PLANET -> "planet grid (" + Math.round(WorldPlanet.periodMetres() / ExplorerPlanet.GW / 1000) + " km)";
                 case CLIMATE -> "climate tiles (" + Math.round(ExplorerRaster.CELL * ExplorerRaster.M_PER_NATIVE / 100) / 10.0 + " km)";
-                case NATIVE -> "detail tiles, level " + level + " (" + Math.round(ExplorerRaster.M_PER_NATIVE * (1 << level)) + " m)";
+                case NATIVE -> "detail tiles, level " + level + " (" + Math.round(ExplorerRaster.M_PER_NATIVE * (1 << level)) + " m)"
+                        + (cachedOnly ? ", where made already; climate tiles elsewhere" : "");
             };
         }
 
@@ -535,13 +563,8 @@ final class ExplorerExport {
         switch (projection) {
             case "equi" -> {
                 double lat0 = -90, lat1 = 90, lon0 = cLon - 180, span = 360;
-                if ("geo".equals(selType)) {
-                    lat0 = Math.max(-90, Math.min(d(sel, "lat0", -90), d(sel, "lat1", 90)));
-                    lat1 = Math.min(90, Math.max(d(sel, "lat0", -90), d(sel, "lat1", 90)));
-                    lon0 = d(sel, "lon0", -180);
-                    span = ((d(sel, "lon1", 180) - lon0) % 360 + 360) % 360;
-                    if (span < 1e-6) span = 360;
-                }
+                double[] gb = selGeo(sel, selType, planet);
+                if (gb != null) { lat0 = gb[0]; lat1 = gb[1]; lon0 = gb[2]; span = gb[3]; }
                 if (lat1 - lat0 < 0.01 || span < 0.01) throw new IllegalArgumentException("The selection is too small.");
                 int h = (int) Math.max(16, Math.round(width * (lat1 - lat0) / span));
                 if (h > MAX_W) { width = (int) Math.max(16, width * (double) MAX_W / h); h = MAX_W; }
@@ -552,10 +575,9 @@ final class ExplorerExport {
             case "robin" -> {
                 double u0 = -ROB_A * Math.PI, u1 = ROB_A * Math.PI, v0 = -ROB_B, v1 = ROB_B;
                 double lon0 = cLon;
-                if ("geo".equals(selType)) {
-                    double la0 = d(sel, "lat0", -90), la1 = d(sel, "lat1", 90), lo0 = d(sel, "lon0", -180);
-                    double span = ((d(sel, "lon1", 180) - lo0) % 360 + 360) % 360;
-                    if (span < 1e-6) span = 360;
+                double[] gb = selGeo(sel, selType, planet);
+                if (gb != null) {
+                    double la0 = gb[0], la1 = gb[1], lo0 = gb[2], span = gb[3];
                     lon0 = wrapDeg(lo0 + span / 2);
                     Robinson probe = new Robinson(1000, 1000, lon0, 0, 1, 0, 1);
                     double a = 1e9, b = -1e9, c = 1e9, e = -1e9;
@@ -572,10 +594,19 @@ final class ExplorerExport {
                 if (h > MAX_W) { width = (int) Math.max(16, width * (double) MAX_W / h); h = MAX_W; }
                 job.proj = new Robinson(width, h, lon0, u0, u1, v0, v1);
                 nativePerPx = (u1 - u0) / (2 * Math.PI * ROB_A) * WorldPlanet.periodNative() / width;
+                if (gb != null && (gb[3] < 359.9 || gb[1] - gb[0] < 179.9)) job.box = geoBox(gb[0], gb[1], gb[2], gb[3]);
             }
             case "globe" -> {
-                job.proj = new Globe(width, cLat, cLon);
-                nativePerPx = WorldPlanet.periodNative() / Math.PI / (width * 0.94);
+                double[] gb = selGeo(sel, selType, planet);
+                if (gb == null) {
+                    job.proj = new Globe(width, cLat, cLon);
+                    nativePerPx = WorldPlanet.periodNative() / Math.PI / (width * 0.94);
+                } else {   // the selected area, seen from straight above its centre
+                    Globe g = regionGlobe(width, gb[0], gb[1], gb[2], gb[3]);
+                    job.proj = g;
+                    nativePerPx = WorldPlanet.periodNative() / (2 * Math.PI * g.R);
+                    if (gb[3] < 359.9 || gb[1] - gb[0] < 179.9) job.box = geoBox(gb[0], gb[1], gb[2], gb[3]);
+                }
             }
             case "north", "south" -> {
                 job.proj = new Polar(width, "north".equals(projection), cLon);
@@ -601,19 +632,53 @@ final class ExplorerExport {
         job.height = job.proj.h;
         if ((long) job.width * job.height > MAX_PIXELS)
             throw new IllegalArgumentException("Too large: " + job.width + " x " + job.height + " (at most " + (MAX_PIXELS >> 20) + " M pixels).");
-        // ---- the detail: detail tiles when a pixel is smaller than ~48 native pixels and the box is not huge
+        // ---- the detail: what the box can afford. Detail tiles are slow to make the first time (minutes each without a
+        // GPU), so "auto" takes them only where the explorer made them already and the climate tiles elsewhere.
+        job.nativePerPx = nativePerPx;
+        job.quality = s(in, "quality", "auto");
+        job.smooth = !in.has("smooth") || !in.get("smooth").isJsonPrimitive() || in.get("smooth").getAsBoolean();
+        job.names = !in.has("labels") || !in.get("labels").isJsonPrimitive() || in.get("labels").getAsBoolean();
         job.detail = planet ? ExplorerRaster.Detail.PLANET : ExplorerRaster.Detail.CLIMATE;
         if (job.box != null) {
             double bi = job.box[2] - job.box[0], bj = job.box[3] - job.box[1];
             int L = (int) Math.max(0, Math.min(ExplorerTiles.MAX_LEVEL, Math.round(Math.log(Math.max(1, nativePerPx)) / Math.log(2))));
-            double ns = ExplorerTiles.T << L, cs = ExplorerTiles.C * (double) ExplorerRaster.CELL;
-            double nTiles = (Math.ceil(bi / ns) + 1) * (Math.ceil(bj / ns) + 1), cTiles = (Math.ceil(bi / cs) + 1) * (Math.ceil(bj / cs) + 1);
-            if (nativePerPx <= 48 && nTiles <= 400) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; }
-            else if (cTiles <= 64 && !(planet && nativePerPx > 3 * ExplorerRaster.CELL)) job.detail = ExplorerRaster.Detail.CLIMATE;
-            else if (!planet) throw new IllegalArgumentException("The box is too large to export from this endless world ("
-                    + Math.round(cTiles) + " climate tiles; at most 64). Choose a smaller box.");
+            countTiles(job, L);
+            boolean nativeFits = nativePerPx <= 48 && job.nTiles <= 400;
+            boolean nativeCachedFits = nativePerPx <= 48 && job.nTiles <= 4000;
+            boolean climateFits = job.cTiles <= 400;
+            switch (job.quality) {
+                case "detail" -> {
+                    if (!nativeFits) throw new IllegalArgumentException(nativePerPx > 48
+                            ? "Full detail needs a smaller box or a wider picture (a pixel would cover " + Math.round(nativePerPx * ExplorerRaster.M_PER_NATIVE) + " m)."
+                            : "Too large for full detail: " + job.nTiles + " detail tiles (at most 400). Choose a smaller box or a lower quality.");
+                    job.detail = ExplorerRaster.Detail.NATIVE;
+                    job.level = L;
+                }
+                case "cached" -> {
+                    if (nativeCachedFits) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; job.cachedOnly = job.nCached < job.nTiles; }
+                    else if (climateFits) job.detail = ExplorerRaster.Detail.CLIMATE;
+                }
+                case "standard" -> {
+                    if (climateFits) job.detail = ExplorerRaster.Detail.CLIMATE;
+                    else if (!planet) throw new IllegalArgumentException("The box is too large (" + job.cTiles + " climate tiles; at most 400). Choose a smaller box.");
+                }
+                case "fast" -> {
+                    if (!planet && !climateFits) throw new IllegalArgumentException("The box is too large (" + job.cTiles + " climate tiles; at most 400). Choose a smaller box.");
+                }
+                default -> {
+                    job.quality = "auto";
+                    if (nativeFits && job.nCached == job.nTiles) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; }
+                    else if (nativeCachedFits && job.nCached > 0) { job.detail = ExplorerRaster.Detail.NATIVE; job.level = L; job.cachedOnly = true; }
+                    else if (newClimateSeconds(job) <= 90 && climateFits && !(planet && nativePerPx > 3 * ExplorerRaster.CELL))
+                        job.detail = ExplorerRaster.Detail.CLIMATE;
+                    else if (!planet) {
+                        if (job.cTiles - job.cCached > 64) throw new IllegalArgumentException("The box is too large to export from this endless world ("
+                                + job.cTiles + " climate tiles; at most 64 new ones). Choose a smaller box.");
+                        job.detail = ExplorerRaster.Detail.CLIMATE;
+                    }
+                }
+            }
         }
-        if ("block".equals(projection) && planet && job.detail == ExplorerRaster.Detail.PLANET) job.detail = ExplorerRaster.Detail.PLANET;
         // ---- layers
         ExplorerPaint.Options o = new ExplorerPaint.Options();
         JsonObject op = in.has("options") && in.get("options").isJsonObject() ? in.getAsJsonObject("options") : new JsonObject();
@@ -663,6 +728,141 @@ final class ExplorerExport {
         return new double[]{Math.min(a[0], b[0]), j0, Math.max(a[0], b[0]), j1};
     }
 
+    /**
+     * The selection as {lat0, lat1, lon0, span} (degrees; span east of lon0, so a box across the 180th meridian keeps
+     * its width), from a latitude-longitude box or, on a planet, a box of blocks. Null: no selection.
+     */
+    static double[] selGeo(JsonObject sel, String selType, boolean planet) {
+        if ("geo".equals(selType)) {
+            double la0 = Math.max(-90, Math.min(d(sel, "lat0", -90), d(sel, "lat1", 90)));
+            double la1 = Math.min(90, Math.max(d(sel, "lat0", -90), d(sel, "lat1", 90)));
+            double lo0 = d(sel, "lon0", -180);
+            double span = ((d(sel, "lon1", 180) - lo0) % 360 + 360) % 360;
+            if (span < 1e-6) span = 360;
+            return new double[]{la0, la1, wrapDeg(lo0), span};
+        }
+        if ("block".equals(selType) && planet) {
+            double x0 = d(sel, "x0", Double.NaN), z0 = d(sel, "z0", Double.NaN), x1 = d(sel, "x1", Double.NaN), z1 = d(sel, "z1", Double.NaN);
+            if (!Double.isFinite(x0) || !Double.isFinite(z0) || !Double.isFinite(x1) || !Double.isFinite(z1)) return null;
+            double xa = Math.min(x0, x1), xb = Math.max(x0, x1);
+            double la0 = 90, la1 = -90;
+            for (double z : new double[]{z0, z1, (z0 + z1) / 2}) {
+                double lat = WorldPlanet.latitudeDeg(WorldPlanet.canonical(xa, z)[1]);
+                la0 = Math.min(la0, lat);
+                la1 = Math.max(la1, lat);
+            }
+            // a box reaching past a pole folds over it: take the pole in
+            double per = WorldPlanet.periodBlocks(), pole = WorldPlanet.poleBlocks();
+            if (Math.min(z0, z1) <= -pole) la1 = 90;
+            if (Math.max(z0, z1) >= pole) la0 = -90;
+            double span = Math.min(360, (xb - xa) / per * 360);
+            double lo0 = WorldPlanet.longitudeDeg(WorldPlanet.canonical(xa, 0)[0]);
+            return new double[]{la0, la1, wrapDeg(lo0), Math.max(1e-3, span)};
+        }
+        return null;
+    }
+
+    /**
+     * An orthographic view of a latitude-longitude box, centred on the box's middle (on the pole for a polar cap), the
+     * picture fitted to the box's outline as seen from there (the whole disc when part of the box is on the far side).
+     */
+    static Globe regionGlobe(int width, double la0, double la1, double lo0, double span) {
+        double clat = (la0 + la1) / 2, clon = wrapDeg(lo0 + span / 2);
+        if (span >= 359.9 && la1 >= 89.99) clat = 90;
+        else if (span >= 359.9 && la0 <= -89.99) clat = -90;
+        double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+        boolean hidden = false;
+        int n = 96;
+        for (int a = 0; a <= n; a++)
+            for (int b = 0; b <= n; b++) {
+                double[] q = Globe.unit(clat, clon, la0 + (la1 - la0) * a / n, lo0 + span * b / n);
+                if (q == null) { hidden = true; continue; }
+                u0 = Math.min(u0, q[0]); u1 = Math.max(u1, q[0]);
+                v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
+            }
+        if (hidden || u0 > u1) { u0 = -1; u1 = 1; v0 = -1; v1 = 1; }
+        double pu = (u1 - u0) * 0.03, pv = (v1 - v0) * 0.03;
+        u0 = Math.max(-1.02, u0 - pu); u1 = Math.min(1.02, u1 + pu); v0 = Math.max(-1.02, v0 - pv); v1 = Math.min(1.02, v1 + pv);
+        if (u1 - u0 < 1e-5 || v1 - v0 < 1e-5) throw new IllegalArgumentException("The selection is too small.");
+        int h = (int) Math.max(16, Math.round(width * (v1 - v0) / (u1 - u0)));
+        if (h > MAX_W) { width = (int) Math.max(16, width * (double) MAX_W / h); h = MAX_W; }
+        width &= ~1;
+        double R = width / (u1 - u0);
+        return new Globe(width, h, clat, clon, R, -u0 * R, -v0 * R);
+    }
+
+    /** The detail and climate tiles the job's box reads, and how many of them the explorer has made already. */
+    private static void countTiles(Job job, int L) {
+        double[] b = job.box;
+        int ns = ExplorerTiles.T << L, cs = ExplorerTiles.C * ExplorerRaster.CELL;
+        long ti0 = (long) Math.floor(b[0] / ns), ti1 = (long) Math.floor(b[2] / ns), tj0 = (long) Math.floor(b[1] / ns), tj1 = (long) Math.floor(b[3] / ns);
+        long n = (ti1 - ti0 + 1) * (tj1 - tj0 + 1);
+        job.nTiles = (int) Math.min(Integer.MAX_VALUE, n);
+        job.nCached = 0;
+        if (n <= 4000)
+            for (long ti = ti0; ti <= ti1; ti++)
+                for (long tj = tj0; tj <= tj1; tj++) if (ExplorerTiles.isCached("b", L, (int) ti, (int) tj)) job.nCached++;
+        long ci0 = (long) Math.floor(b[0] / cs), ci1 = (long) Math.floor(b[2] / cs), cj0 = (long) Math.floor(b[1] / cs), cj1 = (long) Math.floor(b[3] / cs);
+        long c = (ci1 - ci0 + 1) * (cj1 - cj0 + 1);
+        job.cTiles = (int) Math.min(Integer.MAX_VALUE, c);
+        job.cCached = 0;
+        if (c <= 4000)
+            for (long ti = ci0; ti <= ci1; ti++)
+                for (long tj = cj0; tj <= cj1; tj++) if (ExplorerTiles.isCached("c", 0, (int) ti, (int) tj)) job.cCached++;
+    }
+
+    /** Recent time to make a climate tile (ms), or a cautious guess before the first. */
+    static double climateMs() {
+        return ExplorerTiles.msClimate > 0 ? ExplorerTiles.msClimate : 20_000;
+    }
+
+    /** Seconds the new climate tiles of a job's box would take (the explorer makes three at once). */
+    static double newClimateSeconds(Job job) {
+        return (job.cTiles - job.cCached) * climateMs() / 3000.0;
+    }
+
+    /**
+     * What each quality would read and roughly how long it would take, for the export dialog: the request is set up
+     * (not run) once per quality. Tile times are the explorer's recent ones (or a cautious guess before the first).
+     */
+    static Map<String, Object> estimate(JsonObject in) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        List<Map<String, Object>> qs = new ArrayList<>();
+        double msN = ExplorerTiles.msBase > 0 ? ExplorerTiles.msBase : 180_000, msC = climateMs();
+        for (String q : new String[]{"auto", "fast", "standard", "cached", "detail"}) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("quality", q);
+            JsonObject r = in.deepCopy();
+            r.addProperty("quality", q);
+            try {
+                Job j = configure(r);
+                double px = (double) j.width * j.height, layers = Math.max(1, j.layers.size() + j.composite.size());
+                double sec = px * layers * 0.35e-6 + 0.5;
+                int newN = 0, newC = 0;
+                if (j.detail == ExplorerRaster.Detail.NATIVE && !j.cachedOnly) newN = j.nTiles - j.nCached;
+                if (j.detail != ExplorerRaster.Detail.PLANET && j.box != null) newC = j.cTiles - j.cCached;
+                sec += newN * msN / 1000 / 2 + newC * msC / 1000 / 3;   // the explorer makes two detail tiles, three climate tiles at once
+                m.put("ok", true);
+                m.put("detail", j.detailName());
+                m.put("seconds", Math.round(sec));
+                m.put("new_detail_tiles", newN);
+                m.put("new_climate_tiles", newC);
+                m.put("detail_tiles", j.nTiles);
+                m.put("cached_detail_tiles", j.nCached);
+                m.put("width", j.width);
+                m.put("height", j.height);
+                m.put("pixel_m", Math.round(j.nativePerPx * ExplorerRaster.M_PER_NATIVE));
+            } catch (RuntimeException e) {
+                m.put("ok", false);
+                m.put("reason", e.getMessage());
+            }
+            qs.add(m);
+        }
+        out.put("qualities", qs);
+        out.put("tile_seconds", Map.of("detail", Math.round(msN / 100) / 10.0, "climate", Math.round(msC / 100) / 10.0, "measured", ExplorerTiles.msBase > 0));
+        return out;
+    }
+
     // =========================================================================
     // Run
     // =========================================================================
@@ -699,6 +899,8 @@ final class ExplorerExport {
             long clk = wg != null ? wg.clock : ExplorerWeather.time(job.clock)[0];
             ExplorerRaster.Sources src = new ExplorerRaster.Sources(job.detail, job.level, needs, wg, clk);
             src.cancelled = () -> job.cancelled;
+            src.pixelNative = job.smooth ? Math.max(1e-3, job.nativePerPx) : 0;
+            if (src.natives != null && job.cachedOnly) { src.natives.cachedOnly = true; src.nativeFallback = true; }
             // ---- vectors in output pixels
             List<Seg> segs = new ArrayList<>();
             List<Map<String, Object>> features = new ArrayList<>();
@@ -707,6 +909,7 @@ final class ExplorerExport {
             ruler(job, pr, segs, features, planet);
             if (planet) mapFeatures(job, pr, segs, features);
             if (wantsWind && wg != null) windArrows(pr, wg, segs, features, planet);
+            List<Sprite> sprites = !job.composite.isEmpty() && job.names ? placeLabels(job.labels, W, H) : List.of();
             // ---- files
             List<String> names = new ArrayList<>();
             for (String id : job.layers) {
@@ -761,6 +964,7 @@ final class ExplorerExport {
                 if (comp != null) {
                     int[] c = composite(job, render, out, n, W, y0);
                     draw(c, W, y0, y1, byStrip.get(s));
+                    drawSprites(c, W, y0, y1, sprites);
                     comp.png.rows(c, 0, y1 - y0);
                 }
                 job.progress = 0.02 + 0.93 * (s + 1) / strips;
@@ -905,6 +1109,104 @@ final class ExplorerExport {
     // Vectors
     // =========================================================================
 
+    // =========================================================================
+    // Names on the composite
+    // =========================================================================
+
+    /** A name to letter at output pixel (x, y): anchor 0 centred, 1 left-aligned (text starts at x). */
+    record Label(float x, float y, String text, float size, int fill, int halo, int prio, boolean bold, int anchor) {}
+
+    /** A rasterised name: ARGB pixels (not premultiplied) of a w x h box at (x0, y0). */
+    record Sprite(int x0, int y0, int w, int h, int[] argb) {}
+
+    /**
+     * Letters the names like the page does: highest priority first, each in a light halo, and a name that would
+     * overlap one already placed (or run off the picture) is left out, as on a printed map.
+     */
+    static List<Sprite> placeLabels(List<Label> labels, int W, int H) {
+        List<Sprite> out = new ArrayList<>();
+        if (labels.isEmpty()) return out;
+        List<Label> order = new ArrayList<>(labels);
+        order.sort((a, b) -> Integer.compare(b.prio(), a.prio()));
+        List<int[]> placed = new ArrayList<>();
+        java.awt.image.BufferedImage scratch = new java.awt.image.BufferedImage(1, 1, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+        java.awt.Graphics2D sg = scratch.createGraphics();
+        sg.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_ON);
+        sg.setRenderingHint(java.awt.RenderingHints.KEY_FRACTIONALMETRICS, java.awt.RenderingHints.VALUE_FRACTIONALMETRICS_ON);
+        java.awt.font.FontRenderContext frc = sg.getFontRenderContext();
+        int count = 0;
+        for (Label l : order) {
+            if (l.text() == null || l.text().isBlank() || ++count > 4000) continue;
+            java.awt.Font font = new java.awt.Font(java.awt.Font.SANS_SERIF, l.bold() ? java.awt.Font.BOLD : java.awt.Font.PLAIN, 1).deriveFont(l.size());
+            java.awt.font.TextLayout tl = new java.awt.font.TextLayout(l.text(), font, frc);
+            java.awt.geom.Rectangle2D b = tl.getBounds();
+            float halo = Math.max(1.5f, l.size() * 0.18f);
+            int pad = (int) Math.ceil(halo) + 1;
+            int w = (int) Math.ceil(b.getWidth()) + 2 * pad, h = (int) Math.ceil(b.getHeight()) + 2 * pad;
+            float tx = l.anchor() == 0 ? l.x() - (float) b.getWidth() / 2 : l.x();
+            int x0 = Math.round(tx) - pad, y0 = Math.round(l.y() - (float) b.getHeight() / 2) - pad;
+            if (x0 < 0 || y0 < 0 || x0 + w > W || y0 + h > H) continue;
+            int[] box = {x0, y0, x0 + w, y0 + h};
+            boolean hit = false;
+            for (int[] q : placed) if (box[0] < q[2] && box[2] > q[0] && box[1] < q[3] && box[3] > q[1]) { hit = true; break; }
+            if (hit) continue;
+            placed.add(box);
+            java.awt.image.BufferedImage img = new java.awt.image.BufferedImage(w, h, java.awt.image.BufferedImage.TYPE_INT_ARGB);
+            java.awt.Graphics2D g = img.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON);
+            g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE);
+            java.awt.Shape shape = tl.getOutline(java.awt.geom.AffineTransform.getTranslateInstance(pad - b.getX(), pad - b.getY()));
+            g.setColor(new java.awt.Color(l.halo(), true));
+            g.setStroke(new java.awt.BasicStroke(2 * halo, java.awt.BasicStroke.CAP_ROUND, java.awt.BasicStroke.JOIN_ROUND));
+            g.draw(shape);
+            g.setColor(new java.awt.Color(l.fill(), true));
+            g.fill(shape);
+            g.dispose();
+            out.add(new Sprite(x0, y0, w, h, img.getRGB(0, 0, w, h, null, 0, w)));
+        }
+        sg.dispose();
+        return out;
+    }
+
+    private static int darker(int rgb, double f) {
+        return ((int) (((rgb >> 16) & 255) * f) << 16) | ((int) (((rgb >> 8) & 255) * f) << 8) | (int) ((rgb & 255) * f);
+    }
+
+    private static String lengthText(double m) {
+        return m >= 1000 ? String.format(java.util.Locale.ROOT, m >= 100_000 ? "%,.0f km" : "%,.1f km", m / 1000) : String.format(java.util.Locale.ROOT, "%,.0f m", m);
+    }
+
+    private static String areaText(double m2) {
+        return m2 >= 1e6 ? String.format(java.util.Locale.ROOT, m2 >= 1e8 ? "%,.0f km\u00b2" : "%,.1f km\u00b2", m2 / 1e6) : String.format(java.util.Locale.ROOT, "%,.0f m\u00b2", m2);
+    }
+
+    /** A feature's name at a place (the projection's copy nearest the picture), if it lands on the picture. */
+    private static void featureLabel(Job job, Proj p, double lat, double lon, String text, float size, int fill, int halo,
+                                     int prio, boolean bold, int anchor, float dx, float dy) {
+        double[] q = geoAt(p, lat, lon), s = p.fwd(q[0], q[1]);
+        if (s == null) return;
+        job.labels.add(new Label((float) s[0] + dx, (float) s[1] + dy, text, size, fill, halo, prio, bold, anchor));
+    }
+
+    private static String elevText(double m) {
+        return String.format(java.util.Locale.ROOT, "%,d m", Math.round(m));
+    }
+
+    /** Lays the names over rows [y0, y1) of an ARGB strip. */
+    static void drawSprites(int[] c, int W, int y0, int y1, List<Sprite> sprites) {
+        for (Sprite s : sprites) {
+            int ya = Math.max(y0, s.y0()), yb = Math.min(y1, s.y0() + s.h());
+            for (int y = ya; y < yb; y++) {
+                int so = (y - s.y0()) * s.w(), o = (y - y0) * W + s.x0();
+                for (int x = 0; x < s.w(); x++) {
+                    int t = s.argb()[so + x];
+                    if ((t >>> 24) == 0) continue;
+                    c[o + x] = ExplorerPaint.over(c[o + x], t, 1.0);
+                }
+            }
+        }
+    }
+
     private static List<List<Seg>> bucket(List<Seg> segs, int rows, int strips) {
         List<List<Seg>> b = new ArrayList<>(strips);
         for (int s = 0; s < strips; s++) b.add(new ArrayList<>());
@@ -1017,6 +1319,22 @@ final class ExplorerExport {
                     polyline(p, pts, Math.max(1.2f, p.w / 1600f) + 1.5f, 0x99000000, segs);
                     polyline(p, pts, Math.max(1.2f, p.w / 1600f), col, segs);
                     coords.add(rc);
+                    if (!line && coords.size() == 1) {   // the name at the middle of its first ring, sized to it
+                        double sx = 0, sy = 0, xa = Double.MAX_VALUE, xb = -Double.MAX_VALUE;
+                        int nq = 0;
+                        for (double[] q : pts) {
+                            double[] sc = p.fwd(q[0], q[1]);
+                            if (sc == null) continue;
+                            sx += sc[0]; sy += sc[1]; nq++;
+                            xa = Math.min(xa, sc[0]); xb = Math.max(xb, sc[0]);
+                        }
+                        String nm = s(f, "name", "");
+                        if (nq > 2 && !nm.isBlank()) {
+                            float size = (float) Math.min(Math.max(10, p.w / 110.0), (xb - xa) / Math.max(1, nm.length() * 0.62));
+                            if (size >= 9) job.labels.add(new Label((float) (sx / nq), (float) (sy / nq), nm.toUpperCase(java.util.Locale.ROOT), size,
+                                    0xff000000 | darker(col & 0xffffff, 0.45), 0xd8ffffff, 50 + (int) Math.min(40, (xb - xa) / 40), true, 0));
+                        }
+                    }
                 }
                 if (coords.isEmpty()) continue;
                 Map<String, Object> props = new LinkedHashMap<>();
@@ -1047,6 +1365,9 @@ final class ExplorerExport {
                         segs.add(new Seg(cx + d[0], cy + d[1], cx + d[2], cy + d[3], r * 0.9f, 0xcc000000));
                         segs.add(new Seg(cx + d[0], cy + d[1], cx + d[2], cy + d[3], r * 0.5f, col));
                     }
+                    String nm = s(w, "name", "");
+                    if (!nm.isBlank()) job.labels.add(new Label(cx + r * 1.6f, cy, nm, Math.max(10f, p.w / 180f), 0xffffffff, 0xcc000000,
+                            kind.equals("players") ? 95 : 90, true, 1));
                 }
                 Map<String, Object> props = new LinkedHashMap<>();
                 props.put("kind", kind.substring(0, kind.length() - 1));
@@ -1118,6 +1439,13 @@ final class ExplorerExport {
             }
         }
         boolean closed = r.has("closed") && r.get("closed").getAsBoolean();
+        double lenM = d(r, "length_m", Double.NaN);
+        if (Double.isFinite(lenM)) {   // the total by the path's last corner (its first, closed)
+            double[] last = pts.get(closed ? 0 : pts.size() - 1), s = p.fwd(last[0], last[1]);
+            double area = d(r, "area_m2", Double.NaN);
+            String t = (closed && Double.isFinite(area) ? areaText(area) + " \u00b7 " : "") + "\u03a3 " + lengthText(lenM);
+            if (s != null) job.labels.add(new Label((float) s[0], (float) s[1] + w * 7, t, Math.max(11f, p.w / 150f), 0xff1a1205, 0xeefbbf24, 100, true, 0));
+        }
         Map<String, Object> props = new LinkedHashMap<>();
         props.put("kind", "ruler");
         props.put("length_m", d(r, "length_m", Double.NaN));
@@ -1185,22 +1513,31 @@ final class ExplorerExport {
         if (on.contains("landmasses")) for (ExplorerFeatures.Landmass l : f.landmasses) {
             if (l.areaKm2 < 2000) continue;
             marker(p, l.peak.lat(), l.peak.lon(), u * (l.continent ? 6 : 4), 0xff7a1f1f, segs, true);
+            String ln = names.getOrDefault(l.fid, ExplorerFeatures.generated(l));
+            if (l.centroid != null) featureLabel(job, p, l.centroid.lat(), l.centroid.lon(), l.continent ? ln.toUpperCase(java.util.Locale.ROOT) : ln,
+                    u * (l.continent ? 15 : 10.5f), 0xff2a1a10, 0xd9ffffff, l.continent ? 80 : 40 + (int) Math.min(30, l.areaKm2 / 20000), l.continent, 0, 0, 0);
             pts.add(new Object[]{"landmass_peak", names.getOrDefault(l.fid, ExplorerFeatures.generated(l)), l.fid, l.peak});
         }
         if (on.contains("summits")) for (ExplorerFeatures.Summit s : f.summits) {
             if (s.prominence < 1000) continue;
             marker(p, s.at.lat(), s.at.lon(), u * 4, 0xff8e2c1c, segs, true);
+            featureLabel(job, p, s.at.lat(), s.at.lon(), names.getOrDefault(s.fid, ExplorerFeatures.generated(s)) + " " + elevText(s.at.elev()),
+                    u * 9.5f, 0xff4a2a08, 0xccffffff, 30 + (int) Math.min(30, s.prominence / 200), false, 1, u * 6, 0);
             pts.add(new Object[]{"summit", names.getOrDefault(s.fid, ExplorerFeatures.generated(s)), s.fid, s.at});
         }
         if (on.contains("ocean_basins")) for (ExplorerFeatures.Basin b : f.basins) {
             if (b.areaKm2 < 50_000) continue;
             marker(p, b.deepest.lat(), b.deepest.lon(), u * 5, 0xff1f4f9a, segs, false);
+            featureLabel(job, p, b.deepest.lat(), b.deepest.lon(), names.getOrDefault(b.fid, ExplorerFeatures.generated(b)),
+                    u * 11, 0xffe6f0ff, 0xb0102a52, 45 + (int) Math.min(30, b.areaKm2 / 200_000), false, 0, 0, -u * 12);
             pts.add(new Object[]{"basin_deepest", names.getOrDefault(b.fid, ExplorerFeatures.generated(b)), b.fid, b.deepest});
         }
         if (on.contains("watersheds")) for (ExplorerFeatures.Watershed ws : f.watersheds)
             pts.add(new Object[]{ws.endorheic ? "endorheic_sink" : "watershed_outlet", names.getOrDefault(ws.fid, ExplorerFeatures.generated(ws)), ws.fid, ws.outlet});
         if (on.contains("hazards")) for (ExplorerFeatures.Volcano vo : f.volcanoes) {
             marker(p, vo.at.lat(), vo.at.lon(), u * 4, vo.kind.equals("arc") ? 0xffc0392b : 0xffe67e22, segs, true);
+            featureLabel(job, p, vo.at.lat(), vo.at.lon(), names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), u * 8.5f,
+                    0xff7f1d1d, 0xccffffff, 10, false, 1, u * 6, 0);
             pts.add(new Object[]{"volcano_" + vo.kind, names.getOrDefault(vo.fid, ExplorerFeatures.generated(vo)), vo.fid, vo.at});
         }
         for (Object[] o : pts) {

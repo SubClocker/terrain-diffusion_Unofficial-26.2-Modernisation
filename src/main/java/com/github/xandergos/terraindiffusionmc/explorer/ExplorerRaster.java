@@ -130,6 +130,37 @@ final class ExplorerRaster {
             return (float) ((a[ya * w + xa] * (1 - fx) + a[ya * w + xb] * fx) * (1 - fy)
                     + (a[yb * w + xa] * (1 - fx) + a[yb * w + xb] * fx) * fy);
         }
+
+        /**
+         * Channel k, bicubic (Catmull-Rom) between pixel centres: continuous slopes, so a hillshade and a coastline
+         * drawn from it at finer pixels than the grid stay smooth instead of showing the grid's cells.
+         */
+        float cubic(int k, double lat, double lon) {
+            double x = (lon + 180.0) / 360.0 * w - 0.5, y = (90.0 - lat) / 180.0 * h - 0.5;
+            int x0 = (int) Math.floor(x), y0 = (int) Math.floor(y);
+            double fx = x - x0, fy = y - y0;
+            float[] a = ch[k];
+            double[] row = new double[4];
+            for (int m = 0; m < 4; m++) {
+                int yy = Math.max(0, Math.min(h - 1, y0 - 1 + m));
+                row[m] = catmull(a[yy * w + Math.floorMod(x0 - 1, w)], a[yy * w + Math.floorMod(x0, w)],
+                        a[yy * w + Math.floorMod(x0 + 1, w)], a[yy * w + Math.floorMod(x0 + 2, w)], fx);
+            }
+            int ya = Math.max(0, Math.min(h - 1, y0)), yb = Math.max(0, Math.min(h - 1, y0 + 1));
+            int xa = Math.floorMod(x0, w), xb = Math.floorMod(x0 + 1, w);
+            return clampTo((float) catmull(row[0], row[1], row[2], row[3], fy), a[ya * w + xa], a[ya * w + xb], a[yb * w + xa], a[yb * w + xb]);
+        }
+    }
+
+    /** v kept within the four corners' range: no overshoot (no shoals or islands the data do not have). */
+    static float clampTo(float v, float a, float b, float c, float d) {
+        float lo = Math.min(Math.min(a, b), Math.min(c, d)), hi = Math.max(Math.max(a, b), Math.max(c, d));
+        return v < lo ? lo : v > hi ? hi : v;
+    }
+
+    /** Catmull-Rom spline through p1 (t = 0) and p2 (t = 1). */
+    static double catmull(double p0, double p1, double p2, double p3, double t) {
+        return p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
     }
 
     // =========================================================================
@@ -191,6 +222,20 @@ final class ExplorerRaster {
                 }
             return ws > 1e-6 ? (float) (sum / ws) : Float.NaN;
         }
+
+        /** Channel k at native (i, j), bicubic (Catmull-Rom) between cell centres; bilinear where a neighbour is unknown. */
+        float bicubic(int k, double i, double j) {
+            double u = i / CELL - 0.5, v = j / CELL - 0.5;
+            int a0 = (int) Math.floor(u), b0 = (int) Math.floor(v);
+            double fa = u - a0, fb = v - b0;
+            double[] row = new double[4];
+            for (int m = 0; m < 4; m++) {
+                float c0 = cell(k, a0 - 1 + m, b0 - 1), c1 = cell(k, a0 - 1 + m, b0), c2 = cell(k, a0 - 1 + m, b0 + 1), c3 = cell(k, a0 - 1 + m, b0 + 2);
+                if (Float.isNaN(c0) || Float.isNaN(c1) || Float.isNaN(c2) || Float.isNaN(c3)) return bilinear(k, i, j);
+                row[m] = catmull(c0, c1, c2, c3, fb);
+            }
+            return clampTo((float) catmull(row[0], row[1], row[2], row[3], fa), cell(k, a0, b0), cell(k, a0, b0 + 1), cell(k, a0 + 1, b0), cell(k, a0 + 1, b0 + 1));
+        }
     }
 
     // =========================================================================
@@ -211,6 +256,9 @@ final class ExplorerRaster {
         private static final Object[] NONE = new Object[0];
         static final int MAX_KEPT = 96;
         static final int T = ExplorerTiles.T, PAD = ExplorerTiles.PAD, S = ExplorerTiles.S;
+
+        /** Only the tiles the explorer has made already (an export that must not wait for new detail). */
+        boolean cachedOnly;
 
         NativeTiles(int level, boolean biomes) {
             this.level = level;
@@ -241,7 +289,7 @@ final class ExplorerRaster {
         private Object[] load(int ti, int tj) {
             Object[] d = null;
             try {
-                if (ExplorerTiles.validIndex(level, ti, tj)) {
+                if (ExplorerTiles.validIndex(level, ti, tj) && (!cachedOnly || ExplorerTiles.isCached("b", level, ti, tj))) {
                     byte[] b = ExplorerTiles.baseTile(level, ti, tj);
                     ByteBuffer bb = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
                     float[] elev = new float[S * S];
@@ -254,7 +302,7 @@ final class ExplorerRaster {
                     for (int i = 0; i < T * T; i++) temp[i] = bb.getShort();
                     for (int i = 0; i < T * T; i++) amp[i] = bb.getShort();
                     for (int i = 0; i < T * T; i++) precip[i] = bb.getChar();
-                    byte[] ids = biomes ? ExplorerTiles.biomeTile(level, ti, tj) : null;
+                    byte[] ids = biomes && (!cachedOnly || ExplorerTiles.isCached("m", level, ti, tj)) ? ExplorerTiles.biomeTile(level, ti, tj) : null;
                     d = new Object[]{elev, water, temp, amp, precip, ids};
                 }
             } catch (Exception e) {
@@ -299,6 +347,13 @@ final class ExplorerRaster {
         final long clock;
         final double doy;
         BooleanSupplier cancelled = () -> false;
+        /**
+         * Native pixels per output pixel (0: the data's own spacing). Coarse data are then read bicubically and the
+         * coastline drawn a pixel wide, so they paint smooth at any zoom instead of showing their cells.
+         */
+        double pixelNative;
+        /** Detail tiles: where one is missing (cached-only), the climate cells stand in. */
+        boolean nativeFallback;
 
         Sources(Detail detail, int level, int needs, WeatherGrid weather, long clock) throws java.io.IOException {
             this.isPlanet = ExplorerPlanet.active();
@@ -393,6 +448,9 @@ final class ExplorerRaster {
             }
         }
         double d = src.spacing();
+        double px = src.pixelNative > 0 ? src.pixelNative : d;
+        boolean smooth = src.pixelNative > 0;
+        // coarse data (smooth): read bicubically, the slope over a cell either side, the coastline's neighbours a pixel away
         float scale = Seasons.scale();
         float[] tmp = new float[5];
         for (int p = 0; p < n; p++) {
@@ -400,16 +458,39 @@ final class ExplorerRaster {
             if (!r.valid[p]) continue;
             double i = r.ni[p], j = r.nj[p];
             float e, eE, eW, eN, eS;
-            if (src.detail == Detail.PLANET) {
+            boolean coast = false;
+            Detail det = src.detail;
+            if (det == Detail.NATIVE && src.nativeFallback) {
+                int span = NativeTiles.T << src.natives.level;
+                if (src.natives.tile(Math.floorDiv((int) Math.floor(i), span), Math.floorDiv((int) Math.floor(j), span)) == null)
+                    det = Detail.CLIMATE;
+            }
+            if (det == Detail.PLANET) {
                 PlanetGrid g = src.planet;
                 double lat = r.lat[p], lon = r.lon[p];
-                double dLat = 180.0 / g.h, dLon = Math.min(60, 360.0 / g.w / Math.max(0.05, Math.cos(Math.toRadians(lat))));
-                e = g.at(PlanetGrid.ELEV, lat, lon);
-                eE = g.at(PlanetGrid.ELEV, lat, lon + dLon);
-                eW = g.at(PlanetGrid.ELEV, lat, lon - dLon);
-                eN = g.at(PlanetGrid.ELEV, Math.min(90, lat + dLat), lon);
-                eS = g.at(PlanetGrid.ELEV, Math.max(-90, lat - dLat), lon);
-                double mx = 2 * dLon / 360.0 * WorldPlanet.periodMetres() * Math.max(0.05, Math.cos(Math.toRadians(lat)));
+                double cosl = Math.max(0.05, Math.cos(Math.toRadians(lat)));
+                double cellLat = 180.0 / g.h, cellLon = Math.min(60, 360.0 / g.w / cosl);
+                double f = 1;   // the slope over a cell either side, as the page shades its overview
+                double dLat = cellLat * f, dLon = Math.min(60, cellLon * f);
+                if (smooth) {
+                    e = g.cubic(PlanetGrid.ELEV, lat, lon);
+                    eE = g.cubic(PlanetGrid.ELEV, lat, lon + dLon);
+                    eW = g.cubic(PlanetGrid.ELEV, lat, lon - dLon);
+                    eN = g.cubic(PlanetGrid.ELEV, Math.min(90, lat + dLat), lon);
+                    eS = g.cubic(PlanetGrid.ELEV, Math.max(-90, lat - dLat), lon);
+                    double fc = Math.max(1e-3, Math.min(1, px / d));
+                    coast = e >= 0 && (fc >= f ? (eE < 0 || eW < 0 || eN < 0 || eS < 0)
+                            : (g.cubic(PlanetGrid.ELEV, lat, lon + cellLon * fc) < 0 || g.cubic(PlanetGrid.ELEV, lat, lon - cellLon * fc) < 0
+                            || g.cubic(PlanetGrid.ELEV, Math.min(90, lat + cellLat * fc), lon) < 0 || g.cubic(PlanetGrid.ELEV, Math.max(-90, lat - cellLat * fc), lon) < 0));
+                } else {
+                    e = g.at(PlanetGrid.ELEV, lat, lon);
+                    eE = g.at(PlanetGrid.ELEV, lat, lon + dLon);
+                    eW = g.at(PlanetGrid.ELEV, lat, lon - dLon);
+                    eN = g.at(PlanetGrid.ELEV, Math.min(90, lat + dLat), lon);
+                    eS = g.at(PlanetGrid.ELEV, Math.max(-90, lat - dLat), lon);
+                    coast = e >= 0 && (eE < 0 || eW < 0 || eN < 0 || eS < 0);
+                }
+                double mx = 2 * dLon / 360.0 * WorldPlanet.periodMetres() * cosl;
                 double mz = 2 * dLat / 180.0 * WorldPlanet.periodMetres() / 2.0;
                 r.gx[p] = (float) ((eE - eW) / mx);
                 r.gz[p] = (float) ((eS - eN) / mz);
@@ -418,14 +499,27 @@ final class ExplorerRaster {
                 r.precip[p] = Math.max(0f, g.at(PlanetGrid.PRECIP, lat, lon));
                 r.pcv[p] = g.at(PlanetGrid.PCV, lat, lon);
                 r.amp[p] = Math.min(30f, Seasons.climateAmplitude(r.tstd[p], r.temp[p], r.precip[p], e) * scale);
-            } else if (src.detail == Detail.CLIMATE) {
+            } else if (det == Detail.CLIMATE) {
                 ClimateCells c = src.cells;
-                e = c.bilinear(0, i, j);
-                eE = c.bilinear(0, i, j + d);
-                eW = c.bilinear(0, i, j - d);
-                eN = c.bilinear(0, i - d, j);
-                eS = c.bilinear(0, i + d, j);
-                double m = 2 * d * M_PER_NATIVE;
+                double dd = CELL;   // the slope over a cell either side, as the page shades its overview
+                if (smooth || src.detail != Detail.CLIMATE) {
+                    e = c.bicubic(0, i, j);
+                    eE = c.bicubic(0, i, j + dd);
+                    eW = c.bicubic(0, i, j - dd);
+                    eN = c.bicubic(0, i - dd, j);
+                    eS = c.bicubic(0, i + dd, j);
+                    double pc = Math.max(1, Math.min(CELL, px));
+                    coast = e >= 0 && (pc >= dd ? (eE < 0 || eW < 0 || eN < 0 || eS < 0)
+                            : (c.bicubic(0, i, j + pc) < 0 || c.bicubic(0, i, j - pc) < 0 || c.bicubic(0, i - pc, j) < 0 || c.bicubic(0, i + pc, j) < 0));
+                } else {
+                    e = c.bilinear(0, i, j);
+                    eE = c.bilinear(0, i, j + dd);
+                    eW = c.bilinear(0, i, j - dd);
+                    eN = c.bilinear(0, i - dd, j);
+                    eS = c.bilinear(0, i + dd, j);
+                    coast = e >= 0 && (eE < 0 || eW < 0 || eN < 0 || eS < 0);
+                }
+                double m = 2 * dd * M_PER_NATIVE;
                 r.gx[p] = (float) ((eE - eW) / m);
                 r.gz[p] = (float) ((eS - eN) / m);
                 r.temp[p] = c.bilinear(1, i, j);
@@ -442,6 +536,7 @@ final class ExplorerRaster {
                 eW = nativeElev(nt, i, j - d, ti, tj);
                 eN = nativeElev(nt, i - d, j, ti, tj);
                 eS = nativeElev(nt, i + d, j, ti, tj);
+                coast = e >= 0 && (eE < 0 || eW < 0 || eN < 0 || eS < 0);
                 double m = 2 * d * M_PER_NATIVE;
                 r.gx[p] = (float) ((eE - eW) / m);
                 r.gz[p] = (float) ((eS - eN) / m);
@@ -459,7 +554,7 @@ final class ExplorerRaster {
             r.elev[p] = e;
             if (!Float.isFinite(r.gx[p])) r.gx[p] = 0f;
             if (!Float.isFinite(r.gz[p])) r.gz[p] = 0f;
-            r.coast[p] = e >= 0 && (eE < 0 || eW < 0 || eN < 0 || eS < 0);
+            r.coast[p] = coast;
         }
     }
 
@@ -605,8 +700,25 @@ final class ExplorerRaster {
             return new double[]{i0 + (i1 - i0) * r / (gh - 1.0), j0 + (j1 - j0) * c / (gw - 1.0)};
         }
 
+        /** Ground distance between neighbouring nodes (m): along the equator for the planet grid. */
+        private double nodeSpacingM() {
+            double[] a = pos(gh / 2, 0), b = pos(gh / 2, Math.min(1, gw - 1)), c = pos(Math.min(gh - 1, gh / 2 + 1), 0);
+            return Math.max(Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - a[0], c[1] - a[1])) * M_PER_NATIVE;
+        }
+
+        /**
+         * Sub-samples a side per node: the weather has sub-grid textures down to the convective cells (about 9 km, see
+         * WeatherModel.CELL_M); a node spaced wider than a few of them that read one point would alias them into salt
+         * and pepper (the zoomed-out cloud-type and rain maps). Each node then holds the mean over its own cell
+         * instead (a box filter: area-mean cover, rain rate and so on), on a k x k stratified grid of samples.
+         */
+        static int subSamples(double spacingM) {
+            return spacingM <= 6_000 ? 1 : spacingM <= 20_000 ? 2 : 3;
+        }
+
         private void compute(GlobalWeatherField f, BooleanSupplier cancelled) {
             long clk = clock;
+            final int k = subSamples(nodeSpacingM());
             java.util.concurrent.atomic.AtomicBoolean stop = new java.util.concurrent.atomic.AtomicBoolean();
             java.util.function.IntConsumer row = r -> {
                 if (stop.get()) return;
@@ -615,12 +727,14 @@ final class ExplorerRaster {
                 for (int c = 0; c < gw; c++) {
                     double[] ij = pos(r, c);
                     double xM = ij[1] * M_PER_NATIVE, zM = ij[0] * M_PER_NATIVE;
-                    f.sample(xM, zM, pt);
                     int o = r * gw + c;
-                    t2[o] = pt.t2C; u[o] = pt.u10; v[o] = pt.v10; low[o] = pt.cloudLow; mid[o] = pt.cloudMid;
-                    high[o] = pt.cloudHigh; form[o] = pt.form; lens[o] = pt.lens; fog[o] = pt.fog;
-                    rain[o] = pt.precipMmH; thunder[o] = pt.thunder; press[o] = pt.pressureHpa;
-                    ptype[o] = (byte) pt.precipType; src[o] = (byte) pt.source;
+                    if (k == 1) {
+                        f.sample(xM, zM, pt);
+                        t2[o] = pt.t2C; u[o] = pt.u10; v[o] = pt.v10; low[o] = pt.cloudLow; mid[o] = pt.cloudMid;
+                        high[o] = pt.cloudHigh; form[o] = pt.form; lens[o] = pt.lens; fog[o] = pt.fog;
+                        rain[o] = pt.precipMmH; thunder[o] = pt.thunder; press[o] = pt.pressureHpa;
+                        ptype[o] = (byte) pt.precipType; src[o] = (byte) pt.source;
+                    } else cellMean(f, pt, r, c, k, o);
                     double[] s;
                     if (global) {
                         double lat = 90.0 - (r + 0.5) * 180.0 / gh, lon = -180.0 + (c + 0.5) * 360.0 / gw;
@@ -630,6 +744,44 @@ final class ExplorerRaster {
                 }
             };
             ExplorerPool.parallelRows(gh, row);
+        }
+
+        /** The mean of k x k samples spread evenly over node (r, c)'s cell; the precipitation type of the wettest. */
+        private void cellMean(GlobalWeatherField f, GlobalWeatherField.Point pt, int r, int c, int k, int o) {
+            double[] m = new double[12];
+            int[] nm = new int[12];
+            int n = 0, source = GlobalWeatherField.NONE, type = 0;
+            float wettest = -1;
+            for (int a = 0; a < k; a++) for (int b = 0; b < k; b++) {
+                double fa = (a + 0.5) / k - 0.5, fb = (b + 0.5) / k - 0.5, i, j;
+                if (global) {
+                    double lat = 90.0 - (r + 0.5 + fa) * 180.0 / gh, lon = -180.0 + (c + 0.5 + fb) * 360.0 / gw;
+                    double[] ij = nativeOfGeo(Math.max(-89.999, Math.min(89.999, lat)), lon);
+                    i = ij[0];
+                    j = ij[1];
+                } else {
+                    i = i0 + (i1 - i0) * (r + fa) / (gh - 1.0);
+                    j = j0 + (j1 - j0) * (c + fb) / (gw - 1.0);
+                }
+                f.sample(j * M_PER_NATIVE, i * M_PER_NATIVE, pt);
+                if (pt.source == GlobalWeatherField.NONE) continue;
+                if (n++ == 0) source = pt.source;
+                float[] vals = {pt.t2C, pt.u10, pt.v10, pt.cloudLow, pt.cloudMid, pt.cloudHigh, pt.form, pt.lens, pt.fog,
+                        pt.precipMmH, pt.thunder, pt.pressureHpa};
+                for (int q = 0; q < 12; q++) if (!Float.isNaN(vals[q])) { m[q] += vals[q]; nm[q]++; }
+                if (pt.precipMmH > wettest) { wettest = pt.precipMmH; type = pt.precipType; }
+            }
+            float[] mean = new float[12];
+            for (int q = 0; q < 12; q++) mean[q] = nm[q] > 0 ? (float) (m[q] / nm[q]) : Float.NaN;
+            if (n == 0) {
+                pt.clear();
+                mean = new float[]{pt.t2C, pt.u10, pt.v10, 0, 0, 0, pt.form, 0, 0, 0, 0, pt.pressureHpa};
+            }
+            t2[o] = mean[0]; u[o] = mean[1]; v[o] = mean[2]; low[o] = mean[3]; mid[o] = mean[4]; high[o] = mean[5];
+            form[o] = mean[6]; lens[o] = mean[7]; fog[o] = mean[8]; rain[o] = mean[9]; thunder[o] = mean[10];
+            press[o] = mean[11];
+            ptype[o] = (byte) (mean[9] >= 0.05f ? type : 0);
+            src[o] = (byte) source;
         }
 
         boolean hasSun() {
