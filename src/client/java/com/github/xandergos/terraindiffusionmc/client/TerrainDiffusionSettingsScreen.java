@@ -5,6 +5,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
 import com.github.xandergos.terraindiffusionmc.client.shader.ShaderPackSetup;
+import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
@@ -144,6 +145,9 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                 this.list.addSmall(lightningFlash(),
                         toggle("gentle_flashes", ClientSettings.gentleFlashes(), ClientSettings::setGentleFlashes));
                 this.list.addHeader(Component.translatable(K + "section.packs"));
+                // with the climate sun: the pack's sun, light and shadows on the real sun's path or on the pack's own
+                this.list.addBig(choice("shader_sun", ShaderSunMode.values(), ClientSettings.shaderSun(),
+                        m -> m.label, ClientSettings::setShaderSun));
                 Button install = Button.builder(Component.translatable(K + "install_packs"),
                                 b -> ShaderPackSetup.runInBackground(true))
                         .tooltip(Tooltip.create(Component.translatable(K + "install_packs.tooltip")))

@@ -148,6 +148,7 @@ With them on, **Leaves & grass** and **Blowing sand** above set the soft all-aro
 | Cloud Distance | Horizon, or 10 to 300 km in steps of 10 | Horizon |
 | Detailed Cloud Shadows | on / off | on |
 | Replace Pack Clouds | on / off | on |
+| Shader Sun & Shadows | Auto, Real sun, Pack's sun | Auto |
 | Auto-Install Packs | on / off | on |
 | Patch compatible shaderpacks | button | |
 
@@ -207,6 +208,7 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `cloud_distance_km` | `0` (to the horizon) or 10 to 300 | `0` |
 | `cloud_shadows` | `true`, `false` | `true` |
 | `cloud_replace_pack` | `true`, `false` | `true` |
+| `shader_sun` | `auto`, `real`, `pack` | `auto` |
 | `auto_patch_photon` | `true`, `false` | `true` |
 | `map_fill` | `none`, `temperature`, `precipitation` | `none` |
 | `map_wind` | `true`, `false` | `false` |

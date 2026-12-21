@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
+import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -430,6 +431,8 @@ public final class ClientSettings {
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
+    /** Which sun a shader pack's sun, moon and shadow uniforms describe with the climate sun. */
+    private static ShaderSunMode shaderSun = ShaderSunMode.AUTO;
     /** How strongly a patched pack's colour follows the air temperature, percent (0 off to 100). */
     private static int temperatureColour = 60;
     /** Heat shimmer over hot ground far off, in a patched pack. */
@@ -488,6 +491,19 @@ public final class ClientSettings {
 
     public static void setCloudShadows(boolean on) {
         cloudShadows = on;
+        save();
+    }
+
+    /**
+     * "Shader sun & shadows": with the climate sun, whether a shader pack's sun, moon, light and shadows follow the real
+     * sun or the pack's own path ({@link ShaderSunMode}). Read every frame.
+     */
+    public static ShaderSunMode shaderSun() {
+        return shaderSun;
+    }
+
+    public static void setShaderSun(ShaderSunMode m) {
+        shaderSun = m;
         save();
     }
 
@@ -901,6 +917,7 @@ public final class ClientSettings {
         waveFoam = flag(props, "wave_foam");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
+        shaderSun = parse(ShaderSunMode.class, props.getProperty("shader_sun"), ShaderSunMode.AUTO);
         cloudDistanceKm = number(props, "cloud_distance_km", 0, 0, 300);
         temperatureColour = number(props, "temperature_colour", 60, 0, 100);
         heatShimmer = flag(props, "heat_shimmer");
@@ -999,6 +1016,7 @@ public final class ClientSettings {
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
         props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
+        props.setProperty("shader_sun", shaderSun.name().toLowerCase(Locale.ROOT));
         props.setProperty("cloud_distance_km", Integer.toString(cloudDistanceKm));
         props.setProperty("temperature_colour", Integer.toString(temperatureColour));
         props.setProperty("heat_shimmer", Boolean.toString(heatShimmer));

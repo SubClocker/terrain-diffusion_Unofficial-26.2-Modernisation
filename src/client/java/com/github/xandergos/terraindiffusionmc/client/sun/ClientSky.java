@@ -41,6 +41,31 @@ public final class ClientSky {
         return level != null && LocalSun.active(level);
     }
 
+    private static final boolean IRIS = net.fabricmc.loader.api.FabricLoader.getInstance().isModLoaded("iris");
+
+    /**
+     * Whether a shader pack is given its own sun convention this frame ("Shader sun &amp; shadows",
+     * {@link com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode}); false without Iris or a shader pack.
+     */
+    public static boolean packSun() {
+        if (!IRIS) return false;
+        try {
+            return com.github.xandergos.terraindiffusionmc.client.shader.ShaderSun.packSun();
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** The sunPathRotation by which Iris tilts the vanilla sky's sun, moon and stars (0 without Iris or a pack). */
+    public static float irisSkyTilt() {
+        if (!IRIS) return 0f;
+        try {
+            return com.github.xandergos.terraindiffusionmc.client.shader.ShaderSun.sunPathRotation();
+        } catch (Throwable t) {
+            return 0f;
+        }
+    }
+
     /**
      * The camera's local clock (ticks; tick 0 is local 06:00): the overworld clock plus the longitude's offset on a
      * planet world ({@link LocalSun#localClock}), the clock itself elsewhere.
