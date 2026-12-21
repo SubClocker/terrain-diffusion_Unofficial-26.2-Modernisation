@@ -148,7 +148,7 @@ final class StrataStyle {
      * Fills the strata-version-1 fields of a column being built and returns its structural datum
      * (m): {@code base} (uplift and the classic folds) plus dip, fold-belt folds and the wobble.
      */
-    static float setUp(Column c, Province province, float surfaceM, float regionalM, float slope, float base) {
+    static float setUp(Column c, Province province, float surfaceM, float regionalM, float slope, float base, boolean foldBelt) {
         double mx = c.x * (double) c.res, mz = c.z * (double) c.res;
         Geology.Sequence seq = c.seq;
         boolean oceanic = seq.oceanic();
@@ -181,11 +181,12 @@ final class StrataStyle {
             float shield = (0.70f + 0.25f * orogen) * shieldF;
             k = (1f - volcF) * Math.max(shield, high * smooth01((orogen - 0.30f) / 0.35f));
         }
-        float belt = oceanic ? 0f : smooth01((regionalM - 400f) / 1200f) * (1f - k) * (0.35f + 0.65f * orogen);
+        if (foldBelt) k = 0f;   // (a fold belt's cover: its datum already carries the folds)
+        float belt = oceanic || foldBelt ? 0f : smooth01((regionalM - 400f) / 1200f) * (1f - k) * (0.35f + 0.65f * orogen);
         c.crystal = k;
         c.foldBelt = belt;
 
-        float dip = (DIP_PLATFORM + (DIP_BELT - DIP_PLATFORM) * belt)
+        float dip = foldBelt ? 0f : (DIP_PLATFORM + (DIP_BELT - DIP_PLATFORM) * belt)
                 * DIP.GetNoise((float) (mx / 5200.0), (float) (mz / 5200.0));
         float phase = PHASE.GetNoise((float) (mx / 3000.0), (float) (mz / 3000.0));
         // fold axes along the foliation strike (constant along); limbs steepen only in the belt's core

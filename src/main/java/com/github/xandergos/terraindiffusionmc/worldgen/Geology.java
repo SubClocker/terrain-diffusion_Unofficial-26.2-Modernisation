@@ -213,6 +213,24 @@ public final class Geology {
             f("breccia", 60, BLACKSTONE, TUFF, 0.3f, beds(), o(Ore.REDSTONE, 0.3f)),
     }, VOLCANIC_SEQ.basementOres, 0.5f, 0f, 0.15f, 0f, false);
 
+    /**
+     * Fold-thrust belt cover (Valley and Ridge): ridge-forming quartzite and sandstone between shales and limestones,
+     * their thicknesses those {@link com.github.xandergos.terraindiffusionmc.pipeline.TectonicRelief} erodes. A thick
+     * pile (the period repeats), so the basement stays deep.
+     */
+    static final Sequence FOLD_BELT_SEQ;
+
+    static {
+        float[] t = com.github.xandergos.terraindiffusionmc.pipeline.TectonicRelief.LAYER_M;
+        FOLD_BELT_SEQ = seq(6000f, 0f, new Formation[]{
+                f("ridge quartzite", t[0], SMOOTH_SANDSTONE, SANDSTONE, 0.35f, beds()),
+                f("red shale", t[1], RED_T, BROWN_T, 0.3f, beds(), o(Ore.IRON, 0.2f)),
+                f("ridge sandstone", t[2], SANDSTONE, BROWN_T, 0.3f, beds(), o(Ore.COPPER, 0.1f)),
+                f("grey shale", t[3], GRAY_T, TUFF, 0.25f, beds(Bed.seam(Ore.COAL, GRAY_T, 40, 2f, 0.55f, 0.75f))),
+                f("valley limestone", t[4], STONE, DIORITE, 0.3f, beds(), o(Ore.IRON, 0.3f)),
+        }, BASEMENT_ORES, 0.35f, 0.02f, 0.25f, 0f, false);
+    }
+
     /** Crystalline shield: thin cover over gneiss, plutons, quartz-gold veins, BIF, kimberlites. */
     private static final Sequence GRANITE_SEQ = seq(120f, 60f, new Formation[]{
             f("arkose", 60, GRANITE, ANDESITE, 0.4f, beds()),
@@ -385,7 +403,21 @@ public final class Geology {
             }
 
             Province province = BiomeClassifier.province(mx, mz);
-            Sequence sq = regionalM < -900f ? OCEANIC_SEQ : sequenceFor(province);
+            // planet worlds with plates: fold-thrust belts and volcanic provinces where the plates put them
+            double[] belt = null;
+            if (folded && regionalM > -900f) {
+                com.github.xandergos.terraindiffusionmc.pipeline.PlanetMap pm = LocalTerrainProvider.planetMap();
+                if (pm != null) {
+                    double nat = WorldPipelineModelConfig.nativeResolution();
+                    double col = mx / nat / com.github.xandergos.terraindiffusionmc.world.WorldPlanet.CELL_PX;
+                    double row = mz / nat / com.github.xandergos.terraindiffusionmc.world.WorldPlanet.CELL_PX;
+                    belt = com.github.xandergos.terraindiffusionmc.pipeline.TectonicRelief.foldAt(pm, col, row);
+                    if (belt != null && Math.max(belt[0], belt[1]) < 0.45) belt = null;
+                    if (belt == null && com.github.xandergos.terraindiffusionmc.pipeline.TectonicRelief.volcanicRock(pm, col, row) > 0.5f)
+                        province = Province.VOLCANIC;
+                }
+            }
+            Sequence sq = regionalM < -900f ? OCEANIC_SEQ : belt != null ? FOLD_BELT_SEQ : sequenceFor(province);
             if (folded && sq == VOLCANIC_SEQ) sq = VOLCANIC_V1_SEQ;
             this.seq = sq;
 
@@ -404,7 +436,10 @@ public final class Geology {
             this.along = px * c0 + pz * s0
                     + 60.0 * FOLIATION_WARP.GetNoise((float) (mx / 900.0), (float) (mz / 900.0));
             this.across = -px * s0 + pz * c0;
-            this.datum = folded ? StrataStyle.setUp(this, province, surfaceM, regionalM, slopeHere, uplift + fold)
+            // (in a fold belt the beds at the ground are those the folds bring to the erosion level, F below the datum:
+            // the same beds whose hardness shaped the ridges, see TectonicRelief)
+            this.datum = folded ? StrataStyle.setUp(this, province, surfaceM, regionalM, slopeHere,
+                    belt != null ? (float) (surfaceM + belt[2]) : uplift + fold, belt != null)
                     : uplift + fold;
             // plutons are domes: the roof rises steeply from the margin (where the noise crosses
             // the threshold) and may intrude the lower part of the cover
