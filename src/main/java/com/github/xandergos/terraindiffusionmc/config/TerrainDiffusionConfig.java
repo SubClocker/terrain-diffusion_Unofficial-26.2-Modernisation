@@ -120,6 +120,14 @@ public final class TerrainDiffusionConfig {
     public static final boolean DEFAULT_WERNER_DUNES = false;
 
     /**
+     * Whether scree and talus lie where rockfall from the cliffs lands (sources, energy-line runout, fall sorting and a
+     * talus wedge at the cliff foot; see {@code pipeline.Talus}) instead of on every slope of 35-43 degrees.
+     */
+    public static boolean talus() {
+        return readBoolean("worldgen.talus", true);
+    }
+
+    /**
      * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
      * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
      * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.

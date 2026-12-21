@@ -1,0 +1,125 @@
+# Scree and Talus
+
+Loose rock lies where it fell. In a new world, scree, talus blocks and boulders are put where rockfall from the cliffs
+above actually lands, sorted by size down the slope the way real talus is, instead of on every slope in a band of
+steepness. Steep ground with no cliff above keeps its soil, with rock outcrops in it.
+
+Related pages: [[Geology]] · [[Terrain and Scales]] · [[Ground Decorations]]
+
+Setting: `worldgen.talus` in `config/terrain-diffusion-mc.properties` (default `true`). `false` brings back the older
+rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). It applies to chunks generated from
+then on. Scale 1 (30 m blocks) always uses the older rule.
+
+---
+
+## The model
+
+Everything is computed once per heightmap tile, on the smooth ground (the terrain model's 30 m elevation, upsampled
+bicubically to cells of 7.5 m at scales 4 and up; 30 / k m with k the largest divisor of the scale up to 4) over a
+window reaching 900 m past the tile. The smooth ground is a pure function of position, so two neighbouring tiles see
+the same cliffs and agree along their border.
+
+### 1. Sources: steep bare rock
+
+A cell is a **rockfall source** when its slope is at least 45 degrees (rise over run 1.0) and it is above the sea. This
+is the slope-angle criterion for source areas of Loye, Jaboyedoff and Pedrazzini (2009), who pick out the cliffs as
+the steepest population of a DEM's slope angles. Biomes lay bare rock from 33-48 degrees on the finished ground
+(see [[Terrain and Scales]]), so every source is bare rock in game.
+
+### 2. Runout: energy lines along the fall lines
+
+A block that leaves a cliff falls down the steepest descent. From each cell it passes on to its lower neighbours
+whose drop is at least 65 % of the steepest drop (the fan of a talus cone), always from the highest cell down, so every
+cell is final before it passes its lines on.
+
+The reach is set by **energy lines** (Heim's *Fahrböschung*): a block is still moving wherever its energy line is above
+the ground, and the line falls by `μ · distance` as it travels. Two kinds of line bound it:
+
+- **The cone** of CONEFALL (Jaboyedoff and Labiouse 2011): a line from every source cell at 32 degrees, the low end of
+  the Fahrböschung and shadow angles measured for the furthest blocks of real rockfalls (Evans and Hungr 1993:
+  shadow angles from the talus apex of 27.5 degrees and more; Fahrböschung from the source of about 32 degrees and
+  more). No boulder goes past it.
+- **Fall sorting** after Kirkby and Statham (1975) and Statham (1976). A stone falling a height `h` onto the scree keeps
+  a fraction `k` of its fall energy at the first impact, then rolls and slides against a friction `μ` that is lower
+  the bigger the stone is compared with the scree (big blocks ride over the small stones, small ones drop into the
+  gaps). It travels `s = k h / (μ cos β − sin β)` on a slope `β`: in proportion to the fall height, and further the
+  bigger it is. Written as an energy line this is a line starting `k h` above the impact that falls at `μ`. There is
+  one per size class:
+
+| Class | `k` (energy kept at impact) | `μ` (friction) | as an angle |
+|---|---|---|---|
+| Fine scree | 0.08 | 0.95 | 43.5° |
+| Cobble scree | 0.12 | 0.85 | 40.4° |
+| Blocks | 0.22 | 0.77 | 37.6° |
+| Boulders | 0.45 | 0.62 | 31.8° |
+
+On a cliff face the falling block keeps its height (free fall), and a block rolling off a ledge onto a lower cliff
+falls again. Rolling blocks are capped at an energy head of 45 m (about 30 m/s, the top of measured rockfall speeds).
+
+Each column takes the **finest class still moving there**: fine scree at the apex under the cliff, cobble scree below
+it, coarse blocks at the foot, and beyond them single boulders out on the ground. With these values, below a 100 m
+cliff over a 25° slope the fine scree reaches about 20 m, the cobble scree 35 m, the blocks 80 m and the boulders
+about 290 m from the foot; on a 35° slope (a talus at its angle of repose) the blocks run most of its length and the
+fine scree covers the upper 40 m.
+
+### 3. Thickness: a talus wedge at the angle of repose
+
+Against the foot of every cliff leans a wedge of talus. Its surface starts `0.3 h (1 − e^(−h / 60 m))` above the foot
+(cliffs of a few tens of metres supply little, high walls a lot) and falls at the angle of repose, 34 degrees; on ground
+steeper than that it thins by at least 0.2 m per metre, since a cliff's supply is finite. The ground under it is raised
+to that surface, by at most 8 m (about two blocks at scale 8) and never above the foot of the cliff beside it. The
+wedge thins out to nothing over the last 60 m towards rivers and lakes (so no bank gets a step), is never raised in or
+next to carved water, and near the sea rises at most 2 m per metre of height, so sea cliffs keep their foot at the
+shore. The raise is the last height step before the beaches, so the slope rules, snow and everything else see the
+talus surface.
+
+The loose debris under the top block is 1.5 m plus the raise thick (at least one block).
+
+## What you see
+
+| Zone | Top block | Below |
+|---|---|---|
+| Fine scree | the cliff rock's grit: gravel; sand under sandstone; red sand under red beds and terracotta; coarse dirt under mudrock; gravel and tuff under basalt; tuff under tuff | the same for one block, then the coarse mass |
+| Cobble scree | half grit, the rest cobbles and blocks of the cliff rock | a clast-supported mass of cobbles and blocks (never a deep column of gravel or sand that could fall into a cave) |
+| Coarse blocks | mostly blocks of the cliff rock (granite, andesite, diorite, basalt, sandstone ...) and cobbles | the same |
+| Boulder runout | the biome's soil, with a few blocks of the cliff rock in it | the biome's soil |
+| Steep ground with no cliff above | the biome's soil, with patches of rock outcrop (12-50 %, more in crystalline and volcanic country) | thin soil over rock |
+| Cliffs | bare rock (the strata) as before | |
+
+The cliff rock is read from the strata at the height of the middle of the cliff the debris fell from, so a talus
+under a granite wall is granite and andesite blocks, under red sandstone red sand and red sandstone. Forest biomes get
+moss on some of the cobbles and coarse dirt in the fine scree. Biomes whose cliffs keep their own rock (glaciers,
+badlands bands, chalk, slickrock) keep their own scree in the talus zones.
+
+**Loose stones.** [[Ground Decorations]] lay pebbles, rocks and boulders of the cliff rock by zone (per 256 columns):
+
+| Zone | Pebbles | Rocks | Boulders |
+|---|---|---|---|
+| Fine scree | 6 | 1.5 | 0.2 |
+| Cobble scree | 5 | 4 | 1 |
+| Coarse blocks | 3 | 8 | 5 |
+| Boulder runout | 1 | 3 | 4 |
+
+A biome's own boulders away from any cliff (glacial erratics, weathered corestones) are kept at a quarter of their
+old number.
+
+## Limits
+
+- Sources are found on the smooth ground. Steps that exist only in the finished ground (the fine relief, a river's
+  carved banks, the planet worlds' extra cliffs) shed no talus. Canyons cut by the river carver below the model's
+  resolution therefore get talus only where the model's own ground is already steep.
+- A boulder line that runs on for more than 900 m down an unbroken slope steeper than 32 degrees could reach a tile
+  that cannot see its source, and stop at the tile border there. This is very rare.
+- The sorting is by zone; real talus also grades within a zone.
+
+## References
+
+- Evans, S. G. and Hungr, O. (1993). The assessment of rockfall hazard at the base of talus slopes. *Canadian
+  Geotechnical Journal* 30: 620-636.
+- Heim, A. (1932). *Bergsturz und Menschenleben*. Fretz und Wasmuth, Zürich.
+- Jaboyedoff, M. and Labiouse, V. (2011). Technical Note: Preliminary estimation of rockfall runout zones. *Natural
+  Hazards and Earth System Sciences* 11: 819-828.
+- Kirkby, M. J. and Statham, I. (1975). Surface stone movement and scree formation. *Journal of Geology* 83: 349-362.
+- Loye, A., Jaboyedoff, M. and Pedrazzini, A. (2009). Identification of potential rockfall source areas at a regional
+  scale using a DEM-based geomorphometric analysis. *Natural Hazards and Earth System Sciences* 9: 1643-1653.
+- Statham, I. (1976). A scree slope rockfall model. *Earth Surface Processes* 1.

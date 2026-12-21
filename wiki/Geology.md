@@ -412,6 +412,10 @@ Seas, Coral Reef, Ice Shelf and Pack Ice (and their variants) have no slope rule
 
 ### Scree: regional rock palettes
 
+In new worlds talus lies where rockfall from the cliffs lands and is made of the cliff's own rock (see
+[[Scree and Talus]]); the palettes below are what biomes that keep their own rock use for it, and what every biome uses
+with `worldgen.talus=false`.
+
 Between the two slope limits lies **scree**: loose fragments with outcrops of rock (the strata, or the biome's own
 rock above) between them. Each biome has a **rock palette** that names the kind of rock its country is made of; the
 palette decides what the loose fragments are:

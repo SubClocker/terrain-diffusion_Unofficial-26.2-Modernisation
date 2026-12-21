@@ -5,9 +5,10 @@ Surface-rule builder. Each biome describes its ground as a few layers:
   under      the soil layer below it (depth follows the surface-depth noise)
   deep       optional thick layer below that (sandstone under sand, ice under firn,
              basalt under lava fields, terracotta bands in badlands ...)
-  steep      the biome's rock: bare on cliffs, and as outcrops in the scree band
-  scree      loose talus on slopes too steep for soil but not yet cliffs (derived from
-             the rock unless given)
+  steep      the biome's rock: bare on cliffs, and as outcrops on steep ground
+  scree      the biome's own talus where its cliffs keep their own rock (ice, badlands bands), and
+             the old slope-band scree when worldgen.talus is off (derived from the rock unless given);
+             elsewhere talus is the cliff rock's debris where rockfall lands (TalusSurfaceRule)
   wet_top    the floor under water (sea/lake beds)
   wet_under  the layer below a water floor
 
@@ -125,6 +126,19 @@ def slope_limits(key, group):
     if group in _FOREST_GROUPS or key in _FOREST_EXTRA:
         return 0.80, 1.10          # 39 / 48 degrees: roots hold soil on steep ground
     return 0.70, 0.95              # 35 / 43.5 degrees: grass, shrub and wetland soils
+
+
+def talus(role, humid=False, own=None, legacy=None):
+    """terrain-diffusion-mc:talus: scree and talus where rockfall from the cliffs lands (pipeline/Talus.java), sorted
+    by size and made of the cliff's rock (or the biome's own scree, "own"); "legacy" applies when talus is off."""
+    r = {"type": "terrain-diffusion-mc:talus", "layer": role}
+    if humid:
+        r["humid"] = True
+    if own is not None:
+        r["own"] = own
+    if legacy is not None:
+        r["legacy"] = legacy
+    return r
 
 
 def slope(lo, rule, hi=None, jitter=SLOPE_JITTER):
@@ -256,8 +270,13 @@ class Surface:
             forest = group in _FOREST_GROUPS or key in _FOREST_EXTRA
             own = self.own_rock
             scree = self.scree if self.scree is not None else auto_scree(self.steep, forest, own)
+            kept = _keeps_own_rock(self.steep, own)
             top_rules.append(slope(rock_from, cliff_rock(self.steep, forest, own)))
-            top_rules.append(slope(scree_from, layer(scree)))
+            # scree and talus where rockfall lands (TalusSurfaceRule); the old slope band when talus is off
+            top_rules.append(talus("top", forest, layer(scree) if kept else None, slope(scree_from, layer(scree))))
+            # steep ground with no cliff above: rock outcrops in the soil (the biome's own rock where it keeps it)
+            top_rules.append(slope(scree_from, layer(self.steep) if kept else strata("outcrop")))
+            under_rules.append(talus("under", forest))
             if self.steep_under:
                 # soil is thin on steep ground: rock right under the scree
                 under_rules.append(slope(scree_from, layer(self.steep) if _keeps_own_rock(self.steep, own)

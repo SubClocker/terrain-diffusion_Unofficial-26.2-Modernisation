@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
+import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDecor;
@@ -84,6 +86,25 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         ).apply(i, Config::new));
     }
 
+    /**
+     * Stones from rockfall per 256 columns (pebbles, rocks, boulders) by talus zone ({@link Talus}): few and small
+     * on the fine scree under the cliff, more and bigger down the talus, most boulders at its foot and out where the
+     * biggest blocks run out (fall sorting).
+     */
+    private static final float[][] TALUS_RATES = {
+            {0f, 0f, 0f},        // none
+            {6f, 1.5f, 0.2f},    // fine scree
+            {5f, 4f, 1f},        // cobble scree
+            {3f, 8f, 5f},        // coarse blocks at the foot
+            {1f, 3f, 4f},        // boulder runout
+            {0f, 0f, 0f}};       // cliff
+    private static final float TALUS_MAX = 16f;
+    /**
+     * Share of a biome's own boulders kept away from rockfall (glacial erratics, weathered corestones) when the
+     * talus model places the boulders that fell from cliffs.
+     */
+    private static final float BOULDERS_ELSEWHERE = 0.25f;
+
     /** What a column is, for the choice of kind. */
     private enum Site { LAND, SHORE, BAR, RIVER_BED, WATER_BED }
 
@@ -134,6 +155,10 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
         // the most any site can ask for, per column (rivers: up to ~60 objects per 256 wet columns)
         float shore = 10f * cfg.river + 2f * cfg.driftwood + 1.5f * cfg.shells + cfg.pebbles + 2f;
         float upper = Math.max(Math.max(land * 2.2f, 58f * cfg.river), Math.max(shore, cfg.water * 2.2f * land)) / 256f;
+        // rockfall: stones and boulders where the talus model lands them (see Talus), in place of most of the
+        // biome's own boulders
+        boolean talus = ours && TerrainDiffusionConfig.talus();
+        if (talus) upper = Math.max(upper, (land * 2.2f + TALUS_MAX) / 256f);
         if (upper <= 0f) return false;
 
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
@@ -198,6 +223,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                 float patch = 1f + 1.2f * noise.GetNoise(x / 22f, z / 22f);
                 patch = Math.max(0.15f, Math.min(2.2f, patch));
                 Kind kind = null;
+                boolean fallen = false;   // fell from a cliff: made of the cliff's rock
                 String wood = null;
                 boolean shell = false, drift = false, bone = false, cone = false;
                 float acc = 0f;
@@ -234,9 +260,13 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                     }
                     case LAND -> {
                         float m = patch / 256f, s = 1f / 256f;
-                        if (r < (acc += cfg.pebbles * m)) kind = Kind.PEBBLES;
+                        float[] fall = TALUS_RATES[talus ? Talus.zone(TalusSurfaceRule.classAt(x, z)) : Talus.NONE];
+                        if (r < (acc += fall[0] * s)) { kind = Kind.PEBBLES; fallen = true; }
+                        else if (r < (acc += fall[1] * s)) { kind = Kind.ROCK; fallen = true; }
+                        else if (r < (acc += fall[2] * s)) { kind = Kind.BOULDER; fallen = true; }
+                        else if (r < (acc += cfg.pebbles * m)) kind = Kind.PEBBLES;
                         else if (r < (acc += cfg.rocks * m)) kind = Kind.ROCK;
-                        else if (r < (acc += cfg.boulders * m)) kind = Kind.BOULDER;
+                        else if (r < (acc += cfg.boulders * (talus ? BOULDERS_ELSEWHERE : 1f) * m)) kind = Kind.BOULDER;
                         else if (r < (acc += cfg.sticks * s)) kind = Kind.STICKS;
                         else if (r < (acc += cfg.pinecones * s)) cone = true;
                         else if (r < (acc += cfg.shells * s)) shell = true;
@@ -254,7 +284,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                     wood = w.isEmpty() ? "oak" : w.get((int) ((h >>> 20) % w.size()));
                     block = DecorBlocks.sticks(wood);
                 } else if (kind != null) {
-                    Rock rock = Rock.of(ground);
+                    Rock rock = fallen ? Rock.of(TalusSurfaceRule.parentRock(x, y - 1, z)) : Rock.of(ground);
                     if (rock == null || wet || site == Site.BAR) {
                         if (local == null) local = localRocks(cfg, cx, cz, y);
                         rock = local.get((int) ((h >>> 24) % local.size()));
