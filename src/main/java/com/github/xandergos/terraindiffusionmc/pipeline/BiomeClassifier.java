@@ -49,7 +49,6 @@ public final class BiomeClassifier {
     private static final FastNoiseLite PROVINCE = cellular(56789);
     private static final FastNoiseLite PROVINCE_WARP = fbm(67890, 2);
     private static final FastNoiseLite REALM = cellular(78901);
-    private static final FastNoiseLite VOLCANIC_DETAIL = fbm(89012, 3);
     private static final FastNoiseLite SEASON_NOISE = fbm(90123, 3);
     private static final FastNoiseLite CONTACT_WARP = fbm(11223, 3);
     private static final FastNoiseLite VARIANT_NOISE = fbm(24680, 3);
@@ -353,8 +352,15 @@ public final class BiomeClassifier {
         double vmx, vmz;
         float pixelSizeM;
         Province province;
+        /** The rock under any volcanic cover (the province the volcanism ignores): carbonate for travertine. */
+        Province basement;
         Realm realm;
+        /** Recent volcanism, -1 (none) .. 1 (at a young centre): 2 x {@link Volcanism.Sample#young} - 1. */
         float volcanic;
+        /** The volcanism at the pixel ({@link Volcanism}). */
+        final Volcanism.Sample vs = new Volcanism.Sample();
+        /** Set by {@link #azonal}: the geothermal pixel is a travertine apron. */
+        boolean travertine;
         /** Nearness to a river (1 in the channel, 0 beyond the strip it waters). */
         float river;
         /** How far (0..1) the pixel lies inside closed basins, and their floor (m). */
@@ -404,9 +410,12 @@ public final class BiomeClassifier {
             }
             this.patch = PATCH_NOISE.GetNoise((float) (mx / 2500.0), (float) (mz / 2500.0));
             this.detail = DETAIL_NOISE.GetNoise((float) (mx / 700.0), (float) (mz / 700.0));
-            this.province = province(mx, mz);
+            Volcanism.sample(mx, mz, vs);
+            this.basement = basementProvince(mx, mz);
+            this.province = vs.rock > VOLCANIC_ROCK ? Province.VOLCANIC : basement;
             this.realm = realm(mx, mz);
-            this.volcanic = volcanicIntensity(mx, mz);
+            this.volcanic = 2f * vs.young - 1f;
+            this.travertine = false;
         }
 
         // ---- ecotone worlds (WorldBiomes 1): a raw and a displaced ("eco") climate ----
@@ -547,8 +556,20 @@ public final class BiomeClassifier {
         out[3] = pCvRaw + 4f * sNoise;
     }
 
-    /** Province at world position (metres). Pure function of position. */
+    /** Volcanic rock above which the province is volcanic ({@link Volcanism#rock}). */
+    static final float VOLCANIC_ROCK = 0.5f;
+
+    /**
+     * Province at world position (metres). Volcanic where {@link Volcanism} puts volcanic rock (arcs, rifts,
+     * hotspots, flood basalts, old volcanic ground); elsewhere the sedimentary and crystalline provinces, ~22 km cells.
+     */
     public static Province province(double mx, double mz) {
+        if (Volcanism.rock(mx, mz) > VOLCANIC_ROCK) return Province.VOLCANIC;
+        return basementProvince(mx, mz);
+    }
+
+    /** The province without the volcanic cover: what lies under it (pure function of position). */
+    public static Province basementProvince(double mx, double mz) {
         float wx = (float) (mx / 1000.0), wz = (float) (mz / 1000.0);
         // Voronoi cells give straight contacts: warp them at regional (18 km) and outcrop (1.5 km)
         // scale, independently in x and z, so geological borders wander like real ones.
@@ -557,7 +578,8 @@ public final class BiomeClassifier {
         float uz = wz + 6f * PROVINCE_WARP.GetNoise(wx / 18f + 71.3f, wz / 18f - 37.9f)
                 + 0.6f * CONTACT_WARP.GetNoise(wx / 1.5f - 53.1f, wz / 1.5f + 91.7f);
         float v = PROVINCE.GetNoise(ux / 22f, uz / 22f);   // ~22 km cells
-        if (v < -0.90f) return Province.VOLCANIC;
+        // (below -0.90 the cells were volcanic before the volcanism had places of its own: now ordinary ground)
+        if (v < -0.90f) return Province.ORDINARY;
         if (v < -0.62f) return Province.SANDSTONE;
         if (v < -0.36f) return Province.LIMESTONE;
         if (v < -0.12f) return Province.GRANITE;
@@ -565,9 +587,12 @@ public final class BiomeClassifier {
         return Province.ORDINARY;
     }
 
-    /** Volcanic activity (-1..1) at world position (metres); geothermal above ~0.55. */
+    /**
+     * Recent volcanism (-1..1) at world position (metres): -1 far from any young volcanic centre, 1 at one; above
+     * 0.55 within about half a centre's reach (fresh tephra, hot ground). See {@link Volcanism}.
+     */
     public static float volcanicIntensity(double mx, double mz) {
-        return VOLCANIC_DETAIL.GetNoise((float) (mx / 3000.0), (float) (mz / 3000.0));
+        return 2f * Volcanism.young(mx, mz) - 1f;
     }
 
     public static Realm realm(double mx, double mz) {
@@ -778,7 +803,9 @@ public final class BiomeClassifier {
             case PACK_ICE -> 0.3f * inv(x.t, -14, -6) - 0.15f;                                                // multiyear ice: coldest
             case NUNATAKS -> 0.25f * inv(x.slope, 0.4f, 0.9f) - 0.1f;                                         // dry valleys: floors
             // azonal
-            case GEOTHERMAL_FIELDS -> -0.05f;
+            // travertine: the apron below a field; inside a field's margin too where it lies on carbonate rock
+            case GEOTHERMAL_FIELDS -> x.travertine ? 1f
+                    : x.basement == Province.LIMESTONE && x.vs.geo < 0.35f ? 0.25f : NO;
             case BASALT_PLAINS -> 0.3f * r(x.dry, 1.2f, 2.5f) - 0.15f;                                        // mossy lava: wet climates
             case LAVA_TUBES -> 0.25f * r(x.dry, 1f, 2f) - 0.15f;                                              // kipuka: wet climates
             case RIPARIAN_FOREST -> x.t > 17f && x.dry < 0.8f ? 0.15f : NO;                                  // palm oasis: hot deserts only
@@ -871,11 +898,34 @@ public final class BiomeClassifier {
         boolean lowland = x.relief < 20f && x.slope < 0.06f && x.tpiL < 3f;
         boolean veryFlat = x.slope < 0.012f;
 
-        // ---- volcanic provinces ----
-        if (x.province == Province.VOLCANIC && x.tMax > 6f) {
-            if (x.volcanic > 0.55f && x.slope < 0.25f && on(GEOTHERMAL_FIELDS)) return GEOTHERMAL_FIELDS;
-            if (x.slope < 0.12f && x.volcanic > 0.15f && x.volcanic <= 0.55f && x.dry < 3.5f && on(LAVA_TUBES)) return LAVA_TUBES;
-            if (x.slope < 0.3f && x.dry < 3.0f && on(BASALT_PLAINS)) return BASALT_PLAINS;
+        // ---- volcanic ground (Volcanism: the young centres of arcs, rifts and hotspots, flood basalts) ----
+        // In any climate above the perennial ice: hot ground stays snow-free and steams (Iceland, Kamchatka), lava
+        // fields lie bare under tundra as under desert.
+        Volcanism.Sample v = x.vs;
+        if ((v.geo > 0f || v.apron > 0f) && on(GEOTHERMAL_FIELDS)) {
+            // geothermal fields: discrete patches near a young centre, held on valley floors and gentle ground,
+            // thinned on steep cone flanks
+            float valley = Math.max(-1f, Math.min(1f, -x.tpiL / 15f));
+            if (v.geo > 0f && x.slope < 0.35f && v.geo + 0.25f * valley - 1.5f * Math.max(0f, x.slope - 0.15f) > 0.08f)
+                return GEOTHERMAL_FIELDS;
+            // the travertine apron below a field: its water drains carbonate ground or is CO2-rich
+            if (v.apron > 0f && x.slope < 0.2f && x.tpiL < 0f && travertineWater(x)) {
+                x.travertine = true;
+                return GEOTHERMAL_FIELDS;
+            }
+        }
+        if (x.province == Province.VOLCANIC) {
+            boolean basaltic = v.kind == Volcanism.Kind.RIFT || v.kind == Volcanism.Kind.HOTSPOT;
+            // young basaltic flank flows of shields and rift fissures: tube-fed pahoehoe
+            if (basaltic && v.young > 0.15f && v.young < 0.75f && x.slope < 0.12f && x.dry < 3.5f
+                    && x.patch + 0.4f * x.detail > -0.2f && on(LAVA_TUBES)) return LAVA_TUBES;
+            // fresh lava and ash round a young centre
+            if (v.young > 0.3f && x.slope < 0.3f && x.dry < 3.0f && x.patch - 0.3f * x.detail > -0.35f
+                    && on(BASALT_PLAINS)) return BASALT_PLAINS;
+            // flood basalt plateaus and rift lavas: bare only where the climate is dry (harrats); elsewhere they
+            // weather to farmland and forest, and only the rock and the soil tell
+            if ((v.kind == Volcanism.Kind.FLOOD_BASALT || v.kind == Volcanism.Kind.RIFT) && x.dry < 0.6f
+                    && x.slope < 0.2f && on(BASALT_PLAINS)) return BASALT_PLAINS;
         }
 
         // ---- arid landforms ----
@@ -920,6 +970,16 @@ public final class BiomeClassifier {
         if (x.dry >= 0.3f && x.dry < 1.1f && x.t > 4f && x.tpiL < -25f && x.tpiS < -4f && x.slope < 0.08f
                 && x.relief > 35f && on(RIPARIAN_FOREST)) return RIPARIAN_FOREST;
         return null;
+    }
+
+    /**
+     * Whether a geothermal field's spring water lays down travertine below it: water that crossed carbonate rock
+     * (Pamukkale, Mammoth Hot Springs), or the CO2-rich water of rift and hotspot fields in about half their springs
+     * (Kenya rift, Eifel, Massif Central).
+     */
+    static boolean travertineWater(Pixel x) {
+        if (x.basement == Province.LIMESTONE) return true;
+        return x.vs.co2 && x.patch + 0.5f * x.detail > 0f;
     }
 
     static TDBiome wetland(Pixel x, float wet) {

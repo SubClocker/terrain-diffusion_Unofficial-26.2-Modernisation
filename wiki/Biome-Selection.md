@@ -75,8 +75,8 @@ The classifier also gets the **rivers** (how close a point lies to a river chann
 
 Two kinds of low-frequency cellular noise, sized in real metres so they do not change with the world scale:
 
-- **Geological provinces**, cells about 22 km across. Their borders are warped at 18 km and 1.5 km scale so they wander like real rock contacts. The provinces are: volcanic (the rarest), sandstone, limestone, granite, soft sediment, and ordinary platform (the most common). Provinces also decide the rock strata and ores underground.
-- **Volcanic activity**, a separate noise with features about 3 km across, inside volcanic provinces.
+- **Geological provinces**, cells about 22 km across. Their borders are warped at 18 km and 1.5 km scale so they wander like real rock contacts. The provinces are: sandstone, limestone, granite, soft sediment, and ordinary platform (the most common). Provinces also decide the rock strata and ores underground.
+- **Volcanism** (see [[Volcanism]]): the volcanic province, the recent-volcanism intensity and the geothermal fields come from the world's volcanoes, rifts and hotspots, not from noise. The volcanic province overrides the cells above.
 - **Floristic realms**, cells about 600 km across: Holarctic, Cape and Australasian. The realm decides which flora a climate gets. The same Mediterranean climate becomes chaparral in the Holarctic, fynbos in the Cape and mallee in the Australasian realm.
 
 Two more noises shape the details. A **patch noise** (features about 2.5 km across) and a **detail noise** (about 700 m) break up borders and split pairs of biomes, for example subalpine meadow and subalpine forest.
@@ -139,9 +139,9 @@ Azonal biomes depend on the ground more than on the climate. Each has its own co
 
 | Biome | Conditions |
 |---|---|
-| Geothermal Fields | volcanic province, Tw > 6 °C, volcanic activity > 0.55, slope < 0.25 |
-| Lava Tubes | volcanic province, Tw > 6 °C, activity 0.15-0.55, slope < 0.12, A < 3.5 |
-| Basalt / Ash Plains | volcanic province, Tw > 6 °C, slope < 0.3, A < 3.0 |
+| Geothermal Fields | inside a geothermal field (about 12 km², a few to 30 km from a young centre), favouring valley floors, slope < 0.35; the travertine apron below it where the water drains carbonate or CO₂-rich ground; any climate |
+| Lava Tubes | volcanic province of a rift or hotspot, recent volcanism 0.15-0.75, slope < 0.12, A < 3.5 |
+| Basalt / Ash Plains | volcanic province, recent volcanism > 0.3, slope < 0.3, A < 3.0; or flood basalt / rift lava with A < 0.6, slope < 0.2 |
 | Salt Flats | floor of a closed basin in dry country: about halfway or more inside the basin (noise moves the edge), A < 0.6, slope < 0.02, within 40 m of the basin floor, Tw > 5 °C |
 | Riparian Forest | close to a river, A < 1.3, T > 2 °C, slope < 0.15, Tw ≥ 10 °C |
 | Salt Flats (second rule) | A < 0.45, very flat (slope < 0.012), a hollow more than 6 m below its surroundings, Tw > 8 °C |
