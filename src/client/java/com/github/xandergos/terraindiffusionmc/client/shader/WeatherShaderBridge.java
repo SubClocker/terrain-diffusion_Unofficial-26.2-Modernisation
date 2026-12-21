@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaSpectrum;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStateMemory;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.WaveField;
 import com.github.xandergos.terraindiffusionmc.client.storm.LightningClient;
+import com.github.xandergos.terraindiffusionmc.weather.ClientPages;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridPayload;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherGridRequest;
@@ -75,6 +76,8 @@ import java.nio.FloatBuffer;
  *   <tr><td>float uWindPhase</td><td>plant flutter phase in cycles, quicker in more wind, wrapping every 1000</td></tr>
  *   <tr><td>sampler2D uCloudLayersTex</td><td>RGBA32F, twice as wide: the cloud layers and the anvils, see {@link ClientWeatherGrid}</td></tr>
  *   <tr><td>sampler3D uCloudShapeTex, uCloudDetailTex</td><td>RGBA8, tiling: the noise the clouds are made of, see {@link CloudNoise}</td></tr>
+ *   <tr><td>vec2 uCloudMidWind</td><td>wind at the middle cloud layer (m/s): altocumulus rows, altostratus and their virga follow it; 0 before the server's first column</td></tr>
+ *   <tr><td>vec4 uCloudAir</td><td>the free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; all 0 before the server's first column (then neutral air)</td></tr>
  *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w unused</td></tr>
  *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
@@ -118,6 +121,16 @@ public final class WeatherShaderBridge {
      */
     private static float heldBase = Float.NaN, heldCellGround = Float.NaN, heldTropo = Float.NaN, easedOnce = Float.NaN;
     private static int serverHeldTicks = Integer.MAX_VALUE;
+    /**
+     * The free troposphere for the cloud types (uCloudAir): d(theta)/dz (K/km), free-air relative humidity 0..1 and the
+     * bulk Richardson numbers 850-500 and 500-250 hPa, eased like the heights and held through a late server the same
+     * way; all 0 until the first column (the shader then takes neutral air). {@code airHeldTicks} counts since fresh.
+     */
+    private static final float[] airNow = new float[4], airHeld = new float[4];
+    private static boolean airKnown;
+    private static int airHeldTicks = Integer.MAX_VALUE;
+    /** Neutral air: a moist-adiabatic lapse aloft, half-saturated, no shear instability. */
+    private static final float[] AIR_NEUTRAL = {4f, 0.5f, 20f, 20f};
     private static final int HOLD_TICKS = 20 * 120;
     /** The heights' easing per tick (about 10 s). */
     private static final float EASE = 0.005f;
@@ -215,6 +228,7 @@ public final class WeatherShaderBridge {
             GRID.setRandomFlashes(!LightningClient.serverSends());
             GRID.tick(level.getGameTime());
             advanceWind();
+            air();
             grade(client, level);
         }
         if (GRID.takeDirty()) uploadTexture();
@@ -765,6 +779,68 @@ public final class WeatherShaderBridge {
         float mpb = metresPerBlock();
         float[] d = GRID.drift();
         return new Vector2f(d[0] * mpb * 20f, d[1] * mpb * 20f);
+    }
+
+    /**
+     * Wind at the middle cloud layer (m/s, x and z), which steers altocumulus, altostratus and their virga: {@code
+     * ClientWeather.cloudWind(CLOUD_MID)}. Zero until the server has reported a column; the shader then takes a
+     * blend of the low and upper winds.
+     */
+    public static Vector2f cloudMidWind() {
+        float u = ClientWeather.cloudWind(ClientWeather.CLOUD_MID, 0), v = ClientWeather.cloudWind(ClientWeather.CLOUD_MID, 1);
+        return u * u + v * v > 1e-4f && Float.isFinite(u) && Float.isFinite(v) ? new Vector2f(u, v) : new Vector2f();
+    }
+
+    /**
+     * The free troposphere over the player, which decides the middle and high cloud types: x static stability
+     * d(theta)/dz (K/km; under about 3.5 mid-level air is conditionally unstable: altocumulus castellanus), y the
+     * free-air relative humidity 0..1 (dry air under a layer: virga), z and w the bulk Richardson numbers between 850
+     * and 500 hPa and between 500 and 250 hPa (under about 1-2: Kelvin-Helmholtz billows). All 0 before the first
+     * column from the server (then the shader takes neutral air); held through a late server and eased over about 10 s.
+     */
+    public static Vector4f cloudAir() {
+        return airKnown ? new Vector4f(airNow[0], airNow[1], airNow[2], airNow[3]) : new Vector4f();
+    }
+
+    /** One tick of {@link #cloudAir}: the column's stability, humidity and shear, held and eased. */
+    private static void air() {
+        float[] c = ClientWeather.column();
+        float g = c == null ? Float.NaN : c[ClientPages.Column.GAMMA_THETA];
+        if (c != null && Float.isFinite(g)) {
+            float th = c[ClientPages.Column.THETA850];
+            if (!(th > 200f && th < 400f)) th = 300f;
+            float rh = c[ClientPages.Column.RH_FREE];
+            float gk = Math.max(0.05f, Math.min(12f, g));
+            float n2 = 9.81f / th * gk / 1000f;
+            airHeld[0] = gk;
+            airHeld[1] = Float.isFinite(rh) ? Math.max(0.01f, Math.min(1f, rh)) : AIR_NEUTRAL[1];
+            airHeld[2] = richardson(n2, 4000f, c, ClientPages.Column.U850, ClientPages.Column.V850,
+                    ClientPages.Column.U500, ClientPages.Column.V500);
+            airHeld[3] = richardson(n2, 4900f, c, ClientPages.Column.U500, ClientPages.Column.V500,
+                    ClientPages.Column.U250, ClientPages.Column.V250);
+            airHeldTicks = 0;
+        } else if (airHeldTicks < Integer.MAX_VALUE) {
+            airHeldTicks++;
+        }
+        boolean held = airHeldTicks <= HOLD_TICKS;
+        if (!airKnown) {
+            if (!held) return;
+            System.arraycopy(airHeld, 0, airNow, 0, 4);
+            airKnown = true;
+            return;
+        }
+        for (int i = 0; i < 4; i++) {
+            float target = held ? airHeld[i] : AIR_NEUTRAL[i];
+            airNow[i] += (target - airNow[i]) * EASE;
+        }
+    }
+
+    /** Bulk Richardson number N^2 dz^2 / |dU|^2 over a layer dz metres deep, 0.01..50; 20 (stable) without the winds. */
+    private static float richardson(float n2, float dz, float[] c, int u0, int v0, int u1, int v1) {
+        float du = c[u1] - c[u0], dv = c[v1] - c[v0];
+        if (!Float.isFinite(du) || !Float.isFinite(dv)) return AIR_NEUTRAL[2];
+        float ri = n2 * dz * dz / Math.max(du * du + dv * dv, 0.25f);
+        return Math.max(0.01f, Math.min(50f, ri));
     }
 
     /** How fast the middle (x, y) and the high (z, w) cloud layers drift now (blocks per second); see {@link #cloudDriftVelocity}. */

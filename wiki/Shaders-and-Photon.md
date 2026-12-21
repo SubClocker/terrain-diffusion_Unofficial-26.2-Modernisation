@@ -107,7 +107,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 
 With a pack that reads the weather:
 
-- **Every cloud type** from the weather at every point: fair-weather cumulus, towering congestus and cumulonimbus with anvils and overshooting tops, stratocumulus, stratus and nimbostratus, altocumulus and altostratus, cirrus and cirrostratus, and lenticular (wave) clouds over mountains in strong wind. How each type forms is on [Weather and Climate: Clouds](Weather-and-Climate#clouds).
+- **Every cloud type** from the weather at every point: fair-weather cumulus, towering congestus and cumulonimbus with anvils and overshooting tops, stratocumulus, stratus and nimbostratus, altocumulus and altostratus, cirrus and cirrostratus, and lenticular (wave) clouds over mountains in strong wind; and the species and features that follow the air aloft: altocumulus castellanus, virga and fall streaks, Kelvin-Helmholtz billows, cirrus uncinus and fibratus, cirrostratus halos, pileus over towers. How each type forms is on [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs).
 - **Organised cloud**: cloud streets, open cells and lee-wave bands from the weather simulation.
 - **Storm cells** with anvils spread downwind from the storm tops, **shelf clouds** along the gust front, **rain shafts** and virga.
 - **Light**: clouds are raymarched with light scattering (a bright rim when you look towards the sun, dark thick bases under deep cloud) and shade each other.
@@ -310,6 +310,8 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uWindOffsetXZ` | How far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | Plant flutter phase in cycles, quicker in more wind, wrapping every 1000 |
 | `vec2 uCloudUpperWind` | Wind of the high cloud layer (m/s): cirrus streaks and anvils follow it |
+| `vec2 uCloudMidWind` | Wind of the middle cloud layer (m/s): altocumulus rows, altostratus and their virga follow it; 0 before the server's first column |
+| `vec4 uCloudAir` | The free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; held through a late server and eased over about 10 s; all 0 before the first column (the shader then takes neutral air) |
 | `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting) |
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
