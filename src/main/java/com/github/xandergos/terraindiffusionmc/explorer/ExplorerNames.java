@@ -32,7 +32,7 @@ final class ExplorerNames {
     private static final Logger LOG = LoggerFactory.getLogger(ExplorerNames.class);
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     static final int MAX_NAME = 48, MAX_NAMES = 5000;
-    static final Pattern ID = Pattern.compile("(land|peak|sea|shed|sink|river|volcano):-?\\d{1,10}:-?\\d{1,10}");
+    static final Pattern ID = Pattern.compile("(land|peak|sea|shed|sink|river|volcano|range|lake|gulf):-?\\d{1,10}:-?\\d{1,10}");
 
     private static Path loadedFrom;
     private static final Map<String, String> NAMES = new LinkedHashMap<>();

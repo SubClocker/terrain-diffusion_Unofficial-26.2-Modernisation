@@ -28,6 +28,9 @@ final class ExplorerRender {
     /** Rows per band painted on one pool thread. */
     private static final int BAND = 8;
 
+    /** A pseudo layer for {@link #paintRows}: 1 on sea and lakes, 0 elsewhere (exports cut frontier tints with it). */
+    static final String SEA_MASK = "_seamask";
+
     /**
      * Paints rows [y0, y1) of a w-wide output: {@code out[k]} receives layer k's ARGB pixels for those rows (row-major,
      * (y1 - y0) * w). The raster's pixel size (m) is {@code pixelM}.
@@ -55,9 +58,14 @@ final class ExplorerRender {
             int off = (ya - y0) * w;
             for (int k = 0; k < layers.size(); k++) {
                 String id = layers.get(k);
+                int[] dst = out[k];
+                if (id.equals(SEA_MASK)) {   // 1 where sea or lake (as the page's seamask), else 0
+                    for (int p = 0; p < n; p++)
+                        dst[off + p] = r.valid[p] && r.elev != null && (r.elev[p] < 0 || (r.water != null && r.water[p] == 2)) ? 1 : 0;
+                    continue;
+                }
                 if (id.equals("satellite_clear")) id = "satellite";   // its options carry no clouds
                 ExplorerPaint.Options o = opts.get(k);
-                int[] dst = out[k];
                 for (int p = 0; p < n; p++) dst[off + p] = ExplorerPaint.colour(id, r, p, o, doy);
             }
         });

@@ -335,7 +335,12 @@
   .ex-grid > .hint:first-child { margin-top: 0; }
   .ex-grid select { width: 100%; }
   .ex-opts { display: flex; flex-direction: column; gap: 4px; }
+  .ex-grid.nocut .ex-cutrow { display: none; }
   .ex-opts label { display: flex; gap: 7px; align-items: center; font-size: var(--fs-s); }
+  .ex-geo { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 8px; padding-left: 18px; }
+  .ex-geo label { display: flex; gap: 5px; align-items: center; font-size: var(--fs-s); white-space: nowrap; }
+  .ex-geo.off { opacity: 0.45; }
+  .ex-geo i { font-style: normal; width: 12px; text-align: center; opacity: 0.7; }
   .ex-layers { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 12px; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: var(--r-s); padding: 6px 9px; background: var(--well); }
   .ex-layers label { display: flex; gap: 6px; align-items: center; font-size: var(--fs-s); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 1px 0; }
   .ex-layers label.off { opacity: 0.45; cursor: help; }
@@ -578,6 +583,13 @@
       <div class="ex-grid">
         <span class="hint">Projection</span><select id="ex-proj"></select>
         <span class="hint">Area</span><select id="ex-area"></select>
+        <span class="hint ex-cutrow">Frontier</span><select class="ex-cutrow" id="ex-cut"></select>
+        <span class="hint ex-cutrow">Cut-out</span><div class="ex-opts ex-cutrow">
+          <label title="Off: the sea and lakes inside the frontier are transparent too (rivers stay)"><input type="checkbox" id="ex-cut-water"> Include water (sea, lakes)</label>
+          <label title="A thin line in the frontier's colour just inside its edge"><input type="checkbox" id="ex-cut-border" checked> Border line</label>
+          <label title="The frontier's colour over the land, as on the map"><input type="checkbox" id="ex-cut-tint"> Tint</label>
+          <span class="hint" id="ex-cut-note"></span>
+        </div>
         <span class="hint">Centre</span><span class="ex-sum" id="ex-centre">—</span>
         <span class="hint">Width</span><select id="ex-width"><option value="1024">1024 px</option><option value="2048" selected>2048 px</option><option value="4096">4096 px</option><option value="8192">8192 px</option></select>
         <span class="hint">Quality</span><select id="ex-quality"><option value="auto">Automatic</option></select>
@@ -585,7 +597,19 @@
         <span class="hint">On the map picture</span>
         <div class="ex-opts">
           <label><input type="checkbox" id="ex-comp" checked> The layers as you see them</label>
-          <label><input type="checkbox" id="ex-names" checked> Names</label>
+          <label title="Names of frontiers, waypoints and the ruler, and the geographic names ticked below"><input type="checkbox" id="ex-names" checked> Names and symbols</label>
+          <div class="ex-geo" id="ex-geo">
+            <label title="Summits by prominence, with their heights (the highest of each continent with a gold dot)"><input type="checkbox" data-geo="peaks" checked><i>▲</i>Peaks</label>
+            <label title="Arc and rift volcanoes"><input type="checkbox" data-geo="volcanoes" checked><i>⏶</i>Volcanoes</label>
+            <label title="Mountain ranges, in spaced capitals along their axis"><input type="checkbox" data-geo="ranges" checked><i>⋀</i>Ranges</label>
+            <label title="Oceans and seas, in blue italic"><input type="checkbox" data-geo="oceans" checked><i>≈</i>Oceans, seas</label>
+            <label title="Gulfs and bays"><input type="checkbox" data-geo="gulfs" checked><i>⌒</i>Gulfs, bays</label>
+            <label title="Lakes of the planet grid"><input type="checkbox" data-geo="lakes" checked><i>◍</i>Lakes</label>
+            <label title="Rivers, named along their course"><input type="checkbox" data-geo="rivers" checked><i>∿</i>Rivers</label>
+            <label title="Continents and islands"><input type="checkbox" data-geo="landmasses" checked><i>■</i>Landmasses</label>
+          </div>
+          <div class="hint" id="ex-geo-note" style="padding-left:18px"></div>
+          <label title="MapFrontiers frontiers over every picture (the composite and each layer): a colour tint on land, borders and names, as on the map"><input type="checkbox" id="ex-front"> Frontiers (borders, tint, names)</label>
           <label><input type="checkbox" id="ex-arrows" checked> Wind arrows</label>
           <label><input type="checkbox" id="ex-grat" checked> Latitude lines</label>
         </div>
@@ -1688,6 +1712,7 @@ function frontierButtons(f) {
   const ok = canEditFrontiers(), busy = frEditing(), why = ok ? '' : frontierEditWhy(), poly = f.shape === 'vertex';
   const at = (on, t) => `${on ? '' : 'disabled'} title="${escapeHtml(on ? t : ok ? (busy ? 'Finish or cancel the edit in progress first' : t) : why)}"`;
   let h = '<div class="row"><button id="fr-centre">Centre map</button><button id="fr-clear" title="Also: Esc, or click outside any frontier">Deselect</button></div>';
+  h += `<div class="row"><button id="fr-cutout" ${f.shape === 'path' ? 'disabled title="A path has no area to cut out"' : 'title="Export the layers ticked in the export dialog inside this frontier only, transparent outside"'}>Export cut-out…</button></div>`;
   h += `<div class="row"><button id="fr-shape" ${at(ok && !busy && poly, poly ? 'Move, add and remove corners on the map' : 'Only polygon frontiers can be reshaped here')}>Edit shape</button>` +
     `<button id="fr-rename" ${at(ok && !busy, 'Change the name and the colour')}>Rename / colour</button><button id="fr-delete" ${at(ok && !busy, 'Delete this frontier')}>Delete</button></div>`;
   if (ok && !poly) h += `<div class="hint" id="fr-shape-note">This frontier is made of ${f.shape === 'chunk' ? 'chunks' : 'a path'}: it can be renamed, recoloured and deleted here; its shape is edited on the MapFrontiers map.</div>`;
@@ -1720,6 +1745,7 @@ function renderFrontierPanel() {
   if ($('fr-river')) $('fr-river').onclick = () => { frSel.river = !frSel.river; renderFrontierPanel(); draw(); drawWorld(); };
   body.querySelectorAll('.fr-li').forEach(li => li.onclick = () => { const g = state.frontiers.find(q => q.id === li.dataset.id); if (g) { selectFrontier(g); centreFrontier(g); } });
   if ($('fr-centre')) $('fr-centre').onclick = () => centreFrontier(f);
+  if ($('fr-cutout')) $('fr-cutout').onclick = () => { ex.cutId = f.id; openExport(); };
   if ($('fr-clear')) $('fr-clear').onclick = () => selectFrontier(null);
   if ($('fr-all-measure')) { $('fr-all-measure').onclick = measureAllFrontiers; $('fr-csv').onclick = copyFrontierCsv; }
   $('fr-new').onclick = startNewFrontier;
@@ -4159,12 +4185,27 @@ function openExport() {
   $('ex-start').style.display = ''; $('ex-start').disabled = false; $('ex-cancel').textContent = 'Close';
   $('ex-dialog-bg').style.display = 'flex';
 }
+/** A frontier as the export takes it: block rings (chunk frontiers as one square per chunk), colour and name. */
+function exportFrontier(f) {
+  const r = f.shape === 'chunk' ? (f.chunks || []).slice(0, 4000).map(([cx, cz]) => [[cx * 16, cz * 16], [cx * 16 + 16, cz * 16], [cx * 16 + 16, cz * 16 + 16], [cx * 16, cz * 16 + 16]]) : [frontierRing(f)];
+  return { name: frontierName(f), color: f.color, line: f.shape === 'path', chunk: f.shape === 'chunk', rings: r,
+    show_name: !!(f.webmapName || state.frontierAll || f.personal) };
+}
+/** The block box of a frontier plus a small margin (x as the rings have it: continuous across the planet's seam). */
+function frontierCutBox(f) {
+  const fr = exportFrontier(f);
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const r of fr.rings) for (const [x, z] of r) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
+  if (!isFinite(x0)) return null;
+  const m = Math.max(48, 0.04 * Math.max(x1 - x0, z1 - z0));
+  return { type: 'block', x0: Math.floor(x0 - m), z0: Math.floor(z0 - m), x1: Math.ceil(x1 + m), z1: Math.ceil(z1 + m) };
+}
 function exportVectors() {
   const v = { frontiers: [], waypoints: [], players: [], ruler: null };
-  if (LAYER.frontiers.on) for (const f of state.frontiers) {
+  const fd = $('ex-front');
+  if (LAYER.frontiers.on || (fd && fd.checked)) for (const f of state.frontiers) {
     if (!frontierVisible(f)) continue;
-    const r = f.shape === 'chunk' ? (f.chunks || []).slice(0, 4000).map(([cx, cz]) => [[cx * 16, cz * 16], [cx * 16 + 16, cz * 16], [cx * 16 + 16, cz * 16 + 16], [cx * 16, cz * 16 + 16]]) : [frontierRing(f)];
-    v.frontiers.push({ name: frontierName(f), color: f.color, line: f.shape === 'path', rings: r });
+    v.frontiers.push(exportFrontier(f));
   }
   if (LAYER.waypoints.on) v.waypoints = state.waypoints.map(w => ({ name: w.name, x: w.x, z: w.z, color: w.color }));
   if (LAYER.players.on) { const sc = state.playerScale || state.scale; v.players = state.players.filter(p => p.dimension === 'minecraft:overworld').map(p => ({ name: p.name, x: p.x * state.scale / sc, z: p.z * state.scale / sc })); }
@@ -4692,7 +4733,7 @@ function prepFeatures(d) {
   const P = state.planet, per = P.period / state.scale;
   const nat = (lat, lon) => [lon / 360 * P.period / state.scale, -lat / 90 * P.pole / state.scale];   // native j, i
   d.byId = {};
-  for (const k of ['landmasses', 'summits', 'basins', 'watersheds', 'rivers', 'volcanoes']) for (const o of d[k] || []) { o.kind = o.kind || k; o.group = k; d.byId[o.id] = o; }
+  for (const k of ['landmasses', 'summits', 'basins', 'watersheds', 'rivers', 'volcanoes', 'ranges', 'lakes', 'gulfs']) for (const o of d[k] || []) { o.kind = o.kind || k; o.group = k; d.byId[o.id] = o; }
   d.streamGeo = (d.streams || []).map(a => {
     const order = a[0], geo = [], nj = [], ni = [];
     let j0 = 0, i0 = Infinity, j1 = -Infinity, i1 = -Infinity;
@@ -4929,6 +4970,7 @@ const LBL = {
   peakMark: '#5b3a1c',
   shed: { fill: '#e2efe6', halo: 'rgba(10,30,24,0.72)' },
   volcano: { fill: '#ffe3d6', halo: 'rgba(50,12,6,0.78)' },
+  range: { fill: '#f2dfbd', halo: 'rgba(32,20,8,0.78)' },
 };
 function drawFeatures(g, layer) {
   const d = feat.data;
@@ -4955,6 +4997,14 @@ function drawFeatures(g, layer) {
           } else geoLine(g, s.geo);
           g.strokeStyle = `rgba(52,128,214,${0.55 + 0.08 * s.order})`; g.lineWidth = (0.45 + 0.4 * (s.order - minOrder)) * zf; g.stroke();
         }
+      }
+      if (names) for (const lk of d.lakes || []) {
+        const size = Math.sqrt(lk.area_km2) / km;
+        if (size < thr * 0.35) continue;
+        for (const [X, Y] of fScreens(lk.at.lat, lk.at.lon))
+          addLabel({ o: lk, text: lk.name, x: X, y: Y, size: 10, italic: true, prio: 560 + Math.log10(lk.area_km2) * 10, symR: 4,
+            sym: gg => { gg.beginPath(); gg.ellipse(X, Y, 5, 3.2, 0, 0, TAU); gg.fillStyle = '#4f9ae8'; gg.fill(); gg.lineWidth = 1.1; gg.strokeStyle = 'rgba(255,255,255,0.9)'; gg.stroke(); },
+            ...LBL.river });
       }
       if (names && mode !== 'outline') (d.rivers || []).forEach((r, k) => {
         if (r.length_km / km < thr * 2.2) return;
@@ -4983,6 +5033,13 @@ function drawFeatures(g, layer) {
     case 'summits': {
       const ss = d.summits;
       const minProm = km * 40 * (1.6 - feat.density);
+      if (names) for (const rg of d.ranges || []) {
+        if (rg.length_km / km < thr * 1.3) continue;
+        const path = screenPath(rg.spine);
+        if (path.length < 2) continue;
+        const fs = clamp(9 + Math.sqrt(rg.area_km2) / km / 45, 10, 14);
+        addLabel({ o: rg, text: rg.name.toUpperCase(), path, size: fs, spacing: fs * 0.55, prio: 840 + Math.log10(rg.area_km2), ...LBL.range });
+      }
       for (const s of ss) {
         const top = d.continentSummits.has(s.id);
         if (!top && s.prominence < minProm) continue;
@@ -5007,6 +5064,15 @@ function drawFeatures(g, layer) {
             prio: ocean ? 900 + Math.log10(b.area_km2) : 800 + Math.log10(b.area_km2), ...LBL.sea });
           if (mode === 'full' && size > thr * 2) addLabel({ o: b, text: fmtElev(b.deepest.elev), x: X, y: Y + fs + 4, size: 9.5, prio: 300, symR: 4,
             sym: gg => triangle(gg, X, Y + fs + 4, 4, '#1f4f9a', true), ...LBL.sea });
+        }
+      }
+      for (const gf of d.gulfs || []) {
+        const size = Math.sqrt(gf.area_km2) / km;
+        if (size < thr * (gf.kind === 'sea' ? 1.0 : 0.7)) continue;
+        for (const [X, Y] of fScreens(gf.at.lat, gf.at.lon)) {
+          const fs = gf.kind === 'sea' ? 12 : gf.kind === 'gulf' ? 11 : 10;
+          addLabel({ o: gf, text: gf.name, x: X, y: Y, anchor: 'c', size: fs, italic: true, spacing: gf.kind === 'bay' ? 0 : 1,
+            prio: (gf.kind === 'sea' ? 860 : gf.kind === 'gulf' ? 780 : 640) + Math.log10(gf.area_km2), ...LBL.sea });
         }
       }
       break;
@@ -5074,7 +5140,8 @@ function featureClick(X, Y) {
 function openFeatCard(o, rename) { feat.card = o.id; feat.renaming = !!rename && !!feat.data.can_rename; featCardRefresh(); }
 function closeFeatCard() { feat.card = null; $('feat-card').style.display = 'none'; }
 function featKindName(o) {
-  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano' }[o.group] || 'Feature';
+  return { landmasses: o.kind === 'continent' ? 'Continent' : 'Island', summits: 'Summit', basins: 'Ocean basin', watersheds: o.endorheic ? 'Endorheic basin' : 'Watershed', rivers: 'River', volcanoes: o.kind === 'arc' ? 'Arc volcano' : 'Rift volcano',
+    ranges: 'Mountain range', lakes: o.closed ? 'Closed lake' : 'Lake', gulfs: o.kind === 'sea' ? 'Sea' : o.kind === 'gulf' ? 'Gulf' : 'Bay' }[o.group] || 'Feature';
 }
 function placeText(p) { return `${fmtLatLon(p.lon, p.lat)} · x ${p.x} z ${p.z}`; }
 function featCardRefresh() {
@@ -5119,6 +5186,19 @@ function featCardRefresh() {
     case 'rivers':
       h += kv('Length (main stem)', `${o.length_km.toLocaleString('en-US')} km`) + kv('Discharge at the mouth', `${o.discharge_m3s.toLocaleString('en-US')} m³/s`) +
         kv('Strahler order', o.order) + kv(o.endorheic ? 'Ends in' : 'Mouth', placeText(o.mouth)) + kv('Source', `${fmtElev(o.source.elev)}`);
+      break;
+    case 'ranges':
+      h += kv('Area', fmtKm2(o.area_km2)) + kv('Length × width', `${o.length_km.toLocaleString('en-US')} × ${o.width_km.toLocaleString('en-US')} km`) +
+        kv('Highest point', fmtElev(o.top.elev)) + kv('Mean height', fmtElev(o.mean_elev)) + kv('Summits (≥ 400 m prominence)', o.summits) +
+        `<div class="hint">Mountain land by the UNEP-WCMC classes (Kapos et al. 2000) on the planet grid, parted by major river valleys. Highest at ${placeText(o.top)}</div>`;
+      break;
+    case 'lakes':
+      h += kv('Area', fmtKm2(o.area_km2)) + kv('Surface', fmtElev(o.level)) + kv('Depth (grid)', fmtElev(o.depth_m)) + kv('Catchment', fmtKm2(o.catchment_km2)) +
+        `<div class="hint">${o.closed ? 'No outlet: evaporation takes all its inflow (a terminal lake, likely saline).' : 'Fills its basin and spills downstream.'} The planet grid's lakes (about ${d.cell_km} km cells), not the carved lakes of the detail tiles.</div>`;
+      break;
+    case 'gulfs':
+      h += kv('Area', fmtKm2(o.area_km2)) + kv('Mouth', `${o.mouth_km.toLocaleString('en-US')} km`) + kv('Enclosed', `${Math.round(o.enclosure * 100)} % of the horizon`) +
+        `<div class="hint">Water mostly ringed by land that passes the semicircle test for a bay. ${placeText(o.at)}</div>`;
       break;
     case 'volcanoes':
       h += kv('Height', fmtElev(o.at.elev)) + `<div class="hint">${o.kind === 'arc' ? 'Above a subduction zone, on the overriding plate.' : 'On a spreading ridge that reaches above the sea.'} ${placeText(o.at)}</div>`;
@@ -6120,9 +6200,11 @@ function exPrefs() { try { return JSON.parse(localStorage.getItem('tdx-export') 
 function exSavePrefs() {
   try {
     localStorage.setItem('tdx-export', JSON.stringify({ w: $('ex-width').value, q: $('ex-quality').value, comp: $('ex-comp').checked, names: $('ex-names').checked,
-      arrows: $('ex-arrows').checked, grat: $('ex-grat').checked }));
+      arrows: $('ex-arrows').checked, grat: $('ex-grat').checked, geo: exGeoCats() }));
   } catch (_) {}
 }
+/** The geographic name categories ticked in the export dialog. */
+function exGeoCats() { return [...$('ex-geo').querySelectorAll('input[data-geo]:checked')].map(c => c.dataset.geo); }
 function fmtSecs(s) { return s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
 function selCentre(b) {
   if (b.type === 'geo') { const span = ((b.lon1 - b.lon0) % 360 + 360) % 360 || 360; return { lat: (b.lat0 + b.lat1) / 2, lon: wrapDeg(b.lon0 + span / 2) }; }
@@ -6137,6 +6219,12 @@ openExport = function () {
   if (pr.w) $('ex-width').value = pr.w;
   if (pr.q) $('ex-quality').value = pr.q;
   for (const [id, k] of [['ex-comp', 'comp'], ['ex-names', 'names'], ['ex-arrows', 'arrows'], ['ex-grat', 'grat']]) if (typeof pr[k] === 'boolean') $(id).checked = pr[k];
+  if (Array.isArray(pr.geo)) $('ex-geo').querySelectorAll('input[data-geo]').forEach(c => { c.checked = pr.geo.includes(c.dataset.geo); });
+  const nFront = state.frontiers.filter(frontierVisible).length;
+  $('ex-front').checked = !!LAYER.frontiers.on && nFront > 0;
+  $('ex-front').disabled = !nFront;
+  $('ex-front').parentElement.title = nFront ? `${nFront} frontier${nFront === 1 ? '' : 's'} over every picture (the composite and each layer): a colour tint on land, borders and names, as on the map`
+    : 'No frontiers to draw (MapFrontiers has none shown in this page)';
   let lastG = '';
   const vk = v === 'map' ? 'map' : viewKind();
   $('ex-layers').innerHTML = exportableLayers().map(l => {
@@ -6151,12 +6239,34 @@ openExport = function () {
     else if (pj === 'equi' || pj === 'robin') { areas.push(['world', 'Whole planet']); if (v === 'equi' || v === 'robin') areas.push(['view', 'Current view']); if (hasBox) areas.push(['box', 'Selected area']); }
     else if (pj === 'globe') { areas.push(['world', 'The hemisphere about the centre']); if (hasBox) areas.push(['box', 'Selected area, seen from above its centre']); }
     else areas.push(['world', 'Pole to 12° past the equator']);
+    const cutFr = state.frontiers.filter(frontierVisible);
+    if (pj !== 'north' && pj !== 'south' && cutFr.some(f => f.shape !== 'path')) areas.push(['cut', 'Cut out a frontier']);
+    if (ex.cutId != null && areas.some(a => a[0] === 'cut')) $('ex-area').innerHTML = '<option value="cut"></option>', $('ex-area').value = 'cut';
     const prev = $('ex-area').value;
     $('ex-area').innerHTML = areas.map(([a, n]) => `<option value="${a}">${n}</option>`).join('');
     $('ex-area').value = areas.some(a => a[0] === prev) ? prev : (areas.some(a => a[0] === 'box') ? 'box' : areas[0][0]);
     const c = pj === 'globe' && $('ex-area').value === 'box' && s ? selCentre(s) : exportCentre();
     $('ex-centre').textContent = pj === 'block' ? '—' : fmtLatLon(c.lon, c.lat) + (pj === 'globe' && $('ex-area').value === 'box' ? ' (the area\'s)' : ' (the view\'s)');
+    // the cut-out: which frontier, and what of it
+    const cut = $('ex-area').value === 'cut';
+    $('ex-dialog').querySelector('.ex-grid').classList.toggle('nocut', !cut);
+    if (cut) {
+      const want = ex.cutId != null ? ex.cutId : $('ex-cut').value || (selectedFrontier() || {}).id;
+      ex.cutId = null;
+      $('ex-cut').innerHTML = cutFr.map(f => `<option value="${escapeHtml(String(f.id))}" ${f.shape === 'path' ? 'disabled' : ''}>${escapeHtml(frontierTitle(f))}${f.shape === 'path' ? ' (a path: no area)' : ''}</option>`).join('');
+      const ok = cutFr.find(f => String(f.id) === String(want) && f.shape !== 'path') || cutFr.find(f => f.shape !== 'path');
+      if (ok) $('ex-cut').value = String(ok.id);
+      $('ex-centre').textContent = '— (the frontier\'s box)';
+      $('ex-cut-note').textContent = 'Transparent outside the frontier' + ($('ex-cut-water').checked ? '' : ' and on its sea and lakes') + '; names and lines are cut to it too.';
+    }
     $('ex-grat').disabled = !P;
+    const geoOn = P && $('ex-names').checked;
+    $('ex-geo').classList.toggle('off', !geoOn);
+    $('ex-geo').querySelectorAll('input').forEach(c => { c.disabled = !geoOn; });
+    $('ex-geo-note').textContent = !P ? 'Geographic names need a planet world: an endless world has no planet-wide map of peaks, ranges, seas or lakes. Frontier, waypoint and ruler names still come.'
+      : !$('ex-names').checked ? '' : !$('ex-comp').checked && exGeoCats().length ? 'No composite: each layer also comes as labelled/<id>.png with the names.' : '';
+    if ($('ex-front').checked && [...$('ex-layers').querySelectorAll('input:checked')].length)
+      $('ex-geo-note').textContent = ($('ex-geo-note').textContent + ' Frontiers: each layer also comes as labelled/<id>.png with them.').trim();
     $('ex-note').textContent = 'Coarse data are drawn smooth at the picture\'s pixels (no cells). Rivers, lakes and biomes come with detail tiles.' +
       ' Weather layers are at the time in the Weather panel.' + (ruler.pts.length > 1 && LAYER.ruler && LAYER.ruler.on ? ' The ruler\'s path is included.' : '');
     const n = [...$('ex-layers').querySelectorAll('input:checked')].length + ($('ex-comp').checked ? 1 : 0);
@@ -6166,7 +6276,8 @@ openExport = function () {
   };
   ex.sync = sync;
   $('ex-proj').onchange = sync; $('ex-area').onchange = sync; $('ex-width').onchange = sync; $('ex-quality').onchange = sync;
-  for (const id of ['ex-comp', 'ex-names', 'ex-arrows', 'ex-grat']) $(id).onchange = sync;
+  for (const id of ['ex-comp', 'ex-names', 'ex-arrows', 'ex-grat', 'ex-front', 'ex-cut', 'ex-cut-water', 'ex-cut-border', 'ex-cut-tint']) $(id).onchange = sync;
+  $('ex-geo').onchange = sync;
   $('ex-layers').onchange = sync;
   sync();
   $('ex-status').textContent = ''; $('ex-prog').style.display = 'none'; $('ex-dl').style.display = 'none';
@@ -6182,16 +6293,24 @@ function exportBody() {
     else { const g = exportCentre(), c = state.planet ? geoToBlock(g.lon, g.lat) : [0, 0], h = 20000; selection = { type: 'block', x0: c[0] - h, z0: c[1] - h, x1: c[0] + h, z1: c[1] + h }; }
   } else if (area === 'box' && state.sel) { selection = state.sel; if (pj === 'globe') centre = selCentre(state.sel); }
   else if ((pj === 'equi' || pj === 'robin') && area === 'view') selection = currentGeoBox() || { type: 'world' };
+  // a cut-out: the frontier's block box (planets turn it into the projection's own box), and only that frontier
+  const cf = area === 'cut' ? state.frontiers.find(f => String(f.id) === $('ex-cut').value && f.shape !== 'path') : null;
+  if (cf) { selection = frontierCutBox(cf) || selection; if (pj === 'globe') centre = selCentre(selection); }
   const layers = [...$('ex-layers').querySelectorAll('input:checked')].map(c => c.dataset.id);
   const vk = pj === 'block' ? 'map' : pj === 'north' || pj === 'south' ? 'polar' : pj;
   const composite = $('ex-comp').checked ? LAYERS.filter(l => l.reg && l.reg.export && l.reg.export !== 'vector' && l.on && l.op > 0 && !whyOff(l, vk)
     && !(l.reg.features && featMode(l) !== 'full')).map(l => [l.id, l.op]) : [];
+  const vectors = exportVectors();
+  if (cf) vectors.frontiers = [exportFrontier(cf)];
   return { projection: pj, selection, centre, width: +$('ex-width').value, layers, composite, quality: $('ex-quality').value, labels: $('ex-names').checked,
+    geo_labels: state.planet && $('ex-names').checked ? exGeoCats() : [],
     options: { season: state.seasonMode, phys: state.phys.land, clouds: state.cloudStyle, satclouds: state.satClouds ? '1' : '0', satsun: state.satSun, satnight: state.satNight ? '1' : '0',
       filter: filterRanges().map(x => `${x.ch}:${x.lo}:${x.hi}`).join(',') },
     clock: state.wx.fixed != null ? state.wx.fixed : state.wx.live ? null : state.wx.clock,
     arrows: $('ex-arrows').checked, graticule: $('ex-grat').checked && LAYER.graticule.on,
-    vectors: exportVectors(), title: String(state.seed) };
+    frontiers: { draw: cf ? $('ex-cut-tint').checked : $('ex-front').checked, opacity: LAYER.frontiers.op },
+    cutout: cf ? { frontier: exportFrontier(cf), water: $('ex-cut-water').checked, border: $('ex-cut-border').checked } : null,
+    vectors, title: String(state.seed) + (cf ? '-' + (frontierName(cf) || 'frontier').replace(/[^A-Za-z0-9_-]+/g, '_').slice(0, 24) : '') };
 }
 let exEstT = null;
 function exEstimate() {
