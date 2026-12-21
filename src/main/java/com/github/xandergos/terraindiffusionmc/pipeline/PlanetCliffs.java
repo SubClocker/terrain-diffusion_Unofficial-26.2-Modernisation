@@ -19,7 +19,8 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
  *   <li><b>Scarps</b>: where the hint rises steeply through 200-320 m (stepped basin rims, escarpment margins, rift
  *   shoulders, range fronts) a scarp of 50-220 m stands on a warped line; behind its top the ground falls back to
  *   the model's ground over 3 to 5 km.</li>
- *   <li><b>Uplands</b>: land hinted at about 300-600 m gets hills of up to 70 m.</li>
+ *   <li><b>Uplands</b>: land hinted at about 300-600 m gets hills of up to 70 m (placed relief only: with the plates
+ *   the model draws the relief inside a cell, steered by how rugged the plates' eroded relief is).</li>
  * </ul>
  * Sea stays sea and land stays land (nothing is raised at or below sea level, the lift comes in over the first
  * 0.75 m above it); nothing is lowered. Rivers and lakes keep their valleys: the lift is nothing beside their water
@@ -116,7 +117,10 @@ final class PlanetCliffs {
         // the hint on its own lattice (nodes on the pixel corners k * HS, which the pole fold maps onto themselves),
         // and its slope
         float[] eh = null, gh = null;
-        if (anyRelief && (SCARPS || HILLS)) {
+        // (with the plates no hills of noise: the relief inside a cell is the model's, its ruggedness steered by the
+        // eroded relief of the plates, PlanetOrogeny.rugged)
+        final boolean hills = HILLS && pm.tectonics() == null;
+        if (anyRelief && (SCARPS || hills)) {
             int a0 = Math.floorDiv(li0, HS) - 1, b0 = Math.floorDiv(lj0, HS) - 1;
             int AH = Math.floorDiv(li0 + RH - 1, HS) + 3 - a0, AW = Math.floorDiv(lj0 + RW - 1, HS) + 3 - b0;
             float[] node = new float[AH * AW];
@@ -221,7 +225,7 @@ final class PlanetCliffs {
                             act[p] = true;
                         }
                     }
-                    if (HILLS) {
+                    if (hills) {
                         float wh = w * smooth(220f, 320f, e) * smooth(760f, 600f, e);
                         if (wh > 0f) {
                             float hn = clamp01(0.5f + 0.8f * n(N_HILL, cp, 1700)) * (0.75f + 0.5f * clamp01(0.5f + 0.8f * n(N_HILL2, cp, 5200)));

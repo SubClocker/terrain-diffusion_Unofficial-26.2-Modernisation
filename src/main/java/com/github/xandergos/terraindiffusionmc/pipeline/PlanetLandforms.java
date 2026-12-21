@@ -76,6 +76,11 @@ final class PlanetLandforms {
     /** Glacial: how cold each grid cell is for its ranges, 0-1. */
     final float[] gCold;
     private final boolean pied, glac;
+    /**
+     * Whether the plates set the provinces' heights: the ground they stand on is then the plates' (a back-arc's heat, a
+     * swell), basin and range only cuts tilted blocks into it and a mesa plateau is only cut down in steps from it.
+     */
+    private final boolean fromPlates;
     private final double cosShift, sinShift;
     private final FastNoiseLite nEdge, nWarp, nSeg, nMesa, nMesa2, nFoot, nGlac;
 
@@ -147,6 +152,11 @@ final class PlanetLandforms {
             gFlat = gFlatD = gTrap = null;
         }
         final float[] roll = tc != null ? tc.gRoll : null;
+        fromPlates = tc != null && tc.iso != null;
+        // with the plates: how much the young (back-arc heat, dynamic, swell) uplift raised the platform (m)
+        final float[] young = new float[GW * GH];
+        if (fromPlates)
+            for (int k = 0; k < young.length; k++) young[k] = tc.iso.hotNow[k] + tc.iso.dynamic[k] + tc.iso.swell[k];
         final int N = GW * GH;
         double[] latDeg = new double[GH];
         for (int g = 0; g < GH; g++) latDeg[g] = Math.toDegrees(Math.asin(sinLat[g]));
@@ -160,8 +170,10 @@ final class PlanetLandforms {
         // ---- mesas and dissected plateaus: dry interior uplands
         if (on(MESA) && rnd.nextDouble() < 0.8) {
             int n = (int) Math.round(perEarth * (0.6 + 2.2 * rnd.nextDouble()));
+            // (with the plates: flat-lying cover lifted by a young broad uplift, undeformed: the Colorado Plateau)
             place(out, rnd, n, MESA, 200, 420, k -> land[k] && dist[k] > 200 && range[k] < 600 && gP[k] < 620
-                    && Math.abs(latDeg[k / GW]) > 10 && Math.abs(latDeg[k / GW]) < 52 && area[k] > 2 && wLat[k / GW] > 0.99,
+                    && Math.abs(latDeg[k / GW]) > 10 && Math.abs(latDeg[k / GW]) < 52 && area[k] > 2 && wLat[k / GW] > 0.99
+                    && (!fromPlates || young[k] > 500 && tc.thickNow[k] < 20 && tc.colFlux[k] <= 0),
                     k -> 1, dist, cosLat, sinLat, cosLon, sinLon, p -> {
                         p.p0 = 1300 + 700 * rnd.nextDouble();  // top level (m)
                         p.p1 = 260 + 200 * rnd.nextDouble();   // riser (m)
@@ -171,7 +183,11 @@ final class PlanetLandforms {
         // ---- basin and range: dry interiors, most behind active margins
         if (on(BR) && rnd.nextDouble() < 0.9) {
             int n = (int) Math.round(perEarth * (1 + 3 * rnd.nextDouble()));
-            place(out, rnd, n, BR, 230, 520, k -> land[k] && dist[k] > 220 && range[k] < 700 && plat[k] < 700 && gP[k] < 480
+            // (with the plates: only where the crust stretches, behind a margin whose past flat slab rolled back; the
+            // climate does not decide where it is)
+            place(out, rnd, n, BR, 230, 520, fromPlates
+                    ? k -> land[k] && dist[k] > 150 && roll[k] > 0.3 && range[k] < 1500 && wLat[k / GW] > 0.99
+                    : k -> land[k] && dist[k] > 220 && range[k] < 700 && plat[k] < 700 && gP[k] < 480
                     && Math.abs(latDeg[k / GW]) > 12 && Math.abs(latDeg[k / GW]) < 52 && area[k] > 2 && wLat[k / GW] > 0.99,
                     k -> 0.25 + act[k] + (roll != null ? 3 * roll[k] : 0), dist, cosLat, sinLat, cosLon, sinLon, p -> {
                         p.p0 = 900 + 500 * rnd.nextDouble();     // basin floor (m)
@@ -181,7 +197,8 @@ final class PlanetLandforms {
                     });
         }
         // ---- domes and massifs: old interiors
-        if (on(DOME)) {
+        // (with the plates the domes are the plume swells, ContinentalIsostasy, with their volcanic fields)
+        if (on(DOME) && !fromPlates) {
             int n = (int) Math.round(perEarth * (1 + 5 * rnd.nextDouble()));
             place(out, rnd, n, DOME, 55, 140, k -> land[k] && dist[k] > 240 && range[k] < 500 && plat[k] < 500
                     && Math.abs(latDeg[k / GW]) < 60 && wLat[k / GW] > 0.99,
@@ -490,7 +507,8 @@ final class PlanetLandforms {
                 // ranges of uneven height, broken into segments en echelon
                 double seg = smooth(-0.5, 0.0, sph(nSeg, pu, p.off)) * (0.7 + 0.3 * sph(nSeg, pu, p.off + 333));
                 double rel = blk * seg;
-                add += m * (p.p0 + p.p1 * rel);
+                // (with the plates the floor is the stretched back-arc's own: blocks above it, basins below its mean)
+                add += fromPlates ? m * p.p1 * (rel - 0.3) : m * (p.p0 + p.p1 * rel);
                 a *= 1 - m;
                 plat *= 1 - m;
                 rugMul = lever(rugMul, m, smooth(0.05, 0.5, rel));
@@ -501,7 +519,7 @@ final class PlanetLandforms {
                 double fl = Math.floor(q), fr = q - fl;
                 double lev = Math.min(p.p2, fl + smooth(0.84, 0.98, fr));
                 double riser = smooth(0.78, 0.88, fr) * smooth(1.0, 0.94, fr);
-                add += m * (p.p0 - p.p1 * (p.p2 - lev));
+                add += fromPlates ? -m * p.p1 * (p.p2 - lev) : m * (p.p0 - p.p1 * (p.p2 - lev));
                 a *= 1 - m;
                 b *= 1 - 0.6 * m;
                 plat *= 1 - m;

@@ -500,9 +500,10 @@ public final class TerrainDiffusionConfig {
 
     /**
      * Planet worlds: mountain ranges, plateaus and the sea floor from simulated plate motions and the erosion of
-     * what they raise, instead of placed by the coasts. Read when a planet world is created; it keeps its choice.
+     * what they raise, instead of placed by the coasts. Read when a planet world is created; it keeps its choice. On
+     * by default.
      */
     public static boolean planetTectonics() {
-        return readBoolean("worldgen.planet_tectonics", false);
+        return readBoolean("worldgen.planet_tectonics", true);
     }
 }

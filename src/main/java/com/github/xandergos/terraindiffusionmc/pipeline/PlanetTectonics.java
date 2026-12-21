@@ -1673,6 +1673,8 @@ final class PlanetTectonics {
 
     /** Weak zones of the continents: 1 an old suture, 2 a failed rift arm. */
     byte[] weak;
+    /** Failed rift arms: when they stretched (Myr ago, their ocean's opening) and how much (0-1, inland less). */
+    float[] ageFailed, failedStrength;
     /** Inversion of weak zones under far-field compression: thickening rate (m/Myr) over the last {@link #INV_MYR} Myr. */
     float[] thickInv;
     /** Far-field compression (0-1.3) transmitted into each continental cell. */
@@ -1686,6 +1688,8 @@ final class PlanetTectonics {
      */
     private void failedRifts(SplittableRandom rnd) {
         weak = new byte[N];
+        ageFailed = new float[N];
+        failedStrength = new float[N];
         for (int k = 0; k < N; k++) if (paleoD != null && paleoSrc[k] >= 0 && paleoD[k] < 1) weak[k] = 1;
         for (int b = 0; b < blockArea.length; b++) {
             if (blockArea[b] < 6) continue;
@@ -1700,10 +1704,17 @@ final class PlanetTectonics {
                 double[] t = gradDir(dCoast, k0);
                 if (t == null) continue;
                 double len = 450 + 650 * rnd.nextDouble(), turn = 0;
+                // (when its ocean opened, and how far it got: stronger near the margin, fading inland)
+                final float opened = ageFlank[k0] > 0 ? ageFlank[k0] : 150f;
                 for (double s = 0; s < len; s += 30) {
                     final double[] pp = p;
+                    final float str = (float) (1 - 0.6 * s / len);
                     near(pp, 28, (k, d) -> {
-                        if (block[k] == id) weak[k] = 2;
+                        if (block[k] == id) {
+                            weak[k] = 2;
+                            ageFailed[k] = opened;
+                            failedStrength[k] = Math.max(failedStrength[k], str);
+                        }
                     });
                     turn = 0.8 * turn + 0.12 * (rnd.nextDouble() - 0.5);
                     t = PlanetOrogeny.turn(p, t, turn);
@@ -1896,9 +1907,7 @@ final class PlanetTectonics {
             double e = Math.max(150, Math.min(1200, b * 1000 / (3300 * vMs * wM)));
             double rf = Math.max(45, Math.min(160, 0.38 * rad));
             plumes.add(new double[]{q[0], q[1], q[2], b, rad, e, rf});
-            // dynamic uplift, as the equivalent crustal load over HOT_MYR (the surface rises by 1 - rho_c / rho_m of it)
-            double rate = e / (1 - 2700.0 / 3300.0) / HOT_MYR;
-            near(q, 2.3 * rad, (k, d) -> thickHot[k] += (float) (rate * Math.exp(-(d / rad) * (d / rad))));
+            // (the swell is dynamic uplift, not thicker crust: ContinentalIsostasy raises it, thickHot stays 0)
             near(q, rf * 1.4, (k, d) -> {
                 if (block[k] != 0) gVolc[k] = (float) Math.max(gVolc[k], smooth(rf * 1.35, rf * 0.6, d));
             });
@@ -2073,11 +2082,28 @@ final class PlanetTectonics {
     static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gP, float[] gT, double[] wLat) {
         PlanetTectonics t = new PlanetTectonics(seed, supercontinent, e0, shift);
         t.seaFloor(e0, gT);
-        float[] base = new float[N];
-        for (int k = 0; k < N; k++) base[k] = e0[k] > 0 ? 0.8f * e0[k] : 0f;
-        t.erode(base, gP, wLat, seed);
+        t.iso = new ContinentalIsostasy(t);
+        // the run starts from the old platform (freeboard, stretched margins, aulacogens, old orogens' heat) above a
+        // floor at the sea, and wears it down; what rose since (back-arc heat, dynamic topography, swells, rift floors)
+        // rises during the run
+        float[] floor = new float[N], start = new float[N];
+        for (int k = 0; k < N; k++) {
+            floor[k] = e0[k] > 0 ? 1f : 0f;
+            start[k] = e0[k] > 0 ? Math.max(0f, t.iso.platformOld[k] - 1f) : 0f;
+        }
+        t.relief0 = start;
+        t.erode(floor, gP, wLat, seed);
+        // (the relief above the isostatic platform: the ranges, their basins and what erosion took)
+        for (int k = 0; k < N; k++) t.relief[k] = floor[k] > 0 ? t.surface[k] - t.iso.platform[k] : 0f;
         return t;
     }
+
+    /** The continents' platform, swells, dynamic topography and stretched basins ({@link ContinentalIsostasy}). */
+    ContinentalIsostasy iso;
+    /** Land surface (m above the sea) after uplift and erosion: the platform plus the relief; 0 at sea. */
+    float[] surface;
+    /** The surface (m above the base) the erosion run starts from, or null for none. */
+    float[] relief0;
 
     void erode(float[] base, float[] gP, double[] wLat, long seed) {
         com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Grid g = new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Grid();
@@ -2115,9 +2141,25 @@ final class PlanetTectonics {
         p.times = new double[ts.size()];
         for (int i = 0; i < p.times.length; i++) p.times[i] = ts.get(i);
         p.seed = seed;
+        // erodibility, calibrated once (Earth 3997601788640906987) so that the land's hypsometry is Earth's: on a
+        // 30 km grid every cell is a channel, so the grid's K is well below a single channel's
+        p.k = Double.parseDouble(System.getProperty("td.planet.lemK", "3.5e-7"));
         com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Result r =
-                com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.run(g, base, fixed, runoff, null, null, this::rate, p);
+                com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.run(g, base, fixed, runoff, null, relief0,
+                        new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Thickening() {
+                            @Override
+                            public void rate(double t0, double t1, float[] out) {
+                                PlanetTectonics.this.rate(t0, t1, out);
+                            }
+
+                            @Override
+                            public void surface(double t0, double t1, float[] out) {
+                                if (iso != null) iso.surface(t0, t1, out);
+                            }
+                        }, p);
         relief = r.relief;
+        surface = new float[N];
+        for (int k = 0; k < N; k++) surface[k] = base[k] > 0 ? base[k] + relief[k] : 0f;
         erosionRate = r.erosionRate;
         drainage = r.drainage;
     }

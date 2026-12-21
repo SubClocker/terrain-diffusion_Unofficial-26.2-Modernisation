@@ -31,12 +31,14 @@ import java.util.stream.IntStream;
  * these rules but are the eroded relief of {@link PlanetTectonics} (subduction, collision, rifts, old sutures,
  * passive-margin shoulders, hotspots), the coasts take their kind (active, collision, escarpment) from the plates,
  * the sea floor is the plates' (ridges, trenches, arcs, seamount chains), and how rugged the hint says the ground is
- * follows the local relief of that eroded surface. The uplands, hills, cliffs, peninsula spines and landforms stay.
+ * follows the local relief of that eroded surface. The ground they stand on is the continental platform of
+ * {@link ContinentalIsostasy}, not uplands, basins and hills of noise; small islands get no random mountains and
+ * peninsulas no template spines. Cliffs and the geological provinces stay (some placed by the plates).
  *
- * <p><b>How much.</b> Two gains (uplands, ranges) are solved per world so that the share of the land outside the
- * polar regions above 1,000 m and above 2,000 m is Earth's ({@link #TARGET_1000}, {@link #TARGET_2000}) in what
- * the model makes of the hint ({@link #modelOf}). The plates' relief is in metres already: its gain is at most 1,
- * and only lowered (to 0.7 at most) where it stands higher than Earth's.
+ * <p><b>How much.</b> Without the plates, two gains (uplands, ranges) are solved per world so that the share of the
+ * land outside the polar regions above 1,000 m and above 2,000 m is Earth's ({@link #TARGET_1000},
+ * {@link #TARGET_2000}) in what the model makes of the hint ({@link #modelOf}). With the plates the heights are in
+ * metres from the physics: no gains, the shares are only measured.
  */
 final class PlanetOrogeny {
     static boolean enabled = !"false".equals(System.getProperty("td.planet.orogeny"));
@@ -65,8 +67,12 @@ final class PlanetOrogeny {
     final boolean fromPlates;
     /** With the plates: a compact read-only copy of them for maps (plate of each cell, crust age, boundaries); else null. */
     PlanetMap.Tectonics tectonics;
+    /** With the plates: the plates themselves (null without). */
+    PlanetTectonics tect;
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
     private float[] gRug, gFloor;
+    /** With the plates: the continental platform the relief stands on (m; {@link ContinentalIsostasy}), 0 at sea. */
+    private float[] gBase;
     /** The plates' sea floor, sampled at any position (null without the plates). */
     PlanetSeaFloor sea;
     float gainA = 1, gainB = 1;
@@ -204,7 +210,11 @@ final class PlanetOrogeny {
             gFloor = tect.floor.clone();
             for (int k = 0; k < N; k++) if (!(gFloor[k] == gFloor[k])) gFloor[k] = Math.min(gridE0[k], -200f);
             float[] z = new float[N];
-            for (int k = 0; k < N; k++) z[k] = gridE0[k] > 0 ? 0.8f * gridE0[k] + tect.relief[k] : 0f;
+            gBase = new float[N];
+            for (int k = 0; k < N; k++) {
+                z[k] = gridE0[k] > 0 ? tect.surface[k] : 0f;
+                gBase[k] = gridE0[k] > 0 ? tect.iso.platform[k] : 0f;
+            }
             for (int g = 0; g < GH; g++)
                 for (int c = 0; c < GW; c++) {
                     int k = g * GW + c;
@@ -224,6 +234,7 @@ final class PlanetOrogeny {
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
         this.tectonics = tect == null ? null : PlanetMap.Tectonics.of(tect);
+        this.tect = tect;
         final PlanetTectonics tc = tect;
 
         // ---- landmasses and their true areas (M km2)
@@ -420,6 +431,8 @@ final class PlanetOrogeny {
             hE[i] = 550 + 650 * rnd.nextDouble();
             // small landmasses: three in five are mountainous (island arcs, rifted blocks)
             hI[i] = area[i] < 0.4 && rnd.nextDouble() < 0.6 ? (600 + 2200 * rnd.nextDouble()) * Math.min(1, Math.sqrt(area[i] / 0.08)) : 0;
+            // (with the plates, an island's relief is what its plates raised: an arc, a fragment, a hotspot volcano)
+            if (plates) hI[i] = 0;
         }
         IntStream.range(0, GH).parallel().forEach(g -> {
             double wLat = this.wLat[g];
@@ -431,7 +444,8 @@ final class PlanetOrogeny {
                     // at sea are volcanic islands
                     double far = smooth(120, 220, d);
                     gOpen[k] = (float) (wLat * Math.max(far, aCliff[k]));
-                    gRange[k] = (float) (1500 * far);
+                    // (with the plates, volcanic islands are the sea floor's: hotspot chains and arcs)
+                    gRange[k] = tc != null ? 0f : (float) (1500 * far);
                     gCliff[k] = (float) Math.max(aCliff[k], 0.8 * far);
                     continue;
                 }
@@ -445,8 +459,8 @@ final class PlanetOrogeny {
                     if (hI[id] > 0) range = Math.max(range, hI[id] * smooth(-15, 75, d));
                     gRange[k] = (float) range;
                     gPlat[k] = (float) plat;
-                    gOpen[k] = (float) (wLat * Math.max(Math.max(smooth(30, 240, d), smooth(300, 1200, range)),
-                            Math.max(aCliff[k], hI[id] > 0 ? 1 : 0)));
+                    // (no coastal-plain rule: the plain is the passive margin's stretched rim, ContinentalIsostasy)
+                    gOpen[k] = (float) wLat;
                     continue;
                 }
                 if (aAct[k] > 0.01 && area[id] > 0.4) {
@@ -518,7 +532,8 @@ final class PlanetOrogeny {
                 chains.add(ch);
             }
         }
-        if (pen != null)
+        // (with the plates a peninsula's mountains are the plates'; its template spine is left out)
+        if (pen != null && tc == null)
             for (double[][] sp : pen.spines()) {
                 Chain ch = new Chain();
                 ch.kind = K_SPINE;
@@ -752,6 +767,7 @@ final class PlanetOrogeny {
      */
     private double[] shape(double col, double row, double[] pu) {
         double open = PlanetMap.bilinear(gOpen, col, row), cliff = PlanetMap.bilinear(gCliff, col, row);
+        if (fromPlates) return shapePlates(col, row, pu, open, cliff);
         if (open < 1e-3) return new double[]{0, 0, cliff, 0, 1, 0};
         double env = PlanetMap.bilinear(gRange, col, row), plat = PlanetMap.bilinear(gPlat, col, row);
         double u2 = sph(nU2, pu), u = sph(nU1, pu) + 0.4 * u2;
@@ -789,6 +805,24 @@ final class PlanetOrogeny {
         return new double[]{open * a, open * (plat + b - 0.8 * Math.min(plat, b)), cliff, open * r[3], r[4], open * r[6]};
     }
 
+    /**
+     * With the plates: no uplands, basins or hills of noise. The ground is the continental platform
+     * ({@link ContinentalIsostasy}: freeboard, stretched margins and aulacogens) plus the relief the plates' uplift,
+     * dynamic topography and swells left after erosion and flexure (foreland basins and forebulges included); a
+     * cliffed coast still stands high from the shore. Returns {@link #shape}'s values and, last, the platform (m).
+     */
+    private double[] shapePlates(double col, double row, double[] pu, double open, double cliff) {
+        double base = PlanetMap.bilinear(gBase, col, row);
+        double env = PlanetMap.bilinear(gRange, col, row), plat = PlanetMap.bilinear(gPlat, col, row);
+        double a = 0;
+        // a cliffed coast stands high from the shore on: a coastal upland of 100 to 500 m, uneven along the coast
+        if (cliff > 0.05) a = Math.max(a, cliff * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, pu, 97))) * (0.85 + 0.3 * sph(nH1, pu)) - Math.max(0, base + env));
+        double[] r = {a, env, Math.max(0, env), 0, 1, plat, 0};
+        if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r);
+        // (a province that replaces the plateau takes it out of the relief)
+        return new double[]{open * r[0], open * (r[1] - (plat - r[5])), cliff, open * r[3], r[4], open * r[6], base};
+    }
+
     /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
     double latWeight(double row) {
         double gy = (Math.max(-PlanetMap.ZP, Math.min(PlanetMap.ZP, row)) - GR0) / G;
@@ -803,6 +837,14 @@ final class PlanetOrogeny {
     }
 
     private static double lift(double e0, double[] ab, double ga, double gb) {
+        if (ab.length > 6) {
+            // with the plates: the platform and its relief; the lowland field only keeps land land at the coast
+            double c1 = 1 - Math.min(1, ab[2]);
+            double rel = ga * ab[0] + gb * ab[1] + ab[3];
+            double e = ab[6] + smooth(0, 6 + 110 * c1 * c1, Math.max(e0, ab[6])) * rel;
+            e = Math.max(e, 0.4 * e0);
+            return e > 5600 ? 5600 + 1200 * Math.tanh((e - 5600) / 1200) : e;
+        }
         // (lowlands a fifth lower: the model lifts them; the relief comes in over the first metres above the sea on
         // a cliffed coast, over the first 100 m on a low one)
         double c1 = 1 - Math.min(1, ab[2]);
@@ -885,17 +927,16 @@ final class PlanetOrogeny {
             ab[i] = shape((k % GW) * G, Math.max(-ZP, Math.min(ZP, GR0 + (k / GW) * G)), noiseVec(k));
         });
         double ga = 1, gb = 1;
-        for (int it = 0; it < 4; it++) {
-            // (the plates' relief is in metres already: it is only lowered, and at most by 30%, where it stands higher
-            // than Earth's)
-            double lo = fromPlates ? 0.7 : 0.6, hi = fromPlates ? 1.0 : 1.3;
+        // (with the plates the relief is in metres from the physics: no gains are fitted, the shares are only measured)
+        for (int it = 0; it < (fromPlates ? 0 : 4); it++) {
+            double lo = 0.6, hi = 1.3;
             for (int q = 0; q < 14; q++) {
                 gb = 0.5 * (lo + hi);
                 if (share(gridE0, at, ab, n, ga, gb, 2000) > TARGET_2000) hi = gb;
                 else lo = gb;
             }
             lo = 0.3;
-            hi = fromPlates ? 2.2 : 1.5;
+            hi = 1.5;
             for (int q = 0; q < 14; q++) {
                 ga = 0.5 * (lo + hi);
                 if (share(gridE0, at, ab, n, ga, gb, 1000) > TARGET_1000) hi = ga;
