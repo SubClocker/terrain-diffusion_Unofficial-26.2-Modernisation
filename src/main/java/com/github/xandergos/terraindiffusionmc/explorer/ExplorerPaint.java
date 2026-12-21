@@ -397,23 +397,23 @@ final class ExplorerPaint {
             col = g;
         }
         // light
-        double f;
         double ex = switch (r.detail) {
             case PLANET -> sea ? 25 : 40;
             case CLIMATE -> sea ? 12 : 10;
             case NATIVE -> 1.2 + 0.4 * r.level;
         };
-        if (o.satRealSun && r.sunU != null && r.sunU[p] > 0.02f) {
+        double f = 1 + 0.75 * (shadeNW(r.gx[p], r.gz[p], ex) - 1);
+        // the real sun by day; toward the night side it hands over to the north-west light bit by bit (sun 1 to 17 degrees
+        // up), so the two lights never meet in a line across the picture
+        double real = o.satRealSun && r.sunU != null ? smooth(0.02, 0.3, r.sunU[p]) : 0;
+        if (real > 0) {
             double dx = r.gx[p] * ex, dz = r.gz[p] * ex;
             double n = Math.sqrt(1 + dx * dx + dz * dz);
             double cosI = (-dx * r.sunE[p] + dz * r.sunN[p] + r.sunU[p]) / n;
             double ratio = cosI / Math.max(0.12, r.sunU[p]);
-            f = Math.max(0.18, Math.min(1.6, 0.22 + 0.78 * ratio));
-            if (sea) f = 1 + 0.3 * (f - 1);
-        } else {
-            double s = shadeNW(r.gx[p], r.gz[p], ex);
-            f = sea ? 1 + 0.3 * (s - 1) : 1 + 0.75 * (s - 1);
+            f += real * (Math.max(0.18, Math.min(1.6, 0.22 + 0.78 * ratio)) - f);
         }
+        if (sea) f = 1 + 0.3 * (f - 1);
         return scale(col, f);
     }
 

@@ -258,13 +258,26 @@ final class ExplorerGeoLabels {
         return out;
     }
 
-    private static boolean inside(List<float[]> bs, int W, int H) {
-        for (float[] b : bs) if (b[0] < 0 || b[1] < 0 || b[2] > W || b[3] > H) return false;
+    /** The part of the picture that shows something: the globe's disc, a cut-out's shape. */
+    interface Shown {
+        boolean at(double x, double y);
+    }
+
+    private static boolean inside(List<float[]> bs, int W, int H, Shown shown) {
+        for (float[] b : bs) if (!inside(b, W, H, shown)) return false;
         return true;
     }
 
-    /** Places the names, most important first; a name that would overlap one already placed is left out. */
-    static List<Placed> place(List<Cand> cands, int W, int H) {
+    private static boolean inside(float[] b, int W, int H, Shown shown) {
+        if (b[0] < 0 || b[1] < 0 || b[2] > W || b[3] > H) return false;
+        return shown == null || (shown.at(b[0], b[1]) && shown.at(b[2], b[1]) && shown.at(b[0], b[3]) && shown.at(b[2], b[3]));
+    }
+
+    /**
+     * Places the names, most important first; a name that would overlap one already placed, or not fit whole in the part
+     * of the picture that shows something ({@code shown}, null: all of it), is left out.
+     */
+    static List<Placed> place(List<Cand> cands, int W, int H, Shown shown) {
         List<Cand> order = new ArrayList<>(cands);
         order.sort((a, b) -> Double.compare(b.prio, a.prio));
         Grid grid = new Grid();
@@ -278,7 +291,7 @@ final class ExplorerGeoLabels {
             List<Glyph> gl = null;
             List<float[]> bs = null;
             float[] iconBox = c.icon != Icon.NONE ? new float[]{c.x - c.iconR - 1, c.y - c.iconR - 1, c.x + c.iconR + 1, c.y + c.iconR + 1} : null;
-            if (iconBox != null && (iconBox[0] < 0 || iconBox[1] < 0 || iconBox[2] > W || iconBox[3] > H)) continue;
+            if (iconBox != null && !inside(iconBox, W, H, shown)) continue;
             if (c.path != null) {
                 float sp = c.spacing;
                 if (Float.isNaN(sp)) {   // spread over about 60 % of the line as it shows on the picture, within limits
@@ -299,7 +312,7 @@ final class ExplorerGeoLabels {
                 }
                 if (gl == null) continue;
                 bs = boxes(gl, pad);
-                if (!inside(bs, W, H) || anyHit(grid, bs)) continue;
+                if (!inside(bs, W, H, shown) || anyHit(grid, bs)) continue;
             } else if (c.anchor == 2) {
                 float sp = c.spacing, tw = width(adv, sp);
                 float[] sadv = c.sub != null ? advances(font(false, false, c.subSize), c.sub) : null;
@@ -318,7 +331,7 @@ final class ExplorerGeoLabels {
                     }
                     List<float[]> b = boxes(g, pad);
                     if (iconBox != null) b.add(iconBox);
-                    if (inside(b, W, H) && !anyHit(grid, b)) { gl = g; bs = b; break; }
+                    if (inside(b, W, H, shown) && !anyHit(grid, b)) { gl = g; bs = b; break; }
                 }
                 if (gl == null) {
                     if (c.iconAlways && iconBox != null && !grid.hits(iconBox)) {
@@ -332,15 +345,23 @@ final class ExplorerGeoLabels {
                 float ca = (float) Math.cos(c.angle), sa = (float) Math.sin(c.angle);
                 float x0 = c.anchor == 0 ? c.x - tw / 2 * ca : c.x, y0 = c.anchor == 0 ? c.y - tw / 2 * sa : c.y;
                 if (c.anchor == 0 && c.angle == 0 && tw < W - 12) x0 = Math.max(6, Math.min(W - tw - 6, x0));   // slide a centred name in
-                gl = straight(c.text, adv, sp, x0, y0, c.angle, c.size, false);
-                bs = boxes(gl, pad);
-                if (!inside(bs, W, H) || anyHit(grid, bs)) continue;
+                boolean ok = false;
+                // a centred name past the edge of the globe or the cut-out: up to half its length to either side
+                float[] shifts = shown != null && c.anchor == 0 && c.angle == 0 ? SHIFTS : NO_SHIFT;
+                for (float sh : shifts) {
+                    gl = straight(c.text, adv, sp, x0 + sh * tw, y0, c.angle, c.size, false);
+                    bs = boxes(gl, pad);
+                    if (inside(bs, W, H, shown)) { ok = true; break; }
+                }
+                if (!ok || anyHit(grid, bs)) continue;
             }
             for (float[] b : bs) grid.add(b);
             out.add(new Placed(c, gl, true));
         }
         return out;
     }
+
+    private static final float[] NO_SHIFT = {0}, SHIFTS = {0, 0.15f, -0.15f, 0.3f, -0.3f, 0.5f, -0.5f};
 
     private static boolean anyHit(Grid g, List<float[]> bs) {
         for (float[] b : bs) if (g.hits(b)) return true;

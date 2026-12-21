@@ -2067,11 +2067,43 @@ float td_extinction(vec2 d, float celsius) {
 }
 
 /*
+    The light's direction for the cloud shadows when the sun or moon is close to the horizon: no lower
+    than 1.7 degrees up (light from there already crosses some 40 km of cloud layer). The shadows go on
+    through sunset and sunrise with it: they once ended at 0.9 degrees, and for the seconds before the
+    sun was down everything they had kept dark (Photon's light shafts, all over the sky, the undersides
+    of decks) was in full orange sunlight. Only the slope counts, so it is not normalised.
+*/
+const float TD_LOW_LIGHT = 0.03;
+bool td_light_down(vec3 light_dir) {
+    return light_dir.y < -0.06;
+}
+vec3 td_shade_dir(vec3 light_dir) {
+    return vec3(light_dir.x, max(light_dir.y, TD_LOW_LIGHT), light_dir.z);
+}
+
+/*
+    The cosine of the light's angle to a level sheet of cloud (mu0), on the round Earth: a layer 1 km deep
+    is never crossed at less than about sqrt(2 H / R), 1 degree.
+*/
+float td_mu0(float y) {
+    return sqrt(max(y, 0.0) * max(y, 0.0) + 0.0003);
+}
+
+/*
+    A level deck takes in the sunlight crossing its top, E mu0 per area: under a sun lower than 10 degrees
+    ever less (a heap still turns its side to it). 1 above that, where the decks' light was fitted.
+*/
+float td_grazing(float y) {
+    return min(1.0, td_mu0(y) / 0.174);
+}
+
+/*
     How much sunlight (or moonlight) gets through the regional clouds to world position p,
     coming from light_dir (world space, pointing at the light). 1 when clear.
 */
 float td_sun_transmittance(vec3 p, vec3 light_dir, float deep_only) {
-    if (!td_active() || light_dir.y < 0.01) return 1.0;
+    if (!td_active() || td_light_down(light_dir)) return 1.0;
+    light_dir = td_shade_dir(light_dir);
     float lo = max(p.y, uCloudBaseAltitudeY - 900.0 / td_mpb());
     float hi = uCloudTopAltitudeY;
     if (lo >= hi) return 1.0;
@@ -2092,7 +2124,8 @@ float td_sun_transmittance(vec3 p, vec3 light_dir, float deep_only) {
     clouds are; samples 4 to 16.
 */
 float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
-    if (!td_active() || light_dir.y < 0.015) return 1.0;
+    if (!td_active() || td_light_down(light_dir)) return 1.0;
+    light_dir = td_shade_dir(light_dir);
     float mpb = td_mpb();
     float base = td_base_m(), tropo = td_tropo_m();
     float hm0 = td_alt(p.y);
@@ -2150,7 +2183,9 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     shadow (exp(-0.4 od), the forward scattering counted in it).
 */
 vec2 td_upper_shade(vec3 p, vec3 light_dir, bool with_mid) {
-    if (!td_active() || light_dir.y < 0.015) return vec2(1.0, 0.0);
+    if (!td_active() || td_light_down(light_dir)) return vec2(1.0, 0.0);
+    float grazing = td_grazing(light_dir.y);
+    light_dir = td_shade_dir(light_dir);
     float mpb = td_mpb();
     float hm0 = td_alt(p.y);
     float od = 0.0;
@@ -2177,12 +2212,14 @@ vec2 td_upper_shade(vec3 p, vec3 light_dir, bool with_mid) {
     td_lod = saved_lod;
     float direct = exp(-0.4 * od);
     float total = 1.0 / (1.0 + 0.1125 * od);
-    return vec2(direct, max(total - direct, 0.0));
+    // (what a level layer passes on scattered is fed by the light crossing its top: little under a grazing sun)
+    return vec2(direct, max(total - direct, 0.0) * grazing);
 }
 
 // A cheaper, softer cloud shadow from the grid alone (three texture reads, no noise), for vertex shaders.
 float td_sun_transmittance_fast(vec3 p, vec3 light_dir) {
-    if (!td_active() || light_dir.y < 0.01) return 1.0;
+    if (!td_active() || td_light_down(light_dir)) return 1.0;
+    light_dir = td_shade_dir(light_dir);
     float base = uCloudBaseAltitudeY, span = max(uCloudTopAltitudeY - base, 1.0);
     float od = 0.0;
     for (int i = 0; i < 3; i++) {
@@ -2406,6 +2443,14 @@ struct TdLight {
 };
 
 const float TD_ISO = 0.0795775;   // 1 / 4 pi
+
+/*
+    The sunlight at the middle and the high cloud, where the pack gives it (td_sun_at_height set and
+    td_sun_mid, td_sun_high filled before the clouds are drawn): it has crossed less air than at the low
+    cloud's base, so at sunset the cirrus is still pale gold when the cumulus are deep red.
+*/
+bool td_sun_at_height = false;
+vec3 td_sun_mid = vec3(0.0), td_sun_high = vec3(0.0);
 
 /*
     Sunlight scattered towards the viewer by a sample whose optical depth towards the light is od,
@@ -2730,7 +2775,9 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
             td_mid_coarse = false;
         }
         td_view_m = saved_view;
-        vec3 sun = L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
+        vec3 sun = td_sun_at_height ? td_sun_mid : L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
+        // (elements side by side shade each other the more, the more of the sky they fill)
+        sun *= mix(1.0, td_grazing(L.dir.y), (1.0 - sheet_k) * td_saturate(l.g * 1.2));
         float above = 1.0 - 0.4 * td_saturate((hm - td_mid_base_m()) / TD_MID_THICK);
         // (the cirrus above shades it: less straight sunlight, some of it passed on scattered)
         if (abs(t - up_at) * mpb > 1500.0) { up = td_upper_shade(p, L.dir, false); up_at = t; }
@@ -2759,7 +2806,7 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
         // falling full on a heap's face: under a low sun the light it passes on is fainter, as the
         // asymptotic transmission t K(mu) K(mu0) mu0 / pi (Kokhanovsky 2004) has it, here about 1.1 mu0 of a
         // heap's; without it an altostratus with the sun 20 degrees up glowed 3 times too bright)
-        float flux = mix(1.0, clamp(1.1 * L.dir.y, 0.1, 1.0), sheet_k);
+        float flux = mix(1.0, min(1.1 * td_mu0(L.dir.y), 1.0), sheet_k);
         float ms = single + (td_cloud_light(od, od, L.cos_view, 1.0) - single) * mix(1.0, thin, step(L.cos_view, 0.0)) * flux;
         vec3 sc = vec3(ms) + (td_ice_phase(L.cos_view, 0.05) - td_mie_phase(L.cos_view)) * (exp(-od) * ice);
         vec3 s = sun * (max(sc, 0.0) * lit * up.x + up.y * TD_ISO * 0.7) * L.day
@@ -2805,7 +2852,11 @@ void td_add_high(inout TdClouds r, inout float weight, inout float weighted, vec
     float tau = hc.x / max(abs(dir.y), 0.08);
     float trans = exp(-tau);
     float hm = td_alt(p.y);
-    vec3 sun = L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
+    vec3 sun = td_sun_at_height ? td_sun_high : L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
+    // (the sunlight dims on its own slant way through the layer, the mean over its depth of exp(-0.4 od);
+    // from a sun near the horizon little of it gets far into a veil)
+    float in_od = 0.4 * hc.x / td_mu0(L.dir.y);
+    sun *= in_od > 1e-3 ? (1.0 - exp(-in_od)) / in_od : 1.0;
     // ice crystals (td_ice_phase): a narrow forward peak (the aureole round the sun, whose disc shows
     // through), a weaker broad lobe than droplets', and the 22 and 46 degree halos in a veil of
     // cirrostratus (its smooth crystals); the light scattered more than once (tau about 1 at most)
@@ -3087,6 +3138,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         // heaped cloud gets from the sky round it)
         float deck = smoothstep(0.6, 0.95, w.r);
         float t_deck = 1.0 / (1.0 + 0.1125 * above * TD_CLOUD_EXTINCTION);
+        sun *= mix(1.0, td_grazing(L.dir.y), deck);
         sky_t = mix(sky_t, min(sky_t, 0.1 + t_deck), deck);
         float occ = 0.0;
         if (faint || (light_steps >= 3 && abs(ta - occ_at) * mpb < max(60.0, 0.012 * metres))) {

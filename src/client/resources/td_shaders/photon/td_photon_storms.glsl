@@ -37,6 +37,14 @@ CloudsResult td_photon_weather(
         = sunlight_color * atmosphere_transmittance(base_pos, light_dir);
     light_color = atmosphere_post_processing(light_color);
     light_color *= moonlit ? moon_color : sun_color;
+    // the same at the middle and the high cloud, through the thinner air above the low cloud
+    td_sun_at_height = true;
+    td_sun_mid = atmosphere_post_processing(sunlight_color
+            * atmosphere_transmittance(vec3(0.0, planet_radius + td_mid_base_m() + 500.0, 0.0), light_dir))
+        * (moonlit ? moon_color : sun_color);
+    td_sun_high = atmosphere_post_processing(sunlight_color
+            * atmosphere_transmittance(vec3(0.0, planet_radius + td_high_m(), 0.0), light_dir))
+        * (moonlit ? moon_color : sun_color);
 
     // the player's quality (the sky map Photon lights the world with is small and blurred: few steps)
 #if defined PROGRAM_DEFERRED0

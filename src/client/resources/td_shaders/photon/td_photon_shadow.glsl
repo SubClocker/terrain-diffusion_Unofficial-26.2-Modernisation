@@ -19,8 +19,10 @@ void td_photon_shadow(inout float shadow, inout float shadow_cumulus_only, vec3 
     // base on one ray of sunlight has the same shadow, so take it from below the base (terrain
     // above the base fades out of the map in get_cloud_shadows).
     float y_low = uCloudBaseAltitudeY - 1.0;
-    if (p.y > y_low && light_dir.y > 0.01) {
-        p -= light_dir * ((p.y - y_low) / light_dir.y);
+    // (light_dir no lower than the shadows take it, see td_shade_dir)
+    vec3 slope = td_shade_dir(light_dir);
+    if (p.y > y_low && !td_light_down(light_dir)) {
+        p -= slope * ((p.y - y_low) / slope.y);
     }
     if (td_replaces_clouds()) {
         float s = td_cloud_shadows() ? td_ground_shadow(p, light_dir, 10, 0.5) : 1.0;

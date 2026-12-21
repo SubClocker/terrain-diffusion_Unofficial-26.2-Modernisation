@@ -387,21 +387,22 @@ final class ExplorerExport {
 
     /**
      * A Lambert azimuthal equal-area view of a latitude-longitude box, centred on its middle (on the pole for a polar
-     * cap) and fitted to its outline; a box larger than a hemisphere shows the hemisphere's disc.
+     * cap) and fitted to it, or to an outline in it ({latitude, longitude} places; null: the box's own); a box larger
+     * than a hemisphere shows the hemisphere's disc.
      */
-    static Laea regionLaea(int width, double la0, double la1, double lo0, double span) {
+    static Laea regionLaea(int width, double la0, double la1, double lo0, double span, List<double[]> outline) {
         double clat = (la0 + la1) / 2, clon = wrapDeg(lo0 + span / 2);
         if (span >= 359.9 && la1 >= 89.99) clat = 90;
         else if (span >= 359.9 && la0 <= -89.99) clat = -90;
         double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9, far = 0;
         int n = 96;
-        for (int a = 0; a <= n; a++)
-            for (int b = 0; b <= n; b++) {
-                double[] q = Laea.unit(clat, clon, la0 + (la1 - la0) * a / n, lo0 + span * b / n);
-                far = Math.max(far, Math.hypot(q[0], q[1]));
-                u0 = Math.min(u0, q[0]); u1 = Math.max(u1, q[0]);
-                v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
-            }
+        if (outline == null) outline = boxPlaces(la0, la1, lo0, span, n);
+        for (double[] at : outline) {
+            double[] q = Laea.unit(clat, clon, at[0], at[1]);
+            far = Math.max(far, Math.hypot(q[0], q[1]));
+            u0 = Math.min(u0, q[0]); u1 = Math.max(u1, q[0]);
+            v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
+        }
         double hemi = Math.sqrt(2);   // 90 degrees from the centre
         if (far > hemi) { u0 = -hemi; u1 = hemi; v0 = -hemi; v1 = hemi; }
         double pu = (u1 - u0) * 0.03, pv = (v1 - v0) * 0.03;
@@ -733,7 +734,7 @@ final class ExplorerExport {
                     job.proj = new Globe(width, cLat, cLon);
                     nativePerPx = WorldPlanet.periodNative() / Math.PI / (width * 0.94);
                 } else {   // the selected area, seen from straight above its centre
-                    Globe g = regionGlobe(width, gb[0], gb[1], gb[2], gb[3]);
+                    Globe g = regionGlobe(width, gb[0], gb[1], gb[2], gb[3], cutPlaces(in));
                     job.proj = g;
                     nativePerPx = WorldPlanet.periodNative() / (2 * Math.PI * g.R);
                     if (gb[3] < 359.9 || gb[1] - gb[0] < 179.9) job.box = geoBox(gb[0], gb[1], gb[2], gb[3]);
@@ -746,7 +747,7 @@ final class ExplorerExport {
                     double r = Math.sqrt(2) * 1.0001;
                     l = new Laea(width, width, cLat, cLon, width / 2.0 * 0.96 / r, width / 2.0, width / 2.0, r);
                 } else {
-                    l = regionLaea(width, gb[0], gb[1], gb[2], gb[3]);
+                    l = regionLaea(width, gb[0], gb[1], gb[2], gb[3], cutPlaces(in));
                     if (gb[3] < 359.9 || gb[1] - gb[0] < 179.9) job.box = geoBox(gb[0], gb[1], gb[2], gb[3]);
                 }
                 job.proj = l;
@@ -938,22 +939,23 @@ final class ExplorerExport {
 
     /**
      * An orthographic view of a latitude-longitude box, centred on the box's middle (on the pole for a polar cap), the
-     * picture fitted to the box's outline as seen from there (the whole disc when part of the box is on the far side).
+     * picture fitted to the box as seen from there, or to an outline in it ({latitude, longitude} places; null: the
+     * box's own). The whole disc when part of it is on the far side.
      */
-    static Globe regionGlobe(int width, double la0, double la1, double lo0, double span) {
+    static Globe regionGlobe(int width, double la0, double la1, double lo0, double span, List<double[]> outline) {
         double clat = (la0 + la1) / 2, clon = wrapDeg(lo0 + span / 2);
         if (span >= 359.9 && la1 >= 89.99) clat = 90;
         else if (span >= 359.9 && la0 <= -89.99) clat = -90;
         double u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
         boolean hidden = false;
         int n = 96;
-        for (int a = 0; a <= n; a++)
-            for (int b = 0; b <= n; b++) {
-                double[] q = Globe.unit(clat, clon, la0 + (la1 - la0) * a / n, lo0 + span * b / n);
-                if (q == null) { hidden = true; continue; }
-                u0 = Math.min(u0, q[0]); u1 = Math.max(u1, q[0]);
-                v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
-            }
+        if (outline == null) outline = boxPlaces(la0, la1, lo0, span, n);
+        for (double[] at : outline) {
+            double[] q = Globe.unit(clat, clon, at[0], at[1]);
+            if (q == null) { hidden = true; continue; }
+            u0 = Math.min(u0, q[0]); u1 = Math.max(u1, q[0]);
+            v0 = Math.min(v0, q[1]); v1 = Math.max(v1, q[1]);
+        }
         if (hidden || u0 > u1) { u0 = -1; u1 = 1; v0 = -1; v1 = 1; }
         double pu = (u1 - u0) * 0.03, pv = (v1 - v0) * 0.03;
         u0 = Math.max(-1.02, u0 - pu); u1 = Math.min(1.02, u1 + pu); v0 = Math.max(-1.02, v0 - pv); v1 = Math.min(1.02, v1 + pv);
@@ -963,6 +965,48 @@ final class ExplorerExport {
         width &= ~1;
         double R = width / (u1 - u0);
         return new Globe(width, h, clat, clon, R, -u0 * R, -v0 * R);
+    }
+
+    /** A latitude-longitude box as (n + 1)² places. */
+    private static List<double[]> boxPlaces(double la0, double la1, double lo0, double span, int n) {
+        List<double[]> out = new ArrayList<>();
+        for (int a = 0; a <= n; a++)
+            for (int b = 0; b <= n; b++) out.add(new double[]{la0 + (la1 - la0) * a / n, lo0 + span * b / n});
+        return out;
+    }
+
+    /** The outline of the frontier a request cuts out as {latitude, longitude} places at most a degree apart, or null. */
+    private static List<double[]> cutPlaces(JsonObject in) {
+        if (!in.has("cutout") || !in.get("cutout").isJsonObject()) return null;
+        JsonObject co = in.getAsJsonObject("cutout");
+        if (!co.has("frontier") || !co.get("frontier").isJsonObject()) return null;
+        JsonObject f = co.getAsJsonObject("frontier");
+        if (!f.has("rings") || !f.get("rings").isJsonArray()) return null;
+        double degree = WorldPlanet.periodBlocks() / 360.0;
+        List<double[]> out = new ArrayList<>();
+        for (JsonElement re : f.getAsJsonArray("rings")) {
+            if (!re.isJsonArray()) continue;
+            JsonArray ring = re.getAsJsonArray();
+            int m = Math.min(ring.size(), 20000);
+            for (int k = 0; k < m; k++) {
+                JsonArray a = ring.get(k).getAsJsonArray(), b = ring.get((k + 1) % m).getAsJsonArray();
+                double ax = a.get(0).getAsDouble(), az = a.get(1).getAsDouble(), bx = b.get(0).getAsDouble(), bz = b.get(1).getAsDouble();
+                int steps = (int) Math.min(400, Math.max(1, Math.ceil(Math.max(Math.abs(bx - ax), Math.abs(bz - az)) / degree)));
+                for (int st = 0; st < steps; st++) {
+                    double[] c = WorldPlanet.canonical(ax + (bx - ax) * st / steps, az + (bz - az) * st / steps);
+                    out.add(new double[]{WorldPlanet.latitudeDeg(c[1]), WorldPlanet.longitudeDeg(c[0])});
+                }
+            }
+        }
+        return out.isEmpty() ? null : out;
+    }
+
+    /** Where a picture shows something, for its names: inside the cut-out, on the globe's disc (null: everywhere). */
+    private static ExplorerGeoLabels.Shown shownPart(Job job, Proj p) {
+        if (job.cutPath != null) return job.cutPath::contains;
+        if (!p.geo) return null;
+        double[] at = new double[2];
+        return (x, y) -> p.inv(x, y, at);
     }
 
     /** The detail and climate tiles the job's box reads, and how many of them the explorer has made already. */
@@ -1145,7 +1189,9 @@ final class ExplorerExport {
                     } else job.lakeSource = "the planet grid (the box is too large to read the world's own lakes)";
                 } else if (job.geo.contains("lakes")) job.lakeSource = "the planet grid (about " + Math.round(WorldPlanet.periodMetres() / ExplorerPlanet.GW / 1000) + " km cells)";
             }
-            List<ExplorerGeoLabels.Placed> placed = job.names || !job.frontierNames.isEmpty() ? ExplorerGeoLabels.place(cands, W, H) : List.of();
+            // no sea, no sea names
+            if (cut && !job.cutWater) cands.removeIf(c -> "oceans".equals(c.category) || "gulfs".equals(c.category));
+            List<ExplorerGeoLabels.Placed> placed = job.names || !job.frontierNames.isEmpty() ? ExplorerGeoLabels.place(cands, W, H, shownPart(job, pr)) : List.of();
             for (ExplorerGeoLabels.Placed pl : placed) if (pl.c().category != null && pl.textShown()) job.geoCounts.merge(pl.c().category, 1, Integer::sum);
             Map<Boolean, List<Sprite>> spriteSets = new java.util.HashMap<>();
             java.util.function.Function<Boolean, List<Sprite>> spritesFor = dark -> spriteSets.computeIfAbsent(dark,
