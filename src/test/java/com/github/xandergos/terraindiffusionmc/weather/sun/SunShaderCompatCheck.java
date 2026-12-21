@@ -119,10 +119,11 @@ public class SunShaderCompatCheck {
             boolean nightUniform = nightHi < 0 || (nightHi - nightLo) <= 1e-6 * Math.max(1, nightHi);
             boolean polar = len >= 24 || len <= 0;
             ok(dayUniform && nightUniform && dayLo > 0 && (nightHi < 0 || nightLo > 0),
-                    String.format(Locale.ROOT, "%s: sunAngle rate %.5f/h by day (0.5/%.2f h = %.5f), %.5f/h by night; old rate "
-                                    + "ranged %.4f..%.4f/h (x%.1f)", c.name, dayHi < 0 ? 0 : dayHi, len,
-                            len > 0 && len < 24 ? 0.5 / len : Double.NaN, nightHi < 0 ? 0 : nightHi, oldLo, oldHi,
-                            oldHi / Math.max(1e-9, oldLo)));
+                    String.format(Locale.ROOT, "%s: sunAngle rate %.5f/h by day (%s), %.5f/h by night; old rate "
+                                    + "ranged %.4f..%.4f/h (x%.1f)", c.name, dayHi < 0 ? 0 : dayHi,
+                            polar ? "polar: one even sweep a day"
+                                    : String.format(Locale.ROOT, "0.5/%.2f h = %.5f", len, 0.5 / len),
+                            nightHi < 0 ? 0 : nightHi, oldLo, oldHi, oldHi / Math.max(1e-9, oldLo)));
             ok(polar ? steps <= 1 : steps == 0, c.name + ": steps in sunAngle within the day: " + steps
                     + (polar ? " (polar: at most the one at local midnight or noon)" : ""));
         }

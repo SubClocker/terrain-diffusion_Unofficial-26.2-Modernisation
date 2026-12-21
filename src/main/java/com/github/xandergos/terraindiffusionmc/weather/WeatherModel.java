@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 
 import java.util.Arrays;
@@ -365,6 +366,7 @@ public final class WeatherModel {
      */
     public Forcing forcing(double x, double z, double t, float precip, float temp, float h, float lift, float ridge,
                            float day, float tStd, float pCv, double doy) {
+        day = SolarTime.dayPhaseAt(day, x);   // planet worlds: the day-night swing at the place's local time
         double[] d = displacement(t);
         double[] u = steering(t, z);
         double us = Math.hypot(u[0], u[1]);

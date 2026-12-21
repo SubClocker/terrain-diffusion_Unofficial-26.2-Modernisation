@@ -64,7 +64,8 @@
     "sun.PhantomSpawnerSunMixin",
     "sun.PlayerSunContextMixin",
     "sun.PlayerTickSunContextMixin",
-    "sun.ServerLevelWakeSunMixin"
+    "sun.ServerLevelWakeSunMixin",
+    "sun.SleepStatusLocalMixin"
   ],
   "injectors": {
     "defaultRequire": 1

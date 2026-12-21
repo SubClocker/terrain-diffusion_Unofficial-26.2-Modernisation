@@ -11,8 +11,9 @@ import com.github.xandergos.terraindiffusionmc.weather.Season;
  * ≥ 500 km). Both run up to the pole ({@link #PHI_MAX}; the config key {@code weather.sun.max_latitude} can lower it,
  * {@code SunField}). The sun follows the real astronomy of that latitude on the calendar date of the overworld clock:
  * the declination of the day of the year ({@link #declinationDeg}, Spencer 1971, the series NOAA's solar calculations
- * use), the hour angle 15° per hour from local solar noon at 12:00 of the clock (clock tick 6000, the same everywhere:
- * the world has no longitudes). Day length therefore changes with φ and the date; polar day and polar night happen
+ * use), the hour angle 15° per hour from local solar noon at 12:00 of the clock given (clock tick 6000). Callers pass
+ * the place's local clock: on planet worlds the overworld clock plus the longitude's offset ({@link SolarTime}); endless
+ * worlds have no longitude and use the clock itself. Day length therefore changes with φ and the date; polar day and polar night happen
  * where |φ| + |δ| ≥ 90° − 0.833°: about six months each at the pole, tapering to a day at the polar circles. Southern
  * latitudes (planets) have the opposite seasons by the same formulas.
  *

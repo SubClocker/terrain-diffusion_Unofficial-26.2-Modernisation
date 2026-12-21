@@ -35,6 +35,10 @@
     {
       "config": "terrain-diffusion-mc.iris.mixins.json",
       "environment": "client"
+    },
+    {
+      "config": "terrain-diffusion-mc.journeymap.mixins.json",
+      "environment": "client"
     }
   ],
   "depends": {

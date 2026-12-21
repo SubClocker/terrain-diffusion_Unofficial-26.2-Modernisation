@@ -63,6 +63,7 @@ A small date in a top corner, for example **14 Mar, Year 1**.
 - Day 0 of the world is the **1st of its start month, Year 1**. The start month is chosen on the world-creation screen (**Terrain Settings**, **Start month**, January by default). Worlds made before the option, and new worlds on a dedicated server, start in January. Every game day counts, sleeping through the night included.
 - A year has **365 days**, months have their usual lengths, and there are no leap years.
 - The date changes at 06:00 on the game clock (every 24,000 ticks of the overworld clock).
+- **Planet worlds** (with the climate sun, the default): the date is the **local** date where you stand, and a second line shows the local time: the time of your time zone, the zone and the sun's (solar) time, for example **15:00 UTC+9 · sun 15:18**. The date changes at 06:00 local time and across the date line at ±180°. See [Time zones](Weather-and-Climate#time-zones-planet-worlds).
 - It is shown in **every world**, whatever the world type, unless switched off. It is hidden with F1.
 - It sits top left (default) or top right. When the weather display is in the same top corner, the calendar goes just below it.
 - It uses the weather display's **Size** and **Backdrop** settings too.

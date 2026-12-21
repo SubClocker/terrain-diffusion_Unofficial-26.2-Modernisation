@@ -193,7 +193,9 @@ public class TerrainDiffusionMc implements ModInitializer {
         double mpb = WeatherService.metresPerBlock();
         float season = WeatherService.seasonOffset(src.getPosition().x * mpb, src.getPosition().z * mpb);
         String date = com.github.xandergos.terraindiffusionmc.weather.Season.format(
-                com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(src.getLevel().getOverworldClockTime()));
+                com.github.xandergos.terraindiffusionmc.weather.Season.dayIndex(
+                        com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.localClock(src.getLevel(),
+                                src.getPosition().x, src.getLevel().getOverworldClockTime())));
         String msg = String.format("%s: %.1f °C (%+.1f against the annual mean, of which season %+.1f), humidity %d%%, "
                         + "rain %d%%, thunder %d%%, cloud %d%%; "
                         + "wind here %.1f m/s from the %s, gustiness %.2f%s; regional wind %.1f m/s from the %s",

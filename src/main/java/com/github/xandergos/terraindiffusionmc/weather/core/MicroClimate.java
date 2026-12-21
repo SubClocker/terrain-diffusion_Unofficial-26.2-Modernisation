@@ -188,8 +188,10 @@ public final class MicroClimate {
         double meanGround = 0;
         for (int k = 0; k < n; k++) meanGround += tile.groundM[k];
         meanGround /= Math.max(1, n);
-        SunState sun = SunModel.forWorld(clock, phi(rc), meanGround);
-        double tod = Math.floorMod(clock, Season.TICKS_PER_DAY);
+        // the tile's local solar time (planet worlds; a 3 km tile spans a few seconds of it)
+        long localClock = SolarTime.localClockAtMetres(clock, g.x0M + 0.5 * nx * g.cellM);
+        SunState sun = SunModel.forWorld(localClock, phi(rc), meanGround);
+        double tod = Math.floorMod(localClock, Season.TICKS_PER_DAY);
         int month = Season.month(clock);
         double dt = Math.max(0.0, dtSec);
         boolean first = !st.started;
@@ -604,7 +606,7 @@ public final class MicroClimate {
         out.lakeSurfaceC = wk == LAKE ? (r.source <= 2 ? r.lakeSurfaceC : r.t2DailyMeanC) : Float.NaN;
 
         // canopy (below the canopy top only): T_max −4 K·c_f by day, T_min +1 K·c_f at night
-        SunState sun = SunModel.forWorld(clock, phi(r), ground);
+        SunState sun = SunModel.forWorld(SolarTime.localClockAtMetres(clock, xM), phi(r), ground);
         double low = clamp01(r.cloudLow + r.fog), cover = SunModel.totalCover(low, r.cloudMid, r.cloudHigh);
         double cf = clamp01(tile.canopyM[k] / 18.0);
         if (cf > 0) {

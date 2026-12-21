@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
@@ -317,7 +318,10 @@ public final class WeatherService {
                 CLIMATE.precipitation(xM, zM), CLIMATE.elevation(xM, zM));
     }
 
-    /** Phase of the day-night swing: 1 at 14:00 (the warmest hour), -1 at 02:00. */
+    /**
+     * Phase of the day-night swing at the clock (longitude 0): 1 at 14:00 (the warmest hour), -1 at 02:00. On a planet
+     * world {@code WeatherModel.forcing} turns it into the phase at the place's local time ({@link SolarTime#dayPhaseAt}).
+     */
     public static float dayPhase(Level level) {
         long day = Math.floorMod(level.getOverworldClockTime(), 24000L);   // 0 is 06:00
         return (float) Math.sin(2.0 * Math.PI * (day - 2000) / 24000.0);
@@ -500,7 +504,7 @@ public final class WeatherService {
     /** The sun's azimuth (degrees clockwise from north) over block (x, z) now. */
     public static float sunAzimuthDeg(Level level, double x, double z) {
         double mpb = metresPerBlock();
-        return (float) SunModel.forWorld(level.getOverworldClockTime(), effectiveLatitude(x * mpb, z * mpb), 0).azimuthDeg();
+        return (float) SunModel.forWorld(SolarTime.localClockAt(level.getOverworldClockTime(), x), effectiveLatitude(x * mpb, z * mpb), 0).azimuthDeg();
     }
 
     /** Snow falls and water freezes at and below this air temperature (degC) in the mod's biomes. */
@@ -733,7 +737,7 @@ public final class WeatherService {
         List<ConvCell> cells = regionalAt(level, xM, zM, legacy, clock, r);
         MicroSample m = new MicroSample();
         WeatherRuntime.micro().sample(xM, zM, m);
-        SunState sun = SunModel.forWorld(clock, effectiveLatitude(xM, zM), Math.max(0, hAsl));
+        SunState sun = SunModel.forWorld(SolarTime.localClockAtMetres(clock, xM), effectiveLatitude(xM, zM), Math.max(0, hAsl));
         if (ringScan) {
             LocalWind.NaturalHeights heights = new LocalWind.NaturalHeights(level);
             float g = heights.groundY((int) Math.floor(x), (int) Math.floor(z));
@@ -968,7 +972,7 @@ public final class WeatherService {
         WeatherRuntime.regional().sample(xM, zM, r);
         MicroSample m = new MicroSample();
         WeatherRuntime.micro().sample(xM, zM, m);
-        SunState sun = SunModel.forWorld(clock, effectiveLatitude(xM, zM), Math.max(0, hAsl));
+        SunState sun = SunModel.forWorld(SolarTime.localClockAtMetres(clock, xM), effectiveLatitude(xM, zM), Math.max(0, hAsl));
         AirOut o = new AirOut();
         AirModel.diagnose(r, m, new PointTerrain(), sun, List.of(), xM, zM, hAsl, mpb, seaY, o);
         o.yearPhase = (float) Season.yearPhase(clock);
@@ -1100,7 +1104,7 @@ public final class WeatherService {
         o.precipType = legacyPrecipType(level, x, y, z, s.rain(), o.tempC, o.humidity, pHpa);
         long clock = level.getOverworldClockTime();
         double xM = x * mpb, zM = z * mpb;
-        SunState sun = SunModel.forWorld(clock, effectiveLatitude(xM, zM), eyeAltitude);
+        SunState sun = SunModel.forWorld(SolarTime.localClockAtMetres(clock, xM), effectiveLatitude(xM, zM), eyeAltitude);
         double[] irradiance = new double[2];
         SunModel.irradiance(sun, s.cloud(), s.mid(), s.high(), false, irradiance);
         o.sunAltitudeDeg = (float) sun.altitudeDeg();
@@ -1184,6 +1188,7 @@ public final class WeatherService {
         // the atmosphere runtime (FINAL_ATMOSPHERE §10.2): the clock, today's weather (LegacyEngine: steps the sim on
         // td-weather-legacy, publishes the source-3 view under weather.physics=legacy) and the engines' enqueue-only ticks
         Stubs.TIME.set(level.getGameTime() / 20.0, level.getOverworldClockTime());
+        SolarTime.setServerClock(level.getOverworldClockTime());   // the weather's local day phase (planets)
         WeatherClock clock = weatherClock;
         if (clock == null) weatherClock = clock = WeatherClock.attach(level);
         if (clock.update(level)) {   // a clock jump (sleep, /time): today's samples are stale

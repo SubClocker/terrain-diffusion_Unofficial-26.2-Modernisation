@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.sun;
 
+import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.weather.sun.CelestialFrame;
 import com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun;
@@ -14,7 +15,8 @@ import net.minecraft.world.phys.Vec3;
 
 /**
  * Client side of the climate sun (WP2 S0, D3): receives the player's φ_eff from the server, eases it, and computes
- * once per frame the sky's rotations at the camera ({@link CelestialFrame}) for the vanilla sky and for Iris.
+ * once per frame the sky's rotations at the camera ({@link CelestialFrame}) for the vanilla sky and for Iris, at the
+ * camera's local solar time (planet worlds: {@link LocalSun#longitudeOffsetHours}).
  */
 public final class ClientSky {
     private ClientSky() {}
@@ -40,6 +42,17 @@ public final class ClientSky {
     }
 
     /**
+     * The camera's local clock (ticks; tick 0 is local 06:00): the overworld clock plus the longitude's offset on a
+     * planet world ({@link LocalSun#localClock}), the clock itself elsewhere.
+     */
+    public static long localClock() {
+        Minecraft mc = Minecraft.getInstance();
+        ClientLevel level = mc.level;
+        if (level == null) return 0L;
+        return LocalSun.localClock(level, mc.gameRenderer.mainCamera().position().x, level.getOverworldClockTime());
+    }
+
+    /**
      * The tick of an OptiFine-style day (0..23999: 0 at the real sunrise, 6000 at local noon, 12000 at the real sunset)
      * of this frame's sun phase ({@link CelestialFrame.Sky#phaseDeg}), for shader uniforms that count the day in ticks.
      */
@@ -60,7 +73,9 @@ public final class ClientSky {
         long key = Double.doubleToLongBits(clock) * 31 + (long) Math.floor(pos.x) * 7919 + (long) Math.floor(pos.z);
         if (key != frameKey) {
             frameKey = key;
-            CelestialFrame.compute(clock, LocalSun.phiAtBlock(level, pos.x, pos.z), SKY);
+            // the camera's local solar time (planet worlds: the longitude's offset, fractional for a smooth sky)
+            double local = clock + LocalSun.longitudeOffsetHours(level, pos.x) * SolarTime.TICKS_PER_HOUR;
+            CelestialFrame.compute(local, LocalSun.phiAtBlock(level, pos.x, pos.z), SKY);
         }
         return SKY;
     }

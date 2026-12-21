@@ -140,8 +140,14 @@ public final class WorldCalendar {
                                         .executes(ctx -> setDate(ctx, IntegerArgumentType.getInteger(ctx, "day")))))));
     }
 
+    /** Today's date where the command runs (planet worlds: the local date, which changes at local 06:00). */
     private static String today(CommandSourceStack src) {
-        return Season.format(Season.dayIndex(src.getServer().overworld().getOverworldClockTime()));
+        ServerLevel overworld = src.getServer().overworld();
+        long clock = overworld.getOverworldClockTime();
+        if (src.getLevel() == overworld) {
+            clock = com.github.xandergos.terraindiffusionmc.weather.sun.LocalSun.localClock(overworld, src.getPosition().x, clock);
+        }
+        return Season.format(Season.dayIndex(clock));
     }
 
     private static int showDate(CommandContext<CommandSourceStack> ctx) {

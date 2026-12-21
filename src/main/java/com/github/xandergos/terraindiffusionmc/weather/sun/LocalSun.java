@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather.sun;
 
 import com.github.xandergos.terraindiffusionmc.weather.Season;
+import com.github.xandergos.terraindiffusionmc.weather.core.SolarTime;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunModel;
 import com.github.xandergos.terraindiffusionmc.weather.core.SunState;
 import net.minecraft.core.BlockPos;
@@ -41,11 +42,27 @@ import net.minecraft.world.level.Level;
  *   <li><b>Daylight sensors</b>: local sky light and the local sun's zenith angle.</li>
  *   <li><b>Crops</b>: growth reads raw sky light without darkening in vanilla, so nothing changes; the mod's farming
  *   climate uses the climate sun's radiation.</li>
- *   <li><b>Calendar</b>: the overworld clock stays global: day count, date and season are the same for everyone;
- *   only the time of day you see and feel is local. Timeline tracks on the overworld clock that count days (moon phase,
- *   slime chance) are sampled at the local timeline tick, so their day rolls over at the local timeline's day boundary
- *   (local dawn, or local noon in polar night) rather than exactly at clock tick 0: still once a day and monotonic.</li>
+ *   <li><b>Calendar</b>: the overworld clock stays global (the season is the clock's); the date you see is the local
+ *   date of your place ({@link #localClock}: it changes at local 06:00, the date line is at ±180°). Timeline tracks
+ *   on the overworld clock that count days (moon phase, slime chance) are sampled at the local timeline tick, so their
+ *   day rolls over at the local timeline's day boundary (local dawn, or local noon in polar night): still once a day and
+ *   monotonic.</li>
  * </ul>
+ *
+ * <h2>Time zones (planet worlds)</h2>
+ * A planet world has longitude, so it has local solar time ({@link SolarTime}): the clock is the solar time at
+ * longitude 0, and a place is {@link #longitudeOffsetHours} = λ / 15 hours ahead (east positive). Every question above
+ * is asked at the place's local clock ({@link #localClock}): the sun, the timeline (light, sky, monsters burning, bees,
+ * villagers, phantoms), the shader uniforms, beds and waking, the weather's daily cycle and the date. When it is noon at
+ * λ = 0 it is midnight at ±180°. For display there are nautical zones ({@link #zoneOffsetHours}, UTC−12 to UTC+12).
+ * Endless worlds have no longitude: the offset is 0 and nothing changes.
+ *
+ * <h2>Sleeping on a server with time zones</h2>
+ * The clock is shared, so a skip moves everyone's day. The vanilla rule ({@code playersSleepingPercentage}) counts only
+ * the players who could sleep: a player awake under a bright local sky (who could not lie down) is left out of the
+ * count instead of blocking it ({@code SleepStatusLocalMixin}). The skip goes to the latest local wake time among the
+ * sleepers ({@link #wakeTick}); players elsewhere see their own day jump forward by the same amount, as everyone's
+ * night does in vanilla.
  *
  * <h2>Multiplayer</h2>
  * The server knows every place's sun; each client receives its player's φ_eff and its gradient ({@code SunPayload})
@@ -148,28 +165,59 @@ public final class LocalSun {
     }
 
     // ------------------------------------------------------------------
+    // Longitude: local solar time and time zones
+    // ------------------------------------------------------------------
+
+    /**
+     * Hours the local solar time at block x is ahead of the overworld clock: λ / 15 on a planet world running the
+     * climate sun (east positive, ±12 at the date line), 0 elsewhere. THE offset every local time uses.
+     */
+    public static double longitudeOffsetHours(Level level, double bx) {
+        return active(level) ? SolarTime.longitudeHours(bx) : 0.0;
+    }
+
+    /** The nautical time zone (whole hours, −12..12; round(λ / 15)) at block x, for display; 0 where there is none. */
+    public static int zoneOffsetHours(Level level, double bx) {
+        return SolarTime.zoneOf(longitudeOffsetHours(level, bx));
+    }
+
+    /** The local clock (ticks; tick 0 is local 06:00) at block x for the overworld clock {@code clock}. */
+    public static long localClock(Level level, double bx, long clock) {
+        return SolarTime.localClock(clock, longitudeOffsetHours(level, bx));
+    }
+
+    /** The local solar hour (0..24, 12 = local noon) at block (x, z) at the overworld clock {@code ticks}. */
+    public static double localHour(Level level, double bx, double bz, long ticks) {
+        return Season.hourOfDay(localClock(level, bx, ticks));
+    }
+
+    // ------------------------------------------------------------------
     // Local timeline tick and sun angle
     // ------------------------------------------------------------------
 
     /** Per-thread cache: same clock and φ within 0.01° give the same local tick. */
     private static final ThreadLocal<long[]> TICK_CACHE = ThreadLocal.withInitial(() -> new long[]{Long.MIN_VALUE, 0, 0});
 
-    /** The total ticks at which to sample the overworld day timeline for the local sun at a block. */
+    /**
+     * The total ticks at which to sample the overworld day timeline for the local sun at a block: the local clock's day
+     * plus the local sun's timeline tick (within half a day of the local clock).
+     */
     public static long localTicks(Level level, long clock, double bx, double bz) {
         double phi = phiAtBlock(level, bx, bz);
+        long lc = localClock(level, bx, clock);
         long q = Math.round(phi * 100.0);
         long[] c = TICK_CACHE.get();
-        if (c[0] == clock && c[1] == q) return c[2];
-        long t = SunModel.localTimelineTicks(clock, q / 100.0);
-        c[0] = clock;
+        if (c[0] == lc && c[1] == q) return c[2];
+        long t = SunModel.localTimelineTicks(lc, q / 100.0);
+        c[0] = lc;
         c[1] = q;
         c[2] = t;
         return t;
     }
 
-    /** The local sun at a block of a level at a clock tick (observer at sea level). */
+    /** The local sun at a block of a level at a clock tick (observer at sea level), at the place's local time. */
     public static SunState sunAt(Level level, long clock, double bx, double bz) {
-        return SunModel.at(clock, phiAtBlock(level, bx, bz), 0.0);
+        return SunModel.at(localClock(level, bx, clock), phiAtBlock(level, bx, bz), 0.0);
     }
 
     /**
@@ -179,7 +227,8 @@ public final class LocalSun {
      */
     public static float sunAngleDeg(Level level, long clock, double bx, double bz) {
         double phi = phiAtBlock(level, bx, bz);
-        return (float) SunModel.phaseAngleDeg(Season.doyContinuous(clock), Season.hourOfDay(clock), phi);
+        long lc = localClock(level, bx, clock);
+        return (float) SunModel.phaseAngleDeg(Season.doyContinuous(lc), Season.hourOfDay(lc), phi);
     }
 
     // ------------------------------------------------------------------
@@ -240,16 +289,26 @@ public final class LocalSun {
 
     /**
      * The clock tick to wake up at, after {@code clock}, for sleepers at the given blocks: the latest of their local
-     * wake times ({@link #nextWake}). Never earlier than the next clock second, never later than 36 h ahead.
+     * wake times ({@link #nextWake} at each bed's local clock). Never earlier than the next clock second, never later
+     * than 36 h ahead.
      */
     public static long wakeTick(Level level, long clock, java.util.List<BlockPos> sleepers) {
         long best = clock + 20;
         for (BlockPos p : sleepers) {
             double phi = phiAtBlock(level, p.getX() + 0.5, p.getZ() + 0.5);
-            long t = nextWake(clock, phi);
+            long t = wakeAt(clock, phi, longitudeOffsetHours(level, p.getX() + 0.5));
             if (t > best) best = t;
         }
         return Math.min(best, clock + 36 * 1000);
+    }
+
+    /**
+     * The overworld clock tick at which a sleeper at latitude {@code phi}, {@code offsetHours} of local time ahead of
+     * the clock, wakes: {@link #nextWake} on the bed's local clock, taken back to the overworld clock.
+     */
+    public static long wakeAt(long clock, double phi, double offsetHours) {
+        long off = SolarTime.offsetTicks(offsetHours);
+        return nextWake(clock + off, phi) - off;
     }
 
     /**
@@ -274,7 +333,8 @@ public final class LocalSun {
     }
 
     /**
-     * The tick at which a sleeper at effective latitude {@code phi} wakes, searched in steps of 10 ticks (36 s of the day)
+     * The tick (of the local clock {@code clock}) at which a sleeper at effective latitude {@code phi} wakes, searched
+     * in steps of 10 ticks (36 s of the day)
      * over the next 36 h, by the local timeline tick ({@link SunModel#localTimelineTicks}) that drives the bed's light:
      * <ol>
      *   <li>the first time the local timeline passes vanilla's wake marker (tick 0, the sun at
@@ -288,14 +348,16 @@ public final class LocalSun {
      *   <li>else (deep polar night: no sunrise or civil dawn for days or weeks) the clock's next morning, 06:00 (clock
      *   tick 0, vanilla's wake time), as people in the polar night wake by the clock.</li>
      * </ol>
-     * The skip is therefore never longer than to the next civil dawn or clock morning, about a day at most. In polar
+     * The wake marker and the brightening count only within a day of lying down (a low sun climbing out of polar night
+     * may first light the bed only the day after: the next sunrise comes first then). The skip is therefore never
+     * longer than to the next civil dawn or clock morning, about a day at most. In polar
      * night the bed is still dark when one wakes, so it can be slept in again at once and each sleep skips a further day.
      * That follows from polar night (as in the real Arctic there is no morning to wait for) and is accepted. In polar
      * day the bed is never dark, so one cannot sleep (as in vanilla's daytime). Sleeping in a daytime thunderstorm wakes
      * at the next morning, as in vanilla.
      */
     public static long nextWake(long clock, double phi) {
-        long end = clock + 36 * 1000;
+        long end = clock + 36 * 1000, day = clock + Season.TICKS_PER_DAY;   // marker and brightening: within a day
         double prevTod = Math.floorMod(SunModel.localTimelineTicks(clock, phi), Season.TICKS_PER_DAY);
         double prevAlt = SunModel.at(clock, phi, 0).altitudeDeg();
         boolean prevBright = brightTick(prevTod);
@@ -303,9 +365,9 @@ public final class LocalSun {
         for (long t = clock + 10; t <= end; t += 10) {
             double tod = Math.floorMod(SunModel.localTimelineTicks(t, phi), Season.TICKS_PER_DAY);
             // wake marker: the timeline wraps from the morning's end of the day (> 18000) into its start (< 6000)
-            if (prevTod > 18000.0 && tod < 6000.0) return t;
+            if (prevTod > 18000.0 && tod < 6000.0 && t <= day) return t;
             boolean b = brightTick(tod);
-            if (bright < 0 && b && !prevBright) bright = t;
+            if (bright < 0 && b && !prevBright && t <= day) bright = t;
             if (rise < 0) {
                 double a = SunModel.at(t, phi, 0).altitudeDeg();
                 if (prevAlt < SunModel.H0_DEG && a >= SunModel.H0_DEG) rise = t;
