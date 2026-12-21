@@ -96,12 +96,14 @@ final class PlanetTectonics {
 
     private final FastNoiseLite nGrow1, nGrow2, nDelay;
     private final int shift;
+    private final long seed;
 
     /** The rank-mapped elevation (m) the plates were built on. */
     final float[] e0ref;
 
     PlanetTectonics(long seed, boolean supercontinent, float[] e0, int shift) {
         this.shift = shift;
+        this.seed = seed;
         this.e0ref = e0;
         int s = (int) (seed ^ (seed >>> 32));
         nGrow1 = noise(s ^ 0x5001, 1f / 140f, 3);
@@ -157,6 +159,7 @@ final class PlanetTectonics {
 
         buildPlates(rnd, supercontinent);
         solveMotions(rnd, supercontinent);
+        stages();
         classify();
         crustAge();
         fronts();
@@ -172,7 +175,6 @@ final class PlanetTectonics {
         reactivation();
         plumes(rnd2);
         foldBelts(rnd2);
-        seaFloor(e0);
     }
 
     // =========================================================================
@@ -966,6 +968,79 @@ final class PlanetTectonics {
         PlanetMap.blur(wt, 16, 16);
         for (int k = 0; k < N; k++) if (dist[k] != Float.MAX_VALUE) t[k] = dist[k] / Math.max(5f, hs[k] / Math.max(1e-3f, wt[k]));
         for (int k = 0; k < N; k++) age[k] = block[k] != 0 ? -1f : Math.min(200f, t[k] == Float.MAX_VALUE ? 170f : t[k]);
+        // the ridges, segmented (their transforms offset the isochrons where the sea floor is sampled: PlanetSeaFloor)
+        ridges = new OceanRidges(this, seed);
+    }
+
+    /** The plates' ridges, segmented, and the ages along their flow lines. */
+    OceanRidges ridges;
+
+    // ---- two-stage plate motions (for hotspot tracks)
+
+    /** Per plate: the Euler vector before its last change of motion (as {@link Plate#omega}), and when it changed (Myr ago). */
+    double[][] pastOmega;
+    double[] bendT;
+
+    /**
+     * Plates change their motion from time to time (the Hawaiian-Emperor bend, about 47 Myr ago: Sharp and Clague 2006).
+     * Per plate (its own stream, so nothing else changes): with odds 0.6 a change 25-60 Myr ago, the earlier motion
+     * turned 20-60 degrees about the plate's centre and 0.6-1.2 times as fast; else one motion throughout.
+     */
+    private void stages() {
+        int P = plates.size();
+        pastOmega = new double[P][];
+        bendT = new double[P];
+        double[][] cen = new double[P][3];
+        for (int k = 0; k < N; k++) {
+            double[] c = cen[plate[k]];
+            double w = areaRow[k / GW];
+            c[0] += w * pv[3 * k];
+            c[1] += w * pv[3 * k + 1];
+            c[2] += w * pv[3 * k + 2];
+        }
+        for (int p = 0; p < P; p++) {
+            SplittableRandom r = new SplittableRandom(seed ^ 0xBE4D57A6EL ^ (p * 0x9E3779B97F4A7C15L));
+            double[] om = plates.get(p).omega;
+            double[] c = cen[p];
+            double l = Math.sqrt(dot(c, c));
+            if (r.nextDouble() >= 0.6 || l < 1e-9) {
+                pastOmega[p] = om.clone();
+                bendT[p] = 1e9;
+                continue;
+            }
+            double[] ax = {c[0] / l, c[1] / l, c[2] / l};
+            double ang = Math.toRadians(20 + 40 * r.nextDouble()) * (r.nextBoolean() ? 1 : -1);
+            double f = 0.6 + 0.6 * r.nextDouble();
+            double[] o2 = rotate(om, ax, ang);
+            for (int q = 0; q < 3; q++) o2[q] *= f;
+            pastOmega[p] = o2;
+            bendT[p] = 25 + 35 * r.nextDouble();
+        }
+    }
+
+    /** Where crust of plate p that was over unit vector h {@code tm} Myr ago is now (negative tm: where it will be over h). */
+    double[] track(int p, double[] h, double tm) {
+        double[] w1 = plates.get(p).omega, w2 = pastOmega[p];
+        double t1 = Math.min(tm, bendT[p]), t2 = Math.max(0, tm - bendT[p]);
+        double[] q = h;
+        if (t2 > 0) q = rot(q, w2, t2);
+        return rot(q, w1, t1);
+    }
+
+    /** Where crust of plate p now at unit vector x was {@code tm} Myr ago. */
+    double[] trackBack(int p, double[] x, double tm) {
+        double[] w1 = plates.get(p).omega, w2 = pastOmega[p];
+        double t1 = Math.min(tm, bendT[p]), t2 = Math.max(0, tm - bendT[p]);
+        double[] q = rot(x, w1, -t1);
+        if (t2 > 0) q = rot(q, w2, -t2);
+        return q;
+    }
+
+    /** Rotates unit vector p by the Euler vector w (mm/yr times the radius) over tm Myr. */
+    private static double[] rot(double[] p, double[] w, double tm) {
+        double wl = Math.sqrt(dot(w, w));
+        if (wl < 1e-12) return p.clone();
+        return rotate(p, new double[]{w[0] / wl, w[1] / wl, w[2] / wl}, wl / R_KM * tm);
     }
 
 
@@ -1380,10 +1455,9 @@ final class PlanetTectonics {
             double[] om = plates.get(p).omega;
             double wv = Math.sqrt(dot(om, om)) / R_KM;
             if (wv <= 0) continue;
-            double[] axis = {om[0] / (wv * R_KM), om[1] / (wv * R_KM), om[2] / (wv * R_KM)};
             double[] last = null;
             for (double t = 0; t <= 140; t += 1.5) {
-                double[] q = rotate(h, axis, wv * t);
+                double[] q = track(p, h, t);
                 int kq = cellOf(q);
                 if (plate[kq] != p) break;
                 last = q;
@@ -1934,71 +2008,20 @@ final class PlanetTectonics {
     // Sea floor
     // =========================================================================
 
-    /** Depth of oceanic crust of an age (Myr), m (positive down): Parsons and Sclater 1977. */
+    /** Depth of oceanic crust of an age (Myr), m (positive down): GDH1 (Stein and Stein 1992). */
     static double depthOfAge(double t) {
-        return t < 70 ? 2500 + 350 * Math.sqrt(Math.max(0, t)) : 6400 - 3200 * Math.exp(-t / 62.8);
+        return PlanetSeaFloor.depthOfAge(t);
     }
 
-    /** The sea floor (m) the plates make: age-depth, trenches, outer rises, arcs, continental rises, hotspots. */
+    /** The sea floor the plates make ({@link PlanetSeaFloor}), and its values at the grid's cells (m; NaN on continents). */
+    PlanetSeaFloor sea;
     float[] floor;
 
-    private void seaFloor(float[] e0) {
-        floor = new float[N];
-        float[] dBlock = distanceFrom(k -> block[k] != 0);
-        FastNoiseLite nPk = noise((int) (0x5EA ^ shift), 1f / 9f, 2);
-        for (int k = 0; k < N; k++) {
-            if (block[k] != 0) {
-                floor[k] = Float.NaN;
-                continue;
-            }
-            double z = -depthOfAge(age[k]);
-            // the continental rise: sediment off the margins
-            z += 1100 * Math.exp(-dBlock[k] / 280);
-            int e = sLow[k];
-            if (e >= 0 && dLow[k] < 600) {
-                double d = dLow[k], g = Math.min(1.4, Math.max(0.4, eConv[e] / 60));
-                // trench (deeper on older, faster slabs), outer rise beyond it
-                double deep = 2600 * g * (0.75 + 0.25 * Math.min(1, age[k] / 100.0));
-                z += -deep * Math.exp(-(d / 55) * (d / 55)) + 280 * Math.exp(-((d - 170) / 70) * ((d - 170) / 70));
-            }
-            e = sSub[k];
-            if (e >= 0 && dSub[k] < 700 && !plates.get(plate[eUpper[e]]).continental) {
-                // an island arc on the upper oceanic plate: a ridge with volcanoes along it
-                double d = dSub[k], da = eArc[e];
-                double ridge = Math.exp(-((d - da) / 70) * ((d - da) / 70));
-                double pk = Math.max(0, noiseAt(nPk, k, 0));
-                z = Math.max(z, -3600 + (2900 + 1900 * pk) * ridge);
-            }
-            floor[k] = (float) z;
-        }
-        // hotspots at sea: a swell round each, and the chain of volcanoes the plate carried away from it
-        double[] v = new double[3];
-        for (double[] h : hot) {
-            if (h[3] != 0) continue;
-            int p = plate[cellOf(h)];
-            double[] om = plates.get(p).omega;
-            double w = Math.sqrt(dot(om, om)) / R_KM;   // rad/Myr
-            double[] axis = w > 0 ? new double[]{om[0] / (w * R_KM), om[1] / (w * R_KM), om[2] / (w * R_KM)} : new double[]{0, 0, 1};
-            List<double[]> chain = new ArrayList<>();
-            for (double t = 0; t <= 80; t += 2.5) {
-                double[] q = rotate(h, axis, w * t);
-                int kq = cellOf(q);
-                if (plate[kq] != p || block[kq] != 0) break;
-                chain.add(new double[]{q[0], q[1], q[2], t});
-            }
-            near(h, 700, (k, d) -> {
-                if (block[k] == 0) floor[k] += (float) (h[4] * 1000 * Math.exp(-(d / 420) * (d / 420)));
-            });
-            for (double[] q : chain) {
-                // a young volcano stands above the sea; older ones sink with their plate and wear down
-                double crest = h[4] * (900 - 4200 * (1 - Math.exp(-q[3] / 28)));
-                near(q, 110, (k, d) -> {
-                    if (block[k] != 0) return;
-                    double cone = Math.exp(-(d / 38) * (d / 38));
-                    floor[k] = (float) Math.max(floor[k], floor[k] + (crest - floor[k]) * cone);
-                });
-            }
-        }
+    /** Builds the sea floor: {@code gT} sea-level temperature (degC) of the grid, for the reefs. */
+    void seaFloor(float[] e0, float[] gT) {
+        sea = new PlanetSeaFloor(this, e0, gT, seed);
+        floor = sea.floorG.clone();
+        for (int k = 0; k < N; k++) if (block[k] != 0) floor[k] = Float.NaN;
     }
 
     /** Calls {@code f} with every grid cell within about {@code km} of unit vector p and its distance (km). */
@@ -2047,8 +2070,9 @@ final class PlanetTectonics {
      * The plates of a planet and the relief they leave: built on the rank-mapped elevation {@code e0} (m) of its
      * grid, eroded with its precipitation {@code gP} (mm) outside the polar rows ({@code wLat} 0).
      */
-    static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gP, double[] wLat) {
+    static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gP, float[] gT, double[] wLat) {
         PlanetTectonics t = new PlanetTectonics(seed, supercontinent, e0, shift);
+        t.seaFloor(e0, gT);
         float[] base = new float[N];
         for (int k = 0; k < N; k++) base[k] = e0[k] > 0 ? 0.8f * e0[k] : 0f;
         t.erode(base, gP, wLat, seed);

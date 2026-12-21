@@ -189,24 +189,40 @@ final class PlanetLandforms {
         }
         // ---- volcanoes
         if (on(VOLC)) {
-            // arcs: large cones on the seaward flank of the cordilleras, in stretches, 150-250 km apart
+            // arcs: stratovolcanoes along the cordilleras of active margins, above the slab where it is 100-120 km
+            // deep with the plates (England, Engdahl and Thatcher 2004), none over a flat slab; without them on the
+            // seaward flank of a real cordillera. Irregular, as real arcs are: clusters, pairs and gaps, 50-70 km
+            // between neighbours on average with a wide spread (de Bremaeker, Huchon and Le Pichon 1984; Andes,
+            // Cascades), in volcanic zones with gaps between them (the Andes' four zones)
             FastNoiseLite seg = noise(s ^ 0x4010, 1f / 130f, 2, false);
             List<Integer> cand = new ArrayList<>();
             for (int k = 0; k < N; k++) {
+                if (!land[k] || area[k] < 0.4 || wLat[k / GW] < 0.99) continue;
                 if (tc != null) {
-                    // the plates' arc: above the slab where it is about 100 km deep, not over a flat slab
-                    if (!land[k] || tc.gArc[k] < 0.5 || area[k] < 0.4 || wLat[k / GW] < 0.99) continue;
-                } else if (!land[k] || act[k] < 0.55 || dist[k] < 45 || dist[k] > 130 || area[k] < 0.4 || wLat[k / GW] < 0.99) continue;
+                    if (tc.gArc[k] < 0.5) continue;
+                } else if (act[k] < 0.55 || dist[k] < 35 || dist[k] > 175) continue;
+                // a range behind: the cordillera itself, not a lowland coast
+                if (rangeNear(range, k, 2) < (tc != null ? 1200 : 1500) || range[k] < 700) continue;
                 double[] u = cellVec(k, cosLat, sinLat, cosLon, sinLon);
-                if (seg.GetNoise((float) (PlanetMap.RC * u[0]), (float) (PlanetMap.RC * u[1]), (float) (PlanetMap.RC * u[2])) < -0.05) continue;
+                if (seg.GetNoise((float) (PlanetMap.RC * u[0]), (float) (PlanetMap.RC * u[1]), (float) (PlanetMap.RC * u[2])) < -0.25) continue;
                 cand.add(k);
             }
-            shuffle(cand, rnd);
-            double sep = 150 + 100 * rnd.nextDouble();
-            for (int k : cand) {
-                double[] q = jitter(cellVec(k, cosLat, sinLat, cosLon, sinLon), rnd);
-                if (tooClose(pts, q, sep)) continue;
-                pts.add(new double[]{P_CONE, q[0], q[1], q[2], 26 + 10 * rnd.nextDouble(), 1300 + 1300 * rnd.nextDouble()});
+            SplittableRandom ra = new SplittableRandom(seed ^ 0xA2CF01CAL);
+            final float[] along = tc != null ? tc.dSub : dist;
+            List<double[]> arc = PlanetSeaFloor.arcCluster(cand, ra, k -> cellVec(k, cosLat, sinLat, cosLon, sinLon), k -> {
+                int g = k / GW, c = k % GW;
+                double gx = along[g * GW + (c + 1) % GW] - along[g * GW + (c + GW - 1) % GW];
+                double gy = g > 0 && g < GH - 1 ? along[k - GW] - along[k + GW] : 0;
+                if (!(Math.abs(gx) < 1e6) || !(Math.abs(gy) < 1e6)) return new double[]{0, 0};
+                return new double[]{gx / Math.max(0.05, cosLat[g]), gy};
+            }, 72, 12);
+            for (double[] q : arc) {
+                int kq = PlanetTectonics.cellOf(q);
+                if (!land[kq]) continue;
+                // volumes: lognormal, median 120 km3 (Rainier 140, Shasta 350); cones 0.18 as high as wide in radius
+                double v = Math.exp(Math.log(120) + 0.8 * gaussian(ra));
+                double r = Math.max(8, Math.min(24, Math.cbrt(v / (Math.PI * 0.2 * 0.18))));
+                pts.add(new double[]{P_CONE, q[0], q[1], q[2], r, Math.min(3600, 0.18 * r * 1000)});
             }
             // the plates' continental plumes: a large strato-shield volcano in the middle of each volcanic field
             // (Cantal, Mont Dore: 50-70 km across)
@@ -395,6 +411,19 @@ final class PlanetLandforms {
     private static double[] cellVec(int k, double[] cosLat, double[] sinLat, double[] cosLon, double[] sinLon) {
         int g = k / GW, c = k % GW;
         return new double[]{cosLat[g] * cosLon[c], cosLat[g] * sinLon[c], sinLat[g]};
+    }
+
+    /** Highest range envelope (m) within +-r cells of cell k. */
+    private static double rangeNear(float[] range, int k, int r) {
+        int g = k / GW, c = k % GW;
+        double m = 0;
+        for (int gg = Math.max(0, g - r); gg <= Math.min(GH - 1, g + r); gg++)
+            for (int cc = c - r; cc <= c + r; cc++) m = Math.max(m, range[gg * GW + Math.floorMod(cc, GW)]);
+        return m;
+    }
+
+    private static double gaussian(SplittableRandom r) {
+        return Math.sqrt(-2 * Math.log(1 - r.nextDouble())) * Math.cos(2 * Math.PI * r.nextDouble());
     }
 
     private static double[] jitter(double[] p, SplittableRandom rnd) {
