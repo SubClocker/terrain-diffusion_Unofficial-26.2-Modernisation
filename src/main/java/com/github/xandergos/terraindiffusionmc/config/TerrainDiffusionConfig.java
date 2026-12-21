@@ -102,6 +102,14 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether gentle, wave-dominated sandy coasts get barrier islands with lagoons, marsh and tidal inlets (after
+     * the BRIE model; see the barrier pass of the pipeline).
+     */
+    public static boolean barrierIslands() {
+        return readBoolean("worldgen.barrier_islands", false);
+    }
+
+    /**
      * Whether new chunks get hoodoos (thin rock spires in dry, eroded country). Off by default.
      */
     public static boolean hoodoos() {

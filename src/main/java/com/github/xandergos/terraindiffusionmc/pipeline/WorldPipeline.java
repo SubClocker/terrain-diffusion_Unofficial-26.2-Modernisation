@@ -963,7 +963,9 @@ public final class WorldPipeline implements AutoCloseable {
             flat = GlacialSculpt.apply(this, i1, j1, i2, j2, flat);
         if (LandscapeEvolutionPass.on()) flat = LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat);
         // wave-driven sandy coastlines (CoastEvolution)
-        return CoastEvolution.on() ? CoastEvolution.apply(this, i1, j1, i2, j2, flat) : flat;
+        if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
+        // barrier islands, lagoons and inlets on gentle sandy coasts (BarrierIslands, after BRIE)
+        return BarrierIslands.on() ? BarrierIslands.apply(this, i1, j1, i2, j2, flat) : flat;
     }
 
     long glacialSeed() {

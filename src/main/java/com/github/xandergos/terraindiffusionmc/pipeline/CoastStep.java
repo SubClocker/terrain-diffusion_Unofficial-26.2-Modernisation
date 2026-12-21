@@ -181,6 +181,17 @@ public final class CoastStep {
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
                                float[] climate, int H, int W, int i1, int j1, int scale) {
+        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, H, W, i1, j1, scale, null);
+    }
+
+    /**
+     * As above; {@code lagoon} (null for none) marks the native pixels of the window that are lagoon water behind a
+     * barrier island ({@link BarrierIslands}): their shores are fetch-limited, so they get little wave exposure
+     * (narrow beaches, no foredune facing the lagoon).
+     */
+    public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
+                               float[] nat, int nH, int nW, int ni0, int nj0,
+                               float[] climate, int H, int W, int i1, int j1, int scale, byte[] lagoon) {
         long t0 = System.nanoTime();
         if (scale < 2) return null;
         float blockM = 30f / scale;
@@ -284,6 +295,11 @@ public final class CoastStep {
             qE[q] = den > 0f ? clamp01(num / den / 1.66f) : 0f;
             qU[q] = Math.max(0.3f, Math.min(1f, numWind / 0.70f));
             qOpen[q] = openDen > 0f ? openNum / openDen : 0f;
+            if (lagoon != null && lagoon[p] != 0) {
+                // a lagoon: only short, fetch-limited waves reach this shore
+                qE[q] *= 0.2f;
+                qOpen[q] *= 0.3f;
+            }
             float back = 0f;
             for (int di = -2; di <= 2; di++) {
                 int ii = i + di;
