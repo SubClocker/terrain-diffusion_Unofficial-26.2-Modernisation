@@ -9,9 +9,14 @@ package com.github.xandergos.terraindiffusionmc.weather.core;
  * <pre>  Ŝ = C_w · iσ ĥ / (1 − i m H_w),   σ = U k + V l,   m = [ (N_m² − σ²)/σ² · (k² + l²) ]^½ </pre>
  * (m real with the sign of σ where σ² &lt; N_m², propagating mountain waves, else imaginary, decaying), C_w = ρ_s Γ_m / γ the
  * uplift sensitivity and H_w = R_v T² / (L γ) the water-vapour scale height ({@link Thermo#upliftSensitivity},
- * {@link Thermo#vapourScaleHeight}). SB04's two further factors 1/(1 + iστ_c) and 1/(1 + iστ_f) (conversion and fallout
- * delays) are left to the sim's microphysics and advection, which carry the condensate downwind and rain it out on their
- * own time scales: the plan's "condensation feeds the microphysics as a source, no separate rain field" (§6.4).
+ * {@link Thermo#vapourScaleHeight}). With SB04's two further factors 1/(1 + iστ_c) and 1/(1 + iστ_f) (the conversion
+ * and fallout delays, τ_c = τ_f = 1000 s as recommended by SB04) the result is the paper's precipitation field P̂ (before
+ * its truncation at zero, the negative part the lee's drying); the sim feeds it to its column as a condensation source
+ * (positive) or drying (negative), which the column's microphysics turns into rain (WP2 §6.4: no separate rain field).
+ * The delays carry the hydrometeors downwind by U τ ≈ 10-20 km, which also removes the grid-scale noise a 3 km source
+ * has without them. The terrain is smoothed at the grid scale first (Gaussian σ = {@link #TERRAIN_SIGMA_M}): it is
+ * bilinear between the climate's 7.68 km cells, so its slope kinks are not mountains (and the hydrostatic linear theory
+ * is not valid below about 2πU/N anyway).
  *
  * <p>Blocking (closure): the terrain the linear model sees is the large-scale base (Gaussian, σ = {@link #BASE_SIGMA_M})
  * plus the relief above it compressed to the dividing-streamline scale U/N (Sheppard 1956): h_eff = h_b + (U/N)·tanh((h −
@@ -26,6 +31,10 @@ public final class SmithBarstad {
      * air lifted over such scales is the large-scale weather's (L2), not the mountains'.
      */
     public static final double REGIONAL_SIGMA_M = 80_000.0;
+    /** Smoothing of the terrain the linear model sees (Gaussian σ, m): the grid scale. */
+    public static final double TERRAIN_SIGMA_M = 3_000.0;
+    /** SB04's conversion and fallout delays (s). */
+    public static final double TAU_C = 1000.0, TAU_F = 1000.0;
     private final int n, logN;
     private final double dx;
     private final double[] re, im, hRe, hIm, cos, sin;
@@ -56,7 +65,7 @@ public final class SmithBarstad {
     }
 
     /**
-     * The condensation source (kg m⁻² s⁻¹, negative where the air descends and dries) over the window's terrain h (m,
+     * The orographic precipitation source (kg m⁻² s⁻¹, negative where the air descends and dries) over the window's terrain h (m,
      * row-major [j * n + i], i along x; values outside the held cells should be filled, e.g. with the window mean).
      *
      * @param u   wind towards +x (m/s)
@@ -68,6 +77,14 @@ public final class SmithBarstad {
      * @param out source, same layout
      */
     public void source(float[] h, double u, double v, double nm, double nd, double cw, double hw, float[] out) {
+        source(h, u, v, nm, nd, cw, hw, out, null);
+    }
+
+    /**
+     * As {@link #source(float[], double, double, double, double, double, double, float[])}; also writes the condensation
+     * rate without the delays (C_w times the uplift at the condensation level) into {@code cond} unless it is null.
+     */
+    public void source(float[] h, double u, double v, double nm, double nd, double cw, double hw, float[] out, float[] cond) {
         int nn = n * n;
         double mean = 0;
         for (int k = 0; k < nn; k++) mean += h[k];
@@ -110,6 +127,10 @@ public final class SmithBarstad {
             }
         }
         fft2(re, im, false);
+        if (cond != null) {
+            System.arraycopy(re, 0, hRe, 0, nn);
+            System.arraycopy(im, 0, hIm, 0, nn);
+        }
         double nm2 = nm * nm;
         for (int j = 0; j < n; j++) {
             double l = dk * (j <= n / 2 ? j : j - n);
@@ -118,10 +139,13 @@ public final class SmithBarstad {
                 int idx = j * n + i;
                 double sigma = u * k + v * l;
                 double k2 = k * k + l * l;
-                double hp = 1 - Math.exp(-0.5 * k2 * REGIONAL_SIGMA_M * REGIONAL_SIGMA_M);
+                double hp = (1 - Math.exp(-0.5 * k2 * REGIONAL_SIGMA_M * REGIONAL_SIGMA_M))
+                        * Math.exp(-0.5 * k2 * TERRAIN_SIGMA_M * TERRAIN_SIGMA_M);
                 if (k2 == 0 || Math.abs(sigma) < 1e-12) {
                     re[idx] = 0;
                     im[idx] = 0;
+                    hRe[idx] = 0;
+                    hIm[idx] = 0;
                     continue;
                 }
                 double s2w = sigma * sigma;
@@ -136,6 +160,18 @@ public final class SmithBarstad {
                     dRe = 1 + mi * hw;
                     dIm = 0;
                 }
+                if (cond != null) {   // without the delays
+                    double cRe = -cw * hp * sigma * hIm[idx], cIm = cw * hp * sigma * hRe[idx];
+                    double cd = dRe * dRe + dIm * dIm;
+                    hRe[idx] = (cRe * dRe + cIm * dIm) / cd;
+                    hIm[idx] = (cIm * dRe - cRe * dIm) / cd;
+                }
+                // the delays: (1 − i m H_w)(1 + iστ_c)(1 + iστ_f)
+                double ac = sigma * TAU_C, af = sigma * TAU_F;
+                double eRe = 1 - ac * af, eIm = ac + af;
+                double tRe = dRe * eRe - dIm * eIm, tIm = dRe * eIm + dIm * eRe;
+                dRe = tRe;
+                dIm = tIm;
                 // numerator C_w · iσ · ĥ
                 double nRe = -cw * hp * sigma * im[idx], nIm = cw * hp * sigma * re[idx];
                 double den = dRe * dRe + dIm * dIm;
@@ -145,6 +181,10 @@ public final class SmithBarstad {
         }
         fft2(re, im, true);
         for (int k = 0; k < nn; k++) out[k] = (float) re[k];
+        if (cond != null) {
+            fft2(hRe, hIm, true);
+            for (int k = 0; k < nn; k++) cond[k] = (float) hRe[k];
+        }
     }
 
     /** Cosine taper weight of index i in a window of n with an edge band of {@code edge} cells. */

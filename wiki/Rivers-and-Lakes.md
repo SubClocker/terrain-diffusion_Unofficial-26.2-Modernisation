@@ -189,6 +189,40 @@ no column of ground is left standing across a river where its level steps down a
   it at sea level to the open sea, instead of stopping at the first patch of low ground. A river's banks never raise
   the sea floor into land.
 
+## Small streams
+
+The streams of the denser network (relief version 7) are traced down the 30 m terrain pixel by pixel, so as traced
+they run in straight lines between pixel centres, turning only by 45 degrees. Before they are carved:
+
+- **Down the valley floor.** The course is resampled every few metres and each point moves across the stream, by up to
+  three quarters of a pixel, to the lowest ground of the smooth (bicubic) terrain there, the thalweg, paying a little
+  for each metre it moves. The moves are smoothed along the stream so the line does not jitter.
+- **Wandering like a real stream.** About that line the stream wanders by the **disturbed periodic model** of Ferguson
+  (1976): its direction is a damped second-order autoregressive series of the distance down the stream,
+  `θ_k = b1 θ_{k−1} + b2 θ_{k−2} + ε_k`, `b1 = 2h cos(2π Δs / λ)`, `b2 = −h²`, `h = exp(−Δs / λ)`, driven by noise
+  hashed from the world seed and position. With no damping this is the sine-generated curve of Langbein and Leopold
+  (1966), the same form the rivers' Kinoshita meanders use; the damping and the noise make the bends irregular, as on
+  real small streams. The wavelength `λ` is about twelve channel widths, at least 45 m. How much it wanders follows the
+  slope: sinuosity `K = 1 + 0.45 / (1 + S / 0.015)`, from about 1.45 on gentle ground to nearly straight on steep ground
+  (Rosgen 1994: steep A and B channels are straight, gentle C and E channels sinuous), and the angle's spread is
+  `σθ = √(2 ln K)` (Langbein and Leopold 1966). The stream only moves onto ground that holds its water and is no more
+  than 2 m above it, and keeps clear of the cell's edges, so the crossings both cells carve stay where they are.
+- **Meeting the river.** A tributary ends on its river's course, and the last stretch eases over to it.
+- **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
+  can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
+  that cut down faster than it could with a knickpoint at the confluence: a hanging valley whose stream comes down the
+  wall in falls and cascades (Wobus, Crosby and Whipple 2006; Crosby and others 2007). So a stream's water comes down
+  to the river's level where they meet, and above that is held no higher than the river's level plus the distance up
+  the stream (a slope of 1: a cascade of one-block steps). Where the gorge wall is steeper, the channel is cut as a
+  notch through the rim. Before, the stream's last stretch kept its level over the gorge and the carver built banks up
+  to hold it: a thin wall of stone with water between, standing out of the gorge's wall.
+- **Never on built-up banks.** Water in a channel stands no more than 2 m above the lowest ground beside it, judged on
+  the ground as carved as well as before carving. Where another channel's banks cut that ground down (a stream
+  passing over the rim of a river's gorge), the water comes down with the ground instead of standing on banks built
+  back up around it. Where the other channel's carving lies lower under the stream itself (its banks, or the wall of
+  its gorge), the stream's water stays on it a block deep and runs on down to that channel, instead of stopping at the
+  rim above a dry wall.
+
 ## Confluences
 
 Where a tributary joins a river:
@@ -337,6 +371,16 @@ Each world keeps the river generation of the terrain version it was created with
   applies to new chunks of every terrain version 4 world.
 
 ## Credits
+
+Small streams: Ferguson, R.I. (1976), *Disturbed periodic model for river meanders*, Earth Surface Processes 1(4),
+337-347; Langbein, W.B. and Leopold, L.B. (1966), *River meanders: theory of minimum variance*, USGS Professional Paper
+422-H; Rosgen, D.L. (1994), *A classification of natural rivers*, Catena 22(3), 169-199; Douglas, D.H. and Peucker,
+T.K. (1973), *Algorithms for the reduction of the number of points required to represent a digitized line or its
+caricature*, Cartographica 10(2), 112-122 (the courses are thinned with it before carving); Wobus, C.W., Crosby, B.T.
+and Whipple, K.X. (2006), *Hanging valleys in fluvial systems: controls on occurrence and implications for landscape
+evolution*, Journal of Geophysical Research 111, F02017; Crosby, B.T., Whipple, K.X., Gasparini, N.M. and Wobus, C.W.
+(2007), *Formation of fluvial hanging valleys: theoretical and field investigations*, Journal of Geophysical Research
+112, F03S10.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:

@@ -78,6 +78,9 @@ On steep ground (scale 2 and up) a little extra relief is added so slopes are no
 noise with wavelengths of roughly 24 and 6 blocks and amplitudes of 100 / scale and 70 / scale metres, weighted by how
 steep the ground is (flat ground gets none). Land is never pushed below the sea by it in version 2+ worlds.
 
+Ground that lay under ice in the last glacial maximum also gets glacial landforms: U-shaped troughs, moraines,
+drumlins, hummocky moraine, kettles and erratic boulders. See [[Glacial Landforms]].
+
 ### The top of the world
 
 Minecraft allows a world at most 4064 blocks tall with its top at Y 2031. Where the model's highest terrain (10 km)

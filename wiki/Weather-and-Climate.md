@@ -98,16 +98,26 @@ The weather is made of moving, evolving noise fields of different sizes:
 | Patches | 45 km | 2400 s | Altocumulus and fair-weather cumulus patches |
 | Jet streaks | 160 km | 5000 s | Streaks of high cirrus |
 
-### How often it rains
+### How often and how hard it rains
 
-The rain is placed so that **the share of the time it rains follows the place's climate**:
+The moving systems carry the climate's water: over time, **as much rain falls at a place as its climate map says, never more** (the long-run precipitation is what the air brings in plus what evaporates there, and the climate map is that, observed). Each day that water falls on rain areas of the moving field whose size and intensities follow observed rain statistics:
 
-- base share: `0.02 + 0.16 × precipitation / 800 mm`, kept between 2 % and 45 %;
-- **up a slope** facing the steering wind it rains more (up to twice as often), **down a slope** less (down to half);
-- **rain shadow**: when the highest ground 15 km or 35 km upwind stands more than 300 m above the place, the share is cut by up to 70 %;
-- the final share is kept between 0.5 % and 70 %.
+- **How hard: the wet-hour intensity.** The mean rate of an hour with rain (at least 0.1 mm) is **I = 1.2 mm/h × e^(0.06 (T − 15 °C))**, with T the day's mean temperature (climate plus season, kept between −15 and 30 °C). The rain rates grow with the water a saturated column holds, by Clausius-Clapeyron's 6-7 %/K (Trenberth et al. 2003): about 0.5 mm/h on a 0 °C winter day, 1.2 mm/h at 15 °C, 2 mm/h at 24 °C.
+- **How often: the share of wet hours** is the day's mean rate (annual precipitation × the season's share / 8766 h; on a planet the GCM's bias-corrected rate now) divided by I, at most 60 %. At the same amount it rains more often and more lightly in winter, less often and harder in summer, as stations record (KNMI: in winter it rains more often and longer but lightly, in summer shorter and harder).
+- **Inside the rain areas** the rates follow a stretched exponential (Weibull, exponent 2/3, the form Wilson & Toumi 2005 derive for heavy rain), from nothing at the edges to the cores: a few heavy hours carry much of the water. The field's moisture ranks each place inside the rain area, so the pattern stays smooth and moves with the systems; the area is just large enough that the hours of at least 0.1 mm/h are the share above. Rain level and rate are tied as everywhere in the mod: rain = √(P / 8 mm/h), level 1 = 8 mm/h and more.
 
-The model works out the moisture field's distribution once per world seed, so these shares come out true to the climate.
+**The rule against observations** (the share of hours with measurable rain, ≥ 0.02-0.1 mm/h):
+
+| Source | Share of wet hours | Notes |
+|---|---|---|
+| Trenberth & Zhang (2018), CMORPH hourly, 0.25° | 11.0 % near-global (60° S-60° N), 8.2 % land, 12.1 % ocean | under 4 % in deserts, over 30 % in the ITCZ, ~10 % elsewhere; 35 % more at 1° (larger boxes catch more rain) |
+| Beck et al. (2020), PPDIST, gauge-trained 0.1°, 3-hourly ≥ 0.1 mm | 12.2 % global, 7.4 % land, 14.3 % ocean | 3-hourly counts run about a quarter above hourly ones (Trenberth & Zhang): ~6 % of land hours |
+| Dai (2001), 15,000 stations' present-weather reports | showery rain under 10 % of the time over most land, over 20 % in the northern summer; drizzle 5-15 % over mid- and high-latitude seas | land showers peak in summer, the sea's in winter |
+| This rule | land mean (~770 mm/yr, rain mostly near 20 °C): ~5.5 %; a 250 mm desert at 22 °C: 1.7 %; De Bilt (855 mm, 10.5 °C): 11 % for the year, 15 % in winter, 7 % in summer | |
+
+The old rule (`0.02 + 0.16 × P / 800 mm`) gave rain 22 % of the time at 1000 mm a year, 2-3 times the observations, and the moving systems then rained at 8·r² with r near 1 in their cores (5-8 mm/h). With the storms and the lingering rain of the simulation on top, the default rained 2-8 times too often and 7-9 times too much over a region (see *Default rain: the water budget* below).
+
+**Today's wind over the ground.** The climate map already holds the long-run orographic pattern (wet windward slopes, dry lees). The regional simulation moves rain within it by today's wind: more where the air blows up a slope, less in the lee of high ground upwind, by a factor divided by its own mean over the steering wind's directions, so the year's total is kept. The moving systems' cloud shields still widen up slopes and thin in the lee as before.
 
 ## Planet worlds: the whole-planet weather model
 
@@ -173,7 +183,8 @@ The land temperature has SPEEDY's land model on top: a 1 m soil layer whose depa
 | Wind | the GCM's near-surface wind, plus the small-scale turn round showers and squall gusts |
 | Textures | the sub-grid noise drifts with each latitude's mean 850 hPa wind |
 | Free-air driver | the synoptic driver's 850/500/250 hPa winds, system translation, large-scale ascent and pressure anomaly come from the GCM |
-| Middle and high cloud layers | still moved at 1.3 and 1.7 times the steering (not yet from the GCM's 500 and 250 hPa winds) |
+| Middle and high cloud layers | the GCM's 500 and 250 hPa winds (with `weather.stage.3`, on by default), plus the thermal wind of the temperature structure finer than its grid (see *Winds by layer*) |
+| Air aloft (with `weather.stage.4`) | the free troposphere's humidity targets are the GCM's own relative humidity at 500 and 300 hPa, the boundary layer's large-scale humidity its lowest level's; the large-scale condensation is the GCM's bias-corrected precipitation (its ascent and moisture convergence) spread over the rain areas, see *Clouds and precipitation* |
 
 **Bias correction.** The GCM's rain at each moment is multiplied by the ratio of the place's own mean (the climate map) to the GCM's own long-term mean there, kept between 1/4 and 4. So the GCM decides *when* and *where in the region* it rains, and the climate map how much falls over a year. The GCM's long-term mean comes from its spin-up.
 
@@ -210,7 +221,7 @@ Against the planet's own climate map the GCM is 20 % wetter overall (2.80 agains
 - **Sea-level pressure over high ground** is extrapolated and noisy; `/td-weather gcm` shows it as it is.
 - **Fast weather in the westerlies.** The GCM's 850 hPa wind at 45° is often 15–30 m/s, which at 72× and stretched by 1/cos 45° is 1500–3000 world metres per game second. The regional simulation limits its own movement to 1440 world metres per game second (2.4 cells per 5-second step), so the fastest spells move slower than the GCM says.
 - **Priors**: snow cover, bare-land albedo and soil water come from simple rules on the climate map, not from a land-surface model.
-- The middle and high cloud layers do not yet use the GCM's upper winds; warm and cold spells are still noise.
+- Warm and cold spells are still noise. The GCM's ω500 is not used directly: its precipitation (which is its condensation from ascent and moisture convergence) is the forcing, shaped inside its grid by noise.
 - Steering on planets depends on the model's state, not only on place and time: two servers with the same seed agree only if their models ran the same days.
 - No tropical cyclones: the model is far too coarse to make them, and there is no cyclone layer yet.
 - Only tested headless; the in-game coupling has not been tried in a running game.
@@ -237,10 +248,63 @@ What the simulation does each step:
 - **Air masses.** Air takes on the temperature and moisture of the surface under it, quickly when the surface is warmer (it stirs the air) and slowly when colder, and drifts back to the large-scale air mass over about four hours of play. Over the sea the surface is the water; over land the land, the day's heating included. Rain takes water out of the air.
 - **The boundary layer.** It is deep (up to 3000 m) over land heated by the sun and over sea warmer than the air. Cold air flowing off land over warmer sea gets a deeper and deeper layer with distance: a clear strip off the coast, then **cloud streets**, then **open cells** further out. Warm moist air over colder water turns to stratus and fog.
 - **Cloud** forms where the boundary layer reaches its condensation level (about 125 m higher for every degree between the air temperature and the dew point). It forms quickly and dries quickly in sinking air.
-- **The ground.** Air rising up a slope makes cloud and rain; air sinking in the lee of a range dries out (rain shadow, gaps in the cloud); a strong wind over a ridge in stable air sets up **lee waves**.
-- **Storms** come from the large-scale weather, from warm moist air over hot ground (air warmer than about 14 °C and moisture above about 8 g/kg) and from cold air over a much warmer sea.
+- **Rain** is the moving systems' (see *How often and how hard it rains*), following them within about half an hour of model time (the time cloud water takes to become rain and fall out, τ_c + τ_f ≈ 2000 s: Smith & Barstad 2004). It follows them as a rate (mm/h), so the water is kept: following the rain level instead lost up to a quarter of the water where the systems move fast. Today's wind moves it about over the ground: more where the air blows up a slope, less in the lee, by a factor divided by its mean over the year's winds, because the climate map already holds the mean pattern. Deep boundary-layer cloud alone only drizzles (under 0.1 mm/h, Khairoutdinov & Kogan 2000) and shows no rain.
+- **The ground.** Air rising up a slope makes cloud; air sinking in the lee of a range dries out (gaps in the cloud); a strong wind over a ridge in stable air sets up **lee waves**.
+- **Storms** come from the large-scale weather's thunder cells, from warm moist air over hot ground (air warmer than about 14 °C and moisture above about 8 g/kg) and from cold air over a much warmer sea, only where the air around is moist enough (from nothing at 50 % to full at 80 % relative humidity: dry air mixed into the plumes kills them, Bretherton, Peters & Back 2004; Holloway & Neelin 2009). They build over about two hours of model time and die over about six once nothing feeds them (organised storm systems live 6-12 hours, single cells under one: Houze 2004). A storm rains in **showers** covering 10-35 % of its area at a time, each living about 36 model minutes (a convective cell's life, Byers & Braham 1949), at 4 times the day's wet-hour intensity (convective cores rain several times harder than the stratiform rain around them). The showers rain the boundary layer's own water: their mean rate takes it out of the air, so a storm can rain no more than the ground evaporates into the air and the air brings, and what the storms have rained over the last two model days is taken from the large-scale rain, so that both together rain the climate's water.
 
 Where the simulation has no tiles yet, the moving-systems model is used directly.
+
+### Default rain: the water budget
+
+Until December 2026 the default weather (`weather.stage.3` on, stages 4-6 off) rained **2-8 times too often and 7-9 times too much** over whole regions (up to 37 and 24 times in dry classes). Headless runs of 7 model days after half a day of spin-up, around one player, on the test world (a mountain region and a lowland region, each with sea, from the terrain model's climate; summer = day 200, winter = day 20) and on planet EARTH (46° N, 111° W, under its GCM, summer). Rain counts at 0.1 mm/h and more, as the observations; the targets are the rule of *How often and how hard it rains* for the share of wet hours, and the climate map's rate for the season (annual precipitation × the season's share / 8766 h) for the amount, per class of the place (dry, middle, wet × sea, land below and above 800 m).
+
+**Where the excess came from.** Over a whole region the amount over the climate's is the product of these factors (before; mountains summer / winter, lowland summer / winter, planet):
+
+| Factor | as | aw | ls | lw | ps |
+|---|---|---|---|---|---|
+| Old share rule over the observed share | 2.58 | 1.18 | 3.12 | 1.48 | 1.83 |
+| The moving systems' wet share over the old rule | 0.89 | 0.89 | 0.79 | 0.70 | 1.12 |
+| Storms and deep boundary-layer cloud (wet share of the simulation's rain source over the systems') | 2.10 | 1.49 | 2.81 | 1.81 | 1.01 |
+| Rain lingering 4-5 model hours after its source (wet share of the rain over its source) | 1.24 | 1.43 | 1.18 | 1.38 | 2.14 |
+| Rain in a wet hour over the observed mean I(T) | 1.30 | 3.43 | 1.03 | 2.67 | 2.14 |
+| **Amount over the climate's** | **7.8** | **7.7** | **8.4** | **6.9** | **9.4** |
+
+- **The rain areas were water from nowhere.** The moving systems placed rain on the share of the old rule and made it rain at 8·r² mm/h with the level rising steeply into the areas, so most wet hours of the systems themselves were cores of r ≈ 1: 5.7-6.5 mm/h where observed wet hours average 0.7-1.7 mm/h. The systems alone rained 7.6-14 times the climate's water. Nothing tied the rain to the water the air carries.
+- **Storms added their own rain on top**: the envelope of every storm (from the systems' storm cells, warm moist air over hot ground, cold air over warm sea) rained 0.9 × its strength (up to 6 mm/h) over its whole area for as long as it lived, about a model day; storms covered 16-99 % of the wet points. Deep boundary-layer cloud alone added 0.4 levels (1.3 mm/h).
+- **The rain lingered**: it followed its source with a 4-5 model-hour lag, so the rain areas were smeared out behind the systems and rained longer than the systems did.
+- **On a planet the GCM's rain is the budget** (its rate, bias-corrected, replaces the climate map's day rate). In the week measured it rained 1.54 times the climate map's rate for the season over the region (1.2-2.2 times by class), so the planet run stays wet after the fix: the simulation now rains the GCM's water (1.03 times it), not 7-14 times it. Whether that is a wet week or a summer bias of the GCM there, 7 days cannot tell; the GCM's July over annual rate in the cells near 46° N 111° W (0.13-1.05) shows no bias of 3 as the earlier 3-day runs suggested, which was a wet spell.
+
+**What changed** (each physical, no overall factor):
+
+1. The systems' rain follows the observed share and intensities (*How often and how hard it rains*), and carries the day's rate, so the large-scale rain is the climate's water.
+2. Today's wind moves rain within the climate's pattern, its factor divided by its mean over the year's winds.
+3. Rain follows its source within about half an hour of model time (τ_c + τ_f ≈ 2000 s, Smith & Barstad 2004), not 4-5 hours, and as a rate, so the water is kept.
+4. Deep boundary-layer cloud alone only drizzles (Khairoutdinov & Kogan 2000) and no longer rains.
+5. Storms form only in moist air (Bretherton et al. 2004; Holloway & Neelin 2009), build in 2 and die in 6 model hours (Houze 2004), and rain in showers through their cells' mature stage (Byers & Braham 1949). Inside the large-scale rain they only gather it into their cores (the cell's mean kept); outside it they rain the boundary layer's water, and what they rained over two model days is taken from the large-scale rain.
+
+**After** (same runs, same weather; the moving systems are the same, so a run's week can be wetter or drier than the climate: the third column is that week's systems):
+
+| Run | Wet share / target | Amount / climate | The week's systems: amount / climate | Classes within ±15 %: share, amount |
+|---|---|---|---|---|
+| Mountains, summer | 5.97 → 0.99 | 7.8 → 0.85 | 0.89 | 0/9, 0/9 → 3/9, 3/9 |
+| Mountains, winter | 2.24 → 0.76 | 7.7 → 0.84 | 0.91 | 0/9, 0/9 → 2/9, 0/9 |
+| Lowland, summer | 8.23 → 0.88 | 8.4 → 0.82 | 0.70 | 0/9, 0/9 → 4/9, 4/9 |
+| Lowland, winter | 2.57 → 0.54 | 6.9 → 0.56 | 0.60 | 0/9, 0/9 → 0/9, 0/9 |
+| Planet, summer (GCM) | 4.41 → 1.94 | 9.4 → 1.58 | 1.54 (the GCM's rain) | 0/6, 0/6 → 0/6, 1/6 |
+
+Over the 42 classes of the five runs, 9 wet shares and 8 amounts are within ±15 % of the target (before: none), 22 and 21 within a factor 1.5. Against the week's own systems (what the simulation does with the rain it is given) 19 and 28 of 42 are within ±15 %: the simulation now rains 0.92-1.17 times the systems' water over a region and 0.95-1.37 times their wet hours. Over a year the moving systems alone (400 random times of the season ±15 days, every cell of the region) give: a share of wet hours of 1.00, 0.93, 1.04 and 0.88 times the target and 1.00, 0.99, 1.06 and 1.03 times the climate's water (mountains summer, winter, lowland summer, winter). What is still off: in the dry classes in summer the storms' showers rain 1.5-2.3 times the share of hours (the target there is 1-2 % of hours, and a few storms over dry hills make up most of it); in winter the wet classes rain 0.4-0.7 of the share, partly because a rain area may cover at most 90 % of the field (over a year the systems give 0.88-0.93 of the winter target), mostly because the week was dry (the lowland's systems brought 0.60 of the climate's water). On the planet the rain lingering after fast-moving systems (the half hour it takes to fall out, while the air moves on 20 km) makes 1.37 times the GCM's wet hours.
+
+- **Intensities.** Wet hours now spread over 0.1-8 mm/h like the observed stretched exponential (*How often and how hard it rains*): in summer 8-11 %, in winter and on the planet 1.5-2.5 %, of the wet hours rain 4 mm/h and more (level 0.7 and more; level 1, 8 mm/h, caps the scale). Before it was 16-25 %, whatever the season.
+- **Thunder**: in summer 1.4 % of the time over a region and 3 % over land, against 3.5-5.3 % and 5.5-6.4 % before (up to 12 % on wet mountains); in winter hardly any, as before.
+- **Cloud**: total cover rises by 0.02-0.04 (to 0.37-0.69), because the air keeps the water that the rain no longer takes out. Low cloud over land (the harness's labels) in summer: cumulus 0.48 / 0.41 of the time (mountains / lowland; before 0.55 / 0.51), stratocumulus 0.33 / 0.34 (0.24 / 0.23), cumulonimbus 0.03 (0.06). In winter what the harness calls nimbostratus (layer cloud with rain above level 0.3, 0.7 mm/h) falls from 0.17 / 0.10 to 0.02 / 0.003 and stratus rises to 0.26 / 0.43: the same layer cloud, now raining lighter, as winter rain does.
+- **Humidity** at the ground (the display's): 0.03-0.05 higher (0.58-0.64 in summer, 0.84-0.86 in winter, 0.70 on the planet), because less rain takes less water out of the air.
+- **Wind**: 0.4-0.8 m/s lower on average, because rain bands and storms push the wind (3 m/s at full rain, 4 m/s in thunder) and there is less of both.
+- **Cost**: side by side on the same busy 4-core machine (one model day, mountains), 145 ms per 5-second step against 128 ms before (forcing 59 against 53 ms, transport + physics 83 against 73 ms): 2.9 % of one core against 2.6 %, within the 5 % budget.
+
+Not tested yet: in game (only headless), runs longer than 7 model days, and other places than these three.
+
+**References (default rain).** Trenberth, K. E. & Zhang, Y. (2018), How often does it really rain?, BAMS 99. Beck, H. E. et al. (2020), PPDIST, an observation-based dataset of global precipitation probability distributions, J. Climate 33. Dai, A. (2001), Global precipitation and thunderstorm frequencies. Part I: seasonal and interannual variations, J. Climate 14. Trenberth, K. E., Dai, A., Rasmussen, R. M. & Parsons, D. B. (2003), The changing character of precipitation, BAMS 84. Wilson, P. S. & Toumi, R. (2005), A fundamental probability distribution for heavy rainfall, GRL 32. Smith, R. B. & Barstad, I. (2004), A linear theory of orographic precipitation, JAS 61. Khairoutdinov, M. & Kogan, Y. (2000), A new cloud physics parameterization in a large-eddy simulation model of marine stratocumulus, MWR 128. Bretherton, C. S., Peters, M. E. & Back, L. E. (2004), Relationships between water vapor path and precipitation over the tropical oceans, J. Climate 17. Holloway, C. E. & Neelin, J. D. (2009), Moisture vertical structure, column water vapor, and tropical deep convection, JAS 66. Houze, R. A. (2004), Mesoscale convective systems, Rev. Geophys. 42. Byers, H. R. & Braham, R. R. (1949), The Thunderstorm, U.S. Weather Bureau.
+
 
 The bullets above describe the simulation with its physics switched off (`weather.stage.4=off`, the default for now). With `weather.stage.4=on` (experimental, see *Status* at the end of the next section) each cell is a column of air worked out as below.
 
@@ -248,12 +312,13 @@ The bullets above describe the simulation with its physics switched off (`weathe
 
 Each 3 km cell holds a column of air: a **boundary layer** (temperature, water, depth) under three free layers: the **middle layer** (about 2.5-6.5 km, its vapour + cloud water and its cloud ice), the **high layer** (6.5 km to the tropopause, vapour and ice) and the **storm cells** in it. The free air's temperature is the air mass's: a profile no steeper than 6.5 K/km and no warmer aloft than a saturated parcel from the ground would be (convective quasi-equilibrium; a pseudo-adiabat table from Bolton's θe). Cloud, rain, snow, thunder and the cloud type all come out of this column; noise only places showers inside a cell. Each part can be switched off for comparison (`weather.stage.3` to `.6`, see [[HUD Settings and Maps]]).
 
-Until the planet-wide circulation feeds it, the large-scale weather that moves over the area (fronts, highs, the steering wind, the climate-calibrated rain of the moving systems above) is the column's forcing (all closures, to be replaced by the circulation's own ascent):
-- its rain becomes a **condensation forcing**: ascent with the first-baroclinic profile sin(πσ) through the column's moisture lapse, the rain divided by an efficiency of 1.5;
-- inside its rain areas the air aloft is rising and saturates within half an hour of model time (the frontal cloud sheet); outside them it sinks and dries towards the large-scale humidity in 1.5 hours (6 hours at the fringes). The rain areas move with the slow steering wind while the air crosses them with the layer winds, so without the sinking their cloud would rain on far downwind;
-- the free air is as dry as the climate: its humidity target is (0.10 + 0.70 × the day's humidity) × (0.55 to 1, from 300 to 1200 mm of annual precipitation).
+The large-scale weather that moves over the area is the column's forcing: on the endless world the moving systems (fronts, highs, the steering wind; closures), on a planet the GCM (its precipitation, its humidity aloft, its upper winds):
+- **Condensation forcing.** The large-scale precipitation rate is the climate's for the day (annual precipitation × the season's share / 8766 h), or on a planet the GCM's bias-corrected rate. It is spread over the moving rain areas (weight r² of the rain level, plus 0.2 × the weight of a cloud shield twice their area) so that its mean over the area is exactly that rate, multiplied by the class calibration ε (below), and divided by a **precipitation efficiency of 0.4** (of the water large-scale ascent condenses, 30-50 % reaches the ground: Sui, Li & Yang 2007; Market et al. 2003). It enters as ascent with the first-baroclinic profile sin(πσ) through the column's moisture lapse.
+- **The rain areas' shield.** Inside the rain areas the air aloft is air that rose from the moist boundary layer upstream (the warm conveyor belt: Harrold 1973, Browning 1990), not dry air that a layer carried in: closure, the middle layer is moistened towards 85 % relative humidity (just past the cloud's onset at RH_c = 80 %: no rain by itself) and the high layer towards 75 % of ice saturation, in 3 hours of model time, in proportion to the shield's ascent. This water is booked as the large-scale moisture convergence it is. Without it the forcing had to saturate dry air first and rain came only from the cores, 3-10 times too rarely.
+- **Outside them** the air aloft sinks and dries towards the large-scale humidity in 1.5 hours (6 hours at the fringes). The rain areas move with the steering wind while the air crosses them with the layer winds, so without the sinking their cloud would rain on far downwind. With the physics on, the moving systems move at a model-time synoptic speed (9 times the legacy speed, 5-15 m/s of model time), as the air does; otherwise the air crossed a rain area long before it could saturate in it.
+- **The free air** is as dry as the climate: its humidity target is (0.10 + 0.70 × the day's humidity) × (0.55 to 1, from 300 to 1200 mm of annual precipitation); on a planet it is the GCM's relative humidity at 500 and 300 hPa. The middle layer's temperature and saturation are those of 4.5 km wherever the ground allows (air it carries over high ground is not lifted by the column's geometry; the orographic lift is stage 5's).
 
-The boundary layer exchanges heat and water with the ground and the sea (bulk formulas), entrains the drier free air at its top (5 mm/s, Stevens 2002), and grows at least until its dry adiabat meets the free air (encroachment). Everything after the condensation (how much cloud, whether and where it rains, rain or snow) is the column's own.
+The boundary layer exchanges heat and water with the ground and the sea (bulk formulas), entrains the drier free air at its top (5 mm/s, Stevens 2002), and grows at least until its dry adiabat meets the free air (encroachment). Over land the evaporation is the bulk formula from a saturated surface at the hour's ground temperature times the soil's **moisture availability** β (Manabe 1969's bucket), taken from the long run with **Budyko's curve** E/P = [φ·tanh(1/φ)·(1 − e^−φ)]^½ of the aridity index φ = PET/P (Budyko 1974), β = E/PET, and no more than the energy allows (the potential rate of the day's temperature, about 60 mm a year per °C, half as much again by day). PET is a closure on the annual mean temperature (400 + 40·T mm, at least 250), roughly Thornthwaite's annual totals. Before, the land gave the air the climate's humidity whatever the rain: 0.2-0.45 mm/h of evaporation where the climate has 0.05-0.15. Everything after the condensation (how much cloud, whether and where it rains, rain or snow) is the column's own.
 
 ### Winds by layer (stage 3)
 
@@ -261,7 +326,7 @@ The boundary layer exchanges heat and water with the ground and the sea (bulk fo
 |---|---|
 | Surface layer / boundary layer | the 10 m wind of the moving systems, raised with the neutral log law ln(z/z₀) to the middle of the boundary layer (z₀ 0.1 m on land, 0.2 mm at sea) |
 | ~850 hPa (top of the boundary layer) | the boundary-layer wind turned and sped up as in an Ekman slab: **V_g = V_b + (C_D·|V_b| / (f·h)) k×V_b** (C_D 6·10⁻³ land, 2·10⁻³ sea, at most 1.2): the ground backs the wind by 10-40° |
-| ~500 and ~250 hPa | **thermal wind** from the temperature field: **V = V_g + (g·Δz / (f·T̄)) k×∇T**, Δz 3.2 and 7.5 km, T̄ 255 K, the gradient of the sea-level air-mass temperature over blocks of 24 km; at most 45 and 90 m/s more than V_g |
+| ~500 and ~250 hPa | **thermal wind** from the temperature field: **V = V_g + (g·Δz / (f·T̄)) k×∇T**, Δz 3.2 and 7.5 km, T̄ 255 K, the gradient of the sea-level air-mass temperature over blocks of 24 km; at most 45 and 90 m/s more than V_g. The ground's temperature contrasts reach up only as far as their scale allows: a contrast of width L is felt to about f·L/N (the Rossby penetration depth, Hoskins, McIntyre & Robertson 1985), so the departures of the gradient from its mean over the simulated area (scale ~150 km) are weakened by exp(−Δz·N/(f·L)) (N 0.011 s⁻¹), and only the area's mean gradient acts in full (before, coasts and mountain climates made 40-50 m/s jets at 500 hPa). On a planet the GCM's own 500 and 250 hPa winds replace V_g and the mean gradient (the GCM holds the large-scale thermal wind), and only the weakened departures are added |
 
 f is the Coriolis parameter (2Ω sin φ on a planet, 10⁻⁴ s⁻¹ elsewhere, never below 3·10⁻⁵). The wind turns with height towards the cold air on the left (northern hemisphere): the high cloud ahead of a warm front crosses the low cloud at an angle, and **warm advection** (−V·∇T > 0) lifts the free layers by w = −κ·g·V·∇T/(N²·T̄) (thermodynamic method, κ = 0.25, N² = 1.2·10⁻⁴ s⁻²), the slow ascent that thickens cirrostratus into altostratus ahead of the rain.
 
@@ -284,7 +349,11 @@ Orographic rain follows the linear theory of **Smith & Barstad (2004)**: over a 
 
 Ŝ(k, l) = C_w · iσ ĥ / (1 − i·m·H_w),  σ = U·k + V·l,  m² = (N_m² − σ²)/σ² · (k² + l²)
 
-with C_w the uplift sensitivity and H_w the water-vapour scale height from the air's temperature, N_m = 0.005 s⁻¹ (m real for mountain waves that propagate upward, imaginary for decaying ones). It is added to the column's water: the paper assumes saturated air, so the uplift's part fades in from 60 % to 95 % relative humidity (air lifted a few hundred metres first only cools towards saturation), and the descent's drying scales with the humidity; so the windward slopes get cloud and rain and the lee dries out (**rain shadows**); the microphysics then decides how much falls and where (the paper's conversion and fall-out delays are left to it). Two closures: terrain wider than about 80 km (σ) is left out (a whole plateau lifting air is the large-scale weather's), and a range much higher than U/N lifts the air only by about U/N, the rest of the flow goes round it (Sheppard 1956; N = 0.01 s⁻¹).
+with C_w the uplift sensitivity and H_w the water-vapour scale height from the air's temperature, N_m = 0.005 s⁻¹ (m real for mountain waves that propagate upward, imaginary for decaying ones), times the paper's two delays 1/(1 + iστ_c)·1/(1 + iστ_f) for the conversion of cloud to precipitation and its fall-out, τ_c = τ_f = 1000 s as the paper recommends: they carry the hydrometeors 10-20 km downwind, so rain reaches over the crest at high wind speeds. The terrain is first smoothed at the grid scale (Gaussian σ = 3 km: the climate's ground is bilinear between 7.7 km cells, its slope kinks are not mountains, and hydrostatic linear theory does not hold below about 2πU/N anyway); before this the source was ±30 mm/h noise on 3 km kinks.
+
+Closures: terrain wider than about 80 km (σ) is left out (a whole plateau lifting air is the large-scale weather's), and a range much higher than U/N lifts the air only by about U/N, the rest of the flow goes round it (Sheppard 1956; N = 0.01 s⁻¹). The paper's theory is that of **saturated** flow: the source acts as the lower free troposphere nears saturation (the middle layer's relative humidity from 70 % to 95 %: the rain areas), on the boundary layer's part from 60 % to 95 % of its own; the descent's drying scales with the humidity. Without that, the source's long-wave part (the real part of 1/(1 − i·m·H_w), proportional to −|k|·ĥ: ascent over basins and the sea between ranges, descent over high ground) acted all the time: 0.3-0.4 mm/h of extra rain over the whole sea and as much drying over the land, while the climate map already holds the long-run orographic pattern. So the source now shapes the rain of the weather that brings it.
+
+**Checks** (headless, a 2-D ridge 1000 m high, e-folding half-width 20 km, 950 hPa, 10 °C): with a 10 m/s wind the maximum (3.3 mm/h) lies 12 km upwind of the crest and the mean over the windward slope is 15 times the lee slope's (2.2 against 0.15 mm/h, truncated at zero as in the paper); at 20 m/s the delays carry much of it over the crest (3.1 against 1.9 mm/h), the paper's spill-over. Over an isolated hill the propagating mountain waves give a weak positive band 60-110 km downwind (0.5 mm/h) beyond the lee's drying; it is the theory's, not removed. Observed windward/lee ratios of annual totals across ranges of this size are 3-10 (e.g. the Olympics and the Sierra Nevada), with the synoptic rain that the linear theory alone leaves out on both sides.
 
 ### Showers and thunderstorms (stage 6)
 
@@ -294,9 +363,43 @@ The boundary-layer parcel is lifted through the column: **CAPE and CIN**. Convec
 
 The type is read off the state, layer by layer: **cumulus** where thermals reach their condensation level inside the boundary layer by day, **towering cumulus** and **cumulonimbus** from the convection, **stratocumulus** under an inversion at the top of the boundary layer, **stratus** with a base under 200-500 m in stable air, **nimbostratus** under thick middle cloud in steady rain; **altocumulus** and **altostratus** by the middle layer's cover and water, **cirrus** and **cirrostratus** (a sheet thick enough to see) by the high layer's ice. **Lenticular** clouds where stable air (N² of the middle layer) flows fast enough over a ridge with moist air aloft, **lee-wave bands** where Scorer's criterion traps waves under a less stable layer, **cloud streets** for −h/L between 3 and 25 in a fresh wind and **open cells** over warmer sea beyond 25 (Weckwerth et al. 1999, Atkinson & Zhang 1996). The shader fields the client receives are unchanged (low cover and form, middle, high, lenticular, streets, open cells, waves), so no shader pack needs changing.
 
-### Status (why stages 4-6 are off by default)
+### Calibration (WP2 plan §5.2)
 
-Headless runs on the test world (5 model days of summer around one player, the climate from the terrain model) give the same rain frequency over the whole area as before (27 % of the time against 28 %, rain level above 0.15) and 18 % more rain, but not yet the same **distribution**: seas under dry climates rain about twice as often as the moving systems say, land in wet mountain climates less than half as often (25 % against 65 %). On a synthetic coast with a 2.5 km ridge it rains 14 % of the time against 23 %. Cloud types come out as roughly 14 % cumulus, 43 % stratocumulus, 11 % stratus, 7 % nimbostratus, 5 % towering cumulus, 3 % cumulonimbus, 10 % altostratus, 8 % altocumulus, 3 % lenticular, 28 % cirrostratus and 5 % cirrus. The sim costs about 2.5 times as much (about 140 ms instead of 40 ms per 5-second step on a busy 4-core machine, plus 30 ms of large-scale forcing either way). Until the planet-wide circulation replaces the moving systems as the forcing and the rain is calibrated per climate cell (as the climate maps require), the physics stays a switch to try; `weather.stage.3` (layered winds) is on.
+The column's long-run rain is held to the climate maps by bounded factors per climate class (`RainCalibration`: annual precipitation nodes 250, 500, 1000 and 2000 mm; sea, land below 800 m, land above 1600 m, interpolated between), fitted offline from headless runs and frozen in the code:
+
+| Factor | Acts on | Bounds |
+|---|---|---|
+| ε | the large-scale condensation forcing (amount) | 0.5-2 |
+| β | the sea's evaporation supply (the bulk formula's coefficient; on land the supply is Budyko's, above) | 0.5-2 |
+| φ | the width of the rain areas at the same amount (frequency) | 0.5-2 |
+
+A factor at its bound is a physics fault to report, not to hide. The fit (one damped step from four 3-day runs: the test world's mountain and lowland regions, summer and winter) puts **ε at its lower bound 0.5 in every class**, β at 0.6 over the sea and φ at its upper bound 2 for wet lowland.
+
+### Status (why stages 4-6 are still off by default)
+
+*(These runs predate the fix of the default rain, December 2026, see* Default rain: the water budget *above: "before" here is the old default, and the target share is the old rule, 2-3 times the observed one. With the default now at the climate's water, the comparison for stages 4-6 is still to be redone; their own physics is unchanged.)*
+
+Headless runs of 3 model days after spin-up, around one player, on the test world (a mountain region with sea and a lowland region with sea, from the terrain model's climate) and on planet EARTH (46° N, 111° W, under its GCM). Targets: the share of the time it rains is the mod's own climate closure for the place and season (the *How often it rains* rule, terrain factors left out); the amount is the annual precipitation × the season's share / 8766 hours. Rain counts above 0.18 mm/h. "Before" is the default (stage 3 with the moving systems' rain, whose amount is the display convention 8·r² mm/h), "after" the calibrated stages 3-6; both see the same weather.
+
+| Run | Rain share / target, before → after | Amount / target, before → after |
+|---|---|---|
+| Mountains, summer | 2.05 → 0.76 | 8.2 → 3.8 |
+| Mountains, winter | 1.68 → 0.96 | 8.5 → 4.4 |
+| Lowland, summer | 2.06 → 0.52 | 8.1 → 2.9 |
+| Lowland, winter | 1.21 → 0.98 | 5.8 → 5.7 |
+| Planet, summer (GCM) | 3.11 → 2.39 | 16.5 → 4.7 |
+
+(The planet's GCM rained about 3 times its climate mean in those 3 days, so both of its rows are high.) Over the 9 classes (dry, middle, wet × sea, land below and above 800 m) of the five runs, 14 % of the rain shares and 7 % of the amounts are within 15 % of the target (before: 7 % and 0 %), 36 % and 17 % within a factor 1.5. The per-class spread is still a factor 2-5 either way. What is wrong:
+
+- **Too much rain: 3-6 times the climate's amount over a whole region, 1-28 times by class**, even with ε at its bound. The excess is the rain areas' moisture convergence (the shield closure above) and convection: in winter (CAPE 75-580 J/kg over land, which winter air should not have; up to 25 times the amount on the lowland region's dry winter hills) and over mountains.
+- **Land rains too rarely in summer** (mostly 0.2-0.5 of the target share), and then heavily; the sea of the mountain region too much. (The target share may itself be high: the closure gives 22 % of the time at 1000 mm a year, while satellite estimates put Earth's global hourly rain frequency near 11 %, Trenberth & Zhang 2018; not checked further.)
+- **Cloud types:** stratocumulus dominates land in summer (46-62 %, cumulus 7-10 %); cumulonimbus is commoner in winter than in summer; cirrostratus is 8-49 % on the test world and 64-73 % under the GCM's very moist 300 hPa air. Cumulus over a sea warmer than the air in winter (55-68 %) and stratocumulus as the commonest low cloud over the summer sea of the mountain region (33 %) look right.
+
+Cost (same busy 4-core machine, same load, one model day, mountains): about 266 ms per 5-second step with stages 4-6 (forcing 46 ms, transport + columns 215 ms) against 175 ms without (71 + 100). On a less busy machine earlier runs gave 175-230 ms with stages 4-6 against about 70 ms without: 3.5-4.6 % of one core against 1.4 %, at the edge of the 5 % budget. (A finding on the way: the column's step method had grown past the JVM's 8000-byte limit for compiling a method, which made it 6 times slower; it is now split.)
+
+So the physics stays a switch to try. What changed for everyone: with `weather.stage.3` (on) the middle and high cloud layers on a planet move with the GCM's 500 and 250 hPa winds, and the thermal wind no longer makes jets out of the ground's small-scale temperature contrasts.
+
+**References (this section and the stages above).** Smith, R. B. & Barstad, I. (2004), A linear theory of orographic precipitation, JAS 61. Sheppard, P. A. (1956), Airflow over mountains, QJRMS 82. Hoskins, B. J., McIntyre, M. E. & Robertson, A. W. (1985), On the use and significance of isentropic potential vorticity maps, QJRMS 111. Budyko, M. I. (1974), Climate and Life. Manabe, S. (1969), Climate and the ocean circulation I, MWR 97. Thornthwaite, C. W. (1948), An approach toward a rational classification of climate, Geogr. Rev. 38. Sui, C.-H., Li, X. & Yang, M.-J. (2007), On the definition of precipitation efficiency, JAS 64. Market, P. et al. (2003), Proximity soundings of thundersnow in the central United States, JGR 108. Harrold, T. W. (1973), Mechanisms influencing the distribution of precipitation within baroclinic disturbances, QJRMS 99. Browning, K. A. (1990), Organization of clouds and precipitation in extratropical cyclones (Newton & Holopainen, eds.). Warren, S. G. et al. (1986, 1988), Global distribution of total cloud cover and cloud type amounts over land / the ocean, NCAR TN-273 / TN-317; Hahn, C. J. & Warren, S. G. (2007), A gridded climatology of clouds over land (1971-96) and ocean (1954-97), NDP-026E. Trenberth, K. E. & Zhang, Y. (2018), How often does it really rain?, BAMS 99.
 
 ## Rain, snow and thunder
 
@@ -309,7 +412,9 @@ Every place has a **rain level** from 0 to 1 that changes smoothly in space and 
 
 On the client the rain you see rises from 0 at the 0.15 threshold to full strength at rain level 1. The thunder you see is the thunder level times that visible rain.
 
-**Thunderstorms** form in heavy rain (rain level above 0.4) inside a storm cell, where it is warm (from about 10 °C, fully at 22 °C) and wet (more with more annual precipitation), and more readily up slopes. Rain bands and storms also blow harder: they add 3 m/s (rain) and 4 m/s (thunder) to the wind in its own direction.
+**Rain level and rain rate** are tied by rain = √(P / 8 mm/h): level 0.15 is 0.18 mm/h, 0.25 is 0.5 mm/h, 0.35 is 1 mm/h, 0.5 is 2 mm/h, 0.7 is 4 mm/h and 1 is 8 mm/h or more. Most rain is light: a typical summer wet hour is 1-2 mm/h (level 0.35-0.5), a winter one 0.3-0.8 mm/h (level 0.2-0.3); level 0.7 and more is a shower core or the heart of a rain band. (Before the default rain was fixed in Dec 2026, the rain areas' cores sat near level 1 for hours, so rain looked heavier and lasted longer than it does now.)
+
+**Thunderstorms** in the moving systems form in heavy rain (rain level above 0.4) inside a storm cell, where it is warm (from about 10 °C, fully at 22 °C) and wet (more with more annual precipitation), and more readily up slopes. Where the simulation runs, thunder stands where its storms are: the storm's strength, weakened where a weak storm stands in little rain (× three times the larger of the rain level and 0.9 × the storm's strength). Since storms form only in moist air and die within hours (*Storms* above), thunder is much rarer than before: in the summer runs it thunders 1.4 % of the time (3 % over land; before 3.5-5.3 %, and up to 12 % on wet mountains), in winter hardly ever. Rain bands and storms also blow harder: they add 3 m/s (rain) and 4 m/s (thunder) to the wind in its own direction.
 
 **Rain or snow** is decided by vanilla's rule for the biome: snow when the biome's temperature is below 0.15. For the mod's biomes the biome temperature is the **real air temperature** with the season: `0.15 + 0.045 × (T − 1 °C)`, so snow falls at about **1 °C and below**. On the server `T` is worked out at each block (the climate carried to the block's height by the lapse rate, plus today's weather); on your client it is the temperature the weather display shows, for whether you see rain or snow. Permanent ice and sea ice (biomes whose own temperature is 0 or below, and the five sea-ice biomes with vanilla's frozen-sea patches) take the colder of the air and their own temperature shifted by today's weather, so they are never warmer than the land beside them. **Lakes and rivers freeze only on cold days**: the day's mean at or below −2 °C, or the air at or below −5 °C (and the air below the snow line, as vanilla asks); a frosty night in a mild winter brings snow but leaves the water open. Vanilla's cooling with altitude is switched off for the mod's biomes, because the model's climate already includes altitude.
 
@@ -630,6 +735,11 @@ Known quirk: wind on exposed summits and in canyons can read unrealistically hig
 | Simulation step | every 100 ticks (5 s) |
 | Simulation cell / radius / edge ring | 3 km / 300 km / 100 km |
 | Rain falls above rain level | 0.15 |
+| Rain level and rate | rain = √(P / 8 mm/h): 0.15 = 0.18 mm/h, 0.35 = 1 mm/h, 0.5 = 2 mm/h, 1 = 8 mm/h |
+| Wet-hour intensity (default rain) | 1.2 mm/h × e^(0.06 (T − 15 °C)), T the day's mean between −15 and 30 °C |
+| Share of wet hours (default rain) | day's rate / wet-hour intensity, at most 60 % |
+| Rain follows its source within | ~2000 model s (28 game s) |
+| Storms build / die over | 2 / 6 model hours; showers 36 model minutes, at 4 × the wet-hour intensity |
 | Thunderstorm above thunder level | 0.3 |
 | Lapse rate | -6.5 + 0.0015 × precipitation °C/km, between -9.8 and -4.0 |
 | Warmest / coldest hour | 14:00 / 02:00 |

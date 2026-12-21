@@ -78,6 +78,8 @@ final class PlanetOrogeny {
     float gainA = 1, gainB = 1;
     /** The plates' structure below the model's reach (fold belts, volcanic fields), or null. */
     final TectonicRelief.Grids tectGrids;
+    /** The placed rift chains (no plates): {x[], y[], z[]} on the sphere, grid frame (read by Volcanism). */
+    final List<double[][]> riftLines = new ArrayList<>();
     /** The placed chains, for maps and tests: {kind, length km, crest m, lon0, lat0, lon1, lat1}. */
     final List<double[]> info = new ArrayList<>();
     /** Hypsometry of the calibrated land as the model is expected to make it: shares above 500, 1,000, 2,000, 3,000 m. */
@@ -548,6 +550,7 @@ final class PlanetOrogeny {
             }
         for (Chain ch : chains) stamp(ch, pen);
         for (Chain ch : chains) {
+            if (ch.kind == K_RIFT) riftLines.add(new double[][]{ch.x, ch.y, ch.z});
             int n = ch.x.length;
             double len = 0;
             for (int i = 0; i < n - 1; i++)

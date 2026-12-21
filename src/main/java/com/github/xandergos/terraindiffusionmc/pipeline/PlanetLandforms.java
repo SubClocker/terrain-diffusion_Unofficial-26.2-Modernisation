@@ -69,7 +69,7 @@ final class PlanetLandforms {
     /** Spacing (km) and height (m) of the Laramide uplifts; flood basalt thickness (m). */
     private double lamL, hL, trapH;
     // point features (grid frame), and per grid cell the ones that reach it
-    private final double[] qx, qy, qz, qr, qh;
+    final double[] qx, qy, qz, qr, qh;   // (read by Volcanism)
     private final int[][] bucket = new int[GW * GH][];
     /** Piedmonts: distance (km) over land from the body of the nearest major range, and that range's envelope (m). */
     final float[] gPiedD, gPiedH;

@@ -39,14 +39,23 @@ final class GlacialSculpt {
     static final int B = 256, MG = 160, N = B + 2 * MG;
     private static final float RES = 30f;
 
-    private record Key(long seed, int continents, int version, int bi, int bj) {
+    private record Key(long seed, int continents, int version, boolean deposits, int bi, int bj) {
     }
 
-    private static final float[] NONE = new float[0];
+    /**
+     * One block's result: the elevation delta (B*B, or null for none) and, where there was ice at
+     * the last glacial maximum, the deposit fields of {@link GlacialDeposits} (B*B bytes each, or
+     * null): former ice extent, hummocky-moraine and kettle weights (0..255 for 0..1) and the
+     * direction the ice flowed (256 steps from +j towards +i).
+     */
+    record Blk(float[] d, byte[] ice, byte[] hum, byte[] ket, byte[] ang) {
+    }
+
+    static final Blk NONE = new Blk(null, null, null, null, null);
     private static final int CACHE_BLOCKS = 48;
-    private static final Map<Key, float[]> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
+    private static final Map<Key, Blk> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Key, float[]> e) {
+        protected boolean removeEldestEntry(Map.Entry<Key, Blk> e) {
             return size() > CACHE_BLOCKS;
         }
     };
@@ -59,8 +68,8 @@ final class GlacialSculpt {
         int W = j2 - j1;
         for (int bi = Math.floorDiv(i1, B); bi <= Math.floorDiv(i2 - 1, B); bi++)
             for (int bj = Math.floorDiv(j1, B); bj <= Math.floorDiv(j2 - 1, B); bj++) {
-                float[] d = block(p, bi, bj);
-                if (d == NONE) continue;
+                float[] d = block(p, bi, bj).d;
+                if (d == null) continue;
                 int r0 = Math.max(i1, bi * B), r1 = Math.min(i2, bi * B + B);
                 int c0 = Math.max(j1, bj * B), c1 = Math.min(j2, bj * B + B);
                 for (int r = r0; r < r1; r++) {
@@ -77,13 +86,47 @@ final class GlacialSculpt {
         }
     }
 
-    private static float[] block(WorldPipeline p, int bi, int bj) {
-        Key k = new Key(p.glacialSeed(), p.glacialContinents(), WorldGlacial.version(), bi, bj);
+    /**
+     * The deposit fields of native rows i1..i2, columns j1..j2 as (5, H, W) floats: former ice
+     * extent, hummocky moraine, kettles (0..1) and the unit ice-flow vector along j and along i;
+     * null when the window had no ice.
+     */
+    static float[] fields(WorldPipeline p, int i1, int j1, int i2, int j2) {
+        if (!GlacialDeposits.on()) return null;
+        int H = i2 - i1, W = j2 - j1, hw = H * W;
+        float[] out = null;
+        for (int bi = Math.floorDiv(i1, B); bi <= Math.floorDiv(i2 - 1, B); bi++)
+            for (int bj = Math.floorDiv(j1, B); bj <= Math.floorDiv(j2 - 1, B); bj++) {
+                Blk b = block(p, bi, bj);
+                if (b.ice == null) continue;
+                if (out == null) out = new float[5 * hw];
+                int r0 = Math.max(i1, bi * B), r1 = Math.min(i2, bi * B + B);
+                int c0 = Math.max(j1, bj * B), c1 = Math.min(j2, bj * B + B);
+                for (int r = r0; r < r1; r++)
+                    for (int c = c0; c < c1; c++) {
+                        int s = (r - bi * B) * B + c - bj * B, o = (r - i1) * W + c - j1;
+                        float ice = (b.ice[s] & 255) / 255f;
+                        out[o] = ice;
+                        out[hw + o] = (b.hum[s] & 255) / 255f;
+                        out[2 * hw + o] = (b.ket[s] & 255) / 255f;
+                        if (ice > 0f) {
+                            double a = (b.ang[s] & 255) * (Math.PI / 128.0);
+                            out[3 * hw + o] = (float) Math.cos(a);
+                            out[4 * hw + o] = (float) Math.sin(a);
+                        }
+                    }
+            }
+        return out;
+    }
+
+    private static Blk block(WorldPipeline p, int bi, int bj) {
+        boolean dep = GlacialDeposits.on();
+        Key k = new Key(p.glacialSeed(), p.glacialContinents(), WorldGlacial.version(), dep, bi, bj);
         synchronized (CACHE) {
-            float[] d = CACHE.get(k);
+            Blk d = CACHE.get(k);
             if (d != null) return d;
         }
-        float[] d = compute(p, bi, bj);
+        Blk d = compute(p, bi, bj, dep);
         synchronized (CACHE) {
             CACHE.put(k, d);
         }
@@ -104,17 +147,18 @@ final class GlacialSculpt {
         return b * (1 - h) + a * h - k * h * (1 - h);
     }
 
-    /** The whole block delta (B*B), or NONE when the block is not touched. */
-    static float[] compute(WorldPipeline p, int bi, int bj) {
+    /** The whole block (delta B*B and deposit fields), or NONE when the block is not touched. */
+    static Blk compute(WorldPipeline p, int bi, int bj, boolean deposits) {
         final int n = N, nn = n * n;
         int wi0 = bi * B - MG, wj0 = bj * B - MG;
         float[] clim = p.getClimateBase(wi0, wj0, wi0 + n, wj0 + n);
         // coarse ground bound: valley glaciers need ground above the ELA; the coarse model's
         // highest cell around a place (+2.5 km for the peaks the diffusion adds) bounds it
-        float[] cmax = coarseMaxField(p, wi0, wj0, n);
+        float[] cmean = deposits ? new float[n * n] : null;
+        float[] cmax = coarseMaxField(p, wi0, wj0, n, cmean);
         if (!mayHoldIce(clim, cmax, nn)) return NONE;
         float[] z = p.computeElevRaw(wi0, wj0, wi0 + n, wj0 + n);
-        return core(z, clim, cmax, n);
+        return core(z, clim, cmax, cmean, n, wi0, wj0, p.glacialSeed(), deposits);
     }
 
     /** False when no pixel of the window can be glaciated (by climate and coarse ground alone). */
@@ -144,7 +188,7 @@ final class GlacialSculpt {
     static float[] iceCover(WorldPipeline p, int wi0, int wj0, int n) {
         final int nn = n * n;
         float[] clim = p.getClimateBase(wi0, wj0, wi0 + n, wj0 + n);
-        float[] cmax = coarseMaxField(p, wi0, wj0, n);
+        float[] cmax = coarseMaxField(p, wi0, wj0, n, null);
         if (!mayHoldIce(clim, cmax, nn)) return null;
         float[] z = p.computeElevRaw(wi0, wj0, wi0 + n, wj0 + n);
         float[] zc = new float[nn];
@@ -168,8 +212,12 @@ final class GlacialSculpt {
         return out;
     }
 
-    /** The delta of the inner B x B of an n x n window (raw ground z, climate base, coarse bound). */
-    static float[] core(float[] z, float[] clim, float[] cmax, int n) {
+    /**
+     * The delta of the inner B x B of an n x n window (raw ground z, climate base, coarse bound) at
+     * native (wi0, wj0), with the deposits when {@code deposits}.
+     */
+    static Blk core(float[] z, float[] clim, float[] cmax, float[] cmean, int n, int wi0, int wj0, long seed,
+                    boolean deposits) {
         final int nn = n * n;
         float[] ela = new float[nn], tb = new float[nn], sd = new float[nn], beta = new float[nn], q = new float[nn];
         for (int x = 0; x < nn; x++) {
@@ -193,13 +241,14 @@ final class GlacialSculpt {
             anyIce |= pres[x];
         }
         float[] din = anyIce ? edt(pres, n) : null;
-        float[] gi = new float[nn];
+        float[] gi = new float[nn], gv = deposits ? new float[nn] : null;
         boolean anyG = false;
         for (int x = 0; x < nn; x++) {
             float toe = (ela[x] - 0.45f * head[x]) / 0.55f;
             float g = sstep(toe - 150f, toe + 150f, zs[x]) * sstep(0f, 300f, head[x] - ela[x]) * q[x];
             float v = Math.max(g, sstep(8f, 4f, tb[x]));
             gi[x] = v;
+            if (gv != null) gv[x] = g;
             if (v > 0f) anyG = true;
         }
         if (!anyG) return NONE;
@@ -248,6 +297,7 @@ final class GlacialSculpt {
         }
         dropShort(st, n, 80, 50);   // axes of >= 80 px spanning >= 50 px (a cut-off one keeps >= 92: seam-free)
         float[] s1 = new float[nn], fz = new float[nn], fh = new float[nn], fd = new float[nn];
+        float[] cutw = new float[nn];
         boolean anySt = false;
         for (int x = 0; x < nn; x++) {
             if (!st[x]) continue;
@@ -262,53 +312,97 @@ final class GlacialSculpt {
             fh[x] = hv;
             fd[x] = dv;
         }
-        if (!anySt) return NONE;
-        float[] ws = gauss(s1, n, 8f), Fs = gauss(fz, n, 8f), Hs = gauss(fh, n, 8f), Ds = gauss(fd, n, 8f);
-        boolean[] notSt = new boolean[nn];
-        for (int x = 0; x < nn; x++) notSt[x] = !st[x];
-        float[] dax = edt(notSt, n);   // distance to the nearest trough axis
-        float[] zl = gauss(z, n, 2f);
-
+        if (!anySt && !deposits) return NONE;
+        float[] ws = null, Hs = null;
+        int[] axN = null;
+        if (anySt) {
+            ws = gauss(s1, n, 8f);
+            float[] Fs = gauss(fz, n, 8f);
+            Hs = gauss(fh, n, 8f);
+            float[] Ds = gauss(fd, n, 8f);
+            axN = new int[nn];
+            float[] dax = edtIdx(st, n, axN);   // distance to the nearest trough axis, and which
+            float[] zl = gauss(z, n, 2f);
+            // the cut of the block, and with the deposits of the whole window (the ice margin)
+            int lo = deposits ? 0 : MG, hi = deposits ? n : MG + B;
+            for (int i = lo; i < hi; i++)
+                for (int j = lo; j < hi; j++) {
+                    int x = i * n + j;
+                    float w = ws[x];
+                    if (w <= 1e-4f) continue;
+                    float cov = sstep(0f, 0.02f, w);
+                    float F = Fs[x] / w, H = Hs[x] / w * cov, D = Ds[x] / w * cov;
+                    float Wd = Math.min(1500f, Math.max(200f, 1.7f * H));
+                    float d = dax[x];
+                    float u = d / Wd;
+                    float t = (u - 0.4f) / 0.6f;
+                    t = t < 0 ? 0 : t > 1 ? 1 : t;
+                    float pr = (float) Math.pow(t, 2.5);
+                    float E = F - D + (H + D) * pr + Math.max(d - Wd, 0f) * 2.5f;
+                    float cut = Math.min(smin(zl[x], E, 10f) - zl[x], 0f);
+                    if (cut >= 0f) continue;
+                    float tex = 0.2f + 0.8f * sstep(0.15f, 0.8f, u);
+                    float on = sstep(0f, 20f, -cut);
+                    float fade = din == null ? 1f : 1f - sstep(0f, 1000f, din[x]);
+                    // the cut fades out with the axis weight, so the truncated filters leave no edge
+                    cut = (cut - (z[x] - zl[x]) * (1f - tex) * on) * fade * cov;
+                    // below sea level only near the sea (fjords); elsewhere basins stay above it
+                    float lim = -600f + (Math.min(z[x], 2f) + 600f) * sstep(2400f, 3300f, dsea[x]);
+                    float z1 = Math.max(z[x] + cut, Math.min(lim, z[x]));
+                    cutw[x] = z1 - z[x];
+                }
+        }
         float[] out = new float[B * B];
         boolean touched = false;
         for (int r = 0; r < B; r++)
             for (int c = 0; c < B; c++) {
-                int x = (r + MG) * n + c + MG;
-                float w = ws[x];
-                if (w <= 1e-4f) continue;
-                float cov = sstep(0f, 0.02f, w);
-                float F = Fs[x] / w, H = Hs[x] / w * cov, D = Ds[x] / w * cov;
-                float Wd = Math.min(1500f, Math.max(200f, 1.7f * H));
-                float d = dax[x];
-                float u = d / Wd;
-                float t = (u - 0.4f) / 0.6f;
-                t = t < 0 ? 0 : t > 1 ? 1 : t;
-                float pr = (float) Math.pow(t, 2.5);
-                float E = F - D + (H + D) * pr + Math.max(d - Wd, 0f) * 2.5f;
-                float cut = Math.min(smin(zl[x], E, 10f) - zl[x], 0f);
-                if (cut >= 0f) continue;
-                float tex = 0.2f + 0.8f * sstep(0.15f, 0.8f, u);
-                float on = sstep(0f, 20f, -cut);
-                float fade = din == null ? 1f : 1f - sstep(0f, 1000f, din[x]);
-                // the cut fades out with the axis weight, so the truncated filters leave no edge
-                cut = (cut - (z[x] - zl[x]) * (1f - tex) * on) * fade * cov;
-                // below sea level only near the sea (fjords); elsewhere basins stay above it
-                float lim = -600f + (Math.min(z[x], 2f) + 600f) * sstep(2400f, 3300f, dsea[x]);
-                float z1 = Math.max(z[x] + cut, Math.min(lim, z[x]));
-                float dl = z1 - z[x];
+                float dl = cutw[(r + MG) * n + c + MG];
                 if (dl != 0f) {
                     out[r * B + c] = dl;
                     touched = true;
                 }
             }
-        return touched ? out : NONE;
+        if (!deposits) return touched ? new Blk(out, null, null, null, null) : NONE;
+        Recon R = new Recon();
+        R.n = n; R.wi0 = wi0; R.wj0 = wj0; R.seed = seed;
+        R.z = z; R.zs = zs; R.tb = tb; R.beta = beta; R.ela = ela; R.head = head; R.gi = gi; R.gv = gv;
+        R.f = f; R.fb = fb; R.h = h; R.ws = ws; R.Hs = Hs; R.cutw = cutw; R.din = din;
+        R.pres = pres; R.st = anySt ? st : null; R.axN = axN; R.bed = cmean;
+        return GlacialDeposits.compute(R, out, touched);
+    }
+
+    /** The reconstructed ice of a window, for {@link GlacialDeposits} (all n x n, row-major). */
+    static final class Recon {
+        int n, wi0, wj0;
+        long seed;
+        /** Raw ground, its 45 m smoothing (>= 0), today's sea-level temperature, lapse (C/m, < 0). */
+        float[] z, zs, tb, beta;
+        /** LGM equilibrium-line altitude, highest ground within ~1.2 km, glaciated weight. */
+        float[] ela, head, gi;
+        /** The valley-glacier part of gi (without the ice-sheet ramp). */
+        float[] gv;
+        /** Fill of the 600 m closing; smoothed fill of the 1.5 km closing (valley depth, m). */
+        float[] f, fb;
+        /** Ice thickness on the trough axes; axis weight and thickness smoothed (8 px); the trough cut (m, <= 0). */
+        float[] h, ws, Hs, cutw;
+        /** Distance (m) into present ice, or null when there is none. */
+        float[] din;
+        boolean[] pres;
+        /** Trough axes and each pixel's nearest axis pixel; null when the window has none. */
+        boolean[] st;
+        int[] axN;
+        /** The coarse model's ground (7.7 km cells, bilinear): the bed the ice sheet's flow feels. */
+        float[] bed;
     }
 
     // ------------------------------------------------------------------------------------------
     // fields and filters on the n x n window
 
-    /** Bilinear field of the highest coarse-model ground among the 3x3 coarse cells around each cell. */
-    private static float[] coarseMaxField(WorldPipeline p, int wi0, int wj0, int n) {
+    /**
+     * Bilinear field of the highest coarse-model ground among the 3x3 coarse cells around each cell;
+     * with {@code mean} not null, also fills it with the bilinear coarse ground itself.
+     */
+    static float[] coarseMaxField(WorldPipeline p, int wi0, int wj0, int n, float[] mean) {
         final int S = 256;
         int ci0 = Math.floorDiv(wi0, S) - 2, cj0 = Math.floorDiv(wj0, S) - 2;
         int ci1 = Math.floorDiv(wi0 + n, S) + 3, cj1 = Math.floorDiv(wj0 + n, S) + 3;
@@ -343,6 +437,10 @@ final class GlacialSculpt {
                 float fx = gx - x0;
                 float a = m[y0 * w + x0], b = m[y0 * w + x0 + 1], c = m[(y0 + 1) * w + x0], d = m[(y0 + 1) * w + x0 + 1];
                 out[i * n + j] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+                if (mean != null) {
+                    a = e[y0 * w + x0]; b = e[y0 * w + x0 + 1]; c = e[(y0 + 1) * w + x0]; d = e[(y0 + 1) * w + x0 + 1];
+                    mean[i * n + j] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
+                }
             }
         }
         return out;
@@ -451,6 +549,32 @@ final class GlacialSculpt {
         return sqrtRes(edt2(g, n), n);
     }
 
+    /**
+     * Distance (m) from each pixel to the nearest pixel where {@code seed} is true, and that pixel's
+     * index in {@code idx} (0 on seeds; 1e6 m and an arbitrary index where the window has none).
+     */
+    static float[] edtIdx(boolean[] seed, int n, int[] idx) {
+        float[] g = new float[n * n];
+        for (int x = 0; x < n * n; x++) g[x] = seed[x] ? 0f : 1e12f;
+        float[] f = new float[n], d = new float[n], zz = new float[n + 1];
+        int[] v = new int[n], arg = new int[n], rowOf = new int[n * n];
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) f[i] = g[i * n + j];
+            dt1(f, d, v, zz, n, arg);
+            for (int i = 0; i < n; i++) {
+                g[i * n + j] = d[i];
+                rowOf[i * n + j] = arg[i];
+            }
+        }
+        for (int i = 0; i < n; i++) {
+            System.arraycopy(g, i * n, f, 0, n);
+            dt1(f, d, v, zz, n, arg);
+            System.arraycopy(d, 0, g, i * n, n);
+            for (int q = 0; q < n; q++) idx[i * n + q] = rowOf[i * n + arg[q]] * n + arg[q];
+        }
+        return sqrtRes(g, n);
+    }
+
     /** Distance (m) to the nearest pixel at or below sea level. */
     static float[] edtOutside(float[] z, int n) {
         float[] g = new float[n * n];
@@ -469,18 +593,18 @@ final class GlacialSculpt {
         int[] v = new int[n];
         for (int j = 0; j < n; j++) {
             for (int i = 0; i < n; i++) f[i] = g[i * n + j];
-            dt1(f, d, v, zz, n);
+            dt1(f, d, v, zz, n, null);
             for (int i = 0; i < n; i++) g[i * n + j] = d[i];
         }
         for (int i = 0; i < n; i++) {
             System.arraycopy(g, i * n, f, 0, n);
-            dt1(f, d, v, zz, n);
+            dt1(f, d, v, zz, n, null);
             System.arraycopy(d, 0, g, i * n, n);
         }
         return g;
     }
 
-    private static void dt1(float[] f, float[] d, int[] v, float[] z, int n) {
+    private static void dt1(float[] f, float[] d, int[] v, float[] z, int n, int[] arg) {
         int k = 0;
         v[0] = 0;
         z[0] = -Float.MAX_VALUE;
@@ -509,6 +633,7 @@ final class GlacialSculpt {
             while (z[k + 1] < q) k++;
             float dq = q - v[k];
             d[q] = dq * dq + f[v[k]];
+            if (arg != null) arg[q] = v[k];
         }
     }
 

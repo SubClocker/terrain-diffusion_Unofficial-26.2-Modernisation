@@ -126,6 +126,11 @@ public final class PlanetMap implements HintMap {
     }
 
     private final long seed;
+
+    /** The world seed (Volcanism draws its centres from it). */
+    long seed() {
+        return seed;
+    }
     private final boolean supercontinent;
     /**
      * The sense of the continents' arrangement: whether Earth's southern hemisphere (the emptier one, whose pole a

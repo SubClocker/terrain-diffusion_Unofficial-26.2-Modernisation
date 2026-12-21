@@ -8,9 +8,10 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * plains come out as flat ramps. Two kinds of detail are added here, both in world metres so tiles
  * join seamlessly:
  * <ol>
- *   <li><b>Micro-relief on gentle ground</b>, by landscape: low swells everywhere; hummocks and
- *   kettles in cold (glacial and periglacial) country; sinkholes on wet limestone; rounded knolls
- *   (tors) on granite. It fades out at the shore and on steep slopes.</li>
+ *   <li><b>Micro-relief on gentle ground</b>, by landscape: low swells everywhere; hummocky moraine
+ *   and kettle holes where the last glaciation's ice was ({@link GlacialDeposits}: its former
+ *   extent, not today's climate); sinkholes on wet limestone; rounded knolls (tors) on granite. It
+ *   fades out at the shore and on steep slopes.</li>
  *   <li><b>Gullies and spurs on slopes</b>: grooves running straight downhill, V-shaped in their
  *   floors and rounded on the spurs between, deeper on steeper ground and in soft sediment
  *   (badlands), shallower on granite. Drawn as phasor noise oriented by the local slope, so the
@@ -56,16 +57,18 @@ final class ReliefDetail {
      */
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm) {
-        add(out, smooth, padded, climate, terrain, H, W, z0, x0, bm, null);
+        add(out, smooth, padded, climate, terrain, H, W, z0, x0, bm, null, null);
     }
 
     /**
      * As {@link #add(float[], float[], float[], float[], float[], int, int, int, int, float)}, and,
      * if {@code noGully} is not null, fills it with what {@code out} would have become without the
-     * gullies and spurs ({@code out} itself comes out exactly the same).
+     * gullies and spurs ({@code out} itself comes out exactly the same). {@code glacial} is (3, H, W):
+     * former ice extent, hummocky-moraine and kettle weights of the inner tile
+     * ({@link GlacialSculpt#fields}), or null where there was no ice.
      */
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
-                    int z0, int x0, float bm, float[] noGully) {
+                    int z0, int x0, float bm, float[] noGully, float[] glacial) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
         if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
@@ -122,11 +125,16 @@ final class ReliefDetail {
                     float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
                     float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
                     float micro = 3.2f * SWELL.GetNoise(sx, sz);
-                    float cold = smoothstep(6f, -1f, t);
-                    if (cold > 0f) {
-                        // hummocks and kettles: rounded mounds, sharper hollows
-                        float h = HUMMOCK.GetNoise((float) (mx / 48.0), (float) (mz / 48.0));
-                        micro += cold * 4.5f * (h > 0f ? h : 1.6f * h);
+                    if (glacial != null) {
+                        int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
+                        float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];
+                        if (hum > 0f) {
+                            // hummocky moraine (dead-ice topography): rounded mounds, sharper hollows
+                            float h = HUMMOCK.GetNoise((float) (mx / 48.0), (float) (mz / 48.0));
+                            micro += hum * 4.5f * (h > 0f ? h : 1.6f * h);
+                        }
+                        // kettle holes, where blocks of buried ice melted out: round bowls 25-90 m across
+                        if (ket > 0f) micro -= ket * pits(mx, mz, 110.0, 0.45, 12.0, 45.0, 7.0, 0x6E77, 1.6);
                     }
                     if (prov == BiomeClassifier.Province.LIMESTONE) {
                         float wet = smoothstep(350f, 750f, p);

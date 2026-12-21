@@ -204,10 +204,19 @@ public final class Riverbed {
      * curvature's sign calls outer) from the centre line of a channel of half width {@code b}
      * and mean depth {@code h} whose transverse bed slope is {@code st}, by pyRiverBed's
      * {@code compute_bed}. {@code out[1]} gets how far the column is up the point bar (0 to 1).
+     *
+     * <p>The centre-line depth {@code hc = (4 b h S - S^2 b^2) / (2 b S + 2 h (1 - exp(-S b / h)))}
+     * is worked out divided through by {@code S = |st|}, in double precision with
+     * {@code expm1}: as written it is 0 / 0 on a straight channel, and in single precision the
+     * {@code 2 b S} vanished against {@code 2 h}, so a straight reach (a crossing's corridor, a
+     * straight run of a stream) got an infinite depth, and a column at the very edge of a
+     * one-block stream {@code infinity * 0}: no depth at all, a dry bar where the water should
+     * be. Its limit there is the mean depth, {@code hc = h}.
      */
     static float beckDepth(float n, float b, float h, float st, float[] out) {
-        float mag = Math.max(Math.abs(st), 1e-8f);
-        float hc = (4f * b * h * mag - mag * mag * b * b) / (2f * b * mag + 2f * h - 2f * h * (float) Math.exp(-mag * b / h));
+        double mag = Math.abs((double) st), x = mag * b / h;
+        double e = x > 1e-12 ? -Math.expm1(-x) / x : 1.0;   // (1 - exp(-x)) / x, 1 at x = 0
+        float hc = (float) ((4.0 * h - mag * b) / (2.0 * (1.0 + e)));
         float p = st * n;   // positive on the pool side
         float z;
         if (p >= 0f) {
