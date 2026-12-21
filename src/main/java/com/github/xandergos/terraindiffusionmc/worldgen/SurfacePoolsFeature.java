@@ -55,6 +55,9 @@ public class SurfacePoolsFeature extends Feature<SurfacePoolsFeature.Config> {
     @Override
     public boolean place(FeaturePlaceContext<Config> ctx) {
         Config cfg = ctx.config();
+        // periglacial: the model-made bog pools, flarks and polygon ponds replace these noise pools
+        if (com.github.xandergos.terraindiffusionmc.worldgen.periglacial.ColdGroundFeature.replacesNoisePools(
+                cfg.biome().identifier().getPath())) return false;
         WorldGenLevel level = ctx.level();
         BlockPos origin = ctx.origin();
         int cx = origin.getX() & ~15, cz = origin.getZ() & ~15;
