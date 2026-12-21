@@ -281,7 +281,9 @@ The page is one big map that fills the window, with a panel on the left (**☰**
 
 **Moving around.** Drag to pan, turn the mouse wheel to zoom smoothly (towards the mouse), double-click to zoom in, or use the arrow keys, **+** / **−** and the buttons on the right. **◎** / **F** (*Find me*) centres the map on you. Far out, the map is drawn from the coarse climate grid (one pixel = 256 native pixels); closer in, it loads detailed tiles at three resolutions (1, 2 and 4 native pixels per map pixel) as you need them. The view is remembered per world.
 
-**Layers** (each with a checkbox and an opacity slider; the choice is remembered):
+**Layers.** Every view (the block map, the globe, the flat and Robinson maps, the polar maps) and the export read **one layer list**, the server's registry (`/api/layers`). The panel groups it into **Terrain, Geography, Climate, Weather now, Geology and Human** (click a group to fold it; the count shows how many are on), with a search box (**/** jumps to it, **Esc** clears it). A layer a view cannot show is greyed out with a dotted name, and its tooltip says why (for example *Rivers are carved in the detail tiles only: the planet grid has no river network*, *Plates exist only on planet worlds with worldgen.planet_tectonics on*). Each layer has a checkbox and an opacity slider; the choice is remembered. Layers that the page cannot draw from its own tiles (satellite, Köppen, rock, ice, plates, the weather now, the derived climate layers, the planet features) are rendered by the server as tiles on the block map and as planet textures on the world views, with the same colours everywhere, and every layer with a scale or classes has a legend in the bottom right.
+
+The table lists the original block-map layers; the new ones are described below it.
 
 | Layer | What it shows |
 |---|---|
@@ -301,6 +303,66 @@ The page is one big map that fills the window, with a panel on the left (**☰**
 | **Waypoints** | Your explorer waypoints |
 
 Each layer that has a scale shows a legend in the bottom right. Temperatures, rainfall and seasons come from the same climate data the world generator and the weather use.
+
+**More layers** (server-rendered unless noted):
+
+| Group | Layer | What it shows |
+|---|---|---|
+| Terrain | **Satellite (true colour)** | Ground as a satellite sees it: per-biome surface colours in Blue Marble / Sentinel-2 tones, water by depth, hill shading from the **real sun** at the weather's time (or a fixed north-west light), a thin Rayleigh haze, **today's clouds** with their optical thickness (white to grey, thin cloud lets the ground through) and their **shadows** cast along the sun's ray. Options under the layer: *Clouds* on/off (cloud-free view), *Night side* (darkens the night with a warm terminator), *Real sun* / *NW light*. On the globe the limb glows and the haze thickens towards the edge |
+| Terrain | **Slope** | Slope in degrees at the map's detail (gentler when zoomed out: the cells are kilometres wide); the readout adds the terrain ruggedness index (Riley et al. 1999) of the planet grid |
+| Geography | **Landmasses & peaks**, **Summits by prominence**, **Ocean basins**, **Watersheds**, **Rivers by Strahler order** | Named features of a planet, see *Planet features and names* below (planet worlds only) |
+| Climate | **Köppen climate zones** | Köppen–Geiger classes from the yearly temperature, its spread, rainfall and its seasonality (Kottek et al. 2006 thresholds) |
+| Climate | **Continentality** | Conrad's (1946) index K = 1.7 A / sin(φ + 10°) − 14 from the annual range A; the readout adds the distance from the sea on a planet |
+| Climate | **Day length** | Hours of daylight on the weather's date by latitude (the mod's `SunModel`): polar day and polar night inside the polar circles. On endless worlds the latitude is the sun's effective latitude of that place |
+| Climate | **Treeline & snowline** | Above the treeline (warmest month below 10 °C; Köppen's ET line) tan, above the climatic snowline white, the last 400 m of forest green. The snowline is the glaciers' equilibrium line from the summer temperature and precipitation (Ohmura, Kasser & Funk 1992: P = 645 + 296 T + 9 T²), with the standard 6.5 K/km lapse rate |
+| Climate | **Growing season** | Days a year with a daily mean above 5 °C from the seasonal cycle (the readout adds an approximate frost-free season) |
+| Climate | **Crop suitability** | The farming model's crops (`FarmModel.Crop` cardinal temperatures) over the year, times water (P/PET, PET by Thornthwaite 1948) and the model's soil base from the climate; the readout names the best crop |
+| Weather now | **Clouds now, Temperature now (2 m), Wind now (10 m), Precipitation now, Pressure, Day & night** | See *Weather now* below |
+| Geology | **Surface rock** | The rock province at the surface (the strata the world generator lays) |
+| Geology | **Ice & sea ice** | Ice sheets, ice shelves and sea ice |
+| Geology | **Tectonic plates**, **Ocean-floor age** | Plates (continental bright, oceanic pale) with convergent, divergent and transform boundaries, and the age of the oceanic crust (Müller et al. 2008 colours). Only on planet worlds with `worldgen.planet_tectonics=true` |
+| Geology | **Volcanoes & seismic hazard** | Arc volcanoes 120–260 km inside the overriding plate of subduction zones, rift volcanoes on spreading ridges above the sea, and a seismic hazard index from the distance to the nearest plate boundary and its rate (a heuristic for orientation, not a hazard model). Planet worlds with plates only |
+| Human | **Ruler path** | The ruler's path (see *Ruler*) |
+| Human | **Latitude lines**, **Names**, **Players**, **Waypoints**, **Frontiers** | As before, now ordinary layers in every view |
+
+**Weather now.** The *Weather now* section shows the game date and time the weather layers show, where they come from, a **Refresh** button (**Shift+R**) and **Auto-update** (every 30 s). Without an open world the clock runs from a fixed start and the **−6 h … +1 d** buttons step it.
+
+- **Clouds now**: low, mid and high cloud cover as seen from space (white by optical thickness), by level (low orange, mid green, high blue) or by cloud type (the WMO genus: cumulus, stratocumulus, cumulonimbus, cirrus…), chosen under the layer.
+- **Temperature now (2 m)**, **Wind now (10 m)** (speed in colour plus arrows pointing downwind, coloured by speed), **Precipitation now** (rain and snow in mm/h, sleet and freezing rain pink, thunderstorms magenta).
+- **Day & night**: the day side clear, the terminator orange, then civil (0 to −6°), nautical (−6 to −12°) and astronomical (−12 to −18°) twilight and night, from the mod's sun at the true latitude of a planet (the hour is the same at every longitude, as the mod's sun has it).
+- **Pressure** is greyed out: neither the regional simulation nor the large-scale model has a pressure field. It turns on by itself when a planet-wide model provides one (see *Plugging in a global model*).
+- **Sources**: where the regional weather simulation holds tiles (near players) the layers read it; everywhere else the large-scale weather model with the explorer's climate. The hover readout names the source.
+
+**Hover readout.** The panel in the top right adds everything the active layers know at the place: climate zone, rock, ice, plate and crust age, the weather now (temperature, wind, clouds by level and type, precipitation, sun altitude and twilight phase), day length, slope, continentality, treeline and snowline heights, growing season, crop suitability, landmass, watershed, ocean basin, stream order and hazard.
+
+**Planet features and names.** On a planet world the server finds the planet's features once (a few seconds the first time a feature layer is shown) on its large-scale map (1728 × 864 cells, about 23 km on an Earth-sized planet):
+
+- **Landmasses**: connected land, coloured; a **continent** when it covers at least 1 % of the planet (Australia 1.5 %, Greenland 0.4 % of the Earth), else an island; islets are grey and unnamed. A ▲ marks each highest point with its height.
+- **Summits** by **topographic prominence** (the drop to the key col, found by a union-find sweep from the highest cell down) of at least 400 m, with their **isolation** (the distance to the nearest higher ground); ★ marks the highest summit of every continent (the planet's "seven summits"). The *Labels* slider under these layers sets how many names and markers are drawn.
+- **Ocean basins**: deep-sea basins separated by ridges and continents (each keeps its identity while it lies more than 1000 m below the saddle where it meets a deeper one), with ▼ at the deepest point.
+- **Watersheds and rivers**: every land cell drains to the world ocean along a priority-flood (Barnes, Lehman & Mulla 2014). A closed depression whose catchment is arid (P/PET below 0.5) keeps its water: an **endorheic basin**, hatched orange. Runoff follows Budyko's (1974) curve, discharge is summed downstream, cells above 60 m³/s are rivers, ordered by **Strahler** (1957); watersheds are coloured by outlet with their divides darker, and the larger rivers' main stems are named. These are the planet grid's large rivers, not the carved rivers of the detail tiles.
+- **Click** a landmass, a name or a marker for its card: for a landmass its area, coastline (measured on the grid's 23 km cells, so shorter than a finer ruler would find), highest and lowest point, mean height, a hypsometric curve, the share of each Köppen zone, its longest river and its number of summits; for the others their own figures. *Go there* moves the map.
+- **Renaming.** Every name is generated from the world and the place, and can be renamed: click the name on the map (or *Rename* in the card), type, **Enter** saves, **Esc** cancels; *Reset to generated name* takes it back. Names are 1 to 48 characters. They are stored per world in `<world>/terrain-diffusion/explorer_names.json`, keyed by the feature's own place (a landmass by its highest point, a summit by its cell, a basin by its deepest point, a watershed by its outlet, a river by its mouth), and every player sees them, in every view, in the labels, in the **Go** box (type a name instead of x z) and in exports. Renaming follows the frontier-editing rule: the page must be opened from a player's own `/td-explore` link, with the world open.
+- On endless worlds these layers are greyed out: there is no closed landmass, basin or river mouth to find on a map without end.
+
+**Ruler (R).** The ruler button under the zoom buttons (or **R**) measures in every view:
+
+- Click to add points; a rubber-band line follows the mouse with the length and direction of the next segment. Drag a point to move it; **Backspace** or **Ctrl+Z** undoes; **Esc** clears (and **Esc** again or **R** puts the ruler away).
+- Each segment and the total in **km, miles and blocks**, with the **bearing** (degrees from north and the compass point). On a planet the distances are **great circles** on its sphere (haversine; the equator is the planet's period and latitude is linear in z), drawn as arcs, correct across the line where east meets west and on the globe. On an endless world they are block distances times the metres per block.
+- **Close** the path (click the first point, double-click or **Enter**) for its **area** (spherical on a planet) and **perimeter**.
+- An **elevation profile** along the path with the highest and lowest point and the total ascent and descent, read from the detail tiles where loaded, else the climate cells (fetched along the path), else the planet grid.
+- *Snap to my player* starts or ends a point on your position when you click near it; *Copy* puts every point, segment, total, area and the profile figures on the clipboard. The path is kept per world, and exports include it (dashed amber, with `ruler.txt`) while the *Ruler path* layer is on.
+
+**Export (E).** *Export map…* in the *Export* section opens the export dialog:
+
+- **Projection**: flat (equirectangular), Robinson, globe (orthographic, about the view's centre, with a Rayleigh limb), north or south polar (azimuthal equidistant to 12° past the equator), all on planet worlds, and the block map's plane on any world.
+- **Area**: the whole planet, the current view, or a **box**: *Select box* (or **B**) and drag on the block map or a flat/Robinson map.
+- **Width** 2048 to 8192 pixels (at most about 34 million pixels in all).
+- **Layers**: all exportable layers are ticked (*All*, *None*, *As shown*), including **Satellite (with clouds)** and **Satellite (cloud-free)**. A **composite** of the layers as shown (at their opacities) is added, with latitude lines and wind arrows if ticked, and the frontiers, waypoints, players, ruler path, rivers and feature markers drawn on it.
+- **Output**: one zip with a PNG per layer, the composite, an SVG legend per layer plus `legends.json`, `vectors.geojson` (frontiers, waypoints, players, wind arrows, ruler, named features), `features.json` (with the names), a world file (`.pgw`; plus a `.prj` for flat maps of a planet), `metadata.json` (projection, area, sizes, sources, the weather's time) and a `README.txt`.
+- It is rendered by the server in strips on background threads at low priority, with a progress bar and **Cancel**; the page can stay open on other work. Small boxes read the detail tiles (rivers, lakes and biomes included; at most 400 tiles), larger ones the climate tiles (at most 64), whole planets the planet grid; the dialog and `metadata.json` say which. Tiles not yet made are made as the map would make them when you look there, so the first export of an unexplored box takes longer.
+
+**Keys.** Arrows pan, **+ −** zoom, **F** find me, **P** panel, **/** find a layer, **R** ruler, **Shift+R** refresh the weather, **E** export, **B** select a box, **G** globe, **M** map, **Esc** closes what is open.
 
 **Physical map.** The *Physical map (water contour)* layer draws the world the way a printed physical atlas does:
 
@@ -374,9 +436,9 @@ The blue values are links: click one to move the map to that place (a red ring m
 | **Robinson** | The classic rounded world map, with less stretching near the poles |
 | **N pole / S pole** | The world seen from above a pole, out to a little past the equator. Drag to turn it; drag to move it once zoomed in |
 
-- **Look** (the *Look* list): **Physical map** (default: depth-blue sea, sea ice, a thin coastline, land in the ground colour its climate gives, over a soft relief), **Climate zones** (15 Köppen-like zones, from tropical rainforest to ice cap), **Temperature (year)**, **Annual rainfall** or **Elevation tint**, each with its legend.
-- **Latitude lines**: a grid every 30°, the **equator**, the **tropics** (23.4°, dashed orange) and the **polar circles** (66.6°, dashed blue), named on the map.
-- **Markers**: players, your waypoints, and a small red square where the main map is looking. **◎** turns the globe to you.
+- **Layers**: the same layer list as the block map (see *Layers*): what the world views draw is chosen under *Layers*, composited in the same order at the same opacities. Layers the planet grid cannot show (rivers, biomes, contours, the yearly-mean wind arrows, the biome search) are greyed out there with the reason.
+- **Latitude lines** (a layer): a grid every 30°, the **equator**, the **tropics** (23.4°, dashed orange) and the **polar circles** (66.6°, dashed blue), named on the map.
+- **Markers**: players and waypoints (layers), and a small red square where the main map is looking. **◎** turns the globe to you.
 - **Under the mouse**: latitude and longitude, block x/z, height or depth, temperature, rainfall, the climate zone and the frontier there.
 - **Click a place** to open it in the main map (**M** or the *Map* button goes back without moving; **G** opens the globe).
 
@@ -387,6 +449,12 @@ These views are drawn from the planet's own large-scale map: the layout of land 
 **Safety.** The explorer listens on `localhost` only. It refuses requests whose `Host` is not localhost, and changes (waypoints, teleport) need a header a foreign web page cannot send without the browser asking first. Measuring a frontier goes the same way (its outline is posted to the server with that header) and only reads the world. Editing a frontier needs, on top of that header, the key of your `/td-explore` link (as a teleport does), so another program on the machine that does not know the key cannot change a frontier; the input is checked (corner count, coordinates inside the world, name length, colour) before MapFrontiers sees it. The explorer never changes how chunks generate.
 
 The explorer runs inside the game (or server) and only while it is running.
+
+**Plugging in a global model.** The weather layers read the interface `weather.GlobalWeatherField`: `sample(xM, zM, point)` fills a `Point` (2 m temperature, 10 m wind, low/mid/high cloud cover, convective form, precipitation and its type, thunder, humidity, sea-level pressure, fog) and names its source (`SIM`, `MODEL`, `GCM`). The explorer's own provider (`ExplorerWeather.Today`) asks the regional simulation first, then an installed global field, then the large-scale model. A planet-wide circulation model plugs in with `GlobalWeatherField.install(field)` (and `install(null)` to remove it): from then on the explorer draws its fields wherever the regional simulation has no tile, the hover readout names it *planet GCM*, and **Pressure** becomes available (the registry checks `GlobalWeatherField.installed()`). Nothing in the explorer depends on a particular model.
+
+**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status`, `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/wind_now`, `/api/features`, `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
+
+**References.** Barnes, Lehman & Mulla (2014) *Priority-flood*, Computers & Geosciences 62; Budyko (1974) *Climate and Life*; Conrad (1946) *Usual formulas of continentality*, Trans. AGU 27; Grace, Berninger & Nagy (2002) *Impacts of climate change on the tree line*, Ann. Bot. 90; Köppen (1936); Kottek et al. (2006) *World map of the Köppen-Geiger climate classification updated*, Meteorol. Z. 15; Müller et al. (2008) *Age, spreading rates and spreading asymmetry of the world's ocean crust*, G-cubed 9; Ohmura, Kasser & Funk (1992) *Climate at the equilibrium line of glaciers*, J. Glaciol. 38; Riley, DeGloria & Elliot (1999) *A terrain ruggedness index*, Intermountain J. Sci. 5; Strahler (1957) *Quantitative analysis of watershed geomorphology*, Trans. AGU 38; Thornthwaite (1948) *An approach toward a rational classification of climate*, Geogr. Rev. 38; Willmott, Rowe & Mintz (1985) on Thornthwaite above 26.5 °C; NASA Blue Marble and ESA Sentinel-2 for the satellite tones.
 
 ## Commands
 

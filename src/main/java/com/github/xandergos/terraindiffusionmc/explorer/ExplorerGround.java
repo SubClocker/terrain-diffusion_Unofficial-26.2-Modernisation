@@ -91,6 +91,44 @@ final class ExplorerGround {
         };
     }
 
+    /**
+     * True-colour ground of each ground class, as a satellite sees it (sRGB of Blue Marble and Sentinel-2 true-colour
+     * composites: forests far darker and less saturated than on a map, deserts tan, bare rock grey-brown), in the same
+     * order as {@link #RULES}. A bare-rock class is tinted by the bedrock province where known.
+     */
+    private static final int[] SAT = {
+            0xe9eef3, 0x8f8b85,
+            0x8a857c, 0x3e3b38, 0x4f5a3c, 0xb9ad94, 0xa86f4a, 0xb3ab9a,
+            0xeeeae0, 0xd8c39a, 0x7d7564, 0x8c877c, 0xc9a777, 0xa79a80, 0x4f6a35, 0xae9a77,
+            0x23361f, 0x4d5a3e, 0x3f4a30,
+            0x8e8b7e, 0x6b6a4e, 0x6f6d58, 0x4a5136,
+            0x1f3a1a, 0x1f3520, 0x2c4321, 0x1d2e1c, 0x4a4334, 0x34502a,
+            0x4f5a33, 0x5f6236, 0x7a7346, 0x74703f, 0x6a6a45,
+            0x9c8f62, 0x8f8a58, 0x5f6e3a, 0x7a7a45,
+    };
+    /** The bare-rock class's colour (tinted by the province). */
+    static final int SAT_ROCK = 0x8a857c;
+
+    /** True-colour ground of a biome as 0xRRGGBB. */
+    static int satColor(TDBiome b) {
+        String k = b.path;
+        if (b.ocean && !RULES[0].key.matcher(k).find()) return 0xc2b48c;   // shoals and sand bars above water
+        for (int i = 0; i < RULES.length && i < SAT.length; i++) if (RULES[i].key.matcher(k).find()) return SAT[i];
+        return switch (b.group) {
+            case FOREST, TEMPERATE_RAINFOREST -> 0x2c4525;
+            case MEDITERRANEAN -> 0x6a6a45;
+            case STEPPE -> 0x8f8a58;
+            case DESERT -> 0xc4a679;
+            case PLAINS -> 0x7a7a45;
+            case TUNDRA -> 0x6b6a4e;
+            case SAVANNA -> 0x74703f;
+            case WETLAND -> 0x3f4a30;
+            case POLAR -> 0xe9eef3;
+            case AZONAL -> SAT_ROCK;
+            case TRANSITIONAL -> 0x6a6c42;
+        };
+    }
+
     /** True where the biome's surface is ice (also ice shelves and sea ice, which the physical map paints white). */
     static boolean isIce(TDBiome b) {
         return groundColor(b) == 0xf2f5f7;

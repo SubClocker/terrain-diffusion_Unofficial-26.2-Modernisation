@@ -279,6 +279,55 @@ public final class PlanetMap implements HintMap {
     /** The planet's relief (ranges, plateaus, uplands, cliffed coasts), or null when switched off. */
     PlanetOrogeny orogeny;
 
+    /**
+     * The plates of a planet whose relief comes from them ({@link PlanetTectonics}), read-only, for maps: on the
+     * orogeny grid ({@code gw} x {@code gh} cells of {@code G} coarse cells, periodic in longitude). {@code plate}
+     * is each cell's plate, {@code continental} per plate, {@code age} the oceanic crust's age (Myr, -1 on continental
+     * crust), {@code boundary} 0 none or {@link PlanetTectonics#CONVERGENT}, {@code DIVERGENT}, {@code TRANSFORM} on
+     * cells along a plate boundary, {@code rate} the boundary's convergence (mm/yr, negative: spreading).
+     */
+    public record Tectonics(int gw, int gh, short[] plate, boolean[] continental, float[] age, byte[] boundary,
+                            float[] rate, int plates) {
+        public static final int CONVERGENT = PlanetTectonics.CONVERGENT, DIVERGENT = PlanetTectonics.DIVERGENT,
+                TRANSFORM = PlanetTectonics.TRANSFORM;
+
+        static Tectonics of(PlanetTectonics t) {
+            int n = t.plate.length;
+            short[] plate = new short[n];
+            for (int k = 0; k < n; k++) plate[k] = (short) t.plate[k];
+            boolean[] cont = new boolean[t.plates.size()];
+            for (PlanetTectonics.Plate p : t.plates) if (p.id >= 0 && p.id < cont.length) cont[p.id] = p.continental;
+            byte[] b = new byte[n];
+            float[] rate = new float[n];
+            for (int e = 0; e < t.nEdge; e++) {
+                byte ty = t.eType[e];
+                for (int k : new int[]{t.eA[e], t.eB[e]}) {
+                    if (k < 0 || k >= n) continue;
+                    // a cell on two boundaries shows the more telling one: convergent, then divergent, then transform
+                    int rank = ty == PlanetTectonics.CONVERGENT ? 3 : ty == PlanetTectonics.DIVERGENT ? 2 : 1;
+                    int old = b[k] == PlanetTectonics.CONVERGENT ? 3 : b[k] == PlanetTectonics.DIVERGENT ? 2 : b[k] == 0 ? 0 : 1;
+                    if (rank >= old) { b[k] = ty; rate[k] = t.eConv[e]; }
+                }
+            }
+            return new Tectonics(GW, GH, plate, cont, t.age.clone(), b, rate, cont.length);
+        }
+
+        /** Cell index at any coarse (col, row) of the world (folded over the poles, wrapped round the planet). */
+        public int index(double col, double row) {
+            double[] cr = canon(col, row);
+            int c = Math.floorMod((int) Math.round(cr[0] / G), gw);
+            int g = (int) Math.round((Math.max(-ZP, Math.min(ZP, cr[1])) - GR0) / G);
+            g = Math.max(0, Math.min(gh - 1, g));
+            return g * gw + c;
+        }
+    }
+
+    /** The planet's plates, or null when its relief is placed, not from plates ({@code worldgen.planet_tectonics}). */
+    public Tectonics tectonics() {
+        PlanetOrogeny o = orogeny;
+        return o == null ? null : o.tectonics;
+    }
+
     public PlanetMap(long worldSeed, ContinentSize size) {
         this(worldSeed, size, false);
     }
