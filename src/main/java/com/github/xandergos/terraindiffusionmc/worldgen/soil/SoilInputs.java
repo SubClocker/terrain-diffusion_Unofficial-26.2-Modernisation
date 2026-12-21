@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.worldgen.soil;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.FloraGrid;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 
@@ -57,6 +58,32 @@ public final class SoilInputs {
         return HeightConverter.convertToMinecraftHeight(d.heightmap[r][c]);
     }
 
+    /** Ground height (m, as the tile stores it) at (x, z), or NaN when unknown. */
+    public static float heightM(int x, int z) {
+        LocalTerrainProvider.HeightmapData d = tile(x, z);
+        if (d == null) return Float.NaN;
+        int c = Math.min(d.width - 1, col(d, x)), r = Math.min(d.height - 1, col(d, z));
+        return d.heightmap[r][c];
+    }
+
+    /**
+     * Channel {@code ch} of the tile's {@link FloraGrid} at (x, z), bilinear between its grid points (which
+     * include the tile's edges, so no read leaves the tile); {@code fallback} where the tile has no grid.
+     */
+    public static float grid(int ch, int x, int z, float fallback) {
+        LocalTerrainProvider.HeightmapData d = tile(x, z);
+        if (d == null || d.flora == null) return fallback;
+        FloraGrid g = d.flora;
+        int lx = col(d, x), lz = col(d, z);
+        int gx = Math.min(g.nx - 2, lx / FloraGrid.STEP), gz = Math.min(g.nz - 2, lz / FloraGrid.STEP);
+        if (gx < 0 || gz < 0) return g.at(ch, 0, 0);
+        float fx = Math.min(1f, (lx - gx * FloraGrid.STEP) / (float) FloraGrid.STEP);
+        float fz = Math.min(1f, (lz - gz * FloraGrid.STEP) / (float) FloraGrid.STEP);
+        float a = g.at(ch, gx, gz), b = g.at(ch, gx + 1, gz), c = g.at(ch, gx, gz + 1), e = g.at(ch, gx + 1, gz + 1);
+        float v = (a + (b - a) * fx) * (1 - fz) + (c + (e - c) * fx) * fz;
+        return Float.isNaN(v) ? fallback : v;
+    }
+
     /** River or lake water surface (block y) at (x, z), or Integer.MIN_VALUE where there is none. */
     public static int water(int x, int z) {
         LocalTerrainProvider.HeightmapData d = tile(x, z);
@@ -99,14 +126,23 @@ public final class SoilInputs {
      * biome decides (podzol and permafrost soils get till).
      */
     public static boolean glaciated(int x, int z, SoilOrder order) {
+        float ice = grid(FloraGrid.ICE, x, z, Float.NaN);
+        if (!Float.isNaN(ice) && com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on()) return ice > 0.5f;
         return order == SoilOrder.PODZOL || order == SoilOrder.CRYOSOL;
     }
 
+    /** Weight (0..1) of the LGM ice {@code GlacialSculpt} reconstructs over (x, z); 0 when unknown. */
+    public static float lgmIce(int x, int z) {
+        return grid(FloraGrid.ICE, x, z, 0f);
+    }
+
     /**
-     * Whether (x, z) was freed from ice only recently (bare till or a thin stony soil, no podzol yet).
-     * Hook for the glacial job; false until then.
+     * Whether (x, z) was freed from ice only recently (bare till or a thin stony soil, no podzol yet): under the
+     * LGM ice {@code GlacialSculpt} reconstructs and within its glacier forefield, the ground nearest today's ice
+     * ({@link com.github.xandergos.terraindiffusionmc.pipeline.TopoIndices#FRESH}). Ground the LGM ice left
+     * 10-15 kyr ago has had time for a podzol (1-5 kyr) and is only {@link #glaciated}.
      */
     public static boolean freshlyDeglaciated(int x, int z) {
-        return false;
+        return grid(FloraGrid.FRESH, x, z, 0f) > 0.5f;
     }
 }

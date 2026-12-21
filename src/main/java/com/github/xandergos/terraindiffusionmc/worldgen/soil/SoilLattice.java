@@ -4,8 +4,9 @@ import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 
 /**
- * The slowly varying soil inputs (topographic position, smoothed slope, height above water, distance
- * to water, the zonal regolith thickness blended over the biomes around and volcanic intensity),
+ * The slowly varying soil inputs (plan curvature of the hillside, smoothed slope, height above water,
+ * distance to water, the zonal regolith thickness blended over the biomes around, volcanic intensity
+ * and the topographic wetness index),
  * computed on a 4-block lattice fixed to world coordinates and interpolated bilinearly between its
  * nodes. The lattice is the same for every chunk, so the result has no seams; it costs a sixteenth of
  * a per-column computation.
@@ -16,10 +17,16 @@ final class SoilLattice {
 
     /** Interpolated inputs at one column. */
     static final class Values {
-        /** Topographic position: height minus the mean height around (rings of 45 and 120 m), metres. */
-        float tpi;
+        /**
+         * Laplacian of the ground (1/m; negative on convex noses and ridges, positive in hollows and on
+         * footslopes) at the hillslope scale, from rings of 45 and 120 m (weights 0.8 and 0.2): the mean height
+         * on a ring of radius r less the centre is r&sup2;/4 times the Laplacian.
+         */
+        float lap;
         /** Slope over 16 blocks, rise over run. */
         float s16;
+        /** Topographic wetness index ln(a / tan&beta;) of the 30 m ground ({@link TopoIndex#twi}). */
+        float twi = TopoIndex.TWI_DEFAULT;
         /** Height above the lowest river or lake water within 48 blocks, blocks ({@link #NONE} if none). */
         float hand = NONE;
         /** Distance to that water, blocks. */
@@ -29,7 +36,7 @@ final class SoilLattice {
         float volcanic;
     }
 
-    private static final int F = 6;   // fields per node
+    private static final int F = 7;   // fields per node
 
     private static final class Cache {
         int cx = Integer.MIN_VALUE, cz;
@@ -63,12 +70,13 @@ final class SoilLattice {
         float[] n = c.nodes;
         int a = (j * 5 + i) * F, b = a + F, d = a + 5 * F, e = d + F;
         Values v = new Values();
-        v.tpi = lerp(n, a, b, d, e, 0, tx, tz);
+        v.lap = lerp(n, a, b, d, e, 0, tx, tz);
         v.s16 = lerp(n, a, b, d, e, 1, tx, tz);
         v.hand = lerp(n, a, b, d, e, 2, tx, tz);
         v.dist = lerp(n, a, b, d, e, 3, tx, tz);
         v.zone = lerp(n, a, b, d, e, 4, tx, tz);
         v.volcanic = lerp(n, a, b, d, e, 5, tx, tz);
+        v.twi = lerp(n, a, b, d, e, 6, tx, tz);
         return v;
     }
 
@@ -96,16 +104,21 @@ final class SoilLattice {
             out[o + 3] = NONE;
             out[o + 4] = 1f;
             out[o + 5] = 0f;
+            out[o + 6] = TopoIndex.TWI_DEFAULT;
             return;
         }
-        // topographic position on rings of fixed size in metres
+        // hillslope curvature on rings of fixed size in metres (ground in metres, as the tile stores it)
         int r1 = Math.max(2, (int) Math.round(45.0 / res)), r2 = Math.max(3, (int) Math.round(120.0 / res));
+        float c0 = SoilInputs.heightM(x, z);
         float m1 = 0f, m2 = 0f;
         for (int k = 0; k < 8; k++) {
-            m1 += SoilInputs.height(x + Math.round(DX[k] * r1), z + Math.round(DZ[k] * r1));
-            m2 += SoilInputs.height(x + Math.round(DX[k] * r2), z + Math.round(DZ[k] * r2));
+            m1 += SoilInputs.heightM(x + Math.round(DX[k] * r1), z + Math.round(DZ[k] * r1));
+            m2 += SoilInputs.heightM(x + Math.round(DX[k] * r2), z + Math.round(DZ[k] * r2));
         }
-        out[o] = (float) ((h0 - 0.5f * (m1 + m2) / 8f) * res);
+        double R1 = r1 * res, R2 = r2 * res;
+        float lap1 = (float) (4.0 * (m1 / 8f - c0) / (R1 * R1)), lap2 = (float) (4.0 * (m2 / 8f - c0) / (R2 * R2));
+        out[o] = Float.isNaN(lap1 + lap2) ? 0f : 0.8f * lap1 + 0.2f * lap2;   // mostly the finer ring: a 30 m ground smooths curvature
+        out[o + 6] = TopoIndex.twi(x, z);
         float gx = (SoilInputs.height(x + 8, z) - SoilInputs.height(x - 8, z)) / 16f;
         float gz = (SoilInputs.height(x, z + 8) - SoilInputs.height(x, z - 8)) / 16f;
         out[o + 1] = (float) Math.sqrt(gx * gx + gz * gz);

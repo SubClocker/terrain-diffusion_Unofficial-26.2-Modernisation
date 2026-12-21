@@ -135,6 +135,39 @@ final class GlacialSculpt {
         return (t0 - 6.5f - (ts - 1.35f * s)) / lap;
     }
 
+    /**
+     * Read-only hook for the soils ({@link TopoIndices}): where the reconstructed LGM ice lay over an
+     * n x n window from native (wi0, wj0) (multiples of 4, n too, so the 120 m grid is the one
+     * {@link #core} uses), as {@code [ice weight gi of core, 0..1 | distance to present ice (m)]};
+     * null where no pixel can hold ice. Changes nothing.
+     */
+    static float[] iceCover(WorldPipeline p, int wi0, int wj0, int n) {
+        final int nn = n * n;
+        float[] clim = p.getClimateBase(wi0, wj0, wi0 + n, wj0 + n);
+        float[] cmax = coarseMaxField(p, wi0, wj0, n);
+        if (!mayHoldIce(clim, cmax, nn)) return null;
+        float[] z = p.computeElevRaw(wi0, wj0, wi0 + n, wj0 + n);
+        float[] zc = new float[nn];
+        for (int x = 0; x < nn; x++) zc[x] = Math.max(z[x], 0f);
+        float[] zs = gauss(zc, n, 1.5f);
+        float[] head = decimatedMax(zs, n, 10);
+        float[] out = new float[2 * nn];
+        boolean[] pres = new boolean[nn];
+        boolean anyIce = false;
+        for (int x = 0; x < nn; x++) {
+            float t0 = clim[x], s = Math.max(0f, clim[nn + x] / 100f), pr = clim[2 * nn + x], be = clim[4 * nn + x];
+            float e = ela(t0, s, pr, be);
+            float toe = (e - 0.45f * head[x]) / 0.55f;
+            float g = sstep(toe - 150f, toe + 150f, zs[x]) * sstep(0f, 300f, head[x] - e) * sstep(-300f, 0f, cmax[x] + 2500f - e);
+            out[x] = Math.max(g, sstep(8f, 4f, t0));
+            pres[x] = t0 + be * zc[x] + 1.414f * s < -0.5f;
+            anyIce |= pres[x];
+        }
+        if (anyIce) System.arraycopy(edt(pres, n), 0, out, nn, nn);
+        else java.util.Arrays.fill(out, nn, 2 * nn, 1e6f);
+        return out;
+    }
+
     /** The delta of the inner B x B of an n x n window (raw ground z, climate base, coarse bound). */
     static float[] core(float[] z, float[] clim, float[] cmax, int n) {
         final int nn = n * n;

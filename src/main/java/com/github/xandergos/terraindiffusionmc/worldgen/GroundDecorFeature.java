@@ -289,7 +289,7 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
                         if (local == null) local = localRocks(cfg, cx, cz, y);
                         rock = local.get((int) ((h >>> 24) % local.size()));
                     }
-                    if (kind != Kind.PEBBLES && !wet && cfg.moss > 0f && Geology.u01(h * 31 + 7) < cfg.moss) {
+                    if (kind != Kind.PEBBLES && !wet && cfg.moss > 0f && Geology.u01(h * 31 + 7) < mossChance(cfg.moss, x, z)) {
                         rock = Rock.MOSSY;
                     }
                     block = DecorBlocks.rock(rock, kind);
@@ -303,6 +303,25 @@ public class GroundDecorFeature extends Feature<GroundDecorFeature.Config> {
             }
         }
         return placed > 0;
+    }
+
+    /**
+     * The biome's moss rate where the ground is damp and shaded: scaled by the topographic wetness index (Beven and
+     * Kirkby 1979) and by the heat load (McCune and Keon 2002) of the slope, so rocks in seeps, hollows and on
+     * pole-facing slopes are mossy and those on dry sun-facing slopes and noses bare. About the biome's rate on
+     * level ground of middling wetness. Reads the terrain tiles only.
+     */
+    static float mossChance(float rate, int x, int z) {
+        float twi = com.github.xandergos.terraindiffusionmc.worldgen.soil.TopoIndex.twi(x, z);
+        float heat = com.github.xandergos.terraindiffusionmc.worldgen.soil.TopoIndex.heatLoadLog(x, z);
+        float damp = 0.25f + 1.75f * smoothstep(5f, 10f, twi);
+        float shade = (float) Math.exp(-3.0 * heat);
+        return Math.min(0.95f, rate * Math.min(3f, damp * shade));
+    }
+
+    private static float smoothstep(float a, float b, float v) {
+        float t = Math.max(0f, Math.min(1f, (v - a) / (b - a)));
+        return t * t * (3 - 2 * t);
     }
 
     /** Land within two blocks (inside the chunk) of water at the spot's level. */
