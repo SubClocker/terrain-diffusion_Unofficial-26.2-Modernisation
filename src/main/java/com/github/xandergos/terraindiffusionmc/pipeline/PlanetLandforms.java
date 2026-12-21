@@ -64,6 +64,10 @@ final class PlanetLandforms {
     }
 
     private final Prov[] provs;
+    /** From the plates (null without): Laramide uplift weight and distance from the trench (km); flood basalt weight. */
+    private final float[] gFlat, gFlatD, gTrap;
+    /** Spacing (km) and height (m) of the Laramide uplifts; flood basalt thickness (m). */
+    private double lamL, hL, trapH;
     // point features (grid frame), and per grid cell the ones that reach it
     private final double[] qx, qy, qz, qr, qh;
     private final int[][] bucket = new int[GW * GH][];
@@ -115,7 +119,7 @@ final class PlanetLandforms {
      */
     PlanetLandforms(long seed, boolean supercontinent, int shift, boolean[] land, float[] dist, float[] area, float[] act,
                     float[] range, float[] plat, float[] gT, float[] gP, double[] wLat,
-                    double[] cosLat, double[] sinLat, double[] cosLon, double[] sinLon) {
+                    double[] cosLat, double[] sinLat, double[] cosLon, double[] sinLon, PlanetTectonics tc) {
         int s = (int) (seed ^ (seed >>> 32));
         nEdge = noise(s ^ 0x4001, 1f / 40f, 2, false);
         nWarp = noise(s ^ 0x4002, 1f / 14f, 2, false);
@@ -130,6 +134,19 @@ final class PlanetLandforms {
         pied = on(PIED);
         glac = on(GLAC);
         SplittableRandom rnd = new SplittableRandom(seed ^ 0x1A2DF0A35L);
+        // the plates' provinces: Laramide uplifts over flat slabs, flood basalts, basin and range where a slab rolled back
+        if (tc != null) {
+            gFlat = tc.gFlat;
+            gFlatD = tc.gFlatD;
+            gTrap = tc.gTrap;
+            SplittableRandom r2 = new SplittableRandom(seed ^ 0x1A4A3D1EL);
+            lamL = 150 + 50 * r2.nextDouble();
+            hL = 1600 + 900 * r2.nextDouble();
+            trapH = tc.traps.isEmpty() ? 900 : tc.traps.get(0)[4];
+        } else {
+            gFlat = gFlatD = gTrap = null;
+        }
+        final float[] roll = tc != null ? tc.gRoll : null;
         final int N = GW * GH;
         double[] latDeg = new double[GH];
         for (int g = 0; g < GH; g++) latDeg[g] = Math.toDegrees(Math.asin(sinLat[g]));
@@ -156,7 +173,7 @@ final class PlanetLandforms {
             int n = (int) Math.round(perEarth * (1 + 3 * rnd.nextDouble()));
             place(out, rnd, n, BR, 230, 520, k -> land[k] && dist[k] > 220 && range[k] < 700 && plat[k] < 700 && gP[k] < 480
                     && Math.abs(latDeg[k / GW]) > 12 && Math.abs(latDeg[k / GW]) < 52 && area[k] > 2 && wLat[k / GW] > 0.99,
-                    k -> 0.25 + act[k], dist, cosLat, sinLat, cosLon, sinLon, p -> {
+                    k -> 0.25 + act[k] + (roll != null ? 3 * roll[k] : 0), dist, cosLat, sinLat, cosLon, sinLon, p -> {
                         p.p0 = 900 + 500 * rnd.nextDouble();     // basin floor (m)
                         p.p1 = 900 + 900 * rnd.nextDouble();     // ranges above the floor (m)
                         p.p2 = 55 + 20 * rnd.nextDouble();       // spacing (km)
@@ -176,7 +193,10 @@ final class PlanetLandforms {
             FastNoiseLite seg = noise(s ^ 0x4010, 1f / 130f, 2, false);
             List<Integer> cand = new ArrayList<>();
             for (int k = 0; k < N; k++) {
-                if (!land[k] || act[k] < 0.55 || dist[k] < 45 || dist[k] > 130 || area[k] < 0.4 || wLat[k / GW] < 0.99) continue;
+                if (tc != null) {
+                    // the plates' arc: above the slab where it is about 100 km deep, not over a flat slab
+                    if (!land[k] || tc.gArc[k] < 0.5 || area[k] < 0.4 || wLat[k / GW] < 0.99) continue;
+                } else if (!land[k] || act[k] < 0.55 || dist[k] < 45 || dist[k] > 130 || area[k] < 0.4 || wLat[k / GW] < 0.99) continue;
                 double[] u = cellVec(k, cosLat, sinLat, cosLon, sinLon);
                 if (seg.GetNoise((float) (PlanetMap.RC * u[0]), (float) (PlanetMap.RC * u[1]), (float) (PlanetMap.RC * u[2])) < -0.05) continue;
                 cand.add(k);
@@ -188,8 +208,17 @@ final class PlanetLandforms {
                 if (tooClose(pts, q, sep)) continue;
                 pts.add(new double[]{P_CONE, q[0], q[1], q[2], 26 + 10 * rnd.nextDouble(), 1300 + 1300 * rnd.nextDouble()});
             }
+            // the plates' continental plumes: a large strato-shield volcano in the middle of each volcanic field
+            // (Cantal, Mont Dore: 50-70 km across)
+            if (tc != null)
+                for (double[] h : tc.plumes) {
+                    double[] q = {h[0], h[1], h[2]};
+                    if (tooClose(pts, q, 120)) continue;
+                    double big = Math.min(1, h[3] / 2.5);
+                    pts.add(new double[]{P_GIANT, q[0], q[1], q[2], 26 + 14 * big + 6 * rnd.nextDouble(), 900 + 1100 * big + 300 * rnd.nextDouble()});
+                }
             // hotspot giants in the interiors (Kilimanjaro, Elbrus): a few per world
-            int giants = (int) Math.round(perEarth * (1 + 3 * rnd.nextDouble()));
+            int giants = tc != null ? 0 : (int) Math.round(perEarth * (1 + 3 * rnd.nextDouble()));
             for (int t = 0; t < 400 && giants > 0; t++) {
                 int k = rnd.nextInt(N);
                 if (!land[k] || dist[k] < 200 || range[k] > 1500 || wLat[k / GW] < 0.99 || Math.abs(latDeg[k / GW]) > 55) continue;
@@ -448,6 +477,35 @@ final class PlanetLandforms {
                 b *= 1 - 0.6 * m;
                 plat *= 1 - m;
                 rugMul = lever(rugMul, m, riser);
+            }
+        }
+        // Laramide basement uplifts over a flat slab: asymmetric arches (a gentle back limb, a steep reverse-faulted
+        // front) with basins between, about 150-200 km apart (lithospheric buckling: Tikoff and Maxson 2001), striking
+        // along the margin, in en echelon segments
+        if (gFlat != null) {
+            double f = PlanetMap.bilinear(gFlat, col, row);
+            if (f > 0.01) {
+                double s = PlanetMap.bilinear(gFlatD, col, row) / lamL + 0.45 * sph(nEdge, pu, 5.5) + 0.12 * sph(nWarp, pu, 3.3);
+                double x = s - Math.floor(s);
+                double arch = x < 0.32 ? smooth(0.0, 0.32, x) : x < 0.4 ? 1 - smooth(0.32, 0.4, x) : 0;
+                double seg = smooth(-0.45, 0.05, sph(nSeg, pu, 777)) * (0.75 + 0.25 * sph(nSeg, pu, 919));
+                double rel = arch * seg;
+                add += f * (hL * rel - 120);
+                a *= 1 - 0.7 * f;
+                rugMul = lever(rugMul, f, smooth(0.08, 0.5, rel));
+            }
+        }
+        // flood basalt: a lava plateau of near-flat flows, stepped at its edges where the flows end (traps)
+        if (gTrap != null) {
+            double t = PlanetMap.bilinear(gTrap, col, row);
+            if (t > 0.01) {
+                double m = Math.max(0, Math.min(1, t + 0.25 * sph(nEdge, pu, 8.1)));
+                double q = m * 3.2, fl = Math.floor(q), fr = q - fl;
+                double lev = Math.min(3, fl + smooth(0.82, 0.97, fr)) / 3;
+                add += trapH * lev;
+                a *= 1 - smooth(0.0, 0.4, m);
+                b *= 1 - 0.5 * smooth(0.0, 0.4, m);
+                rugMul = lever(rugMul, smooth(0.0, 0.3, m), smooth(0.78, 0.86, fr) * smooth(1.0, 0.93, fr));
             }
         }
         // volcanoes: concave flanks

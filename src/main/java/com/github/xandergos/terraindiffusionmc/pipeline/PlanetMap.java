@@ -1317,6 +1317,12 @@ public final class PlanetMap implements HintMap {
         return (float) o.cliff(cr[0], cr[1]);
     }
 
+    /** The plates' fold belts and volcanic fields ({@link TectonicRelief}), or null without the plates. */
+    public TectonicRelief.Grids tectonicGrids() {
+        PlanetOrogeny o = orogeny;
+        return o == null ? null : o.tectGrids;
+    }
+
     /** How much of the planet's relief any (col, row) keeps, 0-1 (none in the polar regions, none when switched off). */
     public float reliefWeight(double col, double row) {
         PlanetOrogeny o = orogeny;
