@@ -20,6 +20,9 @@ Contents:
 
 Loose sticks, pinecones and stones on the ground are on the [[Ground Decorations]] page.
 
+In worlds with plants by species, stand age (canopy gaps, burns and windthrow) shapes the size, density and
+species of the trees: see [[Forest Dynamics]].
+
 ## How trees are placed
 
 ### Leaf colour

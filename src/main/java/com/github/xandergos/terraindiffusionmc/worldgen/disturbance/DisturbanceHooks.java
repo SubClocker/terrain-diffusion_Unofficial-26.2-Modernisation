@@ -69,6 +69,29 @@ public final class DisturbanceHooks {
         return veto;
     }
 
+    /**
+     * Whether the veto would remove a full-sized tree rooted at (x, z) (the same decision as {@link #vetoTree}),
+     * for plants by species, which keeps the pre-disturbance trees it knows the veto will turn into snags and logs.
+     */
+    public static boolean wouldVeto(long seed, int x, int z) {
+        if (!WorldDisturbance.enabled()) return false;
+        DisturbanceField.Sample s = sample(seed, x, z);
+        if (s == null || !s.any) return false;
+        int c = s.idx(x, z);
+        byte type = s.type[c];
+        if (type == DisturbanceField.NONE) return false;
+        double u = DHash.u(DHash.h(seed, S_TREE, x, z), 0);
+        return decide(type, s.age[c], s.sev[c], s.strength[c], false, u);
+    }
+
+    /**
+     * Marks the trees this thread places from now on as exempt from the veto (true) or not (false): plants by
+     * species grows the young cohort of burns and windthrow gaps itself, knowing the field.
+     */
+    public static void exempt(boolean on) {
+        EXEMPT.set(on ? Boolean.TRUE : Boolean.FALSE);
+    }
+
     /** The veto table (see the design): trees whose trunk base is at most 3 blocks count as shrubs. */
     static boolean decide(byte type, int age, byte sev, int strength, boolean shrub, double u) {
         switch (type) {
@@ -81,7 +104,8 @@ public final class DisturbanceHooks {
                 if (sev == DisturbanceField.SEV_MODERATE) return shrub ? age < 8 : age < 15 ? u < 0.6 : age < 45 && u < 0.3;
                 if (shrub) return age < 8;
                 if (age < 45) return true;
-                return age < 80 && u < 0.35;   // pioneer trees (placed by the feature) take these places
+                // pioneer trees (placed by the feature, or by plants by species as an exempt cohort) take these places
+                return age < 80 && u < 0.35;
             case DisturbanceField.SURFACE:
                 return shrub && u < 0.6;
             case DisturbanceField.WINDTHROW:
