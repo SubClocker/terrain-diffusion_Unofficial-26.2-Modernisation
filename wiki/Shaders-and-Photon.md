@@ -1,6 +1,6 @@
 # Shaders and Photon
 
-With **Iris** installed, the mod hands its regional weather (see [[Weather and Climate]]) to shader packs. A pack that reads it draws the weather's own clouds, storm cells, rain shafts and cloud shadows, out to the edge of the drawn world (Distant Horizons included), and sways plants with the real wind.
+With **Iris** installed, the mod hands its regional weather (see [[Weather and Climate]]) to shader packs. A pack that reads it draws the weather's own clouds, storm cells, rain shafts and cloud shadows, out to the edge of the drawn world (Distant Horizons and Voxy included), and sways plants with the real wind.
 
 The mod brings two ways to see it:
 
@@ -19,6 +19,7 @@ The look of the clouds is still being tuned and can change between builds (see [
 - [What the Photon patch changes](#what-the-photon-patch-changes)
 - [Wet ground and puddles (Photon)](#wet-ground-and-puddles-photon)
 - [Distant Horizons](#distant-horizons)
+- [Voxy](#voxy)
 - [Without a shader pack](#without-a-shader-pack)
 - [Troubleshooting](#troubleshooting)
 - [For shader pack authors](#for-shader-pack-authors)
@@ -34,10 +35,11 @@ The look of the clouds is still being tuned and can change between builds (see [
 | Sodium | **0.9.2** | Iris 1.11.4 needs it; the Sodium 0.9.4 beta refuses to load alongside it. |
 | Photon shader pack | v1.4 | Optional. Only Photon v1.4 has been tested for patching. |
 | Distant Horizons | 3.4 for 26.2 | Optional. The weather then reaches as far as Distant Horizons draws. |
+| Voxy | 0.2.19-beta for 26.2 | Optional (needs Sodium 0.9.2). The weather then reaches as far as Voxy draws. |
 | A Terrain Diffusion world | | In the overworld, with `weather.regional=true` (the default). |
 | The mod on the server | | In single player that is always the case. On a server without the mod the packs draw their own weather. |
 
-The mod is only compiled against the APIs of Iris and Distant Horizons; it bundles neither. See [[Compatibility]].
+The mod is only compiled against the APIs of Iris and Distant Horizons (it reads Voxy's config by reflection); it bundles none of them. See [[Compatibility]].
 
 ## Installing the packs
 
@@ -81,7 +83,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 | Weather in Shader Packs | `shader_weather` | on | Sends the regional weather to the shader pack at all. Off: packs draw their own weather. |
 | Cloud Quality | `cloud_quality` | High | How finely clouds are drawn (see the table below). Lower it if the frame rate drops under heavy cloud. |
 | Cloud Distance | `cloud_distance_km` | Horizon (0) | How far clouds are drawn: **Horizon**, or 10 to 300 km in steps of 10. Horizon means until the haze hides them, about 150 km, never closer than the drawn world. |
-| Detailed Cloud Shadows | `cloud_shadows` | on | Cloud shadows worked out for every pixel of vanilla and Distant Horizons terrain, every cloud layer included. Off: softer shadows from the weather grid alone (cheaper). |
+| Detailed Cloud Shadows | `cloud_shadows` | on | Cloud shadows worked out for every pixel of vanilla, Distant Horizons and Voxy terrain, every cloud layer included. Off: softer shadows from the weather grid alone (cheaper). |
 | Replace Pack Clouds | `cloud_replace_pack` | on | In Photon + TD Weather: the weather's clouds replace Photon's own while the regional weather is on. Off: Photon draws its own clouds (taking their cover from the weather) and the weather adds only storms, anvils and rain shafts. |
 | Temperature Colour | `temperature_colour` | 60 % | How strongly the light follows the air temperature where you stand (see [Colour and temperature](#colour-and-temperature)). 0 %: off. Photon + TD Weather and the standalone pack. |
 | Heat Shimmer | `heat_shimmer` | on | In Photon + TD Weather: the air shimmers over hot ground far off on clear, dry days around noon. |
@@ -108,7 +110,7 @@ With a pack that reads the weather:
 - **Organised cloud**: cloud streets, open cells and lee-wave bands from the weather simulation.
 - **Storm cells** with anvils spread downwind from the storm tops, **shelf clouds** along the gust front, **rain shafts** and virga.
 - **Light**: clouds are raymarched with light scattering (a bright rim when you look towards the sun, dark thick bases under deep cloud) and shade each other.
-- **Cloud shadows** moving over the ground, Distant Horizons terrain included; **darker skies** under thick cloud and storms.
+- **Cloud shadows** moving over the ground, Distant Horizons and Voxy terrain included; **darker skies** under thick cloud and storms.
 - **Lightning** lights the cloud above each strike; the flash flickers over about half a second.
 - **Plants and leaves sway** with the real wind speed plus gusts, and their shadows sway with them.
 - Clouds reach **out to the edge of the drawn world** and fade there instead of stopping at the last chunk.
@@ -136,7 +138,7 @@ Where the cloud base and tops are:
 
 ## How the weather reaches the pack
 
-1. Every 20 ticks the client checks whether Iris is drawing with a shader pack and **Weather in Shader Packs** is on. If so it asks the server for a weather grid reaching as far as you see (Distant Horizons' distance if it draws, else the view distance, plus a margin).
+1. Every 20 ticks the client checks whether Iris is drawing with a shader pack and **Weather in Shader Packs** is on. If so it asks the server for a weather grid reaching as far as you see (the farthest of Distant Horizons' and Voxy's distances, for whichever draws, and the view distance, plus a margin).
 2. The server samples the weather around you on a background thread and sends two grids of 128 × 128 cells:
 
 | Grid | Reach | Sent |
@@ -154,11 +156,11 @@ Players who never ask (no shader pack, no map layers) are sent no grid.
 
 `Terrain Diffusion Weather (standalone).zip` is the mod's own pack (MIT licence, part of the mod). It draws:
 
-- the regional weather's clouds, storm cells with anvils and shelf clouds, and rain shafts, out to the edge of the drawn world (Distant Horizons included), fading there;
+- the regional weather's clouds, storm cells with anvils and shelf clouds, and rain shafts, out to the edge of the drawn world (Distant Horizons and Voxy included), fading there;
 - cloud shadows on the ground and plants swaying with the wind (in the terrain and the shadow pass alike);
 - everything else as in vanilla (vanilla-like lighting with sun and moon shadows; the pack's own clouds are off).
 
-It has programs for vanilla terrain (`gbuffers_terrain`, `shadow`), Distant Horizons terrain and water (`dh_terrain`, `dh_water`), and two composite passes: the clouds are raymarched at **half resolution** (`composite`) and laid over the scene with a depth-aware 3 × 3 blur (`composite1`), which costs about a quarter of a full-resolution march and hides the dither.
+It has programs for vanilla terrain (`gbuffers_terrain`, `shadow`), Distant Horizons terrain and water (`dh_terrain`, `dh_water`), Voxy's terrain and water (`voxy.json`, `voxy_opaque.glsl`, `voxy_translucent.glsl`), and two composite passes: the clouds are raymarched at **half resolution** (`composite`) and laid over the scene with a depth-aware 3 × 3 blur (`composite1`), which costs about a quarter of a full-resolution march and hides the dither.
 
 It has no puddles or wet ground; those are drawn by the Photon patch only.
 
@@ -210,6 +212,44 @@ With Distant Horizons installed and drawing:
 
 Distant Horizons' own shadow pass is switched off in the standalone pack.
 
+## Voxy
+
+[Voxy](https://modrinth.com/mod/voxy) (tested: 0.2.19-beta, the latest for 26.2; it needs Sodium) is the other level-of-detail renderer. With it installed and drawing:
+
+- the weather grid is requested out to Voxy's render distance (`sectionRenderDistance` × 512 blocks; 8192 at Voxy's default) when that is the farthest;
+- clouds, storms and rain shafts reach to the edge of Voxy's terrain and fade there, and Voxy's terrain hides what lies behind it;
+- cloud shadows fall on Voxy's terrain in the standalone pack and in patched Photon; in the standalone pack it also darkens under storms and fades into haze at the edge of the world, as Distant Horizons' terrain does (in Photon, Photon's own light and fog do this);
+- the colour that follows the temperature covers it as it covers everything on screen.
+
+### How a pack works with Voxy
+
+A shader pack draws Voxy's LODs only if it has a `voxy.json` (in `shaders/` or the dimension's folder); without one Voxy falls back to its own pipeline, outside the pack's lighting. Voxy reads it through Iris' preprocessor (so `#include` and `#ifdef` work in it) and appends the pack's `voxy_opaque.glsl` (and `voxy_translucent.glsl`) to its own fragment shader, which calls `void voxy_emitFragment(VoxyFragmentParameters p)` for every LOD fragment with the block colour (`p.sampledColour`, `p.tinting`), the face (`p.face`: 0 down, 1 up, 2 north, 3 south, 4 west, 5 east), the lightmap coordinate (`p.lightMap`) and Iris' block id (`p.customId`). Its fields:
+
+| Field | Standalone pack | Meaning |
+|---|---|---|
+| `version` | 1 | Voxy's patch format (must be 1) |
+| `opaqueDrawBuffers`, `translucentDrawBuffers` | `[0, 4]` | The colortex buffers the patch's outputs 0, 1, … write to |
+| `blending` | `-1` off, `0` alpha | Blending of the translucent pass, per buffer |
+| `excludeLodsFromVanillaDepth` | true | Keep the LODs out of `depthtex0` (they are in Voxy's own depth buffers) |
+| `uniforms` | `td_vx_light_dir` | The Iris uniforms the patch may use, as a uniform block: only these |
+| `samplers` | `lightmap` | The textures the patch may use, bound by Voxy |
+
+Every other program of the pack gets `vxDepthTexOpaque`, `vxDepthTexTrans` (the opaque LODs, and with the translucent ones over them), `vxProj`, `vxProjInv` (Voxy's projection; the view matrix is the game's), `vxRenderDistance` (chunks) and the define `VOXY`.
+
+The weather's uniforms reach Voxy's own programs only when listed in `uniforms`, and then only the `float` and `vec3` ones (Voxy 0.2.19 leaves `vec2` and `vec4` uniforms out of its uniform block); its textures work when listed in `samplers` (`"uWeatherGridTex": "sampler2D"`, `"uCloudShapeTex": "sampler3D"`).
+
+### The standalone pack with Voxy
+
+Voxy's fragment knows its colour, face and light but not where it lies in the world, so `voxy_opaque.glsl` writes the colour under the lightmap and the sun's and the sky's share of the light (`colortex4`, as the terrain does), and `composite1` gives Voxy's pixels the light `dh_terrain` gives Distant Horizons': the sun's share dimmed by the clouds' shadow (the detailed one from `composite`, else the weather grid's), darker under storms, then the haze towards the edge of the world. `lib/depth.glsl` reads Voxy's depth and projection so the clouds, rain and their shadows meet Voxy's terrain. The sun's direction comes as a custom uniform defined in `shaders.properties` (`td_vx_light_dir`). Voxy's terrain gets no sun shadows from the shadow map (Voxy draws no shadow pass), as with Distant Horizons.
+
+### Photon with Voxy
+
+Photon v1.4 supports Voxy itself (`voxy.json`, `program/voxy_opaque.glsl`, `program/voxy_translucent.glsl`, `include/misc/lod_mod_support.glsl`): its opaque LODs are lit later, in the same deferred pass as everything else, and its translucent LODs (water) are lit where they are drawn. The patch needs no Voxy edits of its own: its cloud-shadow edit changes Photon's cloud shadow map, which both read, and its edits to the clouds' depth and upscaling go through Photon's `lod_depth_tex_shading`, which is Voxy's depth when Voxy is on. Since the weather's include comes in through Photon's `global.glsl`, it is also compiled into Voxy's programs; there its uniforms read 0 (they are not listed in Photon's `voxy.json`), so on Voxy's water the cloud shadows fade by altitude as in Photon rather than from the weather's cloud base. This only differs on water far above sea level.
+
+### Tall worlds and Voxy
+
+Voxy stores its LODs in 32-block sections with an 8-bit section y: y −4096 to 4095. It draws every 512-block layer between the dimension's lowest and highest y, so every preset fits (the tallest, scale 8, spans y −784 to 2032). Nothing to configure.
+
 ## Without a shader pack
 
 Without Iris (or with Weather in Shader Packs off) you get vanilla's sky, but the regional weather still drives it: the sky darkens, rain and snow fall and thunder darkens with the weather where you stand, and **vanilla clouds drift with the regional wind** at your position (10 m/s moves them about one block per second) instead of always westward. See [[Weather and Climate]].
@@ -220,6 +260,8 @@ Without Iris (or with Weather in Shader Packs off) you get vanilla's sky, but th
 1. **Weather in Shader Packs** is on;
 2. you picked the `+ TD Weather` copy (or the standalone pack), not the original Photon;
 3. you are in the overworld of a Terrain Diffusion world, and the server runs the mod.
+
+**Voxy's terrain is unlit, or missing, under a shader pack.** A pack draws Voxy's terrain only if it has a `voxy.json`: use the standalone pack (this version or later) or Photon v1.4 or later. Voxy also shows only terrain the client has loaded or imported.
 
 **A patch step was not applied.** Open `shaders/td_weather_patch.txt` inside the copy: lines starting "not applied (anchor not found)" name the changes that did not find their spot, usually because the Photon version differs from v1.4.
 
@@ -253,7 +295,7 @@ All positions are world block coordinates, all heights block y.
 | `float uCloudBaseAltitudeY` | Cloud base (lifting condensation level) |
 | `float uCloudTopAltitudeY` | Tropopause, the highest storm tops (8 to 16 km) |
 | `float uSeaLevelY` | Sea level |
-| `float uDhRenderDistanceBlocks` | How far the world is drawn: Distant Horizons' distance, else the view distance |
+| `float uDhRenderDistanceBlocks` | How far the world is drawn: the farthest of Distant Horizons', Voxy's and the view distance (the name is older than Voxy support and stays for packs that use it) |
 | `vec2 uWindVector` | Mean open-air wind of the area around the player, m/s (x east, y towards world z south): not sheltered by the player's roof, so plants keep swaying while you are indoors |
 | `float uWindGust` | How far the gust now exceeds the mean wind, m/s |
 | `vec3 uLightningFlashPos` | Where the last flash lit the cloud |

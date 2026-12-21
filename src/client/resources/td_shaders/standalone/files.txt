@@ -17,3 +17,6 @@ shaders/lib/sway.glsl
 shaders/shaders.properties
 shaders/shadow.fsh
 shaders/shadow.vsh
+shaders/voxy.json
+shaders/voxy_opaque.glsl
+shaders/voxy_translucent.glsl
