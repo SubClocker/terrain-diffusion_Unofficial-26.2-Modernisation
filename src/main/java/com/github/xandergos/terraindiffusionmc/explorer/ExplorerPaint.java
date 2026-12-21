@@ -531,6 +531,7 @@ final class ExplorerPaint {
             case "precip_now": return precip(r, p);
             case "pressure": return r.press == null || Float.isNaN(r.press[p]) ? 0 : opaque(PRESSURE.at(r.press[p]));
             case "daynight": return r.sunAlt == null ? 0 : dayNight(r.sunAlt[p]);
+            case "timezones": return r.lon == null ? 0 : timeZone(r, p);
             case "slope": {
                 if (r.elev[p] < 0) return 0;
                 return opaque(SLOPE.at(Math.toDegrees(Math.atan(Math.hypot(r.gx[p], r.gz[p])))));
@@ -774,6 +775,23 @@ final class ExplorerPaint {
         if (alt >= -12) return argb(0x070b24, 0.45);   // nautical
         if (alt >= -18) return argb(0x05081a, 0.6);    // astronomical
         return argb(0x020410, 0.72);                   // night
+    }
+
+    /**
+     * Nautical time zones (15 degrees, centred on multiples of 15) in alternating tints, their borders, the date line
+     * at +-180 degrees in red, and the day, twilights and night of the moment over them.
+     */
+    static int timeZone(ExplorerRaster.Raster r, int p) {
+        double lat = r.lat[p], lon = r.lon[p];
+        double px = ExplorerTime.pixelDegLon(r.pixelM, lat);
+        int z = ExplorerTime.zone(lon);
+        int base = argb((z & 1) == 0 ? 0xf2e6c8 : 0x9fb8d8, 0.30);
+        if (180 - Math.abs(lon) < 0.9 * px) base = argb(0xd8202a, 0.95);                       // the date line
+        else {
+            double d = Math.abs(Math.IEEEremainder(lon - 7.5, 15.0));                               // to the nearest border
+            if (d < 0.6 * px) base = argb(0x30343c, 0.65);
+        }
+        return r.sunAlt == null ? base : over(base, dayNight(r.sunAlt[p]), 1.0);
     }
 
     /** Puts {@code top} (ARGB) over {@code base} (ARGB) at opacity op. */

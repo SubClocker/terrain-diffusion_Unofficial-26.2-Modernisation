@@ -1157,6 +1157,7 @@ function render() {
       g.setTransform(DPR, 0, 0, DPR, 0, 0);
     }
     if (layer.id === 'wind_now') { g.globalAlpha = Math.max(0.6, layer.op); drawWindNowMap(g); g.globalAlpha = 1; }
+    if (layer.id === 'timezones') drawZoneLabels(g);
     if (typeof drawFeatures === 'function' && layer.reg && layer.reg.features) drawFeatures(g, layer);
   }
   if (shownIn(LAYER.graticule, 'map')) drawPlanetEdges(g);
@@ -2089,6 +2090,9 @@ function updateInfo() {
   const pk = Math.round(i * state.z / 3) + ':' + Math.round(j * state.z / 3) + ':' + state.z.toFixed(5);
   requestPoint(`i=${i.toFixed(1)}&j=${j.toFixed(1)}`, pk);
   rows.push(...pointRows(pk));
+  const sk = state.planet ? 'g' + blockToGeo(bx, bz).map(v => v.toFixed(2)).join(':') : 's' + Math.round(i / 64) + ':' + Math.round(j / 64);
+  requestSun(state.planet ? `lat=${blockToGeo(bx, bz)[1].toFixed(3)}&lon=${blockToGeo(bx, bz)[0].toFixed(3)}` : `i=${i.toFixed(1)}&j=${j.toFixed(1)}`, sk);
+  rows.push(...sunRows(sk));
   const geo = state.planet ? ' · ' + fmtLatLon(...blockToGeo(bx, bz)) : '';
   el.innerHTML = `<div class="ih">x ${bx} · z ${bz}${geo}</div>` + rows.map(([a, b]) => `<div class="ir"><span>${a}</span><span>${b}</span></div>`).join('');
 }
@@ -3376,6 +3380,7 @@ function renderWorld() {
     g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(wraster, 0, 0, W, H);
     if (typeof drawFeatures === 'function') for (const l of LAYERS) if (l.reg && l.reg.features && shownIn(l)) drawFeatures(g, l);
     if (shownIn(LAYER.wind_now)) drawWindNowWorld(g);
+    if (shownIn(LAYER.timezones)) drawZoneLabels(g);
     drawWorldOverlay(g); drawRuler(g); drawSelection(g);
     if (ruler.active) drawProfile();
   }
@@ -3502,6 +3507,9 @@ function updateWorldInfo() {
   const pk = 'g' + ge[0].toFixed(1) + ':' + ge[1].toFixed(1);
   requestPoint(`lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`, pk);
   rows.push(...pointRows(pk));
+  const sk = 'g' + ge[0].toFixed(2) + ':' + ge[1].toFixed(2);
+  requestSun(`lat=${ge[1].toFixed(3)}&lon=${ge[0].toFixed(3)}`, sk);
+  rows.push(...sunRows(sk));
   if (shownIn(LAYER.frontiers)) for (const q of worldFrontiers()) {
     if (q.line || !q.name) continue;
     if (q.geo.some(ring => [-360, 0, 360].some(off => pointInRing(ge[0] - off, ge[1], ring)))) { rows.push(['Frontier', escapeHtml(q.name)]); break; }
@@ -3740,7 +3748,7 @@ async function refreshWeather(bump) {
     const d = await (await fetch('/api/weather_status' + q)).json();
     state.wx.info = d; state.wx.live = !!d.live; state.wx.clock = d.clock;
     $('wx-time').textContent = `${d.date} · ${d.time}`;
-    $('wx-src').textContent = (d.live ? 'Live: ' : 'Model: ') + d.source + (d.sun_mode === 'climate' ? ' · sun by latitude and season' : ' · vanilla sun');
+    $('wx-src').textContent = (d.live ? 'Live: ' : 'Model: ') + d.source + (d.sun_mode === 'climate' ? (d.zones ? ' · sun by latitude, longitude and season' : ' · sun by latitude and season') : ' · vanilla sun');
     $('wx-badge').textContent = d.time;
     $('wx-steps').style.display = d.live ? 'none' : 'flex';
     updateWxChip();
@@ -4860,6 +4868,82 @@ function featureSub(l) {
 }
 
 // =====================================================================================================================
+// ── The day at the cursor (sunrise, sunset, day length or polar day/night, civil twilight; local time and zone) ──
+const sunInfo = { key: null, pending: null, data: null, timer: null };
+function requestSun(q, key) {
+  const k = key + '@' + state.wx.clock;
+  if (k === sunInfo.key || k === sunInfo.pending) return;
+  sunInfo.pending = k;
+  clearTimeout(sunInfo.timer);
+  sunInfo.timer = setTimeout(async () => {
+    try {
+      const r = await fetch('/api/sun?' + q + wxClockParam());
+      if (!r.ok) return;
+      const d = await r.json();
+      if (sunInfo.pending !== k) return;
+      sunInfo.key = k; sunInfo.data = d;
+      if (state.view === 'map') updateInfo(); else updateWorldInfo();
+    } catch (_) {}
+  }, 140);
+}
+function sunRows(key) {
+  const d = sunInfo.data;
+  if (!d || sunInfo.key !== key + '@' + state.wx.clock || !d.rows) return [];
+  return d.rows.map(([a, b], n) => [(n ? '' : '<span style="color:#f5c26b">☀</span> ') + escapeHtml(a), escapeHtml(b)]);
+}
+
+// ── Time zones: labels with each zone's clock now (the server paints the bands, borders, date line and the night) ──
+function zoneName(k) { return k === 0 ? 'UTC' : (k > 0 ? 'UTC+' : 'UTC−') + Math.abs(k); }
+function zoneText(g, text, X, Y, size, fill, placed, align = 'center') {
+  g.font = `600 ${size}px system-ui, sans-serif`;
+  const w = g.measureText(text).width, x0 = align === 'center' ? X - w / 2 : X, box = [x0 - 3, Y - size * 0.7, x0 + w + 3, Y + size * 0.7];
+  if (placed) {
+    for (const b of placed) if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return false;
+    placed.push(box);
+  }
+  g.textAlign = 'left'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.lineWidth = 3; g.strokeStyle = 'rgba(0,0,0,0.8)'; g.strokeText(text, x0, Y);
+  g.fillStyle = fill; g.fillText(text, x0, Y);
+  g.textBaseline = 'alphabetic';
+  return true;
+}
+function drawZoneLabels(g) {
+  if (!state.planet) return;
+  const zs = state.wx.info && state.wx.info.zones;
+  if (!zs) return;
+  const utcDate = (zs.find(z => z[0] === 0) || [])[2];
+  const placed = [];
+  g.save();
+  const topY = 58;
+  for (const [k, hm, date] of zs) {
+    // +12 and -12 share the zone at the date line: +12 west of it, -12 east of it
+    const lon = k === 12 ? 176.25 : k === -12 ? -176.25 : k * 15;
+    let pts = [];
+    if (state.view === 'map') {
+      const P = state.planet, j = lon / 360 * P.period / state.scale;
+      for (const off of wrapOffsets()) { const X = sx(j + off); if (X > -40 && X < W + 40) pts.push([X, topY]); }
+    } else {
+      for (const lat of [62, 50, 38, 25, 10, 0]) {
+        const q = wproj(lon, lat);
+        if (q && q[1] > 46 && q[1] < H - 20 && q[0] > 20 && q[0] < W - 20) { pts.push(q); break; }
+      }
+    }
+    for (const [X, Y] of pts) {
+      if (!zoneText(g, zoneName(k), X, Y, 12, k === 0 ? '#ffe08a' : '#f4f6fa', placed)) continue;
+      zoneText(g, hm + (date !== utcDate ? ' · ' + date : ''), X, Y + 14, 11, '#cfe3ff', null);
+      placed.push([X - 30, Y + 6, X + 30, Y + 22]);
+    }
+  }
+  // the date line's name
+  let dl = [];
+  if (state.view === 'map') {
+    const P = state.planet, j = 180 / 360 * P.period / state.scale;
+    for (const off of wrapOffsets()) { const X = sx(j + off); if (X > 0 && X < W) dl.push([X, H - 40]); }
+  } else { const q = wproj(179.99, -20); if (q) dl.push(q); }
+  for (const [X, Y] of dl) zoneText(g, 'date line ±180°', X, Y, 11, '#ff8a8f', null);
+  g.restore();
+}
+
 // Init
 // =====================================================================================================================
 function applyStatus(d) {

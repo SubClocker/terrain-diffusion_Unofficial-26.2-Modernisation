@@ -44,6 +44,7 @@ final class ExplorerApi {
         server.createContext("/api/layer_tile", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleLayerTile)));
         server.createContext("/api/world_layers", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWorldLayers)));
         server.createContext("/api/point", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handlePoint)));
+        server.createContext("/api/sun", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSun)));
         server.createContext("/api/wind_now", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWindNow)));
         server.createContext("/api/features", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleFeatures)));
         server.createContext("/api/names", ExplorerServer.guard(ExplorerApi::handleNames));
@@ -232,6 +233,38 @@ final class ExplorerApi {
         }
     }
 
+    /**
+     * The day at a place now ({@link ExplorerTime#day}): local time and zone on a planet, sunrise, sunset, day length
+     * or polar day / night, civil twilight. Query i, j (native) or lat, lon (planets), optional t (clock).
+     */
+    private static void handleSun(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        Map<String, String> q = query(ex);
+        double i = num(q, "i"), j = num(q, "j"), lat = num(q, "lat"), lon = num(q, "lon");
+        boolean planet = ExplorerPlanet.active();
+        if (planet && !(Double.isFinite(lat) && Double.isFinite(lon)) && Double.isFinite(i) && Double.isFinite(j)) {
+            double[] g = ExplorerRaster.geoOfNative(i, j);
+            lat = g[0];
+            lon = g[1];
+        }
+        long clock = ExplorerWeather.time(clock(q))[0];
+        try {
+            if (planet && Double.isFinite(lat) && Double.isFinite(lon)) {
+                ExplorerServer.sendJson(ex, 200, ExplorerTime.day(Math.max(-90, Math.min(90, lat)), lon, clock));
+                return;
+            }
+            if (!Double.isFinite(i) || !Double.isFinite(j) || Math.abs(i) > 1e9 || Math.abs(j) > 1e9) {
+                ExplorerServer.sendError(ex, 400, "bad position");
+                return;
+            }
+            double phi = com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(j * ExplorerRaster.M_PER_NATIVE, i * ExplorerRaster.M_PER_NATIVE);
+            ExplorerServer.sendJson(ex, 200, ExplorerTime.day(phi, Double.NaN, clock));
+        } catch (Exception e) {
+            LOG.warn("explorer sun failed", e);
+            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+        }
+    }
+
     static final String[] PTYPE = {"none", "rain", "snow", "sleet / freezing rain", "hail"};
 
     static String phase(double alt) {
@@ -300,10 +333,6 @@ final class ExplorerApi {
         if (r.valid[0] && r.elev != null) {
             float e = r.elev[0];
             double phi = r.lat != null ? r.lat[0] : com.github.xandergos.terraindiffusionmc.weather.sun.SunField.phi(xM, zM);
-            double doy = com.github.xandergos.terraindiffusionmc.weather.Season.doyContinuous(f.clock());
-            double dl = com.github.xandergos.terraindiffusionmc.weather.core.SunModel.dayLengthHours(phi, doy);
-            extra.add(List.of("daylight:Day length", dl >= 23.99 ? "24 h (polar day)" : dl <= 0.01 ? "0 h (polar night)"
-                    : String.format("%d h %02d min", (int) dl, (int) Math.round((dl - Math.floor(dl)) * 60) % 60)));
             if (e >= 0) {
                 extra.add(List.of("slope:Slope", Math.round(Math.toDegrees(Math.atan(Math.hypot(r.gx[0], r.gz[0]))) * 10) / 10.0 + "° (at this detail)"));
                 extra.add(List.of("continentality:Conrad index", String.valueOf(Math.round(ExplorerPaint.conrad(2 * r.amp[0], phi)))));

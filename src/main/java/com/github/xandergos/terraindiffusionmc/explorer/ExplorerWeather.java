@@ -104,6 +104,7 @@ final class ExplorerWeather {
         double h = Season.hourOfDay(clock);
         m.put("time", String.format("%02d:%02d", (int) h, (int) Math.floor((h - Math.floor(h)) * 60)));
         m.put("sun_mode", SunModel.climateMode() ? "climate" : "vanilla");
+        if (ExplorerPlanet.active()) m.put("zones", ExplorerTime.zones(clock));
         String src;
         if (gcm != null) src = "planet GCM" + (live() ? " + regional simulation near players" : "");
         else if (live()) src = "regional simulation (300 km around players) + large-scale model elsewhere";
@@ -128,12 +129,6 @@ final class ExplorerWeather {
         double phi = SunField.phi(xM, zM);
         SunState s = SunModel.at(clock, phi, 0, SunModel.climateMode());
         // dirX east, dirY up, dirZ south (MC axes)
-        return new double[]{s.dirX(), -s.dirZ(), s.dirY(), s.altitudeDeg()};
-    }
-
-    /** The sun at a latitude (planet worlds; the hour is the same at every longitude, as the mod's sun has it). */
-    static double[] sunAtLatitude(double latDeg, long clock) {
-        SunState s = SunModel.at(clock, latDeg, 0, SunModel.climateMode());
         return new double[]{s.dirX(), -s.dirZ(), s.dirY(), s.altitudeDeg()};
     }
 

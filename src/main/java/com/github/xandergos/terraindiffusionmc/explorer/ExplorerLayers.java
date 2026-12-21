@@ -102,8 +102,10 @@ final class ExplorerLayers {
                     "server", "server", "raster", W, false, 0.85, true),
             new Layer("pressure", "Pressure (sea level)", "Weather now", "Sea-level pressure.",
                     "server", "server", "raster", W, false, 0.6, true),
-            new Layer("daynight", "Day & night", "Weather now", "Daylight, the civil, nautical and astronomical twilights and night, from the mod's sun.",
+            new Layer("daynight", "Day & night", "Weather now", "Daylight, the civil, nautical and astronomical twilights and night now, from the mod's sun: on a planet at each place's latitude and local solar time (world clock + longitude / 15 h).",
                     "server", "server", "raster", SUN, false, 1.0, true),
+            new Layer("timezones", "Time zones", "Weather now", "Nautical time zones of 15° (UTC−12 to UTC+12, offset = round(longitude / 15) h), the date line at ±180°, each zone's clock now, and the day, twilights and night of the moment.",
+                    "server", "server", "raster", SUN | LA, false, 0.9, true),
             // ---- Geology
             new Layer("rock", "Surface rock", "Geology", "Rock province at the surface (the strata the world generator lays).",
                     "server", "server", "raster", T | R, false, 0.65, false),
@@ -165,6 +167,8 @@ final class ExplorerLayers {
         if ("frontiers".equals(l.id) && "missing".equals(MapFrontiersBridge.status()))
             return "MapFrontiers is not installed.";
         if ("graticule".equals(l.id) && !planet) return "Latitude lines are for planet worlds.";
+        if ("timezones".equals(l.id) && !planet)
+            return "An endless world has no longitude, so no time zones: one clock is shared everywhere (the hover readout shows it).";
         String how = worldView ? l.world() : l.map();
         if (how == null) return switch (l.id) {
             case "rivers" -> "Rivers are carved in the detail tiles only: the planet grid has no river network. Open the block map (M) to see them.";
@@ -264,6 +268,13 @@ final class ExplorerLayers {
             case "daynight" -> classes(m, "Day & night (sun altitude)", new String[][]{{"Day", "#00000000"}, {"Terminator (0°)", "#ff9a3c"},
                     {"Civil twilight (0 to −6°)", "#5f6680"}, {"Nautical twilight (−6 to −12°)", "#383f5e"},
                     {"Astronomical twilight (−12 to −18°)", "#1d2340"}, {"Night (below −18°)", "#0b0f22"}});
+            case "timezones" -> {
+                classes(m, "Time zones", new String[][]{{"Even offset (UTC, ±2, ±4 ...)", "#f2e6c8"}, {"Odd offset (±1, ±3 ...)", "#9fb8d8"},
+                        {"Zone border (±7.5° + 15° k)", "#30343c"}, {"Date line (±180°)", "#d8202a"},
+                        {"Civil twilight", "#5f6680"}, {"Nautical twilight", "#383f5e"}, {"Astronomical twilight", "#1d2340"}, {"Night", "#0b0f22"}});
+                m.put("note", "Local solar time = world clock + longitude / 15 h (east ahead); a zone keeps the time of its central meridian, "
+                        + "offset round(longitude / 15) h. The date changes at local 06:00, when Minecraft's day starts; west of the date line is a day ahead of east of it.");
+            }
             case "rock" -> {
                 String[][] p = new String[ExplorerPaint.PROVINCE.length][];
                 for (int i = 0; i < p.length; i++) p[i] = new String[]{ExplorerPaint.PROVINCE[i][1], ExplorerPaint.PROVINCE[i][2]};

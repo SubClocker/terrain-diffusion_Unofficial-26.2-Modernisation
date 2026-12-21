@@ -502,13 +502,12 @@ final class ExplorerRaster {
         r.sunN = new float[n];
         r.sunU = new float[n];
         r.sunAlt = new float[n];
-        Map<Integer, double[]> byLat = new HashMap<>();
         for (int p = 0; p < n; p++) {
             if (!r.valid[p]) continue;
             double[] s;
             if (r.lat != null) {
-                int key = Math.round(r.lat[p] * 20f);
-                s = byLat.computeIfAbsent(key, k -> ExplorerWeather.sunAtLatitude(k / 20.0, src.clock));
+                // a planet: the sun at the latitude and the local solar time (clock + longitude / 15 h)
+                s = ExplorerTime.sun(r.lat[p], r.lon[p], src.clock);
             } else if (src.weather != null && src.weather.hasSun()) {
                 s = src.weather.sunAt(r.ni[p], r.nj[p]);
             } else {
@@ -613,8 +612,6 @@ final class ExplorerRaster {
                 if (stop.get()) return;
                 if (cancelled.getAsBoolean()) { stop.set(true); return; }
                 GlobalWeatherField.Point pt = new GlobalWeatherField.Point();
-                double[] lastSun = null;
-                double lastLat = Double.NaN;
                 for (int c = 0; c < gw; c++) {
                     double[] ij = pos(r, c);
                     double xM = ij[1] * M_PER_NATIVE, zM = ij[0] * M_PER_NATIVE;
@@ -626,9 +623,8 @@ final class ExplorerRaster {
                     ptype[o] = (byte) pt.precipType; src[o] = (byte) pt.source;
                     double[] s;
                     if (global) {
-                        double lat = 90.0 - (r + 0.5) * 180.0 / gh;
-                        if (lat != lastLat) { lastSun = ExplorerWeather.sunAtLatitude(lat, clk); lastLat = lat; }
-                        s = lastSun;
+                        double lat = 90.0 - (r + 0.5) * 180.0 / gh, lon = -180.0 + (c + 0.5) * 360.0 / gw;
+                        s = ExplorerTime.sun(lat, lon, clk);
                     } else s = ExplorerWeather.sun(xM, zM, clk);
                     sE[o] = (float) s[0]; sN[o] = (float) s[1]; sU[o] = (float) s[2]; sA[o] = (float) s[3];
                 }
