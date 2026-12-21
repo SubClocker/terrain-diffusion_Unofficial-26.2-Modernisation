@@ -208,13 +208,14 @@ final class GlacialSculpt {
             anyIce |= pres[x];
         }
         float[] din = anyIce ? edt(pres, n) : null;
-        float[] gi = new float[nn];
+        float[] gi = new float[nn], gv = deposits ? new float[nn] : null;
         boolean anyG = false;
         for (int x = 0; x < nn; x++) {
             float toe = (ela[x] - 0.45f * head[x]) / 0.55f;
             float g = sstep(toe - 150f, toe + 150f, zs[x]) * sstep(0f, 300f, head[x] - ela[x]) * q[x];
             float v = Math.max(g, sstep(8f, 4f, tb[x]));
             gi[x] = v;
+            if (gv != null) gv[x] = g;
             if (v > 0f) anyG = true;
         }
         if (!anyG) return NONE;
@@ -331,7 +332,7 @@ final class GlacialSculpt {
         if (!deposits) return touched ? new Blk(out, null, null, null, null) : NONE;
         Recon R = new Recon();
         R.n = n; R.wi0 = wi0; R.wj0 = wj0; R.seed = seed;
-        R.z = z; R.zs = zs; R.tb = tb; R.beta = beta; R.ela = ela; R.head = head; R.gi = gi;
+        R.z = z; R.zs = zs; R.tb = tb; R.beta = beta; R.ela = ela; R.head = head; R.gi = gi; R.gv = gv;
         R.f = f; R.fb = fb; R.h = h; R.ws = ws; R.Hs = Hs; R.cutw = cutw; R.din = din;
         R.pres = pres; R.st = anySt ? st : null; R.axN = axN; R.bed = cmean;
         return GlacialDeposits.compute(R, out, touched);
@@ -345,6 +346,8 @@ final class GlacialSculpt {
         float[] z, zs, tb, beta;
         /** LGM equilibrium-line altitude, highest ground within ~1.2 km, glaciated weight. */
         float[] ela, head, gi;
+        /** The valley-glacier part of gi (without the ice-sheet ramp). */
+        float[] gv;
         /** Fill of the 600 m closing; smoothed fill of the 1.5 km closing (valley depth, m). */
         float[] f, fb;
         /** Ice thickness on the trough axes; axis weight and thickness smoothed (8 px); the trough cut (m, <= 0). */

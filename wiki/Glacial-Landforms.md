@@ -27,8 +27,9 @@ The ice is reconstructed from today's climate of each place, made colder as it w
   valleys and lowlands and bends back around hills.
 - **Today's glaciers** are left as they are: nothing below is carved or deposited inside them.
 
-For the deposits, each 30 m point is classed as ice sheet, valley glacier tongue (the ground the trough cut lowered),
-accumulation area (other glaciated ground above the LGM ELA), today's ice, or ice-free. The former ice extent is their
+For the deposits, each 30 m point is classed as ice sheet, valley glacier tongue (the ground the trough cut lowered,
+or, for glaciers too thin to cut a trough, the valley floors between the ELA and the toe), accumulation area (other
+glaciated ground above the LGM ELA), today's ice, or ice-free. The former ice extent is their
 union; distances to its edge are exact Euclidean distances.
 
 ## Troughs and fjords
@@ -49,7 +50,8 @@ of the ice sheet. The snowline edge of an accumulation area, and the edges of to
 - **Profile.** `h = Hm (1 − t²)²`, `t = (s − 0.6 w) / w`, with `s` the distance outside the ice margin, so the crest
   stands just outside the former ice and the inner slope reaches under it.
 - **Valley glaciers.** Height `Hm = 0.05 H` (H the glacier's thickness), between **5 and 50 m**; half-width
-  `w = max(60 m, 2.5 Hm)`, side slopes of roughly 20–30°.
+  `w = max(60 m, 2.5 Hm)`, side slopes of roughly 20–30°. A glacier too thin for a trough takes its valley's depth as
+  H. Valley moraines fade out on ground steeper than about 14–24°, where they would not stay.
 - **Ice sheet.** Broad end-moraine belts, 20 m high and about 640 m wide.
 - Moraines vary in height along their length and have **gaps** (about one in seven stretches), as real ones are
   breached and worn.

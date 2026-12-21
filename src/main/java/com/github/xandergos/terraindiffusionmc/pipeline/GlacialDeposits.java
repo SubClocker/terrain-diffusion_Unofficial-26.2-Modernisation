@@ -19,7 +19,9 @@ import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
  *   the ice, so the margin runs out in lobes along valleys and lowlands and bends back round hills,
  *   as real ice-sheet margins do, instead of following the smooth isotherm;</li>
  *   <li><b>valley glacier tongue</b>: the ground the trough cut lowered (more than 3 m) or a trough
- *   axis; its ablation zone is the part below the LGM equilibrium-line altitude (ELA);</li>
+ *   axis; its ablation zone is the part below the LGM equilibrium-line altitude (ELA). Ice too thin
+ *   for a trough (under 100 m) still ran down the valleys below the ELA to GlacialSculpt's toe: valley
+ *   floors (over 30 m deep at the 1.5 km scale) where GlacialSculpt's glacier weight is over 0.5;</li>
  *   <li><b>accumulation area</b>: other glaciated ground above the LGM ELA (ice caps and cirques);</li>
  *   <li><b>present ice</b>: today's glaciers, left alone (no deposits within them).</li>
  * </ul>
@@ -92,6 +94,8 @@ public final class GlacialDeposits {
     private static final int DCELL = 16;
     /** Smoothing of the regional ground under the sheet margin (decimated px: 1.4 km) and the longest lobe (m). */
     private static final float LOBE_SIGMA = 12f, LOBE_MAX = 3000f;
+    /** Valley depth (m, 1.5 km closing) an uncut ablation-zone tongue needs. */
+    private static final float ABL_FB = 30f;
 
     static boolean on() {
         return TerrainDiffusionConfig.glacialDeposits();
@@ -157,6 +161,7 @@ public final class GlacialDeposits {
             else if (sheet[x]) k = SHEET;
             else if (R.cutw[x] < -3f || (R.st != null && R.st[x])) k = R.zs[x] < R.ela[x] ? TONGUE : TONGUE_ACC;
             else if (R.zs[x] > R.ela[x] && R.gi[x] > 0.5f) k = ACC;
+            else if (R.gv[x] > 0.5f && R.fb[x] > ABL_FB) k = TONGUE;   // uncut ice tongue down a valley
             kind[x] = k;
             U[x] = k != OUT;
             any |= k != OUT && k != PRES;
@@ -208,11 +213,13 @@ public final class GlacialDeposits {
                         Hm = 20f;
                         w = 320f;
                     } else {
-                        float Ha = R.ws != null && R.ws[a] > 1e-4f ? R.Hs[a] / R.ws[a] : 150f;
+                        float Ha = R.ws != null && R.ws[a] > 1e-4f ? R.Hs[a] / R.ws[a] : Math.min(R.fb[a], 1200f);
                         Hm = clamp(0.05f * Ha, 5f, 50f);
                         w = Math.max(60f, 2.5f * Hm);
                     }
                     mor = Hm * bump((sd - 0.6f * w) / w) * along(R.seed, gi, gj, 1);
+                    // valley moraines stay on the gentler ground (none on slopes over ~24 degrees)
+                    if (ka == TONGUE) mor *= GlacialSculpt.sstep(0.45f, 0.25f, slope(zs4, x, n));
                 }
                 // --- ice-sheet recessional end moraines
                 if (k == SHEET) {
@@ -399,7 +406,7 @@ public final class GlacialDeposits {
             float sn = NYE / (2f * (float) Math.sqrt(Math.max(d, 1000f)));
             fx = sn * nx - gradJ(bed, x, n);
             fy = sn * ny - gradI(bed, x, n);
-        } else if ((k == TONGUE || k == TONGUE_ACC) && R.axN != null) {
+        } else if ((k == TONGUE || k == TONGUE_ACC) && R.axN != null && (R.cutw[x] < -3f || R.st[x])) {
             int a = R.axN[x];
             fx = -gradJ(zs4, a, n);
             fy = -gradI(zs4, a, n);
