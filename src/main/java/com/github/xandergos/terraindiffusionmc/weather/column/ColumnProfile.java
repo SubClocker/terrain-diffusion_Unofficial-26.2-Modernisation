@@ -26,7 +26,7 @@ public final class ColumnProfile {
     public double tStratK;
 
     /** Stratosphere temperature (K) under the climate's effective latitude: 192 K at the equator to 227 K at 70°. */
-    public static double tStrat(double phiDeg) { return 192.0 + 0.5 * Math.max(0, Math.min(70, phiDeg)); }
+    public static double tStrat(double phiDeg) { return 192.0 + 0.5 * Math.min(70, Math.abs(phiDeg)); }   // |φ|: signed on planets
 
     /** The tropopause height above ground (m) in closed form: free-tropospheric lapse g/c_p − 0.9 γ meeting T_strat. */
     public static double tropopauseAgl(float[] c) {

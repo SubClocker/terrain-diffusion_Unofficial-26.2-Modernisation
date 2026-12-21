@@ -33,8 +33,9 @@ import net.minecraft.world.level.Level;
  *   <li><b>Beds</b>: sleeping is allowed when the bed's local sun is down (BedRule {@code when_dark} via isDarkOutside
  *   at the bed). When enough players sleep, the clock skips to the latest local wake time among the sleepers (within 36 h,
  *   {@link #nextWake}): when the bed's sun stands as high as at vanilla's wake (12.4°), else when the bed turns bright,
- *   so a woken player cannot sleep again at once. A sleeper in polar night wakes at sunrise or local noon with the bed
- *   still dark, and may sleep again (each sleep skips a day); that is polar night, and accepted.</li>
+ *   so a woken player cannot sleep again at once. A sleeper in polar night wakes at sunrise, else civil dawn, else the
+ *   clock's 06:00, with the bed still dark, and may sleep again (each sleep skips a day); that is polar night, and
+ *   accepted.</li>
  *   <li><b>Phantoms</b>: spawn near a player only where that player's local sky is dark (darkening ≥ 5).</li>
  *   <li><b>Monsters burning</b>, bees, villagers' schedule: from the local timeline tick.</li>
  *   <li><b>Daylight sensors</b>: local sky light and the local sun's zenith angle.</li>
@@ -276,19 +277,24 @@ public final class LocalSun {
      *   one cannot lie down again at once;</li>
      *   <li>else (a low winter sun that never reaches that height) the first time the bed's sky turns bright
      *   ({@link #brightTick}: darkening below 4, the end of {@code isDarkOutside});</li>
-     *   <li>else (polar night: the bed stays dark all day) the next upward crossing of {@link SunModel#H0_DEG}, else the
-     *   next local solar noon (the brightest twilight).</li>
+     *   <li>else (the bed stays dark all day: polar night, or the polar circles' short winter days) the next sunrise
+     *   ({@link SunModel#H0_DEG}), else the next civil dawn (the sun's centre rising through
+     *   {@link SunModel#CIVIL_DEG}: the brightest part of a polar winter's day);</li>
+     *   <li>else (deep polar night: no sunrise or civil dawn for days or weeks) the clock's next morning, 06:00 (clock
+     *   tick 0, vanilla's wake time), as people in the polar night wake by the clock.</li>
      * </ol>
-     * In polar night the bed is still dark when one wakes, so it can be slept in again at once and each sleep skips a
-     * further day. That follows from polar night (as in the real Arctic there is no morning to wait for) and is accepted.
-     * Sleeping in a daytime thunderstorm wakes at the next morning, as in vanilla.
+     * The skip is therefore never longer than to the next civil dawn or clock morning, about a day at most. In polar
+     * night the bed is still dark when one wakes, so it can be slept in again at once and each sleep skips a further day.
+     * That follows from polar night (as in the real Arctic there is no morning to wait for) and is accepted. In polar
+     * day the bed is never dark, so one cannot sleep (as in vanilla's daytime). Sleeping in a daytime thunderstorm wakes
+     * at the next morning, as in vanilla.
      */
     public static long nextWake(long clock, double phi) {
         long end = clock + 36 * 1000;
         double prevTod = Math.floorMod(SunModel.localTimelineTicks(clock, phi), Season.TICKS_PER_DAY);
         double prevAlt = SunModel.at(clock, phi, 0).altitudeDeg();
         boolean prevBright = brightTick(prevTod);
-        long bright = -1, rise = -1;
+        long bright = -1, rise = -1, civil = -1;
         for (long t = clock + 10; t <= end; t += 10) {
             double tod = Math.floorMod(SunModel.localTimelineTicks(t, phi), Season.TICKS_PER_DAY);
             // wake marker: the timeline wraps from the morning's end of the day (> 18000) into its start (< 6000)
@@ -298,6 +304,7 @@ public final class LocalSun {
             if (rise < 0) {
                 double a = SunModel.at(t, phi, 0).altitudeDeg();
                 if (prevAlt < SunModel.H0_DEG && a >= SunModel.H0_DEG) rise = t;
+                if (civil < 0 && prevAlt < SunModel.CIVIL_DEG && a >= SunModel.CIVIL_DEG) civil = t;
                 prevAlt = a;
             }
             prevTod = tod;
@@ -305,9 +312,9 @@ public final class LocalSun {
         }
         if (bright >= 0) return bright;
         if (rise >= 0) return rise;
-        long tod = Math.floorMod(clock, Season.TICKS_PER_DAY);
-        long toNoon = Math.floorMod(6000 - tod, Season.TICKS_PER_DAY);
-        return clock + (toNoon == 0 ? Season.TICKS_PER_DAY : toNoon);
+        if (civil >= 0) return civil;
+        long tod = Math.floorMod(clock, Season.TICKS_PER_DAY);   // clock tick 0 is 06:00
+        return clock + (tod == 0 ? Season.TICKS_PER_DAY : Season.TICKS_PER_DAY - tod);
     }
 
     /** Next tick (step 10 ticks) at which the local sun's centre rises through {@link SunModel#H0_DEG}; else the next local noon. */

@@ -4,7 +4,7 @@ package com.github.xandergos.terraindiffusionmc.weather.core;
 public final class FreeAir {
     private FreeAir() {}
     public static final double Z850 = 1500.0, Z500 = 5500.0;
-    public static double zTrop(double phiEffDeg) { return 16000.0 - 110.0 * phiEffDeg; }
+    public static double zTrop(double phiEffDeg) { return 16000.0 - 110.0 * Math.min(70.0, Math.abs(phiEffDeg)); }   // polar tropopause ~8.3 km
     public static double zJet(double phiEffDeg) { return 0.92 * zTrop(phiEffDeg); }
     public static void wind(float u850, float v850, float u500, float v500, float u250, float v250, double zJetM, double zM, float[] outUV) {
         double u, v;

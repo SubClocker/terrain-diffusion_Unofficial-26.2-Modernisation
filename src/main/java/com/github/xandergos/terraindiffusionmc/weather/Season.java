@@ -65,7 +65,8 @@ public final class Season {
     public static double yearPhase(long clock) { return doyContinuous(clock) / DAYS_PER_YEAR; }       // Air.yearPhase
     /** Clock hour 0..24: tick 0 = 06:00, 6000 = noon, 18000 = midnight. */
     public static double hourOfDay(long clock) { return (Math.floorMod(clock, TICKS_PER_DAY) / 1000.0 + 6.0) % 24.0; }
-    public static double declinationDeg(double doy) { return 23.44 * Math.sin(2 * Math.PI * (doy - 80.0) / DAYS_PER_YEAR); }
+    /** The sun's declination (degrees): {@code SunModel.declinationDeg}, the one formula. */
+    public static double declinationDeg(double doy) { return com.github.xandergos.terraindiffusionmc.weather.core.SunModel.declinationDeg(doy); }
     /** −1 on the coldest day, +1 half a year later. */
     public static double annualShape(double doy, double coldestDoy) {
         return -Math.cos(2 * Math.PI * (doy - coldestDoy) / DAYS_PER_YEAR);
