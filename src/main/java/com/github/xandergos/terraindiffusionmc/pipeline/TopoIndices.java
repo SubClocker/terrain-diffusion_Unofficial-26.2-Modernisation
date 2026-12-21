@@ -1,0 +1,237 @@
+package com.github.xandergos.terraindiffusionmc.pipeline;
+
+import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Topographic indices of the 30 m ground for the soils and the vegetation, kept per tile in its
+ * {@link FloraGrid} (they change no terrain and no biome):
+ *
+ * <ul>
+ *   <li>{@link #TWI}: the topographic wetness index ln(a / tan&beta;) of Beven and Kirkby (1979), with
+ *   the specific catchment area {@code a} and the local slope {@code tan&beta;} of the multiple flow
+ *   direction algorithm of Quinn, Beven, Chevallier and Planchon (1991, Hydrological Processes 5, the
+ *   one TOPMODEL uses): each pixel passes its accumulated area to all its lower neighbours in
+ *   proportion to {@code tan&beta;_i L_i}, with the contour lengths {@code L = 0.5} of the pixel
+ *   across a side and {@code 0.354} across a corner; {@code a = A / &Sigma;L_i} and
+ *   {@code tan&beta; = &Sigma;tan&beta;_i L_i / &Sigma;L_i} over the lower neighbours. Depressions are filled
+ *   first (Priority-Flood+&epsilon;, Barnes, Lehman and Mulla 2014), as TOPMODEL fills its DEMs;
+ *   {@code tan&beta;} is held at least {@link #TAN_MIN}.</li>
+ *   <li>{@link #ICE}: the weight of the LGM ice {@link GlacialSculpt} reconstructs (0..1), and
+ *   {@link #FRESH}: the part of it within a few kilometres of today's ice, the ground freed last.</li>
+ * </ul>
+ *
+ * <p>Pure function of the seed and the absolute native position: computed per {@link #B} px block
+ * aligned to absolute pixels from the finished 30 m ground of the block and a {@link #M} px margin
+ * (2.9 km), so every tile that holds a pixel sees the same value: on the test world's hills the index of
+ * a block differs from the one a window twice as wide gives by at most 0.02 with an 80 px margin
+ * (by 0.65 with 48 px, the flow directions dispersing catchments far upslope). Catchments are capped
+ * ({@link #A_MAX}) on valley floors. Runs on the inference thread, with the tile.
+ */
+public final class TopoIndices {
+    /** Channels of {@link #window}. */
+    public static final int TWI = 0, ICE = 1, FRESH = 2, CHANNELS = 3;
+    static final int B = 64, M = 96, N = B + 2 * M;
+    /** Margin of the ice reconstruction: the 1.2 km headwall reach of {@link GlacialSculpt} and the 3 km forefield. */
+    static final int MI = 112, NI = B + 2 * MI;
+    private static final float RES = 30f;
+    /** Least tan&beta; (flats and filled depressions). */
+    static final float TAN_MIN = 0.001f;
+    /** Largest specific catchment area (m) counted: valley floors and channels saturate there. */
+    static final float A_MAX = 3000f;
+    /** Priority-Flood+&epsilon; step across a filled flat (m). */
+    private static final float EPS = 1e-3f;
+    /** Distance to today's ice (m) within which LGM ice ground counts as freed last (glacier forefields). */
+    static final float FRESH_NEAR = 1500f, FRESH_FAR = 3500f;
+
+    private record Key(long stamp, int bi, int bj) {
+    }
+
+    private static final int CACHE_BLOCKS = 96;
+    private static final Map<Key, float[]> CACHE = new LinkedHashMap<>(128, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<Key, float[]> e) {
+            return size() > CACHE_BLOCKS;
+        }
+    };
+
+    private TopoIndices() {
+    }
+
+    /** {@code (CHANNELS, H, W)} of native rows i1..i2, columns j1..j2. */
+    static float[] window(WorldPipeline p, long stamp, int i1, int j1, int i2, int j2) {
+        int H = i2 - i1, W = j2 - j1, hw = H * W;
+        float[] out = new float[CHANNELS * hw];
+        for (int bi = Math.floorDiv(i1, B); bi <= Math.floorDiv(i2 - 1, B); bi++)
+            for (int bj = Math.floorDiv(j1, B); bj <= Math.floorDiv(j2 - 1, B); bj++) {
+                float[] d = block(p, stamp, bi, bj);
+                int r0 = Math.max(i1, bi * B), r1 = Math.min(i2, bi * B + B);
+                int c0 = Math.max(j1, bj * B), c1 = Math.min(j2, bj * B + B);
+                for (int ch = 0; ch < CHANNELS; ch++)
+                    for (int r = r0; r < r1; r++) {
+                        int src = ch * B * B + (r - bi * B) * B - bj * B, dst = ch * hw + (r - i1) * W - j1;
+                        for (int c = c0; c < c1; c++) out[dst + c] = d[src + c];
+                    }
+            }
+        return out;
+    }
+
+    private static float[] block(WorldPipeline p, long stamp, int bi, int bj) {
+        Key k = new Key(stamp, bi, bj);
+        synchronized (CACHE) {
+            float[] d = CACHE.get(k);
+            if (d != null) return d;
+        }
+        float[] d = new float[CHANNELS * B * B];
+        int i0 = bi * B - M, j0 = bj * B - M;
+        float[] twi = twi(p.get(i0, j0, i0 + N, j0 + N, false)[0], N);
+        for (int r = 0; r < B; r++) System.arraycopy(twi, (r + M) * N + M, d, r * B, B);
+        if (WorldGlacial.on()) {
+            float[] ice = GlacialSculpt.iceCover(p, bi * B - MI, bj * B - MI, NI);
+            if (ice != null) {
+                int nn = NI * NI;
+                for (int r = 0; r < B; r++)
+                    for (int c = 0; c < B; c++) {
+                        int x = (r + MI) * NI + c + MI;
+                        float g = ice[x];
+                        d[ICE * B * B + r * B + c] = g;
+                        d[FRESH * B * B + r * B + c] = g * GlacialSculpt.sstep(FRESH_FAR, FRESH_NEAR, ice[nn + x]);
+                    }
+            }
+        }
+        synchronized (CACHE) {
+            CACHE.put(k, d);
+        }
+        return d;
+    }
+
+    static void clear() {
+        synchronized (CACHE) {
+            CACHE.clear();
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------
+
+    /** D8 offsets: sides, then corners. */
+    private static final int[] DI = {-1, 1, 0, 0, -1, -1, 1, 1}, DJ = {0, 0, -1, 1, -1, 1, -1, 1};
+    /** Distance to each neighbour (m) and contour length across to it (m), Quinn et al. 1991. */
+    private static final float[] DIST = new float[8], CONTOUR = new float[8];
+
+    static {
+        for (int k = 0; k < 8; k++) {
+            boolean corner = k >= 4;
+            DIST[k] = corner ? (float) (RES * Math.sqrt(2)) : RES;
+            CONTOUR[k] = corner ? 0.354f * RES : 0.5f * RES;
+        }
+    }
+
+    /**
+     * ln(a / tan&beta;) of every pixel of an n x n window of ground (m): filled by Priority-Flood+&epsilon;
+     * from the window's edge and the sea, then the multiple flow direction accumulation of Quinn et al.
+     * 1991 from the highest pixel down.
+     */
+    public static float[] twi(float[] z, int n) {
+        int nn = n * n;
+        float[] f = new float[nn];
+        int[] order = new int[nn];
+        boolean[] seen = new boolean[nn];
+        // binary heap on (fill, index)
+        float[] hk = new float[nn];
+        int[] hv = new int[nn];
+        int hn = 0;
+        for (int v = 0; v < nn; v++) {
+            int i = v / n, j = v % n;
+            if (i == 0 || j == 0 || i == n - 1 || j == n - 1 || z[v] <= 0f) {
+                seen[v] = true;
+                f[v] = z[v];
+                hn = push(hk, hv, hn, f[v], v);
+            }
+        }
+        int cnt = 0;
+        while (hn > 0) {
+            int v = hv[0];
+            float fv = hk[0];
+            hn = pop(hk, hv, hn);
+            order[cnt++] = v;
+            int i = v / n, j = v % n;
+            for (int k = 0; k < 8; k++) {
+                int ii = i + DI[k], jj = j + DJ[k];
+                if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+                int u = ii * n + jj;
+                if (seen[u]) continue;
+                seen[u] = true;
+                f[u] = Math.max(z[u], fv + EPS);
+                hn = push(hk, hv, hn, f[u], u);
+            }
+        }
+        // accumulation, highest first (the flood's order reversed: every pixel after all above it)
+        float[] area = new float[nn];
+        java.util.Arrays.fill(area, RES * RES);
+        float[] out = new float[nn];
+        float[] w = new float[8];
+        for (int q = cnt - 1; q >= 0; q--) {
+            int v = order[q];
+            int i = v / n, j = v % n;
+            float sw = 0f, sl = 0f;
+            for (int k = 0; k < 8; k++) {
+                w[k] = 0f;
+                int ii = i + DI[k], jj = j + DJ[k];
+                if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+                float dz = f[v] - f[ii * n + jj];
+                if (dz <= 0f) continue;
+                float t = dz / DIST[k];
+                w[k] = t * CONTOUR[k];
+                sw += w[k];
+                sl += CONTOUR[k];
+            }
+            if (sw <= 0f) {   // an outlet: the window's edge or the sea
+                out[v] = (float) Math.log(Math.min(A_MAX, area[v] / RES) / TAN_MIN);
+                continue;
+            }
+            float a = Math.min(A_MAX, area[v] / sl);
+            float tb = Math.max(TAN_MIN, sw / sl);
+            out[v] = (float) Math.log(a / tb);
+            for (int k = 0; k < 8; k++) {
+                if (w[k] > 0f) area[(i + DI[k]) * n + j + DJ[k]] += area[v] * w[k] / sw;
+            }
+        }
+        return out;
+    }
+
+    private static int push(float[] k, int[] v, int n, float key, int val) {
+        int c = n++;
+        while (c > 0) {
+            int p = (c - 1) >> 1;
+            if (k[p] < key || (k[p] == key && v[p] < val)) break;
+            k[c] = k[p];
+            v[c] = v[p];
+            c = p;
+        }
+        k[c] = key;
+        v[c] = val;
+        return n;
+    }
+
+    private static int pop(float[] k, int[] v, int n) {
+        n--;
+        float key = k[n];
+        int val = v[n];
+        int c = 0;
+        while (true) {
+            int l = 2 * c + 1;
+            if (l >= n) break;
+            int r = l + 1;
+            int m = r < n && (k[r] < k[l] || (k[r] == k[l] && v[r] < v[l])) ? r : l;
+            if (key < k[m] || (key == k[m] && val < v[m])) break;
+            k[c] = k[m];
+            v[c] = v[m];
+            c = m;
+        }
+        k[c] = key;
+        v[c] = val;
+        return n;
+    }
+}

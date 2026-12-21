@@ -72,6 +72,11 @@ public final class SunField {
     public static double phi(double xM, double zM) {
         double o = override;
         if (!Double.isNaN(o)) return o;
+        return phiWorld(xM, zM);
+    }
+
+    /** {@link #phi} without the test override: the world's own φ_eff, for world generation (a pure function of the world). */
+    public static double phiWorld(double xM, double zM) {
         double planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
         if (!Double.isNaN(planet)) return SunModel.clampPhi(planet);   // a planet: its true latitude
         double u = xM / CELL_M, v = zM / CELL_M;          // lattice coordinates (cell corners)

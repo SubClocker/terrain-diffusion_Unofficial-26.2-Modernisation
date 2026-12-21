@@ -176,7 +176,9 @@ of the chunk:
 **Moss.** In wet forests and mires a share of rocks and boulders on dry ground (land, shores and river bars; not
 pebbles, not under water) turn into mossy stones: 60% in the perhumid, boreal, Valdivian and cloud rainforests,
 50% in the redwood rainforest, 40% in the tropical rainforest, 30% in fens and peat bogs, down to 5% in eucalypt
-forest (column "Mossy").
+forest (column "Mossy"); these rates hold on level ground of middling wetness, and follow the damp and the shade elsewhere: up to
+three times more in seeps, hollows and on shaded slopes, far less on dry sun-facing noses (see
+[[Hillslope-Soils-and-Wetness]]).
 
 **Sticks** take the woods of the biome's own trees, in proportion to how many of each the biome plants (woods
 under a tenth of the main one are left out). The bark decides the wood: eucalypts give birch sticks, redwoods and

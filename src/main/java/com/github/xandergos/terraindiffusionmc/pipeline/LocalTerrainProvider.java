@@ -880,7 +880,7 @@ public final class LocalTerrainProvider {
         RiverCarver.Result rivers = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers());
         HeightmapData data = buildHeightmapData(cropInner(big, H, W), nb.biomes(), nb.regional(), rivers, H, W);
         // the vegetation's climate grid is kept for every tile (cheap; nothing else reads it, so no terrain changes)
-        data.flora = FloraGrid.of(nb.climate(), nb.terrain(), nb.elev(), H, W);
+        data.flora = FloraGrid.of(nb.climate(), nb.terrain(), nb.elev(), topoIndices(i1, j1, i2, j2), H, W);
         return data;
     }
 
@@ -1158,7 +1158,10 @@ public final class LocalTerrainProvider {
         // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
         HeightmapData data = buildHeightmapData(elevOut, biomeFlat, regionalElevation(elevSmooth, terrain, H * W), rivers, H, W);
-        data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
+        float[] topoNative = topoIndices(i1p, j1p, i2p, j2p);
+        float[] topo = topoNative == null ? null : upsampleChannels(topoNative, TopoIndices.CHANNELS, nH, nW, cropI1, cropJ1,
+                H, W, nH * scale, nW * scale);
+        data.flora = FloraGrid.of(climate, terrain, elevSmooth, topo, H, W);
         if (coast != null) data.shore = coast.zones();
         if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
         return data;
@@ -1318,6 +1321,19 @@ public final class LocalTerrainProvider {
             }
         }
         return result;
+    }
+
+    /**
+     * The topographic indices ({@link TopoIndices}) of native rows i1..i2, columns j1..j2, for the soils and the
+     * vegetation (they change no terrain), or null if they could not be worked out.
+     */
+    private float[] topoIndices(int i1, int j1, int i2, int j2) {
+        try {
+            return TopoIndices.window(pipeline, cacheStamp(), i1, j1, i2, j2);
+        } catch (RuntimeException e) {
+            LOG.warn("Topographic indices failed at native ({}, {})", i1, j1, e);
+            return null;
+        }
     }
 
     private static float[] upsampleClimate(float[] climNative, int nH, int nW,

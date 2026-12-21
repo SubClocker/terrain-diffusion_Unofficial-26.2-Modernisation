@@ -10,12 +10,14 @@ import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDSurfaceRules;
+import com.github.xandergos.terraindiffusionmc.worldgen.soil.TopoIndex;
 
 /**
  * The environment of every column around one chunk, from the terrain tiles only (never from blocks), so a
  * column reads the same in every chunk that looks at it: the classifier's climate corrected for the
- * column's own height, slope, wetness (rivers, lakes, hollows, the water table), salinity, the coast, rock
- * exposure and the biome. The window is the chunk and {@link #M} blocks round it (the widest crown); water
+ * column's own height, slope, heat load (McCune and Keon 2002), wetness (the topographic wetness index of
+ * Beven and Kirkby 1979 and the water table beside rivers and lakes), salinity, the coast, rock exposure and the
+ * biome. The window is the chunk and {@link #M} blocks round it (the widest crown); water
  * is looked for {@link #WM} blocks further out, which keeps every read inside the chunk's 3x3 neighbourhood.
  */
 final class FloraFields {
@@ -41,6 +43,8 @@ final class FloraFields {
 
     // per column of the decision window (n x n), row-major by z
     final float[] t, tMin, tMax, tStd, p, pCv, dry, w, sal, coast, slope, elev, rockP, expo, tpiS;
+    /** Topographic wetness index ln(a / tan&beta;) and ln(heat load / heat load of level ground) (see {@link TopoIndex}). */
+    final float[] twi, heat;
     final TDBiome[] biome;
     /**
      * Vegetation zone of the column ({@link FloraZones}), the other zone met within {@link #ZR} blocks (the same
@@ -86,6 +90,7 @@ final class FloraFields {
         p = new float[N * N]; pCv = new float[N * N]; dry = new float[N * N]; w = new float[N * N];
         sal = new float[N * N]; coast = new float[N * N]; slope = new float[N * N]; elev = new float[N * N];
         rockP = new float[N * N]; expo = new float[N * N]; tpiS = new float[N * N];
+        twi = new float[N * N]; heat = new float[N * N];
         biome = new TDBiome[N * N];
         zoneA = new byte[N * N]; zoneB = new byte[N * N]; zoneMix = new float[N * N];
         waterTop = new int[N * N];
@@ -124,6 +129,8 @@ final class FloraFields {
         System.arraycopy(q.rockP, src, rockP, dst, P);
         System.arraycopy(q.expo, src, expo, dst, P);
         System.arraycopy(q.tpiS, src, tpiS, dst, P);
+        System.arraycopy(q.twi, src, twi, dst, P);
+        System.arraycopy(q.heat, src, heat, dst, P);
         System.arraycopy(q.biome, src, biome, dst, P);
         System.arraycopy(q.zoneA, src, zoneA, dst, P);
         System.arraycopy(q.zoneB, src, zoneB, dst, P);
@@ -168,6 +175,7 @@ final class FloraFields {
         p = new float[nn]; pCv = new float[nn]; dry = new float[nn]; w = new float[nn];
         sal = new float[nn]; coast = new float[nn]; slope = new float[nn]; elev = new float[nn];
         rockP = new float[nn]; expo = new float[nn]; tpiS = new float[nn];
+        twi = new float[nn]; heat = new float[nn];
         biome = new TDBiome[nn];
         zoneA = new byte[nn]; zoneB = new byte[nn]; zoneMix = new float[nn];
         waterTop = new int[nn];
@@ -253,6 +261,7 @@ final class FloraFields {
         int gnx = gx1 - gx0 + 1, gnz = gz1 - gz0 + 1;
         float[] gT = new float[gnx * gnz], gStd = new float[gnx * gnz], gP = new float[gnx * gnz], gCv = new float[gnx * gnz];
         float[] gTpi = new float[gnx * gnz], gRel = new float[gnx * gnz], gSea = new float[gnx * gnz], gElev = new float[gnx * gnz];
+        float[] gTwi = new float[gnx * gnz];
         float[] out = new float[4];
         double pix = mpb;
         for (int gz = 0; gz < gnz; gz++) {
@@ -274,11 +283,17 @@ final class FloraFields {
                 gRel[i] = g.at(FloraGrid.RELIEF, tx, tz);
                 gSea[i] = g.at(FloraGrid.SEA, tx, tz);
                 gElev[i] = g.at(FloraGrid.ELEV, tx, tz);
+                float tw = g.at(FloraGrid.TWI, tx, tz);
+                gTwi[i] = Float.isNaN(tw) ? TopoIndex.TWI_DEFAULT : tw;
             }
         }
 
         // 3. every column of the decision window
         float seaTable = Math.max(2f, mpb);
+        // the latitude of the heat load: smooth over hundreds of kilometres, one value per field set
+        double latM = (x0 + N / 2) * (double) mpb, latZ = (z0 + N / 2) * (double) mpb;
+        double lat = TopoIndex.latitude(latM, latZ);
+        int hs = Math.max(1, Math.round(15f / mpb));
         FloraZones zones = FloraZones.get();
         int[] zoneCount = new int[zones.count];
         for (int z = z0; z < z0 + N; z++) {
@@ -304,20 +319,20 @@ final class FloraFields {
                 float sea = gSea[i00] * w00 + gSea[i10] * w10 + gSea[i01] * w01 + gSea[i11] * w11;
                 float sl = TDSurfaceRules.SlopeRuleSource.slopeIn(d, lx, lz);
 
-                // microclimate: pole-facing (-Z) slopes cooler in seasonal climates, frost hollows
-                float fLat = smooth(1.5f, 6f, sd);
-                float gz = slopeZ(d, lx, lz);
-                float aspect = -0.6f * fLat * Math.min(sl, 1f) * (sl > 1e-4f ? -gz / sl : 0f);
+                // microclimate: the heat load of the slope (McCune and Keon 2002) warms equator-facing and cools
+                // pole-facing ground and dries or wets it in step; cold air pools in frost hollows
+                float hl = heatLoad(x, z, hs, lat, latM, latZ);
                 float R = Math.max(6f, 0.25f * rel);
                 float flat = 1f - smooth(0.05f, 0.2f, sl);
                 float coldPool = -0.6f * clamp(-tpi / R, 0f, 1f) * flat;
-                tc += aspect + coldPool;
+                tc += HEAT_T * hl + coldPool;
+                heat[k] = hl;
 
                 t[k] = tc;
                 tStd[k] = sd;
                 tMax[k] = tc + 1.414f * sd;
                 tMin[k] = tc - 1.414f * sd;
-                p[k] = pc * (1f + 0.1f * fLat * Math.max(0f, -aspect / 0.6f));
+                p[k] = pc * (float) Math.exp(-HEAT_P * hl);
                 pCv[k] = cv;
                 dry[k] = p[k] / (20f * Math.max(tc, 0f) + 140f);
                 slope[k] = sl;
@@ -331,19 +346,20 @@ final class FloraFields {
                 zone(zones, zoneCount, x, z, k, b);
                 ground[k] = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]) - 1;
 
-                // wetness: rivers and lakes, the water table, hollows, very wet climates
+                // wetness: saturation by the topographic wetness index (TOPMODEL: ground saturates where
+                // ln(a / tan b) passes a threshold that falls as the climate gets wetter), and the water table
+                // beside rivers, lakes and the sea (height above the water)
                 int wi = (z - wz0) * NW + (x - wx0);
                 float dBlocks = dist[wi] / 3f;
-                float r = dist[wi] == 0 ? 1f : 1f - clamp(dBlocks / riparian, 0f, 1f);
                 float table = 0f;
                 if (wLevel[wi] != NO_WATER_Y && dBlocks <= riparian) {
                     table = 1f - clamp((eCol - wLevel[wi]) / Math.max(4f, mpb), 0f, 1f);
                 }
                 if (sea > 0.25f && eCol <= seaTable) table = Math.max(table, 1f - clamp(eCol / seaTable, 0f, 1f));
-                float hollow = clamp(-tpi / R, 0f, 1f) * (1f - smooth(0.03f, 0.15f, sl));
-                float wv = 1f - (1f - 0.85f * r) * (1f - 0.45f * hollow) * (1f - table);
+                float tw = gTwi[i00] * w00 + gTwi[i10] * w10 + gTwi[i01] * w01 + gTwi[i11] * w11;
+                twi[k] = tw;
+                float wv = 1f - (1f - saturation(tw, dry[k])) * (1f - table);
                 if (rockP[k] > 0.5f) wv *= 0.3f;
-                wv += 0.25f * clamp((dry[k] - 2.5f) / 2f, 0f, 1f) * flat;
                 // wetland biomes are wet ground by definition (the classifier saw the basin or the fen)
                 if (b != null) wv = Math.max(wv, wetBiome(b));
                 w[k] = clamp(wv, 0f, 1f);
@@ -405,11 +421,35 @@ final class FloraFields {
         }
     }
 
-    private static float slopeZ(HeightmapData d, int lx, int lz) {
-        int z0 = Math.max(0, lz - 2), z1 = Math.min(d.height - 1, lz + 2);
-        if (z1 <= z0) return 0f;
-        float mpb = (WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale());
-        return (d.heightmap[z1][lx] - d.heightmap[z0][lx]) / (float) (z1 - z0) / mpb;
+    /** Warming (deg C) per unit of ln(heat load / level ground): about -0.8 C on a 30 deg pole-facing slope at 45 deg. */
+    static final float HEAT_T = 2f;
+    /** Effective precipitation ~ exp(-HEAT_P ln(heat load ratio)): pole-facing slopes keep more water. */
+    static final float HEAT_P = 0.3f;
+    /** Wetness index at which ground saturates in a dry and a very wet climate, and the width of the transition. */
+    static final float TWI_SAT_DRY = 12f, TWI_SAT_WET = 9.5f, TWI_SAT_W = 1.5f;
+
+    /**
+     * Share of the year the ground is saturated, from its wetness index and the climate's moisture index {@code dry}
+     * (precipitation over the Koppen dryness limit): in TOPMODEL the saturation deficit of a place is the catchment
+     * mean less m (TWI - mean), so the index at which ground saturates falls as the climate gets wetter.
+     */
+    static float saturation(float twi, float dry) {
+        float c = TWI_SAT_DRY + (TWI_SAT_WET - TWI_SAT_DRY) * smooth(1f, 3f, dry);
+        return smooth(c - TWI_SAT_W, c + TWI_SAT_W, twi) * smooth(0.4f, 1f, dry);
+    }
+
+    /** ln(heat load / level ground) of column (x, z), the slope taken across {@code hs} blocks either side (~30 m). */
+    private float heatLoad(int x, int z, int hs, double lat, double xM, double zM) {
+        float e = groundM(x + hs, z), wv = groundM(x - hs, z), s = groundM(x, z + hs), n = groundM(x, z - hs);
+        if (Float.isNaN(e + wv + s + n)) return 0f;
+        float gx = (e - wv) / (2 * hs * mpb), gz = (s - n) / (2 * hs * mpb);
+        return TopoIndex.heatLoadLog(lat, gx, gz, xM, zM);
+    }
+
+    private float groundM(int x, int z) {
+        HeightmapData d = tile(x, z);
+        if (d == null) return Float.NaN;
+        return d.heightmap[z - ((z >> tileShift) << tileShift)][x - ((x >> tileShift) << tileShift)];
     }
 
     private static float wetBiome(TDBiome b) {

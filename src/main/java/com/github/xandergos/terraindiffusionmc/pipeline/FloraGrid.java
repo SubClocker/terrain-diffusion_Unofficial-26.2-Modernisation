@@ -13,8 +13,13 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  */
 public final class FloraGrid {
     public static final int STEP = 4;
-    /** Channels: model climate (t °C at the native elevation, tStd ×100, p mm, pCv %), landform (tpiS, tpiL, relief, sea), smooth elevation (m). */
-    public static final int T = 0, TSTD = 1, P = 2, PCV = 3, TPI_S = 4, TPI_L = 5, RELIEF = 6, SEA = 7, ELEV = 8, CHANNELS = 9;
+    /**
+     * Channels: model climate (t °C at the native elevation, tStd ×100, p mm, pCv %), landform (tpiS, tpiL, relief,
+     * sea), smooth elevation (m), and the topographic indices of {@link TopoIndices}: wetness index ln(a / tan&beta;)
+     * (NaN when unknown), LGM ice weight and the part of it freed last (0..1).
+     */
+    public static final int T = 0, TSTD = 1, P = 2, PCV = 3, TPI_S = 4, TPI_L = 5, RELIEF = 6, SEA = 7, ELEV = 8,
+            TWI = 9, ICE = 10, FRESH = 11, CHANNELS = 12;
 
     /** Grid points per row and per column. */
     public final int nx, nz;
@@ -38,6 +43,11 @@ public final class FloraGrid {
      * @return null when the tile has no climate
      */
     static FloraGrid of(float[] climate, float[] terrain, float[] elev, int H, int W) {
+        return of(climate, terrain, elev, null, H, W);
+    }
+
+    /** {@link #of} with the topographic indices ({@link TopoIndices#CHANNELS}, H, W) at block resolution, or null. */
+    static FloraGrid of(float[] climate, float[] terrain, float[] elev, float[] topo, int H, int W) {
         int n = H * W;
         if (climate == null || climate.length < 4 * n || elev == null) return null;
         FloraGrid g = new FloraGrid(W / STEP + 1, H / STEP + 1);
@@ -51,6 +61,10 @@ public final class FloraGrid {
                     g.data[(TPI_S + ch) * plane + k] = terrain != null && terrain.length >= 4 * n ? terrain[ch * n + idx] : 0f;
                 }
                 g.data[ELEV * plane + k] = elev[idx];
+                boolean tp = topo != null && topo.length >= TopoIndices.CHANNELS * n;
+                g.data[TWI * plane + k] = tp ? topo[TopoIndices.TWI * n + idx] : Float.NaN;
+                g.data[ICE * plane + k] = tp ? topo[TopoIndices.ICE * n + idx] : 0f;
+                g.data[FRESH * plane + k] = tp ? topo[TopoIndices.FRESH * n + idx] : 0f;
             }
         }
         return g;

@@ -78,7 +78,8 @@ public final class SoilColumn {
             if (tAnn <= -2f && (o == SoilOrder.PODZOL || o == SoilOrder.CAMBISOL || o == SoilOrder.HISTOSOL)) o = SoilOrder.CRYOSOL;
             else if (tAnn > -2f && o == SoilOrder.CRYOSOL) o = SoilOrder.PODZOL;
         }
-        if (SoilInputs.freshlyDeglaciated(x, z) && o == SoilOrder.PODZOL) o = SoilOrder.LEPTOSOL;
+        boolean fresh = SoilInputs.freshlyDeglaciated(x, z);
+        if (fresh && o == SoilOrder.PODZOL) o = SoilOrder.LEPTOSOL;
 
         // drainage: floodplain alluvium, then gley and peat in wet hollows
         float handM = v.hand * (float) res;
@@ -87,7 +88,8 @@ public final class SoilColumn {
             o = SoilOrder.FLUVISOL;
             zonal = false;
         } else {
-            float w = 0.5f * smooth(-v.tpi, 1f, 8f) + 0.3f * (1f - smooth(v.s16, 0.02f, 0.08f))
+            // saturation (TOPMODEL): ground whose wetness index ln(a / tan b) is high, or that stands little above water
+            float w = 0.75f * smooth(v.twi, TWI_WET_LO, TWI_WET_HI)
                     + 0.4f * (1f - smooth(handM, 1f, 6f)) + (o.arid || !humid ? -0.6f : 0.2f);
             if (w > 0.65f && humid && o != SoilOrder.HISTOSOL && o != SoilOrder.GLEYSOL && o != SoilOrder.CRYOSOL) {
                 o = w > 0.85f && e.cold() ? SoilOrder.HISTOSOL : SoilOrder.GLEYSOL;
@@ -97,7 +99,7 @@ public final class SoilColumn {
         }
         order = o;
 
-        // regolith thickness: zone x parent x slope x hollow, true metres, capped
+        // regolith thickness: soil production and hillslope transport (see regolith()), scaled to the zone, capped
         float zone = zonal ? v.zone : Math.max(v.zone, o.zoneMetres);
         if (o == SoilOrder.ANDOSOL || o == SoilOrder.TERRA_ROSSA || o == SoilOrder.RENDZINA) zone = o.zoneMetres;
         float parent = switch (prov) {
@@ -107,8 +109,11 @@ public final class SoilColumn {
             case SOFT_SEDIMENT -> 1.2f;
             default -> 1f;
         };
-        float hollow = clamp(1f + 0.08f * Math.max(0f, -v.tpi) - 0.03f * Math.max(0f, v.tpi), 0.4f, 3f);
-        metres = Math.min(40f, zone * parent * (float) Math.exp(-v.s16 / 0.35f) * hollow);
+        double p0 = P0_REF * (zone / 3.0) * parent;
+        double age = fresh ? T_FRESH : SoilInputs.lgmIce(x, z) > 0.5f ? T_GLACIATED : T_SOIL;
+        age *= 1.0 - STRIP * smooth(v.s16, TAN_PHI * (1f - RHO_W_S), TAN_PHI);   // landslides keep steep ground stripped
+        double h = regolith(p0, transport(v.lap, v.s16), age), href = regolith(p0, 0.0, T_SOIL);
+        metres = (float) Math.min(40.0, Math.min(MAX_GAIN, h / href) * zone * parent);
         float n = metres / (float) res;
         int nominal = nominalSolum(o);
         if (n < 0.15f) {
@@ -125,6 +130,59 @@ public final class SoilColumn {
         }
         // no ground ice next to water, at or below sea level (no ice in the coast), or in a wet bank
         ice = o == SoilOrder.CRYOSOL && v.hand >= 1f;
+    }
+
+    // -------------------------------------------------------------------------------------------
+    // Soil production and hillslope transport
+    // -------------------------------------------------------------------------------------------
+
+    /** Soil production on bare rock P0 (m/yr): 77 m/Myr, Heimsath, Dietrich, Nishiizumi and Finkel 1997 (Nature 388). */
+    static final double P0_REF = 7.7e-5;
+    /** Decay depth h* of soil production (m): 0.020 per cm, Heimsath et al. 1997. */
+    static final double H_STAR = 0.5;
+    /** Bulk density of rock over soil, rho_r / rho_s (about 2, Heimsath et al. 1997). */
+    static final double RHO_RATIO = 2.0;
+    /** Hillslope diffusivity K (m^2/yr) and critical slope Sc: Roering, Kirchner and Dietrich 1999 (Water Resour. Res. 35). */
+    static final double K_HILL = 0.0032, S_C = 1.25;
+    /**
+     * Time over which the mantle has built up since it was last stripped (yr): hollows refill over 10^3-10^4 yr
+     * between landslides (Dietrich et al. 1995, Reneau and Dietrich 1991); ground the LGM ice left; glacier forefields.
+     */
+    static final double T_SOIL = 20_000, T_GLACIATED = 12_000, T_FRESH = 1_000;
+    /**
+     * Shallow landsliding (Montgomery and Dietrich 1994, SHALSTAB): soil on ground steeper than tan phi slides whatever
+     * the water, on ground gentler than tan phi (1 - rho_w / rho_s) never; between, the steeper the more often. The time
+     * the mantle has had to build up shrinks over that range, by up to {@link #STRIP}. phi = 40 deg, rho_w / rho_s = 0.5.
+     */
+    static final float TAN_PHI = 0.84f, RHO_W_S = 0.5f;
+    static final double STRIP = 0.97;
+    /** Most regolith as a multiple of the zone's nominal thickness (filled hollows, footslopes). */
+    static final float MAX_GAIN = 3.5f;
+    /** Wetness index range over which ground goes from drained to saturated (gley, peat). */
+    static final float TWI_WET_LO = 8f, TWI_WET_HI = 12.5f;
+
+    /**
+     * Rate (m/yr) at which hillslope transport adds soil to a column, K' &nabla;&sup2;z: linear creep (Culling) where the
+     * ground is gentle, the nonlinear transport of Roering et al. 1999 where it is steep, in its one-dimensional form
+     * &part;z/&part;t = K &nabla;&sup2;z (1 + (S/Sc)&sup2;) / (1 - (S/Sc)&sup2;)&sup2; (S held below 0.9 Sc). Negative on convex ground.
+     */
+    static double transport(float lap, float slope) {
+        double r = Math.min(0.9, slope / S_C), r2 = r * r;
+        return K_HILL * lap * (1 + r2) / ((1 - r2) * (1 - r2));
+    }
+
+    /**
+     * Mobile regolith thickness (m) after {@code t} years from bare rock, under exponential soil production
+     * P = P0 exp(-h / h*) (Heimsath et al. 1997) and transport {@code c} ({@link #transport}): the mass balance of
+     * Dietrich et al. 1995 (Hydrol. Process. 9), dh/dt = (rho_r / rho_s) P0 exp(-h / h*) + c, in closed form
+     * (u = exp(h / h*) obeys a linear equation). On convex ground (c &lt; 0) it tends to the steady state
+     * h* ln((rho_r / rho_s) P0 / -c), or bare rock where transport outpaces production; in hollows and on footslopes
+     * (c &gt; 0) colluvium keeps filling at the rate c.
+     */
+    static double regolith(double p0, double c, double t) {
+        double b = RHO_RATIO * p0;
+        double u = Math.abs(c) < 1e-12 ? 1 + b * t / H_STAR : (1 + b / c) * Math.exp(c * t / H_STAR) - b / c;
+        return u <= 1 ? 0 : H_STAR * Math.log(u);
     }
 
     static int nominalSolum(SoilOrder o) {
