@@ -125,6 +125,8 @@ public final class WeatherService {
         WorldHooks.reset();
         model = new WeatherModel(seed);
         sim = new WeatherSim(model, GROUND);
+        com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.stop();
+        gcmStarted = false;
         Seasons.setScale(TerrainDiffusionConfig.readDouble("weather.seasons.scale", 1.0));
         CLIMATE_CACHE.clear();
         NORMALS.clear();
@@ -138,6 +140,8 @@ public final class WeatherService {
 
     public static void stop() {
         active = false;
+        com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.stop();
+        gcmStarted = false;
         weatherClock = null;
         WeatherClock.detach();
         WorldHooks.reset();
@@ -1171,6 +1175,23 @@ public final class WeatherService {
 
     private static volatile MinecraftServer SERVER;
 
+    /** Whether this world's planet GCM has been started (server thread). */
+    private static boolean gcmStarted;
+
+    /**
+     * Planet worlds ({@code weather.planet_gcm}): starts the whole-planet GCM once the planet is known, and gives it the
+     * overworld clock every tick ({@link com.github.xandergos.terraindiffusionmc.weather.planet.GcmService}).
+     */
+    private static void gcmTick(MinecraftServer server, ServerLevel level) {
+        if (!gcmStarted && com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()
+                && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.planetGcm()) {
+            gcmStarted = true;
+            com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.start(
+                    server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize(), level.getSeed());
+        }
+        if (gcmStarted) com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.tick(level.getOverworldClockTime());
+    }
+
     public static void setServer(MinecraftServer server) {
         SERVER = server;
     }
@@ -1181,6 +1202,7 @@ public final class WeatherService {
         ServerLevel level = server.overworld();
         if (level == null) return;
         seasonDoy = Season.doyContinuous(level.getOverworldClockTime());
+        gcmTick(server, level);
         // the atmosphere runtime (FINAL_ATMOSPHERE §10.2): the clock, today's weather (LegacyEngine: steps the sim on
         // td-weather-legacy, publishes the source-3 view under weather.physics=legacy) and the engines' enqueue-only ticks
         Stubs.TIME.set(level.getGameTime() / 20.0, level.getOverworldClockTime());
