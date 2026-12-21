@@ -118,7 +118,7 @@ On top of the moving systems, `WeatherSim` simulates the air itself on a grid th
 | Tiles | 32 × 32 cells (96 km), fixed to the world, so nearby players share their weather |
 | Simulated area | 300 km around every player |
 | Edge ring | another 100 km held at the large-scale weather: the air that flows in |
-| Step | every 100 ticks (5 seconds), on a background thread |
+| Step | every 100 ticks (5 seconds), on a background thread; the transport is split into up to 8 sub-steps when the fastest air would move more than 6 cells (18 km) in one step (fast steering on a planet's westerlies, jets aloft), so fast weather is not slowed down |
 | New ground | run forward 60 steps of 80 seconds (80 minutes of simulated time) before it is shown, so it appears fully developed |
 | Unused tiles | dropped after 48 steps (4 minutes) nobody needs them |
 

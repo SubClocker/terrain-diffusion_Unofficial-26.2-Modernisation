@@ -516,14 +516,19 @@ public final class WeatherSim {
             if (STAGE4) {
                 // new ground: run it forward with the weather as it is now, long enough for the air to cross a few
                 // hundred kilometres (air off a coast, plumes): 30 steps of 15 game s (18 model hours)
-                for (int k = 0; k < 30; k++) advance(15.0);
+                for (int k = 0; k < 30; k++) advance(15.0, 15.0);
             } else {
                 // new ground: run it forward an hour and a half with the weather as it is now, long
                 // enough for the air to cross a few hundred kilometres (air off a coast, plumes)
-                for (int k = 0; k < 60; k++) advance(80.0);
+                for (int k = 0; k < 60; k++) advance(80.0, 80.0);
             }
         }
-        advance(dt);
+        // sub-steps when the fastest air would cross more cells in one step than the halo holds (fast steering on a
+        // planet's westerlies, a jet aloft): the transport stays a true semi-Lagrangian step instead of clamping speed
+        int sub = (int) Math.ceil(maxDisplacement(dt) / SUB_LIMIT);
+        sub = Math.max(1, Math.min(8, sub));
+        for (int s = 0; s < sub; s++) advance(dt / sub, s == sub - 1 ? dt : 0);   // the columns' physics once, at the end
+        lastSubsteps = sub;
         long c3 = System.nanoTime();
         lastCost[0] = c1 - c0;
         lastCost[1] = c2 - c1;
@@ -971,7 +976,48 @@ public final class WeatherSim {
     }
 
     /** One step of dt game seconds: carry every field from upwind, then let the ground and the sky act. */
-    private void advance(double dt) {
+    /** Displacement (cells) per step up to which one transport step is taken (below the halo's HALO − 1.6). */
+    private static final double SUB_LIMIT = HALO - 2.0;
+    /** Transport sub-steps of the last step (1 unless the air was faster than {@link #SUB_LIMIT} cells per step). */
+    public int lastSubsteps = 1;
+
+    /** The largest displacement (cells) of any carried field over dt game seconds in the held interior tiles. */
+    private double maxDisplacement(double dt) {
+        double m = 0;
+        boolean physical = STAGE4;
+        double sc = (physical ? WeatherSimPhysics.TAU : 1.0) * dt / CELL_M;
+        for (Tile tile : tiles.values()) {
+            if (tile.edge) continue;
+            float[][] f = tile.force;
+            for (int k = 0; k < TS * TS; k++) {
+                double v;
+                if (physical) {
+                    v = Math.max(Math.max(Math.abs(f[F_UBL][k]), Math.abs(f[F_VBL][k])),
+                            Math.max(Math.max(Math.abs(f[F_UM][k]), Math.abs(f[F_VM][k])),
+                                    Math.max(Math.abs(f[F_UH][k]), Math.abs(f[F_VH][k]))));
+                } else {
+                    // the legacy middle and high layers move 1.3 and 1.7 times as fast, or (stage 3) as the layer
+                    // winds are to the boundary layer's, at most 3 times ({@link #turn})
+                    double ratio = 1.7;
+                    if (STAGE3) {
+                        double b = Math.hypot(f[F_UBL][k], f[F_VBL][k]);
+                        ratio = b < 0.5 ? 1 : Math.min(3, Math.max(Math.hypot(f[F_UM][k], f[F_VM][k]),
+                                Math.hypot(f[F_UH][k], f[F_VH][k])) / b);
+                        ratio = Math.max(1, ratio);
+                    }
+                    v = ratio * Math.max(Math.abs(f[F_AU][k]), Math.abs(f[F_AV][k]));
+                }
+                if (v > m) m = v;
+            }
+        }
+        return m * sc;
+    }
+
+    /**
+     * One transport step of dt game seconds, then (dtPhys &gt; 0) the columns' physics over dtPhys (the whole step's when
+     * the transport is sub-stepped; the ring's tiles are stepped only then).
+     */
+    private void advance(double dt, double dtPhys) {
         Map<Tile, float[][]> next = new java.util.HashMap<>();
         float[] st = new float[NS];
         float[][] pad = new float[NP][P * P];
@@ -979,12 +1025,13 @@ public final class WeatherSim {
         phys.convection = STAGE6;
         for (Tile tile : tiles.values()) {
             if (tile.edge) {
+                if (dtPhys <= 0) continue;
                 if (!physical) {
                     next.put(tile, equilibrium(tile));
                 } else if (tile.state == null || tile.state.length != NS
                         || ((steps + tile.ti * 3L + tile.tj) & 7) == 0) {
                     // the ring's air: the large-scale air mass, its columns stepped in place every eighth step
-                    next.put(tile, tile.state == null || tile.state.length != NS ? equilibrium(tile) : edgeStep(tile, 8 * dt));
+                    next.put(tile, tile.state == null || tile.state.length != NS ? equilibrium(tile) : edgeStep(tile, 8 * dtPhys));
                 }
                 continue;
             }
@@ -1008,7 +1055,7 @@ public final class WeatherSim {
                         st[C] = old[C][k];
                         st[M] = old[M][k];
                         st[I] = old[I][k];
-                        phys.step(f, k, tile.land[k], tile.elev[k], tile.tclim[k], tile.precip[k], st, dt);
+                        if (dtPhys > 0) phys.step(f, k, tile.land[k], tile.elev[k], tile.tclim[k], tile.precip[k], st, dtPhys);
                     } else {
                         double scale = dt / CELL_M;
                         double dx = Math.max(-lim, Math.min(lim, f[F_AU][k] * scale));
@@ -1030,7 +1077,11 @@ public final class WeatherSim {
                         hx = Math.max(-lim, Math.min(lim, hx)); hz = Math.max(-lim, Math.min(lim, hz));
                         st[M] = cubic(pad[M], HALO + i - mx, HALO + j - mz);
                         st[I] = cubic(pad[I], HALO + i - hx, HALO + j - hz);
-                        physics(tile, k, st, dt);
+                        if (dtPhys > 0) physics(tile, k, st, dtPhys);
+                    }
+                    if (dtPhys <= 0) {   // a transport-only sub-step: the diagnosed fields stay the cell's own
+                        float[][] old = tile.state;
+                        for (int v = NP; v < NS; v++) st[v] = old[v][k];
                     }
                     for (int v = 0; v < NS; v++) out[v][k] = st[v];
                 }
