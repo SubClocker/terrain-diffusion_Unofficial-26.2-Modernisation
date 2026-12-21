@@ -46,6 +46,7 @@ public final class WeatherCommands {
     /** Called once by {@link WeatherBootstrap#init()}. */
     public static void init() {
         WorldHooks.init();
+        com.github.xandergos.terraindiffusionmc.weather.planet.GcmCommands.init();
         CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) -> dispatcher.register(
                 literal("td-weather")
                         .then(literal("air").executes(WeatherCommands::air))

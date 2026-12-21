@@ -71,6 +71,14 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether planet worlds run the whole-planet general circulation model (a SPEEDY-type spectral GCM on a background
+     * thread) that steers and rains on the regional weather; endless worlds are unaffected.
+     */
+    public static boolean planetGcm() {
+        return readBoolean("weather.planet_gcm", true);
+    }
+
+    /**
      * Whether new chunks of worlds made since decor version 1 get ground decorations (pebbles, rocks,
      * boulders, sticks, pinecones, shells, driftwood, bones). Worlds made before never get them.
      */

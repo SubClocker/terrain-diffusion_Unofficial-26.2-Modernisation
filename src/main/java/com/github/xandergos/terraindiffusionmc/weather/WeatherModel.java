@@ -131,6 +131,8 @@ public final class WeatherModel {
     private final FastNoiseLite synoptic, meso, cell, warm, patches;
     /** Thresholds of the moisture field for rain fractions 0, 0.005, ..., 1. */
     private final float[] quantiles = new float[201];
+    /** The same for the sub-grid texture alone ({@link #texture}), which shapes the rain of a planet's GCM. */
+    private final float[] quantilesTex = new float[201];
 
     /**
      * The steering displacement at the start of each epoch 0..n-1 (cumulative, summed in epoch order), replaced whole
@@ -161,6 +163,12 @@ public final class WeatherModel {
         }
         Arrays.sort(v);
         for (int k = 0; k <= 200; k++) quantiles[k] = v[Math.min(n - 1, (int) ((long) k * n / 200))];
+        for (int i = 0; i < n; i++) {
+            float sx = r.nextFloat() * 1000f, sz = r.nextFloat() * 1000f, st = r.nextFloat() * 1000f;
+            v[i] = texture(sx, sz, st);
+        }
+        Arrays.sort(v);
+        for (int k = 0; k <= 200; k++) quantilesTex[k] = v[Math.min(n - 1, (int) ((long) k * n / 200))];
     }
 
     private static FastNoiseLite noise(long seed, int octaves) {
@@ -176,8 +184,24 @@ public final class WeatherModel {
         return 0.68f * synoptic.GetNoise(sx, sz, st) + 0.32f * meso.GetNoise(mx, mz, mt);
     }
 
-    /** Moisture threshold below which it rains a share {@code f} of the time. */
+    /**
+     * The rain bands' noise alone (90 km), at the spread of the whole moisture field: under a planet's GCM the GCM
+     * places the systems and this only shapes the rain inside them (sub-grid detail).
+     */
+    private float texture(float mx, float mz, float mt) {
+        return 0.75f * meso.GetNoise(mx, mz, mt);
+    }
+
+    /** Moisture threshold below which it rains a share {@code f} of the time (of the texture alone when tex). */
+    private float threshold(float f, boolean tex) {
+        return tex ? quantile(quantilesTex, f) : quantile(quantiles, f);
+    }
+
     private float threshold(float f) {
+        return quantile(quantiles, f);
+    }
+
+    private static float quantile(float[] quantiles, float f) {
         float k = Math.max(0f, Math.min(200f, f * 200f));
         int k0 = (int) Math.floor(k);
         int k1 = Math.min(200, k0 + 1);
@@ -261,6 +285,26 @@ public final class WeatherModel {
         return new double[]{u[0] * (2 * w - 1), u[1]};
     }
 
+    /**
+     * Steering velocity at game second t and world metres (x, z): on a planet whose GCM is running
+     * ({@link com.github.xandergos.terraindiffusionmc.weather.planet.GcmService}, {@code weather.planet_gcm}) the GCM's
+     * 850 hPa wind there; otherwise {@link #steering(double, double)}.
+     */
+    public double[] steering(double t, double xM, double zM) {
+        if (!Double.isNaN(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM))) {
+            com.github.xandergos.terraindiffusionmc.weather.planet.GcmView g =
+                    com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.view();
+            if (g != null) return g.steering(xM, zM);
+        }
+        return steering(t, zM);
+    }
+
+    /**
+     * Rain-occupied share of a place at a precipitation rate (mm/day) of the GCM: 1 - exp(-P / this). At 2 mm/day an
+     * eighth of the time, at 10 mm/day nearly half (rain falling at 1-3 mm/h where it falls).
+     */
+    static final double GCM_RAIN_MM = 12.0;
+
     /** A planet's westerly weight at a latitude: 1 in the westerlies, 0 in the trades and the polar easterlies. */
     static double westerlyWeight(double latDeg) {
         double a = Math.abs(latDeg);
@@ -337,7 +381,7 @@ public final class WeatherModel {
      * @param doy day of the year from the overworld clock ({@link Season#doyContinuous}); NaN for no seasons
      */
     public Sample sample(double x, double z, double t, Climate climate, float day, double doy) {
-        double[] u = steering(t, z);
+        double[] u = steering(t, x, z);
         double us = Math.hypot(u[0], u[1]);
         double ux = u[0] / Math.max(1e-6, us), uz = u[1] / Math.max(1e-6, us);
 
@@ -367,8 +411,13 @@ public final class WeatherModel {
     public Forcing forcing(double x, double z, double t, float precip, float temp, float h, float lift, float ridge,
                            float day, float tStd, float pCv, double doy) {
         day = SolarTime.dayPhaseAt(day, x);   // planet worlds: the day-night swing at the place's local time
-        double[] d = displacement(t);
-        double[] u = steering(t, z);
+        // a planet whose GCM runs: its 850 hPa wind steers, its rain places the rain, its surface wind blows, and the
+        // weather's sub-grid textures drift with the latitude's mean flow (see GcmView); otherwise the noise model's
+        final com.github.xandergos.terraindiffusionmc.weather.planet.GcmView gcm =
+                Double.isNaN(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z)) ? null
+                        : com.github.xandergos.terraindiffusionmc.weather.planet.GcmService.view();
+        double[] d = gcm != null ? new double[]{gcm.textureShift(z), 0.0} : displacement(t);
+        double[] u = gcm != null ? gcm.steering(x, z) : steering(t, z);
         double us = Math.hypot(u[0], u[1]);
         double ux = u[0] / Math.max(1e-6, us), uz = u[1] / Math.max(1e-6, us);
         if (Float.isNaN(precip)) precip = 700f;
@@ -417,28 +466,37 @@ public final class WeatherModel {
         // the season moves it within the year and keeps the year's mean (a monsoon's wet season may rain most of the time)
         if (eqBlend) frac = (1 - wS) * Seasons.rainFraction(frac, sPN, regime) + wS * Seasons.rainFraction(frac, sPS, regime);
         else if (!Double.isNaN(doy)) frac = Seasons.rainFraction(frac, sP, regime);
+        if (gcm != null) {
+            // the GCM's rain here now (bias-corrected to the place's climate; its seasons are its own)
+            double pr = gcm.precip(x, z, precip);
+            frac = (float) (1.0 - Math.exp(-pr / GCM_RAIN_MM));
+            frac *= Math.max(0.5f, Math.min(2f, 1f + 40f * lift)) * (1f - shadow);
+            frac = Math.max(0.002f, Math.min(Seasons.FRAC_CAP, frac));
+        }
 
         // the moisture field, carried along by the steering wind
         double ax = x - d[0], az = z - d[1];
         float sx = (float) (ax / SYNOPTIC_M), sz = (float) (az / SYNOPTIC_M), st = (float) (t / SYNOPTIC_S);
         float mx = (float) (ax / MESO_M), mz = (float) (az / MESO_M), mt = (float) (t / MESO_S);
         // a planet: the trades and polar easterlies carry their own pattern westwards (see steering(t, z))
-        final double wW = Double.isNaN(planetLat) ? 1.0 : westerlyWeight(planetLat);
+        final double wW = Double.isNaN(planetLat) || gcm != null ? 1.0 : westerlyWeight(planetLat);
         // a planet: every pattern repeats round it (read through periodic); the plane reads them directly
         final double cm = Double.isNaN(planetLat) ? 0.0
                 : com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres();
         final boolean direct = cm == 0.0;
         final double bx = x + d[0] + EASTERLY_OFFSET_M, bz = z - d[1];
         final float stF = st, mtF = mt;
-        AirField moistF = (px, pz) -> moisture((float) (px / SYNOPTIC_M), (float) (pz / SYNOPTIC_M), stF,
+        AirField moistF = gcm != null ? (px, pz) -> texture((float) (px / MESO_M), (float) (pz / MESO_M), mtF)
+                : (px, pz) -> moisture((float) (px / SYNOPTIC_M), (float) (pz / SYNOPTIC_M), stF,
                 (float) (px / MESO_M), (float) (pz / MESO_M), mtF);
+        final boolean tex = gcm != null;
         float m = direct ? moisture(sx, sz, st, mx, mz, mt) : airField(moistF, wW, ax, az, bx, bz, cm);
 
-        float rain = (float) Math.pow(clamp01((threshold(frac) - m) / 0.10f), 0.8);
+        float rain = (float) Math.pow(clamp01((threshold(frac, tex) - m) / 0.10f), 0.8);
         // the systems' cloud: overcast in their cores, broken over a wide fringe (tens of km, several
         // minutes of play), clear beyond; half cover where the old, narrower ramp had it, so the mean
         // cover stays as it was
-        float cloud = clamp01(0.5f + (threshold(Math.min(0.85f, 2.2f * frac + 0.1f)) - 0.075f - m) / CLOUD_BAND);
+        float cloud = clamp01(0.5f + (threshold(Math.min(0.85f, 2.2f * frac + 0.1f), tex) - 0.075f - m) / CLOUD_BAND);
         cloud = Math.max(cloud, rain);
         float synoptic = cloud;
 
@@ -458,7 +516,7 @@ public final class WeatherModel {
         // humidity at the day's mean temperature: the climate's own, moister near rain and cloud,
         // drier in the fair weather far from the rain bands
         float rhBase = Math.max(0.3f, Math.min(0.8f, 0.30f + 0.5f * pEff / (pEff + 600f)));
-        float dryAir = clamp01((m - threshold(Math.min(0.95f, 3f * frac + 0.2f))) / 0.3f);
+        float dryAir = clamp01((m - threshold(Math.min(0.95f, 3f * frac + 0.2f), tex)) / 0.3f);
         float humidity = rhBase + (0.95f - rhBase) * Math.max(rain, 0.7f * cloud) - 0.3f * rhBase * dryAir;
         humidity = Math.max(0.12f, Math.min(0.97f, humidity));
 
@@ -492,7 +550,13 @@ public final class WeatherModel {
         float turn = Double.isNaN(planetLat) ? 1f : -hs;
         float wu = (float) (ux * speed) - 4f * gz * turn + push * (float) ux;
         float wv = (float) (uz * speed) + 4f * gx * turn + push * (float) uz;
-        if (!Double.isNaN(planetLat)) {
+        if (gcm != null) {
+            // the GCM's near-surface wind, with the sub-grid turn round the textures' lows and the squalls' push
+            double[] sw = gcm.surfaceWind(x, z);
+            speed = (float) Math.max(0.5, Math.hypot(sw[0], sw[1]));
+            wu = (float) sw[0] - 4f * gz * turn + push * (float) ux;
+            wv = (float) sw[1] + 4f * gx * turn + push * (float) uz;
+        } else if (!Double.isNaN(planetLat)) {
             // the surface branch of the cells: the trades and polar easterlies blow towards the equator, the
             // westerlies towards the pole (+z is south)
             wv += (float) (hs * 0.35 * speed * (1 - 2 * wW));
@@ -525,11 +589,11 @@ public final class WeatherModel {
         // cirrostratus over 94% of the time and a clear sky under 1%); now the systems' high cloud
         // covers savanna (900 mm) about 40% of the time, and its sky is clear about 10%, a desert's
         // (250 mm) a third
-        float shield = clamp01((threshold(Math.min(0.9f, 1.8f * frac + 0.12f)) - m) / 0.18f);
+        float shield = clamp01((threshold(Math.min(0.9f, 1.8f * frac + 0.12f), tex) - m) / 0.18f);
         float ac = clamp01((pm - 0.15f) / 0.4f) * clamp01((humidity - 0.35f) / 0.35f) * 0.6f;
         float mid = Math.max(shield * (0.55f + 0.45f * clamp01(rain * 2f)), ac);
         // the high layer: cirrus and cirrostratus further ahead still, and streaks along the jet
-        float far = clamp01((threshold(Math.min(0.92f, 1.8f * frac + 0.15f)) - m) / 0.25f);
+        float far = clamp01((threshold(Math.min(0.92f, 1.8f * frac + 0.15f), tex) - m) / 0.25f);
         float jet = direct ? patches.GetNoise((float) (ax / JET_M) + 31.7f, (float) (az / JET_M), (float) (t / JET_S))
                 : airField((px, pz) -> patches.GetNoise((float) (px / JET_M) + 31.7f, (float) (pz / JET_M), (float) (t / JET_S)),
                 wW, ax, az, bx, bz, cm);
@@ -543,8 +607,9 @@ public final class WeatherModel {
         }
         // the air carries the weather at the steering speed, turning with the local wind
         double carry = us / speed;
+        float advU = gcm != null ? (float) u[0] : (float) (wu * carry), advV = gcm != null ? (float) u[1] : (float) (wv * carry);
         return new Forcing(new Sample(rain, thunder, cloud, anomaly, diurnal, humidity, wu, wv, form, mid, high, lens,
-                0f, 0f, 0f), synoptic, fairCu, heating, (float) (wu * carry), (float) (wv * carry), season, seaSeason);
+                0f, 0f, 0f), synoptic, fairCu, heating, advU, advV, season, seaSeason);
     }
 
     private static float clamp01(float v) {

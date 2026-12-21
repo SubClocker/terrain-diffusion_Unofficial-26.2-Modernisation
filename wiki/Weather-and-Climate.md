@@ -9,6 +9,7 @@ This page explains what the weather does and how the numbers you see are worked 
 - [The layers of the weather](#the-layers-of-the-weather)
 - [Climate: the starting point](#climate-the-starting-point)
 - [Moving weather systems](#moving-weather-systems)
+- [Planet worlds: the whole-planet weather model](#planet-worlds-the-whole-planet-weather-model)
 - [The weather simulation (300 km around you)](#the-weather-simulation-300-km-around-you)
 - [Rain, snow and thunder](#rain-snow-and-thunder)
 - [Clouds](#clouds)
@@ -107,6 +108,114 @@ The rain is placed so that **the share of the time it rains follows the place's 
 - the final share is kept between 0.5 % and 70 %.
 
 The model works out the moisture field's distribution once per world seed, so these shares come out true to the climate.
+
+## Planet worlds: the whole-planet weather model
+
+On a **planet world** (a world that wraps round east-west and has poles; see [[Terrain and Scales]]) the weather systems are not steered by noise. A **general circulation model (GCM)** of the whole planet runs beside the game. Its winds carry the regional weather, and its rain bands, fronts and cyclones decide where it rains. Endless worlds are unchanged. Config key: `weather.planet_gcm` (default `true`).
+
+What it gives that the noise steering could not:
+
+- **Trade winds** blowing from the north-east and south-east towards an **ITCZ** that moves with the seasons and bends over warm continents (monsoons).
+- **Subtropical highs** with dry, calm weather and deserts on the eastern sides of the oceans.
+- **Westerlies with storm tracks**: lows that form, deepen and move east with their fronts, and highs between them. Weather comes in spells.
+- **Polar easterlies** and polar highs.
+- Each latitude moves the weather at its own speed and in its own direction: east in the westerlies, west in the trades.
+
+### The model
+
+The model follows SPEEDY (Molteni 2003; Kucharski et al. 2006, 2013), a widely used simplified GCM, as closely as practical.
+
+| Part | What it is |
+|---|---|
+| Equations | Hydrostatic primitive equations in σ = p/p_s coordinates: vorticity, divergence, temperature, specific humidity and ln p_s (Hoskins & Simmons 1975) |
+| Resolution | Spectral, triangular truncation T30 (about 400 km), 96 × 48 Gaussian grid, SPEEDY's 8 σ levels (0.025 to 0.95) |
+| Vertical | Simmons & Burridge (1981) energy-conserving σ discretisation, centred vertical advection |
+| Time step | 40 model minutes; semi-implicit for gravity waves (centred, α = 0.5), leapfrog with the Robert-Asselin-Williams filter (Williams 2009; ν = 0.05, α = 0.53) |
+| Diffusion | ∇⁸, 2.4 h at the truncation limit, with SPEEDY's corrections over orography for temperature and humidity; extra ∇² diffusion and a 30-day drag on the zonal-mean flow in the top layer |
+| Physics (SPEEDY v41) | mass-flux deep convection; large-scale condensation; diagnosed clouds; 2-band shortwave and 4-band longwave radiation; bulk surface fluxes with a skin-temperature energy balance; vertical diffusion and shallow convection |
+| Sun | daily-mean insolation from the mod's own sun (declination 23.44° sin(2π(doy − 80)/365), 365-day calendar) |
+| Planet | the planet's own radius (its circumference / 2π), Earth's rotation rate and gravity |
+
+Its dynamical core is written after SpeedyWeather.jl v0.18 (MIT licence), the physics line by line after the MIT-licensed SPEEDY v41 physics routines (Kucharski & Molteni). As in SPEEDY the physics is computed from the older of the two leapfrog time levels, and negative humidity is set to zero before the physics sees it. Differences from SPEEDY: the boundary conditions (below), the sun (the mod's declination formula, daily-mean insolation), and the planet's radius.
+
+**Equations (σ coordinates).**
+
+- Vorticity and divergence: ∂ζ/∂t = k·∇×F, ∂D/∂t = ∇·F − ∇²(E + Φ + R T_ref ln p_s), with F = ((ζ + f) v − R T′ ∂ln p_s/∂x − σ̇ ∂u/∂σ + F_u, −(ζ + f) u − R T′ ∂ln p_s/∂y − σ̇ ∂v/∂σ + F_v), E = (u² + v²)/2.
+- Temperature: ∂T/∂t = −∇·(V T′) + T′ D − σ̇ ∂T/∂σ + κ T ω/p + Q.
+- Humidity: ∂q/∂t = −∇·(V q) + q D − σ̇ ∂q/∂σ + S.
+- Surface pressure: ∂ln p_s/∂t = −V̄·∇ln p_s − D̄ (bars: vertical means).
+- Hydrostatic: Φ_k = Φ_s + Σ R T ln(σ ratios) from the ground up.
+
+### The ground under the model
+
+SPEEDY reads observed climatologies. A planet has none, so they come from the planet's own climate map, averaged over each model cell (36 samples per cell):
+
+| Field | From |
+|---|---|
+| Land fraction, orography | the map's elevation |
+| Land temperature through the year | the map's temperature, brought to the model's orography with the map's own lapse rate, plus the mod's seasonal cycle (Seasons), half a year apart in the south |
+| Sea surface temperature | the map's sea-level temperature (not below −1.8 °C) plus the mod's sea seasonal cycle |
+| Sea ice | covers the sea as its temperature falls from −1 to −5 °C (albedo 0.6) |
+| Snow cover | a prior: full below −3 °C, none above +2 °C; ice sheets (annual mean below −12 °C) all year |
+| Bare-land albedo | a prior: 0.13 (wet) to 0.33 (desert) from the humidity index P/PET |
+| Soil water availability | a prior from the same index |
+
+The land temperature has SPEEDY's land model on top: a 1 m soil layer whose departure from the climatology follows the day's net heat flux into the ground and decays over 40 days, so a sunny spell or a snowy week warms or cools the land.
+
+### Coupling to the regional weather
+
+| | |
+|---|---|
+| Clock | one model day per game day (72 model seconds per game second, as all the weather); the model runs a few model hours ahead of the clock on its own low-priority thread |
+| Published | every 2 model hours (100 game seconds); the regional weather blends the two states around the moment linearly in time and bicubically in space |
+| Steering | the GCM's 850 hPa wind, × 72, and stretched east-west by 1/cos(latitude) because the world's x covers the whole circumference at every latitude (capped at ×4 near the poles) |
+| Rain | the GCM's precipitation, corrected to each place's own climate (below), sets the share of the area raining: 1 − exp(−P / 12 mm/day), up slopes more, in rain shadows less, as before; the noise fields now only shape the rain inside the GCM's rain areas |
+| Wind | the GCM's near-surface wind, plus the small-scale turn round showers and squall gusts |
+| Textures | the sub-grid noise drifts with each latitude's mean 850 hPa wind |
+| Free-air driver | the synoptic driver's 850/500/250 hPa winds, system translation, large-scale ascent and pressure anomaly come from the GCM |
+| Middle and high cloud layers | still moved at 1.3 and 1.7 times the steering (not yet from the GCM's 500 and 250 hPa winds) |
+
+**Bias correction.** The GCM's rain at each moment is multiplied by the ratio of the place's own mean (the climate map) to the GCM's own long-term mean there, kept between 1/4 and 4. So the GCM decides *when* and *where in the region* it rains, and the climate map how much falls over a year. The GCM's long-term mean comes from its spin-up.
+
+**Spin-up.** At a world's first start the model runs 400 model days from rest in the background (about 3 to 4 minutes on one low-priority core; the last 365 days give its rain climatology). Meanwhile the old noise steering is used. The boundary, the model's state and its rain climatology are saved in `<world>/terrain-diffusion/gcm/`, and a world that has them starts at once. Forward clock jumps of up to 10 days (sleeping, `/time add`) are integrated; longer jumps keep the model's weather and move its date.
+
+**Cost.** One 40-minute step takes about 13 ms on one core, about 0.5 s of CPU per model day. In play that is 36 steps per 20-minute game day: about 0.04 % of one core, plus a small cost to interpolate the published state. Memory: a few MB.
+
+`/td-weather gcm` shows the model's state, its zonal means (850 and 250 hPa wind, rain, sea-level pressure by latitude) and its values where you stand.
+
+### How close it is to Earth
+
+Run headless on the EARTH preset planet, second model year, against Earth's climate (Peixoto & Oort 1992; ERA-Interim):
+
+| | GCM | Earth |
+|---|---|---|
+| 250 hPa jets, annual | 35° N 24 m/s, 35° S 27 m/s | 30–45°, 25–35 m/s |
+| Winter jets | NH (DJF) 34 m/s at 32° N, SH (JJA) 36 m/s at 32° S | 40+ m/s |
+| Surface trade winds, 5–20° | −2.7 (N), −3.1 (S) m/s | −5 to −8 m/s |
+| Surface westerlies | 3.3 m/s at 43° N, 8.5 m/s at 50° S | about 4 and 8 m/s |
+| Polar easterlies | −1 to −3 m/s | −1 to −4 m/s |
+| Winter Hadley cell (max mass streamfunction) | 15 × 10¹⁰ kg/s (DJF), 21 × 10¹⁰ kg/s (JJA) | 18–22 × 10¹⁰ kg/s |
+| Tropical rain belt (centroid) | 4° S in February to 6° N in August | about 5° S to 10° N |
+| Subtropical highs / SH subpolar trough (zonal-mean sea-level pressure) | 1005–1008 hPa / 985 hPa | about 1015–1020 / 985 hPa |
+| Global precipitation = evaporation | 2.80 = 2.80 mm/day | about 2.7 mm/day |
+| Net radiation at the top / at the surface | +1.8 / +1.1 W/m² | about 0 |
+| Mean surface pressure, energy | constant to 0.3 hPa; seasonal cycle, no drift over two years | |
+
+Against the planet's own climate map the GCM is 20 % wetter overall (2.80 against 2.32 mm/day). The typical local difference in annual rain is a factor of 1.6; on 18 % of the area it is more than a factor of 4, where the rain correction stops at its limit. Its near-surface temperature is 0.5 K colder than the map on average, RMS 3.3 K (land 2 K warmer, sea 1.5 K colder). The temperature you feel still comes from the map, not from the GCM. No nudging towards the map is needed to keep the model on track (the code has it, switched off).
+
+### Known limits
+
+- **Weak trade winds** (about half of Earth's) and subtropical highs that are too low; the steering in the tropics is weaker than it should be.
+- **Rain at single grid points** in the tropics: SPEEDY's convection rains in 400 km blocks. The bias correction and the noise textures hide most of it, but the tropical rain areas are blocky.
+- **Sea-level pressure over high ground** is extrapolated and noisy; `/td-weather gcm` shows it as it is.
+- **Fast weather in the westerlies.** The GCM's 850 hPa wind at 45° is often 15–30 m/s, which at 72× and stretched by 1/cos 45° is 1500–3000 world metres per game second. The regional simulation limits its own movement to 1440 world metres per game second (2.4 cells per 5-second step), so the fastest spells move slower than the GCM says.
+- **Priors**: snow cover, bare-land albedo and soil water come from simple rules on the climate map, not from a land-surface model.
+- The middle and high cloud layers do not yet use the GCM's upper winds; warm and cold spells are still noise.
+- Steering on planets depends on the model's state, not only on place and time: two servers with the same seed agree only if their models ran the same days.
+- No tropical cyclones: the model is far too coarse to make them, and there is no cyclone layer yet.
+- Only tested headless; the in-game coupling has not been tried in a running game.
+
+**References.** Molteni, F. (2003), Atmospheric simulations using a GCM with simplified physical parametrizations, Climate Dynamics 20. Kucharski, F., Molteni, F. & Bracco, A. (2006), Decadal interactions between the western tropical Pacific and the North Atlantic Oscillation, Climate Dynamics 26. Kucharski, F. et al. (2013), On the need of intermediate complexity general circulation models: a "SPEEDY" example, BAMS 94. Hoskins, B. J. & Simmons, A. J. (1975), A multi-layer spectral model and the semi-implicit method, QJRMS 101. Simmons, A. J. & Burridge, D. M. (1981), An energy and angular-momentum conserving vertical finite-difference scheme and hybrid vertical coordinates, MWR 109. Williams, P. D. (2009), A proposed modification to the Robert-Asselin time filter, MWR 137. Hartmann, D. L. (1994), Global Physical Climatology (daily insolation). Klöwer, M. et al., SpeedyWeather.jl (v0.18, MIT). Peixoto, J. P. & Oort, A. H. (1992), Physics of Climate (reference circulation).
 
 ## The weather simulation (300 km around you)
 

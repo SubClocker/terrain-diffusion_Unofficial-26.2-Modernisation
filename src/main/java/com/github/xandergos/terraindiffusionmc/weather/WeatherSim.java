@@ -463,7 +463,7 @@ public final class WeatherSim {
         // the wind's direction: from the last forcing, or the steering wind for a new cell
         double au = f[F_AU][k], av = f[F_AV][k];
         if (au == 0 && av == 0) {
-            double[] s = model.steering(t, z);
+            double[] s = model.steering(t, toWorld(x), z);
             au = s[0];
             av = s[1];
         }
@@ -491,7 +491,7 @@ public final class WeatherSim {
         f[F_LENS][k] = s.lens();
         // the air moves with the systems (the steering wind) and turns only partly with the local
         // circulation: clouds keep pace with the weather that makes them
-        double[] steer = model.steering(t, z);
+        double[] steer = model.steering(t, toWorld(x), z);
         f[F_AU][k] = (float) (steer[0] + 0.35 * (fc.advU() - steer[0]));
         f[F_AV][k] = (float) (steer[1] + 0.35 * (fc.advV() - steer[1]));
         f[F_WU][k] = s.windU();
