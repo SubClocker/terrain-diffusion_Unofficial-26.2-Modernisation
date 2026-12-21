@@ -250,7 +250,12 @@ final class RiverCarver {
                         hwRun += Math.max(0f, r.along[k + 1] - r.along[k])
                                 / Math.max(0.5f * (r.halfWidth[k] + r.halfWidth[k + 1]), 7.5f * bm);
                         float runB = hwRun;
-                        float lim = Math.max(r.reachLimit[k], r.reachLimit[k + 1]) / RES;   // native px
+                        // (native px) as far as any pixel of the segment can be carved: its half
+                        // width and bank, no farther than its limit (which alone reaches to the
+                        // cell's edge, and made every segment scan the whole window)
+                        float lim = Math.min(Math.max(r.reachLimit[k], r.reachLimit[k + 1]),
+                                Math.max(Math.max(r.halfWidth[k], r.halfWidth[k + 1]), Math.max(minHw, 0.5f * bm * 1.4143f))
+                                        + Math.max(Math.max(r.bank[k], r.bank[k + 1]), 2.5f * bm)) / RES + 1f / scale;
                         int rr0 = Math.max(cr0, (int) Math.floor((Math.min(ai, bi) - lim) * scale) - i0);
                         int rr1 = Math.min(cr1, (int) Math.ceil((Math.max(ai, bi) + lim) * scale) - i0 + 1);
                         int rc0 = Math.max(cc0, (int) Math.floor((Math.min(aj, bj) - lim) * scale) - j0);
@@ -521,9 +526,17 @@ final class RiverCarver {
                         flow[p] = (short) ((angle << 8) | 90);
                         anyWater = true;
                     } else if (water[p] != NO_WATER && yOf(toShort(h), scale) < yOf(water[p], scale) - 1) {
-                        // (the nearer channel's water would hang over the lower carving: it falls there)
-                        water[p] = NO_WATER;
-                        flow[p] = 0;
+                        // (the nearer channel's water would hang over the lower carving: it falls
+                        // there. Relief version 7: it comes down with the ground, a block deep on
+                        // it, so a stream reaching the rim of a river's gorge runs on down its wall
+                        // to the river; before, its water stopped at the rim, cut off over a dry wall)
+                        int yl = yOf(toShort(h), scale) + 1;
+                        if (yl > sea && !(v4 && ground0[p] < 0f)) {
+                            water[p] = toShort(lowestAt(yl, scale));
+                        } else {
+                            water[p] = NO_WATER;
+                            flow[p] = 0;
+                        }
                     }
                 }
             }
@@ -584,7 +597,12 @@ final class RiverCarver {
             // block is judged by its four neighbours as carved above (beyond the window's edge
             // none), so the water lowered is the same whichever window a block is carved in;
             // at the window's ring a neighbour may be judged higher, which only keeps a bank
-            // within the window as high as the water there (never lower)
+            // within the window as high as the water there (never lower). The ground beside is
+            // the lower of the natural ground and the ground as carved: where another channel's
+            // banks cut it down (a stream coming over the rim of a river's gorge, the side of a
+            // valley a river cut beside a stream), the water judged against the natural ground
+            // stood on, held in by banks built back up to it, a fin of water and stone standing
+            // out of the gorge's wall; the stream comes down with the ground instead
             short[] w0 = water.clone();
             for (int p = 0; p < H * W; p++) {
                 if (w0[p] == NO_WATER || (flow[p] & 0xff) == 0) continue;   // (a lake's still water: its basin holds it)
@@ -597,7 +615,7 @@ final class RiverCarver {
                     if (w0[q] != NO_WATER) continue;
                     int yw = yOf(w0[p], scale);
                     if (yOf(toShort(elev[q]), scale) >= yw) continue;   // holds it already
-                    float nat = ground0 != null ? ground0[q] : elev[q];
+                    float nat = ground0 != null ? Math.min(ground0[q], elev[q]) : elev[q];
                     cap = Math.min(cap, nat + LIP_M);
                 }
                 if (cap == Float.MAX_VALUE || cap >= w0[p]) continue;

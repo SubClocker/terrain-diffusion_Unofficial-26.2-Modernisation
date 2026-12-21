@@ -280,6 +280,33 @@ public final class RiverRouter {
     static final int STREAM_LEVEL_PX = 96;
     /** Relief version 7: how far (m) smoothing may lift a course onto higher ground than the pixels it was laid on. */
     static final float SMOOTH_LIFT_M = 1f;
+    /**
+     * Relief version 7: shortest wavelength (m) of a stream's wander ({@code Poly.streamCourse}):
+     * about twelve widths of a channel a few metres wide, so the smallest streams, drawn a block
+     * wide, still swing over several blocks rather than jitter block by block.
+     */
+    static final float STREAM_WAVE_MIN_M = 45f;
+    /** Relief version 7: furthest (native pixels) a stream's course moves across onto the lowest line of its valley floor. */
+    static final float STREAM_THALWEG_PX = 0.75f;
+    /**
+     * Relief version 7: what moving a stream's course one metre across costs (m of height) when
+     * it looks for the lowest line of its valley floor, so a flat floor does not pull it about.
+     */
+    static final float STREAM_THALWEG_COST = 0.02f;
+    /**
+     * Relief version 7: sinuosity a stream winds with on level ground, falling with its slope
+     * ({@code streamSinuosity}).
+     */
+    static final float STREAM_SINUOSITY = 1.45f;
+    /**
+     * Relief version 7: how far (m) a stream's wandering course may move onto ground higher than
+     * where it was laid, beyond its incision: a low cut bank, never the valley's side.
+     */
+    static final float STREAM_ALLOW_M = 2f;
+
+    /** Relief version 7: how far (m) a stream's simplified course may lie off its wandering line ({@code Poly.simplify}). */
+    static final float STREAM_SIMPLIFY_M = 0.6f;
+
     /** Relief version 7: narrowest channel (m) whose course is given the planform of a river ({@code Poly.planform}). */
     static final float PLAN_MIN_W = 24f;
     /** Relief version 7: how far (channel widths, one standard deviation) a river's course is smoothed. */
@@ -344,6 +371,20 @@ public final class RiverRouter {
     /** Relief version 7: how far (m) a river's course may move onto ground higher than the pixel it was laid on. */
     static float planLift(float q) {
         return Math.max(SMOOTH_LIFT_M, Math.min(4f, 0.35f * HydroNetwork.depth(q)));
+    }
+
+    /** Relief version 7: wavelength (m) of a stream's wander: {@link #PLAN_WAVE} widths, at least {@link #STREAM_WAVE_MIN_M}. */
+    static float streamWave(float q) {
+        return Math.max(STREAM_WAVE_MIN_M, PLAN_WAVE * HydroNetwork.width(q));
+    }
+
+    /**
+     * Relief version 7: the sinuosity a stream winds with at a slope s (m/m), after Rosgen's
+     * (1994) stream types: 1.45 on level valley floors (C, E), 1.2 at 2 % (B), 1.1 at 5 %
+     * and 1.06 at 10 % (A).
+     */
+    static float streamSinuosity(float s) {
+        return 1f + (STREAM_SINUOSITY - 1f) / (1f + Math.max(0f, s) / 0.015f);
     }
 
     /**
@@ -770,6 +811,36 @@ public final class RiverRouter {
             float fy = y - y0, fx = x - x0;
             int p = y0 * n + x0;
             return (g[p] * (1 - fx) + g[p + 1] * fx) * (1 - fy) + (g[p + n] * (1 - fx) + g[p + n + 1] * fx) * fy;
+        }
+
+        /**
+         * Elevation at native position (i, j) as the blocks get it: the Catmull-Rom bicubic
+         * upsampling of the 30 m ground (pixel centres at index + 0.5), whose valley lines lie
+         * between the pixels' centres, not on them.
+         */
+        float atCubic(float i, float j) {
+            float y = Math.max(1f, Math.min(n - 2.001f, i - i0 - 0.5f));
+            float x = Math.max(1f, Math.min(n - 2.001f, j - j0 - 0.5f));
+            int y0 = (int) y, x0 = (int) x;
+            float ty = y - y0, tx = x - x0;
+            float sum = 0f;
+            for (int a = -1; a <= 2; a++) {
+                float wy = cubicW(ty, a);
+                int p = (y0 + a) * n + x0;
+                sum += wy * (cubicW(tx, -1) * g[p - 1] + cubicW(tx, 0) * g[p] + cubicW(tx, 1) * g[p + 1] + cubicW(tx, 2) * g[p + 2]);
+            }
+            return sum;
+        }
+
+        /** Catmull-Rom weight of the sample at offset k (-1..2) for a position t (0..1) past sample 0. */
+        private static float cubicW(float t, int k) {
+            float t2 = t * t, t3 = t2 * t;
+            switch (k) {
+                case -1: return 0.5f * (-t3 + 2f * t2 - t);
+                case 0: return 0.5f * (3f * t3 - 5f * t2 + 2f);
+                case 1: return 0.5f * (-3f * t3 + 4f * t2 + t);
+                default: return 0.5f * (t3 - t2);
+            }
         }
 
         /** The highest ground within {@code r} native pixels of (i, j): the centre and two rings of eight. */
@@ -1712,7 +1783,87 @@ public final class RiverRouter {
         int met = meetEntries(ci, cj, net, fg, reaches);
         if (met > 0) res.notes.append(" [met ").append(met).append("]");
         settleOnGround(reaches, lakes, fg, res.notes);
+        int hung = meetRivers(reaches);
+        if (hung > 0) res.notes.append(" [hanging ").append(hung).append("]");
         return res;
+    }
+
+    /** Relief version 7: steepest (m/m) a stream comes down to the river it hangs over. */
+    static final float HANG_SLOPE = 1f;
+    /** Relief version 7: farthest (native pixels) a stream's end lies from the river it joins. */
+    private static final float HANG_NEAR_PX = 0.5f;
+
+    /**
+     * Relief version 7: a stream ends at the level of the water it joins. A tributary's levels
+     * are routed on the ground it runs on and it is snapped onto its river's course as routed,
+     * but its river may then be cut down well below that ground (graded to the sea, lowered for
+     * another tributary, settled on its ground): the tributary was left hanging over the cut,
+     * its last stretch standing on the gorge's wall. A real tributary meets a trunk that cut
+     * down faster than it can with a knickpoint at the confluence: a steep step it cannot wear
+     * back far, a hanging valley whose stream comes down the wall in falls and cascades (Wobus,
+     * Crosby and Whipple 2006; Crosby, Whipple, Gasparini and Wobus 2007). So its water comes
+     * down to the river's level at their meeting, and above it is held no higher than that level
+     * plus {@link #HANG_SLOPE} times the distance up the stream (a cascade of one-block steps,
+     * or a fall where the wall is steeper: the carver cuts the notch and lets the water down the
+     * wall). Its upper course keeps its levels, and so does any vertex on a crossing's corridor
+     * (detail 0), which the cell beside carves alike. Rivers are settled before the streams
+     * that join them (a few passes for streams joining streams). The courses are replaced, not
+     * changed (the network's are shared with other cells').
+     *
+     * @return how many reaches were lowered
+     */
+    static int meetRivers(List<Reach> reaches) {
+        int lowered = 0;
+        for (int pass = 0; pass < 4; pass++) {
+            int changed = 0;
+            for (int idx = 0; idx < reaches.size(); idx++) {
+                Reach r = reaches.get(idx);
+                if (!r.junction || r.n < 2 || r.mouth) continue;
+                int n = r.n;
+                float ei = r.i[n - 1], ej = r.j[n - 1];
+                float best = HANG_NEAR_PX * HANG_NEAR_PX, at = Float.NaN;
+                for (int o = 0; o < reaches.size(); o++) {
+                    if (o == idx) continue;
+                    Reach p = reaches.get(o);
+                    if (ei < p.minI - HANG_NEAR_PX || ei > p.maxI + HANG_NEAR_PX || ej < p.minJ - HANG_NEAR_PX || ej > p.maxJ + HANG_NEAR_PX) continue;
+                    for (int k = 0; k + 1 < p.n; k++) {
+                        float di = p.i[k + 1] - p.i[k], dj = p.j[k + 1] - p.j[k];
+                        float l2 = di * di + dj * dj;
+                        float t = l2 > 0f ? Math.max(0f, Math.min(1f, ((ei - p.i[k]) * di + (ej - p.j[k]) * dj) / l2)) : 0f;
+                        float qi = p.i[k] + t * di - ei, qj = p.j[k] + t * dj - ej;
+                        float d = qi * qi + qj * qj;
+                        // (not the head of a course that begins where this one ends)
+                        if (d < best && !(k == 0 && t == 0f)) {
+                            best = d;
+                            at = p.level[k] + t * (p.level[k + 1] - p.level[k]);
+                        }
+                    }
+                }
+                if (Float.isNaN(at) || r.level[n - 1] <= at + 0.05f) continue;
+                float[] lv = r.level.clone();
+                boolean any = false;
+                for (int k = n - 1; k >= 0; k--) {
+                    if (k < n - 1 && r.detail[k] <= 0f) break;   // (a crossing's corridor keeps its level)
+                    float cap = at + HANG_SLOPE * (r.along[n - 1] - r.along[k]);
+                    if (lv[k] <= cap) break;
+                    lv[k] = cap;
+                    any = true;
+                }
+                if (!any) continue;
+                Reach o = new Reach(r.i, r.j, lv, r.halfWidth, r.depth, r.bank, r.reachLimit, r.mouth, r.along, r.curvature,
+                        r.braid, r.detail);
+                o.junction = r.junction;
+                o.discharge = r.discharge;
+                o.floor = r.floor;
+                o.kind = r.kind;
+                o.meandered = r.meandered;
+                reaches.set(idx, o);
+                changed++;
+            }
+            lowered += changed;
+            if (changed == 0) break;
+        }
+        return lowered;
     }
 
     /** Relief version 7: furthest (native pixels) a stream reaching the edge where the cell beyond takes none in runs over to a crossing it does take in. */
@@ -2336,14 +2487,14 @@ public final class RiverRouter {
                 o.add(tail[2], tail[3], tail[4], tail[5], true);
             }
             if (endType[id] == JOIN) o.joins = target[id];   // remapped below
-            if (o.n >= 2) o.smoothOnGround(gp);
+            if (o.n >= 2) o.streamCourse(gp);
             polys.add(o);
         }
         for (Tree.Poly o : polys) {
             if (o.joins >= 0) o.joins = index[o.joins];
             o.owners = polys;
         }
-        for (Tree.Poly o : polys) if (o.joins >= 0) o.snapTo(polys.get(o.joins));
+        for (Tree.Poly o : polys) if (o.joins >= 0) o.snapToEased(polys.get(o.joins));
         int made = 0;
         for (int i = 0; i < polys.size(); i++) {
             Tree.Poly o = polys.get(i);
@@ -5528,6 +5679,313 @@ public final class RiverRouter {
             }
 
             /**
+             * Relief version 7: the course of a stream. A stream is laid pixel by pixel down the 30 m
+             * ground (D8), which draws it as straight runs between the pixels' centres: ruler
+             * straight down an even slope and off the valley's lowest line wherever that runs
+             * between the pixels. Here the interior is smoothed ({@link #smoothOnGround}), resampled
+             * to a few metres, and laid in two steps:
+             * <ol>
+             *   <li>On the thalweg: each point moves across, up to {@link #STREAM_THALWEG_PX}, to
+             *       the lowest ground of the blocks' (bicubic) surface, by a small cost per metre
+             *       moved ({@link #STREAM_THALWEG_COST}), smoothed along the stream over a quarter
+             *       wavelength, so it follows the valley's lowest line between the pixels.</li>
+             *   <li>Wandering about it: the direction of the channel follows Ferguson's (1976)
+             *       disturbed periodic model of meanders, a second-order autoregression of the
+             *       direction angle, theta_k = b1 theta_k-1 + b2 theta_k-2 + e_k with b1 = 2 h
+             *       cos(2 pi ds / lambda) and b2 = -h^2 (h = exp(-ds / lambda)): a damped
+             *       Langbein and Leopold (1966) sine-generated curve kept going by random
+             *       disturbances, so bends are irregular, as small streams' are. The wavelength
+             *       lambda is {@link #PLAN_WAVE} channel widths, never under
+             *       {@link #STREAM_WAVE_MIN_M}; the spread of the angle gives the stream its
+             *       sinuosity (K = 1 / E[cos theta] = exp(sigma^2 / 2) for a Gaussian angle), which
+             *       falls with the slope as Rosgen's (1994) stream types do:
+             *       K = 1 + ({@link #STREAM_SINUOSITY} - 1) / (1 + S / 0.015): 1.45 on a
+             *       flat floor (types C, E), 1.2 at 2 % (B), 1.1 at 5 % and 1.06 at 10 % (A),
+             *       so steep mountain streams run nearly straight down their thalweg.</li>
+             * </ol>
+             * Both fade out over half a wavelength towards the interior's ends (a crossing's
+             * corridor, the junction with what it ends on), so the cells either side still meet.
+             * A point moves only as far as keeps it on ground no lower than its water (no stream
+             * stands perched above the ground) and no more than {@link #STREAM_ALLOW_M} above where
+             * it was laid (a low cut bank, never the valley's side), and no nearer the cell's edge.
+             * Levels and discharges are interpolated along the laid course, so the water still
+             * only falls downstream. A pure function of the cell's ground and the seed: the
+             * disturbances hash the stream's head.
+             *
+             * @param ground the ground of the pixel each interior vertex was laid on (m)
+             */
+            void streamCourse(float[] ground) {
+                smoothOnGround(ground);
+                int a = interiorStart, b = interiorEnd, m = b - a + 1;
+                if (m < 3 || a < 0 || b >= n || ground.length < m) return;
+                FineGround fg = grid.fine;
+                float[] s0 = new float[m];
+                for (int t = 1; t < m; t++) s0[t] = s0[t - 1] + (float) Math.hypot(r[a + t] - r[a + t - 1], c[a + t] - c[a + t - 1]) * SAMPLE_M;
+                float total = s0[m - 1];
+                if (total < 2f * RES) return;
+                float lamMin = Float.MAX_VALUE;
+                for (int t = 0; t < m; t++) lamMin = Math.min(lamMin, streamWave(q[a + t]));
+                float ds = Math.max(4.5f, Math.min(15f, lamMin / 10f));
+                int N = Math.max(2, (int) Math.ceil(total / ds));
+                ds = total / N;
+                float[] R = new float[N + 1], C = new float[N + 1], L = new float[N + 1], Q = new float[N + 1], G = new float[N + 1],
+                        S = new float[N + 1], lam = new float[N + 1];
+                int seg = 0;
+                for (int k = 0; k <= N; k++) {
+                    float sk = k == N ? total : ds * k;
+                    while (seg < m - 2 && s0[seg + 1] < sk) seg++;
+                    float f = s0[seg + 1] > s0[seg] ? clamp01((sk - s0[seg]) / (s0[seg + 1] - s0[seg])) : 0f;
+                    int u = a + seg, v = a + seg + 1;
+                    R[k] = r[u] + f * (r[v] - r[u]);
+                    C[k] = c[u] + f * (c[v] - c[u]);
+                    L[k] = lv[u] + f * (lv[v] - lv[u]);
+                    Q[k] = q[u] + f * (q[v] - q[u]);
+                    G[k] = ground[seg] + f * (ground[seg + 1] - ground[seg]);
+                    S[k] = sk;
+                    lam[k] = streamWave(Q[k]);
+                }
+                R[0] = r[a];
+                C[0] = c[a];
+                R[N] = r[b];
+                C[N] = c[b];
+                // fading out towards the interior's ends
+                float[] e = new float[N + 1];
+                for (int k = 0; k <= N; k++) {
+                    float fade = Math.max(ds, Math.min(0.5f * lam[k], 0.3f * total));
+                    e[k] = smoothstep(clamp01(Math.min(S[k], total - S[k]) / fade));
+                }
+                // 1) the thalweg: the lowest line of the blocks' surface across the course
+                float[][] nrm = streamNormals(R, C, ds);
+                float[] off = new float[N + 1];
+                for (int k = 1; k < N; k++) {
+                    if (e[k] <= 0f) continue;
+                    float ni = (grid.ci * CL + R[k]) * LC, nj = (grid.cj * CL + C[k]) * LC;
+                    float best = Float.MAX_VALUE, bo = 0f;
+                    for (int u = -6; u <= 6; u++) {
+                        float o = u * STREAM_THALWEG_PX / 6f;
+                        float g = fg.atCubic(ni + o * nrm[0][k], nj + o * nrm[1][k]) + STREAM_THALWEG_COST * Math.abs(o) * RES;
+                        if (g < best) {
+                            best = g;
+                            bo = o;
+                        }
+                    }
+                    off[k] = bo;
+                }
+                float[] offS = gaussAlong(off, S, lam, 0.25f, 15f);
+                float[] AR = new float[N + 1], AC = new float[N + 1];
+                for (int k = 0; k <= N; k++) {
+                    AR[k] = R[k] + e[k] * offS[k] * nrm[0][k] / LC;
+                    AC[k] = C[k] + e[k] * offS[k] * nrm[1][k] / LC;
+                }
+                // 2) the wander about it: Ferguson's disturbed periodic model of the direction
+                float[][] an = streamNormals(AR, AC, ds);
+                float[] sig = new float[N + 1];
+                for (int k = 0; k <= N; k++) {
+                    float win = Math.max(60f, lam[k]);
+                    int k0 = k, k1 = k;
+                    while (k0 > 0 && S[k] - S[k0] < win) k0--;
+                    while (k1 < N && S[k1] - S[k] < win) k1++;
+                    float slope = S[k1] > S[k0] ? Math.max(0f, L[k0] - L[k1]) / (S[k1] - S[k0]) : 0f;
+                    sig[k] = (float) Math.sqrt(2.0 * Math.log(streamSinuosity(slope)));
+                }
+                int hi = Math.round((grid.ci * CL + r[a]) * LC), hj = Math.round((grid.cj * CL + c[a]) * LC);
+                int burn = Math.max(8, Math.round(2f * lam[0] / ds)), steps = 2 * N + 8;
+                double[] th = new double[steps];
+                double t1 = 0, t2 = 0, sum2 = 0;
+                for (int j = -burn; j < steps; j++) {
+                    int k = Math.max(0, Math.min(N, j));
+                    double h = Math.exp(-ds / lam[k]);
+                    double b1 = 2 * h * Math.cos(2 * Math.PI * ds / lam[k]), b2 = -h * h;
+                    // (a near-Gaussian disturbance: the sum of three uniform draws)
+                    double eps = hash01(hi, hj, 7919 + 3 * (j + burn)) + hash01(hi, hj, 7920 + 3 * (j + burn))
+                            + hash01(hi, hj, 7921 + 3 * (j + burn)) - 1.5;
+                    double t0 = b1 * t1 + b2 * t2 + eps;
+                    t2 = t1;
+                    t1 = t0;
+                    if (j >= 0) {
+                        th[j] = t0;
+                        sum2 += t0 * t0;
+                    }
+                }
+                double rms = Math.sqrt(sum2 / steps);
+                if (rms < 1e-9) return;
+                float[] y = new float[N + 1];
+                {
+                    double x = 0, yy = 0;
+                    int k = 1, j = 0;
+                    while (k <= N && j < steps) {
+                        int kk = Math.max(0, Math.min(N, k - 1));
+                        double ang = Math.max(-1.2, Math.min(1.2, th[j] / rms * sig[kk]));
+                        double nx = x + ds * Math.cos(ang), ny = yy + ds * Math.sin(ang);
+                        while (k <= N && nx >= S[k]) {
+                            y[k] = (float) (yy + (ny - yy) * (S[k] - x) / Math.max(1e-9, nx - x));
+                            k++;
+                        }
+                        x = nx;
+                        yy = ny;
+                        j++;
+                    }
+                    for (; k <= N; k++) y[k] = (float) yy;
+                }
+                // (centred on the thalweg: less its running mean over a wavelength)
+                float[] ym = new float[N + 1];
+                for (int k = 0; k <= N; k++) {
+                    float half = 0.5f * lam[k];
+                    double sm = 0;
+                    int cnt = 0;
+                    for (int u = k; u >= 0 && S[k] - S[u] <= half; u--) {
+                        sm += y[u];
+                        cnt++;
+                    }
+                    for (int u = k + 1; u <= N && S[u] - S[k] <= half; u++) {
+                        sm += y[u];
+                        cnt++;
+                    }
+                    ym[k] = (float) (y[k] - sm / cnt) * e[k];
+                }
+                // 3) how far each point may move: on its floor, above its water, off the edges
+                float[] TR = new float[N + 1], TC = new float[N + 1], share = new float[N + 1];
+                for (int k = 0; k <= N; k++) {
+                    TR[k] = AR[k] + ym[k] / SAMPLE_M * an[0][k];
+                    TC[k] = AC[k] + ym[k] / SAMPLE_M * an[1][k];
+                }
+                float[] tryS = {1f, 0.75f, 0.5f, 0.25f};
+                for (int k = 1; k < N; k++) {
+                    for (float f : tryS) {
+                        if (streamFits(R[k] + f * (TR[k] - R[k]), C[k] + f * (TC[k] - C[k]), R[k], C[k], L[k], G[k])) {
+                            share[k] = f;
+                            break;
+                        }
+                    }
+                }
+                // (eased along the stream: the least share over a quarter wavelength each way,
+                // smoothed, so the course never jitters from point to point between moving and
+                // staying; a point the eased share still does not fit is held back further and
+                // the easing done again)
+                float[] shareS = share;
+                for (int round = 0; round < 4; round++) {
+                    float[] shareMin = new float[N + 1];
+                    for (int k = 0; k <= N; k++) {
+                        float win = 0.25f * lam[k], mn = share[k];
+                        for (int u = k; u >= 0 && S[k] - S[u] <= win; u--) mn = Math.min(mn, share[u]);
+                        for (int u = k + 1; u <= N && S[u] - S[k] <= win; u++) mn = Math.min(mn, share[u]);
+                        shareMin[k] = mn;
+                    }
+                    shareS = gaussAlong(shareMin, S, lam, 0.12f, 6f);
+                    boolean ok = true;
+                    for (int k = 1; k < N; k++) {
+                        float f = shareS[k];
+                        if (f > 0f && !streamFits(R[k] + f * (TR[k] - R[k]), C[k] + f * (TC[k] - C[k]), R[k], C[k], L[k], G[k])) {
+                            share[k] = Math.max(0f, Math.min(share[k], f) - 0.25f);
+                            ok = false;
+                        }
+                    }
+                    if (ok) break;
+                }
+                for (int k = 1; k < N; k++) {
+                    float f = shareS[k];
+                    float nr0 = R[k] + f * (TR[k] - R[k]), nc0 = C[k] + f * (TC[k] - C[k]);
+                    if (f <= 0f || !streamFits(nr0, nc0, R[k], C[k], L[k], G[k])) continue;
+                    R[k] = nr0;
+                    C[k] = nc0;
+                }
+                // the new interior, without the points a straight line through its neighbours
+                // would put within STREAM_SIMPLIFY_M (Douglas and Peucker 1973), so a stream
+                // running straight down a steep slope keeps few vertices for the carver
+                boolean[] keep = new boolean[N + 1];
+                keep[0] = keep[N] = true;
+                simplify(R, C, L, 0, N, keep);
+                Poly o = new Poly();
+                for (int k = 0; k < a; k++) o.add(r[k], c[k], lv[k], q[k], fix[k]);
+                o.interiorStart = o.size();
+                for (int k = 0; k <= N; k++) {
+                    if (!keep[k]) continue;
+                    o.add(R[k], C[k], k == 0 ? lv[a] : k == N ? lv[b] : L[k], k == 0 ? q[a] : k == N ? q[b] : Q[k], k == 0 ? fix[a] : k == N && fix[b]);
+                }
+                o.interiorEnd = o.size() - 1;
+                for (int k = b + 1; k < n; k++) o.add(r[k], c[k], lv[k], q[k], fix[k]);
+                copyFrom(o);
+            }
+
+            /**
+             * Marks in {@code keep} the points between k0 and k1 a course needs (Douglas and
+             * Peucker 1973): those further than {@link #STREAM_SIMPLIFY_M} across from the line
+             * between the kept points either side, or whose water would stand more than 0.25 m off
+             * the level drawn straight between them.
+             */
+            private void simplify(float[] R, float[] C, float[] L, int k0, int k1, boolean[] keep) {
+                if (k1 - k0 < 2) return;
+                float dr = R[k1] - R[k0], dc = C[k1] - C[k0], len = (float) Math.hypot(dr, dc);
+                float tol = STREAM_SIMPLIFY_M / SAMPLE_M;
+                int worst = -1;
+                float most = 0f;
+                for (int k = k0 + 1; k < k1; k++) {
+                    float d = len > 1e-9f ? Math.abs((R[k] - R[k0]) * dc - (C[k] - C[k0]) * dr) / len
+                            : (float) Math.hypot(R[k] - R[k0], C[k] - C[k0]);
+                    float u = (k - k0) / (float) (k1 - k0);
+                    float dl = Math.abs(L[k] - (L[k0] + u * (L[k1] - L[k0])));
+                    float bad = Math.max(d / tol, dl / 0.25f);
+                    if (bad > most) {
+                        most = bad;
+                        worst = k;
+                    }
+                }
+                if (most <= 1f) return;
+                keep[worst] = true;
+                simplify(R, C, L, k0, worst, keep);
+                simplify(R, C, L, worst, k1, keep);
+            }
+
+            /** Unit normals (left of the way down, in sample units) of a resampled course, over about 10 m either way. */
+            private float[][] streamNormals(float[] R, float[] C, float ds) {
+                int N = R.length - 1, j = Math.max(1, Math.round(10f / ds));
+                float[][] out = new float[2][N + 1];
+                for (int k = 0; k <= N; k++) {
+                    int k0 = Math.max(0, k - j), k1 = Math.min(N, k + j);
+                    float dr = R[k1] - R[k0], dc = C[k1] - C[k0], dl = (float) Math.hypot(dr, dc);
+                    if (dl < 1e-9f) continue;
+                    out[0][k] = -dc / dl;
+                    out[1][k] = dr / dl;
+                }
+                return out;
+            }
+
+            /** A Gaussian average along a course of v, over share of the local wavelength (at least min m) as one deviation. */
+            private float[] gaussAlong(float[] v, float[] S, float[] lam, float share, float min) {
+                int N = v.length - 1;
+                float[] out = new float[N + 1];
+                for (int k = 0; k <= N; k++) {
+                    float sg = Math.max(min, share * lam[k]), rad = 3f * sg, sum = 0f, acc = 0f;
+                    for (int u = k; u >= 0 && S[k] - S[u] <= rad; u--) {
+                        float d = (S[k] - S[u]) / sg, w = (float) Math.exp(-0.5f * d * d);
+                        sum += w;
+                        acc += w * v[u];
+                    }
+                    for (int u = k + 1; u <= N && S[u] - S[k] <= rad; u++) {
+                        float d = (S[u] - S[k]) / sg, w = (float) Math.exp(-0.5f * d * d);
+                        sum += w;
+                        acc += w * v[u];
+                    }
+                    out[k] = acc / sum;
+                }
+                return out;
+            }
+
+            /**
+             * Whether a stream's point may move from (r0, c0) (samples) to (rr, cc): onto ground no
+             * lower than its water {@code level} and no more than {@link #STREAM_ALLOW_M} above
+             * the higher of where it was laid ({@code laid}) and its incision over its water, and
+             * no nearer the cell's edges than it was unless a pixel and a half in from them.
+             */
+            private boolean streamFits(float rr, float cc, float r0, float c0, float level, float laid) {
+                float edge0 = Math.min(Math.min(r0, CL - r0), Math.min(c0, CL - c0));
+                float edge = Math.min(Math.min(rr, CL - rr), Math.min(cc, CL - cc));
+                if (edge < Math.min(edge0, 1.5f / LC)) return false;
+                float g = grid.fine.atCubic((grid.ci * CL + rr) * LC, (grid.cj * CL + cc) * LC);
+                return g >= level + 0.25f && g <= Math.max(laid, level + incision(0f)) + STREAM_ALLOW_M;
+            }
+
+            /**
              * Relief version 7: gives a river the planform of its size. A course laid pixel by
              * pixel down the valley floor turns as tightly as a stream whatever it carries; a
              * river's bends open out with its width (the tightest about two to three widths in
@@ -6618,6 +7076,26 @@ public final class RiverRouter {
                 }
                 r = nr;
                 c = nc;
+            }
+
+            /**
+             * Relief version 7: ends a stream on the stream it joins ({@link #snapTo}), easing the
+             * move of its end over its last half wavelength rather than kinking its last segment
+             * (the stream it joins has wandered off the pixel it was laid to end on).
+             */
+            void snapToEased(Poly o) {
+                float er = r[n - 1], ec = c[n - 1];
+                float[] gap = new float[n];
+                for (int k = n - 2; k >= 0; k--) gap[k] = gap[k + 1] + (float) Math.hypot(r[k + 1] - r[k], c[k + 1] - c[k]);
+                snapTo(o);
+                float dr = r[n - 1] - er, dc = c[n - 1] - ec;
+                if (dr == 0f && dc == 0f) return;
+                float ease = 0.5f * streamWave(q[n - 1]) / SAMPLE_M;
+                for (int k = n - 2; k > interiorStart && !fix[k] && gap[k] < ease; k--) {
+                    float w = smoothstep(1f - gap[k] / ease);
+                    r[k] += w * dr;
+                    c[k] += w * dc;
+                }
             }
 
             /** Ends a tributary on the stream it joins. */

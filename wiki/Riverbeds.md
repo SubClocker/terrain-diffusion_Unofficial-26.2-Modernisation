@@ -24,6 +24,13 @@ linear bend theory of Ikeda, Parker and Sawai (1981) and Johannesson and Parker 
 - The centre-line depth `h_c = (4bH|S_T| − S_T²b²) / (2b|S_T| + 2H − 2H·exp(−|S_T|b/H))` keeps the cross-section's
   area the same as a flat bed of depth `H`. A deeper pool therefore comes with a higher bar.
 
+On a straight channel (`S_T = 0`) this is `0 / 0`, and its limit is `h_c = H`. The game works the formula out divided
+through by `|S_T|`, in double precision with `expm1`, so a straight reach gets exactly that. Before this fix it was
+worked out as written in single precision: on every straight stretch (a crossing's corridor at a cell edge, a straight
+run of a small stream) the depth came out infinite, and the column at the very edge of a one-block stream got
+`infinity · 0`, no depth at all. That column was laid as a dry gravel bar where the water should have been, which drew
+the thin grey lines without water along straight streams.
+
 The game changes the original in two small ways. `|S_T|·b` is held below `3H`, where the linear closure would
 otherwise empty the centre line. The bed also tapers up to the bank over the last tenth of the width, because the
 channels here have sloping banks rather than vertical walls.
