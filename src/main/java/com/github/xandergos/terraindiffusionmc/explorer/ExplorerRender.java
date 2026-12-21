@@ -55,6 +55,7 @@ final class ExplorerRender {
             int off = (ya - y0) * w;
             for (int k = 0; k < layers.size(); k++) {
                 String id = layers.get(k);
+                if (id.equals("satellite_clear")) id = "satellite";   // its options carry no clouds
                 ExplorerPaint.Options o = opts.get(k);
                 int[] dst = out[k];
                 for (int p = 0; p < n; p++) dst[off + p] = ExplorerPaint.colour(id, r, p, o, doy);
