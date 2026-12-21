@@ -579,6 +579,26 @@ public final class ShaderPackInstaller {
         return null;
     }
 
+    /**
+     * Whether a shader pack (zip or folder) is one this installer wrote, the standalone pack or a patched Photon, which
+     * light from Iris's sunPosition / shadowLightPosition (the real sun): it holds the installer's marker file, whatever
+     * it has been renamed to. If the pack cannot be read, its name decides.
+     */
+    public static boolean readsRealSun(Path pack) {
+        try {
+            if (Files.isDirectory(pack)) return Files.isRegularFile(pack.resolve(MARKER));
+            if (Files.isRegularFile(pack)) {
+                try (java.util.zip.ZipFile zip = new java.util.zip.ZipFile(pack.toFile())) {
+                    return zip.getEntry(MARKER) != null;
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            // fall through to the name
+        }
+        String name = pack.getFileName() == null ? "" : pack.getFileName().toString();
+        return name.equals(STANDALONE_NAME) || name.endsWith(SUFFIX);
+    }
+
     private static String readMarker(Path zip) throws IOException {
         try (ZipInputStream in = new ZipInputStream(Files.newInputStream(zip))) {
             for (ZipEntry e; (e = in.getNextEntry()) != null; ) {

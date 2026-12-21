@@ -88,6 +88,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 | Rain Slants with Wind | `wind_slant` | on | Rain and snow slant with the wind (vanilla and every pack); the patched Photon drops its own fixed tilt. See [[Weather and Climate]]. |
 | Leaves Drift with Wind | `leaf_drift` | on | Falling leaves drift and flutter with the wind. |
 | Leaves in Gusts | `leaf_release` | 100 % | Extra leaves torn off in gusts, more in autumn (0 %: vanilla rate). |
+| Shader Sun & Shadows | `shader_sun` | Auto | With the climate sun (`weather.sun=climate`): where a shader pack's sun, moon, light and shadows come from. **Real sun**: the true direction on your latitude's sky. **Pack's sun**: the pack's own sun path (its `sunPathRotation`), built the way Iris builds it in any world, so a pack that draws its own sun (Complementary) shows its sun, light and shadows together. **Auto**: Real sun for the standalone pack and Photon + TD Weather, Pack's sun for any other pack. Day and night, sunrise and sunset follow the real local sun in every mode; without a shader pack the sky always shows the real sun. Takes effect at once. See [Shader packs and the climate sun](#shader-packs-and-the-climate-sun). |
 | Auto-Install Packs | `auto_patch_photon` | on | Writes the standalone pack and the patched Photon copies at start-up, and re-patches after a change of world scale. |
 | Patch compatible shaderpacks | (button) | | Writes them now. |
 
@@ -286,6 +287,19 @@ All positions are world block coordinates, all heights block y.
 | `td_temperature_grade(rgb, lum_weights, daylight)`, `td_haze_scale()`, `td_heat_shimmer_offset(uv, distance, far, view_res)` | The colour that follows the temperature (linear colour, before tone mapping), a factor for haze density, and the heat shimmer's read offset |
 
 The standalone pack shows each of these in use. More detail for pack authors is in `SHADERS.md` in the repository.
+
+## Shader packs and the climate sun
+
+With the climate sun the sun's path depends on your latitude and the season (see [[Weather and Climate]]). Shader packs learn where the sun is in two ways, and they do not always agree:
+
+- from Iris's direction uniforms (`sunPosition`, `moonPosition`, `shadowLightPosition`) and the shadow camera (`shadowModelView`); the standalone pack and Photon + TD Weather light from these;
+- from the time of day (`sunAngle`) and a fixed path of their own (`sunPathRotation`): Complementary draws its sun, sky glow, light direction and day/night colours this way, but takes its shadows from the shadow camera.
+
+So with **Real sun** Complementary's drawn sun and its shadows come from different places (Complementary Unbound's default path, measured over whole days: 7° apart on average at 50°N at the equinox, 23° at midsummer, 35° at midwinter, 23° at 75°N at the equinox and 44° in polar day). With **Pack's sun** the mod gives every pack the pack's own path, built as Iris builds it for an ordinary world (`Ry(−90)·Rz(sunPathRotation)·Rx(angle)`, the shadow camera `Rx(90)·Rz(−360·(shadowAngle − ¼))·Rx(sunPathRotation)`) from the phase of the local day; Complementary's drawn sun is then within 0.9° of `sunPosition`, `shadowLightPosition` and the shadow camera (its own remapping of `sunAngle`). Sunrise, sunset and the length of the day still follow the real local sun, but the sun crosses the sky on the pack's path, not your latitude's.
+
+**Auto** tells the mod's packs by the marker file the installer writes into them (`shaders/td_weather_patch.txt`, so a renamed copy still counts; if the pack cannot be read, by its name); every other pack gets Pack's sun. The choice is read every frame: changing the setting or switching packs takes effect at once.
+
+The vanilla sky's sun and moon discs follow the same choice: Iris tilts them by the pack's `sunPathRotation`, which the mod undoes with Real sun (before, a pack that shows the vanilla disc and sets a `sunPathRotation`, such as the standalone pack's −25, could get that disc up to that many degrees away from its light) and keeps with Pack's sun. Without a shader pack nothing changes.
 
 ## Known limits
 

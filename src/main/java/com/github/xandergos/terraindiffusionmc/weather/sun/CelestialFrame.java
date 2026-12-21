@@ -76,6 +76,85 @@ public final class CelestialFrame {
         return (float) (azimuthDeg + 180.0);
     }
 
+    // ------------------------------------------------------------------
+    // What a shader pack is given ("Shader sun & shadows", ShaderSunMode)
+    // ------------------------------------------------------------------
+
+    /** Which body a vanilla sky rotation is for ({@link #packSkyAngleDeg}). */
+    public static final int SUN = 0, MOON = 1, STARS = 2;
+
+    /**
+     * The direction (world axes, unit) Iris gives a shader pack for a body at a vanilla-convention angle (degrees, 0 at
+     * the zenith) on a pack whose {@code sunPathRotation} is {@code spr}: Iris's own construction
+     * ({@code CelestialUniforms.getCelestialPositionInWorldSpace}): {@code Ry(-90) · Rz(spr) · Rx(angle) · (0, 100, 0)}.
+     * This is also the sun OptiFine-convention packs rebuild from sunAngle (Complementary's {@code GetSunVector}).
+     */
+    public static Vector3f packSunDir(double vanillaAngleDeg, float sunPathRotation, Vector3f out) {
+        Matrix4f m = new Matrix4f()
+                .rotate(new Quaternionf().rotationY((float) Math.toRadians(-90.0)))
+                .rotate(new Quaternionf().rotationZ((float) Math.toRadians(sunPathRotation)))
+                .rotate(new Quaternionf().rotationX((float) Math.toRadians((float) vanillaAngleDeg)));
+        org.joml.Vector4f v = m.transform(new org.joml.Vector4f(0f, 100f, 0f, 0f));
+        return out.set(v.x, v.y, v.z).normalize();
+    }
+
+    /**
+     * Iris's own shadow camera rotation for a {@code shadowAngle} (0..1, OptiFine's convention) and a pack's
+     * {@code sunPathRotation} ({@code ShadowMatrices.createBaselineModelViewMatrix}, overworld):
+     * {@code Rx(90) · Rz(−360 · (shadowAngle − 0.25)) · Rx(spr)}. Its view +z is {@link #packSunDir} of the same angle.
+     */
+    public static void packShadowRotation(float shadowAngle, float sunPathRotation, Matrix4f pose) {
+        float skyAngle = shadowAngle < 0.25f ? shadowAngle + 0.75f : shadowAngle - 0.25f;
+        pose.identity()
+                .rotate(new Quaternionf().rotationX((float) Math.toRadians(90f)))
+                .rotate(new Quaternionf().rotationZ((float) Math.toRadians(skyAngle * -360.0f)))
+                .rotate(new Quaternionf().rotationX((float) Math.toRadians(sunPathRotation)));
+    }
+
+    /** Iris's shadowAngle for this frame: sunAngle by day, the moon's (sunAngle − 0.5) by night ({@link Sky#day}). */
+    public static float shadowAngle(Sky sky) {
+        return (float) SunModel.optifineSunAngle(sky.phaseDeg + (sky.day ? 0.0 : 180.0));
+    }
+
+    /**
+     * The sun's or moon's direction (world axes, unit) a shader pack gets as sunPosition / moonPosition (and, by the
+     * day test, shadowLightPosition): the real one, or with {@code packSun} the pack's own ({@link #packSunDir} of the
+     * phase; the moon opposite).
+     */
+    public static Vector3f lightDir(Sky sky, boolean packSun, boolean sun, float sunPathRotation, Vector3f out) {
+        if (!packSun) return out.set(sun ? sky.sunDir : sky.moonDir);
+        return packSunDir(sky.phaseDeg + (sun ? 0.0 : 180.0), sunPathRotation, out);
+    }
+
+    /**
+     * The shadow camera's rotation: from the real sun (by night the moon, {@link #shadowRotation}), or with
+     * {@code packSun} Iris's own from the pack's sunPathRotation and this frame's shadowAngle
+     * ({@link #packShadowRotation}).
+     */
+    public static void shadowCamera(Sky sky, boolean packSun, float sunPathRotation, Matrix4f pose) {
+        if (packSun) packShadowRotation(shadowAngle(sky), sunPathRotation, pose);
+        else shadowRotation(sky.day ? sky.sunDir : sky.moonDir, sky.phiDeg, pose);
+    }
+
+    /**
+     * The vanilla-convention angle (degrees) at which the vanilla sky draws a body in a pack's own convention: the
+     * phase for the sun and the stars, opposite for the moon (as the SUN/MOON/STAR_ANGLE attributes carry it).
+     */
+    public static double packSkyAngleDeg(Sky sky, int body) {
+        return sky.phaseDeg + (body == MOON ? 180.0 : 0.0);
+    }
+
+    /**
+     * The rotation the vanilla sky renderer applies to a body (after {@code Ry(-90)} and, with a shader pack, Iris's
+     * {@code Rz(sunPathRotation)}) to draw it at the real place: the body's sky rotation with Iris's tilt undone, so
+     * the drawn disc stays where sunPosition says.
+     */
+    public static Quaternionf realSkyRotation(Sky sky, int body, float irisTiltDeg, Quaternionf out) {
+        Quaternionf q = body == SUN ? sky.sun : body == MOON ? sky.moon : sky.stars;
+        if (irisTiltDeg == 0f) return out.set(q);
+        return out.rotationZ((float) Math.toRadians(-irisTiltDeg)).mul(q);
+    }
+
     /**
      * The shadow camera's rotation for a light direction {@code l} (world axes): view +z toward the light, view x along
      * the celestial equator (pole × l), so the shadow map turns with the sky like Iris's own matrix does.
