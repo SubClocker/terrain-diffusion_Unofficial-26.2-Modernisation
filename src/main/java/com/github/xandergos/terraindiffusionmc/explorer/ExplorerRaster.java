@@ -375,6 +375,15 @@ final class ExplorerRaster {
         double pixelNative;
         /** Detail tiles: where one is missing (cached-only), the climate cells stand in. */
         boolean nativeFallback;
+        /**
+         * Slopes in true ground metres on the planet's sphere (pictures by latitude and longitude: exports, the world
+         * textures). East-west a native pixel is cos(latitude) of its equatorial ground, so the flat world's east-west
+         * slopes are 1 / cos(latitude) steeper on the sphere; they are taken over the same ground either way (up to
+         * {@link #GROUND_SPAN} native steps east-west), as the planet grid's always were, and like those at most 20 times
+         * steeper (cos taken as at least 0.05, past 87 degrees). Off: the flat world's own metres
+         * (the block map, and endless worlds).
+         */
+        boolean groundMetric;
 
         Sources(Detail detail, int level, int needs, WeatherGrid weather, long clock) throws java.io.IOException {
             this.isPlanet = ExplorerPlanet.active();
@@ -400,6 +409,17 @@ final class ExplorerRaster {
                 case NATIVE -> 1 << level;
             };
         }
+    }
+
+    /** Most native steps east-west a ground-metre slope spans (keeps it inside a detail tile's border). */
+    static final double GROUND_SPAN = 7;
+
+    /**
+     * East-west stretch of the data for a ground-metre slope at a latitude: how many native steps east-west make the
+     * ground of one step north-south (1 / cos, at most {@link #GROUND_SPAN}).
+     */
+    static double groundStretch(double latDeg) {
+        return Math.min(GROUND_SPAN, 1.0 / Math.max(1e-9, Math.cos(Math.toRadians(latDeg))));
     }
 
     /** Fills the raster's data at its positions (ni, nj, valid set by the caller). */
@@ -480,6 +500,7 @@ final class ExplorerRaster {
         double d = src.spacing();
         double px = src.pixelNative > 0 ? src.pixelNative : d;
         boolean smooth = src.pixelNative > 0;
+        boolean ground = src.groundMetric && r.lat != null;
         // coarse data (smooth): read bicubically, the slope over a cell either side, the coastline's neighbours a pixel away
         float scale = Seasons.scale();
         float[] tmp = new float[5];
@@ -556,6 +577,13 @@ final class ExplorerRaster {
                 double m = 2 * dd * M_PER_NATIVE;
                 r.gx[p] = (float) ((eE - eW) / m);
                 r.gz[p] = (float) ((eS - eN) / m);
+                if (ground) {   // east-west over the ground of a cell north-south, in metres of the sphere
+                    double k = groundStretch(r.lat[p]), cosl = Math.cos(Math.toRadians(r.lat[p]));
+                    boolean cub = smooth || src.detail != Detail.CLIMATE;
+                    float gE = k == 1 ? eE : cub ? c.bicubic(0, i, j + dd * k) : c.bilinear(0, i, j + dd * k);
+                    float gW = k == 1 ? eW : cub ? c.bicubic(0, i, j - dd * k) : c.bilinear(0, i, j - dd * k);
+                    r.gx[p] = (float) ((gE - gW) / (m * k * Math.max(0.05, cosl)));
+                }
                 r.temp[p] = c.bilinear(1, i, j);
                 r.tstd[p] = c.bilinear(2, i, j);
                 r.precip[p] = Math.max(0f, c.bilinear(3, i, j));
@@ -578,6 +606,11 @@ final class ExplorerRaster {
                 double m = 2 * d * M_PER_NATIVE;
                 r.gx[p] = (float) ((eE - eW) / m);
                 r.gz[p] = (float) ((eS - eN) / m);
+                if (ground) {   // east-west over the ground of a pixel north-south, in metres of the sphere
+                    double k = groundStretch(r.lat[p]), cosl = Math.cos(Math.toRadians(r.lat[p]));
+                    float gE = k == 1 ? eE : nativeElev(nt, i, j + d * k, ti, tj), gW = k == 1 ? eW : nativeElev(nt, i, j - d * k, ti, tj);
+                    r.gx[p] = (float) ((gE - gW) / (m * k * Math.max(0.05, cosl)));
+                }
                 nativeCell(nt, i, j, tmp);
                 r.temp[p] = tmp[0];
                 r.amp[p] = tmp[1];

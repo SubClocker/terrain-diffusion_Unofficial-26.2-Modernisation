@@ -32,43 +32,169 @@ final class ExplorerRender {
     static final String SEA_MASK = "_seamask";
 
     /**
+     * Most samples one output pixel averages over its footprint. Within a few degrees of a pole a pixel of a globe or
+     * polar picture covers a whole arc of the flat world's rows (thousands of data samples east-west); it then gets this
+     * many, spread evenly over its footprint.
+     */
+    static final int MAX_SAMPLES = 16;
+    /** Samples gathered at once (bounds a band's memory however many samples its pixels take). */
+    private static final int CHUNK = 1 << 15;
+    /**
+     * Whether pixels average over their footprint on the ground (on) or are read at their centre only (off: the
+     * renderer before footprints, kept for comparisons).
+     */
+    static volatile boolean footprints = true;
+
+    /**
      * Paints rows [y0, y1) of a w-wide output: {@code out[k]} receives layer k's ARGB pixels for those rows (row-major,
      * (y1 - y0) * w). The raster's pixel size (m) is {@code pixelM}.
+     *
+     * <p>Each pixel stands for its footprint on the world, found from where its neighbours are ({@link Positions} of
+     * x + 1 and y + 1): a parallelogram in native pixels. Where that footprint is wider than the data's spacing the pixel
+     * is the average of samples spread over it ({@link #MAX_SAMPLES} at most), so a picture is not aliased where it
+     * shrinks the flat world: towards the poles a globe, polar or Robinson pixel covers 1 / cos(latitude) times more
+     * native pixels east-west than north-south, and near a pole a whole ring of them. Where the footprint is no wider
+     * than the data (map tiles, the planet textures, most of an export) a pixel is read at its centre, as before.
      */
     static void paintRows(int w, int y0, int y1, Positions pos, ExplorerRaster.Sources src, float pixelM, List<String> layers,
                           List<ExplorerPaint.Options> opts, int[][] out, BooleanSupplier cancelled) {
         int rows = y1 - y0, bands = (rows + BAND - 1) / BAND;
         double doy = src.doy;
+        boolean fp = footprints;
+        double d = src.spacing(), per = src.isPlanet ? WorldPlanet.periodNative() : 0;
         ExplorerPool.parallelRows(bands, b -> {
             if (cancelled.getAsBoolean()) return;
             int ya = y0 + b * BAND, yb = Math.min(y1, ya + BAND), n = (yb - ya) * w;
-            ExplorerRaster.Raster r = new ExplorerRaster.Raster(n);
-            r.pixelM = pixelM;
+            // positions of the band's pixels and (footprints) of one more column and row
+            int gw = fp ? w + 1 : w, gh = fp ? yb - ya + 1 : yb - ya;
+            double[] gi = new double[gw * gh], gj = new double[gw * gh];
+            boolean[] gv = new boolean[gw * gh];
             double[] ij = new double[2];
-            for (int y = ya; y < yb; y++)
-                for (int x = 0; x < w; x++) {
-                    int p = (y - ya) * w + x;
-                    if (pos.at(x, y, ij)) {
-                        r.ni[p] = ij[0];
-                        r.nj[p] = ij[1];
-                        r.valid[p] = true;
+            for (int y = 0; y < gh; y++)
+                for (int x = 0; x < gw; x++) {
+                    int g = y * gw + x;
+                    if (pos.at(x, ya + y, ij)) {
+                        gi[g] = ij[0];
+                        gj[g] = ij[1];
+                        gv[g] = true;
                     }
                 }
-            ExplorerRaster.gather(r, src);
             int off = (ya - y0) * w;
-            for (int k = 0; k < layers.size(); k++) {
-                String id = layers.get(k);
-                int[] dst = out[k];
-                if (id.equals(SEA_MASK)) {   // 1 where sea or lake (as the page's seamask), else 0
-                    for (int p = 0; p < n; p++)
-                        dst[off + p] = r.valid[p] && r.elev != null && (r.elev[p] < 0 || (r.water != null && r.water[p] == 2)) ? 1 : 0;
-                    continue;
+            // samples of each pixel: start in the sample list, count
+            int[] count = new int[n];
+            double[] fa = fp ? new double[4 * n] : null;   // footprint axes (ai, aj, bi, bj) per pixel
+            for (int y = ya; y < yb; y++)
+                for (int x = 0; x < w; x++) {
+                    int p = (y - ya) * w + x, g = (y - ya) * gw + x;
+                    if (!gv[g]) continue;
+                    count[p] = 1;
+                    if (!fp) continue;
+                    // footprint axes: forward differences, backward at the picture's (or the map's) edge
+                    double ai, aj, bi, bj;
+                    if (gv[g + 1]) { ai = gi[g + 1] - gi[g]; aj = gj[g + 1] - gj[g]; }
+                    else if (x > 0 && gv[g - 1]) { ai = gi[g] - gi[g - 1]; aj = gj[g] - gj[g - 1]; }
+                    else continue;
+                    if (gv[g + gw]) { bi = gi[g + gw] - gi[g]; bj = gj[g + gw] - gj[g]; }
+                    else if (y > ya && gv[g - gw]) { bi = gi[g] - gi[g - gw]; bj = gj[g] - gj[g - gw]; }
+                    else continue;
+                    if (per > 0) {   // east-west the shorter way round the planet
+                        aj -= per * Math.rint(aj / per);
+                        bj -= per * Math.rint(bj / per);
+                    }
+                    int na = (int) Math.ceil(Math.hypot(ai, aj) / d - 0.3), nb = (int) Math.ceil(Math.hypot(bi, bj) / d - 0.3);
+                    na = Math.max(1, na);
+                    nb = Math.max(1, nb);
+                    while ((long) na * nb > MAX_SAMPLES) {
+                        if (na >= nb) na = Math.max(1, MAX_SAMPLES / nb);
+                        else nb = Math.max(1, MAX_SAMPLES / na);
+                    }
+                    count[p] = na * nb;
+                    fa[4 * p] = ai; fa[4 * p + 1] = aj; fa[4 * p + 2] = bi; fa[4 * p + 3] = bj;
+                    if (na * nb > 1) count[p] = (na << 16) | nb;   // packed: more than one sample
                 }
-                if (id.equals("satellite_clear")) id = "satellite";   // its options carry no clouds
-                ExplorerPaint.Options o = opts.get(k);
-                for (int p = 0; p < n; p++) dst[off + p] = ExplorerPaint.colour(id, r, p, o, doy);
+            int p0 = 0;
+            while (p0 < n) {
+                if (cancelled.getAsBoolean()) return;
+                // a chunk of pixels whose samples fit CHUNK
+                int p1 = p0, m = 0;
+                while (p1 < n) {
+                    int c = samples(count[p1]);
+                    if (m > 0 && m + c > CHUNK) break;
+                    m += c;
+                    p1++;
+                }
+                ExplorerRaster.Raster r = new ExplorerRaster.Raster(Math.max(1, m));
+                r.pixelM = pixelM;
+                int s = 0;
+                for (int p = p0; p < p1; p++) {
+                    int c = count[p];
+                    if (c == 0) continue;
+                    int g = (p / w) * gw + p % w;
+                    if (c == 1) {
+                        r.ni[s] = gi[g];
+                        r.nj[s] = gj[g];
+                        r.valid[s++] = true;
+                        continue;
+                    }
+                    int na = c >>> 16, nb = c & 0xffff;
+                    double ai = fa[4 * p], aj = fa[4 * p + 1], bi = fa[4 * p + 2], bj = fa[4 * p + 3];
+                    for (int v = 0; v < nb; v++)
+                        for (int u = 0; u < na; u++) {
+                            double fu = (u + 0.5) / na - 0.5, fv = (v + 0.5) / nb - 0.5;
+                            r.ni[s] = gi[g] + fu * ai + fv * bi;
+                            r.nj[s] = gj[g] + fu * aj + fv * bj;
+                            r.valid[s++] = true;
+                        }
+                }
+                ExplorerRaster.gather(r, src);
+                for (int k = 0; k < layers.size(); k++) {
+                    String id = layers.get(k);
+                    int[] dst = out[k];
+                    int q = 0;
+                    if (id.equals(SEA_MASK)) {   // 1 where most of the pixel is sea or lake (as the page's seamask), else 0
+                        for (int p = p0; p < p1; p++) {
+                            int c = samples(count[p]), wet = 0;
+                            for (int e = q + c; q < e; q++)
+                                if (r.valid[q] && r.elev != null && (r.elev[q] < 0 || (r.water != null && r.water[q] == 2))) wet++;
+                            dst[off + p] = 2 * wet > c ? 1 : 0;
+                        }
+                        continue;
+                    }
+                    if (id.equals("satellite_clear")) id = "satellite";   // its options carry no clouds
+                    ExplorerPaint.Options o = opts.get(k);
+                    for (int p = p0; p < p1; p++) {
+                        int c = samples(count[p]);
+                        if (c == 0) { dst[off + p] = 0; continue; }
+                        if (c == 1) { dst[off + p] = ExplorerPaint.colour(id, r, q++, o, doy); continue; }
+                        dst[off + p] = average(id, r, q, c, o, doy);
+                        q += c;
+                    }
+                }
+                p0 = p1;
             }
         });
+    }
+
+    /** Samples of a pixel from its packed count (0 off the map, 1, or na << 16 | nb). */
+    private static int samples(int c) {
+        return c <= 1 ? c : (c >>> 16) * (c & 0xffff);
+    }
+
+    /** The mean colour of samples [q, q + c) (alpha-weighted, so a transparent sample does not darken the rest). */
+    private static int average(String id, ExplorerRaster.Raster r, int q, int c, ExplorerPaint.Options o, double doy) {
+        long sa = 0, sr = 0, sg = 0, sb = 0;
+        for (int k = 0; k < c; k++) {
+            int v = ExplorerPaint.colour(id, r, q + k, o, doy);
+            int a = v >>> 24;
+            if (a == 0) continue;
+            sa += a;
+            sr += (long) ((v >> 16) & 255) * a;
+            sg += (long) ((v >> 8) & 255) * a;
+            sb += (long) (v & 255) * a;
+        }
+        if (sa == 0) return 0;
+        int a = (int) ((sa + c / 2) / c);
+        return (a << 24) | (int) ((sr + sa / 2) / sa) << 16 | (int) ((sg + sa / 2) / sa) << 8 | (int) ((sb + sa / 2) / sa);
     }
 
     /** The data a set of layers needs. */
@@ -146,6 +272,7 @@ final class ExplorerRender {
         ExplorerRaster.WeatherGrid wg = (needs & ExplorerRaster.WEATHER) != 0 ? planetWeather(clock, () -> false) : null;
         long clk = wg != null ? wg.clock : ExplorerWeather.time(clock)[0];
         ExplorerRaster.Sources src = new ExplorerRaster.Sources(ExplorerRaster.Detail.PLANET, 0, needs, wg, clk);
+        src.groundMetric = true;
         int[][] out = new int[layers.size()][w * h];
         float pixelM = (float) (WorldPlanet.periodMetres() / w);
         paintRows(w, 0, h, (x, y, o) -> {
