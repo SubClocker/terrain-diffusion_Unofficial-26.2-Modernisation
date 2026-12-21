@@ -781,6 +781,25 @@ public final class Gcm {
         return 86.4 * (ph.precnv[j] + ph.precls[j]);
     }
 
+    /** Relative humidity (0..1.2, over water) of level k at point j: q / q_sat(T, σ p_s) (SPEEDY's own q_sat). */
+    double relHumidity(int j, int k) {
+        double qs = SpeedyPhysics.qsat(gt[k][j], fsg[k] * gps[j]);
+        return Math.max(0, Math.min(1.2, gq[k][j] / Math.max(1e-9, qs)));
+    }
+
+    /** Relative humidity at pressure p (Pa) at point j, linear in ln p between the levels. */
+    double relHumidityAt(int j, double p) {
+        double ps = gps[j] * SpeedyPhysics.P0, lp = Math.log(p);
+        for (int k = 0; k < NLEV - 1; k++) {
+            double p0 = fsg[k] * ps, p1 = fsg[k + 1] * ps;
+            if (p <= p1 && p >= p0) {
+                double w = (lp - Math.log(p0)) / (Math.log(p1) - Math.log(p0));
+                return relHumidity(j, k) + w * (relHumidity(j, k + 1) - relHumidity(j, k));
+            }
+        }
+        return relHumidity(j, p < fsg[0] * ps ? 0 : NLEV - 1);
+    }
+
     /** Linear interpolation in ln p of a grid field [k][j] to pressure p (Pa) at point j (bottom value below ground). */
     double atPressure(double[][] f, int j, double p) {
         double ps = gps[j] * SpeedyPhysics.P0;

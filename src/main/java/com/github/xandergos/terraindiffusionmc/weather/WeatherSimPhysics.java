@@ -21,10 +21,12 @@ import static com.github.xandergos.terraindiffusionmc.weather.WeatherSim.*;
  *   latent cooling of the boundary layer (rain-cooled air, cold pools); the boundary layer's bulk surface exchange and
  *   depth (encroachment over a heating sea, the day's growth over land); CAPE and CIN of the boundary-layer parcel; the
  *   convective mass flux and its rain, downdraft cooling and anvil detrainment.</li>
- *   <li><b>Closure</b>: the large-scale condensation forcing inferred from {@link WeatherModel}'s climate-calibrated
- *   synoptic rain (the stand-in for the L2 core until S2: ascent with a first-baroclinic-mode profile, its condensation
- *   divided by a precipitation efficiency); the warm-advection ascent (thermodynamic method, a fraction κ of the full
- *   adiabatic balance); the large-scale moisture of the free layers relaxed to the forcing's humidity; the CAPE closure
+ *   <li><b>Closure</b>: the large-scale condensation forcing from {@link WeatherModel.LargeScale} (the climate's rate
+ *   for the day, or a planet's GCM's bias-corrected rate, spread over the moving rain areas; ascent with a
+ *   first-baroclinic-mode profile, its condensation divided by a precipitation efficiency, times the class calibration
+ *   {@link RainCalibration}); the rain areas' shield moistened towards near-saturation (booked moisture convergence);
+ *   the land's evaporation limited by Budyko's curve and the energy available; the warm-advection ascent
+ *   (thermodynamic method, a fraction κ of the full adiabatic balance); the large-scale moisture of the free layers relaxed to the forcing's humidity; the CAPE closure
  *   of the convection (CAPE consumed in τ_c = 1 h; Fritsch &amp; Chappell 1980, Kain &amp; Fritsch 1990) and its trigger
  *   (CIN against the boundary layer's turbulent energy, Mapes 2000, or the lifting displacement); every constant of
  *   {@link CloudMicro}.</li>
@@ -37,14 +39,16 @@ import static com.github.xandergos.terraindiffusionmc.weather.WeatherSim.*;
 final class WeatherSimPhysics {
     /** Model seconds per game second (D1). */
     static final double TAU = 72.0;
-    /** Precipitation efficiency of the large-scale condensation forcing (closure, fitted to the legacy climate rain). */
-    static double EPS_LS = 1.5;
+    /** Precipitation efficiency of the large-scale condensation (Sui et al. 2007, Market et al. 2003). */
+    static final double PRECIP_EFF = 0.4;
     /** Fraction κ of the warm-advection ascent (closure). */
     static double KAPPA_WTA = 0.25;
     /** Large-scale relaxation time of the column's air mass and moisture (s of τ): the stand-in for L2 advection. */
-    static final double TAU_LS = 2 * 86400.0, TAU_FT = 6 * 3600.0;
+    static final double TAU_LS = 2 * 86400.0, TAU_FT = 6 * 3600.0, TAU_LS_FT = 86400.0;
     /** Convective adjustment time (s of τ). */
     static final double TAU_CONV = 3600.0;
+    /** The rain areas' shield aloft (see step): its middle and high layers' humidity and the time to reach it (s). */
+    static final double RH_SHIELD_MID = 0.85, RH_SHIELD_HIGH = 0.75, TAU_SHIELD = 3 * 3600.0;
     /** Critical relative humidities (closure): boundary-layer top, middle layer, ice layers. */
     static final double RHC_BL = 0.80, RHC_MID = 0.80, RHC_ICE = 0.80;
     /**
@@ -58,6 +62,18 @@ final class WeatherSimPhysics {
 
     /** Debug budget (kg m⁻² s⁻¹ summed over cell-steps): headless harness only. */
     static final double[] BUD = new double[24];
+    /** The same per climate class (P < 500, 500-1100, > 1100 mm × sea, land below 800 m, above): headless harness only. */
+    static final double[][] BUDC = new double[9][24];
+    private double[] bud = BUD, budTarget;
+
+    /** Adds this step's budget terms to the global and the class sums (harness only). */
+    private void flushBudget() {
+        if (!BUDGET || budTarget == null) return;
+        for (int i = 0; i < 24; i++) {
+            budTarget[i] += bud[i];
+            synchronized (BUD) { BUD[i] += bud[i]; }
+        }
+    }
     static boolean BUDGET = false;
     final MoistAdiabat.Profile prof = new MoistAdiabat.Profile();
     final MoistAdiabat.Parcel parcel = new MoistAdiabat.Parcel();
@@ -99,6 +115,14 @@ final class WeatherSimPhysics {
      */
     void step(float[][] f, int k, float land, float zg, float tclim, float pClim, float[] st, double dtGame) {
         final double d = TAU * dtGame;
+        if (BUDGET) {
+            int pb = Double.isNaN(pClim) || pClim < 500 ? 0 : pClim < 1100 ? 1 : 2;
+            int eb = land < 0.5 ? 0 : zg < 800 ? 1 : 2;
+            bud = BUDC[pb * 3 + eb];
+            double[] b0 = bud;
+            bud = new double[24];
+            budTarget = b0;
+        }
         // ---- the large-scale weather over the cell ----
         double hum = f[F_HUM][k], heat = f[F_HEAT][k];
         double rainLs = f[F_RAIN][k];
@@ -123,8 +147,22 @@ final class WeatherSimPhysics {
         at = (at + d * (kx * tsMean + tl / TAU_LS)) / (1 + d * (kx + 1 / TAU_LS));
         double pg = MoistAdiabat.pressure(zg);
         double qL = hum * qsW(tl, pg);
-        double qSfc = land * qL + (1 - land) * 0.98 * qsW(sst, pg);
-        double kq = kx * (qSfc > q ? 1 : 0.3);
+        // land: the bulk formula from a saturated surface at the ground's temperature of the hour, times the soil's
+        // moisture availability β (Manabe 1969's bucket), taken from the long run: Budyko's (1974) curve
+        // E/P = [φ tanh(1/φ)(1 − e^−φ)]^½ of the aridity index φ = PET/P, and β = E/PET (closure: PET from the annual mean
+        // temperature as Thornthwaite's annual totals run, 400 + 40·T mm, at least 250). Before, the ground gave the air
+        // the climate's humidity whatever the rain: 0.2-0.45 mm/h of evaporation where the climate has 0.05-0.15
+        double qSfc = land * qsW(tl + swing, pg) + (1 - land) * 0.98 * qsW(sst, pg);
+        double avail = land * budykoAvailability(pClim, tclim) + (1 - land);
+        double kq = kx * (qSfc > q ? avail * RainCalibration.evaporation(pClim, land, zg) : 0.3);
+        // and no more than the energy available: the potential rate of the day's air temperature (as Thornthwaite's
+        // monthly totals run, about 60 mm a year per °C, at least 50; half as much again by day)
+        if (land > 0 && qSfc > q) {
+            double flux = kq * (qSfc - q) * 1.15 * h;   // kg m⁻² s⁻¹ (the layer's mass ~1.15 kg m⁻³ × h)
+            double petNow = Math.max(50, 60 * tl) * (swing > 0 ? 1.5 : 0.5);
+            double cap = land * petNow / (8766 * 3600.0) + (1 - land) * flux;
+            if (flux > cap) kq *= cap / flux;
+        }
         final double qPre0 = q;
         q = (q + d * (kq * qSfc + qL / TAU_LS)) / (1 + d * (kq + 1 / TAU_LS));
         // depth: over land the day's thermals (as the legacy target, on hours of τ); over sea the buoyancy flux deepens it
@@ -141,7 +179,7 @@ final class WeatherSimPhysics {
         double wth = ch * wind * Math.max(0, sst - at);
         double hSea = h + d * (1.4 * wth / (0.004 * h) - 3e-6 * h + (h < 400 ? (400 - h) / 21600.0 : 0));
         h = Math.max(250, Math.min(3000, land * hLand + (1 - land) * hSea));
-        final double qPre = q; if (BUDGET) BUD[8] += (q - qPre0) * 1.15 * h / d;
+        final double qPre = q; if (BUDGET) bud[8] += (q - qPre0) * 1.15 * h / d;
         double tNow = at + land * swing;   // the near-ground air now (the day's swing over land)
 
         // ---- the column's profile ----
@@ -151,7 +189,10 @@ final class WeatherSimPhysics {
         double massBl = rhoBl * h;
         double z2b = Math.min(zt - 2500, Math.max(zTop + 300, 2500)), z2t = Math.min(zt - 1200, Math.max(z2b + 1500, 6500));
         double z3b = z2t, z3t = zt;
-        double z2 = 0.5 * (z2b + z2t), z3 = 0.5 * (z3b + z3t);
+        // the middle layer's level (its temperature and saturation) is fixed at 4.5 km where the ground and boundary layer
+        // allow: its air carried over high ground keeps its saturation (the orographic lift is the S5 source's; a level
+        // following the boundary-layer top lifted the carried air by up to ~700 m over mountains, a spurious condensation)
+        double z2 = Math.min(z2t - 500, Math.max(z2b + 500, 4500)), z3 = 0.5 * (z3b + z3t);
         double t2 = prof.free(z2), t3 = prof.free(z3);
         double p2 = MoistAdiabat.pressure(z2), p3 = MoistAdiabat.pressure(z3);
         double rho2 = p2 * 100 / (Thermo.RD * (t2 + Thermo.T0)), rho3 = p3 * 100 / (Thermo.RD * (t3 + Thermo.T0));
@@ -162,8 +203,15 @@ final class WeatherSimPhysics {
         double qv3 = Math.max(0, st[QV3]) * 1e-3, qi3 = Math.max(0, st[QI3]) * 1e-3;
 
         // ---- large-scale forcing of the water ----
-        // (1) the synoptic condensation: ascent with a first-baroclinic profile sin(πσ) through the moisture lapse
-        double pLs = 8.0 * rainLs * rainLs / 3600.0;   // kg m⁻² s⁻¹ of the forcing's rain
+        // (1) the synoptic condensation: ascent with a first-baroclinic profile sin(πσ) through the moisture lapse. Its
+        // amount is the large-scale precipitation of the forcing (WeatherModel.LargeScale: the climate's rate for the
+        // day, or a planet's GCM's bias-corrected rate, on the moving rain areas) times the class calibration ε
+        // (RainCalibration, PLAN §5.2), so that the column's long-run rain is the climate map's
+        double occ = f[F_OCC][k];
+        // divided by the precipitation efficiency of large-scale ascent: of the water it condenses about 40 % reaches the
+        // ground, the rest re-evaporates below and around the cloud or is carried off as cloud (Sui, Li &amp; Yang 2007;
+        // Market et al. 2003: 0.3-0.5), so the condensation is P / 0.4 (the sinks of (4) and the microphysics take the rest)
+        double pLs = Math.max(0, f[F_LSR][k]) / 3600.0 / PRECIP_EFF * RainCalibration.amount(pClim, land, zg);   // kg m⁻² s⁻¹
         double z1 = zTop;
         double s1 = Math.sin(Math.PI * Math.min(0.5, (z1 - zg) / Math.max(1000, zt - zg)));
         double s2 = Math.sin(Math.PI * (z2 - zg) / Math.max(1000, zt - zg));
@@ -176,10 +224,9 @@ final class WeatherSimPhysics {
             gs = g1 + g2 + g3;
         }
         if (pLs > 0 && gs > 0) {
-            double cond = pLs / EPS_LS;
-            c1 = cond * g1 / gs / massBl;
-            c2 = cond * g2 / gs / m2;
-            c3 = cond * g3 / gs / m3;
+            c1 = pLs * g1 / gs / massBl;
+            c2 = pLs * g2 / gs / m2;
+            c3 = pLs * g3 / gs / m3;
         }
         // (2) warm-advection ascent (or cold-advection descent) of the free layers
         double wta = f[F_WTA][k];
@@ -188,32 +235,61 @@ final class WeatherSimPhysics {
         // (3) orographic condensation (Smith-Barstad source), shared by the low and middle layers over the moist scale height
         // SB04's source is the condensation of saturated air (its upstream air is assumed saturated). Unsaturated air
         // lifted a few hundred metres only cools towards saturation: closure, the source fades in from 60 % to 95 %
-        // relative humidity of the layer; the descent's drying acts on any air, in proportion to its humidity
+        // relative humidity of the layer; the descent's drying acts in proportion to the humidity.
+        // SB04's whole theory is that of saturated flow: in fair weather (a dry free troposphere over a moist boundary
+        // layer) the lifted air does not condense and the descending air has no hydrometeors to evaporate. Closure: the
+        // source acts as the lower free troposphere nears saturation (the large-scale weather's rain areas, where the
+        // middle layer is cloudy), fading in from 70 % to 95 %. Without it the source's long-wave part (the real part of
+        // 1/(1 − i m H_w), ∝ −|k| ĥ: ascent over basins and the sea between ranges, descent over high ground) acted all
+        // the time, an extra 0.3-0.4 mm/h over the sea and as much drying over the land; the climate map already holds the
+        // long-run orographic pattern, so the source should only shape the rain of the weather that brings it
         double oro = f[F_ORO][k];
         double rh1 = Math.min(1, q / qsW(tTop, pTop)), rh2o = Math.min(1, qt2 / qs2);
-        c1 += 0.6 * oro / massBl * (oro > 0 ? smooth(0.6, 0.95, rh1) : rh1);
-        c2 += 0.4 * oro / m2 * (oro > 0 ? smooth(0.6, 0.95, rh2o) : rh2o);
-        if (BUDGET) { BUD[0] += c1 * massBl; BUD[1] += c2 * m2; BUD[2] += c3 * m3; BUD[3] += oro; BUD[4] += pLs; BUD[23] += 1; }
-        q = Math.max(0.05 * qsW(tTop, pTop), q + d * c1);
-        qt2 = Math.max(0.03 * qs2, qt2 + d * c2);
-        qv3 = Math.max(0.03 * qsi3, qv3 + d * c3);
-        // (4) the free layers' moisture relaxed to the large-scale humidity
+        double satFt = smooth(0.7, 0.95, rh2o);
+        double o1 = 0.6 * oro / massBl * (oro > 0 ? smooth(0.6, 0.95, rh1) : rh1) * satFt;
+        double o2 = 0.4 * oro / m2 * (oro > 0 ? 1 : rh2o) * satFt;
+        c1 += o1;
+        c2 += o2;
+        if (BUDGET) { bud[0] += c1 * massBl; bud[1] += c2 * m2; bud[2] += c3 * m3; bud[3] += o1 * massBl + o2 * m2; bud[4] += pLs; bud[23] += 1; }
+        // (4) the free layers' moisture relaxed towards the large-scale humidity (before the forcing's water is added)
         // the free troposphere is as dry as the climate (closure): subtropical deserts and dry summers sit under dry
         // sinking air (RH 20-35 %), wet climates under moist air; the day's humidity scales it
         double dryAloft = 0.55 + 0.45 * smooth(300, 1200, Double.isNaN(pClim) ? 800 : pClim);
         double rh2t = (0.10 + 0.70 * hum) * dryAloft, rh3t = (0.10 + 0.70 * hum) * dryAloft;
-        // inside the large-scale weather's rain the air aloft is rising and saturated (its condensation below is what
-        // that ascent condenses once saturated): the frontal cloud sheet
-        double sheet = smooth(0.1, 0.4, rainLs);
-        rh2t += (1.02 - rh2t) * sheet;
-        rh3t += (1.02 - rh3t) * sheet;
-        // outside the large-scale weather's rain the air aloft is sinking around it and dries 4 times as fast (closure:
-        // the forcing's rain areas move with the slow steering while the air crosses them at the layer winds, so air
-        // leaving an ascent area descends; without this its cloud would rain on for hundreds of km downwind)
-        double rft = 1 - Math.exp(-d / (TAU_FT * (0.25 - 0.17 * smooth(0.1, 0.4, rainLs) + 0.75 * smooth(0.05, 0.3, rainLs) * (1 - smooth(0.1, 0.4, rainLs)))));
-        if (BUDGET) { BUD[5] += (rh2t * qs2 - qt2) * rft * m2 / d; BUD[6] += (rh3t * qsi3 - qv3) * rft * m3 / d; }
-        qt2 += (rh2t * qs2 - qt2) * rft;
-        qv3 += (rh3t * qsi3 - qv3) * rft;
+        // a planet's GCM: the free troposphere's humidity is its own at 500 and 300 hPa (its subsidence and moisture
+        // convergence in it), relative to the column's temperature there
+        if (!Float.isNaN(f[F_RH2][k])) rh2t = f[F_RH2][k];
+        if (!Float.isNaN(f[F_RH3][k])) rh3t = f[F_RH3][k];
+        // Drying (subsidence, divergence) outside the large-scale weather's rain areas, fastest well away from them
+        // (closure: the rain areas move with the slow steering while the air crosses them at the layer winds, so air
+        // leaving an ascent area descends; without this its cloud would rain on for hundreds of km downwind); none
+        // inside them, where the air rises. Moistening towards the large-scale humidity only slowly (a model day): the
+        // water of the rain areas' cloud sheets is the forcing's own (1), so nothing is condensed that the climate's
+        // (or the GCM's) precipitation does not supply (WP2 §6.2: relaxation is booked, not a hidden source)
+        double sheet = smooth(0.1, 0.4, occ);
+        double rDry = (1 - sheet) * (1 - Math.exp(-d / (TAU_FT * (0.25 + 0.75 * smooth(0.05, 0.3, occ)))));
+        // Inside the rain areas the air aloft is air that rose from the moist boundary layer upstream (the warm conveyor
+        // belt, slantwise: Browning 1990; Harrold 1973): the shield's middle layer is near saturation and its high layer
+        // moist, which a layer moved across the area and moistened only by the condensation forcing never reached (the
+        // area moved on before the dry air it entered with was saturated: rain only in the cores, 5-10 times too
+        // rarely). Closure: towards 85 % (middle: just past the cloud's onset at RH_c, no rain by itself) and 75 % of ice
+        // saturation (high) at the shield's ascent, in 3 hours of model time; booked as the large-scale moisture
+        // convergence it is (the calibration's ε then holds the amount)
+        double shield = smooth(0.02, 0.25, occ);
+        double rWet = 1 - Math.exp(-d / (TAU_LS_FT + (TAU_SHIELD - TAU_LS_FT) * shield));
+        rh2t += (RH_SHIELD_MID - rh2t) * shield * (rh2t < RH_SHIELD_MID ? 1 : 0);
+        rh3t += (RH_SHIELD_HIGH - rh3t) * shield * (rh3t < RH_SHIELD_HIGH ? 1 : 0);
+        double x2 = rh2t * qs2 - qt2, x3 = rh3t * qsi3 - qv3;
+        x2 *= x2 < 0 ? rDry : rWet;
+        x3 *= x3 < 0 ? rDry : rWet;
+        // the shield's moistening is the boundary layer's air lifted (water conserved): it is taken from the boundary
+        // layer's water above 40 % of its saturation, and no more than that holds
+        if (BUDGET) { bud[5] += x2 * m2 / d; bud[6] += x3 * m3 / d; }
+        qt2 += x2;
+        qv3 += x3;
+        q = Math.max(0.05 * qsW(tTop, pTop), q + d * c1);
+        qt2 = Math.max(0.03 * qs2, qt2 + d * c2);
+        qv3 = Math.max(0.03 * qsi3, qv3 + d * c3);
 
         // (5) entrainment at the boundary-layer top mixes the free air's drier air down (closure: w_e = 5 mm/s, the
         // middle of the 3-7 mm/s measured for stratocumulus tops, Stevens 2002; the free air above the top as moist
@@ -222,7 +298,7 @@ final class WeatherSimPhysics {
         double qAbove = rhFree * qsW(prof.free(zTop + 300), MoistAdiabat.pressure(zTop + 300));
         if (qAbove < q) q += (qAbove - q) * (1 - Math.exp(-d * W_ENTRAIN / h));
         double fluxR = 0, fluxS = 0;   // precipitation flux falling out of a layer (kg m⁻² s⁻¹)
-        if (BUDGET) BUD[7] += (q - qPre) * massBl / d;
+        if (BUDGET) bud[7] += (q - qPre) * massBl / d;
         // ---- high layer: ice ----
         double qNuc = Math.min(qsw3, 1.3 * qsi3);
         double nuc = CloudMicro.condensate(qv3, qNuc, 0.85) * (1 - Math.exp(-d / 600.0));
@@ -237,11 +313,11 @@ final class WeatherSimPhysics {
         double auto3 = qi3 * (1 - Math.exp(-d * CloudMicro.iceAutoconversion(qi3, t3) / Math.max(1e-12, qi3)));
         qi3 -= auto3;
         fluxS += auto3 * m3 / d;
-        if (BUDGET) { BUD[9] += auto3 * m3 / d; BUD[10] += nuc * m3 / d; }
+        if (BUDGET) { bud[9] += auto3 * m3 / d; bud[10] += nuc * m3 / d; }
         double sed3 = qi3 * (1 - Math.exp(-d * CloudMicro.V_ICE / (z3t - z3b)));
         qi3 -= sed3;
         qi2 += sed3 * m3 / m2;   // fall streaks into the middle layer
-        if (BUDGET) BUD[11] += sed3 * m3 / d;
+        if (BUDGET) bud[11] += sed3 * m3 / d;
 
         // ---- middle layer: vapour + liquid, ice ----
         double ql2, a2l;
@@ -275,11 +351,11 @@ final class WeatherSimPhysics {
         qt2 -= auto2;
         ql2 -= auto2;
         if (t2 < -5) fluxS += auto2 * m2 / d; else fluxR += auto2 * m2 / d;
-        if (BUDGET) BUD[12] += auto2 * m2 / d;
+        if (BUDGET) bud[12] += auto2 * m2 / d;
         double auto2i = qi2 * (1 - Math.exp(-d * CloudMicro.iceAutoconversion(qi2, t2) / Math.max(1e-12, qi2)));
         qi2 -= auto2i;
         fluxS += auto2i * m2 / d;
-        if (BUDGET) BUD[13] += auto2i * m2 / d;
+        if (BUDGET) bud[13] += auto2i * m2 / d;
         // collection by the rain and snow from above (seeder-feeder) and riming/aggregation
         double qr = CloudMicro.rainContent(fluxR, rho2), qsn = CloudMicro.snowContent(fluxS, rho2);
         double accL = ql2 <= 0 ? 0 : ql2 * (1 - Math.exp(-d * (CloudMicro.accretion(1, qr) + CloudMicro.snowCollection(1, qsn, true, t2))));
@@ -298,7 +374,7 @@ final class WeatherSimPhysics {
                 * CloudMicro.evaporation(CloudMicro.snowContent(fluxS, rho2), qv2, qsi2, p2 * 100, rho2));
         fluxR -= evR;
         fluxS -= evS;
-        if (BUDGET) { BUD[14] += (accL + accI) * m2 / d; BUD[15] += evR + evS; }
+        if (BUDGET) { bud[14] += (accL + accI) * m2 / d; bud[15] += evR + evS; }
         qt2 += (evR + evS) * d / m2;
         if (t2 > 0 && fluxS > 0) {   // a warm middle layer melts the snow
             fluxR += fluxS;
@@ -330,7 +406,7 @@ final class WeatherSimPhysics {
         double coll = CloudMicro.accretion(ql1, qr1) + CloudMicro.snowCollection(ql1, qs1, true, tTop);
         double out1 = Math.min(ql1, (drizzle + coll) * d) * rhoBl * depth1 / d;   // kg m⁻² s⁻¹
         if (tTop < -5) fluxS += out1; else fluxR += out1;
-        if (BUDGET) { BUD[16] += out1; BUD[21] += Math.min(ql1, drizzle * d) * rhoBl * depth1 / d; }
+        if (BUDGET) { bud[16] += out1; bud[21] += Math.min(ql1, drizzle * d) * rhoBl * depth1 / d; }
         q -= out1 * d / massBl;
 
         // ---- convection (S6) ----
@@ -396,52 +472,11 @@ final class WeatherSimPhysics {
         double pStrat = fluxR + fluxS;
         double pTot = pStrat + pConv;
         double pmm = pTot * 3600.0;
-        if (BUDGET) { BUD[17] += eR + eS; BUD[18] += pConv; BUD[19] += pStrat; BUD[20] += pmm > 0.18 ? 1 : 0; }
+        if (BUDGET) { bud[17] += eR + eS; bud[18] += pConv; bud[19] += pStrat; bud[20] += pmm > 0.18 ? 1 : 0; }
 
         // ---- precipitation type: Bourgouin (2000) energy areas of the wet-bulb profile ----
-        float warmNose = 0, coldLayer = 0, snowF = 0;
-        // (a freezing level 2 km above the ground melts everything: rain, nothing to work out; most cells)
-        if (pmm > 0.01 && !(Double.isNaN(zFrz) || zFrz - zg > 2000)) {
-            double rhBl = Math.min(1, q / Math.max(1e-9, qsW(tNow, pg)));
-            double rhFt = Math.min(1, Math.max(0.05, qv2 / qs2));
-            double areaCold = 0, areaWarm = 0;
-            boolean inCold = true;
-            double twSfc0 = Thermo.wetBulb(tNow, rhBl, pg);
-            // a warm nose needs air above 0 °C over a cold surface layer: an inversion at the boundary-layer top with
-            // the free air there near or above freezing. Otherwise the wet bulb falls steadily with height (~5.5 K/km)
-            // and the areas follow from the surface wet bulb alone; the walk is only for the warm-nose columns
-            boolean nose = tNow < 4 && prof.inversion() > 0.5 && prof.free(zTop + 100) > -1;
-            if (!nose) {
-                double a = twSfc0 * twSfc0 / (2 * 0.0055);
-                if (twSfc0 >= 0) areaWarm = a; else areaCold = a;
-            }
-            // from the ground up: the surface-based cold layer, then the warm nose above it
-            for (double z = zg + 125; nose && z < zg + 5000; z += 250) {
-                double t = prof.temperature(z);
-                double tw = Thermo.wetBulb(t, z <= zTop ? rhBl : rhFt, MoistAdiabat.pressure(z));
-                if (inCold) {
-                    if (tw < 0) areaCold += -tw * 250;
-                    else inCold = false;
-                }
-                if (!inCold) {
-                    if (tw > 0) areaWarm += tw * 250;
-                    else break;
-                }
-            }
-            double twSfc = twSfc0;
-            if (twSfc >= 0) {   // no surface-based cold layer: the warm layer reaches the ground
-                coldLayer = 0;
-                warmNose = 0;
-            } else {
-                coldLayer = (float) areaCold;
-                warmNose = (float) areaWarm;
-            }
-            // the share of snow at the ground: snow from aloft melts with the warm area it falls through (closure)
-            double melt = Math.min(1, (twSfc >= 0 ? areaWarm + areaCold * 0 : areaWarm) / Thermo.MELT_COMPLETE);
-            double snowAloft = fluxS + (zFrz > zTop || Double.isNaN(zFrz) ? 0 : pConv);
-            snowF = (float) Math.max(Thermo.snowProbability(twSfc) * (twSfc < 0 && areaWarm < Thermo.MELT_PARTIAL ? 1 : 0),
-                    snowAloft * (1 - melt) / Math.max(1e-12, pTot));
-        }
+        precipType(pmm, zFrz, zg, q, tNow, pg, qv2, qs2, zTop, fluxS, pConv, pTot);
+        float warmNose = ptype[0], coldLayer = ptype[1], snowF = ptype[2];
 
         // ---- cloud covers and the diagnosed genus ----
         double a3 = CloudMicro.cover(qv3 + qi3, qsi3, RHC_ICE) * Math.min(1, qi3 / 2e-6);
@@ -476,20 +511,9 @@ final class WeatherSimPhysics {
                 * smooth(1, 3, sst - at));
 
         // mountain waves: stable flow over a ridge; trapped lee waves (Scorer 1949 two-layer criterion) in the low cloud
-        double ridge = f[F_RIDGE][k], relief = Math.max(0, ridge - zg);
-        double um = Math.hypot(f[F_UM][k], f[F_VM][k]), ug = Math.hypot(f[F_UG][k], f[F_VG][k]);
-        double gammaLow = (prof.free(zTop + 100) - prof.free(z2b)) / Math.max(300, z2b - zTop - 100);
-        double n1sq = G / (tTop + Thermo.T0) * (MoistAdiabat.GAMMA_DRY - gammaLow) + (inv > 0 ? G / (tTop + Thermo.T0) * inv / 500 : 0);
-        double gammaMid = (prof.free(z2b) - prof.free(z2t)) / Math.max(500, z2t - z2b);
-        double n2sq = G / (t2 + Thermo.T0) * (MoistAdiabat.GAMMA_DRY - gammaMid);
-        double l1 = n1sq / Math.max(1, ug * ug), l2 = n2sq / Math.max(1, um * um), hLow = Math.max(500, z2b - zg);
-        double trap = (l1 - l2) / (Math.PI * Math.PI / (4 * hLow * hLow));
-        double froude = Math.sqrt(Math.max(1e-6, n1sq)) * relief / Math.max(1, ug);
         double rh2 = qv2 / qs2;
-        float lens = sat(smooth(150, 800, relief) * smooth(8, 14, um) * smooth(0.6e-4, 1.2e-4, n2sq)
-                * smooth(0.55, 0.75, rh2) * (1 - smooth(0.6, 0.9, a2)) * smooth(0.2, 0.6, froude) * (1 - sat(sc * 3)));
-        float waves = sat(smooth(150, 600, relief) * smooth(1.0, 2.0, trap) * smooth(5, 9, ug) * smooth(0.5, 0.8, Math.max(a1, q / qsTop))
-                * (1 - sat(sc * 3)));
+        mountainWaves(f, k, zg, zTop, z2b, z2t, tTop, t2, inv, rh2, a1, a2, q / qsTop, sc);
+        float lens = ptype[0], waves = ptype[1];
 
         // genus code per layer (for statistics and maps): low 0 none 1 Cu 2 Sc 3 St 4 Ns 5 Cb 6 TCu; mid 0 none 1 Ac
         // 2 As 3 lenticular; high 0 none 1 Ci 2 Cs
@@ -540,6 +564,97 @@ final class WeatherSimPhysics {
         st[GENUS] = gl + 8 * gm + 64 * gh;
         st[LWP] = (float) (ql1 * rhoBl * depth1 + Math.max(0, qt2 - qv2) * m2);
         st[IWP] = (float) (qi2 * m2 + qi3 * m3);
+        flushBudget();
+    }
+
+    /** Lenticular and trapped-lee-wave cloud into {@link #ptype} [0] and [1]; split from step. */
+    private void mountainWaves(float[][] f, int k, double zg, double zTop, double z2b, double z2t, double tTop, double t2,
+                               double inv, double rh2, double a1, double a2, double rhTop, double sc) {
+        double ridge = f[F_RIDGE][k], relief = Math.max(0, ridge - zg);
+        double um = Math.hypot(f[F_UM][k], f[F_VM][k]), ug = Math.hypot(f[F_UG][k], f[F_VG][k]);
+        double gammaLow = (prof.free(zTop + 100) - prof.free(z2b)) / Math.max(300, z2b - zTop - 100);
+        double n1sq = G / (tTop + Thermo.T0) * (MoistAdiabat.GAMMA_DRY - gammaLow) + (inv > 0 ? G / (tTop + Thermo.T0) * inv / 500 : 0);
+        double gammaMid = (prof.free(z2b) - prof.free(z2t)) / Math.max(500, z2t - z2b);
+        double n2sq = G / (t2 + Thermo.T0) * (MoistAdiabat.GAMMA_DRY - gammaMid);
+        double l1 = n1sq / Math.max(1, ug * ug), l2 = n2sq / Math.max(1, um * um), hLow = Math.max(500, z2b - zg);
+        double trap = (l1 - l2) / (Math.PI * Math.PI / (4 * hLow * hLow));
+        double froude = Math.sqrt(Math.max(1e-6, n1sq)) * relief / Math.max(1, ug);
+        float lens = sat(smooth(150, 800, relief) * smooth(8, 14, um) * smooth(0.6e-4, 1.2e-4, n2sq)
+                * smooth(0.55, 0.75, rh2) * (1 - smooth(0.6, 0.9, a2)) * smooth(0.2, 0.6, froude) * (1 - sat(sc * 3)));
+        float waves = sat(smooth(150, 600, relief) * smooth(1.0, 2.0, trap) * smooth(5, 9, ug) * smooth(0.5, 0.8, Math.max(a1, rhTop))
+                * (1 - sat(sc * 3)));
+        ptype[0] = lens;
+        ptype[1] = waves;
+    }
+
+    /** Bourgouin precipitation-type areas into {@link #ptype} (warm nose, cold layer, snow share); split from step. */
+    private void precipType(double pmm, double zFrz, double zg, double q, double tNow, double pg, double qv2, double qs2,
+                            double zTop, double fluxS, double pConv, double pTot) {
+        float warmNose = 0, coldLayer = 0, snowF = 0;
+        // (a freezing level 2 km above the ground melts everything: rain, nothing to work out; most cells)
+        if (pmm > 0.01 && !(Double.isNaN(zFrz) || zFrz - zg > 2000)) {
+            double rhBl = Math.min(1, q / Math.max(1e-9, qsW(tNow, pg)));
+            double rhFt = Math.min(1, Math.max(0.05, qv2 / qs2));
+            double areaCold = 0, areaWarm = 0;
+            boolean inCold = true;
+            double twSfc0 = Thermo.wetBulb(tNow, rhBl, pg);
+            // a warm nose needs air above 0 °C over a cold surface layer: an inversion at the boundary-layer top with
+            // the free air there near or above freezing. Otherwise the wet bulb falls steadily with height (~5.5 K/km)
+            // and the areas follow from the surface wet bulb alone; the walk is only for the warm-nose columns
+            boolean nose = tNow < 4 && prof.inversion() > 0.5 && prof.free(zTop + 100) > -1;
+            if (!nose) {
+                double a = twSfc0 * twSfc0 / (2 * 0.0055);
+                if (twSfc0 >= 0) areaWarm = a; else areaCold = a;
+            }
+            // from the ground up: the surface-based cold layer, then the warm nose above it
+            for (double z = zg + 125; nose && z < zg + 5000; z += 250) {
+                double t = prof.temperature(z);
+                double tw = Thermo.wetBulb(t, z <= zTop ? rhBl : rhFt, MoistAdiabat.pressure(z));
+                if (inCold) {
+                    if (tw < 0) areaCold += -tw * 250;
+                    else inCold = false;
+                }
+                if (!inCold) {
+                    if (tw > 0) areaWarm += tw * 250;
+                    else break;
+                }
+            }
+            double twSfc = twSfc0;
+            if (twSfc >= 0) {   // no surface-based cold layer: the warm layer reaches the ground
+                coldLayer = 0;
+                warmNose = 0;
+            } else {
+                coldLayer = (float) areaCold;
+                warmNose = (float) areaWarm;
+            }
+            // the share of snow at the ground: snow from aloft melts with the warm area it falls through (closure)
+            double melt = Math.min(1, (twSfc >= 0 ? areaWarm + areaCold * 0 : areaWarm) / Thermo.MELT_COMPLETE);
+            double snowAloft = fluxS + (zFrz > zTop || Double.isNaN(zFrz) ? 0 : pConv);
+            snowF = (float) Math.max(Thermo.snowProbability(twSfc) * (twSfc < 0 && areaWarm < Thermo.MELT_PARTIAL ? 1 : 0),
+                    snowAloft * (1 - melt) / Math.max(1e-12, pTot));
+        }
+        ptype[0] = warmNose;
+        ptype[1] = coldLayer;
+        ptype[2] = snowF;
+    }
+
+    private final float[] ptype = new float[3];
+
+    /**
+     * The land's long-run moisture availability β = E/PET from Budyko's (1974) curve (see the boundary layer's surface
+     * exchange): annual precipitation (mm) and annual mean temperature (°C).
+     */
+    static double budykoAvailability(double pClim, double tclim) {
+        double p = Double.isNaN(pClim) ? 700 : Math.max(20, pClim);
+        double pet = potentialEvaporation(tclim);
+        double phi = pet / p;
+        double eOverP = Math.sqrt(phi * Math.tanh(1 / phi) * (1 - Math.exp(-phi)));
+        return Math.max(0.03, Math.min(1, eOverP / phi));
+    }
+
+    /** Annual potential evaporation (mm) from the annual mean temperature (°C): about Thornthwaite's annual totals. */
+    static double potentialEvaporation(double tclim) {
+        return Math.max(250, 400 + 40 * (Double.isNaN(tclim) ? 10 : tclim));
     }
 
     /** Sea surface under the cell (°C): the climate's sea with its season and 30 % of the spells (as the legacy sim). */

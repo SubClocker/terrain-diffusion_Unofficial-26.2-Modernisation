@@ -151,6 +151,17 @@ public final class GcmView {
         return p * ratio;
     }
 
+    /** Relative humidity (0..1) of the GCM's lowest level (σ 0.95), at 500 and at 300 hPa, at world metres. */
+    public double[] relHumidity(double xM, double zM) {
+        double[] g = locate(xM, zM);
+        return new double[]{clamp01(both(GcmSnapshot::rhLow, g[0], g[1])), clamp01(both(GcmSnapshot::rh500, g[0], g[1])),
+                clamp01(both(GcmSnapshot::rh300, g[0], g[1]))};
+    }
+
+    private static double clamp01(double v) {
+        return v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+
     /** Large-scale vertical velocity at 500 hPa (Pa/s, negative rising). */
     public double omega500(double xM, double zM) {
         double[] g = locate(xM, zM);
