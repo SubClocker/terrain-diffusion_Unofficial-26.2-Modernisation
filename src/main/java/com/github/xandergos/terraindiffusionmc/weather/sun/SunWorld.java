@@ -83,7 +83,7 @@ public final class SunWorld {
                                 .then(literal("default").executes(c -> setMode(c, "default"))))
                         .then(literal("phi").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .then(literal("auto").executes(c -> setPhi(c, Double.NaN)))
-                                .then(argument("deg", DoubleArgumentType.doubleArg(0, 90))
+                                .then(argument("deg", DoubleArgumentType.doubleArg(-90, 90))
                                         .executes(c -> setPhi(c, DoubleArgumentType.getDouble(c, "deg"))))))));
     }
 
@@ -94,6 +94,7 @@ public final class SunWorld {
     private static void start(MinecraftServer s) {
         server = s;
         SunField.reset();
+        SunField.setMaxLatitude(TerrainDiffusionConfig.readDouble("weather.sun.max_latitude", SunModel.PHI_MAX));
         applyMode();
     }
 
@@ -184,15 +185,37 @@ public final class SunWorld {
         double half = SunModel.halfDayHours(phi, SunModel.declinationDeg(doy));
         long local = SunModel.localTimelineTicks(clock, phi);
         BlockPos pos = BlockPos.containing(src.getPosition());
+        double dec = SunModel.declinationDeg(doy);
+        double civil = SunModel.halfHoursAbove(SunModel.CIVIL_DEG, phi, dec);
         String txt = String.format(java.util.Locale.ROOT,
-                "Sun: %s | phi_eff %.2f deg | %s %02d:%02d solar | alt %.1f az %.0f | day %.2f h (rise %s, set %s) | "
-                        + "timeline tick %d (clock %d) | darken %d | %s",
+                "Sun: %s | phi %.2f deg | %s %02d:%02d solar | alt %.1f az %.0f (%s) | day %.2f h (rise %s, set %s; "
+                        + "civil twilight to %.1f h) | %s | timeline tick %d (clock %d) | darken %d | %s",
                 LocalSun.serverClimate() ? "climate" : "vanilla", phi, Season.format(Season.dayIndex(clock)),
                 (int) sun.hourOfDay(), (int) ((sun.hourOfDay() % 1) * 60), sun.altitudeDeg(), sun.azimuthDeg(),
-                2 * half, hhmm(12 - half, half), hhmm(12 + half, half), Math.floorMod(local, 24000L),
-                Math.floorMod(clock, 24000L), LocalSun.skyDarken(level, pos), SunField.stats());
+                SunModel.twilight(sun.altitudeDeg()).name().toLowerCase(java.util.Locale.ROOT),
+                2 * half, hhmm(12 - half, half), hhmm(12 + half, half), 2 * civil, polarSpell(phi, doy),
+                Math.floorMod(local, 24000L), Math.floorMod(clock, 24000L), LocalSun.skyDarken(level, pos), SunField.stats());
         src.sendSuccess(() -> Component.literal(txt), false);
         return 1;
+    }
+
+    /** "polar night: day 12 of 47" (whole days by the noon sun), or "no polar day or night" (searched a year either way). */
+    static String polarSpell(double phi, double doy) {
+        double today = SunModel.halfDayHours(phi, SunModel.declinationDeg(doy));
+        if (today > 0 && today < 12) return "no polar day or night today";
+        boolean day = today >= 12;
+        int back = 0, ahead = 0;
+        while (back < 366 && same(phi, doy - back - 1, day)) back++;
+        while (ahead < 366 && same(phi, doy + ahead + 1, day)) ahead++;
+        if (back >= 366) return day ? "polar day all year" : "polar night all year";
+        return String.format(java.util.Locale.ROOT, "%s: day %d of %d", day ? "polar day" : "polar night", back + 1,
+                back + ahead + 1);
+    }
+
+    private static boolean same(double phi, double doy, boolean day) {
+        double d = ((doy % Season.DAYS_PER_YEAR) + Season.DAYS_PER_YEAR) % Season.DAYS_PER_YEAR;
+        double h = SunModel.halfDayHours(phi, SunModel.declinationDeg(d));
+        return day ? h >= 12 : h <= 0;
     }
 
     private static String hhmm(double h, double half) {

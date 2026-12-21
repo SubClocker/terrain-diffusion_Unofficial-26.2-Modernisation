@@ -24,8 +24,8 @@ package com.github.xandergos.terraindiffusionmc.weather;
  *   {@link #rainFraction} keeps the year's mean share of rainy time, so the annual totals of the climate
  *   stay about as they were.</li>
  *   <li><b>Sun.</b> An effective latitude, from the sea-level temperature and the amplitude, makes
- *   summer days hotter and winter days flatter (the day-night swing), and places the sun.
- *   Vanilla's day length is unchanged.</li>
+ *   summer days hotter and winter days flatter (the day-night swing), and places the sun
+ *   (the climate sun, {@code SunModel}: day length, polar day and night, twilight).</li>
  * </ul>
  */
 public final class Seasons {
@@ -124,12 +124,15 @@ public final class Seasons {
     }
 
     /**
-     * Effective latitude (degrees, 0..70) of a place, for the sun only: from its sea-level mean temperature and its
-     * seasonal amplitude ({@link #climateAmplitude}).
+     * Effective latitude (degrees, 0..90) of a place, for the sun only: from its sea-level mean temperature and its
+     * seasonal amplitude ({@link #climateAmplitude}). Polar climates come out near their true latitude (from rough
+     * station normals: Eureka 80°N about 80°, Alert 82°N 77°, Utqiagvik 71°N 69°, Vostok 78°S 89°); very continental
+     * subarctic ones run high (Yakutsk 62°N about 71°), maritime ones low (Tromsø 70°N about 48°). Up to 2026-12 it
+     * stopped at 70°, which cut the polar night to 55 days.
      */
     public static float phiEff(float t0, float a) {
         float pt = 62f - 1.9f * t0, pa = (float) (66.0 * (1.0 - StrictMath.exp(-a / 9.0)));
-        return Math.max(0f, Math.min(70f, 0.5f * pt + 0.5f * pa));
+        return Math.max(0f, Math.min(90f, 0.5f * pt + 0.5f * pa));
     }
 
     /** cos of the season: 1 at the summer solstice (21 June), -1 at the winter solstice. */

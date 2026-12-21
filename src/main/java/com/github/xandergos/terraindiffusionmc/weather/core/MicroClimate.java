@@ -263,7 +263,7 @@ public final class MicroClimate {
                 double hs = nt ? 0.0 : sensible(r, sun, cosZ, tile.albedo[floor], snow);
                 if (persistentGate(r, month, snow)) hs = Math.min(hs, MicroState.PERSISTENT_HS_CAP);
                 double dtGame = dt;
-                if (first && nt) dtGame = ticksSinceSunset(tod) / 20.0;           // spin-up: tonight's cooling so far
+                if (first && nt) dtGame = ticksSinceSunset(tod, sun) / 20.0;           // spin-up: tonight's cooling so far
                 double dtEarth = dtGame * 72.0 * (nt ? sun.kNight() : sun.kDay());
                 heat = MicroState.stepHeat(heat, nt, tile.taf[floor], depth, uRim, low, mid, snow, hs, dtEarth);
             } else heat = 0.0;
@@ -300,7 +300,7 @@ public final class MicroClimate {
             double hs = nt ? 0.0 : sensible(r, sun, cosZ, tile.albedo[k], snow);
             if (persistentGate(r, month, snow)) hs = Math.min(hs, MicroState.PERSISTENT_HS_CAP);
             double dtGame = dt;
-            if (first && nt) dtGame = ticksSinceSunset(tod) / 20.0;
+            if (first && nt) dtGame = ticksSinceSunset(tod, sun) / 20.0;
             double dtEarth = dtGame * 72.0 * (nt ? sun.kNight() : sun.kDay());
             double taf = Math.max(1.0, Math.min(2.5, 1.0 + vdF / 500.0));
             heat = MicroState.stepHeat(heat, nt, taf, depth, uRim, low, mid, snow, hs, dtEarth, MicroState.OPEN_DRAIN);
@@ -738,9 +738,24 @@ public final class MicroClimate {
         return tod >= 12000 ? tod - 12000 : 0.0;                                 // sunset at tick 12000 (18:00)
     }
 
+    /**
+     * Clock ticks since the sun set, for the spin-up of tonight's cooling: under the fixed vanilla day sunset is 18:00;
+     * under the climate sun it is the local sunset (12 h + half the day), and in polar night (no sunset for days) at
+     * most half a day, the fixed day's longest spin-up. 0 while the sun is up (ground in terrain shade).
+     */
+    static double ticksSinceSunset(double tod, SunState sun) {
+        if (!SunModel.climateMode()) return ticksSinceSunset(tod);
+        if (sun.up()) return 0.0;
+        double half = sun.dayLengthH() / 2.0;
+        if (half <= 0) return 12000.0;
+        double since = sun.hourOfDay() - (12.0 + half);
+        if (since < 0) since += 24.0;
+        return Math.min(12.0, Math.max(0.0, since)) * 1000.0;
+    }
+
     static double phi(RegionalSample r) {
-        // a planet: the southern hemisphere is the same latitude mirrored (only the north was ever positive)
-        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() && !Float.isNaN(r.phiEffDeg)) return Math.abs(r.phiEffDeg);
+        // a planet: the true signed latitude (the sun of the south has the southern seasons and stands in the north)
+        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() && !Float.isNaN(r.phiEffDeg)) return r.phiEffDeg;
         return r.phiEffDeg > 0f ? r.phiEffDeg : 45.0;
     }
 

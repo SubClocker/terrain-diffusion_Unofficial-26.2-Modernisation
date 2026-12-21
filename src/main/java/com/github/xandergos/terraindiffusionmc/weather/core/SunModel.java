@@ -6,12 +6,22 @@ import com.github.xandergos.terraindiffusionmc.weather.Season;
  * The sun of a place (WP2 S0, decision D3 "climate sun"). Pure Java on {@link StrictMath}, so every machine computes the
  * same values; it feeds the radiation (state) and the sky, the light level and the day-night mechanics.
  *
- * <p><b>Climate sun</b> ({@link #at}): the world has no latitude, so each place has an <i>effective</i> latitude φ_eff
- * from its climate ({@code SunField}, smoothed over ≥ 500 km), capped at {@link #PHI_MAX}. The sun then follows the
- * real astronomy of that latitude on the calendar date of the overworld clock: declination from the day of the year
- * ({@link Season}, the seasonal authority), hour angle 15° per hour from local solar noon at 12:00 of the clock (clock
- * tick 6000, the same everywhere: the world has no longitudes). Day length therefore changes with φ_eff and the date;
- * polar day and polar night happen where φ_eff + |δ| ≥ 90° − 0.833°.
+ * <p><b>Climate sun</b> ({@link #at}): each place has a latitude φ: on a planet world its true signed latitude
+ * ({@code WorldPlanet}), elsewhere an <i>effective</i> latitude from its climate ({@code SunField}, smoothed over
+ * ≥ 500 km). Both run up to the pole ({@link #PHI_MAX}; the config key {@code weather.sun.max_latitude} can lower it,
+ * {@code SunField}). The sun follows the real astronomy of that latitude on the calendar date of the overworld clock:
+ * the declination of the day of the year ({@link #declinationDeg}, Spencer 1971, the series NOAA's solar calculations
+ * use), the hour angle 15° per hour from local solar noon at 12:00 of the clock (clock tick 6000, the same everywhere:
+ * the world has no longitudes). Day length therefore changes with φ and the date; polar day and polar night happen
+ * where |φ| + |δ| ≥ 90° − 0.833°: about six months each at the pole, tapering to a day at the polar circles. Southern
+ * latitudes (planets) have the opposite seasons by the same formulas.
+ *
+ * <p><b>Twilight</b>: below the horizon the sky passes through civil (to {@link #CIVIL_DEG}), nautical (to
+ * {@link #NAUTICAL_DEG}) and astronomical twilight (to {@link #ASTRONOMICAL_DEG}) before full night
+ * ({@link #twilight}). Vanilla's own day already has a dusk band (sky light 15 → 4, the sky light turning blue) between
+ * sun altitudes {@link #ALT_DAY} and {@link #ALT_NIGHT}; {@link #vanillaTickOfDay} lays the real twilight onto it so
+ * vanilla's full night begins at astronomical night. A polar winter's noon twilight is then the dim, blue-lit dusk of
+ * vanilla's evening at the matching depth, not night.
  *
  * <p><b>Vanilla day</b> ({@link #atFixedDay}): the fallback when the climate sun is switched off ({@code weather.sun =
  * vanilla}): sunrise 06:00 and sunset 18:00 every day, the noon height and the energy from φ_eff and the date (the
@@ -24,36 +34,72 @@ public final class SunModel {
     private SunModel() {}
 
     /**
-     * Cap of the effective latitude (degrees). At 70° the polar night lasts about 55 days around the winter solstice and
-     * the midnight sun about 70 days around the summer solstice (with refraction): the effect stays sane for play.
+     * Highest latitude (degrees) of the sun: the pole. (Until 2026-12 effective latitudes were capped at 70°, about 55
+     * days of polar night, "to keep it sane for play"; the user asked for real polar days and nights. The config key
+     * {@code weather.sun.max_latitude} restores a lower cap.) The maths is regular at 90°: cos φ is 6e-17 there, never
+     * zero, and every quotient by it is clamped.
      */
-    public static final double PHI_MAX = 70.0;
+    public static final double PHI_MAX = 90.0;
     /** Sunrise and sunset: upper limb on the horizon with standard refraction (degrees of the centre's altitude). */
     public static final double H0_DEG = -0.833;
+    /** Ends of civil, nautical and astronomical twilight: the sun's centre this far below the horizon (degrees). */
+    public static final double CIVIL_DEG = -6.0, NAUTICAL_DEG = -12.0, ASTRONOMICAL_DEG = -18.0;
 
     private static final double D2R = StrictMath.PI / 180.0, R2D = 180.0 / StrictMath.PI;
 
-    /** Declination (degrees) on day of year doy (continuous, 0 = 1 Jan): Season's formula, on StrictMath. */
+    /**
+     * Declination (degrees) on day of year doy (continuous as {@link Season#doyContinuous}: 0 = 1 Jan at 06:00, the
+     * clock's day start): Spencer's (1971) Fourier series, the one NOAA's "General Solar Position Calculations" use, with
+     * NOAA's fractional year γ = 2π/365 · (day − 1 + (hour − 12)/24) (error under 0.04°). Unlike a pure sine it carries the orbit's
+     * eccentricity: the northern summer half-year is about 7 days longer than the southern one, as on Earth. Equinoxes
+     * fall on 20 March and 22 September, solstices on 21 June and 21 December.
+     */
     public static double declinationDeg(double doy) {
-        return 23.44 * StrictMath.sin(2 * StrictMath.PI * (doy - 80.0) / Season.DAYS_PER_YEAR);
+        double g = 2 * StrictMath.PI * (doy - 0.25) / Season.DAYS_PER_YEAR;   // noon of day 0 (doy 0.25): γ = 0
+        double d = 0.006918 - 0.399912 * StrictMath.cos(g) + 0.070257 * StrictMath.sin(g)
+                - 0.006758 * StrictMath.cos(2 * g) + 0.000907 * StrictMath.sin(2 * g)
+                - 0.002697 * StrictMath.cos(3 * g) + 0.00148 * StrictMath.sin(3 * g);
+        return d * R2D;
     }
 
+    /**
+     * The latitude the sun uses: up to the poles ({@link #PHI_MAX}); signed on a planet (southern seasons opposite),
+     * 0..90 elsewhere (effective latitudes are northern); NaN gives 45°.
+     */
     public static double clampPhi(double phiEffDeg) {
-        if (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active()) {
-            // a planet: true signed latitude, up to the poles (polar day and night), southern seasons opposite
-            return Double.isNaN(phiEffDeg) ? 45.0 : Math.max(-89.9, Math.min(89.9, phiEffDeg));
-        }
-        return Double.isNaN(phiEffDeg) ? 45.0 : Math.max(0.0, Math.min(PHI_MAX, phiEffDeg));
+        if (Double.isNaN(phiEffDeg)) return 45.0;
+        double lo = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? -PHI_MAX : 0.0;
+        return Math.max(lo, Math.min(PHI_MAX, phiEffDeg));
+    }
+
+    /** The twilight a sun altitude (degrees, of the centre) stands for. */
+    public enum Twilight { DAY, CIVIL, NAUTICAL, ASTRONOMICAL, NIGHT }
+
+    public static Twilight twilight(double altDeg) {
+        if (altDeg >= H0_DEG) return Twilight.DAY;
+        if (altDeg >= CIVIL_DEG) return Twilight.CIVIL;
+        if (altDeg >= NAUTICAL_DEG) return Twilight.NAUTICAL;
+        if (altDeg >= ASTRONOMICAL_DEG) return Twilight.ASTRONOMICAL;
+        return Twilight.NIGHT;
+    }
+
+    /**
+     * Half the time (hours either side of noon) the sun's centre stands at or above {@code altDeg} at latitude phi and
+     * declination dec (degrees): 12 when it never goes below, 0 when it never gets up to it. With
+     * {@link #H0_DEG} it is half the day; with {@link #CIVIL_DEG} half the day plus both civil twilights, and so on.
+     */
+    public static double halfHoursAbove(double altDeg, double phiDeg, double decDeg) {
+        double phi = clampPhi(phiDeg) * D2R, dec = decDeg * D2R;
+        double c = (StrictMath.sin(altDeg * D2R) - StrictMath.sin(phi) * StrictMath.sin(dec))
+                / (StrictMath.cos(phi) * StrictMath.cos(dec));
+        if (c <= -1.0) return 12.0;
+        if (c >= 1.0) return 0.0;
+        return StrictMath.acos(c) * R2D / 15.0;
     }
 
     /** Half the day (hours from solar noon to sunset, 0..12) at latitude phi and declination dec, both degrees. */
     public static double halfDayHours(double phiDeg, double decDeg) {
-        double phi = clampPhi(phiDeg) * D2R, dec = decDeg * D2R;
-        double c = (StrictMath.sin(H0_DEG * D2R) - StrictMath.sin(phi) * StrictMath.sin(dec))
-                / (StrictMath.cos(phi) * StrictMath.cos(dec));
-        if (c <= -1.0) return 12.0;   // midnight sun
-        if (c >= 1.0) return 0.0;     // polar night
-        return StrictMath.acos(c) * R2D / 15.0;
+        return halfHoursAbove(H0_DEG, phiDeg, decDeg);   // 12: midnight sun, 0: polar night
     }
 
     /** Day length (hours, sunrise to sunset with refraction) at an effective latitude on a day of the year. */
@@ -86,8 +132,9 @@ public final class SunModel {
         if (h >= 6.0 && h < 18.0) omega = h0 * (h - 12.0) / 6.0;
         else { double hn = h >= 18.0 ? h - 18.0 : h + 6.0; omega = h0 + (2 * StrictMath.PI - 2 * h0) * hn / 12.0; }
         SunState s = state(phi, decDeg, omega, dayLen, h, observerZM);
+        // the clock's 12 h of day stand for dayLen hours of sunlight, its 12 h of night for the rest
         return new SunState(s.altitudeDeg(), s.azimuthDeg(), s.dirX(), s.dirY(), s.dirZ(), s.dniClear(), s.globalClear(),
-                12.0, 1.0, 1.0, h, decDeg);
+                12.0, dayLen / 12.0, (24.0 - dayLen) / 12.0, h, decDeg);
     }
 
     /** Whether the world runs the climate sun (server sets it; {@link #forWorld} reads it). */
@@ -126,7 +173,9 @@ public final class SunModel {
             dni = 1353.0 * ((1 - 0.14 * hk) * StrictMath.pow(0.7, StrictMath.pow(am, 0.678)) + 0.14 * hk); // Meinel & Meinel 1976
             glob = dni * sinAlt / 0.9;                                                             // clear diffuse = 10 % of global
         }
-        return new SunState(altDeg, az, east, sinAlt, -north, dni, glob, dayLen, dayLen / 12.0, (24.0 - dayLen) / 12.0, h, decDeg);
+        // the climate sun's clock is solar time: an hour of the clock is an hour of the real day and night, wherever and
+        // whenever (kDay = kNight = 1; dayLen / 12 here stopped the cooling of shaded ground in polar day, kNight = 0)
+        return new SunState(altDeg, az, east, sinAlt, -north, dni, glob, dayLen, 1.0, 1.0, h, decDeg);
     }
 
     // ------------------------------------------------------------------
@@ -206,19 +255,33 @@ public final class SunModel {
     }
 
     /**
+     * The altitude of vanilla's sun whose light stands for a real sun altitude (degrees): the same above the horizon;
+     * below it the real twilight, 0° down to astronomical night ({@link #ASTRONOMICAL_DEG}, −18°), is laid linearly
+     * onto vanilla's dusk, 0° down to {@link #ALT_NIGHT} (−14.5°, where vanilla's sky reaches full night). The end of
+     * civil twilight (−6°) then has sky light about 7.5 of 15, the end of nautical twilight (−12°) about 6, and vanilla's
+     * night (sky light 4, the blue night tint at full strength) begins where the real sky stops brightening at all.
+     */
+    public static double vanillaEquivalentAltitude(double altDeg) {
+        if (altDeg >= 0) return altDeg;
+        return altDeg <= ASTRONOMICAL_DEG ? ALT_NIGHT + (altDeg - ASTRONOMICAL_DEG) : altDeg * (ALT_NIGHT / ASTRONOMICAL_DEG);
+    }
+
+    /**
      * The tick of vanilla's day timeline that stands for the local sun now, so that every track of the timeline (sky and
      * fog colours, sky light, star brightness, monsters burning, bees, villagers' schedule...) follows the real sun:
      * <ul>
      *   <li>while the sun is above {@link #ALT_DAY} (vanilla's flat day), the time maps linearly onto ticks 730..11270
      *   around noon (6000);</li>
-     *   <li>while it is between {@link #ALT_NIGHT} and {@link #ALT_DAY} (twilight), onto the tick at which vanilla's sun
-     *   has the same altitude (sunrise and sunset colours, light levels: matched by altitude);</li>
-     *   <li>while it is below {@link #ALT_NIGHT} (vanilla's flat night), linearly onto ticks 13670..22330 around
+     *   <li>while it is between astronomical night ({@link #ASTRONOMICAL_DEG}) and {@link #ALT_DAY} (twilight), onto the
+     *   tick at which vanilla's sun has the matching altitude ({@link #vanillaEquivalentAltitude}: sunrise and sunset
+     *   colours, light levels, the civil, nautical and astronomical twilight);</li>
+     *   <li>while it is below astronomical night (vanilla's flat night), linearly onto ticks 13670..22330 around
      *   midnight (18000).</li>
      * </ul>
      * Where the sun never reaches one of the thresholds (polar day, white nights, polar twilight, polar night) the
      * matching linear piece is missing, and the tick jumps at local noon or midnight across a stretch of the timeline;
-     * the light and sky tracks are flat there, so only villagers' schedule and other gameplay tracks skip a part.
+     * the light and sky tracks are flat or symmetric there, so only villagers' schedule and other gameplay tracks skip a
+     * part. The jump is always forward ({@link #localTimelineTicks}).
      */
     public static double vanillaTickOfDay(double doy, double hour, double phiEffDeg) {
         double phi = clampPhi(phiEffDeg) * D2R, dec = declinationDeg(doy) * D2R;
@@ -229,17 +292,17 @@ public final class SunModel {
         double altNoon = StrictMath.asin(Math.max(-1, Math.min(1, sp * sd + cp * cd))) * R2D;
         double altMid = StrictMath.asin(Math.max(-1, Math.min(1, sp * sd - cp * cd))) * R2D;
         double hDay = crossingHours(ALT_DAY, sp, cp, sd, cd);     // hours from noon at which alt = ALT_DAY (NaN: never)
-        double hNight = crossingHours(ALT_NIGHT, sp, cp, sd, cd);
+        double hNight = crossingHours(ASTRONOMICAL_DEG, sp, cp, sd, cd);
         if (altNoon > ALT_DAY && ad <= hDay) {
             double f = hDay <= 0 ? 0 : ad / hDay;
             return morning ? 6000.0 - f * (6000.0 - 730.0) : 6000.0 + f * (11270.0 - 6000.0);
         }
-        if (altMid < ALT_NIGHT && ad >= hNight) {
+        if (altMid < ASTRONOMICAL_DEG && ad >= hNight) {
             double f = hNight >= 12 ? 1 : (ad - hNight) / (12.0 - hNight);   // 0 at the crossing, 1 at midnight
             return morning ? 22330.0 - f * (22330.0 - 18000.0) : 13670.0 + f * (18000.0 - 13670.0);
         }
         double alt = StrictMath.asin(Math.max(-1, Math.min(1, sp * sd + cp * cd * StrictMath.cos(d * 15.0 * D2R)))) * R2D;
-        return vanillaTickForAltitude(alt, morning);
+        return vanillaTickForAltitude(vanillaEquivalentAltitude(alt), morning);
     }
 
     /** Hours from noon at which the altitude equals altDeg (12 if always above, NaN-free: 0 if always below). */

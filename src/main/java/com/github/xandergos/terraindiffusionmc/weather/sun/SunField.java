@@ -25,6 +25,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * smoothed field is evaluated on the coarse-cell lattice (7.68 km) with a compact C² kernel (1 − r²/R²)³ and
  * interpolated bilinearly between lattice points. Values are cached; any thread; allocation-free after warm-up.
  *
+ * <p><b>Range.</b> Up to the pole ({@link SunModel#PHI_MAX}): {@link Seasons#phiEff} passes 70° only for ice-cap
+ * climates (Eureka-like, sea-level mean below about −15 °C with a large seasonal swing, 75-80°; an Antarctic plateau
+ * near 90°), and those then get their months of polar day and night. The config key
+ * {@code weather.sun.max_latitude} (default 90; 70 restores the earlier cap) lowers it, on planets too.
+ *
  * <p>Override ({@code /td-weather sun phi <deg>}): a fixed φ_eff everywhere, for tests and screenshots.
  */
 public final class SunField {
@@ -50,6 +55,8 @@ public final class SunField {
     private static final int LATTICE_MAX = 400_000;
 
     private static volatile double override = Double.NaN;
+    /** Highest |φ| (degrees) the sun may take ({@code weather.sun.max_latitude}). */
+    private static volatile double maxLatitude = SunModel.PHI_MAX;
     /** Counts for /td-weather perf: nodes built, lattice points built, nanoseconds spent. */
     private static volatile long nodesBuilt, latticeBuilt, nanos;
 
@@ -57,6 +64,20 @@ public final class SunField {
     public static void reset() {
         NODES.clear();
         LATTICE.clear();
+    }
+
+    /** The highest |φ| the sun may take (degrees, 0..90; config {@code weather.sun.max_latitude}). */
+    public static void setMaxLatitude(double deg) {
+        maxLatitude = Double.isNaN(deg) ? SunModel.PHI_MAX : Math.max(0.0, Math.min(SunModel.PHI_MAX, deg));
+    }
+
+    public static double maxLatitude() {
+        return maxLatitude;
+    }
+
+    private static double cap(double phiDeg) {
+        double m = maxLatitude;
+        return SunModel.clampPhi(Math.max(-m, Math.min(m, phiDeg)));
     }
 
     /** A fixed φ_eff everywhere (NaN: off). */
@@ -68,18 +89,18 @@ public final class SunField {
         return override;
     }
 
-    /** Smoothed, capped φ_eff (degrees) at world metres (x, z). Any thread. */
+    /** Smoothed φ_eff (degrees, capped at the configured maximum latitude) at world metres (x, z). Any thread. */
     public static double phi(double xM, double zM) {
         double o = override;
         if (!Double.isNaN(o)) return o;
         double planet = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(zM);
-        if (!Double.isNaN(planet)) return SunModel.clampPhi(planet);   // a planet: its true latitude
+        if (!Double.isNaN(planet)) return cap(planet);   // a planet: its true latitude
         double u = xM / CELL_M, v = zM / CELL_M;          // lattice coordinates (cell corners)
         long i0 = (long) Math.floor(u), k0 = (long) Math.floor(v);
         double fu = u - i0, fv = v - k0;
         double a = lattice(i0, k0), b = lattice(i0 + 1, k0), c = lattice(i0, k0 + 1), d = lattice(i0 + 1, k0 + 1);
         double p = (a * (1 - fu) + b * fu) * (1 - fv) + (c * (1 - fu) + d * fu) * fv;
-        return SunModel.clampPhi(p);
+        return cap(p);
     }
 
     /** {φ, dφ/dx, dφ/dz} (degrees and degrees per metre) at (x, z), by central differences over ±10 km. */
