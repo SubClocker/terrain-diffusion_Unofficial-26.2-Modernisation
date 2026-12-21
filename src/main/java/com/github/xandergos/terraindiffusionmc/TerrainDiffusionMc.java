@@ -82,6 +82,12 @@ public class TerrainDiffusionMc implements ModInitializer {
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
                 GenerationStep.Decoration.SURFACE_STRUCTURES,
                 ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "settlement")));
+        // periglacial and peatland patterns (sorted ground, ice-wedge polygons, raised and string bogs) in every
+        // biome of the mod: the climate and the biome decide where, before the vegetation
+        registerFeature("cold_ground", new com.github.xandergos.terraindiffusionmc.worldgen.periglacial.ColdGroundFeature());
+        BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
+                GenerationStep.Decoration.LOCAL_MODIFICATIONS,
+                ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "cold_ground")));
         // river beds and banks in every biome of the mod (the feature does nothing without rivers)
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
                 GenerationStep.Decoration.LOCAL_MODIFICATIONS,

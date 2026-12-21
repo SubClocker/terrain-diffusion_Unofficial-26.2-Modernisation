@@ -128,6 +128,22 @@ public final class TerrainDiffusionConfig {
     public static final boolean DEFAULT_WERNER_DUNES = false;
 
     /**
+     * Whether cold ground gets patterned ground: sorted circles, labyrinths, islands and stripes (Kessler and Werner
+     * 2003) and ice-wedge polygons (Plug and Werner 2002) drawn in its surface blocks, from model-grown templates.
+     */
+    public static boolean patternedGround() {
+        return readBoolean("worldgen.patterned_ground", true);
+    }
+
+    /**
+     * Whether peat bogs get raised-bog domes (Ingram 1982) and their pool, hummock and string patterns (Rietkerk et
+     * al. 2004, Eppinga et al. 2009, Swanson and Grigal 1988) in place of the noise pools.
+     */
+    public static boolean peatBogs() {
+        return readBoolean("worldgen.peat_bogs", true);
+    }
+
+    /**
      * Whether large rivers reaching the sea grow a delta by a reduced-complexity parcel model after
      * pyDeltaRCM (Liang et al. 2015; Moodie et al. 2021): distributaries, mouth bars and lobes, bird-foot
      * in sheltered seas and lobate where waves reach. False keeps the simpler two- or three-arm delta.

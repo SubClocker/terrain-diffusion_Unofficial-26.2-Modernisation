@@ -307,16 +307,10 @@ public final class SoilColumn {
         return Blocks.COARSE_DIRT.defaultBlockState();
     }
 
-    /** Ice wedges on a polygon net of ~20 m cells: one block wide where the column is on a cell edge. */
+    /** Ice wedges under the troughs of the ice-wedge polygon network (Plug and Werner 2002; see PatternedGround). */
     private boolean wedge() {
-        double res = SoilInputs.metresPerBlock();
-        float cellBlocks = Math.max(4f, (float) (20.0 / res));
-        // jittered square net, edges where the fractional cell coordinate is near 0
-        float jx = 0.35f * (cell2(x, z, 64, 111) - 0.5f) * cellBlocks;
-        float jz = 0.35f * (cell2(x, z, 64, 112) - 0.5f) * cellBlocks;
-        float fx = Math.floorMod((int) Math.floor(x + jx), (int) cellBlocks);
-        float fz = Math.floorMod((int) Math.floor(z + jz), (int) cellBlocks);
-        return fx == 0 || fz == 0;
+        return com.github.xandergos.terraindiffusionmc.worldgen.periglacial.PatternedGround.onIceWedge(
+                x, z, SoilInputs.metresPerBlock(), seed);
     }
 
     /** Laterally continuous bed value at height y (beds dip gently over tens of blocks). */
