@@ -103,6 +103,19 @@ badlands bands, chalk, slickrock) keep their own scree in the talus zones.
 A biome's own boulders away from any cliff (glacial erratics, weathered corestones) are kept at a quarter of their
 old number.
 
+## Measured
+
+A 1280 x 1536 block area of steep alpine ground (seed 4940325895194806924, scale 8, around x 434112-435392,
+z 263232-264768, 42 tiles):
+
+- Sources (slope of 45 degrees or more): 46 % of the area, a very steep sample. Fine scree 15 %, cobble 5 %, coarse
+  blocks 5 %, boulder runout 7 %, untouched 21 %.
+- The old slope band covered 405 thousand columns with scree; talus now covers 287 thousand. 218 thousand columns
+  of the old band have no cliff above and keep soil and rock outcrops.
+- Ground raised by the wedge: 0 blocks on 70 % of columns, 1 block on 5 %, 2 on 22 %, 3 on 3 %.
+- Generating the same area with two different windows gives the same talus in every column (seamless).
+- Cost: 28 ms per tile, under 1 % of the time to make a tile.
+
 ## Limits
 
 - Sources are found on the smooth ground. Steps that exist only in the finished ground (the fine relief, a river's
