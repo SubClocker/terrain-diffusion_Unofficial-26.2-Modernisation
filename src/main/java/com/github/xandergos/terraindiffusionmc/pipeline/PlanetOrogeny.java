@@ -67,6 +67,8 @@ final class PlanetOrogeny {
     PlanetMap.Tectonics tectonics;
     /** With the plates: how rugged their eroded relief is (0-1, from its local relief), and their sea floor (m). */
     private float[] gRug, gFloor;
+    /** The plates' sea floor, sampled at any position (null without the plates). */
+    PlanetSeaFloor sea;
     float gainA = 1, gainB = 1;
     /** The plates' structure below the model's reach (fold belts, volcanic fields), or null. */
     final TectonicRelief.Grids tectGrids;
@@ -196,8 +198,9 @@ final class PlanetOrogeny {
         // ---- the plates and the relief their thickening leaves after erosion
         PlanetTectonics tect = null;
         if (plates) {
-            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gP, wLat);
+            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gP, gT, wLat);
             gRug = new float[N];
+            sea = tect.sea;
             gFloor = tect.floor.clone();
             for (int k = 0; k < N; k++) if (!(gFloor[k] == gFloor[k])) gFloor[k] = Math.min(gridE0[k], -200f);
             float[] z = new float[N];
@@ -814,7 +817,8 @@ final class PlanetOrogeny {
         if (gFloor == null) return e0;
         double w = smooth(-1500, -3000, e0);
         if (w <= 0) return e0;
-        return (float) Math.min(-30, e0 * (1 - w) + PlanetMap.bilinear(gFloor, col, row) * w);
+        double f = sea != null ? sea.at(col, row) : PlanetMap.bilinear(gFloor, col, row);
+        return (float) Math.min(-30, e0 * (1 - w) + f * w);
     }
 
     /** The hint elevation (m) of land whose lowland elevation is {@code e0} (m, above the sea). */

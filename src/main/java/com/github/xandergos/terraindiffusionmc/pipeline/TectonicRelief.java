@@ -69,8 +69,11 @@ public final class TectonicRelief {
     /** The plates' grids this needs (on {@link PlanetMap}'s grid), or null. */
     public static final class Grids {
         final float[] vr, vry, vrd, vrlam, volc, vrock;
+        /** The sea floor (abyssal hills), or null. */
+        final PlanetSeaFloor sea;
 
         Grids(PlanetTectonics t) {
+            sea = t.sea;
             vr = t.gVR;
             vry = t.gVRy;
             vrd = t.gVRd;
@@ -212,7 +215,74 @@ public final class TectonicRelief {
             }
         }
         if (anyVolc) cones(g, flat, i1, j1, i2, j2, pm);
+        if (g.sea != null && HILLS) hills(g.sea, flat, i1, j1, i2, j2);
         return flat;
+    }
+
+    /** Test switch: {@code -Dtd.planet.abyssalHills=false}. */
+    static volatile boolean HILLS = !"false".equals(System.getProperty("td.planet.abyssalHills"));
+    /** Lattice (native pixels) on which the ridge frame is found; pixels between take it bilinearly on one segment. */
+    private static final int HL = 16;
+
+    /**
+     * Abyssal hills on the deep sea floor ({@link PlanetSeaFloor#hills}): ridge-parallel fabric below the terrain
+     * model's reach, fading in below 1,500 m (the shelves and slopes are left as the model draws them).
+     */
+    static void hills(PlanetSeaFloor sea, float[] flat, int i1, int j1, int i2, int j2) {
+        int W = j2 - j1;
+        boolean any = false;
+        for (float z : flat) if (z < -1500f) {
+            any = true;
+            break;
+        }
+        if (!any) return;
+        int a0 = Math.floorDiv(i1, HL), a1 = Math.floorDiv(i2 - 1, HL) + 1, b0 = Math.floorDiv(j1, HL), b1 = Math.floorDiv(j2 - 1, HL) + 1;
+        int LW = b1 - b0 + 1;
+        OceanRidges.Info[] lat = new OceanRidges.Info[(a1 - a0 + 1) * LW];
+        for (int a = a0; a <= a1; a++)
+            for (int b = b0; b <= b1; b++) {
+                OceanRidges.Info in = new OceanRidges.Info();
+                double[] c = PlanetMap.canon((double) b * HL / WorldPlanet.CELL_PX, (double) a * HL / WorldPlanet.CELL_PX);
+                sea.ridgeAt(c[0], c[1], in);
+                lat[(a - a0) * LW + (b - b0)] = in;
+            }
+        OceanRidges.Info ex = new OceanRidges.Info(), mix = new OceanRidges.Info();
+        for (int i = i1; i < i2; i++) {
+            int a = Math.floorDiv(i, HL);
+            double fy = (i - a * HL) / (double) HL;
+            for (int j = j1; j < j2; j++) {
+                int q = (i - i1) * W + (j - j1);
+                float z = flat[q];
+                if (z >= -1500f) continue;
+                int b = Math.floorDiv(j, HL);
+                double fx = (j - b * HL) / (double) HL;
+                OceanRidges.Info c00 = lat[(a - a0) * LW + (b - b0)], c01 = lat[(a - a0) * LW + (b - b0) + 1],
+                        c10 = lat[(a - a0 + 1) * LW + (b - b0)], c11 = lat[(a - a0 + 1) * LW + (b - b0) + 1];
+                OceanRidges.Info in;
+                if (c00.ridge >= 0 && same(c00, c01) && same(c00, c10) && same(c00, c11)
+                        && Math.abs(c00.across - c11.across) < 40 && Math.abs(c01.across - c10.across) < 40) {
+                    double w00 = (1 - fx) * (1 - fy), w01 = fx * (1 - fy), w10 = (1 - fx) * fy, w11 = fx * fy;
+                    mix.ridge = c00.ridge;
+                    mix.bin = c00.bin;
+                    mix.age = w00 * c00.age + w01 * c01.age + w10 * c10.age + w11 * c11.age;
+                    mix.rate = w00 * c00.rate + w01 * c01.rate + w10 * c10.rate + w11 * c11.rate;
+                    mix.across = w00 * c00.across + w01 * c01.across + w10 * c10.across + w11 * c11.across;
+                    mix.along = w00 * c00.along + w01 * c01.along + w10 * c10.along + w11 * c11.along;
+                    in = mix;
+                } else {
+                    double[] c = PlanetMap.canon((j + 0.5) / WorldPlanet.CELL_PX, (i + 0.5) / WorldPlanet.CELL_PX);
+                    sea.ridgeAt(c[0], c[1], ex);
+                    in = ex;
+                }
+                if (in.ridge < 0) continue;
+                double w = smooth(-1500, -2600, z);
+                flat[q] = (float) (z + w * PlanetSeaFloor.hills(in, 0));
+            }
+        }
+    }
+
+    private static boolean same(OceanRidges.Info a, OceanRidges.Info b) {
+        return a.ridge == b.ridge && a.bin == b.bin;
     }
 
     private static long mix(long z) {

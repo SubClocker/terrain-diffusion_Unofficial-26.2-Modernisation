@@ -41,12 +41,12 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
 - **Continent against continent:** a belt whose size follows how much the plates have shortened since they met (see
   *Collision belts* below): a narrow Alpine wedge, or a wedge with a high plateau behind it (Himalaya and Tibet).
 - **Continental rift:** twin shoulders with a floor between them, on a broad dome. East Africa.
-- **Mid-ocean ridges:** the sea floor's age is its distance from the ridge over the half spreading rate, and its depth
-  follows the cooling of the plate: `d = 2500 + 350 sqrt(age)` m up to 70 Myr, then flattening towards 6.4 km
-  (Parsons and Sclater 1977). Trenches, outer rises and continental rises are added.
-- **Hotspots:** 10-15 fixed plumes. Under the ocean each leaves a swell and a chain of seamounts along its plate's
-  motion, ageing and sinking away from the plume (Hawaii-Emperor); under a continent, a swell with a volcanic field
-  (see *Continental volcanism* below).
+- **Mid-ocean ridges:** segmented spreading axes offset by transform faults; the sea floor's age is its distance
+  from the ridge over the half rate, offset by each segment along the plates' flow lines, and its depth follows the cooling of the plate (see *The sea
+  floor* below).
+- **Hotspots:** 10-15 fixed plumes. Under the ocean each leaves a swell and a chain of discrete volcanoes along its
+  plate's track (Hawaii-Emperor; see *The sea floor*); under a continent, a swell with a volcanic field (see
+  *Continental volcanism* below).
 - **Old orogens:** the large continents are themselves assembled from older blocks: their sutures carry ranges that
   stopped growing 260-520 Myr ago and have been wearing down since (Urals, Appalachians, Caledonides). Passive
   margins carry the rift shoulder their ocean left when it opened (Great Escarpment, Western Ghats).
@@ -114,8 +114,125 @@ lithosphere is thin and faulted (the Cenozoic volcanism of Variscan Europe: Mass
 - a plume with a large head (high flux) erupted a **flood basalt** 15-60 Myr ago, since carried away by the plate: a
   lava plateau 500-1,100 km across, 0.7-1.6 km thick, flat-topped and stepped at its edges (Deccan, Columbia River).
 
-Volcanic arcs carry a chain of large stratovolcanoes on the cordillera, above the slab where it is about 100 km deep,
-and none over a flat slab.
+Volcanic arcs carry stratovolcanoes on the cordillera, above the slab where it is 100-120 km deep, and none over a
+flat slab (see *Arc volcanoes* below).
+
+### The sea floor
+
+The sea floor is evaluated at every position from a few smooth fields on the 30 km grid and exact geometry (segments,
+boundary curves, volcano positions), so none of it shows the grid: no staircase along trenches, ridges or the age steps
+between plates, at any zoom.
+
+**Plate boundaries as curves.** Each boundary's grid edges are smoothed along the boundary (a Gaussian of 32 km over
+the edges of the same pair of plates), and the signed distance from a boundary is a moving-least-squares fit of the
+smoothed edges' tangent lines, weighted by how far along the boundary each is (38 km). Near a boundary, which plate
+(and so which age) a position belongs to is the sign of that distance; trenches and island arcs are placed by it.
+
+**Ridges and flow lines.** Two plates that spread apart turn about their relative Euler pole E. Their sea floor moves
+along small circles about E (the flow lines, which transform faults and fracture zones follow), and a segment of ridge
+that spreads orthogonally lies on a great circle through E. So in E's frame (colatitude theta, longitude phi) a ridge is
+a staircase: segments at constant phi, joined by transform faults at constant theta. The transforms cut the ridge
+into stretches of theta after Macdonald, Scheirer and Carbotte (1991): first-order segments, bounded by transform
+faults, 400 +- 200 km long on slow and 600 +- 300 km on fast ridges; inside them second-order segments 50 +- 30 km
+(slow) to 140 +- 90 km (fast) long, offset 2-30 km without a transform.
+
+The age of the sea floor is its distance from the plates' divergent boundary over the half spreading rate (shortest
+paths through its plate, the rate smoothed over about 1,000 km of ridge), so the ridge crest stays on the boundary.
+Each first-order segment is then displaced along the flow lines by its own offset delta (normal, sd 45 km, at most
+120 km, so neighbours differ by about 50 km, the typical transform offset), which moves the isochrons on its flanks:
+crust of one plate is younger by `c = delta / h` (h the half rate), of the other older. The shift fades in near the
+axis, `age' = a - c S(a / 2|c|)` with S the smoothstep (monotonic in a, so no crust gets younger away from the
+ridge). Across a fracture zone the age therefore steps by the offset difference over the half rate, as observed (the
+Mendocino and Murray fracture zones of the Pacific), and the step runs along the small circle about the pole across
+the plate.
+
+**Depth.** GDH1 (Stein and Stein 1992), which fits both depths and heat flow better than the earlier plate model of
+Parsons and Sclater (1977) used before:
+
+    d = 2600 + 365 sqrt(t)            t < 20 Myr
+    d = 5651 - 2473 exp(-0.0278 t)    t >= 20 Myr        (m, t the age in Myr)
+
+**Ridge axes** by spreading rate (Macdonald 1982; Small 1994, who found the change from rift valley to axial high at
+about 60-80 mm/yr full rate): above about 90 mm/yr an axial high 330 m high and about 15 km wide; below about 60 mm/yr
+a rift valley 1.3 km deep, its inner floor 10 km wide, with rift mountains 20 km either side, deepening by up to 60 %
+towards the transforms (the nodal deeps of slow ridges). Transform valleys on the active part of each transform
+(0.7-2 km deep, deepest at slow ridges), and fracture zone troughs beyond it (250-700 m, shallowing with age).
+
+**Abyssal hills** (drawn at the native 30 m scale, below what the 7.7 km hint holds): a band-limited fractal field in
+each segment's frame, across strike along the flow line and along strike along the axis, with the von Karman
+statistics of Goff and Jordan (1988) (Hurst number 0.8, fractal dimension 2.2) and the dependence on half spreading
+rate h (mm/yr) Goff (1991) found:
+
+    rms height        H  = 40 + 330 exp(-h/20) m      (about 220 m at 10 mm/yr, 60 m at 60 mm/yr)
+    width across      wn = 1.5 + 3.5 exp(-h/20) km
+    width along       ws = (2.5 to 5) wn               (more elongated at fast ridges)
+
+buried by pelagic sediment as the crust ages (`0.3 + 0.7 exp(-age/60)`). They fade in below 1,500 m of water.
+
+**Trenches** at the smoothed boundary, the subducting plate bent as a broken elastic plate (Caldwell, Haxby, Karig
+and Turcotte 1976; Turcotte and Schubert 2002): `w(x) = -w0 exp(-x/a) cos(x/a)` seaward of the axis, which puts the
+outer rise at `x = 3 pi a / 4`, with the flexural parameter `a = (4D / ((rho_m - rho_w) g))^(1/4)` of the plate's
+elastic thickness at the trench (below), so old plates have wide, low outer rises 150-250 km out and young ones narrow
+ones. The trench depth w0 grows with the convergence rate and the slab's age (to 3.6 km), and the inner wall rises over
+about 50 km.
+
+**Elastic thickness.** The depth of the 450 degC isotherm of a cooling plate (Watts 2001),
+`Te = 2 erfinv(450/1365) sqrt(kappa t) = 3.4 sqrt(t)` km (t in Myr, capped at 40 km), rigidity
+`D = E Te^3 / (12 (1 - nu^2))` with E = 100 GPa, nu = 0.25.
+
+**Hotspot chains.** Each oceanic plume has a buoyancy flux B drawn from Sleep (1990)'s list of oceanic hotspots
+(lognormal, median 1.5 Mg/s, Hawaii 8.7), and its plate's track over it has two stages: plates change their motion
+from time to time (the Hawaiian-Emperor bend, about 47 Myr ago), so with odds 0.6 a plate's earlier motion (before a
+time 25-60 Myr ago) turned 20-60 degrees about the plate's centre and was 0.6-1.2 times as fast. The chain is a string
+of discrete volcanoes:
+
+- **Spacing** a fraction of the flexural parameter of the plate at loading: volcanoes rise where the flexural stress of
+  the last load lets magma through (ten Brink 1991, who found volcano spacing along chains grows with the plate's
+  elastic thickness; Hieronymus and Bercovici 1999). Spacing along the track 0.6 l with
+  `l = (D / ((rho_m - rho_fill) g))^(1/4)`, irregular (gamma distributed, coefficient of variation 0.4).
+- **Two lines** on strong plumes (B >= 2.5 Mg/s): new volcanoes alternate between two lines either side of the track
+  (Hawaii's Loa and Kea trends; Hieronymus and Bercovici 1999), switching sides four times in five.
+- **Volumes** from the plume's volume flux, 1500 B km3/Myr, varying two- to threefold over 10-30 Myr (Van Ark and Lin
+  2004 found such changes along the Hawaiian-Emperor chain), times the time since the last volcano, with a lognormal
+  scatter (sigma 0.6). Shapes `z = h (1 - (r/R)^1.5)^1.8`, height 0.16-0.2 of the base radius (Smith 1988). So a slow
+  plate over a strong plume grows a large shield island at the active end, and weak plumes make seamount chains.
+- **Flexure.** Each volcano loads the plate with its weight, `P = (rho_v - rho_w) g V`, and the plate bends as a thin
+  elastic plate under a point load (Hertz 1884; Watts 2001): `w(r) = (P l^2 / 8D) kei(r/l) / kei(0)`, a moat round the
+  volcano and a low arch beyond 3.9 l, with the elastic thickness of the plate when it was loaded.
+- **Subsidence and reefs.** A volcano forms on the swell over the plume, then sinks with its plate (GDH1 from its age
+  at loading), with the decay of the swell (18 Myr) and with the load of the younger volcanoes beside it. Above the sea
+  it is worn down (e-folding 6 Myr) until the waves plane it off at sea level. A planed volcano in warm water keeps a
+  coral reef at sea level, growing faster than it sinks: an **atoll**. When its plate carries it into water colder than
+  the Darwin point (Darwin 1842; Grigg 1982, Kure atoll at 28.5 N; here an annual mean sea temperature of 20.5 degC
+  in the world's own climate, read along the volcano's track), the reef drowns and the flat-topped volcano sinks: a
+  **guyot**. Volcanoes planed in cold water become guyots directly; those that never reached the surface stay pointed
+  seamounts.
+- **The swell** (Sleep 1990): cross-section `B / ((rho_m - rho_w) v)`, 150-450 km wide (wider for stronger plumes),
+  starting 250 km ahead of the plume and decaying over 18 Myr behind it.
+
+The tracks are also the aseismic ridges that make flat slabs where they reach a trench (above).
+
+**Island arcs** on oceanic upper plates: a ridge above the slab with volcanoes on it, placed as arc volcanoes are on
+land (next section), volumes lognormal round 350 km3, so many stand above the sea as islands.
+
+### Arc volcanoes
+
+Volcanoes of a volcanic arc are not evenly spaced: neighbours are 50-70 km apart on average with a wide spread, in
+clusters and pairs with gaps between (de Bremaeker, Huchon and Le Pichon 1984; the Andes and the Cascades), in
+volcanic zones separated by gaps (the Andes' four zones, between flat slabs). They are placed as clusters of one to
+four volcanoes (mean two), 12-40 km apart along the arc, with the clusters' centres a hard-core process along the arc
+whose exclusion distance grows with the cluster's size; volumes lognormal round 120 km3 (Rainier 140, Shasta 350
+km3), cones 0.18 as high as their base radius.
+
+- **With the plates:** on the cordillera above the slab where it is 100-120 km deep (England, Engdahl and Thatcher
+  2004), the volcanic front at the arc distance of the subduction zone, none over a flat slab, and only where the
+  cordillera stands (a range envelope of at least 1,200 m within 60 km).
+- **Without the plates (default worlds):** on the seaward flank of the cordillera of an active margin, 35-175 km
+  from the coast, and only where a real range stands behind (at least 1,500 m within 60 km). Before, cones stood
+  150-250 km apart, evenly, on any active coast, with or without a range behind them.
+
+The hint keeps cones of about 50 km across and more; most single stratovolcanoes are smaller, and the terrain model
+draws its own relief there.
 
 ### Below the 30 km grid
 
@@ -180,6 +297,19 @@ comes out with ridges 2.7-3 km apart, since each fold limb crosses several hard 
 young belts come out about 10 km apart. Run through the terrain model at scale 8, the model follows these hints
 closely (correlation 0.90-0.96 over windows of 740 km).
 
+The sea floor of Earth 3997601788640906987 (plates on):
+
+| | Measured | Observed |
+|---|---|---|
+| Depth against age, 0-180 Myr | 76-160 m shallower than GDH1 in every 15 Myr bin (swells, plateaus, volcanoes) | GDH1 by construction |
+| Strongest chain (B 5.4 Mg/s, plate 70 mm/yr): spacing along the track | 44 km mean, CV 0.47 (neighbours 50 km, CV 0.40) | Hawaiian-Emperor about 40-60 km, irregular |
+| Its volcanoes | 122: 8 islands at the active end, 46 atolls, 63 guyots, 5 seamounts; volumes up to 41,000 km3 | Mauna Loa about 75,000 km3 |
+| Volcanoes on all chains | 420 seamounts, 26 islands, 201 atolls, 111 guyots | |
+| Abyssal hills, rms height by half rate 0-10 / 20-30 / 40-50 mm/yr | 203 / 109 / 60 m (crust 21-29 Myr old, buried by about a quarter) | Goff (1991): 297 / 135 / 75 m bare |
+| Arc volcanoes, nearest neighbour | 58 km, CV 1.0 (plates on); 48 km, CV 0.84 (off) | 50-70 km, clustered (de Bremaeker et al. 1984); before: 210 km, CV 0.2 |
+| Building the planet | 17.0 s (17.2 s before) | |
+| Abyssal hills at the native scale | 0.15-0.18 s per 1024 x 1024 tile of ocean | |
+
 ## Limits
 
 - The continents come first and the plates are fitted to them, not the other way round: the simulation does not move
@@ -193,3 +323,8 @@ closely (correlation 0.90-0.96 over windows of 740 km).
 - A flat slab or a plume can fall under a polar continent, where the ice-sheet surface hides it.
 - The large volcano in a volcanic field and the stepped edges of a flood basalt are softened by the terrain model.
 - Building a planet takes 17-24 s, against about 10 s with the placed relief.
+- Ridge segments are offset along the flow lines, but the ridge crest itself follows the plates' boundary, which the
+  plate growth left irregular rather than as a staircase of straight segments and transforms.
+- Hotspot chains on young plates near a ridge come out closely spaced (11-25 km: the thin plate's flexural parameter
+  is small), more like aseismic ridges than island chains.
+- Guyot summit depths do not deepen steadily with age across chains (each chain's swell and plate age differ).
