@@ -76,6 +76,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         registerFeature("ground_decor", new com.github.xandergos.terraindiffusionmc.worldgen.GroundDecorFeature());
         registerFeature("palm", new com.github.xandergos.terraindiffusionmc.worldgen.PalmFeature());
         registerFeature("cypress", new com.github.xandergos.terraindiffusionmc.worldgen.CypressFeature());
+        registerFeature("erratics", new com.github.xandergos.terraindiffusionmc.worldgen.ErraticsFeature());
         com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks.register();
         // settlements (in place of vanilla villages): drawn at the surface-structures step in every biome of the mod
         registerFeature("settlement", new com.github.xandergos.terraindiffusionmc.village.SettlementFeature());
@@ -86,6 +87,10 @@ public class TerrainDiffusionMc implements ModInitializer {
         BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
                 GenerationStep.Decoration.LOCAL_MODIFICATIONS,
                 ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "riverbed")));
+        // glacial erratics wherever the last glaciation's ice was (the feature does nothing elsewhere)
+        BiomeModifications.addFeature(ctx -> MOD_ID.equals(ctx.getBiomeKey().identifier().getNamespace()),
+                GenerationStep.Decoration.LOCAL_MODIFICATIONS,
+                ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "erratics")));
         TDBiomeMembership.register();
 
         ModelAssetManager.ensureAssetsReady();

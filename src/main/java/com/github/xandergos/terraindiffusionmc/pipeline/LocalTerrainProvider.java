@@ -69,6 +69,8 @@ public final class LocalTerrainProvider {
          * morphological unit; 0 unknown), or null. Set once, right after construction.
          */
         public byte[][] bed;
+        /** Former glacial ice extent and its flow on the tile's native grid ({@link GlacialDeposits}), or null. */
+        public GlacialDeposits.Tile glacial;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -1076,6 +1078,10 @@ public final class LocalTerrainProvider {
         float[] elevSmooth = cropFlat(elevUp, cropI1,     cropJ1,     H,   W,   nH * scale, nW * scale);
         float[] elevPadded = cropFlat(elevUp, cropI1 - 1, cropJ1 - 1, H+2, W+2, nH * scale, nW * scale);
 
+        // glacial deposit fields (former ice extent, hummocky moraine, kettles, ice flow), or null
+        float[] glacial = com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on()
+                ? GlacialSculpt.fields(pipeline, i1p, j1p, i2p, j2p) : null;
+
         // Upsample climate (4, nH, nW) → (4, H, W)
         float[] climate = upsampleClimate(climateNativeFlat, nH, nW, cropI1, cropJ1, H, W, scale, nH * scale, nW * scale);
 
@@ -1106,7 +1112,8 @@ public final class LocalTerrainProvider {
             if (noGully != null) System.arraycopy(elevOutBig, 0, noGully, 0, noGully.length);
         } else if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
             ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
-                    noGully);
+                    noGully, glacial == null ? null
+                            : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale));
         }
         boolean desertOn = com.github.xandergos.terraindiffusionmc.world.WorldDesert.on();
         float[] preCarve = groundDetail || desertOn ? elevOutBig.clone() : null;
@@ -1161,6 +1168,7 @@ public final class LocalTerrainProvider {
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
         if (coast != null) data.shore = coast.zones();
         if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
+        if (glacial != null) data.glacial = new GlacialDeposits.Tile(glacial, i1p, j1p, nH, nW, scale, i1, j1);
         return data;
     }
 
