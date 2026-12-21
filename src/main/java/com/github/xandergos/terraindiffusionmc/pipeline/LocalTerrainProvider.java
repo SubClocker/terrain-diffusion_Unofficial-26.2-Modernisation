@@ -69,6 +69,11 @@ public final class LocalTerrainProvider {
          * morphological unit; 0 unknown), or null. Set once, right after construction.
          */
         public byte[][] bed;
+        /**
+         * Rockfall talus per column ({@link Talus}: sorting zone, loose thickness, height of the source cliff), or null
+         * (talus off, small scales). Set once, right after construction, by the tile generator.
+         */
+        public short[][] talus;
 
         public static final short NO_WATER = RiverCarver.NO_WATER;
 
@@ -581,6 +586,7 @@ public final class LocalTerrainProvider {
             o.bed = new byte[H][];
             for (int r = 0; r < H; r++) o.bed[r] = d.bed[H - 1 - r];
         }
+        if (d.talus != null) o.talus = flip(d.talus, H);
         if (d.shore != null) {
             int W = d.width;
             o.shore = new short[H * W];
@@ -626,11 +632,19 @@ public final class LocalTerrainProvider {
             heights[k] = p[k].height;
         }
         out.flora = FloraGrid.stackRows(grids, heights);
-        boolean shore = false, desert = false, bed = false;
+        boolean shore = false, desert = false, bed = false, talus = false;
         for (HeightmapData d : p) {
             shore |= d.shore != null;
             desert |= d.desert != null;
             bed |= d.bed != null;
+            talus |= d.talus != null;
+        }
+        if (talus) {
+            out.talus = new short[H][];
+            int row = 0;
+            for (HeightmapData d : p) {
+                for (int r = 0; r < d.height; r++, row++) out.talus[row] = d.talus != null ? d.talus[r] : new short[W];
+            }
         }
         if (bed) {
             out.bed = new byte[H][];
@@ -677,6 +691,7 @@ public final class LocalTerrainProvider {
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
         byte[][] bed = a.bed != null || b.bed != null ? new byte[H][W] : null;
+        short[][] talus = a.talus != null || b.talus != null ? new short[H][W] : null;
         int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
         for (int r = 0; r < H; r++) {
             long i = (long) i1 + r;
@@ -694,6 +709,7 @@ public final class LocalTerrainProvider {
                         flow[r][col] = a.flow != null ? a.flow[r][col] : 0;
                     }
                     if (bed != null && a.bed != null) bed[r][col] = a.bed[r][col];
+                    if (talus != null && a.talus != null) talus[r][col] = a.talus[r][col];
                     continue;
                 }
                 h[r][col] = (short) Math.round(w * a.heightmap[r][col] + (1 - w) * b.heightmap[r][col]);
@@ -711,9 +727,11 @@ public final class LocalTerrainProvider {
                     flow[r][col] = s.flow != null ? s.flow[r][col] : 0;
                 }
                 if (bed != null && s.bed != null) bed[r][col] = s.bed[r][col];
+                if (talus != null && s.talus != null) talus[r][col] = s.talus[r][col];
             }
         }
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
+        out.talus = talus;
         // the plants' climate: this side's (the pole's two sides have the same latitude and nearly one climate)
         out.flora = a.flora != null ? a.flora : b.flora;
         out.shore = shore;
@@ -822,6 +840,7 @@ public final class LocalTerrainProvider {
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
         byte[][] bed = a.bed != null || b.bed != null ? new byte[H][W] : null;
+        short[][] talus = a.talus != null || b.talus != null ? new short[H][W] : null;
         for (int c = 0; c < W; c++) {
             double t = (c + 0.5) / W;
             double w = 1 - t * t * (3 - 2 * t);
@@ -838,9 +857,11 @@ public final class LocalTerrainProvider {
                     flow[r][c] = s.flow != null ? s.flow[r][c] : 0;
                 }
                 if (bed != null && s.bed != null) bed[r][c] = s.bed[r][c];
+                if (talus != null && s.talus != null) talus[r][c] = s.talus[r][c];
             }
         }
         HeightmapData out = new HeightmapData(h, bio, reg, water, flow, W, H);
+        out.talus = talus;
         out.flora = FloraGrid.fadeColumns(a.flora, b.flora);
         out.shore = shore;
         out.desert = desert;
@@ -1137,6 +1158,16 @@ public final class LocalTerrainProvider {
             desert = DesertDunes.apply(elevOutBig, before, elevSmoothBig, rivers == null ? null : rivers.water(),
                     climate, terrain, H, W, i1, j1, pixelSizeM, instanceSeed, elevUp, cropI1, cropJ1);
         }
+        // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
+        Talus.Tile talus = null;
+        if (scale >= 2 && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.talus()) {
+            talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W);
+            if (talus.raises()) {
+                float[] near = rivers() == null ? null
+                        : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
+                Talus.applyRaise(elevOutBig, talus, rivers == null ? null : rivers.water(), near, H, W);
+            }
+        }
         // beaches and coasts (coast version 1): the last height step, so nothing before it undoes the profile
         CoastStep.Result coast = com.github.xandergos.terraindiffusionmc.world.WorldCoast.beaches()
                 ? CoastStep.apply(elevOutBig, rivers == null ? null : rivers.water(), elevUp, cropI1 - 1, cropJ1 - 1,
@@ -1163,6 +1194,10 @@ public final class LocalTerrainProvider {
         data.flora = FloraGrid.of(climate, terrain, elevSmooth, H, W);
         if (coast != null) data.shore = coast.zones();
         if (desert != null) data.desert = desert.classes(biomeFlat);   // feat-desert
+        if (talus != null) {
+            data.talus = new short[H][W];
+            for (int r = 0; r < H; r++) System.arraycopy(talus.cls, r * W, data.talus[r], 0, W);
+        }
         return data;
     }
 

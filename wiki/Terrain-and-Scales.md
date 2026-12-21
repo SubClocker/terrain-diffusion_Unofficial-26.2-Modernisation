@@ -229,6 +229,10 @@ Steep ground loses its soil. Each biome has two slope limits:
 - above the first, soil gives way to **scree** (loose talus with outcrops of rock);
 - above the second, the ground is **bare rock**.
 
+In new worlds (`worldgen.talus=true`, the default) the first limit no longer lays scree by itself: scree and talus lie
+where rockfall from the cliffs lands, sorted by size, and steep ground with no cliff above keeps its soil with rock
+outcrops. See [[Scree and Talus]]. The second limit (bare rock) is unchanged.
+
 The slope is the true gradient of the terrain (rise over run, measured over 4 blocks, the same in every direction and
 seamless across chunk borders), not vanilla's `steep` check, which only sees north- and east-facing drops. Because a
 block is the same size in metres across and up, the angle is the real slope angle at every scale.

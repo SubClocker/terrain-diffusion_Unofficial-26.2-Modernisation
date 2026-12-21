@@ -125,7 +125,7 @@ Each column falls into one of five kinds of site. The base densities come from t
 
 | Site | What is placed |
 |---|---|
-| **Land** | pebbles, rocks and boulders, in patches (a patch noise a few dozen blocks across raises them up to 2.2x or thins them down to 0.15x); sticks, pinecones, shells, bones and driftwood evenly |
+| **Land** | pebbles, rocks and boulders, in patches (a patch noise a few dozen blocks across raises them up to 2.2x or thins them down to 0.15x); sticks, pinecones, shells, bones and driftwood evenly; on and below talus, extra stones of the cliff rock where rockfall lands them (see [[Scree and Talus]]) |
 | **Shore**: land within 2 blocks of water | sticks (only where the biome has trees), driftwood, shells, pebbles |
 | **Lake or sea floor**: up to 8 blocks of water above | pebbles, rocks, boulders and shells, plus sunken sticks (half the land rate), all waterlogged; also in patches |
 | **River bed**: a river's channel under water | pebbles, rocks and boulders sorted by the bed, sticks, waterlogged |
@@ -184,6 +184,11 @@ red cedars mangrove sticks, beeches pale oak sticks, Joshua trees spruce sticks.
 spruce sticks. Beaches and seas with no trees of their own get oak and birch.
 
 **Pinecones** follow the biome's share of conifers (trees with spruce leaves).
+
+**Rockfall.** In new worlds (`worldgen.talus=true`) boulders come mostly from the cliffs: pebbles, rocks and
+boulders made of the cliff's own rock are added by talus zone, most boulders at the foot of the talus and out on the
+ground where the biggest blocks run out (rates on [[Scree and Talus]]). A biome's own boulder density below then only
+counts a quarter, for the boulders that have no cliff above (glacial erratics, weathered corestones).
 
 ### How the biome densities are set
 
