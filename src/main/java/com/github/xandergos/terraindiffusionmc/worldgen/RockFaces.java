@@ -39,7 +39,8 @@ public final class RockFaces {
     /** The pile repeats its formations; the thin beds inside them only after this many cycles. */
     private static final int CYCLES = 6;
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
-    private static final double CONTRAST_STEEP = 1.5, CONTRAST_MODERATE = 2.0;
+    private static final double CX = Double.parseDouble(System.getProperty("td.hill.cx", "1"));
+    private static final double CONTRAST_STEEP = 1.5 * CX, CONTRAST_MODERATE = 2.0 * CX;
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
     private static final double KEEP = 60.0;
 
@@ -96,7 +97,7 @@ public final class RockFaces {
                     if (c == CYCLES - 1 && k == units.length - 1) b = n;
                     double tan = limitGradient(u[1], u[2], Math.min(120, u[0]));
                     for (int i = a; i < b; i++) plain[i] = g[i] = 1 / tan;
-                    // thin beds of the other kind: hard ones 5 to 16 m thick every 25 to 70 m of shale make its ledges,
+                    // thin beds of the other kind: hard ones 4 to 10 m thick every 18 to 55 m of shale make its ledges,
                     // soft ones 2 to 5 m thick every 15 to 45 m of hard rock the recesses in its cliffs
                     boolean weak = tan < 1.6;
                     if (u[1] <= 0) {
@@ -108,9 +109,9 @@ public final class RockFaces {
                     int i = a;
                     while (true) {
                         h = Geology.mix(h + 1);
-                        i += weak ? 25 + (int) (45 * Geology.u01(h)) : 15 + (int) (30 * Geology.u01(h));
+                        i += weak ? 18 + (int) (37 * Geology.u01(h)) : 15 + (int) (30 * Geology.u01(h));
                         h = Geology.mix(h + 2);
-                        int t = weak ? 5 + (int) (11 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
+                        int t = weak ? 4 + (int) (6 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
                         h = Geology.mix(h + 3);
                         double s = Geology.u01(h);
@@ -239,9 +240,10 @@ public final class RockFaces {
      * How far the thin beds stand out at a place and depth (0..1): a ledge runs on for some hundred metres and is then
      * lost, as beds thin out and debris from above covers them.
      */
+    private static final float LB = Float.parseFloat(System.getProperty("td.hill.ledge", "0.9"));
     public static float ledges(double mx, double mz, double depth) {
         float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 120.0), (float) (mz / 210.0));
-        return Math.max(0f, Math.min(1f, 0.5f + 1.2f * n));
+        return Math.max(0f, Math.min(1f, LB + 2.2f * n));
     }
 
     /** The rock under one place, as the shape of the ground needs it. */

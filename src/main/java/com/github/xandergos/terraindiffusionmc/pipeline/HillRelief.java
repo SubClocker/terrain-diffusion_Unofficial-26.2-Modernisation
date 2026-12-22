@@ -574,7 +574,8 @@ final class HillRelief {
         if (k.show <= 0f) return 0f;
         // near the limit already, there is no slope left to give to the benches
         float room = Math.max(0f, Math.min(1f, (7f / Math.max(0.1f, k.hillside) - 1f) / 5f));
-        float side = 0.8f + 0.55f * LATERAL.GetNoise((float) (mx / 190.0), (float) (mz / 190.0));
+        // all of it or nothing over most of the ground: half a bench is a slope, not a small cliff
+        float side = 1.3f + 1.6f * LATERAL.GetNoise((float) (mx / 190.0), (float) (mz / 190.0));
         return k.show * room * Math.max(0f, Math.min(1f, side));
     }
 

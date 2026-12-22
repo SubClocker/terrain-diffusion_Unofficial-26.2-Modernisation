@@ -28,9 +28,11 @@ import java.util.Arrays;
  *   this is the uplift that balances erosion.</li>
  * </ul>
  *
- * <p>Each step: Priority-Flood + epsilon from the window's edge and the fixed cells (Barnes, Lehman and Mulla 2014),
- * whose pop order is the receivers-first stack; drainage area by multiple flow directions (Freeman 1991, exponent
- * 1.1), so a smooth slope gathers no water by accident of the grid; incision to the steepest receiver, solved
+ * <p>Each step: Priority-Flood + epsilon from the window's edge and the fixed cells (Barnes, Lehman and Mulla 2014, in
+ * the faster variant of Zhou, Sun and Fu 2016, where only cells with lower open ground beside them wait by height);
+ * drainage area by multiple flow directions (Freeman 1991, exponent 1.1), so a smooth slope gathers no water by
+ * accident of the grid, handed down from cell to cell once all higher neighbours have given theirs, which also gives
+ * the receivers-first order; incision to the steepest receiver, solved
  * implicitly from the outlets up (Braun and Willett 2013, as in Landlab's FastscapeEroder with n = 1); creep by an
  * implicit solve along rows and then columns with the transport coefficient of Landlab's TaylorNonLinearDiffuser
  * summed to infinity, evaluated on the faces between cells and capped at {@link Params#nearCritical}.
@@ -102,11 +104,16 @@ public final class HillslopeEvolution {
     private static final class Work {
         final long[] heap;
         final boolean[] seen;
+        final byte[] state, wait;
+        final int[] fifo;
         final double[] gx, gy, cp, dp, row;
 
         Work(int n, int side) {
             heap = new long[n + 1];
             seen = new boolean[n];
+            state = new byte[n];
+            wait = new byte[n];
+            fifo = new int[n + 1];
             gx = new double[n];
             gy = new double[n];
             cp = new double[side];
@@ -127,79 +134,165 @@ public final class HillslopeEvolution {
         return (long) b << 32 ^ 0x8000000000000000L | c;
     }
 
-    /** Filled surface, pop order (receivers first), steepest receiver and drainage area (m^2) of every cell. */
+    /** Filled surface, receivers-first order, steepest receiver and drainage area (m^2) of every cell. */
     static void route(double[] z, double[] f, int[] order, int[] rec, double[] area, boolean[] fixed, int w, int h,
                       double dx, Work wk) {
         final int n = w * h;
         final long[] heap = wk.heap;
-        final boolean[] seen = wk.seen;
-        Arrays.fill(seen, false);
+        final byte[] st = wk.state;   // 0 open, 1 seen, 2 seen and an end (edge, sea): takes water, gives none
+        final int[] fifo = wk.fifo;
+        final int[] off = {-w - 1, -w, -w + 1, -1, 1, w - 1, w, w + 1};
         System.arraycopy(z, 0, f, 0, n);
-        int hs = 0, ns = 0;
-        for (int c = 0; c < n; c++) {
+        int hs = 0;
+        for (int c = 0; c < n; c++) st[c] = (byte) (fixed != null && fixed[c] ? 2 : 0);
+        for (int j = 0; j < w; j++) st[j] = st[n - 1 - j] = 2;
+        for (int i = 0; i < h; i++) st[i * w] = st[i * w + w - 1] = 2;
+        for (int c = 0; c < n; c++) if (st[c] == 2) {
+            // an end among ends has nothing to give the flood
             int i = c / w, j = c - i * w;
-            if (i == 0 || j == 0 || i == h - 1 || j == w - 1 || fixed != null && fixed[c]) {
-                seen[c] = true;
-                hs = push(heap, hs, key(z[c], c));
+            boolean open = false;
+            if (i > 0 && j > 0 && i < h - 1 && j < w - 1) {
+                for (int o : off) open |= st[c + o] == 0;
+            } else {
+                for (int k = 0; k < 8; k++) {
+                    int a = i + DI[k], b = j + DJ[k];
+                    if (a >= 0 && b >= 0 && a < h && b < w) open |= st[a * w + b] == 0;
+                }
+            }
+            if (open) hs = push(heap, hs, key(z[c], c));
+        }
+        // the flood: up a slope and through a pit cells follow one another in a plain queue; only a cell with lower
+        // open ground beside it waits its turn by height (Zhou, Sun and Fu 2016)
+        int head = 0, tail = 0;
+        while (true) {
+            int c;
+            boolean turn = false;
+            if (head < tail) c = fifo[head++];
+            else if (hs > 0) {
+                head = tail = 0;
+                c = (int) heap[1];
+                hs = pop(heap, hs);
+                turn = true;
+            } else break;
+            double fc = f[c], lift = fc + EPS;
+            boolean inside = st[c] != 2;
+            if (!inside) {
+                int i = c / w, j = c - i * w;
+                inside = i > 0 && j > 0 && i < h - 1 && j < w - 1;
+            }
+            if (inside) {
+                if (!turn && f[c] == z[c]) {   // reached up a slope, before its turn: lower open ground beside it must wait for it
+                    boolean waits = false;
+                    for (int o : off) if (st[c + o] == 0 && z[c + o] <= fc) {
+                        waits = true;
+                        break;
+                    }
+                    if (waits) {
+                        hs = push(heap, hs, key(fc, c));
+                        continue;
+                    }
+                }
+                for (int o : off) {
+                    int q = c + o;
+                    if (st[q] != 0) continue;
+                    st[q] = 1;
+                    if (f[q] <= fc) f[q] = lift;
+                    fifo[tail++] = q;
+                }
+            } else {
+                int i = c / w, j = c - i * w;
+                for (int k = 0; k < 8; k++) {
+                    int a = i + DI[k], b = j + DJ[k];
+                    if (a < 0 || b < 0 || a >= h || b >= w) continue;
+                    int q = a * w + b;
+                    if (st[q] != 0) continue;
+                    st[q] = 1;
+                    if (f[q] <= fc) f[q] = lift;
+                    fifo[tail++] = q;
+                }
             }
         }
-        while (hs > 0) {
-            int c = (int) heap[1];
-            hs = pop(heap, hs);
-            order[ns++] = c;
-            int i = c / w, j = c - i * w;
-            double fc = f[c], lift = fc + EPS;
-            boolean inside = i > 0 && j > 0 && i < h - 1 && j < w - 1;
-            for (int k = 0; k < 8; k++) {
-                if (!inside && (i + DI[k] < 0 || j + DJ[k] < 0 || i + DI[k] >= h || j + DJ[k] >= w)) continue;
-                int q = c + DI[k] * w + DJ[k];
-                if (seen[q]) continue;
-                seen[q] = true;
-                if (f[q] <= fc) f[q] = lift;
-                hs = push(heap, hs, key(f[q], q));
+        // how many neighbours each cell still waits for, then the water from the tops down
+        final byte[] wait = wk.wait;
+        Arrays.fill(wait, (byte) 0);
+        for (int i = 1; i < h - 1; i++) {
+            for (int c = i * w + 1, e = i * w + w - 1; c < e; c++) {
+                double fc = f[c];
+                int k = 0;
+                for (int o : off) if (f[c + o] > fc && st[c + o] != 2) k++;
+                wait[c] = (byte) k;
             }
         }
         Arrays.fill(area, dx * dx);
-        for (int k = n - 1; k >= 0; k--) {
-            int c = order[k], i = c / w, j = c - i * w;
-            rec[c] = c;
-            if (i == 0 || j == 0 || i == h - 1 || j == w - 1 || fixed != null && fixed[c]) continue;
-            double best = 0.0, sum = 0.0, fc = f[c];
-            double w0 = 0, w1 = 0, w2 = 0, w3 = 0, w4 = 0, w5 = 0, w6 = 0, w7 = 0;
-            for (int d = 0; d < 8; d++) {
-                int q = c + DI[d] * w + DJ[d];
-                boolean diag = DI[d] != 0 && DJ[d] != 0;
-                double s = (fc - f[q]) / (diag ? SQ2 : 1.0);
-                if (s <= 0) continue;
-                // Freeman (1991): share ~ contour length x slope^1.1
-                double g = share(s) * (diag ? 0.354 : 0.5);
-                sum += g;
-                switch (d) {
-                    case 0 -> w0 = g;
-                    case 1 -> w1 = g;
-                    case 2 -> w2 = g;
-                    case 3 -> w3 = g;
-                    case 4 -> w4 = g;
-                    case 5 -> w5 = g;
-                    case 6 -> w6 = g;
-                    default -> w7 = g;
-                }
-                if (s > best) {
-                    best = s;
-                    rec[c] = q;
-                }
+        int ns = n;
+        head = tail = 0;
+        for (int c = 0; c < n; c++) {
+            if (st[c] == 2) {
+                order[--ns] = c;
+                rec[c] = c;
             }
-            if (sum <= 0) continue;
-            double a = area[c] / sum;
-            if (w0 > 0) area[c - w - 1] += a * w0;
-            if (w1 > 0) area[c - w] += a * w1;
-            if (w2 > 0) area[c - w + 1] += a * w2;
-            if (w3 > 0) area[c - 1] += a * w3;
-            if (w4 > 0) area[c + 1] += a * w4;
-            if (w5 > 0) area[c + w - 1] += a * w5;
-            if (w6 > 0) area[c + w] += a * w6;
-            if (w7 > 0) area[c + w + 1] += a * w7;
         }
+        // the ends receive and give nothing: first in the order
+        int ends = n - ns;
+        System.arraycopy(order, ns, order, 0, ends);
+        ns = n;
+        for (int c0 = 0; c0 < n; c0++) {
+            if (st[c0] == 2 || wait[c0] != 0) continue;
+            wait[c0] = -1;
+            fifo[tail++] = c0;
+            while (tail > 0) {
+                int c = fifo[--tail];
+                order[--ns] = c;
+                rec[c] = c;
+                double best = 0.0, sum = 0.0, fc = f[c];
+                double g0 = (fc - f[c - w - 1]) * IQ2, g1 = fc - f[c - w], g2 = (fc - f[c - w + 1]) * IQ2, g3 = fc - f[c - 1];
+                double g4 = fc - f[c + 1], g5 = (fc - f[c + w - 1]) * IQ2, g6 = fc - f[c + w], g7 = (fc - f[c + w + 1]) * IQ2;
+                int r = c;
+                if (g0 > best) { best = g0; r = c - w - 1; }
+                if (g1 > best) { best = g1; r = c - w; }
+                if (g2 > best) { best = g2; r = c - w + 1; }
+                if (g3 > best) { best = g3; r = c - 1; }
+                if (g4 > best) { best = g4; r = c + 1; }
+                if (g5 > best) { best = g5; r = c + w - 1; }
+                if (g6 > best) { best = g6; r = c + w; }
+                if (g7 > best) { best = g7; r = c + w + 1; }
+                rec[c] = r;
+                // Freeman (1991): share ~ contour length x slope^1.1
+                g0 = g0 > 0 ? share(g0) * 0.354 : 0;
+                g1 = g1 > 0 ? share(g1) * 0.5 : 0;
+                g2 = g2 > 0 ? share(g2) * 0.354 : 0;
+                g3 = g3 > 0 ? share(g3) * 0.5 : 0;
+                g4 = g4 > 0 ? share(g4) * 0.5 : 0;
+                g5 = g5 > 0 ? share(g5) * 0.354 : 0;
+                g6 = g6 > 0 ? share(g6) * 0.5 : 0;
+                g7 = g7 > 0 ? share(g7) * 0.354 : 0;
+                sum = g0 + g1 + g2 + g3 + g4 + g5 + g6 + g7;
+                if (sum <= 0) continue;
+                double a = area[c] / sum;
+                if (g0 > 0) tail = give(c - w - 1, a * g0, area, wait, st, fifo, tail);
+                if (g1 > 0) tail = give(c - w, a * g1, area, wait, st, fifo, tail);
+                if (g2 > 0) tail = give(c - w + 1, a * g2, area, wait, st, fifo, tail);
+                if (g3 > 0) tail = give(c - 1, a * g3, area, wait, st, fifo, tail);
+                if (g4 > 0) tail = give(c + 1, a * g4, area, wait, st, fifo, tail);
+                if (g5 > 0) tail = give(c + w - 1, a * g5, area, wait, st, fifo, tail);
+                if (g6 > 0) tail = give(c + w, a * g6, area, wait, st, fifo, tail);
+                if (g7 > 0) tail = give(c + w + 1, a * g7, area, wait, st, fifo, tail);
+            }
+        }
+        // every cell has given its water by now; were one left over (a height that is no number), an end stands in for it
+        while (ns > ends) order[--ns] = order[0];
+    }
+
+    private static final double IQ2 = Math.sqrt(0.5);
+
+    /** Gives cell q its share; returns the stack's height: q joins it once all above it have given theirs. */
+    private static int give(int q, double a, double[] area, byte[] wait, byte[] st, int[] stack, int n) {
+        area[q] += a;
+        if (st[q] != 2 && --wait[q] == 0) {
+            wait[q] = -1;
+            stack[n++] = q;
+        }
+        return n;
     }
 
     /** s^1.1 within a few per cent (only ratios of shares matter): s times the tenth root of s. */
