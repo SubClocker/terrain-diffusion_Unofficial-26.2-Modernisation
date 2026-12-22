@@ -980,7 +980,7 @@ public final class TreeGrowth {
             int qx = x + (s == 0 ? 1 : s == 1 ? -1 : 0), qz = z + (s == 2 ? 1 : s == 3 ? -1 : 0);
             if (!inside(qx, y, qz) || leaf[cell(qx, y, qz)] == 0) continue;
             int w = grid[cell(qx, y, qz)] - 1;
-            if (w < 0 || dead[w] || Math.round(rad[w]) < form.minWood) return true;   // not a piece of wood that shows
+            if (w < 0 || dead[w] || role[w] == LIMB && Math.round(rad[w]) < form.minWood) return true;   // not a piece of wood that shows
         }
         return false;
     }
