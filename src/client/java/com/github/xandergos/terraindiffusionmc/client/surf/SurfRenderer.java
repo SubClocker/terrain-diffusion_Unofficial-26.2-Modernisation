@@ -197,7 +197,7 @@ final class SurfRenderer {
                 pass.setPipeline(i == 0 ? depthOnly : p);
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transforms);
-                pass.bindTexture("Sampler0", blocks.getTextureView(), blocks.getSampler());
+                pass.bindTexture("Sampler0", blocks.getTextureView(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.NEAREST, true));
                 pass.bindTexture("Sampler1", patternView != null ? patternView : blocks.getTextureView(), RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true));
                 pass.bindTexture("Sampler2", mc.gameRenderer.levelLightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                 pass.setVertexBuffer(0, VERTICES[current].slice());

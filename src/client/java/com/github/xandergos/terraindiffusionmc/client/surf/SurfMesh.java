@@ -114,8 +114,9 @@ public final class SurfMesh {
         for (int j = 0; j < n; j++) {
             SurfField.Ray r = rays.get(j);
             // crests are short: higher here, lower there along each, another way for every wave
-            double x = r.x[r.shore], z = r.z[r.shore];
-            double var = 1 + 0.30 * SurfField.noise(x / 26 + w.id * 7.31, z / 26 - w.id * 3.7, 11) + 0.12 * SurfField.noise(x / 9 + w.id * 1.7, z / 9 + w.id * 5.1, 12);
+            // (told by the place on the crest out at sea, so that paths that part round an obstacle carry the same wave)
+            double q = field.along(r.x[0], r.z[0]);
+            double var = 1 + 0.30 * SurfField.noise(q / 26 + w.id * 7.31, w.id * 3.7, 11) + 0.12 * SurfField.noise(q / 9 + w.id * 1.7, w.id * 5.1, 12);
             float h0 = (float) (w.height * var * r.edge);
             f.h0[j] = h0;
             int k = 0;
@@ -179,8 +180,7 @@ public final class SurfMesh {
             float keep = (float) Math.exp(-Math.max(0, gone - 1.2 * Math.sqrt(f.hb[j])) / (2.2 * Math.sqrt(Math.max(0.2, f.hb[j]))));
             h = stable + (f.hb[j] - stable) * keep;
         }
-        double in = Math.min(1, Math.max(0, s / 20));
-        return (float) (h * in * in * (3 - 2 * in));
+        return h;
     }
 
     // --- building -------------------------------------------------------------------------------
@@ -325,6 +325,9 @@ public final class SurfMesh {
         }
     }
 
+    /** Whose way each vertex of a sheet is on. */
+    private int[] way = new int[0];
+
     private void sheet(int c, List<SurfField.Ray> rays, int a, int b, int level, List<SurfTrain.Wave> all, double t, double dt) {
         // the waves on any of these paths now
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
@@ -360,6 +363,7 @@ public final class SurfMesh {
         int land = (int) Math.min(LAND - 1, Math.ceil(furthest) + 2), sea = cols;
         cols += land + 2;
         need(cols * rows, (cols - 1) * (rows - 1) * 6);
+        if (way.length < cols * rows) way = new int[cols * rows * 3 / 2];
         int first = vertexCount;
         double[] at = new double[on.size()];
         for (int row = 0; row < rows; row++) {
@@ -382,7 +386,13 @@ public final class SurfMesh {
                 float h = here ? height(f, j, r, at[i], p, tb) : 0f;
                 // (on sand it ends as swash, at a wall it stands until the reflected wave has taken over)
                 h *= (float) (1 - smooth01(r.cliff ? (at[i] - r.shore) / 0.9 : (at[i] - r.shore + 2.5) / 3.5));
-                shape(p, f.plunge[j], h, r.depth[(int) s]);
+                double old = shape(p, f.plunge[j], h, r.depth[(int) s]);
+                if (old > 0) {
+                    // where the waves run past the path rather than along it, they are longer on it
+                    int k0 = (int) Math.max(1, Math.min(r.shore - 1, s));
+                    double along = (r.time[k0 + 1] - r.time[k0 - 1]) * 0.5 * Math.sqrt(field.sea.g() * r.depth[k0]);
+                    if (along < 0.8) for (int q = 0; q < P; q++) fx[q] *= (float) (1 + (1 / Math.max(0.3, along / 0.8) - 1) * old);
+                }
                 float speed = (float) Math.sqrt(field.sea.g() * (r.depth[(int) s] + h));
                 double rear = Math.max(back, Math.min(ahead, s + fx[0])), frontS = Math.max(rear, Math.min(ahead, s + fx[P - 1]));
                 for (int k = 1; k <= gaps; k++) put(first, row, cols, col++, r, from + (rear - from) * k / (gaps + 1.0), 0, 0, 0, 4f, 0.35f, past, ps, j, t);
@@ -436,6 +446,8 @@ public final class SurfMesh {
             for (int col = cols - 2; col >= 0; col--) {
                 if (col == sea - 1) continue;   // from the sea's kind of vertices to the sand's: no surface
                 int v0 = first + row * cols + col, v1 = v0 + 1, v2 = v0 + cols, v3 = v2 + 1;
+                int w0 = row * cols + col;
+                if (col < sea - 1 && way[w0 + 1] == way[w0 + cols + 1] && way[w0] == way[w0 + cols]) continue;   // the two paths are one here
                 if (flat(v0, v1, v2, v3) || dry(v0) && dry(v1) && dry(v2) && dry(v3)) continue;
                 indices[indexCount++] = v0;
                 indices[indexCount++] = v1;
@@ -465,8 +477,8 @@ public final class SurfMesh {
                 && Math.abs(v[c] - v[d]) + Math.abs(v[c + 1] - v[d + 1]) + Math.abs(v[c + 2] - v[d + 2]) < 2e-3f;
     }
 
-    /** The wave's points: along the path (blocks from the crest) and over the trough (of its height), into fx and fy. */
-    private void shape(double p, double plunge, float h, float depth) {
+    /** The wave's points: along the path (blocks from the crest) and over the trough (of its height), into fx and fy; returns how far it is still a round hump. */
+    private double shape(double p, double plunge, float h, float depth) {
         double p0 = table.firstStage();
         table.sample(Math.max(p, p0), plunge, fx, fy);
         for (int i = 0; i < P; i++) fx[i] *= Math.max(h, 0.05f);
@@ -482,6 +494,7 @@ public final class SurfMesh {
                 fy[i] += (float) ((yy - fy[i]) * old);
             }
         }
+        return Math.max(0, old);
     }
 
     /** Foam on the wave itself: the lip's edge as it throws, all of the front after it has come down. */
@@ -549,9 +562,11 @@ public final class SurfMesh {
         // (sand that stands out of the water before the shore line has the water over it, too)
         y = Math.max(y, k < r.shore ? Math.max(r.bare[k], r.bare[k + 1]) : r.bare[r.shore]) * on;
         float deep = k < r.shore ? r.deep[k] + (r.deep[k + 1] - r.deep[k]) * f : r.deep[r.shore];
+        way[row * cols + col] = r.way[k];
         int v = (first + row * cols + col) * STRIDE;
         vertices[v + X] = (float) (x - originX);
-        vertices[v + Y] = (float) (surfaceY + LIFT + y - originY);
+        // (neighbours differ by a hair, so that sheets of two shores that lie over each other are never at the same height)
+        vertices[v + Y] = (float) (surfaceY + LIFT + 0.006 * (r.index & 1) + 0.003 * (r.chain & 3) + y - originY);
         vertices[v + Z] = (float) (z - originZ);
         vertices[v + FOAM] = white * on;
         vertices[v + AIR] = air * on;
@@ -601,8 +616,9 @@ public final class SurfMesh {
                     edge = age < top ? 1 : Math.max(0.25, 1 - (age - top) / 4);
                 }
             }
-            up[row] = (float) Math.min(reach, LAND - 3);
-            wet[row] = (float) Math.min(film, LAND - 3);
+            double land = Math.max(0, Math.min(r.land, LAND - 3));
+            up[row] = (float) Math.min(reach, land);
+            wet[row] = (float) Math.min(film, land);
             thick0[row] = (float) thick;
             white0[row] = (float) (edge * on);
             high[row] = (float) h1;
@@ -679,6 +695,10 @@ public final class SurfMesh {
     private void normals(int first, int cols, int rows) {
         float[] v = vertices;
         for (int row = 0; row < rows; row++) {
+            // which way the paths follow each other, told at the shore where they are apart
+            int r0 = (first + row * cols) * STRIDE, r1 = r0 + (cols - 1) * STRIDE;
+            int s0 = (first + Math.max(0, row - 2) * cols + cols - 1) * STRIDE, s1 = (first + Math.min(rows - 1, row + 2) * cols + cols - 1) * STRIDE;
+            float turn = Math.signum((v[r1 + 2] - v[r0 + 2]) * (v[s1] - v[s0]) - (v[r1] - v[r0]) * (v[s1 + 2] - v[s0 + 2]));
             for (int col = 0; col < cols; col++) {
                 int o = (first + row * cols + col) * STRIDE;
                 // the next points along the path either way that lie apart from this one
@@ -695,7 +715,17 @@ public final class SurfMesh {
                 float ax = v[b] - v[a], ay = v[b + 1] - v[a + 1], az = v[b + 2] - v[a + 2];
                 float bx = v[d] - v[c], by = v[d + 1] - v[c + 1], bz = v[d + 2] - v[c + 2];
                 float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
-                float l = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+                float l = (float) Math.sqrt(nx * nx + ny * ny + nz * nz), al = (float) Math.sqrt(ax * ax + ay * ay + az * az);
+                if (l < 0.4f * al) {
+                    // paths side by side in a bundle: the slope along them alone
+                    float ah = (float) Math.sqrt(ax * ax + az * az);
+                    if (ah > 1e-3f) {
+                        nx = -ay * ax / ah * turn;
+                        ny = ah * turn;
+                        nz = -ay * az / ah * turn;
+                        l = al;
+                    }
+                }
                 if (l < 1e-6f) {
                     nx = 0;
                     ny = 1;

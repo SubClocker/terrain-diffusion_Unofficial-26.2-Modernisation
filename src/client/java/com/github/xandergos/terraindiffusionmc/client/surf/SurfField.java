@@ -39,7 +39,7 @@ public final class SurfField {
     /** Ground heights: unknown (chunk not loaded). */
     public static final float UNKNOWN = Float.NaN;
     /** Seaward and landward length of a path (blocks) and its step. */
-    public static final int SEAWARD = 104, LAND = 26;
+    public static final int SEAWARD = 150, LAND = 26;
     private static final float DEAN_A = 0.26f;
 
     /** The sea a window's waves come from. */
@@ -76,8 +76,12 @@ public final class SurfField {
         public final float[] fade;
         /** The water's depth to the ground (blocks), without its steps, 0 at the shore line of a beach. */
         public final float[] deep;
+        /** Whose way each sample is on: this path's index, or that of the one it has joined. */
+        public final int[] way;
         /** The low sand round the path that stands out of the still water before the smooth shore line (blocks, 0 none). */
         public final float[] bare;
+        /** How far the land goes on past the shore line before there is water again (blocks). */
+        public float land;
         /** Offset of the travel time that keeps the crests in place when the window is made anew; decays (s). */
         public float timeShift;
 
@@ -96,9 +100,12 @@ public final class SurfField {
             fade = new float[n];
             deep = new float[n];
             bare = new float[n];
+            way = new int[n];
         }
     }
 
+    /** How far out from the nearest shore the waves are followed (blocks). */
+    static final double OUT = 84;
     /** Blocks over which the drawn surf runs out into the still water. */
     static final double BLEND = 16;
 
@@ -133,6 +140,7 @@ public final class SurfField {
         shelterFrom(far);
         travel();
         paths(spacing, cx, cz, radius);
+        heights();
     }
 
     // --- depth ----------------------------------------------------------------------------------
@@ -257,6 +265,11 @@ public final class SurfField {
         return w / wavenumber(w, Math.max(h, 0.2), g);
     }
 
+    /** How fast the sea's waves run in a felt depth: high ones in shallow water on their own height too (a solitary wave's c^2 = g (h + H)). */
+    private double speed(double h) {
+        return phaseSpeed(omega, h + 0.6 * Math.min(0.75 * sea.hs, 0.8 * h + 0.25 * Math.min(1, sea.hs)), sea.g);
+    }
+
     private void shelterFrom(FarLand far) {
         // coarse: every 8 cells of the M grid, 11 directions within 75 degrees of the waves', out to 1500 blocks
         int S = 8, R = M / S + 1;
@@ -302,7 +315,7 @@ public final class SurfField {
         for (int j = 0; j < M; j++) {
             for (int i = 0; i < M; i++) {
                 int k = (j * CELL + 1) * N + i * CELL + 1, m = j * M + i;
-                slow[m] = dist[k] > -3 ? (float) (1.0 / phaseSpeed(omega, depth[k], sea.g)) : inf;
+                slow[m] = dist[k] > -3 ? (float) (1.0 / speed(depth[k])) : inf;
                 boolean border = i == 0 || j == 0 || i == M - 1 || j == M - 1;
                 if (!border || slow[m] >= inf) continue;
                 boolean in = i == 0 && ux > 0.05 || i == M - 1 && ux < -0.05 || j == 0 && uz > 0.05 || j == M - 1 && uz < -0.05;
@@ -533,7 +546,8 @@ public final class SurfField {
             dz = vz / vl;
             double qx = x + dx, qz = z + dz;
             if (qx < ox + 3 || qz < oz + 3 || qx > ox + N - 3 || qz > oz + N - 3) break;
-            if (n > 4 && sample(dist, qx, qz) < 0.5) break;   // land across the way
+            double out = sample(dist, qx, qz);
+            if (n > 4 && out < 0.5 || out > OUT) break;   // land across the way; far enough out
             x = qx;
             z = qz;
         }
@@ -560,7 +574,7 @@ public final class SurfField {
             float g = groundAt(r.x[k], r.z[k]);
             r.ground[k] = Float.isNaN(g) ? k <= n ? -12f : 0.1f : g;
             r.depth[k] = k <= n ? sample(depth, r.x[k], r.z[k]) : 0f;
-            double away = Math.min(k, 3 + Math.min(Math.min(r.x[k] - ox - 3, ox + N - 3 - r.x[k]), Math.min(r.z[k] - oz - 3, oz + N - 3 - r.z[k])));
+            double away = Math.min(Math.min(k, OUT - sample(dist, r.x[k], r.z[k])), 3 + Math.min(Math.min(r.x[k] - ox - 3, ox + N - 3 - r.x[k]), Math.min(r.z[k] - oz - 3, oz + N - 3 - r.z[k])));
             if (loaded != null) {
                 int i = Math.max(0, Math.min(N - 1, (int) Math.floor(r.x[k]) - ox)), j = Math.max(0, Math.min(N - 1, (int) Math.floor(r.z[k]) - oz));
                 away = Math.min(away, Math.sqrt(loaded[j * N + i]) - 1);
@@ -569,22 +583,55 @@ public final class SurfField {
         }
         float t0 = timeAt(r.x[0], r.z[0]);
         if (Float.isNaN(t0)) return null;
-        // travel time along the path from the depth on it (the field's own near the start: the two agree but for the grid)
-        double t = t0;
+        // the travel time is the field's, so that every path tells the same at a place; along the path itself only near the shore
         r.time[0] = t0;
         for (int k = 1; k <= n; k++) {
-            // high waves in shallow water run on their own height too (a solitary wave's c^2 = g (h + H))
-            double h = 0.5 * (r.depth[k] + r.depth[k - 1]), own = 0.6 * Math.min(0.75 * sea.hs, 0.8 * h + 0.25 * Math.min(1, sea.hs));
-            t += 1.0 / phaseSpeed(omega, h + own, sea.g);
-            r.time[k] = (float) t;
+            float at = k < n - 6 ? timeAt(r.x[k], r.z[k]) : Float.NaN;
+            double own = 1.0 / speed(0.5 * (r.depth[k] + r.depth[k - 1]));
+            r.time[k] = Float.isNaN(at) ? r.time[k - 1] + (float) own : Math.max(at, r.time[k - 1] + 0.1f * (float) own);
         }
         for (int k = n + 1; k < r.n; k++) r.time[k] = r.time[n] + (k - n) * 0.5f;
         return r;
     }
 
+    /**
+     * Paths from the lee of a headland all come round its tip and run out to sea side by side, too close to tell apart: from
+     * where one comes that close to the one before it, it takes that one's way.
+     */
+    private static void join(Ray host, Ray r, double close) {
+        for (int k = r.shore - 4; k >= 0; k--) {
+            int from = host.shore - (r.shore - k), at = -1;
+            double best = close * close;
+            for (int q = Math.max(0, from - 5); q <= Math.min(host.shore - 1, from + 5); q++) {
+                double d = (host.x[q] - r.x[k]) * (host.x[q] - r.x[k]) + (host.z[q] - r.z[k]) * (host.z[q] - r.z[k]);
+                if (d >= best) continue;
+                best = d;
+                at = q;
+            }
+            if (at < 0) continue;
+            float shift = host.time[at] - r.time[k];
+            for (int i = k + 1; i < r.n; i++) r.time[i] += shift;
+            for (int i = k; i >= 0; i--) {
+                int q = Math.max(0, at - (k - i));
+                r.x[i] = host.x[q];
+                r.z[i] = host.z[q];
+                r.dx[i] = host.dx[q];
+                r.dz[i] = host.dz[q];
+                r.depth[i] = host.depth[q];
+                r.ground[i] = host.ground[q];
+                r.fade[i] = host.fade[q];
+                r.way[i] = host.way[q];
+                r.time[i] = host.time[q] - 0.1f * Math.max(0, k - i - at);
+            }
+            return;
+        }
+    }
+
     private void close(List<Ray> chain, double spacing) {
         int m = chain.size();
         if (m < 6) return;
+        for (int j = 0; j < m; j++) java.util.Arrays.fill(chain.get(j).way, j);
+        for (int j = 1; j < m; j++) join(chain.get(j - 1), chain.get(j), 0.4 * spacing);
         // the travel time and the depth vary smoothly from path to path
         for (int pass = 0; pass < 2; pass++) {
             float[][] tt = new float[m][];
@@ -605,8 +652,6 @@ public final class SurfField {
             Ray r = chain.get(j), a = chain.get(Math.max(0, j - 2)), b = chain.get(Math.min(m - 1, j + 2));
             r.chain = chains.size();
             r.index = j;
-            double sh0 = 1;
-            float load = 0;
             double bOff = Double.NaN;
             for (int k = 0; k <= r.shore; k++) {
                 double h = Math.max(0.05, r.depth[k]);
@@ -622,15 +667,10 @@ public final class SurfField {
                     if (Double.isNaN(bOff)) bOff = w;
                     kr = Math.max(0.6, Math.min(1.45, Math.sqrt(bOff / w)));
                 }
-                double gain = Math.min(2.2, ks) * kr * Math.sqrt(sampleShelter(r.x[k], r.z[k])) * sh0;
-                r.gain[k] = (float) gain;
-                double gamma = 0.82;
-                load = Math.max(load, (float) (gain / (gamma * h)));
-                r.load[k] = load;
-            }
-            for (int k = r.shore + 1; k < r.n; k++) {
-                r.gain[k] = r.gain[r.shore];
-                r.load[k] = 1e6f;
+                r.gain[k] = (float) (Math.min(2.2, ks) * Math.sqrt(sampleShelter(r.x[k], r.z[k])));
+                int c = cellAt(r.x[k], r.z[k]);
+                spread[c] += (float) kr;
+                spreads[c]++;
             }
             // the beach above the water
             float rise = Math.max(0, r.ground[Math.min(r.n - 1, r.shore + 12)]);
@@ -638,6 +678,14 @@ public final class SurfField {
             float wall = -1;
             for (int k = 0; k <= 4; k++) wall = Math.max(wall, r.ground[Math.min(r.n - 1, r.shore + k)]);
             r.cliff = wall > 2.2f;
+            r.land = r.n - 1 - r.shore;
+            boolean up = false;
+            for (int k = r.shore; k < r.n; k++) {
+                up |= r.ground[k] >= -0.05f;
+                if (r.ground[k] >= -0.05f || !up && k < r.shore + 3) continue;
+                r.land = k - r.shore - 0.6f;
+                break;
+            }
             r.edge = (float) SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10);
             for (int k = 0; k <= r.shore; k++) {
                 float sum = 0;
@@ -650,6 +698,58 @@ public final class SurfField {
             }
         }
         chains.add(chain);
+    }
+
+    /** What the paths' parting and coming together make of the waves, summed and counted on the {@link #M} grid. */
+    private float[] spread = new float[M * M], spreads = new float[M * M];
+
+    private static int clampCell(double c) {
+        return (int) Math.max(0, Math.min(M - 1, c));
+    }
+
+    private int cellAt(double x, double z) {
+        return clampCell((z - oz) / CELL) * M + clampCell((x - ox) / CELL);
+    }
+
+    /** The waves' heights: refraction averaged over some blocks, so that paths beside each other tell the same. */
+    private void heights() {
+        for (int pass = 0; pass < 2; pass++) {
+            spread = around(spread, 2);
+            spreads = around(spreads, 2);
+        }
+        for (List<Ray> chain : chains) {
+            for (Ray r : chain) {
+                // waves that run past a shore hardly break on it
+                int out = Math.max(1, r.shore - 14), in = Math.min(r.shore, out + 2);
+                double nx = r.x[r.shore] - r.x[r.shore - 3], nz = r.z[r.shore] - r.z[r.shore - 3], tx = r.x[in] - r.x[out - 1], tz = r.z[in] - r.z[out - 1];
+                double face = (nx * tx + nz * tz) / Math.max(1e-6, Math.hypot(nx, nz) * Math.hypot(tx, tz)), on = 0.25 + 0.75 * SurfMesh.smooth01((face - 0.1) / 0.6);
+                float load = 0;
+                for (int k = 0; k <= r.shore; k++) {
+                    int c = cellAt(r.x[k], r.z[k]);
+                    double kr = spreads[c] > 0 ? spread[c] / spreads[c] : 1;
+                    r.gain[k] *= (float) (kr * (1 + (on - 1) * SurfMesh.smooth01((k - r.shore + 16) / 12.0)));
+                    load = Math.max(load, r.gain[k] / (0.82f * Math.max(0.05f, r.depth[k])));
+                    r.load[k] = load;
+                }
+                for (int k = r.shore + 1; k < r.n; k++) {
+                    r.gain[k] = r.gain[r.shore];
+                    r.load[k] = 1e6f;
+                }
+            }
+        }
+        spread = spreads = null;
+    }
+
+    /** Sums over a square of radius n on the {@link #M} grid. */
+    private static float[] around(float[] a, int n) {
+        float[] t = new float[a.length], o = new float[a.length];
+        for (int j = 0; j < M; j++) {
+            for (int i = 0; i < M; i++) for (int q = Math.max(0, i - n); q <= Math.min(M - 1, i + n); q++) t[j * M + i] += a[j * M + q];
+        }
+        for (int j = 0; j < M; j++) {
+            for (int q = Math.max(0, j - n); q <= Math.min(M - 1, j + n); q++) for (int i = 0; i < M; i++) o[j * M + i] += t[q * M + i];
+        }
+        return o;
     }
 
     /** Moves all travel times by dt (s). */
@@ -714,6 +814,11 @@ public final class SurfField {
 
     private static long cell(Ray r, int dx, int dz) {
         return (long) ((int) Math.floor(r.x[r.shore] / 2) + dx) << 32 | ((int) Math.floor(r.z[r.shore] / 2) + dz) & 0xffffffffL;
+    }
+
+    /** The place along the crests of the open sea (blocks). */
+    double along(double x, double z) {
+        return z * Math.cos(sea.dir) - x * Math.sin(sea.dir);
     }
 
     /** First and last travel time over all paths (s), with their shifts. */
