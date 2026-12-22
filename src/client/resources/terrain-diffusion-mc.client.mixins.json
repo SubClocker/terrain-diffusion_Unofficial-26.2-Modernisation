@@ -19,7 +19,13 @@
     "LeavesBlockWindMixin",
     "LightningBoltSoundMixin",
     "ParticleAccessor",
+    "RenderSectionRegionSourceMixin",
+    "SectionCopyAccessor",
     "SkyRendererClimateSunMixin",
+    "SmoothCrackMixin",
+    "SmoothOutlineMixin",
+    "SmoothShadowDrawMixin",
+    "SmoothShadowMixin",
     "SpriteSourcesAccessor",
     "WaterDropParticleWindMixin",
     "WeatherEffectRendererSlantMixin"

@@ -10,7 +10,12 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -83,6 +88,13 @@ public final class SmoothRules {
             // a block that has to see the world to know its shape
             return SmoothCells.PINS;
         }
+    }
+
+    /** Whether a block without a body stands on the ground and goes with it; not what hangs, climbs or clings to a side. */
+    public static boolean stands(BlockState state) {
+        Block b = state.getBlock();
+        return !(b instanceof VineBlock || b instanceof MultifaceBlock || b instanceof WallTorchBlock || b instanceof BaseFireBlock
+                || b instanceof LiquidBlock) && !state.isAir() && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
     }
 
     private static boolean is(BlockState state, TagKey<Block> tag) {

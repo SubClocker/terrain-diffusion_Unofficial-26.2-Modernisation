@@ -9,6 +9,8 @@ package com.github.xandergos.terraindiffusionmc.client.foliage;
 public final class DetailVertexData {
     /** Tags of the added quads. */
     public static final int PLANT = 0x7D6A55, TUFT = 0x7D1EAF;
+    /** Tags of the smooth ground, and of the water drawn under it at a shore. */
+    public static final int GROUND = 0x7D6B0D, WATER = 0x7D3A7E;
 
     private static final ThreadLocal<DetailVertexData> OF_THREAD = ThreadLocal.withInitial(DetailVertexData::new);
     private static volatile boolean available;
@@ -24,7 +26,7 @@ public final class DetailVertexData {
     }
 
     /** Whether Sodium's builder has been seen to pass by the mixin: until then the shade goes into the colour. */
-    static boolean available() {
+    public static boolean available() {
         return available;
     }
 

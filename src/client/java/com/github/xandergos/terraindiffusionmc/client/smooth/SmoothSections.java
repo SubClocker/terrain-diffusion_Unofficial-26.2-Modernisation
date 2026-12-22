@@ -1,0 +1,172 @@
+package com.github.xandergos.terraindiffusionmc.client.smooth;
+
+import com.github.xandergos.terraindiffusionmc.smooth.LevelCells;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothCells;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothRules;
+import com.github.xandergos.terraindiffusionmc.smooth.SurfaceSection;
+import com.github.xandergos.terraindiffusionmc.smooth.SurfaceShape;
+import net.minecraft.client.renderer.block.BlockAndTintGetter;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.PalettedContainerRO;
+import org.jspecify.annotations.Nullable;
+
+import java.lang.ref.WeakReference;
+import java.util.Arrays;
+
+/**
+ * The smooth surface of the chunk section that this thread is building: worked out at its first block
+ * that needs it, thrown away with the next section. Coordinates are the world's.
+ */
+final class SmoothSections implements SmoothCells {
+    private static final ThreadLocal<SmoothSections> OF_THREAD = ThreadLocal.withInitial(SmoothSections::new);
+    private static final int CORNERS = 17;
+
+    private final SurfaceSection surface = new SurfaceSection();
+    @SuppressWarnings("unchecked")
+    private final PalettedContainerRO<BlockState>[] states = new PalettedContainerRO[27];
+    private WeakReference<SectionSource> source = new WeakReference<>(null);
+    private int filled;
+    private int ox, oy, oz;
+    private int corners;
+    private int water;
+    /** The light at corners, packed as the game does; -1 where it was not asked for yet. */
+    private final int[] light = new int[CORNERS * CORNERS * CORNERS];
+    private boolean lit;
+    private final BlockPos.MutableBlockPos scratch = new BlockPos.MutableBlockPos();
+
+    /** The surface of the section being built; null if this is no such view of the world, or if no ground there is anything but flat. */
+    static @Nullable SmoothSections of(BlockAndTintGetter level) {
+        if (!(level instanceof SectionSource s)) {
+            return null;
+        }
+        SmoothSections t = OF_THREAD.get();
+        if (!t.source.refersTo(s) || t.filled != s.terrainDiffusion$filled()) {
+            t.start(s);
+        }
+        return t.corners == 0 ? null : t;
+    }
+
+    private void start(SectionSource s) {
+        source = new WeakReference<>(s);
+        filled = s.terrainDiffusion$filled();
+        ox = s.terrainDiffusion$sectionX() << 4;
+        oy = s.terrainDiffusion$sectionY() << 4;
+        oz = s.terrainDiffusion$sectionZ() << 4;
+        surface.clear();
+        for (int dy = -1; dy <= 1; dy++) {
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    PalettedContainerRO<BlockState> c = s.terrainDiffusion$states(dx, dy, dz);
+                    states[index(dx, dy, dz)] = c;
+                    if (c != null) {
+                        LevelCells.copy(surface, c, 0, dx << 4, dy << 4, dz << 4);
+                    }
+                }
+            }
+        }
+        corners = surface.solve();
+        lit = false;
+        water = -1;
+    }
+
+    private static int index(int dx, int dy, int dz) {
+        return ((dy + 1) * 3 + dz + 1) * 3 + dx + 1;
+    }
+
+    /** The block at a place in this section or the ones around it; null for air or further away. */
+    @Nullable BlockState state(int x, int y, int z) {
+        int dx = x - ox >> 4, dy = y - oy >> 4, dz = z - oz >> 4;
+        if (dx < -1 || dy < -1 || dz < -1 || dx > 1 || dy > 1 || dz > 1) {
+            return null;
+        }
+        PalettedContainerRO<BlockState> c = states[index(dx, dy, dz)];
+        return c == null ? null : c.get(x & 15, y & 15, z & 15);
+    }
+
+    @Override
+    public int at(int x, int y, int z) {
+        BlockState s = state(x, y, z);
+        return s == null ? 0 : SmoothRules.bits(s);
+    }
+
+    /** The values of a corner of the grid, as {@link SurfaceShape#corner} gives them; false for one off the surface. */
+    boolean corner(int x, int y, int z, int[] out) {
+        int rx = x - ox, ry = y - oy, rz = z - oz;
+        if (rx >= 0 && ry >= 0 && rz >= 0 && rx < CORNERS && ry < CORNERS && rz < CORNERS) {
+            int at = surface.find(rx, ry, rz);
+            if (at < 0) {
+                return false;
+            }
+            System.arraycopy(surface.data(), at, out, 0, SurfaceShape.VALUES);
+            return true;
+        }
+        // of plants that reach into this section from the ground of the next
+        if (!SurfaceShape.onSurface(this, x, y, z, SOLID)) {
+            return false;
+        }
+        SurfaceShape.corner(this, x, y, z, SOLID, out);
+        return true;
+    }
+
+    /** The light at a corner, from the open blocks around it. */
+    int light(BlockAndTintGetter level, int x, int y, int z) {
+        int rx = x - ox, ry = y - oy, rz = z - oz;
+        if (rx < 0 || ry < 0 || rz < 0 || rx >= CORNERS || ry >= CORNERS || rz >= CORNERS) {
+            return find(level, x, y, z);
+        }
+        if (!lit) {
+            Arrays.fill(light, -1);
+            lit = true;
+        }
+        int i = (ry * CORNERS + rz) * CORNERS + rx;
+        if (light[i] == -1) {
+            light[i] = find(level, x, y, z);
+        }
+        return light[i];
+    }
+
+    private int find(BlockAndTintGetter level, int x, int y, int z) {
+        int block = 0, sky = 0, n = 0;
+        for (int i = 0; i < 8; i++) {
+            scratch.set(x - (i & 1), y - (i >> 1 & 1), z - (i >> 2));
+            BlockState s = level.getBlockState(scratch);
+            if (s.isSolidRender()) {
+                continue;
+            }
+            int l = LightCoordsUtil.getLightCoords(LightCoordsUtil.BrightnessGetter.DEFAULT, level, s, scratch);
+            block += LightCoordsUtil.smoothBlock(l);
+            sky += LightCoordsUtil.smoothSky(l);
+            n++;
+        }
+        return n == 0 ? 0 : LightCoordsUtil.smoothPack(Math.round((float) block / n), Math.round((float) sky / n));
+    }
+
+    /** Whether the block is water's surface: water with none above it. */
+    boolean waterTop(int x, int y, int z) {
+        BlockState s = state(x, y, z);
+        if (s == null || !s.getFluidState().is(FluidTags.WATER)) {
+            return false;
+        }
+        BlockState over = state(x, y + 1, z);
+        return over == null || !over.getFluidState().is(FluidTags.WATER);
+    }
+
+    /** Whether there is any water in this section or beside it. */
+    boolean anyWater() {
+        if (water < 0) {
+            water = 0;
+            for (int dz = -1; dz <= 1; dz++) {
+                for (int dx = -1; dx <= 1; dx++) {
+                    PalettedContainerRO<BlockState> c = states[index(dx, 0, dz)];
+                    if (c != null && c.maybeHas(s -> s.getFluidState().is(FluidTags.WATER))) {
+                        water = 1;
+                    }
+                }
+            }
+        }
+        return water == 1;
+    }
+}

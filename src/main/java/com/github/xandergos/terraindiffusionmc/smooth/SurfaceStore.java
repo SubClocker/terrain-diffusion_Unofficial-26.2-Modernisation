@@ -34,6 +34,8 @@ public final class SurfaceStore extends SurfaceView {
     private final Long2ObjectLinkedOpenHashMap<Corners> kept = new Long2ObjectLinkedOpenHashMap<>();
     private long lastKey;
     private Corners last;
+    /** How deep a box was in the ground when it last tried to move down; for whoever moves it, who sets it back to 0. */
+    double sunk;
 
     /** Reads the blocks of a section and those around it. */
     @FunctionalInterface
@@ -173,6 +175,11 @@ public final class SurfaceStore extends SurfaceView {
             }
         }
         last = null;
+    }
+
+    /** Before a move, see {@link SmoothWalk#settle}. */
+    public void forgetSunk() {
+        sunk = 0;
     }
 
     /** Forgets everything. */

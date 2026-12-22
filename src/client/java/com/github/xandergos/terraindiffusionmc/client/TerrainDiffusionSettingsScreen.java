@@ -165,6 +165,9 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         toggle("blend_linear", ClientSettings.blendLinear(), ClientSettings::setBlendLinear));
             }
             case FOLIAGE -> {
+                this.list.addHeader(Component.translatable(K + "section.smooth_terrain"));
+                this.list.addBig(choice("smooth_terrain", com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain.Mode.values(),
+                        ClientSettings.smoothTerrain(), m -> K + "smooth_terrain." + m.key(), ClientSettings::setSmoothTerrain));
                 // drawn on the ground blocks and leaves themselves, in every world: nothing is placed
                 this.list.addHeader(Component.translatable(K + "section.short_grass"));
                 this.list.addBig(toggle("short_grass", ClientSettings.shortGrass(), ClientSettings::setShortGrass));

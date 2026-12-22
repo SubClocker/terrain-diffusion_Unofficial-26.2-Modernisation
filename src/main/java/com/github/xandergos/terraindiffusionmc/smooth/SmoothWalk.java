@@ -1,0 +1,157 @@
+package com.github.xandergos.terraindiffusionmc.smooth;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.item.FallingBlockEntity;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.EntityCollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
+import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
+
+import java.util.List;
+
+/** What moves on the smooth ground, and how. Everything here is for the level's own thread. */
+public final class SmoothWalk {
+    /** Out of the ground by at most this much per tick, for one that a changed block has put into it. */
+    private static final double LIFT = 0.12;
+    /** Plants of several blocks: how far down to look for their ground. */
+    private static final int TALLEST = 26;
+
+    private SmoothWalk() {
+    }
+
+    /** The surface that someone walks on; null for one that keeps to the cubes. */
+    public static @Nullable SurfaceStore of(BlockGetter level, @Nullable Entity who) {
+        if (SmoothTerrain.mode() != SmoothTerrain.Mode.SOLID || who == null || !(level instanceof SmoothLevel l)
+                // it becomes a block of the grid where it lands
+                || who instanceof FallingBlockEntity || !SmoothTerrain.takesPart(who)) {
+            return null;
+        }
+        return l.terrainDiffusion$surface();
+    }
+
+    public static @Nullable Entity who(CollisionContext context) {
+        return context instanceof EntityCollisionContext e ? e.getEntity() : null;
+    }
+
+    /** Whether there is ground that is no longer a cube within reach of a box. */
+    public static boolean near(SurfaceStore store, AABB box) {
+        return store.anyShaped(floor(box.minX - 0.5), floor(box.minY - 0.5), floor(box.minZ - 0.5),
+                floor(box.maxX + 0.5), floor(box.maxY + 0.5), floor(box.maxZ + 0.5));
+    }
+
+    /** Whether a block is ground that is no longer a cube. */
+    public static boolean shaped(SurfaceStore store, BlockState state, BlockPos pos) {
+        return (SmoothRules.bits(state) & SmoothCells.GROUND) != 0 && store.open(pos.getX(), pos.getY(), pos.getZ()) >= 0;
+    }
+
+    /** The surface within a box as something to bump into; null if there is none. */
+    public static @Nullable SmoothShape shape(SurfaceStore store, AABB box) {
+        SurfaceCollider ground = SurfaceCollider.near(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        return ground == null ? null : new SmoothShape(ground, store, box);
+    }
+
+    /** The block that carries one who stands within a box. */
+    public static void under(SmoothShape shape, AABB box, BlockPos.MutableBlockPos out) {
+        SurfaceCollider g = shape.ground();
+        int f = g.under((box.minX + box.maxX) / 2, box.minY, (box.minZ + box.maxZ) / 2);
+        out.set(g.ownerX(f), g.ownerY(f), g.ownerZ(f));
+    }
+
+    /**
+     * What is left to do after a move: one who walks down a slope stays on it, and one in the ground comes out of it.
+     *
+     * @param wanted the move that was asked for
+     * @param got    the move the game allows
+     */
+    public static Vec3 settle(SurfaceStore store, Entity who, Vec3 wanted, Vec3 got) {
+        if (store.sunk > 0.001) {
+            if (got.y > 0 || store.sunk > 1.5) {
+                return got;
+            }
+            double up = free(who, got, Math.min(store.sunk, LIFT));
+            return up > 0 ? new Vec3(got.x, got.y + up, got.z) : got;
+        }
+        if (!who.onGround() || wanted.y > 0 || got.y != wanted.y || who.maxUpStep() <= 0 || got.x == 0 && got.z == 0) {
+            return got;
+        }
+        double down = SurfaceCollider.STEEPEST * Math.sqrt(got.x * got.x + got.z * got.z) + 0.05;
+        if (!near(store, who.getBoundingBox().move(got).expandTowards(0, -down, 0))) {
+            return got;
+        }
+        double fall = free(who, got, -down);
+        return fall > -down ? new Vec3(got.x, got.y + fall, got.z) : got;
+    }
+
+    /** How far up or down it gets from where a move ends. */
+    private static double free(Entity who, Vec3 from, double by) {
+        return Entity.collideBoundingBox(who, new Vec3(0, by, 0), who.getBoundingBox().move(from), who.level(), List.of()).y;
+    }
+
+    /** Whether the ground from here towards a place is a slope to walk up, so that there is no need to jump. */
+    public static boolean slope(SurfaceStore store, Entity who, double toX, double toZ) {
+        double x = who.getX(), y = who.getY(), z = who.getZ(), dx = toX - x, dz = toZ - z, away = Math.sqrt(dx * dx + dz * dz);
+        if (away < 1.0e-3 || !near(store, who.getBoundingBox())) {
+            return false;
+        }
+        double step = 0.35, reach = Math.max(away, 0.7);
+        for (double at = step; at < reach + step; at += step) {
+            double h = SmoothGround.height(who.level(), x + dx / away * at, y + 0.2, z + dz / away * at);
+            if (Double.isNaN(h) || h - y > SurfaceCollider.STEEPEST * step + 0.1) {
+                return false;
+            }
+            y = h;
+        }
+        return true;
+    }
+
+    /** Whether a point is under the surface; for one in a ground block that is no longer a cube. */
+    public static boolean under(BlockGetter level, double x, double y, double z) {
+        double h = SmoothGround.height(level, x, y, z);
+        return Double.isNaN(h) || y < h - 0.01;
+    }
+
+    /** Whether the eyes of someone are in a wall, after the game found them in a full block. */
+    public static boolean buried(SurfaceStore store, Entity who, AABB eyes) {
+        VoxelShape shape = Shapes.create(eyes);
+        for (BlockPos pos : BlockPos.betweenClosed(eyes)) {
+            BlockState state = who.level().getBlockState(pos);
+            if (state.isAir() || !state.isSuffocating(who.level(), pos)) {
+                continue;
+            }
+            if (shaped(store, state, pos)
+                    ? under(who.level(), Math.clamp(who.getX(), pos.getX(), pos.getX() + 1), eyes.minY, Math.clamp(who.getZ(), pos.getZ(), pos.getZ() + 1))
+                    : Shapes.joinIsNotEmpty(state.getCollisionShape(who.level(), pos).move(pos), shape, net.minecraft.world.phys.shapes.BooleanOp.AND)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * How far a plant, a torch or the like is moved up or down with the ground it stands on; 0 for one that does not stand on
+     * ground that is no longer a cube.
+     */
+    public static double standing(SurfaceStore store, BlockGetter level, BlockState state, BlockPos pos) {
+        BlockPos.MutableBlockPos at = pos.mutable().move(0, -1, 0);
+        BlockState below = level.getBlockState(at);
+        for (int i = 1; i < TALLEST && below.is(state.getBlock()); i++) {
+            below = level.getBlockState(at.move(0, -1, 0));
+        }
+        if (!shaped(store, below, at) || !SmoothRules.stands(state)) {
+            return 0;
+        }
+        Vec3 off = state.getOffset(pos);
+        double top = at.getY() + 1, h = SmoothGround.height(level, pos.getX() + 0.5 + off.x, top, pos.getZ() + 0.5 + off.z);
+        return Double.isNaN(h) || Math.abs(h - top) > 1 ? 0 : h - top;
+    }
+
+    private static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+}

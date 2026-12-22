@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain;
 import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -178,6 +179,19 @@ public final class ClientSettings {
         blendLinear = on;
         save();
         com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
+    /** Smooth terrain (client/smooth): off, only drawn, or drawn and walked on. In a single player's world the last holds for all that moves there. */
+    private static SmoothTerrain.Mode smoothTerrain = SmoothTerrain.Mode.OFF;
+
+    public static SmoothTerrain.Mode smoothTerrain() {
+        return smoothTerrain;
+    }
+
+    public static void setSmoothTerrain(SmoothTerrain.Mode mode) {
+        if (mode == smoothTerrain) return;
+        smoothTerrain = mode;
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.mode(mode);
     }
 
     /** Short grass on ground blocks and shaggy leaves (client/foliage): drawn only; density and height in percent, range in chunks. */
@@ -1003,6 +1017,8 @@ public final class ClientSettings {
         colourBlend = parse(ColourBlend.class, props.getProperty("colour_blend"), ColourBlend.WIDE);
         waterBlend = parse(WaterBlend.class, props.getProperty("water_blend"), WaterBlend.SHORT);
         blendLinear = flag(props, "blend_linear");
+        smoothTerrain = SmoothTerrain.Mode.of(props.getProperty("smooth_terrain", ""), SmoothTerrain.Mode.OFF);
+        SmoothTerrain.mode(smoothTerrain);
         shortGrass = flag(props, "short_grass");
         shortGrassDensity = number(props, "short_grass_density", 100, 25, 250);
         shortGrassHeight = number(props, "short_grass_height", 100, 40, 200);
@@ -1108,6 +1124,7 @@ public final class ClientSettings {
         props.setProperty("colour_blend", colourBlend.name().toLowerCase(Locale.ROOT));
         props.setProperty("water_blend", waterBlend.name().toLowerCase(Locale.ROOT));
         props.setProperty("blend_linear", Boolean.toString(blendLinear));
+        props.setProperty("smooth_terrain", smoothTerrain.key());
         props.setProperty("short_grass", Boolean.toString(shortGrass));
         props.setProperty("short_grass_density", Integer.toString(shortGrassDensity));
         props.setProperty("short_grass_height", Integer.toString(shortGrassHeight));

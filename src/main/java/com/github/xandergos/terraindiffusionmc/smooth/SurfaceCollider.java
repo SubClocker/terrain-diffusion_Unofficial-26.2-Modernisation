@@ -39,6 +39,8 @@ public final class SurfaceCollider {
     private final double[] poly = new double[3 * 10], next = new double[3 * 10];
     private double low, high;
     private double riseNormal;
+    private double sunk;
+    private int hit;
 
     private SurfaceCollider(int x, int y, int z) {
         ox = x;
@@ -101,6 +103,99 @@ public final class SurfaceCollider {
         return x * x + y * y + z * z;
     }
 
+    /** How deep the box was in the ground at the last {@link #slide} towards it. */
+    double sunk() {
+        return sunk;
+    }
+
+    /** Takes a block. */
+    @FunctionalInterface
+    interface Block {
+        void at(int x, int y, int z);
+    }
+
+    /** Hands over the blocks that the faces belong to, each once. */
+    void blocks(Block to) {
+        for (int f = 0; f < count; f++) {
+            // the faces of a block follow each other
+            if (f == 0 || (owner[f] & 0xFFFFFF) != (owner[f - 1] & 0xFFFFFF)) {
+                to.at(ownerX(f), ownerY(f), ownerZ(f));
+            }
+        }
+    }
+
+    int ownerX(int f) {
+        return ox + (owner[f] & 255);
+    }
+
+    int ownerY(int f) {
+        return oy + (owner[f] >> 8 & 255);
+    }
+
+    int ownerZ(int f) {
+        return oz + (owner[f] >> 16 & 255);
+    }
+
+    /** The side of its block that a face is, by the ordinal of the direction. */
+    int side(int f) {
+        return owner[f] >>> 24;
+    }
+
+    /** The face that carries what stands at (x, y, z): the one facing up there nearest to y, or else one of the nearest block. */
+    int under(double x, double y, double z) {
+        if (!Double.isNaN(top(x, y, z, 1, null))) {
+            return hit;
+        }
+        int best = 0;
+        double away = Double.POSITIVE_INFINITY;
+        for (int f = 0; f < count; f++) {
+            double a = ownerX(f) + 0.5 - x, b = ownerY(f) + 1 - y, c = ownerZ(f) + 0.5 - z, d = a * a + b * b + c * c;
+            if (d < away) {
+                away = d;
+                best = f;
+            }
+        }
+        return best;
+    }
+
+    /**
+     * Where a ray meets the ground from outside: the part of the way from the first point to the second, above 1 if it does not.
+     * The face is then {@link #hit}.
+     */
+    double ray(double fx, double fy, double fz, double tx, double ty, double tz) {
+        double px = fx - ox, py = fy - oy, pz = fz - oz, dx = tx - fx, dy = ty - fy, dz = tz - fz, best = 2;
+        for (int f = 0; f < count; f++) {
+            int o = 12 * f;
+            for (int t = 3; t < 9; t += 3) {
+                double ux = at[o + t] - at[o], uy = at[o + t + 1] - at[o + 1], uz = at[o + t + 2] - at[o + 2];
+                double vx = at[o + t + 3] - at[o], vy = at[o + t + 4] - at[o + 1], vz = at[o + t + 5] - at[o + 2];
+                double nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, against = nx * dx + ny * dy + nz * dz;
+                if (against >= -1.0e-12) {
+                    continue;
+                }
+                double qx = px - at[o], qy = py - at[o + 1], qz = pz - at[o + 2];
+                double way = -(nx * qx + ny * qy + nz * qz) / against;
+                if (way < 0 || way > 1 || way >= best) {
+                    continue;
+                }
+                double cx = qx + way * dx, cy = qy + way * dy, cz = qz + way * dz, n = nx * nx + ny * ny + nz * nz;
+                // the parts of u and v that lead to the point in the triangle's plane
+                double a = (nx * (cy * vz - cz * vy) + ny * (cz * vx - cx * vz) + nz * (cx * vy - cy * vx)) / n;
+                double b = (nx * (uy * cz - uz * cy) + ny * (uz * cx - ux * cz) + nz * (ux * cy - uy * cx)) / n;
+                if (a >= -SLACK && b >= -SLACK && a + b <= 1 + SLACK) {
+                    best = way;
+                    hit = f;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** The face found last by {@link #under}, {@link #ray} or {@link #top}. */
+    int hit() {
+        return hit;
+    }
+
     /** How many faces there are. */
     public int faces() {
         return count;
@@ -116,6 +211,7 @@ public final class SurfaceCollider {
      * ground does not sink deeper.
      */
     public double slide(int axis, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double by) {
+        sunk = 0;
         if (count == 0 || Math.abs(by) < 1.0e-7) {
             return count == 0 ? by : 0;
         }
@@ -183,6 +279,7 @@ public final class SurfaceCollider {
                         }
                     } else if (low < front - SLACK) {
                         by = Math.max(by, Math.min(0, high - back));
+                        sunk = Math.max(sunk, high - back);
                     }
                 }
             }
@@ -313,6 +410,7 @@ public final class SurfaceCollider {
                 if (Math.abs(h - py) <= away) {
                     away = Math.abs(h - py);
                     best = h + oy;
+                    hit = f;
                     if (normal != null) {
                         normal.set((float) (uy * vz - uz * vy), (float) up, (float) (ux * vy - uy * vx)).normalize();
                     }

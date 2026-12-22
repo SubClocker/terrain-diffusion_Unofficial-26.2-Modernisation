@@ -4,6 +4,8 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainerRO;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The blocks of a level as the smooth ground sees them, and the surface worked out from them. Chunks are
@@ -50,7 +52,6 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
 
     @Override
     public void read(SurfaceSection to, int sx, int sy, int sz) {
-        int e = SurfaceSection.EDGE;
         to.clear();
         for (int cx = -1; cx <= 1; cx++) {
             for (int cz = -1; cz <= 1; cz++) {
@@ -70,22 +71,28 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
                             continue;
                         }
                     }
-                    copy(to, section, bits, cx << 4, cy << 4, cz << 4, e);
+                    copy(to, section == null ? null : section.getStates(), bits, cx << 4, cy << 4, cz << 4);
                 }
             }
         }
     }
 
-    /** Copies the part of a section that lies within the reach of the middle one. */
-    static void copy(SurfaceSection to, LevelChunkSection section, int bits, int ox, int oy, int oz, int e) {
+    /**
+     * Copies the part of a section that lies within the reach of the middle one.
+     *
+     * @param states its blocks; null if all are {@code bits}
+     * @param ox     where it starts, from the middle section's lowest block: -16, 0 or 16, as oy and oz
+     */
+    public static void copy(SurfaceSection to, @Nullable PalettedContainerRO<BlockState> states, int bits, int ox, int oy, int oz) {
+        int e = SurfaceSection.EDGE;
         int x0 = Math.max(ox, -e), x1 = Math.min(ox + 16, 16 + e), y0 = Math.max(oy, -e), y1 = Math.min(oy + 16, 16 + e);
         int z0 = Math.max(oz, -e), z1 = Math.min(oz + 16, 16 + e);
         BlockState last = null;
         for (int y = y0; y < y1; y++) {
             for (int z = z0; z < z1; z++) {
                 for (int x = x0; x < x1; x++) {
-                    if (section != null) {
-                        BlockState s = section.getBlockState(x & 15, y & 15, z & 15);
+                    if (states != null) {
+                        BlockState s = states.get(x & 15, y & 15, z & 15);
                         if (s != last) {
                             last = s;
                             bits = SmoothRules.bits(s);
