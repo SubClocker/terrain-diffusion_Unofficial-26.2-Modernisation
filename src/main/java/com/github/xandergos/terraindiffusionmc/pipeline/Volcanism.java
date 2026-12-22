@@ -138,10 +138,16 @@ public final class Volcanism {
         synchronized (Volcanism.class) {
             c = planetCache;
             if (c != null && c[0] == pm) return (Field) c[1];
+            planetCache = null;   // (the last planet is let go before this one's field is built, not after)
             Field f = forPlanet(pm);
             planetCache = new Object[]{pm, f};
             return f;
         }
+    }
+
+    /** Lets go of the last planet and its field: another world is opened. (No lock: a field may just be in the making.) */
+    static void forget() {
+        planetCache = null;
     }
 
     /** The field of a planet (built now; callers keep it). */
