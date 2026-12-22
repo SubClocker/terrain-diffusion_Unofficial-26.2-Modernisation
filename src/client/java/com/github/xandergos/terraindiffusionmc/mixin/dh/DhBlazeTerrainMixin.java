@@ -14,7 +14,8 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 @Mixin(targets = "com.seibel.distanthorizons.common.render.blaze.BlazeDhTerrainRenderer", remap = false)
 public abstract class DhBlazeTerrainMixin {
     @ModifyArg(method = "render", at = @At(value = "INVOKE",
-            target = "Lcom/mojang/blaze3d/buffers/Std140Builder;putFloat(F)Lcom/mojang/blaze3d/buffers/Std140Builder;",
+            target = "Lcom/seibel/distanthorizons/common/render/blaze/wrappers/uniform/BlazeUniformBufferWrapper;putFloat(F)"
+                    + "Lcom/seibel/distanthorizons/common/render/blaze/wrappers/uniform/BlazeUniformBufferWrapper;",
             ordinal = 2, remap = false), remap = false)
     private float terrainDiffusionMc$radius(float value) {
         return DhCurve.blazeRadius(value);
