@@ -500,10 +500,53 @@ final class Things {
 
     // ================================================================================================= trees
 
-    enum Tree { PLANE, LINDEN, WALNUT, POPLAR, CYPRESS, OLIVE, FRUIT, BIRCH, PINE, ACACIA, PALM, NONE }
+    enum Tree {
+        PLANE, LINDEN, OAK, WALNUT, CHESTNUT, WILLOW, POPLAR, CYPRESS, OLIVE, FRUIT, BIRCH, PINE, STONE_PINE, ACACIA, PALM, COCONUT, SHADE,
+        APPLE, PEAR, CHERRY, ALMOND, ORANGE, MULBERRY, FIG, HAZEL, NONE;
+
+        /** The kind that stands for it where trees are drawn as blocks. */
+        Tree plain() {
+            return switch (this) {
+                case APPLE, PEAR, CHERRY, ALMOND, ORANGE, MULBERRY, FIG, HAZEL -> FRUIT;
+                case CHESTNUT -> WALNUT;
+                case STONE_PINE -> PINE;
+                case COCONUT -> PALM;
+                case SHADE, OAK, WILLOW -> LINDEN;
+                default -> this;
+            };
+        }
+    }
 
     /** Street and garden trees of a tradition: {@code grand} for the tree of a square. */
     static Tree treeOf(Palette p, boolean grand, double u) {
+        Tree k = usual(p, grand, u);
+        if (!KeptTree.living()) return k;
+        double v = u * 97 - Math.floor(u * 97);
+        return switch (k) {
+            case FRUIT -> fruit(p.tradition(), Double.NaN, v);
+            case WALNUT -> p.tradition() == Tradition.WET_HILLS && v < 0.4 ? Tree.CHESTNUT : k;
+            case PLANE -> p.tradition() == Tradition.COAST && !grand && v < 0.35 ? Tree.STONE_PINE : p.tradition() == Tradition.INLAND && grand && v < 0.55 ? v < 0.3 ? Tree.LINDEN : Tree.OAK : k;
+            case PALM -> p.tradition() == Tradition.TROPICS ? Tree.COCONUT : k;
+            case LINDEN -> p.tradition() == Tradition.TROPICS ? Tree.SHADE : k;
+            default -> k;
+        };
+    }
+
+    /** Fruit trees of a tradition; {@code tAnn} (NaN: not known) tells where oranges stand the winter. */
+    static Tree fruit(Tradition t, double tAnn, double u) {
+        return switch (t) {
+            case COAST -> u < 0.3 ? tAnn < 14.5 ? Tree.ALMOND : Tree.ORANGE : u < 0.5 ? Tree.ALMOND : u < 0.68 ? Tree.FIG : u < 0.84 ? Tree.CHERRY : Tree.PEAR;
+            case INLAND -> u < 0.32 ? Tree.APPLE : u < 0.48 ? Tree.PEAR : u < 0.64 ? Tree.CHERRY : u < 0.82 ? Tree.MULBERRY : Tree.ALMOND;
+            case WET_HILLS -> u < 0.34 ? Tree.HAZEL : u < 0.62 ? Tree.APPLE : u < 0.78 ? Tree.PEAR : Tree.CHERRY;
+            case STEPPE -> u < 0.4 ? Tree.APPLE : u < 0.65 ? Tree.MULBERRY : u < 0.85 ? Tree.PEAR : Tree.CHERRY;
+            case HIGHLAND -> u < 0.45 ? Tree.APPLE : u < 0.65 ? Tree.PEAR : Tree.CHERRY;
+            case DESERT -> u < 0.35 ? Tree.FIG : u < 0.65 ? Tree.ORANGE : u < 0.85 ? Tree.ALMOND : Tree.MULBERRY;
+            case SAVANNA, TROPICS -> Tree.ORANGE;
+            default -> u < 0.7 ? Tree.APPLE : Tree.CHERRY;
+        };
+    }
+
+    private static Tree usual(Palette p, boolean grand, double u) {
         return switch (p.tradition()) {
             case COAST -> grand ? Tree.PLANE : u < 0.3 ? Tree.CYPRESS : u < 0.6 ? Tree.OLIVE : u < 0.8 ? Tree.PLANE : Tree.FRUIT;
             case INLAND -> grand ? Tree.PLANE : u < 0.35 ? Tree.POPLAR : u < 0.65 ? Tree.WALNUT : Tree.FRUIT;
@@ -520,7 +563,7 @@ final class Things {
 
     /** Radius of the crown, for the room a tree needs. */
     static int crown(Tree k, boolean old) {
-        return switch (k) {
+        return switch (k.plain()) {
             case PLANE -> old ? 6 : 4;
             case LINDEN, WALNUT -> old ? 5 : 3;
             case ACACIA -> 4;
@@ -531,8 +574,8 @@ final class Things {
 
     enum Age { YOUNG, GROWN, OLD }
 
-    /** What a tree is there for, which decides how it is kept: pollarded on a square, in a row along a street, cut with a hedge. */
-    enum Use { SQUARE, STREET, AVENUE, HEDGE, YARD, ORCHARD, WOOD, WAYSIDE }
+    /** What a tree is there for, which decides how it is kept: pollarded on a square, in a row along a street, cut with a hedge, trained against a wall. */
+    enum Use { SQUARE, STREET, AVENUE, HEDGE, YARD, ORCHARD, WOOD, WAYSIDE, WALL }
 
     /**
      * A planted tree: its foot, what it is, and the room it has.
@@ -580,7 +623,7 @@ final class Things {
     /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
     static void tree(Put o, Planting t) {
         int x = t.x, y = t.y, z = t.z;
-        Tree k = t.kind;
+        Tree k = t.kind.plain();
         long seed = t.seed;
         boolean old = t.old();
         if (k == Tree.NONE) return;
@@ -598,14 +641,14 @@ final class Things {
             default -> "oak_log";
         };
         BlockState trunk = b(log), leaf = leaves(switch (k) {
-            case PLANE, OLIVE, NONE -> "oak_leaves";
+            case PLANE, OLIVE -> "oak_leaves";
             case LINDEN -> "azalea_leaves";
             case WALNUT -> "dark_oak_leaves";
             case POPLAR, BIRCH -> "birch_leaves";
             case CYPRESS, PINE -> "spruce_leaves";
             case ACACIA -> "acacia_leaves";
             case PALM -> "jungle_leaves";
-            case FRUIT -> (seed & 3) == 0 ? "cherry_leaves" : "oak_leaves";
+            default -> k == Tree.FRUIT && (seed & 3) == 0 ? "cherry_leaves" : "oak_leaves";
         });
         o.set(x, y - 1, z, s(Blocks.ROOTED_DIRT));
         double r1 = u(seed, 1, 1), r2 = u(seed, 1, 2);
@@ -681,8 +724,8 @@ final class Things {
 
     /** A fruit tree of an orchard, kept low and narrow. */
     private static void small(Put o, Planting t) {
-        BlockState leaf = leaves(t.kind == Tree.PALM ? "jungle_leaves" : t.kind == Tree.ACACIA ? "acacia_leaves" : (t.seed & 3) == 0 ? "flowering_azalea_leaves" : "oak_leaves");
-        BlockState trunk = b(t.kind == Tree.PALM ? "jungle_log" : t.kind == Tree.ACACIA ? "acacia_log" : "oak_log");
+        BlockState leaf = leaves(t.kind.plain() == Tree.PALM ? "jungle_leaves" : t.kind.plain() == Tree.ACACIA ? "acacia_leaves" : (t.seed & 3) == 0 ? "flowering_azalea_leaves" : "oak_leaves");
+        BlockState trunk = b(t.kind.plain() == Tree.PALM ? "jungle_log" : t.kind.plain() == Tree.ACACIA ? "acacia_log" : "oak_log");
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++)
                 for (int q = 2; q <= 3; q++) o.soft(t.x + dx, t.y + q, t.z + dz, leaf);

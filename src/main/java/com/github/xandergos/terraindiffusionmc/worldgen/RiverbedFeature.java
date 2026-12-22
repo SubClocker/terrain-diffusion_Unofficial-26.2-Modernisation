@@ -75,6 +75,11 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     private static final int SHORE = 3;
     /** How far (blocks) outside the chunk a rock or log may start and still reach into it. */
     private static final int MARGIN = BedStones.REACH;
+    /**
+     * How far (blocks) outside the chunk the land is read: the stones are laid for one column round the chunk too and ask
+     * {@link BedStones#REACH} beyond that, and a stone on a bank looks for its water within {@link #SHORE} of itself.
+     */
+    private static final int RING = BedStones.REACH + 1 + SHORE;
     private static final FastNoiseLite PATCH = noise(0x8EDB, 1f / 7f), ZONE = noise(0x20E5, 1f / 23f);
 
     /** The character of the country a river runs through. */
@@ -86,7 +91,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
 
     /** The chunk and the ring of columns round it, from the terrain tiles. */
     private static final class Window {
-        final int n = 16 + 2 * MARGIN, x0, z0;
+        final int n = 16 + 2 * RING, x0, z0;
         /** Top water block, {@link Integer#MIN_VALUE} where there is no river or lake water. */
         final int[] wTop = new int[n * n];
         /** Current: angle in the high byte, strength in the low; 0 in a lake. */
@@ -101,8 +106,8 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         short[] talus;
 
         Window(int cx, int cz) {
-            x0 = cx - MARGIN;
-            z0 = cz - MARGIN;
+            x0 = cx - RING;
+            z0 = cz - RING;
         }
 
         int k(int x, int z) {

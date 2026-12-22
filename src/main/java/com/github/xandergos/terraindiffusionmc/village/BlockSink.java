@@ -36,6 +36,14 @@ public interface BlockSink {
     default void spawnAnimal(double x, double y, double z, String type) {
     }
 
+    /**
+     * A tree that people keep. True where it stands as a living tree, whether or not its foot lies in this chunk (the chunk of
+     * its foot grows all of it); false where the caller has to draw the usual tree of blocks.
+     */
+    default boolean plant(KeptTree tree) {
+        return false;
+    }
+
     /** A sign with up to four lines of text. Only for writable columns. */
     default void sign(int x, int y, int z, BlockState state, String[] lines) {
         set(x, y, z, state);

@@ -19,8 +19,6 @@
 
 uniform vec4 uWakeBox;   // the camera's block modulo 128 (xy), how far from the camera the picture holds (z, blocks; 0: none), 0
 
-const vec2 TD_WAKE_TEXEL = 1.0 / vec2(1024.0, 1536.0);
-
 struct TdWake {
     vec2 grad;     // slopes (x, z)
     float foam;    // 0..1

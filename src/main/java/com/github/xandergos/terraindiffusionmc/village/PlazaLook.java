@@ -293,7 +293,7 @@ final class PlazaLook {
             if (k == Monuments.Kind.TROUGH) if (ax) h = 1;
             else w = 1;
         }
-        if (k == Monuments.Kind.BIG_TREE) w = h = 4;
+        if (k == Monuments.Kind.BIG_TREE) w = h = big();
         if (k == Monuments.Kind.BELL) if (ax) h = 1;
         else w = 1;
         int[] at = g.spot(w, h, k == Monuments.Kind.OPEN_WELL || k == Monuments.Kind.ROOFED_WELL || k == Monuments.Kind.TROUGH || k == Monuments.Kind.BELL ? 1 : 2, 0.7, seed);
@@ -315,7 +315,7 @@ final class PlazaLook {
             case SWEEP -> Decor.sweep(l, cx, cz, y, al, pal);
             case TROUGH -> Monuments.trough(l, cx, cz, y, (v & 1) == 0 ? al : al.getOpposite(), pal, dry);
             case CISTERN -> Monuments.cistern(l, cx, cz, y, pal);
-            case BIG_TREE -> tree(at[0] + 1, at[1] + 1, y, true, v);
+            case BIG_TREE -> tree(at[0] + big() - 3, at[1] + big() - 3, y, true, v);
             case BELL -> Things.bell(l, cx, cz, y, ax ? Direction.SOUTH : Direction.EAST, pal);
             case SUNDIAL -> Monuments.sundial(l, cx, cz, y, pal, Direction.NORTH);
             case COLUMN -> Decor.column(l, cx, cz, y, pal, false);
@@ -341,13 +341,20 @@ final class PlazaLook {
         return true;
     }
 
+    /** Columns that an old tree takes with the seat round it. */
+    private static int big() {
+        return KeptTree.living() ? 5 : 4;
+    }
+
     /** An old tree with a seat of stone round it. */
     private void tree(int x, int z, int y, boolean old, long v) {
         Things.Tree k = Things.treeOf(pal, true, SettlementIndex.unit(v));
         if (k == Things.Tree.NONE) return;
-        for (int dz = -1; dz <= 2; dz++)
-            for (int dx = -1; dx <= 2; dx++) {
-                boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
+        // a living trunk stands in the middle of its column, and an old one fills the columns round it too
+        int a = KeptTree.living() ? -2 : -1;
+        for (int dz = a; dz <= 2; dz++)
+            for (int dx = a; dx <= 2; dx++) {
+                boolean in = dx > a && dx <= 1 && dz > a && dz <= 1, corner = (dx == a || dx == 2) && (dz == a || dz == 2);
                 if (in) l.o.set(x + dx, y - 1, z + dz, s(Blocks.ROOTED_DIRT));
                 else if (q.stage >= 2 && !corner) l.o.set(x + dx, y, z + dz, q.stage >= 3 ? pal.dressedSlab() : pal.rubbleSlab());
                 l.take(x + dx, z + dz);
@@ -379,9 +386,9 @@ final class PlazaLook {
         int done = 0;
         switch (want) {
             case ONE -> {
-                int[] at = q.area >= 150 ? g.spot(4, 4, 1, 0.1, q.seed + 41) : null;
+                int[] at = q.area >= 150 ? g.spot(big(), big(), 1, 0.1, q.seed + 41) : null;
                 if (at != null) {
-                    tree(at[0] + 1, at[1] + 1, l.y(at[0] + 1, at[1] + 1), true, q.seed + 43);
+                    tree(at[0] + big() - 3, at[1] + big() - 3, l.y(at[0] + 1, at[1] + 1), true, q.seed + 43);
                     done++;
                 } else {
                     at = g.spot(1, 1, 1, 0, q.seed + 42);

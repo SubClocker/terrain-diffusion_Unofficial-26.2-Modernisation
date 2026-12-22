@@ -24,16 +24,23 @@ final class Plot {
     Way.Front front;
     /** Columns of the strip before it: x, z, x, z... */
     final List<int[]> court = new ArrayList<>();
-    /** Pulled down again: only its number is still in use. */
     /** The way from the heart of the place when it was built. */
     double out;
+    /** Pulled down again: only its number is still in use. */
     boolean gone;
+    /** A corner house: the side on its second street, and its stretch of that one. A passage house: the side its lane runs on. */
+    char side;
+    boolean joinBack;
+    Way way2;
+    Way.Front front2;
     /** Never to be touched: a player built, changed or lives in it. */
     boolean kept;
     /** Wealth and repair of the building, -1 to leave them to its seed. */
     int wealth = -1, repair = -1;
     /** On a rich square: its ground floor stands back behind piers, and people walk dry along the shops. */
     boolean arcade;
+    /** Storeys the land under it is worth, 0 where the house may choose. */
+    int floors;
 
     static Plot of(BuildingType type, int variant, Direction facing, int gy) {
         Plot q = new Plot();
@@ -73,16 +80,21 @@ final class Plot {
         way = q.way;
         front = q.front;
         gone = q.gone;
+        side = q.side;
+        joinBack = q.joinBack;
+        way2 = q.way2;
+        front2 = q.front2;
         kept = q.kept;
         wealth = q.wealth;
         repair = q.repair;
         arcade = q.arcade;
+        floors = q.floors;
         court.clear();
         court.addAll(q.court);
     }
 
     BuildingSite site(Terrain t, Palette p, int n) {
-        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight, wealth, repair).arcade(arcade);
+        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight, wealth, repair, 0, side, joinBack, floors, false).arcade(arcade);
         short[] h = s.terrainLocal();
         for (int lz = 0; lz < d + garden; lz++)
             for (int lx = 0; lx < w; lx++) h[lz * w + lx] = (short) t.ground(s.worldX(lx, lz), s.worldZ(lx, lz));

@@ -9,6 +9,7 @@ import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.world.WorldDeadwood;
 import com.github.xandergos.terraindiffusionmc.world.WorldFlora;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.worldgen.wetland.PeatBog;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceHooks;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.WindField;
@@ -129,7 +130,41 @@ public final class FloraFeature {
     private static final int L_E = 1, L_C = 2, L_U = 3, L_S = 4, L_F = 5, L_G = 6, L_D = 7, L_A = 8;
 
     private static final FastNoiseLite CLUMP = noise(0x51F7, 1f / 18f), STAND = noise(0x2B67, 1f / 70f),
-            DRIFT = noise(0x6C2D, 1f / 11f);
+            DRIFT = noise(0x6C2D, 1f / 11f), HUMMOCK = noise(0x3A91, 1f / 6f);
+    /** They bring the mean of the drifts of flowers and of the thickets of clonal plants to 1, so that the shares hold. */
+    static final float DRIFTED = 1f / 0.435f, CLUMPED = 1f / 0.568f;
+    /** How closed a carpet of moss, lichen or litter is inside its patches. */
+    private static final float CLOSED = 0.94f;
+    /** Depth up to which the border of a patch of lichen is made of tufts. */
+    private static final float RIM = 0.35f;
+    /** Shares of bare peat mud and of open water on a sloping mire. */
+    private static final float BARE_PEAT = 0.045f, PUDDLE = 0.035f;
+
+    /** Ranks of the values that carpets and hollows are laid out by: sorted samples of {@link Run#matValue}, even and uneven ground. */
+    private static final float[] EVEN = ranks(0f), UNEVEN = ranks(1f);
+
+    /** What a carpet's patches follow: patches some blocks wide, a finer noise that frays their borders, and the tops (1) or hollows (-1). */
+    private static float matValue(float x, float z, float shift, float side, float top) {
+        float v = DRIFT.GetNoise(x + shift, z - shift) + 0.25f * HUMMOCK.GetNoise(1.7f * x - shift, 1.7f * z + shift);
+        return side == 0f ? v : 0.5f * v + side * top;
+    }
+
+    private static float[] ranks(float side) {
+        float[] all = new float[4096], r = new float[257];
+        for (int i = 0; i < all.length; i++) {
+            float x = 37.3f * (i & 63), z = 41.9f * (i >> 6);
+            all[i] = matValue(x, z, 97f, side, HUMMOCK.GetNoise(x, z));
+        }
+        java.util.Arrays.sort(all);
+        for (int i = 0; i <= 256; i++) r[i] = all[Math.min(4095, i * 16)];
+        return r;
+    }
+
+    /** Share of the land with a lower value. */
+    private static float below(float[] sorted, float v) {
+        int i = java.util.Arrays.binarySearch(sorted, v);
+        return Math.min(1f, (i < 0 ? -i - 1 : i) / 256f);
+    }
 
     // stand development (see {@link Run#finish}): development age (years at a good site) below which trees are
     // young, and from which old-growth forms appear
@@ -362,7 +397,7 @@ public final class FloraFeature {
         double[] w = new double[cat.all.size()];
         int k = f == null ? 0 : f.k(x, z);
         for (Species s : cat.all) {
-            if (s.layer == Layer.F || s.layer == Layer.G || !of.test(s)) continue;
+            if (s.layer == Layer.F || s.layer == Layer.G || s.planted || !of.test(s)) continue;
             double v = 0.0001 * s.weight;
             if (f != null) {
                 Fit fit = fit(s, x, z, null);
@@ -537,19 +572,7 @@ public final class FloraFeature {
     // envelopes
 
     static float trap(float[] t, float v) {
-        if (t == null) return 1f;
-        float a = t[0], b = t[1], c = t[2], d = t[3];
-        if (!Float.isNaN(b) && v < b) {
-            if (Float.isNaN(a)) return 1f;
-            if (v <= a) return 0f;
-            return (v - a) / (b - a);
-        }
-        if (!Float.isNaN(c) && v > c) {
-            if (Float.isNaN(d)) return 1f;
-            if (v >= d) return 0f;
-            return (d - v) / (d - c);
-        }
-        return 1f;
+        return FloraCatalogue.trap(t, v);
     }
 
     private static boolean overlaps(float[] t, float lo, float hi) {
@@ -626,9 +649,13 @@ public final class FloraFeature {
         };
     }
 
+    /** How well a place lies in the range of a ground plant: 1 in its middle, 0 outside. */
+    static float range(FloraFields f, Species s, int k) {
+        return GroundCover.range(s, f.t[k], f.tStd[k], f.p[k], f.pCv[k], f.dry[k], f.w[k], f.sal[k], f.slope[k], f.elev[k], f.coast[k]);
+    }
+
     // ---------------------------------------------------------------------------------------------
 
-    /** One woody plant decided for a grid cell. */
     /**
      * One woody plant decided for a grid cell. {@code dead}: a tree of the stand before a burn or windthrow, placed
      * as a live tree for the disturbance veto to remove (it leaves a charred or weathered snag or a fallen log of
@@ -734,6 +761,7 @@ public final class FloraFeature {
         final FloraCatalogue cat;
         final FloraFields f;
         final FloraZones zones;
+        final GroundCover cover;
         final int cx, cz;
         final long seed;
         final Resolved res;
@@ -773,6 +801,7 @@ public final class FloraFeature {
             this.cat = cat;
             this.f = f;
             this.zones = FloraZones.get();
+            this.cover = GroundCover.get();
             this.cx = cx;
             this.cz = cz;
             this.seed = seed;
@@ -833,8 +862,24 @@ public final class FloraFeature {
                 present[f.zoneA[k]] = true;
                 present[f.zoneB[k]] = true;
             }
+            boolean[] seen = new boolean[TDBiome.values().length];
+            for (TDBiome b : f.biome) if (b != null) seen[b.ordinal()] = true;
+            List<float[]> covers = new ArrayList<>();
+            for (TDBiome b : TDBiome.values()) {
+                if (seen[b.ordinal()] && cover.of(b) != null) covers.add(cover.of(b));
+            }
             for (Species s : cat.all) {
                 if (lives ? s.classic : s.living) continue;
+                if (s.layer == Layer.F || s.layer == Layer.G) {
+                    boolean here = false;
+                    for (float[] c : covers) here |= c[s.index] > 0f;
+                    for (Axis a : Axis.values()) {
+                        if (!here) break;
+                        here = overlaps(s.env(a), lo[a.ordinal()], hi[a.ordinal()]);
+                    }
+                    if (here) (s.layer == Layer.F ? spF : spG).add(s);
+                    continue;
+                }
                 // the zones of the window must list the species; a core species stays even where the climate
                 // misses its envelope (its site axes must still fit)
                 boolean listed = false, core = false;
@@ -857,8 +902,8 @@ public final class FloraFeature {
                     case E -> spE.add(s);
                     case C -> spC.add(s);
                     case U, S -> spUS.add(s);
-                    case F -> spF.add(s);
-                    case G -> spG.add(s);
+                    default -> {
+                    }
                 }
             }
         }
@@ -1076,25 +1121,6 @@ public final class FloraFeature {
             succFire = false;
         }
 
-        /**
-         * Weight of a species in the canopy of a stand whose trees grew up in relative light {@code l}, after the
-         * juvenile growth of SORTIE (Pacala et al. 1993, 1996): a Michaelis-Menten response
-         * {@code G = a l / (a / s + l)} whose asymptote {@code a} is high for light-demanding species and whose
-         * slope at low light {@code s} is high for shade-tolerant ones (from the species' shade tolerance tau; the
-         * curves of tau 0.1 and 0.9 cross at about 30 % light). Growth decides who reaches the canopy, as in
-         * SORTIE's growth-dependent juvenile mortality (Kobe et al. 1995) and FORMIND's light competition (Kohler
-         * and Huth 1998), so the weight is G cubed. After a fire the species that regenerate from serotinous cones,
-         * root suckers or light seed (flags pioneer, fire, clone) arrive first: three times the weight.
-         */
-        static double successionWeight(Species s, float l, boolean fire) {
-            double tau = Math.max(0, Math.min(1, s.tau));
-            double a = 1.6 - tau, half = 0.6 * StrictMath.pow(0.05 / 0.6, tau);
-            double g = a * l / (half + l);
-            double w = g * g * g;
-            if (fire && (s.pioneer || s.fire || s.clone)) w *= 3;
-            return w;
-        }
-
         float stand(Species s, int x, int z) {
             return 0.35f + 0.65f * (1f + nz(STAND, x, z, 101.3f * (s.index + 1))) ;
         }
@@ -1166,7 +1192,7 @@ public final class FloraFeature {
                 double co = zCore(s, k);
                 double wi = s.weight * (rp + co * (1.0 - rp)) * stand(s, x, z) * pow(sf, exp);
                 if (s.oldOnly) wi *= succAge < DEV_OLD ? 0 : 0.35;
-                if (succL >= 0f) wi *= successionWeight(s, succL, succFire);
+                if (succL >= 0f) wi *= s.successionWeight(succL, succFire);
                 w[i] = wi;
                 total += wi;
             }
@@ -2076,6 +2102,8 @@ public final class FloraFeature {
         // per-chunk state of the field and ground layers
         private int nF, nG, seaLevel;
         private float[] wF, wG, gF, gG;
+        /** By species: how deep a column lies in the patch of a carpet, 0 at its border and 1 in its middle. */
+        private float[] depth;
         private boolean[] cellDone;
 
         private boolean ground() {
@@ -2085,8 +2113,9 @@ public final class FloraFeature {
             nG = spG.size();
             wF = new float[nF];
             wG = new float[nG];
-            // suitability response of the field and ground species on 2x2-column cells (the climate fields are
-            // smooth at that size), computed when a cell is first needed
+            depth = new float[FloraCatalogue.get().all.size()];
+            // suitability of the field and ground species on 2x2-column cells (the climate fields are smooth at that
+            // size, and so are the drifts), computed when a cell is first needed
             gF = new float[64 * nF];
             gG = new float[64 * nG];
             cellDone = new boolean[64];
@@ -2100,17 +2129,20 @@ public final class FloraFeature {
 
         private void cellSuitability(int cell, int lx, int lz) {
             cellDone[cell] = true;
-            int kc = f.k(cx + (lx & ~1), cz + (lz & ~1));
+            int x = cx + (lx & ~1), z = cz + (lz & ~1), kc = f.k(x, z);
             for (int i = 0; i < nF; i++) {
                 Species s = spF.get(i);
-                float sf = suit(s, kc);
-                gF[cell * nF + i] = sf <= 0f ? 0f : smooth(0.03f, 0.4f, sf);
+                float g = smooth(0f, 0.4f, range(f, s, kc));
+                if (g > 0f && s.clump) {
+                    // clonal plants (bamboo, berries, heath) grow in thickets
+                    g *= CLUMPED * (0.2f + smooth(0.05f, 0.45f, nz(DRIFT, x, z, 37.7f * (s.index + 1))));
+                } else if (g > 0f && s.flower) {
+                    // flowers stand in drifts and thin out between them
+                    g *= DRIFTED * (0.12f + smooth(0.1f, 0.6f, nz(DRIFT, x, z, 37.7f * (s.index + 1))));
+                }
+                gF[cell * nF + i] = g;
             }
-            for (int i = 0; i < nG; i++) {
-                Species s = spG.get(i);
-                float sf = suit(s, kc);
-                gG[cell * nG + i] = sf <= 0f ? 0f : smooth(0.03f, 0.4f, sf);
-            }
+            for (int i = 0; i < nG; i++) gG[cell * nG + i] = smooth(0f, 0.4f, range(f, spG.get(i), kc));
         }
 
         private boolean groundColumn(int lx, int lz) {
@@ -2124,17 +2156,44 @@ public final class FloraFeature {
                 return !at.getFluidState().isEmpty() && water(x, y, z, k);
             }
             float l = light[(lz << 4) | lx];
-            TDBiome b = f.biome[k];
-            float site = siteF(b) * (1f - 0.85f * f.rockP[k]);
-            if (site <= 0f) return false;
+            float open = 1f - 0.85f * f.rockP[k];
             boolean snowy = level.getBiome(pos).value().coldEnoughToSnow(pos, seaLevel);
             int cell = ((lz >> 1) << 3) | (lx >> 1);
             if (!cellDone[cell]) cellSuitability(cell, lx, lz);
             // saplings of the canopy species in the gaps and at the edges, where light comes through
-            if (!snowy && l > 0.2f && l < 0.95f && !spC.isEmpty() && sapling(x, z, k, l, site, pos)) return true;
-            if (fieldLayer(x, y, z, l, snowy, site, cell)) return true;
+            if (!snowy && l > 0.2f && l < 0.95f && !spC.isEmpty() && sapling(x, z, k, l, siteF(f.biome[k]) * open, pos)) return true;
+            // where two biomes meet, their plants mingle over some blocks
+            long h = hash(seed, x, z, L_F * 16 + 13);
+            TDBiome b = f.biome[f.k(x + (int) (h & 7) - 3 - (int) (h >> 3 & 1), z + (int) (h >> 4 & 7) - 3 - (int) (h >> 7 & 1))];
+            float[] c = cover.of(b);
+            if (c == null) return false;
+            // tops and hollows of uneven ground: tussocks and moss hummocks some blocks wide, and mounds that stand in the world already
+            float top = 0.5f, height = 0f, low = -1f;
+            if (cover.uneven(b)) {
+                height = nz(HUMMOCK, x, z, 0f) + 0.35f * Math.max(-1, Math.min(2, y - 1 - f.ground[k]));
+                top = smooth(-0.45f, 0.45f, height);
+                // a level mire has its own surface from the bog model (worldgen/wetland/PeatBog): hummocks, moss lawns, muddy
+                // hollows; on the slopes that the model leaves alone the wettest spots are made here
+                BlockState bog = PeatBog.replacesPools(b.path) ? level.getBlockState(mp.set(x, y - 1, z)) : null;
+                if (bog != null && bog.is(Blocks.PODZOL)) {
+                    top = low = 0.95f;
+                } else if (bog != null && bog.is(Blocks.MUD)) {
+                    top = 0.05f;
+                    low = 0.3f;
+                } else if (bog != null && bog.is(Blocks.MOSS_BLOCK)) {
+                    top = low = 0.35f;
+                } else if (bog != null && !snowy) {
+                    int wet = hollow(x, y, z, bog);
+                    if (wet == 2) return true;
+                    if (wet == 1) {
+                        top = 0.05f;
+                        low = 0.3f;
+                    }
+                }
+            }
+            if (fieldLayer(c, x, y, z, l, snowy, open, top, cell)) return true;
             if (snowy) return false;   // no carpets on snowy ground: the snow layer must lie whole
-            return groundLayer(x, y, z, l, site, cell);
+            return groundLayer(c, x, y, z, l, open, height, low, cell);
         }
 
         private boolean sapling(int x, int z, int k, float l, float site, BlockPos pos) {
@@ -2161,57 +2220,87 @@ public final class FloraFeature {
             return false;
         }
 
-        private boolean fieldLayer(int x, int y, int z, float l, boolean snowy, float site, int cell) {
-            float best = 0f, total = 0f;
+        /** Share a ground plant takes on a column: that of its biome, by the light and by whether it likes tops or hollows. */
+        private static float part(Species s, float share, float l, float top) {
+            float v = share * s.light(l);
+            if (s.under) v *= 1f - l;
+            return s.hummock ? v * 2f * top : s.hollow ? v * 2f * (1f - top) : v;
+        }
+
+        private boolean fieldLayer(float[] c, int x, int y, int z, float l, boolean snowy, float open, float top, int cell) {
+            float total = 0f;
             for (int i = 0; i < nF; i++) {
                 Species s = spF.get(i);
                 wF[i] = 0f;
-                if (snowy && !s.snowOk) continue;
                 float g = gF[cell * nF + i];
-                if (g <= 0f) continue;
-                float lu = s.light(l);
-                if (s.under) lu *= 1f - l;
-                float pot = s.cover * g * lu * (snowy ? 0.25f : 1f);
-                best = Math.max(best, pot);
-                wF[i] = s.cover * g * g * lu;
+                if (g <= 0f || c[s.index] <= 0f || snowy && !s.snowOk) continue;
+                total += wF[i] = g * part(s, c[s.index], l, top);
             }
-            if (best > 0f && u(seed, x, z, L_F * 16) < best * site) {
-                // drifts of flowers and clumps weigh the choice only (the noise is asked for when planting)
-                for (int i = 0; i < nF; i++) {
-                    Species s = spF.get(i);
-                    if (wF[i] > 0f && (s.flower || s.clump)) {
-                        // flowers thin out between their drifts; clonal plants (bamboo, berries, heath)
-                        // grow only in their thickets
-                        float dr = nz(DRIFT, x, z, 37.7f * (s.index + 1));
-                        wF[i] *= s.clump ? 6f * smooth(0.35f, 0.7f, dr) : 0.15f + 6f * smooth(0.3f, 0.7f, dr);
-                    }
-                    total += wF[i];
-                }
-                Species s = choose(spF, wF, total, u(seed, x, z, L_F * 16 + 1));
-                return s != null && plant(s, x, y, z, u(seed, x, z, L_F * 16 + 2));
-            }
-            return false;
+            if (total <= 0f || u(seed, x, z, L_F * 16) >= Math.min(0.96f, total) * open * (snowy ? 0.35f : 1f)) return false;
+            Species s = choose(spF, wF, total, u(seed, x, z, L_F * 16 + 1));
+            return s != null && plant(s, x, y, z, u(seed, x, z, L_F * 16 + 2));
         }
 
-        private boolean groundLayer(int x, int y, int z, float l, float site, int cell) {
-            float best = 0f, total = 0f;
+        /** {@code height} of uneven ground lays out the carpets of tops and hollows; where a mire has its own surface, {@code low} does (else -1). */
+        private boolean groundLayer(float[] c, int x, int y, int z, float l, float open, float height, float low, int cell) {
+            float total = 0f;
             for (int i = 0; i < nG; i++) {
                 Species s = spG.get(i);
                 wG[i] = 0f;
                 float g = gG[cell * nG + i];
-                if (g <= 0f) continue;
-                float lu = s.light(l);
-                if (s.under) lu *= 1f - l;
-                float pot = s.cover * g * lu;
-                best = Math.max(best, pot);
-                wG[i] = pot;
-                total += pot;
+                if (g <= 0f || c[s.index] <= 0f) continue;
+                g *= part(s, c[s.index], l, low < 0f ? 0.5f : low);
+                total += wG[i] = s.mat ? carpet(s, g, x, z, height, low >= 0f) : g;
             }
-            if (total > 0f && u(seed, x, z, L_G * 16) < best * site) {
-                Species s = choose(spG, wG, total, u(seed, x, z, L_G * 16 + 1));
-                return s != null && plant(s, x, y, z, u(seed, x, z, L_G * 16 + 2));
+            if (total <= 0f || u(seed, x, z, L_G * 16) >= Math.min(1f, total) * open) return false;
+            Species s = choose(spG, wG, total, u(seed, x, z, L_G * 16 + 1));
+            if (s == null || low >= 0f && s.id.equals("sphagnum") && level.getBlockState(mp.set(x, y - 1, z)).is(Blocks.MOSS_BLOCK)) return false;
+            float which = u(seed, x, z, L_G * 16 + 2);
+            if (s.mat && s.blocks.length > 1) {
+                // tufts stand among a carpet and break up its border; a carpet of two flat kinds has them side by side in patches
+                which = s.blocks[1].id().startsWith("crown:") ? which < (depth[s.index] < RIM ? 0.92f : 0.78f) ? 0.999f : 0f
+                        : Math.min(0.999f, below(EVEN, matValue(x + noiseOx, z + noiseOz, 53.1f * s.index + 400f, 0f, 0f)));
             }
-            return false;
+            return plant(s, x, y, z, which);
+        }
+
+        /**
+         * A carpet that covers {@code share} of the ground lies in patches some blocks wide: nearly closed inside, with a
+         * frayed border, on the tops or in the hollows of uneven ground ({@code !level}) if the plant asks for them. The mean over
+         * the land stays the share.
+         */
+        private float carpet(Species s, float share, int x, int z, float height, boolean level) {
+            float a = Math.min(1f, share / CLOSED);
+            if (a <= 0.002f) return 0f;
+            float side = level ? 0f : s.hummock ? 1f : s.hollow ? -1f : 0f;
+            float r = below(side == 0f ? EVEN : UNEVEN, matValue(x + noiseOx, z + noiseOz, 53.1f * (s.index + 1), side, height));
+            float w = Math.min(0.1f, Math.min(a, 1f - a));
+            depth[s.index] = (r - 1f + a) / a;
+            return Math.max(CLOSED, share) * (w < 1e-4f ? 1f : smooth(1f - a - w, 1f - a + w, r));
+        }
+
+        /**
+         * The wettest spots of a sloping mire: bare peat mud, and in the midst of it open water one block deep where the
+         * ground holds it. A pool has an uneven outline: in every row and column each third block stays mud, with what
+         * grows on it. 2 where water stands now, 1 on mud, 0 where the ground is as it was.
+         */
+        private int hollow(int x, int y, int z, BlockState below) {
+            float r = below(EVEN, matValue(x + noiseOx, z + noiseOz, 911f, 0f, 0f));
+            if (r <= 1f - BARE_PEAT - PUDDLE || !below.is(BlockTags.SUBSTRATE_OVERWORLD)) return 0;
+            if (r > 1f - PUDDLE && Math.floorMod(x + z, 3) != 0) {
+                // ground of the same height or higher all round, or water at the same height, and nothing built beside it
+                boolean tight = level.getBlockState(mp.set(x, y - 2, z)).isSolid();
+                for (int i = 0; i < 9 && tight; i++) {
+                    BlockState b = level.getBlockState(mp.set(x + i % 3 - 1, y - 1, z + i / 3 - 1));
+                    tight = b.is(BlockTags.SUBSTRATE_OVERWORLD) || b.is(Blocks.WATER) && b.getFluidState().isSource();
+                }
+                if (tight) {
+                    level.setBlock(new BlockPos(x, y - 1, z), Blocks.WATER.defaultBlockState(), 2);
+                    return 2;
+                }
+            }
+            level.setBlock(new BlockPos(x, y - 1, z), Blocks.MUD.defaultBlockState(), 2);
+            return 1;
         }
 
         private static BlockState sapling(String log) {
@@ -2258,12 +2347,18 @@ public final class FloraFeature {
                     break;
                 }
             }
+            if (!s.keep.isEmpty() && u(seed, x, z, L_F * 16 + 14) >= s.keep(groundClass(level.getBlockState(mp.set(x, y - 1, z))))) return false;
             BlockPos pos = new BlockPos(x, y, z);
             if (chosen.id().startsWith("crown:")) {
                 CrownKind kind = CrownKind.of(chosen.id().substring(6));
                 BlockState below = level.getBlockState(mp.set(x, y - 1, z));
-                if (kind == null || !(below.is(BlockTags.DIRT) || (s.sandOk && (below.is(BlockTags.SAND) || below.is(Blocks.GRAVEL))))) return false;
-                level.setBlock(pos, LivingBlocks.crown(kind, 1 + (int) (3 * u(seed, x, z, L_F * 16 + 5)), false), 2);
+                if (kind == null || !(below.is(BlockTags.SUBSTRATE_OVERWORLD) || (s.sandOk && (below.is(BlockTags.SAND) || below.is(Blocks.GRAVEL))))) {
+                    // on rock lichens are crusts
+                    return kind == CrownKind.REINDEER_LICHEN && setPlant(Blocks.PALE_MOSS_CARPET.defaultBlockState(), pos, x, z);
+                }
+                // plants of every age: one in ten is full grown
+                float old = u(seed, x, z, L_F * 16 + 5);
+                level.setBlock(pos, LivingBlocks.crown(kind, kind == CrownKind.REINDEER_LICHEN ? old < 0.5f ? 2 : 3 : old < 0.2f ? 0 : old < 0.6f ? 1 : old < 0.9f ? 2 : 3, false), 2);
                 return true;
             }
             if (chosen.id().startsWith("cf:")) {
@@ -2278,17 +2373,9 @@ public final class FloraFeature {
             }
             BlockState st = block(chosen.id());
             if (st == NONE) return false;
-            if (setPlant(st, pos, x, z)) {
-                if (DBG) tab("F|" + f.biome[f.k(x, z)] + "|" + s.id + "|" + chosen.id());
-                return true;
-            }
-            // a plant that cannot grow on this ground (grass on sand): the dry-ground alternative, once
-            BlockState below = level.getBlockState(mp.set(x, y - 1, z));
-            if (!s.sandOk && below.is(BlockTags.SAND)) {
-                BlockState alt = u > 0.7f ? Blocks.DEAD_BUSH.defaultBlockState() : block("short_dry_grass");
-                return alt != NONE && setPlant(alt, pos, x, z);
-            }
-            return false;
+            if (!s.sandOk && level.getBlockState(mp.set(x, y - 1, z)).is(BlockTags.SAND) || !setPlant(st, pos, x, z)) return false;
+            if (DBG) tab("F|" + f.biome[f.k(x, z)] + "|" + s.id + "|" + chosen.id());
+            return true;
         }
 
         private boolean nearWater(int x, int y, int z) {
@@ -2308,7 +2395,7 @@ public final class FloraFeature {
                 return true;
             }
             if (st.is(Blocks.PUMPKIN) || st.is(Blocks.MELON)) {
-                if (!level.getBlockState(pos.below()).is(BlockTags.DIRT)) return false;
+                if (!level.getBlockState(pos.below()).is(BlockTags.SUBSTRATE_OVERWORLD)) return false;
             }
             level.setBlock(pos, st, 2);
             return true;

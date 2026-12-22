@@ -22,22 +22,29 @@ import java.util.List;
  */
 public final class SiteSearch {
     /**
-     * Finished ground of {@code n x n} pixels: elevation (m) with the river beds cut in, and per pixel 0 dry, 1 river,
-     * 2 lake (null: no fresh water).
+     * Finished ground of {@code n x n} pixels: elevation (m) with the river beds cut in, per pixel 0 dry, 1 river,
+     * 2 lake (null: no fresh water), and what towns are founded by there (null: nothing).
      */
-    public record Land(float[] elev, byte[] water) {
+    public record Land(float[] elev, byte[] water, List<SiteFeature> features) {
+        public Land(float[] elev, byte[] water) {
+            this(elev, water, null);
+        }
     }
 
     /** Where the ground comes from, replaceable for tools. */
     public interface Ground {
-        /** The pixels from row {@code i0} and column {@code j0}; null when they cannot be read. */
-        Land land(int i0, int j0, int n) throws Exception;
+        /**
+         * The pixels from row {@code i0} and column {@code j0}, with the water of the coarse cells from {@code cell[0]},
+         * {@code cell[1]} up to {@code cell[2]}, {@code cell[3]} (rows and columns, without the last); null when they
+         * cannot be read.
+         */
+        Land land(int i0, int j0, int n, int[] cell) throws Exception;
     }
 
     /** The world being played. Waits for the terrain models where the ground has not been made yet. */
-    public static final Ground WORLD = (i0, j0, n) -> {
-        LocalTerrainProvider.NativeWater w = LocalTerrainProvider.getPipelineWater(i0, j0, i0 + n, j0 + n);
-        return new Land(w.elev(), w.kind());
+    public static final Ground WORLD = (i0, j0, n, c) -> {
+        LocalTerrainProvider.SiteGround g = LocalTerrainProvider.getSiteGround(i0, j0, i0 + n, j0 + n, c[0], c[1], c[2], c[3]);
+        return new Land(g.ground().elev(), g.ground().kind(), SiteFeature.of(g.rivers()));
     };
 
     /** The ground could not be read (the terrain models failed): nothing is known about it, and nothing may be decided. */
@@ -50,11 +57,11 @@ public final class SiteSearch {
     private static volatile Ground ground = WORLD;
 
     /**
-     * What is looked for: a place for so many buildings within {@code reach} blocks (each way) of (x, z), by one of the
-     * features if there are any.
+     * What is looked for: a place for so many buildings within {@code reach} blocks (each way) of (x, z), by the water
+     * towns are founded by if {@code founded} says so. The place is looked for in the coarse cell that holds (x, z).
      */
     record Wish(int x, int z, int reach, int buildings, Livelihood by, float humidity, float meanTemp, long seed, Area area,
-                List<SiteFeature> features) {
+                SiteKind founded) {
     }
 
     /**
@@ -95,6 +102,8 @@ public final class SiteSearch {
         }
     }
 
+    /** Native pixels across a coarse cell, and known round it with its finished ground. */
+    private static final int CELL = 256, RIM = 24;
     /** Settlement sizes tried. */
     private static final int[] SIZES = {3, 5, 7, 10, 14, 19, 25, 35, 50, 70, 100};
     /** Up to so many houses ... */
@@ -114,6 +123,18 @@ public final class SiteSearch {
         ground = g;
     }
 
+    /** {@link Ground#land}, or {@link NoGround}. */
+    static Land land(int i0, int j0, int n, int[] cell) {
+        Land l;
+        try {
+            l = ground.land(i0, j0, n, cell);
+        } catch (Exception e) {
+            throw new NoGround(e);
+        }
+        if (l == null) throw new NoGround(null);
+        return l;
+    }
+
     private static int classOf(int buildings) {
         int c = 0;
         while (buildings > CLASS[c]) c++;
@@ -127,15 +148,20 @@ public final class SiteSearch {
      */
     static Site best(Wish w) {
         final int s = SettlementIndex.scale(), want = Math.max(3, w.buildings), r = Math.max(1, w.reach / s);
-        final int pad = (int) (WIDE * SettlementIndex.coreRadius(want) / s) + 3, n = 2 * (r + pad) + 1;
-        final int i0 = Math.floorDiv(w.z, s) - r - pad, j0 = Math.floorDiv(w.x, s) - r - pad;
-        Land l;
-        try {
-            l = ground.land(i0, j0, n);
-        } catch (Exception e) {
-            throw new NoGround(e);
-        }
-        if (l == null) throw new NoGround(null);
+        final int pad = (int) (WIDE * SettlementIndex.coreRadius(want) / s) + 3;
+        // the middle stays in one coarse cell: its ground is all that has to be made for this, and the chunks near by
+        // need it anyway (so (x, z) lies in the middle of the square looked at only where the cell is wide enough)
+        final int pz = Math.floorDiv(w.z, s), px = Math.floorDiv(w.x, s), ci = Math.floorDiv(pz, CELL), cj = Math.floorDiv(px, CELL);
+        final int side0 = Math.min(CELL, 2 * r + 1), n = side0 + 2 * pad;
+        final int i0 = Math.max(ci * CELL, Math.min(ci * CELL + CELL - side0, pz - r)) - pad, j0 = Math.max(cj * CELL, Math.min(cj * CELL + CELL - side0, px - r)) - pad;
+        // small scales: a settlement wider than the rim that is known round a cell needs the rivers beside as well
+        final int over = SettlementIndex.coreRadius(want) / s > RIM ? 1 : 0;
+        final int[] cell = {over == 0 ? ci : Math.floorDiv(i0 + pad / 2, CELL), over == 0 ? cj : Math.floorDiv(j0 + pad / 2, CELL),
+                over == 0 ? ci + 1 : Math.floorDiv(i0 + n - 1 - pad / 2, CELL) + 1, over == 0 ? cj + 1 : Math.floorDiv(j0 + n - 1 - pad / 2, CELL) + 1};
+        Land l = land(i0, j0, n, cell);
+        final List<SiteFeature> features = l.features == null || !w.founded.byWater() ? List.of() : l.features.stream()
+                .filter(f -> w.founded == SiteKind.RIVER_MOUTH == (f.kind() == SiteKind.RIVER_MOUTH)).toList();
+        if (w.founded == SiteKind.RIVER_MOUTH && features.isEmpty()) return null;
         final float[] z = l.elev;
         final byte[] wet = new byte[n * n];          // 1 sea, 2 fresh water
         for (int k = 0; k < wet.length; k++) wet[k] = (byte) (l.water != null && l.water[k] != 0 ? 2 : z[k] <= 0f ? 1 : 0);
@@ -170,7 +196,8 @@ public final class SiteSearch {
         final float cold = 1f - SiteClimate.smooth(w.meanTemp, 4f, 11f);
         float floor = Float.MAX_VALUE;
         if (cold > 0f) for (int k = 0; k < z.length; k++) if (wet[k] == 0 && slope[k] < STEEPEST[0]) floor = Math.min(floor, z[k]);
-        final int step = Math.max(1, 8 / s), side = (2 * r) / step + 1;
+        final int step = Math.max(1, 8 / s), side = (side0 - 1) / step + 1;
+        final double near = Math.min(CELL / 5.0, SettlementIndex.coreRadius(want) / (double) s) + 1;
         // every point's rating if all the ground round it could be reached: never less than its real one
         long[] order = new long[side * side];
         int count = 0;
@@ -179,7 +206,7 @@ public final class SiteSearch {
                 int k = i * n + j;
                 if (use[0][k] < 0.5f) continue;
                 double x = (j0 + j + 0.5) * s, y = (i0 + i + 0.5) * s;
-                if (!w.area.has(x, y)) continue;
+                if (Math.abs(i0 + i - pz) > r || Math.abs(j0 + j - px) > r || !w.area.has(x, y)) continue;
                 double ds = sea[k] * s, df = fresh[k] * s;
                 double q;
                 if (fish) q = 1f - SiteClimate.smooth((float) Math.abs(ds - shore), (float) (0.4 * shore), (float) (1.2 * shore + s));
@@ -188,12 +215,14 @@ public final class SiteSearch {
                     if (Math.min(df, ds) < 10) q *= 0.6;                                 // floods, banks
                 }
                 if (q < 0.08) continue;
-                if (!w.features.isEmpty()) {
+                if (!features.isEmpty()) {
                     double by = 0;
-                    for (SiteFeature f : w.features) by = Math.max(by, draw(f, x, y, z[k]));
+                    for (SiteFeature f : features) by = Math.max(by, draw(f, x, y, z[k]));
                     q = (fish ? q : 1) * (0.2 + 0.8 * by);
                 }
-                q *= (1 - 0.2 * Math.min(1, Math.hypot(x - w.x, y - w.z) / Math.max(1, w.reach)))
+                // (what lies in the next cell is not known here: rather not with houses on both sides)
+                int rim = Math.min(Math.min(i0 + i - ci * CELL, ci * CELL + CELL - 1 - i0 - i), Math.min(j0 + j - cj * CELL, cj * CELL + CELL - 1 - j0 - j));
+                q *= (1 - 0.2 * Math.min(1, Math.hypot(x - w.x, y - w.z) / Math.max(1, w.reach))) * (0.7 + 0.3 * Math.min(1, rim / near))
                         * (0.95 + 0.05 * SettlementIndex.unit(SettlementIndex.mix(w.seed, i0 + i, j0 + j)));
                 if (cold > 0f) {
                     int g = Math.min(pad, 3);
@@ -228,7 +257,7 @@ public final class SiteSearch {
         SiteFeature by = null;
         int bi = Math.floorDiv(best.z, s) - i0, bj = Math.floorDiv(best.x, s) - j0;
         double most = 0.1;
-        for (SiteFeature f : w.features) {
+        for (SiteFeature f : features) {
             double d = draw(f, best.x, best.z, z[bi * n + bj]);
             if (d > most) {
                 most = d;
@@ -300,7 +329,7 @@ public final class SiteSearch {
      * Mean slope (rise over run) round every dry pixel, over h pixels each way; large where the ground makes a step no
      * house can stand on. Taken between dry pixels only: a river bed is no slope of the ground beside it.
      */
-    private static float[] slope(float[] z, byte[] wet, int n, int h) {
+    static float[] slope(float[] z, byte[] wet, int n, int h) {
         float[] raw = new float[n * n];
         for (int i = 0; i < n; i++)
             for (int j = 0; j < n; j++) {
@@ -331,7 +360,7 @@ public final class SiteSearch {
     }
 
     /** Distance (pixels, chamfer 1 : 1.4) of every pixel to the nearest one of a kind; large without one. */
-    private static float[] distance(byte[] wet, int n, int kind) {
+    static float[] distance(byte[] wet, int n, int kind) {
         float[] d = new float[n * n];
         for (int k = 0; k < d.length; k++) d[k] = wet[k] == kind ? 0f : 1e6f;
         for (int i = 0; i < n; i++)

@@ -182,6 +182,7 @@ final class Yard {
         String leaf = l.t == Tradition.TROPICS ? "jungle_leaves" : l.t == Tradition.SAVANNA || dry ? "acacia_leaves" : cold ? "birch_leaves" : k.pick("oak_leaves", "cherry_leaves", "flowering_azalea_leaves", "oak_leaves");
         String trunk = leaf.startsWith("cherry") ? "cherry_log" : leaf.startsWith("birch") ? "birch_log" : leaf.startsWith("acacia") ? "acacia_log" : leaf.startsWith("jungle") ? "jungle_log" : "oak_log";
         k.set(x, y - 1, z, B("dirt"));
+        if (k.tree(x, y, z, l.t)) return;
         for (int j = 0; j < 4; j++) k.set(x, y + j, z, B(trunk));
         for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) for (int q = 2; q <= 4; q++) {
             boolean corner = i != 0 && j != 0;

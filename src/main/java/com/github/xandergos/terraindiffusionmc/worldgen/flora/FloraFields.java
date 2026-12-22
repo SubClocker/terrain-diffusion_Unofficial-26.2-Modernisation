@@ -457,18 +457,19 @@ final class FloraFields {
         return d.heightmap[z - ((z >> tileShift) << tileShift)][x - ((x >> tileShift) << tileShift)];
     }
 
-    private static float wetBiome(TDBiome b) {
+    static float wetBiome(TDBiome b) {
         return switch (b) {
             case PEAT_BOG, FEN, STRING_BOG, PALSA_MIRE, BLACK_SPRUCE_MUSKEG, BOFEDAL -> 0.75f;
             case FRESHWATER_MARSH, REED_BED, DEEPWATER_SWAMP, ALDER_CARR, NIPA_PALM_SWAMP, MANGROVE_FOREST -> 0.85f;
             case WET_MEADOW, FLOODED_GRASSLAND, FLOODED_SAVANNA, PRAIRIE_POTHOLES, WET_SEDGE_TUNDRA,
-                 TUSSOCK_SEDGE_MEADOW, RIPARIAN_FOREST, BOTTOMLAND_HARDWOOD_FOREST -> 0.6f;
+                 TUSSOCK_SEDGE_MEADOW, RIPARIAN_FOREST, BOTTOMLAND_HARDWOOD_FOREST, MURUNDU_SAVANNA -> 0.6f;
+            case TUSSOCK_TUNDRA, LONGLEAF_PINE_FLATWOODS -> 0.5f;
             case DESERT_PALM_OASIS -> 0.7f;
             default -> 0f;
         };
     }
 
-    private static float saltBiome(TDBiome b) {
+    static float saltBiome(TDBiome b) {
         return switch (b) {
             case SALT_MARSH, TIDAL_MUDFLATS, SALT_FLATS, MANGROVE_FOREST, NIPA_PALM_SWAMP -> 0.7f;
             case SALINE_STEPPE, CHENOPOD_SHRUBLAND, TAKYR_CLAY_PAN -> 0.45f;

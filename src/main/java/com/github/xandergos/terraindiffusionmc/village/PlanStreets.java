@@ -106,7 +106,7 @@ abstract class PlanStreets extends PlanMarket {
         // straight pieces standing on the bed, worked out from the middle to either side
         for (int dir = -1; dir <= 1; dir += 2)
             for (int a = dir < 0 ? -1 : 0; a >= a0 && a <= a1; ) {
-                int most = dir < 0 ? a - a0 + 1 : a1 - a + 1, len = Math.min(most, 9 + (int) (rand() * 9)), lo = 999, hi = 0;
+                int most = dir < 0 ? a - a0 + 1 : a1 - a + 1, len = Math.min(most, 9 + (int) (rand() * 9)), lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
                 if (most - len < 6) len = most;
                 for (int k = 0; k < len; k++) {
                     lo = Math.min(lo, sh[a + dir * k + A]);
@@ -410,9 +410,9 @@ abstract class PlanStreets extends PlanMarket {
             q.front[a - a0] = m == 999 ? last : m - 1;
             last = q.front[a - a0];
             q.ok[a - a0] = m != 999 && sh[a + o] != NO && (a == a0 || Math.abs(q.front[a - a0] - q.front[a - a0 - 1]) <= 2);
-            int top = 0;
+            int top = Integer.MIN_VALUE;
             for (int b = Math.max(a0, a - 18); b <= Math.min(a1, a + 18); b++) if (sh[b + o] != NO) top = Math.max(top, 2 * (wl[b + o] + 2) - Math.abs(a - b) / 3);
-            q.lv[a - a0] = top == 0 ? 2 * q.y : top;
+            q.lv[a - a0] = top == Integer.MIN_VALUE ? 2 * q.y : top;
         }
         return q;
     }
@@ -562,6 +562,12 @@ abstract class PlanStreets extends PlanMarket {
 
     Way lay(int rank, Route r, double ay, double by, boolean join, int skip, RoadNetwork.Link link, int cls) {
         if (r == null) return null;
+        if (link == null) {
+            // a way of the place's own that has to turn back to reach its goal ends where it turns
+            int far = 0;
+            for (int i = 1; i < r.n; i++) if (Math.hypot(r.x[i] - r.x[0], r.z[i] - r.z[0]) > Math.hypot(r.x[far] - r.x[0], r.z[far] - r.z[0])) far = i;
+            if (rank == 0 && r.n - 1 - far > 8 && far > 12 && r.spanAt(far) == null) r = r.part(0, far + 1);
+        }
         boolean met = false;
         if (join)
             for (int i = skip; i < r.n; i++) {
@@ -701,7 +707,7 @@ abstract class PlanStreets extends PlanMarket {
             double a = easiest(cx, cz, used);
             if (Double.isNaN(a)) break;
             used.add(a);
-            double len = Math.min(p.coreRadius * 0.95 + 8, 62), ex = cx + Math.cos(a) * len, ez = cz + Math.sin(a) * len;
+            double len = clearOfWater(cx, cz, a, Math.min(p.coreRadius * 0.95 + 8, 62)), ex = cx + Math.cos(a) * len, ez = cz + Math.sin(a) * len;
             Route.Params q = mainParams(RoadNetwork.PATH);
             q.maxSpan = n >= 14 && bank == null ? 40 : 0;
             double[] m = hasSquare() ? mouth(ex, ez) : new double[]{cx, cz, Double.NaN};
@@ -782,6 +788,18 @@ abstract class PlanStreets extends PlanMarket {
     }
 
     /** The easiest direction for a street out of the centre, well away from those in use. */
+    /** How far a street that only leads out of the place goes: it ends well before a stream or well behind it, not on its bank. */
+    private double clearOfWater(double cx, double cz, double a, double len) {
+        double first = -1, last = -1;
+        for (double d = 8; d < len + 12; d++) {
+            if (!t.wet((int) Math.floor(cx + Math.cos(a) * d), (int) Math.floor(cz + Math.sin(a) * d))) continue;
+            if (first < 0) first = d;
+            last = d;
+        }
+        if (first < 0 || last < len - 14) return len;
+        return first > 34 || last - first > 30 ? Math.max(20, first - 8) : last + 20;
+    }
+
     private double easiest(double cx, double cz, List<Double> used) {
         double best = 90, ba = Double.NaN;
         next:

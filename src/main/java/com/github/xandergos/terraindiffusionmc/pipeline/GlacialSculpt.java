@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
+import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -52,14 +53,18 @@ final class GlacialSculpt {
     }
 
     static final Blk NONE = new Blk(null, null, null, null, null);
-    /** Blocks the ice changed that are kept (up to 512 KB each), and blocks known to be untouched (which take no room). */
+    /**
+     * Blocks the ice changed that are kept (up to 512 KB each, held softly: when memory runs short they go first, and are
+     * made again), and blocks known to be untouched (which take no room).
+     */
     private static final int CACHE_BLOCKS = 96, CACHE_NONE = 4096;
-    private static final Map<Key, Blk> CACHE = lru(CACHE_BLOCKS), UNTOUCHED = lru(CACHE_NONE);
+    private static final Map<Key, SoftReference<Blk>> CACHE = lru(CACHE_BLOCKS);
+    private static final Map<Key, Blk> UNTOUCHED = lru(CACHE_NONE);
 
-    private static Map<Key, Blk> lru(int max) {
+    private static <V> Map<Key, V> lru(int max) {
         return new LinkedHashMap<>(64, 0.75f, true) {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<Key, Blk> e) {
+            protected boolean removeEldestEntry(Map.Entry<Key, V> e) {
                 return size() > max;
             }
         };
@@ -129,13 +134,14 @@ final class GlacialSculpt {
         boolean dep = GlacialDeposits.on();
         Key k = new Key(p.glacialSeed(), p.glacialContinents(), WorldGlacial.version(), dep, bi, bj);
         synchronized (CACHE) {
-            Blk d = CACHE.get(k);
-            if (d == null) d = UNTOUCHED.get(k);
+            SoftReference<Blk> ref = CACHE.get(k);
+            Blk d = ref == null ? UNTOUCHED.get(k) : ref.get();
             if (d != null) return d;
         }
         Blk d = compute(p, bi, bj, dep);
         synchronized (CACHE) {
-            (d == NONE ? UNTOUCHED : CACHE).put(k, d);
+            if (d == NONE) UNTOUCHED.put(k, d);
+            else CACHE.put(k, new SoftReference<>(d));
         }
         return d;
     }

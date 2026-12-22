@@ -3,6 +3,7 @@
     td_surf1 = vec4(0.0);
     td_surf_normal = vec3(0.0, 1.0, 0.0);
     td_surf_drift = vec2(0.0);
+    td_surf_bed = vec3(0.44, 0.42, 0.30);
     // (blocks have 1 or -1 there; mc_Entity will not do, it reaches this program only by some drivers' luck)
     if (at_tangent.w > 0.4 && at_tangent.w < 0.6) {
         material_mask = uint(MATERIAL_WATER);
@@ -21,5 +22,10 @@
         uv = fract(mc_midTexCoord);
         td_surf_drift = floor(mc_midTexCoord) * (1.0 / 64.0);
         light_levels = vec2(0.0, 1.0);
-        tint = vec4(at_midBlock * (1.0 / 127.0), 1.0);
+        tint = vec4(at_midBlock.xyz * (1.0 / 127.0), 1.0);
+        // (the ground's colour: how light it is and of which kind, SurfMesh.bed)
+        if (at_midBlock.w > 0.5) {
+            float td_kind = floor((at_midBlock.w + 0.5) / 32.0), td_light = (floor(at_midBlock.w + 0.5) - 32.0 * td_kind) / 31.0;
+            td_surf_bed = 0.5 * td_light * td_light * (td_kind < 0.5 ? vec3(1.0) : td_kind < 1.5 ? vec3(1.05, 1.0, 0.71) : td_kind < 2.5 ? vec3(1.45, 0.92, 0.55) : vec3(0.82, 1.05, 0.95));
+        }
     }

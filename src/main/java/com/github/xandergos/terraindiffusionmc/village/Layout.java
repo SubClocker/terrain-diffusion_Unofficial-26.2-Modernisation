@@ -38,9 +38,13 @@ final class Layout {
     final boolean[] flat;
     /** Something stands here. */
     final boolean[] taken;
+    /** Part of a house, but people walk through under it. */
+    final boolean[] pass;
     final Overlay o;
     /** The trees planted so far; they are drawn last ({@link #emit}). */
     java.util.List<Things.Planting> trees = new java.util.ArrayList<>();
+    /** Living trees trained against walls. */
+    java.util.List<KeptTree> walls = new java.util.ArrayList<>();
     /** Half step of earth and gravel roads. */
     BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
 
@@ -61,6 +65,7 @@ final class Layout {
         along = new float[n];
         off = new float[n];
         taken = new boolean[n];
+        pass = new boolean[n];
         flat = new boolean[n];
         top = new BlockState[n];
         half = new BlockState[n];
@@ -75,9 +80,10 @@ final class Layout {
         n.now = now;
         n.sill = sill;
         n.trees = trees;
+        n.walls = walls;
         for (int z = 0; z < t.h; z++) {
             int from = z * t.w, to = b.i(t.x0, t.z0 + z);
-            Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.top, n.half, n.fill};
+            Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, pass, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.pass, n.top, n.half, n.fill};
             for (int k = 0; k < a.length; k++) System.arraycopy(a[k], from, c[k], to, t.w);
         }
         return n;
@@ -107,7 +113,8 @@ final class Layout {
         n.now = now;
         n.sill = sill;
         n.trees = trees;
-        Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.top, n.half, n.fill};
+        n.walls = walls;
+        Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, pass, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.pass, n.top, n.half, n.fill};
         for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
         return n;
     }
@@ -118,6 +125,7 @@ final class Layout {
         age[i] = 0;
         stair[i] = 0;
         lv[i] = 0;
+        pass[i] = false;
         top[i] = half[i] = fill[i] = null;
     }
 
@@ -211,7 +219,13 @@ final class Layout {
                 o.column(wx, wz, level, s, fill[i], walk(k) ? 4 : 2);
                 if (odd && slab != null) o.soft(wx, level, wz, slab);
             }
-        for (Things.Planting p : trees) o.tree(measured(p));
+        for (Things.Planting p : trees) {
+            Things.Planting m = measured(p);
+            if (KeptTree.living()) o.tree(KeptTree.of(m, this));
+            else o.tree(m);
+        }
+        for (KeptTree k : walls) o.tree(k);
+        walls = new java.util.ArrayList<>();
         trees = new java.util.ArrayList<>();
     }
 

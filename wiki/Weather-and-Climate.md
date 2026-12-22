@@ -495,7 +495,7 @@ Within each layer the shader picks the cloud's species and features from the air
 
 | Type or feature | When it appears | Reference |
 |---|---|---|
-| Altocumulus (small rounded elements about 350 m across in rafts and honeycombs with thinner cloud between them: perlucidus; in rolls across the shear where the wind changes by 9-18 m/s through the layer: undulatus; under about 40 % cover separate cottony tufts: floccus) | Middle cover in patches (not thick, no steady rain) | WMO International Cloud Atlas (2017); the elements' pattern from the model of an overturning moist layer, see *Shapes* |
+| Altocumulus (rafts some tens of kilometres across of soft elements about 350 m apart, thin at their rims, with narrow gaps: perlucidus; in rolls across the shear where the wind changes by 9-18 m/s through the layer: undulatus; under about 40 % cover smaller cottony tufts, 210 m apart and gathered in fields: floccus; under about 5 % cover none) | Middle cover in patches (not thick, no steady rain) | WMO International Cloud Atlas (2017); the elements' pattern from the model of an overturning moist layer, see *Shapes* |
 | Altocumulus castellanus (turrets of two sizes, up to about 1.2 km tall, in lines on a common base) | Mid-level conditional instability: d(theta)/dz below about 3.5-4 K/km with free-air humidity above about 0.55-0.8; or towering cumulus in the cell reaching the middle levels. Never under a full altostratus sheet. With the default weather d(theta)/dz is an estimate, not a column: the region's seasonal value, 1.5 K/km more stable under clear sinking air and up to 2.5 K/km less where warm moist air holds a middle layer or storms stand, so castellanus comes with warm-season systems and storms | WMO Atlas; Ludlam (1948) |
 | Virga and fall streaks under altocumulus (up to 1.5 km long, trailing behind with the shear) | The layer glaciated (its temperature below about -8 to -20 °C, Wegener-Bergeron-Findeisen) and the air under it dry (free-air humidity below about 0.75-0.9, no rain at the ground); about half the elements shed; the lag is the shear times the fall height squared over twice the fall speed | Heymsfield (1975); WMO Atlas |
 | Altostratus (translucidus: the sun shows as through ground glass) | Middle cover above about 0.6-0.9, or steady rain from a deep cloud under it; optical depth about 2-10, more over steady rain (then opaque: nimbostratus above) | WMO Atlas |
@@ -525,7 +525,7 @@ The weather follows the 365-day calendar (`Seasons`). **The world has one hemisp
 
 | Part | How |
 |---|---|
-| Temperature cycle | The day's mean temperature runs `A × −cos(2π (day − coldest day) / 365)` around the annual mean. The half-range starts from `1.43 × BIO4 / 100` (for a sine-shaped year). The terrain model's BIO4 depends almost only on the mean temperature (14 °C SD in the cold, 7.6 at 10-15 °C, about 5 above 26 °C), right in cold and temperate climates but too high in the wet tropics and too low in hot deserts, so it is corrected: warm and humid places (sea-level mean 20-25 °C and up, P/PET 0.7-1.4 and up) keep down to 15 % of it (rainforests about 1 K); hot dry places (P/PET under 0.25-0.5) get up to 1.4 times it, but no warmest month above a 38 °C mean; wet temperate places (P/PET 0.8-1.5, mean 4-8 °C and up) keep 65 %. The result: about 13 K in a continental interior, 9-10 K around the Mediterranean, 10 K in a hot desert, 8 K on a wet temperate coast, 1 K in a rainforest. The coldest day is 27 days after the winter solstice inland, up to 37 days in maritime and tropical climates. |
+| Temperature cycle | The day's mean temperature runs `A × −cos(2π (day − coldest day) / 365)` around the annual mean. The half-range starts from `1.43 × BIO4 / 100` (for a sine-shaped year). The terrain model's BIO4 depends almost only on the mean temperature (14 °C SD in the cold, 7.6 at 10-15 °C, about 5 above 26 °C), right in cold and temperate climates but too high in the wet tropics and too low in hot deserts, so it is corrected: warm and humid places (sea-level mean 20-25 °C and up, P/PET 0.7-1.4 and up) keep down to 15 % of it (rainforests about 1 K); hot dry places (P/PET under 0.25-0.5) get up to 1.4 times it, but no warmest month above a 38 °C mean; wet temperate places (P/PET 0.8-1.5, mean 4-8 °C and up) keep 65 %. The result: about 13 K in a continental interior, 9-10 K around the Mediterranean, 10 K in a hot desert, 8 K on a wet temperate coast, 1 K in a rainforest. **On a planet** nothing is corrected: the planet map's own BIO4 is put back after the terrain model, so the half-range is simply `1.43 × BIO4 / 100` (at most 30 K; see *The seasons of a planet* below). The coldest day is 27 days after the winter solstice inland, up to 37 days in maritime and tropical climates. |
 | Sea surface | The sea's half-range comes from its own mean temperature, `0.45 × (27 − T)` between 0.7 and 5.5 K (the model's seasonality is a land climate's), coldest on 3 March and warmest in early September; air off the sea damps coasts. |
 | Warm and cold spells | Away from the tropics they swing up to 1.4 times as far in midwinter and 0.6 times in midsummer; the upside of a hot summer's spells is damped (by up to half above a 28-36 °C day mean). |
 | Rain season | The share of the time it rains is multiplied by a seasonal factor whose yearly mean is 1. Its strength comes from BIO15, its timing from the climate: winter rain (peak mid-December) where the rain is strongly seasonal (BIO15 45-65 % and up) and it is warm-temperate, sub-humid and not too continental (Mediterranean, hot ones included); spring rain (mid-March) in warm deserts; summer rain (20 July) where it is warm, humid enough and the rain strongly seasonal (monsoon, savanna); summer showers (5 July) where the year is continental; late autumn (10 November) elsewhere (oceanic, rainforest). Mixed climates blend smoothly. A wet season may rain up to 85 % of the time and a dry season down to 0.2 %; a precomputed gain keeps the year's mean share of rainy time at the climate's (totals within about 10 %). |
@@ -536,6 +536,26 @@ The weather follows the 365-day calendar (`Seasons`). **The world has one hemisp
 Examples from the model with the terrain model's own seasonality (mean daily maximum, January / July): Mediterranean lowland about 13 / 37 °C (16 / 32 on the coast with the sea air), with summer rain under 6 % of the year's; humid continental about −4 / 23 °C; subarctic about −25 / 19 °C; temperate with 600 mm about 4 / 28 °C; hot desert about 23 / 45 °C with its rain in spring; rainforest 27 / 30 °C all year. A monsoon climate gets 60-75 % of its rain from June to September.
 
 `weather.seasons.scale` in `config/terrain-diffusion-mc.properties` scales the temperature cycle (1 = the climate's own, 0 = none, up to 2). `/time set` moves the season with the calendar; the simulation takes the new season at once after a jump of more than two days.
+
+### The seasons of a planet
+
+Until preview 35 the weather took the terrain model's error off on planets too, where it is no longer in the climate. Now `Seasons.ownSd` decides that in one place for the weather, the snow, the biomes and the plants, so all of them have the same warmest and coldest month (only the biomes and plants roughen it by up to 1 °C of noise, so that their borders do not run straight). Half-range of the day's mean over land, median and the middle 80 %, in K:
+
+| Latitude or climate | Earth (ERA5 1990-2019) | Planets, before | Planets, now |
+|---|---|---|---|
+| 0-10° | 1.1 (0.5-2.2) | 0.5 (0.2-2.0) | 1.3 (0.8-2.5) |
+| 10-20° | 3.2 (1.4-7.3) | 3.7 (0.9-7.9) | 3.9 (1.9-6.0) |
+| 20-30° | 8.1 (4.2-11.0) | 8.5 (2.6-12.7) | 7.6 (3.8-10.6) |
+| 30-40° | 11.2 (6.7-13.8) | 10.6 (3.7-16.6) | 10.8 (4.3-16.8) |
+| 40-50° | 14.7 (8.4-19.5) | 17.3 (4.6-22.0) | 17.3 (5.6-22.0) |
+| 50-60° | 17.4 (9.9-21.9) | 22.2 (7.7-26.4) | 22.2 (7.8-26.4) |
+| 60-70° | 18.9 (8.8-25.0) | 27.6 (21.2-30.0) | 27.6 (21.2-30.0) |
+| Wet tropics (T > 22 °C, P > 1500 mm) | 1.0 | 0.4 | 1.2 |
+| Wet tropical mountains (above 2000 m) | 1.5 | 0.3 | 1.7 |
+| Hot deserts (T > 22 °C, P < 250 mm) | 9.2 | 10.9 | 7.8 |
+| Wet temperate (T 8-14 °C, P > 900 mm) | 9.8 | 3.4 | 4.9 |
+
+The planets' far north and south are more continental than Earth's, and their wet temperate coasts milder: that is the planet map's climate, not the weather's.
 
 ## Temperature where you stand
 
@@ -811,7 +831,7 @@ Known quirk: wind on exposed summits and in canyons can read unrealistically hig
 | Rain cooling | -2.5 °C at full rain |
 | Minecraft temperature (mod biomes) | 0.15 + 0.045 × (T − 1 °C): snow and ice at 1 °C and below |
 | Freezing / thaw | water freezes on days with a mean ≤ −2 °C; snow layers melt above 3 °C, ice above 3 °C with a day's mean above 0 °C |
-| Seasons | one hemisphere, coldest day ~18-28 Jan, warmest ~mid/late July; amplitude from BIO4 (bias-corrected); sea coldest 3 Mar |
+| Seasons | one hemisphere, coldest day ~18-28 Jan, warmest ~mid/late July; amplitude from BIO4 (endless worlds: bias-corrected; planets: as the planet map has it); sea coldest 3 Mar |
 | Steering wind changes every | 1800 game seconds (1.5 game days) |
 | Local wind scan | 16 directions, 2 to 192 blocks |
 | Local wind cap | 45 m/s |
