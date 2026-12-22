@@ -1,0 +1,311 @@
+package com.github.xandergos.terraindiffusionmc.smooth;
+
+import java.util.Arrays;
+
+/**
+ * The smooth ground near a moving box: its faces, and how far the box can go before it meets them.
+ *
+ * <p>The game moves boxes along one axis at a time. For one axis the first contact of a box and a
+ * triangle is exact and cheap: cut the triangle to the box's cross-section and take its nearest point.
+ *
+ * <p>Near the ground a box counts as narrower: half its width at the bottom (the foot), all of it from a
+ * little higher up. A player then stands close to a slope in place of floating on the box's uphill edge.
+ */
+public final class SurfaceCollider {
+    /** Slack for boxes that touch the ground. */
+    static final double SLACK = 1.0e-6;
+    /** The steepest ground to walk up: this much up per block along. */
+    public static final double STEEPEST = 1.2;
+    /** The same as the upward part of the ground's direction. */
+    private static final double FLATTEST = 1 / Math.sqrt(1 + STEEPEST * STEEPEST);
+    /** Corners of the faces down, up, north, south, west, east, seen from outside against the clock. */
+    static final byte[][] FACES = {
+            {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, {1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0},
+            {0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}, {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1}, {1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0}};
+    private static final int[] SX = {0, 0, 0, 0, -1, 1}, SY = {-1, 1, 0, 0, 0, 0}, SZ = {0, 0, -1, 1, 0, 0};
+
+    /** Where the coordinates of the faces start: whole blocks, so that they are exact as floats. */
+    private final int ox, oy, oz;
+    /** Twelve coordinates per face. The two triangles are 0 1 2 and 0 2 3. */
+    private float[] at = new float[12 * 16];
+    /** The block of a face, from the origin: x, y, z in 8 bits each, then the side. */
+    private int[] owner = new int[16];
+    private int count;
+
+    // results of the last cut
+    private final double[] poly = new double[3 * 10], next = new double[3 * 10];
+    private double low, high;
+    private double riseNormal;
+
+    /** Collects the faces of the ground that a box within these bounds can touch. */
+    public SurfaceCollider(SurfaceStore store, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        // faces reach half a block out of their block
+        int x0 = floor(minX - 0.5), y0 = floor(minY - 0.5), z0 = floor(minZ - 0.5);
+        int x1 = floor(maxX + 0.5), y1 = floor(maxY + 0.5), z1 = floor(maxZ + 0.5);
+        ox = x0;
+        oy = y0;
+        oz = z0;
+        for (int y = y0; y <= y1; y++) {
+            for (int z = z0; z <= z1; z++) {
+                for (int x = x0; x <= x1; x++) {
+                    if ((store.cell(x, y, z) & SmoothCells.GROUND) == 0) {
+                        continue;
+                    }
+                    for (int side = 0; side < 6; side++) {
+                        if ((store.cell(x + SX[side], y + SY[side], z + SZ[side]) & SmoothCells.SOLID) == 0) {
+                            add(store, x, y, z, side);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void add(SurfaceStore store, int x, int y, int z, int side) {
+        if (count == owner.length) {
+            owner = Arrays.copyOf(owner, 2 * count);
+            at = Arrays.copyOf(at, 24 * count);
+        }
+        byte[] f = FACES[side];
+        int o = 12 * count;
+        for (int i = 0; i < 12; i += 3) {
+            int cx = x + f[i], cy = y + f[i + 1], cz = z + f[i + 2], move = store.corner(cx, cy, cz);
+            at[o + i] = cx - ox + SurfaceStore.x(move);
+            at[o + i + 1] = cy - oy + SurfaceStore.y(move);
+            at[o + i + 2] = cz - oz + SurfaceStore.z(move);
+        }
+        if (span(o, 3, 9) < span(o, 0, 6)) {
+            // folded along the shorter diagonal, as it is drawn
+            float a = at[o], b = at[o + 1], c = at[o + 2];
+            System.arraycopy(at, o + 3, at, o, 9);
+            at[o + 9] = a;
+            at[o + 10] = b;
+            at[o + 11] = c;
+        }
+        owner[count++] = x - ox | y - oy << 8 | z - oz << 16 | side << 24;
+    }
+
+    private float span(int o, int a, int b) {
+        float x = at[o + a] - at[o + b], y = at[o + a + 1] - at[o + b + 1], z = at[o + a + 2] - at[o + b + 2];
+        return x * x + y * y + z * z;
+    }
+
+    /** How many faces there are. */
+    public int faces() {
+        return count;
+    }
+
+    /** How high up a box is narrower. */
+    static double lift(double width, double height) {
+        return Math.min(height / 4, width / 2);
+    }
+
+    /**
+     * How far a box gets along an axis (0 to 2) of the way {@code by}. A box that already is in the
+     * ground does not sink deeper.
+     */
+    public double slide(int axis, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double by) {
+        if (count == 0 || Math.abs(by) < 1.0e-7) {
+            return count == 0 ? by : 0;
+        }
+        double x0 = minX - ox, y0 = minY - oy, z0 = minZ - oz, x1 = maxX - ox, y1 = maxY - oy, z1 = maxZ - oz;
+        double wx = (x1 - x0) / 4, wz = (z1 - z0) / 4, lift = lift(Math.min(x1 - x0, z1 - z0), y1 - y0);
+        if (axis != 1) {
+            by = slideBox(axis, x0 + wx, y0, z0 + wz, x1 - wx, y0 + lift, z1 - wz, by);
+        } else if (by < 0) {
+            by = slideBox(axis, x0 + wx, y0, z0 + wz, x1 - wx, y1, z1 - wz, by);
+        }
+        return slideBox(axis, x0, y0 + lift, z0, x1, y1, z1, by);
+    }
+
+    private double slideBox(int axis, double x0, double y0, double z0, double x1, double y1, double z1, double by) {
+        double b0, b1, c0, c1, back, front;
+        int b, c;
+        if (axis == 0) {
+            b = 1;
+            c = 2;
+            b0 = y0;
+            b1 = y1;
+            c0 = z0;
+            c1 = z1;
+            back = x0;
+            front = x1;
+        } else if (axis == 1) {
+            b = 2;
+            c = 0;
+            b0 = z0;
+            b1 = z1;
+            c0 = x0;
+            c1 = x1;
+            back = y0;
+            front = y1;
+        } else {
+            b = 0;
+            c = 1;
+            b0 = x0;
+            b1 = x1;
+            c0 = y0;
+            c1 = y1;
+            back = z0;
+            front = z1;
+        }
+        b0 += SLACK;
+        b1 -= SLACK;
+        c0 += SLACK;
+        c1 -= SLACK;
+        if (b0 >= b1 || c0 >= c1) {
+            return by;
+        }
+        boolean up = by > 0;
+        for (int f = 0; f < count; f++) {
+            int o = 12 * f;
+            if (outside(o + b, b0, b1) || outside(o + c, c0, c1) || (up ? outside(o + axis, back, front + by) : outside(o + axis, back + by, front))) {
+                continue;
+            }
+            for (int t = 3; t < 9; t += 3) {
+                double facing = facing(o, t, b, c);
+                // only faces that look towards the box
+                if ((up ? facing < 0 : facing > 0) && cut(o, t, axis, b, c, b0, b1, c0, c1)) {
+                    if (up) {
+                        if (high > back + SLACK) {
+                            by = Math.min(by, Math.max(0, low - front));
+                        }
+                    } else if (low < front - SLACK) {
+                        by = Math.max(by, Math.min(0, high - back));
+                    }
+                }
+            }
+        }
+        return by;
+    }
+
+    private boolean outside(int o, double lo, double hi) {
+        float p = at[o], q = at[o + 3], r = at[o + 6], s = at[o + 9];
+        return p < lo && q < lo && r < lo && s < lo || p > hi && q > hi && r > hi && s > hi;
+    }
+
+    /** The part along the third axis of the direction out of the triangle 0, t, t + 3; not of length 1. */
+    private double facing(int o, int t, int b, int c) {
+        double ub = at[o + t + b] - at[o + b], uc = at[o + t + c] - at[o + c];
+        double vb = at[o + t + 3 + b] - at[o + b], vc = at[o + t + 3 + c] - at[o + c];
+        return ub * vc - uc * vb;
+    }
+
+    /** Cuts a triangle to a rectangle across the axis a; its extent along a is then in low and high. */
+    private boolean cut(int o, int t, int a, int b, int c, double b0, double b1, double c0, double c1) {
+        double[] p = poly, q = next;
+        for (int i = 0; i < 3; i++) {
+            int v = o + (i == 0 ? 0 : i == 1 ? t : t + 3);
+            p[3 * i] = at[v + a];
+            p[3 * i + 1] = at[v + b];
+            p[3 * i + 2] = at[v + c];
+        }
+        int n = 3;
+        for (int side = 0; side < 4 && n > 0; side++) {
+            int k = side < 2 ? 1 : 2, m = 0;
+            double edge = side == 0 ? b0 : side == 1 ? b1 : side == 2 ? c0 : c1, sign = (side & 1) == 0 ? 1 : -1;
+            for (int i = 0; i < n; i++) {
+                int u = 3 * i, v = 3 * (i + 1 == n ? 0 : i + 1);
+                double du = sign * (p[u + k] - edge), dv = sign * (p[v + k] - edge);
+                if (du >= 0) {
+                    q[m++] = p[u];
+                    q[m++] = p[u + 1];
+                    q[m++] = p[u + 2];
+                }
+                if (du > 0 && dv < 0 || du < 0 && dv > 0) {
+                    double w = du / (du - dv);
+                    q[m++] = p[u] + (p[v] - p[u]) * w;
+                    q[m++] = p[u + 1] + (p[v + 1] - p[u + 1]) * w;
+                    q[m++] = p[u + 2] + (p[v + 2] - p[u + 2]) * w;
+                }
+            }
+            n = m / 3;
+            double[] s = p;
+            p = q;
+            q = s;
+        }
+        if (n == 0) {
+            return false;
+        }
+        low = Double.POSITIVE_INFINITY;
+        high = Double.NEGATIVE_INFINITY;
+        for (int i = 0; i < n; i++) {
+            low = Math.min(low, p[3 * i]);
+            high = Math.max(high, p[3 * i]);
+        }
+        return true;
+    }
+
+    /**
+     * How far a box has to be lifted to stand on the ground after going (dx, dz), at most {@code most}.
+     * Below 0 when there is nothing to step on, or when the ground is too steep to walk up.
+     */
+    public double rise(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dx, double dz, double most) {
+        double x0 = minX - ox + Math.min(0, dx), y0 = minY - oy, z0 = minZ - oz + Math.min(0, dz);
+        double x1 = maxX - ox + Math.max(0, dx), z1 = maxZ - oz + Math.max(0, dz);
+        double wx = (maxX - minX) / 4, wz = (maxZ - minZ) / 4, lift = lift(Math.min(maxX - minX, maxZ - minZ), maxY - minY);
+        riseNormal = 1;
+        double up = top(x0 + wx, z0 + wz, x1 - wx, z1 - wz, y0, y0 + most) - y0, normal = riseNormal;
+        double body = top(x0, z0, x1, z1, y0 + lift, y0 + lift + most) - y0 - lift;
+        if (body > up) {
+            up = body;
+            normal = riseNormal;
+        }
+        if (up <= 0 || up > most || normal < FLATTEST && up > STEEPEST * Math.sqrt(dx * dx + dz * dz) + 0.01) {
+            return -1;
+        }
+        return up + SLACK;
+    }
+
+    /** The highest ground facing up within a rectangle, of the faces that reach into the heights between. */
+    private double top(double x0, double z0, double x1, double z1, double from, double to) {
+        double best = Double.NEGATIVE_INFINITY;
+        for (int f = 0; f < count; f++) {
+            int o = 12 * f;
+            if (outside(o, x0, x1) || outside(o + 2, z0, z1) || outside(o + 1, from, to)) {
+                continue;
+            }
+            for (int t = 3; t < 9; t += 3) {
+                double up = facing(o, t, 2, 0);
+                if (up > 0 && cut(o, t, 1, 2, 0, z0 + SLACK, z1 - SLACK, x0 + SLACK, x1 - SLACK) && high > best) {
+                    best = high;
+                    double nx = facing(o, t, 1, 2), nz = facing(o, t, 0, 1);
+                    riseNormal = up / Math.sqrt(up * up + nx * nx + nz * nz);
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Whether the surface passes through a box (narrower at the bottom, as for moving). */
+    public boolean meets(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        return depth(minX, minY, minZ, maxX, maxY, maxZ) > SLACK;
+    }
+
+    /** How far the ground reaches up into a box, at most; 0 if it does not. Ground that passes all of it counts as 1. */
+    public double depth(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        double x0 = minX - ox, y0 = minY - oy, z0 = minZ - oz, x1 = maxX - ox, y1 = maxY - oy, z1 = maxZ - oz;
+        double wx = (x1 - x0) / 4, wz = (z1 - z0) / 4, lift = lift(Math.min(x1 - x0, z1 - z0), y1 - y0);
+        return Math.max(depthBox(x0 + wx, y0, z0 + wz, x1 - wx, y0 + lift, z1 - wz), depthBox(x0, y0 + lift, z0, x1, y1, z1));
+    }
+
+    private double depthBox(double x0, double y0, double z0, double x1, double y1, double z1) {
+        double best = 0;
+        for (int f = 0; f < count; f++) {
+            int o = 12 * f;
+            if (outside(o, x0, x1) || outside(o + 2, z0, z1) || outside(o + 1, y0, y1)) {
+                continue;
+            }
+            for (int t = 3; t < 9; t += 3) {
+                if (cut(o, t, 1, 2, 0, z0 + SLACK, z1 - SLACK, x0 + SLACK, x1 - SLACK) && high > y0 + SLACK && low < y1 - SLACK) {
+                    best = Math.max(best, high < y1 ? high - y0 : 1);
+                }
+            }
+        }
+        return best;
+    }
+
+    private static int floor(double v) {
+        return (int) Math.floor(v);
+    }
+}

@@ -4,14 +4,17 @@ package com.github.xandergos.terraindiffusionmc.smooth;
  * The smooth surface: every corner of the block grid that lies on the surface is moved a little, and
  * the faces of the blocks are drawn between the moved corners.
  *
- * <p>The blocks are taken as full (1) or empty (0) and blurred with a tent {@value #REACH} blocks wide
- * to each side. Where that blurred field is one half is the smooth ground. A corner moves straight
- * towards it, by at most half a block along each axis, so it stays inside the cube around its place on
- * the grid. That keeps the surface closed, with one face for each face of a block, and never far from
- * the blocks. At steps of a slope the upright faces close up to nothing and the flat ones join into
- * one slope.
+ * <p>The blocks are taken as full (1) or empty (0) and blurred. Where that blurred field is one half is
+ * the smooth ground. A corner moves straight towards it, by at most half a block along each axis, so it
+ * stays inside the cube around its place on the grid. That keeps the surface closed, with one face for
+ * each face of a block, and never far from the blocks.
  *
- * <p>All in whole numbers up to one division, so that it comes out the same on every machine.
+ * <p>Soil is blurred with a tent {@value #REACH} blocks wide to each side: at the steps of a slope the
+ * upright faces close up to nothing and the flat ones join into one slope. Rock is blurred less, and its
+ * corners go half the way only: ledges and joints stay, with bevelled edges. A corner between both goes
+ * between, by the share of rock among the full blocks around it.
+ *
+ * <p>All in whole numbers up to a rounding, so that it comes out the same on every machine.
  */
 public final class SurfaceShape {
     /** How many blocks away a block still moves a corner. */
@@ -20,20 +23,31 @@ public final class SurfaceShape {
     public static final int UNIT = 256;
     /** The largest move along one axis. */
     public static final int MOST = UNIT / 2;
+    /** Values per corner, see {@link #corner}. */
+    public static final int VALUES = 8;
+    /** The largest move of a corner of rock: edges get a bevel, and a boulder keeps its height. */
+    private static final int ROCK_MOST = UNIT / 4;
     /** The most a corner moves into ground that is one block thick. */
-    static final int THIN = UNIT / 4;
-    /** Weights of the tent at the distances of half a block, one and a half, two and a half. */
-    static final int[] TENT = {1, 2, 3, 3, 2, 1};
-    private static final int HALF = 12 * 12 * 12 / 2;
+    private static final int THIN = UNIT / 4;
+    /** Weights of the six blocks across a corner along each axis, for soil and for rock, and how the blur changes along the axis. */
+    static final int[] SOIL = {1, 2, 3, 3, 2, 1}, SOIL_SLOPE = {-1, -1, -1, 1, 1, 1};
+    static final int[] ROCK = {0, 1, 3, 3, 1, 0}, ROCK_SLOPE = {-1, -3, -2, 2, 3, 1};
+    private static final int SOIL_HALF = 12 * 12 * 12 / 2, ROCK_HALF = 8 * 8 * 8 / 2;
+
+    /** Whether a block is full. */
+    @FunctionalInterface
+    interface Full {
+        boolean at(int x, int y, int z);
+    }
 
     private SurfaceShape() {
     }
 
-    /** Whether a surface of the kind {@code bit} passes through this corner. */
-    public static boolean onSurface(SmoothCells cells, int x, int y, int z, int bit) {
+    /** Whether a surface of the kind {@code bits} passes through this corner. */
+    public static boolean onSurface(SmoothCells cells, int x, int y, int z, int bits) {
         boolean full = false, open = false;
         for (int i = 0; i < 8; i++) {
-            if ((cells.at(x - (i & 1), y - (i >> 1 & 1), z - (i >> 2)) & bit) != 0) {
+            if ((cells.at(x - (i & 1), y - (i >> 1 & 1), z - (i >> 2)) & bits) != 0) {
                 full = true;
             } else {
                 open = true;
@@ -43,63 +57,89 @@ public final class SurfaceShape {
     }
 
     /**
-     * Moves the corner at the lower north west of the block (x, y, z).
+     * Moves the corner at the lower north west of the block (x, y, z), a corner on the surface.
      *
      * @param bits what counts as full: {@link SmoothCells#SOLID} for the ground, with {@link SmoothCells#LEAF} for leaves
-     * @param out  the move in 1/{@value #UNIT} block (0 to 2), the direction out of the ground, not of length 1 (3 to 5),
-     *             and how far the blurred field misses one half at the moved corner, in thousandths: above 0 in a hollow (6)
+     * @param out  0 to 2: the move in 1/{@value #UNIT} block. 3 to 5: the direction out of the ground, of length 1000.
+     *             6: how far the corner is left inside the blurred ground, in thousandths of the whole field, above 0 in a hollow.
+     *             7: how much the wider ground here faces up, in thousandths
      */
-    public static void corner(SmoothCells cells, int x, int y, int z, int bits, boolean pinned, int[] out) {
-        int s = 0, gx = 0, gy = 0, gz = 0;
-        for (int j = 0; j < 6; j++) {
-            for (int k = 0; k < 6; k++) {
-                int w = TENT[j] * TENT[k], row = 0, slope = 0;
-                for (int i = 0; i < 6; i++) {
-                    if ((cells.at(x + i - 3, y + j - 3, z + k - 3) & bits) != 0) {
-                        row += TENT[i];
-                        slope += i < 3 ? -1 : 1;
-                    }
-                }
-                s += w * row;
-                gx += w * slope;
-                gy += (j < 3 ? -1 : 1) * TENT[k] * row;
-                gz += (k < 3 ? -1 : 1) * TENT[j] * row;
+    public static void corner(SmoothCells cells, int x, int y, int z, int bits, int[] out) {
+        int solid = 0, rock = 0;
+        boolean pinned = false;
+        for (int i = 0; i < 8; i++) {
+            int c = cells.at(x - (i & 1), y - (i >> 1 & 1), z - (i >> 2));
+            pinned |= (c & SmoothCells.PINS) != 0;
+            if ((c & bits) != 0) {
+                solid++;
+                rock += (c & SmoothCells.ROCK) != 0 ? 1 : 0;
             }
         }
-        finish((a, b, c) -> (cells.at(a, b, c) & bits) != 0, x, y, z, s, gx, gy, gz, pinned, out);
+        int[] soil = new int[4], hard = new int[4];
+        Full full = (a, b, c) -> (cells.at(a, b, c) & bits) != 0;
+        blur(full, x, y, z, SOIL, SOIL_SLOPE, soil);
+        blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
+        finish(full, x, y, z, soil, hard, rock, solid, pinned, out);
     }
 
-    /** Whether a block is full. */
-    @FunctionalInterface
-    interface Full {
-        boolean at(int x, int y, int z);
-    }
-
-    /** From the blurred field and its slope at the corner to the values {@link #corner} gives. */
-    static void finish(Full cells, int x, int y, int z, int s, int gx, int gy, int gz, boolean pinned, int[] out) {
-        long g2 = (long) gx * gx + (long) gy * gy + (long) gz * gz;
-        int mx = 0, my = 0, mz = 0;
-        if (g2 != 0 && !pinned) {
-            long d = (long) (HALF - s) * UNIT;
-            mx = limit(cells, x, y, z, 0, clamp(Math.floorDiv(2 * d * gx + g2, 2 * g2)));
-            my = limit(cells, x, y, z, 1, clamp(Math.floorDiv(2 * d * gy + g2, 2 * g2)));
-            mz = limit(cells, x, y, z, 2, clamp(Math.floorDiv(2 * d * gz + g2, 2 * g2)));
+    private static void blur(Full full, int x, int y, int z, int[] weight, int[] slope, int[] sum) {
+        for (int j = 0; j < 6; j++) {
+            for (int k = 0; k < 6; k++) {
+                for (int i = 0; i < 6; i++) {
+                    if (full.at(x + i - 3, y + j - 3, z + k - 3)) {
+                        sum[0] += weight[i] * weight[j] * weight[k];
+                        sum[1] += slope[i] * weight[j] * weight[k];
+                        sum[2] += weight[i] * slope[j] * weight[k];
+                        sum[3] += weight[i] * weight[j] * slope[k];
+                    }
+                }
+            }
         }
-        out[0] = mx;
-        out[1] = my;
-        out[2] = mz;
-        out[3] = -gx;
-        out[4] = -gy;
-        out[5] = -gz;
-        out[6] = (int) (((long) (s - HALF) * UNIT + (long) gx * mx + (long) gy * my + (long) gz * mz) * 1000 / (2L * HALF * UNIT));
     }
 
-    private static int clamp(long v) {
-        return (int) Math.max(-MOST, Math.min(MOST, v));
+    /**
+     * From the blurred fields at the corner (the sum and its slope along x, y and z) to the values {@link #corner} gives.
+     *
+     * @param rock  how many of the {@code solid} full blocks around the corner are rock; without any, {@code hard} is not read
+     */
+    static void finish(Full full, int x, int y, int z, int[] soil, int[] hard, int rock, int solid, boolean pinned, int[] out) {
+        long g2 = square(soil), h2 = rock > 0 ? square(hard) : 0;
+        for (int a = 0; a < 3; a++) {
+            int move = 0;
+            if (!pinned) {
+                long s = g2 == 0 || rock == solid ? 0 : part((long) (SOIL_HALF - soil[0]) * UNIT * soil[a + 1], g2, MOST);
+                // the slope is taken twice here, so this is half of the way
+                long r = h2 == 0 ? 0 : part((long) (ROCK_HALF - hard[0]) * UNIT * hard[a + 1], h2, ROCK_MOST);
+                move = limit(full, x, y, z, a, (int) Math.floorDiv(2 * (s * (solid - rock) + r * rock) + solid, 2 * solid));
+            }
+            out[a] = move;
+        }
+        double g = g2 == 0 ? 0 : -1000 / Math.sqrt(g2), h = h2 == 0 ? 0 : -1000 / Math.sqrt(h2);
+        double nx = 0, ny = 0, nz = 0;
+        if (solid > 0) {
+            nx = (g * soil[1] * (solid - rock) + (rock > 0 ? h * hard[1] * rock : 0)) / solid;
+            ny = (g * soil[2] * (solid - rock) + (rock > 0 ? h * hard[2] * rock : 0)) / solid;
+            nz = (g * soil[3] * (solid - rock) + (rock > 0 ? h * hard[3] * rock : 0)) / solid;
+        }
+        double n = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        n = n == 0 ? 0 : 1000 / n;
+        out[3] = (int) Math.round(nx * n);
+        out[4] = (int) Math.round(ny * n);
+        out[5] = (int) Math.round(nz * n);
+        out[6] = (int) (((long) (soil[0] - SOIL_HALF) * UNIT + (long) soil[1] * out[0] + (long) soil[2] * out[1] + (long) soil[3] * out[2]) * 1000 / (2L * SOIL_HALF * UNIT));
+        out[7] = (int) Math.round(g * soil[2]);
+    }
+
+    private static long square(int[] v) {
+        return (long) v[1] * v[1] + (long) v[2] * v[2] + (long) v[3] * v[3];
+    }
+
+    private static long part(long a, long b, int most) {
+        return Math.max(-most, Math.min(most, Math.floorDiv(2 * a + b, 2 * b)));
     }
 
     /** Keeps thin ground from vanishing and narrow ways from closing. */
-    private static int limit(Full cells, int x, int y, int z, int axis, int move) {
+    private static int limit(Full full, int x, int y, int z, int axis, int move) {
         if (move == 0) {
             return 0;
         }
@@ -110,18 +150,18 @@ public final class SurfaceShape {
         for (int i = 0; i < 4; i++) {
             int a = -(i & 1), b = -(i >> 1);
             int px = axis == 0 ? x : x + a, py = axis == 1 ? y : axis == 0 ? y + a : y + b, pz = axis == 2 ? z : z + b;
-            boolean into = cells.at(px + ux * near, py + uy * near, pz + uz * near);
-            if (into == cells.at(px + ux * back, py + uy * back, pz + uz * back)) {
+            boolean into = full.at(px + ux * near, py + uy * near, pz + uz * near);
+            if (into == full.at(px + ux * back, py + uy * back, pz + uz * back)) {
                 continue;
             }
-            boolean second = cells.at(px + ux * (near + dir), py + uy * (near + dir), pz + uz * (near + dir));
+            boolean second = full.at(px + ux * (near + dir), py + uy * (near + dir), pz + uz * (near + dir));
             if (into) {
                 if (!second) {
                     most = Math.min(most, THIN);
                 }
             } else if (second) {
                 return 0;
-            } else if (axis == 1 && cells.at(px, py + near + 2 * dir, pz)) {
+            } else if (axis == 1 && full.at(px, py + near + 2 * dir, pz)) {
                 // a way two blocks high has to stay high enough to walk in
                 most = Math.min(most, UNIT / 16);
             }

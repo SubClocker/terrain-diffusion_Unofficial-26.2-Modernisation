@@ -14,6 +14,8 @@ public interface SmoothCells {
     int LEAF = 4;
     /** Part of the ground surface (a solid block that is not built). */
     int GROUND = 8;
+    /** Solid rock: its edges are bevelled where soil is rounded off. */
+    int ROCK = 16;
 
     /** The bits of the block at (x, y, z). */
     int at(int x, int y, int z);

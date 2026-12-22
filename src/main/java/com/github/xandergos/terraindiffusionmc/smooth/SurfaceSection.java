@@ -14,43 +14,65 @@ public final class SurfaceSection {
     public static final int EDGE = SurfaceShape.REACH;
     /** Blocks along a side with the ones around the section. */
     public static final int SIDE = 16 + 2 * EDGE;
-    private static final int CORNERS = 17;
-    /** For six blocks in a row as bits: the tent's sum over the full ones, and full ones behind the middle less those before it. */
-    private static final int[] SUM = new int[64], SLOPE = new int[64];
+    private static final int CORNERS = 17, N = SurfaceShape.VALUES;
+    /** For six blocks in a row as bits: the weighted sum of the full ones and how it changes along the row, for soil and rock. */
+    private static final int[] SOIL = new int[64], SOIL_SLOPE = new int[64], ROCK = new int[64], ROCK_SLOPE = new int[64];
 
     static {
         for (int bits = 0; bits < 64; bits++) {
             for (int i = 0; i < 6; i++) {
                 if ((bits >> i & 1) != 0) {
-                    SUM[bits] += SurfaceShape.TENT[i];
-                    SLOPE[bits] += i < 3 ? -1 : 1;
+                    SOIL[bits] += SurfaceShape.SOIL[i];
+                    SOIL_SLOPE[bits] += SurfaceShape.SOIL_SLOPE[i];
+                    ROCK[bits] += SurfaceShape.ROCK[i];
+                    ROCK_SLOPE[bits] += SurfaceShape.ROCK_SLOPE[i];
                 }
             }
         }
     }
 
-    /** Full blocks and pinning blocks, a row along x per (y, z). */
-    private final int[] full = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
+    /** Full blocks, rock and pinning blocks, a row along x per (y, z). */
+    private final int[] full = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
-    private int[] data = new int[7 * 512];
+    private int[] data = new int[N * 512];
     private int count;
-    private final int[] one = new int[7];
+    private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
     public void clear() {
         Arrays.fill(full, 0);
+        Arrays.fill(rock, 0);
         Arrays.fill(pins, 0);
     }
 
-    /** Sets a block, in blocks from the section's lowest corner, {@code -EDGE} to {@code 15 + EDGE}. */
-    public void put(int x, int y, int z, boolean isFull, boolean isPin) {
+    /** Sets a block, in blocks from the section's lowest corner, {@code -EDGE} to {@code 15 + EDGE}, to {@link SmoothCells} bits. */
+    public void put(int x, int y, int z, int bits) {
         int row = (y + EDGE) * SIDE + z + EDGE, bit = 1 << x + EDGE;
-        if (isFull) {
+        if ((bits & SmoothCells.SOLID) != 0) {
             full[row] |= bit;
+            if ((bits & SmoothCells.ROCK) != 0) {
+                rock[row] |= bit;
+            }
         }
-        if (isPin) {
+        if ((bits & SmoothCells.PINS) != 0) {
             pins[row] |= bit;
         }
+    }
+
+    /** Reads all blocks of the section whose lowest block is (bx, by, bz), and those around it. */
+    public SurfaceSection read(SmoothCells cells, int bx, int by, int bz) {
+        clear();
+        for (int y = -EDGE; y < 16 + EDGE; y++) {
+            for (int z = -EDGE; z < 16 + EDGE; z++) {
+                for (int x = -EDGE; x < 16 + EDGE; x++) {
+                    int bits = cells.at(bx + x, by + y, bz + z);
+                    if ((bits & (SmoothCells.SOLID | SmoothCells.PINS)) != 0) {
+                        put(x, y, z, bits);
+                    }
+                }
+            }
+        }
+        return this;
     }
 
     /** Works out the corners after the blocks are set. Returns how many lie on the surface. */
@@ -79,28 +101,45 @@ public final class SurfaceSection {
     }
 
     private void corner(int x, int y, int z, int row, boolean pinned) {
-        int s = 0, gx = 0, gy = 0, gz = 0;
-        for (int j = 0; j < 6; j++) {
-            int plane = 0, planeZ = 0, planeX = 0, r = row + (j - 3) * SIDE - 3;
-            for (int k = 0; k < 6; k++) {
-                int six = full[r + k] >> x & 63;
-                int t = SurfaceShape.TENT[k];
-                plane += t * SUM[six];
-                planeX += t * SLOPE[six];
-                planeZ += k < 3 ? -SUM[six] : SUM[six];
-            }
-            int t = SurfaceShape.TENT[j];
-            s += t * plane;
-            gx += t * planeX;
-            gz += t * planeZ;
-            gy += j < 3 ? -plane : plane;
+        blur(row, x, SurfaceShape.SOIL, SurfaceShape.SOIL_SLOPE, SOIL, SOIL_SLOPE, soil);
+        int solids = around(full, row, x), rocks = around(rock, row, x);
+        if (rocks > 0) {
+            blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
-        SurfaceShape.finish(this::isFull, x, y, z, s, gx, gy, gz, pinned, one);
-        if (7 * (count + 1) > data.length) {
+        SurfaceShape.finish(this::isFull, x, y, z, soil, hard, rocks, solids, pinned, one);
+        if (N * (count + 1) > data.length) {
             data = Arrays.copyOf(data, data.length * 2);
         }
-        System.arraycopy(one, 0, data, 7 * count, 7);
+        System.arraycopy(one, 0, data, N * count, N);
         slot[(y * CORNERS + z) * CORNERS + x] = ++count;
+    }
+
+    /** How many of the eight blocks around a corner are set. */
+    private static int around(int[] rows, int row, int x) {
+        int two = 3 << x + EDGE - 1;
+        return Integer.bitCount(rows[row] & two) + Integer.bitCount(rows[row - 1] & two)
+                + Integer.bitCount(rows[row - SIDE] & two) + Integer.bitCount(rows[row - SIDE - 1] & two);
+    }
+
+    private void blur(int row, int x, int[] weight, int[] slope, int[] sums, int[] slopes, int[] out) {
+        int s = 0, gx = 0, gy = 0, gz = 0;
+        for (int j = 0; j < 6; j++) {
+            int plane = 0, planeX = 0, planeZ = 0, r = row + (j - 3) * SIDE - 3;
+            for (int k = 0; k < 6; k++) {
+                int six = full[r + k] >> x & 63, sum = sums[six];
+                plane += weight[k] * sum;
+                planeX += weight[k] * slopes[six];
+                planeZ += slope[k] * sum;
+            }
+            s += weight[j] * plane;
+            gx += weight[j] * planeX;
+            gy += slope[j] * plane;
+            gz += weight[j] * planeZ;
+        }
+        out[0] = s;
+        out[1] = gx;
+        out[2] = gy;
+        out[3] = gz;
     }
 
     private boolean isFull(int x, int y, int z) {
@@ -109,10 +148,10 @@ public final class SurfaceSection {
 
     /** Where the corner's values start in {@link #data()}, or -1 or less for a corner off the surface. */
     public int find(int x, int y, int z) {
-        return 7 * slot[(y * CORNERS + z) * CORNERS + x] - 7;
+        return N * slot[(y * CORNERS + z) * CORNERS + x] - N;
     }
 
-    /** The values of all corners, seven each, in the order of {@link SurfaceShape#corner}. */
+    /** The values of all corners, {@link SurfaceShape#VALUES} each, in the order of {@link SurfaceShape#corner}. */
     public int[] data() {
         return data;
     }
