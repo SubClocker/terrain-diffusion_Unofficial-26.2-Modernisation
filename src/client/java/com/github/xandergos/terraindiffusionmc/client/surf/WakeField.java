@@ -339,7 +339,7 @@ final class WakeField {
         double u = t.u, a = 0.5 * t.d, bubble = WakeFlow.bubble(t.d, t.h), size = Math.sqrt(Math.min(t.d, 6));
         // foam: some bubbles along the edges from half a metre a second on, white from about 1.7 on
         double line = (0.36 * WakeFlow.smooth((u - 0.25) / 0.5) + 0.39 * WakeFlow.smooth((u - 0.8) / 1.6)) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
-        double churn = (0.80 + 0.16 * WakeFlow.rapid(t.river, t.h)) * WakeFlow.smooth((u - 1.2) / 1.6) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
+        double churn = (0.80 + 0.16 * WakeFlow.rapid(t.river, t.h)) * WakeFlow.smooth((u - 1.2) / 1.4) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
         double cushion = 0.85 * WakeFlow.smooth((u - 1.1) / 2.2) * t.share;
         // at the thing and right behind it the water is white by its speed, further down only as far as the river is a rapid
         double rapid = WakeFlow.rapid(t.river, t.h);
@@ -379,7 +379,7 @@ final class WakeField {
                         f = Math.max(f, line * (n < 0 ? left : right) * Math.exp(-off * off) * fade * (0.45 + 0.9 * rough) * WakeFlow.smooth((back + 0.5 * t.l + 0.2) * 3));
                     }
                     if (churn > 0.01 && back > -0.1) {
-                        double w = a * (0.9 + 0.12 * b), in = 1 - WakeFlow.smooth((m / w - 0.55) / 0.6), rough = grain(t, s * 1.9, n * 2.6, 3);
+                        double w = a * (1.05 + 0.14 * b), in = 1 - WakeFlow.smooth((m / w - 0.65) / 0.6), rough = grain(t, s * 1.9, n * 2.6, 3);
                         double c = Math.exp(-Math.pow(Math.max(0, b - 0.8 * bubble) / (0.75 * last), 1.3));
                         f = Math.max(f, churn * in * c * (0.35 + 1.0 * rough));
                     }
