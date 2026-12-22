@@ -457,7 +457,7 @@ public final class ShaderPackInstaller {
                 new Edit(disp, "        world_pos.xy * wave_frequency,\n",
                         "        world_pos.xz * wave_frequency, /* " + "Terrain Diffusion: x and z (was x and the vertical) */\n"))));
         // Breaking waves: the mod draws the surf as a mesh of its own in the water program (SurfRenderer), its vertices
-        // marked in mc_Entity.y; they bring foam, air, thickness and a smooth normal in place of colour and light
+        // marked in at_tangent.w; they bring foam, air, thickness and a smooth normal in place of colour and light
         // (td_photon_surf.glsl). The way through the water ends where the wave does; spray is cut out; thin crests glow.
         String gv = "shaders/program/gbuffers_all_translucent.vsh";
         patches.add(new Patch("breaking waves and running rivers", List.of(
