@@ -264,6 +264,14 @@ Where a river lies below the ground beside it, it lies in a valley, not in a tre
 - **Its own small valley only.** The ground beside a river is cut at most as deep as the river itself has cut into the
   ground under its course, plus 4 m and a quarter of its width (at most 20 m more). A stream under a mountain side
   therefore grades its own bank and leaves the mountain standing; it never opens a gorge into it.
+- **No walls beside the water.** Where that limit leaves ground standing over the water, it does not stand as one wall:
+  it climbs from the water's edge at 1.2 times the slope of its valley's side there (steeper outside a bend, and in rock
+  than in sediment), and steeper again from some 30 m out, so only the bank is laid back and not the mountain. The
+  reshaped strip does not end in a wall either: it climbs to the ground beyond at that slope, and in ledges of about two
+  blocks where it is too narrow for that. (The figures 1.2 and 30 m are a choice of this mod.)
+- **Below a waterfall** the gorge is as wide at its foot as the fall and 2.5 to 6.5 blocks more on each side, by its
+  discharge, and opens downstream in a V. In layered rock (sandstone, limestone, volcanic), where a hard bed is worn away
+  from under, a larger fall stands before a wider headwall. (The widths are a choice of this mod.)
 - **Terraces.** On some stretches the sides climb in old flood plains, treads with a short riser between.
 - **Bluffs** therefore stand only where a river really cuts into a slope, mostly outside its bends.
 - **Low ground** by a river that filled a hollow is raised to the flood plain, which falls away in a natural levee of 8 %.
