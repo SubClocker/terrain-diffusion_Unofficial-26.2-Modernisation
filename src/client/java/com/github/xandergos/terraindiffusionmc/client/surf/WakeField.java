@@ -13,6 +13,8 @@ import java.util.List;
  */
 final class WakeField {
     static final int TILE = 16, PER = 8, COARSE = 2, MESH = 4, N = TILE * PER, C = TILE * COARSE;
+    /** Slopes, white water and slack under this are not seen. */
+    private static final double NOTHING = 0.015;
     /** The furthest a thing reaches (blocks): down the stream, and sideways and up it. */
     static final int DOWN = WakeWaves.ALONG, SIDE = WakeWaves.ASIDE + 6;
     /** Clock steps in the time after which the shaders' clock starts anew: an eddy's frequency is a whole number of them. */
@@ -120,7 +122,7 @@ final class WakeField {
         }
         for (int j = 0; j < C; j++) {
             for (int i = 0; i < C; i++) {
-                double a = 0, b = 0, c = 0, d = 0;
+                double a = 0, b = 0, c = 0, d = 0, most = 0;
                 int k = PER / COARSE;
                 for (int y = 0; y < k; y++) {
                     for (int x = 0; x < k; x++) {
@@ -129,6 +131,7 @@ final class WakeField {
                         b += Float.float16ToFloat(out.fine[o + 1]);
                         c += Float.float16ToFloat(out.fine[o + 2]);
                         d += Float.float16ToFloat(out.fine[o + 3]);
+                        for (int e = 0; e < 4; e++) most = Math.max(most, Math.abs(Float.float16ToFloat(out.fine[o + e])));
                     }
                 }
                 double w = 1.0 / (k * k);
@@ -139,7 +142,8 @@ final class WakeField {
                 int p = (j + 1) * (C + 2) + i + 1;
                 boolean alone = true;
                 for (int z = -1; z <= 1; z++) for (int x = -1; x <= 1; x++) alone &= whose[p + z * (C + 2) + x] == whose[p];
-                put(out.place, o * 4, bs[p], bn[p], beat[p], Math.max(1e-3, alone ? much[p] : 0));
+                // (0: there is nothing to be seen here, and the shader is done with it)
+                put(out.place, o * 4, bs[p], bn[p], beat[p], much[p] < 0.02 && most < NOTHING ? 0 : Math.max(1e-3, alone ? much[p] : 0));
                 put(out.own, o * 4, bd[p], bv[p], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 1);
             }
         }
@@ -161,7 +165,8 @@ final class WakeField {
         System.arraycopy(near.own, 0, to.own, 0, near.own.length);
         for (int i = 3; i < to.place.length; i += 4) {
             float w = Float.float16ToFloat(near.place[i]);
-            to.place[i] = Float.floatToFloat16(Math.min(w, Math.max(1e-3f, w * much)));
+            // (nothing to be seen only where neither has something)
+            to.place[i] = a.place[i] == 0 && b.place[i] == 0 ? 0 : Float.floatToFloat16(Math.max(1e-3f, w * much));
             to.own[i - 1] = Float.floatToFloat16(Float.float16ToFloat(a.own[i - 1]) * (1 - t) + Float.float16ToFloat(b.own[i - 1]) * t);
         }
         to.empty = false;
