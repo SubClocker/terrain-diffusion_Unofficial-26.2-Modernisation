@@ -155,7 +155,8 @@ For a wave of 1.5 m that is a wind of 4 m/s; a breeze does little.
 
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. The heap
-is made of clods a step wide and less, which break its outline and lie in each other's shade; its lower edge is torn, here
+is made of clods a step wide and less, which break its outline and lie in each other's shade, with dark hollows between them
+whichever way the sun stands; its lower edge is torn, here
 ahead, there behind. Its froth travels with it as one body; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
 then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
 part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
@@ -175,7 +176,8 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
   leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
   on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
-  step too high for it ends it. As far as a middling wave comes the sand stays wet from one wave to the next.
+  step too high for it ends it. The run starts when the foot of the white front reaches the shore line, some tenths of a second before
+  the crest; where the shore begins with a step the white water rises against it first and then shoots over its top. As far as a middling wave comes the sand stays wet from one wave to the next.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up

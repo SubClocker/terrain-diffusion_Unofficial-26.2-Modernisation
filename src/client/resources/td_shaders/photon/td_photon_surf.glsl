@@ -156,6 +156,7 @@ float td_surf_missed = 0.0, td_surf_way = 0.0, td_surf_bent = 1.0;
 
 float td_surf_veil = 0.0;    // how much of what is drawn behind the lip it hides
 float td_surf_eye = 100.0;   // how far this is from the eye (blocks)
+float td_surf_high = 0.0;    // how high over the sea's still level (blocks)
 float td_surf_behind = 0.0;  // cosine between the surface's direction and the line of sight: above 0 it is seen from inside the water
 
 // The way through the water: no longer than the wave is thick there.
@@ -173,6 +174,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
         return;
     }
     float high = direction_world.y * td_surf_eye + float(cameraPositionInt.y) + cameraPositionFract.y - (uSeaLevelY - 0.111);
+    td_surf_high = high;
     td_surf_hangs = smoothstep(0.4, 0.9, high);
     td_surf_rests = (1.0 - smoothstep(0.35, 0.7, -direction_world.y * raw - z)) * (1.0 - smoothstep(0.3, 0.6, high)) * smoothstep(0.0, 0.05, -direction_world.y);
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
@@ -499,6 +501,20 @@ vec3 td_surf_heaped(vec2 q, vec2 sun, float up, uint salt) {
                 vec2(td_surf_heaps(q + vec2(0.15, 0.0), salt), td_surf_heaps(q + vec2(0.0, 0.15), salt)) - h);
 }
 
+// Rolling froth is a heap of round clods, a step wide and smaller, that swell out of each other: x how deep a place lies in
+// the hollows between them (0..1; dark whichever way the sun stands, no light gets down there), y where the hollows are open
+// down to the water, zw the clods' slope.
+vec4 td_surf_clods(vec2 q, float footprint, uint salt) {
+    vec2 w = vec2(td_surf_vnoise(q * 1.3, salt), td_surf_vnoise(q * 1.3 + 5.0, salt)) - 0.5;
+    float much = td_surf_vnoise(q * 0.7 + 1.5 * w, salt + 1u), fine = 1.0 - smoothstep(0.08, 0.25, footprint);
+    vec3 a = td_surf_lumps(q * vec2(1.75, 2.05) + 1.0 * w, salt + 2u), b = vec3(0.8, 0.0, 0.0);
+    if (fine > 0.0) b = td_surf_lumps(q * vec2(4.3, 4.9) + 2.0 * w + 0.6 * a.yz, salt + 3u);
+    // (here heaped up high, there nearly smooth)
+    float da = (1.0 - smoothstep(0.60, 0.88, a.x)) * (0.40 + 0.80 * much), db = fine * (1.0 - smoothstep(0.58, 0.86, b.x)) * (0.35 + 0.75 * much);
+    float deep = 1.0 - (1.0 - min(da, 1.0)) * (1.0 - 0.7 * db);
+    return vec4(deep, smoothstep(0.55, 0.90, da) * smoothstep(0.25, 0.60, db) * smoothstep(0.50, 0.75, much), (a.yz * 0.55 + b.yz * fine * 0.45) * (0.5 + 0.5 * much));
+}
+
 /*
     The surf's foam at a pixel: the net the waves leave behind them, and the roller's thick white water: froth heaped on
     froth down to the hand's size, with green water between the clots where it is thinner. The net lies still in the
@@ -524,39 +540,51 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
             light *= 1.0 + seen * (1.0 - fresh) * 0.42 * (m - 0.55);
         }
     }
-    float roll = smoothstep(0.66, 0.95, td_surf0.x);
+    // (the lower edge of the white that comes down a front frays into threads and tongues that run ahead of it)
+    float edge = td_surf0.x, runs = smoothstep(0.26, 0.32, td_surf0.w);
+    if (edge > 0.05 && edge < 0.98 && td_surf0.w > 0.25) {
+        vec2 q = td_surf1.xy;
+        float bend = td_surf_vnoise(q * vec2(0.9, 0.7), 112u);
+        edge += runs * 3.2 * edge * (1.0 - edge) * (0.62 * td_surf_vnoise(vec2(q.x * 3.1 + 1.6 * bend, q.y * 0.7), 113u) + 0.38 * td_surf_vnoise(vec2(q.x * 8.3 + 2.5 * bend, q.y * 1.3), 114u) - 0.5);
+    }
+    float roll = smoothstep(0.66, 0.95, edge);
     // (which way the sun lies on the sheet: from how its place and its coordinates change across the picture)
     vec2 ax = dFdx(td_wave_scene.xz), ay = dFdy(td_wave_scene.xz), bx = dFdx(td_surf1.xy), by = dFdy(td_surf1.xy);
     if (roll > 0.0) {
         vec2 q = td_surf1.xy + 0.35 * vec2(td_surf_vnoise(td_surf1.xy * 1.3, 83u), td_surf_vnoise(td_surf1.xy * 1.3 + 9.0, 84u));
         float speed = 8.0 * clamp((td_surf0.w - 0.25) * (1.0 / 0.24), 0.0, 1.0);
+        // (down a steep front the froth is no more drawn out than on top: measured along the slope)
+        q.y -= 0.9 * td_surf_high * smoothstep(0.5, 3.0, speed);
         vec4 f;
         vec3 heap;
+        vec4 clod = vec4(0.0);
         float det = ax.x * ay.y - ax.y * ay.x, flat_ = max(length(light_dir.xz), 0.05), up = light_dir.y / flat_;
         vec2 to = light_dir.xz / flat_, s = abs(det) > 1e-10 ? vec2(ay.y * to.x - ay.x * to.y, ax.x * to.y - ax.y * to.x) / det : vec2(0.0);
         vec2 sun = bx * s.x + by * s.y;
         sun *= min(1.0, 1.5 / max(length(sun), 1e-3));
-        if (speed < 0.2) {
-            f = td_surf_froth(q, footprint, 100u);
-            heap = td_surf_heaped(q, sun, up, 140u);
-        } else {
-            float c = TD_SURF_CLOCK * (1.0 / 0.6), t = fract(c), w = 1.0 - abs(2.0 * t - 1.0), t2 = fract(c + 0.5);
-            uint n = uint(int(floor(c)) & 63), n2 = uint(int(floor(c + 0.5)) & 63);
-            vec4 f1 = td_surf_froth(q - vec2(0.0, speed * 0.6 * (t - 0.5)), footprint, 100u + 32u * n);
-            vec4 f2 = td_surf_froth(q - vec2(0.0, speed * 0.6 * (t2 - 0.5)), footprint, 116u + 32u * n2);
-            heap = mix(td_surf_heaped(q - vec2(0.0, speed * 0.6 * (t2 - 0.5)), sun, up, 144u + 4u * n2),
-                       td_surf_heaped(q - vec2(0.0, speed * 0.6 * (t - 0.5)), sun, up, 400u + 4u * n), w);
-            // (the mean of two patterns is flatter than either)
-            f = (mix(f2, f1, w) - vec4(0.74, 0.5, 0.0, 0.0)) / sqrt(w * w + (1.0 - w) * (1.0 - w)) + vec4(0.74, 0.5, 0.0, 0.0);
+        // (two patterns by turns while it moves, one that lies still when it does not)
+        float c = TD_SURF_CLOCK * (1.0 / 0.6), w = 1.0 - abs(2.0 * fract(c) - 1.0);
+        bool rolling = speed >= 0.2;
+        f = clod = vec4(0.0);
+        heap = vec3(0.0);
+        for (int i = 0; i < (rolling ? 2 : 1); i++) {
+            float at = c + 0.5 * float(i), share = !rolling ? 1.0 : i == 0 ? w : 1.0 - w;
+            uint n = rolling ? 32u * uint(int(floor(at)) & 63) + 16u * uint(i) : 0u;
+            vec2 p = rolling ? q - vec2(0.0, speed * 0.6 * (fract(at) - 0.5)) : q;
+            f += share * td_surf_froth(p, footprint, 100u + n);
+            heap += share * td_surf_heaped(p, sun, up, 140u + n);
+            if (rolling) clod += smoothstep(0.2, 0.8, share) * td_surf_clods(p, footprint, 3000u + n);
         }
+        // (the mean of two patterns is flatter than either)
+        if (rolling) f = (f - vec4(0.74, 0.5, 0.0, 0.0)) / sqrt(w * w + (1.0 - w) * (1.0 - w)) + vec4(0.74, 0.5, 0.0, 0.0);
         // (a heap of lumps: their tops stand in the light, little of it gets down between them)
         float top = f.x - 0.74;
         // (deeper while it tumbles than when it lies)
         float rolls = smoothstep(0.5, 3.0, speed);
-        light = mix(light, clamp(mix(0.94, 0.90, rolls) + (top > 0.0 ? 0.70 : mix(1.55, 2.6, rolls)) * top + mix(0.58, 0.80, rolls) * (f.y - 0.5), 0.30, 1.12) * pow(heap.x, 1.0 + 0.8 * rolls), roll);
-        relief = mix(relief, -mix(2.4, 3.2, rolls) * f.zw - mix(5.0, 6.5, rolls) * heap.yz, roll);
+        light = mix(light, clamp(mix(0.94, 0.90, rolls) + (top > 0.0 ? 0.70 : mix(1.55, 2.6, rolls)) * top + mix(0.58, 0.80, rolls) * (f.y - 0.5), 0.30, 1.12) * pow(heap.x, 1.0 + 0.8 * rolls) * (1.0 - 0.66 * rolls * clod.x), roll);
+        relief = mix(relief, -mix(2.4, 3.2, rolls) * f.zw - mix(5.0, 6.5, rolls) * heap.yz - 0.9 * rolls * clod.zw, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
-        foam = mix(foam, 1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin)), roll);
+        foam = mix(foam, (1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin))) * (1.0 - 0.7 * rolls * clod.y), roll);
     }
     return foam;
 }
