@@ -107,9 +107,15 @@ landward:
 4. **Lagoon.** The lagoon floor lies at BRIE's back-barrier depth, 3 m. The lagoon is never deepened, only filled up
    to that depth. BRIE's marsh fraction (one half) becomes marsh in two places:
    - a platform behind the barrier, up to 1.2 km wide;
-   - a fringe along the mainland, where the lagoon is already shallower than about a metre.
+   - a fringe along the mainland, on flats where the lagoon is already shallower than about 1.5 m.
 
-   The marsh stands 0.3 m above the sea and is cut by tidal creeks 1.6 m deep.
+   Both need **shelter from the waves**: land or the barrier in most directions within about 3 km. Open bays, islands
+   and rocky shores get no fringe of their own. The marsh stands 0.3 m above the sea.
+5. **Tidal creeks.** Creeks 1.6 m deep drain the marsh. They form **branching trees** that empty into the lagoon, as the
+   drainage of a real marsh runs to its nearest channel (Rinaldo et al. 1999). They are 45 m wide at their heads and 80 m
+   at their mouths, and wind a little.
+
+At the end of a chain the barrier narrows to a point.
 
 ### Inlets
 
@@ -165,8 +171,8 @@ per region.
   level is fixed.
 - Inlet positions follow BRIE's rule (narrowest barrier, at least `Jmin / 2` apart, kept in proportion to BRIE's
   count), but they are not tracked through time. Spacing is more varied than in BRIE.
-- The marsh layout (a platform behind the barrier and a fringe along the mainland) and the creeks are the game's own.
-  BRIE only gives the share of the lagoon that is marsh.
+- The marsh layout (a platform behind the barrier and a fringe along the mainland), its need for shelter and the creeks
+  are the game's own. BRIE only gives the share of the lagoon that is marsh.
 
 ## References
 
@@ -180,6 +186,8 @@ per region.
 - Hallermeier, R. J. (1983). Sand transport limits in coastal structure designs. *Proc. Coastal Structures '83*.
 - Nienhuis, J. H. and Ashton, A. D. (2016). Mechanics and rates of tidal inlet migration: modeling and application
   to natural examples. *JGR Earth Surface* 121, 2118–2139.
+- Rinaldo, A., Fagherazzi, S., Lanzoni, S., Marani, M. and Dietrich, W. E. (1999). Tidal networks 2. Watershed
+  delineation and comparative network morphology. *Water Resources Research* 35, 3905–3917.
 - Escoffier, F. F. (1940). The stability of tidal inlets. *Shore and Beach* 8, 114–115.
 - Church, J. A. and Ferguson, R. I. (2004). A universal equation for grain settling velocity. *J. Sediment. Res.* 74.
 - BRIE source: [github.com/UNC-CECL/brie](https://github.com/UNC-CECL/brie) (Python, MIT licence, © 2023
