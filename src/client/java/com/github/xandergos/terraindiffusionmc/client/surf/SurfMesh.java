@@ -1,0 +1,1346 @@
+package com.github.xandergos.terraindiffusionmc.client.surf;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Random;
+
+/**
+ * The surface of the surf zone at one moment: from the open sea over each wave, standing up, breaking and running in as a
+ * bore, to the swash on the sand, as one sheet of quads per stretch of shore, with foam and spray. Pure Java; the renderer
+ * ({@link SurfRenderer}) uploads it. The sheet lies a finger over the still water's surface and hides it.
+ *
+ * <ul>
+ *   <li>Each crest is where the travel time along a path equals the time since the wave passed the reference line.
+ *       Offshore it is a solitary wave of its height and depth ({@code sech^2}, {@code kappa = (3 H / 4 h^3)^(1/2)}: long flat
+ *       troughs, peaked crests); as it nears the place where it breaks it takes the simulated shapes of
+ *       {@link BreakerTable}. A wave breaks at another place on each path, so it peels along its crest.</li>
+ *   <li>The Iribarren number of the breaking wave decides how far it throws its lip: spilling under 0.3, a full tube
+ *       from 0.5 up.</li>
+ *   <li>The bore's height falls towards 0.42 of the depth. At the shore line its front climbs the beach
+ *       ballistically (Shen and Meyer 1963: {@code x = u0 t - g beta t^2 / 2}), to Stockdon et al.'s (2006) run-up height, and
+ *       runs back, leaving a wet film and lines of foam.</li>
+ *   <li>Foam stays where a wave broke and thins out in some seconds; the water it leaves is full of bubbles
+ *       (paler, greener) for longer.</li>
+ *   <li>On rocks and walls the water shoots up, and a part of each wave runs back out.</li>
+ * </ul>
+ */
+public final class SurfMesh {
+    private static final int P = BreakerTable.POINTS, K = 5, LAND = SurfField.LAND;
+    /** Height of the sheet over the still water (blocks). */
+    static final float LIFT = 0.025f;
+    /** Floats per vertex: x, y, z (from the origin), foam, aeration, thickness (blocks), kind, u, v, nx, ny, nz, and how far the waves have carried the water from its place (x, z; blocks). */
+    public static final int STRIDE = 14;
+    /** {@code kind} of a river's surface: u and v are its flow. */
+    static final float RIVER = 2f;
+    /** {@code kind} of the water on the sand: its aeration is the distance to the edge of what is wet (blocks, positive inside). */
+    static final float SAND = 3f;
+    /** The speed of the froth at the top of its range of {@code kind} (blocks/s); the shaders know it too. */
+    static final float FROTH = 8f;
+    /**
+     * {@code kind}: 0 the plain sea's waves show in full .. 0.5 only its ripples do (the sheet's own waves carry the rest),
+     * from there to 0.98 the froth moves along with the wave, at {@link #FROTH} blocks/s at the top; 1 spray.
+     */
+    /** As thick as the vertices can tell (blocks): water down to the ground, however deep. */
+    public static final float DEEP = 12f;
+    public static final int X = 0, Y = 1, Z = 2, FOAM = 3, AIR = 4, THICK = 5, KIND = 6, U = 7, V = 8, NX = 9, NY = 10, NZ = 11, DX = 12, DZ = 13;
+
+    public float[] vertices = new float[1 << 16];
+    public int[] indices = new int[1 << 17];
+    public int vertexCount, indexCount;
+    /** The origin the vertices are relative to (whole blocks). */
+    public double originX, originY, originZ;
+
+    /** A wave that has just come down: for the sounds and the spray. */
+    public record Impact(double x, double z, float height, boolean plunging, boolean rock) {
+    }
+
+    public final List<Impact> impacts = new ArrayList<>();
+
+    /** How one wave goes along the paths of one chain. */
+    private static final class Front {
+        /** Offshore height, breaking height (blocks), travel time to the breaking point, depth there, plunge 0..1; per path. */
+        final float[] h0, hb, tb, db, plunge;
+        /** Seconds from the vertical face to the lip's touching the water. */
+        final float[] touch;
+        /** How quickly its foam goes: high waves stir bubbles down that come up for longer. */
+        final float[] quick;
+        final boolean[] hit;
+
+        Front(int n) {
+            h0 = new float[n];
+            hb = new float[n];
+            tb = new float[n];
+            touch = new float[n];
+            quick = new float[n];
+            db = new float[n];
+            plunge = new float[n];
+            hit = new boolean[n];
+        }
+    }
+
+    private SurfField field;
+    private final List<Map<Long, Front>> fronts = new ArrayList<>();
+    private final BreakerTable table = BreakerTable.get();
+    private final float[] fx = new float[P], fy = new float[P];
+    private double last = Double.NaN;
+    private final Random random = new Random(41);
+
+    // spray: position, velocity (blocks, blocks/s), age, life, size
+    private static final int SPRAY = 1400;
+    private final double[] sx = new double[SPRAY], sy = new double[SPRAY], sz = new double[SPRAY];
+    private final float[] svx = new float[SPRAY], svy = new float[SPRAY], svz = new float[SPRAY], sAge = new float[SPRAY], sLife = new float[SPRAY], sSize = new float[SPRAY];
+    private int sprayNext;
+    /** Wind over the water (blocks/s) that carries the spray. */
+    public float windX, windZ;
+    private double eyeX, eyeZ;
+    public float surfaceY;
+
+    public void setField(SurfField f) {
+        field = f;
+        fronts.clear();
+        for (int i = 0; f != null && i < f.chains.size(); i++) fronts.add(new HashMap<>());
+    }
+
+    public SurfField field() {
+        return field;
+    }
+
+    private Front front(int chain, List<SurfField.Ray> rays, SurfTrain.Wave w) {
+        Front f = fronts.get(chain).get(w.id);
+        if (f != null) return f;
+        int n = rays.size();
+        f = new Front(n);
+        double g = field.sea.g();
+        for (int j = 0; j < n; j++) {
+            SurfField.Ray r = rays.get(j);
+            // crests are short: higher here, lower there along each, another way for every wave
+            // (told by the place on the crest out at sea, so that paths that part round an obstacle carry the same wave)
+            double q = field.along(r.x[0], r.z[0]);
+            double var = 1 + 0.30 * SurfField.noise(q / 26 + w.id * 7.31, w.id * 3.7, 11) + 0.12 * SurfField.noise(q / 9 + w.id * 1.7, w.id * 5.1, 12);
+            float h0 = (float) (w.height * var * r.edge);
+            f.h0[j] = h0;
+            int k = 0;
+            while (k < r.shore && r.load[k] * h0 < 1f) k++;
+            f.hb[j] = Math.max(0.02f, h0 * r.gain[k]);
+            f.tb[j] = r.time[k];
+            f.db[j] = Math.max(0.1f, r.depth[k]);
+            double xi = field.iribarren(r, k, f.hb[j]);
+            double pl = (xi - 0.27) / 0.2;
+            f.plunge[j] = (float) (h0 < 0.12 ? 0 : Math.max(0, Math.min(1, pl)));
+        }
+        // the breaking runs along the crest without jumps
+        smooth(f.tb, 3);
+        smooth(f.hb, 2);
+        smooth(f.plunge, 3);
+        smooth(f.db, 2);
+        for (int j = 0; j < n; j++) {
+            f.touch[j] = (float) (table.touch * Math.sqrt(f.hb[j] / g));
+            f.quick[j] = 1 / Math.max(0.8f, Math.min(2.2f, 0.4f + 0.5f * f.hb[j]));
+        }
+        fronts.get(chain).put(w.id, f);
+        return f;
+    }
+
+    private static void smooth(float[] a, int passes) {
+        for (int p = 0; p < passes; p++) {
+            float before = a[0];
+            for (int i = 0; i < a.length; i++) {
+                float next = a[Math.min(a.length - 1, i + 1)], v = 0.25f * before + 0.5f * a[i] + 0.25f * next;
+                before = a[i];
+                a[i] = v;
+            }
+        }
+    }
+
+    /** The place (samples from the start) a path's crest is at after travelling for time tt: below 0 not there yet, past n - 1 gone. */
+    private static double place(SurfField.Ray r, double tt) {
+        float[] t = r.time;
+        tt -= r.timeShift;
+        if (tt <= t[0]) return (tt - t[0]) * 5.0;
+        int lo = 0, hi = r.n - 1;
+        if (tt >= t[hi]) return hi + (tt - t[hi]) * 2.0;
+        while (hi - lo > 1) {
+            int m = (lo + hi) >>> 1;
+            if (t[m] <= tt) lo = m;
+            else hi = m;
+        }
+        return lo + (tt - t[lo]) / Math.max(1e-4, t[hi] - t[lo]);
+    }
+
+    /** The height of a wave at a stage of its breaking and a depth (blocks). */
+    private float height(Front f, int j, SurfField.Ray r, double s, double p, double tb) {
+        int k = (int) Math.max(0, Math.min(r.shore, s));
+        float h;
+        if (p <= 0) {
+            h = Math.min(f.h0[j] * r.gain[k], f.hb[j] * 1.1f);
+        } else {
+            // the bore, falling towards the stable 0.42 of the depth
+            float stable = Math.min(f.hb[j], 0.42f * r.depth[k] + 0.12f * f.hb[j]);
+            double gone = p * table.touch * Math.sqrt(f.hb[j] / field.sea.g());   // seconds since the face stood
+            float keep = (float) Math.exp(-Math.max(0, gone - 0.6 * Math.sqrt(f.hb[j])) / (1.0 * Math.sqrt(Math.max(0.2, f.hb[j]))));
+            h = stable + (f.hb[j] - stable) * keep;
+        }
+        return h;
+    }
+
+    // --- building -------------------------------------------------------------------------------
+
+    /** Paths of a chain used now, by distance. */
+    private int[] use = new int[512];
+    /** The profile's points that are drawn: all; fewer far off; fewer still of a wave that is only a round hump. */
+    private static final int[] ALL = new int[P], FAR = {0, 3, 6, 8, 9, 11, 13, 15, 16, 18, 21, 24, 26, 28, 30, 32, 33},
+            HUMP = {0, 3, 5, 7, 9, 13, 17, 21, 25, 28, 31, 33};
+    /** Share of the whole number of drops. */
+    public float drops = 1f;
+    /** The view: inward normals of its four side planes through the eye (12 numbers); null: everything is drawn. */
+    public float[] view;
+
+    static {
+        for (int i = 0; i < P; i++) ALL[i] = i;
+    }
+
+    /** The side planes of a view along yaw and pitch (radians; yaw 0 towards +x, 90 degrees towards +z), opened by a margin. */
+    public static float[] planes(double yaw, double pitch, double halfWide, double halfHigh, double margin) {
+        double cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+        double fx = cy * cp, fy = sp, fz = sy * cp, rx = -sy, rz = cy, ux = -cy * sp, uy = cp, uz = -sy * sp;
+        float[] out = new float[12];
+        for (int i = 0; i < 4; i++) {
+            double a = Math.min(Math.toRadians(89), (i < 2 ? halfWide : halfHigh) + margin), s = Math.sin(a), c = Math.cos(a) * ((i & 1) == 0 ? 1 : -1);
+            out[i * 3] = (float) (fx * s + (i < 2 ? rx : ux) * c);
+            out[i * 3 + 1] = (float) (fy * s + (i < 2 ? 0 : uy) * c);
+            out[i * 3 + 2] = (float) (fz * s + (i < 2 ? rz : uz) * c);
+        }
+        return out;
+    }
+
+    /** Whether any of a path may be in view. */
+    private boolean seen(SurfField.Ray r) {
+        if (view == null) return true;
+        for (int i = 0; i < 12; i += 3) {
+            double y = (surfaceY - eyeY + (view[i + 1] > 0 ? 5 : -1)) * view[i + 1], best = -1e9;
+            for (int k = 0; k < r.n; k += 8) best = Math.max(best, (r.x[k] - eyeX) * view[i] + (r.z[k] - eyeZ) * view[i + 2]);
+            if (best + y < -8) return false;
+        }
+        return true;
+    }
+
+    /**
+     * @param t     the waves' clock (s)
+     * @param foam  0 without foam (the setting)
+     * @param radius how far the surf is drawn (blocks)
+     */
+    public void build(SurfTrain train, double t, double ex, double ey, double ez, float stillY, double radius, boolean foam) {
+        vertexCount = indexCount = 0;
+        impacts.clear();
+        surfaceY = stillY;
+        eyeX = ex;
+        eyeY = ey;
+        eyeZ = ez;
+        reach = radius;
+        this.foam = foam;
+        originX = Math.floor(ex);
+        originY = Math.floor(ey);
+        originZ = Math.floor(ez);
+        double dt = Double.isNaN(last) ? 0 : Math.max(0, Math.min(0.1, t - last));
+        last = t;
+        if (field == null) return;
+        // what a new field moved the crests by is made up for slowly
+        for (List<SurfField.Ray> rays : field.chains) {
+            for (SurfField.Ray r : rays) r.timeShift -= (float) (Math.signum(r.timeShift) * Math.min(Math.abs(r.timeShift), dt * Math.min(0.2, 0.03 + Math.abs(r.timeShift) / 12)));
+        }
+        List<SurfTrain.Wave> waves = new ArrayList<>();
+        for (SurfTrain.Wave w : train.waves()) waves.add(w);
+        for (int c = 0; c < field.chains.size(); c++) {
+            List<SurfField.Ray> rays = field.chains.get(c);
+            fronts.get(c).keySet().removeIf(id -> waves.isEmpty() || id < waves.get(0).id);
+            chain(c, rays, waves, t, dt);
+        }
+        if (nearFirst) nearFirst();
+        spray(dt, ex, ey, ez);
+    }
+
+    /**
+     * Whether the sheet's faces are put in order, the nearest first: for a pack's water, which blends and is drawn once. A
+     * wave hides parts of itself; drawn in any order these would shine through here and not there.
+     */
+    public boolean nearFirst;
+    private long[] quads = new long[0];
+    private int[] sorted = new int[0];
+
+    private void nearFirst() {
+        int n = indexCount / 6;
+        if (quads.length < n) {
+            quads = new long[n + n / 2];
+            sorted = new int[quads.length * 6];
+        }
+        float[] v = vertices;
+        float ex = (float) (eyeX - originX), ey = (float) (eyeY - originY), ez = (float) (eyeZ - originZ);
+        for (int i = 0; i < n; i++) {
+            int a = indices[i * 6] * STRIDE, b = indices[i * 6 + 2] * STRIDE;
+            float x = 0.5f * (v[a + X] + v[b + X]) - ex, y = 0.5f * (v[a + Y] + v[b + Y]) - ey, z = 0.5f * (v[a + Z] + v[b + Z]) - ez;
+            float d = (float) Math.sqrt(x * x + y * y + z * z), kind = v[a + KIND];
+            // (the thrown lip before the face behind it, however large the faces are)
+            if (kind > 0.2f && kind < 0.3f) d -= 1.5f;
+            quads[i] = (long) (Math.max(0, d + 2) * 1024) << 32 | i;
+        }
+        java.util.Arrays.sort(quads, 0, n);
+        for (int i = 0; i < n; i++) System.arraycopy(indices, (int) quads[i] * 6, sorted, i * 6, 6);
+        System.arraycopy(sorted, 0, indices, 0, n * 6);
+    }
+
+    private double eyeY, reach;
+    private boolean foam;
+
+    private void chain(int c, List<SurfField.Ray> rays, List<SurfTrain.Wave> waves, double t, double dt) {
+        // the paths near the viewer, thinner further out; those out of view only tell what breaks on them (for the sounds)
+        int m = 0;
+        if (use.length < rays.size()) use = new int[rays.size()];
+        boolean[] seen = new boolean[rays.size()];
+        for (int j = 0; j < seen.length; j++) seen[j] = seen(rays.get(j));
+        List<int[]> runs = new ArrayList<>();
+        int start = 0, level = -1, lap = 0;
+        for (int j = 0; j <= rays.size(); j++) {
+            SurfField.Ray r = j < rays.size() ? rays.get(j) : null;
+            double d = r == null ? Double.MAX_VALUE : nearest(r, eyeX, eyeZ);
+            if (d > reach) {
+                if (m - start >= 2) runs.add(new int[]{start, m, level, lap});
+                start = m;
+                level = -1;
+                lap = 0;
+                continue;
+            }
+            if (!seen[j] && !(j > 0 && seen[j - 1]) && !(j + 1 < seen.length && seen[j + 1])) {
+                heard(c, rays, j, waves, t, dt);
+                if (m - start >= 2) runs.add(new int[]{start, m, level, lap});
+                start = m;
+                level = -1;
+                lap = 0;
+                continue;
+            }
+            int step = d < 32 ? 1 : d < 56 ? 2 : d < 80 ? 3 : 4, now = d < 44 ? 0 : 1;
+            if (step > 1 && j % step != 0 && m > start && j - use[m - 1] < step && (j + 1 == seen.length || seen[j + 1])) continue;
+            use[m++] = j;
+            // from near to far the sheet has fewer points across: the two parts share a path
+            if (level >= 0 && now != level && m - start >= 2) {
+                runs.add(new int[]{start, m, level, lap});
+                start = m - 1;
+                lap = 1;
+            }
+            level = now;
+        }
+        int[] before = null;
+        for (int[] run : runs) {
+            int first = vertexCount, rows = run[1] - run[0];
+            sheet(c, rays, run[0], run[1], run[2], waves, t, dt);
+            int cols = (vertexCount - first) / rows;
+            if (run[3] != 0 && before != null) {
+                // the path the two parts share: the last of the one, the first of the other
+                int a = before[0] + (before[2] - 1) * before[1];
+                if (run[2] == 0) stitch(first, cols, a, before[1]);
+                else stitch(a, before[1], first, cols);
+            }
+            before = new int[]{first, cols, rows};
+        }
+    }
+
+    /** Lays the points of a fine part's border onto the line of the coarse part's, or the water beneath shows between them. */
+    private void stitch(int fine, int n, int coarse, int m) {
+        float[] v = vertices;
+        for (int i = fine * STRIDE; i < (fine + n) * STRIDE; i += STRIDE) {
+            float best = Float.MAX_VALUE, x = v[i], y = v[i + 1], z = v[i + 2];
+            for (int k = coarse * STRIDE; k < (coarse + m - 1) * STRIDE; k += STRIDE) {
+                float ax = v[k], ay = v[k + 1], az = v[k + 2], bx = v[k + STRIDE] - ax, by = v[k + STRIDE + 1] - ay, bz = v[k + STRIDE + 2] - az;
+                float l = bx * bx + by * by + bz * bz, f = l < 1e-9f ? 0 : Math.max(0, Math.min(1, ((v[i] - ax) * bx + (v[i + 1] - ay) * by + (v[i + 2] - az) * bz) / l));
+                float px = ax + bx * f, py = ay + by * f, pz = az + bz * f, d = (px - v[i]) * (px - v[i]) + (py - v[i + 1]) * (py - v[i + 1]) + (pz - v[i + 2]) * (pz - v[i + 2]);
+                if (d >= best) continue;
+                best = d;
+                x = px;
+                y = py;
+                z = pz;
+            }
+            v[i] = x;
+            v[i + 1] = y;
+            v[i + 2] = z;
+        }
+    }
+
+    private static double nearest(SurfField.Ray r, double x, double z) {
+        double best = 1e18;
+        for (int k = 0; k < r.n; k += 8) best = Math.min(best, (r.x[k] - x) * (r.x[k] - x) + (r.z[k] - z) * (r.z[k] - z));
+        return Math.sqrt(best);
+    }
+
+    /** How much of the surf is drawn at a place of a path (0..1): it runs out into the still water at its borders. */
+    private double drawn(SurfField.Ray r, int k, double x, double z) {
+        return r.fade[k] * r.edge * smooth01((reach - Math.hypot(x - eyeX, z - eyeZ)) / SurfField.BLEND);
+    }
+
+    /** What breaks on a path that is out of view. */
+    private void heard(int c, List<SurfField.Ray> rays, int j, List<SurfTrain.Wave> waves, double t, double dt) {
+        if (dt <= 0 || j % 3 != 0) return;
+        SurfField.Ray r = rays.get(j);
+        for (int i = waves.size() - 1; i >= 0; i--) {
+            SurfTrain.Wave w = waves.get(i);
+            double at = place(r, t - w.time);
+            if (at <= 0 || at >= r.shore + 1.5) continue;
+            Front f = front(c, rays, w);
+            double tb = f.touch[j], p = (t - w.time - r.timeShift - f.tb[j]) / tb;
+            if (p < 0.9 && !r.cliff) continue;
+            float h = (float) (height(f, j, r, at, p, tb) * drawn(r, r.shore, r.x[r.shore], r.z[r.shore]));
+            if (h > 0.25f && f.h0[j] > 0) impact(r, f, j, at, p, dt / tb, h, false);
+        }
+    }
+
+    /** Whose way each vertex of a sheet is on. */
+    private int[] way = new int[0];
+
+    private void sheet(int c, List<SurfField.Ray> rays, int a, int b, int level, List<SurfTrain.Wave> all, double t, double dt) {
+        // the waves on any of these paths now
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (int i = a; i < b; i++) {
+            SurfField.Ray r = rays.get(use[i]);
+            lo = Math.min(lo, r.time[0] + r.timeShift);
+            hi = Math.max(hi, r.time[r.shore] + r.timeShift);
+        }
+        List<SurfTrain.Wave> on = new ArrayList<>(), past = new ArrayList<>();
+        for (int i = all.size() - 1; i >= 0; i--) {
+            SurfTrain.Wave w = all.get(i);
+            double tt = t - w.time;
+            if (tt >= lo - 1 && tt <= hi + 2.5) on.add(w);   // from the sea inwards: the latest first
+            if (tt >= lo && tt < hi + 24) past.add(w);
+        }
+        int rows = b - a, gaps = K;
+        Front[] fs = new Front[on.size()], ps = new Front[past.size()];
+        for (int i = 0; i < fs.length; i++) fs[i] = front(c, rays, on.get(i));
+        for (int i = 0; i < ps.length; i++) ps[i] = front(c, rays, past.get(i));
+        // which of the profile's points each wave needs
+        int[][] pick = new int[fs.length][];
+        boolean[] fine = new boolean[fs.length];
+        int cols = 1 + gaps;
+        for (int i = 0; i < fs.length; i++) {
+            double most = -1e9;
+            for (int row = a; row < b; row++) {
+                SurfField.Ray r = rays.get(use[row]);
+                most = Math.max(most, (t - on.get(i).time - r.timeShift - fs[i].tb[use[row]]) / fs[i].touch[use[row]]);
+            }
+            pick[i] = most < table.firstStage() - 2.5 ? HUMP : level == 0 ? ALL : FAR;
+            // (round a tube near the viewer twice as many: its corners would show in the foam's threads)
+            for (int row = a; row < b && pick[i] == ALL && !fine[i]; row++) {
+                SurfField.Ray r = rays.get(use[row]);
+                double p = (t - on.get(i).time - r.timeShift - fs[i].tb[use[row]]) / fs[i].touch[use[row]], s = place(r, t - on.get(i).time);
+                if (p < -0.4 || p > 1.5 || fs[i].plunge[use[row]] < 0.3 || s < 0 || s > r.shore) continue;
+                fine[i] = Math.hypot(r.x[(int) s] - eyeX, r.z[(int) s] - eyeZ) < 12;
+            }
+            cols += gaps + pick[i].length + (fine[i] ? pick[i].length - 1 : 0);
+        }
+        double furthest = runUp(rays, a, rows, past, ps, t);
+        int land = (int) Math.min(LAND - 1, Math.ceil(furthest) + 2), sea = cols;
+        cols += land + 2;
+        need(cols * rows, (cols - 1) * (rows - 1) * 6);
+        if (way.length < cols * rows) way = new int[cols * rows * 3 / 2];
+        int first = vertexCount;
+        double[] at = new double[on.size()];
+        for (int row = 0; row < rows; row++) {
+            int j = use[a + row];
+            SurfField.Ray r = rays.get(j);
+            int col = 0;
+            for (int i = 0; i < at.length; i++) at[i] = place(r, t - on.get(i).time);
+            put(first, row, cols, col++, r, 0, 0, 0, 0, DEEP, 0, 0, past, ps, j, t);
+            double from = 0;
+            for (int i = 0; i < on.size(); i++) {
+                double s = Math.max(0, Math.min(r.shore, at[i]));
+                // room up to half way to the waves before and after
+                double back = i == 0 ? 0 : 0.5 * (Math.max(0, Math.min(r.shore, at[i - 1])) + s);
+                double ahead = i + 1 < at.length ? 0.5 * (s + Math.max(0, Math.min(r.shore, at[i + 1]))) : r.shore;
+                Front f = fs[i];
+                SurfTrain.Wave w = on.get(i);
+                double tb = f.touch[j];
+                double p = (t - w.time - r.timeShift - f.tb[j]) / tb;
+                boolean here = at[i] > 0 && at[i] < r.shore + 1.5;
+                float h = here ? height(f, j, r, at[i], p, tb) : 0f;
+                // (on sand it ends as swash, at a wall it stands until the reflected wave has taken over)
+                h *= (float) (1 - smooth01(r.cliff ? (at[i] - r.shore) / 0.9 : (at[i] - r.shore + 2.5) / 3.5));
+                double old = shape(p, f.plunge[j], h, r.depth[(int) s]);
+                if (old > 0) {
+                    // where the waves run past the path rather than along it, they are longer on it
+                    int k0 = (int) Math.max(1, Math.min(r.shore - 1, s));
+                    double along = (r.time[k0 + 1] - r.time[k0 - 1]) * 0.5 * Math.sqrt(field.sea.g() * r.depth[k0]);
+                    if (along < 0.8) for (int q = 0; q < P; q++) fx[q] *= (float) (1 + (1 / Math.max(0.3, along / 0.8) - 1) * old);
+                }
+                lay(h);
+                float speed = (float) Math.sqrt(field.sea.g() * (r.depth[(int) s] + h));
+                double rear = Math.max(back, Math.min(ahead, s + fx[0])), frontS = Math.max(rear, Math.min(ahead, s + fx[P - 1]));
+                for (int k = 1; k <= gaps; k++) put(first, row, cols, col++, r, from + (rear - from) * k / (gaps + 1.0), 0, 0, 0, DEEP, 0.35f, 0, past, ps, j, t);
+                int count = pick[i].length;
+                for (int m = 0; m < count; m++) {
+                    int q = pick[i][m];
+                    double sq = Math.max(back, Math.min(ahead, s + fx[q]));
+                    float yq = fy[q] * h;
+                    // (its ends run out to nothing half way to the waves before and after)
+                    if (back > 0) yq *= (float) smooth01((sq - back) / (0.4 * (s - back) + 1e-3));
+                    if (i + 1 < at.length) yq *= (float) smooth01((ahead - sq) / (0.4 * (ahead - s) + 1e-3));
+                    else if (!r.cliff && p > 0.6) yq *= (float) (1 - smooth01((p - 0.6) / 0.6) * (1 - smooth01((r.shore - sq + 0.1) / (0.3 + 0.9 * h))));   // (no wall of water at the shore line)
+                    float down = Math.min(DEEP, deep(r, sq) + yq), thick = DEEP, white = 0, air = 0, kind = Math.max(0.35f, 0.5f * Math.min(1f, h / 0.25f));
+                    boolean lip = q >= BreakerTable.REAR - 1 && q < P - BreakerTable.FACE;
+                    if (lip) {
+                        // how much water there is behind the surface: the lip runs out to a thin edge
+                        int e = q - BreakerTable.REAR + 1;
+                        // and on its underside grows into the wave's face
+                        float in = Math.max(0, (e - BreakerTable.TOP) / (float) BreakerTable.UNDER);
+                        float th = e <= BreakerTable.TOP ? 0.6f - 0.5f * e / BreakerTable.TOP : 0.1f + (0.6f + 0.6f / Math.max(0.3f, h)) * in * in;
+                        double thrown = smooth01((p + 0.35) / 0.5) * f.plunge[j];
+                        thick = (float) (down + (h * th - down) * thrown);
+                        // (tells the shaders that air is under it, not the ground)
+                        kind += (float) ((0.24 - kind) * Math.min(1, 4 * thrown) * (1 - smooth01(2 * in - 1)));
+                    } else if (q >= P - BreakerTable.FACE) {
+                        // (the light in the face comes a long way through the wave)
+                        thick = (float) (down + (0.6 + h * (0.7 + 0.5 * (q - P + BreakerTable.FACE)) - down) * smooth01((p + 0.35) / 0.5));
+                    }
+                    if (foam && h > 0.04f) {
+                        white = roller(p, f.plunge[j], q);
+                        air = (float) smooth01((p - 0.6) / 1.2);
+                        // the roller goes with the wave; behind it the foam stays where it is
+                        if (h > 0.25f) kind += (float) (0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * smooth01((q - 0.35 * BreakerTable.REAR) / (0.5 * BreakerTable.REAR)));
+                        // the roller is a heap of tumbling lumps, not a ramp: here the broad ones, which the paths can carry
+                        // without corners; the shader makes the small ones
+                        double rough = h * 0.24 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.4) / 0.4) * Math.min(1, 3 * fy[q]);
+                        if (rough > 0.01) {
+                            double lq = 0.16 * q - 1.1 * t / Math.sqrt(0.3 + h);
+                            double n1 = SurfField.noise(r.along / 5.2 + w.id * 5.7, lq, 21), n2 = SurfField.noise(r.along / 3.4 + w.id * 3.1, 1.7 * lq + 7, 22);
+                            yq += (float) (rough * (0.2 + 0.8 * n1 + 0.45 * n2));
+                            sq = Math.max(back, Math.min(ahead, sq + rough * (0.8 * n2 + 0.6 * n1)));
+                        }
+                        // thinner towards the toe, where the clots of its edge run ahead
+                        if (q > P - 7 && p > 1) white *= (float) (1 - 0.75 * Math.pow((q - P + 7) / 6.0, 2) * smooth01((p - 1) / 0.4));
+                    }
+                    int o = m * EACH;
+                    outline[o] = sq;
+                    outline[o + 1] = yq;
+                    outline[o + 2] = white;
+                    outline[o + 3] = air;
+                    outline[o + 4] = Math.max(0.2f, thick);
+                    outline[o + 5] = kind;
+                    outline[o + 6] = sq - slip[q];
+                }
+                for (int m = 0; m < count; m++) {
+                    double[] e = outline;
+                    int o = m * EACH;
+                    put(first, row, cols, col++, r, e[o], (float) e[o + 1], (float) e[o + 2], (float) e[o + 3], (float) e[o + 4], (float) e[o + 5], e[o] - e[o + 6], past, ps, j, t);
+                    if (!fine[i] || m + 1 == count) continue;
+                    // half way to the next on a smooth curve through them, which breaks off at the lip's edge
+                    int n = o + EACH, before = m > 0 && m != TIP ? o - EACH : -1, then = m + 2 < count && m + 1 != TIP ? n + EACH : -1;
+                    double sm = between(e, before, o, n, then), ym = between(e, before < 0 ? -1 : before + 1, o + 1, n + 1, then < 0 ? -1 : then + 1);
+                    double flat = m == TIP ? e[n + 6] : 0.5 * (e[o + 6] + e[n + 6]);
+                    put(first, row, cols, col++, r, sm, (float) ym, (float) (e[o + 2] + e[n + 2]) / 2, (float) (e[o + 3] + e[n + 3]) / 2, (float) (e[o + 4] + e[n + 4]) / 2, (float) (e[o + 5] + e[n + 5]) / 2, sm - flat, past, ps, j, t);
+                }
+                from = frontS;
+                // coming down
+                if (here && dt > 0 && h > 0.25f && f.h0[j] > 0) impact(r, f, j, at[i], p, dt / tb, h, true);
+            }
+            for (int k = 1; k <= gaps; k++) {
+                // (close together before the shore line, where the ground comes up)
+                double s = k > gaps - 3 ? Math.max(from, r.shore - 1.2 * (gaps - k)) : from + (Math.max(from, r.shore - 3.6) - from) * k / (gaps - 2.0);
+                put(first, row, cols, col++, r, s, 0, 0, 0, DEEP, 0.35f, 0, past, ps, j, t);
+            }
+            swash(first, row, cols, col, land, r, j, t);
+        }
+        vertexCount += cols * rows;
+        // seen from the shore, what lies behind (the face) comes before what stands in front of it (the lip)
+        for (int row = 0; row + 1 < rows; row++) {
+            for (int col = cols - 2; col >= 0; col--) {
+                if (col == sea - 1) continue;   // from the sea's kind of vertices to the sand's: no surface
+                int v0 = first + row * cols + col, v1 = v0 + 1, v2 = v0 + cols, v3 = v2 + 1;
+                int w0 = row * cols + col;
+                if (col < sea - 1 && way[w0 + 1] == way[w0 + cols + 1] && way[w0] == way[w0 + cols]) continue;   // the two paths are one here
+                if (col >= sea && rays.get(use[a + row]).cliff != rays.get(use[a + row + 1]).cliff) continue;   // (a beach beside a wall)
+                if (flat(v0, v1, v2, v3) || dry(v0) && dry(v1) && dry(v2) && dry(v3)) continue;
+                indices[indexCount++] = v0;
+                indices[indexCount++] = v1;
+                indices[indexCount++] = v3;
+                indices[indexCount++] = v0;
+                indices[indexCount++] = v3;
+                indices[indexCount++] = v2;
+            }
+        }
+        normals(first, cols, rows);
+    }
+
+    /** Past the edge of the wet sand, where its shader draws nothing whatever its noise. */
+    private boolean dry(int v) {
+        v *= STRIDE;
+        return vertices[v + KIND] == SAND && vertices[v + AIR] < -0.55f;
+    }
+
+    /** A quad without a face (points that have run together at the ends of a path). */
+    private boolean flat(int a, int b, int c, int d) {
+        float[] v = vertices;
+        a *= STRIDE;
+        b *= STRIDE;
+        c *= STRIDE;
+        d *= STRIDE;
+        return Math.abs(v[a] - v[b]) + Math.abs(v[a + 1] - v[b + 1]) + Math.abs(v[a + 2] - v[b + 2]) < 2e-3f
+                && Math.abs(v[c] - v[d]) + Math.abs(v[c + 1] - v[d + 1]) + Math.abs(v[c + 2] - v[d + 2]) < 2e-3f;
+    }
+
+    /** The wave's points: along the path (blocks from the crest) and over the trough (of its height), into fx and fy; returns how far it is still a round hump. */
+    private double shape(double p, double plunge, float h, float depth) {
+        double p0 = table.firstStage();
+        table.sample(Math.max(p, p0), plunge, fx, fy);
+        for (int i = 0; i < P; i++) fx[i] *= Math.max(h, 0.05f);
+        double old = 1 - smooth01((p - p0 + 2.5) / 2.8);
+        if (old > 0) {
+            double hh = Math.max(h, 0.05), d = Math.max(depth, hh), len = Math.sqrt(field.sea.g() * d) * field.sea.tp();
+            double kappa = Math.max(Math.sqrt(0.75 * hh / (d * d * d)), 6.5 / len);
+            for (int i = 0; i < P; i++) {
+                double yy = Math.max(0.004, Math.min(0.9999, table.firstY(i)));
+                double xx = Math.log(1 / Math.sqrt(yy) + Math.sqrt(1 / yy - 1)) / kappa;
+                if (i < BreakerTable.REAR) xx = -xx;
+                fx[i] += (float) ((xx - fx[i]) * old);
+                fy[i] += (float) ((yy - fy[i]) * old);
+            }
+        }
+        return Math.max(0, old);
+    }
+
+    /** The points of a wave on one path before they are written: place, height, foam, air, thickness, kind, place laid out flat. */
+    private static final int EACH = 7, TIP = BreakerTable.REAR + BreakerTable.TOP - 1;
+    private final double[] outline = new double[EACH * P];
+
+    /** Half way from b to c on the curve through a, b, c, d (-1: none). */
+    private static double between(double[] v, int a, int b, int c, int d) {
+        if (a >= 0 && d >= 0) return (9 * (v[b] + v[c]) - v[a] - v[d]) / 16;
+        if (a >= 0) return (6 * v[b] + 3 * v[c] - v[a]) / 8;
+        if (d >= 0) return (3 * v[b] + 6 * v[c] - v[d]) / 8;
+        return (v[b] + v[c]) / 2;
+    }
+
+    /** How far each of the wave's points lies ahead of where it would lie if the wave's surface were laid out flat (blocks). */
+    private final double[] slip = new double[P];
+
+    /**
+     * Lays the wave's outline out flat for the foam's pattern, which would smear where the surface turns back under the lip.
+     * From the trough behind to the lip's edge and from the trough ahead up the face and round the tube to that edge the
+     * pattern is drawn out by a little more than half at most; what the surface is longer still is left out at the edge itself.
+     */
+    private void lay(float h) {
+        int tip = TIP;
+        double all = 0;
+        for (int q = 1; q < P; q++) all += Math.hypot(fx[q] - fx[q - 1], (fy[q] - fy[q - 1]) * h);
+        double tight = Math.max(0.62, Math.min(1, (fx[P - 1] - fx[0]) / Math.max(1e-6, all))), way = 0;
+        slip[0] = slip[P - 1] = 0;
+        for (int q = 1; q <= tip; q++) {
+            way += tight * Math.hypot(fx[q] - fx[q - 1], (fy[q] - fy[q - 1]) * h);
+            slip[q] = fx[q] - fx[0] - way;
+        }
+        way = 0;
+        for (int q = P - 2; q > tip; q--) {
+            way += tight * Math.hypot(fx[q] - fx[q + 1], (fy[q] - fy[q + 1]) * h);
+            slip[q] = fx[q] - fx[P - 1] + way;
+        }
+    }
+
+    /** Foam on the wave itself: the lip's edge as it throws, all of the front after it has come down. */
+    private static float roller(double p, double plunge, int q) {
+        float front = q >= BreakerTable.REAR - 2 ? 1f : (float) Math.pow(Math.max(0, (q - 2) / (double) BreakerTable.REAR), 2);
+        double after = smooth01((p - 1.0) / 0.35);
+        // spilling: white water starts at the crest and slides down the face
+        double spill = (1 - plunge) * smooth01((p + 0.3) / 0.6) * (q >= BreakerTable.REAR - 1
+                ? smooth01(1.6 * (p + 0.4) - (q - BreakerTable.REAR) / (double) (P - BreakerTable.REAR)) : front);
+        double edge = q >= BreakerTable.REAR + 3 && q <= BreakerTable.REAR + BreakerTable.TOP ? 0.6 * smooth01((p - 0.1) / 0.5) * Math.pow((q - BreakerTable.REAR - 2) / (BreakerTable.TOP - 2.0), 1.5) : 0;
+        return (float) Math.max(Math.max(after * front, spill), edge);
+    }
+
+    /** Foam and air bubbles a broken wave leaves, by the seconds since it passed (32 steps each). */
+    private static final float[] LEFT_FOAM = new float[26 * 32 + 2], LEFT_AIR = new float[26 * 32 + 2];
+
+    static {
+        for (int i = 0; i < LEFT_FOAM.length; i++) {
+            LEFT_FOAM[i] = (float) (0.72 * Math.exp(-i / 32.0 / 1.3) + 0.42 * Math.exp(-i / 32.0 / 9));
+            LEFT_AIR[i] = (float) Math.exp(-i / 32.0 / 7);
+        }
+    }
+
+    /**
+     * How far a wave has carried the water, and the foam on it, towards the shore, by the seconds since its crest passed
+     * (blocks). A solitary wave of height h moves the water by its volume over the depth, (16 d^3 h / 3)^(1/2) / (d + h)
+     * (Munk 1949); a broken wave takes the water along at c h / (d + h) for about a second more. Until the next wave comes
+     * all of it runs back, faster and faster, fastest just in front of that wave.
+     */
+    private double carried(double age, double h, double d, double broke) {
+        h = Math.min(h, d + 0.1);
+        if (h < 0.03) return 0;
+        double c = Math.sqrt(field.sea.g() * (d + h)), w = Math.max(0.25, Math.min(1.5, 2 / Math.sqrt(0.75 * h / (d * d * d)) / c)), tp = field.sea.tp();
+        if (age < -4 * w) return 0;
+        double far = Math.min(5, 2.31 * Math.sqrt(d * d * d * h) / (d + h) + 1.2 * broke * c * h / (d + h)), pass = smooth01((age + w) / (2 * w));
+        double back = 1 - Math.pow(Math.max(0, Math.min(1, (age - w) / (tp - w))), 1.8);
+        return far * (pass * back - 0.35 * smooth01((age + 4 * w) / (3 * w)) * (1 - pass));
+    }
+
+    /** The smoothed depth of the still water at a place of a path. */
+    private static float deep(SurfField.Ray r, double s) {
+        int k = (int) Math.max(0, s);
+        return k < r.shore ? (float) (r.deep[k] + (r.deep[k + 1] - r.deep[k]) * Math.max(0, s - k)) : r.deep[r.shore];
+    }
+
+    /** The furthest place along the path that has been written, and how far the water has been carried there. */
+    private double drawnAt, drawnTo;
+
+    /** Writes a vertex; adds the foam the waves before have left there. */
+    private void put(int first, int row, int cols, int col, SurfField.Ray r, double s, float y, float white, float air, float thick, float kind, double slip,
+                     List<SurfTrain.Wave> past, Front[] ps, int j, double t) {
+        s = Math.max(0, Math.min(r.n - 1.001, s));
+        int k = (int) s;
+        float f = (float) (s - k);
+        double x = r.x[k] + (r.x[k + 1] - r.x[k]) * f, z = r.z[k] + (r.z[k + 1] - r.z[k]) * f;
+        float time = r.time[k] + (r.time[k + 1] - r.time[k]) * f + r.timeShift;
+        float on = (float) drawn(r, Math.min(k, r.shore), x, z);
+        if (foam) {
+            for (int i = 0; i < ps.length; i++) {
+                double age = t - past.get(i).time - time;
+                if (age < -0.3) continue;
+                if (age > 26) break;
+                double tb = ps[i].touch[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.7 * tb) / (0.6 * tb));
+                if (broke <= 0) continue;
+                broke *= Math.min(1f, ps[i].hb[j] / 0.8f);
+                int o = Math.min(LEFT_FOAM.length - 1, (int) (Math.max(0, age) * 32 * ps[i].quick[j]));
+                white = Math.max(white, Math.min(1f, (float) broke * LEFT_FOAM[o]));
+                air = Math.max(air, (float) broke * LEFT_AIR[o]);
+            }
+        }
+        double moved = 0;
+        for (int i = 0; i < ps.length && !r.cliff; i++) {
+            double age = t - past.get(i).time - time;
+            if (age > field.sea.tp()) break;
+            double tb = ps[i].touch[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.2 * tb) / (1.1 * tb));
+            moved += carried(age, Math.min(ps[i].hb[j], ps[i].h0[j] * r.gain[k]), Math.max(0.15, deep(r, s)), broke);
+        }
+        moved *= on;
+        // (foam is drawn out to twice its length at most: where one wave reaches further than the next its threads would
+        // become straight bars)
+        double flat = s - slip;
+        if (col > 0) moved = Math.min(moved, drawnTo + 0.5 * Math.max(0, flat - drawnAt));
+        if (col == 0 || flat > drawnAt) {
+            drawnAt = flat;
+            drawnTo = moved;
+        }
+        moved += slip;
+        // where waves break the water is never clear: sand and bubbles
+        // (told by the depth alone: paths that converge would show as rays that run out to sea)
+        air = Math.max(air, (float) (0.38 * smooth01((Math.min(1.1f, r.gain[k]) * field.sea.hs() / (0.82 * Math.max(0.05, r.depth[k])) - 0.75) / 0.5)));
+        // the part of each wave that a rock face throws back
+        if (r.cliff) {
+            for (int i = 0; i < ps.length && i < 3; i++) {
+                double home = r.time[r.shore] + r.timeShift, back = home - (t - past.get(i).time - home);
+                if (back > home || back < r.time[0]) continue;
+                double sr = place(r, back), d = (s - sr) / 3.0, sc = 1 / Math.cosh(Math.min(20, Math.abs(d)));
+                y += (float) (0.45 * ps[i].h0[j] * smooth01((home - back) / 0.45) * sc * sc * Math.exp(-(r.shore - sr) / 22));
+                // what was thrown up comes down white in front of the wall
+                double off = r.shore - s, down = t - past.get(i).time - home - 0.25 - off / 6;
+                if (foam && down > 0 && off < 24) {
+                    int o = Math.min(LEFT_FOAM.length - 1, (int) (down * 32 * ps[i].quick[j]));
+                    double most = Math.min(1, ps[i].h0[j] / 0.7) * Math.exp(-off * off / Math.pow(2 + 3 * ps[i].h0[j], 2)) * smooth01(down / 0.4);
+                    // (each wave stirs it up again before it is gone)
+                    white = Math.max(white, Math.min(1f, (float) most * (LEFT_FOAM[o] + 0.25f * LEFT_AIR[o])));
+                    air = Math.max(air, (float) most * LEFT_AIR[o]);
+                }
+            }
+        }
+        // (sand that stands out of the water before the shore line has the water over it, too)
+        y = Math.max(y, k < r.shore ? Math.max(r.bare[k], r.bare[k + 1]) : r.bare[r.shore]) * on;
+        float deep = deep(r, s);
+        way[row * cols + col] = r.way[k];
+        int v = (first + row * cols + col) * STRIDE;
+        vertices[v + X] = (float) (x - originX);
+        // (neighbours differ by a hair, so that sheets of two shores that lie over each other are never at the same height)
+        vertices[v + Y] = (float) (surfaceY + LIFT + 0.006 * (r.index & 1) + 0.003 * (r.chain & 3) + y - originY);
+        vertices[v + Z] = (float) (z - originZ);
+        vertices[v + FOAM] = white * on;
+        vertices[v + AIR] = air * on;
+        vertices[v + THICK] = Math.min(thick, deep + Math.max(0, y));
+        vertices[v + KIND] = kind * on;
+        vertices[v + U] = (float) r.along;
+        // (the way over the surface, for the foam's pattern)
+        vertices[v + V] = (float) (s - moved);
+        vertices[v + DX] = (float) (moved * r.dx[k]);
+        vertices[v + DZ] = (float) (moved * r.dz[k]);
+    }
+
+    /** How far the water is up the sand on each path of a sheet, how far it was, how thick, how white and how high its wave was. */
+    private float[] up = new float[64], wet = up.clone(), thick0 = up.clone(), white0 = up.clone(), high = up.clone(), run0 = up.clone(), climbs = up.clone();
+
+    /** Works them out; returns the furthest wet place. */
+    private double runUp(List<SurfField.Ray> rays, int a, int rows, List<SurfTrain.Wave> past, Front[] ps, double t) {
+        if (up.length < rows) {
+            up = new float[rows * 2];
+            wet = new float[rows * 2];
+            thick0 = new float[rows * 2];
+            white0 = new float[rows * 2];
+            high = new float[rows * 2];
+            run0 = new float[rows * 2];
+            climbs = new float[rows * 2];
+        }
+        double g = field.sea.g(), l0 = g * field.sea.tp() * field.sea.tp() / (2 * Math.PI);
+        for (int row = 0; row < rows; row++) {
+            int j = use[a + row];
+            SurfField.Ray r = rays.get(j);
+            double home = r.time[r.shore] + r.timeShift, on = drawn(r, r.shore, r.x[r.shore], r.z[r.shore]);
+            double reach = 0, film = 0, thick = 0, edge = 0, h1 = 0, furthest = 0, climb = 0;
+            for (int i = 0; i < ps.length && r.cliff; i++) {
+                // up the wall like something thrown, more slowly down again, where it drains from the rock
+                double age = t - past.get(i).time - home + 0.15, h0 = ps[i].h0[j] * on;
+                if (age < 0 || h0 < 0.12) continue;
+                double top = h0 * (1.35 + 0.8 * SurfField.noise(r.along / 4.5 + past.get(i).id * 3.3, past.get(i).id * 2.1, 33)), u0 = Math.sqrt(2 * g * top), rise = u0 / g;
+                double y = age < rise ? u0 * age - 0.5 * g * age * age : top * (1 - smooth01((age - rise) / (2.2 * rise)));
+                film = Math.max(film, age < rise ? y : top * (1 - 0.6 * smooth01((age - rise) / 18)));
+                if (y > climb) {
+                    climb = y;
+                    furthest = top;
+                    edge = Math.min(1, h0 / 0.4) * (age < rise ? 1 : 1 - 0.45 * smooth01((age - rise) / (2 * rise)));
+                }
+            }
+            for (int i = 0; i < ps.length && !r.cliff; i++) {
+                double age = t - past.get(i).time - home;
+                if (age < 0) continue;
+                double h0 = Math.max(0.02, ps[i].h0[j]), b = r.beach;
+                // Stockdon et al. (2006): run-up of the higher waves, scaled to this one's height
+                double run = 1.1 * (0.35 * b * Math.sqrt(h0 * l0) + 0.5 * Math.sqrt(h0 * l0 * (0.563 * b * b + 0.004)));
+                // the front runs up in tongues, others with every wave (the small ones the shader draws)
+                run *= 1 + 0.26 * SurfField.noise(r.along / 6.5 + past.get(i).id * 2.71, past.get(i).id * 1.37, 31);
+                run = Math.min(run, 1.4 * h0 + 0.1) * on;
+                double u0 = Math.sqrt(2 * g * run), top = u0 / (g * b);   // time to the highest point
+                double x = u0 * age - 0.5 * g * b * age * age;
+                double most = age < top ? x : run / b;
+                most *= 1 - 0.75 * smooth01((age - top) / 18);
+                film = Math.max(film, most);
+                if (x > reach) {
+                    reach = x;
+                    furthest = run / b;
+                    h1 = h0;
+                    thick = 0.28 * Math.min(1, h0) * Math.max(0, 1 - 0.45 * age / Math.max(top, 0.1));
+                    edge = age < top ? 1 : Math.max(0.25, 1 - (age - top) / 4);
+                }
+            }
+            double land = Math.max(0, Math.min(r.land, LAND - 3));
+            up[row] = (float) Math.min(reach, land);
+            wet[row] = (float) (r.cliff ? film : Math.min(film, land));
+            thick0[row] = (float) thick;
+            white0[row] = (float) (edge * on);
+            high[row] = (float) h1;
+            run0[row] = (float) furthest;
+            climbs[row] = (float) climb;
+        }
+        // one line from path to path, whichever wave was the last on each
+        double most = 0;
+        for (float[] f : new float[][]{up, wet, thick0, white0, high, run0, climbs}) {
+            for (int pass = 0; pass < 2; pass++) {
+                float before = f[0];
+                for (int i = 0; i < rows; i++) {
+                    float here = f[i];
+                    f[i] = 0.25f * before + 0.5f * here + 0.25f * f[Math.min(rows - 1, i + 1)];
+                    before = here;
+                }
+            }
+        }
+        for (int i = 0; i < rows; i++) most = Math.max(most, rays.get(use[a + i]).cliff ? wet[i] > 0.05f ? 5 : 0 : wet[i]);
+        return most;
+    }
+
+    /** The water on the sand: the front's run up and back, the film it leaves. */
+    private void swash(int first, int row, int cols, int col, int land, SurfField.Ray r, int j, double t) {
+        if (r.cliff) {
+            climb(first, row, cols, col, land, r);
+            return;
+        }
+        double reach = up[row], film = wet[row];
+        // no further than the ground lets it: a step higher than the water that comes ends it
+        float climb = (float) (0.35f + reach * r.beach * 1.2), y = 0;
+        double end = film;
+        int sea = (first + row * cols + col - 1) * STRIDE;
+        for (int k = -1; k <= land; k++) {
+            // (the first point is where the sea's surface ends, the second over it on the sand)
+            double s = Math.min(Math.max(0, k), film + 1.5), sr = r.shore + s;
+            int q = (int) Math.min(r.n - 1, Math.round(sr));
+            float ground = Math.max(0f, Math.max(r.ground[q], r.ground[Math.max(0, q - 1)]));
+            float white = 0, d = reach > 0.01 ? (float) Math.max(0, 1 - s / reach) : 0;
+            if (k < 0) {
+                y = vertices[sea + Y] - (float) (surfaceY - originY);
+            } else if (r.cliff || ground > climb + 0.05f) {
+                // a wall: the sheet ends in it
+                y = Math.max(LIFT, y);
+                end = Math.min(end, s - 0.5);
+                d = 0;
+            } else {
+                // up to a step of the sand already in front of it, else a strip of it would stay dry
+                for (int e = 1; e <= (k == 0 ? 2 : 1); e++) {
+                    float next = r.ground[Math.min(r.n - 1, q + e)];
+                    if (s + e - 1 < film && next <= climb + 0.05f) ground = Math.max(ground, next);
+                }
+                y = LIFT + ground + (float) (thick0[row] * Math.pow(d, 0.7));
+                double e = (reach - s) / 1.1;
+                if (e > -0.2 && s > 0) {
+                    white = (float) (white0[row] * Math.exp(-Math.max(0, e) * 0.55));
+                    // (the front carries a roll of foam)
+                    y += (float) (0.05 * white0[row] * Math.min(1, high[row]) * Math.exp(-(e - 0.4) * (e - 0.4) * 5));
+                }
+                // what the water leaves on the sand on its way back
+                white = Math.max(white, (float) (white0[row] * Math.max(0.24 * d, 0.13 * smooth01((film - s) / 2))));
+            }
+            if (!foam) white = 0;
+            int v = (first + row * cols + col++) * STRIDE;
+            double ss = Math.max(0, Math.min(r.n - 1.001, sr));
+            int kk = (int) ss;
+            float f = (float) (ss - kk);
+            vertices[v + X] = (float) (r.x[kk] + (r.x[kk + 1] - r.x[kk]) * f - originX);
+            vertices[v + Y] = (float) (surfaceY + y - originY);
+            vertices[v + Z] = (float) (r.z[kk] + (r.z[kk + 1] - r.z[kk]) * f - originZ);
+            vertices[v + FOAM] = k < 0 ? vertices[sea + FOAM] : white;
+            vertices[v + AIR] = (float) Math.max(-1.5, Math.min(4, end - s));
+            vertices[v + THICK] = 0.02f + (float) (0.28 * thick0[row] * d);
+            vertices[v + KIND] = SAND;
+            vertices[v + U] = (float) r.along;
+            vertices[v + DX] = vertices[v + DZ] = 0;
+            // its foam goes with the water: a place in the sheet keeps its share of the way to the front
+            vertices[v + V] = (float) (r.shore + (s <= reach ? s * run0[row] / Math.max(reach, 0.4) : run0[row] * Math.min(1, reach / 0.4) + s - reach));
+        }
+    }
+
+    /** The water that shoots up a wall and runs back down it, a sheet that bends from the sea's surface up against the rock, and the wet rock over it. */
+    private void climb(int first, int row, int cols, int col, int land, SurfField.Ray r) {
+        if (r.wall < 0) {
+            // before whatever stands out furthest between this path and its neighbours, else it would stick out of the sheet
+            double[] at = new double[7];
+            float[] top = new float[7];
+            double nearest = Math.min(r.n - 1.01, r.shore + 2.5);
+            for (int i = 0; i < 7; i++) {
+                double end = nearest + 1.3, aside = 0.4 * (i - 3);
+                for (at[i] = Math.max(0, r.shore - 4); at[i] < end; at[i] += 0.125) {
+                    int k = (int) Math.min(r.n - 2, at[i]);
+                    double f = at[i] - k;
+                    top[i] = field.groundAt(r.x[k] + (r.x[k + 1] - r.x[k]) * f - r.dz[k] * aside, r.z[k] + (r.z[k + 1] - r.z[k]) * f + r.dx[k] * aside);
+                    if (top[i] > 0.4f) break;
+                }
+                nearest = Math.min(nearest, at[i]);
+            }
+            float high = 0;
+            for (int i = 0; i < 7; i++) if (at[i] < nearest + 1.3) high = Math.max(high, top[i]);
+            r.wall = (float) (nearest - 0.16);
+            r.wallTop = Math.max(0.3f, high + 0.1f);
+        }
+        int sea = (first + row * cols + col - 1) * STRIDE;
+        double water = climbs[row], film = Math.max(water, wet[row]);
+        // (no higher than the rock: what goes over it is spray)
+        double high = Math.min(film + 0.7, r.wallTop), from = Math.min(r.wall, r.shore) - 0.7;
+        float y0 = vertices[sea + Y];
+        for (int k = -1; k <= land; k++) {
+            double f = (k + 1.0) / (land + 1), s = Math.max(0, Math.min(r.n - 1.001, from + (r.wall - from) * (1 - Math.pow(1 - f, 3))));
+            int q = (int) s, v = (first + row * cols + col++) * STRIDE;
+            float g = (float) (s - q);
+            double y = high * Math.pow(f, 1.3), d = water > 0.05 ? Math.max(0, 1 - y / water) : 0, e = (water - y) / 0.7;
+            float white = d <= 0 ? 0 : (float) (white0[row] * Math.max(Math.exp(-Math.max(0, e) * 0.8), 0.45 + 0.4 * d));
+            vertices[v + X] = (float) (r.x[q] + (r.x[q + 1] - r.x[q]) * g - originX);
+            vertices[v + Y] = (float) (y0 + 0.01 + y);
+            vertices[v + Z] = (float) (r.z[q] + (r.z[q + 1] - r.z[q]) * g - originZ);
+            vertices[v + FOAM] = foam ? Math.max(white, 0.12f * (float) smooth01((film - y) * 2)) : 0;
+            vertices[v + AIR] = (float) Math.max(-1.5, Math.min(4, film - y));
+            vertices[v + THICK] = 0.02f + (float) (0.28 * Math.min(1, 2 * d));
+            vertices[v + KIND] = SAND;
+            vertices[v + U] = (float) r.along;
+            vertices[v + DX] = vertices[v + DZ] = 0;
+            // (the streaks run down with the water)
+            vertices[v + V] = (float) (r.shore + (y <= water ? y * run0[row] / Math.max(water, 0.4) : run0[row] * Math.min(1, water / 0.4) + y - water));
+        }
+    }
+
+    private float[] mean = new float[0];
+
+    private void normals(int first, int cols, int rows) {
+        float[] v = vertices;
+        for (int row = 0; row < rows; row++) {
+            // which way the paths follow each other, told at the shore where they are apart
+            int r0 = (first + row * cols) * STRIDE, r1 = r0 + (cols - 1) * STRIDE;
+            int s0 = (first + Math.max(0, row - 2) * cols + cols - 1) * STRIDE, s1 = (first + Math.min(rows - 1, row + 2) * cols + cols - 1) * STRIDE;
+            float turn = Math.signum((v[r1 + 2] - v[r0 + 2]) * (v[s1] - v[s0]) - (v[r1] - v[r0]) * (v[s1 + 2] - v[s0 + 2]));
+            for (int col = 0; col < cols; col++) {
+                int o = (first + row * cols + col) * STRIDE;
+                // the next points along the path either way that lie apart from this one
+                int a = o, b = o;
+                for (int k = col - 1; k >= 0 && k >= col - 6; k--) {
+                    a = (first + row * cols + k) * STRIDE;
+                    if (apart(a, o)) break;
+                }
+                for (int k = col + 1; k < cols && k <= col + 6; k++) {
+                    b = (first + row * cols + k) * STRIDE;
+                    if (apart(b, o)) break;
+                }
+                int c = (first + Math.max(0, row - 1) * cols + col) * STRIDE, d = (first + Math.min(rows - 1, row + 1) * cols + col) * STRIDE;
+                float ax = v[b] - v[a], ay = v[b + 1] - v[a + 1], az = v[b + 2] - v[a + 2];
+                float bx = v[d] - v[c], by = v[d + 1] - v[c + 1], bz = v[d + 2] - v[c + 2];
+                float nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+                float l = (float) Math.sqrt(nx * nx + ny * ny + nz * nz), al = (float) Math.sqrt(ax * ax + ay * ay + az * az);
+                if (l < 0.4f * al) {
+                    // paths side by side in a bundle: the slope along them alone
+                    float ah = (float) Math.sqrt(ax * ax + az * az);
+                    if (ah > 1e-3f) {
+                        nx = -ay * ax / ah * turn;
+                        ny = ah * turn;
+                        nz = -ay * az / ah * turn;
+                        l = al;
+                    }
+                }
+                if (l < 1e-6f) {
+                    nx = 0;
+                    ny = 1;
+                    nz = 0;
+                    l = 1;
+                }
+                v[o + NX] = nx / l;
+                v[o + NY] = ny / l;
+                v[o + NZ] = nz / l;
+            }
+        }
+        // froth has no sharp folds: its normals are the mean of the neighbours'
+        if (mean.length < cols * rows * 3) mean = new float[cols * rows * 3];
+        for (int pass = 0; pass < 3; pass++) {
+            for (int row = 0; row < rows; row++) {
+                for (int col = 0; col < cols; col++) {
+                    int o = (first + row * cols + col) * STRIDE, m = (row * cols + col) * 3;
+                    float soft = v[o + KIND] == SAND ? 0 : (float) smooth01((v[o + FOAM] - 0.45) / 0.3);
+                    if (soft <= 0) {
+                        mean[m] = Float.NaN;
+                        continue;
+                    }
+                    int l = (first + row * cols + Math.max(0, col - 1)) * STRIDE, r = (first + row * cols + Math.min(cols - 1, col + 1)) * STRIDE;
+                    int a = (first + Math.max(0, row - 1) * cols + col) * STRIDE, b = (first + Math.min(rows - 1, row + 1) * cols + col) * STRIDE;
+                    float sum = 0;
+                    for (int q = NX; q <= NZ; q++) {
+                        mean[m + q - NX] = v[o + q] + 0.5f * soft * (v[l + q] + v[r + q] + v[a + q] + v[b + q]);
+                        sum += mean[m + q - NX] * mean[m + q - NX];
+                    }
+                    if (sum < 1e-4f) {
+                        mean[m] = Float.NaN;
+                        continue;
+                    }
+                    sum = (float) (1 / Math.sqrt(sum));
+                    for (int q = 0; q < 3; q++) mean[m + q] *= sum;
+                }
+            }
+            for (int i = 0; i < cols * rows; i++) {
+                if (mean[i * 3] != mean[i * 3]) continue;
+                System.arraycopy(mean, i * 3, v, (first + i) * STRIDE + NX, 3);
+            }
+        }
+        // the chain runs with the water on its left: which way the cross product points depends on it; the troughs look up
+        double up = 0;
+        for (int row = 0; row < rows; row++) up += v[(first + row * cols) * STRIDE + NY];
+        if (up < 0) {
+            for (int i = first; i < first + cols * rows; i++) {
+                int o = i * STRIDE;
+                v[o + NX] = -v[o + NX];
+                v[o + NY] = -v[o + NY];
+                v[o + NZ] = -v[o + NZ];
+            }
+        }
+    }
+
+    private boolean apart(int a, int b) {
+        float x = vertices[a] - vertices[b], y = vertices[a + 1] - vertices[b + 1], z = vertices[a + 2] - vertices[b + 2];
+        return x * x + y * y + z * z > 4e-4f;
+    }
+
+    private void need(int v, int i) {
+        if ((vertexCount + v) * STRIDE > vertices.length) vertices = java.util.Arrays.copyOf(vertices, Math.max(vertices.length * 2, (vertexCount + v) * STRIDE));
+        if (indexCount + i > indices.length) indices = java.util.Arrays.copyOf(indices, Math.max(indices.length * 2, indexCount + i));
+    }
+
+    static double smooth01(double v) {
+        v = v < 0 ? 0 : Math.min(1, v);
+        return v * v * (3 - 2 * v);
+    }
+
+    // --- rivers ---------------------------------------------------------------------------------
+
+    /** The vertices at the corners of the running columns, by corner; one level at a corner is kept, others get their own. */
+    private int[] corner = new int[0];
+    private int[] cornerLevel = new int[0];
+
+    /**
+     * Adds the running water near the viewer as flat quads that carry its flow and white water: without a shader pack the
+     * mod's shader draws the streaks and foam that run with it. Call after {@link #build}.
+     */
+    void rivers(RiverSurface r, double ex, double ez, int radius) {
+        int n = RiverSurface.N, x0 = Math.max(1, (int) ex - radius - r.ox), x1 = Math.min(n - 1, (int) ex + radius - r.ox);
+        int z0 = Math.max(1, (int) ez - radius - r.oz), z1 = Math.min(n - 1, (int) ez + radius - r.oz);
+        int w = x1 - x0 + 1;
+        if (w < 2 || z1 <= z0) return;
+        if (corner.length < w * (z1 - z0 + 1)) {
+            corner = new int[w * (z1 - z0 + 1)];
+            cornerLevel = new int[corner.length];
+        }
+        java.util.Arrays.fill(cornerLevel, Integer.MIN_VALUE);
+        int[] v = new int[4];
+        for (int z = z0; z < z1; z++) {
+            for (int x = x0; x < x1; x++) {
+                int level = r.level[z * n + x];
+                if (level == Integer.MIN_VALUE) continue;
+                double dx = r.ox + x + 0.5 - ex, dz = r.oz + z + 0.5 - ez, d = Math.sqrt(dx * dx + dz * dz);
+                if (d > radius) continue;
+                need(4, 6);
+                for (int c = 0; c < 4; c++) {
+                    int cx = x + (c == 1 || c == 2 ? 1 : 0), cz = z + (c >= 2 ? 1 : 0), at = (cz - z0) * w + cx - x0;
+                    if (cornerLevel[at] == level) {
+                        v[c] = corner[at];
+                        continue;
+                    }
+                    v[c] = vertexCount;
+                    corner[at] = vertexCount;
+                    cornerLevel[at] = level;
+                    // the mean of the running columns round the corner, so that neighbours meet
+                    float u = 0, vv = 0, white = 0;
+                    int m = 0;
+                    boolean foot = false;
+                    for (int q = 0; q < 4; q++) {
+                        int o = (cz - (q >> 1)) * n + cx - (q & 1);
+                        foot |= r.level[o] > level;
+                        if (r.level[o] != level) continue;
+                        u += r.texels[o * 4];
+                        vv += r.texels[o * 4 + 1];
+                        white += Math.max(0, r.texels[o * 4 + 2]);
+                        m++;
+                    }
+                    float fade = (float) (1 - smooth01((Math.hypot(r.ox + cx - ex, r.oz + cz - ez) - 0.7 * radius) / (0.3 * radius)));
+                    // (the game draws a water block full to the top where it meets a higher one)
+                    vertex(r.ox + cx, level + (foot ? 1 : SurfManager.SURFACE) + 0.008, r.oz + cz, white / m, fade, 1f, RIVER, u / m, vv / m, 0, 1, 0);
+                }
+                quad(v[0], v[1], v[2], v[3]);
+            }
+        }
+    }
+
+    /**
+     * Adds the water that falls where a river's surface drops: a sheet that leaves the upper edge level, bends over and
+     * comes down before the step's wall, white by its speed and height; its froth runs down at the speed of the fall.
+     */
+    void falls(RiverSurface r, double ex, double ez, int radius) {
+        int n = RiverSurface.N;
+        for (int e = 0; e < r.falls.size(); e++) {
+            int[] f = r.falls.get(e);
+            int x = f[0], z = f[1], dx = f[2], dz = f[3], top = f[4], drop = f[5], k = z * n + x;
+            double mx = r.ox + x + 0.5 + 0.5 * dx, mz = r.oz + z + 0.5 + 0.5 * dz, away = Math.hypot(mx - ex, mz - ez);
+            if (away > radius) continue;
+            double speed = Math.hypot(r.texels[k * 4], r.texels[k * 4 + 1]);
+            // thrown out level at the river's speed, falling freely (blocks, blocks/s)
+            double out = Math.min(0.7, 0.18 + 0.12 * speed), high = drop;
+            float white = (float) Math.min(0.88, 0.3 + 0.2 * speed + 0.15 * drop);
+            float fast = (float) Math.min(FROTH, 1.5 + speed + 1.6 * Math.sqrt(drop));
+            // (over the edge it is as white as the river above)
+            double above = r.texels[k * 4 + 2];
+            int parts = Math.min(8, 3 + drop), first = vertexCount;
+            need(2 * (parts + 1), 6 * parts);
+            for (int i = 0; i <= parts; i++) {
+                double t = i / (double) parts, x1 = -0.12 + (0.14 + out) * t, y = high * t * t;
+                double along = 0.5 + 0.5 * t * t;
+                double nx = high * 2 * t, ny = 0.14 + out, l = Math.hypot(nx, ny);
+                for (int c = -1; c <= 1; c += 2) {
+                    double px = mx + dx * x1 - dz * 0.5 * c, pz = mz + dz * x1 + dx * 0.5 * c;
+                    vertex(px, top + SurfManager.SURFACE + 0.012 - y - (i == parts ? 0.05 : 0), pz, (float) (above + (white - above) * smooth01(2.5 * t)), 0.6f, 1.4f,
+                            (float) (0.5 + 0.48 * Math.min(1, fast * along / FROTH)), (float) (Math.floorMod(dx == 0 ? r.ox + x : r.oz + z, 256) + 0.5 + (dx == 0 ? -dz : dx) * 0.5 * c),
+                            (float) (x1 + y), (float) (dx * nx / l), (float) (ny / l), (float) (dz * nx / l));
+                }
+            }
+            for (int i = 0; i < parts; i++) quad(first + 2 * i, first + 2 * i + 1, first + 2 * i + 3, first + 2 * i + 2);
+        }
+    }
+
+    private void vertex(double x, double y, double z, float white, float air, float thick, float kind, float u, float v, float nx, float ny, float nz) {
+        int o = vertexCount++ * STRIDE;
+        vertices[o + X] = (float) (x - originX);
+        vertices[o + Y] = (float) (y - originY);
+        vertices[o + Z] = (float) (z - originZ);
+        vertices[o + FOAM] = white;
+        vertices[o + AIR] = air;
+        vertices[o + THICK] = thick;
+        vertices[o + KIND] = kind;
+        vertices[o + U] = u;
+        vertices[o + V] = v;
+        vertices[o + NX] = nx;
+        vertices[o + NY] = ny;
+        vertices[o + NZ] = nz;
+        vertices[o + DX] = vertices[o + DZ] = 0;
+    }
+
+    private void quad(int a, int b, int c, int d) {
+        indices[indexCount++] = a;
+        indices[indexCount++] = b;
+        indices[indexCount++] = c;
+        indices[indexCount++] = a;
+        indices[indexCount++] = c;
+        indices[indexCount++] = d;
+    }
+
+    // --- spray ----------------------------------------------------------------------------------
+
+    private void impact(SurfField.Ray r, Front f, int j, double s, double p, double dp, float h, boolean shown) {
+        int k = (int) Math.max(0, Math.min(r.shore, s));
+        double x = r.x[k], z = r.z[k];
+        double fall = f.plunge[j], away = Math.hypot(x - eyeX, z - eyeZ);
+        double part = (away < 40 ? 1 : away < 70 ? 0.5 : 0.25) * (shown ? drops : 0);   // less of it far off
+        double c = Math.sqrt(field.sea.g() * (r.depth[k] + h));
+        if (p >= 1 && p - dp < 1) {
+            impacts.add(new Impact(x, z, h, fall > 0.4, false));
+            int n = f.hit[j] ? 0 : (int) (part * fall * (5 + 6 * h) + random.nextDouble());
+            for (int i = 0; i < n; i++) {
+                double ahead = 1.6 * h + random.nextDouble() * h, aside = 1.8 * (random.nextDouble() - 0.5);
+                throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + 0.2 * h, z + r.dz[k] * ahead + r.dx[k] * aside, r.dx[k] * c * (0.6 + 0.6 * random.nextDouble()),
+                        Math.sqrt(2 * field.sea.g() * h) * (0.35 + 0.6 * random.nextDouble()), r.dz[k] * c * (0.6 + 0.6 * random.nextDouble()), (0.20f + 0.20f * h) * (0.6f + 0.8f * random.nextFloat()));
+            }
+        } else if (p > 0.3 && p < 4 && !f.hit[j] && random.nextDouble() < 9 * dp * (0.4 + fall) * part) {
+            // blown off the lip and out of the roller: small tufts side by side along the crest, not single balls
+            for (int i = 0; i < 3; i++) {
+                double ahead = p < 1 ? h * (0.7 + 0.4 * random.nextDouble()) : 1.8 * h * random.nextDouble(), aside = 2.6 * (random.nextDouble() - 0.5), quick = c * (0.6 + 0.35 * random.nextDouble());
+                throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + h * (p < 1 ? 0.85 + 0.1 * random.nextDouble() : 0.4 + 0.5 * random.nextDouble()), z + r.dz[k] * ahead + r.dx[k] * aside,
+                        r.dx[k] * quick, Math.sqrt(2 * field.sea.g() * h) * 0.40 * random.nextDouble(), r.dz[k] * quick, (0.09f + 0.10f * h) * (0.7f + 0.8f * random.nextFloat()));
+            }
+        }
+        if (r.cliff && s >= r.shore - 1.2 && !f.hit[j]) {
+            f.hit[j] = true;
+            impacts.add(new Impact(x, z, Math.max(h, 0.6f * f.h0[j]), true, true));
+            double up = Math.sqrt(2 * field.sea.g() * 2.6 * Math.max(0.3, f.h0[j]));
+            // (off the wall and against the wind that would blow it into the rock)
+            double wind = Math.max(0, windX * r.dx[k] + windZ * r.dz[k]);
+            for (int i = (int) (14 * part); i > 0; i--) {
+                double off = 0.9 + 0.8 * random.nextDouble(), v = 0.6 + 1.8 * random.nextDouble() + 0.5 * wind;
+                throwSpray(r.x[r.shore] - r.dx[k] * off, surfaceY + 0.3, r.z[r.shore] - r.dz[k] * off, -r.dx[k] * v,
+                        up * (0.35 + 0.65 * random.nextDouble()), -r.dz[k] * v, 0.5f + 0.4f * f.h0[j]);
+            }
+        }
+    }
+
+    private void throwSpray(double x, double y, double z, double vx, double vy, double vz, float size) {
+        int i = sprayNext;
+        sprayNext = (sprayNext + 1) % SPRAY;
+        sx[i] = x + (random.nextDouble() - 0.5) * 0.8;
+        sy[i] = y;
+        sz[i] = z + (random.nextDouble() - 0.5) * 0.8;
+        svx[i] = (float) (vx + random.nextGaussian() * 0.5);
+        svy[i] = (float) vy;
+        svz[i] = (float) (vz + random.nextGaussian() * 0.5);
+        sAge[i] = 0;
+        sLife[i] = 0.7f + 0.9f * random.nextFloat();
+        sSize[i] = Math.min(1.6f, size) * (0.7f + 0.6f * random.nextFloat());
+    }
+
+    /** Moves the spray and adds it as quads that face the viewer. */
+    private void spray(double dt, double ex, double ey, double ez) {
+        double g = field == null ? 9.81 : field.sea.g();
+        for (int i = 0; i < SPRAY; i++) {
+            if (sLife[i] <= 0) continue;
+            sAge[i] += (float) dt;
+            double nx = sx[i] + svx[i] * dt, nz = sz[i] + svz[i] * dt;
+            if (field != null && surfaceY + field.groundAt(nx, nz) > sy[i] + 0.3) {
+                // a wall: up it and back
+                svy[i] = Math.max(svy[i], 0.7f * (float) Math.hypot(svx[i], svz[i]));
+                svx[i] *= -0.25f;
+                svz[i] *= -0.25f;
+            } else {
+                sx[i] = nx;
+                sz[i] = nz;
+            }
+            sy[i] += svy[i] * dt;
+            // drops of a millimetre or two: they fall, and the wind takes them within a second
+            svy[i] -= (float) (g * dt * 0.85);
+            float drag = (float) (1 - Math.exp(-dt * 0.9));
+            svx[i] += (windX - svx[i]) * drag;
+            svz[i] += (windZ - svz[i]) * drag;
+            if (sAge[i] >= sLife[i] || sy[i] < surfaceY - 0.3) {
+                sLife[i] = 0;
+                continue;
+            }
+            double dx = sx[i] - ex, dy = sy[i] - ey, dz = sz[i] - ez, l = Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (l < 0.7 || l > 110) continue;
+            need(4, 6);
+            float q = sAge[i] / sLife[i], size = sSize[i] * (0.6f + 1.1f * q);
+            // right and up of the quad: up leans along the drops' path
+            double rx = dz / l, rz = -dx / l, rl = Math.max(1e-4, Math.hypot(rx, rz));
+            rx /= rl;
+            rz /= rl;
+            double ux = -dy * dx / (l * l), uy = (dx * dx + dz * dz) / (l * l), uz = -dy * dz / (l * l), ul = Math.max(1e-4, Math.sqrt(ux * ux + uy * uy + uz * uz));
+            float dense = (float) (Math.min(1, sAge[i] * 9) * Math.min(1, (l - 0.7) / 3) * (1 - q) * (1 - q * q));
+            int first = vertexCount;
+            for (int c = 0; c < 4; c++) {
+                float a = (c == 1 || c == 2) ? 1 : -1, b = c >= 2 ? 1 : -1;
+                int o = vertexCount++ * STRIDE;
+                vertices[o + X] = (float) (sx[i] + (rx * a + ux / ul * b) * size - originX);
+                vertices[o + Y] = (float) (sy[i] + uy / ul * b * size - originY);
+                vertices[o + Z] = (float) (sz[i] + (rz * a + uz / ul * b) * size - originZ);
+                vertices[o + FOAM] = dense;
+                vertices[o + AIR] = (i * 0.618f) % 1f;
+                vertices[o + THICK] = size;
+                vertices[o + KIND] = 1f;
+                vertices[o + U] = a;
+                vertices[o + V] = b;
+                vertices[o + NX] = (float) (-dx / l * 0.5);
+                vertices[o + NY] = 0.85f;
+                vertices[o + NZ] = (float) (-dz / l * 0.5);
+                vertices[o + DX] = vertices[o + DZ] = 0;
+            }
+            int[] order = {0, 1, 2, 0, 2, 3};
+            for (int o : order) indices[indexCount++] = first + o;
+        }
+    }
+
+    // --- what the surf does to a swimmer --------------------------------------------------------
+
+    /**
+     * The water's velocity in the surf at (x, z), blocks per second into {@code out} (x, z): shoreward under the crests
+     * and in the bores, back out between them (the undertow and backwash), along the shore where the waves come in at a
+     * slant (Longuet-Higgins 1970; Komar and Inman 1970's {@code V = 1.17 (g H)^(1/2) sin a cos a}). Returns the height of
+     * the water over its still level there; NaN away from the surf.
+     */
+    public float water(SurfTrain train, double t, double x, double z, double[] out) {
+        out[0] = out[1] = 0;
+        if (field == null) return Float.NaN;
+        SurfField.Ray best = null;
+        double bd = 9;
+        int bs = 0;
+        for (List<SurfField.Ray> rays : field.chains) {
+            for (SurfField.Ray r : rays) {
+                for (int k = 0; k < r.n; k += 2) {
+                    double d = (r.x[k] - x) * (r.x[k] - x) + (r.z[k] - z) * (r.z[k] - z);
+                    if (d < bd) {
+                        bd = d;
+                        best = r;
+                        bs = k;
+                    }
+                }
+            }
+        }
+        if (best == null) return Float.NaN;
+        SurfField.Ray r = best;
+        List<SurfField.Ray> rays = field.chains.get(r.chain);
+        double g = field.sea.g(), h = Math.max(0.3, r.depth[bs]), u = 0;
+        float eta = 0;
+        for (SurfTrain.Wave w : train.waves()) {
+            Front f = front(r.chain, rays, w);
+            double s = place(r, t - w.time);
+            if (s < 0 || s > r.shore + 1) continue;
+            double tb = table.touch * Math.sqrt(f.hb[r.index] / g), p = (t - w.time - r.timeShift - f.tb[r.index]) / tb;
+            float hh = height(f, r.index, r, s, p, tb);
+            double d = (bs - s) / Math.max(1.0, p > 1 ? (bs > s ? 1.4 : 3.5) * Math.max(hh, 0.4) : 2.2 * h);
+            double e = hh / Math.pow(Math.cosh(Math.min(20, Math.abs(d))), 2);
+            double c = Math.sqrt(g * (h + hh));
+            eta += (float) e;
+            u += c * e / (h + e) * (p > 1 ? 1.3 : 1);
+            // the undertow: what the waves bring in runs back out below (mass flux of the waves over the depth)
+            if (p > 0.5) u -= 0.35 * Math.sqrt(g / h) * hh * hh / 8 / h * 2;
+        }
+        // along the shore, inside the breakers
+        double nx = r.dx[r.shore], nz = r.dz[r.shore], sinA = Math.cos(field.sea.dir()) * -nz + Math.sin(field.sea.dir()) * nx;
+        double broken = r.load[Math.min(bs, r.shore)] * field.sea.hs() * 0.7;
+        double v = broken > 1 && bs <= r.shore ? 1.17 * Math.sqrt(g * 0.4 * h) * 0.35 * sinA : 0;
+        out[0] = r.dx[bs] * u + -nz * v;
+        out[1] = r.dz[bs] * u + nx * v;
+        return eta;
+    }
+}

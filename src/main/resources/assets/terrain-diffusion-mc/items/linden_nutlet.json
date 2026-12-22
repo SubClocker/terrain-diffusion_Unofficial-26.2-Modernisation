@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/linden",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -4936072
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -3617658
+      }
+    ]
+  }
+}

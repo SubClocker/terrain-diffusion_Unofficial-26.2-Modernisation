@@ -1,0 +1,493 @@
+package com.github.xandergos.terraindiffusionmc.client.surf;
+
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
+import com.github.xandergos.terraindiffusionmc.client.shader.WeatherShaderBridge;
+import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStates;
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
+import com.github.xandergos.terraindiffusionmc.world.RiverFlowSync;
+import com.github.xandergos.terraindiffusionmc.world.RiverWater;
+import com.github.xandergos.terraindiffusionmc.world.WaterDrag;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.minecraft.client.Camera;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.phys.Vec3;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+/**
+ * Looks after the surf around the player: finds the shore, keeps the ground under the water ({@link Bathymetry}), has the
+ * waves' paths ({@link SurfField}) and each frame's surface ({@link SurfMesh}) made on a worker thread, and lets the water move the
+ * player. Away from any sea or lake it only looks for water around the player once a second. The rivers' surface
+ * ({@link RiverSurface}) is made here too: a shader pack reads it as a texture, and without one the mesh carries the
+ * streaks and foam that run with the water.
+ */
+public final class SurfManager {
+    /** Height of a source block's surface over its floor. */
+    static final float SURFACE = 8f / 9f;
+    private static final Logger LOG = LoggerFactory.getLogger("terrain-diffusion-mc/surf");
+
+    /** A frame's surface, ready to upload. */
+    static final class Frame {
+        final SurfVertices data = new SurfVertices();
+        /** Another one with each surface that is written into it. */
+        long number;
+        /** The water's velocity at the player (blocks/s) and its height there; NaN away from the surf. */
+        final double[] swim = new double[2];
+        float swimHeight = Float.NaN;
+        List<SurfMesh.Impact> impacts = List.of();
+        long nanos;
+        /** What a frame with rivers alone was made of: it serves until the viewer has gone some blocks. */
+        RiverSurface alone;
+        double eyeX, eyeZ;
+    }
+
+    private static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Terrain Diffusion surf");
+        t.setDaemon(true);
+        t.setPriority(Thread.NORM_PRIORITY - 1);
+        return t;
+    });
+    /** The frames' own thread: a new field (some 10 ms) must not hold them up. */
+    private static final ExecutorService FRAMES = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "Terrain Diffusion surf frames");
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final Bathymetry GROUND = new Bathymetry();
+    private static long ticks;
+    private static boolean failed;
+
+    // the water found
+    private static boolean water;
+    private static int waterY, tint = 0x3F76E4;
+    private static double waterX, waterZ, waterAway;
+
+    // the field: made on the worker, handed to the frames
+    private static Future<SurfField> fieldJob;
+    private static volatile SurfField field;
+    private static int fieldVersion = -1;
+    private static long fieldTick;
+    private static double fieldX, fieldZ;
+    private static ClientSettings.Surf fieldQuality;
+
+    // the frames: the mesh and the waves belong to the frames' thread
+    private static final SurfMesh MESH = new SurfMesh();
+    private static final SurfTrain TRAIN = new SurfTrain(0x5EA57A7EL);
+    private static Future<Frame> frameJob;
+    /** The surface that is drawn, the one the job writes into and one whose buffers wait for the next (render thread). */
+    private static Frame shown, writing, spare;
+    private static long frames;
+    /** The waves' clock (s): stops with the game's pause. */
+    private static double clock;
+    private static long clockNanos;
+    private static double lastDt = 0.016;
+    /** What the last surface was made for. */
+    private static double builtAt = Double.NEGATIVE_INFINITY;
+    private static float builtYaw, builtPitch;
+    private static Vec3 builtEye = Vec3.ZERO;
+
+    // rivers
+    private static Future<RiverSurface> riverJob;
+    private static volatile RiverSurface river;
+    private static long riverTick, riverStamp;
+    private static float riverFlood;
+    private static int riverRevision;
+    private static SurfField riverField;
+    private static int riverTint = 0x3F76E4;
+    /** How far a river's streaks are drawn without a shader pack (blocks). */
+    private static final int RIVER_RADIUS = 56;
+
+    /** Impacts of the last second for the sounds: {tick, x, z, height}. */
+    private static final Deque<double[]> IMPACTS = new ArrayDeque<>();
+
+    private SurfManager() {
+    }
+
+    public static void init() {
+        ClientTickEvents.END_CLIENT_TICK.register(SurfManager::tick);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(SurfManager::reset));
+        SurfRenderer.init();
+    }
+
+    /** Keeps the buffers of a surface that is no longer drawn for the next one; with some kept already they are freed. */
+    private static void drop(Frame f) {
+        if (f == null) return;
+        if (spare == null) spare = f;
+        else f.data.free();
+    }
+
+    /** Frees the buffers of all surfaces; those a job still writes into only after it, on its thread. */
+    private static void release() {
+        if (writing != null) {
+            SurfVertices last = writing.data;
+            if (frameJob != null) FRAMES.execute(last::free);
+            else last.free();
+        }
+        if (shown != null) shown.data.free();
+        if (spare != null) spare.data.free();
+        frameJob = null;
+        shown = writing = spare = null;
+    }
+
+    /** No surf until the world is left. */
+    static void fail(Throwable e) {
+        if (!failed) LOG.warn("The surf is off for this session", e);
+        failed = true;
+    }
+
+    private static void reset() {
+        release();
+        GROUND.clear();
+        fieldJob = null;
+        riverJob = null;
+        water = false;
+        field = null;
+        fieldVersion = -1;
+        river = null;
+        riverField = null;
+        IMPACTS.clear();
+        failed = false;
+    }
+
+    /** Whether the surf's sheet is drawn now: the setting, the weather, the overworld, vanilla or a pack that knows it. */
+    static boolean wanted(ClientLevel level) {
+        return !failed && ClientSettings.surf() != ClientSettings.Surf.OFF && level != null && level.dimension() == Level.OVERWORLD
+                && ClientWeather.active() && SurfRenderer.canDraw();
+    }
+
+    private static void tick(Minecraft mc) {
+        ClientLevel level = mc.level;
+        LocalPlayer player = mc.player;
+        if (level == null || player == null) return;
+        ticks++;
+        try {
+            Entity eye = mc.getCameraEntity() == null ? player : mc.getCameraEntity();
+            rivers(level, eye);
+            if (!wanted(level)) {
+                field = null;
+                fieldVersion = -1;
+                release();
+                return;
+            }
+            surf(level, eye);
+            if (!mc.isPaused()) push(player);
+        } catch (RuntimeException | LinkageError e) {
+            fail(e);
+        }
+    }
+
+    // --- the sea around the player ------------------------------------------------------------------
+
+    private static void surf(ClientLevel level, Entity eye) {
+        ClientSettings.Surf q = ClientSettings.surf();
+        double px = eye.getX(), pz = eye.getZ();
+        if (ticks % 20 == 1) findWater(level, px, eye.getY(), pz, q.radius + 24);
+        if (!water) {
+            field = null;
+            fieldVersion = -1;
+            return;
+        }
+        GROUND.scan(level, (int) Math.floor(px) >> 4, (int) Math.floor(pz) >> 4, SurfField.N / 32, waterY, ticks, field == null ? 24 : 8);
+        if (fieldJob != null) {
+            if (!fieldJob.isDone()) return;
+            SurfField f = result(fieldJob);
+            fieldJob = null;
+            if (f != null) field = f;
+        }
+        double moved = Math.hypot(px - fieldX, pz - fieldZ);
+        SurfField.Sea sea = sea(px, pz);
+        long since = ticks - fieldTick;
+        boolean due = fieldVersion < 0 && !GROUND.missing || moved > 22 && since > 10 || fieldQuality != q
+                || GROUND.version != fieldVersion && !GROUND.missing && since > 60
+                || field != null && since > 160 && changed(field.sea, sea);
+        if (!due) return;
+        int ox = (int) Math.floor(px) - SurfField.N / 2, oz = (int) Math.floor(pz) - SurfField.N / 2;
+        float[] ground = GROUND.window(ox, oz);
+        fieldVersion = GROUND.version;
+        fieldTick = ticks;
+        fieldX = px;
+        fieldZ = pz;
+        fieldQuality = q;
+        SurfField before = field;
+        fieldJob = WORK.submit(() -> {
+            SurfField f = new SurfField(ox, oz, ground, sea, (x, z) -> ClientWeather.waterKindAt((int) Math.floor(x), (int) Math.floor(z)) == 0,
+                    q.spacing, px, pz, q.radius + 12);
+            f.follow(before);
+            return f;
+        });
+    }
+
+    /** The sea or lake nearest to the player with room for waves, on a grid around him. */
+    private static void findWater(ClientLevel level, double px, double py, double pz, double reach) {
+        double best = Double.MAX_VALUE;
+        boolean found = false;
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int d = 0; d < 289; d++) {
+            int x = (int) Math.floor(px) + (d % 17 - 8) * 12, z = (int) Math.floor(pz) + (d / 17 - 8) * 12;
+            double away = Math.hypot(x - px, z - pz);
+            if (away > reach) continue;
+            byte kind = ClientWeather.waterKindAt(x, z);
+            if (kind != 1 && kind != 2 || !level.hasChunk(x >> 4, z >> 4)) continue;
+            // the sea counts before a lake a little nearer
+            double score = away + (kind == 1 ? 0 : 60);
+            if (score >= best) continue;
+            int y = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
+            at.set(x, y, z);
+            if (!level.getFluidState(at).is(FluidTags.WATER) || !level.getFluidState(at).isSource()) continue;
+            best = score;
+            found = true;
+            waterX = x;
+            waterZ = z;
+            waterY = y;
+            waterAway = away;
+        }
+        water = found && Math.abs(py - waterY) < 96;
+        if (water) tint = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, at.set((int) waterX, waterY, (int) waterZ));
+    }
+
+    /** The waves that come to this shore, in blocks. */
+    private static SurfField.Sea sea(double px, double pz) {
+        double hs = 0, tp = 3, dir = Math.atan2(ClientWeather.openWindV(), ClientWeather.openWindU()), spread = 6;
+        var page = ClientWeather.pages().air();
+        SeaStates.step(page);
+        double[] s = page == null ? null : SeaStates.memory().at(waterX, waterZ, page.cellBlocks);
+        if (s != null) {
+            boolean swell = s[3] * s[3] * Math.max(s[4], 1) > s[0] * s[0] * Math.max(s[1], 1);
+            hs = Math.hypot(s[0], s[3]);
+            tp = swell ? s[4] : s[1];
+            dir = swell ? s[5] : s[2];
+            spread = swell ? 20 : 6;
+        }
+        double mpb = WeatherShaderBridge.waveMetresPerBlock(), scale = WeatherShaderBridge.metresPerBlock() / mpb;
+        // on a calm day the water still laps
+        hs = Math.max(0.07, Math.min(4.5, hs / mpb));
+        tp = Math.max(2.2, Math.min(18, tp));
+        return new SurfField.Sea(hs, tp, dir, spread, 9.81 / mpb, Math.max(1, Math.min(8, scale)));
+    }
+
+    private static boolean changed(SurfField.Sea a, SurfField.Sea b) {
+        double turn = Math.abs(Math.atan2(Math.sin(a.dir() - b.dir()), Math.cos(a.dir() - b.dir())));
+        return Math.abs(a.hs() / b.hs() - 1) > 0.12 || Math.abs(a.tp() / b.tp() - 1) > 0.08 || turn > Math.toRadians(6) || a.g() != b.g();
+    }
+
+    // --- frames -----------------------------------------------------------------------------------
+
+    /** Seconds on the waves' clock, for the shaders' running water. */
+    public static double clock() {
+        return clock;
+    }
+
+    /** Steps the clock; once a frame, or whenever some 3 ms have gone since. */
+    public static void stepClock() {
+        long now = System.nanoTime();
+        if (clockNanos == 0) clockNanos = now;
+        if (now - clockNanos < 3_000_000L) return;
+        double dt = Math.min(0.25, (now - clockNanos) / 1e9);
+        clockNanos = now;
+        if (Minecraft.getInstance().isPaused()) return;
+        clock += dt;
+        lastDt = 0.8 * lastDt + 0.2 * Math.min(0.1, dt);
+    }
+
+    /** The surface for this frame, null without any; asks for the next. Render thread. */
+    static Frame frame(Camera camera) {
+        Vec3 eye = camera.position();
+        stepClock();
+        SurfField f = field;
+        if (frameJob != null && frameJob.isDone()) {
+            Frame done = result(frameJob), into = writing;
+            frameJob = null;
+            writing = null;
+            if (done == null) {
+                drop(into);
+            } else {
+                drop(shown);
+                shown = done;
+                for (SurfMesh.Impact i : done.impacts) IMPACTS.add(new double[]{ticks, i.x(), i.z(), i.height(), i.rock() ? 1 : 0});
+                while (IMPACTS.size() > 200) IMPACTS.removeFirst();
+            }
+        }
+        boolean vanilla = SurfRenderer.vanilla();
+        RiverSurface r = river != null && (vanilla ? river.rivers : !river.falls.isEmpty()) ? river : null;
+        if (f == null && r == null) {
+            drop(shown);
+            shown = null;
+            return null;
+        }
+        if (f == null && shown != null && shown.alone == r && Math.hypot(eye.x - shown.eyeX, eye.z - shown.eyeZ) < 3) return shown;
+        // the waves need no more than some 70 surfaces a second, and none while the game is paused
+        boolean turned = Math.abs(camera.yRot() - builtYaw) + Math.abs(camera.xRot() - builtPitch) > 4 || eye.distanceToSqr(builtEye) > 0.25;
+        if (frameJob == null && (shown == null || f == null || turned || Math.abs(clock + lastDt - builtAt) > 1 / 75.0)) {
+            builtAt = clock + lastDt;
+            builtYaw = camera.yRot();
+            builtPitch = camera.xRot();
+            builtEye = eye;
+            Frame into = spare != null ? spare : new Frame();
+            spare = null;
+            writing = into;
+            into.number = ++frames;
+            ClientSettings.Surf q = ClientSettings.surf();
+            boolean foam = ClientSettings.waveFoam();
+            double at = builtAt;
+            // no further than the chunks are drawn, and a flat sea laps only near the viewer
+            double radius = reach(f);
+            double far = radius;
+            var window = Minecraft.getInstance().getWindow();
+            double high = Math.toRadians(camera.getFov() * 0.5), wide = Math.atan(Math.tan(high) * window.getWidth() / Math.max(1, window.getHeight()));
+            float[] view = f == null ? null : SurfMesh.planes(Math.toRadians(camera.yRot() + 90), Math.toRadians(-camera.xRot()), wide, high, Math.toRadians(12));
+            float still = waterY + SURFACE;
+            int colour = tint, riverColour = riverTint;
+            float[] sprite = SurfRenderer.waterSprite();
+            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV();
+            Entity me = Minecraft.getInstance().player;
+            Entity body = me != null && me.getVehicle() != null ? me.getVehicle() : me;
+            double bx = body == null ? 0 : body.getX(), bz = body == null ? 0 : body.getZ();
+            frameJob = FRAMES.submit(() -> {
+                long t0 = System.nanoTime();
+                if (MESH.field() != f) MESH.setField(f);
+                if (f != null) {
+                    double[] span = f.span();
+                    TRAIN.advance(at - span[1] - 28, at - span[0] + 1, f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
+                }
+                MESH.windX = wu * 0.6f;
+                MESH.windZ = wv * 0.6f;
+                MESH.view = view;
+                MESH.drops = q.drops;
+                MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)
+                MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
+                if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
+                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
+                into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
+                into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
+                into.data.write(MESH, colour, riverColour, sprite[0], sprite[1]);
+                into.alone = f == null ? r : null;
+                into.eyeX = eye.x;
+                into.eyeZ = eye.z;
+                into.nanos = System.nanoTime() - t0;
+                return into;
+            });
+        }
+        return shown;
+    }
+
+    static <T> Future<T> work(java.util.concurrent.Callable<T> job) {
+        return WORK.submit(job);
+    }
+
+    static <T> T result(Future<T> job) {
+        try {
+            return job.get();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (java.util.concurrent.ExecutionException e) {
+            fail(e.getCause());
+        }
+        return null;
+    }
+
+    /** The highest wave (metres) that broke within {@code r} blocks of (x, z) in the last tick; 0 none, NaN: no surf is drawn there. */
+    public static float brokeNear(double x, double z, double r) {
+        SurfField f = field;
+        if (f == null || shown == null || Math.hypot(x - fieldX, z - fieldZ) > ClientSettings.surf().radius) return Float.NaN;
+        float best = 0;
+        for (double[] i : IMPACTS) {
+            if (ticks - i[0] <= 1 && Math.hypot(i[1] - x, i[2] - z) < r) best = Math.max(best, (float) i[3]);
+        }
+        return best * (float) WeatherShaderBridge.waveMetresPerBlock();
+    }
+
+    // --- the swimmer --------------------------------------------------------------------------------
+
+    /** The surf carries the player, and the boat he steers, whose movement is this client's. */
+    private static void push(LocalPlayer p) {
+        float strength = RiverFlowSync.surfPush();
+        Frame f = shown;
+        if (strength <= 0 || f == null || Float.isNaN(f.swimHeight) || p.isSpectator() || p.getAbilities().flying) return;
+        Entity e = p.getVehicle() instanceof AbstractBoat b && b.getControllingPassenger() == p ? b : p.isPassenger() ? null : p;
+        if (e == null || !e.isInWater() || Math.abs(e.getY() - waterY) > 6) return;
+        double k = strength / WaterDrag.BLOCKS_PER_METRE;
+        WaterDrag.push(e, f.swim[0] * k, f.swim[1] * k, Math.max(0.1, e.getFluidHeight(FluidTags.WATER)));
+    }
+
+    // --- rivers ------------------------------------------------------------------------------------
+
+    private static void rivers(ClientLevel level, Entity eye) {
+        if (riverJob != null) {
+            if (!riverJob.isDone()) return;
+            RiverSurface r = result(riverJob);
+            riverJob = null;
+            if (r != null) river = r;
+        }
+        if (ticks % 5 != 0) return;
+        if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows() && !(SurfRenderer.vanilla() && wanted(level))) {
+            river = null;
+            return;
+        }
+        RiverSurface r = river;
+        SurfField f = field;
+        float flood = RiverFlowSync.floodAt(level, eye.getX(), eye.getZ());
+        long stamp = RiverWater.isActive() ? LocalTerrainProvider.cacheStamp() : 0;
+        long since = ticks - riverTick;
+        int cx = (int) Math.floor(eye.getX()), cz = (int) Math.floor(eye.getZ());
+        boolean far = r == null || Math.max(Math.abs(cx - r.ox - RiverSurface.N / 2), Math.abs(cz - r.oz - RiverSurface.N / 2)) > 24;
+        if (!(far || f != riverField || since > 40 && (stamp != riverStamp || riverRevision != RiverFlowSync.revision())
+                || since > 100 && Math.abs(flood - riverFlood) > 0.05f * riverFlood)) return;
+        riverTick = ticks;
+        riverFlood = flood;
+        riverStamp = stamp;
+        riverRevision = RiverFlowSync.revision();
+        riverField = f;
+        riverTint = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, eye.blockPosition());
+        int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
+        float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
+        double reach = reach(f);
+        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach));
+    }
+
+    /** How far the surf is drawn round the viewer (blocks). */
+    private static double reach(SurfField f) {
+        double radius = Math.min(ClientSettings.surf().radius, Minecraft.getInstance().options.getEffectiveRenderDistance() * 16 - 8);
+        return f != null && f.sea.hs() < 0.15 ? Math.min(radius, 40) : radius;
+    }
+
+    /** A shader pack's program that reads {@code uRiverTex} is being made (Iris). */
+    public static void packAsks() {
+        SurfIris.packAsks();
+    }
+
+    /** Its texels ({@link RiverSurface#N} square, RGBA) and corner for the bridge; null without. */
+    public static float[] riverTexels() {
+        RiverSurface r = river;
+        return r == null ? null : r.texels;
+    }
+
+    public static int riverSize() {
+        return RiverSurface.N;
+    }
+
+    /** The corner (blocks) of {@link #riverTexels}; both from the same call's array. */
+    public static int[] riverCorner(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : new int[]{r.ox, r.oz};
+    }
+}

@@ -418,6 +418,77 @@ public final class LocalTerrainProvider {
         return e != null ? e.data : null;
     }
 
+    /** Tiles asked for by {@link #requestTiles} and not made yet. */
+    private static final java.util.Set<CacheKey> TILE_REQUESTS = ConcurrentHashMap.newKeySet();
+    /** At most this many at once, made one after the other, so that new ground never waits for more than one of them. */
+    private static final int MAX_TILE_REQUESTS = 9;
+    /** After a tile that could not be made: none is asked for before this time. */
+    private static volatile long tileRequestsFrom = System.nanoTime();
+    private static final ExecutorService TILE_REQUESTER = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+            30L, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+        Thread t = new Thread(r, "terrain-diffusion-tile-requests");
+        t.setDaemon(true);
+        return t;
+    });
+
+    static {
+        ((java.util.concurrent.ThreadPoolExecutor) TILE_REQUESTER).allowCoreThreadTimeOut(true);
+    }
+
+    /**
+     * Has the tiles that hold the blocks from (x0, z0) to (x1, z1) and are not at hand made in the background, so
+     * {@link #peekTile} answers there afterwards. Tiles are kept only while the game runs: in a world loaded where all
+     * the ground is made already, nobody else would ever make them again. Returns at once, whether they can be made at
+     * all; safe from any thread.
+     */
+    public static boolean requestTiles(int x0, int z0, int x1, int z1) {
+        LocalTerrainProvider p = INSTANCE;
+        if (p == null) return false;
+        if (System.nanoTime() - tileRequestsFrom < 0) return true;
+        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(size);
+        for (int tz = z0 >> shift; tz <= z1 >> shift; tz++) {
+            for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) {
+                int bz = tz << shift;
+                int bx = instancePlanet ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrapBlockX(tx << shift) : tx << shift;
+                CacheKey key = new CacheKey(bz, bx, bz + size, bx + size, WorldScaleManager.getCurrentScale(), instanceSeed, worldOptions());
+                if (CACHE.containsKey(key) || TILE_REQUESTS.size() >= MAX_TILE_REQUESTS || !TILE_REQUESTS.add(key)) continue;
+                TILE_REQUESTER.execute(() -> {
+                    try {
+                        // (the world may have changed since)
+                        if (INSTANCE == p && instanceSeed == key.seed()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
+                    } catch (Throwable e) {
+                        tileRequestsFrom = System.nanoTime() + 60_000_000_000L;
+                        LOG.warn("Could not make the terrain tile at x={} z={} again; next try in a minute at the earliest", key.j1(), key.i1(), e);
+                    } finally {
+                        TILE_REQUESTS.remove(key);
+                    }
+                });
+            }
+        }
+        return true;
+    }
+
+    /** Has the nearest missing tile within {@code reach} blocks of (x, z) made in the background, unless one is being made ({@link #requestTiles}). */
+    public static void requestAround(int x, int z, int reach) {
+        if (!TILE_REQUESTS.isEmpty()) return;
+        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(size), bx = 0, bz = 0;
+        long best = Long.MAX_VALUE;
+        for (int tz = z - reach >> shift; tz <= z + reach >> shift; tz++) {
+            for (int tx = x - reach >> shift; tx <= x + reach >> shift; tx++) {
+                int x0 = tx << shift, z0 = tz << shift;
+                long dx = Math.max(0, Math.max(x0 - x, x - (x0 + size - 1))), dz = Math.max(0, Math.max(z0 - z, z - (z0 + size - 1)));
+                long d = dx * dx + dz * dz;
+                if (d >= best || d > (long) reach * reach || peekTile(x0, z0) != null) continue;
+                best = d;
+                bx = x0;
+                bz = z0;
+            }
+        }
+        if (best != Long.MAX_VALUE) requestTiles(bx, bz, bx, bz);
+    }
+
     /**
      * Changes whenever the tiles served for a block position may change (scale, seed or biome
      * toggles), so callers may keep the last tile they fetched while it stays the same.
@@ -1170,8 +1241,9 @@ public final class LocalTerrainProvider {
         boolean hills = HillRelief.on(scale) && modelDetail == 0;
         float[] elevOutBig = hills ? elevSmoothBig.clone() : modelDetail != 0 ? withModelDetail(elevSmoothBig, i1 - 1, j1 - 1, H + 2, W + 2, scale)
                 : addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
-        // worlds with drainage gullies (ground version 1) keep the striped gullies for the rivers to be
-        // cut into, so every water level and shore stays where it was, and swap them afterwards
+        // worlds with drainage gullies (ground version 1) have no striped gullies: the drainage gullies are
+        // laid on after the rivers are cut, and fade out towards the water, where the stripes would
+        // otherwise be left standing as combs of straight grooves at right angles to the banks
         // (only over the detailed relief, which supplies the ground without its striped gullies)
         boolean groundDetail = com.github.xandergos.terraindiffusionmc.world.WorldGround.drainageGullies()
                 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed() && modelDetail != 1;
@@ -1184,6 +1256,7 @@ public final class LocalTerrainProvider {
                     noGully, glacial == null ? null
                             : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale), !hills);
         }
+        if (noGully != null) System.arraycopy(noGully, 0, elevOutBig, 0, noGully.length);
         boolean desertOn = com.github.xandergos.terraindiffusionmc.world.WorldDesert.on();
         float[] preCarve = groundDetail || desertOn ? elevOutBig.clone() : null;
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
+import com.github.xandergos.terraindiffusionmc.world.RiverIce;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherConfig;
 import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
@@ -61,6 +62,14 @@ public abstract class ServerLevelWeatherMixin {
         BlockPos top = self.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, pos);
         BlockPos below = top.below();
         Biome biome = self.getBiome(top).value();
+        BlockPos ice = self.getBlockState(below).is(Blocks.SNOW) ? below.below() : below;
+        if (self.getBlockState(ice).is(Blocks.ICE) && TDBiomeMembership.contains(biome) && onWater(self, ice)
+                && RiverIce.at(self, ice) == RiverIce.State.STAYS_OPEN) {
+            // a river too fast for ice, frozen by an earlier version: it opens in any frost
+            if (ice != below) self.setBlockAndUpdate(below, Blocks.AIR.defaultBlockState());
+            self.setBlockAndUpdate(ice, Blocks.WATER.defaultBlockState());
+            return;
+        }
         if (biome.getBaseTemperature() <= 0f || !TDBiomeMembership.contains(biome) || TDBiomeMembership.isSeaIce(biome)) return;
         float t = WeatherService.temperatureAt(top);
         if (Float.isNaN(t) || t < THAW_C) return;

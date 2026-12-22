@@ -1,0 +1,25 @@
+    // Terrain Diffusion: the vertices of the surf's mesh (SurfVertices), inside gbuffers_water's main()
+    td_surf0 = vec4(0.0);
+    td_surf1 = vec4(0.0);
+    td_surf_normal = vec3(0.0, 1.0, 0.0);
+    td_surf_drift = vec2(0.0);
+    // (blocks have 1 or -1 there; mc_Entity will not do, it reaches this program only by some drivers' luck)
+    if (at_tangent.w > 0.4 && at_tangent.w < 0.6) {
+        material_mask = uint(MATERIAL_WATER);
+        bool td_spray = gl_Color.a > 0.85;
+        bool td_sand = gl_Color.a > 0.52 && gl_Color.a < 0.60;
+        float td_thick = 12.0 * gl_Color.b * gl_Color.b;
+        td_surf0 = vec4(gl_Color.r, td_sand ? 0.0 : gl_Color.g, td_spray ? 0.1 : td_thick, td_spray ? 0.0 : td_sand ? 0.25 : gl_Color.a);
+        td_surf1 = vec4(gl_MultiTexCoord0.xy, td_spray ? 1.0 + td_thick : 1.0, td_spray ? 1.0 : td_sand ? -1.0 - gl_Color.g : 0.0);
+        vec2 td_o = gl_MultiTexCoord1.xy * (1.0 / 32000.0);
+        td_surf_normal = vec3(td_o.x, 1.0 - abs(td_o.x) - abs(td_o.y), td_o.y);
+        if (td_surf_normal.y < 0.0) {
+            td_surf_normal.xz = (1.0 - abs(td_o.yx)) * vec2(td_o.x >= 0.0 ? 1.0 : -1.0, td_o.y >= 0.0 ? 1.0 : -1.0);
+        }
+        td_surf_normal = normalize(td_surf_normal);
+        // (the sprite's middle after the point; before it how far the waves have carried the water, 1/64 block)
+        uv = fract(mc_midTexCoord);
+        td_surf_drift = floor(mc_midTexCoord) * (1.0 / 64.0);
+        light_levels = vec2(0.0, 1.0);
+        tint = vec4(at_midBlock * (1.0 / 127.0), 1.0);
+    }

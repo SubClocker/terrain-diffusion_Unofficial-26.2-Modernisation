@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/protea",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -2594178
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -8762830
+      }
+    ]
+  }
+}

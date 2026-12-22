@@ -24,6 +24,8 @@ final class GrassModel extends WrapperBlockStateModel {
     /** Blades reach through this many layers of snow (each an eighth of a block), and are thinned there. */
     private static final int MAX_SNOW = 3;
     private static final float SNOW_DENSITY = 0.40f;
+    /** Height of the blades on a block that carries a plant, a torch or the like. */
+    private static final float AROUND_PLANTS = 0.65f;
 
     private final GroundKind kind;
     private final TextureAtlasSprite[] pictures;
@@ -63,6 +65,9 @@ final class GrassModel extends WrapperBlockStateModel {
             index = -1;
             density *= SNOW_DENSITY;
             height = Math.max(height, 0.7f) * 1.25f;
+        } else if (!over.isAir()) {
+            // a flower or a torch is not to drown in it
+            height *= AROUND_PLANTS;
         }
         TextureAtlasSprite[] shown = snow ? stalks : pictures;
         CARDS.get().emit(level, pos, new GrassCards.Look(shown.length, density, height, index >= 0, root & 0xFFFFFF, tip & 0xFFFFFF,
