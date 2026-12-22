@@ -132,13 +132,15 @@ another place on every path, so the break runs along the crest.
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
 with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
-then threads. Most of it is gone after one or two seconds, the rest after some ten; high waves stir bubbles deeper, and
-their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green.
+then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
+part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
+bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
+heap to the next.
 
 Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
 Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and
-faster: the foam slides seaward and is drawn out, then goes up the new wave's face in thin streaks. The last half metre
-before the sand is full of sand and hides the ground.
+faster: the foam slides seaward and is drawn out into streaks, then goes up the new wave's face in thin threads. In the last
+metre of water each wave stirs up sand, in clouds that drift and thin out again; between them the ground shows.
 
 ## On the beach and on rocks
 
@@ -146,7 +148,8 @@ before the sand is full of sand and hides the ground.
   with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
-  leaves is wet: dark and shining, until the film has drained or the next wave comes.
+  leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
+  on their tops and on the sides of the steps it gets over; a step too high for it ends it.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
