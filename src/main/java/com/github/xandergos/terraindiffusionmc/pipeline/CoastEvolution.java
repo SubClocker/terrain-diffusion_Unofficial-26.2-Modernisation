@@ -176,7 +176,7 @@ final class CoastEvolution {
     /** The block's change over its kept region, or NONE. */
     static float[] compute(WorldPipeline p, int bi, int bj) {
         int wi0 = bi * B - O - MG, wj0 = bj * B - O - MG;
-        if (!mayHaveCoast(p, wi0, wj0)) return NONE;
+        if (!mayHaveCoast(p, wi0, wj0) || !nearSeaLevel(p, wi0, wj0)) return NONE;
         float[] z = p.groundBeforeCoast(wi0, wj0, wi0 + N, wj0 + N);
         boolean land = false, sea = false;
         for (float v : z) {
@@ -220,6 +220,25 @@ final class CoastEvolution {
             hi = Math.max(hi, v);
         }
         return lo < 60f && hi > -200f;
+    }
+
+    /** Mean ground (m) of 240 m cells beyond which a window has no open water, or no shelf that could hold a beach. */
+    static final float NEAR_SEA = 40f;
+
+    /**
+     * False when all 240 m cells of the window lie above {@link #NEAR_SEA}, or all below minus that: a cove or a rock
+     * between them has no waves or no sand to work with. Asked before the 30 m ground, which is what a first visit
+     * pays for (one window here also pulls in the margins of the glacial blocks it touches); the 240 m ground has to
+     * be there before it in any case.
+     */
+    private static boolean nearSeaLevel(WorldPipeline p, int wi0, int wj0) {
+        int li0 = Math.floorDiv(wi0, LC), lj0 = Math.floorDiv(wj0, LC);
+        float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+        for (float v : p.getLowfreqElevation(li0, lj0, li0 + N / LC, lj0 + N / LC)) {
+            lo = Math.min(lo, v);
+            hi = Math.max(hi, v);
+        }
+        return lo <= NEAR_SEA && hi >= -NEAR_SEA;
     }
 
     // ------------------------------------------------------------------ waves
