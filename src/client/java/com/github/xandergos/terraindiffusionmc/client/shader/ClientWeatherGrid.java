@@ -299,27 +299,6 @@ final class ClientWeatherGrid {
         return out;
     }
 
-    /**
-     * How closed the sky is over the land around (x, z), 0..1: the share of it, out to some 30 km, that lies under low
-     * cloud without gaps or under a sheet of middle cloud. So much of the air down here gets no sunlight.
-     */
-    float closed(double x, double z, double t) {
-        Grid g = near.grid;
-        int n = size;
-        if (g == null || texels.length < 2 * n * n * 4 || layers.length < 6 * n * n * 4) return 0f;
-        double step = 9000.0 / g.metresPerBlock;
-        float sum = 0f;
-        for (int b = -3; b <= 3; b++) {
-            for (int a = -3; a <= 3; a++) {
-                int i = Math.min(n - 1, Math.max(0, (int) Math.floor((x + a * step - g.originX(t)) / g.cell)));
-                int j = Math.min(n - 1, Math.max(0, (int) Math.floor((z + b * step - g.originZ(t)) / g.cell)));
-                float low = texels[(j * 2 * n + i) * 4], mid = layers[(j * 6 * n + i) * 4 + 1];
-                sum += Math.max(CloudFields.smoothstep(0.52f, 0.72f, low), CloudFields.smoothstep(0.6f, 0.92f, mid));
-            }
-        }
-        return sum / 49f;
-    }
-
     float[] texels() {
         return texels;
     }

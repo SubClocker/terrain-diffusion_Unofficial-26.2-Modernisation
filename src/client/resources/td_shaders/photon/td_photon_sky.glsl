@@ -17,17 +17,3 @@ float td_photon_disc_visibility(float clouds_transmittance) {
     // times t (in draw_sky), the disc's share is linear_step(0.075, 1, t)
     return linear_step(0.075, 1.0, t) / max(t, 0.075);
 }
-
-#if defined PROGRAM_DEFERRED4 && defined WORLD_OVERWORLD
-#include "/include/sky/projection.glsl"
-
-// Below the horizon, where nothing is drawn any more: under a closed sky the colour of the sky's map there, which the last
-// chunks fade into too (td_photon_storms.glsl), not the blue of sunlit air.
-vec3 td_photon_under(vec3 sky, vec3 dir) {
-    if (dir.y >= 0.0 || uSkyClosed < 0.01 || !td_replaces_clouds()) {
-        return sky;
-    }
-    vec3 map = texture(colortex4, project_sky(normalize(vec3(dir.x, min(dir.y, -0.1), dir.z)))).rgb;
-    return mix(sky, map, smoothstep(0.0, 0.15, uSkyClosed));
-}
-#endif

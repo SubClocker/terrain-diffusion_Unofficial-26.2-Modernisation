@@ -97,7 +97,6 @@ uniform float uLightningCount;            // how many of its texels hold flashes
 uniform float uLightningAmbient;          // how much the flashes light the land around the player, 0..3
 uniform float uWeatherActive;             // 1 when the world runs Terrain Diffusion's regional weather
 uniform vec4 uWeatherHere;                // over the player: cloud (R), cloud tops (G), degC, humidity 0..1
-uniform float uSkyClosed;                 // the share of the land within some 30 km that lies under a closed deck or sheet, 0..1
 uniform vec2 uCloudDriftXZ;               // how far the clouds have drifted (blocks), for noise: the low layer
 uniform vec2 uCloudDriftMidXZ;            // the same for the middle layer (Ac/As), with its own wind
 uniform vec2 uCloudDriftHighXZ;           // the same for the high layer (Ci/Cs), with its own wind

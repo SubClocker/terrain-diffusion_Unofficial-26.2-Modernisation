@@ -64,7 +64,6 @@ import java.nio.FloatBuffer;
  *   <tr><td>float uLightningAmbient</td><td>how much the flashes light the land around the player now, 0..3</td></tr>
  *   <tr><td>float uWeatherActive</td><td>1 when the world runs Terrain Diffusion's regional weather</td></tr>
  *   <tr><td>vec4 uWeatherHere</td><td>over the player: cloud (R), cloud tops (G), temperature degC, humidity 0..1</td></tr>
- *   <tr><td>float uSkyClosed</td><td>the share of the land within some 30 km that lies under a closed deck or sheet of cloud, 0..1: the far haze is lit by it instead of the sun</td></tr>
  *   <tr><td>vec2 uGroundWater</td><td>the ground around the player: x how wet its surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen); both dry after the rain, see {@link ClientWeather#groundWet}</td></tr>
  *   <tr><td>vec2 uCloudDriftXZ</td><td>how far the clouds have drifted (blocks), to move cloud noise with them: the low layer</td></tr>
  *   <tr><td>vec2 uCloudDriftVel</td><td>how fast the low layer drifts now (blocks per second)</td></tr>
@@ -871,12 +870,6 @@ public final class WeatherShaderBridge {
         // much cloud as the weather has here (Photon's own, with the weather's humidity, made it overcast)
         if (gridWorldSize() <= 0f && ClientWeather.active()) rg[0] = ClientWeather.cloud();
         return new Vector4f(rg[0], rg[1], ClientWeather.temperature(), ClientWeather.humidity());
-    }
-
-    /** uSkyClosed, see the table above. */
-    public static float skyClosed() {
-        Minecraft mc = Minecraft.getInstance();
-        return mc.player == null || gridWorldSize() <= 0f ? 0f : GRID.closed(mc.player.getX(), mc.player.getZ(), time());
     }
 
     /** Water on the ground around the player: surfaces' wetness and puddles' fill, 0..1 each. */

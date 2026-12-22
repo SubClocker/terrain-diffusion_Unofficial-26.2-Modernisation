@@ -190,7 +190,6 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 | 15 | Breaking waves and running rivers: the mod's surf goes through Photon's water with its own foam and the light through thin crests, and the ripples on rivers run with the water, white over riffles, rapids and falls (see [[Waves and Surf]] and [[Rivers and Lakes]]) | `program/gbuffers_all_translucent.vsh`, `.fsh` |
 | 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move; rain in front of terrain follows the terrain, a cloud in front of it the cloud. After a teleport, or when the weather is another at once, nothing of the old picture is kept: the new sky fills the whole picture coarsely in its first frame, sharpens over the next sixteen, and each pixel is from then on the mean of its last samples, up to eight, each with the same share | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
-| 17 | Below the horizon, and where the last chunks fade out, the air has the colour of the cloud deck when the sky is closed (low cloud without gaps, or a sheet of middle cloud, over the land within some 30 km), not the blue of sunlit air | `include/sky/sky.glsl` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
 
@@ -316,7 +315,6 @@ All positions are world block coordinates, all heights block y.
 | `float uLightningFlashIntensity` | Its brightness now, 0..1 |
 | `float uWeatherActive` | 1 when the world runs the regional weather |
 | `vec4 uWeatherHere` | Over the player: cloud (x), cloud tops (y), temperature °C (z), relative humidity 0..1 (w) |
-| `float uSkyClosed` | The share of the land within some 30 km that lies under a closed deck or sheet of cloud, 0..1 |
 | `vec2 uGroundWater` | Ground around the player: x how wet surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen) |
 | `vec2 uCloudDriftXZ` | How far the low clouds have drifted (blocks), to move cloud noise with them |
 | `vec2 uCloudDriftVel` | How fast the low clouds drift now (blocks per second) |

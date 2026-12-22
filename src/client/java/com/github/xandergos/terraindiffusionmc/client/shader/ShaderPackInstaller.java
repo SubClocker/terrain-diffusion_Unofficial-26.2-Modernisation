@@ -254,12 +254,6 @@ public final class ShaderPackInstaller {
                         "    // Shader sun\n    sky += draw_sun(ray_dir) * td_photon_disc_visibility(clouds_and_aurora.a); " + tag),
                 new Edit("shaders/include/sky/sky.glsl", "    sky += moon.rgb;\n",
                         "    sky += moon.rgb * td_photon_disc_visibility(clouds_and_aurora.a); " + tag))));
-        // Below the horizon Photon shows sunlit air, blue, and lets the last chunks and the sea fade into it. Under a closed
-        // sky that was an even blue strip between the grey sky and the sea.
-        patches.add(new Patch("grey air below the horizon under a closed sky", List.of(
-                new Edit("shaders/include/sky/sky.glsl", "    sky += clouds_and_aurora.rgb; // Scattering\n",
-                        "    sky += clouds_and_aurora.rgb; // Scattering\n#if defined PROGRAM_DEFERRED4\n"
-                                + "    sky = td_photon_under(sky, ray_dir); " + tag + "#endif\n"))));
         // Photon's light shafts fill the air from the ground to the middle of its own cloud layer
         // (1.2 to 2.4 km), with the cloud shadow map, and its sky takes them as lying in front of
         // every cloud. The weather's clouds start lower (300 m above the ground in humid air), so

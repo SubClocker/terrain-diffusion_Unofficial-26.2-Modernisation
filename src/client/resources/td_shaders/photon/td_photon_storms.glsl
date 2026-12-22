@@ -18,16 +18,6 @@ CloudsResult draw_clouds(
 ) {
     bool all = td_replaces_clouds();
     CloudsResult packs = clouds_not_hit;
-    float under = 1.0;
-#if defined PROGRAM_DEFERRED0
-    // (the map of the sky goes on below the horizon as the air down there, lit by the sun. Under a closed sky none gets
-    // there: the haze far land fades into has the deck's colour, and was a blue strip between it and the sea)
-    if (all && ray_dir.y < 0.0) {
-        under = uSkyClosed;
-        if (under < 0.01) return packs;
-        ray_dir = normalize(vec3(ray_dir.x, 0.015, ray_dir.z));
-    }
-#endif
     // (just taken to another place, its weather a moment away: a plain sky, not the pack's clouds for that moment)
     if (!all && td_awaits_weather()) {
         return packs;
@@ -151,7 +141,5 @@ CloudsResult draw_clouds(
         // (what the frames before are carried along by: td_photon_upscaling.glsl)
         td_nearness > 0.0 ? CLOUDS_SCALE / td_nearness : apparent_distance
     );
-    ours.scattering *= under;
-    ours.transmittance = mix(1.0, ours.transmittance, under);
     return all ? ours : blend_layers(packs, ours);
 }
