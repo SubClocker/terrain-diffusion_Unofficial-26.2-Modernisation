@@ -25,7 +25,8 @@ import net.minecraft.world.phys.Vec3;
  * against the drag on the part under water: it slides from {@code u0 = sqrt(2 mu N / (rho Cd A))}, and at the speed
  * {@code u - u0} beyond. For a player (75 kg, 0.6 wide, 1.8 high) that is a depth times speed of 0.7 to 0.9 m2/s, within
  * the 0.7 to 2.1 m2/s of Abt et al.'s (1989) flume tests and the 0.5 to 1.3 of Jonkman and Penning-Rowsell (2008).
- * Below it whoever walks feels the water tug, and stands still when standing still.
+ * Below it the feet hold: nobody is moved sideways, but who walks against the water goes slower and who walks with it
+ * faster.
  */
 public final class WaterDrag {
     /** Blocks per second for a real metre per second. */
@@ -71,19 +72,19 @@ public final class WaterDrag {
         double k = BLOCKS_PER_METRE * TICK;   // blocks per tick for a m/s
         Vec3 v = e.getDeltaMovement();
         if (e instanceof LivingEntity l) {
-            double f = l.isSprinting() ? SPRINT : SWIM, share = 1;
+            double f = l.isSprinting() ? SPRINT : SWIM, share = 1, along = 0;
             if (e.onGround()) {
-                double u0 = holdSpeed(w, h, under);
-                if (u > u0) {
-                    share = (u - u0) / u;
-                } else {
-                    boolean moving = Math.abs(l.xxa) + Math.abs(l.zza) > 1e-3;
-                    share = 0;
-                    if (!moving) return;
+                double u0 = holdSpeed(w, h, under), t = Math.min(1, u / u0);
+                share = Math.max(0, u - u0) / u;
+                // the drag a walker works against or is helped by, only along his own way: the grip takes the rest
+                double go = Math.hypot(l.xxa, l.zza);
+                if (go > 1e-3) {
+                    double sin = Math.sin(Math.toRadians(l.getYRot())), cos = Math.cos(Math.toRadians(l.getYRot()));
+                    double mx = (l.xxa * cos - l.zza * sin) / go, mz = (l.zza * cos + l.xxa * sin) / go;
+                    along = Math.max(0, 0.35 * t * t - share) * (ux * mx + uz * mz);
+                    v = v.add(mx * along * (1 - f) * k, 0, mz * along * (1 - f) * k);
                 }
-                // the drag it walks against, whether it holds or not
-                double t = Math.min(1, u / u0);
-                share = Math.max(share, 0.35 * t * t);
+                if (share <= 0 && along == 0) return;
             }
             double p = (1 - f) * share * k;
             e.setDeltaMovement(v.x + ux * p, v.y, v.z + uz * p);

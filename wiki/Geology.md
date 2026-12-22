@@ -20,7 +20,7 @@ Contents:
 - [Rock on the surface](#rock-on-the-surface)
 - [Notes and limitations](#notes-and-limitations)
 
-Related pages: [[Terrain and Scales]] · [[Rivers and Lakes]] · [[Biome Selection]] · [[Biome Catalogue]] ·
+Related pages: [[Terrain and Scales]] · [[Hills and Cliffs]] · [[Rivers and Lakes]] · [[Biome Selection]] · [[Biome Catalogue]] ·
 [[Ground Decorations]]
 
 ---
@@ -397,6 +397,9 @@ Steep ground loses its soil (the slope limits per biome group are on [[Terrain a
 the ground is **bare rock**, and in almost every biome that rock is **the strata described above**: the same
 formations, beds, ores, pipes and basement you would find by digging. Ore can therefore crop out on a cliff. Under the
 scree band there is rock straight away, not soil.
+
+**Shape.** From scale 3 up the strata also shape the steep ground: hard, massive formations stand as cliffs, weak ones lie
+back as slopes and benches, and joints break the faces into buttresses. See [[Hills and Cliffs]].
 
 **Moss.** In forest biomes, and in biomes with the mossy rock palette, bare cliffs get patches of moss blocks over the
 strata.
