@@ -1,35 +1,24 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.worldgen.Geology;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
- * What a place lives by besides its fields, and who guards it: marks in the plan for the workshops, pits, camps and posts
- * that others draw and man. A trade is there because the ground feeds it: a quarry where a slope of hard rock lies close
- * to a road, a clay pit in the soft ground beside a river, a sawmill where a stream runs out of a wood. How many a place
- * has follows from its size; the ones that smell or burn stand at its edge.
- *
- * <p>Nothing here changes a block. The ground of the marks is free when they are chosen.
+ * What a place lives by besides its fields, and who guards it. A trade is there because the ground feeds it: a mine where
+ * the rock under the houses really holds ore, a quarry on a slope of hard rock, a brickworks in the soft ground beside a
+ * river, a sawmill where a stream runs out of a wood, salt pans on a dry warm shore, racks of fish on a cold one. How many
+ * a place has follows from its size; what smells or burns stands at its edge.
  */
 public final class Trades {
-    public enum Kind {
-        QUARRY, LIME_KILN, CLAY_PIT, SAWMILL, CHARCOAL, PEAT, SALT_PANS, FISHERY, GLASSWORKS,
-        /** A house for travellers of rank, in the greatest places only. */
-        HOTEL,
-        /** Where soldiers may camp or a small fort may stand: over a bridge, a harbour or the road up a valley. */
-        CAMP,
-        /** A lookout. */
-        WATCH
-    }
-
-    /**
-     * @param size  side of the free ground around it, in blocks
-     * @param worth 0 to 1, how well the place suits it
-     */
-    public record Mark(Kind kind, int x, int y, int z, int size, double worth) {
+    /** A trade or a camp as it was built. {@code size}: side of its ground in blocks; {@code worth}: 0 to 1, how well the place suits it. */
+    public record Mark(BuildingType what, int x, int y, int z, int size, double worth) {
     }
 
     /** A guard's post: at a gate, a bridge, a quay or in the square, looking along {@code heading}. */
@@ -41,70 +30,146 @@ public final class Trades {
         static final Marks NONE = new Marks(List.of(), List.of(), List.of());
     }
 
+    /** What the ground may feed, in no order. */
+    private static final BuildingType[] LAND = {BuildingType.QUARRY, BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.BRICKWORKS, BuildingType.POTTERY,
+            BuildingType.CHARCOAL_BURNERS, BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS};
+
+    /** Whether a building stands out on the ground that feeds it instead of at a street. */
+    static boolean outlying(BuildingType b) {
+        return switch (b) {
+            case QUARRY, MINE_ADIT, MINE_SHAFT, SMELTER, BRICKWORKS, POTTERY, CHARCOAL_BURNERS, SAWMILL, PEAT_CUTTING, SALT_PANS, FISH_RACKS, NET_SHED, WATCHTOWER, ARMY_CAMP -> true;
+            default -> false;
+        };
+    }
+
+    /** Whether its back stands in the water. */
+    static boolean wet(BuildingType b) {
+        return b == BuildingType.SAWMILL || b == BuildingType.SALT_PANS || b == BuildingType.FISH_RACKS || b == BuildingType.NET_SHED;
+    }
+
+    /** Whether it lives from the sea. */
+    static boolean salt(BuildingType b) {
+        return b == BuildingType.SALT_PANS || b == BuildingType.FISH_RACKS || b == BuildingType.NET_SHED;
+    }
+
+    private final SettlementPlan p;
+    private final Terrain t;
+    /** The way from the middle to where the houses of the founding size end. */
+    private final double edge, m = 30.0 / SettlementIndex.scale();
+    private final double[] wood;
+    /** Where a mine stands, for its smelting house. */
+    Plot mine;
+    boolean metal;
+
+    Trades(SettlementPlan p, Terrain t, double edge) {
+        this.p = p;
+        this.t = t;
+        this.edge = edge;
+        wood = woods(t);
+    }
+
+    /** The same on wider ground. */
+    Trades on(Terrain wider) {
+        Trades q = new Trades(p, wider, edge);
+        q.mine = mine;
+        q.metal = metal;
+        return q;
+    }
+
     interface WayTo {
         double at(double x, double z);
     }
 
-    private Trades() {
+    /** The trades this ground feeds, the best suited first. */
+    List<BuildingType> choose(WayTo way) {
+        double[] best = new double[LAND.length];
+        int[] at = new int[2 * LAND.length];
+        for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 8)
+            for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 8) {
+                double go = way.at(x + 0.5, z + 0.5);
+                if (go > reach()) continue;
+                for (int k = 0; k < LAND.length; k++) {
+                    double v = worth(LAND[k], x, z, go);
+                    if (v > best[k]) {
+                        best[k] = v;
+                        at[2 * k] = x;
+                        at[2 * k + 1] = z;
+                    }
+                }
+            }
+        // whether there is ore is looked at once, where the mine would best be
+        for (int k = 1; k <= 2; k++) if (best[k] > 0.3) best[k] *= Math.min(1, 1.6 * ore(at[2 * k], at[2 * k + 1]));
+        if (best[1] > 0.3) best[2] = 0;   // a gallery is easier dug than a shaft
+        if (best[3] >= best[4]) best[4] *= 0.8;
+        List<Integer> order = new ArrayList<>();
+        for (int k = 0; k < LAND.length; k++) if (best[k] > 0.3) order.add(k);
+        order.sort(Comparator.<Integer>comparingDouble(k -> -best[k]).thenComparing(k -> k));
+        List<BuildingType> out = new ArrayList<>();
+        for (int k : order) out.add(LAND[k]);
+        return out;
     }
 
-    static List<Mark> choose(SettlementPlan p, Terrain t, int n, WayTo way) {
-        int step = 8, r = 5;
-        double m = 30.0 / SettlementIndex.scale(), edge = p.coreRadius * 0.9;
-        // (these count half blocks)
-        short[] fresh = t.freshDistance(), sea = t.seaDistance(), any = t.waterDistance();
-        Mark[] best = new Mark[Kind.values().length];
-        double[] wood = woods(t);
-        for (int z = t.z0 + 12; z < t.z0 + t.h - 12; z += step)
-            for (int x = t.x0 + 12; x < t.x0 + t.w - 12; x += step) {
-                double go = way.at(x + 0.5, z + 0.5);
-                if (go > edge * 2.4 + 60 || !free(p, t, x, z, r)) continue;
-                int i = t.i(x, z), lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-                for (int dz = -r; dz <= r; dz += r)
-                    for (int dx = -r; dx <= r; dx += r) {
-                        lo = Math.min(lo, t.ground(x + dx, z + dz));
-                        hi = Math.max(hi, t.ground(x + dx, z + dz));
-                    }
-                double slope = (hi - lo) / (2.0 * r), flat = Math.max(0, 1 - slope / 0.35), out = go < edge ? 0 : Math.max(0, 1 - Math.abs(go - edge * 1.35) / (edge + 30));
-                BiomeClassifier.Province rock = BiomeClassifier.province(x * m, z * m);
-                boolean soft = rock == BiomeClassifier.Province.SOFT_SEDIMENT;
-                TDBiome b = TDBiome.byId(t.biome[i] & 0x3FFF);
-                String path = b == null ? "" : b.base().path;
-                double w = wood[(z - t.z0) / 16 * ((t.w + 15) / 16) + (x - t.x0) / 16];
-                double stream = fresh[i] < 8 || fresh[i] > 80 ? 0 : 1 - fresh[i] / 80.0;
-                if (!soft && slope > 0.5) {
-                    double v = out * Math.min(1, slope / 0.9);
-                    take(best, Kind.QUARRY, x, z, t, 14, v);
-                    if (rock == BiomeClassifier.Province.LIMESTONE) take(best, Kind.LIME_KILN, x, z, t, 9, v * 0.9);
-                }
-                if (soft || path.contains("floodplain") || path.contains("bottomland")) take(best, Kind.CLAY_PIT, x, z, t, 12, out * flat * (0.4 + 0.6 * stream));
-                take(best, Kind.SAWMILL, x, z, t, 13, w * flat * stream * (go < edge * 0.6 ? 0 : 1));
-                take(best, Kind.CHARCOAL, x, z, t, 11, w * w * flat * out);
-                if (t.marsh != null && t.marsh[i] && p.tAnn < 13) take(best, Kind.PEAT, x, z, t, 14, flat * out);
-                if (sea[i] < 120 && p.hi < 0.6 && p.warmMonth > 20 && lo <= t.wy[t.near(x, z)] + 6) take(best, Kind.SALT_PANS, x, z, t, 20, flat * flat * (1 - sea[i] / 120.0) * (1 - p.hi));
-                if (p.hasQuay && sea[i] < 80) take(best, Kind.FISHERY, x, z, t, 11, flat * (1 - sea[i] / 80.0) * (go < edge * 1.3 ? 1 : 0.3));
-                if (path.contains("beach") || path.contains("dune")) take(best, Kind.GLASSWORKS, x, z, t, 13, flat * out * w);
-                if (n >= 45) take(best, Kind.HOTEL, x, z, t, 21, flat * Math.max(0, 1 - go / edge) * (any[i] < 120 ? 1 : 0.7));
-                double high = commanding(t, x, z);
-                take(best, Kind.WATCH, x, z, t, 9, high * Math.max(0, 1 - go / (edge * 2.2 + 50)));
-                if (go > edge * 0.7) take(best, Kind.CAMP, x, z, t, 21, flat * (0.4 + 0.6 * high) * Math.max(0, 1 - go / (edge * 2.4 + 60)));
+    /** No trade stands further from the middle, along the way. */
+    double reach() {
+        return edge * 1.9 + 60;
+    }
+
+    /** 0 to 1: how well a spot suits a trade or a post; {@code go}: the way there from the middle. */
+    double worth(BuildingType b, int x, int z, double go) {
+        if (t.wet(x, z) || go > reach()) return 0;
+        int i = t.i(x, z), r = 6, lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        for (int dz = -r; dz <= r; dz += r)
+            for (int dx = -r; dx <= r; dx += r) {
+                if (t.wet(x + dx, z + dz) && !wet(b)) return 0;
+                lo = Math.min(lo, t.ground(x + dx, z + dz));
+                hi = Math.max(hi, t.ground(x + dx, z + dz));
             }
-        // how many trades a place of this size keeps, the best suited first
-        List<Mark> out = new ArrayList<>();
-        int most = n < 9 ? 1 : n < 16 ? 2 : n < 30 ? 3 : 5;
-        List<Mark> all = new ArrayList<>();
-        for (Mark q : best) if (q != null && q.kind.ordinal() < Kind.HOTEL.ordinal() && q.worth > 0.3) all.add(q);
-        all.sort(Comparator.<Mark>comparingDouble(q -> -q.worth).thenComparing(Mark::kind));
-        for (Mark q : all) if (out.size() < most && clear(out, q)) out.add(q);
-        Mark h = best[Kind.HOTEL.ordinal()];
-        if (h != null && h.worth > 0.2) out.add(h);
-        // soldiers: rare, and only where there is something to hold
-        double u = SettlementIndex.unit(SettlementIndex.mix(p.settlement.seed(), 0xCA3, 1));
-        boolean hold = p.form == SettlementPlan.Form.BRIDGE || p.form == SettlementPlan.Form.PORT || p.form == SettlementPlan.Form.HILL;
-        Mark c = best[Kind.CAMP.ordinal()], v = best[Kind.WATCH.ordinal()];
-        if (c != null && c.worth > 0.35 && n >= 14 && u < (hold ? 0.3 : 0.08) && clear(out, c)) out.add(c);
-        if (v != null && v.worth > 0.25 && n >= 12 && u < (hold ? 0.6 : 0.2) && clear(out, v)) out.add(v);
-        return out;
+        double slope = (hi - lo) / (2.0 * r), flat = Math.max(0, 1 - slope / 0.35), out = go < edge ? Math.max(0, 1 - (edge - go) / 12) : Math.max(0, 1 - (go - edge * 1.15) / (edge * 0.8 + 60));
+        // (these count half blocks)
+        double fresh = t.freshDistance()[i], sea = t.seaDistance()[i], stream = fresh > 80 ? 0 : 1 - fresh / 80.0;
+        BiomeClassifier.Province rock = BiomeClassifier.province(x * m, z * m);
+        boolean soft = rock == BiomeClassifier.Province.SOFT_SEDIMENT;
+        TDBiome o = TDBiome.byId(t.biome[i] & 0x3FFF);
+        String path = o == null ? "" : o.base().path;
+        double w = wood[(z - t.z0) / 16 * ((t.w + 15) / 16) + (x - t.x0) / 16];
+        return switch (b) {
+            case QUARRY -> soft || slope < 0.2 ? 0 : out * Math.min(1, 0.35 + slope);
+            case MINE_ADIT -> soft || slope < 0.25 ? 0 : out * Math.min(1, 0.4 + slope);
+            case MINE_SHAFT -> 0.8 * out * flat;
+            case SMELTER -> mine == null ? 0 : out * flat * Math.max(0, 1 - Math.abs(Math.hypot(x - mine.midX(), z - mine.midZ()) - 24) / 60);
+            case BRICKWORKS -> soft || path.contains("floodplain") || path.contains("bottomland") ? out * flat * (0.4 + 0.6 * stream) : 0;
+            case POTTERY -> soft || path.contains("floodplain") || path.contains("bottomland") ? out * flat * (0.5 + 0.4 * stream) : 0;
+            case CHARCOAL_BURNERS -> w * flat * out;
+            case SAWMILL -> fresh > 12 ? 0 : Math.min(1, 1.5 * w) * flat * (go < edge * 0.6 ? 0.3 : 1);
+            case PEAT_CUTTING -> t.marsh != null && t.marsh[i] && p.tAnn < 13 ? flat * out : 0;
+            case SALT_PANS -> sea < 16 && p.hi < 0.6 && p.warmMonth > 20 ? flat * (1 - 0.8 * p.hi) * (go < edge * 0.6 ? 0.3 : 1) : 0;
+            case FISH_RACKS, NET_SHED -> sea < 16 ? flat * (b == BuildingType.NET_SHED || p.tAnn < 6 ? 1 : p.tAnn < 11 ? 0.6 : 0.25) : 0;
+            case WATCHTOWER -> commanding(t, x, z) * Math.max(0, 1 - go / (edge * 2.2 + 50));
+            case ARMY_CAMP -> go < edge * 0.7 ? 0 : flat * (0.4 + 0.6 * commanding(t, x, z)) * Math.max(0, 1 - go / (edge * 2.4 + 60));
+            default -> 0;
+        };
+    }
+
+    /**
+     * 0 to 1: how much ore the rock holds within forty blocks below a spot, counted in sixteen of its columns. One block in
+     * thirty is a rich place: the coal measures have more, scattered iron and copper a tenth of that.
+     */
+    double ore(int x, int z) {
+        int n = 0, found = 0, metals = 0;
+        for (int dz = -12; dz <= 12; dz += 8)
+            for (int dx = -12; dx <= 12; dx += 8) {
+                if (!t.in(x + dx, z + dz)) continue;
+                Geology.Column c = new Geology.Column(x + dx, z + dz);
+                for (int y = t.ground(x + dx, z + dz) - 5, k = 0; k < 40; k++, n++) {
+                    BlockState q = c.blockAt(y - k);
+                    if (q == null) continue;
+                    if (q.is(Blocks.COAL_ORE) || q.is(Blocks.DEEPSLATE_COAL_ORE)) found++;
+                    else if (q.is(Blocks.IRON_ORE) || q.is(Blocks.COPPER_ORE) || q.is(Blocks.GOLD_ORE) || q.is(Blocks.LAPIS_ORE) || q.is(Blocks.REDSTONE_ORE) || q.is(Blocks.EMERALD_ORE)
+                            || q.is(Blocks.DEEPSLATE_IRON_ORE) || q.is(Blocks.DEEPSLATE_COPPER_ORE) || q.is(Blocks.DEEPSLATE_GOLD_ORE)) metals++;
+                }
+            }
+        metal = metals * 3 > found;
+        return n == 0 ? 0 : Math.min(1, 30.0 * (found + 2.0 * metals) / n);
     }
 
     /** Where guards stand and the round they walk, for places large enough to pay some. */
@@ -127,22 +192,6 @@ public final class Trades {
         }
         if (n >= 20) posts.add(new Post("square", p.centreX + 0.5, l.y(p.centreX, p.centreZ), p.centreZ + 0.5, 0));
         return new Marks(marks, posts, round);
-    }
-
-    private static boolean clear(List<Mark> out, Mark q) {
-        for (Mark o : out) if (Math.hypot(o.x - q.x, o.z - q.z) < (o.size + q.size) / 2.0 + 4) return false;
-        return true;
-    }
-
-    private static void take(Mark[] best, Kind k, int x, int z, Terrain t, int size, double worth) {
-        Mark o = best[k.ordinal()];
-        if (worth > 0 && (o == null || worth > o.worth + 1e-9)) best[k.ordinal()] = new Mark(k, x, t.ground(x, z), z, size, worth);
-    }
-
-    private static boolean free(SettlementPlan p, Terrain t, int x, int z, int r) {
-        for (int dz = -r; dz <= r; dz++)
-            for (int dx = -r; dx <= r; dx++) if (p.kindAt(x + dx, z + dz) != Layout.NONE || t.wet(x + dx, z + dz)) return false;
-        return p.land.at(x, z) == null;
     }
 
     /** Share of woodland within about 60 blocks, per square of 16 blocks. */

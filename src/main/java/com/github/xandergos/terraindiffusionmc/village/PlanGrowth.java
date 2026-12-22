@@ -282,6 +282,7 @@ abstract class PlanGrowth extends PlanReach {
         if (river != null) banks();
         reach();
         strands();
+        if (ground != null) ground = ground.on(t);
     }
 
     private final int[] tried = new int[BuildingType.values().length];
@@ -295,13 +296,42 @@ abstract class PlanGrowth extends PlanReach {
     /** Six draws made once: what this place is like. */
     private final double[] turn = new double[6];
     private int scheduled;
+    /** The ground as the trades see it, and the trades it feeds, the best first. */
+    private Trades ground;
+    private List<BuildingType> living;
+    /** How many houses it takes for each trade. */
+    private static final int[] TRADE = {5, 11, 19, 28, 36, 46};
 
     /** What the place gets besides houses once it has {@code upTo} of them; the bigger ones get most things again. */
     private void schedule(int upTo) {
-        BuildingType[] farm = {BuildingType.BARN, BuildingType.STABLE, BuildingType.GRANARY, BuildingType.HAY_BARN, BuildingType.CROFT, BuildingType.COOP, BuildingType.FARMHOUSE};
+        if (ground == null) {
+            ground = new Trades(p, t, span(Math.max(8, founded)) * 0.9);
+            living = ground.choose(this::way);
+            // one in a hamlet and not in every one, two or three in a village, several in a town
+            if (founded < 8 && turn[3] < 0.45 && s.livelihood() == Livelihood.FARMING) living = List.of();
+        }
+        boolean corn = p.growth.grain() > 0.05 && s.livelihood() == Livelihood.FARMING;
+        BuildingType[] farm = corn ? new BuildingType[]{BuildingType.BARN, BuildingType.STABLE, BuildingType.GRANARY, BuildingType.HAY_BARN, BuildingType.CROFT, BuildingType.COOP, BuildingType.FARMHOUSE}
+                : new BuildingType[]{BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CROFT};
         int fields = tr == Tradition.COAST && p.form == Form.PORT ? 16 : 8;
         for (; scheduled <= upTo; scheduled++) {
             int k = scheduled;
+            for (int q = 0; q < TRADE.length && q < living.size(); q++) {
+                on(k, TRADE[q], q < 2 ? 55 : 0, living.get(q));
+                if (living.get(q) == BuildingType.MINE_ADIT || living.get(q) == BuildingType.MINE_SHAFT) on(k, TRADE[q] + 3, 0, BuildingType.SMELTER);
+            }
+            if (s.livelihood() == Livelihood.FISHING) {
+                on(k, 1, 9, BuildingType.BOAT_SHED);
+                on(k, 2, 8, BuildingType.FISH_RACKS);
+                on(k, 3, 10, BuildingType.NET_SHED);
+            }
+            // soldiers, where there is something to hold
+            boolean hold = p.form == Form.BRIDGE || p.form == Form.PORT || p.form == Form.HILL;
+            if (turn[4] < (hold ? 0.6 : 0.2)) on(k, 13, 70, BuildingType.WATCHTOWER);
+            if (turn[4] < (hold ? 0.35 : 0.1)) on(k, 26, 0, BuildingType.BARRACKS);
+            else on(k, 48, 0, BuildingType.BARRACKS);
+            if (turn[5] < (hold ? 0.12 : 0.04)) on(k, 15, 0, BuildingType.ARMY_CAMP);
+            on(k, 42, 60, BuildingType.HOTEL);
             on(k, founded >= 20 ? 1 : founded >= 14 ? 3 : founded >= 6 ? 4 : 6, 60, founded >= 14 ? BuildingType.CHURCH : BuildingType.CHAPEL);
             on(k, 7, 40, BuildingType.SMITHY);
             on(k, founded >= 20 ? 3 : 6, 18, BuildingType.TAVERN);
@@ -311,10 +341,13 @@ abstract class PlanGrowth extends PlanReach {
             if (k >= 2 && (k - 2) % fields == 0) due.add(new Due(k, farm[((k - 2) / fields + (int) (turn[0] * farm.length)) % farm.length]));
             on(k, 14, 36, turn[1] < 0.5 ? BuildingType.KILN : BuildingType.WOODCUTTER_YARD);
             if (pal.cold()) on(k, 11, 30, BuildingType.SMOKEHOUSE);
-            if (turn[2] < 0.6) on(k, 9, 45, BuildingType.WINDMILL);
-            if (p.form == Form.PORT) on(k, 4, 14, BuildingType.BOAT_SHED);
+            if (turn[2] < 0.6 && corn) on(k, 9, 45, BuildingType.WINDMILL);
+            if (p.form == Form.PORT) {
+                if (s.livelihood() != Livelihood.FISHING) on(k, 4, 14, BuildingType.BOAT_SHED);
+                on(k, 9, 30, BuildingType.NET_SHED);
+            }
             if (p.riverSite || river != null) {
-                on(k, founded >= 20 ? 10 : 1, 45, BuildingType.WATERMILL);
+                if (corn) on(k, founded >= 20 ? 10 : 1, 45, BuildingType.WATERMILL);
                 on(k, founded >= 20 ? 14 : 8, 40, BuildingType.WASH_HOUSE);
                 on(k, 18, 60, BuildingType.TANNERY);
             }
@@ -544,7 +577,7 @@ abstract class PlanGrowth extends PlanReach {
     private double[] outer() {
         if (outerOf == plots.size() * 1000 + count()) return outer;
         outerOf = plots.size() * 1000 + count();
-        outer = plots.stream().filter(q -> !q.gone && q.type.counts()).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
+        outer = plots.stream().filter(q -> !q.gone && q.type.counts() && !Trades.outlying(q.type)).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
         return outer.length == 0 ? outer = new double[]{14} : outer;
     }
 
@@ -616,6 +649,7 @@ abstract class PlanGrowth extends PlanReach {
                 return bankPlot(b);
             }
             default -> {
+                if (Trades.outlying(b)) return outpost(b);
             }
         }
         if (b == BuildingType.TAVERN && harbour != null && inRow(k, b, 0, true)) return true;
@@ -1632,17 +1666,19 @@ abstract class PlanGrowth extends PlanReach {
     }
 
     private boolean byTheWater(BuildingType b) {
-        short[] df = t.freshDistance();
+        short[] df = Trades.salt(b) ? t.seaDistance() : t.freshDistance();
+        boolean trade = Trades.wet(b);
         List<Plot> found = new ArrayList<>();
         List<Double> rank = new ArrayList<>();
         double[] w0 = outer();
-        double most = w0[w0.length - 1] + 70;
+        double most = w0[w0.length - 1] + 70 + (trade ? 30 : 0);
         for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 3)
             for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 3) {
                 int f = df[t.i(x, z)];
                 double k = way(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
                 // the stretch where the street along the water will run belongs to the houses
                 for (int q = 0; q < quays.size(); q++) if (Math.abs(quays.get(q).along(x, z) - landing(quays.get(q))) < wanted(q, founded) / 2 + 4) k += founded >= 14 ? 1000 : 0;
+                if (trade && f >= 2 && f <= 7) k += 70 * (1 - ground.worth(b, x, z, way(x, z)));
                 if (f < 2 || f > 7 || k > most || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
                 for (Direction w : Direction.Plane.HORIZONTAL) {
                     int e = 1;   // blocks to the water that way
@@ -1666,6 +1702,64 @@ abstract class PlanGrowth extends PlanReach {
             }
         for (int i = 0; i < Math.min(8, found.size()); i++) if (level(found.get(i), 3) && withPath(found.get(i))) return true;
         return false;
+    }
+
+    /** A pit, a workshop or a post out on the ground that suits it, with a path to the nearest street; false where there is none. */
+    private boolean outpost(BuildingType b) {
+        if (Trades.wet(b)) return bankPlot(b);
+        boolean slope = b == BuildingType.QUARRY || b == BuildingType.MINE_ADIT, pit = b == BuildingType.MINE_ADIT || b == BuildingType.MINE_SHAFT;
+        List<double[]> at = new ArrayList<>();   // worth, x, z
+        for (int z = t.z0 + 28; z < t.z0 + t.h - 28; z += 5)
+            for (int x = t.x0 + 28; x < t.x0 + t.w - 28; x += 5) {
+                if (!l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
+                double v = ground.worth(b, x, z, way(x, z)) * (0.9 + 0.1 * SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)));
+                if (v > 0.25) at.add(new double[]{v, x, z});
+            }
+        at.sort(Comparator.<double[]>comparingDouble(c -> -c[0]).thenComparingDouble(c -> c[1]).thenComparingDouble(c -> c[2]));
+        List<double[]> seen = new ArrayList<>();
+        for (double[] c : at) {
+            boolean again = false;
+            for (double[] q : seen) if (Math.hypot(q[1] - c[1], q[2] - c[2]) < 12) again = true;
+            if (again) continue;
+            seen.add(c);
+            if (seen.size() > 14) return false;
+            int x = (int) c[1], z = (int) c[2];
+            if (pit && ground.ore(x, z) < 0.15) continue;
+            // a pit opens downhill, everything else towards the nearest street
+            double dx, dz;
+            if (slope) {
+                dx = t.ground(x - 8, z) - t.ground(x + 8, z);
+                dz = t.ground(x, z - 8) - t.ground(x, z + 8);
+            } else {
+                double[] n = nearest(x, z);
+                dx = (n == null ? p.centreX : n[0]) - x;
+                dz = (n == null ? p.centreZ : n[1]) - z;
+            }
+            Direction to = Things.dir(Math.atan2(dz, dx));
+            for (Direction f : slope ? new Direction[]{to} : new Direction[]{to, to.getClockWise(), to.getCounterClockWise()}) {
+                Plot q = Plot.of(b, (int) (SettlementIndex.mix(s.seed(), x, z) >>> 9 & 1) % b.variants(), f, 0);
+                q.minX = x - (f.getAxis() == Direction.Axis.X ? q.d : q.w) / 2;
+                q.minZ = z - (f.getAxis() == Direction.Axis.X ? q.w : q.d) / 2;
+                int[] hs = new int[q.w];
+                for (int lx = 0; lx < q.w; lx++) hs[lx] = t.ground(q.wx(lx, slope ? 1 : q.d / 2), q.wz(lx, slope ? 1 : q.d / 2));
+                Arrays.sort(hs);
+                q.gy = hs[q.w / 2];
+                if (!level(q, slope ? 9 : 3) || !withPath(q)) continue;
+                if (pit) {
+                    ground.mine = q;
+                    ground.ore(x, z);
+                }
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** What the trades and camps of the place are, for whoever works or serves there. */
+    List<Trades.Mark> trades() {
+        List<Trades.Mark> out = new ArrayList<>();
+        for (Plot q : plots) if (!q.gone && Trades.outlying(q.type)) out.add(new Trades.Mark(q.type, (int) q.midX(), q.gy, (int) q.midZ(), Math.max(q.w, q.d), ground.worth(q.type, (int) q.midX(), (int) q.midZ(), q.out)));
+        return out;
     }
 
     /** Enters a building away from the streets, with a path from its front to the nearest street or quay; false where no path can be laid. */

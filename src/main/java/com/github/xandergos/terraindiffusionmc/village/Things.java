@@ -502,7 +502,7 @@ final class Things {
 
     // ================================================================================================= trees
 
-    enum Tree { PLANE, LINDEN, WALNUT, POPLAR, CYPRESS, OLIVE, FRUIT, BIRCH, PINE, ACACIA, PALM }
+    enum Tree { PLANE, LINDEN, WALNUT, POPLAR, CYPRESS, OLIVE, FRUIT, BIRCH, PINE, ACACIA, PALM, NONE }
 
     /** Street and garden trees of a tradition: {@code grand} for the tree of a square. */
     static Tree treeOf(Palette p, boolean grand, double u) {
@@ -513,7 +513,7 @@ final class Things {
             case STEPPE -> grand ? Tree.LINDEN : u < 0.5 ? Tree.POPLAR : Tree.FRUIT;
             case HIGHLAND -> grand ? Tree.LINDEN : u < 0.6 ? Tree.PINE : Tree.BIRCH;
             case BOREAL -> grand ? Tree.LINDEN : u < 0.6 ? Tree.BIRCH : Tree.PINE;
-            case NORTH_COAST -> Tree.BIRCH;
+            case NORTH_COAST -> Tree.NONE;   // the wind leaves none
             case DESERT -> u < 0.7 ? Tree.PALM : Tree.OLIVE;
             case SAVANNA -> Tree.ACACIA;
             case TROPICS -> u < 0.5 ? Tree.PALM : Tree.LINDEN;
@@ -532,7 +532,7 @@ final class Things {
     }
 
     static void tree(Layout l, int x, int z, int y, Tree k, boolean old, long seed) {
-        if (!l.t.in(x, z)) return;
+        if (!l.t.in(x, z) || k == Tree.NONE) return;
         mark(l, x, z);
         Overlay o = l.o;
         String log = switch (k) {
@@ -545,7 +545,7 @@ final class Things {
             default -> "oak_log";
         };
         BlockState trunk = b(log), leaf = leaves(switch (k) {
-            case PLANE, OLIVE -> "oak_leaves";
+            case PLANE, OLIVE, NONE -> "oak_leaves";
             case LINDEN -> "azalea_leaves";
             case WALNUT -> "dark_oak_leaves";
             case POPLAR, BIRCH -> "birch_leaves";

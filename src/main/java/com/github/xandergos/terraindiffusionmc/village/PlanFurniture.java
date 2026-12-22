@@ -219,7 +219,8 @@ abstract class PlanFurniture extends PlanRenewal {
         else if (cw == 2 && clear(fx - 5, fz - 5, 11, 11, Layout.SQUARE)) Decor.sweep(l, fx, fz, qy, qw >= qh ? Direction.EAST : Direction.SOUTH, pal);
         else if (paved && n >= 14 && Math.min(w, h) >= 7) Things.fountain(l, fx, fz, qy, n >= 30 && !hall ? 3 : 2, pal);
         else well(fx, fz, qy);
-        if (!l.taken(tx, tz) && !l.taken(tx + 1, tz + 1)) {
+        Things.Tree old = Things.treeOf(pal, true, rand());
+        if (old != Things.Tree.NONE && !l.taken(tx, tz) && !l.taken(tx + 1, tz + 1)) {
             for (int dz = -1; dz <= 2; dz++)
                 for (int dx = -1; dx <= 2; dx++) {
                     boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
@@ -227,7 +228,7 @@ abstract class PlanFurniture extends PlanRenewal {
                     else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, pal.dressedSlab());
                     l.take(tx + dx, tz + dz);
                 }
-            Things.tree(l, tx, tz, qy, Things.treeOf(pal, true, rand()), true, s.seed());
+            Things.tree(l, tx, tz, qy, old, true, s.seed());
         }
         if (green) for (int a = 0; a < 3 + n / 8; a++) {
             int x = qx0 + 4 + (int) (rand() * (qw - 8)), z = qz0 + 4 + (int) (rand() * (qh - 8));
