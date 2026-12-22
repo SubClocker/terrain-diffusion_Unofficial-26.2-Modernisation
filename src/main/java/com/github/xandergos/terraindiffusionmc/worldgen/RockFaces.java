@@ -129,7 +129,7 @@ public final class RockFaces {
                         int t = weak ? 4 + (int) (6 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
                         h = Geology.mix(h + 3);
-                        double strong = 0.15 + 0.8 * Geology.u01(h);
+                        double strong = ST + (0.95 - ST) * Geology.u01(h);
                         double other = tan * Math.pow((weak ? 6.0 : 0.7) / tan, strong);
                         for (int q = i; q < i + t; q++) g[q] = 1 / other;
                         i += t;
@@ -147,6 +147,7 @@ public final class RockFaces {
                         top += u[0];
                         // clay and shale fail in slides; hard beds only ride on them
                         double q = u[1] <= CLAYEY[0] ? 1 : u[1] <= WEAK[0] ? 0.8 : u[1] <= FAIR[0] ? 0.25 : 0;
+                        if (seq == Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY)) q *= OW;   // older, harder rock
                         for (; i < n && i < top; i++) soft[i] = q;
                     }
                 }
@@ -244,6 +245,9 @@ public final class RockFaces {
             {9, 0, 36}, {45, 900, 40}, {13, 0, 37}, {71, 900, 40}, {10, 0, 38}};
 
     /** The piles by index; 0 is unbedded rock, the last its ramps. */
+    static final double VS = X("vs", 3f), VT = X("vt", 3f);
+    static final float ST = X("st", .4f);
+    static final float OW = X("ow", .25f);
     static final float TW = X("tw", .5f), TS = X("ts", .5f);
     private static final Pile[] PILES;
     public static final int RAMPS;
@@ -259,6 +263,11 @@ public final class RockFaces {
         RAMPS = s.length;
         for (int i = 0; i < s.length; i++) PILES[i] = new Pile(s[i], s[i] == null ? CRYSTALLINE : units(s[i]), 0x51A7 + i);
         PILES[RAMPS] = new Pile(null, PANELS, 0x51C9);
+    }
+
+    /** Whether soil covers a pile's beds even in dry country: the old, folded and broken rock of ordinary hills. */
+    public static boolean mantled(int pile) {
+        return pile > 0 && PILES[pile].seq == Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY);
     }
 
     /** Coordinates (m) along and across the foliation of this world's rock at world metres. */
@@ -285,7 +294,7 @@ public final class RockFaces {
      * bottom, thin beds and all.
      */
     public static float ledges(double mx, double mz, double depth, float hillside) {
-        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 120.0), (float) (mz / 210.0));
+        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / (VS * 120.0)), (float) (mz / 210.0));
         float t = Math.max(0f, Math.min(1f, (hillside - 0.6f) / 0.6f));
         return Math.max(0f, Math.min(1f, 1f - 0.6f * t + 1.3f * n));
     }
@@ -333,7 +342,7 @@ public final class RockFaces {
 
     /** Share (0..1) of the ramps at a place and height, where the ledges have {@code ledges} of it. */
     public static float ramps(double mx, double mz, double height, float ledges) {
-        float n = SHEET.GetNoise((float) (mx / 280.0) - 33f, (float) (height / 160.0), (float) (mz / 280.0) + 5f);
+        float n = SHEET.GetNoise((float) (mx / 280.0) - 33f, (float) (height / (VT * 160.0)), (float) (mz / 280.0) + 5f);
         float t = Math.max(0f, Math.min(1f, (n + RS + 0.1f) / 0.4f));
         return RW * (1f - ledges) * t * t * (3f - 2f * t);
     }
@@ -343,15 +352,15 @@ public final class RockFaces {
      * lie over them for a while, then they come out again some hundred metres on.
      */
     public static float outcrop(double mx, double mz, double depth) {
-        float n = LEDGE.GetNoise((float) (mx / 260.0) + 41f, (float) (depth / 150.0), (float) (mz / 260.0) - 17f);
+        float n = LEDGE.GetNoise((float) (mx / 260.0) + 41f, (float) (depth / (VS * 150.0)), (float) (mz / 260.0) - 17f);
         float t = Math.max(0f, Math.min(1f, (n + OA) / OB));
         return OC + (1f - OC) * t * t * (3f - 2f * t);
     }
-    static final float OA = X("oa", 0.35f), OB = X("ob", 0.6f), OC = X("oc", 0.1f), TH = X("th", 14f);
+    static final float OA = X("oa", 0.6f), OB = X("ob", 0.6f), OC = X("oc", 0.1f), TH = X("th", 7f);
 
     /** Beds swell and thin along the hillside: depth (m) in the pile as if they did not. */
     public static double evenDepth(double mx, double mz, double depth) {
-        return depth + TH * LEDGE.GetNoise((float) (mx / 420.0) - 9f, (float) (depth / 90.0), (float) (mz / 420.0) + 23f);
+        return depth + TH * LEDGE.GetNoise((float) (mx / 420.0) - 9f, (float) (depth / (VS * 90.0)), (float) (mz / 420.0) + 23f);
     }
 
     private static final FastNoiseLite SHEET = Geology.noise(88_211, 2);
@@ -362,7 +371,7 @@ public final class RockFaces {
      * through a mountainside here and there, not all round it as beds do.
      */
     public static float sheeting(double mx, double mz, double height) {
-        float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / 130.0), (float) (mz / 330.0));
+        float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / (VT * 130.0)), (float) (mz / 330.0));
         float t = Math.max(0f, Math.min(1f, (n - 0.05f) / 0.5f));
         return SHW * t * t * (3f - 2f * t);
     }

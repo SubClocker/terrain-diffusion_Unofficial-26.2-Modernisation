@@ -471,8 +471,8 @@ final class HillRelief {
         final RockFaces.Rock[] rock = new RockFaces.Rock[RB * RB];
         /** Mean slope of the hillside and how far its beds show (0..1). */
         final float[] slope = new float[RB * RB], bare = new float[RB * RB];
-        /** Gradient of the hillside along x and z, and how far (0..1) one pile of beds lies all around. */
-        final float[] gx = new float[RB * RB], gz = new float[RB * RB], one = new float[RB * RB];
+        /** Gradient of the hillside along x and z, how far (0..1) one pile of beds lies all around, and how dry it is. */
+        final float[] gx = new float[RB * RB], gz = new float[RB * RB], one = new float[RB * RB], dry = new float[RB * RB];
         /** Lowest and highest smooth ground (m) within {@link #AROUND} native pixels. */
         final float[] low = new float[RB * RB], high = new float[RB * RB];
     }
@@ -521,8 +521,9 @@ final class HillRelief {
                 for (int da = 0; da < 5; da++) for (int db = 0; db < 5; db++) if (all[(a + da) * m + b + db].pile == k.pile) same++;
                 float t = g[1][q], dry = smoothstep(950f, 350f, effectiveRain(t, Math.max(0f, g[1][2 * n * n + q])));
                 float cold = smoothstep(5f, -2f, t);
+                float grass = RockFaces.mantled(k.pile) ? 0.35f * dry : dry;
                 // soil hides the beds: on gentle slopes in dry country, on steep ones under forest; frost keeps high ground bare
-                float lo = Math.min(0.52f - 0.28f * dry, 0.52f - 0.15f * cold), hi = Math.min(1.0f - 0.5f * dry, 1.0f - 0.25f * cold);
+                float lo = Math.min(0.52f - 0.28f * grass, 0.52f - 0.15f * cold), hi = Math.min(1.0f - 0.5f * grass, 1.0f - 0.25f * cold);
                 float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
                 for (int da = -AROUND; da <= AROUND; da++) {
                     for (int db = -AROUND; db <= AROUND; db++) {
@@ -538,6 +539,7 @@ final class HillRelief {
                 out.slope[o] = s;
                 out.gx[o] = gx;
                 out.gz[o] = gz;
+                out.dry[o] = dry;
                 out.one[o] = smoothstep(0.55f, 1f, same / 25f);
                 out.bare[o] = smoothstep(lo, hi, s) * out.one[o];
             }
@@ -577,7 +579,7 @@ final class HillRelief {
      * a bilinear reading would show its cells as creases. Places are best read row by row.
      */
     static final class Rocks {
-        private static final int SLOPE = 0, BARE = 1, LOW = 2, HIGH = 3, TOP = 4, SHEET = 5, DATUM = 6, GX = 7, GZ = 8, ONE = 9, FIELDS = 10;
+        private static final int SLOPE = 0, BARE = 1, LOW = 2, HIGH = 3, TOP = 4, SHEET = 5, DATUM = 6, GX = 7, GZ = 8, ONE = 9, DRY = 10, FIELDS = 11;
         private final int a0, b0, nb;
         /** Fields of the lattice points, {@code FIELDS} to a point, and their foliation coordinates, two to a point. */
         private final float[] f;
@@ -619,6 +621,7 @@ final class HillRelief {
                             f[q + GX] = k.gx[s];
                             f[q + GZ] = k.gz[s];
                             f[q + ONE] = k.one[s];
+                            f[q + DRY] = k.dry[s];
                             pile[o] = r.pile;
                             fol[2 * o] = r.along;
                             fol[2 * o + 1] = r.across;
@@ -640,7 +643,7 @@ final class HillRelief {
         float hillside, show;
         /** Gradient of the hillside along x and z. */
         float gx, gz;
-        private float one;
+        private float one, dry;
         /** Valley floor and summit near a place (m). */
         float floor, crest;
         double along, across;
@@ -682,6 +685,7 @@ final class HillRelief {
             gx = w0 * rf[l + GX] + w1 * rf[q + GX] + w2 * rf[r + GX];
             gz = w0 * rf[l + GZ] + w1 * rf[q + GZ] + w2 * rf[r + GZ];
             one = w0 * rf[l + ONE] + w1 * rf[q + ONE] + w2 * rf[r + ONE];
+            dry = w0 * rf[l + DRY] + w1 * rf[q + DRY] + w2 * rf[r + DRY];
             // hardly a bench shows where the pile changes (see bare), so the nearest pile alone will do there
             int o = near + b;
             beds = pile[o];
@@ -704,16 +708,19 @@ final class HillRelief {
         /** How readily the rock at height e (m) fails in slides (0..1). */
         float weak(float e) {
             if (beds <= 0) return 0f;
-            return one * smoothstep(-10f, 25f, e - top) * RockFaces.weakness(beds, datum - e);
+            return one * (1f - 0.85f * dry) * smoothstep(-10f, 25f, e - top) * RockFaces.weakness(beds, datum - e);
         }
 
         /**
          * How far the ground at height e (m) moves to stand in cliffs and benches where the beds show fully. It cannot
          * sink into the valley floor or rise over the summit near by: benches run out where the slope they are cut in ends.
          * Thin beds show by {@code thin} at most (0..1): they are lost under the soil of gentle ground.
+         *
+         * @param ahead how far (m) the joint-bounded blocks here stand ahead of the line of the ledges, or behind it:
+         *              a rim runs from joint to joint, in corners, not along a smooth contour
          */
-        float bench(float e, float thin) {
-            float d = move(e, thin), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
+        float bench(float e, float thin, float ahead) {
+            float d = move(e + ahead, thin), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
             if (room <= 0f) return 0f;
             return room * (float) Math.tanh(d / room);
         }
@@ -723,7 +730,7 @@ final class HillRelief {
             if (bedded > 0f && beds > 0) {
                 float depth = (float) RockFaces.evenDepth(mx, mz, datum - e);
                 d += bedded * RockFaces.outcrop(mx, mz, depth)
-                        * RockFaces.displacement(beds, depth, hillside, thin * RockFaces.ledges(mx, mz, depth, hillside));
+                        * RockFaces.displacement(beds, depth, hillside, thin * Math.min(1f, LD * dry + RockFaces.ledges(mx, mz, depth, hillside)));
             }
             if (bedded < 1f) {
                 float wall = smoothstep(W0, W1, hillside);
@@ -825,7 +832,9 @@ final class HillRelief {
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
                     float s = (float) Math.sqrt(gx * gx + gz * gz);
                     float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
-                    if (faces > 0f) e += 0.38f * land * faces * Math.min(s, 2.2f) * RockFaces.jointOffset(mx, mz, rocks.along, rocks.across);
+                    float k = land * share(rocks, mx, mz), block = faces > 0f || k > 0f ? RockFaces.jointOffset(mx, mz, rocks.along, rocks.across) : 0f;
+                    float out0 = 0.38f * land * faces * Math.min(s, 2.2f) * block;
+                    e += out0;
                     // slides: on weak rock, from some 7 to 30 degrees, here and there; hummocks of till where ice has lain
                     float weak = smoothstep(0.12f, 0.22f, rocks.hillside) * smoothstep(S1, S0, rocks.hillside);
                     if (weak > 0f) weak *= SW * rocks.weak(e);
@@ -835,13 +844,12 @@ final class HillRelief {
                         float n = (float) Math.sqrt(rocks.gx * rocks.gx + rocks.gz * rocks.gz);
                         if (n > 0.02f) e += loose * smoothstep(0.02f, 0.12f, n) * slides(mx, mz, -rocks.gx / n, -rocks.gz / n);
                     }
-                    float k = land * share(rocks, mx, mz);
                     if (k > 0f) {
                         // on steep mountainsides beds stand out on the ribs; the chutes between are full of what fell
                         float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
                         float near = (float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm);
                         float hollow = (0.25f * (z[q - around] + z[q + around] + z[q - around * w] + z[q + around * w]) - z[q]) / (around * bm);
-                        e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow)) * rocks.bench(e, smoothstep(0.1f, 0.3f, near));
+                        e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow)) * rocks.bench(e, smoothstep(0.1f, 0.3f, near), JL * Math.min(1.2f, rocks.hillside) * smoothstep(J0, J1, rocks.hillside) * block - JK * out0);
                     }
                 }
                 out[r * W2 + c] = Math.max(0f, e) - e0;
@@ -898,8 +906,8 @@ final class HillRelief {
      */
     private static float slides(double mx, double mz, float dx, float dz) {
         // no two are ovals: the ground they are drawn on is bent
-        double wx = 24.0 * LATERAL.GetNoise((float) (mx / 85.0) + 61f, (float) (mz / 85.0)) + 8.0 * LATERAL.GetNoise((float) (mx / 27.0), (float) (mz / 27.0) + 19f);
-        double wz = 24.0 * LATERAL.GetNoise((float) (mx / 85.0), (float) (mz / 85.0) - 47f) + 8.0 * LATERAL.GetNoise((float) (mx / 27.0) - 23f, (float) (mz / 27.0));
+        double wx = WA * LATERAL.GetNoise((float) (mx / 120.0) + 61f, (float) (mz / 120.0));
+        double wz = WA * LATERAL.GetNoise((float) (mx / 120.0), (float) (mz / 120.0) - 47f);
         double x = mx + wx, z = mz + wz;
         float h = 0f;
         for (int o = 0; o < 3; o++) {
@@ -920,7 +928,7 @@ final class HillRelief {
         }
         return h;
     }
-    static final float HB = RockFaces.X("hb", .85f), HM = RockFaces.X("hm", 1f), S0 = RockFaces.X("s0", .35f), S1 = RockFaces.X("s1", .62f), SA = RockFaces.X("sa", .2f), SW = RockFaces.X("sw", 1f), SP = RockFaces.X("sp", -.1f), BL = RockFaces.X("bl", 7.8f), BD = RockFaces.X("bd", .0038f), BS = RockFaces.X("bs", .6f), BP = RockFaces.X("bp", 1f);
+    static final float JL = RockFaces.X("jl", 1.1f), J0 = RockFaces.X("j0", .5f), J1 = RockFaces.X("j1", 1f), JK = RockFaces.X("jk", 1f), LD = RockFaces.X("ld", .6f), WA = RockFaces.X("wa", 9f), HB = RockFaces.X("hb", .85f), HM = RockFaces.X("hm", 1f), S0 = RockFaces.X("s0", .3f), S1 = RockFaces.X("s1", .52f), SA = RockFaces.X("sa", .24f), SW = RockFaces.X("sw", 1f), SP = RockFaces.X("sp", -.1f), BL = RockFaces.X("bl", 7.8f), BD = RockFaces.X("bd", .0038f), BS = RockFaces.X("bs", .6f), BP = RockFaces.X("bp", 1f);
 
     /**
      * Lays the cliffs and benches (without the hills) on a grid of smooth ground, for the sources of rockfall
@@ -936,7 +944,7 @@ final class HillRelief {
                 if (land <= 0f) continue;
                 rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
                 float k = land * share(rocks, (c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs);
-                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f));
+                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
             }
         }
     }
