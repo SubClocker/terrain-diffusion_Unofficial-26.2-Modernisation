@@ -252,7 +252,9 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     n = td_surf_streaks(n, n0, td_wave_footprint);
     // no facet that is seen turns away from the viewer
     vec3 v = normalize(td_wave_scene);
-    n = normalize(n - v * max(dot(n, v) + 0.04, 0.0));
+    // (round the lip's thin edge the smoothed direction runs far past the way the surface itself faces: it would be a mirror
+    // for the bright water in front of the wave, a pale stripe all along it)
+    n = normalize(n - v * max(dot(n, v) + mix(0.04, 0.40, smoothstep(0.0, 0.3, td_surf_lip()) * (1.0 - smoothstep(0.15, 0.45, -dot(n0, v)))), 0.0));
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;
