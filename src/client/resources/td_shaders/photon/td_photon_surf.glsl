@@ -186,7 +186,10 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - td_surf_lip());
     // (through the lip shows the wave behind it in the shade of the tube, not the ground in the sun or the sky: td_surf_body;
     // from under it, half of what comes through is daylight)
-    td_surf_veil = smoothstep(0.0, 0.3, td_surf_lip()) * mix(0.6, 0.92, smoothstep(-0.3, 0.10, up.y)) * smoothstep(0.0, 0.1, -td_surf_behind);
+    td_surf_veil = smoothstep(0.0, 0.3, td_surf_lip()) * mix(0.6, 0.92, smoothstep(-0.3, 0.10, up.y));
+    // (and who looks level or upwards at a wave's face looks into the wave, not at the sky behind it)
+    td_surf_veil = max(td_surf_veil, 0.92 * ground * smoothstep(-0.25, 0.0, direction_world.y) * (1.0 - smoothstep(0.3, 0.7, up.y)));
+    td_surf_veil *= smoothstep(0.0, 0.1, -td_surf_behind);
     layer_dist = max(layer_dist, mix(0.7 * whole, 6.0, smoothstep(1.0, 3.5, whole)) * smoothstep(0.05, 0.11, td_surf0.w));
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
@@ -295,7 +298,7 @@ vec3 td_surf_ground() {
 
 // The water behind the lip as it sends back the light: the ground's colour through some blocks of it.
 vec3 td_surf_body() {
-    return 0.7 * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (4.0 + 2.0 * td_surf0.z));
+    return 0.7 * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (4.0 + 2.0 * min(td_surf0.z, 2.0)));
 }
 
 /*
@@ -325,6 +328,7 @@ vec2 td_surf_ripples(vec2 scene_xz, float rms, float footprint) {
 }
 
 float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
+float td_surf_rest = 0.0;   // mean square slope of those too fine for the pixels: they spread the sun's light on the face
 
 // The water a standing wave draws up its face is combed into streaks that run up and down it; n0: the mesh's normal.
 vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
@@ -336,7 +340,8 @@ vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
     float slope = 0.0, k = 2.1, comb = 0.0, amp = 0.42, up = 0.16;
     for (int o = 0; o < 5; o++) {
         float seen = 1.0 - smoothstep(0.25, 0.6, footprint * k);
-        if (seen <= 0.0) break;
+        td_surf_rest += (1.0 - seen) * 0.0008;
+        if (seen <= 0.0) { k *= 2.1; continue; }
         vec2 s = q * vec2(k, up * k);
         float much = 0.35 + 1.3 * td_surf_vnoise(q * vec2(0.8, 0.55) * (1.0 + 0.7 * float(o)), 84u + uint(o));
         slope += seen * much * (td_surf_vnoise(s + vec2(0.12, 0.0), 92u + uint(o)) - td_surf_vnoise(s - vec2(0.12, 0.0), 92u + uint(o)));
@@ -354,8 +359,10 @@ vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
         float c = o == 0 ? 3.1 : 7.7, seen = 1.0 - smoothstep(0.25, 0.6, footprint * c);
         vec2 a = td_surf1.xy * c + 2.0 * wide + vec2(0.0, (o == 0 ? 0.9 : -1.4) * mod(TD_SURF_CLOCK, 1000.0));
         float m = td_surf_vnoise(a, 81u + uint(o));
+        td_surf_rest += (1.0 - seen) * 0.0014;
         r += seen * (o == 0 ? 1.0 : 0.6) * vec2(td_surf_vnoise(a + vec2(0.2, 0.0), 81u + uint(o)) - m, td_surf_vnoise(a + vec2(0.0, 0.2), 81u + uint(o)) - m);
     }
+    td_surf_rest *= steep * steep;
     return normalize(n + (along * (slope * 0.14 + 0.22 * r.x) + climb * 0.22 * r.y) * steep);
 }
 

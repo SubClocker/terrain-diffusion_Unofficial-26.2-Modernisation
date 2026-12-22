@@ -263,7 +263,7 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;
-    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest);
+    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest + td_surf_rest);
     // (the open sea's, up to the sheet's border)
     if (keep > 0.0 && n.y > 0.1 && s.rest > 0.0) {
         vec2 q = td_wave_seen_slope(-n.xz / n.y, s.rest * keep, v, st.wind_dir);
