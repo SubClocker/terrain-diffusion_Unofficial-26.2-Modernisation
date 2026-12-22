@@ -25,8 +25,9 @@ needed.
 
 | Setting | Values | Default | In the settings file |
 |---|---|---|---|
-| Smooth Terrain | Off, Only drawn, Drawn and walked on | @DEFAULT@ | `smooth_terrain` |
+| Smooth Terrain | Off, Only drawn, Drawn and walked on | Off | `smooth_terrain` |
 | Round Crowns | on / off | on | `smooth_leaves` |
+| Ragged Borders | on / off | on | `smooth_borders` |
 
 *Only drawn* leaves collision as in the game: you walk on the blocks, at most half a block above or below what you see.
 
@@ -42,8 +43,8 @@ needed.
 | Everything else that is built: planks, bricks, polished stone, slabs, doors, chests, paths, farmland | Cubes, as before |
 
 - Turf holds on slopes up to about 60 degrees. Steeper faces show the soil, with a ragged edge between the two, and
-  where only a skin of soil lies on a wall of rock, the rock.
-- Where two kinds of ground meet, one reaches over the other in small teeth along the pixels of the texture: grass over
+  where only a skin of soil lies on a wall of rock, the rock. In a hole you dig the walls are soil too.
+- *Ragged Borders*: where two kinds of ground meet, one reaches over the other in small teeth along the pixels of the texture: grass over
   sand, sand over soil, all of them over rock. The pictures are those of your resource pack.
 - Ground at a shore stays above the water and slopes down from its edge. The water ends in that slope.
 - Plants, torches, saplings, short grass and the mod's ground decorations stand on the surface; snow layers, carpets
@@ -59,8 +60,8 @@ list](#changing-what-is-rounded). To keep thin walls of raw stone as cubes, add 
 
 With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts and arrows meet the surface itself.
 
-- Slopes up to about 60 degrees are walked up without jumping. Steeper ones are walls, except ledges no higher than a
-  normal step. Animals and monsters jump where such a wall holds them up on their way.
+- Slopes up to about 60 degrees are walked up without jumping, and so are single steps of one block and slopes of rock
+  up to about 50 degrees, which keep their steps. Steeper ground and steps of two blocks are walls. Animals and monsters jump where such a wall holds them up on their way.
 - Nothing slides: standing on a slope means standing still.
 - Going downhill you stay on the ground and do not hop from step to step.
 - Falling sand and pistons still use blocks, because they must come to rest on the grid. Path finding does too; its
@@ -91,7 +92,7 @@ surface only if the server has it switched on and the player has chosen *Drawn a
 player walks on blocks and can still have the surface drawn, also on servers without this mod.
 
 On a dedicated server the switch is `terrain.smooth` in `config/terrain-diffusion-mc.properties` (`solid` or `off`,
-default `@SDEFAULT@`). In single player the game's own setting is used.
+default `off`). In single player the game's own setting is used.
 
 ## Other mods
 

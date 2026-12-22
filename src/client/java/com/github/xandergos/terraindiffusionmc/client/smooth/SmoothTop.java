@@ -4,12 +4,20 @@ import com.github.xandergos.terraindiffusionmc.smooth.SurfaceShape;
 
 /** The top of one ground block between its four moved corners. For one thread. */
 final class SmoothTop {
+    /** How far past a face a point still counts as on it. */
+    private static final float EDGE = 0.02f;
     static final ThreadLocal<SmoothTop> OF_THREAD = ThreadLocal.withInitial(SmoothTop::new);
 
     /** Of the corners (0,0), (1,0), (0,1), (1,1) in x and z: the values of {@link SurfaceShape#corner}. */
     final int[][] corner = new int[4][SurfaceShape.VALUES];
     /** The point asked for last, and where it lies on the unmoved top. */
     private float atX = Float.NaN, atZ, u, v;
+    /** The height there, and whether there is ground there at all, on this top or beside it. */
+    private float level;
+    private boolean carried;
+    /** A face beside the top: its corners in turn, from the block's floor. */
+    private final float[] face = new float[12];
+    private final int[] out = new int[SurfaceShape.VALUES];
     /** The block read last, and of which build of which section. */
     private SmoothSections from;
     private int build, x, y, z;
@@ -59,12 +67,69 @@ final class SmoothTop {
             u = Math.clamp(u + x - a, -0.2f, 1.2f);
             v = Math.clamp(v + z - b, -0.2f, 1.2f);
         }
+        level = 1 + at(u, v, 1);
+        carried = u > -EDGE && v > -EDGE && u < 1 + EDGE && v < 1 + EDGE && Math.abs(u + at(u, v, 0) - x) < 0.03f && Math.abs(v + at(u, v, 2) - z) < 0.03f;
+        if (!carried) {
+            // on a steep slope the tops are narrow, and the sides between them are most of the ground
+            float h = Float.NaN;
+            for (int side = 0; side < 4 && Float.isNaN(h); side++) {
+                h = beside(side, x, z);
+            }
+            carried = !Float.isNaN(h);
+            level = carried ? h : level;
+        }
+    }
+
+    /** The height of the ground over (x, z) that joins this top at a side, west, east, north or south; not a number if it is not there. */
+    private float beside(int side, float px, float pz) {
+        int edge = side & 1, step = 2 * edge - 1, dx = side < 2 ? step : 0, dz = side < 2 ? 0 : step;
+        boolean same = from.solid(x + dx, y, z + dz), over = same && from.solid(x + dx, y + 1, z + dz);
+        float h = Float.NaN;
+        int floor = 1;
+        if (over || !same) {
+            floor = over ? 2 : 0;
+            h = hit(side, edge, 1, edge, floor, px, pz);
+        }
+        return Float.isNaN(h) ? hit(side, edge, floor, edge + step, floor, px, pz) : h;
+    }
+
+    /** The height at which the face between two edges lies over (x, z): along z from (a, h) to (b, i) in x and y, or along x for the sides 2 and 3. */
+    private float hit(int side, int a, int h, int b, int i, float px, float pz) {
+        for (int k = 0; k < 4; k++) {
+            int across = k < 2 ? a : b, up = k < 2 ? h : i, along = k == 1 || k == 2 ? 1 : 0;
+            int cx = side < 2 ? across : along, cz = side < 2 ? along : across;
+            if (!from.corner(x + cx, y + up, z + cz, out)) {
+                return Float.NaN;
+            }
+            face[3 * k] = cx + out[0] / (float) SurfaceShape.UNIT;
+            face[3 * k + 1] = up + out[1] / (float) SurfaceShape.UNIT;
+            face[3 * k + 2] = cz + out[2] / (float) SurfaceShape.UNIT;
+        }
+        for (int t = 3; t < 9; t += 3) {
+            float ux = face[t] - face[0], uy = face[t + 1] - face[1], uz = face[t + 2] - face[2];
+            float vx = face[t + 3] - face[0], vy = face[t + 4] - face[1], vz = face[t + 5] - face[2];
+            float area = ux * vz - uz * vx;
+            if (Math.abs(area) < 1e-4f) {
+                continue;
+            }
+            float wx = px - face[0], wz = pz - face[2], p = (wx * vz - wz * vx) / area, q = (ux * wz - uz * wx) / area;
+            if (p > -EDGE && q > -EDGE && p + q < 1 + EDGE) {
+                return face[1] + p * uy + q * vy;
+            }
+        }
+        return Float.NaN;
     }
 
     /** The height of the surface over (x, z), from the block's floor. */
     float height(float x, float z) {
         find(x, z);
-        return 1 + at(u, v, 1);
+        return level;
+    }
+
+    /** Whether there is ground over (x, z), on this top or on what joins it. */
+    boolean carries(float x, float z) {
+        find(x, z);
+        return carried;
     }
 
     /** One of 3 to 7 of the corners' values over (x, z). */

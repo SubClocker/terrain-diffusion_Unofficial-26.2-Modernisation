@@ -41,6 +41,11 @@ public interface GroundSurface {
     /** Whether the ground goes on past this side of the block at much the same height, so that blades may stand across the edge. */
     boolean continues(BlockGetter level, BlockPos pos, BlockPos.MutableBlockPos scratch, Direction side);
 
+    /** Whether the ground reaches to (x, z), which may lie a little past the block's sides. */
+    default boolean carries(BlockGetter level, BlockPos pos, float x, float z) {
+        return true;
+    }
+
     /** Whether anything grows on this block's top: not where it is so steep that soil shows. */
     default boolean grown(BlockGetter level, BlockPos pos) {
         return true;

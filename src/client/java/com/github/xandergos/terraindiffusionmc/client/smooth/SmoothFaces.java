@@ -38,10 +38,13 @@ final class SmoothFaces implements QuadTransform {
     record Turf(TextureAtlasSprite top, int tint, TextureAtlasSprite soil, boolean other) {
     }
 
+    /** From here on, by how deep it lies in the blurred ground, a corner belongs to a pit. */
+    private static final float PIT = 110;
+
     /** Of the eight corners of the cube, by x + 2 y + 4 z: the move, the direction out of the ground, shade, how much the wide ground faces up, light. */
     private final float[] dx = new float[8], dy = new float[8], dz = new float[8];
     private final float[] nx = new float[8], ny = new float[8], nz = new float[8];
-    private final float[] shade = new float[8], up = new float[8], block = new float[8], sky = new float[8];
+    private final float[] shade = new float[8], up = new float[8], hollow = new float[8], block = new float[8], sky = new float[8];
     private final int[] out = new int[SurfaceShape.VALUES];
     private final int[] seen = new int[6];
     private final float[] px = new float[4], py = new float[4], pz = new float[4], w = new float[8];
@@ -82,7 +85,7 @@ final class SmoothFaces implements QuadTransform {
                 nx[i] = ny[i] = nz[i] = 0;
                 // inside: seen only through the holes of leaves
                 shade[i] = leaf ? 0.6f : 1;
-                up[i] = 0;
+                up[i] = hollow[i] = 0;
                 int l = leaf ? s.light(level, x, y, z) : 0;
                 block[i] = LightCoordsUtil.smoothBlock(l);
                 sky[i] = LightCoordsUtil.smoothSky(l);
@@ -140,6 +143,7 @@ final class SmoothFaces implements QuadTransform {
         nz[i] = out[5] / 1000f;
         shade[i] = shade(out[6]);
         up[i] = out[7] / 1000f;
+        hollow[i] = out[6];
         block[i] = LightCoordsUtil.smoothBlock(light);
         sky[i] = LightCoordsUtil.smoothSky(light);
     }
@@ -155,11 +159,16 @@ final class SmoothFaces implements QuadTransform {
 
     /** How much the wider ground at a side of the block faces up, 0 for a wall, 1 for level ground. */
     private float up(int k) {
+        return mean(up, k);
+    }
+
+    /** The mean of a value at the four corners of a side. */
+    private static float mean(float[] v, int k) {
         float sum = 0;
         for (int i = 0; i < 8; i++) {
             int side = k < 2 ? i >> 1 & 1 : k < 4 ? i >> 2 : i & 1;
             if (side == (k & 1)) {
-                sum += up[i] / 4;
+                sum += v[i] / 4;
             }
         }
         return sum;
@@ -200,7 +209,8 @@ final class SmoothFaces implements QuadTransform {
         this.turf = turf;
         this.stone = stone;
         for (int k = 0; k < 6; k++) {
-            if (turf != null && k != 0 && GroundPatches.grown(pos.getX(), pos.getY(), pos.getZ(), up(k))) {
+            // in a hole that somebody dug nothing grows on the walls
+            if (turf != null && k != 0 && (k == 1 || mean(hollow, k) < PIT) && GroundPatches.grown(pos.getX(), pos.getY(), pos.getZ(), up(k))) {
                 paint[k] = 1;
             } else if (own && k > 1 && paint[1] == 1) {
                 // the block's own side: soil with the fringe of the turf at its upper edge

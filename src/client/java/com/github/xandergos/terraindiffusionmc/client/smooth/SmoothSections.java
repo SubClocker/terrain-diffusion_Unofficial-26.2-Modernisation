@@ -122,6 +122,11 @@ final class SmoothSections implements SmoothCells {
         return c == null ? null : c.get(x & 15, y & 15, z & 15);
     }
 
+    /** Whether the block belongs to the ground, or is as full as it. */
+    boolean solid(int x, int y, int z) {
+        return (at(x, y, z) & SOLID) != 0;
+    }
+
     @Override
     public int at(int x, int y, int z) {
         BlockState s = state(x, y, z);

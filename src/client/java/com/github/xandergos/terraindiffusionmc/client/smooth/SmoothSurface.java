@@ -67,7 +67,18 @@ final class SmoothSurface implements GroundSurface {
 
     @Override
     public boolean continues(BlockGetter level, BlockPos pos, BlockPos.MutableBlockPos scratch, Direction side) {
-        return BLOCK_TOP.continues(level, pos, scratch, side);
+        if (BLOCK_TOP.continues(level, pos, scratch, side)) {
+            return true;
+        }
+        // a step down is a slope
+        SmoothTop t = top(level, pos);
+        return t != null && (SmoothRules.bits(level.getBlockState(scratch.setWithOffset(pos, side).move(0, -1, 0))) & SmoothCells.GROUND) != 0;
+    }
+
+    @Override
+    public boolean carries(BlockGetter level, BlockPos pos, float x, float z) {
+        SmoothTop t = top(level, pos);
+        return t == null || t.carries(x, z);
     }
 
     @Override

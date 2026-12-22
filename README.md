@@ -482,8 +482,8 @@ distance, or off: **Terrain Diffusion Settings → Grass and Leaves**; details a
 **Smooth terrain** *(fork)*: natural ground is drawn as one rounded surface in place of steps, and players, animals,
 items, boats and arrows move on that surface: up a slope without jumping. Plants, torches and snow lie on it; built
 blocks stay cubes and join it without a gap. No block is changed, so it works in every world and leaves nothing behind.
-Off, only drawn, or drawn and walked on: **Terrain Diffusion Settings → Grass and Leaves**; servers have a switch of
-their own. Which blocks are rounded is up to block tags; see the [Smooth Terrain](wiki/Smooth-Terrain.md) wiki page.
+Off (at first), only drawn, or drawn and walked on: **Terrain Diffusion Settings → Grass and Leaves**; servers have a
+switch of their own. Which blocks are rounded is up to block tags; see the [Smooth Terrain](wiki/Smooth-Terrain.md) wiki page.
 
 The patched Photon copies contain Photon's code under
 [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE). Please keep them for your own use and do not

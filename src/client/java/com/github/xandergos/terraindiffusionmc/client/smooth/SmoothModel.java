@@ -59,7 +59,7 @@ final class SmoothModel extends WrapperBlockStateModel {
         boolean moved = faces.prepare(s, level, pos, bits, cullTest);
         boolean soil = turf != null || state.is(BlockTags.DIRT);
         // beside built blocks and trunks the ground keeps its steps; their sides are turf all the same
-        boolean seam = (bits & SmoothCells.GROUND) != 0 && !cullTest.test(Direction.UP) && borders(faces.border, s, level, pos, state);
+        boolean seam = (bits & SmoothCells.GROUND) != 0 && !cullTest.test(Direction.UP) && ClientSettings.smoothBorders() && borders(faces.border, s, level, pos, state);
         if (!moved && !seam && !(soil && faces.sideShows())) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;

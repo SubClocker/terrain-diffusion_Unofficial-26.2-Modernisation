@@ -185,6 +185,18 @@ public final class ClientSettings {
     private static SmoothTerrain.Mode smoothTerrain = SmoothTerrain.Mode.OFF;
     /** With smooth terrain on: crowns of leaves drawn round too. */
     private static boolean smoothLeaves = true;
+    /** With smooth terrain on: where two kinds of ground meet, one reaches over the other in teeth. */
+    private static boolean smoothBorders = true;
+
+    public static boolean smoothBorders() {
+        return smoothBorders;
+    }
+
+    public static void setSmoothBorders(boolean on) {
+        if (on == smoothBorders) return;
+        smoothBorders = on;
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
 
     public static boolean smoothLeaves() {
         return smoothLeaves;
@@ -1063,6 +1075,7 @@ public final class ClientSettings {
         smoothTerrain = SmoothTerrain.Mode.of(props.getProperty("smooth_terrain", ""), SmoothTerrain.Mode.OFF);
         SmoothTerrain.mode(smoothTerrain);
         smoothLeaves = flag(props, "smooth_leaves");
+        smoothBorders = flag(props, "smooth_borders");
         shortGrass = flag(props, "short_grass");
         shortGrassDensity = number(props, "short_grass_density", 100, 25, 250);
         shortGrassHeight = number(props, "short_grass_height", 100, 40, 200);
@@ -1171,6 +1184,7 @@ public final class ClientSettings {
         props.setProperty("blend_linear", Boolean.toString(blendLinear));
         props.setProperty("smooth_terrain", smoothTerrain.key());
         props.setProperty("smooth_leaves", Boolean.toString(smoothLeaves));
+        props.setProperty("smooth_borders", Boolean.toString(smoothBorders));
         props.setProperty("short_grass", Boolean.toString(shortGrass));
         props.setProperty("short_grass_density", Integer.toString(shortGrassDensity));
         props.setProperty("short_grass_height", Integer.toString(shortGrassHeight));

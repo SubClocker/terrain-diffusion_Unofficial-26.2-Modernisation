@@ -164,8 +164,9 @@ These only matter with Iris; each is explained on [Shaders and Photon: Settings]
 | Shaggy Leaves | on / off | on |
 | Leaf Density | 25 % to 200 % in steps of 25 % | 100 % |
 | Distance | 2 to 32 chunks | 8 chunks |
-| Smooth Terrain | Off, Only drawn, Drawn and walked on | @DEFAULT@ |
+| Smooth Terrain | Off, Only drawn, Drawn and walked on | Off |
 | Round Crowns | on / off | on |
+| Ragged Borders | on / off | on |
 
 Short grass drawn on grass blocks and leaves that stick out of the trees, in every world; see [[Grass and Leaves]].
 Natural ground as one rounded surface, with collision on it or without; see [[Smooth Terrain]].
@@ -232,8 +233,8 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `shaggy_leaves` | `true`, `false` | `true` |
 | `shaggy_leaves_density` | 25 to 200 (percent) | `100` |
 | `foliage_detail_distance` | 2 to 32 (chunks) | `8` |
-| `smooth_terrain` | `off`, `drawn`, `solid` | @KDEFAULT@ |
-| `smooth_leaves` | `true`, `false` | `true` |
+| `smooth_terrain` | `off`, `drawn`, `solid` | `off` |
+| `smooth_leaves`, `smooth_borders` | `true`, `false` | `true` |
 | `map_fill` | `none`, `temperature`, `precipitation` | `none` |
 | `map_wind` | `true`, `false` | `false` |
 | `map_opacity` | 10 to 100 (percent) | `55` |
@@ -260,7 +261,7 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `weather.stage.4` | `off` | **Experimental.** `on`: cloud and precipitation physics of the weather simulation and the cloud type from the air's state, instead of the earlier relaxation rules (5 and 6 need it). Its rain does not yet match the climate maps region by region, see [[Weather and Climate]]. |
 | `weather.stage.5` | `off` | **Experimental** (needs 4). Orographic rain and rain shadows from the Smith-Barstad model. |
 | `weather.stage.6` | `off` | **Experimental** (needs 4). Convection from CAPE and CIN (showers, thunderstorms, anvils, cold pools). |
-| `terrain.smooth` | `@SDEFAULT@` | Dedicated servers: `solid` lets everything move on the rounded ground, `off` on blocks. See [[Smooth Terrain]]. |
+| `terrain.smooth` | `off` | Dedicated servers: `solid` lets everything move on the rounded ground, `off` on blocks. See [[Smooth Terrain]]. |
 | `worldgen.ground_decorations` | `true` | Ground decorations (pebbles, rocks, boulders, sticks, pinecones, shells, driftwood, bones) in new chunks of worlds created with this version or later; `false` stops placing them in chunks generated from now on. See [[Ground Decorations]]. |
 
 Keys read by the code but **not** in the file, for weather work still in development. On this branch they have **no effect**, except `weather.sim.radiusKm` and `weather.micro`:
