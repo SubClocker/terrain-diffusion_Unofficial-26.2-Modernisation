@@ -148,6 +148,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 | Ocean Waves | `ocean_waves` | Medium | The open sea's waves in the patched Photon: Off (Photon's own waves), Low, Medium, High. |
 | Whitecaps and Foam | `wave_foam` | on | Whitecaps in strong wind and the surf's foam. |
 | Breaking Waves | `surf` | Medium | The surf within 48 (Low), 72 (Medium) or 104 blocks (High) round you, the finer the higher; Off: none. |
+| Wakes in Rivers | `river_wakes` | on | Waves, foam and eddies behind rocks, piers and walls in rivers, in the patched Photon (see [[Rivers and Lakes]]). |
 | Waves Sized to the Player | `waves_player_scale` | on | A metre of wave is a block, whatever the world's scale. Off: waves have the terrain's scale, about four times smaller at scale 8. |
 
 ## Known limits

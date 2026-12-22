@@ -479,8 +479,8 @@ this out again in the background, around each player and wherever frost would fr
   current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
 - **White water** is what falls: it takes air along, which comes up again while the water runs on. It is dense just below
   each step and thins out downstream, over several blocks behind the steps of a fast river and within one behind those of a
-  slow brook. The fast water between the steps stays smooth and dark, with some long threads of foam from about 2.5 m/s on, bunched where fast water runs along slow. After
-  rain, with the speed, there is more of it.
+  slow brook. The fast water between the steps stays smooth and dark, with some long threads of foam from about 2.5 m/s on, bunched
+  where fast water runs along slow. After rain, with the speed, there is more of it.
 - **Wakes.** Whatever comes through the surface of running water has a wake: see [Wakes behind rocks, piers and
   walls](#wakes-behind-rocks-piers-and-walls).
 - **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
@@ -502,8 +502,8 @@ What you see depends on how fast the water runs (**U**, in m/s):
 |---|---|
 | about 0.5 m/s | A smooth patch and a faint line at each side |
 | about 1 m/s | A smooth wedge, two lines where it rubs against the current, and eddies left and right in turn that roll up foam |
-| about 2.5 m/s | The water stands 0.3 blocks high against the rock and dips behind it; standing waves 4 blocks apart; white water where they break |
-| about 4 m/s | The same, 0.8 blocks high; a long white tail |
+| about 2.5 m/s | The water stands up to 0.3 blocks high against the rock (no higher than its top) and dips behind it; standing waves 4 blocks apart; white water where they break |
+| about 4 m/s | The same, up to 0.8 blocks high; a long white tail |
 
 How it is worked out:
 
@@ -519,9 +519,18 @@ How it is worked out:
   alike: each has its own size, lean and beat.
 - **A wall across the whole river** piles the water up and leaves it slow and without foam below.
 
-Wakes are shown up to about 56 blocks from you, for the nearest 400 things. Without a shader pack there are none yet, though
-the current is weaker there all the same. Boats, players and animals make none, and lakes and the sea have none: there the
+Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river
+rises or you build in it they run into their new shape. Eddies too small to be seen from where you stand are left out.
+
+*Wakes in Rivers* in **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (config key `river_wakes`,
+on by default) turns them off. The current is weaker behind things either way: that belongs to the world, not to the picture.
+Without a shader pack there are none yet. Boats, players and animals make none, and lakes and the sea have none: there the
 water does not run.
+
+**What it costs.** They are worked out on a thread of their own, some tenths of a second to a few seconds of work for a river
+full of rocks each time you come to a new stretch. On the graphics card they should take some tenths of a millisecond a frame at
+full HD where wakes fill the view, and nothing where nothing stands near; that is an estimate from a software renderer, not
+measured on a card.
 
 ## Trees and riverside forest
 
