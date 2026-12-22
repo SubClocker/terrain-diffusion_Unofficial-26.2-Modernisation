@@ -432,7 +432,7 @@ public final class ShaderPackInstaller {
                         "    td_wave_reflection_material(material, normal); " + tag + "    if (material.ssr_multiplier > eps) {\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER\n    if (is_water) td_water_through = 1.0 - fragment_color.a;\n"
-                                + "    if (is_water) fragment_color.a = mix(fragment_color.a, 1.0, td_wave_foam); " + tag
+                                + "    if (is_water) fragment_color.a = mix(fragment_color.a, 1.0, td_wave_falls ? 1.0 : td_wave_foam); " + tag
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"),
                 new Edit(dw, "#ifdef WATER_WAVES\n    if (flat_normal.y > eps) {\n",
                         "    td_wave_context(water_surface_pos - cameraPosition, tbn, -1.0, layer_distance * abs(direction_world.y),\n"

@@ -429,8 +429,8 @@ void td_wave_material(inout Material material, inout float alpha) {
         // where the river's own water bends over. Not what the game has behind it: there the river's side ends at its bed,
         // a hard line across every gap.
         float down = smoothstep(0.35, 0.9, td_wave_air);
-        // (nothing of it comes through: a sunlit wall shows even at a hundredth)
-        material.albedo = mix(vec3(0.014, 0.026, 0.024), vec3(0.009, 0.012, 0.011), down);
+        // (nothing of it comes through, not even a sunlit wall: gbuffers_water covers the pixel)
+        material.albedo = mix(vec3(0.026, 0.042, 0.039), vec3(0.030, 0.034, 0.031), down);
         alpha = 1.0;
     }
     material.albedo = mix(material.albedo, white * td_wave_foam_light, foam);
