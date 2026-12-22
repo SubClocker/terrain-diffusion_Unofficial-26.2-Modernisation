@@ -69,6 +69,16 @@ public final class OnnxModel implements AutoCloseable {
         return runs.get();
     }
 
+    /**
+     * Answers model runs in place of the models: the golden check ({@code GoldenCheck}, in the test sources) plays recorded
+     * runs back through it, so the code around the models can be compared bit by bit and timed without them. Null in the game.
+     */
+    interface Stand {
+        float[] run(String model, Object[][] inputs);
+    }
+
+    static volatile Stand stand;
+
     private final OrtEnvironment env;
     private final byte[] optimizedModelBytes;
     private final String name;
@@ -89,6 +99,11 @@ public final class OnnxModel implements AutoCloseable {
 
     public OnnxModel(Path modelFilePath, String name) {
         this.name = name;
+        if (stand != null) {
+            this.env = null;
+            this.optimizedModelBytes = null;
+            return;
+        }
         try {
             long start = System.currentTimeMillis();
             this.env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR);
@@ -279,6 +294,8 @@ public final class OnnxModel implements AutoCloseable {
     }
 
     private float[] runCounted(Object[][] inputs) {
+        Stand s = stand;
+        if (s != null) return s.run(name, inputs);
         if (cpuSession != null) {
             return runWithSession(cpuSession, inputs);
         }

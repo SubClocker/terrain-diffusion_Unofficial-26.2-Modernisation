@@ -1,0 +1,300 @@
+package com.github.xandergos.terraindiffusionmc.golden;
+
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.pipeline.ModelBatchCheck;
+import com.github.xandergos.terraindiffusionmc.pipeline.ModelTape;
+import com.github.xandergos.terraindiffusionmc.pipeline.OnnxModel;
+import com.github.xandergos.terraindiffusionmc.pipeline.PipelineModels;
+import com.github.xandergos.terraindiffusionmc.pipeline.StandInModels;
+import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
+
+import java.lang.management.ManagementFactory;
+import java.lang.reflect.Field;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * Golden check: does the code still make the same world, bit for bit? Works out native windows, finished game tiles,
+ * explorer tiles, planet maps, rivers and drainage at fixed places of two worlds, and compares a checksum of each with a file
+ * written by an earlier build. Every checksum covers every field of the result ({@link Digest}). It also prints what each
+ * part cost (CPU time and memory allocated by the inference thread and the caller), so a speed-up is measured by the
+ * run that proves it harmless.
+ *
+ * <p>The three diffusion models are played back from a tape ({@link ModelTape}) recorded once on this machine: the check
+ * needs no GPU, does not load the models, takes minutes instead of an hour, and fails if the code asks for other model runs
+ * than before.
+ *
+ * <pre>
+ * java -Xmx2g -cp (test classes, main classes, resources, Minecraft and libraries) \
+ *     com.github.xandergos.terraindiffusionmc.golden.GoldenCheck GAMEDIR TAPE SUMS [record] [only=TEXT] [passes=N]
+ * </pre>
+ * With {@code batches} for TAPE it only tests whether runs may be grouped differently ({@link ModelBatchCheck}). With
+ * {@code standin} for TAPE simple arithmetic takes the models' place ({@link StandInModels}): many more places and
+ * worlds are then covered, on made-up ground. GAMEDIR holds {@code config} and {@code terrain-diffusion-models}. With {@code record} missing model runs are made for
+ * real and added to TAPE. SUMS is written when it does not exist, else compared. {@code only} keeps the parts whose name
+ * contains the text; {@code passes} repeats everything with all caches dropped, every other time in the opposite order: the
+ * sums must not change, whatever was made before. Exit code 0 when all agree. See the wiki page Performance.
+ */
+public final class GoldenCheck {
+    private record Part(String name, World world, Body body) {
+    }
+
+    private record World(String name, long seed, ContinentSize size, boolean planet) {
+    }
+
+    private interface Body {
+        Object run() throws Exception;
+    }
+
+    private static final World ENDLESS = new World("endless", 4940325895194806924L, ContinentSize.DEFAULT, false);
+    private static final World EARTH = new World("earth", 3997601788640906987L, ContinentSize.EARTH, true);
+    private static World open;
+    private static int openScale;
+
+    private static final List<Part> PARTS = new ArrayList<>();
+
+    /** Finished game tiles at a block position of scale 8, and the tiles of other scales over the same ground. */
+    private static void ground(World w, String place, int x8, int z8, int[] scales) {
+        for (int s : scales) {
+            int x = Math.floorDiv(Math.floorDiv(x8, 8) * s, 256) * 256, z = Math.floorDiv(Math.floorDiv(z8, 8) * s, 256) * 256;
+            // two neighbours: the second finds most of the first one's work in the caches
+            for (int k = 0; k < 2; k++) {
+                int xk = x + 256 * k;
+                PARTS.add(new Part(w.name + "/" + place + "/tile-s" + s + (k == 0 ? "" : "-next"), w, () -> {
+                    open(w, s);
+                    LocalTerrainProvider.clearCache();
+                    return LocalTerrainProvider.getInstance().fetchHeightmap(z, xk, z + 256, xk + 256);
+                }));
+            }
+        }
+    }
+
+    /** Explorer tile (its private maker, past its own cache) around a block position of scale 8. */
+    private static void explorer(World w, String place, int x8, int z8, int level) {
+        int tj = Math.floorDiv(Math.floorDiv(x8, 8), 256 << level), ti = Math.floorDiv(Math.floorDiv(z8, 8), 256 << level);
+        PARTS.add(new Part(w.name + "/" + place + "/explorer-ground-" + level, w, () -> explorerTile(w, "computeBase", level, ti, tj)));
+        PARTS.add(new Part(w.name + "/" + place + "/explorer-biomes-" + level, w, () -> explorerTile(w, "computeBiomes", level, ti, tj)));
+        PARTS.add(new Part(w.name + "/" + place + "/native-" + level, w, () -> {
+            open(w, 8);
+            int n = 256 << level;
+            return LocalTerrainProvider.getPipelineDetail(ti * n, tj * n, ti * n + n, tj * n + n, true, true, true);
+        }));
+    }
+
+    private static Object explorerTile(World w, String method, int level, int ti, int tj) throws Exception {
+        open(w, 8);
+        Method m = Class.forName("com.github.xandergos.terraindiffusionmc.explorer.ExplorerTiles")
+                .getDeclaredMethod(method, int.class, int.class, int.class);
+        m.setAccessible(true);
+        try {
+            return m.invoke(null, level, ti, tj);
+        } catch (InvocationTargetException e) {
+            throw e.getCause() instanceof Exception x ? x : e;
+        }
+    }
+
+    private static void network(World w, String place, int x8, int z8) {
+        int cj = Math.floorDiv(Math.floorDiv(x8, 8), 256), ci = Math.floorDiv(Math.floorDiv(z8, 8), 256);
+        PARTS.add(new Part(w.name + "/" + place + "/drainage", w, () -> {
+            open(w, 8);
+            return LocalTerrainProvider.getHydroCells(ci - 8, cj - 8, ci + 9, cj + 9);
+        }));
+        PARTS.add(new Part(w.name + "/" + place + "/rivers", w, () -> {
+            open(w, 8);
+            return LocalTerrainProvider.getRiverCells(ci, cj, ci + 2, cj + 2);
+        }));
+    }
+
+    static {
+        network(ENDLESS, "alps", 435338, 263306);
+        ground(ENDLESS, "alps", 435338, 263306, new int[]{8, 2, 1, 6});
+        explorer(ENDLESS, "alps", 435338, 263306, 0);
+        network(ENDLESS, "lake", 105760, 282504);
+        ground(ENDLESS, "lake", 105760, 282504, new int[]{8, 4});
+        explorer(ENDLESS, "lake", 105760, 282504, 0);
+        ground(ENDLESS, "desert", 69260, 348620, new int[]{8, 3});
+        explorer(ENDLESS, "desert", 69260, 348620, 0);
+        PARTS.add(new Part("earth/planet-map", EARTH, () -> {
+            open(EARTH, 8);
+            return List.of(LocalTerrainProvider.conditioningClimate(-700, -200, -400, 100),
+                    LocalTerrainProvider.conditioningClimate(-100, -400, 200, 0));
+        }));
+        network(EARTH, "range", 795648, -70656);
+        ground(EARTH, "range", 795648, -70656, new int[]{8, 2});
+        explorer(EARTH, "range", 795648, -70656, 0);
+        ground(EARTH, "north", 3886080, -1833984, new int[]{8, 5});
+        explorer(EARTH, "north", 3886080, -1833984, 0);
+    }
+
+    /** Many more places, for the stand-in models: every scale, more seeds and continent sizes, coasts, poles and the seam. */
+    private static void wide() {
+        java.util.Random r = new java.util.Random(5);
+        ContinentSize[] sizes = ContinentSize.values();
+        for (int k = 0; k < 24; k++) {
+            ContinentSize size = sizes[k % sizes.length];
+            boolean planet = WorldPlanet.supports(size) && k % 3 != 0;
+            World w = new World("wide" + k + (planet ? "-planet-" : "-") + size.id, r.nextLong(), size, planet);
+            int x = r.nextInt(6_000_000) - 3_000_000, z = r.nextInt(6_000_000) - 3_000_000;
+            network(w, "a", x, z);
+            ground(w, "a", x, z, new int[]{8, 1 + k % 8});
+            explorer(w, "a", x, z, k % 6 == 0 ? 1 : 0);
+        }
+        // the poles and the seam of a planet
+        int pole = WorldPlanet.POLE_PX * 8, half = WorldPlanet.PERIOD_PX * 4;
+        ground(EARTH, "pole", 500_000, pole - 100, new int[]{8});
+        ground(EARTH, "over-pole", 500_000, pole + 300, new int[]{8});
+        ground(EARTH, "south-ice", 500_000, -pole + 60_000, new int[]{8, 2});
+        ground(EARTH, "seam", half - 100, 400_000, new int[]{8});
+    }
+
+    // -------------------------------------------------------------------------
+
+    private static void open(World w, int scale) throws Exception {
+        if (w == open && scale == openScale) return;
+        Field cs = WorldScaleManager.class.getDeclaredField("currentScale");
+        cs.setAccessible(true);
+        cs.set(null, scale);
+        ContinentSize.set(w.size);
+        WorldPlanet.set(w.planet ? WorldPlanet.V1 : WorldPlanet.ENDLESS, w.size, scale);
+        WorldTectonics.set(w.planet ? WorldTectonics.forNewWorld() : WorldTectonics.PLACED);
+        LocalTerrainProvider.init(w.seed);
+        open = w;
+        openScale = scale;
+    }
+
+    /** Drops everything worked out so far, as for a world just opened. */
+    private static void forget() throws Exception {
+        LocalTerrainProvider.clearCache();
+        // another seed and back: the pipeline's own caches
+        if (open != null) {
+            World was = open;
+            int scale = openScale;
+            open = null;
+            open(new World("none", 1L, ContinentSize.DEFAULT, false), scale);
+            open(was, scale);
+        }
+        for (String c : new String[]{"GlacialSculpt", "LandscapeEvolutionPass", "CoastEvolution", "BarrierIslands", "TopoIndices"}) {
+            Method m = Class.forName("com.github.xandergos.terraindiffusionmc.pipeline." + c).getDeclaredMethod("clear");
+            m.setAccessible(true);
+            m.invoke(null);
+        }
+    }
+
+    /** CPU time (ns) and bytes allocated so far by the inference thread and this one, without what stands in for the models. */
+    private static long[] spent() throws Exception {
+        var mx = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+        long[] inf = LocalTerrainProvider.withHydro(h -> new long[]{mx.getCurrentThreadCpuTime(), mx.getCurrentThreadAllocatedBytes()});
+        return new long[]{inf[0] + mx.getCurrentThreadCpuTime() - StandInModels.CPU.get(),
+                inf[1] + mx.getCurrentThreadAllocatedBytes() - StandInModels.ALLOCATED.get()};
+    }
+
+    public static void main(String[] a) throws Exception {
+        boolean record = false;
+        String only = "";
+        int passes = 1;
+        for (int k = Math.min(3, a.length); k < a.length; k++) {
+            if (a[k].equals("record")) record = true;
+            else if (a[k].startsWith("only=")) only = a[k].substring(5);
+            else if (a[k].startsWith("passes=")) passes = Integer.parseInt(a[k].substring(7));
+        }
+        net.minecraft.SharedConstants.tryDetectVersion();
+        net.minecraft.server.Bootstrap.bootStrap();
+        Path gameDir = Path.of(a[0]);
+        Class<?> fl = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
+        Object loader = fl.getField("INSTANCE").get(null);
+        Method sgd = fl.getDeclaredMethod("setGameDir", Path.class);
+        sgd.setAccessible(true);
+        sgd.invoke(loader, gameDir);
+        Field cfd = fl.getDeclaredField("configDir");
+        cfd.setAccessible(true);
+        cfd.set(loader, gameDir.resolve("config"));
+
+        if (a[1].equals("batches")) {
+            ModelBatchCheck.run();
+            return;
+        }
+        boolean standIn = a[1].equals("standin");
+        if (standIn) {
+            StandInModels.use();
+            wide();
+        }
+        ModelTape tape = standIn ? null : ModelTape.open(Path.of(a[1]), record);
+        PipelineModels.load();
+        List<Part> parts = new ArrayList<>();
+        for (Part p : PARTS) if (p.name.contains(only)) parts.add(p);
+
+        Map<String, String> sums = new TreeMap<>();
+        Map<String, List<double[]>> costs = new LinkedHashMap<>();
+        int bad = 0;
+        for (int pass = 0; pass < passes; pass++) {
+            List<Part> order = new ArrayList<>(parts);
+            if (pass % 2 == 1) Collections.reverse(order);
+            if (pass > 0) forget();
+            for (Part p : order) {
+                open(p.world, 8);
+                long r0 = OnnxModel.totalRuns(), m0 = tape == null ? 0 : tape.misses.get();
+                long[] s0 = spent();
+                long t0 = System.nanoTime();
+                Object result = p.body.run();
+                long t1 = System.nanoTime();
+                long[] s1 = spent();
+                String sum = Digest.of(result);
+                double[] cost = {(s1[0] - s0[0]) / 1e6, (s1[1] - s0[1]) / 1e6, OnnxModel.totalRuns() - r0};
+                costs.computeIfAbsent(p.name, k -> new ArrayList<>()).add(cost);
+                System.out.printf("pass %d %-36s %s  cpu %8.1f ms  alloc %8.1f MB  runs %5.0f (%d new)  wall %d ms%n", pass, p.name, sum,
+                        cost[0], cost[1], cost[2], tape == null ? 0 : tape.misses.get() - m0, (t1 - t0) / 1_000_000);
+                String before = sums.putIfAbsent(p.name, sum);
+                if (before != null && !before.equals(sum)) {
+                    System.out.println("NOT REPEATABLE " + p.name + ": " + before + ", then " + sum);
+                    bad++;
+                }
+            }
+            if (tape != null) System.out.printf("pass %d model runs asked for: %016x%n", pass, tape.asked.getAndSet(0));
+        }
+
+        Path file = Path.of(a[2]);
+        if (Files.exists(file)) {
+            Map<String, String> golden = new TreeMap<>();
+            for (String l : Files.readAllLines(file)) golden.put(l.substring(0, l.indexOf(' ')), l.substring(l.indexOf(' ') + 1));
+            int same = 0;
+            for (var e : sums.entrySet()) {
+                String g = golden.get(e.getKey());
+                if (g == null) System.out.println("NEW  " + e.getKey());
+                else if (g.equals(e.getValue())) same++;
+                else {
+                    System.out.println("DIFFERS " + e.getKey() + ": " + g + " before, " + e.getValue() + " now");
+                    bad++;
+                }
+            }
+            System.out.println(same + " of " + sums.size() + " parts the same as in " + file);
+        } else {
+            StringBuilder b = new StringBuilder();
+            for (var e : sums.entrySet()) b.append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+            Files.writeString(file, b);
+            System.out.println("wrote " + file);
+        }
+        double cpu = 0, alloc = 0;
+        for (List<double[]> c : costs.values()) {
+            c.sort((x, y) -> Double.compare(x[0], y[0]));
+            cpu += c.get(0)[0];
+            alloc += c.get(0)[1];
+        }
+        System.out.printf("least CPU of each part, summed: %.0f ms; allocated %.0f MB%n", cpu, alloc);
+        System.out.println(bad == 0 ? "PASS" : "FAIL " + bad);
+        System.exit(bad == 0 ? 0 : 1);
+    }
+
+    private GoldenCheck() {
+    }
+}
