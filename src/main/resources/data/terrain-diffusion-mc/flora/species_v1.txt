@@ -270,7 +270,7 @@ F marsh_marigold | blocks=golden_dandelion:1 | t=-8,-4,12,15 tMax=6,8,24,26 W=0.
 F marsh_orchid | blocks=blue_orchid:3,pink_tulip:1 | t=0,3,13,16 tMax=11,13,23,25 W=0.35,0.55,_,_ | h=0 tau=0.2 flower
 F pink_lychnis | blocks=pink_tulip:1 | t=0,3,14,17 tMax=11,13,24,27 p=400,550,1800,2600 dry=1,1.3,_,_ | h=0 tau=0.1 flower
 F skunk_cabbage | blocks=pitcher_plant:1 | t=2,4,13,15 tMax=12,14,_,_ p=650,850,_,_ W=0.4,0.6,_,_ | h=0 tau=0.8 flower hollow
-F redwood_sorrel | blocks=pink_petals:3,wildflowers:1 | t=4,7,15,17 tMin=-2,1,_,_ p=1000,1300,_,_ dry=2,2.6,_,_ | h=0 tau=1 flower
+F redwood_sorrel | blocks=moss_carpet:9,pink_petals:1 | t=4,7,15,17 tMin=-2,1,_,_ p=1000,1300,_,_ dry=2,2.6,_,_ | h=0 tau=1 clump
 F fuchsia | blocks=rose_bush:1,poppy:1 | t=6,8,16,18 tMin=0,2,_,_ p=1300,1700,_,_ dry=2.2,2.8,_,_ | h=0 tau=0.6 flower
 # steppe, prairie and dry-country flowers: goldenrod and black-eyed susan; butterfly weed; peonies; everlastings (Helichrysum)
 #   of steppes and high mountains; lupines; wild buckwheat; Californian poppy; brittlebush; desert annuals

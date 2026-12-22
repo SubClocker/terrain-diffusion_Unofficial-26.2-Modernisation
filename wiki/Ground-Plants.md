@@ -19,7 +19,7 @@ Nothing is planted twice: the older features that scattered grass and flowers by
 
 Flowers are as rare or as common as they are in nature. A hay meadow or a mountain meadow has a flower on every tenth to sixth block, steppe and prairie on every twentieth to thirtieth, a heath, a bog, tundra or a forest floor on fewer than one in a hundred, a palsa mire or a spruce forest floor on almost none. Desert annuals and the daisies of Namaqualand depend on rain and stand in drifts.
 
-Garden and fantasy plants stand only where a wild relative grows: a peony now and then in steppes and Mediterranean woodland, the rose bush as wild rose at wood edges and rivers, the pitcher plant for skunk cabbage on wet ground, for the trumpet pitchers of the longleaf pine flatwoods and for the pitcher plants of tropical heath forest. Lilac, torchflower, eyeblossom and the mixed wildflower carpets are not used.
+Garden and fantasy plants stand only where a wild relative grows: a peony now and then in steppes and Mediterranean woodland, the rose bush as wild rose at wood edges and rivers, the pitcher plant for skunk cabbage on wet ground, for the trumpet pitchers of the longleaf pine flatwoods and for the pitcher plants of tropical heath forest. The torchflower is the red-hot poker of South African heath and African mountains and the heliconia of rainforests; the wildflower carpet stands for everlastings, desert annuals, gorse and other low yellow or white flowers, in the biomes where those grow. Lilac and eyeblossom are not used.
 
 Flowers do not come and go with the seasons, as in the game without the mod. The seasons count through the climate: how cold the winter is, how warm the summer, and how the rain is spread over the year.
 
