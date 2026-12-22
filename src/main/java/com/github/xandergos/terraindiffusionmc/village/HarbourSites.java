@@ -2,6 +2,8 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.LoggerFactory;
 
@@ -12,7 +14,7 @@ import org.slf4j.LoggerFactory;
  * <ol>
  *   <li>{@link #coast}: does the coast of the coarse elevation (one value per 7.68 km) pass through a candidate cell?
  *   That coast lies within one candidate cell (3.84 km) of the real one.</li>
- *   <li>{@link #landing}: the best landing place near the cell in the elevation the finished ground is a refinement of
+ *   <li>{@link #landings}: the best landing places near the cell in the elevation the finished ground is a refinement of
  *   (one value per 240 m): gently rising land behind a sheltered shore, or none.</li>
  * </ol>
  *
@@ -133,8 +135,11 @@ public final class HarbourSites {
     /** Water smaller than this many points (3.7 km2, a quarter where it leaves the window) is no sea. */
     private static final int LAGOON = 64;
 
-    /** The best place for a settlement of the given built-up radius (blocks) near candidate cell (cx, cz), or null. */
-    static Landing landing(int cx, int cz, int core, long seed) {
+    /**
+     * The best places, at most three, for a settlement of the given built-up radius (blocks) near candidate cell
+     * (cx, cz), the best first and each a cell's half away from the others.
+     */
+    static List<Landing> landings(int cx, int cz, int core, long seed, SiteSearch.Area area) {
         final int n = CELL + 2 * MARGIN;
         float[] e;
         try {
@@ -142,7 +147,7 @@ public final class HarbourSites {
         } catch (Exception ex) {
             e = failed(ex);
         }
-        if (e == null) return null;
+        if (e == null) return List.of();
         boolean[] sea = sea(e, n);
         final int m = (n - 1) * SUB + 1;                      // samples from the first point to the last
         final double step = 8.0 * SettlementIndex.scale() / SUB;   // blocks between samples
@@ -162,7 +167,7 @@ public final class HarbourSites {
         double want = Math.min(50, 15 + 0.6 * core);         // the square a short way behind the quay
         int r = Math.max(1, (int) Math.round(core / step));
         int lo = (MARGIN - REACH) * SUB, hi = (MARGIN + CELL + REACH) * SUB;
-        Landing best = null;
+        List<Landing> all = new ArrayList<>();
         for (int i = lo; i < hi; i++)
             for (int j = lo; j < hi; j++) {
                 int k = i * m + j;
@@ -175,13 +180,21 @@ public final class HarbourSites {
                 float shelter = shelter(wet, m, shore[k]);
                 float score = near * level * (0.35f + 0.65f * SiteClimate.smooth(shelter, 0.45f, 0.85f))
                         * (0.95f + 0.05f * (float) SettlementIndex.unit(SettlementIndex.mix(seed, i, j)));
-                if (best == null || score > best.score) {
-                    // (sample 0 is the middle of the first point)
-                    double px = (cx * CELL - MARGIN + 0.5) * SUB * step + j * step, pz = (cz * CELL - MARGIN + 0.5) * SUB * step + i * step;
-                    best = new Landing((int) Math.round(px), (int) Math.round(pz), score, shelter);
-                }
+                if (score < 0.12f) continue;
+                // (sample 0 is the middle of the first point)
+                double px = (cx * CELL - MARGIN + 0.5) * SUB * step + j * step, pz = (cz * CELL - MARGIN + 0.5) * SUB * step + i * step;
+                if (area.has(px, pz)) all.add(new Landing((int) Math.round(px), (int) Math.round(pz), score, shelter));
             }
-        return best == null || best.score < 0.12f ? null : best;
+        all.sort((a, b) -> Float.compare(b.score, a.score));
+        List<Landing> out = new ArrayList<>(3);
+        double apart = CELL / 2.0 * SUB * step;
+        for (Landing l : all) {
+            if (out.size() == 3) break;
+            boolean near = false;
+            for (Landing o : out) near |= Math.hypot(l.x - o.x, l.z - o.z) < apart;
+            if (!near) out.add(l);
+        }
+        return out;
     }
 
     /** Which points lie in the sea: below zero, in a large enough piece of water. */

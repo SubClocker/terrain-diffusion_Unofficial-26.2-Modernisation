@@ -30,18 +30,19 @@ import java.util.concurrent.ConcurrentHashMap;
  * {@link Livelihood#HERDING}, by the same law with {@link SiteClimate#herdingAt} for the suitability, or else one of
  * {@link Livelihood#FISHING}: its cell lies on the coast ({@link HarbourSites#coast}) and is drawn with the density per
  * km of coast of {@link SiteClimate#fishingDensity}. Both give way to every farming village and never the other way
- * round, so farming country is the same with and without them.
+ * round, so the farming villages are listed the same with and without them.
  *
- * <p><b>Fishing places move.</b> They are listed ({@link #in}) at the coast of the coarse elevation, and stand
- * ({@link #near}, {@link #onGround}) at the best landing place found within about a candidate cell of that
- * ({@link HarbourSites#landing}). A few find none and do not exist. They are reached by sea: no roads lead there
- * ({@link RoadNetwork} reads {@link #inland}).
+ * <p><b>Listed and standing.</b> The list ({@link #in}, {@link #inland}) says where settlements are meant to be. Where
+ * one stands ({@link #near}, {@link #onGround}) is decided once the ground of its area is made: at the best site within
+ * half a candidate cell ({@link SiteSearch}), with no more houses than that ground carries, or nowhere when there is
+ * none (open sea, a mountain face). Each keeps to its own side of the half-way line to every neighbour in the list, so
+ * two never meet and no answer depends on which was asked for first. Fishing places first look for their landing
+ * place ({@link HarbourSites#landings}). They are reached by sea: no roads lead there ({@link RoadNetwork} reads
+ * {@link #inland}, and joins the listed positions).
  *
- * <p><b>Cost.</b> Only the coarse conditioning climate is read (no model runs, no terrain tiles), except for fishing
- * places: they need the elevation the terrain of their area is made from, which is read once a place is possible there
- * (and waits for the terrain models if nobody has worked on that area yet). Whether the site
- * itself works (water, flatness, biome) is decided by {@link SettlementPlanner} from the terrain once a chunk of the
- * settlement generates; a few listed settlements are rejected there (their plan says so).
+ * <p><b>Cost.</b> {@link #inland} reads only the coarse conditioning climate (no model runs, no terrain tiles);
+ * {@link #in} also the coarse elevation where fishing places are possible. {@link #near} and {@link #onGround} read the
+ * terrain of the area, once for each settlement, and wait for the terrain models if nobody has worked on it yet.
  *
  * <p><b>Planet worlds.</b> Candidate cells repeat with the planet's circumference, so the same settlements appear on
  * both sides of the east-west seam; {@link Placed#shiftX} says where a settlement stands in the caller's frame.
@@ -57,7 +58,8 @@ public final class SettlementIndex {
      * @param x           block x of the nominal centre (canonical frame on planets)
      * @param z           block z of the nominal centre
      * @param livelihood  what its people mainly live from
-     * @param buildings   nominal number of buildings (3..50) before the site's water is known
+     * @param buildings   number of buildings (3..50) before the site's water is known; where it stands, at most as many
+     *                    as the ground carries
      * @param suitability how well the place suits its livelihood, 0..1
      * @param coreRadius  radius (blocks) of the built-up village
      * @param radius      radius (blocks) of the whole footprint, farmland included (about sqrt(5) x the core:
@@ -83,13 +85,18 @@ public final class SettlementIndex {
         Cand at(int x, int z) {
             return new Cand(x, z, by, n, suit, core, radius, seed, priority);
         }
+
+        Cand of(int buildings) {
+            int c = coreRadius(buildings);
+            return new Cand(x, z, by, buildings, suit, c, (int) Math.round(c * Math.sqrt(5.0)), seed, priority);
+        }
     }
 
     private static final Cand NONE = new Cand(0, 0, null, 0, 0, 0, 0, 0, Long.MIN_VALUE);
     private static final ConcurrentHashMap<Long, Cand> CANDS = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<Long, Boolean> KEPT = new ConcurrentHashMap<>();
-    /** Fishing candidates at the coast of the coarse elevation, and at their landing place; NONE without one. */
-    private static final ConcurrentHashMap<Long, Cand> COAST = new ConcurrentHashMap<>(), LANDED = new ConcurrentHashMap<>();
+    /** Fishing candidates at the coast of the coarse elevation, and all kept ones where they stand; NONE without a place. */
+    private static final ConcurrentHashMap<Long, Cand> COAST = new ConcurrentHashMap<>(), STANDING = new ConcurrentHashMap<>();
     private static volatile long stamp = Long.MIN_VALUE;
     /** Scale and rarity used when no world is loaded (tools). */
     private static volatile int toolScale = 0;
@@ -131,7 +138,7 @@ public final class SettlementIndex {
         CANDS.clear();
         KEPT.clear();
         COAST.clear();
-        LANDED.clear();
+        STANDING.clear();
         HarbourSites.clear();
         SiteClimate.clear();
         SettlementPlanner.clearCache();
@@ -248,10 +255,9 @@ public final class SettlementIndex {
         double mx = (cx + 0.5) * C, mz = (cz + 0.5) * C;
         float sea = SiteClimate.fishingDensity(SiteClimate.at(mx, mz, cb)) * 12f;   // 1 on the best of cold coasts
         if (sea <= 0.01f) return NONE;
-        // wanted in this cell, thinned like the land with the scale and the rarity; more are drawn, because of three
-        // neighbours along the coast only one stays (seaKept)
+        // wanted in this cell, thinned like the land with the scale and the rarity
         double want = sea / 12.0 * COAST_KM * COAST_SPACING_KM / (goodSpacing() * 3.84 / C) / COAST_LANDS;
-        if (unit(mix(h, 13, 14)) >= 1 - Math.cbrt(Math.max(0, 1 - 3 * want))) return NONE;
+        if (unit(mix(h, 13, 14)) >= want) return NONE;
         return coldCand((int) mx, (int) mz, Livelihood.FISHING, sea, 3 + 5 * sea, h, 1L << 49);
     }
 
@@ -275,46 +281,6 @@ public final class SettlementIndex {
         return s;
     }
 
-    /** A fishing candidate of the list at its landing place; NONE when it has none. */
-    private static Cand landed(int cx, int cz, Cand c) {
-        long k = key(cx, cz);
-        Cand s = LANDED.get(k);
-        if (s != null) return s;
-        HarbourSites.Landing l = HarbourSites.landing(cx, cz, c.core, c.seed);
-        s = l == null ? NONE : c.at(l.x(), l.z());
-        if (LANDED.size() > 20_000) LANDED.clear();
-        LANDED.put(k, s);
-        return s;
-    }
-
-    /** How far (blocks, each way) from the middle of its cell a fishing place may land. */
-    private static int seaReach() {
-        return cellBlocks() / 2 + HarbourSites.REACH * 8 * scale();
-    }
-
-    /**
-     * Whether a fishing candidate stays: no higher-ranking settlement may be so near that the two could touch
-     * wherever in its reach (three quarters of a candidate cell round the middle of its own) each of them lands.
-     */
-    private static boolean seaKept(int cx, int cz, Cand c) {
-        if (onCoast(cx, cz, c) == NONE) return false;
-        int C = cellBlocks(), half = seaReach();
-        int reach = (int) Math.ceil((1.05 * (c.radius + maxRadius()) + 2.0 * half) / C) + 1;
-        double mx = (cx + 0.5) * C, mz = (cz + 0.5) * C;
-        for (int dz = -reach; dz <= reach; dz++)
-            for (int dx = -reach; dx <= reach; dx++) {
-                if (dx == 0 && dz == 0) continue;
-                int ox = cx + dx, oz = cz + dz, wx = wrapCell(ox);
-                Cand o = cand(wx, oz);
-                if (o == NONE || o.priority <= c.priority) continue;
-                double px = o.sea() ? (ox + 0.5) * C : o.x + (long) (ox - wx) * C, pz = o.sea() ? (oz + 0.5) * C : o.z;
-                double play = half + (o.sea() ? half : 0);
-                double d = Math.hypot(Math.max(0, Math.abs(px - mx) - play), Math.max(0, Math.abs(pz - mz) - play));
-                if (d < 1.05 * (c.radius + o.radius) && (!o.sea() || onCoast(wx, oz, o) != NONE)) return false;
-            }
-        return true;
-    }
-
     /** Whether the candidate of wrapped cell (cx, cz) survives the minimum distances to its neighbours. */
     private static boolean kept(int cx, int cz) {
         Cand c = cand(cx, cz);
@@ -322,21 +288,16 @@ public final class SettlementIndex {
         long k = key(cx, cz);
         Boolean b = KEPT.get(k);
         if (b != null) return b;
-        if (c.sea()) {
-            boolean stays = seaKept(cx, cz, c);
-            if (KEPT.size() > 200_000) KEPT.clear();
-            KEPT.put(k, stays);
-            return stays;
-        }
+        c = listed(cx, cz, c);
         int C = cellBlocks();
         int reach = (int) Math.ceil((c.radius + maxRadius()) * 1.55 / C) + 1;
-        boolean keep = true;
+        boolean keep = c != NONE;
         for (int dz = -reach; dz <= reach && keep; dz++)
             for (int dx = -reach; dx <= reach && keep; dx++) {
                 if (dx == 0 && dz == 0) continue;
                 int ox = cx + dx, oz = cz + dz;
                 Cand o = cand(wrapCell(ox), oz);
-                if (o == NONE || o.priority <= c.priority) continue;
+                if (o == NONE || o.priority <= c.priority || (o = listed(wrapCell(ox), oz, o)) == NONE) continue;
                 double px = o.x + (long) (ox - wrapCell(ox)) * C, pz = o.z;
                 double d = Math.hypot(px - c.x, pz - c.z);
                 long a = Math.min(c.seed, o.seed), bb = Math.max(c.seed, o.seed);
@@ -348,63 +309,123 @@ public final class SettlementIndex {
         return keep;
     }
 
+    /** A candidate where the list has it: itself, but for a fishing one, which goes to the coarse coast; NONE without one. */
+    private static Cand listed(int cx, int cz, Cand c) {
+        return c.sea() ? onCoast(cx, cz, c) : c;
+    }
+
+    // ------------------------------------------------------------------ where they stand
+
+    /** How far (blocks, each way) from its listed position a settlement may stand; a fishing place, from the middle of its cell. */
+    public static int reach() {
+        return cellBlocks() / 2;
+    }
+
+    private static int reachOf(Cand c) {
+        return c.sea() ? cellBlocks() / 2 + HarbourSites.REACH * 8 * scale() : reach();
+    }
+
+    /**
+     * The settlement of wrapped cell (cx, cz), which must be {@link #kept}, where it stands and with the houses its
+     * ground carries; NONE when it finds no place.
+     */
+    private static Cand standing(int cx, int cz) {
+        long k = key(cx, cz);
+        Cand s = STANDING.get(k);
+        if (s != null) return s;
+        Cand c = listed(cx, cz, cand(cx, cz));
+        SiteSearch.Area area = area(cx, cz, c);
+        float[] clim = SiteClimate.at(c.x + 0.5, c.z + 0.5, coarseBlocks());
+        float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : SiteClimate.groundMean(clim);
+        SiteSearch.Site site = null;
+        if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reach(), c.n, c.by, hi, mean, c.seed, area));
+        else for (HarbourSites.Landing l : HarbourSites.landings(cx, cz, c.core, c.seed, area)) {
+            // (the field the landing was found on has a point every 8 x scale blocks)
+            site = SiteSearch.best(new SiteSearch.Wish(l.x(), l.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area));
+            if (site != null) break;
+        }
+        s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z());
+        if (STANDING.size() > 20_000) STANDING.clear();
+        STANDING.put(k, s);
+        return s;
+    }
+
+    /**
+     * The land a settlement of the list may take: with its whole footprint on its own side of the middle of the gap to
+     * every other one.
+     */
+    private static SiteSearch.Area area(int cx, int cz, Cand c) {
+        SiteSearch.Area out = new SiteSearch.Area();
+        int C = cellBlocks();
+        int p = periodCells();
+        if (p > 0) {   // the ground is read as it lies on this side of the planet's seam
+            out.line(p / 2.0 * C, 0, 1, 0, 0);
+            out.line(-p / 2.0 * C, 0, -1, 0, 0);
+        }
+        double move = Math.sqrt(2.0) * (c.sea() ? reachOf(c) + C / 2 : reach());
+        int reach = (int) Math.ceil((2 * move + c.radius + maxRadius()) / C) + 1;
+        for (int dz = -reach; dz <= reach; dz++)
+            for (int dx = -reach; dx <= reach; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                int ox = cx + dx, oz = cz + dz, wx = wrapCell(ox);
+                Cand o = cand(wx, oz);
+                if (o == NONE || (o = listed(wx, oz, o)) == NONE) continue;
+                double ux = o.x + (long) (ox - wx) * C - c.x, uz = o.z - c.z, d = Math.hypot(ux, uz), play = (d - c.radius - o.radius) / 2;
+                if (play < move && kept(wx, oz)) out.line(c.x, c.z, ux / d, uz / d, play);
+            }
+        return out;
+    }
+
     // ------------------------------------------------------------------ queries
 
     /**
      * Settlements whose footprint (plus {@code reach}) covers block (x, z), in the caller's frame, where they stand on
-     * the ground. For the threads that make terrain: near a cold coast it may wait for the terrain models.
+     * the ground. For the threads that make terrain: it may wait for the terrain models.
      */
     public static List<Placed> near(int x, int z, int reach) {
         List<Placed> out = new ArrayList<>(2);
         if (!enabled()) return out;
         checkStamp();
         int C = cellBlocks();
-        int r = (maxRadius() + reach + C / 2) / C + 1;   // (a landing place lies up to a quarter cell outside its own)
+        int r = (maxRadius() + reach + C) / C + 1;
         int cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) {
                 int ux = cx0 + dx, uz = cz0 + dz, wx = wrapCell(ux);
                 Cand c = cand(wx, uz);
                 if (c == NONE) continue;
-                int shift = (ux - wx) * C;
-                if (c.sea()) {
-                    double half = seaReach();
-                    double ax = Math.max(0, Math.abs((ux + 0.5) * C - x) - half), az = Math.max(0, Math.abs((uz + 0.5) * C - z) - half);
-                    if (Math.hypot(ax, az) > c.radius + reach || !kept(wx, uz)) continue;
-                    c = landed(wx, uz, c);
-                    if (c == NONE) continue;
-                }
-                if (Math.hypot(c.x + shift - x, c.z - z) > c.radius + reach) continue;
-                if (!kept(wx, uz)) continue;
-                out.add(new Placed(toSettlement(wx, uz, c), shift));
+                int shift = (ux - wx) * C, may = reachOf(c);
+                double mx = c.sea() ? (ux + 0.5) * C : c.x + shift, mz = c.sea() ? (uz + 0.5) * C : c.z;
+                if (Math.hypot(Math.max(0, Math.abs(mx - x) - may), Math.max(0, Math.abs(mz - z) - may)) > c.radius + reach
+                        || !kept(wx, uz)) continue;
+                c = standing(wx, uz);
+                if (c != NONE && Math.hypot(c.x + shift - x, c.z - z) <= c.radius + reach) out.add(new Placed(toSettlement(wx, uz, c), shift));
             }
         return out;
     }
 
     /**
-     * The settlement where it stands on the ground: itself, but for a fishing place of {@link #in}, which goes to its
-     * landing place, or null when it finds none. May wait for the terrain models.
+     * A settlement of the list ({@link #in}, {@link #inland}) where it stands: its final position, and at most as many
+     * buildings as its ground carries; null when there is no place for it. The same answer whoever asks first. May wait
+     * for the terrain models, so ask it only for places whose surroundings are being made.
      */
     public static Placed onGround(Placed p) {
-        if (p.s.livelihood != Livelihood.FISHING) return p;
         checkStamp();
         int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;   // (see key)
-        Cand c = cand(cx, cz);
-        if (c == NONE || !c.sea()) return null;
-        c = landed(cx, cz, c);
+        if (cand(cx, cz) == NONE || !kept(cx, cz)) return null;
+        Cand c = standing(cx, cz);
         return c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX);
     }
 
     /**
-     * Settlements with their nominal centre in the block rectangle [x0, x1) x [z0, z1), in that frame. Fishing places
-     * are listed at the coarse coast ({@link #onGround} tells where they stand); in cold country this may wait for the
-     * terrain models, {@link #inland} never does.
+     * Settlements listed in the block rectangle [x0, x1) x [z0, z1), in that frame; {@link #onGround} tells where they
+     * stand. In cold country this may wait for the terrain models, {@link #inland} never does.
      */
     public static List<Placed> in(int x0, int z0, int x1, int z1) {
         return in(x0, z0, x1, z1, true);
     }
 
-    /** {@link #in} without the fishing places: the settlements that roads join. Never waits for the terrain models. */
+    /** {@link #in} without the fishing places: the settlements that roads join, at their road nodes. Never waits for the terrain models. */
     public static List<Placed> inland(int x0, int z0, int x1, int z1) {
         return in(x0, z0, x1, z1, false);
     }
@@ -435,9 +456,9 @@ public final class SettlementIndex {
         Placed best = null;
         double bestD = Double.MAX_VALUE;
         for (int r = 512; ; r *= 2) {
-            int rr = Math.min(r, maxDist);
-            for (Placed p : in(x - rr, z - rr, x + rr, z + rr)) {
-                if (Math.hypot(p.x() - x, p.s.z - z) > bestD + 2 * cellBlocks()) continue;
+            int rr = Math.min(r, maxDist), may = 2 * cellBlocks();   // (more than one may stand from where it is listed)
+            for (Placed p : in(x - rr - may, z - rr - may, x + rr + may, z + rr + may)) {
+                if (Math.hypot(p.x() - x, p.s.z - z) > Math.min(bestD, rr) + may) continue;
                 p = onGround(p);
                 if (p == null) continue;
                 double d = Math.hypot(p.x() - x, p.s.z - z);

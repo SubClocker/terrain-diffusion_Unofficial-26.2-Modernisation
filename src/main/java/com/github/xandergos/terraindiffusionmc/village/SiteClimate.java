@@ -144,7 +144,7 @@ public final class SiteClimate {
         if (c == null || c[0] < -30f) return 0f;
         float t = groundMean(c), amp = c[2];
         return HERDING_BEST * smooth(growingDegreeDays(t, amp), 200f, 900f) * smooth(c[4], 0.3f, 0.7f)
-                * (1f - warmth(t, amp)) * (1f - smooth(c[0], 4000f, 5200f));   // (the highest hamlets on Earth: 5,100 m)
+                * smooth(warmth(t, amp), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));   // (the highest hamlets on Earth: 5,100 m)
     }
 
     /** The best {@link #herding}: hamlets twice as far apart as villages in the best farmland. */
