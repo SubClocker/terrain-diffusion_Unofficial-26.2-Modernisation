@@ -89,7 +89,7 @@ vec2 running(vec2 px, float white) {
 }
 
 void main() {
-    bool spray = surf.a > 0.6;
+    bool spray = surf.a > 0.85;
     vec3 n = normalize(normal), v = normalize(toEye);
     // the game's pixels: sixteen to the block
     vec2 px = floor(world * 16.0) / 16.0;
@@ -100,7 +100,7 @@ void main() {
         a *= smoothstep(0.25, 0.75, noise(across * 3.0 + 40.0 + seed));
         if (hash(floor(across * 15.0) + 100.0 + seed) > 0.85 * a) discard;
         color = vec4(light * (0.86 + 0.14 * hash(floor(across * 15.0) + 50.0)), 0.95);
-    } else if (surf.a > 0.4) {
+    } else if (surf.a > 0.6) {
         vec2 run = running(px, surf.r * TextureMat[1].w) * surf.g;
         float c = max(0.36 * run.x, run.y);
         // (the game draws the water itself where nothing is)
@@ -126,8 +126,13 @@ void main() {
             // the roller: froth in clots that tumble with the wave (across: the way along the shore and over the wave)
             float roll = smoothstep(0.66, 0.95, foam);
             if (roll > 0.0) {
-                vec2 q = floor(across * 16.0) / 16.0;
-                float clot = 0.30 * noise(q * 2.0) + 0.35 * noise(q * 5.0 + 13.0) + 0.35 * noise(q * 11.0 + 29.0);
+                // the froth goes with the wave: patterns carried along for 0.6 s take turns
+                float clot = 0.0, speed = 8.0 * clamp((surf.a - 0.25) / 0.24, 0.0, 1.0);
+                for (int i = 0; i < 2; i++) {
+                    float c = TextureMat[1].z / 0.6 + 0.5 * float(i), t = fract(c);
+                    vec2 q = floor((across - vec2(0.0, speed * (t - 0.5) * 0.6)) * 16.0) / 16.0 + mod(floor(c), 16.0) * step(0.5, speed) * vec2(7.0, 3.0) + float(i) * 41.0;
+                    clot += (1.0 - abs(2.0 * t - 1.0)) * (0.30 * noise(q * 2.0) + 0.35 * noise(q * 5.0 + 13.0) + 0.35 * noise(q * 11.0 + 29.0));
+                }
                 grain = mix(grain, smoothstep(0.25, 0.70, clot), roll);
                 c = mix(c, 1.0 - 0.7 * smoothstep(0.34, 0.24, clot), roll);
             }

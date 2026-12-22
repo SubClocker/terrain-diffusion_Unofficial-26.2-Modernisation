@@ -5,7 +5,8 @@
 
     A vertex of the mesh is marked by the second component of mc_Entity (77). It brings, instead of a colour and light:
       colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (4 blocks = 1),
-             a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added), 1: spray;
+             a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added),
+             0.25..0.49: the froth on it moves along with the wave, at 0..8 blocks/s; 1: spray;
       uv        along the shore and across the wave (spray: the sprite's -1..1);
       light     the smooth normal, octahedral (td_photon_surf_vertex.glsl decodes them).
 
@@ -21,6 +22,7 @@
 uniform ivec3 cameraPositionInt;
 uniform vec3 cameraPositionFract;
 #endif
+uniform vec4 uRiverBox;          // the river texture's NW corner (xy, blocks, relative to the camera's block), its size (z, blocks; 0 none), the waves' clock in cycles of 3.2 s (w)
 
 float td_foam_hash(ivec2 p, uint salt) {
     uint h = uint(p.x) * 0x8da6b343u ^ uint(p.y) * 0xd8163841u ^ salt * 0xcb1ab31fu;
@@ -131,6 +133,11 @@ in vec3 td_surf_normal;
 #define TD_SURF_FRAME float(frameCounter & 63)
 #endif
 
+// (the waves' clock, s: the river texture's uniform carries it)
+#if !defined TD_SURF_CLOCK
+#define TD_SURF_CLOCK (3.2 * uRiverBox.w)
+#endif
+
 bool td_surf_on() { return td_surf1.z > 0.5; }
 
 // The way through the water: no longer than the wave is thick there.
@@ -191,37 +198,53 @@ vec3 td_surf_lumps(vec2 q, uint salt) {
     return vec3(clamp(1.0 + log(sum) / 9.0, 0.0, 1.0), -2.0 * to / sum);
 }
 
+// The froth at q of the sheet's own coordinates: x its lumps, y its grain (0..1 each), zw the slope.
+vec4 td_surf_froth(vec2 q, float footprint, uint salt) {
+    float k = 2.6, lump = 0.0, grain = 0.0;
+    vec2 slope = vec2(0.0);
+    for (int o = 0; o < 4; o++) {
+        // (no octave finer than the pixels can show)
+        float seen = 1.0 - smoothstep(0.25, 0.70, footprint * k);
+        vec3 h = seen > 0.0 ? td_surf_lumps(q * k, salt + uint(o)) : vec3(0.74, 0.0, 0.0);
+        lump += 0.25 * mix(0.74, h.x, seen);
+        slope += h.yz * seen * 0.09;
+        q += (h.yz * 0.20 + 0.3 * td_surf_vnoise(q * k * 0.7, salt + 9u + uint(o))) / k;
+        q = mat2(0.8, 0.6, -0.6, 0.8) * q + 3.7;
+        slope = mat2(0.8, 0.6, -0.6, 0.8) * slope;
+        float sg = 1.0 - smoothstep(0.25, 0.70, footprint * 2.5 * k);
+        grain += 0.25 * mix(0.5, td_surf_vnoise(q * 2.5 * k, salt + 6u + uint(o)), sg);
+        k *= 2.2;
+    }
+    return vec4(lump, grain, slope);
+}
+
 /*
     The surf's foam at a pixel: the net the waves leave behind them, and the roller's thick white water: froth heaped on
-    froth down to the hand's size, tumbling with the wave (their pattern lies in the sheet's own coordinates), with
-    wells of green water between the heaps where it is thinner.
+    froth down to the hand's size, with green water between the clots where it is thinner. The net lies still in the
+    world, the froth goes with the wave: two patterns, carried along for 0.6 s each and faded out before they are put
+    back, take turns.
 */
 float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float light) {
     float foam = td_foam(scene_xz, td_surf0.x, footprint, relief, light);
     float roll = smoothstep(0.66, 0.95, td_surf0.x);
     if (roll > 0.0) {
         vec2 q = td_surf1.xy + 0.35 * vec2(td_surf_vnoise(td_surf1.xy * 1.3, 83u), td_surf_vnoise(td_surf1.xy * 1.3 + 9.0, 84u));
-        float k = 2.6, sum = 0.0, lump = 0.0, grain = 0.0;
-        vec2 slope = vec2(0.0);
-        for (int o = 0; o < 4; o++) {
-            // (no octave finer than the pixels can show)
-            float seen = 1.0 - smoothstep(0.25, 0.70, footprint * k);
-            vec3 h = seen > 0.0 ? td_surf_lumps(q * k, 81u + uint(o)) : vec3(0.74, 0.0, 0.0);
-            lump += 0.25 * mix(0.74, h.x, seen);
-            slope += h.yz * seen * 0.09;
-            q += (h.yz * 0.20 + 0.3 * td_surf_vnoise(q * k * 0.7, 90u + uint(o))) / k;
-            q = mat2(0.8, 0.6, -0.6, 0.8) * q + 3.7;
-            slope = mat2(0.8, 0.6, -0.6, 0.8) * slope;
-            float kg = 6.5 * k / 2.6, sg = 1.0 - smoothstep(0.25, 0.70, footprint * kg);
-            grain += 0.25 * mix(0.5, td_surf_vnoise(q * kg, 87u + uint(o)), sg);
-            k *= 2.2;
+        float speed = 8.0 * clamp((td_surf0.w - 0.25) * (1.0 / 0.24), 0.0, 1.0);
+        vec4 f;
+        if (speed < 0.2) {
+            f = td_surf_froth(q, footprint, 100u);
+        } else {
+            float c = TD_SURF_CLOCK * (1.0 / 0.6), t = fract(c), w = 1.0 - abs(2.0 * t - 1.0), t2 = fract(c + 0.5);
+            uint n = uint(int(floor(c)) & 63), n2 = uint(int(floor(c + 0.5)) & 63);
+            vec4 f1 = td_surf_froth(q - vec2(0.0, speed * 0.6 * (t - 0.5)), footprint, 100u + 32u * n);
+            vec4 f2 = td_surf_froth(q - vec2(0.0, speed * 0.6 * (t2 - 0.5)), footprint, 116u + 32u * n2);
+            // (the mean of two patterns is flatter than either)
+            f = (mix(f2, f1, w) - vec4(0.74, 0.5, 0.0, 0.0)) / sqrt(w * w + (1.0 - w) * (1.0 - w)) + vec4(0.74, 0.5, 0.0, 0.0);
         }
-        light = mix(light, clamp(0.16 + 0.62 * lump + 0.62 * grain, 0.0, 1.08), roll);
-        relief = mix(relief, -slope, roll);
-        // green water shows between the clots, the more the thinner the froth
+        light = mix(light, clamp(0.16 + 0.62 * f.x + 0.62 * f.y, 0.0, 1.08), roll);
+        relief = mix(relief, -f.zw, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
-        float froth = 1.0 - 0.8 * smoothstep(0.02, -0.12, grain + 0.35 * (lump - 0.74) - mix(0.30, 0.46, thin));
-        foam = mix(foam, froth, roll);
+        foam = mix(foam, 1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin)), roll);
     }
     return foam;
 }

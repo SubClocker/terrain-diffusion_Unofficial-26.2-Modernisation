@@ -10,7 +10,7 @@ import java.nio.ByteBuffer;
  *
  * <pre>
  * Position       3 float   blocks, from the origin
- * Color          4 ubyte   foam, air, thickness (4 blocks = 1), 0..1/4 the sheet's own waves, 1/2 a river, 1 spray
+ * Color          4 ubyte   foam, air, thickness (4 blocks = 1), 0..1/4 the sheet's own waves, from there to 0.49 the froth's speed, 0.7 a river, 1 spray
  * UV0            2 float   along the shore, across the wave (spray: -1..1; river: its flow, blocks/s)
  * UV2            2 short   the surface's normal, octahedral
  * Normal         4 byte    up (the packs' tangent frame is the still water's)
@@ -52,7 +52,7 @@ final class SurfVertices {
             MemoryUtil.memPutByte(p + 12, unit(v[o + SurfMesh.FOAM]));
             MemoryUtil.memPutByte(p + 13, unit(v[o + SurfMesh.AIR]));
             MemoryUtil.memPutByte(p + 14, unit(v[o + SurfMesh.THICK] * 0.25f));
-            MemoryUtil.memPutByte(p + 15, unit(kind == SurfMesh.RIVER ? 0.5f : kind >= 1f ? 1f : 0.5f * kind));
+            MemoryUtil.memPutByte(p + 15, unit(kind == SurfMesh.RIVER ? 0.7f : kind >= 1f ? 1f : 0.5f * kind));
             MemoryUtil.memPutFloat(p + 16, v[o + SurfMesh.U]);
             MemoryUtil.memPutFloat(p + 20, v[o + SurfMesh.V]);
             // octahedral about y

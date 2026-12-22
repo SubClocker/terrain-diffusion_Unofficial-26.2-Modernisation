@@ -3,7 +3,7 @@
     td_surf1 = vec4(0.0);
     td_surf_normal = vec3(0.0, 1.0, 0.0);
     if (mc_Entity.y > 76.5 && mc_Entity.y < 77.5) {
-        bool td_spray = gl_Color.a > 0.6;
+        bool td_spray = gl_Color.a > 0.85;
         td_surf0 = vec4(gl_Color.rg, 4.0 * gl_Color.b, td_spray ? 0.0 : gl_Color.a);
         td_surf1 = vec4(gl_MultiTexCoord0.xy, 1.0, td_spray ? 1.0 : 0.0);
         vec2 td_o = gl_MultiTexCoord1.xy * (1.0 / 32000.0);

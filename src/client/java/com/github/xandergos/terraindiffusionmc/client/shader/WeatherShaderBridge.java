@@ -1292,8 +1292,8 @@ public final class WeatherShaderBridge {
     public static Vector4f riverBox() {
         riverTextureId();
         Vec3 eye = waveCamera();
-        if (riverShown == null || eye == null) return new Vector4f();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.stepClock();
+        if (riverShown == null || eye == null) return new Vector4f(0f, 0f, 0f, (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
         return new Vector4f((float) (RIVER_CORNER[0] - Math.floor(eye.x)), (float) (RIVER_CORNER[1] - Math.floor(eye.z)),
                 com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(),
                 (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));

@@ -34,7 +34,12 @@ public final class SurfMesh {
     public static final int STRIDE = 12;
     /** {@code kind} of a river's surface: u and v are its flow. */
     static final float RIVER = 2f;
-    /** {@code kind}: 0 the plain sea's waves show in full .. 0.5 only its ripples do (the sheet's own waves carry the rest); 1 spray. */
+    /** The speed of the froth at the top of its range of {@code kind} (blocks/s); the shaders know it too. */
+    static final float FROTH = 8f;
+    /**
+     * {@code kind}: 0 the plain sea's waves show in full .. 0.5 only its ripples do (the sheet's own waves carry the rest),
+     * from there to 0.98 the froth moves along with the wave, at {@link #FROTH} blocks/s at the top; 1 spray.
+     */
     public static final int X = 0, Y = 1, Z = 2, FOAM = 3, AIR = 4, THICK = 5, KIND = 6, U = 7, V = 8, NX = 9, NY = 10, NZ = 11;
 
     public float[] vertices = new float[1 << 16];
@@ -277,13 +282,14 @@ public final class SurfMesh {
                 float h = here ? (float) (height(f, j, r, at[i], p, tb) * fade) : 0f;
                 h *= (float) (1 - smooth01((at[i] - r.shore + 2.5) / 3.5));
                 shape(p, f.plunge[j], h, r.depth[(int) s]);
+                float speed = (float) Math.sqrt(field.sea.g() * (r.depth[(int) s] + h));
                 double rear = Math.max(back, Math.min(ahead, s + fx[0])), frontS = Math.max(rear, Math.min(ahead, s + fx[P - 1]));
                 for (int k = 1; k <= K; k++) trough(first, row, cols, col++, r, from + (rear - from) * k / (K + 1.0), past, ps, j, t, foam, h > 0.05f || at[i] > 0 ? 1 : 0);
                 for (int q = 0; q < P; q++) {
                     double sq = Math.max(back, Math.min(ahead, s + fx[q]));
                     float yq = fy[q] * h;
                     if (sq <= back + 1e-6 && back > 0 || sq >= ahead - 1e-6 && q > BreakerTable.REAR + 2) yq = Math.min(yq, 0.1f * h);
-                    float thick = 4f, white = 0, air = 0;
+                    float thick = 4f, white = 0, air = 0, kind = 0.5f * Math.min(1f, h / 0.25f);
                     boolean lip = q >= BreakerTable.REAR - 1 && q < P - BreakerTable.FACE;
                     if (lip) {
                         // how much water there is behind the surface: the lip runs out to a thin edge
@@ -297,6 +303,8 @@ public final class SurfMesh {
                     if (foam && h > 0.04f) {
                         white = roller(p, f.plunge[j], q);
                         air = (float) smooth01((p - 0.6) / 1.2);
+                        // the roller goes with the wave; behind it the foam stays where it is
+                        if (h > 0.25f) kind += (float) (0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * smooth01((q - 0.35 * BreakerTable.REAR) / (0.5 * BreakerTable.REAR)));
                         // the roller is a heap of tumbling lumps, not a ramp
                         double rough = h * 0.17 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.55) / 0.4) * Math.min(1, 4 * fy[q]);
                         if (rough > 0.01) {
@@ -306,7 +314,7 @@ public final class SurfMesh {
                             sq = Math.max(back, Math.min(ahead, sq + rough * (0.9 * n2 + 0.5 * n1)));
                         }
                     }
-                    put(first, row, cols, col++, r, sq, yq, white, air, Math.min(4f, thick), 0.5f * Math.min(1f, h / 0.25f), past, ps, j, t, foam);
+                    put(first, row, cols, col++, r, sq, yq, white, air, Math.min(4f, thick), kind, past, ps, j, t, foam);
                 }
                 from = frontS;
                 // coming down

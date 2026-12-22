@@ -16,7 +16,6 @@
 #include "/include/td/td_photon_surf.glsl"
 
 uniform sampler2D uRiverTex;     // 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
-uniform vec4 uRiverBox;          // its NW corner (xy, blocks, relative to the camera's block), its size (z, blocks; 0 none), the clock in cycles (w)
 
 const float TD_RIVER_CYCLE = 3.2;   // s
 
