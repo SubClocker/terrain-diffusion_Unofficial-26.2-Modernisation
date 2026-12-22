@@ -1145,6 +1145,20 @@ public final class SurfField {
         return crest + (z - midZ) * Math.cos(sea.dir) - (x - midX) * Math.sin(sea.dir);
     }
 
+    /** The way the waves run onto the shore nearest to (x, z), in degrees from east towards south; NaN without one. */
+    double shoreward(double x, double z) {
+        double best = Double.MAX_VALUE, way = Double.NaN;
+        for (List<Ray> chain : chains) {
+            for (Ray r : chain) {
+                double away = Math.hypot(r.x[r.shore] - x, r.z[r.shore] - z);
+                if (away >= best) continue;
+                best = away;
+                way = Math.toDegrees(Math.atan2(r.dz[r.shore], r.dx[r.shore]));
+            }
+        }
+        return way;
+    }
+
     /** First and last travel time over all paths (s), with their shifts. */
     public double[] span() {
         double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
