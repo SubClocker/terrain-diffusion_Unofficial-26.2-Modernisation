@@ -165,14 +165,12 @@ public final class SiteClimate {
 
     /**
      * How well a climate from {@link #at} keeps stock through the year on grass and hay, 0..{@value #HERDING_BEST},
-     * where grain does not ripen. Icelandic hay loses about 1 t/ha for each degree the year is colder and gives about
-     * 4 t/ha at a mean of 4-5 degC, so there is none left near 0-1 degC: 200 degree-days above 5 degC in a year like
-     * Iceland's. Reykjavik has 750, the Faroes 860, inner south Greenland (sheep farms, and the Norse before them) 530,
-     * Vardo 420, Nuuk 120.
+     * where grain does not ripen: nothing below 200 degree-days above 5 degC a year, all from 900. Assumed limits, set
+     * by eye between coasts known for their sheep and coasts without any; not from a checked source.
      */
     static float herding(float[] c) {
         if (c == null || c[0] < -30f) return 0f;
-        return HERDING_BEST * hay(c) * smooth(warmth(c[1], c[2]), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));   // (the highest hamlets on Earth: 5,100 m)
+        return HERDING_BEST * hay(c) * smooth(warmth(c[1], c[2]), 0.75f, 0.25f) * (1f - smooth(c[0], 4000f, 5200f));
     }
 
     /** How far grass makes hay for the winter in a climate from {@link #at}, 0..1; the figures are at {@link #herding}. */
@@ -192,8 +190,8 @@ public final class SiteClimate {
     /**
      * Fishing and hunting settlements per km of a cold coast (as the crow flies), from {@link #at}, where grain does
      * not ripen. One in 12-13 km with 8 months of open water, 25 km with 5.5, 45 km with 4.6, 90 km with 3.9, nearly
-     * none below 3 months; and none where the warmest month stays below 3 degC. The coasts this follows (Finnmark,
-     * west Greenland, Upernavik, Qaanaaq) are in wiki/Settlements.md.
+     * none below 3 months; and none where the warmest month stays below 3 degC. Assumed densities, not from a checked
+     * source.
      */
     static float fishingDensity(float[] c) {
         if (c == null) return 0f;

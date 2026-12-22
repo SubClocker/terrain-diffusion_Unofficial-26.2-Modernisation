@@ -57,22 +57,9 @@ follows it: hay meadows and pasture instead of wheat, a harbour instead of roads
 - None stand on ice caps, by glacier fronts (the mod's glaciers lie at least 540 m above the lowest summer a fishing
   place accepts) or in polar desert.
 
-What the limits follow. "Own estimate" marks lengths of coast measured roughly on a map by us, not taken from the source.
-
-| Place | Settlements | Used as | Source |
-|---|---|---|---|
-| Finnmark, Norway, about 1520 | 33 fishing villages, about 2,000 people; some 500 km of coast (own estimate) | one per 15 km | [Henriksen, Ottar](https://septentrio.uit.no/index.php/ottar/article/download/7954/8517/35766) |
-| West Greenland | 17 towns and 54 settlements on the whole island, no roads between towns | small, far apart, by sea only | [Royal Greenland](https://royalgreenland.com/piujuartitsineq/ulluinnarni-piujuartisineq/closest-to-the-fish), [Greenland in Figures 2022](https://stat.gl/publ/en/GF/2022/pdf/Greenland%20in%20Figures%202022.pdf) |
-| Upernavik, Greenland (73 N) | a town and 10 settlements; some 270 km of coast (own estimate) | one per 25 km | Statistics Greenland, bank.stat.gl |
-| Qaanaaq, Greenland (77 N) | a town and 3 settlements with about 150 people; some 200 km (own estimate) | the edge of what is possible | Avannaata municipal plan |
-| Nunatsiavut, Labrador | 5 communities of 177 to 1,125 people | rare larger places | [Canadian Encyclopedia](https://www.thecanadianencyclopedia.ca/en/article/nunatsiavut) |
-| Faroe Islands | about 120 towns and villages on 17 islands, nearly all by the sea; 70,000 sheep | the dense end | [Euraxess Faroe Islands](https://euraxess.fo:443/faroe-islands/information-assistance/culture-and-society) |
-| South Greenland | 38 sheep farms in 2018; stock indoors from October to May | the cold limit of herding | [Open Agriculture 2020](https://pure.au.dk/ws/files/223546867/10.1515_opag_2020_0009.pdf) |
-| Iceland | hay falls by about 1 t/ha for each degree the year is colder | the fall of herding with cold | [Jokull 1969](https://timarit.is/page/6575528), [Parry, Carter and Konijn 1988](https://pure.iiasa.ac.at/id/eprint/13016/) |
-
-The degree-days and months of open water used to place these on one scale are our own reckoning from remembered climate
-normals of the stations, not from a published table; the open-water months count air above -1.8 degC, the freezing point
-of sea water, not ice charts.
+The limits and distances here are assumptions of the mod, set so that the coldest coasts carry a few hamlets far apart
+and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
+-1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
 
 ## Layout
 
