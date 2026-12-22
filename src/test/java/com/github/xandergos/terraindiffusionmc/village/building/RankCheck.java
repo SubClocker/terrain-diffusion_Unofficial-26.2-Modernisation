@@ -20,7 +20,8 @@ import java.util.TreeMap;
  * Self-checking test that a building can be done up or run down in place (run its main; optional arguments: seeds per case, types or
  * "all", a tradition). The same plot and seed is drawn at every wealth and state of repair and compared cell by cell: the shape of
  * every wall, floor, ceiling, door, stair, bed and built-in piece must be the same, only its material may differ. Free to differ are
- * loose furniture, what hangs outside on the walls or stands in the garden, and holes a ruin has in the roof over its loft.
+ * loose furniture and what hangs outside on the walls or stands in the garden. A ruin may also lack doors and windows, and from the
+ * tops of its walls upwards whatever has fallen.
  * Prints per type how many blocks a step up or down changes, for the villagers who will do the work.
  */
 public final class RankCheck {
@@ -92,7 +93,7 @@ public final class RankCheck {
             int i = a.k.index(x, y, z);
             if (a.k.loose.get(i) || b.k.loose.get(i)) continue;
             if (y >= 0 && fitting(p, a, i) && fitting(q, b, i)) continue;   // shutters, a pot, a creeper, a fence in the garden
-            if (ruin && y > a.k.loft.get(x, z, 999) && (q.isAir() || q.getBlock() instanceof net.minecraft.world.level.block.StairBlock && p.getBlock() instanceof net.minecraft.world.level.block.StairBlock)) continue;   // a stair turns when its neighbour is gone
+            if (ruin && (y >= b.k.fallen || q.isAir() && !Kit.full(p) && !(p.getBlock() instanceof net.minecraft.world.level.block.StairBlock || p.getBlock() instanceof net.minecraft.world.level.block.SlabBlock))) continue;
             bad.add("(" + x + "," + y + "," + z + ") " + Look.name(p) + " and " + Look.name(q));
         }
         return n;

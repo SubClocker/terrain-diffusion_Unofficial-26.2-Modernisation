@@ -64,6 +64,7 @@ final class Industry {
             case MINE_SHAFT -> b.shaft();
             case SMELTER -> b.smelter();
             case QUARRY -> b.quarry();
+            case WAREHOUSE -> b.warehouse();
             case BRICKWORKS -> b.brickworks();
             case CHARCOAL_BURNERS -> b.charcoal();
             case SAWMILL -> b.sawmill();
@@ -294,6 +295,73 @@ final class Industry {
     }
 
     // ================================================================================================= stone and clay
+
+    /**
+     * A warehouse: stone below with a wide door to the quay, a store under the roof with a loading door and the beam of a hoist over
+     * it. Casks, bales and crates stand in rows with a way between them; what they are goes by the trade of the place.
+     */
+    private void warehouse() {
+        int w = k.w, d = k.d, c = w / 2, up = 4, high = 7;
+        boolean jl = k.s.joinLeft(), jr = k.s.joinRight();
+        Box b = new Box(jl ? 0 : 1, 1, w - 1 - (jr ? 0 : 1), d - 2);
+        java.util.List<Box> all = java.util.List.of(b);
+        Wall low = l.single == Wall.MUD || l.single == Wall.LIME ? l.single : l.t == Tradition.TROPICS || l.t == Tradition.BOREAL || l.t == Tradition.NORTH_COAST ? Wall.BOARDS : Wall.STONE;
+        Wall over = low == Wall.STONE && k.chance(0.5) ? Wall.STONE : low == Wall.STONE ? l.above == Wall.PLASTER || l.above == Wall.BRICK ? l.above : Wall.BOARDS : low;
+        f.floor(b, -1, l.stone);
+        f.hollow(b, 0, high);
+        sh.storey(b, all, 0, up - 1, low, false);
+        sh.storey(b, all, up, high - 1, over, false);
+        for (Direction q : Frame.SIDES) sh.plate(f.face(b, q), high, over);
+        sh.roof(b, high + 1, false, false, 1, true);
+        for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) k.set(x, up - 1, z, z % 3 == 1 ? Frame.log(l.post, Direction.Axis.X) : l.board);
+        // ---- front: cart door, loading door above it, hoist
+        Face a = f.face(b, Direction.NORTH);
+        int m = c - b.x0();
+        for (int i = m - 1; i <= m + 1; i++) { for (int y = 0; y < 3; y++) a.set(i, y, 0, Frame.AIR); a.set(i, 3, 0, Frame.log(l.post, Direction.Axis.X)); }
+        for (int s = -1; s <= 1; s += 2) for (int y = 0; y < 4; y++) { if (low == Wall.STONE) a.paint(m + 2 * s, y, l.quoin); else a.set(m + 2 * s, y, 0, l.post); if (y < 3 && w > 9) a.put(m + 3 * s, y, 1, Kit.shutter(B(l.frameWood + "_trapdoor"), Direction.NORTH)); }
+        for (int y = up; y < up + 2; y++) a.set(m, y, 0, Frame.AIR);
+        f.door(a, m, up, l.door, false);
+        for (int y = up; y < up + 3; y++) for (int s = -1; s <= 1; s += 2) a.set(m + s, y, 0, l.post);
+        a.set(m, up - 1, 1, top(l.boardSlab));   // a sill to stand on
+        for (int s = -1; s <= 1; s += 2) if (w > 9) { a.set(m + 3 * s, up + 1, 0, l.bars); }
+        a.set(m, high, 0, Frame.log(l.post, Direction.Axis.Z));
+        a.set(m, high, 1, Frame.log(l.post, Direction.Axis.Z));
+        a.set(m, high - 1, 1, B("iron_chain"));
+        // ---- slits for air along the sides
+        for (Direction q : new Direction[]{Direction.EAST, Direction.WEST}) if (!sh.party(q, b)) {
+            Face s = f.face(b, q);
+            for (int i = 3; i < s.n - 2; i += 4) { s.set(i, 1, 0, l.bars); s.set(i, up + 1, 0, l.bars); }
+        }
+        // ---- the stair along the back, goods in rows, the way between them free
+        boolean left = k.chance(0.5);
+        int sx = left ? b.x0() + 1 : b.x1() - 1, sz = b.z1() - 1 - up;
+        f.flight(sx, 0, sz, Direction.SOUTH, up, l.boardStair, null);
+        for (int z = sz; z < sz + up - 1; z++) k.set(sx, up - 1, z, Frame.AIR);
+        for (int z = sz - 0; z < sz + up - 1; z++) k.set(sx + (left ? 1 : -1), up, z, l.fence);
+        k.set(sx, up, sz - 1, l.fence);
+        String[][] trades = {{"barrel", "barrel", "hay_block"}, {"white_wool", "brown_wool", "barrel"}, {"barrel", "dried_kelp_block", "barrel"}, {"sponge", "barrel", "barrel"}, {"stripped_oak_wood", "barrel", "spruce_planks"}};
+        String[] t = trades[(int) (k.roll(71) * trades.length)];
+        if (t[0].equals("sponge")) t = new String[]{"barrel", l.p.arid() ? "melon" : "pumpkin", "barrel"};
+        Room r = in.room(b.grow(-1), 0, up - 1, new int[]{sx, sz - 1}), o = in.room(b.grow(-1), up, high, new int[]{sx, sz + up}, new int[]{sx, sz + up - 1}, new int[]{sx + (left ? 1 : -1), sz + up - 1}, new int[]{c, b.z0() + 1});
+        for (int z = b.z0() + 1; z < b.z1(); z++) { r.keep(c, z); o.keep(c, z); }
+        for (Room q : new Room[]{r, o}) for (int side = -1; side <= 1; side += 2) for (int z = b.z0() + 2; z < b.z1(); z++) {
+            int x = side < 0 ? b.x0() + 1 : b.x1() - 1, bay = Math.floorDiv(z - b.z0() - 1, 3);
+            if ((z - b.z0() - 1) % 3 == 2 || k.h(side, 40 + q.y, bay) < 0.25 || !q.free(x, z)) continue;
+            BlockState g = goods(t[(int) (k.h(side + 5, 50 + q.y, bay) * t.length)]);
+            if (!q.put(x, z, g)) continue;
+            if (k.h(x, 60 + q.y, z) < 0.6) k.set(x, q.y + 1, z, g);
+            if (w > 9 && k.h(x, 70 + q.y, z) < 0.45) q.put(x - side, z, g);
+        }
+        in.lamps(r);
+        in.lamps(o);
+        // ---- before the door: casks waiting for the ship
+        k.put(b.x0() + (left ? 0 : b.w() - 1), 0, 0, Inside.barrel());
+        Face front = f.face(b, Direction.NORTH);
+        front.put(m - 2, 2, 1, facing(B("wall_torch"), Direction.NORTH));
+        k.doorAt(c, 0, BuildingCatalogue.DOOR_CART);
+    }
+
+    private static BlockState goods(String n) { return n.equals("barrel") ? Inside.barrel() : B(n); }
 
     /**
      * A quarry: a ramp from the way down to a flat floor six blocks deep between upright faces of bare rock, cut in benches with the
