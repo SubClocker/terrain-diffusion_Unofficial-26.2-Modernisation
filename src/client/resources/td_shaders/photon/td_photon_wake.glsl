@@ -4,7 +4,7 @@
     the player (WakeField, WakeWaves: still pictures, as such waves stand still while the water runs through them), and what
     moves in them: the eddies that break off left and right in turn and drift down the wake.
 
-    All of it lies in the river texture (uRiverTex, 1024 x 1536), so that no further texture unit is needed:
+    All of it lies in the river texture (uRiverWakeTex, 1024 x 1536), so that no further texture unit is needed:
       rows    0..1023  8 texels a block, 128 x 128 blocks, a block's place in it being its coordinates modulo 128:
                        slope x, slope z, white water 0..1, how much slower than the river the water is 0..1
       rows 1024..1279  from the left: the river itself (td_photon_river.glsl), 1 texel a block; the same as above averaged to
@@ -97,10 +97,10 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
     float fade = uWakeBox.z > 0.0 ? 1.0 - smoothstep(0.8 * uWakeBox.z, uWakeBox.z, length(scene_xz)) : 0.0;
     if (fade <= 0.0) return w;
     vec2 q = uWakeBox.xy + cameraPositionFract.xz + scene_xz;
-    vec4 at = textureLod(uRiverTex, td_wake_at(q, 2.0, vec2(512.0, 1024.0)), 0.0);
+    vec4 at = textureLod(uRiverWakeTex, td_wake_at(q, 2.0, vec2(512.0, 1024.0)), 0.0);
     if (at.w <= 0.0) return w;   // (nothing stands near here)
     vec2 part = q - 128.0 * floor(q * (1.0 / 128.0));
-    vec4 own = texelFetch(uRiverTex, ivec2(768, 1024) + min(ivec2(part * 2.0), ivec2(255)), 0);
+    vec4 own = texelFetch(uRiverWakeTex, ivec2(768, 1024) + min(ivec2(part * 2.0), ivec2(255)), 0);
     vec2 side = vec2(-dir.y, dir.x), way = vec2(0.0), dimple = vec2(0.0);
     float swirl = 0.0, rolled = 0.0;
     float wide = max(own.x, 0.1);
@@ -139,16 +139,16 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
     float t = smoothstep(0.10, 0.30, footprint);
     vec4 still = vec4(0.0), moved = vec4(0.0);
     if (t < 1.0) {
-        still = textureLod(uRiverTex, td_wake_at(q, 8.0, vec2(0.0)), 0.0);
-        moved = textureLod(uRiverTex, td_wake_at(q - way, 8.0, vec2(0.0)), 0.0);
+        still = textureLod(uRiverWakeTex, td_wake_at(q, 8.0, vec2(0.0)), 0.0);
+        moved = textureLod(uRiverWakeTex, td_wake_at(q - way, 8.0, vec2(0.0)), 0.0);
     }
     if (t > 0.0) {
-        still = mix(still, textureLod(uRiverTex, td_wake_at(q, 2.0, vec2(256.0, 1024.0)), 0.0), t);
-        moved = mix(moved, textureLod(uRiverTex, td_wake_at(q - way, 2.0, vec2(256.0, 1024.0)), 0.0), t);
+        still = mix(still, textureLod(uRiverWakeTex, td_wake_at(q, 2.0, vec2(256.0, 1024.0)), 0.0), t);
+        moved = mix(moved, textureLod(uRiverWakeTex, td_wake_at(q - way, 2.0, vec2(256.0, 1024.0)), 0.0), t);
     }
     w.grad += fade * (still.xy * (1.0 - smoothstep(0.7, 2.0, footprint)) + dimple * (1.0 - smoothstep(0.1, 0.4, footprint)));
     // (the bubbles in the water: the foam's mean round about)
-    w.air = fade * clamp(1.5 * textureLod(uRiverTex, td_wake_at(q - way, 2.0, vec2(256.0, 1024.0)), 0.0).z, 0.0, 1.0);
+    w.air = fade * clamp(1.5 * textureLod(uRiverWakeTex, td_wake_at(q - way, 2.0, vec2(256.0, 1024.0)), 0.0).z, 0.0, 1.0);
     float white = clamp(moved.z + 0.5 * swirl * smoothstep(0.7, 4.0, speed) * (0.3 + moved.w) + 0.55 * rolled * smoothstep(0.4, 1.4, speed) * (1.0 - moved.z), 0.0, 1.0);
     if (white > 0.004) {
         // a pattern in the thing's own frame, so that it needs no turning of world coordinates: the stream takes the shreds
@@ -183,7 +183,7 @@ float td_wake_heave(vec3 world_pos) {
     if (fade <= 0.0) return 0.0;
     vec2 q = uWakeBox.xy + o;
     q -= 128.0 * floor(q * (1.0 / 128.0));
-    return fade * texelFetch(uRiverTex, ivec2(768, 1024) + ivec2(q + 0.5) * 2, 0).z;
+    return fade * texelFetch(uRiverWakeTex, ivec2(768, 1024) + ivec2(q + 0.5) * 2, 0).z;
 }
 
 #endif // TD_PHOTON_WAKE_INCLUDED

@@ -10,8 +10,8 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ShortBuffer;
 
 /**
- * The texture that holds the river ({@link RiverSurface}) and the wakes in it ({@link WakeField}), {@code uRiverTex} of the
- * shader packs: one texture, as the packs' water programs have no texture unit to spare. Its layout is told in
+ * The texture that holds the river ({@link RiverSurface}) and the wakes in it ({@link WakeField}), {@code uRiverWakeTex} of
+ * the shader packs: one texture, as the packs' water programs have no texture unit to spare. Its layout is told in
  * {@code td_photon_wake.glsl}. Render thread.
  */
 public final class WakeTexture {

@@ -1,6 +1,6 @@
 /*
     Terrain Diffusion (added to a local copy of Photon by the mod's patcher).
-    The surface of running water: it moves at the river's own speed and direction (uRiverTex, from the hydraulics that
+    The surface of running water: it moves at the river's own speed and direction (uRiverWakeTex, from the hydraulics that
     also push swimmers), and its look follows from that speed.
 
       - Boils and ripples ride on the water: noise carried along with the flow. The flow differs from place to place, so
@@ -15,13 +15,13 @@
 
 #include "/include/td/td_photon_surf.glsl"
 
-uniform sampler2D uRiverTex;     // (from texel 0, 1024 on, 256 x 256) 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
+uniform sampler2D uRiverWakeTex;     // (from texel 0, 1024 on, 256 x 256) 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
 
 #include "/include/td/td_photon_wake.glsl"
 
 // The river's texel at uv (0..1) of its box, in the texture it shares with the wakes.
 vec4 td_river_texel(vec2 uv) {
-    return textureLod(uRiverTex, (vec2(0.0, 1024.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
+    return textureLod(uRiverWakeTex, (vec2(0.0, 1024.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
 }
 
 const float TD_RIVER_CYCLE = 3.2;   // s
