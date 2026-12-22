@@ -181,13 +181,21 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   there: each line of sight is bent by the waves (index of refraction 1.33) and shows the place of the slope where it comes
   down, with ripple marks in the sand and, with *Water Caustics* on, the net of light. The steps' shaded sides would show as
   dark bands along the shore. Whatever stands or swims in the water is drawn as it is. Through the thrown lip you see the wave
-  behind it, in the shade of the tube. **Other packs do not get it**: their shores stay as they are.
+  behind it, in the shade of the tube. Photon lights water as a stuff like wax: half of the sun's light on its surface and
+  a lot that shines through it. On the bed, the sand and the foam that the sheet shows, this made everything milky white, so
+  there the surf takes ordinary light; what shines through a wave is worked out from its thickness. Photon also looks for what
+  the water mirrors among the solid blocks only: a wave's steep face would mirror the bed under the water before it, in full
+  sun, so what lies below the face is not mirrored. **Other packs do not get it**: their shores stay as they are.
 - **Inland** nothing is worked out and nothing drawn.
 
 The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
 are not loaded, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
 same waves, whitecaps and colour. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
 under 0.08 m there is none. The wet sand's edge is worked out for each pixel from the distance to it.
+
+Two checks in the source code go over what no one could look at by hand: `SurfShoreCheck` (28 made-up shores, from inlets of 12
+blocks to a wild coast: no folded or doubled sheets) and `SurfSeasCheck` (seas from 0.2 to 10 m on three coasts: every mesh can be
+made). Should a sheet fail all the same, it is left out, the log says for which sea, at most once a minute, and the next is tried.
 
 **What it costs.** Counted in the test scenes (a beach seen from its top and from above, a rock coast; 854 × 480, without a
 shader pack), so not dependent on the computer:
