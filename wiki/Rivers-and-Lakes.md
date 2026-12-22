@@ -445,10 +445,27 @@ mobs, in main rivers, tributaries and small streams alike.
 - **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
   size, **mobs** by theirs; a large animal stands where a small one is swept away.
 - `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
-- It works in and above the river's bed, not in caves below it, only in the overworld of a Terrain Diffusion world, and
-  only where the terrain has already been generated. **In multiplayer** the server decides, and sends the flow around
+- It works in and above the river's bed, not in caves below it, and only in the overworld of a Terrain Diffusion world.
+  **In multiplayer** the server decides, and sends the flow around
   them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
   mobs are.
+
+**Ice.** Fast water never freezes, neither when the world is made nor later in any frost:
+
+- **From 0.6 m/s** at its mean flow a river stays open. Above about that speed the current keeps mixing the skim ice
+  under and carries the crystals off, so no sheet can close (Matoušek 1984; Ashton 1986). Most rivers and brooks of the
+  table above run faster than that in mid-stream.
+- **The slow edges of a fast river stay open too**: all of a river within 12 blocks of fast water does, otherwise ice
+  would close in from the banks block by block. A lake stays open for 2 blocks around a fast inlet.
+- **Slow water freezes as before**: lakes, ponds, long pools, creeping side arms and river mouths.
+- **Old ice melts.** Ice that lies on fast water, from a world made with an earlier version, turns back into water within
+  some minutes near players, whatever the temperature.
+- Real rivers in the far north do close in winter, because hardly any water runs in them then. The mod's rivers keep their
+  mean flow through the winter, so they stay open.
+
+After a restart the game no longer knows how fast the water runs in land that was made in an earlier session. It works
+this out again in the background, around each player and wherever frost would freeze water, nearest first and one piece of
+256 by 256 blocks at a time. Until then that water neither freezes, nor pushes, nor shows its current.
 
 **What it looks like.** The water moves at the speed and in the direction it pushes you:
 
