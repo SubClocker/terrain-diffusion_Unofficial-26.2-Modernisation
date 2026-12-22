@@ -69,6 +69,16 @@ public final class OnnxModel implements AutoCloseable {
         return runs.get();
     }
 
+    /**
+     * Answers model runs in place of the models: the golden check ({@code GoldenCheck}, in the test sources) plays recorded
+     * runs back through it, so the code around the models can be compared bit by bit and timed without them. Null in the game.
+     */
+    interface Stand {
+        float[] run(String model, Object[][] inputs);
+    }
+
+    static volatile Stand stand;
+
     private final OrtEnvironment env;
     /** The model the sessions are made from: the optimized one, or the source where optimizing failed. */
     private Path modelPath;
@@ -80,6 +90,10 @@ public final class OnnxModel implements AutoCloseable {
 
     public OnnxModel(Path modelFilePath, String name) {
         this.name = name;
+        if (stand != null) {
+            this.env = null;
+            return;
+        }
         try {
             long start = System.currentTimeMillis();
             this.env = OrtEnvironment.getEnvironment(OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR);
@@ -113,7 +127,7 @@ public final class OnnxModel implements AutoCloseable {
             Files.createDirectories(optimizedModelPath.getParent());
             Path temporaryOptimizedModelPath = optimizedModelPath.resolveSibling(optimizedModelPath.getFileName() + ".tmp");
             Files.deleteIfExists(temporaryOptimizedModelPath);
-            OrtSession.SessionOptions optimizationOptions = new OrtSession.SessionOptions();
+            OrtSession.SessionOptions optimizationOptions = sessionOptions();
             optimizationOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.EXTENDED_OPT);
             optimizationOptions.setOptimizedModelFilePath(temporaryOptimizedModelPath.toAbsolutePath().toString());
             try (OrtSession ignored = createSession(sourceModelPath, optimizationOptions)) {
@@ -157,7 +171,7 @@ public final class OnnxModel implements AutoCloseable {
         this.modelPath = path;
         long kilobytes = Files.size(path) / 1024;
         if ("cpu".equals(TerrainDiffusionConfig.inferenceDevice())) {
-            OrtSession.SessionOptions sessionOptions = new OrtSession.SessionOptions();
+            OrtSession.SessionOptions sessionOptions = sessionOptions();
             sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             this.cpuSession = createSession(path, sessionOptions);
             this.gpuSession = null;
@@ -167,7 +181,7 @@ public final class OnnxModel implements AutoCloseable {
             return;
         }
         if (!TerrainDiffusionConfig.offloadModels()) {
-            OrtSession.SessionOptions sessionOptions = new OrtSession.SessionOptions();
+            OrtSession.SessionOptions sessionOptions = sessionOptions();
             sessionOptions.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             addGpuProvider(sessionOptions);
             if ("CoreML".equals(resolvedInferenceProvider)) {
@@ -186,6 +200,17 @@ public final class OnnxModel implements AutoCloseable {
         this.modelBytes = Files.readAllBytes(path);
         LOG.info("ONNX model '{}' bytes cached in CPU RAM ({} KB) in {} ms",
                 name, kilobytes, System.currentTimeMillis() - startMillis);
+    }
+
+    /**
+     * Options of a session that writes no messages of its own; what goes wrong in a run still arrives as an exception with the
+     * same text. ONNX Runtime closes itself in a shutdown hook of its own while a model may still run. A run that then needs
+     * more memory fails for want of the runtime's log, and reporting that to the log that is gone took the program down.
+     */
+    private static OrtSession.SessionOptions sessionOptions() throws OrtException {
+        OrtSession.SessionOptions options = new OrtSession.SessionOptions();
+        options.setSessionLogLevel(OrtLoggingLevel.ORT_LOGGING_LEVEL_FATAL);
+        return options;
     }
 
     /**
@@ -260,6 +285,8 @@ public final class OnnxModel implements AutoCloseable {
     }
 
     private float[] runCounted(Object[][] inputs) {
+        Stand s = stand;
+        if (s != null) return s.run(name, inputs);
         if (cpuSession != null) {
             return runWithSession(cpuSession, inputs);
         }
@@ -288,7 +315,7 @@ public final class OnnxModel implements AutoCloseable {
 
     private OrtSession createFallbackCpuSession() {
         try {
-            OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
+            OrtSession.SessionOptions opts = sessionOptions();
             opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             return modelBytes != null ? env.createSession(modelBytes, opts) : createSession(modelPath, opts);
         } catch (OrtException | IOException e) {
@@ -327,7 +354,7 @@ public final class OnnxModel implements AutoCloseable {
         }
 
         try {
-            OrtSession.SessionOptions opts = new OrtSession.SessionOptions();
+            OrtSession.SessionOptions opts = sessionOptions();
             opts.setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT);
             addGpuProvider(opts);
             activeGpuSession = env.createSession(modelBytes, opts);

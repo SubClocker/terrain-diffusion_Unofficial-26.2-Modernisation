@@ -322,6 +322,35 @@ public final class FloraFeature {
     }
 
     /**
+     * Share of its full height that a tree reaches by the warmth of the growing season and by the air its roots get.
+     * Warmth: the sum of the daily means over 5 C, from the year's sine wave (trees reach the tree line at about 300
+     * to 350 day degrees and their full height from about 1,200 on: site indices of northern forests). Air: trees of dry
+     * land stay low on ground that stands wet (pines and birches on bogs 3 to 6 m); those of swamps do not mind.
+     */
+    private static float reach(Species s, FloraFields f, int k) {
+        float t = f.t[k] - 5f, a = 1.414f * f.tStd[k], sum;
+        if (t >= a) sum = 365f * t;
+        else if (t <= -a) sum = 0f;
+        else {
+            double h = Math.acos(-t / a);   // half the season, as an angle
+            sum = (float) (365 / Math.PI * (t * h + a * Math.sin(h)));
+        }
+        float warm = clamp((float) Math.pow(sum / 1200f, 0.7), 0.3f, 1f);
+        float[] w = s.env(Axis.W);
+        boolean swamp = s.maxWater > 0 || w != null && !Float.isNaN(w[1]);
+        return swamp ? warm : warm * (1f - 0.6f * smooth(0.55f, 0.8f, f.w[k]));
+    }
+
+    /** The same for a tree that is planted or comes up by itself; 1 where the climate is not known, and for forms that are low by nature. */
+    public static float reach(String species, TreeForm form, int x, int z) {
+        Species s = FloraCatalogue.get().byId(species);
+        FloraFields f = s == null || s.layer == Layer.S ? null : known(x, z);
+        if (f == null) return 1f;
+        for (Form c : s.cold) if (living(c) == form) return 1f;
+        return reach(s, f, f.k(x, z));
+    }
+
+    /**
      * The woody species that would most likely stand at a place among those {@code of} accepts: by the biome's own
      * list and the climate; null if none could.
      */
@@ -508,19 +537,7 @@ public final class FloraFeature {
     // envelopes
 
     static float trap(float[] t, float v) {
-        if (t == null) return 1f;
-        float a = t[0], b = t[1], c = t[2], d = t[3];
-        if (!Float.isNaN(b) && v < b) {
-            if (Float.isNaN(a)) return 1f;
-            if (v <= a) return 0f;
-            return (v - a) / (b - a);
-        }
-        if (!Float.isNaN(c) && v > c) {
-            if (Float.isNaN(d)) return 1f;
-            if (v >= d) return 0f;
-            return (d - v) / (d - c);
-        }
-        return 1f;
+        return FloraCatalogue.trap(t, v);
     }
 
     private static boolean overlaps(float[] t, float lo, float hi) {
@@ -1047,25 +1064,6 @@ public final class FloraFeature {
             succFire = false;
         }
 
-        /**
-         * Weight of a species in the canopy of a stand whose trees grew up in relative light {@code l}, after the
-         * juvenile growth of SORTIE (Pacala et al. 1993, 1996): a Michaelis-Menten response
-         * {@code G = a l / (a / s + l)} whose asymptote {@code a} is high for light-demanding species and whose
-         * slope at low light {@code s} is high for shade-tolerant ones (from the species' shade tolerance tau; the
-         * curves of tau 0.1 and 0.9 cross at about 30 % light). Growth decides who reaches the canopy, as in
-         * SORTIE's growth-dependent juvenile mortality (Kobe et al. 1995) and FORMIND's light competition (Kohler
-         * and Huth 1998), so the weight is G cubed. After a fire the species that regenerate from serotinous cones,
-         * root suckers or light seed (flags pioneer, fire, clone) arrive first: three times the weight.
-         */
-        static double successionWeight(Species s, float l, boolean fire) {
-            double tau = Math.max(0, Math.min(1, s.tau));
-            double a = 1.6 - tau, half = 0.6 * StrictMath.pow(0.05 / 0.6, tau);
-            double g = a * l / (half + l);
-            double w = g * g * g;
-            if (fire && (s.pioneer || s.fire || s.clone)) w *= 3;
-            return w;
-        }
-
         float stand(Species s, int x, int z) {
             return 0.35f + 0.65f * (1f + nz(STAND, x, z, 101.3f * (s.index + 1))) ;
         }
@@ -1137,7 +1135,7 @@ public final class FloraFeature {
                 double co = zCore(s, k);
                 double wi = s.weight * (rp + co * (1.0 - rp)) * stand(s, x, z) * pow(sf, exp);
                 if (s.oldOnly) wi *= succAge < DEV_OLD ? 0 : 0.35;
-                if (succL >= 0f) wi *= successionWeight(s, succL, succFire);
+                if (succL >= 0f) wi *= s.successionWeight(succL, succFire);
                 w[i] = wi;
                 total += wi;
             }
@@ -1225,6 +1223,15 @@ public final class FloraFeature {
             }
         }
 
+        /**
+         * How far trunks stand apart, as a share of the two crown radii together: crowns of closed forest reach into each other;
+         * trees at the cold limit stand apart, for it is the ground and not the light that they are short of.
+         */
+        private float spread(Tree t) {
+            float apart = t.living == null ? 0f : t.living.flag("apart");
+            return apart > 0f ? apart : THIN;
+        }
+
         /** 1 for a tree that holds its place, a smaller share of its size for a suppressed one, 0 for none. */
         private float survives(Tree t, List<Tree> all) {
             boolean canopy = t.layer == L_C || t.layer == L_E;
@@ -1244,7 +1251,7 @@ public final class FloraFeature {
                 }
                 float ro = rank(o);
                 if (ro < rankT || ro == rankT && (o.x > t.x || o.x == t.x && o.z > t.z)) continue;
-                float reach = Math.min(DM_LIVING, (canopy ? THIN : 0.55f) * (o.radius + t.radius));
+                float reach = Math.min(DM_LIVING, (canopy ? 0.5f * (spread(o) + spread(t)) : 0.55f) * (o.radius + t.radius));
                 if (d2 >= reach * reach) continue;
                 if (!canopy || t.dead || o.dead) {
                     if (d2 < 2.5f || !t.dead) return 0f;
@@ -1265,12 +1272,12 @@ public final class FloraFeature {
         private boolean placeLiving(Tree t, int x, int y, int z) {
             if (!t.exempt && !t.dead && DisturbanceHooks.wouldVeto(seed, x, z)) return false;
             TreeForm lf = t.living;
-            others.begin(t.height, Math.max(1f, t.height * lf.radiusOpen));
+            others.begin(t.height, Math.max(1f, lf.crown(t.height, lf.radiusOpen)));
             for (Tree o : trees) {
                 if (o == t || o.living == null || o.dead || o.snag || o.height < 0.35f * t.height) continue;
                 int ox = o.x - x, oz = o.z - z;
                 if (Math.abs(ox) > DM_LIVING || Math.abs(oz) > DM_LIVING || !f.inside(o.x, o.z)) continue;
-                others.add(ox, oz, f.ground[f.k(o.x, o.z)] - f.ground[f.k(x, z)], o.height, Math.max(1f, o.height * o.living.radiusOpen),
+                others.add(ox, oz, f.ground[f.k(o.x, o.z)] - f.ground[f.k(x, z)], o.height, Math.max(1f, o.living.crown(o.height, o.living.radiusOpen)),
                         o.height * o.living.baseForest);
             }
             plan.form = lf;
@@ -1559,6 +1566,10 @@ public final class FloraFeature {
             return finish(s, x, z, k, s.layer == Layer.U ? L_U : L_S, sAge[k], false, false);
         }
 
+        private float reach(Species s, int k) {
+            return FloraFeature.reach(s, f, k);
+        }
+
         /**
          * Size class, form, crown and death of a tree whose species is decided, from the age of its stand: the
          * development age (stand age times the site's growth, 0.55-1, times a spread of +-25 % between the trees
@@ -1580,13 +1591,14 @@ public final class FloraFeature {
             // everywhere the summer warmth at the tree line itself
             float size = tree ? zBlend(zones.size, k) : 3f;
             if (tree && f.tMax[k] < TREELINE_STUNT) size = Math.min(size, 1f);
+            float reach = tree ? reach(s, k) : 1f;
             if (tree && size < 0.5f) return null;
             if (tree && size < 1.5f) {
                 if (layer == L_E) return null;
                 forms = s.cold.length > 0 ? s.cold : s.small;
                 cls = 0;
                 radius = Math.max(1f, radius - 1f);
-            } else if (vCold < 0.5f && s.cold.length > 0) {
+            } else if ((vCold < 0.5f || lives && reach < 0.45f) && s.cold.length > 0) {
                 forms = s.cold;
                 cls = 0;
                 radius = Math.max(1f, radius - 1f);
@@ -1633,10 +1645,13 @@ public final class FloraFeature {
                 float dev = age * (0.55f + 0.45f * sc) * (0.75f + 0.5f * u(seed, x, z, salt + 5));
                 full = lf.hLo + (lf.hHi - lf.hLo) * (0.7f * u(seed, x, z, salt + 3) + 0.3f * sc);
                 full *= 0.72f + 0.28f * Math.min(vCold, sc);
+                if (cls != 0) full *= reach;
                 // shrubs, understory trees and the stunted trees of the cold limit are as old as they are high
                 years = cls == 0 || layer == L_S || layer == L_U ? lf.years * (0.45f + 0.55f * Math.min(1f, dev / 20f)) : Math.max(dev, 4f);
+                // and at the cold limit they are of every age: they come up one by one, in good years
+                if (cls == 0 && tree) years *= 0.3f + 0.7f * u(seed, x, z, salt);
                 height = Math.max(Math.min(2f, full), TreeLife.heightAt(lf, years, full));
-                radius = Math.max(0.6f, height * 0.5f * (lf.radiusOpen + lf.radiusForest));
+                radius = Math.max(0.6f, lf.crown(height, 0.5f * (lf.radiusOpen + lf.radiusForest)));
             }
             boolean snag = false;
             if ((layer == L_C || layer == L_E) && !dead) {

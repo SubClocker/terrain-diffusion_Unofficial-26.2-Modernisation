@@ -34,6 +34,9 @@ public final class FeatureVersions {
         WorldDeadwood.set(s.getFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE));
         WorldDeadwood.consumePending();
         changed |= WorldSlopes.setFromWorld(s);
+        // worlds made before the setting too: what is not built yet follows it
+        WorldStructures.set(s.getFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT));
+        WorldStructures.consumePending();
         return changed;
     }
 
@@ -43,6 +46,7 @@ public final class FeatureVersions {
         WorldTectonics.set(WorldTectonics.forNewWorld());
         WorldDeadwood.set(WorldDeadwood.pendingOrDefault());
         WorldSlopes.setFromConfig();
+        WorldStructures.set(WorldStructures.pendingOrDefault());
     }
 
     /** A played world without saved settings: the classic versions. */
@@ -51,6 +55,7 @@ public final class FeatureVersions {
         WorldTectonics.set(WorldTectonics.PLACED);
         WorldDeadwood.set(WorldDeadwood.BEFORE);
         WorldSlopes.setFromConfig();
+        WorldStructures.set(WorldStructures.DEFAULT);
     }
 
     /** Stores the current versions in a new world's settings. */
@@ -59,6 +64,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.version());
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.pendingOrDefault());
         WorldSlopes.store(s);
+        s.setFeatureVersion(WorldStructures.KEY, WorldStructures.pendingOrDefault());
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
@@ -67,5 +73,6 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED);
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE);
         WorldSlopes.store(s);
+        s.setFeatureVersion(WorldStructures.KEY, WorldStructures.DEFAULT);
     }
 }

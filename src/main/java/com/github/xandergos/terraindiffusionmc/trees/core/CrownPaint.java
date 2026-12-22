@@ -270,4 +270,22 @@ public final class CrownPaint {
         }
         return o;
     }
+
+    /**
+     * What each colour of a leaf texture is multiplied by to make its mean a plain grey, or null if the texture has
+     * colours of its own. Leaf textures wait for a tint, but few packs keep them quite grey: those of Patrix are off by
+     * 8 to 23 % of their brightest colour, green or autumn leaves painted as they should look by 50 % and more.
+     */
+    public static float[] toGrey(int[] px) {
+        double r = 0, g = 0, b = 0;
+        for (int c : px) {
+            if ((c >>> 24) < 128) continue;
+            r += c >> 16 & 255;
+            g += c >> 8 & 255;
+            b += c & 255;
+        }
+        double most = Math.max(r, Math.max(g, b)), least = Math.min(r, Math.min(g, b)), mean = (r + g + b) / 3;
+        if (least <= 0) return most > 0 ? null : new float[]{1, 1, 1};
+        return most - least > most * 0.35 ? null : new float[]{(float) (mean / r), (float) (mean / g), (float) (mean / b)};
+    }
 }
