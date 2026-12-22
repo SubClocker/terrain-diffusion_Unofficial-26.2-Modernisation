@@ -1015,6 +1015,20 @@ public final class RiverRouter {
         return Math.min(6f, 1.5f + 0.02f * HydroNetwork.width(q));
     }
 
+    /** How much steeper than a valley's side the ground above a cut may stand. */
+    public static final float STEEP = 1.2f;
+
+    /**
+     * Relief version 7: how high (m) over the water's edge the ground a river has not cut down may
+     * stand {@code out} metres from it: at {@link #STEEP} times the slope of the valley's side
+     * there, and steeper farther out (over some 30 m), so a bank is laid back and the mountain
+     * above it left as it is.
+     */
+    public static float laidBack(float slope, float out, float hw) {
+        float far = out / (30f + 0.1f * hw);
+        return STEEP * slope * out * (1f + far * far);
+    }
+
     /** The level a crossing beyond a ridge takes: where the river gets to, less the fall of its rapids. */
     static float gorgeLevel(float natural, float ground) {
         float drop = Math.max(4f, Math.min(24f, 0.08f * (ground - natural)));
@@ -8511,6 +8525,31 @@ public final class RiverRouter {
                 return new float[][]{xr, xc};
             }
 
+            /**
+             * Relief version 7: a river comes down to the sea no deeper in the ground than one of
+             * its size cuts ({@link #maxCut}: the power to cut down grows with discharge and slope,
+             * E = K Q^m S^n), and falls the rest of the way over its cliff, as streams do on steep
+             * coasts, whose valleys hang over the shore. Held to {@link #MOUTH_GRADE} whatever it
+             * carried, a brook of 0.05 m^3/s down a steep coast lay in a canyon cut to sea level,
+             * up to 148 m deep, with sheer walls round its head.
+             *
+             * @param run the levels before the fall to the sea
+             */
+            private void overCliff(int m, float[] oi, float[] oj, float[] ol, float[] run, float[] along, float[] detail) {
+                for (int k = 0; k < m - 1; k++) {
+                    ol[k] = Math.max(ol[k], run[k] - maxCut(q[k], 0.05f));
+                    if (k > 0) ol[k] = Math.min(ol[k], ol[k - 1]);
+                }
+                // over the last stretch, where the ground may fall away between two vertices, the
+                // water keeps to the ground, or it would stand in the air short of the sea
+                for (int k = m - 2; k >= 0 && detail[k] > 0f && along[m - 1] - along[k] < 200f; k--) {
+                    for (int e = 1; e < 8; e++) {
+                        float t = e / 8f, g = Math.max(0f, grid.fine.at(oi[k] + t * (oi[k + 1] - oi[k]), oj[k] + t * (oj[k + 1] - oj[k])));
+                        ol[k] = Math.min(ol[k], Math.max(ol[k + 1], (g - t * ol[k + 1]) / (1f - t)));
+                    }
+                }
+            }
+
             Reach reachOf(int m, boolean mouth, boolean estuary, int lobe) {
                 if (m < 2) return null;
                 float[] oi = new float[m], oj = new float[m], ol = new float[m], hw = new float[m], dp = new float[m],
@@ -8580,6 +8619,7 @@ public final class RiverRouter {
                         float cap = Math.max(0f, (endAlong - along[k]) * MOUTH_GRADE);
                         if (ol[k] > cap && !graded) ol[k] -= (ol[k] - cap) * detail[k];
                     }
+                    if (!graded && lobe < 0 && fineDrainage()) overCliff(m, oi, oj, ol, olRun, along, detail);
                 }
                 // (relief version 7) the width and depth each vertex would take from its banks and
                 // slope, as a share of what its discharge gives, eased along the river below

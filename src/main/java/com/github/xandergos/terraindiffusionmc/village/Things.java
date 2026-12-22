@@ -213,11 +213,30 @@ final class Things {
         });
     }
 
-    /** Pots with plants by a door. */
-    static void pot(Layout l, int x, int z, int y, long h) {
-        Block[] k = {Blocks.POTTED_RED_TULIP, Blocks.POTTED_AZALEA, Blocks.POTTED_FERN, Blocks.POTTED_ALLIUM, Blocks.POTTED_FLOWERING_AZALEA, Blocks.POTTED_OXEYE_DAISY};
-        l.o.set(x, y, z, s(k[(int) Math.floorMod(h, (long) k.length)]));
-        mark(l, x, z);
+    /**
+     * A bed in the paving along a wall, {@code len} long: soil in place of the stones and bushes of one kind that the climate
+     * lets live, the tall one in the middle where three stand together.
+     */
+    static void bed(Layout l, int x, int z, int y, Direction along, int len, Palette p, float mean, long h) {
+        boolean dry = p.arid() || p.tradition() == Tradition.DESERT || p.tradition() == Tradition.SAVANNA;
+        double v = u(h, 5, 8);
+        Block low, tall = null;
+        if (mean < 3) low = v < 0.6 ? Blocks.SPRUCE_LEAVES : Blocks.BUSH;                                // dwarf pine, crowberry
+        else if (dry) low = v < 0.6 ? Blocks.FLOWERING_AZALEA : Blocks.AZALEA;                           // oleander, myrtle
+        else {
+            low = v < 0.4 || mean < 7 ? Blocks.AZALEA : Blocks.FLOWERING_AZALEA;                         // box, rhododendron
+            if (len > 1 && v > 0.3) tall = v < 0.62 ? Blocks.ROSE_BUSH : v < 0.84 ? Blocks.LILAC : Blocks.PEONY;
+        }
+        BlockState soil = s(dry ? Blocks.COARSE_DIRT : mean < 3 ? Blocks.PODZOL : Blocks.GRASS_BLOCK);
+        for (int k = 0; k < len; k++) {
+            int bx = x + along.getStepX() * k, bz = z + along.getStepZ() * k;
+            l.o.set(bx, y - 1, bz, soil);
+            if (tall != null && k == len / 2) {
+                l.o.set(bx, y, bz, s(tall).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
+                l.o.set(bx, y + 1, bz, s(tall).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+            } else l.o.set(bx, y, bz, low == Blocks.SPRUCE_LEAVES ? leaves("spruce_leaves") : s(low));
+            mark(l, bx, bz);
+        }
     }
 
     /** Rail to tie horses to: two posts and a bar, {@code len} long. */
@@ -502,10 +521,53 @@ final class Things {
 
     // ================================================================================================= trees
 
-    enum Tree { PLANE, LINDEN, WALNUT, POPLAR, CYPRESS, OLIVE, FRUIT, BIRCH, PINE, ACACIA, PALM, NONE }
+    enum Tree {
+        PLANE, LINDEN, OAK, WALNUT, CHESTNUT, WILLOW, POPLAR, CYPRESS, OLIVE, FRUIT, BIRCH, PINE, STONE_PINE, ACACIA, PALM, COCONUT, SHADE,
+        APPLE, PEAR, CHERRY, ALMOND, ORANGE, MULBERRY, FIG, HAZEL, NONE;
+
+        /** The kind that stands for it where trees are drawn as blocks. */
+        Tree plain() {
+            return switch (this) {
+                case APPLE, PEAR, CHERRY, ALMOND, ORANGE, MULBERRY, FIG, HAZEL -> FRUIT;
+                case CHESTNUT -> WALNUT;
+                case STONE_PINE -> PINE;
+                case COCONUT -> PALM;
+                case SHADE, OAK, WILLOW -> LINDEN;
+                default -> this;
+            };
+        }
+    }
 
     /** Street and garden trees of a tradition: {@code grand} for the tree of a square. */
     static Tree treeOf(Palette p, boolean grand, double u) {
+        Tree k = usual(p, grand, u);
+        if (!KeptTree.living()) return k;
+        double v = u * 97 - Math.floor(u * 97);
+        return switch (k) {
+            case FRUIT -> fruit(p.tradition(), Double.NaN, v);
+            case WALNUT -> p.tradition() == Tradition.WET_HILLS && v < 0.4 ? Tree.CHESTNUT : k;
+            case PLANE -> p.tradition() == Tradition.COAST && !grand && v < 0.35 ? Tree.STONE_PINE : p.tradition() == Tradition.INLAND && grand && v < 0.55 ? v < 0.3 ? Tree.LINDEN : Tree.OAK : k;
+            case PALM -> p.tradition() == Tradition.TROPICS ? Tree.COCONUT : k;
+            case LINDEN -> p.tradition() == Tradition.TROPICS ? Tree.SHADE : k;
+            default -> k;
+        };
+    }
+
+    /** Fruit trees of a tradition; {@code tAnn} (NaN: not known) tells where oranges stand the winter. */
+    static Tree fruit(Tradition t, double tAnn, double u) {
+        return switch (t) {
+            case COAST -> u < 0.3 ? tAnn < 14.5 ? Tree.ALMOND : Tree.ORANGE : u < 0.5 ? Tree.ALMOND : u < 0.68 ? Tree.FIG : u < 0.84 ? Tree.CHERRY : Tree.PEAR;
+            case INLAND -> u < 0.32 ? Tree.APPLE : u < 0.48 ? Tree.PEAR : u < 0.64 ? Tree.CHERRY : u < 0.82 ? Tree.MULBERRY : Tree.ALMOND;
+            case WET_HILLS -> u < 0.34 ? Tree.HAZEL : u < 0.62 ? Tree.APPLE : u < 0.78 ? Tree.PEAR : Tree.CHERRY;
+            case STEPPE -> u < 0.4 ? Tree.APPLE : u < 0.65 ? Tree.MULBERRY : u < 0.85 ? Tree.PEAR : Tree.CHERRY;
+            case HIGHLAND -> u < 0.45 ? Tree.APPLE : u < 0.65 ? Tree.PEAR : Tree.CHERRY;
+            case DESERT -> u < 0.35 ? Tree.FIG : u < 0.65 ? Tree.ORANGE : u < 0.85 ? Tree.ALMOND : Tree.MULBERRY;
+            case SAVANNA, TROPICS -> Tree.ORANGE;
+            default -> u < 0.7 ? Tree.APPLE : Tree.CHERRY;
+        };
+    }
+
+    private static Tree usual(Palette p, boolean grand, double u) {
         return switch (p.tradition()) {
             case COAST -> grand ? Tree.PLANE : u < 0.3 ? Tree.CYPRESS : u < 0.6 ? Tree.OLIVE : u < 0.8 ? Tree.PLANE : Tree.FRUIT;
             case INLAND -> grand ? Tree.PLANE : u < 0.35 ? Tree.POPLAR : u < 0.65 ? Tree.WALNUT : Tree.FRUIT;
@@ -522,7 +584,7 @@ final class Things {
 
     /** Radius of the crown, for the room a tree needs. */
     static int crown(Tree k, boolean old) {
-        return switch (k) {
+        return switch (k.plain()) {
             case PLANE -> old ? 6 : 4;
             case LINDEN, WALNUT -> old ? 5 : 3;
             case ACACIA -> 4;
@@ -531,10 +593,65 @@ final class Things {
         };
     }
 
-    static void tree(Layout l, int x, int z, int y, Tree k, boolean old, long seed) {
+    enum Age { YOUNG, GROWN, OLD }
+
+    /** What a tree is there for, which decides how it is kept: pollarded on a square, in a row along a street, cut with a hedge, trained against a wall. */
+    enum Use { SQUARE, STREET, AVENUE, HEDGE, YARD, ORCHARD, WOOD, WAYSIDE, WALL }
+
+    /**
+     * A planted tree: its foot, what it is, and the room it has.
+     *
+     * @param y     first block of the trunk
+     * @param room  free radius round the trunk up to the next wall or roof, at most {@link #ROOM}
+     * @param clear blocks that stay free of leaves and boughs above the foot: three over ways, two elsewhere
+     */
+    record Planting(int x, int y, int z, Tree kind, Age age, Use use, int room, int clear, long seed) {
+        boolean old() {
+            return age == Age.OLD;
+        }
+    }
+
+    static final int ROOM = 12;
+
+    /**
+     * Plants a tree. The only way by which a tree gets into a village, a road or a yard: the layout keeps it until everything
+     * else stands ({@link Layout#emit}), then finds out how much room it has and hands it to {@link Overlay#tree}.
+     */
+    static void tree(Layout l, int x, int z, int y, Tree k, Age age, Use use, long seed) {
         if (!l.t.in(x, z) || k == Tree.NONE) return;
         mark(l, x, z);
-        Overlay o = l.o;
+        if (age == Age.OLD && k == Tree.PLANE) {
+            mark(l, x + 1, z);
+            mark(l, x, z + 1);
+            mark(l, x + 1, z + 1);
+        }
+        l.trees.add(new Planting(x, y, z, k, age, use, ROOM, 2, seed));
+    }
+
+    /** Old in {@code old} of the cases, else grown, one in seven young. */
+    static Age ageOf(double old, long seed) {
+        double v = u(seed, 11, 3);
+        return v < old ? Age.OLD : v > 0.86 ? Age.YOUNG : Age.GROWN;
+    }
+
+    /** Where the blocks of a tree go: {@code soft} only where nothing is yet. */
+    interface Put {
+        void set(int x, int y, int z, BlockState s);
+
+        void soft(int x, int y, int z, BlockState s);
+    }
+
+    /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
+    static void tree(Put o, Planting t) {
+        int x = t.x, y = t.y, z = t.z;
+        Tree k = t.kind.plain();
+        long seed = t.seed;
+        boolean old = t.old();
+        if (k == Tree.NONE) return;
+        if (t.use == Use.ORCHARD) {
+            small(o, t);
+            return;
+        }
         String log = switch (k) {
             case BIRCH -> "birch_log";
             case PINE -> "spruce_log";
@@ -545,14 +662,14 @@ final class Things {
             default -> "oak_log";
         };
         BlockState trunk = b(log), leaf = leaves(switch (k) {
-            case PLANE, OLIVE, NONE -> "oak_leaves";
+            case PLANE, OLIVE -> "oak_leaves";
             case LINDEN -> "azalea_leaves";
             case WALNUT -> "dark_oak_leaves";
             case POPLAR, BIRCH -> "birch_leaves";
             case CYPRESS, PINE -> "spruce_leaves";
             case ACACIA -> "acacia_leaves";
             case PALM -> "jungle_leaves";
-            case FRUIT -> (seed & 3) == 0 ? "cherry_leaves" : "oak_leaves";
+            default -> k == Tree.FRUIT && (seed & 3) == 0 ? "cherry_leaves" : "oak_leaves";
         });
         o.set(x, y - 1, z, s(Blocks.ROOTED_DIRT));
         double r1 = u(seed, 1, 1), r2 = u(seed, 1, 2);
@@ -611,11 +728,6 @@ final class Things {
                         o.set(x + 1, y + q, z + 1, trunk);
                     }
                 }
-                if (big) {
-                    mark(l, x + 1, z);
-                    mark(l, x, z + 1);
-                    mark(l, x + 1, z + 1);
-                }
                 // limbs carrying the lobes of the crown
                 int lobes = rad > 3 ? 4 : rad > 2.2 ? 3 : 0;
                 double a0 = r2 * Math.PI * 2;
@@ -631,7 +743,18 @@ final class Things {
         }
     }
 
-    private static void disc(Overlay o, int cx, int y, int cz, double r, BlockState leaf, long seed, double gaps) {
+    /** A fruit tree of an orchard, kept low and narrow. */
+    private static void small(Put o, Planting t) {
+        BlockState leaf = leaves(t.kind.plain() == Tree.PALM ? "jungle_leaves" : t.kind.plain() == Tree.ACACIA ? "acacia_leaves" : (t.seed & 3) == 0 ? "flowering_azalea_leaves" : "oak_leaves");
+        BlockState trunk = b(t.kind.plain() == Tree.PALM ? "jungle_log" : t.kind.plain() == Tree.ACACIA ? "acacia_log" : "oak_log");
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                for (int q = 2; q <= 3; q++) o.soft(t.x + dx, t.y + q, t.z + dz, leaf);
+        o.soft(t.x, t.y + 4, t.z, leaf);
+        for (int q = 0; q < 3; q++) o.set(t.x, t.y + q, t.z, trunk);
+    }
+
+    private static void disc(Put o, int cx, int y, int cz, double r, BlockState leaf, long seed, double gaps) {
         int R = (int) Math.ceil(r);
         for (int dz = -R; dz <= R; dz++)
             for (int dx = -R; dx <= R; dx++) {
@@ -641,7 +764,7 @@ final class Things {
             }
     }
 
-    private static void blob(Overlay o, int cx, int cy, int cz, double r, double v, BlockState leaf, long seed) {
+    private static void blob(Put o, int cx, int cy, int cz, double r, double v, BlockState leaf, long seed) {
         int R = (int) Math.ceil(r), V = (int) Math.ceil(v);
         for (int dy = -V; dy <= V; dy++)
             for (int dz = -R; dz <= R; dz++)

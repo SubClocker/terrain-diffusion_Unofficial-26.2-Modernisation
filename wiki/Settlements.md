@@ -111,6 +111,32 @@ The limits and distances here are assumptions of the mod, set so that the coldes
 and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
 -1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
 
+## Lights on the coast
+
+Where ships pass, there are lights. They follow from the ports, so a coast without ports has none.
+
+| Light | Where |
+|---|---|
+| Harbour light | on the shore of a port, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
+| Lighthouse on a headland | on a cape or a strait that ships pass on their way between two ports, both within 46 km. Level ground for the keeper's house lies a few blocks behind it, and where the shore allows it a landing in its lee |
+| Rock light | on a small islet before such a headland, rarely, and only where the ports are wealthy |
+| Beacon fire | instead of a lighthouse where the ports are small and poor |
+
+- **How far apart.** Lighthouses on headlands stand at least 45 km (12,000 blocks at scale 8) apart on a busy coast and
+  about 100 km on a quiet one. With the harbour lights that makes one light for about every 45 km of coast in a sample
+  of 5,600 km of settled coast of an endless world.
+- **Which headland.** Two ports send ships past a point when it makes their way hardly longer. The more and the larger
+  such ports are and the wider the sea lies open, the better the point; shoals before it count a little more.
+- **The spot** is chosen on the finished ground: seen from far over a wide angle, back from the edge of a cliff, out of
+  the surf on a flat shore. Fog and low cloud hide a light that stands too high, so spots above 40 m count less, and a
+  tower on a cliff is lower than one on flat sand. Of two good spots the one that sees more open sea wins.
+- **The lamp.** The higher it stands above the sea, the farther it is seen, up to what its owners can pay for:
+  lighthouses 12 to 22 nautical miles, rock lights 10 to 18, harbour lights 4 to 9, beacon fires 5. Each lighthouse has
+  its own rhythm of white flashes. The light of a port is red when it stands to the left of a ship that comes in, green
+  when it stands to the right.
+
+All of these numbers are design values of the mod.
+
 ## Layout
 
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
@@ -147,6 +173,12 @@ Houses fill most plots. Special buildings depend on size and surroundings:
 | Tannery | 22+ | Only near fresh water |
 | Kiln | 25+ | A second from 30 buildings; charcoal clamp or brick bottle kiln |
 | Market stalls | 20+ | 2 + 1 per 12 buildings |
+
+### Trees
+
+Squares, streets, gardens, hedges, orchards and roads have trees. In worlds with [[Living Trees]] they are living trees of
+the kinds people plant in that climate, with room round them ([Trees that people keep](Living-Trees#trees-that-people-keep));
+in other worlds they are made of blocks.
 
 ## How the buildings are drawn
 

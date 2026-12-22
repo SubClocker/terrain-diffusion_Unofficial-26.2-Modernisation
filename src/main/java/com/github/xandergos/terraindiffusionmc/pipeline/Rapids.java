@@ -273,16 +273,19 @@ final class Rapids {
      * @param s  distance along the reach (m)
      * @param nl distance from its middle (m, signed)
      * @param w  its width (m)
-     * @return how high the rock stands over the water above it: -1 none, 0 level with it, 1 a block over it
+     * @return how far into a rock it stands (growing by about {@link #RIM} a block), below 0 beside it; from {@link #HIGH} on
+     *         the rock stands a block over the water above it, else level with it
      */
-    int rock(float s, float nl, float w, float bm, int blocks) {
+    float rock(float s, float nl, float w, float bm, int blocks) {
         float a = Math.max(8f, Math.min(20f, w / bm / 6f)), x = nl / bm, y = s / bm;
         // (gathered here, wide open there; never a comb of single blocks)
         float v = NOISE.GetNoise(x / a, y / (2.5f * a) + 31.7f) + 0.22f * NOISE.GetNoise(x / 6f + 77.1f, y / 7f)
                 + 0.45f * NOISE.GetNoise(x / (3.5f * a) - 12.9f, y / (4f * a) + 55.3f);
-        float over = v - (0.42f - 0.05f * Math.min(4, blocks)) - 1.5f * (1f - share(s));
-        return over < 0f ? -1 : over > 0.28f ? 1 : 0;
+        return v - (0.42f - 0.05f * Math.min(4, blocks)) - 1.5f * (1f - share(s));
     }
+
+    /** What {@link #rock} grows by over a block towards a rock, about, and from where on that stands higher. */
+    static final float RIM = 0.4f, HIGH = 0.28f;
 
     private static float smooth(float x) {
         return RiverRouter.smoothstepPublic(clamp01(x));

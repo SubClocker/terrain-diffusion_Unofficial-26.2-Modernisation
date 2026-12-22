@@ -411,9 +411,9 @@ abstract class PlanStreets extends PlanSite {
             q.front[a - a0] = m == 999 ? last : m - 1;
             last = q.front[a - a0];
             q.ok[a - a0] = m != 999 && sh[a + o] != NO && (a == a0 || Math.abs(q.front[a - a0] - q.front[a - a0 - 1]) <= 2);
-            int top = 0;
+            int top = Integer.MIN_VALUE;
             for (int b = Math.max(a0, a - 18); b <= Math.min(a1, a + 18); b++) if (sh[b + o] != NO) top = Math.max(top, 2 * (wl[b + o] + 2) - Math.abs(a - b) / 3);
-            q.lv[a - a0] = top == 0 ? 2 * q.y : top;
+            q.lv[a - a0] = top == Integer.MIN_VALUE ? 2 * q.y : top;
         }
         return q;
     }
@@ -622,7 +622,7 @@ abstract class PlanStreets extends PlanSite {
         else if (paved) k = rank == 1 && (closed || wealth > 0.55) || rich ? Paving.Kind.COBBLES : Paving.Kind.GRAVEL;
         else k = rank <= 0 && half > 1.3 ? (wealth > 0.5 ? Paving.Kind.GRAVEL : Paving.Kind.EARTH) : Paving.Kind.TRAIL;
         boolean edging = k.ordinal() <= Paving.Kind.FLAGS.ordinal() && half >= 2, gutter = k.ordinal() <= Paving.Kind.COBBLES.ordinal() && half >= 2 && rank <= 0 && tr != Tradition.COAST;
-        return new Paving.Style(k, half, edging, gutter, 0.5, damp, stones, pal, s.seed(), rich && rank <= 0 ? 1.1 : 0);
+        return new Paving.Style(k, half, edging, gutter, 0.5, damp, stones, pal, s.seed(), rich && rank <= 0 && half >= 2.45 ? Math.max(1.5, half - 1.1) : 0);
     }
 
     /** The country road's own surface, as the road network has it at the joint. */
@@ -682,6 +682,7 @@ abstract class PlanStreets extends PlanSite {
             met = true;
             by = levelAt(r.x[r.n - 1], r.z[r.n - 1]);
         }
+        if (link == null && !through(r) && rank > 0) return null;
         r.grade(t, ay, by);
         int own = ways.size() + 1;
         for (Route.Span sp : r.spans) {
@@ -697,6 +698,32 @@ abstract class PlanStreets extends PlanSite {
         w.age = l.now;
         ways.add(w);
         return w;
+    }
+
+    /**
+     * The line is smoothed after it was found and can cut a corner. Where that goes over a yard the yard gives up the strip;
+     * false if a house or its garden stands there.
+     */
+    private boolean through(Route r) {
+        List<Integer> strip = new ArrayList<>();
+        for (int i = 0; i < r.n; i++) {
+            if (r.spanAt(i) != null) continue;
+            double h = r.halfAt(i), hd = r.heading(i);
+            for (double o = -h; o <= h + 0.01; o += Math.max(0.4, h / 3)) {
+                int x = (int) Math.floor(r.x[i] - Math.sin(hd) * o), z = (int) Math.floor(r.z[i] + Math.cos(hd) * o);
+                if (!t.in(x, z)) continue;
+                byte k = l.at(x, z);
+                if (Math.abs(o) < 0.8 && (k == Layout.PLOT || k == Layout.GARDEN || k == Layout.THING)) return false;
+                if (k == Layout.YARD) strip.add(t.i(x, z));
+            }
+        }
+        for (int c : strip) giveUp(c);
+        return true;
+    }
+
+    /** Takes a column away from the yard it belongs to. */
+    void giveUp(int c) {
+        l.clear(c);
     }
 
     /** Two roads that would run side by side become one: the line up to where it first keeps company with an older road, then into it. */

@@ -22,6 +22,7 @@ public final class SettlementPlacer {
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
+            if (!plan.rejected) for (Homestead h : plan.land.steads(plan, chunkX << 4, chunkZ << 4, pl.shiftX())) h.draw(sink, chunkX, chunkZ);
             if (!plan.rejected) Fields.draw(plan, new Paving.Mason(at(sink, pl)), (chunkX << 4) - pl.shiftX(), chunkZ << 4, roads, pl.shiftX());
         }
         if (roads != null && roads.draw(sink, chunkX, chunkZ)) n++;
@@ -68,6 +69,7 @@ public final class SettlementPlacer {
         public int maxY() { return w.maxY(); }
         public void spawnVillager(double x, double y, double z, String prof) { w.spawnVillager(x + shift, y, z, prof); }
         public void spawnAnimal(double x, double y, double z, String type) { w.spawnAnimal(x + shift, y, z, type); }
+        public boolean plant(KeptTree t) { return w.plant(t.moved(shift)); }
         public void sign(int x, int y, int z, BlockState s, String[] lines) { w.sign(x + shift, y, z, s, lines); }
     }
 }

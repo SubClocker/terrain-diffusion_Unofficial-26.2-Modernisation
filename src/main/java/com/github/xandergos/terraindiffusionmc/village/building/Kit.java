@@ -55,6 +55,9 @@ final class Kit {
     Runnable last;
     /** Row of the boards over the uppermost rooms, where a loft lies above them. */
     final Columns loft;
+    /** Chimneys, {x, z} of the plot, and the lowest row where a ruin has lost something of its walls and roof. */
+    final List<int[]> stacks = new ArrayList<>();
+    int fallen = Integer.MAX_VALUE;
 
     Kit(BuildingSite s, BuildingCanvas c) {
         this.s = s;
@@ -149,6 +152,16 @@ final class Kit {
         doors.clear(); doors.addAll(dd);
     }
 
+    /** Rows the drawing is lifted by (see {@link #lift}). */
+    int vy;
+
+    /** Draws a part with its rows counted from {@code dy}: a shed that stands on its own ground. */
+    void lift(int dy, Runnable part) {
+        vy += dy;
+        part.run();
+        vy -= dy;
+    }
+
     /** Plot coordinates of a cell of the current view. */
     int plotX(int x, int z) {
         return switch (vf) { case EAST -> vx + d - 1 - z; case SOUTH -> vx + w - 1 - x; case WEST -> vx + z; default -> vx + x; };
@@ -166,7 +179,7 @@ final class Kit {
     Direction world(Direction d) { return d == null ? null : c.turn(vr.rotate(d)); }
 
     /** Natural ground (walking level) under a cell of the current view, relative to the floor. */
-    int ground(int x, int z) { return s.terrain(plotX(x, z), plotZ(x, z)); }
+    int ground(int x, int z) { return s.terrain(plotX(x, z), plotZ(x, z)) - vy; }
 
     /** A door's or gate's outer walking cell (see {@link BuildingCatalogue#doors}); not from inside a view. */
     void doorAt(int x, int z, int kind) {
@@ -174,7 +187,7 @@ final class Kit {
     }
 
     /** Marks a place with a use (see {@link BuildingCatalogue#places}). */
-    void mark(int kind, int x, int y, int z) { c.places.add(new int[]{plotX(x, z), y, plotZ(x, z), kind}); }
+    void mark(int kind, int x, int y, int z) { c.places.add(new int[]{plotX(x, z), y + vy, plotZ(x, z), kind}); }
 
     private BlockState turned(BlockState b) { return vr == net.minecraft.world.level.block.Rotation.NONE ? b : b.rotate(vr); }
 
@@ -184,7 +197,7 @@ final class Kit {
         return x < 0 || z < 0 || x >= bw || z >= bd || y < 0 || y >= ROWS ? -1 : (y * bd + z) * bw + x;
     }
 
-    private int at0(int x, int y, int z) { return slot(plotX(x, z), y, plotZ(x, z)); }
+    private int at0(int x, int y, int z) { return slot(plotX(x, z), y + vy, plotZ(x, z)); }
 
     void set(int x, int y, int z, BlockState b) {
         if (b == null) return;
@@ -193,15 +206,15 @@ final class Kit {
         if (b.getBlock() instanceof LeavesBlock) b = b.trySetValue(BlockStateProperties.PERSISTENT, true);
         buf[i] = turned(b);
         if (loose != null) loose.set(i, furnishing);
-        minRow = Math.min(minRow, y + LOW);
-        maxRow = Math.max(maxRow, y + LOW);
+        minRow = Math.min(minRow, y + vy + LOW);
+        maxRow = Math.max(maxRow, y + vy + LOW);
     }
 
     /** Place of a cell in {@link #loose}; the cell must lie on the plot. */
     int index(int x, int y, int z) { return at0(x, y, z); }
 
     /** One above the highest row drawn. */
-    int top() { return maxRow - LOW + 1; }
+    int top() { return maxRow - LOW + 1 - vy; }
 
     /** Sets only where nothing has been drawn yet. */
     boolean put(int x, int y, int z, BlockState b) {
@@ -212,7 +225,7 @@ final class Kit {
     }
 
     /** What has been drawn there, as it stands in the plot's frame (not turned to a view). */
-    BlockState at(int x, int y, int z) { return raw(plotX(x, z), y, plotZ(x, z)); }
+    BlockState at(int x, int y, int z) { return raw(plotX(x, z), y + vy, plotZ(x, z)); }
 
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
@@ -355,7 +368,7 @@ final class Kit {
             }
             BlockState above = raw(x, y + 1, z);
             boolean straight = (con[0] && con[2] && !con[1] && !con[3]) || (con[1] && con[3] && !con[0] && !con[2]);
-            boolean tall = !above.isAir() && !(above.getBlock() instanceof WallBlock);
+            boolean tall = !above.isAir();
             b = b.trySetValue(WallBlock.UP, !straight);
             WallSide side = tall ? WallSide.TALL : WallSide.LOW;
             b = b.trySetValue(WallBlock.NORTH, con[0] ? side : WallSide.NONE).trySetValue(WallBlock.EAST, con[1] ? side : WallSide.NONE)
@@ -370,7 +383,7 @@ final class Kit {
             boolean con;
             if (fence) con = nb instanceof FenceBlock && n.is(net.minecraft.tags.BlockTags.WOODEN_FENCES) == b.is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
                     || nb instanceof FenceGateBlock || full(n);
-            else if (pane) con = nb instanceof IronBarsBlock || nb instanceof WallBlock || full(n);
+            else if (pane) con = nb instanceof IronBarsBlock || nb instanceof WallBlock || full(n) && !(n.is(Blocks.GLASS) && b.is(Blocks.IRON_BARS));   // a railing stands off the glass
             else con = false;
             b = b.trySetValue(switch (i) { case 0 -> CrossCollisionBlock.NORTH; case 1 -> CrossCollisionBlock.EAST; case 2 -> CrossCollisionBlock.SOUTH; default -> CrossCollisionBlock.WEST; }, con);
         }
@@ -417,6 +430,11 @@ final class Kit {
     void animal(int x, int y, int z, String type) {
         if (vacant) return;
         c.animal(plotX(x, z), y, plotZ(x, z), type);
+    }
+
+    /** A living fruit tree at a place; false where trees are made of blocks. */
+    boolean tree(int x, int y, int z, Tradition of) {
+        return c.tree(plotX(x, z), y, plotZ(x, z), of, s.seed());
     }
 
     // ================================================================================================= doors, roofs over columns

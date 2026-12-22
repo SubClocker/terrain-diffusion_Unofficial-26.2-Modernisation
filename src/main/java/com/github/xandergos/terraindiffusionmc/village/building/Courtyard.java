@@ -60,7 +60,9 @@ final class Courtyard {
         }
         for (int i = 0; i < 4; i++) {
             int px = k.ri(1, w - 2);
-            if (y.bare(px, 2) && Math.abs(px - gx) > 2) k.set(px, 0, 2, k.flowerPot());
+            if (!y.bare(px, 2) || Math.abs(px - gx) <= 2) continue;   // a bush by the wall, in the ground
+            k.set(px, -1, 2, B(h.l.p.arid() ? "coarse_dirt" : "grass_block"));
+            k.set(px, 0, 2, B(px % 3 == 0 ? "azalea" : "flowering_azalea"));
         }
         k.put(gx == 3 ? 6 : gx - 2, 0, 2, stair(h.l.boardStair, Direction.NORTH, false));
         y.garden();

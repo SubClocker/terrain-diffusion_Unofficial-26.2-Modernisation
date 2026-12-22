@@ -207,7 +207,7 @@ final class Boundaries {
         boolean farm = q.type.farm(), pen = farm || q.type == BuildingType.CROFT;
         // two columns wide for carts and where nothing stands beside it
         int two = wall[best + a] == id && (farm || k != Kind.COURT) ? a : wall[best - a] == id && (farm || k != Kind.COURT) ? -a : 0;
-        int y = Math.max(t.g[best], two == 0 ? 0 : t.g[best + two]);
+        int y = two == 0 ? t.g[best] : Math.max(t.g[best], t.g[best + two]);
         for (int i = best, n = 0; n < (two == 0 ? 1 : 2); n++, i += two) {
             wall[i] = 0;
             int x = t.x0 + i % W, z = t.z0 + i / W;
@@ -235,7 +235,7 @@ final class Boundaries {
             if (mine) {
                 wall[i] = 0;
                 columns[k.ordinal()]++;
-                pier(k, x, z, y);
+                pier(k, x, z, y, farm && two != 0);
             }
             if (k == Kind.COURT && mine) roof(x, y + 3, z, f);
         }
@@ -254,14 +254,14 @@ final class Boundaries {
     }
 
     /** The end of a boundary at a gate. */
-    private void pier(Kind k, int x, int z, int y) {
+    private void pier(Kind k, int x, int z, int y, boolean yard) {
         int g = Math.min(y, foot(x, z));
         claim(x, z);
         if (k == Kind.PALING || k == Kind.HEDGE) {
             for (int q = g; q < y; q++) l.o.set(x, q, z, stone(Use.RUBBLE, Form.FULL, x, q, z, 0));
-            l.o.set(x, y, z, pal.strippedLog());
-            if (k == Kind.PALING) l.o.set(x, y + 1, z, pal.woodSlab());
-            else l.o.set(x, y + 1, z, pal.fence());
+            // a heavy post for a yard gate that carts go through, else one no thicker than the pales
+            l.o.set(x, y, z, yard ? pal.strippedLog() : pal.fence());
+            l.o.set(x, y + 1, z, pal.fence());
             return;
         }
         int h = k == Kind.COURT ? 3 : 2;
@@ -323,8 +323,7 @@ final class Boundaries {
         switch (k) {
             case PALING -> {
                 for (int q = g; q < Math.max(y, t.g[i]); q++) if (q < t.g[i] - 1 || q >= t.g[i]) l.o.set(x, q, z, stone(Use.RUBBLE, Form.FULL, x, q, z, 0));
-                l.o.set(x, Math.max(y, t.g[i]), z, corner ? pal.strippedLog() : pal.fence());
-                if (corner) l.o.set(x, Math.max(y, t.g[i]) + 1, z, pal.woodSlab());
+                l.o.set(x, Math.max(y, t.g[i]), z, pal.fence());
             }
             case HEDGE -> {
                 BlockState leaf = pal.leaves().setValue(LeavesBlock.PERSISTENT, true);
@@ -333,7 +332,7 @@ final class Boundaries {
                 for (int q = 0; q < h; q++) l.o.set(x, from + q, z, leaf);
                 // now and then a tree was left to grow in it
                 if (cls[i] != FRONT && Math.floorMod(SettlementIndex.mix(seed, x, z), 19L) == 0 && room(i, 4))
-                    Things.tree(l, x, z, from, Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(seed + 3, x, z))), false, SettlementIndex.mix(seed + 4, x, z));
+                    Things.tree(l, x, z, from, Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(seed + 3, x, z))), Things.ageOf(0, SettlementIndex.mix(seed + 4, x, z)), Things.Use.HEDGE, SettlementIndex.mix(seed + 4, x, z));
             }
             case LOW -> {
                 int from = Math.max(y, t.g[i]);

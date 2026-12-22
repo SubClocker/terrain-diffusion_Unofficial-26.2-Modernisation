@@ -128,7 +128,7 @@ public class SettlementListCheck {
     }
 
     /** The loader's folders, which the config asks for. */
-    private static void game(Path dir) throws ReflectiveOperationException {
+    static void game(Path dir) throws ReflectiveOperationException {
         Class<?> loader = Class.forName("net.fabricmc.loader.impl.FabricLoaderImpl");
         Object it = loader.getField("INSTANCE").get(null);
         java.lang.reflect.Method m = loader.getDeclaredMethod("setGameDir", Path.class);
