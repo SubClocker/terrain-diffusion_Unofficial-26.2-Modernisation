@@ -35,8 +35,9 @@ import java.util.concurrent.Future;
 /**
  * Looks after the surf around the player: finds the shore, keeps the ground under the water ({@link Bathymetry}), has the
  * waves' paths ({@link SurfField}) and each frame's surface ({@link SurfMesh}) made on a worker thread, and lets the water move the
- * player. Away from any sea or lake it only looks for water around the player once a second. The rivers' surface for the
- * shader packs ({@link RiverSurface}) is made here too.
+ * player. Away from any sea or lake it only looks for water around the player once a second. The rivers' surface
+ * ({@link RiverSurface}) is made here too: a shader pack reads it as a texture, and without one the mesh carries the
+ * streaks and foam that run with the water.
  */
 public final class SurfManager {
     /** Height of a source block's surface over its floor. */
@@ -51,6 +52,9 @@ public final class SurfManager {
         float swimHeight = Float.NaN;
         List<SurfMesh.Impact> impacts = List.of();
         long nanos;
+        /** What a frame with rivers alone was made of: it serves until the viewer has gone some blocks. */
+        RiverSurface alone;
+        double eyeX, eyeZ;
     }
 
     private static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> {
@@ -100,6 +104,9 @@ public final class SurfManager {
     private static float riverFlood;
     private static int riverRevision;
     private static SurfField riverField;
+    private static int riverTint = 0x3F76E4;
+    /** How far a river's streaks are drawn without a shader pack (blocks). */
+    private static final int RIVER_RADIUS = 56;
 
     /** Impacts of the last second for the sounds: {tick, x, z, height}. */
     private static final Deque<double[]> IMPACTS = new ArrayDeque<>();
@@ -278,10 +285,12 @@ public final class SurfManager {
                 while (IMPACTS.size() > 200) IMPACTS.removeFirst();
             }
         }
-        if (f == null) {
+        RiverSurface r = river != null && river.rivers && SurfRenderer.vanilla() ? river : null;
+        if (f == null && r == null) {
             shown = null;
             return null;
         }
+        if (f == null && shown != null && shown.alone == r && Math.hypot(eye.x - shown.eyeX, eye.z - shown.eyeZ) < 3) return shown;
         if (frameJob == null) {
             Frame into = spare != null ? spare : new Frame();
             spare = null;
@@ -289,7 +298,7 @@ public final class SurfManager {
             boolean foam = ClientSettings.waveFoam();
             double at = clock + lastDt;
             float still = waterY + SURFACE;
-            int colour = tint, id = SurfRenderer.waterId();
+            int colour = tint, riverColour = riverTint, id = SurfRenderer.waterId();
             float[] sprite = SurfRenderer.waterSprite();
             float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV();
             Entity me = Minecraft.getInstance().player;
@@ -298,14 +307,20 @@ public final class SurfManager {
             frameJob = FRAMES.submit(() -> {
                 long t0 = System.nanoTime();
                 if (MESH.field() != f) MESH.setField(f);
-                double[] span = f.span();
-                TRAIN.advance(at - span[1] - 28, at - span[0] + 1, f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
+                if (f != null) {
+                    double[] span = f.span();
+                    TRAIN.advance(at - span[1] - 28, at - span[0] + 1, f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
+                }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
                 MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, q.radius, foam);
-                into.swimHeight = MESH.water(TRAIN, at, bx, bz, into.swim);
+                if (r != null) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
+                into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
-                into.data.write(MESH, id, colour, sprite[0], sprite[1]);
+                into.data.write(MESH, id, colour, riverColour, sprite[0], sprite[1]);
+                into.alone = f == null ? r : null;
+                into.eyeX = eye.x;
+                into.eyeZ = eye.z;
                 into.nanos = System.nanoTime() - t0;
                 return into;
             });
@@ -360,7 +375,7 @@ public final class SurfManager {
             if (r != null) river = r;
         }
         if (ticks % 5 != 0) return;
-        if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows()) {
+        if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows() && !(SurfRenderer.vanilla() && wanted(level))) {
             river = null;
             return;
         }
@@ -378,6 +393,7 @@ public final class SurfManager {
         riverStamp = stamp;
         riverRevision = RiverFlowSync.revision();
         riverField = f;
+        riverTint = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, eye.blockPosition());
         int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
         riverJob = WORK.submit(() -> new RiverSurface(ox, oz, flood, strength, f));

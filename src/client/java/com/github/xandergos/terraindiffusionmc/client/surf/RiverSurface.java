@@ -16,6 +16,8 @@ final class RiverSurface {
 
     final int ox, oz;
     final float[] texels = new float[N * N * 4];
+    /** The y of the top water block of each running column, MIN_VALUE elsewhere. */
+    final int[] level = new int[N * N];
     /** Whether a river runs anywhere in it. */
     final boolean rivers;
 
@@ -23,7 +25,6 @@ final class RiverSurface {
         this.ox = ox;
         this.oz = oz;
         RiverWater.Flow f = new RiverWater.Flow();
-        int[] level = new int[N * N];
         float[] white = new float[N * N];
         boolean any = false;
         float metre = (float) WaterDrag.BLOCKS_PER_METRE * strength;
@@ -45,13 +46,13 @@ final class RiverSurface {
             }
         }
         rivers = any;
-        if (any) falls(level, white);
+        if (any) falls(white);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
         if (surf != null) cover(surf);
     }
 
     /** Below each drop of the water's surface the water is white; the foam drifts off downstream. */
-    private void falls(int[] level, float[] white) {
+    private void falls(float[] white) {
         for (int z = 1; z < N - 1; z++) {
             for (int x = 1; x < N - 1; x++) {
                 int k = z * N + x;

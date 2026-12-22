@@ -97,6 +97,11 @@ final class SurfRenderer {
         return IRIS && SurfIris.packKnows();
     }
 
+    /** Whether the game draws the world itself, without a shader pack. */
+    static boolean vanilla() {
+        return !IRIS || !SurfIris.packInUse();
+    }
+
     static int waterId() {
         return IRIS && SurfIris.packInUse() ? SurfIris.waterId() : 0;
     }

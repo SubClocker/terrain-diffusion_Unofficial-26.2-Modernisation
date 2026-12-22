@@ -10,8 +10,8 @@ import java.nio.ByteBuffer;
  *
  * <pre>
  * Position       3 float   blocks, from the origin
- * Color          4 ubyte   foam, air, thickness (4 blocks = 1), 0..1/4 the sheet's own waves or 1 spray
- * UV0            2 float   along the shore, across the wave (spray: -1..1)
+ * Color          4 ubyte   foam, air, thickness (4 blocks = 1), 0..1/4 the sheet's own waves, 1/2 a river, 1 spray
+ * UV0            2 float   along the shore, across the wave (spray: -1..1; river: its flow, blocks/s)
  * UV2            2 short   the surface's normal, octahedral
  * Normal         4 byte    up (the packs' tangent frame is the still water's)
  * mc_Entity      2 short   the pack's id of water; {@link #MARK}
@@ -30,7 +30,7 @@ final class SurfVertices {
     double originX, originY, originZ;
 
     /** The next frame's data; the buffers grow and are kept. */
-    void write(SurfMesh m, int waterId, int tint, float spriteU, float spriteV) {
+    void write(SurfMesh m, int waterId, int tint, int riverTint, float spriteU, float spriteV) {
         vertexCount = m.vertexCount;
         indexCount = m.indexCount;
         originX = m.originX;
@@ -42,7 +42,7 @@ final class SurfVertices {
         indices.clear();
         long p = MemoryUtil.memAddress(vertices);
         float[] v = m.vertices;
-        int colour = (tint >> 17 & 0x7f) | (tint >> 9 & 0x7f) << 8 | (tint >> 1 & 0x7f) << 16;
+        int colour = half(tint), river = half(riverTint);
         for (int i = 0; i < vertexCount; i++, p += BYTES) {
             int o = i * SurfMesh.STRIDE;
             MemoryUtil.memPutFloat(p, v[o + SurfMesh.X]);
@@ -52,7 +52,7 @@ final class SurfVertices {
             MemoryUtil.memPutByte(p + 12, unit(v[o + SurfMesh.FOAM]));
             MemoryUtil.memPutByte(p + 13, unit(v[o + SurfMesh.AIR]));
             MemoryUtil.memPutByte(p + 14, unit(v[o + SurfMesh.THICK] * 0.25f));
-            MemoryUtil.memPutByte(p + 15, unit(kind >= 1f ? 1f : 0.5f * kind));
+            MemoryUtil.memPutByte(p + 15, unit(kind == SurfMesh.RIVER ? 0.5f : kind >= 1f ? 1f : 0.5f * kind));
             MemoryUtil.memPutFloat(p + 16, v[o + SurfMesh.U]);
             MemoryUtil.memPutFloat(p + 20, v[o + SurfMesh.V]);
             // octahedral about y
@@ -72,7 +72,7 @@ final class SurfVertices {
             MemoryUtil.memPutFloat(p + 36, spriteU);
             MemoryUtil.memPutFloat(p + 40, spriteV);
             MemoryUtil.memPutInt(p + 44, 0x7F00007F);
-            MemoryUtil.memPutInt(p + 48, colour);
+            MemoryUtil.memPutInt(p + 48, kind == SurfMesh.RIVER ? river : colour);
         }
         long q = MemoryUtil.memAddress(indices);
         for (int i = 0; i < indexCount; i++) MemoryUtil.memPutInt(q + 4L * i, m.indices[i]);
@@ -83,6 +83,10 @@ final class SurfVertices {
     private static ByteBuffer grow(ByteBuffer b, int size) {
         MemoryUtil.memFree(b);
         return MemoryUtil.memAlloc(size + size / 2);
+    }
+
+    private static int half(int rgb) {
+        return (rgb >> 17 & 0x7f) | (rgb >> 9 & 0x7f) << 8 | (rgb >> 1 & 0x7f) << 16;
     }
 
     private static byte unit(float f) {

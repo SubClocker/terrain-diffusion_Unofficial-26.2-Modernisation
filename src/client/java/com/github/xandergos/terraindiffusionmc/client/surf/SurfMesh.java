@@ -32,6 +32,8 @@ public final class SurfMesh {
     static final float LIFT = 0.025f;
     /** Floats per vertex: x, y, z (from the origin), foam, aeration, thickness (blocks), kind, u, v, nx, ny, nz. */
     public static final int STRIDE = 12;
+    /** {@code kind} of a river's surface: u and v are its flow. */
+    static final float RIVER = 2f;
     /** {@code kind}: 0 the plain sea's waves show in full .. 0.5 only its ripples do (the sheet's own waves carry the rest); 1 spray. */
     public static final int X = 0, Y = 1, Z = 2, FOAM = 3, AIR = 4, THICK = 5, KIND = 6, U = 7, V = 8, NX = 9, NY = 10, NZ = 11;
 
@@ -82,7 +84,7 @@ public final class SurfMesh {
     public void setField(SurfField f) {
         field = f;
         fronts.clear();
-        for (int i = 0; i < f.chains.size(); i++) fronts.add(new HashMap<>());
+        for (int i = 0; f != null && i < f.chains.size(); i++) fronts.add(new HashMap<>());
     }
 
     public SurfField field() {
@@ -541,6 +543,57 @@ public final class SurfMesh {
     static double smooth01(double v) {
         v = v < 0 ? 0 : Math.min(1, v);
         return v * v * (3 - 2 * v);
+    }
+
+    // --- rivers ---------------------------------------------------------------------------------
+
+    /**
+     * Adds the running water near the viewer as flat quads that carry its flow and white water: without a shader pack the
+     * mod's shader draws the streaks and foam that run with it. Call after {@link #build}.
+     */
+    void rivers(RiverSurface r, double ex, double ez, int radius) {
+        int n = RiverSurface.N, x0 = Math.max(1, (int) ex - radius - r.ox), x1 = Math.min(n - 1, (int) ex + radius - r.ox);
+        int z0 = Math.max(1, (int) ez - radius - r.oz), z1 = Math.min(n - 1, (int) ez + radius - r.oz);
+        for (int z = z0; z < z1; z++) {
+            for (int x = x0; x < x1; x++) {
+                int k = z * n + x, level = r.level[k];
+                if (level == Integer.MIN_VALUE) continue;
+                double dx = r.ox + x + 0.5 - ex, dz = r.oz + z + 0.5 - ez, d = Math.sqrt(dx * dx + dz * dz);
+                if (d > radius) continue;
+                float fade = (float) (1 - smooth01((d - 0.7 * radius) / (0.3 * radius)));
+                need(4, 6);
+                int first = vertexCount;
+                float y = (float) (level + SurfManager.SURFACE + 0.008 - originY);
+                for (int c = 0; c < 4; c++) {
+                    int cx = x + (c == 1 || c == 2 ? 1 : 0), cz = z + (c >= 2 ? 1 : 0), m = 0;
+                    // the mean of the running columns round the corner, so that neighbours meet
+                    float u = 0, v = 0, w = 0;
+                    for (int q = 0; q < 4; q++) {
+                        int o = (cz - (q >> 1)) * n + cx - (q & 1);
+                        if (r.level[o] != level) continue;
+                        u += r.texels[o * 4];
+                        v += r.texels[o * 4 + 1];
+                        w += Math.max(0, r.texels[o * 4 + 2]);
+                        m++;
+                    }
+                    int o = vertexCount++ * STRIDE;
+                    vertices[o + X] = (float) (r.ox + cx - originX);
+                    vertices[o + Y] = y;
+                    vertices[o + Z] = (float) (r.oz + cz - originZ);
+                    vertices[o + FOAM] = w / m;
+                    vertices[o + AIR] = fade;
+                    vertices[o + THICK] = 1f;
+                    vertices[o + KIND] = RIVER;
+                    vertices[o + U] = u / m;
+                    vertices[o + V] = v / m;
+                    vertices[o + NX] = 0f;
+                    vertices[o + NY] = 1f;
+                    vertices[o + NZ] = 0f;
+                }
+                int[] order = {0, 1, 2, 0, 2, 3};
+                for (int o : order) indices[indexCount++] = first + o;
+            }
+        }
     }
 
     // --- spray ----------------------------------------------------------------------------------

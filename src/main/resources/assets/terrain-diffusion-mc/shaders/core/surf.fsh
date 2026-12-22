@@ -46,6 +46,26 @@ float cells(vec2 q) {
     return sqrt(f2) - sqrt(f1);
 }
 
+/*
+    A river's surface: streaks and foam that run with it at its speed (across: its flow, blocks/s). Two patterns, each
+    carried along for 3.2 s and faded out before it is put back, take turns. x streaks, y foam, 0..1.
+*/
+vec2 running(vec2 px, float white) {
+    float speed = length(across);
+    vec2 dir = across / max(speed, 0.01), sum = vec2(0.0);
+    float cycle = TextureMat[1].z / 3.2;
+    for (int i = 0; i < 2; i++) {
+        float t = fract(cycle + 0.5 * float(i)), w = 1.0 - abs(2.0 * t - 1.0);
+        vec2 q = px - across * (t - 0.5) * 3.2 + float(i) * 37.0;
+        // drawn out along the flow
+        float s = 0.0;
+        for (int k = -2; k <= 2; k++) s += noise((q + dir * float(k) * (0.25 + 0.12 * speed)) * 3.0);
+        float c = min(cells(q + 0.4 * noise(q * 2.0)), 0.6 * cells(q * 3.0) + 0.15);
+        sum += w * vec2(smoothstep(0.60, 0.74, s / 5.0), 1.0 - smoothstep(0.02, 0.10, c - 0.34 * white));
+    }
+    return sum * vec2(smoothstep(0.4, 2.5, speed), smoothstep(0.02, 0.3, white));
+}
+
 void main() {
     bool spray = surf.a > 0.6;
     vec3 n = normalize(normal), v = normalize(toEye);
@@ -56,6 +76,13 @@ void main() {
         float r = dot(across, across);
         if (hash(floor(across * 5.0) + floor(surf.g * 200.0)) > surf.r * (1.0 - smoothstep(0.1, 1.0, r)) * 1.4) discard;
         color = vec4(light * 0.95, 0.85);
+    } else if (surf.a > 0.4) {
+        vec2 run = running(px, surf.r * TextureMat[1].w) * surf.g;
+        float c = max(0.32 * run.x, run.y);
+        // (the game draws the water itself where nothing is)
+        if (c < 0.03) discard;
+        vec4 water = textureLod(Sampler0, TextureMat[0].xy + fract(world) * TextureMat[0].zw, 0.0) * vec4(tint, 1.0);
+        color = vec4(mix(water.rgb * light, light * (0.86 + 0.14 * noise(px * 4.0)), c), mix(water.a, 1.0, c));
     } else {
         vec2 uv = TextureMat[0].xy + fract(world) * TextureMat[0].zw;
         vec4 water = textureLod(Sampler0, uv, 0.0) * vec4(tint, 1.0);
