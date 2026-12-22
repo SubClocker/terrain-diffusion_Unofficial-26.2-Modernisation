@@ -18,10 +18,17 @@ final class RiverSurface {
     final float[] texels = new float[N * N * 4];
     /** The y of the top water block of each running column, MIN_VALUE elsewhere. */
     final int[] level = new int[N * N];
+    /** Where the surface drops: the upper column (texel x, z), the way over the edge (x, z), its {@link #level}, the drop (blocks). */
+    final java.util.List<int[]> falls = new java.util.ArrayList<>();
     /** Whether a river runs anywhere in it. */
     final boolean rivers;
 
-    RiverSurface(int ox, int oz, float flood, float strength, SurfField surf) {
+    /** Where the rivers' flow comes from. */
+    interface Source {
+        boolean flow(int x, int z, RiverWater.Flow f);
+    }
+
+    RiverSurface(int ox, int oz, Source source, float flood, float strength, SurfField surf) {
         this.ox = ox;
         this.oz = oz;
         RiverWater.Flow f = new RiverWater.Flow();
@@ -32,27 +39,28 @@ final class RiverSurface {
             for (int x = 0; x < N; x++) {
                 int k = z * N + x;
                 level[k] = Integer.MIN_VALUE;
-                if (!RiverWater.flow(ox + x, oz + z, f)) continue;
+                if (!source.flow(ox + x, oz + z, f)) continue;
                 f.flood = flood;
                 float v = f.now();
                 level[k] = f.level;
                 texels[k * 4] = f.dx * v * metre;
                 texels[k * 4 + 1] = f.dz * v * metre;
                 texels[k * 4 + 3] = 1f;
-                // foam where the water runs near and over its critical speed: riffles from 1.7 m/s, rapids all white
+                // foam where the water runs near and over its critical speed: riffles from 1.7 m/s, streaks all over in
+                // rapids; only below a drop is it white throughout
                 float t = Math.max(0, Math.min(1, (v - 1.6f) / 2.6f));
-                white[k] = t * t * (3 - 2 * t) * 0.85f;
+                white[k] = t * t * (3 - 2 * t) * 0.55f;
                 any = true;
             }
         }
         rivers = any;
-        if (any) falls(white);
+        if (any) drops(white);
         for (int k = 0; k < white.length; k++) texels[k * 4 + 2] = white[k];
         if (surf != null) cover(surf);
     }
 
     /** Below each drop of the water's surface the water is white; the foam drifts off downstream. */
-    private void falls(float[] white) {
+    private void drops(float[] white) {
         for (int z = 1; z < N - 1; z++) {
             for (int x = 1; x < N - 1; x++) {
                 int k = z * N + x;
@@ -60,7 +68,9 @@ final class RiverSurface {
                 int drop = 0;
                 for (int d = 0; d < 4; d++) {
                     int q = k + (d == 0 ? 1 : d == 1 ? -1 : d == 2 ? N : -N);
-                    if (level[q] != Integer.MIN_VALUE) drop = Math.max(drop, level[q] - level[k]);
+                    if (level[q] == Integer.MIN_VALUE || level[q] <= level[k]) continue;
+                    drop = Math.max(drop, level[q] - level[k]);
+                    falls.add(new int[]{q % N, q / N, d == 0 ? -1 : d == 1 ? 1 : 0, d == 2 ? -1 : d == 3 ? 1 : 0, level[q], level[q] - level[k]});
                 }
                 if (drop <= 0) continue;
                 float dx = texels[k * 4], dz = texels[k * 4 + 1], l = (float) Math.hypot(dx, dz);

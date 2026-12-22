@@ -72,6 +72,12 @@ public final class SurfField {
         public boolean cliff;
         /** 0 at the ends of a chain, 1 away from them: waves fade to nothing there. */
         public float edge = 1f;
+        /** 0 where the drawn surf ends (its seaward border, chunks not loaded), 1 {@link #BLEND} blocks from there. */
+        public final float[] fade;
+        /** The water's depth to the ground (blocks), without its steps, 0 at the shore line of a beach. */
+        public final float[] deep;
+        /** The low sand round the path that stands out of the still water before the smooth shore line (blocks, 0 none). */
+        public final float[] bare;
         /** Offset of the travel time that keeps the crests in place when the window is made anew; decays (s). */
         public float timeShift;
 
@@ -87,14 +93,22 @@ public final class SurfField {
             dz = new float[n];
             gain = new float[n];
             load = new float[n];
+            fade = new float[n];
+            deep = new float[n];
+            bare = new float[n];
         }
     }
+
+    /** Blocks over which the drawn surf runs out into the still water. */
+    static final double BLEND = 16;
 
     public final int ox, oz;
     public final Sea sea;
     public final List<List<Ray>> chains = new ArrayList<>();
     /** Ground over the water's surface (blocks), distance to the shore (blocks, positive in the water), depth felt. */
     final float[] ground, dist, depth;
+    /** Squared distance to the nearest place that is not loaded; null when all is. */
+    private final float[] loaded;
     /** Travel time on the {@link #M} grid, and the shelter (0..1). */
     final float[] time = new float[M * M], shelter = new float[M * M];
     final double omega;
@@ -112,6 +126,10 @@ public final class SurfField {
         this.omega = 2 * Math.PI / Math.max(1.5, sea.tp);
         dist = distance(ground);
         depth = feltDepth();
+        boolean[] gone = new boolean[N * N];
+        boolean any = false;
+        for (int k = 0; k < gone.length; k++) any |= gone[k] = Float.isNaN(ground[k]);
+        loaded = any ? edt(gone, true) : null;
         shelterFrom(far);
         travel();
         paths(spacing, cx, cz, radius);
@@ -542,6 +560,12 @@ public final class SurfField {
             float g = groundAt(r.x[k], r.z[k]);
             r.ground[k] = Float.isNaN(g) ? k <= n ? -12f : 0.1f : g;
             r.depth[k] = k <= n ? sample(depth, r.x[k], r.z[k]) : 0f;
+            double away = Math.min(k, 3 + Math.min(Math.min(r.x[k] - ox - 3, ox + N - 3 - r.x[k]), Math.min(r.z[k] - oz - 3, oz + N - 3 - r.z[k])));
+            if (loaded != null) {
+                int i = Math.max(0, Math.min(N - 1, (int) Math.floor(r.x[k]) - ox)), j = Math.max(0, Math.min(N - 1, (int) Math.floor(r.z[k]) - oz));
+                away = Math.min(away, Math.sqrt(loaded[j * N + i]) - 1);
+            }
+            r.fade[k] = (float) SurfMesh.smooth01(away / BLEND);
         }
         float t0 = timeAt(r.x[0], r.z[0]);
         if (Float.isNaN(t0)) return null;
@@ -614,8 +638,16 @@ public final class SurfField {
             float wall = -1;
             for (int k = 0; k <= 4; k++) wall = Math.max(wall, r.ground[Math.min(r.n - 1, r.shore + k)]);
             r.cliff = wall > 2.2f;
-            int end = Math.min(j, m - 1 - j);
-            r.edge = Math.min(1f, end / 5f);
+            r.edge = (float) SurfMesh.smooth01(Math.min(j, m - 1 - j) * spacing / 10);
+            for (int k = 0; k <= r.shore; k++) {
+                float sum = 0;
+                for (int q = -2; q <= 2; q++) sum += Math.max(0f, -r.ground[Math.max(0, Math.min(r.shore, k + q))]);
+                for (int q = 0; q < 9 && !r.cliff && k > r.shore - 9; q++) {
+                    float at = groundAt(r.x[k] + (q % 3 - 1) * 0.7, r.z[k] + (q / 3 - 1) * 0.7);
+                    if (at > 0 && at < 0.35f) r.bare[k] = Math.max(r.bare[k], at);
+                }
+                r.deep[k] = r.cliff ? sum / 5 : Math.min(sum / 5, 0.3f * (r.shore - k));
+            }
         }
         chains.add(chain);
     }
@@ -636,6 +668,18 @@ public final class SurfField {
         }
         List<Double> diff = new ArrayList<>();
         List<Ray> met = new ArrayList<>();
+        // the places along the shore are counted on from the old ones: the patterns drawn by them stay put
+        for (List<Ray> chain : chains) {
+            List<Double> by = new ArrayList<>();
+            for (Ray r : chain) {
+                Ray o = old.get(cell(r, 0, 0));
+                if (o != null) by.add(o.along - r.along);
+            }
+            if (by.isEmpty()) continue;
+            java.util.Collections.sort(by);
+            double shift = by.get(by.size() / 2);
+            for (Ray r : chain) r.along += shift;
+        }
         double first = Double.MAX_VALUE;
         for (List<Ray> chain : chains) {
             for (Ray r : chain) {

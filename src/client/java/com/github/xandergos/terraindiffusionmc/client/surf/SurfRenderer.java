@@ -15,6 +15,7 @@ import com.mojang.blaze3d.pipeline.RenderTarget;
 import com.mojang.blaze3d.systems.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.textures.FilterMode;
+import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import com.mojang.blaze3d.vertex.VertexFormat;
 import net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderContext;
@@ -32,6 +33,7 @@ import net.minecraft.world.phys.Vec3;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
+import org.lwjgl.system.MemoryUtil;
 
 import java.nio.ByteBuffer;
 import java.util.Optional;
@@ -53,6 +55,8 @@ final class SurfRenderer {
     private static int next;
     private static SurfManager.Frame uploaded;
     private static int current = -1;
+    private static java.util.concurrent.Future<byte[][]> patternJob;
+    private static GpuTextureView patternView;
 
     private SurfRenderer() {
     }
@@ -71,20 +75,20 @@ final class SurfRenderer {
                 .addAttribute("Normal", GpuFormat.RGBA8_SNORM).addAttribute("mc_Entity", GpuFormat.RG16_SINT)
                 .addAttribute("mc_midTexCoord", GpuFormat.RG32_FLOAT).addAttribute("at_tangent", GpuFormat.RGBA8_SNORM)
                 .addAttribute("at_midBlock", GpuFormat.RGBA8_SNORM).build();
-        pipeline = build(shader, format, "pipeline/surf", new ColorTargetState(BlendFunction.TRANSLUCENT));
-        depthOnly = build(shader, format, "pipeline/surf_depth", new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_NONE));
+        pipeline = build(shader, shader, format, "pipeline/surf", new ColorTargetState(BlendFunction.TRANSLUCENT));
+        depthOnly = build(shader, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "core/surf_depth"), format, "pipeline/surf_depth", new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_NONE));
         if (IRIS) SurfIris.assign(pipeline);
         return pipeline;
     }
 
-    private static RenderPipeline build(Identifier shader, VertexFormat format, String name, ColorTargetState colour) {
+    private static RenderPipeline build(Identifier shader, Identifier fragment, VertexFormat format, String name, ColorTargetState colour) {
         return RenderPipeline.builder()
                 .withLocation(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, name))
                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
                 .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
                 .withBindGroupLayout(BindGroupLayouts.FOG)
-                .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER2)
-                .withVertexShader(shader).withFragmentShader(shader)
+                .withBindGroupLayout(BindGroupLayouts.SAMPLER0_SAMPLER1_SAMPLER2)
+                .withVertexShader(shader).withFragmentShader(fragment)
                 .withVertexBinding(0, format)
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
                 .withColorTargetState(colour)
@@ -126,10 +130,30 @@ final class SurfRenderer {
         Minecraft mc = Minecraft.getInstance();
         if (!SurfManager.wanted(mc.level)) return;
         Vec3 eye = mc.gameRenderer.mainCamera().position();
-        SurfManager.Frame f = SurfManager.frame(eye);
+        SurfManager.Frame f = SurfManager.frame(mc.gameRenderer.mainCamera());
         if (f == null || f.data.indexCount == 0) return;
+        if (vanilla() && !patterns()) return;
         if (f != uploaded || current < 0) upload(f);
         draw(mc, f.data, eye);
+    }
+
+    /** Whether the foam's patterns for the mod's own shader are there; asks for them the first time. */
+    private static boolean patterns() {
+        if (patternView != null) return true;
+        if (patternJob == null) patternJob = SurfManager.work(SurfPatterns::make);
+        if (!patternJob.isDone()) return false;
+        byte[][] levels = SurfManager.result(patternJob);
+        if (levels == null) return false;
+        GpuTexture t = RenderSystem.getDevice().createTexture(() -> "terrain diffusion foam patterns", GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,
+                GpuFormat.RGBA8_UNORM, SurfPatterns.SIZE, SurfPatterns.SIZE, 1, SurfPatterns.LEVELS);
+        for (int l = 0; l < SurfPatterns.LEVELS; l++) {
+            ByteBuffer b = MemoryUtil.memAlloc(levels[l].length).put(levels[l]).flip();
+            RenderSystem.getDevice().createCommandEncoder().writeToTexture(t, b, l, 0, 0, 0, SurfPatterns.SIZE >> l, SurfPatterns.SIZE >> l);
+            MemoryUtil.memFree(b);
+        }
+        patternView = RenderSystem.getDevice().createTextureView(t);
+        patternJob = null;
+        return true;
     }
 
     private static void upload(SurfManager.Frame f) {
@@ -174,6 +198,7 @@ final class SurfRenderer {
                 RenderSystem.bindDefaultUniforms(pass);
                 pass.setUniform("DynamicTransforms", transforms);
                 pass.bindTexture("Sampler0", blocks.getTextureView(), blocks.getSampler());
+                pass.bindTexture("Sampler1", patternView != null ? patternView : blocks.getTextureView(), RenderSystem.getSamplerCache().getRepeat(FilterMode.LINEAR, true));
                 pass.bindTexture("Sampler2", mc.gameRenderer.levelLightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
                 pass.setVertexBuffer(0, VERTICES[current].slice());
                 pass.setIndexBuffer(INDICES[current], IndexType.INT);

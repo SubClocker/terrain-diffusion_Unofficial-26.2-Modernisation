@@ -461,7 +461,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "    // Get material and normal\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
-                                + "    if (td_surf1.w > 0.5 && !td_surf_spray()) { discard; return; }\n"
+                                + "    if (td_surf_gone()) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
                 new Edit(gt, "    // Specular reflections\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag

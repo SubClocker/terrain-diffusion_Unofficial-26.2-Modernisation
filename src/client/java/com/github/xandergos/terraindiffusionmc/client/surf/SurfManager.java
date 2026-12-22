@@ -11,6 +11,7 @@ import com.github.xandergos.terraindiffusionmc.world.RiverWater;
 import com.github.xandergos.terraindiffusionmc.world.WaterDrag;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -96,6 +97,10 @@ public final class SurfManager {
     private static double clock;
     private static long clockNanos;
     private static double lastDt = 0.016;
+    /** What the last surface was made for. */
+    private static double builtAt = Double.NEGATIVE_INFINITY;
+    private static float builtYaw, builtPitch;
+    private static Vec3 builtEye = Vec3.ZERO;
 
     // rivers
     private static Future<RiverSurface> riverJob;
@@ -272,7 +277,8 @@ public final class SurfManager {
     }
 
     /** The surface for this frame, null without any; asks for the next. Render thread. */
-    static Frame frame(Vec3 eye) {
+    static Frame frame(Camera camera) {
+        Vec3 eye = camera.position();
         stepClock();
         SurfField f = field;
         if (frameJob != null && frameJob.isDone()) {
@@ -285,18 +291,32 @@ public final class SurfManager {
                 while (IMPACTS.size() > 200) IMPACTS.removeFirst();
             }
         }
-        RiverSurface r = river != null && river.rivers && SurfRenderer.vanilla() ? river : null;
+        boolean vanilla = SurfRenderer.vanilla();
+        RiverSurface r = river != null && (vanilla ? river.rivers : !river.falls.isEmpty()) ? river : null;
         if (f == null && r == null) {
             shown = null;
             return null;
         }
         if (f == null && shown != null && shown.alone == r && Math.hypot(eye.x - shown.eyeX, eye.z - shown.eyeZ) < 3) return shown;
-        if (frameJob == null) {
+        // the waves need no more than some 70 surfaces a second, and none while the game is paused
+        boolean turned = Math.abs(camera.yRot() - builtYaw) + Math.abs(camera.xRot() - builtPitch) > 4 || eye.distanceToSqr(builtEye) > 0.25;
+        if (frameJob == null && (shown == null || f == null || turned || Math.abs(clock + lastDt - builtAt) > 1 / 75.0)) {
+            builtAt = clock + lastDt;
+            builtYaw = camera.yRot();
+            builtPitch = camera.xRot();
+            builtEye = eye;
             Frame into = spare != null ? spare : new Frame();
             spare = null;
             ClientSettings.Surf q = ClientSettings.surf();
             boolean foam = ClientSettings.waveFoam();
-            double at = clock + lastDt;
+            double at = builtAt;
+            // no further than the chunks are drawn, and a flat sea laps only near the viewer
+            double radius = Math.min(q.radius, Minecraft.getInstance().options.getEffectiveRenderDistance() * 16 - 8);
+            if (f != null && f.sea.hs() < 0.15) radius = Math.min(radius, 40);
+            double far = radius;
+            var window = Minecraft.getInstance().getWindow();
+            double high = Math.toRadians(camera.getFov() * 0.5), wide = Math.atan(Math.tan(high) * window.getWidth() / Math.max(1, window.getHeight()));
+            float[] view = f == null ? null : SurfMesh.planes(Math.toRadians(camera.yRot() + 90), Math.toRadians(-camera.xRot()), wide, high, Math.toRadians(12));
             float still = waterY + SURFACE;
             int colour = tint, riverColour = riverTint, id = SurfRenderer.waterId();
             float[] sprite = SurfRenderer.waterSprite();
@@ -313,8 +333,11 @@ public final class SurfManager {
                 }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
-                MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, q.radius, foam);
-                if (r != null) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
+                MESH.view = view;
+                MESH.drops = q.drops;
+                MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
+                if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
+                if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
                 into.data.write(MESH, id, colour, riverColour, sprite[0], sprite[1]);
@@ -328,7 +351,11 @@ public final class SurfManager {
         return shown;
     }
 
-    private static <T> T result(Future<T> job) {
+    static <T> Future<T> work(java.util.concurrent.Callable<T> job) {
+        return WORK.submit(job);
+    }
+
+    static <T> T result(Future<T> job) {
         try {
             return job.get();
         } catch (InterruptedException e) {
@@ -396,7 +423,7 @@ public final class SurfManager {
         riverTint = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, eye.blockPosition());
         int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
-        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, flood, strength, f));
+        riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f));
     }
 
     /** A shader pack's program that reads {@code uRiverTex} is being made (Iris). */

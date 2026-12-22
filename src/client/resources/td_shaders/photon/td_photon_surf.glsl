@@ -6,7 +6,8 @@
     A vertex of the mesh is marked by the second component of mc_Entity (77). It brings, instead of a colour and light:
       colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (4 blocks = 1; spray: the puff's size),
              a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added),
-             0.25..0.49: the froth on it moves along with the wave, at 0..8 blocks/s; 1: spray;
+             0.25..0.49: the froth on it moves along with the wave, at 0..8 blocks/s; 0.55: the water on the sand (g is
+             then the distance to the edge of what is wet: 0.5 + blocks / 8); 1: spray;
       uv        along the shore and across the wave (spray: the sprite's -1..1);
       light     the smooth normal, octahedral (td_photon_surf_vertex.glsl decodes them).
 
@@ -125,7 +126,7 @@ const vec3 TD_AERATED = vec3(0.21, 0.40, 0.37);
 
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
 in vec4 td_surf0;   // foam, air, thickness (blocks), kind
-in vec4 td_surf1;   // u, v, 1 on the surf mesh (spray: 1 + the size of the puff), 1 spray
+in vec4 td_surf1;   // u, v, 1 on the surf mesh (spray: 1 + the size of the puff), 1 spray (on the sand: -1 - its g)
 in vec3 td_surf_normal;
 
 // (the pattern of the mist moves from frame to frame: temporal anti-aliasing makes it smooth)
@@ -139,6 +140,7 @@ in vec3 td_surf_normal;
 #endif
 
 bool td_surf_on() { return td_surf1.z > 0.5; }
+bool td_surf_sand() { return td_surf1.w < -0.5; }
 
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
@@ -153,16 +155,26 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
 }
 
 // Wet sand, under the film the waves leave on it and under shallow water: what share of its light it loses.
-float td_surf_wet(float layer_dist) {
-    return td_surf_on() && td_surf1.w < 0.5 ? 0.36 * (1.0 - smoothstep(0.3, 2.0, layer_dist)) : 0.0;
-}
-
 float td_surf_vnoise(vec2 q, uint salt) {
     vec2 i = floor(q), f = q - i;
     ivec2 c = ivec2(i);
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(td_foam_hash(c, salt), td_foam_hash(c + ivec2(1, 0), salt), f.x),
                mix(td_foam_hash(c + ivec2(0, 1), salt), td_foam_hash(c + ivec2(1, 1), salt), f.x), f.y);
+}
+
+// The distance to the edge of the wet sand (blocks, inside positive): small tongues between the paths that tell it.
+float td_surf_edge() {
+    vec2 q = td_surf1.xy;
+    return -8.0 * (td_surf1.w + 1.0) - 4.0 + 0.55 * (td_surf_vnoise(vec2(q.x * 0.8, 3.0), 85u) - 0.5)
+            + 0.30 * (td_surf_vnoise(q * vec2(2.3, 1.1), 86u) - 0.5) + 0.12 * (td_surf_vnoise(q * vec2(7.0, 5.0), 87u) - 0.5);
+}
+
+// Wet sand, under the film the waves leave on it and under shallow water: what share of its light it loses.
+float td_surf_wet(float layer_dist) {
+    if (!td_surf_on() || td_surf1.w > 0.5) return 0.0;
+    float wet = 0.36 * (1.0 - smoothstep(0.3, 2.0, layer_dist));
+    return td_surf_sand() ? wet * smoothstep(0.0, 1.2, td_surf_edge()) : wet;
 }
 
 float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
@@ -224,6 +236,40 @@ vec4 td_surf_froth(vec2 q, float footprint, uint salt) {
     return vec4(lump, grain, slope);
 }
 
+// Distance from the edges of a cellular pattern (0 on an edge) at q.
+float td_surf_net(vec2 q, uint salt) {
+    vec2 i = floor(q), f = q - i;
+    ivec2 c = ivec2(i);
+    float f1 = 8.0, f2 = 8.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            ivec2 o = ivec2(x, y);
+            vec2 r = vec2(o) + td_foam_hash2(c + o, salt) - f;
+            float d = dot(r, r);
+            if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+        }
+    }
+    return sqrt(f2) - sqrt(f1);
+}
+
+// Old foam: its holes have grown into an open net of threads; on the sand the water running back has drawn it out.
+float td_surf_old(vec2 scene_xz, float density, float footprint) {
+    vec2 q = td_surf1.xy;
+    vec2 warp = vec2(td_surf_vnoise(q * 1.1, 88u), td_surf_vnoise(q * 1.1 + 7.0, 88u)) + 0.35 * td_surf_vnoise(q * 3.7, 89u);
+    float e;
+    if (td_surf_sand()) {
+        e = min(td_surf_net(q * vec2(2.0, 0.5) + 0.8 * warp, 90u), 0.06 + 0.5 * td_surf_net(q * vec2(4.6, 1.2) + warp, 91u))
+                + 0.25 * (td_surf_vnoise(q * vec2(6.0, 0.6), 92u) - 0.5);
+    } else {
+        e = td_foam_cells(scene_xz, 0.9 * warp, 1.0, 93u) + 0.10 * (td_surf_vnoise(q * 6.0, 94u) - 0.5);
+    }
+    float d = density * (0.35 + 1.3 * td_foam_patches(scene_xz, 1, 95u));
+    if (td_surf_sand()) d *= 0.15 + 1.1 * smoothstep(0.2, 0.8, td_surf_vnoise(q * vec2(0.23, 0.13), 96u));
+    d = clamp(d, 0.0, 0.95);
+    float t = 0.27 * pow(-log(1.0 - 0.97 * d), 0.74), soft = 0.03 + footprint * 0.5;
+    return (td_surf_sand() ? 0.65 : 0.8) * smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(t - soft, t + soft, e));
+}
+
 /*
     The surf's foam at a pixel: the net the waves leave behind them, and the roller's thick white water: froth heaped on
     froth down to the hand's size, with green water between the clots where it is thinner. The net lies still in the
@@ -232,6 +278,11 @@ vec4 td_surf_froth(vec2 q, float footprint, uint salt) {
 */
 float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float light) {
     float foam = td_foam(scene_xz, td_surf0.x, footprint, relief, light);
+    float fresh = td_surf_sand() ? smoothstep(0.35, 0.85, td_surf0.x) : smoothstep(0.30, 0.85, td_surf0.y);
+    if (fresh < 1.0 && td_surf0.x > 0.01) {
+        foam = mix(td_surf_old(scene_xz, td_surf0.x, footprint), foam, fresh);
+        relief *= fresh;
+    }
     float roll = smoothstep(0.66, 0.95, td_surf0.x);
     if (roll > 0.0) {
         vec2 q = td_surf1.xy + 0.35 * vec2(td_surf_vnoise(td_surf1.xy * 1.3, 83u), td_surf_vnoise(td_surf1.xy * 1.3 + 9.0, 84u));
@@ -270,6 +321,11 @@ bool td_surf_spray() {
     if (td_foam_hash(ivec2(i), 74u) < 1.1 * a && length(f - 0.25 - 0.5 * h.yx) < size) return true;
     float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.618034 * TD_SURF_FRAME);
     return grain < 0.55 * a;
+}
+
+// Whether the mesh shows nothing at this pixel: between the drops of the spray, on dry sand.
+bool td_surf_gone() {
+    return td_surf1.w > 0.5 ? !td_surf_spray() : td_surf_sand() && td_surf_edge() < 0.0;
 }
 
 /*

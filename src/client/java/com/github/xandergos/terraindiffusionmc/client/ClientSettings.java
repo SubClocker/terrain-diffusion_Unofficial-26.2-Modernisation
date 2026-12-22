@@ -431,14 +431,17 @@ public final class ClientSettings {
      * (blocks between two sections along the shore).
      */
     public enum Surf {
-        OFF(0, 1), LOW(48, 2.0), MEDIUM(72, 1.25), HIGH(104, 0.8);
+        OFF(0, 1, 0), LOW(48, 2.0, 0.35f), MEDIUM(72, 1.25, 0.6f), HIGH(104, 0.8, 1);
 
+        /** How far it is drawn (blocks), the distance between the paths it is made of (blocks), the share of the spray. */
         public final int radius;
         public final double spacing;
+        public final float drops;
 
-        Surf(int radius, double spacing) {
+        Surf(int radius, double spacing, float drops) {
             this.radius = radius;
             this.spacing = spacing;
+            this.drops = drops;
         }
     }
 
