@@ -113,10 +113,6 @@ final class SurfRenderer {
         return !IRIS || !SurfIris.packInUse();
     }
 
-    static int waterId() {
-        return IRIS && SurfIris.packInUse() ? SurfIris.waterId() : 0;
-    }
-
     private static TextureAtlasSprite sprite() {
         return Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(Fluids.WATER.defaultFluidState()).stillMaterial().sprite();
     }

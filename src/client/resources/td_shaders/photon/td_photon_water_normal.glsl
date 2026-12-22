@@ -139,7 +139,7 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     td_wave_footprint_ensure();
     float foam, light;
     vec2 relief;
-    vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_world(td_wave_scene.xz), td_wave_footprint, foam, relief, light);
+    vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_footprint, foam, relief, light);
     td_wave_ensure(td_wave_scene + cameraPosition, skylight);
     float mss;
     vec2 wind = td_river_wind(td_wave_state, td_wave_p(td_wave_scene.xz), river.flow, td_wave_footprint, mss);
@@ -245,9 +245,13 @@ void td_wave_material(inout Material material, inout float alpha) {
     material.albedo = mix(material.albedo, TD_AERATED, 0.75 * air);
     alpha = mix(alpha, 0.75, 0.75 * air);
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    // the ground the straight view misses, as Photon would show it through this water (its opacity is that of red light);
+    // the ground lies flat to the light, however steep the water over it stands
+    float lies = (max(light_dir.y, 0.0) + 0.3) / (max(dot(normalize(td_surf_normal), light_dir), 0.0) + 0.3);
+    material.albedo = mix(material.albedo, TD_SANDY * clamp(lies, 0.6, 1.7) * exp(-WATER_ABSORPTION_R * td_surf_way), td_surf_missed * (1.0 - 0.75 * air));
     float sandy = td_surf_turbid();
     material.albedo = mix(material.albedo, TD_SANDY, sandy);
-    alpha = max(alpha, sandy);
+    alpha = max(alpha, max(sandy, td_surf_missed));
 #endif
     // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
     // foam keeps the same step above it)

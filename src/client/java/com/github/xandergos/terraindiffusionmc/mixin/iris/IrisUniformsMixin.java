@@ -6,6 +6,7 @@ import net.irisshaders.iris.gl.state.FogMode;
 import net.irisshaders.iris.gl.uniform.DynamicUniformHolder;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
 import net.irisshaders.iris.uniforms.CommonUniforms;
+import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -44,6 +45,8 @@ public abstract class IrisUniformsMixin {
                 .uniform2f(f, "uCloudDriftMidXZ", WeatherShaderBridge::cloudDriftMid)
                 .uniform2f(f, "uCloudDriftHighXZ", WeatherShaderBridge::cloudDriftHigh)
                 .uniform4f(f, "uCloudDriftVelMH", WeatherShaderBridge::cloudDriftVelocityMH)
+                .uniform2f(f, "uCloudDriftStep", () -> WeatherShaderBridge.cloudDriftStep(SystemTimeUniforms.COUNTER.getAsInt()))
+                .uniform4f(f, "uCloudDriftStepMH", () -> WeatherShaderBridge.cloudDriftStepMH(SystemTimeUniforms.COUNTER.getAsInt()))
                 .uniform2f(f, "uAirDriftXZ", WeatherShaderBridge::airDrift)
                 .uniform2f(f, "uDew", WeatherShaderBridge::dew)
                 .uniform2f(f, "uWorldCurve", WorldCurvature::forPack)

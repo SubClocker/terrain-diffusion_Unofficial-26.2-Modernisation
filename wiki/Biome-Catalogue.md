@@ -379,7 +379,7 @@ Eleven biomes fill borders where two climate zones used to meet abruptly. Each s
 |---|---|---|---|
 | **Semi-Desert Grassland**<br>`semi_desert_grassland` | hot desert and thorn savanna / warm steppe | Sahel acacia-grass steppe, Chihuahuan desert grassland | **Mesquite Coppice Dunes** (sandy basin margins) |
 | **Krummholz Treeline**<br>`krummholz_treeline` | alpine tundra and subalpine forest | flagged spruce, fir and stone pine tree islands (Rockies, Alps) | **Dwarf Mountain Pine Thicket** (steep limestone/granite) |
-| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Moth-Killed Birch Woodland** (continental side, valley inversions) |
+| **Mountain Birch Woodland**<br>`mountain_birch_woodland` | forest-tundra and boreal/hemiboreal forest; oceanic tree line | Fennoscandian and Icelandic mountain birch, Kamchatka stone birch | **Inland Mountain Birch Woodland** (continental side, valley inversions) |
 | **Thornveld**<br>`thornveld` | warm steppe and open savanna, frost-prone | Highveld thornveld, Tamaulipan thornscrub | **Black-Clay Turf Thornveld** (flat volcanic/clay plains) |
 | **Forest-Steppe**<br>`forest_steppe` | cold steppe and deciduous/hemiboreal forest | East European and Kazakh forest-steppe on chernozem | **Steppe Pine Bor** (sandy river terraces) |
 | **Mountain Forest-Steppe (Larch)**<br>`mountain_forest_steppe` | alpine/cold steppe and mountain conifer forest | Mongolian and Altai larch forest-steppe | **Larch Burn (Birch Regrowth)** (disturbance patches) |

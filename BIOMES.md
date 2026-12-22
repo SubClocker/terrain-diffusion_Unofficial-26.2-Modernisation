@@ -155,7 +155,7 @@ parent's record and overrides single fields or single ground layers.
 |  | Eucalypt Forest | **Grassy Gum Woodland** | drier eucalypt country |
 | Transitional (ids 174-184) | Semi-Desert Grassland | **Mesquite Coppice Dunes** | sandy basin margins |
 |  | Krummholz Treeline | **Dwarf Mountain Pine Thicket** | steep limestone and granite |
-|  | Mountain Birch Woodland | **Moth-Killed Birch Woodland** | continental side, valley inversions |
+|  | Mountain Birch Woodland | **Inland Mountain Birch Woodland** | continental side, valley inversions |
 |  | Thornveld | **Black-Clay Turf Thornveld** | flat volcanic and clay plains |
 |  | Forest-Steppe | **Steppe Pine Bor** | sandy river terraces |
 |  | Mountain Forest-Steppe (Larch) | **Larch Burn (Birch Regrowth)** | disturbance patches |

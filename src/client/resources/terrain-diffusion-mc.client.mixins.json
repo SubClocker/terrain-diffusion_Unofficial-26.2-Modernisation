@@ -11,6 +11,7 @@
     "ClientPacketListenerBiomesMixin",
     "ClientLevelRainSplashMixin",
     "ClientLevelSkyFlashMixin",
+    "ClientLevelTreesMixin",
     "CloudRendererMixin",
     "CreateWorldScreenMixin",
     "CreateWorldScreenWorldTabMixin",

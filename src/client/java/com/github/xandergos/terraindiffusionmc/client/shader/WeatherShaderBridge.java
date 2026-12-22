@@ -69,6 +69,8 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec2 uCloudDriftVel</td><td>how fast the low layer drifts now (blocks per second)</td></tr>
  *   <tr><td>vec2 uCloudDriftMidXZ, uCloudDriftHighXZ</td><td>the same as uCloudDriftXZ for the middle and the high layer, each with its own wind</td></tr>
  *   <tr><td>vec4 uCloudDriftVelMH</td><td>how fast the middle (xy) and high (zw) layers drift now (blocks per second), for the sky's reprojection</td></tr>
+ *   <tr><td>vec2 uCloudDriftStep</td><td>how far the low layer has drifted since the last frame (blocks)</td></tr>
+ *   <tr><td>vec4 uCloudDriftStepMH</td><td>the same of the middle (xy) and high (zw) layers</td></tr>
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
  *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs; see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
@@ -920,6 +922,40 @@ public final class WeatherShaderBridge {
                 (float) (ClientWeather.cloudOffset(m, 1f, 1) - ClientWeather.cloudOffset(m, 0f, 1)) * tps,
                 (float) (ClientWeather.cloudOffset(h, 1f, 0) - ClientWeather.cloudOffset(h, 0f, 0)) * tps,
                 (float) (ClientWeather.cloudOffset(h, 1f, 1) - ClientWeather.cloudOffset(h, 0f, 1)) * tps);
+    }
+
+    // (the drift of the layers, x and z of each, in this frame and in the one before)
+    private static final double[] DRIFT_NOW = new double[6], DRIFT_BEFORE = new double[6];
+    private static int driftFrame = Integer.MIN_VALUE;
+
+    /**
+     * How far a cloud layer has drifted from the last frame to this one (blocks), for packs that build their clouds up from
+     * the frames before. Their speed times the length of the frame is not that: the game ticks at most ten times a frame,
+     * so in a frame of some seconds the clouds move much less, and the old picture was pushed past them, smeared into rays.
+     */
+    private static float driftStep(int frame, int layer, int axis) {
+        if (frame != driftFrame) {
+            float pt = partialTick();
+            for (int i = 0; i < 6; i++) {
+                double now = ClientWeather.cloudOffset(i >> 1, pt, i & 1);
+                DRIFT_BEFORE[i] = driftFrame == Integer.MIN_VALUE ? now : DRIFT_NOW[i];
+                DRIFT_NOW[i] = now;
+            }
+            driftFrame = frame;
+        }
+        return (float) (DRIFT_NOW[2 * layer + axis] - DRIFT_BEFORE[2 * layer + axis]);
+    }
+
+    /** The low layer's {@link #driftStep}; frame: a number that differs from one frame to the next. */
+    public static Vector2f cloudDriftStep(int frame) {
+        int l = ClientWeather.CLOUD_LOW;
+        return new Vector2f(driftStep(frame, l, 0), driftStep(frame, l, 1));
+    }
+
+    /** The {@link #driftStep} of the middle (x, y) and the high (z, w) layers. */
+    public static Vector4f cloudDriftStepMH(int frame) {
+        int m = ClientWeather.CLOUD_MID, h = ClientWeather.CLOUD_HIGH;
+        return new Vector4f(driftStep(frame, m, 0), driftStep(frame, m, 1), driftStep(frame, h, 0), driftStep(frame, h, 1));
     }
 
     /** How far the middle cloud layer (Ac/As) has drifted with its own wind (blocks); see {@link #cloudDrift}. */
