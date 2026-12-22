@@ -227,7 +227,7 @@ float td_wave_probit(float p) {
 
 // --- the prepared sea at one pixel -------------------------------------------------------------------------
 const int TD_BANDS = 10;
-const int TD_LAST_HEAVED = 6;                    // the last band with waves of 4 blocks and more (5 to 20 m)
+const int TD_LAST_HEAVED = 5;                    // the last band with waves of 5 m and more
 const vec2 TD_TILE_CELL = vec2(129.0, 194.0);    // a band's place in uSeaTileTex, 5 beside each other
 const vec2 TD_TILE_ATLAS = vec2(645.0, 388.0);
 

@@ -12,7 +12,7 @@ final class PatternStats {
     private PatternStats() {
     }
 
-    /** What a sample shows: the highest departure of its autocorrelation from the true one (in standard deviations of a random field's), where, and its value there. */
+    /** What a sample shows: by how much its autocorrelation stands above the true one at most (in standard deviations of a random field's), where, and its value there. */
     record Shift(double sigmas, double dx, double dz, double value) {
     }
 
@@ -46,8 +46,8 @@ final class PatternStats {
                 if (Math.hypot(x, z) * d < near) continue;
                 int i = z * px + (x & px - 1);
                 double pairs = (double) (nx - Math.abs(x)) * (nz - z);
-                double r = re[i] / pairs / var, s = (r - r0[i]) / Math.sqrt(all / pairs);
-                if (Math.abs(s) > Math.abs(best)) {
+                double r = re[i] / pairs / var, s = (Math.abs(r) - Math.abs(r0[i])) / Math.sqrt(all / pairs);
+                if (s > best) {
                     best = s;
                     bx = x * d;
                     bz = z * d;
@@ -55,7 +55,7 @@ final class PatternStats {
                 }
             }
         }
-        return new Shift(Math.abs(best), bx, bz, value);
+        return new Shift(best, bx, bz, value);
     }
 
     interface Field {
@@ -115,6 +115,19 @@ final class PatternStats {
         double at(double kx, double kz);
     }
 
+    /** A spectrum looked up once for every wavenumber of a px x pz grid of spacing d. */
+    static Power table(int px, int pz, double d, Power power) {
+        double[] v = new double[px * pz];
+        double ux = 2 * Math.PI / (px * d), uz = 2 * Math.PI / (pz * d);
+        java.util.stream.IntStream.range(0, pz).parallel().forEach(z -> {
+            for (int x = 0; x < px; x++) {
+                if (x == 0 && z == 0) continue;
+                v[z * px + x] = power.at((x < px / 2 ? x : x - px) * ux, (z < pz / 2 ? z : z - pz) * uz);
+            }
+        });
+        return (kx, kz) -> v[((int) Math.rint(kz / uz) & pz - 1) * px + ((int) Math.rint(kx / ux) & px - 1)];
+    }
+
     /** The true autocorrelation on a px x pz grid of spacing d (a period's worth: only shifts under half of it are used). */
     private static double[] truth(int px, int pz, double d, Power power) {
         double[] re = spectrum(px, pz, d, power), im = new double[px * pz];
@@ -155,8 +168,9 @@ final class PatternStats {
     }
 
     /**
-     * Highest line of the power spectrum: the largest ratio of a single wavenumber's power to the mean of its ring's
-     * neighbours in direction (an exponential's largest of m values is near ln m). Hann window.
+     * Highest line of the power spectrum: the largest ratio of a single wavenumber's power to what is due there, the true
+     * spectrum or the mean of its neighbours (up to 6 away), whichever is larger, over the largest of m values an exponential
+     * scatter gives (ln m). Hann window. A wave train that never ends is one wavenumber alone, far above both.
      */
     static double line(double[] f, int nx, int nz, double d, Power power) {
         double[] re = new double[nx * nz], im = new double[nx * nz];
@@ -175,6 +189,16 @@ final class PatternStats {
             sumS += s[i];
             sumP += re[i] * re[i] + im[i] * im[i];
         }
+        // (sums over rectangles: the power's own neighbourhood)
+        double[] area = new double[(nx + 1) * (nz + 1)];
+        for (int z = 0; z < nz; z++) {
+            double row = 0;
+            for (int x = 0; x < nx; x++) {
+                int i = (z + nz / 2 & nz - 1) * nx + (x + nx / 2 & nx - 1);
+                row += re[i] * re[i] + im[i] * im[i];
+                area[(z + 1) * (nx + 1) + x + 1] = area[z * (nx + 1) + x + 1] + row;
+            }
+        }
         double best = 0;
         int m = 0;
         for (int i = 0; i < s.length; i++) {
@@ -184,9 +208,16 @@ final class PatternStats {
             int x = i % nx, z = i / nx;
             double mean = 0;
             for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) mean += s[((z + a) & nz - 1) * nx + ((x + b) & nx - 1)];
-            best = Math.max(best, (re[i] * re[i] + im[i] * im[i]) / sumP / (mean / 9 / sumS));
+            int cx = x + nx / 2 & nx - 1, cz = z + nz / 2 & nz - 1;
+            double round = (sum(area, nx, nz, cx, cz, 6) - sum(area, nx, nz, cx, cz, 1)) / (13 * 13 - 9);
+            best = Math.max(best, (re[i] * re[i] + im[i] * im[i]) / Math.max(sumP * mean / 9 / sumS, round));
         }
         return best / Math.log(m);
+    }
+
+    private static double sum(double[] area, int nx, int nz, int x, int z, int r) {
+        int x0 = Math.max(0, x - r), x1 = Math.min(nx, x + r + 1), z0 = Math.max(0, z - r), z1 = Math.min(nz, z + r + 1), w = nx + 1;
+        return area[z1 * w + x1] - area[z0 * w + x1] - area[z1 * w + x0] + area[z0 * w + x0];
     }
 
     static double variance(double[] f) {

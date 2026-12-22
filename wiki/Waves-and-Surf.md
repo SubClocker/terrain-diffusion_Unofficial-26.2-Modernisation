@@ -50,6 +50,13 @@ that run towards you and away, later those across your view, becomes roughness: 
 because you see the slopes that face you and not those behind them, the far sea mirrors the sky well above the horizon and is darker than
 the sky it meets.
 
+**Light on the bed.** With Photon's *Water Caustics* on, the net of light on the bed comes from the waves above it. A wave
+bends the sun's rays towards its crest, and they meet `4 / (a k^2)` below it (`a` its height above the mean, `k` its
+wavenumber): ripples of a few centimetres focus within a hand's breadth, waves of a metre some metres down. Each spot of the bed asks where its rays
+came from, for the depth the water really has there; waves that have met and parted again above the bed only blur the net,
+and it is never sharper than the sun's disc allows (0.53 degrees, 9 mm of blur for each metre of water). The light is only moved about: a
+bright line has its dark field beside it, and the bed as a whole is as bright as without.
+
 **Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
 Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.

@@ -139,12 +139,12 @@ final class SeaSample {
             if (sd[b] <= 0) continue;
             double lod = lod(b, footprint);
             if (lod >= 4) break;
-            sample(b, b > 6 ? px - cx : px, b > 6 ? pz - cz : pz, lod, v);
+            sample(b, b > 5 ? px - cx : px, b > 5 ? pz - cz : pz, lod, v);
             double steep = sd[b] * d(b, 2, 3) * mpb, k1 = d(b, 2, 2) * mpb;
             h += sd[b] * v[0];
             gx += steep * v[2];
             gz += steep * v[3];
-            if (b <= 6) {
+            if (b <= 5) {
                 cx += steep / k1 * v[2];
                 cz += steep / k1 * v[3];
             }
