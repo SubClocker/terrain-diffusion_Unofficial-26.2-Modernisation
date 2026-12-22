@@ -18,6 +18,8 @@ package com.github.xandergos.terraindiffusionmc.client.shader.waves;
  *   <li>Directional spreading: Mitsuyasu et al. (1975) {@code cos^{2s}(Δθ/2)}.</li>
  *   <li>Surface stress: Large &amp; Pond (1981) drag coefficient.</li>
  *   <li>Whitecap cover: Monahan &amp; O'Muircheartaigh (1980) {@code W = 3.84e-6 U^3.41}.</li>
+ *   <li>Short waves in balance with the wind, from some three times the peak's wavenumber to the capillaries:
+ *       Elfouhaily et al. (1997), {@link #balance}.</li>
  *   <li>Mean square slope of the whole sea: Cox &amp; Munk (1954) {@code 0.003 + 5.12e-3 U}.</li>
  * </ul>
  */
@@ -136,6 +138,45 @@ public final class SeaSpectrum {
     public static double spread(double dTheta, double s) {
         double c = Math.cos(dTheta / 2);
         return spreadNorm(s) * Math.pow(Math.max(c * c, 0), s);
+    }
+
+    // --- the short waves ---------------------------------------------------------------------------
+
+    /** The wind's inverse age U10 / cp as the short waves know it: that of a full sea to that of a very young one. */
+    public static double inverseAge(double u, double wp) {
+        return Math.max(0.84, Math.min(5, u * wp / G));
+    }
+
+    /** Peak wavenumber (rad/m) of the sea a wind of that age raises. */
+    public static double windPeak(double u, double age) {
+        return G / (u * u) * age * age;
+    }
+
+    /**
+     * Curvature spectrum {@code B(k) = k^3 S(k)} (the slope variance per unit of ln k, all directions) of the waves in
+     * balance with the wind beyond its peak: Elfouhaily et al.'s (1997) unified spectrum, its long part running out from the
+     * peak and its gravity-capillary part round k = 370 rad/m, which the friction velocity drives. Two changes, both for Cox
+     * and Munk's (1954) slopes of the whole sea: a factor U / (U + 1.2 m/s), under which the sum meets them within 10 % from 2 to
+     * 20 m/s (without it, it is 80 % too high at 2 m/s and 15 % at 8), and a floor of the short part below 3 m/s,
+     * where its logarithm would turn negative while the sea still has ripples.
+     */
+    public static double balance(double k, double u, double age) {
+        double c = omega(k) / k, kp = windPeak(u, age), cp = Math.sqrt(G / kp), q = Math.sqrt(k / kp) - 1, z = k / 370 - 1;
+        double z0 = 3.7e-5 * u * u / G * Math.pow(age, 0.9), us = 0.42 * u / Math.log(10 / z0), l = Math.log(us / 0.23);
+        double alpha = Math.max(0.002, 0.01 * (1 + (l < 0 ? 1 : 3) * l));
+        return (3e-3 * Math.sqrt(age) * cp / c * Math.exp(-age / Math.sqrt(10) * q) + 0.5 * alpha * 0.23 / c * Math.exp(-0.25 * z * z)) * u / (u + 1.2);
+    }
+
+    /** How far the short waves' spectrum has taken over from JONSWAP's tail: from 3 to 10 times the peak's wavenumber. */
+    public static double balanced(double k, double kp) {
+        double x = Math.max(0, Math.min(1, Math.log(k / (3 * kp)) / Math.log(10 / 3.0)));
+        return x * x * (3 - 2 * x);
+    }
+
+    /** No waves below 1 m/s, all of them from 2 (Kahma and Donelan 1988). */
+    public static double onset(double u) {
+        double x = Math.max(0, Math.min(1, u - 1));
+        return x * x * (3 - 2 * x);
     }
 
     // --- surface stress, foam, slope ------------------------------------------------------------

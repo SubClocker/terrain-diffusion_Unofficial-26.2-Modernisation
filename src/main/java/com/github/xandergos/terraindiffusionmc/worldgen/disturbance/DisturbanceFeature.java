@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldDisturbance;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceField.Sample;
 import com.github.xandergos.terraindiffusionmc.worldgen.disturbance.DisturbanceRegimes.Regime;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -93,7 +94,15 @@ public final class DisturbanceFeature {
          * the zone's species by the time since the event), so the regime's cohort trees and seedlings are left out.
          */
         final boolean flora = com.github.xandergos.terraindiffusionmc.world.WorldFlora.enabled();
+        /** Living trees: shrubs, stubs and logs are made of branches. */
+        final boolean living = com.github.xandergos.terraindiffusionmc.world.WorldFlora.livingTrees();
         final BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
+
+        /** The living wood of a log block. */
+        static LivingWood wood(BlockState log) {
+            LivingWood w = LivingWood.get(BuiltInRegistries.BLOCK.getKey(log.getBlock()).getPath().replace("_log", ""));
+            return w == null || w.branch() == null ? LivingWood.get("weathered") : w;
+        }
 
         Placer(WorldGenLevel level, ChunkGenerator gen, Sample s) {
             this.level = level;
@@ -241,6 +250,13 @@ public final class DisturbanceFeature {
         }
 
         void placeTree(String name, int x, int y, int z, long h) {
+            if (living) {
+                BlockState now = level.getBlockState(mp.set(x, y, z));
+                if (!now.isAir() && !isPlant(now)) return;
+                clearPlants(x, y - 1, z);
+                com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature.placeLiving(level, name, new BlockPos(x, y, z), h);
+                return;
+            }
             Holder<ConfiguredFeature<?, ?>> f = feature(level.registryAccess(), name);
             if (f == null) return;
             BlockState at = level.getBlockState(mp.set(x, y, z));
@@ -264,6 +280,8 @@ public final class DisturbanceFeature {
             if (gy == Integer.MIN_VALUE) return;
             long h = DHash.h(seed, S_OBJ, v.x(), v.z());
             double u0 = DHash.u(h, 0), u1 = DHash.u(h, 1), u2 = DHash.u(h, 2), u3 = DHash.u(h, 3);
+            float left = com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.remnants();
+            if (left < 1f && DHash.u(h, 9) >= left) return;
             Regime r = regime(c);
             BlockState trunk = v.trunk().hasProperty(RotatedPillarBlock.AXIS) ? v.trunk() : Blocks.SPRUCE_LOG.defaultBlockState();
             int height = Math.max(3, v.height());
@@ -387,6 +405,7 @@ public final class DisturbanceFeature {
          * step needs a support gap above one block or a block is not free. On slopes, tried across the slope first.
          */
         boolean log(int x, int z, double ang, int len, BlockState wood, boolean mossy) {
+            if (!com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.stems()) return false;
             len = Math.max(2, Math.min(14, len));
             int c = s.contains(x, z) ? s.idx(x, z) : -1;
             if (c >= 0 && s.slope[c] > 0.4 && !Float.isNaN(s.down[c])) {
@@ -396,6 +415,17 @@ public final class DisturbanceFeature {
                 double base = Math.abs(d1) <= Math.abs(d2) ? c1 : c2, diff = Math.abs(d1) <= Math.abs(d2) ? d1 : d2;
                 double lim = Math.toRadians(30);
                 ang = base + Math.max(-lim, Math.min(lim, diff));
+            }
+            if (living) {
+                long h = DHash.h(seed, S_OBJ + 1, x, z);
+                int gy = groundY(x, z);
+                if (gy == Integer.MIN_VALUE) return false;
+                return com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer.fallen(level, new BlockPos(x, gy + 1, z), wood(wood), (float) ang, len,
+                        3f + 5f * (float) DHash.u(h, 0), 0.3f + 0.6f * (float) DHash.u(h, 1), false, mossy, h, (gx, gz) -> {
+                            if (Math.abs(gx - (s.x0 + 8)) > 23 || Math.abs(gz - (s.z0 + 8)) > 23) return Integer.MIN_VALUE;
+                            int g = groundY(gx, gz);
+                            return g == Integer.MIN_VALUE || !naturalGround(level.getBlockState(mp.set(gx, g, gz))) ? Integer.MIN_VALUE : g + 1;
+                        });
             }
             for (double tryAng : new double[]{ang, ang + 0.5, ang - 0.5}) {
                 if (tryLog(x, z, tryAng, len, wood, mossy)) return true;
@@ -484,7 +514,9 @@ public final class DisturbanceFeature {
         }
 
         boolean naturalGround(BlockState st) {
-            return st.is(BlockTags.DIRT) || st.is(BlockTags.BASE_STONE_OVERWORLD) || st.is(BlockTags.SAND) || st.is(Blocks.GRAVEL)
+            // the dirt tag holds no grass block; worlds from before the setting go on without stems on grass
+            boolean before = com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.version() == com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.BEFORE;
+            return st.is(before ? BlockTags.DIRT : BlockTags.SUBSTRATE_OVERWORLD) || st.is(BlockTags.BASE_STONE_OVERWORLD) || st.is(BlockTags.SAND) || st.is(Blocks.GRAVEL)
                     || st.is(BlockTags.TERRACOTTA) || st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.CLAY) || st.is(Blocks.SANDSTONE);
         }
 
@@ -508,9 +540,16 @@ public final class DisturbanceFeature {
             level.setBlock(p, st, 2);
         }
 
-        /** Replaces the top block only where it is soil ({@code #minecraft:dirt}). */
+        /**
+         * Replaces the top block only where it is soil ({@code #minecraft:substrate_overworld}: grass, podzol, moss, mud and
+         * bare soil) and nothing but plants stands on it. Plants that cannot live on the new ground go.
+         */
         void setSoil(BlockPos p, BlockState st) {
-            if (level.getBlockState(p).is(BlockTags.DIRT)) level.setBlock(p, st, 2);
+            BlockPos up = p.above();
+            if (!level.getBlockState(p).is(BlockTags.SUBSTRATE_OVERWORLD) || !placeable(up)) return;
+            level.setBlock(p, st, 2);
+            BlockState plant = level.getBlockState(up);
+            if (!plant.isAir() && !plant.canSurvive(level, up)) clearPlants(p.getX(), p.getY(), p.getZ());
         }
 
         /** Removes plants standing on the ground block at {@code gy}. */

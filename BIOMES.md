@@ -93,7 +93,7 @@ parent's record and overrides single fields or single ground layers.
 |  | Cold Desert | **Takyr (Clay Pan Desert)** | flat basin floors |
 |  | Coastal Desert | **Lomas (Fog Oasis)** | the coastal fog belt, 150-1000 m |
 |  | Polar Desert | **Polygonal Patterned Ground** | flats |
-|  | High-Altitude (Puna) Desert | **Bofedal (High Andean Wetland)** | wet hollows |
+|  | High-Altitude (Puna) Desert | **Bofedal (High Andean Wetland)** | valley floors that gather water |
 | Forests | Tropical Moist Forest (True Jungle) | **Kerangas (Heath Forest)** | sandstone |
 |  | Tropical Dry (Monsoon) Forest | **Bamboo Forest** | slopes |
 |  | Temperate Deciduous Forest | **Old-Growth Beech Forest** | wetter uplands |
@@ -104,17 +104,17 @@ parent's record and overrides single fields or single ground layers.
 |  | Heathland / Moorland | **Juniper Sand Heath** | sandstone and soft sediment |
 |  | Flooded Grassland (Pampas) | **Palm Grassland (Palmares)** | low rises, warmer |
 |  | Subalpine Meadow | **Avalanche Track** | steep slopes |
-| Tundras | High Arctic Tundra | **Wet Sedge Tundra** | flat lowlands |
+| Tundras | High Arctic Tundra | **Wet Sedge Tundra** | flats with the water table at the surface |
 |  | Low Arctic Tundra (Shrub Tundra) | **Tussock Tundra** | gentle ground |
 |  | Alpine Tundra | **Alpine Fellfield** | ridges, coldest |
-|  | Forest-Tundra (Ecotone) | **Palsa Mire** | flat hollows |
+|  | Forest-Tundra (Ecotone) | **Palsa Mire** | wet ground on permafrost (T below −1 °C) |
 | Savannas | Typical (Open) Savanna | **Baobab Savanna** | drier, hottest |
 |  | Wooded Savanna | **Mopane Woodland** | hot lowlands |
 |  | Thorn Savanna (Veld) | **Spiny Thicket** | hottest |
 |  | Flooded Savanna (Pantanal) | **Murundu Mound Savanna** | anywhere |
 |  | Montane Savanna | **Afroalpine Moorland** | above ~2600 m |
 | Wetlands | Mangrove Forest | **Nipa Palm Swamp** | estuaries, away from open sea |
-|  | Peat Bog | **String Bog (Aapa Mire)** | continental climates |
+|  | Peat Bog | **String Bog (Aapa Mire)** | wet ground in the continental boreal zone |
 |  | Freshwater Marsh | **Reed Bed** | anywhere |
 |  | Deepwater Swamp | **Bottomland Hardwood Forest** | low rises, outside the tropics |
 |  | Fen | **Alder Carr** | anywhere |
@@ -137,7 +137,7 @@ parent's record and overrides single fields or single ground layers.
 |  | Temperate Sea | **Kelp Forest** | shallows above 60 m depth |
 |  | Cold Sea | **Iceberg Alley** | coldest waters |
 |  | Polar Sea | **Polynya** | shelf waters |
-|  | Sandy Beach | **Coastal Dune Field** | flat coasts |
+|  | Sandy Beach | **Coastal Dune Field** | behind open sandy beaches |
 |  | Shingle Beach | **Black Sand Beach** | volcanic coasts |
 |  | Sea Cliffs | **White Chalk Cliffs** | limestone coasts |
 |  | Alpine Scree | **Rock Glacier** | cold cirques |
@@ -151,11 +151,11 @@ parent's record and overrides single fields or single ground layers.
 |  | Salt Marsh | **Tidal Mudflats** | lowest ground |
 |  | Oak Savanna | **Oak Barrens** | sandstone and granite |
 |  | Aspen Parkland | **Quaking Aspen Grove** | moister parkland |
-|  | Lichen Woodland (Open Taiga) | **Black Spruce Muskeg** | flat hollows |
+|  | Lichen Woodland (Open Taiga) | **Black Spruce Muskeg** | wet ground in the driest, most continental taiga |
 |  | Eucalypt Forest | **Grassy Gum Woodland** | drier eucalypt country |
 | Transitional (ids 174-184) | Semi-Desert Grassland | **Mesquite Coppice Dunes** | sandy basin margins |
 |  | Krummholz Treeline | **Dwarf Mountain Pine Thicket** | steep limestone and granite |
-|  | Mountain Birch Woodland | **Moth-Killed Birch Woodland** | continental side, valley inversions |
+|  | Mountain Birch Woodland | **Inland Mountain Birch Woodland** | continental side, valley inversions |
 |  | Thornveld | **Black-Clay Turf Thornveld** | flat volcanic and clay plains |
 |  | Forest-Steppe | **Steppe Pine Bor** | sandy river terraces |
 |  | Mountain Forest-Steppe (Larch) | **Larch Burn (Birch Regrowth)** | disturbance patches |
@@ -204,7 +204,7 @@ The decision order is:
 1. sea
 2. perennial ice
 3. coasts
-4. azonal landforms (volcanic, karst, canyons, wetlands in flat hollows, riparian corridors)
+4. azonal landforms (volcanic, karst, canyons, wetlands where the water table stands at the surface, riparian corridors)
 5. the tree line and its ecotone
 6. the zonal climate biomes: desert, then semi-arid, then semi-humid, then humid
 

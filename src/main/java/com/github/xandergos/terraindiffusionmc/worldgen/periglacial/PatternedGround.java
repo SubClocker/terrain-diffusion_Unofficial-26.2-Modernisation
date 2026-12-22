@@ -49,7 +49,7 @@ public final class PatternedGround {
         return switch (b) {
             case POLYGON_GROUND, ALPINE_FELLFIELD, POLAR_DESERT -> 1f;
             case HIGH_ARCTIC_TUNDRA -> 0.9f;
-            case ALPINE_TUNDRA -> 0.8f;
+            case ALPINE_TUNDRA -> 0.45f;   // stone rings in closed turf; bare centres too make it fellfield (plants under half the ground)
             case NUNATAKS -> 0.7f;
             case AFROALPINE_MOORLAND -> 0.5f;   // needle-ice sorting, small
             case KOBRESIA_MEADOW, ALPINE_STEPPE, PUNA_DESERT, SHRUB_TUNDRA -> 0.4f;

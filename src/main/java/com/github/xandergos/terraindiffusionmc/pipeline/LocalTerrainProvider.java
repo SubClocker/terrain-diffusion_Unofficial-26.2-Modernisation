@@ -324,6 +324,48 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /** How long (s) a request of {@link #getHydroCoarse} waits behind the game's tiles before it goes ahead of them once. */
+    private static final int HYDRO_PATIENCE_S = 5;
+    /** When the request of {@link #getHydroCoarse} that has not had its turn yet was made ({@link System#nanoTime}); 0: none waits. */
+    private static volatile long hydroAsked;
+
+    /** Seconds a request of {@link #getHydroCoarse} has been waiting for its turn behind other terrain; 0 when none waits. */
+    public static double hydroWait() {
+        long t = hydroAsked;
+        return t == 0 ? 0 : Math.max(0, System.nanoTime() - t) / 1e9;
+    }
+
+    /**
+     * A coarse slice exactly as this world's drainage network reads it ({@link WorldPipeline#getHydroCoarse}), for the
+     * explorer's own copy of the network, which does the rest of the work on its own thread. Unlike the other requests of
+     * the explorer it queues among the game's tiles; only when it has waited {@value #HYDRO_PATIENCE_S} s does it take the
+     * next turn. Ask for one window of the coarse model at a time, so no tile waits longer than for one run of it.
+     */
+    public static FloatTensor getHydroCoarse(int ci0, int cj0, int ci1, int cj1) throws Exception {
+        java.util.concurrent.CompletableFuture<FloatTensor> result = new java.util.concurrent.CompletableFuture<>();
+        java.util.concurrent.atomic.AtomicBoolean begun = new java.util.concurrent.atomic.AtomicBoolean();
+        Callable<Void> once = () -> {
+            if (!begun.compareAndSet(false, true)) return null;   // the other of the two jobs had its turn
+            hydroAsked = 0;
+            try {
+                result.complete(getInstance().pipeline.getHydroCoarse(ci0, cj0, ci1, cj1));
+            } catch (Throwable e) {
+                result.completeExceptionally(e);
+            }
+            return null;
+        };
+        hydroAsked = Math.max(1, System.nanoTime());
+        INFERENCE_EXECUTOR.execute(new Job<>(once, TILE));
+        try {
+            return result.get(HYDRO_PATIENCE_S, java.util.concurrent.TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            if (!begun.get()) INFERENCE_EXECUTOR.execute(new Job<>(once, INTERACTIVE));
+            return result.get();
+        } finally {
+            hydroAsked = 0;
+        }
+    }
+
     /** Runs {@code task} with this world's drainage network on the inference thread and waits for it. */
     public static <T> T withHydro(java.util.function.Function<com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork, T> task)
             throws Exception {
@@ -416,6 +458,77 @@ public final class LocalTerrainProvider {
         CacheEntry e = CACHE.get(new CacheKey(z0, x0, z0 + tileSize, x0 + tileSize, WorldScaleManager.getCurrentScale(),
                 instanceSeed, worldOptions()));
         return e != null ? e.data : null;
+    }
+
+    /** Tiles asked for by {@link #requestTiles} and not made yet. */
+    private static final java.util.Set<CacheKey> TILE_REQUESTS = ConcurrentHashMap.newKeySet();
+    /** At most this many at once, made one after the other, so that new ground never waits for more than one of them. */
+    private static final int MAX_TILE_REQUESTS = 9;
+    /** After a tile that could not be made: none is asked for before this time. */
+    private static volatile long tileRequestsFrom = System.nanoTime();
+    private static final ExecutorService TILE_REQUESTER = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+            30L, java.util.concurrent.TimeUnit.SECONDS, new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+        Thread t = new Thread(r, "terrain-diffusion-tile-requests");
+        t.setDaemon(true);
+        return t;
+    });
+
+    static {
+        ((java.util.concurrent.ThreadPoolExecutor) TILE_REQUESTER).allowCoreThreadTimeOut(true);
+    }
+
+    /**
+     * Has the tiles that hold the blocks from (x0, z0) to (x1, z1) and are not at hand made in the background, so
+     * {@link #peekTile} answers there afterwards. Tiles are kept only while the game runs: in a world loaded where all
+     * the ground is made already, nobody else would ever make them again. Returns at once, whether they can be made at
+     * all; safe from any thread.
+     */
+    public static boolean requestTiles(int x0, int z0, int x1, int z1) {
+        LocalTerrainProvider p = INSTANCE;
+        if (p == null) return false;
+        if (System.nanoTime() - tileRequestsFrom < 0) return true;
+        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(size);
+        for (int tz = z0 >> shift; tz <= z1 >> shift; tz++) {
+            for (int tx = x0 >> shift; tx <= x1 >> shift; tx++) {
+                int bz = tz << shift;
+                int bx = instancePlanet ? com.github.xandergos.terraindiffusionmc.world.WorldPlanet.wrapBlockX(tx << shift) : tx << shift;
+                CacheKey key = new CacheKey(bz, bx, bz + size, bx + size, WorldScaleManager.getCurrentScale(), instanceSeed, worldOptions());
+                if (CACHE.containsKey(key) || TILE_REQUESTS.size() >= MAX_TILE_REQUESTS || !TILE_REQUESTS.add(key)) continue;
+                TILE_REQUESTER.execute(() -> {
+                    try {
+                        // (the world may have changed since)
+                        if (INSTANCE == p && instanceSeed == key.seed()) p.fetchHeightmap(key.i1(), key.j1(), key.i2(), key.j2());
+                    } catch (Throwable e) {
+                        tileRequestsFrom = System.nanoTime() + 60_000_000_000L;
+                        LOG.warn("Could not make the terrain tile at x={} z={} again; next try in a minute at the earliest", key.j1(), key.i1(), e);
+                    } finally {
+                        TILE_REQUESTS.remove(key);
+                    }
+                });
+            }
+        }
+        return true;
+    }
+
+    /** Has the nearest missing tile within {@code reach} blocks of (x, z) made in the background, unless one is being made ({@link #requestTiles}). */
+    public static void requestAround(int x, int z, int reach) {
+        if (!TILE_REQUESTS.isEmpty()) return;
+        int size = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.tileSize();
+        int shift = Integer.numberOfTrailingZeros(size), bx = 0, bz = 0;
+        long best = Long.MAX_VALUE;
+        for (int tz = z - reach >> shift; tz <= z + reach >> shift; tz++) {
+            for (int tx = x - reach >> shift; tx <= x + reach >> shift; tx++) {
+                int x0 = tx << shift, z0 = tz << shift;
+                long dx = Math.max(0, Math.max(x0 - x, x - (x0 + size - 1))), dz = Math.max(0, Math.max(z0 - z, z - (z0 + size - 1)));
+                long d = dx * dx + dz * dz;
+                if (d >= best || d > (long) reach * reach || peekTile(x0, z0) != null) continue;
+                best = d;
+                bx = x0;
+                bz = z0;
+            }
+        }
+        if (best != Long.MAX_VALUE) requestTiles(bx, bz, bx, bz);
     }
 
     /**
@@ -1451,17 +1564,7 @@ public final class LocalTerrainProvider {
     /** Bilinearly upsample the first {@code channels} planes of a (C, nH, nW) array and crop to (channels, H, W). */
     private static float[] upsampleChannels(float[] climNative, int channels, int nH, int nW,
                                             int cropI1, int cropJ1, int H, int W, int upH, int upW) {
-        float[] result = new float[channels * H * W];
-        for (int ch = 0; ch < channels; ch++) {
-            float[][] chNative = new float[nH][nW];
-            for (int r = 0; r < nH; r++)
-                System.arraycopy(climNative, ch * nH * nW + r * nW, chNative[r], 0, nW);
-            float[][] chUp = LaplacianUtils.bilinearResize(chNative, upH, upW);
-            for (int r = 0; r < H; r++)
-                for (int c = 0; c < W; c++)
-                    result[ch * H * W + r * W + c] = chUp[cropI1 + r][cropJ1 + c];
-        }
-        return result;
+        return LaplacianUtils.bilinearCrop(climNative, channels, nH, nW, upH, upW, cropI1, cropJ1, H, W);
     }
 
     /** Crop a (C, srcH, srcW) row-major array to (C, H, W) starting at (r0, c0). */

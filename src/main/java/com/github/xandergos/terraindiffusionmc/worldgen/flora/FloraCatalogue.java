@@ -35,8 +35,11 @@ public final class FloraCatalogue {
         static final int DENSITY_COUNT = 6;
     }
 
-    /** One way a woody species grows: a placed feature ("minecraft:x", tree/name) or a configured one ("cf:x"). */
-    public record Form(String id, boolean cluster) {
+    /**
+     * One way a woody species grows: a placed feature ("minecraft:x", tree/name) or a configured one ("cf:x"), and
+     * the living tree form that stands for it (the feature's own name unless the file says {@code form@feature}).
+     */
+    public record Form(String id, String living, boolean cluster) {
     }
 
     /** A plant block (F, G layers) or a configured feature ("cf:x"), with its weight in the mix. */
@@ -61,7 +64,9 @@ public final class FloraCatalogue {
         public final Set<String> flags = new HashSet<>();
         /** Flags as booleans, for the hot paths. */
         public boolean pioneer, fire, clone, riparian, open, under, clump, flower, coastal, snowOk, sandOk,
-                needWater, shrubEdge, oldOnly, regen, zoned;
+                needWater, shrubEdge, oldOnly, regen, hummock, hollow;
+        /** Grows only in worlds with living trees; only in worlds without them. */
+        public boolean living, classic;
 
         Species(String id, Layer layer, int index, Form[] cold, Form[] small, Form[] mature, Form[] old, Block[] blocks) {
             this.id = id;
@@ -79,6 +84,25 @@ public final class FloraCatalogue {
         }
 
         private float[] lightLut;
+
+        /**
+         * Weight of a species in the canopy of a stand whose trees grew up in relative light {@code l}, after the
+         * juvenile growth of SORTIE (Pacala et al. 1993, 1996): a Michaelis-Menten response
+         * {@code G = a l / (a / s + l)} whose asymptote {@code a} is high for light-demanding species and whose
+         * slope at low light {@code s} is high for shade-tolerant ones (from the species' shade tolerance tau; the
+         * curves of tau 0.1 and 0.9 cross at about 30 % light). Growth decides who reaches the canopy, as in
+         * SORTIE's growth-dependent juvenile mortality (Kobe et al. 1995) and FORMIND's light competition (Kohler
+         * and Huth 1998), so the weight is G cubed. After a fire the species that regenerate from serotinous cones,
+         * root suckers or light seed (flags pioneer, fire, clone) arrive first: three times the weight.
+         */
+        double successionWeight(float l, boolean burnt) {
+            double shade = Math.max(0, Math.min(1, tau));
+            double a = 1.6 - shade, half = 0.6 * StrictMath.pow(0.05 / 0.6, shade);
+            double g = a * l / (half + l);
+            double w = g * g * g;
+            if (burnt && (pioneer || fire || clone)) w *= 3;
+            return w;
+        }
 
         /**
          * Response to the relative light l (0..1) reaching the plant: {@code l^(2(1 - tau))}, so a shade-tolerant
@@ -124,6 +148,12 @@ public final class FloraCatalogue {
     }
 
     public final List<Species> all = new ArrayList<>();
+    private final Map<String, Species> byId = new java.util.HashMap<>();
+
+    /** The species of this name; null if there is none. */
+    public Species byId(String id) {
+        return byId.get(id);
+    }
     private final EnumMap<Layer, List<Species>> byLayer = new EnumMap<>(Layer.class);
 
     private static volatile FloraCatalogue instance;
@@ -163,6 +193,7 @@ public final class FloraCatalogue {
                 try {
                     Species s = parse(line, c.all.size());
                     c.all.add(s);
+                    c.byId.put(s.id, s);
                     c.byLayer.get(s.layer).add(s);
                 } catch (RuntimeException e) {
                     throw new IllegalStateException(FILE + ":" + lineNo + ": " + e.getMessage(), e);
@@ -269,7 +300,10 @@ public final class FloraCatalogue {
         s.shrubEdge = s.flags.contains("shrubedge");
         s.oldOnly = s.flags.contains("oldonly");
         s.regen = s.flags.contains("regen");
-        s.zoned = s.flags.contains("zoned");
+        s.hummock = s.flags.contains("hummock");
+        s.hollow = s.flags.contains("hollow");
+        s.living = s.flags.contains("living");
+        s.classic = s.flags.contains("classic");
         return s;
     }
 
@@ -296,7 +330,11 @@ public final class FloraCatalogue {
         Form[] f = new Form[n.length];
         for (int i = 0; i < n.length; i++) {
             boolean cl = n[i].endsWith("*");
-            f[i] = new Form(cl ? n[i].substring(0, n[i].length() - 1) : n[i], cl);
+            String id = cl ? n[i].substring(0, n[i].length() - 1) : n[i];
+            int at = id.indexOf('@');
+            String living = at >= 0 ? id.substring(0, at) : id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+            if (living.endsWith("_checked")) living = living.substring(0, living.length() - 8);
+            f[i] = new Form(at >= 0 ? id.substring(at + 1) : id, living, cl);
         }
         return f;
     }
@@ -309,5 +347,22 @@ public final class FloraCatalogue {
             b[i] = new Block(n[i].substring(0, c).toLowerCase(Locale.ROOT), Integer.parseInt(n[i].substring(c + 1)));
         }
         return b;
+    }
+
+    /** Value of a trapezoid {a, b, c, d}: 0 up to a, 1 from b to c, 0 from d on; NaN: no limit on that side. */
+    static float trap(float[] t, float v) {
+        if (t == null) return 1f;
+        float a = t[0], b = t[1], c = t[2], d = t[3];
+        if (!Float.isNaN(b) && v < b) {
+            if (Float.isNaN(a)) return 1f;
+            if (v <= a) return 0f;
+            return (v - a) / (b - a);
+        }
+        if (!Float.isNaN(c) && v > c) {
+            if (Float.isNaN(d)) return 1f;
+            if (v >= d) return 0f;
+            return (d - v) / (d - c);
+        }
+        return 1f;
     }
 }

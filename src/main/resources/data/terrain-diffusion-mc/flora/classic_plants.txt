@@ -85,7 +85,6 @@ terrain-diffusion-mc:boreal_rainforest/ferns
 terrain-diffusion-mc:boreal_rainforest/large_ferns
 terrain-diffusion-mc:boreal_rainforest/lichen_floor
 terrain-diffusion-mc:boreal_rainforest/moss
-terrain-diffusion-mc:boreal_rainforest/moss_floor
 terrain-diffusion-mc:boreal_rainforest/mushrooms
 terrain-diffusion-mc:boreal_rainforest/nurse_logs
 terrain-diffusion-mc:bottomland_hardwood_forest/cabbage_palms
@@ -144,7 +143,6 @@ terrain-diffusion-mc:cloud_forest/ferns
 terrain-diffusion-mc:cloud_forest/giant_leaves
 terrain-diffusion-mc:cloud_forest/large_ferns
 terrain-diffusion-mc:cloud_forest/moss
-terrain-diffusion-mc:cloud_forest/moss_floor
 terrain-diffusion-mc:cloud_forest/mushrooms
 terrain-diffusion-mc:cloud_forest/nurse_logs
 terrain-diffusion-mc:cloud_forest/orchids
@@ -214,7 +212,6 @@ terrain-diffusion-mc:elfin_cloud_forest/chusquea
 terrain-diffusion-mc:elfin_cloud_forest/elfin
 terrain-diffusion-mc:elfin_cloud_forest/ferns
 terrain-diffusion-mc:elfin_cloud_forest/moss
-terrain-diffusion-mc:elfin_cloud_forest/moss_floor
 terrain-diffusion-mc:elfin_cloud_forest/orchids
 terrain-diffusion-mc:elfin_cloud_forest/vines
 terrain-diffusion-mc:espinal/berries
@@ -356,7 +353,6 @@ terrain-diffusion-mc:kauri_forest/kauri
 terrain-diffusion-mc:kauri_forest/large_ferns
 terrain-diffusion-mc:kauri_forest/litter
 terrain-diffusion-mc:kauri_forest/moss
-terrain-diffusion-mc:kauri_forest/moss_floor
 terrain-diffusion-mc:kauri_forest/mushrooms
 terrain-diffusion-mc:kauri_forest/nurse_logs
 terrain-diffusion-mc:kauri_forest/tree_ferns
@@ -492,7 +488,6 @@ terrain-diffusion-mc:mossy_maple_flats/grass_mix
 terrain-diffusion-mc:mossy_maple_flats/large_ferns
 terrain-diffusion-mc:mossy_maple_flats/maples
 terrain-diffusion-mc:mossy_maple_flats/moss
-terrain-diffusion-mc:mossy_maple_flats/moss_floor
 terrain-diffusion-mc:mossy_maple_flats/mushrooms
 terrain-diffusion-mc:mossy_maple_flats/nurse_logs
 terrain-diffusion-mc:moth_killed_birch_woodland/dead_bush
@@ -583,7 +578,6 @@ terrain-diffusion-mc:perhumid_rainforest/ferns
 terrain-diffusion-mc:perhumid_rainforest/grass_mix
 terrain-diffusion-mc:perhumid_rainforest/large_ferns
 terrain-diffusion-mc:perhumid_rainforest/moss
-terrain-diffusion-mc:perhumid_rainforest/moss_floor
 terrain-diffusion-mc:perhumid_rainforest/mushrooms
 terrain-diffusion-mc:perhumid_rainforest/nurse_logs
 terrain-diffusion-mc:perhumid_rainforest/salmonberry
@@ -650,7 +644,6 @@ terrain-diffusion-mc:sandhills_prairie/short_grass
 terrain-diffusion-mc:sandhills_prairie/yucca
 terrain-diffusion-mc:sandy_beach/beach_grass
 terrain-diffusion-mc:sandy_beach/beach_palms
-terrain-diffusion-mc:sandy_beach/driftwood
 terrain-diffusion-mc:sandy_beach/marram
 terrain-diffusion-mc:saxaul_woodland/dead_bush
 terrain-diffusion-mc:saxaul_woodland/dry
@@ -783,14 +776,12 @@ terrain-diffusion-mc:tropical_rainforest/vines
 terrain-diffusion-mc:tussock_sedge_meadow/flowers
 terrain-diffusion-mc:tussock_sedge_meadow/sedges
 terrain-diffusion-mc:tussock_sedge_meadow/short_grass
-terrain-diffusion-mc:tussock_sedge_meadow/tussocks
 terrain-diffusion-mc:tussock_sedge_meadow/willows
 terrain-diffusion-mc:tussock_tundra/cloudberry
 terrain-diffusion-mc:tussock_tundra/cottongrass
 terrain-diffusion-mc:tussock_tundra/dwarf_shrubs
 terrain-diffusion-mc:tussock_tundra/grass_mix
 terrain-diffusion-mc:tussock_tundra/moss
-terrain-diffusion-mc:tussock_tundra/tussocks
 terrain-diffusion-mc:valdivian_rainforest/canopy
 terrain-diffusion-mc:valdivian_rainforest/chusquea
 terrain-diffusion-mc:valdivian_rainforest/ferns
@@ -798,7 +789,6 @@ terrain-diffusion-mc:valdivian_rainforest/fuchsia
 terrain-diffusion-mc:valdivian_rainforest/gunnera
 terrain-diffusion-mc:valdivian_rainforest/large_ferns
 terrain-diffusion-mc:valdivian_rainforest/moss
-terrain-diffusion-mc:valdivian_rainforest/moss_floor
 terrain-diffusion-mc:valdivian_rainforest/mushrooms
 terrain-diffusion-mc:valdivian_rainforest/nurse_logs
 terrain-diffusion-mc:valdivian_rainforest/tree_ferns

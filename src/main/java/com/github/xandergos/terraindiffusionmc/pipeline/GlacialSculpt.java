@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
 import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
+import java.lang.ref.SoftReference;
 import java.util.ArrayDeque;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -52,13 +53,22 @@ final class GlacialSculpt {
     }
 
     static final Blk NONE = new Blk(null, null, null, null, null);
-    private static final int CACHE_BLOCKS = 48;
-    private static final Map<Key, Blk> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<Key, Blk> e) {
-            return size() > CACHE_BLOCKS;
-        }
-    };
+    /**
+     * Blocks the ice changed that are kept (up to 512 KB each, held softly: when memory runs short they go first, and are
+     * made again), and blocks known to be untouched (which take no room).
+     */
+    private static final int CACHE_BLOCKS = 96, CACHE_NONE = 4096;
+    private static final Map<Key, SoftReference<Blk>> CACHE = lru(CACHE_BLOCKS);
+    private static final Map<Key, Blk> UNTOUCHED = lru(CACHE_NONE);
+
+    private static <V> Map<Key, V> lru(int max) {
+        return new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Key, V> e) {
+                return size() > max;
+            }
+        };
+    }
 
     private GlacialSculpt() {
     }
@@ -83,6 +93,7 @@ final class GlacialSculpt {
     static void clear() {
         synchronized (CACHE) {
             CACHE.clear();
+            UNTOUCHED.clear();
         }
     }
 
@@ -123,12 +134,14 @@ final class GlacialSculpt {
         boolean dep = GlacialDeposits.on();
         Key k = new Key(p.glacialSeed(), p.glacialContinents(), WorldGlacial.version(), dep, bi, bj);
         synchronized (CACHE) {
-            Blk d = CACHE.get(k);
+            SoftReference<Blk> ref = CACHE.get(k);
+            Blk d = ref == null ? UNTOUCHED.get(k) : ref.get();
             if (d != null) return d;
         }
         Blk d = compute(p, bi, bj, dep);
         synchronized (CACHE) {
-            CACHE.put(k, d);
+            if (d == NONE) UNTOUCHED.put(k, d);
+            else CACHE.put(k, new SoftReference<>(d));
         }
         return d;
     }
@@ -337,7 +350,7 @@ final class GlacialSculpt {
                     float u = d / Wd;
                     float t = (u - 0.4f) / 0.6f;
                     t = t < 0 ? 0 : t > 1 ? 1 : t;
-                    float pr = (float) Math.pow(t, 2.5);
+                    float pr = t == 0f || t == 1f ? t : (float) Math.pow(t, 2.5);
                     float E = F - D + (H + D) * pr + Math.max(d - Wd, 0f) * 2.5f;
                     float cut = Math.min(smin(zl[x], E, 10f) - zl[x], 0f);
                     if (cut >= 0f) continue;
@@ -426,24 +439,17 @@ final class GlacialSculpt {
                     }
                 m[r * w + c] = v;
             }
-        float[] out = new float[n * n];
-        for (int i = 0; i < n; i++) {
-            float gy = (wi0 + i + 0.5f) / S - 0.5f - ci0;
-            int y0 = (int) Math.floor(gy);
-            float fy = gy - y0;
-            for (int j = 0; j < n; j++) {
-                float gx = (wj0 + j + 0.5f) / S - 0.5f - cj0;
-                int x0 = (int) Math.floor(gx);
-                float fx = gx - x0;
-                float a = m[y0 * w + x0], b = m[y0 * w + x0 + 1], c = m[(y0 + 1) * w + x0], d = m[(y0 + 1) * w + x0 + 1];
-                out[i * n + j] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
-                if (mean != null) {
-                    a = e[y0 * w + x0]; b = e[y0 * w + x0 + 1]; c = e[(y0 + 1) * w + x0]; d = e[(y0 + 1) * w + x0 + 1];
-                    mean[i * n + j] = (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy;
-                }
-            }
+        int[] y0 = new int[n], x0 = new int[n];
+        float[] fy = new float[n], fx = new float[n];
+        for (int k = 0; k < n; k++) {
+            float gy = (wi0 + k + 0.5f) / S - 0.5f - ci0, gx = (wj0 + k + 0.5f) / S - 0.5f - cj0;
+            y0[k] = (int) Math.floor(gy);
+            fy[k] = gy - y0[k];
+            x0[k] = (int) Math.floor(gx);
+            fx[k] = gx - x0[k];
         }
-        return out;
+        if (mean != null) System.arraycopy(Resample.grid(e, w, y0, fy, x0, fx), 0, mean, 0, n * n);
+        return Resample.grid(m, w, y0, fy, x0, fx);
     }
 
     /** Max over a (2k+1)^2 neighbourhood on the 4 px decimated grid, bilinear back to n x n. */
@@ -453,30 +459,22 @@ final class GlacialSculpt {
         for (int i = 0; i < m; i++)
             for (int j = 0; j < m; j++) d[i * m + j] = a[(4 * i) * n + 4 * j];
         float[] t = new float[m * m], o = new float[m * m];
+        java.util.Arrays.fill(t, -Float.MAX_VALUE);
+        java.util.Arrays.fill(o, -Float.MAX_VALUE);
+        // neighbour by neighbour over whole rows, which vectorises
         for (int i = 0; i < m; i++)
-            for (int j = 0; j < m; j++) {
-                float v = -Float.MAX_VALUE;
-                for (int q = Math.max(0, j - k); q <= Math.min(m - 1, j + k); q++) v = Math.max(v, d[i * m + q]);
-                t[i * m + j] = v;
-            }
+            for (int q = -k; q <= k; q++)
+                for (int j = Math.max(0, -q); j < Math.min(m, m - q); j++) t[i * m + j] = Math.max(t[i * m + j], d[i * m + j + q]);
         for (int i = 0; i < m; i++)
-            for (int j = 0; j < m; j++) {
-                float v = -Float.MAX_VALUE;
-                for (int q = Math.max(0, i - k); q <= Math.min(m - 1, i + k); q++) v = Math.max(v, t[q * m + j]);
-                o[i * m + j] = v;
-            }
-        float[] out = new float[n * n];
+            for (int q = Math.max(0, i - k); q <= Math.min(m - 1, i + k); q++)
+                for (int j = 0; j < m; j++) o[i * m + j] = Math.max(o[i * m + j], t[q * m + j]);
+        int[] at = new int[n];
+        float[] f = new float[n];
         for (int i = 0; i < n; i++) {
-            int y0 = Math.min(i / 4, m - 2);
-            float fy = (i - 4 * y0) / 4f;
-            for (int j = 0; j < n; j++) {
-                int x0 = Math.min(j / 4, m - 2);
-                float fx = (j - 4 * x0) / 4f;
-                float p00 = o[y0 * m + x0], p01 = o[y0 * m + x0 + 1], p10 = o[(y0 + 1) * m + x0], p11 = o[(y0 + 1) * m + x0 + 1];
-                out[i * n + j] = (p00 * (1 - fx) + p01 * fx) * (1 - fy) + (p10 * (1 - fx) + p11 * fx) * fy;
-            }
+            at[i] = Math.min(i / 4, m - 2);
+            f[i] = (i - 4 * at[i]) / 4f;
         }
-        return out;
+        return Resample.grid(o, m, at, f, at, f);
     }
 
     /** Separable Gaussian, truncated at 3 sigma, edges clamped. */
@@ -489,152 +487,165 @@ final class GlacialSculpt {
             s += k[q + r];
         }
         for (int q = 0; q < k.length; q++) k[q] /= s;
-        float[] t = new float[n * n], o = new float[n * n];
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < n; j++) {
-                float v = 0f;
-                for (int q = -r; q <= r; q++) v += k[q + r] * a[i * n + Math.min(n - 1, Math.max(0, j + q))];
-                t[i * n + j] = v;
-            }
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < n; j++) {
-                float v = 0f;
-                for (int q = -r; q <= r; q++) v += k[q + r] * t[Math.min(n - 1, Math.max(0, i + q)) * n + j];
-                o[i * n + j] = v;
-            }
-        return o;
+        return Resample.blur(a, n, n, k);
     }
 
     /** Grayscale closing with the paraboloid |d|^2 / (2 rho) over a square window of +-m px. */
     static float[] closing(float[] a, int n, float rho, int m) {
-        return morph(morph(morph(morph(a, n, rho, m, true, true), n, rho, m, true, false), n, rho, m, false, true), n, rho, m, false, false);
+        float[][] r = LaplacianUtils.rows(a, n, n);
+        r = down(across(r, n, rho, m, true), n, rho, m, true);
+        return LaplacianUtils.flat(down(across(r, n, rho, m, false), n, rho, m, false));
     }
 
-    private static float[] morph(float[] a, int n, float rho, int m, boolean dilate, boolean rows) {
+    /** What the paraboloid takes off (m) at a distance of d pixels. */
+    private static float[] penalty(float rho, int m) {
         float[] pen = new float[m + 1];
         for (int d = 0; d <= m; d++) pen[d] = (d * RES) * (d * RES) / (2f * rho);
-        float[] o = new float[n * n];
-        for (int i = 0; i < n; i++)
-            for (int j = 0; j < n; j++) {
-                int x = i * n + j;
-                float v = a[x];
-                for (int d = 1; d <= m; d++) {
-                    float p = pen[d];
-                    int i1, j1, i2, j2;
-                    if (rows) {
-                        i1 = i;
-                        i2 = i;
-                        j1 = Math.min(n - 1, j + d);
-                        j2 = Math.max(0, j - d);
-                    } else {
-                        j1 = j;
-                        j2 = j;
-                        i1 = Math.min(n - 1, i + d);
-                        i2 = Math.max(0, i - d);
-                    }
-                    float u1 = a[i1 * n + j1], u2 = a[i2 * n + j2];
-                    if (dilate) v = Math.max(v, Math.max(u1, u2) - p);
-                    else v = Math.min(v, Math.min(u1, u2) + p);
-                }
-                o[x] = v;
+        return pen;
+    }
+
+    /** One pass of the closing along the rows: each pixel's highest (dilate) neighbour less, or lowest plus, the penalty. */
+    private static float[][] across(float[][] a, int n, float rho, int m, boolean dilate) {
+        float[] pen = penalty(rho, m), wide = new float[n + 2 * m], u1 = new float[n], u2 = new float[n];
+        float[][] o = new float[n][];
+        for (int i = 0; i < n; i++) {
+            float[] v = o[i] = a[i].clone();
+            java.util.Arrays.fill(wide, 0, m, v[0]);
+            System.arraycopy(v, 0, wide, m, n);
+            java.util.Arrays.fill(wide, m + n, n + 2 * m, v[n - 1]);
+            float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
+            for (float x : v) {
+                lo = Math.min(lo, x);
+                hi = Math.max(hi, x);
             }
+            for (int d = 1; d <= m && !outOfReach(lo, hi, lo, hi, pen[d], dilate); d++) {
+                System.arraycopy(wide, m + d, u1, 0, n);
+                System.arraycopy(wide, m - d, u2, 0, n);
+                spread(v, u1, u2, pen[d], dilate);
+            }
+        }
         return o;
+    }
+
+    /** The same down the columns, a row of pixels at a time. */
+    private static float[][] down(float[][] a, int n, float rho, int m, boolean dilate) {
+        float[] pen = penalty(rho, m), lo = new float[n], hi = new float[n];
+        java.util.Arrays.fill(lo, Float.MAX_VALUE);
+        java.util.Arrays.fill(hi, -Float.MAX_VALUE);
+        for (int i = 0; i < n; i++)
+            for (float x : a[i]) {
+                lo[i] = Math.min(lo[i], x);
+                hi[i] = Math.max(hi[i], x);
+            }
+        float[][] o = new float[n][];
+        for (int i = 0; i < n; i++) {
+            float[] v = o[i] = a[i].clone();
+            float nLo = lo[i], nHi = hi[i];
+            for (int q = Math.max(0, i - m); q <= Math.min(n - 1, i + m); q++) {
+                nLo = Math.min(nLo, lo[q]);
+                nHi = Math.max(nHi, hi[q]);
+            }
+            for (int d = 1; d <= m && !outOfReach(lo[i], hi[i], nLo, nHi, pen[d], dilate); d++)
+                spread(v, a[Math.min(n - 1, i + d)], a[Math.max(0, i - d)], pen[d], dilate);
+        }
+        return o;
+    }
+
+    /** Whether no neighbour between nLo and nHi can change a pixel between lo and hi at a penalty p, nor at any higher one. */
+    private static boolean outOfReach(float lo, float hi, float nLo, float nHi, float p, boolean dilate) {
+        return dilate ? nHi - p < lo : nLo + p > hi;
+    }
+
+    /** Raises {@code v} to (dilate), or lowers it to, the higher (lower) of two neighbours less (plus) {@code p}, for a row of pixels. */
+    private static void spread(float[] v, float[] a, float[] b, float p, boolean dilate) {
+        if (dilate) for (int j = 0; j < v.length; j++) v[j] = Math.max(v[j], Math.max(a[j], b[j]) - p);
+        else for (int j = 0; j < v.length; j++) v[j] = Math.min(v[j], Math.min(a[j], b[j]) + p);
     }
 
     /** Euclidean distance (m) from each pixel to the nearest pixel where {@code in} is false; 0 outside. */
     static float[] edt(boolean[] in, int n) {
-        float[] g = new float[n * n];
-        final float INF = 1e12f;
-        for (int x = 0; x < n * n; x++) g[x] = in[x] ? INF : 0f;
-        return sqrtRes(edt2(g, n), n);
+        boolean[] seed = new boolean[n * n];
+        for (int x = 0; x < n * n; x++) seed[x] = !in[x];
+        return distance(seed, n, null);
     }
 
     /**
      * Distance (m) from each pixel to the nearest pixel where {@code seed} is true, and that pixel's
-     * index in {@code idx} (0 on seeds; 1e6 m and an arbitrary index where the window has none).
+     * index in {@code idx} (0 on seeds; 1e6 m and index 0 where the window has none).
      */
     static float[] edtIdx(boolean[] seed, int n, int[] idx) {
-        float[] g = new float[n * n];
-        for (int x = 0; x < n * n; x++) g[x] = seed[x] ? 0f : 1e12f;
-        float[] f = new float[n], d = new float[n], zz = new float[n + 1];
-        int[] v = new int[n], arg = new int[n], rowOf = new int[n * n];
-        for (int j = 0; j < n; j++) {
-            for (int i = 0; i < n; i++) f[i] = g[i * n + j];
-            dt1(f, d, v, zz, n, arg);
-            for (int i = 0; i < n; i++) {
-                g[i * n + j] = d[i];
-                rowOf[i * n + j] = arg[i];
-            }
-        }
-        for (int i = 0; i < n; i++) {
-            System.arraycopy(g, i * n, f, 0, n);
-            dt1(f, d, v, zz, n, arg);
-            System.arraycopy(d, 0, g, i * n, n);
-            for (int q = 0; q < n; q++) idx[i * n + q] = rowOf[i * n + arg[q]] * n + arg[q];
-        }
-        return sqrtRes(g, n);
+        return distance(seed, n, idx);
     }
 
     /** Distance (m) to the nearest pixel at or below sea level. */
     static float[] edtOutside(float[] z, int n) {
-        float[] g = new float[n * n];
-        for (int x = 0; x < n * n; x++) g[x] = z[x] > 0f ? 1e12f : 0f;
-        return sqrtRes(edt2(g, n), n);
+        boolean[] seed = new boolean[n * n];
+        for (int x = 0; x < n * n; x++) seed[x] = !(z[x] > 0f);
+        return distance(seed, n, null);
     }
 
-    private static float[] sqrtRes(float[] d2, int n) {
-        for (int x = 0; x < n * n; x++) d2[x] = d2[x] >= 1e11f ? 1e6f : (float) Math.sqrt(d2[x]) * RES;
-        return d2;
-    }
-
-    /** Felzenszwalb-Huttenlocher squared distance transform, columns then rows. */
-    private static float[] edt2(float[] g, int n) {
-        float[] f = new float[n], d = new float[n], zz = new float[n + 1];
+    /**
+     * Distance (m) from each pixel to the nearest seed (Felzenszwalb-Huttenlocher), 1e6 m where the window has none;
+     * with {@code idx} not null, that seed's index too (0 where there is none).
+     */
+    private static float[] distance(boolean[] seed, int n, int[] idx) {
+        // the nearest seed of each pixel's own column (the upper of two as near), in two sweeps over the rows
+        final int none = -2 * n, far = 3 * n;
+        int[] rowOf = new int[n * n], at = new int[n];
+        java.util.Arrays.fill(at, none);
+        for (int i = 0; i < n; i++)
+            for (int j = 0; j < n; j++) {
+                if (seed[i * n + j]) at[j] = i;
+                rowOf[i * n + j] = at[j];
+            }
+        // the columns without a seed have none in any row and never hold a pixel's nearest
+        int[] cols = new int[n];
+        int m = 0;
+        for (int j = 0; j < n; j++) if (at[j] != none) cols[m++] = j;
+        float[] out = new float[n * n];
+        if (m == 0) {
+            java.util.Arrays.fill(out, 1e6f);
+            return out;
+        }
+        java.util.Arrays.fill(at, far);
+        float[] f = new float[n], z = new float[n + 1];
         int[] v = new int[n];
-        for (int j = 0; j < n; j++) {
-            for (int i = 0; i < n; i++) f[i] = g[i * n + j];
-            dt1(f, d, v, zz, n, null);
-            for (int i = 0; i < n; i++) g[i * n + j] = d[i];
-        }
-        for (int i = 0; i < n; i++) {
-            System.arraycopy(g, i * n, f, 0, n);
-            dt1(f, d, v, zz, n, null);
-            System.arraycopy(d, 0, g, i * n, n);
-        }
-        return g;
-    }
-
-    private static void dt1(float[] f, float[] d, int[] v, float[] z, int n, int[] arg) {
-        int k = 0;
-        v[0] = 0;
-        z[0] = -Float.MAX_VALUE;
-        z[1] = Float.MAX_VALUE;
-        for (int q = 1; q < n; q++) {
-            float s;
-            while (true) {
-                int p = v[k];
-                s = ((f[q] + (float) q * q) - (f[p] + (float) p * p)) / (2f * q - 2f * p);
-                if (s <= z[k] && k > 0) k--;
-                else break;
+        for (int i = n - 1; i >= 0; i--) {
+            int o = i * n;
+            for (int j = 0; j < n; j++) {
+                if (seed[o + j]) at[j] = i;
+                int up = i - rowOf[o + j], down = at[j] - i;
+                if (down < up) rowOf[o + j] = at[j];
+                int d = Math.min(up, down);
+                f[j] = d * d;
             }
-            if (s <= z[k]) {   // k == 0
-                v[0] = q;
-                z[0] = -Float.MAX_VALUE;
-                z[1] = Float.MAX_VALUE;
-                continue;
+            // along the row: the lower envelope of the columns' parabolas
+            int k = 0;
+            v[0] = cols[0];
+            z[0] = -Float.MAX_VALUE;
+            for (int t = 1; t < m; t++) {
+                int q = cols[t];
+                float s, fq = f[q] + (float) q * q;
+                while (true) {
+                    int p = v[k];
+                    s = (fq - (f[p] + (float) p * p)) / (2f * q - 2f * p);
+                    if (s <= z[k] && k > 0) k--;
+                    else break;
+                }
+                k++;
+                v[k] = q;
+                z[k] = s;
             }
-            k++;
-            v[k] = q;
-            z[k] = s;
             z[k + 1] = Float.MAX_VALUE;
+            k = 0;
+            for (int q = 0; q < n; q++) {
+                while (z[k + 1] < q) k++;
+                float dq = q - v[k];
+                out[o + q] = (float) Math.sqrt(dq * dq + f[v[k]]) * RES;
+                if (idx != null) idx[o + q] = rowOf[o + v[k]] * n + v[k];
+            }
         }
-        k = 0;
-        for (int q = 0; q < n; q++) {
-            while (z[k + 1] < q) k++;
-            float dq = q - v[k];
-            d[q] = dq * dq + f[v[k]];
-            if (arg != null) arg[q] = v[k];
-        }
+        return out;
     }
 
     /** Clears 8-connected components smaller than {@code min} pixels or spanning fewer than {@code span} rows and columns. */

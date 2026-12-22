@@ -1004,8 +1004,7 @@ final class BarrierIslands {
         float band = CoastEvolution.waveClimate(i, planet)[1];
         float h = (float) (H0 * band * (0.45f + 0.55f * sm(0.3f, 0.7f, open)));
         double[] pos = noisePos(i + 0.5, j + 0.5, planet);
-        // tide amplitude: a regional field, 0.2 .. 1.4 m (micro- to meso-tidal over most coasts)
-        float a0 = (float) (0.55 * Math.exp(0.85 * noise(N_TIDE, pos, 900_000, seed)));
+        float a0 = tideAmplitude(pos, seed);
         float cliff = 0f;
         PlanetMap pm = p.planet();
         if (pm != null)
@@ -1015,6 +1014,11 @@ final class BarrierIslands {
             CELL.put(key, v);
         }
         return v;
+    }
+
+    /** Amplitude (m) of the mean tide at a place of {@link #noisePos}: a regional field, 0.2 .. 1.4 m (micro- to meso-tidal over most coasts). */
+    static float tideAmplitude(double[] pos, long seed) {
+        return (float) (0.55 * Math.exp(0.85 * noise(N_TIDE, pos, 900_000, seed)));
     }
 
     /** The regional fields on the window's latent cells, bilinear between coarse-cell centres. */
