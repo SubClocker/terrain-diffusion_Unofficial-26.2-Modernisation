@@ -23,7 +23,7 @@ import java.util.function.Predicate;
 
 /** The model of a full block or of leaves, drawn as part of the smooth surface where the block is natural ground or belongs to a crown. */
 final class SmoothModel extends WrapperBlockStateModel {
-    private static final ThreadLocal<SmoothFaces> FACES = ThreadLocal.withInitial(SmoothFaces::new);
+    static final ThreadLocal<SmoothFaces> FACES = ThreadLocal.withInitial(SmoothFaces::new);
     private static final Direction[] SIDES = Direction.values();
 
     /** For blocks with something growing on their top. */

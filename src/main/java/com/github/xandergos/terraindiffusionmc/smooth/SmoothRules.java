@@ -12,8 +12,10 @@ import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -75,6 +77,10 @@ public final class SmoothRules {
             return 0;
         }
         try {
+            if (state.getBlock() instanceof SnowLayerBlock) {
+                // the lowest layer is no hindrance to feet, as in the game
+                return (state.getValue(SnowLayerBlock.LAYERS) - 1) * SmoothCells.SNOW;
+            }
             boolean full = state.isSolidRender();
             if (!full && is(state, LEAVES)) {
                 return SmoothCells.LEAF;
@@ -100,6 +106,11 @@ public final class SmoothRules {
         Block b = state.getBlock();
         return !(b instanceof VineBlock || b instanceof MultifaceBlock || b instanceof WallTorchBlock || b instanceof BaseFireBlock
                 || b instanceof LiquidBlock) && !state.isAir() && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+    }
+
+    /** Whether a block lies flat on the whole top of the one below: snow, a carpet. */
+    public static boolean lies(BlockState state) {
+        return state.getBlock() instanceof SnowLayerBlock || state.getBlock() instanceof CarpetBlock;
     }
 
     private static boolean is(BlockState state, TagKey<Block> tag) {

@@ -9,6 +9,7 @@ import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainerRO;
 import org.jspecify.annotations.Nullable;
@@ -137,6 +138,20 @@ final class SmoothSections implements SmoothCells {
         }
         SurfaceShape.corner(this, x, y, z, SOLID, out);
         return true;
+    }
+
+    /** How high the snow is drawn at a corner on top of the ground: the mean of the blocks around it that have ground below. */
+    float snow(int x, int y, int z) {
+        int sum = 0, n = 0;
+        for (int i = 0; i < 4; i++) {
+            int cx = x - (i & 1), cz = z - (i >> 1);
+            BlockState c = state(cx, y, cz);
+            if ((c == null || (SmoothRules.bits(c) & SOLID) == 0) && (at(cx, y - 1, cz) & SOLID) != 0) {
+                sum += c != null && c.getBlock() instanceof SnowLayerBlock ? c.getValue(SnowLayerBlock.LAYERS) : 0;
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / (8f * n);
     }
 
     /** The values of a corner of this section on the surface of the leaves; false for one off it. */

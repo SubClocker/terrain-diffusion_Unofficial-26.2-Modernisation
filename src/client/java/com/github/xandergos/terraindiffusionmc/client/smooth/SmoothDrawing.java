@@ -21,9 +21,7 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
-import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.LeavesBlock;
-import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -100,12 +98,11 @@ public final class SmoothDrawing {
             if (state.isAir()) {
                 return model;
             }
+            if (SmoothRules.lies(state)) {
+                return new StandingModel(model, true);
+            }
             if (state.isSolidRender() || state.getBlock() instanceof LeavesBlock) {
                 return new SmoothModel(model, TURF.contains(state.getBlock()) ? turf(model) : null);
-            }
-            Block b = state.getBlock();
-            if (b instanceof SnowLayerBlock || b instanceof CarpetBlock) {
-                return new StandingModel(model, true);
             }
             if (SmoothRules.stands(state)) {
                 return new StandingModel(model, false);

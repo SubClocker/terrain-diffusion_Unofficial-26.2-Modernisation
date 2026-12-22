@@ -55,8 +55,13 @@ public final class SurfaceCollider {
      * no longer cubes. Null if there are none.
      */
     public static SurfaceCollider near(SurfaceView view, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
-        // faces reach half a block out of their block
-        int x0 = floor(minX - 0.5), y0 = floor(minY - 0.5), z0 = floor(minZ - 0.5);
+        return near(view, minX, minY, minZ, maxX, maxY, maxZ, false);
+    }
+
+    /** @param snow whether the snow on the ground lifts its faces */
+    public static SurfaceCollider near(SurfaceView view, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, boolean snow) {
+        // faces reach half a block out of their block, and up to a block more with snow on them
+        int x0 = floor(minX - 0.5), y0 = floor(minY - (snow ? 1.4 : 0.5)), z0 = floor(minZ - 0.5);
         int x1 = floor(maxX + 0.5), y1 = floor(maxY + 0.5), z1 = floor(maxZ + 0.5);
         if (view instanceof SurfaceStore store && !store.anyShaped(x0, y0, z0, x1, y1, z1)) {
             return null;
@@ -66,7 +71,8 @@ public final class SurfaceCollider {
         float bx = (float) (maxX - x0 + SLACK), by = (float) (maxY - y0 + SLACK), bz = (float) (maxZ - z0 + SLACK);
         view.each(x0, y0, z0, x1, y1, z1, (x, y, z, open) -> {
             for (; open != 0; open &= open - 1) {
-                c.add(view, x, y, z, Integer.numberOfTrailingZeros(open));
+                int side = Integer.numberOfTrailingZeros(open);
+                c.add(view, x, y, z, side, snow && side == 1 && view.snowy(x, y, z));
                 int o = 12 * (c.count - 1);
                 if (c.outside(o, ax, bx) || c.outside(o + 1, ay, by) || c.outside(o + 2, az, bz)) {
                     c.count--;
@@ -76,7 +82,7 @@ public final class SurfaceCollider {
         return c.count == 0 ? null : c;
     }
 
-    private void add(SurfaceView view, int x, int y, int z, int side) {
+    private void add(SurfaceView view, int x, int y, int z, int side, boolean snow) {
         if (count == owner.length) {
             owner = Arrays.copyOf(owner, 2 * count);
             at = Arrays.copyOf(at, 24 * count);
@@ -86,7 +92,7 @@ public final class SurfaceCollider {
         for (int i = 0; i < 12; i += 3) {
             int cx = x + f[i], cy = y + f[i + 1], cz = z + f[i + 2], move = view.corner(cx, cy, cz);
             at[o + i] = cx - ox + SurfaceView.moveX(move);
-            at[o + i + 1] = cy - oy + SurfaceView.moveY(move);
+            at[o + i + 1] = cy - oy + SurfaceView.moveY(move) + (snow ? view.snow(cx, cy, cz) : 0);
             at[o + i + 2] = cz - oz + SurfaceView.moveZ(move);
         }
         if (span(o, 3, 9) < span(o, 0, 6)) {
@@ -371,7 +377,7 @@ public final class SurfaceCollider {
             // is that all of it, or the foot of a wall?
             double ax = dx / way * LEDGE, az = dz / way * LEDGE;
             double lx = minX + wx + Math.min(0, ax), lz = minZ + wz + Math.min(0, az), hx = maxX - wx + Math.max(0, ax), hz = maxZ - wz + Math.max(0, az);
-            SurfaceCollider ahead = way < 1.0e-6 ? null : near(view, lx, minY, lz, hx, minY + most + 1, hz);
+            SurfaceCollider ahead = way < 1.0e-6 ? null : near(view, lx, minY, lz, hx, minY + most + 1, hz, true);
             if (ahead == null || ahead.top(lx - ahead.ox, lz - ahead.oz, hx - ahead.ox, hz - ahead.oz, minY - ahead.oy, minY - ahead.oy + most + 1) + ahead.oy > minY + most) {
                 return -1;
             }

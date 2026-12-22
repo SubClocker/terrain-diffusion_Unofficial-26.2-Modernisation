@@ -61,7 +61,7 @@ public final class SmoothClip {
                 return Shapes.empty();
             }
             VoxelShape shape = asked.getBlockShape(state, level, pos);
-            if (plants && bits == 0 && !shape.isEmpty()) {
+            if (plants && (bits & (SmoothCells.SOLID | SmoothCells.PINS | SmoothCells.LEAF)) == 0 && !shape.isEmpty()) {
                 double up = SmoothWalk.standing(store, level, state, pos);
                 return up == 0 ? shape : shape.move(0, up, 0);
             }

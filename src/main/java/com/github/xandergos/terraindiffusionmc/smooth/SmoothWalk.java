@@ -41,7 +41,8 @@ public final class SmoothWalk {
 
     /** Whether there is ground that is no longer a cube within reach of a box. */
     public static boolean near(SurfaceStore store, AABB box) {
-        return store.anyShaped(floor(box.minX - 0.5), floor(box.minY - 0.5), floor(box.minZ - 0.5),
+        // with snow on it the surface reaches higher
+        return store.anyShaped(floor(box.minX - 0.5), floor(box.minY - 1.4), floor(box.minZ - 0.5),
                 floor(box.maxX + 0.5), floor(box.maxY + 0.5), floor(box.maxZ + 0.5));
     }
 
@@ -50,9 +51,15 @@ public final class SmoothWalk {
         return (SmoothRules.bits(state) & SmoothCells.GROUND) != 0 && store.open(pos.getX(), pos.getY(), pos.getZ()) >= 0;
     }
 
+    /** Whether a block is part of the surface now, so that its own shape is nothing to bump into: that ground, and snow and carpets on it. */
+    public static boolean gone(SurfaceStore store, BlockState state, BlockPos pos) {
+        return shaped(store, state, pos)
+                || SmoothRules.lies(state) && store.open(pos.getX(), pos.getY() - 1, pos.getZ()) >= 0;
+    }
+
     /** The surface within a box as something to bump into; null if there is none. */
     public static @Nullable SmoothShape shape(SurfaceStore store, AABB box) {
-        SurfaceCollider ground = SurfaceCollider.near(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+        SurfaceCollider ground = SurfaceCollider.near(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, true);
         return ground == null ? null : new SmoothShape(ground, store, box);
     }
 
@@ -143,7 +150,7 @@ public final class SmoothWalk {
         for (int i = 1; i < TALLEST && below.is(state.getBlock()); i++) {
             below = level.getBlockState(at.move(0, -1, 0));
         }
-        if (!shaped(store, below, at) || !SmoothRules.stands(state)) {
+        if (!shaped(store, below, at) || !SmoothRules.stands(state) && !SmoothRules.lies(state)) {
             return 0;
         }
         Vec3 off = state.getOffset(pos);

@@ -17,6 +17,9 @@ public interface SmoothCells {
     /** Solid rock: its edges are bevelled where soil is rounded off. */
     int ROCK = 16;
 
+    /** Snow that lies on the ground and lifts what walks there: its height in eighths of a block, 0 to 7, in the bits from here up. */
+    int SNOW = 32;
+
     /** The bits of the block at (x, y, z). */
     int at(int x, int y, int z);
 }

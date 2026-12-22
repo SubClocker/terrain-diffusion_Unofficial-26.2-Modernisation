@@ -38,10 +38,12 @@ public final class SurfaceSection {
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
+    private boolean snowy;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
     public void clear() {
+        snowy = false;
         Arrays.fill(full, 0);
         Arrays.fill(ground, 0);
         Arrays.fill(rock, 0);
@@ -63,6 +65,12 @@ public final class SurfaceSection {
         if ((bits & SmoothCells.PINS) != 0) {
             pins[row] |= bit;
         }
+        snowy |= bits >= SmoothCells.SNOW;
+    }
+
+    /** Whether snow lies in or near the section. */
+    boolean snowy() {
+        return snowy;
     }
 
     /** Reads all blocks of the section whose lowest block is (bx, by, bz), and those around it. */
@@ -72,7 +80,7 @@ public final class SurfaceSection {
             for (int z = -EDGE; z < 16 + EDGE; z++) {
                 for (int x = -EDGE; x < 16 + EDGE; x++) {
                     int bits = cells.at(bx + x, by + y, bz + z);
-                    if ((bits & (SmoothCells.SOLID | SmoothCells.PINS)) != 0) {
+                    if (bits != 0) {
                         put(x, y, z, bits);
                     }
                 }

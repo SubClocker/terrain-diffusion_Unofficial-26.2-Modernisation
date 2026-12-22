@@ -47,6 +47,8 @@ final class SmoothFaces implements QuadTransform {
     private BlockPos pos;
     private Predicate<Direction> hidden;
     private boolean rock, leaf;
+    /** For a layer on the ground: one over its height. Else 0. */
+    private float layer;
     private Turf turf;
     /** 0: as the block has it; 1: turf all over; 2: soil all over. By side. */
     private final int[] paint = new int[6];
@@ -62,6 +64,7 @@ final class SmoothFaces implements QuadTransform {
         this.hidden = hidden;
         rock = (bits & SmoothCells.ROCK) != 0;
         leaf = (bits & SmoothCells.LEAF) != 0;
+        layer = 0;
         boolean moved = false;
         for (int i = 0; i < 8; i++) {
             int x = pos.getX() + (i & 1), y = pos.getY() + (i >> 1 & 1), z = pos.getZ() + (i >> 2);
@@ -80,6 +83,36 @@ final class SmoothFaces implements QuadTransform {
             read(i, s.light(level, x, y, z));
         }
         java.util.Arrays.fill(seen, 0);
+        java.util.Arrays.fill(paint, 0);
+        turf = null;
+        return moved;
+    }
+
+    /**
+     * Reads the ground under a layer of snow or a carpet, whose block is pos: it lies on the surface, and snow is as high at a
+     * corner as the snow of the blocks around it on the mean.
+     *
+     * @return false if the ground is a plain cube
+     */
+    boolean prepareLayer(SmoothSections s, BlockAndTintGetter level, BlockPos pos, float height, boolean snow, Predicate<Direction> hidden) {
+        this.pos = pos;
+        this.hidden = hidden;
+        rock = leaf = false;
+        layer = 1 / height;
+        boolean moved = false;
+        for (int i = 0; i < 8; i++) {
+            int x = pos.getX() + (i & 1), y = pos.getY(), z = pos.getZ() + (i >> 2);
+            if (!s.corner(x, y, z, out)) {
+                // all around it is ground, or none
+                java.util.Arrays.fill(out, 0);
+                out[4] = out[7] = 1000;
+            }
+            moved |= (out[0] | out[1] | out[2]) != 0;
+            read(i, s.light(level, x, y, z));
+            if ((i & 2) != 0) {
+                dy[i] += snow ? s.snow(x, y, z) : height;
+            }
+        }
         java.util.Arrays.fill(paint, 0);
         turf = null;
         return moved;
@@ -167,9 +200,9 @@ final class SmoothFaces implements QuadTransform {
         boolean apart = DetailVertexData.available();
         DetailVertexData data = apart ? DetailVertexData.ofThread() : null;
         for (int i = 0; i < 4; i++) {
-            weigh(q.x(i), q.y(i), q.z(i));
+            weigh(q.x(i), layer == 0 ? q.y(i) : q.y(i) * layer, q.z(i));
             px[i] = q.x(i) + sum(dx);
-            py[i] = q.y(i) + sum(dy);
+            py[i] = (layer == 0 ? q.y(i) : 0) + sum(dy);
             pz[i] = q.z(i) + sum(dz);
             mx[i] = sum(nx);
             my[i] = sum(ny);

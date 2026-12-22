@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
@@ -34,43 +35,48 @@ final class StandingModel extends WrapperBlockStateModel {
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random,
                           Predicate<Direction> cullTest) {
         SmoothSections s;
-        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || SmoothRules.bits(state) != 0
-                || !FoliageDetail.building(level) || (s = SmoothSections.of(level)) == null) {
+        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || (SmoothRules.bits(state) & (SmoothCells.SOLID | SmoothCells.PINS)) != 0
+                || !FoliageDetail.building(level) || (s = SmoothSections.of(level)) == null || !push(emitter, s, level, pos, state, cullTest)) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
-        }
-        int x = pos.getX(), y = pos.getY() - 1, z = pos.getZ();
-        BlockState below = s.state(x, y, z);
-        for (int i = 1; i < TALLEST && below != null && below.is(state.getBlock()) && !lies; i++) {
-            below = s.state(x, --y, z);
-        }
-        SmoothTop top = SmoothTop.OF_THREAD.get();
-        if (below == null || (SmoothRules.bits(below) & SmoothCells.GROUND) == 0 || !top.read(s, x, y, z)) {
-            super.emitQuads(emitter, level, pos, state, random, cullTest);
-            return;
-        }
-        if (lies) {
-            emitter.pushTransform(q -> {
-                for (int i = 0; i < 4; i++) {
-                    float u = q.x(i), v = q.z(i);
-                    q.pos(i, u + top.at(u, v, 0), q.y(i) + top.at(u, v, 1), v + top.at(u, v, 2));
-                }
-                q.cullFace(null);
-                return true;
-            });
-        } else {
-            Vec3 off = state.getOffset(pos);
-            float up = top.height(0.5f + (float) off.x, 0.5f + (float) off.z) - 1;
-            emitter.pushTransform(q -> {
-                q.translate(0, up, 0);
-                return true;
-            });
         }
         try {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
         } finally {
             emitter.popTransform();
         }
+    }
+
+    /** Makes the quads to come follow the ground; false if they stay where they are. */
+    private boolean push(QuadEmitter emitter, SmoothSections s, BlockAndTintGetter level, BlockPos pos, BlockState state, Predicate<Direction> cullTest) {
+        int x = pos.getX(), y = pos.getY() - 1, z = pos.getZ();
+        BlockState below = s.state(x, y, z);
+        for (int i = 1; i < TALLEST && !lies && below != null && below.is(state.getBlock()); i++) {
+            below = s.state(x, --y, z);
+        }
+        if (below == null || (SmoothRules.bits(below) & SmoothCells.GROUND) == 0) {
+            return false;
+        }
+        if (lies) {
+            boolean snow = state.getBlock() instanceof SnowLayerBlock;
+            SmoothFaces faces = SmoothModel.FACES.get();
+            if (!faces.prepareLayer(s, level, pos, snow ? state.getValue(SnowLayerBlock.LAYERS) / 8f : 1 / 16f, snow, cullTest)) {
+                return false;
+            }
+            emitter.pushTransform(faces);
+            return true;
+        }
+        SmoothTop top = SmoothTop.OF_THREAD.get();
+        if (!top.read(s, x, y, z)) {
+            return false;
+        }
+        Vec3 off = state.getOffset(pos);
+        float up = top.height(0.5f + (float) off.x, 0.5f + (float) off.z) - 1;
+        emitter.pushTransform(q -> {
+            q.translate(0, up, 0);
+            return true;
+        });
+        return true;
     }
 
     /** The quads depend on the place: nothing to share between blocks. */

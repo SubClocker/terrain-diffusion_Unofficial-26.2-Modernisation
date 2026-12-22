@@ -13,7 +13,7 @@ public final class SurfaceStore extends SurfaceView {
     private static final int MOST = 1024;
     private static final long[] NO_BITS = new long[64];
     private static final short[] NO_COUNTS = new short[64];
-    private static final Corners NONE = new Corners(NO_BITS, NO_COUNTS, new int[0], NO_BITS, NO_COUNTS, new byte[0]);
+    private static final Corners NONE = new Corners(NO_BITS, NO_COUNTS, new int[0], NO_BITS, NO_COUNTS, new byte[0], false);
 
     /**
      * What is known of a section. Bits go by y, z and x.
@@ -24,8 +24,9 @@ public final class SurfaceStore extends SurfaceView {
      * @param shaped the ground blocks that are no longer cubes
      * @param first  how many of them come before each run of 64
      * @param open   their sides that show
+     * @param snowy  whether snow lies in the section or near it
      */
-    private record Corners(long[] on, short[] before, int[] move, long[] shaped, short[] first, byte[] open) {
+    private record Corners(long[] on, short[] before, int[] move, long[] shaped, short[] first, byte[] open, boolean snowy) {
     }
 
     private final SmoothCells cells;
@@ -71,6 +72,11 @@ public final class SurfaceStore extends SurfaceView {
         int i = (y & 15) << 8 | (z & 15) << 4 | x & 15;
         long word = c.shaped[i >> 6];
         return (word >> i & 1) == 0 ? -1 : c.open[c.first[i >> 6] + Long.bitCount(word & (1L << i) - 1)];
+    }
+
+    @Override
+    boolean snowy(int x, int y, int z) {
+        return section(x >> 4, y >> 4, z >> 4).snowy;
     }
 
     @Override
@@ -228,6 +234,6 @@ public final class SurfaceStore extends SurfaceView {
                 open[b++] = (byte) work.open(i & 15, i >> 8, i >> 4 & 15);
             }
         }
-        return new Corners(on, before, move, shaped, first, open);
+        return new Corners(on, before, move, shaped, first, open, work.snowy());
     }
 }

@@ -76,7 +76,7 @@ public abstract class BlockCollisionsSmoothMixin<T> {
     private VoxelShape terrainDiffusion$noCube(CollisionContext context, BlockState state, CollisionGetter level, BlockPos at,
                                                Operation<VoxelShape> original) {
         SurfaceStore store = terrainDiffusion$store;
-        if (store != null && SmoothWalk.shaped(store, state, at)
+        if (store != null && SmoothWalk.gone(store, state, at)
                 && !(onlySuffocatingBlocks && store.open(at.getX(), at.getY(), at.getZ()) == 0)) {
             return Shapes.empty();
         }

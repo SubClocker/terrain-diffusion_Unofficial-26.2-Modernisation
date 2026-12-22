@@ -17,6 +17,24 @@ public abstract class SurfaceView {
      */
     public abstract int open(int x, int y, int z);
 
+    /** Whether snow may lie on the ground near this block. */
+    boolean snowy(int x, int y, int z) {
+        return true;
+    }
+
+    /** How high the snow is at a corner on top of the ground, in blocks: the mean of the blocks around it that have ground below. */
+    float snow(int x, int y, int z) {
+        int sum = 0, n = 0;
+        for (int i = 0; i < 4; i++) {
+            int cx = x - (i & 1), cz = z - (i >> 1), c = cell(cx, y, cz);
+            if ((c & SmoothCells.SOLID) == 0 && (cell(cx, y - 1, cz) & SmoothCells.SOLID) != 0) {
+                sum += c / SmoothCells.SNOW;
+                n++;
+            }
+        }
+        return n == 0 ? 0 : sum / (8f * n);
+    }
+
     /** Hands over all blocks within these bounds that are no longer cubes and have a side that shows. */
     void each(int x0, int y0, int z0, int x1, int y1, int z1, Shaped to) {
         for (int y = y0; y <= y1; y++) {
