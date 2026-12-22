@@ -6,6 +6,8 @@ import com.github.xandergos.terraindiffusionmc.pipeline.ModelTape;
 import com.github.xandergos.terraindiffusionmc.pipeline.OnnxModel;
 import com.github.xandergos.terraindiffusionmc.pipeline.PipelineModels;
 import com.github.xandergos.terraindiffusionmc.pipeline.StandInModels;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherParts;
+import com.github.xandergos.terraindiffusionmc.weather.planet.GcmParts;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
@@ -26,8 +28,8 @@ import java.util.TreeMap;
 
 /**
  * Golden check: does the code still make the same world, bit for bit? Works out native windows, finished game tiles,
- * explorer tiles, planet maps, rivers and drainage at fixed places of two worlds, and compares a checksum of each with a file
- * written by an earlier build. Every checksum covers every field of the result ({@link Digest}). It also prints what each
+ * explorer tiles, planet maps, rivers and drainage at fixed places of two worlds, the regional weather and the planet's
+ * circulation after some steps, and compares a checksum of each with a file written by an earlier build. Every checksum covers every field of the result ({@link Digest}). It also prints what each
  * part cost (CPU time and memory allocated by the inference thread and the caller), so a speed-up is measured by the
  * run that proves it harmless.
  *
@@ -135,6 +137,9 @@ public final class GoldenCheck {
         explorer(EARTH, "range", 795648, -70656, 0);
         ground(EARTH, "north", 3886080, -1833984, new int[]{8, 5});
         explorer(EARTH, "north", 3886080, -1833984, 0);
+        PARTS.add(new Part("weather/regional", ENDLESS, () -> WeatherParts.run(7, 60, 30)));
+        PARTS.add(new Part("weather/regional-summer", ENDLESS, () -> WeatherParts.run(8, 24, 200)));
+        PARTS.add(new Part("weather/planet-circulation", ENDLESS, () -> GcmParts.run(9, 100, 25)));
     }
 
     /** Many more places, for the stand-in models: every scale, more seeds and continent sizes, coasts, poles and the seam. */

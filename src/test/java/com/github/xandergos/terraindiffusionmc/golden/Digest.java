@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.golden;
 
+import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 import java.lang.reflect.Array;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
@@ -62,6 +63,10 @@ public final class Digest {
             mix(at + 0x5000_0000_0000L);
             return;
         }
+        if (o instanceof RiverRouter.Lake l) {
+            lake(l);
+            return;
+        }
         Class<?> c = o.getClass();
         if (c.isArray()) {
             array(o);
@@ -89,6 +94,17 @@ public final class Digest {
                 throw new IllegalStateException(e);
             }
         }
+    }
+
+    /** A lake by what it answers, not by how it keeps its pixels. */
+    private void lake(RiverRouter.Lake l) {
+        mix(l.ci);
+        mix(l.cj);
+        for (float f : new float[]{l.level, l.minI, l.minJ, l.maxI, l.maxJ}) mix(Float.floatToRawIntBits(f));
+        mix(l.samples());
+        mix(l.finePixels());
+        for (float i = l.minI - 1.5f; i <= l.maxI + 2; i++)
+            for (float j = l.minJ - 1.5f; j <= l.maxJ + 2; j++) mix(l.covers(i, j) ? 1 : 0);
     }
 
     private static List<Field> fields(Class<?> c) {
