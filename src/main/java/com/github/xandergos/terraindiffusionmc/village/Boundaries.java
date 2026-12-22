@@ -280,7 +280,7 @@ final class Boundaries {
 
     /** The lowest ground a wall at a column has to reach down to. */
     private int foot(int x, int z) {
-        int g = 999;
+        int g = Integer.MAX_VALUE;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
                 int i = t.near(x + dx, z + dz);

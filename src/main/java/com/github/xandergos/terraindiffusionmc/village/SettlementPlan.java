@@ -141,6 +141,41 @@ public final class SettlementPlan {
         return false;
     }
 
+    /** How far round houses, squares and gardens the wood is cleared, and how far beside everything else that is laid out. */
+    private static final int CLEARING = 12, VERGES = 5;
+    private volatile java.util.BitSet cleared;
+
+    /** Whether a place lies in the clearing of the settlement: between its houses or close round them, where no wild tree is left. */
+    public boolean cleared(int x, int z) {
+        if (!inGrid(x, z)) return false;
+        java.util.BitSet c = cleared;
+        if (c == null) cleared = c = clearing();
+        return c.get((z - gz0) * gw + x - gx0);
+    }
+
+    /** Distances in thirds of a block, swept over the grid once each way. */
+    private java.util.BitSet clearing() {
+        int[] d = new int[gw * gh];
+        for (int i = 0; i < d.length; i++) {
+            byte k = kind[i];
+            d[i] = k == Layout.NONE || k == Layout.BANK || k == Layout.VERGE ? 3 * CLEARING + 9
+                    : k == Layout.PLOT || k == Layout.SQUARE || k == Layout.YARD || k == Layout.GARDEN ? 0 : 3 * (CLEARING - VERGES);
+        }
+        for (int pass = 0; pass < 2; pass++)
+            for (int n = 0; n < d.length; n++) {
+                int i = pass == 0 ? n : d.length - 1 - n, x = i % gw, z = i / gw, s = pass == 0 ? -1 : 1, v = d[i];
+                boolean row = z + s >= 0 && z + s < gh, left = x + s >= 0 && x + s < gw, right = x - s >= 0 && x - s < gw;
+                if (left) v = Math.min(v, d[i + s] + 3);
+                if (row) v = Math.min(v, d[i + s * gw] + 3);
+                if (row && left) v = Math.min(v, d[i + s * gw + s] + 4);
+                if (row && right) v = Math.min(v, d[i + s * gw - s] + 4);
+                d[i] = v;
+            }
+        java.util.BitSet b = new java.util.BitSet(d.length);
+        for (int i = 0; i < d.length; i++) if (d[i] <= 3 * CLEARING) b.set(i);
+        return b;
+    }
+
     /** Whether (x, z) is worked land, more than {@link #VILLAGE_PAD} blocks from anything built. */
     public boolean inFarmland(int x, int z) {
         return !rejected && land.at(x, z) != null && !builtNear(x, z, VILLAGE_PAD);
