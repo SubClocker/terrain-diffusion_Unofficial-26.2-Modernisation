@@ -738,11 +738,13 @@ final class Lights {
         k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
     }
 
-    /** A drum of rough stones with steps in front and an iron basket of coals on it. */
+    /** A drum or a cone of rough stones with steps in front and an iron basket of coals on it. */
     private void cairn() {
         int c = k.w / 2, z0 = 6, h = 4;
+        boolean cone = k.roll(151) < 0.5;
         yard.grass(0, 0, k.w - 1, k.d - 1);
-        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) for (int y = -1; y < h; y++) if (round(2, x, z)) k.set(c + x, y, z0 + z, l.stone.at(c + x, y, z0 + z));
+        for (int x = -3; x <= 3; x++) for (int z = -3; z <= 2; z++) for (int y = -1; y < h; y++) if (round(cone && y < 2 ? 3 : 2, x, z)) k.set(c + x, y, z0 + z, l.stone.at(c + x, y, z0 + z));
+        if (cone) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 2; z++) if (round(3, x, z) && !round(2, x, z) && k.h(c + x, 2, z0 + z) < 0.6) k.set(c + x, 2, z0 + z, l.p.rubbleSlab());
         for (int z = 0; z < 4; z++) {
             k.set(c, z, z, stair(l.stoneStair, Direction.SOUTH, false));
             for (int y = 0; y < z; y++) k.set(c, y, z, l.stone.at(c, y, z));
