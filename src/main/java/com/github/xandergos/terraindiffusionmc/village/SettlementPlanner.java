@@ -165,6 +165,10 @@ public final class SettlementPlanner {
             grow(n, size, tr);
             p.placedBuildings = count();
             if (size > 0) p.targetBuildings = p.placedBuildings;
+            l.smooth(24);
+            kerbs();
+            bridgeheads();
+            Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
             land(n);
@@ -184,7 +188,7 @@ public final class SettlementPlanner {
         SettlementPlan finish(int n) {
             l.smooth(24);
             relay();
-            Earthworks.run(l, pal, s.seed());
+            Earthworks.run(l, pal, s.seed(), true, false);
             l.emit();
             p.gx0 = t.x0;
             p.gz0 = t.z0;
@@ -226,7 +230,7 @@ public final class SettlementPlanner {
                         for (int c = 0; c < k; c++) {
                             x[c] = q.px(a + c, q.mid(a + c)) + 0.5;
                             z[c] = q.pz(a + c, q.mid(a + c)) + 0.5;
-                            y[c] = q.lvAt(a + c) / 2.0;
+                            y[c] = l.lv[t.near(q.px(a + c, q.mid(a + c)), q.pz(a + c, q.mid(a + c)))] / 2.0;
                         }
                         p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
                     }

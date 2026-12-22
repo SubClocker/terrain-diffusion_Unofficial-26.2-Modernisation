@@ -24,16 +24,17 @@ final class Paving {
      * @param gutter a drain down the middle
      * @param wear   0 (new) to 1
      * @param damp   0 (dry country) to 1: moss, mud, grass
-     * @param walk   width of a footway of flagstones along both sides, half a block above the carriageway; 0 for none
+     * @param inner  half width of the carriageway between two footways of flagstones, which take the rest; 0 for no footways.
+     *               The kerb runs straight on where the street widens
      */
-    record Style(Kind kind, double half, boolean edging, boolean gutter, double wear, double damp, Stones stones, Palette pal, long seed, double walk) {
+    record Style(Kind kind, double half, boolean edging, boolean gutter, double wear, double damp, Stones stones, Palette pal, long seed, double inner) {
         Style(Kind kind, double half, boolean edging, boolean gutter, double wear, double damp, Stones stones, Palette pal, long seed) {
             this(kind, half, edging, gutter, wear, damp, stones, pal, seed, 0);
         }
 
-        /** Whether a column this far from the middle belongs to the footway: never so much that carts have less than three blocks. */
+        /** Whether a column this far from the middle belongs to the footway. */
         boolean footway(double off) {
-            return walk > 0 && half >= 2.45 && Math.abs(off) > Math.max(1.5, half - walk);
+            return inner > 0 && half >= inner + 0.55 && Math.abs(off) > inner;
         }
 
         boolean paved() {
@@ -41,11 +42,11 @@ final class Paving {
         }
 
         Style with(Kind k) {
-            return new Style(k, half, edging, gutter, wear, damp, stones, pal, seed, walk);
+            return new Style(k, half, edging, gutter, wear, damp, stones, pal, seed, inner);
         }
 
         Style wide(double h) {
-            return new Style(kind, h, edging, gutter, wear, damp, stones, pal, seed, walk);
+            return new Style(kind, h, edging, gutter, wear, damp, stones, pal, seed, inner);
         }
     }
 
@@ -129,8 +130,9 @@ final class Paving {
      * @param along distance along the way
      * @param off   signed distance from its middle
      * @param low   0 on a crest or slope, 1 in a hollow (mud gathers there)
+     * @param climb how steep the way is there, blocks up per block along
      */
-    static void lay(Layout l, int x, int z, Style s, double along, double off, double low) {
+    static void lay(Layout l, int x, int z, Style s, double along, double off, double low, double climb) {
         Stones q = s.stones;
         long h = SettlementIndex.mix(s.seed ^ 0x9A7E, x, z);
         double a = Math.abs(off), edge = s.half - a, fine = SettlementIndex.unit(h), patch = Layout.noise(x, z, 7, s.seed), big = Layout.noise(x, z, 19, s.seed + 5);
@@ -169,24 +171,7 @@ final class Paving {
                     half = second ? q.settSlab : q.otherSlab;
                 }
             }
-            case GRAVEL -> {
-                boolean rut = s.half >= 1.4 && Math.abs(a - wheel(s.half)) < 0.55;
-                if (rut) top = st(low > 0.5 && patch > 0.5 ? Blocks.PACKED_MUD : Blocks.DIRT_PATH);
-                else if (edge < 0.8) top = st(patch < 0.55 ? Blocks.COARSE_DIRT : Blocks.GRAVEL);
-                else top = patch > 0.8 ? st(Blocks.COARSE_DIRT) : st(Blocks.GRAVEL);
-            }
-            case EARTH -> {
-                double w = wheel(s.half);
-                boolean rut = s.half >= 1.4 && Math.abs(a - w) < 0.62;
-                if (big > 0.74) top = edge < 0.8 && fine < 0.5 ? st(Blocks.COARSE_DIRT) : st(Blocks.GRAVEL);   // a stretch mended with a few loads of gravel
-                else if (rut) top = low > 0.4 && patch > 0.42 ? st(patch > 0.6 ? Blocks.MUD : Blocks.PACKED_MUD) : st(patch < 0.25 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH);
-                else if (a < w) top = fine < 0.25 + 0.55 * s.damp ? st(Blocks.GRASS_BLOCK) : st(Blocks.COARSE_DIRT);
-                else top = edge < 0.9 && fine < 0.35 + 0.3 * s.damp ? st(Blocks.GRASS_BLOCK) : st(patch > 0.5 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH);
-            }
-            case TRAIL -> {
-                if (edge < 0.7 && fine < 0.45) top = st(Blocks.GRASS_BLOCK);
-                else top = patch > 0.62 ? st(Blocks.COARSE_DIRT) : low > 0.5 && patch > 0.4 ? st(Blocks.PACKED_MUD) : st(Blocks.DIRT_PATH);
-            }
+            case GRAVEL, EARTH, TRAIL -> top = st(trodden(s, along, off, low, climb));
             default -> {
                 top = null;   // LOGS: set by the caller, who knows the heading
             }
@@ -194,6 +179,28 @@ final class Paving {
         if (top != null && top.isAir()) top = q.sett;
         if (half != null && half.isAir()) half = q.settSlab;
         l.surface(x, z, top, half, fill);
+    }
+
+    /**
+     * A way without paving is one ribbon, trodden where people walk or two tracks where carts go. All that changes on it
+     * changes along the way in runs of several blocks and over the whole width of a track, so that the ribbon holds together:
+     * the edges grow in and out, a green strip comes up between the wheels outside the houses, wet hollows are worn to bare
+     * earth over four to twelve blocks, and broken stone lies where the way climbs.
+     */
+    private static Block trodden(Style s, double along, double off, double low, double climb) {
+        double a = Math.abs(off), edge = s.half - a, w = wheel(s.half);
+        int side = off > 0 ? 1 : 0;
+        boolean cart = s.half >= 1.4;
+        // each edge has its own line, one block deep at most
+        double line = Layout.noise(along, side * 40, 9, s.seed + 21);
+        if (s.half > 1 && edge < (s.half < 1.7 ? line > 0.58 ? 0.6 : 0 : 0.2 + 0.65 * line)) return s.damp > 0.12 ? Blocks.GRASS_BLOCK : Blocks.COARSE_DIRT;
+        boolean wet = low > 0.25 && Layout.noise(along, 7, 14, s.seed + 23) > 0.62 - 0.12 * s.damp && a < Math.max(1.2, w + 0.7);
+        if (wet) return low > 0.6 && s.damp > 0.5 && a < 0.8 && Layout.noise(along, 3, 5, s.seed + 25) > 0.5 ? Blocks.MUD : Blocks.COARSE_DIRT;
+        boolean track = !cart || Math.abs(a - w) < 0.62;
+        if (s.kind == Kind.GRAVEL) return cart && track && Layout.noise(along, 60, 21, s.seed + 27) < 0.55 ? Blocks.DIRT_PATH : Blocks.GRAVEL;
+        if (Math.abs(climb) > 0.22 && Layout.noise(along, 90, 12, s.seed + 29) > 0.3) return Blocks.GRAVEL;
+        if (!track && a < w && s.damp > 0.2 && s.wear > 0.55 && Layout.noise(along, 120, 24, s.seed + 31) > 0.35) return Blocks.GRASS_BLOCK;
+        return Blocks.DIRT_PATH;
     }
 
     /** Distance of the wheel tracks from the middle. */
@@ -214,7 +221,7 @@ final class Paving {
         }
         int cur = steep[0] ? 2 * (int) Math.round(r.y[0]) : (int) Math.round(2 * r.y[0]);
         for (int i = 0; i < n; i++) {
-            double y2 = 2 * r.y[i];
+            double y2 = halves ? flight(r, i) : 2 * r.y[i];
             if (steep[i]) {
                 if ((cur & 1) != 0) cur += y2 > cur ? 1 : -1;
                 else if (y2 > cur + 1.15) cur += 2;
@@ -229,11 +236,41 @@ final class Paving {
             v[i] = e;
             if (Math.abs(v[i - 1] - e) <= 1) break;
         }
+        level(v);
         for (int i = 1; i < n; i++) {
             if (v[i] - v[i - 1] >= 2) st[i] = 1;
             else if (v[i - 1] - v[i] >= 2) st[i - 1] = -1;
         }
         return new int[][]{v, st};
+    }
+
+    /**
+     * The grade line in half blocks. Where a street is too steep to be driven the steps are drawn together into flights of
+     * four with a landing between them, at the same heights for every street of a place.
+     */
+    private static double flight(Route r, int i) {
+        double y2 = 2 * r.y[i], g = Math.abs(climb(r, i, 7)), most = Math.min(r.s[i], r.s[r.n - 1] - r.s[i]);
+        if (r.p.half >= 2 || g < 0.19 || g > 0.5 || most < 9) return y2;
+        double steep = 1 + (0.5 / g - 1) * Math.min(1, (g - 0.19) / 0.04) * Math.min(1, (most - 9) / 6), base = 4 * Math.floor(y2 / 4);
+        return base + Math.max(0, Math.min(4, (y2 - base - 2) * steep + 2));
+    }
+
+    /** Blocks up per block along the way over {@code by} samples to either side. */
+    static double climb(Route r, int i, int by) {
+        int a = Math.max(0, i - by), b = Math.min(r.n - 1, i + by);
+        return (r.y[b] - r.y[a]) / Math.max(0.5, r.s[b] - r.s[a]);
+    }
+
+    /** Takes out the humps and pits of half a block that are shorter than a dozen blocks: nobody paves those. */
+    private static void level(int[] v) {
+        for (int len = 1; len <= 12; len++)
+            for (int i = 1; i + len < v.length; i++) {
+                int o = v[i - 1];
+                if (Math.abs(v[i] - o) != 1 || v[i + len] != o) continue;
+                boolean one = true;
+                for (int k = i + 1; k < i + len; k++) one &= v[k] == v[i];
+                if (one) java.util.Arrays.fill(v, i, i + len, o);
+            }
     }
 
     /**
@@ -286,12 +323,11 @@ final class Paving {
                 int c = t.i(x, z);
                 if (l.kind[c] != Layout.NONE && l.kind[c] != Layout.VERGE && l.kind[c] != Layout.BANK || t.wy[c] != Terrain.DRY) continue;
                 Style q = r.wide == null ? s : s.wide(half);
-                boolean raised = q.footway(off) && lev[1][i] == 0 && (i == 0 || lev[1][i - 1] == 0) && (i == r.n - 1 || lev[1][i + 1] == 0);
-                l.claim(x, z, kind, lev[0][i] + (raised ? 1 : 0), owner);
+                l.claim(x, z, kind, lev[0][i], owner);
                 l.along[c] = (float) (r.s[i] + al);
                 l.off[c] = (float) off;
                 if (s.kind == Kind.EARTH || s.kind == Kind.GRAVEL || s.kind == Kind.TRAIL) if (boggy(t, x, z)) q = q.with(Kind.LOGS);
-                lay(l, x, z, q, r.s[i] + al, off, low[i]);
+                lay(l, x, z, q, r.s[i] + al, off, low[i], climb(r, i, 5));
                 if (q.kind == Kind.LOGS) {
                     boolean alongX = Math.abs(Math.cos(hd)) >= Math.abs(Math.sin(hd));
                     BlockState log = SettlementIndex.unit(SettlementIndex.mix(s.seed, alongX ? x : z, 5)) < 0.3 ? s.pal.strippedLog() : s.pal.log();
@@ -312,6 +348,48 @@ final class Paving {
     /** Wet ground: swamp and the lowest bank of still water, where a road lies on logs. */
     private static boolean boggy(Terrain t, int x, int z) {
         return t.marsh != null && t.marsh[t.i(x, z)];
+    }
+
+    /**
+     * The half steps of a way without paving. Its level stretches show no slab; where it goes up, one row of slabs lies
+     * across the whole width just before the rise.
+     */
+    static void rows(Layout l, Route r, int owner, byte kind, BlockState slab) {
+        int[] v = steps(r, true)[0];
+        for (int c = 0; c < l.kind.length; c++) {
+            if (l.kind[c] != kind || l.owner[c] != owner || (l.lv[c] & 1) == 0 || l.half[c] != null || l.stair[c] != 0) continue;
+            double a = l.along[c];
+            int i = r.nearestArc(a);
+            for (int k = Math.max(0, i - 2); k <= Math.min(r.n - 1, i + 2); k++) if (Math.abs(r.s[k] - a) < Math.abs(r.s[i] - a)) i = k;
+            if (v[i] != l.lv[c]) continue;   // fitted to another way: see Layout.emit
+            double hd = r.heading(i), deep = Math.abs(Math.cos(hd)) + Math.abs(Math.sin(hd)) + 0.05;
+            boolean up = false;
+            for (int d = -1; d <= 1 && !up; d += 2)
+                for (int k = i + d; k >= 0 && k < r.n; k += d) {
+                    double edge = Math.abs((r.s[k] + r.s[k - d]) / 2 - a);
+                    if (v[k] != v[i]) {
+                        up = v[k] > v[i] && edge <= deep;
+                        break;
+                    }
+                    if (edge > deep) break;
+                }
+            if (up) l.half[c] = slab;
+            else l.flat[c] = true;
+        }
+    }
+
+    /** Where a lane without slabs meets a lower one, or a square: one row of slabs at its mouth. After {@link #rows}. */
+    static void sills(Layout l, BlockState slab) {
+        int w = l.t.w;
+        boolean[] was = l.flat.clone();
+        for (int i = w; i < l.kind.length - w; i++) {
+            if (!was[i] || !Layout.walk(l.kind[i])) continue;
+            for (int j : new int[]{i + 1, i - 1, i + w, i - w})
+                if (Layout.walk(l.kind[j]) && l.stair[j] == 0 && l.lv[j] + (was[j] ? 1 : 0) == l.lv[i] - 1) {
+                    l.half[i] = slab;
+                    l.flat[i] = false;
+                }
+        }
     }
 
     /** 1 in the hollows of the grade line, 0 on its slopes and crests. */

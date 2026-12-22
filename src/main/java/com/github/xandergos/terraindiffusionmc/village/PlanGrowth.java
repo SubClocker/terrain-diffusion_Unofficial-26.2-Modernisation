@@ -134,7 +134,8 @@ abstract class PlanGrowth extends PlanReach {
                 for (double o = -4; o <= 4; o += 0.7) keep((int) Math.floor(w.r.x[e] + (dx * a - dz * o) / len), (int) Math.floor(w.r.z[e] + (dz * a + dx * o) / len), true);
         }
         for (int k = 0; k < 6; k++) turn[k] = rand();
-        int h = 0, idle = 0, stop = 0;
+        int h = 0, stop = 0;
+        idle = 0;
         Present now = null;
         while (true) {
             int k = count();
@@ -182,6 +183,9 @@ abstract class PlanGrowth extends PlanReach {
         l.now = 0;
         if (size == 0 && count() < n) p.notes.add("room for " + count() + " of " + n + " houses");
     }
+
+    /** How often in a row nothing found a place: the more, the farther from the middle the next one looks. */
+    private int idle;
 
     /** How often something is built anew rather than besides: seldom in a village, one time in three in a big old town. */
     private double renewal(int k) {
@@ -614,7 +618,7 @@ abstract class PlanGrowth extends PlanReach {
     private double limit(int round, int k) {
         double[] w = outer();
         double loose = Math.max(34, w[(int) (0.93 * (w.length - 1))]) + 14, town = suburb ? 0 : town(k);
-        return loose + town * (Math.min(loose, 1.06 * compact(k + 3) + 8) - loose) + 16 * round;
+        return loose + town * (Math.min(loose, 1.06 * compact(k + 3) + 8) - loose) + 16 * round + 2.5 * idle;
     }
 
     /** 0 for a village, 1 for a town, which fills the ground round its square with back lanes and yards before it goes on along the roads. */
@@ -885,7 +889,7 @@ abstract class PlanGrowth extends PlanReach {
         };
         // what outgrows the size it was laid out for fills the land beside its street, whatever it began as
         if (open > 0) open = Math.max(open, 0.5 * Math.min(1, (k - Math.max(14, founded)) / 14.0));
-        if (count() < 4) open = 0;
+        if (count() < 4 && idle < 5) open = 0;
         open *= 1 - 0.8 * town(k);   // a town lays out its lanes from street to street
         List<Way> all = new ArrayList<>(lines);
         all.addAll(ways);
@@ -1211,6 +1215,7 @@ abstract class PlanGrowth extends PlanReach {
         if (f == null || f.length() < 10 || f.length() > 1.6 * Math.hypot(x - sx, z - sz) + 8) return null;
         for (int q = 0; q < f.n; q++) if (f.s[q] > half + 3 && l.walkable((int) Math.floor(f.x[q]), (int) Math.floor(f.z[q]))) return null;
         Way lane = lay(end && w.rank > 0 ? w.rank : Math.max(1, Math.min(2, w.rank + 1)), f, levelAt(sx, sz), Double.NaN, false, 0, null, RoadNetwork.PATH);
+        if (lane == null) return null;
         lane.from = w;
         lane.onward = end && !w.joined;
         if (end) w.joined = true;
@@ -1594,7 +1599,7 @@ abstract class PlanGrowth extends PlanReach {
         int id = add(q);
         double here = here(q, count());
         garden(q, id, here);
-        forecourt(c.way, q, id, edge, lev, front, p0, sg, os, ax, paved && (here < 0.75 || set == 0));
+        forecourt(c.way, q, id, edge, lev, front, p0, sg, os, ax, paved && (here < 0.75 || set <= 2));
         double a0 = r.s[j0], a1 = r.s[j];
         int past = p0 + sg * w, prior = p0 - sg;
         q.front = new Front(q, Math.min(a0, a1), Math.max(a0, a1), c.side, forward, c.step > 0 ? past : prior, c.step > 0 ? prior : past, front);
@@ -1772,6 +1777,12 @@ abstract class PlanGrowth extends PlanReach {
             parcel[g] = (short) (id + 1);
             if (l.kind[g] == Layout.NONE) l.claim(x, z, Layout.YARD, 2 * t.ground(x, z), 1000 + id);
         }
+    }
+
+    @Override
+    void giveUp(int c) {
+        super.giveUp(c);
+        parcel[c] = 0;
     }
 
     /** As a town grows together the ground beside the houses of its middle is given up: there the next ones of the row will stand. */

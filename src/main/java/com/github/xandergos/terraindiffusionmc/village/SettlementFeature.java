@@ -6,6 +6,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.WorldGenLevel;
@@ -22,6 +23,8 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
 import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -105,8 +108,11 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             if (!(level.getBlockEntity(pos.set(x, y, z)) instanceof SignBlockEntity e)) return;
             SignText t = new SignText();
             for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, Component.literal(lines[i]));
-            e.setText(t, true);
-            e.setWaxed(true);
+            // written in as saved data: setText and setWaxed would send an update through a level, and while the chunk is being made there is none
+            TagValueOutput out = TagValueOutput.createWithContext(ProblemReporter.DISCARDING, level.registryAccess());
+            out.store("front_text", SignText.DIRECT_CODEC, t);
+            out.putBoolean("is_waxed", true);
+            e.loadWithComponents(TagValueInput.create(ProblemReporter.DISCARDING, level.registryAccess(), out.buildResult()));
         }
 
         private void scan(int x, int z) {
