@@ -1145,7 +1145,7 @@ public final class SurfMesh {
                 for (int c = -1; c <= 1; c += 2) {
                     double px = mx + dx * x1 - dz * 0.5 * c, pz = mz + dz * x1 + dx * 0.5 * c;
                     vertex(px, top + SurfManager.SURFACE + 0.012 - y - (i == parts ? 0.05 : 0), pz, (float) (above + (white - above) * smooth01(2.5 * t)), 0.6f, 1.4f,
-                            (float) (0.5 + 0.48 * Math.min(1, fast * along / FROTH)), (float) (dx == 0 ? r.ox + x + 0.5 + dx * x1 - dz * 0.5 * c : r.oz + z + 0.5 + dx * 0.5 * c),
+                            (float) (0.5 + 0.48 * Math.min(1, fast * along / FROTH)), (float) (Math.floorMod(dx == 0 ? r.ox + x : r.oz + z, 256) + 0.5 + (dx == 0 ? -dz : dx) * 0.5 * c),
                             (float) (x1 + y), (float) (dx * nx / l), (float) (ny / l), (float) (dz * nx / l));
                 }
             }

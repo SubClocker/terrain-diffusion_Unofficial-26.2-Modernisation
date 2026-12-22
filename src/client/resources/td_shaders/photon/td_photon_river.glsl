@@ -65,7 +65,7 @@ float td_river_streaks(vec2 at, vec2 dir, uint salt) {
 /*
     Slopes (x, z) of the running surface; foam its white water's cover, relief the foam's, light its brightness.
 */
-vec2 td_river_surface(TdRiver r, vec2 scene_xz, vec2 world_xz, float footprint, out float foam, out vec2 relief, out float light) {
+vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam, out vec2 relief, out float light) {
     foam = 0.0;
     relief = vec2(0.0);
     light = 0.0;
@@ -81,14 +81,22 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, vec2 world_xz, float footprint, 
         float len = clamp(0.64 * v * v, 0.7, 5.0);
         float o = log2(len);
         float a = atan(dir.y, dir.x) * (16.0 / 3.14159265), a0 = floor(a), t = a - a0;
+        // a crest's place is told within its own square kilometre, exact however far from the world's origin that is; at
+        // the squares' borders the crests die down
+        ivec2 square = cameraPositionInt.xz >> 10;
+        vec2 place = vec2(cameraPositionInt.xz - (square << 10)) + cameraPositionFract.xz + scene_xz, over = floor(place / 1024.0);
+        place -= 1024.0 * over;
+        uint of = uint((square.x + int(over.x)) * 7 + (square.y + int(over.y)) * 13) * 37u;
+        vec2 border = min(place, 1024.0 - place);
+        stand *= smoothstep(0.0, 4.0, min(border.x, border.y));
         for (int j = 0; j < 2; j++) {
             float ang = (a0 + float(j)) * (3.14159265 / 16.0);
             vec2 e = vec2(cos(ang), sin(ang));
-            uint salt = uint(int(mod(a0 + float(j) + 32.0, 32.0))) + 300u;
+            uint salt = uint(int(mod(a0 + float(j) + 32.0, 32.0))) + 300u + of;
             float ow = fract(o), l0 = exp2(floor(o));
             for (int q = 0; q < 2; q++) {
                 float l = l0 * float(1 + q);
-                vec2 p = vec2(dot(world_xz, e), dot(world_xz, vec2(-e.y, e.x))) / l;
+                vec2 p = vec2(dot(place, e), dot(place, vec2(-e.y, e.x))) / l;
                 vec2 c = vec2(p.x * 0.45, p.y * 0.30), ci = floor(c), cf = c - ci;
                 cf = cf * cf * (3.0 - 2.0 * cf);
                 ivec2 n = ivec2(ci);
