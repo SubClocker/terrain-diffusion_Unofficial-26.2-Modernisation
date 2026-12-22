@@ -21,6 +21,8 @@ import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 
+import java.util.function.Predicate;
+
 /**
  * Moves the quads of a ground block with the corners of its cube, and gives them the light and the shade
  * of the smooth surface. For one thread; prepared for one block at a time.
@@ -43,7 +45,8 @@ final class SmoothFaces implements QuadTransform {
     private final float[] mx = new float[4], my = new float[4], mz = new float[4];
 
     private BlockPos pos;
-    private boolean rock;
+    private Predicate<Direction> hidden;
+    private boolean rock, leaf;
     private Turf turf;
     /** 0: as the block has it; 1: turf all over; 2: soil all over. By side. */
     private final int[] paint = new int[6];
@@ -54,18 +57,23 @@ final class SmoothFaces implements QuadTransform {
      *
      * @return false if the block is a plain cube
      */
-    boolean prepare(SmoothSections s, BlockAndTintGetter level, BlockPos pos, int bits) {
+    boolean prepare(SmoothSections s, BlockAndTintGetter level, BlockPos pos, int bits, Predicate<Direction> hidden) {
         this.pos = pos;
+        this.hidden = hidden;
         rock = (bits & SmoothCells.ROCK) != 0;
+        leaf = (bits & SmoothCells.LEAF) != 0;
         boolean moved = false;
         for (int i = 0; i < 8; i++) {
             int x = pos.getX() + (i & 1), y = pos.getY() + (i >> 1 & 1), z = pos.getZ() + (i >> 2);
-            if (!s.corner(x, y, z, out)) {
+            if (!(leaf ? s.leafCorner(x, y, z, out) : s.corner(x, y, z, out))) {
                 dx[i] = dy[i] = dz[i] = 0;
                 nx[i] = ny[i] = nz[i] = 0;
-                shade[i] = 1;
+                // inside: seen only through the holes of leaves
+                shade[i] = leaf ? 0.6f : 1;
                 up[i] = 0;
-                block[i] = sky[i] = 0;
+                int l = leaf ? s.light(level, x, y, z) : 0;
+                block[i] = LightCoordsUtil.smoothBlock(l);
+                sky[i] = LightCoordsUtil.smoothSky(l);
                 continue;
             }
             moved |= (out[0] | out[1] | out[2]) != 0;
@@ -123,8 +131,19 @@ final class SmoothFaces implements QuadTransform {
     @Override
     public boolean transform(MutableQuadView q) {
         int tag = q.tag();
+        if (leaf && tag == DetailVertexData.TUFT) {
+            for (int i = 0; i < 4; i++) {
+                weigh(q.x(i), q.y(i), q.z(i));
+                q.pos(i, q.x(i) + sum(dx), q.y(i) + sum(dy), q.z(i) + sum(dz));
+            }
+            return true;
+        }
         if (tag == DetailVertexData.PLANT || tag == DetailVertexData.TUFT) {
             return true;
+        }
+        if (q.cullFace() != null && hidden.test(q.cullFace())) {
+            // the renderer asks this too, but only after the quad has lost its face here
+            return false;
         }
         Direction face = q.cullFace() != null ? q.cullFace() : q.lightFace();
         int k = face.ordinal();

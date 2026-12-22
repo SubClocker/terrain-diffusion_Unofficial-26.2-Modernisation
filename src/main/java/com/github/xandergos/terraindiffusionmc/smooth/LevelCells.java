@@ -84,6 +84,11 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
      * @param ox     where it starts, from the middle section's lowest block: -16, 0 or 16, as oy and oz
      */
     public static void copy(SurfaceSection to, @Nullable PalettedContainerRO<BlockState> states, int bits, int ox, int oy, int oz) {
+        copy(to, states, bits, ox, oy, oz, false);
+    }
+
+    /** @param leaves for the surface of leaves: they and all full blocks are its inside, and nothing holds it to the grid */
+    public static void copy(SurfaceSection to, @Nullable PalettedContainerRO<BlockState> states, int bits, int ox, int oy, int oz, boolean leaves) {
         int e = SurfaceSection.EDGE;
         int x0 = Math.max(ox, -e), x1 = Math.min(ox + 16, 16 + e), y0 = Math.max(oy, -e), y1 = Math.min(oy + 16, 16 + e);
         int z0 = Math.max(oz, -e), z1 = Math.min(oz + 16, 16 + e);
@@ -96,6 +101,9 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
                         if (s != last) {
                             last = s;
                             bits = SmoothRules.bits(s);
+                            if (leaves) {
+                                bits = (bits & LEAF) != 0 ? SOLID | GROUND : bits & SOLID;
+                            }
                         }
                     }
                     if (bits != 0) {

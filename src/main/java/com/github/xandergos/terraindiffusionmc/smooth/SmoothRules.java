@@ -34,6 +34,8 @@ public final class SmoothRules {
     private static final Logger LOG = LoggerFactory.getLogger(SmoothRules.class);
     /** Natural ground that is drawn as one surface; the part of it that is rock and keeps its edges. */
     public static final TagKey<Block> GROUND = tag("smooth_ground"), ROCK = tag("smooth_rock");
+    /** Leaves, which get a surface of their own where they are drawn; they are walked on as cubes. */
+    public static final TagKey<Block> LEAVES = tag("smooth_leaves");
     /** Blocks with a body of their own that ground does not have to meet: it may move beside and below them. */
     public static final TagKey<Block> BESIDE = tag("smooth_beside");
     /** Blocks without a body that need level ground under them all the same, as rails. */
@@ -74,6 +76,9 @@ public final class SmoothRules {
         }
         try {
             boolean full = state.isSolidRender();
+            if (!full && is(state, LEAVES)) {
+                return SmoothCells.LEAF;
+            }
             if (full && is(state, GROUND)) {
                 return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0);
             }
@@ -105,7 +110,7 @@ public final class SmoothRules {
         Map<TagKey<Block>, Set<Block>> all = own;
         if (all == null) {
             all = new HashMap<>();
-            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, BESIDE, LEVEL}) {
+            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, LEAVES, BESIDE, LEVEL}) {
                 Set<Block> blocks = new HashSet<>();
                 read(tag.location(), blocks);
                 all.put(tag, blocks);

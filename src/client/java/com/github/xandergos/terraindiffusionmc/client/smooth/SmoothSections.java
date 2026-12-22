@@ -31,6 +31,9 @@ final class SmoothSections implements SmoothCells {
     private int filled;
     private int ox, oy, oz;
     private int corners;
+    /** The surface of the leaves; made when a leaf block asks, below 0 until then. */
+    private final SurfaceSection leaves = new SurfaceSection();
+    private int leafCorners;
     private int water;
     /** The light at corners, packed as the game does; -1 where it was not asked for yet. */
     private final int[] light = new int[CORNERS * CORNERS * CORNERS];
@@ -39,6 +42,17 @@ final class SmoothSections implements SmoothCells {
 
     /** The surface of the section being built; null if this is no such view of the world, or if no ground there is anything but flat. */
     static @Nullable SmoothSections of(BlockAndTintGetter level) {
+        SmoothSections t = find(level);
+        return t == null || t.corners == 0 ? null : t;
+    }
+
+    /** The same for the surface of the leaves. */
+    static @Nullable SmoothSections ofLeaves(BlockAndTintGetter level) {
+        SmoothSections t = find(level);
+        return t == null || !t.leafy() ? null : t;
+    }
+
+    private static @Nullable SmoothSections find(BlockAndTintGetter level) {
         if (!(level instanceof SectionSource s)) {
             return null;
         }
@@ -46,7 +60,7 @@ final class SmoothSections implements SmoothCells {
         if (!t.source.refersTo(s) || t.filled != s.terrainDiffusion$filled()) {
             t.start(s);
         }
-        return t.corners == 0 ? null : t;
+        return t;
     }
 
     private void start(SectionSource s) {
@@ -68,8 +82,22 @@ final class SmoothSections implements SmoothCells {
             }
         }
         corners = surface.solve();
+        leafCorners = -1;
         lit = false;
         water = -1;
+    }
+
+    private boolean leafy() {
+        if (leafCorners < 0) {
+            leaves.clear();
+            for (int i = 0; i < 27; i++) {
+                if (states[i] != null) {
+                    LevelCells.copy(leaves, states[i], 0, (i % 3 - 1) << 4, (i / 9 - 1) << 4, (i / 3 % 3 - 1) << 4, true);
+                }
+            }
+            leafCorners = leaves.solve();
+        }
+        return leafCorners > 0;
     }
 
     private static int index(int dx, int dy, int dz) {
@@ -108,6 +136,16 @@ final class SmoothSections implements SmoothCells {
             return false;
         }
         SurfaceShape.corner(this, x, y, z, SOLID, out);
+        return true;
+    }
+
+    /** The values of a corner of this section on the surface of the leaves; false for one off it. */
+    boolean leafCorner(int x, int y, int z, int[] out) {
+        int at = leaves.find(x - ox, y - oy, z - oz);
+        if (at < 0) {
+            return false;
+        }
+        System.arraycopy(leaves.data(), at, out, 0, SurfaceShape.VALUES);
         return true;
     }
 

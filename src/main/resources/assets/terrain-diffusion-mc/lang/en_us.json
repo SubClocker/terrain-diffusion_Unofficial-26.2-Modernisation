@@ -146,6 +146,8 @@
   "terrain-diffusion-mc.settings.smooth_terrain.off": "Off",
   "terrain-diffusion-mc.settings.smooth_terrain.drawn": "Only drawn",
   "terrain-diffusion-mc.settings.smooth_terrain.solid": "Drawn and walked on",
+  "terrain-diffusion-mc.settings.smooth_leaves": "Round Crowns",
+  "terrain-diffusion-mc.settings.smooth_leaves.tooltip": "With smooth terrain on, draws the crowns of trees round too. Leaves are still walked on as blocks.",
   "terrain-diffusion-mc.settings.section.shaggy_leaves": "Shaggy leaves",
   "terrain-diffusion-mc.settings.section.foliage_distance": "Distance",
   "terrain-diffusion-mc.settings.short_grass": "Short Grass",

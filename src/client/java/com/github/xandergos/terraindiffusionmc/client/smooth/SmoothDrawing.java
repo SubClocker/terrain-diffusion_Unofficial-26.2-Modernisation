@@ -22,6 +22,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.CarpetBlock;
+import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
@@ -72,6 +73,14 @@ public final class SmoothDrawing {
         }
     }
 
+    /** Draws the world anew after another setting changed. */
+    public static void redraw() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && SmoothTerrain.mode() != SmoothTerrain.Mode.OFF) {
+            mc.levelExtractor.allChanged();
+        }
+    }
+
     /** Tells the server whether this player walks on the surface. */
     private static void answer() {
         if (ClientPlayNetworking.canSend(SmoothPayload.TYPE)) {
@@ -91,7 +100,7 @@ public final class SmoothDrawing {
             if (state.isAir()) {
                 return model;
             }
-            if (state.isSolidRender()) {
+            if (state.isSolidRender() || state.getBlock() instanceof LeavesBlock) {
                 return new SmoothModel(model, TURF.contains(state.getBlock()) ? turf(model) : null);
             }
             Block b = state.getBlock();

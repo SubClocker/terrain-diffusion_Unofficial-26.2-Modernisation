@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.smooth;
 
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothCells;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothRules;
@@ -20,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.function.Predicate;
 
-/** The model of a full block, drawn as part of the smooth surface where the block is natural ground. */
+/** The model of a full block or of leaves, drawn as part of the smooth surface where the block is natural ground or belongs to a crown. */
 final class SmoothModel extends WrapperBlockStateModel {
     private static final ThreadLocal<SmoothFaces> FACES = ThreadLocal.withInitial(SmoothFaces::new);
     private static final Direction[] SIDES = Direction.values();
@@ -38,13 +39,14 @@ final class SmoothModel extends WrapperBlockStateModel {
                           Predicate<Direction> cullTest) {
         int bits;
         SmoothSections s;
-        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || ((bits = SmoothRules.bits(state)) & SmoothCells.GROUND) == 0
-                || hidden(cullTest) || !FoliageDetail.building(level) || (s = SmoothSections.of(level)) == null) {
+        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || ((bits = SmoothRules.bits(state)) & (SmoothCells.GROUND | SmoothCells.LEAF)) == 0
+                || (bits & SmoothCells.LEAF) != 0 && !ClientSettings.smoothLeaves() || hidden(cullTest) || !FoliageDetail.building(level)
+                || (s = (bits & SmoothCells.LEAF) != 0 ? SmoothSections.ofLeaves(level) : SmoothSections.of(level)) == null) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
         SmoothFaces faces = FACES.get();
-        if (!faces.prepare(s, level, pos, bits)) {
+        if (!faces.prepare(s, level, pos, bits, cullTest)) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
@@ -60,7 +62,9 @@ final class SmoothModel extends WrapperBlockStateModel {
         } finally {
             emitter.popTransform();
         }
-        faces.water(s, emitter, level, pos);
+        if ((bits & SmoothCells.LEAF) == 0) {
+            faces.water(s, emitter, level, pos);
+        }
     }
 
     /** Soil close under turf wears it too, where the slope is not steep: a high step shows no band of soil. */

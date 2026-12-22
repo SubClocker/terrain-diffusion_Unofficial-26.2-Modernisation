@@ -183,6 +183,18 @@ public final class ClientSettings {
 
     /** Smooth terrain (client/smooth): off, only drawn, or drawn and walked on. In a single player's world the last holds for all that moves there. */
     private static SmoothTerrain.Mode smoothTerrain = SmoothTerrain.Mode.OFF;
+    /** With smooth terrain on: crowns of leaves drawn round too. */
+    private static boolean smoothLeaves = true;
+
+    public static boolean smoothLeaves() {
+        return smoothLeaves;
+    }
+
+    public static void setSmoothLeaves(boolean on) {
+        if (on == smoothLeaves) return;
+        smoothLeaves = on;
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
 
     public static SmoothTerrain.Mode smoothTerrain() {
         return smoothTerrain;
@@ -1019,6 +1031,7 @@ public final class ClientSettings {
         blendLinear = flag(props, "blend_linear");
         smoothTerrain = SmoothTerrain.Mode.of(props.getProperty("smooth_terrain", ""), SmoothTerrain.Mode.OFF);
         SmoothTerrain.mode(smoothTerrain);
+        smoothLeaves = flag(props, "smooth_leaves");
         shortGrass = flag(props, "short_grass");
         shortGrassDensity = number(props, "short_grass_density", 100, 25, 250);
         shortGrassHeight = number(props, "short_grass_height", 100, 40, 200);
@@ -1125,6 +1138,7 @@ public final class ClientSettings {
         props.setProperty("water_blend", waterBlend.name().toLowerCase(Locale.ROOT));
         props.setProperty("blend_linear", Boolean.toString(blendLinear));
         props.setProperty("smooth_terrain", smoothTerrain.key());
+        props.setProperty("smooth_leaves", Boolean.toString(smoothLeaves));
         props.setProperty("short_grass", Boolean.toString(shortGrass));
         props.setProperty("short_grass_density", Integer.toString(shortGrassDensity));
         props.setProperty("short_grass_height", Integer.toString(shortGrassHeight));
