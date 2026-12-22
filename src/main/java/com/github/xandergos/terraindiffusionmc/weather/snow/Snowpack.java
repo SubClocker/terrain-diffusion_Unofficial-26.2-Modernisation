@@ -108,7 +108,9 @@ public final class Snowpack {
         SnowTime t = SnowWeather.now(overworld);
         // the date moved by hand (or the clock a day or more back): another winter altogether
         if (cal != calendar || lastClock != Long.MIN_VALUE && clock < lastClock - 24000) {
+            if (BUSY.get()) return;   // the worker is still at the old date: it must not keep any of it
             calendar = cal;
+            now = t;
             synchronized (NODES) {
                 NODES.clear();
                 if (data != null) data.clear(cal);
