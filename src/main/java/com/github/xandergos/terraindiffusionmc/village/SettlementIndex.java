@@ -738,6 +738,7 @@ public final class SettlementIndex {
      * middle of its coarse cell and a port on one of a few points of its own, which would stand in rows and columns on a
      * map. So a town inland gets a point anywhere in its cell, the lowest of three (of more, the lowest would always lie
      * on the same edge: the ground is known by coarse cells only), and a place by the sea a point of the coast of its own.
+     * A village stays where it is listed, or goes to the nearest of a few points on land where that lies in the sea.
      */
     private static Cand shown(SiteSurvey land, Cand c) {
         final int C = cellBlocks(), cb = coarseBlocks(), cx = Math.floorDiv(c.x, C), cz = Math.floorDiv(c.z, C);
@@ -756,6 +757,15 @@ public final class SettlementIndex {
                 if (e <= 0f) e = 1e6f - e;   // the sea only where there is nothing else
                 if (e >= best) continue;
                 best = e;
+                x = px;
+                z = pz;
+            }
+        } else if (land.elevation(z / cb, x / cb) <= 0f) {
+            double best = Double.MAX_VALUE;
+            for (int k = 0; k < 16; k++) {
+                double px = q[0] + unit(mix(c.seed, 21, k)) * (q[2] - q[0]), pz = q[1] + unit(mix(c.seed, 22, k)) * (q[3] - q[1]), d = Math.hypot(px - c.x, pz - c.z);
+                if (d >= best || land.elevation(pz / cb, px / cb) <= 0f) continue;
+                best = d;
                 x = px;
                 z = pz;
             }
