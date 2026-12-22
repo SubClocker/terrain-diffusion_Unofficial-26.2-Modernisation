@@ -921,6 +921,48 @@ final class GroundDetail {
     // water
 
     /**
+     * {@link #waterFade} around a lake, by the distance to the pixels it may stand on: ground low beside it is left as it
+     * is near its shore, not all over the rectangle that holds the lake, whose sides would show as straight walls where a
+     * mountainside next to a pond falls away below its level.
+     */
+    private static void lakeFade(float[] fade, float[] floorMin, float[] preCarve, RiverRouter.Lake lk, int r0, int r1, int c0, int c1,
+                                 int W2, int z0, int x0, int scale, float reach) {
+        int ring = (int) Math.ceil(reach / RES);
+        int i0 = Math.floorDiv(z0 + r0, scale) - ring, i1 = Math.floorDiv(z0 + r1 - 1, scale) + ring + 1;
+        int j0 = Math.floorDiv(x0 + c0, scale) - ring, j1 = Math.floorDiv(x0 + c1 - 1, scale) + ring + 1, w = j1 - j0;
+        boolean[] at = new boolean[(i1 - i0) * w];
+        for (int i = i0; i < i1; i++) for (int j = j0; j < j1; j++) at[(i - i0) * w + j - j0] = lk.covers(i + 0.5f, j + 0.5f);
+        for (int r = r0; r < r1; r++) {
+            float u = (z0 + r + 0.5f) / scale;
+            int i = (int) Math.floor(u);
+            for (int c = c0; c < c1; c++) {
+                float v = (x0 + c + 0.5f) / scale;
+                int j = (int) Math.floor(v);
+                float d2 = Float.MAX_VALUE;
+                for (int a = i - ring; a <= i + ring; a++) {
+                    float di = Math.max(0f, Math.max(a - u, u - a - 1f));
+                    for (int b = j - ring; b <= j + ring; b++) {
+                        if (!at[(a - i0) * w + b - j0]) continue;
+                        float dj = Math.max(0f, Math.max(b - v, v - b - 1f));
+                        d2 = Math.min(d2, di * di + dj * dj);
+                    }
+                }
+                float d = d2 == Float.MAX_VALUE ? Float.MAX_VALUE : (float) Math.sqrt(d2) * RES;
+                if (d >= reach) continue;
+                int p = r * W2 + c;
+                float shore = smoothstep(reach, 0.25f * reach, d);
+                fade[p] = Math.min(fade[p], 1f - shore * (1f - smoothstep(0.5f, 6f, preCarve[p] - lk.level)));
+                floorMin[p] = Math.max(floorMin[p], lk.level + 1f - easing(d, reach));
+            }
+        }
+    }
+
+    /** How far (m) the lowest height by the water eases down {@code d} metres off, so that it ends at no edge. */
+    private static float easing(float d, float reach) {
+        return Math.max(0f, d - 0.25f * reach);
+    }
+
+    /**
      * Per pixel: how much of the new shape is laid on (0 near rivers and lakes, 1 well away) and
      * the lowest the ground may be lowered to (just above the nearest water nearby).
      */
@@ -949,14 +991,7 @@ final class GroundDetail {
                     int r1 = Math.min(H2, (int) Math.ceil((lk.maxI + marginPx) * scale) - z0 + 1);
                     int c0 = Math.max(0, (int) Math.floor((lk.minJ - marginPx) * scale) - x0);
                     int c1 = Math.min(W2, (int) Math.ceil((lk.maxJ + marginPx) * scale) - x0 + 1);
-                    for (int r = r0; r < r1; r++) {
-                        for (int c = c0; c < c1; c++) {
-                            int p = r * W2 + c;
-                            float above = preCarve[p] - lk.level;
-                            fade[p] = Math.min(fade[p], smoothstep(0.5f, 6f, above));
-                            floorMin[p] = Math.max(floorMin[p], lk.level + 1f);
-                        }
-                    }
+                    if (r0 < r1 && c0 < c1) lakeFade(fade, floorMin, preCarve, lk, r0, r1, c0, c1, W2, z0, x0, scale, clampDist);
                 }
                 for (RiverRouter.Reach rc : cr.reaches) {
                     if (rc.maxI + marginPx < z0 / (float) scale || rc.minI - marginPx > (z0 + H2) / (float) scale
@@ -995,7 +1030,7 @@ final class GroundDetail {
                                 if (beyond > clampDist) continue;
                                 int p = r * W2 + c;
                                 fade[p] = Math.min(fade[p], smoothstep(bm, bm + near, beyond));
-                                floorMin[p] = Math.max(floorMin[p], lvA + t * (lvB - lvA) + 1f);
+                                floorMin[p] = Math.max(floorMin[p], lvA + t * (lvB - lvA) + 1f - easing(Math.max(0f, beyond), clampDist));
                             }
                         }
                     }

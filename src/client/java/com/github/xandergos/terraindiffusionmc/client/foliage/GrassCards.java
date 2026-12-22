@@ -167,9 +167,10 @@ final class GrassCards {
 
     /** Height of the grass over patches a few blocks wide, about 0.72 to 1.2. */
     private static float patch(int x, int z) {
-        float px = x / 5.3f, pz = z / 5.3f;
+        // in double: far from the origin a float has steps wider than a tuft
+        double px = x / 5.3, pz = z / 5.3;
         int xi = Mth.floor(px), zi = Mth.floor(pz);
-        float fx = px - xi, fz = pz - zi;
+        float fx = (float) (px - xi), fz = (float) (pz - zi);
         fx = fx * fx * (3 - 2 * fx);
         fz = fz * fz * (3 - 2 * fz);
         float a = corner(xi, zi), b = corner(xi + 1, zi), c = corner(xi, zi + 1), d = corner(xi + 1, zi + 1);

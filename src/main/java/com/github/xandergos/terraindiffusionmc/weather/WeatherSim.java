@@ -180,6 +180,13 @@ public final class WeatherSim {
     private final WeatherModel model;
     private final Ground ground;
     private final Map<Long, Tile> tiles = new ConcurrentHashMap<>();
+    /**
+     * The held tiles once more, by a table with open addressing ({@link #tileAt}), filled anew whenever {@link #tiles}
+     * changes. The map's keys hash to x ^ z, so most of them collide and it answers through trees, comparing boxed keys:
+     * a fifth of the sim's time. It stays for the order in which the sums over all tiles run.
+     */
+    private long[] tableKeys = new long[1];
+    private Tile[] table = new Tile[1];
     private long steps;
     private volatile boolean ready;
     /** Day of the year of the last step (NaN before the first). */
@@ -513,6 +520,32 @@ public final class WeatherSim {
         return xs * com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres() / (nt * TILE_M);
     }
 
+    /** The held tile (ti, tj), or null (worker thread). */
+    private Tile tileAt(int ti, int tj) {
+        long k = key(ti, tj);
+        int mask = table.length - 1;
+        for (int i = slot(k) & mask; ; i = (i + 1) & mask) {
+            Tile t = table[i];
+            if (t == null || tableKeys[i] == k) return t;
+        }
+    }
+
+    private static int slot(long k) {
+        return (int) ((k * 0x9E3779B97F4A7C15L) >>> 40);
+    }
+
+    private void fillTable() {
+        int n = Integer.highestOneBit(Math.max(8, tiles.size())) * 4;   // at most half full
+        table = new Tile[n];
+        tableKeys = new long[n];
+        for (Map.Entry<Long, Tile> e : tiles.entrySet()) {
+            int i = slot(e.getKey()) & (n - 1);
+            while (table[i] != null) i = (i + 1) & (n - 1);
+            table[i] = e.getValue();
+            tableKeys[i] = e.getKey();
+        }
+    }
+
     /** Whether a step has finished (before that, {@link #sample} answers null everywhere). */
     public boolean ready() {
         return ready;
@@ -650,7 +683,7 @@ public final class WeatherSim {
     }
 
     private float blockT(int bx, int bz) {
-        Tile t = tiles.get(key(Math.floorDiv(bx, 4), Math.floorDiv(bz, 4)));
+        Tile t = tileAt(Math.floorDiv(bx, 4), Math.floorDiv(bz, 4));
         if (t == null || !t.blocksReady) return Float.NaN;
         return t.blockT[Math.floorMod(bz, 4) * 4 + Math.floorMod(bx, 4)];
     }
@@ -664,7 +697,7 @@ public final class WeatherSim {
         for (int b = 0; b <= 1; b++) {
             for (int a = 0; a <= 1; a++) {
                 int x = bx + a, z = bz + b;
-                Tile t = tiles.get(key(Math.floorDiv(x, 4), Math.floorDiv(z, 4)));
+                Tile t = tileAt(Math.floorDiv(x, 4), Math.floorDiv(z, 4));
                 if (t == null || !t.blocksReady) continue;
                 int idx = Math.floorMod(z, 4) * 4 + Math.floorMod(x, 4);
                 float val = which == 0 ? t.blockT[idx] : which == 1 ? t.blockGX[idx] : t.blockGZ[idx];
@@ -829,7 +862,7 @@ public final class WeatherSim {
             for (int j = 0; j < ORO_N; j++) {
                 for (int i = 0; i < ORO_N; i++) {
                     int gi = oi + i, gj = oj + j;
-                    Tile t = tiles.get(key(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS)));
+                    Tile t = tileAt(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS));
                     int idx = j * ORO_N + i;
                     if (t == null) {
                         oroH[idx] = Float.NaN;
@@ -925,11 +958,12 @@ public final class WeatherSim {
             tile.seen = steps;
         }
         tiles.values().removeIf(tile -> steps - tile.seen > KEEP_STEPS);
+        fillTable();
         // the ground upwind of the cells beside new tiles has changed: their mean slope factor is worked out again
         for (Tile tile : fresh) {
             for (int a = -1; a <= 1; a++) {
                 for (int b = -1; b <= 1; b++) {
-                    Tile n = tiles.get(key(tile.ti + a, tile.tj + b));
+                    Tile n = tileAt(tile.ti + a, tile.tj + b);
                     if (n != null && n != tile && !fresh.contains(n)) java.util.Arrays.fill(n.oroStale, true);
                 }
             }
@@ -996,6 +1030,9 @@ public final class WeatherSim {
         }
     }
 
+    /** Distances (m) upwind at which the highest ground is looked for. */
+    private static final double[] UPWIND_M = {6000, 12000, 21000, 33000};
+
     /** The large-scale weather over one cell, with the ground's slope and upwind ridge from the grid. */
     private void force(Tile tile, int k, double t, float day, double doy) {
         int gi = tile.ti * TS + (k % TS), gj = tile.tj * TS + (k / TS);
@@ -1015,7 +1052,7 @@ public final class WeatherSim {
         float behind = elevationAt(x - ux * CELL_M, z - uz * CELL_M, h);
         float lift = (ahead - behind) / (float) (2 * CELL_M);
         float ridge = h;
-        for (double d : new double[]{6000, 12000, 21000, 33000}) {
+        for (double d : UPWIND_M) {
             ridge = Math.max(ridge, elevationAt(x - ux * d, z - uz * d, h));
         }
         if (tile.oroStale[k] || Float.isNaN(tile.oroMean[k])) {
@@ -1125,7 +1162,7 @@ public final class WeatherSim {
             if (w <= 0) continue;
             double ux = Math.cos(a), uz = Math.sin(a);
             float ridge = h;
-            for (double dd : new double[]{6000, 12000, 21000, 33000}) {
+            for (double dd : UPWIND_M) {
                 ridge = Math.max(ridge, elevationAt(x - ux * dd, z - uz * dd, h));
             }
             sum += w * oroFactor((float) (ux * gx + uz * gz), ridge, h);
@@ -1138,13 +1175,26 @@ public final class WeatherSim {
     private float elevationAt(double x, double z, float fallback) {
         int gi = (int) Math.floor(x / CELL_M - 0.5), gj = (int) Math.floor(z / CELL_M - 0.5);
         float fx = (float) (x / CELL_M - 0.5 - gi), fz = (float) (z / CELL_M - 0.5 - gj);
-        float a = cellElev(gi, gj, fallback), b = cellElev(gi + 1, gj, fallback);
-        float c = cellElev(gi, gj + 1, fallback), d = cellElev(gi + 1, gj + 1, fallback);
+        int i = Math.floorMod(gi, TS), j = Math.floorMod(gj, TS);
+        float a, b, c, d;
+        if (i < TS - 1 && j < TS - 1) {   // all four in one tile
+            Tile t = tileAt(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS));
+            int k = j * TS + i;
+            a = t == null ? fallback : t.elev[k];
+            b = t == null ? fallback : t.elev[k + 1];
+            c = t == null ? fallback : t.elev[k + TS];
+            d = t == null ? fallback : t.elev[k + TS + 1];
+        } else {
+            a = cellElev(gi, gj, fallback);
+            b = cellElev(gi + 1, gj, fallback);
+            c = cellElev(gi, gj + 1, fallback);
+            d = cellElev(gi + 1, gj + 1, fallback);
+        }
         return (a + (b - a) * fx) * (1 - fz) + (c + (d - c) * fx) * fz;
     }
 
     private float cellElev(int gi, int gj, float fallback) {
-        Tile t = tiles.get(key(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS)));
+        Tile t = tileAt(Math.floorDiv(gi, TS), Math.floorDiv(gj, TS));
         return t == null ? fallback : t.elev[Math.floorMod(gj, TS) * TS + Math.floorMod(gi, TS)];
     }
 
@@ -1234,22 +1284,28 @@ public final class WeatherSim {
                         double dx = Math.max(-lim, Math.min(lim, f[F_AU][k] * scale));
                         double dz = Math.max(-lim, Math.min(lim, f[F_AV][k] * scale));
                         double px = HALO + i - dx, pz = HALO + j - dz;
-                        for (int v = AT; v <= S; v++) st[v] = cubic(pad[v], px, pz);
+                        at(px, pz);
+                        for (int v = AT; v <= S; v++) st[v] = cubic(pad[v]);
                         double mx, mz, hx, hz;
                         if (STAGE3) {
                             // the middle and high cloud with their own winds: the low cloud's displacement turned and
                             // stretched as the layer wind is against the boundary layer's (thermal wind)
-                            double[] m = turn(dx, dz, f[F_UM][k], f[F_VM][k], f[F_UBL][k], f[F_VBL][k]);
-                            double[] hh = turn(dx, dz, f[F_UH][k], f[F_VH][k], f[F_UBL][k], f[F_VBL][k]);
-                            mx = m[0]; mz = m[1]; hx = hh[0]; hz = hh[1];
+                            turn(dx, dz, f[F_UM][k], f[F_VM][k], f[F_UBL][k], f[F_VBL][k]);
+                            mx = turnX;
+                            mz = turnZ;
+                            turn(dx, dz, f[F_UH][k], f[F_VH][k], f[F_UBL][k], f[F_VBL][k]);
+                            hx = turnX;
+                            hz = turnZ;
                         } else {
                             // the middle and high cloud ride the faster winds aloft
                             mx = dx * 1.3; mz = dz * 1.3; hx = dx * 1.7; hz = dz * 1.7;
                         }
                         mx = Math.max(-lim, Math.min(lim, mx)); mz = Math.max(-lim, Math.min(lim, mz));
                         hx = Math.max(-lim, Math.min(lim, hx)); hz = Math.max(-lim, Math.min(lim, hz));
-                        st[M] = cubic(pad[M], HALO + i - mx, HALO + j - mz);
-                        st[I] = cubic(pad[I], HALO + i - hx, HALO + j - hz);
+                        at(HALO + i - mx, HALO + j - mz);
+                        st[M] = cubic(pad[M]);
+                        at(HALO + i - hx, HALO + j - hz);
+                        st[I] = cubic(pad[I]);
                         if (dtPhys > 0) physics(tile, k, st, dtPhys);
                     }
                     if (dtPhys <= 0) {   // a transport-only sub-step: the diagnosed fields stay the cell's own
@@ -1265,21 +1321,33 @@ public final class WeatherSim {
     }
 
     /** Fields {@code vs} of the padded tile taken from (dx, dz) cells upwind of cell (i, j) (clamped to lim). */
-    private static void carry(float[][] pad, float[] st, int i, int j, double dx, double dz, double lim, int... vs) {
+    private void carry(float[][] pad, float[] st, int i, int j, double dx, double dz, double lim, int... vs) {
         dx = Math.max(-lim, Math.min(lim, dx));
         dz = Math.max(-lim, Math.min(lim, dz));
-        double px = HALO + i - dx, pz = HALO + j - dz;
-        for (int v : vs) st[v] = cubic(pad[v], px, pz);
+        at(HALO + i - dx, HALO + j - dz);
+        for (int v : vs) st[v] = cubic(pad[v]);
     }
 
-    /** Displacement (dx, dz) multiplied by the complex ratio of wind (u, v) to (ub, vb), the ratio's size at most 3. */
-    private static double[] turn(double dx, double dz, double u, double v, double ub, double vb) {
+    private double turnX, turnZ;
+
+    /**
+     * Displacement (dx, dz) multiplied by the complex ratio of wind (u, v) to (ub, vb), the ratio's size at most 3, into
+     * {@link #turnX} and {@link #turnZ}.
+     */
+    private void turn(double dx, double dz, double u, double v, double ub, double vb) {
         double b2 = ub * ub + vb * vb;
-        if (b2 < 0.25) return new double[]{dx, dz};
+        if (b2 < 0.25) {
+            turnX = dx;
+            turnZ = dz;
+            return;
+        }
         double re = (u * ub + v * vb) / b2, im = (v * ub - u * vb) / b2;
-        double mag = Math.hypot(re, im);
-        if (mag > 3) { re *= 3 / mag; im *= 3 / mag; }
-        return new double[]{dx * re - dz * im, dx * im + dz * re};
+        if (re * re + im * im > 8.99) {   // near or past 3: its exact size
+            double mag = Math.hypot(re, im);
+            if (mag > 3) { re *= 3 / mag; im *= 3 / mag; }
+        }
+        turnX = dx * re - dz * im;
+        turnZ = dx * im + dz * re;
     }
 
     /** The physical column of a ring tile stepped in place over dt game seconds (no transport). */
@@ -1299,7 +1367,7 @@ public final class WeatherSim {
     private void gather(Tile tile, float[][] pad, boolean reduce) {
         Tile[] around = new Tile[9];
         for (int b = -1; b <= 1; b++) {
-            for (int a = -1; a <= 1; a++) around[(b + 1) * 3 + a + 1] = tiles.get(key(tile.ti + a, tile.tj + b));
+            for (int a = -1; a <= 1; a++) around[(b + 1) * 3 + a + 1] = tileAt(tile.ti + a, tile.tj + b);
         }
         float[][] own = tile.state;
         for (int pj = 0; pj < P; pj++) {
@@ -1328,30 +1396,37 @@ public final class WeatherSim {
         }
     }
 
-    /** Catmull-Rom at (x, z) in a padded field, clamped to the four nearest values (no new extremes). */
-    private static float cubic(float[] a, double x, double z) {
-        int i = (int) Math.floor(x), j = (int) Math.floor(z);
-        double fx = x - i, fz = z - j;
-        double[] wx = weights(fx), wz = weights(fz);
-        double sum = 0;
+    /** Where {@link #cubic} reads: the cell and the Catmull-Rom weights ({@link #at}). */
+    private int atI, atJ;
+    private final double[] wx = new double[4], wz = new double[4];
+
+    /** Makes {@link #cubic} read at (x, z) of the padded fields. */
+    private void at(double x, double z) {
+        atI = (int) Math.floor(x);
+        atJ = (int) Math.floor(z);
+        weights(x - atI, wx);
+        weights(z - atJ, wz);
+    }
+
+    /** Catmull-Rom in a padded field at the place set by {@link #at}, clamped to the four nearest values (no new extremes). */
+    private float cubic(float[] a) {
+        int i = atI, j = atJ;
+        double x0 = wx[0], x1 = wx[1], x2 = wx[2], x3 = wx[3], sum = 0;
         for (int b = 0; b < 4; b++) {
-            int row = (j - 1 + b) * P;
-            double r = 0;
-            for (int c = 0; c < 4; c++) r += wx[c] * a[row + i - 1 + c];
-            sum += wz[b] * r;
+            int o = (j - 1 + b) * P + i - 1;
+            sum += wz[b] * (0.0 + x0 * a[o] + x1 * a[o + 1] + x2 * a[o + 2] + x3 * a[o + 3]);
         }
         float n0 = a[j * P + i], n1 = a[j * P + i + 1], n2 = a[(j + 1) * P + i], n3 = a[(j + 1) * P + i + 1];
         float lo = Math.min(Math.min(n0, n1), Math.min(n2, n3)), hi = Math.max(Math.max(n0, n1), Math.max(n2, n3));
         return (float) Math.max(lo, Math.min(hi, sum));
     }
 
-    private static double[] weights(double t) {
+    private static void weights(double t, double[] w) {
         double t2 = t * t, t3 = t2 * t;
-        return new double[]{
-                0.5 * (-t3 + 2 * t2 - t),
-                0.5 * (3 * t3 - 5 * t2 + 2),
-                0.5 * (-3 * t3 + 4 * t2 + t),
-                0.5 * (t3 - t2)};
+        w[0] = 0.5 * (-t3 + 2 * t2 - t);
+        w[1] = 0.5 * (3 * t3 - 5 * t2 + 2);
+        w[2] = 0.5 * (-3 * t3 + 4 * t2 + t);
+        w[3] = 0.5 * (t3 - t2);
     }
 
     // ------------------------------------------------------------------
@@ -1525,7 +1600,7 @@ public final class WeatherSim {
         float land = tile.land[k];
         float teq = f[F_TEQ][k], hum = f[F_HUM][k], heat = f[F_HEAT][k];
         float tsfc = surfaceTemp(tile, f, k);
-        float wind = (float) Math.hypot(f[F_WU][k], f[F_WV][k]);
+        float wind = length(f[F_WU][k], f[F_WV][k]);
         float wf = 0.4f + 0.6f * Math.min(1f, wind / 8f);
         float d = (float) dt;
 
@@ -1689,6 +1764,16 @@ public final class WeatherSim {
 
     /** Response time (game s) of the legacy rain to its forcing: τ_c + τ_f ≈ 2000 model s (Smith &amp; Barstad 2004). */
     static final float RAIN_TAU_S = (float) (2000.0 / WeatherSimPhysics.TAU);
+
+    /**
+     * {@code (float) Math.hypot(x, y)}: the squares of two floats are exact in double, so the plain root is within a few
+     * units of the last of 53 bits, and the exact function is only needed where that could round to another float.
+     */
+    private static float length(float x, float y) {
+        double s = Math.sqrt((double) x * x + (double) y * y);
+        float lo = (float) (s * (1 - 1e-15)), hi = (float) (s * (1 + 1e-15));
+        return lo == hi ? lo : (float) Math.hypot(x, y);
+    }
 
     /** x relaxed for d seconds towards a at rate ka and towards b at rate kb (backward Euler). */
     private static float relax(float x, float d, float ka, float a, float kb, float b) {

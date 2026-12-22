@@ -60,16 +60,38 @@ The channel type follows the slope (Montgomery and Buffington 1997):
 |---|---|---|
 | under 1% | pool-riffle | pools at bends, gravel riffles between |
 | 1 to 3% | plane-bed | an even cobble and gravel bed |
-| 3 to 8% | step-pool | rows of boulders across the stream, each with a plunge pool below it |
-| over 8% | cascade | a bed strewn thickly with boulders |
+| 3 to 8% | step-pool | rows of stones across the stream, each with a plunge pool below it |
+| over 8% | cascade | a bed of boulders |
 
 Step-pools are a feature of small streams. A river wider than about 30 m runs down the same slopes in rapids instead,
 which the game treats as a cascade. The steps lie `L = 0.31 · S^−1.19` metres apart (Chin 1999), held between one and four channel widths. At this
 world's block size they are at least 2.5 blocks apart. A step stands about as high as the boulders that build it,
 about the D84, taken as twice the D50. Its height is held to between 0.5 and 2 times `S·L`; Abrahams, Li and
-Atkinson (1995) found steps near `1–2 S·L`. In the world a step is a row of cobble and stone boulders reaching the
-water's surface. Where the stream is only a block or two wide, it is a waterlogged slab that the water pours over,
-so the row never dams the stream.
+Atkinson (1995) found steps near `1–2 S·L`. In the world a step whose stones are about a block in size is a row of cobble
+and stone reaching the water's surface. Where they are smaller, as in most streams at 3.75 m a block, or where the stream is
+only a block or two wide, it is a row of waterlogged slabs that the water pours over, so the row never dams the stream.
+
+## Rapids and falls of wide rivers
+
+The routed level of a river is known along the middle of its course. Taken straight across, every block the water
+falls was a weir from bank to bank, and an even slope a flight of evenly spaced ones: a river 130 blocks wide with a slope of
+3% had 33 blocks between one straight step and the next. In rivers over about 6 blocks wide (fully from 14 blocks on) a column
+now takes the level the middle has a little further down or up the river, and that shift varies along the river and across it:
+
+- **Uneven distances.** The fall is gathered in rapids with quieter stretches between them. Half of the Colorado's drop through the
+  Grand Canyon lies in about a tenth of its length (Leopold 1969; Magirl, Webb and Griffiths 2005).
+- **Bent lips.** A lip bends upstream in the middle, by up to 0.45 widths, because most of the water runs over it there and
+  wears it back fastest (Gilbert 1907 on the Horseshoe Fall at Niagara; Lapotre and Lamb 2015).
+- **Arms and chutes.** The lips are ragged, and ribs of bare local rock stand in them, at the level of the water above or a
+  block over it, over about a quarter of their length. They part the river into arms and chutes. The ribs are several blocks wide,
+  gathered in one part of the lip and missing in another, so the water has wide open ways through.
+- **Coarser and finer.** Where a reach falls faster than its mean its bed is up to twice as coarse, where it lies quiet up to
+  half as coarse, and the current's strength follows the fall of the water at each place.
+
+Water never rises downstream: along any line down the river the shifted positions never go back. A column stands at most 0.8
+blocks over the level routed there and at most 3 blocks under it. The shift fades out over one width towards the reach's ends, the
+cell's edges and the mouths of other rivers, so all levels meet as they did. The amounts (0.32 widths for the whole step,
+0.45 for the bend, 0.24 for its raggedness, a quarter of rock) are our own choice, not measured values.
 
 ## Bed material: the Shields criterion and downstream fining
 
@@ -78,8 +100,22 @@ armour of gravel-bed rivers (Parker et al. 2007):
 
 `τ* = ρ g H S / ((ρs − ρ) g D50) = 0.045`, so `D50 = H S / (1.65 · 0.045)`
 
-Here `H` is the bankfull depth and `S` the water-surface slope, averaged over ten channel widths. As a river grows
-and its slope falls downstream, its bed fines. On slopes over about 0.8% the threshold rises as `0.15 S^0.25` (Lamb, Dietrich and
+Here `S` is the water-surface slope, averaged over ten channel widths, and `H` the depth a flood fills the channel to: the
+normal depth (Manning's equation, see [[Rivers and Lakes]]) of 3 times the mean discharge in a large river and up to 12 times in a
+brook. It is not the depth the channel is drawn with, which is several times larger so that a river holds a block of water. Until
+December 2026 the drawn depth was used, and wide rivers got beds of boulders on slopes that carry gravel and cobbles:
+
+| River | Slope | Depth drawn / in flood | D50 before | D50 now |
+|---|---|---|---|---|
+| 600 m³/s, 336 m wide | 2% | 17.8 / 2.8 m | 1.5 m (the most allowed) | 0.61 m |
+| 600 m³/s, 336 m wide | 0.7% | 17.8 / 3.6 m | 1.5 m (the most allowed) | 0.34 m |
+| 600 m³/s, 336 m wide | 0.2% | 17.8 / 4.8 m | 0.48 m | 0.13 m |
+| 600 m³/s, 336 m wide | 0.05% | 17.8 / 6.5 m | 0.12 m | 0.044 m |
+| 100 m³/s, 80 m wide | 1% | 7.9 / 2.4 m | 1.0 m | 0.31 m |
+| 10 m³/s, 25 m wide | 3% | 2.8 / 1.4 m | 0.82 m | 0.39 m |
+| 1 m³/s, 8 m wide | 5% | 1.0 / 0.8 m | 0.43 m | 0.33 m |
+
+As a river grows and its slope falls downstream, its bed fines. On slopes over about 0.8% the threshold rises as `0.15 S^0.25` (Lamb, Dietrich and
 Venditti 2008), so that steep streams are not given boulders their flow could never have left. The D50 is held to
 1.5 m at most: on steeper slopes still, a channel is cut in bedrock and strewn with boulders of about that size.
 
@@ -95,7 +131,7 @@ about a quarter as coarse (sand or fine gravel). Grain size becomes blocks as fo
 
 | D50 | Class | Blocks |
 |---|---|---|
-| 256 mm and up | boulders | cobblestone, mossy cobblestone, stone, andesite, and boulder clusters |
+| 256 mm and up | boulders | cobblestone, mossy cobblestone, stone, andesite; stones of a block and more stand out (below) |
 | 64–256 mm | cobbles | cobblestone (mossy in wet country) and gravel |
 | 8–64 mm | gravel | gravel with some cobbles |
 | 2–8 mm | fine gravel | gravel and sand |
@@ -114,6 +150,48 @@ gravel gives way to sand over a stretch of river, not at a line across it.
 Patches a few to a few dozen blocks across, within a factor of about two in size, break the borders between one material
 and the next, so none runs as a straight or stepped line.
 
+## Large stones
+
+Stones of about a block and more lie on the bed one by one; smaller ones show in its material only. They used to be one and the
+same cross of columns, one to three blocks high, whatever the world's scale and the river's grain.
+
+- **How many.** River gravel is close to log-normal in size, with a D84 of about twice its D50 (a standard deviation of ln D of
+  0.70). A pebble count (Wolman 1954) picks stones by the area they cover, so the share of the bed under stones of a block and more is the
+  upper tail of that distribution:
+
+  | D50 | 3.75 m a block (scale 8) | 7.5 m (scale 4) | 15 m (scale 2) |
+  |---|---|---|---|
+  | 0.5 m | 0.2% | 0.005% | none |
+  | 1.0 m | 2.9% | 0.2% | 0.005% |
+  | 1.5 m | 9.4% | 1.0% | 0.05% |
+
+  The number of stones follows by dividing by the area of each, and each one's size is drawn from the same tail. The smallest laid is
+  0.8 blocks across.
+- **Shape.** The axes are as 1 : 0.8 : 0.55 (Zingg 1935 for the classes of shapes; Domokos and others 2020 for the shape rock breaks
+  into). A stone lies on its broad side with the long axis across the current (Johansson 1976), a third of its height sunk in the bed. It is
+  rounded off with stairs and slabs and made of one rock: the one under the river there, or one from further up. It stands
+  0.46 times its middle axis high, so it reaches the surface only if it is more than twice as wide as the water is deep.
+  No column stands more than a block over the ones beside it.
+- **Clusters.** The largest stone stops others against its upstream side, and a tail of gravel two and a half widths long
+  tapers off in its lee (Brayshaw 1984). Clusters tend to the spacing at which they brake the flow most
+  (Hassan and Reid 1990), reported as about 20 times their height: one to every 8 by 8 blocks here, for stones a block or two in size. A third of the stones lie alone.
+- **Lag.** Where glacial till or a cliff feeds the river, it is left with boulders its flow cannot move. In the rivers of
+  Fennoscandia the size and number of boulders follow the till beside them, not the slope or the flow, and stones over the D84 stay
+  where they are in any flood (Mason and Polvi 2023). Blocks fallen from a hillside lie until they are worn down (Shobe, Tucker and Anderson
+  2016). In a bed of cobbles or coarser, inside the former ice (15% of the bed) or under rockfall ([[Terrain and Scales]]: 10 to 35% by
+  zone), boulders with a D50 of 1.2 m are added, all larger than twice the bed's own D50. The shares and the 1.2 m are our own choice.
+  At 3.75 m a block that is about one stone of a block and more on 200 columns.
+
+- **Boulders in fast water.** A river that runs over about 2 m/s at the surface of its main thread (1.4 m/s averaged over its section at mean
+  flow) carries off all but its largest stones, and those gather where rapids form: below a drop, below the mouth of a tributary whose floods
+  bring them, where the river narrows, and against the outer bank of a bend (Leopold 1969; Magirl, Webb and Griffiths 2005). There
+  they lie in patches of a dozen or two blocks on 40% of the bed, with a D50 of 1.2 m, and open water between the patches. A calm river has none.
+  The world draws channels several times deeper than the real river runs, so that they hold a block of water. A real boulder of 3 m
+  would stand out of a real rapid but be lost in the drawn one, so these stones lie on low heaps that come up nine tenths of the
+  drawn depth. A stone breaks the surface if it would in water a tenth as deep. The speed, the 40% and the size of the patches are our own choice.
+
+The banks get single stones by the same rule, as many as the bed beside them has room for.
+
 ## Limits
 
 - **At scale 8 (3.75 m per block):** small streams are less than a metre deep, so their bed relief is below a block.
@@ -127,11 +205,19 @@ and the next, so none runs as a straight or stepped line.
 
 - Abrahams, A. D., Li, G., & Atkinson, J. F. (1995). Step-pool streams: adjustment to maximum flow resistance.
   *Water Resources Research*, 31(10), 2593–2602.
+- Brayshaw, A. C. (1984). Characteristics and origin of cluster bedforms in coarse-grained alluvial channels. In *Sedimentology of
+  Gravels and Conglomerates*, CSPG Memoir 10, 77–85.
 - Beck, S. M. (1988). *Computer-simulated deformation of meandering river patterns*. PhD thesis, University of
   Minnesota.
 - Chin, A. (1999). The morphologic structure of step-pools in mountain streams. *Geomorphology*, 27, 191–204.
+- Domokos, G., Jerolmack, D. J., Kun, F., & Török, J. (2020). Plato's cube and the natural geometry of fragmentation. *PNAS*, 117(31),
+  18178–18185.
+- Gilbert, G. K. (1907). *Rate of recession of Niagara Falls*. USGS Bulletin 306.
+- Hassan, M. A., & Reid, I. (1990). The influence of microform bed roughness elements on flow and sediment transport in gravel bed
+  rivers. *Earth Surface Processes and Landforms*, 15(8), 739–750.
 - Ikeda, S., Parker, G., & Sawai, K. (1981). Bend theory of river meanders. Part 1. *Journal of Fluid Mechanics*,
   112, 363–377.
+- Johansson, C. E. (1976). Structural studies of frictional sediments. *Geografiska Annaler*, 58A, 201–301.
 - Johannesson, H., & Parker, G. (1989). Linear theory of river meanders. In *River Meandering*, AGU Water Resources
   Monograph 12, 181–213.
 - Lamb, M. P., Dietrich, W. E., & Venditti, J. G. (2008). Is the critical Shields stress for incipient sediment
@@ -140,9 +226,16 @@ and the next, so none runs as a straight or stepped line.
   723–730.
 - Lamb, M. P., Nittrouer, J. A., Mohrig, D., & Shaw, J. (2012). Backwater and river plume controls on scour upstream
   of river mouths. *JGR Earth Surface*, 117, F01002.
+- Lapotre, M. G. A., & Lamb, M. P. (2015). Hydraulics of floods upstream of horseshoe canyons and waterfalls. *JGR Earth Surface*, 120,
+  1227–1250.
+- Leopold, L. B. (1969). *The rapids and the pools: Grand Canyon*. USGS Professional Paper 669-D.
 - Leopold, L. B., Wolman, M. G., & Miller, J. P. (1964). *Fluvial Processes in Geomorphology*. Freeman.
 - Li, Z., & Garcia, M. H. (2021). pyRiverBed: a Python framework to generate synthetic riverbed topography for
   constant-width meandering rivers. *Computers & Geosciences*, 152, 104755.
+- Magirl, C. S., Webb, R. H., & Griffiths, P. G. (2005). Changes in the water surface profile of the Colorado River in Grand Canyon,
+  Arizona, between 1923 and 2000. *Water Resources Research*, 41, W05021.
+- Mason, R. J., & Polvi, L. E. (2023). Unravelling fluvial versus glacial legacy controls on boulder-bed river geomorphology for
+  semi-alluvial rivers in Fennoscandia. *Earth Surface Processes and Landforms*, 48, 2900–2919.
 - Merwade, V. M., Maidment, D. R., & Goff, J. A. (2006). Anisotropic considerations while interpolating river channel
   bathymetry. *Journal of Hydrology*, 331(3–4), 731–741.
 - Montgomery, D. R., & Buffington, J. M. (1997). Channel-reach morphology in mountain drainage basins. *GSA
@@ -153,3 +246,7 @@ and the next, so none runs as a straight or stepped line.
   relations describing bankfull hydraulic geometry of single-thread gravel bed rivers. *JGR*, 112, F04005.
 - Sambrook Smith, G. H., & Ferguson, R. I. (1995). The gravel–sand transition along river channels. *Journal of
   Sedimentary Research*, A65, 423–430.
+- Shobe, C. M., Tucker, G. E., & Anderson, R. S. (2016). Hillslope-derived blocks retard river incision. *Geophysical Research
+  Letters*, 43, 5070–5078.
+- Wolman, M. G. (1954). A method of sampling coarse river-bed material. *Transactions AGU*, 35(6), 951–956.
+- Zingg, T. (1935). Beitrag zur Schotteranalyse. *Schweizerische Mineralogische und Petrographische Mitteilungen*, 15, 39–140.

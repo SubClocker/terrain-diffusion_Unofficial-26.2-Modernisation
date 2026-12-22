@@ -64,8 +64,8 @@ final class ExplorerLayers {
                     "server", "server", "raster", T | FE, false, 0.7, false),
             new Layer("watersheds", "Watersheds", "Geography", "Drainage basins by outlet, divides darker; endorheic basins (no outlet to the sea) hatched orange.",
                     "server", "server", "raster", T | FE, false, 0.75, false),
-            new Layer("streams", "Rivers by Strahler order", "Geography", "The large-scale drainage network of the planet grid, wider with Strahler order; named main stems.",
-                    "vector", "overlay", "vector", FE, false, 1.0, false),
+            new Layer("streams", "Rivers by size", "Geography", "The game's own rivers, wider lines for wider rivers, with their names and widths. Areas you look at are worked out one by one; until then a dashed line shows the planet map's estimate.",
+                    "vector", "overlay", "vector", 0, false, 1.0, false),
             // ---- Climate
             new Layer("temperature", "Temperature (year)", "Climate", "Mean annual temperature at the ground.",
                     "client", "server", "raster", T, false, 0.75, false),
@@ -162,7 +162,7 @@ final class ExplorerLayers {
             return "Found on a planet's whole-world map: an endless world has no closed landmass, basin or river mouth to find.";
         if ("pressure".equals(l.id) && GlobalWeatherField.installed() == null)
             return "Pressure is not modelled by today's weather (the regional simulation and the large-scale model carry no pressure field); a planet-wide GCM will provide it.";
-        if ("rivers".equals(l.id) && !com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
+        if (("rivers".equals(l.id) || "streams".equals(l.id)) && !com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
             return "This world was made without rivers.";
         if ("frontiers".equals(l.id) && "missing".equals(MapFrontiersBridge.status()))
             return "MapFrontiers is not installed.";
@@ -311,7 +311,9 @@ final class ExplorerLayers {
             case "ocean_basins" -> note(m, "Ocean basins", "Basins separated by ridges and continents; ▼ the deepest point.");
             case "watersheds" -> classes(m, "Watersheds", new String[][]{{"Drains to the sea (one colour per outlet)", "#8fc0a0"},
                     {"Endorheic (no outlet)", "#e0a050"}, {"Small coastal basins", "#d6d4cc"}});
-            case "streams" -> note(m, "Rivers (Strahler order)", "Width grows with the order; the planet grid's network (rivers above 60 m³/s), not the carved rivers of the detail tiles.");
+            case "streams" -> note(m, "Rivers by size", ExplorerPlanet.active()
+                    ? "The thicker the line, the wider the river. Full lines: the game's own rivers. Dashed: only estimated from the planet's coarse map, not worked out yet; the real river can run elsewhere or be smaller."
+                    : "The thicker the line, the wider the river: the game's own rivers, worked out for the areas you look at.");
             case "hazards" -> {
                 ramp(m, "Seismic hazard index", ExplorerPaint.HAZARD, 0, 1, new double[]{0, 0.5, 1}, "");
                 m.put("items", new Object[]{new String[]{"▲ Arc volcano", "#c0392b"}, new String[]{"▲ Rift volcano", "#e67e22"}});

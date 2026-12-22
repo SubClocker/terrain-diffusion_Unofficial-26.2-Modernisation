@@ -3,7 +3,8 @@
 How deep the soil is, how wet the ground is and how much sun a slope gets, column by column. These three site
 values feed the soil profiles ([[Farming-and-Soil]]), the plants by species ([[Trees-and-Vegetation]]) and the
 moss on rocks ([[Ground-Decorations]]). They are worked out from the terrain tiles only, never from placed blocks,
-so they are the same whatever order chunks generate in, and they change no terrain and no biome.
+so they are the same whatever order chunks generate in, and they change no terrain. The biomes use the 30 m wetness
+index and the glacial till too, for the water table that decides where wetlands stand ([[Biome Selection]], step 4).
 
 ## Soil and regolith depth
 
@@ -74,7 +75,10 @@ corner; a = A / ΣL and tan β = Σ tan β_i L_i / ΣL over the lower neighbours
 The index is computed per 64-pixel block from the block and a 96-pixel (2.9 km) margin, aligned to absolute
 pixels, so every tile reading a place sees the same value (on the test world's hills a block's index differs from
 a twice-wider window's by at most 0.02 with an 80-pixel margin; multiple flow directions spread catchments far
-upslope, so a 48-pixel margin was not enough). It is kept in the tile's vegetation grid and read bilinearly per
+upslope, so a 48-pixel margin was not enough). Closed hollows wider than the margin fill
+differently in the windows of two blocks: on 25 test sites two blocks disagreed about wet or dry on 1 % of the pixels
+along their edges, in straight runs of up to 810 m. So the index reaches 12 pixels beyond each block, and across that band
+one block gives way to the other along a wavy line; the longest straight run left is 150 m. It is kept in the tile's vegetation grid and read bilinearly per
 column.
 
 Ground **saturates** where the index passes a threshold that falls as the climate gets wetter (in TOPMODEL the

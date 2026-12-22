@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/key_double",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -3626912
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -7443916
+      }
+    ]
+  }
+}

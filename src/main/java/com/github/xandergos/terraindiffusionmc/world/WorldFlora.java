@@ -13,13 +13,15 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li>{@link #SPECIES_V1} (1): plants by species ({@code worldgen.flora.FloraFeature}): the biomes' plant
  *   lists are switched off, and one feature chooses every tree, shrub and ground plant from the climate
  *   of the column (temperature, rainfall, seasonality, height, wetness, exposure), so plants change
- *   gradually across the climate instead of at biome borders. New worlds get it, unless "Classic" is
- *   chosen on the creation screen.</li>
+ *   gradually across the climate instead of at biome borders.</li>
+ *   <li>{@link #LIVING_TREES} (2): the same plants, but trees and shrubs are living trees ({@code trees}): round
+ *   trunks and branches of their real thickness that grow, share the light and can be felled. New worlds get it,
+ *   unless something else is chosen on the creation screen.</li>
  * </ul>
  */
 public final class WorldFlora {
-    public static final int CLASSIC = 0, SPECIES_V1 = 1;
-    public static final int CURRENT = SPECIES_V1;
+    public static final int CLASSIC = 0, SPECIES_V1 = 1, LIVING_TREES = 2;
+    public static final int CURRENT = LIVING_TREES;
 
     private static volatile int version = CURRENT;
     private static final AtomicReference<Integer> PENDING = new AtomicReference<>();
@@ -34,6 +36,11 @@ public final class WorldFlora {
     /** Whether plants in chunks generated now are chosen by species (version 1). */
     public static boolean enabled() {
         return version >= SPECIES_V1;
+    }
+
+    /** Whether trees generated now, and saplings that grow up, are living trees (version 2). */
+    public static boolean livingTrees() {
+        return version >= LIVING_TREES;
     }
 
     /** @return true if it changed */

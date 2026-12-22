@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.foliage;
 
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
 import net.minecraft.client.Minecraft;
@@ -44,7 +45,8 @@ final class LeafModel extends WrapperBlockStateModel {
         BlockPos.MutableBlockPos p = SCRATCH.get();
         for (Direction d : SIDES) {
             BlockState s = level.getBlockState(p.setWithOffset(pos, d));
-            if (!s.is(BlockTags.LEAVES) && !s.isSolidRender()) open |= 1 << d.ordinal();
+            // a limb of a living tree closes its side as leaves do: no tuft grows into the wood
+            if (!s.is(BlockTags.LEAVES) && !s.isSolidRender() && !(s.getBlock() instanceof LivingWoodBlock)) open |= 1 << d.ordinal();
         }
         if (open == 0) return;
         float density = DetailSections.share(pos) * o.leafDensity();

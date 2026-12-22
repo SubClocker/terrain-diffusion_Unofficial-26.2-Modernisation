@@ -134,7 +134,8 @@ CloudsResult draw_clouds(
     CloudsResult ours = CloudsResult(
         vec4(scattering, c.ambient),
         c.transmittance,
-        apparent_distance
+        // (what the frames before are carried along by: td_photon_upscaling.glsl)
+        td_nearness > 0.0 ? CLOUDS_SCALE / td_nearness : apparent_distance
     );
     return all ? ours : blend_layers(packs, ours);
 }

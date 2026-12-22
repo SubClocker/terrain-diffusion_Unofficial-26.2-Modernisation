@@ -3,7 +3,9 @@
     td_surf1 = vec4(0.0);
     td_surf_normal = vec3(0.0, 1.0, 0.0);
     td_surf_drift = vec2(0.0);
-    if (mc_Entity.y > 76.5 && mc_Entity.y < 77.5) {
+    // (blocks have 1 or -1 there; mc_Entity will not do, it reaches this program only by some drivers' luck)
+    if (at_tangent.w > 0.4 && at_tangent.w < 0.6) {
+        material_mask = uint(MATERIAL_WATER);
         bool td_spray = gl_Color.a > 0.85;
         bool td_sand = gl_Color.a > 0.52 && gl_Color.a < 0.60;
         float td_thick = 12.0 * gl_Color.b * gl_Color.b;

@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/kapok",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -7434662
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -990016
+      }
+    ]
+  }
+}

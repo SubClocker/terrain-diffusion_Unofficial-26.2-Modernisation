@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/key_three",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -4931480
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -8494028
+      }
+    ]
+  }
+}

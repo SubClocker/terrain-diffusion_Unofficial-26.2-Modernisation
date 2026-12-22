@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/cactus_fruit",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -3658170
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -10580412
+      }
+    ]
+  }
+}

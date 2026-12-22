@@ -1,6 +1,9 @@
 {
   "sources": [
     {
+      "type": "terrain-diffusion-mc:tree_crowns"
+    },
+    {
       "type": "terrain-diffusion-mc:foliage_detail"
     }
   ]

@@ -473,20 +473,14 @@ public final class GlacialDeposits {
                 d[i * m + j] = s / 16f;
             }
         float[] g = GlacialSculpt.gauss(d, m, sigmaDec);
-        float[] out = new float[n * n];
+        int[] at = new int[n];
+        float[] f = new float[n];
         for (int i = 0; i < n; i++) {
-            float gy = (i - 1.5f) / 4f;
-            int y0 = Math.max(0, Math.min(m - 2, (int) Math.floor(gy)));
-            float fy = Math.max(0f, Math.min(1f, gy - y0));
-            for (int j = 0; j < n; j++) {
-                float gx = (j - 1.5f) / 4f;
-                int x0 = Math.max(0, Math.min(m - 2, (int) Math.floor(gx)));
-                float fx = Math.max(0f, Math.min(1f, gx - x0));
-                out[i * n + j] = (g[y0 * m + x0] * (1 - fx) + g[y0 * m + x0 + 1] * fx) * (1 - fy)
-                        + (g[(y0 + 1) * m + x0] * (1 - fx) + g[(y0 + 1) * m + x0 + 1] * fx) * fy;
-            }
+            float y = (i - 1.5f) / 4f;
+            at[i] = Math.max(0, Math.min(m - 2, (int) Math.floor(y)));
+            f[i] = Math.max(0f, Math.min(1f, y - at[i]));
         }
-        return out;
+        return Resample.grid(g, m, at, f, at, f);
     }
 
     /** Smooth value noise 0..1 on a lattice of {@code cell} px in absolute native pixels. */

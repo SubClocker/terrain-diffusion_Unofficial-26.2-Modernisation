@@ -2,14 +2,20 @@ package com.github.xandergos.terraindiffusionmc.world;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
+import com.github.xandergos.terraindiffusionmc.hydro.WakeShelter;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * River water in the world: the fluid the generator fills river channels with, and the current
@@ -19,7 +25,8 @@ import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
  * {@code RiverCarver}). The generator's fluid picker fills a river column with water from just
  * below its bed up to the river's surface; everywhere else the usual sea and deep-lava rules
  * apply. The current runs at the speed the river's hydraulics give it ({@link RiverHydraulics}) and
- * is applied after vanilla's own water push ({@link WaterDrag}), only from tiles already generated.
+ * is applied after vanilla's own water push ({@link WaterDrag}), only from tiles at hand (those missing around a
+ * player are made in the background, {@link RiverFlowSync}).
  * A client of another game's server gets the flow of the rivers around it from that server
  * ({@link RiverFlowSync}), as a player's movement is worked out by its own client.
  */
@@ -189,13 +196,36 @@ public final class RiverWater {
         return true;
     }
 
+    private static final ThreadLocal<LastTile> LAST_ICE = ThreadLocal.withInitial(LastTile::new);
+
+    /**
+     * The speed (m/s) at mean flow of the river in column (x, z): 0 where none runs (land, a lake, the sea), NaN where
+     * the terrain's tile is not at hand. {@code out}, where given and a river runs, gets its surface and bed.
+     *
+     * @param generate whether the tile may be made (worldgen threads only)
+     */
+    static float lookAt(int x, int z, Flow out, boolean generate) {
+        LastTile t = LAST_ICE.get();
+        HeightmapData d = tile(x, z, t, generate);
+        if (d == null) return Float.NaN;
+        if (d.water == null || d.flow == null || d.speed == null) return 0f;
+        int lx = x - t.x0, lz = z - t.z0;
+        short w = d.water[lz][lx];
+        if (w == HeightmapData.NO_WATER || (d.flow[lz][lx] & 0xff) == 0) return 0f;
+        if (out != null) {
+            out.level = HeightConverter.convertToMinecraftHeight(w);
+            out.ground = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
+        }
+        return RiverHydraulics.speed(d.speed[lz][lx]);
+    }
+
     /** Discharge over the mean at a place after the rain there. */
     static float flood(Level level, double x, double z) {
         // (the width that sets how flashy a stream is: about the middle of the range; the tile does not hold it)
         return RiverHydraulics.floodRatio(com.github.xandergos.terraindiffusionmc.weather.WeatherService.recentRain(level, x, z), 40f);
     }
 
-    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new);
+    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new), LIP = ThreadLocal.withInitial(Flow::new);
 
     /** Called after vanilla's water push of an entity that is in water and pushed by fluids. */
     public static void applyCurrent(Entity e) {
@@ -207,6 +237,38 @@ public final class RiverWater {
         // only near the river's surface, not in a cave pool beneath it
         if (e.getY() > f.level + 1 || e.getY() < f.ground - 3) return;
         f.flood = active ? flood(e.level(), e.getX(), e.getZ()) : RiverFlowSync.remoteFlood();
-        WaterDrag.push(e, f.dx, f.dz, f.now() * strength, Math.max(1.0, f.level - f.ground), e.getY() - f.ground);
+        double deep = Math.max(1.0, f.level - f.ground), slack = shelter(e, f, deep);
+        WaterDrag.push(e, f.dx, f.dz, f.now() * strength * (1 - slack), deep, e.getY() - f.ground);
+    }
+
+    /** How much of the current is missing at an entity in the lee of a rock, a pier or whatever stands in the river. */
+    private static double shelter(Entity e, Flow f, double deep) {
+        Level level = e.level();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        int x = (int) Math.floor(e.getX()), z = (int) Math.floor(e.getZ()), top = Integer.MIN_VALUE;
+        // the block that holds the water's surface here
+        for (int y = f.level + 1; y >= f.level - 2 && top == Integer.MIN_VALUE; y--) {
+            if (level.getFluidState(at.set(x, y, z)).is(FluidTags.WATER)) top = y;
+        }
+        if (top == Integer.MIN_VALUE) return 0;
+        int y = top;
+        Flow up = LIP.get();
+        return WakeShelter.slack(e.getX(), e.getZ(), f.dx, f.dz, deep, (bx, bz, box) -> {
+            BlockState b = level.getBlockState(at.set(bx, y, bz));
+            if (b.isAir() || b.is(Blocks.WATER)) return false;
+            VoxelShape s = b.getCollisionShape(level, at);
+            if (s.isEmpty()) return false;
+            AABB q = s.bounds();
+            // (the top of the water runs over what lies deeper than half a block)
+            if (q.maxY < 0.45) return false;
+            // the lip of a step: the river, which runs higher there, comes over it, so it stands in nobody's way
+            if (flow(bx, bz, up) && up.level > f.level
+                    && level.getFluidState(at.set(bx, up.level - 1, bz)).is(FluidTags.WATER)) return false;
+            box[0] = q.minX;
+            box[1] = q.maxX;
+            box[2] = q.minZ;
+            box[3] = q.maxZ;
+            return true;
+        });
     }
 }

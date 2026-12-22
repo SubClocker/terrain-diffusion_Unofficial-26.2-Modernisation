@@ -2,9 +2,10 @@
 """
 The classic plant features: every placed feature of the namespace that a biome lists and whose purpose
 is a living plant (trees, shrubs, palms, cypresses, grasses, flowers, ferns, cacti, reeds, mushrooms,
-moss and litter carpets, vines, bamboo, fresh-water plants, fallen logs, tussocks, moss floors).
+moss and litter carpets, vines, bamboo, fresh-water plants, fallen logs).
 Worlds with plants by species (Java: world/WorldFlora, flora_version >= 1) skip them: the flora
-feature places the vegetation there. Snow layers, stones, boulders, termite mounds, hoodoos, cushion
+feature places the vegetation there. What shapes the ground (local step: tussock mounds, floors of moss
+blocks) stays, and so does the driftwood of beaches. Snow layers, stones, boulders, termite mounds, hoodoos, cushion
 ground, pools, dunes and every other mineral or hydrological feature stay.
 
 Reads the generated JSON (run after generate.py, which calls it) and writes
@@ -33,10 +34,10 @@ PLANT_TYPES = {"minecraft:tree", "minecraft:fallen_tree", "minecraft:bamboo", "m
                NS + ":palm", NS + ":cypress"}
 # vegetation_patch grounds that are themselves vegetation (moss floors), not mineral (cushions of rooted dirt...)
 ORGANIC_GROUND = re.compile("moss_block|pale_moss_block")
-VEG_STEP, LOCAL_STEP, TOP_STEP = 9, 2, 10
+VEG_STEP, TOP_STEP = 9, 10
 # cushion plants of the high Andes and alpine tundra are kept with their biomes: the flora feature has
 # no cushion-plant counterpart, and they read as ground (mounds of moss blocks) rather than plants
-KEEP_LABELS = {"cushions", "yareta", "cushion_bog"}
+KEEP_LABELS = {"cushions", "yareta", "cushion_bog", "driftwood"}
 VANILLA_TREE = re.compile("tree|checked|mangrove|oak|birch|spruce|pine|jungle|acacia|cherry|bush|flower|grass")
 
 
@@ -120,7 +121,7 @@ def main():
         with open(os.path.join(WG, "biome", name)) as f:
             biome = json.load(f)
         for step, ids in enumerate(biome["features"]):
-            if step not in (LOCAL_STEP, VEG_STEP, TOP_STEP):
+            if step not in (VEG_STEP, TOP_STEP):
                 continue
             for pid in ids:
                 if pid.startswith(NS + ":") and pid.split("/")[-1] not in KEEP_LABELS and is_plant_pf(pid):

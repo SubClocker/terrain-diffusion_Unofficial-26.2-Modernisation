@@ -57,6 +57,20 @@ final class SpeedyPhysics {
     final int[] itop, icltop, icnv;
     final double[][] rh, qsat, se;
 
+    // ---- work space, kept so that a step makes no garbage; whoever takes one clears it ----
+    private final double[] wRps, wQdif, wPsaz, wCloud, wF1, wF2;
+    private final double[][] wDfse, wDfqa, wRlw, wU, wV, wT, wQ;
+
+    private static double[] cleared(double[] a) {
+        java.util.Arrays.fill(a, 0);
+        return a;
+    }
+
+    private static double[][] cleared(double[][] a) {
+        for (double[] row : a) java.util.Arrays.fill(row, 0);
+        return a;
+    }
+
     SpeedyPhysics(int nlev, double[] sigHalf, double[] latDeg, int nlon) {
         this.nlev = nlev;
         this.nlon = nlon;
@@ -142,6 +156,19 @@ final class SpeedyPhysics {
         itop = new int[ngp];
         icltop = new int[ngp];
         icnv = new int[ngp];
+        wRps = new double[ngp];
+        wQdif = new double[ngp];
+        wPsaz = new double[ngp];
+        wCloud = new double[ngp];
+        wF1 = new double[ngp];
+        wF2 = new double[ngp];
+        wDfse = new double[nlev][ngp];
+        wDfqa = new double[nlev][ngp];
+        wRlw = new double[nlev][ngp];
+        wU = new double[nlev][ngp];
+        wV = new double[nlev][ngp];
+        wT = new double[nlev][ngp];
+        wQ = new double[nlev][ngp];
     }
 
     /** Orographic factor for land drag (SFLSET). */
@@ -181,7 +208,7 @@ final class SpeedyPhysics {
         if (qpos == null) qpos = new double[NL][ngp];
         for (int k = 0; k < NL; k++) for (int j = 0; j < ngp; j++) qpos[k][j] = Math.max(qa[k][j], 0.0);
         qa = qpos;
-        double[] rps = new double[ngp];
+        double[] rps = cleared(wRps);
         for (int j = 0; j < ngp; j++) rps[j] = 1.0 / psg[j];
         // 1. thermodynamic variables
         for (int k = 1; k <= NL; k++) {
@@ -198,7 +225,7 @@ final class SpeedyPhysics {
             java.util.Arrays.fill(ttend[k], 0);
             java.util.Arrays.fill(qtend[k], 0);
         }
-        double[][] dfse = new double[NL][ngp], dfqa = new double[NL][ngp];
+        double[][] dfse = cleared(wDfse), dfqa = cleared(wDfqa);
         // 2. precipitation: deep convection
         convmf(psg, qa, dfse, dfqa);
         for (int k = 2; k <= NL; k++)
@@ -227,7 +254,7 @@ final class SpeedyPhysics {
             for (int k = 1; k <= NL; k++)
                 for (int j = 0; j < ngp; j++) ttRsw[k - 1][j] *= rps[j] * grdscp[k - 1];
         }
-        double[][] ttRlw = new double[NL][ngp];
+        double[][] ttRlw = cleared(wRlw);
         radlw(-1, ta, null, ttRlw);
         suflux(psg, ua, va, ta, qa, phi);
         radlw(1, ta, ts, ttRlw);
@@ -236,7 +263,7 @@ final class SpeedyPhysics {
                 ttend[k - 1][j] += ttRsw[k - 1][j] + ttRlw[k - 1][j] * rps[j] * grdscp[k - 1];
             }
         // 4. PBL interactions with the lower troposphere: vertical diffusion and shallow convection
-        double[][] ut = new double[NL][ngp], vt = new double[NL][ngp], tt = new double[NL][ngp], qt = new double[NL][ngp];
+        double[][] ut = cleared(wU), vt = cleared(wV), tt = cleared(wT), qt = cleared(wQ);
         vdifsc(ua, va, qa, phi, ut, vt, tt, qt);
         for (int j = 0; j < ngp; j++) {
             ut[NL - 1][j] += ustr[j] * rps[j] * grdsig[NL - 1];
@@ -263,7 +290,7 @@ final class SpeedyPhysics {
         double fm0 = P0 * dsig[nlev - 1] / (GG * TRCNV * 3600.0);
         double rdps = 2.0 / (1.0 - PSMIN);
         double rlhc = 1.0 / ALHC;
-        double[] qdif = new double[ngp];
+        double[] qdif = cleared(wQdif);
         for (int k = 0; k < nlev; k++) {
             java.util.Arrays.fill(dfse[k], 0);
             java.util.Arrays.fill(dfqa[k], 0);
@@ -492,7 +519,7 @@ final class SpeedyPhysics {
             if (icltop[j] <= nlev) t3[icltop[j] - 1][j] = ALBCL * cloudc[j];
             t3[nlev - 1][j] = ALBCLS * clstr[j];
         }
-        double[] psaz = new double[ngp], acloud = new double[ngp];
+        double[] psaz = cleared(wPsaz), acloud = cleared(wCloud);
         for (int j = 0; j < ngp; j++) {
             psaz[j] = psa[j] * zenit[j];
             acloud[j] = cloudc[j] * Math.min(ABSCL1 * qcloud[j], ABSCL2);
@@ -514,7 +541,7 @@ final class SpeedyPhysics {
         for (int k = 2; k <= nlev; k++)
             for (int j = 0; j < ngp; j++) t2[k - 1][j] = Math.exp(-psaz[j] * dsig[k - 1] * ABSWV2 * qa[k - 1][j]);
         // 3. downward flux
-        double[] f1 = new double[ngp], f2 = new double[ngp];
+        double[] f1 = cleared(wF1), f2 = cleared(wF2);
         double[][] tt = ttRsw;
         for (int j = 0; j < ngp; j++) {
             tsr[j] = fsol[j];

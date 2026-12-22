@@ -132,7 +132,7 @@ final class Spectral {
     /** Scratch for one thread. */
     static final class Work {
         final double[] fnRe, fnIm, fsRe, fsIm;      // Fourier coefficients north/south row, m = 0..trunc
-        final double[] zr, zi, br, bi;              // FFT buffers
+        final double[][] zr, zi, br, bi;            // FFT buffers [column][pair of rows]
         final double[][] fa, fb, fc;                // Fourier coefficients of up to three grid fields [row][2*(trunc+1)]
 
         Work(Spectral s) {
@@ -141,10 +141,10 @@ final class Spectral {
             fnIm = new double[mm];
             fsRe = new double[mm];
             fsIm = new double[mm];
-            zr = new double[s.nlon];
-            zi = new double[s.nlon];
-            br = new double[s.nlon];
-            bi = new double[s.nlon];
+            zr = new double[s.nlon][s.nh];
+            zi = new double[s.nlon][s.nh];
+            br = new double[s.nlon][s.nh];
+            bi = new double[s.nlon][s.nh];
             fa = new double[s.nlat][2 * mm];
             fb = new double[s.nlat][2 * mm];
             fc = new double[s.nlat][2 * mm];
@@ -159,7 +159,6 @@ final class Spectral {
                double scale, boolean perCos, double[] out, Work wk) {
         int mm = trunc + 1;
         for (int jn = 0; jn < nh; jn++) {
-            int js = nlat - 1 - jn;
             double[] pj = P[jn], hj = H[jn];
             for (int m = 0; m < mm; m++) {
                 double eR = 0, eI = 0, oR = 0, oI = 0;     // even (l+m even) and odd sums, P part
@@ -212,7 +211,16 @@ final class Spectral {
                 wk.fsRe[m] = sR * scale;
                 wk.fsIm[m] = sI * scale;
             }
-            fourierSynth(wk, out, jn * nlon, js * nlon, perCos ? 1.0 / coslat[jn] : 1.0);
+            spectrum(wk, jn);
+        }
+        fft.forward(wk.zr, wk.zi, wk.br, wk.bi);
+        for (int jn = 0; jn < nh; jn++) {
+            int rowN = jn * nlon, rowS = (nlat - 1 - jn) * nlon;
+            double mul = perCos ? 1.0 / coslat[jn] : 1.0;
+            for (int i = 0; i < nlon; i++) {
+                out[rowN + i] = wk.zr[i][jn] * mul;
+                out[rowS + i] = -wk.zi[i][jn] * mul;   // conj
+            }
         }
     }
 
@@ -221,27 +229,24 @@ final class Spectral {
         synth(re, im, false, null, null, false, 1.0, false, out, wk);
     }
 
-    /** Two real rows from their Fourier coefficients (one complex FFT). */
-    private void fourierSynth(Work wk, double[] out, int rowN, int rowS, double mul) {
+    /** The spectrum of a northern and a southern row (two real rows in one complex transform) from their Fourier coefficients. */
+    private void spectrum(Work wk, int jn) {
         int n = nlon, mm = trunc + 1;
-        double[] zr = wk.zr, zi = wk.zi;
-        java.util.Arrays.fill(zr, 0);
-        java.util.Arrays.fill(zi, 0);
+        double[][] zr = wk.zr, zi = wk.zi;
+        for (int i = mm; i <= n - mm; i++) {
+            zr[i][jn] = 0;
+            zi[i][jn] = 0;
+        }
         // Z_m = Fn_m + i Fs_m ; Z_{N-m} = conj(Fn_m) + i conj(Fs_m); we need z = sum Z_m e^{+i...} = conj(FFT(conj Z))
         for (int m = 0; m < mm; m++) {
             double ar = wk.fnRe[m] - wk.fsIm[m], ai = wk.fnIm[m] + wk.fsRe[m];
-            zr[m] = ar;
-            zi[m] = -ai;    // conj
+            zr[m][jn] = ar;
+            zi[m][jn] = -ai;    // conj
             if (m > 0) {
                 double br = wk.fnRe[m] + wk.fsIm[m], bi = -wk.fnIm[m] + wk.fsRe[m];
-                zr[n - m] = br;
-                zi[n - m] = -bi;
+                zr[n - m][jn] = br;
+                zi[n - m][jn] = -bi;
             }
-        }
-        fft.forward(zr, zi, wk.br, wk.bi);
-        for (int i = 0; i < n; i++) {
-            out[rowN + i] = zr[i] * mul;
-            out[rowS + i] = -zi[i] * mul;   // conj
         }
     }
 
@@ -254,14 +259,18 @@ final class Spectral {
         int n = nlon, mm = trunc + 1;
         double inv = 1.0 / n;
         for (int jn = 0; jn < nh; jn++) {
-            int js = nlat - 1 - jn;
-            System.arraycopy(g, jn * n, wk.zr, 0, n);
-            System.arraycopy(g, js * n, wk.zi, 0, n);
-            fft.forward(wk.zr, wk.zi, wk.br, wk.bi);
-            double[] a = dst[jn], b = dst[js];
+            int rowN = jn * n, rowS = (nlat - 1 - jn) * n;
+            for (int i = 0; i < n; i++) {
+                wk.zr[i][jn] = g[rowN + i];
+                wk.zi[i][jn] = g[rowS + i];
+            }
+        }
+        fft.forward(wk.zr, wk.zi, wk.br, wk.bi);
+        for (int jn = 0; jn < nh; jn++) {
+            double[] a = dst[jn], b = dst[nlat - 1 - jn];
             for (int m = 0; m < mm; m++) {
                 int q = m == 0 ? 0 : n - m;
-                double zr = wk.zr[m], zi = wk.zi[m], cr = wk.zr[q], ci = -wk.zi[q];
+                double zr = wk.zr[m][jn], zi = wk.zi[m][jn], cr = wk.zr[q][jn], ci = -wk.zi[q][jn];
                 a[2 * m] = 0.5 * (zr + cr) * inv;
                 a[2 * m + 1] = 0.5 * (zi + ci) * inv;
                 // (Z - conj Z')/(2i)
@@ -382,70 +391,35 @@ final class Spectral {
             }
         }
 
-        /** In-place forward DFT X_k = sum x_j e^{-2 pi i jk/n} (buffers br, bi of length n). */
-        void forward(double[] xr, double[] xi, double[] br, double[] bi) {
-            double[] ar = xr, ai = xi, cr = br, ci = bi;
+        /**
+         * In-place forward DFT X_k = sum x_j e^{-2 pi i jk/n} of many series at once: xr[j][c] is element j of series c
+         * (buffers br, bi alike). Every series goes through the same steps, so the innermost loops run over the series and
+         * the compiler does several at a time.
+         */
+        void forward(double[][] xr, double[][] xi, double[][] br, double[][] bi) {
+            double[][] ar = xr, ai = xi, cr = br, ci = bi;
             int len = n, s = 1;
             for (int r : radix) {
-                int m = len / r;
+                int m = len / r, sm = s * m;
                 int tw = n / len;   // twiddle stride: omega_len^{pk} = omega_n^{pk * n/len}
                 for (int p = 0; p < m; p++) {
+                    int t1 = (p * tw) % n, t2 = (2 * p * tw) % n, t3 = (3 * p * tw) % n;
                     for (int q = 0; q < s; q++) {
-                        int i0 = q + s * p;
+                        int i = q + s * p, o = q + s * (r * p);
                         if (r == 2) {
-                            double a0r = ar[i0], a0i = ai[i0], a1r = ar[i0 + s * m], a1i = ai[i0 + s * m];
-                            int o = q + s * (2 * p);
-                            cr[o] = a0r + a1r;
-                            ci[o] = a0i + a1i;
-                            double dr = a0r - a1r, di = a0i - a1i;
-                            int t = (p * tw) % n;
-                            double wr = cosT[t], wi = sinT[t];
-                            cr[o + s] = dr * wr - di * wi;
-                            ci[o + s] = dr * wi + di * wr;
+                            two(ar[i], ai[i], ar[i + sm], ai[i + sm], cr[o], ci[o], cr[o + s], ci[o + s], cosT[t1], sinT[t1]);
                         } else if (r == 4) {
-                            int sm = s * m;
-                            double a0r = ar[i0], a0i = ai[i0], a1r = ar[i0 + sm], a1i = ai[i0 + sm];
-                            double a2r = ar[i0 + 2 * sm], a2i = ai[i0 + 2 * sm], a3r = ar[i0 + 3 * sm], a3i = ai[i0 + 3 * sm];
-                            double t0r = a0r + a2r, t0i = a0i + a2i, t1r = a0r - a2r, t1i = a0i - a2i;
-                            double t2r = a1r + a3r, t2i = a1i + a3i, t3r = a1r - a3r, t3i = a1i - a3i;
-                            // y0 = t0 + t2; y1 = t1 - i t3; y2 = t0 - t2; y3 = t1 + i t3
-                            double y0r = t0r + t2r, y0i = t0i + t2i;
-                            double y1r = t1r + t3i, y1i = t1i - t3r;
-                            double y2r = t0r - t2r, y2i = t0i - t2i;
-                            double y3r = t1r - t3i, y3i = t1i + t3r;
-                            int o = q + s * (4 * p);
-                            cr[o] = y0r;
-                            ci[o] = y0i;
-                            int t1 = (p * tw) % n, t2 = (2 * p * tw) % n, t3 = (3 * p * tw) % n;
-                            cr[o + s] = y1r * cosT[t1] - y1i * sinT[t1];
-                            ci[o + s] = y1r * sinT[t1] + y1i * cosT[t1];
-                            cr[o + 2 * s] = y2r * cosT[t2] - y2i * sinT[t2];
-                            ci[o + 2 * s] = y2r * sinT[t2] + y2i * cosT[t2];
-                            cr[o + 3 * s] = y3r * cosT[t3] - y3i * sinT[t3];
-                            ci[o + 3 * s] = y3r * sinT[t3] + y3i * cosT[t3];
-                        } else {   // radix 3
-                            int sm = s * m;
-                            double a0r = ar[i0], a0i = ai[i0], a1r = ar[i0 + sm], a1i = ai[i0 + sm];
-                            double a2r = ar[i0 + 2 * sm], a2i = ai[i0 + 2 * sm];
-                            final double c = -0.5, sn = -Math.sqrt(3) / 2;   // e^{-2 pi i/3} = c + i sn
-                            double sr = a1r + a2r, si = a1i + a2i, dr = a1r - a2r, di = a1i - a2i;
-                            double y0r = a0r + sr, y0i = a0i + si;
-                            double mr = a0r + c * sr, mi = a0i + c * si;
-                            // y1 = m + i sn d ; y2 = m - i sn d
-                            double y1r = mr - sn * di, y1i = mi + sn * dr;
-                            double y2r = mr + sn * di, y2i = mi - sn * dr;
-                            int o = q + s * (3 * p);
-                            cr[o] = y0r;
-                            ci[o] = y0i;
-                            int t1 = (p * tw) % n, t2 = (2 * p * tw) % n;
-                            cr[o + s] = y1r * cosT[t1] - y1i * sinT[t1];
-                            ci[o + s] = y1r * sinT[t1] + y1i * cosT[t1];
-                            cr[o + 2 * s] = y2r * cosT[t2] - y2i * sinT[t2];
-                            ci[o + 2 * s] = y2r * sinT[t2] + y2i * cosT[t2];
+                            four(ar[i], ai[i], ar[i + sm], ai[i + sm], ar[i + 2 * sm], ai[i + 2 * sm], ar[i + 3 * sm], ai[i + 3 * sm],
+                                    cr[o], ci[o], cr[o + s], ci[o + s], cr[o + 2 * s], ci[o + 2 * s], cr[o + 3 * s], ci[o + 3 * s],
+                                    cosT[t1], sinT[t1], cosT[t2], sinT[t2], cosT[t3], sinT[t3]);
+                        } else {
+                            three(ar[i], ai[i], ar[i + sm], ai[i + sm], ar[i + 2 * sm], ai[i + 2 * sm],
+                                    cr[o], ci[o], cr[o + s], ci[o + s], cr[o + 2 * s], ci[o + 2 * s],
+                                    cosT[t1], sinT[t1], cosT[t2], sinT[t2]);
                         }
                     }
                 }
-                double[] t = ar;
+                double[][] t = ar;
                 ar = cr;
                 cr = t;
                 t = ai;
@@ -454,9 +428,67 @@ final class Spectral {
                 len = m;
                 s *= r;
             }
-            if (ar != xr) {
-                System.arraycopy(ar, 0, xr, 0, n);
-                System.arraycopy(ai, 0, xi, 0, n);
+            if (ar != xr) {   // the result stands in the buffers: change them over, column by column
+                for (int j = 0; j < n; j++) {
+                    double[] t = xr[j];
+                    xr[j] = br[j];
+                    br[j] = t;
+                    t = xi[j];
+                    xi[j] = bi[j];
+                    bi[j] = t;
+                }
+            }
+        }
+
+        private static void two(double[] a0r, double[] a0i, double[] a1r, double[] a1i, double[] c0r, double[] c0i,
+                                double[] c1r, double[] c1i, double wr, double wi) {
+            for (int c = 0; c < a0r.length; c++) {
+                double dr = a0r[c] - a1r[c], di = a0i[c] - a1i[c];
+                c0r[c] = a0r[c] + a1r[c];
+                c0i[c] = a0i[c] + a1i[c];
+                c1r[c] = dr * wr - di * wi;
+                c1i[c] = dr * wi + di * wr;
+            }
+        }
+
+        private static void four(double[] a0r, double[] a0i, double[] a1r, double[] a1i, double[] a2r, double[] a2i,
+                                 double[] a3r, double[] a3i, double[] c0r, double[] c0i, double[] c1r, double[] c1i,
+                                 double[] c2r, double[] c2i, double[] c3r, double[] c3i,
+                                 double w1r, double w1i, double w2r, double w2i, double w3r, double w3i) {
+            for (int c = 0; c < a0r.length; c++) {
+                double t0r = a0r[c] + a2r[c], t0i = a0i[c] + a2i[c], t1r = a0r[c] - a2r[c], t1i = a0i[c] - a2i[c];
+                double t2r = a1r[c] + a3r[c], t2i = a1i[c] + a3i[c], t3r = a1r[c] - a3r[c], t3i = a1i[c] - a3i[c];
+                // y0 = t0 + t2; y1 = t1 - i t3; y2 = t0 - t2; y3 = t1 + i t3
+                double y1r = t1r + t3i, y1i = t1i - t3r;
+                double y2r = t0r - t2r, y2i = t0i - t2i;
+                double y3r = t1r - t3i, y3i = t1i + t3r;
+                c0r[c] = t0r + t2r;
+                c0i[c] = t0i + t2i;
+                c1r[c] = y1r * w1r - y1i * w1i;
+                c1i[c] = y1r * w1i + y1i * w1r;
+                c2r[c] = y2r * w2r - y2i * w2i;
+                c2i[c] = y2r * w2i + y2i * w2r;
+                c3r[c] = y3r * w3r - y3i * w3i;
+                c3i[c] = y3r * w3i + y3i * w3r;
+            }
+        }
+
+        private static void three(double[] a0r, double[] a0i, double[] a1r, double[] a1i, double[] a2r, double[] a2i,
+                                  double[] c0r, double[] c0i, double[] c1r, double[] c1i, double[] c2r, double[] c2i,
+                                  double w1r, double w1i, double w2r, double w2i) {
+            final double h = -0.5, sn = -Math.sqrt(3) / 2;   // e^{-2 pi i/3} = h + i sn
+            for (int c = 0; c < a0r.length; c++) {
+                double sr = a1r[c] + a2r[c], si = a1i[c] + a2i[c], dr = a1r[c] - a2r[c], di = a1i[c] - a2i[c];
+                double mr = a0r[c] + h * sr, mi = a0i[c] + h * si;
+                // y1 = m + i sn d ; y2 = m - i sn d
+                double y1r = mr - sn * di, y1i = mi + sn * dr;
+                double y2r = mr + sn * di, y2i = mi - sn * dr;
+                c0r[c] = a0r[c] + sr;
+                c0i[c] = a0i[c] + si;
+                c1r[c] = y1r * w1r - y1i * w1i;
+                c1i[c] = y1r * w1i + y1i * w1r;
+                c2r[c] = y2r * w2r - y2i * w2i;
+                c2i[c] = y2r * w2i + y2i * w2r;
             }
         }
     }

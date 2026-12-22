@@ -38,31 +38,12 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
 
     @Override
     public double compute(DensityFunction.FunctionContext pos) {
-        int x = pos.blockX();
-        int z = pos.blockZ();
-        int y = pos.blockY();
+        return columns().compute(pos);
+    }
 
-        int tileSize = TerrainDiffusionConfig.tileSize();
-        int tileShift = Integer.numberOfTrailingZeros(tileSize);
-
-        int tileX = x >> tileShift;
-        int tileZ = z >> tileShift;
-
-        int blockStartX = tileX << tileShift;
-        int blockStartZ = tileZ << tileShift;
-        int blockEndX = blockStartX + tileSize;
-        int blockEndZ = blockStartZ + tileSize;
-
-        HeightmapData data = LocalTerrainProvider.getInstance().fetchHeightmap(blockStartZ, blockStartX, blockEndZ, blockEndX);
-        if (data == null || data.heightmap == null) {
-            return -y;
-        }
-
-        int localX = Math.max(0, Math.min(data.width  - 1, x - blockStartX));
-        int localZ = Math.max(0, Math.min(data.height - 1, z - blockStartZ));
-
-        int targetHeight = HeightConverter.convertToMinecraftHeight(data.heightmap[localZ][localX]);
-        return relief(x, y, z, targetHeight);
+    @Override
+    public void fillArray(double[] densities, DensityFunction.ContextProvider contextProvider) {
+        contextProvider.fillAllDirectly(densities, columns());
     }
 
     /** Blocks before a planet's seam over which the small-scale relief fades into the relief one circumference west. */
@@ -103,63 +84,86 @@ public class TerrainDiffusionDensityFunction implements DensityFunction {
         return w * a + (1 - w) * b;
     }
 
-    private static final class FillContext {
-        int blockStartX, blockStartZ, blockEndX, blockEndZ;
-        HeightmapData data;
+    /**
+     * The columns a thread filled last. The game asks for a chunk in cells of 4 x 8 x 4 blocks, one above the other, so
+     * the same 16 columns come back for every cell from the top of the world to its floor. Away from a column's surface
+     * its density is a plain difference: only the rows that cliffs or landforms can change are worked out one by one.
+     */
+    private static final class Columns extends TerrainDiffusionDensityFunction {
+        static final int SIZE = 16;
+        final int[] x = new int[SIZE], z = new int[SIZE], height = new int[SIZE], lo = new int[SIZE], hi = new int[SIZE];
+        final boolean[] known = new boolean[SIZE];
+        /** The tiles the columns are from ({@link LocalTerrainProvider#cacheStamp()}). */
+        long stamp;
 
-        void update(int x, int z) {
-            if (x < blockStartX || x >= blockEndX) this.init(x, z);
-            if (z < blockStartZ || z >= blockEndZ) this.init(x, z);
+        /** Slot of column (x, z), or -1 when there is no tile for it. */
+        int slot(int px, int pz) {
+            int s = (px & 3) << 2 | pz & 3;
+            return known[s] && x[s] == px && z[s] == pz || load(s, px, pz) ? s : -1;
         }
 
-        void init(int x, int z) {
+        @Override
+        public double compute(DensityFunction.FunctionContext pos) {
+            int px = pos.blockX(), py = pos.blockY(), pz = pos.blockZ();
+            int s = slot(px, pz);
+            if (s < 0) return -py;
+            int h = height[s];
+            return py < lo[s] || py > hi[s] ? h - py : relief(px, py, pz, h);
+        }
+
+        private boolean load(int s, int px, int pz) {
+            known[s] = false;
             int tileSize = TerrainDiffusionConfig.tileSize();
             int tileShift = Integer.numberOfTrailingZeros(tileSize);
-
-            int tileX = x >> tileShift;
-            int tileZ = z >> tileShift;
-
-            this.blockStartX = tileX << tileShift;
-            this.blockStartZ = tileZ << tileShift;
-            this.blockEndX = blockStartX + tileSize;
-            this.blockEndZ = blockStartZ + tileSize;
-
-            this.data = LocalTerrainProvider.getInstance()
-                .fetchHeightmap(blockStartZ, blockStartX, blockEndZ, blockEndX);
+            int x0 = px >> tileShift << tileShift, z0 = pz >> tileShift << tileShift;
+            HeightmapData data = LocalTerrainProvider.getInstance().fetchHeightmap(z0, x0, z0 + tileSize, x0 + tileSize);
+            if (data == null || data.heightmap == null) return false;
+            int localX = Math.max(0, Math.min(data.width - 1, px - x0)), localZ = Math.max(0, Math.min(data.height - 1, pz - z0));
+            x[s] = px;
+            z[s] = pz;
+            height[s] = HeightConverter.convertToMinecraftHeight(data.heightmap[localZ][localX]);
+            long rows = reliefRows(px, pz, height[s]);
+            lo[s] = (int) (rows >> 32);
+            hi[s] = (int) rows;
+            return known[s] = true;
         }
     }
 
-    @Override
-    public void fillArray(double[] densities, DensityFunction.ContextProvider contextProvider) {
-        if (densities.length == 0) return;
+    private static final ThreadLocal<Columns> COLUMNS = ThreadLocal.withInitial(Columns::new);
 
-        FillContext ctx = new FillContext();
-        DensityFunction.FunctionContext pos = contextProvider.forIndex(0);
-        int x = pos.blockX();
-        int z = pos.blockZ();
-        int y = pos.blockY();
-        ctx.init(x, z);
-
-        for (int i = 0; i < densities.length; i++) {
-            pos = contextProvider.forIndex(i);
-            x = pos.blockX();
-            z = pos.blockZ();
-            y = pos.blockY();
-            ctx.update(x, z);
-
-            HeightmapData data = ctx.data;
-            if (data == null || data.heightmap == null) {
-                densities[i] = -y;
-                continue;
-            }
-
-            int localX = Math.max(0, Math.min(data.width  - 1, x - ctx.blockStartX));
-            int localZ = Math.max(0, Math.min(data.height - 1, z - ctx.blockStartZ));
-
-            int targetHeight = HeightConverter
-                .convertToMinecraftHeight(data.heightmap[localZ][localX]);
-            densities[i] = relief(x, y, z, targetHeight);
+    private static Columns columns() {
+        Columns c = COLUMNS.get();
+        long stamp = LocalTerrainProvider.cacheStamp();
+        if (c.stamp != stamp) {
+            java.util.Arrays.fill(c.known, false);
+            c.stamp = stamp;
         }
+        return c;
+    }
+
+    /**
+     * The rows (lo in the upper half, hi in the lower) outside which {@link #relief} is exactly {@code targetHeight - y}.
+     * Every row where a planet's relief is blended with that of another place, whose sum may differ in the last digit.
+     */
+    private static long reliefRows(int x, int z, int targetHeight) {
+        final long all = (long) Integer.MIN_VALUE << 32 | Integer.MAX_VALUE;
+        if (WorldPlanet.active()) {
+            int c = WorldPlanet.periodBlocks();
+            long zp = WorldPlanet.poleBlocks();
+            // (the planet's own columns only, away from its seam and its poles)
+            if (x < -(c / 2) || c / 2 - x <= SEAM_FADE || zp - Math.abs(z + 0.5) < LocalTerrainProvider.POLE_BAND) return all;
+        }
+        int[] a = CliffRelief.band(x, z, targetHeight), b = Landforms.band(x, z);
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        if (a != null) {
+            lo = a[0];
+            hi = a[1];
+        }
+        if (b != null) {
+            lo = Math.min(lo, b[0]);
+            hi = Math.max(hi, b[1]);
+        }
+        return (long) lo << 32 | hi & 0xffffffffL;
     }
 
     @Override

@@ -31,6 +31,22 @@ public final class TerrainIndices {
          * height, and coarse cells have no fill depth (WP3 addition).
          */
         public boolean[] coarse;
+        /** How far the sea goes on past the edge of the input (null = {@link #OPEN_SEA_M}). */
+        public Beyond beyond;
+    }
+
+    /** The sea outside a tile's input. */
+    public interface Beyond {
+        /** Metres of open sea from (xM, zM) on in the direction (ux, uz), at most {@link #OPEN_SEA_M}. */
+        double open(double xM, double zM, double ux, double uz);
+    }
+
+    /** The longest fetch counted (m): the reach of the simulated weather; a storm is seldom larger. */
+    public static final double OPEN_SEA_M = 300_000;
+
+    /** A fetch as a byte: 100 m to 660 km in steps of 3.5 percent. */
+    static byte fetchCode(double m) {
+        return (byte) Math.min(255, Math.round(20.0 * Math.log(1.0 + m / 100.0) / Math.log(2.0)));
     }
 
     /** The indices of one tile in its own Grid2 order. */
@@ -40,7 +56,7 @@ public final class TerrainIndices {
         public final float[] valleyAxisX, valleyAxisZ, valleyDepthM, taf;
         public final float[] coastDistM, coastNx, coastNz, lakeDistM, z0M, canopyM, albedo;
         public final byte[] horizonDeg;  // 8 per cell (N, NE, E, SE, S, SW, W, NW), degrees 0..90
-        public final byte[] fetchLog;    // 16 per cell, log-coded fetch over water
+        public final byte[] fetchLog;    // 16 per cell, fetch over water (fetchCode)
         public final byte[] waterKind;   // per fine cell
         public final boolean[] saddle;   // gap points between basins
         public boolean coarseSource;
@@ -97,6 +113,8 @@ public final class TerrainIndices {
         float[] h = in.groundM;
         byte[] wk = in.waterKind != null ? in.waterKind : new byte[n];
         out.coarseSource = in.coarseSource;
+        float[] past = new float[16 * n];   // the sea past the input's edge, per edge cell and direction; NaN: not asked yet
+        java.util.Arrays.fill(past, Float.NaN);
 
         // TPI over 1 km and 5 km (box means from a summed-area table, clamped to the grid)
         double[] sat = new double[(nx + 1) * (nz + 1)];
@@ -261,14 +279,25 @@ public final class TerrainIndices {
                     double ang = 2 * Math.PI * d / 16.0, ux = Math.sin(ang), uz = -Math.cos(ang);
                     int s = wk[k] == SEA || wk[k] == LAKE ? 0 : 1;
                     double f = 0;
-                    for (; s <= 64; s++) {
+                    for (int last = -1; ; s++) {
                         int a = i + (int) Math.round(ux * s), b = j + (int) Math.round(uz * s);
-                        if (a < 0 || b < 0 || a >= nx || b >= nz) break;
-                        byte w = wk[g.idx(a, b)];
-                        if (w != SEA && w != LAKE) break;
+                        if (a < 0 || b < 0 || a >= nx || b >= nz) {
+                            // out of the input, which reaches 5 km past the tile only: the sea goes on
+                            if (last >= 0 && wk[last] == SEA) {
+                                int q = 16 * last + d;
+                                if (Float.isNaN(past[q])) {
+                                    past[q] = in.beyond == null ? (float) OPEN_SEA_M
+                                            : (float) in.beyond.open(g.x0M + (last % nx + 0.5) * cell, g.z0M + (last / nx + 0.5) * cell, ux, uz);
+                                }
+                                f = Math.min(OPEN_SEA_M, f + past[q]);
+                            }
+                            break;
+                        }
+                        last = g.idx(a, b);
+                        if (wk[last] != SEA && wk[last] != LAKE) break;
                         f = (s + 1) * cell;
                     }
-                    out.fetchLog[16 * ko + d] = (byte) Math.min(254, Math.round(32.0 * Math.log(1.0 + f / 100.0) / Math.log(2.0)));
+                    out.fetchLog[16 * ko + d] = fetchCode(f);
                 }
                 // surface: canopy, roughness, albedo, water kind
                 float forest = in.forestFraction == null ? 0f : in.forestFraction[k];

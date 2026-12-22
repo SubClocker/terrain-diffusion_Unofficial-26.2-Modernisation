@@ -11,4 +11,6 @@ public final class MicroSample {
     public float snowFactor = 1f, blowingSnow, rimeMmH; public boolean hoar;
     public byte waterKind; public float coastDistM, coastNx, coastNz, lakeSurfaceC;
     public float waveHs, wavePeriodS, swellHs, swellPeriodS, swellDirDeg, fetchM; public boolean onshore;
+    /** The way the wind sea goes (degrees from east towards south; NaN without waves): not always the wind's own. */
+    public float waveDirDeg = Float.NaN;
 }

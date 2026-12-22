@@ -47,6 +47,7 @@ public final class ClientWeather {
     private static final FastNoiseLite STRENGTH = noise(0x6057), VEER = noise(0x7EE2);
     /** The cloud layers' drift (§3.4). */
     private static final ClientPages.Drift DRIFT = new ClientPages.Drift();
+    private static boolean cloudsHeld;
     /** The latest weather2 values (null before the first), its world geometry, and ticks since it came. */
     private static volatile WeatherPayload2 latest2;
     private static int since2 = Integer.MAX_VALUE;
@@ -220,7 +221,7 @@ public final class ClientWeather {
         ticks++;
         gusts();
         // the clouds drift with their layers' winds
-        DRIFT.tick(metresPerBlock(), active());
+        DRIFT.tick(metresPerBlock(), active() && !cloudsHeld);
         // the HUD's mean wind at the player, smoothed over 40 ticks (2 s)
         WeatherPayload2 w = fresh2();
         float mean = w != null ? (float) Math.hypot(ClientPages.nz(w.v()[Column.WIND_U], 0f), ClientPages.nz(w.v()[Column.WIND_V], 0f))
@@ -595,6 +596,11 @@ public final class ClientWeather {
 
     public static float windV() {
         return windV;
+    }
+
+    /** Whether the clouds stand still from the next tick on (the game's clock is frozen). */
+    public static void holdClouds(boolean hold) {
+        cloudsHeld = hold;
     }
 
     /** How far the low clouds have drifted towards +x (blocks): {@code cloudOffset(CLOUD_LOW, partialTick, 0)}. */

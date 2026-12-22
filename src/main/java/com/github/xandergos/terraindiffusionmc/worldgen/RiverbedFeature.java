@@ -1,14 +1,18 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.BedStones;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
 import com.github.xandergos.terraindiffusionmc.pipeline.Riverbed;
+import com.github.xandergos.terraindiffusionmc.pipeline.Talus;
 import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
 import com.github.xandergos.terraindiffusionmc.world.WorldTerrain;
+import com.github.xandergos.terraindiffusionmc.worldgen.decor.DecorBlocks;
+import com.github.xandergos.terraindiffusionmc.worldgen.soil.SoilInputs;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
@@ -42,11 +46,12 @@ import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConf
  * with the terrain tile (see {@code RiverCarver}), so the materials follow the river's own
  * shape, not noise; noise only breaks each material into patches.
  *
- * <p>On top of that: rock clusters stand in the faster water and on the banks, with a pocket of
- * gravel or sand dropped in the slack water just downstream; driftwood lies half buried on bars
- * and banks; seagrass, lily pads and (in warm water) sea pickles grow in the slow shallows, while
- * the fast centre stays bare; sugar cane, ferns and moss carpet grow on the damp banks; waterlogged
- * slabs and stairs soften the step from the shallows to the bank and round the boulders.
+ * <p>On top of that: where the bed's grain is coarse enough for stones of a block and more, they lie
+ * in clusters, each its own size and half sunk, with a tail of gravel in their lee ({@link
+ * BedStones}); driftwood lies half buried on bars and banks; seagrass, lily pads and (in warm
+ * water) sea pickles grow in the slow shallows, while the fast centre stays bare; sugar cane, ferns
+ * and moss carpet grow on the damp banks; waterlogged slabs soften the step from the shallows to
+ * the bank.
  *
  * <p>The surrounding country shows: hot, dry rivers run between sand and coarse dirt and carry no
  * moss; rivers of wet, warm country are muddy, mossy and full of plants; cold rivers are gravel
@@ -56,9 +61,9 @@ import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConf
  * Riverbed}) its material follows the grain size the river's own flow sorts there, by the
  * Shields criterion: boulders and cobbles in steep mountain streams, gravel down the middle
  * course, sand in the gentle lower course and silt and mud by the sea; riffles coarser than
- * pools, point bars sand or fine gravel. Steep streams step down over rows of boulders
- * (step-pools) and cascades are strewn with them. The climate still tints each material (moss
- * in wet country, red sand in the desert).
+ * pools, point bars sand or fine gravel. Small steep streams step down over rows of stones
+ * (step-pools). The climate still tints each material (moss in wet country, red sand in the
+ * desert).
  *
  * <p>The work goes in three passes over the chunk: the ground, then rocks and driftwood, then
  * plants, so nothing placed later breaks what was placed before. Whether a rock or a log lies at
@@ -69,7 +74,12 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     /** How far (blocks) from the water its banks are damp. */
     private static final int SHORE = 3;
     /** How far (blocks) outside the chunk a rock or log may start and still reach into it. */
-    private static final int MARGIN = 6;
+    private static final int MARGIN = BedStones.REACH;
+    /**
+     * How far (blocks) outside the chunk the land is read: the stones are laid for one column round the chunk too and ask
+     * {@link BedStones#REACH} beyond that, and a stone on a bank looks for its water within {@link #SHORE} of itself.
+     */
+    private static final int RING = BedStones.REACH + 1 + SHORE;
     private static final FastNoiseLite PATCH = noise(0x8EDB, 1f / 7f), ZONE = noise(0x20E5, 1f / 23f);
 
     /** The character of the country a river runs through. */
@@ -81,7 +91,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
 
     /** The chunk and the ring of columns round it, from the terrain tiles. */
     private static final class Window {
-        final int n = 16 + 2 * MARGIN, x0, z0;
+        final int n = 16 + 2 * RING, x0, z0;
         /** Top water block, {@link Integer#MIN_VALUE} where there is no river or lake water. */
         final int[] wTop = new int[n * n];
         /** Current: angle in the high byte, strength in the low; 0 in a lake. */
@@ -92,10 +102,12 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         final int[] ground = new int[n * n];
         /** The bed of the channel ({@link Riverbed} code; 0 unknown). */
         final byte[] bed = new byte[n * n];
+        /** Rockfall under a cliff ({@link Talus}), or null where the chunk has none. */
+        short[] talus;
 
         Window(int cx, int cz) {
-            x0 = cx - MARGIN;
-            z0 = cz - MARGIN;
+            x0 = cx - RING;
+            z0 = cz - RING;
         }
 
         int k(int x, int z) {
@@ -130,6 +142,10 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 if (d == null) continue;
                 int lx = x - tiles.x0, lz = z - tiles.z0;
                 win.ground[k] = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]) - 1;
+                if (d.talus != null && d.talus[lz][lx] != 0) {
+                    if (win.talus == null) win.talus = new short[win.n * win.n];
+                    win.talus[k] = d.talus[lz][lx];
+                }
                 if (d.water == null) continue;
                 short w = d.water[lz][lx];
                 int f = d.flow != null ? d.flow[lz][lx] & 0xffff : 0;
@@ -158,6 +174,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
             }
         }
         Chunk ch = new Chunk(level, cx, cz, tops, seed);
+        StoneKind[] rock = new StoneKind[4];   // the rock that stands in rapids, by quarter of the chunk
 
         // 1. the ground: bed, bars and damp banks
         boolean placed = false;
@@ -168,6 +185,10 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
                 Climate cl = climate[dz * 16 + dx];
                 if (win.wTop[k] != Integer.MIN_VALUE) {
                     placed |= bedGround(level, pos, x, z, top, win.wTop[k], win.flow[k], win.bed[k], cl);
+                } else if (win.bar[k] && Riverbed.known(win.bed[k]) && Riverbed.unit(win.bed[k]) == Riverbed.ROCK) {
+                    int q = (dz >> 3) * 2 + (dx >> 3);
+                    if (rock[q] == null) rock[q] = localRock((x & ~7) + 4, win.ground[win.k(cx + 8, cz + 8)] - 6, (z & ~7) + 4);
+                    placed |= bareRock(level, pos, x, z, top, rock[q].full);
                 } else if (win.bar[k]) {
                     placed |= barGround(level, pos, x, z, top, nearestFlow(win, x, z), win.bed[k], cl);
                 } else {
@@ -178,6 +199,7 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         }
 
         // 2. rocks and driftwood, from wherever they start, in the chunk only
+        placed |= stones(ch, win, tiles, climate, pos);
         for (int z = cz - MARGIN; z < cz + 16 + MARGIN; z++) {
             for (int x = cx - MARGIN; x < cx + 16 + MARGIN; x++) {
                 placed |= clutter(ch, win, x, z, pos);
@@ -253,6 +275,13 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         return true;
     }
 
+    /** Rock standing in a rapid: bare, down to below the water. */
+    private static boolean bareRock(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, BlockState rock) {
+        boolean any = false;
+        for (int d = 0; d < 5 && soft(level.getBlockState(pos.set(x, top - d, z))); d++) any |= level.setBlock(pos, rock, 2);
+        return any;
+    }
+
     /** Ground beside the water: damp, mossy where the country is wet. */
     private boolean shoreGround(WorldGenLevel level, BlockPos.MutableBlockPos pos, int x, int z, int top, int wl, int dist,
                                 Climate cl, long seed) {
@@ -269,9 +298,218 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
     // Pass 2: rocks and driftwood
     // ------------------------------------------------------------------
 
+    /** How much of a glaciated river's gravel or boulder bed lies under boulders of the till it cut away. */
+    private static final float TILL_LAG = 0.15f;
+    /** The same where boulders are piled in a rapid. */
+    private static final float RAPID_LAG = 0.4f;
+    /** The same below a cliff, by rockfall zone ({@link Talus}: none, fine, medium, coarse, boulders, cliff). */
+    private static final float[] FALL_LAG = {0f, 0f, 0.1f, 0.35f, 0.25f, 0.1f};
+
+    /** The large stones of the bed and the banks ({@link BedStones}), as far as they lie in the chunk. */
+    private boolean stones(Chunk ch, Window win, Tiles tiles, Climate[] climate, BlockPos.MutableBlockPos pos) {
+        float bm = (float) SoilInputs.metresPerBlock();
+        int[] near = {Integer.MIN_VALUE, 0, 0, 0};   // the bank column asked for last, and its water
+        BedStones.Land land = new BedStones.Land() {
+            /** The column of river water a column belongs to: itself, or for a low bank the nearest; -1 for none. */
+            int channel(int x, int z) {
+                if (!win.inside(x, z)) return -1;
+                int k = win.k(x, z);
+                if (win.wTop[k] != Integer.MIN_VALUE) return k;
+                if (win.bar[k]) return -1;
+                if (near[0] != k) {
+                    near[0] = k;
+                    near[1] = -1;
+                    int best = Integer.MAX_VALUE;
+                    for (int oz = -SHORE; oz <= SHORE; oz++) {
+                        for (int ox = -SHORE; ox <= SHORE; ox++) {
+                            if (!win.water(x + ox, z + oz) || ox * ox + oz * oz >= best) continue;
+                            best = ox * ox + oz * oz;
+                            near[1] = win.k(x + ox, z + oz);
+                        }
+                    }
+                    if (near[1] >= 0 && Math.abs(win.ground[k] - win.wTop[near[1]] - 1) > 1) near[1] = -1;
+                }
+                return near[1];
+            }
+
+            @Override
+            public int ground(int x, int z) {
+                return win.ground[win.k(x, z)];
+            }
+
+            @Override
+            public boolean water(int x, int z) {
+                return win.water(x, z);
+            }
+
+            @Override
+            public float d50(int x, int z) {
+                int k = channel(x, z);
+                if (k < 0 || (win.flow[k] & 0xff) == 0) return 0f;
+                if (Riverbed.known(win.bed[k])) return BedStones.d50(win.bed[k]);
+                // (worlds without the bed model: coarse where the current is strong)
+                return Math.max(0f, Math.min(1.5f, 3f * ((win.flow[k] & 0xff) / 255f - 0.45f)));
+            }
+
+            @Override
+            public double angle(int x, int z) {
+                int k = channel(x, z);
+                return k < 0 ? 0 : (win.flow[k] >>> 8) / 256.0 * 2.0 * Math.PI;
+            }
+
+            /** Whether a column lies in a boulder rapid. */
+            boolean rapid(int k) {
+                return win.wTop[k] != Integer.MIN_VALUE && Riverbed.known(win.bed[k]) && Riverbed.unit(win.bed[k]) == Riverbed.BOULDERS;
+            }
+
+            @Override
+            public float rise(int x, int z) {
+                int k = win.k(x, z);
+                if (!rapid(k)) return 0f;
+                // the real river runs about a tenth as deep there as it is drawn (Manning's equation at mean flow)
+                return 0.9f * (win.wTop[k] - win.ground[k]);
+            }
+
+            @Override
+            public float lag(int x, int z) {
+                int k = win.k(x, z);
+                if (rapid(k)) return RAPID_LAG;
+                float fall = win.talus == null ? 0f : FALL_LAG[Math.min(5, Talus.zone(win.talus[k]))];
+                HeightmapData d = tiles.get(x, z);
+                float[] ice = d == null || d.glacial == null ? null : d.glacial.at(x - tiles.x0, z - tiles.z0);
+                int c = channel(x, z);
+                if (ice == null || ice[0] <= 0f || c < 0) return fall;
+                // (in sand and fine gravel the boulders lie buried)
+                float coarse = Riverbed.known(win.bed[c]) ? Math.max(0f, Math.min(1f, (Riverbed.psi(win.bed[c]) - 3) / 4f)) : 0f;
+                return Math.max(fall, TILL_LAG * Math.min(1f, ice[0]) * coarse);
+            }
+        };
+        BedStones.Field f = BedStones.lay(land, ch.cx() - 1, ch.cz() - 1, 18, bm, ch.seed());
+        if (f == null) return false;
+        WorldGenLevel level = ch.level();
+        StoneKind[] kinds = new StoneKind[f.stones.size()];
+        boolean any = false;
+        for (int z = ch.cz(); z < ch.cz() + 16; z++) {
+            for (int x = ch.cx(); x < ch.cx() + 16; x++) {
+                int k = win.k(x, z), i = (z - ch.cz()) * 16 + x - ch.cx(), t = ch.tops()[i];
+                if (f.at(x, z) == Float.NEGATIVE_INFINITY) {
+                    if (f.lee[(z - f.z0) * f.n + x - f.x0] && win.wTop[k] != Integer.MIN_VALUE && soft(level.getBlockState(pos.set(x, t, z)))) {
+                        Climate cl = climate[i];
+                        level.setBlock(pos, cl == Climate.ARID || cl == Climate.WET && Riverbed.psi(win.bed[k]) < 6
+                                ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState(), 2);
+                        any = true;
+                    }
+                    continue;
+                }
+                float top = f.top(x, z), high = top - (t + 1);
+                // a stream a block or two wide is never dammed
+                if (win.wTop[k] != Integer.MIN_VALUE && wet(win, x, z) < 3) high = Math.min(high, 0.5f);
+                if (high < 0.25f) continue;
+                int id = f.of[(z - f.z0) * f.n + x - f.x0];
+                if (kinds[id] == null) kinds[id] = kind(f.stones.get(id), climate[i]);
+                StoneKind s = kinds[id];
+                if (soft(level.getBlockState(pos.set(x, t, z)))) level.setBlock(pos, s.full, 2);   // (sunk in the bed)
+                int whole = (int) Math.floor(high + 0.12f), y = t + 1;
+                float rest = high - whole;
+                boolean free = true;
+                for (; y <= t + whole && free; y++) {
+                    BlockState here = level.getBlockState(pos.set(x, y, z));
+                    free = here.isAir() || isWater(here) || here.canBeReplaced();
+                    if (free) level.setBlock(pos, s.full, 2);
+                }
+                any = true;
+                if (!free || rest < 0.25f) continue;
+                BlockState here = level.getBlockState(pos.set(x, t + 1 + whole, z));
+                boolean water = isWater(here);
+                if (!water && !here.isAir() && !here.canBeReplaced()) continue;
+                // rounded off: a stair against the higher side, else a slab
+                BlockState cap = s.slab;
+                if (rest >= 0.45f) {
+                    Direction up = null;
+                    float best = top + 0.2f;
+                    for (Direction q : Direction.Plane.HORIZONTAL) {
+                        float o = f.at(x + q.getStepX(), z + q.getStepZ());
+                        if (o > best) {
+                            best = o;
+                            up = q;
+                        }
+                    }
+                    if (up != null) cap = s.stairs.setValue(StairBlock.FACING, up);
+                }
+                level.setBlock(pos, water ? waterlogged(cap) : cap, 2);
+            }
+        }
+        return any;
+    }
+
+    /** What a stone is made of: whole, as a slab and as a stair. */
+    private record StoneKind(BlockState full, BlockState slab, BlockState stairs) {
+        StoneKind(Block full, Block slab, Block stairs) {
+            this(full.defaultBlockState(), slab.defaultBlockState(), stairs.defaultBlockState());
+        }
+    }
+
+    private static final StoneKind STONE = new StoneKind(Blocks.STONE, Blocks.STONE_SLAB, Blocks.STONE_STAIRS),
+            COBBLE = new StoneKind(Blocks.COBBLESTONE, Blocks.COBBLESTONE_SLAB, Blocks.COBBLESTONE_STAIRS),
+            MOSSY = new StoneKind(Blocks.MOSSY_COBBLESTONE, Blocks.MOSSY_COBBLESTONE_SLAB, Blocks.MOSSY_COBBLESTONE_STAIRS),
+            ANDESITE = new StoneKind(Blocks.ANDESITE, Blocks.ANDESITE_SLAB, Blocks.ANDESITE_STAIRS),
+            DIORITE = new StoneKind(Blocks.DIORITE, Blocks.DIORITE_SLAB, Blocks.DIORITE_STAIRS),
+            GRANITE = new StoneKind(Blocks.GRANITE, Blocks.GRANITE_SLAB, Blocks.GRANITE_STAIRS),
+            TUFF = new StoneKind(Blocks.TUFF, Blocks.TUFF_SLAB, Blocks.TUFF_STAIRS),
+            DEEPSLATE = new StoneKind(Blocks.COBBLED_DEEPSLATE, Blocks.COBBLED_DEEPSLATE_SLAB, Blocks.COBBLED_DEEPSLATE_STAIRS),
+            BLACKSTONE = new StoneKind(Blocks.BLACKSTONE, Blocks.BLACKSTONE_SLAB, Blocks.BLACKSTONE_STAIRS),
+            SANDSTONE = new StoneKind(Blocks.SANDSTONE, Blocks.SANDSTONE_SLAB, Blocks.SANDSTONE_STAIRS),
+            RED_SANDSTONE = new StoneKind(Blocks.RED_SANDSTONE, Blocks.RED_SANDSTONE_SLAB, Blocks.RED_SANDSTONE_STAIRS);
+
+    /** The rock of a stone, all of one kind: half of them the rock under the river there, the others from further up. */
+    private static StoneKind kind(BedStones.Stone s, Climate cl) {
+        float p = s.pick;
+        if ((cl == Climate.WET || cl == Climate.TEMPERATE) && p < 0.2f) return MOSSY;
+        if (!s.lag && p < 0.6f) {
+            return localRock(s.blockX(), s.blockY() - 6, s.blockZ());
+        }
+        p = p * 97f % 1f;
+        return p < 0.3f ? ANDESITE : p < 0.5f ? GRANITE : p < 0.65f ? DIORITE : p < 0.85f ? STONE : COBBLE;
+    }
+
+    /** The rock under the river at a place; plain stone where the ground there is loose. */
+    private static StoneKind localRock(int x, int y, int z) {
+        try {
+            Geology.Column col = new Geology.Column(x, z);
+            for (int d = 0; d <= 16; d += 4) {
+                StoneKind k = kind(DecorBlocks.Rock.of(col.blockAt(y - d)));
+                if (k != null) return k;
+            }
+        } catch (RuntimeException ignored) {
+            // no terrain (a test world)
+        }
+        return STONE;
+    }
+
+    private static StoneKind kind(DecorBlocks.Rock r) {
+        if (r == null) return null;
+        return switch (r) {
+            case STONE -> STONE;
+            case ANDESITE -> ANDESITE;
+            case DIORITE -> DIORITE;
+            case GRANITE -> GRANITE;
+            case TUFF -> TUFF;
+            case DEEPSLATE -> DEEPSLATE;
+            case BASALT, BLACKSTONE -> BLACKSTONE;
+            case SANDSTONE -> SANDSTONE;
+            case RED_SANDSTONE -> RED_SANDSTONE;
+            default -> null;
+        };
+    }
+
+    /** How many of the four columns beside a column hold river water. */
+    private static int wet(Window win, int x, int z) {
+        return (win.water(x - 1, z) ? 1 : 0) + (win.water(x + 1, z) ? 1 : 0) + (win.water(x, z - 1) ? 1 : 0) + (win.water(x, z + 1) ? 1 : 0);
+    }
+
     /**
-     * The rock cluster or drift log starting at column (x, z), if any, decided from the terrain
-     * tile alone; the parts of it inside the chunk are placed.
+     * The step or drift log starting at column (x, z), if any, decided from the terrain tile alone; the
+     * parts of it inside the chunk are placed.
      */
     private boolean clutter(Chunk ch, Window win, int x, int z, BlockPos.MutableBlockPos pos) {
         if (!win.inside(x, z)) return false;
@@ -279,127 +517,41 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         long seed = ch.seed();
         int ground = win.ground[k];
         if (win.wTop[k] != Integer.MIN_VALUE) {
-            int wl = win.wTop[k], depth = wl - ground, f = win.flow[k], code = win.bed[k];
-            float speed = (f & 0xff) / 255f;
-            if (Riverbed.known(code)) {
-                // (relief version 7) a step of a step-pool stream: a row of boulders across it
-                if (Riverbed.unit(code) == Riverbed.STEP && ch.contains(x, z) && depth >= 1) {
-                    if (step(ch, win, pos, x, z, climateAt(ch, win, x, z, pos))) return true;
-                }
-                // boulders where the bed is boulders and cobbles, thickest in cascades
-                int psi = Riverbed.psi(code);
-                float rate = Riverbed.unit(code) == Riverbed.CASCADE ? 0.07f : psi >= 8 ? 0.035f : psi >= 7 ? 0.012f
-                        : psi >= 5 ? 0.004f : 0f;
-                if (depth < 1 || hash(seed, x, z, 1) >= rate) return false;
-                Climate cl = climateAt(ch, win, x, z, pos);
-                boolean any = boulder(ch, win, pos, x, z, wl, cl, true);
-                any |= pocket(ch, win, pos, x, z, f, cl);
-                return any;
-            }
-            // (relief version 4) steep mountain streams are strewn with boulders the water cannot move
-            float rate = 0.006f;
-            if (WorldRelief.channels() && speed >= 0.75f) rate += 0.03f * Math.min(1f, (speed - 0.75f) / 0.2f);
-            if (depth < 1 || !(fast(depth, speed) || speed >= 0.45f) || hash(seed, x, z, 1) >= rate) return false;
-            Climate cl = climateAt(ch, win, x, z, pos);
-            boolean any = boulder(ch, win, pos, x, z, wl, cl, true);
-            any |= pocket(ch, win, pos, x, z, f, cl);
-            return any;
+            int code = win.bed[k];
+            // (relief version 7) a step of a step-pool stream: a row of stones across it
+            return Riverbed.known(code) && Riverbed.unit(code) == Riverbed.STEP && ch.contains(x, z) && win.wTop[k] > ground
+                    && step(ch, win, pos, x, z, code, climateAt(ch, win, x, z, pos));
         }
         if (win.bar[k]) {
             if (hash(seed, x, z, 5) >= 0.008f) return false;
             return driftwood(ch, pos, x, z, climateAt(ch, win, x, z, pos));
         }
+        if (hash(seed, x, z, 8) >= 0.0035f) return false;
         // the bank: the nearest water within the damp strip
         int[] near = nearestWater(win, x, z);
-        if (near == null) return false;
+        if (near == null || near[2] > 2) return false;
         int above = ground - near[0];
-        if (above < 0 || above > 2) return false;
-        if (hash(seed, x, z, 7) < 0.003f) return boulder(ch, win, pos, x, z, near[0], climateAt(ch, win, x, z, pos), false);
-        if (near[2] <= 2 && hash(seed, x, z, 8) < 0.0035f) return driftwood(ch, pos, x, z, climateAt(ch, win, x, z, pos));
-        return false;
-    }
-
-    /** A cluster of rocks a few blocks across, standing out of the bed or the bank. */
-    private boolean boulder(Chunk ch, Window win, BlockPos.MutableBlockPos pos, int x, int z, int wl, Climate cl, boolean inWater) {
-        WorldGenLevel level = ch.level();
-        long seed = ch.seed();
-        boolean any = false;
-        int size = hash(seed, x, z, 11) < 0.4f ? 1 : 2;
-        for (int oz = -1; oz <= 1; oz++) {
-            for (int ox = -1; ox <= 1; ox++) {
-                int bx = x + ox, bz = z + oz;
-                if (!ch.contains(bx, bz)) continue;
-                boolean centre = ox == 0 && oz == 0;
-                float hh = hash(seed, bx, bz, 12);
-                int t = ch.top(bx, bz);
-                if (!centre && (Math.abs(ox) + Math.abs(oz) == 2 || hh < 0.35f)) {
-                    // the edge of the cluster: a stair or slab in the water, or nothing
-                    if (inWater && hh < 0.6f) {
-                        pos.set(bx, t + 1, bz);
-                        if (isWater(level.getBlockState(pos))) {
-                            Direction face = Math.abs(ox) >= Math.abs(oz) ? (ox > 0 ? Direction.WEST : Direction.EAST)
-                                    : (oz > 0 ? Direction.NORTH : Direction.SOUTH);
-                            BlockState st = hh < 0.3f ? waterlogged(stairs(cl, hh).setValue(StairBlock.FACING, face))
-                                    : waterlogged(slab(cl, hh));
-                            level.setBlock(pos, st, 2);
-                            any = true;
-                        }
-                    }
-                    continue;
-                }
-                int height = centre ? size : 1;
-                if (inWater) height = Math.min(height + (wl - t > 2 ? 1 : 0), Math.max(1, wl - t + 1));
-                for (int i = 1; i <= height; i++) {
-                    pos.set(bx, t + i, bz);
-                    BlockState here = level.getBlockState(pos);
-                    if (!here.isAir() && !isWater(here) && !here.canBeReplaced()) break;
-                    level.setBlock(pos, rock(cl, hash(seed, bx, bz, 13 + i)), 2);
-                    any = true;
-                }
-            }
-        }
-        return any;
+        return above >= 0 && above <= 2 && driftwood(ch, pos, x, z, climateAt(ch, win, x, z, pos));
     }
 
     /**
-     * The step of a step-pool stream at a column: a boulder standing to the water's surface, or a
-     * waterlogged slab, a submerged lip the water pours over; a stream a block or two wide gets
-     * the lip, so the row never dams it.
+     * The step of a step-pool stream at a column. A step stands as high as the stones that build it (the bed
+     * code's grain there, about the D84): where that is a block or so, a stone standing to the water's surface;
+     * where it is less, a waterlogged slab, a submerged lip the water pours over. A stream a block or two wide
+     * gets the lip, so the row never dams it.
      */
-    private boolean step(Chunk ch, Window win, BlockPos.MutableBlockPos pos, int x, int z, Climate cl) {
+    private boolean step(Chunk ch, Window win, BlockPos.MutableBlockPos pos, int x, int z, int code, Climate cl) {
         WorldGenLevel level = ch.level();
         int t = ch.top(x, z);
         pos.set(x, t + 1, z);
         if (!isWater(level.getBlockState(pos))) return false;
-        int wet = (win.water(x - 1, z) ? 1 : 0) + (win.water(x + 1, z) ? 1 : 0) + (win.water(x, z - 1) ? 1 : 0) + (win.water(x, z + 1) ? 1 : 0);
-        float hh = hash(ch.seed(), x, z, 30);
-        if (wet >= 3 && hh < 0.5f) {
+        float hh = hash(ch.seed(), x, z, 30), size = (float) Math.pow(2, Riverbed.psi(code)) / 1000f / (float) SoilInputs.metresPerBlock();
+        if (wet(win, x, z) >= 3 && hh < 0.5f && size >= 0.75f) {
             level.setBlock(pos, rock(cl, hash(ch.seed(), x, z, 31)), 2);
-        } else {
+        } else if (size >= 0.75f || hh < 0.4f + size) {
             level.setBlock(pos, waterlogged(slab(cl, PATCH.GetNoise(x, z))), 2);
         }
         return true;
-    }
-
-    /** Gravel or sand dropped in the slack water a few blocks downstream of a boulder. */
-    private boolean pocket(Chunk ch, Window win, BlockPos.MutableBlockPos pos, int x, int z, int f, Climate cl) {
-        WorldGenLevel level = ch.level();
-        boolean any = false;
-        double angle = (f >>> 8) / 256.0 * 2.0 * Math.PI;
-        float ux = (float) Math.cos(angle), uz = (float) Math.sin(angle);
-        BlockState s = cl == Climate.ARID || cl == Climate.WET ? Blocks.SAND.defaultBlockState() : Blocks.GRAVEL.defaultBlockState();
-        for (int d = 2; d <= 4; d++) {
-            for (int side = -1; side <= 1; side++) {
-                int bx = Math.round(x + ux * d - uz * side * 0.8f), bz = Math.round(z + uz * d + ux * side * 0.8f);
-                if (!ch.contains(bx, bz) || !win.water(bx, bz)) continue;
-                pos.set(bx, ch.top(bx, bz), bz);
-                if (soft(level.getBlockState(pos))) {
-                    level.setBlock(pos, s, 2);
-                    any = true;
-                }
-            }
-        }
-        return any;
     }
 
     /** A drift log, three to five blocks long, half buried at one end. */
@@ -615,12 +767,6 @@ public class RiverbedFeature extends Feature<NoneFeatureConfiguration> {
         Block b = cl == Climate.WET ? (v < 0.5f ? Blocks.MUD_BRICK_SLAB : Blocks.MOSSY_COBBLESTONE_SLAB)
                 : cl == Climate.TEMPERATE ? (v < 0.5f ? Blocks.MOSSY_COBBLESTONE_SLAB : Blocks.COBBLESTONE_SLAB)
                 : (v < 0.5f ? Blocks.ANDESITE_SLAB : Blocks.COBBLESTONE_SLAB);
-        return b.defaultBlockState();
-    }
-
-    private static BlockState stairs(Climate cl, float p) {
-        Block b = cl == Climate.WET || cl == Climate.TEMPERATE ? (p < 0.15f ? Blocks.MOSSY_COBBLESTONE_STAIRS : Blocks.COBBLESTONE_STAIRS)
-                : (p < 0.15f ? Blocks.ANDESITE_STAIRS : Blocks.COBBLESTONE_STAIRS);
         return b.defaultBlockState();
     }
 

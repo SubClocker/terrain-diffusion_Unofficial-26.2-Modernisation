@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/pod_short",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -13751770
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -10585548
+      }
+    ]
+  }
+}

@@ -7,7 +7,7 @@ import java.util.stream.IntStream;
 
 /**
  * The ground cover of the explorer's coarse views (the planet grid and the climate tiles), where no biome has been
- * classified yet: the game's own biome decision ({@link BiomeClassifier#coarse}) run on the coarse cells, so the
+ * classified yet: the game's own biome decision ({@link BiomeClassifier#coarsePlace}) run on the coarse cells, so the
  * satellite and physical maps show the forests, grasslands and deserts the world will have instead of a separate
  * rule of thumb. Each cell mixes the biomes of a few places spread over it (the classifier's climate noise and
  * patches move borders inside a cell), as a satellite pixel mixes what it sees; neighbouring cells blend by the
@@ -29,24 +29,14 @@ final class ExplorerVegetation {
     static final int NONE = -1;
 
     /**
-     * Local relief (m, standard deviation over about a kilometre) the classifier is given for a coarse cell: the
-     * model's fine ground is far rougher than the coarse slope, more so in high country. It matters for the montane
-     * belts and for whether flat wet ground floods (relief under 20 m).
-     */
-    static float relief(float elev, float slope) {
-        return Math.min(400f, 25f + 2500f * slope + 0.04f * Math.max(0f, elev));
-    }
-
-    /**
      * Satellite and physical colours (0xRRGGBB into out[0], out[1]) of the ground the game grows over a square of
-     * side {@code spanM} metres centred at (mx, mz), from that ground's large-scale climate: the mean of the
+     * side {@code spanM} metres centred at (mx, mz) (a cell of the coarse map), from that ground's large-scale climate: the mean of the
      * classifier's biomes at {@code sub} x {@code sub} places spread over it (one place: its centre).
      */
     static void colours(float elev, float slope, float t, float tStd100, float p, float pCv, double mx, double mz,
                         double spanM, int sub, int[] out) {
-        float rel = relief(elev, slope);
         if (sub <= 1) {
-            TDBiome bio = BiomeClassifier.coarse(elev, slope, rel, t, tStd100, p, pCv, mx, mz);
+            TDBiome bio = BiomeClassifier.coarsePlace(elev, slope, spanM, t, tStd100, p, pCv, mx, mz);
             out[0] = ExplorerGround.satColor(bio);
             out[1] = ExplorerGround.groundColor(bio);
             return;
@@ -59,7 +49,7 @@ final class ExplorerVegetation {
                 long h = hash(Double.doubleToLongBits(mx) * 31 + a, Double.doubleToLongBits(mz) * 17 + b);
                 double ja = ((h & 0xffff) / 65536.0 - 0.5) * 0.8, jb = (((h >>> 16) & 0xffff) / 65536.0 - 0.5) * 0.8;
                 double x = mx + ((b + 0.5 + jb) / SUB - 0.5) * spanM, z = mz + ((a + 0.5 + ja) / SUB - 0.5) * spanM;
-                TDBiome bio = BiomeClassifier.coarse(elev, slope, rel, t, tStd100, p, pCv, x, z);
+                TDBiome bio = BiomeClassifier.coarsePlace(elev, slope, spanM, t, tStd100, p, pCv, x, z);
                 int s = ExplorerGround.satColor(bio), g = ExplorerGround.groundColor(bio);
                 sr += (s >> 16) & 255; sg += (s >> 8) & 255; sb += s & 255;
                 gr += (g >> 16) & 255; gg += (g >> 8) & 255; gb += g & 255;

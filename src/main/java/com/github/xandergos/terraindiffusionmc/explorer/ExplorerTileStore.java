@@ -40,8 +40,8 @@ final class ExplorerTileStore {
     private static final Logger LOG = LoggerFactory.getLogger(ExplorerTileStore.class);
     /** Room always left on the disk. */
     static final long KEEP_FREE = 2L << 30;
-    /** Tile kinds kept: detail ground, detail biomes, climate. */
-    private static final String KINDS = "bmc";
+    /** Tile kinds kept: detail ground, detail biomes, climate; the rivers' coarse terrain and finished blocks ({@link ExplorerRivers}). */
+    private static final String KINDS = "bmcwr";
 
     private static volatile String build;
     private static volatile String openKey;
@@ -134,6 +134,22 @@ final class ExplorerTileStore {
         return n;
     }
 
+    /** The positions of all tiles of a kind without levels that are kept. */
+    static java.util.List<int[]> list(String world, char kind) {
+        java.util.List<int[]> out = new java.util.ArrayList<>();
+        Path d = dir(world), top = d == null ? null : d.resolve(kind + "0");
+        if (top == null || !Files.isDirectory(top)) return out;
+        try (Stream<Path> all = Files.walk(top, 2)) {
+            all.filter(Files::isRegularFile).forEach(f -> {
+                int[] p = pair(f.getFileName().toString());
+                if (p != null) out.add(p);
+            });
+        } catch (IOException | java.io.UncheckedIOException e) {
+            LOG.debug("explorer tiles not listed: {}", e.toString());
+        }
+        return out;
+    }
+
     /** Forgets the open world's folder (the files stay). */
     static void close() {
         openKey = null;
@@ -146,7 +162,7 @@ final class ExplorerTileStore {
     /** Tiles per side of a sub-folder (no folder holds more than its square). */
     private static final int BLOCK = 32;
 
-    /** {@code kind:level:ti:tj}, or {@code c:ti:tj} for climate tiles, as {@link ExplorerTiles} names them after the world. */
+    /** {@code kind:level:ti:tj}, or {@code c:ti:tj} for climate tiles and the rivers' blocks, as {@link ExplorerTiles} names them after the world. */
     private static Path file(String world, String tile) {
         if (tile.isEmpty() || KINDS.indexOf(tile.charAt(0)) < 0) return null;
         Path d = dir(world);

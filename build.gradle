@@ -62,6 +62,11 @@ fabricApi {
 // dependency. When Mod Menu is installed it supplies the real ones; without it the "modmenu"
 // entrypoint is never loaded.
 sourceSets {
+    // (checks of the client's pure Java, such as the waves')
+    test {
+        compileClasspath += sourceSets.client.output
+        runtimeClasspath += sourceSets.client.output
+    }
     modmenuStubs {
         java { srcDir 'stubs/modmenu' }
         compileClasspath += sourceSets.client.compileClasspath

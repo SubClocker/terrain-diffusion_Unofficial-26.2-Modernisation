@@ -203,6 +203,8 @@ final class ExplorerFeatures {
         private int[] depT, firstDepT;
         private List<int[]> depListT;
         final List<float[]> streams = new ArrayList<>();   // {order, lat0, lon0, lat1, lon1, ...}
+        /** Discharge (m3/s) at each point of the same entry of {@link #streams}. */
+        final List<float[]> streamQ = new ArrayList<>();
 
         Features(ExplorerRaster.PlanetGrid g, String key) {
             this.key = key;
@@ -774,6 +776,9 @@ final class ExplorerFeatures {
                 a[0] = order[c];
                 for (int i = 0; i < chain.size(); i++) { a[1 + 2 * i] = (float) lat(chain.get(i) / w); a[2 + 2 * i] = (float) lon(chain.get(i) % w); }
                 streams.add(a);
+                float[] f = new float[chain.size()];
+                for (int i = 0; i < f.length; i++) f[i] = q[chain.get(i)] > 0 ? q[chain.get(i)] : i > 0 ? f[i - 1] : 0;
+                streamQ.add(f);
             }
         }
 
@@ -1646,6 +1651,13 @@ final class ExplorerFeatures {
                 st.add(d);
             }
             m.put("streams", st);
+            List<Object> sq = new ArrayList<>();
+            for (float[] a : f.streamQ) {
+                int[] d = new int[a.length];
+                for (int i = 0; i < a.length; i++) d[i] = Math.round(a[i]);
+                sq.add(d);
+            }
+            m.put("stream_q", sq);
         }
         return m;
     }
@@ -1675,7 +1687,8 @@ final class ExplorerFeatures {
             out.add(new String[]{"streams", "Lake", names.getOrDefault(l.fid, generated(l)) + (l.closed ? " (closed)" : "")});
             out.add(new String[]{"streams", "_id", l.fid});
         }
-        if (f.order[c] > 0) out.add(new String[]{"streams", "Stream", "Strahler order " + f.order[c] + ", ~" + Math.round(f.q[c]) + " m³/s"});
+        if (f.order[c] > 0) out.add(new String[]{"streams", "River (estimate)", "about " + Math.round(com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(f.q[c]))
+                + " m wide, " + Math.round(f.q[c]) + " m³/s, Strahler order " + f.order[c]});
         if (f.hazard != null) out.add(new String[]{"hazards", "Seismic hazard index", String.valueOf(Math.round(f.hazard[c] * 100) / 100.0)});
         // terrain ruggedness index (Riley et al. 1999) of the grid cell
         int[] nb = new int[8];

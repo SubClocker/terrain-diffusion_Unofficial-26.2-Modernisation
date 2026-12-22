@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "minecraft:item/melon_seeds",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -12699082
+      }
+    ]
+  }
+}

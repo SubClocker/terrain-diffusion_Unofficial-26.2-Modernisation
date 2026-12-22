@@ -109,7 +109,21 @@ final class MicroTerrain {
         in.canopyM = canopy;
         in.coarseSource = coarse > 0;
         in.coarse = coarseMask;
+        in.beyond = MicroTerrain::openSea;
         return new Built(in, coarse, unknown);
+    }
+
+    /**
+     * How far (m) the sea goes on from a place in a direction, on the coarse climate cells, up to {@link TerrainIndices#OPEN_SEA_M}.
+     * The cell it starts in counts as sea (a coastal cell is land on average), and so does what is not known.
+     */
+    static double openSea(double xM, double zM, double ux, double uz) {
+        double step = WeatherGridService.CLIMATE_CELL_M;
+        for (double s = step; s < TerrainIndices.OPEN_SEA_M; s += step) {
+            float[] c = LocalTerrainProvider.peekClimate((int) Math.floor((zM + uz * s) / step), (int) Math.floor((xM + ux * s) / step));
+            if (c != null && c[0] > 0f) return s - 0.5 * step;
+        }
+        return TerrainIndices.OPEN_SEA_M;
     }
 
     /** WaterKind of the 4×4 blocks holding block (bx, bz): the majority of its columns, BANK/SHORE near water; LAND if unknown. */

@@ -10,6 +10,9 @@ and both come from one model of the forest's history:
   appear only when `worldgen.forest_fires=true`. Fire scars are off by default, and with them off no charred
   wood appears anywhere.
 
+In worlds with [[Living Trees]] the same ages and gaps shape the stands, and the option *Dead wood* limits what is left of dead
+trees: by default old forest has a dead tree here and there and no stand is dead.
+
 Everything below is a pure function of the world seed and the column position, so forests continue seamlessly
 across chunks and tiles. Code: `worldgen/flora/StandMosaic` and `FloraFeature` (`Run.stand`, `finish`,
 `successionWeight`).
@@ -99,7 +102,9 @@ event:
     with a half-life of about 5 to 6 years;
   - after a windthrow, the tree lies downwind with its root plate.
 
-  Survivors of moderate burns stay alive.
+  Survivors of moderate burns stay alive. With *Dead wood: a little* about one in eight of the killed trees is left, standing
+  or lying, and debris flows and landslides carry no stems down; with *Dead stands too* they do. Stems lie on any natural
+  ground, grass included.
 - **The young cohort** is even-aged. It is aged by the time since the event and exempt from the veto. It is
   chosen from the zone's own species at full light. Species that regenerate after fire weigh three times as much:
   serotinous or fire-adapted pines, root-suckering aspen, and light-seeded birch and larch (catalogue flags

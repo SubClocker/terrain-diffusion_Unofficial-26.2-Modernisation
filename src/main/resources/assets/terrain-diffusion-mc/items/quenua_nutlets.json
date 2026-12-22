@@ -1,0 +1,12 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "minecraft:item/beetroot_seeds",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -5742534
+      }
+    ]
+  }
+}

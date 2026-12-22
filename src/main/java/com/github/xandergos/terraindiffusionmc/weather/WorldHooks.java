@@ -4,6 +4,8 @@ import com.github.xandergos.terraindiffusionmc.weather.core.AirOut;
 import com.github.xandergos.terraindiffusionmc.weather.core.SnowIce;
 import com.github.xandergos.terraindiffusionmc.weather.core.Thermo;
 import com.github.xandergos.terraindiffusionmc.weather.core.WaterKind;
+import com.github.xandergos.terraindiffusionmc.world.RiverIce;
+import com.github.xandergos.terraindiffusionmc.worldgen.TDBiomeMembership;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -167,7 +169,8 @@ public final class WorldHooks {
                     }
                 }
             }
-            if (shouldThaw(true, o.waterKind, WeatherService.iceAt(below), waterBelow)) {
+            if (shouldThaw(true, o.waterKind, WeatherService.iceAt(below), waterBelow)
+                    || waterBelow && TDBiomeMembership.contains(biome) && RiverIce.at(level, below) == RiverIce.State.STAYS_OPEN) {
                 level.setBlockAndUpdate(below, Blocks.WATER.defaultBlockState());
                 changed = true;
             }

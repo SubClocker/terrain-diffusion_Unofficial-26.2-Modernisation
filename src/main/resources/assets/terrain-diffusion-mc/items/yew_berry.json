@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/yew_berry",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -1555398
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -12953046
+      }
+    ]
+  }
+}

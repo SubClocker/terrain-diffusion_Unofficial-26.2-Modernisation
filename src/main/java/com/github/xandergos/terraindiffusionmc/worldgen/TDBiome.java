@@ -187,7 +187,7 @@ public enum TDBiome {
     DESERT_STEPPE("desert_steppe", Group.TRANSITIONAL, false, "Desert Steppe", 0xB2AA80, "desert_steppe"),
     MESQUITE_COPPICE_DUNES("mesquite_coppice_dunes", Group.TRANSITIONAL, false, "Mesquite Coppice Dunes", 0xD2BF7E, "semi_desert_grassland"),
     DWARF_MOUNTAIN_PINE("dwarf_mountain_pine", Group.TRANSITIONAL, false, "Dwarf Mountain Pine Thicket", 0x4A6E48, "krummholz_treeline"),
-    MOTH_KILLED_BIRCH_WOODLAND("moth_killed_birch_woodland", Group.TRANSITIONAL, false, "Moth-Killed Birch Woodland", 0xA5A890, "mountain_birch_woodland"),
+    MOTH_KILLED_BIRCH_WOODLAND("moth_killed_birch_woodland", Group.TRANSITIONAL, false, "Inland Mountain Birch Woodland", 0xA5A890, "mountain_birch_woodland"),
     BLACK_CLAY_THORNVELD("black_clay_thornveld", Group.TRANSITIONAL, false, "Black-Clay Turf Thornveld", 0x7E8248, "thornveld"),
     STEPPE_PINE_BOR("steppe_pine_bor", Group.TRANSITIONAL, false, "Steppe Pine Bor", 0x5E8A4E, "forest_steppe"),
     LARCH_BURN("larch_burn", Group.TRANSITIONAL, false, "Larch Burn (Birch Regrowth)", 0x9AA470, "mountain_forest_steppe"),

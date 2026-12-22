@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/nut_husk",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -5211582
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -7428018
+      }
+    ]
+  }
+}

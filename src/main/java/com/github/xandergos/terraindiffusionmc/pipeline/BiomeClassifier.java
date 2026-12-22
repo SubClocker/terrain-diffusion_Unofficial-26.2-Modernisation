@@ -1,6 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 
 import static com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.*;
@@ -35,11 +37,12 @@ public final class BiomeClassifier {
     // ------------------------------------------------------------------
     static final float TREELINE_TMAX = 10.0f;     // warmest-month mean at the tree line
     static final float ECOTONE_TMAX = 12.5f;      // forest-tundra / subalpine band
+    /** Mean annual temperature above which a cool-summer lowland is oceanic, not subarctic. */
+    static final float MILD_T = 3f;
     static final float ICE_TMAX = -0.5f;          // warmest month below this: perennial ice
     static final float DESERT_RATIO = 0.5f;       // P / Pth
     static final float STEPPE_RATIO = 1.0f;
     static final float SEMIHUMID_RATIO = 1.6f;
-    static final float WETLAND_SCORE = 0.65f;
     static final float ALPINE_ELEV = 1400f;
 
     private static final FastNoiseLite TEMP_NOISE = fbm(12345, 3);
@@ -54,6 +57,7 @@ public final class BiomeClassifier {
     private static final FastNoiseLite VARIANT_NOISE = fbm(24680, 3);
     private static final FastNoiseLite VARIANT_WARP = fbm(13579, 2);
     private static final FastNoiseLite VARIANT_REGION = fbm(97531, 2);
+    private static final FastNoiseLite EDGE_NOISE = fbm(86420, 4);
 
     private static FastNoiseLite fbm(int seed, int octaves) {
         FastNoiseLite n = new FastNoiseLite(seed);
@@ -333,6 +337,12 @@ public final class BiomeClassifier {
         return out;
     }
 
+    /** {@link #coarse(float, float, float, float, float, float, float, float, double, double)} at the mean height of its surroundings. */
+    public static TDBiome coarse(float elev, float slope, float relief, float t, float tStdRaw, float p, float pCv,
+                                 double mx, double mz) {
+        return coarse(elev, slope, relief, 0f, t, tStdRaw, p, pCv, mx, mz);
+    }
+
     /**
      * The biome the game's decision tree gives a place from large-scale data alone, for maps drawn from coarse cells
      * (the explorer's planet and climate views): the same {@link #classifyPixel} as the world, with the climate
@@ -342,21 +352,56 @@ public final class BiomeClassifier {
      * @param elev    elevation (m)
      * @param slope   slope (m/m) of the coarse ground
      * @param relief  local relief (m) to assume: it decides the montane belts and whether flat wet ground floods
+     * @param tpi     height (m) over the mean of the surroundings to assume: hollows are wet, rises dry
      * @param t       temperature (degC at this elevation), tStdRaw the model's temperature SD (x100), p rainfall
      *                (mm), pCv its CV (%), as the model's climate channels give them
      */
-    public static TDBiome coarse(float elev, float slope, float relief, float t, float tStdRaw, float p, float pCv,
-                                 double mx, double mz) {
+    public static TDBiome coarse(float elev, float slope, float relief, float tpi, float t, float tStdRaw, float p,
+                                 float pCv, double mx, double mz) {
         Pixel x = COARSE.get();
+        x.wide = true;
         float[] c = x.coarseClimate, l = x.coarseLand;
         c[0] = t;
         c[1] = tStdRaw;
         c[2] = p;
         c[3] = pCv;
+        l[1] = tpi;
         l[2] = relief;
         x.set(elev, slope, c, l, 0, 1, mx, mz, 30f);
         x.water(null, 0);
         return classifyPixel(x);
+    }
+
+    /**
+     * The biome of one place in a coarse cell whose ground is known only from its mean height and slope: the relief round
+     * the place and its height over it are drawn from the statistics of 30 m ground, always the same for the same place,
+     * so a map of many places shows the wetlands and mountain belts of the world in their right share.
+     *
+     * <p>Relief ({@link LandformMetrics}, m) is close to log-normal about a median that grows with the slope of the
+     * coarse map. Fitted on 416 windows of 7.7 km of the real Earth (Copernicus DEM GLO-30) and checked against the
+     * world's own 30 m tiles: over slopes read across some 15 km {@code 403 (s + 0.0002)^0.825 (z + 30)^0.064}, standard
+     * deviation of the logarithm 0.8; across some 50 km {@code 59 (s + 0.0001)^0.485 (z + 30)^0.219}, 1.2. The height
+     * over the surroundings scatters by 0.6 of the relief.
+     *
+     * @param spanM side (m) of the coarse map's cells
+     */
+    public static TDBiome coarsePlace(float elev, float slope, double spanM, float t, float tStdRaw, float p, float pCv,
+                                      double mx, double mz) {
+        float wide = r((float) (spanM / 1000.0), 8f, 23f), z = Math.max(0f, elev) + 30f;
+        double ln = (1f - wide) * (6.0 + 0.825 * Math.log(slope + 2e-4) + 0.064 * Math.log(z))
+                + wide * (4.07 + 0.485 * Math.log(slope + 1e-4) + 0.219 * Math.log(z));
+        long h = Double.doubleToLongBits(mx) * 0x9E3779B97F4A7C15L + Double.doubleToLongBits(mz) * 0xC2B2AE3D27D4EB4FL;
+        h = (h ^ (h >>> 30)) * 0xBF58476D1CE4E5B9L;
+        h = (h ^ (h >>> 27)) * 0x94D049BB133111EBL;
+        h ^= h >>> 31;
+        float relief = (float) Math.min(400.0, Math.exp(ln + (0.8 + 0.4 * wide) * normal((int) h)));
+        return coarse(elev, slope, relief, 0.6f * relief * normal((int) (h >>> 32)), t, tStdRaw, p, pCv, mx, mz);
+    }
+
+    /** A standard normal draw from 32 random bits: the sum of four uniform bytes. */
+    private static float normal(int bits) {
+        int sum = (bits & 255) + ((bits >>> 8) & 255) + ((bits >>> 16) & 255) + (bits >>> 24);
+        return (sum - 510f) / 147.8f;
     }
 
     private static final ThreadLocal<Pixel> COARSE = ThreadLocal.withInitial(Pixel::new);
@@ -372,10 +417,14 @@ public final class BiomeClassifier {
     // ------------------------------------------------------------------
 
     static final class Pixel {
+        /** A place of the wide maps, classified on any thread: nothing here may ask the terrain model. */
+        boolean wide;
         float elev, slope, t, tStd, tMax, tMin, p, pCv, pth, dry;
         float tpiS, tpiL, relief, sea;
         float patch, detail;
         double mx, mz;
+        /** Latitude (degrees) on a planet; NaN in an endless world, which has none. */
+        double latitude;
         /** Where the variant patches are read: the pixel itself, or its displaced position in an ecotone world. */
         double vmx, vmz;
         float pixelSizeM;
@@ -398,7 +447,24 @@ public final class BiomeClassifier {
         /** Input buffers of {@link #coarse} (climate, landform), reused per thread. */
         final float[] coarseClimate = new float[4], coarseLand = new float[4];
 
+        /** Distance (m) beyond the edge of the nearest channel ({@link WaterContext#NEAR_MAX}: none near), and its level (m). */
+        float riverDist, riverLevel;
+        /** Topographic wetness index (NaN unknown) and share of glacial till (0..1), {@link TopoIndices}. */
+        float twi, till;
+        /** Distance (m) to the sea (NaN unknown), and how open to the waves its shore is (0..1), {@link Shore}. */
+        float seaDist, exposure;
+        /** Level (m) of the spring high water where it comes to the place, {@link Shore#DRY} elsewhere. */
+        float highWater;
+
         void water(WaterContext w, int idx) {
+            riverDist = w != null && w.riverDist() != null ? w.riverDist()[idx] : WaterContext.NEAR_MAX;
+            riverLevel = riverDist < WaterContext.NEAR_MAX ? w.riverLevel()[idx] : 0f;
+            twi = w != null && w.twi() != null ? w.twi()[idx] : Float.NaN;
+            till = w != null && w.till() != null ? w.till()[idx] : 0f;
+            seaDist = w != null && w.seaDist() != null ? w.seaDist()[idx] : Float.NaN;
+            exposure = w != null && w.exposure() != null ? w.exposure()[idx] : 0.5f;
+            highWater = w != null && w.highWater() != null ? w.highWater()[idx] : Shore.DRY;
+            wetKnown = false;
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
             waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
             basin = w != null && w.basin() != null ? w.basin()[idx] : 0f;
@@ -415,6 +481,7 @@ public final class BiomeClassifier {
             this.vmz = mz;
             this.hasEco = false;
             this.pixelSizeM = pixelSizeM;
+            this.latitude = WorldPlanet.active() ? WorldPlanet.latitudeAtMetres(mz) : Double.NaN;
             // climate, gently perturbed so zone borders are irregular rather than iso-lines
             float tNoise = TEMP_NOISE.GetNoise((float) (mx / 9000.0), (float) (mz / 9000.0));
             float mNoise = MOIST_NOISE.GetNoise((float) (mx / 7000.0), (float) (mz / 7000.0));
@@ -510,14 +577,102 @@ public final class BiomeClassifier {
             sea = a[8]; patch = a[9]; detail = a[10];
         }
 
+        // ---- the water table (GroundWater), worked out once per pixel from its own (raw) climate ----
+        private boolean wetKnown;
+        private int wetClass;
+        private float surplus, conv;
+        /** How many times over the year's surplus fills the ground (1: just to the surface); more stands as open water. */
+        private float excess;
+        /** Depth (m) of the water table; infinite where the ground is steep or hilly. */
+        float wtd = Float.POSITIVE_INFINITY;
+
+        /** Dry ground, ground flooded in the wet season only, ground wet all year. */
+        static final int DRY = 0, SEASONAL = 1, WET = 2;
+        /** Depth (m) of the water table that still counts as wet ground. */
+        static final float WET_DEPTH = 0.15f;
+
+        /**
+         * How wet the ground is ({@link GroundWater}), from this pixel's own climate, so call it before
+         * {@link #useEco}: all the year where the year's surplus holds the water table at the surface, in the wet
+         * season where only the wettest months' surplus does.
+         */
+        int wetness() {
+            if (wetKnown) return wetClass;
+            wetKnown = true;
+            wetClass = DRY;
+            wtd = Float.POSITIVE_INFINITY;
+            surplus = 0f;
+            conv = 0f;
+            excess = 0f;
+            if (slope > 0.2f || relief > 60f) return DRY;
+            surplus = GroundWater.surplus(t, p);
+            float tr = GroundWater.transmissivity(tMin, basement, till);
+            float lam = GroundWater.ratio(surplus, tr, relief);
+            float depth = GroundWater.depth(lam, tpiL, relief);
+            // the slopes' water gathering on a gentle valley floor
+            conv = GroundWater.convergence(surplus, tr, twi);
+            if (conv > 1f && slope < 0.02f && tpiL < 0f) depth = 0f;
+            float above = Float.POSITIVE_INFINITY;
+            if (riverDist < WaterContext.NEAR_MAX) {
+                // a river drains the ground beside it down to its own level, however wet the plain
+                above = elev - riverLevel;
+                depth = Math.max(depth, above - GroundWater.mound(surplus, tr, riverDist));
+            }
+            wtd = depth;
+            excess = Math.max(lam, conv);
+            float z = tpiL / Math.max(1f, relief), pe = GroundWater.pet(t);
+            if (depth < WET_DEPTH && slope < 0.03f && z < GroundWater.lowest(surplus, pe - p)) {
+                wetClass = WET;
+            } else if (slope < 0.02f) {
+                // the wet season: the surplus of the wettest third of the year, at the rate it falls
+                float wetP = p * (1f + 1.2f * Math.max(0f, pCv) / 100f);
+                float sw = GroundWater.surplus(t, wetP);
+                float ls = GroundWater.ratio(sw, tr, relief) / SEASON_LAG;
+                float ds = GroundWater.depth(ls, tpiL, relief);
+                if (above < Float.POSITIVE_INFINITY) ds = Math.max(ds, above - GroundWater.mound(sw / SEASON_LAG, tr, riverDist));
+                // floodplain: ground a river in flood reaches
+                boolean floodplain = riverDist < 300f && above < FLOOD_HEIGHT && slope < 0.01f && tpiL < 1f;
+                if (ds < WET_DEPTH && pCv > 45f && z < GroundWater.lowest(sw, pe - wetP) || floodplain) wetClass = SEASONAL;
+            }
+            return wetClass;
+        }
+
+        /** A wet season is a third of the year, too short to fill the ground as a lasting surplus would. */
+        static final float SEASON_LAG = 3f;
+        /** Height (m) above a river's level its yearly floods reach. */
+        static final float FLOOD_HEIGHT = 1.5f;
+
+        /** Moisture index: rain over potential evapotranspiration. */
+        float moisture() {
+            return p / GroundWater.pet(t);
+        }
+
+        /**
+         * Climate in which peat builds up on wet ground: cool, rain above evaporation the year round. The limits are
+         * those of the real Earth's organic soils (SoilGrids against ERA5: they cover 0-2 % of the land where P/PET is
+         * under 1.5, 10-25 % where it is 2-3 and near half where it is 3-5; nine tenths have a rain CV under 55 %; above
+         * 10 degC they are rare outside the everwet tropics).
+         */
+        boolean peatClimate() {
+            return t < 10f && pCv < 60f && moisture() > 1.5f;
+        }
+
+        /** Whether the peat is fed by ground water rather than by rain alone: lime-rich rock, a valley's seepage, a shore. */
+        boolean fed() {
+            return basement == Province.LIMESTONE || riverDist < 120f || conv > 4f && tpiL < -0.7f * relief;
+        }
+
         /**
          * Mediterranean climate signature: mild, frost-free winters, moderate seasonality and
          * strongly seasonal rain of moderate total. (The model gives no rain timing, so
          * monsoon climates are kept out by the frost-free/moderate-total limits only.)
          */
         boolean mediterranean() {
-            return t >= 11f && t <= 21f && tMin > 1f && tStd >= 2.5f && tStd <= 7f
-                    && pCv >= 65f && p > 250f && p < 1100f;
+            if (t < 11f || t > 21f || tMin <= 1f || tStd < 2f || tStd > 7.5f || p <= 250f || p >= 1100f) return false;
+            if (Double.isNaN(latitude)) return pCv >= 55f;
+            // a planet has latitudes: winter rain falls between the subtropical highs and the westerlies; towards the
+            // equator the same seasonality is the summer rain of the monsoon
+            return pCv >= 45f && Math.abs(latitude) > 28.0 && Math.abs(latitude) < 47.0;
         }
 
         boolean tropical() {
@@ -539,8 +694,14 @@ public final class BiomeClassifier {
             return elev > ALPINE_ELEV || (elev > 800f && relief > 160f);
         }
 
+        /**
+         * Whether sea spray and sea fog reach the place: some 600 m inland behind an open shore, 250 m behind a quiet one,
+         * further along some reaches than others, never to one line (the spray's salt falls off over a few hundred metres,
+         * Gustafsson and Franzen 1996).
+         */
         boolean coastalAir() {
-            return sea > 0.002f;
+            if (Float.isNaN(seaDist)) return sea > 0.002f;
+            return seaDist < (250f + 700f * exposure) * Math.max(0.2f, 1f + 0.9f * detail + 0.5f * patch);
         }
 
         /** Shared threshold jitter (about -1..1) so transitional bands wander instead of following iso-lines. */
@@ -559,9 +720,12 @@ public final class BiomeClassifier {
      * climates, wet or dry, where real values run from ~0.5 °C in the wet tropics to 5-7 °C in
      * hot deserts. Remove that warm-climate bias (none at or below 2 °C, up to 4.5 °C in hot
      * humid climates, less where it is arid) so tropical, oceanic and Mediterranean climates
-     * are recognised. Calibrated against the model's land distribution.
+     * are recognised. Calibrated against the model's land distribution. Not on planet worlds, whose seasonality
+     * comes from latitude and continentality.
      */
     static float correctedSeasonality(float sdRaw, float t, float dry) {
+        float own = Seasons.ownSd(sdRaw);   // a planet's climate has no such bias
+        if (!Float.isNaN(own)) return own;
         float bias = Math.min(4.5f, Math.max(0f, 0.25f * (t - 2f)));
         if (dry < 0.5f) bias *= 0.3f;
         else if (dry < 1.0f) bias *= 0.7f;
@@ -679,17 +843,20 @@ public final class BiomeClassifier {
             return x.oceanic() ? MOUNTAIN_BIRCH_WOODLAND : KRUMMHOLZ_TREELINE;
         if (x.tMax < TREELINE_TMAX) return treeless(x);
         // oceanic lowland tree line: mountain birch between the tundra and the closed forest
-        if (!x.montane() && x.tMax < 13.5f + 0.4f * j && x.tStd < 6f + 0.5f * j
+        if (!x.montane() && x.t < MILD_T && x.tMax < 13.5f + 0.4f * j && x.tStd < 6f + 0.5f * j
                 && x.dry >= 1.2f && x.dry < 3.0f)
             return MOUNTAIN_BIRCH_WOODLAND;
         if (x.tMax < ECOTONE_TMAX) {
             if (x.montane()) {
                 if (x.slope > 0.75f) return ALPINE_SCREE;
+                if (bristlecone(x)) return BRISTLECONE_PINE_WOODLAND;
                 if (x.dry < 0.8f) return ALPINE_STEPPE;
                 return x.patch + 0.25f * x.detail > 0.1f ? SUBALPINE_MEADOW : SUBALPINE_FOREST;
             }
             if (x.dry < 0.6f) return COLD_STEPPE;
-            return FOREST_TUNDRA;
+            // cool summers alone do not make a tundra: where the winters are mild too (Chiloe, the Falklands, the
+            // Faroes) the lowland carries oceanic forest and heath
+            if (x.t < MILD_T) return FOREST_TUNDRA;
         }
         // open lichen woodland between the forest-tundra and the closed continental taiga
         if (x.tMax < 14.2f + 0.6f * x.patch && !x.montane() && x.tStd > 7f && x.dry >= 0.8f && x.dry < 3.0f)
@@ -720,6 +887,13 @@ public final class BiomeClassifier {
 
     private static float inv(float v, float lo, float hi) {
         return 1f - r(v, lo, hi);
+    }
+
+    /** A polynya, open water in the winter ice, only where the winter wind leaves a coast or an ice shelf. */
+    private static float polynyaBias(Pixel x) {
+        if (x.wide && SeaIceField.testSource == null) return Float.NEGATIVE_INFINITY;
+        float lee = PolynyaField.leeKm(x.mx, x.mz);
+        return lee >= 30f ? Float.NEGATIVE_INFINITY : 0.25f - 0.02f * lee;   // common at the shore, rare 20 km out
     }
 
     private static boolean prov(Pixel x, Province a) {
@@ -765,7 +939,9 @@ public final class BiomeClassifier {
         if (v == null) return b;
         float bias = variantBias(b, x);
         if (bias == Float.NEGATIVE_INFINITY) return b;
-        return variantNoise(x, b) + bias > VARIANT_THRESHOLD ? v : b;
+        // the patch noise is smooth over kilometres: a finer one keeps the patches' edges from running straight
+        float edge = 0.3f * EDGE_NOISE.GetNoise((float) (x.vmx / 700.0), (float) (x.vmz / 700.0));
+        return variantNoise(x, b) + edge + bias > VARIANT_THRESHOLD ? v : b;
     }
 
     /** How strongly the place favours the variant (0 = neutral); -infinity where it cannot occur. */
@@ -777,7 +953,7 @@ public final class BiomeClassifier {
             case COASTAL_SAGE_SCRUB -> 0.3f * r(x.t, 14, 19) - 0.15f;                       // succulent scrub: warmest coast
             case CHAMISE_CHAPARRAL -> 0.25f * inv(x.slope, 0.08f, 0.3f) - 0.1f + 0.1f * r(x.dry, 0.9f, 1.4f); // oak woodland: valleys, foothills
             case MARITIME_CHAPARRAL -> 0.1f * r(x.dry, 1f, 1.5f);                          // closed-cone pines: foggier
-            case MONTANE_CHAPARRAL -> 0.35f * r(x.elev, 1800, 2800) - 0.2f + (prov(x, Province.LIMESTONE) ? 0.15f : 0f); // bristlecones: high, on dolomite
+            case MONTANE_CHAPARRAL -> NO;                                                   // bristlecones: see bristlecone()
             case FYNBOS -> (prov(x, Province.SOFT_SEDIMENT, Province.ORDINARY) ? 0.15f : -0.15f) + 0.15f * inv(x.dry, 0.8f, 1.4f); // renosterveld: shale, drier
             case MALLEE -> (prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.05f) + 0.1f * r(x.dry, 0.7f, 1.2f); // kwongan: sandplains
             // temperate rainforests
@@ -797,27 +973,30 @@ public final class BiomeClassifier {
             case COLD_DESERT -> 0.3f * r(-x.tpiL, 0, 12) * inv(x.slope, 0.02f, 0.06f) - 0.1f;               // takyr: clay pans
             case COASTAL_DESERT -> 0.35f * r(x.elev, 150, 600) - 0.15f * r(x.elev, 1000, 1500) - 0.15f;     // lomas: fog belt
             case POLAR_DESERT -> 0.25f * inv(x.slope, 0.02f, 0.08f) - 0.1f;                                  // patterned ground: flats
-            case PUNA_DESERT -> 0.35f * r(-x.tpiL, 0, 15) * inv(x.slope, 0.02f, 0.07f) - 0.15f + 0.1f * r(x.dry, 0.4f, 0.8f); // bofedal: wet hollows
+            // bofedal (3200-5000 m, yearly mean 3 to 10 degC): by a river, or on valley floors that gather the water of
+            // the slopes; under 200 mm a year the slopes give none
+            case PUNA_DESERT -> x.t > 10f || x.riverDist > 200f && (x.p < 200f || !gathers(x, 10f)) ? NO
+                    : 0.35f * r(-x.tpiL, 0, 15) * inv(x.slope, 0.02f, 0.07f) - 0.1f + 0.1f * r(x.dry, 0.4f, 0.8f);
             // forests
             case TROPICAL_RAINFOREST -> prov(x, Province.SANDSTONE) ? 0.15f : -0.15f;                         // kerangas: white sands
             case MONSOON_FOREST -> 0.15f * r(x.slope, 0.05f, 0.25f) - 0.05f;                                  // bamboo: slopes
             case TEMPERATE_DECIDUOUS_FOREST -> 0.15f * r(x.dry, 1.6f, 3f) + 0.1f * r(x.elev, 300, 900) - 0.1f; // beech: wetter uplands
-            // burned: drier taiga (planet worlds: about 14 % of dry and 7 % of wet taiga, not a quarter to a third)
-            case BOREAL_FOREST -> 0.15f * inv(x.dry, 1f, 2.5f)
-                    - (com.github.xandergos.terraindiffusionmc.world.WorldPlanet.active() ? 0.40f : 0.12f);
+            // burned: drier taiga. Share = years the charred snags stand (about 15) over years between fires that kill the
+            // stand (DisturbanceRegimes: a fire every 100 years, 9 of 10 of them): about a seventh
+            case BOREAL_FOREST -> 0.15f * inv(x.dry, 1f, 2.5f) - 0.29f;
             case SUBTROPICAL_EVERGREEN_FOREST -> 0.25f * inv(x.slope, 0.03f, 0.12f)
                     + (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.05f) - 0.1f + 0.1f * inv(x.elev, 100, 400); // longleaf: sandy lowlands
             // plains
             case TALLGRASS_PRAIRIE -> 0.3f * r(x.relief, 20, 80) + (prov(x, Province.LIMESTONE) ? 0.15f : 0f) - 0.15f; // flint hills
-            case WET_MEADOW, FLOODED_SAVANNA, FRESHWATER_MARSH, FEN, SLOT_CANYONS, HEMIBOREAL_FOREST -> 0f;
+            case WET_MEADOW, FLOODED_SAVANNA, FRESHWATER_MARSH, SLOT_CANYONS, HEMIBOREAL_FOREST -> 0f;
             case HEATHLAND -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.2f : -0.05f) + 0.1f * inv(x.dry, 1.8f, 3f); // sand heath
             case FLOODED_GRASSLAND -> 0.2f * r(x.tpiS, -1, 4) + 0.15f * r(x.t, 15, 20) - 0.15f;              // palmares: rises, warm
             case SUBALPINE_MEADOW -> 0.45f * r(x.slope, 0.25f, 0.6f) - 0.25f;                                 // avalanche tracks: steep
             // tundras
-            case HIGH_ARCTIC_TUNDRA -> 0.3f * r(-x.tpiL, 0, 10) * inv(x.slope, 0.02f, 0.06f) - 0.1f;        // wet sedge: lowlands
-            case SHRUB_TUNDRA -> 0.15f * inv(x.slope, 0.03f, 0.1f) - 0.05f;                                   // tussock: gentle
+            case HIGH_ARCTIC_TUNDRA -> x.wtd < 0.4f ? 0.2f : NO;                                              // wet sedge: water table at the surface
+            case SHRUB_TUNDRA -> 0.4f * inv(x.wtd, 0.3f, 4f) - 0.15f;                                         // tussock: poorly drained flats
             case ALPINE_TUNDRA -> 0.3f * r(x.tpiS, 0, 8) + 0.15f * inv(x.tMax, 4, 9) - 0.15f;                // fellfield: ridges, cold
-            case FOREST_TUNDRA -> 0.3f * inv(x.slope, 0.02f, 0.06f) * r(-x.tpiL, -5, 10) - 0.12f;            // palsa: flat peatlands
+            case FOREST_TUNDRA -> NO;                                                                         // palsa: see mire()
             // savannas
             case OPEN_SAVANNA -> 0.2f * inv(x.dry, 1f, 1.4f) + 0.1f * r(x.t, 22, 27) - 0.12f;               // baobabs: dry, hot
             case WOODED_SAVANNA -> 0.2f * r(x.t, 21, 26) + 0.15f * inv(x.elev, 400, 1000) - 0.15f;           // mopane: hot lowlands
@@ -825,7 +1004,8 @@ public final class BiomeClassifier {
             case MONTANE_SAVANNA -> 0.4f * r(x.elev, 2600, 3600) - 0.25f;                                     // afroalpine: highest
             // wetlands
             case MANGROVE_FOREST -> 0.25f * inv(x.sea, 0.02f, 0.2f) - 0.1f;                                   // nipa: estuaries
-            case PEAT_BOG -> 0.2f * r(x.tStd, 6, 12) - 0.1f;                                                  // aapa mires: continental
+            case PEAT_BOG -> NO;                                                                              // aapa mires: see mire()
+            case FEN -> x.t < 3f ? NO : 0.15f * inv(x.riverDist, 60, 200) - 0.05f;                            // alder carr: milder, by water
             case DEEPWATER_SWAMP -> x.tropical() ? NO : 0.25f * r(x.tpiS, -2, 3) - 0.1f;                     // bottomland: low rises
             // polar
             case ICE_SHEET -> 0.15f * r(x.slope, 0.02f, 0.1f) - 0.1f;                                         // blue ice: wind-scoured slopes
@@ -836,8 +1016,9 @@ public final class BiomeClassifier {
             // travertine: the apron below a field; inside a field's margin too where it lies on carbonate rock
             case GEOTHERMAL_FIELDS -> x.travertine ? 1f
                     : x.basement == Province.LIMESTONE && x.vs.geo < 0.35f ? 0.25f : NO;
-            case BASALT_PLAINS -> 0.3f * r(x.dry, 1.2f, 2.5f) - 0.15f;                                        // mossy lava: wet climates
-            case LAVA_TUBES -> 0.25f * r(x.dry, 1f, 2f) - 0.15f;                                              // kipuka: wet climates
+            // mossy lava: woolly fringe-moss mats need the cool, wet, mild climate of the ocean's edge (Iceland, Jan Mayen)
+            case BASALT_PLAINS -> x.t > 8.5f || x.tMax > 15f || x.tMin < -12f || x.p < 600f ? NO : 0.1f + 0.4f * r(x.p, 600, 1000);
+            case LAVA_TUBES -> x.t < 10f ? NO : 0.25f * r(x.dry, 1f, 2f) - 0.15f;                                              // kipuka: wet climates, warm
             case RIPARIAN_FOREST -> x.t > 17f && x.dry < 0.8f ? 0.15f : NO;                                  // palm oasis: hot deserts only
             case ALLUVIAL_FAN -> x.t > 14f ? 0.1f : NO;                                                       // cactus bajada: warm deserts
             case BADLANDS -> 0.15f * inv(x.slope, 0.15f, 0.5f) - 0.05f;                                       // painted hills: rounded
@@ -849,8 +1030,8 @@ public final class BiomeClassifier {
             case TROPICAL_SEA -> x.elev > -45f ? 0.25f * r(x.elev, -40, -10) : NO;                            // seagrass: shallows
             case TEMPERATE_SEA -> x.elev > -60f ? 0.2f * r(x.elev, -50, -15) - 0.05f : NO;                    // kelp: rocky shallows
             case COLD_SEA -> 0.35f * inv(x.t, 4, 9) - 0.2f;                                                   // icebergs: coldest
-            case POLAR_SEA -> 0.15f * r(x.elev, -200, -20) - 0.1f;                                            // polynya: shelf waters
-            case SANDY_BEACH -> 0.15f * inv(x.slope, 0.02f, 0.08f) - 0.05f;                                   // dunes: flat coasts
+            case POLAR_SEA -> polynyaBias(x);
+            case SANDY_BEACH -> NO;                                                                           // dunes: see coast()
             case SHINGLE_BEACH -> prov(x, Province.VOLCANIC) || x.volcanic > 0.3f ? 0.5f : -0.25f;            // black sand: volcanic
             case SEA_CLIFFS -> prov(x, Province.LIMESTONE) ? 0.4f : -0.15f;                                   // chalk
             case ALPINE_SCREE -> 0.25f * inv(x.slope, 0.5f, 0.9f) + 0.1f * inv(x.t, -6, 2) - 0.12f;          // rock glacier: cold cirques
@@ -859,23 +1040,24 @@ public final class BiomeClassifier {
             case MONTANE_CONIFER_FOREST -> 0.15f * r(x.dry, 1f, 2f) + 0.1f * r(-x.tpiS, -2, 6) - 0.2f;       // sequoias: moist draws
             case MEDITERRANEAN_WOODLAND -> 0.25f * inv(x.slope, 0.05f, 0.18f) - 0.1f;                         // dehesa: rolling plains
             case PINYON_JUNIPER_WOODLAND -> 0.2f * r(x.elev, 1800, 2500) + 0.1f * r(x.dry, 0.8f, 1f) - 0.15f; // gambel oak: higher
-            case MIXED_GRASS_PRAIRIE -> 0.25f * inv(x.relief, 10, 40) - 0.1f;                                 // potholes: flat glacial plain
-            case SALT_MARSH -> 0.2f * inv(x.elev, 2, 10) - 0.05f;                                             // mudflats: lowest
+            // potholes: kettles in the hummocky till of the ice sheets' southern plains, nowhere else
+            case MIXED_GRASS_PRAIRIE -> x.till < 0.3f ? NO : 0.35f * inv(x.relief, 10, 40);
+            case SALT_MARSH -> 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
             case OAK_SAVANNA -> prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.08f;                // barrens: sandy
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
-            case LICHEN_WOODLAND -> 0.3f * inv(x.slope, 0.02f, 0.07f) * r(-x.tpiL, -5, 10) - 0.12f;          // muskeg: flat hollows
+            case LICHEN_WOODLAND -> NO;                                                                       // muskeg: see mire()
             case EUCALYPT_FOREST -> 0.3f * inv(x.dry, 1.3f, 2f) - 0.12f;                                      // grassy woodland: drier
             // transitional biomes between zones
             case SEMI_DESERT_GRASSLAND -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.15f : -0.1f)
                     + 0.15f * r(-x.tpiL, 2, 10);                                                              // coppice dunes: sandy basin margins
             case KRUMMHOLZ_TREELINE -> (prov(x, Province.LIMESTONE, Province.GRANITE) ? 0.1f : -0.05f)
                     + 0.2f * r(x.slope, 0.3f, 0.7f) - 0.1f;                                                   // dwarf mountain pine: steep limestone
-            case MOUNTAIN_BIRCH_WOODLAND -> 0.15f * r(x.tStd, 3, 6) + 0.1f * r(-x.tpiS, 0, 6) - 0.15f;      // moth-killed: continental, valley inversions
+            case MOUNTAIN_BIRCH_WOODLAND -> 0.15f * r(x.tStd, 3, 6) + 0.1f * r(-x.tpiS, 0, 6) - 0.53f;      // inland birch, with dead stands where that is chosen: continental, valley inversions; one wood in 10-20
             case THORNVELD -> (prov(x, Province.VOLCANIC, Province.SOFT_SEDIMENT) ? 0.15f : -0.08f)
                     + 0.15f * inv(x.slope, 0.01f, 0.05f) - 0.05f;                                             // black-clay turf: flat vertisols
             case FOREST_STEPPE -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.1f : -0.1f)
                     + 0.2f * r(x.waterNear, 0.2f, 0.7f);                                                      // pine bor: sandy river terraces
-            case MOUNTAIN_FOREST_STEPPE -> -0.08f;                                                            // larch burn: disturbance patches
+            case MOUNTAIN_FOREST_STEPPE -> -0.30f;                                                            // larch burn: about one wood in 8
             case CHENOPOD_SHRUBLAND -> 0.25f * inv(x.slope, 0.01f, 0.05f) * r(x.relief, 20, 80) - 0.1f;     // gibber: stony tablelands
             case FOREST_SAVANNA_MOSAIC -> 0.25f * r(x.tpiL, 2, 12) * inv(x.slope, 0.02f, 0.06f) - 0.1f;     // bowal: flat interfluve tops
             case ESPINAL -> (prov(x, Province.SANDSTONE, Province.SOFT_SEDIMENT) ? 0.15f : -0.1f)
@@ -892,28 +1074,51 @@ public final class BiomeClassifier {
         if (SeaIceRules.openSeas()) return SeaIceRules.sea(x);   // open seas (WorldSeaIce)
         if (x.t < -12f && x.elev > -700f) return ICE_SHELF;
         if (x.t < -4f) return PACK_ICE;
-        if (x.t < 3f) return POLAR_SEA;
+        if (SeaIceRules.winterIce(x.t, x.tMin)) return POLAR_SEA;
         if (x.t < 11f) return COLD_SEA;
         if (x.t < 20f) return TEMPERATE_SEA;
         if (x.elev > -70f && x.t >= 22f && x.patch + 0.4f * x.detail > -0.05f) return CORAL_REEF;
         return TROPICAL_SEA;
     }
 
+    /** Metres per block of the current world. */
+    private static float blockMetres() {
+        return WorldPipelineModelConfig.nativeResolution()
+                / Math.max(1, com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale());
+    }
+
+    /**
+     * The shore: cliffs, tidal flats where the coast is sheltered from the waves, else a beach as wide as the waves
+     * make it and the dunes behind ({@link Shore}, the widths of {@link CoastStep}'s profile). Beyond them the land
+     * biomes come down to the shore.
+     */
     static TDBiome coast(Pixel x) {
-        if (!x.coastalAir()) return null;
-        float beachElev = Math.max(4f, Math.min(24f, 0.7f * x.pixelSizeM));
-        if (x.slope > 0.4f && x.elev < 160f && x.sea > 0.03f) return SEA_CLIFFS;
-        if (x.elev < beachElev * 1.6f && x.slope < 0.05f) {
-            // sheltered tidal flats: mangroves (frost-free) and salt marsh
-            boolean sheltered = x.detail + 0.6f * x.patch > 0.05f;
-            if (x.tMin > 13f && x.t >= 20f && x.p > 700f && sheltered) return MANGROVE_FOREST;
-            if (x.t >= 3f && x.t < 21f && x.dry > 0.7f && sheltered && x.slope < 0.025f) return SALT_MARSH;
+        if (Float.isNaN(x.seaDist) ? !(x.sea > 0.002f) : x.seaDist >= Shore.FAR) return null;
+        // without a shore distance (no topographic indices): from the sea's share of the landform window
+        float d = Float.isNaN(x.seaDist) ? 960f * (1f - Math.min(1f, 2f * x.sea)) : x.seaDist;
+        // waves undercut a steep shore and keep it bare; in fjords and sounds forest stands on all but the sheerest walls
+        if (x.slope > 1.1f - 0.45f * r(x.exposure, 0.15f, 0.6f) && x.elev < 160f && d < 60f + x.elev) return SEA_CLIFFS;
+        // tidal flats: mud settles and plants hold it where the spring tides come over a sheltered or muddy shore, up to
+        // the back of the beach of an open one (at the water's edge the slope is that of the sea floor)
+        if (x.elev < x.highWater && (x.slope < 0.02f || d < 45f)
+                && (x.exposure < Shore.SHELTERED || d > Shore.beachWidth(x.exposure))) {
+            // mangroves stand no frost: from a coldest month of 16 degC in patches among the salt marsh, from 20 alone
+            if (x.tMin > 18f + 2f * Math.max(-1f, Math.min(1f, 2f * x.patch)) && x.p > 700f) return MANGROVE_FOREST;
+            if (x.t >= 1f && x.dry > 0.5f) return SALT_MARSH;
         }
-        if (x.elev < beachElev && x.slope < 0.12f) {
-            if (x.t < -6f) return null;    // frozen coasts take the land biome
-            boolean shingle = x.t < 8f || x.province == Province.GRANITE || (x.relief > 80f && x.detail > 0.25f);
+        if (x.t < -6f || x.slope > 0.12f) return null;   // frozen coasts take the land biome
+        float wb = Shore.beachWidth(x.exposure);
+        // the berm stands 1-2.5 m above the sea; at least a block
+        if (d < wb && x.elev < Math.max(4f, Math.min(24f, blockMetres()))) {
+            if (x.exposure < 0.1f) return null;   // no waves, no beach: the land's own plants reach the water
+            boolean shingle = x.t < 6.5f + 2f * x.detail || x.basement == Province.GRANITE && x.detail > -0.1f
+                    || x.relief > 80f && x.detail > 0.25f;
             return shingle ? SHINGLE_BEACH : SANDY_BEACH;
         }
+        // dunes: sand blown inland from an open beach over low ground, in belts wider where the shore is most exposed
+        float wd = Shore.duneWidth(x.exposure) * (1f + Math.max(0f, 2f * x.detail + 1.5f * x.patch));
+        if (d < wb + wd && x.elev < 12f && x.relief < 25f && x.t >= 6.5f + 2f * x.detail
+                && !(x.basement == Province.GRANITE && x.detail > -0.1f)) return COASTAL_DUNE_FIELD;
         return null;
     }
 
@@ -923,9 +1128,6 @@ public final class BiomeClassifier {
     }
 
     static TDBiome azonal(Pixel x) {
-        boolean flat = x.slope < 0.03f;
-        // flat over ~1 km, not just at this pixel: wetlands follow valley floors and basins
-        boolean lowland = x.relief < 20f && x.slope < 0.06f && x.tpiL < 3f;
         boolean veryFlat = x.slope < 0.012f;
 
         // ---- volcanic ground (Volcanism: the young centres of arcs, rifts and hotspots, flood basalts) ----
@@ -946,11 +1148,14 @@ public final class BiomeClassifier {
         }
         if (x.province == Province.VOLCANIC) {
             boolean basaltic = v.kind == Volcanism.Kind.RIFT || v.kind == Volcanism.Kind.HOTSPOT;
+            // under rain lava turns to soil and forest within centuries, but where the summers are too cool for trees to
+            // take it, it lies raw for thousands of years however wet it is (Iceland: 4 degC, 1000 mm and more)
+            boolean raw = x.tMax < 13f;
             // young basaltic flank flows of shields and rift fissures: tube-fed pahoehoe
-            if (basaltic && v.young > 0.15f && v.young < 0.75f && x.slope < 0.12f && x.dry < 3.5f
+            if (basaltic && v.young > 0.15f && v.young < 0.75f && x.slope < 0.12f && (raw || x.dry < 3.5f)
                     && x.patch + 0.4f * x.detail > -0.2f && on(LAVA_TUBES)) return LAVA_TUBES;
             // fresh lava and ash round a young centre
-            if (v.young > 0.3f && x.slope < 0.3f && x.dry < 3.0f && x.patch - 0.3f * x.detail > -0.35f
+            if (v.young > 0.3f && x.slope < 0.3f && (raw || x.dry < 3.0f) && x.patch - 0.3f * x.detail > -0.35f
                     && on(BASALT_PLAINS)) return BASALT_PLAINS;
             // flood basalt plateaus and rift lavas: bare only where the climate is dry (harrats); elsewhere they
             // weather to farmland and forest, and only the rock and the soil tell
@@ -965,7 +1170,7 @@ public final class BiomeClassifier {
         // gallery forest along rivers through country too dry for forest of its own
         if (x.river + 0.25f * x.detail > 0.3f && x.dry < 1.3f && x.t > 2f && x.slope < 0.15f
                 && x.tMax >= TREELINE_TMAX && on(RIPARIAN_FOREST)) return RIPARIAN_FOREST;
-        if (x.dry < 0.45f && veryFlat && x.tpiL < -6f && x.tMax > 8f && on(SALT_FLATS)) return SALT_FLATS;
+        if (x.dry < 0.45f && veryFlat && x.tpiL < -6f && !(x.twi < 11f) && x.tMax > 8f && on(SALT_FLATS)) return SALT_FLATS;
         if (x.dry < 0.6f && x.slope >= 0.02f && x.slope < 0.12f && x.relief > 110f && x.tpiL > -60f && x.tpiL < 15f
                 && x.tMax > 12f && on(ALLUVIAL_FAN)) return ALLUVIAL_FAN;
 
@@ -988,17 +1193,22 @@ public final class BiomeClassifier {
                 && x.elev < 2400f && x.relief < 220f
                 && (x.tpiS > 4f || x.slope > 0.06f) && on(KARST_STONE_FOREST)) return KARST_STONE_FOREST;
 
-        // ---- wetlands in flat depressions and valley floors (never on gentle hillsides) ----
-        if (lowland && x.tMax >= TREELINE_TMAX) {
-            // wetness saturates: beyond ~2.2x the dry threshold, topography decides what floods
-            float wet = (Math.min(x.dry, 2.2f) - 1.2f) * 0.6f - 0.025f * x.tpiL - 0.02f * x.tpiS + 0.35f * x.patch
-                    + (x.coastalAir() ? 0.25f : 0f) - 0.02f * x.relief;
-            if (wet > WETLAND_SCORE) return wetland(x, wet);
+        // ---- wetlands: where the water table stands at the surface (GroundWater) ----
+        int w = x.wetness();   // from the pixel's own climate, for the tundra and the variants too
+        if (x.tMax >= TREELINE_TMAX) {
+            if (w != Pixel.DRY) {
+                TDBiome wl = wetland(x, w);
+                if (wl != null) return wl;
+            }
+            if (blanketBog(x)) return PEAT_BOG;
         }
 
-        // ---- riparian gallery forest in dry-land valley bottoms ----
+        // ---- riparian gallery forest in dry-land valley bottoms: by a river, or where the steppe's rain gathers; a desert
+        // valley without a river carries no such trees ----
         if (x.dry >= 0.3f && x.dry < 1.1f && x.t > 4f && x.tpiL < -25f && x.tpiS < -4f && x.slope < 0.08f
-                && x.relief > 35f && on(RIPARIAN_FOREST)) return RIPARIAN_FOREST;
+                && x.relief > 35f && (x.riverDist < WaterContext.NEAR_MAX || x.dry >= 0.6f && gathers(x, 10.5f))
+                && on(RIPARIAN_FOREST))
+            return RIPARIAN_FOREST;
         return null;
     }
 
@@ -1012,24 +1222,57 @@ public final class BiomeClassifier {
         return x.vs.co2 && x.patch + 0.5f * x.detail > 0f;
     }
 
-    static TDBiome wetland(Pixel x, float wet) {
-        boolean seasonal = x.pCv > 60f;
-        if (x.t < 4f || x.tMax < 15f) {
-            return x.province == Province.LIMESTONE || x.detail > 0.35f ? FEN : PEAT_BOG;
-        }
-        if (x.t < 12f) {
-            if (x.province == Province.LIMESTONE || x.detail > 0.3f) return FEN;
-            if (wet < WETLAND_SCORE + 0.3f) return WET_MEADOW;
-            return x.dry > 2.2f && x.tStd < 6f ? PEAT_BOG : FRESHWATER_MARSH;
-        }
+    /**
+     * The wetland of wet ground: a peatland where the climate builds peat ({@link Pixel#peatClimate}), by the northern
+     * mire zones; elsewhere marsh, swamp or wet grassland. Null where the ground is only wet in a season too short to
+     * keep the forest or steppe out.
+     */
+    static TDBiome wetland(Pixel x, int wet) {
+        if (wet == Pixel.WET && x.peatClimate()) return mire(x);
+        // ground water keeps fens wet under less rain than a bog needs (eastern England, Poland, Polesia)
+        if (wet == Pixel.WET && x.t > 2f && x.t < 10f && x.pCv < 60f && x.moisture() > 1.1f && x.fed()) return FEN;
         if (x.tropical()) {
-            if (seasonal) return x.t > 22f ? FLOODED_SAVANNA : FLOODED_GRASSLAND;
-            return DEEPWATER_SWAMP;
+            // even rain drowns forest; a long dry season lets grass and fire in (Llanos, Pantanal, Sudd)
+            if (x.pCv > 60f) return x.t > 22f ? FLOODED_SAVANNA : FLOODED_GRASSLAND;
+            return wet == Pixel.WET ? DEEPWATER_SWAMP : null;
         }
-        if (x.t >= 15f && x.p > 1100f && wet > WETLAND_SCORE + 0.25f) return DEEPWATER_SWAMP;
-        if (x.dry < 1.8f) return FLOODED_GRASSLAND;
-        if (wet < WETLAND_SCORE + 0.2f) return WET_MEADOW;
+        if (wet == Pixel.SEASONAL) {
+            if (x.t >= 15f) return x.dry > 1f ? FLOODED_GRASSLAND : null;
+            return x.dry > 1f && x.tMax >= ECOTONE_TMAX ? WET_MEADOW : null;
+        }
+        if (x.t < 2f) return x.basement == Province.LIMESTONE ? FEN : WET_MEADOW;   // too dry a climate for peat to last
+        // ground filled only just to the surface dries out in summer: sedge and flower meadow, not reeds in open water
+        if (x.t < 15f && x.excess < 1.5f) return WET_MEADOW;
+        if (x.t >= 15f && x.p > 1100f) return DEEPWATER_SWAMP;
+        if (x.t >= 15f && (x.dry < 1.8f || x.moisture() < 1f)) return FLOODED_GRASSLAND;
         return FRESHWATER_MARSH;
+    }
+
+    /**
+     * The peatland of the climate, by the mire zones of the north (Ruuhijarvi 1960; Moore and Bellamy 1974; Gunnarsson
+     * and others' Fennoscandian and Canadian zonations): permafrost peat plateaus and palsas where the mean annual
+     * temperature is below about -1 degC (Fewster et al. 2020), string-patterned aapa fens and spruce muskeg in the
+     * continental boreal zone, raised bogs in the milder and oceanic one; everywhere a fen instead where the peat is fed
+     * by ground water rather than by rain: on carbonate rock, at the foot of slopes and beside rivers and lakes.
+     */
+    static TDBiome mire(Pixel x) {
+        if (x.t < PALSA_T) return x.tMax < 14.5f || x.moisture() > 4f ? PALSA_MIRE : BLACK_SPRUCE_MUSKEG;
+        if (x.fed()) return FEN;
+        if (x.t < 2.5f && x.tStd > 7f) return x.moisture() < 1.9f ? BLACK_SPRUCE_MUSKEG : STRING_BOG;
+        return PEAT_BOG;
+    }
+
+    /** Mean annual temperature (degC) below which peat stays frozen (palsas, peat plateaus: -1 to -6 on Earth). */
+    static final float PALSA_T = -1f;
+
+    /**
+     * Blanket bog: peat over whole hills under constant rain, by the climate limits of Gallego-Sala et al. (2010, Clim.
+     * Res. 45, 151-162, PeatStash): warmest month below 14.5 degC, mean annual temperature above -1 degC, rain over 2.1
+     * times the evaporation; on slopes peat still holds to (under about 10 degrees).
+     */
+    static boolean blanketBog(Pixel x) {
+        return x.tMax < 14.5f && x.t > PALSA_T && x.moisture() > 2.1f && x.pCv < 45f && x.slope < 0.12f && x.relief < 60f
+                && x.tStd < 6f && x.elev < 900f && x.basement != Province.LIMESTONE;
     }
 
     static TDBiome treeless(Pixel x) {
@@ -1037,6 +1280,7 @@ public final class BiomeClassifier {
         if (alpine) {
             if (x.slope > 0.7f) return ALPINE_SCREE;
             if (x.elev > 3000f && x.t > 0f && x.t + 0.0062f * x.elev > 22f) {   // tropical high Andes / Altiplano
+                if (x.t < 10f && x.wetness() == Pixel.WET) return BOFEDAL;   // fed by the ground water of the slopes
                 if (x.dry < 0.9f) return PUNA_DESERT;
                 return ALPINE_TUNDRA;
             }
@@ -1044,6 +1288,7 @@ public final class BiomeClassifier {
             if (x.tMax < 3f) return x.slope > 0.35f ? ALPINE_SCREE : ALPINE_TUNDRA;
             return ALPINE_TUNDRA;
         }
+        if (x.wetness() == Pixel.WET) return x.tMax > 8f && x.t < PALSA_T && x.peatClimate() ? PALSA_MIRE : WET_SEDGE_TUNDRA;
         if (x.p < 250f && x.tMax < 6f) return POLAR_DESERT;
         if (x.tMax < 5f) return HIGH_ARCTIC_TUNDRA;
         if (x.dry < 0.5f) return x.t < -8f ? POLAR_DESERT : COLD_STEPPE;
@@ -1052,6 +1297,7 @@ public final class BiomeClassifier {
 
     static TDBiome zonal(Pixel x) {
         if (x.dry < DESERT_RATIO) return desert(x);
+        if (bristlecone(x)) return BRISTLECONE_PINE_WOODLAND;
         if (x.dry < STEPPE_RATIO) return semiArid(x);
         if (x.dry < SEMIHUMID_RATIO) return semiHumid(x);
         return humid(x);
@@ -1120,6 +1366,23 @@ public final class BiomeClassifier {
         return forest ? MOUNTAIN_FOREST_STEPPE : null;
     }
 
+    /**
+     * Bristlecone pine woodland (White Mountains, Snake Range): the last open woodland under the tree line of dry
+     * mountains, a yearly mean of about 0 to 5 degC and 250 to 500 mm that do not fall mainly in summer, winters cold
+     * but not Siberian. On rocky slopes; on limestone and dolomite, where little else grows, over most of them, on other
+     * rock in places.
+     */
+    static boolean bristlecone(Pixel x) {
+        return x.realm == Realm.HOLARCTIC && x.montane() && x.t > -1.5f && x.t < 5.5f && x.tMin > -12f && x.tMax < 17f
+                && x.p > 200f && x.p < 500f && x.pCv < 70f && x.dry >= 0.6f && (x.slope > 0.08f || x.relief > 120f)
+                && x.tpiL > -20f && x.patch + 0.3f * x.detail > (x.province == Province.LIMESTONE ? -0.3f : 0.3f);
+    }
+
+    /** Whether water of the slopes gathers here: by the wetness index, or on maps that have none in a deep hollow. */
+    private static boolean gathers(Pixel x, float twi) {
+        return Float.isNaN(x.twi) ? x.tpiL < -10f : x.twi >= twi;
+    }
+
     /** Guinean-type forest-savanna mosaic: gallery forest in valleys and along water, tall grass on interfluves. */
     static TDBiome forestSavanna(Pixel x) {
         if (x.waterNear > 0.5f || x.tpiL < -8f || x.river > 0.3f) return MONSOON_FOREST;
@@ -1184,7 +1447,7 @@ public final class BiomeClassifier {
         }
         // dry sclerophyll gum forest in the frost-light warm-temperate Australasian realm
         if (eucalypt(x) && x.dry >= 1.3f) return EUCALYPT_FOREST;
-        float edge = 1.48f + 0.08f * x.patch;   // wet side of the prairie, where trees come back
+        float edge = prairieEdge(x);   // wet side of the prairie, where trees come back
         // espinal: low thorn woodland where temperate forest meets savanna in mild, not continental climates
         if (x.realm != Realm.AUSTRALASIAN && x.t >= 13.5f + 0.6f * j && x.t < 17.5f + 0.6f * j
                 && x.tMin >= -1f && x.tMin <= 9f && x.tStd <= 7f + 0.5f * j
@@ -1206,7 +1469,7 @@ public final class BiomeClassifier {
             if (x.tStd > 7f) {
                 // prairie-forest border: oak savanna on the warm side, aspen parkland on the cold side
                 if (x.dry >= edge) return x.t < 5.5f ? ASPEN_PARKLAND : OAK_SAVANNA;
-                if (x.t < 4.5f && x.dry >= 1.15f) return ASPEN_PARKLAND;
+                if (x.t < 4.5f && x.dry >= 1.35f) return ASPEN_PARKLAND;
                 return x.dry < 1.3f ? MIXED_GRASS_PRAIRIE : TALLGRASS_PRAIRIE;
             }
             return x.t >= 7f ? TEMPERATE_DECIDUOUS_FOREST : HEMIBOREAL_FOREST;
@@ -1215,6 +1478,18 @@ public final class BiomeClassifier {
         if (x.tStd > 7f && x.dry < 1.35f + 0.08f * x.patch) return ASPEN_PARKLAND;
         return BOREAL_FOREST;
     }
+
+    /**
+     * Aridity ratio (P/Pth) of the wet edge of the continental grasslands: about 1.4 where the year is warm (the
+     * American prairie peninsula), 1.7 where it is cold (the Canadian and Siberian forest-steppe); groves share the
+     * ground over the next {@link #GROVES}. From the real Earth's ecoregions against ERA5, whose rain is a tenth over
+     * the gauges there.
+     */
+    static float prairieEdge(Pixel x) {
+        return 1.7f - 0.3f * r(x.t, 4f, 8f) + 0.08f * x.patch;
+    }
+
+    static final float GROVES = 0.35f;
 
     /** Warm-temperate, nearly frost-free country of the Australasian realm, where gums replace oaks and laurels. */
     static boolean eucalypt(Pixel x) {
@@ -1234,9 +1509,11 @@ public final class BiomeClassifier {
             if (x.montane() && x.dry > 2.0f && x.t < 23f) return CLOUD_FOREST;
             float j = x.jitter();
             // the wet side of the forest-savanna mosaic
-            if (x.dry < 1.75f + 0.05f * j && x.pCv > 45f && !x.montane()) return forestSavanna(x);
-            // monsoon (dry deciduous) forest needs a real dry season
-            if (x.pCv > 70f || (x.dry < 2.3f && x.pCv > 45f)) return MONSOON_FOREST;
+            if (x.dry < 2.1f + 0.05f * j && x.pCv > 45f && !x.montane()) return forestSavanna(x);
+            // monsoon (dry deciduous) forest needs a real dry season; under plenty of rain the soil carries most of the
+            // forest through it, and only some trees drop their leaves
+            if (x.dry < 2.7f && x.pCv > 45f) return MONSOON_FOREST;
+            if (x.pCv > 70f) return SEMI_EVERGREEN_FOREST;
             // semi-evergreen forest between the monsoon forests and the everwet rainforest
             if (x.t >= 22f && x.dry >= 2.05f && x.dry < 2.75f + 0.08f * j && x.pCv >= 35f + 3f * j)
                 return SEMI_EVERGREEN_FOREST;
@@ -1254,9 +1531,11 @@ public final class BiomeClassifier {
             // with frosty winters carry deciduous hardwoods instead
             if (x.tMin < 2f) {
                 if (x.montane()) return MONTANE_CONIFER_FOREST;
-                if (x.tStd > 6f && x.dry < 1.75f + 0.08f * x.patch) return OAK_SAVANNA;
+                if (x.tStd > 6f && x.dry < prairieEdge(x) + GROVES) return OAK_SAVANNA;
                 return TEMPERATE_DECIDUOUS_FOREST;
             }
+            // the moist side of the subtropical grasslands and savannas (Uruguay, the Texas prairies, the highveld's edge)
+            if (!x.montane() && x.dry < 1.8f + 0.05f * x.jitter()) return x.tMin > 6f ? WOODED_SAVANNA : OAK_SAVANNA;
             return SUBTROPICAL_EVERGREEN_FOREST;
         }
         if (x.t >= 4f) {
@@ -1273,13 +1552,13 @@ public final class BiomeClassifier {
             if (eucalypt(x) && x.tMax >= 15f) return EUCALYPT_FOREST;
             if (x.montane()) return montaneForest(x);
             // forest side of the prairie border
-            if (x.tStd > 7f && x.dry < 1.75f + 0.08f * x.patch) return x.t < 5.5f ? ASPEN_PARKLAND : OAK_SAVANNA;
+            if (x.tStd > 7f && x.dry < prairieEdge(x) + GROVES) return x.t < 5.5f ? ASPEN_PARKLAND : OAK_SAVANNA;
             return x.t >= 7f ? TEMPERATE_DECIDUOUS_FOREST : HEMIBOREAL_FOREST;
         }
         if (x.dry > 3.0f && x.tStd < 7f) return BOREAL_RAINFOREST;
         if (x.montane()) return SUBALPINE_FOREST;
         if (x.tStd > 7f && x.dry < 1.7f + 0.08f * x.patch) return ASPEN_PARKLAND;
-        if (x.tMax >= 17f && x.t >= 1.5f) return HEMIBOREAL_FOREST;
+        if (x.tMax >= 17f && x.t >= 2.5f) return HEMIBOREAL_FOREST;
         return BOREAL_FOREST;
     }
 

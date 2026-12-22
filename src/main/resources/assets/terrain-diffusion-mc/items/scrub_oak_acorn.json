@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/acorn_round",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -4152226
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -6649758
+      }
+    ]
+  }
+}

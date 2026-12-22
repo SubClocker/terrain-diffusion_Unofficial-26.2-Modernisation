@@ -483,17 +483,20 @@ public final class ClientSettings {
     public enum CalendarPosition { TOP_LEFT, TOP_RIGHT }
 
     /**
-     * Wind waves on the sea and lakes in a patched Photon: how many waves are summed per pixel (sea and swell, short
-     * waves and ripples); off: Photon's own waves.
+     * Wind waves on the sea and lakes in a patched Photon: from which wavelength on they are drawn, how sharp, and how
+     * exactly near ones hide each other; off: Photon's own waves.
      */
     public enum OceanWaves {
-        OFF(0, 0), LOW(24, 8), MEDIUM(36, 12), HIGH(52, 16);
+        OFF(0, 0, 0), LOW(9, 1, 2), MEDIUM(10, 0, 3), HIGH(10, -0.4f, 4);
 
-        public final int sea, ripples;
+        /** Bands of wavelengths drawn, longest first; how much coarser they are read (steps of 2); steps of the parallax. */
+        public final int bands, parallax;
+        public final float coarser;
 
-        OceanWaves(int sea, int ripples) {
-            this.sea = sea;
-            this.ripples = ripples;
+        OceanWaves(int bands, float coarser, int parallax) {
+            this.bands = bands;
+            this.coarser = coarser;
+            this.parallax = parallax;
         }
     }
 
@@ -523,6 +526,8 @@ public final class ClientSettings {
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
+    /** Waves, foam and eddies round what stands in a river. */
+    private static boolean riverWakes = true;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
@@ -586,6 +591,15 @@ public final class ClientSettings {
 
     public static void setWaveFoam(boolean on) {
         waveFoam = on;
+        save();
+    }
+
+    public static boolean riverWakes() {
+        return riverWakes;
+    }
+
+    public static void setRiverWakes(boolean on) {
+        riverWakes = on;
         save();
     }
 
@@ -1020,6 +1034,7 @@ public final class ClientSettings {
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
         surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
         waveFoam = flag(props, "wave_foam");
+        riverWakes = flag(props, "river_wakes");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
         shaderSun = parse(ShaderSunMode.class, props.getProperty("shader_sun"), ShaderSunMode.AUTO);
@@ -1126,6 +1141,7 @@ public final class ClientSettings {
         props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
         props.setProperty("surf", surf.name().toLowerCase(Locale.ROOT));
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
+        props.setProperty("river_wakes", Boolean.toString(riverWakes));
         props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
         props.setProperty("shader_sun", shaderSun.name().toLowerCase(Locale.ROOT));

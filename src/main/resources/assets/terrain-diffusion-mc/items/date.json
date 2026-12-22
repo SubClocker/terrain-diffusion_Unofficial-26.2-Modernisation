@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/berry_bunch",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -6663136
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -3630530
+      }
+    ]
+  }
+}
