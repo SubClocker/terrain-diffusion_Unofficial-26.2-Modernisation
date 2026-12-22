@@ -50,30 +50,21 @@ public class FloatTensor {
      * The region sizes must match in every dimension.
      */
     public void addFrom(FloatTensor src, int[][] dstRegion, int[][] srcRegion) {
-        int n = shape.length;
-        int[] count = new int[n];
-        int total = 1;
-        for (int d = 0; d < n; d++) {
-            count[d] = dstRegion[d][1] - dstRegion[d][0];
-            total *= count[d];
-        }
-        if (total == 0) return;
+        for (int d = 0; d < shape.length; d++) if (dstRegion[d][1] <= dstRegion[d][0]) return;
+        addRows(src, dstRegion, srcRegion, 0, 0, 0);
+    }
 
-        // Compute strides for iterating over the count-shaped region
-        int[] iterStrides = new int[n];
-        iterStrides[n - 1] = 1;
-        for (int d = n - 2; d >= 0; d--) {
-            iterStrides[d] = iterStrides[d + 1] * count[d + 1];
-        }
-
-        for (int flat = 0; flat < total; flat++) {
-            int dstFlat = 0, srcFlat = 0;
-            for (int d = 0; d < n; d++) {
-                int idx = (flat / iterStrides[d]) % count[d];
-                dstFlat += (dstRegion[d][0] + idx) * strides[d];
-                srcFlat += (srcRegion[d][0] + idx) * src.strides[d];
-            }
-            data[dstFlat] += src.data[srcFlat];
+    /** Walks the dimensions down to the last, whose rows lie contiguous in both tensors and are added in one loop. */
+    private void addRows(FloatTensor src, int[][] dstRegion, int[][] srcRegion, int d, int dstAt, int srcAt) {
+        int n = dstRegion[d][1] - dstRegion[d][0];
+        dstAt += dstRegion[d][0] * strides[d];
+        srcAt += srcRegion[d][0] * src.strides[d];
+        if (d == shape.length - 1) {
+            float[] to = data, from = src.data;
+            for (int i = 0; i < n; i++) to[dstAt + i] += from[srcAt + i];
+        } else {
+            for (int i = 0; i < n; i++)
+                addRows(src, dstRegion, srcRegion, d + 1, dstAt + i * strides[d], srcAt + i * src.strides[d]);
         }
     }
 
