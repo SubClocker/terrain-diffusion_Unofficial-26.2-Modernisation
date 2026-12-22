@@ -331,6 +331,16 @@ public final class TerrainDiffusionConfig {
         return readSwitch("wind_hazards.elytra", true);
     }
 
+    /** How strongly river currents carry what is in them (0..2; 1: at the water's own speed, 0 off). */
+    public static float riverCurrent() {
+        return (float) clamp(readDouble("water.current_strength", 1.0), 0, 2);
+    }
+
+    /** How strongly breaking waves, their backwash and the current along the beach move swimmers (0..2; 0 off). */
+    public static float surfPush() {
+        return (float) clamp(readDouble("water.surf_push", 1.0), 0, 2);
+    }
+
     private static double clamp(double v, double lo, double hi) {
         return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
     }
