@@ -183,8 +183,11 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), 1.3 * max(z - 0.1, 0.0) * steep + body);
     even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep));   // (something nearer stands in it)
     layer_dist = mix(layer_dist, mix(even, max(even, raw), smoothstep(5.0, 11.7, z)), ground);
+    // (towards the sheet's border it is the open sea's: Photon's own straight way)
+    float sea = 1.0 - smoothstep(0.0, 0.10, td_surf0.w);
+    layer_dist = mix(layer_dist, raw, sea);
     if (isEyeInWater == 1) return;
-    float shallow = ground * smoothstep(0.1, 0.3, z) * (1.0 - smoothstep(5.0, 11.0, z));
+    float shallow = ground * (1.0 - sea) * smoothstep(0.1, 0.3, z) * (1.0 - smoothstep(5.0, 11.0, z));
     td_surf_way = even;
     // (nor on the roof of a tube, behind which there is no ground; at a flat view it always lands some blocks too far, over
     // whatever ledges are there, unless something stands in the way: then it ends in less than half the way down)
@@ -210,10 +213,11 @@ float td_surf_edge() {
             + 0.30 * (td_surf_vnoise(q * vec2(2.3, 1.1), 86u) - 0.5) + 0.12 * (td_surf_vnoise(q * vec2(7.0, 5.0), 87u) - 0.5);
 }
 
-// Wet sand, under the film the waves leave on it and under shallow water: what share of its light it loses.
+// Wet sand sends back about half the light dry sand does (Lekner and Dorf 1988: what is scattered in the film is turned
+// back into the ground): under the film the waves leave on it, and under water. The share of its light it loses.
 float td_surf_wet(float layer_dist) {
-    if (!td_surf_on() || td_surf1.w > 0.5) return 0.0;
-    float wet = 0.36 * (1.0 - smoothstep(0.3, 2.0, layer_dist));
+    if (td_surf1.w > 0.5) return 0.0;
+    float wet = mix(0.45, TD_WATER_WET, smoothstep(0.1, 1.0, layer_dist));
     return td_surf_sand() ? wet * smoothstep(0.0, 1.2, td_surf_edge()) : wet;
 }
 
@@ -224,7 +228,15 @@ float td_surf_turbid() {
     return 0.92 * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w)
             * smoothstep(0.82, 0.96, abs(normalize(td_surf_normal).y));
 }
+const vec3 TD_SAND = vec3(0.62, 0.55, 0.36);     // (dry, as the game draws it)
 const vec3 TD_SANDY = vec3(0.44, 0.42, 0.30);   // (its colour: the game's sand, wet, with some of the water's green)
+
+// The ground the straight view misses, as it is seen through td_surf_way blocks of water: the game's sand, wet, in light
+// that came down through the water (the sun's share of it: Photon tints that alone).
+vec3 td_surf_ground() {
+    vec3 a = td_water_absorption();
+    return TD_SAND * (1.0 - TD_WATER_WET) * exp(-a * td_surf_way) * mix(vec3(1.0), exp(-a * 1.2 * td_surf0.z), 0.7);
+}
 
 /*
     The short waves on the mesh are few, their long ones being the mesh's own shape: alone they would line up like a
@@ -363,10 +375,10 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     }
     if (comb > 0.0) {
         // (narrower on a face, where the streaks run from the trough to the crest)
-        vec2 s = td_surf_sand() ? vec2(2.0, 0.5) : vec2(2.5, 0.85);
+        vec2 s = td_surf_sand() ? vec2(1.7, 1.1) : vec2(2.5, 0.85);
         run = min(td_surf_net(q * s + 0.8 * warp, 90u), 0.05 + 0.6 * td_surf_net(q * s * vec2(2.4, 2.1) + 1.3 * warp, 91u));
         if (near > 0.0) run = mix(run, min(run + 0.10, 0.06 + 0.7 * td_surf_net(q * s * vec2(6.0, 3.6) + 1.9 * warp, 99u)), 0.7 * near);
-        run += 0.30 * (td_surf_vnoise(q * (td_surf_sand() ? vec2(8.0, 0.8) : vec2(7.0, 1.9)) + 1.5 * warp, 92u) - 0.5) + 0.12 * (fine - 0.5);
+        run += (td_surf_sand() ? 0.12 : 0.30) * (td_surf_vnoise(q * (td_surf_sand() ? vec2(8.0, 0.8) : vec2(7.0, 1.9)) + 1.5 * warp, 92u) - 0.5) + 0.12 * (fine - 0.5);
     }
     float e = mix(lie, run, comb);
     // (close to the eye: the bubbles that fray its edges)
@@ -465,7 +477,14 @@ bool td_surf_spray() {
 
 // The pixel as it is drawn: wet ground is darker, spray is thin.
 void td_surf_out(inout vec4 color, float layer_dist) {
-    color.a = max(color.a, max(td_surf_wet(layer_dist), max(td_surf_turbid(), td_surf_missed)));
+    // (Photon lets no water look thinner than a block: the film on the sand and the last of the water do. The same for the
+    // surf's sheet and the game's own water, so that no border shows between them)
+    if (td_surf1.w < 0.5 && (td_surf_on() || isEyeInWater != 1)) {
+        float thin = exp(-(td_water_absorption().r + WATER_SCATTERING) * layer_dist), bare = (1.0 - color.a) / max(td_water_through, 1e-3);
+        td_water_through = thin;
+        color.a = 1.0 - clamp(bare, 0.0, 1.0) * thin * (1.0 - td_surf_wet(layer_dist));
+    }
+    color.a = max(color.a, max(td_surf_turbid(), td_surf_missed));
     color *= td_surf_soft;
 }
 
@@ -481,6 +500,17 @@ bool td_surf_gone() {
     return mix(td_foam_hash(ivec2(gl_FragCoord.xy) + ivec2(int(TD_SURF_FRAME) * 71, 0), 80u), drops, 0.35) < 1.08 * close;
 }
 
+float td_surf_steep() { return (1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y)) * min(12.0 * td_surf0.w, 1.0); }
+
+// The daylight inside a standing wave, as a share of that in open water: it comes in through the back and the crest, so the
+// face is bright and green where the wave is thin, darker and bluer down towards its foot; the streaks drawn up it are
+// ridges and hollows of the clear water, that gather the light and let it go.
+vec3 td_surf_inside() {
+    if (!td_surf_on() || td_surf1.w != 0.0) return vec3(1.0);
+    float z = td_surf0.z;
+    return mix(vec3(1.0), 1.5 * exp(-td_water_absorption() * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
+}
+
 /*
     Light through a wave: sunlight that enters the crest's back comes out of its face towards the viewer, green, the
     brighter the thinner the water and the more the viewer looks towards the sun; and the sky's light through it.
@@ -489,7 +519,7 @@ bool td_surf_gone() {
 */
 vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
     if (!td_surf_on() || td_surf1.w > 0.5) return vec3(0.0);
-    float steep = 1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y);
+    float steep = td_surf_steep();
     float th = td_surf0.z;
     vec3 through = exp(-absorption * (0.6 + 1.6 * th));
     float toward = clamp(0.5 - 0.5 * LoV, 0.0, 1.0);
