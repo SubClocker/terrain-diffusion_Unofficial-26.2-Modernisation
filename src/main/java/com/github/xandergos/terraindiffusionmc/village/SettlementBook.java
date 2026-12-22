@@ -4,6 +4,9 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
@@ -35,7 +38,8 @@ import java.util.stream.LongStream;
  * its houses. Each of them is looked at once in {@value #EVERY} ticks, against the places written down near by. That
  * makes no terrain and never waits; everything one can walk into has been written down.
  *
- * <p><b>Maps.</b> A map in a player's hands shows what that player has discovered. {@link #showAll} says whether the explorer, a tool
+ * <p><b>Maps.</b> A map in a player's hands shows what that player has discovered: the client is told of it when the player
+ * joins, and of every discovery and change after that ({@link SettlementsPayload}), and of nothing else. {@link #showAll} says whether the explorer, a tool
  * outside the game, shows every place or only those too.
  */
 public final class SettlementBook extends SavedData {
@@ -141,7 +145,16 @@ public final class SettlementBook extends SavedData {
     // ------------------------------------------------------------------ the world
 
     public static void register() {
+        PayloadTypeRegistry.clientboundPlay().register(SettlementsPayload.TYPE, SettlementsPayload.CODEC);
         ServerTickEvents.END_SERVER_TICK.register(SettlementBook::tick);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> {
+            SettlementBook b = open;
+            if (b != null) for (SettlementsPayload p : SettlementsPayload.whole(b.placesKnownTo(handler.player.getUUID()))) tell(handler.player, p);
+        });
+    }
+
+    private static void tell(ServerPlayer p, SettlementsPayload what) {
+        if (ServerPlayNetworking.canSend(p, SettlementsPayload.TYPE)) ServerPlayNetworking.send(p, what);
     }
 
     /** The overworld is loaded; nothing of it is made yet. */
@@ -180,26 +193,37 @@ public final class SettlementBook extends SavedData {
         SettlementBook b = open;
         if (b == null) return;
         int t = s.getTickCount(), k = 0;
-        if (t % 20 == 0) b.take();
+        List<Place> changed = t % 20 == 0 ? b.take() : List.of();
+        if (!changed.isEmpty()) for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+            Set<Long> knows = b.knownTo(p.getUUID());
+            List<Place> l = changed.stream().filter(q -> knows.contains(q.id())).limit(SettlementsPayload.MOST).toList();
+            if (!l.isEmpty()) tell(p, new SettlementsPayload(false, l));
+        }
         for (ServerPlayer p : s.getPlayerList().getPlayers()) {
             if ((t + 7 * k++) % EVERY != 0 || p.level() != s.overworld()) continue;
-            for (Place q : b.visit(p.getUUID(), p.getX(), p.getZ())) p.sendOverlayMessage(Component.translatable("terrain-diffusion-mc.village.discovered", q.name()));
+            List<Place> found = b.visit(p.getUUID(), p.getX(), p.getZ());
+            if (found.isEmpty()) continue;
+            tell(p, new SettlementsPayload(false, found));
+            p.sendOverlayMessage(Component.translatable("terrain-diffusion-mc.village.discovered", String.join(", ", found.stream().map(Place::name).toList())));
         }
     }
 
     // ------------------------------------------------------------------ places
 
-    /** Takes in what the threads that make chunks have written. The server's thread. */
-    void take() {
-        if (NEW.isEmpty()) return;
+    /** Takes in what the threads that make chunks have written: what is new or has changed. The server's thread. */
+    List<Place> take() {
+        if (NEW.isEmpty()) return List.of();
+        List<Place> changed = new ArrayList<>();
         for (Map.Entry<Long, Place> e : NEW.entrySet()) {
             Place p = e.getValue();
             if (!p.equals(places.get(p.id()))) {
                 put(p);
                 setDirty();
+                changed.add(p);
             }
             NEW.remove(e.getKey(), p);
         }
+        return changed;
     }
 
     private void put(Place p) {
@@ -258,6 +282,16 @@ public final class SettlementBook extends SavedData {
     public Set<Long> knownTo(UUID who) {
         Set<Long> l = known.get(who);
         return l == null ? Set.of() : java.util.Collections.unmodifiableSet(l);
+    }
+
+    /** The places a player knows and that stand, as far as is known. */
+    List<Place> placesKnownTo(UUID who) {
+        List<Place> l = new ArrayList<>();
+        for (long id : knownTo(who)) {
+            Place p = places.get(id);
+            if (p != null && p.stands()) l.add(p);
+        }
+        return l;
     }
 
     // ------------------------------------------------------------------ maps

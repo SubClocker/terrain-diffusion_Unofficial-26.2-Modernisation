@@ -493,13 +493,14 @@ upload them; Photon's licence restricts where modified copies may be shared. The
 Details, settings, a command-line installer and the interface for pack authors: [SHADERS.md](SHADERS.md).
 
 ### JourneyMap weather layers *(fork, client)*
-With JourneyMap installed, the full-screen map gets four buttons on the left, under the zoom buttons: **Temperature**
+With JourneyMap installed, the full-screen map gets buttons on the left, beside the zoom buttons: **Temperature**
 and **Rain and snow** colour the map with the regional weather (one at a time), **Cloud cover** lays the clouds over the
 map as a satellite would see them (thick low cloud white, thin cirrus faint and streaky, thunderstorm anvils brightest
 with bubbling overshooting tops; cumulus, cloud streets, open and closed cells and layered decks as the weather forms
 them; shadows away from the sun; stacks over a colour fill), and **Wind** draws arrows, longer and
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
-fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
+fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves. A fifth button,
+**Villages**, is for the settlements you have discovered: they stand on the full-screen map and the minimap with their names.
 
 ### Settlements in place of vanilla villages *(fork)*
 Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.

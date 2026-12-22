@@ -212,6 +212,8 @@
   "terrain-diffusion-mc.settings.map_opacity.tooltip": "How strongly the colours cover the map.",
   "terrain-diffusion-mc.settings.map_fine_detail": "Fine Detail Near Player",
   "terrain-diffusion-mc.settings.map_fine_detail.tooltip": "When the map is zoomed in, show temperature, wind and rain from the fine cells around you (with micro-climates: valleys, slopes, coasts) instead of the coarse regional grid.",
+  "terrain-diffusion-mc.settings.map_settlements": "Discovered Villages",
+  "terrain-diffusion-mc.settings.map_settlements.tooltip": "Shows the villages and towns you have discovered on JourneyMap's maps, with their names. The same as the Villages button on the map.",
   "terrain-diffusion-mc.settings.map_clouds": "Cloud Cover",
   "terrain-diffusion-mc.settings.map_clouds.tooltip": "Shows the clouds on the JourneyMap map as a satellite would see them: thick cloud white, thin cirrus faint, storm anvils brightest. Lies over the colours and under the wind arrows.",
   "terrain-diffusion-mc.settings.map_cloud_shadows": "Cloud Shadows",
@@ -748,5 +750,14 @@
   "terrain-diffusion-mc.seed.why.soil": "poor soil for it",
   "terrain-diffusion-mc.seed.then.die": "%s; it will wither",
   "terrain-diffusion-mc.seed.then.small": "%s; it will grow slowly and stay small",
-  "terrain-diffusion-mc.village.discovered": "Discovered: %s"
+  "terrain-diffusion-mc.village.discovered": "Discovered: %s",
+  "terrain-diffusion-mc.village.town": "Town, %s buildings",
+  "terrain-diffusion-mc.village.large": "Large village, %s buildings",
+  "terrain-diffusion-mc.village.village": "Village, %s buildings",
+  "terrain-diffusion-mc.village.hamlet": "Hamlet, %s buildings",
+  "terrain-diffusion-mc.village.heard": "You have only heard of it",
+  "terrain-diffusion-mc.village.lives.farming": "Lives from farming",
+  "terrain-diffusion-mc.village.lives.herding": "Lives from herding",
+  "terrain-diffusion-mc.village.lives.fishing": "Lives from fishing",
+  "terrain-diffusion-mc.village.lives.harbour": "Lives from the harbour, fishing and fields"
 }

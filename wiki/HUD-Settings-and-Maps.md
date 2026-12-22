@@ -174,6 +174,7 @@ Short grass drawn on grass blocks and leaves that stick out of the trees, in eve
 | Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
 | Wind Arrows | on / off | off | The same as the Wind button on the map |
 | Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
+| Discovered Villages | on / off | on | The same as the Villages button on the map |
 
 ## Key binds
 
@@ -272,15 +273,18 @@ World options (scale, rivers, azonal biome switches) are not in either file: the
 
 ## JourneyMap weather layers
 
-With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets three buttons on the left, in a column just right of JourneyMap's zoom buttons:
+With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets these buttons on the left, in a column just right of JourneyMap's zoom buttons:
 
 | Button | What it does |
 |---|---|
 | **Temperature** | Colours the map by the air temperature |
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
+| **Villages** | Shows the villages and towns you have discovered (on at first) |
 
 Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind can be added to either. The buttons and the Map page of the settings change the same settings.
+
+**Villages** appear on the full-screen map and the minimap as soon as you discover them (see [[Settlements]]), also on a server: it tells your game only of the places you know. The signs are those of the explorer: the larger the place, the larger the sign, towns square. Names stand on the full-screen map, those of small places once you zoom in; point at a sign for the number of buildings and what the place lives from.
 
 **Temperature colours** (in your temperature unit on the legend):
 

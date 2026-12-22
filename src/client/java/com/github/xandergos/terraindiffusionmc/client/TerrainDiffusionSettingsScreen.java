@@ -189,7 +189,11 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                     percent("map_opacity", 10, 100, 5, ClientSettings.mapOpacity(), ClientSettings::setMapOpacity),
                     toggle("map_fine_detail", ClientSettings.mapFineDetail(), ClientSettings::setMapFineDetail),
                     toggle("map_clouds", ClientSettings.mapClouds(), ClientSettings::setMapClouds),
-                    toggle("map_cloud_shadows", ClientSettings.mapCloudShadows(), ClientSettings::setMapCloudShadows));
+                    toggle("map_cloud_shadows", ClientSettings.mapCloudShadows(), ClientSettings::setMapCloudShadows),
+                    toggle("map_settlements", ClientSettings.mapSettlements(), on -> {
+                        ClientSettings.setMapSettlements(on);
+                        com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements.redraw();
+                    }));
         }
     }
 

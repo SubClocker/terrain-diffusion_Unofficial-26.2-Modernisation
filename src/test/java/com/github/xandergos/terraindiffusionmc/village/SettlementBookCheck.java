@@ -3,6 +3,8 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.mojang.serialization.JsonOps;
+import io.netty.buffer.Unpooled;
+import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -64,6 +66,23 @@ public class SettlementBookCheck {
         check("kept with the world: the places", c.visit(ann, 0, 0).isEmpty() && c.visit(new UUID(7, 8), 0, 0).equals(List.of(place(1, 0, 0, 44, 110, 260, 9))));
         check("the book of a new world: empty, the explorer shows all", SettlementBook.CODEC.parse(JsonOps.INSTANCE, new com.google.gson.JsonObject()).getOrThrow().showAll());
 
+        // what a client is told
+        check("the client is told of what its player knows and what stands", ids(b.placesKnownTo(ann)).equals(List.of(1L, 2L, 4L, 9L)) && b.placesKnownTo(new UUID(9, 9)).isEmpty());
+        List<SettlementBook.Place> many = new ArrayList<>(b.placesKnownTo(ann));
+        for (int k = 100; k < 1300; k++) many.add(place(-k, k * 1000, -k * 1000, k % 100, k, 2 * k, k));
+        List<SettlementBook.Place> back = new ArrayList<>();
+        int firsts = 0, most = 0;
+        for (SettlementsPayload p : SettlementsPayload.whole(many)) {
+            FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
+            SettlementsPayload.CODEC.encode(buf, p);
+            most = Math.max(most, buf.readableBytes());
+            SettlementsPayload q = SettlementsPayload.CODEC.decode(buf);
+            if (q.first()) firsts++;
+            back.addAll(q.places());
+        }
+        check("the packets bring it over unchanged (the largest " + most / 1024 + " KB)", back.equals(many) && firsts == 1 && most < 64 * 1024);
+        check("a player who knows nothing gets one empty packet", SettlementsPayload.whole(List.of()).size() == 1);
+
         WorldPlanet.set(WorldPlanet.V1, ContinentSize.EARTH, 8);
         check("(a planet)", WorldPlanet.active());
         int half = WorldPlanet.periodBlocks() / 2;
@@ -92,14 +111,14 @@ public class SettlementBookCheck {
             right.add(new HashSet<>());
         }
         int rounds = 4000;   // each a look at all 20, a step of 25 blocks apart
-        long t = 0, most = 0;
+        long t = 0, longest = 0;
         for (int n = 0; n < rounds; n++) {
             long t0 = System.nanoTime();
             for (int k = 0; k < 20; k++) big.visit(who[k], at[k][0], at[k][1]);
             long d = System.nanoTime() - t0;
             if (n >= rounds / 2) {
                 t += d;
-                most = Math.max(most, d);
+                longest = Math.max(longest, d);
             }
             for (int k = 0; k < 20; k++) {
                 if (n % 40 == 0) for (SettlementBook.Place q : all)
@@ -116,7 +135,7 @@ public class SettlementBookCheck {
         }
         check("20 players walking: nothing near them is missed (" + found + " discoveries)", same && found > 200);
         double each = t / 1000.0 / (rounds / 2);
-        System.out.printf("20,000 places: one look at 20 players takes %.1f us on average, %.0f us at most; one in 3 s%n", each, most / 1000.0);
+        System.out.printf("20,000 places: one look at 20 players takes %.1f us on average, %.0f us at most; one in 3 s%n", each, longest / 1000.0);
         check("that is less than a thousandth of a tick", each < 50);
         String text = SettlementBook.CODEC.encodeStart(JsonOps.INSTANCE, big).getOrThrow().toString();
         System.out.printf("20,000 places and %d discoveries are %d KB as text%n", found, text.length() / 1024);
