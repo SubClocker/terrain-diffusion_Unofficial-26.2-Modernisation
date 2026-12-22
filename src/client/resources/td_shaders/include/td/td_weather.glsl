@@ -2129,15 +2129,17 @@ vec2 td_high_cloud(vec2 q, vec4 l) {
     // (not where the bands, seen at a slant, crowd to a few pixels apart: a fan of lines on the horizon)
     if (td_high_px > 0.0) kh *= smoothstep(3.0, 7.0, 2500.0 / td_high_px);
     if (kh > 0.01) {
-        // (spaced in one of two ways, by the place; a train of them a few to ten crests, each some ten kilometres long and bent,
-        // not ruled across the whole sky)
+        // (spaced in one of two ways, by the place; each crest has its own length, 4 to 11 km, its own place along the front
+        // and thins out to its ends: not ruled from one edge of the sky to the other)
         vec2 rk = td_turn(uCloudTurnHighShear, q);
-        float x = rk.x + 4200.0 * td_noise2(q / 15000.0, 71) + 900.0 * td_noise2(q / 4000.0, 72), k2 = smoothstep(0.47, 0.53, td_noise2(q / 50000.0, 70));
-        vec2 f = fract(x / vec2(2700.0, 3800.0));
-        f = smoothstep(0.0, 0.5, f) * (1.0 - smoothstep(0.6, 0.75, f));
-        float band = mix(f.x, f.y, k2);
-        kh *= smoothstep(0.3, 0.65, td_noise2(rk / vec2(5000.0, 11000.0), 73));
-        ci = mix(ci, max(ci, present * 0.8) * mix(0.2, 1.0, band), kh);
+        rk.x += 2600.0 * td_noise2(q / 9000.0, 71) + 700.0 * td_noise2(q / 3000.0, 72);
+        float side = td_noise2(q / 50000.0, 70) < 0.5 ? 1500.0 : 2100.0, edge = smoothstep(0.0, 0.04, abs(td_noise2(q / 50000.0, 70) - 0.5));
+        float n = floor(rk.x / side), f = rk.x / side - n;
+        vec4 h = td_hash4(vec3(n, floor(rk.y / 16000.0 + 0.37 * n), 73.0));
+        float along = abs(fract(rk.y / 16000.0 + 0.37 * n) - mix(0.4, 0.6, h.x)) * 16000.0, len = mix(2000.0, 5500.0, h.y * h.y);
+        float ends = 1.0 - smoothstep(0.25, 1.0, along / len);
+        f = smoothstep(0.0, 0.5, f) * (1.0 - smoothstep(0.6, 0.85, f));
+        ci = mix(ci, max(ci, present * 0.7) * mix(0.35, 1.1, f), kh * edge * ends);
     }
     // the veil, near full cover; faint fibres in it
     float veil = smoothstep(0.6, 0.95, cover) * (0.22 + 0.25 * c.r + 0.25 * c.a);
