@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client.shader;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaSpectrum;
+import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStates;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStateMemory;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.WaveField;
 import com.github.xandergos.terraindiffusionmc.client.storm.LightningClient;
@@ -70,6 +71,8 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uCloudDriftVelMH</td><td>how fast the middle (xy) and high (zw) layers drift now (blocks per second), for the sky's reprojection</td></tr>
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
+ *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs; see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
+ *   <tr><td>vec4 uRiverBox</td><td>uRiverTex's north-west corner relative to the camera's block (xy), its size (z, blocks; 0: none), the waves' clock in cycles of 3.2 s (w)</td></tr>
  *   <tr><td>sampler2D uGroundFogTex</td><td>RGBA32F, the AIR page's cells: R fog lying on the ground 0..1 (radiation fog in valleys, sea fog), G its flat top as (metres above sea level + 500) / 6000; fixed to the ground</td></tr>
  *   <tr><td>vec4 uGroundFogBox</td><td>uGroundFogTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
  *   <tr><td>vec2 uWindOffsetXZ</td><td>how far the air near the ground has moved (blocks), wrapping every 4608</td></tr>
@@ -191,7 +194,7 @@ public final class WeatherShaderBridge {
 
     private static void reset() {
         GRID.clear();
-        SEA.clear();
+        SeaStates.clear();
         WAVES.reset();
         seaPage = null;
         seaFrom = seaTo = seaShown = null;
@@ -1112,7 +1115,7 @@ public final class WeatherShaderBridge {
 
     // --- wind waves (td_photon_waves.glsl) -------------------------------------------------------
 
-    private static final SeaStateMemory SEA = new SeaStateMemory();
+    private static final SeaStateMemory SEA = SeaStates.memory();
     private static final WaveField WAVES = new WaveField(0x5EA5EEDL);
     private static int seaTexture, waveTexture;
     private static Object seaPage;
@@ -1165,12 +1168,7 @@ public final class WeatherShaderBridge {
                     java.util.Arrays.fill(SEA_BOX, 0f);
                     waveFallback();
                 } else {
-                    float[] texels = SEA.step(page.gameTime, page.originX, page.originZ, page.cellBlocks, page.nx, page.nz, u, v,
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_HS),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_TP),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_KIND),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.ZG),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_DEPTH));
+                    float[] texels = SeaStates.step(page);
                     int cx0 = Math.floorDiv(page.originX, page.cellBlocks), cz0 = Math.floorDiv(page.originZ, page.cellBlocks);
                     seaFrom = seaShown == null || seaCellBlocks != page.cellBlocks ? texels.clone()
                             : regrid(seaShown, seaNx, seaNz, seaCx0, seaCz0, texels, page.nx, page.nz, cx0, cz0);
@@ -1302,6 +1300,47 @@ public final class WeatherShaderBridge {
             waveFailure("wave texture", t);
         }
         return waveTexture;
+    }
+
+    private static int riverTexture;
+    private static float[] riverShown;
+    private static final int[] RIVER_CORNER = new int[2];
+
+    /** The rivers' surface round the player (uRiverTex, {@code RiverSurface}); a 1x1 texel of still water without. */
+    public static int riverTextureId() {
+        if (failed) return 0;
+        try {
+            boolean fresh = riverTexture == 0;
+            if (fresh) riverTexture = GL11.glGenTextures();
+            float[] t = com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverTexels();
+            if (fresh || t != riverShown) {
+                int[] c = t == null ? null : com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverCorner(t);
+                if (c == null) {
+                    if (fresh || riverShown != null) uploadTo(riverTexture, new float[4], 1, 1, true);
+                    riverShown = null;
+                } else {
+                    int n = com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize();
+                    uploadTo(riverTexture, t, n, n, fresh || riverShown == null);
+                    riverShown = t;
+                    RIVER_CORNER[0] = c[0];
+                    RIVER_CORNER[1] = c[1];
+                }
+            }
+        } catch (Throwable t) {
+            waveFailure("river texture", t);
+        }
+        return riverTexture;
+    }
+
+    /** uRiverBox: the texture's north-west corner relative to the camera's block, its size (0: none), its clock in cycles of 3.2 s. */
+    public static Vector4f riverBox() {
+        riverTextureId();
+        Vec3 eye = waveCamera();
+        com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.stepClock();
+        if (riverShown == null || eye == null) return new Vector4f(0f, 0f, 0f, (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
+        return new Vector4f((float) (RIVER_CORNER[0] - Math.floor(eye.x)), (float) (RIVER_CORNER[1] - Math.floor(eye.z)),
+                com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(),
+                (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
     }
 
     /** The render camera's position (freecam, replay), else the camera entity's eye. */

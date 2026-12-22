@@ -21,7 +21,10 @@ import java.util.Map;
  *       target becomes swell (the long, free waves), the rest stays wind sea at the target's period;</li>
  *   <li>swell loses energy as it leaves the area at its group velocity: {@code dE/dτ = -E cg/L}, L the size of the
  *       water body (300 km sea, 3 km lake). Dissipation of swell is much weaker (Ardhuin et al. 2009) and is left
- *       out. Swell from distant storms is not modelled (only the memory of local wind seas).</li>
+ *       out;</li>
+ *   <li>swell from distant storms ({@link FarSwell}) comes in over the open sea from its own direction: land in the
+ *       page stands in its way, so there is little of it behind headlands and islands and in bays. The waves spread
+ *       some 15 degrees about their direction, so the lee fills in again further off ({@link #lee}).</li>
  * </ul>
  * A cell seen for the first time starts at its fetch-limited sea (as if the wind had blown for long enough).
  *
@@ -41,6 +44,15 @@ public final class SeaStateMemory {
     /** One cell: wind sea and swell, each Hs (m), Tp (s) and direction (rad, the way the waves go). */
     static final class Cell {
         double hsWs, tpWs, dirWs, hsSw, tpSw, dirSw;
+        /** The swell with the distant storms' (what is shown). */
+        double hsAll, tpAll, dirAll;
+    }
+
+    private FarSwell.Swell far = FarSwell.Swell.NONE;
+
+    /** The swell of distant storms out at sea, from the next step on. */
+    public void setFar(FarSwell.Swell s) {
+        far = s;
     }
 
     private final Map<Long, Cell> cells = new HashMap<>();
@@ -70,6 +82,7 @@ public final class SeaStateMemory {
         float[] out = new float[n * 4 * 3];
         Map<Long, Cell> next = new HashMap<>(n * 2);
         int cx0 = Math.floorDiv(ox, cell), cz0 = Math.floorDiv(oz, cell);
+        float[] lee = far.hs() > 0 && kind != null ? lee(kind, nx, nz, far.dir()) : null;
         for (int j = 0; j < nz; j++) {
             for (int i = 0; i < nx; i++) {
                 int k = i + j * nx;
@@ -97,17 +110,28 @@ public final class SeaStateMemory {
                     evolve(c, speed, dirW, hsTarget, tpTarget, fetch, dTau);
                 }
                 next.put(key, c);
+                c.hsAll = c.hsSw;
+                c.tpAll = c.tpSw;
+                c.dirAll = c.dirSw;
+                if (lee != null && kd == 1) {
+                    double h = far.hs() * lee[k];
+                    if (h > c.hsSw) {
+                        c.tpAll = far.tp();
+                        c.dirAll = far.dir();
+                    }
+                    c.hsAll = Math.hypot(c.hsSw, h);
+                }
                 out[k * 4] = (float) c.hsWs;
                 out[k * 4 + 1] = (float) c.tpWs;
                 out[k * 4 + 2] = (float) u;
                 out[k * 4 + 3] = (float) v;
                 int b1 = (n + k) * 4, b2 = (2 * n + k) * 4;
-                out[b1] = (float) c.hsSw;
-                out[b1 + 1] = (float) c.tpSw;
+                out[b1] = (float) c.hsAll;
+                out[b1 + 1] = (float) c.tpAll;
                 out[b1 + 2] = (float) Math.cos(c.dirWs);
                 out[b1 + 3] = (float) Math.sin(c.dirWs);
-                out[b2] = (float) Math.cos(c.dirSw);
-                out[b2 + 1] = (float) Math.sin(c.dirSw);
+                out[b2] = (float) Math.cos(c.dirAll);
+                out[b2 + 1] = (float) Math.sin(c.dirAll);
                 out[b2 + 2] = kd == 1 ? 1f : kd == 2 ? 0.5f : kd == 3 ? 0.25f : 0f;
                 float dm = depth != null && Float.isFinite(depth[k]) ? depth[k]
                         : zg == null || !Float.isFinite(zg[k]) || kd == 0 ? 0f : (float) Math.max(0, -zg[k]);
@@ -175,7 +199,7 @@ public final class SeaStateMemory {
     public double[] at(double x, double z, int cell) {
         long key = ((long) Math.floorDiv((int) Math.floor(x), cell) << 32) ^ (Math.floorDiv((int) Math.floor(z), cell) & 0xffffffffL);
         Cell c = cells.get(key);
-        return c == null ? null : new double[]{c.hsWs, c.tpWs, c.dirWs, c.hsSw, c.tpSw, c.dirSw};
+        return c == null ? null : new double[]{c.hsWs, c.tpWs, c.dirWs, c.hsAll, c.tpAll, c.dirAll};
     }
 
     /** The longest peak wavelength (m) of any sea or swell in the memory higher than 2 cm (0 if none). */
@@ -183,9 +207,47 @@ public final class SeaStateMemory {
         double best = 0;
         for (Cell c : cells.values()) {
             if (c.hsWs > 0.02) best = Math.max(best, SeaSpectrum.G * c.tpWs * c.tpWs / (2 * Math.PI));
-            if (c.hsSw > 0.02) best = Math.max(best, SeaSpectrum.G * c.tpSw * c.tpSw / (2 * Math.PI));
+            if (c.hsAll > 0.02) best = Math.max(best, SeaSpectrum.G * c.tpAll * c.tpAll / (2 * Math.PI));
         }
         return best;
+    }
+
+    /**
+     * The share of the height of a swell towards {@code dir} that comes to each cell past the page's land: seven
+     * directions within 45 degrees, each carried from cell to cell over the water (one pass a direction), added by the
+     * energy a swell has in them ({@code cos^2s}, s = 25; Goda 2010).
+     */
+    static float[] lee(float[] kind, int nx, int nz, double dir) {
+        float[] sum = new float[nx * nz], t = new float[nx * nz];
+        double all = 0;
+        for (int a = -3; a <= 3; a++) {
+            double off = a * Math.toRadians(12), w = Math.pow(Math.cos(off / 2), 50);
+            double cx = Math.cos(dir + off), cz = Math.sin(dir + off), ax = Math.abs(cx), az = Math.abs(cz);
+            all += w;
+            boolean alongX = ax >= az;
+            double slope = alongX ? az / ax : ax / az;   // cells sideways for one along
+            int si = cx >= 0 ? -1 : 1, sj = cz >= 0 ? -1 : 1;   // the way the waves come from
+            int outer = alongX ? nx : nz, inner = alongX ? nz : nx;
+            for (int p = 0; p < outer; p++) {
+                int q0 = (alongX ? cx : cz) >= 0 ? p : outer - 1 - p;
+                for (int q = 0; q < inner; q++) {
+                    int i = alongX ? q0 : q, j = alongX ? q : q0, k = j * nx + i;
+                    float from;
+                    int bi = i + (alongX ? si : 0), bj = j + (alongX ? 0 : sj);
+                    if (bi < 0 || bj < 0 || bi >= nx || bj >= nz) {
+                        from = 1f;
+                    } else {
+                        int ci = bi + (alongX ? 0 : si), cj = bj + (alongX ? sj : 0);
+                        float near = t[bj * nx + bi], side = ci < 0 || cj < 0 || ci >= nx || cj >= nz ? 1f : t[cj * nx + ci];
+                        from = (float) (near + (side - near) * slope);
+                    }
+                    t[k] = Math.round(kind[k]) == 1 ? from : 0f;
+                    sum[k] += (float) (w * from);
+                }
+            }
+        }
+        for (int k = 0; k < sum.length; k++) sum[k] = (float) Math.sqrt(sum[k] / all);
+        return sum;
     }
 
     /** Fetch (m) a kind of water gives when the server sends none (ClientWeather.seaAt). */
