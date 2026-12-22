@@ -150,12 +150,18 @@ float td_surf_lip() {
 float td_surf_missed = 0.0, td_surf_way = 0.0, td_surf_bent = 1.0;
 
 float td_surf_eye = 100.0;   // how far this is from the eye (blocks)
+float td_surf_behind = 0.0;  // cosine between the surface's direction and the line of sight: above 0 it is seen from inside the water
 
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
+    if (td_surf1.w > 0.5) {   // (spray: drops in the air, no water to look into)
+        layer_dist = 0.0;
+        return;
+    }
     vec3 up = normalize(td_surf_normal);
-    float n = abs(dot(up, direction_world)), z = td_surf0.z, raw = layer_dist, tilt = 1.0 - abs(up.y);
+    td_surf_behind = dot(up, direction_world);
+    float n = abs(td_surf_behind), z = td_surf0.z, raw = layer_dist, tilt = 1.0 - abs(up.y);
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
     // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
@@ -483,7 +489,7 @@ bool td_surf_spray() {
     at += 0.7 * vec2(td_surf_vnoise(at * 1.3 + drift, 75u), td_surf_vnoise(at * 1.3 + 7.0 - drift, 75u));
     float n = 0.50 * td_surf_vnoise(at + drift, 72u) + 0.28 * td_surf_vnoise(at * 2.7 - drift, 73u) + 0.22 * td_surf_vnoise(at * 7.1 + 2.0 * drift, 76u);
     // (thick where the noise is high, thinning out from the middle)
-    float body = td_surf0.x * smoothstep(0.34, 0.80, n + 0.30 * (1.0 - r) - 0.45 * r * r), a = 0.75 * body * (1.0 - smoothstep(0.55, 1.0, r));
+    float body = td_surf0.x * smoothstep(0.38, 0.86, 1.9 * n - 0.45 + 0.30 * (1.0 - r) - 0.45 * r * r), a = 0.75 * body * (1.0 - smoothstep(0.55, 1.0, r));
     // drops: many small, few large, in two layers that lie askew; every row of cells shifted by its own amount
     for (int l = 0; l < 2; l++) {
         vec2 g = q * clamp((td_surf1.z - 1.0) * (l == 0 ? 11.0 : 23.0), 5.0, 40.0);
@@ -512,6 +518,7 @@ void td_surf_out(inout vec4 color, float layer_dist) {
         td_water_through = thin;
         color.a = 1.0 - clamp(bare, 0.0, 1.0) * thin * (1.0 - td_surf_wet(layer_dist));
     }
+    if (td_surf1.w > 0.5) td_water_through = color.a = 1.0;   // (its share of the pixel is td_surf_soft)
     color.a = max(color.a, max(td_surf_turbid(), td_surf_missed));
     color *= td_surf_soft;
 }
@@ -521,6 +528,8 @@ void td_surf_out(inout vec4 color, float layer_dist) {
 bool td_surf_gone() {
     if (td_surf1.w > 0.5) return !td_surf_spray();
     if (td_surf_sand()) return td_surf_edge() < 0.0;
+    // (the lip is closed: its inside shows only where its thin edge is folded into itself between two paths)
+    if (isEyeInWater != 1 && td_surf_behind > 0.1 && td_surf_lip() > 0.5) return true;
     float close = isEyeInWater == 1 ? 0.0 : 1.0 - smoothstep(0.35, 1.4, td_surf_eye);
     close *= max(td_surf_lip(), smoothstep(0.2, 0.5, 1.0 - abs(normalize(td_surf_normal).y)));
     if (close <= 0.0) return false;
@@ -535,7 +544,9 @@ float td_surf_steep() { return (1.0 - smoothstep(0.55, 0.97, normalize(td_surf_n
 // ridges and hollows of the clear water, that gather the light and let it go.
 vec3 td_surf_inside() {
     if (!td_surf_on() || td_surf1.w != 0.0) return vec3(1.0);
-    float z = td_surf0.z;
+    // (in the thin lip the light is thrown to and fro between its two sides before it comes out: it has gone a longer way
+    // than the lip is thick, and is no whiter than that of the water beside it)
+    float z = mix(td_surf0.z, max(td_surf0.z, 1.3), smoothstep(0.0, 0.3, td_surf_lip()));
     return mix(vec3(1.0), 1.5 * exp(-td_water_absorption() * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
 }
 
