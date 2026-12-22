@@ -375,7 +375,7 @@ public final class SettlementPlanner {
                 case POLAR -> 0f;
                 case DESERT -> fresh(i) || distFresh[i] < 2 * 80 ? 0.45f : 0.05f;
                 case WETLAND -> distW[i] > 2 * 6 ? 0.35f : 0.1f;
-                case TUNDRA -> 0.4f;
+                case TUNDRA -> s.livelihood() == Livelihood.FARMING ? 0.4f : 0.8f;   // no grain there, but grass and the sea
                 case AZONAL -> 0.6f;
                 case FOREST, TEMPERATE_RAINFOREST -> 0.8f;
                 default -> 1f;

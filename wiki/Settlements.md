@@ -2,8 +2,9 @@
 
 Terrain Diffusion worlds do not generate vanilla villages. The mod places its own settlements instead: hamlets of 3
 buildings up to villages of about 50, sited by how livable the land is, laid out on the real terrain, and built from
-procedurally drawn buildings in a regional style. Everything is decided from the coarse terrain and climate the world
-already has, so placing a village never runs the terrain model again.
+procedurally drawn buildings in a regional style. Where settlements are meant to be is decided from the coarse terrain
+and climate the world already has. Where exactly one stands, and how large it can be, is decided from the finished
+ground once the land around it is made.
 
 ## Where settlements are
 
@@ -14,8 +15,60 @@ already has, so placing a village never runs the terrain model again.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
-- The site needs flat enough ground for a core; buildings never stand in water, on cliffs or cut more than 3 blocks
-  into a slope (6 for root cellars, which are dug into it).
+- **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
+  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
+  weighs room for its houses, the walk to water, gentle ground, in cold country the side facing the sun, a shore to
+  land boats on, and the distance.
+- **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
+  15 degrees 25, up to 20 degrees a hamlet of 10; steeper ground nothing. A settlement needs about 800 blocks of such
+  ground a building at 5 buildings and 600 at 20 (streets, yards and gardens included), all of it within a walk from
+  the middle. Where there is less, fewer houses stand: a terrace on a mountainside gives five, a valley floor sixty.
+  Where there is none in reach (open sea, a mountain face), there is no settlement and the road passes on.
+- Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
+  into it).
+- **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
+
+## Cold coasts and grassland
+
+Where grain does not ripen people live from stock or from the sea. Each settlement has a **livelihood**, and its land
+follows it: hay meadows and pasture instead of wheat, a harbour instead of roads.
+
+- **Farming** as above: it needs a warmest month of 10 to 16 degC and more.
+- **Herding** (sheep, cattle, reindeer): where hay grows, from about 200 degree-days above 5 degC a year, best from
+  900, and enough rain for grass. Slopes that no plough can use still count. Hamlets at least twice as far apart as
+  villages in the best farmland.
+- **Fishing** (fish, seals, birds): on cold coasts whose warmest month reaches at least 3 degC at the shore, more of
+  them the longer the sea is free of ice.
+
+| Open water (months) | One fishing place every |
+|---|---|
+| 8 | 12-13 km of coast |
+| 5.5 | 25 km |
+| 4.6 | 45 km |
+| 3.9 | 90 km |
+| under 3 | none |
+
+- A fishing place stands a short way behind a **sheltered shore** with gently rising land: bays and sounds before open
+  coast. Most have 3 to 13 buildings, one in a hundred more than 25. No roads lead there; they are reached by sea.
+- None stand on ice caps, by glacier fronts (the mod's glaciers lie at least 540 m above the lowest summer a fishing
+  place accepts) or in polar desert.
+
+What the limits follow. "Own estimate" marks lengths of coast measured roughly on a map by us, not taken from the source.
+
+| Place | Settlements | Used as | Source |
+|---|---|---|---|
+| Finnmark, Norway, about 1520 | 33 fishing villages, about 2,000 people; some 500 km of coast (own estimate) | one per 15 km | [Henriksen, Ottar](https://septentrio.uit.no/index.php/ottar/article/download/7954/8517/35766) |
+| West Greenland | 17 towns and 54 settlements on the whole island, no roads between towns | small, far apart, by sea only | [Royal Greenland](https://royalgreenland.com/piujuartitsineq/ulluinnarni-piujuartisineq/closest-to-the-fish), [Greenland in Figures 2022](https://stat.gl/publ/en/GF/2022/pdf/Greenland%20in%20Figures%202022.pdf) |
+| Upernavik, Greenland (73 N) | a town and 10 settlements; some 270 km of coast (own estimate) | one per 25 km | Statistics Greenland, bank.stat.gl |
+| Qaanaaq, Greenland (77 N) | a town and 3 settlements with about 150 people; some 200 km (own estimate) | the edge of what is possible | Avannaata municipal plan |
+| Nunatsiavut, Labrador | 5 communities of 177 to 1,125 people | rare larger places | [Canadian Encyclopedia](https://www.thecanadianencyclopedia.ca/en/article/nunatsiavut) |
+| Faroe Islands | about 120 towns and villages on 17 islands, nearly all by the sea; 70,000 sheep | the dense end | [Euraxess Faroe Islands](https://euraxess.fo:443/faroe-islands/information-assistance/culture-and-society) |
+| South Greenland | 38 sheep farms in 2018; stock indoors from October to May | the cold limit of herding | [Open Agriculture 2020](https://pure.au.dk/ws/files/223546867/10.1515_opag_2020_0009.pdf) |
+| Iceland | hay falls by about 1 t/ha for each degree the year is colder | the fall of herding with cold | [Jokull 1969](https://timarit.is/page/6575528), [Parry, Carter and Konijn 1988](https://pure.iiasa.ac.at/id/eprint/13016/) |
+
+The degree-days and months of open water used to place these on one scale are our own reckoning from remembered climate
+normals of the stations, not from a published table; the open-water months count air above -1.8 degC, the freezing point
+of sea water, not ice charts.
 
 ## Layout
 

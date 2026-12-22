@@ -16,7 +16,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * each place to its natural neighbours without long parallel roads. Large settlements ({@value #BIG}+ buildings) are
  * also joined by a second relative-neighbourhood graph over the large ones only, reaching {@link #maxTrunk()}: the
  * trunk roads. Links between two small hamlets are sometimes left out (some remote hamlets stay unlinked), links that
- * touch a hamlet are footpaths, and lines over open sea (judged on the coarse climate elevation) are dropped.
+ * touch a hamlet are footpaths, and lines over open sea (judged on the coarse climate elevation) are dropped. Fishing
+ * places on cold coasts have no roads: they are reached by sea, as the towns of Greenland are.
  *
  * <p><b>Line.</b> A link leaves each settlement at a point {@code P} on the edge of its farmland (inside the area whose
  * chunks plan the settlement anyway, {@link #zone}); between the two {@code P}s the road follows a gently meandering
@@ -137,6 +138,7 @@ public final class RoadNetwork {
 
     /** The settlements linked to {@code s}, in s's frame (cached). */
     public static List<Nb> neighbours(SettlementIndex.Settlement s) {
+        if (s.livelihood() == Livelihood.FISHING) return List.of();
         List<Nb> c = NBS.get(s.id());
         if (c != null) return c;
         c = computeNeighbours(s);
@@ -147,7 +149,7 @@ public final class RoadNetwork {
 
     private static List<Nb> computeNeighbours(SettlementIndex.Settlement s) {
         int M = (int) Math.ceil(maxTrunk()) + 1;
-        List<SettlementIndex.Placed> all = SettlementIndex.in(s.x() - M, s.z() - M, s.x() + M + 1, s.z() + M + 1);
+        List<SettlementIndex.Placed> all = SettlementIndex.inland(s.x() - M, s.z() - M, s.x() + M + 1, s.z() + M + 1);
         List<Nb> out = new ArrayList<>();
         double ml = maxLen(), mt = maxTrunk();
         for (SettlementIndex.Placed pb : all) {
@@ -288,7 +290,7 @@ public final class RoadNetwork {
         List<PlacedLink> out = new ArrayList<>();
         if (!enabled()) return out;
         int M = (int) Math.ceil(maxTrunk() * 1.5) + 200;
-        List<SettlementIndex.Placed> all = SettlementIndex.in(x0 - M, z0 - M, x1 + M, z1 + M);
+        List<SettlementIndex.Placed> all = SettlementIndex.inland(x0 - M, z0 - M, x1 + M, z1 + M);
         java.util.HashSet<Long> seen = new java.util.HashSet<>();
         for (SettlementIndex.Placed pa : all) {
             for (Nb nb : neighbours(pa.s())) {

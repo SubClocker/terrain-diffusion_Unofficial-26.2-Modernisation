@@ -377,6 +377,7 @@ public final class SettlementPlacer {
         else if (use < 0.9) kind = 2;
         else if (use < 0.95 && outer < 0.4) kind = 3;
         else kind = 4;
+        if (kind == 0 && p.settlement.livelihood() != Livelihood.FARMING) kind = 2;   // too cold for grain: hay
         if (slope > 0.45f && kind == 0) kind = 1;   // too steep to plough: grazing
         clearPlants(sink, x, s, z);
         if (boundary) {
