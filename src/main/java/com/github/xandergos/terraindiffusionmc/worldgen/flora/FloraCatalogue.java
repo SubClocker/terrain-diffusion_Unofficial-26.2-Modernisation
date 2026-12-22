@@ -35,8 +35,11 @@ public final class FloraCatalogue {
         static final int DENSITY_COUNT = 6;
     }
 
-    /** One way a woody species grows: a placed feature ("minecraft:x", tree/name) or a configured one ("cf:x"). */
-    public record Form(String id, boolean cluster) {
+    /**
+     * One way a woody species grows: a placed feature ("minecraft:x", tree/name) or a configured one ("cf:x"), and
+     * the living tree form that stands for it (the feature's own name unless the file says {@code form@feature}).
+     */
+    public record Form(String id, String living, boolean cluster) {
     }
 
     /** A plant block (F, G layers) or a configured feature ("cf:x"), with its weight in the mix. */
@@ -62,6 +65,8 @@ public final class FloraCatalogue {
         /** Flags as booleans, for the hot paths. */
         public boolean pioneer, fire, clone, riparian, open, under, clump, flower, coastal, snowOk, sandOk,
                 needWater, shrubEdge, oldOnly, regen, zoned;
+        /** Grows only in worlds with living trees; only in worlds without them. */
+        public boolean living, classic;
 
         Species(String id, Layer layer, int index, Form[] cold, Form[] small, Form[] mature, Form[] old, Block[] blocks) {
             this.id = id;
@@ -124,6 +129,12 @@ public final class FloraCatalogue {
     }
 
     public final List<Species> all = new ArrayList<>();
+    private final Map<String, Species> byId = new java.util.HashMap<>();
+
+    /** The species of this name; null if there is none. */
+    public Species byId(String id) {
+        return byId.get(id);
+    }
     private final EnumMap<Layer, List<Species>> byLayer = new EnumMap<>(Layer.class);
 
     private static volatile FloraCatalogue instance;
@@ -163,6 +174,7 @@ public final class FloraCatalogue {
                 try {
                     Species s = parse(line, c.all.size());
                     c.all.add(s);
+                    c.byId.put(s.id, s);
                     c.byLayer.get(s.layer).add(s);
                 } catch (RuntimeException e) {
                     throw new IllegalStateException(FILE + ":" + lineNo + ": " + e.getMessage(), e);
@@ -270,6 +282,8 @@ public final class FloraCatalogue {
         s.oldOnly = s.flags.contains("oldonly");
         s.regen = s.flags.contains("regen");
         s.zoned = s.flags.contains("zoned");
+        s.living = s.flags.contains("living");
+        s.classic = s.flags.contains("classic");
         return s;
     }
 
@@ -296,7 +310,11 @@ public final class FloraCatalogue {
         Form[] f = new Form[n.length];
         for (int i = 0; i < n.length; i++) {
             boolean cl = n[i].endsWith("*");
-            f[i] = new Form(cl ? n[i].substring(0, n[i].length() - 1) : n[i], cl);
+            String id = cl ? n[i].substring(0, n[i].length() - 1) : n[i];
+            int at = id.indexOf('@');
+            String living = at >= 0 ? id.substring(0, at) : id.substring(Math.max(id.lastIndexOf('/'), id.lastIndexOf(':')) + 1);
+            if (living.endsWith("_checked")) living = living.substring(0, living.length() - 8);
+            f[i] = new Form(at >= 0 ? id.substring(at + 1) : id, living, cl);
         }
         return f;
     }

@@ -10,6 +10,9 @@ and both come from one model of the forest's history:
   appear only when `worldgen.forest_fires=true`. Fire scars are off by default, and with them off no charred
   wood appears anywhere.
 
+In worlds with [[Living Trees]] the same ages and gaps shape the stands, and the option *Dead wood* limits what is left of dead
+trees: by default old forest has a dead tree here and there and no stand is dead.
+
 Everything below is a pure function of the world seed and the column position, so forests continue seamlessly
 across chunks and tiles. Code: `worldgen/flora/StandMosaic` and `FloraFeature` (`Run.stand`, `finish`,
 `successionWeight`).

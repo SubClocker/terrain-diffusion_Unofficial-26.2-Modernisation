@@ -417,6 +417,7 @@ public final class SurfMesh {
         for (int i = 0; i < ps.length; i++) ps[i] = front(c, rays, past.get(i));
         // which of the profile's points each wave needs
         int[][] pick = new int[fs.length][];
+        boolean[] fine = new boolean[fs.length];
         int cols = 1 + gaps;
         for (int i = 0; i < fs.length; i++) {
             double most = -1e9;
@@ -425,7 +426,14 @@ public final class SurfMesh {
                 most = Math.max(most, (t - on.get(i).time - r.timeShift - fs[i].tb[use[row]]) / fs[i].touch[use[row]]);
             }
             pick[i] = most < table.firstStage() - 2.5 ? HUMP : level == 0 ? ALL : FAR;
-            cols += gaps + pick[i].length;
+            // (round a tube near the viewer twice as many: its corners would show in the foam's threads)
+            for (int row = a; row < b && pick[i] == ALL && !fine[i]; row++) {
+                SurfField.Ray r = rays.get(use[row]);
+                double p = (t - on.get(i).time - r.timeShift - fs[i].tb[use[row]]) / fs[i].touch[use[row]], s = place(r, t - on.get(i).time);
+                if (p < -0.4 || p > 1.5 || fs[i].plunge[use[row]] < 0.3 || s < 0 || s > r.shore) continue;
+                fine[i] = Math.hypot(r.x[(int) s] - eyeX, r.z[(int) s] - eyeZ) < 12;
+            }
+            cols += gaps + pick[i].length + (fine[i] ? pick[i].length - 1 : 0);
         }
         double furthest = runUp(rays, a, rows, past, ps, t);
         int land = (int) Math.min(LAND - 1, Math.ceil(furthest) + 2), sea = cols;
@@ -439,7 +447,7 @@ public final class SurfMesh {
             SurfField.Ray r = rays.get(j);
             int col = 0;
             for (int i = 0; i < at.length; i++) at[i] = place(r, t - on.get(i).time);
-            put(first, row, cols, col++, r, 0, 0, 0, 0, DEEP, 0, past, ps, j, t);
+            put(first, row, cols, col++, r, 0, 0, 0, 0, DEEP, 0, 0, past, ps, j, t);
             double from = 0;
             for (int i = 0; i < on.size(); i++) {
                 double s = Math.max(0, Math.min(r.shore, at[i]));
@@ -461,10 +469,13 @@ public final class SurfMesh {
                     double along = (r.time[k0 + 1] - r.time[k0 - 1]) * 0.5 * Math.sqrt(field.sea.g() * r.depth[k0]);
                     if (along < 0.8) for (int q = 0; q < P; q++) fx[q] *= (float) (1 + (1 / Math.max(0.3, along / 0.8) - 1) * old);
                 }
+                lay(h);
                 float speed = (float) Math.sqrt(field.sea.g() * (r.depth[(int) s] + h));
                 double rear = Math.max(back, Math.min(ahead, s + fx[0])), frontS = Math.max(rear, Math.min(ahead, s + fx[P - 1]));
-                for (int k = 1; k <= gaps; k++) put(first, row, cols, col++, r, from + (rear - from) * k / (gaps + 1.0), 0, 0, 0, DEEP, 0.35f, past, ps, j, t);
-                for (int q : pick[i]) {
+                for (int k = 1; k <= gaps; k++) put(first, row, cols, col++, r, from + (rear - from) * k / (gaps + 1.0), 0, 0, 0, DEEP, 0.35f, 0, past, ps, j, t);
+                int count = pick[i].length;
+                for (int m = 0; m < count; m++) {
+                    int q = pick[i][m];
                     double sq = Math.max(back, Math.min(ahead, s + fx[q]));
                     float yq = fy[q] * h;
                     // (its ends run out to nothing half way to the waves before and after)
@@ -504,7 +515,25 @@ public final class SurfMesh {
                         // thinner towards the toe, where the clots of its edge run ahead
                         if (q > P - 7 && p > 1) white *= (float) (1 - 0.75 * Math.pow((q - P + 7) / 6.0, 2) * smooth01((p - 1) / 0.4));
                     }
-                    put(first, row, cols, col++, r, sq, yq, white, air, Math.max(0.2f, thick), kind, past, ps, j, t);
+                    int o = m * EACH;
+                    outline[o] = sq;
+                    outline[o + 1] = yq;
+                    outline[o + 2] = white;
+                    outline[o + 3] = air;
+                    outline[o + 4] = Math.max(0.2f, thick);
+                    outline[o + 5] = kind;
+                    outline[o + 6] = sq - slip[q];
+                }
+                for (int m = 0; m < count; m++) {
+                    double[] e = outline;
+                    int o = m * EACH;
+                    put(first, row, cols, col++, r, e[o], (float) e[o + 1], (float) e[o + 2], (float) e[o + 3], (float) e[o + 4], (float) e[o + 5], e[o] - e[o + 6], past, ps, j, t);
+                    if (!fine[i] || m + 1 == count) continue;
+                    // half way to the next on a smooth curve through them, which breaks off at the lip's edge
+                    int n = o + EACH, before = m > 0 && m != TIP ? o - EACH : -1, then = m + 2 < count && m + 1 != TIP ? n + EACH : -1;
+                    double sm = between(e, before, o, n, then), ym = between(e, before < 0 ? -1 : before + 1, o + 1, n + 1, then < 0 ? -1 : then + 1);
+                    double flat = m == TIP ? e[n + 6] : 0.5 * (e[o + 6] + e[n + 6]);
+                    put(first, row, cols, col++, r, sm, (float) ym, (float) (e[o + 2] + e[n + 2]) / 2, (float) (e[o + 3] + e[n + 3]) / 2, (float) (e[o + 4] + e[n + 4]) / 2, (float) (e[o + 5] + e[n + 5]) / 2, sm - flat, past, ps, j, t);
                 }
                 from = frontS;
                 // coming down
@@ -513,7 +542,7 @@ public final class SurfMesh {
             for (int k = 1; k <= gaps; k++) {
                 // (close together before the shore line, where the ground comes up)
                 double s = k > gaps - 3 ? Math.max(from, r.shore - 1.2 * (gaps - k)) : from + (Math.max(from, r.shore - 3.6) - from) * k / (gaps - 2.0);
-                put(first, row, cols, col++, r, s, 0, 0, 0, DEEP, 0.35f, past, ps, j, t);
+                put(first, row, cols, col++, r, s, 0, 0, 0, DEEP, 0.35f, 0, past, ps, j, t);
             }
             swash(first, row, cols, col, land, r, j, t);
         }
@@ -575,6 +604,43 @@ public final class SurfMesh {
         return Math.max(0, old);
     }
 
+    /** The points of a wave on one path before they are written: place, height, foam, air, thickness, kind, place laid out flat. */
+    private static final int EACH = 7, TIP = BreakerTable.REAR + BreakerTable.TOP - 1;
+    private final double[] outline = new double[EACH * P];
+
+    /** Half way from b to c on the curve through a, b, c, d (-1: none). */
+    private static double between(double[] v, int a, int b, int c, int d) {
+        if (a >= 0 && d >= 0) return (9 * (v[b] + v[c]) - v[a] - v[d]) / 16;
+        if (a >= 0) return (6 * v[b] + 3 * v[c] - v[a]) / 8;
+        if (d >= 0) return (3 * v[b] + 6 * v[c] - v[d]) / 8;
+        return (v[b] + v[c]) / 2;
+    }
+
+    /** How far each of the wave's points lies ahead of where it would lie if the wave's surface were laid out flat (blocks). */
+    private final double[] slip = new double[P];
+
+    /**
+     * Lays the wave's outline out flat for the foam's pattern, which would smear where the surface turns back under the lip.
+     * From the trough behind to the lip's edge and from the trough ahead up the face and round the tube to that edge the
+     * pattern is drawn out by a little more than half at most; what the surface is longer still is left out at the edge itself.
+     */
+    private void lay(float h) {
+        int tip = TIP;
+        double all = 0;
+        for (int q = 1; q < P; q++) all += Math.hypot(fx[q] - fx[q - 1], (fy[q] - fy[q - 1]) * h);
+        double tight = Math.max(0.62, Math.min(1, (fx[P - 1] - fx[0]) / Math.max(1e-6, all))), way = 0;
+        slip[0] = slip[P - 1] = 0;
+        for (int q = 1; q <= tip; q++) {
+            way += tight * Math.hypot(fx[q] - fx[q - 1], (fy[q] - fy[q - 1]) * h);
+            slip[q] = fx[q] - fx[0] - way;
+        }
+        way = 0;
+        for (int q = P - 2; q > tip; q--) {
+            way += tight * Math.hypot(fx[q] - fx[q + 1], (fy[q] - fy[q + 1]) * h);
+            slip[q] = fx[q] - fx[P - 1] + way;
+        }
+    }
+
     /** Foam on the wave itself: the lip's edge as it throws, all of the front after it has come down. */
     private static float roller(double p, double plunge, int q) {
         float front = q >= BreakerTable.REAR - 2 ? 1f : (float) Math.pow(Math.max(0, (q - 2) / (double) BreakerTable.REAR), 2);
@@ -618,8 +684,11 @@ public final class SurfMesh {
         return k < r.shore ? (float) (r.deep[k] + (r.deep[k + 1] - r.deep[k]) * Math.max(0, s - k)) : r.deep[r.shore];
     }
 
+    /** The furthest place along the path that has been written, and how far the water has been carried there. */
+    private double drawnAt, drawnTo;
+
     /** Writes a vertex; adds the foam the waves before have left there. */
-    private void put(int first, int row, int cols, int col, SurfField.Ray r, double s, float y, float white, float air, float thick, float kind,
+    private void put(int first, int row, int cols, int col, SurfField.Ray r, double s, float y, float white, float air, float thick, float kind, double slip,
                      List<SurfTrain.Wave> past, Front[] ps, int j, double t) {
         s = Math.max(0, Math.min(r.n - 1.001, s));
         int k = (int) s;
@@ -648,6 +717,15 @@ public final class SurfMesh {
             moved += carried(age, Math.min(ps[i].hb[j], ps[i].h0[j] * r.gain[k]), Math.max(0.15, deep(r, s)), broke);
         }
         moved *= on;
+        // (foam is drawn out to twice its length at most: where one wave reaches further than the next its threads would
+        // become straight bars)
+        double flat = s - slip;
+        if (col > 0) moved = Math.min(moved, drawnTo + 0.5 * Math.max(0, flat - drawnAt));
+        if (col == 0 || flat > drawnAt) {
+            drawnAt = flat;
+            drawnTo = moved;
+        }
+        moved += slip;
         // where waves break the water is never clear: sand and bubbles
         // (told by the depth alone: paths that converge would show as rays that run out to sea)
         air = Math.max(air, (float) (0.38 * smooth01((Math.min(1.1f, r.gain[k]) * field.sea.hs() / (0.82 * Math.max(0.05, r.depth[k])) - 0.75) / 0.5)));
@@ -683,8 +761,8 @@ public final class SurfMesh {
         vertices[v + THICK] = Math.min(thick, deep + Math.max(0, y));
         vertices[v + KIND] = kind * on;
         vertices[v + U] = (float) r.along;
-        // (the way over the surface, for the foam's pattern: ahead and down the front)
-        vertices[v + V] = (float) (s - y - moved);
+        // (the way over the surface, for the foam's pattern)
+        vertices[v + V] = (float) (s - moved);
         vertices[v + DX] = (float) (moved * r.dx[k]);
         vertices[v + DZ] = (float) (moved * r.dz[k]);
     }

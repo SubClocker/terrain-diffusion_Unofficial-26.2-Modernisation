@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "12";
+    static final String VERSION = "13";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -380,6 +380,13 @@ public final class ShaderPackInstaller {
                         + "            wind_strength / (0.25 + 0.66 * rainStrength), is_tall_plant_top_vertex);\n"
                         + "    }\n\n"
                         + "    const float wind_angle = 30.0 * degree;\n"))));
+        // The crowns of living trees (palm leaves, rosettes, low shrubs) are one block of their own each, which Photon
+        // cannot know: they sway and let light through as leaves do. A leaf of a palm is a row of quads, so all of it has
+        // to move by its place in the world; moving the tops only, as for grass, would tear it apart. Seedlings are plants.
+        String bp = "shaders/block.properties";
+        patches.add(new Patch("palm crowns and shrubs of living trees sway as leaves", List.of(
+                new Edit(bp, "block.10005 = tags_leaves ", "block.10005 = terrain-diffusion-mc:crown tags_leaves "),
+                new Edit(bp, "block.10002 = tags_small_plants ", "block.10002 = terrain-diffusion-mc:seedling tags_small_plants "))));
         // Rain and snow slant with the wind (#67): the mod already shears the vanilla weather geometry on the CPU
         // (PrecipSlant), which Photon's gbuffers_weather draws as it is, so Photon's own fixed 30-degree tilt is
         // skipped while the mod's slant is on (uPrecipSlant.w); without the weather or with the setting off,
@@ -466,6 +473,7 @@ public final class ShaderPackInstaller {
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
                 new Edit(gt, "    // Get material and normal\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
                                 + "    if (td_surf_gone()) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
@@ -477,6 +485,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    if (is_water) td_surf_out(fragment_color, layer_dist);\n"
+                                + "    if (is_water) normal_tangent.xy *= td_surf_bent;\n"
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",

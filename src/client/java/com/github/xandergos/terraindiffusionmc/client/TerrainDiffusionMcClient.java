@@ -54,6 +54,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         PresetEditor editor = (createWorldScreen, worldCreationContext) ->
                 new WorldScaleSettingsScreen(createWorldScreen);
         registerPresetEditor(editor);
+        com.github.xandergos.terraindiffusionmc.client.trees.TreesClient.init();
 
         // regional weather: the server reports the weather where the player stands
         ClientWeather.setClientThread(Thread.currentThread());
