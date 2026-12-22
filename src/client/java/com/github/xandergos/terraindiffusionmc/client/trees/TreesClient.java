@@ -40,6 +40,7 @@ public final class TreesClient {
         // seedlings of palms look like young ferns, which take the colour of the grass
         BlockColorRegistry.register(java.util.List.of(BlockTintSources.grass()), LivingBlocks.seedling);
         BlockColorRegistry.register(java.util.List.of(new BirchLeaves()), net.minecraft.world.level.block.Blocks.BIRCH_LEAVES);
+        LateRedraw.init();
         EntityRendererRegistry.register(FallingTree.TYPE, FallingTreeRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(FallingTree.Fall.ID, (fall, context) -> {
             if (FallingTree.RECEIVED.size() > 200) FallingTree.RECEIVED.clear();
