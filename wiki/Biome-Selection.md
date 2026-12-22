@@ -446,10 +446,12 @@ What the numbers hide:
 | Planet 1669759442707265981, now | 6.8 / 3.6 | 9.5 / 9.2 | 16.2 / 12.9 | 5.6 / 2.4 | 0.9 / 0.0 | 5.6 / 0.0 |
 | Planet 3997601788640906987, before | 7.1 / 4.5 | 12.5 / 11.8 | 14.1 / 14.1 | 7.0 / 5.6 | 1.7 / 0.2 | 5.5 / 0.0 |
 | Planet 3997601788640906987, now | 7.7 / 4.0 | 13.1 / 12.5 | 18.5 / 13.3 | 6.3 / 2.8 | 1.0 / 0.0 | 6.2 / 0.0 |
+| Endless world 4940325895194806924, before | 1.6 / 0.6 | 2.1 / 1.2 | 2.9 / 2.6 | 1.2 / 0.6 | 1.2 / 0.0 | 1.4 / 0.0 |
+| Endless world 4940325895194806924, now | 1.0 / 0.4 | 2.0 / 0.9 | 1.8 / 1.4 | 0.6 / 0.4 | 0.7 / 0.0 | 1.0 / 0.0 |
 
 Published totals are 6-8 % for wetlands and about 3 % for peatlands (Lehner and Döll 2004, *J. Hydrol.* 296; Xu et al. 2018, *Catena* 160).
 
-**Shores** were checked on 20 real coasts at 30 m against WorldCover. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Two kinds of shore still differ from Earth's: the mud coasts beside the largest rivers (the Guianas, the Yukon delta), which the rules give sand because they know no sediment load, and steep forested sounds (British Columbia), a third of which they call cliffs.
+**Shores** were checked on 20 real coasts at 30 m against WorldCover, with an assumed amplitude of 0.7 m for the mean tide. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Two kinds of shore still differ from Earth's: the mud coasts beside the largest rivers (the Guianas, the Yukon delta), which the rules give sand because they know no sediment load, and steep forested sounds (British Columbia), a third of which they call cliffs.
 
 **Borders read off the real Earth**: the forest gives way to tundra at Tw ≈ 12.2 °C in continental lowlands; savanna holds the majority up to A ≈ 2.3; continental grassland up to A ≈ 2.35 where T is 3-7 °C and ≈ 1.75 where it is 7-14 °C (ERA5 has about a tenth more rain than the gauges there, so the rules use slightly lower values).
 
