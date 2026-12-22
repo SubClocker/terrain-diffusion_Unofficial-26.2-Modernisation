@@ -198,4 +198,13 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     return grad;
 }
 
+// What faces the viewer (who looks along v) of a river's waves with normal n. The back of a crest is hidden by the crest
+// itself, but here the surface is straight from one block's corner to the next, and round the edge some of it shows: turned
+// away from the eye it would be a dark slit or a bright mirror all along the crest. So nothing is seen flatter than a part of
+// how still water would be.
+vec3 td_river_facing(vec3 n, vec3 v) {
+    float d = -dot(n, v), least = 0.45 * abs(v.y), over = d - least;
+    return normalize(n - v * (least + 0.5 * (over + sqrt(over * over + 0.0036)) - d));
+}
+
 #endif // TD_PHOTON_RIVER_INCLUDED
