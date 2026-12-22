@@ -575,6 +575,8 @@ In summer the two partly hid each other; a coast at 66° still had a warmest mon
 
 One number for the swing is enough: at all 16 places below the warm and the cold half of the real year are equal within about 1 °C. Ice lowers the yearly mean; it does not make the year lopsided. The side of a polar continent keeps its own cold poleward of 66-74°.
 
+**The sea round a polar continent** has its own row by latitude: 1.5 °C colder than the other side's at 40°, 4 °C at 60°, 5 °C from 70°. The current runs round the continent there and lets no warm water through. The row fades out where most of the ground within 250 km is land. Yearly mean of Earth's sea at 60-64° S: ERA5 −2.4 °C, the old formula −3.0, now −2.5. The row was fitted on Earth south of 38° S, on the only polar continent there is, so it has **no independent check**.
+
 Warmest / coldest month at sea level (°C), Earth's coastlines, a cell of about 30 km at each place:
 
 | Place | ERA5 | Before | Now |
@@ -604,6 +606,7 @@ Typical error over the 16 places: warmest month 6.9 → 3.2 °C, coldest 11.2 �
 
 - **Northern Norway and Iceland** stay 3-6 °C too cold in summer and 8-11 °C in winter. The Atlantic's overturning warms them, and no rule about the shape of the land knows that. An idea for later: a deep ocean that reaches from the tropics to a sea at the ice edge, on the east side of its basin.
 - **Eastern Siberia** is 4-5 °C short in its swing. Cold air pools in its basins under the winter high.
+- **Land on a polar continent's side at 40-60°** (Patagonia) stays about 3 °C off in its yearly mean, as before; only its swing is better.
 - **Sea at 62-70°** still swings by about 13 °C where Earth has 8.
 - A simple wind-driven ocean (Stommel's) was tried for the currents and matched Earth's sea temperatures worse than the rule it was to replace.
 
