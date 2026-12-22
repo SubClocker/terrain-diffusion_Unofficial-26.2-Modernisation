@@ -376,7 +376,7 @@ final class Tenement {
     private void rooms() {
         List<Runnable> later = new ArrayList<>();
         int p = z0 + (z1 - z0 > 10 ? 6 : 5), n = rows.size();
-        int left = 2 * 0 + flats.size() * n;
+        int left = flats.size() * n;
         for (int i = n - 1; i >= 0; i--) for (int[] a : flats) {
             int floor = rows.get(i)[0], beam = rows.get(i)[1];
             Box b = boxes.get(i);
@@ -412,7 +412,11 @@ final class Tenement {
             }
             Room r = in.room(kitchen, floor, beam);
             Direction hw = a[3] == 1 ? Direction.EAST : Direction.WEST;
-            in.hearth(r, a[3] == 1 ? a[2] : a[1], Math.min(kitchen.z1() - 1, Math.max(p + 2, landing)), hw, top());
+            // the flues of the flats below run in the wall behind the hearths above them, under one chimney
+            boolean last = i == n - 1;
+            in.most = 1;   // one fire keeps a flat warm among others: 1500 watts hold 20 to 24 degrees in the middle, 15 to 18 under the roof
+            in.mild = i > 0 && !last;
+            in.hearth(r, a[3] == 1 ? a[2] : a[1], Math.min(kitchen.z1() - 1, Math.max(p + 2, landing)), hw, last ? top() : beam, last);
             if (own > 0) own -= r.beds(own);
             want -= sleepers - own;
             later.add(() -> in.hall(r, false));
