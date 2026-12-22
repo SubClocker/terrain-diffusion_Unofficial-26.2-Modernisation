@@ -112,19 +112,61 @@ two neighbouring rows of a face were moved by different amounts, and where one c
 a plate one block thick was left. Rock that is a single block thick in either horizontal direction is now removed unless
 the ground itself is that thin, and rock is only added where most of the blocks beside it are rock.
 
-FINS_TABLE
+Counted in blocks of steep ground, per 1000 exposed side faces, before · now:
+
+| | One-block pillars | Overhanging one-block slabs | One-block slots |
+|---|---|---|---|
+| Canyonlands | 5.8 · 0.3 | 3.4 · 1.2 | 38 · 10 |
+| Grand Canyon | 2.8 · 0.4 | 4.4 · 2.2 | 25 · 12 |
+| Yosemite Valley | 1.3 · 0.8 | 0.4 · 0.3 | 10 · 6 |
+| Teton Range | 5.5 · 0.6 | 0.3 · 0.3 | 32 · 12 |
+| Endless world, volcanic range (two places) | 1.5 · 0.1 and 3.2 · 0.3 | 1.2 · 0.2 and 0.1 · 0.0 | 20 · 6 and 40 · 20 |
+| Planet, mountains | 0.2 · 0.0 | 0.1 · 0.0 | 11 · 2 |
+
+Free-standing plates larger than six blocks are rare in both (at most 0.05 per 1000 faces) and no block floats.
 
 ## Measured against real ground
 
-REAL_TABLE
+Lidar ground of eleven American landscapes (USGS 3DEP, 3.75 m) was averaged to the 30 m grid of the terrain model and given
+to the mod, which had to put the finer shape back at scale 8. Each cell reads real · before · now, "before" being the mod
+with its drawn gullies and noise, without this model:
+
+| | Median slope (°) | Over 45° (%) | Over 60° (%) | Hillslope length (m) | Crest curvature (1/km) | Roughness at 15 m (m) | at 60 m (m) |
+|---|---|---|---|---|---|---|---|
+| Great Smoky Mountains | 34 · 31 · 32 | 0.7 · 2.2 · 0.9 | 0.0 · 0.0 · 0.0 | 33 · 36 · 48 | 38 · 25 · 28 | 0.53 · 0.56 · 0.42 | 3.3 · 2.8 · 2.9 |
+| Gabilan Range | 16 · 15 · 15 | 0.0 · 0.1 · 0.2 | 0.0 · 0.0 · 0.0 | 85 · 88 · 88 | 8 · 10 · 10 | 0.23 · 0.36 · 0.23 | 1.8 · 1.8 · 1.6 |
+| Valley and Ridge | 10 · 11 · 11 | 0.2 · 0.1 · 0.1 | 0.0 · 0.0 · 0.0 | 110 · 136 · 87 | 6 · 9 · 8 | 0.30 · 0.37 · 0.30 | 1.4 · 1.4 · 1.5 |
+| Driftless Area | 10 · 11 · 11 | 0.1 · 0.1 · 0.0 | 0.0 · 0.0 · 0.0 | 151 · 125 · 123 | 6 · 8 · 7 | 0.26 · 0.38 · 0.32 | 1.4 · 1.6 · 1.4 |
+| White River Badlands | 8 · 8 · 7 | 8.0 · 1.0 · 2.1 | 0.2 · 0.0 · 0.0 | 46 · 75 · 56 | 11 · 10 · 9 | 1.24 · 0.50 · 0.58 | 4.4 · 2.8 · 3.8 |
+| Mesa Verde | 10 · 13 · 11 | 3.6 · 4.0 · 3.3 | 0.7 · 0.2 · 0.4 | 63 · 69 · 67 | 5 · 9 · 7 | 0.64 · 0.61 · 0.49 | 2.8 · 2.3 · 2.6 |
+| San Juan Mountains | 26 · 26 · 24 | 4.5 · 4.5 · 4.4 | 0.6 · 0.4 · 0.5 | 60 · 56 · 66 | 13 · 12 · 11 | 0.89 · 0.64 · 0.47 | 3.0 · 2.4 · 2.3 |
+| Canyonlands | 21 · 24 · 21 | 13.3 · 15.2 · 14.4 | 6.2 · 3.9 · 4.6 | 41 · 49 · 51 | 10 · 10 · 10 | 2.21 · 0.92 · 1.04 | 6.7 · 4.3 · 4.6 |
+| Grand Canyon | 28 · 28 · 25 | 19.8 · 21.3 · 20.2 | 8.8 · 6.8 · 8.3 | 36 · 41 · 44 | 9 · 11 · 12 | 2.08 · 1.01 · 1.56 | 6.9 · 4.7 · 6.1 |
+| Yosemite Valley | 26 · 25 · 25 | 20.3 · 21.8 · 22.7 | 8.8 · 8.7 · 10.2 | 38 · 46 · 37 | 5 · 8 · 7 | 1.94 · 0.92 · 1.69 | 6.9 · 4.7 · 5.5 |
+| Teton Range | 35 · 35 · 33 | 26.9 · 29.0 · 26.2 | 11.6 · 10.3 · 10.1 | 35 · 35 · 35 | 14 · 16 · 16 | 2.18 · 1.01 · 1.83 | 7.4 · 5.0 · 6.8 |
+
+Closer to the real ground than before: roughness at 15 m in 8 of the 11, roughness at 60 m in 8, crest curvature in 7, ground
+over 45° in 7. The median slope and the hillslope length are about as close as they were. Worse than before: hillslopes in
+the Great Smoky Mountains are now too long (48 m for 33 m, and 36 m before), and the San Juan Mountains and Mesa Verde are
+smoother at 15 m than they were and than they should be.
 
 ## Cost
 
-COST
+In the Canyonlands and the Great Smoky Mountains a tile of 256 by 256 blocks took 0.57 and 0.71 s with the model, and 1.1
+to 1.5 s with the drawn gullies it replaces (medians, terrain model not counted, same busy four-core machine, one run after
+the other). The blocks of a chunk cost 13 ms on the planet place both before and now, and removing loose blocks 0.2 to 2 ms
+a chunk.
 
 ## Limits
 
-LIMITS
+- The finest shape is about 7.5 m for hills and one block for rock faces. Rills narrower than that, single boulders and
+  overhangs deeper than a few blocks are not part of this model.
+- Real rock faces are rougher than these at 15 m (half as rough in the Canyonlands), the badlands less steep than real
+  ones (2 % over 45° for 8 %), and the very steepest ground (over 70°) is still scarcer than in the
+  Canyonlands or the Grand Canyon.
+- Valley networks follow the hollows that the 30 m ground already hints at; where that ground is a perfectly even slope,
+  the small valleys on it are the model's own and stay shallow.
+- Landslides are not modelled as events; their part in keeping slopes below the critical gradient is in `Sc`.
 
 ## References
 
