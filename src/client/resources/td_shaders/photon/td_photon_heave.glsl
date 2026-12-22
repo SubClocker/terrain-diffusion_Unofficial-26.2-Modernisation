@@ -1,7 +1,7 @@
 /*
     Terrain Diffusion (added to a local copy of Photon by the mod's patcher).
     Heave of the water surface with the regional weather's waves (td_photon_waves.glsl, td_wave_heave_of): the
-    waves of 4 blocks and longer (the 8 longest), over water deeper than twice to four times their height, softly
+    waves of 4 blocks and longer, over water deeper than twice to four times their height, softly
     limited to 0.11 blocks up and 0.4 down. Replaces Photon's single sine (which also ran along x and the vertical,
     world_pos.xy, instead of x and z). Cheap tests first: most water vertices are not at sea level or have no sea.
     Under the surf's mesh, which has the waves in its shape, the water does not heave.

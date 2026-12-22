@@ -24,6 +24,15 @@ The server's weather gives the wind sea at every place from the wind, the open w
 depth. The client keeps a memory of it: a sea grows with the hours the wind blows, turns after the wind slowly, and
 becomes swell when the wind drops or turns away. Waves run where the wind drives them.
 
+**Whitecaps.** The highest crests of a group spill. White water runs down the front of the crest and stays behind as the
+wave runs on: thick at first, then lace, then threads, gone before the next crest comes. They cover the share of the sea
+measured at sea for the wind (Monahan and O'Muircheartaigh 1980): 0.6 % in a fresh breeze, 4 % at 15 m/s. Where the waves are
+still young or have little open water behind them there are fewer (Zhao and Toba 2001), and short waves, which take in
+little air, leave only a thin veil. In gales the foam lies in streaks along the wind.
+
+**Ripples.** The shortest waves drawn are 5 cm long. They ride on the longer ones, which carry them to and fro, closer
+together on the crests and wider apart in the troughs, and their own crests are short and wander.
+
 **Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
 Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
@@ -180,6 +189,8 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Longuet-Higgins, M.S. and Stewart, R.W. (1961), *The changes in amplitude of short gravity waves on steady non-uniform
   currents*, Journal of Fluid Mechanics 10(4), 529-549; Peregrine, D.H. (1976), *Interaction of water waves and currents*,
   Advances in Applied Mechanics 16, 9-117.
+- Monahan, E.C. and O'Muircheartaigh, I. (1980), *Optimal power-law description of oceanic whitecap coverage dependence on
+  wind speed*, Journal of Physical Oceanography 10(12), 2094-2099.
 - Munk, W.H. (1949), *The solitary wave theory and its application to surf problems*, Annals of the New York Academy of
   Sciences 51, 376-424.
 - Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
@@ -191,3 +202,5 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Whitlock, C.H., Bartlett, D.S. and Gurganus, E.A. (1982), *Sea foam reflectance and influence on optimum wavelength for
   remote sensing of ocean aerosols*, Geophysical Research Letters 9(6), 719-722 (how bright the foam is in Photon).
 - Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.
+- Zhao, D. and Toba, Y. (2001), *Dependence of whitecap coverage on wind and wind-wave properties*, Journal of Oceanography
+  57(5), 603-616.

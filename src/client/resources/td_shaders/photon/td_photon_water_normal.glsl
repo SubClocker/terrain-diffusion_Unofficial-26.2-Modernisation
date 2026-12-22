@@ -75,8 +75,8 @@ vec2 get_water_parallax_coord(
     // where the view ray meets the waves: fixed-point iteration from the flat surface. With the surface heaved,
     // the heave (the longest waves) is already in the geometry: it is taken out
     vec2 o = vec2(0.0);
-    for (int i = 0; i < 4; i++) {
-        float h = td_wave_height(td_wave_state, p0 + o, 16, 4.0 * f, 1e9) * WATER_WAVE_STRENGTH;
+    for (int i = 0; i < int(uWaveSets.z); i++) {
+        float h = td_wave_height(td_wave_state, p0 + o, TD_LAST_HEAVED + 1, 1.5 * f) * WATER_WAVE_STRENGTH;
 #ifdef WATER_DISPLACEMENT
         h -= td_wave_heave_of(td_wave_state, p0 + o, td_wave_scene, surface_y);
 #endif
@@ -111,25 +111,23 @@ vec2 td_river_wind(TdWaveState st, vec2 p, vec2 flow, float footprint, out float
     float w1 = 1.0 - abs(2.0 * ph - 1.0), w2 = 1.0 - w1, norm = 1.0 / sqrt(w1 * w1 + w2 * w2);
     vec2 p1 = p - flow * ((ph - 0.5) * TD_RIVER_CYCLE), p2 = p - flow * ((ph2 - 0.5) * TD_RIVER_CYCLE);
     vec2 grad = vec2(0.0);
-    int n = td_wave_sea_count(), nr = td_wave_ripple_count(), base = int(uWaveSets.x);
-    for (int i = 0; i < n + nr; i++) {
-        bool ripple = i >= n;
-        int at = ripple ? base + i - n : i;
-        vec4 m = td_wave_m(at);
-        if (m.y < 2.0 * f) { if (ripple) break; i = n - 1; continue; }
-        if (m.y > 4.0) continue;   // (a river's fetch raises no longer ones)
-        vec4 k = td_wave_k(at);
-        float kl = length(k.xy);
-        if (kl < 1e-6) continue;
-        vec2 d = k.xy / kl;
-        float a = ripple ? td_wave_amp_ripple(st, k, d, m, mpb) : td_wave_amp_sea(st, k, d, m, mpb).x;
-        float r = dot(flow, d) * kl / max(k.w, 1e-3);
-        if (r <= -0.249) continue;
-        float s = 0.5 + 0.5 * sqrt(1.0 + 4.0 * r);
-        a *= min(1.0 / sqrt(max(s * (s + 2.0 * r), 0.2)), 2.2) * smoothstep(-0.249, -0.20, r) * smoothstep(2.0 * f, 4.0 * f, m.y);
-        float ka = kl * a;
-        grad += ka * d * ((w1 * cos(dot(k.xy, p1) + k.z) + w2 * cos(dot(k.xy, p2) + k.z)) * norm);
-        mss += 0.5 * ka * ka;
+    int n = td_wave_bands();
+    for (int b = TD_LAST_HEAVED + 1; b < n; b++) {   // (a river's fetch raises no longer ones)
+        TdBand k = td_wave_band(b);
+        float lod = td_wave_lod(k, f), sd = td_wave_sd(st, b, mpb);
+        if (lod >= 4.0 || sd <= 0.0) continue;
+        // the band's waves spread some 50 degrees to either side of the wind
+        float along = k.cell.z * mpb / td_wave_omega(k.cell.z), left = 0.0;
+        for (int j = -1; j <= 1; j++) {
+            vec2 d = st.wind_dir + 1.2 * float(j) * vec2(-st.wind_dir.y, st.wind_dir.x);
+            float r = dot(flow, d) / length(d) * along;
+            float s = 0.5 + 0.5 * sqrt(max(1.0 + 4.0 * r, 0.0));
+            float a = min(1.0 / sqrt(max(s * (s + 2.0 * r), 0.2)), 2.2) * smoothstep(-0.249, -0.20, r);
+            left += a * a / 3.0;
+        }
+        float steep = sd * k.cell.w * mpb, turn = td_wave_turned(st, b);
+        grad += steep * sqrt(left) * norm * (w1 * td_wave_sample(b, k, p1, lod, turn).zw + w2 * td_wave_sample(b, k, p2, lod, turn).zw);
+        mss += steep * steep * left * td_wave_kept(k, lod);
     }
     return grad;
 }
@@ -221,10 +219,12 @@ vec3 get_water_normal(
     vec2 xz = td_wave_scene.xz + td_wave_offset;
     TdWaveSurface s = td_wave_surface(td_wave_state, td_wave_p(xz), td_wave_footprint);
     vec3 n = flat_normal.y < 0.0 ? -s.normal : s.normal;
-    float cover = td_wave_foam_cover(td_wave_state, s, td_wave_p(xz), td_wave_world(xz));
-    // (the pattern of the foam: threads and holes where it is thin)
+    float solid;
+    float cover = td_wave_foam_cover(td_wave_state, s, td_wave_p(xz), td_wave_world(xz), solid);
+    // (the pattern of the foam: threads and holes where it is thin; its mean where no pixel shows them)
     vec2 relief;
-    td_wave_foam = cover > 0.004 ? max(td_foam(xz, cover, td_wave_footprint, relief, td_wave_foam_light), cover * cover) : 0.0;
+    td_wave_foam = cover > 0.004 ? max(td_foam(xz, cover, td_wave_footprint, relief, td_wave_foam_light), solid) : 0.0;
+    td_wave_foam = mix(td_wave_foam, 0.8 * cover, smoothstep(0.3, 1.2, td_wave_footprint));
     if (td_wave_foam > 0.0) n = normalize(n - vec3(relief.x, 0.0, relief.y) * td_wave_foam * sign(n.y));
     td_wave_air = clamp(1.5 * cover, 0.0, 1.0);
     // the slopes of the waves left out: Cox & Munk's total for the wind, less what is drawn

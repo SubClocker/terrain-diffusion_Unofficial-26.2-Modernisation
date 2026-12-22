@@ -460,7 +460,8 @@ new sea grows from the new direction. Rivers, ponds and coves get the short-fetc
 moves at its real speed; ripples and cat's-paws follow the gusts; calm water stays glassy. The waves are a sum of
 randomly drawn wavelengths and directions with no common period, so the surface never tiles, however far you look.
 Over shallow water (the depth of the real sea floor) they steepen and break (surf foam), whitecaps cover as much of the
-sea as measured at sea, and in gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
+sea as measured at sea (less where the waves are still young or short of fetch): the highest crests of a group spill, and
+the foam they leave tears into lace and threads behind them. In gales foam lies in streaks along the wind. Switches under **Clouds & Shader Packs → Waves** (Off / Low / Medium / High,
 foam on or off).
 
 **Wind-driven rain, snow and leaves** *(fork)*: rain and snow fall at an angle with the wind and its gusts, in vanilla
