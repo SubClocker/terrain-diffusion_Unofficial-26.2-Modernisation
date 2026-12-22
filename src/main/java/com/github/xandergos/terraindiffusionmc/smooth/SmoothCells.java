@@ -1,0 +1,20 @@
+package com.github.xandergos.terraindiffusionmc.smooth;
+
+/**
+ * What the smooth ground has to know of a block, and nothing else: the surface is a function of these
+ * few bits alone, so a server and a client that hold the same blocks work out the same surface.
+ */
+@FunctionalInterface
+public interface SmoothCells {
+    /** The block fills its cube: ground, or a built block that ground may lean on. */
+    int SOLID = 1;
+    /** A built thing: the ground keeps its cube corners where it touches this block, so that both join without a gap. */
+    int PINS = 2;
+    /** Leaves, which have a surface of their own. */
+    int LEAF = 4;
+    /** Part of the ground surface (a solid block that is not built). */
+    int GROUND = 8;
+
+    /** The bits of the block at (x, y, z). */
+    int at(int x, int y, int z);
+}
