@@ -6432,13 +6432,13 @@ function drawPlaces(g) {
   const roomy = (p, X, Y) => p.buildings >= 8 || km <= 0.12 || !all.some(q => q[0] !== p && q[0].buildings >= p.buildings && Math.abs(q[1] - X) < 100 && Math.abs(q[2] - Y) < 34);
   for (const [p, X, Y, R] of all) {
     const L = VIL_LOOK[p.kind] || VIL_LOOK.hamlet, r = L.r * zoomK, sel = vil.sel === p.id;
-    const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > Math.max(26, 1.6 * r + 6);   // about: only the circle is known in which it stands (a small one would only cover its neighbours)
+    const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > 80;   // about: only the circle is known in which it stands (from farther away a sign will do: circles would cover the map)
     if (m) drawPlan(g, p, m, X - p.x * px, Y - p.z * px, px);
     else if (about) {
       g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.fillStyle = L.fill; g.globalAlpha = alpha * (sel ? 0.22 : 0.1); g.fill(); g.globalAlpha = alpha;
       g.setLineDash([2, 6]); g.lineWidth = 5; g.strokeStyle = 'rgba(255,250,238,0.5)'; g.stroke();
       g.lineWidth = sel ? 3 : 2; g.strokeStyle = sel ? '#ffffff' : 'rgba(38,24,10,0.7)'; g.stroke(); g.setLineDash([]);
-    } else if (R > 16) {   // how far the place and its fields reach
+    } else if (!p.about && R > 16) {   // how far the place and its fields reach
       g.strokeStyle = 'rgba(38,24,10,0.55)'; g.lineWidth = 1.2; g.setLineDash([5, 5]); g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.stroke();
       g.setLineDash([]); g.fillStyle = 'rgba(217,120,60,0.18)'; g.beginPath(); g.arc(X, Y, p.core * px, 0, 2 * Math.PI); g.fill(); g.stroke();
     }
