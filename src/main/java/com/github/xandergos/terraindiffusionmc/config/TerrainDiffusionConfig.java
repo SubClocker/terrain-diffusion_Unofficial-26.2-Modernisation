@@ -125,8 +125,8 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
-     * Whether desert dune fields come from Werner's (1995) sand-slab cellular model (self-organised barchans,
-     * transverse, linear and star dunes, grown once on periodic templates) instead of the drawn dune shapes.
+     * Whether the crescentic desert dunes come from Werner's (1995) sand-slab cellular model (self-organised barchans
+     * and transverse ridges, grown once on periodic templates) instead of the drawn dune shapes. Off by default.
      */
     public static boolean wernerDunes() {
         return readBoolean("worldgen.werner_dunes", DEFAULT_WERNER_DUNES);

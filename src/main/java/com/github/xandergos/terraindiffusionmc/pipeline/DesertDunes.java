@@ -136,9 +136,8 @@ public final class DesertDunes {
     /**
      * The landform the sand answers to, in the layout of {@link LandformMetrics#compute} (channel 0 is not used): height
      * above the mean of the land, its standard deviation, and the share of sea, on the native grid. The means are
-     * taken with a tent window (two box means of radius 16, the same 960 m reach): in the plain box a ridge or a deep sea
-     * floor counts fully the moment it enters, which ended dune fields along straight lines. The sea floor counts as
-     * sea level, so a steep shelf does not starve the dunes of its coast.
+     * taken with a tent window (two box means of radius 16, the same 960 m reach): in a plain box a ridge counts fully the
+     * moment it enters. The sea floor counts as sea level, so a steep shelf does not starve the dunes of its coast.
      */
     static float[] landform(float[] elev, int H, int W) {
         int n = H * W, R = LandformMetrics.R_LARGE / 2;
@@ -283,7 +282,7 @@ public final class DesertDunes {
                 t.wind[q] = U;
                 double px = X + 1000.0 * bil(lat[2], k00, lw, w00, w01, w10, w11);
                 double pz = Z + 1000.0 * bil(lat[3], k00, lw, w00, w01, w10, w11);
-                float h = werner ? wernerHeight(nz, px, pz, U, S, blockM) : duneHeight(nz, px, pz, U, S, blockM);
+                float h = duneHeight(nz, px, pz, U, S, blockM, werner);
                 h *= fade;
                 t.dune[q] = h;
                 big[b] += h;
@@ -351,7 +350,7 @@ public final class DesertDunes {
         Noises nz = noises(seed);
         double px = X + 1000.0 * nz.drift.GetNoise((float) (X / 15000.0), (float) (Z / 15000.0));
         double pz = Z + 1000.0 * nz.drift.GetNoise((float) (X / 15000.0) + 57.3f, (float) (Z / 15000.0) - 31.9f);
-        return werner ? wernerHeight(nz, px, pz, U, S, blockM) : duneHeight(nz, px, pz, U, S, blockM);
+        return duneHeight(nz, px, pz, U, S, blockM, werner);
     }
 
     // ---- Werner (1995) sand-slab dunes ------------------------------------------------------------------
@@ -360,9 +359,9 @@ public final class DesertDunes {
      * Metres per lattice cell of each template. A slab is a third of a cell, so the templates are scaled the same
      * way across and up and keep the model's slopes (slip faces at the angle of repose, shadow zones at 15 deg).
      * The cell sizes put the emergent spacings at real ones: transverse ridges ~250 m (57 cells) and, on the
-     * highest supply, ~500 m; barchans 15-25 m high; linear dunes ~730 m apart (73 cells) and ~60 m high.
+     * highest supply, ~500 m; barchans 15-25 m high.
      */
-    static final float W_TRANSVERSE = 4.4f, W_BARCHAN = 3.75f, W_LINEAR = 10f;
+    static final float W_TRANSVERSE = 4.4f, W_BARCHAN = 3.75f;
 
     /** One template laid out over the world: (a, cr) in metres in the wind frame, height in metres. */
     static float template(Noises nz, WernerDunes.Kind k, double a, double cr, float cellM) {
@@ -373,36 +372,32 @@ public final class DesertDunes {
     }
 
     /**
-     * The dune height (m) from the Werner templates: the regime U and the supply S pick the template as the drawn
-     * shapes do (Fryberger 1979, Wasson and Hyde 1983), and neighbouring types meet in a weighted max. Star dunes and
-     * domes stay the drawn ones: the slab rules pile sand into plain pyramids under winds from several directions,
-     * whatever the cycle of the winds, while real star dunes grow long sinuous arms (the model of Zhang et al. 2012 that
-     * grows them computes the air flow over the dune, which the slab rules leave out).
+     * Crescentic dunes (m) from the Werner templates: barchans on low supply, transverse ridges on high supply, larger
+     * ones on the highest (the wavelength grows with the sand available), meeting in a weighted max. Only these dunes of
+     * a single wind come from the model. Under two winds its linear dunes are blunt bars one or two kilometres long,
+     * where real ones run on for tens; under more winds it piles sand into plain pyramids, whatever the cycle of the
+     * winds, where real star dunes grow long sinuous arms (the model of Zhang et al. 2012 that grows them computes the
+     * air flow over the dune, which the slab rules leave out). Those types stay the drawn ones.
      */
-    static float wernerHeight(Noises nz, double px, double pz, float U, float S, float blockM) {
-        float[] w = familyWeights(U);
-        double a = px * nz.c0 + pz * nz.s0;      // downwind: the templates' x axis
-        double cr = -px * nz.s0 + pz * nz.c0;
+    static float wernerCrescent(Noises nz, double a, double cr, float S) {
+        float wB = 1f - smoothstep(0.22f, 0.38f, S);
         float h = 0f;
-        if (w[0] > 0f) {
-            float wB = 1f - smoothstep(0.22f, 0.38f, S);
-            float hc = 0f;
-            if (wB < 1f) {
-                // larger crescentic ridges on the highest supply (the wavelength grows with the sand available)
-                float mega = smoothstep(0.65f, 0.85f, S), tr = 0f;
-                if (mega < 1f) tr = (1f - mega) * template(nz, WernerDunes.Kind.TRANSVERSE, a, cr, W_TRANSVERSE);
-                if (mega > 0f) tr = Math.max(tr, mega * template(nz, WernerDunes.Kind.TRANSVERSE, a, cr, 2f * W_TRANSVERSE));
-                hc = (1f - wB) * tr;
-            }
-            if (wB > 0f) hc = Math.max(hc, wB * template(nz, WernerDunes.Kind.BARCHAN, a, cr, W_BARCHAN));
-            h = Math.max(h, w[0] * hc);
+        if (wB < 1f) {
+            float mega = smoothstep(0.65f, 0.85f, S), tr = 0f;
+            if (mega < 1f) tr = (1f - mega) * template(nz, WernerDunes.Kind.TRANSVERSE, a, cr, W_TRANSVERSE);
+            if (mega > 0f) tr = Math.max(tr, mega * template(nz, WernerDunes.Kind.TRANSVERSE, a, cr, 2f * W_TRANSVERSE));
+            h = (1f - wB) * tr;
         }
-        if (w[1] > 0f) h = Math.max(h, w[1] * template(nz, WernerDunes.Kind.LINEAR, a, cr, W_LINEAR));
-        if (w[2] > 0f) {
-            float big = smoothstep(0.4f, 0.6f, S);
-            if (big > 0f) h = Math.max(h, w[2] * big * star(nz, a, cr, S, blockM));
-            if (big < 1f) h = Math.max(h, w[2] * (1f - big) * dome(nz, a, cr, S, blockM));
-        }
+        if (wB > 0f) h = Math.max(h, wB * template(nz, WernerDunes.Kind.BARCHAN, a, cr, W_BARCHAN));
+        return h;
+    }
+
+    /** Crescentic dunes (m) drawn from their formulas. */
+    private static float drawnCrescent(Noises nz, double a, double cr, float S, float blockM) {
+        float wB = 1f - smoothstep(0.22f, 0.38f, S);
+        float h = 0f;
+        if (wB < 1f) h = Math.max(h, (1f - wB) * transverse(nz, a, cr, S, blockM));
+        if (wB > 0f) h = Math.max(h, wB * barchan(nz, a, cr, S, blockM));
         return h;
     }
 
@@ -411,18 +406,14 @@ public final class DesertDunes {
     }
 
     /** @param px, pz the position (m) after the domain warp of the wind frame */
-    static float duneHeight(Noises nz, double px, double pz, float U, float S, float blockM) {
+    static float duneHeight(Noises nz, double px, double pz, float U, float S, float blockM, boolean werner) {
         float[] w = familyWeights(U);
         // wind frame: a fixed per-seed direction bent by a smooth domain warp (never a varying rotation)
         double a = px * nz.c0 + pz * nz.s0;      // downwind
         double cr = -px * nz.s0 + pz * nz.c0;    // across the wind
         float h = 0f;
         if (w[0] > 0f) {
-            float wB = 1f - smoothstep(0.22f, 0.38f, S);
-            float hc = 0f;
-            if (wB < 1f) hc = Math.max(hc, (1f - wB) * transverse(nz, a, cr, S, blockM));
-            if (wB > 0f) hc = Math.max(hc, wB * barchan(nz, a, cr, S, blockM));
-            h = Math.max(h, w[0] * hc);
+            h = Math.max(h, w[0] * (werner ? wernerCrescent(nz, a, cr, S) : drawnCrescent(nz, a, cr, S, blockM)));
         }
         if (w[1] > 0f) h = Math.max(h, w[1] * linear(nz, a, cr, S));
         if (w[2] > 0f) {

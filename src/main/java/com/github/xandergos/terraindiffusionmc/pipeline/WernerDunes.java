@@ -204,11 +204,9 @@ public final class WernerDunes {
     /** The dune types grown as templates; the x axis of each is the resultant (or only) sand-moving wind. */
     public enum Kind {
         /** Unidirectional wind, low supply: barchans on bare ground. */
-        BARCHAN(512, 1.5, 250, new Wind[]{new Wind(0, 1)}),
+        BARCHAN(1024, 1.5, 250, new Wind[]{new Wind(0, 1)}),
         /** Unidirectional wind, high supply: transverse (crescentic) ridges. */
-        TRANSVERSE(512, 4.0, 250, new Wind[]{new Wind(0, 1)}),
-        /** Bimodal wind (two winds 135 degrees apart): linear dunes along the resultant. */
-        LINEAR(512, 4.0, 600, new Wind[]{new Wind(67.5, 1), new Wind(-67.5, 1)});
+        TRANSVERSE(1024, 4.0, 250, new Wind[]{new Wind(0, 1)});
 
         final int n;
         final double mean;
@@ -223,14 +221,19 @@ public final class WernerDunes {
         }
     }
 
-    /** A grown template: the time-averaged surface in slabs, periodic in both directions. */
+    /** A grown template: the time-averaged surface in quarter slabs, periodic in both directions. */
     public static final class Template {
         public final int n;
-        public final float[] h;
+        final byte[] h;
 
-        Template(int n, float[] h) {
+        Template(int n, byte[] h) {
             this.n = n;
             this.h = h;
+        }
+
+        Template(int n, float[] slabs) {
+            this(n, new byte[n * n]);
+            for (int c = 0; c < h.length; c++) h[c] = (byte) Math.max(0, Math.min(255, Math.round(slabs[c] * Q)));
         }
 
         /** Bilinear height in slabs at lattice position (u, v) in cells, wrapped. */
@@ -239,9 +242,9 @@ public final class WernerDunes {
             int x0 = Math.floorMod((long) fu, n), y0 = Math.floorMod((long) fv, n);
             int x1 = x0 + 1 == n ? 0 : x0 + 1, y1 = y0 + 1 == n ? 0 : y0 + 1;
             float tx = (float) (u - fu), ty = (float) (v - fv);
-            float a = h[y0 * n + x0] + tx * (h[y0 * n + x1] - h[y0 * n + x0]);
-            float b = h[y1 * n + x0] + tx * (h[y1 * n + x1] - h[y1 * n + x0]);
-            return a + ty * (b - a);
+            float a0 = h[y0 * n + x0] & 0xff, a1 = h[y0 * n + x1] & 0xff, b0 = h[y1 * n + x0] & 0xff, b1 = h[y1 * n + x1] & 0xff;
+            float a = a0 + tx * (a1 - a0), b = b0 + tx * (b1 - b0);
+            return (a + ty * (b - a)) / Q;
         }
     }
 
@@ -250,8 +253,8 @@ public final class WernerDunes {
 
     /**
      * Grows a template from its fixed seed (deterministic): the run, the time average of the last four iterations,
-     * a 3 x 3 binomial filter, a soft floor that turns the streaks of slabs in transit into a thin sheet and, for the
-     * dunes of a single wind, gentle windward sides ({@link #stoss}).
+     * a 3 x 3 binomial filter, a soft floor that turns the streaks of slabs in transit into a thin sheet and gentle
+     * windward sides ({@link #stoss}).
      */
     public static Template grow(Kind k) {
         long seed = 0x5EED_D00EL + k.ordinal() * 7919L;
@@ -282,7 +285,7 @@ public final class WernerDunes {
                 out[y * n + x] = v < 2f ? v * v / 4f : v - 1f;
             }
         }
-        return new Template(n, k.winds.length == 1 ? stoss(out, n) : out);
+        return new Template(n, stoss(out, n));
     }
 
     /** Slope (degrees) of the ramp on the windward side of the crescentic dunes. */
@@ -351,9 +354,7 @@ public final class WernerDunes {
                     int n = in.readInt();
                     byte[] b = new byte[n * n];
                     in.readFully(b);
-                    float[] h = new float[n * n];
-                    for (int c = 0; c < h.length; c++) h[c] = (b[c] & 0xff) / Q;
-                    t[k.ordinal()] = new Template(n, h);
+                    t[k.ordinal()] = new Template(n, b);
                 }
                 return t;
             }
@@ -370,9 +371,7 @@ public final class WernerDunes {
         DataOutputStream out = new DataOutputStream(gz);
         for (Template x : t) {
             out.writeInt(x.n);
-            byte[] b = new byte[x.n * x.n];
-            for (int c = 0; c < b.length; c++) b[c] = (byte) Math.max(0, Math.min(255, Math.round(x.h[c] * Q)));
-            out.write(b);
+            out.write(x.h);
         }
         out.flush();
         gz.finish();
