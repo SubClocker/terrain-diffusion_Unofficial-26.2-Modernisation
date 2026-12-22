@@ -127,8 +127,7 @@ in vec4 td_surf1;   // u, v, 1 on the surf mesh, 1 spray
 in vec3 td_surf_normal;
 
 // (the pattern of the mist moves from frame to frame: temporal anti-aliasing makes it smooth)
-#if !defined TD_SURF_FRAME
-uniform int frameCounter;
+#if !defined TD_SURF_FRAME   // (the program declares the frame counter)
 #define TD_SURF_FRAME float(frameCounter & 63)
 #endif
 
