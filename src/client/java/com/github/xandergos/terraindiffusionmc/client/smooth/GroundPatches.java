@@ -16,13 +16,13 @@ final class GroundPatches {
         if (up > 0.66f) {
             return true;
         }
-        return up > STEEP && up + 0.16f * noise(x * 0.31f, y * 0.31f, z * 0.31f) + 0.06f * noise(x * 0.9f + 40, y * 0.9f, z * 0.9f) > 0.44f;
+        return up > STEEP && up + 0.16f * noise(x * 0.31, y * 0.31, z * 0.31) + 0.06f * noise(x * 0.9 + 40, y * 0.9, z * 0.9) > 0.44f;
     }
 
-    /** Smooth noise, -1 to 1. */
-    private static float noise(float x, float y, float z) {
+    /** Smooth noise, -1 to 1. In double, for places far from the origin. */
+    private static float noise(double x, double y, double z) {
         int xi = (int) Math.floor(x), yi = (int) Math.floor(y), zi = (int) Math.floor(z);
-        float fx = ease(x - xi), fy = ease(y - yi), fz = ease(z - zi), sum = 0;
+        float fx = ease((float) (x - xi)), fy = ease((float) (y - yi)), fz = ease((float) (z - zi)), sum = 0;
         for (int i = 0; i < 8; i++) {
             int a = i & 1, b = i >> 1 & 1, c = i >> 2;
             sum += (a == 0 ? 1 - fx : fx) * (b == 0 ? 1 - fy : fy) * (c == 0 ? 1 - fz : fz) * hash(xi + a, yi + b, zi + c);

@@ -92,15 +92,15 @@ public final class SmoothRules {
             if (!full && is(state, SOFT)) {
                 return SmoothCells.SOLID | SmoothCells.SOFT;
             }
+            if (is(state, BESIDE)) {
+                return 0;
+            }
             if (full && is(state, GROUND)) {
                 return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0)
                         | (is(state, MIXED) ? SmoothCells.THICK | SmoothCells.MIXED : is(state, THICK) ? SmoothCells.THICK : 0);
             }
             if (full) {
                 return SmoothCells.SOLID | SmoothCells.PINS;
-            }
-            if (is(state, BESIDE)) {
-                return 0;
             }
             return is(state, LEVEL) || !state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() ? SmoothCells.PINS : 0;
         } catch (RuntimeException e) {
