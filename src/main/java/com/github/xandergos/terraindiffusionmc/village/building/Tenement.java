@@ -357,10 +357,6 @@ final class Tenement {
     }
 
     private void outside() {
-        for (int[] a : flats) {
-            int x = a[3] == 1 ? a[2] : a[1];
-            if (k.chance(0.6)) k.put(x, 0, z0 - 1, k.flowerPot());
-        }
         new Life(sh).dress(new Box(x0, z0, x1, z1), walk, boxes.get(0), rows.get(0)[0] + 1, false);
     }
 
