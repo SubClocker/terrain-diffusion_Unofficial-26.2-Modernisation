@@ -390,6 +390,7 @@ final class FieldNet {
         double best = 1e9, a = 0;
         for (Road r : roads)
             for (int i = 1; i < r.xs.length; i++) {
+                if (beyond(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i], best)) continue;
                 double[] q = segment(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i]);
                 if (q[0] < best) {
                     best = q[0];
@@ -403,6 +404,15 @@ final class FieldNet {
     static double[] segment(double x, double z, double ax, double az, double bx, double bz) {
         double dx = bx - ax, dz = bz - az, q = dx * dx + dz * dz, u = q < 1e-9 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / q));
         return new double[]{Math.hypot(x - ax - u * dx, z - az - u * dz), u};
+    }
+
+    /**
+     * Whether a piece of a line lies at least {@code d} away by its extent in x or in z alone, with room for rounding:
+     * most pieces are ruled out by this before the distance itself is worked out.
+     */
+    static boolean beyond(double x, double z, double ax, double az, double bx, double bz, double d) {
+        d += 1e-6;
+        return x - Math.max(ax, bx) > d || Math.min(ax, bx) - x > d || z - Math.max(az, bz) > d || Math.min(az, bz) - z > d;
     }
 
     private void field(int[] c, int n, long k) {
@@ -949,6 +959,7 @@ final class FieldNet {
         double best = 1e9, px = 0, pz = 0;
         for (Road r : roads)
             for (int i = 1; i < r.xs.length; i++) {
+                if (beyond(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i], best)) continue;
                 double[] q = segment(x, z, r.xs[i - 1], r.zs[i - 1], r.xs[i], r.zs[i]);
                 if (q[0] >= best) continue;
                 best = q[0];
@@ -957,6 +968,7 @@ final class FieldNet {
             }
         for (double[] l : lanes)
             for (int i = 2; i < l.length; i += 2) {
+                if (beyond(x, z, l[i - 2], l[i - 1], l[i], l[i + 1], best)) continue;
                 double[] q = segment(x, z, l[i - 2], l[i - 1], l[i], l[i + 1]);
                 if (q[0] >= best) continue;
                 best = q[0];

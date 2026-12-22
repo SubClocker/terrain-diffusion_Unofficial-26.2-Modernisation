@@ -129,6 +129,7 @@ final class Fields {
                 double best = 1e9, lx = 0, lz = 0, run = 0;
                 double[] way = null;
                 for (double[] l : lanes) {
+                    if (FieldNet.beyond(px, pz, l[0], l[1], l[2], l[3], best)) continue;
                     double[] q = FieldNet.segment(px, pz, l[0], l[1], l[2], l[3]);
                     if (q[0] >= best) continue;
                     best = q[0];
@@ -152,7 +153,9 @@ final class Fields {
                 best = 1e9;
                 int o = -1;
                 for (int k = 0; k < mid.size(); k++) {
-                    double d = Math.hypot(mid.get(k)[0] - shift - px, mid.get(k)[1] - pz);
+                    double dx = mid.get(k)[0] - shift - px, dz = mid.get(k)[1] - pz;
+                    if (Math.abs(dx) >= best || Math.abs(dz) >= best) continue;   // so is the distance
+                    double d = Math.hypot(dx, dz);
                     if (d < best) {
                         best = d;
                         o = k;
@@ -182,6 +185,7 @@ final class Fields {
         double best = 1e9, dx = 0, dz = 0;
         for (FieldNet.Road r : p.land.roads)
             for (int i = 1; i < r.xs().length; i++) {
+                if (FieldNet.beyond(x, z, r.xs()[i - 1], r.zs()[i - 1], r.xs()[i], r.zs()[i], best)) continue;
                 double[] q = FieldNet.segment(x, z, r.xs()[i - 1], r.zs()[i - 1], r.xs()[i], r.zs()[i]);
                 if (q[0] >= best) continue;
                 best = q[0];
