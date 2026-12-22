@@ -257,7 +257,18 @@ public final class BranchMesh {
             cap(c, n, false);
         } else {
             tube(b, a, n);
-            if (tip) cap(a, n, false);
+            if (tip) {
+                // a twig runs out to a point at the end of its cell, where its leaves begin
+                float e = 0.52f / Math.max(Math.abs(a.nx), Math.max(Math.abs(a.ny), Math.abs(a.nz)));
+                c.x = a.x + a.nx * e;
+                c.y = a.y + a.ny * e;
+                c.z = a.z + a.nz * e;
+                c.nx = a.nx;
+                c.ny = a.ny;
+                c.nz = a.nz;
+                c.r = a.r * 0.5f;
+                tube(a, c, n);
+            }
         }
     }
 

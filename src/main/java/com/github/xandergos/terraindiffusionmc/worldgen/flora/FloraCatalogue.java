@@ -124,6 +124,12 @@ public final class FloraCatalogue {
     }
 
     public final List<Species> all = new ArrayList<>();
+    private final Map<String, Species> byId = new java.util.HashMap<>();
+
+    /** The species of this name; null if there is none. */
+    public Species byId(String id) {
+        return byId.get(id);
+    }
     private final EnumMap<Layer, List<Species>> byLayer = new EnumMap<>(Layer.class);
 
     private static volatile FloraCatalogue instance;

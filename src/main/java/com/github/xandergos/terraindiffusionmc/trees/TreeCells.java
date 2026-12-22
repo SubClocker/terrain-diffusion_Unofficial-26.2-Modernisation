@@ -47,6 +47,20 @@ public final class TreeCells {
         return p.immutable();
     }
 
+    /** The foot of the tree a cell of wood belonged to that has just gone. */
+    static BlockPos footOf(BlockGetter level, BlockPos pos, BlockState was) {
+        if (was.getBlock() instanceof BranchBlock) {
+            int d = was.getValue(BranchBlock.FROM);
+            BlockPos q = pos.offset(Dirs.DX[d], Dirs.DY[d], Dirs.DZ[d]);
+            return isWood(level.getBlockState(q)) ? foot(level, q) : pos;
+        }
+        if (was.getBlock() instanceof TrunkBlock) {
+            BlockPos c = TrunkBlock.core(was, pos), below = coreNear(level, c.below());
+            return below == null ? c : foot(level, below);
+        }
+        return pos;
+    }
+
     /** The trunk core in the layer of pos that carries on straight, or one step aside for leaning trunks; null: none. */
     static BlockPos coreNear(BlockGetter level, BlockPos pos) {
         if (TrunkBlock.coreRadius(level.getBlockState(pos)) > 0) return pos;
@@ -153,6 +167,24 @@ public final class TreeCells {
             }
             inLayer = next;
             steps++;
+        }
+    }
+
+    /** Moves the roots (what ran out from a foot over the ground) from {@code up} to {@code roots}. */
+    static void roots(BlockPos foot, Long2ObjectLinkedOpenHashMap<BlockState> cut, Long2ObjectLinkedOpenHashMap<BlockState> up,
+                      Long2ObjectLinkedOpenHashMap<BlockState> roots) {
+        // parents come before their children in the order of the search
+        var it = up.long2ObjectEntrySet().iterator();
+        while (it.hasNext()) {
+            var e = it.next();
+            BlockPos p = BlockPos.of(e.getLongKey());
+            if (!(e.getValue().getBlock() instanceof BranchBlock) || p.getY() > foot.getY() + 1) continue;
+            int d = e.getValue().getValue(BranchBlock.FROM);
+            if (Dirs.DY[d] == -1 && p.getY() > foot.getY() || (Dirs.DX[d] | Dirs.DZ[d]) == 0) continue;
+            long parent = BlockPos.asLong(p.getX() + Dirs.DX[d], p.getY() + Dirs.DY[d], p.getZ() + Dirs.DZ[d]);
+            if (!roots.containsKey(parent) && !(cut.containsKey(parent) && BlockPos.getY(parent) == foot.getY())) continue;
+            roots.put(e.getLongKey(), e.getValue());
+            it.remove();
         }
     }
 

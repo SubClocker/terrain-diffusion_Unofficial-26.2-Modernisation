@@ -1,12 +1,15 @@
 package com.github.xandergos.terraindiffusionmc.client.trees;
 
 import com.github.xandergos.terraindiffusionmc.trees.FallingTree;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import net.fabricmc.fabric.api.client.model.loading.v1.BlockStateResolver;
 import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.BlockColorRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.minecraft.client.color.block.BlockTintSources;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Client side of living trees: models and falling trees. */
@@ -24,6 +27,8 @@ public final class TreesClient {
                 for (LivingWoodBlock b : new LivingWoodBlock[]{w.branch(), w.trunk()}) context.registerBlockStateResolver(b, all);
             }
         });
+        // seedlings of palms look like young ferns, which take the colour of the grass
+        BlockColorRegistry.register(java.util.List.of(BlockTintSources.grass()), LivingBlocks.seedling);
         EntityRendererRegistry.register(FallingTree.TYPE, FallingTreeRenderer::new);
         ClientPlayNetworking.registerGlobalReceiver(FallingTree.Fall.ID, (fall, context) -> {
             if (FallingTree.RECEIVED.size() > 200) FallingTree.RECEIVED.clear();

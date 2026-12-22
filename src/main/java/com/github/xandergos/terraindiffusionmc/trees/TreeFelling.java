@@ -4,7 +4,7 @@ import com.github.xandergos.terraindiffusionmc.trees.block.BranchBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.TrunkBlock;
-import com.github.xandergos.terraindiffusionmc.trees.core.Dirs;
+import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -81,8 +81,11 @@ public final class TreeFelling {
             TreeCells.layer(level, TrunkBlock.core(was, pos), cut);
         }
         cut.putIfAbsent(pos.asLong(), was);
-        BlockPos foot = pos;
-        // roots stay in the ground: they are not carried by the trunk
+        BlockPos foot = TreeCells.footOf(level, pos, was);
+        TreeRecord tree = LivingTrees.at(level, foot);
+        Long2ObjectLinkedOpenHashMap<BlockState> roots = new Long2ObjectLinkedOpenHashMap<>();
+        TreeCells.roots(foot, cut, up, roots);
+        cut.putAll(roots);   // roots come out with the stump; they are not carried by the trunk
         List<Long> wood = new ArrayList<>(up.size() + cut.size());
         wood.addAll(up.keySet());
         wood.addAll(cut.keySet());
@@ -104,12 +107,58 @@ public final class TreeFelling {
             clear(level, leaves);
         });
         tidy(level, up, leaves);
+        if (tree != null) after(level, foot, tree);
 
         if (up.isEmpty() && leaves.size() < 4) {
             for (ItemStack i : items) Block.popResource(level, pos, i);
             return;
         }
-        FallingTree.start(level, foot, was, up, leaves, items, player == null ? null : player.position());
+        FallingTree.start(level, pos, was, up, leaves, items, player == null ? null : player.position());
+    }
+
+    /** Notes in the register what is left of a tree: a stump of a broadleaf sprouts again, one of a conifer dies. */
+    private static void after(ServerLevel level, BlockPos foot, TreeRecord tree) {
+        BlockState at = level.getBlockState(foot);
+        TreeForm form = TreeForm.get(tree.form);
+        if (!TreeCells.isWood(at) || form == null) {
+            LivingTrees.remove(level, foot, tree);
+            return;
+        }
+        Long2ObjectLinkedOpenHashMap<BlockState> own = new Long2ObjectLinkedOpenHashMap<>(), up = new Long2ObjectLinkedOpenHashMap<>(),
+                leaves = new Long2ObjectLinkedOpenHashMap<>();
+        TreeCells.above(level, foot, at, own, up);
+        List<Long> wood = new ArrayList<>(up.keySet());
+        wood.addAll(own.keySet());
+        wood.add(foot.asLong());
+        TreeCells.leaves(level, wood, leaves);
+        if (leaves.isEmpty() && (form.arch == TreeForm.Arch.LEADER || form.arch == TreeForm.Arch.PALM) && form.flag("sprouts") == 0) {
+            LivingTrees.remove(level, foot, tree);
+            return;
+        }
+        int top = 0;
+        for (long k : wood) top = Math.max(top, BlockPos.getY(k) - foot.getY());
+        tree.height = Math.min(tree.height, top + 1f);
+        tree.years = Math.min(tree.years, TreeLife.yearsAt(form, tree.height, tree.full));
+        tree.flags |= TreeRecord.PRUNED;
+        tree.next = level.getGameTime() + 24000;
+        level.getChunkAt(foot).markUnsaved();
+    }
+
+    /** A dead tree comes down at last: its stem turns over at the foot; nothing drops. */
+    static void collapse(ServerLevel level, BlockPos foot) {
+        BlockState was = level.getBlockState(foot);
+        Long2ObjectLinkedOpenHashMap<BlockState> cut = new Long2ObjectLinkedOpenHashMap<>(), up = new Long2ObjectLinkedOpenHashMap<>();
+        TreeCells.above(level, foot, was, cut, up);
+        cut.putIfAbsent(foot.asLong(), was);
+        Long2ObjectLinkedOpenHashMap<BlockState> roots = new Long2ObjectLinkedOpenHashMap<>();
+        TreeCells.roots(foot, cut, up, roots);
+        cut.putAll(roots);
+        quietly(() -> {
+            clear(level, cut);
+            clear(level, up);
+        });
+        tidy(level, up, cut);
+        if (!up.isEmpty()) FallingTree.start(level, foot, was, up, new Long2ObjectLinkedOpenHashMap<>(), new ArrayList<>(), null);
     }
 
     private static void clear(ServerLevel level, Long2ObjectLinkedOpenHashMap<BlockState> cells) {
@@ -122,7 +171,7 @@ public final class TreeFelling {
     }
 
     /** Vines, moss, pods and snow that hung on the tree or lay on it go with it. */
-    private static void tidy(ServerLevel level, Long2ObjectLinkedOpenHashMap<BlockState> up, Long2ObjectLinkedOpenHashMap<BlockState> leaves) {
+    static void tidy(ServerLevel level, Long2ObjectLinkedOpenHashMap<BlockState> up, Long2ObjectLinkedOpenHashMap<BlockState> leaves) {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
         for (var cells : List.of(up, leaves)) {
             for (long k : cells.keySet()) {

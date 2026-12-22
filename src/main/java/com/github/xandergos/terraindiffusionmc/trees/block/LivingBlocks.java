@@ -16,6 +16,9 @@ import net.minecraft.world.level.material.PushReaction;
 public final class LivingBlocks {
     public static final String MOD_ID = "terrain-diffusion-mc";
 
+    /** The seedling of every tree and shrub. */
+    public static SeedlingBlock seedling;
+
     private LivingBlocks() {
     }
 
@@ -26,6 +29,10 @@ public final class LivingBlocks {
             FlammableBlockRegistry.getDefaultInstance().add(w.branch, 5, 5);
             FlammableBlockRegistry.getDefaultInstance().add(w.trunk, 3, 3);
         }
+        Identifier id = Identifier.fromNamespaceAndPath(MOD_ID, "seedling");
+        seedling = Registry.register(BuiltInRegistries.BLOCK, id, new SeedlingBlock(BlockBehaviour.Properties.of()
+                .setId(ResourceKey.create(Registries.BLOCK, id)).mapColor(net.minecraft.world.level.material.MapColor.PLANT).noCollision()
+                .instabreak().sound(net.minecraft.world.level.block.SoundType.GRASS).pushReaction(PushReaction.DESTROY)));
     }
 
     private static <T extends Block> T add(String name, LivingWood w, java.util.function.Function<BlockBehaviour.Properties, T> f) {

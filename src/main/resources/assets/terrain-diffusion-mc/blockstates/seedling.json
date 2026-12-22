@@ -1,0 +1,46 @@
+{
+  "variants": {
+    "look=oak": {
+      "model": "minecraft:block/oak_sapling"
+    },
+    "look=spruce": {
+      "model": "minecraft:block/spruce_sapling"
+    },
+    "look=birch": {
+      "model": "minecraft:block/birch_sapling"
+    },
+    "look=jungle": {
+      "model": "minecraft:block/jungle_sapling"
+    },
+    "look=acacia": {
+      "model": "minecraft:block/acacia_sapling"
+    },
+    "look=dark_oak": {
+      "model": "minecraft:block/dark_oak_sapling"
+    },
+    "look=cherry": {
+      "model": "minecraft:block/cherry_sapling"
+    },
+    "look=pale_oak": {
+      "model": "minecraft:block/pale_oak_sapling"
+    },
+    "look=mangrove": {
+      "model": "minecraft:block/mangrove_propagule"
+    },
+    "look=azalea": {
+      "model": "minecraft:block/azalea"
+    },
+    "look=shrub": {
+      "model": "minecraft:block/sweet_berry_bush_stage0"
+    },
+    "look=palm": {
+      "model": "minecraft:block/fern"
+    },
+    "look=bamboo": {
+      "model": "minecraft:block/bamboo_sapling"
+    },
+    "look=cactus": {
+      "model": "terrain-diffusion-mc:block/seedling_cactus"
+    }
+  }
+}

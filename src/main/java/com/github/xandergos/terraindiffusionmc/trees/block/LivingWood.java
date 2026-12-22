@@ -76,6 +76,12 @@ public final class LivingWood {
         return stripped != null ? stripped : this;
     }
 
+    /** This wood with its bark on; itself when it never had any. */
+    public LivingWood unstripped() {
+        for (LivingWood w : ALL) if (w.stripped == this) return w;
+        return this;
+    }
+
     public boolean hasBark() {
         return stripped != null;
     }

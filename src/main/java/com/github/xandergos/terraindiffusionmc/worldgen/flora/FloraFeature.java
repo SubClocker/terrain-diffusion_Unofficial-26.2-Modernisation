@@ -16,6 +16,8 @@ import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.For
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Layer;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Species;
 import com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer;
+import com.github.xandergos.terraindiffusionmc.trees.LivingTrees;
+import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
@@ -242,6 +244,118 @@ public final class FloraFeature {
             }
         }
         return out;
+    }
+
+    // ---------------------------------------------------------------------------------------------
+    // questions about single places, for planted trees
+
+    /**
+     * How well a place suits a species, 0..1: the poorest of its climate and site envelopes. {@code worst} is that
+     * axis, {@code low} whether the place lies under (colder, drier...) or over what the species bears.
+     */
+    public record Fit(float value, Axis worst, boolean low) {
+    }
+
+    /** The fields at a place if the terrain there is at hand; null otherwise, and in other worlds. Never waits. */
+    private static FloraFields known(int x, int z) {
+        LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+        if (provider == null) return null;
+        for (int dz = -24; dz <= 24; dz += 24) {
+            for (int dx = -24; dx <= 24; dx += 24) if (LocalTerrainProvider.peekTile(x + dx, z + dz) == null) return null;
+        }
+        return FloraFields.at(provider, x, z);
+    }
+
+    /**
+     * The fit of a place; null where the land's climate is not known. Where the terrain is not at hand the yearly
+     * means of the climate map answer ({@code climate}: annual mean, precipitation, half range of the seasons; may
+     * be null).
+     */
+    public static Fit fit(Species s, int x, int z, float[] climate) {
+        FloraFields f = known(x, z);
+        if (f == null && climate == null) return null;
+        int k = f == null ? 0 : f.k(x, z);
+        float best = 1f;
+        Axis worst = null;
+        boolean low = false;
+        for (Axis a : Axis.values()) {
+            // steps of the ground, height and distance to the sea stand for the climate there, which counts already
+            if (a == Axis.SLOPE || a == Axis.ELEV || a == Axis.COAST) continue;
+            float[] t = s.env(a);
+            if (t == null) continue;
+            if (f == null && (a == Axis.W || a == Axis.SAL || a == Axis.PCV)) continue;
+            float v = f == null ? switch (a) {
+                case DRY -> climate[1] / (20f * Math.max(climate[0], 0f) + 140f) + 0.3f * s.phi;
+                case TMAX -> climate[0] + climate[2];
+                case TMIN -> climate[0] - climate[2];
+                case T -> climate[0];
+                case P -> climate[1];
+                default -> climate[2] / 1.414f;
+            } : switch (a) {
+                case DRY -> f.dry[k] + 1.5f * s.phi * f.w[k];
+                case TMAX -> f.tMax[k];
+                case TMIN -> f.tMin[k];
+                case W -> f.w[k];
+                case SAL -> f.sal[k];
+                case T -> f.t[k];
+                case P -> Math.max(f.p[k], s.riparian ? 2000f * f.w[k] : 0f);
+                case PCV -> f.pCv[k];
+                default -> f.tStd[k];
+            };
+            float q = trap(t, v);
+            if (a == Axis.PCV || a == Axis.TSTD) q = 0.5f + 0.5f * q;   // rhythm of the year: a nuisance, no bar
+            if (q < best) {
+                best = q;
+                worst = a;
+                float b = Float.isNaN(t[1]) ? Float.NEGATIVE_INFINITY : t[1];
+                low = v < b;
+            }
+        }
+        return new Fit(best, worst, low);
+    }
+
+    /**
+     * The woody species that would most likely stand at a place among those {@code of} accepts: by the biome's own
+     * list and the climate; null if none could.
+     */
+    public static Species likely(java.util.function.Predicate<Species> of, int x, int z, float u) {
+        FloraCatalogue cat = FloraCatalogue.get();
+        FloraFields f = known(x, z);
+        FloraZones zones = FloraZones.get();
+        double total = 0;
+        double[] w = new double[cat.all.size()];
+        int k = f == null ? 0 : f.k(x, z);
+        for (Species s : cat.all) {
+            if (s.layer == Layer.F || s.layer == Layer.G || !of.test(s)) continue;
+            double v = 0.0001 * s.weight;
+            if (f != null) {
+                Fit fit = fit(s, x, z, null);
+                float zw = Math.max(zones.allow[f.zoneA[k]][s.index], zones.allow[f.zoneB[k]][s.index]);
+                v += s.weight * s.cover * (0.02 + zw) * Math.pow(Math.max(0.01f, fit.value), 2.5);
+            }
+            w[s.index] = v;
+            total += v;
+        }
+        double t = u * total;
+        for (Species s : cat.all) {
+            t -= w[s.index];
+            if (t < 0 && w[s.index] > 0) return s;
+        }
+        return null;
+    }
+
+    /** Grows the usual block tree of a species at a place (worlds without living trees); false if it does not fit. */
+    public static boolean placeClassic(net.minecraft.server.level.ServerLevel level, Species s, BlockPos pos, RandomSource random) {
+        Resolved r = resolve(level.registryAccess(), FloraCatalogue.get());
+        Form[] forms = s.mature.length > 0 ? s.mature : s.small;
+        if (forms.length == 0) return false;
+        for (int i = 0; i < 3; i++) {
+            Placer p = r.forms.get(forms[random.nextInt(forms.length)]);
+            // the configured tree itself: the placement rules of the wild do not bind a planted one
+            ConfiguredFeature<?, ?> cf = p == null ? null : p.placed != null ? p.placed.feature().value() : p.configured;
+            if (cf != null && cf.place(level, level.getChunkSource().getGenerator(), random, pos)) return true;
+        }
+        return false;
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -487,14 +601,14 @@ public final class FloraFeature {
      * stunted, 1 young, 2 mature, 3 old growth).
      */
     private record Tree(int x, int z, Species sp, Form form, int layer, float radius, float opacity, boolean snag,
-                        boolean dead, boolean exempt, float age, int cls, TreeForm living, float height) {
+                        boolean dead, boolean exempt, float age, int cls, TreeForm living, float height, float full, float years) {
         Tree(int x, int z, Species sp, Form form, int layer, float radius, float opacity, boolean snag,
              boolean dead, boolean exempt, float age, int cls) {
-            this(x, z, sp, form, layer, radius, opacity, snag, dead, exempt, age, cls, null, 0f);
+            this(x, z, sp, form, layer, radius, opacity, snag, dead, exempt, age, cls, null, 0f, 0f, 0f);
         }
 
         Tree suppressed(float share) {
-            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, height * share);
+            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, height * share, full, years * share);
         }
     }
 
@@ -527,7 +641,7 @@ public final class FloraFeature {
     }
 
     /** The living form of a catalogue form, or null while it has none. */
-    private static TreeForm living(Form form) {
+    public static TreeForm living(Form form) {
         String id = form.id();
         if (id.startsWith("cf:")) id = id.substring(id.lastIndexOf('/') + 1);
         if (id.startsWith("minecraft:")) id = id.substring(10);
@@ -1117,7 +1231,13 @@ public final class FloraFeature {
                 plan.wood = u(seed, x, z, 611) < 0.4f ? own : own.stripped();
                 plan.topWood = LivingWood.get("weathered");
             }
-            return LivingTreePlacer.place(level, plan, others);
+            if (!LivingTreePlacer.place(level, plan, others)) return false;
+            if (!plan.dead) {
+                var rec = LivingTrees.add(level, plan.foot, t.sp.id, lf, plan.seed, t.years, t.full, t.height, 0);
+                rec.leanX = plan.leanX;
+                rec.leanZ = plan.leanZ;
+            }
+            return true;
         }
 
         // ------------------------------------------------------------------ woody layers
@@ -1318,14 +1438,15 @@ public final class FloraFeature {
                 }
             }
             TreeForm lf = lives ? living(form) : null;
-            float height = 0f;
+            float height = 0f, full = 0f, years = 0f;
             if (lf != null) {
                 // height by age (Chapman-Richards): fast in youth, levelling off at the site's height
                 float dev = age * (0.55f + 0.45f * sc) * (0.75f + 0.5f * u(seed, x, z, salt + 5));
-                float full = lf.hLo + (lf.hHi - lf.hLo) * (0.7f * u(seed, x, z, salt + 3) + 0.3f * sc);
-                float grown = cls == 0 || layer == L_S || layer == L_U ? 0.75f + 0.25f * Math.min(1f, dev / 20f)
-                        : (float) Math.pow(1 - Math.exp(-3.2 * Math.max(dev, 4f) / lf.years), 1.2);
-                height = Math.max(Math.min(2f, full), full * grown * (0.72f + 0.28f * Math.min(vCold, sc)));
+                full = lf.hLo + (lf.hHi - lf.hLo) * (0.7f * u(seed, x, z, salt + 3) + 0.3f * sc);
+                full *= 0.72f + 0.28f * Math.min(vCold, sc);
+                // shrubs, understory trees and the stunted trees of the cold limit are as old as they are high
+                years = cls == 0 || layer == L_S || layer == L_U ? lf.years * (0.45f + 0.55f * Math.min(1f, dev / 20f)) : Math.max(dev, 4f);
+                height = Math.max(Math.min(2f, full), TreeLife.heightAt(lf, years, full));
                 radius = Math.max(0.6f, height * 0.5f * (lf.radiusOpen + lf.radiusForest));
             }
             boolean snag = false;
@@ -1333,7 +1454,7 @@ public final class FloraFeature {
                 float pSnag = 0.02f + 0.1f * (1f - Math.min(vCold, sc)) + 0.06f * smooth(150f, 350f, age);
                 snag = u(seed, x, z, salt + 7) < pSnag;
             }
-            return new Tree(x, z, s, form, layer, radius, snag || dead ? 0.1f : s.opacity, snag, dead, exempt && !snag, age, cls, lf, height);
+            return new Tree(x, z, s, form, layer, radius, snag || dead ? 0.1f : s.opacity, snag, dead, exempt && !snag, age, cls, lf, height, full, years);
         }
 
         /**

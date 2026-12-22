@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.trees.block;
 
 import com.github.xandergos.terraindiffusionmc.trees.TreeFelling;
+import com.github.xandergos.terraindiffusionmc.trees.TreeLife;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
@@ -16,6 +17,7 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelReader;
 import net.minecraft.world.level.ScheduledTickAccess;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BonemealableBlock;
 import net.minecraft.world.level.block.SimpleWaterloggedBlock;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
@@ -34,7 +36,7 @@ import java.util.List;
  * What branches and trunks have in common: the time a cut takes grows with the thickness, whatever stood on the cut
  * wood comes down ({@link TreeFelling}), an axe takes the bark off, water stays where it was.
  */
-public abstract class LivingWoodBlock extends Block implements SimpleWaterloggedBlock {
+public abstract class LivingWoodBlock extends Block implements SimpleWaterloggedBlock, BonemealableBlock {
     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
 
     public final LivingWood wood;
@@ -128,6 +130,22 @@ public abstract class LivingWoodBlock extends Block implements SimpleWaterlogged
 
     protected void strip(BlockState state, Level level, BlockPos pos) {
         TreeFelling.quietly(() -> level.setBlock(pos, withWood(state, wood.stripped()), Block.UPDATE_ALL));
+    }
+
+    /** Bone meal on the stem helps a young tree along. */
+    @Override
+    public boolean isValidBonemealTarget(LevelReader level, BlockPos pos, BlockState state) {
+        return !(level instanceof ServerLevel s) || TreeLife.feedable(s, pos);
+    }
+
+    @Override
+    public boolean isBonemealSuccess(Level level, RandomSource random, BlockPos pos, BlockState state) {
+        return random.nextFloat() < 0.45f;
+    }
+
+    @Override
+    public void performBonemeal(ServerLevel level, RandomSource random, BlockPos pos, BlockState state) {
+        TreeLife.feed(level, pos);
     }
 
     @Override

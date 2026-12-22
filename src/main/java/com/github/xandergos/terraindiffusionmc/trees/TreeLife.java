@@ -1,0 +1,571 @@
+package com.github.xandergos.terraindiffusionmc.trees;
+
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.SeedlingBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
+import com.github.xandergos.terraindiffusionmc.trees.core.StandingTree;
+import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
+import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
+import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
+import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue;
+import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature;
+import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.tags.BlockTags;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.Fluids;
+
+/**
+ * How living trees grow in a world.
+ *
+ * <p>A game day is about a year of a tree's life at growth speed 1. The height follows the growth curve foresters use
+ * (Chapman and Richards), so a tree shoots up in youth and levels off at the height its place allows; the years run
+ * faster or slower with the season's warmth, the light at the top of the tree and how well climate and soil suit the
+ * species. Whenever the height is a block ahead of the wood, the tree is read back from the world and grown by one
+ * step with the same model that made the forests ({@link TreeGrowth}): towards the light, round walls, never into
+ * anything a player built. Between steps a tree costs one comparison every half minute.
+ */
+public final class TreeLife {
+    /** Ticks of a day. */
+    private static final int DAY = 24000;
+    /** Longest time away from a tree that is made up for (days). */
+    private static final float GAP = 60;
+    private static final int FLAGS = Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_SUPPRESS_DROPS;
+    /** For changes nobody can see (a leaf's distance to the wood). */
+    private static final int HIDDEN = Block.UPDATE_KNOWN_SHAPE | Block.UPDATE_INVISIBLE | Block.UPDATE_SUPPRESS_DROPS;
+
+    private TreeLife() {
+    }
+
+    // ------------------------------------------------------------------ the curve of growth
+
+    /** Height after so many years of a tree that reaches {@code full} (Chapman-Richards). */
+    public static float heightAt(TreeForm f, float years, float full) {
+        return full * (float) Math.pow(1 - Math.exp(-3.2 * Math.max(0f, years) / f.years), 1.2);
+    }
+
+    /** Years it takes to a height. */
+    public static float yearsAt(TreeForm f, float height, float full) {
+        double q = Math.min(0.985, Math.pow(Math.max(0f, height) / Math.max(0.1f, full), 1 / 1.2));
+        return (float) (-Math.log(1 - q) * f.years / 3.2);
+    }
+
+    // ------------------------------------------------------------------ the round
+
+    /** Looks at the trees of a chunk; false if the time ran out before the last. */
+    static boolean look(ServerLevel level, LevelChunk chunk, TreeRecord.Trees trees, long end) {
+        long now = level.getGameTime();
+        for (int i = trees.list.size() - 1; i >= 0; i--) {
+            TreeRecord t = trees.list.get(i);
+            if (now < t.next) continue;
+            if (System.nanoTime() > end) return false;
+            BlockPos foot = new BlockPos(chunk.getPos().getBlockX(t.x), t.y, chunk.getPos().getBlockZ(t.z));
+            if (!visit(level, foot, t, trees, now)) {
+                trees.list.remove(t);
+                chunk.markUnsaved();
+            }
+        }
+        return true;
+    }
+
+    private static int later(RandomSource r, float days) {
+        return Math.max(200, (int) (days * DAY * (0.8f + 0.4f * r.nextFloat())));
+    }
+
+    /** One look at a tree; false when it is no more. */
+    private static boolean visit(ServerLevel level, BlockPos foot, TreeRecord t, TreeRecord.Trees trees, long now) {
+        BlockState at = level.getBlockState(foot);
+        boolean seedling = at.getBlock() instanceof SeedlingBlock;
+        if (!seedling && !TreeCells.isWood(at)) return false;
+        RandomSource random = level.getRandom();
+        TreeForm form = TreeForm.get(t.form);
+        if (form == null) {
+            t.next = now + 20L * DAY;
+            return true;
+        }
+        if (t.seen == 0) {
+            // made with the land: it starts to live now
+            t.seen = now;
+            t.next = now + random.nextInt(DAY);
+            return true;
+        }
+        float days = Math.min(GAP, (now - t.seen) / (float) DAY);
+        t.seen = now;
+        if (t.is(TreeRecord.DEAD)) {
+            t.years += days;
+            t.next = now + later(random, 2);
+            if (t.years > t.full) {
+                TreeFelling.collapse(level, foot);
+                return false;
+            }
+            return true;
+        }
+        float speed = (float) TreeSettings.growthSpeed();
+        float rate = speed * rate(level, foot, t, form);
+        boolean grown = !seedling && t.height >= t.full * 0.97f && !t.is(TreeRecord.PRUNED);
+        if (grown) {
+            // old age runs ten times slower than youth, so that forests keep their face for years of play
+            t.years += 0.1f * days * speed;
+            t.next = now + later(random, 5);
+            return mature(level, foot, t, form, trees, days * speed);
+        }
+        t.years += days * rate;
+        if (seedling && t.fit < 0.05f && random.nextFloat() < days * 0.35f) {
+            // the wrong place altogether: it withers
+            level.setBlock(foot, at.getFluidState().is(Fluids.WATER) ? Blocks.WATER.defaultBlockState()
+                    : level.getBlockState(foot.below()).is(BlockTags.SUPPORTS_VEGETATION) ? Blocks.DEAD_BUSH.defaultBlockState()
+                    : Blocks.AIR.defaultBlockState(), Block.UPDATE_ALL);
+            return false;
+        }
+        float h = Math.min(t.full, heightAt(form, t.years, t.full));
+        float need = seedling ? 2f - t.height : t.height < 4 ? 0.7f : 1f;
+        float at1 = Math.min(t.full, t.height + need);
+        boolean mend = t.is(TreeRecord.PRUNED);
+        if (h >= at1 - 0.01f || mend) {
+            if (seedling && t.is(TreeRecord.CLASSIC)) return classic(level, foot, t, at, random, now);
+            float to = mend ? Math.max(t.height, Math.min(h, t.height + 1f)) : Math.min(h, t.height + 2f);
+            int made = grow(level, foot, t, form, Math.max(to, Math.min(t.full, 2f)), at);
+            LivingTrees.steps++;
+            if (made < 0) {
+                // nothing can grow here now (a roof, a wall): tried again after some days
+                t.years = Math.min(t.years, yearsAt(form, t.height + need, t.full));
+                t.next = now + later(random, 4);
+                return true;
+            }
+            if (mend) {
+                if (made < 3) t.flags &= ~TreeRecord.PRUNED;
+                t.next = now + later(random, Math.max(0.05f, 1.5f / Math.max(0.05f, rate)));
+                return true;
+            }
+        }
+        float left = rate <= 0.0001f ? 5f : (yearsAt(form, Math.min(t.full * 0.98f, t.height + need), t.full) - t.years) / rate;
+        t.next = now + later(random, Math.max(0.01f, Math.min(3f, left * 0.6f)));
+        return true;
+    }
+
+    private static float smooth(float a, float b, float x) {
+        float t = Math.max(0f, Math.min(1f, (x - a) / (b - a)));
+        return t * t * (3 - 2 * t);
+    }
+
+    /** Years of growth a day brings here now, at growth speed 1. */
+    static float rate(ServerLevel level, BlockPos foot, TreeRecord t, TreeForm form) {
+        // warmth of the season: trees rest under 5 degrees and in great heat; the year as a whole gives about one
+        float temp = WeatherService.groundTemperatureAt(foot, 0f);
+        float season = Float.isNaN(temp) ? 1f : 0.12f + 1.28f * smooth(4f, 13f, temp) * (1f - 0.7f * smooth(31f, 40f, temp));
+        FloraCatalogue.Species s = FloraCatalogue.get().byId(t.species);
+        BlockPos top = foot.above(Math.max(1, Math.round(t.height)));
+        float l = Math.max(level.getBrightness(LightLayer.SKY, top), level.getBrightness(LightLayer.BLOCK, top) + 2) / 15f;
+        float light = Math.min(1f, l < 0.3f ? 0f : s == null ? l : s.light(Math.min(1f, (l - 0.2f) / 0.75f)));
+        // under the crowns of taller neighbours
+        float shade = overtopped(level, foot, t, s == null ? 0.4f : s.tau);
+        return (0.15f + 0.85f * t.fit) * season * light * shade;
+    }
+
+    /** 1 in the open, down to what the species' tolerance of shade leaves under higher crowns. */
+    private static float overtopped(ServerLevel level, BlockPos foot, TreeRecord t, float tau) {
+        float[] most = {0f};
+        near(level, foot, t, (o, f, dx, dy, dz) -> {
+            if (o.height + dy < t.height * 1.15f + 1f) return;
+            float r = Math.max(1f, o.height * 0.5f * (f.radiusOpen + f.radiusForest));
+            float d = (float) Math.sqrt(dx * dx + dz * dz) / r;
+            most[0] = Math.max(most[0], 1f - smooth(0.6f, 1.1f, d));
+        });
+        return 1f - most[0] * (0.92f - 0.6f * tau);
+    }
+
+    private interface Other {
+        void at(TreeRecord o, TreeForm f, int dx, int dy, int dz);
+    }
+
+    /** Every other living tree within {@link Neighbours#REACH} blocks. */
+    private static void near(ServerLevel level, BlockPos foot, TreeRecord t, Other out) {
+        int r = Neighbours.REACH;
+        for (int cz = foot.getZ() - r >> 4; cz <= foot.getZ() + r >> 4; cz++) {
+            for (int cx = foot.getX() - r >> 4; cx <= foot.getX() + r >> 4; cx++) {
+                LevelChunk c = level.getChunkSource().getChunkNow(cx, cz);
+                TreeRecord.Trees all = c == null ? null : c.getAttached(LivingTrees.TREES);
+                if (all == null) continue;
+                for (TreeRecord o : all.list) {
+                    if (o == t || o.is(TreeRecord.DEAD) || o.height < 1f) continue;
+                    int dx = (cx << 4) + o.x - foot.getX(), dz = (cz << 4) + o.z - foot.getZ();
+                    if (Math.abs(dx) > r || Math.abs(dz) > r || (dx | dz) == 0) continue;
+                    TreeForm f = TreeForm.get(o.form);
+                    if (f != null) out.at(o, f, dx, o.y - foot.getY(), dz);
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ a step of growth
+
+    /** The surroundings of a standing tree, read from the level as needed and kept for the step. */
+    private static final class Surroundings implements TreeGrowth.Site, StandingTree.Cells {
+        private static final int R = TreeGrowth.RX, W = 2 * R + 1, Y0 = TreeGrowth.Y0, HT = TreeGrowth.Y1 - Y0 + 1;
+        final TreeGrowth growth = new TreeGrowth();
+        final StandingTree tree = new StandingTree();
+        final Neighbours others = new Neighbours();
+        final float[] room = new float[TreeGrowth.SECTORS];
+        private final int[] seen = new int[W * W * HT];
+        private final boolean[] free = new boolean[W * W * HT], dark = new boolean[W * W * HT];
+        private final int[] groundSeen = new int[W * W], ground = new int[W * W];
+        private int stamp;
+        private final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        ServerLevel level;
+        LivingWood wood;
+        int fx, fy, fz;
+
+        void begin(ServerLevel l, BlockPos foot, LivingWood w) {
+            level = l;
+            wood = w;
+            fx = foot.getX();
+            fy = foot.getY();
+            fz = foot.getZ();
+            stamp++;
+        }
+
+        BlockState state(int x, int y, int z) {
+            return level.getBlockState(p.set(fx + x, fy + y, fz + z));
+        }
+
+        @Override
+        public int wood(int x, int y, int z) {
+            BlockState s = state(x, y, z);
+            return s.getBlock() instanceof LivingWoodBlock b && (b.wood == wood || b.wood == wood.stripped()) ? LivingWoodBlock.packed(s) : 0;
+        }
+
+        private int look(int x, int y, int z) {
+            int c = ((y - Y0) * W + z + R) * W + x + R;
+            if (seen[c] != stamp) {
+                seen[c] = stamp;
+                BlockState s = state(x, y, z);
+                free[c] = tree.at(x, y, z) != 0 || yields(s) && !level.isOutsideBuildHeight(p);
+                dark[c] = free[c] && level.getBrightness(LightLayer.SKY, p) < 5 && level.getBrightness(LightLayer.BLOCK, p) < 9;
+            }
+            return c;
+        }
+
+        @Override
+        public boolean free(int x, int y, int z) {
+            if (x < -R || x > R || z < -R || z > R || y < Y0 || y > TreeGrowth.Y1) return false;
+            return free[look(x, y, z)];
+        }
+
+        @Override
+        public float light(int x, int y, int z) {
+            if (x < -R || x > R || z < -R || z > R || y < Y0 || y > TreeGrowth.Y1) return 0f;
+            return dark[look(x, y, z)] ? 0.1f : others.light(x, y, z);
+        }
+
+        @Override
+        public int ground(int x, int z) {
+            if (x < -R || x > R || z < -R || z > R) return 99;
+            int c = (z + R) * W + x + R;
+            if (groundSeen[c] != stamp) {
+                groundSeen[c] = stamp;
+                int y = 3;
+                while (y < 9 && !passable(state(x, y, z))) y++;
+                while (y > -7 && passable(state(x, y - 1, z))) y--;
+                ground[c] = y;
+            }
+            return ground[c];
+        }
+
+        private static boolean passable(BlockState s) {
+            return s.isAir() || s.getBlock() instanceof LivingWoodBlock || s.getBlock() instanceof LeavesBlock || !s.blocksMotion();
+        }
+    }
+
+    private static Surroundings around;
+
+    /** What a growing tree may take the place of; a leaf somebody placed stays. */
+    static boolean yields(BlockState s) {
+        if (s.isAir()) return true;
+        if (s.getBlock() instanceof LeavesBlock) return !s.getValue(LeavesBlock.PERSISTENT);
+        if (s.getBlock() instanceof LivingWoodBlock) return false;
+        return s.is(BlockTags.REPLACEABLE_BY_TREES) || s.getBlock() instanceof SeedlingBlock
+                || s.canBeReplaced() && (s.getFluidState().isEmpty() || s.is(Blocks.WATER));
+    }
+
+    /**
+     * Grows the tree at {@code foot} to the height {@code h} and writes what has changed. Returns the number of new
+     * cells of wood, -1 if there was no way on. Server thread only.
+     */
+    static int grow(ServerLevel level, BlockPos foot, TreeRecord t, TreeForm form, float h, BlockState at) {
+        Surroundings a = around;
+        if (a == null) a = around = new Surroundings();
+        LivingWood wood = at.getBlock() instanceof LivingWoodBlock b ? b.wood.unstripped() : LivingWood.get(form.wood);
+        if (wood == null) return -1;
+        a.begin(level, foot, wood);
+        Neighbours others = a.others;
+        others.begin(h, Math.max(1f, h * form.radiusOpen));
+        near(level, foot, t, (o, f, dx, dy, dz) -> {
+            if (o.height >= 0.35f * h) others.add(dx, dz, dy, o.height, Math.max(1f, o.height * f.radiusOpen), o.height * f.baseForest);
+        });
+        others.room(a.room);
+        TreeGrowth g = a.growth;
+        StandingTree st = a.tree;
+        g.begin(form, t.seed, a, a.room, t.leanX, t.leanZ);
+        st.read(a, g, form.arch == TreeForm.Arch.MULTI);
+        int before = st.count();
+        // the leaves that hang on this tree now
+        Long2ObjectLinkedOpenHashMap<BlockState> old = new Long2ObjectLinkedOpenHashMap<>();
+        if (before > 0) {
+            java.util.ArrayList<Long> cells = new java.util.ArrayList<>(before);
+            for (int i = 0; i < before; i++) cells.add(BlockPos.asLong(a.fx + st.x(i), a.fy + st.y(i), a.fz + st.z(i)));
+            TreeCells.leaves(level, cells, old);
+        }
+        g.step(h, 4, t.full);
+        if (g.woodCount == 0) return -1;
+        int[] made = {0};
+        final Surroundings s = a;
+        TreeFelling.quietly(() -> made[0] = write(level, foot, form, wood, s, old));
+        int top = g.topmost() + 1;
+        boolean stuck = top < h - 2.5f && top < h * 0.8f;
+        t.height = stuck ? Math.max(1f, top) : h;
+        LevelChunk c = level.getChunkAt(foot);
+        c.markUnsaved();
+        return stuck && made[0] < 2 ? -1 : made[0];
+    }
+
+    private static int write(ServerLevel level, BlockPos foot, TreeForm form, LivingWood wood, Surroundings a, Long2ObjectLinkedOpenHashMap<BlockState> old) {
+        TreeGrowth g = a.growth;
+        StandingTree st = a.tree;
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        java.util.HashSet<Long> now = new java.util.HashSet<>(g.woodCount * 2);
+        int made = 0;
+        for (int i = 0; i < g.woodCount; i++) {
+            int x = g.wx[i], y = g.wy[i], z = g.wz[i];
+            p.set(a.fx + x, a.fy + y, a.fz + z);
+            now.add(p.asLong());
+            int was = st.at(x, y, z);
+            if (was == g.w[i]) continue;
+            BlockState is = level.getBlockState(p);
+            if (was == 0) {
+                boolean soil = y <= 0 && is.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
+                if (!soil && !yields(is)) continue;
+                made++;
+            }
+            LivingWood w = is.getBlock() instanceof LivingWoodBlock b && was != 0 ? b.wood : wood;
+            level.setBlock(p, LivingBlocks.state(w, g.w[i], is.getFluidState().is(Fluids.WATER)), FLAGS);
+        }
+        for (int i = 0; i < st.count(); i++) {
+            p.set(a.fx + st.x(i), a.fy + st.y(i), a.fz + st.z(i));
+            if (now.contains(p.asLong())) continue;
+            BlockState is = level.getBlockState(p);
+            if (is.getBlock() instanceof LivingWoodBlock) level.setBlock(p, is.getFluidState().createLegacyBlock(), FLAGS);
+        }
+        BlockState one = LivingTreePlacer.leaves(form.leaves), two = form.leaves2.isEmpty() ? one : LivingTreePlacer.leaves(form.leaves2);
+        if (one.getBlock() instanceof LeavesBlock) {
+            for (int i = 0; i < g.leavesCount; i++) {
+                p.set(a.fx + g.lx[i], a.fy + g.ly[i], a.fz + g.lz[i]);
+                old.remove(p.asLong());
+                BlockState is = level.getBlockState(p);
+                BlockState want = ((g.l[i] & 8) != 0 ? two : one).setValue(LeavesBlock.DISTANCE, Math.max(1, g.l[i] & 7));
+                if (is.getBlock() instanceof LeavesBlock) {
+                    if (is.getValue(LeavesBlock.PERSISTENT)) continue;
+                    int d = Math.min(is.getValue(LeavesBlock.DISTANCE), want.getValue(LeavesBlock.DISTANCE));
+                    if (is.is(one.getBlock()) || is.is(two.getBlock())) {
+                        if (is.getValue(LeavesBlock.DISTANCE) != d) level.setBlock(p, is.setValue(LeavesBlock.DISTANCE, d), HIDDEN);
+                    }
+                    continue;
+                }
+                if (is.getBlock() instanceof LivingWoodBlock || !yields(is)) continue;
+                if (is.getFluidState().is(Fluids.WATER)) want = want.setValue(BlockStateProperties.WATERLOGGED, true);
+                level.setBlock(p, want, FLAGS);
+            }
+        }
+        // leaves that got no light any more, and what lay on them
+        for (var e : old.long2ObjectEntrySet()) {
+            p.set(e.getLongKey());
+            if (level.getBlockState(p) == e.getValue()) level.setBlock(p, e.getValue().getFluidState().createLegacyBlock(), FLAGS);
+        }
+        TreeFelling.tidy(level, new Long2ObjectLinkedOpenHashMap<>(), old);
+        return made;
+    }
+
+    // ------------------------------------------------------------------ grown trees: seeds and death
+
+    private static boolean mature(ServerLevel level, BlockPos foot, TreeRecord t, TreeForm form, TreeRecord.Trees trees, float days) {
+        RandomSource random = level.getRandom();
+        if (!t.is(TreeRecord.PLANTED) && t.years > 0.6f * form.life && random.nextFloat() < 0.25f * days / form.life) {
+            die(level, foot, t, random);
+            return true;
+        }
+        if (TreeSettings.seeding() && random.nextFloat() < 0.03f * Math.min(days, 10f)) sprout(level, foot, t, form, random);
+        return true;
+    }
+
+    /** A tree dies standing: the leaves go, the bark bleaches; some seasons later it comes down. */
+    static void die(ServerLevel level, BlockPos foot, TreeRecord t, RandomSource random) {
+        t.flags |= TreeRecord.DEAD;
+        t.years = 0;
+        t.full = 30 + 60 * random.nextFloat();
+        Long2ObjectLinkedOpenHashMap<BlockState> cut = new Long2ObjectLinkedOpenHashMap<>(), up = new Long2ObjectLinkedOpenHashMap<>(),
+                leaves = new Long2ObjectLinkedOpenHashMap<>();
+        TreeCells.above(level, foot, level.getBlockState(foot), cut, up);
+        cut.putIfAbsent(foot.asLong(), level.getBlockState(foot));
+        java.util.ArrayList<Long> wood = new java.util.ArrayList<>(up.keySet());
+        wood.addAll(cut.keySet());
+        TreeCells.leaves(level, wood, leaves);
+        LivingWood grey = LivingWood.get("weathered");
+        TreeFelling.quietly(() -> {
+            BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+            for (long k : leaves.keySet()) level.setBlock(p.set(k), leaves.get(k).getFluidState().createLegacyBlock(), FLAGS);
+            for (var m : java.util.List.of(cut, up)) {
+                for (var e : m.long2ObjectEntrySet()) {
+                    if (e.getValue().getBlock() instanceof LivingWoodBlock b) level.setBlock(p.set(e.getLongKey()), b.withWood(e.getValue(), grey), FLAGS);
+                }
+            }
+        });
+        TreeFelling.tidy(level, up, leaves);
+        level.getChunkAt(foot).markUnsaved();
+    }
+
+    /** A seed comes up near its mother, where there is open sky, wild ground and room for one more tree. */
+    private static void sprout(ServerLevel level, BlockPos mother, TreeRecord t, TreeForm form, RandomSource random) {
+        double a = random.nextDouble() * 2 * Math.PI, d = 2.5 + random.nextDouble() * Math.max(4, t.height * 1.1);
+        int x = mother.getX() + (int) Math.round(Math.cos(a) * d), z = mother.getZ() + (int) Math.round(Math.sin(a) * d);
+        LevelChunk c = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
+        if (c == null) return;
+        TreeRecord.Trees there = c.getAttached(LivingTrees.TREES);
+        // a wood closes its gaps, but spreads no further than it stood when the land was made
+        if (there == null || there.list.size() >= there.home + there.home / 4 + 1) return;
+        int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING, x, z);
+        if (Math.abs(y - mother.getY()) > 12) return;
+        BlockPos p = new BlockPos(x, y, z);
+        BlockState here = level.getBlockState(p), soil = level.getBlockState(p.below());
+        if (!soil.is(BlockTags.SUPPORTS_VEGETATION) || soil.is(Blocks.FARMLAND) || !here.isAir() && !(here.canBeReplaced() && here.getFluidState().isEmpty())) return;
+        boolean[] crowded = {false};
+        TreeRecord probe = new TreeRecord();
+        near(level, p, probe, (o, f, dx, dy, dz) -> crowded[0] |= dx * dx + dz * dz < Math.max(9f, 0.12f * o.height * o.height));
+        if (crowded[0] || !wild(level, p)) return;
+        plant(level, p, t.species, form, false, t.fit);
+    }
+
+    /** Whether nothing round a place was made by somebody. */
+    static boolean wild(ServerLevel level, BlockPos p) {
+        BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+        for (int dy = -1; dy <= 3; dy++) {
+            for (int dz = -5; dz <= 5; dz++) {
+                for (int dx = -5; dx <= 5; dx++) {
+                    BlockState s = level.getBlockState(q.set(p.getX() + dx, p.getY() + dy, p.getZ() + dz));
+                    if (s.isAir() || s.is(BlockTags.SUBSTRATE_OVERWORLD) || s.getBlock() instanceof LivingWoodBlock) continue;
+                    if (s.getBlock() instanceof LeavesBlock) {
+                        if (s.getValue(LeavesBlock.PERSISTENT)) return false;
+                        continue;
+                    }
+                    if (s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.SAND) || s.is(BlockTags.LOGS) || s.is(Blocks.GRAVEL) || s.is(Blocks.WATER)
+                            || s.is(BlockTags.REPLACEABLE_BY_TREES) || s.is(BlockTags.FLOWERS) || s.is(Blocks.SNOW) || s.is(BlockTags.ICE)
+                            || s.is(Blocks.SANDSTONE) || s.is(BlockTags.TERRACOTTA) || s.getBlock() instanceof net.minecraft.world.level.block.VegetationBlock
+                            || s.getBlock() instanceof net.minecraft.world.level.block.SnowyBlock) {
+                        if (!s.is(Blocks.FARMLAND)) continue;
+                    }
+                    if (s.canBeReplaced() || !s.blocksMotion() && !(s.getBlock() instanceof net.minecraft.world.level.block.BaseRailBlock)
+                            && !(s.getBlock() instanceof net.minecraft.world.level.block.CropBlock) && !s.hasBlockEntity()
+                            && !(s.getBlock() instanceof net.minecraft.world.level.block.TorchBlock)) continue;
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    // ------------------------------------------------------------------ planting
+
+    /** Sets a seedling of a species; {@code fit} is how well the place suits it (0..1). */
+    public static TreeRecord plant(ServerLevel level, BlockPos p, String species, TreeForm form, boolean byHand, float fit) {
+        RandomSource random = level.getRandom();
+        BlockState now = level.getBlockState(p);
+        level.setBlock(p, LivingBlocks.seedling.defaultBlockState().setValue(SeedlingBlock.LOOK, SeedlingBlock.Look.of(form))
+                .setValue(SeedlingBlock.WATERLOGGED, now.getFluidState().is(Fluids.WATER)), Block.UPDATE_ALL);
+        float full = (form.hLo + (form.hHi - form.hLo) * random.nextFloat()) * (0.4f + 0.6f * smooth(0.05f, 0.7f, fit));
+        TreeRecord t = LivingTrees.add(level, p, species, form, random.nextLong(), 0f, full, 0f, byHand ? TreeRecord.PLANTED : 0);
+        t.fit = fit;
+        t.next = level.getGameTime() + 100;
+        return t;
+    }
+
+    /** Bone meal: two or three years at once for a seedling or a young tree. */
+    public static void feed(ServerLevel level, BlockPos at) {
+        BlockPos foot = level.getBlockState(at).getBlock() instanceof SeedlingBlock ? at : TreeCells.foot(level, at);
+        TreeRecord t = LivingTrees.at(level, foot);
+        TreeForm f = t == null ? null : TreeForm.get(t.form);
+        if (f == null) return;
+        t.years += (0.03f + 0.03f * level.getRandom().nextFloat()) * f.years * Math.max(0.2f, t.fit);
+        t.next = 0;
+        LevelChunk c = level.getChunkAt(foot);
+        c.markUnsaved();
+        TreeRecord.Trees all = c.getAttached(LivingTrees.TREES);
+        if (all != null && !visit(level, new BlockPos(c.getPos().getBlockX(t.x), t.y, c.getPos().getBlockZ(t.z)), t, all, level.getGameTime())) all.list.remove(t);
+    }
+
+    /** Whether bone meal does anything to the wood at a place: for trees up to about a third of their height. */
+    public static boolean feedable(ServerLevel level, BlockPos at) {
+        TreeRecord t = LivingTrees.of(level, at);
+        return t != null && !t.is(TreeRecord.DEAD) && t.height < Math.max(4f, 0.35f * t.full);
+    }
+
+    /** A seedling in a world with the usual block trees becomes one of them. */
+    private static boolean classic(ServerLevel level, BlockPos foot, TreeRecord t, BlockState at, RandomSource random, long now) {
+        FloraCatalogue.Species s = FloraCatalogue.get().byId(t.species);
+        if (s == null) return false;
+        level.setBlock(foot, at.getFluidState().createLegacyBlock(), Block.UPDATE_INVISIBLE);
+        if (FloraFeature.placeClassic(level, s, foot, random)) return false;
+        level.setBlock(foot, at, Block.UPDATE_ALL);
+        t.next = now + later(random, 1);
+        return true;
+    }
+
+    /**
+     * A sapling of the game is ready to become a tree: in worlds with living trees it becomes a young living tree of
+     * the species that fits its wood and the place best. Four in a square make one big old tree.
+     */
+    public static boolean fromSapling(ServerLevel level, BlockPos pos, BlockState sapling) {
+        if (!LivingTrees.here(level)) return false;
+        String wood = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(sapling.getBlock()).getPath();
+        String leaves = wood.replace("_sapling", "").replace("_propagule", "") + "_leaves";
+        RandomSource random = level.getRandom();
+        BlockPos square = null;
+        for (int i = 0; i < 4 && square == null; i++) {
+            BlockPos q = pos.offset(-(i & 1), 0, -(i >> 1));
+            boolean all = true;
+            for (int k = 0; k < 4; k++) all &= level.getBlockState(q.offset(k & 1, 0, k >> 1)).is(sapling.getBlock());
+            if (all) square = q;
+        }
+        boolean big = square != null;
+        FloraCatalogue.Species s = FloraFeature.likely(x -> formOf(x, leaves, big) != null, pos.getX(), pos.getZ(), random.nextFloat());
+        if (s == null) return false;
+        TreeForm form = formOf(s, leaves, big);
+        if (big) for (int k = 0; k < 4; k++) level.setBlock(square.offset(k & 1, 0, k >> 1), Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS);
+        FloraFeature.Fit fit = FloraFeature.fit(s, pos.getX(), pos.getZ(), WeatherService.normalsAt(pos));
+        TreeRecord t = plant(level, pos, s.id, form, true, fit == null ? 1f : Math.max(0.2f, fit.value()));
+        t.years = yearsAt(form, 2.05f, t.full);
+        visit(level, pos, t, LivingTrees.of(level.getChunkAt(pos), true), level.getGameTime());
+        return true;
+    }
+
+    /** The living form of a species with these leaves: an old one for {@code big}, else a common one; null if it has none. */
+    private static TreeForm formOf(FloraCatalogue.Species s, String leaves, boolean big) {
+        FloraCatalogue.Form[][] order = big ? new FloraCatalogue.Form[][]{s.old, s.mature} : new FloraCatalogue.Form[][]{s.mature, s.old, s.small};
+        for (FloraCatalogue.Form[] fs : order) {
+            for (FloraCatalogue.Form f : fs) {
+                TreeForm t = FloraFeature.living(f);
+                if (t != null && t.leaves.equals(leaves)) return t;
+            }
+        }
+        return null;
+    }
+}

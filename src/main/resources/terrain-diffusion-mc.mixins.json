@@ -37,6 +37,7 @@
     "SnowAndFreezeFeatureMixin",
     "OpenSeaFeaturesMixin",
     "OpenSeaFreezeMixin",
+    "SaplingBlockLivingMixin",
     "SeaNoFreezeMixin",
     "SpringFeatureMixin",
     "StemBlockFarmingMixin",
