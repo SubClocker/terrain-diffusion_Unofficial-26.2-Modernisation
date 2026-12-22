@@ -114,14 +114,18 @@ final class FloraZones {
                                 zoneOfBiome[b.ordinal()] = (byte) z;
                                 continue;
                             }
+                            // a weight of its own may follow the species: picea:0.2
+                            int colon = id.indexOf(':');
+                            float weight = colon < 0 ? key.equals("core") ? 1f : MINOR : Float.parseFloat(id.substring(colon + 1));
+                            if (colon >= 0) id = id.substring(0, colon);
                             Species s = byId.get(id);
                             if (s == null) throw new IllegalArgumentException("unknown species " + id);
                             switch (key) {
                                 case "core" -> {
-                                    al[s.index] = 1f;
+                                    al[s.index] = weight;
                                     co[s.index] = 1f;
                                 }
-                                case "minor" -> al[s.index] = MINOR;
+                                case "minor" -> al[s.index] = weight;
                                 case "field" -> al[s.index] = 1f;
                                 case "nofield" -> al[s.index] = 0f;
                                 default -> throw new IllegalArgumentException("unknown section " + key);
