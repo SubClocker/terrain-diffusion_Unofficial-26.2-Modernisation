@@ -70,6 +70,11 @@ public final class LocalTerrainProvider {
          */
         public byte[][] bed;
         /**
+         * How fast the river's water runs per column ({@link com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics#speed};
+         * 0 still or no water), or null. Set once, right after construction.
+         */
+        public byte[][] speed;
+        /**
          * Rockfall talus per column ({@link Talus}: sorting zone, loose thickness, height of the source cliff), or null
          * (talus off, small scales). Set once, right after construction, by the tile generator.
          */
@@ -578,7 +583,7 @@ public final class LocalTerrainProvider {
     private static HeightmapData flipRows(HeightmapData d) {
         int H = d.height;
         HeightmapData o = new HeightmapData(flip(d.heightmap, H), flip(d.biomeIds, H), flip(d.regional, H), flip(d.water, H),
-                flip(d.flow, H), d.width, H);
+                flipFlow(d.flow, H), d.width, H);
         o.flora = d.flora == null ? null : d.flora.flipRows();
         if (d.desert != null) {
             o.desert = new byte[H][];
@@ -588,11 +593,29 @@ public final class LocalTerrainProvider {
             o.bed = new byte[H][];
             for (int r = 0; r < H; r++) o.bed[r] = d.bed[H - 1 - r];
         }
+        if (d.speed != null) {
+            o.speed = new byte[H][];
+            for (int r = 0; r < H; r++) o.speed[r] = d.speed[H - 1 - r];
+        }
         if (d.talus != null) o.talus = flip(d.talus, H);
         if (d.shore != null) {
             int W = d.width;
             o.shore = new short[H * W];
             for (int r = 0; r < H; r++) System.arraycopy(d.shore, (H - 1 - r) * W, o.shore, r * W, W);
+        }
+        return o;
+    }
+
+    /** The current of a tile read backwards by rows: the rows, and each direction's z turned round. */
+    private static short[][] flipFlow(short[][] a, int H) {
+        if (a == null) return null;
+        short[][] o = new short[H][];
+        for (int r = 0; r < H; r++) {
+            short[] in = a[H - 1 - r], out = o[r] = new short[in.length];
+            for (int c = 0; c < in.length; c++) {
+                int f = in[c] & 0xffff;
+                out[c] = f <= 1 ? in[c] : (short) (((256 - (f >>> 8) & 0xff) << 8) | (f & 0xff));
+            }
         }
         return o;
     }
@@ -634,11 +657,12 @@ public final class LocalTerrainProvider {
             heights[k] = p[k].height;
         }
         out.flora = FloraGrid.stackRows(grids, heights);
-        boolean shore = false, desert = false, bed = false, talus = false;
+        boolean shore = false, desert = false, bed = false, talus = false, speed = false;
         for (HeightmapData d : p) {
             shore |= d.shore != null;
             desert |= d.desert != null;
             bed |= d.bed != null;
+            speed |= d.speed != null;
             talus |= d.talus != null;
         }
         if (talus) {
@@ -653,6 +677,13 @@ public final class LocalTerrainProvider {
             int row = 0;
             for (HeightmapData d : p) {
                 for (int r = 0; r < d.height; r++, row++) out.bed[row] = d.bed != null ? d.bed[r] : new byte[W];
+            }
+        }
+        if (speed) {
+            out.speed = new byte[H][];
+            int row = 0;
+            for (HeightmapData d : p) {
+                for (int r = 0; r < d.height; r++, row++) out.speed[row] = d.speed != null ? d.speed[r] : new byte[W];
             }
         }
         if (desert) {
@@ -693,6 +724,7 @@ public final class LocalTerrainProvider {
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
         byte[][] bed = a.bed != null || b.bed != null ? new byte[H][W] : null;
+        byte[][] speed = a.speed != null || b.speed != null ? new byte[H][W] : null;
         short[][] talus = a.talus != null || b.talus != null ? new short[H][W] : null;
         int c = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodBlocks();
         for (int r = 0; r < H; r++) {
@@ -711,6 +743,7 @@ public final class LocalTerrainProvider {
                         flow[r][col] = a.flow != null ? a.flow[r][col] : 0;
                     }
                     if (bed != null && a.bed != null) bed[r][col] = a.bed[r][col];
+                    if (speed != null && a.speed != null) speed[r][col] = a.speed[r][col];
                     if (talus != null && a.talus != null) talus[r][col] = a.talus[r][col];
                     continue;
                 }
@@ -729,6 +762,7 @@ public final class LocalTerrainProvider {
                     flow[r][col] = s.flow != null ? s.flow[r][col] : 0;
                 }
                 if (bed != null && s.bed != null) bed[r][col] = s.bed[r][col];
+                if (speed != null && s.speed != null) speed[r][col] = s.speed[r][col];
                 if (talus != null && s.talus != null) talus[r][col] = s.talus[r][col];
             }
         }
@@ -739,6 +773,7 @@ public final class LocalTerrainProvider {
         out.shore = shore;
         out.desert = desert;
         out.bed = bed;
+        out.speed = speed;
         return out;
     }
 
@@ -842,6 +877,7 @@ public final class LocalTerrainProvider {
         short[] shore = a.shore != null || b.shore != null ? new short[H * W] : null;
         byte[][] desert = a.desert != null || b.desert != null ? new byte[H][W] : null;
         byte[][] bed = a.bed != null || b.bed != null ? new byte[H][W] : null;
+        byte[][] speed = a.speed != null || b.speed != null ? new byte[H][W] : null;
         short[][] talus = a.talus != null || b.talus != null ? new short[H][W] : null;
         for (int c = 0; c < W; c++) {
             double t = (c + 0.5) / W;
@@ -859,6 +895,7 @@ public final class LocalTerrainProvider {
                     flow[r][c] = s.flow != null ? s.flow[r][c] : 0;
                 }
                 if (bed != null && s.bed != null) bed[r][c] = s.bed[r][c];
+                if (speed != null && s.speed != null) speed[r][c] = s.speed[r][c];
                 if (talus != null && s.talus != null) talus[r][c] = s.talus[r][c];
             }
         }
@@ -868,6 +905,7 @@ public final class LocalTerrainProvider {
         out.shore = shore;
         out.desert = desert;
         out.bed = bed;
+        out.speed = speed;
         return out;
     }
 
@@ -1456,16 +1494,18 @@ public final class LocalTerrainProvider {
     private static HeightmapData buildHeightmapData(float[] elevFlat, short[] biomeFlat, float[] regionalFlat,
                                                     RiverCarver.Result rivers, int H, int W) {
         short[][] water = null, flow = null;
-        byte[][] bed = null;
+        byte[][] bed = null, speed = null;
         if (rivers != null) {
             short[] wf = cropInner(rivers.water(), H, W), ff = cropInner(rivers.flow(), H, W);
             water = new short[H][W];
             flow = new short[H][W];
             if (rivers.bed() != null) bed = new byte[H][W];
+            speed = new byte[H][W];
             for (int r = 0; r < H; r++) {
                 System.arraycopy(wf, r * W, water[r], 0, W);
                 System.arraycopy(ff, r * W, flow[r], 0, W);
                 if (bed != null) System.arraycopy(rivers.bed(), (r + 1) * (W + 2) + 1, bed[r], 0, W);
+                System.arraycopy(rivers.speed(), (r + 1) * (W + 2) + 1, speed[r], 0, W);
             }
         }
         short[][] heightmap = new short[H][W];
@@ -1480,6 +1520,7 @@ public final class LocalTerrainProvider {
             }
         HeightmapData out = new HeightmapData(heightmap, biomeIds, regional, water, flow, W, H);
         out.bed = bed;
+        out.speed = speed;
         return out;
     }
 }
