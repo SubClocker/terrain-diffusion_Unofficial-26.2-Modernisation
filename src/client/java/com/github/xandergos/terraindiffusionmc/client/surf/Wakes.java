@@ -17,9 +17,10 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Keeps the wakes of whatever stands in the rivers around the player ready for the picture. The client thread reads the
@@ -73,7 +74,7 @@ final class Wakes {
         }
     }
 
-    private static final ExecutorService WORK = Executors.newSingleThreadExecutor(r -> {
+    private static final ScheduledExecutorService WORK = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "Terrain Diffusion wakes");
         t.setDaemon(true);
         t.setPriority(Thread.NORM_PRIORITY - 2);
@@ -92,6 +93,26 @@ final class Wakes {
     private static WakeField field;
     /** What each square of the torus was drawn from: its place and the things' prints. */
     private static final long[] PRINT = new long[TILES * TILES];
+    /** The squares that run from what they showed into what they are to show, in this time (ns), a step at a time. */
+    private static final Fade[] FADES = new Fade[TILES * TILES];
+    private static final long FADE = 800_000_000L, FADE_STEP = 50_000_000L;
+    private static long faded;
+    private static boolean fading;
+
+    /** A square that changes while it is seen: as the river rises and runs faster, or when something is built in it. */
+    private static final class Fade {
+        final int tx, tz;
+        final long since = System.nanoTime();
+        final WakeField.Tile from, to, now = new WakeField.Tile();
+        boolean begun;
+
+        Fade(int tx, int tz, WakeField.Tile from, WakeField.Tile to) {
+            this.tx = tx;
+            this.tz = tz;
+            this.from = from;
+            this.to = to;
+        }
+    }
 
     // between them and the render thread
     private static final ConcurrentLinkedQueue<Ready> READY = new ConcurrentLinkedQueue<>();
@@ -114,6 +135,7 @@ final class Wakes {
         int e = epoch;
         WORK.execute(() -> {
             Arrays.fill(PRINT, 0);
+            Arrays.fill(FADES, null);
             picture = new Ready[TILES * TILES];
             READY.clear();
         });
@@ -369,6 +391,7 @@ final class Wakes {
             }
             if (PRINT[slot] == print && picture[slot] != null && picture[slot].tx == t[0] && picture[slot].tz == t[1]) continue;
             WakeField.Tile tile = field.tile(bx, bz, near);
+            if (fading) fade();
             if (run != epoch) return;
             show(new Ready(t[0], t[1], tile.empty ? null : tile), print);
             n++;
@@ -384,9 +407,54 @@ final class Wakes {
     private static void show(Ready r, long print) {
         int slot = slot(r.tx, r.tz);
         Ready[] next = picture.clone();
+        Ready was = next[slot];
         next[slot] = r;
         picture = next;
         PRINT[slot] = print;
+        Fade f = FADES[slot];
+        FADES[slot] = null;
+        if (r.tile != null && was != null && was.tile != null && was.tx == r.tx && was.tz == r.tz) {
+            FADES[slot] = new Fade(r.tx, r.tz, f == null ? was.tile : f.begun ? f.now : f.from, r.tile);
+            if (!fading) {
+                fading = true;
+                WORK.schedule(Wakes::later, FADE_STEP, TimeUnit.NANOSECONDS);
+            }
+            return;
+        }
+        send(r);
+    }
+
+    private static void later() {
+        fade();
+        if (fading) WORK.schedule(Wakes::later, FADE_STEP, TimeUnit.NANOSECONDS);
+    }
+
+    /** The next step of all that change, when it is time. */
+    private static void fade() {
+        long now = System.nanoTime();
+        if (now - faded < FADE_STEP * 9 / 10) return;
+        faded = now;
+        boolean more = false;
+        for (int k = 0; k < FADES.length; k++) {
+            Fade f = FADES[k];
+            if (f == null) continue;
+            float t = (now - f.since) / (float) FADE;
+            if (t >= 1) {
+                FADES[k] = null;
+                send(new Ready(f.tx, f.tz, f.to));
+                continue;
+            }
+            // (one array for all steps: should the texture get half of one and half of the next, nobody can tell)
+            WakeField.mix(f.from, f.to, Math.max(0, t), f.now);
+            f.begun = true;
+            send(new Ready(f.tx, f.tz, f.now));
+            more = true;
+        }
+        fading = more;
+    }
+
+    private static void send(Ready r) {
+        int slot = slot(r.tx, r.tz);
         // (without a shader pack nobody takes them: only the newest of each place is kept)
         READY.removeIf(o -> slot(o.tx, o.tz) == slot);
         READY.add(r);

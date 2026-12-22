@@ -26,6 +26,7 @@ public class WakeCheck {
         unlike();
         built();
         slack();
+        rising();
         BAD.forEach(b -> System.out.println("FAIL " + b));
         System.out.println(BAD.isEmpty() ? "wakes: PASS" : "wakes: " + BAD.size() + " failed");
         System.exit(BAD.isEmpty() ? 0 : 1);
@@ -228,6 +229,29 @@ public class WakeCheck {
 
     private static double lee(double x, double z, double dx, double dz, WakeShelter.Look l) {
         return WakeShelter.slack(x, z, dx, dz, 4, l);
+    }
+
+    /** The river rises a little and runs faster: every square is drawn anew, and runs into the new picture instead of jumping. */
+    private static void rising() {
+        WakeField.Tile[] was = new WakeField.Tile[2];
+        for (int k = 0; k < 2; k++) {
+            Grid g = river(0, 0, k == 0 ? 2.5 : 2.53, 4);
+            rock(g, 40, 64);
+            rock(g, 44, 69);
+            WakeField f = new WakeField();
+            f.begin();
+            was[k] = f.tile(56, 56, find(g));
+        }
+        double jump = off(texels(was[0].fine), texels(was[1].fine)), step = 0;
+        WakeField.Tile a = was[0];
+        for (int i = 1; i <= 16; i++) {
+            WakeField.Tile b = new WakeField.Tile();
+            WakeField.mix(was[0], was[1], i / 16f, b);
+            step = Math.max(step, off(texels(a.fine), texels(b.fine)));
+            a = b;
+        }
+        check(off(texels(a.fine), texels(was[1].fine)) == 0 && off(texels(a.place), texels(was[1].place)) == 0 && off(texels(a.own), texels(was[1].own)) == 0, "a square that changes ends as the new picture");
+        check(jump > 0 && step < 0.12 * jump, "the river 1 %% faster: at once the picture jumps by %.4f, faded by %.4f at most a step", jump, step);
     }
 
     private static void slack() {

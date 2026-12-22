@@ -133,6 +133,31 @@ final class WakeField {
         return out;
     }
 
+    /**
+     * The picture on its way from one state of a square to the next, {@code t} 0..1: slopes, foam, slack and height run into
+     * each other. Which thing's eddies come by, and at what beat, cannot be half of each: that changes in the middle, where
+     * they are faded down.
+     */
+    static void mix(Tile a, Tile b, float t, Tile to) {
+        t = t * t * (3 - 2 * t);
+        mix(a.fine, b.fine, t, to.fine);
+        mix(a.coarse, b.coarse, t, to.coarse);
+        Tile near = t < 0.5f ? a : b;
+        float much = Math.max(0.02f, Math.abs(1 - 2 * t));
+        System.arraycopy(near.place, 0, to.place, 0, near.place.length);
+        System.arraycopy(near.own, 0, to.own, 0, near.own.length);
+        for (int i = 3; i < to.place.length; i += 4) {
+            float w = Float.float16ToFloat(near.place[i]);
+            to.place[i] = Float.floatToFloat16(Math.min(w, Math.max(1e-3f, w * much)));
+            to.own[i - 1] = Float.floatToFloat16(Float.float16ToFloat(a.own[i - 1]) * (1 - t) + Float.float16ToFloat(b.own[i - 1]) * t);
+        }
+        to.empty = false;
+    }
+
+    private static void mix(short[] a, short[] b, float t, short[] to) {
+        for (int i = 0; i < to.length; i++) to[i] = Float.floatToFloat16(Float.float16ToFloat(a[i]) * (1 - t) + Float.float16ToFloat(b[i]) * t);
+    }
+
     /** The texels of a row, {@link #from}..{@link #to}: those a thing can reach. */
     private int from, to;
 
