@@ -842,7 +842,7 @@ public final class WeatherModel {
 
     /** Share of the hours with at least 0.1 mm/h at a mean rate (mm/h) on a day of mean temperature tDay. */
     public static double rainShare(double rate, double tDay) {
-        return rate > 0 ? Math.min(SHARE_CAP, rate / wetIntensity(tDay)) : 0.0;
+        return rate > 0 ? Math.min(SHARE_CAP, rate / Math.max(LAM_G[LAM_MIN], wetIntensity(tDay))) : 0.0;
     }
 
     /** log λ (mm/h) of the Weibull scale for the table below. */
@@ -850,14 +850,22 @@ public final class WeatherModel {
     private static final int LAM_N = 240;
     /** G(λ) = E[min(X, P_TOP)] / P(X ≥ WET_MM): the mean wet-hour rate a scale λ gives (the rising branch). */
     private static final double[] LAM_G = new double[LAM_N + 1];
+    /** E[min(X, P_TOP)]: the mean rate (mm/h) over a rain area of scale λ, its nearly dry parts included. */
+    private static final double[] LAM_E = new double[LAM_N + 1];
+    /** Most of the field that rain areas may cover. */
+    private static final double AREA_MAX = 0.9;
     private static final int LAM_MIN;
 
     static {
         int best = 0;
         for (int i = 0; i <= LAM_N; i++) {
             double lam = Math.exp(LAM_LO + (LAM_HI - LAM_LO) * i / LAM_N);
-            double mean = 0, n = 400, dx = P_TOP / n;
-            for (int j = 0; j < n; j++) mean += survive((j + 0.5) * dx, lam) * dx;   // E[min(X, c)] = ∫0^c S
+            double mean = 0, n = 400;
+            for (int j = 0; j < n; j++) {   // E[min(X, c)] = ∫0^c S, in steps that are fine where the rates are small
+                double v = (j + 0.5) / n;
+                mean += survive(P_TOP * v * v * v, lam) * 3 * P_TOP * v * v / n;
+            }
+            LAM_E[i] = mean;
             LAM_G[i] = mean / Math.max(1e-300, survive(WET_MM, lam));
             if (LAM_G[i] < LAM_G[best]) best = i;
         }
@@ -868,18 +876,22 @@ public final class WeatherModel {
         return Math.exp(-Math.pow(x / lam, WEIBULL_K));
     }
 
-    /** The Weibull scale whose wet-hour mean (capped at the top level) is I mm/h. */
-    private static double lambdaFor(double I) {
-        int lo = LAM_MIN, hi = LAM_N;
-        if (I <= LAM_G[lo]) return Math.exp(LAM_LO + (LAM_HI - LAM_LO) * lo / LAM_N);
-        if (I >= LAM_G[hi]) return Math.exp(LAM_HI);
+    private static double mean(double k) {
+        int i = Math.min(LAM_N - 1, (int) k);
+        return LAM_E[i] + (LAM_E[i + 1] - LAM_E[i]) * (k - i);
+    }
+
+    /** Where in a rising table a value stands: its index and the way to the next one, from {@code lo} on. */
+    private static double seek(double[] of, double v, int lo) {
+        int hi = LAM_N;
+        if (v <= of[lo]) return lo;
+        if (v >= of[hi]) return hi;
         while (hi - lo > 1) {
             int mid = (lo + hi) >>> 1;
-            if (LAM_G[mid] < I) lo = mid;
+            if (of[mid] < v) lo = mid;
             else hi = mid;
         }
-        double f = (I - LAM_G[lo]) / (LAM_G[hi] - LAM_G[lo]);
-        return Math.exp(LAM_LO + (LAM_HI - LAM_LO) * (lo + f) / LAM_N);
+        return lo + (v - of[lo]) / (of[hi] - of[lo]);
     }
 
     /** Share of the moving field below m (the inverse of the quantile table). */
@@ -902,14 +914,18 @@ public final class WeatherModel {
      * Rain level (0..1, rain = sqrt(P / 8 mm/h)) at moisture m: the rate (mm/h) falls on the share of the moving field
      * with the lowest moisture, sized so that the hours of at least 0.1 mm/h are rate / wetIntensity of the observed
      * share; inside, the rate grows from nothing at the edge to the cores along the Weibull quantiles (the field's
-     * moisture ranks the place within the rain area), so that its mean over the field is the rate: the long-run total is
-     * the climate's (P = moisture convergence + evaporation), never more.
+     * moisture ranks the place within the rain area). The area is the one that gives the rate as its mean over the field;
+     * where that would be more than {@link #AREA_MAX} of it (a wet month in the cold, whose rain is light), it rains
+     * harder instead. So the long-run total is the climate's (P = moisture convergence + evaporation), wet or dry, warm or cold.
      */
     private float rainLevel(float m, boolean tex, double rate, double tDay) {
         if (!(rate > 1e-6)) return 0f;
-        double f = rainShare(rate, tDay);
-        double lam = lambdaFor(rate / f);
-        double area = Math.min(0.9, f / survive(WET_MM, lam));
+        double k = seek(LAM_G, rate / rainShare(rate, tDay), LAM_MIN), area = rate / mean(k);
+        if (area > AREA_MAX) {
+            area = AREA_MAX;
+            k = seek(LAM_E, rate / area, 0);
+        }
+        double lam = Math.exp(LAM_LO + (LAM_HI - LAM_LO) * k / LAM_N);
         double u = below(m, tex);
         if (u >= area) return 0f;
         double p = lam * Math.pow(-Math.log(Math.max(1e-6, u / area)), 1.0 / WEIBULL_K);
