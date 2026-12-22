@@ -1,0 +1,11 @@
+{
+  "replace": false,
+  "values": [
+    "#minecraft:rails",
+    "minecraft:redstone_wire",
+    "#minecraft:pressure_plates",
+    "#minecraft:buttons",
+    "#minecraft:beds",
+    "#minecraft:doors"
+  ]
+}

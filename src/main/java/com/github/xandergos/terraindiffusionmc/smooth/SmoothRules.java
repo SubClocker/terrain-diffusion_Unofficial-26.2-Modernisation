@@ -1,0 +1,128 @@
+package com.github.xandergos.terraindiffusionmc.smooth;
+
+import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockState;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
+/** Which blocks are natural ground, by block tags that data packs can change. */
+public final class SmoothRules {
+    private static final Logger LOG = LoggerFactory.getLogger(SmoothRules.class);
+    /** Natural ground that is drawn as one surface; the part of it that is rock and keeps its edges. */
+    public static final TagKey<Block> GROUND = tag("smooth_ground"), ROCK = tag("smooth_rock");
+    /** Blocks with a body of their own that ground does not have to meet: it may move beside and below them. */
+    public static final TagKey<Block> BESIDE = tag("smooth_beside");
+    /** Blocks without a body that need level ground under them all the same, as rails. */
+    public static final TagKey<Block> LEVEL = tag("smooth_level");
+
+    /** Counts the times the answers were thrown away; never 0. */
+    private static volatile int round = 1;
+    /** What the tags hold in our own files, for a server that does not know them; made when needed. */
+    private static volatile Map<TagKey<Block>, Set<Block>> own;
+
+    private SmoothRules() {
+    }
+
+    private static TagKey<Block> tag(String name) {
+        return TagKey.create(Registries.BLOCK, Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, name));
+    }
+
+    /** The {@link SmoothCells} bits of a block. From any thread. */
+    public static int bits(BlockState state) {
+        SmoothState s = (SmoothState) (Object) state;
+        int known = s.terrainDiffusion$smooth(), now = round;
+        if (known >>> 8 != now) {
+            known = now << 8 | find(state);
+            s.terrainDiffusion$smooth(known);
+        }
+        return known & 255;
+    }
+
+    /** The tags were loaded: everything is looked up again. */
+    static void changed() {
+        own = null;
+        round = round + 1 & 0xFFFFFF | 1;
+    }
+
+    private static int find(BlockState state) {
+        if (state.isAir()) {
+            return 0;
+        }
+        try {
+            boolean full = state.isSolidRender();
+            if (full && is(state, GROUND)) {
+                return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0);
+            }
+            if (full) {
+                return SmoothCells.SOLID | SmoothCells.PINS;
+            }
+            if (is(state, BESIDE)) {
+                return 0;
+            }
+            return is(state, LEVEL) || !state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty() ? SmoothCells.PINS : 0;
+        } catch (RuntimeException e) {
+            // a block that has to see the world to know its shape
+            return SmoothCells.PINS;
+        }
+    }
+
+    private static boolean is(BlockState state, TagKey<Block> tag) {
+        return BuiltInRegistries.BLOCK.get(GROUND).isPresent() ? state.is(tag) : own().get(tag).contains(state.getBlock());
+    }
+
+    private static Map<TagKey<Block>, Set<Block>> own() {
+        Map<TagKey<Block>, Set<Block>> all = own;
+        if (all == null) {
+            all = new HashMap<>();
+            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, BESIDE, LEVEL}) {
+                Set<Block> blocks = new HashSet<>();
+                read(tag.location(), blocks);
+                all.put(tag, blocks);
+            }
+            own = all;
+        }
+        return all;
+    }
+
+    private static void read(Identifier tag, Set<Block> to) {
+        String file = "/data/" + tag.getNamespace() + "/tags/block/" + tag.getPath() + ".json";
+        try (InputStream in = SmoothRules.class.getResourceAsStream(file)) {
+            if (in == null) {
+                return;
+            }
+            Reader text = new InputStreamReader(in, StandardCharsets.UTF_8);
+            for (JsonElement e : JsonParser.parseReader(text).getAsJsonObject().getAsJsonArray("values")) {
+                String name = e.isJsonObject() ? e.getAsJsonObject().get("id").getAsString() : e.getAsString();
+                if (!name.startsWith("#")) {
+                    BuiltInRegistries.BLOCK.getOptional(Identifier.parse(name)).ifPresent(to::add);
+                } else if (name.startsWith("#" + TerrainDiffusionMc.MOD_ID + ":")) {
+                    read(Identifier.parse(name.substring(1)), to);
+                } else {
+                    BuiltInRegistries.BLOCK.get(TagKey.create(Registries.BLOCK, Identifier.parse(name.substring(1))))
+                            .ifPresent(blocks -> blocks.stream().map(Holder::value).forEach(to::add));
+                }
+            }
+        } catch (java.io.IOException | RuntimeException e) {
+            LOG.warn("Could not read the block tag {}", tag, e);
+        }
+    }
+}

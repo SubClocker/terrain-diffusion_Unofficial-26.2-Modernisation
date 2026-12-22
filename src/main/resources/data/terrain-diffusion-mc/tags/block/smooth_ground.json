@@ -1,0 +1,17 @@
+{
+  "replace": false,
+  "values": [
+    "#terrain-diffusion-mc:smooth_rock",
+    "#minecraft:substrate_overworld",
+    "minecraft:sand",
+    "minecraft:red_sand",
+    "minecraft:gravel",
+    "minecraft:clay",
+    "minecraft:packed_mud",
+    "minecraft:snow_block",
+    "minecraft:sculk",
+    "#minecraft:nylium",
+    "minecraft:soul_sand",
+    "minecraft:soul_soil"
+  ]
+}

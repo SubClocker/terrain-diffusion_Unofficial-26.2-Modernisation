@@ -1,5 +1,8 @@
 package com.github.xandergos.terraindiffusionmc.smooth;
 
+import org.joml.Vector3f;
+import org.jspecify.annotations.Nullable;
+
 import java.util.Arrays;
 
 /**
@@ -22,7 +25,7 @@ public final class SurfaceCollider {
     static final byte[][] FACES = {
             {0, 0, 1, 0, 0, 0, 1, 0, 0, 1, 0, 1}, {0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0}, {1, 1, 0, 1, 0, 0, 0, 0, 0, 0, 1, 0},
             {0, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1}, {0, 1, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1}, {1, 1, 1, 1, 0, 1, 1, 0, 0, 1, 1, 0}};
-    private static final int[] SX = {0, 0, 0, 0, -1, 1}, SY = {-1, 1, 0, 0, 0, 0}, SZ = {0, 0, -1, 1, 0, 0};
+    static final int[] SX = {0, 0, 0, 0, -1, 1}, SY = {-1, 1, 0, 0, 0, 0}, SZ = {0, 0, -1, 1, 0, 0};
 
     /** Where the coordinates of the faces start: whole blocks, so that they are exact as floats. */
     private final int ox, oy, oz;
@@ -37,31 +40,39 @@ public final class SurfaceCollider {
     private double low, high;
     private double riseNormal;
 
-    /** Collects the faces of the ground that a box within these bounds can touch. */
-    public SurfaceCollider(SurfaceStore store, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+    private SurfaceCollider(int x, int y, int z) {
+        ox = x;
+        oy = y;
+        oz = z;
+    }
+
+    /**
+     * Collects the faces of the ground that a box within these bounds can touch, of all blocks that are
+     * no longer cubes. Null if there are none.
+     */
+    public static SurfaceCollider near(SurfaceView view, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
         // faces reach half a block out of their block
         int x0 = floor(minX - 0.5), y0 = floor(minY - 0.5), z0 = floor(minZ - 0.5);
         int x1 = floor(maxX + 0.5), y1 = floor(maxY + 0.5), z1 = floor(maxZ + 0.5);
-        ox = x0;
-        oy = y0;
-        oz = z0;
-        for (int y = y0; y <= y1; y++) {
-            for (int z = z0; z <= z1; z++) {
-                for (int x = x0; x <= x1; x++) {
-                    if ((store.cell(x, y, z) & SmoothCells.GROUND) == 0) {
-                        continue;
-                    }
-                    for (int side = 0; side < 6; side++) {
-                        if ((store.cell(x + SX[side], y + SY[side], z + SZ[side]) & SmoothCells.SOLID) == 0) {
-                            add(store, x, y, z, side);
-                        }
-                    }
+        if (view instanceof SurfaceStore store && !store.anyShaped(x0, y0, z0, x1, y1, z1)) {
+            return null;
+        }
+        SurfaceCollider c = new SurfaceCollider(x0, y0, z0);
+        float ax = (float) (minX - x0 - SLACK), ay = (float) (minY - y0 - SLACK), az = (float) (minZ - z0 - SLACK);
+        float bx = (float) (maxX - x0 + SLACK), by = (float) (maxY - y0 + SLACK), bz = (float) (maxZ - z0 + SLACK);
+        view.each(x0, y0, z0, x1, y1, z1, (x, y, z, open) -> {
+            for (; open != 0; open &= open - 1) {
+                c.add(view, x, y, z, Integer.numberOfTrailingZeros(open));
+                int o = 12 * (c.count - 1);
+                if (c.outside(o, ax, bx) || c.outside(o + 1, ay, by) || c.outside(o + 2, az, bz)) {
+                    c.count--;
                 }
             }
-        }
+        });
+        return c.count == 0 ? null : c;
     }
 
-    private void add(SurfaceStore store, int x, int y, int z, int side) {
+    private void add(SurfaceView view, int x, int y, int z, int side) {
         if (count == owner.length) {
             owner = Arrays.copyOf(owner, 2 * count);
             at = Arrays.copyOf(at, 24 * count);
@@ -69,10 +80,10 @@ public final class SurfaceCollider {
         byte[] f = FACES[side];
         int o = 12 * count;
         for (int i = 0; i < 12; i += 3) {
-            int cx = x + f[i], cy = y + f[i + 1], cz = z + f[i + 2], move = store.corner(cx, cy, cz);
-            at[o + i] = cx - ox + SurfaceStore.x(move);
-            at[o + i + 1] = cy - oy + SurfaceStore.y(move);
-            at[o + i + 2] = cz - oz + SurfaceStore.z(move);
+            int cx = x + f[i], cy = y + f[i + 1], cz = z + f[i + 2], move = view.corner(cx, cy, cz);
+            at[o + i] = cx - ox + SurfaceView.moveX(move);
+            at[o + i + 1] = cy - oy + SurfaceView.moveY(move);
+            at[o + i + 2] = cz - oz + SurfaceView.moveZ(move);
         }
         if (span(o, 3, 9) < span(o, 0, 6)) {
             // folded along the shorter diagonal, as it is drawn
@@ -271,6 +282,40 @@ public final class SurfaceCollider {
                     best = high;
                     double nx = facing(o, t, 1, 2), nz = facing(o, t, 0, 1);
                     riseNormal = up / Math.sqrt(up * up + nx * nx + nz * nz);
+                }
+            }
+        }
+        return best;
+    }
+
+    /**
+     * The height of the ground facing up at (x, z) that is nearest to y; NaN if there is none within {@code away}.
+     *
+     * @param normal if not null, gets the direction straight out of it
+     */
+    double top(double x, double y, double z, double away, @Nullable Vector3f normal) {
+        double best = Double.NaN, px = x - ox, py = y - oy, pz = z - oz;
+        for (int f = 0; f < count; f++) {
+            int o = 12 * f;
+            for (int t = 3; t < 9; t += 3) {
+                double ux = at[o + t] - at[o], uy = at[o + t + 1] - at[o + 1], uz = at[o + t + 2] - at[o + 2];
+                double vx = at[o + t + 3] - at[o], vy = at[o + t + 4] - at[o + 1], vz = at[o + t + 5] - at[o + 2];
+                double up = uz * vx - ux * vz;
+                if (up <= 1.0e-9) {
+                    continue;
+                }
+                double dx = px - at[o], dz = pz - at[o + 2];
+                double a = (dz * vx - dx * vz) / up, b = (uz * dx - ux * dz) / up;
+                if (a < -SLACK || b < -SLACK || a + b > 1 + SLACK) {
+                    continue;
+                }
+                double h = at[o + 1] + a * uy + b * vy;
+                if (Math.abs(h - py) <= away) {
+                    away = Math.abs(h - py);
+                    best = h + oy;
+                    if (normal != null) {
+                        normal.set((float) (uy * vz - uz * vy), (float) up, (float) (ux * vy - uy * vx)).normalize();
+                    }
                 }
             }
         }

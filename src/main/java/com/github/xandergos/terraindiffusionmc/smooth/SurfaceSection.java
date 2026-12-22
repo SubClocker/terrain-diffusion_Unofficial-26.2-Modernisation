@@ -31,8 +31,10 @@ public final class SurfaceSection {
         }
     }
 
-    /** Full blocks, rock and pinning blocks, a row along x per (y, z). */
-    private final int[] full = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
+    /** Full blocks, ground, rock and pinning blocks, a row along x per (y, z). */
+    private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
+    /** The corners that moved, a row along x per (y, z). */
+    private final int[] moved = new int[CORNERS * CORNERS];
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
@@ -41,6 +43,7 @@ public final class SurfaceSection {
     /** Forgets all blocks. */
     public void clear() {
         Arrays.fill(full, 0);
+        Arrays.fill(ground, 0);
         Arrays.fill(rock, 0);
         Arrays.fill(pins, 0);
     }
@@ -50,6 +53,9 @@ public final class SurfaceSection {
         int row = (y + EDGE) * SIDE + z + EDGE, bit = 1 << x + EDGE;
         if ((bits & SmoothCells.SOLID) != 0) {
             full[row] |= bit;
+            if ((bits & SmoothCells.GROUND) != 0) {
+                ground[row] |= bit;
+            }
             if ((bits & SmoothCells.ROCK) != 0) {
                 rock[row] |= bit;
             }
@@ -78,6 +84,7 @@ public final class SurfaceSection {
     /** Works out the corners after the blocks are set. Returns how many lie on the surface. */
     public int solve() {
         Arrays.fill(slot, 0);
+        Arrays.fill(moved, 0);
         count = 0;
         for (int y = 0; y < CORNERS; y++) {
             for (int z = 0; z < CORNERS; z++) {
@@ -112,6 +119,27 @@ public final class SurfaceSection {
         }
         System.arraycopy(one, 0, data, N * count, N);
         slot[(y * CORNERS + z) * CORNERS + x] = ++count;
+        if ((one[0] | one[1] | one[2]) != 0) {
+            moved[y * CORNERS + z] |= 1 << x;
+        }
+    }
+
+    /** The corners of a row that moved: a bit for each x from 0 to 16. */
+    public int moved(int y, int z) {
+        return moved[y * CORNERS + z];
+    }
+
+    /** The ground blocks of a row that are no longer cubes, for having a corner that moved: a bit for each x from 0 to 15. */
+    public int shaped(int y, int z) {
+        int i = y * CORNERS + z, m = moved[i] | moved[i + 1] | moved[i + CORNERS] | moved[i + CORNERS + 1];
+        return m == 0 ? 0 : (m | m >> 1) & ground[(y + EDGE) * SIDE + z + EDGE] >> EDGE & 0xFFFF;
+    }
+
+    /** The sides of a block that show, a bit for each by the ordinal of its direction (down, up, north, south, west, east). */
+    public int open(int x, int y, int z) {
+        int r = (y + EDGE) * SIDE + z + EDGE, b = x + EDGE;
+        return ~(full[r - SIDE] >> b & 1 | (full[r + SIDE] >> b & 1) << 1 | (full[r - 1] >> b & 1) << 2 | (full[r + 1] >> b & 1) << 3
+                | (full[r] >> b - 1 & 1) << 4 | (full[r] >> b + 1 & 1) << 5) & 63;
     }
 
     /** How many of the eight blocks around a corner are set. */
