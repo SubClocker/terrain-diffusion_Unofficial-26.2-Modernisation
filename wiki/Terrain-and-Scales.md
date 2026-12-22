@@ -230,6 +230,9 @@ In worlds created with terrain version 2 or newer the mod fixes this:
 
 At scale 1 (one block per model pixel) there is no staircase to smooth.
 
+Beaches lie only on water that is joined to the sea. A dip in the land that reaches below sea level but is shut off from
+the sea (up to about 1 km long) gets no beach of its own: its ground and its biome stay as they are.
+
 ## Wave-shaped coasts
 
 With `worldgen.coastline_evolution=true`, waves rework the sandy shores: bays between headlands round off, sand travels
