@@ -56,11 +56,17 @@ final class ExplorerSettlements {
 
     /** A square: its settlements, and the roads that start at them (each road belongs to its lower-id end). */
     private static final class Area {
+        /** The world it is of ({@link #key}): nothing read in another one goes in here. */
+        final String of;
         /** Null: not surveyed yet. */
         volatile List<SettlementIndex.Settlement> places;
         volatile List<RoadNetwork.Link> roads;
         /** The survey failed: not tried again before this ({@link System#nanoTime}). */
         volatile long notBefore = System.nanoTime();
+
+        Area(String of) {
+            this.of = of;
+        }
 
         boolean may() {
             return System.nanoTime() - notBefore >= 0;
@@ -101,9 +107,12 @@ final class ExplorerSettlements {
         return n > 0 ? Math.floorMod(b + n / 2, n) - n / 2 : b;
     }
 
+    /** Which world is being played, replaceable for tools. */
+    static volatile java.util.function.Supplier<String> worldKey = ExplorerTiles::worldKey;
+
     /** What the kept squares belong to. */
     static String key() {
-        return ExplorerTiles.worldKey() + "-" + SettlementIndex.rarity() + "-" + SettlementIndex.enabled() + "-" + RoadNetwork.enabled();
+        return worldKey.get() + "-" + SettlementIndex.rarity() + "-" + SettlementIndex.enabled() + "-" + RoadNetwork.enabled();
     }
 
     /** The square (a, b) (row, column; b within the planet) of world {@code w}. */
@@ -113,7 +122,7 @@ final class ExplorerSettlements {
                 AREAS.clear();
                 world = w;
             }
-            return AREAS.computeIfAbsent((long) a << 32 ^ b & 0xffffffffL, k -> new Area());
+            return AREAS.computeIfAbsent((long) a << 32 ^ b & 0xffffffffL, k -> new Area(w));
         }
     }
 
@@ -125,7 +134,7 @@ final class ExplorerSettlements {
         int n = size();
         l = new ArrayList<>();
         for (SettlementIndex.Placed p : SettlementIndex.known(b * n, a * n, (b + 1) * n, (a + 1) * n)) l.add(p.s());
-        if (!SettlementIndex.missed()) r.places = l;
+        if (!SettlementIndex.missed() && r.of.equals(key())) r.places = l;
         return l;
     }
 
@@ -139,6 +148,8 @@ final class ExplorerSettlements {
 
     /** How long (s) a wish stands when it is not renewed; the pages ask every second or so. */
     private static final int WISH_S = 5;
+    /** How long (s) the surveying thread waits for the next wish before it ends. */
+    static volatile int idleS = 20;
     /** After a failed survey (the terrain models could not run), the next try at the earliest (s). */
     private static final int AGAIN_S = 60;
     /**
@@ -146,6 +157,13 @@ final class ExplorerSettlements {
      * on. The drainage network reads up to {@value #RIM} cells round the square for its places.
      */
     private static final int STEP = 48, RUN = 64, RIM = 56;
+
+    /** Runs the coarse terrain model for cell (ci, cj): for tools, which have none. */
+    interface Coarse {
+        void run(int ci, int cj) throws Exception;
+    }
+
+    static volatile Coarse coarse = (ci, cj) -> LocalTerrainProvider.getHydroCoarse(ci, cj, ci + 1, cj + 1);
 
     private static final Map<String, Wish> WISHES = new LinkedHashMap<>();
     private static Thread surveyor;
@@ -158,14 +176,17 @@ final class ExplorerSettlements {
             WISHES.remove(who);
             if (squares.isEmpty()) return;
             WISHES.put(who, new Wish(w, List.copyOf(squares), roads, System.nanoTime() + WISH_S * 1_000_000_000L));
-            if (surveyor == null) {
-                surveyor = new Thread(ExplorerSettlements::survey, "terrain-explorer-settlements");
-                surveyor.setDaemon(true);
-                surveyor.setPriority(Thread.MIN_PRIORITY);
-                surveyor.start();
-            }
+            if (surveyor == null) begin();
             WISHES.notifyAll();
         }
+    }
+
+    /** Starts the surveying thread. With {@link #WISHES} held. */
+    private static void begin() {
+        surveyor = new Thread(ExplorerSettlements::survey, "terrain-explorer-settlements");
+        surveyor.setDaemon(true);
+        surveyor.setPriority(Thread.MIN_PRIORITY);
+        surveyor.start();
     }
 
     /** The explorer is closed. */
@@ -185,11 +206,14 @@ final class ExplorerSettlements {
 
     /** The next work, the wishes taking turns; null when there is none for a while: the thread then ends. */
     private static Task next(String w) throws InterruptedException {
-        long idle = System.nanoTime() + 20_000_000_000L;
+        long idle = System.nanoTime() + idleS * 1_000_000_000L;
         synchronized (WISHES) {
             while (true) {
-                if (!w.equals(key())) {   // another world: the next wish starts anew
+                String is = key();
+                if (!w.equals(is)) {   // another world: this thread knows only the old one
+                    WISHES.values().removeIf(q -> !q.world.equals(is));
                     surveyor = null;
+                    if (!WISHES.isEmpty()) begin();
                     return null;
                 }
                 long now = System.nanoTime();
@@ -247,12 +271,15 @@ final class ExplorerSettlements {
             try {
                 t = next(w);
                 if (t == null) return;
-                if (t.roads) t.area.roads = roads(t.area.places);
+                if (t.roads) {
+                    List<RoadNetwork.Link> l = roads(t.area.places);
+                    if (w.equals(key())) t.area.roads = l;
+                }
                 else {
                     if (look(t.area, t.a, t.b) != null && t.area.places != null) continue;   // the game has surveyed it, or the world's folder has it
                     int[] run = run(t.a, t.b, made);
                     if (run != null) {
-                        LocalTerrainProvider.getHydroCoarse(run[0] * STEP + 24, run[1] * STEP + 24, run[0] * STEP + 25, run[1] * STEP + 25);   // a cell of this run alone
+                        coarse.run(run[0] * STEP + 24, run[1] * STEP + 24);   // a cell of this run alone
                         made.add((long) run[0] << 32 ^ run[1] & 0xffffffffL);
                         continue;
                     }
