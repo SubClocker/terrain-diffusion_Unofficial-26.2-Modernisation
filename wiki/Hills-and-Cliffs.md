@@ -39,7 +39,7 @@ It is solved on cells of about 7.5 m (2 blocks at scale 8) for 18,000 years in 6
 |---|---|---|---|
 | Soft sediment, 200-500 mm of rain | 3.2 m, D = 0.0012 m²/yr | 2.0 | **badlands**: a rill every few tens of metres, knife ridges |
 | Soft sediment, wet or very dry | 11 m | 1.2 | low rounded hills |
-| Ordinary (folded) rock | 12-13.5 m | 1.4 | soil-covered hills and spurs |
+| Ordinary (folded) rock | 12-13.5 m; 9 m in heavy rain | 1.4; 1.2 | soil-covered hills and spurs |
 | Volcanic | 13 m | 1.8 | |
 | Sandstone | 14 m | 1.7 | |
 | Limestone | 15 m, up to 22 m where wet (rain sinks into karst) | 1.8 | broader, smoother |
@@ -127,13 +127,15 @@ Free-standing plates larger than six blocks are rare in both (at most 0.05 per 1
 
 ## Measured against real ground
 
-Lidar ground of eleven American landscapes (USGS 3DEP, 3.75 m) was averaged to the 30 m grid of the terrain model and given
+Lidar ground of thirteen American landscapes (USGS 3DEP, 3.75 m) was averaged to the 30 m grid of the terrain model and given
 to the mod, which had to put the finer shape back at scale 8. Each cell reads real · before · now, "before" being the mod
 with its drawn gullies and noise, without this model:
 
 | | Median slope (°) | Over 45° (%) | Over 60° (%) | Hillslope length (m) | Crest curvature (1/km) | Roughness at 15 m (m) | at 60 m (m) |
 |---|---|---|---|---|---|---|---|
-| Great Smoky Mountains | 34 · 31 · 32 | 0.7 · 2.2 · 0.9 | 0.0 · 0.0 · 0.0 | 33 · 36 · 48 | 38 · 25 · 28 | 0.53 · 0.56 · 0.42 | 3.3 · 2.8 · 2.9 |
+| Great Smoky Mountains | 34 · 31 · 34 | 0.7 · 2.2 · 2.7 | 0.0 · 0.0 · 0.0 | 33 · 36 · 39 | 38 · 25 · 34 | 0.53 · 0.56 · 0.53 | 3.3 · 2.8 · 3.7 |
+| Oregon Coast Range (held out) | 26 · 23 · 27 | 1.2 · 1.9 · 0.9 | 0.0 · 0.1 · 0.0 | 49 · 55 · 46 | 12 · 12 · 15 | 0.54 · 0.55 · 0.49 | 3.0 · 2.5 · 3.1 |
+| West Virginia hills (held out) | 28 · 27 · 28 | 2.3 · 0.9 · 0.2 | 0.3 · 0.0 · 0.1 | 54 · 48 · 60 | 19 · 17 · 18 | 0.57 · 0.47 · 0.38 | 3.0 · 2.5 · 2.6 |
 | Gabilan Range | 16 · 15 · 15 | 0.0 · 0.1 · 0.2 | 0.0 · 0.0 · 0.0 | 85 · 88 · 88 | 8 · 10 · 10 | 0.23 · 0.36 · 0.23 | 1.8 · 1.8 · 1.6 |
 | Valley and Ridge | 10 · 11 · 11 | 0.2 · 0.1 · 0.1 | 0.0 · 0.0 · 0.0 | 110 · 136 · 87 | 6 · 9 · 8 | 0.30 · 0.37 · 0.30 | 1.4 · 1.4 · 1.5 |
 | Driftless Area | 10 · 11 · 11 | 0.1 · 0.1 · 0.0 | 0.0 · 0.0 · 0.0 | 151 · 125 · 123 | 6 · 8 · 7 | 0.26 · 0.38 · 0.32 | 1.4 · 1.6 · 1.4 |
@@ -145,10 +147,10 @@ with its drawn gullies and noise, without this model:
 | Yosemite Valley | 26 · 25 · 25 | 20.3 · 21.8 · 22.7 | 8.8 · 8.7 · 10.2 | 38 · 46 · 37 | 5 · 8 · 7 | 1.94 · 0.92 · 1.69 | 6.9 · 4.7 · 5.5 |
 | Teton Range | 35 · 35 · 33 | 26.9 · 29.0 · 26.2 | 11.6 · 10.3 · 10.1 | 35 · 35 · 35 | 14 · 16 · 16 | 2.18 · 1.01 · 1.83 | 7.4 · 5.0 · 6.8 |
 
-Closer to the real ground than before: roughness at 15 m in 8 of the 11, roughness at 60 m in 8, crest curvature in 7, ground
-over 45° in 7. The median slope and the hillslope length are about as close as they were. Worse than before: hillslopes in
-the Great Smoky Mountains are now too long (48 m for 33 m, and 36 m before), and the San Juan Mountains and Mesa Verde are
-smoother at 15 m than they were and than they should be.
+"Held out" places were not used to set any number of the model. Closer to the real ground than before: roughness at 60 m
+in 10 of the 13, roughness at 15 m in 9, crest curvature in 8, median slope, hillslope length and ground over 45° in 7.
+Averaged over all 13, each of the seven measures is nearer to the real ground. Worse than before: the San Juan Mountains,
+Mesa Verde and the West Virginia hills are smoother at 15 m than they were and than they should be.
 
 ## Cost
 

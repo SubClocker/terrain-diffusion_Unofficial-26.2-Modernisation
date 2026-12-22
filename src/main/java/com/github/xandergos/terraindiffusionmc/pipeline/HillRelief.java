@@ -157,8 +157,8 @@ final class HillRelief {
      * the last glaciation and the fractures of hard rock.
      *
      * <p>Valley lengths are set from lidar ground of known places averaged to 30 m and grown back with this model (see
-     * the wiki): 12 to 14 m gives the spur spacing of the Great Smoky Mountains, the Gabilan Range and the Driftless
-     * Area, 4 m that of the White River Badlands.
+     * the wiki): 12 to 14 m gives the spur spacing of the Gabilan Range and the Driftless Area, 9 m that of the rainy
+     * Great Smoky Mountains (and, not used to set it, of the Oregon Coast Range), 4 m that of the White River Badlands.
      */
     private static void soils(WorldPipeline p, HillslopeEvolution.Input in, float[][] g, int nn, int pad, int i0, int j0,
                               int per, int n) {
@@ -188,7 +188,13 @@ final class HillRelief {
                     case SANDSTONE -> { lc = 14f; sc = 1.7f; hard = 0.8f; }
                     case LIMESTONE -> { lc = 15f + 7f * smoothstep(500f, 1100f, rain); sc = 1.8f; hard = 0.8f; }
                     case GRANITE -> { lc = 16f; sc = 2.4f; hard = 1f; }
-                    default -> { lc = 13.5f - 1.5f * semi; sc = 1.4f; hard = 0.4f; }
+                    default -> {
+                        // forested mountains in heavy rain: more water cuts closer hollows into steeper sides
+                        float wet = smoothstep(1000f, 1500f, pEff);
+                        lc = 13.5f - 1.5f * semi - 4.5f * wet;
+                        sc = 1.4f - 0.2f * wet;
+                        hard = 0.4f;
+                    }
                 }
                 // frozen ground creeps and flows smooth; under true desert there is little water to cut
                 lc *= 1f + 0.35f * smoothstep(1f, -7f, t) + 0.25f * smoothstep(120f, 40f, pEff);
