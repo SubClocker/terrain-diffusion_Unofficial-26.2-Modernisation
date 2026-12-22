@@ -1,0 +1,248 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.village.Way.Front;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * How a grown place makes room: what stands on ground worth more than itself gives way. The stages are those of the
+ * burgage cycle (Conzen 1960): gardens are built over from the back lanes, wide fronts are divided into narrow ones, barns
+ * and kilns move out of the middle, and poor old houses are pulled down for better ones, or two of them for one large
+ * building. Church, hall, bridge, square, wells and roads stay, and so does whatever belongs to a player.
+ */
+abstract class PlanRenewal extends PlanGrowth {
+    PlanRenewal(SettlementIndex.Settlement s) {
+        super(s);
+    }
+
+    /** What one gives for a spot: most by the square and on the main street, more the bigger the place. */
+    private double place(Plot q, int k) {
+        double here = here(q, k);
+        return (3.3 * (1 - here) + (q.rank == 0 ? 0.5 : 0) + (q.way != null && q.way.rank < 0 ? 0.4 : 0)) * Math.max(0.65, Math.min(1.15, 0.55 + k / 70.0)) * (closed ? 1 : 0.85);
+    }
+
+    /** What stands there is worth, 99 what stays for good. */
+    private double worth(Plot q) {
+        double w = switch (q.type) {
+            case CROFT -> 0.4;
+            case COTTAGE -> 0.7;
+            case BARN, STABLE, HAY_BARN, GRANARY, COOP, WOODCUTTER_YARD, KILN -> 0.2;
+            case FARMHOUSE -> 0.9;
+            case HOUSE -> 1.2 + 0.3 * q.variant;
+            case SMITHY, SMOKEHOUSE -> 1.5;
+            case ROW_HOUSE -> 2.1 + 0.1 * q.variant;
+            case TOWER_HOUSE, COURTYARD_HOUSE -> 2.4 + 0.3 * q.variant;
+            case HOUSE_TALL -> 3.1;
+            case SHOP_HOUSE, BAKEHOUSE -> 3;
+            default -> 99;
+        };
+        if (q.kept || q.water != 0) return 99;
+        // some houses fall into neglect
+        return w - (w < 90 && SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 3)) < 0.2 ? 0.6 : 0);
+    }
+
+    @Override
+    boolean renew(int k) {
+        if (k < 12) return false;
+        if (rand() < 0.35 && behind(k)) return true;
+        record Old(double gain, Plot q) {
+        }
+        List<Old> old = new ArrayList<>();
+        for (Plot q : plots) {
+            if (q.gone || q.front == null || l.now - q.age < 8) continue;
+            double w = worth(q), gain = place(q, k) - w;
+            if (w < 90 && gain > 0.75) old.add(new Old(gain + 0.6 * rand(), q));
+        }
+        old.sort(Comparator.comparingDouble(o -> -o.gain));
+        for (int i = 0; i < Math.min(5, old.size()); i++) if (rebuild(old.get(i).q, k)) return true;
+        return false;
+    }
+
+    /** Pulls one down and builds something better there, or two narrow houses on a wide front. */
+    private boolean rebuild(Plot q, int k) {
+        double here = here(q, k), w0 = worth(q);
+        boolean yard = !q.type.dwelling();
+        Way w = q.way;
+        Front f = q.front;
+        int had = plots.size();
+        Razed z = raze(q);
+        BuildingType b = null;
+        int v = 0;
+        for (int i = 0; i < 6 && b == null; i++) {
+            int[] h = dwelling(here, k);
+            Plot n = Plot.of(BuildingType.values()[h[0]], h[1], q.facing, q.gy);
+            n.seed = 1;
+            if (worth(n) < w0 + 0.5) continue;
+            b = n.type;
+            v = n.variant;
+        }
+        if (b == null) b = closed ? BuildingType.ROW_HOUSE : BuildingType.HOUSE;
+        if (!at(w, f, b, v) && !(v > 0 && at(w, f, b, 0)) && !(closed && b != BuildingType.ROW_HOUSE && at(w, f, BuildingType.ROW_HOUSE, 0))) {
+            z.back();
+            return false;
+        }
+        // what is left of the front goes to a second house
+        Front n = plots.get(plots.size() - 1).front;
+        double room = f.a1 - n.a1;
+        for (Front o : w.fronts) if (o != n && o.side == f.side && o.a0 >= n.a1 - 0.6 && o.a0 < f.a1 + 16) room = Math.max(room, o.a0 - n.a1);
+        boolean two = room >= 6 && closed && plot(new Cursor(w, f.side, 1, w.r.nearestArc(n.a1), n), BuildingType.ROW_HOUSE, 0, 0, 0);
+        if (yard) due.add(new Due(k + 1, q.type));
+        note(yard ? "moved out" : two ? "front divided" : "built anew", List.of(q), had);
+        return true;
+    }
+
+    /** A new house where a front was: against the neighbour before it if that is near, else where the old one began. */
+    private boolean at(Way w, Front f, BuildingType b, int v) {
+        Front before = null;
+        for (Front o : w.fronts) if (o.side == f.side && o.a1 <= f.a0 + 0.6 && (before == null || o.a1 > before.a1)) before = o;
+        if (before != null && f.a0 - before.a1 < 7) {
+            boolean join = b.joinable && before.plot.type.joinable && closed;
+            if (plot(new Cursor(w, f.side, 1, w.r.nearestArc(before.a1), before), b, v, join ? 0 : 3, 0)) return true;
+            if (join && plot(new Cursor(w, f.side, 1, w.r.nearestArc(before.a1), before), b, v, 3, 0)) return true;
+        }
+        for (int e = 0; e < 5; e++) if (plot(new Cursor(w, f.side, 1, w.r.nearestArc(f.a0 + e), null), b, v, 0, closed ? 0 : 1)) return true;
+        return false;
+    }
+
+    /** A small house at the back of a deep plot, facing the lane behind it: the garden there is given up. */
+    private boolean behind(int k) {
+        List<Plot> deep = new ArrayList<>();
+        for (Plot q : plots) if (!q.gone && !q.kept && q.water == 0 && q.garden >= 3 && q.way != null && q.type != BuildingType.CHURCH && here(q, k) < 0.75) deep.add(q);
+        for (int i = 0; i < Math.min(12, deep.size()); i++) {
+            Plot q = deep.get((int) (rand() * deep.size()));
+            double bx = q.wx(q.w / 2, q.d + q.garden + 2) + 0.5, bz = q.wz(q.w / 2, q.d + q.garden + 2) + 0.5;
+            for (Way w : ways) {
+                if (w == q.way || w.rank < 1) continue;
+                int j = w.r.nearest(bx, bz);
+                if (Math.hypot(w.r.x[j] - bx, w.r.z[j] - bz) > 12 || j < 4 || j > w.r.n - 5 || w.r.spanAt(j) != null) continue;
+                double h = w.r.heading(j);
+                int side = Math.cos(h) * (q.midZ() - w.r.z[j]) - Math.sin(h) * (q.midX() - w.r.x[j]) > 0 ? 1 : -1, id = plots.indexOf(q), had = plots.size();
+                Razed z = yard(q, id);
+                BuildingType b = closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE;
+                for (int e : new int[]{-4, 0, -8, 4})
+                    if (plot(new Cursor(w, side, 1, w.r.nearestArc(Math.max(1, w.r.s[j] + e)), null), b, 0, 0, 0)) {
+                        note("back of a plot built over", List.of(), had);
+                        return true;
+                    }
+                z.back();
+            }
+        }
+        return false;
+    }
+
+    @Override
+    boolean makeRoom(BuildingType b, int k) {
+        if (b.farm() || b.siting == BuildingType.Siting.EDGE || b.siting == BuildingType.Siting.EDGE_WOODLAND || b.siting == BuildingType.Siting.HIGH_EDGE || b == BuildingType.BOAT_SHED || b == BuildingType.WATERMILL || b == BuildingType.WASH_HOUSE || b == BuildingType.TANNERY) return false;
+        List<Plot> old = new ArrayList<>();
+        for (Plot q : plots) if (!q.gone && q.front != null && worth(q) < (b == BuildingType.SHOP_HOUSE ? 2.6 : 90) && q.way.rank <= 0 && here(q, k) < 0.7 && l.now - q.age >= 6) old.add(q);
+        double u = rand();
+        old.sort(Comparator.comparingDouble(q -> worth(q) + 3 * here(q, k) + 0.4 * SettlementIndex.unit(SettlementIndex.mix(q.seed, (long) (u * 1e9), 1))));
+        for (int i = 0; i < Math.min(8, old.size()); i++) {
+            Plot q = old.get(i), n = null;
+            int had = plots.size();
+            Way w = q.way;
+            Front f = q.front;
+            List<Razed> z = new ArrayList<>(List.of(raze(q)));
+            boolean done = at(w, f, b, 0);
+            if (!done) {
+                for (Front o : w.fronts) if (o.side == f.side && Math.min(Math.abs(o.a0 - f.a1), Math.abs(o.a1 - f.a0)) < 5 && worth(o.plot) < 90) n = o.plot;
+                if (n != null) {
+                    Front g = n.front.a0 < f.a0 ? n.front : f;
+                    z.add(raze(n));
+                    done = at(w, g, b, 0);
+                }
+            }
+            if (done) {
+                note(n == null ? "a house gave way" : "two houses gave way", n == null ? List.of(q) : List.of(q, n), had);
+                return true;
+            }
+            for (int e = z.size() - 1; e >= 0; e--) z.get(e).back();
+        }
+        return false;
+    }
+
+    private void note(String why, List<Plot> gone, int had) {
+        history.add(new Step(l.now, why, gone, List.copyOf(plots.subList(had, plots.size()))));
+    }
+
+    // ================================================================================================ pulling down
+
+    /** What stood on some columns, to put it back. */
+    private final class Razed {
+        private record Col(int i, byte kind, short lv, short owner, short age, byte stair, short parcel, BlockState top, BlockState half, BlockState fill) {
+        }
+
+        final Plot q;
+        final Plot as;
+        final List<Col> cols = new ArrayList<>();
+
+        Razed(Plot q) {
+            this.q = q;
+            this.as = q.copy();
+        }
+
+        void take(int i) {
+            cols.add(new Col(i, l.kind[i], l.lv[i], l.owner[i], l.age[i], l.stair[i], parcel[i], l.top[i], l.half[i], l.fill[i]));
+            l.clear(i);
+            parcel[i] = 0;
+        }
+
+        void back() {
+            for (Col c : cols) {
+                l.kind[c.i] = c.kind;
+                l.lv[c.i] = c.lv;
+                l.owner[c.i] = c.owner;
+                l.age[c.i] = c.age;
+                l.stair[c.i] = c.stair;
+                l.top[c.i] = c.top;
+                l.half[c.i] = c.half;
+                l.fill[c.i] = c.fill;
+                parcel[c.i] = c.parcel;
+            }
+            boolean was = q.gone;
+            q.become(as);
+            if (was && q.front != null) q.way.fronts.add(q.front);
+        }
+    }
+
+    /** Pulls a building down: its ground, yard and garden are free again. */
+    private Razed raze(Plot q) {
+        Razed z = new Razed(q);
+        int id = plots.indexOf(q), m = 26;
+        for (int[] c : q.court) if (l.at(c[0], c[1]) == Layout.KERB || l.at(c[0], c[1]) == Layout.YARD) z.take(t.i(c[0], c[1]));
+        for (int zz = q.minZ - m; zz < q.minZ + q.sizeZ() + m; zz++)
+            for (int x = q.minX - m; x < q.minX + q.sizeX() + m; x++) {
+                if (!t.in(x, zz)) continue;
+                int i = t.i(x, zz);
+                if (l.owner[i] == 1000 + id || l.owner[i] == 2000 + id || parcel[i] == id + 1) z.take(i);
+            }
+        q.gone = true;
+        q.way.fronts.remove(q.front);
+        return z;
+    }
+
+    /** Gives up garden and yard behind a building. */
+    private Razed yard(Plot q, int id) {
+        Razed z = new Razed(q);
+        int m = 26;
+        for (int zz = q.minZ - m; zz < q.minZ + q.sizeZ() + m; zz++)
+            for (int x = q.minX - m; x < q.minX + q.sizeX() + m; x++) {
+                if (!t.in(x, zz) || q.housed(x, zz)) continue;
+                int i = t.i(x, zz);
+                byte k = l.kind[i];
+                if ((k == Layout.GARDEN || k == Layout.YARD) && (l.owner[i] == 1000 + id || parcel[i] == id + 1) && !front(q, x, zz)) z.take(i);
+            }
+        if (q.facing == net.minecraft.core.Direction.SOUTH) q.minZ += q.garden;
+        if (q.facing == net.minecraft.core.Direction.EAST) q.minX += q.garden;
+        q.garden = 0;
+        return z;
+    }
+
+    private static boolean front(Plot q, int x, int z) {
+        for (int[] c : q.court) if (c[0] == x && c[1] == z) return true;
+        return false;
+    }
+}

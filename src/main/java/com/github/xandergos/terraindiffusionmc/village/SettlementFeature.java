@@ -3,12 +3,20 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.npc.villager.Villager;
 import net.minecraft.world.level.WorldGenLevel;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CrossCollisionBlock;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.WallBlock;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
+import net.minecraft.world.level.block.entity.SignText;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.feature.Feature;
@@ -18,8 +26,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Draws the settlements of Terrain Diffusion worlds (in place of vanilla villages): once per chunk, at the surface
- * structures step, every settlement whose footprint touches the chunk draws its part of it
+ * Draws the settlements and roads of Terrain Diffusion worlds (in place of vanilla villages): once per chunk, at the surface
+ * structures step, every settlement whose footprint touches the chunk and every road draws its part of it
  * ({@link SettlementPlacer}). The settlement list ({@link SettlementIndex}) costs nothing to query; a settlement's plan
  * is made the first time one of its chunks generates and kept for the others.
  */
@@ -72,6 +80,20 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         public void set(int x, int y, int z, BlockState state) {
             if (!writable(x, z) || y < level.getMinY() || y > level.getMaxY()) return;
             level.setBlock(pos.set(x, y, z), state, 2);
+            // fences, walls, panes and stairs join their neighbours when the chunk is first loaded
+            Block b = state.getBlock();
+            if (b instanceof CrossCollisionBlock || b instanceof WallBlock || b instanceof StairBlock || b instanceof FenceGateBlock) level.getChunk(pos).markPosForPostProcessing(pos);
+        }
+
+        @Override
+        public void sign(int x, int y, int z, BlockState state, String[] lines) {
+            if (!writable(x, z)) return;
+            set(x, y, z, state);
+            if (!(level.getBlockEntity(pos.set(x, y, z)) instanceof SignBlockEntity e)) return;
+            SignText t = new SignText();
+            for (int i = 0; i < Math.min(4, lines.length); i++) t = t.setMessage(i, Component.literal(lines[i]));
+            e.setText(t, true);
+            e.setWaxed(true);
         }
 
         private void scan(int x, int z) {

@@ -6,6 +6,7 @@ import com.mojang.brigadier.arguments.IntegerArgumentType;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.network.chat.Component;
+import java.util.List;
 import java.util.Locale;
 
 import static net.minecraft.commands.Commands.argument;
@@ -18,6 +19,8 @@ import static net.minecraft.commands.Commands.literal;
  * answer follows.
  */
 public final class VillageCommands {
+    private static final String[] FORMS = {"hamlet", "street village", "village round a green", "village round a square", "hill village", "port", "village at a river crossing", "founded town"};
+
     private VillageCommands() {
     }
 
@@ -76,13 +79,13 @@ public final class VillageCommands {
         return search(ctx.getSource(), (p, at) -> {
             SettlementIndex.Settlement s = p.s();
             SettlementPlan plan = SettlementPlanner.peek(s.id());
-            String msg = String.format(Locale.ROOT, "Settlement at %d, %d (%d blocks away): about %d buildings, %s%s, suitability %.2f, footprint radius %d",
-                    p.x(), s.z(), Math.round(Math.hypot(p.x() - at[0], s.z() - at[1])), s.buildings(), s.livelihood().name().toLowerCase(Locale.ROOT),
+            String msg = String.format(Locale.ROOT, "%s at %d, %d (%d blocks away): about %d buildings, %s%s, suitability %.2f, footprint radius %d",
+                    SettlementNames.of(s), p.x(), s.z(), Math.round(Math.hypot(p.x() - at[0], s.z() - at[1])), s.buildings(), s.livelihood().name().toLowerCase(Locale.ROOT),
                     s.kind() == SiteKind.LAND ? "" : " at a " + s.kind().name().toLowerCase(Locale.ROOT).replace('_', ' '), s.suitability(), s.radius());
             if (plan == null) return msg + "; not generated yet";
             return msg + (plan.rejected ? "; site rejected (" + plan.reason + ")"
-                    : String.format(Locale.ROOT, "; planned: %d of %d buildings, %d streets, quay %s, %d road exits",
-                    plan.placedBuildings, plan.targetBuildings, plan.streets.size(), plan.hasQuay ? "yes" : "no", plan.exits.size()));
+                    : String.format(Locale.ROOT, "; planned: a %s of %d buildings (%d wanted), %d streets%s",
+                    FORMS[plan.form.ordinal()], plan.placedBuildings, plan.targetBuildings, plan.streets.size(), plan.hasQuay ? ", quay" : ""));
         });
     }
 
@@ -94,13 +97,13 @@ public final class VillageCommands {
             return 0;
         }
         return search(src, (p, at) -> {
-            StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "Settlement at %d, %d: %d roads", p.x(), p.s().z(),
-                    RoadNetwork.linksOf(p.s()).size()));
-            String[] cls = {"trunk road", "road", "footpath"};
-            for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(p.s())) {
+            List<RoadNetwork.PlacedLink> links = RoadNetwork.linksOf(p.s());
+            StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "%s at %d, %d: %d roads", SettlementNames.of(p.s()), p.x(), p.s().z(), links.size()));
+            String[] cls = {"highway", "main road", "country road", "footpath"};
+            for (RoadNetwork.PlacedLink l : links) {
                 SettlementIndex.Settlement o = l.l().other(p.s());
                 int ox = o.x() + (o.id() == l.l().b.id() ? l.l().bShift : 0) + l.shiftX() + p.shiftX();
-                sb.append(String.format(Locale.ROOT, "%n  %s to %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], ox, o.z(), o.buildings(), l.l().length()));
+                sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), o.buildings(), l.l().length()));
             }
             return sb.toString();
         });
