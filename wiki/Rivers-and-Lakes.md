@@ -526,10 +526,15 @@ How it is worked out:
   a narrower V (Rabaud and Moisy 2013). No wave is steeper than water can be before it breaks.
 - **The slack behind it** is as long as the depth and the bed's friction let it be, and eddies break off it in turn. Behind
   a wide thing in shallow water they do not: the bed holds the slack still (Chen and Jirka 1995).
-- **White water** starts at about 1.5 m/s. It is dense where the waves break and thins out in shreds for ten widths and more.
+- **White water** starts at about 1.5 m/s, at the thing and right behind it. How far it trails down the river depends on
+  whether the river is a rapid there: on its Froude number U/√(gh), with h its depth. A deep river (below 0.45) stays dark
+  between its rocks; a shallow one of the same speed (near 1) is white far down from each. The foam lies in patches and
+  strings, denser on the crests, and the eddies turn it.
 - **Rocks up to about half a block under the surface** lift the water over them; where it shoots over them it breaks behind.
-- **Several things** add up: waves cross, and a rock in another one's slack gets slower water and a smaller wake. No two are
-  alike: each has its own size, lean and beat.
+- **Several things** add up: waves cross, and a rock in another one's slack gets slower water and a smaller wake. Among many
+  rocks the water missing in the slacks runs faster between them, so that on average they still get the river's speed. All
+  their waves together stand no higher than U²/2g. No two are alike: each has its own size, lean and beat.
+- **The mod's own rapids** count too: the bare rock that parts the water there and the boulders piled in it.
 - **A wall across the whole river** piles the water up and leaves it slow and without foam below.
 
 Wakes are shown up to about 56 blocks from you, for the nearest 400 things. They fade in, nearest first, and when the river

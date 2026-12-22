@@ -29,6 +29,15 @@ public final class WakeFlow {
         return u * u / (2 * G);
     }
 
+    /**
+     * How much of a rapid the river is, 0 .. 1, by its Froude number {@code U / (g h)^(1/2)}: deep water runs smooth and dark
+     * at the same speed at which it is white from bank to bank where it is shallow. To 0.45 it is a quiet stream; near 1,
+     * where no wave gets up against it, it breaks everywhere.
+     */
+    public static double rapid(double u, double h) {
+        return smooth((u / Math.sqrt(G * Math.max(h, 0.1)) - 0.45) / 0.55);
+    }
+
     /** The bed's friction coefficient (of {@code rho U^2 / 2}) in water {@code h} deep. */
     public static double friction(double h) {
         return 2 * G * N * N / Math.cbrt(Math.max(h, 0.1));
