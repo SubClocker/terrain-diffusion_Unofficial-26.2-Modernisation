@@ -353,6 +353,11 @@ final class ExplorerSettlements {
         };
     }
 
+    /** The way by road from the middle of one place to the middle of the other (blocks): the road between them and its ends in both. */
+    static long length(RoadNetwork.Link l) {
+        return Math.round(l.length() + Math.hypot(l.pax - l.a.x(), l.paz - l.a.z()) + Math.hypot(l.pbx - l.bx(), l.pbz - l.b.z()));
+    }
+
     /** A road of the main lines, which stays in wide views. */
     static boolean major(RoadNetwork.Link l) {
         return l.cls != RoadNetwork.PATH && l.cls != RoadNetwork.ROAD;
@@ -433,7 +438,7 @@ final class ExplorerSettlements {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("rank", rank(l));
         m.put("width", l.width);
-        m.put("length", Math.round(l.length()));
+        m.put("length", length(l));
         m.put("from", id(l.a));
         m.put("to", id(l.b));
         int[] line = new int[l.xs.length * 2];
@@ -482,7 +487,7 @@ final class ExplorerSettlements {
             Map<String, Object> r = json(o, on);
             r.put("x", ((Number) r.get("x")).intValue() + pl.shiftX() + (o.id() == pl.l().b.id() ? pl.l().bShift : 0));   // in this settlement's frame
             r.put("rank", rank(pl.l()));
-            r.put("length", Math.round(pl.l().length()));
+            r.put("length", length(pl.l()));
             roads.add(r);
         }
         roads.sort(Comparator.comparingLong(r -> ((Number) r.get("length")).longValue()));

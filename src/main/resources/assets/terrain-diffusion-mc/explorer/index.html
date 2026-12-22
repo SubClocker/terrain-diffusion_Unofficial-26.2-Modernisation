@@ -6283,6 +6283,8 @@ function drawVillages(g) {
   }
   all.sort((a, b) => a[0].buildings - b[0].buildings);
   const from = km > 2.5 ? 30 : km > 1.2 ? 20 : km > 0.5 ? 8 : 0, zoomK = clamp(0.8 / Math.sqrt(Math.max(km, 0.2)), 0.75, 1.25);
+  // a hamlet's name only where no larger place stands close by, until the map is near
+  const roomy = (p, X, Y) => p.buildings >= 8 || km <= 0.12 || !all.some(q => q[0] !== p && q[0].buildings >= p.buildings && Math.abs(q[1] - X) < 100 && Math.abs(q[2] - Y) < 34);
   for (const [p, X, Y, R] of all) {
     const L = VIL_LOOK[p.kind] || VIL_LOOK.hamlet, r = L.r * zoomK, sel = vil.sel === p.id;
     if (R > 16) {   // how far the place and its fields reach
@@ -6297,7 +6299,7 @@ function drawVillages(g) {
     g.lineWidth = sel ? 2.4 : sure ? 1.5 : 1.1; g.strokeStyle = sel ? '#ffffff' : sure ? '#26180a' : 'rgba(38,24,10,0.62)'; g.stroke();
     if (built && r > 3) { g.beginPath(); g.arc(X, Y, r * 0.34, 0, 2 * Math.PI); g.fillStyle = '#26180a'; g.fill(); }
     vil.hits.push([p, X, Y, Math.max(8, r + 4)]);
-    if (p.name && (p.buildings >= from || sel)) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y: Y, anchor: 'l', symR: r, sym: () => {},
+    if (p.name && (p.buildings >= from && roomy(p, X, Y) || sel)) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y: Y, anchor: 'l', symR: r, sym: () => {},
       size: p.buildings >= 30 ? 13 : p.buildings >= 20 ? 12 : p.buildings >= 8 ? 11 : 10, bold: p.buildings >= 20, spacing: 0, prio: sel ? 950 : 560 + 4 * p.buildings, fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
   }
   g.restore();
@@ -6369,7 +6371,7 @@ function vilCard(d) {
     (none ? '<div class="hint">No village stands here: the ground is too steep, too wet or in the sea.' + (d.roads.length ? ' The roads still meet here.' : '') + '</div>' : '') +
     (none ? '' : kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}`) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
     (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
-    (d.roads.length ? `<div class="hint">Roads to</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
+    (d.roads.length ? `<div class="hint">Neighbours, with the way by road</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks by road: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
     (d.state === 'possible' ? '<div class="hint">Possible place: the land here is not made yet. It decides the exact spot, or that nothing stands here. Finding out makes the land, which can take a few minutes.</div>' +
       `<div class="row rc-btns"><button data-v="spot" data-id="${escapeHtml(d.id)}">Find the exact spot</button></div>` : d.state === 'certain' ? '<div class="hint">The spot is certain. The place is built when somebody comes near, and only then is the number of buildings final.</div>' : '') +
     `<div class="row rc-btns"><button data-v="go">Go there</button><button data-v="wp" ${state.wpAvailable ? '' : 'disabled title="Waypoints need an open world"'}>Make waypoint</button>` +

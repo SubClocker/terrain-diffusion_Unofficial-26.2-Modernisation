@@ -2280,8 +2280,8 @@ final class ExplorerExport {
             props.put("kind", "road");
             props.put("rank", rank);
             props.put("width_blocks", l.width);
-            props.put("length_blocks", Math.round(l.length()));
-            props.put("length_km", Math.round(l.length() / sc * ExplorerRaster.M_PER_NATIVE / 100) / 10.0);
+            props.put("length_blocks", ExplorerSettlements.length(l));
+            props.put("length_km", Math.round(ExplorerSettlements.length(l) / sc * ExplorerRaster.M_PER_NATIVE / 100) / 10.0);
             props.put("from", ExplorerSettlements.id(l.a));
             props.put("to", ExplorerSettlements.id(l.b));
             props.put("course", "rough: the road itself bends round the ground");
