@@ -90,11 +90,10 @@ A barrier needs all of the following. Each condition fades in smoothly rather th
 - **Waves strong enough to build it.** `H` must be about 0.4 m or more. On a mostly enclosed sea it often is not.
 - **Tides that leave the coast wave-dominated.** The tide amplitude must stay below about 1.2 m.
 - **A shoreface that is not oversteepened.** `β` must stay below about 0.8 times the equilibrium shoreface slope.
-- **A low, soft mainland.** Barrier islands belong to coastal plains (Inman and Nordstrom 1971, known to us from
-  summaries only, describe the coasts that carry them as wide, low-lying plains). The land within about 2 km of the shore behind the
+- **A low, soft mainland.** In this mod barrier islands belong to coastal plains. The land within about 2 km of the shore behind the
   lagoon may stand up to 15 m above the sea on average; from 40 m on there is no barrier. The same holds for the first
   480 m of any shore within 1.4 km of it. The cliffed coasts of planet worlds have none either. These heights and
-  distances are our own choice.
+  distances are the mod's own choice, not taken from a study.
 - **Open water in winter.** Coasts with a sea-level temperature below about 4 °C carry sea ice, and get no barrier.
 - **No delta nearby.** A river that builds a delta (40 m³/s or more, the DeltaRCM threshold of the river router)
   must not reach the sea within about 10 km.
@@ -213,8 +212,6 @@ The switch is **off by default**. Gentle sandy shelves are rare on most seeds, s
   to natural examples. *JGR Earth Surface* 121, 2118–2139.
 - Rinaldo, A., Fagherazzi, S., Lanzoni, S., Marani, M. and Dietrich, W. E. (1999). Tidal networks 2. Watershed
   delineation and comparative network morphology. *Water Resources Research* 35, 3905–3917.
-- Inman, D. L. and Nordstrom, C. E. (1971). On the tectonic and morphologic classification of coasts. *Journal of
-  Geology* 79, 1–21.
 - Escoffier, F. F. (1940). The stability of tidal inlets. *Shore and Beach* 8, 114–115.
 - Church, J. A. and Ferguson, R. I. (2004). A universal equation for grain settling velocity. *J. Sediment. Res.* 74.
 - BRIE source: [github.com/UNC-CECL/brie](https://github.com/UNC-CECL/brie) (Python, MIT licence, © 2023
