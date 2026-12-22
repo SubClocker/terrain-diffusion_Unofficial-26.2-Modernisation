@@ -427,7 +427,7 @@ On the client the rain you see rises from 0 at the 0.15 threshold to full streng
 
 Snow deepens through a storm, settles over the following days, and melts from the valleys up as the year warms, so the snowline climbs in spring. A mountain in March has its winter's snow whether anyone has been there or not.
 
-**The model.** SNOW-17, the snow model of the US National Weather Service (Anderson 1973, 2006), translated from the Fortran of [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17). It needs only temperature and precipitation. It keeps the water in the snow, the cold that has to be warmed before the snow melts, the melt water the snow holds back, how much of the ground is still covered, and the depth.
+**The model.** SNOW-17, the snow model of the US National Weather Service (Anderson 1973, 2006), translated from the Fortran of [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17). It needs only temperature and precipitation. It keeps the water in the snow, the cold that has to be warmed before the snow melts, the melt water the snow holds back, how much of the ground is still covered, and the depth. The translation was checked against the results published with the original for its own example (16,801 days, 99.9 % of the values identical); the original itself was not run.
 
 | | How |
 |---|---|
