@@ -116,6 +116,10 @@ Short grass on every grass block and leaves that stick out of the trees. Only dr
 | Shaggy Leaves | On, Off | On | at once | Draws tufts of leaves that stick out of the leaf blocks, made from the resource pack's own leaf textures, so that crowns look full instead of square. Needs leaves with holes in them (Video Settings, See-Through Leaves). | `shaggy_leaves` |
 | Leaf Density | 25% to 200% | 100% | at once | How many tufts stick out of a leaf block. | `shaggy_leaves_density` |
 | Distance | 2 chunks to 32 chunks | 8 chunks | at once | How far short grass and shaggy leaves are drawn. They thin out from a third of this distance on, so that no edge shows. | `foliage_detail_distance` |
+| Smooth Terrain | Off, Only drawn (`drawn`), Drawn and walked on (`solid`) | Off | at once | **Experimental.** Rounds natural ground into one surface, with the resource pack's own textures: soil, sand and snow flow, rock keeps its edges. Built blocks stay as they are. "Drawn and walked on" also lets everything walk, roll and fly on that surface; on a server this needs the mod there too, with the same setting. New: not tried yet with Photon and Distant Horizons. | `smooth_terrain` |
+| Round Crowns | On, Off | On | at once | With smooth terrain on, draws the crowns of trees round too. Leaves are still walked on as blocks. | `smooth_leaves` |
+| Ragged Borders | On, Off | On | at once | With smooth terrain on, lets grass reach over sand and sand over rock in small teeth, in place of a straight line between two blocks. Costs building time where the ground is made of many kinds of blocks. | `smooth_borders` |
+| Smooth Terrain on a Server | Off, Walked on (`solid`) | Off | after a restart | **Experimental.** For dedicated servers. Walked on: animals, items, vehicles and arrows move on the rounded ground, and so do players whose game has Smooth Terrain on "Drawn and walked on". In single-player your own setting above counts. | `terrain.smooth` |
 
 ## Map & Explorer
 
@@ -142,6 +146,8 @@ Regional weather, the strength of the seasons, and lightning.
 | Regional Weather | On, Off | On | after opening the world again | Rain, snow and storms move across the land with the wind and follow each place's climate. Off: the game's own weather, the same everywhere, and nothing for the weather display, the clouds and the map to show. | `weather.regional` |
 | Strength of the Seasons | 0x to 2x | 1x | after opening the world again | How much warmer summer is than winter. 1x: as each place's climate has it. 0x: the same all year. Rain seasons and the length of the day stay as they are. | `weather.seasons.scale` |
 | Reach of the Far Weather | 50 km to 600 km | 300 km | at once | How far round each player the coarse weather is sent, for distant clouds and the map. More costs the server time. | `weather.sim.radiusKm` |
+| Deep Snow | On, Off | On | after opening the world again | Snow deepens through storms, settles, and melts from the valleys up in spring. Off: a thin layer where it snows. | `weather.snowpack` |
+| Most Snow Layers | 1 to 8 | 8 | at once | How high Deep Snow lies on even ground: 8 layers are a full block, and hollows then hold up to twice as much. | `weather.snowpack.max_layers` |
 | Lightning Strikes | Where storms flash (`scheduled`), The game's own (`vanilla`) | Where storms flash | at once | Where storms flash: bolts strike under the thunderstorms you see and hear, as often as in real ones. The game's own: bolts strike at random, as without the mod. | `weather.lightning` |
 | Flashes in a Storm | 0x to 10x | 1x | at once | How often thunderstorms flash. 1x: about one flash a minute on every 50 km² of a full storm. 0x: never. | `weather.lightning.rate` |
 
