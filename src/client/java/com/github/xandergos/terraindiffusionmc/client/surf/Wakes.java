@@ -92,7 +92,6 @@ final class Wakes {
     private static WakeField field;
     /** What each square of the torus was drawn from: its place and the things' prints. */
     private static final long[] PRINT = new long[TILES * TILES];
-    private static final WakeField.Tile[] SHOWN = new WakeField.Tile[TILES * TILES];
 
     // between them and the render thread
     private static final ConcurrentLinkedQueue<Ready> READY = new ConcurrentLinkedQueue<>();
@@ -115,7 +114,6 @@ final class Wakes {
         int e = epoch;
         WORK.execute(() -> {
             Arrays.fill(PRINT, 0);
-            Arrays.fill(SHOWN, null);
             picture = new Ready[TILES * TILES];
             READY.clear();
         });
@@ -373,6 +371,8 @@ final class Wakes {
         next[slot] = r;
         picture = next;
         PRINT[slot] = print;
+        // (without a shader pack nobody takes them: only the newest of each place is kept)
+        READY.removeIf(o -> slot(o.tx, o.tz) == slot);
         READY.add(r);
     }
 
