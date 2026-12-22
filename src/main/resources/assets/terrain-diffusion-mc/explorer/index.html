@@ -591,7 +591,7 @@
           <span class="hint" id="ex-cut-note"></span>
         </div>
         <span class="hint">Centre</span><span class="ex-sum" id="ex-centre">—</span>
-        <span class="hint">Width</span><select id="ex-width"><option value="1024">1024 px</option><option value="2048" selected>2048 px</option><option value="4096">4096 px</option><option value="8192">8192 px</option></select>
+        <span class="hint">Width</span><select id="ex-width"><option value="1024">1024 px</option><option value="2048" selected>2048 px</option><option value="4096">4096 px</option><option value="8192">8192 px</option><option value="16384">16384 px</option><option value="32768">32768 px</option><option value="65536">65536 px</option><option value="max">Every detail (30 m a pixel)</option></select>
         <span class="hint">Quality</span><select id="ex-quality"><option value="auto">Automatic</option></select>
         <span class="hint" id="ex-est">—</span>
         <span class="hint">On the map picture</span>
@@ -2376,7 +2376,7 @@ window.addEventListener('keydown', e => {
   if ($('fr-dialog-bg').style.display === 'flex') { if (e.key === 'Escape') { closeFrontierDialog(); e.preventDefault(); } return; }
   if (frontierEditKey(e)) return;
   const k = e.key;
-  if ($('ex-dialog-bg').style.display === 'flex') { if (k === 'Escape') { $('ex-cancel').onclick(); e.preventDefault(); } return; }
+  if ($('ex-dialog-bg').style.display === 'flex') { if (k === 'Escape') { exHide(); e.preventDefault(); } return; }
   if (state.selecting && k === 'Escape') { endSelect(); e.preventDefault(); return; }
   if (rulerKey(e)) { e.preventDefault(); return; }
   if (k === 'Escape' && feat.card) { closeFeatCard(); e.preventDefault(); return; }
@@ -6238,7 +6238,7 @@ $('label-density').oninput = e => { feat.density = e.target.value / 100; try { l
 // (orthographic about its centre included), remembered choices, download when ready
 // =====================================================================================================================
 const EX_QUALITY = [['auto', 'Automatic'], ['fast', 'Fast — planet grid'], ['standard', 'Standard — climate tiles (7.7 km)'],
-  ['cached', 'Best ready — detail where already made'], ['detail', 'Full detail — make detail tiles (slow)']];
+  ['cached', 'Best ready — detail where already made'], ['detail', 'Full detail — make every tile (slow the first time)']];
 function exPrefs() { try { return JSON.parse(localStorage.getItem('tdx-export') || 'null') || {}; } catch (_) { return {}; } }
 function exSavePrefs() {
   try {
@@ -6248,7 +6248,7 @@ function exSavePrefs() {
 }
 /** The geographic name categories ticked in the export dialog. */
 function exGeoCats() { return [...$('ex-geo').querySelectorAll('input[data-geo]:checked')].map(c => c.dataset.geo); }
-function fmtSecs(s) { return s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
+function fmtSecs(s) { return s < 60 ? `${Math.max(1, Math.round(s))} s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${(s / 3600).toFixed(1)} h` : `${Math.round(s / 86400).toLocaleString('en-US')} days`; }
 function selCentre(b) {
   if (b.type === 'geo') { const span = ((b.lon1 - b.lon0) % 360 + 360) % 360 || 360; return { lat: (b.lat0 + b.lat1) / 2, lon: wrapDeg(b.lon0 + span / 2) }; }
   const g = blockToGeo((b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2); return { lat: g[1], lon: g[0] };
@@ -6317,7 +6317,7 @@ openExport = function () {
       ' Weather layers are at the time in the Weather panel.' + (ruler.pts.length > 1 && LAYER.ruler && LAYER.ruler.on ? ' The ruler\'s path is included.' : '');
     const n = [...$('ex-layers').querySelectorAll('input:checked')].length + ($('ex-comp').checked ? 1 : 0);
     $('ex-count').textContent = n ? `${n} picture${n === 1 ? '' : 's'}` : 'Nothing chosen';
-    $('ex-start').disabled = !n;
+    $('ex-start').disabled = !n || !!ex.running;
     exEstimate();
   };
   ex.sync = sync;
@@ -6329,6 +6329,7 @@ openExport = function () {
   $('ex-status').textContent = ''; $('ex-prog').style.display = 'none'; $('ex-dl').style.display = 'none';
   $('ex-start').style.display = ''; $('ex-cancel').textContent = 'Close';
   $('ex-dialog-bg').style.display = 'flex';
+  exResume();
 };
 function exportBody() {
   const pj = $('ex-proj').value, area = $('ex-area').value;
@@ -6348,7 +6349,7 @@ function exportBody() {
     && !(l.reg.features && featMode(l) !== 'full')).map(l => [l.id, l.op]) : [];
   const vectors = exportVectors();
   if (cf) vectors.frontiers = [exportFrontier(cf)];
-  return { projection: pj, selection, centre, width: +$('ex-width').value, layers, composite, quality: $('ex-quality').value, labels: $('ex-names').checked,
+  return { projection: pj, selection, centre, width: $('ex-width').value === 'max' ? 'max' : +$('ex-width').value, layers, composite, quality: $('ex-quality').value, labels: $('ex-names').checked,
     geo_labels: state.planet && $('ex-names').checked ? exGeoCats() : [],
     options: { season: state.seasonMode, phys: state.phys.land, clouds: state.cloudStyle, satclouds: state.satClouds ? '1' : '0', satsun: state.satSun, satnight: state.satNight ? '1' : '0',
       filter: filterRanges().map(x => `${x.ch}:${x.lo}:${x.hi}`).join(',') },
@@ -6371,15 +6372,17 @@ function exEstimate() {
       $('ex-quality').querySelectorAll('option').forEach(o => {
         const q = byQ[o.value], base = EX_QUALITY.find(x => x[0] === o.value)[1];
         o.disabled = !q || !q.ok;
-        o.textContent = base + (q && q.ok ? ` · about ${fmtSecs(q.seconds)}` : ' · not for this area');
+        o.textContent = base + (q && q.ok ? ` · about ${fmtSecs(q.seconds)}` : ' · no room on the disk');
         o.title = q && !q.ok ? q.reason : '';
       });
       const cur = byQ[$('ex-quality').value];
       if (!cur || !cur.ok) { $('ex-est').innerHTML = `<span class="warn">${escapeHtml(cur ? cur.reason : '')}</span>`; $('ex-est').className = 'hint warn'; return; }
       $('ex-est').className = 'hint';
-      const newT = cur.new_detail_tiles ? `${cur.new_detail_tiles} new detail tiles (about ${d.tile_seconds.detail} s each${d.tile_seconds.measured ? '' : ', a guess'})` :
+      const newT = cur.new_detail_tiles ? `${cur.new_detail_tiles.toLocaleString('en-US')} new detail tiles (about ${fmtSecs(cur.tile_s)} each${cur.tile_measured ? '' : ', a guess until one is made'})` :
         cur.new_climate_tiles ? `${cur.new_climate_tiles} new climate tiles` : 'everything it needs is ready';
-      $('ex-est').textContent = `${cur.width} × ${cur.height} px, ${cur.pixel_m.toLocaleString('en-US')} m a pixel, from ${cur.detail}; ${newT}; about ${fmtSecs(cur.seconds)}.`;
+      $('ex-est').textContent = `${cur.width} × ${cur.height} px, ${cur.pixel_m.toLocaleString('en-US')} m a pixel, from ${cur.detail}; ${newT}; about ${fmtSecs(cur.seconds)}.` +
+        (cur.seconds > 600 ? ' It goes on in the background while the world is open, and finished tiles are kept: stop it any time and the next export carries on from there.' : '') +
+        (cur.width > 16384 || cur.height > 16384 ? ' Pictures this large open in GIMP, Photoshop or QGIS, not in most viewers.' : '');
     } catch (e) { $('ex-est').textContent = 'Could not work out the time: ' + e.message; }
   }, 220);
 }
@@ -6389,7 +6392,8 @@ startExport = async function () {
   $('ex-start').disabled = true;
   try {
     const d = await apiPost('/api/export/start', body);
-    ex.job = d.job; ex.t0 = performance.now();
+    ex.job = d.job; ex.t0 = performance.now(); ex.running = true;
+    try { localStorage.setItem('tdx-export-job', d.job); } catch (_) {}
     $('ex-prog').style.display = ''; $('ex-prog').firstElementChild.style.width = '2%'; $('ex-cancel').textContent = 'Cancel export';
     $('ex-status').textContent = `${d.width} × ${d.height} px from ${d.detail}…`;
     clearInterval(ex.timer); ex.timer = setInterval(pollExport, 700);
@@ -6398,14 +6402,17 @@ startExport = async function () {
 pollExport = async function () {
   if (!ex.job) return;
   try {
-    const d = await (await fetch('/api/export/status?job=' + ex.job)).json();
+    const res = await fetch('/api/export/status?job=' + ex.job), d = await res.json();
+    if (res.status === 404) { clearInterval(ex.timer); ex.job = null; ex.running = false; exForget(); $('ex-start').disabled = false; $('ex-cancel').textContent = 'Close'; $('ex-status').textContent = 'The export ended with the world; the tiles it made are kept.'; return; }
+    ex.running = d.state === 'running' || d.state === 'queued';
     const pc = Math.round(100 * (d.progress || 0));
     $('ex-prog').firstElementChild.style.width = Math.max(2, pc) + '%';
     let eta = '';
-    if (d.progress > 0.05 && d.state === 'running') eta = ` · about ${fmtSecs(d.elapsed_s * (1 - d.progress) / d.progress)} left`;
-    $('ex-status').textContent = `${pc}% · ${d.message} · ${d.elapsed_s} s` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
+    if (d.eta_s != null) eta = ` · about ${fmtSecs(d.eta_s)} left`;
+    else if (d.progress > 0.05 && d.state === 'running' && !d.tiles_new) eta = ` · about ${fmtSecs(d.elapsed_s * (1 - d.progress) / d.progress)} left`;
+    $('ex-status').textContent = `${pc}% · ${d.message} · ${fmtSecs(d.elapsed_s)}` + eta + (d.bytes ? ` · ${(d.bytes / 1048576).toFixed(1)} MB` : '');
     if (d.state === 'done' || d.state === 'failed' || d.state === 'cancelled') {
-      clearInterval(ex.timer);
+      clearInterval(ex.timer); exForget();
       $('ex-cancel').textContent = 'Close'; $('ex-start').disabled = false;
       if (d.state === 'done') {
         const url = '/api/export/download?job=' + ex.job;
@@ -6417,7 +6424,20 @@ pollExport = async function () {
   } catch (_) {}
 };
 $('ex-start').onclick = () => startExport();
-$('ex-x').onclick = () => $('ex-cancel').onclick();
+/** Closes the dialog; a running export goes on (Cancel export stops it). */
+function exHide() {
+  if (!ex.running) { $('ex-cancel').onclick(); return; }
+  $('ex-dialog-bg').style.display = 'none';
+  toast('The export goes on; open Export map to see it');
+}
+function exForget() { try { localStorage.removeItem('tdx-export-job'); } catch (_) {} }
+/** Shows the running export in the dialog again (after it was closed, or the page loaded anew). */
+function exResume() {
+  if (!ex.running) { let j = null; try { j = localStorage.getItem('tdx-export-job'); } catch (_) {} if (!j) return; ex.job = j; }
+  $('ex-prog').style.display = ''; $('ex-cancel').textContent = 'Cancel export'; $('ex-start').disabled = true; $('ex-status').textContent = 'Looking up the running export…';
+  clearInterval(ex.timer); ex.timer = setInterval(pollExport, 700); pollExport();
+}
+$('ex-x').onclick = exHide;
 $('btn-export').onclick = () => openExport();
 {
   const all = $('ex-all').onclick, none = $('ex-none').onclick, vis = $('ex-vis').onclick;

@@ -1001,8 +1001,10 @@ public final class LocalTerrainProvider {
         int P = LandformMetrics.PAD;
         int bH = H + 2 * P, bW = W + 2 * P;
         float[] elevBig = pipeline.get(i1 - P, j1 - P, i2 + P, j2 + P, false)[0];
-        float[] terrain = cropChannels(LandformMetrics.compute(elevBig, bH, bW), LandformMetrics.CHANNELS,
-                bH, bW, P, P, H, W);
+        float[] landBig = LandformMetrics.compute(elevBig, bH, bW);
+        // the sea near by in a disc, as the game's ecotone worlds take it: a square window drew straight coastal borders
+        System.arraycopy(LandformMetrics.seaDisc(elevBig, bH, bW), 0, landBig, 3 * bH * bW, bH * bW);
+        float[] terrain = cropChannels(landBig, LandformMetrics.CHANNELS, bH, bW, P, P, H, W);
         float[] elevPadded = cropChannels(elevBig, 1, bH, bW, P - 1, P - 1, H + 2, W + 2);
 
         float[][] out = pipeline.get(i1, j1, i2, j2, true);

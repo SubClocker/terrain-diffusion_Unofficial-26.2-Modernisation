@@ -402,19 +402,53 @@ final class ExplorerPaint {
             case CLIMATE -> sea ? 12 : 10;
             case NATIVE -> 1.2 + 0.4 * r.level;
         };
-        double f = 1 + 0.75 * (shadeNW(r.gx[p], r.gz[p], ex) - 1);
+        double f = 1 + 0.75 * (shadeNW(r.gx[p], r.gz[p], ex) - 1), dark = 0;
+        if (r.castNw != null) { dark = 1 - r.castNw[p]; f *= 1 - 0.5 * dark; }
         // the real sun by day; toward the night side it hands over to the north-west light bit by bit (sun 1 to 17 degrees
         // up), so the two lights never meet in a line across the picture
-        double real = o.satRealSun && r.sunU != null ? smooth(0.02, 0.3, r.sunU[p]) : 0;
+        double real = o.satRealSun && r.sunU != null ? ExplorerShadows.sunShare(r.sunU[p]) : 0;
         if (real > 0) {
             double dx = r.gx[p] * ex, dz = r.gz[p] * ex;
             double n = Math.sqrt(1 + dx * dx + dz * dz);
             double cosI = (-dx * r.sunE[p] + dz * r.sunN[p] + r.sunU[p]) / n;
             double ratio = cosI / Math.max(0.12, r.sunU[p]);
-            f += real * (Math.max(0.18, Math.min(1.6, 0.22 + 0.78 * ratio)) - f);
+            // in the shadow of other ground only the sky's light is left, a larger share of it all under a low sun
+            double lit = r.castSun != null ? r.castSun[p] : 1, sky = 0.22 + 0.2 * (1 - smooth(0.1, 0.6, r.sunU[p]));
+            double open = Math.max(0.18, Math.min(1.6, 0.22 + 0.78 * ratio));
+            f += real * (Math.min(open, sky) + (open - Math.min(open, sky)) * lit - f);
+            dark += real * (1 - lit - dark);
         }
-        if (sea) f = 1 + 0.3 * (f - 1);
-        return scale(col, f);
+        if (sea) return scale(col, 1 + 0.3 * (f - 1));
+        // crowns shade one another: a forest seen close is mottled, not one flat green
+        if (r.detail == ExplorerRaster.Detail.NATIVE && biome >= 0 && water == 0) {
+            float h = ExplorerShadows.canopyHeight(biome);
+            if (h > 10) f *= 1 + 0.16 * (grain(r.ni[p], r.nj[p], 1 << r.level) - 0.55);
+        }
+        int c = scale(col, f);
+        // the light left in a shadow is the sky's: a little blue
+        return dark > 0.02 ? mix(c, scale(tint(c), 1.0), 0.6 * Math.min(1, dark)) : c;
+    }
+
+    /** A colour under blue skylight alone. */
+    private static int tint(int c) {
+        int rr = (int) (((c >> 16) & 255) * 0.80), gg = (int) (((c >> 8) & 255) * 0.95), bb = Math.min(255, (int) ((c & 255) * 1.28 + 3));
+        return rr << 16 | gg << 8 | bb;
+    }
+
+    /** A fixed random share (0..1) of each tile pixel, smoothed a little between neighbours. */
+    private static double grain(double i, double j, int s) {
+        double u = i / s, v = j / s;
+        long a = (long) Math.floor(u), b = (long) Math.floor(v);
+        double fu = u - a, fv = v - b;
+        return (cellHash(a, b) * (1 - fu) + cellHash(a + 1, b) * fu) * (1 - fv) + (cellHash(a, b + 1) * (1 - fu) + cellHash(a + 1, b + 1) * fu) * fv;
+    }
+
+    private static double cellHash(long a, long b) {
+        long h = a * 0x9E3779B97F4A7C15L ^ b * 0xC2B2AE3D27D4EB4FL;
+        h ^= h >>> 32;
+        h *= 0xD6E8FEB86659FD93L;
+        h ^= h >>> 32;
+        return (h >>> 11) * 0x1.0p-53;
     }
 
     /** The satellite picture of a pixel: ground, then cloud shadows and clouds when asked. */

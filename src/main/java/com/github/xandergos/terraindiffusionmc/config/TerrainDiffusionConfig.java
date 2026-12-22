@@ -365,6 +365,13 @@ public final class TerrainDiffusionConfig {
         }
     }
 
+    /** Every option and its value, in the order of their names. */
+    public static java.util.SortedMap<String, String> all() {
+        java.util.SortedMap<String, String> m = new java.util.TreeMap<>();
+        for (String k : PROPERTIES.stringPropertyNames()) m.put(k, PROPERTIES.getProperty(k).trim());
+        return m;
+    }
+
     public static String readString(String key, String defaultValue) {
         String value = PROPERTIES.getProperty(key);
         return value != null ? value.trim().toLowerCase() : defaultValue;

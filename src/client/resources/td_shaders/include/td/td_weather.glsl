@@ -216,6 +216,18 @@ float td_far_reach() {
     return max(r, td_horizon());
 }
 
+/*
+    How much air (metres) counts between the viewer and something metres away. Real air hides cloud beyond
+    some 150 km; a player who sets the clouds further off than that asks to see them, so from 60 km on the
+    air is thinned until the setting's distance (300 km at most) looks as 150 km does. Nearer cloud, and
+    every setting up to 150 km, are as they were.
+*/
+float td_air_metres(float metres) {
+    float reach = uCloudOptions.y * max(uWorldScaleMetersPerBlock, 0.05);
+    if (reach <= 150000.0 || metres <= 60000.0) return metres;
+    return 60000.0 + (metres - 60000.0) * 90000.0 / (reach - 60000.0);
+}
+
 // --- the weather grids -----------------------------------------------------------------------
 
 // Grid coordinates of world (x, z), 0..1 across the near grid and across the far grid.
@@ -2535,7 +2547,7 @@ void td_add(inout TdClouds r, inout float weight, inout float weighted, vec3 sca
 // Haze between the viewer and something metres away: its share of the light that arrives.
 float td_haze(float metres) {
     float humid = uWeatherActive > 0.5 ? td_saturate(uWeatherHere.w) : 0.6;
-    return 1.0 - exp(-metres / mix(80000.0, 30000.0, humid));
+    return 1.0 - exp(-td_air_metres(metres) / mix(80000.0, 30000.0, humid));
 }
 
 // The same for something dh metres above the viewer: the line of sight to it climbs out of the
@@ -2545,7 +2557,7 @@ float td_haze(float metres, float dh) {
     float humid = uWeatherActive > 0.5 ? td_saturate(uWeatherHere.w) : 0.6;
     float x = max(dh, 0.0) / 1500.0;
     float f = x > 1e-3 ? (1.0 - exp(-x)) / x : 1.0;     // the mean density along the slant
-    return 1.0 - exp(-metres * f / mix(80000.0, 30000.0, humid));
+    return 1.0 - exp(-td_air_metres(metres) * f / mix(80000.0, 30000.0, humid));
 }
 
 // --- lightning ------------------------------------------------------------------------------
@@ -2931,6 +2943,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         if (hh > 0.0 && hh < t_end) th = hh;
     }
     bool mid_done = !(m1 > m0), high_done = th > 1e8;
+    // (clouds set beyond 150 km: more steps, so the longer ray is not crossed in coarser ones)
+    if (layers) steps = int(float(steps) * clamp(sqrt(uCloudOptions.y * mpb / 150000.0), 1.0, 1.42));
     int mid_steps = max(4, steps / 6);
 
     float weight = 0.0, weighted = 0.0;

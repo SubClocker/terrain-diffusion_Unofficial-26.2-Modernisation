@@ -23,7 +23,8 @@ import java.util.function.Supplier;
 /**
  * Multi-resolution data tiles for the explorer's big map. The page draws every layer itself from these raw tiles, so
  * one tile serves all layers, the mouse-over panel, contours and the biome search. Nothing here changes the world:
- * every call only reads the pipeline, and the results are cached (least recently used, bounded by bytes).
+ * every call only reads the pipeline, and the results are cached (least recently used, bounded by bytes) and kept
+ * on disk ({@link ExplorerTileStore}).
  *
  * <p>Native tiles: level L (0..{@link #MAX_LEVEL}) has 2^L native pixels per tile pixel; tile (ti, tj) covers native
  * rows ti*256*2^L .. (ti+1)*256*2^L (i = z) and the same columns (j = x).
@@ -83,10 +84,37 @@ final class ExplorerTiles {
     // Cache
     // =========================================================================
 
-    /** Recent time to make one detail (base) tile and one climate tile, ms (negative: none made yet); for export estimates. */
-    static volatile double msBase = -1, msClimate = -1;
+    /** Recent time to make one climate tile, ms (negative: none made yet); for export estimates. */
+    static volatile double msClimate = -1;
+    /** The same for a detail tile of each level, its biomes included. */
+    private static final double[] MS_BASE = {-1, -1, -1}, MS_BIOMES = {-1, -1, -1};
 
-    private static byte[] cached(String key, Supplier<byte[]> compute) throws Exception {
+    /** Recent time to make a detail tile of a level (ms): measured, or from another level's by its ground, or -1. */
+    static double msDetail(int level) {
+        synchronized (MS_BASE) {
+            for (int d = 0; d <= MAX_LEVEL; d++)
+                for (int l : new int[]{level + d, level - d})
+                    if (l >= 0 && l <= MAX_LEVEL && MS_BASE[l] > 0)
+                        return (MS_BASE[l] + Math.max(0, MS_BIOMES[l])) * Math.pow(4, level - l);
+        }
+        return -1;
+    }
+
+    private static void timed(String tile, double ms) {
+        if (tile.startsWith("c:")) {
+            msClimate = msClimate < 0 ? ms : 0.8 * msClimate + 0.2 * ms;
+            return;
+        }
+        double[] of = tile.startsWith("b:") ? MS_BASE : MS_BIOMES;
+        int l = tile.charAt(2) - '0';
+        synchronized (MS_BASE) {
+            of[l] = of[l] < 0 ? ms : 0.7 * of[l] + 0.3 * ms;
+        }
+    }
+
+    /** A tile (kind and position) of a world: from memory, from disk, or made now. */
+    private static byte[] cached(String world, String tile, Supplier<byte[]> compute) throws Exception {
+        String key = world + "|" + tile;
         synchronized (CACHE) {
             byte[] hit = CACHE.get(key);
             if (hit != null) return hit;
@@ -101,11 +129,13 @@ final class ExplorerTiles {
             }
         }
         try {
-            long t0 = System.nanoTime();
-            byte[] data = compute.get();
-            double ms = (System.nanoTime() - t0) / 1e6;
-            if (key.startsWith("b:")) msBase = msBase < 0 ? ms : 0.7 * msBase + 0.3 * ms;
-            else if (key.startsWith("c:")) msClimate = msClimate < 0 ? ms : 0.8 * msClimate + 0.2 * ms;
+            byte[] data = ExplorerTileStore.get(world, tile);
+            if (data == null) {
+                long t0 = System.nanoTime();
+                data = compute.get();
+                timed(tile, (System.nanoTime() - t0) / 1e6);
+                if (world.equals(worldKey())) ExplorerTileStore.put(world, tile, data);   // (not when the world changed meanwhile)
+            }
             synchronized (CACHE) {
                 CACHE.put(key, data);
                 cacheBytes += data.length;
@@ -130,12 +160,13 @@ final class ExplorerTiles {
         }
     }
 
-    /** Whether a base ("b") or climate ("c") tile is in the cache already (reading it costs nothing). */
+    /** Whether a base ("b"), biome ("m") or climate ("c") tile is made already (in memory or on disk). */
     static boolean isCached(String kind, int level, int ti, int tj) {
-        String key = kind.equals("c") ? "c:" + worldKey() + ":" + ti + ":" + tj : (kind.equals("m") ? "m:" : "b:") + worldKey() + ":" + level + ":" + ti + ":" + tj;
+        String world = worldKey(), tile = kind.equals("c") ? "c:" + ti + ":" + tj : kind + ":" + level + ":" + ti + ":" + tj;
         synchronized (CACHE) {
-            return CACHE.containsKey(key);
+            if (CACHE.containsKey(world + "|" + tile)) return true;
         }
+        return ExplorerTileStore.has(world, tile);
     }
 
     static void clear() {
@@ -143,6 +174,7 @@ final class ExplorerTiles {
             CACHE.clear();
             cacheBytes = 0;
         }
+        ExplorerTileStore.close();
     }
 
     private static RuntimeException wrap(Exception e) {
@@ -159,8 +191,7 @@ final class ExplorerTiles {
      * half-range (0.01 K, warmest and coldest month = mean +- this) T*T; uint16 annual precipitation (mm) T*T.
      */
     static byte[] baseTile(int level, int ti, int tj) throws Exception {
-        String key = "b:" + worldKey() + ":" + level + ":" + ti + ":" + tj;
-        return cached(key, () -> {
+        return cached(worldKey(), "b:" + level + ":" + ti + ":" + tj, () -> {
             try {
                 return computeBase(level, ti, tj);
             } catch (Exception e) {
@@ -171,8 +202,7 @@ final class ExplorerTiles {
 
     /** Biome tile: uint8 biome id per tile pixel (T*T), as the world classifies the native pixel at its centre. */
     static byte[] biomeTile(int level, int ti, int tj) throws Exception {
-        String key = "m:" + worldKey() + ":" + level + ":" + ti + ":" + tj;
-        return cached(key, () -> {
+        return cached(worldKey(), "m:" + level + ":" + ti + ":" + tj, () -> {
             try {
                 return computeBiomes(level, ti, tj);
             } catch (Exception e) {
@@ -274,8 +304,7 @@ final class ExplorerTiles {
 
     /** Climate tile: {@link #CLIMATE_CHANNELS} as float32 little-endian, each C*C, row-major (rows = z). */
     static byte[] climateTile(int ti, int tj) throws Exception {
-        String key = "c:" + worldKey() + ":" + ti + ":" + tj;
-        return cached(key, () -> {
+        return cached(worldKey(), "c:" + ti + ":" + tj, () -> {
             try {
                 return computeClimate(ti, tj);
             } catch (Exception e) {

@@ -64,6 +64,8 @@ final class ExplorerRaster {
         float[] t2, wu, wv, low, mid, high, form, lens, fog, rain, thunder, press;
         byte[] ptype, wsrc;
         float[] sunE, sunN, sunU, sunAlt;
+        /** Direct light that gets past the ground towards the sun and the north-west light ({@link ExplorerShadows}); null: not cast. */
+        float[] castSun, castNw;
         /** The clouds where the sun's ray to this ground crosses them (about 2 km up), and that point's offset (m). */
         float[] sLow, sMid, sHigh, sForm, sThunder, sRain, sdx, sdz;
         // geology
@@ -178,6 +180,8 @@ final class ExplorerRaster {
         /** Read from many threads (the weather grid's rows): a concurrent map, NONE for a tile that is not there. */
         private final Map<Long, float[][]> tiles = new java.util.concurrent.ConcurrentHashMap<>();
         private static final float[][] NONE = new float[0][];
+        /** Tiles kept decoded (about 160 KB each). */
+        private static final int MAX_KEPT = 640;
         private static final int NCH = ExplorerTiles.CLIMATE_CHANNELS.length;
 
         ClimateCells(boolean load) {
@@ -200,6 +204,7 @@ final class ExplorerRaster {
             } catch (Exception e) {
                 d = null;
             }
+            if (tiles.size() >= MAX_KEPT) tiles.clear();   // (a whole planet's: they are read again from the cache)
             tiles.put(key, d == null ? NONE : d);
             return d;
         }
@@ -269,11 +274,14 @@ final class ExplorerRaster {
         private final java.util.LinkedHashMap<Long, Object[]> tiles = new java.util.LinkedHashMap<>(64, 0.75f, true) {
             @Override
             protected boolean removeEldestEntry(Map.Entry<Long, Object[]> e) {
-                return size() > MAX_KEPT;
+                return size() > keep;
             }
         };
         private static final Object[] NONE = new Object[0];
-        static final int MAX_KEPT = 96;
+        /** Decoded tiles kept (about 1 MB each); a wide export asks for more, a strip's worth ({@link #keepFor}). */
+        private volatile int keep = 96;
+        /** Tiles that could not be made (their ground is left out of the picture). */
+        final java.util.concurrent.atomic.AtomicInteger failed = new java.util.concurrent.atomic.AtomicInteger();
         static final int T = ExplorerTiles.T, PAD = ExplorerTiles.PAD, S = ExplorerTiles.S;
 
         /** Only the tiles the explorer has made already (an export that must not wait for new detail). */
@@ -284,7 +292,13 @@ final class ExplorerRaster {
             this.biomes = biomes;
         }
 
-        /** {elev float[S*S], water byte[T*T], temp short[], amp short[], precip char[], biome byte[] or null}. */
+        /** Keeps two rows of so many tiles, as far as a quarter of the memory goes. */
+        void keepFor(long tilesAcross) {
+            long room = Runtime.getRuntime().maxMemory() / 4 / (1100L << 10);
+            keep = (int) Math.max(96, Math.min(room, 2 * tilesAcross + 8));
+        }
+
+        /** {elev float[S*S], water byte[T*T], temp short[], amp short[], precip char[], biome byte[] or null, highest elev Float}. */
         Object[] tile(int ti, int tj) {
             long key = ((long) ti << 32) ^ (tj & 0xffffffffL);
             synchronized (tiles) {
@@ -296,6 +310,12 @@ final class ExplorerRaster {
                 tiles.put(key, d == null ? NONE : d);
             }
             return d;
+        }
+
+        /** The tile when it is made already, else null (never makes one). */
+        Object[] made(int ti, int tj) {
+            return has(ti, tj) || ExplorerTiles.validIndex(level, ti, tj) && ExplorerTiles.isCached("b", level, ti, tj)
+                    && (!biomes || ExplorerTiles.isCached("m", level, ti, tj)) ? tile(ti, tj) : null;
         }
 
         /** Whether the tile is decoded here already. */
@@ -322,10 +342,13 @@ final class ExplorerRaster {
                     for (int i = 0; i < T * T; i++) amp[i] = bb.getShort();
                     for (int i = 0; i < T * T; i++) precip[i] = bb.getChar();
                     byte[] ids = biomes && (!cachedOnly || ExplorerTiles.isCached("m", level, ti, tj)) ? ExplorerTiles.biomeTile(level, ti, tj) : null;
-                    d = new Object[]{elev, water, temp, amp, precip, ids};
+                    float top = Float.NEGATIVE_INFINITY;
+                    for (float v : elev) if (v > top) top = v;
+                    d = new Object[]{elev, water, temp, amp, precip, ids, top};
                 }
             } catch (Exception e) {
                 d = null;
+                failed.incrementAndGet();
             }
             return d;
         }
@@ -384,6 +407,8 @@ final class ExplorerRaster {
          * (the block map, and endless worlds).
          */
         boolean groundMetric;
+        /** Shadows of the ground wanted (satellite pictures): from the real sun, from the fixed north-west light. */
+        volatile boolean castReal, castNw;
 
         Sources(Detail detail, int level, int needs, WeatherGrid weather, long clock) throws java.io.IOException {
             this.isPlanet = ExplorerPlanet.active();
@@ -438,6 +463,7 @@ final class ExplorerRaster {
         if ((src.needs & (TERRAIN | CLIMATE)) != 0) terrain(r, src);
         if ((src.needs & WEATHER) != 0 && src.weather != null) src.weather.fill(r);
         if ((src.needs & SUN) != 0) sun(r, src);
+        if (src.castReal || src.castNw) ExplorerShadows.cast(r, src);
         if ((src.needs & TECT) != 0 && src.tect != null) tect(r, src);
         if ((src.needs & FEAT) != 0 && geo) {
             try {
@@ -643,8 +669,13 @@ final class ExplorerRaster {
         double u = i / s - 0.5, v = j / s - 0.5;
         Object[] t = nt.tile(ti, tj);
         if (t == null) return Float.NaN;
+        return tileElev(t, u - ti * (double) NativeTiles.T, v - tj * (double) NativeTiles.T);
+    }
+
+    /** Height at (u, v) tile pixels from the first pixel's centre. */
+    static float tileElev(Object[] t, double u, double v) {
         float[] e = (float[]) t[0];
-        double lu = u - ti * NativeTiles.T + NativeTiles.PAD, lv = v - tj * NativeTiles.T + NativeTiles.PAD;
+        double lu = u + NativeTiles.PAD, lv = v + NativeTiles.PAD;
         int a = (int) Math.floor(lu), b = (int) Math.floor(lv);
         double fa = lu - a, fb = lv - b;
         int S = NativeTiles.S;
