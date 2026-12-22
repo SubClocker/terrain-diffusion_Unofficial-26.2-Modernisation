@@ -22,8 +22,8 @@
       changes from one to the other starts afresh.
 */
 
-uniform vec2 uCloudDriftVel;   // how fast the weather's low clouds drift (blocks per second, x and z)
-// (uCloudDriftVelMH, the middle and high layers' drift, is declared in td_weather.glsl)
+uniform vec2 uCloudDriftStep;     // how far the weather's low clouds have drifted since the last frame (blocks, x and z)
+uniform vec4 uCloudDriftStepMH;   // the same of the middle (xy) and the high (zw) layer
 
 // colortex12.y of a terrain pixel: this plus 8 log2(distance + 1) (in blocks); of the sky: its age
 const float td_terrain_tag = 128.0;
@@ -164,6 +164,7 @@ void td_upscale_clouds(
         reach = dist;
     }
     vec3 pos = world_dir * reach + eye;
+    float moved = 0.0;     // (how far the clouds have moved since, seen from here)
     if (sky) {
         vec3 drift;
         if (td_replaces_clouds()) {
@@ -173,15 +174,18 @@ void td_upscale_clouds(
             float mpb = td_mpb();
             float wm = smoothstep(mid_y - 50.0 / mpb, mid_y + 50.0 / mpb, hy);
             float wh = smoothstep(high_y - 200.0 / mpb, high_y, hy);
-            vec2 vel = mix(mix(uCloudDriftVel, uCloudDriftVelMH.xy, wm), uCloudDriftVelMH.zw, wh);
-            drift = vec3(vel.x, 0.0, vel.y);
+            // (what they did move, not their speed times the length of the frame: in a frame of seconds the
+            // game makes up only some of the time, and the old picture was pushed past the clouds into rays)
+            vec2 went = mix(mix(uCloudDriftStep, uCloudDriftStepMH.xy, wm), uCloudDriftStepMH.zw, wh);
+            drift = vec3(went.x, 0.0, went.y);
         } else {
             // Photon's own clouds, with the storms in front: its cumulus wind
             const float angle = CLOUDS_CUMULUS_WIND_ANGLE * degree;
             drift = -CLOUDS_CUMULUS_WIND_SPEED * rcp(CLOUDS_SCALE) * float(daylight_cycle_enabled)
-                * vec3(cos(angle), 0.0, sin(angle));
+                * vec3(cos(angle), 0.0, sin(angle)) * frameTime;
         }
-        pos -= drift * frameTime;
+        pos -= drift;
+        moved = length(drift) / reach;
     }
     vec2 previous_uv = reproject_scene_space(pos, false, false).xy;
 
@@ -209,6 +213,8 @@ void td_upscale_clouds(
         * length_squared(cameraPosition - previousCameraPosition);
     float velocity_factor = 75.0 * camera_speed / max(sqr(reach), eps);
     velocity_factor = velocity_factor / (velocity_factor + 1.0);
+    // (after a frame of seconds, or a leap of the weather: what the old frames show is held within what this one does)
+    velocity_factor = max(velocity_factor, smoothstep(0.004, 0.03, moved));
 
     if (!sky) {
         // Terrain: what this frame drew for this pixel (or near it), the history held within what
@@ -258,13 +264,17 @@ void td_upscale_clouds(
     float history_weight = 1.0 - rcp(max(pixel_age - float(checkerboard_area), 1.0));
 
 #ifndef TAAU
+    // (Photon lets go of a history that falls between pixels, which clouds drifting past always do: only
+    // about two frames' samples were left of a cloud, and all the grain of its dither showed. A little of it
+    // is enough to keep the picture from softening.)
     vec2 pixel_center_offset = 1.0 - abs(fract(previous_uv * view_res) * 2.0 - 1.0);
     float offcenter_rejection = sqrt(pixel_center_offset.x * pixel_center_offset.y);
-    history_weight *= mix(1.0, offcenter_rejection, history_weight);
+    history_weight *= mix(1.0, offcenter_rejection, 0.25 * history_weight);
 #endif
 
     clouds_history = max0(mix(current, history, history_weight));
     clouds_data.x = mix(apparent_distance, history_data.x, history_weight);
-    clouds_data.y = min(pixel_age + 1.0, float(CLOUDS_ACCUMULATION_LIMIT));
+    // (twice as many frames of the pixel itself kept as in Photon's own clouds)
+    clouds_data.y = min(pixel_age + 1.0, float(CLOUDS_ACCUMULATION_LIMIT) + 4.0);
     clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
 }

@@ -108,11 +108,13 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs** (or with the set
 With a pack that reads the weather:
 
 - **Every cloud type** from the weather at every point: fair-weather cumulus, towering congestus and cumulonimbus with anvils and overshooting tops, stratocumulus, stratus and nimbostratus, altocumulus and altostratus, cirrus and cirrostratus, and lenticular (wave) clouds over mountains in strong wind; and the species and features that follow the air aloft: altocumulus castellanus, virga and fall streaks, Kelvin-Helmholtz billows, cirrus uncinus and fibratus, cirrostratus halos, pileus over towers, mammatus under anvils; and in the polar twilight noctilucent and nacreous clouds. A clear sky stays clear: every layer needs the air that makes it (see [Weather and Climate: When the sky is clear](Weather-and-Climate#when-the-sky-is-clear)). How each type forms is on [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs).
+- **Shapes from models of real convection**: the heaped clouds, the cells of layer clouds and the cirrus are grown in small fluid models and shipped with the mod (7 MB), see [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs). The rays find a cloud's surface by its distance, the same way in every frame, so edges carry no dither grain.
 - **Organised cloud**: cloud streets, open cells and lee-wave bands from the weather simulation.
 - **Storm cells** with anvils spread downwind from the storm tops, **shelf clouds** along the gust front, **rain shafts** and virga.
 - **Light**: clouds are raymarched with light scattering (a bright rim when you look towards the sun, dark thick bases under deep cloud) and shade each other. The light scattered many times inside a cloud is fitted to radiative-transfer results for thick clouds (see [Weather and Climate: Clouds](Weather-and-Climate#cloud-species-and-features-shader-packs)), so a sunlit cumulus is about as bright as a white surface in the same sun, with grey shaded sides and bases. Since the clouds-v4 build sunlit cloud is about three times brighter than before, against Photon's own exposure; Photon's own cumulus are brighter still.
 - **Sunrise and sunset**: the clouds' shade goes on until the sun is down (for a light under 1.7° up it is reckoned at 1.7°), so a deck stays dark over a glowing horizon and Photon's light shafts fade with it. Level layers take in only the light that crosses their top, ever less under a grazing sun, while heaps still catch it on their sides. In Photon each layer gets the sunlight at its own height: deep red on low cumulus while the cirrus is still pale.
 - **Cloud shadows** moving over the ground, Distant Horizons and Voxy terrain included; **darker skies** under thick cloud and storms.
+- **Dull light under a deck**: the light on the ground (the sun through the clouds' shade, plus the sky's light, which Photon takes from the sky we draw) falls in the order that is measured under full cover: cirrus sheets, altostratus, stratocumulus, stratus, rain cloud (Kasten and Czeplak 1980: 0.61, 0.27, 0.25, 0.18 and 0.16 of a clear sky). A pack's exposure is fixed where the eye's is not, so the fall is drawn about as its square root: 0.93, 0.51, 0.58, 0.38 and 0.28 at noon. Under altostratus and thicker decks nearly all of it comes from the whole sky, so shadows go soft; the sun's place still shows through altostratus.
 - **Lightning** lights the cloud above each strike; the flash flickers over about half a second.
 - **Plants and leaves sway** with the real wind speed plus gusts, and their shadows sway with them.
 - Clouds reach **out to the edge of the drawn world** and fade there instead of stopping at the last chunk.
@@ -186,6 +188,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 12 | Clearer air in deep cold, hazier air in heat (Photon's clear-air aerosol haze; the fog of rain and snow is left alone) | `include/weather/fog.glsl` |
 | 13 | Photon's own fixed rain tilt is skipped while the mod slants rain and snow by the wind (`uPrecipSlant.w`) | `program/gbuffers_weather.vsh` |
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
+| 15 | Breaking waves and running rivers: the mod's surf goes through Photon's water with its own foam and the light through thin crests, and the ripples on rivers run with the water, white over riffles, rapids and falls (see [[Waves and Surf]] and [[Rivers and Lakes]]) | `program/gbuffers_all_translucent.vsh`, `.fsh` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
 
@@ -283,7 +286,11 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 |---|---|---|
 | `uWeatherGridTex` | RGBA32F, linear, 2 × 128 wide, 128 high | Left half the near grid, right half the far grid, one texel per cell. R: cloud density and storm intensity 0..1. G: height of the cloud tops, 0 at the cloud base, 1 at the tropopause (anvils). B: rain or snow reaching the ground (rain shafts) 0..1. A: air temperature at the ground, (°C + 40) / 80; below 0.5 it freezes. |
 | `uCloudLayersTex` | RGBA32F, 6 × 128 wide | Three blocks for the near grid, then three for the far one. Block 0: low cloud form (0 heaped to 1 layered), middle-layer cover, high-layer cover, wave clouds. Block 1: anvils, cloud streets, open cells, lee waves. Block 2: wind near the ground, `0.5 + m/s / 80` (x east, z south). |
-| `uCloudShapeTex`, `uCloudDetailTex` | RGBA8 3D, tiling, mipmapped | The noise the clouds are made of (made once per game on a background thread). |
+| `uCloudShapeTex`, `uCloudDetailTex` | RGBA8 3D, tiling, mipmapped | The clouds' finest detail (noise made once per game on a background thread). |
+| `uCloudHeapTex` | RGBA8 3D, 384 × 384 × 80, clamped, mipmapped | Sixteen heaped clouds from a large-eddy model, 4 × 4 tiles, height upwards. R: distance inside the surface (0.5 at it, ±0.2 of the cloud's radius over the range). G: share of the sky a point sees through the cloud. B: how far the cloud has mixed with dry air. A: cloud overhead (of 1.5 radii). Read on a background thread after the game starts (about a second). |
+| `uCloudCellsTex` | RGBA8, 800 × 400, mipmapped | Two tiling pictures of 384 × 384, each with a rim of 8 texels. Left, cells of layer clouds, evened out to 0..1: R floccus, G perlucidus, B stratocumulus, A undulatus. Right, cirrus: R fibratus, G uncinus, B spissatus, A fine threads. |
+
+| `uRiverTex` | RGBA32F, 256 × 256, one texel per block around the player | Running water. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs. |
 
 ### Uniforms
 
@@ -309,16 +316,18 @@ All positions are world block coordinates, all heights block y.
 | `vec2 uGroundWater` | Ground around the player: x how wet surfaces are 0..1, y how full the puddles are 0..1 (0 while frozen) |
 | `vec2 uCloudDriftXZ` | How far the low clouds have drifted (blocks), to move cloud noise with them |
 | `vec2 uCloudDriftVel` | How fast the low clouds drift now (blocks per second) |
+| `vec2 uCloudDriftStep` | How far the low clouds have drifted since the last frame (blocks) |
 | `vec2 uCloudDriftMidXZ`, `vec2 uCloudDriftHighXZ` | The same as `uCloudDriftXZ` for the middle (Ac/As) and high (Ci/Cs) layers, each moved by its own wind |
 | `vec2 uWindOffsetXZ` | How far the air near the ground has moved (blocks), wrapping every 4608 |
 | `float uWindPhase` | Plant flutter phase in cycles, quicker in more wind, wrapping every 1000 |
 | `vec2 uCloudUpperWind` | Wind of the high cloud layer (m/s): cirrus streaks and anvils follow it |
 | `vec2 uCloudMidWind` | Wind of the middle cloud layer (m/s): altocumulus rows, altostratus and their virga follow it; 0 before the server's first column |
 | `vec4 uCloudAir` | The free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; held through a late server and eased over about 10 s; all 0 before the first column (the shader then takes neutral air) |
-| `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting) |
+| `vec4 uCloudQuality` | x raymarch steps, y light steps, z fine detail 0..1 (from the Cloud Quality setting), w the simulated clouds (`uCloudHeapTex`, `uCloudCellsTex`) are ready 0/1 |
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 | `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
+| `vec4 uRiverBox` | x, y the north-west corner of `uRiverTex` in the world, relative to the camera's block; z its size in blocks (0: nothing there); w the waves' clock in cycles of 3.2 s (wraps at 256) |
 | `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry (a pack should then not tilt rain itself) |
 
 ### Functions

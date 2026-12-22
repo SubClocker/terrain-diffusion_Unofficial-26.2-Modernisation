@@ -4,7 +4,7 @@ Loose rock lies where it fell. In a new world, scree, talus blocks and boulders 
 above actually lands, sorted by size down the slope the way real talus is, instead of on every slope in a band of
 steepness. Steep ground with no cliff above keeps its soil, with rock outcrops in it.
 
-Related pages: [[Geology]] · [[Terrain and Scales]] · [[Ground Decorations]]
+Related pages: [[Hills and Cliffs]] · [[Geology]] · [[Terrain and Scales]] · [[Ground Decorations]]
 
 Setting: `worldgen.talus` in `config/terrain-diffusion-mc.properties` (default `true`). `false` brings back the older
 rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). It applies to chunks generated from
@@ -16,7 +16,8 @@ then on. Scale 1 (30 m blocks) always uses the older rule.
 
 Everything is computed once per heightmap tile, on the smooth ground (the terrain model's 30 m elevation, upsampled
 bicubically to cells of 7.5 m at scales 4 and up; 30 / k m with k the largest divisor of the scale up to 4) over a
-window reaching 900 m past the tile. The smooth ground is a pure function of position, so two neighbouring tiles see
+window reaching 900 m past the tile. In worlds with [[Hills and Cliffs]] the cliffs and benches of the rock beds are laid
+on it first, so a ledge sheds stones and a bench catches them. The smooth ground is a pure function of position, so two neighbouring tiles see
 the same cliffs and agree along their border.
 
 ### 1. Sources: steep bare rock
@@ -67,8 +68,9 @@ fine scree covers the upper 40 m.
 Against the foot of every cliff leans a wedge of talus. Its surface starts `0.3 h (1 − e^(−h / 60 m))` above the foot
 (cliffs of a few tens of metres supply little, high walls a lot) and falls at the angle of repose, 34 degrees; on ground
 steeper than that it thins by at least 0.2 m per metre, since a cliff's supply is finite. The ground under it is raised
-to that surface, by at most 8 m (about two blocks at scale 8) and never above the foot of the cliff beside it. The
-wedge thins out to nothing over the last 60 m towards rivers and lakes (so no bank gets a step), is never raised in or
+to that surface, by at most 8 m (about two blocks at scale 8) and never above the foot of the cliff beside it. The raise
+is carried one cell into the cliff and smoothed over about two cells, so the wedge leans on the face; where it stopped at
+the foot it stood in front of the cliff as a low ridge with a ditch behind. The wedge thins out to nothing over the last 60 m towards rivers and lakes (so no bank gets a step), is never raised in or
 next to carved water, and near the sea rises at most 2 m per metre of height, so sea cliffs keep their foot at the
 shore. The raise is the last height step before the beaches, so the slope rules, snow and everything else see the
 talus surface.

@@ -55,7 +55,8 @@ public final class ShaderPackInstaller {
             "photon/td_photon_coverage.glsl", "photon/td_photon_storms.glsl", "photon/td_photon_shadow.glsl",
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
             "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
-            "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl"};
+            "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
+            "photon/td_photon_river.glsl", "photon/td_photon_surf_vertex.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -153,7 +154,13 @@ public final class ShaderPackInstaller {
         List<Patch> patches = new ArrayList<>();
         patches.add(new Patch("weather uniforms and functions", List.of(new Edit("shaders/include/global.glsl",
                 "#include \"/settings.glsl\"\n",
-                "#include \"/settings.glsl\"\n\n" + tag + "#include \"/include/td/td_weather.glsl\"\n"))));
+                "#include \"/settings.glsl\"\n\n" + tag
+                        // (only three programs draw the clouds or their shadow; the others compile many times faster without them)
+                        + "#define TD_NO_MARCH\n"
+                        + "#if !defined fsh || !(defined PROGRAM_DEFERRED0 || defined PROGRAM_DEFERRED1)\n#define TD_NO_CLOUD_DRAWING\n#endif\n"
+                        + "#if !defined fsh || !defined PROGRAM_PREPARE\n#define TD_NO_CLOUD_SHADOW\n#endif\n"
+                        + "#if defined PROGRAM_DEFERRED0\n#define TD_SMALL_MAP\n#endif\n"
+                        + "#include \"/include/td/td_weather.glsl\"\n"))));
         patches.add(new Patch("cloud coverage", List.of(
                 new Edit("shaders/include/sky/clouds/coverage_map.glsl",
                         "float clouds_cumulus_local_coverage(vec2 pos) {\n",
@@ -442,6 +449,37 @@ public final class ShaderPackInstaller {
                                 + "float td_photon_get_water_displacement(vec3 world_pos, float skylight) {\n"),
                 new Edit(disp, "        world_pos.xy * wave_frequency,\n",
                         "        world_pos.xz * wave_frequency, /* " + "Terrain Diffusion: x and z (was x and the vertical) */\n"))));
+        // Breaking waves: the mod draws the surf as a mesh of its own in the water program (SurfRenderer), its vertices
+        // marked in mc_Entity.y; they bring foam, air, thickness and a smooth normal in place of colour and light
+        // (td_photon_surf.glsl). The way through the water ends where the wave does; spray is cut out; thin crests glow.
+        String gv = "shaders/program/gbuffers_all_translucent.vsh";
+        patches.add(new Patch("breaking waves and running rivers", List.of(
+                Edit.present(wn, "vec3 td_photon_get_water_normal(\n"),
+                Edit.absent(gv, "at_midBlock"),
+                new Edit(gv, "flat out mat3 tbn;\n",
+                        "flat out mat3 tbn;\n\n#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\n#endif\n"),
+                new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
+                        "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec3 at_midBlock;\n#endif\n"),
+                new Edit(gv, "    tbn = get_tbn_matrix();\n",
+                        "    tbn = get_tbn_matrix();\n#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
+                new Edit(gt, "    // Get material and normal\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    td_surf_eye = length(position_scene);\n"
+                                + "    td_surf_layer(layer_dist, direction_world);\n"
+                                + "    if (td_surf_gone()) { discard; return; }\n"
+                                + "#endif\n\n    // Get material and normal\n"),
+                new Edit(gt, "    // Specular reflections\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    if (is_water) fragment_color.rgb += td_surf_glow(light_color * shadows * cloud_shadows,\n"
+                                + "        ambient_color * light_levels.y, LoV, NoL, biome_water_coeff(srgb_eotf_inv(tint.rgb) * rec709_to_working_color));\n"
+                                + "#endif\n\n    // Specular reflections\n"),
+                new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    if (is_water) td_surf_out(fragment_color, layer_dist);\n"
+                                + "    if (is_water) normal_tangent.xy *= td_surf_bent;\n"
+                                + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));

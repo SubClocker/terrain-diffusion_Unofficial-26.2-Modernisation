@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client.shader;
 
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaSpectrum;
+import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStates;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.SeaStateMemory;
 import com.github.xandergos.terraindiffusionmc.client.shader.waves.WaveField;
 import com.github.xandergos.terraindiffusionmc.client.storm.LightningClient;
@@ -68,18 +69,23 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec2 uCloudDriftVel</td><td>how fast the low layer drifts now (blocks per second)</td></tr>
  *   <tr><td>vec2 uCloudDriftMidXZ, uCloudDriftHighXZ</td><td>the same as uCloudDriftXZ for the middle and the high layer, each with its own wind</td></tr>
  *   <tr><td>vec4 uCloudDriftVelMH</td><td>how fast the middle (xy) and high (zw) layers drift now (blocks per second), for the sky's reprojection</td></tr>
+ *   <tr><td>vec2 uCloudDriftStep</td><td>how far the low layer has drifted since the last frame (blocks)</td></tr>
+ *   <tr><td>vec4 uCloudDriftStepMH</td><td>the same of the middle (xy) and high (zw) layers</td></tr>
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
+ *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs; see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
+ *   <tr><td>vec4 uRiverBox</td><td>uRiverTex's north-west corner relative to the camera's block (xy), its size (z, blocks; 0: none), the waves' clock in cycles of 3.2 s (w)</td></tr>
  *   <tr><td>sampler2D uGroundFogTex</td><td>RGBA32F, the AIR page's cells: R fog lying on the ground 0..1 (radiation fog in valleys, sea fog), G its flat top as (metres above sea level + 500) / 6000; fixed to the ground</td></tr>
  *   <tr><td>vec4 uGroundFogBox</td><td>uGroundFogTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
  *   <tr><td>vec2 uWindOffsetXZ</td><td>how far the air near the ground has moved (blocks), wrapping every 4608</td></tr>
  *   <tr><td>float uWindPhase</td><td>plant flutter phase in cycles, quicker in more wind, wrapping every 1000</td></tr>
  *   <tr><td>sampler2D uCloudLayersTex</td><td>RGBA32F, twice as wide: the cloud layers and the anvils, see {@link ClientWeatherGrid}</td></tr>
+ *   <tr><td>sampler3D uCloudHeapTex, sampler2D uCloudCellsTex</td><td>RGBA8: clouds grown in a large-eddy model, see {@link CloudVolumes}</td></tr>
  *   <tr><td>sampler3D uCloudShapeTex, uCloudDetailTex</td><td>RGBA8, tiling: the noise the clouds are made of, see {@link CloudNoise}</td></tr>
  *   <tr><td>vec2 uCloudMidWind</td><td>wind at the middle cloud layer (m/s): altocumulus rows, altostratus and their virga follow it; 0 before the server's first column</td></tr>
  *   <tr><td>vec4 uCloudAir</td><td>the free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; all 0 before the server's first column (then neutral air)</td></tr>
  *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
- *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w unused</td></tr>
+ *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w the simulated clouds (uCloudHeapTex, uCloudCellsTex) are ready 0/1</td></tr>
  *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
  *   <tr><td>vec4 uPrecipSlant</td><td>rain and snow slanted by the wind (#67): x, y the rain's slant towards +x and +z (horizontal blocks per block of fall, downwind), z the snow's slant (same units, its magnitude), w 1 while the mod already slants the vanilla weather geometry on the CPU (then a pack drops its own tilt), else 0</td></tr>
  *   <tr><td>sampler2D uWaveTex</td><td>RGBA32F, 128 x 2: the wind waves' components and their phases now, see {@link WaveField}</td></tr>
@@ -102,8 +108,9 @@ public final class WeatherShaderBridge {
 
     private static final ClientWeatherGrid GRID = new ClientWeatherGrid();
     private static int texture, textureSize, layersTexture, layersSize;
-    private static int shapeTexture, detailTexture;
+    private static int shapeTexture, detailTexture, heapTexture, cellsTexture;
     private static volatile byte[] shapeNoise, detailNoise;
+    private static volatile CloudVolumes.Volume heaps, cells;
     private static boolean noiseStarted;
     private static FloatBuffer upload;
     private static boolean wanted, failed;
@@ -189,7 +196,7 @@ public final class WeatherShaderBridge {
 
     private static void reset() {
         GRID.clear();
-        SEA.clear();
+        SeaStates.clear();
         WAVES.reset();
         seaPage = null;
         seaFrom = seaTo = seaShown = null;
@@ -244,6 +251,12 @@ public final class WeatherShaderBridge {
                 shapeNoise = CloudNoise.shape(0x5EED5L);
             } catch (Throwable e) {
                 LOG.warn("Could not make the cloud noise", e);
+            }
+            try {
+                cells = CloudVolumes.cells();
+                heaps = CloudVolumes.heaps();
+            } catch (Throwable e) {
+                LOG.warn("Could not read the simulated clouds; plain ones are drawn", e);
             }
         }, "Terrain Diffusion cloud noise");
         t.setDaemon(true);
@@ -503,13 +516,33 @@ public final class WeatherShaderBridge {
 
     /** The shape noise, a 3D texture (0 until it is made). */
     public static int shapeTextureId() {
-        if (shapeTexture == 0 && shapeNoise != null) shapeTexture = upload3d(shapeNoise, CloudNoise.SHAPE);
+        if (shapeTexture == 0 && shapeNoise != null) shapeTexture = upload3d(shapeNoise, CloudNoise.SHAPE, CloudNoise.SHAPE, CloudNoise.SHAPE, GL11.GL_REPEAT, 4);
         return shapeTexture;
     }
 
     public static int detailTextureId() {
-        if (detailTexture == 0 && detailNoise != null) detailTexture = upload3d(detailNoise, CloudNoise.DETAIL);
+        if (detailTexture == 0 && detailNoise != null) detailTexture = upload3d(detailNoise, CloudNoise.DETAIL, CloudNoise.DETAIL, CloudNoise.DETAIL, GL11.GL_REPEAT, 4);
         return detailTexture;
+    }
+
+    /** The simulated heaped clouds (CloudVolumes), a 3D texture (0 until they are read). */
+    public static int heapTextureId() {
+        CloudVolumes.Volume v = heaps;
+        if (heapTexture == 0 && v != null) {
+            heaps = null;        // (some 50 MB: only the GPU keeps them)
+            heapTexture = upload3d(v.rgba(), v.width(), v.height(), v.depth(), GL12.GL_CLAMP_TO_EDGE, 3);
+        }
+        return heapTexture;
+    }
+
+    /** The simulated patterns of the layer clouds and cirrus, a 2D texture (0 until they are read). */
+    public static int cellsTextureId() {
+        CloudVolumes.Volume v = cells;
+        if (cellsTexture == 0 && v != null) {
+            cells = null;
+            cellsTexture = upload2d(v.rgba(), v.width(), v.height());
+        }
+        return cellsTexture;
     }
 
     /** Whether both noise textures are on the GPU. */
@@ -517,11 +550,21 @@ public final class WeatherShaderBridge {
         return shapeTexture != 0 && detailTexture != 0;
     }
 
-    private static int upload3d(byte[] data, int size) {
+    private static int upload3d(byte[] data, int w, int h, int d, int wrap, int levels) {
+        return upload(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_BINDING_3D, data, w, h, d, wrap, levels);
+    }
+
+    private static int upload2d(byte[] data, int w, int h) {
+        return upload(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_BINDING_2D, data, w, h, 1, GL12.GL_CLAMP_TO_EDGE, 4);
+    }
+
+    /** Uploads an RGBA8 texture with its mipmaps; every binding and unpack setting it changes is one the game sets itself. */
+    private static int upload(int target, int binding, byte[] data, int w, int h, int d, int wrap, int levels) {
+        java.nio.ByteBuffer buf = null;
         try {
-            java.nio.ByteBuffer buf = MemoryUtil.memAlloc(data.length);
+            buf = MemoryUtil.memAlloc(data.length);
             buf.put(data).flip();
-            int previous = GL11.glGetInteger(GL12.GL_TEXTURE_BINDING_3D);
+            int previous = GL11.glGetInteger(binding);
             int unpackBuffer = GL11.glGetInteger(GL21.GL_PIXEL_UNPACK_BUFFER_BINDING);
             if (unpackBuffer != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, 0);
             GL11.glPixelStorei(GL11.GL_UNPACK_ROW_LENGTH, 0);
@@ -531,23 +574,28 @@ public final class WeatherShaderBridge {
             GL11.glPixelStorei(GL12.GL_UNPACK_IMAGE_HEIGHT, 0);
             GL11.glPixelStorei(GL11.GL_UNPACK_ALIGNMENT, 4);
             int t = GL11.glGenTextures();
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, t);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_S, GL11.GL_REPEAT);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL11.GL_TEXTURE_WRAP_T, GL11.GL_REPEAT);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_WRAP_R, GL11.GL_REPEAT);
-            GL11.glTexParameteri(GL12.GL_TEXTURE_3D, GL12.GL_TEXTURE_MAX_LEVEL, 4);
-            GL12.glTexImage3D(GL12.GL_TEXTURE_3D, 0, GL11.GL_RGBA8, size, size, size, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
-            GL30.glGenerateMipmap(GL12.GL_TEXTURE_3D);
-            GL11.glBindTexture(GL12.GL_TEXTURE_3D, previous);
+            GL11.glBindTexture(target, t);
+            GL11.glTexParameteri(target, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_LINEAR_MIPMAP_LINEAR);
+            GL11.glTexParameteri(target, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_LINEAR);
+            GL11.glTexParameteri(target, GL11.GL_TEXTURE_WRAP_S, wrap);
+            GL11.glTexParameteri(target, GL11.GL_TEXTURE_WRAP_T, wrap);
+            GL11.glTexParameteri(target, GL12.GL_TEXTURE_MAX_LEVEL, levels);
+            if (target == GL12.GL_TEXTURE_3D) {
+                GL11.glTexParameteri(target, GL12.GL_TEXTURE_WRAP_R, wrap);
+                GL12.glTexImage3D(target, 0, GL11.GL_RGBA8, w, h, d, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+            } else {
+                GL11.glTexImage2D(target, 0, GL11.GL_RGBA8, w, h, 0, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, buf);
+            }
+            GL30.glGenerateMipmap(target);
+            GL11.glBindTexture(target, previous);
             if (unpackBuffer != 0) GL15.glBindBuffer(GL21.GL_PIXEL_UNPACK_BUFFER, unpackBuffer);
-            MemoryUtil.memFree(buf);
             return t;
         } catch (Throwable e) {
-            LOG.warn("Could not upload the cloud noise", e);
+            LOG.warn("Could not upload a cloud texture ({} x {} x {})", w, h, d, e);
             shapeNoise = detailNoise = null;
             return 0;
+        } finally {
+            if (buf != null) MemoryUtil.memFree(buf);
         }
     }
 
@@ -870,6 +918,40 @@ public final class WeatherShaderBridge {
                 (float) (ClientWeather.cloudOffset(h, 1f, 1) - ClientWeather.cloudOffset(h, 0f, 1)) * tps);
     }
 
+    // (the drift of the layers, x and z of each, in this frame and in the one before)
+    private static final double[] DRIFT_NOW = new double[6], DRIFT_BEFORE = new double[6];
+    private static int driftFrame = Integer.MIN_VALUE;
+
+    /**
+     * How far a cloud layer has drifted from the last frame to this one (blocks), for packs that build their clouds up from
+     * the frames before. Their speed times the length of the frame is not that: the game ticks at most ten times a frame,
+     * so in a frame of some seconds the clouds move much less, and the old picture was pushed past them, smeared into rays.
+     */
+    private static float driftStep(int frame, int layer, int axis) {
+        if (frame != driftFrame) {
+            float pt = partialTick();
+            for (int i = 0; i < 6; i++) {
+                double now = ClientWeather.cloudOffset(i >> 1, pt, i & 1);
+                DRIFT_BEFORE[i] = driftFrame == Integer.MIN_VALUE ? now : DRIFT_NOW[i];
+                DRIFT_NOW[i] = now;
+            }
+            driftFrame = frame;
+        }
+        return (float) (DRIFT_NOW[2 * layer + axis] - DRIFT_BEFORE[2 * layer + axis]);
+    }
+
+    /** The low layer's {@link #driftStep}; frame: a number that differs from one frame to the next. */
+    public static Vector2f cloudDriftStep(int frame) {
+        int l = ClientWeather.CLOUD_LOW;
+        return new Vector2f(driftStep(frame, l, 0), driftStep(frame, l, 1));
+    }
+
+    /** The {@link #driftStep} of the middle (x, y) and the high (z, w) layers. */
+    public static Vector4f cloudDriftStepMH(int frame) {
+        int m = ClientWeather.CLOUD_MID, h = ClientWeather.CLOUD_HIGH;
+        return new Vector4f(driftStep(frame, m, 0), driftStep(frame, m, 1), driftStep(frame, h, 0), driftStep(frame, h, 1));
+    }
+
     /** How far the middle cloud layer (Ac/As) has drifted with its own wind (blocks); see {@link #cloudDrift}. */
     public static Vector2f cloudDriftMid() {
         float pt = partialTick();
@@ -886,7 +968,8 @@ public final class WeatherShaderBridge {
 
     public static Vector4f cloudQuality() {
         ClientSettings.CloudQuality q = ClientSettings.cloudQuality();
-        return new Vector4f(q.steps, q.lightSteps, q.detail, 0f);
+        // w: the simulated clouds are on the GPU
+        return new Vector4f(q.steps, q.lightSteps, q.detail, heapTextureId() != 0 && cellsTextureId() != 0 ? 1f : 0f);
     }
 
     public static Vector4f cloudOptions() {
@@ -1068,7 +1151,7 @@ public final class WeatherShaderBridge {
 
     // --- wind waves (td_photon_waves.glsl) -------------------------------------------------------
 
-    private static final SeaStateMemory SEA = new SeaStateMemory();
+    private static final SeaStateMemory SEA = SeaStates.memory();
     private static final WaveField WAVES = new WaveField(0x5EA5EEDL);
     private static int seaTexture, waveTexture;
     private static Object seaPage;
@@ -1121,12 +1204,7 @@ public final class WeatherShaderBridge {
                     java.util.Arrays.fill(SEA_BOX, 0f);
                     waveFallback();
                 } else {
-                    float[] texels = SEA.step(page.gameTime, page.originX, page.originZ, page.cellBlocks, page.nx, page.nz, u, v,
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_HS),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WAVE_TP),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_KIND),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.ZG),
-                            page.get(com.github.xandergos.terraindiffusionmc.weather.core.FieldIds.WATER_DEPTH));
+                    float[] texels = SeaStates.step(page);
                     int cx0 = Math.floorDiv(page.originX, page.cellBlocks), cz0 = Math.floorDiv(page.originZ, page.cellBlocks);
                     seaFrom = seaShown == null || seaCellBlocks != page.cellBlocks ? texels.clone()
                             : regrid(seaShown, seaNx, seaNz, seaCx0, seaCz0, texels, page.nx, page.nz, cx0, cz0);
@@ -1258,6 +1336,47 @@ public final class WeatherShaderBridge {
             waveFailure("wave texture", t);
         }
         return waveTexture;
+    }
+
+    private static int riverTexture;
+    private static float[] riverShown;
+    private static final int[] RIVER_CORNER = new int[2];
+
+    /** The rivers' surface round the player (uRiverTex, {@code RiverSurface}); a 1x1 texel of still water without. */
+    public static int riverTextureId() {
+        if (failed) return 0;
+        try {
+            boolean fresh = riverTexture == 0;
+            if (fresh) riverTexture = GL11.glGenTextures();
+            float[] t = com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverTexels();
+            if (fresh || t != riverShown) {
+                int[] c = t == null ? null : com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverCorner(t);
+                if (c == null) {
+                    if (fresh || riverShown != null) uploadTo(riverTexture, new float[4], 1, 1, true);
+                    riverShown = null;
+                } else {
+                    int n = com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize();
+                    uploadTo(riverTexture, t, n, n, fresh || riverShown == null);
+                    riverShown = t;
+                    RIVER_CORNER[0] = c[0];
+                    RIVER_CORNER[1] = c[1];
+                }
+            }
+        } catch (Throwable t) {
+            waveFailure("river texture", t);
+        }
+        return riverTexture;
+    }
+
+    /** uRiverBox: the texture's north-west corner relative to the camera's block, its size (0: none), its clock in cycles of 3.2 s. */
+    public static Vector4f riverBox() {
+        riverTextureId();
+        Vec3 eye = waveCamera();
+        com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.stepClock();
+        if (riverShown == null || eye == null) return new Vector4f(0f, 0f, 0f, (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
+        return new Vector4f((float) (RIVER_CORNER[0] - Math.floor(eye.x)), (float) (RIVER_CORNER[1] - Math.floor(eye.z)),
+                com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(),
+                (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
     }
 
     /** The render camera's position (freecam, replay), else the camera entity's eye. */

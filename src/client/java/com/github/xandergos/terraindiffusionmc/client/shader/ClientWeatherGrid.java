@@ -112,6 +112,9 @@ final class ClientWeatherGrid {
         Grid grid, previous;
         /** Ticks since {@link #grid} arrived. */
         int age;
+        /** Its storms: block x and z at {@link #stormTime}, and the core's radius (m). */
+        double[][] storms = new double[0][];
+        double stormTime;
     }
 
     private final Page near = new Page(), far = new Page();
@@ -351,11 +354,53 @@ final class ClientWeatherGrid {
                 layers[b1 + 3] = v[11];
                 layers[b2] = clamp01(0.5f + v[12] / 80f);
                 layers[b2 + 1] = clamp01(0.5f + v[13] / 80f);
-                layers[b2 + 2] = 0f;
-                layers[b2 + 3] = 0f;
             }
         }
+        float[] top = new float[n * n], cover = new float[n * n];
+        for (int k = 0; k < n * n; k++) {
+            int o = ((k / n) * 2 * n + p * n + k % n) * 4;
+            cover[k] = texels[o];
+            top[k] = texels[o + 1];
+        }
+        java.util.List<CloudFields.Storm> found = CloudFields.storms(top, cover, n, g.cell * g.metresPerBlock);
+        page.storms = new double[found.size()][];
+        for (int k = 0; k < page.storms.length; k++) {
+            CloudFields.Storm s = found.get(k);
+            page.storms[k] = new double[]{ox + s.x() / g.metresPerBlock, oz + s.z() / g.metresPerBlock, s.radius()};
+        }
+        page.stormTime = t;
+        pointToStorms();
         dirty = true;
+    }
+
+    /**
+     * Writes the way to the nearest storm in every cell of both pages (block 2, B and A: {@link CloudFields#toStorms}). Both
+     * point to the same storms: the near page's inside the near grid, the far page's beyond it.
+     */
+    private void pointToStorms() {
+        Grid ng = near.grid, fg = farPresent() ? far.grid : null;
+        for (Page page : new Page[]{near, far}) {
+            Grid g = page == far ? fg : ng;
+            if (g == null || g.size != size) continue;
+            int n = size, first = (page == far ? 3 * n : 0) + 2 * n;
+            double t = g.time + page.age, ox = g.originX(t), oz = g.originZ(t);
+            float m = g.metresPerBlock;
+            java.util.List<CloudFields.Storm> all = new java.util.ArrayList<>();
+            for (Page q : new Page[]{near, far}) {
+                Grid h = q == far ? fg : ng;
+                if (h == null) continue;
+                for (double[] s : q.storms) {
+                    double x = s[0], z = s[1];
+                    boolean inner = ng != null && ng.covers(x, z, q.stormTime, 0.06);
+                    if (q == near ? !inner && fg != null : inner && ng != null) continue;
+                    float lx = (float) ((x - ox) * m), lz = (float) ((z - oz) * m);
+                    boolean twice = false;
+                    for (CloudFields.Storm o : all) twice |= Math.hypot(o.x() - lx, o.z() - lz) < 0.7 * CloudFields.STORM_APART_M;
+                    if (!twice) all.add(new CloudFields.Storm(lx, lz, (float) s[2]));
+                }
+            }
+            CloudFields.toStorms(all, n, g.cell * m, layers, first * 4 + 2, 6 * n * 4);
+        }
     }
 
     /** The anvils of a grid's storms, blown downwind by the wind aloft (the high cloud layer's; the grid's drift until known). */
