@@ -668,6 +668,15 @@ public final class SettlementIndex {
         return s.livelihood.bySea() ? cellBlocks() + HarbourSites.REACH * 8 * scale() : s.kind != SiteKind.LAND ? townReach() : reach();
     }
 
+    /**
+     * The radius (blocks) of a circle round the listed position of a settlement that holds the place where it stands,
+     * wherever that turns out to be: what a map shows as "about here" while {@link #peek} does not know it yet. Only for
+     * one of the list, as {@link #reach(Settlement)}.
+     */
+    public static int about(Settlement s) {
+        return (int) Math.ceil(reach(s) * Math.sqrt(2));
+    }
+
     private static int reachOf(Cand c) {
         return c.sea() ? cellBlocks() / 2 + HarbourSites.REACH * 8 * scale() : c.town() ? townReach() : reach();
     }
