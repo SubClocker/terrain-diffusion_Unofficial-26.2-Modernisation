@@ -52,12 +52,17 @@ position, so the patterns are seamless across chunk and tile borders.
 |----------|--------|
 | 1        | polygon ground, alpine fellfield, polar desert |
 | 0.9      | high-arctic tundra |
-| 0.8      | alpine tundra |
 | 0.7      | nunataks |
 | 0.5      | afroalpine moorland (needle-ice sorting) |
+| 0.45     | alpine tundra |
 | 0.4      | kobresia meadow, alpine steppe, puna desert, shrub tundra |
 | 0.3      | dry valleys |
 | 0.2      | tussock and wet sedge tundra |
+
+Above 0.45 the fine ground between the stones is bare; up to there the turf stays closed and only the stones show.
+Alpine tundra is on the turf side: plants cover 15-50 % of a fellfield, and
+[above 50 % it is another plant community](https://research.fs.usda.gov/sites/default/files/feis/bps/11430_9_19_21_28.pdf).
+On four real alpine sites grass and moss cover 62 % of the ground in the alpine tundra and 1 % in the fellfield (without the plants that grow on it).
 
 Sorting also needs freeze-thaw and moisture:
 
@@ -86,9 +91,14 @@ Where both forms could occur, the stronger one wins.
 **Raised bogs** form on the flat (gradient below 2 %) parts of `peat_bog` and `black_spruce_muskeg`.
 **String bogs** form in `string_bog` on gradients below 5 %. Open water never counts as bog.
 
+Where the mires themselves lie is decided with the biomes: the water table must stand at the surface and the climate
+must build peat, and each kind of mire has its own part of that climate (palsas on permafrost, string bogs in the
+continental boreal zone, raised bogs in milder and more oceanic climates, fens where ground water feeds them). See
+[[Biome Selection]], step 4.
+
 **Climate.** Mean annual temperature and precipitation come from the flora climate grid, lapse-corrected to the
 column's real elevation. Wetness is a local topographic position index: the height relative to a ring about 60 m
-out. It is a stand-in until the soil-moisture work's topographic wetness index (TWI) is available.
+out, finer than the 30 m water table the biomes are placed by.
 
 ---
 
@@ -357,7 +367,7 @@ Chunks with no cold or bog biome exit after a biome check.
 - The stripe direction is quantised to 8 directions, from the nearest 16-block anchor.
 - Raised-bog margins are interpolated from a 30 m lattice and can look slightly stepped.
 - The bog halo reads tile heights up to 2 L_max (about 320 blocks at 3.75 m per block) from the chunk.
-- Wetness is a local topographic position index, not yet the TWI.
+- Wetness is a local topographic position index, not the water table of the biomes.
 - Ice-wedge troughs are sunk only at 1.2 m per block or finer; at coarser scales they are a material change.
 - The ice-wedge network repeats every ~150 blocks at 3.75 m per block; it cannot be patched like the sorted
   ground, because a seam would break its lines.
