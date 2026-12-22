@@ -108,6 +108,11 @@ final class RiverCarver {
         final float[] cLag, bendEnv, bedSlope, d50, meanDepth;
         /** Relief version 7: the free riffle-pool wavelength (half widths) of the nearest channel; negative in still water. */
         final float[] freeWave;
+        /**
+         * Relief version 7: the flood plain (m) kept beyond the nearest channel's bank and the rise
+         * of its valley's sides beyond that ({@code ValleyShape}); a plain under 0 where unknown.
+         */
+        final float[] plain, side;
 
         Near(int size, boolean v4, boolean v7) {
             level2 = v7 ? new float[size] : null;
@@ -118,6 +123,8 @@ final class RiverCarver {
             d50 = v7 ? new float[size] : null;
             meanDepth = v7 ? new float[size] : null;
             freeWave = v7 ? new float[size] : null;
+            plain = v7 ? new float[size] : null;
+            side = v7 ? new float[size] : null;
             best = new float[size];
             Arrays.fill(best, Float.MAX_VALUE);
             d = new float[size];
@@ -186,6 +193,7 @@ final class RiverCarver {
 
         Near near = null;
         float[] lake = null;   // lake level over each pixel, NaN where none
+        BedBlend blend = null;   // (relief version 7) the beds of the channels, from every stretch near a pixel
         boolean v4 = WorldTerrain.riverHierarchy();
         int reachId = 0;
         // confluences (terrain version 4): native i, j, the joining river's half width (m), the
@@ -353,6 +361,10 @@ final class RiverCarver {
                                 near.detail[p] = lerp(r.detail[k], r.detail[k + 1], t);
                                 near.floor[p] = r.floor == null ? 0f : lerp(r.floor[k], r.floor[k + 1], t);
                                 near.salt[p] = salt;
+                                if (v7) {
+                                    near.plain[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
+                                    near.side[p] = r.side == null ? 0f : lerp(r.side[k], r.side[k + 1], t);
+                                }
                                 if (bedProf != null) {
                                     near.cLag[p] = lerp(bedProf.cLag[k], bedProf.cLag[k + 1], t);
                                     near.bendEnv[p] = lerp(bedProf.bendEnv[k], bedProf.bendEnv[k + 1], t);
@@ -372,6 +384,10 @@ final class RiverCarver {
                                 }
                             }
                         }
+                    }
+                    if (bedProf != null && near != null) {
+                        if (blend == null) blend = new BedBlend(H * W);
+                        blend.add(r, bedProf, ci, cj, i0, j0, H, W, scale);
                     }
                 }
             }
@@ -430,7 +446,7 @@ final class RiverCarver {
             if (inChannel) {
                 float depth;
                 if (bed != null && near.d50[p] > 0f) {
-                    depth = bedV7(near, p, bm, bx, bz, bedOut);
+                    depth = bedV7(near, blend, p, bm, bx, bz, bedOut);
                     if (depth > 0f) bed[p] = Riverbed.code(bedOut[0], (int) bedOut[1]);
                 } else {
                     depth = natural ? shapedDepth(near, p, bm, bx, bz) : bedDepth(near, p, bm);
@@ -473,7 +489,8 @@ final class RiverCarver {
                     if (bed != null && near.d50[p] > 0f) bed[p] = Riverbed.code(0.25f * near.d50[p], Riverbed.BAR);
                 }
             } else {
-                h = natural ? shapedBank(near, p, ground, bm, bx, bz, v7) : classicBank(near, p, ground, bm);
+                h = v7 && natural && near.plain[p] >= 0f ? valleyBank(near, p, ground, bm, bx, bz)
+                        : natural ? shapedBank(near, p, ground, bm, bx, bz, v7) : classicBank(near, p, ground, bm);
                 // (relief version 7) a bank is built up no more than a lip over the ground
                 if (v7) h = Math.min(h, ground + LIP_M);
                 if (v4) {
@@ -511,8 +528,9 @@ final class RiverCarver {
                         h2 = ground;
                     } else {
                         float out2 = d2 - hw2, zone2 = Math.max(1e-3f, near.reach2[p] - hw2);
-                        float hb = Math.min(ground, rim2 + out2 * 0.9f);
-                        float w2 = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (out2 / zone2 - 0.5f) / 0.5f)));
+                        // (its valley's side, plainly: a flood plain as wide as half the channel, then up)
+                        float hb = Math.min(ground, rim2 + Math.max(0f, out2 - 0.5f * hw2) * 0.45f);
+                        float w2 = RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (out2 / zone2 - 0.7f) / 0.3f)));
                         h2 = hb + (ground - hb) * w2;
                     }
                 }
@@ -865,7 +883,7 @@ final class RiverCarver {
      *   <li>Braid bars as {@link #shapedDepth} lays them, so no bar or water column moves.</li>
      * </ul>
      */
-    private static float bedV7(Near near, int p, float bm, float bx, float bz, float[] out) {
+    private static float bedV7(Near near, BedBlend blend, int p, float bm, float bx, float bz, float[] out) {
         float hw = near.hw[p], detail = near.detail[p], h = near.depth[p];
         float u = near.n[p] / hw, B = 2f * hw;
         float s = near.bedSlope[p], d50 = near.d50[p];
@@ -876,9 +894,11 @@ final class RiverCarver {
         st = Math.max(-3f * h / hw, Math.min(3f * h / hw, st));
         float z = Riverbed.beckDepth(near.n[p], hw, h, st, out);
         float onBar = out[1];
+        // (a channel a few blocks wide or more: from every stretch of river near, not the nearest alone)
+        boolean mixed = blend != null && blend.w[p] > 1e-4f;
+        float bw = mixed ? 1f / blend.w[p] : 0f;
         float au = Math.min(1f, Math.abs(u));
         float au2 = au * au;
-        z *= 1f - au2 * au2 * au2;   // the banks
         // along: riffles and pools
         float wPR = still ? 0f : Riverbed.poolRiffle(s);
         boolean gravel = d50 >= Riverbed.GRAVEL_MIN;
@@ -887,6 +907,11 @@ final class RiverCarver {
         float psiFree = gravel && !still ? (float) Math.cos(2.0 * Math.PI * near.an[p] / near.freeWave[p]) : 0f;
         float psi = wb * psiBend + (1f - wb) * psiFree;
         float m = 1f + Riverbed.RP_AMP * wPR * detail * psi;
+        if (mixed) {
+            z = blend.depth[p] * bw;   // (riffles and pools and all)
+            m = 1f;
+        }
+        z *= 1f - au2 * au2 * au2;   // the banks
         // along: steps and pools
         // (step-pools are a small stream's: a river wider than about 30 m runs down such a slope
         // in rapids, a cascade of boulders, rather than in regular steps)
@@ -901,6 +926,10 @@ final class RiverCarver {
             m += wS * (hs / h) * g;
         }
         m = Math.max(0.3f, m);
+        if (mixed && wS <= 0.5f && !still) {
+            sortBed(blend, p, bw, h, z, bx, bz, Math.max(Riverbed.cascade(s), Riverbed.stepPool(s) * (1f - narrow)) * detail, out);
+            return bedDepthV7(near, p, u, hw, bm, bx, bz, z * m, wS);
+        }
         // what lies on the bed
         int unit = Riverbed.RUN;
         float grain = d50;
@@ -929,7 +958,30 @@ final class RiverCarver {
         }
         out[0] = grain;
         out[1] = unit;
-        float depth = z * m;
+        return bedDepthV7(near, p, u, hw, bm, bx, bz, z * m, wS);
+    }
+
+    /**
+     * What lies on the bed of a channel a few blocks wide or more. The flow sorts its load by the
+     * shear it puts on the bed, which goes with the depth of water over it (tau = rho g h S), so the
+     * grain it leaves goes with the depth too: finer up the point bars and towards the banks, coarser in
+     * the thread; and by the riffles and pools (riffles twice as coarse as the reach, pools half). Every
+     * part of that changes gradually, and the patches a bed lies in (a few to a few dozen blocks
+     * across, sizes within a factor of two or so) break the borders between one material and the next.
+     */
+    private static void sortBed(BedBlend blend, int p, float bw, float h, float z, float bx, float bz, float cascade, float[] out) {
+        float pool = blend.pool[p] * bw, bar = blend.bar[p] * bw;
+        float patch = BED.GetNoise(0.33f * bx + 311.7f, 0.33f * bz - 97.1f), speck = BED.GetNoise(1.3f * bx - 41.9f, 1.3f * bz + 17.3f);
+        float shear = Math.max(-2f, Math.min(1f, (float) (Math.log(Math.max(0.05f, z / h)) / Math.log(2))));
+        float lg = blend.grain[p] * bw + 0.8f * shear - 1.2f * Math.max(0f, pool) - Math.min(0f, pool) - 0.6f * bar + 0.9f * patch + 0.5f * speck;
+        out[0] = Math.min(Riverbed.D_MAX, (float) Math.pow(2.0, lg));
+        float edge = 0.18f * patch + 0.08f * speck;
+        out[1] = cascade + edge > 0.5f ? Riverbed.CASCADE : bar + edge > 0.5f ? Riverbed.BAR
+                : pool + edge > 0.4f ? Riverbed.POOL : pool + edge < -0.4f ? Riverbed.RIFFLE : Riverbed.RUN;
+    }
+
+    /** {@link #bedV7}: the depth with the bed's texture and the braid bars laid on it. */
+    private static float bedDepthV7(Near near, int p, float u, float hw, float bm, float bx, float bz, float depth, float wS) {
         // a little texture (less where steps order the bed), never lifting the bed out of the water
         depth = Math.max(depth + 0.2f * bm * (1f - 0.7f * wS) * BED.GetNoise(bx, bz), Math.max(Math.min(depth, 0.5f * bm), 0.05f * bm));
         float braid = near.braid[p];
@@ -1032,6 +1084,67 @@ final class RiverCarver {
         }
         float sl = Math.max(0.08f, (rim - ground) / Math.max(bm, 0.85f * zone));
         return Math.max(ground, rim - out * sl);
+    }
+
+    /**
+     * Relief version 7: ground (m) beside a channel that lies in a valley of its own making
+     * ({@code ValleyShape}). From the water's edge a low bank rises to a flood plain, wide on the
+     * inside of a bend and narrow where the river runs against its valley's side outside it;
+     * beyond, the valley's side climbs at the angle its material holds, starting gently at its foot,
+     * in places over the treads of old terraces, and rounds off into the ground above. Where the
+     * ground lies low by the water there is only the bank, and where it lies below it a natural
+     * levee slopes away.
+     */
+    private static float valleyBank(Near near, int p, float ground, float bm, float bx, float bz) {
+        float L = near.level[p], hw = near.hw[p], out = Math.max(0f, near.d[p] - hw);
+        float zone = Math.max(1e-3f, near.reach[p] - hw);
+        float k = 0.5f + 0.5f * BANK.GetNoise(bx, bz);
+        float b = Math.max(-1f, Math.min(1f, near.curv[p] * 4f * hw)) * near.detail[p];
+        float outer = near.n[p] >= 0f ? b : -b;   // 1 outside a tight bend, -1 inside it
+        float flush = 1f - RiverRouter.smoothstepPublic(clamp01((hw - 0.5f * bm) / (2.5f * bm)));
+        float rim = L + bm * (0.55f + 0.5f * k) * (1f - 0.9f * flush);
+        if (ground < rim) {
+            float sl = Math.max(0.08f, (rim - ground) / Math.max(bm, 0.85f * zone));
+            return Math.max(ground, rim - out * sl);
+        }
+        float wide = 0.5f + 0.5f * TERRACE.GetNoise(0.8f * bx - 517.3f, 0.8f * bz + 211.9f);
+        float plain = near.plain[p] * (0.55f + 0.9f * wide) * (1f - 0.75f * Math.max(0f, outer) - 0.4f * Math.min(0f, outer));
+        float slope = near.side[p] * (0.8f + 0.5f * k) * (1f + 0.8f * Math.max(0f, outer));
+        // the flood plain, all but level (a little ridge and swale of its own), then the side
+        float hb = rim + 0.012f * Math.min(out, plain) + 0.25f * bm * (k - 0.5f) * clamp01(out / (6f * bm));
+        float x = out - plain;
+        if (x > 0f) {
+            float foot = 3f * bm;
+            float up = slope * (x - foot * (1f - (float) Math.exp(-x / foot)));
+            float tz = TERRACE.GetNoise(bx, bz);
+            float step = 2.2f * bm;
+            if (tz > 0.15f && up > 0.3f * step) {
+                // terraces: old flood plains left above, treads with a short riser between
+                float s = up / step, fl = (float) Math.floor(s);
+                float riser = RiverRouter.smoothstepPublic(clamp01((s - fl - 0.6f) / 0.4f));
+                up = lerp(up, (fl + riser) * step, 0.85f * Math.min(1f, (tz - 0.15f) / 0.25f));
+            }
+            hb += up;
+        }
+        float u = out / zone;
+        if (hw > 3f * bm && outer < 0f && near.slope[p] >= 0f && RiverRouter.meanders()) {
+            // scroll bars inside the bends of a gentle river ({@link #shapedBank})
+            float a = RiverRouter.smoothstepPublic(clamp01((-outer - 0.15f) / 0.3f))
+                    * (1f - RiverRouter.smoothstepPublic(clamp01((near.slope[p] - 0.0015f) / 0.002f)))
+                    * (1f - RiverRouter.smoothstepPublic(clamp01((Math.min(ground, hb) - rim) / (2f * bm))))
+                    * (1f - RiverRouter.smoothstepPublic(clamp01((out / Math.max(1f, 3f * hw) - 0.4f) / 0.6f)));
+            if (a > 0f) {
+                float dip = 0.55f * bm * a * (0.5f + 0.5f * (float) Math.cos(2.0 * Math.PI * out / (1.2f * hw)));
+                hb = Math.max(rim - 0.3f * bm, hb - dip);
+                ground = Math.min(ground, Math.max(hb, ground - dip));
+            }
+        }
+        // the shoulder, rounded off
+        float round = 2f * bm, gap = Math.abs(ground - hb);
+        float h = Math.min(ground, hb);
+        if (gap < round) h = Math.max(h - (round - gap) * (round - gap) / (4f * round), Math.min(h, rim));
+        float w = RiverRouter.smoothstepPublic(clamp01((u - 0.7f) / 0.3f));
+        return h + (ground - h) * w;
     }
 
     // ------------------------------------------------------------------

@@ -456,6 +456,10 @@ public final class RiverRouter {
         public float[] discharge;
         /** Valley floor (m) kept flat beyond the foot of each vertex's banks, or null (none). */
         public float[] floor;
+        /** Relief version 7: width (m) of the flood plain kept beyond each bank, or null ({@link ValleyShape}). */
+        public float[] plain;
+        /** Relief version 7: rise per metre of the valley's sides beyond it, or null ({@link ValleyShape}). */
+        public float[] side;
         /**
          * Diagnostics: how the reach was laid: 0 as before relief version 7, 1 down the finished
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a
@@ -1630,6 +1634,11 @@ public final class RiverRouter {
             if (fineDrainage() && grid.fine != null) emitTwice(grid, reaches, lakes);
             else for (Runnable r : grid.pending) r.run();
         }
+        if (fin && fineDrainage() && grid.fine != null) {
+            // bends as wide as the channel can turn on, now that its width is known
+            int opened = BendShaper.open(reaches, ci, cj);
+            if (opened > 0) notes.append(" [bends opened ").append(opened).append("]");
+        }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
         if (grid.onFloors + grid.fallbacks + grid.ridges > 0) notes.append(String.format(" [v7 floor %d v6 %d gorge %d ponds %d ridges %d perched %d]", grid.onFloors, grid.fallbacks, grid.gorgeTrees, grid.ponds, grid.ridges, grid.perched));
@@ -1785,6 +1794,8 @@ public final class RiverRouter {
         settleOnGround(reaches, lakes, fg, res.notes);
         int hung = meetRivers(reaches);
         if (hung > 0) res.notes.append(" [hanging ").append(hung).append("]");
+        // the valleys the rivers now lie in, once their levels are settled
+        ValleyShape.apply(reaches, fg, ci, cj);
         return res;
     }
 

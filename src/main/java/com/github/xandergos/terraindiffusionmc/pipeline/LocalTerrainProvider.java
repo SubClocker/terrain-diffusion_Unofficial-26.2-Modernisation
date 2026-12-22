@@ -1125,8 +1125,9 @@ public final class LocalTerrainProvider {
         int modelDetail = scale >= 4 ? modelDetailMode : 0;
         float[] elevOutBig = modelDetail != 0 ? withModelDetail(elevSmoothBig, i1 - 1, j1 - 1, H + 2, W + 2, scale)
                 : addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
-        // worlds with drainage gullies (ground version 1) keep the striped gullies for the rivers to be
-        // cut into, so every water level and shore stays where it was, and swap them afterwards
+        // worlds with drainage gullies (ground version 1) have no striped gullies: the drainage gullies are
+        // laid on after the rivers are cut, and fade out towards the water, where the stripes would
+        // otherwise be left standing as combs of straight grooves at right angles to the banks
         // (only over the detailed relief, which supplies the ground without its striped gullies)
         boolean groundDetail = com.github.xandergos.terraindiffusionmc.world.WorldGround.drainageGullies()
                 && com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed() && modelDetail != 1;
@@ -1139,6 +1140,7 @@ public final class LocalTerrainProvider {
                     noGully, glacial == null ? null
                             : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale));
         }
+        if (noGully != null) System.arraycopy(noGully, 0, elevOutBig, 0, noGully.length);
         boolean desertOn = com.github.xandergos.terraindiffusionmc.world.WorldDesert.on();
         float[] preCarve = groundDetail || desertOn ? elevOutBig.clone() : null;
         RiverCarver.Result rivers = RiverCarver.carve(elevOutBig, H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers());
