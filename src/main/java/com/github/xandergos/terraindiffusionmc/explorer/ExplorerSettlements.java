@@ -459,14 +459,14 @@ final class ExplorerSettlements {
      * What is known of a listed settlement by now: where it stands and with how many buildings ({@code s}: the listed one
      * while it is only possible, null when nothing stands there), and what is written of it once the game has built it.
      */
-    private record Now(SettlementIndex.Settlement s, boolean certain, SettlementBook.Place book) {
+    private record Now(SettlementIndex.Settlement s, boolean certain, SettlementBook.Place book, SettlementIndex.About about) {
         static Now of(SettlementIndex.Settlement listed) {
             SettlementBook.Place p = SettlementBook.of(listed.id());
             // (with other settings the list has another place under this id)
             int far = SettlementIndex.maxReach() * 4;
-            if (p != null && p.built() && Math.abs(p.x() - listed.x()) <= far && Math.abs(p.z() - listed.z()) <= far) return new Now(p.stands() ? listed : null, true, p);
+            if (p != null && p.built() && Math.abs(p.x() - listed.x()) <= far && Math.abs(p.z() - listed.z()) <= far) return new Now(p.stands() ? listed : null, true, p, null);
             SettlementIndex.Standing st = SettlementIndex.peek(new SettlementIndex.Placed(listed, 0));
-            return !st.decided() ? new Now(listed, false, null) : new Now(st.place() == null ? null : st.place().s(), true, null);
+            return !st.decided() ? new Now(listed, false, null, SettlementIndex.about(listed)) : new Now(st.place() == null ? null : st.place().s(), true, null, null);
         }
 
         boolean empty() {
@@ -478,11 +478,11 @@ final class ExplorerSettlements {
         }
 
         int x() {
-            return book != null ? book.x() : s.x();
+            return book != null ? book.x() : about != null ? about.x() : s.x();
         }
 
         int z() {
-            return book != null ? book.z() : s.z();
+            return book != null ? book.z() : about != null ? about.z() : s.z();
         }
     }
 
@@ -497,7 +497,7 @@ final class ExplorerSettlements {
      * harbour), {@code site} (why it was founded there: river bank, confluence, ...; left out where it is only the land),
      * {@code core} and {@code radius} (blocks: the built-up part and with its fields), {@code state} (possible, certain,
      * built; empty: nothing stands there), {@code at} its listed centre, by which {@link #card} finds it, for a possible
-     * one {@code about}, the blocks round that centre within which it stands, and for a built one the {@code version} of its
+     * one {@code about}, the blocks round (x, z) within which it stands, and for a built one the {@code version} of its
      * {@link #plan}.
      */
     static Map<String, Object> json(SettlementIndex.Settlement listed) {
@@ -522,7 +522,7 @@ final class ExplorerSettlements {
         m.put("radius", p != null ? p.radius() : s.radius());
         m.put("state", now.empty() ? "empty" : p != null ? "built" : now.certain ? "certain" : "possible");
         m.put("at", new int[]{listed.x(), listed.z()});
-        if (!now.empty() && !now.certain()) m.put("about", SettlementIndex.about(listed));
+        if (now.about != null) m.put("about", now.about.radius());
         if (p != null) m.put("version", p.version());
         return m;
     }
