@@ -462,6 +462,8 @@ public final class RiverRouter {
         public float[] fill;
         /** Relief version 7: rise per metre of the valley's sides beyond it, or null ({@link ValleyShape}). */
         public float[] side;
+        /** Relief version 7: deepest (m) the ground beside the channel may be cut, or null ({@link ValleyShape}). */
+        public float[] cut;
         /**
          * Diagnostics: how the reach was laid: 0 as before relief version 7, 1 down the finished
          * ground (relief version 7), 2 as before where relief version 7 could not (a ridge), 3 a

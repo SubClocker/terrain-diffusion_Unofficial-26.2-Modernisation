@@ -192,6 +192,7 @@ final class LongProfile {
         o.oxbowAge = r.oxbowAge;
         o.plain = r.plain;
         o.side = r.side;
+        o.cut = r.cut;
         o.fill = r.fill;
         return o;
     }

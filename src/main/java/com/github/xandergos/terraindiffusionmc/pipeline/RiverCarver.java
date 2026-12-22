@@ -117,6 +117,8 @@ final class RiverCarver {
         final float[] fill, fill2, plain2;
         /** Relief version 7: that other channel's valley side, slope and bend (1 outside a tight one, -1 inside). */
         final float[] side2, slope2, outer2;
+        /** Relief version 7: deepest (m) the ground beside the nearest channel, and beside that other one, may be cut. */
+        final float[] cut, cut2;
         /** Relief version 7: the mean speed (m/s) of the nearest channel ({@link RiverHydraulics}). */
         final float[] speed;
 
@@ -135,6 +137,8 @@ final class RiverCarver {
             fill2 = v7 ? new float[size] : null;
             plain2 = v7 ? new float[size] : null;
             side2 = v7 ? new float[size] : null;
+            cut = v7 ? new float[size] : null;
+            cut2 = v7 ? new float[size] : null;
             slope2 = v7 ? new float[size] : null;
             outer2 = v7 ? new float[size] : null;
             speed = v7 ? new float[size] : null;
@@ -392,6 +396,7 @@ final class RiverCarver {
                                                 near.fill2[p] = near.fill[p];
                                                 near.plain2[p] = near.plain[p];
                                                 near.side2[p] = near.side[p];
+                                                near.cut2[p] = near.cut[p];
                                                 near.slope2[p] = near.slope[p];
                                                 near.outer2[p] = outer(near.curv[p], near.hw[p], near.detail[p], near.n[p]);
                                             }
@@ -415,6 +420,7 @@ final class RiverCarver {
                                                 near.fill2[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
                                                 near.plain2[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
                                                 near.side2[p] = r.side == null ? 0f : lerp(r.side[k], r.side[k + 1], t);
+                                                near.cut2[p] = r.cut == null ? 1e6f : lerp(r.cut[k], r.cut[k + 1], t);
                                                 near.slope2[p] = slope;
                                                 near.outer2[p] = outer(lerp(r.curvature[k], r.curvature[k + 1], t), near.hw2[p],
                                                         lerp(r.detail[k], r.detail[k + 1], t), (pi - ai) * dj - (pj - aj) * di);
@@ -454,6 +460,7 @@ final class RiverCarver {
                                 if (v7) {
                                     near.plain[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
                                     near.side[p] = r.side == null ? 0f : lerp(r.side[k], r.side[k + 1], t);
+                                    near.cut[p] = r.cut == null ? 1e6f : lerp(r.cut[k], r.cut[k + 1], t);
                                     near.fill[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
                                 }
                                 if (bedProf != null) {
@@ -650,7 +657,7 @@ final class RiverCarver {
                     h2 = Math.min(ground, Math.min(L2 - 1.05f * bm, highestAtOrBelow(yOf(toShort(L2), scale) - 1, scale)));
                 } else if (natural && near.plain2[p] >= 0f) {
                     // (its valley as it is carved where that channel is the nearest)
-                    h2 = Math.min(was, valleyBank(L2, hw2, d2, near.reach2[p], near.plain2[p], near.side2[p], near.slope2[p],
+                    h2 = Math.min(was, valleyBank(L2, hw2, d2, near.reach2[p], near.plain2[p], near.side2[p], near.cut2[p], near.slope2[p],
                             near.outer2[p], was, bm, bx, bz));
                     if (!inNear) h = Math.min(h, h2);
                 } else {
@@ -1233,7 +1240,7 @@ final class RiverCarver {
      * levee slopes away.
      */
     private static float valleyBank(Near near, int p, float ground, float bm, float bx, float bz) {
-        return valleyBank(near.level[p], near.hw[p], near.d[p], near.reach[p], near.plain[p], near.side[p], near.slope[p],
+        return valleyBank(near.level[p], near.hw[p], near.d[p], near.reach[p], near.plain[p], near.side[p], near.cut[p], near.slope[p],
                 outer(near.curv[p], near.hw[p], near.detail[p], near.n[p]), ground, bm, bx, bz);
     }
 
@@ -1243,7 +1250,7 @@ final class RiverCarver {
         return n >= 0f ? b : -b;
     }
 
-    private static float valleyBank(float L, float hw, float d, float reach, float plainM, float side, float fall, float outer,
+    private static float valleyBank(float L, float hw, float d, float reach, float plainM, float side, float cut, float fall, float outer,
                                     float ground, float bm, float bx, float bz) {
         float out = Math.max(0f, d - hw), zone = Math.max(1e-3f, reach - hw);
         float k = 0.5f + 0.5f * BANK.GetNoise(bx, bz);
@@ -1288,6 +1295,8 @@ final class RiverCarver {
         float round = 2f * bm, gap = Math.abs(ground - hb);
         float h = Math.min(ground, hb);
         if (gap < round) h = Math.max(h - (round - gap) * (round - gap) / (4f * round), Math.min(h, rim));
+        // (never deeper into a mountain side than the river's own size allows: that comes down as it stands)
+        h = Math.max(h, ground - cut);
         float w = RiverRouter.smoothstepPublic(clamp01((u - 0.7f) / 0.3f));
         return h + (ground - h) * w;
     }
