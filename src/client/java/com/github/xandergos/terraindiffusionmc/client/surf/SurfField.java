@@ -14,7 +14,8 @@ import java.util.List;
  *       3.75 m, and the first is met tens of blocks out. The depth the waves feel is the real one (blocks times metres
  *       per block, smoothed), but no more than the equilibrium profile of a sandy shore, {@code h = A d^(2/3)} (Bruun
  *       1954; Dean 1977) at the distance d from the shore line. Where the ground really falls off steeply (rocks, a
- *       cliff's foot) that cap lifts. A varies along the shore by a third (bars and rips), which is what makes a
+ *       cliff's foot) that cap lifts. On a shore flatter than about 1 in 40 the waves feel the depth the blocks have to the
+ *       player: they break a hundred blocks out and roll in as white bores, several at once. A varies along the shore by a third (bars and rips), which is what makes a
  *       wave break here before it breaks beside.</li>
  *   <li><b>Refraction.</b> The travel time T of the crests solves the eikonal equation {@code |grad T| = 1 / c(h)}, c from
  *       linear dispersion at the swell's period, by the fast sweeping method (Zhao 2005) on two-block cells, from a plane
@@ -41,6 +42,8 @@ public final class SurfField {
     /** Seaward and landward length of a path (blocks) and its step. */
     public static final int SEAWARD = 150, LAND = 26;
     private static final float DEAN_A = 0.26f;
+    /** On a shore whose blocks lie on a profile of twice this A or less the waves feel its own depth more and more, from this on wholly. */
+    private static final double FLAT = 0.065;
 
     /** The sea a window's waves come from. */
     public record Sea(double hs, double tp, double dir, double spread, double g, double depthScale) {
@@ -341,7 +344,15 @@ public final class SurfField {
         float[] raw = new float[N * N];
         for (int k = 0; k < raw.length; k++) raw[k] = Float.isNaN(ground[k]) ? 12f : Math.max(0f, Math.min(24f, -ground[k]));
         float[] sm = blur(blur(raw, 4), 4);
-        float[] h = new float[N * N];
+        // how flat the shore is hereabouts: the A of the profile that its blocks lie on, from 25 blocks out on
+        float[] h = new float[N * N], own = new float[N * N], some = new float[N * N];
+        for (int k = 0; k < own.length; k++) {
+            if (dist[k] < 25 || dist[k] > 150 || Float.isNaN(ground[k])) continue;
+            own[k] = (float) (sm[k] / Math.pow(dist[k], 2.0 / 3.0));
+            some[k] = 1;
+        }
+        own = blur(own, 30);
+        some = blur(some, 30);
         for (int j = 0; j < N; j++) {
             for (int i = 0; i < N; i++) {
                 int k = j * N + i;
@@ -350,10 +361,16 @@ public final class SurfField {
                     h[k] = 0;
                     continue;
                 }
-                double a = DEAN_A * (1 + 0.35 * noise((ox + i) / 38.0, (oz + j) / 38.0, 7));
+                double bars = 1 + 0.35 * noise((ox + i) / 38.0, (oz + j) / 38.0, 7), out = Math.pow(d, 2.0 / 3.0);
                 double deep = Math.max(1.0, sm[k] / 1.25);
-                double cap = a * Math.pow(d, 2.0 / 3.0) * deep * deep;
+                double cap = DEAN_A * bars * out * deep * deep;
                 h[k] = (float) Math.min(sm[k] * sea.depthScale, cap);
+                double a = some[k] > 1e-3f ? own[k] / some[k] : 1, flat = 1 - (a - FLAT) / FLAT;
+                if (flat > 0) {
+                    flat = Math.min(1, flat);
+                    flat *= flat * (3 - 2 * flat);
+                    h[k] += (float) ((Math.min(h[k], Math.max(FLAT, a) * bars * out) - h[k]) * flat);
+                }
             }
         }
         return h;

@@ -174,7 +174,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
     // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
-    float steep = 1.0 - exp(-2.2 * tilt * tilt * (1.0 + tilt)), body = 7.0 * steep * smoothstep(0.3, 1.6, z);
+    float steep = 1.0 - exp(-2.2 * tilt * tilt * (1.0 + tilt)), body = 7.0 * steep * smoothstep(0.4, 4.0, z);
     // (from 24 blocks on nothing comes through)
     float whole = max(min(raw, 24.0), 1.3 * max(z - 0.1, 0.0) * steep + body);
     // (the thin lip shows no clear view of what lies behind it: its surface is rough; thinner than a tenth of a block it is

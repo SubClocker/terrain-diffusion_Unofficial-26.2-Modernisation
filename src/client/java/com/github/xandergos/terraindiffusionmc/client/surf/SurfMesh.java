@@ -556,7 +556,7 @@ public final class SurfMesh {
                         kind += (float) ((0.24 - kind) * Math.min(1, 4 * thrown) * (1 - smooth01(2 * in - 1)));
                     } else if (q >= P - BreakerTable.FACE) {
                         // (the light in the face comes a long way through the wave)
-                        thick = (float) (down + (0.6 + h * (0.7 + 0.5 * (q - P + BreakerTable.FACE)) - down) * smooth01((p + 0.35) / 0.5));
+                        thick = (float) (down + (0.6 + h * (0.6 + 0.24 * (q - P + BreakerTable.FACE)) - down) * smooth01((p + 0.35) / 0.5));
                     }
                     if (foam && h > 0.04f) {
                         white = roller(p, f.plunge[j], q);

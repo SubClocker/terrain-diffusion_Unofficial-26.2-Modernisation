@@ -118,7 +118,9 @@ some way or the sea has changed):
 
 A wave breaks where it is about 0.8 of the depth. How it breaks follows from the **Iribarren number**, the slope of the
 bottom over the square root of the wave's steepness (Battjes 1974). The slope is the ground's own, from the shore to
-beyond the breakers, together with that of the smooth profile the waves feel: a flat beach spills, a steep one or a long swell plunges:
+beyond the breakers, together with that of the smooth profile the waves feel: a flat beach spills, a steep one or a long swell plunges. On a very
+flat shore (under about 1 in 40) the waves break a hundred blocks out and roll in from there as rows of white water, several
+behind one another, each about half as high as the water is deep.
 
 | | Iribarren number | Where | What you see |
 |---|---|---|---|
