@@ -66,6 +66,13 @@ public final class SnowField {
         return new SnowField(lo, n, v);
     }
 
+    /** Half a metre of snow everywhere, three quarters covered. */
+    static SnowField flat(int lo, int count) {
+        short[] v = new short[count * STRIDE];
+        for (int q = 0; q < v.length; q++) v[q] = (short) (q % STRIDE < KINDS ? 500 + q : q % STRIDE < 2 * KINDS ? 750 : 10);
+        return new SnowField(lo, count, v);
+    }
+
     /** The same snow over another range of heights; beyond its own, that of its ends. */
     SnowField over(int lo, int count) {
         if (lo == k0 && count == n) return this;

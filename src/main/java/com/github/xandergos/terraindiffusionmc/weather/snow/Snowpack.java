@@ -70,6 +70,7 @@ public final class Snowpack {
             t.setPriority(Thread.MIN_PRIORITY + 1);
             return t;
         });
+        worker.execute(SnowBlocks::rehearse);
         on = true;
     }
 

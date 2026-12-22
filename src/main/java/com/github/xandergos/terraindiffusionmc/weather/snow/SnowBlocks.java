@@ -50,7 +50,9 @@ public final class SnowBlocks {
     /** The same while more chunks than this wait: old land that gets its first snow, or a long sleep. */
     private static final long BUDGET_LONG_NS = 1_000_000;
     private static final int LONG = 48;
-    private static final int AT_ONCE = 4;
+    /** Ticks after the world opens in which the code runs cold and gets the shorter time. */
+    private static final int COLD = 200;
+    private static final int AT_ONCE = 2;
     /** Chunks looked at a tick for whether their snow has moved on. */
     private static final int LOOKS = 24, STEPS = 256;
     /** Change of the snow (layers) from which a chunk is laid again. */
@@ -125,7 +127,28 @@ public final class SnowBlocks {
         ROUND.clear();
         for (ArrayDeque<Loaded> q : DUE_NOW) q.clear();
         next = 0;
+        ticks = spentNs = mostNs = parts = changed = 0;
     }
+
+    /** The arithmetic of a few hundred chunks, on another thread: the first real ones then do not run cold on the server's. */
+    static void rehearse() {
+        SnowField f = SnowField.flat(0, 12);
+        float sum = 0f;
+        for (int k = 0; k < 400; k++) {
+            int x0 = 16 * k;
+            SnowLie lie = SnowLie.of((x, z) -> 100 + ((x * 7 + z * 13) & 31), x0, 0, false);
+            for (int c = 0; c < 256; c++) {
+                int dx = c & 15, dz = c >> 4;
+                float rank = lie.rank(x0 + dx, dz, dx, dz), alt = 1000f * k / 400;
+                sum += SnowField.layers(f.column(alt, lie.sun(dx, dz), (c & 1) == 0, rank), DEEP) + (f.crown(alt, rank) ? 1 : 0);
+            }
+            sum += f.differs(f.over(1, 9).over(0, 12));
+        }
+        rehearsed = sum;
+    }
+
+    /** Kept so that the rehearsal is not optimised away. */
+    private static volatile float rehearsed;
 
     static String status() {
         return String.format(java.util.Locale.ROOT, "%d chunks followed, %d waiting; %.3f ms a tick, most %.2f; %d blocks changed",
@@ -172,7 +195,9 @@ public final class SnowBlocks {
             look(level, l, epoch);
             if ((looks & 3) == 0 && System.nanoTime() - t0 > BUDGET_NS) break;
         }
-        long until = t0 + (waiting() > LONG ? BUDGET_LONG_NS : BUDGET_NS);
+        boolean much = waiting() > LONG;
+        if (much && ticks % 20 == 0) sort(level);
+        long until = t0 + (much && ticks > COLD ? BUDGET_LONG_NS : BUDGET_NS);
         while (System.nanoTime() < until) {
             ArrayDeque<Loaded> q = !DUE_NOW[0].isEmpty() ? DUE_NOW[0] : !DUE_NOW[1].isEmpty() ? DUE_NOW[1] : DUE_NOW[2];
             Loaded l = q.peek();
@@ -207,12 +232,28 @@ public final class SnowBlocks {
         l.to = f;
         l.left = due;
         l.queued = true;
+        DUE_NOW[distance(level, l)].add(l);
+    }
+
+    /** Which queue a chunk belongs to by its distance to the nearest player: 0 near, 1 in sight, 2 far. */
+    private static int distance(ServerLevel level, Loaded l) {
         double near = Double.MAX_VALUE;
         for (ServerPlayer p : level.players()) {
-            double dx = p.getX() - x0 - 8, dz = p.getZ() - z0 - 8;
+            double dx = p.getX() - l.chunk.getPos().getMinBlockX() - 8, dz = p.getZ() - l.chunk.getPos().getMinBlockZ() - 8;
             near = Math.min(near, dx * dx + dz * dz);
         }
-        DUE_NOW[near < 64 * 64 ? 0 : near < 160 * 160 ? 1 : 2].add(l);
+        return near < 64 * 64 ? 0 : near < 160 * 160 ? 1 : 2;
+    }
+
+    /** Players have moved on: every waiting chunk into the queue it belongs to now, those that are gone out. */
+    private static void sort(ServerLevel level) {
+        int[] n = {DUE_NOW[0].size(), DUE_NOW[1].size(), DUE_NOW[2].size()};
+        for (int q = 0; q < n.length; q++) {
+            for (int k = 0; k < n[q]; k++) {
+                Loaded l = DUE_NOW[q].poll();
+                if (!l.gone) DUE_NOW[distance(level, l)].add(l);
+            }
+        }
     }
 
     /** The heights the chunk's columns span, crowns included. */
