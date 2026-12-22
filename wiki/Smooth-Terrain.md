@@ -51,6 +51,7 @@ needed.
   and fallen petals lie on it. Rails, doors, beds and signs keep the ground under them level.
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
+  Under leaves and fences that hang two blocks over the ground it does not rise either.
 
 **Raw stone, dirt, gravel and sand that you place are rounded too**, since a placed block cannot be told from a natural
 one. Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the
@@ -66,6 +67,16 @@ With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts 
 - Going downhill you stay on the ground and do not hop from step to step.
 - Falling sand and pistons still use blocks, because they must come to rest on the grid. Path finding does too; its
   floor is at most half a block off.
+
+## Known limits of this first version
+
+- **Small natural patches of building-like ground stay cubes.** Sandstone, terracotta, packed mud, cobblestone and
+  concrete powder are rounded only where they belong to thick ground, because a small patch looks the same as something
+  you built. On a coast we counted, that was about one surface block in 760, most often small outcrops of sandstone and
+  red sandstone. There you still jump. A looser rule would round the feet of your sandstone walls.
+- **Ground that touches a fence, a wall or another built block keeps its cube corners there**, so a step beside a fence
+  has to be jumped as before.
+- **Shader packs and far terrain mods**: see [Other mods](#other-mods) for what was tried and what was not.
 
 ## Changing what is rounded
 
