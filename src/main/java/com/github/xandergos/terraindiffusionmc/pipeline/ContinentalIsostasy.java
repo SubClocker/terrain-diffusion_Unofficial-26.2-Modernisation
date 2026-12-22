@@ -9,8 +9,8 @@ import java.util.stream.IntStream;
  * ranges and flexural basins, it replaces the noise uplands, basins and hills of the placed relief.
  * <ul>
  *   <li><b>Freeboard.</b> Unstretched continental crust in thermal equilibrium stands {@link #E_REF} above the sea
- *   (the height of the stable shields, 200-500 m, before erosion; the constant freeboard of Wise 1974 and Galer
- *   1991). Old cratons stand there too: their thick, cold lithosphere is chemically depleted and so about as
+ *   before erosion, which wears the stable shields down to the 200-500 m most of them have (the constant freeboard of
+ *   Wise 1974 and Galer 1991). Old cratons stand there too: their thick, cold lithosphere is chemically depleted and so about as
  *   buoyant as it is cold (the isopycnic hypothesis, Jordan 1978): they are low, flat, stable shields.</li>
  *   <li><b>Stretched lithosphere</b> (McKenzie 1978): stretching by a factor beta thins the crust and lifts hot
  *   asthenosphere, then the lithosphere cools back with time constant {@code tau = a^2 / (pi^2 kappa)}:
@@ -51,8 +51,12 @@ import java.util.stream.IntStream;
  */
 final class ContinentalIsostasy {
     static final int GW = PlanetMap.GW, GH = PlanetMap.GH, N = GW * GH;
-    /** Freeboard (m) of unstretched continental crust in thermal equilibrium. */
-    static final double E_REF = Double.parseDouble(System.getProperty("td.planet.freeboard", "360"));
+    /**
+     * Freeboard (m) of unstretched continental crust in thermal equilibrium, before erosion: set so that cratons come
+     * out of the erosion run at Earth's height (17 shields and platforms, 19.5 million km2, in the elevation data:
+     * mean 421 m, median 329 m).
+     */
+    static final double E_REF = Double.parseDouble(System.getProperty("td.planet.freeboard", "500"));
     /** Elevation (m) the shore of a passive margin stands at (the top of its coastal plain). */
     static final double E_SHORE = 25;
     /** Width (km) over which a passive margin's stretching fades inland. */

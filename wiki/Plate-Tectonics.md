@@ -40,8 +40,8 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
   "Chilean" against extensional "Mariana" type margins). Andes, Cascades. The arc thickens at up to 250 m/Myr, or 44 km3
   of magma per km of arc and Myr: between the flare-ups (70-90, some 30 Myr long) and the lulls (under 20) of real arcs
   (Paterson and Ducea 2015). The belt behind it thickens at up to 450 m/Myr (the central Andes shortened by some 300 km
-  in 50 Myr: Giambiagi et al. 2022). Only the coast over the trench gets an arc; the other coasts of the same land are
-  passive margins.
+  in 50 Myr: Giambiagi et al. 2022). Only the coast that faces the trench gets an arc (the first land met going inland from
+  it; none if a sea of more than 700-1,000 km lies between), the other coasts of the same land are passive margins.
 - **Ocean under ocean:** a trench and an island-arc ridge on the younger plate. Both die out over some 400 km towards the
   ends of the subduction zone, and a zone shorter than about 500 km has hardly an arc.
 - **Continent against continent:** a belt whose size follows how much the plates have shortened since they met (see
@@ -328,8 +328,9 @@ The ranges stand on a continental platform whose height is computed too, not dra
 ranges stood on the continents' own lowland field, and uplands, basins and hills came from noise). All of it is a
 sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 
-- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 360 m above the sea before erosion (stable
-  shields stand at 200-500 m; constant freeboard: Wise 1974, Galer 1991). Old cratons stand there too: their thick, cold
+- **Freeboard.** Unstretched continental crust in thermal equilibrium stands 500 m above the sea before erosion, set
+  so that cratons leave the erosion run at Earth's height (17 shields and platforms measured in the elevation data: mean
+  421 m, median 329 m; constant freeboard: Wise 1974, Galer 1991). Old cratons stand there too: their thick, cold
   lithosphere is chemically depleted and about as buoyant as it is cold (the isopycnic hypothesis, Jordan 1978), so
   they are low, flat, stable shields.
 - **Stretched lithosphere** (McKenzie 1978). Stretching by a factor beta thins the crust and lifts hot asthenosphere;

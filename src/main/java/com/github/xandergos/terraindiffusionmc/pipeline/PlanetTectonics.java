@@ -1194,6 +1194,26 @@ final class PlanetTectonics {
      */
     static final double BACK_RATE = 450;
 
+    /** A trench lies about this far (km) off the coast of the continent above it. */
+    static final double TRENCH_KM = 110;
+    /** Per edge: how far from the trench the upper plate's land begins (km). */
+    float[] eLand;
+
+    /** The land each stretch of a trench faces: the first land met going into the upper plate from it, along 300 km. */
+    private void landfall() {
+        float[] near = new float[nEdge], has = new float[nEdge];
+        Arrays.fill(near, Float.MAX_VALUE);
+        for (int k = 0; k < N; k++) if (sSub[k] >= 0 && e0ref[k] > 0) near[sSub[k]] = Math.min(near[sSub[k]], dSub[k]);
+        for (int i = 0; i < nEdge; i++) {
+            has[i] = near[i] < 1800 ? 1f : 0f;
+            if (has[i] == 0) near[i] = 0;
+        }
+        near = smoothEdges(near, 300);
+        has = smoothEdges(has, 300);
+        eLand = new float[nEdge];
+        for (int i = 0; i < nEdge; i++) eLand[i] = has[i] > 0.02f ? near[i] / has[i] : 1800;
+    }
+
     /** The present thickening, from the fronts (Cortial et al. 2019's uplift, as crustal thickening rates). */
     private void presentThickening() {
         thickNow = new float[N];
@@ -1211,12 +1231,14 @@ final class PlanetTectonics {
         FastNoiseLite nHot = noise((int) (seed ^ (seed >>> 32)) ^ 0x407A, (float) (PlanetMap.KM_PER_CELL / 1400), 2);
         // ---- subduction: the edge's numbers carried to each cell of the upper plate, then smoothed over about 200 km,
         // so neighbouring cells reached from different stretches of the boundary do not differ (no wedges)
-        float[][] sp = new float[7][N];
+        float[][] sp = new float[8][N];
         float[] sw = new float[N];
+        landfall();
         for (int k = 0; k < N; k++) {
             int e = sSub[k];
             if (e < 0 || dSub[k] >= 1800) continue;
             sw[k] = 1;
+            sp[7][k] = eLand[e];
             sp[0][k] = eArc[e];
             sp[1][k] = eBack[e];
             sp[2][k] = eComp[e];
@@ -1240,12 +1262,13 @@ final class PlanetTectonics {
                 double fl = sp[4][k] * inv, fp = sp[5][k] * inv, fd = sp[6][k] * inv;
                 double d = dSub[k];
                 // under a continent the arc stands 100-250 km from the trench, which is about 100 km off the coast:
-                // where the shelf is wider, the distance is counted from the coast
+                // where the shelf is wider, the distance is counted from the coast that faces the trench (the other
+                // coasts of the same land have no arc); a trench across a wide sea makes no margin of the land
                 boolean cu = plates.get(plate[eUpper[e]]).continental;
-                // (up to 250 km of it: the far coasts of the same land face no trench, and have no arc)
                 if (cu) {
-                    double shelf = d - dCoast[k] - 110;
-                    if (shelf > 0) d -= shelf * smooth(450, 250, shelf);
+                    double land = sp[7][k] * inv;
+                    d -= Math.max(0, land - TRENCH_KM);
+                    g *= smooth(1000, 700, land);
                 }
                 double w = d < da ? 75 : 125;
                 double arcShape = Math.exp(-((d - da) / w) * ((d - da) / w));
