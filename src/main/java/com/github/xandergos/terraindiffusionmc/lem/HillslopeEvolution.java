@@ -101,7 +101,7 @@ public final class HillslopeEvolution {
         return z;
     }
 
-    private static final class Work {
+    static final class Work {
         final long[] heap;
         final boolean[] seen;
         final byte[] state, wait;

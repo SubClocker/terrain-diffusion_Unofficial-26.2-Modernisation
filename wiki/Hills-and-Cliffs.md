@@ -27,8 +27,9 @@ dz/dt = div( D grad z / (1 - (|grad z| / Sc)^2) )  -  K A^m |grad z|  +  U
   towards `Sc` instead of steepening for ever.
 - **Water** cuts by the stream-power law with drainage area `A` (m = 0.5).
 - **Spacing.** The two set one length, `Lc = (D / K)^(1 / (2m + 1))`. A hollow narrower than a few `Lc` is filled by
-  creep faster than water can cut it, so ridges and valleys come out evenly spaced at roughly ten `Lc` (Perron, Kirchner
-  and Dietrich 2009). `Lc` is the main input here.
+  creep faster than water can cut it, so given time ridges and valleys come out evenly spaced at roughly ten `Lc`
+  (Perron, Kirchner and Dietrich 2009). `Lc` is the main input here. In the time the mod gives them, the hollows the 30 m
+  ground already hints at grow first, and `Lc` decides how deep, how sharp and how close together they get.
 - **`U`** holds the land where the terrain model put it: after each step the mean height of every 60 m of ground is
   returned to what it was. Mountains, plains and river valleys keep their place; only the form below that size changes.
 
@@ -36,7 +37,7 @@ It is solved on cells of about 7.5 m (2 blocks at scale 8) for 18,000 years in 6
 
 | Rock | `Lc` | `Sc` | Looks like |
 |---|---|---|---|
-| Soft sediment, 200-500 mm of rain | 4 m, D = 0.0015 m²/yr | 1.2 | **badlands**: a rill every few tens of metres, knife ridges |
+| Soft sediment, 200-500 mm of rain | 3.2 m, D = 0.0012 m²/yr | 2.0 | **badlands**: a rill every few tens of metres, knife ridges |
 | Soft sediment, wet or very dry | 11 m | 1.2 | low rounded hills |
 | Ordinary (folded) rock | 12-13.5 m | 1.4 | soil-covered hills and spurs |
 | Volcanic | 13 m | 1.8 | |
@@ -46,7 +47,8 @@ It is solved on cells of about 7.5 m (2 blocks at scale 8) for 18,000 years in 6
 
 `Lc` grows by up to 35 % on frozen ground (solifluction smooths it), 25 % in true desert, and 50 % where ice of the last
 glaciation lay (it wore the spurs down). In hard rock it falls in **fracture zones**, some 70 and 110 m apart in two
-sets, where water cuts up to five times as easily: these open as chutes and couloirs between buttresses.
+sets, where water cuts up to five times as easily: these open as chutes and couloirs between buttresses. Bare rock does
+not creep, so chutes stay narrow; down a sheer wall water falls as a film or a spray and cuts little, so walls stay whole.
 
 The lengths were set from lidar: real ground averaged to 30 m, grown back with this model, and compared with the real
 3.75 m ground (see [Measured](#measured-against-real-ground)).
@@ -73,19 +75,23 @@ formation of the [[Geology]] a class, in the order Selby's (1980) rock-mass stre
 
 A steep hillside cut through a pile of beds keeps its **mean** slope but spends it unevenly: hard beds stand as cliffs
 at their limit angle, soft ones lie back as slopes and benches. Because it reads the same rock as the blocks, every
-cliff is a hard bed you can see, and the bench below it a soft one. Thin beds (2 to 9 m) make ledges in the shale and
-recesses in the cliffs; a ledge runs on for a hundred metres or two and is then lost.
+cliff is a hard bed you can see, and the bench below it a soft one. No two beds of a kind are alike: most are middling,
+some make the great cliffs, and a thin one is more easily lost than a thick one. Thin beds of the other kind (hard ones of
+4 to 10 m in the shale, soft ones of 2 to 5 m in the cliffs) make ledges and recesses, a few of them strong; a ledge runs
+on for some hundred metres and is then lost, sheer walls keep few, and on gentle ground soil covers them all.
 
 - **Dip.** Beds dip with the geology, so plateaus become mesas with caprock, tilted ones cuestas with a scarp on one side.
-- **Granite and gneiss** have no beds: walls of 44 to 97 m, and between them ramps and ledges along sheeting joints and
-  shear zones.
-- **Soil hides beds.** They show from about 10-20° in dry country, from 27-45° under forest, and earlier again where
-  frost keeps the ground bare.
+- **Granite and gneiss** have no beds: walls of 44 to 97 m, and between them, here and there, ramps and ledges along
+  sheeting joints and shear zones.
+- **Steep mountainsides** keep their ledges on the ribs; the chutes between are full of what fell.
+- **Soil hides beds.** In dry country they begin to show on slopes of 13° and stand out fully from 27°; under forest from
+  27° and 45°; where frost keeps the ground bare from 20° and 37°.
 - **Bounds.** A bench cannot sink into the valley floor or rise over the summit near by, and the cliffs and benches die out
   where the slope they are cut in ends.
 
-**Joints.** Faces break into blocks 26 and 11 m wide along two sets of near-vertical joints, along and across the
-foliation. Neighbouring blocks stand a few metres forward or back, which makes buttresses, corners and flutes.
+**Joints.** Faces break into blocks about 46 and 17 m wide along two sets of near-vertical joints, along and across the
+foliation. Neighbouring blocks stand a few metres forward or back, which makes buttresses, corners and flutes; joints are
+close in some stretches of a wall and rare in others.
 
 **Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
 block thick are no longer left standing (see [Fins](#no-more-fins)).
@@ -95,9 +101,9 @@ it, and it lies on the bench that caught it.
 
 ## Rock knobs where the ice was
 
-On hard rock that lay under ice (but not under its moraines), gently sloping ground is scoured into knobs a few tens of
-metres long: smooth on the side the ice came from, plucked steep on the other (*roches moutonnées*), in patches. The ice
-direction is that of [[Glacial Landforms]].
+On hard rock that lay under ice (but not under its moraines), gently sloping ground is scoured in patches into knobs some
+50 to 200 m long and up to about 15 m high: smooth on the side the ice came from, plucked steep on the other (*roches
+moutonnées*). The ice direction is that of [[Glacial Landforms]].
 
 ## No more fins
 
@@ -139,4 +145,6 @@ LIMITS
 - Schmidt, K. M. and Montgomery, D. R. (1995). Limits to relief. *Science* 270: 617-620.
 - Selby, M. J. (1980). A rock mass strength classification for geomorphic purposes: with tests from Antarctica and New
   Zealand. *Zeitschrift für Geomorphologie* 24: 31-51.
+- Zhou, G., Sun, Z. and Fu, S. (2016). An efficient variant of the Priority-Flood algorithm for filling depressions in
+  raster digital elevation models. *Computers & Geosciences* 90: 87-96.
 - Lidar: U.S. Geological Survey 3D Elevation Program, 1 m digital elevation models (public domain).
