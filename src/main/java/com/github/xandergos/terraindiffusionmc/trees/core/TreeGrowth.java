@@ -970,7 +970,7 @@ public final class TreeGrowth {
         if (leafy) twigs();
         if (leafy && leafCount > 0) {
             if (form.flag("full") > 0) plump(form.flag("full"));
-            if (!needles && !bush && form.flag("full") == 0) soften();
+            if (!needles) soften(bush || form.flag("full") > 0);
             if (!needles && !mono()) caps();
             close(0);
             close(1);
@@ -1030,8 +1030,11 @@ public final class TreeGrowth {
         forget();
     }
 
-    /** Takes the corners off the outside of a crown, so that it is round and not a heap of cubes. */
-    private void soften() {
+    /**
+     * Takes the corners off the outside of a crown, so that it is round and not a heap of cubes. Bushes and other crowns that
+     * fill their outline ({@code filled}) are round already where they are big enough: only the top and the edges of small ones.
+     */
+    private void soften(boolean filled) {
         int m = 0;
         for (int i = 0; i < leafCount && m < queue.length; i++) {
             int c = leafCells[i], y = c / (W * W) + Y0, z = c / W % W - RX, x = c % W - RX;
@@ -1040,8 +1043,8 @@ public final class TreeGrowth {
             // thin layers and single twigs keep what they have
             if (px && mx || pz && mz || up && down || woodAt(x, y, z) || woodAt(x, y - 1, z)) continue;
             boolean sideX = px || mx, sideZ = pz || mz;
-            if (!sideX || !sideZ || rho(x, y, z) < 0.8f && (!up || y < height - 2.5f)) continue;
-            float share = up || down ? 0.85f : 0.5f;
+            if (!sideX || !sideZ || rho(x, y, z) < (filled ? 0.7f : 0.8f) && (!up || y < height - 2.5f)) continue;
+            float share = filled ? up && y > height - 2.2f ? 0.9f : up ? 0.2f : 0.12f : up || down ? 0.85f : 0.5f;
             if (rnd(x + 64 * y, z, 441) < share) queue[m++] = c;
         }
         for (int i = 0; i < m; i++) leaf[queue[i]] = 0;
@@ -1055,12 +1058,18 @@ public final class TreeGrowth {
         leafCount = k;
     }
 
+    /** Whether no leaf and no wood is round a cell in its layer. */
+    private boolean alone(int x, int y, int z) {
+        for (int k = 0; k < 9; k++) if (k != 4 && (leafAt(x + k % 3 - 1, y, z + k / 3 - 1) || woodAt(x + k % 3 - 1, y, z + k / 3 - 1))) return false;
+        return true;
+    }
+
     /** A single leaf that sits on a crown looks like a chimney: it goes, or gets company when the wood under it would show. */
     private void caps() {
         for (int k = 0, m = leafCount; k < m; k++) {
             int c = leafCells[k], y = c / (W * W) + Y0, z = c / W % W - RX, x = c % W - RX;
             if (leaf[c] == 0 || y < 1 || leafAt(x, y + 1, z)) continue;
-            while (y > 0 && leafAt(x, y, z) && !beside(x, y, z)) {
+            while (y > 0 && leafAt(x, y, z) && alone(x, y, z)) {
                 if (woodAt(x, y, z) || woodAt(x, y - 1, z)) {
                     for (int s = 0; s < 4; s++) if (rnd(s, y, 412) < 0.8f) leaf(x + (s == 0 ? 1 : s == 1 ? -1 : 0), y, z + (s == 2 ? 1 : s == 3 ? -1 : 0));
                     break;
