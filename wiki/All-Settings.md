@@ -198,7 +198,7 @@ Villages, how far apart they are, the roads between them and who walks there.
 
 | Setting | Values | Default | Takes effect | What it does | Key in the file |
 |---|---|---|---|---|---|
-| Villages | On, Off | On | at once, in new land | Villages of 3 to 50 buildings where the climate, the soil and the water are good, in place of the game's own villages. **Edge.** | `worldgen.villages` |
+| Villages | On, Off | On | at once, in new land | From hamlets of 3 houses to towns of 100 buildings, where the climate, the soil and the water are good, in place of the game's own villages. **Edge.** | `worldgen.villages` |
 | Distance Between Villages | 0.05x to 20x | 1x | after opening the world again | How far apart they are. 1x: in good farmland about 400 blocks at world scale 1, 1,300 at scale 4 and 2,350 at scale 8. 2x: twice as far, so a quarter as many. All villages not yet built move. **Edge.** | `worldgen.village_rarity` |
 | Roads Between Villages | On, Off | On | at once, in new land | Paths and roads with bridges, milestones and signposts join the villages to their neighbours. **Edge.** | `worldgen.village_roads` |
 | Travellers | On, Off | On | at once | Villagers on foot and on horses and a few traders walk the roads near you: at most 3 near each player, 24 in all. | `worldgen.travellers` |
