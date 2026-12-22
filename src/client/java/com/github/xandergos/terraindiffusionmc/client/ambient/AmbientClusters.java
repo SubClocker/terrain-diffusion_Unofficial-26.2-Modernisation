@@ -4,7 +4,8 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Groups the cells of the chunk summaries into sound sources: for one kind of sound, the cell
+ * Groups the cells of the sea's shore in the chunk summaries into sound sources ({@link NatureSpot} does so for all
+ * else): the cell
  * that matters most (its mass, weighted by nearness) seeds a cluster that takes in every cell of
  * the same kind within {@link #MERGE} blocks; then the next, and so on. Pure: no game classes.
  */
@@ -21,18 +22,12 @@ public final class AmbientClusters {
         /** Key of the seed cell. */
         public final long key;
         public double x, y, z;
-        /** Main weight: leaf mass, grass weight, sand weight, shore edges, river banks. */
+        /** Its weight: shore edges. */
         public float mass;
         /** Cells taken in. */
         public int cells;
-        /** Leaves: needle mass. Sand: snow count. */
-        public float needle, snow;
         /** Sea: sum of water-to-land vectors of the edges. */
         public float nx, nz;
-        /** River: water columns, sum of strengths, rapids columns, banks. */
-        public float water, strength, rapids, banks, known;
-        /** River: lowest and highest water surface (blocks). */
-        public float ymin = Float.POSITIVE_INFINITY, ymax = Float.NEGATIVE_INFINITY;
         /** Seed score. */
         public float score;
 
@@ -53,15 +48,7 @@ public final class AmbientClusters {
 
     /** Search radius (blocks) per kind. */
     public static float radius(AmbientMix.Cat cat) {
-        return switch (cat) {
-            case LEAVES -> 40f;
-            case GRASS -> 28f;
-            case SAND -> 36f;
-            case RIVER -> 48f;
-            case LAKE -> 32f;
-            case SURF -> 64f;
-            default -> 0f;
-        };
+        return cat == AmbientMix.Cat.SURF ? 64f : 0f;
     }
 
     /** Clusters of one kind around the ear, best first, at most max. */
@@ -109,91 +96,22 @@ public final class AmbientClusters {
     private static Cell cell(ChunkSummary s, int c, AmbientMix.Cat cat, double ex, double ey, double ez, float radius) {
         float mass;
         double x, y, z;
-        switch (cat) {
-            case LEAVES -> {
-                mass = s.get(c, ChunkSummary.LEAF_B) + s.get(c, ChunkSummary.LEAF_N);
-                if (mass <= 0f) return null;
-                x = s.get(c, ChunkSummary.LEAF_X) / mass;
-                y = s.get(c, ChunkSummary.LEAF_Y) / mass;
-                z = s.get(c, ChunkSummary.LEAF_Z) / mass;
-            }
-            case GRASS -> {
-                mass = s.get(c, ChunkSummary.GRASS);
-                if (mass <= 0f) return null;
-                x = s.get(c, ChunkSummary.GRASS_X) / mass;
-                y = s.get(c, ChunkSummary.GRASS_Y) / mass;
-                z = s.get(c, ChunkSummary.GRASS_Z) / mass;
-            }
-            case SAND -> {
-                mass = s.sandWeight(c);
-                if (mass <= 0f) return null;
-                x = s.get(c, ChunkSummary.SAND_X) / mass;
-                y = s.get(c, ChunkSummary.SAND_Y) / mass;
-                z = s.get(c, ChunkSummary.SAND_Z) / mass;
-            }
-            case SURF -> {
-                mass = s.get(c, ChunkSummary.SEA);
-                if (mass <= 0f) return null;
-                x = s.get(c, ChunkSummary.SEA_X) / mass;
-                y = s.get(c, ChunkSummary.SEA_Y) / mass;
-                z = s.get(c, ChunkSummary.SEA_Z) / mass;
-            }
-            case LAKE -> {
-                mass = s.get(c, ChunkSummary.LAKE);
-                if (mass <= 0f) return null;
-                x = s.get(c, ChunkSummary.LAKE_X) / mass;
-                y = s.get(c, ChunkSummary.LAKE_Y) / mass;
-                z = s.get(c, ChunkSummary.LAKE_Z) / mass;
-            }
-            case RIVER -> {
-                float banks = s.get(c, ChunkSummary.BANK), water = s.get(c, ChunkSummary.RIVER_WATER);
-                if (water <= 0f) return null;
-                mass = banks + 0.25f * water;
-                if (banks > 0f) {
-                    x = s.get(c, ChunkSummary.BANK_X) / banks;
-                    y = s.get(c, ChunkSummary.BANK_Y) / banks;
-                    z = s.get(c, ChunkSummary.BANK_Z) / banks;
-                } else {
-                    x = s.cellX(c) + 4.0;
-                    y = s.get(c, ChunkSummary.RIVER_YMAX);
-                    z = s.cellZ(c) + 4.0;
-                }
-            }
-            default -> {
-                return null;
-            }
-        }
+        if (cat != AmbientMix.Cat.SURF) return null;
+        mass = s.get(c, ChunkSummary.SEA);
+        if (mass <= 0f) return null;
+        x = s.get(c, ChunkSummary.SEA_X) / mass;
+        y = s.get(c, ChunkSummary.SEA_Y) / mass;
+        z = s.get(c, ChunkSummary.SEA_Z) / mass;
         double dx = x - ex, dy = y - ey, dz = z - ez;
         float d = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
         if (d > radius) return null;
         float score = mass * AmbientMix.clamp01(1f - d / radius);
-        if (cat == AmbientMix.Cat.RIVER) {
-            float water = s.get(c, ChunkSummary.RIVER_WATER);
-            score *= 1f + 2f * AmbientMix.clamp01(4f * s.get(c, ChunkSummary.RAPIDS) / water);   // rapids stand out
-        }
         return new Cell(s.cellKey(c), x, y, z, mass, score, s, c);
     }
 
     private static void absorb(Cluster k, ChunkSummary s, int c) {
-        switch (k.cat) {
-            case LEAVES -> k.needle += s.get(c, ChunkSummary.LEAF_N);
-            case SAND -> k.snow += s.get(c, ChunkSummary.SNOW);
-            case SURF -> {
-                k.nx += s.get(c, ChunkSummary.SEA_NX);
-                k.nz += s.get(c, ChunkSummary.SEA_NZ);
-            }
-            case RIVER -> {
-                k.water += s.get(c, ChunkSummary.RIVER_WATER);
-                k.strength += s.get(c, ChunkSummary.RIVER_STRENGTH);
-                k.known += s.get(c, ChunkSummary.RIVER_KNOWN);
-                k.rapids += s.get(c, ChunkSummary.RAPIDS);
-                k.banks += s.get(c, ChunkSummary.BANK);
-                k.ymin = Math.min(k.ymin, s.get(c, ChunkSummary.RIVER_YMIN));
-                k.ymax = Math.max(k.ymax, s.get(c, ChunkSummary.RIVER_YMAX));
-            }
-            default -> {
-            }
-        }
+        k.nx += s.get(c, ChunkSummary.SEA_NX);
+        k.nz += s.get(c, ChunkSummary.SEA_NZ);
     }
 
     /**

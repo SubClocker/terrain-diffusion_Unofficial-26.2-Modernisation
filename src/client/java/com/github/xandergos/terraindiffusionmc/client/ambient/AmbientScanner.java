@@ -1,6 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.client.ambient;
 
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.weather.ClientWeather;
 import com.github.xandergos.terraindiffusionmc.weather.WindHazards;
 import com.github.xandergos.terraindiffusionmc.world.RiverWater;
@@ -13,6 +16,7 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -22,7 +26,7 @@ import java.util.Collection;
 
 /**
  * Finds what sounds around the player: each loaded chunk within {@link #R_SCAN} chunks is
- * summarised once ({@link ChunkSummary}: leaves, grass, loose sand, shores, rivers) and kept until
+ * summarised once ({@link ChunkSummary}: crowns, grass, loose sand, shores, rivers and falls) and kept until
  * it unloads or grows stale (30 s, for cut trees and harvested crops). One chunk is read per tick
  * (four just after joining or a teleport), within a time budget of {@link #BUDGET_NS}; a chunk cut
  * short resumes the next tick. Distant shores are found on a cheap lattice of the weather's
@@ -36,7 +40,7 @@ public final class AmbientScanner {
     public static final TagKey<Block> NEEDLE_LEAVES = TagKey.create(Registries.BLOCK,
             Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "needle_leaves"));
     // WaterKind ordinals
-    private static final byte LAND = 0, SEA = 1, LAKE = 2, RIVER = 3, BANK = 4, SHORE = 5, WETLAND = 6;
+    private static final byte LAND = 0, SEA = 1, RIVER = 3, BANK = 4, SHORE = 5;
     private static final int[][] N4 = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
     private static final Long2ObjectOpenHashMap<ChunkSummary> CACHE = new Long2ObjectOpenHashMap<>();
@@ -148,103 +152,191 @@ public final class AmbientScanner {
         CACHE.values().removeIf(s -> Math.max(Math.abs(s.cx - pcx), Math.abs(s.cz - pcz)) > R_SCAN + 2);
     }
 
+    /** The river's flow in the column looked at and beside it. */
+    private static final RiverWater.Flow FLOW = new RiverWater.Flow(), BESIDE = new RiverWater.Flow();
+    private static final TagKey<Biome> DRY = TagKey.create(Registries.BIOME, Identifier.fromNamespaceAndPath("c", "is_dry/overworld")),
+            SAVANNA = TagKey.create(Registries.BIOME, Identifier.fromNamespaceAndPath("c", "is_savanna"));
+    /** A boulder's width where only its columns are known (blocks). */
+    private static final float BOULDER = 1.6f;
+
     /** Reads columns of a chunk; false if the time budget ran out first. */
     private static boolean scan(ClientLevel level, ChunkSummary s, long t0) {
-        int seaLevel = ClientWeather.seaLevel();
-        boolean flowKnown = RiverWater.isActive();
-        int x0 = s.cx << 4, z0 = s.cz << 4;
+        int seaLevel = ClientWeather.seaLevel(), x0 = s.cx << 4, z0 = s.cz << 4;
+        if (s.nextColumn == 0) {
+            for (int i = 0; i < 16 && !s.river; i++) s.river = RiverWater.flow(x0 + 2 + 4 * (i & 3), z0 + 2 + 4 * (i >> 2), FLOW);
+            var biome = level.getBiome(POS.set(x0 + 8, level.getHeight(Heightmap.Types.WORLD_SURFACE, x0 + 8, z0 + 8), z0 + 8));
+            s.dry = biome.is(DRY) || biome.is(SAVANNA);
+        }
         while (s.nextColumn < 256) {
             int i = s.nextColumn++;
             int lx = i & 15, lz = i >> 4;
-            column(level, s, ChunkSummary.cell(lx, lz), x0 + lx, z0 + lz, seaLevel, flowKnown);
+            column(level, s, ChunkSummary.cell(lx, lz), x0 + lx, z0 + lz, seaLevel);
             if ((i & 15) == 15 && System.nanoTime() - t0 > BUDGET_NS) return s.nextColumn >= 256;
         }
         return true;
     }
 
-    private static void column(ClientLevel level, ChunkSummary s, int cell, int x, int z, int seaLevel, boolean flowKnown) {
+    private static void column(ClientLevel level, ChunkSummary s, int cell, int x, int z, int seaLevel) {
         int top = level.getHeight(Heightmap.Types.WORLD_SURFACE, x, z) - 1;
         if (top < level.getMinY()) return;
         int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1;
         s.addTop(cell, ground);
         BlockState st = level.getBlockState(POS.set(x, top, z));
         double cx = x + 0.5, cz = z + 0.5;
-        if (st.is(BlockTags.LEAVES)) {
-            int t = 1;
-            while (t < 8 && level.getBlockState(POS.set(x, top - t, z)).is(BlockTags.LEAVES)) t++;
-            s.addLeaves(cell, cx, top + 1 - t / 2.0, cz, t, st.is(NEEDLE_LEAVES));
-            return;
+        // running water by the terrain's own map: it is there under trees and bridges too
+        boolean runs = s.river && RiverWater.flow(x, z, FLOW);
+        if (runs && !river(level, s, cell, x, z)) runs = false;
+        if (crown(level, s, cell, x, top, z, st)) {
+            if (runs) return;
+            // what lies and grows under the tree
+            top = ground;
+            st = level.getBlockState(POS.set(x, top + 1, z));
+            if (st.isAir()) st = level.getBlockState(POS.set(x, top, z));
+            else top++;
+            if (st.is(BlockTags.LEAVES) || st.getBlock() instanceof LivingWoodBlock) return;
         }
         if (st.getFluidState().is(FluidTags.WATER)) {
-            water(level, s, cell, x, z, top, st, seaLevel, flowKnown);
+            if (!runs) water(level, s, cell, x, z, top, st, seaLevel);
             return;
         }
-        float g = grassWeight(st);
-        if (g > 0f) {
-            s.addGrass(cell, cx, top + 0.5, cz, g);
-            return;
-        }
+        if (plant(s, cell, cx, top + 0.5, cz, st)) return;
         BlockState ground0 = st;
         if (!st.blocksMotion() && !st.isAir()) {   // a dead bush, a snow layer: the ground under it
             if (st.is(Blocks.SNOW)) {
-                s.addSand(cell, cx, top + 0.5, cz, 2);
+                s.add(cell, NatureGroup.SNOW, cx, top + 0.5, cz, 1, 0, 0);
                 return;
             }
             ground0 = level.getBlockState(POS.set(x, top - 1, z));
         }
-        if (ground0.is(WindHazards.WIND_SAND)) s.addSand(cell, cx, top + 1.0, cz, 0);
-        else if (ground0.is(WindHazards.WIND_DUST)) s.addSand(cell, cx, top + 1.0, cz, 1);
-        else if (ground0.is(WindHazards.WIND_SNOW)) s.addSand(cell, cx, top + 1.0, cz, 2);
+        if (ground0.is(WindHazards.WIND_SAND)) s.add(cell, NatureGroup.SAND, cx, top + 1.0, cz, 1, 0, 0);
+        else if (ground0.is(WindHazards.WIND_DUST)) s.add(cell, NatureGroup.SAND, cx, top + 1.0, cz, 0.5f, 0, 0);
+        else if (ground0.is(WindHazards.WIND_SNOW)) s.add(cell, NatureGroup.SNOW, cx, top + 1.0, cz, 1, 0, 0);
     }
 
-    /** Weight of a plant swishing in the wind (0: not grass). */
-    static float grassWeight(BlockState st) {
-        if (st.is(Blocks.SHORT_GRASS) || st.is(Blocks.FERN) || st.is(Blocks.BUSH) || st.is(Blocks.SHORT_DRY_GRASS)) return 1f;
-        if (st.is(Blocks.TALL_GRASS) || st.is(Blocks.LARGE_FERN) || st.is(Blocks.TALL_DRY_GRASS)) return 1.5f;
-        if (st.is(Blocks.SUGAR_CANE) || st.is(Blocks.BAMBOO)) return 1.3f;
-        if (st.is(BlockTags.CROPS)) return 1.2f;
-        if (st.is(BlockTags.FLOWERS)) return 0.6f;
-        return 0f;
-    }
-
-    private static void water(ClientLevel level, ChunkSummary s, int cell, int x, int z, int top, BlockState st, int seaLevel,
-                              boolean flowKnown) {
-        byte kind = ClientWeather.waterKindAt(x, z);
-        int flow = flowKnown ? RiverWater.flowAt(x, z) : -1;
-        boolean river;
-        float strength = 0.5f;
-        if (flow > 1) {
-            river = true;
-            strength = (flow & 0xff) / 255f;
-        } else if (flow >= 0) {
-            river = false;   // still water: a lake (or the sea)
-        } else {
-            river = kind == RIVER || kind == BANK;
+    /** A crown on top of the column: leaves by their kind, palms and other rosettes, bare branches, bamboo. */
+    private static boolean crown(ClientLevel level, ChunkSummary s, int cell, int x, int top, int z, BlockState st) {
+        double cx = x + 0.5, cz = z + 0.5;
+        if (st.is(BlockTags.LEAVES)) {
+            int t = 1;
+            while (t < 8 && level.getBlockState(POS.set(x, top - t, z)).is(BlockTags.LEAVES)) t++;
+            // (aspen, birch and larch have the birch's leaves)
+            NatureGroup g = st.is(NEEDLE_LEAVES) ? NatureGroup.NEEDLE : st.is(Blocks.BIRCH_LEAVES) ? NatureGroup.ASPEN : NatureGroup.BROAD;
+            s.add(cell, g, cx, top + 1 - t / 2.0, cz, t, 0, 0);
+            return true;
         }
-        boolean sea = !river && (kind == SEA || kind == SHORE || (kind == LAND && top <= seaLevel));
-        // neighbours: land beside (an edge), water lower beside (rapids)
+        if (st.getBlock() instanceof CrownBlock) {
+            CrownKind k = CrownBlock.kind(st);
+            float size = CrownKind.SIZES[CrownBlock.size(st)];
+            switch (k.leaf) {
+                case FEATHER, FAN -> s.add(cell, NatureGroup.PALM, cx, top + 0.8, cz, 0.3f * k.leaves * k.length * size, 0, 0);
+                case FERN -> s.add(cell, NatureGroup.TALL, cx, top + 0.8, cz, 8 * size, 0, 0);
+                case SWORD, BUSH -> s.add(cell, NatureGroup.DRY, cx, top + 0.6, cz, 2.5f * size, 0, 0);
+                default -> {
+                }
+            }
+            return true;
+        }
+        if (st.getBlock() instanceof LivingWoodBlock w) {   // no leaf over it: a dead or a bare crown
+            if (!w.wood.ribbed) s.add(cell, NatureGroup.TWIG, cx, top + 0.5, cz, 1, 0, 0);
+            return true;
+        }
+        if (st.is(Blocks.BAMBOO)) {
+            s.add(cell, NatureGroup.BAMBOO, cx, top - 2.0, cz, 5, 0, 0);
+            return true;
+        }
+        return false;
+    }
+
+    /** Grass, reeds, crops, dry leaves on the ground. */
+    private static boolean plant(ChunkSummary s, int cell, double x, double y, double z, BlockState st) {
+        if (st.is(Blocks.LEAF_LITTER)) {
+            s.add(cell, NatureGroup.LITTER, x, y - 0.5, z, 1, 0, 0);
+            return true;
+        }
+        NatureGroup g;
+        float w;
+        if (st.is(Blocks.SHORT_GRASS) || st.is(Blocks.FERN) || st.is(Blocks.BUSH)) {
+            g = s.dry ? NatureGroup.DRY : NatureGroup.SHORT;
+            w = s.dry ? 0.6f : 1f;
+        } else if (st.is(Blocks.TALL_GRASS) || st.is(Blocks.LARGE_FERN)) {
+            g = s.dry ? NatureGroup.DRY : NatureGroup.TALL;
+            w = 1.5f;
+        } else if (st.is(Blocks.SHORT_DRY_GRASS) || st.is(Blocks.TALL_DRY_GRASS)) {
+            g = NatureGroup.DRY;
+            w = st.is(Blocks.TALL_DRY_GRASS) ? 1.5f : 0.8f;
+        } else if (st.is(Blocks.SUGAR_CANE)) {
+            g = NatureGroup.REED;
+            w = 1.5f;
+        } else if (st.is(BlockTags.CROPS)) {
+            g = NatureGroup.CROP;
+            w = 1.2f;
+        } else if (st.is(BlockTags.FLOWERS)) {
+            g = NatureGroup.SHORT;
+            w = 0.6f;
+        } else return false;
+        s.add(cell, g, x, y, z, w, 0, 0);
+        return true;
+    }
+
+    /**
+     * Running water in a column where the terrain's map has a river ({@link #FLOW}): how loud it runs by its speed and depth,
+     * what falls from it into lower water beside, and what stands in it where the water should be. False: no water here.
+     */
+    private static boolean river(ClientLevel level, ChunkSummary s, int cell, int x, int z) {
+        // (the flow's level is the first block of air)
+        int top = FLOW.level - 1;
+        double cx = x + 0.5, y = FLOW.level, cz = z + 0.5;
+        float v = FLOW.now(), h = Math.max(1, FLOW.level - FLOW.ground);
+        BlockState at = level.getBlockState(POS.set(x, top, z));
+        if (!at.getFluidState().is(FluidTags.WATER)) {
+            if (!at.blocksMotion() || at.is(BlockTags.ICE) || v < 0.7f) return false;
+            // (a stone, a trunk, a pier: water on both sides of it)
+            int wet = 0;
+            for (int[] d : N4) if (level.getFluidState(POS.set(x + d[0], top, z + d[1])).is(FluidTags.WATER)) wet++;
+            if (wet >= 2) s.add(cell, NatureGroup.BOULDER, cx, y, cz, NatureMix.boulderPower(v, BOULDER), v, BOULDER);
+            return false;
+        }
+        float p = NatureMix.runPower(v, h);
+        if (p > 0) s.add(cell, NatureGroup.RIVER, cx, y, cz, p, v, h);
+        int here = FLOW.level;
+        for (int[] d : N4) {
+            if (!RiverWater.flow(x + d[0], z + d[1], BESIDE) || BESIDE.level >= here) continue;
+            float drop = here - BESIDE.level, q = v * h;
+            s.add(cell, NatureGroup.FALL, cx + d[0], BESIDE.level, cz + d[1], NatureMix.fallPower(q, drop), drop, q);
+        }
+        return true;
+    }
+
+    /** Water that no river of the terrain's map runs in: the sea's shore; a river of an older world; water someone let fall. */
+    private static void water(ClientLevel level, ChunkSummary s, int cell, int x, int z, int top, BlockState st, int seaLevel) {
+        double cx = x + 0.5, cy = top + 1.0, cz = z + 0.5;
+        var fluid = st.getFluidState();
+        if (!fluid.isSource()) {
+            int y = top;
+            while (y > top - 40 && level.getFluidState(POS.set(x, y - 1, z)).is(FluidTags.WATER) && !level.getFluidState(POS).isSource()) y--;
+            if (top - y >= 2) s.add(cell, NatureGroup.FALL, cx, y, cz, NatureMix.fallPower(0.12f, top - y), top - y, 0.12f);
+            else s.add(cell, NatureGroup.RIVER, cx, cy, cz, NatureMix.runPower(0.7f, 1), 0.7f, 1);
+            return;
+        }
+        byte kind = ClientWeather.waterKindAt(x, z);
+        if ((kind == RIVER || kind == BANK) && !RiverWater.isActive()) {
+            s.add(cell, NatureGroup.RIVER, cx, cy, cz, NatureMix.runPower(0.5f, 1), 0.5f, 1);
+            return;
+        }
+        if (kind != SEA && kind != SHORE && !(kind == LAND && top <= seaLevel)) return;
         float nx = 0f, nz = 0f;
-        boolean edge = false, rapid = !st.getFluidState().isSource();
+        boolean edge = false;
         for (int[] d : N4) {
             int ax = x + d[0], az = z + d[1];
             if (!level.hasChunk(ax >> 4, az >> 4)) continue;   // unknown: as water
             int nTop = level.getHeight(Heightmap.Types.WORLD_SURFACE, ax, az) - 1;
-            BlockState ns = level.getBlockState(POS.set(ax, nTop, az));
-            if (ns.getFluidState().is(FluidTags.WATER)) {
-                if (nTop <= top - 1) rapid = true;
-            } else if (nTop >= top) {
+            if (nTop >= top && !level.getFluidState(POS.set(ax, nTop, az)).is(FluidTags.WATER)) {
                 edge = true;
                 nx += d[0];
                 nz += d[1];
             }
         }
-        double cx = x + 0.5, cy = top + 1.0, cz = z + 0.5;
-        if (river) {
-            s.addRiver(cell, cx, cy, cz, strength, flow > 1, edge, rapid);
-        } else if (edge) {
-            if (sea) s.addSeaEdge(cell, cx, cy, cz, nx, nz);
-            else s.addLakeEdge(cell, cx, cy, cz);
-        }
+        if (edge) s.addSeaEdge(cell, cx, cy, cz, nx, nz);
     }
 
     // ------------------------------------------------------------------

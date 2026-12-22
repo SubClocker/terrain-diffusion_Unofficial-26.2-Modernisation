@@ -1,9 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.client.ambient;
 
 /**
- * What sounds in one chunk column: four cells of 8x8 columns, each with its leaf mass
- * (broadleaf and needles), grass and crops, exposed sand, dust or snow, sea and lake shore,
- * river banks and water, rapids, and the height of the ground. Position sums let a cell's
+ * What sounds in one chunk column: four cells of 8x8 columns, each with what there is of every
+ * {@link NatureGroup} (crowns by their leaves, grasses, loose ground, running and falling water,
+ * boulders in it), the sea's shore and the height of the ground. Position sums let a cell's
  * sounds be placed at their centroid. Plain arrays, no game classes: the scanner fills it
  * column by column, and the probes fill it from synthetic grids.
  */
@@ -11,22 +11,18 @@ public final class ChunkSummary {
     public static final int CELLS = 4;
 
     // fields of one cell
-    public static final int LEAF_B = 0, LEAF_N = 1, LEAF_X = 2, LEAF_Y = 3, LEAF_Z = 4;
-    public static final int GRASS = 5, GRASS_X = 6, GRASS_Y = 7, GRASS_Z = 8;
-    public static final int SAND = 9, DUST = 10, SNOW = 11, SAND_X = 12, SAND_Y = 13, SAND_Z = 14;
-    public static final int SEA = 15, SEA_X = 16, SEA_Y = 17, SEA_Z = 18, SEA_NX = 19, SEA_NZ = 20;
-    public static final int LAKE = 21, LAKE_X = 22, LAKE_Y = 23, LAKE_Z = 24;
-    public static final int BANK = 25, BANK_X = 26, BANK_Y = 27, BANK_Z = 28;
-    public static final int RIVER_WATER = 29, RIVER_STRENGTH = 30, RAPIDS = 31, RIVER_YMIN = 32, RIVER_YMAX = 33;
-    public static final int TOP_SUM = 34, TOP_MAX = 35, COLUMNS = 36;
-    /** River columns whose current came from the server (the strength sum counts only these). */
-    public static final int RIVER_KNOWN = 37;
-    public static final int FIELDS = 38;
+    public static final int SEA = 0, SEA_X = 1, SEA_Y = 2, SEA_Z = 3, SEA_NX = 4, SEA_NZ = 5;
+    public static final int TOP_SUM = 6, TOP_MAX = 7, COLUMNS = 8;
+    /** Then for each {@link NatureGroup} that is scanned: its weight, the weighed sums of x, y, z and of two numbers of its own. */
+    private static final int GROUPS = 9, EACH = 6;
+    public static final int FIELDS = GROUPS + EACH * NatureGroup.SCANNED;
 
     public final int cx, cz;
     public final float[] v = new float[CELLS * FIELDS];
     /** Tick of the last complete scan (-1: never). */
     public long scannedAt = -1;
+    /** Whether a river runs here, and whether grass is dry here. */
+    public boolean river, dry;
     /** Next column (0..255) to scan; 256 when complete. */
     public int nextColumn;
 
@@ -39,8 +35,6 @@ public final class ChunkSummary {
     public void reset() {
         java.util.Arrays.fill(v, 0f);
         for (int c = 0; c < CELLS; c++) {
-            v[c * FIELDS + RIVER_YMIN] = Float.POSITIVE_INFINITY;
-            v[c * FIELDS + RIVER_YMAX] = Float.NEGATIVE_INFINITY;
             v[c * FIELDS + TOP_MAX] = Float.NEGATIVE_INFINITY;
         }
         nextColumn = 0;
@@ -72,27 +66,22 @@ public final class ChunkSummary {
         v[cell * FIELDS + TOP_MAX] = Math.max(v[cell * FIELDS + TOP_MAX], top);
     }
 
-    /** A canopy column: leaf thickness t (blocks) whose middle is at y. */
-    public void addLeaves(int cell, double x, double y, double z, float t, boolean needle) {
-        add(cell, needle ? LEAF_N : LEAF_B, t);
-        addPos(cell, LEAF_X, t, x, y, z);
+    /** Something that sounds at (x, y, z), of weight w, with two numbers of its own (what they are: {@link NatureSpot}). */
+    public void add(int cell, NatureGroup group, double x, double y, double z, float w, float a, float b) {
+        int i = GROUPS + EACH * group.ordinal();
+        add(cell, i, w);
+        addPos(cell, i + 1, w, x - (cx << 4), y, z - (cz << 4));   // (from the chunk's corner: far out a float is coarse)
+        add(cell, i + 4, w * a);
+        add(cell, i + 5, w * b);
     }
 
-    public void addGrass(int cell, double x, double y, double z, float w) {
-        add(cell, GRASS, w);
-        addPos(cell, GRASS_X, w, x, y, z);
+    public float weight(int cell, int group) {
+        return v[cell * FIELDS + GROUPS + EACH * group];
     }
 
-    /** Exposed loose ground: kind 0 sand, 1 dust, 2 snow. */
-    public void addSand(int cell, double x, double y, double z, int kind) {
-        add(cell, kind == 0 ? SAND : kind == 1 ? DUST : SNOW, 1f);
-        float w = kind == 1 ? 0.7f : 1f;
-        addPos(cell, SAND_X, w, x, y, z);
-    }
-
-    /** Weight of the loose ground of a cell (sand + 0.7 dust + snow), the weight of its position sums. */
-    public float sandWeight(int cell) {
-        return get(cell, SAND) + 0.7f * get(cell, DUST) + get(cell, SNOW);
+    /** Weighed sum k of a group: 1 to 3 x, y, z (x and z from the chunk's corner); 4 and 5 its own numbers. */
+    float of(int cell, int group, int k) {
+        return v[cell * FIELDS + GROUPS + EACH * group + k];
     }
 
     /** A sea column at the shore; (nx, nz) points from the water to the land beside it. */
@@ -101,31 +90,6 @@ public final class ChunkSummary {
         addPos(cell, SEA_X, 1f, x, y, z);
         add(cell, SEA_NX, nx);
         add(cell, SEA_NZ, nz);
-    }
-
-    public void addLakeEdge(int cell, double x, double y, double z) {
-        add(cell, LAKE, 1f);
-        addPos(cell, LAKE_X, 1f, x, y, z);
-    }
-
-    /**
-     * A river column: its current strength (0.3..1) if {@code known}, whether it lies at a
-     * bank, and whether it is broken water (rapids: a drop to a neighbour, flowing water).
-     */
-    public void addRiver(int cell, double x, double y, double z, float strength, boolean known, boolean bank, boolean rapid) {
-        add(cell, RIVER_WATER, 1f);
-        if (known) {
-            add(cell, RIVER_KNOWN, 1f);
-            add(cell, RIVER_STRENGTH, strength);
-        }
-        if (rapid) add(cell, RAPIDS, 1f);
-        if (bank) {
-            add(cell, BANK, 1f);
-            addPos(cell, BANK_X, 1f, x, y, z);
-        }
-        int i = cell * FIELDS;
-        v[i + RIVER_YMIN] = Math.min(v[i + RIVER_YMIN], (float) y);
-        v[i + RIVER_YMAX] = Math.max(v[i + RIVER_YMAX], (float) y);
     }
 
     /** Minimum x of the cell in blocks. */

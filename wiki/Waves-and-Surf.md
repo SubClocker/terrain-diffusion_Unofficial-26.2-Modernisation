@@ -221,7 +221,8 @@ in the joints; ice and snow muffle it. When each lap, bubble and stone comes, an
 
 Still water has its edge too: lakes, ponds, harbours and the side of a boat, with waves of a few centimetres. How high they are
 follows from the wind and the free water it blows over from there (the effective fetch of Saville 1954), so the shore the wind
-blows on laps and the one in its lee is still. In a dead calm there is no sound. Running water keeps the sounds of its banks.
+blows on laps and the one in its lee is still. In a dead calm there is no sound. At a river of up to 1.3 m/s the current adds ripples of its own (half the height that
+its speed could lift the water); faster water drowns them.
 
 Between two waves you hear the rest of the shore: a soft roar from both sides that follows the height of the waves and rises
 and falls slowly by chance.

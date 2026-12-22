@@ -100,8 +100,7 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
                 ClientWeather.holdClouds(!client.level.tickRateManager().runsNormally());
                 ClientWeather.tick(clock, sunSin);
             }
-            WindSoundHandler.tick(client);   // the wind heard where the player stands
-            // positional ambient sounds (#72): leaves, grass, sand, rivers, lakes, surf, wind from its direction
+            // the wind heard where the player stands; leaves, grass, sand, rivers, falls and surf from their places (#72)
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.tick(client);
             if (!client.isPaused()) WindHazardClient.tick(client);   // wind hazards (#74): movement flag, eyes
             // rain, snow and falling leaves in the wind (#67)
@@ -109,7 +108,6 @@ public class TerrainDiffusionMcClient implements ClientModInitializer {
         });
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             ClientWeather.reset();
-            WindSoundHandler.reset();
             com.github.xandergos.terraindiffusionmc.client.ambient.AmbientSoundHandler.reset();
             WindHazardClient.reset();
             com.github.xandergos.terraindiffusionmc.client.weather.PrecipSlant.reset();

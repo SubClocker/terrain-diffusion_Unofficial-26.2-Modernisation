@@ -1,71 +1,4 @@
 {
-  "weather.wind.breeze": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/wind_breeze",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.moderate": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/wind_moderate",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.strong": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/wind_strong",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.gale": {
-    "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.gale",
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/wind_gale",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.gust": {
-    "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.gust",
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/wind_gust_swell",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.leaves": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/leaves_rustle",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.grass": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/grass_whistle",
-        "preload": true
-      }
-    ]
-  },
-  "weather.wind.sand": {
-    "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.sand",
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:weather/sand_hiss",
-        "preload": true
-      }
-    ]
-  },
   "weather.thunder.crack_4s": {
     "subtitle": "subtitles.terrain-diffusion-mc.weather.thunder.near",
     "sounds": [
@@ -175,98 +108,6 @@
       {
         "name": "terrain-diffusion-mc:weather/thunder_rumble_far_14s",
         "stream": true
-      }
-    ]
-  },
-  "ambient.leaves.broadleaf_light": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/leaves_broadleaf_light",
-        "preload": true,
-        "attenuation_distance": 24
-      }
-    ]
-  },
-  "ambient.leaves.broadleaf_strong": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/leaves_broadleaf_strong",
-        "preload": true,
-        "attenuation_distance": 24
-      }
-    ]
-  },
-  "ambient.leaves.needles_light": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/leaves_needles_light",
-        "preload": true,
-        "attenuation_distance": 24
-      }
-    ]
-  },
-  "ambient.leaves.needles_strong": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/leaves_needles_strong",
-        "preload": true,
-        "attenuation_distance": 24
-      }
-    ]
-  },
-  "ambient.grass": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/grass_swish",
-        "preload": true,
-        "attenuation_distance": 16
-      }
-    ]
-  },
-  "ambient.sand": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/sand_drift",
-        "preload": true,
-        "attenuation_distance": 20
-      }
-    ]
-  },
-  "ambient.river.babble": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/stream_babble",
-        "preload": true,
-        "attenuation_distance": 20
-      }
-    ]
-  },
-  "ambient.river.rush": {
-    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rush",
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/river_rush",
-        "preload": true,
-        "attenuation_distance": 36
-      }
-    ]
-  },
-  "ambient.river.rapids": {
-    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rapids",
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/river_rapids",
-        "preload": true,
-        "attenuation_distance": 36
-      }
-    ]
-  },
-  "ambient.lake": {
-    "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/lake_lap",
-        "preload": true,
-        "attenuation_distance": 16
       }
     ]
   },
@@ -570,14 +411,258 @@
       }
     ]
   },
-  "ambient.wind.whistle": {
+  "nature.broad_soft": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/broad_soft_1",
+      "terrain-diffusion-mc:nature/broad_soft_2",
+      "terrain-diffusion-mc:nature/broad_soft_3",
+      "terrain-diffusion-mc:nature/broad_soft_4"
+    ]
+  },
+  "nature.broad_hard": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/broad_hard_1",
+      "terrain-diffusion-mc:nature/broad_hard_2",
+      "terrain-diffusion-mc:nature/broad_hard_3",
+      "terrain-diffusion-mc:nature/broad_hard_4"
+    ]
+  },
+  "nature.needles_low": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/needles_low_1",
+      "terrain-diffusion-mc:nature/needles_low_2",
+      "terrain-diffusion-mc:nature/needles_low_3",
+      "terrain-diffusion-mc:nature/needles_low_4"
+    ]
+  },
+  "nature.needles_high": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/needles_high_1",
+      "terrain-diffusion-mc:nature/needles_high_2",
+      "terrain-diffusion-mc:nature/needles_high_3",
+      "terrain-diffusion-mc:nature/needles_high_4"
+    ]
+  },
+  "nature.aspen": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/aspen_1",
+      "terrain-diffusion-mc:nature/aspen_2",
+      "terrain-diffusion-mc:nature/aspen_3",
+      "terrain-diffusion-mc:nature/aspen_4"
+    ]
+  },
+  "nature.palm": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/palm_1",
+      "terrain-diffusion-mc:nature/palm_2",
+      "terrain-diffusion-mc:nature/palm_3"
+    ]
+  },
+  "nature.twigs": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/twigs_1",
+      "terrain-diffusion-mc:nature/twigs_2",
+      "terrain-diffusion-mc:nature/twigs_3",
+      "terrain-diffusion-mc:nature/twigs_4"
+    ]
+  },
+  "nature.grass_soft": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/grass_soft_1",
+      "terrain-diffusion-mc:nature/grass_soft_2",
+      "terrain-diffusion-mc:nature/grass_soft_3"
+    ]
+  },
+  "nature.grass_dry": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/grass_dry_1",
+      "terrain-diffusion-mc:nature/grass_dry_2",
+      "terrain-diffusion-mc:nature/grass_dry_3",
+      "terrain-diffusion-mc:nature/grass_dry_4"
+    ]
+  },
+  "nature.sand": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/sand_1",
+      "terrain-diffusion-mc:nature/sand_2",
+      "terrain-diffusion-mc:nature/sand_3"
+    ]
+  },
+  "nature.snow": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/snow_1",
+      "terrain-diffusion-mc:nature/snow_2"
+    ]
+  },
+  "nature.ear": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/ear_1",
+      "terrain-diffusion-mc:nature/ear_2",
+      "terrain-diffusion-mc:nature/ear_3"
+    ]
+  },
+  "nature.air": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/air_1",
+      "terrain-diffusion-mc:nature/air_2",
+      "terrain-diffusion-mc:nature/air_3"
+    ]
+  },
+  "nature.whistle": {
     "subtitle": "subtitles.terrain-diffusion-mc.ambient.wind.whistle",
     "sounds": [
-      {
-        "name": "terrain-diffusion-mc:ambient/wind_whistle",
-        "preload": true,
-        "attenuation_distance": 16
-      }
+      "terrain-diffusion-mc:nature/whistle_1",
+      "terrain-diffusion-mc:nature/whistle_2",
+      "terrain-diffusion-mc:nature/whistle_3"
+    ]
+  },
+  "nature.hum": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/hum_1",
+      "terrain-diffusion-mc:nature/hum_2"
+    ]
+  },
+  "nature.brook": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/brook_1",
+      "terrain-diffusion-mc:nature/brook_2",
+      "terrain-diffusion-mc:nature/brook_3",
+      "terrain-diffusion-mc:nature/brook_4",
+      "terrain-diffusion-mc:nature/brook_5"
+    ]
+  },
+  "nature.riffle": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rush",
+    "sounds": [
+      "terrain-diffusion-mc:nature/riffle_1",
+      "terrain-diffusion-mc:nature/riffle_2",
+      "terrain-diffusion-mc:nature/riffle_3",
+      "terrain-diffusion-mc:nature/riffle_4"
+    ]
+  },
+  "nature.rapid": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rapids",
+    "sounds": [
+      "terrain-diffusion-mc:nature/rapid_1",
+      "terrain-diffusion-mc:nature/rapid_2",
+      "terrain-diffusion-mc:nature/rapid_3",
+      "terrain-diffusion-mc:nature/rapid_4"
+    ]
+  },
+  "nature.white": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.river.rapids",
+    "sounds": [
+      "terrain-diffusion-mc:nature/white_1",
+      "terrain-diffusion-mc:nature/white_2",
+      "terrain-diffusion-mc:nature/white_3",
+      "terrain-diffusion-mc:nature/white_4"
+    ]
+  },
+  "nature.fall": {
+    "subtitle": "subtitles.terrain-diffusion-mc.nature.fall",
+    "sounds": [
+      "terrain-diffusion-mc:nature/fall_1",
+      "terrain-diffusion-mc:nature/fall_2",
+      "terrain-diffusion-mc:nature/fall_3"
+    ]
+  },
+  "nature.fall_deep": {
+    "subtitle": "subtitles.terrain-diffusion-mc.nature.fall",
+    "sounds": [
+      "terrain-diffusion-mc:nature/fall_deep_1",
+      "terrain-diffusion-mc:nature/fall_deep_2",
+      "terrain-diffusion-mc:nature/fall_deep_3"
+    ]
+  },
+  "nature.patter": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/patter_1",
+      "terrain-diffusion-mc:nature/patter_2",
+      "terrain-diffusion-mc:nature/patter_3"
+    ]
+  },
+  "nature.flutter": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/flutter_1",
+      "terrain-diffusion-mc:nature/flutter_2",
+      "terrain-diffusion-mc:nature/flutter_3",
+      "terrain-diffusion-mc:nature/flutter_4",
+      "terrain-diffusion-mc:nature/flutter_5",
+      "terrain-diffusion-mc:nature/flutter_6"
+    ]
+  },
+  "nature.knock": {
+    "subtitle": "subtitles.terrain-diffusion-mc.nature.knock",
+    "sounds": [
+      "terrain-diffusion-mc:nature/knock_1",
+      "terrain-diffusion-mc:nature/knock_2",
+      "terrain-diffusion-mc:nature/knock_3",
+      "terrain-diffusion-mc:nature/knock_4",
+      "terrain-diffusion-mc:nature/knock_5",
+      "terrain-diffusion-mc:nature/knock_6"
+    ]
+  },
+  "nature.creak": {
+    "subtitle": "subtitles.terrain-diffusion-mc.nature.creak",
+    "sounds": [
+      "terrain-diffusion-mc:nature/creak_1",
+      "terrain-diffusion-mc:nature/creak_2",
+      "terrain-diffusion-mc:nature/creak_3",
+      "terrain-diffusion-mc:nature/creak_4"
+    ]
+  },
+  "nature.scuttle": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/scuttle_1",
+      "terrain-diffusion-mc:nature/scuttle_2",
+      "terrain-diffusion-mc:nature/scuttle_3",
+      "terrain-diffusion-mc:nature/scuttle_4",
+      "terrain-diffusion-mc:nature/scuttle_5",
+      "terrain-diffusion-mc:nature/scuttle_6"
+    ]
+  },
+  "nature.reed": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/reed_1",
+      "terrain-diffusion-mc:nature/reed_2",
+      "terrain-diffusion-mc:nature/reed_3",
+      "terrain-diffusion-mc:nature/reed_4",
+      "terrain-diffusion-mc:nature/reed_5"
+    ]
+  },
+  "nature.streak": {
+    "subtitle": "subtitles.terrain-diffusion-mc.weather.wind.sand",
+    "sounds": [
+      "terrain-diffusion-mc:nature/streak_1",
+      "terrain-diffusion-mc:nature/streak_2",
+      "terrain-diffusion-mc:nature/streak_3"
+    ]
+  },
+  "nature.grains": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/grains_1",
+      "terrain-diffusion-mc:nature/grains_2",
+      "terrain-diffusion-mc:nature/grains_3",
+      "terrain-diffusion-mc:nature/grains_4"
+    ]
+  },
+  "nature.trickle": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/trickle_1",
+      "terrain-diffusion-mc:nature/trickle_2",
+      "terrain-diffusion-mc:nature/trickle_3",
+      "terrain-diffusion-mc:nature/trickle_4",
+      "terrain-diffusion-mc:nature/trickle_5",
+      "terrain-diffusion-mc:nature/trickle_6"
+    ]
+  },
+  "nature.leaf_drip": {
+    "sounds": [
+      "terrain-diffusion-mc:nature/leaf_drip_1",
+      "terrain-diffusion-mc:nature/leaf_drip_2",
+      "terrain-diffusion-mc:nature/leaf_drip_3",
+      "terrain-diffusion-mc:nature/leaf_drip_4",
+      "terrain-diffusion-mc:nature/leaf_drip_5"
     ]
   }
 }

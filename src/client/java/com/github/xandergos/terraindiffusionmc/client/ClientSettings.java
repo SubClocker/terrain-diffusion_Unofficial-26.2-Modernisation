@@ -438,7 +438,7 @@ public final class ClientSettings {
     private static int hudBackground = 35;
     private static boolean hudThermometer = true, hudHumidity = true, hudGusts = true;
     /** Loudness of the wind itself, of the leaves and grass, and of blowing sand or snow, percent (0 to 200). */
-    private static int windVolume = 100, foliageVolume = 100, sandVolume = 100;
+    private static int windVolume = 100, foliageVolume = 100, sandVolume = 100, natureVolume = 100;
     private static boolean gustSwells = true;
     /** Brightness of lightning flashes, percent (0 off to 100); gentle: one slow pulse each, three peaks a second at most. */
     private static int lightningFlash = 100;
@@ -785,6 +785,11 @@ public final class ClientSettings {
         return windVolume;
     }
 
+    /** Loudness of wind and running water together, percent (0..200): on top of the volumes of each kind. */
+    public static int natureVolume() {
+        return natureVolume;
+    }
+
     public static int foliageVolume() {
         return foliageVolume;
     }
@@ -830,6 +835,11 @@ public final class ClientSettings {
 
     public static void setWindVolume(int percent) {
         windVolume = clamp(percent, 0, 200);
+        save();
+    }
+
+    public static void setNatureVolume(int percent) {
+        natureVolume = clamp(percent, 0, 200);
         save();
     }
 
@@ -1015,6 +1025,7 @@ public final class ClientSettings {
         ambientOverlap = parse(AmbientOverlap.class, props.getProperty("ambient_overlap"), AmbientOverlap.AUTO);
         hudFeelsLike = flag(props, "hud_feels_like");
         windVolume = number(props, "wind_volume", 100, 0, 200);
+        natureVolume = number(props, "nature_volume", 100, 0, 200);
         foliageVolume = number(props, "foliage_volume", 100, 0, 200);
         sandVolume = number(props, "sand_volume", 100, 0, 200);
         gustSwells = flag(props, "gust_swells");
@@ -1120,6 +1131,7 @@ public final class ClientSettings {
         props.setProperty("ambient_overlap", ambientOverlap.name().toLowerCase(Locale.ROOT));
         props.setProperty("hud_feels_like", Boolean.toString(hudFeelsLike));
         props.setProperty("wind_volume", Integer.toString(windVolume));
+        props.setProperty("nature_volume", Integer.toString(natureVolume));
         props.setProperty("foliage_volume", Integer.toString(foliageVolume));
         props.setProperty("sand_volume", Integer.toString(sandVolume));
         props.setProperty("gust_swells", Boolean.toString(gustSwells));
