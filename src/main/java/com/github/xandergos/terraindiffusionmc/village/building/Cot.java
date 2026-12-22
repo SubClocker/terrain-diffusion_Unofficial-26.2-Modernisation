@@ -769,13 +769,14 @@ final class Cot {
     void circle(int cx, int cz, double r, int high) {
         int a = (int) Math.ceil(r);
         double q = (r + 0.35) * (r + 0.35);
+        Paint wall = Mud.built(l) ? new Mud(sh).round(skin()) : skin();
         for (int x = cx - a; x <= cx + a; x++) for (int z = cz - a; z <= cz + a; z++) {
             int dx = x - cx, dz = z - cz;
             if (dx * dx + dz * dz > q) continue;
             boolean rim = false;
             for (Direction s : Frame.SIDES) { int i = dx + s.getStepX(), j = dz + s.getStepZ(); rim |= i * i + j * j > q; }
             k.set(x, -1, z, rim ? l.p.rubble() : ground().at(x, -1, z));
-            for (int y = 0; y <= high; y++) k.set(x, y, z, !rim ? Frame.AIR : (y == 0 ? base() : skin()).at(x, y, z));
+            for (int y = 0; y <= high; y++) k.set(x, y, z, !rim ? Frame.AIR : (y == 0 ? base() : wall).at(x, y, z));
         }
     }
 

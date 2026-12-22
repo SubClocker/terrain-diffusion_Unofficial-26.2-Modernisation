@@ -43,6 +43,7 @@ final class Life {
      * @param stack firewood is still to be stacked (no shed for it)
      */
     void dress(Box low, int door, Box up, int row, boolean stack) {
+        if (Mud.built(l)) new Mud(sh).paint(low, up);
         walledUp(up, row);
         if (door >= low.x0()) dateStone(f.face(low, Direction.NORTH), door - low.x0());
         k.apart(40, () -> {

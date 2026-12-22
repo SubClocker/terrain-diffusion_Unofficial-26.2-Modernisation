@@ -455,8 +455,11 @@ final class Look {
         rubble();
         above = single = below = Wall.MUD;
         boolean sand = p.stone().equals("sandstone") || p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE;
-        infill = sand ? f.mix("smooth_sandstone", "sandstone", 10 + age * 25) : f.mix(chance(30, 0.5) ? "packed_mud" : "mud_bricks", "mud_bricks", 10, "packed_mud", 10 + age * 14);
-        if (wealth == 2 && chance(31, 0.5)) infill = f.mix("calcite", "smooth_sandstone", age * 12);
+        double wall = k.roll(506);   // clay from the river where the hills are of sandstone, or the stone itself
+        boolean dressed = sand && wall > 0.82;
+        sand &= wall < 0.6 || dressed;
+        infill = dressed ? f.mix("sandstone", "smooth_sandstone", 20, "cut_sandstone", 12) : sand ? f.mix("smooth_sandstone", "sandstone", 10 + age * 25) : f.mix(chance(30, 0.5) ? "packed_mud" : "mud_bricks", "mud_bricks", 10, "packed_mud", 10 + age * 14);
+        if (wealth > 0 && chance(31, wealth == 2 ? 0.5 : 0.2)) infill = f.mix("calcite", "smooth_sandstone", age * 12);
         infillSlab = B(sand ? "smooth_sandstone_slab" : "mud_brick_slab");
         foot = stone;
         flat = true;

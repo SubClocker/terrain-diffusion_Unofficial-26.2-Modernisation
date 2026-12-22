@@ -38,6 +38,10 @@ final class Shell {
 
     // ================================================================================================= walls
 
+    /** The flat roofs drawn so far: their walls and the row of the beams. */
+    record Flat(Box b, int y) { }
+    final List<Flat> flats = new ArrayList<>();
+
     /** How the windows are spaced (0..3), one habit for the whole house. */
     int rhythm;
     /** A side along a second street, with windows like the front. */
@@ -372,6 +376,7 @@ final class Shell {
 
     /** A flat roof: beams and clay at row y, a parapet above the walls, beam ends in the outer face. */
     void flat(Box b, List<Box> higher, int y, boolean railOnly) {
+        flats.add(new Flat(b, y));
         for (int x = b.x0(); x <= b.x1(); x++) for (int z = b.z0(); z <= b.z1(); z++) {
             boolean in = false;
             for (Box h : higher) in |= h.in(x, z);
