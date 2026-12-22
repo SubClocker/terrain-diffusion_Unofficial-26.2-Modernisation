@@ -1,7 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.weather.snow;
 
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -46,12 +48,17 @@ public final class SnowRules {
     static int hides(BlockState s) {
         if (s.isAir() || s.is(Blocks.SNOW)) return 0;
         boolean decor = s.getBlock() instanceof GroundDecorBlock d && d.kind != GroundDecorBlock.Kind.BOULDER;
-        if (!decor && !s.is(COVERS)) return 0;   // tags may be reloaded: not kept
+        if (!decor && !(s.getBlock() instanceof CrownBlock) && !s.is(COVERS)) return 0;   // tags may be reloaded: not kept
         return HIDES.computeIfAbsent(s, SnowRules::height);
     }
 
     private static int height(BlockState s) {
         if (!s.getFluidState().isEmpty() || s.hasBlockEntity()) return 0;
+        if (s.getBlock() instanceof CrownBlock) {   // heather, dwarf birch, cotton grass: as high as they are drawn
+            CrownKind k = CrownBlock.kind(s);
+            float high = k.length * CrownKind.SIZES[CrownBlock.size(s)];
+            return k.shrub() && high <= 1f ? Math.max(1, (int) Math.ceil(8 * high - 0.5f)) : 0;
+        }
         if (tall(s)) return s.getValue(BlockStateProperties.DOUBLE_BLOCK_HALF) == DoubleBlockHalf.LOWER ? HIDES_TALL : 0;
         double top = s.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty()).max(Direction.Axis.Y);
         return top <= 0.35 ? HIDES_LOW : HIDES_PLANT;
@@ -94,7 +101,10 @@ public final class SnowRules {
     static int ground(ChunkAccess chunk, int x, int z, BlockPos.MutableBlockPos p) {
         int y = foot(chunk, x, z, p) - 1;
         BlockState s = chunk.getBlockState(p.set(x, y, z));
-        return y << 2 | (!s.getFluidState().isEmpty() || s.is(BlockTags.LOGS) ? SnowShape.NONE : wild(s) ? SnowShape.LAND : SnowShape.BUILT);
+        if (!s.getFluidState().isEmpty() || s.is(BlockTags.LOGS)) return y << 2 | SnowShape.NONE;
+        if (!wild(s)) return y << 2 | SnowShape.BUILT;
+        BlockState on = chunk.getBlockState(p.set(x, y + 1, z));
+        return y << 2 | (on.isAir() || on.is(Blocks.SNOW) || hides(on) > 0 ? SnowShape.LAND : SnowShape.TAKEN);
     }
 
     static BlockState snow(int layers) {

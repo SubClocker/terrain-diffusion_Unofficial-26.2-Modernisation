@@ -35,8 +35,11 @@ final class SnowShape {
     /** Layers of difference that a step up can be and still be walked (1.25 blocks). */
     private static final int WALKED = 10;
 
-    /** What a column is: not known, or carrying neither snow nor counting as rock (water, trunks); land; something built or trodden. */
-    static final int NONE = 0, LAND = 1, BUILT = 2;
+    /**
+     * What a column is: not known, or carrying neither snow nor counting as rock (water, trunks); land; something built or
+     * trodden; land taken up by a plant or a stone that snow does not bury.
+     */
+    static final int NONE = 0, LAND = 1, BUILT = 2, TAKEN = 3;
 
     /** The top ground block of a column: its height times 4, plus what it is. */
     interface Grounds {
@@ -117,8 +120,12 @@ final class SnowShape {
     /** Rise over run along one axis, {@code n} blocks either side, one side only where the other is no land. */
     private float slope(int at, int step, int n) {
         int a = at + n * step, b = at - n * step;
-        boolean p = kind[a] == LAND, m = kind[b] == LAND;
+        boolean p = land(a), m = land(b);
         return p && m ? (h[a] - h[b]) / (2f * n) : p ? (h[a] - h[at]) / (float) n : m ? (h[at] - h[b]) / (float) n : 0f;
+    }
+
+    private boolean land(int at) {
+        return kind[at] == LAND || kind[at] == TAKEN;
     }
 
     /** One round: every column gives to its lower neighbours, a quarter of its snow to each at most. */
@@ -173,18 +180,18 @@ final class SnowShape {
     /** What the wind adds behind a boulder or a hump, and takes from its top and from before it. */
     private float drift(int at) {
         int a = h[at], up = h[at - lee], on = h[at + lee];
-        if (kind[at - lee] != LAND || kind[at + lee] != LAND) return 0f;
+        if (!land(at - lee) || !land(at + lee)) return 0f;
         if (a > up && a > on) return -SCOURS * high(a - on);
         if (up > a) return stands(at - lee, -lee) ? DRIFT * high(up - a) : 0f;
         if (on > a) return stands(at + lee, lee) ? -MOAT * high(on - a) : 0f;
         up = h[at - 2 * lee];
-        return up > a && kind[at - 2 * lee] == LAND && stands(at - 2 * lee, -lee) ? 0.5f * DRIFT * high(up - a) : 0f;
+        return up > a && land(at - 2 * lee) && stands(at - 2 * lee, -lee) ? 0.5f * DRIFT * high(up - a) : 0f;
     }
 
     /** Whether the ground falls again two or three blocks beyond, so that a column is a boulder or a hump and no slope. */
     private boolean stands(int at, int step) {
         int a = at + 2 * step, b = a + step;
-        return kind[a] == LAND && h[a] < h[at] || kind[b] == LAND && h[b] < h[at];
+        return land(a) && h[a] < h[at] || land(b) && h[b] < h[at];
     }
 
     private static float high(int blocks) {
@@ -199,7 +206,7 @@ final class SnowShape {
         if (near < 3) m = near == 0 ? 1 : 3 * near;
         for (int k = 0; k < 4; k++) {
             int q = at + around(k), up = h[at] - h[q];
-            if (kind[q] == LAND && !holds[q] && (up == 0 || up == 1)) m = Math.min(m, 1 + WALKED - 8 * up);
+            if (land(q) && !holds[q] && (up == 0 || up == 1)) m = Math.min(m, 1 + WALKED - 8 * up);
         }
         return m;
     }
@@ -223,7 +230,7 @@ final class SnowShape {
             if (kind[at] == LAND) {   // where the ground lets one walk up, the snow does too
                 for (int k = 0; k < 4; k++) {
                     int q = at + around(k), up = h[at] - h[q];
-                    if (kind[q] == NONE || !holds[q] && kind[q] == LAND || up < 0 || up > 1) continue;
+                    if (kind[q] == NONE || !holds[q] && land(q) || up < 0 || up > 1) continue;
                     v = Math.min(v, o[q] + (WALKED - 8 * up) / 8f);
                     l = Math.min(l, m[q] + WALKED - 8 * up);
                 }
@@ -235,7 +242,7 @@ final class SnowShape {
 
     /** Whether the ground of a column is flat enough for snow. */
     boolean holds(int dx, int dz) {
-        return kind[(RIM + dz) * SIDE + RIM + dx] != LAND || holds[(RIM + dz) * SIDE + RIM + dx];
+        return !land((RIM + dz) * SIDE + RIM + dx) || holds[(RIM + dz) * SIDE + RIM + dx];
     }
 
     /** The depth (m) on column (dx, dz) of the chunk where the snow around is {@code depth} deep; one layer holds anywhere. */

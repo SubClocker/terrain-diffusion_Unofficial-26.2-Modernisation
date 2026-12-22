@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.weather.snow;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SettlementVeto;
 import com.github.xandergos.terraindiffusionmc.weather.SnowWeather;
@@ -677,6 +678,7 @@ public final class SnowBlocks {
                 } else {
                     n = level.getBlockState(p);
                 }
+                if (n.getBlock() instanceof CrownBlock) continue;
                 if (n.is(BlockTags.LOGS)) cap = Math.min(cap, 2);
                 else if (!SnowRules.wild(n)) return 1;
             }
