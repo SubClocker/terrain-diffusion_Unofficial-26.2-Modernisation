@@ -358,6 +358,8 @@ Where a river reaches the open sea:
   own, not in a straight line.
 - **Inland deltas.** A river of at least 15 m³/s that ends in a lake or on a salt pan sometimes (about one in three)
   spreads into braided threads fanning out over its last kilometre or so.
+- Where a river still standing over the sea passes a small inlet that its channel cuts into, a bank as high as its water
+  keeps it in. It flows out at its mouth only.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
   shore without a bank holding it up.
 - **Steep coasts.** A river held up behind a rise of the coast cuts down through it, at 0.8 % at most from the sea up,

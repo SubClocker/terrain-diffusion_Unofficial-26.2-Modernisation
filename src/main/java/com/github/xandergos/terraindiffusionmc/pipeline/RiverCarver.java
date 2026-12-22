@@ -823,42 +823,44 @@ final class RiverCarver {
             }
         }
 
-        // keep the water in: ground beside a channel reaches at least the water's surface
-        for (int y = 0; y < H; y++) {
-            for (int x = 0; x < W; x++) {
-                int p = y * W + x;
-                if (water[p] != NO_WATER) continue;
-                // the sea is not walled off from a river (a lake is still held in), nor from the
-                // still water at its own level that a river's mouth is: that wall was a sill a
-                // block wide across the mouth, all along the coast the channel was cut through
-                boolean lakesOnly = v4 && ground0[p] < 0f;
-                int need = Integer.MIN_VALUE;
-                if (y > 0 && holds(water, flow, p - W, lakesOnly)) need = Math.max(need, yOf(water[p - W], scale));
-                if (y + 1 < H && holds(water, flow, p + W, lakesOnly)) need = Math.max(need, yOf(water[p + W], scale));
-                if (x > 0 && holds(water, flow, p - 1, lakesOnly)) need = Math.max(need, yOf(water[p - 1], scale));
-                if (x + 1 < W && holds(water, flow, p + 1, lakesOnly)) need = Math.max(need, yOf(water[p + 1], scale));
-                if (need == Integer.MIN_VALUE || (lakesOnly && need <= sea)) continue;
-                if (v7) {
-                    // (relief version 7: to the water's surface, in metres as in blocks)
-                    float needM = -Float.MAX_VALUE;
-                    if (y > 0 && holds(water, flow, p - W, lakesOnly)) needM = Math.max(needM, water[p - W]);
-                    if (y + 1 < H && holds(water, flow, p + W, lakesOnly)) needM = Math.max(needM, water[p + W]);
-                    if (x > 0 && holds(water, flow, p - 1, lakesOnly)) needM = Math.max(needM, water[p - 1]);
-                    if (x + 1 < W && holds(water, flow, p + 1, lakesOnly)) needM = Math.max(needM, water[p + 1]);
-                    elev[p] = Math.max(elev[p], needM);
-                    continue;
-                }
-                if (yOf(toShort(elev[p]), scale) >= need) continue;
-                elev[p] = Math.max(elev[p], lowestAt(need, scale));
-            }
-        }
+        keepIn(elev, water, flow, near, v4 ? ground0 : null, H, W, scale, sea, v7);
         return new Result(water, flow, bed, speed);
     }
 
+    /** Keeps the water in: ground beside a channel reaches at least the water's surface. */
+    private static void keepIn(float[] elev, short[] water, short[] flow, Near near, float[] ground0, int H, int W, int scale,
+                               int sea, boolean v7) {
+        for (int p = 0; p < H * W; p++) {
+            if (water[p] != NO_WATER) continue;
+            // the sea is not walled off from a river flowing out into it (a lake is still held in), nor from the
+            // still water at its own level that a river's mouth is: that wall was a sill a
+            // block wide across the mouth, all along the coast the channel was cut through
+            boolean atSea = ground0 != null && ground0[p] < 0f;
+            short most = NO_WATER;
+            for (int k = 0; k < 4; k++) {
+                int dy = k == 0 ? -1 : k == 1 ? 1 : 0, dx = k == 2 ? -1 : k == 3 ? 1 : 0, y = p / W + dy, x = p % W + dx, q = y * W + x;
+                if (y < 0 || x < 0 || y >= H || x >= W || water[q] == NO_WATER) continue;
+                if (atSea && (flow[q] & 0xff) != 0 && !passes(near, q, -dy, -dx)) continue;
+                if (water[q] > most) most = water[q];
+            }
+            if (most == NO_WATER) continue;
+            int need = yOf(most, scale);
+            if (atSea && need <= sea) continue;
+            if (v7) {
+                // (relief version 7: to the water's surface, in metres as in blocks)
+                elev[p] = Math.max(elev[p], most);
+            } else if (yOf(toShort(elev[p]), scale) < need) {
+                elev[p] = Math.max(elev[p], lowestAt(need, scale));
+            }
+        }
+    }
 
-    /** Whether pixel {@code q} holds water a bank must keep in (only lake water, if {@code lakesOnly}). */
-    private static boolean holds(short[] water, short[] flow, int q, boolean lakesOnly) {
-        return water[q] != NO_WATER && (!lakesOnly || (flow[q] & 0xff) == 0);
+    /** Whether the river flows past the block (dy, dx) beside its pixel q, not out over it: beside the sea a bank keeps it in there. */
+    private static boolean passes(Near near, int q, int dy, int dx) {
+        if (near == null || !near.has(q)) return false;
+        float di = near.di[q], dj = near.dj[q];
+        // (by its edge the steps of a slanting shore face it too)
+        return near.d[q] > 0.7f * near.hw[q] || di * dy + dj * dx < 0.7f * (float) Math.sqrt(di * di + dj * dj);
     }
 
     /**

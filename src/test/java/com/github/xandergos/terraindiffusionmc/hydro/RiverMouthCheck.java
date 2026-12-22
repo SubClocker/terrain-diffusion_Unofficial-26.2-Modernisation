@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.PipelineModels;
 import com.github.xandergos.terraindiffusionmc.pipeline.StandInModels;
 import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 
@@ -13,11 +14,13 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Self-checking test of river mouths (run its main; argument GAMEDIR as for the golden check, then how many cells to lay).
  * On made-up ground ({@link StandInModels}), in cells where the drainage network brings a large river to the sea: what
- * all mouths of a river carry together is what the river above them carries.
+ * all mouths of a river carry together is what the river above them carries. And beside a small inlet that a river's channel
+ * cuts into on its way down to the sea, its water stands open over no lower ground: it leaves by its mouth, not at its side.
  */
 public final class RiverMouthCheck {
     /** Rivers from this discharge on (m³/s) are looked at: they are the ones that build deltas. */
@@ -64,6 +67,89 @@ public final class RiverMouthCheck {
         return out;
     }
 
+    /** Native row of the made-up coast in its cell, and the column a river comes down to it along. */
+    private static final int COAST = 150, COURSE = 128;
+
+    /** Made-up ground (m): a coast, and beside the last 120 m of the river before it a small inlet. */
+    private static float ground(float i, float j) {
+        float land = Math.min(40f, 6f * (COAST - i)), shore = COURSE - 1.5f - 4f * Math.max(0f, COAST - 4f - i);
+        return Math.max(-20f, Math.min(land, 8f * (j - shore)));
+    }
+
+    /**
+     * Carves a river 140 m wide that falls 30 m over its last 300 m to the sea, past the inlet, and counts the blocks of its
+     * water over the sea's level that have a lower block without water beside them.
+     */
+    static int sideLeaks() throws Exception {
+        int ci = 4, cj = 4, c = HydroNetwork.CELL, scale = 8, n = 111;
+        float[] i = new float[n], j = new float[n], level = new float[n], half = new float[n], depth = new float[n], bank = new float[n],
+                limit = new float[n], along = new float[n], detail = new float[n], q = new float[n];
+        for (int k = 0; k < n; k++) {
+            i[k] = ci * c + 45.3f + k;
+            j[k] = cj * c + COURSE;
+            along[k] = 30f * k;
+            level[k] = Math.max(0f, Math.min(30f + 0.02f * (COAST - 10 - i[k] + ci * c), 3f * (COAST - 0.5f - i[k] + ci * c)));
+            half[k] = 70f;
+            depth[k] = 8f;
+            bank[k] = RiverRouter.bankM(half[k]);
+            limit[k] = 600f;
+            detail[k] = 1f;
+            q[k] = 300f;
+        }
+        RiverRouter.Reach r = new RiverRouter.Reach(i, j, level, half, depth, bank, limit, true, along, null, null, detail);
+        r.discharge = q;
+        r.kind = 1;
+        int w = c + 80;
+        float[] g = new float[w * w];
+        for (int y = 0; y < w; y++) for (int x = 0; x < w; x++) g[y * w + x] = ground(y - 40 + 0.5f, x - 40 + 0.5f);
+        List<RiverRouter.Reach> reaches = new ArrayList<>(List.of(r));
+        ValleyShape.apply(reaches, new RiverRouter.FineGround(g, ci * c - 40, cj * c - 40, w), ci, cj);
+        // a router that knows this river alone
+        RiverRouter router = new RiverRouter(null, null, null, 1L);
+        Method made = RiverRouter.class.getDeclaredMethod("madeFor");
+        Field madeFor = RiverRouter.class.getDeclaredField("madeFor"), cache = RiverRouter.class.getDeclaredField("cache");
+        made.setAccessible(true);
+        madeFor.setAccessible(true);
+        cache.setAccessible(true);
+        madeFor.set(router, made.invoke(router));
+        @SuppressWarnings("unchecked") Map<Long, RiverRouter.CellRivers> cells = (Map<Long, RiverRouter.CellRivers>) cache.get(router);
+        for (int a = -1; a <= 1; a++) {
+            for (int b = -1; b <= 1; b++) {
+                cells.put(((long) (ci + a) << 32) ^ ((cj + b) & 0xffffffffL),
+                        new RiverRouter.CellRivers(ci + a, cj + b, a == 0 && b == 0 ? reaches : new ArrayList<>(), new ArrayList<>(), 0f, null));
+            }
+        }
+        // the last 500 m or so before the coast, and as much of the sea
+        int size = 258, i0 = (ci * c + COAST) * scale - 129, j0 = (cj * c + COURSE) * scale - 129;
+        float[] elev = new float[size * size];
+        for (int y = 0; y < size; y++) for (int x = 0; x < size; x++) elev[y * size + x] = ground((i0 + y + 0.5f) / scale - ci * c, (j0 + x + 0.5f) / scale - cj * c);
+        Method carve = Class.forName("com.github.xandergos.terraindiffusionmc.pipeline.RiverCarver").getDeclaredMethod("carve", float[].class, int.class,
+                int.class, int.class, int.class, int.class, RiverRouter.class);
+        carve.setAccessible(true);
+        Object result = carve.invoke(null, elev, size, size, i0, j0, scale, router);
+        Method of = result.getClass().getDeclaredMethod("water");
+        of.setAccessible(true);
+        short[] water = (short[]) of.invoke(result);
+        int leaks = 0, over = 0, sea = HeightConverter.convertToMinecraftHeight((short) 0, scale);
+        for (int y = 1; y < size - 1; y++) {
+            for (int x = 1; x < size - 1; x++) {
+                int p = y * size + x;
+                if (water[p] == Short.MIN_VALUE) continue;
+                int top = HeightConverter.convertToMinecraftHeight(water[p], scale);
+                if (top <= sea) continue;
+                over++;
+                boolean open = false;
+                for (int o : new int[]{p - size, p + size, p - 1, p + 1}) {
+                    open |= water[o] == Short.MIN_VALUE && HeightConverter.convertToMinecraftHeight((short) Math.floor(elev[o]), scale) < top;
+                }
+                if (open) leaks++;
+            }
+        }
+        if (over == 0) throw new IllegalStateException("no river was carved");
+        System.out.printf("%s beside the inlet: %d of %d blocks of the river's water over the sea stand open at the side%n", leaks == 0 ? "ok   " : "FAIL ", leaks, over);
+        return leaks;
+    }
+
     public static void main(String[] a) throws Exception {
         Path gameDir = Path.of(a[0]);
         int want = a.length > 1 ? Integer.parseInt(a[1]) : 6;
@@ -86,7 +172,7 @@ public final class RiverMouthCheck {
         WorldPlanet.set(WorldPlanet.ENDLESS, ContinentSize.DEFAULT, 8);
         LocalTerrainProvider.init(4940325895194806924L);
 
-        int bad = 0, seen = 0, split = 0;
+        int bad = 0, seen = 0, split = 0, leaks = sideLeaks();
         // the known cells, then those with a large river whose water goes to the sea from here
         List<int[]> look = new ArrayList<>(List.of(KNOWN));
         List<HydroNetwork.Cell> ends = new ArrayList<>();
@@ -114,6 +200,6 @@ public final class RiverMouthCheck {
             }
         }
         System.out.printf("%d rivers, %d of them with several mouths, %d do not carry their water to the sea%n", seen, split, bad);
-        System.exit(bad == 0 && seen > 0 ? 0 : 1);
+        System.exit(bad == 0 && seen > 0 && leaks == 0 ? 0 : 1);
     }
 }
