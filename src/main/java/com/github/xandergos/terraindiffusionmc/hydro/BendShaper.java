@@ -277,11 +277,18 @@ final class BendShaper {
 
     private static void leave(float[] x, float[] y, float[] w, boolean[] fix, int n, float ds, int ci, int cj, int k, int way) {
         float ease = Math.max(0f, Math.min(1f, (w[k] - 0.5f * MIN_W) / (0.5f * MIN_W))), rad = 1.04f * RC * w[k] * ease;
-        if (rad <= 2f * ds) return;
+        // (a tighter bend where the course is too short for one that wide)
+        for (float share = 1f; share > 0.35f && !leave(x, y, fix, n, ds, ci, cj, k, way, share * rad, w[k]); ) share *= 0.8f;
+    }
+
+    /** Leaves the corridor's end k on circles of this radius to either side; false if the course ends before one of them does. */
+    private static boolean leave(float[] x, float[] y, boolean[] fix, int n, float ds, int ci, int cj, int k, int way, float rad, float wide) {
+        if (rad <= 2f * ds) return true;
         float dx = x[k] - x[k - way], dy = y[k] - y[k - way], l = (float) Math.hypot(dx, dy);
-        if (l < 1e-3f) return;
+        if (l < 1e-3f) return true;
         dx /= l;
         dy /= l;
+        boolean done = true;
         for (int side = -1; side <= 1; side += 2) {
             // from the circle's centre to the corridor's end
             float ox = side * rad * dy, oy = -side * rad * dx, cx = x[k] - ox, cy = y[k] - oy;
@@ -296,13 +303,16 @@ final class BendShaper {
             }
             if (last == 0) continue;
             int out = k + way * (last + 1);
-            if (out <= 0 || out >= n - 1 || fix[out]) continue;
+            if (out <= 0 || out >= n - 1 || fix[out]) {
+                done = false;
+                continue;
+            }
             float ex = x[out] - cx, ey = y[out] - cy;
             float turn = side * (float) Math.atan2(ox * ey - oy * ex, ox * ex + oy * ey);
             if (turn < 0f) turn += 2f * (float) Math.PI;
             if (turn > 1.2f * (float) Math.PI) continue;
             // (not over the cell's edge)
-            float cell = HydroNetwork.CELL * RES, m = 0.6f * w[k];
+            float cell = HydroNetwork.CELL * RES, m = 0.6f * wide;
             boolean room = true;
             for (int o = 1; o <= 8 && room; o++) {
                 float t = side * turn * o / 8f, c = (float) Math.cos(t), s = (float) Math.sin(t);
@@ -317,6 +327,7 @@ final class BendShaper {
                 y[a] = cy + ox * s + oy * c;
             }
         }
+        return done;
     }
 
     private static float worst(float[] s, int n) {

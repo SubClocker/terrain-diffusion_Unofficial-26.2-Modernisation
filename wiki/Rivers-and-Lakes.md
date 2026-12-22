@@ -175,6 +175,9 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
 
 - **How much is filled.** Up to one bankfull depth, at most 10 m, as rivers build their beds before they change course
   (Mohrig and others 2000). A deeper hollow still lowers the river, or holds a lake.
+- **No beads on the river.** A hollow no wider than about twice the river does not become a pool of its own: it is filled
+  as above, or the river cuts through its sill where that takes no more than it cuts by itself (4 m and a quarter of its
+  width, at most 10 m). The same goes for hollows of up to four native pixels (120 m of course) on a stream.
 - **By size.** Streams narrower than 10 m still follow the lowest ground; rivers from 24 m on take the full profile.
 - **What holds.** The levels at the cell edges (taken from the same graded profile in both cells), in lakes, at the sea
   and at the mouth of a tributary that comes in lower. Near those the river comes up at 2 % where it would otherwise have
@@ -271,6 +274,9 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
 - **No square corners.** The courses of channels under 12 m wide are rounded at every turn sharper than 24 degrees with
   a quadratic curve cut from its sides (corner cutting, Chaikin 1974).
 - **Meeting the river.** A tributary ends on its river's course, and the last stretch eases over to it.
+- **Down the valley side.** A stream is laid on the ground as it was before the river's flood plain and valley sides were
+  cut. Where it would run along beside the river and be left standing on a wall over the flood plain, it runs down the
+  valley side and across the flood plain to the river instead.
 - **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
   can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
   that cut down faster than it could with a knickpoint at the confluence: a hanging valley whose stream comes down the
@@ -291,7 +297,7 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
 Where a tributary joins a river:
 
 - the **point of land between them is worn down** to a low bar, flat by the water and rising into the banks, running
-  back a few channel widths from the tip;
+  back a few widths of the smaller of the two from the tip;
 - the bed just below the junction is **scoured deeper** (up to 60% deeper) by the two currents;
 - the tributary enters in a single channel: it does not braid over its last 250 m.
 
@@ -315,7 +321,8 @@ Where a river reaches the open sea:
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
   shore without a bank holding it up.
 - **Mouth bar.** Over its last three widths the channel shoals to 40 % of its depth, the depth at which the bar a
-  river drops at its mouth stops growing (Edmonds and Slingerland 2007).
+  river drops at its mouth stops growing (Edmonds and Slingerland 2007). Beyond the shore it fades into the sea bed over
+  up to four widths and spreads to 1.8 times its width on the way, instead of ending in a trench.
 
 ## Lakes and salt pans
 

@@ -220,6 +220,8 @@ public final class RiverRouter {
     static final float RIDGE_POND_M = 60f;
     /** Relief version 7: deepest gorge (m beyond what it cuts by itself) a river cuts through a sill before a lake is sought instead. */
     static final float GORGE_MAX_M = 20f;
+    /** Relief version 7: hollows of no more native pixels than this hold no pond on a stream that can cut through their sill. */
+    static final int BEAD_PX = 4;
     /**
      * Relief version 7: how much (m) higher than where a river comes into a cell the crossing it
      * leaves by may stand (each is set from the ground at its own edge) for the river still to be
@@ -549,6 +551,13 @@ public final class RiverRouter {
          */
         static Lake pond(int ci, int cj, float level, boolean[] fine) {
             return new Lake(ci, cj, level, fine, HydroNetwork.CELL);
+        }
+
+        /** How many native pixels it fills. */
+        int pixels() {
+            int n = 0;
+            if (fineMask != null) for (boolean b : fineMask) if (b) n++;
+            return n;
         }
 
         private Lake(int ci, int cj, float level, boolean[] fine, int cells) {
@@ -1661,7 +1670,7 @@ public final class RiverRouter {
         }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
-        if (grid.onFloors + grid.fallbacks + grid.ridges > 0) notes.append(String.format(" [v7 floor %d v6 %d gorge %d ponds %d ridges %d perched %d]", grid.onFloors, grid.fallbacks, grid.gorgeTrees, grid.ponds, grid.ridges, grid.perched));
+        if (grid.onFloors + grid.fallbacks + grid.ridges > 0) notes.append(String.format(" [v7 floor %d v6 %d gorge %d ponds %d ridges %d perched %d filled %d]", grid.onFloors, grid.fallbacks, grid.gorgeTrees, grid.ponds, grid.ridges, grid.perched, grid.filled));
         CellRivers res = new CellRivers(ci, cj, reaches, lakes, pondRise, info);
         res.gorges = gorges;
         res.turns = turns;
@@ -2421,7 +2430,9 @@ public final class RiverRouter {
                     for (Lake lk : mine) known |= lk.covers(pi, pj);
                     if (known) continue;
                     Lake lk = l[pit] - g[pit] > RIDGE_POND_M ? null : pondInWindow(ci, cj, fg, state, path[pit], l[pit], scratch, lvAt);
-                    if (lk != null) {
+                    // (a hollow of a few pixels no deeper than a stream cuts by itself holds no pond:
+                    // it would be a bead on the stream)
+                    if (lk != null && (lk.pixels() > BEAD_PX || l[pit] - g[pit] > ValleyShape.ownCut(HydroNetwork.width(q[pit])))) {
                         mine.add(lk);
                         continue;
                     }
@@ -3120,7 +3131,7 @@ public final class RiverRouter {
          * Diagnostics (relief version 7): trees laid down the finished ground, laid as before, laid
          * down the ground through a gorge, and ponds filled.
          */
-        int onFloors, fallbacks, gorgeTrees, ponds, ridges, perched;
+        int onFloors, fallbacks, gorgeTrees, ponds, ridges, perched, filled;
         private Water water;
 
         /** Whether each body of {@link #water()} is the open sea: 0 not yet known, 1 yes, 2 no. */
@@ -4023,6 +4034,24 @@ public final class RiverRouter {
                         if (known) continue;
                         Lake lk = l[pit] - g[pit] > pondDepth ? null : pondOf(z, wet, taken, scratch, path[pit], l[pit], pondPx);
                         if (lk != null) {
+                            // (a hollow hardly wider than the river, no deeper than it fills with its
+                            // own sediment, is a part of its channel, not a lake it runs through)
+                            // (a deeper one, as deep as it cuts by itself: down through the sill)
+                            float w = HydroNetwork.width(q[pit]), deep = l[pit] - g[pit], fill = LongProfile.fill(q[pit]);
+                            if (lk.pixels() * RES / Math.max(1, t - s0) < 2f * w + RES) {
+                                if (deep <= fill) {
+                                    grid.filled++;
+                                    continue;
+                                }
+                                float to = Math.max(shallowCap(g[pit]), g[pit] + fill - 0.01f), most = gorge;
+                                for (int v = s0; v < len; v++) most = Math.max(most, floor[v] - to);
+                                if (most <= Math.min(0.5f * gorgeMax, ValleyShape.ownCut(w))) {
+                                    grid.filled++;
+                                    bad = s0;
+                                    cap = to;
+                                    continue;
+                                }
+                            }
                             mine.add(lk);
                             continue;
                         }

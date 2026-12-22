@@ -109,6 +109,8 @@ banks) are unchanged. Lakes keep the beds described in [[Rivers and Lakes]].
 **Borders between materials.** In channels at least four blocks wide the grain also follows the depth: the flow's shear on
 the bed goes with the water over it (`τ = ρ g h S`), so the bed is finer up the point bars and by the banks and coarser in
 the thread, half as coarse in pools and twice as coarse on riffles as the reach's mean. All of this changes gradually.
+Along the river the grain is a mean over three widths either way (of its logarithm), as bed load is carried on and mixed, so
+gravel gives way to sand over a stretch of river, not at a line across it.
 Patches a few to a few dozen blocks across, within a factor of about two in size, break the borders between one material
 and the next, so none runs as a straight or stepped line.
 

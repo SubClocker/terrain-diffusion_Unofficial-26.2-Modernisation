@@ -48,6 +48,8 @@ final class RiverCarver {
      * of the water, or the worn-down point where two rivers meet (terrain version 4).
      */
     static final short BAR = 1;
+    /** Cut (m) of a river under which its channel over the sea bed runs out into it. */
+    private static final float SEA_FADE_M = 8f;
     /** Floats per confluence record (terrain version 4): native i, j, half width (m), cell i, cell j, reach. */
     private static final int JREC = 6;
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
@@ -583,6 +585,13 @@ final class RiverCarver {
                     // (relief version 7) a stream up to three blocks wide is a block deep, its
                     // bed the block under its water
                     if (v7 && hw < 1.5f * bm) h = Math.min(ground, highestAtOrBelow(yw - 1, scale));
+                    if (v7 && natural && ground0[p] < 0f && near.cut[p] < SEA_FADE_M) {
+                        // where the channel runs out over the sea bed (what it cuts fading to nothing)
+                        // it ends in the sea bed, in broken patches, not at a rounded wall a block high
+                        float left = near.cut[p] * (1f + 0.5f * BANK.GetNoise(3f * bx, 3f * bz) + 0.35f * BED.GetNoise(bx, bz));
+                        h = Math.max(h, ground - left);
+                        if (bed != null && left < 0.6f * bm) bed[p] = 0;
+                    }
                     if (yw > sea && !(v4 && ground0[p] < 0f)) {
                         water[p] = toShort(L);
                         // current: along the channel, faster on steeper reaches and mid-stream
@@ -863,7 +872,7 @@ final class RiverCarver {
      *   <li>both flow towards the confluence there, so the banks of the river below it are left
      *       alone;</li>
      *   <li>the pixel lies close to both channels and within a few channel widths of the
-     *       confluence (three times the sum of their half widths and six blocks): a bar that runs
+     *       confluence (three widths of the smaller of them and six blocks): a bar that runs
      *       back from the tip of the point, flat by the water and rising into the banks.</li>
      * </ul>
      *
@@ -888,7 +897,8 @@ final class RiverCarver {
                 jj = js[JREC * k + 1];
             }
         }
-        float reachJ = 3f * (hw + hw2) + 6f * bm;
+        // (as large as the smaller of the two makes it: a stream leaves no bar of a river's size)
+        float both = 2f * Math.min(hw, hw2), reachJ = 3f * both + 6f * bm;
         if (jd >= reachJ) return 0f;
         // both flow towards the confluence (a block's slack where the nearest point lies at it)
         float ti = near.toI[p], tj = near.toJ[p], ti2 = near.toI2[p], tj2 = near.toJ2[p];
@@ -902,7 +912,7 @@ final class RiverCarver {
         float apart = 1f - RiverRouter.smoothstepPublic(clamp01((cos + 0.34f) / 0.34f));
         // close to both: flat by the water, rising towards the edge of the point and away from
         // the confluence
-        float span = Math.max(4f * bm, 1.2f * (hw + hw2));
+        float span = Math.max(4f * bm, 1.2f * both);
         float a = 1f - RiverRouter.smoothstepPublic(clamp01(((out + out2) / span - 0.4f) / 0.6f));
         float b = 1f - RiverRouter.smoothstepPublic(clamp01((jd / reachJ - 0.5f) / 0.5f));
         return apart * a * b;
