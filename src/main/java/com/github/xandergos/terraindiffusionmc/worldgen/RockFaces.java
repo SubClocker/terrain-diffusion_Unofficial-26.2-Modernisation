@@ -39,9 +39,9 @@ public final class RockFaces {
     /** The pile repeats its formations; how strong each is and the thin beds in it repeat only after this much rock (m). */
     private static final double REPEAT = 3500.0;
     /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
-    private static final double CONTRAST_STEEP = 1.7, CONTRAST_MODERATE = 2.2;
+    private static final double CONTRAST_STEEP = 2.1, CONTRAST_MODERATE = 2.2;
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
-    private static final double KEEP = 60.0;
+    private static final double KEEP = 85.0;
 
     /** Rock mass of a formation, by name (blocks do not tell: a stone "shale" is as weak as shale). */
     private static double[] mass(String formation) {
