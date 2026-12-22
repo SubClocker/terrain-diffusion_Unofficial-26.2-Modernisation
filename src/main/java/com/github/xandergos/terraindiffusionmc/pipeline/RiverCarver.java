@@ -585,11 +585,12 @@ final class RiverCarver {
                     // (relief version 7) a stream up to three blocks wide is a block deep, its
                     // bed the block under its water
                     if (v7 && hw < 1.5f * bm) h = Math.min(ground, highestAtOrBelow(yw - 1, scale));
-                    if (v7 && natural && ground0[p] < 0f && near.cut[p] < SEA_FADE_M) {
+                    if (v7 && natural && yw <= sea && ground0[p] < 0.5f && near.cut[p] < SEA_FADE_M) {
                         // where the channel runs out over the sea bed (what it cuts fading to nothing)
                         // it ends in the sea bed, in broken patches, not at a rounded wall a block high
                         float left = near.cut[p] * (1f + 0.5f * BANK.GetNoise(3f * bx, 3f * bz) + 0.35f * BED.GetNoise(bx, bz));
-                        h = Math.max(h, ground - left);
+                        // (flats level with the sea among it are worn down to it, not left as islands)
+                        h = Math.max(h, Math.min(ground, -0.05f) - left);
                         if (bed != null && left < 0.6f * bm) bed[p] = 0;
                     }
                     if (yw > sea && !(v4 && ground0[p] < 0f)) {

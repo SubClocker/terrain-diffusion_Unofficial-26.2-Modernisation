@@ -220,6 +220,8 @@ public final class RiverRouter {
     static final float RIDGE_POND_M = 60f;
     /** Relief version 7: deepest gorge (m beyond what it cuts by itself) a river cuts through a sill before a lake is sought instead. */
     static final float GORGE_MAX_M = 20f;
+    /** Relief version 7: deepest (m) hollow no wider than about twice the river that the river has filled. */
+    static final float POOL_FILL_M = 20f;
     /** Relief version 7: hollows of no more native pixels than this hold no pond on a stream that can cut through their sill. */
     static final int BEAD_PX = 4;
     /**
@@ -4039,7 +4041,8 @@ public final class RiverRouter {
                             // (a deeper one, as deep as it cuts by itself: down through the sill)
                             float w = HydroNetwork.width(q[pit]), deep = l[pit] - g[pit], fill = LongProfile.fill(q[pit]);
                             if (lk.pixels() * RES / Math.max(1, t - s0) < 2f * w + RES) {
-                                if (deep <= fill) {
+                                // (a hollow no larger than that holds little: a river soon fills it, deep as it is)
+                                if (deep <= Math.max(fill, w >= 2f * LongProfile.W0 ? POOL_FILL_M : 0f)) {
                                     grid.filled++;
                                     continue;
                                 }

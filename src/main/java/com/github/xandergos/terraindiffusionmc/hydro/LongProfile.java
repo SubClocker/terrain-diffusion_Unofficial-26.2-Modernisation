@@ -32,7 +32,8 @@ final class LongProfile {
     /** Share of the ground along a large river that lies under its banks' height and is filled. */
     static final float TAU = 0.35f;
     /** Widths (m) between which a river takes up its graded profile: smaller ones follow the lowest ground. */
-    private static final float W0 = 10f, W1 = 24f;
+    static final float W0 = 10f;
+    private static final float W1 = 24f;
     /** Slope (m/m) a river comes up at from a level held on its way (a crossing, a lake, the sea, a confluence). */
     private static final float STEP_SLOPE = 0.02f;
 

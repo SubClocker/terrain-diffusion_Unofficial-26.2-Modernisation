@@ -171,6 +171,11 @@ final class ValleyShape {
         for (int k = 0; k < n; k++) {
             fill[k] = r.discharge == null || r.kind == RiverRouter.OXBOW ? 0f : LongProfile.fill(r.discharge[k]);
             if (r.fill != null) fill[k] = Math.max(fill[k], r.fill[k]);
+            // (a small hollow on its way that it has filled, however deep: see RiverRouter.POOL_FILL_M)
+            if (r.kind != STREAM && r.kind != RiverRouter.OXBOW && r.halfWidth[k] >= LongProfile.W0 && r.detail[k] > 0f) {
+                float deep = r.level[k] - fg.at(r.i[k], r.j[k]);
+                if (deep > fill[k] && deep <= RiverRouter.POOL_FILL_M) fill[k] = deep + 1f;
+            }
         }
         // the material, every few hundred metres (its contacts are kilometres apart)
         float next = -1f, held = 0f;
