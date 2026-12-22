@@ -108,14 +108,19 @@ public final class RiverFlowSync {
 
     private static final Map<Long, RiverFlowPayload.Chunk> REMOTE = new ConcurrentHashMap<>();
     private static volatile boolean remote;
-    private static volatile float strength, flood = 1f, surf;
+    private static volatile float strength, surf;
+    /** The rain's effect where this player is, as the server says every {@link #REPORT} ticks: from, to, and when it came. */
+    private static volatile float floodFrom = 1f, floodTo = 1f;
+    private static volatile long floodAt;
     /** Counts what came in, so users of the flow know when it changed. */
     private static volatile int revision;
 
     /** On a client: what the server sent. */
     public static void receive(RiverFlowPayload p) {
         strength = p.strength();
-        flood = p.flood();
+        floodFrom = remote ? remoteFlood() : p.flood();
+        floodTo = p.flood();
+        floodAt = System.nanoTime();
         surf = p.surf();
         for (RiverFlowPayload.Chunk c : p.chunks()) REMOTE.put((long) c.x() << 32 | c.z() & 0xffffffffL, c);
         if (!p.chunks().isEmpty()) revision++;
@@ -130,7 +135,7 @@ public final class RiverFlowSync {
     public static void reset() {
         remote = false;
         REMOTE.clear();
-        flood = 1f;
+        floodFrom = floodTo = 1f;
         strength = surf = 0f;
         revision++;
     }
@@ -143,8 +148,10 @@ public final class RiverFlowSync {
         return strength;
     }
 
+    /** The last two reports, one running into the other, so the current does not jump. */
     static float remoteFlood() {
-        return flood;
+        float t = Math.min(1f, (System.nanoTime() - floodAt) / (REPORT * 5e7f));
+        return floodFrom + (floodTo - floodFrom) * t;
     }
 
     /** How far the surf moves the player: this game's setting while it runs the world, else what the server said (0: nothing). */
@@ -154,7 +161,7 @@ public final class RiverFlowSync {
 
     /** Discharge over the mean around the player, on either side. */
     public static float floodAt(Level level, double x, double z) {
-        return RiverWater.isActive() ? RiverWater.flood(level, x, z) : flood;
+        return RiverWater.isActive() ? RiverWater.flood(level, x, z) : remoteFlood();
     }
 
     public static int revision() {

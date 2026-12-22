@@ -186,6 +186,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 12 | Clearer air in deep cold, hazier air in heat (Photon's clear-air aerosol haze; the fog of rain and snow is left alone) | `include/weather/fog.glsl` |
 | 13 | Photon's own fixed rain tilt is skipped while the mod slants rain and snow by the wind (`uPrecipSlant.w`) | `program/gbuffers_weather.vsh` |
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
+| 15 | Breaking waves and running rivers: the mod's surf goes through Photon's water with its own foam and the light through thin crests, and the ripples on rivers run with the water, white over riffles, rapids and falls (see [[Waves and Surf]] and [[Rivers and Lakes]]) | `program/gbuffers_all_translucent.vsh`, `.fsh` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
 
@@ -285,6 +286,8 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 | `uCloudLayersTex` | RGBA32F, 6 × 128 wide | Three blocks for the near grid, then three for the far one. Block 0: low cloud form (0 heaped to 1 layered), middle-layer cover, high-layer cover, wave clouds. Block 1: anvils, cloud streets, open cells, lee waves. Block 2: wind near the ground, `0.5 + m/s / 80` (x east, z south). |
 | `uCloudShapeTex`, `uCloudDetailTex` | RGBA8 3D, tiling, mipmapped | The noise the clouds are made of (made once per game on a background thread). |
 
+| `uRiverTex` | RGBA32F, 256 × 256, one texel per block around the player | Running water. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs. |
+
 ### Uniforms
 
 All positions are world block coordinates, all heights block y.
@@ -319,6 +322,7 @@ All positions are world block coordinates, all heights block y.
 | `vec4 uCloudOptions` | x cloud shadows on the ground 0/1, y cloud distance in blocks (0: to the horizon), z noise ready 0/1, w the weather's clouds replace a patched pack's own 0/1 |
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 | `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
+| `vec4 uRiverBox` | x, y the north-west corner of `uRiverTex` in the world, relative to the camera's block; z its size in blocks (0: nothing there); w the waves' clock in cycles of 3.2 s (wraps at 256) |
 | `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry (a pack should then not tilt rain itself) |
 
 ### Functions

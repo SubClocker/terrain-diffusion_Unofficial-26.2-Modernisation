@@ -1,0 +1,155 @@
+# Waves and Surf
+
+The sea's waves come from the weather: the wind over the water makes them, distant storms send their swell, and at the
+shore they slow, stand up, break and run up the sand. The water blocks stay where they are. The open sea's waves are drawn
+by the patched Photon (see [[Shaders and Photon]]); the surf is drawn by the mod itself and also shows without a shader
+pack.
+
+On this page:
+
+- [The open sea](#the-open-sea)
+- [Swell from distant storms](#swell-from-distant-storms)
+- [How waves come in](#how-waves-come-in)
+- [Breakers](#breakers)
+- [On the beach and on rocks](#on-the-beach-and-on-rocks)
+- [What the surf does to you](#what-the-surf-does-to-you)
+- [How it is drawn](#how-it-is-drawn)
+- [Settings](#settings)
+- [Known limits](#known-limits)
+- [Sources](#sources)
+
+## The open sea
+
+The server's weather gives the wind sea at every place from the wind, the open water it has blown over (the fetch) and the
+depth. The client keeps a memory of it: a sea grows with the hours the wind blows, turns after the wind slowly, and
+becomes swell when the wind drops or turns away. Waves run where the wind drives them.
+
+**Waves on a current.** On a river or in a river's mouth the wind's ripples ride on the water. Running with it they are
+longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
+Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
+
+## Swell from distant storms
+
+Two things bring long waves on days without wind:
+
+- the **storms of the region**, within about 300 km: from 16 directions the sea is followed upwind over open water and the
+  energy the simulated winds put into it adds up;
+- **storms beyond it**, 1500 to 6000 km away. One is born about every two days. Its waves arrive sorted by their period:
+  the longest first, low, some days after the storm; then higher and shorter ones until it has passed (Barber and Ursell
+  1948; Snodgrass and others 1966). All players of a world see the same.
+
+Swell only comes over open water. A sea with land all round has none, and behind an island or a headland there is little:
+the waves' directions spread about 15°, so the lee fills in again further off.
+
+## How waves come in
+
+Near a shore the mod follows the waves over the sea floor around you (256 × 256 blocks, worked out anew when you have moved
+some way or the sea has changed):
+
+- **Depth.** The ground as generated, but no deeper than the profile a sandy shore takes on, `h = A d^(2/3)` at the
+  distance d from the shore line (Bruun 1954; Dean 1977). Where the ground really falls off, as under a cliff, that limit
+  lifts. A varies along the shore, as bars and rips make it, so a wave breaks here before it breaks beside.
+- **Refraction.** Waves slow in shallow water. The travel time of the crests solves the eikonal equation
+  `|grad T| = 1 / c(h)` (fast sweeping method, Zhao 2005): crests turn towards the shore and bend round headlands.
+- **Height.** Where their paths come together the waves are higher (headlands), where they part lower (bays); they grow as
+  they slow, `H = H0 Ks Kr`. Land in the way takes the part of the waves that comes from there.
+- **Sets.** Heights follow each other in groups: a Markov chain with the correlation measured in swell and wind sea (Kimura
+  1980; Goda 2010). Between the sets it is quieter.
+
+## Breakers
+
+A wave breaks where it is about 0.8 of the depth. How it breaks follows from the **Iribarren number**, the slope of the
+bottom over the square root of the wave's steepness (Battjes 1974):
+
+| | Iribarren number | Where | What you see |
+|---|---|---|---|
+| Spilling | under 0.3 to 0.4 | flat beaches, short wind waves | white water starts at the crest and slides down the face |
+| Plunging | up to 2 | steeper beaches, long swell | the face stands up, the crest throws a lip that comes down ahead of the wave and closes a tube |
+| Surging | over 2 | very steep shores, rocks | the wave does not break but runs up |
+
+The plunging wave's shape is a simulation: the full, nonlinear flow of a wave that shoals and overturns
+(`tools/surf/breaking_wave.py`, a boundary-element method after Longuet-Higgins and Cokelet 1976, Vinje and Brevig 1981
+and Grilli and others 1997), stored at 19 moments from the first steepening to the lip's touch-down. Each wave breaks at
+another place on every path, so the break runs along the crest.
+
+After the lip has come down the wave goes on as a **bore**, a roller of foam that loses height until it is about 0.4 of the
+depth (Dally and others 1985). Foam stays where a wave broke: a white sheet at first, then a net of lines round growing
+holes, then threads. The water under it stays full of bubbles, pale and green, for longer.
+
+## On the beach and on rocks
+
+- **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
+  the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge, and leaves a film of
+  water.
+- **Rocks and walls.** Where the shore stands up from the water the wave hits it: the water shoots up as spray, and a part
+  of the wave runs back out.
+- **Sound.** The breaking you hear follows the waves you see: each roar comes as a wave comes down.
+
+## What the surf does to you
+
+A wave takes you towards the shore under its crest and roller; the water it brought runs back out below and between the
+waves (the undertow), and waves that come in at an angle push along the shore (Longuet-Higgins 1970). It is the same drag as in rivers (see
+[[Rivers and Lakes]]): gentle in small surf; in high surf you lose your footing in the breakers.
+
+`water.surf_push` in the config sets its strength (1 as described, 0 off, up to 2). In multiplayer the server's value counts.
+
+## How it is drawn
+
+The surf is a sheet of triangles the mod lays over the water from about 100 blocks out to the top of the swash, made anew
+for every frame on its own thread. Two other ways were weighed: raising the water's surface as a height field cannot
+overhang, so it has no lip and no tube; marching rays through a wave inside the water's shader can, but only within the
+pixels the flat water covers, and a breaker stands above them against the sky and the beach.
+
+- **Without a shader pack** it is drawn with the mod's own small shader: the sky's reflection, the light through the crest
+  and the foam, lit by the world's light and fog.
+- **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
+  mod's foam and the light that shines through thin crests on top. Other packs draw it as water.
+- **Inland** nothing is worked out and nothing drawn.
+
+## Settings
+
+In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves** (see [[HUD Settings and Maps]]):
+
+| Setting | Config key | Default | What it does |
+|---|---|---|---|
+| Ocean Waves | `ocean_waves` | Medium | The open sea's waves in the patched Photon: Off (Photon's own waves), Low, Medium, High. |
+| Whitecaps and Foam | `wave_foam` | on | Whitecaps in strong wind and the surf's foam. |
+| Breaking Waves | `surf` | Medium | The surf within 48 (Low), 72 (Medium) or 104 blocks (High) round you, the finer the higher; Off: none. |
+| Waves Sized to the Player | `waves_player_scale` | on | A metre of wave is a block, whatever the world's scale. Off: waves have the terrain's scale, about four times smaller at scale 8. |
+
+## Known limits
+
+- The surf follows the shore line in blocks, smoothed. At the ends of a stretch of shore, for example where a river comes
+  in, waves fade out.
+- Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
+  diffraction.
+- The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
+
+## Sources
+
+- Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
+  of the Royal Society A 240, 527-560.
+- Battjes, J.A. (1974), *Surf similarity*, Proceedings of the 14th Coastal Engineering Conference, 466-480.
+- Bruun, P. (1954), *Coast erosion and the development of beach profiles*, Beach Erosion Board Technical Memorandum 44;
+  Dean, R.G. (1977), *Equilibrium beach profiles: U.S. Atlantic and Gulf coasts*, University of Delaware Ocean Engineering
+  Report 12.
+- Dally, W.R., Dean, R.G. and Dalrymple, R.A. (1985), *Wave height variation across beaches of arbitrary profile*, Journal of
+  Geophysical Research 90(C6), 11917-11927.
+- Goda, Y. (2010), *Random Seas and Design of Maritime Structures*, 3rd edition, World Scientific; Kimura, A. (1980),
+  *Statistical properties of random wave groups*, Proceedings of the 17th Coastal Engineering Conference, 2955-2973.
+- Grilli, S.T., Svendsen, I.A. and Subramanya, R. (1997), *Breaking criterion and characteristics for solitary waves on
+  slopes*, Journal of Waterway, Port, Coastal, and Ocean Engineering 123(3), 102-112; Longuet-Higgins, M.S. and Cokelet,
+  E.D. (1976), *The deformation of steep surface waves on water I*, Proceedings of the Royal Society A 350, 1-26; Vinje, T.
+  and Brevig, P. (1981), *Numerical simulation of breaking waves*, Advances in Water Resources 4(2), 77-82.
+- Longuet-Higgins, M.S. (1970), *Longshore currents generated by obliquely incident sea waves*, Journal of Geophysical
+  Research 75(33), 6778-6789.
+- Longuet-Higgins, M.S. and Stewart, R.W. (1961), *The changes in amplitude of short gravity waves on steady non-uniform
+  currents*, Journal of Fluid Mechanics 10(4), 529-549; Peregrine, D.H. (1976), *Interaction of water waves and currents*,
+  Advances in Applied Mechanics 16, 9-117.
+- Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
+  113-125.
+- Snodgrass, F.E. and others (1966), *Propagation of ocean swell across the Pacific*, Philosophical Transactions of the
+  Royal Society A 259, 431-497.
+- Stockdon, H.F., Holman, R.A., Howd, P.A. and Sallenger, A.H. (2006), *Empirical parameterization of setup, swash, and
+  runup*, Coastal Engineering 53(7), 573-588.
+- Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.
