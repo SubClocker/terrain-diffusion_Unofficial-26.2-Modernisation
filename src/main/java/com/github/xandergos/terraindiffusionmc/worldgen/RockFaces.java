@@ -30,9 +30,6 @@ public final class RockFaces {
     private RockFaces() {
     }
 
-    public static final java.util.HashMap<String, Float> XX = new java.util.HashMap<>();
-    public static float X(String n, float d) { String v = System.getProperty(n); return v == null ? d : Float.parseFloat(v); }
-
     /** Unit weight of rock (kN/m3). */
     private static final double GAMMA = 25.0;
     /** Steepest face (degrees): faces lean back a little even in the strongest rock. */
@@ -110,8 +107,8 @@ public final class RockFaces {
                     double least = 0.1 + 0.65 * Math.min(1, u[0] / 120), odd = Geology.u01(Geology.hash(salt, c, k, units.length, 7002));
                     tan = Math.exp(mean + (least + (1 - least) * odd * Math.sqrt(odd)) * (Math.log(tan) - mean));
                     for (int i = a; i < b; i++) plain[i] = g[i] = 1 / tan;
-                    // thin beds of the other kind, a few of them strong: hard ones 4 to 10 m thick every 18 to 55 m of
-                    // shale make its ledges, soft ones 2 to 5 m thick every 15 to 110 m of hard rock the recesses in
+                    // thin beds of the other kind, a few of them strong: hard ones 4 to 10 m thick every 9 to 27 m of
+                    // shale make its ledges, soft ones 2 to 5 m thick every 7 to 55 m of hard rock the recesses in
                     // its cliffs (rubble between lava flows, which are thicker: half as many)
                     boolean weak = tan < 1.6;
                     if (u[1] <= 0) {
@@ -124,12 +121,12 @@ public final class RockFaces {
                     while (true) {
                         h = Geology.mix(h + 1);
                         double far = Geology.u01(h);
-                        i += (int) (weak ? TW * (18 + 37 * far) : TS * lava * (15 + 95 * far * far));
+                        i += (int) (weak ? 9 + 18.5 * far : lava * (7.5 + 47.5 * far * far));
                         h = Geology.mix(h + 2);
                         int t = weak ? 4 + (int) (6 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
                         h = Geology.mix(h + 3);
-                        double strong = ST + (0.95 - ST) * Geology.u01(h);
+                        double strong = 0.4 + 0.55 * Geology.u01(h);
                         double other = tan * Math.pow((weak ? 6.0 : 0.7) / tan, strong);
                         for (int q = i; q < i + t; q++) g[q] = 1 / other;
                         i += t;
@@ -147,7 +144,7 @@ public final class RockFaces {
                         top += u[0];
                         // clay and shale fail in slides; hard beds only ride on them
                         double q = u[1] <= CLAYEY[0] ? 1 : u[1] <= WEAK[0] ? 0.8 : u[1] <= FAIR[0] ? 0.25 : 0;
-                        if (seq == Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY)) q *= OW;   // older, harder rock
+                        if (seq == Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY)) q = 0;   // old, hardened rock
                         for (; i < n && i < top; i++) soft[i] = q;
                     }
                 }
@@ -245,10 +242,6 @@ public final class RockFaces {
             {9, 0, 36}, {45, 900, 40}, {13, 0, 37}, {71, 900, 40}, {10, 0, 38}};
 
     /** The piles by index; 0 is unbedded rock, the last its ramps. */
-    static final double VS = X("vs", 3f), VT = X("vt", 3f);
-    static final float ST = X("st", .4f);
-    static final float OW = X("ow", .25f);
-    static final float TW = X("tw", .5f), TS = X("ts", .5f);
     private static final Pile[] PILES;
     public static final int RAMPS;
 
@@ -294,7 +287,7 @@ public final class RockFaces {
      * bottom, thin beds and all.
      */
     public static float ledges(double mx, double mz, double depth, float hillside) {
-        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / (VS * 120.0)), (float) (mz / 210.0));
+        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 360.0), (float) (mz / 210.0));
         float t = Math.max(0f, Math.min(1f, (hillside - 0.6f) / 0.6f));
         return Math.max(0f, Math.min(1f, 1f - 0.6f * t + 1.3f * n));
     }
@@ -327,7 +320,7 @@ public final class RockFaces {
         double top = c.folded ? Math.max(c.basementTop, c.plutonTop) : c.datum - c.seq.cover();
         r.crystalTop = (float) Math.max(-1e4, top);
         double res = c.res;
-        r.crystalDatum = (float) (0.28 * c.across + SN * SHEET.GetNoise((float) (x * res / 420.0), (float) (z * res / 420.0)));
+        r.crystalDatum = (float) (0.28 * c.across + 45f * SHEET.GetNoise((float) (x * res / 420.0), (float) (z * res / 420.0)));
         return r;
     }
 
@@ -336,15 +329,14 @@ public final class RockFaces {
      * panels, with a narrow ramp between each two.
      */
     public static double rampDatum(double mx, double mz, double along, double across) {
-        return RD * along - 0.2 * across + RN * SHEET.GetNoise((float) (mx / 260.0) - 21f, (float) (mz / 260.0) + 9f);
+        return 0.4 * along - 0.2 * across + 12.0 * SHEET.GetNoise((float) (mx / 260.0) - 21f, (float) (mz / 260.0) + 9f);
     }
-    static final float RD = X("rd", 0.4f), RW = X("rw", 1f), RS = X("rs", 0.05f), RN = X("rn", 12f);
 
     /** Share (0..1) of the ramps at a place and height, where the ledges have {@code ledges} of it. */
     public static float ramps(double mx, double mz, double height, float ledges) {
-        float n = SHEET.GetNoise((float) (mx / 280.0) - 33f, (float) (height / (VT * 160.0)), (float) (mz / 280.0) + 5f);
-        float t = Math.max(0f, Math.min(1f, (n + RS + 0.1f) / 0.4f));
-        return RW * (1f - ledges) * t * t * (3f - 2f * t);
+        float n = SHEET.GetNoise((float) (mx / 280.0) - 33f, (float) (height / 480.0), (float) (mz / 280.0) + 5f);
+        float t = Math.max(0f, Math.min(1f, (n + 0.15f) / 0.4f));
+        return (1f - ledges) * t * t * (3f - 2f * t);
     }
 
     /**
@@ -352,15 +344,14 @@ public final class RockFaces {
      * lie over them for a while, then they come out again some hundred metres on.
      */
     public static float outcrop(double mx, double mz, double depth) {
-        float n = LEDGE.GetNoise((float) (mx / 260.0) + 41f, (float) (depth / (VS * 150.0)), (float) (mz / 260.0) - 17f);
-        float t = Math.max(0f, Math.min(1f, (n + OA) / OB));
-        return OC + (1f - OC) * t * t * (3f - 2f * t);
+        float n = LEDGE.GetNoise((float) (mx / 260.0) + 41f, (float) (depth / 450.0), (float) (mz / 260.0) - 17f);
+        float t = Math.max(0f, Math.min(1f, (n + 0.6f) / 0.6f));
+        return 0.1f + 0.9f * t * t * (3f - 2f * t);
     }
-    static final float OA = X("oa", 0.6f), OB = X("ob", 0.6f), OC = X("oc", 0.1f), TH = X("th", 7f);
 
     /** Beds swell and thin along the hillside: depth (m) in the pile as if they did not. */
     public static double evenDepth(double mx, double mz, double depth) {
-        return depth + TH * LEDGE.GetNoise((float) (mx / 420.0) - 9f, (float) (depth / (VS * 90.0)), (float) (mz / 420.0) + 23f);
+        return depth + 7.0 * LEDGE.GetNoise((float) (mx / 420.0) - 9f, (float) (depth / 270.0), (float) (mz / 420.0) + 23f);
     }
 
     private static final FastNoiseLite SHEET = Geology.noise(88_211, 2);
@@ -371,57 +362,64 @@ public final class RockFaces {
      * through a mountainside here and there, not all round it as beds do.
      */
     public static float sheeting(double mx, double mz, double height) {
-        float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / (VT * 130.0)), (float) (mz / 330.0));
+        float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / 390.0), (float) (mz / 330.0));
         float t = Math.max(0f, Math.min(1f, (n - 0.05f) / 0.5f));
-        return SHW * t * t * (3f - 2f * t);
+        return t * t * (3f - 2f * t);
     }
-    static final float SHW = X("sh", 1f);
 
     /** Mean width (m) of the large joint blocks along the first set (the second is a third wider). */
     private static final double JOINT = 46.0;
-    static final float JA = X("ja", 1.0f), JB = X("jb", 1.0f), JR = X("jr", 0.6f);
+
+    /** Values of {@link #bends}. */
+    public static final int BENDS = 4;
 
     /**
-     * How far (m) the face stands out at a place, one value for each joint-bounded block: about -21 to 21.
+     * What changes slowly along the joints at a place: how far (m) the two sets are bent aside, and how broken the rock
+     * is by the small joints and by the large ones (0..1). Smooth over some 20 m, so it may be read on a coarse lattice.
+     */
+    public static void bends(double mx, double mz, float[] out, int o) {
+        out[o] = 13f * BEND.GetNoise((float) (mx / 95.0), (float) (mz / 95.0))
+                + 60f * BEND.GetNoise((float) (mx / 420.0) + 3.1f, (float) (mz / 420.0) + 7.7f);
+        out[o + 1] = 13f * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f)
+                + 60f * BEND.GetNoise((float) (mx / 420.0) - 8.4f, (float) (mz / 420.0) + 1.9f);
+        // joints are patchy: smooth panels between broken ones
+        out[o + 2] = Math.max(0f, Math.min(1f, 0.5f + 1.1f * BEND.GetNoise((float) (mx / 240.0) - 5.2f, (float) (mz / 240.0) + 8.9f)));
+        out[o + 3] = Math.max(0f, Math.min(1f, 0.5f + 1.1f * BEND.GetNoise((float) (mx / 310.0) + 14.8f, (float) (mz / 310.0) + 3.3f)));
+    }
+
+    /**
+     * How far (m) the face stands out at a place: about -60 to 60, half of it within 12.
      *
      * <p>Large blocks lie between master joints of the two sets. Inside each one smaller joints break it up its own way:
      * their direction, their spacing (9 to 30 m) and how far the pieces stand apart are the block's own, and a third of
-     * the blocks are whole.
+     * the blocks are whole. A block's face is a facet between its joints, seldom square to the hillside.
      *
-     * @param mx,mz        world metres
      * @param along,across foliation coordinates there (m)
+     * @param bend         {@link #bends} there
      */
-    public static float jointOffset(double mx, double mz, double along, double across) {
-        double a = along + 13.0 * BEND.GetNoise((float) (mx / 95.0), (float) (mz / 95.0))
-                + 60.0 * BEND.GetNoise((float) (mx / 420.0) + 3.1f, (float) (mz / 420.0) + 7.7f);
-        double b = across + 13.0 * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f)
-                + 60.0 * BEND.GetNoise((float) (mx / 420.0) - 8.4f, (float) (mz / 420.0) + 1.9f);
-        // joints are patchy: smooth panels between broken ones
-        double broken = Math.max(0.0, Math.min(1.0, 0.5 + 1.1 * BEND.GetNoise((float) (mx / 240.0) - 5.2f, (float) (mz / 240.0) + 8.9f)));
-        double open = Math.max(0.0, Math.min(1.0, 0.5 + 1.1 * BEND.GetNoise((float) (mx / 310.0) + 14.8f, (float) (mz / 310.0) + 3.3f)));
+    public static float jointOffset(double along, double across, float[] bend) {
+        double a = along + bend[0], b = across + bend[1], broken = bend[2], open = bend[3];
         double ua = a / JOINT;
         int i = cell(ua, 0);
-        double off = Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811)), ub = b / (JOINT * 1.33) + off;
+        double ub0 = b / (JOINT * 1.33), ub = ub0 + Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811));
         int j = cell(ub, 2);
         long h = Geology.hash(0x3C1F, i, 7, j, 812);
         double step = 2.0 * Geology.u01(h) - 1.0;
-        double d = (0.3 + 1.2 * open) * JA * JOINT * (JS * step + (1 - JS) * facet(ua, i, 0, b / (JOINT * 1.33), cell(b / (JOINT * 1.33), 2), 2, 0));
+        double d = (0.3 + 1.2 * open) * JOINT * (0.08 * step + 0.92 * facet(ua, i, 0, ub0, cell(ub0, 2), 2, 0));
         h = Geology.mix(h + 1);
-        double whole = Geology.u01(h);
-        if (whole > 0.33) {
+        if (Geology.u01(h) > 0.33) {
             h = Geology.mix(h + 1);
-            double turn = JR * (2.0 * Geology.u01(h) - 1.0), cs = Math.cos(turn), sn = Math.sin(turn);
+            double turn = 0.6 * (2.0 * Geology.u01(h) - 1.0), cs = Math.cos(turn), sn = Math.sin(turn);
             h = Geology.mix(h + 1);
             double size = 9.0 * Math.exp(1.2 * Geology.u01(h));
             int s = (int) (h >>> 40) & 31;
             double u = (a * cs - b * sn) / size, v = (a * sn + b * cs) / (size * 1.5);
             // the pieces meet the edge of their block at its own face
             double edge = Math.min(Math.min(ua - joint(i, 0), joint(i + 1, 0) - ua), Math.min(ub - joint(j, 2), joint(j + 1, 2) - ub));
-            d += Math.min(1.0, 6.0 * edge) * (0.3 + 1.2 * broken) * JB * size * facet(u, cell(u, 4 + s), 4 + s, v, cell(v, 40 + s), 40 + s, h >>> 20 & 4095);
+            d += Math.min(1.0, 6.0 * edge) * (0.3 + 1.2 * broken) * size * facet(u, cell(u, 4 + s), 4 + s, v, cell(v, 40 + s), 40 + s, h >>> 20 & 4095);
         }
         return (float) d;
     }
-    static final float JS = X("js", 0.08f);
 
     /** Flat facets (-1..1) that meet along the joints: a random height at each crossing of joints, straight between them. */
     private static double facet(double u, int i, int setU, double v, int j, int setV, long salt) {
@@ -472,7 +470,7 @@ public final class RockFaces {
     public static float couloir(double mx, double mz, double along, double across) {
         double c = 0;
         for (int k = 0; k < 2; k++) {
-            double sp = k == 0 ? CS : 1.4 * CS;
+            double sp = k == 0 ? 300.0 : 1.4 * 300.0;
             double u = (k == 0 ? 0.94 * along + 0.34 * across : 0.5 * across - 0.87 * along)
                     + 60.0 * BEND.GetNoise((float) (mx / 330.0) + 5f + 9f * k, (float) (mz / 330.0) - 4f);
             int i = (int) Math.floor(u / sp);
@@ -482,5 +480,4 @@ public final class RockFaces {
         }
         return (float) c;
     }
-    static final float CS = X("cs", 300f), SN = X("sn", 45f);
 }
