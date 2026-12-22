@@ -29,6 +29,7 @@ public final class BuildingCatalogue {
         Dwellings.register();
         Churches.register();
         Works.register();
+        Traditions.register();
     }
 
     /** Replaces the design of a type. */

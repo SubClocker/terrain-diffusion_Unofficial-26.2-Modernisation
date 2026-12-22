@@ -41,7 +41,7 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
             case VOLCANIC -> stone.equals("deepslate") ? "cobbled_deepslate" : "tuff";
             case GRANITE -> "andesite";
             case SOFT_SEDIMENT -> arid ? "mud_brick" : "cobblestone";
-            default -> arid && stone.equals("mud_bricks") ? "mud_brick" : "cobblestone";
+            default -> !arid ? "cobblestone" : stone.equals("mud_bricks") ? "mud_brick" : stone.equals("sandstone") ? "sandstone" : "cobblestone";
         };
     }
 
@@ -53,7 +53,7 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
             case VOLCANIC -> stone.equals("deepslate") ? "deepslate_brick" : "tuff_brick";
             case GRANITE -> "polished_andesite";
             case SOFT_SEDIMENT -> arid ? "mud_brick" : "brick";
-            default -> arid && stone.equals("mud_bricks") ? "mud_brick" : "stone_brick";
+            default -> !arid ? "stone_brick" : stone.equals("mud_bricks") ? "mud_brick" : stone.equals("sandstone") ? "smooth_sandstone" : "stone_brick";
         };
     }
 

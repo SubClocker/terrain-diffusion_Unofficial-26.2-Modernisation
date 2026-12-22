@@ -42,7 +42,10 @@ final class Kit {
     final Palette p;
     final SplittableRandom r;
     final Style st;
-    final int w, d;
+    /** Size of the part being drawn (the plot, or the part a {@link #view} looks at). */
+    int w, d;
+    /** Rows behind the building that may be drawn on (garden). */
+    int garden;
     private final LinkedHashMap<Long, BlockState> buf = new LinkedHashMap<>();
     /** Light-giving blocks drawn (lanterns, torches, campfires...), for statistics. */
     int lights;
@@ -54,6 +57,7 @@ final class Kit {
         this.r = new SplittableRandom(s.seed() ^ 0x5DEECE66DL);
         this.w = s.width();
         this.d = s.depth();
+        this.garden = s.garden();
         this.st = Style.of(p, r, s.type(), s.settlementSize());
     }
 
@@ -93,11 +97,67 @@ final class Kit {
         return trapdoor.trySetValue(BlockStateProperties.HORIZONTAL_FACING, out).trySetValue(BlockStateProperties.OPEN, true);
     }
 
+    static boolean isShutter(BlockState b) { return b.getBlock() instanceof net.minecraft.world.level.block.TrapDoorBlock; }
+
     static BlockState hanging(BlockState lantern) {
         return lantern.trySetValue(BlockStateProperties.HANGING, true);
     }
 
     // ================================================================================================= buffer
+
+    /** Origin and turn of the current view. */
+    private int vx, vz;
+    private Direction vf = Direction.NORTH;
+    private net.minecraft.world.level.block.Rotation vr = net.minecraft.world.level.block.Rotation.NONE;
+
+    /**
+     * Draws {@code part} as if the rectangle at (x, z) of the plot, {@code w} wide along its front and {@code d} deep, were a
+     * plot of its own whose front faces {@code front}: a stable round a yard is drawn with the same code as one at the street.
+     */
+    void view(int x, int z, int w, int d, Direction front, Runnable part) {
+        int ow = this.w, od = this.d, og = garden, ox = vx, oz = vz;
+        Direction of = vf;
+        var or = vr;
+        var rb = new HashMap<>(roofBottom);
+        var rt = new HashMap<>(roofTop);
+        var dd = new ArrayList<>(doors);
+        roofBottom.clear();
+        roofTop.clear();
+        doors.clear();
+        this.w = w; this.d = d; garden = 0; vx = x; vz = z; vf = front;
+        vr = switch (front) {
+            case EAST -> net.minecraft.world.level.block.Rotation.CLOCKWISE_90;
+            case SOUTH -> net.minecraft.world.level.block.Rotation.CLOCKWISE_180;
+            case WEST -> net.minecraft.world.level.block.Rotation.COUNTERCLOCKWISE_90;
+            default -> net.minecraft.world.level.block.Rotation.NONE;
+        };
+        part.run();
+        this.w = ow; this.d = od; garden = og; vx = ox; vz = oz; vf = of; vr = or;
+        roofBottom.clear(); roofBottom.putAll(rb);
+        roofTop.clear(); roofTop.putAll(rt);
+        doors.clear(); doors.addAll(dd);
+    }
+
+    /** Plot coordinates of a cell of the current view. */
+    int plotX(int x, int z) {
+        return switch (vf) { case EAST -> vx + d - 1 - z; case SOUTH -> vx + w - 1 - x; case WEST -> vx + z; default -> vx + x; };
+    }
+
+    int plotZ(int x, int z) {
+        return switch (vf) { case EAST -> vz + x; case SOUTH -> vz + d - 1 - z; case WEST -> vz + w - 1 - x; default -> vz + z; };
+    }
+
+    /** Natural ground (walking level) under a cell of the current view, relative to the floor. */
+    int ground(int x, int z) { return s.terrain(plotX(x, z), plotZ(x, z)); }
+
+    /** A door's or gate's outer walking cell (see {@link BuildingCatalogue#doors}); not from inside a view. */
+    void doorAt(int x, int z, int kind) {
+        if (vf == Direction.NORTH && vx == 0 && vz == 0) c.doorAt(x, z, kind);
+    }
+
+    private long at0(int x, int y, int z) { return key(plotX(x, z), y, plotZ(x, z)); }
+
+    private BlockState turned(BlockState b) { return vr == net.minecraft.world.level.block.Rotation.NONE ? b : b.rotate(vr); }
 
     private static long key(int x, int y, int z) {
         return ((long) (x + 512) & 0x3FF) << 40 | ((long) (y + 2048) & 0xFFFFF) << 20 | ((long) (z + 512) & 0xFFFFF);
@@ -112,29 +172,33 @@ final class Kit {
     void set(int x, int y, int z, BlockState b) {
         if (b == null) return;
         if (b.getBlock() instanceof LeavesBlock) b = b.trySetValue(BlockStateProperties.PERSISTENT, true);
-        buf.remove(key(x, y, z));   // re-insert at the end: later writes win in order
-        buf.put(key(x, y, z), b);
+        long q = at0(x, y, z);
+        buf.remove(q);   // re-insert at the end: later writes win in order
+        buf.put(q, turned(b));
     }
 
     /** Sets only where nothing has been drawn yet. */
     boolean put(int x, int y, int z, BlockState b) {
-        if (buf.containsKey(key(x, y, z))) return false;
+        if (buf.containsKey(at0(x, y, z))) return false;
         set(x, y, z, b);
         return true;
     }
 
-    BlockState at(int x, int y, int z) {
+    /** What has been drawn there, as it stands in the plot's frame (not turned to a view). */
+    BlockState at(int x, int y, int z) { return raw(plotX(x, z), y, plotZ(x, z)); }
+
+    private BlockState raw(int x, int y, int z) {
         BlockState b = buf.get(key(x, y, z));
         return b == null ? Blocks.AIR.defaultBlockState() : b;
     }
 
     boolean free(int x, int y, int z) {
-        BlockState b = buf.get(key(x, y, z));
+        BlockState b = buf.get(at0(x, y, z));
         return b == null || b.isAir();
     }
 
     boolean drawn(int x, int y, int z) {
-        return buf.containsKey(key(x, y, z));
+        return buf.containsKey(at0(x, y, z));
     }
 
     void fill(int x0, int y0, int z0, int x1, int y1, int z1, BlockState b) {
@@ -194,14 +258,14 @@ final class Kit {
     private net.minecraft.world.level.block.state.properties.StairsShape stairShape(int x, int y, int z, BlockState b) {
         Direction f = b.getValue(StairBlock.FACING);
         Half half = b.getValue(StairBlock.HALF);
-        BlockState front = at(x + f.getStepX(), y, z + f.getStepZ());
+        BlockState front = raw(x + f.getStepX(), y, z + f.getStepZ());
         if (front.getBlock() instanceof StairBlock && front.getValue(StairBlock.HALF) == half) {
             Direction d1 = front.getValue(StairBlock.FACING);
             if (d1.getAxis() != f.getAxis() && canTakeShape(x, y, z, b, d1.getOpposite()))
                 return d1 == f.getCounterClockWise() ? net.minecraft.world.level.block.state.properties.StairsShape.OUTER_LEFT
                         : net.minecraft.world.level.block.state.properties.StairsShape.OUTER_RIGHT;
         }
-        BlockState back = at(x - f.getStepX(), y, z - f.getStepZ());
+        BlockState back = raw(x - f.getStepX(), y, z - f.getStepZ());
         if (back.getBlock() instanceof StairBlock && back.getValue(StairBlock.HALF) == half) {
             Direction d2 = back.getValue(StairBlock.FACING);
             if (d2.getAxis() != f.getAxis() && canTakeShape(x, y, z, b, d2))
@@ -212,7 +276,7 @@ final class Kit {
     }
 
     private boolean canTakeShape(int x, int y, int z, BlockState b, Direction face) {
-        BlockState n = at(x + face.getStepX(), y, z + face.getStepZ());
+        BlockState n = raw(x + face.getStepX(), y, z + face.getStepZ());
         return !(n.getBlock() instanceof StairBlock) || n.getValue(StairBlock.FACING) != b.getValue(StairBlock.FACING)
                 || n.getValue(StairBlock.HALF) != b.getValue(StairBlock.HALF);
     }
@@ -228,10 +292,10 @@ final class Kit {
             boolean[] con = new boolean[4];
             for (int i = 0; i < 4; i++) {
                 Direction dd = dirs[i];
-                BlockState n = at(x + dd.getStepX(), y, z + dd.getStepZ());
+                BlockState n = raw(x + dd.getStepX(), y, z + dd.getStepZ());
                 con[i] = n.getBlock() instanceof WallBlock || full(n) || n.getBlock() instanceof FenceGateBlock;
             }
-            BlockState above = at(x, y + 1, z);
+            BlockState above = raw(x, y + 1, z);
             boolean straight = (con[0] && con[2] && !con[1] && !con[3]) || (con[1] && con[3] && !con[0] && !con[2]);
             boolean tall = !above.isAir() && !(above.getBlock() instanceof WallBlock);
             b = b.trySetValue(WallBlock.UP, !straight);
@@ -243,7 +307,7 @@ final class Kit {
         boolean fence = blk instanceof FenceBlock, pane = blk instanceof IronBarsBlock;
         for (int i = 0; i < 4; i++) {
             Direction dd = dirs[i];
-            BlockState n = at(x + dd.getStepX(), y, z + dd.getStepZ());
+            BlockState n = raw(x + dd.getStepX(), y, z + dd.getStepZ());
             Block nb = n.getBlock();
             boolean con;
             if (fence) con = nb instanceof FenceBlock && n.is(net.minecraft.tags.BlockTags.WOODEN_FENCES) == b.is(net.minecraft.tags.BlockTags.WOODEN_FENCES)
@@ -268,28 +332,30 @@ final class Kit {
 
     /** A bed (foot at x,y,z, head one step towards {@code headward}) with its villager. */
     void bed(int x, int y, int z, Direction headward) {
-        BlockState bed = st.bed;
-        c.bed(x, y, z, headward, bed);
+        BlockState bed = this.bed != null ? this.bed : st.bed;
+        c.bed(plotX(x, z), y, plotZ(x, z), vr.rotate(headward), bed);
         BlockState foot = bed.trySetValue(BlockStateProperties.HORIZONTAL_FACING, headward)
                 .trySetValue(BlockStateProperties.BED_PART, net.minecraft.world.level.block.state.properties.BedPart.FOOT);
-        buf.put(key(x, y, z), foot);
-        buf.put(key(x + headward.getStepX(), y, z + headward.getStepZ()),
+        set(x, y, z, foot);
+        set(x + headward.getStepX(), y, z + headward.getStepZ(),
                 foot.trySetValue(BlockStateProperties.BED_PART, net.minecraft.world.level.block.state.properties.BedPart.HEAD));
         beds++;
     }
 
     int beds;
     int jobs;
+    /** The household's bed colour. */
+    BlockState bed;
 
     /** A job-site block; in a building without beds, a villager of that profession standing at (sx, y, sz). */
     void job(int x, int y, int z, BlockState state, String profession, int sx, int sz) {
         set(x, y, z, state);
         jobs++;
-        if (s.type().beds(s.variant()) == 0) c.villager(sx, y, sz, profession);
+        if (s.type().beds(s.variant()) == 0) c.villager(plotX(sx, sz), y, plotZ(sx, sz), profession);
     }
 
     void animal(int x, int y, int z, String type) {
-        c.animal(x, y, z, type);
+        c.animal(plotX(x, z), y, plotZ(x, z), type);
     }
 
     // ================================================================================================= walls
@@ -404,6 +470,14 @@ final class Kit {
     final Map<Long, Integer> roofTop = new HashMap<>();
 
     private static long ck(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
+
+    /** Highest half block of the roof over a column (MIN where none), and a full block of turf laid on it. */
+    int roofTopHalf(int x, int z) { return roofTop.getOrDefault(ck(x, z), Integer.MIN_VALUE); }
+
+    void sod(int x, int z, int y) {
+        roofBottom.put(ck(x, z), 2 * y);
+        roofTop.put(ck(x, z), 2 * y + 2);
+    }
 
     int roofTopY(int x, int z) {
         Integer t = roofTop.get(ck(x, z));
