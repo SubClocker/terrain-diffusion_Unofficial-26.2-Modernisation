@@ -17,7 +17,11 @@ public abstract class BlockRendererShadeMixin {
         DetailVertexData.seen();
         int tag = quad.getTag();
         if (tag != DetailVertexData.PLANT && tag != DetailVertexData.TUFT && tag != DetailVertexData.GROUND) return;
-        float[] shade = DetailVertexData.ofThread().shade;
-        for (int i = 0; i < 4; i++) brightnesses[i] *= shade[i];
+        DetailVertexData data = DetailVertexData.ofThread();
+        for (int i = 0; i < 4; i++) {
+            brightnesses[i] *= data.shade[i];
+            // Sodium takes the light before the block's side where that is brighter: a step at each block
+            if (tag == DetailVertexData.GROUND && data.light[i] != -1) quad.setLight(i, data.light[i]);
+        }
     }
 }

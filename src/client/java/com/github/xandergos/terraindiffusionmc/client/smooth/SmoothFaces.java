@@ -18,6 +18,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.level.CardinalLighting;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
 import org.jspecify.annotations.Nullable;
@@ -47,9 +48,10 @@ final class SmoothFaces implements QuadTransform {
     private final int[] out = new int[SurfaceShape.VALUES];
     private final int[] seen = new int[6];
     private final float[] px = new float[4], py = new float[4], pz = new float[4], w = new float[8];
-    private final float[] mx = new float[4], my = new float[4], mz = new float[4];
+    private final float[] mx = new float[4], my = new float[4], mz = new float[4], dark = new float[4];
 
     private BlockPos pos;
+    private CardinalLighting lighting;
     private Predicate<Direction> hidden;
     private boolean rock, leaf;
     /** For a layer on the ground: one over its height. Else 0. */
@@ -68,6 +70,7 @@ final class SmoothFaces implements QuadTransform {
      */
     boolean prepare(SmoothSections s, BlockAndTintGetter level, BlockPos pos, int bits, Predicate<Direction> hidden) {
         this.pos = pos;
+        lighting = level.cardinalLighting();
         this.hidden = hidden;
         rock = (bits & SmoothCells.ROCK) != 0;
         leaf = (bits & SmoothCells.LEAF) != 0;
@@ -104,6 +107,7 @@ final class SmoothFaces implements QuadTransform {
      */
     boolean prepareLayer(SmoothSections s, BlockAndTintGetter level, BlockPos pos, float height, boolean snow, Predicate<Direction> hidden) {
         this.pos = pos;
+        lighting = level.cardinalLighting();
         this.hidden = hidden;
         rock = leaf = false;
         layer = 1 / height;
@@ -259,12 +263,7 @@ final class SmoothFaces implements QuadTransform {
             mx[i] = sum(nx);
             my[i] = sum(ny);
             mz[i] = sum(nz);
-            float dark = sum(shade);
-            if (apart) {
-                data.shade[i] = dark;
-            } else if (dark < 1) {
-                q.color(i, ARGB.scaleRGB(q.color(i), dark));
-            }
+            dark[i] = sum(shade);
             if (!q.emissive()) {
                 q.lightmap(i, LightCoordsUtil.smoothPack(Math.round(sum(block)), Math.round(sum(sky))));
             }
@@ -286,12 +285,28 @@ final class SmoothFaces implements QuadTransform {
             }
             q.pos(i, px[i], py[i], pz[i]);
             q.normal(i, x / n, y / n, z / n);
+            float bright = q.diffuseShade() ? dark[i] * toward(x, y, z) : dark[i];
+            if (apart) {
+                data.shade[i] = bright;
+                data.light[i] = q.emissive() ? -1 : q.lightmap(i);
+            } else if (bright < 1) {
+                q.color(i, ARGB.scaleRGB(q.color(i), bright));
+            }
         }
         q.cullFace(null);
         q.ambientOcclusion(TriState.FALSE);
+        // the renderers would shade it by the nearest side of a cube: each quad of a slope another way
+        q.diffuseShade(false);
         q.shadeMode(ShadeMode.VANILLA);
         q.tag(DetailVertexData.GROUND);
         return true;
+    }
+
+    /** The game's light from the sides, for a surface that faces any way: that of the sides it faces, by its share of each. */
+    private float toward(float x, float y, float z) {
+        float ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+        return (ax * lighting.byFace(x > 0 ? Direction.EAST : Direction.WEST) + ay * lighting.byFace(y > 0 ? Direction.UP : Direction.DOWN)
+                + az * lighting.byFace(z > 0 ? Direction.SOUTH : Direction.NORTH)) / (ax + ay + az);
     }
 
     /** How much each corner of the cube counts at a point in it. */

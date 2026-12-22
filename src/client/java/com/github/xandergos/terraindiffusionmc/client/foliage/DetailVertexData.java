@@ -17,6 +17,8 @@ public final class DetailVertexData {
 
     /** Shade of the four corners of the quad being handed over, 0..1. */
     public final float[] shade = new float[4];
+    /** Light of the four corners, for the smooth ground only; -1 for a quad that glows. */
+    public final int[] light = new int[4];
 
     private DetailVertexData() {
     }

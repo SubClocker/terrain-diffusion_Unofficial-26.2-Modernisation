@@ -1,0 +1,118 @@
+# Smooth Terrain
+
+Natural ground as one rounded surface in place of steps: hills roll, cliffs run through as planes, caves have round
+mouths. Built blocks stay cubes and join the ground without a gap. If you like, everything also **walks, rolls and
+lands on that surface**: up a slope without jumping, and standing still on it.
+
+No block is changed. The surface is worked out from the blocks around it, so it works in every world, whoever made
+it, and switching it off leaves nothing behind.
+
+Contents:
+- [Settings](#settings)
+- [What is rounded](#what-is-rounded)
+- [Walking on it](#walking-on-it)
+- [Changing what is rounded](#changing-what-is-rounded)
+- [Servers](#servers)
+- [Other mods](#other-mods)
+- [What it costs](#what-it-costs)
+- [How it works](#how-it-works)
+- [For other parts of the mod](#for-other-parts-of-the-mod)
+
+## Settings
+
+**Terrain Diffusion Settings → Grass and Leaves → Smooth terrain**. The world around you is built again, no restart is
+needed.
+
+| Setting | Values | Default | In the settings file |
+|---|---|---|---|
+| Smooth Terrain | Off, Only drawn, Drawn and walked on | @DEFAULT@ | `smooth_terrain` |
+| Round Crowns | on / off | on | `smooth_leaves` |
+
+*Only drawn* leaves collision as in the game: you walk on the blocks, at most half a block above or below what you see.
+
+## What is rounded
+
+| Blocks | How |
+|---|---|
+| Soil, sand, gravel, clay, snow, mud, moss | Flow: a step of one block becomes a slope about six blocks long |
+| Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
+| Leaves | Round crowns (drawn only; walked on as blocks) |
+| Everything built: planks, bricks, cobblestone, polished stone, slabs, doors, chests, paths, farmland | Cubes, as before |
+
+- Turf holds on slopes up to about 60 degrees. Steeper faces show the soil, with a ragged edge between the two, and
+  where only a skin of soil lies on a wall of rock, the rock.
+- Plants, torches, saplings, short grass and the mod's ground decorations stand on the surface; snow layers, carpets
+  and fallen petals lie on it. Rails, doors, beds and signs keep the ground under them level.
+- Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
+- Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
+
+**Raw stone, dirt and sand that you place are rounded too**, since a placed block cannot be told from a natural one.
+Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the list](#changing-what-is-rounded).
+
+## Walking on it
+
+With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts and arrows meet the surface itself.
+
+- Slopes up to about 50 degrees are walked up without jumping. Steeper ones are walls, except ledges no higher than a
+  normal step.
+- Nothing slides: standing on a slope means standing still.
+- Going downhill you stay on the ground and do not hop from step to step.
+- Falling sand and pistons still use blocks, because they must come to rest on the grid. Path finding does too; its
+  floor is at most half a block off.
+
+## Changing what is rounded
+
+Block tags, so any data pack can change them (`data/terrain-diffusion-mc/tags/block/`):
+
+| Tag | Meaning |
+|---|---|
+| `smooth_ground` | Rounded. Holds `smooth_rock` too |
+| `smooth_rock` | Rounded, but keeps its edges |
+| `smooth_soft` | Drawn with the ground, but nothing stands on it (powder snow) |
+| `smooth_beside` | Blocks next to the ground that do not hold it to the grid |
+| `smooth_level` | Blocks that hold the ground under them level, though they are no full cubes (rails, doors, beds) |
+| `smooth_leaves` | Crowns |
+
+A corner of the ground that touches any other block with a shape stays on the grid; that is why walls and fences stand
+flush.
+
+## Servers
+
+Collision is decided by both sides together. The server tells the game when a player joins, and the player walks on the
+surface only if the server has it switched on and the player has chosen *Drawn and walked on*. In every other case the
+player walks on blocks and can still have the surface drawn, also on servers without this mod.
+
+On a dedicated server the switch is `terrain.smooth` in `config/terrain-diffusion-mc.properties` (`solid` or `off`,
+default `@SDEFAULT@`). In single player the game's own setting is used.
+
+## Other mods
+
+- **Sodium** and **Iris**: supported; shader packs light the surface by its true slope.
+- **Lithium**: two of its options replace the parts of the game this needs (`mixin.entity.collisions.movement` and
+  `mixin.entity.collisions.intersection`). They are switched off, and the log says so once.
+- **Distant Horizons** and **Voxy** draw the far terrain as blocks. The two differ by at most half a block where they
+  meet.
+
+## What it costs
+
+@COSTS@
+
+## How it works
+
+- **The surface:** the blocks count as full or empty, and that field is blurred over three blocks to each side. Every
+  corner of the block grid that lies on the ground moves straight to where the blurred field is one half, by at most
+  half a block along each axis. Each face of a block is then drawn between its four moved corners. So one face stays
+  one face: textures, tint and resource packs work as before, there are no more faces than with cubes, and no face can
+  cross another.
+- **Rock** is blurred less and moves a quarter of a block at most, except on walls.
+- **Light:** the shade of a slope comes from the smooth surface and runs evenly across the faces.
+- **Collision** is worked out against the surface itself, not against small boxes. Ground whose corners have not moved
+  keeps the game's own collision.
+- **Server and client** use whole numbers and nothing but the blocks within three blocks' reach, so both get the same
+  surface.
+
+## For other parts of the mod
+
+`SmoothGround.height(level, x, y, z)` gives the height of the ground nearest to `y` (within two blocks; not a number
+if there is none), `SmoothGround.normal(level, x, y, z, out)` which way it faces. Both only read, work on the server
+and the client, and give the tops of the blocks when smooth terrain is off.
