@@ -477,6 +477,13 @@ final class Land {
         return SiteClimate.smooth((float) v, 0.25f, 0.75f);
     }
 
+    /** How far each of the 11 by 11 cells round one is from it. */
+    private static final double[] AWAY = new double[121];
+
+    static {
+        for (int i = 0; i < 121; i++) AWAY[i] = Math.hypot(i % 11 - 5, i / 11 - 5);
+    }
+
     /** 0 to 1: how wet a cell lies, by its height over a river near it. */
     private static float low(Country.Walk walk, int cell) {
         int n = walk.n, x = cell % n, z = cell / n;
@@ -484,8 +491,8 @@ final class Land {
         for (int dz = -5; dz <= 5; dz++)
             for (int dx = -5; dx <= 5; dx++) {
                 int a = x + dx, b = z + dz;
-                if (a < 0 || b < 0 || a >= n || b >= n || walk.water(b * n + a) == Country.DRY) continue;
-                double up = Math.max(0, g - walk.ground(b * n + a) - 2), d = Math.hypot(dx, dz);
+                if (a < 0 || b < 0 || a >= n || b >= n || walk.water(a, b) == Country.DRY) continue;
+                double up = Math.max(0, g - walk.ground(a, b) - 2), d = AWAY[(dz + 5) * 11 + dx + 5];
                 best = (float) Math.max(best, (1 - d / 6.5) * Math.max(0, 1 - up / 5));
             }
         return best;
