@@ -156,11 +156,23 @@ final class Bridges {
     // ================================================================================================= masonry
 
     private BlockState rubble(int u, int y, int v) {
-        long h = SettlementIndex.mix(job.seed, u * 31L + v, y);
-        boolean damp = wl != Terrain.DRY && y <= wl + 1;
         String stem = pal.rubbleStem();
-        if (stem.equals("cobblestone")) return (h & 15) < (damp ? 7 : 2) ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : (h & 15) > 13 ? Blocks.ANDESITE.defaultBlockState() : pal.rubble();
-        return (h & 15) > 13 ? pal.dressed() : pal.rubble();
+        double fine = SettlementIndex.unit(SettlementIndex.mix(job.seed, u * 31L + v, y)), a = Layout.noise(u + v * 7, y * 1.6, 4.5, job.seed), damp = damp(y);
+        if (!stem.equals("cobblestone")) return fine > 0.85 ? pal.dressed() : pal.rubble();
+        if (a * 0.75 + fine * 0.35 + damp * 0.45 > 0.88) return Blocks.MOSSY_COBBLESTONE.defaultBlockState();
+        return a < 0.3 ? fine < 0.7 ? Blocks.STONE.defaultBlockState() : Blocks.ANDESITE.defaultBlockState() : fine < 0.12 ? Blocks.ANDESITE.defaultBlockState() : pal.rubble();
+    }
+
+    /** 1 at the water, 0 from five blocks above it. */
+    private double damp(int y) {
+        return wl == Terrain.DRY ? 0 : Math.max(0, Math.min(1, 1 - (y - wl) / 5.0));
+    }
+
+    /** Squared stone of rings, quoins and parapets, cracked and mossy with age. */
+    private BlockState squared(int u, int y, int v) {
+        if (!pal.dressedStem().equals("stone_brick")) return pal.dressed();
+        double fine = SettlementIndex.unit(SettlementIndex.mix(job.seed + 3, u * 31L + v, y)), a = Layout.noise(u + v * 5, y, 5, job.seed + 9);
+        return a * 0.7 + fine * 0.4 + damp(y) * 0.4 > 0.86 ? Blocks.MOSSY_STONE_BRICKS.defaultBlockState() : fine < 0.12 ? Blocks.CRACKED_STONE_BRICKS.defaultBlockState() : pal.dressed();
     }
 
     /** Walking level (half blocks) along a roadway that climbs straight from both heads to a rounded crown of height {@code top}. */
@@ -219,6 +231,7 @@ final class Bridges {
         f = Math.max(1, Math.min(f, crown - ring - 0.4 - base));
         double y0 = Math.max(base, crown - ring - 0.6 - f);
         masonry(new Vault[]{new Vault(c0, c1, y0, f)}, ring);
+        ivy();
     }
 
     private void arches() {
@@ -254,7 +267,6 @@ final class Bridges {
     }
 
     private void masonry(Vault[] va, double ring) {
-        BlockState dressed = pal.dressed();
         for (int u = 0; u <= L; u++) {
             int top = deck[u] >> 1;             // whole blocks reach up to here
             boolean half = (deck[u] & 1) != 0;
@@ -280,7 +292,7 @@ final class Bridges {
                             if (py > un) in++;
                         }
                     if (y < g - 1 && in < 16) continue;                  // the bed and the bank stay as they are
-                    if (in >= 12) set(u, y, v, face && nb < ring + 0.35 && nb > -1 ? dressed : rubble(u, y, v));
+                    if (in >= 12) set(u, y, v, face && nb < ring + 0.35 && nb > -1 ? squared(u, y, v) : rubble(u, y, v));
                     else if (in >= 4 && near != null && (wl == Terrain.DRY || y >= wl - 1)) {
                         double mid = (near.c0 + near.c1) / 2, slope = Math.abs(u - mid) / Math.max(1, (near.c1 - near.c0) / 2);
                         if (slope < 0.42) set(u, y, v, pal.dressedSlab().setValue(SlabBlock.TYPE, SlabType.TOP));
@@ -289,10 +301,10 @@ final class Bridges {
                 }
                 // roadway and parapet
                 if (face) {
-                    set(u, top, v, dressed);
+                    set(u, top, v, squared(u, top, v));
                     if (half) set(u, top + 1, v, pal.dressedSlab());
                     if ((u == 0 || u == L) && !job.path) {
-                        set(u, top + 1, v, dressed);
+                        set(u, top + 1, v, squared(u, top + 1, v));
                         set(u, top + 2, v, pal.dressedSlab());
                     }
                 } else {
@@ -303,6 +315,24 @@ final class Bridges {
                 l.claim(wx(u, v), wz(u, v), Layout.BRIDGE, face ? deck[u] + 2 : deck[u], -1);
             }
         }
+    }
+
+    /** Ivy on the faces, thicker towards the banks. */
+    private void ivy() {
+        if (pal.arid() || pal.cold()) return;
+        for (int side = -1; side <= 1; side += 2)
+            for (int u = 1; u < L; u++) {
+                double bank = Math.abs(2.0 * u / L - 1), n = Layout.noise(u, side * 40, 5, job.seed + 21);
+                if (n * (0.45 + 0.75 * bank) < 0.5) continue;
+                int y = (deck[u] >> 1) - (int) (3 * SettlementIndex.unit(SettlementIndex.mix(job.seed, u, side))), len = 2 + (int) (5 * n * bank);
+                Direction to = side > 0 ? right.getOpposite() : right;
+                for (int k = 0; k < len; k++) {
+                    int yy = y - k;
+                    BlockState behind = o.get(wx(u, side * W), yy, wz(u, side * W));
+                    if (yy <= ground(u, side * (W + 1)) || wl != Terrain.DRY && yy <= wl || behind == null || !behind.isSolidRender()) break;
+                    o.soft(wx(u, side * (W + 1)), yy, wz(u, side * (W + 1)), Blocks.VINE.defaultBlockState().setValue(net.minecraft.world.level.block.VineBlock.getPropertyForFace(to), true));
+                }
+            }
     }
 
     /** Rows of setts across, a line of flagstones along the parapets. */

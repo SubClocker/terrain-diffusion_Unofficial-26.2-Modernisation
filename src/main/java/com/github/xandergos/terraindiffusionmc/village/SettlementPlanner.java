@@ -171,6 +171,8 @@ public final class SettlementPlanner {
         boolean closed, paved;
         double wealth, damp;
         Paving.Stones stones;
+        /** What streets, walls and bridges are built from. */
+        Palette pal;
         /** The square: corner, size and level ({@code qy} = MIN_VALUE: none). */
         int qx0, qz0, qw, qh, qy = Integer.MIN_VALUE;
         /** The quay: direction to the water, level, extent along the shore, front line by offset. */
@@ -216,7 +218,8 @@ public final class SettlementPlanner {
             TDBiome biome = TDBiome.byId(t.biome[ci] & 0x3FFF);
             double m = 30.0 / SettlementIndex.scale();
             p.palette = Palette.of(biome, tAnn, warm, hi, (float) rand(), BiomeClassifier.province(p.centreX * m, p.centreZ * m), p.coastSite);
-            stones = Paving.Stones.of(p.palette);
+            pal = p.works = Things.works(p.palette);
+            stones = Paving.Stones.of(pal);
             l.sill = stones.settSlab();
             p.name = SettlementNames.of(s);
             chooseFarming();
@@ -230,7 +233,7 @@ public final class SettlementPlanner {
             p.targetBuildings = n;
             p.coreRadius = Math.min(s.coreRadius() + SITE_SEARCH, SettlementIndex.coreRadius(n));
             p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));
-            Tradition tr = p.palette.tradition();
+            Tradition tr = pal.tradition();
             wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
             closed = tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT;
             paved = switch (tr) {
@@ -249,7 +252,7 @@ public final class SettlementPlanner {
         SettlementPlan finish() {
             l.smooth(24);
             relay();
-            Earthworks.run(l, p.palette, s.seed());
+            Earthworks.run(l, pal, s.seed());
             l.emit();
             p.gx0 = t.x0;
             p.gz0 = t.z0;
@@ -386,7 +389,7 @@ public final class SettlementPlanner {
             }
             p.irrigate = p.hi < 0.6f;
             double r = rand();
-            p.boundaryStyle = switch (p.palette.tradition()) {
+            p.boundaryStyle = switch (pal.tradition()) {
                 case COAST, INLAND, HIGHLAND, DESERT -> r < 0.7 ? 2 : r < 0.85 ? 1 : 0;
                 case WET_HILLS -> r < 0.45 ? 2 : r < 0.75 ? 1 : 0;
                 case STEPPE -> r < 0.5 ? 1 : 3;
@@ -498,7 +501,7 @@ public final class SettlementPlanner {
         /** Claims the quay: masonry in the water's edge, paved behind. */
         void quay() {
             p.hasQuay = true;
-            BlockState stone = p.palette.rubble(), cope = p.palette.dressed();
+            BlockState stone = pal.rubble(), cope = pal.dressed();
             for (int a = quayA0; a <= quayA1; a++) {
                 int f = frontAt(a);
                 // no quay under a cliff or in deep water
@@ -602,19 +605,19 @@ public final class SettlementPlanner {
         }
 
         Paving.Style streetStyle(int rank, double half) {
-            Tradition tr = p.palette.tradition();
+            Tradition tr = pal.tradition();
             Paving.Kind k;
             if (paved && rank == 0) k = tr == Tradition.COAST || tr == Tradition.INLAND && (s.seed() & 1) == 0 ? Paving.Kind.ARCS
                     : closed || wealth > 0.6 ? Paving.Kind.COURSES : Paving.Kind.COBBLES;
             else if (paved) k = closed ? Paving.Kind.COURSES : wealth > 0.55 ? Paving.Kind.COBBLES : Paving.Kind.GRAVEL;
             else k = rank == 0 && half > 1 ? (wealth > 0.5 ? Paving.Kind.GRAVEL : Paving.Kind.EARTH) : Paving.Kind.TRAIL;
             boolean edging = k.ordinal() <= Paving.Kind.FLAGS.ordinal() && half >= 2;
-            return new Paving.Style(k, half, edging, edging && tr != Tradition.COAST, 0.5, damp, stones, p.palette, s.seed());
+            return new Paving.Style(k, half, edging, edging && tr != Tradition.COAST, 0.5, damp, stones, pal, s.seed());
         }
 
         /** The country road's own surface, as the road network has it at the joint. */
         Paving.Style roadStyle(RoadNetwork.Link k, double half) {
-            return new Paving.Style(RoadWorks.kind(k, s.id() == k.a.id() ? 0 : k.length()), half, false, false, 0.6, damp, stones, p.palette, k.key);
+            return new Paving.Style(RoadWorks.kind(k, s.id() == k.a.id() ? 0 : k.length()), half, false, false, 0.6, damp, stones, pal, k.key);
         }
 
         float streetCost(int x, int z) {
@@ -642,7 +645,7 @@ public final class SettlementPlanner {
             r.grade(t, ay, by);
             int own = ways.size() + 1;
             for (Route.Span sp : r.spans) {
-                Bridges.Job job = new Bridges.Job(p.palette, q.half >= 2 ? 5 : 3, cls == RoadNetwork.PATH && q.half < 2, cls == RoadNetwork.TRUNK, wealth,
+                Bridges.Job job = new Bridges.Job(pal, q.half >= 2 ? 5 : 3, cls == RoadNetwork.PATH && q.half < 2, cls == RoadNetwork.TRUNK, wealth,
                         SettlementIndex.mix(s.seed(), sp.cross(), sp.from()));
                 p.bridges.add(Bridges.build(l, r, sp, job) + " " + sp.length());
             }
@@ -808,7 +811,7 @@ public final class SettlementPlanner {
             int off = (int) (rand() * farm.length);
             for (int i = 0; i < farms; i++) todo.add(farm[(i + off) % farm.length]);
             if (n >= 16) todo.add(rand() < 0.5 ? BuildingType.KILN : BuildingType.WOODCUTTER_YARD);
-            if (n >= 12 && p.palette.cold()) todo.add(BuildingType.SMOKEHOUSE);
+            if (n >= 12 && pal.cold()) todo.add(BuildingType.SMOKEHOUSE);
             if (n >= 10 && rand() < 0.6) todo.add(BuildingType.WINDMILL);
 
             if (hasSquare() && n >= 18 && p.form != Form.GREEN) marketHall();
@@ -1213,7 +1216,7 @@ public final class SettlementPlanner {
                         continue;
                     }
                     if (!paved) {
-                        Paving.lay(l, x, z, new Paving.Style(Paving.Kind.GRAVEL, 40, false, false, 0.5, damp, stones, p.palette, s.seed()), x, 0, 0);
+                        Paving.lay(l, x, z, new Paving.Style(Paving.Kind.GRAVEL, 40, false, false, 0.5, damp, stones, pal, s.seed()), x, 0, 0);
                         continue;
                     }
                     // a frame of flags, bands of flags every six blocks, setts in rings between them
@@ -1281,12 +1284,12 @@ public final class SettlementPlanner {
                 w.begins = w.r.s[best];
                 int x = (int) Math.floor(w.r.x[best]), z = (int) Math.floor(w.r.z[best]), y = (l.lv[t.i(x, z)] + 1) >> 1, half = (int) Math.round(w.r.p.half);
                 Direction in = Things.dir(w.r.heading(best));
-                if (n >= 13 && w.link.cls != RoadNetwork.PATH && bc < 2.6) Things.gate(l, x, z, y, in, half, p.name, p.palette, paved || p.palette.tradition() == Tradition.HIGHLAND, s.seed() + best);
-                else if (n >= 7 && bc < 2.6) Things.gateposts(l, x, z, y, in, half, p.name, p.palette);
+                if (n >= 13 && w.link.cls != RoadNetwork.PATH && bc < 2.6) Things.gate(l, x, z, y, in, half, p.name, pal, paved || pal.tradition() == Tradition.HIGHLAND, s.seed() + best);
+                else if (n >= 7 && bc < 2.6) Things.gateposts(l, x, z, y, in, half, p.name, pal);
                 else for (int k = half + 1; k < half + 4; k++) {
                     int bx = x + in.getClockWise().getStepX() * k, bz = z + in.getClockWise().getStepZ() * k;
                     if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1) continue;
-                    Things.nameBoard(l, bx, bz, t.ground(bx, bz), in.getOpposite(), p.name, p.palette);
+                    Things.nameBoard(l, bx, bz, t.ground(bx, bz), in.getOpposite(), p.name, pal);
                     break;
                 }
             }
@@ -1299,7 +1302,7 @@ public final class SettlementPlanner {
             for (int k = 0; k < g.len; k++) if (!l.free(g.x + ax * k, g.z + az * k)) return;
             boolean wall = closed || tr == Tradition.SAVANNA || tr == Tradition.HIGHLAND && g.here < 0.6;
             if (wall) {
-                Things.courtWall(l, g.x, g.z, g.y, g.along, g.out, g.len, p.palette, g.len >= 5, g.seed);
+                Things.courtWall(l, g.x, g.z, g.y, g.along, g.out, g.len, pal, g.len >= 5, g.seed);
                 for (int k = 0; k < g.len; k++)   // paved up to the wall
                     for (int e = 1; e < 6; e++) {
                         int x = g.x + ax * k + ox * e, z = g.z + az * k + oz * e;
@@ -1309,13 +1312,13 @@ public final class SettlementPlanner {
                     }
                 // a tree looks over the wall
                 int x = g.x + ax * (g.len / 2) - ox * 4, z = g.z + az * (g.len / 2) - oz * 4;
-                if (g.len >= 6 && SettlementIndex.unit(g.seed) < 0.7 && l.free(x, z)) Things.tree(l, x, z, t.ground(x, z), Things.treeOf(p.palette, false, SettlementIndex.unit(g.seed >> 3)), false, g.seed);
+                if (g.len >= 6 && SettlementIndex.unit(g.seed) < 0.7 && l.free(x, z)) Things.tree(l, x, z, t.ground(x, z), Things.treeOf(pal, false, SettlementIndex.unit(g.seed >> 3)), false, g.seed);
                 return;
             }
             boolean hedge = (g.seed & 3) == 0 && tr != Tradition.STEPPE;
             for (int k = 0; k < g.len; k++) {
                 int x = g.x + ax * k, z = g.z + az * k, y = t.ground(x, z);
-                l.o.set(x, y, z, k == g.len / 2 ? p.palette.fenceGate().setValue(FenceGateBlock.FACING, g.out) : hedge ? Things.leaves("oak_leaves") : p.palette.fence());
+                l.o.set(x, y, z, k == g.len / 2 ? pal.fenceGate().setValue(FenceGateBlock.FACING, g.out) : hedge ? Things.leaves("oak_leaves") : pal.fence());
                 l.claim(x, z, Layout.FENCE, 2 * y, 0);
                 l.take(x, z);
             }
@@ -1349,36 +1352,36 @@ public final class SettlementPlanner {
                 else tx = qx0 + 4;
             }
             int fx = hall ? (wide ? x0 + w / 2 : qx0 + qw - 5) : wide ? qx0 + qw / 4 + 1 : qx0 + qw / 2, fz = hall ? (wide ? qz0 + qh - 5 : z0 + h / 2) : wide ? qz0 + qh / 2 : qz0 + qh / 4 + 1;
-            if (paved && n >= 14 && Math.min(w, h) >= 7) Things.fountain(l, fx, fz, qy, n >= 30 && !hall ? 3 : 2, p.palette);
+            if (paved && n >= 14 && Math.min(w, h) >= 7) Things.fountain(l, fx, fz, qy, n >= 30 && !hall ? 3 : 2, pal);
             else well(fx, fz, qy);
             if (!l.taken(tx, tz) && !l.taken(tx + 1, tz + 1)) {
                 for (int dz = -1; dz <= 2; dz++)
                     for (int dx = -1; dx <= 2; dx++) {
                         boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
                         if (in) l.o.set(tx + dx, qy - 1, tz + dz, Things.s(Blocks.ROOTED_DIRT));
-                        else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, p.palette.dressedSlab());
+                        else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, pal.dressedSlab());
                         l.take(tx + dx, tz + dz);
                     }
-                Things.tree(l, tx, tz, qy, Things.treeOf(p.palette, true, rand()), true, s.seed());
+                Things.tree(l, tx, tz, qy, Things.treeOf(pal, true, rand()), true, s.seed());
             }
             if (green) for (int a = 0; a < 3 + n / 8; a++) {
                 int x = qx0 + 4 + (int) (rand() * (qw - 8)), z = qz0 + 4 + (int) (rand() * (qh - 8));
                 boolean ok = true;
                 for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.taken(x + dx, z + dz)) ok = false;
-                if (ok) Things.tree(l, x, z, qy, Things.treeOf(p.palette, false, rand()), rand() < 0.4, SettlementIndex.mix(s.seed(), a, 5));
+                if (ok) Things.tree(l, x, z, qy, Things.treeOf(pal, false, rand()), rand() < 0.4, SettlementIndex.mix(s.seed(), a, 5));
             }
             Direction side = wide ? Direction.SOUTH : Direction.EAST;   // from the first long side into the square
             Direction al = positive(side.getClockWise());
             for (int a = 3; a < Math.max(qw, qh) - 3; a++) {
                 int x = wide ? qx0 + a : qx0 + 1, z = wide ? qz0 + 1 : qz0 + a;
                 if (!roomRow(x, z, al, -1, 1, 3)) continue;
-                Things.noticeBoard(l, x, z, qy, side, p.palette, p.name);
+                Things.noticeBoard(l, x, z, qy, side, pal, p.name);
                 break;
             }
             for (int a = Math.max(qw, qh) - 4; a > 3; a--) {
                 int x = wide ? qx0 + a : qx0 + qw - 2, z = wide ? qz0 + qh - 2 : qz0 + a;
                 if (!roomRow(x, z, al, -1, 1, 3)) continue;
-                Things.bell(l, x, z, qy, side.getOpposite(), p.palette);
+                Things.bell(l, x, z, qy, side.getOpposite(), pal);
                 break;
             }
             // benches, lamps and barrels round the edge
@@ -1389,8 +1392,8 @@ public final class SettlementPlanner {
                     int x = in == Direction.EAST ? qx0 : in == Direction.WEST ? qx0 + qw - 1 : qx0 + a, z = in == Direction.SOUTH ? qz0 : in == Direction.NORTH ? qz0 + qh - 1 : qz0 + a;
                     if (l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.STREET || !room(x, z, 4)) continue;
                     double u = rand();
-                    if (u < 0.4) Things.lamp(l, x, z, qy, in, p.palette, wealth > 0.5 ? 2 : 1);
-                    else if (u < 0.7 && roomRow(x, z, pos, 0, 1, 4)) Things.bench(l, x, z, qy, pos, in, 2, p.palette, false);
+                    if (u < 0.4) Things.lamp(l, x, z, qy, in, pal, wealth > 0.5 ? 2 : 1);
+                    else if (u < 0.7 && roomRow(x, z, pos, 0, 1, 4)) Things.bench(l, x, z, qy, pos, in, 2, pal, false);
                     else if (u < 0.85 && roomRow(x, z, pos, 0, 1, 4)) Things.barrels(l, x, z, qy, pos, SettlementIndex.mix(s.seed(), x, z));
                 }
             }
@@ -1444,7 +1447,7 @@ public final class SettlementPlanner {
                         for (Direction d : Direction.Plane.HORIZONTAL) {
                             int ux = x + d.getStepX() * q, uz = z + d.getStepZ() * q;
                             if (!clear(ux - 1, uz - 1, 4, 4, Layout.NONE)) continue;
-                            Things.tree(l, ux, uz, t.ground(ux, uz), Things.treeOf(p.palette, true, rand()), true, s.seed());
+                            Things.tree(l, ux, uz, t.ground(ux, uz), Things.treeOf(pal, true, rand()), true, s.seed());
                             return;
                         }
                     return;
@@ -1456,7 +1459,7 @@ public final class SettlementPlanner {
         void quayThings(int n) {
             Direction along = positive(sea.getClockWise());
             for (int a = quayA0 + 1; a < quayA1; a++)
-                if (quayAt(a) && Math.floorMod(a, 5) == 0) Things.bollard(l, px(a, frontAt(a)), pz(a, frontAt(a)), quayY, p.palette);
+                if (quayAt(a) && Math.floorMod(a, 5) == 0) Things.bollard(l, px(a, frontAt(a)), pz(a, frontAt(a)), quayY, pal);
             int span = Math.max(1, quayA1 - quayA0 - 10);
             for (int k = 0, done = 0; k < 30 && done < 1 + n / 22; k++) {
                 int a = quayA0 + 5 + (int) (rand() * span);
@@ -1472,8 +1475,8 @@ public final class SettlementPlanner {
                 double u = rand();
                 if (!room(x, z, 3)) continue;
                 if (u < 0.4 && roomRow(x, z, along, 0, 1, 2)) Things.barrels(l, x, z, quayY, along, SettlementIndex.mix(s.seed(), x, z));
-                else if (u < 0.7) Things.lamp(l, x, z, quayY, sea, p.palette, 1);
-                else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, quayY, along, sea, 2, p.palette, false);
+                else if (u < 0.7) Things.lamp(l, x, z, quayY, sea, pal, 1);
+                else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, quayY, along, sea, 2, pal, false);
             }
         }
 
@@ -1485,7 +1488,7 @@ public final class SettlementPlanner {
                     int cx = x + along.getStepX() * u + r.getStepX() * v, cz = z + along.getStepZ() * u + r.getStepZ() * v;
                     if (!t.in(cx, cz) || !t.wet(cx, cz) || l.at(cx, cz) != Layout.NONE || l.taken(cx, cz)) return;
                 }
-            Things.boat(l, x, z, waterY - 1, (k & 1) == 0 ? along : along.getOpposite(), p.palette, SettlementIndex.mix(s.seed(), a, k));
+            Things.boat(l, x, z, waterY - 1, (k & 1) == 0 ? along : along.getOpposite(), pal, SettlementIndex.mix(s.seed(), a, k));
         }
 
         /** A landing stage of planks on posts, two wide, out from the quay at offset {@code a}. */
@@ -1502,12 +1505,12 @@ public final class SettlementPlanner {
                     int x = px(a + b, q), z = pz(a + b, q);
                     boolean head = q == f + len - 1;
                     l.claim(x, z, Layout.JETTY, 2 * quayY - 1, 0);
-                    l.o.set(x, quayY - 1, z, p.palette.woodSlab());
-                    if ((q - f) % 4 == 2 || head) for (int y = quayY - 2; y >= t.ground(x, z) - 2; y--) l.o.set(x, y, z, p.palette.log());
+                    l.o.set(x, quayY - 1, z, pal.woodSlab());
+                    if ((q - f) % 4 == 2 || head) for (int y = quayY - 2; y >= t.ground(x, z) - 2; y--) l.o.set(x, y, z, pal.log());
                     if (head) {
-                        l.o.set(x, quayY - 1, z, p.palette.log());
+                        l.o.set(x, quayY - 1, z, pal.log());
                         if (b == 0) {
-                            l.o.set(x, quayY, z, p.palette.fence());
+                            l.o.set(x, quayY, z, pal.fence());
                             l.o.set(x, quayY + 1, z, Things.s(Blocks.LANTERN));
                         }
                     }
@@ -1538,17 +1541,17 @@ public final class SettlementPlanner {
                             else Things.pot(l, x, z, y, h);
                         }
                         case TAVERN, INN -> {
-                            if (two && u < 0.45) Things.bench(l, x, z, y, pos, q.facing, 2, p.palette, false);
-                            else if (two && u < 0.7) Things.hitching(l, x, z, y, pos, 2, p.palette);
+                            if (two && u < 0.45) Things.bench(l, x, z, y, pos, q.facing, 2, pal, false);
+                            else if (two && u < 0.7) Things.hitching(l, x, z, y, pos, 2, pal);
                             else Things.barrels(l, x, z, y, pos, h | 1);
                         }
                         case SMITHY, BARN, STABLE, HAY_BARN, GRANARY -> {
-                            if (two && u < 0.35) Things.trough(l, x, z, y, pos, 2, p.palette);
-                            else if (two && u < 0.6) Things.hitching(l, x, z, y, pos, 2, p.palette);
+                            if (two && u < 0.35) Things.trough(l, x, z, y, pos, 2, pal);
+                            else if (two && u < 0.6) Things.hitching(l, x, z, y, pos, 2, pal);
                         }
                         default -> {
                             if (!q.type.dwelling()) break;
-                            if (two && u < 0.28) Things.bench(l, x, z, y, pos, q.facing, 2, p.palette, false);
+                            if (two && u < 0.28) Things.bench(l, x, z, y, pos, q.facing, 2, pal, false);
                             else if (u < 0.65) Things.pot(l, x, z, y, h);
                         }
                     }
@@ -1579,11 +1582,11 @@ public final class SettlementPlanner {
                 int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
                 if (l.free(x, z) && !l.taken(x, z)) {
                     if (Math.abs(t.ground(x, z) - mid) > 1) return false;
-                    Things.lamp(l, x, z, t.ground(x, z), to, p.palette, 0);
+                    Things.lamp(l, x, z, t.ground(x, z), to, pal, 0);
                     return true;
                 }
                 if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, w.r.p.half >= 2 ? 3 : 2)) {
-                    Things.lamp(l, x, z, l.y(x, z), to, p.palette, 1);
+                    Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
                     return true;
                 }
             }
@@ -1594,7 +1597,7 @@ public final class SettlementPlanner {
         void avenues(Tradition tr) {
             for (Way w : ways) {
                 if (w.rank != 0) continue;
-                Things.Tree k = Things.treeOf(p.palette, false, SettlementIndex.unit(SettlementIndex.mix(s.seed(), w.owner, 3)) * 0.5);
+                Things.Tree k = Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(s.seed(), w.owner, 3)) * 0.5);
                 for (int i = 6; i < w.r.n - 6; i += tr == Tradition.STEPPE ? 7 : 13) {
                     if (w.r.spanAt(i) != null) continue;
                     double h = w.r.heading(i);
@@ -1620,7 +1623,7 @@ public final class SettlementPlanner {
                     Direction f = null;   // the boards face the way
                     for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
                     if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4))) continue;
-                    Things.signpost(l, x, z, y, f, all, p.palette);
+                    Things.signpost(l, x, z, y, f, all, pal);
                     return;
                 }
         }

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import net.minecraft.core.Direction;
@@ -35,6 +36,12 @@ final class Things {
     static Direction dir(double angle) {
         double c = Math.cos(angle), s = Math.sin(angle);
         return Math.abs(c) >= Math.abs(s) ? (c > 0 ? Direction.EAST : Direction.WEST) : (s > 0 ? Direction.SOUTH : Direction.NORTH);
+    }
+
+    /** The palette of public works: grey stone where the local rock would be too bright or too even for a street or a bridge. */
+    static Palette works(Palette p) {
+        boolean plain = p.rock() == Province.LIMESTONE || p.rock() == Province.VOLCANIC && !p.stone().equals("deepslate");
+        return plain && !p.arid() ? new Palette(p.wood(), p.stone(), false, p.cold(), p.wooded(), Province.ORDINARY, p.tradition()) : p;
     }
 
     private static BlockState axis(BlockState log, Direction.Axis a) {

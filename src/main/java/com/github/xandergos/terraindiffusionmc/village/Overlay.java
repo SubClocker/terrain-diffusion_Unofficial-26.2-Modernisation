@@ -7,6 +7,8 @@ import java.util.Arrays;
 import java.util.List;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
@@ -123,6 +125,7 @@ final class Overlay {
                 int x = BlockPos.getX(k), y = BlockPos.getY(k), z = BlockPos.getZ(k);
                 BlockState s = p.states[i];
                 if (s.isAir() && !sink.get(x, y, z).getFluidState().isEmpty()) continue;
+                if ((s.getBlock() instanceof LeavesBlock || s.getBlock() instanceof VineBlock) && !sink.get(x, y, z).canBeReplaced()) continue;   // crowns leave roofs whole
                 sink.set(x, y, z, s);
             }
             for (Sign s : p.signs) sink.sign(s.x, s.y, s.z, s.state, s.lines);

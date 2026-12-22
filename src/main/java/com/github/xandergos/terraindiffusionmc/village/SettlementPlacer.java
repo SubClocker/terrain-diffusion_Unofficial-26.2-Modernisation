@@ -202,7 +202,7 @@ public final class SettlementPlacer {
         clearPlants(sink, x, s, z);
         boolean riser = low < lv;
         for (int y = lv; y <= Math.max(s, lv) + 1; y++) if (!sink.get(x, y, z).isAir()) sink.set(x, y, z, AIR);
-        BlockState stone = p.palette.rubble();
+        BlockState stone = p.works.rubble();
         for (int y = Math.min(s, riser ? low : s) - 1; y < lv - 1; y++) sink.set(x, y, z, riser ? stone : Blocks.DIRT.defaultBlockState());
         if (riser) {
             sink.set(x, lv - 1, z, (h & 7) < 2 ? Blocks.COARSE_DIRT.defaultBlockState() : stone);
@@ -269,7 +269,7 @@ public final class SettlementPlacer {
         return switch (p.boundaryStyle) {
             case 0 -> p.palette.leaves().setValue(LeavesBlock.PERSISTENT, true);
             case 1 -> p.palette.fence();
-            case 2 -> Things.wall(p.palette, p.settlement.seed(), x, z);
+            case 2 -> Things.wall(p.works, p.settlement.seed(), x, z);
             default -> null;
         };
     }

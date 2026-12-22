@@ -48,6 +48,8 @@ public final class SettlementPlan {
     public int targetBuildings, placedBuildings;
     public int coreRadius, radius;
     public Palette palette;
+    /** What its streets, walls and bridges are built from. */
+    Palette works;
     public float tAnn, hi, warmMonth, waterScore, flatScore, siteScore;
     public boolean riverSite, coastSite, hasQuay;
     /** Field boundary style: 0 hedge, 1 fence, 2 dry-stone wall, 3 ditch. */

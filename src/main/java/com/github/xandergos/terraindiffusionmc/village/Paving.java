@@ -52,7 +52,7 @@ final class Paving {
                 case "mud_brick" -> of("mud_brick", "mud_brick", "smooth_sandstone", "smooth_sandstone", "mud_brick", null);
                 default -> p.rock().name().equals("SOFT_SEDIMENT")
                         ? of("cobblestone", "andesite", "brick", "stone_brick", "stone_brick", "mossy_cobblestone")
-                        : of("cobblestone", "andesite", "polished_andesite", "stone_brick", "stone_brick", "mossy_cobblestone");
+                        : of("cobblestone", "andesite", "stone", "stone_brick", "stone_brick", "mossy_cobblestone");
             };
         }
 
@@ -111,8 +111,8 @@ final class Paving {
                     top = q.flag;
                     half = q.flagSlab;
                 }
-                double moss = s.damp * (edge < 1.8 ? 0.55 : 0.18) * (patch > 0.55 ? 1.6 : 0.4);
-                if (fine < moss * 0.6 && q.mossy != q.sett) {
+                double moss = s.damp * (edge < 1.1 ? 0.5 : edge < 2 ? 0.12 : 0.02) * (patch > 0.55 ? 1.5 : 0.3);
+                if (fine < moss && q.mossy != q.sett) {
                     top = q.mossy;
                     half = q.mossySlab;
                 } else if (s.kind == Kind.COBBLES && patch < 0.22 * s.wear && edge > 0.8) {

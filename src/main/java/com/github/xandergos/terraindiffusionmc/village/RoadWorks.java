@@ -70,8 +70,8 @@ final class RoadWorks {
         double m = 30.0 / SettlementIndex.scale();
         float[] c = SiteClimate.at(e.x, e.z, SettlementIndex.coarseBlocks());
         int i = t.near((int) Math.floor(e.x), (int) Math.floor(e.z));
-        return Palette.of(TDBiome.byId(t.biome[i] & 0x3FFF), k.tAnn, c != null ? k.tAnn + c[2] : k.tAnn + 9, k.hi,
-                (float) SettlementIndex.unit(SettlementIndex.mix(k.key, 21, 4)), BiomeClassifier.province(e.x * m, e.z * m), t.seaDistance()[i] < 180);
+        return Things.works(Palette.of(TDBiome.byId(t.biome[i] & 0x3FFF), k.tAnn, c != null ? k.tAnn + c[2] : k.tAnn + 9, k.hi,
+                (float) SettlementIndex.unit(SettlementIndex.mix(k.key, 21, 4)), BiomeClassifier.province(e.x * m, e.z * m), t.seaDistance()[i] < 180));
     }
 
     Overlay.Baked run() {
