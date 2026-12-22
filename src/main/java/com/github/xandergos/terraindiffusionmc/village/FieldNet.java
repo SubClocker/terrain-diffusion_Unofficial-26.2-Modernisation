@@ -105,12 +105,13 @@ final class FieldNet {
             if (walk.cost[c] > 1e8 || walk.water(c) != Country.DRY) continue;
             // the walk was counted from cell to cell, its rounds have straight sides: they are bent here
             double x = x(i), z = z(i), end = 0.72 * BEYOND + 0.56 * BEYOND * (0.65 * Layout.noise(x, z, 74, seed + 31) + 0.35 * Layout.noise(x, z, 31, seed + 32));
-            if (walk.at(x, z) > core + end * most) continue;
+            double way = walk.at(x, z);
+            if (way > core + end * most) continue;
             boolean mine = true;
             for (Border.Side o : borders) if (o.at(x, z) > -Border.GAP) mine = false;
             if (!mine) continue;
             who[i] = NONE;
-            out[i] = Math.min(BEYOND, Math.max(0, walk.at(x, z) - core) / most);
+            out[i] = Math.min(BEYOND, Math.max(0, way - core) / most);
         }
         first = before == null ? 0 : before.fields.size();
         if (before != null) keep(before);
