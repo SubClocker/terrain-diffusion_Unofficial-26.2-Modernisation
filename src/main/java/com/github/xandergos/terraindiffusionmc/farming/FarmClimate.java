@@ -430,7 +430,7 @@ public final class FarmClimate {
         for (int yy = y + 6; yy >= y - 8; yy--) {
             BlockState s = c.getBlockState(p.set(x, yy, z));
             if (s.isAir()) continue;
-            if (s.is(BlockTags.DIRT) || s.is(Blocks.FARMLAND) || s.is(BlockTags.SAND) || s.is(Blocks.GRAVEL)
+            if (s.is(BlockTags.SUBSTRATE_OVERWORLD) || s.is(Blocks.FARMLAND) || s.is(BlockTags.SAND) || s.is(Blocks.GRAVEL)
                     || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.TERRACOTTA)) return yy;
         }
         return Integer.MIN_VALUE;
