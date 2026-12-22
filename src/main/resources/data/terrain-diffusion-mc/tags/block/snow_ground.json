@@ -2,6 +2,8 @@
   "values": [
     "#terrain-diffusion-mc:decor_ground",
     "#minecraft:leaves",
+    "#minecraft:saplings",
+    "terrain-diffusion-mc:seedling",
     "#minecraft:coal_ores",
     "#minecraft:iron_ores",
     "#minecraft:copper_ores",

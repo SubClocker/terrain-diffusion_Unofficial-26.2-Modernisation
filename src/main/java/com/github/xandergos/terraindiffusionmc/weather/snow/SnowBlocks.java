@@ -264,11 +264,19 @@ public final class SnowBlocks {
     }
 
     private static float[] span(ChunkAccess chunk) {
-        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+        int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE, at = 0;
         for (int k = 0; k < 256; k++) {
-            lo = Math.min(lo, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, k & 15, k >> 4));
+            int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, k & 15, k >> 4);
+            if (y < lo) {
+                lo = y;
+                at = k;
+            }
             hi = Math.max(hi, chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, k & 15, k >> 4));
         }
+        // nothing but branches over the whole chunk: the ground is lower than the lowest of them
+        BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
+        int x0 = chunk.getPos().getMinBlockX(), z0 = chunk.getPos().getMinBlockZ(), foot = SnowRules.foot(chunk, x0 + (at & 15), z0 + (at >> 4), p) - 1;
+        if (foot < lo) for (int k = 0; k < 256; k++) lo = Math.min(lo, SnowRules.foot(chunk, x0 + (k & 15), z0 + (k >> 4), p) - 1);
         return new float[]{altitude(lo + 1), altitude(hi + 1)};
     }
 
@@ -419,7 +427,7 @@ public final class SnowBlocks {
 
         void lay(int x, int z, float rank) {
             int dx = x & 15, dz = z & 15;
-            int ground = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, dx, dz) + 1;
+            int ground = SnowRules.foot(chunk, x, z, p);
             int crown = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, dx, dz) + 1;
             ground(x, ground, z, crown > ground, rank);
             if (crown > ground) crown(x, crown, z);

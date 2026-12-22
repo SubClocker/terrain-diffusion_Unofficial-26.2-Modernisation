@@ -7,7 +7,6 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.levelgen.Heightmap;
 
 /**
  * Snow does not lie on steep ground in Terrain Diffusion worlds: past about 39 degrees (rise over run
@@ -72,7 +71,7 @@ public final class SnowSlope {
     private static int ground(ServerLevel level, int x, int z, BlockPos.MutableBlockPos p) {
         LevelChunk chunk = level.getChunkSource().getChunkNow(x >> 4, z >> 4);
         if (chunk == null) return Integer.MIN_VALUE;
-        int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15);
+        int y = SnowRules.foot(chunk, x, z, p) - 1;
         BlockState top = chunk.getBlockState(p.set(x, y, z));
         if (top.is(BlockTags.LOGS) || !SnowRules.wild(top)) return Integer.MIN_VALUE;
         return y;

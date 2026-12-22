@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather.snow;
 
 import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.worldgen.decor.GroundDecorBlock;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -17,6 +18,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.shapes.CollisionContext;
 
 import java.util.concurrent.ConcurrentHashMap;
@@ -71,6 +73,21 @@ public final class SnowRules {
     public static boolean wild(BlockState s) {
         return s.isAir() || s.is(GROUND) || s.is(Blocks.SNOW) || s.is(COVERS) || s.getBlock() instanceof GroundDecorBlock
                 || s.canBeReplaced();
+    }
+
+    /**
+     * The first free block above the ground of a column. The height map takes the branches of a living tree for ground: from
+     * there it goes on down to what the tree stands over. Any other log counts as what it is, a floor under a log roof stays dry.
+     */
+    public static int foot(ChunkAccess chunk, int x, int z, BlockPos.MutableBlockPos p) {
+        int y = chunk.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x & 15, z & 15) + 1;
+        BlockState s = chunk.getBlockState(p.set(x, y - 1, z));
+        if (!(s.getBlock() instanceof LivingWoodBlock)) return y;
+        for (int low = chunk.getMinY() + 1; y > low && s.getFluidState().isEmpty()
+                && (s.getBlock() instanceof LivingWoodBlock || s.is(BlockTags.LEAVES) || !s.blocksMotion()); ) {
+            s = chunk.getBlockState(p.set(x, --y - 1, z));
+        }
+        return y;
     }
 
     static BlockState snow(int layers) {
