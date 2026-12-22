@@ -79,6 +79,9 @@ some way or the sea has changed):
   `|grad T| = 1 / c(h)` (fast sweeping method, Zhao 2005): crests turn towards the shore and bend round headlands.
 - **Height.** Where their paths come together the waves are higher (headlands), where they part lower (bays); they grow as
   they slow, `H = H0 Ks Kr`. Land in the way takes the part of the waves that comes from there.
+- **Short crests.** Waves of a spread of directions add up to crests that end: high in one place, running out in another,
+  bent, each wave otherwise than the one before. How long they are follows from the period and the spread; the higher parts
+  break first and further out, and the break runs from there to both sides.
 - **Sets.** Heights follow each other in groups: a Markov chain with the correlation measured in swell and wind sea (Kimura
   1980; Goda 2010). Between the sets it is quieter.
 

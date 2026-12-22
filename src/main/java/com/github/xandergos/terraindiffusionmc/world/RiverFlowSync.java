@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.world;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
@@ -54,9 +55,29 @@ public final class RiverFlowSync {
         return l.toArray(new int[0][]);
     }
 
+    /** Every how many ticks the ground around the players is looked over for missing tiles, and how far they may have come since. */
+    private static final int MISSING_EVERY = 40, SETTLED = 48;
+    /** Where the players were at the last look. */
+    private static final Map<UUID, long[]> LAST = new HashMap<>();
+
+    /**
+     * The terrain's tiles are kept only while the game runs, and made only where new ground is: around a player in ground
+     * of an earlier session the rivers would have no current and no white water, and the wind would not know the hills.
+     * They are made again there, the nearest first and one at a time, but not for one who flies past.
+     */
+    private static void missing(ServerLevel level) {
+        for (ServerPlayer p : level.players()) {
+            int x = p.getBlockX(), z = p.getBlockZ();
+            long[] was = LAST.put(p.getUUID(), new long[]{x, z});
+            if (was != null && Math.abs(was[0] - x) + Math.abs(was[1] - z) <= SETTLED) LocalTerrainProvider.requestAround(x, z, RADIUS << 4);
+        }
+        if (LAST.size() > level.players().size() + 64) LAST.clear();
+    }
+
     private static void tick(MinecraftServer server) {
         if (!RiverWater.isActive() || server.getTickCount() % EVERY != 0) return;
         ServerLevel level = server.overworld();
+        if (server.getTickCount() % MISSING_EVERY == 0) missing(level);
         for (ServerPlayer p : level.players()) {
             if (server.isSingleplayerOwner(p.nameAndId()) || !ServerPlayNetworking.canSend(p, RiverFlowPayload.TYPE)) continue;
             Set<Long> sent = SENT.computeIfAbsent(p.getUUID(), k -> new HashSet<>());
@@ -84,7 +105,7 @@ public final class RiverFlowSync {
 
     /** A chunk's flow; {@link #NONE} without a river in it, null while its tile is not generated. */
     private static RiverFlowPayload.Chunk chunk(int cx, int cz) {
-        if (com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.peekTile(cx << 4, cz << 4) == null) return null;
+        if (LocalTerrainProvider.peekTile(cx << 4, cz << 4) == null) return null;
         RiverWater.Flow f = new RiverWater.Flow();
         RiverFlowPayload.Chunk c = null;
         for (int z = 0; z < 16; z++) {

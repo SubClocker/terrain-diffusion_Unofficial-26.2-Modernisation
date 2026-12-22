@@ -367,7 +367,8 @@ public final class SurfManager {
                 if (MESH.field() != f) MESH.setField(f);
                 if (f != null) {
                     double[] span = f.span();
-                    TRAIN.advance(at - span[1] - 28, at - span[0] + 1, f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
+                    TRAIN.crests(f.sea.tp(), f.sea.g(), f.sea.spread());
+                    TRAIN.advance(at - span[1] - 28, at - span[0] + 1 + 0.15 * f.sea.tp(), f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
                 }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
