@@ -3,7 +3,7 @@
     The surf: breakers, bores and swash the mod draws as its own mesh (SurfMesh / SurfRenderer) in Photon's water
     program, and the foam's look, which the open sea's whitecaps and the rivers' white water share.
 
-    A vertex of the mesh is marked by the second component of mc_Entity (77). It brings, instead of a colour and light:
+    A vertex of the mesh is marked by the fourth component of at_tangent (64 of 127). It brings, instead of a colour and light:
       colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (12 b^2 blocks; spray: the puff's size),
              a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added),
              0.25..0.49: the froth on it moves along with the wave, at 0..8 blocks/s; 0.55: the water on the sand (g is
