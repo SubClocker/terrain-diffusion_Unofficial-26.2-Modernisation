@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.weather.GlobalWeatherField;
 import com.google.gson.JsonObject;
 import com.sun.net.httpserver.HttpExchange;
@@ -42,9 +43,9 @@ final class ExplorerApi {
     static void register(HttpServer server) {
         server.createContext("/api/layers", ExplorerServer.guard(ExplorerApi::handleLayers));
         server.createContext("/api/weather_status", ExplorerServer.guard(ExplorerApi::handleWeatherStatus));
-        server.createContext("/api/layer_tile", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleLayerTile)));
+        server.createContext("/api/layer_tile", ExplorerWants.tile(ExplorerApi::handleLayerTile));
         server.createContext("/api/world_layers", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWorldLayers)));
-        server.createContext("/api/point", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handlePoint)));
+        server.createContext("/api/point", ExplorerWants.tile(ExplorerApi::handlePoint));
         server.createContext("/api/sun", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleSun)));
         server.createContext("/api/wind_now", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleWindNow)));
         server.createContext("/api/features", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleFeatures)));
@@ -172,15 +173,20 @@ final class ExplorerApi {
             ExplorerServer.sendError(ex, 400, "bad tile");
             return;
         }
+        byte[][] png;
+        boolean weather;
         try {
             ExplorerPaint.Options o = ExplorerPaint.Options.of(q);
-            byte[][] png = ExplorerRender.tile(layers, kind, level == null ? 0 : level, ti, tj, optionsFor(layers, o), clock(q));
-            boolean weather = layers.stream().anyMatch(id -> { ExplorerLayers.Layer l = ExplorerLayers.get(id); return l == null || l.weather(); });
-            sendPacked(ex, ExplorerRender.pack(png), !weather && ExplorerTiles.worldKey().equals(q.get("w")));
+            png = ExplorerRender.tile(layers, kind, level == null ? 0 : level, ti, tj, optionsFor(layers, o), clock(q));
+            weather = layers.stream().anyMatch(id -> { ExplorerLayers.Layer l = ExplorerLayers.get(id); return l == null || l.weather(); });
+        } catch (LocalTerrainProvider.Unwanted e) {
+            return;
         } catch (Exception e) {
             LOG.warn("explorer layer tile failed", e);
             ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            return;
         }
+        if (ExplorerWants.waiting()) sendPacked(ex, ExplorerRender.pack(png), !weather && ExplorerTiles.worldKey().equals(q.get("w")));
     }
 
     private static void handleWorldLayers(HttpExchange ex) throws IOException {
@@ -458,7 +464,10 @@ final class ExplorerApi {
             return;
         }
         try {
-            ExplorerServer.sendJson(ex, 200, point(i, j, geo, clock(q)));
+            Map<String, Object> m = point(i, j, geo, clock(q));
+            if (ExplorerWants.waiting()) ExplorerServer.sendJson(ex, 200, m);
+        } catch (LocalTerrainProvider.Unwanted e) {
+            // the pointer has moved on
         } catch (Exception e) {
             LOG.warn("explorer point failed", e);
             ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));

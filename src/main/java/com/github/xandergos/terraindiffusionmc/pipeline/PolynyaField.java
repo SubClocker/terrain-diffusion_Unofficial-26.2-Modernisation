@@ -15,7 +15,7 @@ import java.util.Map;
  * <p>The winter wind is the belt's (planets: westerlies, polar easterlies beyond about 64 degrees; elsewhere from the
  * west, as the dunes and waves have it) and the cold air that drains off the land: from every piece of land within
  * {@value #DRAIN} cells whose coldest month is below -5 degC, most from an ice sheet. Where both cancel out no wind
- * keeps the water open.
+ * keeps the water open. Nor does it in an inlet, where land less than {@value #OPEN_KM} km downwind holds the ice.
  *
  * <p>Solved like {@link SeaIceField} on the coarse grid (7.68 km cells) in blocks of {@value #B} x {@value #B} and
  * read between the cells, so it is a pure function of the grid and the position. Inference thread only.
@@ -23,6 +23,8 @@ import java.util.Map;
 final class PolynyaField {
     /** Farthest way (km) followed against the wind; the value where no coast is met. */
     static final float REACH_KM = 40f;
+    /** Open sea (km) the ice needs downwind, twice the widest polynya (assumed); in narrower waters it lies fast to the shore. */
+    static final float OPEN_KM = 60f;
     private static final int B = 16, DRAIN = 5, PAD = 12, MAX_BLOCKS = 128;
     private static Object owner;
     private static final Map<Long, float[]> BLOCKS = new LinkedHashMap<>(64, 0.75f, true) {
@@ -115,9 +117,15 @@ final class PolynyaField {
                     double ux = -wx / s, uz = -wz / s;   // against the wind
                     for (double a = 0.25; a * km < REACH_KM; a += 0.25)
                         if (at(land, W, rr + a * uz, cc + a * ux) >= 0.5f) {
-                            d = (float) Math.min(REACH_KM, Math.max(0, a - 0.5) * km / Math.min(1.4, 0.4 + 0.6 * s));
+                            d = (float) (Math.max(0, a - 0.5) * km / Math.min(1.4, 0.4 + 0.6 * s));
                             break;
                         }
+                    for (double a = 0.25; d < REACH_KM && a * km < OPEN_KM; a += 0.25)
+                        if (at(land, W, rr - a * uz, cc - a * ux) >= 0.5f) {
+                            d += (float) (OPEN_KM - a * km);
+                            break;
+                        }
+                    d = Math.min(REACH_KM, d);
                 }
                 out[r * B + c] = d;
             }
