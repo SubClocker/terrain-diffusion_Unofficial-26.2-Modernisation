@@ -1084,7 +1084,13 @@ public final class LocalTerrainProvider {
         // reads it (the wider native window is the one the landform metrics fetch below)
         int P = LandformMetrics.PAD;
         float[] elevBigEarly = null;
+        // the ground before the sea cliffs and scarps, for the hills to be laid under them
+        float[][] elevNoCliffs = null;
         if (PlanetCliffs.ON && scale >= 2 && pipeline.planet() != null) {
+            if (HillRelief.on(scale)) {
+                elevNoCliffs = new float[elevUp.length][];
+                for (int r = 0; r < elevUp.length; r++) elevNoCliffs[r] = elevUp[r].clone();
+            }
             elevBigEarly = pipeline.get(i1n - P, j1n - P, i2n + P, j2n + P, false)[0];
             PlanetCliffs.apply(elevUp, scale, i1p, j1p, elevBigEarly, (i2n - i1n) + 2 * P, (j2n - j1n) + 2 * P, i1n - P, j1n - P,
                     i1n, j1n, i2n, j2n, (13 + scale) / scale + 2, pipeline.planet(), rivers());
@@ -1152,7 +1158,7 @@ public final class LocalTerrainProvider {
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
                     H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
-                    hills ? HillRelief.change(pipeline, elevUp, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
+                    hills ? HillRelief.change(pipeline, elevUp, elevNoCliffs, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
                             cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p) : null);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise

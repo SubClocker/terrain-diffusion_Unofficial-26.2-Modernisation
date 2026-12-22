@@ -148,14 +148,14 @@ public final class HillslopeEvolution {
             hs = pop(heap, hs);
             order[ns++] = c;
             int i = c / w, j = c - i * w;
-            double lift = f[c] + EPS;
+            double fc = f[c], lift = fc + EPS;
+            boolean inside = i > 0 && j > 0 && i < h - 1 && j < w - 1;
             for (int k = 0; k < 8; k++) {
-                int ii = i + DI[k], jj = j + DJ[k];
-                if (ii < 0 || jj < 0 || ii >= h || jj >= w) continue;
-                int q = ii * w + jj;
+                if (!inside && (i + DI[k] < 0 || j + DJ[k] < 0 || i + DI[k] >= h || j + DJ[k] >= w)) continue;
+                int q = c + DI[k] * w + DJ[k];
                 if (seen[q]) continue;
                 seen[q] = true;
-                if (f[q] <= f[c]) f[q] = lift;
+                if (f[q] <= fc) f[q] = lift;
                 hs = push(heap, hs, key(f[q], q));
             }
         }
@@ -252,18 +252,29 @@ public final class HillslopeEvolution {
                       Work wk) {
         final double[] gx = wk.gx, gy = wk.gy, cp = wk.cp, dp = wk.dp;
         final double dx = p.dx, q = share / (dx * dx), cap = p.nearCritical;
+        // transport coefficient on the faces towards the next column (gx) and the next row (gy)
+        final double id = 1.0 / dx, iq = 1.0 / (4 * dx), hq = 0.5 * q;
         for (int i = 0; i < h; i++) {
-            int up = i > 0 ? -w : 0, dn = i < h - 1 ? w : 0;
-            for (int j = 0; j < w; j++) {
-                int c = i * w + j, lf = j > 0 ? -1 : 0, rt = j < w - 1 ? 1 : 0;
-                double zc = z[c], a = (z[c + rt] - zc) / dx;
-                double b = (z[c + dn] + z[c + dn + rt] - z[c + up] - z[c + up + rt]) / (4 * dx);
-                double s = 0.5 * (sc[c] + sc[c + rt]);
-                gx[c] = 0.5 * (ddt[c] + ddt[c + rt]) * q / (1.0 - Math.min(cap, (a * a + b * b) / (s * s)));
-                a = (z[c + dn] - zc) / dx;
-                b = (z[c + rt] + z[c + dn + rt] - z[c + lf] - z[c + dn + lf]) / (4 * dx);
-                s = 0.5 * (sc[c] + sc[c + dn]);
-                gy[c] = 0.5 * (ddt[c] + ddt[c + dn]) * q / (1.0 - Math.min(cap, (a * a + b * b) / (s * s)));
+            final int o = i * w, up = i > 0 ? o - w : o, dn = i < h - 1 ? o + w : o;
+            for (int j = 0; j < w - 1; j++) {
+                double a = (z[o + j + 1] - z[o + j]) * id;
+                double b = (z[dn + j] + z[dn + j + 1] - z[up + j] - z[up + j + 1]) * iq;
+                double s = 0.5 * (sc[o + j] + sc[o + j + 1]);
+                gx[o + j] = hq * (ddt[o + j] + ddt[o + j + 1]) / (1.0 - Math.min(cap, (a * a + b * b) / (s * s)));
+            }
+            if (i == h - 1) break;
+            for (int j = 1; j < w - 1; j++) {
+                double a = (z[dn + j] - z[o + j]) * id;
+                double b = (z[o + j + 1] + z[dn + j + 1] - z[o + j - 1] - z[dn + j - 1]) * iq;
+                double s = 0.5 * (sc[o + j] + sc[dn + j]);
+                gy[o + j] = hq * (ddt[o + j] + ddt[dn + j]) / (1.0 - Math.min(cap, (a * a + b * b) / (s * s)));
+            }
+            for (int j = 0; j < w; j += w - 1) {
+                int l = j > 0 ? -1 : 0, r = j > 0 ? 0 : 1;
+                double a = (z[dn + j] - z[o + j]) * id;
+                double b = (z[o + j + r] + z[dn + j + r] - z[o + j + l] - z[dn + j + l]) * iq;
+                double s = 0.5 * (sc[o + j] + sc[dn + j]);
+                gy[o + j] = hq * (ddt[o + j] + ddt[dn + j]) / (1.0 - Math.min(cap, (a * a + b * b) / (s * s)));
             }
         }
         for (int i = 0; i < h; i++) {

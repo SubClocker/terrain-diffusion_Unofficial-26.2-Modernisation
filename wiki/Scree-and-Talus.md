@@ -4,7 +4,7 @@ Loose rock lies where it fell. In a new world, scree, talus blocks and boulders 
 above actually lands, sorted by size down the slope the way real talus is, instead of on every slope in a band of
 steepness. Steep ground with no cliff above keeps its soil, with rock outcrops in it.
 
-Related pages: [[Geology]] · [[Terrain and Scales]] · [[Ground Decorations]]
+Related pages: [[Hills and Cliffs]] · [[Geology]] · [[Terrain and Scales]] · [[Ground Decorations]]
 
 Setting: `worldgen.talus` in `config/terrain-diffusion-mc.properties` (default `true`). `false` brings back the older
 rule (gravel on every slope of roughly 35-43 degrees, see [[Terrain and Scales]]). It applies to chunks generated from

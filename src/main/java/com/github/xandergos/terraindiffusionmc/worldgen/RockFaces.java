@@ -38,6 +38,8 @@ public final class RockFaces {
     private static final double[] MASSIVE = {900, 40}, STRONG = {450, 37}, FAIR = {140, 32}, WEAK = {45, 27}, CLAYEY = {25, 24};
     /** The pile repeats its formations; the thin beds inside them only after this many cycles. */
     private static final int CYCLES = 6;
+    /** How unevenly a hillside's run is spent between hard and soft beds, on steep and on moderate hillsides. */
+    private static final double CONTRAST_STEEP = 1.5, CONTRAST_MODERATE = 2.0;
     /** Half width (m, standard deviation) of the window of rock over which the mean slope is kept. */
     private static final double KEEP = 60.0;
 
@@ -76,15 +78,15 @@ public final class RockFaces {
     /** Displacement of the ground (m, up) by depth below the pile's datum, repeating. */
     private static final class Pile {
         final Sequence seq;
-        /** Displacement by depth: on steep hillsides, and on moderate ones. */
-        final float[] steep, moderate;
+        /** Displacement by depth on steep hillsides and on moderate ones: of the formations alone, and with their thin beds. */
+        final float[] steep, moderate, steepThin, moderateThin;
 
         Pile(Sequence seq, double[][] units, long salt) {
             this.seq = seq;
             double period = 0;
             for (double[] u : units) period += u[0];
             int n = (int) Math.round(period * CYCLES);
-            double[] g = new double[n];
+            double[] g = new double[n], plain = new double[n];
             double top = 0;
             int filled = 0;
             for (int c = 0; c < CYCLES; c++) {
@@ -93,7 +95,7 @@ public final class RockFaces {
                     int a = filled, b = Math.min(n, (int) Math.round(top + u[0]));
                     if (c == CYCLES - 1 && k == units.length - 1) b = n;
                     double tan = limitGradient(u[1], u[2], Math.min(120, u[0]));
-                    for (int i = a; i < b; i++) g[i] = 1 / tan;
+                    for (int i = a; i < b; i++) plain[i] = g[i] = 1 / tan;
                     // thin beds of the other kind, one every 12 to 38 m
                     boolean weak = tan < 1.6;
                     if (u[1] <= 0) {
@@ -119,8 +121,11 @@ public final class RockFaces {
                     top += u[0];
                 }
             }
-            steep = spend(g, 1.25);
-            moderate = spend(g, 1.8);
+            double less = seq == null ? 0.85 : 1.0;   // walls of one rock are less even in their steepness than beds
+            steep = spend(plain, CONTRAST_STEEP * less);
+            moderate = spend(plain, CONTRAST_MODERATE * less);
+            steepThin = spend(g, CONTRAST_STEEP * less);
+            moderateThin = spend(g, CONTRAST_MODERATE * less);
         }
 
         /**
@@ -154,9 +159,13 @@ public final class RockFaces {
             return move;
         }
 
-        float at(double depth, float hillside) {
-            float t = Math.max(0f, Math.min(1f, (hillside - 0.55f) / 0.8f));
-            return t >= 1f ? at(steep, depth) : t <= 0f ? at(moderate, depth) : at(moderate, depth) * (1f - t) + at(steep, depth) * t;
+        float at(double depth, float hillside, float thin) {
+            float t = Math.max(0f, Math.min(1f, (hillside - 0.55f) / 0.8f)), d = 0f;
+            if (t > 0f && thin < 1f) d += t * (1f - thin) * at(steep, depth);
+            if (t > 0f && thin > 0f) d += t * thin * at(steepThin, depth);
+            if (t < 1f && thin < 1f) d += (1f - t) * (1f - thin) * at(moderate, depth);
+            if (t < 1f && thin > 0f) d += (1f - t) * thin * at(moderateThin, depth);
+            return d;
         }
 
         private static float at(float[] move, double depth) {
@@ -219,10 +228,19 @@ public final class RockFaces {
 
     /**
      * How far (m, up) the ground moves where the even slope lies {@code depth} metres below the datum of pile
-     * {@code pile}, on a hillside of mean gradient {@code hillside}.
+     * {@code pile}, on a hillside of mean gradient {@code hillside}, the thin beds showing by {@code thin} (0..1).
      */
-    public static float displacement(int pile, double depth, float hillside) {
-        return PILES[pile].at(depth, hillside);
+    public static float displacement(int pile, double depth, float hillside, float thin) {
+        return PILES[pile].at(depth, hillside, thin);
+    }
+
+    /**
+     * How far the thin beds stand out at a place and depth (0..1): a ledge runs on for some hundred metres and is then
+     * lost, as beds thin out and debris from above covers them.
+     */
+    public static float ledges(double mx, double mz, double depth) {
+        float n = LEDGE.GetNoise((float) (mx / 210.0), (float) (depth / 45.0), (float) (mz / 210.0));
+        return Math.max(0f, Math.min(1f, 0.45f + 1.5f * n));
     }
 
     /** The rock under one place, as the shape of the ground needs it. */
@@ -258,7 +276,17 @@ public final class RockFaces {
     }
 
     private static final FastNoiseLite SHEET = Geology.noise(88_211, 2);
-    private static final FastNoiseLite BEND = Geology.noise(88_427, 2);
+    private static final FastNoiseLite BEND = Geology.noise(88_427, 2), LEDGE = Geology.noise(88_609, 1);
+
+    /**
+     * Share (0..1) of the ledges and walls of unbedded rock at a place and height: sheeting joints and shear zones run
+     * through a mountainside here and there, not all round it as beds do.
+     */
+    public static float sheeting(double mx, double mz, double height) {
+        float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / 130.0), (float) (mz / 330.0));
+        float t = Math.max(0f, Math.min(1f, (n + 0.05f) / 0.45f));
+        return t * t * (3f - 2f * t);
+    }
 
     /** Joint block sizes (m) along the first set (the second is a third wider), and how far they stand out, as a share. */
     private static final double[] JOINT = {26.0, 11.0};
@@ -275,12 +303,19 @@ public final class RockFaces {
         double b = across + 13.0 * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f);
         double d = 0;
         for (int k = 0; k < JOINT.length; k++) {
-            int i = (int) Math.floor(a / JOINT[k]);
+            int i = cell(a / JOINT[k], k);
             double off = Geology.u01(Geology.hash(0x3C1F, i, k, 0, 811));
-            int j = (int) Math.floor(b / (JOINT[k] * 1.33) + off);
+            int j = cell(b / (JOINT[k] * 1.33) + off, k + 2);
             d += STAND[k] * JOINT[k] * (2.0 * Geology.u01(Geology.hash(0x3C1F, i, k + 7, j, 812)) - 1.0);
         }
         return (float) d;
+    }
+
+    /** The joint-bounded slab a coordinate (in mean spacings) lies in: spacings between 0.4 and 1.6 of the mean. */
+    private static int cell(double u, int set) {
+        int i = (int) Math.floor(u + 0.5);
+        double joint = i + 0.6 * (Geology.u01(Geology.hash(0x3C1F, i, set, 0, 815)) - 0.5);
+        return u >= joint ? i : i - 1;
     }
 
     /**
