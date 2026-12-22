@@ -33,7 +33,7 @@ import java.util.ArrayList;
 /**
  * The snowpack in the world's blocks. Every loaded chunk remembers the snow it was last laid by ({@link SnowChunk}); when
  * the snow of its place has moved on by a quarter of a layer, its columns are changed by what is new since, a quarter of
- * them at a time, nearest chunks first, a fraction of a millisecond a tick. World generation lays the same snow at the end
+ * them at a time, nearest chunks first, a fraction of a millisecond a tick (a millisecond where much waits). World generation lays the same snow at the end
  * of a chunk's features.
  *
  * <p>Columns change by the difference, so a path somebody shovelled stays lower than the snow beside it and only fills with
@@ -47,6 +47,9 @@ public final class SnowBlocks {
 
     /** Time a tick may take before no further columns are begun (ns), and columns between two looks at the time. */
     private static final long BUDGET_NS = 250_000;
+    /** The same while more chunks than this wait: old land that gets its first snow, or a long sleep. */
+    private static final long BUDGET_LONG_NS = 1_000_000;
+    private static final int LONG = 48;
     private static final int AT_ONCE = 4;
     /** Chunks looked at a tick for whether their snow has moved on. */
     private static final int LOOKS = 24, STEPS = 256;
@@ -62,8 +65,12 @@ public final class SnowBlocks {
     private static final class Loaded {
         final LevelChunk chunk;
         final SnowChunk snow;
-        /** Which way each column lies, by {@code dx | dz << 4}; null until first needed. */
+        /** Which way each column lies, by {@code dx | dz << 4}, known for the first {@code ranked} rows. */
         byte[] rank;
+        int ranked;
+        /** The lie while it is worked out, and how many of its rows are. */
+        byte[] lie;
+        int lies;
         /** Heights (m) the chunk's ground and crowns span. */
         float lo = Float.NaN, hi;
         /** The snow to lay, which quarters still await it (bits), and how many columns of the next one have it. */
@@ -109,6 +116,10 @@ public final class SnowBlocks {
         });
     }
 
+    private static int waiting() {
+        return DUE_NOW[0].size() + DUE_NOW[1].size() + DUE_NOW[2].size();
+    }
+
     static void clear() {
         CHUNKS.clear();
         ROUND.clear();
@@ -118,7 +129,7 @@ public final class SnowBlocks {
 
     static String status() {
         return String.format(java.util.Locale.ROOT, "%d chunks followed, %d waiting; %.3f ms a tick, most %.2f; %d blocks changed",
-                CHUNKS.size(), DUE_NOW[0].size() + DUE_NOW[1].size() + DUE_NOW[2].size(), spentNs / 1e6 / Math.max(1, ticks),
+                CHUNKS.size(), waiting(), spentNs / 1e6 / Math.max(1, ticks),
                 mostNs / 1e6, changed);
     }
 
@@ -159,12 +170,14 @@ public final class SnowBlocks {
             if (l.epoch == epoch || l.queued) continue;
             looks++;
             look(level, l, epoch);
+            if ((looks & 3) == 0 && System.nanoTime() - t0 > BUDGET_NS) break;
         }
-        while (System.nanoTime() - t0 < BUDGET_NS) {
+        long until = t0 + (waiting() > LONG ? BUDGET_LONG_NS : BUDGET_NS);
+        while (System.nanoTime() < until) {
             ArrayDeque<Loaded> q = !DUE_NOW[0].isEmpty() ? DUE_NOW[0] : !DUE_NOW[1].isEmpty() ? DUE_NOW[1] : DUE_NOW[2];
             Loaded l = q.peek();
             if (l == null) break;
-            if (!l.gone && l.left != 0) lay(level, l, t0 + BUDGET_NS);
+            if (!l.gone && l.left != 0) lay(level, l, until);
             if (l.gone || l.left == 0) {
                 q.poll();
                 l.queued = false;
@@ -231,11 +244,18 @@ public final class SnowBlocks {
         int part = Integer.numberOfTrailingZeros(l.left);
         int x0 = l.chunk.getPos().getMinBlockX(), z0 = l.chunk.getPos().getMinBlockZ();
         if (l.snow.lie == null) {
-            l.snow.lie = SnowLie.of(playHeights(level), x0, z0, SnowWeather.south(z0 * WeatherService.metresPerBlock()));
+            if (l.lie == null) l.lie = new byte[SnowLie.BYTES];
+            SnowLie.row(l.lie, l.lies++, playHeights(level), x0, z0, SnowWeather.south(z0 * WeatherService.metresPerBlock()));
+            if (l.lies == SnowLie.SIDE) {
+                l.snow.lie = new SnowLie(l.lie);
+                l.lie = null;
+            }
             return;
         }
-        if (l.rank == null) {
-            l.rank = ranks(l.snow.lie, x0, z0);
+        if (l.ranked < 16) {
+            if (l.rank == null) l.rank = new byte[256];
+            int dz = l.ranked++;
+            for (int dx = 0; dx < 16; dx++) l.rank[dx | dz << 4] = (byte) Math.round(255 * l.snow.lie.rank(x0 + dx, z0 + dz, dx, dz));
             return;
         }
         SnowField was = l.snow.laid[part];
@@ -265,12 +285,6 @@ public final class SnowBlocks {
     /** Whether new snow may lie, by the game rule; what lies melts either way. */
     private static boolean falls(ServerLevel level) {
         return level.getGameRules().get(GameRules.MAX_SNOW_ACCUMULATION_HEIGHT) > 0;
-    }
-
-    private static byte[] ranks(SnowLie lie, int x0, int z0) {
-        byte[] r = new byte[256];
-        for (int k = 0; k < 256; k++) r[k] = (byte) Math.round(255 * lie.rank(x0 + (k & 15), z0 + (k >> 4), k & 15, k >> 4));
-        return r;
     }
 
     /** The terrain as it was made where it is at hand, else the world's own ground in loaded chunks. */

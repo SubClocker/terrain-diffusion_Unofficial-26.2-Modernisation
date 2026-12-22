@@ -9,7 +9,7 @@ import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
  */
 public final class SnowLie {
     /** Points a side and blocks between them. */
-    private static final int SIDE = 5, GAP = 4;
+    static final int SIDE = 5, GAP = 4;
     public static final int BYTES = 2 * SIDE * SIDE;
     /** Blocks either side for the slope, and out to the ground around for hollows and crests. */
     private static final int REACH = 6, AROUND = 11;
@@ -32,27 +32,30 @@ public final class SnowLie {
     /** The lie of the chunk whose lowest corner is (x0, z0); {@code south}: in the southern hemisphere the sun is north. */
     static SnowLie of(Heights h, int x0, int z0, boolean south) {
         byte[] g = new byte[BYTES];
-        for (int j = 0; j < SIDE; j++) {
-            for (int i = 0; i < SIDE; i++) {
-                int x = x0 + i * GAP, z = z0 + j * GAP, at = j * SIDE + i;
-                float c = h.at(x, z);
-                if (Float.isNaN(c)) continue;
-                float n = h.at(x, z - REACH), s = h.at(x, z + REACH);
-                float rise = Float.isNaN(n) ? Float.isNaN(s) ? 0f : (c - s) / REACH
-                        : Float.isNaN(s) ? (n - c) / REACH : (n - s) / (2f * REACH);   // uphill to the north: faces south
-                g[at] = unit((south ? -rise : rise) / TAN_REF);
-                float sum = 0f;
-                int have = 0;
-                for (int q = 0; q < 8; q++) {
-                    float a = h.at(x + RING[q][0], z + RING[q][1]);
-                    if (Float.isNaN(a)) continue;
-                    sum += a;
-                    have++;
-                }
-                if (have >= 6) g[SIDE * SIDE + at] = unit((c - sum / have) / (AROUND * FULL_HOLLOW));
-            }
-        }
+        for (int j = 0; j < SIDE; j++) row(g, j, h, x0, z0, south);
         return new SnowLie(g);
+    }
+
+    /** One of the {@link #SIDE} rows of {@link #of}. */
+    static void row(byte[] g, int j, Heights h, int x0, int z0, boolean south) {
+        for (int i = 0; i < SIDE; i++) {
+            int x = x0 + i * GAP, z = z0 + j * GAP, at = j * SIDE + i;
+            float c = h.at(x, z);
+            if (Float.isNaN(c)) continue;
+            float n = h.at(x, z - REACH), s = h.at(x, z + REACH);
+            float rise = Float.isNaN(n) ? Float.isNaN(s) ? 0f : (c - s) / REACH
+                    : Float.isNaN(s) ? (n - c) / REACH : (n - s) / (2f * REACH);   // uphill to the north: faces south
+            g[at] = unit((south ? -rise : rise) / TAN_REF);
+            float sum = 0f;
+            int have = 0;
+            for (int q = 0; q < 8; q++) {
+                float a = h.at(x + RING[q][0], z + RING[q][1]);
+                if (Float.isNaN(a)) continue;
+                sum += a;
+                have++;
+            }
+            if (have >= 6) g[SIDE * SIDE + at] = unit((c - sum / have) / (AROUND * FULL_HOLLOW));
+        }
     }
 
     private static final int[][] RING = new int[8][];
