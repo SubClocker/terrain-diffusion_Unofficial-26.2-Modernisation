@@ -160,6 +160,7 @@ public final class SurfManager {
         GROUND.clear();
         fieldJob = null;
         riverJob = null;
+        Wakes.reset();
         water = false;
         field = null;
         fieldVersion = -1;
@@ -438,6 +439,7 @@ public final class SurfManager {
             riverJob = null;
             if (r != null) river = r;
         }
+        wakes(level, eye);
         if (ticks % 5 != 0) return;
         if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows() && !(SurfRenderer.vanilla() && wanted(level))) {
             river = null;
@@ -462,6 +464,14 @@ public final class SurfManager {
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
         double reach = reach(f);
         riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach));
+    }
+
+    /** What stands in the river: its waves, foam and slack ({@link Wakes}), wherever the river's surface is shown. */
+    private static void wakes(ClientLevel level, Entity eye) {
+        RiverSurface r = river;
+        if (r == null || !r.rivers) return;
+        float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
+        Wakes.tick(level, eye.getX(), eye.getZ(), riverFlood, strength, ticks);
     }
 
     /** How far the surf is drawn round the viewer (blocks). */

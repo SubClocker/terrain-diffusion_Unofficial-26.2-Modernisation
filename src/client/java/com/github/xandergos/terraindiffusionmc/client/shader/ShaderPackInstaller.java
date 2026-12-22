@@ -56,7 +56,7 @@ public final class ShaderPackInstaller {
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
             "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
             "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
-            "photon/td_photon_river.glsl", "photon/td_photon_surf_vertex.glsl"};
+            "photon/td_photon_river.glsl", "photon/td_photon_wake.glsl", "photon/td_photon_surf_vertex.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {

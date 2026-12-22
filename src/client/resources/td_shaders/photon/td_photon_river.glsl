@@ -15,9 +15,17 @@
 
 #include "/include/td/td_photon_surf.glsl"
 
-uniform sampler2D uRiverTex;     // 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
+uniform sampler2D uRiverTex;     // (from texel 0, 1024 on, 256 x 256) 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
+
+#include "/include/td/td_photon_wake.glsl"
+
+// The river's texel at uv (0..1) of its box, in the texture it shares with the wakes.
+vec4 td_river_texel(vec2 uv) {
+    return textureLod(uRiverTex, (vec2(0.0, 1024.0) + clamp(uv * 256.0, 0.5, 255.5)) * TD_WAKE_TEXEL, 0.0);
+}
 
 const float TD_RIVER_CYCLE = 3.2;   // s
+float td_river_air = 0.0;           // bubbles in the water behind what stands in it, 0..1 (td_river_surface)
 
 struct TdRiver {
     vec2 flow;      // blocks/s
@@ -32,7 +40,7 @@ TdRiver td_river(vec2 scene_xz) {
     vec2 e = min(uv, 1.0 - uv);
     float inside = smoothstep(0.0, 0.06, min(e.x, e.y));
     if (inside <= 0.0) return r;
-    vec4 t = textureLod(uRiverTex, uv, 0.0);
+    vec4 t = td_river_texel(uv);
     if (t.w < 0.01) return r;
     r.flow = t.xy / t.w;   // (texels without running water hold zeros)
     r.white = max(t.z, 0.0) / t.w;
@@ -45,7 +53,7 @@ float td_surf_cover(vec2 scene_xz) {
     if (uRiverBox.z <= 0.0) return 0.0;
     vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
     if (clamp(uv, 0.0, 1.0) != uv) return 0.0;
-    return clamp(-textureLod(uRiverTex, uv, 0.0).z, 0.0, 1.0);
+    return clamp(-td_river_texel(uv).z, 0.0, 1.0);
 }
 
 // Value noise drawn out along the current (samples in a row along it), 0..1 with its contrast restored.
@@ -72,11 +80,15 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     float speed = length(r.flow);
     float v = 0.5 * speed;                              // real m/s (2 blocks/s to 1 m/s)
     vec2 dir = speed > 1e-3 ? r.flow / speed : vec2(1.0, 0.0);
-    vec2 grad = vec2(0.0);
-    float a1 = min(0.022 + 0.050 * v + 0.16 * r.white, 0.30);
+    // (round what stands in the river: td_photon_wake.glsl)
+    TdWake wake = td_wake(scene_xz, dir, speed, footprint);
+    td_river_air = wake.air;
+    v *= 1.0 - 0.75 * wake.slack;
+    vec2 grad = wake.grad;
+    float a1 = min(0.022 + 0.050 * v + 0.16 * r.white, 0.30) * (1.0 - 0.6 * wake.slack);
     float near = 1.0 - smoothstep(0.04, 0.22, footprint), mid = 1.0 - smoothstep(0.15, 0.6, footprint);
     // standing waves, their crests across the current, drawn in the two nearest of 16 fixed directions
-    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid, crest = 0.0;
+    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.90 * r.white) * mid * (1.0 - 0.75 * wake.near), crest = 0.0;   // (behind a thing stand its own waves)
     if (stand > 0.01) {
         float len = clamp(0.64 * v * v, 0.7, 5.0);
         float o = log2(len);
@@ -115,21 +127,25 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
         float c = uRiverBox.w + 0.5 * float(i);
         float ph = fract(c), w = 1.0 - abs(2.0 * ph - 1.0);
         uint salt = uint(int(floor(c)) & 255) * 4u + uint(i) * 2048u + 100u;
-        vec2 at = scene_xz - r.flow * ((ph - 0.5) * TD_RIVER_CYCLE);
+        vec2 at = scene_xz - r.flow * ((ph - 0.5) * TD_RIVER_CYCLE * (1.0 - 0.6 * wake.slack));
         vec2 g = a1 * 0.62 * mid * td_foam_noise(at, 1, salt).yz;
         if (mid > 0.0) g += a1 * 0.30 * mid * td_foam_noise(at, 3, salt + 1u).yz;
         if (near > 0.0) g += a1 * 0.085 * near * td_foam_noise(at, 9, salt + 2u).yz;
         ride += w * g;
         norm += w * w;
-        float want = r.white + 0.08 * smoothstep(0.7, 1.6, v);
+        float want = r.white;
         if (want > 0.01) {
             // it breaks on the standing waves' upstream faces and is drawn out into streaks below them; where the
             // water falls it is white all over
-            float shape = 0.12 + 1.15 * td_river_streaks(at, dir, salt + 3u) + 0.75 * clamp(crest, -0.4, 1.0);
+            float streak = td_river_streaks(at, dir, salt + 3u), web = smoothstep(0.10, 0.30, r.white);
+            float shape = 0.12 + 1.15 * streak + 0.75 * clamp(crest, -0.4, 1.0);
             want = clamp(want * mix(shape, 1.25, smoothstep(0.80, 0.97, r.white)), 0.0, 1.0);
             vec2 rl;
             float li;
-            float f = td_foam(at, want, footprint, rl, li);
+            // (on smooth fast water no net of foam all over, only single streaks along the current)
+            want *= mix(smoothstep(0.70, 1.0, streak), 1.0, web);
+            float f = want > 0.004 ? td_foam(at, want, footprint, rl, li) : 0.0;
+            if (want <= 0.004) { rl = vec2(0.0); li = 1.0; }
             foam += w * f;
             relief += w * rl * f;
             light += w * li;
@@ -140,6 +156,10 @@ vec2 td_river_surface(TdRiver r, vec2 scene_xz, float footprint, out float foam,
     foam /= foam_w;
     relief /= foam_w;
     light = light > 0.0 ? light / foam_w : 1.0;
+    // (what the things in the river leave behind lies over it)
+    light = mix(light, wake.light, wake.foam);
+    relief = relief * (1.0 - wake.foam) + wake.relief;
+    foam = 1.0 - (1.0 - foam) * (1.0 - wake.foam);
     return grad;
 }
 

@@ -12,11 +12,12 @@ import java.util.List;
  * own place in double precision, so it is the same however far from the world's origin.
  */
 final class WakeField {
-    static final int TILE = 16, PER = 8, COARSE = 2, N = TILE * PER, C = TILE * COARSE;
+    static final int TILE = 16, PER = 8, COARSE = 2, MESH = 4, N = TILE * PER, C = TILE * COARSE;
     /** The furthest a thing reaches (blocks): down the stream, and sideways and up it. */
     static final int DOWN = WakeWaves.ALONG, SIDE = WakeWaves.ASIDE + 6;
     /** Clock steps in the time after which the shaders' clock starts anew: an eddy's frequency is a whole number of them. */
     static final double ROUND = 256 * 3.2;
+    private static final double STEEP = 0.44;
 
     private final WakeWaves waves = new WakeWaves();
     private final double[] height = new double[(N + 2) * (N + 2)], bare = new double[N * N], calm = new double[N * N];
@@ -29,13 +30,29 @@ final class WakeField {
         final short[] coarse = new short[C * C * 4];
         /** {@link #COARSE} a block: how far behind the nearest thing's lower edge and beside its middle (blocks), its eddies' beat, how much this counts 0..1. */
         final short[] place = new short[C * C * 4];
-        /** The height over the still water (blocks) and the white water at the coarse places, for the mesh without a shader pack. */
-        final float[] coarseHeight = new float[C * C], coarseFoam = new float[C * C];
+        /** {@link #COARSE} a block: that thing's width (blocks), the speed of the water that comes to it (blocks/s), the surface's height over the still water at the texel's north-west corner (blocks), 0. */
+        final short[] own = new short[C * C * 4];
+        /** The surface's height over the still water (blocks) at the corners of {@link #MESH} squares a block, edges included. */
+        final float[] high = new float[(TILE * MESH + 1) * (TILE * MESH + 1)];
+        /** The mean white water at the coarse places, for the mesh without a shader pack. */
+        final float[] coarseFoam = new float[C * C];
         boolean empty = true;
+    }
+
+    /** Before the squares of one picture. */
+    void begin() {
+        waves.begin();
     }
 
     int tables() {
         return waves.made;
+    }
+
+    /** Whether a thing may show in the square whose north-west corner is block (bx, bz). */
+    static boolean reaches(Thing t, int bx, int bz) {
+        double cx = bx + 0.5 * TILE - t.x, cz = bz + 0.5 * TILE - t.z, s = cx * t.dx + cz * t.dz, n = -cx * t.dz + cz * t.dx;
+        double r = 0.5 * TILE * 1.4143 + 1;
+        return s > -WakeWaves.BEFORE - 0.5 * t.l - r && s < DOWN + 0.5 * t.l + r && Math.abs(n) < SIDE + 0.5 * t.d + r + 0.5 * Math.abs(t.bend) * DOWN * DOWN;
     }
 
     /** The square whose north-west corner is block (bx, bz). */
@@ -45,26 +62,30 @@ final class WakeField {
         java.util.Arrays.fill(bare, 1);
         java.util.Arrays.fill(calm, 1);
         double[] best = new double[C * C], second = new double[C * C];
-        float[] bs = new float[C * C], bn = new float[C * C], beat = new float[C * C];
+        float[] bs = new float[C * C], bn = new float[C * C], beat = new float[C * C], bd = new float[C * C], bv = new float[C * C];
         for (Thing t : things) {
-            double cx = bx + 0.5 * TILE - t.x, cz = bz + 0.5 * TILE - t.z, s = cx * t.dx + cz * t.dz, n = -cx * t.dz + cz * t.dx;
-            double r = 0.5 * TILE * 1.4143 + 1;
-            if (s < -WakeWaves.BEFORE - 0.5 * t.l - r || s > DOWN + r || Math.abs(n) > SIDE + 0.5 * t.d + r + 0.5 * Math.abs(t.bend) * DOWN * DOWN) continue;
+            if (!reaches(t, bx, bz)) continue;
             out.empty = false;
             waves(t, bx, bz);
             if (t.over > 0) hole(t, bx, bz);
             else wake(t, bx, bz);
-            place(t, bx, bz, best, second, bs, bn, beat);
+            place(t, bx, bz, best, second, bs, bn, beat, bd, bv);
         }
         if (out.empty) return out;
-        double lift = 0;
+        for (Thing t : things) low(t, bx, bz);
+        for (int j = 0; j <= TILE * MESH; j++) {
+            for (int i = 0; i <= TILE * MESH; i++) {
+                int o = j * PER / MESH * (N + 2) + i * PER / MESH;
+                out.high[j * (TILE * MESH + 1) + i] = (float) (0.25 * (height[o] + height[o + 1] + height[o + N + 2] + height[o + N + 3]));
+            }
+        }
         for (int j = 0; j < N; j++) {
             for (int i = 0; i < N; i++) {
                 int o = (j + 1) * (N + 2) + i + 1, q = (j * N + i) * 4;
                 double gx = (height[o + 1] - height[o - 1]) * 0.5 * PER, gz = (height[o + N + 2] - height[o - N - 2]) * 0.5 * PER, g = Math.hypot(gx, gz);
                 if (g > 1e-9) {
-                    // (nothing steeper than water that breaks)
-                    double k = 0.75 * Math.tanh(g / 0.75) / g;
+                    // (nothing steeper than water that breaks: a wave of the greatest height, H = 0.14 L, has slopes of 0.44)
+                    double k = STEEP * Math.tanh(g / STEEP) / g;
                     gx *= k;
                     gz *= k;
                 }
@@ -74,7 +95,7 @@ final class WakeField {
         }
         for (int j = 0; j < C; j++) {
             for (int i = 0; i < C; i++) {
-                double a = 0, b = 0, c = 0, d = 0, h = 0;
+                double a = 0, b = 0, c = 0, d = 0;
                 int k = PER / COARSE;
                 for (int y = 0; y < k; y++) {
                     for (int x = 0; x < k; x++) {
@@ -83,15 +104,14 @@ final class WakeField {
                         b += Float.float16ToFloat(out.fine[o + 1]);
                         c += Float.float16ToFloat(out.fine[o + 2]);
                         d += Float.float16ToFloat(out.fine[o + 3]);
-                        h += height[(j * k + y + 1) * (N + 2) + i * k + x + 1];
                     }
                 }
                 double w = 1.0 / (k * k);
                 int o = j * C + i;
                 put(out.coarse, o * 4, a * w, b * w, c * w, d * w);
-                out.coarseHeight[o] = (float) (h * w);
                 out.coarseFoam[o] = (float) (c * w);
                 put(out.place, o * 4, bs[o], bn[o], beat[o], Math.max(1e-3, best[o] - second[o]));
+                put(out.own, o * 4, bd[o], bv[o], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 0);
             }
         }
         return out;
@@ -146,15 +166,34 @@ final class WakeField {
                 int a = (int) p, b = (int) q;
                 double f = p - a, g = q - b;
                 int o = b * WakeWaves.W + a;
-                float[] h = w.height;
-                double v = (h[o] * (1 - f) + h[o + 1] * f) * (1 - g) + (h[o + WakeWaves.W] * (1 - f) + h[o + WakeWaves.W + 1] * f) * g;
+                double v = between(w.height, o, f, g);
                 double side = 1 + odd * n / (Math.abs(n) + 0.6);
                 height[j * (N + 2) + i] += v * high * side;
                 if (i > 0 && j > 0 && i <= N && j <= N) {
-                    float[] e = w.foam;
-                    double c = (e[o] * (1 - f) + e[o + 1] * f) * (1 - g) + (e[o + WakeWaves.W] * (1 - f) + e[o + WakeWaves.W + 1] * f) * g;
+                    double c = between(w.foam, o, f, g);
                     if (c > 0) bare[(j - 1) * N + i - 1] *= 1 - Math.min(0.9, c * much * side * 0.8);
                 }
+            }
+        }
+    }
+
+    private static double between(short[] h, int o, double f, double g) {
+        double a = Float.float16ToFloat(h[o]), b = Float.float16ToFloat(h[o + 1]), c = Float.float16ToFloat(h[o + WakeWaves.W]), d = Float.float16ToFloat(h[o + WakeWaves.W + 1]);
+        return (a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g;
+    }
+
+    /** Water does not stand higher at a thing than its top: it runs over a rock that hardly comes out. Nor does it sink to the bed. */
+    private void low(Thing t, int bx, int bz) {
+        if (t.over > 0 || t.banks == 3 && t.rise > 1) return;
+        for (int j = 0; j < N + 2; j++) {
+            double z = bz + (j - 0.5) / PER - t.z;
+            for (int i = 0; i < N + 2; i++) {
+                double x = bx + (i - 0.5) / PER - t.x, s = x * t.dx + z * t.dz, n = -x * t.dz + z * t.dx;
+                double out = Math.max(Math.max(-0.5 * t.l - s, s - 0.5 * t.l), Math.abs(n) - 0.5 * t.d);
+                if (out > 2) continue;
+                int o = j * (N + 2) + i;
+                if (t.rise < 1) height[o] = Math.min(height[o], t.rise + 0.45 * Math.max(0, out));
+                height[o] = Math.max(height[o], -0.55 * t.h);
             }
         }
     }
@@ -194,6 +233,7 @@ final class WakeField {
                 double m = Math.abs(n), back = s - t.back(n), ahead = t.front(n) - s;
                 int o = j * N + i;
                 double d = wall ? 1.0 * WakeFlow.smooth(1 - back / 9) * (back > -0.5 ? 1 : 0) : t.share * WakeFlow.deficit(back, n, t.d, t.h);
+                if (!wall) d *= WakeFlow.smooth((slackEnd - back) / (0.35 * slackEnd));
                 if (d > 0) calm[o] *= 1 - Math.min(0.97, d);
                 double f = 0;
                 // the cushion the water makes before it, wrapped round the corners
@@ -239,7 +279,7 @@ final class WakeField {
     }
 
     /** Which thing's eddies come by here. */
-    private void place(Thing t, int bx, int bz, double[] best, double[] second, float[] bs, float[] bn, float[] beat) {
+    private void place(Thing t, int bx, int bz, double[] best, double[] second, float[] bs, float[] bn, float[] beat, float[] bd, float[] bv) {
         if (t.over > 0 || t.banks == 3) return;
         double street = WakeFlow.shedding(t.d, t.h) * t.share, reach = 14 * t.d + 3;
         // (the picture's water runs at so many blocks a second for each m/s)
@@ -259,6 +299,8 @@ final class WakeField {
                     bs[o] = (float) b;
                     bn[o] = (float) n;
                     beat[o] = whole;
+                    bd[o] = (float) t.d;
+                    bv[o] = (float) (t.u * com.github.xandergos.terraindiffusionmc.world.WaterDrag.BLOCKS_PER_METRE);
                 } else if (e > second[o]) {
                     second[o] = e;
                 }

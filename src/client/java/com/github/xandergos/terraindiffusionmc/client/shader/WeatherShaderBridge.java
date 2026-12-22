@@ -73,7 +73,8 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uCloudDriftStepMH</td><td>the same of the middle (xy) and high (zw) layers</td></tr>
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
- *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs; see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
+ *   <tr><td>sampler2D uRiverTex</td><td>RGBA16F, 1024 x 1536; from texel (0, 1024) on 256 x 256, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs; see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}. The rest holds what stands in the rivers does to the water (see {@code td_photon_wake.glsl})</td></tr>
+ *   <tr><td>vec4 uWakeBox</td><td>for the wakes in uRiverTex: the camera's block modulo 128 (xy), how far from the camera they hold (z, blocks; 0: none), 0</td></tr>
  *   <tr><td>vec4 uRiverBox</td><td>uRiverTex's north-west corner relative to the camera's block (xy), its size (z, blocks; 0: none), the waves' clock in cycles of 3.2 s (w)</td></tr>
  *   <tr><td>sampler2D uGroundFogTex</td><td>RGBA32F, the AIR page's cells: R fog lying on the ground 0..1 (radiation fog in valleys, sea fog), G its flat top as (metres above sea level + 500) / 6000; fixed to the ground</td></tr>
  *   <tr><td>vec4 uGroundFogBox</td><td>uGroundFogTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
@@ -1400,14 +1401,16 @@ public final class WeatherShaderBridge {
                 if (c == null) {
                     if (fresh || riverShown != null) uploadTo(riverTexture, new float[4], 1, 1, true);
                     riverShown = null;
+                    com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.lost();
                 } else {
                     int n = com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize();
-                    uploadTo(riverTexture, t, n, n, fresh || riverShown == null);
+                    com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.river(riverTexture, t, n, fresh || riverShown == null);
                     riverShown = t;
                     RIVER_CORNER[0] = c[0];
                     RIVER_CORNER[1] = c[1];
                 }
             }
+            if (riverShown != null) com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.wakes(riverTexture);
         } catch (Throwable t) {
             waveFailure("river texture", t);
         }
@@ -1423,6 +1426,15 @@ public final class WeatherShaderBridge {
         return new Vector4f((float) (RIVER_CORNER[0] - Math.floor(eye.x)), (float) (RIVER_CORNER[1] - Math.floor(eye.z)),
                 com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(),
                 (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
+    }
+
+    /** uWakeBox: the camera's block modulo the wakes' 128 blocks, how far from it their picture holds (0: none). */
+    public static Vector4f wakeBox() {
+        Vec3 eye = waveCamera();
+        int span = com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.SPAN;
+        float reach = riverShown == null || eye == null ? 0f : com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.reach(eye.x, eye.z);
+        if (reach <= 0f) return new Vector4f(0f, 0f, 0f, 0f);
+        return new Vector4f(Math.floorMod((int) Math.floor(eye.x), span), Math.floorMod((int) Math.floor(eye.z), span), reach, 0f);
     }
 
     /** The render camera's position (freecam, replay), else the camera entity's eye. */

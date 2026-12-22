@@ -31,12 +31,13 @@ final class WakeWaves {
     static final int PER = 8, BEFORE = 8, ALONG = 44, ASIDE = 14, W = (BEFORE + ALONG) * PER, H = ASIDE * PER + 1;
     private static final int NS = 512, NN = 256, AT = 104;
     private static final double SURFACE_TENSION = 7.3e-5;
-    private static final int KEEP = 48;
+    /** Tables kept (190 KB each), and how many may be made for one picture: beyond that the next like one serves. */
+    private static final int KEEP = 96, FRESH = 64;
 
     /** The pattern of one kind of thing: height over the still water (blocks) and the white water of the waves that break (0..1). */
     static final class Table {
-        final float[] height = new float[W * H];
-        final float[] foam = new float[W * H];
+        final short[] height = new short[W * H];
+        final short[] foam = new short[W * H];
         double u;
     }
 
@@ -52,8 +53,16 @@ final class WakeWaves {
     };
     /** Tables made so far. */
     int made;
+    private int fresh;
 
-    private static final double[] WIDTHS = {0.25, 0.4, 0.6, 0.8, 1, 1.4, 2, 2.8, 4, 5.6, 8}, DEPTHS = {0.5, 1, 1.5, 2, 3, 4.5, 8}, OVER = {0, 0.15, 0.4, 0.89};
+    private static final double[] WIDTHS = {0.25, 0.5, 1, 1.45, 2, 3, 4.3, 6, 8.5}, LENGTHS = {0.3, 1, 2, 4, 8}, DEPTHS = {0.6, 1.2, 2, 3.4, 8}, OVER = {0, 0.15, 0.4, 0.89};
+
+    private static final double STEP = 0.12;
+
+    /** A new picture is begun. */
+    void begin() {
+        fresh = 0;
+    }
 
     private static int nearest(double[] of, double v) {
         int best = 0;
@@ -65,13 +74,29 @@ final class WakeWaves {
 
     /** The table next to a thing {@code d} wide and {@code l} long in water of speed {@code u} (m/s) and depth {@code h}; {@code over}: the water's depth on top of it. */
     Table table(double u, double d, double l, double h, double over) {
-        int iu = (int) Math.round(Math.log(u / SLOWEST) / 0.05);
-        Key k = new Key(Math.max(0, Math.min(48, iu)), nearest(WIDTHS, d), nearest(WIDTHS, Math.min(l, 8)), nearest(DEPTHS, h), over <= 0 ? 0 : Math.max(1, nearest(OVER, over)));
+        // (the picture is stretched from the table's speed to the thing's: a table for every eighth is enough)
+        int iu = (int) Math.round(Math.log(u / SLOWEST) / STEP);
+        // (water deeper than the waves are long is all the same to them)
+        double deep = WakeFlow.G * h / (u * u) > 4 && over <= 0 ? 8 : h;
+        Key k = new Key(Math.max(0, Math.min(20, iu)), nearest(WIDTHS, d), nearest(LENGTHS, l), nearest(DEPTHS, deep), over <= 0 ? 0 : Math.max(1, nearest(OVER, over)));
         Table t = tables.get(k);
         if (t == null) {
-            t = make(SLOWEST * Math.exp(0.05 * k.u), WIDTHS[k.d], WIDTHS[k.l], DEPTHS[k.h], OVER[k.over]);
+            if (fresh >= FRESH) {
+                Key like = null;
+                int least = Integer.MAX_VALUE;
+                for (Key o : tables.keySet()) {
+                    int far = 3 * Math.abs(o.u - k.u) + 2 * Math.abs(o.d - k.d) + Math.abs(o.l - k.l) + 2 * Math.abs(o.h - k.h) + 9 * Math.abs(o.over - k.over);
+                    if (far < least) {
+                        least = far;
+                        like = o;
+                    }
+                }
+                return tables.get(like);
+            }
+            t = make(SLOWEST * Math.exp(STEP * k.u), WIDTHS[k.d], LENGTHS[k.l], DEPTHS[k.h], OVER[k.over]);
             tables.put(k, t);
             made++;
+            fresh++;
         }
         return t;
     }
@@ -147,6 +172,7 @@ final class WakeWaves {
         fft2(re, im, true);
         Table t = new Table();
         t.u = u;
+        float[] high = new float[W * H];
         double most = over > 0 ? 0.6 * over : head, least = over > 0 ? 0.7 * over : 1.1 * head;
         for (int j = 0; j < H; j++) {
             double y = j * ds;
@@ -161,20 +187,21 @@ final class WakeWaves {
                 z = z > 0 ? most * Math.tanh(z / most) : least * Math.tanh(z / least);
                 // (they end before the kept part does)
                 double end = WakeFlow.smooth((ALONG - 1 - s) / 14) * WakeFlow.smooth((ASIDE - 0.5 - y) / 5) * WakeFlow.smooth((s + BEFORE - 0.5) / 3);
-                t.height[j * W + i] = (float) (z * end);
+                high[j * W + i] = (float) (z * end);
+                t.height[j * W + i] = Float.floatToFloat16(high[j * W + i]);
             }
         }
         // where the water climbs a wave too steeply, it breaks on the side it comes from, and carries the foam on
-        double last = 0.35 + 0.55 * u;
+        double last = 0.3 + 0.35 * u;
         for (int j = 0; j < H; j++) {
             float carried = 0;
             for (int i = 1; i < W - 1; i++) {
                 int o = j * W + i;
-                double sl = (t.height[o + 1] - t.height[o - 1]) / (2 * ds), sn = (t.height[Math.min(j + 1, H - 1) * W + i] - t.height[Math.abs(j - 1) * W + i]) / (2 * ds);
+                double sl = (high[o + 1] - high[o - 1]) / (2 * ds), sn = (high[Math.min(j + 1, H - 1) * W + i] - high[Math.abs(j - 1) * W + i]) / (2 * ds);
                 double steep = sl > 0 ? Math.hypot(sl, 0.7 * sn) : 0.4 * Math.abs(sn);
-                float src = (float) WakeFlow.smooth((steep - 0.24) / 0.30);
+                float src = (float) WakeFlow.smooth((steep - 0.30) / 0.36);
                 carried = Math.max(src, (float) (carried * Math.exp(-ds / last)));
-                t.foam[o] = carried;
+                t.foam[o] = Float.floatToFloat16(carried);
             }
         }
         return t;

@@ -21,8 +21,8 @@ final class WakeObstacles {
         final byte[] kind;
         /** The river's current (m/s, x east, z south) and depth (blocks). */
         final float[] u, v, depth;
-        /** Of a {@link #BLOCK}: its box in the water's top layer (0..1), and how far its underside lies below the surface. */
-        final float[] x0, x1, z0, z1, draft;
+        /** Of a {@link #BLOCK}: its box in the water's top layer (0..1), how far its underside lies below the surface and its top over it. */
+        final float[] x0, x1, z0, z1, draft, rise;
         /** The water over a {@link #BUMP} (blocks). */
         final float[] over;
 
@@ -39,6 +39,7 @@ final class WakeObstacles {
             z0 = new float[m * m];
             z1 = new float[m * m];
             draft = new float[m * m];
+            rise = new float[m * m];
             over = new float[m * m];
         }
 
@@ -49,13 +50,14 @@ final class WakeObstacles {
             depth[k] = d;
         }
 
-        void block(int k, float ax, float bx, float az, float bz, float down) {
+        void block(int k, float ax, float bx, float az, float bz, float down, float up) {
             kind[k] = BLOCK;
             x0[k] = ax;
             x1[k] = bx;
             z0[k] = az;
             z1[k] = bz;
             draft[k] = down;
+            rise[k] = up;
         }
 
         /** The current at a place in blocks into {@code out} (u, v, depth); false where no water runs. */
@@ -79,6 +81,8 @@ final class WakeObstacles {
         double d, l;
         /** The river's speed and what is left of it behind others (m/s), its depth, the water over the thing's top (0: it stands out). */
         double river, u, h, over;
+        /** How far its top stands out of the still water (blocks). */
+        double rise;
         /** Which part of the depth it bars, 0..1. */
         double share = 1;
         /** Joined to the bank on the left (1), the right (2) looking downstream; both: a wall across the river. */
@@ -113,9 +117,9 @@ final class WakeObstacles {
 
         /** What this thing's picture depends on. */
         long print() {
-            long h = seed;
-            for (double v : new double[]{dx * 100, dz * 100, d * 8, l * 8, u * 40, h * 0 + this.h * 4, over * 8, share * 8, banks, bend * 2000}) h = h * 1000003 + Math.round(v);
-            return h * 31 + Arrays.hashCode(front);
+            long a = seed;
+            for (double v : new double[]{dx * 100, dz * 100, d * 8, l * 8, u * 40, h * 4, over * 8, share * 8, Math.min(rise, 2) * 8, banks, bend * 2000}) a = a * 1000003 + Math.round(v);
+            return a * 31 + Arrays.hashCode(front);
         }
     }
 
@@ -190,7 +194,7 @@ final class WakeObstacles {
                 }
             }
             if (edge || to > ISLAND) continue;
-            for (int i = 0; i < to; i++) g.block(stack[i], 0, 1, 0, 1, 99);
+            for (int i = 0; i < to; i++) g.block(stack[i], 0, 1, 0, 1, 99, 9);
         }
     }
 
@@ -204,7 +208,7 @@ final class WakeObstacles {
 
     private static Thing thing(Grid g, int[] at, int count, boolean bump) {
         int m = g.m;
-        double u = 0, v = 0, h = 0, cx = 0, cz = 0, draft = 0, over = 0;
+        double u = 0, v = 0, h = 0, cx = 0, cz = 0, draft = 0, over = 0, rise = 0;
         int w = 0;
         for (int i = 0; i < count; i++) {
             int k = at[i], x = k % m, z = k / m;
@@ -212,6 +216,7 @@ final class WakeObstacles {
             cz += z + 0.5;
             draft += g.draft[k];
             over += g.over[k];
+            rise += g.rise[k];
             for (int dz = -1; dz <= 1; dz++) {
                 for (int dx = -1; dx <= 1; dx++) {
                     int a = x + dx, b = z + dz, q = b * m + a;
@@ -327,6 +332,7 @@ final class WakeObstacles {
         t.d = Math.max(0.1, t.banks == 1 || t.banks == 2 ? 2 * wide : wide);
         t.l = Math.max(0.1, s1 - s0);
         t.over = bump ? Math.max(0.05, over / count) : 0;
+        t.rise = rise / count;
         t.share = bump ? 1 : Math.min(1, draft / count / t.h);
         t.seed = Math.round(t.x * 4) * 0x8da6b343L ^ Math.round(t.z * 4) * 0xd8163841L * 0x10001L;
         // how the current goes on
