@@ -885,10 +885,12 @@ public final class SurfMesh {
                 end = Math.min(end, s - 0.5);
                 d = 0;
             } else {
-                // up to a step of the sand already in front of it, else a strip of it would stay dry
+                // up to a step of the sand already in front of it, else a strip of it would stay dry; and against a step it
+                // cannot climb the sand lies heaped: the wet sheet slopes up to its edge, before its dark side
+                float here = ground;
                 for (int e = 1; e <= (k == 0 ? 2 : 1); e++) {
                     float next = r.ground[Math.min(r.n - 1, q + e)];
-                    if (s + e - 1 < film && next <= climb + 0.05f) ground = Math.max(ground, next);
+                    if (s + e - 1 < film && next <= Math.max(climb, here + 1) + 0.05f) ground = Math.max(ground, next);
                 }
                 y = LIFT + ground + (float) (thick0[row] * Math.pow(d, 0.7));
                 double e = (reach - s) / 1.1;
