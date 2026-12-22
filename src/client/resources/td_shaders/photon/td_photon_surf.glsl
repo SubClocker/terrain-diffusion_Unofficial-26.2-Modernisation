@@ -172,11 +172,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // the film on the sand; twelve blocks is as deep as the mesh tells: from there on it is the way down to the ground, as in
     // the open water beside)
     layer_dist = min(whole, max(z + 60.0 * smoothstep(9.0, 11.7, z) + body, 4.0 * smoothstep(0.1, 0.5, tilt) * smoothstep(0.10, 0.14, z)) / max(n, 0.18));
-    if (td_surf_sand()) {
-        // (where it slopes up to a step of the ground it is a bank of wet sand: the step's side is not seen through it)
-        td_surf_missed = smoothstep(0.06, 0.20, tilt);
-        return;
-    }
+    if (td_surf_sand()) return;
     // (0.12 and thin: the thrown lip, under which there is air; else water down to the ground, running out into the open
     // sea's from 0.17 down)
     float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - td_surf_lip());
@@ -230,7 +226,10 @@ float td_surf_wet(float layer_dist) {
 float td_surf_turbid() {
     if (!td_surf_on() || td_surf_sand() || td_surf1.w > 0.5) return 0.0;
     // (not where the water stands up in a wave: that is drawn from the clear water in front of it)
-    return 0.92 * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w)
+    // (thick where a wave has just stirred it up, in clouds that drift and tear; between them the ground shows)
+    vec2 q = td_surf1.xy;
+    float cloud = 0.6 * td_surf_vnoise(q * vec2(0.30, 0.17), 66u) + 0.4 * td_surf_vnoise(q * vec2(0.83, 0.47) + 3.0, 67u);
+    return (0.08 + 0.72 * smoothstep(0.35, 0.95, td_surf0.y * (0.55 + 0.9 * cloud))) * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w)
             * smoothstep(0.82, 0.96, abs(normalize(td_surf_normal).y));
 }
 const vec3 TD_SAND = vec3(0.62, 0.55, 0.36);     // (dry, as the game draws it)
@@ -372,6 +371,8 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     vec2 warp = vec2(td_surf_vnoise(q * 1.1, 88u), td_surf_vnoise(q * 1.1 + 7.0, 88u)) + 0.45 * vec2(td_surf_vnoise(q * 3.7, 89u), td_surf_vnoise(q * 3.7 + 9.0, 89u));
     float fine = td_surf_vnoise(q * 9.0, 94u), near = 1.0 - smoothstep(0.03, 0.15, footprint);
     float comb = td_surf_sand() ? 1.0 : smoothstep(0.10, 0.40, 1.0 - abs(normalize(td_surf_normal).y));
+    // (in the last of the water the backwash draws it out into streaks towards the sea, here more, there less)
+    if (!td_surf_sand()) comb = max(comb, (1.0 - smoothstep(0.7, 1.9, td_surf0.z)) * smoothstep(0.30, 0.62, td_surf_vnoise(q * vec2(0.19, 0.11), 65u)));
     float lie = 1.0, run = 1.0;
     if (comb < 1.0) {
         float e1 = td_foam_cells(scene_xz, 1.1 * warp, 1.0, 93u), e2 = td_foam_cells(scene_xz, 2.6 * warp, 3.0, 97u);
@@ -557,7 +558,10 @@ vec3 td_surf_inside() {
     the surface's towards the light (the light comes in at the other side: most where this side faces away from it).
 */
 vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
-    if (!td_surf_on() || td_surf1.w > 0.5) return vec3(0.0);
+    // (white water is no wall: the sun's light goes through its froth and is thrown to and fro between its heaps, so that
+    // the side that lies in the shade is grey, not the blue of the sky alone)
+    vec3 froth = sun * td_wave_foam * 0.020 * (1.0 - clamp(NoL, 0.0, 1.0));
+    if (!td_surf_on() || td_surf1.w > 0.5) return froth;
     float steep = td_surf_steep();
     float th = td_surf0.z;
     vec3 through = exp(-absorption * (0.6 + 1.6 * th));
@@ -565,7 +569,7 @@ vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
     float phase = (0.05 + 0.55 * pow(toward, 5.0)) * (1.0 - 0.6 * clamp(NoL, 0.0, 1.0));
     // (bubbles and sand in the wave take the more of it the thicker it is)
     float mass = (1.0 - exp(-2.5 * th)) * exp(-0.75 * th * (1.0 + 0.6 * td_surf_comb));
-    return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x) * (1.0 + 0.45 * td_surf_comb);
+    return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x) * (1.0 + 0.45 * td_surf_comb) + froth;
 }
 #endif
 
