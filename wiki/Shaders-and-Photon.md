@@ -189,7 +189,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 13 | Photon's own fixed rain tilt is skipped while the mod slants rain and snow by the wind (`uPrecipSlant.w`) | `program/gbuffers_weather.vsh` |
 | 14 | Photon's **cloud scale** and **sea level** default to the world's (metres per block, kept between 1 and 60; the world's sea level). Both remain options in Photon's menu. | `settings.glsl` |
 | 15 | Breaking waves and running rivers: the mod's surf goes through Photon's water with its own foam and the light through thin crests, and the ripples on rivers run with the water, white over riffles, rapids and falls (see [[Waves and Surf]] and [[Rivers and Lakes]]) | `program/gbuffers_all_translucent.vsh`, `.fsh` |
-| 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move; in front of terrain they follow the terrain | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
+| 16 | The clouds are drawn one pixel in sixteen a frame, as Photon draws its own, and the frames before are carried along by how far each cloud is (or the nearest cloud beside the pixel; the open sky only turns with your head), so no cloud trails behind as you move; rain in front of terrain follows the terrain, a cloud in front of it the cloud | `program/d1_clouds.fsh`, `program/d2_clouds_upscaling.fsh` |
 
 Change 8 in numbers: while the regional weather runs, Photon's temperature is `(°C + 5) / 40` (0 at -5 °C, 1 at 35 °C), its humidity the relative humidity where you stand, and its wind the mean wind speed divided by 14 m/s (full at 14 m/s and above).
 
@@ -292,6 +292,7 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 | `uCloudCellsTex` | RGBA8, 800 × 400, mipmapped | Two tiling pictures of 384 × 384, each with a rim of 8 texels. Left, cells of layer clouds, evened out to 0..1: R floccus, G perlucidus, B stratocumulus, A undulatus. Right, cirrus: R fibratus, G uncinus, B spissatus, A fine threads. |
 
 | `uRiverTex` | RGBA32F, 256 × 256, one texel per block around the player | Running water. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs; negative: minus the share of the sea's wave energy that land in the way keeps from this place. |
+| `uRiverWakeTex` | RGBA16F, 1024 × 1536, several pictures in one | `uRiverTex` and the wakes of what stands in rivers. Read it **instead of** `uRiverTex`, not beside it: Photon's water program already uses 15 textures, and a graphics card need not offer more than 16. The river is the 256 × 256 texels from (0, 1024) on: for `uv` 0..1 in `uRiverBox` sample at `(vec2(0, 1024) + clamp(uv * 256.0, 0.5, 255.5)) / vec2(1024, 1536)`. The rest is laid out as told at the top of `td_photon_wake.glsl`. |
 
 ### Uniforms
 
@@ -330,6 +331,7 @@ All positions are world block coordinates, all heights block y.
 | `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
 | `vec4 uRiverBox` | x, y the north-west corner of `uRiverTex` in the world, relative to the camera's block; z its size in blocks (0: nothing there); w the waves' clock in cycles of 3.2 s (wraps at 256) |
 | `vec3 uWaterTint` | The biome's water colour (0..1, sRGB) at the nearest sea, or at the player where there is none: for programs that draw no water themselves |
+| `vec4 uWakeBox` | x, y the camera's block modulo 128, its place in the wakes' part of `uRiverWakeTex`; z how far from the camera that part is right, in blocks (0: nothing there); w 0 |
 | `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry (a pack should then not tilt rain itself) |
 
 ### Functions

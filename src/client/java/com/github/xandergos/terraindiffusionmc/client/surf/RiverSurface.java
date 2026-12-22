@@ -62,10 +62,10 @@ final class RiverSurface {
                 texels[k * 4] = f.dx * v * metre;
                 texels[k * 4 + 1] = f.dz * v * metre;
                 texels[k * 4 + 3] = 1f;
-                // the fast water itself is smooth and dark but for some streaks from 1.7 m/s on: what is white in rapids
-                // is the water below each drop
-                float t = Math.max(0, Math.min(1, (v - 1.6f) / 2.6f));
-                white[k] = t * t * (3 - 2 * t) * 0.2f;
+                // the fast water itself is smooth and dark, a few streaks aside from 2.5 m/s on: what is white in rapids is the
+                // water below each drop and behind each rock (WakeField)
+                float t = Math.max(0, Math.min(1, (v - 2.4f) / 3f));
+                white[k] = t * t * (3 - 2 * t) * 0.07f;
                 any = true;
             }
         }
