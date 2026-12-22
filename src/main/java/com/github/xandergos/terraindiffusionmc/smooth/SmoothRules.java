@@ -24,6 +24,7 @@ import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
@@ -140,6 +141,18 @@ public final class SmoothRules {
     public static boolean hangs(BlockState state) {
         Block b = state.getBlock();
         return b instanceof WallTorchBlock || b instanceof RedstoneWallTorchBlock || b instanceof BaseCoralWallFanBlock;
+    }
+
+    /** Whether a block that {@link #clings} is held by the block at a side of it. */
+    public static boolean holds(BlockState state, Direction side) {
+        if (hangs(state)) {
+            return state.getValue(BlockStateProperties.HORIZONTAL_FACING) == side.getOpposite();
+        }
+        return switch (state.getBlock()) {
+            case MultifaceBlock b -> MultifaceBlock.hasFace(state, side);
+            case VineBlock b -> side != Direction.DOWN && state.getValue(VineBlock.getPropertyForFace(side));
+            default -> side == Direction.DOWN;
+        };
     }
 
     /** Whether a block lies flat on the whole top of the one below: snow, a carpet. */

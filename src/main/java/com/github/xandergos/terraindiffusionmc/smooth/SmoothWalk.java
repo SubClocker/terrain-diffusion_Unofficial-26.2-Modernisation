@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.smooth;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.item.FallingBlockEntity;
 import net.minecraft.world.level.BlockGetter;
@@ -211,6 +212,32 @@ public final class SmoothWalk {
         Vec3 off = state.getOffset(pos);
         double top = at.getY() + 1, h = SmoothGround.height(level, pos.getX() + 0.5 + off.x, top, pos.getZ() + 0.5 + off.z);
         return Double.isNaN(h) || Math.abs(h - top) > 1 ? 0 : h - top;
+    }
+
+    /** How far something without a body is moved with the ground that carries or holds it, or that it hangs on. */
+    public static Vec3 carried(SurfaceStore store, BlockGetter level, BlockState state, BlockPos pos) {
+        if (!SmoothRules.clings(state)) {
+            double up = standing(store, level, state, pos);
+            return up == 0 ? Vec3.ZERO : new Vec3(0, up, 0);
+        }
+        double x = 0, y = 0, z = 0;
+        int n = 0;
+        for (Direction d : Direction.values()) {
+            if (!SmoothRules.holds(state, d)) {
+                continue;
+            }
+            int side = d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+            for (int i = 0; i < 4; i++, n++) {
+                int a = i & 1, b = i >> 1;
+                int move = store.corner(pos.getX() + (d.getAxis() == Direction.Axis.X ? side : a),
+                        pos.getY() + (d.getAxis() == Direction.Axis.Y ? side : d.getAxis() == Direction.Axis.X ? a : b),
+                        pos.getZ() + (d.getAxis() == Direction.Axis.Z ? side : b));
+                x += SurfaceView.moveX(move);
+                y += SurfaceView.moveY(move);
+                z += SurfaceView.moveZ(move);
+            }
+        }
+        return n == 0 || x == 0 && y == 0 && z == 0 ? Vec3.ZERO : new Vec3(x / n, y / n, z / n);
     }
 
     private static int floor(double v) {

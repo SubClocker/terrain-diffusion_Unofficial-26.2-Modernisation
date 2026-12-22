@@ -14,6 +14,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.BitSetDiscreteVoxelShape;
 import net.minecraft.world.phys.shapes.Shapes;
 import net.minecraft.world.phys.shapes.VoxelShape;
@@ -42,8 +43,8 @@ public final class SmoothOutline {
         if (SmoothWalk.shaped(store, state, pos)) {
             return new Moved(corners(store, pos));
         }
-        double up = SmoothWalk.standing(store, level, state, pos);
-        return up == 0 ? shape : shape.move(0, up, 0);
+        Vec3 by = SmoothWalk.carried(store, level, state, pos);
+        return by == Vec3.ZERO ? shape : shape.move(by.x, by.y, by.z);
     }
 
     /** What a shadow falls on: the block below as it is drawn now. */
@@ -59,15 +60,15 @@ public final class SmoothOutline {
             return;
         }
         float[] c = null;
-        float up = 0;
+        Vec3 by = Vec3.ZERO;
         if (SmoothWalk.shaped(store, state, pos)) {
             c = corners(store, pos);
-        } else if ((up = (float) SmoothWalk.standing(store, level, state, pos)) == 0) {
+        } else if ((by = SmoothWalk.carried(store, level, state, pos)) == Vec3.ZERO) {
             return;
         }
         float[] corners = c;
-        float lift = up;
-        parts.replaceAll(p -> new Part(p, corners, lift));
+        Vec3 move = by;
+        parts.replaceAll(p -> new Part(p, corners, move));
     }
 
     /** The eight corners of a block, by x + 2 y + 4 z, from its lowest corner. */
@@ -114,7 +115,7 @@ public final class SmoothOutline {
         }
     }
 
-    private record Part(BlockStateModelPart from, float @Nullable [] corners, float up) implements BlockStateModelPart {
+    private record Part(BlockStateModelPart from, float @Nullable [] corners, Vec3 by) implements BlockStateModelPart {
         @Override
         public List<BakedQuad> getQuads(@Nullable Direction side) {
             List<BakedQuad> all = from.getQuads(side), moved = new ArrayList<>(all.size());
@@ -127,7 +128,7 @@ public final class SmoothOutline {
 
         private Vector3fc move(Vector3fc p) {
             if (corners == null) {
-                return new Vector3f(p.x(), p.y() + up, p.z());
+                return new Vector3f(p.x() + (float) by.x, p.y() + (float) by.y, p.z() + (float) by.z);
             }
             float x = Math.clamp(p.x(), 0f, 1f), y = Math.clamp(p.y(), 0f, 1f), z = Math.clamp(p.z(), 0f, 1f);
             Vector3f to = new Vector3f();
