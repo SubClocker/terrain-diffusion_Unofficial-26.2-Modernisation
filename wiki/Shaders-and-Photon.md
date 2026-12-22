@@ -182,7 +182,7 @@ Each change is applied only if the exact spot it expects is found in Photon (onc
 | 6 | Wet ground and puddles that dry after the rain (see below) | `include/surface/rain_puddles.glsl`, `program/d4_deferred_shading.fsh` |
 | 7 | Sky light is dimmer under thick cloud and storms | `program/d0_sky_map.vsh` |
 | 8 | Photon's temperature, humidity and wind follow the weather where you stand | `include/weather/core.glsl` |
-| 9 | Plants and leaves sway with the wind speed plus gusts, in the terrain and shadow passes alike | `include/vertex/displacement.glsl` |
+| 9 | Plants and leaves sway with the wind speed plus gusts, in the terrain and shadow passes alike; the palm crowns, rosettes and low shrubs of [[Living Trees]] sway and let light through as leaves do | `include/vertex/displacement.glsl`, `block.properties` |
 | 10 | Clouds are drawn out to the edge of the drawn world | `include/sky/clouds/cumulus.glsl` |
 | 11 | The colour follows the temperature, and hot ground shimmers (see [Colour and temperature](#colour-and-temperature)) | `program/c19_color_grading.fsh` |
 | 12 | Clearer air in deep cold, hazier air in heat (Photon's clear-air aerosol haze; the fog of rain and snow is left alone) | `include/weather/fog.glsl` |

@@ -288,7 +288,7 @@ V("semi_desert_grassland", "mesquite_coppice_dunes", "Mesquite Coppice Dunes", g
 V("krummholz_treeline", "dwarf_mountain_pine", "Dwarf Mountain Pine Thicket", foliage="#3f6440",
   surf=dict(top=[(MOSS, fine(0.3)), (COARSE, fine(-1.0, -0.4)), PODZOL]))
 # Epirrita / Operophtera moth outbreaks in Finnmark: grey dead stems over a lush grass layer
-V("mountain_birch_woodland", "moth_killed_birch_woodland", "Moth-Killed Birch Woodland", grass="#9aa868",
+V("mountain_birch_woodland", "moth_killed_birch_woodland", "Inland Mountain Birch Woodland", grass="#9aa868",
   foliage="#9aa070", tags_remove={"is_forest"})
 # vertisols ("black cotton soil", turf) with Vachellia nilotica and V. tortilis
 V("thornveld", "black_clay_thornveld", "Black-Clay Turf Thornveld", grass="#9aa257",

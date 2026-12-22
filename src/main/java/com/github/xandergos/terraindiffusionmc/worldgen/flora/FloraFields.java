@@ -159,6 +159,11 @@ final class FloraFields {
         return fresh;
     }
 
+    /** The patch holding a column (single questions); null where the terrain is not ready. */
+    static FloraFields at(LocalTerrainProvider provider, int x, int z) {
+        return patch(provider, x & -P, z & -P);
+    }
+
     /** The fields of the n x n columns from (px, pz), computed from the tiles. */
     private FloraFields(LocalTerrainProvider provider, int px, int pz, int size) {
         this.provider = provider;

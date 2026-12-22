@@ -1,0 +1,131 @@
+# The seed of every woody species: species, item, and for species of worlds with living trees only the species whose
+# usual block tree stands for it elsewhere. Models, names and tags are made from the same table.
+picea norway_spruce_cone
+picea_mariana black_spruce_cone
+picea_sitchensis sitka_spruce_cone
+abies_lasiocarpa subalpine_fir_cone
+abies_alba silver_fir_cone
+tsuga western_hemlock_cone
+pseudotsuga douglas_fir_cone
+thuja red_cedar_cone
+sequoia redwood_cone
+sequoiadendron giant_sequoia_cone
+pinus_sylvestris scots_pine_cone
+pinus_ponderosa ponderosa_pine_cone
+pinus_palustris longleaf_pine_cone
+pinus_flexilis limber_pine_cone
+pinus_longaeva bristlecone_pine_cone
+pinus_cembra swiss_stone_pine_cone
+pinus_pinea umbrella_pine_cone
+pinus_edulis pinyon_pine_nuts
+juniperus_osteosperma utah_juniper_berries
+juniperus_communis juniper_berries
+larix larch_cone
+cupressus monterey_cypress_cone
+cupressus_sempervirens italian_cypress_cone
+taxodium bald_cypress_cone
+agathis kauri_cone
+podocarpus totara_berry
+quercus oak_acorn
+fagus beechnut
+acer maple_key
+tilia linden_nutlet
+carpinus hornbeam_key
+quercus_old ancient_oak_acorn
+betula silver_birch_catkin
+populus_tremula aspen_fluff
+alnus alder_cone
+salix willow_fluff
+populus_deltoides cottonwood_fluff
+notholithocarpus tanoak_acorn
+prunus cherry_pit
+quercus_virginiana live_oak_acorn
+quercus_ilex holm_oak_acorn
+quercus_suber cork_oak_acorn
+olea olive
+laurus bay_laurel_berry
+eucalyptus mountain_ash_gumnut
+eucalyptus_mallee mallee_gumnut
+nothofagus southern_beech_nut
+dipterocarp meranti_nut
+ceiba kapok_pod
+tectona teak_nut
+semi_evergreen terminalia_key
+brachystegia miombo_pod
+colophospermum mopane_pod
+vachellia umbrella_thorn_pod
+adansonia baobab_fruit
+ficus fig
+montane_cloud cloud_forest_drupe
+cyathea tree_fern_spores
+polylepis quenua_nutlets
+dendrosenecio giant_groundsel_seeds
+cocos coconut
+phoenix date
+washingtonia fan_palm_fruit
+nypa nipa_fruit
+rhizophora red_mangrove_propagule
+yucca joshua_tree_pod
+pinus_tropical tropical_pine_cone
+quercus_montane cloud_oak_acorn
+artemisia sagebrush_seeds
+saltbush saltbush_seeds
+larrea creosote_seeds
+haloxylon saxaul_seeds
+adenostoma chamise_seeds
+arctostaphylos manzanita_berries
+ceanothus ceanothus_seeds
+quercus_scrub scrub_oak_acorn
+protea protea_seeds
+prosopis mesquite_pod
+corylus hazelnut
+rhododendron rhododendron_capsule
+ilex inkberry
+psychotria wild_coffee_berry
+serenoa saw_palmetto_berries
+salix_arctica arctic_willow_fluff
+betula_nana dwarf_birch_catkin
+carnegiea saguaro_fruit
+cylindropuntia cholla_joint
+cactaceae barrel_cactus_fruit
+chamaerops dwarf_fan_palm_fruit washingtonia
+sabal cabbage_palm_fruit washingtonia
+roystonea royal_palm_fruit cocos
+elaeis oil_palm_fruit phoenix
+raphia raffia_palm_fruit phoenix
+hyphaene doum_nut phoenix
+euterpe acai_berries cocos
+ulmus elm_key tilia
+fraxinus ash_key tilia
+castanea chestnut quercus
+platanus plane_seed_ball acer
+liquidambar sweetgum_ball acer
+liriodendron tulip_tree_key tilia
+magnolia magnolia_cone laurus
+araucaria monkey_puzzle_nut podocarpus
+sorbus rowan_berries corylus
+ilex_aquifolium holly_berries laurus
+taxus yew_berry thuja
+ceratonia carob_pod olea
+argania argan_nut olea
+aloidendron quiver_tree_seeds yucca
+cecropia cecropia_seeds semi_evergreen
+sambucus elderberries corylus
+crataegus hawthorn_berries corylus
+buxus box_capsule ilex
+boswellia frankincense_seeds vachellia
+tamarix tamarisk_seeds haloxylon
+banksia banksia_cone protea
+xanthorrhoea grass_tree_seeds yucca
+dracaena dragon_tree_berries yucca
+pandanus screw_pine_fruit cocos
+erica_arborea tree_heath_seeds adenostoma
+cistus rockrose_capsule ceanothus
+pistacia mastic_berries arctostaphylos
+lavandula lavender_seeds artemisia
+rosmarinus rosemary_seeds artemisia
+ulex gorse_pod ceanothus
+cytisus broom_pod ceanothus
+fouquieria ocotillo_seeds larrea
+opuntia prickly_pear_fruit cylindropuntia
+agave agave_seeds cactaceae
