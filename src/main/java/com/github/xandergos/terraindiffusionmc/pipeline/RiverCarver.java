@@ -612,7 +612,9 @@ final class RiverCarver {
                         float target = h + (bar - h) * wgt;
                         if (target < h) {
                             h = target;
-                            if (wgt >= 0.5f && yOf(toShort(h), scale) <= yw + 1) flow[p] = BAR;
+                            // (relief version 7: plants hold its landward side in patches, not along a line)
+                            float bare = v7 ? 0.6f + 0.3f * BED.GetNoise(bx, bz) + 0.25f * BANK.GetNoise(2.5f * bx, 2.5f * bz) : 0.5f;
+                            if (wgt >= bare && yOf(toShort(h), scale) <= yw + 1) flow[p] = BAR;
                         }
                     }
                 }
