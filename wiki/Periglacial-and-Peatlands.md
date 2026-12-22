@@ -52,12 +52,17 @@ position, so the patterns are seamless across chunk and tile borders.
 |----------|--------|
 | 1        | polygon ground, alpine fellfield, polar desert |
 | 0.9      | high-arctic tundra |
-| 0.8      | alpine tundra |
 | 0.7      | nunataks |
 | 0.5      | afroalpine moorland (needle-ice sorting) |
+| 0.45     | alpine tundra |
 | 0.4      | kobresia meadow, alpine steppe, puna desert, shrub tundra |
 | 0.3      | dry valleys |
 | 0.2      | tussock and wet sedge tundra |
+
+Above 0.45 the fine ground between the stones is bare; up to there the turf stays closed and only the stones show.
+Alpine tundra is on the turf side: plants cover 15-50 % of a fellfield, and
+[above 50 % it is another plant community](https://research.fs.usda.gov/sites/default/files/feis/bps/11430_9_19_21_28.pdf).
+On four real alpine sites grass and moss cover 62 % of the ground in the alpine tundra and 1 % in the fellfield (without the plants that grow on it).
 
 Sorting also needs freeze-thaw and moisture:
 
