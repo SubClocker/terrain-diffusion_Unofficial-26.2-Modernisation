@@ -119,18 +119,19 @@ pixels the flat water covers, and a breaker stands above them against the sky an
 The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
 are not loaded, in height, colour and foam. The wet sand's edge is worked out for each pixel from the distance to it.
 
-**What it costs.** Counted in the test scenes (854 × 480, without a shader pack), so not dependent on the computer:
+**What it costs.** Counted in the test scenes (a beach seen from its top and from above, a rock coast; 854 × 480, without a
+shader pack), so not dependent on the computer:
 
 | Breaking Waves | Vertices | Triangles | Sent to the graphics card per rebuild |
 |---|---|---|---|
-| Low | 3000 to 3500 | 4800 to 4900 | 210 to 240 kB |
-| Medium | 5900 to 7700 | 9500 to 10000 | 410 to 510 kB |
-| High | 11000 to 15000 | 17000 to 18500 | 760 to 970 kB |
+| Low | 2400 to 4000 | 3200 to 4700 | 160 to 260 kB |
+| Medium | 4800 to 7700 | 6100 to 9300 | 340 to 500 kB |
+| High | 8500 to 13900 | 11200 to 17100 | 600 to 910 kB |
 
 - The sheet lies over 50 % of the screen for a player on the beach who looks at the sea, and each of its pixels is worked out
-  once (1.0 to 1.06 times). A pixel reads the water's texture once and the foam's patterns up to six times; a river's
+  once (1.0 to 1.15 times). A pixel reads the water's texture once and the foam's patterns up to six times; a river's
   surface reads them up to twelve times.
-- It is rebuilt at most 75 times a second, on its own thread (2 to 4.5 ms), and not at all while nothing moves. Paths out of
+- It is rebuilt at most 75 times a second, on its own thread (1 to 4 ms), and not at all while nothing moves. Paths out of
   view are left out, and paths further off have fewer points.
 - *Off* works nothing out, sends nothing and draws nothing.
 
