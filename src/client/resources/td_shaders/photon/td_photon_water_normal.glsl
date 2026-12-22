@@ -177,21 +177,15 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     vec2 g = -s.normal.xz / max(s.normal.y, 0.2);
     vec2 relief;
     float light;
-    float foam = td_foam(td_wave_scene.xz, td_surf0.x, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
-    // white water in the roller and the lip is thick: lumps of it, tumbling (their pattern moves with the wave)
-    float roll = smoothstep(0.75, 1.0, td_surf0.x);
-    if (roll > 0.0) {
-        float near = 1.0 - smoothstep(0.05, 0.3, td_wave_footprint);
-        vec2 q = vec2(td_surf1.x * 1.3, td_surf1.y * 0.45);
-        float n1 = td_wave_vnoise(q * 1.7 + 3.0, 81u), n2 = td_wave_vnoise(q * 4.1, 82u);
-        light = mix(light, 0.72 + 0.42 * mix(0.5, 0.6 * n1 + 0.4 * n2, near), roll);
-        relief += roll * near * vec2(n1 - 0.5, n2 - 0.5) * 0.9;
-        foam = max(foam, roll);
-    }
+    float foam = td_surf_foam(td_wave_scene.xz, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
     g = mix(g, g * 0.3, foam) - relief;
     // the slopes laid onto the mesh's surface
     vec3 t = normalize(vec3(n0.y, -n0.x, 0.0) + vec3(1e-4, 0.0, 0.0)), b = normalize(cross(t, n0));
     vec3 n = normalize(n0 - t * g.x * sign(t.x + 1e-5) - b * g.y * sign(b.z + 1e-5));
+    n = td_surf_streaks(n, n0, td_wave_footprint);
+    // no facet that is seen turns away from the viewer
+    vec3 v = normalize(td_wave_scene);
+    n = normalize(n - v * max(dot(n, v) + 0.04, 0.0));
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;

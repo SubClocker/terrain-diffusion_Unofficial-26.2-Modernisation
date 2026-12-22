@@ -50,6 +50,17 @@ vec3 td_foam_noise(vec2 scene_xz, int k, uint salt) {
     return vec3(a + k1 * u.x + k2 * u.y + k4 * u.x * u.y, float(k) * du * (vec2(k1, k2) + k4 * u.yx));
 }
 
+// Value noise with cells of 1 << shift blocks.
+float td_foam_patches(vec2 scene_xz, int shift, uint salt) {
+    ivec2 whole = cameraPositionInt.xz >> shift, rest = cameraPositionInt.xz - (whole << shift);
+    vec2 q = (vec2(rest) + cameraPositionFract.xz + scene_xz) / float(1 << shift);
+    vec2 i = floor(q), f = q - i;
+    ivec2 c = whole + ivec2(i);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(td_foam_hash(c, salt), td_foam_hash(c + ivec2(1, 0), salt), f.x),
+               mix(td_foam_hash(c + ivec2(0, 1), salt), td_foam_hash(c + ivec2(1, 1), salt), f.x), f.y);
+}
+
 // Distance from the edges of a cellular pattern (0 on an edge, about 0.5 in a cell's middle), k cells per block.
 float td_foam_cells(vec2 scene_xz, vec2 warp, float k, uint salt) {
     int ki = max(int(k), 1);
@@ -77,62 +88,160 @@ float td_foam(vec2 scene_xz, float density, float footprint, out vec2 relief, ou
     relief = vec2(0.0);
     light = 1.0;
     if (density <= 0.004) return 0.0;
-    vec3 big = td_foam_noise(scene_xz, 1, 61u);
-    vec3 mid = td_foam_noise(scene_xz, 3, 62u);
-    float near = 1.0 - smoothstep(0.05, 0.30, footprint);
+    vec3 n1 = td_foam_noise(scene_xz, 1, 61u), n2 = td_foam_noise(scene_xz.yx * vec2(1.0, -1.0), 1, 66u);
+    vec3 n3 = td_foam_noise(scene_xz, 3, 62u);
+    float near = 1.0 - smoothstep(0.04, 0.22, footprint);
     // patches: thicker here, thinner there
-    float d = clamp(density * (0.55 + 0.9 * big.x), 0.0, 1.0);
-    d = mix(d, 1.0, smoothstep(0.80, 1.0, density));
-    vec2 warp = (big.yz * 0.30 + mid.yz * 0.10);
-    float e1 = td_foam_cells(scene_xz, warp, 1.0, 63u);
-    float cover = e1;
+    float large = 0.55 * td_foam_patches(scene_xz, 2, 58u) + 0.45 * td_foam_patches(scene_xz + 0.5 * vec2(n1.x, n2.x), 1, 59u);
+    float d = clamp(density * (0.16 + 0.55 * mix(n1.x, n3.x, 0.35) + 1.5 * smoothstep(0.25, 0.80, large)), 0.0, 1.0);
+    d = mix(d, 1.0, smoothstep(0.82, 1.0, density));
+    // thin foam comes in shreds
+    d *= mix(smoothstep(0.18, 0.62, n3.x * 0.6 + n1.x * 0.4), 1.0, smoothstep(0.15, 0.6, d));
+    // the net, pulled out of shape by the eddies under it
+    vec2 warp = vec2(n1.x, n2.x) * 1.5 + 0.55 * vec2(n3.x, td_foam_noise(scene_xz, 2, 67u).x);
+    float e = td_foam_cells(scene_xz, warp, 2.0, 63u), fine = 0.5, cover = e;
     if (near > 0.0) {
-        float e2 = td_foam_cells(scene_xz + 0.05 * mid.yz, warp * 1.7, 3.0, 64u);
-        cover = mix(e1, min(e1 * 0.75 + 0.12, 0.55 * e1 + 0.65 * e2), near);
+        float e2 = td_foam_cells(scene_xz, 2.0 * warp, 5.0, 64u), e3 = td_foam_cells(scene_xz, vec2(n3.x), 13.0, 65u);
+        fine = td_foam_noise(scene_xz, 11, 68u).x;
+        // a smaller net in the lines and the thinner water of the large one, and the bubbles' own holes
+        cover = mix(e, min(e + 0.22 * (fine - 0.5), 0.45 * e + 0.45 * e2 + 0.10) + 0.12 * (0.45 - e3), near);
     }
     // the share of the pattern below a threshold t is close to 1 - exp(-(t / 0.27)^1.35): the threshold for d of it
     float t = 0.27 * pow(-log(max(1.0 - 0.97 * d, 0.03)), 0.74);
-    float soft = 0.05 + 0.10 * d + footprint * 0.5;
+    float soft = 0.03 + 0.07 * d + footprint * 0.4;
     float c = 1.0 - smoothstep(t - soft, t + soft, cover);
-    c *= smoothstep(0.0, 0.06, d);
-    // bubbles: lit from above, darker between the lumps
-    vec3 fine = td_foam_noise(scene_xz, 9, 65u);
-    float lump = mix(0.5, mid.x * 0.6 + fine.x * 0.4, near);
-    relief = (mid.yz * 0.16 + fine.yz * 0.05 * near) * near;
-    light = 0.74 + 0.42 * lump * mix(1.0, 0.6 + 0.4 * c, near);
+    // thin foam is a veil, thick foam a cushion of bubbles
+    c *= smoothstep(0.0, 0.05, d) * (0.62 + 0.38 * smoothstep(0.0, 0.16, t - cover));
+    float lump = 0.6 * n3.x + 0.4 * fine;
+    relief = (n3.yz * 0.10 + near * 0.05 * td_foam_noise(scene_xz, 7, 69u).yz) * c * near;
+    light = 0.86 + 0.20 * mix(0.5, lump, near);
     return c;
 }
 
 // Colour (reflectance) of the light that comes back out of water full of bubbles: the red goes first.
-const vec3 TD_AERATED = vec3(0.17, 0.42, 0.40);
+const vec3 TD_AERATED = vec3(0.21, 0.40, 0.37);
 
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
 in vec4 td_surf0;   // foam, air, thickness (blocks), kind
 in vec4 td_surf1;   // u, v, 1 on the surf mesh, 1 spray
 in vec3 td_surf_normal;
 
+// (the pattern of the mist moves from frame to frame: temporal anti-aliasing makes it smooth)
+#if !defined TD_SURF_FRAME
+uniform int frameCounter;
+#define TD_SURF_FRAME float(frameCounter & 63)
+#endif
+
 bool td_surf_on() { return td_surf1.z > 0.5; }
 
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
-    float n = abs(dot(normalize(td_surf_normal), direction_world));
-    layer_dist = min(layer_dist, td_surf0.z / max(n, 0.18));
+    vec3 up = normalize(td_surf_normal);
+    float n = abs(dot(up, direction_world));
+    // seen through its face, the light has come level through the wave, not up from the ground
+    layer_dist = max(layer_dist, 1.3 * td_surf0.z * smoothstep(0.02, 0.35, 1.0 - abs(up.y)));
+    // (the thin lip shows no clear view of what lies behind it: its surface is rough)
+    layer_dist = min(layer_dist, max(td_surf0.z, 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y)) / max(n, 0.18));
 }
 
-// Spray: a puff of drops, each a dot of the noise that the puff thins out. False: nothing here.
+float td_surf_vnoise(vec2 q, uint salt) {
+    vec2 i = floor(q), f = q - i;
+    ivec2 c = ivec2(i);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(td_foam_hash(c, salt), td_foam_hash(c + ivec2(1, 0), salt), f.x),
+               mix(td_foam_hash(c + ivec2(0, 1), salt), td_foam_hash(c + ivec2(1, 1), salt), f.x), f.y);
+}
+
+float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
+
+// The water a standing wave draws up its face is combed into streaks that run up and down it; n0: the mesh's normal.
+vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
+    float steep = smoothstep(0.12, 0.6, 1.0 - n0.y) * (1.0 - smoothstep(0.3, 0.8, td_surf0.x));
+    if (steep <= 0.0) return n;
+    vec2 q = td_surf1.xy * vec2(1.0, 0.16);
+    q.x += 0.5 * td_surf_vnoise(td_surf1.xy * vec2(0.7, 0.45), 91u);
+    float slope = 0.0, k = 1.3, comb = 0.0, amp = 0.5;
+    for (int o = 0; o < 4; o++) {
+        float seen = 1.0 - smoothstep(0.25, 0.6, footprint * k);
+        if (seen <= 0.0) break;
+        slope += seen * (td_surf_vnoise(q * k + vec2(0.12, 0.0), 92u + uint(o)) - td_surf_vnoise(q * k - vec2(0.12, 0.0), 92u + uint(o)));
+        comb += amp * seen * (2.0 * td_surf_vnoise(q * k, 92u + uint(o)) - 1.0);
+        amp *= 0.7;
+        k *= 2.3;
+    }
+    td_surf_comb = clamp(comb, -1.0, 1.0) * steep;
+    vec3 along = normalize(vec3(-n0.z, 0.0, n0.x) + vec3(1e-5, 0.0, 0.0));
+    return normalize(n + along * slope * 0.55 * steep);
+}
+
+// Heaped round puffs that grow into each other (x, about 0..1) and the slope of them (yz).
+vec3 td_surf_lumps(vec2 q, uint salt) {
+    vec2 i = floor(q), f = q - i, to = vec2(0.0);
+    ivec2 c = ivec2(i);
+    float sum = 0.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            ivec2 o = ivec2(x, y);
+            vec2 r = f - vec2(o) - td_foam_hash2(c + o, salt);
+            float w = exp(-9.0 * dot(r, r));
+            sum += w;
+            to += w * r;
+        }
+    }
+    return vec3(clamp(1.0 + log(sum) / 9.0, 0.0, 1.0), -2.0 * to / sum);
+}
+
+/*
+    The surf's foam at a pixel: the net the waves leave behind them, and the roller's thick white water: froth heaped on
+    froth down to the hand's size, tumbling with the wave (their pattern lies in the sheet's own coordinates), with
+    wells of green water between the heaps where it is thinner.
+*/
+float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float light) {
+    float foam = td_foam(scene_xz, td_surf0.x, footprint, relief, light);
+    float roll = smoothstep(0.66, 0.95, td_surf0.x);
+    if (roll > 0.0) {
+        vec2 q = td_surf1.xy + 0.35 * vec2(td_surf_vnoise(td_surf1.xy * 1.3, 83u), td_surf_vnoise(td_surf1.xy * 1.3 + 9.0, 84u));
+        float k = 2.6, sum = 0.0, lump = 0.0, grain = 0.0;
+        vec2 slope = vec2(0.0);
+        for (int o = 0; o < 4; o++) {
+            // (no octave finer than the pixels can show)
+            float seen = 1.0 - smoothstep(0.25, 0.70, footprint * k);
+            vec3 h = seen > 0.0 ? td_surf_lumps(q * k, 81u + uint(o)) : vec3(0.74, 0.0, 0.0);
+            lump += 0.25 * mix(0.74, h.x, seen);
+            slope += h.yz * seen * 0.09;
+            q += (h.yz * 0.20 + 0.3 * td_surf_vnoise(q * k * 0.7, 90u + uint(o))) / k;
+            q = mat2(0.8, 0.6, -0.6, 0.8) * q + 3.7;
+            slope = mat2(0.8, 0.6, -0.6, 0.8) * slope;
+            float kg = 6.5 * k / 2.6, sg = 1.0 - smoothstep(0.25, 0.70, footprint * kg);
+            grain += 0.25 * mix(0.5, td_surf_vnoise(q * kg, 87u + uint(o)), sg);
+            k *= 2.2;
+        }
+        light = mix(light, clamp(0.16 + 0.62 * lump + 0.62 * grain, 0.0, 1.08), roll);
+        relief = mix(relief, -slope, roll);
+        // green water shows between the clots, the more the thinner the froth
+        float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
+        float froth = 1.0 - 0.8 * smoothstep(0.02, -0.12, grain + 0.35 * (lump - 0.74) - mix(0.30, 0.46, thin));
+        foam = mix(foam, froth, roll);
+    }
+    return foam;
+}
+
+// Spray: a puff of round drops in a mist that lets a part of the pixels through. False: nothing here.
 bool td_surf_spray() {
     vec2 q = td_surf1.xy;
-    float r = dot(q, q), a = td_surf0.x * (1.0 - smoothstep(0.1, 1.0, r));
-    float k = 46.0;
-    vec2 g = q * k * 0.5 + td_surf0.y * 37.0;
-    float drops = td_foam_hash(ivec2(floor(g)), 71u);
-    vec2 c = q * 4.0 + td_surf0.y * 11.0;
-    vec2 ci = floor(c), cf = c - ci;
-    cf = cf * cf * (3.0 - 2.0 * cf);
-    float clump = mix(mix(td_foam_hash(ivec2(ci), 72u), td_foam_hash(ivec2(ci) + ivec2(1, 0), 72u), cf.x),
-                      mix(td_foam_hash(ivec2(ci) + ivec2(0, 1), 72u), td_foam_hash(ivec2(ci) + ivec2(1, 1), 72u), cf.x), cf.y);
-    return drops < a * smoothstep(0.25, 0.75, clump) * 1.5;
+    float r = dot(q, q), seed = td_surf0.y * 255.0, a = td_surf0.x * (1.0 - smoothstep(0.15, 1.0, r));
+    float clump = 0.65 * td_surf_vnoise(q * 2.5 + seed * 3.7, 72u) + 0.35 * td_surf_vnoise(q * 7.0 + seed * 1.3, 73u);
+    a *= smoothstep(0.30, 0.72, clump);
+    if (a < 0.01) return false;
+    // drops: few large ones, many small
+    float turn = seed * 6.2832;
+    vec2 g = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q * 21.0 + seed * 17.0, i = floor(g), f = g - i;
+    vec2 h = td_foam_hash2(ivec2(i), 71u);
+    float size = 0.08 + 0.26 * h.x * h.x * h.x;
+    if (td_foam_hash(ivec2(i), 74u) < 1.1 * a && length(f - 0.25 - 0.5 * h.yx) < size) return true;
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + 0.618034 * TD_SURF_FRAME);
+    return grain < 0.55 * a;
 }
 
 /*
@@ -148,8 +257,9 @@ vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
     vec3 through = exp(-absorption * (0.6 + 1.6 * th));
     float toward = clamp(0.5 - 0.5 * LoV, 0.0, 1.0);
     float phase = (0.05 + 0.55 * pow(toward, 5.0)) * (1.0 - 0.6 * clamp(NoL, 0.0, 1.0));
-    float mass = 1.0 - exp(-1.8 * th);
-    return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x);
+    // (bubbles and sand in the wave take the more of it the thicker it is)
+    float mass = (1.0 - exp(-2.5 * th)) * exp(-0.75 * th * (1.0 + 0.6 * td_surf_comb));
+    return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x) * (1.0 + 0.45 * td_surf_comb);
 }
 #endif
 
