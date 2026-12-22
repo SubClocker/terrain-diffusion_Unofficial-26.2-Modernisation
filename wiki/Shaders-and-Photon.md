@@ -328,6 +328,7 @@ All positions are world block coordinates, all heights block y.
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 | `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
 | `vec4 uRiverBox` | x, y the north-west corner of `uRiverTex` in the world, relative to the camera's block; z its size in blocks (0: nothing there); w the waves' clock in cycles of 3.2 s (wraps at 256) |
+| `vec3 uWaterTint` | The biome's water colour (0..1, sRGB) at the nearest sea, or at the player where there is none: for programs that draw no water themselves |
 | `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry (a pack should then not tilt rain itself) |
 
 ### Functions

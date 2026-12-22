@@ -243,7 +243,8 @@ vec3 get_water_normal(
     bool flowing_water
 ) {
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
-    if (td_surf_on()) return td_surf_water_normal(world_pos, flat_normal, skylight);
+    // (where the sheet carries no wave of its own it is the sea itself, drawn as the blocks beside it)
+    if (td_surf_on() && (td_surf0.w > 0.001 || td_surf1.w != 0.0)) return td_surf_water_normal(world_pos, flat_normal, skylight);
 #endif
     if (td_waves_on() && td_wave_has_context && abs(flat_normal.y) > 0.5) {
         TdRiver river = td_river(td_wave_scene.xz);
