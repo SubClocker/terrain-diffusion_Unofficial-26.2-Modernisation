@@ -18,19 +18,24 @@ in vec3 tint;
 
 out vec4 fragColor;
 
-float hash(vec2 c) {
-    c = mod(c, 256.0);
+// (the noise repeats every 256 blocks, like the coordinates it is given: per cells of 1 / k block, w = 256 k cells)
+float hash(vec2 c, float w) {
+    c = mod(c, w);
     uint h = uint(c.x) * 0x8da6b343u ^ uint(c.y) * 0xd8163841u;
     h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
     h = (h ^ (h >> 12u)) * 0x297a2d39u;
     return float((h ^ (h >> 15u)) & 0xffffu) / 65535.0;
 }
 
-float noise(vec2 q) {
+float hash(vec2 c) { return hash(c, 256.0); }
+
+float noise(vec2 q, float w) {
     vec2 i = floor(q), f = q - i;
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+    return mix(mix(hash(i, w), hash(i + vec2(1.0, 0.0), w), f.x), mix(hash(i + vec2(0.0, 1.0), w), hash(i + vec2(1.0, 1.0), w), f.x), f.y);
 }
+
+float noise(vec2 q) { return noise(q, 256.0); }
 
 // Distance from the edges of a cellular pattern: foam breaks up into a net of lines.
 float cells(vec2 q) {
@@ -46,6 +51,19 @@ float cells(vec2 q) {
     return sqrt(f2) - sqrt(f1);
 }
 
+// The foam's cover at a place for a mean cover of density: a sheet, then a net round holes, then shreds, in patches.
+float shreds(vec2 p, float density) {
+    if (density < 0.01) return 0.0;
+    float n1 = noise(p), n3 = noise(p * 3.0), large = 0.55 * noise(p * 0.25 + 0.2, 64.0) + 0.45 * noise(p * 0.5 + 0.3 * n1, 128.0);
+    float d = clamp(density * (0.16 + 0.55 * mix(n1, n3, 0.35) + 1.5 * smoothstep(0.25, 0.80, large)), 0.0, 1.0);
+    d = mix(d, 1.0, smoothstep(0.82, 1.0, density));
+    d *= mix(smoothstep(0.18, 0.62, 0.6 * n3 + 0.4 * n1), 1.0, smoothstep(0.15, 0.6, d));
+    vec2 warp = 1.5 * vec2(n1, noise(p + 31.0)) + 0.55 * vec2(n3, noise(p * 2.0 + 57.0));
+    float e = cells(p * 2.0 + warp), cover = min(e, 0.45 * e + 0.45 * cells(p * 5.0 + 2.0 * warp) + 0.10);
+    float t = 0.27 * pow(-log(max(1.0 - 0.97 * d, 0.03)), 0.74);
+    return (1.0 - smoothstep(t - 0.07, t + 0.07, cover)) * smoothstep(0.0, 0.05, d);
+}
+
 /*
     A river's surface: streaks and foam that run with it at its speed (across: its flow, blocks/s). Two patterns, each
     carried along for 3.2 s and faded out before it is put back, take turns. x streaks, y foam, 0..1.
@@ -58,12 +76,16 @@ vec2 running(vec2 px, float white) {
         float t = fract(cycle + 0.5 * float(i)), w = 1.0 - abs(2.0 * t - 1.0);
         vec2 q = px - across * (t - 0.5) * 3.2 + float(i) * 37.0;
         // drawn out along the flow
-        float s = 0.0;
-        for (int k = -2; k <= 2; k++) s += noise((q + dir * float(k) * (0.25 + 0.12 * speed)) * 3.0);
-        float c = min(cells(q + 0.4 * noise(q * 2.0)), 0.6 * cells(q * 3.0) + 0.15);
-        sum += w * vec2(smoothstep(0.60, 0.74, s / 5.0), 1.0 - smoothstep(0.02, 0.10, c - 0.34 * white));
+        float s = 0.0, m = 0.0;
+        for (int k = -3; k <= 3; k++) {
+            vec2 o = dir * float(k);
+            s += noise((q + o * (0.18 + 0.09 * speed)) * 3.0);
+            m += noise((q + o * 0.62) * 2.0);
+        }
+        float want = white * mix(0.15 + 1.25 * smoothstep(0.34, 0.66, m / 7.0), 1.25, smoothstep(0.80, 0.97, white));
+        sum += w * vec2(smoothstep(0.55, 0.68, s / 7.0), shreds(q, want));
     }
-    return sum * vec2(smoothstep(0.4, 2.5, speed), smoothstep(0.02, 0.3, white));
+    return sum * vec2(smoothstep(0.1, 1.6, speed), 1.0);
 }
 
 void main() {
@@ -73,12 +95,14 @@ void main() {
     vec2 px = floor(world * 16.0) / 16.0;
     vec4 color;
     if (spray) {
-        float r = dot(across, across);
-        if (hash(floor(across * 5.0) + floor(surf.g * 200.0)) > surf.r * (1.0 - smoothstep(0.1, 1.0, r)) * 1.4) discard;
-        color = vec4(light * 0.95, 0.85);
+        // drops in the game's pixels, thick in the puff's middle and in clumps
+        float seed = floor(surf.g * 255.0), a = surf.r * (1.0 - smoothstep(0.1, 1.0, dot(across, across)));
+        a *= smoothstep(0.25, 0.75, noise(across * 3.0 + 40.0 + seed));
+        if (hash(floor(across * 15.0) + 100.0 + seed) > 0.85 * a) discard;
+        color = vec4(light * (0.86 + 0.14 * hash(floor(across * 15.0) + 50.0)), 0.95);
     } else if (surf.a > 0.4) {
         vec2 run = running(px, surf.r * TextureMat[1].w) * surf.g;
-        float c = max(0.32 * run.x, run.y);
+        float c = max(0.36 * run.x, run.y);
         // (the game draws the water itself where nothing is)
         if (c < 0.03) discard;
         vec4 water = textureLod(Sampler0, TextureMat[0].xy + fract(world) * TextureMat[0].zw, 0.0) * vec4(tint, 1.0);
@@ -98,12 +122,16 @@ void main() {
         float alpha = mix(water.a, 0.92, max(0.6 * surf.g, 0.7 * steep));
         float foam = surf.r * TextureMat[1].w;
         if (foam > 0.01) {
-            float d = clamp(foam * (0.55 + 0.9 * noise(px)), 0.0, 1.0);
-            d = mix(d, 1.0, smoothstep(0.8, 1.0, foam));
-            float t = 0.27 * pow(-log(max(1.0 - 0.97 * d, 0.03)), 0.74);
-            float e = min(cells(px + 0.4 * noise(px * 2.0)), 0.6 * cells(px * 3.0) + 0.15);
-            float c = 1.0 - smoothstep(t - 0.08, t + 0.08, e);
-            lit = mix(lit, light * (0.82 + 0.18 * noise(px * 4.0)) * (0.80 + 0.20 * n.y), c);
+            float c = shreds(px, foam), grain = noise(px * 4.0);
+            // the roller: froth in clots that tumble with the wave (across: the way along the shore and over the wave)
+            float roll = smoothstep(0.66, 0.95, foam);
+            if (roll > 0.0) {
+                vec2 q = floor(across * 16.0) / 16.0;
+                float clot = 0.30 * noise(q * 2.0) + 0.35 * noise(q * 5.0 + 13.0) + 0.35 * noise(q * 11.0 + 29.0);
+                grain = mix(grain, smoothstep(0.25, 0.70, clot), roll);
+                c = mix(c, 1.0 - 0.7 * smoothstep(0.34, 0.24, clot), roll);
+            }
+            lit = mix(lit, light * (0.74 + 0.24 * grain) * (0.84 + 0.16 * n.y), c);
             alpha = mix(alpha, 1.0, c);
         }
         color = vec4(lit, alpha);
