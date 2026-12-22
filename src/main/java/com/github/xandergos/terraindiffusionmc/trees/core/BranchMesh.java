@@ -140,8 +140,15 @@ public final class BranchMesh {
         }
     }
 
+    /** Sides of a trunk wider than a block. One number for all, or the layers would not meet where the thickness changes. */
+    private static final int TRUNK = 16;
+
     static int sides(int radius) {
-        return radius <= 1 ? 4 : radius == 2 ? 6 : radius <= 6 ? 8 : radius <= 10 ? 10 : radius <= 14 ? 12 : radius <= 22 ? 16 : 20;
+        return radius <= 1 ? 4 : radius == 2 ? 6 : radius <= 6 ? 8 : 10;
+    }
+
+    private int sidesOf(int radius) {
+        return !ribs ? sides(radius) : radius >= 5 ? 20 : radius >= 3 ? 16 : 12;
     }
 
     // ------------------------------------------------------------------ branches
@@ -192,7 +199,9 @@ public final class BranchMesh {
         }
         // roots and fallen wood lie on the ground, not half a block above it
         if (Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
-            cy = y + r * (0.35f / 16f);
+            // thin roots half in it, stems on it
+            float up = Math.max(0.35f, Math.min(0.9f, 0.35f + (r - 3) * 0.2f));
+            cy = Math.max(y + r * (0.35f / 16f), cy - 0.5f + r * up / 16f);
         }
         o.x = cx - ox;
         o.y = cy - oy;
@@ -201,9 +210,9 @@ public final class BranchMesh {
     }
 
     private void branch(int x, int y, int z, int w) {
-        int dir = Wood.dir(w), r = Wood.radius(w), n = sides(r);
+        int dir = Wood.dir(w), r = Wood.radius(w);
         ribs = v.ribbed(w);
-        if (ribs) n = r >= 5 ? 20 : r >= 3 ? 16 : 12;
+        int n = sidesOf(r), from = n;
         int px = x + Dirs.DX[dir], py = y + Dirs.DY[dir], pz = z + Dirs.DZ[dir];
         node(x, y, z, w, a);
         boolean tip = !a.hasMain;
@@ -234,6 +243,7 @@ public final class BranchMesh {
             node(px, py, pz, pw, b);
             if (Dirs.DY[dir] == 1 && r >= 3 && !ribs) plate(x, y, z, px, py, pz, dir, r);
             if (!(b.hasMain && b.mx == x && b.my == y && b.mz == z)) side(ax, ay, az, r);
+            else from = sidesOf(Wood.radius(pw));
         } else {
             int cx = px, cz = pz, cw = pw;
             if (pk == Wood.SHELL) {
@@ -243,6 +253,7 @@ public final class BranchMesh {
             }
             if (pk == Wood.CORE && py == y - 1 && coreNear(px, py + 1, pz) == 0) {
                 trunkTop(px, py, pz, Wood.radius(pw), b);
+                from = ribs ? n : TRUNK;
             } else {
                 b.x = 0.5f * (px + cx) + 0.5f - ox;
                 b.z = 0.5f * (pz + cz) + 0.5f - oz;
@@ -253,7 +264,7 @@ public final class BranchMesh {
         }
         if (tip && Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
             // a root dives into the ground
-            tube(b, a, n);
+            tube(b, from, a, n);
             c.x = a.x + a.nx * 0.45f;
             c.z = a.z + a.nz * 0.45f;
             c.y = y - oy - 0.35f;
@@ -262,7 +273,7 @@ public final class BranchMesh {
             tube(a, c, n);
         } else if (tip && ribs) {
             // a cactus ends in a dome
-            tube(b, a, n);
+            tube(b, from, a, n);
             float x0 = a.x, y0 = a.y, z0 = a.z, r0 = a.r;
             c.nx = a.nx;
             c.ny = a.ny;
@@ -282,7 +293,7 @@ public final class BranchMesh {
             cap(c, n, false);
         } else if (tip && r >= 3) {
             // a cut or dead end: the tube goes on to the end of its cell and shows the end grain
-            tube(b, a, n);
+            tube(b, from, a, n);
             float e = 0.5f / Math.max(Math.abs(a.nx), Math.max(Math.abs(a.ny), Math.abs(a.nz)));
             c.x = a.x + a.nx * e;
             c.y = a.y + a.ny * e;
@@ -294,7 +305,7 @@ public final class BranchMesh {
             tube(a, c, n);
             cap(c, n, false);
         } else {
-            tube(b, a, n);
+            tube(b, from, a, n);
             if (tip) {
                 // a twig runs out to a point at the end of its cell, where its leaves begin
                 float e = 0.52f / Math.max(Math.abs(a.nx), Math.max(Math.abs(a.ny), Math.abs(a.nz)));
@@ -405,8 +416,9 @@ public final class BranchMesh {
         int dir = Wood.dir(w), px = x + Dirs.DX[dir], py = y + Dirs.DY[dir], pz = z + Dirs.DZ[dir], pw = v.wood(px, py, pz);
         if (Wood.isPalm(pw)) {
             palmNode(px, py, pz, pw, b);
-            if (b.hasMain && (b.mx != x || b.my != y || b.mz != z)) b.r = Math.min(b.r, a.r * 1.15f);
-            tube(b, a, n);
+            boolean arm = b.hasMain && (b.mx != x || b.my != y || b.mz != z);
+            if (arm) b.r = Math.min(b.r, a.r * 1.15f);
+            tube(b, arm ? n : sides(Math.max(3, Wood.radius(pw))), a, n);
         } else {
             b.x = a.x - a.nx / Math.max(0.3f, a.ny) * 0.5f;
             b.z = a.z - a.nz / Math.max(0.3f, a.ny) * 0.5f;
@@ -542,7 +554,7 @@ public final class BranchMesh {
 
     /** The share of the trunk layer with core (cx, y, cz) that belongs to its cell at (dx, dz). */
     private void trunk(int cx, int y, int cz, int dx, int dz, int r) {
-        int n = sides(r);
+        int n = TRUNK;
         boolean goesOn = trunkTop(cx, y, cz, r, a);
         int below = coreNear(cx, y - 1, cz);
         b.nx = 0;
@@ -567,7 +579,7 @@ public final class BranchMesh {
             float mx = (a.p[i * 3] + a.p[j * 3] + b.p[i * 3] + b.p[j * 3]) * 0.25f - midX;
             float mz = (a.p[i * 3 + 2] + a.p[j * 3 + 2] + b.p[i * 3 + 2] + b.p[j * 3 + 2]) * 0.25f - midZ;
             if (!owns(r, mx, mz, dx, dz)) continue;
-            sideQuad(b, a, i, j, 0, n, b.r * 16f);
+            sideQuad(b, i, j, a, i, j, i, n, b.r * 16f);
             if (foot) {
                 c.x = b.x;
                 c.z = b.z;
@@ -577,7 +589,7 @@ public final class BranchMesh {
                 c.y = -BURY;
                 c.r = b.r * 1.08f;
                 c.build(n);
-                sideQuad(c, b, i, j, 0, n, b.r * 16f);
+                sideQuad(c, i, j, b, i, j, i, n, b.r * 16f);
             }
         }
         if (!goesOn) {
@@ -605,18 +617,24 @@ public final class BranchMesh {
 
     // ------------------------------------------------------------------ surfaces
 
-    /** The tube between two rings, start and end turned against each other as little as possible. */
     private void tube(Ring s, Ring e, int n) {
-        s.build(n, ribs);
-        e.build(n, ribs);
-        int shift = 0;
+        tube(s, n, e, n);
+    }
+
+    /**
+     * The tube between two rings, start and end turned against each other as little as possible. The rings may have
+     * different numbers of corners: then some of the sides are triangles, and the tube still ends exactly on both.
+     */
+    private void tube(Ring s, int ns, Ring e, int ne) {
+        s.build(ns, ribs);
+        e.build(ne, ribs);
+        int n = Math.max(ns, ne), shift = 0;
         float best = -Float.MAX_VALUE;
-        for (int k = 0; k < n; k += ribs ? 2 : 1) {
+        for (int k = 0; k < ne; k += ribs ? 2 : 1) {
             float dot = 0;
             for (int i = 0; i < n; i += Math.max(1, n / 4)) {
-                int j = (i + k) % n;
-                dot += (s.p[i * 3] - s.x) * (e.p[j * 3] - e.x) + (s.p[i * 3 + 1] - s.y) * (e.p[j * 3 + 1] - e.y)
-                        + (s.p[i * 3 + 2] - s.z) * (e.p[j * 3 + 2] - e.z);
+                int g = i * ns / n * 3, j = (i * ne / n + k) % ne * 3;
+                dot += (s.p[g] - s.x) * (e.p[j] - e.x) + (s.p[g + 1] - s.y) * (e.p[j + 1] - e.y) + (s.p[g + 2] - s.z) * (e.p[j + 2] - e.z);
             }
             if (dot > best + 1e-6f) {
                 best = dot;
@@ -624,18 +642,23 @@ public final class BranchMesh {
             }
         }
         float w = Math.max(s.r, e.r) * 16f;
-        for (int i = 0; i < n; i++) sideQuad(s, e, i, (i + 1) % n, shift, n, w);
+        for (int i = 0; i < n; i++) {
+            int k = i + 1;
+            sideQuad(s, i * ns / n % ns, k * ns / n % ns, e, (i * ne / n + shift) % ne, (k * ne / n + shift) % ne, i, n, w);
+        }
     }
 
-    private void sideQuad(Ring s, Ring e, int i, int j, int shift, int n, float radius) {
-        int ei = (i + shift) % n * 3, ej = (j + shift) % n * 3;
+    /** Side number {@code side} of {@code n}, between the corners i and j of the start and ei and ej of the end. */
+    private void sideQuad(Ring s, int i, int j, Ring e, int ei, int ej, int side, int n, float radius) {
         i *= 3;
+        j *= 3;
+        ei *= 3;
+        ej *= 3;
         // bark: as many sides to one width of the texture as keeps its texels square
         float width = 2f * radius * (float) Math.sin(Math.PI / n);
         int per = Math.max(1, Math.round(16f / Math.max(1f, width)));
-        int col = i / 3 % per;
+        int col = side % per;
         float u0 = 16f * col / per, u1 = 16f * (col + 1) / per;
-        j *= 3;
         float dx = 0.5f * (e.p[ei] + e.p[ej] - s.p[i] - s.p[j]), dy = 0.5f * (e.p[ei + 1] + e.p[ej + 1] - s.p[i + 1] - s.p[j + 1]),
                 dz = 0.5f * (e.p[ei + 2] + e.p[ej + 2] - s.p[i + 2] - s.p[j + 2]);
         float v1 = Math.min(16f, 16f * (float) Math.sqrt(dx * dx + dy * dy + dz * dz));

@@ -1037,6 +1037,7 @@ public final class TreeGrowth {
     private static final float[] FLARE = {1f, 0.68f, 0.46f, 0.31f, 0.21f, 0.14f, 0.1f, 0.06f, 0.03f};
 
     private final float[] capR = new float[MAX];
+    private final boolean[] behind = new boolean[MAX], hidden = new boolean[MAX];
 
     private void thicken() {
         // pipes: one per living tip, one tenth more per cell for the sapwood of the stem itself
@@ -1058,8 +1059,15 @@ public final class TreeGrowth {
                 int g = parent[p];
                 if (g < 0 || parent[g] < 0 || nx[g] != nx[p] || nz[g] != nz[p] || nx[parent[g]] != nx[g] || nz[parent[g]] != nz[g]) continue;
             }
+            // one trunk only: a leader that has fallen behind is a limb from here on
+            for (int j = p + 1; j < n; j++) if (role[j] == TRUNK && parent[j] >= 0 && (parent[j] == p || j != i && behind[parent[j]])) behind[j] = true;
+            for (int j = p + 1; j < n; j++) {
+                if (!behind[j]) continue;
+                behind[j] = false;
+                role[j] = LIMB;
+            }
             role[i] = TRUNK;
-            if (p == top) top = i;
+            if (p == top || role[top] != TRUNK) top = i;
         }
         float tip = Math.min(1.25f, 0.6f * trunkRadius + 0.4f);
         double exp = Math.log(Math.max(1.5, most)) / Math.max(0.35, Math.log(Math.max(1.05, trunkRadius * 0.92f / tip)));
@@ -1071,7 +1079,7 @@ public final class TreeGrowth {
         float stout = form.flag("stout");
         if (stout > 0) for (int i = 0; i < n; i++) if (role[i] == LIMB && pipe[i] > 2) rad[i] *= stout;
         // the clear bole tapers slowly to the foot, which carries the trunk diameter that allometry gives
-        float flare = form.flag("flare");
+        float flare = Math.max(form.flag("flare"), form.arch != TreeForm.Arch.MULTI && trunkRadius > 14f ? 0.16f : 0f);
         for (int i = 0; i < n; i++) {
             if (role[i] != TRUNK || dead[i]) continue;
             float f = Math.min(1f, ny[i] / Math.max(1f, base + 0.35f * (height - base)));
@@ -1118,9 +1126,23 @@ public final class TreeGrowth {
                 if (parent[q] >= 0) rad[q] = Math.max(had[q], most1);
             }
         }
+        if (form.arch == TreeForm.Arch.MULTI) apart();
         for (int i = 0; i < n; i++) {
             // never thicker than what carries it
             if (parent[i] >= 0 && role[i] != ROOT) rad[i] = Math.min(rad[i], rad[parent[i]]);
+        }
+    }
+
+    /** Stems of one stool that touch: only one of them can be wider than a block there. */
+    private void apart() {
+        for (int i = 1; i < n; i++) {
+            if (role[i] != TRUNK || dead[i] || rad[i] <= Wood.MAX_BRANCH) continue;
+            for (int j = 0; j < i; j++) {
+                if (role[j] != TRUNK || dead[j] || rad[j] <= Wood.MAX_BRANCH || parent[i] == j || Math.abs(ny[i] - ny[j]) > 1
+                        || Math.abs(nx[i] - nx[j]) > 1 || Math.abs(nz[i] - nz[j]) > 1) continue;
+                rad[i] = Math.max(had[i], Wood.MAX_BRANCH);
+                break;
+            }
         }
     }
 
@@ -1142,6 +1164,8 @@ public final class TreeGrowth {
             int far = site.ground(Math.round(cx * 2.4f), Math.round(cz * 2.4f));
             float open = Math.max(shows, far <= -1 && far > -4 ? 0.55f : 0f);
             if (open < 0.2f && count > 2 && rnd(9, r, 1) < 0.25f) continue;
+            // a big trunk swells into the ground all round; single roots beside it show only where the soil is gone
+            if (trunkRadius > 14f && open < 0.5f) continue;
             float len = trunkRadius / 16f + Math.max(0.6f, Math.min(1.7f, trunkRadius / 8f) * (0.35f + 0.6f * rnd(10, r, 0)))
                     + open * form.rootLength * (0.5f + 0.8f * rnd(10, r, 1)) * Math.min(1.6f, trunkRadius / 9f);
             int from = 0;
@@ -1184,8 +1208,8 @@ public final class TreeGrowth {
             int h = Math.max(2, Math.round(high * (0.75f + 0.5f * rnd(10, r, 0))));
             // slanting ribs side by side make the plate: each runs up into the trunk
             for (int top = h; top > 0; top -= form.flag("stilts") > 0 ? 99 : 1) {
-                int from = trunkAt(top + Math.max(0, 0));
-                if (from < 0) continue;
+                int from = trunkAt(top);
+                if (from < 0 || dead[from]) continue;
                 float thick = Math.min(6f, 2.6f + trunkRadius * 0.16f) - (top < h ? 1.4f : 0f);
                 for (int s = 1; ; s++) {
                     int gx = nx[trunkAt(0)] + Math.round(cx / m * (s + in)), gz = nz[trunkAt(0)] + Math.round(cz / m * (s + in));
@@ -1418,25 +1442,27 @@ public final class TreeGrowth {
             float lx = leanX * full + out * full * 0.35f * (float) StrictMath.cos(a), lz = leanZ * full + out * full * 0.35f * (float) StrictMath.sin(a);
             float r = form.trunk * (0.92f + 0.16f * rnd(s, 3, 601)) * (s == 0 ? 1f : 0.85f);
             int size = height < 0.16f * full ? 0 : height < 0.3f * full ? 1 : height < 0.5f * full ? 2 : 3;
-            stem(x, y, z, lx, lz, Math.max(2f, full * share - over), hs - over, r, form.flag("fork") > 0 ? (int) form.flag("fork") : 0, s * 8, size, leafy);
+            stem(x, z, x, y, z, lx, lz, Math.max(2f, full * share - over), hs - over, r, form.flag("fork") > 0 ? (int) form.flag("fork") : 0, s * 8, size, leafy);
         }
     }
 
     private boolean blocked;
 
-    /** One stem or arm from (x0, y0, z0): {@code h} blocks high now, {@code full} one day, leaning over by (lx, lz) in all. */
-    private void stem(float x0, int y0, float z0, float lx, float lz, float full, float h, float r, int forks, int id, int size, boolean leafy) {
+    /** One stem or arm from (x0, y0, z0), on the piece that ends at (bx, bz): {@code h} blocks high now, {@code full} one day, leaning over by (lx, lz) in all. */
+    private void stem(float bx, float bz, float x0, int y0, float z0, float lx, float lz, float full, float h, float r, int forks, int id, int size, boolean leafy) {
         int cells = form.hHi < 2f ? 0 : Math.round(h);
         int part = forks > 0 ? Math.max(2, Math.round(full * (0.42f + 0.12f * rnd(id, 4, 601)))) : 999;
-        int px = Math.round(x0), pz = Math.round(z0), top = -1;
-        float x = x0, z = z0;
+        int px = Math.round(bx), pz = Math.round(bz), top = -1;
+        float x = bx, z = bz;
         for (int i = 0; i < Math.min(cells, part); i++) {
             float t = Math.min(1f, (i + 0.5f) / full);
             float bend = t * (2f - t);
             float k = form.crooked * Math.min(1f, i / 3f);
             float nx1 = x0 + lx * bend + k * wave(i / 6f, 610 + id), nz1 = z0 + lz * bend + k * wave(i / 6f, 650 + id);
-            x = Math.max(px - 1.49f, Math.min(px + 1.49f, nx1));
-            z = Math.max(pz - 1.49f, Math.min(pz + 1.49f, nz1));
+            // never further aside than Wood.joined looks for the piece below
+            float dx = nx1 - x, dz = nz1 - z, aside = Math.max(1f, (float) Math.sqrt(dx * dx + dz * dz) / 0.78f);
+            x += dx / aside;
+            z += dz / aside;
             int cx = Math.round(x), cz = Math.round(z), y = y0 + i;
             if (!inside(cx, y + 1, cz) || !site.free(cx, y, cz)) {
                 blocked = true;
@@ -1456,7 +1482,9 @@ public final class TreeGrowth {
             float rest = full - part;
             for (int k = 0; k < 2; k++, a += Math.PI) {
                 float o = rest * (0.55f + 0.2f * rnd(id, 6 + k, 601));
-                stem(x, top + 1, z, o * (float) StrictMath.cos(a), o * (float) StrictMath.sin(a), rest, h - part, r * 0.86f, forks - 1, id * 2 + 101 + k, size, leafy);
+                float cx = (float) StrictMath.cos(a), cz = (float) StrictMath.sin(a);
+                // the arms part at once, into cells of their own
+                stem(x, z, x + 0.75f * cx, top + 1, z + 0.75f * cz, o * cx, o * cz, rest, h - part, r * 0.86f, forks - 1, id * 2 + 101 + k, size, leafy);
             }
             return;
         }
@@ -1513,12 +1541,15 @@ public final class TreeGrowth {
                 }
             }
         }
+        // wood that shows hangs on wood that shows
+        for (int i = n - 1; i >= 0; i--) hidden[i] = leafy && !dead[i] && (Math.round(rad[i]) < form.minWood && role[i] == LIMB || shoot1(i));
+        for (int i = n - 1; i >= 0; i--) if (!dead[i] && !hidden[i] && parent[i] >= 0) hidden[parent[i]] = false;
         for (int i = 0; i < n; i++) {
             if (dead[i]) continue;
             int x = nx[i], y = ny[i], z = nz[i], c = cell(x, y, z);
             if (leaf[c] == 2) continue;   // inside the trunk
             int r = Math.max(1, Math.min(Wood.MAX_BRANCH, Math.round(rad[i])));
-            if (leafy && (r < form.minWood && role[i] == LIMB || shoot1(i))) continue;
+            if (hidden[i]) continue;
             r = Wood.BRANCH_RADII[Wood.branchClass(r)];
             leaf[c] = 2;
             int p = parent[i];
