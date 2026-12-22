@@ -33,12 +33,17 @@ import net.minecraft.world.level.block.Blocks;
  * Hamlets and small hill villages set part of their houses without a street, each with a piece of open ground before its
  * door that joins the open ground of another, after the idea of Hillier and Hanson 1984 ("The social logic of space").
  *
- * <p>The sequence is the same however far the settlement has grown: it is worked out a little beyond the present number of
- * houses, so that their ground can be kept open, and the plan is cut off at that number.
+ * <p>Nothing grows by a circle: what is near and far is the way on foot ({@link PlanReach}), and the edge is where the
+ * outer houses stand.
+ *
+ * <p><b>History.</b> The place grows by numbered entries: one building more, or something that stood there gives way to
+ * something better ({@link PlanRenewal}), as in the burgage cycle of Conzen 1960 ("Alnwick, Northumberland"). What entry h
+ * brings depends only on the entries before it. The history is worked out a little beyond the present, so that the ground
+ * of what comes next can be kept open, and the plan is then taken back to its present entry.
  */
-abstract class PlanGrowth extends PlanStreets {
+abstract class PlanGrowth extends PlanReach {
     /** Where the next plot along one side of a way may begin. */
-    private static final class Cursor {
+    static final class Cursor {
         final Way way;
         /** Side of the line (1 right), and the way it walks along it. */
         final int side, step;
@@ -56,17 +61,22 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** A place to build: at a sample and side of a way, or in the open ({@code way} null). */
-    private record Spot(double score, Way way, int i, int side, double x, double z) {
+    record Spot(double score, Way way, int i, int side, double x, double z) {
     }
 
-    private record Due(int at, BuildingType type) {
+    record Due(int at, BuildingType type) {
+    }
+
+    /** One entry of the history as it happened: its number, why, what went and what came. */
+    record Step(int number, String why, List<Plot> gone, List<Plot> came) {
     }
 
     /** Lines that houses face without being streets: the sides of the square, the back of the quay. */
     final List<Way> lines = new ArrayList<>();
     /** Houses still to come, in the order of their founding. */
     final List<Plot> later = new ArrayList<>();
-    private final List<Due> due = new ArrayList<>();
+    final List<Step> history = new ArrayList<>();
+    final List<Due> due = new ArrayList<>();
     /** Seeds that share the lane of an earlier one and wait for their house. */
     private final List<Spot> waiting = new ArrayList<>();
     /** The parcel of each column: 1 + the plot's number, 0 for none. */
@@ -74,8 +84,10 @@ abstract class PlanGrowth extends PlanStreets {
     /** Draws for each seed, and the chance that a possible link between streets is built. */
     private int draws;
     private double linked;
-    private Tradition tr;
+    Tradition tr;
     private int founded;
+    /** Frontage of the quays, kept for what faces them. */
+    private boolean[] strand;
 
     PlanGrowth(SettlementIndex.Settlement s) {
         super(s);
@@ -83,12 +95,19 @@ abstract class PlanGrowth extends PlanStreets {
 
     // ================================================================================================ the sequence
 
+    /** Makes room for something new in what stands: false where nothing gives way. */
+    abstract boolean renew(int k);
+
+    /** Makes room for a building that found no free place. */
+    abstract boolean makeRoom(BuildingType b, int k);
+
     /**
-     * Grows the settlement founded for {@code n} houses until it has {@code total}, as far as the ground allows. What
-     * comes as house k + 1 depends only on the first k, never on {@code total}: each step has its own row of random
-     * numbers, and the ground is widened whenever the place comes near its edge. So the sequence has no end of its own.
+     * Grows the settlement founded for {@code n} houses to entry {@code size} of its history, 0 for the one with which it
+     * first has {@code n} buildings, as far as the ground allows. What comes as entry h + 1 depends only on the first h:
+     * each step has its own row of random numbers, and the ground is widened whenever the place comes near its edge. So
+     * the history has no end of its own.
      */
-    void grow(int n, int total, Tradition tr) {
+    void grow(int n, int size, Tradition tr) {
         this.tr = tr;
         this.founded = n;
         parcel = new short[t.w * t.h];
@@ -99,6 +118,9 @@ abstract class PlanGrowth extends PlanStreets {
         if (hasSquare()) squareSides();
         else middle();
         for (Quay q : quays) quaySide(q);
+        reach();
+        for (Plot q : plots) q.out = way(q.midX(), q.midZ());
+        strands();
         // nobody builds across the end of a road: it goes on into the country
         for (Way w : ways) {
             if (w.rank != 0 || p.form == Form.PLANNED && w.link == null || w.link == null && w.joined) continue;
@@ -108,27 +130,43 @@ abstract class PlanGrowth extends PlanStreets {
                 for (double o = -4; o <= 4; o += 0.7) keep((int) Math.floor(w.r.x[e] + (dx * a - dz * o) / len), (int) Math.floor(w.r.z[e] + (dz * a + dx * o) / len), true);
         }
         for (int k = 0; k < 6; k++) turn[k] = rand();
-        int k = count(), idle = 0;
-        while (k < total && idle < 24) {
+        int h = 0, idle = 0, stop = 0;
+        Present now = null;
+        while (true) {
+            int k = count();
+            if (now == null && (size > 0 ? h >= size : k >= n || h > 3 * n) || now == null && idle >= 24) {
+                now = new Present();
+                p.entries = h;
+                stop = h + Math.max(6, h / 3);
+            }
+            if (now != null && (h >= stop || idle >= 24)) break;
             if (k >= n) gates();
             schedule(k);
-            if (half() < SettlementIndex.coreRadius(k + 2) * 1.35 + 44) widen(64);
-            l.now = k + 1;
-            rng = SettlementIndex.mix(s.seed() ^ 0x2545F4914F6CDD1DL, k, idle);
+            if (crowded()) widen(64);
+            l.now = h + 1;
+            rng = SettlementIndex.mix(s.seed() ^ 0x2545F4914F6CDD1DL, h, idle);
             embank(k);
-            int had = plots.size();
+            int had = plots.size(), told = history.size();
             Due d = null;
             for (Due e : due) if (e.at <= k && (d == null || e.at < d.at)) d = e;
+            boolean done;
             if (d != null) {
                 due.remove(d);
-                if (!special(d.type, k) && retry(d.type)) due.add(new Due(k + 4, d.type));
-            } else if (!house(k)) idle++;
+                done = special(d.type, k) || tried[d.type.ordinal()] > 0 && makeRoom(d.type, k);
+                if (!done && retry(d.type)) due.add(new Due(k + 2, d.type));
+            } else done = rand() < renewal(k) && renew(k) || house(k) || renew(k);
             tie(k);
             for (int q = had; q < plots.size(); q++) conquer(plots.get(q), q);
-            if (count() > k) idle = 0;
-            k = count();
+            if (!done) {
+                idle++;
+                continue;
+            }
+            idle = 0;
+            h++;
+            if (history.size() == told) history.add(new Step(h, d != null ? "founded" : "new house", List.of(), List.copyOf(plots.subList(had, plots.size()))));
         }
         gates();
+        now.back();
         int lanes = 0, dead = 0, blind = 0;
         for (Way w : ways) if (w.rank > 0) {
             lanes++;
@@ -137,7 +175,98 @@ abstract class PlanGrowth extends PlanStreets {
         }
         p.notes.add(lanes + " lanes, " + dead + " open ends, " + blind + " closed by a house");
         l.now = 0;
-        if (k < total) p.notes.add("room for " + k + " of " + total + " houses");
+        if (size == 0 && count() < n) p.notes.add("room for " + count() + " of " + n + " houses");
+    }
+
+    /** How often something is built anew rather than besides: seldom in a village, one time in three in a big old town. */
+    private double renewal(int k) {
+        return k < 14 ? 0 : Math.min(0.36, 0.1 + (k - 14) / 160.0) * (closed ? 1 : 0.5);
+    }
+
+    /** Whether the place comes near the edge of the ground it knows. */
+    private boolean crowded() {
+        int m = 62;
+        for (Plot q : plots) if (!q.gone && (q.minX < t.x0 + m || q.minZ < t.z0 + m || q.minX + q.sizeX() > t.x0 + t.w - m || q.minZ + q.sizeZ() > t.z0 + t.h - m)) return true;
+        return false;
+    }
+
+    /** Everything a later entry changes, as it is now. */
+    private final class Present {
+        private record Line(Way w, List<Front> fronts, List<double[]> mouths, boolean joined, boolean blind) {
+        }
+
+        final Layout l = PlanGrowth.this.l.copy();
+        final short[] parcel = PlanGrowth.this.parcel.clone();
+        final List<Plot> plots = new ArrayList<>(PlanGrowth.this.plots), as = new ArrayList<>();
+        final List<Line> ways = new ArrayList<>(), lines = new ArrayList<>();
+        final List<short[]> built = new ArrayList<>();
+        final List<String> notes = new ArrayList<>(p.notes);
+        final int told = history.size();
+
+        Present() {
+            for (Plot q : plots) as.add(q.copy());
+            for (Way w : PlanGrowth.this.ways) ways.add(line(w));
+            for (Way w : PlanGrowth.this.lines) lines.add(line(w));
+            for (Quay q : quays) built.add(q.built.clone());
+        }
+
+        private Line line(Way w) {
+            return new Line(w, List.copyOf(w.fronts), List.copyOf(w.mouths), w.joined, w.blind);
+        }
+
+        /** Takes the plan back to this moment; what was built since is kept in {@link #later}, its ground stays open. */
+        void back() {
+            Layout then = PlanGrowth.this.l;
+            for (Plot q : PlanGrowth.this.plots) if (!q.gone && !plots.contains(q)) later.add(q);
+            for (int z = l.t.z0; z < l.t.z0 + l.t.h; z++)
+                for (int x = l.t.x0; x < l.t.x0 + l.t.w; x++) {
+                    int i = l.t.i(x, z), j = then.t.i(x, z);
+                    if (then.reserved[j] || l.kind[i] == Layout.NONE && then.kind[j] != Layout.NONE) l.reserved[i] = true;
+                }
+            PlanGrowth.this.l = l;
+            t = l.t;
+            PlanGrowth.this.parcel = parcel;
+            if (river != null) banks();
+            reach();
+            for (int q = 0; q < plots.size(); q++) plots.get(q).become(as.get(q));
+            PlanGrowth.this.ways.clear();
+            for (Line w : ways) PlanGrowth.this.ways.add(w.w);
+            for (List<Line> ls : List.of(ways, lines))
+                for (Line w : ls) {
+                    w.w.fronts.clear();
+                    w.w.fronts.addAll(w.fronts);
+                    w.w.mouths.clear();
+                    w.w.mouths.addAll(w.mouths);
+                    w.w.joined = w.joined;
+                    w.w.blind = w.blind;
+                }
+            for (int q = 0; q < built.size(); q++) System.arraycopy(built.get(q), 0, quays.get(q).built, 0, built.get(q).length);
+            p.notes.clear();
+            p.notes.addAll(notes);
+            settle();
+        }
+
+        /** Drops what is gone from the list of plots and numbers the rest anew. */
+        private void settle() {
+            short[] id = new short[plots.size() + 1];
+            PlanGrowth.this.plots.clear();
+            for (int q = 0; q < plots.size(); q++) {
+                id[q + 1] = (short) (plots.get(q).gone ? 0 : PlanGrowth.this.plots.size() + 1);
+                if (!plots.get(q).gone) PlanGrowth.this.plots.add(plots.get(q));
+            }
+            for (int i = 0; i < parcel.length; i++) {
+                if (parcel[i] > 0) parcel[i] = id[parcel[i]];
+                int o = l.owner[i];
+                if (o >= 1000) l.owner[i] = (short) (o / 1000 * 1000 + id[o % 1000 + 1] - 1);
+            }
+            for (Plot a : PlanGrowth.this.plots)
+                for (int e = 0; e < 2; e++) {
+                    Plot b = beside(a, e == 0 ? -1 : a.w);
+                    if (b == null || !a.type.joinable || !b.type.joinable || b.facing != a.facing) continue;
+                    if (e == 0) a.joinLeft = true;
+                    else a.joinRight = true;
+                }
+        }
     }
 
     /** Takes in {@code by} blocks more ground on every side. */
@@ -151,6 +280,8 @@ abstract class PlanGrowth extends PlanStreets {
         l = l.on(b);
         t = b;
         if (river != null) banks();
+        reach();
+        strands();
     }
 
     private final int[] tried = new int[BuildingType.values().length];
@@ -202,12 +333,6 @@ abstract class PlanGrowth extends PlanStreets {
     private void gates() {
         if (gated) return;
         gated = true;
-        // the farmland of the founding size, about four fifths of the footprint; what is cleared later comes with the living village
-        long built = 0;
-        double far = 20;
-        for (byte k : l.kind) if (k != Layout.NONE) built++;
-        for (Plot q : plots) far = Math.max(far, dist(q.midX(), q.midZ()) + 12);
-        p.radius = Math.max((int) Math.round(far * 1.15), Math.min(p.radius, (int) Math.round(Math.sqrt(8.5 * built / Math.PI))));
         // the fields lie along the slope, on level ground square to the first road
         double gx = 0, gz = 0;
         int n = 0;
@@ -259,26 +384,8 @@ abstract class PlanGrowth extends PlanStreets {
 
     int count() {
         int c = 0;
-        for (Plot q : plots) if (q.type.counts()) c++;
+        for (Plot q : plots) if (!q.gone && q.type.counts()) c++;
         return c;
-    }
-
-    /** Takes the plan back to its first {@code size} houses; the ground of the later ones stays open. */
-    void cut(int size) {
-        for (int i = plots.size() - 1; i >= 0; i--) if (plots.get(i).age > size) later.add(0, plots.remove(i));
-        ways.removeIf(w -> w.age > size);
-        for (Quay q : quays) q.cut(size);
-        for (List<Way> ws : List.of(ways, lines)) for (Way w : ws) w.fronts.removeIf(f -> f.plot.age > size);
-        for (List<Way> ws : List.of(ways, lines)) for (Way w : ws) w.mouths.removeIf(m -> m[2] > size);
-        for (int i = 0; i < parcel.length; i++) if (parcel[i] > plots.size()) parcel[i] = 0;
-        l.cut(size);
-        for (Plot a : plots)
-            for (int e = 0; e < 2; e++) {
-                Plot b = beside(a, e == 0 ? -1 : a.w);
-                if (b == null || !a.type.joinable || !b.type.joinable || b.facing != a.facing) continue;
-                if (e == 0) a.joinLeft = true;
-                else a.joinRight = true;
-            }
     }
 
     /** The building whose wall stands against column {@code lx} beside a plot. */
@@ -288,7 +395,7 @@ abstract class PlanGrowth extends PlanStreets {
         for (int lz = a.type.frontWall; lz < a.d; lz++) {
             int x = a.wx(lx, lz), z = a.wz(lx, lz);
             for (Plot q : plots)
-                if (q != a && q.housed(x, z)) {
+                if (q != a && !q.gone && q.housed(x, z)) {
                     b = q;
                     hit++;
                 }
@@ -302,9 +409,9 @@ abstract class PlanGrowth extends PlanStreets {
     private void embank(int k) {
         for (int b = 0; b < quays.size(); b++) {
             Quay q = quays.get(b);
-            double want = !q.river ? 26 + 1.5 * k : b == 0 ? 18 + 1.1 * k : farShare <= 0 ? 0 : 16 + 0.6 * k;
+            double want = wanted(b, k);
             if (q.length() == 0 || q.length() >= want) continue;
-            int first = Math.abs(q.end(1)) <= Math.abs(q.end(-1)) ? 1 : -1, len = 6 + (int) (rand() * 5);
+            int first = Math.abs(q.end(1) - landing(q)) <= Math.abs(q.end(-1) - landing(q)) ? 1 : -1, len = 6 + (int) (rand() * 5);
             if (!extend(q, first, len)) extend(q, -first, len);
         }
     }
@@ -360,7 +467,7 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** How good a place is for a building, -1 where it is out of the question. */
-    private double interest(BuildingType b, double x, double z, double access, int k) {
+    private double interest(BuildingType b, double x, double z, double access, int k, boolean quayside) {
         int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
         if (!t.in(xi - 12, zi - 12) || !t.in(xi + 12, zi + 12) || t.wet(xi, zi)) return -1;
         int g = t.ground(xi, zi), lo = g, hi = g, i = t.i(xi, zi);
@@ -372,12 +479,12 @@ abstract class PlanGrowth extends PlanStreets {
             }
         if (hi - lo > 7) return -1;
         // above the floods
-        if (river != null && lo < river.wl() + 2 || harbour != null && lo < harbour.waterY) return -1;
+        if (!quayside && (river != null && lo < river.wl() + 2 || harbour != null && lo < harbour.waterY)) return -1;
         double bias = 0;
         if (bank != null) {
             if (bank[i] == 0) return -1;
             int far = 0;
-            for (Plot q : plots) if (q.type.counts() && bankAt(q.midX(), q.midZ()) == 2) far++;
+            for (Plot q : plots) if (!q.gone && q.type.counts() && bankAt(q.midX(), q.midZ()) == 2) far++;
             if (bank[i] == 2) {
                 if (farShare <= 0 || k < 6 || far >= farShare * (k + 1)) return -1;
                 bias = 1.4;
@@ -386,13 +493,18 @@ abstract class PlanGrowth extends PlanStreets {
         boolean farm = b.farm(), rim = farm || b.siting == BuildingType.Siting.EDGE || b.siting == BuildingType.Siting.EDGE_WOODLAND || b.siting == BuildingType.Siting.HIGH_EDGE;
         double near = closed ? 6 : 9, best = farm ? 26 : closed ? 11 : p.form == Form.HAMLET ? 22 : tr == Tradition.STEPPE ? 21 : 17, soc = 0;
         for (Plot q : plots) {
-            if (!q.type.counts()) continue;
+            if (q.gone || !q.type.counts()) continue;
             double d = Math.hypot(q.midX() - x, q.midZ() - z);
             if (d < 70) soc += company(d, near, best, 70);
         }
-        double here = dist(x, z) / SettlementIndex.coreRadius(rim ? Math.max(k + 2, (int) (0.75 * founded)) : k + 2);
-        double centre = rim ? 1 - Math.abs(here - 0.95) * 1.6 : 1 - here, water = Math.max(0, 1 - t.waterDistance()[i] / 180.0);
-        double sum = 0.7 * Math.max(-1, Math.min(1, soc / 3)) + (p.form == Form.HAMLET ? 0.5 : founded > 24 ? 1.9 : 1.2) * Math.max(-1, centre) + 0.8 * access + 0.6 * (1 - (hi - lo) / 3.5) + 0.25 * water + bias;
+        double go = way(x, z), centre;
+        if (go > 1e5) return -1;
+        if (rim) {
+            double[] w = outer();
+            centre = 1 - Math.abs(share(w, go) - 0.9) * 1.6 - Math.max(0, go - w[w.length - 1] - 14) / 40;
+        } else centre = 1 - go / span(k + 2);
+        double water = Math.max(0, 1 - t.waterDistance()[i] / 180.0);
+        double sum = 0.7 * Math.max(-1, Math.min(1, soc / 3)) + (p.form == Form.HAMLET ? 0.5 : founded > 24 ? 1.9 : 1.2) * Math.max(-1.5, centre) + 0.8 * access + 0.6 * (1 - (hi - lo) / 3.5) + 0.25 * water + bias;
         if (b == BuildingType.WINDMILL || b == BuildingType.CHURCH || b == BuildingType.TOWER_HOUSE) sum += (b == BuildingType.WINDMILL ? 1.5 : 0.5) * commanding(xi, zi);
         return Math.max(0.001, sum + 3);
     }
@@ -411,13 +523,42 @@ abstract class PlanGrowth extends PlanStreets {
 
     // ================================================================================================ seeding
 
-    private double here(double x, double z, int k) {
-        return Math.min(1.2, dist(x, z) / SettlementIndex.coreRadius(Math.max(founded, k)));
+    /** 0 in the heart of a place of {@code k} buildings, 1 where its outer houses stand. */
+    double here(double x, double z, int k) {
+        return Math.min(1.3, way(x, z) / span(Math.max(8, k)));
+    }
+
+    double here(Plot q, int k) {
+        return here(q.midX(), q.midZ(), k);
     }
 
     /** Whether houses stand wall to wall there: round the square and along the first stretch of the main streets of a town. */
-    private boolean tight(double here) {
-        return closed && founded >= 20 && here < 0.45;
+    boolean tight(double here, int k) {
+        return closed && k >= 16 && here < 0.5;
+    }
+
+    private double[] outer;
+    private int outerOf = -1;
+
+    /** The ways of all houses that stand, the nearest first; never empty. */
+    private double[] outer() {
+        if (outerOf == plots.size() * 1000 + count()) return outer;
+        outerOf = plots.size() * 1000 + count();
+        outer = plots.stream().filter(q -> !q.gone && q.type.counts()).mapToDouble(q -> way(q.midX(), q.midZ())).sorted().toArray();
+        return outer.length == 0 ? outer = new double[]{14} : outer;
+    }
+
+    /** Which share of the houses is nearer than that. */
+    private static double share(double[] w, double go) {
+        int n = 0;
+        while (n < w.length && w[n] < go) n++;
+        return n / (double) w.length;
+    }
+
+    /** How far out something new is looked for: a plot beyond the outer houses, further when that failed. */
+    private double limit(int round) {
+        double[] w = outer();
+        return Math.max(34, w[(int) (0.93 * (w.length - 1))]) + 14 + 16 * round;
     }
 
     /** One more dwelling. */
@@ -427,9 +568,14 @@ abstract class PlanGrowth extends PlanStreets {
             if (open(w, BuildingType.HOUSE, 0, k)) return true;
         }
         if (beads(k)) return true;
-        if (closed && founded >= 20 && rand() < (founded > 50 ? 0.86 : 0.74)) {
+        // the water front is the best address of a port, and a good one beside a bridge
+        if (!quays.isEmpty() && k >= 5 && rand() < (harbour != null ? 0.5 : k < 14 ? 0.15 : 0.32)) {
+            int[] h = atWater(k);
+            if (inRow(k, BuildingType.values()[h[0]], h[1], true)) return true;
+        }
+        if (closed && k >= 16 && rand() < 0.86) {
             int[] h = dwelling(0.2, k);
-            if (inRow(k, BuildingType.values()[h[0]], h[1])) return true;
+            if (inRow(k, BuildingType.values()[h[0]], h[1], false)) return true;
         }
         for (int round = 0; round < 3; round++) {
             int most = 0;
@@ -442,8 +588,8 @@ abstract class PlanGrowth extends PlanStreets {
                     if (open(o, b, h[1], k)) return true;
                     continue;
                 }
-                if (front(o.way, o.i, o.side, b, h[1], here)) return true;
-                if (front(o.way, o.i, o.side, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here)) return true;
+                if (front(o.way, o.i, o.side, b, h[1], here, k)) return true;
+                if (front(o.way, o.i, o.side, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here, k)) return true;
             }
         }
         return false;
@@ -461,7 +607,8 @@ abstract class PlanGrowth extends PlanStreets {
             default -> {
             }
         }
-        if (b == BuildingType.SHOP_HOUSE && closed && founded >= 20 && inRow(k, b, rand() < 0.6 ? 0 : 1)) return true;
+        if (b == BuildingType.TAVERN && harbour != null && inRow(k, b, 0, true)) return true;
+        if (b == BuildingType.SHOP_HOUSE && closed && k >= 12 && inRow(k, b, rand() < 0.6 ? 0 : 1, harbour != null && rand() < 0.4)) return true;
         int v = switch (b) {
             case CHURCH -> founded >= 32 ? 1 : 0;
             case TAVERN -> founded >= 24 ? 1 : 0;
@@ -472,26 +619,61 @@ abstract class PlanGrowth extends PlanStreets {
             for (Spot o : seeds(b, k, round)) {
                 if (o.way == null || most++ > 24) continue;
                 double here = here(o.x, o.z, k);
-                if (front(o.way, o.i, o.side, b, v, here) || v > 0 && front(o.way, o.i, o.side, b, 0, here)) return true;
+                if (front(o.way, o.i, o.side, b, v, here, k) || v > 0 && front(o.way, o.i, o.side, b, 0, here, k)) return true;
             }
         }
         return false;
     }
 
+    /** How likely an alley stays open beside the last of so many houses in a row. */
+    private static final double[] PASSAGE = {0.03, 0.05, 0.08, 0.12, 0.3, 0.55, 0.8, 1};
+
+    /** How many houses stand wall to wall behind one end of a row, that one counted. */
+    private static int run(Way w, int side, int step, Front f) {
+        int n = 1;
+        double at = step > 0 ? f.a0 : f.a1;
+        for (boolean on = true; on && n < 9; ) {
+            on = false;
+            for (Front o : w.fronts)
+                if (o != f && o.side == side && Math.abs((step > 0 ? o.a1 : o.a0) - at) < 1.2) {
+                    f = o;
+                    at = step > 0 ? o.a0 : o.a1;
+                    n++;
+                    on = true;
+                    break;
+                }
+        }
+        return n;
+    }
+
+    /** What stands on the water front: narrow houses of all widths, and among them stores and the houses of merchants. */
+    private int[] atWater(int k) {
+        double u = rand(), q = rand(), rich = (harbour != null ? 0.16 : 0.1) * (0.5 + wealth) * Math.min(1, k / 20.0);
+        BuildingType b = u < rich ? BuildingType.HOUSE_TALL : u < rich + 0.18 ? BuildingType.HOUSE : u < rich + 0.32 ? BuildingType.SHOP_HOUSE : BuildingType.ROW_HOUSE;
+        return new int[]{b.ordinal(), switch (b) {
+            case HOUSE_TALL -> q < 0.75 ? 0 : 1;
+            case HOUSE -> q < 0.6 ? 0 : 1;
+            case SHOP_HOUSE -> q < 0.5 ? 0 : 1;
+            default -> (int) (q * 3);
+        }};
+    }
+
     /**
      * Closes the rows of a town from the middle outwards: a narrow house against the end of a row that stands, or in a gap
      * between two. Now and then a passage of three columns stays open to the yards behind, where a lane may start later.
+     * {@code water}: along the quays only.
      */
-    private boolean inRow(int k, BuildingType b, int v) {
+    private boolean inRow(int k, BuildingType b, int v, boolean water) {
         record End(double score, Way w, int side, int step, int i, Front f) {
         }
         List<End> ends = new ArrayList<>();
-        List<Way> all = new ArrayList<>(lines);
-        for (Way w : ways) if (w.rank == 0 || w.rank == 1) all.add(w);
+        List<Way> all = new ArrayList<>();
+        for (Way w : lines) if (w.rank == -2 == water || !water) all.add(w);
+        if (!water) for (Way w : ways) if (w.rank == 0 || w.rank == 1) all.add(w);
         for (Way w : all)
             for (int side = -1; side <= 1; side += 2) {
                 if (w.only != 0 && w.only != side) continue;
-                boolean none = true;
+                boolean quay = w.rank == -2, none = true;
                 for (Front f : w.fronts) {
                     if (f.side != side) continue;
                     none = false;
@@ -501,8 +683,8 @@ abstract class PlanGrowth extends PlanStreets {
                         if (room < 6) continue;
                         int i = w.r.nearestArc(at);
                         double here = here(w.r.x[i], w.r.z[i], k);
-                        if (!tight(here) || w.rank == 1 && here > 0.25) continue;
-                        ends.add(new End((w.rank == -2 ? 0.7 : w.rank == 1 ? 1.4 : 1) * here + 0.12 * rand(), w, side, e == 0 ? -1 : 1, i, f));
+                        if (quay ? !standing(w, Math.max(0, Math.min(w.r.n - 1, i + (e == 0 ? -7 : 7)))) : !tight(here, k) || w.rank == 1 && here > 0.3) continue;
+                        ends.add(new End((quay ? 0.7 : w.rank == 1 ? 1.4 : 1) * here + 0.12 * rand(), w, side, e == 0 ? -1 : 1, i, f));
                     }
                 }
                 if (!none || w.rank == 1) continue;
@@ -511,12 +693,16 @@ abstract class PlanGrowth extends PlanStreets {
                 double bh = 9;
                 for (int i = 3; i < w.r.n - 3; i += 2) {
                     double here = here(w.r.x[i], w.r.z[i], k);
-                    if (here < bh && w.r.spanAt(i) == null && (w.rank != -2 || standing(w, i))) {
+                    if (here < bh && w.r.spanAt(i) == null && (!quay || standing(w, i))) {
                         bh = here;
                         bi = i;
                     }
                 }
-                if (bi >= 0 && tight(bh)) ends.add(new End((w.rank == -2 ? 0.7 : 1) * bh + 0.12 * rand(), w, side, bi > w.r.n / 2 ? -1 : 1, bi, null));
+                if (bi < 0 || !quay && !tight(bh, k)) continue;
+                for (int step = quay ? -1 : bi > w.r.n / 2 ? -1 : 1; step <= 1; step += 2) {
+                    ends.add(new End((quay ? 0.7 : 1) * bh + 0.12 * rand(), w, side, step, bi, null));
+                    if (!quay) break;
+                }
             }
         ends.sort(Comparator.comparingDouble(e -> e.score));
         int most = 0;
@@ -524,7 +710,7 @@ abstract class PlanGrowth extends PlanStreets {
             if (most++ > 22) break;
             int[] gaps = {0};
             if (e.f != null) {
-                boolean passage = !e.f.plot.type.joinable || SettlementIndex.unit(SettlementIndex.mix(e.f.plot.seed, e.step, 5)) < 0.1;
+                boolean passage = !b.joinable || !e.f.plot.type.joinable || SettlementIndex.unit(SettlementIndex.mix(e.f.plot.seed, e.step, 5)) < PASSAGE[Math.min(PASSAGE.length - 1, run(e.w, e.side, e.step, e.f) + (e.w.rank == -2 ? 1 : 0))];
                 gaps = passage ? new int[]{3, 2} : new int[]{0, 3};
             }
             for (int gap : gaps)
@@ -552,7 +738,7 @@ abstract class PlanGrowth extends PlanStreets {
             lanes++;
             if (w.joined && !w.blind) continue;
             dead++;
-            if (!w.blind && w.tries < 6 && w.age < k) open.add(w);
+            if (!w.blind && w.tries < 6 && w.age < l.now - 1) open.add(w);
         }
         if (dead <= 0.3 * lanes) return;
         open.sort(Comparator.comparingInt((Way w) -> w.tries).thenComparingInt(w -> w.age));
@@ -597,17 +783,17 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** Whether a kind of building may face a way there. */
-    private boolean suits(BuildingType b, Way w, double here, int round) {
+    private boolean suits(BuildingType b, Way w, double here, double go, int round) {
         boolean main = w.rank <= 0;
         return switch (b.siting) {
             case CENTRE, SQUARE -> {
                 boolean first = true;
-                for (Plot q : plots) if (q.type == b) first = false;
-                yield !first ? here < 0.95 && here > 0.3 : hasSquare() && round < 2 ? w.rank == -1 : here < 0.7 && main;
+                for (Plot q : plots) if (!q.gone && q.type == b) first = false;
+                yield !first ? here < 0.95 && here > 0.3 : hasSquare() && round < 2 ? w.rank == -1 : here < 0.7 && main && w.rank != -2;
             }
             case MAIN_STREET -> main && here < (round < 1 ? 0.8 : 1.2);
             case NEAR_CENTRE -> b.dwelling() || here < 0.7;
-            case EDGE, EDGE_WOODLAND, HIGH_EDGE, SLOPE -> here > (round < 1 ? 0.55 : founded >= 20 && closed ? 0.48 : 0.4) && w.street();
+            case EDGE, EDGE_WOODLAND, HIGH_EDGE, SLOPE -> share(outer(), go) > (round < 1 ? 0.6 : 0.45) && here > 0.3 && w.street();
             default -> true;
         };
     }
@@ -615,14 +801,15 @@ abstract class PlanGrowth extends PlanStreets {
     /** Draws places, along the streets and on open ground, the best first. */
     private List<Spot> seeds(BuildingType b, int k, int round) {
         List<Spot> out = new ArrayList<>();
-        boolean rim = b.farm() || b.siting == BuildingType.Siting.EDGE || b.siting == BuildingType.Siting.EDGE_WOODLAND || b.siting == BuildingType.Siting.HIGH_EDGE;
-        double R = SettlementIndex.coreRadius(rim ? Math.max(k + 2, (int) (0.75 * founded)) : k + 2) * (p.form == Form.STREET ? 1.35 : p.form == Form.HAMLET ? 1.15 : 1) * (1 + 0.35 * round) + 6;
+        double limit = limit(round);
         double open = !b.dwelling() || p.form == Form.PLANNED ? 0 : switch (p.form) {
             case STREET -> 0.06;
             case GREEN -> 0.15;
             case HAMLET -> 0.25;
-            default -> founded <= 24 ? 0.35 : k % 4 == 3 ? 1 : 0.45;   // a town fills the land between its roads
+            default -> k <= 24 ? 0.35 : k % 4 == 3 ? 1 : 0.45;   // a town fills the land between its roads
         };
+        // what outgrows the size it was laid out for fills the land beside its street, whatever it began as
+        if (open > 0) open = Math.max(open, 0.5 * Math.min(1, (k - Math.max(14, founded)) / 14.0));
         if (count() < 4) open = 0;
         List<Way> all = new ArrayList<>(lines);
         all.addAll(ways);
@@ -631,29 +818,31 @@ abstract class PlanGrowth extends PlanStreets {
         for (int q = 0; q < w.length; q++) {
             Way a = all.get(q);
             int in = 0;
-            for (int i = 0; i < a.r.n; i += 4) if (dist(a.r.x[i], a.r.z[i]) < R && (a.rank != -2 || standing(a, i))) in++;
+            for (int i = 0; i < a.r.n; i += 4) if (way(a.r.x[i], a.r.z[i]) < limit && (a.rank != -2 || standing(a, i))) in++;
             sum += w[q] = in * (a.street() ? 1 : 2);
         }
         int n = draws * (1 + round) + 6;
         for (int d = 0; d < n; d++) {
-            if (rand() < open) {
-                double a = rand() * 2 * Math.PI, r = R * Math.sqrt(rand()), x = p.centreX + Math.cos(a) * r, z = p.centreZ + Math.sin(a) * r;
-                if (!roomy(x, z, 8)) continue;
-                double to = toStreet(x, z);
-                if (to < (closed ? 26 : 21) || to > 58) continue;   // nearer it would stand in somebody's garden
-                double v = interest(b, x, z, 0.55 - (to - 24) / 45, k);
-                if (v > 0) out.add(new Spot(v, null, 0, 0, x, z));
-                continue;
-            }
             double u = rand() * sum;
             int q = 0;
             while (q < w.length - 1 && (u -= w[q]) > 0) q++;
             Way a = all.get(q);
             int i = (int) (rand() * a.r.n), side = a.only != 0 ? a.only : rand() < 0.5 ? -1 : 1;
             if (a.r.spanAt(i) != null || a.link != null && a.r.s[i] < 10 || a.rank == -2 && !standing(a, i)) continue;
-            double h = a.r.heading(i), off = a.r.halfAt(i) + 8, x = a.r.x[i] - Math.sin(h) * side * off, z = a.r.z[i] + Math.cos(h) * side * off;
-            if (dist(x, z) > R || !suits(b, a, here(x, z, k), round) || !l.free((int) Math.floor(x), (int) Math.floor(z))) continue;
-            double v = interest(b, x, z, a.rank < 0 ? 1.3 : a.rank == 0 ? 1 : 0.8, k);
+            double h = a.r.heading(i);
+            if (rand() < open) {
+                // in the open: off the street by more than a plot
+                double off = 22 + 36 * rand(), on = 30 * (rand() - 0.5), x = a.r.x[i] - Math.sin(h) * side * off + Math.cos(h) * on, z = a.r.z[i] + Math.cos(h) * side * off + Math.sin(h) * on;
+                if (way(x, z) > limit + 14 || !roomy(x, z, 8)) continue;
+                double to = toStreet(x, z);
+                if (to < (closed ? 26 : 21) || to > 58) continue;   // nearer it would stand in somebody's garden
+                double v = interest(b, x, z, 0.55 - (to - 24) / 45, k, false);
+                if (v > 0) out.add(new Spot(v, null, 0, 0, x, z));
+                continue;
+            }
+            double off = a.r.halfAt(i) + 8, x = a.r.x[i] - Math.sin(h) * side * off, z = a.r.z[i] + Math.cos(h) * side * off, go = way(x, z);
+            if (go > limit || !suits(b, a, here(x, z, k), go, round) || !l.free((int) Math.floor(x), (int) Math.floor(z))) continue;
+            double v = interest(b, x, z, a.rank < 0 ? 1.3 : a.rank == 0 ? 1 : 0.8, k, a.rank == -2);
             // rows close up before the next plot along the road is taken
             if (v > 0 && closed && b.joinable) for (Front f : a.fronts) if (f.side == side && f.plot.type.joinable && Math.min(Math.abs(a.r.s[i] - f.a0), Math.abs(a.r.s[i] - f.a1)) < 9) {
                 v += 0.9 * (1.1 - here(x, z, k));
@@ -666,7 +855,7 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** Whether a line along a quay is street there already. */
-    private boolean standing(Way w, int i) {
+    boolean standing(Way w, int i) {
         return l.walkable((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]));
     }
 
@@ -688,7 +877,7 @@ abstract class PlanGrowth extends PlanStreets {
     /** A house in the open: first the lane that leads there, then the house at its end. */
     private boolean open(Spot o, BuildingType b, int v, int k) {
         if (!roomy(o.x, o.z, 4)) return false;
-        Spot twin = founded > 30 && waiting.isEmpty() ? twin(o, k) : null;
+        Spot twin = k > 30 && waiting.isEmpty() ? twin(o, k) : null;
         double[] fork = twin == null ? null : fork(o, twin);
         Way stem = null, lane;
         if (fork == null) lane = reach(o.x, o.z, Double.NaN);
@@ -699,7 +888,7 @@ abstract class PlanGrowth extends PlanStreets {
             lane = branch(stem, stem.r.n - 1, o.x, o.z, Double.NaN, true, Math.atan2(o.z - fork[1], o.x - fork[0]));
         }
         double here = here(o.x, o.z, k);
-        if (lane == null || !atEnd(lane, b, v, here) && !atEnd(lane, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here)) {
+        if (lane == null || !atEnd(lane, b, v, here, k) && !atEnd(lane, closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE, 0, here, k)) {
             if (lane != null) undo(lane);
             if (stem != null) undo(stem);
             return false;
@@ -715,7 +904,7 @@ abstract class PlanGrowth extends PlanStreets {
         if (m == null) return null;
         for (int q = 0; q < 24; q++) {
             double a = rand() * 2 * Math.PI, r = 18 + rand() * 24, x = o.x + Math.cos(a) * r, z = o.z + Math.sin(a) * r;
-            if (!roomy(x, z, 8) || toStreet(x, z) < 22 || interest(BuildingType.HOUSE, x, z, 0.3, k) < 0) continue;
+            if (!roomy(x, z, 8) || toStreet(x, z) < 22 || interest(BuildingType.HOUSE, x, z, 0.3, k, false) < 0) continue;
             double[] e = nearest(x, z);
             if (e != null && Math.hypot(e[0] - m[0], e[1] - m[1]) < 14) return new Spot(0, null, 0, 0, x, z);
         }
@@ -890,12 +1079,14 @@ abstract class PlanGrowth extends PlanStreets {
         if (k < 2 || p.form != Form.HAMLET && (p.form != Form.HILL || founded > 16) || rand() > (p.form == Form.HAMLET ? 0.5 : 0.35)) return false;
         int[] h = dwelling(0.8, k);
         BuildingType b = BuildingType.values()[h[0]];
-        double R = SettlementIndex.coreRadius(k + 2), bs = 0;
+        double bs = 0;
         Plot best = null;
         int deep = 0;
         for (int q = 0; q < 6 * draws; q++) {
-            double a = rand() * 2 * Math.PI, r = R * Math.sqrt(rand());
-            int hx = (int) Math.floor(p.centreX + Math.cos(a) * r), hz = (int) Math.floor(p.centreZ + Math.sin(a) * r);
+            // near a house that stands already
+            Plot by = plots.get((int) (rand() * plots.size()));
+            if (by.gone) continue;
+            int hx = (int) Math.floor(by.midX() + 44 * (rand() - 0.5)), hz = (int) Math.floor(by.midZ() + 44 * (rand() - 0.5));
             Direction d = Direction.from2DDataValue((int) (rand() * 4)), f = Direction.from2DDataValue((int) (rand() * 4));
             for (int e = 0; e < 14 && !l.walkable(hx, hz); e++) {
                 hx -= d.getStepX();
@@ -922,7 +1113,7 @@ abstract class PlanGrowth extends PlanStreets {
                     for (Direction n : Direction.Plane.HORIZONTAL) if (l.walkable(wx + n.getStepX(), wz + n.getStepZ())) touch++;
                 }
             if (!ok || touch < 3) continue;
-            double v = interest(b, c.midX(), c.midZ(), 0.8, k);
+            double v = interest(b, c.midX(), c.midZ(), 0.8, k, false);
             if (v > bs) {
                 bs = v;
                 best = c;
@@ -945,7 +1136,7 @@ abstract class PlanGrowth extends PlanStreets {
     // ================================================================================================ plots
 
     /** A building at a sample of a way: against the next front, or by itself. */
-    private boolean front(Way w, int i, int side, BuildingType b, int v, double here) {
+    private boolean front(Way w, int i, int side, BuildingType b, int v, double here, int k) {
         double at = w.r.s[i];
         Front before = null, after = null;
         for (Front f : w.fronts) {
@@ -998,7 +1189,7 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** A building at the end of a lane: across its end, or along one side. */
-    private boolean atEnd(Way w, BuildingType b, int v, double here) {
+    private boolean atEnd(Way w, BuildingType b, int v, double here, int k) {
         int e = w.r.n - 1, side = rand() < 0.5 ? -1 : 1;
         if (rand() < (founded >= 20 ? 0.12 : 0.3) && across(w, b, v)) return true;
         for (int back = 0; back < 15; back += 2)
@@ -1030,7 +1221,7 @@ abstract class PlanGrowth extends PlanStreets {
         for (int lz = 0; lz < q.d; lz++)
             for (int lx = 0; lx < q.w; lx++) {
                 int x = q.wx(lx, lz), z = q.wz(lx, lz);
-                if (!l.free(x, z) || Math.abs(t.ground(x, z) - q.gy) > 6) return false;
+                if (!open(q, x, z) || Math.abs(t.ground(x, z) - q.gy) > 6) return false;
             }
         for (int e = 0; e < 2; e++) {
             int touch = 0, tight = 0;
@@ -1048,14 +1239,44 @@ abstract class PlanGrowth extends PlanStreets {
         return true;
     }
 
-    private Plot plotAt(int x, int z) {
+    /** Free ground, and not the frontage of a quay unless the plot faces it. */
+    private boolean open(Plot q, int x, int z) {
+        return l.free(x, z) && (q.way != null && q.way.rank == -2 || strand == null || !strand[t.i(x, z)]);
+    }
+
+    /** Marks the first dozen blocks behind the quays, as far as those will reach at the founding size. */
+    private void strands() {
+        strand = null;
+        if (quays.isEmpty()) return;
+        strand = new boolean[t.w * t.h];
+        for (int b = 0; b < quays.size(); b++) {
+            Quay q = quays.get(b);
+            if (q.length() == 0 || q.river && founded < 14) continue;
+            int half = (int) (wanted(b, founded) / 2) + 6;
+            for (int a = Math.max(q.a0, landing(q) - half); a <= Math.min(q.a1, landing(q) + half); a++)
+                if (q.could(a)) for (int k = q.frontAt(a) - q.deep - 11; k <= q.frontAt(a) - q.deep; k++) if (t.in(q.px(a, k), q.pz(a, k))) strand[t.i(q.px(a, k), q.pz(a, k))] = true;
+        }
+    }
+
+    /** Where a quay began. */
+    private int landing(Quay q) {
+        return q.river ? 0 : q.first;
+    }
+
+    /** How long the street along the water is at {@code k} buildings. */
+    private double wanted(int b, int k) {
+        Quay q = quays.get(b);
+        return !q.river ? 34 + 2.4 * k : b == 0 ? 18 + 1.4 * k : farShare <= 0 ? 0 : 16 + 0.8 * k;
+    }
+
+    Plot plotAt(int x, int z) {
         if (l.at(x, z) != Layout.PLOT) return null;
         int id = l.owner[t.i(x, z)] - 1000;
         return id >= 0 && id < plots.size() ? plots.get(id) : null;
     }
 
     /** One plot at the cursor, {@code gap} columns after the last one and {@code set} rows behind the street's edge. */
-    private boolean plot(Cursor c, BuildingType b, int v, int gap, int set) {
+    boolean plot(Cursor c, BuildingType b, int v, int gap, int set) {
         Route r = c.way.r;
         Direction forward = Things.dir(r.heading(c.i)), out = c.side > 0 ? forward.getClockWise() : forward.getCounterClockWise(), tv = c.step > 0 ? forward : forward.getOpposite();
         boolean ax = tv.getAxis() == Direction.Axis.X, cont = c.last != null && c.last.dir == forward;
@@ -1088,6 +1309,7 @@ abstract class PlanGrowth extends PlanStreets {
         int lv = Integer.MIN_VALUE;
         for (int k = w / 3; k < w - w / 3; k++) lv = Math.max(lv, lev[k]);
         Plot q = Plot.of(b, v, out.getOpposite(), (lv + 1) >> 1);
+        q.way = c.way;
         int pa = Math.min(p0, p0 + sg * (w - 1)), fa = os > 0 ? front : front - d + 1;
         q.minX = ax ? pa : fa;
         q.minZ = ax ? fa : pa;
@@ -1096,12 +1318,13 @@ abstract class PlanGrowth extends PlanStreets {
             for (int e = edge[k]; (front - e) * os > 0; e += os) if (!l.free(ax ? p0 + sg * k : e, ax ? e : p0 + sg * k)) return false;
         q.rank = Math.max(0, c.way.rank);
         int id = add(q);
-        double here = dist(q.minX, q.minZ) / SettlementIndex.coreRadius(founded);
+        double here = here(q, count());
         garden(q, id, here);
         forecourt(c.way, q, id, edge, lev, front, p0, sg, os, ax, paved && (here < 0.75 || set == 0));
         double a0 = r.s[j0], a1 = r.s[j];
         int past = p0 + sg * w, prior = p0 - sg;
-        c.way.fronts.add(new Front(q, Math.min(a0, a1), Math.max(a0, a1), c.side, forward, c.step > 0 ? past : prior, c.step > 0 ? prior : past, front));
+        q.front = new Front(q, Math.min(a0, a1), Math.max(a0, a1), c.side, forward, c.step > 0 ? past : prior, c.step > 0 ? prior : past, front);
+        c.way.fronts.add(q.front);
         return true;
     }
 
@@ -1114,6 +1337,7 @@ abstract class PlanGrowth extends PlanStreets {
     int add(Plot q) {
         q.seed = SettlementIndex.mix(s.seed(), q.minX, q.minZ);
         q.age = l.now;
+        q.out = way(q.midX(), q.midZ());
         int id = plots.size();
         plots.add(q);
         for (int lz = 0; lz < q.d; lz++)
@@ -1161,6 +1385,7 @@ abstract class PlanGrowth extends PlanStreets {
             for (int e = edge[k]; (front - e) * os > 0; e += os) {
                 int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
                 if (l.at(x, z) != Layout.NONE) continue;
+                q.court.add(new int[]{x, z});
                 if (stone || Math.abs(k - (q.w - 1) / 2.0) <= 1.2) {
                     l.claim(x, z, Layout.KERB, lev[k], w.owner);
                     if (paved) l.surface(x, z, stones.flag(), stones.flagSlab(), Things.s(Blocks.DIRT));
@@ -1175,14 +1400,14 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** Gives a plot as many rows of garden as there is room for. */
-    private void garden(Plot q, int id, double here) {
+    void garden(Plot q, int id, double here) {
         int want = Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)), g = 0;
         Direction back = q.facing.getOpposite();
         rows:
         for (; g < want; g++)
             for (int lx = 0; lx < q.w; lx++) {
                 int x = q.wx(lx, q.d - 1) + back.getStepX() * (g + 1), z = q.wz(lx, q.d - 1) + back.getStepZ() * (g + 1);
-                if (!l.free(x, z) || Math.abs(t.ground(x, z) - q.gy) > 5) break rows;
+                if (!open(q, x, z) || Math.abs(t.ground(x, z) - q.gy) > 5) break rows;
             }
         if (g < 3) return;
         for (int k = 1; k <= g; k++)
@@ -1196,20 +1421,20 @@ abstract class PlanGrowth extends PlanStreets {
     }
 
     /** A dwelling for this distance from the centre: {type, variant}. */
-    private int[] dwelling(double here, int k) {
+    int[] dwelling(double here, int k) {
         double u = rand(), q = rand();
-        BuildingType b = tight(here) ? (u < 0.93 || wealth < 0.4 ? BuildingType.ROW_HOUSE : BuildingType.HOUSE_TALL) : switch (tr) {
-            case COAST -> here < 0.5 ? (u < 0.6 ? BuildingType.ROW_HOUSE : u < 0.75 ? BuildingType.HOUSE : u < 0.87 && founded > 14 ? BuildingType.HOUSE_TALL : BuildingType.ROW_HOUSE)
+        BuildingType b = tight(here, k) ? (u < 0.84 ? BuildingType.ROW_HOUSE : u < 0.93 || wealth < 0.4 ? BuildingType.HOUSE : BuildingType.HOUSE_TALL) : switch (tr) {
+            case COAST -> here < 0.5 ? (u < 0.6 ? BuildingType.ROW_HOUSE : u < 0.75 ? BuildingType.HOUSE : u < 0.87 && k > 14 ? BuildingType.HOUSE_TALL : BuildingType.ROW_HOUSE)
                     : here < 0.8 ? (u < 0.4 ? BuildingType.HOUSE : u < 0.6 ? BuildingType.COURTYARD_HOUSE : u < 0.85 ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE)
                     : u < 0.5 ? BuildingType.HOUSE : u < 0.85 ? BuildingType.COTTAGE : BuildingType.CROFT;
-            case INLAND -> here < 0.5 ? (u < 0.42 ? BuildingType.ROW_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.82 && founded > 12 ? BuildingType.HOUSE_TALL : BuildingType.COURTYARD_HOUSE)
+            case INLAND -> here < 0.5 ? (u < 0.42 ? BuildingType.ROW_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.82 && k > 12 ? BuildingType.HOUSE_TALL : BuildingType.COURTYARD_HOUSE)
                     : here < 0.8 ? (u < 0.45 ? BuildingType.HOUSE : u < 0.75 ? BuildingType.COURTYARD_HOUSE : BuildingType.ROW_HOUSE)
                     : u < 0.55 ? BuildingType.HOUSE : u < 0.8 ? BuildingType.COTTAGE : BuildingType.CROFT;
             case DESERT, SAVANNA -> here < 0.6 ? (u < 0.45 ? BuildingType.COURTYARD_HOUSE : u < 0.75 && tr == Tradition.DESERT ? BuildingType.ROW_HOUSE : BuildingType.HOUSE)
                     : u < 0.5 ? BuildingType.HOUSE : u < 0.75 ? BuildingType.COURTYARD_HOUSE : BuildingType.COTTAGE;
             case HIGHLAND -> u < 0.14 && k >= 3 ? BuildingType.TOWER_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.75 && here < 0.4 ? BuildingType.HOUSE_TALL : BuildingType.COTTAGE;
             case STEPPE -> u < 0.55 ? BuildingType.HOUSE : u < 0.8 ? BuildingType.COTTAGE : here > 0.5 ? BuildingType.CROFT : BuildingType.HOUSE;
-            default -> here < 0.35 && u < 0.2 && founded > 14 ? BuildingType.HOUSE_TALL : u < 0.62 ? BuildingType.HOUSE : u < 0.9 ? BuildingType.COTTAGE : BuildingType.CROFT;
+            default -> here < 0.35 && u < 0.2 && k > 14 ? BuildingType.HOUSE_TALL : u < 0.62 ? BuildingType.HOUSE : u < 0.9 ? BuildingType.COTTAGE : BuildingType.CROFT;
         };
         int v = switch (b) {
             case HOUSE -> q < 0.4 ? 0 : q < 0.75 ? 1 : q < 0.93 || wealth < 0.4 ? 2 : 3;
@@ -1227,14 +1452,14 @@ abstract class PlanGrowth extends PlanStreets {
      * lasts. Distance is measured along the building's own axes, the greater of the two counting, so parcels come out
      * four-sided; climbing costs extra; water, streets and older parcels stop it.
      */
-    private void conquer(Plot q, int id) {
-        if (!q.type.counts() || q.type == BuildingType.MARKET_HALL) return;
-        double here = Math.min(1, dist(q.midX(), q.midZ()) / SettlementIndex.coreRadius(founded));
+    void conquer(Plot q, int id) {
+        if (q.gone || !q.type.counts() || q.type == BuildingType.MARKET_HALL) return;
+        double here = Math.min(1, here(q, count()));
         boolean farm = q.type.farm() || q.type == BuildingType.FARMHOUSE || q.type == BuildingType.CROFT, home = q.type.dwelling();
         // in the middle of a town the ground beside a house stays free for the next one of the row
         boolean tight = closed && here < 0.6;
         int side = farm ? 7 : tight && q.type.joinable ? 0 : !home ? 2 : closed ? 5 : 5 + (int) (4 * here), own = q.d + q.garden;
-        int deep = own + (farm ? 16 : !home ? 2 : tight(here) ? 6 : closed && here < 0.5 ? 3 : 5 + (int) (7 * here)), W = q.w + 2 * side, D = deep + 1;
+        int deep = own + (farm ? 16 : !home ? 2 : tight(here, count()) ? 6 : closed && here < 0.5 ? 3 : 5 + (int) (7 * here)), W = q.w + 2 * side, D = deep + 1;
         double[] cost = new double[W * D];
         Arrays.fill(cost, 1e9);
         ArrayDeque<Integer> open = new ArrayDeque<>();
@@ -1250,7 +1475,7 @@ abstract class PlanGrowth extends PlanStreets {
                 int nx = cx + (e == 0 ? 1 : e == 1 ? -1 : 0), nz = cz + (e == 2 ? 1 : e == 3 ? -1 : 0);
                 if (nx < 0 || nz < 0 || nx >= W || nz >= D || nz < wing && (nx < side || nx >= side + q.w)) continue;
                 int lx = nx - side, j = nz * W + nx, x = q.wx(lx, nz), z = q.wz(lx, nz);
-                if (cost[j] == 0 || !l.free(x, z)) continue;
+                if (cost[j] == 0 || !open(q, x, z)) continue;
                 double climb = t.ground(x, z) - t.ground(q.wx(cx - side, cz), q.wz(cx - side, cz));
                 double across = lx < 0 ? -lx / (double) side : lx >= q.w ? (lx - q.w + 1) / (double) Math.max(1, side) : 0, back = Math.max(0, nz - own + 1) / (double) (deep - own + 1);
                 double c = Math.max(Math.max(across, back), cost[i]) + 0.12 * climb * climb;
@@ -1342,10 +1567,11 @@ abstract class PlanGrowth extends PlanStreets {
     /** A boat shed past the ends of the quay: its back, with the slip, in the water. */
     private boolean boatShed() {
         Quay k = harbour;
-        int hi = k.end(1), lo = k.end(-1);
+        // beyond where the quay will end
+        int half = (int) (wanted(0, founded) / 2), hi = Math.min(k.a1, landing(k) + half), lo = Math.max(k.a0, landing(k) - half);
         boolean done = false;
         strip(k, false);
-        for (int e = 2; e < 28 && !done; e++) done = shed(k, hi + 1 + e) || shed(k, lo - 8 - e);
+        for (int e = 2; e < 40 && !done; e++) done = shed(k, hi + 1 + e) || shed(k, lo - 8 - e);
         strip(k, true);
         return done;
     }
@@ -1386,13 +1612,14 @@ abstract class PlanGrowth extends PlanStreets {
         short[] df = t.freshDistance();
         List<Plot> found = new ArrayList<>();
         List<Double> rank = new ArrayList<>();
-        double most = p.coreRadius * 1.1 + 10;
+        double[] w0 = outer();
+        double most = w0[w0.length - 1] + 70;
         for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 3)
             for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 3) {
                 int f = df[t.i(x, z)];
-                double k = dist(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
-                // the first stretch from the bridge belongs to the houses
-                if (founded >= 20) for (Quay q : quays) if (Math.abs(q.along(x, z)) < 34) k += 60;
+                double k = way(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
+                // the stretch where the street along the water will run belongs to the houses
+                for (int q = 0; q < quays.size(); q++) if (Math.abs(quays.get(q).along(x, z) - landing(quays.get(q))) < wanted(q, founded) / 2 + 4) k += founded >= 14 ? 1000 : 0;
                 if (f < 2 || f > 7 || k > most || !l.free(x, z) || bank != null && bankAt(x, z) != 1) continue;
                 for (Direction w : Direction.Plane.HORIZONTAL) {
                     int e = 1;   // blocks to the water that way
@@ -1446,7 +1673,10 @@ abstract class PlanGrowth extends PlanStreets {
             if (last != null && Math.hypot(c[1] - last[1], c[2] - last[2]) < 14) continue;
             last = c;
             n++;
-            path = street(2, laneParams(), fx, fz, q.gy, h, c[1], c[2], Double.NaN, Double.NaN, true, 4, null, RoadNetwork.PATH);
+            // it leaves the door half turned towards where it goes, else it would come back round a sharp point
+            double turn = Math.max(-1.2, Math.min(1.2, Math.IEEEremainder(Math.atan2(c[2] - fz, c[1] - fx) - h, 2 * Math.PI)));
+            path = street(2, laneParams(), fx, fz, q.gy, h + turn, c[1], c[2], Double.NaN, Double.NaN, true, 4, null, RoadNetwork.PATH);
+            if (path == null) path = street(2, laneParams(), fx, fz, q.gy, h, c[1], c[2], Double.NaN, Double.NaN, true, 4, null, RoadNetwork.PATH);
         }
         if (path != null) {
             path.joined = true;

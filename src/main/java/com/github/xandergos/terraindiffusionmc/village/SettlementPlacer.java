@@ -18,11 +18,11 @@ public final class SettlementPlacer {
     /** Draws all settlements and roads that touch chunk (chunkX, chunkZ); the generator's entry point. Returns how many. */
     public static int placeChunk(BlockSink sink, int chunkX, int chunkZ) {
         int cx = (chunkX << 4) + 8, cz = (chunkZ << 4) + 8, n = 0;
-        List<SettlementIndex.Placed> near = SettlementIndex.near(cx, cz, 12 + SettlementIndex.PLAN_SLACK);
+        List<SettlementIndex.Placed> near = near(cx, cz, 12);
         RoadTile roads = RoadNetwork.enabled() ? RoadTile.of(chunkX, chunkZ) : null;
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan plan = SettlementPlanner.plan(pl.s());
-            if (!plan.rejected) Fields.draw(plan, at(sink, pl), (chunkX << 4) - pl.shiftX(), chunkZ << 4, roads, pl.shiftX());
+            if (!plan.rejected) Fields.draw(plan, new Paving.Mason(at(sink, pl)), (chunkX << 4) - pl.shiftX(), chunkZ << 4, roads, pl.shiftX());
         }
         if (roads != null && roads.draw(sink, chunkX, chunkZ)) n++;
         for (SettlementIndex.Placed pl : near) {
@@ -32,9 +32,20 @@ public final class SettlementPlacer {
         return n;
     }
 
+    /**
+     * The settlements whose houses or fields may lie within {@code reach} of a column, by what is known before any of them
+     * is planned. Their real outline is in their plans ({@link Land#touches}).
+     */
+    static List<SettlementIndex.Placed> near(int x, int z, int reach) {
+        List<SettlementIndex.Placed> all = SettlementIndex.near(x, z, reach + Land.SLACK);
+        if (!all.isEmpty()) all.removeIf(p -> Math.hypot(p.x() - x, p.s().z() - z) > Land.bound(p.s()) + reach);
+        return all;
+    }
+
     /** Buildings and streets of one plan in one chunk of the plan's own frame. */
     static void draw(SettlementPlan p, BlockSink sink, int chunkX, int chunkZ) {
-        for (BuildingSite b : p.buildings) if (touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, sink);
+        BlockSink mason = new Paving.Mason(sink);
+        for (BuildingSite b : p.buildings) if (touches(b, chunkX << 4, chunkZ << 4)) BuildingCatalogue.place(b, mason);
         p.work.draw(sink, chunkX, chunkZ);
     }
 

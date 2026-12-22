@@ -21,13 +21,15 @@ final class Quay {
     }
 
     final int cx, cz, a0, a1, waterY, y, deep;
+    /** The {@code a} of its first landing. */
+    int first;
     final Direction sea, side;
     final Kind kind;
     final boolean river;
     /** By {@code a - a0}: the front's {@code k}, twice the level of the surface, whether the bank can carry it. */
     final int[] front, lv;
     final boolean[] ok;
-    /** By {@code a - a0}: 1 + the number of houses there were when it was built, 0 where it is not. */
+    /** By {@code a - a0}: 1 + the number of the entry it was built with, 0 where it is not. */
     final short[] built;
 
     Quay(int cx, int cz, Direction sea, int a0, int a1, int waterY, int y, int deep, Kind kind, boolean river) {
@@ -105,10 +107,6 @@ final class Quay {
     int end(int dir) {
         for (int i = dir > 0 ? a1 : a0; i >= a0 && i <= a1; i -= dir) if (at(i)) return i;
         return Integer.MIN_VALUE;
-    }
-
-    void cut(int size) {
-        for (int i = 0; i < built.length; i++) if (built[i] - 1 > size) built[i] = 0;
     }
 
     /** Outer row: water in front of it. */

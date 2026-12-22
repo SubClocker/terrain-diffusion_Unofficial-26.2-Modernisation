@@ -3,6 +3,8 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import java.util.ArrayList;
+import java.util.List;
 import net.minecraft.core.Direction;
 
 /** A building's ground: the site while it can still change. */
@@ -17,6 +19,17 @@ final class Plot {
     char water;
     /** Rank of the street before the door: 0 for the main ones and the square, 9 where there is none. */
     int rank = 9;
+    /** The way it faces and its stretch of it; null for one that stands by itself. */
+    Way way;
+    Way.Front front;
+    /** Columns of the strip before it: x, z, x, z... */
+    final List<int[]> court = new ArrayList<>();
+    /** Pulled down again: only its number is still in use. */
+    /** The way from the heart of the place when it was built. */
+    double out;
+    boolean gone;
+    /** Never to be touched: a player built, changed or lives in it. */
+    boolean kept;
     /** Wealth and repair of the building, -1 to leave them to its seed. */
     int wealth = -1, repair = -1;
 
@@ -29,6 +42,40 @@ final class Plot {
         q.facing = facing;
         q.gy = gy;
         return q;
+    }
+
+    Plot copy() {
+        Plot q = new Plot();
+        q.become(this);
+        return q;
+    }
+
+    /** Takes over everything of another plot. */
+    void become(Plot q) {
+        type = q.type;
+        variant = q.variant;
+        minX = q.minX;
+        minZ = q.minZ;
+        w = q.w;
+        d = q.d;
+        garden = q.garden;
+        gy = q.gy;
+        facing = q.facing;
+        seed = q.seed;
+        age = q.age;
+        out = q.out;
+        joinLeft = q.joinLeft;
+        joinRight = q.joinRight;
+        water = q.water;
+        rank = q.rank;
+        way = q.way;
+        front = q.front;
+        gone = q.gone;
+        kept = q.kept;
+        wealth = q.wealth;
+        repair = q.repair;
+        court.clear();
+        court.addAll(q.court);
     }
 
     BuildingSite site(Terrain t, Palette p, int n) {

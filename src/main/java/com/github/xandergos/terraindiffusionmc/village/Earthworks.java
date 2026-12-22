@@ -25,7 +25,7 @@ final class Earthworks {
         for (int i = 0; i < n; i++) {
             byte k = l.kind[i];
             src[i] = -1;
-            if (k == Layout.NONE || k == Layout.VERGE || k == Layout.BANK || k == Layout.JETTY || k == Layout.BRIDGE || k == Layout.GARDEN || k == Layout.WALL) continue;
+            if (k == Layout.NONE || k == Layout.VERGE || k == Layout.BANK || k == Layout.JETTY || k == Layout.BRIDGE || k == Layout.GARDEN || k == Layout.WALL || k == Layout.THING) continue;
             src[i] = i;
             dist[i] = 0;
             q.add(i);

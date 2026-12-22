@@ -39,10 +39,30 @@ public final class SettlementPlan {
     /** Direction of the field net (radians), and whether it follows a slope. */
     public double fieldAngle;
     public boolean fieldSlope;
-    /** Fields found too small to be worth a wall, by their numbers. */
-    final java.util.Map<Long, Boolean> leftovers = new java.util.concurrent.ConcurrentHashMap<>();
+    /** The land it works. */
+    Land land = Land.NONE;
+    /** Workshops, camps and guard posts that others draw and man. */
+    public Trades.Marks trades = Trades.Marks.NONE;
+    /** Where wagons stop: level ground beside a main road, 5 by 12 blocks. {@code heading}: along the road, inwards. */
+    public record Stand(double x, double y, double z, double heading) {
+    }
 
-    /** A street of the village (for people who walk it), and after how many houses it was laid. */
+    public final List<Stand> stands = new ArrayList<>();
+    /** Present entry of its history. */
+    public int entries;
+
+    /**
+     * One entry of the history: its number, why, what was pulled down for it and what was built. The reasons are "founded"
+     * for public buildings, workshops and farm buildings, "new house", "front divided", "built anew", "moved out", "back of
+     * a plot built over", "a house gave way" and "two houses gave way".
+     */
+    public record Entry(int number, String why, List<BuildingSite> gone, List<BuildingSite> came) {
+    }
+
+    /** All entries up to the present one, then the few that will come next. */
+    public final List<Entry> history = new ArrayList<>();
+
+    /** A street of the village (for people who walk it), and with which entry of the history it was laid. */
     public record Street(int rank, double[] xs, double[] zs, double[] ys, long link, int age) {
     }
 
@@ -74,7 +94,7 @@ public final class SettlementPlan {
     byte[] kind = new byte[0];
     /** The parcel of each column: 1 + the building's number, 0 for none. */
     short[] parcel = new short[0];
-    /** After how many houses each column was taken: 0 from the beginning. */
+    /** With which entry each column was taken: 0 from the beginning. */
     short[] age = new short[0];
     /** Ground of {@link #next}: open, but nothing lasting belongs on it. */
     boolean[] reserved = new boolean[0];
@@ -119,14 +139,8 @@ public final class SettlementPlan {
         return false;
     }
 
-    /**
-     * Whether (x, z) is farmland: inside the (wobbly) footprint and more than {@link #VILLAGE_PAD} blocks from anything
-     * built, so open ground between and behind the houses is farmed too.
-     */
+    /** Whether (x, z) is worked land, more than {@link #VILLAGE_PAD} blocks from anything built. */
     public boolean inFarmland(int x, int z) {
-        if (rejected) return false;
-        double d = Math.hypot(x - centreX, z - centreZ);
-        double wob = 1 + 0.12 * Math.sin(Math.atan2(z - centreZ, x - centreX) * 3 + settlement.seed() % 7);
-        return d < radius * wob && !builtNear(x, z, VILLAGE_PAD);
+        return !rejected && land.at(x, z) != null && !builtNear(x, z, VILLAGE_PAD);
     }
 }

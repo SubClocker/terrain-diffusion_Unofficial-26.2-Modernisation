@@ -6,7 +6,9 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.ToIntFunction;
@@ -26,14 +28,16 @@ import org.slf4j.LoggerFactory;
  *   <li>{@link PlanFurniture}: what stands on streets and squares and before the houses.</li>
  * </ol>
  *
- * <p><b>Growth.</b> The first three stages do not know how many houses stand today: they work out the settlement's
- * one sequence to a little beyond that, and the plan is then cut off at its present size. So the plan for n houses is the exact beginning of the
- * plan for n + 1, and {@link SettlementPlan#next} says what comes then.
+ * <p><b>Growth.</b> The first three stages do not know how big the settlement is today: they work out its one history
+ * ({@link SettlementPlan#history}) to a little beyond that, and the plan is then taken back to its present entry. So the
+ * plan at entry h + 1 differs from the plan at h by exactly that entry, and {@link SettlementPlan#next} says what comes.
+ *
+ * <p>Plans are made on the threads that generate chunks, never on the server's own ({@link #peek} is for everybody else).
  */
 public final class SettlementPlanner {
     private static final ConcurrentHashMap<Long, CompletableFuture<SettlementPlan>> CACHE = new ConcurrentHashMap<>();
     private static final int MAX_CACHE = 24;
-    /** How many houses a settlement has today; null, or 0 for one of them: as many as it was founded for. */
+    /** The entry of its history a settlement has reached; null, or 0 for one of them: the first with as many buildings as it was founded for. */
     static volatile ToIntFunction<SettlementIndex.Settlement> size;
     /**
      * The ground a settlement grows into beyond its founding window, as it is in the world by then (buildings of players
@@ -109,6 +113,7 @@ public final class SettlementPlanner {
             l = new Layout(t);
             t.marsh = new boolean[t.w * t.h];
             for (int i = 0; i < t.marsh.length; i++) t.marsh[i] = marsh(t.biome[i]);
+            parcel = new short[t.w * t.h];
             float[] clim = SiteClimate.at(s.x() + 0.5, s.z() + 0.5, SettlementIndex.coarseBlocks());
             float tAnn = clim != null ? clim[1] : 10f, hi = clim != null ? clim[4] : 1f, warm = clim != null ? clim[1] + clim[2] : 18f;
             boolean rejected = site(hi < 0.4f);
@@ -134,7 +139,7 @@ public final class SettlementPlanner {
             }
             double more = 0.8 + 0.4 * p.waterScore + (p.riverSite ? 0.15 : 0);
             int n = Math.max(3, Math.min(Math.max(100, SettlementIndex.MAX_BUILDINGS), (int) Math.round(s.buildings() * more)));
-            p.targetBuildings = n;
+            p.targetBuildings = founding = n;
             p.coreRadius = Math.min(s.coreRadius() + SITE_SEARCH, SettlementIndex.coreRadius(n));
             p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));
             Tradition tr = pal.tradition();
@@ -147,17 +152,19 @@ public final class SettlementPlanner {
             };
             chooseForm(n, tr);
             skeleton(n);
-            p.targetBuildings = size > 0 ? size : n;
-            grow(n, p.targetBuildings + Math.max(6, p.targetBuildings / 3), tr);
-            cut(p.targetBuildings);
+            grow(n, size, tr);
             p.placedBuildings = count();
+            if (size > 0) p.targetBuildings = p.placedBuildings;
             furnish(n, tr);
-            return finish(n);
+            finish(n);
+            land(n);
+            p.trades = Trades.guards(p, ways, l, Trades.choose(p, t, p.placedBuildings, this::way), p.placedBuildings);
+            return p;
         }
 
         /** How well off a house is and how well kept: better by the square and the main street, poorer in the back lanes and at the edge. */
         private void standing(Plot q) {
-            double here = Math.min(1.2, dist(q.midX(), q.midZ()) / SettlementIndex.coreRadius(founded())), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
+            double here = Math.min(1.3, q.out / span(Math.max(8, founded()))), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
             double rich = wealth + 0.4 * (0.5 - here) + (q.rank == 0 ? 0.1 : -0.12) + 0.5 * (u - 0.5);
             q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;
             // a house or two in every place is let go, at the edge rather than in the middle
@@ -183,6 +190,7 @@ public final class SettlementPlanner {
             later.forEach(this::standing);
             for (Plot q : plots) p.buildings.add(q.site(t, p.palette, n));
             for (Plot q : later) p.next.add(q.site(t, p.palette, n));
+            for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
             for (Way w : ways) {
                 int k = Math.max(2, w.r.n / 3);
@@ -217,6 +225,53 @@ public final class SettlementPlanner {
             return p;
         }
 
+        private List<BuildingSite> sites(List<Plot> ps, int n) {
+            List<BuildingSite> out = new ArrayList<>();
+            for (Plot q : ps) out.add(q.site(t, p.palette, n));
+            return out;
+        }
+
+        // ============================================================================================ the land
+
+        /** The fields: beside the roads that were there first, chosen from the outer houses of the founding size. */
+        private void land(int n) {
+            double edge = 0.8 * span(n);
+            List<double[]> start = new ArrayList<>();
+            p.land = new Land(Land.most(n));
+            for (int w = 0; w < ways.size(); w++) {
+                Way o = ways.get(w);
+                if (o.age != 0 || o.rank != 0) continue;
+                for (int i = 0; i < o.r.n; i += 4) if (way(o.r.x[i], o.r.z[i]) <= edge) start.add(new double[]{o.r.x[i], o.r.z[i]});
+                double[] x = o.r.x, z = o.r.z;
+                List<double[]> c = new ArrayList<>();
+                for (int i = 0; i < o.r.n; i += 3) c.add(new double[]{x[i], z[i]});
+                c.add(new double[]{x[o.r.n - 1], z[o.r.n - 1]});
+                double before = 0;
+                if (o.link != null) {
+                    // the road goes on outside the plan
+                    boolean a = o.link.a.id() == s.id();
+                    int m = o.link.xs.length, shift = a ? 0 : -o.link.bShift;
+                    double lx = x[0], lz = z[0];
+                    for (int i = 0; i < m && before < 500; i++) {
+                        double qx = o.link.xs[a ? i : m - 1 - i] + shift, qz = o.link.zs[a ? i : m - 1 - i], d = Math.hypot(qx - lx, qz - lz);
+                        if (d < 6) continue;
+                        c.add(0, new double[]{qx, qz});
+                        before += d;
+                        lx = qx;
+                        lz = qz;
+                    }
+                }
+                double[] rx = new double[c.size()], rz = new double[c.size()];
+                for (int i = 0; i < rx.length; i++) {
+                    rx[i] = c.get(i)[0];
+                    rz[i] = c.get(i)[1];
+                }
+                p.land.roads.add(new FieldNet.Road(rx, rz, -before, w));
+            }
+            if (hasSquare()) start.add(new double[]{midX(), midZ()});
+            p.land.choose(p, n, p.placedBuildings, start, Land.bound(s));
+        }
+
         // ============================================================================================ no village here
 
         /** A site that holds no village: the roads meet at a signpost by an inn or chapel, or end at a lone farm. */
@@ -233,7 +288,7 @@ public final class SettlementPlanner {
                 if (w == null) p.notes.add("no way in from " + Math.round(e.x() - cx) + "," + Math.round(e.z() - cz));
                 else w.begins = 1e9;
             }
-            boolean busy = entries.get(0).cls() == RoadNetwork.TRUNK || entries.size() > 2;
+            boolean busy = entries.get(0).cls() <= RoadNetwork.TRUNK || entries.size() > 2;
             BuildingType[] lone = entries.size() == 1 ? new BuildingType[]{BuildingType.FARMHOUSE, BuildingType.BARN}
                     : busy ? new BuildingType[]{BuildingType.INN, BuildingType.WAYSIDE_CHAPEL}
                     : new BuildingType[]{rand() < 0.5 ? BuildingType.COTTAGE : BuildingType.WAYSIDE_CHAPEL};

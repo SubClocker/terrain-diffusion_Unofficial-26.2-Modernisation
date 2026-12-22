@@ -31,19 +31,19 @@ public final class SettlementVeto {
         long cell = ((long) (x >> 5) << 32) ^ ((z >> 5) & 0xffffffffL);
         Boolean empty = EMPTY.get(cell);
         if (empty == null) {
-            empty = SettlementIndex.near((x & ~31) + 16, (z & ~31) + 16, 30 + SettlementIndex.PLAN_SLACK).isEmpty();
+            empty = SettlementPlacer.near((x & ~31) + 16, (z & ~31) + 16, 30).isEmpty();
             if (EMPTY.size() > 65536) EMPTY.clear();
             EMPTY.put(cell, empty);
         }
         if (empty) return false;
-        List<SettlementIndex.Placed> near = SettlementIndex.near(x, z, 8 + SettlementIndex.PLAN_SLACK);
+        List<SettlementIndex.Placed> near = SettlementPlacer.near(x, z, 8);
         if (near.isEmpty()) return false;
         for (SettlementIndex.Placed pl : near) {
             SettlementPlan p = SettlementPlanner.peek(pl.s().id());
             if (p == null || p.rejected) continue;
             int px = x - pl.shiftX();
             if (p.builtNear(px, z, tree ? 3 : 0)) return true;
-            if (tree && p.inFarmland(px, z) && Math.hypot(px - p.centreX, z - p.centreZ) < p.radius * 0.8) return true;
+            if (tree && p.inFarmland(px, z)) return true;
         }
         return false;
     }

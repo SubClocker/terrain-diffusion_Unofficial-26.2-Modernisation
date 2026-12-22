@@ -1,14 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
+import com.github.xandergos.terraindiffusionmc.village.FieldNet.Field;
+import com.github.xandergos.terraindiffusionmc.village.Land.Use;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Stonework.Form;
-import com.github.xandergos.terraindiffusionmc.village.building.Stonework.Use;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
-import com.github.xandergos.terraindiffusionmc.worldgen.TDSurfaceRules;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.level.block.Block;
@@ -31,27 +27,11 @@ import net.minecraft.world.level.block.state.BlockState;
  * Pasture and orchards are enclosed, each with a gate; in stony country everything is walled with what the plough turned
  * up. Hillsides of the terraced traditions are stepped instead.
  *
- * <p>None of it depends on how far the village has grown, only on its founding: later houses take fields, they do not move them.
+ * <p>How the land is cut into fields is worked out in {@link FieldNet} and does not depend on how far the village has
+ * grown; which fields are worked, and for what, is chosen in {@link Land}.
  */
 final class Fields {
     private static final BlockState AIR = Blocks.AIR.defaultBlockState();
-
-    private enum Of { ARABLE, PASTURE, MEADOW, ORCHARD, FALLOW, WILD }
-
-    /**
-     * A field: a rectangle in the frame it was laid out in. Frame 0 is the land's own net, turned with the slope and
-     * slightly bent; the others belong to the old roads, along the road and away from it.
-     */
-    private static final class Field {
-        long id;
-        int frame, strips, way, side;
-        double u0, u1, v0, v1;
-        /** Strips run along u, or along v. */
-        boolean along;
-        Of of;
-        /** A remainder between the houses: open ground of the village, neither ploughed nor walled. */
-        boolean common;
-    }
 
     private static final Field NONE = new Field();
 
@@ -66,6 +46,7 @@ final class Fields {
     private final double[] us = new double[N * N + 1], vs = new double[N * N + 1];
     private final RoadTile roads;
     private final int shift;
+    private final FieldNet net;
 
     private Fields(SettlementPlan p, BlockSink sink, int x0, int z0, RoadTile roads, int shift) {
         this.p = p;
@@ -74,14 +55,15 @@ final class Fields {
         this.z0 = z0;
         this.roads = roads;
         this.shift = shift;
+        this.net = new FieldNet(p);
         this.seed = p.settlement.seed();
         Tradition t = p.palette.tradition();
         this.stony = p.boundaryStyle == 2 && (t == Tradition.HIGHLAND || t == Tradition.INLAND || t == Tradition.COAST || t == Tradition.DESERT);
     }
 
     static void draw(SettlementPlan p, BlockSink sink, int x0, int z0, RoadTile roads, int shift) {
-        double far = Math.hypot(x0 + 8 - p.centreX, z0 + 8 - p.centreZ);
-        if (far > p.radius * 1.13 + 12) return;
+        for (double[] s : p.land.stones) if (s[0] > x0 - 9 && s[0] < x0 + 25 && s[1] > z0 - 9 && s[1] < z0 + 25) stone(p, sink, s, roads, shift);
+        if (!p.land.touches(x0, z0)) return;
         Fields f = new Fields(p, sink, x0, z0, roads, shift);
         f.layOut();
         for (int z = 0; z < 16; z++)
@@ -91,232 +73,38 @@ final class Fields {
             }
     }
 
+    /** A boundary stone beside the road where the land of the next village begins. */
+    private static void stone(SettlementPlan p, BlockSink sink, double[] s, RoadTile roads, int shift) {
+        for (double off = 3; off < 8; off++) {
+            int x = (int) Math.floor(s[0] - Math.sin(s[2]) * off), z = (int) Math.floor(s[1] + Math.cos(s[2]) * off);
+            if (roads != null && roads.near(x + shift, z, 1)) continue;
+            if (!sink.writable(x, z) || sink.waterSurface(x, z) != Integer.MIN_VALUE) return;
+            int y = sink.surface(x, z);
+            double damp = Stonework.damp(p.palette, 0, null, false, 99);
+            sink.set(x, y, z, Stonework.block(p.palette, Stonework.Use.DRESSED, Form.FULL, x, y, z, 0, damp, 0.5));
+            sink.set(x, y + 1, z, Stonework.block(p.palette, Stonework.Use.DRESSED, Form.WALL, x, y + 1, z, 1, damp, 0.3));
+            return;
+        }
+    }
+
     // ================================================================================================ layout
 
-    /** A piece of an old road. */
-    private record Piece(double ax, double az, double bx, double bz, double along, int way, boolean open, boolean shut, double far) {
-    }
-
-    private List<Piece> near;
-    private final Map<Long, Field> known = new HashMap<>();
-    /** Direction of the net and the village's middle in it. */
-    private double cos, sin, cu, cv;
-
-    private static List<Piece> roadsNear(SettlementPlan p, double cx, double cz, double reach) {
-        List<Piece> near = new ArrayList<>();
-        double best = 1e9;
-        for (int w = 0; w < p.streets.size(); w++) {
-            SettlementPlan.Street s = p.streets.get(w);
-            if (s.age() != 0 || s.rank() != 0) continue;
-            double along = 0;
-            int n = s.xs().length - 1;
-            for (int i = 1; i <= n; i++) {
-                double len = Math.hypot(s.xs()[i] - s.xs()[i - 1], s.zs()[i] - s.zs()[i - 1]), d = segment(cx, cz, s.xs()[i - 1], s.zs()[i - 1], s.xs()[i], s.zs()[i])[0];
-                if (d < 100 + reach) {
-                    near.add(new Piece(s.xs()[i - 1], s.zs()[i - 1], s.xs()[i], s.zs()[i], along, w, i == 1, i == n, d));
-                    best = Math.min(best, d);
-                }
-                along += len;
-            }
-            // the road runs on beyond the plan, about as it left it
-            if (s.link() == 0 || n < 9) continue;
-            boolean first = Math.hypot(s.xs()[0] - p.centreX, s.zs()[0] - p.centreZ) > Math.hypot(s.xs()[n] - p.centreX, s.zs()[n] - p.centreZ);
-            int e = first ? 0 : n, i = first ? 8 : n - 8;
-            double dx = s.xs()[e] - s.xs()[i], dz = s.zs()[e] - s.zs()[i], q = p.radius / Math.max(1e-6, Math.hypot(dx, dz)), fx = s.xs()[e] + dx * q, fz = s.zs()[e] + dz * q;
-            double d = segment(cx, cz, s.xs()[e], s.zs()[e], fx, fz)[0];
-            if (d >= 100 + reach) continue;
-            near.add(first ? new Piece(fx, fz, s.xs()[e], s.zs()[e], -Math.hypot(dx, dz) * q, w, true, false, d) : new Piece(s.xs()[e], s.zs()[e], fx, fz, along, w, false, true, d));
-            best = Math.min(best, d);
-        }
-        double most = best + 2 * reach + 4;
-        near.removeIf(q -> q.far > most);
-        return near;
-    }
-
     private void layOut() {
-        near = roadsNear(p, x0 + 8, z0 + 8, 12);
-        double a = p.fieldAngle;
-        cos = Math.cos(a);
-        sin = Math.sin(a);
-        cu = p.centreX * cos + p.centreZ * sin;
-        cv = p.centreZ * cos - p.centreX * sin;
+        net.around(x0 + 8, z0 + 8, 12);
         for (int z = 0; z < N; z++)
             for (int x = 0; x < N; x++) {
                 int wx = x0 + x - 1, wz = z0 + z - 1, i = z * N + x;
-                at[i] = p.inFarmland(wx, wz) && (roads == null || !roads.near(wx + shift, wz, 2)) ? field(wx + 0.5, wz + 0.5, i, near) : NONE;
+                at[i] = NONE;
+                if (p.builtNear(wx, wz, SettlementPlan.VILLAGE_PAD) || roads != null && roads.near(wx + shift, wz, 2)) continue;
+                Field q = net.at(wx + 0.5, wz + 0.5);
+                us[i] = net.u;
+                vs[i] = net.v;
+                Land.Use use = p.land.use(q.id);
+                if (use == null) continue;
+                q.of = use;
+                q.open = p.land.open(q.id);
+                at[i] = q;
             }
-        for (Field q : List.copyOf(known.values())) if (q.of != Of.WILD && p.leftovers.computeIfAbsent(q.id, k -> small(q))) q.of = Of.WILD;
-    }
-
-    /** {distance to a piece of road, share along it, side}. */
-    private static double[] segment(double x, double z, double ax, double az, double bx, double bz) {
-        double dx = bx - ax, dz = bz - az, q = dx * dx + dz * dz, u = q < 1e-9 ? 0 : Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / q));
-        double ex = x - ax - u * dx, ez = z - az - u * dz;
-        return new double[]{Math.hypot(ex, ez), u, dx * ez - dz * ex > 0 ? 1 : -1};
-    }
-
-    private Field field(double x, double z, int i, List<Piece> near) {
-        // strips along the old roads
-        double bd = 1e9, bu = 0;
-        int side = 1;
-        Piece b = null;
-        for (Piece q : near) {
-            double[] g = segment(x, z, q.ax, q.az, q.bx, q.bz);
-            if (g[0] >= bd) continue;
-            bd = g[0];
-            bu = g[1];
-            side = (int) g[2];
-            b = q;
-        }
-        if (b != null && bd < 80 && !(b.open && bu <= 0) && !(b.shut && bu >= 1)) {
-            double s = b.along + bu * Math.hypot(b.bx - b.ax, b.bz - b.az);
-            long h = SettlementIndex.mix(seed + 31, b.way, side);
-            double w = 24 + 12 * SettlementIndex.unit(h);
-            int g = (int) Math.floor(s / w);
-            if (s < edge(h, g, w)) g--;
-            else if (s >= edge(h, g + 1, w)) g++;
-            double deep = 40 + 34 * SettlementIndex.unit(SettlementIndex.mix(h, Math.floorDiv(g, 3), 3));
-            if (bd < deep) {
-                int gg = g, bw = b.way, bsd = side;
-                Field f = known.computeIfAbsent(SettlementIndex.mix(h, g, 11) | 1, id -> {
-                    Field n = new Field();
-                    n.id = id;
-                    n.frame = 1 + (int) (h & 0x3FFFFFFF);
-                    n.u0 = edge(h, gg, w);
-                    n.u1 = edge(h, gg + 1, w);
-                    n.v0 = 0;
-                    n.v1 = deep;
-                    n.way = bw;
-                    n.side = bsd;
-                    n.along = false;
-                    n.strips = Math.max(1, (int) Math.round((n.u1 - n.u0) / 9));
-                    n.of = use(id, 0.3, p.coreRadius);
-                    return n;
-                });
-                us[i] = s;
-                vs[i] = bd;
-                return f;
-            }
-        }
-        // the net: blocks shifted against each other from row to row, cut in two again and again, less often further out
-        double bx = x + 26 * (Layout.noise(x, z, 73, seed + 91) - 0.5), bz = z + 26 * (Layout.noise(x, z, 73, seed + 92) - 0.5);
-        double u = bx * cos + bz * sin, v = bz * cos - bx * sin, B = 92;
-        us[i] = u;
-        vs[i] = v;
-        int r = (int) Math.floor(v / B);
-        double off = B * SettlementIndex.unit(SettlementIndex.mix(seed, r, 71));
-        int c = (int) Math.floor((u + off) / B);
-        double u0 = c * B - off, u1 = u0 + B, v0 = r * B, v1 = v0 + B;
-        long h = SettlementIndex.mix(seed + 5, c, r);
-        for (int q = 0; q < 5; q++) {
-            double du = u1 - u0, dv = v1 - v0, out = out(Math.hypot((u0 + u1) / 2 - cu, (v0 + v1) / 2 - cv)), k = SettlementIndex.unit(SettlementIndex.mix(h, q, 1));
-            if (Math.max(du, dv) < 30 + 40 * out || du * dv < 500 + 1900 * out && k < 0.5) break;
-            double m = 0.36 + 0.28 * SettlementIndex.unit(SettlementIndex.mix(h, q, 2));
-            boolean cutU = du > dv * 1.25 || dv <= du * 1.25 && k < 0.5, low;
-            if (cutU) {
-                double e = u0 + m * du;
-                low = u < e;
-                if (low) u1 = e;
-                else u0 = e;
-            } else {
-                double e = v0 + m * dv;
-                low = v < e;
-                if (low) v1 = e;
-                else v0 = e;
-            }
-            h = SettlementIndex.mix(h, low ? 3 : 4, q);
-        }
-        double fu0 = u0, fu1 = u1, fv0 = v0, fv1 = v1;
-        return known.computeIfAbsent(h | 1, id -> {
-            Field n = new Field();
-            n.id = id;
-            n.u0 = fu0;
-            n.u1 = fu1;
-            n.v0 = fv0;
-            n.v1 = fv1;
-            double du = fu1 - fu0, dv = fv1 - fv0, dist = Math.hypot((fu0 + fu1) / 2 - cu, (fv0 + fv1) / 2 - cv);
-            // long strips; on a slope always along it
-            n.along = p.fieldSlope || du > dv * 1.15 || dv <= du * 1.15 && (id & 2) != 0;
-            n.strips = Math.max(1, (int) Math.round((n.along ? dv : du) / (5.5 + 3 * SettlementIndex.unit(id >>> 29))));
-            n.of = dist + Math.max(du, dv) * 0.3 > p.radius ? Of.WILD : use(id, out(dist), dist);
-            double mu = (fu0 + fu1) / 2, mv = (fv0 + fv1) / 2;
-            n.common = dist < p.coreRadius * 1.3 && p.builtNear((int) Math.floor(mu * cos - mv * sin), (int) Math.floor(mu * sin + mv * cos), 11);
-            if (n.common && n.of != Of.ORCHARD) n.of = Of.MEADOW;
-            return n;
-        });
-    }
-
-    /** Whether less than about a hundred columns of a field are left between roads, houses and its neighbours. */
-    private boolean small(Field f) {
-        int n = 0;
-        List<Piece> by = null;
-        for (double v = f.v0 + 1.5; v < f.v1; v += 3)
-            for (double u = f.u0 + 1.5; u < f.u1; u += 3) {
-                double[] w = f.frame == 0 ? net(u, v) : beside(f.way, f.side, u, v);
-                if (w == null) continue;
-                if (by == null) by = roadsNear(p, w[0], w[1], 60);
-                if (!p.inFarmland((int) Math.floor(w[0]), (int) Math.floor(w[1])) || field(w[0], w[1], N * N, by) != f) continue;
-                // the narrow ends of a wedge do not count
-                boolean wide = true;
-                for (int e = 0; e < 4 && wide; e++) wide = field(w[0] + (e == 0 ? 3.5 : e == 1 ? -3.5 : 0), w[1] + (e == 2 ? 3.5 : e == 3 ? -3.5 : 0), N * N, by) == f;
-                if (wide && ++n > 7) return false;
-            }
-        return true;
-    }
-
-    /** The place in the world of a point of the net. */
-    private double[] net(double u, double v) {
-        double bx = u * cos - v * sin, bz = u * sin + v * cos, x = bx, z = bz;
-        for (int k = 0; k < 4; k++) {
-            double nx = bx - 26 * (Layout.noise(x, z, 73, seed + 91) - 0.5);
-            z = bz - 26 * (Layout.noise(x, z, 73, seed + 92) - 0.5);
-            x = nx;
-        }
-        return new double[]{x, z};
-    }
-
-    /** The place in the world of a point beside a road: how far along and how far off. */
-    private double[] beside(int way, int side, double along, double off) {
-        SettlementPlan.Street s = p.streets.get(way);
-        int n = s.xs().length - 1;
-        double a = 0, ax = s.xs()[0], az = s.zs()[0], dx = s.xs()[Math.min(n, 8)] - ax, dz = s.zs()[Math.min(n, 8)] - az, len = Math.hypot(dx, dz), t = along;
-        for (int i = 1; i <= n && along > 0; i++) {
-            double ex = s.xs()[i] - s.xs()[i - 1], ez = s.zs()[i] - s.zs()[i - 1], l = Math.hypot(ex, ez);
-            ax = s.xs()[i - 1];
-            az = s.zs()[i - 1];
-            if (i == n) {
-                dx = s.xs()[n] - s.xs()[Math.max(0, n - 8)];
-                dz = s.zs()[n] - s.zs()[Math.max(0, n - 8)];
-            } else {
-                dx = ex;
-                dz = ez;
-            }
-            len = Math.hypot(dx, dz);
-            t = along - a;
-            if (t <= l) break;
-            a += l;
-        }
-        if (len < 1e-6) return null;
-        dx /= len;
-        dz /= len;
-        return new double[]{ax + dx * t - dz * side * off, az + dz * t + dx * side * off};
-    }
-
-    private static double edge(long h, int k, double w) {
-        return w * (k + 0.5 * SettlementIndex.unit(SettlementIndex.mix(h, k, 5)));
-    }
-
-    /** 0 at the village, 1 at the rim of its land. */
-    private double out(double dist) {
-        return Math.max(0, Math.min(1, (dist - p.coreRadius) / Math.max(1.0, p.radius - p.coreRadius)));
-    }
-
-    private Of use(long h, double out, double dist) {
-        double u = SettlementIndex.unit(SettlementIndex.mix(h, 1, 2));
-        boolean infield = dist < p.coreRadius * 0.85 + 6;
-        if (infield) return u < 0.3 ? Of.ORCHARD : u < 0.62 ? Of.PASTURE : u < 0.85 ? Of.MEADOW : Of.ARABLE;
-        if (out > 0.8 && SettlementIndex.unit(SettlementIndex.mix(h, 3, 4)) < 0.35) return Of.WILD;
-        return u < 0.6 ? Of.ARABLE : u < 0.74 ? Of.PASTURE : u < 0.86 ? Of.MEADOW : u < 0.91 && out < 0.5 ? Of.ORCHARD : Of.FALLOW;
     }
 
     // ================================================================================================ one column
@@ -324,7 +112,7 @@ final class Fields {
     private void column(int x, int z, int i) {
         if (sink.waterSurface(x, z) != Integer.MIN_VALUE) return;
         Field f = at[i];
-        Of k = f.of;
+        Use k = f.of;
         int s = sink.surface(x, z);
         BlockState top = sink.get(x, s - 1, z);
         if (!top.is(BlockTags.DIRT) && !top.is(Blocks.GRASS_BLOCK) && !top.is(Blocks.FARMLAND)) return;
@@ -338,24 +126,18 @@ final class Fields {
         boolean border = j >= 0;
         double slope = slope(x, z);
         long h = SettlementIndex.mix(seed, x, z), id = f.id;
-        if (k == Of.WILD && !border || slope > 0.95) return;
-        // ground kept for the next houses: open meadow
-        if (p.inGrid(x, z) && p.reserved.length > 0 && p.reserved[(z - p.gz0) * p.gw + x - p.gx0]) {
-            clearPlants(x, s, z);
-            meadow(x, s, z, h);
-            return;
-        }
+        if (slope > 0.95) return;
         double across = f.along ? (vs[i] - f.v0) / (f.v1 - f.v0) : (us[i] - f.u0) / (f.u1 - f.u0), wide = (f.along ? f.v1 - f.v0 : f.u1 - f.u0) / f.strips;
         int strip = (int) Math.floor(across * f.strips);
         boolean balk = (across * f.strips - strip) * wide < 1;
-        if (terraced() && k != Of.PASTURE && k != Of.WILD && p.inGrid(x - 9, z - 9) && p.inGrid(x + 9, z + 9) && terrace(x, z, id, h, border)) return;
-        if (k == Of.ARABLE && slope > 0.45) k = Of.PASTURE;   // too steep to plough
+        if (terraced() && k != Use.PASTURE && p.inGrid(x - 9, z - 9) && p.inGrid(x + 9, z + 9) && terrace(x, z, id, h, border)) return;
+        if (k == Use.ARABLE && slope > 0.45) k = Use.PASTURE;   // too steep to plough
         clearPlants(x, s, z);
         if (border) {
             Field o = at[j];
-            boolean rim = o == NONE, tight = enclosed(k) && !f.common || !rim && enclosed(o.of) && !o.common;
+            boolean rim = o == NONE, tight = enclosed(f) || !rim && enclosed(o);
             // against the village's own walls and gardens only where animals are kept: a green way runs round behind the houses
-            boolean behind = rim && p.builtNear(x, z, SettlementPlan.VILLAGE_PAD + 1), shut = tight || stony && !behind && !(f.common && (rim || o.common)) && (k != Of.WILD || !rim && o.of != Of.WILD);
+            boolean behind = rim && p.builtNear(x, z, SettlementPlan.VILLAGE_PAD + 1), shut = tight || stony && !behind && !((f.common || f.open) && (rim || o.common || o.open));
             if (shut) barrier(x, s, z, gate(i, f, o), sides == 3 && at[i - 1] != at[i - N] && at[i - N - 1] != at[i - 1], tight, h);
             else {
                 sink.set(x, s - 1, z, Blocks.GRASS_BLOCK.defaultBlockState());
@@ -375,13 +157,18 @@ final class Fields {
                     fallow(x, s, z, h);
                     return;
                 }
+                if (wide > 5 && (h >>> 20 & 2047) == 0) {
+                    sink.set(x, s - 1, z, Blocks.COARSE_DIRT.defaultBlockState());
+                    Decor.scarecrow(sink, x, z, s, Direction.from2DDataValue((int) (h >>> 34 & 3)), p.palette);
+                    return;
+                }
                 sink.set(x, s - 1, z, Blocks.FARMLAND.defaultBlockState().setValue(FarmlandBlock.MOISTURE, 7));
                 sink.set(x, s, z, crop(SettlementIndex.unit(g >>> 9) < 0.55 ? id : g, h));
             }
             case PASTURE -> {
                 sink.set(x, s - 1, z, Blocks.GRASS_BLOCK.defaultBlockState());
                 if ((h & 15) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
-                if ((h >>> 9 & 1023) < 2) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
+                if (!f.open && (h >>> 9 & 1023) < 2) sink.spawnAnimal(x + 0.5, s, z + 0.5, (id >>> 5 & 3) == 0 ? "cow" : "sheep");
             }
             case MEADOW -> meadow(x, s, z, h);
             case ORCHARD -> {
@@ -415,7 +202,7 @@ final class Fields {
         if (Math.abs(acrossU ? v - mv : u - mu) > 1.05) return null;
         // the way through, in the world
         int w = at[i - 1] != f || at[i + 1] == NONE ? 1 : 0, n = at[i - N] != f || at[i + N] == NONE ? 1 : 0;
-        if (w == n) return (acrossU ? Math.abs(cos) : Math.abs(sin)) > 0.7 ? Direction.EAST : Direction.SOUTH;
+        if (w == n) return (acrossU ? Math.abs(net.cos) : Math.abs(net.sin)) > 0.7 ? Direction.EAST : Direction.SOUTH;
         return w == 1 ? Direction.EAST : Direction.SOUTH;
     }
 
@@ -434,8 +221,8 @@ final class Fields {
         if (q > 0.55 && (h & 3) == 0) sink.set(x, s, z, Blocks.SHORT_GRASS.defaultBlockState());
     }
 
-    private static boolean enclosed(Of k) {
-        return k == Of.PASTURE || k == Of.ORCHARD;
+    private static boolean enclosed(Field f) {
+        return !f.common && !f.open && (f.of == Use.PASTURE || f.of == Use.ORCHARD);
     }
 
     // ================================================================================================ boundaries
@@ -460,7 +247,7 @@ final class Fields {
             case 2 -> {
                 // cleared stones: a rough wall, tumbled here and there where no animals are kept, heaps in the corners
                 double damp = Stonework.damp(p.palette, 0, null, false, 99);
-                Use use = p.palette.arid() ? Use.BRICK : Use.RUBBLE;
+                Stonework.Use use = p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE;
                 if (corner) {
                     sink.set(x, s, z, Stonework.block(p.palette, use, Form.FULL, x, s, z, 0, damp, 0.6));
                     sink.set(x, s + 1, z, Stonework.block(p.palette, use, Form.SLAB, x, s + 1, z, 1, damp, 0.6));
@@ -526,10 +313,10 @@ final class Fields {
         boolean path = across - 52 * Math.floor(across / 52) < 2.2 && Layout.noise(x, z, 60, seed + 78) > 0.3;
         double damp = Stonework.damp(p.palette, 0, null, false, 99) * 0.8;
         for (int y = Math.min(s, riser ? low : s) - 1; y < lv - 1; y++)
-            sink.set(x, y, z, riser ? Stonework.block(p.palette, p.palette.arid() ? Use.BRICK : Use.RUBBLE, Form.FULL, x, y, z, y - low, damp, 0.4) : Blocks.DIRT.defaultBlockState());
+            sink.set(x, y, z, riser ? Stonework.block(p.palette, p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE, Form.FULL, x, y, z, y - low, damp, 0.4) : Blocks.DIRT.defaultBlockState());
         if (riser) {
             if (path) sink.set(x, lv - 1, z, AIR);
-            else sink.set(x, lv - 1, z, Stonework.block(p.palette, p.palette.arid() ? Use.BRICK : Use.RUBBLE, Form.FULL, x, lv - 1, z, 1, damp, 0.4));
+            else sink.set(x, lv - 1, z, Stonework.block(p.palette, p.palette.arid() ? Stonework.Use.BRICK : Stonework.Use.RUBBLE, Form.FULL, x, lv - 1, z, 1, damp, 0.4));
             return true;
         }
         if (border || path) {
@@ -551,7 +338,13 @@ final class Fields {
     // ================================================================================================ what grows
 
     private double slope(int x, int z) {
-        if (!p.inGrid(x - 2, z - 2) || !p.inGrid(x + 2, z + 2)) return TDSurfaceRules.SlopeRuleSource.slopeAt(x, z);
+        if (!p.inGrid(x - 2, z - 2) || !p.inGrid(x + 2, z + 2)) {
+            // outside the plan's window, from the finished ground of the tile this column lies in
+            int n = Terrain.size();
+            Terrain t = Terrain.tile(Math.floorDiv(x, n) * n, Math.floorDiv(z, n) * n);
+            int w = Math.max(t.x0, x - 2), e = Math.min(t.x0 + t.w - 1, x + 2), a = Math.max(t.z0, z - 2), b = Math.min(t.z0 + t.h - 1, z + 2);
+            return Math.hypot((t.g[t.i(e, z)] - t.g[t.i(w, z)]) / (double) (e - w), (t.g[t.i(x, b)] - t.g[t.i(x, a)]) / (double) (b - a));
+        }
         return Math.hypot(p.groundAt(x + 2, z) - p.groundAt(x - 2, z), p.groundAt(x, z + 2) - p.groundAt(x, z - 2)) / 4;
     }
 

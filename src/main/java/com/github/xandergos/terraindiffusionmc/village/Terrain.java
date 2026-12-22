@@ -45,6 +45,8 @@ final class Terrain {
 
     static void clear() {
         TILES.clear();
+        Country.clear();
+        Border.clear();
     }
 
     static int size() {

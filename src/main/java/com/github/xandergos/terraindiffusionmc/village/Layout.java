@@ -21,8 +21,8 @@ final class Layout {
     final short[] lv;
     final short[] owner;
     /**
-     * When a column was taken: 0 with the streets and squares that are there before the first house, k + 1 with the k-th
-     * house of the settlement's growth. {@link #now} stamps the claims; older ground never gives way to younger.
+     * When a column was taken: 0 with the streets and squares that are there before the first house, else the number of the
+     * entry in the settlement's history. {@link #now} stamps the claims.
      */
     final short[] age;
     int now;
@@ -95,13 +95,14 @@ final class Layout {
         return kind[i] == NONE && t.wy[i] == Terrain.DRY && !reserved[i];
     }
 
-    /** Takes back everything founded after the first {@code size} houses and keeps its ground open. */
-    void cut(int size) {
-        for (int i = 0; i < kind.length; i++) {
-            if (age[i] <= size) continue;
-            if (kind[i] != NONE) reserved[i] = true;
-            clear(i);
-        }
+    /** The layout as it is now; what is drawn already is shared. */
+    Layout copy() {
+        Layout n = new Layout(t, o);
+        n.now = now;
+        n.sill = sill;
+        Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
+        for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
+        return n;
     }
 
     void clear(int i) {
