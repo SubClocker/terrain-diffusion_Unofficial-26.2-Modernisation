@@ -69,6 +69,7 @@ public final class SettlementPlacer {
         public int maxY() { return w.maxY(); }
         public void spawnVillager(double x, double y, double z, String prof) { w.spawnVillager(x + shift, y, z, prof); }
         public void spawnAnimal(double x, double y, double z, String type) { w.spawnAnimal(x + shift, y, z, type); }
+        public boolean plant(KeptTree t) { return w.plant(t.moved(shift)); }
         public void sign(int x, int y, int z, BlockState s, String[] lines) { w.sign(x + shift, y, z, s, lines); }
     }
 }

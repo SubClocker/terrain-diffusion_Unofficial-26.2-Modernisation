@@ -36,6 +36,7 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
 
     public SettlementFeature() {
         super(NoneFeatureConfiguration.CODEC);
+        KeptTree.inGame();
     }
 
     @Override
@@ -44,7 +45,10 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         BlockPos o = ctx.origin();
         int chunkX = o.getX() >> 4, chunkZ = o.getZ() >> 4;
         try {
-            return SettlementPlacer.placeChunk(new LevelSink(ctx.level(), chunkX, chunkZ), chunkX, chunkZ) > 0;
+            LevelSink sink = new LevelSink(ctx.level(), chunkX, chunkZ);
+            boolean any = SettlementPlacer.placeChunk(sink, chunkX, chunkZ) > 0;
+            for (KeptTree t : sink.kept) KeptTrees.place(ctx.level(), t, chunkX << 4, chunkZ << 4);
+            return any;
         } catch (RuntimeException e) {
             LOG.warn("Settlement drawing failed in chunk {}, {}", chunkX, chunkZ, e);
             return false;
@@ -57,6 +61,8 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
         private final int chunkX, chunkZ;
         private final int[] surface = new int[256], water = new int[256];
         private final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+        /** The living trees whose feet are in the chunk; they grow when everything else stands. */
+        final java.util.List<KeptTree> kept = new java.util.ArrayList<>();
 
         LevelSink(WorldGenLevel level, int chunkX, int chunkZ) {
             this.level = level;
@@ -83,6 +89,13 @@ public class SettlementFeature extends Feature<NoneFeatureConfiguration> {
             // fences, walls, panes and stairs join their neighbours when the chunk is first loaded
             Block b = state.getBlock();
             if (b instanceof CrossCollisionBlock || b instanceof WallBlock || b instanceof StairBlock || b instanceof FenceGateBlock) level.getChunk(pos).markPosForPostProcessing(pos);
+        }
+
+        @Override
+        public boolean plant(KeptTree t) {
+            if (!KeptTree.living()) return false;
+            if (writable(t.p.x(), t.p.z())) kept.add(t);
+            return true;
         }
 
         @Override

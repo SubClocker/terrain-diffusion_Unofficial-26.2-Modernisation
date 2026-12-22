@@ -39,6 +39,8 @@ final class Layout {
     final Overlay o;
     /** The trees planted so far; they are drawn last ({@link #emit}). */
     java.util.List<Things.Planting> trees = new java.util.ArrayList<>();
+    /** Living trees trained against walls. */
+    java.util.List<KeptTree> walls = new java.util.ArrayList<>();
     /** Half step of earth and gravel roads. */
     BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
 
@@ -72,6 +74,7 @@ final class Layout {
         n.now = now;
         n.sill = sill;
         n.trees = trees;
+        n.walls = walls;
         for (int z = 0; z < t.h; z++) {
             int from = z * t.w, to = b.i(t.x0, t.z0 + z);
             Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
@@ -104,6 +107,7 @@ final class Layout {
         n.now = now;
         n.sill = sill;
         n.trees = trees;
+        n.walls = walls;
         Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
         for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
         return n;
@@ -207,7 +211,13 @@ final class Layout {
                 o.column(wx, wz, level, s, fill[i], walk(k) ? 4 : 2);
                 if (odd && slab != null) o.soft(wx, level, wz, slab);
             }
-        for (Things.Planting p : trees) o.tree(measured(p));
+        for (Things.Planting p : trees) {
+            Things.Planting m = measured(p);
+            if (KeptTree.living()) o.tree(KeptTree.of(m, this));
+            else o.tree(m);
+        }
+        for (KeptTree k : walls) o.tree(k);
+        walls = new java.util.ArrayList<>();
         trees = new java.util.ArrayList<>();
     }
 

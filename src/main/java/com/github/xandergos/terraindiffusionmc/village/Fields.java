@@ -466,28 +466,36 @@ final class Fields {
 
     /** The part of each tree near the chunk that lies in it. A tree keeps wholly within one tile, so all its chunks know its ground. */
     private void trees() {
-        int T = Terrain.size();
         for (FieldNet.Tree t : net.trees) {
-            if (t.x() < x0 - 7 || t.x() > x0 + 22 || t.z() < z0 - 7 || t.z() > z0 + 22) continue;
-            int ex = Math.floorMod(t.x() + shift, T), ez = Math.floorMod(t.z(), T);
-            if (Math.min(Math.min(ex, T - 1 - ex), Math.min(ez, T - 1 - ez)) < 7) continue;
-            Terrain g = Terrain.tile(t.x() + shift - ex, t.z() - ez);
-            int i = g.i(t.x() + shift, t.z());
-            if (g.wy[i] != Terrain.DRY || p.builtNear(t.x(), t.z(), SettlementPlan.VILLAGE_PAD + 1) || roads != null && roads.near(t.x() + shift, t.z(), 3)) continue;
-            Things.Tree k = kindOf(t);
-            if (k == Things.Tree.NONE) continue;
-            boolean farm = false;
-            for (Homestead f : farms) for (int d = 0; d < 9; d++) farm |= f.takes(t.x() + shift + 3 * (d % 3 - 1), t.z() + 3 * (d / 3 - 1));
-            if (farm) continue;
-            int y = g.g[i];
-            int room = 4;
-            while (room < Things.ROOM && !p.builtNear(t.x(), t.z(), room + 2)) room += 2;
-            plant(new Things.Planting(t.x(), y, t.z(), k, t.old() ? Things.Age.OLD : Things.ageOf(0, t.seed()), t.wood() ? Things.Use.WOOD : Things.Use.HEDGE, room, 3, t.seed()));
+            if (t.x() < x0 - 7 || t.x() > x0 + 22 || t.z() < z0 - 7 || t.z() > z0 + 22 || KeptTree.living() && !sink.writable(t.x(), t.z())) continue;
+            Things.Planting n = planting(t);
+            if (n != null) plant(n);
         }
+    }
+
+    /** What stands at a place of the land's net; null: nothing, for something else is there. */
+    private Things.Planting planting(FieldNet.Tree t) {
+        int T = Terrain.size(), ex = Math.floorMod(t.x() + shift, T), ez = Math.floorMod(t.z(), T);
+        // living trees that share the light stand in one tile, others are drawn from the chunks round them
+        if (Math.min(Math.min(ex, T - 1 - ex), Math.min(ez, T - 1 - ez)) < (KeptTree.living() ? 5 : 7)) return null;
+        Terrain g = Terrain.tile(t.x() + shift - ex, t.z() - ez);
+        int i = g.i(t.x() + shift, t.z());
+        if (g.wy[i] != Terrain.DRY || p.builtNear(t.x(), t.z(), SettlementPlan.VILLAGE_PAD + 1) || roads != null && roads.near(t.x() + shift, t.z(), 3)) return null;
+        Things.Tree k = kindOf(t);
+        if (k == Things.Tree.NONE) return null;
+        for (Homestead f : farms) for (int d = 0; d < 9; d++) if (f.takes(t.x() + shift + 3 * (d % 3 - 1), t.z() + 3 * (d / 3 - 1))) return null;
+        int room = 4;
+        while (room < Things.ROOM && !p.builtNear(t.x(), t.z(), room + 2)) room += 2;
+        return new Things.Planting(t.x(), g.g[i], t.z(), k, t.old() ? Things.Age.OLD : Things.ageOf(0, t.seed()), t.wood() ? Things.Use.WOOD : Things.Use.HEDGE, room, 3, t.seed());
     }
 
     /** Every tree of the land comes through here; the part of it that lies in the chunk is drawn. */
     private void plant(Things.Planting t) {
+        if (KeptTree.living()) {
+            KeptTree k = sink.writable(t.x(), t.z()) ? kept(t, true) : null;
+            if (k != null) sink.plant(k);
+            return;
+        }
         Things.tree(new Things.Put() {
             @Override public void set(int x, int e, int z, BlockState b) {
                 if (sink.writable(x, z)) sink.set(x, e, z, b);
@@ -502,9 +510,69 @@ final class Fields {
         }, t);
     }
 
+    /** The living tree: its boughs keep off roads, farms and houses, three blocks over everything else that people walk on. */
+    private KeptTree kept(Things.Planting t, boolean first) {
+        Things.Tree kind = KeptTrees.suited(t.kind(), KeptTree.climate(p.centreX, p.centreZ));
+        if (kind == Things.Tree.NONE) return null;
+        KeptTree k = new KeptTree(kind == t.kind() ? t : new Things.Planting(t.x(), t.y(), t.z(), kind, t.age(), t.use(), t.room(), t.clear(), t.seed()));
+        if (t.use() == Things.Use.ORCHARD) {
+            k.flat(2.6, 1.5);
+            return k;
+        }
+        final int R = KeptTree.R, T = Terrain.size();
+        int wx = t.x() + shift;
+        Terrain g = Terrain.tile(Math.floorDiv(wx, T) * T, Math.floorDiv(t.z(), T) * T);
+        boolean road = roads != null && roads.near(wx, t.z(), R + 1), built = t.room() < R;
+        for (int dz = -R; dz <= R; dz++)
+            for (int dx = -R; dx <= R; dx++) {
+                int x = wx + dx, z = t.z() + dz;
+                boolean in = g.in(x, z), wet = in && g.wy[g.i(x, z)] != Terrain.DRY;
+                if (wet && dx * dx + dz * dz <= 30) k.water = true;
+                k.column(dx, dz, !in ? t.y() : wet ? g.wy[g.i(x, z)] : g.g[g.i(x, z)], wet ? 1 : 3, !wet);
+            }
+        for (int dz = -R; dz <= R && (road || built || !farms.isEmpty()); dz++)
+            for (int dx = -R; dx <= R; dx++) {
+                boolean no = road && roads.near(wx + dx, t.z() + dz, 0), house = false;
+                if (built) {
+                    byte b = p.kindAt(t.x() + dx, t.z() + dz);
+                    house = b == Layout.PLOT;
+                    no |= Layout.walk(b);
+                }
+                for (Homestead f : farms) no |= f.takes(wx + dx, t.z() + dz);
+                if (no || house) k.bar(dx, dz, house ? 2 : 1);
+            }
+        if (!first) return k;
+        List<KeptTree.Near> near = new ArrayList<>();
+        for (FieldNet.Tree o : net.trees) {
+            int dx = o.x() - t.x(), dz = o.z() - t.z();
+            if (Math.abs(dx) > 8 || Math.abs(dz) > 8 || (dx | dz) == 0) continue;
+            Things.Planting n = planting(o);
+            KeptTree b = n == null ? null : kept(n, false);
+            if (b != null) near.add(new KeptTree.Near(dx, n.y() - t.y(), dz, b));
+        }
+        k.near = near.toArray(new KeptTree.Near[0]);
+        return k;
+    }
+
     /** What stands in the hedges and small woods of a region. */
     private Things.Tree kindOf(FieldNet.Tree t) {
         double u = t.kind();
+        if (KeptTree.living()) {
+            // woods of the Mediterranean are pines, and what is only a stand-in for a tree of blocks is the real tree
+            switch (p.palette.tradition()) {
+                case COAST -> {
+                    if (t.wood() && u < 0.5) return Things.Tree.STONE_PINE;
+                }
+                case WET_HILLS -> {
+                    if (u >= 0.45 && u < 0.7) return t.wood() ? Things.Tree.CHESTNUT : Things.Tree.WALNUT;
+                }
+                case TROPICS -> {
+                    return u < 0.4 ? Things.Tree.COCONUT : Things.Tree.SHADE;
+                }
+                default -> {
+                }
+            }
+        }
         return switch (p.palette.tradition()) {
             case COAST -> u < 0.55 ? Things.Tree.PLANE : u < 0.8 ? Things.Tree.WALNUT : Things.Tree.OLIVE;
             case INLAND -> u < 0.5 ? Things.Tree.PLANE : u < 0.75 ? Things.Tree.WALNUT : Things.Tree.POPLAR;
@@ -685,6 +753,19 @@ final class Fields {
             case COAST, DESERT -> (seed & 1) == 0 ? Things.Tree.OLIVE : Things.Tree.FRUIT;
             default -> Things.Tree.FRUIT;
         };
+        if (KeptTree.living()) {
+            // one kind to a field
+            Tradition tr = p.palette.tradition();
+            Field of = at[(z - z0 + M) * N + x - x0 + M];
+            double u = SettlementIndex.unit(SettlementIndex.mix(seed + 5, of.id, 7)), v = SettlementIndex.unit(SettlementIndex.mix(seed + 6, of.id, 7));
+            k = switch (tr) {
+                case COAST -> u < 0.4 ? Things.Tree.OLIVE : Things.fruit(tr, p.tAnn, v);
+                case DESERT -> u < 0.25 ? Things.Tree.OLIVE : u < 0.55 ? Things.Tree.PALM : Things.fruit(tr, p.tAnn, v);
+                case SAVANNA -> k;
+                case TROPICS -> u < 0.6 ? Things.Tree.COCONUT : Things.Tree.ORANGE;
+                default -> Things.fruit(tr, p.tAnn, v);
+            };
+        }
         long h = SettlementIndex.mix(seed, x, z);
         plant(new Things.Planting(x, s, z, k, Things.ageOf(0, h), Things.Use.ORCHARD, 2, 2, h));
     }

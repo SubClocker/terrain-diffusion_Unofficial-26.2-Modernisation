@@ -113,6 +113,7 @@ final class Paving {
         public int maxY() { return w.maxY(); }
         public void spawnVillager(double x, double y, double z, String prof) { w.spawnVillager(x, y, z, prof); }
         public void spawnAnimal(double x, double y, double z, String type) { w.spawnAnimal(x, y, z, type); }
+        public boolean plant(KeptTree t) { return w.plant(t); }
         public void sign(int x, int y, int z, BlockState s, String[] lines) { w.sign(x, y, z, s, lines); }
     }
 

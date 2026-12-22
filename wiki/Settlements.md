@@ -132,6 +132,12 @@ Houses fill most plots. Special buildings depend on size and surroundings:
 | Kiln | 25+ | A second from 30 buildings; charcoal clamp or brick bottle kiln |
 | Market stalls | 20+ | 2 + 1 per 12 buildings |
 
+### Trees
+
+Squares, streets, gardens, hedges, orchards and roads have trees. In worlds with [[Living Trees]] they are living trees of
+the kinds people plant in that climate, with room round them ([Trees that people keep](Living-Trees#trees-that-people-keep));
+in other worlds they are made of blocks.
+
 ## How the buildings are drawn
 
 Each building is a procedural design drawn from its plot's seed, so no two are alike, but the same plot always draws
