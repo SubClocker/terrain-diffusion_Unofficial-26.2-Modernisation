@@ -47,7 +47,8 @@ final class SurfRenderer {
     private static final boolean IRIS = FabricLoader.getInstance().isModLoaded("iris");
     private static final int BUFFERS = 3;
 
-    private static RenderPipeline pipeline;
+    /** The sheet; and its depth alone, so that the game's blending meets only the surface in front. */
+    private static RenderPipeline pipeline, depthOnly;
     private static final GpuBuffer[] VERTICES = new GpuBuffer[BUFFERS], INDICES = new GpuBuffer[BUFFERS];
     private static int next;
     private static SurfManager.Frame uploaded;
@@ -70,8 +71,15 @@ final class SurfRenderer {
                 .addAttribute("Normal", GpuFormat.RGBA8_SNORM).addAttribute("mc_Entity", GpuFormat.RG16_SINT)
                 .addAttribute("mc_midTexCoord", GpuFormat.RG32_FLOAT).addAttribute("at_tangent", GpuFormat.RGBA8_SNORM)
                 .addAttribute("at_midBlock", GpuFormat.RGBA8_SNORM).build();
-        pipeline = RenderPipeline.builder()
-                .withLocation(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, "pipeline/surf"))
+        pipeline = build(shader, format, "pipeline/surf", new ColorTargetState(BlendFunction.TRANSLUCENT));
+        depthOnly = build(shader, format, "pipeline/surf_depth", new ColorTargetState(Optional.empty(), GpuFormat.RGBA8_UNORM, ColorTargetState.WRITE_NONE));
+        if (IRIS) SurfIris.assign(pipeline);
+        return pipeline;
+    }
+
+    private static RenderPipeline build(Identifier shader, VertexFormat format, String name, ColorTargetState colour) {
+        return RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath(TerrainDiffusionMc.MOD_ID, name))
                 .withBindGroupLayout(BindGroupLayouts.GLOBALS)
                 .withBindGroupLayout(BindGroupLayouts.MATRICES_PROJECTION)
                 .withBindGroupLayout(BindGroupLayouts.FOG)
@@ -79,12 +87,10 @@ final class SurfRenderer {
                 .withVertexShader(shader).withFragmentShader(shader)
                 .withVertexBinding(0, format)
                 .withPrimitiveTopology(PrimitiveTopology.TRIANGLES)
-                .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+                .withColorTargetState(colour)
                 .withDepthStencilState(DepthStencilState.DEFAULT)
                 .withCull(false)
                 .build();
-        if (IRIS) SurfIris.assign(pipeline);
-        return pipeline;
     }
 
     /** Whether the way the world is drawn now has a place for the surf: the game's own, or a pack that knows it. */
@@ -163,14 +169,16 @@ final class SurfRenderer {
         GpuTextureView depth = RenderSystem.outputDepthTextureOverride != null ? RenderSystem.outputDepthTextureOverride : target.getDepthTextureView();
         try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder()
                 .createRenderPass(() -> "terrain diffusion surf", colour, Optional.empty(), depth, OptionalDouble.empty())) {
-            pass.setPipeline(p);
-            RenderSystem.bindDefaultUniforms(pass);
-            pass.setUniform("DynamicTransforms", transforms);
-            pass.bindTexture("Sampler0", blocks.getTextureView(), blocks.getSampler());
-            pass.bindTexture("Sampler2", mc.gameRenderer.levelLightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
-            pass.setVertexBuffer(0, VERTICES[current].slice());
-            pass.setIndexBuffer(INDICES[current], IndexType.INT);
-            pass.drawIndexed(d.indexCount, 1, 0, 0, 0);
+            for (int i = vanilla() ? 0 : 1; i < 2; i++) {
+                pass.setPipeline(i == 0 ? depthOnly : p);
+                RenderSystem.bindDefaultUniforms(pass);
+                pass.setUniform("DynamicTransforms", transforms);
+                pass.bindTexture("Sampler0", blocks.getTextureView(), blocks.getSampler());
+                pass.bindTexture("Sampler2", mc.gameRenderer.levelLightmap(), RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR));
+                pass.setVertexBuffer(0, VERTICES[current].slice());
+                pass.setIndexBuffer(INDICES[current], IndexType.INT);
+                pass.drawIndexed(d.indexCount, 1, 0, 0, 0);
+            }
         }
     }
 }

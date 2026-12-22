@@ -4,7 +4,7 @@
     program, and the foam's look, which the open sea's whitecaps and the rivers' white water share.
 
     A vertex of the mesh is marked by the second component of mc_Entity (77). It brings, instead of a colour and light:
-      colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (4 blocks = 1),
+      colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (4 blocks = 1; spray: the puff's size),
              a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added),
              0.25..0.49: the froth on it moves along with the wave, at 0..8 blocks/s; 1: spray;
       uv        along the shore and across the wave (spray: the sprite's -1..1);
@@ -106,7 +106,7 @@ float td_foam(vec2 scene_xz, float density, float footprint, out vec2 relief, ou
         float e2 = td_foam_cells(scene_xz, 2.0 * warp, 5.0, 64u), e3 = td_foam_cells(scene_xz, vec2(n3.x), 13.0, 65u);
         fine = td_foam_noise(scene_xz, 11, 68u).x;
         // a smaller net in the lines and the thinner water of the large one, and the bubbles' own holes
-        cover = mix(e, min(e + 0.22 * (fine - 0.5), 0.45 * e + 0.45 * e2 + 0.10) + 0.12 * (0.45 - e3), near);
+        cover = mix(e, min(e + 0.22 * (fine - 0.5), 0.45 * e + 0.45 * e2 + 0.10) + 0.42 * max(e2 - 0.24, 0.0) + 0.14 * (0.40 - e3), near);
     }
     // the share of the pattern below a threshold t is close to 1 - exp(-(t / 0.27)^1.35): the threshold for d of it
     float t = 0.27 * pow(-log(max(1.0 - 0.97 * d, 0.03)), 0.74);
@@ -125,7 +125,7 @@ const vec3 TD_AERATED = vec3(0.21, 0.40, 0.37);
 
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
 in vec4 td_surf0;   // foam, air, thickness (blocks), kind
-in vec4 td_surf1;   // u, v, 1 on the surf mesh, 1 spray
+in vec4 td_surf1;   // u, v, 1 on the surf mesh (spray: 1 + the size of the puff), 1 spray
 in vec3 td_surf_normal;
 
 // (the pattern of the mist moves from frame to frame: temporal anti-aliasing makes it smooth)
@@ -146,9 +146,15 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     vec3 up = normalize(td_surf_normal);
     float n = abs(dot(up, direction_world));
     // seen through its face, the light has come level through the wave, not up from the ground
-    layer_dist = max(layer_dist, 1.3 * td_surf0.z * smoothstep(0.02, 0.35, 1.0 - abs(up.y)));
+    layer_dist = max(layer_dist, 1.3 * max(td_surf0.z - 0.1, 0.0) * smoothstep(0.02, 0.35, 1.0 - abs(up.y)));
     // (the thin lip shows no clear view of what lies behind it: its surface is rough)
-    layer_dist = min(layer_dist, max(td_surf0.z, 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y)) / max(n, 0.18));
+    // (thinner than a tenth of a block it is the film on the sand)
+    layer_dist = min(layer_dist, max(td_surf0.z, 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y) * smoothstep(0.10, 0.14, td_surf0.z)) / max(n, 0.18));
+}
+
+// Wet sand under the film the waves leave on it: what share of its light it loses.
+float td_surf_wet() {
+    return td_surf_on() && td_surf1.w < 0.5 ? 0.36 * (1.0 - smoothstep(0.10, 0.13, td_surf0.z)) : 0.0;
 }
 
 float td_surf_vnoise(vec2 q, uint salt) {
@@ -256,9 +262,9 @@ bool td_surf_spray() {
     float clump = 0.65 * td_surf_vnoise(q * 2.5 + seed * 3.7, 72u) + 0.35 * td_surf_vnoise(q * 7.0 + seed * 1.3, 73u);
     a *= smoothstep(0.30, 0.72, clump);
     if (a < 0.01) return false;
-    // drops: few large ones, many small
+    // drops: few large ones (3 cm), many small
     float turn = seed * 6.2832;
-    vec2 g = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q * 21.0 + seed * 17.0, i = floor(g), f = g - i;
+    vec2 g = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * q * clamp((td_surf1.z - 1.0) * 24.0, 8.0, 40.0) + seed * 17.0, i = floor(g), f = g - i;
     vec2 h = td_foam_hash2(ivec2(i), 71u);
     float size = 0.08 + 0.26 * h.x * h.x * h.x;
     if (td_foam_hash(ivec2(i), 74u) < 1.1 * a && length(f - 0.25 - 0.5 * h.yx) < size) return true;

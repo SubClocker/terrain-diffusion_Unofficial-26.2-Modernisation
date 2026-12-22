@@ -4,8 +4,8 @@
     td_surf_normal = vec3(0.0, 1.0, 0.0);
     if (mc_Entity.y > 76.5 && mc_Entity.y < 77.5) {
         bool td_spray = gl_Color.a > 0.85;
-        td_surf0 = vec4(gl_Color.rg, 4.0 * gl_Color.b, td_spray ? 0.0 : gl_Color.a);
-        td_surf1 = vec4(gl_MultiTexCoord0.xy, 1.0, td_spray ? 1.0 : 0.0);
+        td_surf0 = vec4(gl_Color.rg, td_spray ? 0.1 : 4.0 * gl_Color.b, td_spray ? 0.0 : gl_Color.a);
+        td_surf1 = vec4(gl_MultiTexCoord0.xy, td_spray ? 1.0 + 4.0 * gl_Color.b : 1.0, td_spray ? 1.0 : 0.0);
         vec2 td_o = gl_MultiTexCoord1.xy * (1.0 / 32000.0);
         td_surf_normal = vec3(td_o.x, 1.0 - abs(td_o.x) - abs(td_o.y), td_o.y);
         if (td_surf_normal.y < 0.0) {

@@ -344,7 +344,7 @@ public final class SurfField {
         return shelter[j * M + i];
     }
 
-    private float groundAt(double x, double z) {
+    float groundAt(double x, double z) {
         int i = (int) Math.floor(x) - ox, j = (int) Math.floor(z) - oz;
         return i < 0 || j < 0 || i >= N || j >= N ? UNKNOWN : ground[j * N + i];
     }

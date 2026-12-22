@@ -96,10 +96,10 @@ void main() {
     vec4 color;
     if (spray) {
         // drops in the game's pixels, thick in the puff's middle and in clumps
-        float seed = floor(surf.g * 255.0), a = surf.r * (1.0 - smoothstep(0.1, 1.0, dot(across, across)));
+        float seed = floor(surf.g * 255.0), cells = clamp(surf.b * 64.0, 6.0, 40.0), a = surf.r * (1.0 - smoothstep(0.1, 1.0, dot(across, across)));
         a *= smoothstep(0.25, 0.75, noise(across * 3.0 + 40.0 + seed));
-        if (hash(floor(across * 15.0) + 100.0 + seed) > 0.85 * a) discard;
-        color = vec4(light * (0.86 + 0.14 * hash(floor(across * 15.0) + 50.0)), 0.95);
+        if (hash(floor(across * cells) + 100.0 + seed) > 0.85 * a) discard;
+        color = vec4(light * (0.86 + 0.14 * hash(floor(across * cells) + 50.0)), 0.95);
     } else if (surf.a > 0.6) {
         vec2 run = running(px, surf.r * TextureMat[1].w) * surf.g;
         float c = max(0.36 * run.x, run.y);
@@ -112,7 +112,7 @@ void main() {
         vec4 water = textureLod(Sampler0, uv, 0.0) * vec4(tint, 1.0);
         if (dot(n, v) < 0.0) n = -n;
         // faces lean away from the sky's light and let the light behind them through where they are thin
-        float up = 0.62 + 0.38 * n.y, thin = 1.0 - surf.b;
+        float up = 1.0 - 0.5 * length(n.xz), thin = 1.0 - surf.b;
         vec3 lit = water.rgb * light * mix(1.0, up, 0.9);
         float steep = 1.0 - smoothstep(0.5, 0.95, n.y);
         lit = mix(lit, light * vec3(0.30, 0.68, 0.62), 0.55 * steep * thin);
@@ -120,6 +120,10 @@ void main() {
         lit = mix(lit, FogColor.rgb, 0.35 * shine);
         lit = mix(lit, light * vec3(0.52, 0.76, 0.74), 0.5 * surf.g);
         float alpha = mix(water.a, 0.92, max(0.6 * surf.g, 0.7 * steep));
+        // the film on the sand: hardly any water, but the sand is dark and shines
+        float film = 1.0 - smoothstep(0.027, 0.034, surf.b);
+        lit = mix(lit, mix(vec3(0.02, 0.03, 0.04) * light, FogColor.rgb, 0.7 * shine), film);
+        alpha = mix(alpha, 0.30 + 0.35 * shine, film);
         float foam = surf.r * TextureMat[1].w;
         if (foam > 0.01) {
             float c = shreds(px, foam), grain = noise(px * 4.0);
