@@ -513,6 +513,7 @@ final class Things {
             case STEPPE -> grand ? Tree.LINDEN : u < 0.5 ? Tree.POPLAR : Tree.FRUIT;
             case HIGHLAND -> grand ? Tree.LINDEN : u < 0.6 ? Tree.PINE : Tree.BIRCH;
             case BOREAL -> grand ? Tree.LINDEN : u < 0.6 ? Tree.BIRCH : Tree.PINE;
+            case NORTH_COAST -> Tree.BIRCH;
             case DESERT -> u < 0.7 ? Tree.PALM : Tree.OLIVE;
             case SAVANNA -> Tree.ACACIA;
             case TROPICS -> u < 0.5 ? Tree.PALM : Tree.LINDEN;

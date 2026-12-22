@@ -80,6 +80,8 @@ public final class SettlementPlan {
     public Palette palette;
     /** What its streets, walls and bridges are built from. */
     Palette works;
+    /** How well grain and hay grow at this height. */
+    public SiteClimate.Growth growth = new SiteClimate.Growth(1, 1, 18);
     public float tAnn, hi, warmMonth, waterScore, flatScore, siteScore;
     public boolean riverSite, coastSite, hasQuay;
     /** Field boundary style: 0 hedge, 1 fence, 2 dry-stone wall, 3 ditch. */

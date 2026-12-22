@@ -70,7 +70,7 @@ abstract class PlanSite {
             for (int dx = -SITE_SEARCH; dx <= SITE_SEARCH; dx += 8) {
                 int x = s.x() + dx, z = s.z() + dz;
                 if (t.wet(x, z)) continue;
-                float flat = flatness(x, z, 24), water = waterScore(x, z, dry), bio = biomeScore(x, z);
+                float flat = flatness(x, z, 24), water = waterScore(x, z, dry), bio = Math.max(frozen(x, z) ? 0f : 0.05f, biomeScore(x, z));
                 double ds = t.seaDistance()[t.i(x, z)] / 2.0;
                 double harbour = ds < 90 ? 1 + 0.35 * Math.exp(-(ds - 40) * (ds - 40) / 300) : 1;
                 double sc = flat * water * bio * harbour * (1 - 0.15 * Math.hypot(dx, dz) / SITE_SEARCH) * (0.9 + 0.1 * rand());
@@ -83,7 +83,8 @@ abstract class PlanSite {
                     bWater = water;
                 }
             }
-        boolean rejected = best < 0.12;
+        // the site was found good before anything was planned; only where all of it is water, ice or lava nothing can stand
+        boolean rejected = best <= 0;
         if (rejected) p = new SettlementPlan(s, true, String.format(java.util.Locale.ROOT, "site score %.2f (flat %.2f water %.2f)", Math.max(0, best), bFlat, bWater));
         p.centreX = bx;
         p.centreZ = bz;
@@ -131,6 +132,14 @@ abstract class PlanSite {
         return Math.max(wells, Math.max(fresh, coast)) * near;
     }
 
+    /** Ice or lava, on which nothing is ever built. */
+    private boolean frozen(int x, int z) {
+        TDBiome b = TDBiome.byId(t.biome[t.i(x, z)] & 0x3FFF);
+        if (b == null) return false;
+        String path = b.base().path;
+        return b.ocean || path.contains("glacier") || path.contains("ice") || path.contains("nunatak") || path.contains("lava");
+    }
+
     float biomeScore(int x, int z) {
         int i = t.i(x, z);
         TDBiome b = TDBiome.byId(t.biome[i] & 0x3FFF);
@@ -146,7 +155,7 @@ abstract class PlanSite {
             case POLAR -> 0f;
             case DESERT -> t.freshDistance()[i] < 2 * 80 ? 0.45f : 0.05f;
             case WETLAND -> t.waterDistance()[i] > 2 * 6 ? 0.35f : 0.1f;
-            case TUNDRA -> 0.4f;
+            case TUNDRA -> s.livelihood() == Livelihood.FARMING ? 0.4f : 0.8f;
             case AZONAL -> 0.6f;
             case FOREST, TEMPERATE_RAINFOREST -> 0.8f;
             default -> 1f;
@@ -170,6 +179,7 @@ abstract class PlanSite {
             case WET_HILLS -> r < 0.45 ? 2 : r < 0.75 ? 1 : 0;
             case STEPPE -> r < 0.5 ? 1 : 3;
             case BOREAL -> r < 0.7 ? 1 : 2;
+            case NORTH_COAST -> r < 0.7 ? 2 : 3;
             default -> r < 0.5 ? 1 : r < 0.8 ? 0 : 3;
         };
     }

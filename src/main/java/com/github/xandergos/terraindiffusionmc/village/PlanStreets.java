@@ -48,9 +48,10 @@ abstract class PlanStreets extends PlanSite {
 
     void chooseForm(int n, Tradition tr) {
         double u = rand(), sl = slope(p.centreX, p.centreZ, 42), v = rand();
-        if (n >= 6 && (place == null || !place.crossing())) {
+        boolean fishing = s.livelihood() == Livelihood.FISHING;
+        if ((n >= 6 || fishing) && (place == null || !place.crossing())) {
             harbour = shore(n);
-            if (harbour != null && (t.sea[t.near(harbour.px(0, harbour.frontAt(0) + 2), harbour.pz(0, harbour.frontAt(0) + 2))] || v < 0.5 || place != null && place.harbour())) {
+            if (harbour != null && (t.sea[t.near(harbour.px(0, harbour.frontAt(0) + 2), harbour.pz(0, harbour.frontAt(0) + 2))] || v < 0.5 || fishing || place != null && place.harbour())) {
                 p.form = Form.PORT;
                 adopt(harbour);
                 return;

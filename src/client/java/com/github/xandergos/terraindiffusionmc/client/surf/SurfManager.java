@@ -164,7 +164,9 @@ public final class SurfManager {
         GROUND.clear();
         fieldJob = null;
         riverJob = null;
+        Wakes.reset();
         water = false;
+        WATER_TINT.zero();
         field = null;
         fieldVersion = -1;
         river = null;
@@ -186,6 +188,7 @@ public final class SurfManager {
         ticks++;
         try {
             Entity eye = mc.getCameraEntity() == null ? player : mc.getCameraEntity();
+            tint(level, eye);
             rivers(level, eye);
             if (!wanted(level)) {
                 field = null;
@@ -198,6 +201,23 @@ public final class SurfManager {
         } catch (RuntimeException | LinkageError e) {
             fail(e);
         }
+    }
+
+    /** The tint of the water near the camera (sRGB 0..1), for what a shader pack shows through it. */
+    private static final org.joml.Vector3f WATER_TINT = new org.joml.Vector3f(), TINT_NOW = new org.joml.Vector3f();
+
+    public static org.joml.Vector3f waterTint() {
+        return WATER_TINT;
+    }
+
+    private static void tint(ClientLevel level, Entity eye) {
+        if (ticks % 10 == 1) {
+            BlockPos at = water ? new BlockPos((int) waterX, waterY, (int) waterZ) : eye.blockPosition();
+            int c = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, at);
+            TINT_NOW.set((c >> 16 & 255) / 255f, (c >> 8 & 255) / 255f, (c & 255) / 255f);
+        }
+        if (WATER_TINT.lengthSquared() == 0) WATER_TINT.set(TINT_NOW);
+        else WATER_TINT.lerp(TINT_NOW, 0.1f);
     }
 
     // --- the sea around the player ------------------------------------------------------------------
@@ -220,6 +240,11 @@ public final class SurfManager {
         }
         double moved = Math.hypot(px - fieldX, pz - fieldZ);
         SurfField.Sea sea = sea(px, pz);
+        if (sea.hs() <= SurfMesh.LEAST) {
+            field = null;
+            fieldVersion = -1;
+            return;
+        }
         long since = ticks - fieldTick;
         boolean due = fieldVersion < 0 && !GROUND.missing || moved > 22 && since > 10 || fieldQuality != q
                 || GROUND.version != fieldVersion && !GROUND.missing && since > 60
@@ -372,7 +397,8 @@ public final class SurfManager {
                 if (MESH.field() != f) MESH.setField(f);
                 if (f != null) {
                     double[] span = f.span();
-                    TRAIN.advance(at - span[1] - 28, at - span[0] + 1, f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
+                    TRAIN.crests(f.sea.tp(), f.sea.g(), f.sea.spread());
+                    TRAIN.advance(at - span[1] - 28, at - span[0] + 1 + 0.15 * f.sea.tp(), f.sea.hs(), f.sea.tp(), Math.max(0, Math.min(1, (f.sea.spread() - 6) / 14)));
                 }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
@@ -443,6 +469,7 @@ public final class SurfManager {
             riverJob = null;
             if (r != null) river = r;
         }
+        wakes(level, eye);
         if (river != null) river.look(level, FALLS_A_TICK);
         if (ticks % 5 != 0) return;
         if (level.dimension() != Level.OVERWORLD || !SurfRenderer.packKnows() && !(SurfRenderer.vanilla() && wanted(level))) {
@@ -466,8 +493,18 @@ public final class SurfManager {
         riverTint = net.minecraft.client.renderer.BiomeColors.getAverageWaterColor(level, eye.blockPosition());
         int ox = cx - RiverSurface.N / 2, oz = cz - RiverSurface.N / 2;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
-        double reach = reach(f);
+        double reach = reach(f) + 26;   // (the sheet goes with the viewer, this is made anew every 24 blocks)
         riverJob = WORK.submit(() -> new RiverSurface(ox, oz, RiverWater::flow, flood, strength, f, reach));
+    }
+
+    /** What stands in the river: its waves, foam and slack ({@link Wakes}), wherever a shader pack shows the river's surface. */
+    private static void wakes(ClientLevel level, Entity eye) {
+        RiverSurface r = river;
+        if (r == null || !ClientSettings.riverWakes() || !SurfRenderer.packKnows()) return;
+        Wakes.prepare();
+        if (!r.rivers) return;
+        float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
+        Wakes.tick(level, eye.getX(), eye.getZ(), riverFlood, strength, ticks);
     }
 
     /** How far the surf is drawn round the viewer (blocks). */

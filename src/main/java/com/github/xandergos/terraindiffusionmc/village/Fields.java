@@ -58,7 +58,7 @@ final class Fields {
         this.net = new FieldNet(p);
         this.seed = p.settlement.seed();
         Tradition t = p.palette.tradition();
-        this.stony = p.boundaryStyle == 2 && (t == Tradition.HIGHLAND || t == Tradition.INLAND || t == Tradition.COAST || t == Tradition.DESERT);
+        this.stony = p.boundaryStyle == 2 && (t == Tradition.HIGHLAND || t == Tradition.INLAND || t == Tradition.COAST || t == Tradition.DESERT || t == Tradition.NORTH_COAST);
     }
 
     static void draw(SettlementPlan p, BlockSink sink, int x0, int z0, RoadTile roads, int shift) {

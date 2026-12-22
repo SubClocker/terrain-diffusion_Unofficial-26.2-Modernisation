@@ -91,6 +91,7 @@ final class Boundaries {
             case HIGHLAND -> set(Kind.MID, Kind.LOW, Kind.LOW, Kind.LOW);
             case WET_HILLS -> u < 0.5 ? set(Kind.LOW, Kind.HEDGE, Kind.HEDGE, Kind.LOW) : set(Kind.PALING, Kind.HEDGE, Kind.PALING, Kind.PALING);
             case STEPPE -> u < 0.3 ? set(Kind.MID, Kind.MID, Kind.NONE, Kind.PALING) : set(Kind.PALING, Kind.PALING, v < 0.4 ? Kind.NONE : Kind.PALING, Kind.PALING);
+            case NORTH_COAST -> u < 0.6 ? set(Kind.LOW, Kind.LOW, v < 0.4 ? Kind.NONE : Kind.LOW, Kind.LOW) : set(Kind.PALING, Kind.PALING, Kind.NONE, Kind.PALING);
             case BOREAL -> set(Kind.PALING, Kind.PALING, v < 0.3 ? Kind.NONE : Kind.PALING, Kind.PALING);
             case TROPICS -> u < 0.6 ? set(Kind.HEDGE, Kind.HEDGE, Kind.HEDGE, Kind.HEDGE) : set(Kind.PALING, Kind.HEDGE, Kind.HEDGE, Kind.PALING);
         };

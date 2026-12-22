@@ -365,7 +365,7 @@ final class RoadWorks {
                     hi = Math.max(hi, t.ground(x, z));
                 }
             if (!ok || hi - lo > (pen ? 7 : 5)) continue;
-            boolean wall = pal.tradition() == Tradition.COAST || pal.tradition() == Tradition.INLAND || pal.tradition() == Tradition.HIGHLAND;
+            boolean wall = pal.tradition() == Tradition.COAST || pal.tradition() == Tradition.INLAND || pal.tradition() == Tradition.HIGHLAND || pal.tradition() == Tradition.NORTH_COAST;
             int crop = (int) (seed >>> 25 & 3), put = 0;
             for (int k = 0; k < wide; k++)
                 for (int lz = 0; lz < deep; lz++) {

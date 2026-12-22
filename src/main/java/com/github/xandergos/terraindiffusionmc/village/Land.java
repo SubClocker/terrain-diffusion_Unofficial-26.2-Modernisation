@@ -314,23 +314,24 @@ final class Land {
 
     /** Ploughland, pasture, meadow and orchard as the region has them. */
     private static double[] mix(SettlementPlan p) {
-        double[] m = switch (p.palette.tradition()) {
+        double[] m = p.settlement.livelihood() == Livelihood.FISHING ? new double[]{0.15, 0.35, 0.5, 0} : p.settlement.livelihood() == Livelihood.HERDING ? new double[]{0.2, 0.42, 0.38, 0} : switch (p.palette.tradition()) {
             case COAST -> new double[]{0.38, 0.2, 0.12, 0.3};
             case INLAND -> new double[]{0.56, 0.2, 0.15, 0.09};
             case WET_HILLS -> new double[]{0.42, 0.24, 0.2, 0.14};
             case STEPPE -> new double[]{0.48, 0.38, 0.14, 0};
             case BOREAL -> new double[]{0.4, 0.25, 0.35, 0};
+            case NORTH_COAST -> new double[]{0.3, 0.35, 0.35, 0};
             case HIGHLAND -> new double[]{0.32, 0.43, 0.25, 0};
             case DESERT -> new double[]{0.62, 0.13, 0, 0.25};
             case SAVANNA -> new double[]{0.52, 0.4, 0.04, 0.04};
             default -> new double[]{0.6, 0.1, 0.1, 0.2};
         };
-        if (p.tAnn < 3) {   // too cold for much grain
-            double g = m[0] * Math.min(0.7, (3 - p.tAnn) / 8);
-            m[0] -= g;
-            m[1] += 0.6 * g;
-            m[2] += 0.4 * g;
-        }
+        // where grain ripens in few years or none, hay and pasture take its place; where hay does not grow either, nothing does
+        double g = m[0] * (1 - (p.growth.grain() < 0.05 ? 0 : Math.min(1, 1.3 * p.growth.grain())));
+        m[0] -= g;
+        m[1] += 0.5 * g;
+        m[2] += 0.5 * g;
+        m[2] *= p.growth.hay() < 0.05 ? 0 : 1;
         return m;
     }
 
@@ -339,9 +340,15 @@ final class Land {
         double land = switch (p.palette.tradition()) {
             case STEPPE -> 1.25;
             case HIGHLAND -> 0.9;
-            case BOREAL -> 0.85;
+            case BOREAL, NORTH_COAST -> 0.85;
             case DESERT -> 0.6;
             default -> 1;
+        };
+        // herds need wide ground; who lives from the sea keeps a few sheep and a hayfield, and what does not grow is not mown
+        land *= switch (p.settlement.livelihood()) {
+            case FARMING -> 1;
+            case HERDING -> 1.3 * Math.max(0.4, p.growth.hay());
+            case FISHING -> 0.3 * p.growth.hay();
         };
         return HOLDING * land * n * Math.pow(Math.max(1, n / 10.0), -0.28) * (p.form == SettlementPlan.Form.PORT ? 0.5 : 1);
     }

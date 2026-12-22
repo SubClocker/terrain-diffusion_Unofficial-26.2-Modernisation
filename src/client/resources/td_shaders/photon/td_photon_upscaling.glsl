@@ -13,9 +13,10 @@
 
     While the weather is on (its clouds, or Photon's with its storms), each pixel of a block is now drawn for its own depth
     (d1, td_photon_cloud_depth), and this upscaling takes over:
-    - the sky follows the weather's own drift, at the distance of the cloud base;
+    - the sky follows the weather's own drift, at the distance of the cloud each pixel shows, or of the nearest
+      one beside it; what an old frame shows of another cloud, nearer than that, is not taken;
     - a pixel of terrain keeps only the rain and cloud in front of that terrain: it follows the
-      terrain as the camera moves (the rain does not drift away from it), takes only what was drawn
+      terrain as the camera moves (the rain does not drift away from it), or a cloud well in front of it, takes only what was drawn
       for terrain at about its own distance, and its history is held within what those show, so
       nothing of the sky can collect on it;
     - the history remembers whether a pixel was sky or terrain and how far, so a pixel that
@@ -27,6 +28,18 @@ uniform vec4 uCloudDriftStepMH;   // the same of the middle (xy) and the high (z
 
 // colortex12.y of a terrain pixel: this plus 8 log2(distance + 1) (in blocks); of the sky: its age
 const float td_terrain_tag = 128.0;
+
+// A clear pixel's cloud distance (blocks). (The buffers' floats are of 16 bits: Photon's 1e6 is infinite in them, and a mean
+// or a blend with an infinite distance is none. Every clear sample among those round a pixel made its distance useless, just
+// at the edges of the clouds: they were carried along at the distance of the cloud base's plane, off by up to a pixel a
+// frame as the player moved, and drew a streak behind them.)
+const float td_no_cloud = 6.0e4;
+// A cloud in front of terrain is told from none by its distance: under this share of the terrain's
+const float td_cloud_share = 0.7;
+
+float td_cloud_distance(float x, float transmittance) {
+    return x > 0.0 && x < td_no_cloud && transmittance < 0.985 ? x : td_no_cloud;
+}
 
 vec2 td_pixel_uv(ivec2 px) {
     return (vec2(px) + 0.5) * view_pixel_size * rcp(taau_render_scale);
@@ -74,6 +87,56 @@ vec4 td_to_distance(vec4 v, float sample_dist, float dist) {
     return v;
 }
 
+// The distance kept for a pixel that shows this much cloud: this frame's, else the old one's, else that of the clouds round it;
+// never a mix of a cloud's and none. (A clear sample in a wisp that still shows left it without one: it stood still
+// in the open sky while the cloud moved on, and thin tips were drawn out.)
+float td_kept_distance(float transmittance, float now, float before, float around) {
+    return transmittance >= 0.985 ? td_no_cloud
+        : now < td_no_cloud ? now
+        : before > 0.0 && before < td_no_cloud ? before : around;
+}
+
+// The nearest cloud the last frame showed in the 2 x 2 pixels round uv: before the sky (dist < 0), or before terrain at
+// about this distance
+float td_nearest_before(vec2 uv, float dist, out vec4 tags) {
+    vec4 x = textureGather(colortex12, uv, 0);
+    tags = textureGather(colortex12, uv, 1);
+    float nearest = dist < 0.0 ? td_no_cloud : td_cloud_share * dist;
+    if (min_of(x) < nearest) {
+        for (int j = 0; j < 4; j++) {
+            bool same_kind = dist < 0.0 ? tags[j] < td_terrain_tag - 0.5
+                                        : tags[j] >= td_terrain_tag - 0.5 && td_terrain_match(td_decode_terrain(tags[j]), dist) > 0.5;
+            if (x[j] > 0.0 && x[j] < nearest && same_kind) {
+                nearest = x[j];
+            }
+        }
+    }
+    return nearest;
+}
+
+// Where the clouds reach blocks off along world_dir were in the last frame's picture: they move with the weather's drift
+vec2 td_sky_before(vec3 world_dir, vec3 eye, float reach) {
+    vec3 drift;
+    if (td_replaces_clouds()) {
+        // each layer drifts with its own wind: the one the ray meets at this distance
+        float hy = cameraPosition.y + world_dir.y * reach;
+        float mid_y = td_y(td_mid_base_m()), high_y = td_y(td_high_m());
+        float mpb = td_mpb();
+        float wm = smoothstep(mid_y - 50.0 / mpb, mid_y + 50.0 / mpb, hy);
+        float wh = smoothstep(high_y - 200.0 / mpb, high_y, hy);
+        // (what they did move, not their speed times the length of the frame: in a frame of seconds the
+        // game makes up only some of the time, and the old picture was pushed past the clouds into rays)
+        vec2 went = mix(mix(uCloudDriftStep, uCloudDriftStepMH.xy, wm), uCloudDriftStepMH.zw, wh);
+        drift = vec3(went.x, 0.0, went.y);
+    } else {
+        // Photon's own clouds, with the storms in front: its cumulus wind
+        const float angle = CLOUDS_CUMULUS_WIND_ANGLE * degree;
+        drift = -CLOUDS_CUMULUS_WIND_SPEED * rcp(CLOUDS_SCALE) * float(daylight_cycle_enabled)
+            * vec3(cos(angle), 0.0, sin(angle)) * frameTime;
+    }
+    return reproject_scene_space(world_dir * reach + eye - drift, false, false).xy;
+}
+
 void td_upscale_clouds(
     vec2 uv,
     ivec2 dst_texel,
@@ -109,6 +172,9 @@ void td_upscale_clouds(
     vec4 sum = vec4(0.0);
     vec2 sum_data = vec2(0.0);
     float sum_w = 0.0;
+    float sum_d = 0.0, sum_dw = 0.0, nearest = td_no_cloud;     // (the clouds' distances, weighted by how much cloud)
+    vec4 beside = own;
+    float beside_d2 = 1e9;              // (the drawn sample next to this pixel, and how far off squared)
     vec4 lo = vec4(1e9), hi = vec4(-1e9);
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) {
@@ -121,6 +187,7 @@ void td_upscale_clouds(
             }
             vec4 v = texelFetch(colortex9, t, 0);
             vec2 vd = texelFetch(colortex10, t, 0).xy;
+            float cd = td_cloud_distance(vd.x, v.a);
             if (!sky) {
                 v = td_to_distance(v, sd, dist);
                 vd.x *= (dist + 1.0) / (sd + 1.0);
@@ -130,6 +197,15 @@ void td_upscale_clouds(
             sum += w * v;
             sum_data += w * vd;
             sum_w += w;
+            if (match > 0.5 && dot(o, o) < beside_d2) {
+                beside_d2 = dot(o, o);
+                beside = v;
+            }
+            if (cd < (sky ? td_no_cloud : td_cloud_share * sd)) {
+                sum_d += w * (1.0 - v.a) * cd;
+                sum_dw += w * (1.0 - v.a);
+                nearest = min(nearest, cd);
+            }
             if (match > 0.25) {
                 lo = min(lo, v);
                 hi = max(hi, v);
@@ -141,61 +217,76 @@ void td_upscale_clouds(
     vec2 spatial_data = sum_w > 0.0 ? sum_data / sum_w : (sky ? own_data : vec2(1e6, 0.0));
 
     // Where this pixel was in the last frame: terrain stays where it is, the sky's clouds move
-    // with the weather's drift at about the distance of the cloud base
+    // with the weather's drift at the distance they are at
     vec3 view_dir = screen_to_view_space(vec3(uv, 1.0), false, false);
     vec3 eye = gbufferModelViewInverse[3].xyz;
     vec3 world_dir = normalize(view_to_scene_space(view_dir) - eye);
-    float reach;
+    vec2 screen = view_res * taau_render_scale;
+    float reach = dist, parallax = 0.0;
+    float cloud_dist = td_no_cloud;     // (the distance of the cloud this frame drew at this pixel)
+    vec2 previous_uv;
+    vec4 tags;                          // (what the four pixels round it were: colortex12.y)
+    bool moved = false;
+    float around_dist = sum_dw > 0.0 ? sum_d / sum_dw : td_no_cloud;    // (and round it)
+    cloud_dist = fresh ? td_cloud_distance(own_data.x, own.a) : around_dist;
+    bool over_terrain = false;          // (a cloud in front of terrain, which moves against it)
     if (sky) {
-        float above = uCloudBaseAltitudeY - cameraPosition.y;
-        if (abs(world_dir.y) < 0.01) {
-            reach = 4000.0;
-        } else if ((above > 0.0) == (world_dir.y > 0.0)) {
-            reach = abs(above / world_dir.y);
-        } else {
-            reach = 2000.0 / abs(world_dir.y);
-        }
-        reach = clamp(reach, 32.0, 1e5);
-        // where this frame's clouds were hit, at their own distance (the parallax is right there)
-        if (spatial.a < 0.98 && spatial_data.x > 0.0 && spatial_data.x < 0.5e5 * rcp(CLOUDS_SCALE)) {
-            reach = clamp(spatial_data.x, 32.0, 1e5);
+        // the open sky only turns with the head: it is as if at an infinite distance
+        reach = 1e6;
+        previous_uv = reproject_scene_space(world_dir * reach, false, false).xy;
+        nearest = min(nearest, td_nearest_before(previous_uv * taau_render_scale, -1.0, tags));
+        if (nearest < td_no_cloud) {
+            vec2 turned_uv = previous_uv;
+            reach = max(nearest, 4.0);
+            previous_uv = td_sky_before(world_dir, eye, reach);
+            moved = true;
+            // (how many pixels this frame moved a cloud there against the open sky)
+            parallax = length((previous_uv - turned_uv) * screen);
+            // a cloud farther off beside a near one: at its own distance, if the last frame showed it there
+            if (cloud_dist < td_no_cloud && parallax * (1.0 - reach / cloud_dist) > 0.5) {
+                vec2 own_uv = td_sky_before(world_dir, eye, cloud_dist);
+                float before = texelFetch(colortex12, ivec2(own_uv * screen), 0).x;
+                if (clamp01(own_uv) == own_uv && before > 0.0
+                    && parallax * reach * abs(1.0 / before - 1.0 / cloud_dist) < 0.5) {
+                    previous_uv = own_uv;
+                    parallax *= reach / cloud_dist;
+                    reach = cloud_dist;
+                }
+            }
         }
     } else {
-        reach = dist;
-    }
-    vec3 pos = world_dir * reach + eye;
-    float moved = 0.0;     // (how far the clouds have moved since, seen from here)
-    if (sky) {
-        vec3 drift;
-        if (td_replaces_clouds()) {
-            // each layer drifts with its own wind: the one the ray meets at this distance
-            float hy = cameraPosition.y + world_dir.y * reach;
-            float mid_y = td_y(td_mid_base_m()), high_y = td_y(td_high_m());
-            float mpb = td_mpb();
-            float wm = smoothstep(mid_y - 50.0 / mpb, mid_y + 50.0 / mpb, hy);
-            float wh = smoothstep(high_y - 200.0 / mpb, high_y, hy);
-            // (what they did move, not their speed times the length of the frame: in a frame of seconds the
-            // game makes up only some of the time, and the old picture was pushed past the clouds into rays)
-            vec2 went = mix(mix(uCloudDriftStep, uCloudDriftStepMH.xy, wm), uCloudDriftStepMH.zw, wh);
-            drift = vec3(went.x, 0.0, went.y);
-        } else {
-            // Photon's own clouds, with the storms in front: its cumulus wind
-            const float angle = CLOUDS_CUMULUS_WIND_ANGLE * degree;
-            drift = -CLOUDS_CUMULUS_WIND_SPEED * rcp(CLOUDS_SCALE) * float(daylight_cycle_enabled)
-                * vec3(cos(angle), 0.0, sin(angle)) * frameTime;
+        previous_uv = reproject_scene_space(world_dir * reach + eye, false, false).xy;
+        // Terrain farther off, with a cloud well in front of it (seen from above, or a hanging one before a mountain):
+        // the old picture is carried along with the cloud, if the same terrain was behind it there
+        if (dist > 64.0) {
+            nearest = min(nearest, td_nearest_before(previous_uv * taau_render_scale, dist, tags));
+            if (nearest < td_cloud_share * dist) {
+                vec2 cloud_uv = td_sky_before(world_dir, eye, max(nearest, 4.0));
+                float tag = texelFetch(colortex12, ivec2(cloud_uv * screen), 0).y;
+                over_terrain = clamp01(cloud_uv) == cloud_uv && tag >= td_terrain_tag - 0.5
+                    && td_terrain_match(td_decode_terrain(tag), dist) > 0.5;
+                if (over_terrain) {
+                    parallax = length((cloud_uv - previous_uv) * screen);
+                    previous_uv = cloud_uv;
+                    moved = true;
+                    reach = max(nearest, 4.0);
+                }
+            }
         }
-        pos -= drift;
-        moved = length(drift) / reach;
     }
-    vec2 previous_uv = reproject_scene_space(pos, false, false).xy;
 
-    ivec2 history_texel = ivec2(previous_uv * view_res * taau_render_scale);
+    ivec2 history_texel = ivec2(previous_uv * screen);
     vec3 history_data = texelFetch(colortex12, history_texel, 0).xyz;
     // (the sky's history smoothly filtered, but not next to terrain, whose pixels hold only what
     // lies in front of it: there the nearest pixel)
-    bool near_terrain = max_of(textureGather(colortex12, previous_uv * taau_render_scale, 1))
-        >= td_terrain_tag - 0.5;
-    vec4 history = sky && !near_terrain
+    if (moved) {
+        tags = textureGather(colortex12, previous_uv * taau_render_scale, 1);
+    }
+    bool smooth_history = sky ? max_of(tags) < td_terrain_tag - 0.5
+                              : over_terrain && min_of(tags) >= td_terrain_tag - 0.5
+                                    && td_terrain_match(td_decode_terrain(min_of(tags)), dist) > 0.5
+                                    && td_terrain_match(td_decode_terrain(max_of(tags)), dist) > 0.5;
+    vec4 history = smooth_history
         ? max0(catmull_rom_filter_fast(colortex11, previous_uv * taau_render_scale, 0.5))
         : texelFetch(colortex11, history_texel, 0);
 
@@ -204,17 +295,27 @@ void td_upscale_clouds(
         || any(isnan(history))
         || world_age_changed
         || was_terrain != !sky;
-    if (!sky && !disocclusion) {
-        // a different surface was there (an edge moved across this pixel)
-        disocclusion = td_terrain_match(td_decode_terrain(history_data.y), dist) < 0.5;
+    if (!disocclusion) {
+        if (sky || over_terrain) {
+            // a nearer cloud was there, which has moved on since
+            float before = history_data.x;
+            disocclusion = before > 0.0 && before < td_no_cloud
+                && parallax * reach * (1.0 / before - 1.0 / reach) > 0.75;
+        } else {
+            // a different surface was there (an edge moved across this pixel)
+            disocclusion = td_terrain_match(td_decode_terrain(history_data.y), dist) < 0.5;
+        }
     }
 
-    float camera_speed = rcp(sqr(frameTime))
-        * length_squared(cameraPosition - previousCameraPosition);
-    float velocity_factor = 75.0 * camera_speed / max(sqr(reach), eps);
-    velocity_factor = velocity_factor / (velocity_factor + 1.0);
-    // (after a frame of seconds, or a leap of the weather: what the old frames show is held within what this one does)
-    velocity_factor = max(velocity_factor, smoothstep(0.004, 0.03, moved));
+    // How much the old picture is held within what this frame shows: the more, the faster the clouds
+    // move past (after a frame of seconds, or a leap of the weather: all of it)
+    float velocity_factor = smoothstep(0.15, 2.0, parallax);
+
+    // At some speeds parts of a moving cloud are never at the pixel that is drawn (at one pixel a frame a quarter of them):
+    // the pixels right beside a drawn one take a share of it too
+    if (!fresh && !disocclusion && (sky || over_terrain) && beside_d2 < 2.5) {
+        history = mix(history, beside, (beside_d2 < 1.5 ? 0.3 : 0.12) * smoothstep(0.2, 1.0, parallax));
+    }
 
     if (!sky) {
         // Terrain: what this frame drew for this pixel (or near it), the history held within what
@@ -223,45 +324,51 @@ void td_upscale_clouds(
         vec2 current_data = fresh ? own_data : spatial_data;
         if (disocclusion) {
             history = current;
-            history_data = vec3(0.0, 0.0, current_data.y);
+            history_data = vec3(td_no_cloud, 0.0, current_data.y);
+        } else if (over_terrain) {
+            if (velocity_factor > 0.05 && have_box) {
+                history = mix(history, clamp(history, lo, hi), velocity_factor);
+            }
         } else if (have_box) {
             vec4 margin = 0.1 * (hi - lo) + vec4(vec3(1e-3), 0.02);
             history = clamp(history, lo - margin, hi + margin);
         }
         float history_weight = disocclusion ? 0.0 : (fresh ? 0.75 : 1.0);
+        if (over_terrain && fresh) {
+            history_weight *= 1.0 - smoothstep(0.1, 0.5, parallax) * smoothstep(0.15, 0.5, abs(own.a - history.a));
+        }
         clouds_history = max0(mix(current, history, history_weight));
         // (Photon lays the clouds over terrain farther away than this: always, for what lies
         // in front of the terrain is all this pixel holds)
-        clouds_data.x = min(current_data.x, 0.9 * dist);
+        clouds_data.x = min(td_kept_distance(clouds_history.a, fresh || disocclusion ? cloud_dist : td_no_cloud, history_data.x, around_dist), 0.9 * dist);
         clouds_data.y = td_encode_terrain(dist);
         clouds_data.z = mix(current_data.y, history_data.z, history_weight);
         return;
     }
 
     // The sky, as Photon does it, with the weather's drift and only the sky's samples
-    float apparent_distance = own_data.x;
     float ambient_scattering = own_data.y;
     vec4 current = own;
     if (disocclusion) {
         if (!fresh) {
             current = spatial;
-            apparent_distance = spatial_data.x;
             ambient_scattering = spatial_data.y;
         }
         history = current;
-        history_data = vec3(apparent_distance, 0.0, ambient_scattering);
-    } else if (velocity_factor > 0.1 && have_box) {
+        history_data = vec3(td_no_cloud, 0.0, ambient_scattering);
+    } else if (velocity_factor > 0.05 && have_box) {
         history = mix(history, clamp(history, lo, hi), velocity_factor);
     }
-
     if (!fresh && !disocclusion) {
         current = history;
-        apparent_distance = history_data.x;
         ambient_scattering = history_data.z;
     }
 
     float pixel_age = disocclusion ? 0.0 : max0(history_data.y);
     float history_weight = 1.0 - rcp(max(pixel_age - float(checkerboard_area), 1.0));
+
+    // as the clouds move past, a sample that contradicts the old picture (an edge that has come or gone) replaces it
+    history_weight *= 1.0 - smoothstep(0.1, 0.5, parallax) * smoothstep(0.15, 0.5, abs(own.a - history.a));
 
 #ifndef TAAU
     // (Photon lets go of a history that falls between pixels, which clouds drifting past always do: only
@@ -273,8 +380,8 @@ void td_upscale_clouds(
 #endif
 
     clouds_history = max0(mix(current, history, history_weight));
-    clouds_data.x = mix(apparent_distance, history_data.x, history_weight);
-    // (twice as many frames of the pixel itself kept as in Photon's own clouds)
-    clouds_data.y = min(pixel_age + 1.0, float(CLOUDS_ACCUMULATION_LIMIT) + 4.0);
+    clouds_data.x = td_kept_distance(clouds_history.a, fresh || disocclusion ? cloud_dist : td_no_cloud, history_data.x, around_dist);
+    // (twice as many frames of the pixel itself kept as in Photon's own clouds; fewer as they move past)
+    clouds_data.y = min(pixel_age + 1.0, mix(float(CLOUDS_ACCUMULATION_LIMIT) + 4.0, float(checkerboard_area) + 2.0, smoothstep(0.05, 0.6, parallax)));
     clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
 }

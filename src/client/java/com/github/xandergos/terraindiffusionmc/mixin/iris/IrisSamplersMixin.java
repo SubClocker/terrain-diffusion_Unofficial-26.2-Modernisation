@@ -68,6 +68,11 @@ public abstract class IrisSamplersMixin {
             samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::riverTextureId,
                     () -> GlSampler.LINEAR, "uRiverTex");
         }
+        if (samplers.hasSampler("uRiverWakeTex")) {
+            com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.packAsks();
+            samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::riverWakeTextureId,
+                    () -> GlSampler.LINEAR, "uRiverWakeTex");
+        }
         if (samplers.hasSampler("uCloudShapeTex")) {
             samplers.addDynamicSampler(TextureType.TEXTURE_3D, WeatherShaderBridge::shapeTextureId,
                     IrisSamplersMixin::terrainDiffusion$repeatSampler, "uCloudShapeTex");

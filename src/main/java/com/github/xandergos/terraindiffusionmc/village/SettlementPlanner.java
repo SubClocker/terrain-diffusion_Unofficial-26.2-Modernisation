@@ -1,10 +1,12 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
+import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import java.util.ArrayList;
@@ -115,8 +117,14 @@ public final class SettlementPlanner {
             for (int i = 0; i < t.marsh.length; i++) t.marsh[i] = marsh(t.biome[i]);
             parcel = new short[t.w * t.h];
             float[] clim = SiteClimate.at(s.x() + 0.5, s.z() + 0.5, SettlementIndex.coarseBlocks());
-            float tAnn = clim != null ? clim[1] : 10f, hi = clim != null ? clim[4] : 1f, warm = clim != null ? clim[1] + clim[2] : 18f;
+            float hi = clim != null ? clim[4] : 1f;
             boolean rejected = site(hi < 0.4f);
+            // what the air is like at the height the place really has
+            float up = (p.centreY - HeightConverter.seaLevel()) * WorldPipelineModelConfig.nativeResolution() / SettlementIndex.scale();
+            float[] here = clim == null ? null : SiteClimate.atHeight(clim, up);
+            float tAnn = here != null ? here[1] : 10f, warm = here != null ? here[1] + here[2] : 18f;
+            p.growth = SiteClimate.growth(clim, up);
+            if (here != null) hi = here[4];
             p.tAnn = tAnn;
             p.hi = hi;
             p.warmMonth = warm;
@@ -144,10 +152,10 @@ public final class SettlementPlanner {
             p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));
             Tradition tr = pal.tradition();
             wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
-            closed = tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT;
+            closed = (tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT) && s.livelihood() == Livelihood.FARMING;
             paved = switch (tr) {
                 case COAST, INLAND -> n >= 7 || rand() < 0.4;
-                case STEPPE, SAVANNA, TROPICS, BOREAL -> n >= 24 && rand() < 0.4;
+                case STEPPE, SAVANNA, TROPICS, BOREAL, NORTH_COAST -> n >= 24 && rand() < 0.4;
                 default -> n >= 12 && rand() < 0.4 + 0.5 * wealth;
             };
             chooseForm(n, tr);

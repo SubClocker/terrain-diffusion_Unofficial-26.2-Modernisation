@@ -330,7 +330,7 @@ final class RoadTile {
 
     private static RoadTile build(int tx, int tz) {
         int T = Terrain.size();
-        List<RoadNetwork.PlacedLink> links = RoadNetwork.linksIn(tx, tz, tx + T, tz + T, 60);
+        List<RoadNetwork.PlacedLink> links = RoadNetwork.onGround(tx, tz, tx + T, tz + T, 60);
         if (links.isEmpty()) return EMPTY;
         RoadTile r = new RoadTile(tx, tz);
         List<Cross> all = new ArrayList<>();
