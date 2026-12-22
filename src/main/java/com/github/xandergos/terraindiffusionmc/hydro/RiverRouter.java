@@ -220,6 +220,12 @@ public final class RiverRouter {
     static final float RIDGE_POND_M = 60f;
     /** Relief version 7: deepest gorge (m beyond what it cuts by itself) a river cuts through a sill before a lake is sought instead. */
     static final float GORGE_MAX_M = 20f;
+    /**
+     * Relief version 7: how much (m) higher than where a river comes into a cell the crossing it
+     * leaves by may stand (each is set from the ground at its own edge) for the river still to be
+     * laid down the finished ground, its water level at the height it came in at.
+     */
+    static final float EXIT_OVER_M = 25f;
     /** Relief version 7: deepest lake (m) a river fills behind a ridge where no pond fits and the gorge would be deeper. */
     static final float DEEP_LAKE_M = 250f;
     /** Relief version 7: largest such lake (pixels of 30 m, about 7.7 km^2). */
@@ -3983,7 +3989,10 @@ public final class RiverRouter {
                 // there all the same: the river is lowered for it below, where it can be)
                 if (joinsTo[i] >= 0 && !Float.isNaN(startLevel)) endFloor = Math.min(endFloor, startLevel);
                 if (!Float.isNaN(startLevel) && endFloor > startLevel + 0.01f) {
-                    return String.format("exit %.0f over entry", endFloor - startLevel);
+                    if (endFloor - startLevel > EXIT_OVER_M) return String.format("exit %.0f over entry", endFloor - startLevel);
+                    // (the ground at the exit lies a little higher than where it comes in: on it
+                    // runs, level, down the valley there is, not over the hills beside it)
+                    endFloor = startLevel;
                 }
                 float[] lv = null;
                 List<Lake> mine = new ArrayList<>();
@@ -4072,7 +4081,8 @@ public final class RiverRouter {
                 }
                 o.interiorEnd = o.size() - 1;
                 if (i == exitIdx && mode == EDGE) {
-                    for (int k = p.interiorEnd + 1; k < p.n; k++) o.add(p.r[k], p.c[k], exitLevel, p.q[k], p.fix[k]);
+                    float leaves = Math.min(exitLevel, o.lv[o.n - 1]);
+                    for (int k = p.interiorEnd + 1; k < p.n; k++) o.add(p.r[k], p.c[k], leaves, p.q[k], p.fix[k]);
                     o.exitC = p.exitC;
                 }
                 o.joins = joinsTo[i];
