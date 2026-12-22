@@ -145,6 +145,7 @@ abstract class PlanGrowth extends PlanReach {
             for (double a = 0; a < 26; a += 0.7)
                 for (double o = -4; o <= 4; o += 0.7) keep((int) Math.floor(w.r.x[e] + (dx * a - dz * o) / len), (int) Math.floor(w.r.z[e] + (dz * a + dx * o) / len), true);
         }
+        country();
         arch();
         for (int k = 0; k < 6; k++) turn[k] = rand();
         int h = 0, stop = 0;
@@ -160,7 +161,10 @@ abstract class PlanGrowth extends PlanReach {
             if (now != null && (h >= stop || idle >= 24)) break;
             if (k >= n) gates();
             schedule(k);
-            if (crowded()) widen(64);
+            if (crowded()) {
+                widen(64);
+                country();
+            }
             l.now = h + 1;
             rng = SettlementIndex.mix(s.seed() ^ 0x2545F4914F6CDD1DL, h, idle);
             embank(k);
@@ -522,6 +526,24 @@ abstract class PlanGrowth extends PlanReach {
 
     private boolean gated;
 
+    /** Keeps the country roads round the place free. They are found on the same tiles of ground, and do not know its plan. */
+    private void country() {
+        country(2.5, (x, z) -> keep(x, z, true));
+    }
+
+    /** Every column of the country roads round the place, and {@code by} blocks beside them. */
+    void country(double by, java.util.function.BiConsumer<Integer, Integer> to) {
+        if (!RoadNetwork.enabled()) return;
+        int T = Terrain.size();
+        for (int z = Math.floorDiv(t.z0, T) * T; z < t.z0 + t.h; z += T)
+            for (int x = Math.floorDiv(t.x0, T) * T; x < t.x0 + t.w; x += T)
+                for (RoadTile.Way w : RoadTile.tile(x, z).ways)
+                    for (int i = 0; i < w.r.n; i++) {
+                        double r = w.r.halfAt(i) + by;
+                        for (double b = -r; b <= r; b++) for (double a = -r; a <= r; a++) if (a * a + b * b <= r * r) to.accept((int) Math.floor(w.r.x[i] + a), (int) Math.floor(w.r.z[i] + b));
+                    }
+    }
+
     /** Keeps a free column from being built on, or gives it back. */
     void keep(int x, int z, boolean on) {
         if (t.in(x, z) && (!on || l.free(x, z))) l.reserved[t.i(x, z)] = on;
@@ -596,6 +618,11 @@ abstract class PlanGrowth extends PlanReach {
             strip(q, false);
             Route.Params r = laneParams();
             r.half = q.deep >= 5 ? 1.8 : 1.4;
+            for (int g = e + dir; g != from; g += dir) if (t.wet(q.px(g, q.mid(g)), q.pz(g, q.mid(g)))) {   // a bridge over the mouth of the river
+                r.maxSpan = 40;
+                r.bridgeBase = 2;
+                break;
+            }
             Route f = find(r, q.px(a, q.mid(a)) + 0.5, q.pz(a, q.mid(a)) + 0.5, Double.NaN, q.px(b, q.mid(b)) + 0.5, q.pz(b, q.mid(b)) + 0.5, h);
             strip(q, true);
             if (f == null || f.length() > 2.2 * Math.abs(from - e) + 34) return false;

@@ -115,24 +115,47 @@ abstract class PlanStreets extends PlanMarket {
         Quay all = new Quay(p.centreX, p.centreZ, sea, -A, A, wy, wy + 1, quayDeep(quayKind(n)) + 1, quayKind(n), false);
         int[] sh = waterline(all, dist, 26, 8);
         if (sh[A] == NO) return null;
+        // it follows the shore; at the mouth of a river or a stream, and where a bar lies before it, it stops and goes on beyond
+        boolean[] on = new boolean[sh.length];
+        on[A] = true;
         int a0 = 0, a1 = 0;
-        while (a0 > -A && sh[a0 - 1 + A] != NO && Math.abs(sh[a0 - 1 + A] - sh[a0 + A]) <= 4) a0--;
-        while (a1 < A && sh[a1 + 1 + A] != NO && Math.abs(sh[a1 + 1 + A] - sh[a1 + A]) <= 4) a1++;
+        for (int dir = -1; dir <= 1; dir += 2)
+            for (int a = dir, last = sh[A], miss = 0; a >= -A && a <= A && miss <= 26; a += dir) {
+                if (sh[a + A] == NO || Math.abs(sh[a + A] - last) > 4 + miss / 2) {
+                    miss++;
+                    continue;
+                }
+                last = sh[a + A];
+                miss = 0;
+                on[a + A] = true;
+                a0 = Math.min(a0, a);
+                a1 = Math.max(a1, a);
+            }
         if (a1 - a0 < 14) return null;
         Quay q = new Quay(p.centreX, p.centreZ, sea, a0, a1, wy, wy + 1, all.deep, all.kind, false);
         // straight pieces standing on the bed, worked out from the middle to either side
         for (int dir = -1; dir <= 1; dir += 2)
-            for (int a = dir < 0 ? -1 : 0; a >= a0 && a <= a1; ) {
-                int most = dir < 0 ? a - a0 + 1 : a1 - a + 1, len = Math.min(most, 9 + (int) (rand() * 9)), lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+            for (int a = dir < 0 ? -1 : 0, f = sh[A]; a >= a0 && a <= a1; ) {
+                if (!on[a + A]) {
+                    q.front[a - a0] = f;
+                    a += dir;
+                    continue;
+                }
+                int most = 1;
+                while (a + dir * most >= a0 && a + dir * most <= a1 && on[a + dir * most + A]) most++;
+                int len = Math.min(most, 9 + (int) (rand() * 9)), lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
                 if (most - len < 6) len = most;
                 for (int k = 0; k < len; k++) {
                     lo = Math.min(lo, sh[a + dir * k + A]);
                     hi = Math.max(hi, sh[a + dir * k + A]);
                 }
-                for (int k = 0; k < len; k++) q.front[a + dir * k - a0] = Math.min(hi + 1, lo + 4);
+                f = Math.min(hi + 1, lo + 4);
+                for (int k = 0; k < len; k++) {
+                    q.front[a + dir * k - a0] = f;
+                    q.ok[a + dir * k - a0] = true;
+                }
                 a += dir * len;
             }
-        Arrays.fill(q.ok, true);
         firm(q);
         return q;
     }
@@ -206,7 +229,15 @@ abstract class PlanStreets extends PlanMarket {
             for (int k = q.river ? near - reach : Math.max(2, near - reach); k < near + reach; k++) {
                 if (!t.in(q.px(a, k + open), q.pz(a, k + open))) break;
                 int i = t.near(q.px(a, k), q.pz(a, k));
-                if (t.wy[i] != Terrain.DRY && Math.abs(t.wy[i] - q.waterY) <= (q.river ? 1 : 0) && t.wet(q.px(a, k + open / 2), q.pz(a, k + open / 2)) && t.wet(q.px(a, k + open), q.pz(a, k + open))) {
+                if (t.wy[i] == Terrain.DRY) continue;
+                // water that comes from behind is the mouth of a river, or the shore lies out of reach
+                boolean shore = true;
+                for (int b = 1; b <= 3 && shore; b++) shore = t.wy[t.near(q.px(a, k - b), q.pz(a, k - b))] == Terrain.DRY;
+                if (!shore) {
+                    if (k == (q.river ? near - reach : Math.max(2, near - reach)) || Math.abs(t.wy[i] - q.waterY) <= 1) break;
+                    continue;
+                }
+                if (Math.abs(t.wy[i] - q.waterY) <= (q.river ? 1 : 0) && t.wet(q.px(a, k + open / 2), q.pz(a, k + open / 2)) && t.wet(q.px(a, k + open), q.pz(a, k + open))) {
                     sh[a - q.a0] = k;
                     break;
                 }

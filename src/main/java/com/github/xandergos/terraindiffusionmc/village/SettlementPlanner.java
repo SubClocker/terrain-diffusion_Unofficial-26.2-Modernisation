@@ -182,6 +182,9 @@ public final class SettlementPlanner {
             strips();
             kerbs();
             bridgeheads();
+            country(0.8, (x, z) -> {   // the road beyond the first houses is not ours to shape or to put things on
+                if (t.in(x, z) && l.at(x, z) == Layout.NONE) l.take(x, z);
+            });
             Earthworks.run(l, pal, s.seed(), true, true);
             furnish(n, tr);
             finish(n);
