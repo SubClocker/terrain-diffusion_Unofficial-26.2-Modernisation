@@ -154,7 +154,7 @@ public final class VoxyCurve {
 
     /** Gives the program in use the curve now. */
     public static void send(int location) {
-        GL20.glUniform2f(location, WorldCurvature.far(), WorldCurvature.farEnd());
+        GL20.glUniform2f(location, Boolean.TRUE.equals(fits) ? WorldCurvature.far() : 0f, WorldCurvature.farEnd());
         sent = true;
     }
 }
