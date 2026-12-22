@@ -33,6 +33,7 @@ public final class FeatureVersions {
         // changes no terrain tile
         WorldDeadwood.set(s.getFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE));
         WorldDeadwood.consumePending();
+        changed |= WorldSlopes.setFromWorld(s);
         return changed;
     }
 
@@ -41,6 +42,7 @@ public final class FeatureVersions {
         WorldGlacial.set(WorldGlacial.CURRENT);
         WorldTectonics.set(WorldTectonics.forNewWorld());
         WorldDeadwood.set(WorldDeadwood.pendingOrDefault());
+        WorldSlopes.setFromConfig();
     }
 
     /** A played world without saved settings: the classic versions. */
@@ -48,6 +50,7 @@ public final class FeatureVersions {
         WorldGlacial.set(WorldGlacial.CLASSIC);
         WorldTectonics.set(WorldTectonics.PLACED);
         WorldDeadwood.set(WorldDeadwood.BEFORE);
+        WorldSlopes.setFromConfig();
     }
 
     /** Stores the current versions in a new world's settings. */
@@ -55,6 +58,7 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CURRENT);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.version());
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.pendingOrDefault());
+        WorldSlopes.store(s);
     }
 
     /** Stores the classic versions in the settings of a played world that had none. */
@@ -62,5 +66,6 @@ public final class FeatureVersions {
         s.setFeatureVersion(WorldGlacial.KEY, WorldGlacial.CLASSIC);
         s.setFeatureVersion(WorldTectonics.KEY, WorldTectonics.PLACED);
         s.setFeatureVersion(WorldDeadwood.KEY, WorldDeadwood.BEFORE);
+        WorldSlopes.store(s);
     }
 }

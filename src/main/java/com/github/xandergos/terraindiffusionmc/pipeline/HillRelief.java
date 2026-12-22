@@ -1,10 +1,10 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
-import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.lem.HillslopeEvolution;
 import com.github.xandergos.terraindiffusionmc.world.WorldGround;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
+import com.github.xandergos.terraindiffusionmc.world.WorldSlopes;
 import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
 
 import java.util.LinkedHashMap;
@@ -43,7 +43,7 @@ final class HillRelief {
 
     /** Whether tiles at this scale get it. */
     static boolean on(int scale) {
-        return scale >= 3 && WorldRelief.hills() && WorldGround.drainageGullies() && TerrainDiffusionConfig.hillRelief();
+        return scale >= 3 && WorldRelief.hills() && WorldGround.drainageGullies() && WorldSlopes.hills();
     }
 
     /** Cells of the hill model to a native pixel: 7.5 m at every world scale, so every scale has the same hills. */

@@ -9,7 +9,9 @@ Related pages: [[Terrain and Scales]] · [[Geology]] · [[Scree and Talus]] · [
 
 Setting: `worldgen.hill_relief` in `config/terrain-diffusion-mc.properties` (default `true`). It applies to worlds of
 relief version 8 or newer at **scale 3 and up** (at scales 1 and 2 a block is 30 or 15 m, too coarse for any of it).
-`false` brings back the older slope detail (noise on steep ground and drawn gullies) for chunks generated from then on.
+`false` brings back the older slope detail (noise on steep ground and drawn gullies). A world keeps the setting it was
+created with (`feature_versions.hill_relief` in its saved settings), so its chunks always join; a change in the config
+counts for new worlds only.
 
 ---
 
