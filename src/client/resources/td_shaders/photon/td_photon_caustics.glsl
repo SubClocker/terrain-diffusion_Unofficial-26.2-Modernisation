@@ -19,9 +19,10 @@ const float TD_CAUSTIC_BEND = 0.25;      // 1 - 1 / 1.333
 const float TD_CAUSTIC_FOCUS = 0.55;     // root mean square of (h / 4) x the second derivatives up to which waves are drawn
 
 // The light at a place (scene, blocks) under water of the depth h (blocks, straight up), as a multiple of what falls
-// through a flat surface; sun: the direction to the light; footprint: the size of the pixel there (blocks).
-float td_caustics(vec3 scene, float h, vec3 sun, float footprint) {
+// through a flat surface; sun: the direction to the light.
+float td_caustics(vec3 scene, float h, vec3 sun) {
     if (!td_waves_on() || h < 0.03 || sun.y < 0.05) return 1.0;
+    float footprint = 0.0015 * length(scene);   // (about a pixel at 1080 lines)
     // where the light came in: bent towards the vertical
     float down = sqrt(1.0 - 0.5625 * (1.0 - sun.y * sun.y));
     vec2 p = scene.xz + sun.xz * (0.75 / down * h);
@@ -72,7 +73,8 @@ float td_caustics(vec3 scene, float h, vec3 sun, float footprint) {
     float soft = 0.16 + 0.6 * blur * finest;
     float light = 1.0 / sqrt(det * det + soft * soft);
     // (the mean over the ground stays one: found by averaging)
-    return mix(light / sqrt(1.0 + 1.1 * min(sum, TD_CAUSTIC_FOCUS * TD_CAUSTIC_FOCUS)), 1.0, smoothstep(0.3, 1.6, footprint * finest));
+    light /= sqrt(1.0 + 1.1 * min(sum, TD_CAUSTIC_FOCUS * TD_CAUSTIC_FOCUS));
+    return max(mix(1.0, light, WATER_CAUSTICS_INTENSITY * (1.0 - smoothstep(0.3, 1.6, footprint * finest))), 0.0);
 }
 
 #endif // TD_PHOTON_CAUSTICS_INCLUDED
