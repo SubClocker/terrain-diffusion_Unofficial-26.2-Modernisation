@@ -245,12 +245,24 @@ public class SettlementListCheck {
         List<int[]> asked = new ArrayList<>();
         SiteSearch.setGround((i, j, n, c) -> {
             asked.add(c);
-            return LAND.land(i, j, n, c);
+            // (a river's mouth somewhere in every square, on the shore if there is one)
+            double u = SettlementIndex.unit(SettlementIndex.mix(5, c[0], c[1])), v = SettlementIndex.unit(SettlementIndex.mix(6, c[0], c[1]));
+            int row = c[0] * 256 + (int) (u * 256), col = c[1] * 256 + (int) (v * 256);
+            for (int k = 0; k < 256; k++) {
+                int q = c[1] * 256 + Math.floorMod(col + k, 256);
+                if (ground(row, q) > 0 && ground(row, q + 1) <= 0) {
+                    col = q;
+                    break;
+                }
+            }
+            int s = SettlementIndex.scale();
+            return new SiteSearch.Land(LAND.land(i, j, n, c).elev(), null, List.of(new SiteFeature(SiteKind.RIVER_MOUTH, col * s, row * s, 10, 0f, 1f, 0.9f)));
         });
         SettlementIndex.open(Files.createTempDirectory("sites"), null);
         SettlementIndex.in(0, 0, R, R);
         int before = -1, worked = 0;
-        boolean sorted = true, one = true, near = true;
+        boolean sorted = true, one = true, near = true, circle = true;
+        int mouths = 0, lost = 0;
         for (SettlementIndex.Undecided u; (u = SettlementIndex.undecidedNear(R / 2, R / 2, 3000)) != null; worked++) {
             asked.clear();
             sorted &= u.blocks() >= before;
@@ -260,6 +272,23 @@ public class SettlementListCheck {
             for (int[] c : asked) one &= c[2] == c[0] + 1 && c[3] == c[1] + 1;
             near &= q == null || Math.abs(q.s().x() - u.place().s().x()) <= SettlementIndex.reach(u.place().s()) && Math.abs(q.s().z() - u.place().s().z()) <= SettlementIndex.reach(u.place().s());
         }
+        // whoever asks at the edge of a settlement finds it, wherever in its reach it stands
+        List<SettlementIndex.Placed> some = new ArrayList<>();
+        for (SiteKind k : SiteKind.values()) SettlementIndex.in(0, 0, 2 * R, R).stream().filter(p -> p.s().kind() == k).limit(k == SiteKind.RIVER_MOUTH ? 12 : 4).forEach(some::add);
+        for (SettlementIndex.Placed p : some) {
+            SettlementIndex.Placed q = SettlementIndex.onGround(p);
+            if (q == null) continue;
+            if (q.s().kind() == SiteKind.RIVER_MOUTH) mouths++;
+            SettlementIndex.About a = SettlementIndex.about(p.s());
+            circle &= Math.hypot(a.x() - q.s().x(), a.z() - q.s().z()) <= a.radius();
+            for (int e = 0; e < 8; e++) {
+                int x = (int) (q.s().x() + Math.cos(e * Math.PI / 4) * (q.s().radius() - 2)), z = (int) (q.s().z() + Math.sin(e * Math.PI / 4) * (q.s().radius() - 2));
+                if (!SettlementIndex.near(x, z, 0).contains(q)) lost++;
+            }
+        }
+        check(mouths + " towns stand at a river's mouth", mouths > 2);
+        check("every settlement is found from all its edges, " + lost + " not", lost == 0);
+        check("and stands inside the circle a map draws for it", circle);
         check(worked + " places within 3,000 blocks are worked out, the nearest first", worked > 3 && sorted);
         check("each from the ground of one coarse cell, a landing place from a second at most", one);
         check("and within its reach", near);

@@ -668,13 +668,43 @@ public final class SettlementIndex {
         return s.livelihood.bySea() ? cellBlocks() + HarbourSites.REACH * 8 * scale() : s.kind != SiteKind.LAND ? townReach() : reach();
     }
 
+    /** A circle, in blocks. */
+    public record About(int x, int z, int radius) {
+    }
+
     /**
-     * The radius (blocks) of a circle round the listed position of a settlement that holds the place where it stands,
-     * wherever that turns out to be: what a map shows as "about here" while {@link #peek} does not know it yet. Only for
-     * one of the list, as {@link #reach(Settlement)}.
+     * A circle that holds the place where a settlement of the list stands, wherever that turns out to be: what a map
+     * shows as "about here" while {@link #peek} does not know it yet. In the list's own frame, like the settlement.
      */
-    public static int about(Settlement s) {
-        return (int) Math.ceil(reach(s) * Math.sqrt(2));
+    public static About about(Settlement s) {
+        int cx = (int) (s.id >> 32), cz = (int) s.id;
+        double[] q = range(cx, cz, s.x, s.z, s.livelihood.bySea(), s.kind);
+        return new About((int) Math.round((q[0] + q[2]) / 2), (int) Math.round((q[1] + q[3]) / 2), (int) Math.ceil(Math.hypot(q[2] - q[0], q[3] - q[1]) / 2));
+    }
+
+    /**
+     * Where the middle of a listed settlement may come to stand: {x0, z0, x1, z1}. By the sea that is its candidate cell
+     * and a quarter of a cell round it (the landing places), and for a town at a river's mouth also the coarse cell with
+     * the river as far as {@link #townReach}; elsewhere the reach round the listed position, within its coarse cell.
+     */
+    private static double[] range(int cx, int cz, int x, int z, boolean sea, SiteKind kind) {
+        final int C = cellBlocks(), cb = coarseBlocks(), X = Math.floorDiv(x, cb) * cb, Z = Math.floorDiv(z, cb) * cb;
+        final double r = sea || kind != SiteKind.LAND ? townReach() : reach(), b = HarbourSites.REACH * 8.0 * scale();
+        double[] q = {Math.max(X, x - r), Math.max(Z, z - r), Math.min(X + cb, x + r), Math.min(Z + cb, z + r)};
+        if (!sea) return q;
+        double[] h = {cx * (double) C - b, cz * (double) C - b, (cx + 1.0) * C + b, (cz + 1.0) * C + b};
+        return kind != SiteKind.RIVER_MOUTH ? h
+                : new double[]{Math.min(q[0], h[0]), Math.min(q[1], h[1]), Math.max(q[2], h[2]), Math.max(q[3], h[3])};
+    }
+
+    private static double[] range(int cx, int cz, Cand c) {
+        return range(cx, cz, c.x, c.z, c.sea(), c.kind);
+    }
+
+    /** Blocks from (x, z) to the nearest place where the settlement of wrapped cell (cx, cz) may stand, seen {@code shift} blocks farther east. */
+    private static double toRange(int cx, int cz, Cand c, int shift, int x, int z) {
+        double[] q = range(cx, cz, c);
+        return Math.hypot(Math.max(0, Math.max(q[0] + shift - x, x - q[2] - shift)), Math.max(0, Math.max(q[1] - z, z - q[3])));
     }
 
     private static int reachOf(Cand c) {
@@ -697,6 +727,11 @@ public final class SettlementIndex {
         }
         long world = stamp;
         SiteSearch.Area area = area(cx, cz, c);
+        double[] q = range(cx, cz, c);   // (near() looks for it nowhere else)
+        area.line(q[0], 0, -1, 0, 0);
+        area.line(0, q[1], 0, -1, 0);
+        area.line(q[2], 0, 1, 0, 0);
+        area.line(0, q[3], 0, 1, 0);
         float[] clim = SiteClimate.at(c.x + 0.5, c.z + 0.5, coarseBlocks());
         float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : clim[1];
         SiteSearch.Site site = null;
@@ -769,17 +804,15 @@ public final class SettlementIndex {
         if (!enabled()) return out;
         checkStamp();
         int C = cellBlocks();
-        int r = (maxRadius() + reach + Math.max(C, townReach())) / C + 1;
+        int r = (maxRadius() + reach + Math.max(C, maxReach())) / C + 1;
         int cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) {
                 int ux = cx0 + dx, uz = cz0 + dz, wx = wrapCell(ux);
                 Cand c = cand(wx, uz);
                 if (c == NONE) continue;
-                int shift = (ux - wx) * C, may = reachOf(c);
-                double mx = c.sea() ? (ux + 0.5) * C : c.x + shift, mz = c.sea() ? (uz + 0.5) * C : c.z;
-                if (Math.hypot(Math.max(0, Math.abs(mx - x) - may), Math.max(0, Math.abs(mz - z) - may)) > c.radius + reach
-                        || !kept(wx, uz)) continue;
+                int shift = (ux - wx) * C;
+                if (toRange(wx, uz, c, shift, x, z) > c.radius + reach || !kept(wx, uz)) continue;
                 c = standing(wx, uz);
                 if (c != NONE && Math.hypot(c.x + shift - x, c.z - z) <= c.radius + reach) out.add(new Placed(toSettlement(wx, uz, c), shift));
             }
@@ -864,7 +897,7 @@ public final class SettlementIndex {
                 int ux = cx0 + dx, uz = cz0 + dz, wx = wrapCell(ux), shift = (ux - wx) * C;
                 Cand c = cand(wx, uz, false);
                 if (c == NONE) continue;
-                int may = reachOf(c), d = (int) Math.hypot(Math.max(0, Math.abs(c.x + shift - x) - may), Math.max(0, Math.abs(c.z - z) - may));
+                int d = (int) toRange(wx, uz, c, shift, x, z);
                 if (d > reach || best != null && d >= best.blocks || !kept(wx, uz, false)) continue;
                 Region g = region(wx, uz, false);
                 if (g != null && g.standing.get(Math.floorMod(uz, RC) * RC + Math.floorMod(wx, RC)) == null)
