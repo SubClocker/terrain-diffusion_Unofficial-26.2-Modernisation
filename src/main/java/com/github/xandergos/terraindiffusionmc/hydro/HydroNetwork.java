@@ -307,18 +307,6 @@ public final class HydroNetwork {
         return out;
     }
 
-    /** The first row and column and the width of the square of coarse cells {@link #survey} reads for these cells. */
-    public static int[] surveyWindow(int ci0, int cj0, int n) {
-        return new int[]{ownerOf(ci0 + n / 2) * R - R - H, ownerOf(cj0 + n / 2) * R - R - H, WIN};
-    }
-
-    /** Whether the region {@link #survey} would read is solved already. Any thread. */
-    public boolean surveyed(int ci0, int cj0, int n) {
-        synchronized (this) {
-            return solvedFor == generation() && regions.get(key(ownerOf(ci0 + n / 2), ownerOf(cj0 + n / 2))) != null;
-        }
-    }
-
     /** Key of the region holding coarse cell (ci, cj), as {@link #peekClimate} looks it up. */
     public static long regionKey(int ci, int cj) {
         return ((long) Math.floorDiv(ci, R) << 32) ^ (Math.floorDiv(cj, R) & 0xffffffffL);

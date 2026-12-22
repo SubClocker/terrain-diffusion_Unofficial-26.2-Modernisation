@@ -63,7 +63,6 @@ public class BehindCheck {
 
     /** The queue's thread is held until the returned latch opens. */
     private static CountDownLatch hold() throws Exception {
-        ran.clear();
         CountDownLatch go = new CountDownLatch(1), in = new CountDownLatch(1);
         tile(() -> {
             in.countDown();
@@ -71,6 +70,7 @@ public class BehindCheck {
             return null;
         });
         in.await();
+        ran.clear();   // (now nothing of the step before is left in the queue)
         return go;
     }
 
@@ -135,6 +135,40 @@ public class BehindCheck {
         t.start();
         t.join(5000);
         check("world closed before it began: nothing is asked", end.size() == 1 && end.get(0) instanceof CancellationException && ran.isEmpty());
+
+        // a tile comes while something made ahead is under way: it goes in between two windows of the models
+        ran.clear();
+        CountDownLatch first = new CountDownLatch(1), come = new CountDownLatch(1);
+        List<String> kept = Collections.synchronizedList(new ArrayList<>());
+        LocalTerrainProvider.Behind[] b = new LocalTerrainProvider.Behind[1];
+        t = new Thread(() -> {
+            try {
+                submit.invoke(null, (Callable<Void>) () -> {
+                    for (int k = 0; k < 3; k++) {
+                        if (kept.contains("window" + k)) continue;   // (the store of the windows)
+                        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow.run();
+                        ran.add("window" + k);
+                        kept.add("window" + k);
+                        first.countDown();
+                        come.await();
+                    }
+                    return null;
+                });
+            } catch (Exception e) {
+                end.add(e);
+            } finally {
+                b[0].close();
+            }
+        });
+        end.clear();
+        b[0] = LocalTerrainProvider.Behind.open(t);
+        t.start();
+        first.await();
+        tile(note("tile"));
+        come.countDown();
+        t.join(5000);
+        check("a tile that comes later goes in between two windows: " + ran, ran.equals(List.of("window0", "tile", "window1", "window2")) && end.isEmpty());
+        ran.clear();
 
         go = hold();
         for (int k = 0; k < 2; k++) tile(note("tile" + k));

@@ -19,6 +19,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -266,10 +268,13 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
 
     private static volatile Path dir;
     private static ExecutorService saver;
+    /** Said once. */
+    private static final Set<Long> DAMAGED = ConcurrentHashMap.newKeySet();
 
     /** Keeps the maps in {@code folder} from now on; null: nowhere. What is still to be written is, before it returns. */
     public static synchronized void open(Path folder) {
         dir = null;
+        DAMAGED.clear();
         if (saver != null) {
             saver.shutdown();
             try {
@@ -332,7 +337,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         } catch (NoSuchFileException e) {
             return null;
         } catch (IOException e) {
-            LoggerFactory.getLogger(TownMap.class).warn("The map of a settlement is damaged and is written anew when it is planned again: {}", file(d, id), e);
+            if (DAMAGED.add(id)) LoggerFactory.getLogger(TownMap.class).warn("The map of a settlement is damaged and is written anew when it is planned again: {} ({})", file(d, id), e.toString());
             return null;
         }
     }

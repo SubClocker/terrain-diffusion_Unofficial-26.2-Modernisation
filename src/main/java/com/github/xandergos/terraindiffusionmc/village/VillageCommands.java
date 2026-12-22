@@ -112,7 +112,8 @@ public final class VillageCommands {
             String msg = String.format(Locale.ROOT, "%s at %d, %d (%d blocks away): about %d buildings, %s%s, suitability %.2f, footprint radius %d",
                     SettlementNames.of(s), f.x, f.z, f.away(), s.buildings(), s.livelihood().name().toLowerCase(Locale.ROOT),
                     s.kind() == SiteKind.LAND ? "" : " at a " + s.kind().name().toLowerCase(Locale.ROOT).replace('_', ' '), s.suitability(), s.radius());
-            if (plan == null) return msg + (built == null || !built.built() ? "; not generated yet" : built.stands() ? "; generated, " + built.buildings() + " buildings" : "; site rejected");
+            if (plan == null && built != null && built.built()) return msg + (built.stands() ? "; generated, " + built.buildings() + " buildings" : "; site rejected");
+            if (plan == null) return msg + "; not generated yet" + (SettlementIndex.peek(new SettlementIndex.Placed(s, 0)).decided() ? "" : ", and it may stand up to " + SettlementIndex.about(s) + " blocks from there");
             return msg + (plan.rejected ? "; site rejected (" + plan.reason + ")"
                     : String.format(Locale.ROOT, "; planned: a %s of %d buildings (%d wanted), %d streets%s",
                     FORMS[plan.form.ordinal()], plan.placedBuildings, plan.targetBuildings, plan.streets.size(), plan.hasQuay ? ", quay" : ""));

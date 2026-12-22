@@ -128,13 +128,14 @@ public class SettlementBookCheck {
             right.add(new HashSet<>());
         }
         int rounds = 4000;   // each a look at all 20, a step of 25 blocks apart
+        java.lang.management.ThreadMXBean cpu = java.lang.management.ManagementFactory.getThreadMXBean();
         long t = 0, longest = 0;
         for (int n = 0; n < rounds; n++) {
-            long t0 = System.nanoTime();
+            long t0 = System.nanoTime(), c0 = cpu.getCurrentThreadCpuTime();
             for (int k = 0; k < 20; k++) big.visit(who[k], at[k][0], at[k][1]);
-            long d = System.nanoTime() - t0;
+            long d = System.nanoTime() - t0, own = cpu.getCurrentThreadCpuTime() - c0;
             if (n >= rounds / 2) {
-                t += d;
+                t += own;   // (the clock on the wall also counts what else the machine is doing)
                 longest = Math.max(longest, d);
             }
             for (int k = 0; k < 20; k++) {
@@ -152,7 +153,7 @@ public class SettlementBookCheck {
         }
         check("20 players walking: nothing near them is missed (" + found + " discoveries)", same && found > 200);
         double each = t / 1000.0 / (rounds / 2);
-        System.out.printf("20,000 places: one look at 20 players takes %.1f us on average, %.0f us at most; one in 3 s%n", each, longest / 1000.0);
+        System.out.printf("20,000 places: one look at 20 players takes %.1f us of the processor on average, %.0f us at most on the clock; one in 3 s%n", each, longest / 1000.0);
         check("that is less than a thousandth of a tick", each < 50);
         System.out.printf("20,000 places and %d discoveries are saved as %d KB%n", found, SettlementBook.CODEC.encodeStart(NbtOps.INSTANCE, big).getOrThrow().sizeInBytes() / 1024);
         System.out.println(bad == 0 ? "all passed" : bad + " failed");

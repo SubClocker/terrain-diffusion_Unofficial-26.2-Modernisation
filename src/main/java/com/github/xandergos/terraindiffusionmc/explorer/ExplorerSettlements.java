@@ -9,7 +9,6 @@ import com.github.xandergos.terraindiffusionmc.village.SiteClimate;
 import com.github.xandergos.terraindiffusionmc.village.SiteKind;
 import com.github.xandergos.terraindiffusionmc.village.TownMap;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
-import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -497,8 +496,9 @@ final class ExplorerSettlements {
      * {@code buildings}, {@code kind} (hamlet, village, large village, town), {@code lives} (farming, herding, fishing,
      * harbour), {@code site} (why it was founded there: river bank, confluence, ...; left out where it is only the land),
      * {@code core} and {@code radius} (blocks: the built-up part and with its fields), {@code state} (possible, certain,
-     * built; empty: nothing stands there), {@code at} its listed centre, by which {@link #card} finds it, and for a built
-     * one the {@code version} of its {@link #plan}.
+     * built; empty: nothing stands there), {@code at} its listed centre, by which {@link #card} finds it, for a possible
+     * one {@code about}, the blocks round that centre within which it stands, and for a built one the {@code version} of its
+     * {@link #plan}.
      */
     static Map<String, Object> json(SettlementIndex.Settlement listed) {
         return json(listed, Now.of(listed));
@@ -522,6 +522,7 @@ final class ExplorerSettlements {
         m.put("radius", p != null ? p.radius() : s.radius());
         m.put("state", now.empty() ? "empty" : p != null ? "built" : now.certain ? "certain" : "possible");
         m.put("at", new int[]{listed.x(), listed.z()});
+        if (!now.empty() && !now.certain()) m.put("about", SettlementIndex.about(listed));
         if (p != null) m.put("version", p.version());
         return m;
     }
@@ -653,8 +654,6 @@ final class ExplorerSettlements {
         final long begun = System.nanoTime();
         /** When a page last asked for it. */
         volatile long asked = begun;
-        /** River cells whose land is made, of how many; after them comes the search itself. */
-        volatile int part, parts;
         /** It is over; {@code left}: because nobody asked for it any more. */
         volatile boolean done, left;
 
@@ -670,9 +669,8 @@ final class ExplorerSettlements {
     private static Spot spot;
 
     /**
-     * {@link #card} once it is certain where the place stands. While it is looked for: {@code working}, the {@code part} of
-     * {@code parts} being made (left out where there is only one) and the {@code seconds} so far; ask again every second or
-     * so, and with {@code stop} to end it. One place at a time, since this goes before the game's own terrain. Null: no such place.
+     * {@link #card} once it is certain where the place stands. While it is looked for: {@code working} and the {@code seconds} so
+     * far; ask again every second or so, and with {@code stop} to end it. One place at a time, since this goes before the game's own terrain. Null: no such place.
      *
      * @throws IllegalStateException when another place is being looked for or the land could not be made
      */
@@ -709,10 +707,6 @@ final class ExplorerSettlements {
         }
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("working", true);
-        if (q.parts > 1) {
-            m.put("part", Math.min(q.part + 1, q.parts));
-            m.put("parts", q.parts);
-        }
         m.put("seconds", (System.nanoTime() - q.begun) / 1_000_000_000L);
         return m;
     }
@@ -736,17 +730,6 @@ final class ExplorerSettlements {
             // the list round the place first: the game may be waiting for a region being made, which is therefore never let go
             int far = SettlementIndex.maxReach() * 4;
             SettlementIndex.in(s.x() - far, s.z() - far, s.x() + far, s.z() + far);
-            // then the river courses within reach, most of the work, a cell at a time so that the game's tiles get their turn between them
-            if ((!s.livelihood().bySea() || s.kind() == SiteKind.RIVER_MOUTH) && WorldRivers.enabled()) {
-                int cb = 256 * WorldScaleManager.getCurrentScale(), r = SettlementIndex.reach(s) + (s.kind() == SiteKind.LAND || s.kind() == SiteKind.MOUNTAIN_FOOT ? s.coreRadius() : 0);
-                int i0 = Math.floorDiv(s.z() - r, cb), i1 = Math.floorDiv(s.z() + r, cb), j0 = Math.floorDiv(s.x() - r, cb), j1 = Math.floorDiv(s.x() + r, cb);
-                q.parts = (i1 - i0 + 1) * (j1 - j0 + 1) + 1;
-                for (int i = i0; i <= i1; i++) for (int j = j0; j <= j1; j++) {
-                    int a = i, b = j;
-                    LocalTerrainProvider.forWish(q.wish, () -> LocalTerrainProvider.getRiverCells(a, b, a + 1, b + 1));
-                    q.part++;
-                }
-            }
             LocalTerrainProvider.forWish(q.wish, () -> SettlementIndex.onGround(new SettlementIndex.Placed(s, 0)));
         } catch (LocalTerrainProvider.Unwanted e) {
             // stopped

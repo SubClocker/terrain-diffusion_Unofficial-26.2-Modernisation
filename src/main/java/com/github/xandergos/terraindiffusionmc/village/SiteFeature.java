@@ -1,10 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
-import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
-import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.WorldPipelineModelConfig;
-import com.github.xandergos.terraindiffusionmc.world.WorldRivers;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -20,32 +17,13 @@ import java.util.List;
  * @param worth how much it draws the town, 0..1; an assumption of the mod
  */
 record SiteFeature(SiteKind kind, double x, double z, double half, float level, float flood, float worth) {
-    /** Where the river courses come from, replaceable for tools. */
-    interface Source {
-        /** The rivers of the coarse cells from row ci0 and column cj0 up to ci1 and cj1 (without them). */
-        RiverRouter.CellRivers[] cells(int ci0, int cj0, int ci1, int cj1) throws Exception;
-    }
-
-    static volatile Source source = (ci0, cj0, ci1, cj1) -> WorldRivers.enabled() ? LocalTerrainProvider.getRiverCells(ci0, cj0, ci1, cj1)
-            : new RiverRouter.CellRivers[0];
-
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
     /** Vertices between two points of an ordinary bank, and looked at each way to tell a narrow place. */
     private static final int BANK = 6, ROUND = 12;
 
-    /**
-     * The features within {@code reach} blocks each way of (x, z). Waits for the ground of the area.
-     *
-     * @throws SiteSearch.NoGround when it cannot be read
-     */
-    static List<SiteFeature> near(int x, int z, int reach) {
-        final int s = SettlementIndex.scale(), cb = SettlementIndex.coarseBlocks();
-        RiverRouter.CellRivers[] cells;
-        try {
-            cells = source.cells(Math.floorDiv(z - reach, cb), Math.floorDiv(x - reach, cb), Math.floorDiv(z + reach, cb) + 1, Math.floorDiv(x + reach, cb) + 1);
-        } catch (Exception e) {
-            throw new SiteSearch.NoGround(e);
-        }
+    /** The features of these rivers. */
+    static List<SiteFeature> of(List<RiverRouter.CellRivers> cells) {
+        final int s = SettlementIndex.scale();
         final double m = s / (double) RES;   // blocks in a metre
         List<SiteFeature> all = new ArrayList<>();
         for (RiverRouter.CellRivers c : cells) {
@@ -68,7 +46,6 @@ record SiteFeature(SiteKind kind, double x, double z, double half, float level, 
                 }
             }
         }
-        all.removeIf(f -> Math.abs(f.x - x) > reach || Math.abs(f.z - z) > reach);
         return all;
     }
 

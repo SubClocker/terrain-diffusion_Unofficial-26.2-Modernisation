@@ -176,6 +176,10 @@
   .vil-chip { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); z-index: 5; padding: 5px 12px; font-size: 12px; color: var(--text); pointer-events: none; max-width: 60%; text-align: center; }
   .vs.hamlet { width: 9px; height: 9px; } .vs.village { background: #f6c667; } .vs.large-village { width: 14px; height: 14px; border-radius: 7px; background: #ef8a3c; }
   .vs.town { width: 14px; height: 14px; border-radius: 2px; background: #d9482b; }
+  .vil-use { display: flex; gap: 6px; align-items: baseline; line-height: 1.5; margin-top: 2px; }
+  .vil-use .vil-un { color: var(--muted); }
+  .vil-house { margin: 4px 0; padding: 5px 8px; border-left: 3px solid var(--accent); background: rgba(255,255,255,0.05); line-height: 1.4; }
+  #vil-houses summary { cursor: pointer; line-height: 1.7; }
   .vil-roads { display: flex; flex-wrap: wrap; gap: 4px; }
   .wp-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
   .wp { display: grid; grid-template-columns: 12px 1fr auto; gap: 8px; align-items: center; cursor: pointer; background: var(--card); border: 1px solid var(--line); border-radius: var(--r-s); padding: 5px 7px; }
@@ -725,7 +729,8 @@ let PAD = 8, S = T + 2 * PAD;  // elevation border of a base tile
 let MAX_LEVEL = 2;
 let C = 64;                    // coarse cells per climate tile
 const CELL = 256;              // native pixels per coarse cell
-const ZMIN = 1 / 100, ZMAX = 8;
+const ZMIN = 1 / 100;
+let ZMAX = 8;                   // up to 4 screen px per block, so that houses can be told apart
 const NATIVE_FROM = 1 / 6;     // native tiles from this zoom (screen px per native px) in
 const MAX_INFLIGHT_NATIVE = 2, MAX_INFLIGHT_CLIMATE = 3;
 
@@ -2298,6 +2303,7 @@ function buildLegends() {
   if (LAYER.contours.on) h += `<div class="legend"><div class="lt">Contours</div><div class="hint">every ${contourInterval()} m, bold every ${contourInterval() * 5} m</div></div>`;
   if (shownIn(LAYER.frontiers, 'map')) h += frontierLegendHtml();
   if (LAYER.biomes.on) h += biomeLegendHtml();
+  if (vil.planned && shownIn(LAYER.villages, 'map')) h += vilLegendHtml();
   }
   updateWxChip();
   $('legends').innerHTML = h;
@@ -5264,7 +5270,7 @@ function featureClick(X, Y) {
   if (!feat.data && !feat.hits.length) return false;
   for (let k = feat.hits.length - 1; k >= 0; k--) {
     const h = feat.hits[k];
-    if (X >= h.box[0] - 3 && X <= h.box[2] + 3 && Y >= h.box[1] - 3 && Y <= h.box[3] + 3) { if (h.o.group === 'worldriver') openRiverCard(h.o); else if (h.o.group === 'settlement') vilOpen(h.o); else openFeatCard(h.o, true); return true; }
+    if (X >= h.box[0] - 3 && X <= h.box[2] + 3 && Y >= h.box[1] - 3 && Y <= h.box[3] + 3) { if (h.o.group === 'worldriver') openRiverCard(h.o); else if (h.o.group === 'settlement') vilOpen(h.o); else if (h.o.group === 'settlement-house') vilHouse(h.o.p, h.o.n); else openFeatCard(h.o, true); return true; }
   }
   if (!feat.data) return false;
   for (const id of ['landmasses', 'summits', 'ocean_basins', 'watersheds', 'hazards']) {
@@ -6127,9 +6133,15 @@ const VIL_LOOK = { hamlet: { r: 2.6, fill: '#f4ecd8' }, village: { r: 4, fill: '
 const VIL_LIVES = { harbour: 'the harbour, fishing and fields' };
 const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
   'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
+/** What a house is for and what the ground is, on the map of a place: each colour with its name. */
+const VIL_USE = { home: ['Home', '#a5927b'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
+const VIL_GROUND = { street: ['Street', '#eadcbd'], square: ['Square', '#f6ecd2'], quay: ['Quay', '#bfbab0'], bridge: ['Bridge', '#cbb087'], jetty: ['Jetty', '#a5855a'], yard: ['Yard', '#cfbd98e0'], garden: ['Garden', '#93b469e8'], wall: ['Wall, fence', '#6f665b'] };
+const VIL_LAND = { arable: ['Ploughed', '#e2c66eb0'], fallow: ['Fallow', '#bfa983b0'], pasture: ['Pasture', '#9cc07ab0'], meadow: ['Meadow', '#bfd38ab0'], orchard: ['Orchard', '#6f9d57b8'] };
+const VIL_PLAN = 0.25;                                      // screen px per block from which a place's own map is drawn
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
   key: '', size: 0, around: 0, looking: null, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false, mine: false, why: '',   // mine: only what this player has discovered; why: nobody knows who that is
+  plans: new Map(), drawn: [], planned: false, house: null,   // the maps of places read so far; those on the screen; the house clicked
   hits: [], blank: 0, of: 0, hatch: null, q: null, found: null, busy: false, run: 0, sort: 'near', sel: null, card: null,
 };
 try { const m = localStorage.getItem('tdx-vil-min'); if (m) vil.min = m; } catch (_) {}
@@ -6144,7 +6156,7 @@ function vilMin() {
   const km = kmPerPx(), fit = km > 4 ? 30 : km > 2.5 ? 20 : km > 1.2 ? 8 : 0;
   return vil.min === 'auto' ? fit : Math.max(+vil.min, km > 4 ? 20 : km > 2.5 ? 8 : 0);   // there would be too many to read
 }
-function vilReset() { for (const st of Object.values(vil.stores)) st.clear(); vil.key = ''; }
+function vilReset() { for (const st of Object.values(vil.stores)) st.clear(); vil.key = ''; vil.plans.clear(); vil.house = null; }
 
 // ── The squares in view ──
 /** Which squares the view needs, middle first; wide views read the larger places only. */
@@ -6233,8 +6245,86 @@ function vilPaths(sq) {
   }
   return sq.paths = Object.values(p);
 }
+// The map of a place: its ground, land and houses as the game planned them. It is read when the view comes near, and
+// read again when the place has a newer one.
+function vilPlan(p) {
+  if (p.state !== 'built' || p.version == null) return null;
+  let e = vil.plans.get(p.id);
+  if (!e) { vil.plans.set(p.id, e = { map: null, version: 0, t: -1e9, asking: false }); if (vil.plans.size > 60) vil.plans.delete(vil.plans.keys().next().value); }
+  const t = performance.now();
+  if (!e.asking && e.version !== p.version && t - e.t > 5000 && [...vil.plans.values()].filter(q => q.asking).length < 4) {
+    e.asking = true; e.t = t;
+    e.wait = vilFetch(`/api/settlements/plan?x=${p.at[0]}&z=${p.at[1]}`).then(r => r.ok ? r.json() : null).then(d => {
+      if (d && d.version != null) { e.version = d.version; e.map = d; d.pics = [vilRaster(d.land, VIL_LAND), vilRaster(d.ground, VIL_GROUND)]; }
+    }).catch(() => {}).then(() => { e.asking = false; draw(); });
+  }
+  return e.map;
+}
+/** A rectangle of the map as a picture, one pixel to a cell. */
+function vilRaster(r, look) {
+  if (!r.w || !r.h) return null;
+  const c = document.createElement('canvas'), q = c.getContext('2d'), im = q.createImageData(c.width = r.w, c.height = r.h), px = new Uint32Array(im.data.buffer), s = atob(r.runs);
+  const col = r.values.map(v => { const h = look[v] && look[v][1]; return h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0; });
+  for (let i = 0, at = 0; i < s.length;) {
+    const v = s.charCodeAt(i++);
+    let n = 0;
+    for (let sh = 0; ; sh += 7) { const b = s.charCodeAt(i++); n |= (b & 127) << sh; if (b < 128) break; }
+    px.fill(col[v] || 0, at, at += n);
+  }
+  q.putImageData(im, 0, 0);
+  return c;
+}
+/** Draws the map m of a place whose frame begins at screen position (X0, Y0), px pixels to a block. */
+function drawPlan(g, p, m, X0, Y0, px) {
+  const smooth = g.imageSmoothingEnabled;
+  [m.land, m.ground].forEach((r, k) => { if (m.pics[k]) { g.imageSmoothingEnabled = px * r.cell < 1; g.drawImage(m.pics[k], X0 + r.x * px, Y0 + r.z * px, r.w * r.cell * px, r.h * r.cell * px); } });
+  g.imageSmoothingEnabled = smooth;
+  g.setLineDash([]);
+  for (const pass of [0, 1]) for (const b of m.buildings) {   // edges first: they then never cover a neighbour
+    const x = X0 + b[1] * px, y = Y0 + b[2] * px, w = b[3] * px, h = b[4] * px;
+    if (x > W || y > H || x + w < 0 || y + h < 0) continue;
+    const e = px >= 1 ? 1 : 0.6;
+    if (!pass) { g.fillStyle = '#2b1d0e'; g.fillRect(x - e, y - e, w + 2 * e, h + 2 * e); continue; }
+    g.fillStyle = (VIL_USE[m.types[b[0]].use] || VIL_USE.small)[1]; g.fillRect(x, y, w, h);
+    if (px >= 1.5) {   // where the front is
+      const t = Math.max(2, 1.2 * px), d = 3 * px, f = b[5];
+      g.fillStyle = '#2b1d0e';
+      if (f === 0 || f === 2) g.fillRect(x + w / 2 - d / 2, f ? y : y + h - t, d, t); else g.fillRect(f === 1 ? x : x + w - t, y + h / 2 - d / 2, t, d);
+    }
+  }
+  const sel = vil.house && vil.house.id === p.id && m.buildings[vil.house.n];
+  if (sel) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.strokeRect(X0 + sel[1] * px - 2, Y0 + sel[2] * px - 2, sel[3] * px + 4, sel[4] * px + 4); }
+  if (px >= 1) for (let n = 0; n < m.buildings.length; n++) {   // names of all that is no plain home or shed
+    const b = m.buildings[n], t = m.types[b[0]];
+    if (b !== sel && (t.use === 'home' || t.use === 'small' || t.use === 'farm' && px < 2)) continue;
+    addLabel({ o: { group: 'settlement-house', p, n }, text: t.name, x: X0 + (b[1] + b[3] / 2) * px, y: Y0 + (b[2] + b[4]) * px + 8, anchor: 'c', size: 10, bold: false, spacing: 0, prio: b === sel ? 940 : 900 + b[3] * b[4] / 100,
+      fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
+  }
+  vil.drawn.push({ p, m, X0, Y0, px });
+}
+function vilLegendHtml() {
+  const row = ([n, c]) => `<div class="bl-row"><span class="bl-sw" style="background:${c}"></span><span>${n}</span></div>`, set = new Set(), ground = new Set(), land = new Set();
+  for (const { m } of vil.drawn) {
+    for (const t of m.types) set.add(t.use);
+    for (const [r, s] of [[m.ground, ground], [m.land, land]]) if (r.w) r.values.forEach((v, k) => { if (r.seen ? r.seen.has(k) : (r.seen = vilSeen(r)).has(k)) s.add(v); });
+  }
+  const part = (look, s) => Object.keys(look).filter(k => s.has(k)).map(k => row(look[k])).join('');
+  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${part(VIL_GROUND, ground)}${part(VIL_LAND, land)}</div>` +
+    '<div class="hint">The dark mark on a house is its front. Click a house for what it is.</div></div>';
+}
+/** Which values a rectangle of the map holds. */
+function vilSeen(r) {
+  const s = atob(r.runs), seen = new Set();
+  for (let i = 0; i < s.length;) { seen.add(s.charCodeAt(i++)); while (s.charCodeAt(i++) > 127); }
+  return seen;
+}
 function drawVillages(g) {
-  vil.hits = [];
+  vil.hits = []; vil.drawn = [];
+  drawPlaces(g);
+  const now = vil.drawn.map(d => d.p.id + ':' + d.m.version).join(' ');
+  if (now !== (vil.planned || '')) { vil.planned = now; legendDirty = true; draw(); }   // the legend goes with what is drawn
+}
+function drawPlaces(g) {
   if (state.view !== 'map') return;
   const need = vilNeeds();
   if (!need) { if (!vil.size) vilWanted(); return; }
@@ -6287,7 +6377,7 @@ function drawVillages(g) {
   const all = [];
   for (const off of offs) for (const sq of squares) for (const p of sq.places) {
     if (p.buildings < min) continue;
-    const X = sx(p.x / state.scale + off), Y = sy(p.z / state.scale), R = p.radius * px;
+    const X = sx(p.x / state.scale + off), Y = sy(p.z / state.scale), R = (p.about || p.radius) * px;
     if (X < -30 - R || Y < -30 - R || X > W + 30 + R || Y > H + 30 + R) continue;
     all.push([p, X, Y, R]);
   }
@@ -6297,9 +6387,22 @@ function drawVillages(g) {
   const roomy = (p, X, Y) => p.buildings >= 8 || km <= 0.12 || !all.some(q => q[0] !== p && q[0].buildings >= p.buildings && Math.abs(q[1] - X) < 100 && Math.abs(q[2] - Y) < 34);
   for (const [p, X, Y, R] of all) {
     const L = VIL_LOOK[p.kind] || VIL_LOOK.hamlet, r = L.r * zoomK, sel = vil.sel === p.id;
-    if (R > 16) {   // how far the place and its fields reach
+    const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > 1.6 * r + 6;   // about: only the circle is known in which it stands
+    if (m) drawPlan(g, p, m, X - p.x * px, Y - p.z * px, px);
+    else if (about) {
+      g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.fillStyle = L.fill; g.globalAlpha = alpha * 0.2; g.fill(); g.globalAlpha = alpha;
+      g.setLineDash([2, 6]); g.lineWidth = 5; g.strokeStyle = 'rgba(255,250,238,0.5)'; g.stroke();
+      g.lineWidth = sel ? 3 : 2; g.strokeStyle = sel ? '#ffffff' : 'rgba(38,24,10,0.7)'; g.stroke(); g.setLineDash([]);
+    } else if (R > 16) {   // how far the place and its fields reach
       g.strokeStyle = 'rgba(38,24,10,0.55)'; g.lineWidth = 1.2; g.setLineDash([5, 5]); g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.stroke();
       g.setLineDash([]); g.fillStyle = 'rgba(217,120,60,0.18)'; g.beginPath(); g.arc(X, Y, p.core * px, 0, 2 * Math.PI); g.fill(); g.stroke();
+    }
+    if (m || about) {   // no sign on top of its houses, nor a sharp point where it may not be
+      const y = m ? clamp(Y - p.core * px - 12, Math.min(18, Y), Y) : Y;
+      vil.hits.push([p, X, Y, m ? 0 : Math.min(R, 60)]);
+      if (p.name) addLabel({ o: Object.assign({ group: 'settlement' }, p), text: p.name, x: X, y, anchor: 'c', size: p.buildings >= 20 ? 14 : 13, bold: true, spacing: 0, prio: sel ? 960 : 955, fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)',
+        sub: about && R > 40 ? 'about here' : '', subFill: '#eadfc8' });
+      continue;
     }
     g.beginPath();
     if (p.kind === 'town') g.rect(X - r, Y - r, 2 * r, 2 * r); else g.arc(X, Y, r, 0, 2 * Math.PI);
@@ -6317,11 +6420,38 @@ function drawVillages(g) {
 /** A click on a place's sign or name opens its card. */
 function vilClick(X, Y) {
   if (!LAYER.villages || !shownIn(LAYER.villages) || state.view !== 'map') return false;
+  for (const { p, m, X0, Y0, px } of vil.drawn) {   // a house first: the smallest under the pointer
+    const x = (X - X0) / px, z = (Y - Y0) / px, k = m.buildings.map((b, n) => [n, b]).filter(([, b]) => x >= b[1] - 1 && z >= b[2] - 1 && x <= b[1] + b[3] + 1 && z <= b[2] + b[4] + 1).sort((a, b) => a[1][3] * a[1][4] - b[1][3] * b[1][4])[0];
+    if (k) { vilHouse(p, k[0]); return true; }
+  }
   let best = null;
   for (const h of vil.hits) { const d = Math.hypot(h[1] - X, h[2] - Y); if (d <= h[3] && (!best || d < best[1])) best = [h[0], d]; }
+  if (!best) for (const { p, X0, Y0, px } of vil.drawn) if (Math.hypot(X0 + p.x * px - X, Y0 + p.z * px - Y) <= p.core * px) best = [p];
   if (!best) return false;
+  vil.house = null;
   vilOpen(best[0]);
   return true;
+}
+/** A house of a place: marked on the map, and named in the card of the place. */
+function vilHouse(p, n) {
+  vil.house = { id: p.id, n };
+  if (vil.card && vil.card.id === p.id && $('feat-card').style.display !== 'none') { vilHouses(vil.card); draw(); } else vilOpen(p);
+}
+/** Fills in the card's list of what stands in the place, and the house clicked. */
+function vilHouses(d) {
+  const el = $('vil-houses'), e = vil.plans.get(d.id);
+  if (!el || d.state !== 'built' || d.version == null) return;
+  const m = vilPlan(d);
+  if (!m) { const q = vil.plans.get(d.id); if (q && q.asking) q.wait.then(() => { if (vil.card === d) vilHouses(d); }); return; }
+  const count = m.types.map(() => 0), h = vil.house && vil.house.id === d.id ? m.buildings[vil.house.n] : null;
+  for (const b of m.buildings) count[b[0]]++;
+  const rows = Object.entries(VIL_USE).map(([k, [name, c]]) => {
+    const l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]);
+    return l.length ? `<div class="vil-use"><span class="bl-sw" style="background:${c}"></span><span><span class="vil-un">${name}</span> ${l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
+  }).join('');
+  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0]}, ${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
+    `<details ${vil.unfold ? 'open' : ''}><summary>What stands here</summary>${rows}</details>`;
+  el.querySelector('details').ontoggle = x => { vil.unfold = x.target.open; };
 }
 /** The layer's own controls, under its opacity. */
 function vilLayerSub() {
@@ -6329,7 +6459,7 @@ function vilLayerSub() {
   sub.className = 'layer-sub';
   const opts = [['auto', 'what fits the zoom'], ['0', 'all places (close enough)'], ['8', '8 buildings or more'], ['20', '20 buildings or more'], ['30', '30 buildings or more']];
   sub.innerHTML = `<label class="hint">Show <select aria-label="Smallest place shown">${opts.map(([k, n]) => `<option value="${k}" ${vil.min === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` +
-    '<button data-a="find">Find villages…</button><div class="hint">Hatched land is not surveyed yet: what stands there is not known. It is surveyed while you look at it.</div>';
+    '<button data-a="find">Find villages…</button><div class="hint">Hatched land is not surveyed yet: what stands there is not known. It is surveyed while you look at it. A wide pale ring is a place that stands somewhere inside it: the exact spot is known once its land is made. Close to a place the game has planned you see its streets, houses and fields.</div>';
   sub.querySelector('select').onchange = e => { vil.min = e.target.value; try { localStorage.setItem('tdx-vil-min', vil.min); } catch (_) {} draw(); };
   sub.querySelector('button').onclick = () => { openPanel('places'); $('sec-villages').open = true; $('vil-size').focus(); };
   return sub;
@@ -6378,7 +6508,7 @@ function vilSpotButton() {
   b.disabled = !!q && (!mine || q.stop);
   b.textContent = !q ? 'Find the exact spot' : !mine ? 'Busy with another place…' : q.stop ? 'Stopping…' : 'Stop looking';
   if (!t) return;
-  const s = !mine ? '' : 'Making the land here' + (d && d.parts ? `: part ${d.part} of ${d.parts}` : '') + (d && d.seconds > 2 ? `, ${fmtSecs(d.seconds)} so far` : '') + '. It goes on when you close this card.';
+  const s = !mine ? '' : 'Making the land here' + (d && d.seconds > 2 ? `, ${fmtSecs(d.seconds)} so far` : '') + '. It goes on when you close this card.';
   if (t.textContent !== s) t.textContent = s;
   t.style.display = s ? '' : 'none';
 }
@@ -6390,8 +6520,9 @@ function vilCard(d) {
   const water = built && [d.coast ? 'the sea' : '', d.river ? 'a river' : ''].filter(Boolean).join(' and '), RANK = { highway: 'Highway', main: 'Main road', road: 'Country road', path: 'Footpath' };
   el.innerHTML = `<div class="fc-kind">${d.kind[0].toUpperCase() + d.kind.slice(1)}</div><div class="fc-name">${escapeHtml(vilName(d))}</div>` +
     (none ? '<div class="hint">No village stands here: the ground is too steep, too wet or in the sea.' + (d.roads.length ? ' The roads still meet here.' : '') + '</div>' : '') +
-    (none ? '' : kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}`) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
+    (none ? '' : kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}` + (d.about ? `<br>within ${d.about.toLocaleString('en-US')} blocks` : '')) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
     (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
+    '<div id="vil-houses" role="status"></div>' +
     (d.roads.length ? `<div class="hint">Neighbours, with the way by road</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks by road: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
     (d.state === 'possible' ? '<div class="hint">Possible place: the land here is not made yet. It decides the exact spot, or that nothing stands here. Finding out makes the land, which can take a few minutes.</div>' +
       `<div class="row rc-btns"><button data-v="spot" data-id="${escapeHtml(d.id)}">Find the exact spot</button></div><div class="hint" id="vil-spot" role="status" style="display:none"></div>` : d.state === 'certain' ? '<div class="hint">The spot is certain. The place is built when somebody comes near, and only then is the number of buildings final.</div>' : '') +
@@ -6399,17 +6530,17 @@ function vilCard(d) {
     `<button data-v="tp" ${state.canTeleport ? '' : `disabled title="${escapeHtml(state.tpReason || '')}"`}>Teleport</button><button data-v="close">Close</button></div>`;
   el.style.display = 'block';
   el.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { const r = d.roads[+b.dataset.r]; vilGo(r, false); vilOpen(r); });
-  const act = { go: () => vilGo(d, true), spot: () => vilSpot(d), tp: () => teleport(d.x, d.z), close: () => { closeFeatCard(); vil.sel = null; draw(); vilRender(); },
+  const act = { go: () => vilGo(d, true), spot: () => vilSpot(d), tp: () => teleport(d.x, d.z), close: () => { closeFeatCard(); vil.sel = null; vil.house = null; draw(); vilRender(); },
     wp: () => { openWaypointDialog(null, d.x + shift, d.z); $('wp-name').value = vilName(d); } };
   el.querySelectorAll('[data-v]').forEach(b => b.onclick = act[b.dataset.v]);
-  vilSpotButton();
+  vilSpotButton(); vilHouses(d);
 }
 /** Moves the view to a place; {@code close}: near enough to see its streets, else no nearer than it is legible. */
 function vilGo(p, close) {
   if (state.view !== 'map') setViewMode('map');
   let x = p.x;
   if (state.planet) x += Math.round((state.cx * state.scale - x) / state.planet.period) * state.planet.period;
-  setView(x / state.scale, p.z / state.scale, close ? clamp(Math.min(W, H) * 0.7 / (2 * p.radius) * state.scale, 1 / 64, 4) : Math.max(state.z, 1 / 24));
+  setView(x / state.scale, p.z / state.scale, close ? clamp(Math.min(W, H) * 0.7 / (2 * (p.about || (p.state === 'built' ? 1.3 * p.core : p.radius))) * state.scale, 1 / 64, ZMAX) : Math.max(state.z, 1 / 24));
   if (!LAYER.villages.on) layerOn(LAYER.villages);
 }
 
@@ -6628,6 +6759,7 @@ function applyStatus(d) {
   if (d.tile_pad != null) { PAD = d.tile_pad; S = T + 2 * PAD; }
   if (d.max_level != null) MAX_LEVEL = d.max_level;
   if (d.climate_tile) C = d.climate_tile;
+  ZMAX = Math.max(8, 4 * state.scale);
   $('seed-display').textContent = d.seed;
   const mpb = state.res / state.scale;
   $('coord-scale').textContent = `World scale ${state.scale}: 1 block = ${mpb % 1 === 0 ? mpb : mpb.toFixed(2)} m, 1 map pixel at full zoom = ${state.scale} blocks`;
