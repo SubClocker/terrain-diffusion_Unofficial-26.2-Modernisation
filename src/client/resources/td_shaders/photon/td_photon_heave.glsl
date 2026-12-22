@@ -13,6 +13,9 @@
 #include "/include/td/td_photon_river.glsl"
 
 float td_wave_heave(vec3 world_pos, float skylight) {
+    // (round what stands in a river: the tops of the water's faces only, and not those of a cave under it)
+    float wake = skylight > 0.2 && fract(world_pos.y + 0.02) > 0.1 ? td_wake_heave(world_pos) : 0.0;
+    if (wake != 0.0) return wake;
     if (uWaveCtl.z < 0.5 || abs(world_pos.y - uSeaLevelY) > 1.5) return 0.0;
     vec3 scene = world_pos - cameraPosition;
     TdSea sea = td_wave_in_lee(td_wave_sea(td_wave_world(scene.xz), world_pos.y), td_open_water(scene.xz));

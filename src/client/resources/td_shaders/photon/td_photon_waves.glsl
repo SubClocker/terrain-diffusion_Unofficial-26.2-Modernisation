@@ -24,7 +24,7 @@
     Over shallow water the waves shoal (energy flux kept, Fenton & McKee's dispersion) and are limited by
     breaking (Hs <= 0.55 h); breaking waves leave surf foam (Baldock et al. 1998). Whitecaps cover the share
     of the sea Monahan & O'Muircheartaigh (1980) measured (less of a young sea: Zhao & Toba 2001), on the
-    crests of the highest groups of the dominant waves and behind them; from Beaufort 7 on, foam lies in streaks along the wind.
+    crests of the highest groups of every band and behind them; from 7 m/s on some of the foam lies in lines along the wind.
     How high a wave is never depends on who looks from where. Waves a pixel cannot show are filtered out (smaller copies
     of the pictures: no shimmer far off, no moire), by its size across the view for those that run across it and by its much
     greater length along the view for the others. Their slopes go on in what the pixel shows: they roughen the surface, which gives
@@ -37,8 +37,8 @@
     to the bed behind it where that is not far shallower (depthtex1 also holds swimmers, mobs and kelp).
     Known limits: wavelengths do not shorten and waves do not turn (refract) over shallow water (depth acts on
     their height only); swell from distant storms is not modelled; heave of the water surface is limited to
-    0.11 blocks up (so the water's edge stays below the shore block's top) and 0.4 down, larger waves are carried
-    by the normals and parallax; within a band the spectrum has the shape it has at the player, only its height and its
+    0.11 blocks up (so the water's edge stays below the shore block's top) and 0.4 down; the pixels find the
+    waves' true height along the view (td_wave_relief), but no crest can stand above the flat surface's horizon; within a band the spectrum has the shape it has at the player, only its height and its
     direction are those of the place.
 */
 #if !defined TD_PHOTON_WAVES_INCLUDED
@@ -590,20 +590,28 @@ float td_wave_heave_of(TdWaveState st, vec2 p, vec3 scene, float surface_y) {
 }
 
 // --- foam ---------------------------------------------------------------------------------------------------
-float td_wave_streaks(vec2 world_xz, vec2 dir, float cover, float mpb) {
-    // windrows 10-50 m apart, drawn in the two nearest of 16 fixed orientations (they fade, never sweep)
+// A line where the noise n is one half, d to either side; soft: the blur of its edges, all in the noise's units.
+float td_wave_line(float n, float d, float soft) {
+    return (1.0 - smoothstep(d - soft, d + soft, abs(n - 0.5))) * min(1.0, 2.0 * d / (d + soft));
+}
+
+// Foam in lines along the wind: some 25 m and 7 m apart, many times as long, that wind, fork and break off. (Drawn in the two
+// nearest of 16 fixed directions: they fade, never sweep.)
+float td_wave_streaks(vec2 world_xz, vec2 dir, float cover, float mpb, float footprint) {
     float a = atan(dir.y, dir.x) * (16.0 / 3.14159265);
     float a0 = floor(a), t = a - a0;
-    vec2 q = (world_xz - 0.03 * uAirDriftXZ) * (mpb / 30.0);
-    float r = 0.0;
+    vec2 q = (world_xz - 0.03 * uAirDriftXZ) * (mpb / 25.0);
+    float r = 0.0, blur = 1.5 * footprint * mpb / 25.0;
     for (int j = 0; j < 2; j++) {
         float o = a0 + float(j);
         float ang = o * (3.14159265 / 16.0);
         vec2 e = vec2(cos(ang), sin(ang));
         uint salt = uint(int(mod(o, 16.0))) + 40u;
-        vec2 c = vec2(dot(q, e) / 8.0, dot(q, vec2(-e.y, e.x)));
-        float nse = 0.6 * td_wave_vnoise(c, salt) + 0.4 * td_wave_vnoise(c * vec2(2.1, 2.7) + 5.3, salt + 16u);
-        float v = smoothstep(1.0 - cover - 0.06, 1.0 - cover + 0.06, nse);
+        vec2 c = vec2(dot(q, e) / 9.0, dot(q, vec2(-e.y, e.x)));
+        float wide = td_wave_vnoise(c, salt), fine = td_wave_vnoise(c * vec2(2.3, 3.7) + 5.3, salt + 16u);
+        // (a quarter of the cover to either side of the line: how dense the noise lies about its middle)
+        float d1 = 0.25 * cover * 1.8 * fine * fine * 2.0, d2 = 0.25 * cover * 1.8 * wide * wide * 2.0;
+        float v = max(td_wave_line(wide, d1, 0.4 * d1 + blur), 0.7 * td_wave_line(fine, d2, 0.4 * d2 + 3.7 * blur));
         r += (j == 0 ? 1.0 - t : t) * v;
     }
     return r;
@@ -636,8 +644,9 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz,
         float seen = 1.0 - smoothstep(1.2, 3.0, c.w), drawn = 0.0;
         if (seen > 0.0) {
             float tear = (b + 1 < TD_CAP_BANDS ? 0.55 * s.crest[b + 1].x : 0.0) + (b + 2 < TD_CAP_BANDS ? 0.45 * s.crest[b + 2].x : 0.0);
-            // the height of a group is above r standard deviations for exp(-r^2 / 2) of the time (Longuet-Higgins 1952)
-            float r = sqrt(max(-2.0 * log(min(wb / TD_CAP_LIFE, 0.9)), 0.01));
+            // the height of a group is above r standard deviations for exp(-r^2 / 2) of the time (Longuet-Higgins 1952);
+            // the longer and the shorter waves' part in it adds a tenth to the variance
+            float r = sqrt(max(-2.22 * log(min(wb / TD_CAP_LIFE, 0.9)), 0.01));
             float high = length(c.xy) * (1.0 + clamp(2.0 * c.z, -0.4, 0.6)) + 0.45 * tear;
             float since = atan(c.y, c.x) + 0.4 * tear, soft = 0.5 * c.w;   // (radians of the wave since the crest; < 0: to come)
             float fresh = smoothstep(r - 0.05, r + 0.35, high) * smoothstep(-0.8 - soft, -0.55 + soft, since) * (1.0 - smoothstep(0.1 - soft, 0.8 + soft, since));
@@ -648,7 +657,7 @@ float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz,
         bare *= 1.0 - mix(wb, drawn, seen);
     }
     float caps = 1.0 - bare, streak = 0.0;
-    if (lined > 0.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, 1.6 * lined * w), td_wave_mpb());
+    if (lined > 0.0) streak = td_wave_streaks(world_xz, st.wind_dir, min(0.5, 1.6 * lined * w), td_wave_mpb(), td_wave_footprint);
     float surf = clamp(5.0 * st.qb, 0.0, 0.9);             // breaking plus the foam it leaves (about 5 x as long)
     solid = max(solid, surf * surf) * clamp(uWaveCtl.x, 0.0, 1.0);
     return clamp(max(max(caps, 0.6 * streak), surf), 0.0, 1.0) * clamp(uWaveCtl.x, 0.0, 1.0);

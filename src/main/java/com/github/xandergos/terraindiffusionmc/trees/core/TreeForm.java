@@ -77,6 +77,18 @@ public final class TreeForm {
         }
     }
 
+    /**
+     * Crown radius at a height, {@code share} being that of the grown tree over its height. Crown width goes with H^0.67, as
+     * follows from D = 0.557 (H * CD)^0.809 (Jucker et al. 2017) and D ~ H^1.35: a slim tree was broader for its height when
+     * it was young, though hardly ever as wide as it was high.
+     */
+    public float crown(float h, float share) {
+        float rel = h / Math.max(1f, heightMid());
+        float most = arch == Arch.LEADER ? 0.32f : 0.46f;
+        if (rel >= 1f || share >= most) return h * share;
+        return h * Math.min(most, share / (float) StrictMath.cbrt(Math.max(0.25f, rel)));
+    }
+
     public final String id;
     public final int index;
     public Arch arch = Arch.SPREADING;

@@ -81,12 +81,12 @@ final class FoamSample {
         return (1 - step(t - soft, t + soft, cover)) * step(0, 0.05, d) * (0.62 + 0.38 * step(0, 0.16, t - cover));
     }
 
-    /** td_river_streaks along (dx, dz). */
-    double streaks(double x, double z, double dx, double dz, int salt) {
+    /** td_river_streaks along (dx, dz): k cells a block, samples pace blocks apart. */
+    double streaks(double x, double z, double dx, double dz, int k, double pace, int salt) {
         double sum = 0;
         for (int j = -3; j <= 3; j++) {
-            double qx = (x + dx * 0.62 * j) * 2, qz = (z + dz * 0.62 * j) * 2, ix = Math.floor(qx), iz = Math.floor(qz), u = qx - ix, v = qz - iz;
-            int a = cx * 2 + (int) ix, b = cz * 2 + (int) iz;
+            double qx = (x + dx * pace * j) * k, qz = (z + dz * pace * j) * k, ix = Math.floor(qx), iz = Math.floor(qz), u = qx - ix, v = qz - iz;
+            int a = cx * k + (int) ix, b = cz * k + (int) iz;
             u = u * u * (3 - 2 * u);
             v = v * v * (3 - 2 * v);
             sum += lerp(lerp(hash(a, b, salt), hash(a + 1, b, salt), u), lerp(hash(a, b + 1, salt), hash(a + 1, b + 1, salt), u), v);

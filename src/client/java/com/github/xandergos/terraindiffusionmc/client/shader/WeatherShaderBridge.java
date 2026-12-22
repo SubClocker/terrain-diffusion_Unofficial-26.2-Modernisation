@@ -74,6 +74,8 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
  *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs (negative: minus the share of the sea's wave energy that land keeps from there); see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
+ *   <tr><td>sampler2D uRiverWakeTex</td><td>RGBA16F, 1024 x 1536: from texel (0, 1024) on uRiverTex's 256 x 256; the rest holds what the things that stand in the rivers do to the water (see {@code td_photon_wake.glsl}). Read it instead of uRiverTex, not beside it</td></tr>
+ *   <tr><td>vec4 uWakeBox</td><td>for the wakes in uRiverWakeTex: the camera's block modulo 128 (xy), how far from the camera they hold (z, blocks; 0: none), 0</td></tr>
  *   <tr><td>vec4 uRiverBox</td><td>uRiverTex's north-west corner relative to the camera's block (xy), its size (z, blocks; 0: none), the waves' clock in cycles of 3.2 s (w)</td></tr>
  *   <tr><td>vec3 uWaterTint</td><td>the tint of the water near the camera (sRGB, its biome's, gliding over borders); 0 0 0 before the first is known</td></tr>
  *   <tr><td>sampler2D uGroundFogTex</td><td>RGBA32F, the AIR page's cells: R fog lying on the ground 0..1 (radiation fog in valleys, sea fog), G its flat top as (metres above sea level + 500) / 6000; fixed to the ground</td></tr>
@@ -1512,15 +1514,55 @@ public final class WeatherShaderBridge {
         return riverTexture;
     }
 
+    private static int riverWakeTexture;
+    private static float[] riverWakeShown;
+
+    /**
+     * The rivers' surface with the wakes of what stands in them (uRiverWakeTex, {@code WakeTexture}). For packs that read this
+     * one instead of uRiverTex: both in one texture, as a water program has no unit to spare for a second.
+     */
+    public static int riverWakeTextureId() {
+        riverTextureId();   // (brings RIVER_CORNER up to date, which both go by)
+        if (failed) return 0;
+        try {
+            boolean fresh = riverWakeTexture == 0;
+            if (fresh) riverWakeTexture = GL11.glGenTextures();
+            if (riverShown == null) {
+                if (fresh || riverWakeShown != null) uploadTo(riverWakeTexture, new float[4], 1, 1, true);
+                com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.lost();
+            } else {
+                if (riverWakeShown != riverShown) {
+                    com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.river(riverWakeTexture, riverShown,
+                            com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(), riverWakeShown == null);
+                }
+                com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.wakes(riverWakeTexture);
+            }
+            riverWakeShown = riverShown;
+        } catch (Throwable t) {
+            waveFailure("river wake texture", t);
+        }
+        return riverWakeTexture;
+    }
+
     /** uRiverBox: the texture's north-west corner relative to the camera's block, its size (0: none), its clock in cycles of 3.2 s. */
     public static Vector4f riverBox() {
-        riverTextureId();
+        if (riverWakeTexture != 0) riverWakeTextureId();
+        else riverTextureId();
         Vec3 eye = waveCamera();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.stepClock();
         if (riverShown == null || eye == null) return new Vector4f(0f, 0f, 0f, (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
         return new Vector4f((float) (RIVER_CORNER[0] - Math.floor(eye.x)), (float) (RIVER_CORNER[1] - Math.floor(eye.z)),
                 com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(),
                 (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
+    }
+
+    /** uWakeBox: the camera's block modulo the wakes' 128 blocks, how far from it their picture holds (0: none). */
+    public static Vector4f wakeBox() {
+        Vec3 eye = waveCamera();
+        int span = com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.SPAN;
+        float reach = riverWakeShown == null || eye == null || !ClientSettings.riverWakes() ? 0f : com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.reach(eye.x, eye.z);
+        if (reach <= 0f) return new Vector4f(0f, 0f, 0f, 0f);
+        return new Vector4f(Math.floorMod((int) Math.floor(eye.x), span), Math.floorMod((int) Math.floor(eye.z), span), reach, 0f);
     }
 
     /** The render camera's position (freecam, replay), else the camera entity's eye. */

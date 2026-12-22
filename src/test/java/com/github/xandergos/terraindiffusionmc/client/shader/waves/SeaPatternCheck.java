@@ -42,7 +42,10 @@ public class SeaPatternCheck {
         SeaTiles.Sea swell = new SeaTiles.Sea(f[0], f[1], 0.6, 8.6, 0.6, 1.8, 12, 2.4);
         cases.add(new Case("wind 8.6 and swell of 12 s across it", swell, swell));
         cases.add(new Case("a cove whose wind differs by 40 degrees from the player's open sea", sea(8.6, 2_000, 1.3), sea(8.6, 200_000, 0.6)));
-        if (args.length < 4) spectrum();
+        if (args.length < 4) {
+            spectrum();
+            whitecaps();
+        }
         double worst = 0, chance = 0;
         int no = 0;
         for (Case c : cases) {
@@ -182,6 +185,30 @@ public class SeaPatternCheck {
         return f;
     }
 
+    /**
+     * As much of the sea is white as over the real one: Monahan and O'Muircheartaigh (1980), less for young seas (Zhao and Toba 2001),
+     * without the lines the wind draws the foam out in. And the caps are of many sizes: no octave of waves makes more than half of them
+     * in a grown sea.
+     */
+    static void whitecaps() {
+        for (double[] q : new double[][]{{8, 20_000}, {12, 30_000}, {12, 300_000}, {15, 300_000}, {18, 300_000}, {22, 300_000}}) {
+            SeaTiles.Sea sea = sea(q[0], q[1], 0.6);
+            SeaTiles t = new SeaTiles(3);
+            double sum = 0, want = 0, most = 0;
+            int n = 0;
+            for (int i = 0; i < 6; i++) {
+                SeaSample s = new SeaSample(t.compute(new SeaTiles.Frame(), 40 + 971.3 * i, 0, 0, 1, sea, 9.81 * sea.tpWs() * sea.tpWs() / 6.2832, SeaTiles.BANDS), 1);
+                s.prepare(sea);
+                want = s.white * (1 - s.lined);
+                for (double c : s.caps) most = Math.max(most, c);
+                SplittableRandom r = new SplittableRandom(i);
+                for (int k = 0; k < 40_000; k++, n++) sum += s.whitecaps(8000 * r.nextDouble() - 4000, 8000 * r.nextDouble() - 4000, 0.05);
+            }
+            ok(sum / n > 0.7 * want && sum / n < 1.4 * want && (q[1] < 1e5 || most < 0.5), String.format(
+                    "wind %.0f, fetch %.0f km: %.2f %% of the sea under whitecaps (measured at sea: %.2f %%), at most %.0f %% of them from one octave of waves", q[0], q[1] / 1000, 100 * sum / n, 100 * want, 100 * most));
+        }
+    }
+
     /** The foam's lace and the rivers' streaks, near and far from the world's origin. */
     static void foam() {
         for (int[] at : new int[][]{{0, 0}, {1_871_240, 611_925}}) {
@@ -191,8 +218,14 @@ public class SeaPatternCheck {
                 ok(q.sigmas() < LIMIT, String.format("foam, cover %.2f, %.0f blocks round (%d, %d): nothing comes back (highest %.1f sigma, correlation %.3f at (%.1f, %.1f))",
                         c[0], 512 * c[2], at[0], at[1], q.sigmas(), q.value(), q.dx(), q.dz()));
             }
-            PatternStats.Shift q = PatternStats.shift((x, z) -> f.streaks(x, z, 0.8, 0.6, 103), 16, 512, 0.25, 6);
-            ok(q.sigmas() < LIMIT, String.format("river streaks round (%d, %d): nothing comes back (highest %.1f sigma, correlation %.3f at (%.1f, %.1f))", at[0], at[1], q.sigmas(), q.value(), q.dx(), q.dz()));
+            for (double[] c : new double[][]{{2, 0.62, 103}, {5, 0.12, 96}}) {
+                PatternStats.Shift q = PatternStats.shift((x, z) -> f.streaks(x, z, 0.8, 0.6, (int) c[0], c[1], (int) c[2]), 16, 512, 0.5 / c[0], 6);
+                ok(q.sigmas() < LIMIT, String.format("river streaks, %.0f cells a block, round (%d, %d): nothing comes back (highest %.1f sigma, correlation %.3f at (%.1f, %.1f))", c[0], at[0], at[1], q.sigmas(), q.value(), q.dx(), q.dz()));
+            }
+            for (int[] c : new int[][]{{2, 91}, {4, 92}, {1, 94}}) {
+                PatternStats.Shift q = PatternStats.shift((x, z) -> f.patches(x, z, c[0], c[1]), 16, 512, 0.25 * (1 << c[0]), 3 * (1 << c[0]));
+                ok(q.sigmas() < LIMIT, String.format("where foam bunches, %d blocks wide, round (%d, %d): nothing comes back (highest %.1f sigma, correlation %.3f at (%.1f, %.1f))", 1 << c[0], at[0], at[1], q.sigmas(), q.value(), q.dx(), q.dz()));
+            }
         }
     }
 

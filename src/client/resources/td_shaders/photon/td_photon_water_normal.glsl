@@ -109,30 +109,24 @@ vec2 td_wave_relief(TdWaveState st, vec3 dir, inout float footprint) {
     return (rest + found) * flow - td_wave_scene.xz;
 }
 
+// (the waves' own relief comes with their normal, at every distance)
 vec2 get_water_parallax_coord(
     vec3 tangent_dir,
     vec2 coord,
     vec2 flow_dir,
     bool flowing_water
 ) {
-    vec3 dir = td_wave_tbn * tangent_dir;   // view direction in the world
-    // (the surf's mesh has the long waves in its shape; at its border, where it lies flat, it must look like the sea beside)
-    float keep = 1.0;
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
-    if (td_surf_on()) {
-        keep = td_surf1.w == 0.0 ? clamp(1.0 - 4.0 * td_surf0.w, 0.0, 1.0) : 0.0;
-        if (keep <= 0.0) return coord;
-    }
+    if (td_surf_on()) return coord;
 #endif
-    if (!td_waves_on() || flowing_water || !td_wave_has_context || abs(td_wave_tbn[2].y) < 0.99) {
-        return td_photon_get_water_parallax_coord(tangent_dir, coord, flow_dir, flowing_water);
-    }
-    td_wave_offset = vec2(0.0);
-    if (dir.y > -1e-4 || td_wave_scene.y > -0.05) return coord;
-    td_wave_ensure(td_wave_scene + cameraPosition, td_wave_skylight);
-    vec2 o = td_wave_relief(td_wave_state, dir, td_wave_footprint) * keep;
-    td_wave_offset = o;
-    return coord - (vec3(o.x, 0.0, o.y) * td_wave_tbn).xy;
+    if (td_waves_on() && !flowing_water && td_wave_has_context && abs(td_wave_tbn[2].y) >= 0.99) return coord;
+    return td_photon_get_water_parallax_coord(tangent_dir, coord, flow_dir, flowing_water);
+}
+
+// Where the line of sight meets the waves (td_wave_offset), once a pixel.
+void td_wave_look(float share) {
+    if (td_wave_scene.y > -0.05) return;
+    td_wave_offset = td_wave_relief(td_wave_state, normalize(td_wave_scene), td_wave_footprint) * share;
 }
 
 void td_wave_footprint_ensure() {
@@ -192,7 +186,7 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     n = normalize(mix(vec3(0.0, 1.0, 0.0), n, river.on));
     td_wave_foam = foam * river.on * clamp(uWaveCtl.x, 0.0, 1.0);
     td_wave_foam_light = light;
-    td_wave_air = clamp(1.3 * river.white, 0.0, 1.0) * river.on;
+    td_wave_air = clamp(1.3 * river.white + td_river_air, 0.0, 1.0) * river.on;
     td_wave_roughness = sqrt(0.002 * 0.002 + 0.004 * smoothstep(0.1, 0.6, td_wave_footprint) * min(length(river.flow), 4.0));
     if (flat_normal.y < 0.0) n = -n;
     return n * td_wave_tbn;
@@ -213,7 +207,9 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_ensure(world_pos, 1.0);
     // the long waves are the mesh's own: what is left are the short ones
     TdWaveState st = td_wave_state;
+    // (at the sheet's border, where it lies flat, it must look like the sea beside)
     float keep = clamp(1.0 - 4.0 * td_surf0.w, 0.0, 1.0);
+    if (keep > 0.0) td_wave_look(keep);
     st.norm_ws *= mix(0.06, 1.0, keep);
     st.norm_sw *= keep;
     TdWaveSurface s = td_wave_surface(st, td_wave_p(td_wave_scene.xz + td_wave_offset + td_surf_warp(td_wave_scene.xz) * (1.0 - keep)), td_wave_footprint);
@@ -282,6 +278,7 @@ vec3 get_water_normal(
         return td_photon_get_water_normal(world_pos, flat_normal, coord, flow_dir, skylight, flowing_water);
     }
     td_wave_ensure(world_pos, skylight);
+    td_wave_look(1.0);
     vec2 xz = td_wave_scene.xz + td_wave_offset;
     TdWaveSurface s = td_wave_surface(td_wave_state, td_wave_p(xz), td_wave_footprint);
     vec3 n = flat_normal.y < 0.0 ? -s.normal : s.normal;

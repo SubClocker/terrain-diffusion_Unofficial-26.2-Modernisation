@@ -10,7 +10,10 @@ final class SeaSample {
     static final int BANDS = SeaTiles.BANDS;
     final SeaTiles.Frame f;
     final ShortBuffer[] tiles = new ShortBuffer[BANDS];
-    final double[] sd = new double[BANDS], turn = new double[BANDS];
+    static final int CAP_BANDS = 7;
+    final double[] sd = new double[BANDS], turn = new double[BANDS], caps = new double[CAP_BANDS];
+    /** The share of the sea under whitecaps, and of that what the wind draws out in lines. */
+    double white, lined;
     final double mpb;
 
     SeaSample(SeaTiles.Frame f, double mpb) {
@@ -57,13 +60,22 @@ final class SeaSample {
             eq[b] = 0.5 * wide * SeaSpectrum.onset(s.wind()) * (t1 * SeaSpectrum.balance(k1, u, old) / (k1 * k1) + t3 * SeaSpectrum.balance(k3, u, old) / (k3 * k3));
         }
         double tWs = SeaStateMemory.angle(d(0, 5, 0), s.dirWs()), tSw = s.hsSw() > 0 ? SeaStateMemory.angle(d(0, 5, 1), s.dirSw()) : 0;
-        double tWind = SeaStateMemory.angle(d(0, 5, 2), s.dirWind());
+        double tWind = SeaStateMemory.angle(d(0, 5, 2), s.dirWind()), breaking = 0;
         for (int b = 0; b < BANDS; b++) {
             double e = eq[b], all = ws[b] + sw[b] + e;
             sd[b] = Math.sqrt(all) / mpb;
+            if (b < CAP_BANDS) {
+                double ratio = Math.log(d(b, 2, 2) * 9.81 / (wpWs * wpWs) / 3), driven = (ws[b] + e) / Math.max(all, 1e-12);
+                caps[b] = d(b, 4, 3) < 0.5 ? 0 : Math.exp(-0.5 * ratio * ratio) * d(b, 3, 3) * driven * driven * Math.max(0, Math.min(1, (2 * Math.PI / d(b, 2, 2) - 0.8) / 0.8));
+                breaking += caps[b];
+            }
             double a = all > 0 ? (tWs * ws[b] + tSw * sw[b] + tWind * e) / all : 0;
             turn[b] = Math.signum(a) * Math.max(Math.abs(a) - 0.02, 0);
         }
+        for (int b = 0; b < CAP_BANDS; b++) caps[b] /= Math.max(breaking, 1e-6);
+        double cd = u < 11 ? 1.2e-3 : (0.49 + 0.065 * u) * 1e-3;
+        white = s.hsWs() <= 0 ? 0 : Math.min(0.25, Math.min(3.84e-6 * Math.pow(s.wind(), 3.41), 3.88e-7 * Math.pow(cd * u * u / (1.5e-5 * wpWs), 1.09)));
+        lined = 0.4 * FoamSample.step(6.5, 15, s.wind());
     }
 
     static int corner(int x, int y, int salt) {
@@ -152,5 +164,43 @@ final class SeaSample {
         out[0] = h;
         out[1] = gx;
         out[2] = gz;
+    }
+
+    /** td_wave_foam_cover: the whitecaps' cover at (px, pz), without the lines the wind draws. */
+    double whitecaps(double px, double pz, double footprint) {
+        double[][] crest = new double[CAP_BANDS][];
+        double[] v = new double[4];
+        double cx = 0, cz = 0, pinch = 0, bare = 1;
+        for (int b = 0; b < CAP_BANDS; b++) crest[b] = new double[]{0, 0, 0, 99};
+        for (int b = 0; b < CAP_BANDS; b++) {
+            if (sd[b] <= 0) continue;
+            double lod = lod(b, footprint);
+            if (lod >= 4) break;
+            sample(b, b > 5 ? px - cx : px, b > 5 ? pz - cz : pz, lod, v);
+            double steep = sd[b] * d(b, 2, 3) * mpb, k1 = d(b, 2, 2) * mpb, kept = Math.sqrt(Math.max(kept(b, lod), 0.1));
+            crest[b] = new double[]{v[0] / kept, v[1] / kept, pinch, k1 * footprint};
+            pinch += k1 * sd[b] * v[0];
+            if (b <= 5) {
+                cx += steep / k1 * v[2];
+                cz += steep / k1 * v[3];
+            }
+        }
+        for (int b = 0; b < CAP_BANDS; b++) {
+            double wb = white * (1 - lined) * caps[b];
+            if (wb < 1e-6) continue;
+            double[] c = crest[b];
+            double seen = 1 - FoamSample.step(1.2, 3, c[3]), drawn = 0;
+            if (seen > 0) {
+                double tear = (b + 1 < CAP_BANDS ? 0.55 * crest[b + 1][0] : 0) + (b + 2 < CAP_BANDS ? 0.45 * crest[b + 2][0] : 0);
+                double r = Math.sqrt(Math.max(-2.22 * Math.log(Math.min(wb / 0.24, 0.9)), 0.01));
+                double high = Math.hypot(c[0], c[1]) * (1 + Math.max(-0.4, Math.min(0.6, 2 * c[2]))) + 0.45 * tear;
+                double since = Math.atan2(c[1], c[0]) + 0.4 * tear, soft = 0.5 * c[3];
+                double fresh = FoamSample.step(r - 0.05, r + 0.35, high) * FoamSample.step(-0.8 - soft, -0.55 + soft, since) * (1 - FoamSample.step(0.1 - soft, 0.8 + soft, since));
+                double old = FoamSample.step(r - 0.4, r + 0.4, high) * FoamSample.step(-0.4, 0.3, since) * (1 - FoamSample.step(0.5, 2.9, since));
+                drawn = Math.max(fresh, 0.6 * old);
+            }
+            bare *= 1 - (wb + (drawn - wb) * seen);
+        }
+        return 1 - bare;
     }
 }
