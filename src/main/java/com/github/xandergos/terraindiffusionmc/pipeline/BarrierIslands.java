@@ -643,6 +643,7 @@ final class BarrierIslands {
         long tc = System.nanoTime();
         Coarse cf = coarseFields(p, wi0, wj0, NW, planet, seed);
         CELL_NANOS.add(System.nanoTime() - tc);
+        float[] shelf = shelfWidth(p, wi0, wj0, NW);
         float sMax = 0f;
         float[] S = new float[NW * NW], phi = new float[NW * NW], WL = new float[NW * NW], WM = new float[NW * NW];
         for (int a = 0; a < NW; a++)
@@ -655,7 +656,7 @@ final class BarrierIslands {
                 float[] tb = table(H, a0, be);
                 float wl = (D - be * tb[2]) / be;
                 float s = sm(2f, 6f, cf.t[q]) * (1f - sm(1.0f, 1.4f, a0)) * sm(0.3f, 0.5f, H) * sm(250f, 500f, wl)
-                        * (1f - sm(0.7f, 0.85f, rel)) * (1f - rock[q]) * (1f - cf.cliff[q])
+                        * (1f - sm(0.7f, 0.85f, rel)) * (1f - sm(0.85f * SHELF_MAX, 1.15f * SHELF_MAX, -SHELF_EDGE / shelf[q])) * (1f - rock[q]) * (1f - cf.cliff[q])
                         * sm(60f, 120f, tb[2])                  // BRIE's barrier drowns (no width left)
                         * (1f - sm(Math.min(1.3f * wl + 600f, 0.75f * LAND_M), Math.min(1.7f * wl + 1500f, LAND_M), dLand[q]));
                 S[q] = s;
@@ -666,6 +667,7 @@ final class BarrierIslands {
             }
         // nothing reaches a barrier's suitability even before the delta test (which can only lower it)
         if (sMax < 0.5f) return EMPTY;
+        if (!keepOffLava(p, S, NW, wi0, wj0)) return EMPTY;
         // no delta-building river nearby (the river network is only consulted here, where it matters)
         tc = System.nanoTime();
         float[] delta = deltaField(p, wi0, wj0, NW, planet, seed);
@@ -745,6 +747,117 @@ final class BarrierIslands {
         w.sh = SH;
         out.creeks = creeks(w, li0, lj0, n, planet, seed);
         return out;
+    }
+
+    /** Depth of the shelf's edge (m), and the steepest mean fall of a shelf (m/m) that carries barrier islands. */
+    static final float SHELF_EDGE = -130f, SHELF_MAX = 0.0059f;
+    /** Shelves wider than this (m) are all alike; spacing (latent cells) and margin of the lattice they are measured on. */
+    private static final float SHELF_WIDE = 30_000f;
+    private static final int SG = 8, SG_MARGIN = 17;
+
+    /**
+     * Width of the shelf (m, at most {@link #SHELF_WIDE}) off every latent cell of the window: the way by sea to where
+     * the coarse ground is {@link #SHELF_EDGE} deep. The limit is that of Glaeser (1978, J. Geol. 86), who measured the
+     * shelf at 2619 places: of the barrier islands on trailing margins 75 % stand on coasts whose shelf falls 0.57 m/km
+     * on average, 19 % on such of 2.4 m/km and 6 % on such of 5.9 m/km, the steepest group that has any.
+     */
+    private static float[] shelfWidth(WorldPipeline p, int wi0, int wj0, int NW) {
+        int a0 = Math.floorDiv(wi0, SG) - SG_MARGIN, b0 = Math.floorDiv(wj0, SG) - SG_MARGIN, n = NW / SG + 2 + 2 * SG_MARGIN;
+        int ci0 = Math.floorDiv(a0 * SG - RC / 2, RC), cj0 = Math.floorDiv(b0 * SG - RC / 2, RC);
+        int cn = Math.max(Math.floorDiv((a0 + n) * SG - RC / 2, RC) - ci0, Math.floorDiv((b0 + n) * SG - RC / 2, RC) - cj0) + 2;
+        FloatTensor ct = p.getCoarseSlice(ci0, cj0, ci0 + cn, cj0 + cn);
+        float[] ce = new float[cn * cn];
+        for (int k = 0; k < cn * cn; k++) {
+            float w = ct.data[6 * cn * cn + k], v = w > 1e-6f ? ct.data[k] / w : 0f;
+            ce[k] = Math.signum(v) * v * v;
+        }
+        float[] e = new float[n * n], d = new float[n * n];
+        for (int a = 0; a < n; a++) {
+            float u = (float) ((double) ((a0 + a) * SG) / RC - 0.5 - ci0);
+            int ku = (int) u;
+            for (int b = 0; b < n; b++) {
+                float v = (float) ((double) ((b0 + b) * SG) / RC - 0.5 - cj0);
+                int kv = (int) v, k = ku * cn + kv;
+                e[a * n + b] = bil(ce[k], ce[k + 1], ce[k + cn], ce[k + cn + 1], u - ku, v - kv);
+                d[a * n + b] = e[a * n + b] <= SHELF_EDGE ? 0f : SHELF_WIDE;
+            }
+        }
+        // shortest ways over the sea, by sweeps to and fro until nothing changes
+        final float h = SG * LC * PX, x = (float) (h * Math.sqrt(2));
+        for (boolean more = true; more; ) {
+            more = false;
+            for (int k = 0; k < 2 * n * n; k++) {
+                int q = k < n * n ? k : 2 * n * n - 1 - k, r = q / n, c = q - r * n;
+                if (e[q] >= 0f || r == 0 || c == 0 || r == n - 1 || c == n - 1) continue;
+                float m = Math.min(Math.min(Math.min(way(e, d, q - 1), way(e, d, q + 1)), Math.min(way(e, d, q - n), way(e, d, q + n))) + h,
+                        Math.min(Math.min(way(e, d, q - n - 1), way(e, d, q - n + 1)), Math.min(way(e, d, q + n - 1), way(e, d, q + n + 1))) + x);
+                if (m < d[q]) {
+                    d[q] = m;
+                    more = true;
+                }
+            }
+        }
+        // the land beside the sea takes the mean of the sea's values around it, ring by ring
+        boolean[] set = new boolean[n * n];
+        for (int q = 0; q < n * n; q++) set[q] = e[q] < 0f;
+        for (int ring = 0; ring < 4; ring++) {
+            boolean[] was = set.clone();
+            for (int a = 1; a < n - 1; a++)
+                for (int b = 1; b < n - 1; b++) {
+                    int q = a * n + b, k = 0;
+                    if (was[q]) continue;
+                    float sum = 0f;
+                    for (int y = q - n; y <= q + n; y += n)
+                        for (int z = y - 1; z <= y + 1; z++) if (was[z]) { sum += d[z]; k++; }
+                    if (k == 0) continue;
+                    d[q] = sum / k;
+                    set[q] = true;
+                }
+        }
+        float[] out = new float[NW * NW];
+        for (int a = 0; a < NW; a++) {
+            float u = (float) ((wi0 + a + 0.5) / SG - a0);
+            int ku = (int) u;
+            for (int b = 0; b < NW; b++) {
+                float v = (float) ((wj0 + b + 0.5) / SG - b0);
+                int kv = (int) v, k = ku * n + kv;
+                out[a * NW + b] = Math.max(1f, bil(d[k], d[k + 1], d[k + n], d[k + n + 1], u - ku, v - kv));
+            }
+        }
+        return out;
+    }
+
+    private static float way(float[] e, float[] d, int q) {
+        return e[q] < 0f ? d[q] : SHELF_WIDE;
+    }
+
+    /**
+     * Takes barriers off volcanic shores, two kilometres round: lava coasts are steep and young and have no store of
+     * sand. The test is that of {@link CoastStep}'s black sand, so a barrier's beach and dunes are of one sand. False
+     * when nothing is left.
+     */
+    private static boolean keepOffLava(WorldPipeline p, float[] S, int n, int wi0, int wj0) {
+        final int R = 8;
+        float[] at = dilate(S, n, R), lava = new float[n * n];
+        Volcanism.Field f = CoastEvolution.lava(p.planet());
+        Volcanism.Sample v = new Volcanism.Sample();
+        boolean any = false;
+        for (int a = 0; a < n; a += 2)
+            for (int b = 0; b < n; b += 2) {
+                if (at[a * n + b] < 0.3f) continue;
+                double mz = (wi0 + a + 1.0) * LC * PX, mx = (wj0 + b + 1.0) * LC * PX;
+                if (f.rock(mx, mz) <= BiomeClassifier.VOLCANIC_ROCK) {
+                    f.sample(mx, mz, v);
+                    if (2f * v.young - 1f <= 0.55f) continue;
+                }
+                any = true;
+                lava[a * n + b] = lava[a * n + b + 1] = lava[(a + 1) * n + b] = lava[(a + 1) * n + b + 1] = 1f;
+            }
+        if (!any) return true;
+        lava = dilate(lava, n, R);
+        float max = 0f;
+        for (int q = 0; q < S.length; q++) max = Math.max(max, S[q] *= 1f - lava[q]);
+        return max >= 0.5f;
     }
 
     private static float lerp(float a, float b, float t) {

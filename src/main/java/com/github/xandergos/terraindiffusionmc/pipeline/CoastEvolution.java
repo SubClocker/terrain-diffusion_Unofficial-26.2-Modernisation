@@ -40,13 +40,21 @@ import java.util.concurrent.atomic.LongAdder;
  * lagoons, lakes and narrow bays stay as they are. Waves have already turned towards the coast on the shelf when they
  * reach the shoreface: {@link #REFR} of the sine of their angle is left.
  *
- * <p>Only sandy and soft coasts give sand: land cells erode only when low (below 12 m) and flat (5 x 5 relief
- * under 30 m) and not on the cliffed coasts of planet worlds; rocky shores stay (they still shadow, and sand may
- * settle against them), and nothing moves where the sea-level temperature is below freezing (ice-bound coasts).
+ * <p><b>Sand and rock.</b> Ground a few metres above the sea ({@link #LOOSE_LO} to {@link #LOOSE_HI}) is loose and
+ * moves freely. What stands higher is rock under its soil and wears back only as fast as waves wear that rock
+ * ({@link #wearM}), in the {@link #STAND_YR} years the sea has stood at its level; what it loses becomes sand. High
+ * ground (12 m and more), steep ground (5 x 5 relief of 30 m) and the cliffed coasts of planet worlds never move.
+ * They still shadow, and sand may settle against them. Nothing moves where the sea-level temperature is below
+ * freezing (ice-bound coasts).
+ *
+ * <p><b>Small islands</b> ({@link #ISLE_M}) keep their shape: a one-line model needs a coast that is nearly straight
+ * over the width of its shoreface, and says so itself (the CEM's authors: not where the radius of curvature is
+ * comparable to the shoreface's extent). Round a small island it only draws a disc.
  *
  * <h2>Ground</h2>
  * Where the shoreline moved, the ground follows the equilibrium beach profile (Dean 1977, {@code depth = 0.1
- * x^(2/3)}): built up to it where the coast grew, cut down to it where it wore back. Where it stayed, nothing changes.
+ * x^(2/3)}): built up to it where the coast grew, cut down to it where it wore back, but no deeper there than the
+ * floor beside it, which on a flat shelf is far shallower than that profile. Where it stayed, nothing changes.
  *
  * <h2>Seams</h2>
  * The change is computed per block of {@link #B} pixels, kept on the block and an overlap of {@link #O} pixels, on a
@@ -70,6 +78,12 @@ final class CoastEvolution {
     /** Shoreface depth (m), shadow reach and furthest move of the coast (60 m cells), steps between wave updates. */
     static final float SHOREFACE = 10f;
     static final int SHADOW = 24, REACH = 30, EVERY = 20;
+    /** Heights (m) between which low ground at the shore turns from loose sand to rock with a soil on it. */
+    static final float LOOSE_LO = 3f, LOOSE_HI = 6f;
+    /** Years of waves at about today's sea level, over which rock wears. */
+    static final float STAND_YR = 6000f;
+    /** Islands no longer than this (m) stay: twice the width of the shoreface, where the profile reaches its depth. */
+    static final float ISLE_M = 2f * 1000f;
     /** Phase field: interface width (cells) and rate; smoothing of the shore normal (cells). */
     private static final float EPS = 0.9f, GAM = 0.24f, SIG = 1.5f;
 
@@ -185,7 +199,7 @@ final class CoastEvolution {
         }
         if (!land || !sea) return NONE;
         float[] energy = waveEnergy(p, wi0, wj0);
-        boolean[] rock = new boolean[M * M];
+        boolean[] cliff = new boolean[M * M];
         PlanetMap pm = p.planet();
         if (pm != null)
             for (int r = 0; r < M; r += 8)
@@ -193,10 +207,10 @@ final class CoastEvolution {
                     boolean k = pm.cliffedCoast((wj0 + 2 * c + 8.0) / WorldPlanet.CELL_PX,
                             (wi0 + 2 * r + 8.0) / WorldPlanet.CELL_PX) > 0.25f;
                     if (!k) continue;
-                    for (int a = r; a < Math.min(M, r + 8); a++) Arrays.fill(rock, a * M + c, a * M + Math.min(M, c + 8), true);
+                    for (int a = r; a < Math.min(M, r + 8); a++) Arrays.fill(cliff, a * M + c, a * M + Math.min(M, c + 8), true);
                 }
         long t = System.nanoTime();
-        float[] d = core(z, energy, rock);
+        float[] d = core(z, energy, cliff, (r, c) -> wearM(pm, wi0 + 2.0 * r, wj0 + 2.0 * c));
         CORE_NANOS.add(System.nanoTime() - t);
         if (d == null) return NONE;
         float[] out = new float[KEEP * KEEP];
@@ -350,15 +364,135 @@ final class CoastEvolution {
         return out;
     }
 
+    // ------------------------------------------------------------------ rock and islands
+
+    /** Metres of rock the waves wear off the shore at a 60 m cell of the window over {@link #STAND_YR}. */
+    interface Wear {
+        float at(int r, int c);
+    }
+
+    /**
+     * Metres of rock that waves wear back at native pixel (i, j) over {@link #STAND_YR}, by the rock the geology puts
+     * there. Rates (m a year) after the table of cliff recession by rock of Sunamura (1983), as compiled by Carter
+     * (1988): granite 0.001, limestone 0.001 to 0.01, shale and flysch 0.01, Tertiary sediments 0.1 to 1. Lava is
+     * not in it and is taken as hard as limestone. They are of the order of the medians of 1530 cliffs (Premaillon et
+     * al. 2018: 0.03 hard, 0.1 medium, 0.23 weak), which are of cliffs known to wear.
+     */
+    static float wearM(PlanetMap pm, double i, double j) {
+        double mx = j * 30.0, mz = i * 30.0;
+        BiomeClassifier.Province v = lava(pm).rock(mx, mz) > BiomeClassifier.VOLCANIC_ROCK
+                ? BiomeClassifier.Province.VOLCANIC : BiomeClassifier.basementProvince(mx, mz);
+        if (pm != null && v != BiomeClassifier.Province.VOLCANIC) {
+            double col = j / WorldPlanet.CELL_PX, row = i / WorldPlanet.CELL_PX;
+            double[] belt = TectonicRelief.foldAt(pm, col, row);
+            if (belt != null && Math.max(belt[0], belt[1]) >= 0.45) return 0.01f * STAND_YR;     // shales and quartzites
+            if (TectonicRelief.volcanicRock(pm, col, row) > 0.5f) v = BiomeClassifier.Province.VOLCANIC;
+        }
+        return STAND_YR * switch (v) {
+            case GRANITE -> 0.001f;
+            case LIMESTONE, VOLCANIC -> 0.003f;
+            case SOFT_SEDIMENT -> 0.3f;
+            default -> 0.01f;
+        };
+    }
+
+    /** The volcanic rock of the pipeline's own world, as {@link BiomeClassifier#province} takes it of the game's. */
+    static Volcanism.Field lava(PlanetMap pm) {
+        return pm == null ? Volcanism.endless() : Volcanism.field();
+    }
+
+    /**
+     * The share of each 60 m cell's ground that is rock, into {@code hold}, and how far (cells) it wears back over the
+     * whole run, into {@code wear}; the same for the sea cells beside it, where the edge of the sand field reaches.
+     */
+    private static void rock(float[] z, float[] d0, boolean[] cliff, Wear rate, float[] hold, float[] wear) {
+        final int n = M, nn = n * n;
+        boolean[] ask = new boolean[(n / 4 + 1) * (n / 4 + 1)];
+        for (int r = 0; r < n; r++)
+            for (int c = 0; c < n; c++) {
+                int x = r * n + c;
+                if (z[x] <= 0f) continue;
+                float hi = 0f, lo = Float.MAX_VALUE, by = 0f;
+                for (int dr = -2; dr <= 2; dr++)
+                    for (int dc = -2; dc <= 2; dc++) {
+                        int rr = Math.min(n - 1, Math.max(0, r + dr)), cc = Math.min(n - 1, Math.max(0, c + dc));
+                        float v = Math.max(0f, z[rr * n + cc]);
+                        hi = Math.max(hi, v);
+                        lo = Math.min(lo, v);
+                        if (Math.abs(dr) < 2 && Math.abs(dc) < 2) by = Math.max(by, v);
+                    }
+                if (cliff[x] || z[x] >= 12f || hi - lo >= 30f) hold[x] = 1f;
+                else {
+                    // a cell at the foot of rising ground is that ground's rock too
+                    hold[x] = sm(LOOSE_LO, LOOSE_HI, by);
+                    if (hold[x] > 0f && d0[x] < REACH) {
+                        wear[x] = -1f;
+                        ask[(r >> 2) * (n / 4 + 1) + (c >> 2)] = true;
+                    }
+                }
+            }
+        for (int r = 0; r < n; r += 4)
+            for (int c = 0; c < n; c += 4) {
+                if (!ask[(r >> 2) * (n / 4 + 1) + (c >> 2)]) continue;
+                float w = rate.at(r + 2, c + 2) / 60f;
+                for (int a = r; a < Math.min(n, r + 4); a++)
+                    for (int b = c; b < Math.min(n, c + 4); b++) if (wear[a * n + b] < 0f) wear[a * n + b] = w;
+            }
+        // islands: pieces of land that lie whole in the window and are short
+        boolean[] seen = new boolean[nn];
+        int[] q = new int[nn];
+        for (int s = 0; s < nn; s++) {
+            if (seen[s] || !(d0[s] > 0f)) continue;
+            int head = 0, tail = 0, r0 = n, r1 = 0, c0 = n, c1 = 0;
+            q[tail++] = s;
+            seen[s] = true;
+            while (head < tail) {
+                int x = q[head++], r = x / n, c = x - r * n;
+                r0 = Math.min(r0, r);
+                r1 = Math.max(r1, r);
+                c0 = Math.min(c0, c);
+                c1 = Math.max(c1, c);
+                for (int a = Math.max(0, r - 1); a <= Math.min(n - 1, r + 1); a++)
+                    for (int b = Math.max(0, c - 1); b <= Math.min(n - 1, c + 1); b++) {
+                        int y = a * n + b;
+                        if (!seen[y] && d0[y] > 0f) {
+                            seen[y] = true;
+                            q[tail++] = y;
+                        }
+                    }
+            }
+            if (r0 == 0 || c0 == 0 || r1 == n - 1 || c1 == n - 1 || Math.max(r1 - r0, c1 - c0) + 1 > ISLE_M / 60f) continue;
+            for (int k = 0; k < tail; k++) {
+                hold[q[k]] = 1f;
+                wear[q[k]] = 0f;
+            }
+        }
+        for (int pass = 0; pass < 3; pass++) {
+            float[] h = hold.clone();
+            for (int r = 1; r < n - 1; r++)
+                for (int c = 1; c < n - 1; c++) {
+                    int x = r * n + c;
+                    if (d0[x] > 0f || d0[x] < -4f || h[x] > 0f) continue;
+                    for (int a = x - n; a <= x + n; a += n)
+                        for (int y = a - 1; y <= a + 1; y++)
+                            if (h[y] > hold[x]) {
+                                hold[x] = h[y];
+                                wear[x] = wear[y];
+                            }
+                }
+        }
+    }
+
     // ------------------------------------------------------------------ the model
 
     /**
      * The elevation change on the N x N window {@code zf} (30 m pixels), or null when nothing moved.
      *
      * @param energy wave energy by direction on the lattice (see {@link #waveEnergy})
-     * @param rock   60 m cells that never give sand (planet cliffs)
+     * @param cliff  60 m cells that never give sand (planet cliffs)
+     * @param rate   how far the rock wears back
      */
-    static float[] core(float[] zf, float[] energy, boolean[] rock) {
+    static float[] core(float[] zf, float[] energy, boolean[] cliff, Wear rate) {
         final int n = M, nn = n * n;
         float[] z = new float[nn];
         for (int r = 0; r < n; r++)
@@ -366,36 +500,28 @@ final class CoastEvolution {
                 int f = 2 * r * N + 2 * c;
                 z[r * n + c] = 0.25f * (zf[f] + zf[f + 1] + zf[f + N] + zf[f + N + 1]);
             }
-        // the sand each cell must keep: all of it on high, steep or cliffed ground
-        boolean[] soft = new boolean[nn];
-        for (int r = 0; r < n; r++)
-            for (int c = 0; c < n; c++) {
-                int x = r * n + c;
-                if (rock[x] || z[x] >= 12f) continue;
-                float hi = 0f, lo = Float.MAX_VALUE;
-                for (int dr = -2; dr <= 2; dr++)
-                    for (int dc = -2; dc <= 2; dc++) {
-                        int rr = Math.min(n - 1, Math.max(0, r + dr)), cc = Math.min(n - 1, Math.max(0, c + dc));
-                        float v = Math.max(0f, z[rr * n + cc]);
-                        hi = Math.max(hi, v);
-                        lo = Math.min(lo, v);
-                    }
-                soft[x] = hi - lo < 30f;
-            }
         float[] d0 = distance(z, n, REACH + 10f);
         float[] F0 = new float[nn], iD = new float[nn];
         for (int x = 0; x < nn; x++) {
             F0[x] = 1f / (1f + (float) Math.exp(-d0[x] / EPS));
             iD[x] = SHOREFACE / Math.max(SHOREFACE, -z[x]);
         }
+        float[] hold = new float[nn], wear = new float[nn];
+        rock(z, d0, cliff, rate, hold, wear);
+        for (int x = 0; x < nn; x++) hold[x] *= F0[x];
         float[] F = F0.clone();
-        boolean moved = evolve(F, F0, iD, soft, d0, energy);
+        boolean moved = evolve(F, hold, wear, iD, d0, energy);
         if (!moved) return null;
         return ground(zf, F0, F);
     }
 
-    /** Runs the one-line model on the sand field {@code F}; false when no wave reaches a shore. */
-    private static boolean evolve(float[] F, float[] F0, float[] iD, boolean[] soft, float[] d0, float[] energy) {
+    /**
+     * Runs the one-line model on the sand field {@code F}; false when no wave reaches a shore.
+     *
+     * @param rock the part of {@code F} that is rock; it goes over into sand as its face, where F falls from 1 to 0,
+     *             wears back by {@code wear} cells over the run under full waves
+     */
+    private static boolean evolve(float[] F, float[] rock, float[] wear, float[] iD, float[] d0, float[] energy) {
         final int n = M, nn = n * n;
         float g1 = (float) Math.exp(-0.5 / (SIG * SIG)), g2 = (float) Math.exp(-2.0 / (SIG * SIG)), g0 = 1f / (1 + 2 * g1 + 2 * g2);
         g1 *= g0;
@@ -481,7 +607,8 @@ final class CoastEvolution {
             // no cell gives more sand than it has loose, nor takes more than it holds
             for (int i = 0; i < m; i++) {
                 int x = act[i];
-                float loose = (F[x] - (soft[x] ? 0f : F0[x])), room = 1f - F[x], a = give[x] * iD[x], b = take[x] * iD[x];
+                if (rock[x] > 0f) rock[x] = Math.max(0f, rock[x] - wear[x] / STEPS * Math.max(0f, F[x] * (1f - F[x])) / EPS * gam[x] / GAM);
+                float loose = F[x] - rock[x], room = 1f - F[x], a = give[x] * iD[x], b = take[x] * iD[x];
                 give[x] = a > loose ? Math.max(0f, loose) / a : 1f;
                 take[x] = b > room ? Math.max(0f, room) / b : 1f;
             }
@@ -551,7 +678,7 @@ final class CoastEvolution {
 
     /** The change of the 30 m ground between the shorelines (middle values) of F0 and F. */
     private static float[] ground(float[] zf, float[] F0, float[] F) {
-        float[] a = shore(F0), b = shore(F);
+        float[] a = shore(F0), b = shore(F), flat = null;
         float[] near = new float[N * N], far = new float[N * N];
         boolean any = false;
         for (int q = 0; q < N * N; q++) {
@@ -561,6 +688,7 @@ final class CoastEvolution {
             float in = 1f - sm(45f, 150f, m);
             near[q] = sm(6f, 50f, Math.abs(b[q] - a[q])) * in;
             any |= near[q] > 0f;
+            if (flat == null && near[q] > 0f && b[q] < a[q] && b[q] < 0f) flat = flatness(zf, a, b);
             if (a[q] < 0f && b[q] < 0f && in < 1f) far[q] = (profile(b[q]) - profile(a[q])) * (1f - in) * (1f - sm(500f, 1100f, m));
         }
         if (!any) return null;
@@ -570,15 +698,35 @@ final class CoastEvolution {
             float z = zf[q], g = z;
             if (near[q] > 0f) {
                 float p = profile(b[q]);
-                float t = b[q] > a[q] ? Math.max(z, p) : Math.min(z, b[q] < 0f ? p : p + 0.15f * b[q]);
+                float t = b[q] > a[q] ? Math.max(z, p) : Math.min(z, b[q] < 0f ? p * flat[(q / N >> 1) * M + (q % N >> 1)] : p + 0.15f * b[q]);
                 g += near[q] * (t - z);
             }
             // offshore the floor keeps its own shape and moves with the shore
             if (z < 0f && b[q] < 0f && Math.abs(far[q]) > 1e-3f)
-                g = Math.min(g + far[q] * (1f - near[q]), Math.max(g, -0.2f));
+                g = Math.min(g + far[q] * (far[q] < 0f && flat != null ? flat[(q / N >> 1) * M + (q % N >> 1)] : 1f) * (1f - near[q]), Math.max(g, -0.2f));
             d[q] = g - z;
         }
         return d;
+    }
+
+    /**
+     * How deep the floor off this shore is as a share (at most 1) of the equilibrium profile, on the 60 m cells: the
+     * mean over the floor within a kilometre of shores that stayed. A shelf flatter than the profile keeps its depth
+     * where land is cut away, instead of a hollow in the shape of what was there.
+     */
+    private static float[] flatness(float[] zf, float[] a, float[] b) {
+        float[] num = new float[M * M], den = new float[M * M];
+        for (int r = 0; r < M; r++)
+            for (int c = 0; c < M; c++) {
+                int q = 2 * r * N + 2 * c;
+                if (a[q] > -30f || a[q] < -900f || Math.abs(a[q] - b[q]) > 15f) continue;
+                den[r * M + c] = -profile(a[q]);
+                num[r * M + c] = Math.min(Math.max(0f, -zf[q]), den[r * M + c]);
+            }
+        num = BarrierIslands.blur(num, M, 7f, 18);
+        den = BarrierIslands.blur(den, M, 7f, 18);
+        for (int x = 0; x < M * M; x++) num[x] = den[x] > 1e-3f ? Math.max(0.05f, num[x] / den[x]) : 1f;
+        return num;
     }
 
     /** Signed distance (m, landward positive) of every 30 m pixel to the middle value of a 60 m sand field. */
