@@ -237,7 +237,9 @@ final class Upkeep {
             int c = k.loft.get(x, z, Integer.MIN_VALUE), high = highest(x, z);
             boolean room = c != Integer.MIN_VALUE;
             if (!room) {
-                int under = l.flat ? t - 1 : k.roofUnderY(x, z), y = under;
+                int under = l.flat ? t - 1 : k.roofUnderY(x, z);
+                if (under == Integer.MIN_VALUE) under = t - 1;   // a roof of slabs laid by hand
+                int y = under;
                 while (y > 1 && !k.free(x, y, z)) y--;
                 room = l.flat && y > 1 && y >= t - 3;
                 int lost = 1 + (int) (h * h * 7 + 1.6 * k.h(x, 7, z));
@@ -245,7 +247,7 @@ final class Upkeep {
                 if (y == under && !l.flat) c = under + 1;
             }
             boolean rafter = Math.floorMod((fall == Direction.Axis.X ? z : x) - first, 3) == 0 && !(q < 0.3 && k.h(fall == Direction.Axis.X ? 0 : x, 8, fall == Direction.Axis.X ? z : 0) < 0.6);
-            for (int y = c; y <= high; y++) if (!k.free(x, y, z)) k.set(x, y, z, Frame.AIR);
+            for (int y = Math.max(0, c); y <= high; y++) if (!k.free(x, y, z)) k.set(x, y, z, Frame.AIR);
             if (rafter && room) k.set(x, c, z, beam);
             if (rafter && !l.flat && !l.turf && t > c) k.set(x, t, z, beam);
             k.fallen = Math.min(k.fallen, c);
