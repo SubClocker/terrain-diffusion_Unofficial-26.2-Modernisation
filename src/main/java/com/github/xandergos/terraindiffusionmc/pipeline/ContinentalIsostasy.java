@@ -274,6 +274,8 @@ final class ContinentalIsostasy {
      * and swells of Africa: Holmes 1965, Burke and Gunnell 2008): a random field of that size.
      */
     private void swellsAndBasins(boolean[] land) {
+        // (the slabs' field comes from a grid eight times coarser, in flat facets)
+        PlanetMap.blur(dynamic, 5, 5);
         FastNoiseLite n = PlanetTectonics.noise((int) (t.seed ^ (t.seed >>> 32)) ^ 0x5A17, (float) (PlanetMap.KM_PER_CELL / SWELL_KM), 2);
         double s = 0, w = 0;
         for (int k = 0; k < N; k++) {

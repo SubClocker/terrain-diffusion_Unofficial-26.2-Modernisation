@@ -254,28 +254,62 @@ ground before the rivers cut into it (so the rivers keep their courses and cut g
 ### Uplift and erosion
 
 After Cordonnier, Braun, Cani, Benes, Galin, Peytavie and Guérin (2016), *Large Scale Terrain Generation from
-Tectonic Uplift and Fluvial Erosion*, Computer Graphics Forum 35(2), with flexure added:
+Tectonic Uplift and Fluvial Erosion*, Computer Graphics Forum 35(2), with flexure, sediment and rain added
+(`lem/ContinentalErosion`). It runs on two grids: what is smooth (thickening, the load and its flexure, climate) on the
+plates' 30 km grid, the ground itself on a finer one, 15 km cells through the distant past and **7.7 km cells, the
+hint's own size, for the last 40 Myr**. So the hint carries real valleys, spurs, water divides and foothills instead of
+smooth ridges.
 
-- The thickening each boundary causes is run forward through time (the old ones first, then the last 60 Myr in
-  10 Myr steps).
-- **Isostasy and flexure:** thickened crust floats on the mantle; the surface rises by only about a fifth of the
+Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
+
+- **Thickening.** What each boundary adds to the crust in that time (see above), old orogenies first.
+  A belt does not thicken evenly (`PlanetStructure`):
+  - *thrust sheets*: a critical wedge grows by adding slices at its front (Davis, Suppe and Dahlen 1983), so the uplift
+    goes in bands parallel to the belt, about 38 km apart, wandering, ending along strike, strong in some belts (Zagros)
+    and faint in others (Alps);
+  - *massifs and saddles* along the belt, a quarter up or down over 100-200 km;
+  - *rocks*: how easily rock wears down differs by a factor of about 1.5 either way from place to place (Stock and
+    Montgomery 1999 found far more between rock types). In old orogens the folded beds stand on edge, hard and soft
+    in bands about 30 km apart: once uplift ends the hard ones stay high (Appalachians, Urals).
+- **Isostasy and flexure.** Thickened crust floats on the mantle; the surface rises by only about a fifth of the
   thickening, and the plate bends under the load (thin elastic plate, flexural parameter 90 km; Hetényi 1946), so a
   range sinks a **foreland basin** beside it with a forebulge beyond, and an eroding range rebounds.
-- **Plateau height limit:** crust cannot be pushed higher than about 5.5 km; there it spreads under its own weight
+- **Plateau height limit.** Crust cannot be pushed higher than about 5.5 km; there it spreads under its own weight
   (Molnar and Lyon-Caen 1988; England and Houseman 1989).
-- **River incision:** the stream-power law `E = K Q^m S`, solved implicitly from the sea upstream (Braun and Willett
-  2013), with a smooth erosion threshold (Shobe et al. 2017) so that low, gentle relief wears down very slowly, and
-  rock that is no longer being deformed harder than rock in an active belt (Molnar, Anderson and Anderson 2007).
-  Discharge is the rain that runs off, more of it on high ground.
-- **Hillslope diffusion** smooths what rivers leave.
-- **Erodibility** K = 3.5e-7 (Q in m3/yr), calibrated once on Earth 3997601788640906987 so that the land comes out
-  with Earth's hypsometry; on a 30 km grid every cell is a channel, so the grid's K is well below a single channel's.
+- **Drainage.** A priority flood from the sea (Barnes, Lehman and Mulla 2014) finds how far every hollow would have to
+  fill for its water to leave, at the **grade of an alluvial river**: 3.3e-5 for a river of 5e12 m3/yr, going with
+  discharge to the -1/3 (the lower Amazon falls 2e-5, the Volga 6e-5, sand and gravel rivers of 1e9 m3/yr about 4e-4),
+  steeper where the river is loaded with sediment (about the square root of its concentration, after Engelund and Hansen
+  1967), so megafans slope down from young ranges and old lands have flat plains. Each cell then drains to its steepest
+  neighbour, a little randomised (Fairfield and Leymarie 1991) so that rivers do not run in parallel lines.
+- **Rain made by the ground** (`lem/OrographicRain`, last 20 Myr): the linear model of Smith and Barstad (2004). Air
+  pushed up a slope condenses its water, which takes time to turn to drops and to fall, so windward flanks are wet and
+  lee sides dry, by a factor of 0.45 to 2.5. Wetter flanks wear down faster, so the divide moves and the range becomes
+  asymmetric. The planet's rain, and with it its biomes, takes the same factor.
+- **Weathering** takes 10 m per Myr from any ground in wet country whatever its relief, less in dry country (the
+  zero-relief rate of Montgomery and Brandon 2002).
+- **Sediment.** What was worn away in the last step runs down the rivers and is laid down in the hollows on the way, as
+  much as they hold. A hollow that gets too little stays a hollow (a lake in wet country, a Tarim in dry), at most 220 m
+  below its outlet (Caspian and Chad about 50 m, Lake Eyre 120 m, Great Salt Lake 270 m). The sediment's
+  weight sinks the basin further.
+- **River incision:** the stream-power law `E = K Q^m S` (K = 2.0e-6, Q in m3/yr, m = 0.5), solved implicitly from the
+  sea upstream (Braun and Willett 2013), with a smooth erosion threshold (Shobe et al. 2017) so that low, gentle relief
+  wears down very slowly, and rock that is no longer being deformed eight times harder than rock in an active belt
+  (Molnar, Anderson and Anderson 2007).
 - Thickening never lifts the surface past the plateau limit within a step: the crust that would stand higher spreads
-  away and takes its load with it. (Before, the front of a thick collision wedge rose as a strip one or two cells
-  wide to 14-16 km, which the hint's cap then showed as a 6-7 km wall.)
+  away and takes its load with it.
 
-The result is a 30 km elevation field with drainage basins, valleys cut into ranges and old ranges worn to rolling
-hills. The diffusion model then draws the terrain at 30 m from it, as before.
+At the end a cell's mean height is its river's plus 0.4 of the **local relief** its erosion rate keeps up: Montgomery and
+Brandon (2002), `E = E0 + K R / (1 - (R / 1500 m)^2)`. Beyond about 0.5 mm/yr landslides hold the slopes at their
+threshold and the relief stops growing.
+
+**The terrain model takes this ground as given.** Before, the coarse model saw the hint through noise (signal to noise
+0.8) and followed it only over more than about 60 km: given the *real* relief of the Himalaya and the Rockies it drew
+bumps of its own on the plateaus (correlation 0.8-0.9 at 160-400 km, 0.4-0.5 at 60 km, 0.1 below 25 km), and a stronger
+signal changed nothing below 60 km. Now, on planets with plates, the elevation of land cells is not drawn but given at
+every step of the model's denoising (imputation with a diffusion model: Song et al. 2021; Lugmayr et al. 2022,
+*RePaint*), and the model draws the rest to match it: valley floors, climate, the sea floor, and in its next stages the
+ground inside the 7.7 km cells. The sea, the polar regions and worlds without plates are drawn as before.
 
 ### The continents' platform: isostasy, heat and the mantle
 

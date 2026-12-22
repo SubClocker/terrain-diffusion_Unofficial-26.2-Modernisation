@@ -411,6 +411,9 @@ public final class ContinentalErosion {
         return res;
     }
 
+    /** How far (m) the floor of a closed basin can lie below its outlet. */
+    static final float DEEPEST = 220f;
+
     /** Share of the local relief a cell's mean height stands above its river. */
     static final double HILLSLOPE_SHARE = 0.4;
 
@@ -730,8 +733,11 @@ public final class ContinentalErosion {
                 if (l.hollow[i] < 0) continue;
                 double x = (double) ((l.cell[i] - r * l.w) * l.s) / fine.stride;
                 float full = bilinear(num, g, x, y) / Math.max(1e-6f, bilinear(den, g, x, y)), zf = l.zf[i], z = l.z[i];
-                // (a floor below the sea's level holds water or salt up to a little above it)
-                float d = Math.max(Math.min(1f, full) * (zf - z), Math.min(zf, 5 + 0.25f * zf) - z);
+                // however little the rivers bring, dust, salt and the shores' own waste leave no wide basin deep below
+                // its outlet (the Caspian and Chad about 50 m, Lake Eyre 120 m, the Great Salt Lake 270 m)
+                float deep = (1 - Math.min(1f, full)) * (zf - z), d = zf - z - DEEPEST * (float) (1 - Math.exp(-deep / DEEPEST));
+                // (and a floor below the sea's level holds water or salt up to a little above it)
+                d = Math.max(d, Math.min(zf, 5 + 0.25f * zf) - z);
                 if (d <= 0) continue;
                 l.z[i] = z + d;
                 l.ero[i] -= d;
