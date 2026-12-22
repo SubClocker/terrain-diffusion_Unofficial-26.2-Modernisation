@@ -613,6 +613,12 @@ public final class SurfManager {
         return r == null ? null : r.texels;
     }
 
+    /** Its falls ({@link RiverSurface#lips}); from the same call's array. */
+    public static float[] riverLips(float[] texels) {
+        RiverSurface r = river;
+        return r == null || r.texels != texels ? null : r.lips;
+    }
+
     public static int riverSize() {
         return RiverSurface.N;
     }
