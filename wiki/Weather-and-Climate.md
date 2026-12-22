@@ -453,20 +453,20 @@ The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying;
 
 `/td-weather` gives the depth of the snow, the water in it and how fast it melts.
 
-**Against measured snow.** Mean winters at 123 weather stations with snow (GHCN-Daily, 1981-2020), and the snowpack in the mod's own weather at places with the stations' climates:
+**Against measured snow.** Mean winters at 123 weather stations with snow (GHCN-Daily, 1981-2020), and the snowpack in the mod's own weather at places with the stations' climates (with the land up the wind known, as on a planet; without it, as in endless worlds, the figures differ by 2 days and 4 cm at most):
 
 | Climate | Stations | Days with snow, measured / mod | Deepest snow | Last day with snow |
 |---|---|---|---|---|
-| Tundra | 17 | 245 / 233 | 56 / 57 cm | 21 / 18 Jun |
-| Subarctic | 28 | 179 / 180 | 81 / 79 cm | 6 / 4 May |
-| Continental | 26 | 125 / 132 | 75 / 78 cm | 19 / 14 Apr |
-| Maritime, mild winters | 12 | 71 / 77 | 69 / 71 cm | 29 / 23 Mar |
-| Winters near 0 °C | 9 | 30 / 48 | 23 / 56 cm | 9 / 14 Mar |
-| Mild lowland | 17 | 2 / 6 | 4 / 10 cm | |
+| Tundra | 17 | 245 / 236 | 56 / 60 cm | 21 / 16 Jun |
+| Subarctic | 28 | 179 / 179 | 81 / 78 cm | 6 / 4 May |
+| Continental | 26 | 125 / 130 | 75 / 79 cm | 19 / 13 Apr |
+| Maritime, mild winters | 12 | 71 / 78 | 69 / 82 cm | 29 / 24 Mar |
+| Winters near 0 °C | 9 | 30 / 45 | 23 / 53 cm | 9 / 12 Mar |
+| Mild lowland | 17 | 2 / 7 | 4 / 12 cm | |
 | Cold steppe | 1 | 14 / 2 | 11 / 5 cm | |
-| High mountains | 13 | 187 / 141 | 165 / 136 cm | 22 May / 20 Apr |
+| High mountains | 13 | 187 / 140 | 165 / 139 cm | 22 May / 21 Apr |
 
-The differences come mostly from the mod's weather, not from the snowpack. High mountains fall short because the weather gives them too much of their rain in summer and autumn; mild winters get too much snow because more of their rain falls in frost than it should. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 25 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
+The differences come mostly from the mod's weather, not from the snowpack. High mountains fall short because the weather gives them too much of their rain in summer and autumn; the excess at winters near 0 °C comes from two stations on the coast of Alaska with up to 3,900 mm of rain a year, where half a degree decides over a metre of snow; at the other seven it is 22 days for 18 measured and 21 cm for 15. The mod's year is a pure sine, which makes January to March there about half a degree too cold. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 25 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
 
 ## Wind-driven rain, snow and leaves
 
@@ -578,7 +578,7 @@ The weather follows the 365-day calendar (`Seasons`). **The world has one hemisp
 | Sun | An effective latitude (from the sea-level temperature and `A`, 0 to 90°) makes the day-night swing up to 30 % larger in summer and smaller in winter (up to 70 % smaller from 50-70°, where winter days are short), and places the climate sun: day length, polar day and night, twilight (see [[#Sun, day length and twilight]]). |
 | Underground | Caves keep nearly the annual mean: 10 % of the season reaches them. |
 
-Examples from the model with the terrain model's own seasonality (mean daily maximum, January / July): Mediterranean lowland about 13 / 37 °C (16 / 32 on the coast with the sea air), with summer rain under 6 % of the year's; humid continental about −4 / 23 °C; subarctic about −25 / 19 °C; temperate with 600 mm about 4 / 28 °C; hot desert about 23 / 45 °C with its rain in spring; rainforest 27 / 30 °C all year. A monsoon climate gets 60-75 % of its rain from June to September.
+Examples from the model with the terrain model's own seasonality (mean daily maximum, January / July): Mediterranean lowland about 13 / 37 °C (16 / 32 on the coast with the sea air), with 7 to 10 % of the year's rain from June to August; humid continental about −4 / 23 °C; subarctic about −25 / 19 °C; temperate with 600 mm about 4 / 28 °C; hot desert about 23 / 45 °C with most of its rain in winter; rainforest 27 / 30 °C all year. A savanna gets about two thirds of its rain from June to September, a monsoon climate about 80 %.
 
 **Checked against weather stations.** The rules of the last three weather rows are fitted to stations of NOAA's GHCN-Daily all over the Earth. The stations' own temperature and rain (yearly means, BIO4 and BIO15) go in, the months come out.
 
@@ -586,29 +586,31 @@ Examples from the model with the terrain model's own seasonality (mean daily max
 
 | | Before | Planets | Endless worlds |
 |---|---|---|---|
-| Rain in the wrong month, share of the year's | 21.1 % | 13.9 % | 15.3 % |
-| Share of the rain from November to March, mean error | 11.7 points | 6.7 | 8.7 |
-| Rain in the wrong month with whole parts of the world left out (8 of them) | 21.1 % | 15.2 % | 16.6 % |
+| Rain in the wrong month, share of the year's | 20.8 % | 14.1 % | 15.4 % |
+| Share of the rain from November to March, mean error | 11.6 points | 6.9 | 8.9 |
+| Rain in the wrong month with whole parts of the world left out (8 of them) | 20.8 % | 15.2 % | 16.7 % |
 
 Share of the rain from November to March (May to September in the south), by climate and latitude:
 
 | Climate | Latitude | Stations | Measured | Before | Planets | Endless worlds |
 |---|---|---|---|---|---|---|
-| Humid tropics | 0-15° | 112 | 27 % | 29 | 24 | 23 |
-| Humid tropics | 15-30° | 61 | 23 % | 33 | 23 | 22 |
-| Desert | 15-30° | 48 | 38 % | 63 | 34 | 47 |
+| Humid tropics | 0-15° | 112 | 27 % | 31 | 24 | 23 |
+| Humid tropics | 15-30° | 66 | 23 % | 34 | 23 | 22 |
+| Desert | 15-30° | 48 | 38 % | 63 | 38 | 44 |
 | Steppe | 15-30° | 34 | 17 % | 33 | 18 | 17 |
-| Temperate | 15-30° | 69 | 20 % | 23 | 19 | 19 |
-| Desert | 30-45° | 47 | 43 % | 49 | 40 | 43 |
-| Steppe | 30-45° | 53 | 47 % | 45 | 46 | 48 |
-| Temperate | 30-45° | 103 | 44 % | 42 | 44 | 43 |
-| Winters below −3 °C | 30-45° | 51 | 29 % | 28 | 31 | 33 |
-| Temperate | 45-60° | 25 | 45 % | 44 | 47 | 47 |
-| Winters below −3 °C | 45-60° | 99 | 27 % | 22 | 27 | 26 |
-| Winters below −3 °C | 60-90° | 70 | 27 % | 21 | 27 | 26 |
-| Polar, high peaks | 60-90° | 70 | 33 % | 26 | 32 | 32 |
+| Temperate | 15-30° | 64 | 20 % | 24 | 19 | 20 |
+| Desert | 30-45° | 47 | 43 % | 49 | 41 | 42 |
+| Steppe | 30-45° | 53 | 47 % | 45 | 46 | 47 |
+| Temperate | 30-45° | 109 | 44 % | 42 | 44 | 44 |
+| Winters below −3 °C | 30-45° | 45 | 28 % | 29 | 30 | 32 |
+| Temperate | 45-60° | 27 | 45 % | 45 | 46 | 47 |
+| Winters below −3 °C | 45-60° | 96 | 27 % | 22 | 27 | 25 |
+| Winters below −3 °C | 60-90° | 67 | 27 % | 22 | 26 | 26 |
+| Polar, high peaks | 60-90° | 73 | 33 % | 27 | 31 | 32 |
 
-**Two weak spots of endless worlds.** The two sides of a continent can have the same yearly numbers and rain at opposite times of the year, and without the land up the wind the rule takes the mean of both. The means of the table are right, but a single temperate place at 30-45° is off by 15 points (before: 13) and a single Mediterranean one by 16 (before: 14). On planets it is 5 and 8.
+**Two weak spots of endless worlds.** The two sides of a continent can have the same yearly numbers and rain at opposite times of the year, and without the land up the wind the rule takes the mean of both. The means of the table are right, but a single temperate place at 30-45° is off by 14 points (before: 12) and a single Mediterranean one by 15 (before: 13). On planets it is 5 and 8.
+
+**Biomes do not follow the rain season yet.** The Mediterranean biomes are chosen by temperature, yearly rain, BIO15 and, on a planet, latitude 28-47°, so they stand on both sides of a continent. On a planet 38 % of their ground gets more than half of its rain in winter (62 % of the rain on the average where the sea lies to the west, 36-39 % where land does).
 
 *How the days differ*: fitted to 564 of the stations and tested once on the other 337.
 

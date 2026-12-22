@@ -65,7 +65,7 @@ public final class LandWind {
     private static final float[] NONE = {Float.NaN, Float.NaN};
 
     /** {west, east} at world metres (x, z); NaN in endless worlds. */
-    static float[] at(double xM, double zM) {
+    public static float[] at(double xM, double zM) {
         LandWind l = get();
         if (l == null) return NONE;
         double[] c = WorldPlanet.canonical(xM / WorldPlanet.metresPerBlock(), zM / WorldPlanet.metresPerBlock());
