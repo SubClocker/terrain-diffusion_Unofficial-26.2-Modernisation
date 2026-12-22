@@ -9,14 +9,30 @@
     one more layer.
 */
 
-CloudsResult td_photon_weather(
+CloudsResult draw_clouds(
     vec3 air_viewer_pos,
     vec3 ray_dir,
     vec3 clear_sky,
     float distance_to_terrain,
-    float dither,
-    float deep_only
+    float dither
 ) {
+    bool all = td_replaces_clouds();
+    CloudsResult packs = clouds_not_hit;
+    if (!all) {
+        packs = td_photon_draw_clouds(
+            air_viewer_pos,
+            ray_dir,
+            clear_sky,
+            distance_to_terrain,
+            dither
+        );
+        if (!td_active()) {
+            return packs;
+        }
+    }
+    // (td_render_clouds is called once, for both ways: to a compiler every call is a whole copy of it)
+    float deep_only = all ? 0.0 : 1.0;
+
     // Photon's cloud space (metres, CLOUDS_SCALE per block, from the planet's centre) to world blocks
     float altitude = (length(air_viewer_pos) - planet_radius) / CLOUDS_SCALE;
     // (td_world_pos: the true world position, not Iris' shifted cameraPosition)
@@ -97,7 +113,7 @@ CloudsResult td_photon_weather(
     }
     // (nothing hit: no cloud, no rain and no distant flash's glow)
     if (c.transmittance > 0.999 && dot(c.scattering, vec3(1.0)) < 1e-6) {
-        return clouds_not_hit;
+        return all ? clouds_not_hit : blend_layers(packs, clouds_not_hit);
     }
 
     float apparent_distance = c.depth * CLOUDS_SCALE;
@@ -115,42 +131,10 @@ CloudsResult td_photon_weather(
         mix(clear_sky, vec3(dot(clear_sky, luminance_weights_rec2020)), 0.55 * high_sun)
     );
 
-    return CloudsResult(
+    CloudsResult ours = CloudsResult(
         vec4(scattering, c.ambient),
         c.transmittance,
         apparent_distance
     );
-}
-
-CloudsResult draw_clouds(
-    vec3 air_viewer_pos,
-    vec3 ray_dir,
-    vec3 clear_sky,
-    float distance_to_terrain,
-    float dither
-) {
-    // (td_photon_weather called from one place only: every call is a whole copy of it to the compiler)
-    bool all = td_replaces_clouds();
-    CloudsResult result = clouds_not_hit;
-    if (!all) {
-        result = td_photon_draw_clouds(
-            air_viewer_pos,
-            ray_dir,
-            clear_sky,
-            distance_to_terrain,
-            dither
-        );
-        if (!td_active()) {
-            return result;
-        }
-    }
-    CloudsResult ours = td_photon_weather(
-        air_viewer_pos,
-        ray_dir,
-        clear_sky,
-        distance_to_terrain,
-        dither,
-        all ? 0.0 : 1.0
-    );
-    return all ? ours : blend_layers(result, ours);
+    return all ? ours : blend_layers(packs, ours);
 }

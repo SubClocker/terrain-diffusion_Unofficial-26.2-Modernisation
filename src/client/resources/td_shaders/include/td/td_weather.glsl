@@ -66,6 +66,15 @@
 #define TD_WEATHER
 #define TD_CLOUD_TYPES
 
+// What a program leaves out (define it before the include). A linker works through every function it is given, used or
+// not, with all the calls in them: the clouds are most of this file, and a program that only wants its fog or wind
+// compiles many times faster without them. Nothing defined: all there.
+//   TD_NO_CLOUD_DRAWING  no td_render_clouds, td_march and what only they need
+//   TD_NO_CLOUD_SHADOW   no td_ground_shadow, td_sun_transmittance and td_density (td_sun_transmittance_fast stays)
+//   TD_NO_MARCH          only td_march, the older call, left out
+//   TD_SMALL_MAP         for a small map of the sky, drawn with detail 0: without the fine billows, and the higher layers
+//                        shade what is under them by their mean (td_upper_shade)
+
 uniform sampler2D uWeatherGridTex;
 uniform sampler2D uCloudLayersTex;
 uniform sampler3D uCloudShapeTex;
@@ -586,6 +595,15 @@ bool td_replaces_clouds() { return td_active() && uCloudOptions.w > 0.5; }
 // Cloud shadows on the ground wanted (the player's setting).
 bool td_cloud_shadows() { return uCloudOptions.x > 0.5; }
 
+// Extinction of thick cloud and of heavy rain (per metre).
+const float TD_CLOUD_EXTINCTION = 0.035;
+const float TD_RAIN_EXTINCTION = 0.0016;
+// Of the middle cloud (thinner, less water) and of lenticular clouds.
+const float TD_MID_EXTINCTION = 0.022;
+// Optical depth straight up through the thickest high cloud (ice: thin and bright).
+const float TD_HIGH_DEPTH = 0.9;
+
+#if !defined TD_NO_CLOUD_DRAWING || !defined TD_NO_CLOUD_SHADOW     // (as far as td_extinction)
 // The shape noise at uvw (one tile per unit); value noise stands in until the textures are made.
 vec4 td_shape(vec3 uvw) {
     if (td_has_noise()) return textureLod(uCloudShapeTex, uvw, td_lod);
@@ -624,14 +642,6 @@ vec4 td_detail_noise(vec3 uvw) {
 }
 
 // --- cloud and precipitation ----------------------------------------------------------------
-
-// Extinction of thick cloud and of heavy rain (per metre).
-const float TD_CLOUD_EXTINCTION = 0.035;
-const float TD_RAIN_EXTINCTION = 0.0016;
-// Of the middle cloud (thinner, less water) and of lenticular clouds.
-const float TD_MID_EXTINCTION = 0.022;
-// Optical depth straight up through the thickest high cloud (ice: thin and bright).
-const float TD_HIGH_DEPTH = 0.9;
 
 // Set by the density functions for the light: how much light a sample scatters onward from
 // where it lies in its cloud (low in the creases between billows and at the base, 1 on the
@@ -1087,6 +1097,7 @@ float td_heap_body(vec3 best, vec2 qs, float z, float detail, float px) {
     float wisp = td_heap_v.y;
     float det = max(detail, td_far_detail);
     float shred = 0.0, lobe = 0.6;
+#if !defined TD_SMALL_MAP
     if (det > 0.0 && sd < amax + 120.0) {
         vec3 p3 = vec3(qs.x, z, qs.y);
         vec4 da = td_detail_noise(p3 / T1);
@@ -1112,6 +1123,7 @@ float td_heap_body(vec3 best, vec2 qs, float z, float detail, float px) {
         sd += disp * det;
         zb += (shred * 60.0) * det;
     }
+#endif
     // (the base cut by the condensation level, a little frayed)
     sd = min(sd, zb);
     // from clear to dense: within some metres where a thermal pushes out, over many tens of metres where the
@@ -1395,6 +1407,7 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail, bool
             if (d <= 0.0) td_cloud_sd = max(td_cloud_sd, lsd + 40.0);
         } else {
             float ragged = 0.0;
+#if !defined TD_SMALL_MAP
             if (detail > 0.0) {
                 vec3 p3 = vec3(q.x, z, q.y);
                 vec4 dt = td_detail_noise(p3 / mix(900.0, 2600.0, stk));
@@ -1402,6 +1415,7 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail, bool
                 vec4 df = fine_k > 0.0 ? td_detail_noise(p3 / 170.0 + 0.31) : vec4(0.5);
                 ragged = mix((dt.r * 0.5 + dt.g * 0.3 + dt.b * 0.2 - 0.62) * 110.0 + (df.r - 0.6) * 22.0 * fine_k, (dt.a - 0.5) * 60.0, stk);
             }
+#endif
             lsd += ragged * detail;
             float ramp = max(mix(35.0, 90.0, stk), 1.2 * px);
             float layer = td_saturate(lsd / ramp + (td_light_march ? 0.35 : 0.1));
@@ -1583,11 +1597,13 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
             float mam_k = smoothstep(0.22, 0.42, a) * (1.0 - smoothstep(0.1, 0.5, core));
             float profile = smoothstep(-0.12, 0.04, v) * (1.0 - smoothstep(0.72, 1.0 + 0.2 * (f2.a - 0.5) * (1.0 - mam_k), v));
             float dens = smoothstep(0.03, 0.5, aa) * profile;
+#if !defined TD_SMALL_MAP
             if (detail > 0.0 && dens > 0.0) {
                 vec4 dt = td_detail_noise(vec3(r.x / 14000.0, z / 1500.0, r.y / 1100.0) + f1.gba * 0.2);
                 float fbm = dt.r * 0.4 + dt.g * 0.3 + dt.a * 0.3;
                 dens = td_saturate(td_remap(dens, (1.0 - fbm) * 0.55 * detail * (1.0 - 0.85 * mam_k * under), 1.0, 0.0, 1.0));
             }
+#endif
             // ice: thin and translucent at the fringes, opaque only where it is thick
             dens *= mix(0.22, 0.85, smoothstep(0.15, 0.85, aa));
             // (it spreads downwind of the storm, hardly upwind: where a storm stands downwind and
@@ -1753,10 +1769,12 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
     return vec2(cloud, rain);
 }
 
+#if !defined TD_NO_CLOUD_SHADOW
 vec2 td_density(vec3 p, float deep_only, float detail) {
     vec4 w, l;
     return td_density_cell(p, deep_only, detail, w, l);
 }
+#endif
 
 // Set by td_mid_cloud for the light: the extinction per metre of its density (an altocumulus' small
 // droplets are dense, an altostratus' ice thin), the share of ice (the phase), and how much light
@@ -1881,6 +1899,7 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
                 as *= mix(0.75, 1.15, st.r) * smoothstep(0.0, 0.25, h - 0.12 * (st.g - 0.5));
             }
             d = mix(acv, as, sheet);
+#if !defined TD_SMALL_MAP
             if (detail > 0.0 && d > 0.0) {
                 vec4 dt = td_detail_noise(vec3(q.x, z, q.y) / mix(420.0, 1200.0, sheet));
                 float er = 1.0 - dt.g, fk = detail * (1.0 - sheet) * smoothstep(40.0, 14.0, 0.0019 * td_view_m);
@@ -1891,6 +1910,7 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
                 }
                 d = td_saturate(td_remap(d, er * mix(0.62, 0.2, sheet) * detail, 1.0, 0.0, 1.0));
             }
+#endif
             // Kelvin-Helmholtz billows on the top: breaking waves across the shear, their crests
             // leaning over downstream; in patches some tens of kilometres across
             // (a continuous layer's top: an altostratus, or altocumulus where it closes into a sheet)
@@ -2028,6 +2048,8 @@ float td_extinction(vec2 d, float celsius) {
     return (d.x * TD_CLOUD_EXTINCTION + d.y * TD_RAIN_EXTINCTION * (1.0 + 1.5 * snow)) * td_mpb();
 }
 
+#endif
+
 /*
     The light's direction for the cloud shadows when the sun or moon is close to the horizon: no lower
     than 1.7 degrees up (light from there already crosses some 40 km of cloud layer). The shadows go on
@@ -2059,6 +2081,7 @@ float td_grazing(float y) {
     return min(1.0, td_mu0(y) / 0.174);
 }
 
+#if !defined TD_NO_CLOUD_SHADOW
 /*
     How much sunlight (or moonlight) gets through the regional clouds to world position p,
     coming from light_dir (world space, pointing at the light). 1 when clear.
@@ -2135,6 +2158,9 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     return exp(-0.4 * od);
 }
 
+#endif
+
+#if !defined TD_NO_CLOUD_DRAWING
 /*
     The higher layers' shade on cloud below them: of the direct light from light_dir, x what still
     comes straight through the middle layer (with_mid) and the high cloud above p, y what they pass
@@ -2144,6 +2170,35 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     od, forward-peaked (g 0.85): 1 / (1 + 0.75 od (1 - g)); the direct share as for the ground's
     shadow (exp(-0.4 od), the forward scattering counted in it).
 */
+// (the light that comes through a layer of that depth)
+vec2 td_shade_of(float od, vec3 light_dir) {
+    if (!td_active() || td_light_down(light_dir)) return vec2(1.0, 0.0);
+    float direct = exp(-0.4 * od);
+    float total = 1.0 / (1.0 + 0.1125 * od);
+    // (what a level layer passes on scattered is fed by the light crossing its top: little under a grazing sun)
+    return vec2(direct, max(total - direct, 0.0) * td_grazing(light_dir.y));
+}
+#if defined TD_SMALL_MAP
+// (from the grid's cover alone: a sheet as deep as altostratus is on average, or that share of the sky in elements)
+vec2 td_high_shade(vec3 p, vec3 light_dir) {
+    vec3 dir = td_shade_dir(light_dir);
+    float hh = td_high_m();
+    if (td_alt(p.y) >= hh) return vec2(1.0, 0.0);
+    return td_shade_of(0.45 * td_layers(p.xz + dir.xz * ((td_y(hh) - p.y) / dir.y)).b / max(dir.y, 0.1), light_dir);
+}
+vec2 td_upper_shade(vec3 p, vec3 light_dir) {
+    vec2 h = td_high_shade(p, light_dir);
+    vec3 dir = td_shade_dir(light_dir);
+    float mb = td_mid_base_m() + 250.0;
+    if (td_alt(p.y) >= mb - 250.0) return h;
+    vec2 xz = p.xz + dir.xz * ((td_y(mb) - p.y) / dir.y);
+    float cover = td_layers(xz).g, steady = smoothstep(0.22, 0.45, td_sample(xz).b) * smoothstep(0.15, 0.4, cover);
+    float sheet = td_saturate(smoothstep(0.6, 0.92, cover) + steady);
+    vec2 m = td_shade_of(mix(3.0, cover * mix(4.3, 13.0, steady), sheet) / dir.y, light_dir);
+    m = mix(vec2(1.0, 0.0), m, mix(0.5 * cover, 1.0, sheet));
+    return vec2(h.x * m.x, h.x * m.y + h.y * (m.x + m.y));
+}
+#else
 // (the optical depth of the high cloud above p, towards the light)
 float td_high_shade_od(vec3 p, vec3 light_dir) {
     if (!td_active() || td_light_down(light_dir)) return 0.0;
@@ -2179,17 +2234,15 @@ float td_mid_shade_od(vec3 p, vec3 light_dir) {
     td_lod = saved_lod;
     return od;
 }
-// (the light that comes through a layer of that depth)
-vec2 td_shade_of(float od, vec3 light_dir) {
-    if (!td_active() || td_light_down(light_dir)) return vec2(1.0, 0.0);
-    float direct = exp(-0.4 * od);
-    float total = 1.0 / (1.0 + 0.1125 * od);
-    // (what a level layer passes on scattered is fed by the light crossing its top: little under a grazing sun)
-    return vec2(direct, max(total - direct, 0.0) * td_grazing(light_dir.y));
+vec2 td_high_shade(vec3 p, vec3 light_dir) {
+    return td_shade_of(td_high_shade_od(p, light_dir), light_dir);
 }
 vec2 td_upper_shade(vec3 p, vec3 light_dir) {
     return td_shade_of(td_mid_shade_od(p, light_dir) + td_high_shade_od(p, light_dir), light_dir);
 }
+#endif
+
+#endif
 
 // A cheaper, softer cloud shadow from the grid alone (three texture reads, no noise), for vertex shaders.
 float td_sun_transmittance_fast(vec3 p, vec3 light_dir) {
@@ -2223,6 +2276,7 @@ float td_ambient_dim_here() {
     return mix(1.0, 0.25, 1.0 - exp(-1.2 * thickness));
 }
 
+#if !defined TD_NO_CLOUD_DRAWING     // (as far as the flashes)
 // --- light ----------------------------------------------------------------------------------
 
 float td_hg(float c, float g) {
@@ -2574,12 +2628,15 @@ vec3 td_flash_light(vec3 p, float density) {
     return TD_FLASH_COLOR * e;
 }
 
+#endif
+
 // How much the flashes now light the land around the player (add to a pack's sky ambient light).
 vec3 td_flash_ambient() {
     if (uWeatherActive < 0.5 || uLightningCount < 0.5) return vec3(0.0);
     return vec3(0.75, 0.8, 1.0) * 1.5 * uLightningAmbient;
 }
 
+#if !defined TD_NO_CLOUD_DRAWING     // (as far as td_march)
 /*
     The glow on the sky of flashes too far for the clouds to be marched (beyond reach blocks): a
     patch of light low over the horizon where the storm is, as wide as its lit cloud and fading
@@ -2772,7 +2829,7 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
         sun *= mix(1.0, td_grazing(L.dir.y), (1.0 - sheet_k) * td_saturate(l.g * 1.2));
         float above = 1.0 - 0.4 * td_saturate((hm - td_mid_base_m()) / TD_MID_THICK);
         // (the cirrus above shades it: less straight sunlight, some of it passed on scattered)
-        if (abs(t - up_at) * mpb > 1500.0) { up = td_shade_of(td_high_shade_od(p, L.dir), L.dir); up_at = t; }
+        if (abs(t - up_at) * mpb > 1500.0) { up = td_high_shade(p, L.dir); up_at = t; }
         // droplets (altocumulus) or ice (altostratus, glaciated elements, their fall streaks): the
         // single scattering through the one's phase or the other's, the rest the same
         // (a thin sheet scatters light many times less than a thick cloud: most escapes it first. Its
@@ -3369,6 +3426,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     return r;
 }
 
+#if !defined TD_NO_MARCH
 /*
     The same, as earlier versions had it: the sun's colour as given, four light steps, fine detail.
     light_dir/light_color: the sun or the moon; sky_color: light from the sky (both linear, in the
@@ -3379,6 +3437,8 @@ TdClouds td_march(vec3 origin, vec3 dir, float max_distance, vec3 light_dir, vec
     return td_render_clouds(origin, dir, max_distance, light_dir, light_color, sky_color, sky_color,
                             deep_only, dither, steps, 4, 1.0, false);
 }
+#endif
+#endif
 
 
 // --- colour that follows the temperature ---------------------------------------------------
