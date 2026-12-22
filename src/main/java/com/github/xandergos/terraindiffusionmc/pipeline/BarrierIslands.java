@@ -22,7 +22,7 @@ import java.util.concurrent.atomic.LongAdder;
  *   shelves the barrier welds to the mainland and stays a beach);</li>
  *   <li>waves dominate: wave height {@code H} (the latitude band of the wave climate, less on sheltered seas) of at
  *   least ~0.4 m and a micro- to meso-tidal range (tide amplitude below ~1.2 m; a smooth regional field);</li>
- *   <li>the coast is soft: no high or steep ground at the mainland shore, no cliffed coast of a planet world, no
+ *   <li>the coast is low and soft: a plain behind the lagoon, no high ground at the shore, no cliffed coast of a planet world, no
  *   sea-level temperature below ~4 degC (sea ice), and no delta-building river within ~10 km.</li>
  * </ul>
  *
@@ -625,6 +625,16 @@ final class BarrierIslands {
         beta = blur(beta, NW, 2f, 5);
         // rocky or high shore: land within 2 cells of the sea standing above ~15-40 m, felt 6 cells out to sea
         float[] rock = new float[NW * NW];
+        // the same for the mean of the land within 8 cells (about 2 km), felt by the barrier in front of that shore: barrier
+        // islands belong to coastal plains
+        float[] plain = new float[NW * NW], isLand = new float[NW * NW], high = new float[NW * NW];
+        for (int q = 0; q < NW * NW; q++)
+            if (Ls[q] > 0f) {
+                plain[q] = Ls[q];
+                isLand[q] = 1f;
+            }
+        plain = blur(plain, NW, 4f, 8);
+        isLand = blur(isLand, NW, 4f, 8);
         for (int a = 2; a < NW - 2; a++)
             for (int b = 2; b < NW - 2; b++) {
                 int q = a * NW + b;
@@ -633,12 +643,16 @@ final class BarrierIslands {
                 for (int da = -2; da <= 2 && !nearSea; da++)
                     for (int db = -2; db <= 2; db++)
                         if (Ls[q + da * NW + db] < 0f) { nearSea = true; break; }
-                if (nearSea) rock[q] = sm(15f, 40f, Ls[q]);
+                if (!nearSea) continue;
+                rock[q] = sm(15f, 40f, Ls[q]);
+                high[q] = sm(15f, 40f, plain[q] / isLand[q]);
             }
         rock = dilate(rock, NW, 6);
+        high = dilate(high, NW, 2);
         // distance to land (m) walking up the background slope, up to LAND_R cells: a barrier needs its
         // mainland (or island) behind the lagoon, not just the crest of an offshore shoal
-        float[] dLand = landDistance(Ls, NW);
+        int[] shore = new int[NW * NW];
+        float[] dLand = landDistance(Ls, NW, shore);
         // the regional fields: climate, waves, tide, rivers, planet cliffs
         long tc = System.nanoTime();
         Coarse cf = coarseFields(p, wi0, wj0, NW, planet, seed);
@@ -656,7 +670,7 @@ final class BarrierIslands {
                 float[] tb = table(H, a0, be);
                 float wl = (D - be * tb[2]) / be;
                 float s = sm(2f, 6f, cf.t[q]) * (1f - sm(1.0f, 1.4f, a0)) * sm(0.3f, 0.5f, H) * sm(250f, 500f, wl)
-                        * (1f - sm(0.7f, 0.85f, rel)) * (1f - sm(0.85f * SHELF_MAX, 1.15f * SHELF_MAX, -SHELF_EDGE / shelf[q])) * (1f - rock[q]) * (1f - cf.cliff[q])
+                        * (1f - sm(0.7f, 0.85f, rel)) * (1f - sm(0.85f * SHELF_MAX, 1.15f * SHELF_MAX, -SHELF_EDGE / shelf[q])) * (1f - Math.max(rock[q], shore[q] < 0 ? 0f : high[shore[q]])) * (1f - cf.cliff[q])
                         * sm(60f, 120f, tb[2])                  // BRIE's barrier drowns (no width left)
                         * (1f - sm(Math.min(1.3f * wl + 600f, 0.75f * LAND_M), Math.min(1.7f * wl + 1500f, LAND_M), dLand[q]));
                 S[q] = s;
@@ -1163,9 +1177,11 @@ final class BarrierIslands {
     /**
      * Metres from each sea cell to land, walking up the smoothed background (the landward direction of the
      * barrier's cross-shore profile) in half-cell steps; at most LAND_R cells. A walk that reaches the crest
-     * of an underwater shoal, or flat ground, never finds land: LAND_R + 1 cells.
+     * of an underwater shoal, or flat ground, never finds land: LAND_R + 1 cells. {@code shore} gets the cell where
+     * each walk comes ashore, or -1.
      */
-    static float[] landDistance(float[] ls, int n) {
+    static float[] landDistance(float[] ls, int n, int[] shore) {
+        java.util.Arrays.fill(shore, -1);
         float far = (LAND_R + 1) * LC * PX;
         float[] d = new float[n * n];
         for (int a = 0; a < n; a++)
@@ -1182,7 +1198,11 @@ final class BarrierIslands {
                     len += 0.5;
                     if (x < 0 || y < 0 || x > n - 1 || y > n - 1) break;
                     double h = bil(ls, n, x, y);
-                    if (h > 0) { v = (float) (len * LC * PX); break; }
+                    if (h > 0) {
+                        v = (float) (len * LC * PX);
+                        shore[a * n + b] = (int) Math.round(x) * n + (int) Math.round(y);
+                        break;
+                    }
                     if (h < top - 0.5) break;
                     top = Math.max(top, h);
                 }
