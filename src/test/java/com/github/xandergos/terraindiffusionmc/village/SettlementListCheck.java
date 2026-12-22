@@ -93,6 +93,28 @@ public class SettlementListCheck {
         return l.get(0);
     }
 
+    private static int rows(boolean sea) {
+        return rows(sea, p -> new int[]{p.s().x(), p.s().z()});
+    }
+
+    private static int shown(boolean sea) {
+        return rows(sea, p -> new int[]{SettlementIndex.about(p.s()).x(), SettlementIndex.about(p.s()).z()});
+    }
+
+    /** Share (%) of the towns inland, or the ports, in the fullest quarter of their cell (a port: of its fifth), across or down: near 25 where they stand anywhere. */
+    private static int rows(boolean sea, java.util.function.Function<SettlementIndex.Placed, int[]> at) {
+        int cell = sea ? SettlementIndex.cellBlocks() : SettlementIndex.coarseBlocks(), eighths = sea ? 40 : 8, n = 0;
+        int[][] in = new int[2][8];
+        for (SettlementIndex.Placed p : SettlementIndex.in(0, 0, 4 * R, 4 * R)) {
+            if (p.s().livelihood().bySea() != sea || !sea && p.s().kind() == SiteKind.LAND) continue;
+            n++;
+            for (int a = 0; a < 2; a++) in[a][Math.floorMod(at.apply(p)[a], cell) * eighths / cell % 8]++;
+        }
+        int most = 0;
+        for (int[] v : in) for (int k = 0; k < 8; k++) most = Math.max(most, v[k] + v[(k + 7) & 7]);
+        return n == 0 ? 100 : 100 * most / n;
+    }
+
     private static List<Path> files(Path dir) throws IOException {
         try (Stream<Path> s = Files.list(dir)) {
             return s.sorted().toList();
@@ -290,6 +312,8 @@ public class SettlementListCheck {
         check("every settlement is found from all its edges, " + lost + " not", lost == 0);
         check("and stands inside the circle a map draws for it", circle);
         check(worked + " places within 3,000 blocks are worked out, the nearest first", worked > 3 && sorted);
+        check(rows(false) + " % of the towns inland and " + rows(true) + " % of the ports would share a row or a column of a map, now " + shown(false) + " % and " + shown(true) + " %",
+                shown(false) < 35 && shown(true) < 35);
         check("each from the ground of one coarse cell, a landing place from a second at most", one);
         check("and within its reach", near);
         SettlementIndex.close();

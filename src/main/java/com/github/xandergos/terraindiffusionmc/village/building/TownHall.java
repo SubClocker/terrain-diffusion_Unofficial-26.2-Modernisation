@@ -287,7 +287,7 @@ final class TownHall {
             a.set(3, bell + open - 1, 0, stair(stone ? l.p.dressedStairs() : l.bracket, Direction.EAST, true));
             if (l.wealth == 0) continue;   // the dial
             boolean seen = true;
-            for (int i = 1; i < 4; i++) seen &= Kit.full(a.at(i, bell - 4, 0)) && k.free(a.px(i, 1), bell - 4, a.pz(i, 1));
+            for (int i = 1; i < 4; i++) { int t = k.roofTopY(a.px(i, 1), a.pz(i, 1)); seen &= Kit.full(a.at(i, bell - 4, 0)) && k.free(a.px(i, 1), bell - 4, a.pz(i, 1)) && (t < bell - 4 || t > 90); }
             if (!seen) continue;
             for (int i = 1; i < 4; i++) for (int y = bell - 4; y < bell - 1; y++) a.set(i, y, 0, B(i == 2 && y == bell - 3 ? "chiseled_quartz_block" : "smooth_quartz"));
             a.set(2, bell - 3, 1, facing(B("polished_blackstone_button"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, AttachFace.WALL));

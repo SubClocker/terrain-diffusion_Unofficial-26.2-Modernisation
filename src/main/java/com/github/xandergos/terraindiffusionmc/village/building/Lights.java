@@ -80,7 +80,7 @@ final class Lights {
         return 5 * Math.floorMod(a + 2 * b, 5) + Math.floorMod(a + 3 * b, 5);
     }
 
-    private int mark() { return k.s.light() >= 100 ? k.s.light() / 100 - 1 : mark(k.worldX(k.w / 2, k.d / 2), k.worldZ(k.w / 2, k.d / 2)); }
+    private int mark() { return k.s.light() % 1000 >= 100 ? k.s.light() / 100 % 10 - 1 : mark(k.worldX(k.w / 2, k.d / 2), k.worldZ(k.w / 2, k.d / 2)); }
 
     /** Height of the lantern's floor above the tower's floor as the site asks for it, 0 where the tower may choose. */
     private int asked() { return k.s.light() % 100; }
@@ -98,7 +98,7 @@ final class Lights {
 
     private static boolean wooden(Skin q) { return q == Skin.BOARDS || q == Skin.RED_BOARDS || q == Skin.SHINGLES; }
 
-    private Cap cap() { double c = k.roll(154); return c < 0.4 ? Cap.CONE : c < 0.8 ? Cap.DOME : Cap.SPIRE; }
+    private Cap cap() { double c = k.roll(154); return c < 0.4 ? Cap.CONE : c < 0.8 || k.s.type() == BuildingType.HARBOUR_LIGHT || asked() > 0 && asked() < 24 ? Cap.DOME : Cap.SPIRE; }   // a spire would weigh a short tower down
 
     /**
      * The tower by its height, the lie of the land, the wealth of the place and the seed: 4.5 to 6 times as high as wide at the foot on a
@@ -115,10 +115,10 @@ final class Lights {
         int r0;
         if (mole) { r0 = 3; high = high > 0 ? Math.max(9, Math.min(26, high)) : (int) Math.round(slim * 7 * (v == 0 ? 1 : 0.72)); }
         else if (high > 0) { r0 = Math.max(3, Math.min(5, (int) Math.round((high / slim - 1) / 2))); high = Math.max(14, Math.min(60, high)); }
-        else { r0 = l.wealth == 2 ? 5 : l.wealth == 1 ? 4 : 3; if (k.roll(157) < 0.3) r0 = Math.max(3, Math.min(5, r0 + (k.roll(159) < 0.5 ? 1 : -1))); high = (int) Math.round(slim * (2 * r0 + 1)); }
+        else { r0 = 3 + (int) (3 * k.roll(157)); high = (int) Math.round(slim * (2 * r0 + 1)); }
         double form = k.roll(153);
         if (!mole && arid && high <= 26 && form < 0.75) return new Tower(sh, Make.DRUM, high > 18 || r0 > 3 ? 4 : 3, high > 18 ? 3 : r0 > 3 ? 4 : 3, high, q, Cap.CUPOLA, colour);
-        if (!mole && l.wealth == 2 && !wooden(q) && k.s.palette().rock() == Province.SOFT_SEDIMENT && high >= 26 && form < 0.45) return new Tower(sh, Make.FRAME, high > 40 ? 9 : high > 32 ? 8 : 7, 3, high, Skin.WHITE, cap(), colour);
+        if (!mole && (k.s.light() >= 1000 || high >= 26 && k.s.light() == 0 && form < 0.3 && !wooden(q) && k.s.palette().rock() == Province.SOFT_SEDIMENT)) return new Tower(sh, Make.FRAME, high > 40 ? 9 : high > 32 ? 8 : 7, 3, high, Skin.WHITE, cap(), colour);
         if (!mole && wooden(q)) { if (high <= 26) return new Tower(sh, form < 0.7 ? Make.SIX : Make.EIGHT, high > 16 ? 5 : 4, 3, high, q, cap(), colour); high = Math.min(high, 34); r0 = Math.max(4, r0); }
         boolean eight = wooden(q) || form < (q == Skin.BRICK ? 0.6 : 0.2);
         int r1 = r0 == 5 || r0 == 4 && k.roll(156) < 0.5 ? 3 : 2;
@@ -226,8 +226,10 @@ final class Lights {
         double q = Stonework.patch(k.worldX(x, z), 0, k.worldZ(x, z), 4, 1, 44);
         if (l.repair < 2 && q < 0.2) return;
         int high = q > 0.6 ? 2 : 1;
-        for (int j = -1; j < high; j++) k.set(x, y + j, z, l.stone.at(x, Math.max(y + j, 1), z));
-        if (q > 0.35 && q < 0.6 || q > 0.8) k.set(x, y + high, z, l.p.rubbleSlab());
+        k.apart(155, () -> {   // a neglected one has gaps
+            for (int j = -1; j < high; j++) k.set(x, y + j, z, l.stone.at(x, Math.max(y + j, 1), z));
+            if (q > 0.35 && q < 0.6 || q > 0.8) k.set(x, y + high, z, l.p.rubbleSlab());
+        });
     }
 
     /** A low wall along the edge of a cliff. */
@@ -236,7 +238,8 @@ final class Lights {
             int g = k.ground(x, z);
             if (g < level - 6 || k.drawn(x, g, z) || k.drawn(x, g - 1, z)) continue;
             int lo = Math.min(Math.min(k.ground(x - 1, z), k.ground(x + 1, z)), Math.min(k.ground(x, z - 1), k.ground(x, z + 1)));
-            if (lo <= g - 4) k.set(x, g, z, k.h(x, 8, z) < (l.repair < 2 ? 0.3 : 0.06) ? null : l.p.rubbleWall());
+            int xx = x, zz = z;
+            if (lo <= g - 4 && k.h(x, 8, z) >= (l.repair < 2 ? 0.3 : 0.06)) k.apart(156, () -> k.set(xx, g, zz, l.p.rubbleWall()));
         }
     }
 
@@ -820,7 +823,7 @@ final class Lights {
         k.set(left ? b : a, 1, d - 1, B("lantern"));
         k.set(e, 0, 3, Inside.barrel());
         k.set(e, 0, 5, Inside.barrel());
-        k.set(e, 1, 5, B(k.roll(159) < 0.5 ? "lantern" : "decorated_pot"));
+        k.set(e, 1, 5, B("lantern"));
         k.set(in, 0, 0, l.p.dressedWall());
         k.set(in, 1, 0, B("lantern"));
         k.animal(out, -1, d - 3, l.p.wood().equals("bamboo") ? "bamboo_raft" : l.p.wood() + "_boat");

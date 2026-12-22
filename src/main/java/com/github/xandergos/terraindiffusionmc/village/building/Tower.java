@@ -595,7 +595,7 @@ final class Tower {
         k.set(cx, h - 1, cz, tread);
         // ---- the glass
         String c = capStem(l, mark, wooden || l.wealth == 0);
-        BlockState sill = wooden || l.wealth == 0 ? B(mark == 0 ? "mangrove_planks" : "pale_oak_planks") : mark == 0 ? B("polished_cinnabar") : mark == 1 ? B("polished_deepslate") : B("smooth_quartz"), glass = B(k.s.type() != BuildingType.HARBOUR_LIGHT || k.s.light() < 100 ? "glass" : mark == 0 ? "red_stained_glass" : mark == 2 ? "green_stained_glass" : "glass");   // red and green tell the two sides of a harbour mouth
+        BlockState sill = wooden || l.wealth == 0 ? B(mark == 0 ? "mangrove_planks" : "pale_oak_planks") : mark == 0 ? B("polished_cinnabar") : mark == 1 ? B("polished_deepslate") : B("smooth_quartz"), glass = B(k.s.type() != BuildingType.HARBOUR_LIGHT || k.s.light() % 1000 < 100 ? "glass" : mark == 0 ? "red_stained_glass" : mark == 2 ? "green_stained_glass" : "glass");   // red and green tell the two sides of a harbour mouth
         for (int x = -rl; x <= rl; x++) for (int z = -rl; z <= rl; z++) {
             if (!disc(full(rl), x, z)) continue;
             boolean out = lip(full(rl), x, z) || rl > 2 && hidden(x, z);   // in the narrow lantern the stair comes up through its corners

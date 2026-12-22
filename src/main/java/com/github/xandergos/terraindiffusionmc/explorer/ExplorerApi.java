@@ -184,7 +184,7 @@ final class ExplorerApi {
             return;
         } catch (Exception e) {
             LOG.warn("explorer layer tile failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
             return;
         }
         if (ExplorerWants.waiting()) sendPacked(ex, ExplorerRender.pack(png), !weather && ExplorerTiles.worldKey().equals(q.get("w")));
@@ -211,7 +211,7 @@ final class ExplorerApi {
             sendPacked(ex, ExplorerRender.pack(png), !weather && ExplorerTiles.worldKey().equals(q.get("wk")));
         } catch (Exception e) {
             LOG.warn("explorer world layers failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
     }
 
@@ -329,7 +329,7 @@ final class ExplorerApi {
             throw e;
         } catch (Exception e) {
             LOG.warn("explorer river place failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
     }
 
@@ -495,7 +495,7 @@ final class ExplorerApi {
             // the pointer has moved on
         } catch (Exception e) {
             LOG.warn("explorer point failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
     }
 
@@ -527,7 +527,7 @@ final class ExplorerApi {
             ExplorerServer.sendJson(ex, 200, ExplorerTime.day(phi, Double.NaN, clock));
         } catch (Exception e) {
             LOG.warn("explorer sun failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
     }
 
@@ -687,7 +687,7 @@ final class ExplorerApi {
             ExplorerServer.sendJson(ex, 200, m);
         } catch (Exception e) {
             LOG.warn("explorer wind failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
     }
 
@@ -721,7 +721,7 @@ final class ExplorerApi {
             ExplorerServer.sendJson(ex, 200, m);
         } catch (Exception e) {
             LOG.warn("explorer features failed", e);
-            ExplorerServer.sendError(ex, 500, String.valueOf(e.getMessage()));
+            ExplorerServer.sendError(ex, 500, ExplorerServer.say(e));
         }
     }
 

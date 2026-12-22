@@ -483,6 +483,7 @@ final class BlockModels {
     }
 
     private static void tint(Quad q, String n) {
+        if (n.equals("stonecutter")) return;   // its saw has an index, but the game gives it no colour
         if (n.equals("spruce_leaves")) { q.tint = TINT_FIXED; q.fixed = 0x619961; }
         else if (n.equals("birch_leaves")) { q.tint = TINT_FIXED; q.fixed = 0x80A755; }
         else if (n.equals("lily_pad")) { q.tint = TINT_FIXED; q.fixed = 0x208030; }

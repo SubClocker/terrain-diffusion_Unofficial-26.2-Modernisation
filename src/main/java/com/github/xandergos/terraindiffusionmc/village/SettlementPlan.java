@@ -136,10 +136,13 @@ public final class SettlementPlan {
         return inGrid(x, z) ? kind[(z - gz0) * gw + (x - gx0)] : Layout.NONE;
     }
 
-    /** Whether column (x, z) is built on (streets, plots, yards, gardens, quays...) or within {@code pad} of it. */
+    /** Whether column (x, z) is built on (streets, plots, yards, gardens, quays...) or within {@code pad} of it (at most 60). */
     public boolean builtNear(int x, int z, int pad) {
-        for (int dz = -pad; dz <= pad; dz++)
-            for (int dx = -pad; dx <= pad; dx++) if (kindAt(x + dx, z + dz) != Layout.NONE) return true;
+        int a = Math.max(0, x - pad - gx0), b = Math.min(gw - 1, x + pad - gx0), c = Math.max(0, z - pad - gz0), d = Math.min(gh - 1, z + pad - gz0);
+        if (a > b || c > d) return false;
+        byte[] far = lazyFar;
+        if (far == null) lazyFar = far = far();
+        for (int i = c * gw + a, end = d * gw + a; i <= end; i += gw) if (far[i] <= b - a) return true;
         return false;
     }
 
@@ -176,6 +179,22 @@ public final class SettlementPlan {
         java.util.BitSet b = new java.util.BitSet(d.length);
         for (int i = 0; i < d.length; i++) if (d[i] <= 3 * CLEARING) b.set(i);
         return b;
+    }
+
+    /**
+     * From each column eastwards to the next one built on, at most 127: fields and lanes ask for some hundred thousand
+     * squares, and a row of one is settled by this at one look. Made when first asked for, after {@link #kind}.
+     */
+    private volatile byte[] lazyFar;
+
+    private byte[] far() {
+        byte[] f = new byte[kind.length];
+        for (int i = f.length - 1, n = 127; i >= 0; i--) {
+            if (i % gw == gw - 1) n = 127;
+            n = kind[i] != Layout.NONE ? 0 : Math.min(127, n + 1);
+            f[i] = (byte) n;
+        }
+        return f;
     }
 
     /** Whether (x, z) is worked land, more than {@link #VILLAGE_PAD} blocks from anything built. */
