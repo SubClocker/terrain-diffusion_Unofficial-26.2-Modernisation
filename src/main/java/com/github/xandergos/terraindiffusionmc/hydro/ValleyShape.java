@@ -32,6 +32,9 @@ final class ValleyShape {
     /** How much steeper than its material holds a side may be made to meet the ground, in steps. */
     private static final float[] STEEPER = {1f, 1.35f, 1.8f, 2.4f, 3.2f, 4.5f};
 
+    /** Depth over a river's mouth bar, as a share of its channel's (Edmonds and Slingerland 2007). */
+    private static final float MOUTH_BAR = 0.4f;
+
     private ValleyShape() {
     }
 
@@ -116,7 +119,7 @@ final class ValleyShape {
             most[k] = r.detail[k] <= 0f ? bank[k] : Math.max(most[k], bank[k]);
             lim[k] = limit(r, k, ci, cj);
         }
-        RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, r.level, r.halfWidth, r.depth, most, lim, r.mouth, r.along,
+        RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, r.level, r.halfWidth, r.mouth ? shoal(r) : r.depth, most, lim, r.mouth, r.along,
                 r.curvature, r.braid, r.detail);
         o.junction = r.junction;
         o.discharge = r.discharge;
@@ -128,6 +131,24 @@ final class ValleyShape {
         o.side = side;
         o.fill = fill;
         return o;
+    }
+
+    /**
+     * The depth of a river's channel where it ends in the sea: over its last three widths it
+     * shoals to its mouth bar. The jet of a river slows and drops its load there, and the bar stops
+     * growing outwards once the water over it is about 40 % of the channel's depth (Edmonds &
+     * Slingerland 2007). Without it the channel ended in the sea floor as a pit with a round end.
+     */
+    private static float[] shoal(RiverRouter.Reach r) {
+        int e = r.n - 1;
+        float span = Math.min(6f * r.halfWidth[e], 0.3f * r.along[e]);
+        if (r.kind == RiverRouter.OXBOW || !(span > 0f)) return r.depth;
+        float[] d = r.depth.clone();
+        for (int k = e; k >= 0 && r.along[e] - r.along[k] < span; k--) {
+            float u = RiverRouter.smoothstepPublic((r.along[e] - r.along[k]) / span);
+            d[k] *= 1f - (1f - MOUTH_BAR) * (1f - u) * r.detail[k];
+        }
+        return d;
     }
 
     /**

@@ -305,6 +305,8 @@ Where a river reaches the open sea:
   spreads into braided threads fanning out over its last kilometre or so.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
   shore without a bank holding it up.
+- **Mouth bar.** Over its last three widths the channel shoals to 40 % of its depth, the depth at which the bar a
+  river drops at its mouth stops growing (Edmonds and Slingerland 2007).
 
 ## Lakes and salt pans
 
@@ -450,6 +452,9 @@ Each world keeps the river generation of the terrain version it was created with
 - **Rivers in terrain version 4 are still being refined.** Fixes in progress (river courses through lakes,
   confluences, small streams cutting less) change river output; the intent is to release them as a new terrain
   version so existing worlds keep the rivers they were created with.
+- Rivers of new worlds (relief version 7) were changed in place in December 2026: their bends, long profile, banks and
+  mouths. A world created with an earlier build of that version can show seams along its rivers between old and new
+  chunks.
 - A river fix ("no single blocks standing out of the water") changed terrain version 4 rivers in place after version 4
   had shipped, so a version 4 world created with a build from the early hours (UTC) of 6 December 2026 can show seams
   along rivers.
@@ -475,7 +480,10 @@ W.J. (2000), *Interpreting avulsion process from ancient alluvial sequences*, GS
 Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769-793; Hickin, E.J. and Nanson, G.C.
 (1975), *The character of channel migration on the Beatton River, northeast British Columbia, Canada*, GSA Bulletin
 86(4), 487-494; Dubins, L.E. (1957), *On curves of minimal length with a constraint on average curvature, and with
-prescribed initial and terminal positions and tangents*, American Journal of Mathematics 79(3), 497-516. Flood plains and valley sides: Rosgen (1994), above.
+prescribed initial and terminal positions and tangents*, American Journal of Mathematics 79(3), 497-516. Flood plains
+and valley sides: Rosgen (1994), above. Mouth bars: Edmonds, D.A. and Slingerland, R.L. (2007), *Mechanics of river mouth
+bar formation: implications for the morphodynamics of delta distributary networks*, Journal of Geophysical Research 112,
+F02034.
 
 The river current: Manning's equation with Strickler's roughness; Arcement, G.J. and Schneider, V.R. (1989), *Guide for
 selecting Manning's roughness coefficients for natural channels and flood plains*, USGS Water-Supply Paper 2339; Jarrett,
