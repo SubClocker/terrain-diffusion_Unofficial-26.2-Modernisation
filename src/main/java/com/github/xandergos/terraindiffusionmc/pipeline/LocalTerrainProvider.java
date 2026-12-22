@@ -1393,17 +1393,7 @@ public final class LocalTerrainProvider {
     /** Bilinearly upsample the first {@code channels} planes of a (C, nH, nW) array and crop to (channels, H, W). */
     private static float[] upsampleChannels(float[] climNative, int channels, int nH, int nW,
                                             int cropI1, int cropJ1, int H, int W, int upH, int upW) {
-        float[] result = new float[channels * H * W];
-        for (int ch = 0; ch < channels; ch++) {
-            float[][] chNative = new float[nH][nW];
-            for (int r = 0; r < nH; r++)
-                System.arraycopy(climNative, ch * nH * nW + r * nW, chNative[r], 0, nW);
-            float[][] chUp = LaplacianUtils.bilinearResize(chNative, upH, upW);
-            for (int r = 0; r < H; r++)
-                for (int c = 0; c < W; c++)
-                    result[ch * H * W + r * W + c] = chUp[cropI1 + r][cropJ1 + c];
-        }
-        return result;
+        return LaplacianUtils.bilinearCrop(climNative, channels, nH, nW, upH, upW, cropI1, cropJ1, H, W);
     }
 
     /** Crop a (C, srcH, srcW) row-major array to (C, H, W) starting at (r0, c0). */

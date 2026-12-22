@@ -249,14 +249,20 @@ public final class WorldPipeline implements AutoCloseable {
      * elevation the decoder adds detail to. Cheap once the latents of the area exist.
      */
     public float[] getLowfreqElevation(int li0, int lj0, int li1, int lj1) {
-        FloatTensor s = latents.getSlice(new int[]{0, li0, lj0}, new int[]{6, li1, lj1});
-        int n = (li1 - li0) * (lj1 - lj0);
+        float[] out = lowfreq(latents, li0, lj0, li1 - li0, lj1 - lj0);
+        for (int i = 0; i < out.length; i++) out[i] = Math.signum(out[i]) * out[i] * out[i];
+        return out;
+    }
+
+    /** The low-frequency channel (signed square root of metres) of {@code lH x lW} latent pixels from (li, lj): channel 4 over the weight. */
+    private static float[] lowfreq(InfiniteTensor latents, int li, int lj, int lH, int lW) {
+        int n = lH * lW;
+        // the channel and the weight alone: the other four are the decoder's
+        float[] v = latents.getSlice(new int[]{4, li, lj}, new int[]{6, li + lH, lj + lW}).data;
         float[] out = new float[n];
-        for (int i = 0; i < n; i++) {
-            float wt = s.data[5 * n + i];
-            float v = (wt > 1e-6f) ? s.data[4 * n + i] / wt : 0f;
-            v = v * LOWFREQ_STD + LOWFREQ_MEAN;
-            out[i] = Math.signum(v) * v * v;
+        for (int p = 0; p < n; p++) {
+            float w = v[n + p];
+            out[p] = ((w > 1e-6f) ? v[p] / w : 0f) * LOWFREQ_STD + LOWFREQ_MEAN;
         }
         return out;
     }
@@ -995,41 +1001,41 @@ public final class WorldPipeline implements AutoCloseable {
         int pH = pi2 - pi1, pW = pj2 - pj1;
 
         // Residual slice (2, pH, pW)
-        FloatTensor resSlice = residual.getSlice(new int[]{0, pi1, pj1}, new int[]{2, pi2, pj2});
-        float[][] residualP = new float[pH][pW];
-        for (int r = 0; r < pH; r++)
-            for (int c = 0; c < pW; c++) {
-                float w = resSlice.data[pH * pW + r * pW + c];
-                float v = (w > 1e-6f) ? resSlice.data[r * pW + c] / w : 0f;
-                residualP[r][c] = v * RESIDUAL_STD + RESIDUAL_MEAN;
-            }
+        float[] residualP = residual.getSlice(new int[]{0, pi1, pj1}, new int[]{2, pi2, pj2}).data;
+        for (int p = 0, n = pH * pW; p < n; p++) {
+            float w = residualP[n + p];
+            float v = (w > 1e-6f) ? residualP[p] / w : 0f;
+            residualP[p] = v * RESIDUAL_STD + RESIDUAL_MEAN;
+        }
 
-        // Latent slice (6, lH, lW)
+        // Low frequencies from the latent slice (6, lH, lW)
         int lH = pH / lc, lW = pW / lc;
-        FloatTensor latSlice = latents.getSlice(
-                new int[]{0, pi1 / lc, pj1 / lc}, new int[]{6, pi2 / lc, pj2 / lc});
-        float[][] lowfreqP = new float[lH][lW];
-        for (int r = 0; r < lH; r++)
-            for (int c = 0; c < lW; c++) {
-                float w = latSlice.data[5 * lH * lW + r * lW + c];
-                float v = (w > 1e-6f) ? latSlice.data[4 * lH * lW + r * lW + c] / w : 0f;
-                lowfreqP[r][c] = v * LOWFREQ_STD + LOWFREQ_MEAN;
-            }
+        float[] lowfreqP = lowfreq(latents, pi1 / lc, pj1 / lc, lH, lW);
 
-        float[][] newLowres = LaplacianUtils.laplacianDenoise(residualP, lowfreqP, sigma);
-        float[][] elevP = LaplacianUtils.laplacianDecode(residualP, newLowres);
-
+        // laplacian_denoise, then laplacian_decode of the finished window alone (the padding only feeds the blur)
+        float[] newLowres = LaplacianUtils.laplacianDenoise(residualP, pH, pW, lowfreqP, lH, lW, sigma);
         int oi = i1 - pi1, oj = j1 - pj1, H = i2 - i1, W = j2 - j1;
-        float[] flat = new float[H * W];
-        for (int r = 0; r < H; r++)
-            for (int c = 0; c < W; c++) {
-                float es = elevP[oi + r][oj + c];
-                flat[r * W + c] = (float) (Math.signum(es) * es * es);
-            }
+        Resample.Bilinear up = new Resample.Bilinear(newLowres, 0, lW,
+                Resample.Axis.resize(lH, pH, oi, H), Resample.Axis.resize(lW, pW, oj, W));
+        float[] flat = new float[H * W], lowUp = new float[W];
         PlanetMap pm = conditioning.planet();
+        // the square roots of the ground and the residual in them, which the polar ice needs
+        float[] elevS = pm != null ? new float[H * W] : null, fine = pm != null ? new float[H * W] : null;
+        for (int r = 0; r < H; r++) {
+            up.row(r, lowUp, 0);
+            int o = (oi + r) * pW + oj, q = r * W;
+            for (int c = 0; c < W; c++) {
+                float es = residualP[o + c] + lowUp[c];
+                flat[q + c] = Math.signum(es) * es * es;
+            }
+            if (pm != null) {
+                for (int c = 0; c < W; c++) elevS[q + c] = residualP[o + c] + lowUp[c];
+                System.arraycopy(residualP, o, fine, q, W);
+            }
+        }
         if (pm != null) {
             polarCap(pm, flat, i1, H, W);
-            polarIce(pm, flat, elevP, residualP, oi, oj, i1, j1, H, W);
+            polarIce(pm, flat, elevS, fine, i1, j1, H, W);
         }
         return flat;
     }
@@ -1068,8 +1074,7 @@ public final class WorldPipeline implements AutoCloseable {
      * The model's relief fades out within 6 cells of the pole line, so the pole line is the ice surface at the pole
      * for every column (and the ground runs on unchanged over it).
      */
-    private static void polarIce(PlanetMap pm, float[] flat, float[][] elevP, float[][] residualP, int oi, int oj,
-                                 int i1, int j1, int H, int W) {
+    private static void polarIce(PlanetMap pm, float[] flat, float[] elevS, float[] residualS, int i1, int j1, int H, int W) {
         int pole = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.POLE_PX;
         int period = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.PERIOD_PX;
         int cell = pole / PlanetMap.ZP;
@@ -1096,7 +1101,7 @@ public final class WorldPipeline implements AutoCloseable {
                 if (!PolarContinent.inside(x, y)) continue;
                 int k = r * W + c;
                 double e = flat[k];
-                double lo = elevP[oi + r][oj + c] - residualP[oi + r][oj + c];
+                double lo = elevS[k] - residualS[k];
                 double fine = e - Math.signum(lo) * lo * lo;
                 double out = e;
                 double wi = smoothstep(15, 50, pc.iceDistance(x, y)) * (1 - pc.iceFree(x, y));
@@ -1179,7 +1184,6 @@ public final class WorldPipeline implements AutoCloseable {
         // Windowed lapse-rate regression
         float[][][] lbt = LaplacianUtils.localBaselineTemperature(
                 to2D(coarseMap[2], cH, cW), to2D(coarseElev, cH, cW), win, 0.02f);
-        int lH = lbt[0].length, lW = lbt[0][0].length;
 
         // Central coarse (crop pad pixels from each side)
         int cenPad = win / 2;
@@ -1190,27 +1194,21 @@ public final class WorldPipeline implements AutoCloseable {
             centralCoarse[ch] = cropArray(full, cenPad, cenPad, cenH, cenW);
         }
 
-        // Bilinear upsample to native resolution
+        // Bilinear upsample to native resolution, plane by plane
+        // fractional index into lbt/centralCoarse arrays (matches Python's u = (ii+0.5)/S - ci1 + 0.5)
+        float[] gridY = new float[H], gridX = new float[W];
+        for (int r = 0; r < H; r++) gridY[r] = (i1 + r + 0.5f) / S - ci1 + 0.5f;
+        for (int c = 0; c < W; c++) gridX[c] = (j1 + c + 0.5f) / S - cj1 + 0.5f;
         float[] climate = new float[5 * H * W];
-        for (int r = 0; r < H; r++) {
-            // fractional index into lbt/centralCoarse arrays (matches Python's u = (ii+0.5)/S - ci1 + 0.5)
-            float gridY    = (i1 + r + 0.5f) / S - ci1 + 0.5f;
-            float cenGridY = gridY;
-            for (int c = 0; c < W; c++) {
-                float gridX    = (j1 + c + 0.5f) / S - cj1 + 0.5f;
-                float cenGridX = gridX;
-
-                float tBase = bilinearSample2D(lbt[0], lH, lW, gridY, gridX);
-                float beta  = bilinearSample2D(lbt[1], lH, lW, gridY, gridX);
-                float tempReal = tBase + beta * Math.max(0f, elevFlat[r * W + c]);
-
-                climate[r * W + c]             = tempReal;
-                climate[H * W + r * W + c]     = bilinearSample2D(centralCoarse[3], cenH, cenW, cenGridY, cenGridX);
-                climate[2 * H * W + r * W + c] = bilinearSample2D(centralCoarse[4], cenH, cenW, cenGridY, cenGridX);
-                climate[3 * H * W + r * W + c] = bilinearSample2D(centralCoarse[5], cenH, cenW, cenGridY, cenGridX);
-                climate[4 * H * W + r * W + c] = beta;
-            }
+        float[][][] planes = {lbt[0], centralCoarse[3], centralCoarse[4], centralCoarse[5], lbt[1]};
+        for (int k = 0; k < 5; k++) {
+            float[][] g = planes[k];
+            int gW = g[0].length;
+            Resample.Bilinear up = new Resample.Bilinear(LaplacianUtils.flat(g), 0, gW, Resample.Axis.at(gridY, g.length), Resample.Axis.at(gridX, gW));
+            for (int r = 0; r < H; r++) up.row(r, climate, (k * H + r) * W);
         }
+        // the temperature at the ground: at sea level, plus the lapse rate times the height
+        for (int p = 0, n = H * W; p < n; p++) climate[p] = climate[p] + climate[4 * n + p] * Math.max(0f, elevFlat[p]);
         return climate;
     }
 
@@ -1266,16 +1264,6 @@ public final class WorldPipeline implements AutoCloseable {
         float[][] out = new float[H][W];
         for (int r = 0; r < H; r++) System.arraycopy(src[r + r0], c0, out[r], 0, W);
         return out;
-    }
-
-    static float bilinearSample2D(float[][] src, int H, int W, float gy, float gx) {
-        float y = Math.max(0f, Math.min(H - 1f, gy));
-        float x = Math.max(0f, Math.min(W - 1f, gx));
-        int y0 = (int) y, y1 = Math.min(H - 1, y0 + 1);
-        int x0 = (int) x, x1 = Math.min(W - 1, x0 + 1);
-        float wy = y - y0, wx = x - x0;
-        return (1-wy)*(1-wx)*src[y0][x0] + (1-wy)*wx*src[y0][x1]
-             + wy*(1-wx)*src[y1][x0] + wy*wx*src[y1][x1];
     }
 
     @Override
