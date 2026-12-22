@@ -525,7 +525,7 @@ public final class WeatherModel {
 
         // the season (Seasons): the day's mean against the year's, the share of the year's rain that falls now
         // (sP, mean 1 over the year) and the sun's strength
-        float season = 0f, seaSeason = 0f, sP = 1f, sun = 1f, phi = 45f, regime = 0f;
+        float season = 0f, seaSeason = 0f, sP = 1f, sun = 1f, phi = 45f, regime = 0f, swing = 0f;
         // a planet: the southern hemisphere has the opposite season, and the sun its true latitude
         double planetLat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
         double doyCal = doy;
@@ -537,16 +537,18 @@ public final class WeatherModel {
         final double dN = doyCal, dS = eqBlend ? (doyCal + 182.5) % 365.0 : doyCal;
         float sPN = 1f, sPS = 1f;
         if (!Double.isNaN(doy)) {
-            float ac = Seasons.climateAmplitude(tStd, temp, precip, h), t0 = Seasons.t0(temp, h);
-            season = Seasons.tempOffset(doy, ac);
+            swing = Seasons.climateAmplitude(tStd, temp, precip, h);
+            float t0 = Seasons.t0(temp, h);
+            season = Seasons.tempOffset(doy, swing);
             seaSeason = Seasons.seaOffset(doy, temp);
             if (eqBlend) {
-                season = (1 - wS) * Seasons.tempOffset(dN, ac) + wS * Seasons.tempOffset(dS, ac);
+                season = (1 - wS) * Seasons.tempOffset(dN, swing) + wS * Seasons.tempOffset(dS, swing);
                 seaSeason = (1 - wS) * Seasons.seaOffset(dN, temp) + wS * Seasons.seaOffset(dS, temp);
             }
-            regime = Seasons.regime(t0, ac, precip, temp, pCv);
+            float[] land = LandWind.at(x, z);
+            regime = Seasons.regime(t0, swing, precip, temp, pCv, land[0], land[1]);
             sP = Seasons.precipFactor(doy, regime);
-            phi = Double.isNaN(planetLat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(planetLat);
+            phi = Double.isNaN(planetLat) ? Seasons.phiEff(t0, swing) : (float) Math.abs(planetLat);
             sun = Seasons.sunFactor(doy, phi);
             if (eqBlend) {
                 sPN = Seasons.precipFactor(dN, regime);
@@ -626,7 +628,8 @@ public final class WeatherModel {
 
         // the rain: the day's rate on rain areas sized to the observed share of wet hours, with observed intensities
         // inside them (rainLevel); frac (with today's slope and shadow) shapes the cloud around them as before
-        float rain = rainLevel(m, tex, dayRate, tDay);
+        double moist = below(m, tex);
+        float rain = rainLevel(moist, dayRate, tDay);
         target0 = (float) rainShare(dayRate, tDay);
         // the ascent: strongest in the rain areas (r₀²), weak over the cloud shield around them (twice their area), where
         // the rising air approaching the rain is brought to saturation (closure: frontal cloud shields are about twice
@@ -649,8 +652,8 @@ public final class WeatherModel {
                 : airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), (float) (t / WARM_S)),
                 wW, ax, az, bx, bz, cm);
         float spell = eqBlend
-                ? (1 - wS) * Seasons.spell(dN, phi, 6f * warmN, temp + season) + wS * Seasons.spell(dS, phi, 6f * warmN, temp + season)
-                : Seasons.spell(doy, phi, 6f * warmN, temp + season);
+                ? (1 - wS) * Seasons.spell(dN, swing, warmN, moist, temp + season, h) + wS * Seasons.spell(dS, swing, warmN, moist, temp + season, h)
+                : Seasons.spell(doy, swing, warmN, moist, temp + season, h);
         float aridity = clamp01((1200f - Math.min(precip, pEff)) / 1000f);
         float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
         float anomaly = spell + season - RAIN_COOLING * rain + diurnal;
@@ -842,7 +845,7 @@ public final class WeatherModel {
 
     /** Share of the hours with at least 0.1 mm/h at a mean rate (mm/h) on a day of mean temperature tDay. */
     public static double rainShare(double rate, double tDay) {
-        return rate > 0 ? Math.min(SHARE_CAP, rate / wetIntensity(tDay)) : 0.0;
+        return rate > 0 ? Math.min(SHARE_CAP, rate / Math.max(LAM_G[LAM_MIN], wetIntensity(tDay))) : 0.0;
     }
 
     /** log λ (mm/h) of the Weibull scale for the table below. */
@@ -850,14 +853,22 @@ public final class WeatherModel {
     private static final int LAM_N = 240;
     /** G(λ) = E[min(X, P_TOP)] / P(X ≥ WET_MM): the mean wet-hour rate a scale λ gives (the rising branch). */
     private static final double[] LAM_G = new double[LAM_N + 1];
+    /** E[min(X, P_TOP)]: the mean rate (mm/h) over a rain area of scale λ, its nearly dry parts included. */
+    private static final double[] LAM_E = new double[LAM_N + 1];
+    /** Most of the field that rain areas may cover. */
+    private static final double AREA_MAX = 0.9;
     private static final int LAM_MIN;
 
     static {
         int best = 0;
         for (int i = 0; i <= LAM_N; i++) {
             double lam = Math.exp(LAM_LO + (LAM_HI - LAM_LO) * i / LAM_N);
-            double mean = 0, n = 400, dx = P_TOP / n;
-            for (int j = 0; j < n; j++) mean += survive((j + 0.5) * dx, lam) * dx;   // E[min(X, c)] = ∫0^c S
+            double mean = 0, n = 400;
+            for (int j = 0; j < n; j++) {   // E[min(X, c)] = ∫0^c S, in steps that are fine where the rates are small
+                double v = (j + 0.5) / n;
+                mean += survive(P_TOP * v * v * v, lam) * 3 * P_TOP * v * v / n;
+            }
+            LAM_E[i] = mean;
             LAM_G[i] = mean / Math.max(1e-300, survive(WET_MM, lam));
             if (LAM_G[i] < LAM_G[best]) best = i;
         }
@@ -868,18 +879,22 @@ public final class WeatherModel {
         return Math.exp(-Math.pow(x / lam, WEIBULL_K));
     }
 
-    /** The Weibull scale whose wet-hour mean (capped at the top level) is I mm/h. */
-    private static double lambdaFor(double I) {
-        int lo = LAM_MIN, hi = LAM_N;
-        if (I <= LAM_G[lo]) return Math.exp(LAM_LO + (LAM_HI - LAM_LO) * lo / LAM_N);
-        if (I >= LAM_G[hi]) return Math.exp(LAM_HI);
+    private static double mean(double k) {
+        int i = Math.min(LAM_N - 1, (int) k);
+        return LAM_E[i] + (LAM_E[i + 1] - LAM_E[i]) * (k - i);
+    }
+
+    /** Where in a rising table a value stands: its index and the way to the next one, from {@code lo} on. */
+    private static double seek(double[] of, double v, int lo) {
+        int hi = LAM_N;
+        if (v <= of[lo]) return lo;
+        if (v >= of[hi]) return hi;
         while (hi - lo > 1) {
             int mid = (lo + hi) >>> 1;
-            if (LAM_G[mid] < I) lo = mid;
+            if (of[mid] < v) lo = mid;
             else hi = mid;
         }
-        double f = (I - LAM_G[lo]) / (LAM_G[hi] - LAM_G[lo]);
-        return Math.exp(LAM_LO + (LAM_HI - LAM_LO) * (lo + f) / LAM_N);
+        return lo + (v - of[lo]) / (of[hi] - of[lo]);
     }
 
     /** Share of the moving field below m (the inverse of the quantile table). */
@@ -899,18 +914,21 @@ public final class WeatherModel {
     }
 
     /**
-     * Rain level (0..1, rain = sqrt(P / 8 mm/h)) at moisture m: the rate (mm/h) falls on the share of the moving field
+     * Rain level (0..1, rain = sqrt(P / 8 mm/h)) where the share u of the moving field is moister ({@link #below}): the rate (mm/h) falls on the share of the moving field
      * with the lowest moisture, sized so that the hours of at least 0.1 mm/h are rate / wetIntensity of the observed
      * share; inside, the rate grows from nothing at the edge to the cores along the Weibull quantiles (the field's
-     * moisture ranks the place within the rain area), so that its mean over the field is the rate: the long-run total is
-     * the climate's (P = moisture convergence + evaporation), never more.
+     * moisture ranks the place within the rain area). The area is the one that gives the rate as its mean over the field;
+     * where that would be more than {@link #AREA_MAX} of it (a wet month in the cold, whose rain is light), it rains
+     * harder instead. So the long-run total is the climate's (P = moisture convergence + evaporation), wet or dry, warm or cold.
      */
-    private float rainLevel(float m, boolean tex, double rate, double tDay) {
+    private static float rainLevel(double u, double rate, double tDay) {
         if (!(rate > 1e-6)) return 0f;
-        double f = rainShare(rate, tDay);
-        double lam = lambdaFor(rate / f);
-        double area = Math.min(0.9, f / survive(WET_MM, lam));
-        double u = below(m, tex);
+        double k = seek(LAM_G, rate / rainShare(rate, tDay), LAM_MIN), area = rate / mean(k);
+        if (area > AREA_MAX) {
+            area = AREA_MAX;
+            k = seek(LAM_E, rate / area, 0);
+        }
+        double lam = Math.exp(LAM_LO + (LAM_HI - LAM_LO) * k / LAM_N);
         if (u >= area) return 0f;
         double p = lam * Math.pow(-Math.log(Math.max(1e-6, u / area)), 1.0 / WEIBULL_K);
         return (float) Math.sqrt(Math.min(P_TOP, p) / P_TOP);
@@ -931,5 +949,98 @@ public final class WeatherModel {
             sv += u[1] / Math.max(1e-6, us) * speed;
         }
         return new double[]{su / Math.max(1, epochs), sv / Math.max(1, epochs)};
+    }
+
+    // ------------------------------------------------------------------
+    // The past weather of one place (the snowpack's history, weather.snow)
+    // ------------------------------------------------------------------
+
+    /**
+     * What {@link #past} needs of a place, worked out once: world metres, its climate (mean annual precipitation mm and
+     * temperature degC at the ground elevation h), seasonal half-range (K), rain regime and the sun's effective latitude.
+     */
+    public record Place(double x, double z, float precip, float temp, float h, float amplitude, float regime, float phi) {
+    }
+
+    /** The place at world metres (x, z) with this climate (NaN where unknown, as in {@link #forcing}). */
+    public static Place place(double x, double z, float precip, float temp, float h, float tStd, float pCv) {
+        if (Float.isNaN(precip)) precip = 700f;
+        if (Float.isNaN(temp)) temp = 10f;
+        float ac = Seasons.climateAmplitude(tStd, temp, precip, h), t0 = Seasons.t0(temp, h);
+        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        float[] land = LandWind.at(x, z);
+        return new Place(x, z, precip, temp, h, ac, Seasons.regime(t0, ac, precip, temp, pCv, land[0], land[1]),
+                Double.isNaN(lat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(lat));
+    }
+
+    /** Game seconds in a model year: times before the world began are read this many whole years later. */
+    private static final double YEAR_S = 365.0 * 1200.0;
+
+    /**
+     * Rain and temperature of {@link #forcing} at a place and game second t, for many moments at one place (the
+     * snowpack runs a winter of them): the same moving systems, seasons and spells, without the terrain's effect on the
+     * cloud, without the fields nothing on the ground needs, and never from a planet's GCM, which only knows its present.
+     * Any thread; t may be negative.
+     *
+     * @param day phase of the day-night swing at the place's own time of day then ({@link SolarTime#dayPhase})
+     * @param doy day of the year of the calendar
+     * @param out {rain level 0..1, temperature departure from the annual mean (K, day-night swing included), the
+     *            day-night part, cloud of the systems 0..1}
+     */
+    public void past(Place p, double t, float day, double doy, float[] out) {
+        if (t < 0) t += Math.ceil(-t / YEAR_S) * YEAR_S;
+        final double x = p.x, z = p.z;
+        double[] d = displacement(t);
+        if (systemSpeedup != 1.0) d = new double[]{d[0] * systemSpeedup, d[1] * systemSpeedup};
+        final double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
+        final double doyCal = doy;
+        doy = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.seasonDoy(doy, z);
+        final boolean eqBlend = !Double.isNaN(doy) && !Double.isNaN(lat) && Math.abs(lat) < 8;
+        final float wS = eqBlend ? (float) com.github.xandergos.terraindiffusionmc.world.WorldPlanet.southWeight(lat) : 0f;
+        final double dN = doyCal, dS = eqBlend ? (doyCal + 182.5) % 365.0 : doyCal;
+        float season = 0f, sP = 1f, sPN = 1f, sPS = 1f, sun = 1f;
+        if (eqBlend) {
+            season = (1 - wS) * Seasons.tempOffset(dN, p.amplitude) + wS * Seasons.tempOffset(dS, p.amplitude);
+            sPN = Seasons.precipFactor(dN, p.regime);
+            sPS = Seasons.precipFactor(dS, p.regime);
+            sP = (1 - wS) * sPN + wS * sPS;
+            sun = (1 - wS) * Seasons.sunFactor(dN, p.phi) + wS * Seasons.sunFactor(dS, p.phi);
+        } else if (!Double.isNaN(doy)) {
+            season = Seasons.tempOffset(doy, p.amplitude);
+            sP = Seasons.precipFactor(doy, p.regime);
+            sun = Seasons.sunFactor(doy, p.phi);
+        }
+        float frac = Math.max(0.02f, Math.min(0.45f, 0.02f + 0.16f * p.precip / 800f));
+        frac = Math.max(0.005f, Math.min(Seasons.FRAC_CAP, frac));
+        if (eqBlend) frac = (1 - wS) * Seasons.rainFraction(frac, sPN, p.regime) + wS * Seasons.rainFraction(frac, sPS, p.regime);
+        else if (!Double.isNaN(doy)) frac = Seasons.rainFraction(frac, sP, p.regime);
+        final double rate = p.precip * sP / 8766.0, tDay = p.temp + season;
+
+        double ax = x - d[0], az = z - d[1];
+        final float st = (float) (t / SYNOPTIC_S), mt = (float) (t / MESO_S), wt = (float) (t / WARM_S);
+        float m, warmN;
+        if (Double.isNaN(lat)) {
+            m = moisture((float) (ax / SYNOPTIC_M), (float) (az / SYNOPTIC_M), st, (float) (ax / MESO_M), (float) (az / MESO_M), mt);
+            warmN = warm.GetNoise((float) (ax / WARM_M), (float) (az / WARM_M), wt);
+        } else {
+            double w = westerlyWeight(lat), bx = x + d[0] + EASTERLY_OFFSET_M, bz = z - d[1];
+            double cm = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.periodMetres();
+            m = airField((px, pz) -> moisture((float) (px / SYNOPTIC_M), (float) (pz / SYNOPTIC_M), st,
+                    (float) (px / MESO_M), (float) (pz / MESO_M), mt), w, ax, az, bx, bz, cm);
+            warmN = airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), wt), w, ax, az, bx, bz, cm);
+        }
+        double moist = below(m, false);
+        float rain = rainLevel(moist, rate, tDay);
+        float cloud = clamp01(0.5f + (threshold(Math.min(0.85f, 2.2f * frac + 0.1f), false) - 0.075f - m) / CLOUD_BAND);
+        cloud = Math.max(cloud, rain);
+        float spell = eqBlend
+                ? (1 - wS) * Seasons.spell(dN, p.amplitude, warmN, moist, p.temp + season, p.h) + wS * Seasons.spell(dS, p.amplitude, warmN, moist, p.temp + season, p.h)
+                : Seasons.spell(doy, p.amplitude, warmN, moist, p.temp + season, p.h);
+        float aridity = clamp01((1200f - Math.min(p.precip, p.precip * sP)) / 1000f);
+        float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
+        out[0] = rain;
+        out[1] = spell + season - RAIN_COOLING * rain + diurnal;
+        out[2] = diurnal;
+        out[3] = cloud;
     }
 }
