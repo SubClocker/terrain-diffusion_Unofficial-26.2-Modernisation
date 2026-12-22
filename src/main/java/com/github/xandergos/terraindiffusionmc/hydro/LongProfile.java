@@ -181,7 +181,7 @@ final class LongProfile {
     }
 
     /** The river's course and all else, with other levels. */
-    private static RiverRouter.Reach with(RiverRouter.Reach r, float[] level) {
+    static RiverRouter.Reach with(RiverRouter.Reach r, float[] level) {
         RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, level, r.halfWidth, r.depth, r.bank, r.reachLimit, r.mouth, r.along,
                 r.curvature, r.braid, r.detail);
         o.junction = r.junction;

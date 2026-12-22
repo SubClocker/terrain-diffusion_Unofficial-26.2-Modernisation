@@ -282,10 +282,15 @@ public final class RiverRouter {
     static final float SMOOTH_LIFT_M = 1f;
     /**
      * Relief version 7: shortest wavelength (m) of a stream's wander ({@code Poly.streamCourse}):
-     * about twelve widths of a channel a few metres wide, so the smallest streams, drawn a block
-     * wide, still swing over several blocks rather than jitter block by block.
+     * about twelve widths of a channel two blocks wide, so the smallest streams, drawn a block or
+     * two wide, still swing over many blocks rather than run as a sawtooth.
      */
-    static final float STREAM_WAVE_MIN_M = 45f;
+    static final float STREAM_WAVE_MIN_M = 80f;
+    /**
+     * Relief version 7: how much a stream's wavelength (share of it, as a power of e) and the
+     * swing of its course vary along it, over a few wavelengths: no real stream repeats its bends.
+     */
+    static final float STREAM_WAVE_VARY = 0.45f, STREAM_SWING_LEAST = 0.35f;
     /** Relief version 7: furthest (native pixels) a stream's course moves across onto the lowest line of its valley floor. */
     static final float STREAM_THALWEG_PX = 0.75f;
     /**
@@ -1645,6 +1650,8 @@ public final class RiverRouter {
             // their water graded along the course they now have
             float raised = LongProfile.apply(reaches, lakes, grid.fine);
             if (raised > 0f) notes.append(String.format(" [graded, raised %.1f]", raised));
+            int shores = EndLake.shape(reaches, grid.fine, ci, cj);
+            if (shores > 0) notes.append(" [end lakes ").append(shores).append("]");
         }
         if (!fin) for (int k = 0; k < 4; k++) info.out[k] = out[k];
         if (grid.hills.length() > 0) notes.append(" [hills:").append(grid.hills).append("]");
@@ -5805,14 +5812,20 @@ public final class RiverRouter {
                 }
                 // 2) the wander about it: Ferguson's disturbed periodic model of the direction
                 float[][] an = streamNormals(AR, AC, ds);
-                float[] sig = new float[N + 1];
+                float[] sig = new float[N + 1], wave = new float[N + 1];
+                int si = Math.round((grid.ci * CL + r[a]) * LC), sj = Math.round((grid.cj * CL + c[a]) * LC);
+                double turn = 0;
                 for (int k = 0; k <= N; k++) {
+                    // (its bends change in length and swing as it goes)
+                    turn += ds / lam[k];
+                    wave[k] = lam[k] * (float) Math.exp(STREAM_WAVE_VARY * vary(si, sj, 1, turn / 1.7));
                     float win = Math.max(60f, lam[k]);
                     int k0 = k, k1 = k;
                     while (k0 > 0 && S[k] - S[k0] < win) k0--;
                     while (k1 < N && S[k1] - S[k] < win) k1++;
                     float slope = S[k1] > S[k0] ? Math.max(0f, L[k0] - L[k1]) / (S[k1] - S[k0]) : 0f;
-                    sig[k] = (float) Math.sqrt(2.0 * Math.log(streamSinuosity(slope)));
+                    sig[k] = (float) Math.sqrt(2.0 * Math.log(streamSinuosity(slope)))
+                            * (STREAM_SWING_LEAST + (1.2f - STREAM_SWING_LEAST) * (0.5f + 0.5f * vary(si, sj, 2, turn / 2.3)));
                 }
                 int hi = Math.round((grid.ci * CL + r[a]) * LC), hj = Math.round((grid.cj * CL + c[a]) * LC);
                 int burn = Math.max(8, Math.round(2f * lam[0] / ds)), steps = 2 * N + 8;
@@ -5820,8 +5833,8 @@ public final class RiverRouter {
                 double t1 = 0, t2 = 0, sum2 = 0;
                 for (int j = -burn; j < steps; j++) {
                     int k = Math.max(0, Math.min(N, j));
-                    double h = Math.exp(-ds / lam[k]);
-                    double b1 = 2 * h * Math.cos(2 * Math.PI * ds / lam[k]), b2 = -h * h;
+                    double h = Math.exp(-ds / wave[k]);
+                    double b1 = 2 * h * Math.cos(2 * Math.PI * ds / wave[k]), b2 = -h * h;
                     // (a near-Gaussian disturbance: the sum of three uniform draws)
                     double eps = hash01(hi, hj, 7919 + 3 * (j + burn)) + hash01(hi, hj, 7920 + 3 * (j + burn))
                             + hash01(hi, hj, 7921 + 3 * (j + burn)) - 1.5;
@@ -7901,9 +7914,19 @@ public final class RiverRouter {
                 return false;
             }
 
+            /** Smooth noise, -1 to 1, along the stream starting at pixel (i, j). */
+            private float vary(int i, int j, int salt, double x) {
+                int a = (int) Math.floor(x);
+                float u = smoothstep((float) (x - a));
+                float p = hash01(i, j, 40000 * salt + a), q = hash01(i, j, 40000 * salt + a + 1);
+                return (p + (q - p) * u) * 2f - 1f;
+            }
+
             /**
              * Runs a river to the sea on its way's last bearing, where the low-frequency coast
-             * it was routed to still lies on land in the finished ground; at most 1.5 km.
+             * it was routed to still lies on land in the finished ground; at most 1.5 km. Since
+             * relief version 7 it winds there as a tidal channel does, along a sine-generated curve
+             * (Langbein and Leopold 1966) about twelve widths long, each bend of its own length and swing.
              */
             void reachSea() {
                 FineGround fg = grid.fine;
@@ -7915,9 +7938,27 @@ public final class RiverRouter {
                 dr /= len;
                 dc /= len;
                 float step = 30f / SAMPLE_M, l0 = lv[n - 1], qq = q[n - 1];
-                for (int t = 1; t <= 50; t++) {
+                int steps = 50;
+                // (the funnel to the mouth makes it about half as wide again as the river)
+                double bend = Math.max(STREAM_WAVE_MIN_M, 1.5f * PLAN_WAVE * HydroNetwork.width(qq)), phase = 0;
+                boolean winds = fineDrainage();
+                if (winds) {
+                    step = (float) Math.max(6, Math.min(30, bend / 14)) / SAMPLE_M;
+                    steps = Math.round(1500f / SAMPLE_M / step);
+                }
+                int si = Math.round((grid.ci * CL + r[n - 1]) * LC), sj = Math.round((grid.cj * CL + c[n - 1]) * LC);
+                double way = Math.atan2(dc, dr), hand = hash01(si, sj, 5) < 0.5f ? -1 : 1;
+                for (int t = 1; t <= steps; t++) {
+                    if (winds) {
+                        int half = (int) Math.floor(phase / Math.PI);
+                        double swing = 0.35 + 0.6 * hash01(si, sj, 100 + half);
+                        double ang = way + hand * swing * Math.sin(phase);
+                        phase += 2 * Math.PI * step * SAMPLE_M / (bend * (0.7 + 0.7 * hash01(si, sj, 300 + half)));
+                        dr = (float) Math.cos(ang);
+                        dc = (float) Math.sin(ang);
+                    }
                     float rr = r[n - 1] + dr * step, cc = c[n - 1] + dc * step;
-                    add(rr, cc, Math.max(0f, l0 * (1f - t / 50f)), qq, false);
+                    add(rr, cc, Math.max(0f, l0 * (1f - t / (float) steps)), qq, false);
                     if (room(n - 1) <= 0f) {
                         n--;
                         return;
