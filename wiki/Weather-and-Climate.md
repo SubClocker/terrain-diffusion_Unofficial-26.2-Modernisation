@@ -625,7 +625,7 @@ Share of the rain from November to March (May to September in the south), by cli
 | The same in June to August at 5 to 15 °C | −0.4 K | −0.7 K | −0.9 K |
 | The same in December to February at −3 to 12 °C | 0.1 K | 0.5 K | 0.0 K |
 
-Wet days are the milder ones in the cold and in winter, when clouds keep the ground warm, and the cooler ones in spring and summer, when clouds take the sun away, and high in the mountains (`Seasons.mildRain`). In mild winters the mod makes a little too much of that; the snowfall of the stations left out is still closer than without it (39 mm off on the average, 40 before).
+Wet days are the milder ones in the cold and in winter, when clouds keep the ground warm, and the cooler ones in spring and summer, when clouds take the sun away, and high in the mountains (`Seasons.mildRain`). A known cost: in mild winters (−3 to 12 °C) wet days are now half a degree too mild against their month, where they were right to 0.1 °C before. The snowfall of the stations left out is still a little closer with it (39 mm off on the average, 40 before).
 
 In the tropics it rains on fewer days than measured, but harder.
 
