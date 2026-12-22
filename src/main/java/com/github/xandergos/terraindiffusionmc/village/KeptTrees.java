@@ -125,7 +125,7 @@ final class KeptTrees {
         while (full > lowest && f.crown(full, f.radiusOpen) > wide) full = Math.max(lowest, full * 0.95f);
         boolean stout = p.old() && full < 0.8f * f.hLo && f.arch == TreeForm.Arch.SPREADING;
         // trained against a wall: as high as the eaves let it, never long in the stem
-        if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.2f, 3.3f + 1.4f * (float) u);
+        if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.6f, 3.3f + 1.4f * (float) u);
         float height = full, years;
         if (p.age() == Things.Age.YOUNG) {
             height = Math.max(Math.min(full, 2.5f), full * (float) (0.4 + 0.25 * v));
@@ -140,10 +140,11 @@ final class KeptTrees {
 
     /** Where the tree may not grow: near walls, over ways, under paving. */
     static LivingTreePlacer.Limits limits(KeptTree k) {
+        int top = k.p.use() == Things.Use.WALL ? k.p.room() : Integer.MAX_VALUE;   // the windows of the floor above
         return new LivingTreePlacer.Limits() {
             @Override
             public boolean open(int x, int y, int z, boolean wood) {
-                if (!KeptTree.in(x, z)) return false;
+                if (!KeptTree.in(x, z) || y >= top) return false;
                 int l = k.low[KeptTree.i(x, z)];
                 // the trunk and the feet of the limbs stand in the clear way under the crown
                 return y >= l || wood && l != KeptTree.NEVER && (y == l - 1 || Math.abs(x) <= 1 && Math.abs(z) <= 1) || x == 0 && z == 0;

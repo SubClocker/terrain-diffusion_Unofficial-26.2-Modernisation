@@ -189,13 +189,14 @@ public final class LivingTreePlacer {
                     p.set(fx + g.lx[i], fy + g.ly[i], fz + g.lz[i]);
                     if (level.isOutsideBuildHeight(p)) continue;
                     BlockState old = level.getBlockState(p);
-                    if (old.getBlock() instanceof LeavesBlock || !replaceable(old)) continue;
+                    if (!replaceable(old)) continue;
                     int l = g.l[i];
                     // a sick crown keeps leaves on the twigs only
                     if (plan.thin > 0f && ((l & 7) > 1 || speck(plan.seed, i + 67000) > plan.thin)) continue;
                     if (Hangings.hangs(old)) s.changed.add(p.asLong());
                     BlockState st = ((l & 8) != 0 ? b : a).setValue(LeavesBlock.DISTANCE, Math.max(1, l & 7));
                     if (!old.getFluidState().isEmpty()) st = st.setValue(BlockStateProperties.WATERLOGGED, true);
+                    if (old.getBlock() instanceof LeavesBlock && !nearer(st, old)) continue;
                     level.setBlock(p, st, FLAGS);
                 }
             }
@@ -203,6 +204,13 @@ public final class LivingTreePlacer {
         if (!s.changed.isEmpty()) Hangings.settle(level, s.changed);
         if (!plan.dead && plan.thin == 0f && plan.limits == null) plan.hung = Hangings.add(level, plan, g);
         return true;
+    }
+
+    /** Where two crowns meet the leaf nearer to its wood stays, whichever tree comes first: chunks are made in any order. */
+    private static boolean nearer(BlockState leaf, BlockState there) {
+        if (there.getValue(LeavesBlock.PERSISTENT)) return false;
+        int d = leaf.getValue(LeavesBlock.DISTANCE) - there.getValue(LeavesBlock.DISTANCE);
+        return d != 0 ? d < 0 : Block.getId(leaf) < Block.getId(there);
     }
 
     static float speck(long seed, int i) {
