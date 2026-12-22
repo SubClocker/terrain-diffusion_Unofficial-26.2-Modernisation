@@ -38,7 +38,7 @@ public final class SeaStates {
         MEMORY.setFar(far(page));
         return texels = MEMORY.step(page.gameTime, page.originX, page.originZ, page.cellBlocks, page.nx, page.nz, u, v,
                 page.get(FieldIds.WAVE_HS), page.get(FieldIds.WAVE_TP), page.get(FieldIds.WATER_KIND), page.get(FieldIds.ZG),
-                page.get(FieldIds.WATER_DEPTH));
+                page.get(FieldIds.WATER_DEPTH), page.get(FieldIds.WAVE_DIR));
     }
 
     private static FarSwell.Swell far(FieldCodec.Page page) {
@@ -52,6 +52,6 @@ public final class SeaStates {
             lastFar = f;
         }
         if (region == null) return FarSwell.Swell.NONE;
-        return FarSwell.at(page.gameTime * SeaStateMemory.TAU_PER_TICK, region, MEMORY.at(x, z, page.cellBlocks));
+        return FarSwell.at(page.gameTime * SeaStateMemory.TAU_PER_TICK, region);
     }
 }
