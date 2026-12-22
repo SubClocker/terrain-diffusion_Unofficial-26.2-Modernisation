@@ -1,13 +1,19 @@
 package com.github.xandergos.terraindiffusionmc.trees;
 
 import com.github.xandergos.terraindiffusionmc.trees.core.Dirs;
+import com.github.xandergos.terraindiffusionmc.trees.core.StandingTree;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
 import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 
@@ -16,6 +22,8 @@ import java.util.TreeMap;
  * young and old, in the open and in company, and has to keep these rules:
  * wood hangs on wood, leaves hang on something, no limb or stem ends bare, no arm of a forked tree without its rosette, no single leaf
  * on top of a crown, no daylight through the middle of a crown wider than one block, no layer without leaves inside a small one.
+ * And the same seed gives the same tree, whatever was grown before with the same instance: chunks come in any order, and a tree
+ * that grows is drawn up anew at each step.
  */
 public class TreeShapeCheck {
     private static final int R = 24, S = 2 * R + 1, LOW = 8, H = 98;
@@ -54,7 +62,60 @@ public class TreeShapeCheck {
             if (!ok) fails++;
             System.out.println((ok ? "PASS " : "FAIL ") + RULES[i] + ": " + sum[i] + " in " + trees + " trees");
         }
+        int[] same = same();
+        if (same[1] > 0) fails++;
+        System.out.println((same[1] == 0 ? "PASS " : "FAIL ") + "the same seed, another tree: " + same[1] + " in " + same[0] + " trees");
         System.exit(fails == 0 ? 0 : 1);
+    }
+
+    /** Living, dead and growing trees from an instance that has grown others, against those of a fresh one: how many were looked at, how many differ. */
+    private static int[] same() {
+        TreeGrowth used = new TreeGrowth();
+        int[] sum = new int[2];
+        List<TreeForm> forms = new ArrayList<>(TreeForm.all().values());
+        Random r = new Random(5);
+        for (int k = 0; k < 6; k++) {
+            Collections.shuffle(forms, r);
+            for (TreeForm f : forms) {
+                sum[0]++;
+                if (sum(used, f, k) != sum(new TreeGrowth(), f, k)) sum[1]++;
+            }
+        }
+        return sum;
+    }
+
+    private static long sum(TreeGrowth g, TreeForm f, int k) {
+        float[] room = new float[8];
+        Arrays.fill(room, k * 0.18f);
+        boolean dead = k % 3 == 1, grows = k % 3 == 2;
+        g.begin(f, 7919L * (1 + k), TreeGrowth.OPEN, room, 0, 0);
+        g.growTo(f.heightMid() * (grows ? 0.6f : 1f));
+        g.finish(!dead);
+        if (grows && f.arch != TreeForm.Arch.PALM && f.arch != TreeForm.Arch.CACTUS) {
+            // the wood that stands is read back, as in the game, and grows on
+            Map<Integer, Integer> at = new HashMap<>();
+            for (int i = 0; i < g.woodCount; i++) at.put(id(g.wx[i], g.wy[i], g.wz[i]), g.w[i]);
+            g.begin(f, 7919L * (1 + k), TreeGrowth.OPEN, room, 0, 0);
+            new StandingTree().read(new StandingTree.Cells() {
+                @Override
+                public int wood(int x, int y, int z) {
+                    return x < -R || x > R || z < -R || z > R || y < -LOW || y >= H - LOW ? 0 : at.getOrDefault(id(x, y, z), 0);
+                }
+
+                @Override
+                public int ground(int x, int z) {
+                    return 0;
+                }
+            }, g, f.arch == TreeForm.Arch.MULTI);
+            g.step(f.heightMid(), 4, f.heightMid());
+        }
+        TreeMap<Integer, Integer> cells = new TreeMap<>();
+        for (int i = 0; i < g.woodCount; i++) cells.put(id(g.wx[i], g.wy[i], g.wz[i]), g.w[i]);
+        for (int i = 0; i < g.leavesCount; i++) cells.put(id(g.lx[i], g.ly[i], g.lz[i]) - CELLS.length, (int) g.l[i]);
+        for (int i = 0; i < g.crownCount; i++) cells.put(id(g.kx[i], g.ky[i], g.kz[i]) + CELLS.length, (int) g.ks[i]);
+        long h = 7;
+        for (Map.Entry<Integer, Integer> e : cells.entrySet()) h = h * 1000003 + e.getKey() * 31L + e.getValue();
+        return h;
     }
 
     private static int id(int x, int y, int z) {
