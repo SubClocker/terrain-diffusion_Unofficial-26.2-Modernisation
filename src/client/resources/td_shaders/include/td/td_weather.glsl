@@ -1063,8 +1063,8 @@ void td_cu_size(vec2 q, float z, float s, mat2 rot, int salt, vec4 pf, vec3 pg, 
         float R = min(mix(radii.x, radii.y, lo.z * lo.z) * s * sqrt(member) * grow * (1.0 + spread), 0.5 * s / el);
         float build = mix(hr.x, hr.y, fract(lo.x * 7.31 + hh.x * 3.17)) * mix(1.0, hr.z, lo.z);
         float dmax = depth * td_saturate(mix(0.55, 1.0, mix(lo.x, lo.z, 0.5)) * mix(0.75, 1.0, strength) + 0.12 * storm);
-        float R_hi = min(R, dmax * hi_k / 0.62);
-        R = min(R, dmax / 0.62);
+        float R_hi = min(R, dmax * hi_k / 0.47);
+        R = min(R, dmax / 0.47);
         float top = clamp(build * R, 90.0, max(dmax, 90.0));
         // (metres from the middle, the cloud stretched along sdir)
         vec2 dm = (d - wr * (dot(d, wr) * (1.0 - 1.0 / el))) * s;
@@ -1233,13 +1233,13 @@ float td_own_cloud(vec3 o, vec2 q, float z, float detail) {
 // The sides of the grids the heaps stand on (metres), smallest first, a factor sqrt 8 apart, and how many of their cells hold
 // one: of the small, the middling and the large.
 const float TD_HEAP_SIDE[4] = float[4](1100.0, 3111.0, 8800.0, 24890.0);
-const vec3 TD_HEAP_NUM = vec3(2.1, 2.2, 1.6);
+const vec3 TD_HEAP_NUM = vec3(1.3, 3.0, 2.8);
 // How far up that ladder the sizes go in the air as it is mixed now. Thermals stand some 1.5 to 3 times as far apart as the mixed
 // layer is deep (Stull 1988), and the clouds they feed are as large as they: a base at 1100 m has cumulus some hundred metres
 // wide, one at 4 km over a desert few and great ones. The grids stay (td_turn): with the depth one size goes and the next comes.
 float td_heap_scale() { return uCloudMixedM > 0.0 ? log2(clamp(uCloudMixedM / 1100.0, 0.8, 3.6)) / 1.5 : 0.0; }
 // How deep the heaps may grow at least (metres): what rises from so deep a layer overshoots into the stable air over it.
-float td_heap_least() { return uCloudMixedM > 0.0 ? max(0.22 * min(uCloudMixedM, 4000.0), 150.0) : 150.0; }
+float td_heap_least() { return uCloudMixedM > 0.0 ? max(0.3 * min(uCloudMixedM, 4000.0), 150.0) : 150.0; }
 // The height of their tops (block y).
 float td_heap_top(vec4 w) { return max(td_cloud_top(w), uCloudBaseAltitudeY + td_heap_least() / td_mpb()); }
 float td_heap_z = 0.0;           // height above its own base (metres)
@@ -2124,12 +2124,15 @@ vec2 td_high_cloud(vec2 q, vec4 l) {
     // (not where the bands, seen at a slant, crowd to a few pixels apart: a fan of lines on the horizon)
     if (td_high_px > 0.0) kh *= smoothstep(3.0, 7.0, 2500.0 / td_high_px);
     if (kh > 0.01) {
-        // (spaced in one of two ways, by the place)
-        float x = td_turn(uCloudTurnHighShear, q).x + 900.0 * td_noise2(q / 9000.0, 71), k2 = smoothstep(0.47, 0.53, td_noise2(q / 50000.0, 70));
+        // (spaced in one of two ways, by the place; a train of them a few to ten crests, each some ten kilometres long and bent,
+        // not ruled across the whole sky)
+        vec2 rk = td_turn(uCloudTurnHighShear, q);
+        float x = rk.x + 4200.0 * td_noise2(q / 15000.0, 71) + 900.0 * td_noise2(q / 4000.0, 72), k2 = smoothstep(0.47, 0.53, td_noise2(q / 50000.0, 70));
         vec2 f = fract(x / vec2(2700.0, 3800.0));
         f = smoothstep(0.0, 0.5, f) * (1.0 - smoothstep(0.6, 0.75, f));
         float band = mix(f.x, f.y, k2);
-        ci = mix(ci, max(ci, present * 0.9) * band, kh);
+        kh *= smoothstep(0.3, 0.65, td_noise2(rk / vec2(5000.0, 11000.0), 73));
+        ci = mix(ci, max(ci, present * 0.8) * mix(0.2, 1.0, band), kh);
     }
     // the veil, near full cover; faint fibres in it
     float veil = smoothstep(0.6, 0.95, cover) * (0.22 + 0.25 * c.r + 0.25 * c.a);
