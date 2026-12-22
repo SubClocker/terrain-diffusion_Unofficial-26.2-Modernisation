@@ -96,11 +96,11 @@ default `off`). In single player the game's own setting is used.
 
 ## Other mods
 
-- **Sodium** and **Iris**: supported; shader packs light the surface by its true slope.
+- **Sodium**, **Iris**: not tried yet.
 - **Lithium**: two of its options replace the parts of the game this needs (`mixin.entity.collisions.movement` and
   `mixin.entity.collisions.intersection`). They are switched off, and the log says so once.
-- **Distant Horizons** and **Voxy** draw the far terrain as blocks. The two differ by at most half a block where they
-  meet.
+- **Distant Horizons** and **Voxy**: not tried yet. They draw the far terrain as blocks, so by the way the surface is
+  made the two should lie at most half a block apart where they meet.
 
 ## What it costs
 

@@ -33,7 +33,7 @@ public final class SurfaceSection {
 
     /** Full blocks, ground, rock, soft and pinning blocks, ground that may be built, a row along x per (y, z). */
     private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], soft = new int[SIDE * SIDE], pins = new int[SIDE * SIDE],
-            thick = new int[SIDE * SIDE], mixed = new int[SIDE * SIDE], water = new int[SIDE * SIDE];
+            thick = new int[SIDE * SIDE], mixed = new int[SIDE * SIDE], water = new int[SIDE * SIDE], roof = new int[SIDE * SIDE];
     private final int[] cubes = new int[SIDE * SIDE], others = new int[SIDE * SIDE], natural = new int[SIDE * SIDE];
     /** The corners that moved, a row along x per (y, z). */
     private final int[] moved = new int[CORNERS * CORNERS];
@@ -54,6 +54,7 @@ public final class SurfaceSection {
         Arrays.fill(thick, 0);
         Arrays.fill(mixed, 0);
         Arrays.fill(water, 0);
+        Arrays.fill(roof, 0);
     }
 
     /** Sets a block, in blocks from the section's lowest corner, {@code -EDGE} to {@code 15 + EDGE}, to {@link SmoothCells} bits. */
@@ -81,6 +82,9 @@ public final class SurfaceSection {
         }
         if ((bits & SmoothCells.PINS) != 0) {
             pins[row] |= bit;
+        }
+        if ((bits & (SmoothCells.SOLID | SurfaceShape.ROOF)) != 0) {
+            roof[row] |= bit;
         }
         if ((bits & SmoothCells.WATER) != 0) {
             water[row] |= bit;
@@ -213,7 +217,7 @@ public final class SurfaceSection {
         if (rocks > 0) {
             blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
-        SurfaceShape.finish(this::isFull, x, y, z, soil, hard, rocks, solids, pinned, one);
+        SurfaceShape.finish(this::isFull, this::isRoof, x, y, z, soil, hard, rocks, solids, pinned, one);
         if (anyWater && one[1] < SurfaceShape.SHORE && shore(row, x)) {
             one[1] = SurfaceShape.SHORE;
         }
@@ -288,6 +292,10 @@ public final class SurfaceSection {
 
     private boolean isFull(int x, int y, int z) {
         return (full[(y + EDGE) * SIDE + z + EDGE] >> x + EDGE & 1) != 0;
+    }
+
+    private boolean isRoof(int x, int y, int z) {
+        return (roof[(y + EDGE) * SIDE + z + EDGE] >> x + EDGE & 1) != 0;
     }
 
     /** Where the corner's values start in {@link #data()}, or -1 or less for a corner off the surface. */

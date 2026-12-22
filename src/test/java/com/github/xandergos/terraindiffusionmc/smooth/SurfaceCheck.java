@@ -94,6 +94,16 @@ public class SurfaceCheck {
             }
         }
 
+        // leaves and fences here and there, two and three blocks over the ground
+        for (int x = 0; x < N; x++) {
+            for (int z = 0; z < N; z++) {
+                int y = top(x, z) + 3 + strewn.nextInt(2);
+                if (strewn.nextInt(4) == 0 && at(x, y, z) == 0) {
+                    put(x, y, z, strewn.nextInt(8) == 0 ? SmoothCells.PINS : SmoothCells.LEAF);
+                }
+            }
+        }
+
         SmoothCells cells = SurfaceCheck::at;
         SurfaceStore store = new SurfaceStore(cells);
         SurfaceView plain = SurfaceView.direct(cells);
@@ -176,7 +186,11 @@ public class SurfaceCheck {
         }
         ok(least > 1.81, "a tunnel two blocks high still takes a player (at least " + least + " high)");
 
-        walk(store);
+        // the walks are over ground alone: a fence that touches the ground holds a step to the grid, and one has to jump there
+        for (int i = 0; i < CELL.length; i++) {
+            CELL[i] = (CELL[i] & SmoothCells.SOLID) == 0 && CELL[i] != SmoothCells.WATER ? 0 : CELL[i];
+        }
+        walk(new SurfaceStore(cells));
         System.exit(fails == 0 ? 0 : 1);
     }
 

@@ -38,6 +38,11 @@ public final class SurfaceShape {
     static final int[] ROCK = {0, 1, 3, 3, 1, 0}, ROCK_SLOPE = {-1, -3, -2, 2, 3, 1};
     private static final int SOIL_HALF = 12 * 12 * 12 / 2, ROCK_HALF = 8 * 8 * 8 / 2;
 
+    /** How far ground rises at most into a way two blocks high. */
+    private static final int LOW = UNIT / 16;
+    /** Blocks that are no ground but that one bumps one's head on: leaves are walked on, and under, as cubes. */
+    static final int ROOF = SmoothCells.LEAF | SmoothCells.PINS;
+
     /** Whether a block is full. */
     @FunctionalInterface
     interface Full {
@@ -83,7 +88,8 @@ public final class SurfaceShape {
         Full full = (a, b, c) -> (cells.at(a, b, c) & bits) != 0;
         blur(full, x, y, z, SOIL, SOIL_SLOPE, soil);
         blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
-        finish(full, x, y, z, soil, hard, rock, solid, pinned, out);
+        int over = (bits & SmoothCells.LEAF) != 0 ? bits : bits | ROOF;
+        finish(full, (a, b, c) -> (cells.at(a, b, c) & over) != 0, x, y, z, soil, hard, rock, solid, pinned, out);
         if (out[1] < SHORE && shore(cells, x, y, z)) {
             out[1] = SHORE;
         }
@@ -160,9 +166,10 @@ public final class SurfaceShape {
     /**
      * From the blurred fields at the corner (the sum and its slope along x, y and z) to the values {@link #corner} gives.
      *
+     * @param roof  what one can bump one's head on
      * @param rock  how many of the {@code solid} full blocks around the corner are rock; without any, {@code hard} is not read
      */
-    static void finish(Full full, int x, int y, int z, int[] soil, int[] hard, int rock, int solid, boolean pinned, int[] out) {
+    static void finish(Full full, Full roof, int x, int y, int z, int[] soil, int[] hard, int rock, int solid, boolean pinned, int[] out) {
         long g2 = square(soil), h2 = rock > 0 ? square(hard) : 0;
         double g = g2 == 0 ? 0 : -1000 / Math.sqrt(g2), h = h2 == 0 ? 0 : -1000 / Math.sqrt(h2);
         int up = (int) Math.round(g * soil[2]);
@@ -174,7 +181,7 @@ public final class SurfaceShape {
                 long s = g2 == 0 || hardly == all ? 0 : part((long) (SOIL_HALF - soil[0]) * UNIT * soil[a + 1], g2, MOST);
                 // the slope is taken twice here, so this is half of the way
                 long r = h2 == 0 ? 0 : part((long) (ROCK_HALF - hard[0]) * UNIT * hard[a + 1], h2, ROCK_MOST);
-                move = limit(full, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all));
+                move = limit(full, roof, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all));
             }
             out[a] = move;
         }
@@ -207,7 +214,7 @@ public final class SurfaceShape {
     }
 
     /** Keeps thin ground from vanishing and narrow ways from closing. */
-    private static int limit(Full full, int x, int y, int z, int axis, int move) {
+    private static int limit(Full full, Full roof, int x, int y, int z, int axis, int move) {
         if (move == 0) {
             return 0;
         }
@@ -229,11 +236,25 @@ public final class SurfaceShape {
                 }
             } else if (second) {
                 return 0;
-            } else if (axis == 1 && full.at(px, py + near + 2 * dir, pz)) {
+            } else if (axis == 1 && most > LOW && (dir > 0 ? under(full, roof, x, py + 2, z) : full.at(px, py + near + 2 * dir, pz))) {
                 // a way two blocks high has to stay high enough to walk in
-                most = Math.min(most, UNIT / 16);
+                most = LOW;
             }
         }
         return dir * most;
+    }
+
+    /**
+     * Whether something hangs at the height y over the corner or over a block beside its four blocks: who walks there is wider than a
+     * point. What stands on the ground, as the hill behind, does not hang.
+     */
+    private static boolean under(Full full, Full roof, int x, int y, int z) {
+        for (int i = 0; i < 16; i++) {
+            int a = x - 2 + (i & 3), b = z - 2 + (i >> 2);
+            if (roof.at(a, y, b) && !full.at(a, y - 1, b)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -44,7 +44,7 @@ public class SlopeCheck {
             for (int cy = (int) Math.floor(lo[1] - 1); cy <= hi[1] + 1; cy++) {
                 for (int cz = (int) Math.floor(lo[2] - 1); cz <= hi[2] + 1; cz++) {
                     int[] q = {cx, cy, cz};
-                    if ((at(cx, cy, cz) & SmoothCells.SOLID) == 0 || store.open(cx, cy, cz) >= 0
+                    if ((at(cx, cy, cz) & (SmoothCells.SOLID | SmoothCells.LEAF)) == 0 || (at(cx, cy, cz) & SmoothCells.SOLID) != 0 && store.open(cx, cy, cz) >= 0
                             || hi[b] - 1e-7 <= q[b] || lo[b] + 1e-7 >= q[b] + 1 || hi[c] - 1e-7 <= q[c] || lo[c] + 1e-7 >= q[c] + 1) {
                         continue;
                     }
@@ -128,7 +128,41 @@ public class SlopeCheck {
         }
     }
 
+    /** Leaves two blocks over level ground, up to the foot of a hill: one walks there as over cubes, though the ground rises before the hill. */
+    private static void leaves(int gap) {
+        for (int bits : new int[]{SOIL, ROCK}) {
+            ridge(d -> d, bits);
+            for (int a = 0; a < 12; a++) {
+                for (int c = 0; c < NZ; c++) {
+                    cells[((FLAT + gap) * NZ + c) * NX + a] = SmoothCells.LEAF;
+                }
+            }
+            SurfaceStore store = new SurfaceStore(SlopeCheck::at);
+            x = 6;
+            z = 12;
+            double end = 0;
+            y = FLAT + 0.01;
+            for (int t = 0; t < 60; t++) {
+                SurfaceCollider c = SurfaceCollider.near(store, x - 0.7, y - 0.8, z - 0.7, x + 0.7, y + TALL + 0.9, z + 0.7);
+                slide(store, c, 1, -0.08);
+                double ox = x, oy = y;
+                double got = slide(store, c, 0, 0.216), up = got > 0.2159 || c == null ? -1
+                        : c.rise(store, ox - HALF, oy, z - HALF, ox + HALF, oy + TALL, z + HALF, 0.216, 0, SurfaceCollider.STEP);
+                if (up > 0) {
+                    x = ox;
+                    slide(store, c, 1, up);
+                    slide(store, c, 0, 0.216);
+                }
+                end = Math.max(end, x);
+            }
+            // over cubes the hill itself stops the player, at 13 less half his width
+            ok(end > 12.6, String.format(Locale.ROOT, "leaves %d blocks over level ground before a hill of %s do not stop a player (he gets to %.2f of 12.70, over cubes)", gap, bits == SOIL ? "soil" : "rock", end));
+        }
+    }
+
     public static void main(String[] args) {
+        leaves(3);
+        leaves(2);
         check("27 degrees", d -> (d + 1) / 2, true);
         check("45 degrees", d -> d, true);
         check("steps of one block", d -> d / 6, true);

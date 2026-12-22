@@ -123,13 +123,11 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
         if (other == 0) {
             return;
         }
-        if ((other & ~LEAF) != 0) {
-            SurfaceStore store = ((SmoothLevel) level).terrainDiffusion$surface();
-            if (store != null) {
-                store.changed(x, y, z);
-            } else {
-                ((SmoothLevel) level).terrainDiffusion$cells().changedAll();
-            }
+        SurfaceStore store = ((SmoothLevel) level).terrainDiffusion$surface();
+        if (store != null) {
+            store.changed(x, y, z);
+        } else {
+            ((SmoothLevel) level).terrainDiffusion$cells().changedAll();
         }
         SmoothTerrain.tell(level, x, y, z);
     }
