@@ -108,6 +108,8 @@ final class ExplorerRivers {
         final short[] level = new short[B * B];
         /** When it was finished, counted in blocks ({@link Atlas#rev}). */
         int rev;
+        /** Cells worked out so far. The worker's alone. */
+        private int made;
 
         Block(int a, int b) {
             this.a = a;
@@ -197,9 +199,13 @@ final class ExplorerRivers {
         private final Map<String, Long> atMouth = new HashMap<>();
         /** The river of the planet's map whose name a river of the world takes, by its {@link River#source}. */
         final Map<Long, ExplorerFeatures.River> featured = new java.util.concurrent.ConcurrentHashMap<>();
-        /** The block being worked out, and its next cell. */
-        private Block making;
-        private int makingAt;
+        /** The blocks being worked out, one of each task that has to wait for terrain on the way. */
+        private final Map<Long, Block> making = new LinkedHashMap<>(16, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, Block> e) {
+                return size() > 8;
+            }
+        };
 
         Atlas(String key) {
             this(key, LocalTerrainProvider.getSeed(), WorldPlanet.active(), WorldScaleManager.getCurrentScale(), LocalTerrainProvider::getHydroCoarse);
@@ -334,11 +340,8 @@ final class ExplorerRivers {
             return planet ? WorldPlanet.wrap(s, WorldPlanet.PERIOD_CELLS / W) : s;
         }
 
-        /**
-         * One step towards piece k of the coarse terrain: from disk, or one run of the coarse model. True when it is here.
-         * A piece takes four windows of the model, three of them shared with the pieces beside it.
-         */
-        private boolean fetch(long k) throws Exception {
+        /** Whether piece k of the coarse terrain is here, from disk if it is kept there. */
+        private boolean have(long k) {
             if (coarse.containsKey(k)) return true;
             int p = hi(k), s = lo(k);
             byte[] kept = ExplorerTileStore.get(key, "w:" + p + ":" + s);
@@ -348,28 +351,40 @@ final class ExplorerRivers {
                 coarse.put(k, f);
                 return true;
             }
+            return false;
+        }
+
+        /**
+         * One step towards piece k of the coarse terrain, which is not here: one run of the coarse model. A piece takes four
+         * windows of the model, three of them shared with the pieces beside it.
+         */
+        private Ask ask(long k) {
+            int p = hi(k), s = lo(k);
             List<int[]> cold = new ArrayList<>();
             for (int a = p - 1; a <= p; a++) for (int b = s - 1; b <= s; b++) if (!warm.contains(key(a, wrapPiece(b)))) cold.add(new int[]{a, b});
-            long t0 = System.nanoTime();
             if (cold.size() > 1) {   // a cell only this window covers: the model runs once
                 int[] c = cold.get(0);
                 int ci = c[0] * W + 24, cj = c[1] * W + 24;
-                input.get(ci, cj, ci + 1, cj + 1);
-                if (!current()) return false;
-                warm.add(key(c[0], wrapPiece(c[1])));
-                ran(t0);
-                return false;
+                return new Ask(this, k, false, List.of(key(c[0], wrapPiece(c[1]))), new int[]{ci, cj, ci + 1, cj + 1});
             }
-            FloatTensor t = input.get(p * W, s * W, (p + 1) * W, (s + 1) * W);
-            if (!current()) return false;
-            for (int[] c : cold) warm.add(key(c[0], wrapPiece(c[1])));
-            if (!cold.isEmpty()) ran(t0);
-            float[] f = java.util.Arrays.copyOf(t.data, CH * W * W);
-            coarse.put(k, f);
+            List<Long> runs = new ArrayList<>();
+            for (int[] c : cold) runs.add(key(c[0], wrapPiece(c[1])));
+            return new Ask(this, k, true, runs, new int[]{p * W, s * W, (p + 1) * W, (s + 1) * W});
+        }
+
+        /** Takes in the terrain asked for. */
+        private void take(Ask q) {
+            warm.addAll(q.windows);
+            if (!q.windows.isEmpty()) {
+                runs++;
+                runMs += q.ms;
+            }
+            if (!q.whole) return;
+            float[] f = java.util.Arrays.copyOf(q.got.data, CH * W * W);
+            coarse.put(q.piece, f);
             ByteBuffer o = ByteBuffer.allocate(f.length * 4).order(ByteOrder.LITTLE_ENDIAN);
             o.asFloatBuffer().put(f);
-            ExplorerTileStore.put(key, "w:" + p + ":" + s, o.array());
-            return true;
+            ExplorerTileStore.put(key, "w:" + hi(q.piece) + ":" + lo(q.piece), o.array());
         }
 
         /**
@@ -393,11 +408,6 @@ final class ExplorerRivers {
                     }
             }
             return areas.size() > most ? (int) Math.min(1_000_000, (long) cold.size() * areas.size() / most) : cold.size();
-        }
-
-        private void ran(long t0) {
-            runs++;
-            runMs += (System.nanoTime() - t0) / 1_000_000;
         }
 
         private Node node(int ci, int cj) {
@@ -466,13 +476,9 @@ final class ExplorerRivers {
         private Block make(int a, int b) {
             Block r = peek(a, b);
             if (r != null) return r;
-            if (making == null || making.a != a || making.b != b) {
-                making = new Block(a, b);
-                makingAt = 0;
-            }
-            r = making;
-            for (; makingAt < B * B; makingAt++) {
-                int k = makingAt, ci = a * B + k / B, cj = b * B + k % B;
+            r = making.computeIfAbsent(key(a, b), k -> new Block(a, b));
+            for (; r.made < B * B; r.made++) {
+                int k = r.made, ci = a * B + k / B, cj = b * B + k % B;
                 if (!onWorld(ci)) {
                     r.dir[k] = -1;
                     r.flags[k] = HydroNetwork.SEA;
@@ -485,7 +491,7 @@ final class ExplorerRivers {
                 r.level[k] = (short) Math.max(-32768, Math.min(32767, Math.round(c.level())));
                 if (r.river(k)) r.order[k] = (byte) order(ci, cj);
             }
-            making = null;
+            making.remove(key(a, b));
             publish(r);
             return r;
         }
@@ -497,7 +503,7 @@ final class ExplorerRivers {
             warm.clear();
             orders.clear();
             atMouth.clear();
-            making = null;
+            making.clear();
         }
     }
 
@@ -527,6 +533,10 @@ final class ExplorerRivers {
         final int priority;
         volatile boolean stop;
         private final ArrayDeque<Long> missing = new ArrayDeque<>();
+        /** Waits for terrain, and when it last had its turn. The worker's alone. */
+        private boolean asleep;
+        private long turn;
+        private Throwable failed;
 
         Task(Atlas at, int priority) {
             this.at = at;
@@ -543,6 +553,56 @@ final class ExplorerRivers {
         int waiting() {
             return missing.size();
         }
+    }
+
+    /** Coarse terrain asked for: made on the terrain pipeline's thread, taken in by the worker. */
+    private static final class Ask {
+        final Atlas at;
+        final long piece;
+        /** The piece itself, or only one of its windows made. */
+        final boolean whole;
+        /** The windows of the coarse model it runs. */
+        final List<Long> windows;
+        private final int[] box;
+        FloatTensor got;
+        Throwable failed;
+        long ms;
+        volatile boolean done;
+
+        Ask(Atlas at, long piece, boolean whole, List<Long> windows, int[] box) {
+            this.at = at;
+            this.piece = piece;
+            this.whole = whole;
+            this.windows = windows;
+            this.box = box;
+        }
+
+        void run() {
+            long t0 = System.nanoTime();
+            try {
+                got = at.input.get(box[0], box[1], box[2], box[3]);
+            } catch (Throwable e) {
+                failed = e;
+            }
+            ms = (System.nanoTime() - t0) / 1_000_000;
+            synchronized (TASKS) {
+                done = true;
+                TASKS.notifyAll();
+            }
+        }
+    }
+
+    /** Waits for the terrain asked for, so that the worker does not have to. */
+    private static final java.util.concurrent.ThreadPoolExecutor ASKING = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+            IDLE_MS, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.LinkedBlockingQueue<>(), r -> {
+        Thread t = new Thread(r, "terrain-explorer-rivers-terrain");
+        t.setDaemon(true);
+        t.setPriority(Thread.MIN_PRIORITY);
+        return t;
+    });
+
+    static {
+        ASKING.allowCoreThreadTimeOut(true);
     }
 
     private static final List<Task> TASKS = new ArrayList<>();
@@ -575,28 +635,55 @@ final class ExplorerRivers {
         view = null;
     }
 
+    /**
+     * Takes the tasks step by step: the more urgent first, equally urgent ones in turn. Only one piece of terrain is asked
+     * for at a time; a task that waits for it lets the others go on, so what is known already is answered at once.
+     */
     private static void work() {
         Atlas last = null;
+        Ask asked = null;
+        long turns = 0;
         while (true) {
             Task t = null;
+            Ask came = null;
             synchronized (TASKS) {
                 long until = System.currentTimeMillis() + IDLE_MS;
-                while (TASKS.isEmpty()) {
-                    long left = until - System.currentTimeMillis();
+                while (true) {
+                    if (asked != null && asked.done) {
+                        came = asked;
+                        asked = null;
+                        break;
+                    }
+                    for (Task o : TASKS) {
+                        if (o.asleep && !o.stop) continue;
+                        if (t == null || o.priority < t.priority || o.priority == t.priority && o.turn < t.turn) t = o;
+                    }
+                    if (t != null) break;
+                    long left = !TASKS.isEmpty() || asked != null ? IDLE_MS : until - System.currentTimeMillis();
                     if (left <= 0) {
                         worker = null;
                         if (last != null) last.rest();
                         return;
                     }
                     try {
-                        TASKS.wait(left);
+                        TASKS.wait(TASKS.isEmpty() ? left : 250);   // one that waits for terrain may be stopped meanwhile
                     } catch (InterruptedException e) {
                         worker = null;
                         return;
                     }
                 }
-                for (Task o : TASKS) if (t == null || o.priority < t.priority) t = o;
             }
+            if (came != null) {
+                if (came.failed == null && came.at.current() && came.at == last) came.at.take(came);
+                synchronized (TASKS) {
+                    for (Task o : TASKS) {
+                        o.asleep = false;
+                        if (came.failed != null && o.at == came.at && !o.missing.isEmpty() && o.missing.peek() == came.piece) o.failed = came.failed;
+                    }
+                }
+                continue;
+            }
+            t.turn = ++turns;
             if (last != null && last != t.at) last.rest();
             last = t.at;
             boolean done = false;
@@ -606,8 +693,18 @@ final class ExplorerRivers {
                 else if (!t.at.current()) {
                     done = true;
                     why = "Another world was opened.";
+                } else if (t.failed != null) {
+                    throw t.failed;
                 } else if (!t.missing.isEmpty()) {
-                    if (t.at.fetch(t.missing.peek())) t.missing.poll();
+                    long k = t.missing.peek();
+                    if (t.at.have(k)) t.missing.poll();
+                    else {
+                        t.asleep = true;
+                        if (asked == null) {
+                            asked = t.at.ask(k);
+                            ASKING.execute(asked::run);
+                        }
+                    }
                 } else done = t.step();
             } catch (Missing m) {
                 t.missing.addAll(m.pieces);
@@ -617,6 +714,9 @@ final class ExplorerRivers {
                 why = String.valueOf(e.getMessage());
             }
             if (done) {
+                t.missing.clear();   // it may be taken up again
+                t.asleep = false;
+                t.failed = null;
                 synchronized (TASKS) {
                     TASKS.remove(t);
                 }
