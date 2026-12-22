@@ -16,7 +16,8 @@
 #   (live ground veto: sand, rock, gravel, snow, mud); realm=H:x,C:x,A:x; prov=NAME:x; water=n (may stand
 #   in n blocks of water); flags: pioneer fire clone riparian open under clump flower coastal snowok sandok
 #   needwater shrubedge; hummock, hollow (F, G: the dry tops or the wet hollows of uneven ground, bogs above all);
-#   mat (G: a carpet that covers the ground in patches some blocks wide with a ragged border).
+#   mat (G: a carpet that covers the ground in patches some blocks wide with a ragged border; if its second block is a crown,
+#   that one stands among the carpet and makes up the border).
 #   Ground plants (F, G) grow only in the biomes that ground_v1.txt lists them for, with the cover given there (h is not used).
 #   living: only in worlds with living trees; classic: only in worlds without them.
 # Living trees (trees/, tree_forms_v1.txt): a form grows as the living form of the same name; "x@y" grows as the
@@ -167,7 +168,7 @@ F wild_melon | blocks=melon:1 | t=17,20,30,32 p=200,300,1000,1400 dry=0.3,0.5,1.
 
 # ---------------- ground layer (carpets, litter, fungi) ----------------
 G moss | blocks=moss_carpet:1 | tMax=0.5,2.5,_,_ t=_,_,20,24 p=100,280,_,_ dry=0.9,1.25,_,_ | h=0.4 tau=0.95 snowok mat
-G lichen | blocks=pale_moss_carpet:1 | t=_,_,12,17 tMax=_,_,20,25 | h=0.3 tau=0.5 snowok sandok hummock mat
+G lichen | blocks=pale_moss_carpet:1,crown:reindeer_lichen:2 | t=_,_,12,17 tMax=_,_,20,25 | h=0.3 tau=0.5 snowok sandok hummock mat
 G litter | blocks=leaf_litter:1 | t=-1,2,_,_ p=200,330,_,_ | h=0.3 tau=1 under mat
 G fungi | blocks=brown_mushroom:3,red_mushroom:1 | t=-5,-2,24,27 p=400,600,_,_ dry=1.1,1.4,_,_ | h=0.02 tau=1 under
 
@@ -305,8 +306,8 @@ F sarracenia | blocks=pitcher_plant:1 | t=13,15,23,26 tMax=24,26,_,_ p=1000,1200
 F nepenthes | blocks=pitcher_plant:1 | t=20,22,_,_ tMin=17,19,_,_ p=1700,2100,_,_ | h=0 tau=0.6
 F heliconia | blocks=torchflower:2,poppy:1 | t=20,22,_,_ tMin=16,18,_,_ p=1400,1800,_,_ dry=1.7,2.1,_,_ | h=0 tau=0.8 flower
 # carpets: peat moss; reindeer lichen; the lichens and air plants of fog deserts, dry rock and white sand
-G sphagnum | blocks=moss_carpet:4,pale_moss_carpet:1 | t=_,_,11,14 tMax=5,7,20,23 p=250,350,_,_ W=0.2,0.4,_,_ | h=0 tau=0.5 hollow snowok mat
-G reindeer_lichen | blocks=pale_moss_carpet:1 | t=_,_,5,8 tMax=4,6,17,19 | h=0 tau=0.35 hummock snowok sandok mat
-G lichen_fog | blocks=pale_moss_carpet:1 | t=4,7,_,_ | h=0 tau=0.4 sandok mat
+G sphagnum | blocks=moss_carpet:1 | t=_,_,11,14 tMax=5,7,20,23 p=250,350,_,_ W=0.2,0.4,_,_ | h=0 tau=0.5 hollow snowok mat
+G reindeer_lichen | blocks=pale_moss_carpet:1,crown:reindeer_lichen:2 | t=_,_,5,8 tMax=4,6,17,19 | h=0 tau=0.35 hummock snowok sandok mat
+G lichen_fog | blocks=pale_moss_carpet:1,crown:reindeer_lichen:2 | t=4,7,_,_ | h=0 tau=0.4 sandok mat
 # asters of prairies
 F prairie_aster | blocks=oxeye_daisy:1 | t=0,3,19,22 tMax=16,18,_,_ p=230,330,1200,1600 dry=0.5,0.7,2.6,3.2 | h=0 tau=0.1 flower
