@@ -388,6 +388,7 @@ final class RoadTile {
         r.passes.sort(Comparator.<Pass>comparingInt(p -> p.link().cls).thenComparingLong(p -> p.link().key).thenComparingDouble(p -> p.arc0));
         r.t = Terrain.tile(tx, tz);
         r.route();
+        if (r.ways.isEmpty()) return EMPTY;   // no way through for any of them, as at open water
         RoadWorks w = new RoadWorks(r, r.t, r.ways, true);
         r.work = w.run();
         r.kind = w.l.kind;

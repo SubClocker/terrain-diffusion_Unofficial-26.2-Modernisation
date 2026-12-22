@@ -74,10 +74,12 @@ final class Look {
     Paint hearth;
     BlockState chimneyShaft, chimneyCap;
     boolean smoke = true;
-    /** Volume of a room from which its fireplace holds two fires, and three. */
-    int[] fires = {130, 260};
+    /** Outdoor temperature of a cold winter day (degrees), from which the size of a fireplace follows. */
+    int winter = 20;
     /** Whether the fires burn when the place is first seen. */
     boolean lit;
+    /** Closed stoves instead of open fires in the winter room. */
+    boolean stove;
     /** What is laid on the boards over the uppermost rooms against the cold, or null. */
     BlockState packing, covering;
     /** Chimney head: 0 slab on a slender shaft, 1 plain stack, 2 tile on corner stones, 3 stack with a pot. */
@@ -126,10 +128,12 @@ final class Look {
             case TROPICS -> tropics();
             case NORTH_COAST -> northCoast();
         }
+        rank();
         lit = smoke && repair > 0 && switch (t) { case COAST, WET_HILLS -> chance(90, 0.55); case INLAND -> chance(90, 0.8); default -> true; };
-        if (t == Tradition.BOREAL || t == Tradition.HIGHLAND || t == Tradition.NORTH_COAST) { fires = new int[]{44, 100}; packing = B("moss_block"); covering = B("moss_carpet"); }
-        else if (t == Tradition.STEPPE) { fires = new int[]{60, 130}; packing = B("hay_block"); covering = B("yellow_carpet"); }
-        else if (t == Tradition.INLAND) fires = new int[]{90, 180};
+        if (t == Tradition.BOREAL || t == Tradition.HIGHLAND || t == Tradition.NORTH_COAST) { packing = B("moss_block"); covering = B("moss_carpet"); }
+        else if (t == Tradition.STEPPE) { packing = B("hay_block"); covering = B("yellow_carpet"); }
+        winter = switch (t) { case BOREAL -> -12; case HIGHLAND -> -7; case STEPPE -> -5; case NORTH_COAST -> -3; case INLAND -> -1; case WET_HILLS, COAST -> 4; default -> 20; };
+        stove = t == Tradition.BOREAL || t == Tradition.STEPPE;
         stack = switch (t) {
             case WET_HILLS, COAST -> pick(4, 0, 0, 2);
             case INLAND -> pick(5, 0, 2, 2, 3);
@@ -230,8 +234,8 @@ final class Look {
 
     /** Tiled roof: weathered brick red, or fresh orange tiles on a new rich house. */
     private void tiles(BlockState soffit) {
-        boolean fresh = wealth == 2 && age < 0.3;
-        double q = k.roll(52), shingled = switch (t) { case WET_HILLS -> 0.6; case COAST -> 0.4; default -> 0.3; };   // the poor split their own shingles
+        boolean fresh = wealth == 2 && repair > 1 && (age < 0.3 || chance(55, 0.6));
+        double q = k.roll(52), shingled = switch (t) { case WET_HILLS -> 0.75; case COAST -> 0.6; default -> 0.55; };   // the poor split their own shingles
         tile = fresh ? cover("waxed_cut_copper", "waxed_cut_copper", soffit)
                 : wealth == 0 && q < shingled ? cover(q < shingled / 2 ? "spruce" : "dark_oak", q < shingled / 2 ? "spruce_planks" : "dark_oak_planks", soffit)
                 : clay(soffit);
@@ -239,9 +243,9 @@ final class Look {
 
     /** Limewash, mostly white, in some houses tinted with earth colours: {plaster, slab that goes with it}. */
     private void wash(int choice, String... tints) {
-        double q = k.roll(choice);
-        int i = (int) ((q - 0.5) / 0.5 * tints.length);
-        if (q < 0.5 || wealth == 0) { infill = q < 0.25 ? f.mix("calcite", "smooth_quartz", 18) : f.mix("smooth_quartz", "calcite", 6 + age * 14); infillSlab = B("smooth_quartz_slab"); }
+        double q = k.roll(choice), plain = wealth == 2 ? 0.25 : 0.5;   // colour costs money
+        int i = (int) (Math.max(0, q - 0.5) / 0.5 * tints.length);
+        if (q < plain || wealth == 0) { infill = q < 0.25 ? f.mix("calcite", "smooth_quartz", 18) : f.mix("smooth_quartz", "calcite", 6 + age * 14); infillSlab = B("smooth_quartz_slab"); }
         else { infill = Frame.plain(B(tints[i])); infillSlab = B(tints[i].endsWith("sandstone") ? tints[i] + "_slab" : "smooth_quartz_slab"); }
     }
 
@@ -260,6 +264,16 @@ final class Look {
         chimney = Frame.plain(B(body));
         chimneyShaft = B(wall);
         chimneyCap = B(cap);
+    }
+
+    /** What money shows from the street: rough corners and bare wood in a poor house, squared stone and painted shutters in a rich one. */
+    private void rank() {
+        boolean painted = t == Tradition.COAST || t == Tradition.INLAND || t == Tradition.HIGHLAND;
+        if (wealth == 0 && quoin != null && infill != null && (painted || t == Tradition.WET_HILLS)) quoin = stone;
+        if (wealth < 2 || !painted) return;
+        if (shutter == null) shutter = B(pick(53, "warped", "mangrove", "warped", "mangrove", "pale_oak") + "_trapdoor");
+        if (chance(54, 0.6)) stone = weathered(Stonework.Use.DRESSED, Stonework.Form.FULL, 0);
+        if (t == Tradition.COAST && above == Wall.BOARDS && chance(56, 0.65)) { board = B(pick(57, "pale_oak_planks", "pale_oak_planks", "birch_planks")); boards = Frame.plain(board); }   // painted clapboards
     }
 
     // ================================================================================================= traditions
@@ -385,6 +399,9 @@ final class Look {
     boolean boardFront;
 
     /** Turf farms in the country, painted timber at the harbour. */
+    /** Painted board houses with corner boards in white: the boards run through from the foot to the eaves. */
+    boolean painted() { return name(post).contains("pale_oak") && !name(board).contains("pale_oak"); }
+
     private void northCoast() {
         timber("spruce", "spruce");
         rubble();

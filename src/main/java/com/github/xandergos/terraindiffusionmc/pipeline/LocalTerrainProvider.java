@@ -136,12 +136,12 @@ public final class LocalTerrainProvider {
         return t;
     });
     /** {@link Job} priorities: lower runs first. */
-    private static final int INTERACTIVE = 0, TILE = 1;
+    private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
 
     /** A task of the inference thread with its place in the queue. */
     private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
-        final int priority;
+        volatile int priority;   // (changed only while it is not in the queue)
         final long order = JOB_CLOCK.incrementAndGet();
         private final Wish wish;
 
@@ -339,6 +339,14 @@ public final class LocalTerrainProvider {
      * the coarse step of the terrain models only. In a world without rivers the discharge is 0 and no cell is a river.
      */
     public static float[][] getHydroSurvey(int ci0, int cj0, int n) throws Exception {
+        if (Behind.isCurrent() && !getInstance().pipeline.hydro().surveyed(ci0, cj0, n)) {
+            // the coarse step one window at a time, so that no tile of the game waits longer than for one of them
+            int[] w = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.surveyWindow(ci0, cj0, n);
+            int st = WorldPipeline.COARSE_TILE_STRIDE, own = WorldPipeline.COARSE_TILE_SIZE - st;
+            for (int i = Math.floorDiv(w[0] - own, st); i * st < w[0] + w[2]; i++)
+                for (int j = Math.floorDiv(w[1] - own, st); j * st < w[1] + w[2]; j++)
+                    getPipelineCoarse(i * st + own, j * st + own, i * st + own + 1, j * st + own + 1);
+        }
         return submitToInferenceThread(() -> {
             float[][] s = getInstance().pipeline.hydro().survey(ci0, cj0, n);
             if (!com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
@@ -698,8 +706,13 @@ public final class LocalTerrainProvider {
         return com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled() ? pipeline.rivers() : null;
     }
 
-    /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
+    /**
+     * Runs a task on the inference thread and waits for it: ahead of the game's tiles, or behind them when the calling
+     * thread works for later ({@link Behind}).
+     */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
+        Behind b = Behind.current;
+        if (b != null && b.thread == Thread.currentThread()) return b.submit(task);
         Wish wish = WISH.get();
         Job<T> job = new Job<>(task, INTERACTIVE, wish);
         if (wish == null) {
@@ -717,6 +730,75 @@ public final class LocalTerrainProvider {
             throw e.getCause() instanceof Unwanted u ? u : e;
         } finally {
             wish.waitsFor(null);
+        }
+    }
+
+    /**
+     * Work done ahead of time: everything its thread asks of the terrain models waits until no tile of the game is waiting, unless somebody comes to need it at once ({@link #hurry}). One at a time.
+     */
+    public static final class Behind implements AutoCloseable {
+        private static volatile Behind current;
+        private final Thread thread;
+        private volatile Job<?> job;
+        private volatile boolean hurried, dropped;
+
+        private Behind(Thread thread) {
+            this.thread = thread;
+        }
+
+        /** @param worker the thread that works ahead of time, not started yet; it closes this at its end */
+        public static synchronized Behind open(Thread worker) {
+            if (current != null) throw new IllegalStateException("something is made ahead of time already");
+            return current = new Behind(worker);
+        }
+
+        /** Whether the calling thread works ahead of time. */
+        public static boolean isCurrent() {
+            Behind b = current;
+            return b != null && b.thread == Thread.currentThread();
+        }
+
+        /** Somebody waits for what is being made ahead of time: it no longer lets the tiles go first. */
+        public static void hurry() {
+            Behind b = current;
+            if (b == null) return;
+            b.hurried = true;
+            b.raise();
+        }
+
+        /** The world is closed: what is being made ahead of time ends with an exception. */
+        public static void drop() {
+            Behind b = current;
+            if (b == null) return;
+            b.dropped = true;
+            Job<?> j = b.job;
+            if (j != null && INFERENCE_EXECUTOR instanceof java.util.concurrent.ThreadPoolExecutor e && e.getQueue().remove(j)) j.cancel(false);
+        }
+
+        private void raise() {
+            Job<?> j = job;
+            // (one that is running already, or done, is not in the queue any more)
+            if (j == null || j.priority != BEHIND || !((java.util.concurrent.ThreadPoolExecutor) INFERENCE_EXECUTOR).getQueue().remove(j)) return;
+            j.priority = INTERACTIVE;
+            INFERENCE_EXECUTOR.execute(j);
+        }
+
+        private <T> T submit(Callable<T> task) throws Exception {
+            if (dropped) throw new java.util.concurrent.CancellationException("the world is closed");
+            Job<T> j = new Job<>(task, hurried ? INTERACTIVE : BEHIND);
+            INFERENCE_EXECUTOR.execute(j);
+            job = j;
+            // (asked for between the lines above)
+            if (hurried) raise();
+            if (dropped) drop();
+            return j.get();
+        }
+
+        @Override
+        public void close() {
+            synchronized (Behind.class) {
+                if (current == this) current = null;
+            }
         }
     }
 

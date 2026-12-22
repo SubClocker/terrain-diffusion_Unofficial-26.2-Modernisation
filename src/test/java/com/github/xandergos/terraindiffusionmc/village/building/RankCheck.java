@@ -88,6 +88,7 @@ public final class RankCheck {
             if (p == q) continue;
             n++;
             if (p.is(q.getBlock()) || sameShape(p, q)) continue;
+            if (y < 0 && !(a.k.drawn(x, y, z) && b.k.drawn(x, y, z))) continue;   // the world's own ground
             int i = a.k.index(x, y, z);
             if (a.k.loose.get(i) || b.k.loose.get(i)) continue;
             if (y >= 0 && fitting(p, a, i) && fitting(q, b, i)) continue;   // shutters, a pot, a creeper, a fence in the garden

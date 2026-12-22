@@ -387,6 +387,10 @@ public final class RoadNetwork {
         int nc = 0;
         double total = 0, run = 0;
         for (int i = 0; i + 1 < xs.length; i++) total += Math.hypot(xs[i + 1] - xs[i], zs[i + 1] - zs[i]);
+        // a harbour may be listed out in the bay it is named after, while its houses will stand on the shore: water from there
+        // to the first land does not count, if that lies where the place can still be
+        double fromA = a.livelihood().bySea() ? SettlementIndex.reach(a) - ra : 0, fromB = b.livelihood().bySea() ? SettlementIndex.reach(b) - rb : 0, sea = -1;
+        boolean land = false;
         for (int i = 0; i + 1 < xs.length; i++) {
             double sl = Math.hypot(xs[i + 1] - xs[i], zs[i + 1] - zs[i]);
             int n = Math.max(1, (int) Math.ceil(sl / step));
@@ -401,7 +405,13 @@ public final class RoadNetwork {
                 // near the ends the coarse field dips at coasts, so only clearly marine cells count there
                 double arc = run + t * sl;
                 boolean nearEnd = arc < 0.5 * cb || total - arc < 0.5 * cb;
-                if (c[0] < (nearEnd ? -15f : 0f)) return null;
+                if (c[0] >= 0) land = true;
+                if (c[0] >= (nearEnd ? -15f : 0f)) {
+                    if (sea >= 0) return null;   // water between two shores
+                } else if (land || arc > fromA) {
+                    if (sea < 0) sea = arc;
+                    if (total - sea > fromB) return null;
+                }
                 tSum += c[1];
                 hSum += c[4];
                 nc++;
