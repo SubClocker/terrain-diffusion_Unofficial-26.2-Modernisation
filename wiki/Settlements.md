@@ -78,6 +78,10 @@ the seed and the world settings, not on what was explored before. A damaged or m
 nearest first, whenever no terrain is waiting to be made. When you are faster than that, the ground a settlement is
 placed on is the ground of its own square, which the terrain around it needs anyway.
 
+**The map of a settlement.** When a settlement is planned, a small map of it (its streets, houses and fields; 1 to 5 KB) is
+kept in `terrain-diffusion/settlement_maps` for the explorer. If the settlement is planned anew with more houses, the map
+is replaced. A missing map costs nothing but the picture: the explorer then shows the sign of the place.
+
 ## Cold coasts and grassland
 
 Where grain does not ripen people live from stock or from the sea. Each settlement has a **livelihood**, and its land

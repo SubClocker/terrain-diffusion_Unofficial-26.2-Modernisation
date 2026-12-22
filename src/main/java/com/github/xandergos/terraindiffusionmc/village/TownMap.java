@@ -59,7 +59,6 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
             String s = switch (type) {
                 case "SHOP_HOUSE" -> "House with a shop";
                 case "HOUSE_TALL" -> "Large house";
-                case "CROFT" -> "Croft, house and byre in one";
                 case "WASH_HOUSE" -> "Wash-house";
                 case "WOODCUTTER_YARD" -> "Woodcutter's yard";
                 case "COOP" -> "Hen coop";

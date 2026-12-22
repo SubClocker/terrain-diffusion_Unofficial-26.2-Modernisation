@@ -2317,10 +2317,11 @@ final class ExplorerExport {
                 names.add(c);
             }
             Map<String, Object> props = new LinkedHashMap<>(m);
-            props.keySet().removeAll(List.of("x", "z", "at", "kind", "core", "radius"));
+            props.keySet().removeAll(List.of("x", "z", "at", "kind", "core", "radius", "about", "version"));
             props.put("kind", "settlement");
             props.put("size", m.get("kind"));
             props.put("radius_blocks", m.get("radius"));
+            if (m.containsKey("about")) props.put("within_blocks", m.get("about"));   // it stands somewhere inside
             props.put("x", Math.round(x));
             props.put("z", Math.round(z));
             Map<String, Object> geom = new LinkedHashMap<>();

@@ -6136,7 +6136,7 @@ const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'rive
 /** What a house is for and what the ground is, on the map of a place: each colour with its name. */
 const VIL_USE = { home: ['Home', '#a5927b'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
 const VIL_GROUND = { street: ['Street', '#eadcbd'], square: ['Square', '#f6ecd2'], quay: ['Quay', '#bfbab0'], bridge: ['Bridge', '#cbb087'], jetty: ['Jetty', '#a5855a'], yard: ['Yard', '#cfbd98e0'], garden: ['Garden', '#93b469e8'], wall: ['Wall, fence', '#6f665b'] };
-const VIL_LAND = { arable: ['Ploughed', '#e2c66eb0'], fallow: ['Fallow', '#bfa983b0'], pasture: ['Pasture', '#9cc07ab0'], meadow: ['Meadow', '#bfd38ab0'], orchard: ['Orchard', '#6f9d57b8'] };
+const VIL_LAND = { arable: ['Ploughed', '#e2c66ed8'], fallow: ['Fallow', '#b89c76d8'], pasture: ['Pasture', '#8db866d8'], meadow: ['Meadow', '#d2dc94d8'], orchard: ['Orchard', '#5d8d4bd8'] };
 const VIL_PLAN = 0.25;                                      // screen px per block from which a place's own map is drawn
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
@@ -6198,9 +6198,10 @@ async function vilWanted() {
     const lines = kmPerPx() <= VIL_LINES;
     let miss = n ? n.keys.filter(k => { const q = n.st.get(k); return !q || q.old || (q.open || lines && q.ropen !== false) && t - q.t > 900; }) : [];
     vil.open = miss.length > 0;
-    if (n && !miss.length && state.worldOpen) miss = n.keys.filter(k => t - n.st.get(k).t > 20000).sort((p, q) => n.st.get(p).t - n.st.get(q).t).slice(0, 40);
+    miss = miss.slice(0, 80);
+    if (n && state.worldOpen) miss.push(...n.keys.filter(k => { const q = n.st.get(k); return q && t - q.t > 20000 && !miss.includes(k); }).sort((p, q) => n.st.get(p).t - n.st.get(q).t).slice(0, 40));
     if (!n || miss.length) {
-      const r = await vilFetch(`/api/settlements/area?t=${miss.slice(0, 120).join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
+      const r = await vilFetch(`/api/settlements/area?t=${miss.join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const d = await r.json();
       if (d.key !== vil.key) { vilReset(); vil.key = d.key; }
@@ -6296,7 +6297,7 @@ function drawPlan(g, p, m, X0, Y0, px) {
   if (sel) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.strokeRect(X0 + sel[1] * px - 2, Y0 + sel[2] * px - 2, sel[3] * px + 4, sel[4] * px + 4); }
   if (px >= 1) for (let n = 0; n < m.buildings.length; n++) {   // names of all that is no plain home or shed
     const b = m.buildings[n], t = m.types[b[0]];
-    if (b !== sel && (t.use === 'home' || t.use === 'small' || t.use === 'farm' && px < 2)) continue;
+    if (b !== sel && (t.use === 'home' || t.use === 'small' || t.use === 'workshop' && px < 1.4 || t.use === 'farm' && px < 2)) continue;
     addLabel({ o: { group: 'settlement-house', p, n }, text: t.name, x: X0 + (b[1] + b[3] / 2) * px, y: Y0 + (b[2] + b[4]) * px + 8, anchor: 'c', size: 10, bold: false, spacing: 0, prio: b === sel ? 940 : 900 + b[3] * b[4] / 100,
       fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
   }
@@ -6390,7 +6391,7 @@ function drawPlaces(g) {
     const m = px >= VIL_PLAN ? vilPlan(p) : null, about = !!p.about && R > 1.6 * r + 6;   // about: only the circle is known in which it stands
     if (m) drawPlan(g, p, m, X - p.x * px, Y - p.z * px, px);
     else if (about) {
-      g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.fillStyle = L.fill; g.globalAlpha = alpha * 0.2; g.fill(); g.globalAlpha = alpha;
+      g.beginPath(); g.arc(X, Y, R, 0, 2 * Math.PI); g.fillStyle = L.fill; g.globalAlpha = alpha * (sel ? 0.22 : 0.1); g.fill(); g.globalAlpha = alpha;
       g.setLineDash([2, 6]); g.lineWidth = 5; g.strokeStyle = 'rgba(255,250,238,0.5)'; g.stroke();
       g.lineWidth = sel ? 3 : 2; g.strokeStyle = sel ? '#ffffff' : 'rgba(38,24,10,0.7)'; g.stroke(); g.setLineDash([]);
     } else if (R > 16) {   // how far the place and its fields reach
@@ -6447,9 +6448,9 @@ function vilHouses(d) {
   for (const b of m.buildings) count[b[0]]++;
   const rows = Object.entries(VIL_USE).map(([k, [name, c]]) => {
     const l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]);
-    return l.length ? `<div class="vil-use"><span class="bl-sw" style="background:${c}"></span><span><span class="vil-un">${name}</span> ${l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
+    return l.length ? `<div class="vil-use"><span class="bl-sw" style="background:${c}"></span><span><span class="vil-un">${name}${l.length > 1 || l[0][0] !== name ? '' : l[0][1] > 1 ? ' × ' + l[0][1] : ''}</span> ${l.length === 1 && l[0][0] === name ? '' : l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
   }).join('');
-  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0]}, ${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
+  el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')((VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0])}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
     `<details ${vil.unfold ? 'open' : ''}><summary>What stands here</summary>${rows}</details>`;
   el.querySelector('details').ontoggle = x => { vil.unfold = x.target.open; };
 }
