@@ -75,7 +75,10 @@ corner; a = A / ΣL and tan β = Σ tan β_i L_i / ΣL over the lower neighbours
 The index is computed per 64-pixel block from the block and a 96-pixel (2.9 km) margin, aligned to absolute
 pixels, so every tile reading a place sees the same value (on the test world's hills a block's index differs from
 a twice-wider window's by at most 0.02 with an 80-pixel margin; multiple flow directions spread catchments far
-upslope, so a 48-pixel margin was not enough). It is kept in the tile's vegetation grid and read bilinearly per
+upslope, so a 48-pixel margin was not enough). Closed hollows wider than the margin fill
+differently in the windows of two blocks: on 25 test sites two blocks disagreed about wet or dry on 1 % of the pixels
+along their edges, in straight runs of up to 810 m. So the index reaches 12 pixels beyond each block, and across that band
+one block gives way to the other along a wavy line; the longest straight run left is 150 m. It is kept in the tile's vegetation grid and read bilinearly per
 column.
 
 Ground **saturates** where the index passes a threshold that falls as the climate gets wetter (in TOPMODEL the

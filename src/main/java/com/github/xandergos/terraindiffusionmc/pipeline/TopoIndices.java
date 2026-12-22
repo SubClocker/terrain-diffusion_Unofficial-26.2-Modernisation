@@ -32,12 +32,26 @@ import java.util.Map;
  * (2.9 km), so every tile that holds a pixel sees the same value: on the test world's hills the index of
  * a block differs from the one a window twice as wide gives by at most 0.02 with an 80 px margin
  * (by 0.65 with 48 px, the flow directions dispersing catchments far upslope). Catchments are capped
- * ({@link #A_MAX}) on valley floors. Runs on the inference thread, with the tile.
+ * ({@link #A_MAX}) on valley floors. Closed hollows wider than the margin fill differently in the windows of two
+ * blocks, so the index is worked out {@link #BAND} px beyond a block's edges, and across that band one block's gives way
+ * to the other's along a wavy line. Runs on the inference thread, with the tile.
  */
 public final class TopoIndices {
     /** Channels of {@link #window}. */
     public static final int TWI = 0, ICE = 1, FRESH = 2, SEA_DIST = 3, EXPOSURE = 4, HIGH_WATER = 5, CHANNELS = 6;
     static final int B = 64, M = 96, N = B + 2 * M;
+    /** Pixels beyond the edges of a block for which its wetness index is kept, and the side of that map. */
+    private static final int BAND = 12, WB = B + 2 * BAND;
+    /** How far (px) the line between two blocks' wetness index strays from their edge; the rest of the band blends. */
+    private static final float STRAY = 8f;
+    private static final FastNoiseLite STRAY_NOISE = new FastNoiseLite(60317);
+
+    static {
+        STRAY_NOISE.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        STRAY_NOISE.SetFractalType(FastNoiseLite.FractalType.FBm);
+        STRAY_NOISE.SetFractalOctaves(2);
+        STRAY_NOISE.SetFrequency(1f / 14f);
+    }
     /** Margin of the ice reconstruction: the 1.2 km headwall reach of {@link GlacialSculpt} and the 3 km forefield. */
     static final int MI = 112, NI = B + 2 * MI;
     private static final float RES = 30f;
@@ -53,10 +67,11 @@ public final class TopoIndices {
     private record Key(long stamp, int bi, int bj) {
     }
 
-    private static final int CACHE_BLOCKS = 96;
-    private static final Map<Key, float[]> CACHE = new LinkedHashMap<>(128, 0.75f, true) {
+    private static final int CACHE_BLOCKS = 128;
+    /** Per block its wetness index ({@link #WB} wide) and, once a window needed them, the other channels. */
+    private static final Map<Key, float[][]> CACHE = new LinkedHashMap<>(128, 0.75f, true) {
         @Override
-        protected boolean removeEldestEntry(Map.Entry<Key, float[]> e) {
+        protected boolean removeEldestEntry(Map.Entry<Key, float[][]> e) {
             return size() > CACHE_BLOCKS;
         }
     };
@@ -68,36 +83,76 @@ public final class TopoIndices {
     static float[] window(WorldPipeline p, long stamp, int i1, int j1, int i2, int j2) {
         int H = i2 - i1, W = j2 - j1, hw = H * W;
         float[] out = new float[CHANNELS * hw];
-        int bi0 = Math.floorDiv(i1, B), bi1 = Math.floorDiv(i2 - 1, B), bj0 = Math.floorDiv(j1, B), bj1 = Math.floorDiv(j2 - 1, B);
-        float[][] blocks = blocks(p, stamp, bi0, bj0, bi1, bj1);
+        int bi0 = Math.floorDiv(i1 - BAND, B), bi1 = Math.floorDiv(i2 - 1 + BAND, B);
+        int bj0 = Math.floorDiv(j1 - BAND, B), bj1 = Math.floorDiv(j2 - 1 + BAND, B), nj = bj1 - bj0 + 1;
+        float[][][] blocks = blocks(p, stamp, bi0, bj0, bi1, bj1, i1, j1, i2, j2);
         for (int bi = bi0; bi <= bi1; bi++)
             for (int bj = bj0; bj <= bj1; bj++) {
-                float[] d = blocks[(bi - bi0) * (bj1 - bj0 + 1) + bj - bj0];
+                float[] d = blocks[(bi - bi0) * nj + bj - bj0][1];
                 int r0 = Math.max(i1, bi * B), r1 = Math.min(i2, bi * B + B);
                 int c0 = Math.max(j1, bj * B), c1 = Math.min(j2, bj * B + B);
-                for (int ch = 0; ch < CHANNELS; ch++)
+                for (int ch = TWI + 1; ch < CHANNELS; ch++)
                     for (int r = r0; r < r1; r++) {
                         int src = ch * B * B + (r - bi * B) * B - bj * B, dst = ch * hw + (r - i1) * W - j1;
                         for (int c = c0; c < c1; c++) out[dst + c] = d[src + c];
                     }
             }
+        for (int r = i1; r < i2; r++) {
+            int bi = Math.floorDiv(r, B), u = r - bi * B;
+            boolean edgeI = u < BAND || u >= B - BAND;
+            for (int c = j1; c < j2; c++) {
+                int bj = Math.floorDiv(c, B), v = c - bj * B, k = (bi - bi0) * nj + bj - bj0;
+                boolean edgeJ = v < BAND || v >= B - BAND;
+                float a = wet(blocks[k][0], u, v);
+                if (edgeI || edgeJ) {
+                    // the block across the nearer edge of each direction, and how much of it counts here
+                    int di = u < B / 2 ? -1 : 1, dj = v < B / 2 ? -1 : 1;
+                    float wi = edgeI ? across(di < 0 ? u : B - 1 - u, di * STRAY_NOISE.GetNoise(r, c)) : 0f;
+                    float wj = edgeJ ? across(dj < 0 ? v : B - 1 - v, dj * STRAY_NOISE.GetNoise(r + 7919f, c)) : 0f;
+                    if (wi > 0f || wj > 0f) {
+                        float ai = wi > 0f ? wet(blocks[k + di * nj][0], u - di * B, v) : 0f;
+                        float aj = wj > 0f ? wet(blocks[k + dj][0], u, v - dj * B) : 0f;
+                        float ij = wi > 0f && wj > 0f ? wet(blocks[k + di * nj + dj][0], u - di * B, v - dj * B) : 0f;
+                        a = (1f - wi) * ((1f - wj) * a + wj * aj) + wi * ((1f - wj) * ai + wj * ij);
+                    }
+                }
+                out[(r - i1) * W + c - j1] = a;
+            }
+        }
         return out;
     }
 
+    /** The wetness index a block's window gives the pixel u rows and v columns from its corner. */
+    private static float wet(float[] block, int u, int v) {
+        return block[(u + BAND) * WB + v + BAND];
+    }
+
+    /** Weight of the block across an edge for the pixel {@code d} pixels inside it, with the noise there (-1..1). */
+    private static float across(int d, float noise) {
+        float soft = BAND - STRAY;
+        // both blocks measure the same signed way to the wavy line, so their weights sum to one
+        float x = 0.5f - (d + 0.5f - STRAY * Math.max(-1f, Math.min(1f, noise))) / (2f * soft);
+        return x <= 0f ? 0f : x >= 1f ? 1f : x * x * (3f - 2f * x);
+    }
+
     /**
-     * The blocks bi0..bi1 x bj0..bj1, row by row. Those not kept are worked out together: their ground is read in one
-     * piece, and the index and the shore of each, which need nothing else, on all cores.
+     * The blocks bi0..bi1 x bj0..bj1, row by row: {wetness index, other channels}, the latter only for those the window
+     * i1..i2 x j1..j2 lies on. Those not kept are worked out together: their ground is read in one piece, and the index
+     * and the shore of each, which need nothing else, on all cores.
      */
-    private static float[][] blocks(WorldPipeline p, long stamp, int bi0, int bj0, int bi1, int bj1) {
+    private static float[][][] blocks(WorldPipeline p, long stamp, int bi0, int bj0, int bi1, int bj1, int i1, int j1, int i2, int j2) {
         int nj = bj1 - bj0 + 1, count = (bi1 - bi0 + 1) * nj;
-        float[][] out = new float[count][];
+        float[][][] out = new float[count][][];
+        boolean[] full = new boolean[count];
         int mi0 = Integer.MAX_VALUE, mi1 = Integer.MIN_VALUE, mj0 = Integer.MAX_VALUE, mj1 = Integer.MIN_VALUE;
         java.util.List<Integer> missing = new java.util.ArrayList<>();
         synchronized (CACHE) {
             for (int k = 0; k < count; k++) {
                 int bi = bi0 + k / nj, bj = bj0 + k % nj;
-                out[k] = CACHE.get(new Key(stamp, bi, bj));
-                if (out[k] != null) continue;
+                full[k] = bi * B < i2 && bi * B + B > i1 && bj * B < j2 && bj * B + B > j1;
+                float[][] held = CACHE.get(new Key(stamp, bi, bj));
+                out[k] = held == null ? new float[2][] : held.clone();
+                if (out[k][0] != null && (out[k][1] != null || !full[k])) continue;
                 missing.add(k);
                 mi0 = Math.min(mi0, bi);
                 mi1 = Math.max(mi1, bi);
@@ -112,21 +167,25 @@ public final class TopoIndices {
         byte[][] lagoon = new byte[m][];
         if (BarrierIslands.on() && hasSea(all))
             for (int q = 0; q < m; q++) {
-                int i0 = (bi0 + missing.get(q) / nj) * B - M, j0 = (bj0 + missing.get(q) % nj) * B - M;
-                if (hasSea(crop(all, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
+                int k = missing.get(q), i0 = (bi0 + k / nj) * B - M, j0 = (bj0 + k % nj) * B - M;
+                if (full[k] && hasSea(crop(all, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
             }
         boolean planet = p.planet() != null;
         long seed = p.glacialSeed();
-        java.util.stream.IntStream.range(0, m).parallel().forEach(q -> {
-            int k = missing.get(q);
-            int bi = bi0 + k / nj, bj = bj0 + k % nj;
-            float tide = BarrierIslands.tideAmplitude(BarrierIslands.noisePos((bi + 0.5) * B, (bj + 0.5) * B, planet), seed);
-            out[k] = block(crop(all, gW, bi * B - M - gi, bj * B - M - gj), lagoon[q], tide);
+        java.util.stream.IntStream.range(0, 2 * m).parallel().forEach(t -> {
+            int q = t / 2, k = missing.get(q), bi = bi0 + k / nj, bj = bj0 + k % nj;
+            boolean index = t % 2 == 0;
+            if (index ? out[k][0] != null : !full[k] || out[k][1] != null) return;
+            float[] ground = crop(all, gW, bi * B - M - gi, bj * B - M - gj);
+            if (index) out[k][0] = middle(twi(ground, N));
+            else out[k][1] = shore(ground, lagoon[q], BarrierIslands.tideAmplitude(
+                    BarrierIslands.noisePos((bi + 0.5) * B, (bj + 0.5) * B, planet), seed));
         });
         for (int k : missing) {
-            if (WorldGlacial.on()) ice(p, bi0 + k / nj, bj0 + k % nj, out[k]);
+            int bi = bi0 + k / nj, bj = bj0 + k % nj;
+            if (full[k] && WorldGlacial.on()) ice(p, bi, bj, out[k][1]);
             synchronized (CACHE) {
-                CACHE.put(new Key(stamp, bi0 + k / nj, bj0 + k % nj), out[k]);
+                CACHE.put(new Key(stamp, bi, bj), out[k].clone());
             }
         }
         return out;
@@ -139,11 +198,16 @@ public final class TopoIndices {
         return g;
     }
 
-    /** The channels of a block that come from its ground (an N x N window) alone. */
-    private static float[] block(float[] ground, byte[] lagoon, float tide) {
+    /** The part of a map of a block's window that is kept: the block and {@link #BAND} pixels around it. */
+    private static float[] middle(float[] twi) {
+        float[] d = new float[WB * WB];
+        for (int r = 0; r < WB; r++) System.arraycopy(twi, (r + M - BAND) * N + M - BAND, d, r * WB, WB);
+        return d;
+    }
+
+    /** The channels of a block that say where the sea is (the first one, the wetness index, stays empty). */
+    private static float[] shore(float[] ground, byte[] lagoon, float tide) {
         float[] d = new float[CHANNELS * B * B];
-        float[] twi = twi(ground, N);
-        for (int r = 0; r < B; r++) System.arraycopy(twi, (r + M) * N + M, d, r * B, B);
         java.util.Arrays.fill(d, SEA_DIST * B * B, (SEA_DIST + 1) * B * B, Shore.FAR);
         java.util.Arrays.fill(d, HIGH_WATER * B * B, (HIGH_WATER + 1) * B * B, Shore.DRY);
         float[][] shore = Shore.of(ground, N, lagoon, tide);
