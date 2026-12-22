@@ -1,9 +1,9 @@
 """
 The clouds the shaders draw (src/client/resources/td_clouds), grown in a small large-eddy model.
 
-    CLOUDS_WORK=/some/empty/folder python3 make.py [heaps|layers|atlas|cells|pack ...]     (all by default)
+    CLOUDS_WORK=/some/empty/folder python3 make.py [heaps|layers|atlas|cirrus|cells|pack ...]     (all by default)
 
-Needs numpy, scipy and gcc; about 50 minutes on one core and under 1 GB. Set OMP_NUM_THREADS for more cores.
+Needs numpy, scipy and gcc; about 70 minutes on one core and under 1 GB. Set OMP_NUM_THREADS for more cores.
 
 heaps   A moist Boussinesq model (les.c, les.py) of air rising from warm, wet patches of ground through a
         conditionally unstable layer under an inversion: advection by MacCormack's scheme, condensation by saturation
@@ -13,7 +13,10 @@ heaps   A moist Boussinesq model (les.c, les.py) of air rising from warm, wet pa
 layers  The same model for a thin elevated layer cooled at its top (layer.py): closed cells, tufts and rolls.
 atlas   Sixteen of the clouds as 96 x 96 x 80 tiles (bake.py), four by four; prints the height over radius of each, which
         td_weather.glsl holds in TD_HEAP_ASPECT.
-cells   The layers' liquid water as one 384 x 384 picture (cells.py).
+cirrus  Four pictures of cirrus from below (cirrus.py): ice falls from cells near the top of its layer into slower air
+        and trails behind, and the layer's turbulence draws the trails out: combed, hooked, dense, and fine threads.
+cells   The layers' liquid water (cells.py) and the cirrus as one 800 x 400 picture: two squares of 384, each with a rim of
+        8 of its own far side around it, so that it can be read smoothly and in coarser levels across its seam.
 pack    Both as resources (pack.py; the mod reads them in CloudVolumes).
 """
 import json, os, sys
@@ -68,16 +71,24 @@ def atlas():
     print('TD_HEAP_ASPECT', asp)
 
 
+def cirrus():
+    import cirrus
+    for k in range(4): np.save(f'ci{k}.npy', cirrus.make(k))
+
+
 def cells():
     import cells
-    np.stack([cells.even(f'L_{t}.npz') for t in CELLS], -1).tofile('cells.raw')
+    rim = lambda a: np.pad(a, ((8, 8), (8, 8), (0, 0)), mode='wrap')
+    low = np.stack([cells.even(f'L_{t}.npz') for t in CELLS], -1)
+    high = (np.clip(np.stack([np.load(f'ci{k}.npy') for k in range(4)], -1), 0, 1) * 255 + .5).astype(np.uint8)
+    np.concatenate([rim(low), rim(high)], 1).tofile('cells.raw')
 
 
 def pack():
     import subprocess
     out = os.path.join(HERE, '../../src/client/resources/td_clouds')
-    for f, w, h, d in (('heaps', 384, 384, 80), ('cells', 384, 384, 1)):
+    for f, w, h, d in (('heaps', 384, 384, 80), ('cells', 800, 400, 1)):
         subprocess.check_call([sys.executable, os.path.join(HERE, 'pack.py'), f + '.raw', str(w), str(h), str(d), os.path.join(out, f + '.tdcv')])
 
 
-for step in sys.argv[1:] or ['heaps', 'layers', 'atlas', 'cells', 'pack']: globals()[step]()
+for step in sys.argv[1:] or ['heaps', 'layers', 'atlas', 'cirrus', 'cells', 'pack']: globals()[step]()
