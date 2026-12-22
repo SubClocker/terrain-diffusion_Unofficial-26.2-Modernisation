@@ -45,6 +45,16 @@ CloudsResult td_photon_weather(
     td_sun_high = atmosphere_post_processing(sunlight_color
             * atmosphere_transmittance(vec3(0.0, planet_radius + td_high_m(), 0.0), light_dir))
         * (moonlit ? moon_color : sun_color);
+    float high_sun = moonlit ? 0.0 : smoothstep(0.12, 0.5, sun_dir.y);
+    {
+        // cloud under a high sun is white to the eye and to a camera, which take daylight, the sun's and the sky's
+        // together, for white; Photon's noon sun alone drew it cream (223, 217, 208 on the screen). Towards a low
+        // sun the colour is all the sun's
+        float w = 0.8 * high_sun;
+        light_color = mix(light_color, vec3(max_of(light_color)), w);
+        td_sun_mid = mix(td_sun_mid, vec3(max_of(td_sun_mid)), w);
+        td_sun_high = mix(td_sun_high, vec3(max_of(td_sun_high)), w);
+    }
 
     // the player's quality (the sky map Photon lights the world with is small and blurred: few steps)
 #if defined PROGRAM_DEFERRED0
@@ -63,6 +73,8 @@ CloudsResult td_photon_weather(
     // horizon and gave a dark band of far cloud at sunrise; in rain, the grey weather sky
     vec3 haze = mix(clear_sky, sky_color * rcp(tau), rainStrength) * 12.5663706;
 
+    // (Photon's aerial perspective is laid over the clouds below)
+    td_haze_share = 0.35;
     TdClouds c = td_render_clouds(
         origin,
         ray_dir,
@@ -89,13 +101,18 @@ CloudsResult td_photon_weather(
     }
 
     float apparent_distance = c.depth * CLOUDS_SCALE;
+    // (Photon's air scatters blue about 1.6 times as strongly as real air does at its blue primary, 467 nm (4.1e-5 against
+    // 2.5e-5 per metre): nothing to see near by, but a storm 70 km off drowned in it. Two thirds of the way
+    // counts)
     vec3 scattering = clouds_aerial_perspective(
         c.scattering,
         c.transmittance,
         air_viewer_pos,
-        air_viewer_pos + ray_dir * td_air_metres(apparent_distance),
+        air_viewer_pos + ray_dir * (0.65 * td_air_metres(apparent_distance)),
         ray_dir,
-        clear_sky
+        // (the light scattered in towards the viewer over a few tens of kilometres near the ground is paler than the sky
+        // high up: haze is white; without it a storm's shaded side was sky blue)
+        mix(clear_sky, vec3(dot(clear_sky, luminance_weights_rec2020)), 0.55 * high_sun)
     );
 
     return CloudsResult(

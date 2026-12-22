@@ -1,7 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.shader;
 
 /**
- * Cloud fields that need the whole grid rather than one cell: the anvils of thunderstorms, blown
+ * Cloud fields that need the whole grid rather than one cell: where the thunderstorms stand, and their anvils, blown
  * downwind from the storm tops by the wind at the tropopause and fanning out as they go. Pure
  * Java (no game classes), so it can be tested on its own.
  */
@@ -57,6 +57,96 @@ public final class CloudFields {
         if (!any) return;
         blur(out, n);
         blur(out, n);
+    }
+
+    /** A thunderstorm: its core's middle (metres from the grid's corner) and radius (metres). */
+    public record Storm(float x, float z, float radius) {
+    }
+
+    /** Storms nearer to each other than this are one (metres). */
+    static final float STORM_APART_M = 11_000f;
+
+    /**
+     * The thunderstorms of a grid, each where its cells of storm cloud centre (weighted by how strong they are, so it
+     * moves smoothly as they change), the strongest first.
+     *
+     * @param tops  as in {@link #anvils}
+     * @param cover as in {@link #anvils}
+     */
+    public static java.util.List<Storm> storms(float[] tops, float[] cover, int n, float cellMetres) {
+        float[] f = new float[n * n];
+        boolean any = false;
+        for (int k = 0; k < f.length; k++) {
+            f[k] = smoothstep(0.5f, 0.85f, tops[k]) * cover[k];
+            any |= f[k] > 0.35f;
+        }
+        java.util.List<Storm> out = new java.util.ArrayList<>();
+        if (!any) return out;
+        // the strength within a storm's core round each cell: its highest points are the storms
+        float[] b = f.clone();
+        int passes = Math.max(1, Math.min(12, Math.round(1_500f / cellMetres)));
+        for (int p = 0; p < passes; p++) blur(b, n);
+        java.util.List<Integer> peaks = new java.util.ArrayList<>();
+        for (int j = 0; j < n; j++) {
+            for (int i = 0; i < n; i++) {
+                float v = b[j * n + i];
+                if (v < 0.3f) continue;
+                boolean peak = true;
+                for (int y = -1; y <= 1 && peak; y++) {
+                    for (int x = -1; x <= 1; x++) {
+                        int ii = i + x, jj = j + y;
+                        if (ii < 0 || jj < 0 || ii >= n || jj >= n || (x == 0 && y == 0)) continue;
+                        float o = b[jj * n + ii];
+                        if (o > v || (o == v && jj * n + ii < j * n + i)) {
+                            peak = false;
+                            break;
+                        }
+                    }
+                }
+                if (peak) peaks.add(j * n + i);
+            }
+        }
+        peaks.sort((p, q) -> Float.compare(b[q], b[p]));
+        int reach = Math.max(1, Math.round(0.6f * STORM_APART_M / cellMetres));
+        for (int p : peaks) {
+            if (out.size() >= 48) break;
+            int ci = p % n, cj = p / n;
+            double sum = 0, sx = 0, sz = 0;
+            int strong = 0;
+            for (int j = Math.max(0, cj - reach); j <= Math.min(n - 1, cj + reach); j++) {
+                for (int i = Math.max(0, ci - reach); i <= Math.min(n - 1, ci + reach); i++) {
+                    if ((i - ci) * (i - ci) + (j - cj) * (j - cj) > reach * reach) continue;
+                    double v = Math.max(0f, f[j * n + i] - 0.1f);
+                    sum += v;
+                    sx += v * (i + 0.5);
+                    sz += v * (j + 0.5);
+                    if (f[j * n + i] > 0.35f) strong++;
+                }
+            }
+            if (sum <= 0) continue;
+            float x = (float) (sx / sum * cellMetres), z = (float) (sz / sum * cellMetres);
+            boolean apart = true;
+            for (Storm s : out) apart &= Math.hypot(s.x - x, s.z - z) >= STORM_APART_M;
+            if (!apart) continue;
+            float radius = (float) Math.sqrt(strong * (double) cellMetres * cellMetres / Math.PI);
+            out.add(new Storm(x, z, Math.max(2_000f, Math.min(6_000f, radius))));
+        }
+        return out;
+    }
+
+    /** B and A of block 2 at a cell: the way to the nearest storm (metres), A's fraction its radius / 32 km; 0, 0 without one. */
+    public static void toStorm(java.util.List<Storm> storms, float x, float z, float[] out, int at) {
+        Storm best = null;
+        double nearest = 90_000.0;
+        for (Storm s : storms) {
+            double d = Math.hypot(s.x - x, s.z - z);
+            if (d < nearest) {
+                nearest = d;
+                best = s;
+            }
+        }
+        out[at] = best == null ? 0f : best.x - x;
+        out[at + 1] = best == null ? 0f : (float) Math.floor(best.z - z) + Math.min(0.95f, best.radius / 32_000f);
     }
 
     private static void blur(float[] f, int n) {
