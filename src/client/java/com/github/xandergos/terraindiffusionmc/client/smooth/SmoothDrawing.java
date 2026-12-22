@@ -103,7 +103,7 @@ public final class SmoothDrawing {
             if (SmoothRules.lies(state)) {
                 return new StandingModel(model, true);
             }
-            if (state.isSolidRender() || state.getBlock() instanceof LeavesBlock || cube(state)) {
+            if (state.isSolidRender() || state.getBlock() instanceof LeavesBlock || cube(state) || SmoothRules.almostFull(state)) {
                 return new SmoothModel(model, TURF.contains(state.getBlock()) ? turf(model) : null);
             }
             if (SmoothRules.stands(state)) {

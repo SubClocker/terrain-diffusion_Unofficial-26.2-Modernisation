@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.TerrainDiffusionMc;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParser;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
@@ -20,6 +21,7 @@ import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.shapes.VoxelShape;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -77,6 +79,13 @@ public final class SmoothRules {
         round = round + 1 & 0xFFFFF | 1;
     }
 
+    /** Whether a block fills its cube but for a little at the top, as a trodden path. */
+    public static boolean almostFull(BlockState state) {
+        VoxelShape shape = state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        return !shape.isEmpty() && shape.max(Direction.Axis.Y) >= 0.875 && shape.max(Direction.Axis.Y) <= 1 && Block.isFaceFull(shape, Direction.DOWN)
+                && shape.toAabbs().size() == 1;
+    }
+
     private static int find(BlockState state) {
         if (state.isAir()) {
             return 0;
@@ -96,7 +105,7 @@ public final class SmoothRules {
             if (is(state, BESIDE)) {
                 return 0;
             }
-            if (full && is(state, GROUND)) {
+            if ((full || almostFull(state)) && is(state, GROUND)) {
                 return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0)
                         | (is(state, MIXED) ? SmoothCells.THICK | SmoothCells.MIXED : is(state, THICK) ? SmoothCells.THICK : 0);
             }

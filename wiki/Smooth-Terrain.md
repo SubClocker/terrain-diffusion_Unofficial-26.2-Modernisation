@@ -35,12 +35,12 @@ needed.
 
 | Blocks | How |
 |---|---|
-| Soil, sand, gravel, clay, snow, mud, moss | Flow: a step of one block becomes a slope about six blocks long |
+| Soil, sand, gravel, clay, snow, mud, moss, trodden paths | Flow: a step of one block becomes a slope about six blocks long |
 | Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
 | Leaves | Round crowns (drawn only; walked on as blocks) |
 | Sandstone, terracotta, packed ice, snow blocks, packed mud | Both: ground where they belong to something at least three blocks thick, cubes in walls, floors and pillars |
-| Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in, and as a stone that lies alone; cubes in everything built of it |
-| Everything else that is built: planks, bricks, polished stone, slabs, doors, chests, paths, farmland | Cubes, as before |
+| Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in, and as a stone that lies alone; cubes in walls, pillars and floors above the ground |
+| Everything else that is built: planks, bricks, polished stone, slabs (laid double too), doors, chests, farmland | Cubes, as before |
 
 - Turf holds on slopes up to about 60 degrees. Steeper faces show the soil, with a ragged edge between the two, and
   where only a skin of soil lies on a wall of rock, the rock. In a hole you dig the walls are soil too.
@@ -56,6 +56,11 @@ needed.
 **Raw stone, dirt, gravel and sand that you place are rounded too**, since a placed block cannot be told from a natural
 one. Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the
 list](#changing-what-is-rounded). To keep thin walls of raw stone as cubes, add it to `smooth_thick`.
+
+**Roads.** A single layer of cobblestone, stone or sandstone laid into the ground cannot be told from natural stones, so
+on a slope it is rounded with the ground. To keep paving on the block grid, lay it as double slabs: they look the same
+as the full block and always stay cubes. Bricks, stone bricks and everything polished do too. Trodden paths, gravel and
+coarse dirt follow the slope.
 
 ## Walking on it
 

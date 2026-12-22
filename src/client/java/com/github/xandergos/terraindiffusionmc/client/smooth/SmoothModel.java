@@ -135,7 +135,7 @@ final class SmoothModel extends WrapperBlockStateModel {
     /** Which of two kinds of ground reaches over the other where they meet: what grows over what is loose, that over soil, rock under all. */
     private static int rank(BlockState state) {
         int kind = model(state) instanceof SmoothModel m && m.turf != null || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.PALE_MOSS_BLOCK) ? 3
-                : (SmoothRules.bits(state) & SmoothCells.ROCK) != 0 ? 0 : state.is(BlockTags.DIRT) ? 1 : 2;
+                : (SmoothRules.bits(state) & SmoothCells.ROCK) != 0 ? 0 : state.is(BlockTags.DIRT) || state.is(Blocks.DIRT_PATH) ? 1 : 2;
         return kind << 24 | BuiltInRegistries.BLOCK.getId(state.getBlock());
     }
 
@@ -147,6 +147,10 @@ final class SmoothModel extends WrapperBlockStateModel {
             for (BlockStateModelPart part : parts) {
                 for (BakedQuad q : part.getQuads(Direction.UP)) {
                     s = q.materialInfo().sprite();
+                }
+                // a path's top lies a little below the edge of its block
+                for (BakedQuad q : s == null ? part.getQuads(null) : List.<BakedQuad>of()) {
+                    s = q.direction() == Direction.UP ? q.materialInfo().sprite() : s;
                 }
             }
             top = s = s == null ? particleMaterial().sprite() : s;
