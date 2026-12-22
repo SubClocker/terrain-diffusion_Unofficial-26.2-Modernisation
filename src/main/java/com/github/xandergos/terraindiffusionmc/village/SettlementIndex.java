@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * round, so farming country is the same with and without them.
  *
  * <p><b>Fishing places move.</b> They are listed ({@link #in}) at the coast of the coarse elevation, and stand
- * ({@link #near}, {@link #onGround}) at the best landing place found within one and a half candidate cells of that
+ * ({@link #near}, {@link #onGround}) at the best landing place found within about a candidate cell of that
  * ({@link HarbourSites#landing}). A few find none and do not exist. They are reached by sea: no roads lead there
  * ({@link RoadNetwork} reads {@link #inland}).
  *
@@ -234,11 +234,10 @@ public final class SettlementIndex {
 
     /** Mean spacing (km of world) of settlements in the best land at scale 8, for which the densities of coasts are given. */
     private static final double COAST_SPACING_KM = 8.8;
-    /**
-     * Fishing places drawn for one that is wanted per km of coast: what the minimum distance and the search for a
-     * landing place take away again, and the share of the coast that the coarse elevation shows (measured).
-     */
-    static final double COAST_DRAWS = 1.6;
+    /** Coast (km) in a candidate cell the coast runs through: 3.84 km x pi / 4 on average over its directions. */
+    private static final double COAST_KM = 3.0;
+    /** Share of the listed fishing places that find a landing place. */
+    private static final double COAST_LANDS = 0.95;
 
     /** The candidate of a cell that is no farming village: a herding or a fishing one, or NONE. */
     private static Cand coldCand(int cx, int cz, int x, int z, long h, int C) {
@@ -249,8 +248,10 @@ public final class SettlementIndex {
         double mx = (cx + 0.5) * C, mz = (cz + 0.5) * C;
         float sea = SiteClimate.fishingDensity(SiteClimate.at(mx, mz, cb)) * 12f;   // 1 on the best of cold coasts
         if (sea <= 0.01f) return NONE;
-        double km = 3.84 * COAST_SPACING_KM / (goodSpacing() * 3.84 / C);   // coast of a cell (km), thinned like the land
-        if (unit(mix(h, 13, 14)) >= sea / 12.0 * km * COAST_DRAWS) return NONE;
+        // wanted in this cell, thinned like the land with the scale and the rarity; more are drawn, because of three
+        // neighbours along the coast only one stays (seaKept)
+        double want = sea / 12.0 * COAST_KM * COAST_SPACING_KM / (goodSpacing() * 3.84 / C) / COAST_LANDS;
+        if (unit(mix(h, 13, 14)) >= 1 - Math.cbrt(Math.max(0, 1 - 3 * want))) return NONE;
         return coldCand((int) mx, (int) mz, Livelihood.FISHING, sea, 3 + 5 * sea, h, 1L << 49);
     }
 
@@ -286,13 +287,18 @@ public final class SettlementIndex {
         return s;
     }
 
+    /** How far (blocks, each way) from the middle of its cell a fishing place may land. */
+    private static int seaReach() {
+        return cellBlocks() / 2 + HarbourSites.REACH * 8 * scale();
+    }
+
     /**
      * Whether a fishing candidate stays: no higher-ranking settlement may be so near that the two could touch
-     * wherever in its reach (one candidate cell round the middle of its own) each of them lands.
+     * wherever in its reach (three quarters of a candidate cell round the middle of its own) each of them lands.
      */
     private static boolean seaKept(int cx, int cz, Cand c) {
         if (onCoast(cx, cz, c) == NONE) return false;
-        int C = cellBlocks(), half = C / 2 + HarbourSites.REACH * 8 * scale();
+        int C = cellBlocks(), half = seaReach();
         int reach = (int) Math.ceil((1.05 * (c.radius + maxRadius()) + 2.0 * half) / C) + 1;
         double mx = (cx + 0.5) * C, mz = (cz + 0.5) * C;
         for (int dz = -reach; dz <= reach; dz++)
@@ -353,7 +359,7 @@ public final class SettlementIndex {
         if (!enabled()) return out;
         checkStamp();
         int C = cellBlocks();
-        int r = (maxRadius() + reach + C / 2) / C + 1;   // (a landing place lies up to half a cell outside its own)
+        int r = (maxRadius() + reach + C / 2) / C + 1;   // (a landing place lies up to a quarter cell outside its own)
         int cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) {
@@ -362,7 +368,8 @@ public final class SettlementIndex {
                 if (c == NONE) continue;
                 int shift = (ux - wx) * C;
                 if (c.sea()) {
-                    double ax = Math.max(0, Math.abs((ux + 0.5) * C - x) - C), az = Math.max(0, Math.abs((uz + 0.5) * C - z) - C);
+                    double half = seaReach();
+                    double ax = Math.max(0, Math.abs((ux + 0.5) * C - x) - half), az = Math.max(0, Math.abs((uz + 0.5) * C - z) - half);
                     if (Math.hypot(ax, az) > c.radius + reach || !kept(wx, uz)) continue;
                     c = landed(wx, uz, c);
                     if (c == NONE) continue;

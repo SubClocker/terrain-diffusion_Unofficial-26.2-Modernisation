@@ -123,9 +123,9 @@ public final class HarbourSites {
     // ------------------------------------------------------------------ the landing place
 
     /** Points of the fine field across a candidate cell, and read beyond it on every side. */
-    private static final int CELL = 16, MARGIN = 16;
-    /** How far beyond its candidate cell a landing place may lie, in points: half a cell. */
-    static final int REACH = CELL / 2;
+    private static final int CELL = 16, MARGIN = 12;
+    /** How far beyond its candidate cell a landing place may lie, in points: a quarter of a cell. */
+    static final int REACH = CELL / 4;
     /** The field is read between its points: this many samples a point. */
     private static final int SUB = 4;
     /** How far a boat looks for shelter, in points (1.9 km): waves need a longer way over the water to grow. */
