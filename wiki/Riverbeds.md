@@ -99,8 +99,22 @@ armour of gravel-bed rivers (Parker et al. 2007):
 
 `τ* = ρ g H S / ((ρs − ρ) g D50) = 0.045`, so `D50 = H S / (1.65 · 0.045)`
 
-Here `H` is the bankfull depth and `S` the water-surface slope, averaged over ten channel widths. As a river grows
-and its slope falls downstream, its bed fines. On slopes over about 0.8% the threshold rises as `0.15 S^0.25` (Lamb, Dietrich and
+Here `S` is the water-surface slope, averaged over ten channel widths, and `H` the depth a flood fills the channel to: the
+normal depth (Manning's equation, see [[Rivers and Lakes]]) of 3 times the mean discharge in a large river and up to 12 times in a
+brook. It is not the depth the channel is drawn with, which is several times larger so that a river holds a block of water. Until
+December 2026 the drawn depth was used, and wide rivers got beds of boulders on slopes that carry gravel and cobbles:
+
+| River | Slope | Depth drawn / in flood | D50 before | D50 now |
+|---|---|---|---|---|
+| 600 m³/s, 336 m wide | 2% | 17.8 / 2.8 m | 1.5 m (the most allowed) | 0.61 m |
+| 600 m³/s, 336 m wide | 0.7% | 17.8 / 3.6 m | 1.5 m (the most allowed) | 0.34 m |
+| 600 m³/s, 336 m wide | 0.2% | 17.8 / 4.8 m | 0.48 m | 0.13 m |
+| 600 m³/s, 336 m wide | 0.05% | 17.8 / 6.5 m | 0.12 m | 0.044 m |
+| 100 m³/s, 80 m wide | 1% | 7.9 / 2.4 m | 1.0 m | 0.31 m |
+| 10 m³/s, 25 m wide | 3% | 2.8 / 1.4 m | 0.82 m | 0.39 m |
+| 1 m³/s, 8 m wide | 5% | 1.0 / 0.8 m | 0.43 m | 0.33 m |
+
+As a river grows and its slope falls downstream, its bed fines. On slopes over about 0.8% the threshold rises as `0.15 S^0.25` (Lamb, Dietrich and
 Venditti 2008), so that steep streams are not given boulders their flow could never have left. The D50 is held to
 1.5 m at most: on steeper slopes still, a channel is cut in bedrock and strewn with boulders of about that size.
 
@@ -158,8 +172,8 @@ same cross of columns, one to three blocks high, whatever the world's scale and 
   0.46 times its middle axis high, so it reaches the surface only if it is more than twice as wide as the water is deep.
   No column stands more than a block over the ones beside it.
 - **Clusters.** The largest stone stops others against its upstream side, and a tail of gravel two and a half widths long
-  tapers off in its lee (Brayshaw 1984). Clusters lie about 20 times their height apart, where they brake the flow most (Hassan and Reid
-  1990): one to every 8 by 8 blocks, for stones a block or two in size. A third of the stones lie alone.
+  tapers off in its lee (Brayshaw 1984). Clusters tend to the spacing at which they brake the flow most
+  (Hassan and Reid 1990), reported as about 20 times their height: one to every 8 by 8 blocks here, for stones a block or two in size. A third of the stones lie alone.
 - **Lag.** Where glacial till or a cliff feeds the river, it is left with boulders its flow cannot move. In the rivers of
   Fennoscandia the size and number of boulders follow the till beside them, not the slope or the flow, and stones over the D84 stay
   where they are in any flood (Mason and Polvi 2023). Blocks fallen from a hillside lie until they are worn down (Shobe, Tucker and Anderson

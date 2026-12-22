@@ -29,7 +29,9 @@ import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
  *       to {@code 0.5 .. 2 S L} (Abrahams, Li and Atkinson 1995).</li>
  *   <li><b>Bed material</b> by the Shields criterion: the D50 at which
  *       {@code tau* = H S / (R D)} ({@code R = 1.65}) is 0.045 at bankfull, the threshold of a
- *       mobile armour (Parker et al. 2007), which fines the bed downstream as the slope falls.
+ *       mobile armour (Parker et al. 2007), which fines the bed downstream as the slope falls. {@code H} is the depth
+ *       a flood fills the channel to ({@link #floodDepth}), not the depth it is drawn with, which is several times
+ *       larger so that a river holds a block of water.
  *       On slopes over about 0.8% the threshold rises as {@code 0.15 S^0.25} (Lamb, Dietrich and
  *       Venditti 2008), and the D50 is held to 1.5 m.
  *       Where that is finer than fine gravel the bed is sand, carried in live bed at a bankfull
@@ -177,16 +179,19 @@ public final class Riverbed {
             } else {
                 // (on steep slopes the threshold rises, 0.15 S^0.25, Lamb, Dietrich and Venditti
                 // 2008; the same 0.045 below a slope of about 0.8%)
-                d = h * s / (R * Math.max(TAU_GRAVEL, 0.15f * (float) Math.pow(s, 0.25)));
+                // The depth is the one a flood fills the channel to, not the one drawn: channels are drawn several times too
+                // deep, so that they hold a block of water, and their beds would come out as much too coarse
+                float flood = floodDepth(r.discharge != null ? r.discharge[k] : r.halfWidth[k] * r.halfWidth[k] / 16f, 2f * r.halfWidth[k], s);
+                d = flood * s / (R * Math.max(TAU_GRAVEL, 0.15f * (float) Math.pow(s, 0.25)));
                 if (d < GRAVEL_MIN) {
                     // too gentle to hold gravel: a sand bed in live-bed transport
-                    d = h * s / (R * TAU_SAND);
+                    d = flood * s / (R * TAU_SAND);
                     d = Math.max(d, 1.25e-4f);
                 }
                 if (r.mouth) {
                     // the backwater zone of the mouth: the flow slows towards the sea and drops
                     // its sand, leaving silt and mud by the shore
-                    float lb = Math.max(300f, Math.min(30000f, h / Math.max(1e-5f, s)));
+                    float lb = Math.max(300f, Math.min(30000f, flood / Math.max(1e-5f, s)));
                     float f = Math.min(1f, (end - al[k]) / lb);
                     d *= 0.04f + 0.96f * f * f;
                 }
@@ -213,6 +218,17 @@ public final class Riverbed {
             }
         }
         return pr;
+    }
+
+    /**
+     * Mean depth (m) of a river whose mean discharge is {@code q} at bankfull: the normal depth ({@link RiverHydraulics}) of the
+     * discharge a flood brings, 3 times the mean in a large river and up to 12 times in a brook.
+     */
+    static float floodDepth(float q, float width, float slope) {
+        double s = Math.max(slope, 2e-5), most = q * RiverHydraulics.floodRatio(1f, width), w = Math.max(0.5, Math.min(width, 8.0 * Math.sqrt(q)));
+        // (the roughness hardly depends on depth and grain: taken at the usual ones)
+        double usual = 0.3 * Math.pow(most, 0.4), n = RiverHydraulics.manning(Math.max(2e-4, Math.min(D_MAX, 0.6 * usual * s / (R * TAU_GRAVEL))), s, usual);
+        return (float) Math.pow(most * n / (w * Math.sqrt(s)), 0.6);
     }
 
     /**

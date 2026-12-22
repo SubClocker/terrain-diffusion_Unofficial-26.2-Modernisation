@@ -388,10 +388,11 @@ materials.
 
 ## Rocks, driftwood and plants
 
-- **Boulder clusters** stand in fast water and on the banks: a few blocks of cobblestone, andesite, tuff and (in
-  temperate and wet country) mossy cobblestone, edged in the water by waterlogged stairs and slabs. A few blocks
-  downstream of a boulder in the water lies a **pocket of gravel**, or of sand in arid and wet country, dropped in the
-  slack water.
+- **Large stones** lie where the bed's grain is coarse enough for stones of a block and more: each its own size, wider than
+  tall, a third sunk in the bed, rounded off with stairs and slabs, in clusters with a tail of **gravel** in their lee (sand in
+  arid and wet country). They come up to the water's surface only in shallow water. Below cliffs and where glaciers left till
+  there are more of them than the river could bring. How many and how large is worked out in [[Riverbeds]].
+- **Rapids** of wide rivers step down over bent, ragged lips with bare rock standing between them ([[Riverbeds]]).
 - **Driftwood**: logs 3 to 5 blocks long, half buried at one end, on bars and on the banks near the water (stripped
   spruce in cold country and sometimes in temperate country, else stripped oak).
 - **Water plants** grow only in slow water (the fast centre stays bare): seagrass and tall seagrass, most in wet
