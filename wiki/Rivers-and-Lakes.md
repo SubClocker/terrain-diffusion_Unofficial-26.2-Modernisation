@@ -175,10 +175,15 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
 
 - **How much is filled.** Up to one bankfull depth, at most 10 m, as rivers build their beds before they change course
   (Mohrig and others 2000). A deeper hollow still lowers the river, or holds a lake.
-- **No beads on the river.** A hollow no wider than about twice the river does not become a pool of its own: it is filled
-  as above, or the river cuts through its sill where that takes no more than it cuts by itself (4 m and a quarter of its
-  width, at most 10 m). The same goes for hollows of up to four native pixels (120 m of course) on a stream.
+- **No beads on the river.** A hollow no wider than about twice the river does not become a pool of its own: rivers from
+  20 m wide on have filled it (up to 20 m deep), smaller ones cut through its sill where that takes no more than they cut
+  by themselves (4 m and a quarter of their width, at most 10 m). Hollows of up to four native pixels on a stream are cut
+  through too.
 - **By size.** Streams narrower than 10 m still follow the lowest ground; rivers from 24 m on take the full profile.
+- **An exit a little higher than the entry.** The levels where a river enters and leaves a cell are found one by one on the
+  model's uneven ground, and the exit can come out some metres above the entry. Up to 25 m the river keeps to its valley
+  and runs level towards the exit. (Before, it was laid straight over the plain beside the valley and cut a trench 10 to
+  20 blocks deep into it.)
 - **What holds.** The levels at the cell edges (taken from the same graded profile in both cells), in lakes, at the sea
   and at the mouth of a tributary that comes in lower. Near those the river comes up at 2 % where it would otherwise have
   to cut deeper than its own depth.
