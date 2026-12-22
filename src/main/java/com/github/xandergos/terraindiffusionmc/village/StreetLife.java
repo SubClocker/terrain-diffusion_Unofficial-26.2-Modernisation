@@ -249,6 +249,15 @@ final class StreetLife {
             if (!ok) continue;
             int e = q.wx(a + 1, 0) + q.wz(a + 1, 0) > q.wx(a, 0) + q.wz(a, 0) ? a : a + len - 1;
             Greens.bed(l, q.wx(e, foot[a]), q.wz(e, foot[a]), q.gy, al, len, pal, f.p.tAnn, h);
+            // now and then a climber behind it, from the bush up to the eaves
+            if (f.p.tAnn > 6 && !pal.arid() && r.next() < 0.3) {
+                int lx = a + (int) (r.next() * len), high = 3 + (int) (r.next() * 3);
+                BlockState vine = s(Blocks.VINE).setValue(VineBlock.getPropertyForFace(q.facing.getOpposite()), true);
+                for (int up = 2; up < high; up++) {
+                    if (!air(q.wx(lx, foot[a]), q.gy + up, q.wz(lx, foot[a])) || !wall(q.wx(lx, foot[a] + 1), q.gy + up, q.wz(lx, foot[a] + 1))) break;
+                    l.o.set(q.wx(lx, foot[a]), q.gy + up, q.wz(lx, foot[a]), vine);
+                }
+            }
             use(q, foot, a, len);
             break;
         }
@@ -556,7 +565,7 @@ final class StreetLife {
                 boolean put = false;
                 for (double off = w.r.halfAt(i) - 0.6; off > w.r.halfAt(i) - 1.7 && !put; off -= 0.5) {
                     int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                    if (!spare(x, z, 5) || !roomy(x, z, k)) continue;
+                    if (!spare(x, z, 5) || amid(w, x, z) || !roomy(x, z, k)) continue;
                     long v = r.own();
                     Greens.pit(l, x, z, l.y(x, z), w.stage, pal);
                     Things.tree(l, x, z, l.y(x, z), k, Things.ageOf(0.1 * w.upkeep, v), Things.Use.STREET, v);
@@ -571,10 +580,24 @@ final class StreetLife {
         }
     }
 
+    /** Whether a column lies on the walked line of another street, as where two of them meet. */
+    private boolean amid(Way w, int x, int z) {
+        for (Way o : f.ways) if (o != w) {
+            int j = o.r.nearest(x + 0.5, z + 0.5);
+            if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.8) return true;
+        }
+        return false;
+    }
+
     /** Whether a crown has air round it: no wall within two blocks, no other tree close by. */
     private boolean roomy(int x, int z, Things.Tree k) {
         for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if (wall(x + dx, l.y(x, z) + 3, z + dz)) return false;
-        for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 3 + Things.crown(p.kind(), p.old())) return false;
+        return alone(x, z, k);
+    }
+
+    /** Whether no other tree stands so near that the crowns meet. */
+    boolean alone(int x, int z, Things.Tree k) {
+        for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < Math.max(3 + Things.crown(p.kind(), p.old()), 2 + Things.crown(k, false))) return false;
         return true;
     }
 

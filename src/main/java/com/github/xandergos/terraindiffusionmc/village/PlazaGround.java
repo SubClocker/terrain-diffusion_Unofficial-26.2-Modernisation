@@ -36,7 +36,8 @@ final class PlazaGround {
                 boolean main = m.main && o.main;
                 // on a small square with many mouths a lane leads to the main way and to the lane farthest off
                 if (!main && n > 4 && !pair(m, o) && !pair(o, m)) continue;
-                path(m, o, main ? 1.75 : 1.3);
+                boolean large = !main && q.area > 420;   // where there is room all round, lanes fall in with the main way
+                path(m, o, main ? 1.75 : 1.3, large);
             }
         count();
     }
@@ -53,7 +54,7 @@ final class PlazaGround {
             if (e.main && (near == null || d < Math.hypot(near.x - m.x, near.z - m.z))) near = e;
             if (far == null || d > Math.hypot(far.x - m.x, far.z - m.z)) far = e;
         }
-        return o == near || o == far;
+        return o == near || o == far && (near == null || q.area <= 420);
     }
 
     private void mouths(List<Way> ways) {
@@ -125,8 +126,18 @@ final class PlazaGround {
         return to;
     }
 
+    /**
+     * The middle row of a long market street, where stalls, trees and fountains stand with a way on both sides, open every
+     * twenty blocks to cross over.
+     */
+    boolean isle(int x, int z) {
+        if (q.kind != Plaza.Kind.LONG || q.rim(x, z) < 5) return false;
+        double dx = x + 0.5 - q.cx, dz = z + 0.5 - q.cz, c = Math.cos(q.along), s = Math.sin(q.along);
+        return Math.abs(dz * c - dx * s) < 2.6 && Math.floorMod((int) Math.floor(dx * c + dz * s) + 8, 20) < 16;
+    }
+
     private boolean pass(int x, int z) {
-        return q.in(x, z) && l.at(x, z) == Layout.SQUARE && !l.taken(x, z);
+        return !isle(x, z) && q.in(x, z) && l.at(x, z) == Layout.SQUARE && !l.taken(x, z);
     }
 
     /** Whether one can walk straight, with a block to spare on either side. */
@@ -142,13 +153,13 @@ final class PlazaGround {
         return true;
     }
 
-    private void path(Mouth a, Mouth b, double r) {
+    private void path(Mouth a, Mouth b, double r, boolean join) {
         List<double[]> pts = new ArrayList<>();
-        if (sees(a.x + 0.5, a.z + 0.5, b.x + 0.5, b.z + 0.5, r - 0.4)) {
+        if (!join && sees(a.x + 0.5, a.z + 0.5, b.x + 0.5, b.z + 0.5, r - 0.4)) {
             pts.add(new double[]{a.x + 0.5, a.z + 0.5});
             pts.add(new double[]{b.x + 0.5, b.z + 0.5});
         } else {
-            int[] back = search(a, b, r > 1.5);
+            int[] back = search(a, b, r > 1.5, join ? 0.7f : 0.12f);
             if (back == null) return;
             List<double[]> raw = new ArrayList<>();
             for (int c = i(b.x, b.z); c >= 0; c = back[c]) raw.add(new double[]{q.x0 + c % q.w + 0.5, q.z0 + c / q.w + 0.5});
@@ -178,7 +189,7 @@ final class PlazaGround {
         }
     }
 
-    private int[] search(Mouth a, Mouth b, boolean carts) {
+    private int[] search(Mouth a, Mouth b, boolean carts, float fresh) {
         float[] cost = new float[q.w * q.h];
         int[] back = new int[cost.length];
         Arrays.fill(cost, 1e9f);
@@ -199,7 +210,7 @@ final class PlazaGround {
                     if (stair && dx * q.uz + dz * q.ux != 0) continue;
                     int tight = 0;
                     for (int d = 0; d < 4; d++) if (!pass(nx + (d == 0 ? 1 : d == 1 ? -1 : 0), nz + (d == 2 ? 1 : d == 3 ? -1 : 0))) tight++;
-                    float to2 = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1) * (1 + 1.4f * tight + (stair ? carts ? 60 : 1.5f : 0)) + (near[j] > 1 ? 0.12f : 0);
+                    float to2 = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1) * (1 + 1.4f * tight + (stair ? carts ? 60 : 1.5f : 0)) + (near[j] > 1 ? fresh : 0);
                     if (to2 >= cost[j]) continue;
                     cost[j] = to2;
                     back[j] = c;
@@ -269,7 +280,7 @@ final class PlazaGround {
             for (int x = q.x0; x < q.x0 + q.w - w; x++) {
                 if (!fits(x, z, w, h, gap)) continue;
                 double mx = x + w / 2.0, mz = z + h / 2.0;
-                double v = 0.35 * Math.min(6, clear[i(x + w / 2, z + h / 2)]) - pull * 4 * Math.hypot(mx - q.cx, mz - q.cz) / size + 0.9 * SettlementIndex.unit(SettlementIndex.mix(seed, x, z));
+                double v = 0.35 * Math.min(6, clear[i(x + w / 2, z + h / 2)]) - pull * 4 * Math.hypot(mx - q.cx, mz - q.cz) / size + 0.9 * SettlementIndex.unit(SettlementIndex.mix(seed, x, z)) + (isle(x + w / 2, z + h / 2) ? 2.5 : 0);
                 if (v <= best) continue;
                 best = v;
                 at = new int[]{x, z};

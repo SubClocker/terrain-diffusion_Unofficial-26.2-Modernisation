@@ -273,7 +273,7 @@ abstract class PlanFurniture extends PlanSquares {
         street.run();
         yardThings();
         lamps();
-        if (tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND) avenues(tr);
+        if (tr != Tradition.NORTH_COAST) avenues(tr);
         signpost();
         if (KeptTree.living()) new PlanTrees(this).plant(n);
     }
@@ -661,8 +661,9 @@ abstract class PlanFurniture extends PlanSquares {
         return true;
     }
 
-    /** Rows of trees along the wide streets of the plains. */
+    /** Trees on the grass beside the main streets: in rows on the plains, elsewhere now and then where the houses leave room. */
     void avenues(Tradition tr) {
+        boolean rows = tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND;
         for (Way w : ways) {
             if (w.rank != 0) continue;
             Things.Tree k = Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(s.seed(), w.owner, 3)) * 0.5);
@@ -671,7 +672,9 @@ abstract class PlanFurniture extends PlanSquares {
                 double h = w.r.heading(i);
                 for (int sd = -1; sd <= 1; sd += 2) {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
-                    if (l.free(x, z) && !l.taken(x, z)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
+                    // elsewhere only now and then, where the houses leave room
+                    if (!rows && SettlementIndex.unit(SettlementIndex.mix(s.seed() ^ 0x77E1L, x, z)) > 0.5) continue;
+                    if (l.free(x, z) && !l.taken(x, z) && street.alone(x, z, k)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
                 }
             }
         }

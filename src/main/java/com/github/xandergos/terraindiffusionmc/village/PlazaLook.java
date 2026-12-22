@@ -22,7 +22,7 @@ import static com.github.xandergos.terraindiffusionmc.village.Things.s;
 final class PlazaLook {
     enum Pave { GRASS, TRODDEN, GRAVEL, GRAVEL_RING, FIELD_WAYS, FIELD_RING, COBBLES, COBBLES_CROSS, COBBLES_RUNS, COBBLES_FLAGS, BANDS, LATTICE, DIAGONAL, FANS, FRAMES, CHECKER, HERRING, RAYS, RINGS, CARPET }
 
-    enum Edge { NONE, BOLLARDS, BEDS, BENCHES, HEDGES, TREES, LAMPS }
+    enum Edge { NONE, BOLLARDS, BEDS, BENCHES, HEDGES, TREES }
 
     /** What closes a side with no house on it. */
     enum Fence { NONE, WALL, HEDGE, RAIL }
@@ -49,7 +49,7 @@ final class PlazaLook {
         this.l = f.l;
         this.q = q;
         this.pal = f.pal;
-        this.st = f.stones;
+        this.st = q.stage >= 4 ? f.stones.accent(f.pal, SettlementIndex.unit(q.seed + 19)) : f.stones;
         this.n = n;
         this.tr = f.pal.tradition();
         mx = (int) Math.floor(q.cx);
@@ -176,7 +176,7 @@ final class PlazaLook {
             Use more = use(r, null);
             if (more != Use.NONE && more != Use.STALLS) q.look[4] += "+" + more.name();
         }
-        q.look[3] = trees(r).name();
+        q.look[3] = trees(r);
         q.look[2] = edge(r).name();
         lights(r);
         bounds(new Plaza.Row(q.seed + 404));
@@ -373,14 +373,31 @@ final class PlazaLook {
         return true;
     }
 
-    private Trees trees(Plaza.Row r) {
+    /** The trees of the square: an arrangement by its kind and size, another where that finds no room, two on the largest. */
+    private String trees(Plaza.Row r) {
         double u = r.next(), v = r.next();
-        if (tr == Tradition.NORTH_COAST || q.kind == Plaza.Kind.ANIMALS && u < 0.5) return Trees.NONE;
+        if (tr == Tradition.NORTH_COAST || q.kind == Plaza.Kind.ANIMALS && u < 0.5) return Trees.NONE.name();
         boolean had = monument == Monuments.Kind.BIG_TREE || q.look[1].contains("BIG_TREE");
-        Trees want = q.kind == Plaza.Kind.GREEN ? Trees.GROVE : q.area < 150 ? u < 0.75 ? Trees.ONE : Trees.NONE
-                : q.stage < 2 ? u < 0.6 ? Trees.ONE : u < 0.8 ? Trees.PAIR : Trees.NONE
-                : u < 0.22 ? Trees.ONE : u < 0.38 ? Trees.PAIR : u < 0.6 ? Trees.ROW : u < 0.74 ? Trees.GROVE : u < 0.88 ? Trees.CORNERS : Trees.NONE;
-        if (had && want == Trees.ONE) want = Trees.NONE;
+        List<Trees> want = new ArrayList<>();
+        if (q.kind == Plaza.Kind.GREEN) want.add(Trees.GROVE);
+        else if (q.area < 150) want.add(u < 0.8 ? Trees.ONE : Trees.NONE);
+        else if (q.stage < 2) want.add(u < 0.6 ? Trees.ONE : u < 0.85 ? Trees.PAIR : Trees.NONE);
+        else if (q.kind == Plaza.Kind.LONG || q.kind == Plaza.Kind.QUAY) want.add(u < 0.7 ? Trees.ROW : u < 0.9 ? Trees.CORNERS : Trees.ONE);
+        else want.add(u < 0.2 ? Trees.ONE : u < 0.36 ? Trees.PAIR : u < 0.6 ? Trees.ROW : u < 0.76 ? Trees.GROVE : u < 0.93 ? Trees.CORNERS : Trees.NONE);
+        if (want.get(0) == Trees.NONE) return Trees.NONE.name();
+        int most = q.area > 620 && q.stage >= 2 ? 2 : 1;
+        for (Trees e : new Trees[]{Trees.CORNERS, Trees.ROW, Trees.PAIR, Trees.ONE}) if (!want.contains(e)) want.add(e);
+        String put = "";
+        for (Trees e : want) {
+            if (most == 0) break;
+            if (had && e == Trees.ONE || !plant(e, r, v)) continue;
+            put += (put.isEmpty() ? "" : "+") + e.name();
+            most--;
+        }
+        return put.isEmpty() ? Trees.NONE.name() : put;
+    }
+
+    private boolean plant(Trees want, Plaza.Row r, double v) {
         Things.Tree k = Things.treeOf(pal, false, v), grand = Things.treeOf(pal, true, v);
         if (k == Things.Tree.FRUIT && q.stage >= 3) k = grand;
         int done = 0;
@@ -442,7 +459,7 @@ final class PlazaLook {
             }
         }
         g.count();
-        return done > 0 ? want : Trees.NONE;
+        return done > 0;
     }
 
     // ================================================================================================ use
@@ -639,7 +656,7 @@ final class PlazaLook {
         double u = r.next();
         Edge want = q.kind == Plaza.Kind.ANIMALS ? Edge.NONE : q.stage < 2 ? u < 0.5 ? Edge.BENCHES : Edge.NONE
                 : q.stage == 2 ? u < 0.5 ? Edge.BENCHES : u < 0.8 ? Edge.BEDS : Edge.BOLLARDS
-                : u < 0.2 ? Edge.BOLLARDS : u < 0.42 ? Edge.BEDS : u < 0.62 ? Edge.BENCHES : u < 0.74 ? Edge.HEDGES : u < 0.92 ? Edge.TREES : Edge.LAMPS;
+                : u < 0.2 ? Edge.BOLLARDS : u < 0.42 ? Edge.BEDS : u < 0.62 ? Edge.BENCHES : u < 0.74 ? Edge.HEDGES : Edge.TREES;
         int done = 0, wait = 2;
         List<int[]> ring = round(want == Edge.BOLLARDS ? 3.4 : 0.6);
         for (int e = 0; e < ring.size(); e++) {
@@ -681,11 +698,6 @@ final class PlazaLook {
                     if (k == Things.Tree.NONE || !g.free(tx, tz) || !small(tx, tz, k, h)) continue;
                     wait = 5;
                 }
-                case LAMPS -> {
-                    if (!wall) continue;
-                    Things.lamp(l, x, z, y, in, pal, lampStyle());
-                    wait = 8;
-                }
                 default -> {
                     return Edge.NONE;
                 }
@@ -699,9 +711,9 @@ final class PlazaLook {
     /** Lamps so that no corner of it is dark: on posts beside the ways, stone pillars where there is money. */
     private void lights(Plaza.Row r) {
         if (q.stage == 0 && n < 8) return;
-        int gap = q.stage >= 3 ? 9 : 12, style = lampStyle();
+        int gap = q.stage >= 3 ? 11 : 13, style = lampStyle();
         List<int[]> had = new ArrayList<>();
-        for (int e = 0; e < 2 + q.area / 70; e++) {
+        for (int e = 0; e < 2 + q.area / 90; e++) {
             int[] at = null;
             double best = gap;
             for (int z = q.z0; z < q.z0 + q.h; z++)
@@ -962,8 +974,11 @@ final class PlazaLook {
         if (q.stage < 2) return;
         BlockState top = l.top[l.t.i(x, z)];
         if (top == null || top.is(Blocks.GRAVEL) || top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.COARSE_DIRT) || top.is(Blocks.DIRT_PATH)) return;
+        boolean rim = false;   // earth would show its side where the ground falls away
+        for (Direction d : Direction.Plane.HORIZONTAL) rim |= l.walkable(x + d.getStepX(), z + d.getStepZ()) && l.lv[l.t.i(x + d.getStepX(), z + d.getStepZ())] < l.lv[l.t.i(x, z)];
         double bad = (1 - q.upkeep) * (1 - q.upkeep), quiet = way > 3 ? 1 : way > 1 ? 0.45 : 0.1, patch = Layout.noise(x, z, 5, q.seed + 9);
         if (st.mossy() != st.sett() && fine < f.damp * (e < 2 ? 0.3 : 0.05 + 0.5 * bad) * (patch > 0.5 ? 1.5 : 0.4)) put(x, z, st.mossy(), st.mossySlab());
+        else if (rim) return;
         else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) put(x, z, s(Blocks.GRASS_BLOCK), null);
         else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(fine < 0.7 ? Blocks.GRAVEL : Blocks.COARSE_DIRT), null);
     }
