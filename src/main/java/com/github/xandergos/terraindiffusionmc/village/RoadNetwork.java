@@ -63,6 +63,8 @@ public final class RoadNetwork {
         public final double minX, minZ, maxX, maxZ;
         /** Annual mean temperature and moisture index at the middle (materials). */
         public final float tAnn, hi;
+        /** Set where it is known that no village stands at that end: the road runs to a crossroads there. */
+        boolean bareA, bareB;
 
         Link(long key, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift, int cls, int width,
              double traffic, double[] xs, double[] zs, float tAnn, float hi) {
@@ -486,7 +488,10 @@ public final class RoadNetwork {
             zs[i] = p.get(i)[1];
             cum[i] = p.get(i)[2];
         }
-        return new Link(l.key, l.a, l.b, l.bShift, l.cls, l.width, l.traffic, xs, zs, cum, l.tAnn, l.hi);
+        Link q = new Link(l.key, l.a, l.b, l.bShift, l.cls, l.width, l.traffic, xs, zs, cum, l.tAnn, l.hi);
+        q.bareA = atA && a == null;
+        q.bareB = atB && b == null;
+        return q;
     }
 
     private static double dist(double[] p, double[] q) {

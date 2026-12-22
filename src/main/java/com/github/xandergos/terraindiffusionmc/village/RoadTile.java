@@ -50,6 +50,8 @@ final class RoadTile {
         /** Class and key of the road whose crossing this is, for the order of claims. */
         int cls;
         long key;
+        /** The place in the list where no village stands after all; the roads meet at this point. */
+        SettlementIndex.Settlement bare;
     }
 
     /** One pass of a road through the tile. */
@@ -358,6 +360,8 @@ final class RoadTile {
                     continue;
                 }
                 if (b == null) eb.heading += Math.PI;   // towards the settlement
+                if (a == null && l.bareA) ea.bare = l.a;
+                if (b == null && l.bareB) eb.bare = l.b;
                 r.passes.add(new Pass(pl, ea, eb, a == null ? 0 : a.arc, b == null ? l.length() : b.arc));
             }
         }

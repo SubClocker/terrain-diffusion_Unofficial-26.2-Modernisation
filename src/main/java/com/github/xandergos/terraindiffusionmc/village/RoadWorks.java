@@ -80,6 +80,7 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) surface(w);
         l.smooth(24);
         for (RoadTile.Way w : ways) stops(w);
+        crossroads();
         for (RoadTile.Way w : ways) junction(w);
         for (RoadTile.Way w : ways) things(w);
         for (RoadTile.Way w : ways) ditches(w);
@@ -399,6 +400,56 @@ final class RoadWorks {
 
     // ================================================================================================= junctions
 
+    /**
+     * Where the list has a place but the ground none for a village, its roads meet all the same: at an inn where three or
+     * more come together, at a chapel or a lone house where one passes through, at a farm where one ends. The spot keeps the
+     * name of the place, so the signs along the roads stay true.
+     */
+    private void crossroads() {
+        java.util.Set<Long> done = new java.util.HashSet<>();
+        for (RoadTile.Way w : ways)
+            for (int e = 0; e < 2; e++) {
+                RoadTile.End end = e == 0 ? w.in : w.out;
+                if (end == null || end.bare == null || !done.add(end.bare.id())) continue;
+                List<Things.Way> all = new ArrayList<>();
+                boolean big = false;
+                for (RoadTile.Way o : ways)
+                    for (int q = 0; q < 2; q++) {
+                        RoadTile.End g = q == 0 ? o.in : o.out;
+                        if (g == null || g.bare == null || g.bare.id() != end.bare.id()) continue;
+                        RoadNetwork.Link k = o.pass.link();
+                        all.add(new Things.Way(SettlementNames.of(q == 0 ? k.b : k.a), k.length() + (q == 0 ? k.b : k.a).coreRadius() + RoadNetwork.JOINT, o.r.heading(q == 0 ? Math.min(6, o.r.n - 1) : Math.max(0, o.r.n - 7)) + (q == 0 ? 0 : Math.PI)));
+                        big |= o.cls() <= RoadNetwork.TRUNK;
+                    }
+                long h = SettlementIndex.mix(end.bare.seed(), 0xC4055, 1);
+                BuildingType b = all.size() > 2 || big ? BuildingType.INN : all.size() == 1 ? BuildingType.FARMHOUSE : (h >>> 7 & 1) == 0 ? BuildingType.WAYSIDE_CHAPEL : BuildingType.HOUSE;
+                Plot q = null;
+                for (int k = 5; k < 46 && q == null; k += 3)
+                    for (int side = -1; side <= 1 && q == null; side += 2) {
+                        int i = e == 0 ? k : w.r.n - 1 - k;
+                        if (i < 4 || i >= w.r.n - 4) continue;
+                        q = beside(w, i, (h & 1) == 0 ? side : -side, b, b == BuildingType.INN && big ? 1 : 0, b == BuildingType.INN && w.cls() <= RoadNetwork.TRUNK ? 7 : b == BuildingType.WAYSIDE_CHAPEL ? 2 : 4, h);
+                        if (q != null) grounds(w, i, q, new Stop(0, b, side, h));
+                    }
+                if (q == null && keep) tile.notes.add("nothing stands at the crossroads of " + SettlementNames.of(end.bare));
+                int i = e == 0 ? 0 : w.r.n - 1;
+                if (all.size() > 1) post(w, i, all);
+                board(w, e == 0 ? Math.min(9, w.r.n - 1) : Math.max(0, w.r.n - 10), SettlementNames.of(end.bare));
+            }
+    }
+
+    /** A board with a name beside a road. */
+    private void board(RoadTile.Way w, int i, String name) {
+        double h = w.r.heading(i);
+        for (double off = w.r.p.half + 1.4; off < w.r.p.half + 6; off += 0.7)
+            for (int side = -1; side <= 1; side += 2) {
+                int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * side * off), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * side * off);
+                if (!inner(x, z, KEEP) || !open(x, z, 0, t.ground(x, z)) || Math.abs(t.ground(x, z) - w.r.y[i]) > 1.6) continue;
+                Things.nameBoard(l, x, z, t.ground(x, z), Things.dir(h + Math.PI), name, pals[w.order]);
+                return;
+            }
+    }
+
     /** A signpost where this road leaves an earlier one. */
     private void junction(RoadTile.Way w) {
         RoadNetwork.Link k = w.pass.link();
@@ -426,18 +477,22 @@ final class RoadWorks {
             all.add(new Things.Way(SettlementNames.of(m.a), rest(m.a, oa), oh + Math.PI));
             if (e == 0) all.add(new Things.Way(SettlementNames.of(k.b), rest(k.b, k.length() - wa), wh));
             else all.add(new Things.Way(SettlementNames.of(k.a), rest(k.a, wa), wh + Math.PI));
-            put:
-            for (int r = 3; r < 9; r++)
-                for (int a = 0; a < 16; a++) {
-                    int x = (int) Math.floor(w.r.x[i] + Math.cos(a * Math.PI / 8) * r), z = (int) Math.floor(w.r.z[i] + Math.sin(a * Math.PI / 8) * r);
-                    if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1) continue;
-                    Direction f = null;
-                    for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + 2 * d.getStepX(), z + 2 * d.getStepZ()) || l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
-                    if (f == null) continue;
-                    Things.signpost(l, x, z, t.ground(x, z), f, all, pals[w.order]);
-                    break put;
-                }
+            post(w, i, all);
         }
+    }
+
+    /** A signpost near sample {@code i} of a road, on free ground beside the roads that meet there. */
+    private void post(RoadTile.Way w, int i, List<Things.Way> all) {
+        for (int r = 3; r < 9; r++)
+            for (int a = 0; a < 16; a++) {
+                int x = (int) Math.floor(w.r.x[i] + Math.cos(a * Math.PI / 8) * r), z = (int) Math.floor(w.r.z[i] + Math.sin(a * Math.PI / 8) * r);
+                if (!l.free(x, z) || l.taken(x, z) || Math.abs(t.ground(x, z) - l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]))) > 1) continue;
+                Direction f = null;
+                for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + 2 * d.getStepX(), z + 2 * d.getStepZ()) || l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
+                if (f == null) continue;
+                Things.signpost(l, x, z, t.ground(x, z), f, all, pals[w.order]);
+                return;
+            }
     }
 
     private static double rest(SettlementIndex.Settlement s, double arc) {

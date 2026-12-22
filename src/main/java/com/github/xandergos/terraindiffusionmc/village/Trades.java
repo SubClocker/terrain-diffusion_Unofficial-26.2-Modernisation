@@ -30,6 +30,13 @@ public final class Trades {
         static final Marks NONE = new Marks(List.of(), List.of(), List.of());
     }
 
+    /** The rock under a column, replaceable for tools. */
+    interface Rock {
+        java.util.function.IntFunction<BlockState> column(int x, int z);
+    }
+
+    static volatile Rock rock = (x, z) -> new Geology.Column(x, z)::blockAt;
+
     /** What the ground may feed, in no order. */
     private static final BuildingType[] LAND = {BuildingType.QUARRY, BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.BRICKWORKS, BuildingType.POTTERY,
             BuildingType.CHARCOAL_BURNERS, BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS};
@@ -159,9 +166,9 @@ public final class Trades {
         for (int dz = -12; dz <= 12; dz += 8)
             for (int dx = -12; dx <= 12; dx += 8) {
                 if (!t.in(x + dx, z + dz)) continue;
-                Geology.Column c = new Geology.Column(x + dx, z + dz);
+                java.util.function.IntFunction<BlockState> c = rock.column(x + dx, z + dz);
                 for (int y = t.ground(x + dx, z + dz) - 5, k = 0; k < 40; k++, n++) {
-                    BlockState q = c.blockAt(y - k);
+                    BlockState q = c.apply(y - k);
                     if (q == null) continue;
                     if (q.is(Blocks.COAL_ORE) || q.is(Blocks.DEEPSLATE_COAL_ORE)) found++;
                     else if (q.is(Blocks.IRON_ORE) || q.is(Blocks.COPPER_ORE) || q.is(Blocks.GOLD_ORE) || q.is(Blocks.LAPIS_ORE) || q.is(Blocks.REDSTONE_ORE) || q.is(Blocks.EMERALD_ORE)
