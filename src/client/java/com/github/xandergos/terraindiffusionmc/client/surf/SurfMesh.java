@@ -1535,13 +1535,14 @@ public final class SurfMesh {
     // --- what the surf does to a swimmer --------------------------------------------------------
 
     /**
-     * The water's velocity in the surf at (x, z), blocks per second into {@code out} (x, z): shoreward under the crests
-     * and in the bores, back out between them (the undertow and backwash), along the shore where the waves come in at a
-     * slant (Longuet-Higgins 1970; Komar and Inman 1970's {@code V = 1.17 (g H)^(1/2) sin a cos a}). Returns the height of
-     * the water over its still level there; NaN away from the surf.
+     * The water's velocity in the surf at (x, z), blocks per second into {@code out} (x, z, and how fast its surface rises):
+     * shoreward under the crests and in the bores, back out between them (the undertow: what a crest brought in runs out
+     * again until the next), along the shore where the waves come in at a slant (Longuet-Higgins 1970; Komar and Inman
+     * 1970's {@code V = 1.17 (g H)^(1/2) sin a cos a}). Returns the height of the water over its still level there; NaN away
+     * from the surf.
      */
     public float water(SurfTrain train, double t, double x, double z, double[] out) {
-        out[0] = out[1] = 0;
+        out[0] = out[1] = out[2] = 0;
         if (field == null) return Float.NaN;
         SurfField.Ray best = null;
         double bd = 9;
@@ -1563,19 +1564,30 @@ public final class SurfMesh {
         List<SurfField.Ray> rays = field.chains.get(r.chain);
         double g = field.sea.g(), h = Math.max(0.3, r.depth[bs]), u = 0;
         float eta = 0;
+        double up = 0, back = 0.4 * field.sea.tp();
         for (SurfTrain.Wave w : train.waves()) {
+            if (place(r, t - w.time + late(w)) < 0) continue;   // (far out yet, however early its crest is here)
             Front f = front(r.chain, rays, w);
-            double tw = w.time + f.late[r.index], s = place(r, t - tw);
-            if (s < 0 || s > r.shore + 1) continue;
-            double tb = table.touch * Math.sqrt(f.hb[r.index] / g), p = (t - tw - r.timeShift - f.tb[r.index]) / tb;
-            float hh = height(f, r.index, r, s, p, tb);
-            double d = (bs - s) / Math.max(1.0, p > 1 ? (bs > s ? 1.4 : 3.5) * Math.max(hh, 0.4) : 2.2 * h);
-            double e = hh / Math.pow(Math.cosh(Math.min(20, Math.abs(d))), 2);
-            double c = Math.sqrt(g * (h + hh));
-            eta += (float) e;
-            u += c * e / (h + e) * (p > 1 ? 1.3 : 1);
-            // the undertow: what the waves bring in runs back out below (mass flux of the waves over the depth)
-            if (p > 0.5) u -= 0.35 * Math.sqrt(g / h) * hh * hh / 8 / h * 2;
+            double tw = w.time + f.late[r.index], tt = t - tw - r.timeShift, s = place(r, t - tw), since = tt - r.time[Math.min(bs, r.shore)];
+            if (s < 0 || since > 4 * back) continue;
+            double tb = f.touch[r.index], p = (tt - f.tb[r.index]) / tb;
+            // the crest's water, and how the surface rises before it and falls behind it
+            if (s <= r.shore + 1) {
+                float hh = height(f, r.index, r, s, p, tb);
+                double l = Math.max(1.0, p > 1 ? (bs > s ? 1.4 : 3.5) * Math.max(hh, 0.4) : 2.2 * h), d = Math.max(-20, Math.min(20, (bs - s) / l));
+                double e = hh / Math.pow(Math.cosh(d), 2), c = Math.sqrt(g * (h + hh));
+                eta += (float) e;
+                u += c * e / (h + e) * (p > 1 ? 1.3 : 1);
+                up += 2 * e * Math.tanh(d) * c / l;
+            }
+            // the undertow: the water that the crest brought in runs back out until the next one comes, all but what stays in
+            // the upper layer, where a swimmer is
+            if (since > 0) {
+                double pb = (r.time[Math.min(bs, r.shore)] - f.tb[r.index]) / tb;
+                float was = height(f, r.index, r, Math.min(bs, r.shore), pb, tb);
+                double brought = was * (pb > 1 ? 4.9 * Math.max(was, 0.4) : 4.4 * h);
+                u -= 0.8 * brought / (h * back) * (1 - Math.exp(-since / 0.8)) * Math.exp(-since / back);
+            }
         }
         // along the shore, inside the breakers
         double nx = r.dx[r.shore], nz = r.dz[r.shore], sinA = Math.cos(field.sea.dir()) * -nz + Math.sin(field.sea.dir()) * nx;
@@ -1583,6 +1595,7 @@ public final class SurfMesh {
         double v = broken > 1 && bs <= r.shore ? 1.17 * Math.sqrt(g * 0.4 * h) * 0.35 * sinA : 0;
         out[0] = r.dx[bs] * u + -nz * v;
         out[1] = r.dz[bs] * u + nx * v;
+        out[2] = up;
         return eta;
     }
 }

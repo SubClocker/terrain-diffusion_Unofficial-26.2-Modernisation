@@ -27,6 +27,10 @@ import net.minecraft.world.phys.Vec3;
  * the 0.7 to 2.1 m2/s of Abt et al.'s (1989) flume tests and the 0.5 to 1.3 of Jonkman and Penning-Rowsell (2008).
  * Below it the feet hold: nobody is moved sideways, but who walks against the water goes slower and who walks with it
  * faster.
+ *
+ * <p><b>In a wave.</b> The game's still water does not rise with a wave, so what the wave does upwards is added
+ * ({@link #lift}): the body follows the water's own rise and fall, floats up when the crest closes over it, and goes with
+ * the water that runs up over a step of the bed. Between the waves it sinks as the game has it.
  */
 public final class WaterDrag {
     /** Blocks per second for a real metre per second. */
@@ -62,6 +66,39 @@ public final class WaterDrag {
         double mid = Math.max(0.05, feet) + 0.5 * Math.min(under, h);
         double u = speed * com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics.atHeight(mid, depth);
         push(e, dx * u, dz * u, under);
+    }
+
+    /** Rise of a body that floats, let go under water (blocks/s): 7 % lighter than its water, against the drag on its width and depth. */
+    private static final double FLOATS = BLOCKS_PER_METRE * Math.sqrt(2 * 0.07 * G * 1.8 / CD);
+
+    /**
+     * The upward part of a wave, once a tick.
+     *
+     * @param ux    the water's velocity (blocks/s; x, z)
+     * @param rise  how fast its surface rises there (blocks/s, negative behind the crest)
+     * @param wave  the surface's height over the still level (blocks)
+     * @param under how much of the body is under the wave's surface (blocks)
+     * @param feet  the feet's height over the bed
+     */
+    public static void lift(LivingEntity e, double ux, double uz, double rise, double wave, double under, double feet) {
+        double h = e.getBbHeight(), wet = under / h, u = Math.hypot(ux, uz);
+        if (wet < 0.45) return;
+        // the water's vertical speed falls from the surface's to none at the bed: the body goes at its middle's
+        double up = rise * (feet + 0.5 * under) / Math.max(0.1, feet + under);
+        // the crest over his head: he floats up to it
+        double by = Math.min(1, wave / 0.3);
+        up += by * FLOATS * Math.max(0, Math.min(1, (wet - 0.86) / 0.14));
+        // pressed against a step of the bed with water running over it: the flow there goes up as fast as it comes
+        if (e.horizontalCollision && u > 0.5) {
+            double dx = ux / u, dz = uz / u;
+            net.minecraft.world.phys.AABB box = e.getBoundingBox();
+            if (!e.level().noCollision(e, box.move(0.1 * dx, 0, 0.1 * dz)) && e.level().noCollision(e, box.move(0.1 * dx, 1.05, 0.1 * dz))) {
+                up += u * Math.min(1, (wet - 0.45) / 0.25);
+            }
+        }
+        Vec3 v = e.getDeltaMovement();
+        // (and against the slow sinking the game gives a swimmer)
+        e.setDeltaMovement(v.x, v.y + (1 - SWIM) * up * TICK + 0.005 * by, v.z);
     }
 
     /** The push of water moving at (ux, uz) (real m/s) around an entity standing {@code under} blocks deep in it. */

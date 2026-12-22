@@ -159,9 +159,14 @@ metre of water each wave stirs up sand, in clouds that drift and thin out again;
 
 ## What the surf does to you
 
-A wave takes you towards the shore under its crest and roller; the water it brought runs back out below and between the
-waves (the undertow), and waves that come in at an angle push along the shore (Longuet-Higgins 1970). It is the same drag as in rivers (see
-[[Rivers and Lakes]]): gentle in small surf; in high surf you lose your footing in the breakers.
+A wave takes you towards the shore under its crest and roller; the water it brought runs back out until the next one comes
+(the undertow), and waves that come in at an angle push along the shore (Longuet-Higgins 1970). It is the same drag as in rivers (see
+[[Rivers and Lakes]]): in small surf you stand; in high surf you lose your footing in the breakers.
+
+A wave also lifts you. Its water is higher than the still sea, so a crest that closes over you floats you up off the bottom,
+and where it runs up over a step of the sea floor it takes you along over it, up to one block. So a broken wave of 1.6 m carries
+you some blocks nearer to the beach, and the undertow brings back a part of them. Swim against it, or hold sneak to stay down;
+between the waves you sink as in any water. It never throws you into the air and does no harm.
 
 `water.surf_push` in the config sets its strength (1 as described, 0 off, up to 2). In multiplayer the server's value counts.
 

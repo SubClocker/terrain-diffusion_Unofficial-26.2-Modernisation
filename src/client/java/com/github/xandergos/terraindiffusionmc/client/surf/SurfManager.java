@@ -50,8 +50,8 @@ public final class SurfManager {
         final SurfVertices data = new SurfVertices();
         /** Another one with each surface that is written into it. */
         long number;
-        /** The water's velocity at the player (blocks/s) and its height there; NaN away from the surf. */
-        final double[] swim = new double[2];
+        /** The water's velocity at the player (blocks/s; x, z, its surface's upward) and its height there; NaN away from the surf. */
+        final double[] swim = new double[3];
         float swimHeight = Float.NaN;
         List<SurfMesh.Impact> impacts = List.of();
         long nanos;
@@ -499,8 +499,16 @@ public final class SurfManager {
         if (strength <= 0 || f == null || Float.isNaN(f.swimHeight) || p.isSpectator() || p.getAbilities().flying) return;
         Entity e = p.getVehicle() instanceof AbstractBoat b && b.getControllingPassenger() == p ? b : p.isPassenger() ? null : p;
         if (e == null || !e.isInWater() || Math.abs(e.getY() - waterY) > 6) return;
-        double k = strength / WaterDrag.BLOCKS_PER_METRE;
-        WaterDrag.push(e, f.swim[0] * k, f.swim[1] * k, Math.max(0.1, e.getFluidHeight(FluidTags.WATER)));
+        double k = strength / WaterDrag.BLOCKS_PER_METRE, wave = Math.max(0, f.swimHeight), under = Math.max(0.1, e.getFluidHeight(FluidTags.WATER));
+        if (e == p && wave > 0.02) {
+            // (the wave stands over the still water, which is all the game knows)
+            under = Math.min(waterY + SURFACE + wave - p.getY(), p.getBbHeight());
+            SurfField g = field;
+            float ground = g == null ? Float.NaN : g.groundAt(p.getX(), p.getZ());
+            double feet = Float.isNaN(ground) ? 0 : Math.max(0, p.getY() - (waterY + SURFACE + ground));
+            WaterDrag.lift(p, f.swim[0] * strength, f.swim[1] * strength, f.swim[2] * strength, wave, Math.max(0, under), feet);
+        }
+        WaterDrag.push(e, f.swim[0] * k, f.swim[1] * k, Math.max(0.1, under));
     }
 
     // --- rivers ------------------------------------------------------------------------------------
