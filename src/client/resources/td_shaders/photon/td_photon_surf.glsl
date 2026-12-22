@@ -155,6 +155,10 @@ float td_surf_behind = 0.0;  // cosine between the surface's direction and the l
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
+    if (td_surf1.w > 0.5) {   // (spray: drops in the air, no water to look into)
+        layer_dist = 0.0;
+        return;
+    }
     vec3 up = normalize(td_surf_normal);
     td_surf_behind = dot(up, direction_world);
     float n = abs(td_surf_behind), z = td_surf0.z, raw = layer_dist, tilt = 1.0 - abs(up.y);
@@ -514,6 +518,7 @@ void td_surf_out(inout vec4 color, float layer_dist) {
         td_water_through = thin;
         color.a = 1.0 - clamp(bare, 0.0, 1.0) * thin * (1.0 - td_surf_wet(layer_dist));
     }
+    if (td_surf1.w > 0.5) td_water_through = color.a = 1.0;   // (its share of the pixel is td_surf_soft)
     color.a = max(color.a, max(td_surf_turbid(), td_surf_missed));
     color *= td_surf_soft;
 }
