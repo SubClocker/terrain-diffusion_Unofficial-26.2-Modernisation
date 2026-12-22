@@ -356,7 +356,7 @@ public final class SurfManager {
             double high = Math.toRadians(camera.getFov() * 0.5), wide = Math.atan(Math.tan(high) * window.getWidth() / Math.max(1, window.getHeight()));
             float[] view = f == null ? null : SurfMesh.planes(Math.toRadians(camera.yRot() + 90), Math.toRadians(-camera.xRot()), wide, high, Math.toRadians(12));
             float still = waterY + SURFACE;
-            int colour = tint, riverColour = riverTint, id = SurfRenderer.waterId();
+            int colour = tint, riverColour = riverTint;
             float[] sprite = SurfRenderer.waterSprite();
             float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV();
             Entity me = Minecraft.getInstance().player;
@@ -379,7 +379,7 @@ public final class SurfManager {
                 if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);
                 into.swimHeight = f == null ? Float.NaN : MESH.water(TRAIN, at, bx, bz, into.swim);
                 into.impacts = MESH.impacts.isEmpty() ? List.of() : new ArrayList<>(MESH.impacts);
-                into.data.write(MESH, id, colour, riverColour, sprite[0], sprite[1]);
+                into.data.write(MESH, colour, riverColour, sprite[0], sprite[1]);
                 into.alone = f == null ? r : null;
                 into.eyeX = eye.x;
                 into.eyeZ = eye.z;

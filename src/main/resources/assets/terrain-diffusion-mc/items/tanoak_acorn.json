@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/acorn_burr",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -3633080
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -4941214
+      }
+    ]
+  }
+}

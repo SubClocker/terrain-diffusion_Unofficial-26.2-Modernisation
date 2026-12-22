@@ -112,6 +112,9 @@ public final class SurfField {
     static final double BLEND = 16;
 
     public final int ox, oz;
+    /** The middle of the field (x, z) and the place {@link #along} the crests there. */
+    private final double midX, midZ;
+    private double crest;
     public final Sea sea;
     public final List<List<Ray>> chains = new ArrayList<>();
     /** Ground over the water's surface (blocks), distance to the shore (blocks, positive in the water), depth felt. */
@@ -132,6 +135,8 @@ public final class SurfField {
         this.oz = oz;
         this.ground = ground;
         this.sea = sea;
+        midX = cx;
+        midZ = cz;
         this.omega = 2 * Math.PI / Math.max(1.5, sea.tp);
         dist = distance(ground);
         depth = feltDepth();
@@ -767,6 +772,8 @@ public final class SurfField {
     public void follow(SurfField before) {
         java.util.HashMap<Long, Ray> old = new java.util.HashMap<>();
         if (before != null) {
+            // (the crests' ups and downs stay with them when the sea turns)
+            crest = before.along(midX, midZ);
             for (List<Ray> chain : before.chains) for (Ray r : chain) old.put(cell(r, 0, 0), r);
         }
         List<Double> diff = new ArrayList<>();
@@ -819,9 +826,9 @@ public final class SurfField {
         return (long) ((int) Math.floor(r.x[r.shore] / 2) + dx) << 32 | ((int) Math.floor(r.z[r.shore] / 2) + dz) & 0xffffffffL;
     }
 
-    /** The place along the crests of the open sea (blocks). */
+    /** The place along the crests of the open sea (blocks), turned about the middle of the field, not about the world's. */
     double along(double x, double z) {
-        return z * Math.cos(sea.dir) - x * Math.sin(sea.dir);
+        return crest + (z - midZ) * Math.cos(sea.dir) - (x - midX) * Math.sin(sea.dir);
     }
 
     /** First and last travel time over all paths (s), with their shifts. */

@@ -421,6 +421,8 @@ On the client the rain you see rises from 0 at the 0.15 threshold to full streng
 
 **Thaw.** Snow on the ground follows the snowpack ([[#Snow on the ground]]). Ice, and snow layers where no snowpack runs or lies, thaw like this: where the air at the ground is at least 3 °C, each column vanilla picks for snowfall (the same columns at the same rate) loses one snow layer; its ice turns back to water when, in addition, the day's mean is above 0 °C. Only plain snow layers, and plain ice lying on water or with water beside it (what freezing makes: ice placed on dry ground stays), in the mod's biomes that are neither permanent ice nor sea ice; snow blocks, packed ice and blue ice are left alone.
 
+**Running water.** Rivers and streams faster than 0.6 m/s never freeze, and ice on them melts in any frost: see [[Rivers and Lakes]].
+
 **Rivers** run faster after rain upstream: the current is increased by up to 60 % by the rain of the last ten minutes at that place.
 
 ## Snow on the ground

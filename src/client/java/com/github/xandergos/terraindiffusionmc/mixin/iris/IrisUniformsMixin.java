@@ -5,6 +5,7 @@ import net.irisshaders.iris.gl.state.FogMode;
 import net.irisshaders.iris.gl.uniform.DynamicUniformHolder;
 import net.irisshaders.iris.gl.uniform.UniformUpdateFrequency;
 import net.irisshaders.iris.uniforms.CommonUniforms;
+import net.irisshaders.iris.uniforms.SystemTimeUniforms;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
@@ -43,6 +44,15 @@ public abstract class IrisUniformsMixin {
                 .uniform2f(f, "uCloudDriftMidXZ", WeatherShaderBridge::cloudDriftMid)
                 .uniform2f(f, "uCloudDriftHighXZ", WeatherShaderBridge::cloudDriftHigh)
                 .uniform4f(f, "uCloudDriftVelMH", WeatherShaderBridge::cloudDriftVelocityMH)
+                .uniform2f(f, "uCloudDriftStep", () -> WeatherShaderBridge.cloudDriftStep(SystemTimeUniforms.COUNTER.getAsInt()))
+                .uniform4f(f, "uCloudDriftStepMH", () -> WeatherShaderBridge.cloudDriftStepMH(SystemTimeUniforms.COUNTER.getAsInt()))
+                .uniform4f(f, "uCloudTurnLow", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_LOW))
+                .uniform4f(f, "uCloudTurnMid", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_MID))
+                .uniform4f(f, "uCloudTurnHigh", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_HIGH))
+                .uniform4f(f, "uCloudTurnMidShear", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_MID_SHEAR))
+                .uniform4f(f, "uCloudTurnHighShear", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_HIGH_SHEAR))
+                .uniform4f(f, "uAirTurn", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_AIR))
+                .uniform1f(f, "uCloudMixedM", WeatherShaderBridge::mixedMetres)
                 .uniform2f(f, "uAirDriftXZ", WeatherShaderBridge::airDrift)
                 .uniform2f(f, "uDew", WeatherShaderBridge::dew)
                 .uniform4f(f, "uGroundFogBox", WeatherShaderBridge::groundFogBox)

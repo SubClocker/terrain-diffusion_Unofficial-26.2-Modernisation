@@ -13,6 +13,24 @@ bool td_wave_state_ready = false;
 float td_wave_skylight = 1.0;
 float td_wave_air = 0.0;          // bubbles in the water, 0..1
 float td_wave_foam_light = 1.0;   // how bright the foam is here
+float td_wave_shortest = 0.0;     // (blocks) waves shorter than 2 x this are left out, whole from 4 x on; 0: all the pixel can show
+
+/*
+    Caustics. Light is focused within a metre or so by ripples of a few centimetres, by longer waves deeper down. At the
+    5 m Photon carries it the rays bent by ripples have crossed many times and light the bed evenly, but for the soft net
+    the waves of half a metre and more draw: only those are asked for here.
+*/
+const float TD_CAUSTICS_SHORTEST = 0.25;
+
+// How much light falls where the rays of a texel land (1 = as much as through a flat surface): its area over the one they
+// cover. dx, dy: the texel's sides; bx, by: how the shift of the rays changes along them. The lines are blunted, as the
+// sun's width and the ripples left out do.
+float td_wave_caustics(vec2 dx, vec2 dy, vec2 bx, vec2 by) {
+    float flat_area = dx.x * dy.y - dx.y * dy.x;
+    if (abs(flat_area) < 1e-9) return 1.0;
+    vec2 nx = dx + bx, ny = dy + by;
+    return 1.3 / (abs((nx.x * ny.y - nx.y * ny.x) / flat_area) + 0.3);
+}
 
 bool td_wave_applies(vec3 flat_normal, bool flowing_water) {
     return td_waves_on() && !flowing_water && abs(flat_normal.y) > 0.99;
@@ -139,10 +157,11 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     td_wave_footprint_ensure();
     float foam, light;
     vec2 relief;
-    vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_world(td_wave_scene.xz), td_wave_footprint, foam, relief, light);
+    float shortest = max(td_wave_footprint, td_wave_shortest);
+    vec2 grad = td_river_surface(river, td_wave_scene.xz, shortest, foam, relief, light);
     td_wave_ensure(td_wave_scene + cameraPosition, skylight);
     float mss;
-    vec2 wind = td_river_wind(td_wave_state, td_wave_p(td_wave_scene.xz), river.flow, td_wave_footprint, mss);
+    vec2 wind = td_river_wind(td_wave_state, td_wave_p(td_wave_scene.xz), river.flow, shortest, mss);
     grad = (grad + wind * (1.0 - 0.7 * foam)) * WATER_WAVE_STRENGTH + relief;
     vec3 n = flat_normal * sign(flat_normal.y);
     n = normalize(vec3(n.x / max(n.y, 0.3) - grad.x, 1.0, n.z / max(n.y, 0.3) - grad.y));
@@ -219,7 +238,7 @@ vec3 get_water_normal(
     }
     td_wave_ensure(world_pos, skylight);
     vec2 xz = td_wave_scene.xz + td_wave_offset;
-    TdWaveSurface s = td_wave_surface(td_wave_state, td_wave_p(xz), td_wave_footprint);
+    TdWaveSurface s = td_wave_surface(td_wave_state, td_wave_p(xz), max(td_wave_footprint, td_wave_shortest));
     vec3 n = flat_normal.y < 0.0 ? -s.normal : s.normal;
     float cover = td_wave_foam_cover(td_wave_state, s, td_wave_p(xz), td_wave_world(xz));
     // (the pattern of the foam: threads and holes where it is thin)
@@ -245,9 +264,13 @@ void td_wave_material(inout Material material, inout float alpha) {
     material.albedo = mix(material.albedo, TD_AERATED, 0.75 * air);
     alpha = mix(alpha, 0.75, 0.75 * air);
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    // the ground the straight view misses, as Photon would show it through this water (its opacity is that of red light);
+    // the ground lies flat to the light, however steep the water over it stands
+    float lies = (max(light_dir.y, 0.0) + 0.3) / (max(dot(normalize(td_surf_normal), light_dir), 0.0) + 0.3);
+    material.albedo = mix(material.albedo, TD_SANDY * clamp(lies, 0.6, 1.7) * exp(-WATER_ABSORPTION_R * td_surf_way), td_surf_missed * (1.0 - 0.75 * air));
     float sandy = td_surf_turbid();
     material.albedo = mix(material.albedo, TD_SANDY, sandy);
-    alpha = max(alpha, sandy);
+    alpha = max(alpha, max(sandy, td_surf_missed));
 #endif
     // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
     // foam keeps the same step above it)
