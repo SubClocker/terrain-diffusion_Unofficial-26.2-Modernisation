@@ -434,7 +434,7 @@ final class Kit {
 
     /** A living fruit tree at a place; false where trees are made of blocks. */
     boolean tree(int x, int y, int z, Tradition of) {
-        return c.tree(plotX(x, z), y, plotZ(x, z), of, s.seed());
+        return c.tree(plotX(x, z), y + vy, plotZ(x, z), of, s.seed());
     }
 
     // ================================================================================================= doors, roofs over columns

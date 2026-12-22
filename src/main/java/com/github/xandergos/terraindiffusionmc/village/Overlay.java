@@ -147,7 +147,8 @@ final class Overlay implements Things.Put {
             List<KeptTree.Near> near = new ArrayList<>();
             for (KeptTree o : kept) {
                 int dx = o.p.x() - t.p.x(), dz = o.p.z() - t.p.z();
-                if (o != t && Math.abs(dx) <= 8 && Math.abs(dz) <= 8 && (dx | dz) != 0) near.add(new KeptTree.Near(dx, o.p.y() - t.p.y(), dz, o));
+                if (o == t || (dx | dz) == 0 || Math.abs(dx) > 2 * R || Math.abs(dz) > 2 * R) continue;
+                if (Math.abs(dx) <= 8 && Math.abs(dz) <= 8 || KeptTrees.touch(t, o, Math.sqrt(dx * dx + dz * dz))) near.add(new KeptTree.Near(dx, o.p.y() - t.p.y(), dz, o));
             }
             t.near = near.toArray(new KeptTree.Near[0]);
         }
