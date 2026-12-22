@@ -69,8 +69,11 @@ vec3 td_water_shadow_mark(vec3 colour, bool water) {
     return colour;
 }
 
+float td_water_way = 0.0;   // how far the light went through water on its way to this place (blocks)
+
 vec3 td_water_shadow_light(vec3 colour, float way) {
     if ((int(colour.b * 255.0 + 0.5) & 1) == 0) return colour;
+    td_water_way = max(td_water_way, way);
     return colour * exp(td_water_absorption() * (TD_WATER_SHADOW - clamp(way, 0.0, 40.0)));
 }
 

@@ -10,13 +10,13 @@ Which species grow where is described on [[Trees and Vegetation]], the ages and 
 [[Forest Dynamics]]. The bark and the leaves come from the textures of the resource pack in use, so packs restyle
 the living trees with the rest of the world.
 
-Contents: [Shapes](#shapes), [Forests](#forests), [Growth](#growth), [Felling](#felling),
+Contents: [Shapes](#shapes), [Forests](#forests), [Trees that people keep](#trees-that-people-keep), [Growth](#growth), [Felling](#felling),
 [Lianas, moss and pods](#lianas-moss-and-pods), [Dead wood](#dead-wood), [Leaf colours](#leaf-colours),
 [Settings](#settings), [Seeds](#seeds), [What it costs](#what-it-costs), [Sources](#sources)
 
 ## Shapes
 
-Every tree is grown, not copied from a template: 155 forms (`tree_forms_v1.txt`) say how a kind of tree grows, and no
+Every tree is grown, not copied from a template: 166 forms (`tree_forms_v1.txt`) say how a kind of tree grows, and no
 two trees of a kind are alike.
 
 | Way of growing | Trees |
@@ -51,10 +51,65 @@ The trees of a stand are chosen and placed from the climate, the soil and the ag
 that their crowns do not run into each other. Old stands have few big trees and young ones under their gaps, young
 stands many thin ones. The result is the same however a world is explored.
 
+**Woods named after a tree are made of it.** In a mixed forest the climate, the soil and the light decide among a dozen
+species. In these biomes one or two make nearly all of the canopy and others come in here and there, more of them (spruce
+and fir under aspen and birch) where the trees grew up in shade:
+
+| Biome | Canopy | With it |
+|---|---|---|
+| Quaking Aspen Grove, Aspen Parkland | aspen | spruce, fir, pine, birch; cottonwood and willow where it is wet |
+| Silver Birch Forest | birch | pine, aspen, spruce |
+| Mountain birch woods | birch | aspen, pine, spruce, rowan |
+| Mountain Forest-Steppe | larch | birch, aspen, pine |
+| Larch Burn (Birch Regrowth) | birch, larch | aspen, pine |
+| Larch-Stone Pine Forest | larch, stone pine | spruce |
+| Black Spruce Muskeg | black spruce | larch |
+| Lichen Woodland | black spruce, pine | larch |
+| Steppe Pine Bor | pine | birch, aspen |
+| Dwarf Mountain Pine Thicket | low pines | juniper |
+| Mountain Hemlock Parkland | hemlock, subalpine fir | spruce, limber pine |
+| Old-Growth Beech Forest | beech | fir, maple, ash, holly, yew |
+| Oak Savanna, Oak Barrens, Blue Oak Woodland | oak | aspen and elm; live oak and pine |
+| Mossy Maple Flats | maple | hemlock, sitka spruce, alder |
+| Dehesa | holm oak, cork oak | wild olive |
+| Closed-Cone Pine Forest | pine, cypress | live oak |
+| Dry Dipterocarp Woodland | teak and sal | semi-evergreen trees |
+
+Bogs carry pine, birch, black spruce and larch, which live on rain alone; alder and willow stand on fens and marshes, which
+have ground water. Prairies have oaks, cottonwoods and willows and no pines.
+
 **Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
 two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of
 their height); trees of swamps do not mind. At the cold limit trees of every age stand side by side, with room between them,
 because there it is the ground and not the light that they are short of.
+
+## Trees that people keep
+
+In worlds with living trees the trees of [[Settlements]], of roads, gardens and fields are living ones too. Their species
+follow from what they are there for and from the climate of the place, by the same limits as in the wild; people water
+them when they are young, so a dry summer counts for less.
+
+| Where | Trees |
+|---|---|
+| Square | one old tree with a bench round it, a plane, lime or oak, as large as its room allows; an old tree in a tight place has the thick trunk of its age under a small crown |
+| Streets and squares | limes and planes cut back to heads (pollards), Lombardy poplars, cypresses, stone pines, date palms and coconuts |
+| By the church | an old lime, oak or plane where there is most room, or three cypresses |
+| River banks | willows, most of them pollards |
+| The road into a well-off place | rows of poplars, cypresses, limes, planes, birches or palms, one kind to a place |
+| Gardens and yards | apple, pear, cherry, almond, orange, fig, mulberry |
+| House walls | pears, figs, apples, cherries and oranges trained flat against a sunny wall without door or window |
+| Orchards | one kind to a field, in rows, round crowns on short stems; also olives and, in the wet hills, hazel |
+| Hedges and small woods | uncut trees, kept lower than in the wild |
+
+- **Room**: boughs keep two blocks off walls, one off lamps, and leave three blocks free above a way. No trunk stands
+  closer to a house than two blocks, along streets three, and none before a door. Roots do not lift the paving.
+- **The planner knows, not the world**: what stands round a tree comes from the plan of the village, so a tree is the same
+  in whatever order the chunks are made, and one that reaches over a border comes out whole.
+- **Care**: these trees grow and age like all others, but they drop no seedlings into streets and gardens, and new
+  boughs stay out of walls and off the way that players build next to them. One that dies of age stays standing dead until
+  somebody fells it: nothing comes down on a house.
+- Apple, pear, almond, orange, mulberry, walnut, fig and Lombardy poplar grow only where people plant them, from
+  [seeds](#seeds) and cuttings.
 
 ## Growth
 
@@ -130,7 +185,7 @@ In `terrain-diffusion-mc.properties`:
 
 ## Seeds
 
-Every species has its own seed: cones, acorns, nuts, berries and pods, 129 in all, in the creative tab *Tree Seeds*.
+Every species has its own seed: cones, acorns, nuts, berries, pods and fruit, 137 in all, in the creative tab *Tree Seeds*.
 Leaves of the species drop them, two and a half times as often in autumn (September to November); palms, cacti and low
 shrubs give them when they are cut. The tooltip tells what the species needs. A seed can be set on soil, sand, gravel
 and mud, by hand or by a dispenser. Swamp trees also come up in shallow water. Where the climate does not suit it, a
@@ -268,6 +323,14 @@ the pack in use. In worlds without living trees a seed grows into the block tree
 | Ocotillo Seeds | Cactus desert | warm to hot, very dry to dry; no frost | 4 to 5 |
 | Prickly Pear | Cactus desert | mild to hot, very dry to fairly moist | 1 to 2 |
 | Agave Seeds | Mediterranean woodland, chaparral, pinyon-juniper woodland and others | mild to hot, very dry to fairly moist; no frost; stays low |  |
+| Orchard Apple | Orchards and gardens | cool to mild, fairly moist or wetter | 4 to 6 |
+| Pear | Orchards, gardens, house walls | cool to mild, fairly moist or wetter | 6 to 9 |
+| Almond | Orchards of warm countries | mild to warm, dry to moist | 4 to 6 |
+| Orange | Orchards of warm countries | mild to hot, fairly moist or wetter; no frost | 4 to 5 |
+| Mulberries | Orchards, yards | cool to warm, fairly moist or wetter | 6 to 9 |
+| Walnut | Hedges and streets | cool to mild, fairly moist or wetter | 10 to 15 |
+| Lombardy Poplar Cutting | Avenues | cool to warm, fairly moist or wetter | 15 to 23 |
+| Common Fig | Gardens, house walls | mild to warm, dry to moist | 3 to 5 |
 
 ## What it costs
 
@@ -293,5 +356,6 @@ Living trees ask for a little more than block trees. Measured on the same ground
 - Jucker and others 2017 (height, crown and trunk of trees around the world)
 - Richards 1959, Chapman 1961 (growth curves)
 - Reineke 1933 (how many trees a stand can hold)
+- Mueggler 1988, Bartos 2001 (aspen woods); Bird 1961 (aspen parkland)
 - Maser and others 1979 (decay of standing and fallen dead trees)
 - Thompson and others 1999-2006, San-Miguel-Ayanz and others 2016, EUFORGEN (climates of the species)

@@ -16,7 +16,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 /**
  * Gives every program of a shader pack that declares them the regional weather's textures
  * ({@code uWeatherGridTex}, {@code uCloudLayersTex}, {@code uLightningTex}, {@code uCloudShapeTex}, {@code uCloudHeapTex}, {@code uCloudCellsTex},
- * {@code uCloudDetailTex}, {@code uGroundFogTex}, {@code uSeaStateTex}, {@code uWaveTex}; see {@link WeatherShaderBridge}), bound by their GL names each time the
+ * {@code uCloudDetailTex}, {@code uGroundFogTex}, {@code uSeaStateTex}, {@code uSeaTileTex}; see {@link WeatherShaderBridge}), bound by their GL names each time the
  * program is used, so a new grid needs no reload.
  */
 @Mixin(value = IrisSamplers.class, remap = false)
@@ -58,10 +58,9 @@ public abstract class IrisSamplersMixin {
             samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::seaStateTextureId,
                     () -> GlSampler.LINEAR, "uSeaStateTex");
         }
-        if (samplers.hasSampler("uWaveTex")) {
-            // (read with texelFetch)
-            samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::waveTextureId,
-                    () -> GlSampler.NEAREST, "uWaveTex");
+        if (samplers.hasSampler("uSeaTileTex")) {
+            samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::seaTileTextureId,
+                    () -> GlSampler.LINEAR, "uSeaTileTex");
         }
         if (samplers.hasSampler("uRiverTex")) {
             com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.packAsks();

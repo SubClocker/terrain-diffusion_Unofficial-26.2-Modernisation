@@ -288,6 +288,7 @@ abstract class PlanFurniture extends PlanRenewal {
         lamps();
         if (tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND) avenues(tr);
         signpost();
+        if (KeptTree.living()) new PlanTrees(this).plant(n);
     }
 
     /** Keeps the ways to doors free, those of houses still to come as well. */
@@ -445,9 +446,11 @@ abstract class PlanFurniture extends PlanRenewal {
         else well(fx, fz, qy);
         Things.Tree old = Things.treeOf(pal, true, rand());
         if (old != Things.Tree.NONE && !l.taken(tx, tz) && !l.taken(tx + 1, tz + 1)) {
-            for (int dz = -1; dz <= 2; dz++)
-                for (int dx = -1; dx <= 2; dx++) {
-                    boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
+            // a living trunk stands in the middle of its column, and an old one fills the columns round it too
+            int a = KeptTree.living() ? -2 : -1;
+            for (int dz = a; dz <= 2; dz++)
+                for (int dx = a; dx <= 2; dx++) {
+                    boolean in = dx > a && dx <= 1 && dz > a && dz <= 1, corner = (dx == a || dx == 2) && (dz == a || dz == 2);
                     if (in) l.o.set(tx + dx, qy - 1, tz + dz, Things.s(Blocks.ROOTED_DIRT));
                     else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, pal.dressedSlab());
                     l.take(tx + dx, tz + dz);

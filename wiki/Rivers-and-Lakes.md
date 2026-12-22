@@ -264,6 +264,14 @@ Where a river lies below the ground beside it, it lies in a valley, not in a tre
 - **Its own small valley only.** The ground beside a river is cut at most as deep as the river itself has cut into the
   ground under its course, plus 4 m and a quarter of its width (at most 20 m more). A stream under a mountain side
   therefore grades its own bank and leaves the mountain standing; it never opens a gorge into it.
+- **No walls beside the water.** Where that limit leaves ground standing over the water, it does not stand as one wall:
+  it climbs from the water's edge at 1.2 times the slope of its valley's side there (steeper outside a bend, and in rock
+  than in sediment), and steeper again from some 30 m out, so only the bank is laid back and not the mountain. The
+  reshaped strip does not end in a wall either: it climbs to the ground beyond at that slope, and in ledges of about two
+  blocks where it is too narrow for that. (The figures 1.2 and 30 m are a choice of this mod.)
+- **Below a waterfall** the gorge is as wide at its foot as the fall and 2.5 to 6.5 blocks more on each side, by its
+  discharge, and opens downstream in a V. In layered rock (sandstone, limestone, volcanic), where a hard bed is worn away
+  from under, a larger fall stands before a wider headwall. (The widths are a choice of this mod.)
 - **Terraces.** On some stretches the sides climb in old flood plains, treads with a short riser between.
 - **Bluffs** therefore stand only where a river really cuts into a slope, mostly outside its bends.
 - **Low ground** by a river that filled a hollow is raised to the flood plain, which falls away in a natural levee of 8 %.
@@ -295,6 +303,11 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
 - **Down the valley side.** A stream is laid on the ground as it was before the river's flood plain and valley sides were
   cut. Where it would run along beside the river and be left standing on a wall over the flood plain, it runs down the
   valley side and across the flood plain to the river instead.
+- **Where a stream ends.** A stream runs through a hollow in a pond, or cuts through the sill beyond, up to 15 m deep. A
+  deeper hollow with no room for a pond keeps the water that runs into it: the streams end there, in a pond 4 m deep at its
+  lowest point, or in a small pool where not even that fits, and the water seeps away. The hollows are looked over
+  again after each round, as draining a deep hollow leaves the smaller ones on its floor and sides on their own (before,
+  a stream through one of those cut a trench of up to 75 m under the sill). A stream never just stops in the grass.
 - **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
   can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
   that cut down faster than it could with a knickpoint at the confluence: a hanging valley whose stream comes down the
@@ -338,6 +351,12 @@ Where a river reaches the open sea:
   spreads into braided threads fanning out over its last kilometre or so.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
   shore without a bank holding it up.
+- **Steep coasts.** A river held up behind a rise of the coast cuts down through it, at 0.8 % at most from the sea up,
+  but never deeper than a river of its size cuts: about 2.5 m for 0.05 m³/s, 6 m for 1 m³/s, 13 m for 10 m³/s and 35 m
+  for 100 m³/s. (This table is a choice of this mod: 1.5 to 6 m that its water lies below the ground anyway, and four times the depth of its
+  channel.) What is left of the height it falls over its cliff, block by block or in a leap. Small streams on
+  retreating rocky coasts do so too: they cannot keep pace with the cliff. In a model checked against real coasts such
+  steps form mostly in catchments of less than about 0.5 to 6 km² (Limber and Barnard 2018).
 - **Mouth bar.** Over its last three widths the channel shoals to 40 % of its depth, the depth at which the bar a
   river drops at its mouth stops growing (Edmonds and Slingerland 2007). Beyond the shore it fades into the sea bed over
   up to four widths and spreads to 1.8 times its width on the way, instead of ending in a trench.
@@ -611,7 +630,8 @@ Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769
 prescribed initial and terminal positions and tangents*, American Journal of Mathematics 79(3), 497-516. Flood plains
 and valley sides: Rosgen (1994), above. Mouth bars: Edmonds, D.A. and Slingerland, R.L. (2007), *Mechanics of river mouth
 bar formation: implications for the morphodynamics of delta distributary networks*, Journal of Geophysical Research 112,
-F02034. Rounded corners: Chaikin, G.M. (1974), *An algorithm for high-speed curve generation*, Computer Graphics and Image
+F02034. Streams at sea cliffs: Limber, P.W. and Barnard, P.L. (2018), *Coastal knickpoints and the competition between
+fluvial and wave-driven erosion on rocky coastlines*, Geomorphology 306, 1-12. Rounded corners: Chaikin, G.M. (1974), *An algorithm for high-speed curve generation*, Computer Graphics and Image
 Processing 3(4), 346-349.
 
 The river current: Manning's equation with Strickler's roughness; Arcement, G.J. and Schneider, V.R. (1989), *Guide for
