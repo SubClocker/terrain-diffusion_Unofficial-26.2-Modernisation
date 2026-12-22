@@ -37,15 +37,17 @@ import net.minecraft.core.Direction;
  * @param joinBack    corner houses: a neighbour touches the back
  * @param light       lights for ships: height of the lantern's floor above the tower's floor (tall on flat shores, low on cliffs), 0 from the
  *                    seed; plus 100 times one more than the day mark (0..24) where that is not to follow from the place (see {@link LightPlan})
+ * @param floors      storeys wanted, ground floor included, 0 from the seed; the design takes the nearest it can
+ * @param arcade      houses on a square: the first rows of the ground floor are a covered walk behind piers, open to joined neighbours
  */
 public record BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                            Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
-                           int garden, boolean joinLeft, boolean joinRight, int wealth, int repair, int light, char side, boolean joinBack) {
+                           int garden, boolean joinLeft, boolean joinRight, int wealth, int repair, int light, char side, boolean joinBack, int floors, boolean arcade) {
     /** A building that carries no light. */
     public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                         Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
                         int garden, boolean joinLeft, boolean joinRight, int wealth, int repair) {
-        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, 0, (char) 0, false);
+        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, 0, (char) 0, false, 0, false);
     }
 
     /** A building whose wealth and repair follow from its seed. */
@@ -57,22 +59,32 @@ public record BuildingSite(BuildingType type, int variant, int minX, int minZ, D
 
     /** The same plot and building in another state. */
     public BuildingSite with(int wealth, int repair) {
-        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joinBack);
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joinBack, floors, arcade);
     }
 
     /** The same with the lantern at a given height. */
     public BuildingSite light(int height) {
-        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, height, side, joinBack);
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, height, side, joinBack, floors, arcade);
     }
 
     /** The same with a second street, or a lane through it, on a side: 'L' or 'R'. */
     public BuildingSite side(char side) {
-        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joinBack);
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joinBack, floors, arcade);
     }
 
     /** The same with a neighbour against its back. */
     public BuildingSite joinBack(boolean joined) {
-        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joined);
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joined, floors, arcade);
+    }
+
+    /** The same with a wanted number of storeys, 0 as the seed has it. */
+    public BuildingSite floors(int floors) {
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joinBack, floors, arcade);
+    }
+
+    /** The same with a covered walk along its front. */
+    public BuildingSite arcade(boolean arcade) {
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light, side, joinBack, floors, arcade);
     }
 
     /** A free-standing building without a garden of its own. */

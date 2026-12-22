@@ -246,7 +246,7 @@ final class Church {
                     of(Plan.AISLES, Place.WEST, Cap.TENT, End.STRAIGHT, 6, 9), of(Plan.AISLES, Place.SIDE, Cap.NEEDLE, End.ROUND, 7, 7), of(Plan.AISLES, Place.WEST, Cap.NEEDLE, End.ROUND, 8, 9)};
             case HIGHLAND -> new Form[]{of(Plan.HALL, Place.WALL, Cap.SADDLE, End.STRAIGHT, 0, 4), of(Plan.HALL, Place.WEST, Cap.SADDLE, End.STRAIGHT, 3, 5), of(Plan.HALL, Place.SIDE, Cap.BATTLEMENT, End.STRAIGHT, 4, 6), of(Plan.CROSS, Place.CROSSING, Cap.NEEDLE, End.STRAIGHT, 4, 8), of(Plan.ROUND, Place.WALL, Cap.TENT, End.ROUND, 1, 5),
                     of(Plan.AISLES, Place.WEST, Cap.BATTLEMENT, End.STRAIGHT, 6, 8), of(Plan.AISLES, Place.WEST, Cap.NEEDLE, End.ROUND, 6, 9), of(Plan.AISLES, Place.TWIN, Cap.NEEDLE, End.ROUND, 9, 9)};
-            case STEPPE -> new Form[]{of(Plan.HALL, Place.RIDGE, Cap.BULB, End.ROUND, 0, 3), of(Plan.HALL, Place.WEST, Cap.TENT, End.ROUND, 3, 5), of(Plan.DOMED, Place.WALL, Cap.BULB, End.THREE, 3, 7), of(Plan.ROUND, Place.WALL, Cap.BULB, End.ROUND, 1, 6), of(Plan.CROSS, Place.CROSSING, Cap.BULB, End.ROUND, 4, 7),
+            case STEPPE -> new Form[]{of(Plan.HALL, Place.RIDGE, Cap.BULB, End.ROUND, 0, 3), of(Plan.HALL, Place.WALL, Cap.TENT, End.STRAIGHT, 0, 3), of(Plan.ROUND, Place.RIDGE, Cap.TENT, End.ROUND, 1, 3), of(Plan.HALL, Place.WEST, Cap.TENT, End.ROUND, 3, 5), of(Plan.DOMED, Place.WALL, Cap.BULB, End.THREE, 3, 7), of(Plan.ROUND, Place.WALL, Cap.BULB, End.ROUND, 1, 6), of(Plan.CROSS, Place.CROSSING, Cap.BULB, End.ROUND, 4, 7),
                     of(Plan.DOMED, Place.WEST, Cap.BULB, End.THREE, 6, 9), of(Plan.HALL, Place.FREE, Cap.BULB, End.ROUND, 5, 6), of(Plan.AISLES, Place.TWIN, Cap.BULB, End.THREE, 8, 9)};
             case BOREAL -> new Form[]{of(Plan.HALL, Place.RIDGE, Cap.NEEDLE, End.STRAIGHT, 0, 4), of(Plan.CROSS, Place.CROSSING, Cap.TENT, End.STRAIGHT, 4, 7), of(Plan.ROUND, Place.RIDGE, Cap.TENT, End.STRAIGHT, 1, 5), of(Plan.HALL, Place.FREE, Cap.TENT, End.STRAIGHT, 5, 6), of(Plan.HALL, Place.WEST, Cap.NEEDLE, End.STRAIGHT, 3, 5),
                     of(Plan.AISLES, Place.WEST, Cap.NEEDLE, End.ROUND, 6, 9), of(Plan.AISLES, Place.RIDGE, Cap.NEEDLE, End.STRAIGHT, 6, 7), of(Plan.CROSS, Place.CROSSING, Cap.NEEDLE, End.STRAIGHT, 7, 9)};
@@ -283,7 +283,7 @@ final class Church {
         th = s[3] + (int) Math.round((roll(7) - 0.5) * 0.16 * s[3]);
         if (lev == 9 && l.t != Tradition.DESERT && (cap == Cap.SADDLE || cap == Cap.BELFRY || cap == Cap.BATTLEMENT)) th -= 9;   // no spire: the shaft is not to dwarf the church
         if (lev == 9 && l.t == Tradition.DESERT) th -= 15;   // the dome behind is to be seen
-        if (place == Place.TWIN) { t--; if (lev == 9 && l.t != Tradition.DESERT) th -= 5; if (cap == Cap.TENT && chance(16, 0.6)) cap = Cap.NEEDLE; }
+        if (place == Place.TWIN) { t--; if (lev == 9 && l.t != Tradition.DESERT) th -= 5; if (cap == Cap.TENT && chance(16, 0.6) || cap == Cap.SADDLE) cap = Cap.NEEDLE; }
         if (lev < 5 && plan == Plan.HALL && (place == Place.RIDGE || place == Place.WALL)) {   // the small ones: a turret, a wall or a frame for the bell, or only a bell under the gable; a porch on posts
             double q2 = roll(16), walk = switch (l.t) { case WET_HILLS, TROPICS -> 0.3; case BOREAL -> 0.25; case COAST, INLAND, HIGHLAND -> 0.1; default -> 0; };
             if (lev > 0 && q2 < walk) { around = true; place = lev > 2 && !tiers() ? place : tiers() && q2 < walk / 2 ? Place.FRAME : Place.GABLE; }
@@ -1050,7 +1050,7 @@ final class Church {
     }
 
     private void benches(Room r, int cx, int half, int z0, int z1) {
-        for (int z = z0; z <= z1; z += 2) for (int x = r.x0 + 1; x < r.x0 + r.nx - 1; x++) if (Math.abs(x - cx) > half) r.put(x, z, stair(l.boardStair, Direction.NORTH, false));
+        for (int z = z0; z <= z1; z += 2) if (xz1 == 0 || Math.abs(2 * z - xz0 - xz1) > 3) for (int x = r.x0 + 1; x < r.x0 + r.nx - 1; x++) if (Math.abs(x - cx) > half) r.put(x, z, stair(l.boardStair, Direction.NORTH, false));
     }
 
     /** The table with its candles, the desk of the reader, and the workplace of the one who keeps the house. */
@@ -1066,7 +1066,7 @@ final class Church {
 
     /** Benches, altar, font, gallery, lamps of a long church. */
     private void inside(Box ship, boolean aisles, boolean arms, Box quire) {
-        int last = quire != null ? quire.z1() - 1 : (aisles ? ze : ship.z1()) - 1, first = ship.z0() + 1, stop = arms ? xz0 : quire != null ? zc - 1 : last - 3;
+        int last = quire != null ? quire.z1() - 1 : (aisles ? ze : ship.z1()) - 1, first = ship.z0() + 1, stop = quire != null ? zc - 1 : last - (lev > 7 ? 6 : 3);
         int alt = ra > 1 ? last + 1 : last;
         // ---- carpet down the middle, in the choir from side to side
         BlockState cloth = B((l.cloth.equals("white") ? "red" : l.cloth) + "_carpet");
@@ -1078,7 +1078,7 @@ final class Church {
             altar(q, c, last);
             for (int s = -1; s <= 1; s += 2) for (int z = zc + 1; z < last - 1; z++) if (quire.w() > 6) q.put(c + s * (quire.w() / 2 - 1), z, stair(l.boardStair, s < 0 ? Direction.WEST : Direction.EAST, false));
             hang(c, (zc + ze) / 2, 4);
-        } else altar(r, c, aisles || !arms || xz1 > stop ? last : last);
+        } else altar(r, c, last);
         benches(r, c, lev > 5 ? 1 : lev < 3 ? 0 : 1, first + (lev > 4 ? 4 : 3), stop - 2);
         if (lev > 2) r.put(c + n - 1, first, B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
         // ---- lamps
@@ -1159,7 +1159,7 @@ final class Church {
         int waist = y0 + (fl - y0) / 2;
         Paint lower = timber && lev > 6 && !tiers() && chance(19, 0.6) ? l.stone : wall, upper = wall;   // a stone foot under a timber tower, another skin above
         if (lev > 4 && chance(20, 0.4)) upper = switch (l.t) {
-            case COAST -> f.mix("bricks", Look.name(l.p.dressed()), 6);
+            case COAST -> Frame.plain(B("bricks"));
             case INLAND -> l.wealth > 0 ? limed() : wall;
             case NORTH_COAST -> Frame.plain(B(Look.name(wall.at(0, 0, 0)).startsWith("pale_oak") ? "mangrove_planks" : "pale_oak_planks"));
             default -> wall;
@@ -1207,7 +1207,7 @@ final class Church {
                 if (!a.plot(a.n / 2, 1) || !open(a, a.n / 2, from + 1)) continue;
                 for (int i = 2; i < a.n - 2; i++) for (int y = from + 1; y < to; y++) {
                     int px = a.px(i, 0), pz = a.pz(i, 0);
-                    if (i == a.n / 2 && a.n > 6 && to - from > 8) { if (timber) k.set(px, y, pz, corner.at(px, y, pz)); continue; }
+                    if (i == a.n / 2 && a.n > 6 && to - from > 8) continue;
                     if (y == from + 1 && from == waist) continue;
                     a.set(i, y, 0, y == to - 1 ? stair(mould, Direction.SOUTH, true) : Frame.AIR);
                     k.set(a.px(i, -1), y, a.pz(i, -1), (to > waist ? upper : y < y0 + (fl - y0) / 4 ? lower : wall).at(a.px(i, -1), y, a.pz(i, -1)));
@@ -1375,13 +1375,15 @@ final class Church {
                 shut(cx, cz, t, y);
             }
             case SADDLE -> {
-                boolean x = chance(13, 0.5);
-                Roof r = new Roof(Math.max(0, cx - t - 1), Math.max(0, cz - t - 1), Math.min(w - 1, cx + t + 1), Math.min(d - 1, cz + t + 1), y - 1, 2, 0);
+                boolean x = chance(13, 0.5), stepped = !timber && chance(23, 0.5);
+                int ex = t + (stepped && x ? 0 : 1), ez = t + (stepped && !x ? 0 : 1);   // no eaves outside a gable that rises over the roof
+                Roof r = new Roof(Math.max(0, cx - ex), Math.max(0, cz - ez), Math.min(w - 1, cx + ex), Math.min(d - 1, cz + ez), y - 1, 2, 0);
                 if (x) r.slope(Direction.NORTH, 0).slope(Direction.SOUTH, 0); else r.slope(Direction.WEST, 0).slope(Direction.EAST, 0);
                 f.roofs(caps, r);
                 f.upToRoof(new Box(cx - t, cz - t, cx + t, cz + t), y, wall, course);
-                if (!timber && chance(23, 0.5)) for (int e = -1; e <= 1; e += 2) for (int o = -t; o <= t; o++) {   // the gable ends rise over the roof in steps
-                    int px = x ? cx + o : cx + e * t, pz = x ? cz + e * t : cz + o, v = k.roofTopY(px, pz) + 1;
+                if (stepped) for (int e = -1; e <= 1; e += 2) for (int o = -t; o <= t; o++) {   // the gable ends rise over the roof in steps
+                    int px = x ? cx + e * t : cx + o, pz = x ? cz + o : cz + e * t, v = k.roofTopY(px, pz) + 1;
+                    for (int q = y; q < v; q++) k.set(px, q, pz, wall.at(px, q, pz));
                     k.set(px, v, pz, corner.at(px, v, pz));
                     k.set(px, v + 1, pz, bottom(course));
                 }
