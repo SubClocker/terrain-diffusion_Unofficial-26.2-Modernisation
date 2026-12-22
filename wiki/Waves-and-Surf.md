@@ -176,8 +176,11 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   world's light and fog. The foam's patterns are made once as a texture.
 - **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
   mod's foam and the light that shines through thin crests on top. The water's colour follows its depth evenly, although
-  the ground under it goes down in steps of a block. **Other packs do not get it**: their shores stay as they
-  are.
+  the ground under it goes down in steps of a block. The shallow bed is drawn evenly as well, in the colour of the blocks
+  there: each line of sight is bent by the waves (index of refraction 1.33) and shows the place of the slope where it comes
+  down, with ripple marks in the sand and, with *Water Caustics* on, the net of light. The steps' shaded sides would show as
+  dark bands along the shore. Whatever stands or swims in the water is drawn as it is. Through the thrown lip you see the wave
+  behind it, in the shade of the tube. **Other packs do not get it**: their shores stay as they are.
 - **Inland** nothing is worked out and nothing drawn.
 
 The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
