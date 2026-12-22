@@ -740,9 +740,13 @@ public final class TreeGrowth {
             if (np == 0) break;
             for (int q = 0; q < np; q++) {
                 int i = pulled[q];
-                if (!shoot(i)) {
-                    // this node cannot serve its points (a wall, or its own wood in the way): they are given up
-                    for (int a = 0; a < m; a++) if (an[a] == i) an[a] = -2;
+                if (shoot(i)) continue;
+                // no way in the middle of all its points: towards one of them; points without a way are given up
+                for (int a = 0; a < m; a++) {
+                    if (an[a] != i) continue;
+                    float dx = ax[a] - fx[i], dy = ay[a] - fy[i], dz = az[a] - fz[i], l = Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz)));
+                    if (l > 0.5f && add(fx[i] + dx / l, fy[i] + dy / l, fz[i] + dz / l, i, LIMB) >= 0) break;
+                    an[a] = -2;
                 }
             }
         }
@@ -771,6 +775,8 @@ public final class TreeGrowth {
         dx += c * (rnd(here, ny[i], 201) - 0.5f) * 1.6f;
         dy += c * (rnd(here, ny[i], 202) - 0.5f);
         dz += c * (rnd(here, ny[i], 203) - 0.5f) * 1.6f;
+        // limbs rise to the crown; they do not sag on the way
+        if (form.up >= 0 && fy[i] < foot(fx[i] - centreX, fz[i] - centreZ) + 1f) dy = Math.max(dy, 0.45f * (float) Math.sqrt(dx * dx + dz * dz));
         float m = Math.max(Math.abs(dx), Math.max(Math.abs(dy), Math.abs(dz)));
         if (m < 1e-4f) return false;
         dx /= m;
@@ -935,6 +941,7 @@ public final class TreeGrowth {
         props();
         roots();
         if (leafy) twigs();
+        if (leafy && !needles && height < 8f && !mono()) round();
         write(leafy);
     }
 
@@ -957,7 +964,10 @@ public final class TreeGrowth {
                 }
             }
         }
-        // a single leaf upon a single leaf looks like a chimney: the lower one gets company
+    }
+
+    /** A single leaf upon a single leaf looks like a chimney on a shrub: the lower one gets company. */
+    private void round() {
         for (int k = 0, m = leafCount; k < m; k++) {
             int c = leafCells[k], y = c / (W * W) + Y0, z = c / W % W - RX, x = c % W - RX;
             if (y < 1 || beside(x, y, z) || !inside(x, y + 1, z) || leaf[cell(x, y + 1, z)] == 0 || beside(x, y + 1, z)) continue;
@@ -968,7 +978,9 @@ public final class TreeGrowth {
     private boolean beside(int x, int y, int z) {
         for (int s = 0; s < 4; s++) {
             int qx = x + (s == 0 ? 1 : s == 1 ? -1 : 0), qz = z + (s == 2 ? 1 : s == 3 ? -1 : 0);
-            if (inside(qx, y, qz) && leaf[cell(qx, y, qz)] != 0) return true;
+            if (!inside(qx, y, qz) || leaf[cell(qx, y, qz)] == 0) continue;
+            int w = grid[cell(qx, y, qz)] - 1;
+            if (w < 0 || dead[w] || Math.round(rad[w]) < form.minWood) return true;   // not a piece of wood that shows
         }
         return false;
     }
