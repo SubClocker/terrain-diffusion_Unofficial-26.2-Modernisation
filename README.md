@@ -493,13 +493,14 @@ upload them; Photon's licence restricts where modified copies may be shared. The
 Details, settings, a command-line installer and the interface for pack authors: [SHADERS.md](SHADERS.md).
 
 ### JourneyMap weather layers *(fork, client)*
-With JourneyMap installed, the full-screen map gets four buttons on the left, under the zoom buttons: **Temperature**
+With JourneyMap installed, the full-screen map gets buttons on the left, beside the zoom buttons: **Temperature**
 and **Rain and snow** colour the map with the regional weather (one at a time), **Cloud cover** lays the clouds over the
 map as a satellite would see them (thick low cloud white, thin cirrus faint and streaky, thunderstorm anvils brightest
 with bubbling overshooting tops; cumulus, cloud streets, open and closed cells and layered decks as the weather forms
 them; shadows away from the sun; stacks over a colour fill), and **Wind** draws arrows, longer and
 redder in stronger wind. A panel in the bottom right shows the legend and the weather under the mouse. The layers show
-fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves.
+fine detail within about 40 km of you, coarser out to about 300 km, and follow the weather as it moves. A fifth button,
+**Villages**, is for the settlements you have discovered: they stand on the full-screen map and the minimap with their names.
 
 ### Settlements in place of vanilla villages *(fork)*
 Villages are the mod's own: see the [Settlements](wiki/Settlements.md) wiki page for every rule and number.
@@ -541,6 +542,8 @@ also works in small windows. In the panel:
   wind and distance from you;
 - a **biome search** (any biome switched on in the world, or a group such as forest, grassland, desert, tundra,
   wetland, alpine or coast) that highlights the matches and lists the nearest with *Show* and *Teleport*;
+- a **village search** (*Find villages*) and a layer **Villages and roads** with the settlements of the world,
+  surveyed as you look (land not surveyed yet is hatched),
 - a **river search** (*Find rivers*) that lists the world's rivers by size or distance with their true width, and a
   river layer with wider lines for wider rivers;
 - **waypoints** (right-click or buttons) with name, note and colour, stored per world in the save folder, with
@@ -635,7 +638,7 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/td-indoor` *(fork)* | The room where you stand: its temperature, where it is heading, the outdoor air, its losses, heat sources, sun and how fast it changes; or why it counts as outdoors (where its air reaches the open sky, and through which block). `/td-indoor block` shows how the block you look at counts (class, passable or not, insulation, leak, sun) |
 | `/td-weather hazard` *(fork)* | The wind hazards where you stand: the felt wind and its Beaufort number, how much slower walking into it is, the drift standing, jumping, gliding and boating, what blows (rain, snow, blowing snow, sand, dust), your eye protection and the sting facing into the wind, side-on and with your back to it. `/td-weather hazard test <m/s> [fromDeg] [seconds]` forces a felt wind on you for testing (operators); `test clear` ends it |
 | `/td-ambient` *(fork, client)* | The positional ambient sounds: `status` (what plays, where, how loud, occlusion; the scanner's cost per tick), `cells` (the best clusters of leaves, grass, sand, rivers, lakes and shore near you; the distant shore), `probe` (wind, gusts, wave height and period, ridge, shelter here) |
-| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet; `roads` lists its roads, `travellers` counts the travellers on the roads |
+| `/td-village` *(fork)* | The nearest settlement: where, how many buildings, its suitability, footprint and whether it is generated yet; `roads` lists its roads, `travellers` counts the travellers on the roads, `maps` tells how many settlements you have discovered, and `maps discovered` (operators; back with `maps all`) has the explorer show only those |
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file

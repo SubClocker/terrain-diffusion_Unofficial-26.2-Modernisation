@@ -6,36 +6,60 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.LoggerFactory;
 
 /**
- * Where the settlements of a world are: a deterministic, cheap list that any code can query for any region (the
- * village generator, tree vetoes, {@code /td-village}, the road network).
+ * Where the settlements of a world are: a deterministic list that any code can query for any region (the village
+ * generator, tree vetoes, {@code /td-village}, the road network).
  *
- * <p><b>No grid.</b> Candidates come from a fine jittered field ({@link #cellBlocks()} = 128 x scale blocks, one
- * candidate per cell at a hashed position). A candidate becomes a settlement with probability
- * {@code suitability^1.5 * 0.25 * (cell / L)^2}, where {@code L} ({@link #goodSpacing()}) is the mean distance between
- * settlements in the best farmland (so in good land the candidates form a Poisson field of that mean spacing), and
- * suitability ({@link SiteClimate#suitabilityAt}) comes from the climate's livability, soil and coarse relief. Each accepted candidate draws a
- * size (skewed: most are hamlets, few reach 50 buildings) and keeps a footprint radius; it is then dropped if a
- * higher-priority candidate (larger, then by hash) lies closer than a minimum distance that depends on both their
- * footprints and on a per-pair random factor (1.05-1.55 x the sum of the radii). Because the acceptance is a sparse
- * random thinning and the minimum distance varies, the pattern has no fixed spacing.
+ * <p><b>Candidates.</b> Space is cut into cells of {@link #cellBlocks()} = 128 x scale blocks, each with one candidate at
+ * most. The first of these that takes the cell gives it its settlement:
+ * <ol>
+ *   <li>a <b>town</b> founded for its place. {@link SiteSurvey} knows the relief and the rivers of every coarse cell (2 x
+ *   2 candidate cells): banks, confluences, river mouths, lake outlets, heads of navigation, bays. The more such reasons
+ *   and the better the land ({@link #town}), the likelier a town and the larger;</li>
+ *   <li>a <b>farming village</b>, with probability {@code suitability^1.5 * 0.25 * (cell / L)^2}, where {@code L}
+ *   ({@link #goodSpacing()}) is the mean distance between villages in the best farmland and suitability
+ *   ({@link SiteClimate#suitabilityAt}) comes from climate, soil and relief;</li>
+ *   <li>a <b>herding</b> hamlet by the same law on grass ({@link SiteClimate#herdingAt});</li>
+ *   <li>a place <b>by the sea</b> where the coast runs through the cell ({@link HarbourSites#coast}), with the density per
+ *   km of coast of {@link SiteClimate#harbourDensity}.</li>
+ * </ol>
+ * Each draws a size (few large ones, most are hamlets) and keeps a footprint radius. It is dropped if one of higher rank
+ * (towns first, then the larger) lies closer than a minimum distance that depends on both footprints and on a random
+ * factor of the pair (1.05-1.55 x the sum of the radii). So the pattern has no fixed spacing, and villages fill the space
+ * that towns leave.
  *
  * <p><b>Rarity.</b> {@code L = 400 x scale^0.85 x worldgen.village_rarity} blocks: 400 blocks (12 km of world) at
  * scale 1, about 1,300 at scale 4 and 2,350 (about 9 km) at scale 8, in the best land; poorer land is
- * {@code suitability^-0.75} times sparser.
+ * {@code suitability^-0.75} times sparser. Towns and harbours thin out in the same way.
  *
- * <p><b>Cost.</b> Only the coarse conditioning climate is read (no model runs, no terrain tiles). Whether the site
- * itself works (water, flatness, biome) is decided by {@link SettlementPlanner} from the terrain once a chunk of the
- * settlement generates; a few listed settlements are rejected there (their plan says so).
+ * <p><b>Decided once.</b> The list is made in regions of 32 x 32 cells. A region reads the climate, the coarse step of the
+ * terrain model and the drainage network, never the finished ground, a road or another region, so it is the same whatever
+ * was asked for before. It is then kept with the world ({@link SettlementStore}) and read from there, so that a town at
+ * a threshold neither comes nor goes when the player changes the graphics card. The same holds for where each settlement
+ * stands.
+ *
+ * <p><b>Listed and standing.</b> The list ({@link #in}) says where settlements are meant to be, and roads join these
+ * places. Where one stands ({@link #near}, {@link #onGround}) is decided once the ground of its area is made: at the best
+ * site near by ({@link SiteSearch}), with no more houses than that ground carries, or nowhere when there is none (open
+ * sea, a mountain face). Each keeps to its own side of the half-way line to every neighbour in the list, so two never
+ * meet and no answer depends on which was asked for first.
+ *
+ * <p><b>Who may wait.</b> Making a region waits for the terrain models. The game's main thread, the render thread and the
+ * thread of the models itself never wait here: they get what is known so far ({@link #missed} tells them that something
+ * was left out), and so does everybody through {@link #known} and {@link #peek}.
  *
  * <p><b>Planet worlds.</b> Candidate cells repeat with the planet's circumference, so the same settlements appear on
  * both sides of the east-west seam; {@link Placed#shiftX} says where a settlement stands in the caller's frame.
  */
 public final class SettlementIndex {
-    /** Largest settlement (buildings). */
-    public static final int MAX_BUILDINGS = 50;
+    /** Largest settlement (buildings) of a new world, reached at the best sites only. In play they grow without a limit. */
+    public static final int MAX_BUILDINGS = 100;
+    /** Largest place that lives from its fields alone. */
+    private static final int MAX_VILLAGE = 45;
 
     /**
      * One settlement as placement decides it.
@@ -43,14 +67,20 @@ public final class SettlementIndex {
      * @param id          stable id (from its candidate cell)
      * @param x           block x of the nominal centre (canonical frame on planets)
      * @param z           block z of the nominal centre
-     * @param buildings   nominal number of buildings (3..50) before the site's water is known
-     * @param suitability climate and soil suitability 0..1
+     * @param livelihood  what its people mainly live from
+     * @param kind        why it was founded there
+     * @param waterX      block x of the water it was founded by (a point of the bank, the shore or the river's mouth); the
+     *                    centre itself where there is none, and as long as only the listed place is known
+     * @param waterZ      block z of it
+     * @param buildings   number of buildings (3..100) before the site's water is known; where it stands, at most as many
+     *                    as the ground carries
+     * @param suitability how well the place suits its livelihood, 0..1
      * @param coreRadius  radius (blocks) of the built-up village
      * @param radius      radius (blocks) of the whole footprint, farmland included (about sqrt(5) x the core:
      *                    80 % farmland, 20 % village)
      * @param seed        seed of everything about this settlement
      */
-    public record Settlement(long id, int x, int z, int buildings, float suitability, int coreRadius, int radius,
+    public record Settlement(long id, int x, int z, Livelihood livelihood, SiteKind kind, int waterX, int waterZ, int buildings, float suitability, int coreRadius, int radius,
                              long seed) {
     }
 
@@ -61,12 +91,52 @@ public final class SettlementIndex {
         }
     }
 
-    private record Cand(int x, int z, int n, float suit, int core, int radius, long seed, long priority) {
+    private record Cand(int x, int z, Livelihood by, SiteKind kind, int wx, int wz, int n, float suit, int core, int radius, long seed, long priority) {
+        boolean sea() {
+            return by.bySea();
+        }
+
+        boolean town() {
+            return kind != SiteKind.LAND;
+        }
+
+        /** The same settlement where it stands. */
+        Cand at(int x, int z, SiteKind kind, int wx, int wz) {
+            return new Cand(x, z, by, kind, wx, wz, n, suit, core, radius, seed, priority);
+        }
+
+        Cand of(int buildings) {
+            int c = coreRadius(buildings);
+            return new Cand(x, z, by, kind, wx, wz, buildings, suit, c, (int) Math.round(c * Math.sqrt(5.0)), seed, priority);
+        }
     }
 
-    private static final Cand NONE = new Cand(0, 0, 0, 0, 0, 0, 0, Long.MIN_VALUE);
-    private static final ConcurrentHashMap<Long, Cand> CANDS = new ConcurrentHashMap<>();
+    private static final Cand NONE = new Cand(0, 0, Livelihood.FARMING, SiteKind.LAND, 0, 0, 0, 0, 0, 0, 0, Long.MIN_VALUE);
+    /** Candidate cells of a region of the list, each way. */
+    private static final int RC = 2 * SiteSurvey.N;
+
+    /** A region of the list: its candidates and, as far as it is decided, where they stand (null: not decided yet). */
+    private static final class Region {
+        final Cand[] cands = new Cand[RC * RC];
+        final java.util.concurrent.atomic.AtomicReferenceArray<Cand> standing = new java.util.concurrent.atomic.AtomicReferenceArray<>(RC * RC);
+    }
+
+    private static final ConcurrentHashMap<Long, Region> REGIONS = new ConcurrentHashMap<>();
+    private record Key(long world, long region) {
+    }
+
+    /** A region being made, and whether it is made ahead of time ({@link LocalTerrainProvider.Behind}). */
+    private record Making(CompletableFuture<Region> region, boolean early) {
+    }
+
+    /** Regions being made: who comes second waits for the first. */
+    private static final ConcurrentHashMap<Key, Making> MAKING = new ConcurrentHashMap<>();
+    /** Regions looked for in the world's folder in vain. */
+    private static final java.util.Set<Long> ABSENT = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<Long, Boolean> KEPT = new ConcurrentHashMap<>();
+    /** The game's main thread while a world is open. */
+    private static volatile Thread main;
+    private static final ThreadLocal<boolean[]> MISSED = ThreadLocal.withInitial(() -> new boolean[1]);
     private static volatile long stamp = Long.MIN_VALUE;
     /** Scale and rarity used when no world is loaded (tools). */
     private static volatile int toolScale = 0;
@@ -105,12 +175,15 @@ public final class SettlementIndex {
     }
 
     public static void clear() {
-        CANDS.clear();
+        REGIONS.clear();
+        ABSENT.clear();
         KEPT.clear();
         SiteClimate.clear();
         SettlementPlanner.clearCache();
         RoadNetwork.clear();
-        RoadRouter.clear();
+        RoadTile.clear();
+        Terrain.clear();
+        SettlementVeto.clear();
     }
 
     /** Width (blocks) of the candidate cells. */
@@ -144,12 +217,15 @@ public final class SettlementIndex {
         return (int) Math.ceil(coreRadius(MAX_BUILDINGS) * Math.sqrt(5.0)) + 8;
     }
 
+    /** Another world, or other settings: everything is forgotten. The number is also what the kept list is known by. */
     private static void checkStamp() {
-        long s = (toolScale > 0 ? toolSeed * 31 + toolScale : LocalTerrainProvider.cacheStamp())
+        long s = (toolScale > 0 ? toolSeed * 31 + toolScale : LocalTerrainProvider.landStamp())
                 ^ Double.doubleToLongBits(rarity()) * 7;
-        if (s != stamp) {
-            stamp = s;
+        if (s == stamp) return;
+        synchronized (SettlementIndex.class) {
+            if (s == stamp) return;
             clear();
+            stamp = s;
         }
     }
 
@@ -170,75 +246,567 @@ public final class SettlementIndex {
         return p > 0 ? Math.floorMod(cx + p / 2, p) - p / 2 : cx;
     }
 
-    /** The candidate of wrapped cell (cx, cz), in that cell's own frame; NONE when not accepted. */
-    private static Cand cand(int cx, int cz) {
-        long k = key(cx, cz);
-        Cand c = CANDS.get(k);
-        if (c != null) return c;
-        c = computeCand(cx, cz);
-        if (CANDS.size() > 200_000) CANDS.clear();
-        CANDS.put(k, c);
-        return c;
+    // ------------------------------------------------------------------ regions
+
+    /** A world is opened: its list is kept in {@code folder} (null: nowhere), and {@code mainThread} never waits. */
+    public static void open(java.nio.file.Path folder, Thread mainThread) {
+        SettlementStore.open(folder);
+        clear();
+        main = mainThread;
     }
 
-    private static Cand computeCand(int cx, int cz) {
+    /** The world is closed: what was decided and not written yet is written. */
+    public static void close() {
+        SettlementStore.open(null);
+        main = null;
+    }
+
+    private static boolean mayWait() {
+        Thread t = Thread.currentThread();
+        if (t == main || t.getName().equals("Render thread")) return false;
+        if (!LocalTerrainProvider.onInferenceThread()) return true;
+        // the list is made from what this thread makes: it would wait for itself
+        if (!warned) LoggerFactory.getLogger(SettlementIndex.class).error("The thread of the terrain models asked for settlements", new IllegalStateException());
+        warned = true;
+        return false;
+    }
+
+    /** Whether something was left out of what this thread was told since the last call, because it may not wait. */
+    public static boolean missed() {
+        boolean[] m = MISSED.get();
+        boolean r = m[0];
+        m[0] = false;
+        return r;
+    }
+
+    /**
+     * The region holding wrapped cell (cx, cz): from memory, from the world's folder, or made now; null for who may not
+     * wait, and when the terrain models failed (it is tried again the next time then, and nothing is kept).
+     */
+    private static Region region(int cx, int cz, boolean wait) {
+        int rx = Math.floorDiv(cx, RC), rz = Math.floorDiv(cz, RC);
+        long k = key(rx, rz);
+        Region r = REGIONS.get(k);
+        if (r != null) return r;
+        long world = stamp;
+        if (!ABSENT.contains(k)) {
+            r = SettlementStore.load(rx, rz, world, SettlementIndex::read);
+            if (r != null) return keep(k, r, world);
+            if (world == stamp) ABSENT.add(k);
+        }
+        if (!wait || !mayWait()) {
+            MISSED.get()[0] = true;
+            return null;
+        }
+        // making a region asks for no other one, so nobody can wait here for somebody who waits for him
+        Key mk = new Key(world, k);
+        Making mine = new Making(new CompletableFuture<>(), LocalTerrainProvider.Behind.isCurrent()), other = MAKING.putIfAbsent(mk, mine);
+        if (other != null) {
+            if (other.early) LocalTerrainProvider.Behind.hurry();
+            r = other.region.join();
+            if (r == null) MISSED.get()[0] = true;
+            return r;
+        }
+        r = null;
+        try {
+            r = REGIONS.get(k);   // (another thread may have finished between the two looks)
+            if (r == null) {
+                r = keep(k, make(rx, rz), world);
+                save(rx, rz, r, world);
+            }
+        } catch (java.util.concurrent.CancellationException e) {
+            MISSED.get()[0] = true;   // the world was closed
+        } catch (Exception e) {
+            if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("No settlements in region {}, {}", rx, rz, e);
+            warned = true;
+            MISSED.get()[0] = true;
+        } finally {
+            MAKING.remove(mk, mine);
+            mine.region.complete(r);
+        }
+        return r;
+    }
+
+    private static volatile boolean warned;
+
+    private static Region keep(long k, Region r, long world) {
+        if (world != stamp) return r;   // another world was opened meanwhile
+        Region o = REGIONS.putIfAbsent(k, r);
+        return o != null ? o : r;
+    }
+
+    private static Region empty() {
+        Region r = new Region();
+        java.util.Arrays.fill(r.cands, NONE);
+        return r;
+    }
+
+    private static Region make(int rx, int rz) throws Exception {
+        Region r = empty();
+        final int N = SiteSurvey.N, C = cellBlocks();
+        if (toolScale == 0 && WorldPlanet.active() && beyondPole(Math.min(Math.abs(rz), Math.abs(rz + 1)) * RC * C)) return r;
+        SiteSurvey land = SiteSurvey.of(rz * N, rx * N, HINTERLAND);
+        if (SiteClimate.at((rx + 0.5) * RC * C, (rz + 0.5) * RC * C, coarseBlocks()) == null) throw new IllegalStateException("no climate");
+        final int H = HINTERLAND, M = N + 2 * H;
+        Cand[] towns = new Cand[M * M];
+        for (int i = 0; i < M; i++)
+            for (int j = 0; j < M; j++) towns[i * M + j] = town(land, rz * N - H + i, rx * N - H + j);
+        for (int i = H; i < H + N; i++)
+            for (int j = H; j < H + N; j++) {
+                Cand t = towns[i * M + j];
+                if (t == NONE) continue;
+                t = farmed(resized(t, towns, M, i, j));
+                r.cands[Math.floorMod(Math.floorDiv(t.z, C), RC) * RC + Math.floorMod(Math.floorDiv(t.x, C), RC)] = t;
+            }
+        for (int i = 0; i < RC; i++)
+            for (int j = 0; j < RC; j++)
+                if (r.cands[i * RC + j] == NONE) r.cands[i * RC + j] = village(land, rx * RC + j, rz * RC + i);
+        return r;
+    }
+
+    private static void save(int rx, int rz, Region r, long world) {
+        SettlementStore.save(rx, rz, world, out -> {
+            for (Cand c : r.cands) write(out, c);
+            for (int k = 0; k < RC * RC; k++) {
+                Cand c = r.standing.get(k);
+                out.writeByte(c == null ? 0 : c == NONE ? 1 : 2);
+                if (c != null && c != NONE) {
+                    out.writeInt(c.x);
+                    out.writeInt(c.z);
+                    out.writeShort(c.n);
+                    out.writeByte(c.kind.ordinal());
+                    out.writeInt(c.wx);
+                    out.writeInt(c.wz);
+                }
+            }
+        });
+    }
+
+    private static void write(java.io.DataOutputStream out, Cand c) throws java.io.IOException {
+        out.writeByte(c == NONE ? -1 : c.by.ordinal());
+        if (c == NONE) return;
+        out.writeByte(c.kind.ordinal());
+        out.writeInt(c.x);
+        out.writeInt(c.z);
+        out.writeShort(c.n);
+        out.writeFloat(c.suit);
+        out.writeLong(c.seed);
+        out.writeLong(c.priority);
+    }
+
+    private static Region read(java.io.DataInputStream in) throws java.io.IOException {
+        Region r = new Region();
+        for (int k = 0; k < RC * RC; k++) {
+            int by = in.readByte();
+            if (by < 0) {
+                r.cands[k] = NONE;
+                continue;
+            }
+            SiteKind kind = SiteKind.values()[in.readByte()];
+            int x = in.readInt(), z = in.readInt(), n = in.readShort(), core = coreRadius(n);
+            r.cands[k] = new Cand(x, z, Livelihood.values()[by], kind, x, z, n, in.readFloat(), core, footprint(core), in.readLong(), in.readLong());
+        }
+        for (int k = 0; k < RC * RC; k++) {
+            int is = in.readByte();
+            if (is == 1) r.standing.set(k, NONE);
+            if (is != 2) continue;
+            int x = in.readInt(), z = in.readInt(), n = in.readShort();
+            r.standing.set(k, r.cands[k].at(x, z, SiteKind.values()[in.readByte()], in.readInt(), in.readInt()).of(n));
+        }
+        return r;
+    }
+
+    private static int footprint(int core) {
+        return (int) Math.round(core * Math.sqrt(5.0));
+    }
+
+    /** The candidate of wrapped cell (cx, cz), in that cell's own frame; NONE when there is none (or none is known). */
+    private static Cand cand(int cx, int cz) {
+        return cand(cx, cz, true);
+    }
+
+    private static Cand cand(int cx, int cz, boolean wait) {
+        Region r = region(cx, cz, wait);
+        return r == null ? NONE : r.cands[Math.floorMod(cz, RC) * RC + Math.floorMod(cx, RC)];
+    }
+
+    // ------------------------------------------------------------------ what a cell holds
+
+    private static boolean beyondPole(int z) {
+        return toolScale == 0 && WorldPlanet.active() && Math.abs(z) > WorldPlanet.poleBlocks() - 4L * cellBlocks();
+    }
+
+    /** How much sparser towns and harbours are than at scale 8 and rarity 1, per area. */
+    private static double thinned() {
+        double km = goodSpacing() * 3.84 / cellBlocks(), r = COAST_SPACING_KM / km;
+        return r * r;
+    }
+
+    /**
+     * The town of a coarse cell, or NONE. Its chance is {@code worth^1.5 * sqrt(living)}, with the worth of its place
+     * ({@link SiteSurvey#site}) and what the land and the sea round it feed (0..1). Its size follows both as well:
+     * from a dozen houses to {@value #MAX_BUILDINGS} where a place with several reasons lies in rich country.
+     */
+    private static Cand town(SiteSurvey land, int ci, int cj) {
+        SiteSurvey.Site site = land.site(ci, cj);
+        if (site.worth() <= 0f) return NONE;
+        final int cb = coarseBlocks(), C = cellBlocks();
+        int wj = wrapCell(2 * cj) >> 1;   // (the same on both sides of a planet's seam)
+        long h = mix(worldSeed() ^ 0x70E4A5EEL, wj, ci);
+        double u = unit(mix(h, 3, 4));
+        if (u >= Math.pow(site.worth(), 1.5)) return NONE;
+        int x = (int) Math.floor((cj + 0.5 + 0.12 * (unit(mix(h, 1, 1)) - 0.5)) * cb), z = (int) Math.floor((ci + 0.5 + 0.12 * (unit(mix(h, 1, 2)) - 0.5)) * cb);
+        boolean sea = site.kind() == SiteKind.HARBOUR || site.kind() == SiteKind.RIVER_MOUTH;
+        if (sea) {   // on the coast, in the candidate cell where it lies deepest in the land
+            int[] at = null;
+            for (int q = 0, from = (int) (unit(mix(h, 1, 3)) * 4); q < 4 && at == null; q++) {
+                int c = (from + q) & 3;
+                at = HarbourSites.coast(land, 2 * cj + (c & 1), 2 * ci + (c >> 1));
+            }
+            if (at == null) return NONE;
+            x = at[0];
+            z = at[1];
+        }
+        if (beyondPole(z)) return NONE;
+        float[] clim = SiteClimate.lower(x + 0.5, z + 0.5, cb, cb / 2);
+        if (clim == null) return NONE;
+        float fields = SiteClimate.riverside(clim, site.flow()), grass = SiteClimate.herding(clim);
+        float living = Math.max(fields, 0.8f * grass);
+        if (sea) living = Math.max(living, 0.7f * Math.min(1f, 13f * SiteClimate.harbourDensity(clim)));
+        if (living < 0.05f || u >= Math.pow(site.worth(), 1.5) * Math.sqrt(Math.min(1f, living / 0.7f)) * thinned()) return NONE;
+        // the country that brings its goods to market: the mean over 15 km round it
+        float round = 0f;
+        for (int q = 0; q < 8; q++)
+            round += SiteClimate.suitability(SiteClimate.at(x + 2.0 * cb * Math.cos(q * Math.PI / 4), z + 2.0 * cb * Math.sin(q * Math.PI / 4), cb)) / 8f;
+        double rank = site.worth() * (0.35 + 0.65 * Math.min(1, (0.5 * living + 0.5 * round) / 0.7));
+        // squared, so that sizes fall off with their rank much as those of real towns do (Zipf's law): many small ones,
+        // and the largest size at one place in some ten thousand km2 of good land
+        double r = Math.min(1, rank * (0.6 + 0.6 * unit(mix(h, 5, 6))) / 0.8);
+        int n = (int) Math.round(TOWN * Math.pow(MAX_BUILDINGS / TOWN, r * r));
+        Livelihood by = sea ? SiteClimate.grainByTheSea(clim) ? Livelihood.HARBOUR : Livelihood.FISHING
+                : fields >= grass || fields >= 0.2f ? Livelihood.FARMING : Livelihood.HERDING;
+        int core = coreRadius(n);
+        return new Cand(x, z, by, site.kind(), x, z, n, living, core, footprint(core), mix(h, 7, 8), ((long) n << 40) + (mix(h, 9, 10) >>> 24) + (1L << 50));
+    }
+
+    /** Houses of the smallest towns. */
+    private static final double TOWN = 8;
+    /** How far (coarse cells, 61 km) the country of a town of {@value #MAX_BUILDINGS} houses reaches at scale 8. */
+    private static final int HINTERLAND = 8;
+
+    /**
+     * A town with the houses its country feeds. A town of n houses needs a country without a larger one of {@code
+     * HINTERLAND * sqrt(n / MAX_BUILDINGS)} cells round it, so near a large town there are small ones only, and the
+     * largest stand far apart. That is what makes the sizes of real towns fall off with their rank.
+     */
+    private static Cand resized(Cand t, Cand[] towns, int M, int i, int j) {
+        double most = t.n, full = HINTERLAND * (double) coarseBlocks() * Math.min(1, 1 / Math.sqrt(thinned()));
+        for (int a = i - HINTERLAND; a <= i + HINTERLAND; a++)
+            for (int b = j - HINTERLAND; b <= j + HINTERLAND; b++) {
+                Cand o = towns[a * M + b];
+                if (o == NONE || o.priority <= t.priority) continue;
+                double d = Math.hypot(o.x - t.x, o.z - t.z) / full;
+                most = Math.min(most, MAX_BUILDINGS * d * d);
+            }
+        int n = (int) Math.round(Math.max(Math.min(t.n, TOWN * (0.6 + 0.9 * unit(mix(t.seed, 17, 18)))), most));
+        return n >= t.n ? t : with(t, n);
+    }
+
+    private static Cand with(Cand t, int n) {
+        int core = coreRadius(n);
+        return new Cand(t.x, t.z, t.by, t.kind, t.x, t.z, n, t.suit, core, footprint(core), t.seed, t.priority + ((long) (n - t.n) << 40));
+    }
+
+    /**
+     * A place in good farmland has at least the houses its own fields feed, like the villages round it, however near a
+     * larger town is: that takes its trade and not its land. A harbour has fields on one side only.
+     */
+    private static Cand farmed(Cand t) {
+        boolean port = t.by == Livelihood.HARBOUR;
+        if (!port && t.by != Livelihood.FARMING || t.n >= MAX_VILLAGE) return t;
+        float suit = SiteClimate.suitabilityAt(t.x + 0.5, t.z + 0.5, coarseBlocks(), coarseBlocks() / 2), plain = plain(suit);
+        int n = Math.round(plain * size(6, 3.0 + fed(suit) * (port ? 0.5 : 1), unit(mix(t.seed, 19, 20))));
+        return n > t.n ? with(t, n) : t;
+    }
+
+    /** The village of a cell that holds no town: by farming, by herding or by the sea, or NONE. */
+    private static Cand village(SiteSurvey land, int cx, int cz) {
         int C = cellBlocks();
         long h = mix(worldSeed() ^ 0x5E771E5L, cx, cz);
         double jx = unit(h), jz = unit(mix(h, 1, 2));
         int x = (int) Math.floor((cx + jx) * C), z = (int) Math.floor((cz + jz) * C);
-        if (toolScale == 0 && WorldPlanet.active() && Math.abs(z) > WorldPlanet.poleBlocks() - 4L * C) return NONE;
-        float suit = SiteClimate.suitabilityAt(x + 0.5, z + 0.5, coarseBlocks());
-        if (suit < 0.05f) return NONE;
-        double L = goodSpacing();
-        double p = Math.pow(suit, 1.5) * 0.25 * (C / L) * (C / L);
-        if (unit(mix(h, 3, 4)) >= p) return NONE;
-        // size: exponential, mean 3 + 9 x suitability more than the hamlet's 3, capped at 50
-        double u = unit(mix(h, 5, 6));
-        double mean = 3.0 + 9.0 * suit;
-        int n = (int) Math.min(MAX_BUILDINGS, 3 + Math.floor(-mean * Math.log(1 - u)));
+        if (beyondPole(z)) return NONE;
+        float suit = SiteClimate.suitabilityAt(x + 0.5, z + 0.5, coarseBlocks(), C / 2);
+        if (suit < 0.05f || unit(mix(h, 3, 4)) >= accept(suit, C)) return coldCand(land, cx, cz, x, z, h, C);
+        int n = size(3 + (int) Math.round(3 * plain(suit)), 3.0 + fed(suit), unit(mix(h, 5, 6)));
         int core = coreRadius(n);
-        int radius = (int) Math.round(core * Math.sqrt(5.0));
-        long seed = mix(h, 7, 8);
-        long priority = ((long) n << 40) | (mix(h, 9, 10) >>> 24);
-        return new Cand(x, z, n, suit, core, radius, seed, priority);
+        return new Cand(x, z, Livelihood.FARMING, SiteKind.LAND, x, z, n, suit, core, footprint(core), mix(h, 7, 8), ((long) n << 40) | (mix(h, 9, 10) >>> 24));
+    }
+
+    /**
+     * How far (blocks) people walk to their fields, and blocks of tilled land to a household. Ours, and for the sizes of
+     * the list only: the land a village lays out ({@link Land}) has pasture and meadows as well.
+     */
+    private static final double WALK = 300, FIELDS = 4200;
+    /** Share of the land within that walk that is tilled on poor ground, and how much more on good ground; ours. */
+    private static final double TILLED = 0.134, TILLED_MORE = 0.35;
+
+    /** 0 where good soil lies in patches, 1 where it lies all round the village. */
+    private static float plain(float suit) {
+        return SiteClimate.smooth(suit, 0.3f, 0.65f);
+    }
+
+    /** Houses that live from the fields within a walk of the village, in the mean. */
+    private static double fed(float suit) {
+        return Math.PI * WALK * WALK * (TILLED + TILLED_MORE * plain(suit)) * suit / FIELDS;
+    }
+
+    /** A size from {@code least} up, exponential with this mean above it, without a heap at the largest: u is 0..1. */
+    private static int size(int least, double mean, double u) {
+        double all = 1 - Math.exp(-(MAX_VILLAGE + 1 - least) / mean);
+        return Math.min(MAX_VILLAGE, least + (int) Math.floor(-mean * Math.log(1 - u * all)));
+    }
+
+    /** Probability that a candidate on land of this suitability is a settlement. */
+    private static double accept(float suit, int C) {
+        double L = goodSpacing();
+        return Math.pow(suit, 1.5) * 0.25 * (C / L) * (C / L);
+    }
+
+    /** Mean spacing (km of world) of settlements in the best land at scale 8, for which the densities of coasts are given. */
+    private static final double COAST_SPACING_KM = 8.8;
+    /** Coast (km) in a candidate cell the coast runs through: 3.84 km x pi / 4 on average over its directions. */
+    private static final double COAST_KM = 3.0;
+    /** Share of the listed places by the sea that find a landing place. */
+    private static final double COAST_LANDS = 0.95;
+
+    /** The candidate of a cell that is no farming village: herding or by the sea, or NONE. */
+    private static Cand coldCand(SiteSurvey land, int cx, int cz, int x, int z, long h, int C) {
+        int cb = coarseBlocks();
+        float herd = SiteClimate.herdingAt(x + 0.5, z + 0.5, cb, C / 2);
+        if (herd >= 0.05f && unit(mix(h, 11, 12)) < accept(herd, C))
+            return coldCand(x, z, Livelihood.HERDING, herd, 2 + 3 * herd / SiteClimate.HERDING_BEST, h, 1L << 48);
+        float[] clim = SiteClimate.at((cx + 0.5) * C, (cz + 0.5) * C, cb);
+        float sea = SiteClimate.harbourDensity(clim) * 12f;   // 1 on the best coasts
+        if (sea <= 0.01f) return NONE;
+        // wanted in this cell, thinned like the land with the scale and the rarity
+        double want = sea / 12.0 * COAST_KM * COAST_SPACING_KM / (goodSpacing() * 3.84 / C) / COAST_LANDS;
+        if (unit(mix(h, 13, 14)) >= want) return NONE;
+        int[] at = HarbourSites.coast(land, cx, cz);
+        if (at == null) return NONE;
+        boolean grain = SiteClimate.grainByTheSea(clim);
+        return coldCand(at[0], at[1], grain ? Livelihood.HARBOUR : Livelihood.FISHING, sea, 3 + 5 * sea, h, grain ? 0 : 1L << 49);
+    }
+
+    /** Hamlets of 3 houses and more, exponential with the given mean above that, {@code rank} below the farming villages. */
+    private static Cand coldCand(int x, int z, Livelihood by, float suit, double mean, long h, long rank) {
+        int n = size(3, mean, unit(mix(h, 15, 16)));
+        int core = coreRadius(n);
+        return new Cand(x, z, by, SiteKind.LAND, x, z, n, suit, core, footprint(core), mix(h, 7, 8),
+                ((long) n << 40) + (mix(h, 9, 10) >>> 24) - rank);
     }
 
     /** Whether the candidate of wrapped cell (cx, cz) survives the minimum distances to its neighbours. */
     private static boolean kept(int cx, int cz) {
-        Cand c = cand(cx, cz);
-        if (c == NONE) return false;
-        long k = key(cx, cz);
+        return kept(cx, cz, true);
+    }
+
+    private static boolean kept(int cx, int cz, boolean wait) {
+        long k = key(cx, cz), world = stamp;
         Boolean b = KEPT.get(k);
         if (b != null) return b;
+        Cand c = cand(cx, cz, wait);
+        if (c == NONE) return false;
         int C = cellBlocks();
         int reach = (int) Math.ceil((c.radius + maxRadius()) * 1.55 / C) + 1;
-        boolean keep = true;
+        boolean keep = true, all = true;
         for (int dz = -reach; dz <= reach && keep; dz++)
             for (int dx = -reach; dx <= reach && keep; dx++) {
                 if (dx == 0 && dz == 0) continue;
-                int ox = cx + dx, oz = cz + dz;
-                Cand o = cand(wrapCell(ox), oz);
+                int ox = cx + dx, oz = cz + dz, wx = wrapCell(ox);
+                Region r = region(wx, oz, wait);
+                if (r == null) {
+                    all = false;
+                    continue;
+                }
+                Cand o = r.cands[Math.floorMod(oz, RC) * RC + Math.floorMod(wx, RC)];
                 if (o == NONE || o.priority <= c.priority) continue;
-                double px = o.x + (long) (ox - wrapCell(ox)) * C, pz = o.z;
+                double px = o.x + (long) (ox - wx) * C, pz = o.z;
                 double d = Math.hypot(px - c.x, pz - c.z);
                 long a = Math.min(c.seed, o.seed), bb = Math.max(c.seed, o.seed);
                 double f = 1.05 + 0.5 * unit(mix(a, bb, 11));
                 if (d < f * (c.radius + o.radius)) keep = false;
             }
+        if (!all && keep) return true;   // as far as is known: not to be remembered
         if (KEPT.size() > 200_000) KEPT.clear();
-        KEPT.put(k, keep);
+        if (world == stamp) KEPT.put(k, keep);
         return keep;
+    }
+
+    // ------------------------------------------------------------------ where they stand
+
+    /**
+     * How far (blocks, each way) from its listed position a village may stand; a place by the sea, from the middle of its
+     * cell. A town may stand anywhere in its coarse cell, {@link #townReach}.
+     */
+    public static int reach() {
+        return cellBlocks() / 2;
+    }
+
+    public static int townReach() {
+        return coarseBlocks() / 2;
+    }
+
+    /** The largest {@link #reach(Settlement)} of any settlement. */
+    public static int maxReach() {
+        return Math.max(townReach(), cellBlocks() + HarbourSites.REACH * 8 * scale());
+    }
+
+    /**
+     * How far at most (blocks, each way) from its listed position a settlement of the list may stand. Only for one of the
+     * list: what a settlement was founded by may turn out otherwise where it stands.
+     */
+    public static int reach(Settlement s) {
+        return s.livelihood.bySea() ? cellBlocks() + HarbourSites.REACH * 8 * scale() : s.kind != SiteKind.LAND ? townReach() : reach();
+    }
+
+    /** A circle, in blocks. */
+    public record About(int x, int z, int radius) {
+    }
+
+    /**
+     * A circle that holds the place where a settlement of the list stands, wherever that turns out to be: what a map
+     * shows as "about here" while {@link #peek} does not know it yet. In the list's own frame, like the settlement.
+     */
+    public static About about(Settlement s) {
+        int cx = (int) (s.id >> 32), cz = (int) s.id;
+        double[] q = range(cx, cz, s.x, s.z, s.livelihood.bySea(), s.kind);
+        return new About((int) Math.round((q[0] + q[2]) / 2), (int) Math.round((q[1] + q[3]) / 2), (int) Math.ceil(Math.hypot(q[2] - q[0], q[3] - q[1]) / 2));
+    }
+
+    /**
+     * Where the middle of a listed settlement may come to stand: {x0, z0, x1, z1}. By the sea that is its candidate cell
+     * and a quarter of a cell round it (the landing places), and for a town at a river's mouth also the coarse cell with
+     * the river as far as {@link #townReach}; elsewhere the reach round the listed position, within its coarse cell.
+     */
+    private static double[] range(int cx, int cz, int x, int z, boolean sea, SiteKind kind) {
+        final int C = cellBlocks(), cb = coarseBlocks(), X = Math.floorDiv(x, cb) * cb, Z = Math.floorDiv(z, cb) * cb;
+        final double r = sea || kind != SiteKind.LAND ? townReach() : reach(), b = HarbourSites.REACH * 8.0 * scale();
+        double[] q = {Math.max(X, x - r), Math.max(Z, z - r), Math.min(X + cb, x + r), Math.min(Z + cb, z + r)};
+        if (!sea) return q;
+        double[] h = {cx * (double) C - b, cz * (double) C - b, (cx + 1.0) * C + b, (cz + 1.0) * C + b};
+        return kind != SiteKind.RIVER_MOUTH ? h
+                : new double[]{Math.min(q[0], h[0]), Math.min(q[1], h[1]), Math.max(q[2], h[2]), Math.max(q[3], h[3])};
+    }
+
+    private static double[] range(int cx, int cz, Cand c) {
+        return range(cx, cz, c.x, c.z, c.sea(), c.kind);
+    }
+
+    /** Blocks from (x, z) to the nearest place where the settlement of wrapped cell (cx, cz) may stand, seen {@code shift} blocks farther east. */
+    private static double toRange(int cx, int cz, Cand c, int shift, int x, int z) {
+        double[] q = range(cx, cz, c);
+        return Math.hypot(Math.max(0, Math.max(q[0] + shift - x, x - q[2] - shift)), Math.max(0, Math.max(q[1] - z, z - q[3])));
+    }
+
+    private static int reachOf(Cand c) {
+        return c.sea() ? cellBlocks() / 2 + HarbourSites.REACH * 8 * scale() : c.town() ? townReach() : reach();
+    }
+
+    /**
+     * The settlement of wrapped cell (cx, cz), which must be {@link #kept}, where it stands and with the houses its
+     * ground carries; NONE when it finds no place.
+     */
+    private static Cand standing(int cx, int cz) {
+        Region r = region(cx, cz, true);
+        int at = Math.floorMod(cz, RC) * RC + Math.floorMod(cx, RC);
+        if (r == null) return NONE;
+        Cand s = r.standing.get(at), c = r.cands[at];
+        if (s != null) return s;
+        if (!mayWait()) {
+            MISSED.get()[0] = true;
+            return NONE;
+        }
+        long world = stamp;
+        SiteSearch.Area area = area(cx, cz, c);
+        double[] q = range(cx, cz, c);   // (near() looks for it nowhere else)
+        area.line(q[0], 0, -1, 0, 0);
+        area.line(0, q[1], 0, -1, 0);
+        area.line(q[2], 0, 1, 0, 0);
+        area.line(0, q[3], 0, 1, 0);
+        float[] clim = SiteClimate.at(c.x + 0.5, c.z + 0.5, coarseBlocks());
+        float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : clim[1];
+        SiteSearch.Site site = null;
+        try {
+            // each search reads the finished ground of the one coarse cell that holds the point
+            if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reachOf(c), c.n, c.by, hi, mean, c.seed, area, c.kind));
+            else {
+                if (c.kind == SiteKind.RIVER_MOUTH) {   // on the shore beside the river's mouth
+                    site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, townReach(), c.n, c.by, hi, mean, c.seed, area, c.kind));
+                    if (site != null && site.kind() != SiteKind.RIVER_MOUTH) site = null;
+                }
+                java.util.Set<Long> cells = new java.util.HashSet<>();   // of the landing places, two at most
+                if (site == null) for (HarbourSites.Landing l : HarbourSites.landings(cx, cz, c.core, c.seed, area)) {
+                    long k = key(Math.floorDiv(l.x(), coarseBlocks()), Math.floorDiv(l.z(), coarseBlocks()));
+                    if (cells.size() == 2 && !cells.contains(k)) continue;
+                    cells.add(k);
+                    // (the field the landing was found on has a point every 8 x scale blocks)
+                    site = SiteSearch.best(new SiteSearch.Wish(l.x(), l.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area, SiteKind.HARBOUR));
+                    if (site != null) break;
+                }
+            }
+        } catch (SiteSearch.NoGround e) {   // not decided: asked again the next time
+            if (!warned && !LocalTerrainProvider.Behind.isCurrent() && !(e.getCause() instanceof LocalTerrainProvider.Unwanted)) {   // (that one was stopped by who asked)
+                LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
+                warned = true;
+            }
+            MISSED.get()[0] = true;
+            return NONE;
+        }
+        s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z(), site.kind() == SiteKind.LAND && c.kind == SiteKind.MOUNTAIN_FOOT ? c.kind : site.kind(), site.waterX(), site.waterZ());
+        if (!r.standing.compareAndSet(at, null, s)) return r.standing.get(at);
+        save(Math.floorDiv(cx, RC), Math.floorDiv(cz, RC), r, world);
+        return s;
+    }
+
+    /**
+     * The land a settlement of the list may take: with its whole footprint on its own side of the middle of the gap to
+     * every other one.
+     */
+    private static SiteSearch.Area area(int cx, int cz, Cand c) {
+        SiteSearch.Area out = new SiteSearch.Area();
+        int C = cellBlocks();
+        int p = periodCells();
+        if (p > 0) {   // the ground is read as it lies on this side of the planet's seam
+            out.line(p / 2.0 * C, 0, 1, 0, 0);
+            out.line(-p / 2.0 * C, 0, -1, 0, 0);
+        }
+        double move = Math.sqrt(2.0) * (c.sea() ? reachOf(c) + C / 2 : reachOf(c));
+        int reach = (int) Math.ceil((2 * move + c.radius + maxRadius()) / C) + 1;
+        for (int dz = -reach; dz <= reach; dz++)
+            for (int dx = -reach; dx <= reach; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                int ox = cx + dx, oz = cz + dz, wx = wrapCell(ox);
+                Cand o = cand(wx, oz);
+                if (o == NONE) continue;
+                double ux = o.x + (long) (ox - wx) * C - c.x, uz = o.z - c.z, d = Math.hypot(ux, uz), play = (d - c.radius - o.radius) / 2;
+                if (play < move && kept(wx, oz)) out.line(c.x, c.z, ux / d, uz / d, play);
+            }
+        return out;
     }
 
     // ------------------------------------------------------------------ queries
 
-    /** Settlements whose footprint (plus {@code reach}) covers block (x, z), in the caller's frame. */
+    /**
+     * Settlements whose footprint (plus {@code reach}) covers block (x, z), in the caller's frame, where they stand on
+     * the ground. For the threads that make terrain: it may wait for the terrain models.
+     */
     public static List<Placed> near(int x, int z, int reach) {
         List<Placed> out = new ArrayList<>(2);
         if (!enabled()) return out;
         checkStamp();
         int C = cellBlocks();
-        int r = (maxRadius() + reach) / C + 1;
+        int r = (maxRadius() + reach + Math.max(C, maxReach())) / C + 1;
         int cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) {
@@ -246,15 +814,75 @@ public final class SettlementIndex {
                 Cand c = cand(wx, uz);
                 if (c == NONE) continue;
                 int shift = (ux - wx) * C;
-                if (Math.hypot(c.x + shift - x, c.z - z) > c.radius + reach) continue;
-                if (!kept(wx, uz)) continue;
-                out.add(new Placed(toSettlement(wx, uz, c), shift));
+                if (toRange(wx, uz, c, shift, x, z) > c.radius + reach || !kept(wx, uz)) continue;
+                c = standing(wx, uz);
+                if (c != NONE && Math.hypot(c.x + shift - x, c.z - z) <= c.radius + reach) out.add(new Placed(toSettlement(wx, uz, c), shift));
             }
         return out;
     }
 
-    /** Settlements with their nominal centre in the block rectangle [x0, x1) x [z0, z1), in that frame. */
+    /**
+     * A settlement of the list ({@link #in}, {@link #inland}) where it stands: its final position, and at most as many
+     * buildings as its ground carries; null when there is no place for it. The same answer whoever asks first. May wait
+     * for the terrain models, so ask it only for places whose surroundings are being made.
+     */
+    public static Placed onGround(Placed p) {
+        checkStamp();
+        int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;   // (see key)
+        if (cand(cx, cz) == NONE || !kept(cx, cz)) return null;
+        Cand c = standing(cx, cz);
+        return c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX);
+    }
+
+    /**
+     * What is known so far of where a listed settlement stands: not decided yet, or {@code place} as {@link #onGround}
+     * gives it (null: there is no place for it).
+     */
+    public record Standing(boolean decided, Placed place) {
+    }
+
+    /** The settlement of the list with this id as far as it is {@link #known}, where it is listed; else null. */
+    public static Settlement listed(long id) {
+        return listed(id, false);
+    }
+
+    /** The same, {@code wait}: its region is made or read if need be. */
+    static Settlement listed(long id, boolean wait) {
+        if (!enabled()) return null;
+        checkStamp();
+        int cx = (int) (id >> 32), cz = (int) id;   // (see key)
+        Cand c = cand(cx, cz, wait);
+        return c == NONE || !kept(cx, cz, wait) ? null : toSettlement(cx, cz, c);
+    }
+
+    /** {@link #onGround} as far as somebody asked already. Never waits and starts no work: for maps, from any thread. */
+    public static Standing peek(Placed p) {
+        checkStamp();
+        int cx = (int) (p.s.id >> 32), cz = (int) p.s.id;
+        Region r = region(cx, cz, false);
+        Cand c = r == null ? null : r.standing.get(Math.floorMod(cz, RC) * RC + Math.floorMod(cx, RC));
+        return c == null ? new Standing(false, null)
+                : new Standing(true, c == NONE ? null : new Placed(toSettlement(cx, cz, c), p.shiftX));
+    }
+
+    /**
+     * Settlements listed in the block rectangle [x0, x1) x [z0, z1), in that frame; {@link #onGround} tells where they
+     * stand. It may wait for the coarse step of the terrain models, but not on the game's main thread or the render
+     * thread, which get what is known.
+     */
     public static List<Placed> in(int x0, int z0, int x1, int z1) {
+        return in(x0, z0, x1, z1, true);
+    }
+
+    /**
+     * {@link #in} as far as it is known already, in this session or from the world's folder. Never waits for the terrain
+     * models: for maps and wide searches. {@link #missed} tells whether a part of the rectangle is not known yet.
+     */
+    public static List<Placed> known(int x0, int z0, int x1, int z1) {
+        return in(x0, z0, x1, z1, false);
+    }
+
+    private static List<Placed> in(int x0, int z0, int x1, int z1, boolean wait) {
         List<Placed> out = new ArrayList<>();
         if (!enabled()) return out;
         checkStamp();
@@ -262,34 +890,99 @@ public final class SettlementIndex {
         for (int uz = Math.floorDiv(z0, C); uz <= Math.floorDiv(z1 - 1, C); uz++)
             for (int ux = Math.floorDiv(x0, C); ux <= Math.floorDiv(x1 - 1, C); ux++) {
                 int wx = wrapCell(ux);
-                Cand c = cand(wx, uz);
+                Cand c = cand(wx, uz, wait);
                 if (c == NONE) continue;
                 int shift = (ux - wx) * C, px = c.x + shift;
-                if (px < x0 || px >= x1 || c.z < z0 || c.z >= z1) continue;
-                if (!kept(wx, uz)) continue;
+                if (px < x0 || px >= x1 || c.z < z0 || c.z >= z1 || !kept(wx, uz, wait)) continue;
                 out.add(new Placed(toSettlement(wx, uz, c), shift));
             }
         return out;
     }
 
-    /** The nearest settlement to (x, z) within {@code maxDist} blocks (searched in growing rings; capped), or null. */
-    public static Placed nearest(int x, int z, int maxDist) {
+    /** A settlement of the list nobody knows yet where it stands, and the blocks from somewhere to where it may at the nearest. */
+    record Undecided(Placed place, int blocks) {
+    }
+
+    /** The nearest of them that may stand within {@code reach} blocks of (x, z), or null. Makes nothing. */
+    static Undecided undecidedNear(int x, int z, int reach) {
+        checkStamp();
+        final int C = cellBlocks(), r = (reach + maxReach()) / C + 1, cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
+        Undecided best = null;
+        for (int dz = -r; dz <= r; dz++)
+            for (int dx = -r; dx <= r; dx++) {
+                int ux = cx0 + dx, uz = cz0 + dz, wx = wrapCell(ux), shift = (ux - wx) * C;
+                Cand c = cand(wx, uz, false);
+                if (c == NONE) continue;
+                int d = (int) toRange(wx, uz, c, shift, x, z);
+                if (d > reach || best != null && d >= best.blocks || !kept(wx, uz, false)) continue;
+                Region g = region(wx, uz, false);
+                if (g != null && g.standing.get(Math.floorMod(uz, RC) * RC + Math.floorMod(wx, RC)) == null)
+                    best = new Undecided(new Placed(toSettlement(wx, uz, c), shift), d);
+            }
+        return best;
+    }
+
+    /**
+     * The nearest region of the list to block (x, z) that is not known yet, out of the one there and the eight round it:
+     * {block x and z of its middle, blocks from (x, z) to its edge}, or null. Makes nothing.
+     */
+    static int[] missingNear(int x, int z) {
+        checkStamp();
+        final int R = RC * cellBlocks();
+        int[] best = null;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int rx = Math.floorDiv(x, R) + dx, rz = Math.floorDiv(z, R) + dz;
+                int ex = dx == 0 ? 0 : dx < 0 ? x - (rx + 1) * R : rx * R - x, ez = dz == 0 ? 0 : dz < 0 ? z - (rz + 1) * R : rz * R - z;
+                int d = (int) Math.hypot(ex, ez);
+                if ((best == null || d < best[2]) && region(wrapCell(rx * RC), rz * RC, false) == null) best = new int[]{rx * R + R / 2, rz * R + R / 2, d};
+            }
+        missed();
+        return best;
+    }
+
+    /** {@link #in} without the fishing places, which are reached by sea and have no roads. */
+    public static List<Placed> inland(int x0, int z0, int x1, int z1) {
+        List<Placed> out = in(x0, z0, x1, z1);
+        out.removeIf(p -> p.s.livelihood == Livelihood.FISHING);
+        return out;
+    }
+
+    /**
+     * The nearest settlement to (x, z) within {@code maxDist} blocks, or null: where it stands if that is decided, else
+     * where it is listed. Searched in growing rings; it stops when it would have to make more than {@code regions} new
+     * regions of the list, and {@link #missed} is set then.
+     */
+    public static Placed nearest(int x, int z, int maxDist, int regions) {
         if (!enabled()) return null;
-        maxDist = Math.min(maxDist, 64 * cellBlocks() + 1);
+        checkStamp();
+        final int C = cellBlocks(), R = RC * C, may = Math.max(C, townReach());
+        maxDist = Math.min(maxDist, 64 * C + 1);
         Placed best = null;
         double bestD = Double.MAX_VALUE;
         for (int r = 512; ; r *= 2) {
-            int rr = Math.min(r, maxDist);
-            for (Placed p : in(x - rr, z - rr, x + rr, z + rr)) {
+            int rr = Math.min(r, maxDist), n = 0;
+            for (int rz = Math.floorDiv(z - rr - may, R); rz <= Math.floorDiv(z + rr + may, R); rz++)
+                for (int rx = Math.floorDiv(x - rr - may, R); rx <= Math.floorDiv(x + rr + may, R); rx++)
+                    if (region(wrapCell(rx * RC), rz * RC, false) == null) n++;
+            boolean wait = n <= regions;
+            if (wait) regions -= n;
+            for (Placed p : in(x - rr - may, z - rr - may, x + rr + may, z + rr + may, wait)) {
+                Standing s = peek(p);
+                if (s.decided && s.place == null) continue;
+                if (s.decided) p = s.place;
                 double d = Math.hypot(p.x() - x, p.s.z - z);
-                if (d < bestD && d <= rr) { bestD = d; best = p; }
+                if (d < bestD && d <= rr) {
+                    bestD = d;
+                    best = p;
+                }
             }
-            if (best != null || rr >= maxDist) return best;
+            if (best != null || rr >= maxDist || !wait) return best;
         }
     }
 
     private static Settlement toSettlement(int cx, int cz, Cand c) {
-        return new Settlement(key(cx, cz), c.x, c.z, c.n, c.suit, c.core, c.radius, c.seed);
+        return new Settlement(key(cx, cz), c.x, c.z, c.by, c.kind, c.wx, c.wz, c.n, c.suit, c.core, c.radius, c.seed);
     }
 
     // ------------------------------------------------------------------ hashing

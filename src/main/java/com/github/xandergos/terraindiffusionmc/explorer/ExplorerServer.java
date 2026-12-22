@@ -151,6 +151,7 @@ public final class ExplorerServer {
             ExplorerWants.close();
             KEYS.clear();
             ExplorerRivers.close();
+            ExplorerSettlements.close();
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
             ExplorerNames.forget();
@@ -729,6 +730,19 @@ public final class ExplorerServer {
         String k = ex.getRequestHeaders().getFirst("X-TD-Key");
         if (k == null || !k.matches("[0-9a-f]{32}")) return null;
         return KEYS.get(k);
+    }
+
+    /**
+     * The settlements this page may show ({@link com.github.xandergos.terraindiffusionmc.village.SettlementBook#showAll}). In a world that shows only what its players have
+     * discovered they are those of the player whose /td-explore link it was opened with; the server's console sees all.
+     */
+    static ExplorerSettlements.Eyes eyes(HttpExchange ex) {
+        com.github.xandergos.terraindiffusionmc.village.SettlementBook b = com.github.xandergos.terraindiffusionmc.village.SettlementBook.get();
+        if (b == null || b.showAll()) return ExplorerSettlements.Eyes.ALL;
+        Owner o = ownerOf(ex);
+        if (o == null) return new ExplorerSettlements.Eyes(false, java.util.Set.of(),
+                "This world shows only the villages you have discovered. Open the explorer from the link /td-explore gives you in game, so that it knows who you are.");
+        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), null);
     }
 
     /**

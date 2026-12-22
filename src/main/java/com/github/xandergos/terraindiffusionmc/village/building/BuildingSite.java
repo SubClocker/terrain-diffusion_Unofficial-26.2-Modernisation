@@ -11,8 +11,8 @@ import net.minecraft.core.Direction;
  * {@code ly = -1}). A design is drawn as if its front faced north; {@link BuildingCanvas} turns it and every
  * directional block state to {@link #facing}.
  *
- * <p><b>Ground.</b> Before a design draws, the placer has levelled the plot: masonry foundation from the terrain up to
- * {@code ly = -1} under the whole footprint, and air from {@code ly = 0} up to {@link BuildingType#height} blocks.
+ * <p><b>Ground.</b> {@link BuildingCatalogue#place} first levels the building's part of the plot: foundation from the
+ * terrain up to {@code ly = -1} under the footprint, and air above. The garden rows behind it stay on the natural ground.
  * {@link #terrain(int, int)} is the planned natural ground (walking level of the bare terrain) in the local frame,
  * for designs that step with the slope (root cellars dug into a bank, a cellar door on the low side).
  *
@@ -26,35 +26,78 @@ import net.minecraft.core.Direction;
  * @param palette     the settlement's materials
  * @param settlementSize number of buildings in the settlement (3..50)
  * @param waterSide   local side that touches water ('L' lx = 0, 'R' lx = width-1, 'B' back, 0 none): mills, tanneries
- * @param terrainLocal planned natural ground, {@code width * depth} values row-major by lz then lx (local frame)
+ * @param terrainLocal planned natural ground, {@code width * plotDepth} values row-major by lz then lx (local frame)
+ * @param garden      rows of garden behind the building ({@code lz} from {@link #depth} on) that belong to the plot; the
+ *                    design draws them on the natural ground (0 up to {@link BuildingType#gardenMax})
+ * @param joinLeft    the neighbour at {@code lx = -1} touches this plot: the wall stands on the footprint's edge, blank
+ * @param joinRight   the same on the side of {@code lx = width}
+ * @param wealth      0 poor, 1 common, 2 rich, -1 from the seed; changes materials and fittings, never walls, doors, floors or stairs
+ * @param repair      0 falling down, 1 neglected, 2 kept, 3 just done up, -1 from the seed; the same promise
+ * @param light       lights for ships: height of the lantern's floor above the ground (tall on flat shores, low on cliffs), 0 from the seed
  */
 public record BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
-                           Palette palette, int settlementSize, char waterSide, short[] terrainLocal) {
+                           Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
+                           int garden, boolean joinLeft, boolean joinRight, int wealth, int repair, int light) {
+    /** A building that carries no light. */
+    public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
+                        Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
+                        int garden, boolean joinLeft, boolean joinRight, int wealth, int repair) {
+        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, 0);
+    }
+
+    /** A building whose wealth and repair follow from its seed. */
+    public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
+                        Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
+                        int garden, boolean joinLeft, boolean joinRight) {
+        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, -1, -1);
+    }
+
+    /** The same plot and building in another state. */
+    public BuildingSite with(int wealth, int repair) {
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light);
+    }
+
+    /** The same with the lantern at a given height. */
+    public BuildingSite light(int height) {
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, height);
+    }
+
+    /** A free-standing building without a garden of its own. */
+    public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
+                        Palette palette, int settlementSize, char waterSide, short[] terrainLocal) {
+        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, 0, false, false);
+    }
+
     /** Footprint width along the front (local x extent). */
     public int width() {
         return type.width(variant);
     }
 
-    /** Footprint depth away from the street (local z extent). */
+    /** Depth of the building away from the street (local z extent of the levelled ground). */
     public int depth() {
         return type.depth(variant);
     }
 
-    /** World X extent of the footprint. */
-    public int sizeX() {
-        return facing.getAxis() == Direction.Axis.Z ? width() : depth();
+    /** Depth of the whole plot: the building and its garden. */
+    public int plotDepth() {
+        return type.depth(variant) + garden;
     }
 
-    /** World Z extent of the footprint. */
+    /** World X extent of the plot. */
+    public int sizeX() {
+        return facing.getAxis() == Direction.Axis.Z ? width() : plotDepth();
+    }
+
+    /** World Z extent of the plot. */
     public int sizeZ() {
-        return facing.getAxis() == Direction.Axis.Z ? depth() : width();
+        return facing.getAxis() == Direction.Axis.Z ? plotDepth() : width();
     }
 
     /** Planned natural ground (walking level) at local (lx, lz), relative to {@link #groundY}. */
     public int terrain(int lx, int lz) {
         int w = width();
         lx = Math.max(0, Math.min(w - 1, lx));
-        lz = Math.max(0, Math.min(depth() - 1, lz));
+        lz = Math.max(0, Math.min(terrainLocal.length / w - 1, lz));
         return terrainLocal[lz * w + lx] - groundY;
     }
 
@@ -62,7 +105,7 @@ public record BuildingSite(BuildingType type, int variant, int minX, int minZ, D
     public int worldX(int lx, int lz) {
         return switch (facing) {
             case SOUTH -> minX + (width() - 1 - lx);
-            case EAST -> minX + (depth() - 1 - lz);
+            case EAST -> minX + (plotDepth() - 1 - lz);
             case WEST -> minX + lz;
             default -> minX + lx;
         };
@@ -71,7 +114,7 @@ public record BuildingSite(BuildingType type, int variant, int minX, int minZ, D
     /** World Z of local (lx, lz). */
     public int worldZ(int lx, int lz) {
         return switch (facing) {
-            case SOUTH -> minZ + (depth() - 1 - lz);
+            case SOUTH -> minZ + (plotDepth() - 1 - lz);
             case EAST -> minZ + lx;
             case WEST -> minZ + (width() - 1 - lx);
             default -> minZ + lz;

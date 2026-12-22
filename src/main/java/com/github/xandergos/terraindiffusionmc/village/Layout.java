@@ -1,0 +1,221 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
+
+/**
+ * What the columns of a plan or of a tile of roads are used for: the kind of each column, its walking level in half
+ * blocks, its surface and who it belongs to, together with the {@link Overlay} everything is drawn into. Whoever comes
+ * first keeps a column, so the more important things are laid out first. Levels are only written into the overlay at the
+ * end ({@link #emit}), once every neighbour is known.
+ */
+final class Layout {
+    static final byte NONE = 0, STREET = 1, SQUARE = 2, PLOT = 3, YARD = 4, GARDEN = 5, FENCE = 6, QUAY = 7, QUAY_EDGE = 8,
+            BRIDGE = 9, JETTY = 10, KERB = 11, BANK = 12, VERGE = 13, WALL = 14, THING = 15;
+
+    final Terrain t;
+    final byte[] kind;
+    /** Walking level in half blocks. */
+    final short[] lv;
+    final short[] owner;
+    /**
+     * When a column was taken: 0 with the streets and squares that are there before the first house, else the number of the
+     * entry in the settlement's history. {@link #now} stamps the claims.
+     */
+    final short[] age;
+    int now;
+    /** Ground that a house, lane or yard still to come will take: nothing lasting is put there. */
+    final boolean[] reserved;
+    /** Surface block, the half step on it where the level is odd, and what the ground is made up with. */
+    final BlockState[] top, half, fill;
+    /** 0, or 1 + the 2D index of the way up where the surface block is a stair. */
+    final byte[] stair;
+    /** Where a street column lies on its street: distance along it and signed distance from its middle. */
+    final float[] along, off;
+    /** Something stands here. */
+    final boolean[] taken;
+    final Overlay o;
+    /** Half step of earth and gravel roads. */
+    BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
+
+    Layout(Terrain t) {
+        this(t, new Overlay(t));
+    }
+
+    private Layout(Terrain t, Overlay o) {
+        this.t = t;
+        this.o = o;
+        int n = t.w * t.h;
+        kind = new byte[n];
+        lv = new short[n];
+        owner = new short[n];
+        age = new short[n];
+        reserved = new boolean[n];
+        stair = new byte[n];
+        along = new float[n];
+        off = new float[n];
+        taken = new boolean[n];
+        top = new BlockState[n];
+        half = new BlockState[n];
+        fill = new BlockState[n];
+        java.util.Arrays.fill(owner, (short) -1);
+    }
+
+    /** The same layout on a wider piece of ground. */
+    Layout on(Terrain b) {
+        Layout n = new Layout(b, o);
+        o.t = b;
+        n.now = now;
+        n.sill = sill;
+        for (int z = 0; z < t.h; z++) {
+            int from = z * t.w, to = b.i(t.x0, t.z0 + z);
+            Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
+            for (int k = 0; k < a.length; k++) System.arraycopy(a[k], from, c[k], to, t.w);
+        }
+        return n;
+    }
+
+    byte at(int x, int z) {
+        return t.in(x, z) ? kind[t.i(x, z)] : NONE;
+    }
+
+    void take(int x, int z) {
+        if (t.in(x, z)) taken[t.i(x, z)] = true;
+    }
+
+    boolean taken(int x, int z) {
+        return !t.in(x, z) || taken[t.i(x, z)];
+    }
+
+    boolean free(int x, int z) {
+        if (!t.in(x, z)) return false;
+        int i = t.i(x, z);
+        return kind[i] == NONE && t.wy[i] == Terrain.DRY && !reserved[i];
+    }
+
+    /** The layout as it is now; what is drawn already is shared. */
+    Layout copy() {
+        Layout n = new Layout(t, o);
+        n.now = now;
+        n.sill = sill;
+        Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
+        for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
+        return n;
+    }
+
+    void clear(int i) {
+        kind[i] = NONE;
+        owner[i] = -1;
+        age[i] = 0;
+        stair[i] = 0;
+        lv[i] = 0;
+        top[i] = half[i] = fill[i] = null;
+    }
+
+    void claim(int x, int z, byte k, int level2, int own) {
+        if (!t.in(x, z)) return;
+        int i = t.i(x, z);
+        kind[i] = k;
+        lv[i] = (short) level2;
+        owner[i] = (short) own;
+        age[i] = (short) now;
+    }
+
+    void surface(int x, int z, BlockState top, BlockState half, BlockState fill) {
+        if (!t.in(x, z)) return;
+        int i = t.i(x, z);
+        this.top[i] = top;
+        this.half[i] = half;
+        this.fill[i] = fill;
+        this.stair[i] = 0;
+    }
+
+    /** First free block above the walking surface (a slab counts as a block), the natural ground where nothing is laid. */
+    int y(int x, int z) {
+        int i = t.near(x, z);
+        return kind[i] == NONE ? t.g[i] : (lv[i] + 1) >> 1;
+    }
+
+    static boolean walk(byte k) {
+        return k == STREET || k == SQUARE || k == QUAY || k == QUAY_EDGE || k == BRIDGE || k == KERB || k == JETTY;
+    }
+
+    boolean walkable(int x, int z) {
+        return walk(at(x, z));
+    }
+
+    /** Neighbouring walking columns of one paved surface differ by half a block at most where neither is a stair or a bridge. */
+    void smooth(int rounds) {
+        int w = t.w, h = t.h;
+        for (int r = 0; r < rounds; r++) {
+            boolean any = false;
+            for (int z = 1; z < h - 1; z++)
+                for (int x = 1; x < w - 1; x++) {
+                    int i = z * w + x;
+                    byte k = kind[i];
+                    if (k != STREET && k != SQUARE && k != KERB || stair[i] != 0) continue;
+                    for (int d = 0; d < 4; d++) {
+                        int j = d == 0 ? i + 1 : d == 1 ? i - 1 : d == 2 ? i + w : i - w;
+                        if (!walk(kind[j]) || stair[j] != 0) continue;
+                        // the younger way gives way to the older one
+                        if (kind[j] != BRIDGE && (age[j] > age[i] || age[j] == age[i] && owner[j] > owner[i])) continue;
+                        int df = lv[i] - lv[j];
+                        if (df > 1) {
+                            lv[i] = (short) (lv[j] + 1);
+                            any = true;
+                        } else if (df < -1) {
+                            lv[i] = (short) (lv[j] - 1);
+                            any = true;
+                        }
+                    }
+                }
+            if (!any) return;
+        }
+    }
+
+    /** Writes the levels and surfaces into the overlay. */
+    void emit() {
+        for (int z = 0; z < t.h; z++)
+            for (int x = 0; x < t.w; x++) {
+                int i = z * t.w + x;
+                byte k = kind[i];
+                if (k == NONE || k == PLOT || k == BRIDGE || k == JETTY || fill[i] == null) continue;
+                int wx = t.x0 + x, wz = t.z0 + z, level = lv[i] >> 1;
+                BlockState s = top[i];
+                boolean odd = (lv[i] & 1) != 0;
+                BlockState slab = half[i];
+                if (odd && slab == null && walk(k)) {
+                    // earth and gravel: level ground, with a stone sill only where the next step goes up
+                    boolean up = false;
+                    for (int d = 0; d < 4 && !up; d++) {
+                        int nx = x + (d == 0 ? 1 : d == 1 ? -1 : 0), nz = z + (d == 2 ? 1 : d == 3 ? -1 : 0);
+                        if (nx < 0 || nz < 0 || nx >= t.w || nz >= t.h) continue;
+                        int j = nz * t.w + nx;
+                        up = walk(kind[j]) && lv[j] > lv[i];
+                    }
+                    // of clay on earth, of stone on gravel
+                    if (up) slab = s != null && (s.is(Blocks.GRAVEL) || s.isSolidRender() && !s.is(Blocks.COARSE_DIRT) && !s.is(Blocks.PACKED_MUD) && !s.is(Blocks.GRASS_BLOCK)) ? sill : Blocks.MUD_BRICK_SLAB.defaultBlockState();
+                }
+                if (odd && slab != null && s != null && !s.isSolidRender()) s = Blocks.COARSE_DIRT.defaultBlockState();
+                if (stair[i] != 0 && s != null) s = s.hasProperty(StairBlock.FACING) ? s.setValue(StairBlock.FACING, Direction.from2DDataValue(stair[i] - 1)) : s;
+                o.column(wx, wz, level, s, fill[i], walk(k) ? 4 : 2);
+                if (odd && slab != null) o.soft(wx, level, wz, slab);
+            }
+    }
+
+    // ------------------------------------------------------------------------------------------------- noise
+
+    /** Smooth value noise in [0, 1) with the given wave length. */
+    static double noise(double x, double z, double wave, long seed) {
+        double fx = x / wave, fz = z / wave;
+        int ix = (int) Math.floor(fx), iz = (int) Math.floor(fz);
+        double u = fx - ix, v = fz - iz;
+        u = u * u * (3 - 2 * u);
+        v = v * v * (3 - 2 * v);
+        double a = SettlementIndex.unit(SettlementIndex.mix(seed, ix, iz)), b = SettlementIndex.unit(SettlementIndex.mix(seed, ix + 1, iz));
+        double c = SettlementIndex.unit(SettlementIndex.mix(seed, ix, iz + 1)), d = SettlementIndex.unit(SettlementIndex.mix(seed, ix + 1, iz + 1));
+        return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v;
+    }
+}

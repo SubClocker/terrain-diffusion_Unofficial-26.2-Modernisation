@@ -35,4 +35,9 @@ public interface BlockSink {
     /** An animal (vanilla entity id: horse, chicken, cow, sheep, pig...) standing at (x, y, z). Only for writable columns. */
     default void spawnAnimal(double x, double y, double z, String type) {
     }
+
+    /** A sign with up to four lines of text. Only for writable columns. */
+    default void sign(int x, int y, int z, BlockState state, String[] lines) {
+        set(x, y, z, state);
+    }
 }
