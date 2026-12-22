@@ -290,7 +290,7 @@ public final class BuildingCheck {
             if (twice) again();
             hanging();
             ruin = new Look(new Frame(new Kit(s, new BuildingCanvas(s, w)))).repair == 0;
-            walk(false);
+            walk(s.type() == BuildingType.ROCK_LIGHT);   // its keepers climb in by rungs and stay
             goals();
             walk(true);
             doors();

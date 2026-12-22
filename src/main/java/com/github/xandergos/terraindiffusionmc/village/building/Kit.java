@@ -183,7 +183,7 @@ final class Kit {
 
     /** A door's or gate's outer walking cell (see {@link BuildingCatalogue#doors}); not from inside a view. */
     void doorAt(int x, int z, int kind) {
-        if (vf == Direction.NORTH && vx == 0 && vz == 0) c.doorAt(x, z, kind);
+        if (vf == Direction.NORTH && vx == 0 && vz == 0 && vy == 0) c.doorAt(x, z, kind);
     }
 
     /** Marks a place with a use (see {@link BuildingCatalogue#places}). */
@@ -404,7 +404,7 @@ final class Kit {
     /** A bed (foot at x,y,z, head one step towards {@code headward}) with its villager. */
     void bed(int x, int y, int z, Direction headward) {
         BlockState bed = this.bed != null ? this.bed : B("red_bed");
-        c.bed(plotX(x, z), y, plotZ(x, z), vr.rotate(headward), bed, !vacant);
+        c.bed(plotX(x, z), vy + y, plotZ(x, z), vr.rotate(headward), bed, !vacant);
         BlockState foot = bed.trySetValue(BlockStateProperties.HORIZONTAL_FACING, headward)
                 .trySetValue(BlockStateProperties.BED_PART, net.minecraft.world.level.block.state.properties.BedPart.FOOT);
         set(x, y, z, foot);
@@ -424,12 +424,12 @@ final class Kit {
     void job(int x, int y, int z, BlockState state, String profession, int sx, int sz) {
         set(x, y, z, state);
         jobs++;
-        if (s.type().beds(s.variant()) == 0 && !vacant) c.villager(plotX(sx, sz), y, plotZ(sx, sz), profession);
+        if (s.type().beds(s.variant()) == 0 && !vacant) c.villager(plotX(sx, sz), vy + y, plotZ(sx, sz), profession);
     }
 
     void animal(int x, int y, int z, String type) {
         if (vacant) return;
-        c.animal(plotX(x, z), y, plotZ(x, z), type);
+        c.animal(plotX(x, z), vy + y, plotZ(x, z), type);
     }
 
     // ================================================================================================= doors, roofs over columns
