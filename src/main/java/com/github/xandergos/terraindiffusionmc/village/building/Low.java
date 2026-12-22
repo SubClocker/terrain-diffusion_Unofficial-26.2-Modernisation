@@ -197,7 +197,7 @@ final class Low {
         for (int i = 0; i < n; i++) {
             int x = x0 + i;
             boolean post = Frame.has(ps, i) && x != doorX;
-            Integer r = k.roofBottom.get(((long) x << 32) ^ (z & 0xffffffffL));
+            Integer r = k.roofBottom.get(x, z);
             int t = r == null ? F + 3 : Math.floorDiv(r, 2);
             if (post) for (int y = F; y < t; y++) k.set(x, y, z, l.fence);
             else if (Math.abs(x - doorX) > 1 || F > 0 && x != doorX) k.set(x, F, z, l.fence);

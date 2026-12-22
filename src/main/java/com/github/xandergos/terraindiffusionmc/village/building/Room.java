@@ -32,7 +32,7 @@ final class Room {
         this.y = y;
         this.ceiling = ceiling;
         this.cell = new byte[nx][nz];
-        for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (!k.free(x0 + x, y, z0 + z)) cell[x][z] = 1;
+        for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (!k.free(x0 + x, y, z0 + z) || y > 0 && k.free(x0 + x, y - 1, z0 + z)) cell[x][z] = 1;
     }
 
     boolean has(int x, int z) { return x >= x0 && z >= z0 && x < x0 + nx && z < z0 + nz; }

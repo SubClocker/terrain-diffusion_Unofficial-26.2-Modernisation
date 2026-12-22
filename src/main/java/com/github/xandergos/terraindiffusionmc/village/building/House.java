@@ -219,7 +219,7 @@ final class House {
         int[] ps = Frame.posts(low.w(), 5);
         for (int i : ps) {
             int x = low.x0() + i, z = low.z0() - 2;
-            Integer r = k.roofBottom.get(((long) x << 32) ^ (z & 0xffffffffL));
+            Integer r = k.roofBottom.get(x, z);
             int t = r == null ? floor + 1 : Math.floorDiv(r, 2);
             for (int y = floor + 1; y < t; y++) if (k.free(x, y, z)) k.set(x, y, z, l.fence);
         }
@@ -296,6 +296,13 @@ final class House {
             f.door(front, di, 0, l.door, di > front.n / 2);
         }
         if (!jetty && !balcony && bay == null && !porch && !l.flat && k.chance(0.5)) hood(front, di);
+        if (k.garden > 0 && yard == null) {   // the way to the garden, away from the stair
+            Face back = f.face(low, Direction.SOUTH);
+            int bx = low.w() >= 9 ? doorX <= (low.x0() + low.x1()) / 2 ? low.x0() + 2 : low.x1() - 2 : doorX <= (low.x0() + low.x1()) / 2 ? low.x0() + 1 : low.x1() - 1;
+            int i = low.x1() - bx;
+            back.set(i, 2, 0, Frame.log(l.post, Direction.Axis.X));
+            f.door(back, i, 0, l.door, false);
+        }
         for (Box b : new Box[]{low, low2}) {
             if (b == null) continue;
             for (Direction q : Frame.SIDES) {
@@ -337,7 +344,7 @@ final class House {
 
     // ================================================================================================= inside
 
-    private int[] stairFoot, stairHead;
+    private int[] stairFoot, stairHead, stairTop;
 
     private void inside() {
         Box in = low.grow(-1);
@@ -360,6 +367,7 @@ final class House {
         f.flight(sx, 0, sz, dir, 4, l.boardStair, null);
         stairFoot = new int[]{sx - dx, sz - dz};
         stairHead = new int[]{sx + 3 * dx + rx, sz + 3 * dz + rz};
+        stairTop = new int[]{sx + 3 * dx, sz + 3 * dz};
         for (int j = 2; j <= 3; j++) k.set(sx + dx * j, 0, sz + dz * j, facing(B("barrel"), Direction.UP));
         k.set(sx + dx * 3, 1, sz + dz * 3, facing(B("barrel"), Direction.UP));
         for (int j = 0; j < 3; j++) k.set(sx + dx * j + rx, floor, sz + dz * j + rz, l.fence);
@@ -419,17 +427,17 @@ final class House {
             int px = toRight ? in.x0() + 3 + (in.w() > 11 ? 1 : 0) : in.x1() - 3 - (in.w() > 11 ? 1 : 0);
             if (bay != null && px >= bay.x0() && px <= bay.x1()) px = toRight ? bay.x0() : bay.x1();
             if (px == balconyDoor) px += toRight ? -1 : 1;
-            this.in.partition(in, true, px, in.z1() - 1, floor, beam);
+            this.in.partition(in, true, px, in.z1() - 2, floor, beam);
             sleep = toRight ? new Box(in.x0(), in.z0(), px - 1, in.z1()) : new Box(px + 1, in.z0(), in.x1(), in.z1());
             hall = toRight ? new Box(px + 1, in.z0(), in.x1(), in.z1()) : new Box(in.x0(), in.z0(), px - 1, in.z1());
         }
-        Room h = this.in.room(hall, floor, beam, stairHead);
+        Room h = this.in.room(hall, floor, beam, stairHead, stairTop);
         Direction hw = toRight ? Direction.EAST : Direction.WEST;
         int cx = toRight ? hall.x1() : hall.x0(), cz = hall.z0() + (wide ? hall.d() / 2 - 1 : 2);
         if (terrace && left == !toRight) { cz = hall.z0() + 1; }
         this.in.hearth(h, cx, cz, hw, beam);
         if (bay != null) for (int x = bay.x0() + 1; x < bay.x1(); x++) k.set(x, floor, low.z0(), stair(l.boardStair, Direction.NORTH, false));
-        if (sleep != null) want -= this.in.chamber(this.in.room(sleep, floor, beam, stairHead), want);
+        if (sleep != null) want -= this.in.chamber(this.in.room(sleep, floor, beam, stairHead, stairTop), want);
         if (up2 == null && want > 0) want -= h.beds(want);
         this.in.hall(h, bay == null && !balcony);
         lastHall = h;

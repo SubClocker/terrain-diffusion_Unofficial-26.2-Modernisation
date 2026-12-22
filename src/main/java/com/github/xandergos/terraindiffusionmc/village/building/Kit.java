@@ -20,8 +20,6 @@ import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.block.state.properties.WallSide;
 
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.SplittableRandom;
@@ -46,7 +44,11 @@ final class Kit {
     int w, d;
     /** Rows behind the building that may be drawn on (garden). */
     int garden;
-    private final LinkedHashMap<Long, BlockState> buf = new LinkedHashMap<>();
+    /** The blocks drawn, by row, z and x of the plot; null where nothing is. */
+    private static final int LOW = 32, ROWS = 128;
+    private final BlockState[] buf;
+    private final int bw, bd;
+    private int minRow = ROWS, maxRow = -1;
     /** Light-giving blocks drawn (lanterns, torches, campfires...), for statistics. */
     int lights;
 
@@ -58,6 +60,11 @@ final class Kit {
         this.w = s.width();
         this.d = s.depth();
         this.garden = s.garden();
+        this.bw = w;
+        this.bd = d + garden;
+        this.buf = new BlockState[bw * bd * ROWS];
+        this.roofBottom = new Columns(w, bd);
+        this.roofTop = new Columns(w, bd);
         this.st = Style.of(p, r, s.type(), s.settlementSize());
     }
 
@@ -118,11 +125,10 @@ final class Kit {
         int ow = this.w, od = this.d, og = garden, ox = vx, oz = vz;
         Direction of = vf;
         var or = vr;
-        var rb = new HashMap<>(roofBottom);
-        var rt = new HashMap<>(roofTop);
+        Columns rb = roofBottom, rt = roofTop;
         var dd = new ArrayList<>(doors);
-        roofBottom.clear();
-        roofTop.clear();
+        roofBottom = new Columns(w, d);
+        roofTop = new Columns(w, d);
         doors.clear();
         this.w = w; this.d = d; garden = 0; vx = x; vz = z; vf = front;
         vr = switch (front) {
@@ -133,8 +139,8 @@ final class Kit {
         };
         part.run();
         this.w = ow; this.d = od; garden = og; vx = ox; vz = oz; vf = of; vr = or;
-        roofBottom.clear(); roofBottom.putAll(rb);
-        roofTop.clear(); roofTop.putAll(rt);
+        roofBottom = rb;
+        roofTop = rt;
         doors.clear(); doors.addAll(dd);
     }
 
@@ -147,6 +153,13 @@ final class Kit {
         return switch (vf) { case EAST -> vz + x; case SOUTH -> vz + d - 1 - z; case WEST -> vz + w - 1 - x; default -> vz + z; };
     }
 
+    /** World position of a cell of the current view, and a direction of the view turned to the world. */
+    int worldX(int x, int z) { return s.worldX(plotX(x, z), plotZ(x, z)); }
+
+    int worldZ(int x, int z) { return s.worldZ(plotX(x, z), plotZ(x, z)); }
+
+    Direction world(Direction d) { return d == null ? null : c.turn(vr.rotate(d)); }
+
     /** Natural ground (walking level) under a cell of the current view, relative to the floor. */
     int ground(int x, int z) { return s.terrain(plotX(x, z), plotZ(x, z)); }
 
@@ -155,31 +168,30 @@ final class Kit {
         if (vf == Direction.NORTH && vx == 0 && vz == 0) c.doorAt(x, z, kind);
     }
 
-    private long at0(int x, int y, int z) { return key(plotX(x, z), y, plotZ(x, z)); }
-
     private BlockState turned(BlockState b) { return vr == net.minecraft.world.level.block.Rotation.NONE ? b : b.rotate(vr); }
 
-    private static long key(int x, int y, int z) {
-        return ((long) (x + 512) & 0x3FF) << 40 | ((long) (y + 2048) & 0xFFFFF) << 20 | ((long) (z + 512) & 0xFFFFF);
+    /** Place in the buffer of a cell of the plot, -1 outside the plot: nothing is ever drawn there. */
+    private int slot(int x, int y, int z) {
+        y += LOW;
+        return x < 0 || z < 0 || x >= bw || z >= bd || y < 0 || y >= ROWS ? -1 : (y * bd + z) * bw + x;
     }
 
-    private static int kx(long k) { return (int) ((k >>> 40) & 0x3FF) - 512; }
-
-    private static int ky(long k) { return (int) ((k >>> 20) & 0xFFFFF) - 2048; }
-
-    private static int kz(long k) { return (int) (k & 0xFFFFF) - 512; }
+    private int at0(int x, int y, int z) { return slot(plotX(x, z), y, plotZ(x, z)); }
 
     void set(int x, int y, int z, BlockState b) {
         if (b == null) return;
+        int i = at0(x, y, z);
+        if (i < 0) return;
         if (b.getBlock() instanceof LeavesBlock) b = b.trySetValue(BlockStateProperties.PERSISTENT, true);
-        long q = at0(x, y, z);
-        buf.remove(q);   // re-insert at the end: later writes win in order
-        buf.put(q, turned(b));
+        buf[i] = turned(b);
+        minRow = Math.min(minRow, y + LOW);
+        maxRow = Math.max(maxRow, y + LOW);
     }
 
     /** Sets only where nothing has been drawn yet. */
     boolean put(int x, int y, int z, BlockState b) {
-        if (buf.containsKey(at0(x, y, z))) return false;
+        int i = at0(x, y, z);
+        if (i < 0 || buf[i] != null) return false;
         set(x, y, z, b);
         return true;
     }
@@ -187,18 +199,18 @@ final class Kit {
     /** What has been drawn there, as it stands in the plot's frame (not turned to a view). */
     BlockState at(int x, int y, int z) { return raw(plotX(x, z), y, plotZ(x, z)); }
 
+    private static final BlockState AIR = Blocks.AIR.defaultBlockState();
+
     private BlockState raw(int x, int y, int z) {
-        BlockState b = buf.get(key(x, y, z));
-        return b == null ? Blocks.AIR.defaultBlockState() : b;
+        int i = slot(x, y, z);
+        return i < 0 || buf[i] == null ? AIR : buf[i];
     }
 
-    boolean free(int x, int y, int z) {
-        BlockState b = buf.get(at0(x, y, z));
-        return b == null || b.isAir();
-    }
+    boolean free(int x, int y, int z) { return at(x, y, z).isAir(); }
 
     boolean drawn(int x, int y, int z) {
-        return buf.containsKey(at0(x, y, z));
+        int i = at0(x, y, z);
+        return i >= 0 && buf[i] != null;
     }
 
     void fill(int x0, int y0, int z0, int x1, int y1, int z1, BlockState b) {
@@ -233,24 +245,28 @@ final class Kit {
 
     /** Computes connections and writes the buffer to the canvas. Call once, at the end of a design. */
     void flush() {
-        List<Map.Entry<Long, BlockState>> fixes = new ArrayList<>();
-        for (Map.Entry<Long, BlockState> e : buf.entrySet()) {
-            BlockState b = e.getValue();
+        int row = bw * bd, n = 0;
+        int[] at = new int[256];
+        BlockState[] to = new BlockState[256];
+        for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
+            BlockState b = buf[i];
+            if (b == null) continue;
             Block blk = b.getBlock();
-            if (blk instanceof CrossCollisionBlock || blk instanceof WallBlock) {
-                long k = e.getKey();
-                fixes.add(Map.entry(k, connect(kx(k), ky(k), kz(k), b)));
-            } else if (blk instanceof StairBlock) {
-                long k = e.getKey();
-                fixes.add(Map.entry(k, b.setValue(StairBlock.SHAPE, stairShape(kx(k), ky(k), kz(k), b))));
-            }
+            int x = i % bw, z = i / bw % bd, y = i / row - LOW;
+            BlockState c = b;
+            if (blk instanceof CrossCollisionBlock || blk instanceof WallBlock) c = connect(x, y, z, b);
+            else if (blk instanceof StairBlock) c = b.setValue(StairBlock.SHAPE, stairShape(x, y, z, b));
+            if (c == b) continue;
+            if (n == at.length) { at = java.util.Arrays.copyOf(at, 2 * n); to = java.util.Arrays.copyOf(to, 2 * n); }
+            at[n] = i;
+            to[n++] = c;
         }
-        for (var f : fixes) buf.put(f.getKey(), f.getValue());
-        for (Map.Entry<Long, BlockState> e : buf.entrySet()) {
-            long k = e.getKey();
-            BlockState b = e.getValue();
+        for (int j = 0; j < n; j++) buf[at[j]] = to[j];
+        for (int i = minRow * row; i < (maxRow + 1) * row; i++) {
+            BlockState b = buf[i];
+            if (b == null) continue;
             if (isLight(b)) lights++;
-            c.set(kx(k), ky(k), kz(k), b);
+            c.set(i % bw, i / row - LOW, i / bw % bd, b);
         }
     }
 
@@ -466,26 +482,23 @@ final class Kit {
     static final int GABLE_X = 0, GABLE_Z = 1, HIP = 2, FLAT = 3, GAMBREL_X = 4, GAMBREL_Z = 5;
 
     /** Lowest roof unit (half blocks, absolute: 2 * y) under each roof column, or MAX where no roof. */
-    final Map<Long, Integer> roofBottom = new HashMap<>();
-    final Map<Long, Integer> roofTop = new HashMap<>();
-
-    private static long ck(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
+    Columns roofBottom, roofTop;
 
     /** Highest half block of the roof over a column (MIN where none), and a full block of turf laid on it. */
-    int roofTopHalf(int x, int z) { return roofTop.getOrDefault(ck(x, z), Integer.MIN_VALUE); }
+    int roofTopHalf(int x, int z) { return roofTop.get(x, z, Integer.MIN_VALUE); }
 
     void sod(int x, int z, int y) {
-        roofBottom.put(ck(x, z), 2 * y);
-        roofTop.put(ck(x, z), 2 * y + 2);
+        roofBottom.put(x, z, 2 * y);
+        roofTop.put(x, z, 2 * y + 2);
     }
 
     int roofTopY(int x, int z) {
-        Integer t = roofTop.get(ck(x, z));
+        Integer t = roofTop.get(x, z);
         return t == null ? Integer.MIN_VALUE : (t - 1) >> 1;
     }
 
     int roofUnderY(int x, int z) {
-        Integer b = roofBottom.get(ck(x, z));
+        Integer b = roofBottom.get(x, z);
         return b == null ? Integer.MAX_VALUE : Math.floorDiv(b, 2) - ((b & 1) == 0 ? 1 : 0);
     }
 
@@ -529,20 +542,20 @@ final class Kit {
                     if (ridge) {
                         BlockState b = bottom(slabFor(m, x, y, z, true));
                         set(x, y, z, b);
-                        roofBottom.put(ck(x, z), 2 * y);
-                        roofTop.put(ck(x, z), 2 * y + 1);
+                        roofBottom.put(x, z, 2 * y);
+                        roofTop.put(x, z, 2 * y + 1);
                     } else {
                         set(x, y, z, stair(m.stair, up, false));
-                        roofBottom.put(ck(x, z), 2 * y);
-                        roofTop.put(ck(x, z), 2 * y + 2);
+                        roofBottom.put(x, z, 2 * y);
+                        roofTop.put(x, z, 2 * y + 2);
                     }
                 } else {
                     int hu = 2 * (baseY + knee + 1) + (k - knee - 1);
                     int y = hu >> 1;
                     boolean hiHalf = (hu & 1) == 1;
                     set(x, y, z, hiHalf ? top(slabFor(m, x, y, z, ridge)) : bottom(slabFor(m, x, y, z, ridge)));
-                    roofBottom.put(ck(x, z), hu);
-                    roofTop.put(ck(x, z), hu + 1);
+                    roofBottom.put(x, z, hu);
+                    roofTop.put(x, z, hu + 1);
                 }
             }
     }
@@ -581,8 +594,8 @@ final class Kit {
                 // keep every column face-attached to its lowest neighbour (apexes of hips and ridges)
                 if (Math.floorDiv(start, 2) > Math.floorDiv(lowN - 1, 2)) start = 2 * Math.floorDiv(lowN - 1, 2) + 1;
                 int x = x0 + i, z = z0 + j;
-                roofBottom.put(ck(x, z), start);
-                roofTop.put(ck(x, z), t);
+                roofBottom.put(x, z, start);
+                roofTop.put(x, z, t);
                 boolean ridge = upDir < 0 && shape != FLAT;
                 for (int y = Math.floorDiv(start, 2); 2 * y < t; y++) {
                     boolean lo = 2 * y >= start, hi = 2 * y + 1 < t;
@@ -619,7 +632,7 @@ final class Kit {
         for (int x = x0; x <= x1; x++)
             for (int z = z0; z <= z1; z++) {
                 if (x != x0 && x != x1 && z != z0 && z != z1) continue;
-                Integer b = roofBottom.get(ck(x, z));
+                Integer b = roofBottom.get(x, z);
                 if (b == null) continue;
                 int y = y0;
                 for (; 2 * (y + 1) <= b; y++) set(x, y, z, wall);
