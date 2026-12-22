@@ -206,9 +206,11 @@ cliff height (0 = the same), without and with the longer run:
 | Six places used to set it (Smoky, Oregon, West Virginia, Gabilan, Valley and Ridge, San Juan) | 0.324 | 0.276 |
 | Nine others | 0.237 | 0.219 |
 
-Fourteen of the fifteen come closer; Yosemite Valley moves away (0.079 to 0.089). On lidar ground that was only averaged, which is
-missing less, the longer run overshoots: 0.136 to 0.154 over the fifteen, most of all in the Oregon Coast Range (0.102 to
-0.215). The dip-slope rule could not be tested this way, since the rock layers of the mod do not follow those of the real places.
+On ground as smooth as the terrain model's the hills thus come closer to the real ones (0.237 to 0.219 for the nine places that
+had no part in the settings); on rougher ground they overshoot: with the lidar only averaged to 30 m and nothing taken away, the
+distance over the fifteen places grows from 0.136 to 0.154, most of all in the Oregon Coast Range (0.102 to 0.215). In the first
+test fourteen of the fifteen come closer and Yosemite Valley moves away (0.079 to 0.089). The dip-slope rule could not be tested
+this way, since the rock layers of the mod do not follow those of the real places.
 
 ## Cost
 
@@ -232,6 +234,8 @@ Smoky Mountains walked from end to end, terrain model not counted). A tile holds
 - Walls one block wide with lower ground on both sides still stand along some steep shores. In ten coast windows 214 were
   counted, all but seven of them where high mountains meet the sea (lidar of Mount Whitney, Yosemite and the Tetons, set at sea
   level). Part of them comes from the joint blocks, the rest has a cause not found yet.
+- A real wall of some 500 m that stands directly in water was not tested. On made-up ground of that kind the water keeps its
+  place, but the wall above it moves by up to 127 m, since old ledges are broken up into slopes.
 - Slides are drawn as the ground they leave, not run as events: nothing is dammed or buried by them.
 
 ## References
