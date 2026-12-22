@@ -38,14 +38,14 @@ final class Traditions {
             double low = switch (t) { case STEPPE -> 0.95; case BOREAL -> 0.6; case NORTH_COAST -> TURF; case SAVANNA -> 0.95; case TROPICS -> 0.65; case DESERT -> 0.4; case HIGHLAND -> 0.2; default -> 0; };
             on(t, either(low), BuildingType.HOUSE, BuildingType.FARMHOUSE);
         }
-        for (Tradition t : Tradition.values()) on(t, Farm::draw, BuildingType.BARN, BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CART_SHED, BuildingType.COOP,
-                BuildingType.SHED, BuildingType.DOVECOTE, BuildingType.ROOT_CELLAR, BuildingType.GRANARY);
+        for (Tradition t : Tradition.values()) on(t, Barn::draw, BuildingType.BARN, BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CART_SHED);
+        for (Tradition t : Tradition.values()) on(t, Small::draw, BuildingType.COOP, BuildingType.SHED, BuildingType.DOVECOTE, BuildingType.ROOT_CELLAR, BuildingType.GRANARY);
         on(Tradition.NORTH_COAST, Low::draw, BuildingType.FARMHOUSE);
-        for (Tradition t : new Tradition[]{Tradition.WET_HILLS, Tradition.BOREAL, Tradition.HIGHLAND}) on(t, Stores::granary, BuildingType.GRANARY);
         for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
         for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.TOWN_CHURCH, BuildingType.MINSTER, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.WOODCUTTER_YARD, BuildingType.BAKEHOUSE, BuildingType.SMOKEHOUSE,
-                BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED, BuildingType.WATERMILL, BuildingType.WINDMILL, BuildingType.POTTERY}) BuildingCatalogue.register(t, Craft::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.POTTERY}) BuildingCatalogue.register(t, Trade::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.WOODCUTTER_YARD, BuildingType.BAKEHOUSE, BuildingType.SMOKEHOUSE,
+                BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED, BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
                 BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED, BuildingType.WAREHOUSE}) BuildingCatalogue.register(t, Industry::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
