@@ -656,13 +656,13 @@ What you hear of the wind depends on what stands in it. The mod plays the wind a
 
 | Sound | From about | What it follows |
 |---|---|---|
-| Wind in your ears | 2 m/s | The gust where you stand and how open the place is; its level goes with the square of the wind's push, its pitch rises |
+| Wind in your ears | 2 m/s | The gust where you stand and how open the place is; twice the wind is 17 dB more, and its pitch rises with the wind |
 | Wind over the land | 2 m/s | The same gust; heard from where the wind blows, indoors through the largest opening |
 | Whistling at walls | 8 m/s | A wall or corner 2 to 6 blocks upwind of you, with some shelter around (subtitle "Wind whistles") |
 | Humming bars and ropes | 4 m/s | Chains, iron bars, lightning rods, fences and tripwires within 7 blocks |
 
 - **Silent in calm air.** Nothing plays below about 1 m/s.
-- **Gusts**: loudness and pitch are set every tick from the gust at the very place of each sound, so a gust is heard coming through a wood from the windward side. The setting *Follow gusts* turns that off; then only the mean wind counts.
+- **Gusts**: loudness and pitch are set every tick from the gust at the very place of each sound. It is the gust that sways the grass and slants the rain, reaching each place as much earlier or later as the wind needs for the way, so it is heard coming through a wood from the windward side. The setting *Follow gusts* turns that off; then only the mean wind counts.
 - **Shelter**: 17 rays from your eye (8 level, 8 rising at 45°, 1 straight up) look up to 12 blocks for walls and roofs; leaves let 85 % through per block. In a building the wind gives way, and deep in rock (from about 4 to 24 blocks of rock overhead, far from any opening) nothing is heard. Under water the wind is silent.
 - **Exposure** (0.8 to 1.45): the wind over the land is louder on high ground (up to 30 % more between 300 m and 2500 m above sea level) and on open land: mountain peaks +15 %, mountains and ice +10 %, beaches, oceans, deserts, badlands and snowy plains +8 %, plateaus and hills +5 %; quieter in jungles and swamps (-12 %) and forests (-8 %). The land type comes from the biome's `c:` tags.
 

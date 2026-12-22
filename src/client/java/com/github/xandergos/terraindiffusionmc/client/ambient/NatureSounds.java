@@ -58,7 +58,7 @@ public final class NatureSounds {
     private static final NatureScene.Air AIR = new NatureScene.Air() {
         @Override
         public float gust(double x, double y, double z) {
-            return ClientWeather.gustAt(x, y, z, 1f);
+            return ClientWeather.gustAt(x, y, z, EAR.x, EAR.z);
         }
 
         @Override

@@ -48,8 +48,8 @@ public final class NatureScene {
     public static final class Voice {
         public NatureSpot spot;
         public final Source source;
-        /** The deep part of a big fall. */
-        Source deep;
+        /** The deep part of a big fall; or a second brook beside the first: two that never come round together. */
+        Source second;
         private final NatureMix.Eddies eddies;
         private NatureKind was;
         private double x, y, z, beat;
@@ -151,14 +151,14 @@ public final class NatureScene {
                 v.source.put(v.x, v.y, v.z);
             }
             v.spot = r.spot;
-            if (r.spot.group == NatureGroup.FALL && r.spot.a >= 4f && NatureMix.fallDeep(r.spot.mass, r.spot.a) > 55f) {
-                if (v.deep == null && next.size() + 1 < most) {
-                    v.deep = voices.source(NatureGroup.FALL, ~r.spot.key);
-                    most--;
-                }
-            } else if (v.deep != null) {
-                v.deep.ending = true;
-                v.deep = null;
+            boolean two = r.spot.group == NatureGroup.FALL ? r.spot.a >= 4f && NatureMix.fallDeep(r.spot.mass, r.spot.a) > 55f
+                    : r.spot.group == NatureGroup.RIVER && (v.was == NatureKind.BROOK || v.was == NatureKind.RIFFLE);
+            if (two && next.size() + 1 < most) {
+                if (v.second == null) v.second = voices.source(r.spot.group, ~r.spot.key);
+                most--;
+            } else if (v.second != null) {
+                v.second.ending = true;
+                v.second = null;
             }
             next.add(v);
         }
@@ -171,7 +171,7 @@ public final class NatureScene {
 
     private static void end(Voice v) {
         v.source.ending = true;
-        if (v.deep != null) v.deep.ending = true;
+        if (v.second != null) v.second.ending = true;
     }
 
     /** The voice of the same group with this place's key; or, not {@code same}, the nearest within 7 blocks. */
@@ -312,14 +312,20 @@ public final class NatureScene {
             v.source.wantGain = l <= 0f ? 0f : NatureMix.gain(v.source.kind, l, v.source.wantPitch) * own;
             v.source.wantPitch *= v.dull * low;
             v.source.put(v.x, v.y, v.z);
-            if (v.deep != null) {
+            if (v.second != null && k.group == NatureGroup.RIVER) {
+                v.source.wantGain *= 0.707f;
+                v.second.kind = v.source.kind;
+                v.second.wantGain = v.source.wantGain;
+                v.second.wantPitch = v.source.wantPitch * 1.12f;
+                v.second.put(v.x, v.y, v.z);
+            } else if (v.second != null) {
                 float deep = NatureMix.fallDeep(k.mass, k.a) - NatureMix.away(d, 3, 6);
-                v.deep.kind = NatureKind.FALL_DEEP;
+                v.second.kind = NatureKind.FALL_DEEP;
                 // (walls and corners hold back the deep sounds less)
                 float note = NatureMix.fallDeepPitch(k.a);
-                v.deep.wantGain = NatureMix.gain(NatureKind.FALL_DEEP, deep + l - NatureMix.waterLevel(k.mass, d, k.size), note) * trim * (float) Math.sqrt(v.through) * under;
-                v.deep.wantPitch = note * low;
-                v.deep.put(v.x, v.y, v.z);
+                v.second.wantGain = NatureMix.gain(NatureKind.FALL_DEEP, deep + l - NatureMix.waterLevel(k.mass, d, k.size), note) * trim * (float) Math.sqrt(v.through) * under;
+                v.second.wantPitch = note * low;
+                v.second.put(v.x, v.y, v.z);
             }
             if (!e.water && v.through > 0.3f) happen(v, s, l, d, e, w, own);
         }
@@ -421,7 +427,7 @@ public final class NatureScene {
                 }
             }
             case RIVER -> {
-                if (k.b < 1.6f && voices.chance(1.6 * (1 - AmbientMix.smoothstep(0.35f, 0.75f, k.a)) * Math.min(1, k.size / 6))) event(NatureKind.TRICKLE, v, 2, Math.max(l, 30) + 2, d, 1, e, own);
+                if (v.was == NatureKind.BROOK && voices.chance(1.6 * (1 - 0.55 * AmbientMix.smoothstep(0.35f, 0.75f, k.a)) * Math.min(1, k.size / 6))) event(NatureKind.TRICKLE, v, 2, Math.max(l, 30) + 2, d, 1, e, own);
             }
             default -> {
             }

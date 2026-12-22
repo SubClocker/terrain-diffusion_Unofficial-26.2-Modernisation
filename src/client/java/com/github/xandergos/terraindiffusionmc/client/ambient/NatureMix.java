@@ -170,7 +170,7 @@ public final class NatureMix {
 
     /**
      * The roar in one's own ears: the pressure of the eddies goes with the square of the wind and their note with it, so 58 dB
-     * for ten times the wind; 52 dB(A) in 7 m/s (measured with the head bare it is some 10 dB more: here it turns out of the wind).
+     * for ten times the wind; 52 dB(A) in 7 m/s (a choice of the mod: it must leave room for the leaves).
      */
     public static float earLevel(float u) {
         float on = AmbientMix.smoothstep(1.8f, 4.5f, u);
@@ -270,17 +270,17 @@ public final class NatureMix {
     // ------------------------------------------------------------------
 
     /**
-     * Gusts smaller than those of the weather's gust field (100 m): eddies of 24 and 8 m that come past with the wind, for
-     * one place. Their strength goes with the third root of their size, as in fully developed turbulence.
+     * Gusts smaller than those the weather gives: eddies of 8 m that come past with the wind, for one place. Their strength
+     * goes with the third root of their size over that of the gusts (100 m), as in fully developed turbulence.
      */
     public static final class Eddies {
-        private static final double[] SIZE = {24, 8};
+        private static final double[] SIZE = {8};
         private final Random random;
-        private final double[] at = {0, 0}, a = new double[2], b = new double[2];
+        private final double[] at = new double[SIZE.length], a = new double[SIZE.length], b = new double[SIZE.length];
 
         public Eddies(long seed) {
             random = new Random(seed);
-            for (int i = 0; i < 2; i++) {
+            for (int i = 0; i < SIZE.length; i++) {
                 a[i] = random.nextGaussian();
                 b[i] = random.nextGaussian();
             }
@@ -289,7 +289,7 @@ public final class NatureMix {
         /** {@code dt} seconds in wind s of turbulence i: the wind with the small eddies in it. */
         public float step(float s, float i, double dt) {
             double sum = 0;
-            for (int k = 0; k < 2; k++) {
+            for (int k = 0; k < SIZE.length; k++) {
                 at[k] += Math.max(s, 0.5) * dt / (0.5 * SIZE[k]);
                 while (at[k] >= 1) {
                     at[k] -= 1;

@@ -658,7 +658,7 @@ public final class AmbientSoundHandler {
     static List<String> probe(double ex, double ey, double ez) {
         ClientWeather.windAt(ex, ey, ez, UVI);
         float m = (float) Math.hypot(UVI[0], UVI[1]);
-        float s = ClientWeather.gustAt(ex, ey, ez, 1f);
+        float s = ClientWeather.gustAt(ex, ey, ez, ex, ez);
         float[] ht = sea(ex, ez, m);
         return List.of(String.format(Locale.ROOT,
                 "s=%.1f m/s m=%.1f m/s H=%.2f m T=%.1f s surf level=%.2f open=%.2f connected=%.2f wet=%.2f flow data=%s",
