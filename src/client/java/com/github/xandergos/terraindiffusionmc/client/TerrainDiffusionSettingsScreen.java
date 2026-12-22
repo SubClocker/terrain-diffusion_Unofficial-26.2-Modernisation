@@ -20,7 +20,7 @@ import java.util.function.IntConsumer;
 /**
  * Terrain Diffusion's settings for this game, on pages like the game's own options: a first page
  * with a button for each kind (the weather display, the calendar, the wind sounds, the clouds and
- * shader packs, the biome colours, the map), each opening its page of options in a scrolling list. Opened from Mod
+ * shader packs, the biome colours, the grass and leaves, the map), each opening its page of options in a scrolling list. Opened from Mod
  * Menu (when installed) or with its key (Options, Controls, Key Binds, Terrain Diffusion). Changes
  * take effect and are saved at once.
  */
@@ -28,7 +28,7 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
     private static final String K = "terrain-diffusion-mc.settings.";
 
     /** The pages: the first lists the others. */
-    public enum Page { MAIN, DISPLAY, CALENDAR, SOUNDS, CLOUDS, COLOURS, MAP }
+    public enum Page { MAIN, DISPLAY, CALENDAR, SOUNDS, CLOUDS, COLOURS, FOLIAGE, MAP }
 
     private final Page page;
 
@@ -164,6 +164,21 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                                 w -> w.label, ClientSettings::setWaterBlend),
                         toggle("blend_linear", ClientSettings.blendLinear(), ClientSettings::setBlendLinear));
             }
+            case FOLIAGE -> {
+                // drawn on the ground blocks and leaves themselves, in every world: nothing is placed
+                this.list.addHeader(Component.translatable(K + "section.short_grass"));
+                this.list.addBig(toggle("short_grass", ClientSettings.shortGrass(), ClientSettings::setShortGrass));
+                this.list.addSmall(
+                        percent("short_grass_density", 25, 250, 25, ClientSettings.shortGrassDensity(), ClientSettings::setShortGrassDensity),
+                        percent("short_grass_height", 40, 200, 10, ClientSettings.shortGrassHeight(), ClientSettings::setShortGrassHeight));
+                this.list.addHeader(Component.translatable(K + "section.shaggy_leaves"));
+                this.list.addSmall(
+                        toggle("shaggy_leaves", ClientSettings.shaggyLeaves(), ClientSettings::setShaggyLeaves),
+                        percent("shaggy_leaves_density", 25, 200, 25, ClientSettings.shaggyLeavesDensity(),
+                                ClientSettings::setShaggyLeavesDensity));
+                this.list.addHeader(Component.translatable(K + "section.foliage_distance"));
+                this.list.addBig(foliageDistance());
+            }
             case MAP -> this.list.addSmall(
                     choice("map_fill", ClientSettings.MapFill.values(), ClientSettings.mapFill(),
                             TerrainDiffusionSettingsScreen::words, ClientSettings::setMapFill),
@@ -182,6 +197,13 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                         ? Component.translatable(K + "cloud_distance.horizon") : Component.literal(v * 10 + " km")),
                 new OptionInstance.IntRange(0, 30), Math.round(ClientSettings.cloudDistanceKm() / 10f),
                 v -> ClientSettings.setCloudDistanceKm(v * 10));
+    }
+
+    /** How far short grass and shaggy leaves are drawn, 2 to 32 chunks. */
+    private static OptionInstance<Integer> foliageDistance() {
+        return new OptionInstance<>(K + "foliage_detail_distance", tooltip("foliage_detail_distance"),
+                (caption, v) -> Options.genericValueLabel(caption, Component.translatable("options.chunks", v)),
+                new OptionInstance.IntRange(2, 32), ClientSettings.foliageDetailDistance(), ClientSettings::setFoliageDetailDistance);
     }
 
     /** Brightness of lightning flashes, 0 (Off) to 100 % in steps of 5. */
