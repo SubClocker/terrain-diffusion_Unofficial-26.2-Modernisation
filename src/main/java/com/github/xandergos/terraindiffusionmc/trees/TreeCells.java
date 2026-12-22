@@ -194,13 +194,15 @@ public final class TreeCells {
      * fall that hung on nothing else. (Trees are written without the game's updates of neighbours.)
      */
     static void recount(net.minecraft.server.level.ServerLevel level, Iterable<Long> cleared) {
+        for (long k : cleared) recount(level, k);
+    }
+
+    static void recount(net.minecraft.server.level.ServerLevel level, long cleared) {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
-        for (long k : cleared) {
-            for (Direction d : Direction.values()) {
-                q.set(k).move(d);
-                BlockState s = level.getBlockState(q);
-                if (s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT)) level.scheduleTick(q.immutable(), s.getBlock(), 1);
-            }
+        for (Direction d : Direction.values()) {
+            q.set(cleared).move(d);
+            BlockState s = level.getBlockState(q);
+            if (s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT)) level.scheduleTick(q.immutable(), s.getBlock(), 1);
         }
     }
 
