@@ -767,7 +767,7 @@ final class House {
             if (cut == Cut.THREE) { k.set(cx - s, ground - 1, cz, stair(l.bracket, Direction.SOUTH, true)); k.set(cx, ground - 1, cz + 1, stair(l.bracket, s < 0 ? Direction.EAST : Direction.WEST, true)); k.set(cx, ground - 1, cz, l.board); }
         }
         for (int j = 0; j < 4; j++) { drop(cx + s, cz + j); drop(cx - s * j, cz - 1); }
-        for (int y = 0; y < ground; y++) for (int j = 0; j < 2; j++) { int x = j == 0 ? cx + s : cx, z = j == 0 ? cz : cz - 1; if (y < ground - 1 || k.at(x, y, z).is(l.log.getBlock())) k.set(x, y, z, Frame.AIR); }   // the crossed ends of the logs
+        for (int y = 0; y < ground; y++) for (int j = 0; j < 2; j++) { int x = j == 0 ? cx + s : cx, z = j == 0 ? cz : cz - 1; if (y < ground - 1) k.set(x, y, z, Frame.AIR); else if (k.at(x, y, z).is(l.log.getBlock())) k.set(x, y, z, !jetty ? Frame.AIR : stair(l.bracket, j == 1 ? Direction.SOUTH : s < 0 ? Direction.EAST : Direction.WEST, true)); }   // the crossed ends of the logs
     }
 
     private BlockState low(int x, int y, int z) { return l.below == Wall.STONE ? l.stone.at(x, y, z) : y == 0 ? l.foot.at(x, y, z) : l.infill.at(x, y, z); }

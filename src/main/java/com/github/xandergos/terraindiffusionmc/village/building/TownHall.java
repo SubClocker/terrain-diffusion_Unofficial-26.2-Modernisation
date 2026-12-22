@@ -346,10 +346,21 @@ final class TownHall {
         // ---- the hall: the ledger on its desk beside the door, the clerk's bench, chests along the wall
         Room hall = in.room(box(-half, z0, p - 1, z1), 0, ground, new int[]{x(start + 1), z1}, new int[]{x(start + 1), z1 - 1}, new int[]{c, z0}, new int[]{c, z0 + 1}, new int[]{x(-1), z0 + 1});
         ledger(hall, z0 + 1);
+        if (big) {   // where taxes are paid: a counter, the chests behind it; posts under the beam of the council room, a bench for those who wait
+            for (int z = z0; z < z0 + 3; z++) if (hall.put(x(-6), z, top(l.boardSlab)) && z == z0 + 1) hall.on(x(-6), z, B("candle").trySetValue(BlockStateProperties.CANDLES, 2).trySetValue(BlockStateProperties.LIT, true));
+            hall.put(x(-half), z0, B("chest"));
+            hall.put(x(-half), z0 + 1, B("bookshelf"));
+            hall.on(x(-half), z0 + 1, B("bookshelf"));
+            hall.put(x(-half + 1), z0, stair(l.boardStair, Direction.NORTH, false));
+            hall.keep(x(-half + 1), z0 + 1);
+            for (int o : new int[]{-5, 0}) if (hall.put(x(o), z0 + 4, l.post)) for (int y = 1; y < ground; y++) k.set(x(o), y, z0 + 4, l.post);
+            for (int o = -4; o < -2; o++) hall.put(x(o), z0, stair(l.boardStair, Direction.NORTH, false));
+        }
         hall.anywhere(B("chest"));
         for (int i = 0; i < (big ? 3 : 1); i++) { hall.anywhere(B("bookshelf")); hall.anywhere(stair(l.boardStair, Direction.NORTH, false)); }
         hall.anywhere(k.flowerPot());
         in.lamps(hall);
+        if (big) hangings(hall);
         // ---- the scales and the store
         Room store = in.room(new Box(side.x0(), z0, side.x1(), bars - 1), 0, ground);
         scales(store);
@@ -443,7 +454,12 @@ final class TownHall {
         for (int i = 0; i < 2; i++) r.anywhere(k.flowerPot());
         r.anywhere(B("bookshelf"));
         in.lamps(r);
-        for (int x = r.x0, n = 0; x < r.x0 + r.nx && n < 3; x++) {   // hangings between the windows
+        hangings(r);
+    }
+
+    /** Cloth between the windows of the long walls. */
+    private void hangings(Room r) {
+        for (int x = r.x0, n = 0; x < r.x0 + r.nx && n < 3; x++) {
             for (Direction q : new Direction[]{Direction.NORTH, Direction.SOUTH}) {
                 int zz = q == Direction.NORTH ? r.z0 : r.z0 + r.nz - 1, wz = zz + q.getStepZ();
                 if ((x - r.x0) % 4 != 1 || !k.free(x, r.y + 2, zz) || !k.free(x, r.y + 1, zz) || !Kit.full(k.at(x, r.y + 2, wz)) || !Kit.full(k.at(x, r.y + 1, wz))) continue;
@@ -492,7 +508,7 @@ final class TownHall {
         f.floor(b, -1, l.floor);
         f.hollow(b, 0, plate);
         sh.storey(b, List.of(b), 0, ground - 1, l.below == Wall.STONE ? Wall.STONE : l.single, false);
-        for (Direction q : Frame.SIDES) { Face a = f.face(b, q); if (q != Direction.SOUTH) for (int i = 2; i < a.n - 2; i += 3) if (Math.abs(i - a.n / 2) > 2 || q != Direction.NORTH) a.set(i, 2, 0, l.bars); }
+        for (Direction q : Frame.SIDES) { Face a = f.face(b, q); if (q == Direction.NORTH) for (int i = 2; i < a.n / 2 - 2; i += 3) { a.set(i, 2, 0, l.bars); a.set(a.n - 1 - i, 2, 0, l.bars); } else if (q != Direction.SOUTH) for (int i = 2; i < a.n - 2; i += 3) a.set(i, 2, 0, l.bars); }
         sh.course(b, ground);
         for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) k.set(x, ground, z, l.floorUp.at(x, ground, z));
         k.stage(2);
@@ -505,7 +521,15 @@ final class TownHall {
         for (int o = -1; o <= 1; o += 2) for (int y = 0; y < 3; y++) a.set(m + o, y, 0, y == 0 ? l.p.dressed() : l.pane);
         a.set(m, 2, 0, l.infill.at(c, 2, 2));
         f.door(a, m, 0, l.door, false);
-        for (int i = m - 2; i <= m + 2; i++) a.set(i, 3, 1, top(l.infillSlab));
+        boolean gate = l.flat && k.roll(207) < 0.5;
+        if (k.roll(208) < 0.7) {   // the ground floor in flat niches between piers, a ledge over them
+            for (int i = 0; i < m - 3; i++) for (int j : new int[]{i, a.n - 1 - i}) {
+                boolean pier = i % 3 == 0;
+                for (int y = 0; y < ground - 1 && pier; y++) a.set(j, y, 1, y == 0 ? l.p.dressed() : l.infill.at(a.px(j, 1), y, 1));
+                a.set(j, ground - 1, 1, pier ? l.infill.at(a.px(j, 1), ground - 1, 1) : stair(mould, i % 3 == 1 == j < m ? Direction.WEST : Direction.EAST, true));
+                a.set(j, ground, 1, bottom(l.infillSlab));
+            }
+        }
         k.stage(3);
         if (l.flat) {
             sh.flat(b, List.of(), plate, false);
@@ -517,10 +541,15 @@ final class TownHall {
             belfry(c, (b.z0() + b.z1()) / 2, 3, false, 0);
         }
         // ---- the balcony
+        if (gate) portal(a, m, mould); else {
         a.set(m, first + 2, 0, l.infill.at(c, first + 2, 2));
         f.door(a, m, first, l.door, false);
         for (int x = c - 2; x <= c + 2; x++) { for (int z = 0; z < 2; z++) k.set(x, ground, z, top(l.boardSlab)); k.set(x, first, 0, l.fence); k.set(x, first, 1, Math.abs(x - c) == 2 ? l.fence : Frame.AIR); }
-        for (int o : new int[]{-2, 2}) k.set(c + o, ground - 1, 1, stair(l.bracket, Direction.SOUTH, true));
+        for (int o : new int[]{-2, 2}) for (int z = 0; z < 2; z++) {   // it rests on two piers, an arch between them
+            for (int y = 0; y < ground; y++) k.set(c + o, y, z, y == 0 ? l.p.dressed() : l.infill.at(c + o, y, z));
+            k.set(c + o / 2, ground - 1, z, stair(mould, o < 0 ? Direction.WEST : Direction.EAST, true));
+        }
+        }
         // ---- the court: wall, stair, pergola
         k.stage(4);
         for (int x = 1; x <= w - 2; x++) for (int z = za + 1; z <= d - 2; z++) if (x == 1 || x == w - 2 || z == d - 2) for (int y = 0; y < 4; y++) k.set(x, y, z, y == 3 ? bottom(l.infillSlab) : y == 0 ? l.foot.at(x, y, z) : l.infill.at(x, y, z));
@@ -549,6 +578,11 @@ final class TownHall {
         yard.anywhere(B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
         for (int i = 0; i < 3; i++) yard.anywhere(stair(l.boardStair, Direction.NORTH, false));
         yard.anywhere(Inside.barrel());
+        for (int o = -half + 1; o < -2; o++) if (yard.fits(x(o), zp)) {   // a bed along the wall
+            k.set(x(o), -1, zp, B("grass_block"));
+            double u = k.rnd();
+            yard.put(x(o), zp, B(u < 0.4 ? "azalea" : u < 0.65 ? "flowering_azalea" : u < 0.85 ? "fern" : "red_tulip"));
+        }
         k.set(x(half), 4, zp + 1, B("lantern"));
         k.set(x(-1), 4, zp + 1, B("lantern"));
         // ---- rooms
@@ -572,8 +606,27 @@ final class TownHall {
         clerk(in.room(box(p + 1, 3, half, za - 1), first, beam));
         council(in.room(box(-half, 3, p - 1, za - 1), first, beam, new int[]{c, 3}), 3, za - 1, false);
         k.doorAt(c, 0, BuildingCatalogue.DOOR_FRONT);
-        notices(2, 3);
+        notices(2, 5);
         flags();
+    }
+
+    /** A gateway as high as the house, the door at the back of its niche, over it a lattice as wide as the arch. */
+    private void portal(Face a, int m, BlockState mould) {
+        int top = plate + 4;
+        for (int i = m - 3; i <= m + 3; i++) for (int y = 0; y <= top; y++) for (int out = 1; out <= 2; out++) {
+            int o = Math.abs(i - m);
+            boolean open = o < 2 && y < beam - 1 || o == 0 && y == beam - 1;
+            if (open) continue;
+            if (o == 1 && y == beam - 1) a.set(i, y, out, stair(mould, i < m ? Direction.WEST : Direction.EAST, true));
+            else if (y == top) { if (o % 2 == 1) a.set(i, y, out, l.infill.at(a.px(i, out), y, a.pz(i, out))); else a.set(i, y, out, bottom(l.infillSlab)); }
+            else if (o == 3 && out == 2) continue;   // stepped at the sides
+            else if (l.wealth == 2 && (y == beam || y == beam + 2) && o < 3 && out == 2) a.set(i, y, out, B(y == beam ? "prismarine_bricks" : "dark_prismarine"));   // glazed tiles
+            else a.set(i, y, out, y == 0 ? l.p.dressed() : o == 2 && y % 3 == 0 && y < beam ? l.p.dressed() : l.infill.at(a.px(i, out), y, a.pz(i, out)));
+        }
+        for (int i = m - 1; i <= m + 1; i++) for (int y = 3; y < beam; y++) if (y != ground) a.set(i, y, 0, i == m && y == 3 || y == beam - 1 && i != m ? l.infill.at(a.px(i, 0), y, 2) : l.pane);
+        for (int i = m - 1; i <= m + 1; i++) a.set(i, ground, 0, Frame.log(l.post, Direction.Axis.X));
+        a.set(m, beam - 2, 1, hanging(B("lantern")));
+        k.set(a.px(m, 1), beam - 1, a.pz(m, 1), l.infill.at(a.px(m, 1), beam - 1, 1));
     }
 
     private void storeyOfCourt() {
