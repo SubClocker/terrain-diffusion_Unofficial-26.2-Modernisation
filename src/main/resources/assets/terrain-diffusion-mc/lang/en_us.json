@@ -121,6 +121,16 @@
   "terrain-diffusion-mc.settings.install_packs": "Patch compatible shaderpacks",
   "terrain-diffusion-mc.settings.install_packs.tooltip": "Installs the Terrain Diffusion Weather pack and patches every compatible pack in the shaderpacks folder now (currently Photon v1.4), for the scale of the last world played. Your original packs are not changed.",
   "terrain-diffusion-mc.settings.section.short_grass": "Short grass",
+  "terrain-diffusion-mc.settings.section.smooth_terrain": "Smooth terrain",
+  "terrain-diffusion-mc.settings.smooth_terrain": "Smooth Terrain",
+  "terrain-diffusion-mc.settings.smooth_terrain.tooltip": "Rounds natural ground into one surface, with the resource pack's own textures: soil, sand and snow flow, rock keeps its edges. Built blocks stay as they are. \"Drawn and walked on\" also lets everything walk, roll and fly on that surface; on a server this needs the mod there too, with the same setting. New: not tried yet with Photon and Distant Horizons.",
+  "terrain-diffusion-mc.settings.smooth_terrain.off": "Off",
+  "terrain-diffusion-mc.settings.smooth_terrain.drawn": "Only drawn",
+  "terrain-diffusion-mc.settings.smooth_terrain.solid": "Drawn and walked on",
+  "terrain-diffusion-mc.settings.smooth_leaves": "Round Crowns",
+  "terrain-diffusion-mc.settings.smooth_leaves.tooltip": "With smooth terrain on, draws the crowns of trees round too. Leaves are still walked on as blocks.",
+  "terrain-diffusion-mc.settings.smooth_borders": "Ragged Borders",
+  "terrain-diffusion-mc.settings.smooth_borders.tooltip": "With smooth terrain on, lets grass reach over sand and sand over rock in small teeth, in place of a straight line between two blocks. Costs building time where the ground is made of many kinds of blocks.",
   "terrain-diffusion-mc.settings.section.shaggy_leaves": "Shaggy leaves",
   "terrain-diffusion-mc.settings.section.foliage_distance": "Distance",
   "terrain-diffusion-mc.settings.short_grass": "Short Grass",
@@ -1139,5 +1149,8 @@
   "terrain-diffusion-mc.settings.world.switched_off": "Biomes Switched Off",
   "terrain-diffusion-mc.settings.world.switched_off.tooltip": "Special biomes left out of this world.",
   "terrain-diffusion-mc.world_settings.dead_wood.before": "As before the setting",
-  "terrain-diffusion-mc.settings.none": "None"
+  "terrain-diffusion-mc.settings.none": "None",
+  "terrain-diffusion-mc.settings.terrain.smooth": "Smooth Terrain on a Server",
+  "terrain-diffusion-mc.settings.terrain.smooth.tooltip": "For dedicated servers. Walked on: animals, items, vehicles and arrows move on the rounded ground, and so do players whose game has Smooth Terrain on \"Drawn and walked on\". In single-player your own setting above counts.",
+  "terrain-diffusion-mc.settings.terrain.smooth.solid": "Walked on"
 }

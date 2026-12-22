@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client;
 
 import com.github.xandergos.terraindiffusionmc.config.OptionsFile;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain;
 import com.github.xandergos.terraindiffusionmc.weather.sun.ShaderSunMode;
 import net.fabricmc.loader.api.FabricLoader;
 import org.slf4j.Logger;
@@ -144,6 +145,48 @@ public final class ClientSettings {
     private static void colourBlendChanged() {
         save();
         if (!loading) com.github.xandergos.terraindiffusionmc.client.tint.TintField.settingsChanged();
+    }
+
+    /** Smooth terrain (client/smooth): off, only drawn, or drawn and walked on. In a single player's world the last holds for all that moves there. */
+    private static SmoothTerrain.Mode smoothTerrain = SmoothTerrain.Mode.OFF;
+    /** With smooth terrain on: crowns of leaves drawn round too. */
+    private static boolean smoothLeaves = true;
+    /** With smooth terrain on: where two kinds of ground meet, one reaches over the other in teeth. */
+    private static boolean smoothBorders = true;
+
+    public static boolean smoothBorders() {
+        return smoothBorders;
+    }
+
+    public static void setSmoothBorders(boolean on) {
+        if (on == smoothBorders) return;
+        smoothBorders = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
+
+    public static boolean smoothLeaves() {
+        return smoothLeaves;
+    }
+
+    public static void setSmoothLeaves(boolean on) {
+        if (on == smoothLeaves) return;
+        smoothLeaves = on;
+        save();
+        if (!loading) com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.redraw();
+    }
+
+    public static SmoothTerrain.Mode smoothTerrain() {
+        return smoothTerrain;
+    }
+
+    public static void setSmoothTerrain(SmoothTerrain.Mode mode) {
+        if (loading) SmoothTerrain.mode(mode);   // (what the server's option says is not for this game)
+        if (loading) smoothTerrain = mode;
+        if (mode == smoothTerrain) return;
+        smoothTerrain = mode;
+        save();
+        com.github.xandergos.terraindiffusionmc.client.smooth.SmoothDrawing.mode(mode);
     }
 
     /** Short grass on ground blocks and shaggy leaves (client/foliage): drawn only; density and height in percent, range in chunks. */

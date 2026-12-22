@@ -29,6 +29,7 @@ final class DetailLight {
     float ao;
 
     void prepareGround(BlockAndTintGetter level, BlockPos pos, boolean smooth) {
+        if (GroundSurface.get().light(level, pos, block, sky, shade)) return;
         BlockPos.MutableBlockPos p = scratch;
         if (!smooth) {
             p.setWithOffset(pos, Direction.UP);

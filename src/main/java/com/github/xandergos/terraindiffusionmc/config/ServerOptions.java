@@ -58,6 +58,9 @@ public final class ServerOptions {
         add(ConfigOption.flag("worldgen.glacial_landforms", true, LAND, WORLD).in("planet").mark(SEAMS));
         add(ConfigOption.flag("worldgen.planet_tectonics", true, LAND, NEW_WORLD).in("planet"));
 
+        // (beside the player's own setting: that one counts in single player)
+        add(ConfigOption.choice("terrain.smooth", "off", FOLIAGE, RESTART, "off", "solid").alias("off", "drawn").in("smooth_terrain").mark(EXPERIMENTAL));
+
         // ---- trees & plants ----
         add(ConfigOption.number("trees.growth_speed", "1.0", 0, 100, 0, "x", TREES, AT_ONCE).in("living"));
         add(ConfigOption.flag("trees.seeding", true, TREES, AT_ONCE).in("living"));

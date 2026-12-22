@@ -104,6 +104,7 @@ public class TerrainDiffusionMc implements ModInitializer {
                 GenerationStep.Decoration.LOCAL_MODIFICATIONS,
                 ResourceKey.create(Registries.PLACED_FEATURE, Identifier.fromNamespaceAndPath(MOD_ID, "erratics")));
         TDBiomeMembership.register();
+        com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain.init();
 
         ModelAssetManager.ensureAssetsReady();
         PipelineModels.load();
