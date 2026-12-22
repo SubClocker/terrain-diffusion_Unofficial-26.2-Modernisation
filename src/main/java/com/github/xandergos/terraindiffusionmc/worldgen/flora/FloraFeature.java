@@ -1273,6 +1273,10 @@ public final class FloraFeature {
             plan.height = t.height;
             plan.reset();
             plan.ground = this::groundY;
+            plan.minX = cx - 16;
+            plan.minZ = cz - 16;
+            plan.maxX = cx + 31;
+            plan.maxZ = cz + 31;
             int k = f.k(x, z);
             plan.bared = Math.max(f.rockP[k], smooth(2f, 5f, relief(x, z, 2)) * 0.7f);
             float wind = lf.flag("wind");
@@ -1287,7 +1291,10 @@ public final class FloraFeature {
             var rec = LivingTrees.add(level, plan.foot, t.sp.id, lf, plan.seed, t.years, t.full, t.height, 0);
             rec.leanX = plan.leanX;
             rec.leanZ = plan.leanZ;
-            if (COUNT) tab("L|" + f.biome[k].path + "|" + (t.layer == L_C || t.layer == L_E ? "tree" : "shrub") + "|" + t.sp.id);
+            if (COUNT) {
+                tab("L|" + f.biome[k].path + "|" + (t.layer == L_C || t.layer == L_E ? "tree" : "shrub") + "|" + t.sp.id);
+                for (int i = 0; i < plan.hung; i++) tab("H|" + f.biome[k].path + "|hung|" + t.sp.id);
+            }
             return true;
         }
 
@@ -1357,22 +1364,24 @@ public final class FloraFeature {
                 } else {
                     // still plainly a tree: with its limbs, or with most of its stem under a broken top
                     plan.decay = 0.06f + 0.36f * u0;
+                    if (WorldDeadwood.version() == WorldDeadwood.FEW && f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND) {
+                        plan.dead = false;
+                        plan.decay = 0f;
+                        plan.thin = 0.3f + 0.3f * u0;
+                    }
                 }
                 if (plan.decay > 0.3f) plan.broken = t.height * (moth ? 1.2f - 0.9f * plan.decay * (0.6f + 0.6f * u2) : 0.92f - 0.3f * u2);
                 rot = u2;
             }
             // birch bark outlasts the wood under it; the others lose it from the top
             plan.bark = t.living.wood.equals("birch") ? 1.15f - 0.5f * plan.decay : 1.05f - 1.5f * plan.decay;
-            float lean = 0.05f + 0.16f * plan.decay * u3;
-            plan.leanX += lean * (float) Math.cos(angle);
-            plan.leanZ += lean * (float) Math.sin(angle);
             boolean ok;
             if (lies) {
                 LivingWood w = plan.charred ? LivingWood.get("charred") : rot > 0.55f && !t.living.wood.equals("birch") ? grey : own;
                 int gx = thrown || t.snag ? x : x + (int) Math.round(2 * Math.cos(angle)), gz = thrown || t.snag ? z : z + (int) Math.round(2 * Math.sin(angle));
                 ok = lay(w, gx, gz, angle, 0.8f * t.height, radius, rot, thrown, rot > 0.35f && wet, hash(seed, x, z, salt + 13));
             } else ok = LivingTreePlacer.place(level, plan, others);
-            if (COUNT && ok) tab("D|" + f.biome[k].path + "|" + (lies ? "lying" : "standing") + "|" + t.sp.id);
+            if (COUNT && ok) tab("D|" + f.biome[k].path + "|" + (lies ? "lying" : plan.thin > 0f ? "thin" : "standing") + "|" + t.sp.id);
             if (ok && sprouts && !plan.charred) shoots(t, x, z);
             return ok;
         }
@@ -1631,6 +1640,9 @@ public final class FloraFeature {
                 // autumnal moths: whole slopes die back, with patches that were spared
                 if (WorldDeadwood.version() == WorldDeadwood.STANDS && f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND) {
                     pSnag = clamp(0.72f + 0.5f * nz(CLUMP, x >> 1, z >> 1, 91f), 0.25f, 0.95f);
+                } else if (WorldDeadwood.version() == WorldDeadwood.FEW && f.biome[k] == TDBiome.MOTH_KILLED_BIRCH_WOODLAND) {
+                    // here the moths only left a sick tree with a thin crown now and then
+                    pSnag = Math.max(pSnag, 0.1f);
                 }
                 snag = u(seed, x, z, salt + 7) < pSnag;
             }

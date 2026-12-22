@@ -120,6 +120,8 @@ public final class TreeForm {
     /** Rosette or frond crown (PALM, FORKED): kind name, and extra decorations as flags. */
     public String crown = "";
     public final Map<String, Float> flags = new HashMap<>();
+    /** What hangs on a tree is told form by form and not handed on by {@code like=} ({@link com.github.xandergos.terraindiffusionmc.trees.Hangings}). */
+    private static final java.util.Set<String> NOT_INHERITED = java.util.Set.of("vine", "moss", "cocoa", "bees");
 
     TreeForm(String id, int index) {
         this.id = id;
@@ -275,7 +277,7 @@ public final class TreeForm {
         years = o.years;
         life = o.life;
         crown = o.crown;
-        flags.putAll(o.flags);
+        for (var e : o.flags.entrySet()) if (!NOT_INHERITED.contains(e.getKey())) flags.put(e.getKey(), e.getValue());
     }
 
     private static float f(String s) {

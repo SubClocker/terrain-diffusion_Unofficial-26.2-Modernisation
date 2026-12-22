@@ -46,10 +46,20 @@ public final class LivingTreePlacer {
         /** How much of the ground round it is rock or washed out, 0..1: its roots then lie open. */
         public float bared;
         public Ground ground;
+        /** Share of its leaves that a sick tree still has; 0 for a sound (or a dead) one. */
+        public float thin;
+        /** The columns a tree may fill (new land: the chunks round the one being made). */
+        public int minX = Integer.MIN_VALUE, minZ = Integer.MIN_VALUE, maxX = Integer.MAX_VALUE, maxZ = Integer.MAX_VALUE;
+        /** Blocks of lianas, moss and pods that came with the tree placed last. */
+        public int hung;
+
+        boolean within(int x, int z) {
+            return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
+        }
 
         public void reset() {
             dead = charred = false;
-            decay = bared = leanX = leanZ = 0f;
+            decay = bared = leanX = leanZ = thin = 0f;
             broken = 999f;
             bark = 1f;
         }
@@ -61,6 +71,8 @@ public final class LivingTreePlacer {
         final BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         final int[] ground = new int[25];
         final FallenStem fallen = new FallenStem();
+        /** Cells where a leaf or a liana of another tree had to give way. */
+        final it.unimi.dsi.fastutil.longs.LongArrayList changed = new it.unimi.dsi.fastutil.longs.LongArrayList();
     }
 
     private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
@@ -90,7 +102,7 @@ public final class LivingTreePlacer {
         TreeGrowth.Site site = new TreeGrowth.Site() {
             @Override
             public boolean free(int x, int y, int z) {
-                return y >= ground(x, z) || (x == 0 && z == 0);
+                return (y >= ground(x, z) || x == 0 && z == 0) && plan.within(fx + x, fz + z);
             }
 
             @Override
@@ -106,9 +118,12 @@ public final class LivingTreePlacer {
         };
         others.room(s.room);
         TreeGrowth g = s.growth;
+        s.changed.clear();
+        plan.hung = 0;
         g.begin(plan.form, plan.seed, site, s.room, plan.leanX, plan.leanZ);
         g.bared = plan.bared;
         g.decay = plan.decay;
+        g.upright = plan.dead;
         g.broken = plan.broken;
         g.growTo(plan.height);
         g.finish(!plan.dead);
@@ -130,6 +145,7 @@ public final class LivingTreePlacer {
             // the bark peels from the top down
             LivingWood w = plan.dead && !plan.charred && g.wy[i] > 0 && g.wy[i] / plan.height + 0.3f * (speck(plan.seed, g.wy[i] >> 1) - 0.5f) > plan.bark ? bare : wood;
             boolean water = old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
+            if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
             level.setBlock(p, LivingBlocks.state(w, g.w[i], water), FLAGS);
         }
         CrownKind crown = CrownKind.of(plan.form.crown);
@@ -137,6 +153,7 @@ public final class LivingTreePlacer {
             p.set(fx + g.kx[i], fy + g.ky[i], fz + g.kz[i]);
             BlockState old = level.getBlockState(p);
             if (level.isOutsideBuildHeight(p) || !replaceable(old)) continue;
+            if (old.is(BlockTags.LEAVES) || Hangings.hangs(old)) s.changed.add(p.asLong());
             level.setBlock(p, LivingBlocks.crown(crown, g.ks[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
         }
         if (g.leavesCount > 0) {
@@ -148,16 +165,21 @@ public final class LivingTreePlacer {
                     BlockState old = level.getBlockState(p);
                     if (old.getBlock() instanceof LeavesBlock || !replaceable(old)) continue;
                     int l = g.l[i];
+                    // a sick crown keeps leaves on the twigs only
+                    if (plan.thin > 0f && ((l & 7) > 1 || speck(plan.seed, i + 67000) > plan.thin)) continue;
+                    if (Hangings.hangs(old)) s.changed.add(p.asLong());
                     BlockState st = ((l & 8) != 0 ? b : a).setValue(LeavesBlock.DISTANCE, Math.max(1, l & 7));
                     if (!old.getFluidState().isEmpty()) st = st.setValue(BlockStateProperties.WATERLOGGED, true);
                     level.setBlock(p, st, FLAGS);
                 }
             }
         }
+        if (!s.changed.isEmpty()) Hangings.settle(level, s.changed);
+        if (!plan.dead && plan.thin == 0f) plan.hung = Hangings.add(level, plan, g);
         return true;
     }
 
-    private static float speck(long seed, int i) {
+    static float speck(long seed, int i) {
         long h = (seed ^ i * 0x9E3779B97F4A7C15L) * 0xBF58476D1CE4E5B9L;
         return ((h ^ h >>> 29) * 0x94D049BB133111EBL >>> 40) / (float) (1 << 24);
     }

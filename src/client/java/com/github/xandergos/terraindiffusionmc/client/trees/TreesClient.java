@@ -51,10 +51,11 @@ public final class TreesClient {
      * The colour of birch leaves, given to the game as every other leaf tint is (the texture is that of the resource
      * pack). The game has one dark olive for all birches; here they follow the colour of the leaves of the place, paler
      * and yellower, so that they also turn gold with the season. Where a resource pack has painted birch leaves in colours
-     * of their own ({@link CrownSprites#birchPainted}), the game's tint stays and only the season moves it.
+     * of their own ({@link CrownSprites#birchPainted}), they are shown as painted, for a tint over a green would make them
+     * dark; only the season moves them.
      */
     private static final class BirchLeaves implements BlockTintSource {
-        private static final int GAME = FoliageColor.FOLIAGE_BIRCH, SUMMER = FoliageColor.FOLIAGE_DEFAULT;
+        private static final int SUMMER = FoliageColor.FOLIAGE_DEFAULT;
         private final BlockTintSource leaves = BlockTintSources.foliage();
 
         private static int birch(int c) {
@@ -62,18 +63,17 @@ public final class TreesClient {
             if (!CrownSprites.birchPainted) {
                 return 0xFF000000 | (int) (r * 0.62f + 0xDC * 0.38f) << 16 | (int) (g * 0.62f + 0xDC * 0.38f) << 8 | (int) (b * 0.62f + 0x78 * 0.38f);
             }
-            return 0xFF000000 | moved(GAME >> 16 & 255, r, SUMMER >> 16 & 255) << 16 | moved(GAME >> 8 & 255, g, SUMMER >> 8 & 255) << 8
-                    | moved(GAME & 255, b, SUMMER & 255);
+            return 0xFF000000 | moved(r, SUMMER >> 16 & 255) << 16 | moved(g, SUMMER >> 8 & 255) << 8 | moved(b, SUMMER & 255);
         }
 
-        /** The game's colour, changed as much as the leaves of the place differ from summer green. */
-        private static int moved(int own, int here, int summer) {
-            return Math.max(0, Math.min(255, own + (here - summer) / 2));
+        /** White, which leaves the painted colour as it is, less what the leaves of the place have lost since summer. */
+        private static int moved(int here, int summer) {
+            return Math.max(0, Math.min(255, 255 + here - summer));
         }
 
         @Override
         public int color(BlockState state) {
-            return CrownSprites.birchPainted ? GAME | 0xFF000000 : birch(leaves.color(state));
+            return CrownSprites.birchPainted ? 0xFFFFFFFF : birch(leaves.color(state));
         }
 
         @Override

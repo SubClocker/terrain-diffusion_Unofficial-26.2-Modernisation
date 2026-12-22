@@ -15,6 +15,7 @@ import com.github.xandergos.terraindiffusionmc.weather.WeatherService;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraFeature;
 import it.unimi.dsi.fastutil.longs.Long2ObjectLinkedOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.tags.BlockTags;
@@ -353,6 +354,7 @@ public final class TreeLife {
         StandingTree st = a.tree;
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         java.util.HashSet<Long> now = new java.util.HashSet<>(g.woodCount * 2);
+        LongArrayList changed = new LongArrayList(), gone = new LongArrayList();
         int made = 0;
         for (int i = 0; i < g.woodCount; i++) {
             int x = g.wx[i], y = g.wy[i], z = g.wz[i];
@@ -364,6 +366,7 @@ public final class TreeLife {
             if (was == 0) {
                 boolean soil = y <= 0 && is.is(BlockTags.SUBSTRATE_OVERWORLD) && Wood.kind(g.w[i]) != Wood.BRANCH;
                 if (!soil && !yields(is)) continue;
+                if (is.is(BlockTags.LEAVES) || Hangings.hangs(is)) changed.add(p.asLong());
                 made++;
             }
             LivingWood w = is.getBlock() instanceof LivingWoodBlock b && was != 0 && !(b instanceof CrownBlock) ? b.wood : wood;
@@ -384,24 +387,28 @@ public final class TreeLife {
             p.set(a.fx + st.x(i), a.fy + st.y(i), a.fz + st.z(i));
             if (now.contains(p.asLong())) continue;
             BlockState is = level.getBlockState(p);
-            if (is.getBlock() instanceof LivingWoodBlock) level.setBlock(p, is.getFluidState().createLegacyBlock(), FLAGS);
+            if (!(is.getBlock() instanceof LivingWoodBlock)) continue;
+            level.setBlock(p, is.getFluidState().createLegacyBlock(), FLAGS);
+            gone.add(p.asLong());
         }
         BlockState one = LivingTreePlacer.leaves(form.leaves), two = form.leaves2.isEmpty() ? one : LivingTreePlacer.leaves(form.leaves2);
         if (one.getBlock() instanceof LeavesBlock) {
             for (int i = 0; i < g.leavesCount; i++) {
                 p.set(a.fx + g.lx[i], a.fy + g.ly[i], a.fz + g.lz[i]);
-                old.remove(p.asLong());
+                boolean own = old.remove(p.asLong()) != null;
                 BlockState is = level.getBlockState(p);
                 BlockState want = ((g.l[i] & 8) != 0 ? two : one).setValue(LeavesBlock.DISTANCE, Math.max(1, g.l[i] & 7));
                 if (is.getBlock() instanceof LeavesBlock) {
                     if (is.getValue(LeavesBlock.PERSISTENT)) continue;
-                    int d = Math.min(is.getValue(LeavesBlock.DISTANCE), want.getValue(LeavesBlock.DISTANCE));
+                    // branches come and go: a leaf of this tree is as far from the wood as it is now
+                    int d = own ? want.getValue(LeavesBlock.DISTANCE) : Math.min(is.getValue(LeavesBlock.DISTANCE), want.getValue(LeavesBlock.DISTANCE));
                     if (is.is(one.getBlock()) || is.is(two.getBlock())) {
                         if (is.getValue(LeavesBlock.DISTANCE) != d) level.setBlock(p, is.setValue(LeavesBlock.DISTANCE, d), HIDDEN);
                     }
                     continue;
                 }
                 if (is.getBlock() instanceof LivingWoodBlock || !yields(is)) continue;
+                if (Hangings.hangs(is)) changed.add(p.asLong());
                 if (is.getFluidState().is(Fluids.WATER)) want = want.setValue(BlockStateProperties.WATERLOGGED, true);
                 level.setBlock(p, want, FLAGS);
             }
@@ -409,9 +416,13 @@ public final class TreeLife {
         // leaves that got no light any more, and what lay on them
         for (var e : old.long2ObjectEntrySet()) {
             p.set(e.getLongKey());
-            if (level.getBlockState(p) == e.getValue()) level.setBlock(p, e.getValue().getFluidState().createLegacyBlock(), FLAGS);
+            if (level.getBlockState(p) != e.getValue()) continue;
+            level.setBlock(p, e.getValue().getFluidState().createLegacyBlock(), FLAGS);
+            gone.add(e.getLongKey());
         }
+        TreeCells.recount(level, gone);
         TreeFelling.tidy(level, new Long2ObjectLinkedOpenHashMap<>(), old);
+        Hangings.settle(level, changed);
         return made;
     }
 
@@ -450,6 +461,7 @@ public final class TreeLife {
             }
         });
         TreeFelling.tidy(level, up, leaves);
+        TreeCells.recount(level, leaves.keySet());
         level.getChunkAt(foot).markUnsaved();
     }
 

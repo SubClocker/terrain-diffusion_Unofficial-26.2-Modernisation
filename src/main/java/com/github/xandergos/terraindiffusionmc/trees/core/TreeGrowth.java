@@ -102,6 +102,8 @@ public final class TreeGrowth {
     public float bared;
     /** How long a dead tree has stood: 0 just died, with all its twigs, to 1, a bare stub of a stem. */
     public float decay;
+    /** The stem stands straight: a crooked one falls long before a straight one does, so standing dead trees are straight. */
+    public boolean upright;
     /** Height at which a dead tree is broken off. */
     public float broken;
     private float leanX, leanZ, sizeR, minLight;
@@ -181,6 +183,7 @@ public final class TreeGrowth {
         limit = 99;
         height = 0;
         bared = decay = 0;
+        upright = false;
         broken = 999;
     }
 
@@ -349,13 +352,13 @@ public final class TreeGrowth {
     private float stemX(float y) {
         if (straight) return 0;
         float k = form.crooked * (0.4f + 0.16f * y) * Math.min(1f, y / 3f);
-        return leanX * y + k * wave(y / 5.5f + 0.37f, 11);
+        return upright ? 0f : leanX * y + k * wave(y / 5.5f + 0.37f, 11);
     }
 
     private float stemZ(float y) {
         if (straight) return 0;
         float k = form.crooked * (0.4f + 0.16f * y) * Math.min(1f, y / 3f);
-        return leanZ * y + k * wave(y / 5.5f + 0.37f, 12);
+        return upright ? 0f : leanZ * y + k * wave(y / 5.5f + 0.37f, 12);
     }
 
     private int top = -1;
@@ -1210,7 +1213,7 @@ public final class TreeGrowth {
             for (int top = h; top > 0; top -= form.flag("stilts") > 0 ? 99 : 1) {
                 int from = trunkAt(top);
                 if (from < 0 || dead[from]) continue;
-                float thick = Math.min(6f, 2.6f + trunkRadius * 0.16f) - (top < h ? 1.4f : 0f);
+                float thick = Math.min(4.4f, 2.6f + trunkRadius * 0.16f) - (top < h ? 1.4f : 0f);
                 for (int s = 1; ; s++) {
                     int gx = nx[trunkAt(0)] + Math.round(cx / m * (s + in)), gz = nz[trunkAt(0)] + Math.round(cz / m * (s + in));
                     int y = top - s, g = site.ground(gx, gz);
@@ -1505,14 +1508,74 @@ public final class TreeGrowth {
      * the top breaks (the decay classes of standing dead wood of Maser and others 1979).
      */
     private void rot() {
-        float finest = 4.5f * decay, snap = 0.02f + 0.16f * decay * decay;
+        float finest = 4.5f * decay, snap = decay <= 0f ? 0f : 0.02f + 0.16f * decay * decay;
         for (int i = 1; i < n; i++) {
             if (dead[i]) continue;
             int p = parent[i];
             if (p >= 0 && dead[p]) dead[i] = true;
             else if (role[i] == TRUNK) dead[i] = ny[i] > broken || rad[i] < 0.6f * finest;
             else dead[i] = rad[i] < finest * (0.4f + 0.8f * rnd(i, 7, 734)) || ny[i] > broken || rnd(i, nx[i] * 64 + nz[i], 733) < snap;
+            // where a stem ends in a fork at least the stub of its thickest limb stays, or the stem would seem to bend there
+            if (dead[i] && role[i] == LIMB && ny[i] <= broken && p >= 0 && !dead[p] && role[p] == TRUNK && stemAbove(p) == i) dead[i] = false;
         }
+        // A broken stem is the lower part of the living one and as straight as that was: it breaks where its last cells and
+        // the first lost one stand in one line, not at a bend.
+        for (int i = n - 1; i > 0; i--) {
+            int c = role[i] == TRUNK && !dead[i] ? stemAbove(i) : -1;
+            if (c < 0 || !dead[c]) continue;
+            int best = i, bestRun = 0;
+            for (int at = i, up = c; at > 0 && parent[at] >= 0 && ny[at] >= 0.65f * ny[i]; up = at, at = parent[at]) {
+                int run = straight(up, at);
+                if (run <= bestRun) continue;
+                bestRun = run;
+                best = at;
+                if (run >= 4) break;
+            }
+            for (int at = i; at != best; at = parent[at]) dead[at] = true;
+            // crooked all the way down: it breaks further up instead
+            for (int at = c, up = stemAbove(c); bestRun == 0 && at >= 0; at = up, up = at < 0 ? -1 : stemAbove(at)) {
+                dead[at] = false;
+                best = at;
+                if (up >= 0) bestRun = straight(up, at);
+            }
+            // no limb takes the place of the lost top
+            for (int k = best + 1; k < n; k++) if (parent[k] == best && role[k] != TRUNK) dead[k] = true;
+        }
+        for (int i = 1; i < n; i++) if (parent[i] >= 0 && dead[parent[i]]) dead[i] = true;
+    }
+
+    /** How many steps down the stem goes on just as from {@code up} to {@code at}, at most 4; 0 also where a thick trunk leans. */
+    private int straight(int up, int at) {
+        int dx = nx[up] - nx[at], dy = ny[up] - ny[at], dz = nz[up] - nz[at];
+        // a trunk is drawn through the middles of four layers
+        boolean thick = rad[at] > Wood.MAX_BRANCH;
+        if (thick) {
+            int next = stemAbove(up);
+            if ((dx | dz) != 0 || next >= 0 && (nx[next] != nx[up] || nz[next] != nz[up])) return 0;
+        }
+        int run = 0;
+        for (int p = parent[at]; run < 4 && p >= 0 && nx[at] - nx[p] == dx && ny[at] - ny[p] == dy && nz[at] - nz[p] == dz; at = p, p = parent[p]) run++;
+        return thick && run < 2 ? 0 : run;
+    }
+
+    /** The cell that carries this one on as {@link BranchMesh} draws it: the thickest, then the straightest; -1: none. */
+    private int stemAbove(int i) {
+        int best = -1, p = parent[i];
+        float most = -1f;
+        for (int c = i + 1; c < n; c++) {
+            if (parent[c] != i || role[c] == ROOT) continue;
+            int dx = nx[c] - nx[i], dy = ny[c] - ny[i], dz = nz[c] - nz[i], r = Math.max(1, Math.min(Wood.MAX_BRANCH, Math.round(rad[c])));
+            float straight = p < 0 ? 0f : (dx * (nx[i] - nx[p]) + dy * (ny[i] - ny[p]) + dz * (nz[i] - nz[p])) / (float) Math.sqrt((dx * dx + dy * dy + dz * dz)
+                    * (float) Math.max(1, sq(nx[i] - nx[p]) + sq(ny[i] - ny[p]) + sq(nz[i] - nz[p])));
+            // of equals the first direction
+            float score = Wood.BRANCH_RADII[Wood.branchClass(r)] * 4 + straight + 2f - 1e-4f * Dirs.of(dx, dy, dz);
+            if (rad[c] > Wood.MAX_BRANCH + 0.8f) score += 100f;
+            if (score > most) {
+                most = score;
+                best = c;
+            }
+        }
+        return best;
     }
 
     private void write(boolean leafy) {

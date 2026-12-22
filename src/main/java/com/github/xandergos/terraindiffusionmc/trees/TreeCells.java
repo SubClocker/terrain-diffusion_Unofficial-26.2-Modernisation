@@ -189,6 +189,21 @@ public final class TreeCells {
         }
     }
 
+    /**
+     * Lets the leaves beside cells that have been cleared count anew how far they are from wood: the game then lets those
+     * fall that hung on nothing else. (Trees are written without the game's updates of neighbours.)
+     */
+    static void recount(net.minecraft.server.level.ServerLevel level, Iterable<Long> cleared) {
+        BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
+        for (long k : cleared) {
+            for (Direction d : Direction.values()) {
+                q.set(k).move(d);
+                BlockState s = level.getBlockState(q);
+                if (s.getBlock() instanceof LeavesBlock && !s.getValue(LeavesBlock.PERSISTENT)) level.scheduleTick(q.immutable(), s.getBlock(), 1);
+            }
+        }
+    }
+
     /** Moves the roots (what ran out from a foot over the ground) from {@code up} to {@code roots}. */
     static void roots(BlockPos foot, Long2ObjectLinkedOpenHashMap<BlockState> cut, Long2ObjectLinkedOpenHashMap<BlockState> up,
                       Long2ObjectLinkedOpenHashMap<BlockState> roots) {

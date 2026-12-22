@@ -110,6 +110,7 @@ public final class TreeFelling {
             clear(level, leaves);
         });
         tidy(level, up, leaves);
+        for (var m : List.of(cut, up, leaves)) TreeCells.recount(level, m.keySet());
         if (tree != null) after(level, foot, tree);
 
         if (up.isEmpty() && leaves.size() < 4) {

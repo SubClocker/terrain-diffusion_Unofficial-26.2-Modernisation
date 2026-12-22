@@ -155,6 +155,17 @@ public final class BranchMesh {
 
     /** The child that carries the branch on: the thickest, then the straightest. Sets the ring's main child. */
     private void mainChild(int x, int y, int z, int dir, Ring o) {
+        int best = main(x, y, z, dir);
+        o.hasMain = best >= 0;
+        if (best >= 0) {
+            o.mx = x + Dirs.DX[best];
+            o.my = y + Dirs.DY[best];
+            o.mz = z + Dirs.DZ[best];
+        }
+    }
+
+    /** The step to that child; -1: none. */
+    private int main(int x, int y, int z, int dir) {
         int best = -1;
         float bestScore = -1f;
         for (int d = 0; d < Dirs.COUNT; d++) {
@@ -168,16 +179,17 @@ public final class BranchMesh {
                 best = d;
             }
         }
-        o.hasMain = best >= 0;
-        if (best >= 0) {
-            o.mx = x + Dirs.DX[best];
-            o.my = y + Dirs.DY[best];
-            o.mz = z + Dirs.DZ[best];
-        }
+        return best;
     }
 
     private static int len2(int d) {
         return Dirs.DX[d] * Dirs.DX[d] + Dirs.DY[d] * Dirs.DY[d] + Dirs.DZ[d] * Dirs.DZ[d];
+    }
+
+    /** Whether a cell is so thick and lies so flat that it can be a fallen stem ({@link FallenStem#THIN}). */
+    private static boolean stem(int w) {
+        int d = Wood.dir(w);
+        return Wood.kind(w) == Wood.BRANCH && Wood.radius(w) >= FallenStem.THIN && !Wood.isPalm(w) && !Wood.isCrown(w) && d >= 0 && (Dirs.DX[d] | Dirs.DZ[d]) != 0;
     }
 
     private void node(int x, int y, int z, int w, Ring o) {
@@ -197,9 +209,34 @@ public final class BranchMesh {
         } else {
             o.normal(x - px, y - py, z - pz);
         }
-        // roots and fallen wood lie on the ground, not half a block above it
-        if (Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
-            // thin roots half in it, stems on it
+        if (stem(w)) {
+            // a lying stem is straight to its very ends: they go on in the line of the two cells before them
+            int bx, by, bz;
+            if (o.hasMain && pw == 0) {
+                int m = v.wood(o.mx, o.my, o.mz), k = main(o.mx, o.my, o.mz, Wood.dir(m));
+                if (stem(m) && k >= 0) {
+                    bx = o.mx + Dirs.DX[k];
+                    by = o.my + Dirs.DY[k];
+                    bz = o.mz + Dirs.DZ[k];
+                    cx = 0.75f * x + 0.5f * o.mx - 0.25f * bx + 0.5f;
+                    cy = 0.75f * y + 0.5f * o.my - 0.25f * by + 0.5f;
+                    cz = 0.75f * z + 0.5f * o.mz - 0.25f * bz + 0.5f;
+                    o.normal(bx - x, by - y, bz - z);
+                }
+            } else if (!o.hasMain && stem(pw)) {
+                int d = Wood.dir(pw);
+                bx = px + Dirs.DX[d];
+                by = py + Dirs.DY[d];
+                bz = pz + Dirs.DZ[d];
+                if (v.wood(bx, by, bz) != 0) {
+                    cx = 0.75f * x + 0.5f * px - 0.25f * bx + 0.5f;
+                    cy = 0.75f * y + 0.5f * py - 0.25f * by + 0.5f;
+                    cz = 0.75f * z + 0.5f * pz - 0.25f * bz + 0.5f;
+                    o.normal(x - bx, y - by, z - bz);
+                }
+            }
+        } else if (Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
+            // roots lie on the ground, not half a block above it
             float up = Math.max(0.35f, Math.min(0.9f, 0.35f + (r - 3) * 0.2f));
             cy = Math.max(y + r * (0.35f / 16f), cy - 0.5f + r * up / 16f);
         }
@@ -237,11 +274,22 @@ public final class BranchMesh {
             } else {
                 b.y = 0.5f + 0.5f * Dirs.DY[dir];
                 b.r = a.r;
+                if (stem(w)) {
+                    float e = 0.5f / Math.max(Math.abs(a.nx), Math.max(Math.abs(a.ny), Math.abs(a.nz)));
+                    b.x = a.x - a.nx * e;
+                    b.y = a.y - a.ny * e;
+                    b.z = a.z - a.nz * e;
+                    b.nx = a.nx;
+                    b.ny = a.ny;
+                    b.nz = a.nz;
+                }
                 if (dir != Dirs.DOWN && r >= 3) cap(b, n, true);
             }
         } else if (pk == Wood.BRANCH) {
             node(px, py, pz, pw, b);
-            if (Dirs.DY[dir] == 1 && r >= 3 && !ribs) plate(x, y, z, px, py, pz, dir, r);
+            int pd = Wood.dir(pw);
+            boolean board = Dirs.DY[dir] == 1 || Dirs.DY[dir] == 0 && Wood.kind(v.wood(px + Dirs.DX[pd], py + Dirs.DY[pd], pz + Dirs.DZ[pd])) >= Wood.CORE;
+            if (board && r >= 3 && !ribs) plate(x, y, z, px, py, pz, dir, r);
             if (!(b.hasMain && b.mx == x && b.my == y && b.mz == z)) side(ax, ay, az, r);
             else from = sidesOf(Wood.radius(pw));
         } else {
@@ -262,7 +310,7 @@ public final class BranchMesh {
                 side(ax, ay, az, r);
             }
         }
-        if (tip && Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
+        if (tip && !stem(w) && Dirs.DY[dir] >= 0 && (Dirs.DX[dir] | Dirs.DZ[dir]) != 0 && v.solid(x, y - 1, z)) {
             // a root dives into the ground
             tube(b, from, a, n);
             c.x = a.x + a.nx * 0.45f;
@@ -331,16 +379,27 @@ public final class BranchMesh {
         float l = (float) Math.sqrt(Dirs.DX[dir] * Dirs.DX[dir] + Dirs.DZ[dir] * Dirs.DZ[dir]);
         if (l < 0.5f) return;
         float sx = Dirs.DZ[dir] / l, sz = -Dirs.DX[dir] / l, h = 0.96f * r / 16f;
+        // where the plate bends its boards meet in one edge: across the way it runs at that cell
+        float la = (float) Math.sqrt(a.nx * a.nx + a.nz * a.nz), lb = Wood.kind(v.wood(px, py, pz)) == Wood.BRANCH ? (float) Math.sqrt(b.nx * b.nx + b.nz * b.nz) : 0f;
+        float ax = la > 0.3f ? -a.nz / la : sx, az = la > 0.3f ? a.nx / la : sz, bx = lb > 0.3f ? -b.nz / lb : sx, bz = lb > 0.3f ? b.nx / lb : sz;
+        if (ax * sx + az * sz < 0.5f) {
+            ax = sx;
+            az = sz;
+        }
+        if (bx * sx + bz * sz < 0.5f) {
+            bx = sx;
+            bz = sz;
+        }
         for (int side = -1; side <= 1; side += 2) {
-            float ox1 = sx * h * side, oz1 = sz * h * side;
-            float ax = a.x + ox1, az = a.z + oz1, bx = b.x + ox1, bz = b.z + oz1;
             for (int k = 0; k < 4; k++) {
                 // out-up, in-up, in-down, out-down, or the other way round
                 int c0 = side > 0 ? k : 3 - k;
                 boolean in = c0 == 1 || c0 == 2, down = c0 >= 2;
-                q[k * 3] = in ? bx : ax;
-                q[k * 3 + 1] = (in ? b.y : a.y) - (down ? in || !ends ? 1f : 0.55f : 0f);
-                q[k * 3 + 2] = in ? bz : az;
+                // the lower edge reaches a little behind the board below, or into the ground
+                float back = down && !ends ? 0.95f : 1f;
+                q[k * 3] = (in ? b.x + bx * h * side * back : a.x + ax * h * side * back);
+                q[k * 3 + 1] = (in ? b.y : a.y) - (!down ? 0f : !ends ? 1.15f : in ? 1.65f : 0.65f);
+                q[k * 3 + 2] = (in ? b.z + bz * h * side * back : a.z + az * h * side * back);
                 t[k * 2] = in ? 0 : 16;
                 t[k * 2 + 1] = down ? 16 : 0;
             }
