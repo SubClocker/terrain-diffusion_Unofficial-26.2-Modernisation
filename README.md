@@ -259,6 +259,10 @@ Full list and rules: [BIOMES.md](BIOMES.md).
   in the bark and leaves of your resource pack. They share the light with their neighbours, grow slowly from seed to old age,
   round walls and never into what you built, and come down as a whole when felled, with ordinary logs by the volume of their
   wood. Every species has its own seed. See [Living Trees](wiki/Living-Trees.md).
+- **Ground plants of every biome** *(plants by climate and living trees)*: each biome has its own list of grasses, dwarf
+  shrubs, ferns, flowers, mosses, lichens and litter with the share of the ground they cover in nature, and each plant its own
+  range of climate, wetness and salt; flowers are common in meadows and all but absent on bogs and under spruces. See
+  [Ground Plants](wiki/Ground-Plants.md).
 - **Custom features**: bog pools, marshes, thermokarst ponds and hot springs that do not leak; dune fields; slot canyons
   and lava tubes; ice shelves.
 - **Caves stay underground**: caves do not open within 8 blocks of the ground, sea or river floor (except in karst and
