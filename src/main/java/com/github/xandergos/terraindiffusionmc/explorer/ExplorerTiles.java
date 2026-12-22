@@ -51,7 +51,7 @@ final class ExplorerTiles {
     private static final long CACHE_BYTES = 96L << 20;
     private static final LinkedHashMap<String, byte[]> CACHE = new LinkedHashMap<>(64, 0.75f, true);
     private static long cacheBytes;
-    private static final Map<String, CompletableFuture<byte[]>> PENDING = new ConcurrentHashMap<>();
+    private static final Map<String, ExplorerWants.Making> PENDING = new ConcurrentHashMap<>();
 
     private static volatile long windSeed = Long.MIN_VALUE;
     private static volatile double[] windBase;
@@ -112,27 +112,43 @@ final class ExplorerTiles {
         }
     }
 
-    /** A tile (kind and position) of a world: from memory, from disk, or made now. */
+    /**
+     * A tile (kind and position) of a world: from memory, from disk, or made now. {@link LocalTerrainProvider.Unwanted}
+     * when the page that asked for it no longer waits ({@link ExplorerWants}) and nobody else does.
+     */
     private static byte[] cached(String world, String tile, Supplier<byte[]> compute) throws Exception {
         String key = world + "|" + tile;
-        synchronized (CACHE) {
-            byte[] hit = CACHE.get(key);
-            if (hit != null) return hit;
-        }
-        CompletableFuture<byte[]> mine = new CompletableFuture<>();
-        CompletableFuture<byte[]> running = PENDING.putIfAbsent(key, mine);
-        if (running != null) {
+        ExplorerWants.Want want = ExplorerWants.current();
+        ExplorerWants.Making mine;
+        while (true) {
+            synchronized (CACHE) {
+                byte[] hit = CACHE.get(key);
+                if (hit != null) return hit;
+            }
+            mine = new ExplorerWants.Making(want);
+            ExplorerWants.Making running = PENDING.putIfAbsent(key, mine);
+            if (running == null) break;
+            running.join(want);
             try {
-                return running.get();
+                if (want != null) CompletableFuture.anyOf(running.result, want.dropped).get();
+                if (want != null && want.gone() && !running.result.isDone()) throw new LocalTerrainProvider.Unwanted();
+                return running.result.get();
             } catch (ExecutionException e) {
+                // let go by the others just before this one asked: made anew
+                if (e.getCause() instanceof LocalTerrainProvider.Unwanted u) {
+                    if (want != null && want.gone()) throw u;
+                    continue;
+                }
                 throw e.getCause() instanceof Exception ex ? ex : e;
             }
         }
+        Throwable failed = null;
+        byte[] data = null;
         try {
-            byte[] data = ExplorerTileStore.get(world, tile);
+            data = ExplorerTileStore.get(world, tile);
             if (data == null) {
                 long t0 = System.nanoTime();
-                data = compute.get();
+                data = LocalTerrainProvider.forWish(mine.wish, compute::get);
                 timed(tile, (System.nanoTime() - t0) / 1e6);
                 if (world.equals(worldKey())) ExplorerTileStore.put(world, tile, data);   // (not when the world changed meanwhile)
             }
@@ -147,16 +163,17 @@ final class ExplorerTiles {
                     it.remove();
                 }
             }
-            mine.complete(data);
             return data;
         } catch (RuntimeException e) {
-            mine.completeExceptionally(e);
+            failed = e;
             throw e.getCause() instanceof Exception ex ? ex : e;
         } catch (Error e) {
-            mine.completeExceptionally(e);
+            failed = e;
             throw e;
         } finally {
-            PENDING.remove(key);
+            PENDING.remove(key, mine);   // before the others are told: who asks again finds it gone
+            if (failed == null && data != null) mine.result.complete(data);
+            else mine.result.completeExceptionally(failed != null ? failed : new IllegalStateException("not made"));
         }
     }
 

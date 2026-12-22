@@ -26,6 +26,7 @@ out vec3 normal;
 out vec3 light;
 out vec2 drift;
 out vec3 tint;
+out vec3 bed;
 
 void main() {
     gl_Position = ProjMat * ModelViewMat * vec4(Position, 1.0);
@@ -43,4 +44,7 @@ void main() {
     normal = normalize(normal);
     light = sample_lightmap(Sampler2, ivec2(0, 240)).rgb;
     tint = at_midBlock.rgb;
+    // the ground's colour (SurfMesh.bed)
+    float w = floor(at_midBlock.w * 127.0 + 0.5), kind = floor(w / 32.0), shade = (w - 32.0 * kind) / 31.0;
+    bed = w < 0.5 ? vec3(0.44, 0.42, 0.30) : 0.5 * shade * shade * (kind < 0.5 ? vec3(1.0) : kind < 1.5 ? vec3(1.05, 1.0, 0.71) : kind < 2.5 ? vec3(1.45, 0.92, 0.55) : vec3(0.82, 1.05, 0.95));
 }

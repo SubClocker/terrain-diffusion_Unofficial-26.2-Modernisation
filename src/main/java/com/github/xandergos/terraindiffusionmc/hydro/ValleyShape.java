@@ -425,7 +425,7 @@ final class ValleyShape {
             } else {
                 float up = x - mix(q.plain, at, bt), foot = 11f;
                 h = level + 1f + (up > 0f ? mix(q.side, at, bt) * (up - foot * (1f - (float) Math.exp(-up / foot))) : 0f);
-                h = Math.max(Math.min(g, h), g - mix(q.cut, at, bt));
+                h = Math.max(Math.min(g, h), Math.min(g - mix(q.cut, at, bt), level + 1f + RiverRouter.laidBack(mix(q.side, at, bt), x, hw)));
                 h += (g - h) * RiverRouter.smoothstepPublic(Math.max(0f, Math.min(1f, (x / zone - 0.7f) / 0.3f)));
             }
             if (h < low || hit[0] < 0f) {

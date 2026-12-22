@@ -17,6 +17,7 @@ in vec3 normal;
 in vec3 light;
 in vec2 drift;
 in vec3 tint;
+in vec3 bed;
 
 out vec4 fragColor;
 
@@ -177,9 +178,11 @@ void main() {
         // (the game's own water mirrors nothing: far off, the calm sheet does not either)
         lit = mix(lit, FogColor.rgb, mix(0.7, 0.35, deep) * shine * mix(1.0 - smoothstep(12.0, 40.0, length(toEye)), 1.0, sand ? 1.0 : steep));
         float alpha = mix(0.30 + 0.35 * shine, water.a, deep);
-        // where waves break the last of the water is full of sand
-        float sandy = sand ? 0.0 : 0.95 * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a) * smoothstep(0.82, 0.96, n.y);
-        lit = mix(lit, light * mix(vec3(0.75, 0.72, 0.61), vec3(0.66, 0.69, 0.61), smoothstep(0.0, 1.2, thick)), sandy);
+        // where waves break they stir up sand, in clouds that drift and tear; between them the ground shows
+        vec2 qs = floor(across * 16.0) / 16.0;
+        float cloud = 0.6 * noise(qs * vec2(0.30, 0.17) + 11.0) + 0.4 * noise(qs * vec2(0.83, 0.47) + 23.0);
+        float sandy = sand ? 0.0 : (0.10 + 0.75 * smoothstep(0.35, 0.95, air * (0.55 + 0.9 * cloud))) * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a) * smoothstep(0.82, 0.96, n.y);
+        lit = mix(lit, light * mix(vec3(1.0), vec3(0.88, 0.96, 1.0), smoothstep(0.0, 1.2, thick)) * mix(1.08, 1.0, smoothstep(0.42, 0.1, bed.g)) * pow(max(bed, 0.45 * smoothstep(0.15, 1.1, thick) * vec3(0.21, 0.40, 0.37)), vec3(0.4545)), sandy);
         alpha = max(alpha, sandy);
         alpha = mix(alpha, 0.92, max(0.6 * air * deep, 0.7 * steep));
         // (the ground goes down in steps of a block, the water's colour evenly: the deeper, the less of the steps is seen)

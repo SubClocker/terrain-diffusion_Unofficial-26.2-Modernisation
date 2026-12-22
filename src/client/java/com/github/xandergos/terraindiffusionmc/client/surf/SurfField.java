@@ -132,6 +132,8 @@ public final class SurfField {
     /** The middle of the field (x, z) and the place {@link #along} the crests there. */
     private final double midX, midZ;
     private double crest;
+    /** The ground's colour under each block of the window ({@link SurfMesh#bed}); null: not told. */
+    public byte[] bed;
     public final Sea sea;
     public final List<List<Ray>> chains = new ArrayList<>();
     /** Ground over the water's surface (blocks), distance to the shore (blocks, positive in the water), depth felt. */
@@ -1141,6 +1143,20 @@ public final class SurfField {
     /** The place along the crests of the open sea (blocks), turned about the middle of the field, not about the world's. */
     double along(double x, double z) {
         return crest + (z - midZ) * Math.cos(sea.dir) - (x - midX) * Math.sin(sea.dir);
+    }
+
+    /** The way the waves run onto the shore nearest to (x, z), in degrees from east towards south; NaN without one. */
+    double shoreward(double x, double z) {
+        double best = Double.MAX_VALUE, way = Double.NaN;
+        for (List<Ray> chain : chains) {
+            for (Ray r : chain) {
+                double away = Math.hypot(r.x[r.shore] - x, r.z[r.shore] - z);
+                if (away >= best) continue;
+                best = away;
+                way = Math.toDegrees(Math.atan2(r.dz[r.shore], r.dx[r.shore]));
+            }
+        }
+        return way;
     }
 
     /** First and last travel time over all paths (s), with their shifts. */

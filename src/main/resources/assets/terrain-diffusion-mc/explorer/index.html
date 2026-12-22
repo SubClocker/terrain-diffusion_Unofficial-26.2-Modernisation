@@ -874,11 +874,41 @@ function getTile(kind, L, ti, tj) {
   return t;
 }
 
+// Tiles on their way that the view no longer shows are given up, here and on the server, so that those it shows are made next
+const PAGE = Math.random().toString(36).slice(2, 12), flying = new Set();
+let flightNo = 0;
+/** Asks the server for something by a number under which it can be let go. */
+function fetchFlight(url, t) {
+  t.flight = { no: ++flightNo, stop: new AbortController(), gone: false };
+  t.leftAt = 0;
+  return fetch(url, { signal: t.flight.stop.signal, headers: { 'X-TD-Want': PAGE + '.' + t.flight.no } });
+}
+/** Lets go of those that have been out of the view for a moment (it may only be passing by). */
+function dropFlights() {
+  const now = performance.now(), gone = [];
+  let soon = false;
+  for (const t of flying) {
+    if (t.wantedAt === tick) t.leftAt = 0;
+    else if (!t.leftAt) { t.leftAt = now; soon = true; }
+    else if (now - t.leftAt < 300) soon = true;
+    else gone.push(t);
+  }
+  if (gone.length) letGo(gone);
+  if (soon) { clearTimeout(dropFlights.timer); dropFlights.timer = setTimeout(schedule, 320); }
+}
+function letGo(list) {
+  const no = list.map(t => t.flight.no);
+  for (const t of list) { flying.delete(t); t.flight.gone = true; t.flight.stop.abort(); }   // first: it frees the connections
+  if (no.length) fetch('/api/drop?page=' + PAGE + '&n=' + no.join(','), { method: 'POST', headers: { 'X-TD-Explorer': '1' }, keepalive: true }).catch(() => {});
+}
+addEventListener('pagehide', () => letGo(pointInfo.flight ? [...flying, pointInfo] : [...flying]));
+addEventListener('pageshow', e => { if (e.persisted) schedule(); });
+
 function wantTile(kind, L, ti, tj, prio, wanted) {
   const k = tkey(kind, L, ti, tj);
   let t = tiles.get(k);
   if (!t) { t = { kind, L, ti, tj, state: 'want', data: null, canvases: {}, paths: {}, used: tick }; tiles.set(k, t); }
-  t.used = tick;
+  t.used = t.wantedAt = tick;
   if (t.state === 'want' || (t.state === 'err' && performance.now() - t.errAt > 15000)) wanted.push([prio, t]);
   return t;
 }
@@ -891,7 +921,8 @@ async function fetchTile(t) {
     : `/api/tile_${t.kind === 'b' ? 'base' : 'biome'}?L=${t.L}&ti=${t.ti}&tj=${t.tj}&w=${encodeURIComponent(state.worldKey)}`;
   const wk = state.worldKey;
   try {
-    const res = await fetch(url);
+    flying.add(t);
+    const res = await fetchFlight(url, t);
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const buf = await res.arrayBuffer();
     if (wk !== state.worldKey) return;
@@ -900,9 +931,11 @@ async function fetchTile(t) {
     if (ui.errs) { ui.errs--; if (!ui.errs) status(''); }
     onTileLoaded(t);
   } catch (e) {
+    if (t.flight.gone) { t.state = 'want'; return; }
     t.state = 'err'; t.errAt = performance.now();
     if (wk === state.worldKey) { ui.errs++; status(`${ui.errs} tile${ui.errs === 1 ? '' : 's'} could not be loaded (${e.message || e}); trying again every 15 s`, true); }
   } finally {
+    flying.delete(t);
     slowNative.delete(t);
     if (native) inflightNative--; else inflightClimate--;
     schedule();
@@ -994,6 +1027,7 @@ function pump() {
   if (state.search) searchWants(wanted);
   serverWants(wanted);
   rulerWants(wanted);
+  dropFlights();
   wanted.sort((a, b) => a[0] - b[0]);
   for (const [, t] of wanted) {
     if (t.kind === 's') { if (inflightServer < MAX_INFLIGHT_SERVER) fetchServer(t); }
@@ -3906,7 +3940,7 @@ function wantServer(sk, L, ti, tj, ids, prio, wanted) {
   const k = sk + ':' + L + ':' + ti + ':' + tj;
   let rec = stiles.get(k);
   if (!rec) { rec = { kind: 's', sk, L, ti, tj, lay: {}, loading: false, errAt: 0, used: tick }; stiles.set(k, rec); }
-  rec.used = tick;
+  rec.used = rec.wantedAt = tick;
   if (rec.loading || (rec.errAt && performance.now() - rec.errAt < 15000)) return;
   const missing = ids.filter(id => { const h = rec.lay[id]; return !h || h.ver !== layerVer(LAYER[id]); });
   if (missing.length) { rec.want = missing; wanted.push([prio, rec]); }
@@ -3929,15 +3963,16 @@ async function fetchServer(rec) {
   const wk = state.worldKey;
   try {
     const url = `/api/layer_tile?layers=${ids.join(',')}&kind=${rec.sk}&L=${rec.L}&ti=${rec.ti}&tj=${rec.tj}&${optsQuery()}${wxClockParam()}&w=${encodeURIComponent(wk)}`;
-    const r = await fetch(url);
+    flying.add(rec);
+    const r = await fetchFlight(url, rec);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const bm = await unpackLayers(await r.arrayBuffer(), ids);
     if (wk !== state.worldKey) return;
     ids.forEach((id, k) => { if (bm[id]) { const old = rec.lay[id]; if (old && old.bmp && old.bmp.close) old.bmp.close(); rec.lay[id] = { bmp: bm[id], ver: vers[k] }; } });
     rec.errAt = 0;
     draw();
-  } catch (e) { rec.errAt = performance.now(); }
-  finally { rec.loading = false; inflightServer--; schedule(); }
+  } catch (e) { if (!rec.flight.gone) rec.errAt = performance.now(); }
+  finally { flying.delete(rec); rec.loading = false; inflightServer--; schedule(); }
 }
 function pruneServer() {
   if (stiles.size <= 260) return;
@@ -4085,8 +4120,10 @@ function requestPoint(q, key) {
   pointInfo.pending = key;
   clearTimeout(pointInfo.timer);
   pointInfo.timer = setTimeout(async () => {
+    if (pointInfo.flight) letGo([pointInfo]);   // the pointer has moved on: only one place is asked for at a time
     try {
-      const d = await (await fetch('/api/point?' + q + wxClockParam())).json();
+      const ask = fetchFlight('/api/point?' + q + wxClockParam(), pointInfo), mine = pointInfo.flight;
+      const d = await (await ask).json().finally(() => { if (pointInfo.flight === mine) pointInfo.flight = null; });
       if (pointInfo.pending !== key) return;
       pointInfo.key = key; pointInfo.data = d;
       if (state.view === 'map') updateInfo(); else updateWorldInfo();
