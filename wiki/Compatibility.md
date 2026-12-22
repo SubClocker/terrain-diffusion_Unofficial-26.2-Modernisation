@@ -50,6 +50,7 @@ Many things that usually take a separate mod each come with this fork:
 | Biome overhaul | 162 climate-driven biomes (60 biomes, 21 transitions, 81 real-world regional variants) with 16 new tree species, matching structures and mobs | [[Biome Catalogue]] |
 | Realistic rivers and lakes | A drainage network from springs to deltas and estuaries, meanders, braids, gravel bars, dressed beds, lakes filled to their rim | [[Rivers and Lakes]] |
 | Flowing water currents | River current that carries swimmers, boats, items and mobs downstream | [[Rivers and Lakes]] |
+| Breaking waves, surf | Waves that refract, stand up and break on beaches and rocks, with a push on swimmers | [[Waves and Surf]] |
 | Geology and realistic ores | Rock strata by geological province, plutons, veins and kimberlite pipes; ores in their real host rocks | [[Geology]] |
 | Cave and lava fixes | Caves and lava stay underground (except karst, lava tubes and geothermal fields); springs no longer pour out of cliffs | [[Terrain and Scales]] |
 | Dynamic / regional weather | Local rain, snow and storms that move with the wind across a 300 km simulation; rain shadows; a moving snow line | [[Weather and Climate]] |

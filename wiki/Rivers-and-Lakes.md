@@ -356,7 +356,8 @@ mobs, in main rivers, tributaries and small streams alike.
   4 when sprinting, twice what people do; so a river stands in the same relation to you as a real one to a swimmer.
 - **Wading** you hold your footing up to a depth times speed of about 0.5 to 0.9 m²/s, as people did in the flume tests of
   Abt et al. (1989; Jonkman and Penning-Rowsell 2008): knee-deep water carries you off at some 2 m/s, water to the chest at
-  under 1 m/s. Below that you only feel the tug.
+  under 1 m/s. Below that you keep your feet and your line: walking straight across, you are not carried down; walking
+  against the water you go slower, with it faster.
 - **Boats** drift with the water and can be rowed against all but rapids. **Items** are taken along by the drag on their
   size, **mobs** by theirs; a large animal stands where a small one is swept away.
 - `water.current_strength` in the config sets the strength (1 as described, 0 off, up to 2).
@@ -364,6 +365,22 @@ mobs, in main rivers, tributaries and small streams alike.
   only where the terrain has already been generated. **In multiplayer** the server decides, and sends the flow around
   them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
   mobs are.
+
+**What it looks like.** The water moves at the speed and in the direction it pushes you:
+
+- **Ripples and boils** ride on the current. The pattern is carried along for a few seconds, then a fresh one takes over
+  while another shows, so it never shears apart (Max and Becker 1995; Vlachos 2010).
+- **Standing waves** stay in place over riffles and in rapids while the water runs through them, as long as a wave the
+  current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
+- **White water** is what falls: it takes air along, which comes up again while the water runs on. It is dense just below
+  each step and thins out downstream, over several blocks behind the steps of a fast river and within one behind those of a
+  slow brook. The fast water between the steps stays smooth and dark, with some streaks from about 1.7 m/s on. After
+  rain, with the speed, there is more of it.
+- **Falling water.** Where the surface drops by one or more blocks, a sheet of water curves over the edge and falls, white
+  as the river above it at first and whiter as it falls.
+- With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
+  shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
+  *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
 
 ## Trees and riverside forest
 
@@ -418,7 +435,9 @@ R.D. (1984), *Hydraulics of high-gradient streams*, Journal of Hydraulic Enginee
 and Maddock, T. (1953), *The hydraulic geometry of stream channels and some physiographic implications*, USGS Professional
 Paper 252; Abt, S.R., Wittler, R.J., Taylor, A. and Love, D.J. (1989), *Human stability in a high flood hazard zone*,
 Water Resources Bulletin 25(4), 881-890; Jonkman, S.N. and Penning-Rowsell, E. (2008), *Human instability in flood
-flows*, Journal of the American Water Resources Association 44(5), 1208-1218.
+flows*, Journal of the American Water Resources Association 44(5), 1208-1218. Its look: Max, N. and Becker, B. (1995), *Flow
+visualization using moving textures*, Proceedings of the ICASE/LaRC Symposium on Visualizing Time-Varying Data, 77-87;
+Vlachos, A. (2010), *Water flow in Portal 2*, SIGGRAPH 2010 course Advances in Real-Time Rendering.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:
