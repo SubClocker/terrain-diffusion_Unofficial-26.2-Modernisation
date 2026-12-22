@@ -196,7 +196,11 @@ public class InfiniteTensor {
         }
     }
 
+    /** Called before a window (or a batch of them) is computed; what it throws ends the request, and the windows made so far are kept. */
+    public static volatile Runnable beforeWindow = () -> { };
+
     private void computeSingle(int[] windowIndex) {
+        beforeWindow.run();
         List<FloatTensor> args = new ArrayList<>(deps.length);
         for (int i = 0; i < deps.length; i++) {
             int[][] bounds = depWindows[i].getBounds(windowIndex);
@@ -216,6 +220,7 @@ public class InfiniteTensor {
     private void computeBatched(List<int[]> windowIndices) {
         int from = 0;
         while (from < windowIndices.size()) {
+            beforeWindow.run();
             int to = Math.min(from + batchSize, windowIndices.size());
             List<int[]> batch = windowIndices.subList(from, to);
 

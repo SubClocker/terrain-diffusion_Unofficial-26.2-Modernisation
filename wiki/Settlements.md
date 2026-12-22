@@ -16,17 +16,18 @@ ground once the land around it is made.
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
 - **The fields decide how many live there.** A village feeds the houses whose fields lie within a walk of 300 blocks, at
-  4,200 blocks of land a household. On poor ground 13 % of that land is tilled, on good ground up to 48 %. So hamlets of 3
+  4,200 blocks of tilled land a household (pasture and meadows come on top). On poor ground 13 % of that land is tilled, on good ground up to 48 %. So hamlets of 3
   and more are the rule in poor country. In good farmland the smallest places have about 6 buildings, about half have 15
   to 45, and at scale 8 the next place with 15 or more is some 3,000 blocks away from a random spot (median, measured in
-  an endless world). The walk, the land a household needs and the shares are assumptions of the mod, chosen for that
+  an endless world). The walk, the tilled land a household needs and the shares are assumptions of the mod, chosen for that
   distance.
 - **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
   a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
   tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
   assumption of the mod.
 - **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
-  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
+  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It does
+  not leave the square of 7.68 km it was listed in, except for a landing place just across the edge. It
   weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a
   shore to land boats on, and the distance.
 - **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
@@ -57,7 +58,8 @@ would draw people there, and gives each reason a worth:
   the country round it: one of 100 buildings has no larger one within about 60 km, one of 25 within about 30 km. That
   leaves a few large towns, more small ones and many villages.
 - **By the water.** On the finished ground a town moves to the feature it was founded for: its middle stands about 35
-  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it.
+  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it. It
+  looks at the rivers of its own square only, and prefers not to stand at the edge of that square.
 - **Harbours on warm coasts** live from trade, fishing and the farmland behind them together. Unlike the fishing places
   of the cold coasts they have roads and fields. Where grain fails, a coast still has its fishing places.
 - **The number of ports is a choice of the mod**, not a figure from the real world: about 7 for every 100 km of coast
@@ -71,6 +73,10 @@ founded for, but no figure is taken from a source.
 in the world's folder, `terrain-diffusion/settlements`, one small file (about 2.5 KB) for every 32,768 x 32,768 blocks at
 scale 8. A town therefore stays where it is when you change the graphics card or its driver. The list depends only on
 the seed and the world settings, not on what was explored before. A damaged or missing file is worked out again.
+
+**Worked out ahead.** Where the settlements within 3,000 blocks of a player stand is worked out in the background, the
+nearest first, whenever no terrain is waiting to be made. When you are faster than that, the ground a settlement is
+placed on is the ground of its own square, which the terrain around it needs anyway.
 
 ## Cold coasts and grassland
 

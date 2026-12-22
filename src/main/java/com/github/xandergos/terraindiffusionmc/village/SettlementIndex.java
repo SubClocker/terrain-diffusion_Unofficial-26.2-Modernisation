@@ -541,8 +541,11 @@ public final class SettlementIndex {
         return new Cand(x, z, Livelihood.FARMING, SiteKind.LAND, x, z, n, suit, core, footprint(core), mix(h, 7, 8), ((long) n << 40) | (mix(h, 9, 10) >>> 24));
     }
 
-    /** How far (blocks) people walk to their fields, and blocks of land to a household ({@link Land}). */
-    private static final double WALK = 300, HOLDING = 4200;
+    /**
+     * How far (blocks) people walk to their fields, and blocks of tilled land to a household. Ours, and for the sizes of
+     * the list only: the land a village lays out ({@link Land}) has pasture and meadows as well.
+     */
+    private static final double WALK = 300, FIELDS = 4200;
     /** Share of the land within that walk that is tilled on poor ground, and how much more on good ground; ours. */
     private static final double TILLED = 0.134, TILLED_MORE = 0.35;
 
@@ -553,7 +556,7 @@ public final class SettlementIndex {
 
     /** Houses that live from the fields within a walk of the village, in the mean. */
     private static double fed(float suit) {
-        return Math.PI * WALK * WALK * (TILLED + TILLED_MORE * plain(suit)) * suit / HOLDING;
+        return Math.PI * WALK * WALK * (TILLED + TILLED_MORE * plain(suit)) * suit / FIELDS;
     }
 
     /** A size from {@code least} up, exponential with this mean above it, without a heap at the largest: u is 0..1. */
@@ -689,23 +692,28 @@ public final class SettlementIndex {
         float hi = clim == null ? 1f : clim[4], mean = clim == null ? 10f : clim[1];
         SiteSearch.Site site = null;
         try {
-            List<SiteFeature> rivers = c.kind == SiteKind.LAND || c.kind == SiteKind.MOUNTAIN_FOOT || c.kind == SiteKind.HARBOUR ? List.of() : SiteFeature.near(c.x, c.z, reachOf(c));
-            if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reachOf(c), c.n, c.by, hi, mean, c.seed, area, rivers));
+            // each search reads the finished ground of the one coarse cell that holds the point
+            if (!c.sea()) site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, reachOf(c), c.n, c.by, hi, mean, c.seed, area, c.kind));
             else {
-                for (SiteFeature f : rivers) {   // on the shore beside the river's mouth, the largest first
-                    if (f.kind() != SiteKind.RIVER_MOUTH) continue;
-                    SiteSearch.Site o = SiteSearch.best(new SiteSearch.Wish((int) f.x(), (int) f.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area, List.of(f)));
-                    if (o != null && o.kind() == SiteKind.RIVER_MOUTH && (site == null || o.score() > site.score())) site = o;
+                if (c.kind == SiteKind.RIVER_MOUTH) {   // on the shore beside the river's mouth
+                    site = SiteSearch.best(new SiteSearch.Wish(c.x, c.z, townReach(), c.n, c.by, hi, mean, c.seed, area, c.kind));
+                    if (site != null && site.kind() != SiteKind.RIVER_MOUTH) site = null;
                 }
+                java.util.Set<Long> cells = new java.util.HashSet<>();   // of the landing places, two at most
                 if (site == null) for (HarbourSites.Landing l : HarbourSites.landings(cx, cz, c.core, c.seed, area)) {
+                    long k = key(Math.floorDiv(l.x(), coarseBlocks()), Math.floorDiv(l.z(), coarseBlocks()));
+                    if (cells.size() == 2 && !cells.contains(k)) continue;
+                    cells.add(k);
                     // (the field the landing was found on has a point every 8 x scale blocks)
-                    site = SiteSearch.best(new SiteSearch.Wish(l.x(), l.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area, List.of()));
+                    site = SiteSearch.best(new SiteSearch.Wish(l.x(), l.z(), 16 * scale(), c.n, c.by, hi, mean, c.seed, area, SiteKind.HARBOUR));
                     if (site != null) break;
                 }
             }
         } catch (SiteSearch.NoGround e) {   // not decided: asked again the next time
-            if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
-            warned = true;
+            if (!warned && !LocalTerrainProvider.Behind.isCurrent()) {
+                LoggerFactory.getLogger(SettlementIndex.class).warn("The site of a settlement is not known", e);
+                warned = true;
+            }
             MISSED.get()[0] = true;
             return NONE;
         }
@@ -831,6 +839,29 @@ public final class SettlementIndex {
                 out.add(new Placed(toSettlement(wx, uz, c), shift));
             }
         return out;
+    }
+
+    /** A settlement of the list nobody knows yet where it stands, and the blocks from somewhere to where it may at the nearest. */
+    record Undecided(Placed place, int blocks) {
+    }
+
+    /** The nearest of them that may stand within {@code reach} blocks of (x, z), or null. Makes nothing. */
+    static Undecided undecidedNear(int x, int z, int reach) {
+        checkStamp();
+        final int C = cellBlocks(), r = (reach + maxReach()) / C + 1, cx0 = Math.floorDiv(x, C), cz0 = Math.floorDiv(z, C);
+        Undecided best = null;
+        for (int dz = -r; dz <= r; dz++)
+            for (int dx = -r; dx <= r; dx++) {
+                int ux = cx0 + dx, uz = cz0 + dz, wx = wrapCell(ux), shift = (ux - wx) * C;
+                Cand c = cand(wx, uz, false);
+                if (c == NONE) continue;
+                int may = reachOf(c), d = (int) Math.hypot(Math.max(0, Math.abs(c.x + shift - x) - may), Math.max(0, Math.abs(c.z - z) - may));
+                if (d > reach || best != null && d >= best.blocks || !kept(wx, uz, false)) continue;
+                Region g = region(wx, uz, false);
+                if (g != null && g.standing.get(Math.floorMod(uz, RC) * RC + Math.floorMod(wx, RC)) == null)
+                    best = new Undecided(new Placed(toSettlement(wx, uz, c), shift), d);
+            }
+        return best;
     }
 
     /**

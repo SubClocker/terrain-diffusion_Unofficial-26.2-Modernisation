@@ -17,5 +17,10 @@ public enum SiteKind {
     /** Where a river reaches the sea. */
     RIVER_MOUTH,
     /** A bay or a sheltered shore. */
-    HARBOUR
+    HARBOUR;
+
+    /** Whether a point of a river or lake makes this place, which the river courses show. */
+    public boolean byWater() {
+        return this != LAND && this != MOUNTAIN_FOOT && this != HARBOUR;
+    }
 }
