@@ -39,6 +39,8 @@ public final class TreeRecord {
     public float leanX, leanZ;
     /** Game time before which it need not be looked at; not kept. */
     long next;
+    /** It is due and waits for its turn; not kept. */
+    boolean waits;
 
     public boolean is(int flag) {
         return (flags & flag) != 0;

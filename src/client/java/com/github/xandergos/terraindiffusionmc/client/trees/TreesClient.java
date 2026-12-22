@@ -52,8 +52,9 @@ public final class TreesClient {
      * The colour of birch leaves, given to the game as every other leaf tint is (the texture is that of the resource
      * pack). The game has one dark olive for all birches; here they follow the colour of the leaves of the place, paler
      * and yellower, so that they also turn gold with the season. Where a resource pack has painted birch leaves in colours
-     * of their own ({@link CrownSprites#birchPainted}), they are shown as painted, for a tint over a green would make them
-     * dark; only the season moves them.
+     * of their own ({@link CrownSprites#birchToGrey}), they are shown as painted, for a tint over a green would make them
+     * dark; only the season moves them. A grey with a touch of some colour, as many packs have it (the pink one of Patrix),
+     * waits for its tint like the game's own, and the touch is taken out so that birches are as green there as elsewhere.
      */
     private static final class BirchLeaves implements BlockTintSource {
         private static final int SUMMER = FoliageColor.FOLIAGE_DEFAULT;
@@ -61,10 +62,17 @@ public final class TreesClient {
 
         private static int birch(int c) {
             int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
-            if (!CrownSprites.birchPainted) {
-                return 0xFF000000 | (int) (r * 0.62f + 0xDC * 0.38f) << 16 | (int) (g * 0.62f + 0xDC * 0.38f) << 8 | (int) (b * 0.62f + 0x78 * 0.38f);
+            float[] grey = CrownSprites.birchToGrey;
+            if (grey != null) {
+                return 0xFF000000 | tint(r * 0.62f + 0xDC * 0.38f, grey[0]) << 16 | tint(g * 0.62f + 0xDC * 0.38f, grey[1]) << 8 | tint(b * 0.62f + 0x78 * 0.38f, grey[2]);
             }
-            return 0xFF000000 | moved(r, SUMMER >> 16 & 255) << 16 | moved(g, SUMMER >> 8 & 255) << 8 | moved(b, SUMMER & 255);
+            int green = moved(g, SUMMER >> 8 & 255);
+            // blue never gains on green, or leaves that yellow would turn pink
+            return 0xFF000000 | moved(r, SUMMER >> 16 & 255) << 16 | green << 8 | Math.min(green, moved(b, SUMMER & 255));
+        }
+
+        private static int tint(float c, float grey) {
+            return Math.min(255, (int) (c * grey));
         }
 
         /** White, which leaves the painted colour as it is, less what the leaves of the place have lost since summer. */
@@ -74,7 +82,7 @@ public final class TreesClient {
 
         @Override
         public int color(BlockState state) {
-            return CrownSprites.birchPainted ? 0xFFFFFFFF : birch(leaves.color(state));
+            return CrownSprites.birchToGrey == null ? 0xFFFFFFFF : birch(leaves.color(state));
         }
 
         @Override
