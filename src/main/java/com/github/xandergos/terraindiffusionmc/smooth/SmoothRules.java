@@ -11,6 +11,7 @@ import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.BaseCoralWallFanBlock;
 import net.minecraft.world.level.block.BaseFireBlock;
 import net.minecraft.world.level.block.BigDripleafBlock;
 import net.minecraft.world.level.block.Block;
@@ -18,6 +19,7 @@ import net.minecraft.world.level.block.CarpetBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.MossyCarpetBlock;
 import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.RedstoneWallTorchBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
@@ -131,7 +133,13 @@ public final class SmoothRules {
     /** Whether a block lies against the faces of the blocks around it: vines, lichen, fire, a torch on a wall. */
     public static boolean clings(BlockState state) {
         Block b = state.getBlock();
-        return b instanceof VineBlock || b instanceof MultifaceBlock || b instanceof WallTorchBlock || b instanceof BaseFireBlock || b instanceof MossyCarpetBlock;
+        return b instanceof VineBlock || b instanceof MultifaceBlock || b instanceof BaseFireBlock || b instanceof MossyCarpetBlock || hangs(state);
+    }
+
+    /** Whether a block hangs on one side of another: torches on a wall, fans of coral. */
+    public static boolean hangs(BlockState state) {
+        Block b = state.getBlock();
+        return b instanceof WallTorchBlock || b instanceof RedstoneWallTorchBlock || b instanceof BaseCoralWallFanBlock;
     }
 
     /** Whether a block lies flat on the whole top of the one below: snow, a carpet. */

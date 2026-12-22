@@ -41,7 +41,8 @@ import java.util.Set;
 public final class SmoothDrawing {
     private static final Logger LOG = LoggerFactory.getLogger(SmoothDrawing.class);
     /** Blocks whose top is another matter than their body. */
-    private static final Set<Block> TURF = Set.of(Blocks.GRASS_BLOCK, Blocks.PODZOL, Blocks.MYCELIUM, Blocks.CRIMSON_NYLIUM, Blocks.WARPED_NYLIUM);
+    private static final Set<Block> TURF = Set.of(Blocks.GRASS_BLOCK, Blocks.PODZOL, Blocks.MYCELIUM, Blocks.CRIMSON_NYLIUM, Blocks.WARPED_NYLIUM,
+            Blocks.DIRT_PATH);
     /** How far from a changed block sections have to be built again: grass and light look one block further than the surface. */
     private static final int AROUND = SurfaceShape.REACH + 1;
 
@@ -133,6 +134,10 @@ public final class SmoothDrawing {
                 if (top == null || q.materialInfo().isTinted() && !top.isTinted()) {
                     top = q.materialInfo();
                 }
+            }
+            // a path's top lies a little below the edge of its block
+            for (BakedQuad q : top == null ? part.getQuads(null) : List.<BakedQuad>of()) {
+                top = q.direction() == Direction.UP ? q.materialInfo() : top;
             }
             for (BakedQuad q : part.getQuads(Direction.DOWN)) {
                 if (soil == null) {

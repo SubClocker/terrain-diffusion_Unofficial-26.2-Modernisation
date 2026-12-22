@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.client.smooth;
 
 import com.github.xandergos.terraindiffusionmc.client.foliage.FoliageDetail;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothRules;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothTerrain;
 import com.github.xandergos.terraindiffusionmc.smooth.SurfaceShape;
 import net.fabricmc.fabric.api.client.model.loading.v1.wrapper.WrapperBlockStateModel;
@@ -11,7 +12,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.HorizontalDirectionalBlock;
-import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
@@ -22,12 +22,12 @@ final class ClingingModel extends WrapperBlockStateModel {
     private static final ThreadLocal<float[]> MOVES = ThreadLocal.withInitial(() -> new float[24]);
     private static final ThreadLocal<int[]> CORNER = ThreadLocal.withInitial(() -> new int[SurfaceShape.VALUES]);
 
-    /** The side of the block a torch hangs on; null for what lies against any side. */
+    /** The side of the block a torch or a fan of coral hangs on; null for what lies against any side. */
     private final @Nullable Direction behind;
 
     ClingingModel(BlockStateModel wrapped, BlockState state) {
         super(wrapped);
-        behind = state.getBlock() instanceof WallTorchBlock ? state.getValue(HorizontalDirectionalBlock.FACING).getOpposite() : null;
+        behind = SmoothRules.hangs(state) ? state.getValue(HorizontalDirectionalBlock.FACING).getOpposite() : null;
     }
 
     @Override

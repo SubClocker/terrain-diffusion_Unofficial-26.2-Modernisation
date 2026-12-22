@@ -12,6 +12,8 @@ import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.FlowerBedBlock;
+import net.minecraft.world.level.block.LeafLitterBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -82,10 +84,24 @@ final class StandingModel extends WrapperBlockStateModel {
         if (!top.read(s, x, y, z)) {
             return false;
         }
+        if (state.getBlock() instanceof LeafLitterBlock || state.getBlock() instanceof FlowerBedBlock) {
+            // spread over the whole top: each point goes with its place on it
+            emitter.pushTransform(q -> {
+                for (int i = 0; i < 4; i++) {
+                    float a = Math.clamp(q.x(i), 0f, 1f), b = Math.clamp(q.z(i), 0f, 1f);
+                    q.pos(i, q.x(i) + top.at(a, b, 0), q.y(i) + top.at(a, b, 1), q.z(i) + top.at(a, b, 2));
+                }
+                return true;
+            });
+            return true;
+        }
+        // every edge that stands upright moves up or down as a whole, so what is wide neither floats nor sinks at one end
         Vec3 off = state.getOffset(pos);
-        float up = top.height(0.5f + (float) off.x, 0.5f + (float) off.z) - 1;
+        float ox = (float) off.x, oz = (float) off.z;
         emitter.pushTransform(q -> {
-            q.translate(0, up, 0);
+            for (int i = 0; i < 4; i++) {
+                q.pos(i, q.x(i), q.y(i) + top.height(Math.clamp(q.x(i), 0f, 1f) + ox, Math.clamp(q.z(i), 0f, 1f) + oz) - 1, q.z(i));
+            }
             return true;
         });
         return true;

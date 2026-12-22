@@ -67,11 +67,13 @@ final class SmoothModel extends WrapperBlockStateModel {
         boolean soil = turf != null || state.is(BlockTags.DIRT);
         // beside built blocks and trunks the ground keeps its steps; their sides are turf all the same
         boolean seam = (bits & SmoothCells.GROUND) != 0 && !cullTest.test(Direction.UP) && ClientSettings.smoothBorders() && borders(faces.border, s, level, pos, state);
-        if (!moved && !seam && !(soil && faces.sideShows())) {
+        boolean low = (bits & SmoothCells.GROUND) != 0 && !state.isSolidRender();
+        if (!moved && !seam && !low && !(soil && faces.sideShows())) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
         faces.wear(-1);
+        faces.low(low);
         if (soil) {
             TextureAtlasSprite stone = faces.wall() ? rock(faces, s, pos) : null;
             if (turf != null) {
@@ -141,7 +143,7 @@ final class SmoothModel extends WrapperBlockStateModel {
 
     /** Which of two kinds of ground reaches over the other where they meet: what grows over what is loose, that over soil, rock under all. */
     private static int rank(BlockState state) {
-        int kind = model(state) instanceof SmoothModel m && m.turf != null || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.PALE_MOSS_BLOCK) ? 3
+        int kind = model(state) instanceof SmoothModel m && m.turf != null && !state.is(Blocks.DIRT_PATH) || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.PALE_MOSS_BLOCK) ? 3
                 : (SmoothRules.bits(state) & SmoothCells.ROCK) != 0 ? 0 : state.is(BlockTags.DIRT) || state.is(Blocks.DIRT_PATH) ? 1 : 2;
         return kind << 24 | BuiltInRegistries.BLOCK.getId(state.getBlock());
     }

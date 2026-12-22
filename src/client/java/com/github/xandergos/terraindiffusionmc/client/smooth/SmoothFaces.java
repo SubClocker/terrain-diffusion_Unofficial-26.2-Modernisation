@@ -62,6 +62,8 @@ final class SmoothFaces implements QuadTransform {
     /** 0: as the block has it; 1: turf all over; 2: soil or the wall's rock all over; 3: the wall's rock under the fringe of the turf. By side. */
     private final int[] paint = new int[6];
     private int wear;
+    /** Whether the block's top lies a little below the edge of its cube, as a trodden path's: it is drawn level with the ground around it. */
+    private boolean low;
     /** Cuts the block's top where other ground reaches over it. */
     final GroundBorder border = new GroundBorder();
 
@@ -96,6 +98,7 @@ final class SmoothFaces implements QuadTransform {
         }
         java.util.Arrays.fill(seen, 0);
         java.util.Arrays.fill(paint, 0);
+        low = false;
         turf = null;
         stone = null;
         border.clear();
@@ -129,6 +132,7 @@ final class SmoothFaces implements QuadTransform {
             }
         }
         java.util.Arrays.fill(paint, 0);
+        low = false;
         turf = null;
         border.clear();
         return moved;
@@ -155,6 +159,10 @@ final class SmoothFaces implements QuadTransform {
         }
         float t = Math.clamp((hollow - 45) / 200f, 0f, 1f);
         return 1 - 0.5f * t * (2 - t);
+    }
+
+    void low(boolean low) {
+        this.low = low;
     }
 
     /** How much the wider ground at a side of the block faces up, 0 for a wall, 1 for level ground. */
@@ -242,6 +250,11 @@ final class SmoothFaces implements QuadTransform {
         if (q.cullFace() != null && hidden.test(q.cullFace())) {
             // the renderer asks this too, but only after the quad has lost its face here
             return false;
+        }
+        for (int i = 0; low && i < 4; i++) {
+            if (q.y(i) > 0.9f) {
+                q.pos(i, q.x(i), 1, q.z(i));
+            }
         }
         boolean piece = border.emitting();
         Direction face = piece ? Direction.UP : q.cullFace() != null ? q.cullFace() : q.lightFace();
