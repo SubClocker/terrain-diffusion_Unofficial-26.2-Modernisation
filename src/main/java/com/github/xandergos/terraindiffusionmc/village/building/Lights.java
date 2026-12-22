@@ -294,14 +294,36 @@ final class Lights {
             double j1 = 1.5 * k.roll(170), j2 = 1.5 * k.roll(171), j3 = 1.8 * k.roll(172), j4 = 1.6 * k.roll(173);
             double a = left != (v == 2) ? gx1 + 1.2 : gx0 - 0.8, o = left != (v == 2) ? gx0 : gx1 + 0.5, s = Math.signum(a - o);
             dyke(new double[]{a - s * j1, gz - 1}, new double[]{a + s * 0.5 * j2, gz + 2.4}, new double[]{a - s * j3, gz1 + 0.4}, new double[]{(a + o) / 2, gz1 + 1.2 + 0.8 * j4}, new double[]{o + s * 0.5 * j1, gz1 + 0.2 + 0.4 * j2});
-            yard.bed(Math.min(gx0, gx1) + 2, gz + 1, gx1 - 3, Math.min(gz + 3, gz1 - 1));
-            if (gz1 - gz > 4) yard.line(gx0 + 2, gx0 + 5, gz1 - 1);
+            bed(Math.min(gx0, gx1) + 2, gz + 1, gx1 - 3, Math.min(gz + 3, gz1 - 1));
+            if (gz1 - gz > 4) line(gx0 + 2, gx0 + 5, gz1 - 1);
         }
         int qx = left ? w - 4 : 1, qz = tz - r - 2;
         if (v != 2 && k.roll(158) < 0.5) cistern(left ? hx - 4 > gate ? hx - 4 : w - 4 : hx + hw + 1 < gate - 3 ? hx + hw + 1 : 1, hz + hd + 1);
         if (k.roll(156) < 0.5) flag(qx, qz); else bell(qx + 1, qz);
         boulders(cx, tz, r - 0.5, r + 4, 26);
         parapet(tz - r, base);
+    }
+
+    /** A bed of vegetables where the ground is nearly level: it is dug even, a step up or down at its edge. */
+    private void bed(int x0, int z0, int x1, int z1) {
+        int lo = 99, hi = -99;
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) { int g = k.ground(x, z); lo = Math.min(lo, g); hi = Math.max(hi, g); }
+        if (hi - lo > 2 || lo < -20) return;
+        int at = (lo + hi + 1) / 2;
+        for (int x = x0; x <= x1; x++) for (int z = z0; z <= z1; z++) {
+            if (k.drawn(x, at - 1, z) || k.drawn(x, at, z)) continue;
+            for (int y = k.ground(x, z) - 1; y < at - 1; y++) k.set(x, y, z, B("dirt"));
+            for (int y = at; y <= hi; y++) k.set(x, y, z, Frame.AIR);
+        }
+        k.lift(at, () -> yard.bed(x0, z0, x1, z1));
+    }
+
+    /** A washing line between two posts that stand equally high. */
+    private void line(int x0, int x1, int z) {
+        int g = k.ground(x0, z);
+        if (g != k.ground(x1, z) || g < -20) return;
+        for (int x = x0; x <= x1; x++) if (k.ground(x, z) > g || k.drawn(x, g - 1, z)) return;
+        k.lift(g, () -> yard.line(x0, x1, z));
     }
 
     /** Row of the tower's floor: two courses of the plinth above the ground before its door, one above the highest ground under it. */
@@ -334,18 +356,18 @@ final class Lights {
         BlockState roof = l.p.dressedSlab();
         int x = x0, turn = (z0 + z1) / 2;
         for (int z = z0; z <= z1; z++) {
-            int y = z1 - z < base ? base - (z1 - z) : 0;
+            int y = z1 - z < base ? base - (z1 - z) : 0, high = z1 - z > 0 && z1 - z <= base ? 4 : 3;   // more air over the steps
             int from = x, to = z == turn ? x1 : x;
             for (int i = Math.min(from, to) - 1; i <= Math.max(from, to) + 1; i++) {
                 boolean in = i >= Math.min(from, to) && i <= Math.max(from, to);
                 for (int j = Math.max(-30, Math.min(-1, k.ground(i, z) - 2)); j < y; j++) k.set(i, j, z, j == y - 1 && in ? tread : l.stone.at(i, j, z));
-                for (int j = y; j < y + 3; j++) if (in || !(k.drawn(i, j, z) && k.free(i, j, z) && passed(i, z, x0, x1, turn))) k.set(i, j, z, in ? Frame.AIR : j == y + 1 && (z - z0) % 4 == 3 && z != turn ? l.pane : l.stone.at(i, j, z));
-                k.set(i, y + 3, z, in ? tread : roof);
-                for (int j = y + 4; j < k.ground(i, z) + 1; j++) k.set(i, j, z, Frame.AIR);
+                for (int j = y; j < y + high; j++) if (in || !(k.drawn(i, j, z) && k.free(i, j, z) && passed(i, z, x0, x1, turn))) k.set(i, j, z, in ? Frame.AIR : j == y + 1 && (z - z0) % 4 == 3 && z != turn ? l.pane : l.stone.at(i, j, z));
+                k.set(i, y + high, z, in ? tread : roof);
+                for (int j = y + high + 1; j < k.ground(i, z) + 1; j++) k.set(i, j, z, Frame.AIR);
             }
             if (y > 0 && y < base) k.set(x, y - 1, z, tread);
-            if (z1 - z < base && z1 - z > 0 && base > 1) k.set(z >= turn ? x1 : x, y, z, stair(step, Direction.SOUTH, false));
-            if ((z - z0) % 5 == 2) k.set(z >= turn ? x1 : x, y + 2, z, hanging(B("lantern")));
+            if (z1 - z <= base && z1 - z > 0) k.set(z >= turn ? x1 : x, y, z, stair(step, Direction.SOUTH, false));
+            if ((z - z0) % 5 == 2 && z1 - z > base) k.set(z >= turn ? x1 : x, y + 2, z, hanging(B("lantern")));
             x = to;
         }
         int s = x1 >= x0 ? -1 : 1;
@@ -370,7 +392,9 @@ final class Lights {
     // ================================================================================================= the light at a harbour mouth
 
     /** Whether the bottom of a column lies under water when its top is at row {@code y}. */
-    private boolean wet(int x, int z, int y) { return y <= -2 && k.ground(x, z) <= y; }
+    private boolean wet(int x, int z, int y) {
+        return y <= -1 - Math.max(1, k.s.floors()) && k.ground(x, z) <= y;   // a mole that carries on a quay may lie higher over the water than one block
+    }
 
     /** Masonry from the bed of the sea, or the ground, up to a row. */
     private void pile(int x, int z, int top, Paint p) { for (int y = Math.max(-30, Math.min(top, k.ground(x, z) - 2)); y <= top; y++) k.set(x, y, z, p.at(x, y, z)); }
@@ -431,7 +455,7 @@ final class Lights {
         t.stand(c, hz, 1, Direction.NORTH);
         // ---- down to the boats, gear
         int bx = c + s * R;
-        for (int y = -4; y < 0; y++) if (k.ground(bx + s, hz) <= y + 1) k.set(bx + s, y, hz, facing(B("ladder"), s > 0 ? Direction.EAST : Direction.WEST).trySetValue(BlockStateProperties.WATERLOGGED, wet(bx + s, hz, y)));
+        for (int y = -3 - Math.max(1, k.s.floors()); y < 0; y++) if (k.ground(bx + s, hz) <= y + 1) k.set(bx + s, y, hz, facing(B("ladder"), s > 0 ? Direction.EAST : Direction.WEST).trySetValue(BlockStateProperties.WATERLOGGED, wet(bx + s, hz, y)));
         for (int o = -2; o <= 2; o += 4) k.set(bx - (Math.abs(o) > 1 && !t.in(Tower.full(R), s * R, o) ? s : 0), 0, hz + o, poor ? log : l.p.dressedWall());
         k.set(c + s * (R - 1), 0, hz - 3, Inside.barrel());
         k.set(c + s * (R - 2), 0, hz - 4, Inside.barrel());
@@ -494,13 +518,13 @@ final class Lights {
             pile(cx + x, cz + z, top, (xx, yy, zz) -> rock(xx, yy, zz));
             for (int y = 0; y < Math.min(14, k.ground(cx + x, cz + z) + 1); y++) if (r < 9.5) k.set(cx + x, y, cz + z, Frame.AIR);
         }
-        t.rock(cx, cz, base, Direction.NORTH, up);
-        for (int s = 0; s < n; s++) { int m = s % 2 == 0 ? 1 : -1, y0 = up + 4 * s, ss = s; k.lift(y0, () -> storey(cx, cz, ss, m, 0, n)); }
         for (int x = cx - 1; x <= cx + 1; x++) {   // the step where a boat can lie in calm weather
             for (int z = 1; z < 4; z++) { pile(x, z, -1, foot); for (int y = 0; y < 3; y++) k.set(x, y, z, Frame.AIR); }
             k.set(x, -2, 0, stair(step, Direction.SOUTH, false).trySetValue(BlockStateProperties.WATERLOGGED, k.ground(x, 0) < -1));
             pile(x, 0, -3, foot);
         }
+        t.rock(cx, cz, base, Direction.NORTH, up);
+        for (int s = 0; s < n; s++) { int m = s % 2 == 0 ? 1 : -1, y0 = up + 4 * s, ss = s; k.lift(y0, () -> storey(cx, cz, ss, m, 0, n)); }
         k.set(cx + 1, 0, 2, l.p.dressedWall());
         k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
     }
@@ -658,8 +682,8 @@ final class Lights {
         trail(0, new int[]{door, 0}, new int[]{door, 1});
         k.doorAt(door, -1, BuildingCatalogue.DOOR_FRONT);
         dyke(new double[]{0.5, 9}, new double[]{0.8, k.d - 3.5}, new double[]{5, k.d - 0.6}, new double[]{w - 1.2, k.d - 1.4}, new double[]{w - 0.6, 12});
-        yard.bed(3, 13, 7, 14);
-        yard.line(w - 7, w - 3, 13);
+        bed(3, 13, 7, 14);
+        line(w - 7, w - 3, 13);
         if (k.roll(156) < 0.5) flag(w - 2, 1); else bell(w - 2, 0);
         boulders(cx, k.d + 1, 3, 7, 12);
     }

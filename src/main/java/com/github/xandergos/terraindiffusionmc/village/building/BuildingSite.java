@@ -37,7 +37,7 @@ import net.minecraft.core.Direction;
  * @param joinBack    corner houses: a neighbour touches the back
  * @param light       lights for ships: height of the lantern's floor above the tower's floor (tall on flat shores, low on cliffs), 0 from the
  *                    seed; plus 100 times one more than the day mark (0..24) where that is not to follow from the place (see {@link LightPlan})
- * @param floors      storeys wanted, ground floor included, 0 from the seed; the design takes the nearest it can
+ * @param floors      storeys wanted, ground floor included, 0 from the seed; the design takes the nearest it can; for a harbour light the blocks from the water up to its deck, 0 as 1
  * @param arcade      houses on a square: the first rows of the ground floor are a covered walk behind piers, open to joined neighbours
  */
 public record BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
