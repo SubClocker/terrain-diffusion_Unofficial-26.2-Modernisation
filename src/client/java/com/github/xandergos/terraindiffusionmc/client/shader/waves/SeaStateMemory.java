@@ -73,9 +73,11 @@ public final class SeaStateMemory {
      * @param zg           ground height (m above sea level) per cell, may be null (the depth below sea level for an
      *                     older server without {@code depth})
      * @param depth        mean water depth over the cell's water (m), may be null
+     * @param way          the way the server's wind sea goes (degrees from east towards south; NaN or null: the wind's), which
+     *                     along a coast is a slant towards the shore
      */
     public float[] step(long gameTick, int ox, int oz, int cell, int nx, int nz, float[] u10, float[] v10,
-                        float[] hsT, float[] tpT, float[] kind, float[] zg, float[] depth) {
+                        float[] hsT, float[] tpT, float[] kind, float[] zg, float[] depth, float[] way) {
         double dTau = lastTick == Long.MIN_VALUE ? 0 : Math.max(0, Math.min(2000, gameTick - lastTick)) * TAU_PER_TICK;
         lastTick = gameTick;
         int n = nx * nz;
@@ -87,7 +89,7 @@ public final class SeaStateMemory {
             for (int i = 0; i < nx; i++) {
                 int k = i + j * nx;
                 double u = nan0(u10[k]), v = nan0(v10[k]);
-                double speed = Math.hypot(u, v), dirW = Math.atan2(v, u);
+                double speed = Math.hypot(u, v), dirW = way != null && Float.isFinite(way[k]) ? Math.toRadians(way[k]) : Math.atan2(v, u);
                 int kd = kind == null || Float.isNaN(kind[k]) ? 0 : Math.round(kind[k]);
                 double fetch = fetchOf(kd);
                 double hsTarget, tpTarget;
@@ -147,7 +149,7 @@ public final class SeaStateMemory {
     /** Old step signature (no depth field). */
     public float[] step(long gameTick, int ox, int oz, int cell, int nx, int nz, float[] u10, float[] v10,
                         float[] hsT, float[] tpT, float[] kind, float[] zg) {
-        return step(gameTick, ox, oz, cell, nx, nz, u10, v10, hsT, tpT, kind, zg, null);
+        return step(gameTick, ox, oz, cell, nx, nz, u10, v10, hsT, tpT, kind, zg, null, null);
     }
 
     /**
@@ -252,7 +254,7 @@ public final class SeaStateMemory {
 
     /** Fetch (m) a kind of water gives when the server sends none (ClientWeather.seaAt). */
     static double fetchOf(int kind) {
-        return kind == 1 ? 200_000 : kind == 2 ? 5_000 : kind == 3 ? 200 : 0;
+        return kind == 1 ? com.github.xandergos.terraindiffusionmc.weather.core.TerrainIndices.OPEN_SEA_M : kind == 2 ? 5_000 : kind == 3 ? 200 : 0;
     }
 
     /** Size of the water body swell leaves at its group velocity (m). */

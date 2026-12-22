@@ -225,7 +225,10 @@ public class TreeShapeCheck {
                 round++;
                 if (Math.abs(dx) < 2 && Math.abs(dy) < 2 && Math.abs(dz) < 2) beside++;
             }
-            if (beside == 0 && round < 12) bad[2]++;
+            if (beside == 0 && round < 12) {
+                bad[2]++;
+                if (Boolean.getBoolean("show")) System.out.println("    bare end of " + f.id + " " + g.height() + " high at " + x + " " + y + " " + z);
+            }
         }
         int[] layer = new int[H];
         for (int i = 0; i < g.leavesCount; i++) {

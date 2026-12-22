@@ -40,7 +40,7 @@ public final class GcmService {
     static final double MAX_CATCHUP_DAYS = 10;
     /** Earth's rotation rate: the planet's (its radius is the planet's own circumference / 2 pi). */
     static final double OMEGA = 7.292e-5;
-    static final int FILE_VERSION = 1;
+    static final int FILE_VERSION = 2;   // 2: the land has the planet's own seasons
 
     private static volatile GcmService INSTANCE;
 

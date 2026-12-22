@@ -18,12 +18,7 @@
 #if !defined TD_PHOTON_SURF_INCLUDED
 #define TD_PHOTON_SURF_INCLUDED
 
-#if !defined TD_CAMERA_INT_DECLARED
-#define TD_CAMERA_INT_DECLARED
-uniform ivec3 cameraPositionInt;
-uniform vec3 cameraPositionFract;
-#endif
-uniform vec4 uRiverBox;          // the river texture's NW corner (xy, blocks, relative to the camera's block), its size (z, blocks; 0 none), the waves' clock in cycles of 3.2 s (w)
+#include "/include/td/td_photon_lee.glsl"
 
 float td_foam_hash(ivec2 p, uint salt) {
     uint h = uint(p.x) * 0x8da6b343u ^ uint(p.y) * 0xd8163841u ^ salt * 0xcb1ab31fu;
@@ -129,6 +124,7 @@ in vec4 td_surf0;   // foam, air, thickness (blocks), kind
 in vec4 td_surf1;   // u, v, 1 on the surf mesh (spray: 1 + the size of the puff), 1 spray (on the sand: -1 - its g)
 in vec3 td_surf_normal;
 in vec2 td_surf_drift;   // how far the waves have carried the water here from its place (x, z, blocks)
+in vec3 td_surf_bed;     // the ground's colour (its reflectance) as it lies wet under the water
 
 // (the grain of the spray's mist changes from frame to frame: temporal anti-aliasing makes it smooth)
 #if !defined TD_SURF_FRAME   // (the program declares the frame counter)
@@ -143,9 +139,11 @@ in vec2 td_surf_drift;   // how far the waves have carried the water here from i
 bool td_surf_on() { return td_surf1.z > 0.5; }
 bool td_surf_sand() { return td_surf1.w < -0.5; }
 
-// How far this is the thrown lip: thin, its kind near 0.12.
+// How far this is the thrown lip: its kind near 0.12 (as it is, too, somewhere at the sheet's border), and thin or high over
+// the sea's level (td_surf_layer tells), as its thick root is and all of it before it is thrown.
+float td_surf_hangs = 0.0;
 float td_surf_lip() {
-    return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, 0.17, td_surf0.w)) * (1.0 - smoothstep(0.8, 1.6, td_surf0.z));
+    return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, mix(0.17, 0.25, td_surf_hangs), td_surf0.w)) * max(1.0 - smoothstep(0.8, 1.6, td_surf0.z), td_surf_hangs);
 }
 
 // Photon looks straight through the water at what is drawn behind it. At a flat view that line passes over the edge of
@@ -154,13 +152,25 @@ float td_surf_lip() {
 // and what is left of the refraction's offset, which Photon makes as long as the straight line.
 float td_surf_missed = 0.0, td_surf_way = 0.0, td_surf_bent = 1.0;
 
+float td_surf_veil = 0.0;    // how much of what is drawn behind the lip it hides
 float td_surf_eye = 100.0;   // how far this is from the eye (blocks)
+float td_surf_behind = 0.0;  // cosine between the surface's direction and the line of sight: above 0 it is seen from inside the water
 
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
+    if (td_surf1.w > 0.5) {   // (spray: drops in the air, no water to look into)
+        layer_dist = 0.0;
+        return;
+    }
     vec3 up = normalize(td_surf_normal);
-    float n = abs(dot(up, direction_world)), z = td_surf0.z, raw = layer_dist, tilt = 1.0 - abs(up.y);
+    td_surf_behind = dot(up, direction_world);
+    float n = abs(td_surf_behind), z = td_surf0.z, raw = layer_dist, tilt = 1.0 - abs(up.y);
+    if (td_surf_sand()) {   // (a film on the blocks, as clear as it is thin)
+        layer_dist = min(raw, 0.5 * z / max(n, 0.3));
+        return;
+    }
+    td_surf_hangs = smoothstep(0.4, 0.9, direction_world.y * td_surf_eye + float(cameraPositionInt.y) + cameraPositionFract.y - (uSeaLevelY - 0.111));
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
     // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
@@ -171,27 +181,42 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // the film on the sand; twelve blocks is as deep as the mesh tells: from there on it is the way down to the ground, as in
     // the open water beside)
     layer_dist = min(whole, max(z + 60.0 * smoothstep(9.0, 11.7, z) + body, 4.0 * smoothstep(0.1, 0.5, tilt) * smoothstep(0.10, 0.14, z)) / max(n, 0.18));
-    if (td_surf_sand()) return;
     // (0.12 and thin: the thrown lip, under which there is air; else water down to the ground, running out into the open
     // sea's from 0.17 down)
     float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - td_surf_lip());
-    // (through the thrown lip shows the wave behind it, not the bare ground and its ledges)
+    // (through the lip shows the wave behind it in the shade of the tube, not the ground in the sun or the sky: td_surf_body;
+    // from under it, half of what comes through is daylight)
+    td_surf_veil = smoothstep(0.0, 0.3, td_surf_lip()) * mix(0.6, 0.92, smoothstep(-0.3, 0.10, up.y));
+    // (and who looks level or upwards at a wave's face looks into the wave, not at the sky behind it)
+    // (looking up, also where it bends over: at its outline against the sky)
+    td_surf_veil = max(td_surf_veil, 0.92 * ground * smoothstep(-0.25, 0.0, direction_world.y) * max(1.0 - smoothstep(0.3, 0.7, up.y), smoothstep(-0.02, 0.03, direction_world.y)));
+    td_surf_veil *= smoothstep(-0.08, 0.0, -td_surf_behind);
     layer_dist = max(layer_dist, mix(0.7 * whole, 6.0, smoothstep(1.0, 3.5, whole)) * smoothstep(0.05, 0.11, td_surf0.w));
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
     // a wave's face it is the way through the wave. In deep water it runs over into the straight way of the sea beside.
     float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), 1.3 * max(z - 0.1, 0.0) * steep + body);
-    even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep));   // (something nearer stands in it)
+    float sea = 1.0 - smoothstep(0.0, 0.10, td_surf0.w), down = max(-direction_world.y, 0.02);
+    float shallow = isEyeInWater == 1 ? 0.0 : ground * (1.0 - sea) * smoothstep(0.1, 0.3, z) * (1.0 - smoothstep(5.0, 11.0, z));
+    // A sandy bed falls off evenly, the game's in steps, whose sides stand in the shade and throw one: a dark band along
+    // every step. So in shallow water it is drawn from the depth the mesh tells (td_surf_ground), wherever the block behind
+    // is the ground: what is seen lies on a face of the blocks' grid and not much more than a block over the bed. All that stands
+    // or swims in the water stays as it is.
+    vec3 seen = direction_world * (td_surf_eye + raw);
+    vec3 grid = abs(fract(seen + cameraPositionFract + 0.5) - 0.5);
+    float far = td_surf_eye + raw, block = max(step(min(grid.x, min(grid.y, grid.z)), 0.004 + 4e-6 * far * far), smoothstep(32.0, 40.0, far));
+    float bed = shallow * smoothstep(-0.1, 0.3, up.y) * smoothstep(0.0, 0.1, -td_surf_behind);
+    td_surf_missed = bed * block * (1.0 - smoothstep(1.3, 1.8, z - raw * down));
+    even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep) * (1.0 - td_surf_missed));   // (something nearer stands in it)
     layer_dist = mix(layer_dist, mix(even, max(even, raw), smoothstep(5.0, 11.7, z)), ground);
+    // (towards the sheet's border it is the open sea's: Photon's own straight way)
+    layer_dist = mix(layer_dist, raw, sea);
     if (isEyeInWater == 1) return;
-    float shallow = ground * smoothstep(0.1, 0.3, z) * (1.0 - smoothstep(5.0, 11.0, z));
     td_surf_way = even;
     // (nor on the roof of a tube, behind which there is no ground; at a flat view it always lands some blocks too far, over
     // whatever ledges are there, unless something stands in the way: then it ends in less than half the way down)
-    float down = max(-direction_world.y, 0.02), deep = raw * down / max(z, 0.1);
-    td_surf_missed = shallow * smoothstep(-0.1, 0.3, normalize(td_surf_normal).y)
-            * smoothstep(0.0, 0.1, -dot(normalize(td_surf_normal), direction_world))
-            * max(smoothstep(1.2, 2.4, deep), smoothstep(2.0, 4.5, z / down) * smoothstep(0.15, 0.45, deep));
+    float deep = raw * down / max(z, 0.1);
+    td_surf_missed = max(td_surf_missed, bed * max(smoothstep(1.2, 2.4, deep), smoothstep(2.0, 4.5, z / down) * smoothstep(0.15, 0.45, deep)));
     td_surf_bent = mix(1.0, clamp(z / clamp(raw, 0.1, 8.0), 0.0, 1.0), shallow);
 }
 
@@ -210,10 +235,11 @@ float td_surf_edge() {
             + 0.30 * (td_surf_vnoise(q * vec2(2.3, 1.1), 86u) - 0.5) + 0.12 * (td_surf_vnoise(q * vec2(7.0, 5.0), 87u) - 0.5);
 }
 
-// Wet sand, under the film the waves leave on it and under shallow water: what share of its light it loses.
+// Wet sand sends back about half the light dry sand does (Lekner and Dorf 1988: what is scattered in the film is turned
+// back into the ground): under the film the waves leave on it, and under water. The share of its light it loses.
 float td_surf_wet(float layer_dist) {
-    if (!td_surf_on() || td_surf1.w > 0.5) return 0.0;
-    float wet = 0.36 * (1.0 - smoothstep(0.3, 2.0, layer_dist));
+    if (td_surf1.w > 0.5) return 0.0;
+    float wet = mix(0.45, TD_WATER_WET, smoothstep(0.1, 1.0, layer_dist));
     return td_surf_sand() ? wet * smoothstep(0.0, 1.2, td_surf_edge()) : wet;
 }
 
@@ -221,10 +247,63 @@ float td_surf_wet(float layer_dist) {
 float td_surf_turbid() {
     if (!td_surf_on() || td_surf_sand() || td_surf1.w > 0.5) return 0.0;
     // (not where the water stands up in a wave: that is drawn from the clear water in front of it)
-    return 0.92 * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w)
+    // (thick where a wave has just stirred it up, in clouds that drift and tear; between them the ground shows)
+    vec2 q = td_surf1.xy;
+    float cloud = 0.6 * td_surf_vnoise(q * vec2(0.30, 0.17), 66u) + 0.4 * td_surf_vnoise(q * vec2(0.83, 0.47) + 3.0, 67u);
+    return (0.08 + 0.72 * smoothstep(0.35, 0.95, td_surf0.y * (0.55 + 0.9 * cloud))) * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w)
             * smoothstep(0.82, 0.96, abs(normalize(td_surf_normal).y));
 }
-const vec3 TD_SANDY = vec3(0.44, 0.42, 0.30);   // (its colour: the game's sand, wet, with some of the water's green)
+// (its colour: the ground's; over dark ground, where it is deep enough, that of the bubbles in it)
+vec3 td_surf_mud() { return max(td_surf_bed, 0.45 * smoothstep(0.15, 1.1, td_surf0.z) * TD_AERATED); }
+
+float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
+vec3 td_surf_wave = vec3(0.0, 1.0, 0.0);   // the water's normal at this pixel, its waves and ripples
+vec3 td_surf_focus = vec3(0.0);              // what the caustics add to the sun's light that comes back from the ground
+
+/*
+    The ground as it is seen through td_surf_way blocks of water, in light that came down through the water (the sun's share
+    of it: Photon tints that alone). Seen where the line of sight, bent by the waves at this pixel, comes down on it: so its
+    grain and its ripple marks sway with them. The grain is that of the game's blocks, sixteen pixels wide; the marks run along
+    the waves' crests, a hand to a step apart, here clear, there washed out.
+*/
+vec3 td_surf_ground() {
+    vec3 a = td_water_absorption(), v = normalize(td_wave_scene), n = td_surf_wave.y < 0.0 ? -td_surf_wave : td_surf_wave;
+    float z = td_surf0.z;
+    vec3 way = refract(v, n, 0.75);
+    vec2 to = way.xz * min(z / max(-way.y, 0.05), 4.0 * z), at = td_wave_scene.xz + to;
+    vec2 ax = dFdx(td_wave_scene.xz), ay = dFdy(td_wave_scene.xz), bx = dFdx(td_surf1.xy), by = dFdy(td_surf1.xy);
+    float grain = 0.0, fine = 1.0 - smoothstep(0.03, 0.10, td_wave_footprint);
+    if (fine > 0.0) {
+        vec2 p = (at + cameraPositionFract.xz) * 16.0;
+        grain = fine * (td_foam_hash(cameraPositionInt.xz * 16 + ivec2(floor(p)), 121u) - 0.5);
+    }
+    float marks = 0.0, seen = (1.0 - smoothstep(0.05, 0.12, td_wave_footprint)) * smoothstep(0.25, 0.7, z);
+    if (seen > 0.0) {
+        // (their place in the sheet's coordinates: how those change across the picture)
+        float det = ax.x * ay.y - ax.y * ay.x;
+        vec2 o = to + td_surf_drift, s = abs(det) > 1e-10 ? vec2(ay.y * o.x - ay.x * o.y, ax.x * o.y - ax.y * o.x) / det : vec2(0.0);
+        vec2 q = td_surf1.xy + bx * s.x + by * s.y;
+        float bend = 2.2 * td_surf_vnoise(q * vec2(0.35, 0.5), 122u) + 0.7 * td_surf_vnoise(q * vec2(1.3, 1.1), 123u);
+        float wave = fract(q.y * 2.6 + bend);
+        marks = seen * (smoothstep(0.0, 0.62, wave) - smoothstep(0.62, 1.0, wave) - 0.5) * smoothstep(0.35, 0.75, td_surf_vnoise(q * vec2(0.11, 0.23), 124u));
+    }
+    vec3 bed = td_surf_bed * (1.0 + 0.16 * grain + 0.14 * marks) * exp(-a * td_surf_way), down = exp(-a * 1.2 * z);
+#if defined TD_PHOTON_CAUSTICS_INCLUDED && defined WATER_CAUSTICS
+    if (td_surf_eye < 48.0 && z < 6.0) {
+        // (a wave stands higher than the sea's level, by which the sea is told from a lake)
+        float light = td_caustics(vec3(at.x, uSeaLevelY - 0.111 - float(cameraPositionInt.y) - cameraPositionFract.y - z, at.y), z, light_dir);
+        td_surf_focus = bed * down * (light - 1.0) * (1.0 - smoothstep(36.0, 48.0, td_surf_eye)) * (1.0 - smoothstep(3.5, 6.0, z));
+    }
+#endif
+    return bed * mix(vec3(1.0), down, 0.7);
+}
+
+// The water behind the lip as it sends back the light: the ground's colour through some blocks of it.
+vec3 td_surf_body() {
+    // (the thinner it is, the more of the light behind comes through; its streaks are thicker and thinner water)
+    float z = min(td_surf0.z, 2.0);
+    return (0.7 + 0.3 * td_surf_comb) * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (mix(2.6, 4.0, smoothstep(0.1, 0.9, z)) + 2.0 * z));
+}
 
 /*
     The short waves on the mesh are few, their long ones being the mesh's own shape: alone they would line up like a
@@ -252,11 +331,12 @@ vec2 td_surf_ripples(vec2 scene_xz, float rms, float footprint) {
     return g * rms;
 }
 
-float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
+float td_surf_rest = 0.0;   // mean square slope of those too fine for the pixels: they spread the sun's light on the face
 
 // The water a standing wave draws up its face is combed into streaks that run up and down it; n0: the mesh's normal.
 vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
-    float steep = smoothstep(0.12, 0.6, 1.0 - n0.y) * (1.0 - smoothstep(0.3, 0.8, td_surf0.x));
+    // (they run on over the lip that is drawn out of it)
+    float lip = smoothstep(0.0, 0.3, td_surf_lip()), steep = max(smoothstep(0.12, 0.6, 1.0 - n0.y), 0.85 * lip) * (1.0 - smoothstep(0.3, 0.8, td_surf0.x));
     if (steep <= 0.0) return n;
     vec2 q = td_surf1.xy, wide = vec2(td_surf_vnoise(q * vec2(0.31, 0.45), 91u), td_surf_vnoise(q * vec2(0.9, 0.7), 87u)) - 0.5;
     // (no two the same distance apart, wandering as they go up; much of them here, little there)
@@ -264,7 +344,8 @@ vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
     float slope = 0.0, k = 2.1, comb = 0.0, amp = 0.42, up = 0.16;
     for (int o = 0; o < 5; o++) {
         float seen = 1.0 - smoothstep(0.25, 0.6, footprint * k);
-        if (seen <= 0.0) break;
+        td_surf_rest += (1.0 - seen) * 0.0008;
+        if (seen <= 0.0) { k *= 2.1; continue; }
         vec2 s = q * vec2(k, up * k);
         float much = 0.35 + 1.3 * td_surf_vnoise(q * vec2(0.8, 0.55) * (1.0 + 0.7 * float(o)), 84u + uint(o));
         slope += seen * much * (td_surf_vnoise(s + vec2(0.12, 0.0), 92u + uint(o)) - td_surf_vnoise(s - vec2(0.12, 0.0), 92u + uint(o)));
@@ -282,9 +363,11 @@ vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
         float c = o == 0 ? 3.1 : 7.7, seen = 1.0 - smoothstep(0.25, 0.6, footprint * c);
         vec2 a = td_surf1.xy * c + 2.0 * wide + vec2(0.0, (o == 0 ? 0.9 : -1.4) * mod(TD_SURF_CLOCK, 1000.0));
         float m = td_surf_vnoise(a, 81u + uint(o));
+        td_surf_rest += (1.0 - seen) * 0.0014;
         r += seen * (o == 0 ? 1.0 : 0.6) * vec2(td_surf_vnoise(a + vec2(0.2, 0.0), 81u + uint(o)) - m, td_surf_vnoise(a + vec2(0.0, 0.2), 81u + uint(o)) - m);
     }
-    return normalize(n + (along * (slope * 0.14 + 0.22 * r.x) + climb * 0.22 * r.y) * steep);
+    td_surf_rest *= steep * steep;
+    return normalize(n + (along * (slope * mix(0.14, 0.34, lip) + 0.22 * r.x) + climb * 0.22 * r.y) * steep);
 }
 
 // Heaped round puffs that grow into each other (x, about 0..1) and the slope of them (yz).
@@ -354,7 +437,9 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     vec2 q = td_surf1.xy;
     vec2 warp = vec2(td_surf_vnoise(q * 1.1, 88u), td_surf_vnoise(q * 1.1 + 7.0, 88u)) + 0.45 * vec2(td_surf_vnoise(q * 3.7, 89u), td_surf_vnoise(q * 3.7 + 9.0, 89u));
     float fine = td_surf_vnoise(q * 9.0, 94u), near = 1.0 - smoothstep(0.03, 0.15, footprint);
-    float comb = td_surf_sand() ? 1.0 : smoothstep(0.10, 0.40, 1.0 - abs(normalize(td_surf_normal).y));
+    float comb = td_surf_sand() ? 1.0 : smoothstep(0.10, 0.40, 1.0 - abs(normalize(td_surf_normal).y)), face = comb;
+    // (in the last of the water the backwash draws it out into streaks towards the sea, here more, there less)
+    if (!td_surf_sand()) comb = max(comb, (1.0 - smoothstep(0.7, 1.9, td_surf0.z)) * smoothstep(0.30, 0.62, td_surf_vnoise(q * vec2(0.19, 0.11), 65u)));
     float lie = 1.0, run = 1.0;
     if (comb < 1.0) {
         float e1 = td_foam_cells(scene_xz, 1.1 * warp, 1.0, 93u), e2 = td_foam_cells(scene_xz, 2.6 * warp, 3.0, 97u);
@@ -363,10 +448,10 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     }
     if (comb > 0.0) {
         // (narrower on a face, where the streaks run from the trough to the crest)
-        vec2 s = td_surf_sand() ? vec2(2.0, 0.5) : vec2(2.5, 0.85);
+        vec2 s = td_surf_sand() ? vec2(1.7, 1.1) : vec2(2.5, 0.85);
         run = min(td_surf_net(q * s + 0.8 * warp, 90u), 0.05 + 0.6 * td_surf_net(q * s * vec2(2.4, 2.1) + 1.3 * warp, 91u));
         if (near > 0.0) run = mix(run, min(run + 0.10, 0.06 + 0.7 * td_surf_net(q * s * vec2(6.0, 3.6) + 1.9 * warp, 99u)), 0.7 * near);
-        run += 0.30 * (td_surf_vnoise(q * (td_surf_sand() ? vec2(8.0, 0.8) : vec2(7.0, 1.9)) + 1.5 * warp, 92u) - 0.5) + 0.12 * (fine - 0.5);
+        run += (td_surf_sand() ? 0.12 : 0.30) * (td_surf_vnoise(q * (td_surf_sand() ? vec2(8.0, 0.8) : vec2(7.0, 1.9)) + 1.5 * warp, 92u) - 0.5) + 0.12 * (fine - 0.5);
     }
     float e = mix(lie, run, comb);
     // (close to the eye: the bubbles that fray its edges)
@@ -374,11 +459,32 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     // much of it here, none there
     float d = density * (0.15 + 1.7 * smoothstep(0.15, 0.85, 0.6 * td_foam_patches(scene_xz, 1, 95u) + 0.4 * td_surf_vnoise(q * 0.35, 96u)));
     if (td_surf_sand()) d *= 0.15 + 1.1 * smoothstep(0.2, 0.8, td_surf_vnoise(q * vec2(0.23, 0.13), 96u));
-    else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip());   // (the lip is drawn out of the clear water of the face)
+    // (the streaks go up a face in bundles, no two as wide or as far apart)
+    else if (face > 0.0) d *= mix(1.0, 0.25 + 0.95 * smoothstep(0.30, 0.75, td_surf_vnoise(vec2(q.x * 0.85 + 1.4 * warp.x, q.y * 0.21), 69u)), face);
+    // (the lip is drawn out of the clear water of the face; its thin edge frays)
+    else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip() * smoothstep(0.3, 0.8, td_surf0.z));
     d = clamp(d, 0.0, 0.95);
     float t = 0.27 * pow(-log(1.0 - 0.97 * d), 0.74), soft = 0.035 + footprint * 0.5;
     // (thin foam lets the water through, the thickest threads do not)
     return (td_surf_sand() ? 0.60 : 0.85) * smoothstep(0.0, 0.05, d) * (1.0 - smoothstep(t - soft, t + soft, e)) * mix(0.55, 1.0, smoothstep(0.0, 0.10, t - e));
+}
+
+// Thick foam lies in heaps one to two steps wide and as high as a hand or two (blocks).
+float td_surf_heaps(vec2 q, uint salt) {
+    q += 0.7 * vec2(td_surf_vnoise(q * 0.7, salt + 1u), td_surf_vnoise(q * 0.7 + 5.0, salt + 1u));
+    return 0.26 * td_surf_lumps(q * 0.62, salt + 2u).x + 0.15 * td_surf_lumps(q * 1.45 + 3.0, salt + 3u).x;
+}
+
+// Their light: x how much of it they get (they stand in each other's sun, and little reaches the hollows between them), yz their
+// slope. sun: a block towards the sun in q's coordinates, up: how much its light rises on the way.
+vec3 td_surf_heaped(vec2 q, vec2 sun, float up, uint salt) {
+    float h = td_surf_heaps(q, salt), shade = 0.0;
+    for (int i = 1; i < 3; i++) {
+        float d = 0.22 * float(i * i);
+        shade = max(shade, td_surf_heaps(q + sun * d, salt) - h - d * up);
+    }
+    return vec3((1.0 - 0.45 * smoothstep(0.0, 0.10, shade)) * mix(0.70, 1.05, smoothstep(0.16, 0.36, h)),
+                vec2(td_surf_heaps(q + vec2(0.15, 0.0), salt), td_surf_heaps(q + vec2(0.0, 0.15), salt)) - h);
 }
 
 /*
@@ -407,24 +513,34 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
         }
     }
     float roll = smoothstep(0.66, 0.95, td_surf0.x);
+    // (which way the sun lies on the sheet: from how its place and its coordinates change across the picture)
+    vec2 ax = dFdx(td_wave_scene.xz), ay = dFdy(td_wave_scene.xz), bx = dFdx(td_surf1.xy), by = dFdy(td_surf1.xy);
     if (roll > 0.0) {
         vec2 q = td_surf1.xy + 0.35 * vec2(td_surf_vnoise(td_surf1.xy * 1.3, 83u), td_surf_vnoise(td_surf1.xy * 1.3 + 9.0, 84u));
         float speed = 8.0 * clamp((td_surf0.w - 0.25) * (1.0 / 0.24), 0.0, 1.0);
         vec4 f;
+        vec3 heap;
+        float det = ax.x * ay.y - ax.y * ay.x, flat_ = max(length(light_dir.xz), 0.05), up = light_dir.y / flat_;
+        vec2 to = light_dir.xz / flat_, s = abs(det) > 1e-10 ? vec2(ay.y * to.x - ay.x * to.y, ax.x * to.y - ax.y * to.x) / det : vec2(0.0);
+        vec2 sun = bx * s.x + by * s.y;
+        sun *= min(1.0, 1.5 / max(length(sun), 1e-3));
         if (speed < 0.2) {
             f = td_surf_froth(q, footprint, 100u);
+            heap = td_surf_heaped(q, sun, up, 140u);
         } else {
             float c = TD_SURF_CLOCK * (1.0 / 0.6), t = fract(c), w = 1.0 - abs(2.0 * t - 1.0), t2 = fract(c + 0.5);
             uint n = uint(int(floor(c)) & 63), n2 = uint(int(floor(c + 0.5)) & 63);
             vec4 f1 = td_surf_froth(q - vec2(0.0, speed * 0.6 * (t - 0.5)), footprint, 100u + 32u * n);
             vec4 f2 = td_surf_froth(q - vec2(0.0, speed * 0.6 * (t2 - 0.5)), footprint, 116u + 32u * n2);
+            heap = mix(td_surf_heaped(q - vec2(0.0, speed * 0.6 * (t2 - 0.5)), sun, up, 144u + 4u * n2),
+                       td_surf_heaped(q - vec2(0.0, speed * 0.6 * (t - 0.5)), sun, up, 400u + 4u * n), w);
             // (the mean of two patterns is flatter than either)
             f = (mix(f2, f1, w) - vec4(0.74, 0.5, 0.0, 0.0)) / sqrt(w * w + (1.0 - w) * (1.0 - w)) + vec4(0.74, 0.5, 0.0, 0.0);
         }
         // (a heap of lumps: their tops stand in the light, little of it gets down between them)
         float top = f.x - 0.74;
-        light = mix(light, clamp(0.94 + (top > 0.0 ? 0.70 : 1.55) * top + 0.58 * (f.y - 0.5), 0.35, 1.12), roll);
-        relief = mix(relief, -2.4 * f.zw, roll);
+        light = mix(light, clamp(0.94 + (top > 0.0 ? 0.70 : 1.55) * top + 0.58 * (f.y - 0.5), 0.35, 1.12) * heap.x, roll);
+        relief = mix(relief, -2.4 * f.zw - 5.0 * heap.yz, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
         foam = mix(foam, 1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin)), roll);
     }
@@ -444,7 +560,7 @@ bool td_surf_spray() {
     at += 0.7 * vec2(td_surf_vnoise(at * 1.3 + drift, 75u), td_surf_vnoise(at * 1.3 + 7.0 - drift, 75u));
     float n = 0.50 * td_surf_vnoise(at + drift, 72u) + 0.28 * td_surf_vnoise(at * 2.7 - drift, 73u) + 0.22 * td_surf_vnoise(at * 7.1 + 2.0 * drift, 76u);
     // (thick where the noise is high, thinning out from the middle)
-    float body = td_surf0.x * smoothstep(0.34, 0.80, n + 0.30 * (1.0 - r) - 0.45 * r * r), a = 0.75 * body * (1.0 - smoothstep(0.55, 1.0, r));
+    float body = td_surf0.x * smoothstep(0.38, 0.86, 1.9 * n - 0.45 + 0.30 * (1.0 - r) - 0.45 * r * r), a = 0.75 * body * (1.0 - smoothstep(0.55, 1.0, r));
     // drops: many small, few large, in two layers that lie askew; every row of cells shifted by its own amount
     for (int l = 0; l < 2; l++) {
         vec2 g = q * clamp((td_surf1.z - 1.0) * (l == 0 ? 11.0 : 23.0), 5.0, 40.0);
@@ -456,6 +572,7 @@ bool td_surf_spray() {
         float drop = 1.0 - smoothstep(size - 0.35 * wide, size + 0.65 * wide, length(f * vec2(1.0, 0.75)));
         a = max(a, 0.9 * drop * min(1.0, 2.0 * size / wide) * step(td_foam_hash(ivec2(i), 74u), 0.9 * body + 0.12 * td_surf0.x * (1.0 - r)));
     }
+    a *= smoothstep(0.6, 3.5, td_surf_eye);   // (before the very eye a puff is no cloud but a few drops)
     // The game draws its own water after this, and none behind a pixel that is kept: so the mist keeps pixels by lot,
     // as many as it is dense, and these cover most of what is behind them.
     if (td_foam_hash(ivec2(gl_FragCoord.xy) + ivec2(int(TD_SURF_FRAME) * 71, int(seed) * 37), 78u) * 0.75 > a) return false;
@@ -465,7 +582,16 @@ bool td_surf_spray() {
 
 // The pixel as it is drawn: wet ground is darker, spray is thin.
 void td_surf_out(inout vec4 color, float layer_dist) {
-    color.a = max(color.a, max(td_surf_wet(layer_dist), max(td_surf_turbid(), td_surf_missed)));
+    // (Photon lets no water look thinner than a block: the film on the sand and the last of the water do. The same for the
+    // surf's sheet and the game's own water, so that no border shows between them)
+    if (td_surf1.w < 0.5 && (td_surf_on() || isEyeInWater != 1)) {
+        float thin = exp(-(td_water_absorption().r + WATER_SCATTERING) * layer_dist), bare = (1.0 - color.a) / max(td_water_through, 1e-3);
+        td_water_through = thin;
+        color.a = 1.0 - clamp(bare, 0.0, 1.0) * thin * (1.0 - td_surf_wet(layer_dist));
+    }
+    if (td_surf1.w > 0.5) td_water_through = color.a = 1.0;   // (its share of the pixel is td_surf_soft)
+    // (what is hidden is so for all colours: Photon sets the share of red against td_water_through)
+    color.a = 1.0 - (1.0 - color.a) * (1.0 - max(td_surf_turbid(), max(td_surf_missed, td_surf_veil)));
     color *= td_surf_soft;
 }
 
@@ -474,11 +600,28 @@ void td_surf_out(inout vec4 color, float layer_dist) {
 bool td_surf_gone() {
     if (td_surf1.w > 0.5) return !td_surf_spray();
     if (td_surf_sand()) return td_surf_edge() < 0.0;
+    // (the lip is closed: its inside shows only where its thin edge is folded into itself between two paths)
+    if (isEyeInWater != 1 && td_surf_behind > 0.1 && td_surf_lip() > 0.5) return true;
     float close = isEyeInWater == 1 ? 0.0 : 1.0 - smoothstep(0.35, 1.4, td_surf_eye);
     close *= max(td_surf_lip(), smoothstep(0.2, 0.5, 1.0 - abs(normalize(td_surf_normal).y)));
     if (close <= 0.0) return false;
     float drops = td_surf_vnoise(gl_FragCoord.xy * 0.11 + vec2(0.0, 31.0 * TD_SURF_CLOCK), 79u);
     return mix(td_foam_hash(ivec2(gl_FragCoord.xy) + ivec2(int(TD_SURF_FRAME) * 71, 0), 80u), drops, 0.35) < 1.08 * close;
+}
+
+float td_surf_steep() { return (1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y)) * min(12.0 * td_surf0.w, 1.0); }
+
+// The daylight inside a standing wave, as a share of that in open water: it comes in through the back and the crest, so the
+// face is bright and green where the wave is thin, darker and bluer down towards its foot; the streaks drawn up it are
+// ridges and hollows of the clear water, that gather the light and let it go.
+vec3 td_surf_inside() {
+    if (!td_surf_on() || td_surf1.w != 0.0) return vec3(1.0);
+    // (in the thin lip the light is thrown to and fro between its two sides before it comes out: it has gone a longer way
+    // than the lip is thick, and is no whiter than that of the water beside it)
+    float z = mix(td_surf0.z, max(td_surf0.z, 1.3), smoothstep(0.0, 0.3, td_surf_lip()));
+    vec3 light = mix(vec3(1.0), 1.5 * exp(-td_water_absorption() * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
+    // (and what is seen through it is the wave's face in the shade of the tube)
+    return light * mix(1.0, 1.0 - 0.7 * exp(-0.9 * td_surf0.z), smoothstep(0.0, 0.3, td_surf_lip()));
 }
 
 /*
@@ -488,15 +631,19 @@ bool td_surf_gone() {
     the surface's towards the light (the light comes in at the other side: most where this side faces away from it).
 */
 vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
-    if (!td_surf_on() || td_surf1.w > 0.5) return vec3(0.0);
-    float steep = 1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y);
+    // (white water is no wall: the sun's light goes through its froth and is thrown to and fro between its heaps, so that
+    // the side that lies in the shade is grey, not the blue of the sky alone)
+    vec3 froth = sun * td_wave_foam * 0.020 * (1.0 - clamp(NoL, 0.0, 1.0));
+    froth += sun * td_surf_focus * max(light_dir.y, 0.0) * (1.0 / 3.14159);
+    if (!td_surf_on() || td_surf1.w != 0.0) return froth;
+    float steep = td_surf_steep();
     float th = td_surf0.z;
     vec3 through = exp(-absorption * (0.6 + 1.6 * th));
     float toward = clamp(0.5 - 0.5 * LoV, 0.0, 1.0);
     float phase = (0.05 + 0.55 * pow(toward, 5.0)) * (1.0 - 0.6 * clamp(NoL, 0.0, 1.0));
     // (bubbles and sand in the wave take the more of it the thicker it is)
     float mass = (1.0 - exp(-2.5 * th)) * exp(-0.75 * th * (1.0 + 0.6 * td_surf_comb));
-    return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x) * (1.0 + 0.45 * td_surf_comb);
+    return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x) * (1.0 + 0.45 * td_surf_comb) + froth;
 }
 #endif
 

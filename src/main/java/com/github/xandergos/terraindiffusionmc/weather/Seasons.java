@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+
 /**
  * The seasons of the current (legacy) weather model: a yearly cycle of temperature, rain and
  * sunshine at every place, from the climate the terrain model gives each 7.7 km cell. Pure Java,
@@ -10,7 +12,7 @@ package com.github.xandergos.terraindiffusionmc.weather;
  * <ul>
  *   <li><b>Temperature.</b> The terrain model's {@code tempStd} channel is WorldClim's BIO4, the
  *   standard deviation of the 12 monthly mean temperatures (x100). For a sine-shaped year the
- *   half-range of the daily mean is about 1.43 BIO4/100, corrected for the terrain model's bias
+ *   half-range of the daily mean is about 1.43 BIO4/100, in endless worlds corrected for the terrain model's bias
  *   ({@link #climateAmplitude}): some 13 K in a continental interior, 9-10 K around the Mediterranean
  *   and in hot deserts, 8 K on a wet temperate coast, about 1 K in the wet tropics. The coldest day
  *   comes 27 days after the winter solstice in continental climates, up to 37 days in maritime and
@@ -59,9 +61,27 @@ public final class Seasons {
         return p / Math.max(60f, 350f + 45f * t);
     }
 
+    /** Half-range (K) of the daily mean over a sine-shaped year for each K of SD of its 12 monthly means. */
+    private static final float DAYS_PER_SD = 1.431f;
+
+    /**
+     * How strong the seasons of a place are, where that is known: the SD (K) of its 12 monthly mean temperatures on a
+     * planet. A planet's climate is its own; PlanetMap#correction puts it back after the terrain model, so the model's
+     * error is no longer in it and must not be taken off again. NaN in endless worlds (and where {@code sd} is), whose
+     * channel still holds that error: there the weather takes it off in {@link #climateAmplitude}, the biomes and
+     * plants in {@code BiomeClassifier.correctedSeasonality}. Both ask here first, so on a planet the weather, the snow,
+     * the biomes and the plants have the same warmest and coldest month.
+     *
+     * @param sd the climate's channel (BIO4 / 100, K)
+     */
+    public static float ownSd(float sd) {
+        return WorldPlanet.active() && !Float.isNaN(sd) ? Math.max(0.4f, sd) : Float.NaN;
+    }
+
     /**
      * The climate's own half-range (K) of the daily mean temperature over the year, before the config scale: from
-     * BIO4 tStd (SD of the monthly means x100, NaN where unknown) with the terrain model's bias taken out. The model's
+     * BIO4 tStd (SD of the monthly means x100, NaN where unknown). On a planet that is the planet's own value
+     * ({@link #ownSd}); in endless worlds the terrain model's bias is taken out. The model's
      * SD falls about 0.33 K per K of mean temperature whatever the rain (14 K below -10 degC, 7.6 at 10-15, 4.7-5.0
      * above 26): about right in cold and temperate climates, 3-4 K too high in the wet tropics (Earth 0.5-2) and too
      * low in hot deserts (Earth 5-8). So:
@@ -78,9 +98,11 @@ public final class Seasons {
      * @param elev ground elevation (m), NaN: 0
      */
     public static float climateAmplitude(float tStd, float t, float p, float elev) {
+        float own = ownSd(tStd / 100f);
+        if (!Float.isNaN(own)) return Math.min(30f, DAYS_PER_SD * own);
         if (Float.isNaN(t)) t = 10f;
         if (Float.isNaN(p)) p = 700f;
-        float raw = Float.isNaN(tStd) ? DEFAULT_AMPLITUDE : 1.431f * Math.max(0f, tStd) / 100f;
+        float raw = Float.isNaN(tStd) ? DEFAULT_AMPLITUDE : DAYS_PER_SD * Math.max(0f, tStd) / 100f;
         float warm = sm(t0(t, elev), 20f, 25f), hi = humidityIndex(p, t);
         float a = raw * (1f - 0.85f * warm * sm(hi, 0.7f, 1.4f))
                 * (1f - 0.35f * sm(hi, 0.8f, 1.5f) * sm(t, 4f, 8f) * (1f - warm));

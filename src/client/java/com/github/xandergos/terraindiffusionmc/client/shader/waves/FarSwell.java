@@ -8,7 +8,8 @@ package com.github.xandergos.terraindiffusionmc.client.shader.waves;
  *   <li><b>Storms of the region.</b> The weather's far page has the simulated winds within some 300 km. Along each of 16
  *       directions the sea is followed upwind from the player over open water, and the energy the winds put into waves
  *       that travel this way adds up (the fetch law's {@code dE/dF = 2.56e-6 U^2 / g}, spread as cos^2 round the
- *       wind); land ends the way.</li>
+ *       wind); land ends the way. What the wind at the player alone would do over the same water is the local wind sea
+ *       (whose fetch reaches as far) and is taken off: only stronger or other winds elsewhere make a swell here.</li>
  *   <li><b>Storms beyond it.</b> An ocean always has some: one is born every {@link #EVERY} days of the weather's time,
  *       1500 to 6000 km away in some direction, Hs 7 to 12 m. Its waves arrive sorted by period: at a time t after it
  *       the period is {@code T = 4 pi R / (g t)} (Barber and Ursell 1948), so a swell begins long and low, peaks and
@@ -44,9 +45,11 @@ public final class FarSwell {
     public static Region region(double x, double z, double ox, double oz, double cell, int nx, int nz, float[] u, float[] v, float[] zg, double mpb) {
         Region r = new Region();
         double step = 0.8 * cell;
+        double[] here = wind(x, z, ox, oz, cell, nx, nz, u, v, zg);
+        double hereSpeed = Math.hypot(here[0], here[1]), hereFull = SeaSpectrum.hsFull(hereSpeed);
         for (int d = 0; d < DIRS; d++) {
-            double t = 2 * Math.PI * d / DIRS, cx = Math.cos(t), cz = Math.sin(t), e = 0, eu = 0;
-            double open = 1;
+            double t = 2 * Math.PI * d / DIRS, cx = Math.cos(t), cz = Math.sin(t), e = 0, eu = 0, local = 0;
+            double open = 1, alongHere = Math.max(0, here[0] * cx + here[1] * cz);
             for (int k = 1; k < 400 && open > 0.02; k++) {
                 double px = (x - cx * step * k - ox) / cell - 0.5, pz = (z - cz * step * k - oz) / cell - 0.5;
                 int i = (int) Math.round(px), j = (int) Math.round(pz);
@@ -57,11 +60,13 @@ public final class FarSwell {
                     if (k > 2) open *= 0.35;
                     continue;
                 }
+                double each = 2.56e-6 / G * step * mpb * open * (2.0 / Math.PI) * (2 * Math.PI / DIRS);
+                local += each * alongHere * alongHere;
                 double speed = Math.hypot(u[c], v[c]);
                 if (!(speed > 3)) continue;
                 double along = (u[c] * cx + v[c] * cz) / speed;
                 if (along <= 0) continue;
-                double de = 2.56e-6 * speed * speed / G * step * mpb * open * along * along * (2.0 / Math.PI) * (2 * Math.PI / DIRS);
+                double de = each * speed * speed * along * along;
                 e += de;
                 eu += de * speed;
             }
@@ -69,7 +74,11 @@ public final class FarSwell {
             r.energy[d] = e;
             if (e > 0) {
                 double um = eu / e, full = SeaSpectrum.hsFull(um);
-                r.energy[d] = Math.min(e, 0.4 * full * full);
+                r.energy[d] = Math.max(0, Math.min(e, 0.4 * full * full) - Math.min(local, 0.4 * hereFull * hereFull));
+                if (r.energy[d] < 1e-4) {
+                    r.energy[d] = 0;
+                    continue;
+                }
                 // the period of a sea of this energy under that wind (T ~ Hs^0.62 along the fetch law)
                 double hs = Math.min(0.98 * full, Math.sqrt(4 * r.energy[d]));
                 double chi = Math.pow(G * hs / (um * um) / 0.0016, 2);
@@ -77,6 +86,24 @@ public final class FarSwell {
             }
         }
         return r;
+    }
+
+    /** The wind over the sea next to the player: that of the nearest sea cell within some 20 km, else of his own cell. */
+    private static double[] wind(double x, double z, double ox, double oz, double cell, int nx, int nz, float[] u, float[] v, float[] zg) {
+        int i0 = (int) Math.floor((x - ox) / cell), j0 = (int) Math.floor((z - oz) / cell), best = -1;
+        double near = Double.MAX_VALUE;
+        for (int b = -4; b <= 4; b++) {
+            for (int a = -4; a <= 4; a++) {
+                int i = i0 + a, j = j0 + b, c = j * nx + i;
+                if (i < 0 || j < 0 || i >= nx || j >= nz || !Float.isFinite(u[c]) || !Float.isFinite(v[c])) continue;
+                double d = a * a + b * b + (zg != null && zg[c] > 1f ? 1000 : 0);
+                if (d < near) {
+                    near = d;
+                    best = c;
+                }
+            }
+        }
+        return best < 0 ? new double[2] : new double[]{u[best], v[best]};
     }
 
     /** The storms beyond the region at the weather's time tau (s): the swell of each that is arriving. */
@@ -114,17 +141,12 @@ public final class FarSwell {
     /**
      * The swell at the player: the region's and the ocean's, their energies added; period and direction are those of the
      * strongest.
-     *
-     * @param windSea {Hs, Tp, dir} of the local wind sea, whose waves the region's energy partly is; may be null
      */
-    public static Swell at(double tau, Region r, double[] windSea) {
-        double[] e = new double[DIRS + 1], tp = new double[DIRS + 1], dir = new double[DIRS + 1];
+    public static Swell at(double tau, Region r) {
         double total = 0, best = 0;
         Swell top = Swell.NONE;
         for (int d = 0; d < DIRS; d++) {
             double t = 2 * Math.PI * d / DIRS, en = r.energy[d];
-            // the waves that go with the local wind are in the wind sea already
-            if (windSea != null && windSea[0] > 0 && Math.cos(t - windSea[2]) > 0.3) en = 0;
             if (en <= 0) continue;
             total += en;
             if (en > best) {

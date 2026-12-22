@@ -135,7 +135,8 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                 this.list.addSmall(
                         choice("surf", ClientSettings.Surf.values(), ClientSettings.surf(),
                                 TerrainDiffusionSettingsScreen::words, ClientSettings::setSurf),
-                        toggle("waves_player_scale", ClientSettings.wavesPlayerScale(), ClientSettings::setWavesPlayerScale));
+                        toggle("waves_player_scale", ClientSettings.wavesPlayerScale(), ClientSettings::setWavesPlayerScale),
+                        toggle("river_wakes", ClientSettings.riverWakes(), ClientSettings::setRiverWakes));
                 // wind-driven rain, snow and falling leaves (#67), in vanilla rendering and in patched Photon
                 this.list.addHeader(Component.translatable(K + "section.weather_visuals"));
                 this.list.addSmall(
@@ -188,7 +189,12 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                     percent("map_opacity", 10, 100, 5, ClientSettings.mapOpacity(), ClientSettings::setMapOpacity),
                     toggle("map_fine_detail", ClientSettings.mapFineDetail(), ClientSettings::setMapFineDetail),
                     toggle("map_clouds", ClientSettings.mapClouds(), ClientSettings::setMapClouds),
-                    toggle("map_cloud_shadows", ClientSettings.mapCloudShadows(), ClientSettings::setMapCloudShadows));
+                    toggle("map_cloud_shadows", ClientSettings.mapCloudShadows(), ClientSettings::setMapCloudShadows),
+                    toggle("map_settlements", ClientSettings.mapSettlements(), on -> {
+                        ClientSettings.setMapSettlements(on);
+                        com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements.redraw();
+                    }),
+                    toggle("discovery_message", ClientSettings.discoveryMessage(), ClientSettings::setDiscoveryMessage));
         }
     }
 

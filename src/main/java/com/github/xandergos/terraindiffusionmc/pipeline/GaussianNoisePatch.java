@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import java.lang.ref.SoftReference;
+
 /**
  * Deterministic tile-seeded Gaussian noise matching Python world_pipeline.gaussian_noise_patch.
  * Uses portable_rng (PCG64 + Marsaglia polar) and _tile_seed; same algorithm as Python.
@@ -12,8 +14,9 @@ public final class GaussianNoisePatch {
     /**
      * The noise tiles last used, by seed. A window of the pipeline takes a quarter of up to four tiles, and every tile
      * serves seven to nine windows: drawn anew for each, the noise cost more than all the rest around a model run.
+     * Held softly: when memory runs short they go first, and are drawn again.
      */
-    private static final java.util.LinkedHashMap<TileKey, float[]> TILES = new java.util.LinkedHashMap<>(64, 0.75f, true);
+    private static final java.util.LinkedHashMap<TileKey, SoftReference<float[]>> TILES = new java.util.LinkedHashMap<>(64, 0.75f, true);
     /** Numbers kept in {@link #TILES}: 16 MB, two rows of decoder tiles of a wide window. */
     private static final int KEPT = 4 << 20;
     private static int kept;
@@ -24,14 +27,15 @@ public final class GaussianNoisePatch {
     private static float[] tile(long seed, int length) {
         TileKey key = new TileKey(seed, length);
         synchronized (TILES) {
-            float[] t = TILES.get(key);
+            SoftReference<float[]> ref = TILES.get(key);
+            float[] t = ref == null ? null : ref.get();
             if (t != null) return t;
         }
         float[] t = new float[length];
         PortableRng.fillStandardNormal(seed, t, 0, length);
         synchronized (TILES) {
-            if (TILES.put(key, t) == null) kept += length;
-            var it = TILES.values().iterator();
+            if (TILES.put(key, new SoftReference<>(t)) == null) kept += length;
+            var it = TILES.keySet().iterator();
             while (kept > KEPT && TILES.size() > 1) {
                 kept -= it.next().length;
                 it.remove();

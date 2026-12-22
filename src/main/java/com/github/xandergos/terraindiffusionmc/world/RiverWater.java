@@ -2,14 +2,20 @@ package com.github.xandergos.terraindiffusionmc.world;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
+import com.github.xandergos.terraindiffusionmc.hydro.WakeShelter;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider.HeightmapData;
+import net.minecraft.core.BlockPos;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.DensityFunction;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
+import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.shapes.VoxelShape;
 
 /**
  * River water in the world: the fluid the generator fills river channels with, and the current
@@ -219,7 +225,7 @@ public final class RiverWater {
         return RiverHydraulics.floodRatio(com.github.xandergos.terraindiffusionmc.weather.WeatherService.recentRain(level, x, z), 40f);
     }
 
-    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new);
+    private static final ThreadLocal<Flow> FLOW = ThreadLocal.withInitial(Flow::new), LIP = ThreadLocal.withInitial(Flow::new);
 
     /** Called after vanilla's water push of an entity that is in water and pushed by fluids. */
     public static void applyCurrent(Entity e) {
@@ -231,6 +237,38 @@ public final class RiverWater {
         // only near the river's surface, not in a cave pool beneath it
         if (e.getY() > f.level + 1 || e.getY() < f.ground - 3) return;
         f.flood = active ? flood(e.level(), e.getX(), e.getZ()) : RiverFlowSync.remoteFlood();
-        WaterDrag.push(e, f.dx, f.dz, f.now() * strength, Math.max(1.0, f.level - f.ground), e.getY() - f.ground);
+        double deep = Math.max(1.0, f.level - f.ground), slack = shelter(e, f, deep);
+        WaterDrag.push(e, f.dx, f.dz, f.now() * strength * (1 - slack), deep, e.getY() - f.ground);
+    }
+
+    /** How much of the current is missing at an entity in the lee of a rock, a pier or whatever stands in the river. */
+    private static double shelter(Entity e, Flow f, double deep) {
+        Level level = e.level();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        int x = (int) Math.floor(e.getX()), z = (int) Math.floor(e.getZ()), top = Integer.MIN_VALUE;
+        // the block that holds the water's surface here
+        for (int y = f.level + 1; y >= f.level - 2 && top == Integer.MIN_VALUE; y--) {
+            if (level.getFluidState(at.set(x, y, z)).is(FluidTags.WATER)) top = y;
+        }
+        if (top == Integer.MIN_VALUE) return 0;
+        int y = top;
+        Flow up = LIP.get();
+        return WakeShelter.slack(e.getX(), e.getZ(), f.dx, f.dz, deep, (bx, bz, box) -> {
+            BlockState b = level.getBlockState(at.set(bx, y, bz));
+            if (b.isAir() || b.is(Blocks.WATER)) return false;
+            VoxelShape s = b.getCollisionShape(level, at);
+            if (s.isEmpty()) return false;
+            AABB q = s.bounds();
+            // (the top of the water runs over what lies deeper than half a block)
+            if (q.maxY < 0.45) return false;
+            // the lip of a step: the river, which runs higher there, comes over it, so it stands in nobody's way
+            if (flow(bx, bz, up) && up.level > f.level
+                    && level.getFluidState(at.set(bx, up.level - 1, bz)).is(FluidTags.WATER)) return false;
+            box[0] = q.minX;
+            box[1] = q.maxX;
+            box[2] = q.minZ;
+            box[3] = q.maxZ;
+            return true;
+        });
     }
 }

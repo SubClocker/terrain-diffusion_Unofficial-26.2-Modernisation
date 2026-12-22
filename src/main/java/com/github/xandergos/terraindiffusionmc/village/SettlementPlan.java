@@ -4,7 +4,6 @@ import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * The whole layout of one settlement, planned once from the seed and the finished terrain of its site
@@ -12,88 +11,77 @@ import java.util.concurrent.ConcurrentHashMap;
  * coordinates in the settlement's own frame ({@link SettlementIndex.Settlement}: canonical on planet worlds; add
  * {@link SettlementIndex.Placed#shiftX} for the caller's frame).
  *
- * <p>The built-up core is rasterised on a grid ({@link #gx0}, {@link #gz0}, {@link #gw} x {@link #gh}): what each
- * cell is ({@link #kind}) and, for streets, the square, quays and bridges, the graded walking level
- * ({@link #streetY}) and paving ({@link #material}). Buildings are {@link BuildingSite}s. Fields, farm tracks and
- * outlying farmsteads in the farmland ring around the core are described, not rasterised: the placer works them out
- * per column from the chunk's own terrain.
+ * <p>What stands on streets, squares, quays and in yards is drawn into {@link #work} when the plan is made. Buildings are
+ * {@link BuildingSite}s. The fields around the village are described, not drawn: the placer works them out per column
+ * from the chunk's own ground.
  */
 public final class SettlementPlan {
-    // ---- cell kinds -------------------------------------------------------------------------------------------------
-    public static final byte NONE = 0, STREET = 1, SQUARE = 2, PLOT = 3, YARD = 4, GARDEN = 5, FENCE = 6, QUAY = 7,
-            QUAY_EDGE = 8, BRIDGE = 9, JETTY = 10;
-    // ---- street materials -------------------------------------------------------------------------------------------
-    public static final byte DIRT_PATH = 0, GRAVEL = 1, COBBLE = 2, STONE_BRICK = 3, PACKED_MUD = 4, COARSE = 5,
-            PLANKS = 6, SANDSTONE = 7;
-    /** Street classes. */
-    public static final int MAIN = 0, ARTERY = 1, LANE = 2, WATERFRONT = 3, TRACK = 4;
-
-    /** A planned street: polyline with a graded walking level per vertex. */
-    public static final class Street {
-        public final int kind;
-        public final float width;
-        public final byte material;
-        public final double[] xs, zs;
-        public final int[] ys;
-        /** Segment i (vertex i to i+1) is a bridge. */
-        public final boolean[] bridge;
-        public final boolean paved;
-
-        Street(int kind, float width, byte material, boolean paved, double[] xs, double[] zs, int[] ys, boolean[] bridge) {
-            this.kind = kind;
-            this.width = width;
-            this.material = material;
-            this.paved = paved;
-            this.xs = xs;
-            this.zs = zs;
-            this.ys = ys;
-            this.bridge = bridge;
-        }
-
-        public double length() {
-            double l = 0;
-            for (int i = 1; i < xs.length; i++) l += Math.hypot(xs[i] - xs[i - 1], zs[i] - zs[i - 1]);
-            return l;
-        }
+    /** How a settlement grew, chosen from its ground, water and size. */
+    public enum Form {
+        /** A handful of houses along a road, gardens between them. */
+        HAMLET,
+        /** Two rows along one street. */
+        STREET,
+        /** Round a grazed green. */
+        GREEN,
+        /** Lanes round a market square with the church. */
+        SQUARE,
+        /** Along the contours of a hillside, stepped paths between the lanes. */
+        HILL,
+        /** From a square down to a quay. */
+        PORT,
+        /** On both banks of a river, grown at its crossing. */
+        BRIDGE,
+        /** Founded and measured out: straight streets, a market in the middle. */
+        PLANNED
     }
+
+    /** Direction of the field net (radians), and whether it follows a slope. */
+    public double fieldAngle;
+    public boolean fieldSlope;
+    /** The land it works. */
+    Land land = Land.NONE;
+    /** Workshops, camps and guard posts that others draw and man. */
+    public Trades.Marks trades = Trades.Marks.NONE;
+    /** Where wagons stop: level ground beside a main road, 5 by 12 blocks. {@code heading}: along the road, inwards. */
+    public record Stand(double x, double y, double z, double heading) {
+    }
+
+    public final List<Stand> stands = new ArrayList<>();
+    /** Present entry of its history. */
+    public int entries;
 
     /**
-     * Where a street leaves the built-up area, for the road network: position and walking level of the street's end,
-     * the compass heading it leaves in (radians, 0 = +x/east, pi/2 = +z/south), its width and class.
+     * One entry of the history: its number, why, what was pulled down for it and what was built. The reasons are "founded"
+     * for public buildings, workshops and farm buildings, "new house", "front divided", "built anew", "moved out", "back of
+     * a plot built over", "a house gave way" and "two houses gave way".
      */
-    public record RoadExit(int x, int z, int y, double heading, float width, int streetKind) {
+    public record Entry(int number, String why, List<BuildingSite> gone, List<BuildingSite> came) {
     }
 
-    /** Small things on the streets and yards (one column each). */
-    public enum PropKind { LAMP, BENCH, TROUGH, HAY, CART, SIGNPOST, BARREL, FLOWERS, SMALL_TREE, BELL, MOORING_POST, STEPS, WELL_BUCKET }
+    /** All entries up to the present one, then the few that will come next. */
+    public final List<Entry> history = new ArrayList<>();
 
-    public record Prop(PropKind kind, int x, int z, int y, int dir) {
+    /** A street of the village (for people who walk it), and with which entry of the history it was laid. */
+    public record Street(int rank, double[] xs, double[] zs, double[] ys, long link, int age) {
     }
 
-    /** An outlying farmstead: a cluster of farm buildings around a yard, wholly inside one terrain tile. */
-    public record Farmstead(int x, int z, int index, long seed) {
-    }
-
-    /** A farm track (2-3 wide, unpaved) from the village out into the fields; graded to the ground as it goes. */
-    public record Track(double[] xs, double[] zs, float width) {
-    }
-
-    // ---- identity -------------------------------------------------------------------------------------------------
     public final SettlementIndex.Settlement settlement;
-    /** Rejected sites (no water in dry country, too steep, wrong biome...): nothing is built. */
+    /** Sites that can hold no village (too steep, no water in dry country, wrong biome...): only the roads that meet there are built. */
     public final boolean rejected;
     public final String reason;
 
-    // ---- site -----------------------------------------------------------------------------------------------------
+    public String name = "";
+    public Form form = Form.HAMLET;
     public int centreX, centreZ, centreY;
     /** Final number of buildings aimed for and actually placed (counting buildings, not wells and stalls). */
     public int targetBuildings, placedBuildings;
     public int coreRadius, radius;
-    /** Cells of the village proper (within {@link #VILLAGE_PAD} of anything built), set by the planner. */
-    public long villageArea;
-    /** Distance (blocks) from built cells within which open ground is village, not farmland. */
-    public static final int VILLAGE_PAD = 5;
     public Palette palette;
+    /** What its streets, walls and bridges are built from. */
+    Palette works;
+    /** How well grain and hay grow at this height. */
+    public SiteClimate.Growth growth = new SiteClimate.Growth(1, 1, 18);
     public float tAnn, hi, warmMonth, waterScore, flatScore, siteScore;
     public boolean riverSite, coastSite, hasQuay;
     /** Field boundary style: 0 hedge, 1 fence, 2 dry-stone wall, 3 ditch. */
@@ -103,22 +91,30 @@ public final class SettlementPlan {
     public float[] cropWeights = new float[0];
     public boolean irrigate;
 
-    // ---- grid -----------------------------------------------------------------------------------------------------
-    public int gx0, gz0, gw, gh;
-    public short[] ground, waterY, biome, streetY, owner;
-    public byte[] kind, material, width;
-    public static final short NO_WATER = Short.MIN_VALUE;
+    /** The planned area: what each column is used for ({@link Layout}'s kinds). */
+    int gx0, gz0, gw, gh;
+    byte[] kind = new byte[0];
+    /** The parcel of each column: 1 + the building's number, 0 for none. */
+    short[] parcel = new short[0];
+    /** With which entry each column was taken: 0 from the beginning. */
+    short[] age = new short[0];
+    /** Ground of {@link #next}: open, but nothing lasting belongs on it. */
+    boolean[] reserved = new boolean[0];
+    /** Natural walking level of the planned area. */
+    short[] ground = new short[0];
+    Overlay.Baked work = Overlay.Baked.NONE;
 
     public final List<Street> streets = new ArrayList<>();
     public final List<BuildingSite> buildings = new ArrayList<>();
-    public final List<Prop> props = new ArrayList<>();
-    public final List<RoadExit> exits = new ArrayList<>();
-    public final List<Farmstead> farmsteads = new ArrayList<>();
-    public final List<Track> tracks = new ArrayList<>();
-    /** Lazily resolved farmstead buildings (from the farmstead's own tile), by farmstead index. */
-    final ConcurrentHashMap<Integer, List<BuildingSite>> farmsteadSites = new ConcurrentHashMap<>();
-    /** Quay statistics: edge cells, jetty cells, water cells built on. */
-    public int quayEdgeCells, jettyCells, waterCellsBuilt;
+    /** What will be built next if the settlement grows, in this order; their ground is kept open. */
+    public final List<BuildingSite> next = new ArrayList<>();
+    /** Bridges in the settlement, by kind (for tools). */
+    public final List<String> bridges = new ArrayList<>();
+    /** Notes of the planner on what it could not do (for tools). */
+    public final List<String> notes = new ArrayList<>();
+
+    /** Distance (blocks) from built cells within which open ground is village, not farmland. */
+    static final int VILLAGE_PAD = 4;
 
     SettlementPlan(SettlementIndex.Settlement s, boolean rejected, String reason) {
         this.settlement = s;
@@ -126,37 +122,27 @@ public final class SettlementPlan {
         this.reason = reason;
     }
 
-    // ---- grid access ----------------------------------------------------------------------------------------------
-    public boolean inGrid(int x, int z) {
-        return gw > 0 && x >= gx0 && z >= gz0 && x < gx0 + gw && z < gz0 + gh;
+    boolean inGrid(int x, int z) {
+        return x >= gx0 && z >= gz0 && x < gx0 + gw && z < gz0 + gh;
     }
 
-    public int idx(int x, int z) {
-        return (z - gz0) * gw + (x - gx0);
+    int groundAt(int x, int z) {
+        return ground[(z - gz0) * gw + (x - gx0)];
     }
 
     public byte kindAt(int x, int z) {
-        return inGrid(x, z) ? kind[idx(x, z)] : NONE;
+        return inGrid(x, z) ? kind[(z - gz0) * gw + (x - gx0)] : Layout.NONE;
     }
 
     /** Whether column (x, z) is built on (streets, plots, yards, gardens, quays...) or within {@code pad} of it. */
     public boolean builtNear(int x, int z, int pad) {
         for (int dz = -pad; dz <= pad; dz++)
-            for (int dx = -pad; dx <= pad; dx++) {
-                byte k = kindAt(x + dx, z + dz);
-                if (k != NONE) return true;
-            }
+            for (int dx = -pad; dx <= pad; dx++) if (kindAt(x + dx, z + dz) != Layout.NONE) return true;
         return false;
     }
 
-    /**
-     * Whether (x, z) is farmland: inside the (wobbly) footprint and more than {@link #VILLAGE_PAD} blocks from anything
-     * built, so open ground between and behind the houses is farmed too (infields), not only the outer ring.
-     */
+    /** Whether (x, z) is worked land, more than {@link #VILLAGE_PAD} blocks from anything built. */
     public boolean inFarmland(int x, int z) {
-        double d = Math.hypot(x - centreX, z - centreZ);
-        double wob = 1 + 0.12 * Math.sin(Math.atan2(z - centreZ, x - centreX) * 3 + settlement.seed() % 7);
-        if (d >= radius * wob) return false;
-        return d > (coreRadius + VILLAGE_PAD + 2) * wob || !builtNear(x, z, VILLAGE_PAD);
+        return !rejected && land.at(x, z) != null && !builtNear(x, z, VILLAGE_PAD);
     }
 }

@@ -458,6 +458,10 @@ public final class ClientSettings {
     private static boolean mapFineDetail = true;
     /** The cloud cover on the map (a satellite picture, over any colour fill), and the clouds' shadows on it. */
     private static boolean mapClouds, mapCloudShadows = true;
+    /** The settlements the player has discovered, on JourneyMap's maps. */
+    private static boolean mapSettlements = true;
+    /** Whether a line above the hotbar names a settlement the player has just discovered. */
+    private static boolean discoveryMessage = true;
 
     /** The colour fill of the weather on the map. */
     public enum MapFill { NONE, TEMPERATURE, PRECIPITATION }
@@ -483,17 +487,20 @@ public final class ClientSettings {
     public enum CalendarPosition { TOP_LEFT, TOP_RIGHT }
 
     /**
-     * Wind waves on the sea and lakes in a patched Photon: how many waves are summed per pixel (sea and swell, short
-     * waves and ripples); off: Photon's own waves.
+     * Wind waves on the sea and lakes in a patched Photon: from which wavelength on they are drawn, how sharp, and how
+     * exactly near ones hide each other; off: Photon's own waves.
      */
     public enum OceanWaves {
-        OFF(0, 0), LOW(24, 8), MEDIUM(36, 12), HIGH(52, 16);
+        OFF(0, 0, 0), LOW(9, 1, 2), MEDIUM(10, 0, 3), HIGH(10, -0.4f, 4);
 
-        public final int sea, ripples;
+        /** Bands of wavelengths drawn, longest first; how much coarser they are read (steps of 2); steps of the parallax. */
+        public final int bands, parallax;
+        public final float coarser;
 
-        OceanWaves(int sea, int ripples) {
-            this.sea = sea;
-            this.ripples = ripples;
+        OceanWaves(int bands, float coarser, int parallax) {
+            this.bands = bands;
+            this.coarser = coarser;
+            this.parallax = parallax;
         }
     }
 
@@ -523,6 +530,8 @@ public final class ClientSettings {
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
+    /** Waves, foam and eddies round what stands in a river. */
+    private static boolean riverWakes = true;
     private static boolean cloudShadows = true;
     /** In a patched Photon, the weather's clouds replace Photon's own while the weather is on. */
     private static boolean cloudReplacePack = true;
@@ -586,6 +595,15 @@ public final class ClientSettings {
 
     public static void setWaveFoam(boolean on) {
         waveFoam = on;
+        save();
+    }
+
+    public static boolean riverWakes() {
+        return riverWakes;
+    }
+
+    public static void setRiverWakes(boolean on) {
+        riverWakes = on;
         save();
     }
 
@@ -907,6 +925,26 @@ public final class ClientSettings {
         save();
     }
 
+    /** Whether the map shows the settlements the player has discovered. */
+    public static boolean mapSettlements() {
+        return mapSettlements;
+    }
+
+    public static void setMapSettlements(boolean on) {
+        mapSettlements = on;
+        save();
+    }
+
+    /** Whether a line above the hotbar names a settlement the player has just discovered. */
+    public static boolean discoveryMessage() {
+        return discoveryMessage;
+    }
+
+    public static void setDiscoveryMessage(boolean on) {
+        discoveryMessage = on;
+        save();
+    }
+
     /** Whether the map shows the cloud cover as a satellite would see it (stacks over the colour fill). */
     public static boolean mapClouds() {
         return mapClouds;
@@ -1013,6 +1051,8 @@ public final class ClientSettings {
         mapWind = "true".equalsIgnoreCase(props.getProperty("map_wind", "false").trim());
         mapOpacity = number(props, "map_opacity", 55, 10, 100);
         mapFineDetail = !"false".equalsIgnoreCase(props.getProperty("map_fine_detail", "true").trim());
+        mapSettlements = !"false".equalsIgnoreCase(props.getProperty("map_settlements", "true").trim());
+        discoveryMessage = !"false".equalsIgnoreCase(props.getProperty("discovery_message", "true").trim());
         mapClouds = "true".equalsIgnoreCase(props.getProperty("map_clouds", "false").trim());
         mapCloudShadows = !"false".equalsIgnoreCase(props.getProperty("map_cloud_shadows", "true").trim());
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
@@ -1020,6 +1060,7 @@ public final class ClientSettings {
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
         surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
         waveFoam = flag(props, "wave_foam");
+        riverWakes = flag(props, "river_wakes");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
         shaderSun = parse(ShaderSunMode.class, props.getProperty("shader_sun"), ShaderSunMode.AUTO);
@@ -1119,6 +1160,8 @@ public final class ClientSettings {
         props.setProperty("map_wind", Boolean.toString(mapWind));
         props.setProperty("map_opacity", Integer.toString(mapOpacity));
         props.setProperty("map_fine_detail", Boolean.toString(mapFineDetail));
+        props.setProperty("map_settlements", Boolean.toString(mapSettlements));
+        props.setProperty("discovery_message", Boolean.toString(discoveryMessage));
         props.setProperty("map_clouds", Boolean.toString(mapClouds));
         props.setProperty("map_cloud_shadows", Boolean.toString(mapCloudShadows));
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
@@ -1126,6 +1169,7 @@ public final class ClientSettings {
         props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
         props.setProperty("surf", surf.name().toLowerCase(Locale.ROOT));
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
+        props.setProperty("river_wakes", Boolean.toString(riverWakes));
         props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));
         props.setProperty("shader_sun", shaderSun.name().toLowerCase(Locale.ROOT));

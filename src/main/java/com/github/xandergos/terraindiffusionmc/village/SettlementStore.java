@@ -1,0 +1,129 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.CRC32;
+import org.slf4j.LoggerFactory;
+
+/**
+ * The settlements decided so far, kept with the world in one small file for each region of the list. A processor and a
+ * graphics card may give slightly different values in the terrain models, so a town at a threshold could come or go when
+ * the player changes devices; what was decided once is therefore read from here and not decided again.
+ *
+ * <p>A file holds a head (magic number, version, the settings the list depends on), its data and a checksum. One that is
+ * missing, damaged or made with other settings is left out, and the region is decided anew. Files are written by a
+ * thread of their own, first beside the old one and then in its place.
+ */
+final class SettlementStore {
+    /** A region's data as bytes, for {@link SettlementIndex}. */
+    interface Reader<T> {
+        T read(DataInputStream in) throws IOException;
+    }
+
+    interface Writer {
+        void write(DataOutputStream out) throws IOException;
+    }
+
+    private static final int MAGIC = 0x54445356;
+    /** Counted up whenever the rules of the list or this format change. */
+    private static final int VERSION = 5;
+    /** Seconds after which changes are written. */
+    private static final int DELAY = 3;
+
+    private static volatile Path dir;
+    private static final Map<Path, Writer> WAITING = new ConcurrentHashMap<>();
+    private static ScheduledExecutorService saver;
+    private static boolean planned;
+
+    private SettlementStore() {
+    }
+
+    /** Keeps the list in {@code folder} from now on; null: nowhere. Writes what is waiting for the folder before first. */
+    static synchronized void open(Path folder) {
+        flush();
+        dir = folder;
+    }
+
+    private static Path file(char kind, int rx, int rz) {
+        Path d = dir;
+        return d == null ? null : d.resolve(kind + "." + rx + "." + rz + ".dat");
+    }
+
+    /** What is kept of a region, or null; {@code kind}: 'r' the settlements, 'l' the lights on its coast. */
+    static <T> T load(char kind, int rx, int rz, long settings, Reader<T> reader) {
+        Path f = file(kind, rx, rz);
+        if (f == null) return null;
+        try {
+            byte[] b = Files.readAllBytes(f);
+            if (b.length < 24) throw new IOException("too short");
+            CRC32 crc = new CRC32();
+            crc.update(b, 0, b.length - 8);
+            DataInputStream in = new DataInputStream(new ByteArrayInputStream(b));
+            if (in.readInt() != MAGIC) throw new IOException("not a list of settlements");
+            if (in.readInt() != VERSION || in.readLong() != settings) return null;   // other rules or settings
+            DataInputStream end = new DataInputStream(new ByteArrayInputStream(b, b.length - 8, 8));
+            if (end.readLong() != crc.getValue()) throw new IOException("wrong checksum");
+            return reader.read(in);
+        } catch (NoSuchFileException e) {
+            return null;
+        } catch (IOException | RuntimeException e) {
+            LoggerFactory.getLogger(SettlementStore.class).warn("The list of settlements in {} is damaged and is made anew: {}", f, e.toString());
+            return null;
+        }
+    }
+
+    /** Has a region written soon; {@code writer} is asked on the saving thread. */
+    static synchronized void save(char kind, int rx, int rz, long settings, Writer writer) {
+        Path f = file(kind, rx, rz);
+        if (f == null) return;
+        WAITING.put(f, out -> {
+            out.writeInt(MAGIC);
+            out.writeInt(VERSION);
+            out.writeLong(settings);
+            writer.write(out);
+        });
+        if (planned) return;
+        if (saver == null) saver = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "settlement-list");
+            t.setDaemon(true);
+            return t;
+        });
+        planned = true;
+        saver.schedule(SettlementStore::flush, DELAY, TimeUnit.SECONDS);
+    }
+
+    /** Writes everything that is waiting. */
+    static synchronized void flush() {
+        planned = false;
+        for (Path f : WAITING.keySet()) {
+            Writer w = WAITING.remove(f);
+            if (w == null) continue;
+            try {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream(4096);
+                DataOutputStream out = new DataOutputStream(bytes);
+                w.write(out);
+                CRC32 crc = new CRC32();
+                crc.update(bytes.toByteArray());
+                out.writeLong(crc.getValue());
+                Files.createDirectories(f.getParent());
+                Path t = f.resolveSibling(f.getFileName() + ".new");
+                Files.write(t, bytes.toByteArray());
+                Files.move(t, f, StandardCopyOption.REPLACE_EXISTING);
+            } catch (IOException | RuntimeException e) {
+                LoggerFactory.getLogger(SettlementStore.class).warn("The list of settlements could not be kept in {}", f, e);
+            }
+        }
+    }
+}

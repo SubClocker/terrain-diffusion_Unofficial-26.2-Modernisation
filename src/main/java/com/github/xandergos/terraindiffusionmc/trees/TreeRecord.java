@@ -20,6 +20,10 @@ public final class TreeRecord {
     public static final int DEAD = 4;
     /** Lives in a world with the usual block trees: becomes one of them when it is time. */
     public static final int CLASSIC = 8;
+    /** Kept by people: it stops short of walls, roofs and streets, its seeds do not come up, and dead it stays standing. */
+    public static final int KEPT = 16;
+    /** An old tree that was cut back all its life: a stout trunk under a crown of the size there is room for. */
+    public static final int STOUT = 32;
 
     /** Place in the chunk (0..15) and height of the foot. */
     public int x, y, z;
@@ -39,6 +43,8 @@ public final class TreeRecord {
     public float leanX, leanZ;
     /** Game time before which it need not be looked at; not kept. */
     long next;
+    /** It is due and waits for its turn; not kept. */
+    boolean waits;
 
     public boolean is(int flag) {
         return (flags & flag) != 0;

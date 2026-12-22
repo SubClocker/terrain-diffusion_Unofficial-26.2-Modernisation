@@ -405,6 +405,7 @@ public final class DisturbanceFeature {
          * step needs a support gap above one block or a block is not free. On slopes, tried across the slope first.
          */
         boolean log(int x, int z, double ang, int len, BlockState wood, boolean mossy) {
+            if (!com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.stems()) return false;
             len = Math.max(2, Math.min(14, len));
             int c = s.contains(x, z) ? s.idx(x, z) : -1;
             if (c >= 0 && s.slope[c] > 0.4 && !Float.isNaN(s.down[c])) {
@@ -513,7 +514,9 @@ public final class DisturbanceFeature {
         }
 
         boolean naturalGround(BlockState st) {
-            return st.is(BlockTags.DIRT) || st.is(BlockTags.BASE_STONE_OVERWORLD) || st.is(BlockTags.SAND) || st.is(Blocks.GRAVEL)
+            // the dirt tag holds no grass block; worlds from before the setting go on without stems on grass
+            boolean before = com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.version() == com.github.xandergos.terraindiffusionmc.world.WorldDeadwood.BEFORE;
+            return st.is(before ? BlockTags.DIRT : BlockTags.SUBSTRATE_OVERWORLD) || st.is(BlockTags.BASE_STONE_OVERWORLD) || st.is(BlockTags.SAND) || st.is(Blocks.GRAVEL)
                     || st.is(BlockTags.TERRACOTTA) || st.is(Blocks.SNOW_BLOCK) || st.is(Blocks.CLAY) || st.is(Blocks.SANDSTONE);
         }
 
@@ -537,9 +540,16 @@ public final class DisturbanceFeature {
             level.setBlock(p, st, 2);
         }
 
-        /** Replaces the top block only where it is soil ({@code #minecraft:dirt}). */
+        /**
+         * Replaces the top block only where it is soil ({@code #minecraft:substrate_overworld}: grass, podzol, moss, mud and
+         * bare soil) and nothing but plants stands on it. Plants that cannot live on the new ground go.
+         */
         void setSoil(BlockPos p, BlockState st) {
-            if (level.getBlockState(p).is(BlockTags.DIRT)) level.setBlock(p, st, 2);
+            BlockPos up = p.above();
+            if (!level.getBlockState(p).is(BlockTags.SUBSTRATE_OVERWORLD) || !placeable(up)) return;
+            level.setBlock(p, st, 2);
+            BlockState plant = level.getBlockState(up);
+            if (!plant.isAir() && !plant.canSurvive(level, up)) clearPlants(p.getX(), p.getY(), p.getZ());
         }
 
         /** Removes plants standing on the ground block at {@code gy}. */
