@@ -96,7 +96,7 @@ public final class SnowLie {
     public float rank(int x, int z, int dx, int dz) {
         float q = 0.72f * at(dx, dz, SIDE * SIDE) * 1.6f + 0.62f * DRIFT.GetNoise((float) x, (float) z) / 0.33f
                 + 0.30f * (scatter(x, z) * 2f - 1f) * 1.7f;
-        return normal(q);
+        return even(q);
     }
 
     /** Even scatter 0..1 of single columns. */
@@ -107,8 +107,15 @@ public final class SnowLie {
         return ((h ^ h >>> 31) >>> 40) / (float) (1 << 24);
     }
 
-    /** Share of a normal distribution below q (logistic approximation, within 0.01). */
-    private static float normal(float q) {
-        return (float) (1.0 / (1.0 + Math.exp(-(0.07056 * q * q * q + 1.5976 * q))));
+    /** Share of flat ground whose drift and scatter lie below -2, -1.9 .. 0 (counted over four million columns). */
+    private static final float[] BELOW = {0.0011f, 0.0029f, 0.0060f, 0.0109f, 0.0180f, 0.0275f, 0.0397f, 0.0552f, 0.0738f,
+            0.0960f, 0.1216f, 0.1505f, 0.1822f, 0.2164f, 0.2527f, 0.2912f, 0.3313f, 0.3725f, 0.4145f, 0.4571f, 0.5f};
+
+    /** The rank of a sum of drift, scatter and lie: even in 0..1 on flat ground. */
+    private static float even(float q) {
+        float f = (2f - Math.min(2f, Math.abs(q))) * 10f;
+        int k = Math.min(19, (int) f);
+        float below = BELOW[k] + (BELOW[k + 1] - BELOW[k]) * (f - k);
+        return q <= 0f ? below : 1f - below;
     }
 }

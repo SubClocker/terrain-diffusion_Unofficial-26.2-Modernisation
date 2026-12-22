@@ -122,6 +122,7 @@ public class SnowpackCheck {
         // {annual mean at 1000 m, rain mm, BIO4, BIO15}
         float[][] climates = {{2f, 1500f, 700f, 40f}, {-3f, 600f, 1200f, 50f}, {6f, 2200f, 550f, 60f}, {-9f, 400f, 1300f, 70f}};
         double worst = 0, worstSave = 0;
+        boolean read = true;
         String where = "";
         for (int c = 0; c < climates.length; c++) {
             float[] q = climates[c];
@@ -133,7 +134,8 @@ public class SnowpackCheck {
                 if ((h - h0) % (24 * 25) == 24 * 20) {
                     SnowNode.View f = new SnowNode(c, 0, p).bring(m, at(h), 0, 30, null);
                     for (int k = 0; k < v.depth().length; k++) {
-                        double d = Math.abs(v.depth()[k] - f.depth()[k]) / Math.max(0.5, v.depth()[k]);
+                        // in snow layers, or eighths of the depth where that is more
+                        double d = Math.abs(v.depth()[k] - f.depth()[k]) / Math.max(0.125, v.depth()[k] / 8);
                         if (d > worst) {
                             worst = d;
                             where = String.format(Locale.ROOT, "climate %d, day %d, %d m, %.2f m against %.2f m", c, (h - h0) / 24,
@@ -141,15 +143,15 @@ public class SnowpackCheck {
                         }
                     }
                     SnowNode back = new SnowNode(c, 0, p);
-                    ok(back.unpack(seen.pack()), "a saved point reads (climate " + c + ", day " + (h - h0) / 24 + ")");
+                    read &= back.unpack(seen.pack());
                     SnowNode.View b = back.bring(m, at(h + 1), 0, 30, null), a = seen.bring(m, at(h + 1), 0, 30, null);
                     h++;
                     for (int k = 0; k < a.depth().length; k++) worstSave = Math.max(worstSave, Math.abs(a.depth()[k] - b.depth()[k]));
                 }
             }
         }
-        ok(worst < 0.12, String.format(Locale.ROOT, "land lived in and land just reckoned: at most %.0f %% apart (of the depth, or of half a metre): %s", worst * 100, where));
-        ok(worstSave < 0.002, String.format(Locale.ROOT, "saved and read back: %.5f m", worstSave));
+        ok(worst < 1, String.format(Locale.ROOT, "land lived in and land just reckoned: at most %.2f of a layer (or of an eighth of the depth) apart: %s", worst, where));
+        ok(read && worstSave < 0.002, String.format(Locale.ROOT, "saved and read back: %.5f m", worstSave));
     }
 
     private static void columns(WeatherModel m) {

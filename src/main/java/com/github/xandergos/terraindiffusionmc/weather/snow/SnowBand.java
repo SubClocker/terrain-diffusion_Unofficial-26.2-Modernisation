@@ -20,9 +20,12 @@ public final class SnowBand {
     public static final double REF_SLOPE_DEG = 30;
 
     /** Greatest and least melt factor in the open and under trees (mm/degC/6 h). */
-    static float mfmaxOpen = 1.6f, mfminOpen = 0.5f, mfmaxForest = 0.9f, mfminForest = 0.35f;
-    /** Share of the snowfall that reaches the ground in the open, and under trees (the crowns lose the rest to the air). */
-    static float scfOpen = 1.0f, scfForest = 0.75f;
+    static float mfmaxOpen = 1.4f, mfminOpen = 0.3f, mfmaxForest = 0.8f, mfminForest = 0.2f;
+    /**
+     * Snowfall that reaches the ground against the climate's: in the open more, for gauges (and the climate maps made from
+     * them) miss snow in the wind; under trees less, for the crowns lose part of it to the air.
+     */
+    static float scfOpen = 1.1f, scfForest = 0.8f;
     static float nmf = 0.15f, tipm = 0.1f, plwhc = 0.05f, daygm = 0.3f, si = 250f, siForest = 150f;
     /** Mean wind function per m/s of wind at 10 m (mm/mb/6 h): 0.002 mm/mb per km of wind at 1 m (Anderson 1973). */
     static final float UADJ_PER_MS = 0.002f * 0.77f * 21.6f;
