@@ -12,6 +12,7 @@ import net.minecraft.world.level.levelgen.feature.FeaturePlaceContext;
 import net.minecraft.world.level.levelgen.feature.SnowAndFreezeFeature;
 import net.minecraft.world.level.levelgen.feature.configurations.NoneFeatureConfiguration;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
@@ -41,6 +42,7 @@ public class SnowAndFreezeFeatureMixin {
         if (terrainDiffusion$snowpack(context)) SnowBlocks.generate(context.level(), context.origin());
     }
 
+    @Unique
     private static boolean terrainDiffusion$snowpack(FeaturePlaceContext<NoneFeatureConfiguration> context) {
         return Snowpack.on() && SeaLevelShift.isOurs(context.chunkGenerator())
                 && context.level().getLevel().dimension() == Level.OVERWORLD;
