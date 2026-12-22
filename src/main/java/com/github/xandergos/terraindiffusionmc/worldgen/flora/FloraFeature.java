@@ -43,6 +43,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 import net.minecraft.world.level.chunk.ChunkGenerator;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
+import net.minecraft.world.level.levelgen.feature.BambooFeature;
 import net.minecraft.world.level.levelgen.feature.ConfiguredFeature;
 import net.minecraft.world.level.levelgen.feature.configurations.TreeConfiguration;
 import net.minecraft.world.level.levelgen.feature.trunkplacers.DarkOakTrunkPlacer;
@@ -2184,6 +2185,21 @@ public final class FloraFeature {
             return null;
         }
 
+        /**
+         * The living wood over a place, by height, as high as bamboo gets; null if there is none. The game's bamboo sets its
+         * topmost leaf without looking at what is there, which would cut a limb in two.
+         */
+        private BlockState[] limbs(BlockPos pos) {
+            BlockState[] found = null;
+            for (int i = 0; i < 18; i++) {
+                BlockState b = level.getBlockState(mp.set(pos.getX(), pos.getY() + i, pos.getZ()));
+                if (!(b.getBlock() instanceof LivingWoodBlock)) continue;
+                if (found == null) found = new BlockState[18];
+                found[i] = b;
+            }
+            return found;
+        }
+
         /** Places one of the species' blocks (or a configured plant) at the column; false if it cannot grow there. */
         private boolean plant(Species s, int x, int y, int z, float u) {
             if (s.blocks.length == 0 || s.blockWeight <= 0) return false;
@@ -2208,7 +2224,11 @@ public final class FloraFeature {
                 Placer p = res.configured.get(chosen.id());
                 if (p == null) return false;
                 if (s.needWater && !nearWater(x, y - 1, z)) return false;
-                return p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
+                boolean tall = p.configured != null && p.configured.feature() instanceof BambooFeature;
+                BlockState[] limbs = tall ? limbs(pos) : null;
+                boolean ok = p.place(level, gen, new XoroshiroRandomSource(hash(seed, x, z, L_F * 16 + 5)), pos);
+                if (limbs != null) for (int i = 0; i < limbs.length; i++) if (limbs[i] != null) level.setBlock(pos.above(i), limbs[i], 2);
+                return ok;
             }
             BlockState st = block(chosen.id());
             if (st == NONE) return false;

@@ -241,7 +241,7 @@ public final class LivingTreePlacer {
 
     /** New land only: a limb stops the bamboo stem that would stand in its way, which else would cut the limb in two. */
     private static boolean lop(LevelAccessor level, BlockPos.MutableBlockPos p) {
-        if (!(level instanceof net.minecraft.server.level.WorldGenRegion)) return false;
+        if (level instanceof net.minecraft.server.level.ServerLevel) return false;
         int x = p.getX(), y = p.getY(), z = p.getZ(), top = y;
         while (level.getBlockState(p.set(x, top + 1, z)).is(Blocks.BAMBOO)) top++;
         for (int i = top; i >= y; i--) level.setBlock(p.set(x, i, z), Blocks.AIR.defaultBlockState(), FLAGS);
