@@ -32,7 +32,7 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
     /** A palette with the usual dampness of its tradition, north of the equator. */
     public Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded, Province rock, Tradition tradition) {
         this(wood, stone, arid, cold, wooded, rock, tradition, switch (tradition) {
-            case WET_HILLS -> 0.9f; case TROPICS -> 0.95f; case COAST, HIGHLAND -> 0.6f; case BOREAL -> 0.5f; case INLAND -> 0.4f;
+            case WET_HILLS -> 0.9f; case TROPICS -> 0.95f; case COAST, HIGHLAND -> 0.6f; case BOREAL -> 0.5f; case NORTH_COAST -> 0.7f; case INLAND -> 0.4f;
             case STEPPE -> 0.12f; case SAVANNA -> 0.08f; case DESERT -> 0f;
         }, false);
     }

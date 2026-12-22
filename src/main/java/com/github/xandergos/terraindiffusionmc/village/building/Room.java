@@ -32,7 +32,7 @@ final class Room {
         this.y = y;
         this.ceiling = ceiling;
         this.cell = new byte[nx][nz];
-        for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (!k.free(x0 + x, y, z0 + z) || y > 0 && k.free(x0 + x, y - 1, z0 + z)) cell[x][z] = 1;
+        for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (!k.free(x0 + x, y, z0 + z) || Kit.full(k.at(x0 + x, y + 1, z0 + z)) || k.at(x0 + x, y + 1, z0 + z).getBlock() instanceof net.minecraft.world.level.block.StairBlock || y > 0 && k.free(x0 + x, y - 1, z0 + z)) cell[x][z] = 1;
     }
 
     boolean has(int x, int z) { return x >= x0 && z >= z0 && x < x0 + nx && z < z0 + nz; }
@@ -49,11 +49,39 @@ final class Room {
 
     /** Whether the cells may be taken: free, and the rest of the floor stays in one piece. */
     boolean fits(int... xz) {
+        if (!closed) { closed = true; pockets(); }
         for (int i = 0; i < xz.length; i += 2) if (!free(xz[i], xz[i + 1])) return false;
         for (int i = 0; i < xz.length; i += 2) cell[xz[i] - x0][xz[i + 1] - z0] = 1;
         boolean ok = whole();
         for (int i = 0; i < xz.length; i += 2) cell[xz[i] - x0][xz[i + 1] - z0] = 0;
         return ok;
+    }
+
+    private boolean closed;
+
+    /** Takes corners that nobody can get to (beside and under a stair) out of the floor, so that they do not count as cut off later. */
+    private void pockets() {
+        int[][] part = new int[nx][nz];
+        int[] size = new int[nx * nz + 2];
+        int n = 0, best = 0;
+        ArrayDeque<int[]> q = new ArrayDeque<>();
+        for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) {
+            if (cell[x][z] == 1 || part[x][z] != 0) continue;
+            part[x][z] = ++n;
+            q.add(new int[]{x, z});
+            while (!q.isEmpty()) {
+                int[] c = q.poll();
+                size[n] += cell[c[0]][c[1]] == 2 ? 100 : 1;
+                for (Direction d : Frame.SIDES) {
+                    int a = c[0] + d.getStepX(), b = c[1] + d.getStepZ();
+                    if (a < 0 || b < 0 || a >= nx || b >= nz || cell[a][b] == 1 || part[a][b] != 0) continue;
+                    part[a][b] = n;
+                    q.add(new int[]{a, b});
+                }
+            }
+            if (size[n] > size[best]) best = n;
+        }
+        if (n > 1) for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (cell[x][z] == 0 && part[x][z] != best) cell[x][z] = 1;
     }
 
     private boolean whole() {
@@ -200,6 +228,8 @@ final class Room {
 
     void lamp(int x, int z) {
         int c = ceiling;
+        while (c > y + 3 && !k.free(x, c - 1, z)) c--;   // a loft boarded lower than the walls are high
+        if (!k.free(x, y + 2, z)) { anywhere(B("lantern")); return; }   // too low to hang one
         if (!k.free(x, c - 1, z)) return;
         int ly = Math.max(y + 2, c - 1);
         if (!k.free(x, ly, z)) return;

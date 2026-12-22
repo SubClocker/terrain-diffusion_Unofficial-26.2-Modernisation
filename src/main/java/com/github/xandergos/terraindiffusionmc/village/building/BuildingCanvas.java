@@ -18,6 +18,11 @@ public final class BuildingCanvas {
     private final BlockSink sink;
     private final Rotation rotation;
     private int beds;
+    /** Places with a use, {lx, ly, lz, kind} (see {@link BuildingCatalogue#places}). */
+    final java.util.List<int[]> places = new java.util.ArrayList<>();
+    /** For checks: keeps the design's own buffer after it is drawn. */
+    boolean traced;
+    Kit kit;
     /** Walking cells outside the doors, {lx, lz, kind} (see {@link BuildingCatalogue#doors}). */
     final java.util.List<int[]> doors = new java.util.ArrayList<>();
 
@@ -64,11 +69,15 @@ public final class BuildingCanvas {
      * A bed with its foot at (lx, ly, lz) and its head one block towards {@code headward} (north-facing frame), and a
      * villager who lives in it.
      */
-    public void bed(int lx, int ly, int lz, Direction headward, BlockState bedBlock) {
+    public void bed(int lx, int ly, int lz, Direction headward, BlockState bedBlock) { bed(lx, ly, lz, headward, bedBlock, true); }
+
+    /** The same; {@code lived}: false for a bed nobody sleeps in, which does not count. */
+    void bed(int lx, int ly, int lz, Direction headward, BlockState bedBlock, boolean lived) {
         int hx = lx + headward.getStepX(), hz = lz + headward.getStepZ();
         BlockState foot = bedBlock.setValue(BedBlock.FACING, headward).setValue(BedBlock.PART, BedPart.FOOT);
         set(lx, ly, lz, foot);
         set(hx, ly, hz, foot.setValue(BedBlock.PART, BedPart.HEAD));
+        if (!lived) return;
         beds++;
         villager(lx, ly, lz, null);
     }

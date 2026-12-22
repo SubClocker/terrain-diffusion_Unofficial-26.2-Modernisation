@@ -27,9 +27,11 @@ final class Craft {
     private final Inside in;
     private final Yard yard;
 
-    private Craft(Kit k) {
-        this.k = k;
-        this.sh = new Shell(k);
+    private Craft(Kit k) { this(new Shell(k)); }
+
+    Craft(Shell sh) {
+        this.k = sh.k;
+        this.sh = sh;
         this.f = sh.f;
         this.l = sh.l;
         this.in = new Inside(sh);
@@ -41,6 +43,7 @@ final class Craft {
         switch (s.type()) {
             case SMITHY -> b.smithy();
             case TANNERY -> b.tannery();
+            case POTTERY -> b.pottery();
             case WOODCUTTER_YARD -> b.woodcutter();
             case BAKEHOUSE -> b.bakehouse();
             case SMOKEHOUSE -> b.smokehouse();
@@ -107,7 +110,7 @@ final class Craft {
         k.doorAt((shop.x0() + shop.x1()) / 2, 0, BuildingCatalogue.DOOR_CART);
         Room r = in.room(room.grow(-1), 0, high);
         in.chamber(r, k.s.type().beds(k.s.variant()));
-        r.anywhere(B("crafting_table"));
+        k.apart(99, () -> r.anywhere(B("crafting_table")));
     }
 
     private Wall roomWall() { return l.single == Wall.LATTICE ? Wall.BOARDS : l.single; }
@@ -164,6 +167,31 @@ final class Craft {
         // racks with hides outside against the wall
         Face o = f.face(shop, left ? Direction.EAST : Direction.WEST);
         for (int i = 1; i < o.n - 1; i++) if (i % 3 != 2) { o.put(i, 1, 1, facing(B(k.pick("brown_wall_banner", "orange_wall_banner", "brown_wall_banner")), Direction.NORTH)); }
+    }
+
+    /** Pottery: the wheel by the light, wares on boards, the kiln at the back of the bay. */
+    private void pottery() {
+        workshop(roomWall(), 5);
+        Box s = new Box(left ? room.x1() + 1 : shop.x0() + 1, 2, left ? shop.x1() - 1 : room.x0() - 1, shop.z1() - 1);
+        Room r = in.room(s, 0, 4);
+        for (int x = s.x0(); x <= s.x1(); x++) r.keep(x, s.z0());
+        int cx = (s.x0() + s.x1()) / 2, z = s.z1();
+        for (int x = cx - 1; x <= cx + 1; x++) for (int y = 0; y < 3; y++) for (int zz = z - 1; zz <= z; zz++) {
+            if (y == 2 && x != cx) { k.set(x, 2, zz, stair(B("brick_stairs"), x < cx ? Direction.EAST : Direction.WEST, false)); continue; }
+            k.set(x, y, zz, B("bricks"));
+            r.take(x, zz);
+        }
+        k.set(cx, 0, z - 1, B("campfire"));
+        k.set(cx, 1, z - 1, stair(B("brick_stairs"), Direction.SOUTH, true));
+        k.set(cx, 3, z, B("bricks"));
+        f.chimney(cx, z, 4, l, 2);
+        r.job(left ? s.x1() : s.x0(), s.z0() + 1, facing(B("stonecutter"), left ? Direction.WEST : Direction.EAST), "mason");
+        Direction wall = left ? Direction.EAST : Direction.WEST;
+        for (int i = 0; i < 3; i++) r.against(wall, B("decorated_pot"));
+        r.anywhere(B("clay"));
+        r.lamp(cx, s.z0() + 1);
+        r.lamp(cx, s.z1() - 3);
+        for (int i = 0; i < 2; i++) k.put(left ? k.w - 1 : 0, 0, 3 + 2 * i, B("decorated_pot"));
     }
 
     /** Woodcutter: cabin, open store of timber sorted by kind, saw trestles in the yard. */
@@ -362,7 +390,14 @@ final class Craft {
             h.front = 1;
             h.draw();
         });
-        int z = k.d - 1, cy = 2;
+        wheel(c, k.d - 1, hd);
+        // millstones inside, on the ground floor
+        k.doorAt(c, 0, BuildingCatalogue.DOOR_FRONT);
+    }
+
+    /** The water wheel in row z on its axle, which goes into the wall in row {@code wall}. */
+    void wheel(int c, int z, int wall) {
+        int cy = 2, w = k.w;
         BlockState rim = B("spruce_planks"), board = B("spruce_slab"), axle = Frame.log(B("stripped_spruce_log"), Direction.Axis.Z);
         for (int x = -4; x <= 4; x++) for (int y = -4; y <= 4; y++) {
             double r = Math.sqrt(x * x + y * y);
@@ -372,12 +407,10 @@ final class Craft {
             else if (x == 0 || y == 0) k.set(c + x, yy, z, B("spruce_fence"));
             else k.put(c + x, yy, z, Frame.AIR);
         }
-        for (int q = z; q >= hd - 2; q--) if (q >= z - 2 || k.at(c, cy, q).isAir() || Kit.full(k.at(c, cy, q))) k.set(c, cy, q, axle);
+        for (int q = z; q >= wall - 2; q--) if (q >= z - 2 || k.at(c, cy, q).isAir() || Kit.full(k.at(c, cy, q))) k.set(c, cy, q, axle);
         // the bearing post of the axle and the flume above the wheel
         k.set(c, cy, z, Frame.log(B("spruce_log"), Direction.Axis.Z));
         for (int y = -1; y < cy; y++) k.set(c, y, z - 1, l.stone.at(c, y, z - 1));
-        // millstones inside, on the ground floor
-        k.doorAt(c, 0, BuildingCatalogue.DOOR_FRONT);
     }
 
     // ================================================================================================= windmill
@@ -428,10 +461,10 @@ final class Craft {
         Room t = in.room(new Box(cx - 1, cz - 1, cx + 1, cz + 1), 8, 11);
         t.lamp(cx + 1, cz);
         // axle and sails
-        int hub = 9, sz = 1;
+        int hub = 9, sz = 2;   // the arms, the lattice lies on their front
         boolean spread = k.chance(0.4);
         for (int z = sz; z <= cz - 1; z++) k.set(cx, hub, z, Frame.log(B("stripped_spruce_log"), Direction.Axis.Z));
-        k.set(cx, hub, sz, Frame.log(B("spruce_log"), Direction.Axis.Z));
+        k.set(cx, hub, sz - 1, Frame.log(B("spruce_log"), Direction.Axis.Z));
         BlockState slat = l.t == Tradition.TROPICS ? B("bamboo_trapdoor") : B("oak_trapdoor"), cloth = B("white_wool");
         for (int arm = 0; arm < 4; arm++) {
             int ax = arm == 0 ? 1 : arm == 2 ? -1 : 0, ay = arm == 1 ? 1 : arm == 3 ? -1 : 0, px = -ay, py = ax;
@@ -439,8 +472,7 @@ final class Craft {
                 int x = cx + ax * i, y = hub + ay * i;
                 k.set(x, y, sz, B("spruce_fence"));
                 if (i < 2) continue;
-                k.set(x + px, y + py, sz, Kit.shutter(slat, Direction.NORTH));
-                if (i > 2 && spread) k.set(x + px, y + py, sz, cloth);
+                for (int q = 0; q < 2; q++) k.set(x + px * q, y + py * q, sz - 1, q == 1 && i > 2 && spread ? cloth : Kit.shutter(slat, Direction.NORTH));
             }
         }
         k.doorAt(cx, cz - 5, BuildingCatalogue.DOOR_FRONT);

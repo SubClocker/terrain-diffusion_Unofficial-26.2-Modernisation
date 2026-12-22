@@ -34,7 +34,7 @@ final class Farm {
         this.in = new Inside(sh);
         this.yard = new Yard(sh);
         this.wall = switch (l.t) {
-            case BOREAL -> l.single;
+            case BOREAL, NORTH_COAST -> l.single;
             case HIGHLAND -> k.chance(0.5) ? Wall.STONE : Wall.LOGS;
             case STEPPE, DESERT, SAVANNA -> l.single;
             case COAST -> k.chance(0.5) ? Wall.STONE : Wall.BOARDS;

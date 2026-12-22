@@ -13,9 +13,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>Everything follows causes, not dice. The stone is the settlement's own ({@link Palette#rubbleStem}). Moss sits where it is
  * damp: in the lowest courses (splash and rising damp), on the side away from the sun, by water, on tops without a coping; it is
- * scaled by the moisture of the climate and missing under eaves. Cracks sit at weak spots of old, poorly kept walls. Big
- * stones lie low. All of it comes in patches a few blocks wide with soft edges, from noise over world coordinates, so a patch
- * runs on from one structure into the next and over chunk borders. A form (stairs, slab, wall block) that a variant does not have
+ * scaled by the moisture of the climate and missing under eaves. Cracks sit at weak spots of old, poorly kept walls. Squared
+ * stones make the foot and a levelling course every few rows, other stones lie scattered singly. Moss and cracks come in patches a
+ * few blocks wide with soft edges. All of it is noise over world coordinates, so it runs on from one structure into the next and
+ * over chunk borders. A form (stairs, slab, wall block) that a variant does not have
  * passes the patch over. Only blocks of nearly the same brightness are mixed (at most 8 steps of CIE lightness apart in the
  * game's own textures; {@code StoneworkCheck} measures it, also in resource packs), so the mix stays calm with any pack.
  */
@@ -78,7 +79,7 @@ public final class Stonework {
     /**
      * The block at a place in the world.
      *
-     * @param above courses over the ground at the foot of the wall
+     * @param above courses over the ground at the foot of the wall; for tiles 0 on the edge of a roof, 1 in the slope, 2 on a wall
      * @param damp  {@link #damp}
      * @param wear  {@link #wear}
      */
@@ -91,18 +92,19 @@ public final class Stonework {
         });
         int f = form.ordinal();
         double fray = 0.5 + hash(x, y, z, 1);   // soft edges
-        if (use == Use.TILE) {   // single tiles and short rows
+        if (use == Use.TILE) {   // single tiles and short rows in the slope; the edge of a roof is one kind of tile throughout
+            if (above <= 0) return t[BASE][f];
             if (damp > 0 && t[MOSS][f] != null && patch(x, 0, z, 2, 1, 11) < damp * fray) return t[MOSS][f];
-            return t[SECOND][f] != null && patch(x, 0, z, 2, 1, 37) < (0.07 + 0.2 * wear) * fray ? t[SECOND][f]
-                    : t[BIG][f] != null && patch(x, 0, z, 2, 1, 41) < (0.16 + 0.12 * wear) * fray ? t[BIG][f] : t[BASE][f];
+            return above == 1 && t[SECOND][f] != null && patch(x, 0, z, 2, 1, 37) < (0.07 + 0.2 * wear) * fray ? t[SECOND][f] : t[BASE][f];
         }
         // every course is laid on its own: it runs a little further or less far than the one below
         int sx = x + (int) (4 * hash(0, y, 0, 7)), sz = z + (int) (4 * hash(0, y, 0, 8));
         if (damp > 0 && t[MOSS][f] != null && patch(sx, y, sz, 4, 2, 11) < damp * 0.8 * fray) return t[MOSS][f];
         if (wear > 0 && t[CRACK][f] != null && patch(sx, y, sz, 3, 3, 23) < wear * 0.5 * fray) return t[CRACK][f];
-        if (t[BIG][f] != null && (above <= 0 ? patch(sx, 0, sz, 6, 1, 5) < 0.55 : above % 3 == 2 && patch(sx, y, sz, 8, 1, 6) < 0.45)) return t[BIG][f];   // courses of squared stone
-        if (t[SECOND][f] != null && patch(sx, y, sz, 4, 2, 37) < 0.28 * fray) return t[SECOND][f];
-        return t[BASE][f];
+        // the foot and a levelling course every few rows are of squared stone, between them single stones of another kind lie scattered
+        if (t[BIG][f] != null && (above <= 0 ? patch(sx, 0, sz, 9, 1, 5) < 0.8 : above % 4 == 3)) return t[BIG][f];
+        double h = hash(x, y, z, 29);
+        return t[BIG][f] != null && h < 0.025 ? t[BIG][f] : t[SECOND][f] != null && h < 0.13 ? t[SECOND][f] : t[BASE][f];
     }
 
     /** A block that stands in the open with nothing known about it but the climate: foundations, kerbs. */
@@ -132,7 +134,7 @@ public final class Stonework {
             Map.entry("polished_andesite", new String[]{"polished_andesite", "", "stone_brick", "mossy_stone_brick", "cracked_stone_brick"}),
             Map.entry("tuff_brick", new String[]{"tuff_brick", "polished_tuff", "", "mossy_stone_brick", ""}),
             Map.entry("deepslate_brick", new String[]{"deepslate_brick", "polished_deepslate", "", "", "cracked_deepslate_brick"}),
-            Map.entry("tile", new String[]{"brick", "", "mud_brick", "mossy_cobblestone", ""}));
+            Map.entry("tile", new String[]{"brick", "", "granite", "mossy_cobblestone", ""}));
 
     /** The mixes, for the brightness check: every row may lie side by side. */
     static Iterable<String[]> mixes() { return MIXES.values(); }

@@ -78,8 +78,21 @@ public final class BuildingCatalogue {
         return canvas.doors.toArray(new int[0][]);
     }
 
+    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand. */
+    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4;
+
+    /**
+     * The places in and at a building that have a use, {@code {lx, ly, lz, kind}} in its own frame; the hearth and the arms are the
+     * block itself, the others the cell somebody stands in. Like {@link #doors} this draws the design once.
+     */
+    public static int[][] places(BuildingSite site) {
+        BuildingCanvas canvas = new BuildingCanvas(site, NOTHING);
+        design(site.type()).build(site, canvas);
+        return canvas.places.toArray(new int[0][]);
+    }
+
     /** A world without columns: every block falls into it. */
-    private static final BlockSink NOTHING = new BlockSink() {
+    static final BlockSink NOTHING = new BlockSink() {
         public boolean writable(int x, int z) { return false; }
         public BlockState get(int x, int y, int z) { return Blocks.AIR.defaultBlockState(); }
         public void set(int x, int y, int z, BlockState state) { }

@@ -95,6 +95,7 @@ public final class BuildingCheck {
             case STEPPE -> new Palette("oak", "cobblestone", true, false, false, r, t);
             case DESERT -> new Palette("acacia", (seed & 1) == 0 ? "sandstone" : "mud_bricks", true, false, false, r, t);
             case SAVANNA -> new Palette("acacia", "mud_bricks", true, false, false, r, t);
+            case NORTH_COAST -> new Palette("spruce", "cobblestone", false, true, true, r, t);
             case TROPICS -> new Palette((seed & 1) == 0 ? "jungle" : "mangrove", "cobblestone", false, false, true, r, t);
         };
     }
@@ -415,7 +416,7 @@ public final class BuildingCheck {
         /** Things lying on a floor or table, whose tops are no floor. */
         private static boolean goods(BlockState k) {
             String n = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(k.getBlock()).getPath();
-            return n.equals("hay_block") || n.equals("melon") || n.equals("pumpkin") || n.equals("barrel") || n.endsWith("_wool") || n.endsWith("bookshelf") || n.equals("crafting_table");
+            return n.equals("hay_block") || n.equals("moss_block") || n.equals("melon") || n.equals("pumpkin") || n.equals("barrel") || n.endsWith("_wool") || n.endsWith("bookshelf") || n.equals("crafting_table");
         }
 
         /** Holes beside the ways indoors, and floors nobody gets to. */
