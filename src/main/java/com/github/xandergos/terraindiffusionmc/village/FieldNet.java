@@ -1,7 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.Land.Use;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -688,17 +687,20 @@ final class FieldNet {
                 road[b * W + a] = false;
             }
         }
-        List<ArrayDeque<Integer>> bucket = new ArrayList<>();
-        for (int i = 0; i < 16; i++) bucket.add(new ArrayDeque<>());
+        // one queue for each cost, first in first out; a step costs 2 to 12, so sixteen of them go round
+        int[][] bucket = new int[16][256];
+        int[] size = new int[16];
         for (int i = 0; i < N; i++) if (road[i]) {
             cost[i] = 0;
-            bucket.get(0).add(i);
+            push(bucket, size, 0, i);
         }
         int left = 1;
         for (int c = 0; left > 0 && c < 6000; c++) {
-            ArrayDeque<Integer> q = bucket.get(c & 15);
-            while (!q.isEmpty()) {
-                int i = q.poll();
+            int[] q = bucket[c & 15];
+            int end = size[c & 15];
+            size[c & 15] = 0;
+            for (int o = 0; o < end; o++) {
+                int i = q[o];
                 if (cost[i] != c) continue;
                 int a = i % W, b = i / W;
                 for (int d = 0; d < 4; d++) {
@@ -712,11 +714,11 @@ final class FieldNet {
                     if (e >= cost[j]) continue;
                     cost[j] = e;
                     back[j] = i;
-                    bucket.get(e & 15).add(j);
+                    push(bucket, size, e & 15, j);
                 }
             }
             left = 0;
-            for (ArrayDeque<Integer> o : bucket) left += o.size();
+            for (int o : size) left += o;
         }
         // who has a way already, and the nearest corner of those who have not
         boolean[] reached = new boolean[fields.size()], lane = new boolean[N];
@@ -753,6 +755,11 @@ final class FieldNet {
             if (p.size() > 5) lanes.add(smooth(p));
         }
         for (Field f : fields) f.behind = f.index < reached.length && !reached[f.index];
+    }
+
+    private static void push(int[][] bucket, int[] size, int b, int i) {
+        if (size[b] == bucket[b].length) bucket[b] = Arrays.copyOf(bucket[b], 2 * size[b]);
+        bucket[b][size[b]++] = i;
     }
 
     interface Village {
