@@ -63,6 +63,9 @@ final class ContinentalIsostasy {
     /** Long-wavelength smoothing (km) and rms height (m) of the dynamic topography. */
     static final double DYN_SIGMA_KM = 1500, DYN_RMS = Double.parseDouble(System.getProperty("td.planet.dynRms", "300"));
 
+    /** Size (km, a full wave) and rms height (m) of the mantle's smaller swells and basins under the continents. */
+    static final double SWELL_KM = 1800, SWELL_RMS = Double.parseDouble(System.getProperty("td.planet.swellRms", "260"));
+
     // McKenzie (1978)
     static final double A_L = 125e3, T_C = 35e3, RHO_M = 3330, RHO_C = 2800, ALPHA = 3.28e-5, T_M = 1333, KAPPA = 8e-7;
     static final double TAU_MYR = A_L * A_L / (Math.PI * Math.PI * KAPPA) / 3.156e13;
@@ -170,6 +173,7 @@ final class ContinentalIsostasy {
             t.near(new double[]{h[0], h[1], h[2]}, 2.3 * rad, (k, d) -> swell[k] += (float) (e * Math.exp(-(d / rad) * (d / rad))));
         }
         dynamicTopography();
+        swellsAndBasins(landC);
         tectonothermalAge();
         for (int k = 0; k < N; k++) {
             if (!landC[k]) continue;
@@ -260,6 +264,28 @@ final class ContinentalIsostasy {
                         + (h[yb * cw + xa] * (1 - tx) + h[yb * cw + xb] * tx) * ty);
             }
         }
+    }
+
+    /**
+     * The continents' share of the dynamic topography. The freeboard is the height stable continents stand at, whatever
+     * the mantle does under them on average, so the mean over the land is taken out. Shorter than the slabs' field, the
+     * mantle's small-scale convection holds up swells and draws down basins about 1,000 km across with an amplitude of
+     * several hundred metres to a kilometre (residual depths of the oceans: Hoggard, White and Al-Attar 2016; the basins
+     * and swells of Africa: Holmes 1965, Burke and Gunnell 2008): a random field of that size.
+     */
+    private void swellsAndBasins(boolean[] land) {
+        FastNoiseLite n = PlanetTectonics.noise((int) (t.seed ^ (t.seed >>> 32)) ^ 0x5A17, (float) (PlanetMap.KM_PER_CELL / SWELL_KM), 2);
+        double s = 0, w = 0;
+        for (int k = 0; k < N; k++) {
+            if (!land[k]) continue;
+            dynamic[k] += (float) (SWELL_RMS * 3.2 * t.noiseAt(n, k, 0));
+            double a = Math.max(0, t.cosLat[k / GW]);
+            s += a * dynamic[k];
+            w += a;
+        }
+        if (!(w > 0)) return;
+        float m = (float) (s / w);
+        for (int k = 0; k < N; k++) if (land[k]) dynamic[k] -= m;
     }
 
     /** The last event that reset each continental cell's lithosphere (Myr ago); cratons 2,500 Myr. */

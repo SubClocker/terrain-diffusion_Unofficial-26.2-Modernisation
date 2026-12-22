@@ -95,8 +95,16 @@ public final class ContinentalErosion {
         public double omegaC = 15;
         /** Erodibility of crust that is not being deformed, as a share of that of an active belt. */
         public double kQuiet = 0.12;
-        /** Grade of an alluvial river of 5e12 m3/yr; it goes with discharge to the -1/4. */
-        public double agrade = 9e-5;
+        /**
+         * Grade of an alluvial river of 5e12 m3/yr along the grid; it goes with discharge to the -1/3. Real rivers: the
+         * lower Amazon 2e-5 (6.6e12 m3/yr), the Volga 6e-5 (2.5e11), sand and gravel rivers of 1e9 about 4e-4; half
+         * as much again here, for the bends the grid's straight lines leave out. A river loaded with more sediment than
+         * those needs a steeper bed to carry it (Lane's balance; Engelund and Hansen 1967: about the square root of the
+         * concentration): the megafans in front of young ranges are several times steeper than the plains of old land.
+         */
+        public double agrade = 3.3e-5;
+        /** Sediment (share of the river's volume) the grade holds for (the Volga 4e-5, the Amazon 7e-5). */
+        public double gradeLoad = 6e-5;
         /** Crust and mantle density ratio. */
         public double rhoRatio = 2700.0 / 3300.0;
         /**
@@ -147,6 +155,11 @@ public final class ContinentalErosion {
         final int[] id, cell, rowAt;
         /** River level, filled surface (m), discharge (m3/yr), erodibility, the structure's four, loss in the step (m). */
         final float[] z, zf, q, kk, um, kf, we, wn, ero;
+        /** Rock cut in the last step (m), then the sediment on its way down (m3); its share of the river's volume. */
+        final float[] sed, conc;
+        /** The hollow a cell lies in (their number), or -1: hollows are numbered as the flood finds them. */
+        final int[] hollow;
+        int hollows;
         /** Grade of a river on fill (for the flood). */
         final float[] grade;
         final byte[] dir;
@@ -181,6 +194,9 @@ public final class ContinentalErosion {
             we = new float[n];
             wn = new float[n];
             ero = new float[n];
+            sed = new float[n];
+            conc = new float[n];
+            hollow = new int[n];
             rec = new int[n];
             stack = new int[n];
             indeg = new byte[n];
@@ -218,6 +234,7 @@ public final class ContinentalErosion {
         final double[] load = new double[gn];
         float[] rain = null;
         Level L = null;
+        double prev = 0;
         long[] tm = new long[8];
         for (int step = 0; step + 1 < p.times.length; step++) {
             final double t0 = p.times[step], t1 = p.times[step + 1], dt = t1 - t0;
@@ -229,8 +246,8 @@ public final class ContinentalErosion {
                 // (the discharge, for the alluvial grade of the first flood)
                 discharge(L, fine, g, precip, rain);
                 Arrays.fill(L.zf, 0f);
-                flood(L, 1e-7, 0);
-                receivers(L);
+                flood(L, 1e-7, 1, 0);
+                receivers(L, (int) p.seed);
                 order(L);
                 accumulate(L);
             }
@@ -276,10 +293,10 @@ public final class ContinentalErosion {
             long c2 = System.nanoTime();
             tm[1] += c2 - c1;
             // ---- 2. routing
-            flood(l, p.agrade, (int) (p.seed * 31 + step));
+            flood(l, p.agrade, p.gradeLoad, (int) (p.seed * 31 + step));
             long c3 = System.nanoTime();
             tm[2] += c3 - c2;
-            receivers(l);
+            receivers(l, (int) p.seed);
             order(l);
             // ---- 3. discharge, with the rain the ground makes
             if (p.windU != null && t0 >= p.rainFrom - 1e-6) rain = rain(l, fine, g, p);
@@ -287,7 +304,10 @@ public final class ContinentalErosion {
             tm[3] += c4 - c3;
             discharge(l, fine, g, precip, rain);
             accumulate(l);
-            // ---- 4. incision, receivers first
+            // ---- 4. the rock cut in the last step fills the hollows on its way down
+            deposit(l, fine, g, prev > 0 ? dt / prev : 1, dt * 1e6);
+            prev = dt;
+            // ---- 5. incision, receivers first
             incise(l, dt * 1e6, p);
             means(l, fine, g, l.ero, ePrev, landShare);
             for (int k = 0; k < gn; k++) ePrev[k] /= (float) dt;
@@ -375,8 +395,14 @@ public final class ContinentalErosion {
                             if (q < 0) continue;
                             sw += wt;
                             sz += wt * old.z[q];
+                            l.sed[i] += (float) (wt * old.sed[q]);
+                            l.conc[i] += (float) (wt * old.conc[q]);
                         }
-                    if (sw > 1e-6) z = sz / sw;
+                    if (sw > 1e-6) {
+                        z = sz / sw;
+                        l.sed[i] /= (float) sw;
+                        l.conc[i] /= (float) sw;
+                    }
                     if (z == z) z += 0.4 * o[4];
                 }
                 if (!(z == z)) z = Math.max(1, bilinear(start, g, (double) (c * s) / fine.stride, (double) (r * s - fine.row0) / fine.stride)) + o[4];
@@ -419,7 +445,7 @@ public final class ContinentalErosion {
      * towards its outlet. Cells wait in buckets {@link #BUCKET} m apart (first in, first out), so the flood is linear
      * in the cells; the grade varies from cell to cell, so that rivers on a filled plain wander and join.
      */
-    private static void flood(Level l, double agrade, int seed) {
+    private static void flood(Level l, double agrade, double load, int seed) {
         final int nb = 60_000;
         final int[] head = new int[nb], tail = new int[nb], next = l.rec;
         Arrays.fill(head, -1);
@@ -431,9 +457,12 @@ public final class ContinentalErosion {
             for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                 double q = l.q[i] > 0 ? l.q[i] : 2e7;
                 double u = (LandscapeEvolution.mix(seed, l.cell[i] / l.w * l.s, l.cell[i] % l.w * l.s) & 4095) / 4095.0;
-                l.grade[i] = (float) (agrade / Math.sqrt(Math.sqrt(q / 5e12)) * (0.15 + 1.7 * u));
+                double steep = Math.max(0.7, Math.min(5, Math.sqrt(l.conc[i] / load)));
+                l.grade[i] = (float) (agrade * steep / Math.cbrt(q / 5e12) * (0.15 + 1.7 * u));
             }
         });
+        final int[] hollow = l.hollow;
+        int hollows = 0;
         for (int r = 0; r < l.h; r++)
             for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                 int c = l.cell[i] - r * l.w;
@@ -442,6 +471,7 @@ public final class ContinentalErosion {
                 if (best == Double.MAX_VALUE) continue;
                 seen[i] = 1;
                 zf[i] = Math.max(z[i], (float) (l.grade[i] * best));
+                hollow[i] = zf[i] > z[i] ? hollows++ : -1;
                 push(head, tail, next, bucket(zf[i], nb), i);
             }
         for (int b = 0; b < nb; b++)
@@ -454,9 +484,11 @@ public final class ContinentalErosion {
                     if (j < 0 || seen[j] != 0) continue;
                     seen[j] = 1;
                     zf[j] = Math.max(z[j], zf[i] + (float) (l.grade[j] * l.len(r, d)));
+                    hollow[j] = zf[j] > z[j] ? hollow[i] >= 0 ? hollow[i] : hollows++ : -1;
                     push(head, tail, next, Math.max(b, bucket(zf[j], nb)), j);
                 }
             }
+        l.hollows = hollows;
     }
 
     private static int bucket(float z, int n) {
@@ -470,8 +502,12 @@ public final class ContinentalErosion {
         tail[b] = i;
     }
 
-    /** Each cell's steepest lower neighbour on the filled surface (-1: the base level). */
-    private static void receivers(Level l) {
+    /**
+     * Each cell's steepest lower neighbour on the filled surface (-1: the base level). Each cell weighs its eight ways a
+     * little differently, always the same (the grain of its rocks), so that water on an even slope does not run down it
+     * in parallel lines (after Fairfield and Leymarie 1991's rho8).
+     */
+    private static void receivers(Level l, int seed) {
         IntStream.range(0, l.h).parallel().forEach(r -> {
             for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
                 int c = l.cell[i] - r * l.w, br = -1;
@@ -481,6 +517,8 @@ public final class ContinentalErosion {
                     int j = l.nb(r, c, d);
                     if (j == -2) continue;
                     double s = (l.zf[i] - (j < 0 ? 0f : l.zf[j])) / l.len(r, d);
+                    if (s <= 0) continue;
+                    s *= 0.6 + 0.8 * ((LandscapeEvolution.mix(seed + d, r * l.s, c * l.s) & 1023) / 1023.0);
                     if (s > best) {
                         best = s;
                         br = j;
@@ -526,12 +564,93 @@ public final class ContinentalErosion {
         }
     }
 
-    /** Implicit stream-power incision with the smooth threshold, receivers first; adds what it takes to {@code ero}. */
+    /**
+     * Donors first: the rock cut upstream in the last step ({@code scale} times, for this step's length) is laid down in
+     * the hollows on its way, the rest goes on. A hollow takes what its rivers bring until it is full; one they bring too
+     * little to stays a hollow (a lake in wet country, the Tarim or the Caspian lowland in dry).
+     */
+    private static void deposit(Level l, Fine fine, Grid g, double scale, double dtYr) {
+        final float[] sed = l.sed;
+        final double[] room = new double[l.hollows], in = new double[l.hollows], out = new double[l.hollows];
+        for (int r = 0; r < l.h; r++) {
+            double area = l.dx[r] * l.dy;
+            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
+                sed[i] *= (float) (scale * area);
+                if (l.hollow[i] >= 0) room[l.hollow[i]] += (l.zf[i] - l.z[i]) * area;
+            }
+        }
+        for (int a = 0; a < l.n; a++) {
+            int i = l.stack[a], r = l.rec[i], b = l.hollow[i];
+            double v = sed[i];
+            l.conc[i] = (float) (v / (l.q[i] * dtYr));
+            if (b >= 0) {
+                in[b] += v;
+                v = 0;
+                // (what the hollow cannot take leaves with the water)
+                if (r < 0 || l.hollow[r] != b) {
+                    v = Math.max(0, in[b] - room[b] - out[b]);
+                    out[b] += v;
+                }
+            }
+            if (r >= 0) sed[r] += (float) v;
+        }
+        // how full each hollow is, smoothed over about 100 km: hollows that touch share no wall, the fuller one's fans
+        // slope down into the emptier one
+        final float[] num = new float[g.w * g.h], den = new float[g.w * g.h];
+        for (int i = 0; i < l.n; i++) {
+            int b = l.hollow[i], k = b < 0 ? -1 : coarseOf(l, fine, g, l.cell[i]);
+            if (k < 0) continue;
+            num[k] += (float) Math.min(1, in[b] / Math.max(1e-9, room[b]));
+            den[k]++;
+        }
+        blur(num, g.w, g.h, 2);
+        blur(den, g.w, g.h, 2);
+        IntStream.range(0, l.h).parallel().forEach(r -> {
+            double y = (double) (r * l.s - fine.row0) / fine.stride;
+            for (int i = l.rowAt[r]; i < l.rowAt[r + 1]; i++) {
+                if (l.hollow[i] < 0) continue;
+                double x = (double) ((l.cell[i] - r * l.w) * l.s) / fine.stride;
+                float full = bilinear(num, g, x, y) / Math.max(1e-6f, bilinear(den, g, x, y)), zf = l.zf[i], z = l.z[i];
+                // (a floor below the sea's level holds water or salt up to a little above it)
+                float d = Math.max(Math.min(1f, full) * (zf - z), Math.min(zf, 5 + 0.25f * zf) - z);
+                if (d <= 0) continue;
+                l.z[i] = z + d;
+                l.ero[i] -= d;
+            }
+        });
+    }
+
+    /** Box blur, +-n cells each way (periodic east-west, clamped north-south), twice. */
+    private static void blur(float[] f, int w, int h, int n) {
+        float[] t = new float[f.length];
+        for (int pass = 0; pass < 2; pass++) {
+            IntStream.range(0, h).parallel().forEach(r -> {
+                for (int c = 0; c < w; c++) {
+                    float s = 0;
+                    for (int d = -n; d <= n; d++) s += f[r * w + Math.floorMod(c + d, w)];
+                    t[r * w + c] = s / (2 * n + 1);
+                }
+            });
+            IntStream.range(0, h).parallel().forEach(r -> {
+                for (int c = 0; c < w; c++) {
+                    float s = 0;
+                    for (int d = -n; d <= n; d++) s += t[Math.max(0, Math.min(h - 1, r + d)) * w + c];
+                    f[r * w + c] = s / (2 * n + 1);
+                }
+            });
+        }
+    }
+
+    /**
+     * Implicit stream-power incision with the smooth threshold, receivers first; adds what it takes to {@code ero}. A
+     * hollow's water stands at its filled surface ({@code zf}, then the level cut down with the outlet); its bed is
+     * cut once the water falls below it.
+     */
     private static void incise(Level l, double dtYr, Params p) {
         final boolean half = p.m == 0.5;
         for (int a = l.n - 1; a >= 0; a--) {
             int i = l.stack[a], r = l.rec[i];
-            double z0 = l.z[i], zk = Math.max(z0, l.zf[i]), ze = r < 0 ? 0 : l.z[r], drop = zk - ze, zn = zk;
+            double z0 = l.z[i], zk = Math.max(z0, l.zf[i]), ze = r < 0 ? 0 : l.zf[r], drop = zk - ze, zn = zk;
             if (drop > 0) {
                 double f = (half ? Math.sqrt(l.q[i]) : Math.pow(l.q[i], p.m)) / l.len(l.cell[i] / l.w, l.dir[i]);
                 double c = dtYr * l.kk[i];
@@ -540,8 +659,11 @@ public final class ContinentalErosion {
                 if (x < 12 * p.omegaC) x = LandscapeEvolution.solveX(f, c, p.omegaC, drop);
                 zn = ze + x / f;
             }
-            l.z[i] = (float) zn;
-            l.ero[i] += (float) (z0 - zn);
+            l.zf[i] = (float) zn;
+            float cut = (float) Math.max(0, z0 - zn);
+            l.z[i] = (float) z0 - cut;
+            l.ero[i] += cut;
+            l.sed[i] = cut;
         }
     }
 
