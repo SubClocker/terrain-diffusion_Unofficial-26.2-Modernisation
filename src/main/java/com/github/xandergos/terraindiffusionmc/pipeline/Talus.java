@@ -33,15 +33,15 @@ import java.util.Arrays;
  * of a real talus slope. The velocity of a rolling block is capped ({@link #HEAD_MAX}, about 30 m/s), the speeds
  * measured for rockfall.
  *
- * <p><b>Thickness.</b> A talus wedge at the angle of repose ({@link #REPOSE_DEG}, 34 degrees) leans against the foot
- * of the cliff: its surface starts a part {@link #APEX_RISE} of the cliff's height above the foot, scaled by how much
- * the cliff supplies ({@code 1 - exp(-h / FILL_H)}), and falls at the angle of repose (thinning by {@link #THIN} per
- * metre at least on steeper ground); the ground under it is raised to it by at most {@link #T_CAP_M} metres, and never
- * above the foot of the cliff. The raise is run on a cell into the cliff and smoothed ({@link #settle}), so the wedge
- * leans against the face and does not stand in front of it as a ridge.
+ * <p><b>Thickness.</b> What a cliff has lost lies at its foot. A wall that wears back by {@link #RETREAT} metres over
+ * its height h drops {@code RETREAT * h} cubic metres on each metre of its foot, less where the climate is dry or the
+ * rock falls to fines ({@link Shape}); the height is added up along the fall lines, so chutes that gather a wide piece
+ * of the wall have high cones. Its surface falls at {@link #LIE}: on ground that falls by {@code s} it stands
+ * {@code sqrt(2 V (LIE - s))} high against the wall. It spreads to all sides as cones, leans on the wall until the rock
+ * stands out of it, and is a surface, not a layer: it fills hollows and buries small ledges.
  *
  * <p>Everything is computed on a window reaching {@link #MARGIN_M} metres past the tile, from the smooth ground
- * (a pure function of position), so neighbouring tiles agree. Results per column are packed in a short, see
+ * and what {@link Shape} makes of it (pure functions of position), so neighbouring tiles agree. Results per column are packed in a short, see
  * {@link #zone}, {@link #looseBlocks} and {@link #sourceRise}.
  */
 public final class Talus {
@@ -88,17 +88,20 @@ public final class Talus {
     static final float[] MU = {0.95f, 0.85f, 0.77f, 0.62f};
     /** A fall line spreads to lower neighbours whose drop rate is at least this share of the steepest one. */
     static final float LATERAL = 0.65f;
-    /** Angle of repose of the talus (degrees). */
-    static final float REPOSE_DEG = 34f;
-    static final float TAN_REPOSE = (float) Math.tan(Math.toRadians(REPOSE_DEG));
-    /** The talus surface starts this part of the cliff's height above its foot (when well supplied). */
-    static final float APEX_RISE = 0.3f;
-    /** Fall height (m) over which the supply of a cliff saturates. */
-    static final float FILL_H = 60f;
-    /** On ground steeper than the angle of repose the wedge thins by at least this much per metre. */
-    static final float THIN = 0.2f;
-    /** Most the ground is raised (m). */
-    static final float T_CAP_M = 8f;
+    /** Slope (rise over run) at which debris lies: 34.5 degrees. */
+    static final float LIE = (float) Math.tan(Math.toRadians(34.5));
+    /**
+     * How far (m) a cliff has worn back since its foot was last cleared, where it is moist; what came down on a metre of
+     * its foot is this times the cliff's height. The ground of the terrain model holds the great talus slopes already:
+     * this is what it lacks.
+     */
+    static final float RETREAT = 1.7f;
+    /** Highest the debris stands against a cliff: part of the cliff's height, and metres. */
+    static final float PART = 0.3f, MOST = 40f;
+    /** On ground nearly as steep as the debris lies, it is as thick as on ground this much (rise over run) gentler. */
+    static final float LEAST = 0.08f;
+    /** How far (m) under the ground the surface of the debris is followed, and from what depth on the ground may still show it. */
+    private static final float DEEP = 24f, SHOW = 3f;
     /** Loose debris on a talus without any raise (m). */
     static final float BASE_M = 1.5f;
     /** Margin value for "not reached", metres. */
@@ -108,20 +111,24 @@ public final class Talus {
     public static final class Tile {
         /** Packed column values, H x W row-major. */
         public final short[] cls;
-        /** Raise of the ground (m), (H + 2) x (W + 2) row-major (the tile and a ring of one block). */
-        public final float[] raise;
+        /**
+         * Thickness of the debris (m, below 0: how far its surface runs under the ground) and height of its surface (m),
+         * (H + 2) x (W + 2) row-major (the tile and a ring of one block).
+         */
+        final float[] thick, surface;
         /** Number of source cells, of talus columns and of raised talus columns, for the log. */
         public int sources, talus, raised;
 
         /** Whether the tile's ground is raised anywhere. */
         public boolean raises() {
-            for (float v : raise) if (v > 0f) return true;
+            for (float v : thick) if (v > -SHOW) return true;
             return false;
         }
 
-        Tile(short[] cls, float[] raise) {
+        Tile(short[] cls, float[] thick, float[] surface) {
             this.cls = cls;
-            this.raise = raise;
+            this.thick = thick;
+            this.surface = surface;
         }
     }
 
@@ -147,8 +154,11 @@ public final class Talus {
 
     /** Shapes the grid of ground heights before the cliffs are looked for on it, as a pure function of position. */
     interface Shape {
-        /** @param z heights of gh x gw cells from world cell (r0, c0), {@code per} cells to a native pixel */
-        void apply(float[] z, int r0, int c0, int gh, int gw, int per);
+        /**
+         * @param z heights of gh x gw cells from world cell (r0, c0), {@code per} cells to a native pixel
+         * @return what part (0..1) of the rock each cell loses comes down in pieces that stay as scree, or null: all of it
+         */
+        float[] apply(float[] z, int r0, int c0, int gh, int gw, int per);
     }
 
     /** As above, on the ground as {@code shape} (may be null) makes it. */
@@ -174,14 +184,14 @@ public final class Talus {
             float[][] up = LaplacianUtils.bicubicResize(nat, GH, GW);
             for (int r = 0; r < GH; r++) System.arraycopy(up[r], 0, z, r * GW, GW);
         }
-        if (shape != null) shape.apply(z, wi * k, wj * k, GH, GW, k);
+        float[] coarse = shape == null ? null : shape.apply(z, wi * k, wj * k, GH, GW, k);
         // grid cell (0, 0) is world cell (wi * k, wj * k); a cell is g x g blocks
-        Grid grid = run(z, GH, GW, cs, 2 * k);
+        Grid grid = run(z, coarse, GH, GW, cs, 2 * k);
 
         // per block: the margins of the cells around, bilinear
         int WB = W + 2, HB = H + 2;
         short[] cls = new short[H * W];
-        float[] raise = new float[HB * WB];
+        float[] thick = new float[HB * WB], surface = new float[HB * WB], lie = grid.surface;
         int talus = 0, raised = 0;
         for (int r = 0; r < HB; r++) {
             float u = (i1 - 1 + r + 0.5f) / g - 0.5f - wi * k;
@@ -199,21 +209,24 @@ public final class Talus {
                     if (w00 * m[q00] + w01 * m[q01] + w10 * m[q10] + w11 * m[q11] > 0f) zone = FINE + d;
                 }
                 float t = w00 * grid.thick[q00] + w01 * grid.thick[q01] + w10 * grid.thick[q10] + w11 * grid.thick[q11];
-                raise[r * WB + c] = t;
+                thick[r * WB + c] = t;
+                surface[r * WB + c] = w00 * lie[q00] + w01 * lie[q01] + w10 * lie[q10] + w11 * lie[q11];
+                float zb = w00 * z[q00] + w01 * z[q01] + w10 * z[q10] + w11 * z[q11];
                 if (r == 0 || c == 0 || r == HB - 1 || c == WB - 1) continue;
                 int nearest = (fu < 0.5f ? r0 : r0 + 1) * GW + (fv < 0.5f ? c0 : c0 + 1);
+                // debris lying on the foot of the face is fine, what spreads beyond the fall lines is coarse
+                if (t > 1f && (zone == NONE || zone == BOULDER)) zone = grid.src[nearest] ? FINE : COARSE;
                 if (zone == NONE && grid.src[nearest]) zone = CLIFF;
                 if (zone == NONE) continue;
-                float zb = w00 * z[q00] + w01 * z[q01] + w10 * z[q10] + w11 * z[q11];
                 float top = Math.max(Math.max(grid.mid[q00], grid.mid[q01]), Math.max(grid.mid[q10], grid.mid[q11]));
                 float rise = top > -1e8f ? top - zb : 0f;
-                int loose = zone >= FINE && zone <= COARSE ? Math.max(1, Math.round((BASE_M + t) / blockM)) : 0;
+                int loose = zone >= FINE && zone <= COARSE ? Math.max(1, Math.round((BASE_M + Math.max(0f, t)) / blockM)) : 0;
                 if (zone >= FINE && zone <= COARSE && t > 0f) raised++;
                 cls[(r - 1) * W + c - 1] = pack(zone, loose, rise);
                 if (zone != CLIFF) talus++;
             }
         }
-        Tile out = new Tile(cls, raise);
+        Tile out = new Tile(cls, thick, surface);
         out.sources = grid.sources;
         out.talus = talus;
         out.raised = raised;
@@ -237,7 +250,8 @@ public final class Talus {
         for (int r = 0; r < HB; r++) {
             for (int c = 0; c < WB; c++) {
                 int b = r * WB + c;
-                float t0 = t.raise[b];
+                // up to the surface of the debris, where there is some: it fills hollows and buries what is lower than it
+                float t0 = Math.min(t.surface[b] - big[b], 2f * (t.thick[b] + SHOW));
                 if (t0 <= 0f || big[b] < 1f) continue;
                 if (near != null && near[b] > 0f) {
                     float d = -WaterContext.NEAR_FOLD * (float) Math.log(Math.min(1f, near[b]));
@@ -270,8 +284,8 @@ public final class Talus {
     static final class Grid {
         /** Per size class: energy-line height above the ground (m), {@link #OFF} where it never comes. */
         final float[][] margin = new float[4][];
-        /** Raise of the ground (m) by the talus wedge. */
-        float[] thick;
+        /** Height (m) of the surface of the debris, {@link #DEEP} under the ground where there is none, and that less the ground. */
+        float[] surface, thick;
         /** Height (m) of the middle of the source cliff, or -1e9. */
         float[] mid;
         boolean[] src;
@@ -284,7 +298,7 @@ public final class Talus {
      * Runs the model on a grid of ground heights z (m), GH x GW cells of cs metres. Cells within {@code edge}
      * of the border (where the upsampling is clamped) are never sources.
      */
-    static Grid run(float[] z, int GH, int GW, float cs, int edge) {
+    static Grid run(float[] z, float[] coarse, int GH, int GW, float cs, int edge) {
         int n = GH * GW;
         Grid gr = new Grid();
         boolean[] src = new boolean[n];
@@ -304,16 +318,21 @@ public final class Talus {
         gr.sources = sources;
         float[][] line = new float[4][n];
         for (float[] l : line) Arrays.fill(l, Float.NEGATIVE_INFINITY);
-        float[] cone = new float[n], repose = new float[n], mid = new float[n];
+        float[] cone = new float[n], repose = new float[n], mid = new float[n], fed = new float[n];
         Arrays.fill(cone, Float.NEGATIVE_INFINITY);
         Arrays.fill(repose, Float.NEGATIVE_INFINITY);
         Arrays.fill(mid, -1e9f);
-        float[] thick = new float[n];
+        float[] thick = new float[n], top = new float[n];
         if (sources == 0) {
             for (int d = 0; d < 4; d++) {
                 gr.margin[d] = new float[n];
                 Arrays.fill(gr.margin[d], OFF);
             }
+            for (int q = 0; q < n; q++) {
+                repose[q] = z[q] - DEEP;
+                thick[q] = -DEEP;
+            }
+            gr.surface = repose;
             gr.thick = thick;
             gr.mid = mid;
             return gr;
@@ -333,6 +352,12 @@ public final class Talus {
             int q = (int) (o & 0xFFFFFF);
             float zq = z[q];
             if (zq <= 0f) continue;   // into the sea: lost
+            if (top[q] > 0f && !src[q]) {
+                // what has come down lies between its surface and the ground it fell on
+                float room = Math.max(LEAST, LIE - below(z, q, GW, GH, cs));
+                float rise = (float) Math.sqrt(2f * RETREAT * fed[q] * room);
+                repose[q] = Math.max(repose[q], zq + Math.min(MOST, Math.min(PART * top[q], rise)));
+            }
             boolean s = src[q];
             if (s) {
                 for (int d = 0; d < 4; d++) line[d][q] = Math.max(line[d][q], zq);
@@ -350,6 +375,11 @@ public final class Talus {
                 best = Math.max(best, drop[i]);
             }
             if (best <= 0f) continue;   // a pit: everything stops here
+            float shares = 0f;
+            if (s) {
+                for (int i = 0; i < 8; i++) if (drop[i] > 0f && drop[i] >= LATERAL * best) shares += drop[i];
+                fed[q] += best * cs * (coarse == null ? 1f : coarse[q]);     // height of face this cell adds
+            }
             for (int i = 0; i < 8; i++) {
                 if (drop[i] <= 0f || drop[i] < LATERAL * best) continue;
                 int p = q + DR[i] * GW + DC[i];
@@ -370,14 +400,9 @@ public final class Talus {
                         if (d == 2) mid[p] = impact ? 0.5f * (L + zq) : mid[q];
                     }
                 }
+                if (s) fed[p] += fed[q] * drop[i] / shares;
                 if (impact) {
-                    float h = Math.max(0f, line[3][q] - zp);
-                    float rise = APEX_RISE * h * (1f - (float) Math.exp(-h / FILL_H));
-                    repose[p] = Math.max(repose[p], zp + rise);
-                } else if (!s && repose[q] > zq) {
-                    // at the angle of repose, and thinning on ground steeper than that (supply is finite)
-                    float fall = Math.max(TAN_REPOSE * dd, zq - zp + THIN * dd);
-                    repose[p] = Math.max(repose[p], repose[q] - fall);
+                    top[p] = Math.max(top[p], line[3][q] - zp);
                 }
             }
         }
@@ -393,52 +418,91 @@ public final class Talus {
             }
             gr.margin[d] = m;
         }
-        // the wedge: up to the repose surface, capped, never above the foot of the cliff next to it
-        for (int q = 0; q < n; q++) {
-            if (src[q] || repose[q] <= z[q] || z[q] <= 0f) continue;
-            float t = Math.min(T_CAP_M, repose[q] - z[q]);
+        cones(repose, z, src, GH, GW, cs);
+        // lowest first: the debris leans on the face, rising at its angle until the rock stands out of it
+        for (int o = n - 1; o >= 0; o--) {
+            int q = (int) (order[o] & 0xFFFFFF);
+            if (z[q] <= 0f) continue;
             int r = q / GW, c = q - r * GW;
-            if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1) continue;
+            if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1 || !src[q]) continue;
+            float best = 0f, sum = 0f, w = 0f;
             for (int i = 0; i < 8; i++) {
-                int p = q + DR[i] * GW + DC[i];
-                if (src[p]) t = Math.min(t, Math.max(0f, z[p] - z[q] - 0.25f * cs));
+                drop[i] = (z[q] - z[q + DR[i] * GW + DC[i]]) / dist[i];
+                best = Math.max(best, drop[i]);
             }
-            thick[q] = t;
+            for (int i = 0; best > 0f && i < 8; i++) {
+                if (drop[i] < LATERAL * best) continue;
+                int p = q + DR[i] * GW + DC[i];
+                sum += drop[i] * (Math.max(repose[p], z[p] - DEEP) + LIE * dist[i]);
+                w += drop[i];
+            }
+            repose[q] = w > 0f ? sum / w : Float.NEGATIVE_INFINITY;
         }
-        gr.thick = settle(thick, src, GH, GW);
+        for (int q = 0; q < n; q++) repose[q] = Math.max(repose[q], z[q] - DEEP);
+        // no ribs where the cones of neighbouring cells meet
+        repose = smooth(repose, GH, GW);
+        for (int q = 0; q < n; q++) thick[q] = repose[q] - z[q];
+        gr.surface = repose;
+        gr.thick = thick;
         gr.mid = mid;
         return gr;
     }
 
-    /**
-     * The wedge as it lies: the raise at the foot of a cliff carried one cell into the face, then smoothed over about
-     * two cells each way. On a face of 45 degrees and more a raise that dies out upwards over a few cells leaves the
-     * ground falling all the way; a raise that ends at the foot leaves a ditch behind it.
-     */
-    private static float[] settle(float[] t, boolean[] src, int GH, int GW) {
-        float[] a = t.clone(), b = new float[t.length];
-        for (int r = 1; r < GH - 1; r++) {
-            for (int c = 1; c < GW - 1; c++) {
-                int q = r * GW + c;
-                if (!src[q]) continue;
-                for (int i = 0; i < 8; i++) {
-                    int p = q + DR[i] * GW + DC[i];
-                    if (!src[p]) a[q] = Math.max(a[q], t[p]);
-                }
-            }
-        }
+    /** A grid smoothed over about a cell each way (binomial weights); its outermost cells stay as they are. */
+    private static float[] smooth(float[] t, int GH, int GW) {
+        float[] a = t, b = t.clone();
         for (int pass = 0; pass < 2; pass++) {
             int d = pass == 0 ? 1 : GW, m = pass == 0 ? GW : GH;
             float[] in = pass == 0 ? a : b, out = pass == 0 ? b : a;
             for (int q = 0; q < in.length; q++) {
                 int k = pass == 0 ? q % GW : q / GW;
-                if (k < 2 || k >= m - 2) {
-                    out[q] = 0f;
-                    continue;
-                }
-                out[q] = (in[q - 2 * d] + in[q + 2 * d] + 4f * (in[q - d] + in[q + d]) + 6f * in[q]) / 16f;
+                out[q] = k < 2 || k >= m - 2 ? in[q] : (in[q - 2 * d] + in[q + 2 * d] + 4f * (in[q - d] + in[q + d]) + 6f * in[q]) / 16f;
             }
         }
         return a;
+    }
+
+    /** Slope (rise over run) of the ground along the steepest way down from cell q, over some 60 m. */
+    private static float below(float[] z, int q, int GW, int GH, float cs) {
+        int at = q;
+        float run = 0f;
+        while (run < 60f) {
+            int r = at / GW, c = at - r * GW, to = -1;
+            if (r == 0 || c == 0 || r == GH - 1 || c == GW - 1) break;
+            float best = 0f, far = 0f;
+            for (int i = 0; i < 8; i++) {
+                int p = at + DR[i] * GW + DC[i];
+                float d = DR[i] != 0 && DC[i] != 0 ? 1.41421f * cs : cs, s = (z[at] - z[p]) / d;
+                if (s > best) {
+                    best = s;
+                    to = p;
+                    far = d;
+                }
+            }
+            if (to < 0) return (z[q] - z[at]) / 60f;
+            at = to;
+            run += far;
+        }
+        return run == 0f ? 0f : (z[q] - z[at]) / run;
+    }
+
+    /** From where the debris comes down it spreads to all sides as cones at the angle of repose. */
+    private static void cones(float[] s, float[] z, boolean[] src, int GH, int GW, float cs) {
+        int[] step = {-GW - 1, -GW, -GW + 1, -1};
+        float[] dd = {1.41421f * cs, cs, 1.41421f * cs, cs};
+        for (int sweep = 0; sweep < 4; sweep++) {
+            int sign = (sweep & 1) == 0 ? 1 : -1;
+            for (int k = 0, n = (GH - 2) * GW; k < n; k++) {
+                int p = sign > 0 ? GW + k : (GH - 1) * GW - 1 - k, c = p % GW;
+                if (c == 0 || c == GW - 1 || src[p]) continue;
+                float best = s[p];
+                for (int i = 0; i < 4; i++) {
+                    int q = p + sign * step[i];
+                    if (src[q] || s[q] <= z[q] - DEEP) continue;
+                    best = Math.max(best, s[q] - LIE * dd[i]);
+                }
+                s[p] = best;
+            }
+        }
     }
 }

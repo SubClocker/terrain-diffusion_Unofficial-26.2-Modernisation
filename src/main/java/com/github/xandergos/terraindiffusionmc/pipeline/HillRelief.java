@@ -449,12 +449,13 @@ final class HillRelief {
     }
 
     /**
-     * The ground (m) the hill model makes on a window of blocks (rows z0.., columns x0.., h x w), and in
-     * {@code known} how much of it is the model's (0 where the blocks around are flat and were not solved).
+     * The ground (m) the hill model makes on a window of points (rows z0.., columns x0.., h x w; {@code unit} of them to a
+     * native pixel: the blocks at the world's scale), and in {@code known} how much of it is the model's (0 where the
+     * blocks around are flat and were not solved).
      */
-    private static float[] hillWindow(WorldPipeline p, RiverRouter rivers, float[] known, int z0, int x0, int h, int w, int scale, long stamp) {
+    private static float[] hillWindow(WorldPipeline p, RiverRouter rivers, float[] known, int z0, int x0, int h, int w, int unit, int scale, long stamp) {
         final int per = PER, bs = B * per, k = (B + 2 * O) * per;
-        final double g = scale / (double) per;   // blocks to a cell
+        final double g = unit / (double) per;   // points to a cell
         // cells covering the window, with the bicubic's reach
         int a0 = (int) Math.floor(z0 / g) - 2, a1 = (int) Math.floor((z0 + h) / g) + 3;
         int b0 = (int) Math.floor(x0 / g) - 2, b1 = (int) Math.floor((x0 + w) / g) + 3;
@@ -467,7 +468,7 @@ final class HillRelief {
                 if (r0 >= r1 || c0 >= c1) continue;
                 Block block = hills(p, rivers, bi, bj, scale, stamp);
                 if (block == null) continue;
-                if (block.rills != null) {
+                if (block.rills != null && unit == scale) {
                     if (fine == null) fine = new float[4 * ch * cw];
                     for (int r = 2 * r0; r < 2 * r1; r++) {
                         float wr = weight(r - 2 * oa, 2 * k, 2 * ov);
@@ -860,6 +861,15 @@ final class HillRelief {
             return smoothstep(-10f, 25f, e - top);
         }
 
+        /**
+         * What part (0..1) of the scree a hard cliff in moist country would shed is missing here at height e (m): clay and
+         * shale fall to fines that wash away, and deserts have little frost and water to break rock.
+         */
+        float crumbles(float e) {
+            float fines = beds <= 0 ? 0f : smoothstep(-10f, 25f, e - top) * RockFaces.weakness(beds, datum - e);
+            return 1f - (1f - fines) * (1f - 0.7f * dry);
+        }
+
         /** How readily the rock at height e (m) fails in slides (0..1). */
         float weak(float e) {
             if (beds <= 0) return 0f;
@@ -1000,7 +1010,7 @@ final class HillRelief {
         float bm = RES / scale;
         final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around), h = H2 + 2 * mg, w = W2 + 2 * mg;
         float[] known = new float[h * w];
-        float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, stamp);
+        float[] hill = hillWindow(p, rivers, known, z0 - mg, x0 - mg, h, w, scale, scale, stamp);
         Rocks rocks = new Rocks(p, (z0 - mg) / (double) scale, (x0 - mg) / (double) scale, (z0 + H2 + mg) / (double) scale,
                 (x0 + W2 + mg) / (double) scale, scale, stamp);
         long t0 = System.nanoTime();
@@ -1162,14 +1172,38 @@ final class HillRelief {
     }
 
     /**
-     * Lays the cliffs and benches (without the hills) on a grid of smooth ground, for the sources of rockfall
+     * Lays the hills, cliffs and benches on a grid of smooth ground, for the sources of rockfall
      * ({@link Talus}): cell (r, c) is world cell (r0 + r, c0 + c), {@code per} cells to a native pixel. What the rivers
      * cut is taken off it first.
+     *
+     * @return per cell what part (0..1) of the rock comes down in pieces: clay and shale crumble to fines that wash away
      */
-    static void benches(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
+    static float[] benches(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
+        // as in change(): just before the line where a planet's x starts anew the ground turns into the one past it
+        int round = WorldPlanet.active() ? WorldPlanet.periodBlocks() / scale * per : 0;
+        double left = 0.5 * round - c0, fade = SEAM_FADE * (double) per / scale;
+        boolean seam = round > 0 && left > 0 && left - W < fade;
+        float[] past = seam ? z.clone() : null;
+        float[] coarse = benchesAt(p, rivers, z, H, W, r0, c0, per, scale, stamp);
+        if (!seam) return coarse;
+        float[] pastCoarse = benchesAt(p, rivers, past, H, W, r0, c0 - round, per, scale, stamp);
+        for (int c = 0; c < W; c++) {
+            float own = smoothstep(0f, (float) fade, (float) (left - c - 0.5));
+            for (int q = c; q < z.length; q += W) {
+                z[q] = own * z[q] + (1f - own) * past[q];
+                coarse[q] = own * coarse[q] + (1f - own) * pastCoarse[q];
+            }
+        }
+        return coarse;
+    }
+
+    private static float[] benchesAt(WorldPipeline p, RiverRouter rivers, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
         Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
         float cs = RES / per;
+        float[] coarse = new float[z.length];
         float[] cut = RiverCuts.cut(p, rivers, r0, c0, H, W, per, stamp), cutGround = null;
+        float[] known = new float[z.length], hill = hillWindow(p, rivers, known, r0, c0, H, W, per, scale, stamp);
+        for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] += smoothstep(0.5f, 8f, z[q]) * (hill[q] - known[q] * z[q]);
         if (cut != null) {
             for (int q = 0; q < z.length; q++) if (z[q] > 0f) z[q] = Math.max(0.1f, z[q] + cut[q]);
             cutGround = z.clone();
@@ -1188,10 +1222,12 @@ final class HillRelief {
                         rocks.steepen((float) Math.sqrt(nx * nx + nz * nz) / (2 * RES), smoothstep(1f, 9f, most), lowest(cutGround, H, W, r, c, per));
                     }
                 }
+                coarse[q] = 1f - rocks.crumbles(z[q]);
                 float k = land * share(rocks, lateral((c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs));
                 if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f, 0f));
             }
         }
+        return coarse;
     }
 
     /** Lowest ground (m) some 30, 60, 90 and 120 m off in eight directions. */
