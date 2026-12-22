@@ -173,8 +173,11 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     float keep = clamp(1.0 - 4.0 * td_surf0.w, 0.0, 1.0);
     st.norm_ws *= mix(0.06, 1.0, keep);
     st.norm_sw *= keep;
-    TdWaveSurface s = td_wave_surface(st, td_wave_p(td_wave_scene.xz), td_wave_footprint);
+    TdWaveSurface s = td_wave_surface(st, td_wave_p(td_wave_scene.xz + td_surf_warp(td_wave_scene.xz) * (1.0 - keep)), td_wave_footprint);
     vec2 g = -s.normal.xz / max(s.normal.y, 0.2);
+    g = mix(g, 0.62 * g + td_surf_ripples(td_wave_scene.xz, 0.75 * sqrt(s.mss), td_wave_footprint), 1.0 - keep);
+    // (the wave's face is stretched smooth as it stands up)
+    g *= 1.0 - 0.65 * smoothstep(0.10, 0.45, 1.0 - n0.y);
     vec2 relief;
     float light;
     float foam = td_surf_foam(td_wave_scene.xz, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
@@ -241,7 +244,14 @@ void td_wave_material(inout Material material, inout float alpha) {
     float air = td_wave_air * (1.0 - foam);
     material.albedo = mix(material.albedo, TD_AERATED, 0.75 * air);
     alpha = mix(alpha, 0.75, 0.75 * air);
-    material.albedo = mix(material.albedo, vec3(0.80, 0.82, 0.83) * td_wave_foam_light, foam);
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    float sandy = td_surf_turbid();
+    material.albedo = mix(material.albedo, TD_SANDY, sandy);
+    alpha = max(alpha, sandy);
+#endif
+    // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
+    // foam keeps the same step above it)
+    material.albedo = mix(material.albedo, vec3(0.69, 0.705, 0.71) * td_wave_foam_light, foam);
     alpha = mix(alpha, 1.0, foam);
 }
 

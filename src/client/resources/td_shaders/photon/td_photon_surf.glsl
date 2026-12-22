@@ -4,7 +4,7 @@
     program, and the foam's look, which the open sea's whitecaps and the rivers' white water share.
 
     A vertex of the mesh is marked by the second component of mc_Entity (77). It brings, instead of a colour and light:
-      colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (4 blocks = 1; spray: the puff's size),
+      colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (12 b^2 blocks; spray: the puff's size),
              a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added),
              0.25..0.49: the froth on it moves along with the wave, at 0..8 blocks/s; 0.55: the water on the sand (g is
              then the distance to the edge of what is wet: 0.5 + blocks / 8); 1: spray;
@@ -128,6 +128,7 @@ const vec3 TD_AERATED = vec3(0.21, 0.40, 0.37);
 in vec4 td_surf0;   // foam, air, thickness (blocks), kind
 in vec4 td_surf1;   // u, v, 1 on the surf mesh (spray: 1 + the size of the puff), 1 spray (on the sand: -1 - its g)
 in vec3 td_surf_normal;
+in vec2 td_surf_drift;   // how far the waves have carried the water here from its place (x, z, blocks)
 
 // (the grain of the spray's mist changes from frame to frame: temporal anti-aliasing makes it smooth)
 #if !defined TD_SURF_FRAME   // (the program declares the frame counter)
@@ -154,20 +155,21 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // (from 24 blocks on nothing comes through)
     float whole = max(min(raw, 24.0), 1.3 * max(z - 0.1, 0.0) * steep + body);
     // (the thin lip shows no clear view of what lies behind it: its surface is rough; thinner than a tenth of a block it is
-    // the film on the sand; four blocks is as deep as the mesh tells: from there on it is the way down to the ground, as in
+    // the film on the sand; twelve blocks is as deep as the mesh tells: from there on it is the way down to the ground, as in
     // the open water beside)
-    layer_dist = min(whole, max(z + 60.0 * smoothstep(3.0, 3.9, z) + body, 4.0 * smoothstep(0.1, 0.5, tilt) * smoothstep(0.10, 0.14, z)) / max(n, 0.18));
+    layer_dist = min(whole, max(z + 60.0 * smoothstep(9.0, 11.7, z) + body, 4.0 * smoothstep(0.1, 0.5, tilt) * smoothstep(0.10, 0.14, z)) / max(n, 0.18));
     if (td_surf_sand()) return;
-    // (0.12: the thrown lip, under which there is air; 0.17 and more: water down to the ground)
-    float ground = smoothstep(0.125, 0.17, td_surf0.w);
+    // (0.12 and thin: the thrown lip, under which there is air; else water down to the ground, running out into the open
+    // sea's from 0.17 down)
+    float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, 0.17, td_surf0.w)) * (1.0 - smoothstep(0.8, 1.6, z)));
     // (through the thrown lip shows the water under it, not the bare ground)
-    layer_dist = max(layer_dist, 0.7 * mix(min(whole, 14.0), whole, ground) * smoothstep(0.05, 0.11, td_surf0.w) * max(smoothstep(0.04, 0.25, tilt), 1.0 - ground));
-    // The ground's steps are blocks, but the water's colour over them changes evenly: in shallow water the way is that of
-    // the light bent into it (index 1.33) down through the smoothed depth, unless something nearer stands in the water
-    // or the view passes under the wave to deeper ground.
-    float even = z / sqrt(1.0 - 0.5625 * (1.0 - n * n));
-    layer_dist = mix(layer_dist, even, 0.9 * (1.0 - steep) * (1.0 - smoothstep(1.2, 3.9, z)) * ground
-            * (1.0 - smoothstep(0.7, 1.5, z - raw * n)) * (1.0 - smoothstep(4.0, 14.0, raw * n - z)));
+    layer_dist = max(layer_dist, 0.7 * min(whole, 14.0) * smoothstep(0.05, 0.11, td_surf0.w));
+    // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
+    // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
+    // a wave's face it is the way through the wave. In deep water it runs over into the straight way of the sea beside.
+    float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), 1.3 * max(z - 0.1, 0.0) * steep + body);
+    even = mix(even, min(even, raw), smoothstep(0.7, 1.5, z - raw * n) * (1.0 - steep));   // (something nearer stands in it)
+    layer_dist = mix(layer_dist, mix(even, max(even, raw), smoothstep(5.0, 11.7, z)), ground);
 }
 
 float td_surf_vnoise(vec2 q, uint salt) {
@@ -192,6 +194,39 @@ float td_surf_wet(float layer_dist) {
     return td_surf_sand() ? wet * smoothstep(0.0, 1.2, td_surf_edge()) : wet;
 }
 
+// Where waves break on a beach the last of the water is full of sand: how much it hides the ground (0..1).
+float td_surf_turbid() {
+    if (!td_surf_on() || td_surf_sand() || td_surf1.w > 0.5) return 0.0;
+    return 0.92 * (1.0 - smoothstep(0.30, 1.35, td_surf0.z)) * smoothstep(0.12, 0.34, td_surf0.y) * smoothstep(0.125, 0.17, td_surf0.w);
+}
+const vec3 TD_SANDY = vec3(0.44, 0.42, 0.30);   // (its colour: the game's sand, wet, with some of the water's green)
+
+/*
+    The short waves on the mesh are few, their long ones being the mesh's own shape: alone they would line up like a
+    weave. The water they run on is never still: it pushes them out of line here and there (added to their place), and
+    small eddies and older ripples cross them (td_surf_ripples: slopes, with the root mean square they are asked for).
+*/
+vec2 td_surf_warp(vec2 scene_xz) {
+    vec2 large = vec2(td_foam_patches(scene_xz, 1, 101u), td_foam_patches(scene_xz, 1, 102u)) - 0.5;
+    vec2 small = vec2(td_foam_noise(scene_xz, 1, 103u).x, td_foam_noise(scene_xz, 1, 104u).x) - 0.5;
+    return 1.3 * large + 0.45 * small;
+}
+
+vec2 td_surf_ripples(vec2 scene_xz, float rms, float footprint) {
+    float t = TD_SURF_CLOCK;
+    vec2 g = vec2(0.0), warp = 0.35 * (td_surf_warp(scene_xz + 3.7));
+    for (int o = 0; o < 3; o++) {
+        int k = o == 0 ? 2 : o == 1 ? 5 : 11;
+        float seen = 1.0 - smoothstep(0.20, 0.45, footprint * float(k));
+        if (seen <= 0.0) break;
+        // (each finer set turned against the one before, two of each that run through each other)
+        vec2 run = (o == 0 ? vec2(0.50, 0.36) : o == 1 ? vec2(-0.22, 0.41) : vec2(0.31, -0.17)) * mod(t, 1000.0);
+        vec2 a = td_foam_noise(scene_xz + warp - run, k, 105u + uint(o)).yz, b = td_foam_noise(scene_xz - warp + run.yx + 0.5, k, 109u + uint(o)).yz;
+        g += seen * (a + b) * (o == 0 ? 0.38 : o == 1 ? 0.18 : 0.085);
+    }
+    return g * rms;
+}
+
 float td_surf_comb = 0.0;   // the streaks at this pixel, -1..1
 
 // The water a standing wave draws up its face is combed into streaks that run up and down it; n0: the mesh's normal.
@@ -200,18 +235,19 @@ vec3 td_surf_streaks(vec3 n, vec3 n0, float footprint) {
     if (steep <= 0.0) return n;
     vec2 q = td_surf1.xy * vec2(1.0, 0.16);
     q.x += 0.5 * td_surf_vnoise(td_surf1.xy * vec2(0.7, 0.45), 91u);
-    float slope = 0.0, k = 1.3, comb = 0.0, amp = 0.5;
-    for (int o = 0; o < 4; o++) {
+    float slope = 0.0, k = 2.1, comb = 0.0, amp = 0.42;
+    for (int o = 0; o < 5; o++) {
         float seen = 1.0 - smoothstep(0.25, 0.6, footprint * k);
         if (seen <= 0.0) break;
         slope += seen * (td_surf_vnoise(q * k + vec2(0.12, 0.0), 92u + uint(o)) - td_surf_vnoise(q * k - vec2(0.12, 0.0), 92u + uint(o)));
         comb += amp * seen * (2.0 * td_surf_vnoise(q * k, 92u + uint(o)) - 1.0);
-        amp *= 0.7;
-        k *= 2.3;
+        amp *= 0.72;
+        k *= 2.1;
     }
     td_surf_comb = clamp(comb, -1.0, 1.0) * steep;
     vec3 along = normalize(vec3(-n0.z, 0.0, n0.x) + vec3(1e-5, 0.0, 0.0));
-    return normalize(n + along * slope * 0.55 * steep);
+    // (a face is smooth as glass: the streaks are slight)
+    return normalize(n + along * slope * 0.14 * steep);
 }
 
 // Heaped round puffs that grow into each other (x, about 0..1) and the slope of them (yz).
@@ -316,6 +352,8 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
     float fresh = td_surf_sand() ? smoothstep(0.35, 0.85, td_surf0.x) : smoothstep(0.30, 0.85, td_surf0.y), foam = 0.0;
     relief = vec2(0.0);
     light = 0.97;
+    // (foam goes with the water it lies on: back towards the wave that comes, up with it and on)
+    scene_xz -= td_surf_drift;
     if (fresh > 0.0) foam = td_foam(scene_xz, td_surf0.x, footprint, relief, light);
     if (fresh < 1.0 && td_surf0.x > 0.01) {
         foam = mix(td_surf_old(scene_xz, td_surf0.x, footprint), foam, fresh);
@@ -380,7 +418,7 @@ bool td_surf_spray() {
 
 // The pixel as it is drawn: wet ground is darker, spray is thin.
 void td_surf_out(inout vec4 color, float layer_dist) {
-    color.a = max(color.a, td_surf_wet(layer_dist));
+    color.a = max(color.a, max(td_surf_wet(layer_dist), td_surf_turbid()));
     color *= td_surf_soft;
 }
 

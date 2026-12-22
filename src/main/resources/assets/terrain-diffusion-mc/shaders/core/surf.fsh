@@ -15,6 +15,7 @@ in vec3 toEye;
 in vec2 world;
 in vec3 normal;
 in vec3 light;
+in vec2 drift;
 in vec3 tint;
 
 out vec4 fragColor;
@@ -164,8 +165,13 @@ void main() {
         float deep = max(smoothstep(0.0, 1.5, thick), 0.85 * lip);
         float still_water = sand ? 1.0 : max(1.0 - smoothstep(0.18, 0.24, surf.a) - lip, 0.0);
         lit = mix(lit, vec3(0.02, 0.03, 0.04) * light, still_water * (1.0 - smoothstep(0.0, 0.6, thick)));
-        lit = mix(lit, FogColor.rgb, mix(0.7, 0.35, deep) * shine);
+        // (the game's own water mirrors nothing: far off, the calm sheet does not either)
+        lit = mix(lit, FogColor.rgb, mix(0.7, 0.35, deep) * shine * mix(1.0 - smoothstep(12.0, 40.0, length(toEye)), 1.0, sand ? 1.0 : steep));
         float alpha = mix(0.30 + 0.35 * shine, water.a, deep);
+        // where waves break the last of the water is full of sand
+        float sandy = sand ? 0.0 : 0.85 * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a);
+        lit = mix(lit, light * vec3(0.70, 0.68, 0.56), sandy);
+        alpha = max(alpha, sandy);
         alpha = mix(alpha, 0.92, max(0.6 * air * deep, 0.7 * steep));
         alpha *= wet;
         lit = mix(water.rgb * light, lit, own);
@@ -184,7 +190,7 @@ void main() {
         }
         float foam = surf.r * TextureMat[1].w;
         if (foam > 0.01) {
-            float c = sand ? sand_foam(across, foam) * wet : foam_at(world, across, foam, fresh, drawn);
+            float c = sand ? sand_foam(across, foam) * wet : foam_at(world - drift, across, foam, fresh, drawn);
             // the roller: froth in clots that tumble with the wave (across: the way along the shore and over the wave)
             float roll = smoothstep(0.66, 0.95, foam);
             if (roll > 0.0) {

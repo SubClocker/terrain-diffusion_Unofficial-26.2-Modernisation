@@ -334,6 +334,7 @@ public final class SurfManager {
                 MESH.windZ = wv * 0.6f;
                 MESH.view = view;
                 MESH.drops = q.drops;
+                MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)
                 MESH.build(TRAIN, at, eye.x, eye.y, eye.z, still, far, foam);
                 if (r != null && vanilla) MESH.rivers(r, eye.x, eye.z, RIVER_RADIUS);
                 if (r != null) MESH.falls(r, eye.x, eye.z, 2 * RIVER_RADIUS);

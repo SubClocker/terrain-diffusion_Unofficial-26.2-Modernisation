@@ -10,13 +10,13 @@ import java.nio.ByteBuffer;
  *
  * <pre>
  * Position       3 float   blocks, from the origin
- * Color          4 ubyte   foam, air, thickness (4 blocks = 1), 0..1/4 the sheet's own waves, from there to 0.49 the froth's speed, 0.55 on the sand
+ * Color          4 ubyte   foam, air, thickness (its root, 12 blocks = 1), 0..1/4 the sheet's own waves, from there to 0.49 the froth's speed, 0.55 on the sand
  *                          (there air is the distance to the edge of the wet: 0.5 + blocks / 8), 0.7 a river, 1 spray
  * UV0            2 float   along the shore, across the wave (spray: -1..1; river: its flow, blocks/s)
  * UV2            2 short   the surface's normal, octahedral
  * Normal         4 byte    up (the packs' tangent frame is the still water's)
  * mc_Entity      2 short   the pack's id of water; {@link #MARK}
- * mc_midTexCoord 2 float   the middle of the water's sprite in the block atlas
+ * mc_midTexCoord 2 float   the middle of the water's sprite in the block atlas + how far the waves have carried the water (x, z), whole numbers, 1/64 block
  * at_tangent     4 byte    east
  * at_midBlock    4 byte    the water's tint (0..127 a channel); 0
  * </pre>
@@ -53,7 +53,8 @@ final class SurfVertices {
             MemoryUtil.memPutByte(p + 12, unit(v[o + SurfMesh.FOAM]));
             // (on the sand it is the distance to the edge of the wet)
             MemoryUtil.memPutByte(p + 13, unit(kind == SurfMesh.SAND ? 0.5f + v[o + SurfMesh.AIR] / 8f : v[o + SurfMesh.AIR]));
-            MemoryUtil.memPutByte(p + 14, unit(v[o + SurfMesh.THICK] * 0.25f));
+            // (by its root: fine steps where the water is thin)
+            MemoryUtil.memPutByte(p + 14, unit((float) Math.sqrt(Math.max(0f, v[o + SurfMesh.THICK]) / SurfMesh.DEEP)));
             MemoryUtil.memPutByte(p + 15, unit(kind == SurfMesh.RIVER ? 0.7f : kind == SurfMesh.SAND ? 0.55f : kind >= 1f ? 1f : 0.5f * kind));
             MemoryUtil.memPutFloat(p + 16, v[o + SurfMesh.U]);
             MemoryUtil.memPutFloat(p + 20, v[o + SurfMesh.V]);
@@ -71,8 +72,9 @@ final class SurfVertices {
             MemoryUtil.memPutInt(p + 28, 0x00007F00);
             MemoryUtil.memPutShort(p + 32, (short) waterId);
             MemoryUtil.memPutShort(p + 34, (short) MARK);
-            MemoryUtil.memPutFloat(p + 36, spriteU);
-            MemoryUtil.memPutFloat(p + 40, spriteV);
+            // (after the point the sprite's middle, before it how far the water has moved, in 64ths of a block)
+            MemoryUtil.memPutFloat(p + 36, spriteU + Math.round(64 * v[o + SurfMesh.DX]));
+            MemoryUtil.memPutFloat(p + 40, spriteV + Math.round(64 * v[o + SurfMesh.DZ]));
             MemoryUtil.memPutInt(p + 44, 0x7F00007F);
             MemoryUtil.memPutInt(p + 48, kind == SurfMesh.RIVER ? river : colour);
         }
