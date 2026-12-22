@@ -233,7 +233,7 @@ final class WakeField {
     private void stamp(Thing t, WakeWaves.Table w, double s0, double n0, double much, int bx, int bz, boolean end) {
         // the table's speed is not quite this one's, and no two rocks are quite alike
         double own = 1 + 0.10 * (t.own(1) - 0.5), k = w.u * w.u / (t.u * t.u) * own, high = much * t.u * t.u / (w.u * w.u) * (0.85 + 0.3 * t.own(2));
-        double wave = 0.64 * t.u * t.u, rapid = 0.2 + 0.8 * WakeFlow.rapid(t.river, t.h);
+        double breaks = WakeFlow.rapid(t.river, t.h), rapid = 0.2 + 0.8 * breaks, white = (0.64 + 0.30 * breaks) * much;
         double head = WakeFlow.head(Math.min(t.u, t.river)), lean = 0.12 * (t.own(3) - 0.5), odd = 0.5 * (t.own(4) - 0.5);
         double lastS = (WakeWaves.ALONG - 1) / k, firstS = -(WakeWaves.BEFORE - 1) / k, lastN = (WakeWaves.ASIDE - 0.5) / k;
         for (int j = 0; j < N + 2; j++) {
@@ -255,12 +255,9 @@ final class WakeField {
                 power[j * (N + 2) + i] += h * h;
                 heads[j * (N + 2) + i] += h * h * head;
                 if (i > 0 && j > 0 && i <= N && j <= N) {
-                    double c = between(w.foam, o, f, g);
-                    if (c > 0) {
-                        // (the first wave breaks; those after it only in a rapid)
-                        double after = Math.max(0, s - 0.5 * t.l) / wave, first = Math.exp(-after * after);
-                        white((j - 1) * N + i - 1, Math.min(0.9, c * much * side * 0.8 * (first + (1 - first) * rapid)));
-                    }
+                    // (the first wave breaks; those after it only in a rapid)
+                    double c = Math.max(between(w.foam, o, f, g), rapid * between(w.later, o, f, g));
+                    if (c > 0) white((j - 1) * N + i - 1, Math.min(0.94, c * side * white));
                 }
             }
         }
@@ -283,6 +280,11 @@ final class WakeField {
     private static double between(short[] h, int o, double f, double g) {
         double a = Float.float16ToFloat(h[o]), b = Float.float16ToFloat(h[o + 1]), c = Float.float16ToFloat(h[o + WakeWaves.W]), d = Float.float16ToFloat(h[o + WakeWaves.W + 1]);
         return (a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g;
+    }
+
+    private static double between(byte[] h, int o, double f, double g) {
+        int a = h[o] & 255, b = h[o + 1] & 255, c = h[o + WakeWaves.W] & 255, d = h[o + WakeWaves.W + 1] & 255;
+        return (a | b | c | d) == 0 ? 0 : ((a * (1 - f) + b * f) * (1 - g) + (c * (1 - f) + d * f) * g) * (1 / 255.0);
     }
 
     /** Water does not stand higher at a thing than its top: it runs over a rock that hardly comes out. Nor does it sink to the bed. */
@@ -337,7 +339,7 @@ final class WakeField {
         double u = t.u, a = 0.5 * t.d, bubble = WakeFlow.bubble(t.d, t.h), size = Math.sqrt(Math.min(t.d, 6));
         // foam: some bubbles along the edges from half a metre a second on, white from about 1.7 on
         double line = (0.36 * WakeFlow.smooth((u - 0.25) / 0.5) + 0.39 * WakeFlow.smooth((u - 0.8) / 1.6)) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
-        double churn = 0.80 * WakeFlow.smooth((u - 1.35) / 1.9) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
+        double churn = (0.80 + 0.16 * WakeFlow.rapid(t.river, t.h)) * WakeFlow.smooth((u - 1.2) / 1.6) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
         double cushion = 0.85 * WakeFlow.smooth((u - 1.1) / 2.2) * t.share;
         // at the thing and right behind it the water is white by its speed, further down only as far as the river is a rapid
         double rapid = WakeFlow.rapid(t.river, t.h);
@@ -372,7 +374,7 @@ final class WakeField {
                     if (line > 0.01) {
                         // the lines where the slack and the fast water rub, closing behind the slack and spreading after it
                         double close = WakeFlow.smooth(b / (1.6 * bubble)), at = a * (1 + 0.10 * b / Math.max(bubble, 0.3) * (1 - close) - 0.25 * close) + 0.05 * b;
-                        double thick = 0.07 + 0.045 * Math.sqrt(b * Math.min(t.d, 2)) + 0.02 * b, off = (m - at) / thick;
+                        double thick = 0.10 + 0.07 * Math.sqrt(b * Math.min(t.d, 2)) + 0.02 * b, off = (m - at) / thick;
                         double rough = grain(t, s * 1.6, Math.signum(n) * 5, 2);
                         f = Math.max(f, line * (n < 0 ? left : right) * Math.exp(-off * off) * fade * (0.45 + 0.9 * rough) * WakeFlow.smooth((back + 0.5 * t.l + 0.2) * 3));
                     }

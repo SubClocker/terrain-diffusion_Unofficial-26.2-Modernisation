@@ -298,7 +298,7 @@ public class WakeCheck {
             List<Thing> things = find(h);
             WakeField w = new WakeField();
             w.begin();
-            for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) for (float f : w.tile(tx * 16, tz * 16, things).coarseFoam) white[k] += Math.min(0.95, 1.3 * f * f) / (6 * WakeField.C * WakeField.C);
+            for (int tz = 3; tz < 5; tz++) for (int tx = 3; tx < 6; tx++) for (float f : w.tile(tx * 16, tz * 16, things).coarseFoam) white[k] += Math.min(0.50 + 0.27 * f, 1.05 * f * f) / (6 * WakeField.C * WakeField.C);
         }
         check(white[0] < 0.20 && white[0] > 0.02 && white[1] > 1.7 * white[0], "among them %.0f %% of a deep river (Froude 0.40) is white, %.0f %% of a rapid of the same speed (0.99)", 100 * white[0], 100 * white[1]);
         // and in how much of the water behind them somebody's pattern shows (WakeField.place: 0.12 and more; where one's runs into another's the shader has a pattern of the river's)

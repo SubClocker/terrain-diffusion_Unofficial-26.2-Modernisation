@@ -60,13 +60,18 @@ vec4 td_wake_foam(vec2 r, vec2 cells, float much, float footprint, uint salt) {
     float near = 1.0 - smoothstep(0.02, 0.10, footprint);
     if (near > 0.0) d = mix(d, td_wake_noise(r * vec2(17.0, 23.0) + b.x, salt + 4u), near);
     float n = 0.42 * a.x + 0.28 * b.x + 0.18 * c.x + 0.12 * d.x, t = 0.74 - 0.56 * much;
-    float body = smoothstep(t - 0.10, t + 0.24, n);
-    // (holes of its own size in the dense part, threads in the thin one)
-    float lace = mix(1.0, smoothstep(0.30, 0.62, 0.55 * c.x + 0.45 * d.x), 0.75 * (1.0 - body) * (0.3 + 0.7 * near));
+    float body = smoothstep(t - 0.10, t + 0.30, n);
+    // (holes of its own size in the dense part, threads in the thin one: without the holes it lies on the water like paper)
+    float lace = mix(1.0, smoothstep(0.30, 0.62, 0.55 * c.x + 0.45 * d.x), mix(0.42, 0.80, 1.0 - body) * (0.6 + 0.4 * near));
     float opaque = body * lace * mix(0.55, 1.0, smoothstep(0.15, 0.7, much)) * smoothstep(0.0, 0.06, much);
     float lump = 0.45 * b.x + 0.35 * c.x + 0.20 * d.x;
     vec2 slope = (0.10 * b.yz * 2.3 + 0.07 * c.yz * 5.3) * cells * 0.45 + near * 0.012 * d.yz * vec2(17.0, 23.0);
-    return vec4(opaque, 0.72 + 0.56 * lump, slope * opaque);
+    return vec4(opaque, 0.62 + 0.72 * lump, slope * opaque);
+}
+
+// How much of the water it covers on the mean.
+float td_wake_foam_mean(float much) {
+    return min(1.05 * much * much, 0.50 + 0.27 * much);
 }
 
 /*
@@ -175,10 +180,10 @@ TdWake td_wake(vec2 scene_xz, vec2 dir, float speed, float footprint) {
         float plain = smoothstep(0.12, 0.5, footprint), whose = smoothstep(0.0, 0.12, at.w);
         // (the clock starts anew every 14 minutes)
         plain = max(plain, 1.0 - smoothstep(0.0, 0.3, min(uRiverBox.w, 256.0 - uRiverBox.w)));
-        // (the mean of td_wake_foam)
-        f = mix(f, vec4(min(1.3 * white * white, 0.95), 1.0, 0.0, 0.0), plain);
+        float mean_foam = td_wake_foam_mean(white);
+        f = mix(f, vec4(mean_foam, 1.0, 0.0, 0.0), plain);
         w.loose = 1.0 - whose;
-        w.cover = fade * min(1.3 * white * white, 0.95);
+        w.cover = fade * mean_foam;
         white = f.x * whose;
         w.light = f.y;
         w.relief = fade * whose * (dir * f.z + side * f.w);
