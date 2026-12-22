@@ -103,12 +103,12 @@ public final class BuildingCheck {
     public static void main(String[] a) throws Exception {
         net.minecraft.SharedConstants.tryDetectVersion();
         net.minecraft.server.Bootstrap.bootStrap();
-        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         System.exit(run(a) ? 0 : 1);
     }
 
     /** Runs the check and prints what it finds; true when every rule holds. */
     public static boolean run(String[] a) {
+        com.github.xandergos.terraindiffusionmc.village.SiteClimate.setSource((i, j) -> null);   // no world: garden trees keep their kind
         int seeds = a.length > 0 ? Integer.parseInt(a[0]) : 4, n = 0;
         String type = a.length > 1 && !a[1].equals("all") ? a[1] : "", trad = a.length > 2 && !a[2].equals("all") ? a[2] : "";
         int repair = a.length > 3 ? Integer.parseInt(a[3]) : -1;
