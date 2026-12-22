@@ -192,9 +192,11 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
   level at a cell edge is found with the same string along 960 m of ground on either side of it, so both cells find the same.
   Within some ten widths above such a level the river may cut twice as deep. Until December 2026 the edge took the level of the ground
   there, and rivers of any size came up from it at 2 %: large rivers had a flight of steps at most cell edges and by the sea.
-- **Before and after.** Ten rivers of over 100 m³/s in four test worlds, the steepest stretch of each measured over one width: 2.2 %
-  before and 0.7 % now (median), 3.6 % and 1.6 % (90th percentile), on a mean slope of 0.26 %. Real rivers of that size have 0.01 to 0.5 % near the sea. The
-  slope at which rivers begin to braid, `S = 0.0125 Q^-0.44` (Leopold and Wolman 1957, in m³/s), is 0.05 to 0.1 % for them.
+- **Before and after.** Ten rivers of over 100 m³/s in four test worlds, the steepest stretch of each measured over one width:
+  2.2 % before and 0.5 % now (median), 3.6 % and 1.4 % (90th percentile), on a mean slope of 0.26 %. The four of them that reach
+  the sea within the cell keep under 0.9 % (up to 5 % before). Real rivers of that size have 0.01 to 0.5 % near the sea. The slope
+  at which rivers begin to braid, `S = 0.0125 Q^-0.44` (Leopold and Wolman 1957, in m³/s, `Q` the bankfull flow, here three times
+  the mean), is 0.05 to 0.1 % for them.
 - **Tributaries of a river that filled its plain.** Their last stretch is backed up to the river's level, as in valleys
   blocked by a river's own deposits.
 

@@ -255,11 +255,11 @@ final class LongProfile {
         boolean tied = to[k] >= 0 && lv[to[k]] != null;
         if (wide <= 0f && !tied) return;
         float[] al = r.along, now = r.level;
-        // where its level holds: the crossings' corridors, the lakes, its ends
+        // where its level holds: on the cell's edges, in the lakes, at its ends
         boolean[] pin = new boolean[n];
         float[] at = now.clone();
         for (int v = 0; v < n; v++) {
-            pin[v] = r.detail[v] <= 0f;
+            pin[v] = r.detail[v] <= 0f && (v == 0 || v == n - 1);   // (on a cell's edge: both cells have to find the same)
             for (int l = 0; l < lakes.size() && !pin[v]; l++) pin[v] = lakes.get(l).covers(r.i[v], r.j[v]) && now[v] <= lakes.get(l).level + 0.5f;
         }
         if (!pin[n - 1]) {
