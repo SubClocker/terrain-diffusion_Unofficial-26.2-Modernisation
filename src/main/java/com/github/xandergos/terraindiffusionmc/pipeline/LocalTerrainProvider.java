@@ -456,6 +456,7 @@ public final class LocalTerrainProvider {
         f |= (LandscapeEvolutionPass.on() ? 1 : 0) << 9;                                     // 1 bit
         f |= com.github.xandergos.terraindiffusionmc.world.WorldTectonics.version() << 10;   // 1 bit
         f |= (BarrierIslands.on() ? 1 : 0) << 11;                                            // 1 bit
+        f |= (CoastEvolution.on() ? 1 : 0) << 12;                                            // 1 bit
         return f;
     }
 

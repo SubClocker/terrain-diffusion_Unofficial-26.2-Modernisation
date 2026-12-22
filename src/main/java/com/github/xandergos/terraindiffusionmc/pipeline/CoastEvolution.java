@@ -1,79 +1,120 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
 import com.github.xandergos.terraindiffusionmc.infinitetensor.FloatTensor;
+import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldTectonics;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.SplittableRandom;
 import java.util.concurrent.atomic.LongAdder;
 
 /**
  * Wave-driven evolution of sandy coastlines on the model's 30 m ground, after the Coastline Evolution Model
  * (CEM) of Ashton, Murray and Arnoult (2001, "Formation of coastline features by large-scale instabilities
  * induced by high-angle waves", Nature 414) and Ashton and Murray (2006, "High-angle wave instability and
- * emergent shoreline shapes", JGR 111, F04011 and F04012). This is an independent re-implementation of the
- * published method, not a port of the CSDMS code.
+ * emergent shoreline shapes", JGR 111, F04011 and F04012). This is an independent implementation of the
+ * published equations, not a port of the CSDMS code.
  *
  * <h2>Model</h2>
- * The coast is a grid of cells with a fill fraction {@code F} (0 sea, 1 land; the 3 m band around sea level
- * gives a cell its sub-cell shoreline position). Every model step draws one deep-water wave direction from
- * the wave climate (the CEM's asymmetry {@code A} and highness {@code U} around the prevailing direction) and
- * moves sand along the shore by the CERC formula {@code Qs = K H^(12/5) cos^(6/5)(phi0 - theta)
- * sin(phi0 - theta)}: each shore cell (a filled cell beside an open one) takes its seaward normal from the
- * smoothed fill, is skipped when the wave cannot reach it (approach behind the shoreline, or shadowed by land
- * up-wave), and passes its flux to the next shore cell down-drift; sand that overfills a cell spills seaward
- * and is spread over the shoreface depth, so spits slow down over deep water. Low-angle waves smooth the
- * shore into curved bays; high-angle waves (above about 45 degrees) make it unstable, growing cuspate
- * forelands and flying spits, and an asymmetric climate turns them into spits off headlands. Sand moves
- * only alongshore, so the land area is kept (less what fills deeper water).
+ * A one-line model: the beach keeps its cross-shore profile and the shoreline moves by the divergence of the sand
+ * carried along it, {@code D dy/dt = -dQ/ds}, over the depth D of the active shoreface (deeper off steep coasts, so
+ * spits slow down over deep water). Waves from deep-water direction {@code phi} carry {@code Q = K H^(12/5)
+ * cos^(6/5)(phi - theta) sin(phi - theta)} (the CERC formula in deep-water form) along a shore whose seaward normal
+ * is {@code theta}. As in the CEM, waves that reach a place are those not shadowed by land up-wave, waves near the
+ * shore normal smooth the coast into curved bays, and waves at high angles make it unstable: capes, cuspate
+ * forelands and spits grow, islands are tied to the land. Where the CEM draws one wave after another, this version
+ * applies the mean of the wave climate over {@link #ND} directions, which is what many small storms add up to.
  *
- * <p>Only sandy and soft coasts move: land cells erode only when low (below 12 m) and flat (5 x 5 relief
- * under 30 m), so cliffs and rocky shores stay as they are (they still shadow and block), and nothing moves
- * where the sea-level temperature is below freezing (ice-bound coasts).
+ * <p>The CEM's cells are full, empty or partly full, and its shoreline is as rough as its cells. Here the sand is a
+ * smooth field {@code F} (1 land, 0 sea) whose middle value is the shoreline, kept a constant ~2 cells wide by the
+ * conservative phase-field method (Chiu and Lin 2011, J. Comput. Phys. 230): the transport and the profile term are
+ * both fluxes between cells, so sand is kept exactly, spits may join and islands be tied without special cases, and
+ * the shoreline is smooth to a small part of a 60 m cell.
  *
- * <p>Wave climate: prevailing waves from the west (as the beaches of {@link CoastStep}); on planet worlds by
- * latitude: trade-wind swell from the north-east (south-east in the south) within 30 degrees of the
- * equator, westerlies to 60 degrees, polar easterlies beyond, with weaker waves in the trades and the polar
- * band. The step sequence comes from the world seed alone, so every block sees the same storms.
+ * <p>Wave climate: {@link #ISO} of the energy comes from all directions (distant swell, local winds), the rest as a
+ * cosine-squared lobe round the prevailing direction: from the west (as the beaches of {@link CoastStep}); on planet
+ * worlds by latitude: trade-wind swell from the north-east (south-east in the south) within 30 degrees of the
+ * equator, westerlies to 60 degrees, polar easterlies beyond, with weaker waves in the trades and the polar band.
+ * Each direction is weakened by its fetch over the sea around (energy as fetch^1.2 up to {@link #FETCH_M}), so
+ * lagoons, lakes and narrow bays stay as they are. Waves have already turned towards the coast on the shelf when they
+ * reach the shoreface: {@link #REFR} of the sine of their angle is left.
+ *
+ * <p>Only sandy and soft coasts give sand: land cells erode only when low (below 12 m) and flat (5 x 5 relief
+ * under 30 m) and not on the cliffed coasts of planet worlds; rocky shores stay (they still shadow, and sand may
+ * settle against them), and nothing moves where the sea-level temperature is below freezing (ice-bound coasts).
+ *
+ * <h2>Ground</h2>
+ * Where the shoreline moved, the ground follows the equilibrium beach profile (Dean 1977, {@code depth = 0.1
+ * x^(2/3)}): built up to it where the coast grew, cut down to it where it wore back. Where it stayed, nothing changes.
  *
  * <h2>Seams</h2>
- * The change is computed per block of {@link #B} pixels on a window of the block's {@code 2B} neighbourhood
- * plus a margin of {@link #MG} pixels (1.4 km) and blended with the neighbouring blocks by tent weights
- * (a partition of unity), so the ground is a pure function of world position, the same for every tile,
- * river cell and map, and for the wrap of planet worlds (the period is a multiple of {@link #B}). Blocks
- * whose coarse ground is all deep sea or all high land are skipped without decoding anything.
+ * The change is computed per block of {@link #B} pixels, kept on the block and an overlap of {@link #O} pixels, on a
+ * window with a further margin of {@link #MG} pixels (1.4 km, the reach of the shadows), and blended with the
+ * neighbouring blocks by a partition of unity. Neighbours agree within a few centimetres in the overlap. The ground
+ * is a pure function of world position, the same for every tile, river cell and map, and for the wrap of planet
+ * worlds (the period is a multiple of {@link #B}). Blocks whose coarse ground is all deep sea or all high land are
+ * skipped without decoding anything.
  */
 final class CoastEvolution {
-    static final int B = 128, MG = 48, N = 2 * B + 2 * MG;
-    /** Model steps (storm events) and the flux scale (fill units per step at the most effective angle). */
-    static final int STEPS = 240;
-    static final float K = 0.12f;
-    /** How far from today's shore (60 m cells) the coast may move. */
-    static final int REACH = 12;
-    private static final float[] POW = new float[256];
-
-    static {
-        for (int k = 0; k < 256; k++) POW[k] = (float) Math.pow((k + 0.5) / 256, 1.2);
-    }
-    /** CEM wave climate: share of waves from the left of the prevailing direction, share of high-angle ones. */
-    static final float A = 0.6f, U = 0.4f;
-    /** Half width of the fill band around sea level (m), shoreface depth (m), shadow reach (60 m cells). */
-    static final float BAND = 1.5f, SHOREFACE = 10f;
-    static final int SHADOW_PX = 24;
+    /** Block, overlap, margin and window (30 m pixels); the model's 60 m cells per window side. */
+    static final int B = 128, O = 24, MG = 48, KEEP = B + 2 * O, N = KEEP + 2 * MG, M = N / 2;
+    /** Model steps and the transport scale (cells of shoreline per step at unit transport gradient). */
+    static final int STEPS = 400;
+    static final float C = 0.8f;
+    /** Wave directions, the share of energy from all sides, the share of the sine of a wave's angle left by the shelf. */
+    static final int ND = 24;
+    static final float ISO = 0.35f, REFR = 0.75f;
+    /** Fetch (m) of fully grown waves; the power of the energy (H^(12/5)) in the fetch. */
+    static final float FETCH_M = 50_000f, FETCH_P = 1.2f;
+    /** Shoreface depth (m), shadow reach and furthest move of the coast (60 m cells), steps between wave updates. */
+    static final float SHOREFACE = 10f;
+    static final int SHADOW = 24, REACH = 30, EVERY = 20;
+    /** Phase field: interface width (cells) and rate; smoothing of the shore normal (cells). */
+    private static final float EPS = 0.9f, GAM = 0.24f, SIG = 1.5f;
 
     static final LongAdder NANOS = new LongAdder(), RUNS = new LongAdder(), CORE_NANOS = new LongAdder();
 
-    private record Key(long seed, int continents, boolean planet, int bi, int bj) {
+    private record Key(long seed, int continents, boolean planet, long before, int bi, int bj) {
+    }
+
+    /** The passes whose ground this one starts from, packed. */
+    private static long before() {
+        long h = WorldGlacial.on() ? WorldGlacial.version() : -1;
+        h = 31 * h + WorldTectonics.version();
+        return 31 * h + (LandscapeEvolutionPass.on() ? Double.doubleToLongBits(LandscapeEvolutionPass.strength()
+                + 16 * LandscapeEvolutionPass.hillslopes()) : 0);
     }
 
     private static final float[] NONE = new float[0];
     private static final Map<Key, float[]> CACHE = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
         protected boolean removeEldestEntry(Map.Entry<Key, float[]> e) {
-            return size() > 64;
+            return size() > 128;
         }
     };
 
+    private static final float[] DX = new float[ND], DZ = new float[ND], QT = new float[1024], DQT = new float[1024];
+
+    static {
+        for (int k = 0; k < ND; k++) {
+            DX[k] = (float) Math.cos(2 * Math.PI * k / ND);
+            DZ[k] = (float) Math.sin(2 * Math.PI * k / ND);
+        }
+        for (int k = 0; k < 1024; k++) QT[k] = (float) transport((k + 0.5) / 1024 * 2 * Math.PI);
+        for (int k = 0; k < 1024; k++)
+            DQT[k] = (QT[(k + 4) & 1023] - QT[(k - 4) & 1023]) / (float) (8 * 2 * Math.PI / 1024);
+    }
+
     private CoastEvolution() {
+    }
+
+    /** Sand carried along the shore by waves from an angle {@code a} off its seaward normal (unit energy). */
+    static double transport(double a) {
+        double c = Math.cos(a);
+        if (c <= 0) return 0;
+        double s = REFR * Math.sin(a), cr = Math.sqrt(1 - s * s);
+        return Math.pow(cr, 1.2) * s * Math.sqrt(c);
     }
 
     static boolean on() {
@@ -83,27 +124,29 @@ final class CoastEvolution {
     /** Adds the coastline change to {@code flat}, the elevation of native rows i1..i2, columns j1..j2. */
     static float[] apply(WorldPipeline p, int i1, int j1, int i2, int j2, float[] flat) {
         int W = j2 - j1;
-        int bi0 = Math.floorDiv(i1 - B / 2, B), bi1 = Math.floorDiv(i2 - 1 - B / 2, B) + 1;
-        int bj0 = Math.floorDiv(j1 - B / 2, B), bj1 = Math.floorDiv(j2 - 1 - B / 2, B) + 1;
-        for (int bi = bi0; bi <= bi1; bi++)
-            for (int bj = bj0; bj <= bj1; bj++) {
+        for (int bi = Math.floorDiv(i1 - O, B); bi <= Math.floorDiv(i2 - 1 + O, B); bi++)
+            for (int bj = Math.floorDiv(j1 - O, B); bj <= Math.floorDiv(j2 - 1 + O, B); bj++) {
+                int oi = bi * B - O, oj = bj * B - O;
+                int r0 = Math.max(i1, oi), r1 = Math.min(i2, oi + KEEP);
+                int c0 = Math.max(j1, oj), c1 = Math.min(j2, oj + KEEP);
+                if (r0 >= r1 || c0 >= c1) continue;
                 float[] d = block(p, bi, bj);
                 if (d == NONE) continue;
-                // the block's tent covers centre +- B: rows bi*B - B/2 .. bi*B + 3B/2
-                int oi = bi * B - B / 2, oj = bj * B - B / 2;
-                int r0 = Math.max(i1, oi), r1 = Math.min(i2, oi + 2 * B);
-                int c0 = Math.max(j1, oj), c1 = Math.min(j2, oj + 2 * B);
                 for (int r = r0; r < r1; r++) {
-                    float wr = 1f - Math.abs((r - oi) + 0.5f - B) / B;
+                    float wr = weight(r - oi);
                     for (int c = c0; c < c1; c++) {
-                        float v = d[(r - oi) * 2 * B + (c - oj)];
-                        if (v == 0f) continue;
-                        float wc = 1f - Math.abs((c - oj) + 0.5f - B) / B;
-                        flat[(r - i1) * W + (c - j1)] += v * wr * wc;
+                        float v = d[(r - oi) * KEEP + (c - oj)];
+                        if (v != 0f) flat[(r - i1) * W + (c - j1)] += v * wr * weight(c - oj);
                     }
                 }
             }
         return flat;
+    }
+
+    /** Partition-of-unity weight at offset u in 0..KEEP of a kept block region. */
+    static float weight(int u) {
+        float a = sm((u + 0.5f) / (2f * O)), b = sm((u + 0.5f - B) / (2f * O));
+        return a * (1f - b);
     }
 
     static void clear() {
@@ -113,7 +156,9 @@ final class CoastEvolution {
     }
 
     private static float[] block(WorldPipeline p, int bi, int bj) {
-        Key k = new Key(p.glacialSeed(), p.glacialContinents(), p.planet() != null, bi, bj);
+        // planet: the inputs repeat every period, so one run serves every copy of a block
+        if (p.planet() != null) bj = Math.floorMod(bj, WorldPlanet.PERIOD_PX / B);
+        Key k = new Key(p.glacialSeed(), p.glacialContinents(), p.planet() != null, before(), bi, bj);
         synchronized (CACHE) {
             float[] d = CACHE.get(k);
             if (d != null) return d;
@@ -128,19 +173,34 @@ final class CoastEvolution {
         return d;
     }
 
-    /** The block's change over its 2B x 2B tent, or NONE. */
+    /** The block's change over its kept region, or NONE. */
     static float[] compute(WorldPipeline p, int bi, int bj) {
-        int wi0 = bi * B - B / 2 - MG, wj0 = bj * B - B / 2 - MG;
+        int wi0 = bi * B - O - MG, wj0 = bj * B - O - MG;
         if (!mayHaveCoast(p, wi0, wj0)) return NONE;
-        float[] z = p.computeElevRaw(wi0, wj0, wi0 + N, wj0 + N);
-        float[] clim = p.getClimateBase(wi0, wj0, wi0 + N, wj0 + N);
+        float[] z = p.groundBeforeCoast(wi0, wj0, wi0 + N, wj0 + N);
+        boolean land = false, sea = false;
+        for (float v : z) {
+            if (v > 0f) land = true;
+            else sea = true;
+        }
+        if (!land || !sea) return NONE;
+        float[] energy = waveEnergy(p, wi0, wj0);
+        boolean[] rock = new boolean[M * M];
+        PlanetMap pm = p.planet();
+        if (pm != null)
+            for (int r = 0; r < M; r += 8)
+                for (int c = 0; c < M; c += 8) {
+                    boolean k = pm.cliffedCoast((wj0 + 2 * c + 8.0) / WorldPlanet.CELL_PX,
+                            (wi0 + 2 * r + 8.0) / WorldPlanet.CELL_PX) > 0.25f;
+                    if (!k) continue;
+                    for (int a = r; a < Math.min(M, r + 8); a++) Arrays.fill(rock, a * M + c, a * M + Math.min(M, c + 8), true);
+                }
         long t = System.nanoTime();
-        float[] d = core(z, clim, wi0, p.planet() != null, p.glacialSeed());
+        float[] d = core(z, energy, rock);
         CORE_NANOS.add(System.nanoTime() - t);
         if (d == null) return NONE;
-        float[] out = new float[4 * B * B];
-        for (int r = 0; r < 2 * B; r++)
-            System.arraycopy(d, (r + MG) * N + MG, out, r * 2 * B, 2 * B);
+        float[] out = new float[KEEP * KEEP];
+        for (int r = 0; r < KEEP; r++) System.arraycopy(d, (r + MG) * N + MG, out, r * KEEP, KEEP);
         return out;
     }
 
@@ -162,11 +222,12 @@ final class CoastEvolution {
         return lo < 60f && hi > -200f;
     }
 
+    // ------------------------------------------------------------------ waves
+
     /** Direction (radians from +X towards +Z) the waves come from, and their height factor, by native row. */
     static float[] waveClimate(int row, boolean planet) {
         if (!planet) return new float[]{(float) Math.PI, 1f};
-        double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAt(row + 0.5,
-                com.github.xandergos.terraindiffusionmc.world.WorldPlanet.POLE_PX);
+        double lat = WorldPlanet.latitudeAt(row + 0.5, WorldPlanet.POLE_PX);
         double a = Math.abs(lat);
         // northern hemisphere, angles from +X towards +Z (north is -Z): NE trades -45, SW westerlies 135, NE polar -45
         double ang, h;
@@ -183,36 +244,116 @@ final class CoastEvolution {
         return t * t * (3 - 2 * t);
     }
 
-    private static float fill(float e) {
-        return Math.max(0f, Math.min(1f, 0.5f + e / (2 * BAND)));
+    private static float sm(float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        return t * t * (3f - 2f * t);
     }
 
-    /** The elevation change on the n x n window, or null when nothing moved. */
-    static float[] core(float[] zf, float[] climf, int wi0, boolean planet, long seed) {
-        // the model runs on 60 m cells (2 x 2 native pixels); the change is put back on the 30 m ground
-        final int n = N / 2, nn = n * n;
-        float[] z = new float[nn], clim = new float[nn];
+    private static float sm(float a, float b, float x) {
+        return sm((x - a) / (b - a));
+    }
+
+    /** Wave-energy lattice: one point per latent cell (240 m) of the window and a ring of one, fields k * LN * LN + ... */
+    static final int LC = 8, LN = N / LC + 2;
+    /** Latent cells read around the window for the near fetch; the far fetch comes from the coarse cells. */
+    private static final int NEAR = 12;
+
+    /** Energy (H^(12/5), 1 = fully grown westerly waves) from each direction on the lattice around the window. */
+    static float[] waveEnergy(WorldPipeline p, int wi0, int wj0) {
+        boolean planet = p.planet() != null;
+        int li0 = wi0 / LC - 1, lj0 = wj0 / LC - 1;           // the window's origin is a multiple of LC
+        int g0 = NEAR + 1, gn = LN + 2 * g0;                  // and one more for the smoothing
+        float[] low = p.getLowfreqElevation(li0 - g0, lj0 - g0, li0 - g0 + gn, lj0 - g0 + gn);
+        final int S = 256;
+        int far = (int) Math.ceil(FETCH_M / (S * 30f)) + 1;
+        int ci0 = Math.floorDiv((li0 - 1) * LC, S) - far, cj0 = Math.floorDiv((lj0 - 1) * LC, S) - far;
+        int cn = Math.max(Math.floorDiv((li0 + LN + 1) * LC, S) + far - ci0, Math.floorDiv((lj0 + LN + 1) * LC, S) + far - cj0) + 1;
+        FloatTensor ct = p.getCoarseSlice(ci0, cj0, ci0 + cn, cj0 + cn);
+        boolean[] cland = new boolean[cn * cn];
+        for (int k = 0; k < cn * cn; k++) cland[k] = ct.data[k] > 0f;     // the sign of the (weighted) signed root
+        float[] temp = new float[LN * LN];
+        float[] cb = null;
+        int step = 8;
+        int tn = (LN + step - 1) / step + 1;
+        float[] tg = new float[tn * tn];
+        for (int a = 0; a < tn; a++)
+            for (int b = 0; b < tn; b++) {
+                int i = (li0 + a * step) * LC, j = (lj0 + b * step) * LC;
+                cb = p.getClimateBase(i, j, i + 1, j + 1);
+                tg[a * tn + b] = cb[0];
+            }
+        for (int r = 0; r < LN; r++)
+            for (int c = 0; c < LN; c++) {
+                int a = r / step, b = c / step;
+                float fa = (r % step) / (float) step, fb = (c % step) / (float) step;
+                temp[r * LN + c] = (tg[a * tn + b] * (1 - fb) + tg[a * tn + b + 1] * fb) * (1 - fa)
+                        + (tg[(a + 1) * tn + b] * (1 - fb) + tg[(a + 1) * tn + b + 1] * fb) * fa;
+            }
+        int en = LN + 2;                                      // with the smoothing ring
+        float[] raw = new float[en * en], out = new float[ND * LN * LN];
+        double nearM = NEAR * LC * 30.0, stepM = 0.5 * S * 30.0;
+        for (int k = 0; k < ND; k++) {
+            for (int r = 0; r < en; r++)
+                for (int c = 0; c < en; c++) {
+                    float len = FETCH_M;
+                    for (int t = 1; t <= NEAR; t++) {
+                        int rr = r - 1 + g0 + Math.round(DZ[k] * t), cc = c - 1 + g0 + Math.round(DX[k] * t);
+                        if (low[rr * gn + cc] > 0f && t > 4) {   // the shore's own land does not count
+                            len = t * LC * 30f;
+                            break;
+                        }
+                    }
+                    if (len == FETCH_M) {
+                        double pi = (li0 - 1 + r + 0.5) * LC, pj = (lj0 - 1 + c + 0.5) * LC;
+                        for (double t = nearM + 0.5 * stepM; t < FETCH_M; t += stepM) {
+                            int ci = (int) Math.floor((pi + DZ[k] * t / 30) / S) - ci0, cj = (int) Math.floor((pj + DX[k] * t / 30) / S) - cj0;
+                            if (cland[ci * cn + cj]) {
+                                len = (float) t;
+                                break;
+                            }
+                        }
+                    }
+                    raw[r * en + c] = (float) Math.pow(len / FETCH_M, FETCH_P);
+                }
+            for (int r = 0; r < LN; r++) {
+                float[] wc = waveClimate((li0 + r) * LC + LC / 2, planet);
+                double lobe = Math.max(0, Math.cos(2 * Math.PI * k / ND - wc[0]));
+                // the cosine-squared lobe sums to ND / 4 over the directions
+                float w = (float) ((ISO / ND + (1 - ISO) * lobe * lobe * 4.0 / ND) * Math.pow(wc[1], 2.4));
+                for (int c = 0; c < LN; c++) {
+                    int q = (r + 1) * en + c + 1;
+                    float e = 0.25f * raw[q] + 0.125f * (raw[q - 1] + raw[q + 1] + raw[q - en] + raw[q + en])
+                            + 0.0625f * (raw[q - en - 1] + raw[q - en + 1] + raw[q + en - 1] + raw[q + en + 1]);
+                    out[(k * LN + r) * LN + c] = w * e * sm(-1f, 2f, temp[r * LN + c]);
+                }
+            }
+        }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ the model
+
+    /**
+     * The elevation change on the N x N window {@code zf} (30 m pixels), or null when nothing moved.
+     *
+     * @param energy wave energy by direction on the lattice (see {@link #waveEnergy})
+     * @param rock   60 m cells that never give sand (planet cliffs)
+     */
+    static float[] core(float[] zf, float[] energy, boolean[] rock) {
+        final int n = M, nn = n * n;
+        float[] z = new float[nn];
         for (int r = 0; r < n; r++)
             for (int c = 0; c < n; c++) {
                 int f = 2 * r * N + 2 * c;
                 z[r * n + c] = 0.25f * (zf[f] + zf[f + 1] + zf[f + N] + zf[f + N + 1]);
-                clim[r * n + c] = climf[f];
             }
-        float[] F = new float[nn];
-        boolean[] erodible = new boolean[nn], frozen = new boolean[nn];
-        boolean anyLand = false, anySea = false;
-        for (int x = 0; x < nn; x++) {
-            F[x] = fill(z[x]);
-            if (F[x] >= 0.5f) anyLand = true; else anySea = true;
-            frozen[x] = clim[x] < 0f;
-        }
-        if (!anyLand || !anySea) return null;
+        // the sand each cell must keep: all of it on high, steep or cliffed ground
+        boolean[] soft = new boolean[nn];
         for (int r = 0; r < n; r++)
             for (int c = 0; c < n; c++) {
                 int x = r * n + c;
-                if (frozen[x] || z[x] >= 12f) continue;
-                if (z[x] < -BAND) { erodible[x] = true; continue; }
-                float hi = -Float.MAX_VALUE, lo = Float.MAX_VALUE;
+                if (rock[x] || z[x] >= 12f) continue;
+                float hi = 0f, lo = Float.MAX_VALUE;
                 for (int dr = -2; dr <= 2; dr++)
                     for (int dc = -2; dc <= 2; dc++) {
                         int rr = Math.min(n - 1, Math.max(0, r + dr)), cc = Math.min(n - 1, Math.max(0, c + dc));
@@ -220,175 +361,274 @@ final class CoastEvolution {
                         hi = Math.max(hi, v);
                         lo = Math.min(lo, v);
                     }
-                erodible[x] = hi - lo < 30f;
+                soft[x] = hi - lo < 30f;
             }
-        float[] F0 = F.clone();
-        float[][] wave = new float[n][];
-        for (int r = 0; r < n; r++) wave[r] = waveClimate(wi0 + 2 * r + 1, planet);
-        // active cells: within REACH cells of today's shore (chessboard distance), not frozen
-        int[] dist = new int[nn];
-        java.util.Arrays.fill(dist, 1 << 20);
-        for (int r = 1; r < n - 1; r++)
-            for (int c = 1; c < n - 1; c++) {
-                int x = r * n + c;
-                boolean land = F[x] >= 0.5f;
-                if (F[x] > 0f && F[x] < 1f || land != F[x - 1] >= 0.5f || land != F[x + 1] >= 0.5f
-                        || land != F[x - n] >= 0.5f || land != F[x + n] >= 0.5f) dist[x] = 0;
-            }
-        for (int r = 1; r < n; r++)
-            for (int c = 1; c < n - 1; c++) {
-                int x = r * n + c;
-                dist[x] = Math.min(dist[x], 1 + Math.min(Math.min(dist[x - n - 1], dist[x - n]), Math.min(dist[x - n + 1], dist[x - 1])));
-            }
-        for (int r = n - 2; r >= 0; r--)
-            for (int c = n - 2; c > 0; c--) {
-                int x = r * n + c;
-                dist[x] = Math.min(dist[x], 1 + Math.min(Math.min(dist[x + n - 1], dist[x + n]), Math.min(dist[x + n + 1], dist[x + 1])));
-            }
-        boolean[] active = new boolean[nn];
-        int na = 0;
-        for (int r = 2; r < n - 2; r++)
-            for (int c = 2; c < n - 2; c++) {
-                int x = r * n + c;
-                if (dist[x] <= REACH && !frozen[x]) { active[x] = true; na++; }
-            }
-        if (na == 0) return null;
-        int[] act = new int[na];
-        na = 0;
-        for (int x = 0; x < nn; x++) if (active[x]) act[na++] = x;
-
-        SplittableRandom rng = new SplittableRandom(seed * 0x9E3779B97F4A7C15L + 0xC0A57L);
-        int[] src = new int[nn], dst = new int[nn], dst2 = new int[nn];
-        float[] amt = new float[nn];
-        boolean moved = false;
-        for (int step = 0; step < STEPS; step++) {
-            // CEM wave draw: side by the asymmetry A, angle band by the highness U
-            double side = rng.nextDouble() < A ? 1 : -1;
-            double off = rng.nextDouble() < U ? Math.PI / 4 + rng.nextDouble() * Math.PI / 4 : rng.nextDouble() * Math.PI / 4;
-            int m = 0;
-            int lastRow = -1;
-            float dx = 0f, dz = 0f, hFac = 0f;
-            for (int x : act) {
-                int r = x / n, c = x - r * n;
-                if (r != lastRow) {
-                    lastRow = r;
-                    double ang = wave[r][0] + side * off;
-                    dx = (float) Math.cos(ang); // towards the wave source
-                    dz = (float) Math.sin(ang);
-                    hFac = (float) Math.pow(wave[r][1], 2.4);
-                }
-                {
-                    float f = F[x];
-                    if (f <= 0f || frozen[x]) continue;
-                    if (f >= 1f && !erodible[x]) continue;
-                    if (F[x - 1] >= 1f && F[x + 1] >= 1f && F[x - n] >= 1f && F[x + n] >= 1f && f >= 1f) continue;
-                    // seaward normal from the smoothed fill
-                    float gx = 0f, gz = 0f;
-                    for (int dr = -2; dr <= 2; dr++)
-                        for (int dc = -2; dc <= 2; dc++) {
-                            float v = F[x + dr * n + dc];
-                            gx += dc * v;
-                            gz += dr * v;
-                        }
-                    float gl = (float) Math.sqrt(gx * gx + gz * gz);
-                    if (gl < 1e-3f) continue;
-                    float nx = -gx / gl, nz = -gz / gl;
-                    float cosA = nx * dx + nz * dz;
-                    if (cosA <= 0.02f) continue;
-                    float sinA = nx * dz - nz * dx;
-                    // shadow: land up-wave within reach
-                    boolean shadow = false;
-                    for (int s = 2; s <= SHADOW_PX; s++) {
-                        int rr = r + Math.round(dz * s), cc = c + Math.round(dx * s);
-                        if (rr < 0 || cc < 0 || rr >= n || cc >= n) break;
-                        if (F[rr * n + cc] >= 0.5f) { shadow = true; break; }
-                    }
-                    if (shadow) continue;
-                    float q = K * hFac * POW[(int) (cosA * 255.99f)] * Math.abs(sinA);
-                    if (q < 1e-4f) continue;
-                    // transport along the tangent, towards the alongshore part of the wave travel (-d)
-                    float tx = -nz, tz = nx;
-                    if (sinA > 0) { tx = -tx; tz = -tz; }
-                    int sr = Math.abs(tz) > 0.38f ? (int) Math.signum(tz) : 0, sc = Math.abs(tx) > 0.38f ? (int) Math.signum(tx) : 0;
-                    int y = x + sr * n + sc;
-                    int wr = Math.abs(nz) > 0.38f ? (int) Math.signum(nz) : 0, wc = Math.abs(nx) > 0.38f ? (int) Math.signum(nx) : 0;
-                    int ws = wr * n + wc;
-                    if (F[y] >= 1f) y += ws;
-                    if (y < 0 || y >= nn || !active[y] || F[y] >= 1f) continue;
-                    // sand stays attached to the shore: no specks out in the water
-                    if (F[y] < 0.5f && F[y - 1] < 0.5f && F[y + 1] < 0.5f && F[y - n] < 0.5f && F[y + n] < 0.5f) continue;
-                    src[m] = x; dst[m] = y; dst2[m] = y + ws; amt[m] = Math.min(q, f); m++;
-                }
-            }
-            for (int k = 0; k < m; k++) {
-                float a = Math.min(amt[k], F[src[k]]);
-                if (a <= 0f) continue;
-                F[src[k]] -= a;
-                int y = dst[k];
-                F[y] += a * depthFactor(z[y]);
-                if (F[y] > 1f) {
-                    float over = F[y] - 1f;
-                    F[y] = 1f;
-                    int y2 = dst2[k];
-                    if (y2 >= 0 && y2 < nn && active[y2] && F[y2] < 1f) F[y2] = Math.min(1f, F[y2] + over * depthFactor(z[y2]) / depthFactor(z[y]));
-                }
-                moved = true;
-            }
-            // the shoreface's own smoothing (the CEM's grid diffusion): pairwise, so sand is kept
-            if (step % 3 == 2) diffuse(F, erodible, active, act, n);
+        float[] d0 = distance(z, n, REACH + 10f);
+        float[] F0 = new float[nn], iD = new float[nn];
+        for (int x = 0; x < nn; x++) {
+            F0[x] = 1f / (1f + (float) Math.exp(-d0[x] / EPS));
+            iD[x] = SHOREFACE / Math.max(SHOREFACE, -z[x]);
         }
+        float[] F = F0.clone();
+        boolean moved = evolve(F, F0, iD, soft, d0, energy);
         if (!moved) return null;
-        float[] dF = new float[nn];
-        for (int x = 0; x < nn; x++) dF[x] = F[x] - F0[x];
-        float[] d = new float[N * N];
-        for (int i = 0; i < N; i++) {
-            float gi = (i + 0.5f) / 2 - 0.5f;
-            int i0 = Math.max(0, Math.min(n - 2, (int) Math.floor(gi)));
-            float fi = Math.max(0f, Math.min(1f, gi - i0));
-            for (int j = 0; j < N; j++) {
-                float gj = (j + 0.5f) / 2 - 0.5f;
-                int j0 = Math.max(0, Math.min(n - 2, (int) Math.floor(gj)));
-                float fj = Math.max(0f, Math.min(1f, gj - j0));
-                int x = i0 * n + j0;
-                float v = (dF[x] * (1 - fj) + dF[x + 1] * fj) * (1 - fi) + (dF[x + n] * (1 - fj) + dF[x + n + 1] * fj) * fi;
-                if (Math.abs(v) < 0.02f) continue;
-                float e = zf[i * N + j];
-                float f = Math.max(0f, Math.min(1f, fill(e) + v));
-                float band = (f - 0.5f) * 2 * BAND, out = band;
-                // ground above (below) the band keeps its height until the cell is mostly sea (land)
-                if (e > BAND) {
-                    float t = Math.max(0f, (f - 0.5f) / 0.5f);
-                    out = t * t * e + (1 - t * t) * band;
-                } else if (e < -BAND) {
-                    float t = Math.max(0f, (0.5f - f) / 0.5f);
-                    out = t * t * e + (1 - t * t) * band;
+        return ground(zf, F0, F);
+    }
+
+    /** Runs the one-line model on the sand field {@code F}; false when no wave reaches a shore. */
+    private static boolean evolve(float[] F, float[] F0, float[] iD, boolean[] soft, float[] d0, float[] energy) {
+        final int n = M, nn = n * n;
+        float g1 = (float) Math.exp(-0.5 / (SIG * SIG)), g2 = (float) Math.exp(-2.0 / (SIG * SIG)), g0 = 1f / (1 + 2 * g1 + 2 * g2);
+        g1 *= g0;
+        g2 *= g0;
+        float[] T = new float[nn], Fs = new float[nn], jx = new float[nn], jz = new float[nn], px = new float[nn],
+                pz = new float[nn], fx = new float[nn], fz = new float[nn], give = new float[nn], take = new float[nn];
+        // transport of the shore cells, linear in the turn of the shore since the last shadow update
+        float[] q0 = new float[nn], q1 = new float[nn], nx0 = new float[nn], nz0 = new float[nn], gam = new float[nn];
+        boolean[] on = new boolean[nn];
+        int[] act = new int[nn];
+        int m = 0;
+        boolean any = false;
+        for (int s = 0; s < STEPS; s++) {
+            boolean refresh = s % EVERY == 0;
+            if (refresh) {
+                for (int i = 0; i < m; i++) {
+                    int x = act[i];
+                    on[x] = false;
+                    jx[x] = jz[x] = px[x] = pz[x] = fx[x] = fz[x] = gam[x] = q0[x] = q1[x] = 0f;
                 }
-                d[i * N + j] = out - e;
+                for (int r = 7; r < n - 7; r++)
+                    for (int c = 7; c < n - 7; c++) {
+                        int x = r * n + c;
+                        if (F[x] < 0.02f || F[x] > 0.98f) continue;
+                        for (int a = x - 3 * n; a <= x + 3 * n; a += n)
+                            for (int y = a - 3; y <= a + 3; y++) if (Math.abs(d0[y]) < REACH) on[y] = true;
+                    }
+                m = 0;
+                for (int x = 0; x < nn; x++) if (on[x]) act[m++] = x;
+                if (m == 0) return any;
+                System.arraycopy(F, 0, T, 0, nn);
+                System.arraycopy(F, 0, Fs, 0, nn);
             }
+            for (int i = 0; i < m; i++) {
+                int x = act[i];
+                T[x] = g0 * F[x] + g1 * (F[x - 1] + F[x + 1]) + g2 * (F[x - 2] + F[x + 2]);
+            }
+            for (int i = 0; i < m; i++) {
+                int x = act[i];
+                Fs[x] = g0 * T[x] + g1 * (T[x - n] + T[x + n]) + g2 * (T[x - 2 * n] + T[x + 2 * n]);
+            }
+            for (int i = 0; i < m; i++) {
+                int x = act[i];
+                float w = F[x] * (1f - F[x]);
+                give[x] = 0f;
+                take[x] = 0f;
+                fx[x] = 0f;
+                fz[x] = 0f;
+                float gx = 0.5f * (Fs[x + 1] - Fs[x - 1]), gz = 0.5f * (Fs[x + n] - Fs[x - n]);
+                float g = (float) Math.sqrt(gx * gx + gz * gz) + 1e-6f;
+                gx /= g;
+                gz /= g;
+                if (refresh) {
+                    if (w >= 0.01f) waves(x, -gx, -gz, F, energy, q0, q1, gam);
+                    nx0[x] = -gx;
+                    nz0[x] = -gz;
+                    any |= gam[x] > 1e-4f;
+                }
+                // the turn of the seaward normal since the update (its sine), then the transport towards -t, t = +90 deg of n
+                float turn = nx0[x] * -gz + nz0[x] * gx;
+                float q = (q0[x] + q1[x] * Math.max(-0.5f, Math.min(0.5f, turn))) * w / EPS;
+                jx[x] = -q * gz;
+                jz[x] = q * gx;
+                px[x] = w * gx;
+                pz[x] = w * gz;
+            }
+            // fluxes between cells: the sand along the shore, and the term that keeps the shore's profile
+            for (int i = 0; i < m; i++) {
+                int x = act[i];
+                int y = x + 1;
+                if (on[y]) {
+                    float v = C * 0.5f * (jx[x] + jx[y]) - 0.5f * (gam[x] + gam[y]) * (EPS * (F[y] - F[x]) - 0.5f * (px[x] + px[y]));
+                    fx[x] = v;
+                    if (v > 0f) { give[x] += v; take[y] += v; } else { give[y] -= v; take[x] -= v; }
+                }
+                y = x + n;
+                if (on[y]) {
+                    float v = C * 0.5f * (jz[x] + jz[y]) - 0.5f * (gam[x] + gam[y]) * (EPS * (F[y] - F[x]) - 0.5f * (pz[x] + pz[y]));
+                    fz[x] = v;
+                    if (v > 0f) { give[x] += v; take[y] += v; } else { give[y] -= v; take[x] -= v; }
+                }
+            }
+            // no cell gives more sand than it has loose, nor takes more than it holds
+            for (int i = 0; i < m; i++) {
+                int x = act[i];
+                float loose = (F[x] - (soft[x] ? 0f : F0[x])), room = 1f - F[x], a = give[x] * iD[x], b = take[x] * iD[x];
+                give[x] = a > loose ? Math.max(0f, loose) / a : 1f;
+                take[x] = b > room ? Math.max(0f, room) / b : 1f;
+            }
+            for (int i = 0; i < m; i++) {
+                int x = act[i];
+                float v = fx[x];
+                if (v != 0f) {
+                    int y = x + 1;
+                    v *= v > 0f ? Math.min(give[x], take[y]) : Math.min(give[y], take[x]);
+                    F[x] -= v * iD[x];
+                    F[y] += v * iD[y];
+                }
+                v = fz[x];
+                if (v != 0f) {
+                    int y = x + n;
+                    v *= v > 0f ? Math.min(give[x], take[y]) : Math.min(give[y], take[x]);
+                    F[x] -= v * iD[x];
+                    F[y] += v * iD[y];
+                }
+            }
+        }
+        return any;
+    }
+
+    /** Transport (and its change with the shore's turn) of a shore cell from the waves that reach it now. */
+    private static void waves(int x, float nx, float nz, float[] F, float[] energy, float[] q0, float[] q1, float[] gam) {
+        final int n = M;
+        int r = x / n, c = x - r * n;
+        // the lattice point is a latent cell's centre: 4 model cells apart, half a cell in, one ring out
+        float u = (r + 0.5f) / 4f - 0.5f + 1f, v = (c + 0.5f) / 4f - 0.5f + 1f;
+        int a = (int) u, b = (int) v;
+        float fu = u - a, fv = v - b;
+        int o = a * LN + b;
+        double th = Math.atan2(nz, nx) / (2 * Math.PI);
+        float sum = 0f, q = 0f, dq = 0f;
+        for (int k = 0; k < ND; k++) {
+            int e0 = k * LN * LN + o;
+            float e = (energy[e0] * (1 - fv) + energy[e0 + 1] * fv) * (1 - fu) + (energy[e0 + LN] * (1 - fv) + energy[e0 + LN + 1] * fv) * fu;
+            if (e < 1e-4f) continue;
+            float dx = DX[k], dz = DZ[k];
+            boolean shadow = false;
+            for (int s = 3; s <= SHADOW; s++) {
+                int rr = r + Math.round(dz * s), cc = c + Math.round(dx * s);
+                if (rr < 0 || cc < 0 || rr >= n || cc >= n) break;
+                if (F[rr * n + cc] > 0.5f) { shadow = true; break; }
+            }
+            if (shadow) continue;
+            sum += e;
+            double t = (double) k / ND - th;
+            int i = (int) ((t - Math.floor(t)) * 1024) & 1023;
+            q += e * QT[i];
+            dq -= e * DQT[i];
+        }
+        q0[x] = q;
+        q1[x] = dq;
+        gam[x] = GAM * Math.min(1f, 4f * sum);
+    }
+
+    // ------------------------------------------------------------------ the ground
+
+    /** Elevation (m) of the equilibrium beach at {@code d} metres landward (+) or seaward (-) of the shoreline. */
+    static float profile(float d) {
+        if (d >= 0f) return 1.6f * (1f - (float) Math.exp(-d / 45f));
+        float s = -d;
+        return -0.1f * (float) Math.pow(Math.min(s, 1000f), 2.0 / 3) - 0.04f * Math.max(0f, s - 1000f);
+    }
+
+    /** The change of the 30 m ground between the shorelines (middle values) of F0 and F. */
+    private static float[] ground(float[] zf, float[] F0, float[] F) {
+        float[] a = shore(F0), b = shore(F);
+        float[] near = new float[N * N], far = new float[N * N];
+        boolean any = false;
+        for (int q = 0; q < N * N; q++) {
+            if (a[q] == b[q]) continue;
+            // distance to the nearer of the two shorelines; none between them
+            float m = a[q] > 0f == b[q] > 0f ? Math.min(Math.abs(a[q]), Math.abs(b[q])) : 0f;
+            float in = 1f - sm(45f, 150f, m);
+            near[q] = sm(6f, 50f, Math.abs(b[q] - a[q])) * in;
+            any |= near[q] > 0f;
+            if (a[q] < 0f && b[q] < 0f && in < 1f) far[q] = (profile(b[q]) - profile(a[q])) * (1f - in) * (1f - sm(500f, 1100f, m));
+        }
+        if (!any) return null;
+        far = BarrierIslands.blur(far, N, 3f, 9);
+        float[] d = new float[N * N];
+        for (int q = 0; q < N * N; q++) {
+            float z = zf[q], g = z;
+            if (near[q] > 0f) {
+                float p = profile(b[q]);
+                float t = b[q] > a[q] ? Math.max(z, p) : Math.min(z, b[q] < 0f ? p : p + 0.15f * b[q]);
+                g += near[q] * (t - z);
+            }
+            // offshore the floor keeps its own shape and moves with the shore
+            if (z < 0f && b[q] < 0f && Math.abs(far[q]) > 1e-3f)
+                g = Math.min(g + far[q] * (1f - near[q]), Math.max(g, -0.2f));
+            d[q] = g - z;
         }
         return d;
     }
 
-    private static void diffuse(float[] F, boolean[] erodible, boolean[] active, int[] act, int n) {
-        final float D = 0.06f;
-        float[] G = F.clone();
-        for (int x : act)
-            for (int k = 0; k < 2; k++) {
-                int y = k == 0 ? x + 1 : x + n;
-                float d = G[x] - G[y];
-                if (d == 0f || !active[y]) continue;
-                // the giving cell must be loose sand
-                int from = d > 0 ? x : y;
-                if (G[from] >= 1f && !erodible[from]) continue;
-                float a = D * d;
-                F[x] -= a;
-                F[y] += a;
+    /** Signed distance (m, landward positive) of every 30 m pixel to the middle value of a 60 m sand field. */
+    private static float[] shore(float[] F) {
+        final int n = M;
+        float[] s = new float[N * N];
+        for (int i = 0; i < N; i++) {
+            int r = i >> 1;
+            float[] wr = CUBIC[i & 1];
+            for (int j = 0; j < N; j++) {
+                int c = j >> 1;
+                float[] wc = CUBIC[j & 1];
+                float v = 0f;
+                for (int k = 0; k < 4; k++) {
+                    int rr = Math.max(0, Math.min(n - 1, r - 2 + (i & 1) + k)) * n;
+                    float h = 0f;
+                    for (int l = 0; l < 4; l++) h += wc[l] * F[rr + Math.max(0, Math.min(n - 1, c - 2 + (j & 1) + l))];
+                    v += wr[k] * h;
+                }
+                s[i * N + j] = v - 0.5f;
             }
-        for (int x : act) F[x] = Math.max(0f, Math.min(1f, F[x]));
+        }
+        float[] d = distance(s, N, 40f);
+        for (int q = 0; q < d.length; q++) d[q] *= 30f;
+        return d;
     }
 
-    /** Share of a cell's fill one unit of sand makes over water of the given depth (the shoreface rule). */
-    private static float depthFactor(float e) {
-        return SHOREFACE / Math.max(SHOREFACE, SHOREFACE - Math.min(0f, e));
+    /** Catmull-Rom weights at 3/4 (even pixels, from two cells back) and 1/4 (odd pixels, from one cell back) of a cell. */
+    private static final float[][] CUBIC = {cubic(0.75f), cubic(0.25f)};
+
+    private static float[] cubic(float t) {
+        float t2 = t * t, t3 = t2 * t;
+        return new float[]{0.5f * (-t3 + 2 * t2 - t), 0.5f * (3 * t3 - 5 * t2 + 2), 0.5f * (-3 * t3 + 4 * t2 + t), 0.5f * (t3 - t2)};
+    }
+
+    /**
+     * Signed distance (cells, positive where {@code s > 0}) to the zero line of {@code s} on an n x n grid, at most
+     * {@code cap}: the crossing between neighbours by linear interpolation, then four fast sweeps (Zhao 2005).
+     */
+    static float[] distance(float[] s, int n, float cap) {
+        float[] d = new float[n * n];
+        Arrays.fill(d, cap);
+        for (int r = 0; r < n; r++)
+            for (int c = 0; c < n; c++) {
+                int x = r * n + c;
+                boolean pos = s[x] > 0f;
+                float v = Math.abs(s[x]), b = Float.MAX_VALUE, e = Float.MAX_VALUE;
+                if (c > 0 && s[x - 1] > 0f != pos) b = Math.min(b, v / (v + Math.abs(s[x - 1]) + 1e-9f));
+                if (c < n - 1 && s[x + 1] > 0f != pos) b = Math.min(b, v / (v + Math.abs(s[x + 1]) + 1e-9f));
+                if (r > 0 && s[x - n] > 0f != pos) e = Math.min(e, v / (v + Math.abs(s[x - n]) + 1e-9f));
+                if (r < n - 1 && s[x + n] > 0f != pos) e = Math.min(e, v / (v + Math.abs(s[x + n]) + 1e-9f));
+                if (b < 2f && e < 2f) d[x] = b * e / (float) Math.sqrt(b * b + e * e + 1e-12f);
+                else if (b < 2f || e < 2f) d[x] = Math.min(b, e);
+            }
+        boolean[] fixed = new boolean[n * n];
+        for (int x = 0; x < n * n; x++) fixed[x] = d[x] < cap;
+        for (int sw = 0; sw < 4; sw++) {
+            int r0 = (sw & 1) != 0 ? n - 1 : 0, dr = (sw & 1) != 0 ? -1 : 1, c0 = (sw & 2) != 0 ? n - 1 : 0, dc = (sw & 2) != 0 ? -1 : 1;
+            for (int r = r0; r >= 0 && r < n; r += dr)
+                for (int c = c0; c >= 0 && c < n; c += dc) {
+                    int x = r * n + c;
+                    if (fixed[x]) continue;
+                    float a = Math.min(c > 0 ? d[x - 1] : cap, c < n - 1 ? d[x + 1] : cap);
+                    float b = Math.min(r > 0 ? d[x - n] : cap, r < n - 1 ? d[x + n] : cap);
+                    float v = Math.abs(a - b) >= 1f ? Math.min(a, b) + 1f : 0.5f * (a + b + (float) Math.sqrt(2f - (a - b) * (a - b)));
+                    if (v < d[x]) d[x] = v;
+                }
+        }
+        for (int x = 0; x < n * n; x++) if (!(s[x] > 0f)) d[x] = -d[x];
+        return d;
     }
 }

@@ -958,16 +958,21 @@ public final class WorldPipeline implements AutoCloseable {
 
     // --- glacial (feat-glacial) ---
     private float[] computeElev(int i1, int j1, int i2, int j2) {
+        float[] flat = groundBeforeCoast(i1, j1, i2, j2);
+        // wave-driven sandy coastlines (CoastEvolution)
+        if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
+        // barrier islands, lagoons and inlets on gentle sandy coasts (BarrierIslands, after BRIE)
+        return BarrierIslands.on() ? BarrierIslands.apply(this, i1, j1, i2, j2, flat) : flat;
+    }
+
+    /** The elevation with every landform pass but those of the coast, which start from it. */
+    float[] groundBeforeCoast(int i1, int j1, int i2, int j2) {
         float[] flat = computeElevRaw(i1, j1, i2, j2);
         // planet worlds: the plates' structure below the model's reach (valley and ridge, young folds, volcanic fields)
         if (conditioning.planet() != null) flat = TectonicRelief.apply(this, i1, j1, i2, j2, flat);
         if (com.github.xandergos.terraindiffusionmc.world.WorldGlacial.on())
             flat = GlacialSculpt.apply(this, i1, j1, i2, j2, flat);
-        if (LandscapeEvolutionPass.on()) flat = LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat);
-        // wave-driven sandy coastlines (CoastEvolution)
-        if (CoastEvolution.on()) flat = CoastEvolution.apply(this, i1, j1, i2, j2, flat);
-        // barrier islands, lagoons and inlets on gentle sandy coasts (BarrierIslands, after BRIE)
-        return BarrierIslands.on() ? BarrierIslands.apply(this, i1, j1, i2, j2, flat) : flat;
+        return LandscapeEvolutionPass.on() ? LandscapeEvolutionPass.apply(this, i1, j1, i2, j2, flat) : flat;
     }
 
     long glacialSeed() {
