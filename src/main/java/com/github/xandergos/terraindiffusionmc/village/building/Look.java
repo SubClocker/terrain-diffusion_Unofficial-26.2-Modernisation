@@ -156,7 +156,7 @@ final class Look {
         return (x, y, z) -> {
             Direction out = k.world(f.looks);
             boolean roof = use == Stonework.Use.TILE;
-            double damp = Stonework.damp(p, roof ? 1 : Math.max(0, y), out, !roof && y >= 2 && !flat, 99) * (roof ? 0.03 + 0.57 * age * age : 0.12 + 0.88 * age) * (1.1 - 0.35 * upkeep);
+            double damp = Stonework.damp(p, roof ? 1 : Math.max(0, y), out, !roof && y >= 2 && !flat, 99) * (roof ? (0.03 + 0.97 * age * age) * f.gather : 0.12 + 0.88 * age) * (1.1 - 0.35 * upkeep);
             double wear = Math.max(Stonework.wear(age, upkeep, y <= 0), weak * age);
             return Stonework.block(p, use, form, k.worldX(x, z), k.s.groundY() + y, k.worldZ(x, z), Math.max(0, y), damp, wear);
         };

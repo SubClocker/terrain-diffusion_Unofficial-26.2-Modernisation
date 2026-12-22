@@ -90,13 +90,18 @@ public final class Stonework {
             case TILE -> "tile";
         });
         int f = form.ordinal();
-        double fray = 0.7 + 0.6 * hash(x, y, z, 1);   // soft edges
-        if (damp > 0 && t[MOSS][f] != null && patch(x, y, z, 4, 2, 11) < damp * 0.8 * fray) return t[MOSS][f];
-        if (wear > 0 && t[CRACK][f] != null && patch(x, y, z, 3, 3, 23) < wear * 0.5 * fray) return t[CRACK][f];
-        if (use == Use.TILE) return t[SECOND][f] != null && patch(x, 0, z, 3, 1, 37) < (0.07 + 0.2 * wear) * fray ? t[SECOND][f]
-                : t[BIG][f] != null && patch(x, 0, z, 3, 1, 41) < (0.16 + 0.12 * wear) * fray ? t[BIG][f] : t[BASE][f];
-        if (above <= 0 && t[BIG][f] != null && patch(x, 0, z, 6, 1, 5) < 0.55) return t[BIG][f];   // runs of squared stone at the foot
-        if (t[SECOND][f] != null && patch(x, y, z, 5, 2, 37) < 0.3 * fray) return t[SECOND][f];
+        double fray = 0.5 + hash(x, y, z, 1);   // soft edges
+        if (use == Use.TILE) {   // single tiles and short rows
+            if (damp > 0 && t[MOSS][f] != null && patch(x, 0, z, 2, 1, 11) < damp * fray) return t[MOSS][f];
+            return t[SECOND][f] != null && patch(x, 0, z, 3, 1, 37) < (0.07 + 0.2 * wear) * fray ? t[SECOND][f]
+                    : t[BIG][f] != null && patch(x, 0, z, 3, 1, 41) < (0.16 + 0.12 * wear) * fray ? t[BIG][f] : t[BASE][f];
+        }
+        // every course is laid on its own: it runs a little further or less far than the one below
+        int sx = x + (int) (4 * hash(0, y, 0, 7)), sz = z + (int) (4 * hash(0, y, 0, 8));
+        if (damp > 0 && t[MOSS][f] != null && patch(sx, y, sz, 4, 2, 11) < damp * 0.8 * fray) return t[MOSS][f];
+        if (wear > 0 && t[CRACK][f] != null && patch(sx, y, sz, 3, 3, 23) < wear * 0.5 * fray) return t[CRACK][f];
+        if (t[BIG][f] != null && (above <= 0 ? patch(sx, 0, sz, 6, 1, 5) < 0.55 : above % 3 == 2 && patch(sx, y, sz, 8, 1, 6) < 0.45)) return t[BIG][f];   // courses of squared stone
+        if (t[SECOND][f] != null && patch(sx, y, sz, 4, 2, 37) < 0.28 * fray) return t[SECOND][f];
         return t[BASE][f];
     }
 

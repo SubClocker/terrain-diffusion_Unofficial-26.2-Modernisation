@@ -254,40 +254,48 @@ final class Frame {
      * where they meet; stair corners turn by the game's own rule. Steps between neighbours are closed with full blocks.
      */
     void roofs(Cover cover, Roof... rs) {
-        Map<Long, int[]> f = new HashMap<>();
-        java.util.Set<Long> edge = new java.util.HashSet<>();
-        int ax = Integer.MAX_VALUE, az = Integer.MAX_VALUE, bx = Integer.MIN_VALUE, bz = Integer.MIN_VALUE;
-        for (Roof r : rs) {
-            ax = Math.min(ax, r.x0); az = Math.min(az, r.z0); bx = Math.max(bx, r.x1); bz = Math.max(bz, r.z1);
+        int ax = Integer.MAX_VALUE, az = Integer.MAX_VALUE, bx = Integer.MIN_VALUE, bz = Integer.MIN_VALUE, eave = Integer.MAX_VALUE;
+        for (Roof r : rs) { ax = Math.min(ax, r.x0); az = Math.min(az, r.z0); bx = Math.max(bx, r.x1); bz = Math.max(bz, r.z1); eave = Math.min(eave, 2 * r.base); }
+        int[][][] f = new int[bx - ax + 3][bz - az + 3][];   // a rim of empty columns round it
+        boolean[][] edge = new boolean[bx - ax + 3][bz - az + 3];
+        for (Roof r : rs)
             for (int x = r.x0; x <= r.x1; x++)
                 for (int z = r.z0; z <= r.z1; z++) {
-                    int[] c = r.at(x, z), o = f.get(key(x, z));
-                    if (o == null || c[0] + c[1] > o[0] + o[1]) {
-                        f.put(key(x, z), c);
-                        if (cover.verge != null && r.verge(x, z)) edge.add(key(x, z)); else edge.remove(key(x, z));
-                    }
+                    int i = x - ax + 1, j = z - az + 1;
+                    int[] c = r.at(x, z), o = f[i][j];
+                    if (o != null && c[0] + c[1] <= o[0] + o[1]) continue;
+                    f[i][j] = c;
+                    edge[i][j] = cover.verge != null && r.verge(x, z);
                 }
-        }
         for (int x = ax; x <= bx; x++)
             for (int z = az; z <= bz; z++) {
-                int[] c = f.get(key(x, z));
+                int i = x - ax + 1, j = z - az + 1;
+                int[] c = f[i][j];
                 if (c == null) continue;
-                int lo = c[0], y = Math.floorDiv(lo, 2);
+                int lo = c[0], y = Math.floorDiv(lo, 2), low = lo, higher = 0;
+                for (Direction d : SIDES) {
+                    int[] nb = f[i + d.getStepX()][j + d.getStepZ()];
+                    if (nb == null) continue;
+                    low = Math.min(low, nb[0] + nb[1]);
+                    if (nb[0] > lo) higher++;
+                }
                 looks = c[2] < 0 ? null : Direction.from2DDataValue(c[2]).getOpposite();
-                Cover m = edge.contains(key(x, z)) ? cover.verge : cover;
+                // where water runs together or lingers: valleys, the lowest rows
+                int row = (lo - eave) / Math.max(1, rs[0].pitch);
+                gather = higher > 1 ? 1 : row <= 0 ? 0.9 : row == 1 ? 0.35 : 0.08;
+                Cover m = edge[i][j] ? cover.verge : cover;
                 if (c[1] == 2) k.set(x, y, z, stair(m.stair.at(x, y, z), Direction.from2DDataValue(c[2]), false));
                 else k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
-                int low = lo;
-                for (Direction d : SIDES) {
-                    int[] nb = f.get(key(x + d.getStepX(), z + d.getStepZ()));
-                    if (nb != null) low = Math.min(low, nb[0] + nb[1]);
-                }
                 for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
-                k.roofBottom.merge(ck(x, z), Math.min(lo, low), Math::max);
-                k.roofTop.merge(ck(x, z), lo + c[1], Math::max);
+                k.roofBottom.max(x, z, Math.min(lo, low));
+                k.roofTop.max(x, z, lo + c[1]);
             }
         looks = null;
+        gather = 0.2;
     }
+
+    /** How much of the rain the roof cell being painted gathers, 0..1. */
+    double gather = 0.2;
 
     /** A round roof: a cone of {@code pitch} half blocks per block over a circle, from its eave at row {@code base}. */
     void cone(double cx, double cz, double r, int base, double pitch, Cover m) {
@@ -302,14 +310,12 @@ final class Frame {
             k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
             for (Direction d : SIDES) low = Math.min(low, t.getOrDefault(key(x + d.getStepX(), z + d.getStepZ()), lo) + 1);
             for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
-            k.roofBottom.merge(ck(x, z), Math.min(lo, low), Math::max);
-            k.roofTop.merge(ck(x, z), lo + 1, Math::max);
+            k.roofBottom.max(x, z, Math.min(lo, low));
+            k.roofTop.max(x, z, lo + 1);
         }
     }
 
     private static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
-
-    private static long ck(int x, int z) { return key(x, z); }
 
     /** Fills the walls of a box up to the roof above them (gables, wall plates), starting at y0. */
     void upToRoof(Box b, int y0, Paint wall, BlockState slab) {
@@ -318,7 +324,7 @@ final class Frame {
 
     void upToRoof(Face f, int y0, Paint wall, BlockState slab) {
         for (int i = 0; i < f.n; i++) {
-            Integer r = k.roofBottom.get(ck(f.px(i, 0), f.pz(i, 0)));
+            Integer r = k.roofBottom.get(f.px(i, 0), f.pz(i, 0));
             if (r == null) continue;
             int y = y0;
             for (; 2 * (y + 1) <= r; y++) f.paint(i, y, wall);
