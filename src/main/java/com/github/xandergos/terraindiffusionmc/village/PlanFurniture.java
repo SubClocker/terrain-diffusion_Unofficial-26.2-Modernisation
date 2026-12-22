@@ -247,6 +247,11 @@ abstract class PlanFurniture extends PlanSquares {
     // ============================================================================================ furniture
 
     void furnish(int n, Tradition tr) {
+        for (Plaza q : plazas) {
+            PlazaLook.develop(this, q, count(), q == plazas.get(0));
+            PlazaLook.arcades(this, q);
+        }
+        StreetLife.develop(this, count());
         doors();
         ends(n);
         for (Way w : ways) if (w.link != null && w.link.cls <= RoadNetwork.TRUNK && w.begins > 0 && stand(w)) break;
@@ -256,16 +261,34 @@ abstract class PlanFurniture extends PlanSquares {
         draw(1, 0);
         squareThings(count());
         for (int k = 0; k < quays.size(); k++) {
-            draw(2, k);
-            wall(quays.get(k));
-            quayThings(quays.get(k), n);
+            Quay q = quays.get(k);
+            wall(q);
+            QuayLife.develop(this, q, count(), k);
+            QuayLife life = new QuayLife(this, q, count(), k);
+            life.run();
+            p.waterfronts.add(new SettlementPlan.Waterfront(q.kind.name(), q.length(), q.stage, q.upkeep, life.reaches()));
         }
-        houseThings();
+        street = new StreetLife(this, n);
+        street.probe();
+        street.run();
         yardThings();
         lamps();
         if (tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND) avenues(tr);
         signpost();
     }
+
+    private final java.util.Map<Plot, int[][]> doorways = new java.util.IdentityHashMap<>();
+    /** Wells and fountains: x, z. */
+    final List<int[]> waters = new ArrayList<>();
+    StreetLife street;
+
+    /** The doors of a building in its own frame. */
+    int[][] doorsOf(Plot q) {
+        return doorways.getOrDefault(q, new int[0][]);
+    }
+
+    /** How well off a house is and how well kept. */
+    abstract void standing(Plot q);
 
     /** Keeps the ways to doors free, those of houses still to come as well. */
     void doors() {
@@ -273,7 +296,9 @@ abstract class PlanFurniture extends PlanSquares {
             for (Plot q : ps) {
                 if (q.type == BuildingType.MARKET_HALL) continue;
                 BuildingSite b = q.site(t, p.palette, p.targetBuildings);
-                for (int[] d : BuildingCatalogue.doors(b))
+                int[][] all = BuildingCatalogue.doors(b);
+                doorways.put(q, all);
+                for (int[] d : all)
                     for (int k = 0; k < 4; k++)
                         for (int a = k > 1 ? 0 : -1; a <= (k > 1 ? 0 : 1); a++) l.take(b.worldX(d[0] + a, d[1] - k), b.worldZ(d[0] + a, d[1] - k));
             }
@@ -362,7 +387,6 @@ abstract class PlanFurniture extends PlanSquares {
 
     void squareThings(int n) {
         for (Plaza q : plazas) {
-            PlazaLook.develop(this, q, n, q == plazas.get(0));
             PlazaLook k = new PlazaLook(this, q, n);
             looks.add(k);
             k.furnish(q == plazas.get(0));
@@ -371,62 +395,8 @@ abstract class PlanFurniture extends PlanSquares {
 
     // ---- the quay ------------------------------------------------------------------------------------------------
 
-    /**
-     * What a riverside street has besides houses: steps down to the water, bollards, lamps, benches that look over it, a
-     * low parapet in town where nothing lands; at sea stages, boats and barrels.
-     */
-    void quayThings(Quay q, int n) {
-        Direction along = SettlementPlanner.positive(q.side);
-        int lo = q.end(-1), hi = q.end(1), span = hi - lo - 10;
-        if (span < 1) return;
-        boolean town = q.kind == Quay.Kind.STONE;
-        if (!q.river) for (int k = 0, done = 0; k < 30 && done < 1 + n / 22; k++) {
-            int a = lo + 5 + (int) (rand() * span);
-            if (jetty(q, a, 9 + (int) (rand() * 7), k)) done++;
-        }
-        boolean[] open = new boolean[q.a1 - q.a0 + 1];
-        if (q.kind != Quay.Kind.BANK) for (int a = lo + 6 + (int) (rand() * 8); a < hi - 6; a += 26 + (int) (rand() * 14))
-            for (int e = 0; e < 9; e++) if (steps(q, a + e)) {
-                for (int u = -2; u < 6; u++) if (a + e + u >= q.a0 && a + e + u <= q.a1) open[a + e + u - q.a0] = true;
-                break;
-            }
-        for (int k = 0; k < (q.river ? 1 : 4 + n / 8); k++) {
-            int a = lo + 4 + (int) (rand() * span);
-            if (q.at(a)) boat(q, a, q.frontAt(a) + 2 + (int) (rand() * 2), along, k);
-        }
-        for (int a = lo + 1; a < hi; a++) {
-            int f = q.frontAt(a), x = q.px(a, f), z = q.pz(a, f);
-            if (!q.at(a) || l.at(x, z) != Layout.QUAY_EDGE || l.taken(x, z) || open[a - q.a0]) continue;
-            int m = Math.floorMod(a, q.river ? 7 : 5), y = q.yAt(a);
-            if (q.kind == Quay.Kind.BANK) continue;
-            boolean flat = (q.lvAt(a) & 1) == 0;
-            if (m == 0 && flat) Things.bollard(l, x, z, y, pal);
-            else if (town && q.river && Math.floorMod(Math.floorDiv(a, 14), 3) != 0) {
-                // a parapet of dressed stone, knee high
-                l.o.set(x, y, z, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, x, y, z, 2, 0.4, 0.3));
-                l.take(x, z);
-            }
-        }
-        for (int a = lo + 2; a < hi - 2; a += 5 + (int) (rand() * 4)) {
-            if (!q.at(a) || (q.lvAt(a) & 1) != 0) continue;
-            boolean narrow = q.deep < 5;   // there the lamp stands on the edge itself
-            int f = q.frontAt(a) - (narrow ? 0 : 1), x = q.px(a, f), z = q.pz(a, f), y = l.y(x, z);
-            double u = rand();
-            if (narrow && (open[a - q.a0] || l.taken(x, z) || l.at(x, z) != Layout.QUAY_EDGE || n < 10)) continue;
-            if (narrow) {
-                Things.lamp(l, x, z, y, q.sea.getOpposite(), pal, 1);
-                continue;
-            }
-            if (!room(x, z, q.deep >= 5 ? 3 : 2)) continue;
-            if (!q.river && u < 0.4 && roomRow(x, z, along, 0, 1, 2)) Things.barrels(l, x, z, y, along, SettlementIndex.mix(s.seed(), x, z));
-            else if (u < 0.65) {
-                if (n >= 10) Things.lamp(l, x, z, y, q.sea.getOpposite(), pal, 1);
-            } else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, y, along, q.sea, 2, pal, false);
-        }
-    }
-
     /** Steps along the wall down to the water, one column wide, with a landing at the bottom. */
-    private boolean steps(Quay q, int a) {
+    boolean steps(Quay q, int a) {
         int y = q.yAt(a), f = q.frontAt(a), drop = y - q.lvAt(a) % 2 - (waterAt(q, a) - 1);
         if (drop < 1 || drop > 3) return false;
         for (int e = -1; e <= drop + 1; e++) {
@@ -444,20 +414,22 @@ abstract class PlanFurniture extends PlanSquares {
         return true;
     }
 
-    private int waterAt(Quay q, int a) {
+    int waterAt(Quay q, int a) {
         for (int k = 1; k < 5; k++) if (t.wet(q.px(a, q.frontAt(a) + k), q.pz(a, q.frontAt(a) + k))) return t.wy[t.i(q.px(a, q.frontAt(a) + k), q.pz(a, q.frontAt(a) + k))];
         return q.waterY;
     }
 
-    void boat(Quay q, int a, int f, Direction along, int k) {
+    /** Moors a boat; false where there is no room for one. */
+    boolean boat(Quay q, int a, int f, Direction along, int k) {
         int x = q.px(a, f), z = q.pz(a, f);
         Direction r = along.getClockWise();
         for (int u = -3; u <= 3; u++)
             for (int v = -1; v <= 1; v++) {
                 int cx = x + along.getStepX() * u + r.getStepX() * v, cz = z + along.getStepZ() * u + r.getStepZ() * v;
-                if (!t.in(cx, cz) || !t.wet(cx, cz) || l.at(cx, cz) != Layout.NONE || l.taken(cx, cz)) return;
+                if (!t.in(cx, cz) || !t.wet(cx, cz) || l.at(cx, cz) != Layout.NONE || l.taken(cx, cz)) return false;
             }
         Things.boat(l, x, z, q.waterY - 1, (k & 1) == 0 ? along : along.getOpposite(), pal, SettlementIndex.mix(s.seed(), a, k));
+        return true;
     }
 
     /** A landing stage of planks on posts, two wide, out from the quay at offset {@code a}. */
@@ -491,68 +463,6 @@ abstract class PlanFurniture extends PlanSquares {
     }
 
     // ---- streets -------------------------------------------------------------------------------------------------
-
-    /** What stands before the houses: benches, pots, barrels, hitching rails, troughs. */
-    void houseThings() {
-        for (Plot q : plots) {
-            if (!q.type.counts() || q.type == BuildingType.MARKET_HALL) continue;
-            draw(3, q.seed);
-            Direction pos = SettlementPlanner.positive(q.facing.getClockWise());
-            // a pair of trees in tubs beside the door of an inn, the hall or a rich house
-            boolean fine = q.type == BuildingType.INN || q.type == BuildingType.VILLAGE_HALL || q.type == BuildingType.TAVERN && wealth > 0.4 || q.type.dwelling() && q.wealth == 2 && rand() < 0.4;
-            if (fine && Decor.tubs(pal, p.tAnn)) pair(q);
-            for (int k = 0, put = 0; k < 5 && put < 2; k++) {
-                int lx = 1 + (int) (rand() * (q.w - 2)), x = q.wx(lx, -1), z = q.wz(lx, -1), y = l.y(x, z);
-                double u = rand();
-                long h = SettlementIndex.mix(q.seed, k, 9);
-                if (!room(x, z, 3)) continue;
-                boolean two = roomRow(x, z, pos, 0, 1, 3);
-                put++;
-                switch (q.type) {
-                    case SHOP_HOUSE, BAKEHOUSE -> {
-                        if (u < 0.5) Things.barrels(l, x, z, y, pos, h | 1);
-                        else Things.pot(l, x, z, y, h);
-                    }
-                    case TAVERN, INN -> {
-                        if (two && u < 0.45) Things.bench(l, x, z, y, pos, q.facing, 2, pal, false);
-                        else if (two && u < 0.7) Things.hitching(l, x, z, y, pos, 2, pal);
-                        else Things.barrels(l, x, z, y, pos, h | 1);
-                    }
-                    case SMITHY, BARN, STABLE, HAY_BARN, GRANARY -> {
-                        if (two && u < 0.35) Things.trough(l, x, z, y, pos, 2, pal);
-                        else if (two && u < 0.6) Things.hitching(l, x, z, y, pos, 2, pal);
-                    }
-                    default -> {
-                        if (!q.type.dwelling()) break;
-                        if (two && u < 0.28) Things.bench(l, x, z, y, pos, q.facing, 2, pal, false);
-                        else if (u < 0.65) Things.pot(l, x, z, y, h);
-                    }
-                }
-            }
-        }
-    }
-
-    /** Two tubs, one on either side of the door. */
-    private void pair(Plot q) {
-        for (int[] d : BuildingCatalogue.doors(q.site(t, p.palette, founding))) {
-            for (int e = 2; e < 4; e++) {
-                int ax = q.wx(d[0] - e, -1), az = q.wz(d[0] - e, -1), bx = q.wx(d[0] + e, -1), bz = q.wz(d[0] + e, -1);
-                if (d[0] - e < 0 || d[0] + e >= q.w || !place(ax, az) || !place(bx, bz) || l.y(ax, az) != l.y(bx, bz)) continue;
-                long h = SettlementIndex.mix(q.seed, 4, 4);
-                Decor.tub(l, ax, az, l.y(ax, az), pal, p.tAnn, h);
-                Decor.tub(l, bx, bz, l.y(bx, bz), pal, p.tAnn, h);
-                return;
-            }
-            return;
-        }
-    }
-
-    /** Before a wall, on the way or on the strip beside it, with room left to pass. */
-    private boolean place(int x, int z) {
-        if (l.taken(x, z) || !t.in(x, z)) return false;
-        byte k = l.at(x, z);
-        return k == Layout.YARD || (k == Layout.KERB || k == Layout.STREET || k == Layout.SQUARE) && room(x, z, 3);
-    }
 
     /** What stands in the yards behind and beside the houses: washing, wood, hives, an arbour, a cart, a corner of useful things. */
     void yardThings() {
@@ -655,11 +565,14 @@ abstract class PlanFurniture extends PlanSquares {
         }
     }
 
+    /** In a narrow lane a lamp hangs on a wall or stands beyond the edge; only a street of five blocks and more has posts on it. */
     boolean lamp(Way w, int i, int side) {
         double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
         Direction to = Things.dir(Math.atan2(-nz, -nx));
         int mid = l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]));
-        if (w.r.halfAt(i) < 2.4) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
+        boolean narrow = w.r.halfAt(i) < 2.4;
+        if (street.onWall(w.r.x[i] + nx * w.r.halfAt(i), w.r.z[i] + nz * w.r.halfAt(i), narrow ? 5 : 3.5)) return true;
+        if (narrow) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
             if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
@@ -668,6 +581,7 @@ abstract class PlanFurniture extends PlanSquares {
                 Things.lamp(l, x, z, t.ground(x, z), to, pal, 0);
                 return true;
             }
+            if (narrow) continue;
             // on the way only at its very edge, whichever way it is
             if (l.at(x, z) == Layout.STREET && Math.abs(l.off[t.i(x, z)]) < (w.r.halfAt(i) < 2 ? w.r.halfAt(i) - 0.55 : Math.min(w.r.halfAt(i), 2.4) - 0.9)) continue;
             boolean amid = false;

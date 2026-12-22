@@ -46,7 +46,6 @@ final class Wares {
                 switch (what) {
                     case POTS -> {
                         if (u < 0.75) l.o.set(bx, y, bz, s(Blocks.DECORATED_POT).setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.from2DDataValue((int) (u * 40) & 3)));
-                        else if (u < 0.9) l.o.set(bx, y, bz, s(Blocks.FLOWER_POT));
                     }
                     case TIMBER -> {
                         l.o.set(bx, y, bz, log(p, ax ? Direction.Axis.X : Direction.Axis.Z));
@@ -118,20 +117,132 @@ final class Wares {
             }
     }
 
-    /** A low box of boards with flowers or herbs, one deep, against a wall. */
-    static void box(Layout l, int x, int z, int y, Direction al, int len, Palette p, long seed) {
+    /** An iron grating level with the paving, a shaft under it. */
+    static void grating(Layout l, int x, int z, int y) {
+        l.o.set(x, y - 2, z, s(Blocks.COBBLESTONE));
+        l.o.set(x, y - 1, z, b("waxed_weathered_copper_grate"));
+    }
+
+    // ================================================================================================ at the water
+
+    /** What is landed and shipped. */
+    enum Goods { BARRELS, CRATES, TIMBER, POTS, BALES, STONES, HAY }
+
+    /** A stack of one sort of goods on a rectangle, higher at the back; {@code sea}: the side towards the water, where it is lowest. */
+    static void stack(Layout l, int x0, int z0, int y, int w, int h, Direction sea, Goods what, Palette p, long seed) {
+        boolean ax = sea.getAxis() == Direction.Axis.Z;   // it lies along x
+        for (int z = 0; z < h; z++)
+            for (int x = 0; x < w; x++) {
+                int a = ax ? x : z, len = ax ? w : h, deep = ax ? h : w, c = ax ? z : x;
+                if (sea.getAxisDirection() == Direction.AxisDirection.POSITIVE) c = deep - 1 - c;
+                int bx = x0 + x, bz = z0 + z;   // c counts from the water
+                double u = SettlementIndex.unit(SettlementIndex.mix(seed, a, c));
+                boolean two = c == deep - 1 && (a > 0 || (seed & 1) == 0) && (a < len - 1 || (seed & 2) == 0) && u < 0.8;
+                Direction.Axis al = ax ? Direction.Axis.X : Direction.Axis.Z;
+                Things.mark(l, bx, bz);
+                switch (what) {
+                    case BARRELS -> {
+                        l.o.set(bx, y, bz, barrel(u < 0.7 ? Direction.UP : sea));
+                        if (two) l.o.set(bx, y + 1, bz, barrel(u < 0.4 ? sea : Direction.UP));
+                    }
+                    case CRATES -> {
+                        l.o.set(bx, y, bz, u < 0.6 ? p.planks() : b("spruce_planks"));
+                        if (two) l.o.set(bx, y + 1, bz, u < 0.3 ? b("spruce_planks") : board(p, sea, false, Half.BOTTOM));
+                        else if (u > 0.5) l.o.set(bx, y + 1, bz, board(p, sea, false, Half.BOTTOM));
+                    }
+                    case TIMBER -> {
+                        l.o.set(bx, y, bz, log(p, al));
+                        if (c == deep - 1 && len > 2 && a > 0) l.o.set(bx, y + 1, bz, (seed & 4) == 0 ? log(p, al) : p.woodSlab());
+                    }
+                    case POTS -> {
+                        if (u < 0.84) l.o.set(bx, y, bz, s(Blocks.DECORATED_POT).setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.from2DDataValue((int) (u * 40) & 3)));
+                        else l.o.set(bx, y, bz, barrel(Direction.UP));
+                    }
+                    case BALES -> {
+                        l.o.set(bx, y, bz, b(u < 0.5 ? "white_wool" : u < 0.75 ? "light_gray_wool" : "brown_wool"));
+                        if (two) l.o.set(bx, y + 1, bz, b(u < 0.4 ? "brown_carpet" : "white_wool"));
+                    }
+                    case STONES -> {
+                        l.o.set(bx, y, bz, u < 0.75 ? p.dressed() : p.dressedSlab());
+                        if (two && u < 0.5) l.o.set(bx, y + 1, bz, p.dressedSlab());
+                    }
+                    case HAY -> {
+                        l.o.set(bx, y, bz, s(Blocks.HAY_BLOCK).setValue(RotatedPillarBlock.AXIS, u < 0.5 ? Direction.Axis.X : Direction.Axis.Z));
+                        if (two) l.o.set(bx, y + 1, bz, s(Blocks.HAY_BLOCK).setValue(RotatedPillarBlock.AXIS, al));
+                    }
+                }
+            }
+    }
+
+    /**
+     * A crane: a mast on a stone foot, a jib out over the water with a load on its chain, a winch beside the mast. The foot and
+     * the winch stand in one row along the quay, at (x, z) and one further along {@code al}.
+     */
+    static void crane(Layout l, int x, int z, int y, Direction sea, Direction al, Palette p, int out, boolean loaded) {
+        l.o.set(x, y - 1, z, p.dressed());
+        l.o.set(x, y, z, p.dressed());
+        for (int k = 1; k < 6; k++) l.o.set(x, y + k, z, p.strippedLog());
+        for (int k = -2; k <= out; k++) l.o.set(x + sea.getStepX() * k, y + 6, z + sea.getStepZ() * k, log(p, sea.getAxis()));
+        l.o.set(x + sea.getStepX(), y + 5, z + sea.getStepZ(), p.woodStairs().setValue(StairBlock.FACING, sea.getOpposite()).setValue(StairBlock.HALF, Half.TOP));
+        l.o.set(x - sea.getStepX() * 2, y + 5, z - sea.getStepZ() * 2, p.dressed());   // the counterweight
+        l.o.set(x, y + 7, z, p.woodSlab());
+        int hx = x + sea.getStepX() * out, hz = z + sea.getStepZ() * out;
+        for (int k = 5; k > 1; k--) l.o.set(hx, y + k, hz, s(Blocks.IRON_CHAIN));
+        l.o.set(hx, y + 1, hz, loaded ? barrel(sea) : s(Blocks.IRON_CHAIN));
+        int wx = x + al.getStepX(), wz = z + al.getStepZ();
+        l.o.set(wx, y, wz, p.dressedWall());
+        l.o.set(wx, y + 1, wz, log(p, al.getAxis()));
+        l.o.set(wx + al.getStepX(), y + 1, wz + al.getStepZ(), board(p, al, true, Half.BOTTOM));
+        l.o.set(wx, y + 2, wz, s(Blocks.IRON_CHAIN));
+        for (int k = 3; k < 6; k++) l.o.set(wx, y + k, wz, s(Blocks.IRON_CHAIN));
+        l.o.set(wx, y + 6, wz, log(p, al.getAxis()));
+        Things.mark(l, x, z);
+        Things.mark(l, wx, wz);
+    }
+
+    /** The town's scales: a beam on a post, two pans on chains. Three columns along {@code al}, (x, z) in the middle. */
+    static void scales(Layout l, int x, int z, int y, Direction al, Palette p) {
+        l.o.set(x, y, z, p.dressedWall());
+        for (int k = 1; k < 3; k++) l.o.set(x, y + k, z, p.fence());
+        l.o.set(x, y + 3, z, log(p, al.getAxis()));
+        for (int e = -1; e <= 1; e += 2) {
+            int bx = x + al.getStepX() * e, bz = z + al.getStepZ() * e;
+            l.o.set(bx, y + 3, bz, log(p, al.getAxis()));
+            l.o.set(bx, y + 2, bz, s(Blocks.IRON_CHAIN));
+            l.o.set(bx, y + 1, bz, s(Blocks.IRON_CHAIN));
+            l.o.set(bx, y, bz, e < 0 ? board(p, al, false, Half.TOP) : p.dressedSlab());
+            Things.mark(l, bx, bz);
+        }
+        Things.mark(l, x, z);
+    }
+
+    /** Fish drying: a beam on two posts, the split fish hanging in the wind. */
+    static void rack(Layout l, int x, int z, int y, Direction al, int len, Palette p, long seed) {
         for (int k = 0; k < len; k++) {
             int bx = x + al.getStepX() * k, bz = z + al.getStepZ() * k;
-            long h = SettlementIndex.mix(seed, k, 3);
-            l.o.set(bx, y, bz, s((h & 7) == 0 ? Blocks.POTTED_FERN : (seed & 1) == 0 ? Blocks.FLOWERING_AZALEA : Blocks.AZALEA));
-            l.o.set(bx, y - 1, bz, s(Blocks.ROOTED_DIRT));
+            boolean post = k == 0 || k == len - 1;
+            l.o.set(bx, y + 2, bz, log(p, al.getAxis()));
+            if (post) for (int v = 0; v < 2; v++) l.o.set(bx, y + v, bz, p.fence());
+            else if (SettlementIndex.unit(SettlementIndex.mix(seed, k, 1)) < 0.85) l.o.set(bx, y + 1, bz, s(Blocks.PALE_HANGING_MOSS));
             Things.mark(l, bx, bz);
         }
     }
 
-    /** An iron grating level with the paving, a shaft under it. */
-    static void grating(Layout l, int x, int z, int y) {
-        l.o.set(x, y - 2, z, s(Blocks.COBBLESTONE));
-        l.o.set(x, y - 1, z, s(Blocks.IRON_TRAPDOOR).setValue(TrapDoorBlock.HALF, Half.TOP).setValue(TrapDoorBlock.OPEN, false));
+    /** A table for cleaning fish or folding linen: boards on two trestles, a tub under it or beside it. */
+    static void trestle(Layout l, int x, int z, int y, Direction al, Palette p, boolean fish) {
+        for (int k = 0; k < 2; k++) {
+            l.o.set(x + al.getStepX() * k, y, z + al.getStepZ() * k, p.woodSlab().setValue(SlabBlock.TYPE, SlabType.TOP));
+            Things.mark(l, x + al.getStepX() * k, z + al.getStepZ() * k);
+        }
+        l.o.set(x, y + 1, z, fish ? b("brown_carpet") : b("white_carpet"));
+        int bx = x + al.getStepX() * 2, bz = z + al.getStepZ() * 2;
+        l.o.set(bx, y, bz, fish ? barrel(Direction.UP) : s(Blocks.WATER_CAULDRON).setValue(net.minecraft.world.level.block.LayeredCauldronBlock.LEVEL, 3));
+        Things.mark(l, bx, bz);
+    }
+
+    /** A boat drawn up on land with the props under its sides. */
+    static void ashore(Layout l, int x, int z, int y, Direction f, Palette p, long seed) {
+        Things.boat(l, x, z, y, f, p, seed | 4);
+        for (int k = -2; k <= 2; k++) for (int e = -1; e <= 1; e++) l.take(x + f.getStepX() * k + f.getClockWise().getStepX() * e, z + f.getStepZ() * k + f.getClockWise().getStepZ() * e);
     }
 }

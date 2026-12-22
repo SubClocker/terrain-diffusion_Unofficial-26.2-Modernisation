@@ -28,7 +28,7 @@ abstract class PlanSquares extends PlanRenewal {
         double u = rand(), v = rand();
         if (harbour != null && n >= 22 && (main == null || main.kind != Kind.QUAY) && u < 0.75) quaySquare(harbour, harbour.first + (int) ((v - 0.5) * 20), n, false);
         if (harbour == null && river != null && !quays.isEmpty() && n >= 26 && u < 0.7) for (int e = 0; e < 4 && !quaySquare(quays.get(0), (e % 2 == 0 ? 1 : -1) * (v < 0.5 ? 1 : -1) * (13 + 5 * e), n, false); e++) ;
-        if (n >= 28 && p.form != Form.HILL || n >= 44) churchSquare(n);
+        if ((n >= 28 && p.form != Form.HILL || n >= 44) && (n >= 58 || chance(1) < 0.75)) churchSquare(n);
     }
 
     /** Houses face a square from all its sides but the open ones; two sides that bend a little into each other are one. */
@@ -257,13 +257,18 @@ abstract class PlanSquares extends PlanRenewal {
 
     private final int[] next = new int[Kind.values().length];
 
+    /** A number of the place itself, the same at every size. */
+    private double chance(int what) {
+        return SettlementIndex.unit(SettlementIndex.mix(s.seed(), 0x5C, what));
+    }
+
     private int wanted(Kind k, int n) {
         Tradition tr = pal.tradition();
         boolean herds = tr == Tradition.STEPPE || tr == Tradition.SAVANNA || tr == Tradition.DESERT;
         return switch (k) {
-            case ANIMALS -> n >= (herds ? 11 : 21) && busy() ? 1 : 0;
-            case COURT -> n < 19 ? 0 : 1 + (n - 19) / (closed ? 13 : 20);
-            case PASSAGE -> closed && n >= 38 ? 1 + (n - 38) / 34 : 0;
+            case ANIMALS -> n >= (herds ? 11 : 21) + (int) (8 * chance(2)) && busy() && chance(3) < (herds ? 0.85 : 0.65) ? 1 : 0;
+            case COURT -> (int) Math.max(0, (n - 6 - 18 * chance(4)) / (closed ? 13 : 20));
+            case PASSAGE -> closed ? (int) Math.max(0, (n - 22 * chance(5)) / 32) : 0;
             default -> 0;
         };
     }

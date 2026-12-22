@@ -177,7 +177,8 @@ public final class SettlementPlanner {
         }
 
         /** How well off a house is and how well kept: better by the square and the main street, poorer in the back lanes and at the edge. */
-        private void standing(Plot q) {
+        @Override
+        void standing(Plot q) {
             double here = Math.min(1.3, q.out / span(Math.max(8, founded()))), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
             double rich = wealth + 0.4 * (0.5 - here) + (q.rank == 0 ? 0.1 : -0.12) + 0.5 * (u - 0.5);
             q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;

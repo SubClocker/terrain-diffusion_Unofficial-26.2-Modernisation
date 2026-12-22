@@ -310,9 +310,10 @@ final class Monuments {
         l.o.set(cx, y + 5, cz, p.roofSlab());
     }
 
-    /** A bed of flowers in a low curb round a lamp, an urn or a small tree. */
-    static void flowers(Layout l, int cx, int cz, int y, Palette p, int r, long seed) {
-        BlockState one = Things.flower(seed), two = Things.flower(seed >>> 7);
+    /** A round or square bed of bushes and flowers in a low curb, an urn or a small tree in its midst. */
+    static void flowers(Layout l, int cx, int cz, int y, Palette p, float mean, int r, long seed) {
+        BlockState two = Things.flower(seed >>> 7);
+        Greens.Bush one = Greens.pick(p, mean, seed);
         for (int dz = -r; dz <= r; dz++)
             for (int dx = -r; dx <= r; dx++) {
                 if (!inside(dx, dz, r, (int) (seed >>> 3 & 1) * 2)) continue;
@@ -325,7 +326,8 @@ final class Monuments {
                     continue;
                 }
                 l.o.set(x, y - 1, z, s(Blocks.GRASS_BLOCK));
-                if (dx != 0 || dz != 0) l.o.set(x, y, z, (dx + dz & 1) == 0 ? one : two);
+                if (dx != 0 || dz != 0) if ((dx + dz & 1) == 0) Greens.bush(l, x, z, y, one, p);
+                else l.o.set(x, y, z, two);
             }
         if ((seed >>> 11 & 1) == 0) {
             l.o.set(cx, y - 1, cz, p.dressed());

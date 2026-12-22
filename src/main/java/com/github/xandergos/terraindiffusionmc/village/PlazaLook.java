@@ -22,7 +22,10 @@ import static com.github.xandergos.terraindiffusionmc.village.Things.s;
 final class PlazaLook {
     enum Pave { GRASS, TRODDEN, GRAVEL, GRAVEL_RING, FIELD_WAYS, FIELD_RING, COBBLES, COBBLES_CROSS, COBBLES_RUNS, COBBLES_FLAGS, BANDS, LATTICE, DIAGONAL, FANS, FRAMES, CHECKER, HERRING, RAYS, RINGS, CARPET }
 
-    enum Edge { NONE, BOLLARDS, TUBS, BENCHES, PLANTERS, LAMPS, POTS, RAIL }
+    enum Edge { NONE, BOLLARDS, BEDS, BENCHES, HEDGES, TREES, LAMPS }
+
+    /** What closes a side with no house on it. */
+    enum Fence { NONE, WALL, HEDGE, RAIL }
 
     enum Trees { NONE, ONE, PAIR, ROW, GROVE, CORNERS }
 
@@ -70,7 +73,27 @@ final class PlazaLook {
         if (q.born > 0 && f.p.entries - q.born < 5) v -= 1;   // hardly begun
         int most = q.kind == Plaza.Kind.ANIMALS ? 2 : f.paved ? 5 : f.wealth > 0.6 ? 3 : 2;
         q.stage = (int) Math.max(0, Math.min(most, v));
-        q.upkeep = Math.max(0.05, Math.min(1, 0.34 + 0.62 * f.wealth + 0.3 * (r.next() - 0.5) - (r.next() < 0.1 ? 0.4 : 0)));
+        q.upkeep = Math.max(0.05, Math.min(1, 0.3 + 0.5 * f.wealth + 0.5 * (r.next() - 0.5) - (r.next() < 0.12 ? 0.4 : 0)));
+    }
+
+    /** Houses with a covered walk on one side of a rich square or on most of them: a flag of their own, set before their doors are known. */
+    static void arcades(PlanFurniture f, Plaza q) {
+        if (q.stage < 4 || q.kind == Plaza.Kind.GREEN || q.kind == Plaza.Kind.ANIMALS || q.kind == Plaza.Kind.COURT || q.kind == Plaza.Kind.CHURCH) return;
+        Plaza.Row r = new Plaza.Row(q.seed + 111);
+        Tradition tr = f.pal.tradition();
+        double u = r.next(), share = tr == Tradition.STEPPE || tr == Tradition.SAVANNA || tr == Tradition.BOREAL ? 0.15 : 0.5;
+        if (u > share) return;
+        List<Way> sides = new ArrayList<>();
+        for (Way w : f.lines) if (w.plaza == q) sides.add(w);
+        boolean all = u < share * 0.4;
+        int one = sides.isEmpty() ? 0 : (int) (r.next() * sides.size());
+        for (Plot b : f.plots) {
+            boolean type = switch (b.type) {
+                case HOUSE_TALL, SHOP_HOUSE, ROW_HOUSE, TENEMENT, HOTEL -> true;
+                default -> false;
+            };
+            if (type && !b.gone && (all ? sides.contains(b.way) : !sides.isEmpty() && b.way == sides.get(one))) b.arcade = true;
+        }
     }
 
     private static <T> T pick(double u, List<T> of) {
@@ -147,11 +170,16 @@ final class PlazaLook {
             if (monument(k, q.seed + 17)) q.look[1] += "+" + k.name();
         }
         if (main) board(r);
-        Use use = use(r);
+        Use use = use(r, main && n >= 14 && q.kind != Plaza.Kind.GREEN && r.next() < 0.85 ? Use.STALLS : null);
         q.look[4] = use.name();
+        if (main && use == Use.STALLS && q.area > 420) {
+            Use more = use(r, null);
+            if (more != Use.NONE && more != Use.STALLS) q.look[4] += "+" + more.name();
+        }
         q.look[3] = trees(r).name();
         q.look[2] = edge(r).name();
         lights(r);
+        bounds(new Plaza.Row(q.seed + 404));
         if (q.stage >= 3) drains(r);
         walls();
     }
@@ -174,8 +202,72 @@ final class PlazaLook {
                     if (way > 0 && way + wall >= 3 && Math.abs(2 * l.t.ground(x, z) - lv) <= 5) add.add(new int[]{x, z, lv});
                 }
             for (int[] c : add) l.claim(c[0], c[1], Layout.SQUARE, c[2], 0);
-            if (add.isEmpty()) return;
+            if (add.isEmpty()) break;
         }
+        // and small pockets closed in between the houses
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int z = q.z0 - 2; z < q.z0 + q.h + 2; z++)
+            for (int x = q.x0 - 2; x < q.x0 + q.w + 2; x++) {
+                if (!pocket(x, z) || seen.contains(l.t.i(x, z))) continue;
+                List<int[]> part = new ArrayList<>(List.of(new int[]{x, z}));
+                seen.add(l.t.i(x, z));
+                boolean way = false;
+                int lv = 0;
+                for (int e = 0; e < part.size() && part.size() < 40; e++)
+                    for (Direction d : Direction.Plane.HORIZONTAL) {
+                        int nx = part.get(e)[0] + d.getStepX(), nz = part.get(e)[1] + d.getStepZ();
+                        if (l.at(nx, nz) == Layout.SQUARE) {
+                            way = true;
+                            lv = l.lv[l.t.i(nx, nz)];
+                        }
+                        if (pocket(nx, nz) && seen.add(l.t.i(nx, nz))) part.add(new int[]{nx, nz});
+                    }
+                if (!way || part.size() >= 26) continue;
+                for (int[] c : part) if (Math.abs(2 * l.t.ground(c[0], c[1]) - lv) <= 6) l.claim(c[0], c[1], Layout.SQUARE, lv, 0);
+            }
+    }
+
+    private boolean pocket(int x, int z) {
+        return l.t.in(x, z) && l.at(x, z) == Layout.NONE && l.t.wy[l.t.i(x, z)] == Terrain.DRY && !l.taken(x, z);
+    }
+
+    /** Where no house closes it the square ends in a low wall, a hedge or a rail; always where the ground falls away behind. */
+    private void bounds(Plaza.Row r) {
+        double u = r.next();
+        boolean green = q.kind == Plaza.Kind.GREEN, dry = f.damp < 0.12;
+        Fence want = q.kind == Plaza.Kind.ANIMALS ? Fence.RAIL : green ? Fence.NONE
+                : q.stage >= 3 ? u < 0.55 ? Fence.WALL : u < 0.8 && !dry ? Fence.HEDGE : u < 0.88 ? Fence.RAIL : Fence.NONE
+                : u < 0.3 ? Fence.WALL : u < 0.5 && !dry ? Fence.HEDGE : u < 0.75 ? Fence.RAIL : Fence.NONE;
+        List<int[]> at = new ArrayList<>();
+        for (int z = q.z0; z < q.z0 + q.h; z++)
+            for (int x = q.x0; x < q.x0 + q.w; x++) {
+                if (!g.free(x, z) || g.near[g.i(x, z)] <= 2) continue;
+                boolean edge = false, deep = false, near = false;
+                for (int dz = -1; dz <= 1; dz++)
+                    for (int dx = -1; dx <= 1; dx++) {
+                        int nx = x + dx, nz = z + dz;
+                        byte k = l.at(nx, nz);
+                        if (k == Layout.NONE || k == Layout.VERGE) {
+                            edge = true;
+                            if (l.t.in(nx, nz) && 2 * l.t.ground(nx, nz) < l.lv[l.t.i(x, z)] - 2) deep = true;
+                        } else if (k == Layout.STREET || k == Layout.QUAY || k == Layout.QUAY_EDGE || k == Layout.KERB) near = true;
+                    }
+                if (edge && !near && (want != Fence.NONE || deep)) at.add(new int[]{x, z});
+            }
+        for (int[] c : at) {
+            int y = l.y(c[0], c[1]);
+            switch (want) {
+                case HEDGE -> {
+                    l.o.set(c[0], y - 1, c[1], s(Blocks.ROOTED_DIRT));
+                    l.o.set(c[0], y, c[1], Things.leaves((q.seed & 32) == 0 ? "azalea_leaves" : "oak_leaves"));
+                }
+                case RAIL -> l.o.set(c[0], y, c[1], pal.fence());
+                default -> l.o.set(c[0], y, c[1], q.stage >= 4 ? pal.dressedWall() : pal.rubbleWall());
+            }
+            l.take(c[0], c[1]);
+        }
+        g.count();
+        q.look[2] += "/" + want;
     }
 
     private void keepOpen() {
@@ -231,7 +323,7 @@ final class PlazaLook {
             case OBELISK -> Monuments.obelisk(l, cx, cz, y, pal, 5 + (int) (v & 3));
             case STATUE -> Monuments.statue(l, cx, cz, y, pal, v);
             case SHELTER -> Monuments.shelter(l, cx, cz, y, pal, (v & 1) == 0);
-            case FLOWERS -> Monuments.flowers(l, cx, cz, y, pal, 2, v);
+            case FLOWERS -> Monuments.flowers(l, cx, cz, y, pal, f.p.tAnn, 2, v);
             case BASIN -> Monuments.basin(l, cx, cz, y, (int) (v & 3), 2, (int) (v >>> 4 & 0xffff) % 7, pal, dry, v);
             case LONG_BASIN -> Monuments.longBasin(l, cx, cz, y, (v & 1) == 0 ? al : al.getOpposite(), pal, dry, v);
             case GREAT_BASIN -> Monuments.basin(l, cx, cz, y, (int) (v & 3), 3, (int) (v >>> 4 & 0xffff) % 7, pal, dry, v);
@@ -240,6 +332,7 @@ final class PlazaLook {
                 return false;
             }
         }
+        if (k.water()) f.waters.add(new int[]{cx, cz});
         if (monument == Monuments.Kind.NONE) {
             mx = cx;
             mz = cz;
@@ -268,8 +361,7 @@ final class PlazaLook {
         for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
         for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
         int y = l.y(x, z);
-        l.o.set(x, y - 1, z, s(Blocks.ROOTED_DIRT));
-        if (q.stage >= 4) for (Direction d : Direction.Plane.HORIZONTAL) if (l.at(x + d.getStepX(), z + d.getStepZ()) == Layout.SQUARE) l.o.set(x + d.getStepX(), y - 1, z + d.getStepZ(), s(Blocks.GRASS_BLOCK));
+        Greens.pit(l, x, z, y, q.stage, pal);
         Things.tree(l, x, z, y, k, Things.ageOf(0.05, v), Things.Use.SQUARE, v);
         return true;
     }
@@ -348,7 +440,7 @@ final class PlazaLook {
 
     // ================================================================================================ use
 
-    private Use use(Plaza.Row r) {
+    private Use use(Plaza.Row r, Use given) {
         double u = r.next();
         boolean tavern = false;
         for (Plot b : f.plots) if ((b.type == BuildingType.TAVERN || b.type == BuildingType.INN || b.type == BuildingType.HOTEL) && q.in(b.wx(b.w / 2, -2), b.wz(b.w / 2, -2))) tavern = true;
@@ -361,6 +453,7 @@ final class PlazaLook {
             default -> tavern && u < 0.3 ? Use.TABLES : n < 12 ? u < 0.2 ? Use.WAGONS : u < 0.35 ? Use.HAY : Use.NONE
                     : u < 0.52 ? Use.STALLS : u < 0.6 ? Use.POTS : u < 0.67 ? Use.TIMBER : u < 0.74 ? Use.HAY : u < 0.8 ? Use.CLOTH : u < 0.86 ? Use.WAGONS : u < 0.93 && n >= 30 ? Use.STAGE : Use.NONE;
         };
+        if (given != null) want = given;
         int done = 0;
         boolean ax = Math.abs(Math.cos(q.along)) > 0.7;
         Direction al = ax ? Direction.EAST : Direction.SOUTH;
@@ -537,10 +630,9 @@ final class PlazaLook {
 
     private Edge edge(Plaza.Row r) {
         double u = r.next();
-        boolean tubs = Decor.tubs(pal, f.p.tAnn);
-        Edge want = q.kind == Plaza.Kind.ANIMALS ? Edge.RAIL : q.stage < 2 ? u < 0.5 ? Edge.BENCHES : Edge.NONE
-                : q.stage == 2 ? u < 0.6 ? Edge.BENCHES : u < 0.8 ? Edge.POTS : Edge.BOLLARDS
-                : u < 0.24 ? Edge.BOLLARDS : u < 0.42 && tubs ? Edge.TUBS : u < 0.66 ? Edge.BENCHES : u < 0.8 ? Edge.PLANTERS : u < 0.9 ? Edge.POTS : Edge.LAMPS;
+        Edge want = q.kind == Plaza.Kind.ANIMALS ? Edge.NONE : q.stage < 2 ? u < 0.5 ? Edge.BENCHES : Edge.NONE
+                : q.stage == 2 ? u < 0.5 ? Edge.BENCHES : u < 0.8 ? Edge.BEDS : Edge.BOLLARDS
+                : u < 0.2 ? Edge.BOLLARDS : u < 0.42 ? Edge.BEDS : u < 0.62 ? Edge.BENCHES : u < 0.74 ? Edge.HEDGES : u < 0.92 ? Edge.TREES : Edge.LAMPS;
         int done = 0, wait = 2;
         List<int[]> ring = round(want == Edge.BOLLARDS ? 3.4 : 0.6);
         for (int e = 0; e < ring.size(); e++) {
@@ -559,35 +651,33 @@ final class PlazaLook {
                     Things.bollard(l, x, z, y, pal);
                     wait = 3;
                 }
-                case TUBS -> {
+                case BEDS -> {   // bushes in the ground at the foot of the houses
                     if (!wall) continue;
-                    Decor.tub(l, x, z, y, pal, f.p.tAnn, q.seed);
-                    wait = 6;
+                    Greens.bed(l, x, z, y, al, two ? 2 : 1, pal, f.p.tAnn, q.seed + (h & 1));
+                    wait = 5 + (int) (r.next() * 5);
                 }
                 case BENCHES -> {
                     if (!two || !wall && !q.open[c[2]]) continue;
                     Things.bench(l, x, z, y, al, in, 2, pal, q.stage >= 4 && (q.seed & 8) == 0);
                     wait = 7 + (int) (r.next() * 5);
                 }
-                case PLANTERS -> {
-                    if (!two || !wall || !g.free(x + in.getStepX(), z + in.getStepZ())) continue;
-                    Wares.box(l, x, z, y, al, 2, pal, q.seed);
-                    wait = 6 + (int) (r.next() * 4);
+                case HEDGES -> {   // a low clipped hedge in short runs, with gaps to walk through
+                    if (!two || !wall && !q.open[c[2]]) continue;
+                    Greens.Bush k = f.p.tAnn < 4 ? Greens.Bush.FIR : Greens.Bush.BOX;
+                    Greens.bush(l, x, z, y, k, pal);
+                    Greens.bush(l, x + al.getStepX(), z + al.getStepZ(), y, k, pal);
+                    wait = e % 3 == 0 ? 6 : 3;
+                }
+                case TREES -> {
+                    Things.Tree k = Things.treeOf(pal, false, SettlementIndex.unit(q.seed + 17));
+                    int tx = x + in.getStepX() * 2, tz = z + in.getStepZ() * 2;
+                    if (k == Things.Tree.NONE || !g.free(tx, tz) || !small(tx, tz, k, h)) continue;
+                    wait = 5;
                 }
                 case LAMPS -> {
                     if (!wall) continue;
-                    Things.lamp(l, x, z, y, in, pal, 2);
+                    Things.lamp(l, x, z, y, in, pal, lampStyle());
                     wait = 8;
-                }
-                case POTS -> {
-                    if (!wall) continue;
-                    Things.pot(l, x, z, y, h);
-                    wait = 6 + (int) (r.next() * 5);
-                }
-                case RAIL -> {
-                    if (q.open[c[2]] || l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.PLOT) continue;
-                    l.o.set(x, y, z, pal.fence());
-                    l.take(x, z);
                 }
                 default -> {
                     return Edge.NONE;
@@ -602,7 +692,7 @@ final class PlazaLook {
     /** Lamps so that no corner of it is dark: on posts beside the ways, stone pillars where there is money. */
     private void lights(Plaza.Row r) {
         if (q.stage == 0 && n < 8) return;
-        int gap = q.stage >= 3 ? 9 : 12;
+        int gap = q.stage >= 3 ? 9 : 12, style = lampStyle();
         List<int[]> had = new ArrayList<>();
         for (int e = 0; e < 2 + q.area / 70; e++) {
             int[] at = null;
@@ -614,16 +704,27 @@ final class PlazaLook {
                     for (int[] o : had) d = Math.min(d, Math.hypot(o[0] - x, o[1] - z));
                     // beside a way, or near a wall
                     double v = d + (g.near[g.i(x, z)] <= 3 ? 1.6 : 0) + (q.rim(x, z) <= 1 ? 1.2 : 0) + 0.8 * SettlementIndex.unit(SettlementIndex.mix(q.seed + 3, x, z));
-                    if (d < gap || v <= best) continue;
+                    if (d < gap || v <= best || tree(x, z)) continue;
                     best = v;
                     at = new int[]{x, z};
                 }
             if (at == null) break;
             had.add(at);
             Direction to = Things.dir(Math.atan2(mz - at[1], mx - at[0]));
-            Things.lamp(l, at[0], at[1], l.y(at[0], at[1]), to, pal, q.stage >= 4 ? 2 : 1);
+            Things.lamp(l, at[0], at[1], l.y(at[0], at[1]), to, pal, style);
             g.count();
         }
+    }
+
+    private boolean tree(int x, int z) {
+        for (Things.Planting p : l.trees) if (Math.abs(p.x() - x) < 4 && Math.abs(p.z() - z) < 4) return true;
+        return false;
+    }
+
+    /** One sort of lamp to a square. */
+    private int lampStyle() {
+        double u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 12, 1));
+        return q.stage < 3 ? u < 0.6 ? 1 : 0 : q.stage == 3 ? u < 0.4 ? 1 : u < 0.7 ? 3 : 4 : u < 0.4 ? 4 : u < 0.72 ? 5 : u < 0.88 ? 3 : 2;
     }
 
     /** Gratings where the water of the square runs off. */
@@ -832,9 +933,9 @@ final class PlazaLook {
     private void ground(int x, int z, int how, double v, double fine) {
         boolean dry = f.damp < 0.12;
         BlockState t = s(switch (how) {
-            case 0 -> dry ? fine < 0.5 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH : Blocks.GRASS_BLOCK;
+            case 0 -> dry ? fine < 0.5 || l.taken(x, z) ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH : Blocks.GRASS_BLOCK;
             case 1 -> Blocks.COARSE_DIRT;
-            case 2 -> Blocks.DIRT_PATH;
+            case 2 -> l.taken(x, z) ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH;   // under a fence or a stone it would not last
             default -> fine < 0.06 ? Blocks.COARSE_DIRT : Blocks.GRAVEL;
         });
         put(x, z, t, null);

@@ -226,6 +226,11 @@ final class Plaza {
             return SettlementIndex.unit(SettlementIndex.mix(seed, ++n, 0x51));
         }
 
+        /** A seed for something that draws its own numbers. */
+        long own() {
+            return SettlementIndex.mix(seed, ++n, 0x52);
+        }
+
         double in(double a, double b) {
             return a + (b - a) * next();
         }
@@ -476,5 +481,11 @@ final class Plaza {
         double most = kind == Kind.LENS || kind == Kind.FORK ? 0.17 : 0.13, k = Math.min(1, most / g) * Math.min(1, (g - 0.02) / 0.05);
         gx = f.gx * k;
         gz = f.gz * k;
+        // it falls along the blocks if it can, so that its steps are straight lines
+        double less = Math.min(Math.abs(gx), Math.abs(gz)), span = Math.abs(gx) < Math.abs(gz) ? w : h;
+        if (less * span < 1.7) {
+            if (Math.abs(gx) < Math.abs(gz)) gx = 0;
+            else gz = 0;
+        }
     }
 }

@@ -59,6 +59,12 @@ public final class SettlementPlan {
     }
 
     public final List<Square> squares = new ArrayList<>();
+
+    /** A quay: how it is built, its length, its stage of development and upkeep as with a square, and what goes on along it. */
+    public record Waterfront(String kind, int length, int stage, double upkeep, List<String> reaches) {
+    }
+
+    public final List<Waterfront> waterfronts = new ArrayList<>();
     /** Present entry of its history. */
     public int entries;
 

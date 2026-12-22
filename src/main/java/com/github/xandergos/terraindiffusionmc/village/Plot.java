@@ -32,6 +32,8 @@ final class Plot {
     boolean kept;
     /** Wealth and repair of the building, -1 to leave them to its seed. */
     int wealth = -1, repair = -1;
+    /** On a rich square: its ground floor stands back behind piers, and people walk dry along the shops. */
+    boolean arcade;
 
     static Plot of(BuildingType type, int variant, Direction facing, int gy) {
         Plot q = new Plot();
@@ -74,12 +76,13 @@ final class Plot {
         kept = q.kept;
         wealth = q.wealth;
         repair = q.repair;
+        arcade = q.arcade;
         court.clear();
         court.addAll(q.court);
     }
 
     BuildingSite site(Terrain t, Palette p, int n) {
-        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight, wealth, repair);
+        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight, wealth, repair).arcade(arcade);
         short[] h = s.terrainLocal();
         for (int lz = 0; lz < d + garden; lz++)
             for (int lx = 0; lx < w; lx++) h[lz * w + lx] = (short) t.ground(s.worldX(lx, lz), s.worldZ(lx, lz));

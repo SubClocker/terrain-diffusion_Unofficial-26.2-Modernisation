@@ -83,7 +83,7 @@ final class Things {
 
     // ================================================================================================= light and seats
 
-    /** Street lamp: 0 post with an arm, 1 post with the lantern on top, 2 stone pillar. */
+    /** Street lamp: 0 post with an arm, 1 post with the lantern on top, 2 stone pillar, 3 post with two arms, 4 iron post on a stone foot, 5 the same with two arms. */
     static void lamp(Layout l, int x, int z, int y, Direction toStreet, Palette p, int style) {
         Overlay o = l.o;
         switch (style) {
@@ -99,6 +99,23 @@ final class Things {
                 o.set(x, y + 1, z, p.fence());
                 o.set(x, y + 2, z, p.fence());
                 o.set(x, y + 3, z, s(Blocks.LANTERN));
+            }
+            case 3, 5 -> {
+                boolean iron = style == 5;
+                Direction r = toStreet.getClockWise();
+                o.set(x, y, z, iron ? p.dressed() : p.dressedWall());
+                for (int k = 1; k < 5; k++) o.set(x, y + k, z, iron ? b("nether_brick_fence") : p.fence());
+                if (iron) o.set(x, y + 1, z, p.dressedWall());
+                for (int e = -1; e <= 1; e += 2) {
+                    o.set(x + r.getStepX() * e, y + 4, z + r.getStepZ() * e, iron ? b("nether_brick_fence") : p.fence());
+                    o.set(x + r.getStepX() * e, y + 3, z + r.getStepZ() * e, s(Blocks.LANTERN).setValue(LanternBlock.HANGING, true));
+                }
+            }
+            case 4 -> {
+                o.set(x, y, z, p.dressed());
+                o.set(x, y + 1, z, p.dressedWall());
+                for (int k = 2; k < 4; k++) o.set(x, y + k, z, b("nether_brick_fence"));
+                o.set(x, y + 4, z, s(Blocks.LANTERN));
             }
             default -> {
                 o.set(x, y, z, p.dressed());
@@ -187,19 +204,7 @@ final class Things {
         }
     }
 
-    /** Boxed plants along a wall: earth in a frame of boards, {@code len} long. */
-    static void planter(Layout l, int x, int z, int y, Direction along, Direction out, int len, Palette p, long h) {
-        for (int k = 0; k < len; k++) {
-            int bx = x + along.getStepX() * k, bz = z + along.getStepZ() * k;
-            l.o.set(bx, y, bz, s(Blocks.ROOTED_DIRT));
-            l.o.set(bx, y + 1, bz, flower(SettlementIndex.mix(h, k, 3)));
-            mark(l, bx, bz);
-            int fx = bx + out.getStepX(), fz = bz + out.getStepZ();
-            l.o.soft(fx, y, fz, p.trapdoor().setValue(TrapDoorBlock.FACING, out).setValue(TrapDoorBlock.OPEN, true).setValue(TrapDoorBlock.HALF, Half.BOTTOM));
-            l.take(fx, fz);
-        }
-    }
-
+    /** A flower for the joints and meadows of a square. */
     static BlockState flower(long h) {
         return s(switch ((int) Math.floorMod(h, 9L)) {
             case 0, 1 -> Blocks.POPPY;
@@ -211,13 +216,6 @@ final class Things {
             case 7 -> Blocks.AZURE_BLUET;
             default -> Blocks.DANDELION;
         });
-    }
-
-    /** Pots with plants by a door. */
-    static void pot(Layout l, int x, int z, int y, long h) {
-        Block[] k = {Blocks.POTTED_RED_TULIP, Blocks.POTTED_AZALEA, Blocks.POTTED_FERN, Blocks.POTTED_ALLIUM, Blocks.POTTED_FLOWERING_AZALEA, Blocks.POTTED_OXEYE_DAISY};
-        l.o.set(x, y, z, s(k[(int) Math.floorMod(h, (long) k.length)]));
-        mark(l, x, z);
     }
 
     /** Rail to tie horses to: two posts and a bar, {@code len} long. */
