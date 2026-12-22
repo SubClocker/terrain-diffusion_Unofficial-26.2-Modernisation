@@ -29,6 +29,7 @@ final class MonasterySearch {
     private static final int FETCH = 250, LIFT = 40;
     /** Blocks between a monastery and the square a lighthouse is looked for in. */
     private static final int LIGHT = 60;
+    private static final int BIGGEST = Monasteries.BUILDINGS.length - 1;
     private static final Place[] PLACES = Place.values();
     /** Kinds of place and trades in three groups each; which of them a monastery prefers follows from its number, so its neighbours prefer others. */
     private static final int[] PLACE_GROUP = {0, 1, 2, 1, 2, 1, 0, 0, 2}, LIVING_GROUP = {0, 1, 1, 2, 2, 0, 0, 2, 1};
@@ -86,6 +87,7 @@ final class MonasterySearch {
         climate = SiteClimate.at(m.x(), m.z(), cb);
         seen = new int[n * n];
         from = new int[n * n];
+        floods = new byte[n * n];
     }
 
     /** The best place within reach of its place in the list, or null when there is none. */
@@ -251,14 +253,26 @@ final class MonasterySearch {
         return climate == null || climate[4] > 0.45f && most > 0.06f || most > 0.4f && climate[4] > 0.08f ? Water.SPRING : Water.NONE;
     }
 
+    /** How dry pixel k stays when the river (its nearest water is w) or the sea is high, 0..1. The wider the river, the higher and the farther its floods. */
+    private double dry(int k, int w) {
+        double q = 1;
+        if (w >= 0) {
+            double high = 1.5 + 3.5 * wide(w), near = 1 - smooth(fresh[k], 5 + 20 * wide(w), 9 + 32 * wide(w));
+            q -= near * (1 - smooth(z[k] - z[w], 0.5 * high, 1.3 * high));
+        }
+        return q * (1 - (1 - smooth(open[k], 6, 20)) * (1 - smooth(z[k], 1.5, 5)));
+    }
+
+    private final byte[] floods;   // 1 dry, 2 not, 0 not looked at yet
+
+    private boolean floods(int k) {
+        if (floods[k] == 0) floods[k] = (byte) (dry(k, water(k)) < 0.4 ? 2 : 1);
+        return floods[k] == 2;
+    }
+
     /** Safety from floods, rock falls and avalanches, 0..1. */
     private double safe(int k, int w, boolean ledge) {
-        double q = 1;
-        if (w >= 0) {   // the wider the river, the higher and the farther its floods
-            double high = 1.5 + 3.5 * wide(w), near = 1 - smooth(fresh[k], 5 + 20 * wide(w), 9 + 32 * wide(w));
-            q *= 1 - near * (0.95 - 0.95 * smooth(z[k] - z[w], 0.5 * high, 1.3 * high));
-        }
-        if (open[k] < 6) q *= 0.1 + 0.9 * smooth(z[k], 1.5, 5);
+        double q = 0.05 + 0.95 * dry(k, w);
         int hit = 0, i = k / n, j = k % n;
         for (int a = 0; a < RAYS; a += 2)
             for (int r = 2; r <= 14; r++) {
@@ -274,7 +288,8 @@ final class MonasterySearch {
 
     // ------------------------------------------------------------------ the search
 
-    private record Spot(int k, Place place, double q) {
+    /** @param most the largest size it has water for */
+    private record Spot(int k, Place place, double q, int most) {
     }
 
     private Monasteries.Site search() {
@@ -308,6 +323,7 @@ final class MonasterySearch {
                     case SPRING -> 0.8;
                     case NONE -> climate != null && climate[4] > 0.25f ? 0.35 : 0.1;
                 };
+                int carry = kind != Water.NONE ? BIGGEST : climate != null && climate[4] > 0.25f ? 2 : 1;   // (what the rain from the roofs is enough for)
                 double rest = drink * (1 - 0.15 * away / may) * (0.96 + 0.04 * SettlementIndex.unit(SettlementIndex.mix(m.seed(), i0 + i, j0 + j)));
                 double most = 0;
                 Place best = null;
@@ -323,8 +339,14 @@ final class MonasterySearch {
                         best = p;
                     }
                 }
-                if (best != null && most * rest > 0.05) spots.add(new Spot(k, best, most * rest));
+                if (best != null && most * rest > 0.05) spots.add(new Spot(k, best, most * rest * share(carry), carry));
             }
+        float bears = 0;
+        if (climate != null) {
+            float[] can = bears(climate);
+            for (Living l : Living.values()) if (l != Living.FISH) bears = Math.max(bears, can[l.ordinal()]);
+        }
+        final int feeds = climate == null || bears > 0.2f ? BIGGEST : 1;   // (where next to nothing grows a few live from gifts)
         spots.sort((a, b) -> a.q != b.q ? Double.compare(b.q, a.q) : Integer.compare(a.k, b.k));
         double most = 0;
         Spot best = null;
@@ -334,14 +356,14 @@ final class MonasterySearch {
             if (p.q <= most || tried++ > 400) break;
             int[] walls = walls(p.k, p.place);
             int carries = -1;
-            while (carries < m.size() && walls.length >= need(carries + 1)) carries++;
+            while (carries < Math.min(m.size(), Math.min(p.most, feeds)) && walls.length >= need(carries + 1)) carries++;
             if (carries < 0) continue;
             float lo = Float.MAX_VALUE, hi = -Float.MAX_VALUE;
             for (int c = 0; c < need(carries); c++) {
                 lo = Math.min(lo, z[walls[c]]);
                 hi = Math.max(hi, z[walls[c]]);
             }
-            double v = p.q * Math.pow((carries + 1.0) / (m.size() + 1), 0.6) * (1 - 0.6 * smooth((hi - lo) * up, 14, 45));
+            double v = p.q / share(p.most) * share(carries) * (1 - 0.6 * smooth((hi - lo) * up, 14, 45));
             if (v <= most) continue;
             most = v;
             best = p;
@@ -349,6 +371,11 @@ final class MonasterySearch {
             size = carries;
         }
         return best == null ? null : site(best.k, best.place, size, room, all);
+    }
+
+    /** What a place is worth that carries no more than a size. */
+    private double share(int size) {
+        return Math.pow(Math.min(1, (size + 1.0) / (m.size() + 1)), 0.6);
     }
 
     /** Pixels within the walls of a size. */
@@ -382,7 +409,7 @@ final class MonasterySearch {
             // (the more ground a house takes, the gentler it has to be)
             int size = 0;
             while (size < m.size() && top >= need(size)) size++;
-            if (!stands(p.k, Monasteries.STEEPEST[size] + more)) continue;
+            if (!stands(p.k, Monasteries.STEEPEST[size] + more) || floods(p.k)) continue;
             out[top++] = p.k;
             int i = p.k / n, j = p.k % n;
             for (int a = -1; a <= 1; a++)

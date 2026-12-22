@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReferenceArray;
  * ({@link #onGround}) follows from the finished ground of its square of 7.68 km ({@link MonasterySearch}).
  *
  * <p><b>How many.</b> About one to {@value #PER} settlements. Each looks for a gap between the settlements round it, and
- * the best gap within a distance that follows from how many settlements there are gets one. So they lie closer together
+ * one of the best within a distance that follows from how many settlements there are gets a monastery. So they lie closer together
  * in full country and far apart in empty country, but never two in one square. The numbers are assumptions of the mod.
  */
 public final class Monasteries {
@@ -114,7 +114,7 @@ public final class Monasteries {
      * @param wall       towards the rock wall, {@code wallHigh} blocks high (0: there is none)
      * @param drop       towards the drop, {@code dropDeep} blocks deep (0: there is none)
      * @param landX      a landing place on the shore, when {@code landing}
-     * @param living     what it lives from, at most three, the best first
+     * @param living     what it lives from, at most three, the best first; of the two smallest sizes some have nothing and live from gifts
      * @param meanTemp   mean temperature of the year there (degC)
      * @param humidity   rain over what the air could take up, below about 0.3 dry
      * @param settlement blocks to the nearest settlement of the list
@@ -130,8 +130,8 @@ public final class Monasteries {
         }
     }
 
-    /** Settlements to one monastery. */
-    private static final int PER = 12;
+    /** Settlements to one monastery (a few less come out, as the sea and the fields of the settlements take no part in the draw). */
+    private static final int PER = 13;
     /** Coarse cells (46 km) within which settlements count, and better places are looked for. */
     private static final int WIDE = 6;
     /** Km between two at least, more than the diagonal of a square of 7.68 km; and blocks, for the small scales. */
@@ -144,11 +144,16 @@ public final class Monasteries {
     private static final int RC = 2 * SiteSurvey.N;
     private static final double CELL_KM = 7.68;
 
-    /** The best gap of a candidate cell: its worth, the km without a better one, and the settlements round it. */
-    private record Gap(int x, int z, double worth, double apart, double wealth, SettlementIndex.Placed near, long seed) {
+    /**
+     * The best gap of a candidate cell: its worth, the km without one that goes before it, and the settlements round it.
+     *
+     * @param rank the highest goes first. It is drawn: among any gaps the chance to be first goes with the square of the
+     *             worth. If simply the best went first, how many there are would hang on how fast the land changes
+     */
+    private record Gap(int x, int z, double worth, double rank, double apart, double wealth, SettlementIndex.Placed near, long seed) {
     }
 
-    private static final Gap NO_GAP = new Gap(0, 0, 0, 0, 0, null, 0);
+    private static final Gap NO_GAP = new Gap(0, 0, 0, 0, 0, 0, null, 0);
     private static final Monastery NOTHING = new Monastery(0, 0, 0, 0, 0, false, 0, 0, null, 0);
     private static final Site NO_SITE = new Site(NOTHING, Place.LEVEL, 0, 0, 0, 0, 0, null, 0, 0, 0, 0, 0, Water.NONE, 0, 0, 0, 0, 0, 0, 0, false, 0, 0, null, List.of(), 0, 0, 0);
 
@@ -283,9 +288,9 @@ public final class Monasteries {
                     * (0.6 + 0.4 * SiteClimate.smooth(a[1] + a[2], 7f, 14f)) * (0.7 + 0.6 * SettlementIndex.unit(SettlementIndex.mix(seed, k, 3)));
             if (worth <= 0.02) continue;
             free++;
-            if (worth > g.worth) g = new Gap(x, z, worth, 0, 0, near, seed);
+            if (worth > g.worth) g = new Gap(x, z, worth, 0, 0, 0, near, seed);
         }
-        if (g != NO_GAP) g = new Gap(g.x, g.z, g.worth * (0.4 + 0.6 * Math.min(1, free / 6.0)),
+        if (g != NO_GAP) g = new Gap(g.x, g.z, g.worth, Math.log(Math.max(1e-300, SettlementIndex.unit(SettlementIndex.mix(seed, 5, 9)))) / Math.pow(g.worth * (0.4 + 0.6 * Math.min(1, free / 6.0)), 2),
                 Math.max(Math.max(APART, APART_BLOCKS * km), COUNT * Math.sqrt(PER / (double) Math.max(1, count))), Math.min(1, rich / 90), g.near, seed);
         r.gaps.set(slot(cx, cz), g);
         return g;
@@ -314,7 +319,7 @@ public final class Monasteries {
         return m;
     }
 
-    /** Whether there is no better gap near that of a cell; null when that is not known. */
+    /** Whether no gap near that of a cell goes before it; null when that is not known. */
     private static Boolean best(int cx, int cz, Gap g, boolean wait) {
         final int C = SettlementIndex.cellBlocks();
         final double s = Math.min(WIDE * CELL_KM, g.apart), km = CELL_KM / 2 / C, part = s / g.apart;
@@ -331,7 +336,7 @@ public final class Monasteries {
                 Gap o = gap(wx, oz, wait);
                 if (o == null) all = false;
                 else if (o != NO_GAP && Math.hypot(o.x + (long) (ox - wx) * C - g.x, o.z - g.z) * km < s
-                        && (o.worth > g.worth || o.worth == g.worth && o.seed > g.seed)) return false;
+                        && (o.rank > g.rank || o.rank == g.rank && o.seed > g.seed)) return false;
             }
         return all ? true : null;
     }

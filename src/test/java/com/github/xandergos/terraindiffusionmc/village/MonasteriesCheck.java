@@ -57,11 +57,14 @@ public class MonasteriesCheck {
         return Math.abs(Math.sin(col / 32 + 0.8 * Math.sin(row / 60)));
     }
 
-    // the coarse land, with valleys, knolls and steps of its own
+    // the coarse land, with valleys, knolls, rock steps and small islands of its own
     private static float ground(double row, double col) {
         float h = height(row / 256, col / 256);
-        if (h < -5) return Math.max(-60, h);
-        return (float) (h * 0.7 + 6 + 90 * stream(row, col) * (0.6 + 0.4 * Math.sin(row / 45)) + 14 * Math.sin(row / 11) * Math.cos(col / 13));
+        double u = Math.sin(row / 23) * Math.sin(col / 29);
+        if (h < -5) return (float) Math.max(-60, u > 0.85 ? 160 * (u - 0.85) : h);
+        double knob = Math.max(0, Math.sin(row / 19 + 2) * Math.sin(col / 21 + 1) - 0.6), step = Math.min(1, Math.max(0, (Math.sin(row / 37 + col / 90) - 0.2) * 12));
+        return (float) (h * 0.7 + 6 + 90 * stream(row, col) * (0.6 + 0.4 * Math.sin(row / 45)) + 10 * Math.sin(row / 11) * Math.cos(col / 13)
+                + 190 * knob + 55 * step * Math.min(1, 2 * stream(row, col)));
     }
 
     private static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {
@@ -176,6 +179,7 @@ public class MonasteriesCheck {
         int stand = 0, lost = 0, full = 0, ways = 0;
         boolean clear = true, dry = true, within = true, ground = true, walls = true, gate = true, living = true, belongs = true;
         List<String> sites = new ArrayList<>();
+        List<Monasteries.Site> built = new ArrayList<>();
         Set<Monasteries.Place> places = new TreeSet<>();
         Set<Monasteries.Living> trades = new TreeSet<>();
         for (Monasteries.Monastery m : list) {
@@ -184,6 +188,7 @@ public class MonasteriesCheck {
             ground &= asked.size() == 1 && asked.get(0)[2] - asked.get(0)[0] == 1;
             sites.add(told(s));
             if (s == null) continue;
+            if (System.getProperty("told") != null) System.out.println("     " + s.place() + " " + s.size() + "/" + m.size() + " " + s.water() + " " + s.living().stream().map(p -> p.living() + String.format(" %.2f", p.worth())).toList() + " wall " + s.wallHigh() + " drop " + s.dropDeep() + " way " + s.road().reached() + " " + s.landing());
             stand++;
             places.add(s.place());
             if (s.size() == m.size()) full++;
@@ -200,8 +205,8 @@ public class MonasteriesCheck {
             }
             walls &= g.at(s.x(), s.z()) >= 0 && g.use()[g.at(s.x(), s.z())] == 2 && area >= 0.9 * Monasteries.AREA[s.size()] && area < 1.3 * Monasteries.AREA[s.size()];
             gate &= g.at(s.road().x(), s.road().z()) >= 0 && g.use()[g.at(s.road().x(), s.road().z())] == 2;
-            living &= s.living().size() <= 3 && !s.living().isEmpty();
-            if (s.living().isEmpty()) System.out.println("     nothing to live from: " + told(s));
+            living &= s.living().size() <= 3 && (!s.living().isEmpty() || s.size() <= 1);
+            built.add(s);
             for (Monasteries.Patch p : s.living()) {
                 trades.add(p.living());
                 living &= Math.hypot(p.x() - s.x(), p.z() - s.z()) + p.radius() <= s.radius() + 2 * SCALE;
@@ -224,6 +229,12 @@ public class MonasteriesCheck {
         check("and the gate in the wall", gate);
         check("they live from something near: " + trades, living);
         check("not all in the same kind of place: " + places, places.size() >= 4);
+        int alike = 0;
+        for (Monasteries.Site s : built) {
+            Monasteries.Site o = built.stream().filter(b -> b != s).min(Comparator.comparingDouble(b -> Math.hypot(b.x() - s.x(), b.z() - s.z()))).orElseThrow();
+            if (o.place() == s.place() && !s.living().isEmpty() && !o.living().isEmpty() && o.living().get(0).living() == s.living().get(0).living()) alike++;
+        }
+        check(alike + " of " + built.size() + " in the same kind of place and with the same trade as the next one", alike <= built.size() / 5);
         check("every one is found from all sides, " + lost + " not", lost == 0);
 
         // asked by many at once
