@@ -103,7 +103,8 @@ landward:
 2. **Barrier.** The barrier has BRIE's equilibrium width and height for the local wave height, tide and slope, with
    ±15% variation along the shore. It rises over its first 40 m (the beach itself is left to the beach and dune
    pass) and lowers by half over its back 60 m.
-3. **Overwash apron.** A 120 m apron slopes down to the lagoon floor.
+3. **Overwash apron.** A 120 m apron slopes down to the marsh where there is any, so the marsh grows onto the back of
+   the island, and to the lagoon floor elsewhere.
 4. **Lagoon.** The lagoon floor lies at BRIE's back-barrier depth, 3 m. The lagoon is never deepened, only filled up
    to that depth. BRIE's marsh fraction (one half) becomes marsh in two places:
    - a platform behind the barrier, up to 1.2 km wide;
@@ -134,8 +135,18 @@ table's count over the saturated count of 17 per 100 km. A kept inlet gets four 
 - **Updrift widening.** The barrier is widened updrift of the inlet (the "drumstick"), by BRIE's updrift widening
   decaying over about 650 m.
 
-Beaches, dunes and shore biomes on the barrier come from the game's own beach pass, which treats the barrier like
-any other sandy shore. Its lagoon side is sheltered: little wave energy, so only low beaches.
+### Biomes
+
+The biome of a barrier follows the place in its cross-section, from the sea to the lagoon:
+
+- **Beach**, then **Coastal Dune Field**. The shape of the beach and its foredune comes from the game's own beach pass,
+  which treats the barrier like any other sandy shore (black sand on volcanic coasts).
+- **Wet Meadow** on the flat behind the dunes, on temperate coasts with enough rain; elsewhere the dunes reach further.
+- **Salt Marsh** on the apron and the marsh platform, creeks included. On frost-free, rainy coasts it is **Mangrove
+  Forest**, and on dry or cold ones bare **Tidal Mudflats**.
+
+The mainland shore behind the lagoon keeps the biomes of any other coast. It is sheltered: little wave energy, so only
+low beaches.
 
 ## Measured in the test world
 
@@ -155,14 +166,14 @@ That ground is cached, so the terrain model never runs twice for the same place.
 little earlier than the neighbouring tiles would. Every value is a pure function of position and seed, so
 tiles join without seams, including across the wrap of planet worlds.
 
-- **Each tile:** about 5 ms for a 256-block tile.
-- **Each region, the first time:** about 35 ms of its own work. On a coast that could carry a barrier, the delta test
-  adds the river network's lookups: about 0.5 s per region in the test world, most of it hydrology that the river
-  pass would otherwise compute a little later. Regions that cannot carry a barrier skip that test.
+- **Each tile:** 0.6 to 0.7 ms of processor time for a 256-block tile on the first visit and about 0.1 ms after that, on
+  two captured coasts, without the delta test and the biomes. In full tiles the switch makes no difference that stands
+  out from the scatter between runs.
+- **Each region, the first time:** on a coast that could carry a barrier, the delta test adds the river network's
+  lookups: about 0.5 s per region in the test world, most of it hydrology that the river pass would otherwise compute a
+  little later. Regions that cannot carry a barrier skip that test.
 
-The switch is **off by default**. The pass has been checked on only two coasts so far. Gentle sandy shelves are
-rare on most seeds, so the payoff is small, and the first visit to a barrier coast costs up to half a second more
-per region.
+The switch is **off by default**. Gentle sandy shelves are rare on most seeds, so most coasts look the same with it on.
 
 ## Departures from BRIE
 
