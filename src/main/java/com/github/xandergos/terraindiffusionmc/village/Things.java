@@ -213,11 +213,30 @@ final class Things {
         });
     }
 
-    /** Pots with plants by a door. */
-    static void pot(Layout l, int x, int z, int y, long h) {
-        Block[] k = {Blocks.POTTED_RED_TULIP, Blocks.POTTED_AZALEA, Blocks.POTTED_FERN, Blocks.POTTED_ALLIUM, Blocks.POTTED_FLOWERING_AZALEA, Blocks.POTTED_OXEYE_DAISY};
-        l.o.set(x, y, z, s(k[(int) Math.floorMod(h, (long) k.length)]));
-        mark(l, x, z);
+    /**
+     * A bed in the paving along a wall, {@code len} long: soil in place of the stones and bushes of one kind that the climate
+     * lets live, the tall one in the middle where three stand together.
+     */
+    static void bed(Layout l, int x, int z, int y, Direction along, int len, Palette p, float mean, long h) {
+        boolean dry = p.arid() || p.tradition() == Tradition.DESERT || p.tradition() == Tradition.SAVANNA;
+        double v = u(h, 5, 8);
+        Block low, tall = null;
+        if (mean < 3) low = v < 0.6 ? Blocks.SPRUCE_LEAVES : Blocks.BUSH;                                // dwarf pine, crowberry
+        else if (dry) low = v < 0.6 ? Blocks.FLOWERING_AZALEA : Blocks.AZALEA;                           // oleander, myrtle
+        else {
+            low = v < 0.4 || mean < 7 ? Blocks.AZALEA : Blocks.FLOWERING_AZALEA;                         // box, rhododendron
+            if (len > 1 && v > 0.3) tall = v < 0.62 ? Blocks.ROSE_BUSH : v < 0.84 ? Blocks.LILAC : Blocks.PEONY;
+        }
+        BlockState soil = s(dry ? Blocks.COARSE_DIRT : mean < 3 ? Blocks.PODZOL : Blocks.GRASS_BLOCK);
+        for (int k = 0; k < len; k++) {
+            int bx = x + along.getStepX() * k, bz = z + along.getStepZ() * k;
+            l.o.set(bx, y - 1, bz, soil);
+            if (tall != null && k == len / 2) {
+                l.o.set(bx, y, bz, s(tall).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.LOWER));
+                l.o.set(bx, y + 1, bz, s(tall).setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER));
+            } else l.o.set(bx, y, bz, low == Blocks.SPRUCE_LEAVES ? leaves("spruce_leaves") : s(low));
+            mark(l, bx, bz);
+        }
     }
 
     /** Rail to tie horses to: two posts and a bar, {@code len} long. */

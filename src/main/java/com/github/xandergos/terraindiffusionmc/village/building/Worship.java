@@ -491,7 +491,6 @@ final class Worship {
             // a basin in the middle
             int bz = court / 2 + 1;
             if (court >= 7) for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) k.set(c - 3 + x, 0, bz + z, x == 0 && z == 0 ? B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3) : bottom(slab));
-            k.set(2, 0, 2, k.flowerPot());
             for (int s = -1; s <= 1; s += 2) { k.set(c + s * (w / 2 - 2), 0, court - 1, l.foot.at(0, 0, 0)); k.set(c + s * (w / 2 - 2), 1, court - 1, B("lantern")); }
         }
         // front: a high middle part, arches into the court
@@ -601,7 +600,5 @@ final class Worship {
         for (int x = room.x0() + 2; x < room.x1() - 1; x++) for (int z = room.z0() + 2; z < room.z1() - 1; z++) if (k.free(x, 0, z)) k.set(x, 0, z, B(l.cloth + "_carpet"));
         in.lamps(r);
         for (int s = -1; s <= 1; s += 2) { put(c + s * (m - 1), high - 2, cz - m + 1, hanging(B("lantern"))); put(c + s * (m - 1), high - 1, cz - m + 1, l.board); }
-        put(c - 2, 0, 0, k.flowerPot());
-        put(c + 2, 0, 0, k.flowerPot());
     }
 }

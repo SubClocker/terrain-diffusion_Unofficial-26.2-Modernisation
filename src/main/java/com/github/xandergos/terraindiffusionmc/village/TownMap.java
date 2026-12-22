@@ -94,7 +94,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         /** The symbol maps give the houses people look for, or null: church, hall, market, inn, watch, light. */
         public String mark() {
             return switch (type) {
-                case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH" -> "church";
+                case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER" -> "church";
                 case "VILLAGE_HALL", "TOWN_HALL" -> "hall";
                 case "MARKET_HALL" -> "market";
                 case "TAVERN", "INN", "HOTEL" -> "inn";
@@ -110,7 +110,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
         return switch (type) {
             case "COTTAGE", "HOUSE", "ROW_HOUSE", "HOUSE_TALL", "COURTYARD_HOUSE", "TOWER_HOUSE", "HUT", "CORNER_HOUSE", "TENEMENT", "PASSAGE_HOUSE" -> Use.HOME;
             case "FARMHOUSE", "CROFT", "GRANARY", "ROOT_CELLAR", "BARN", "HAY_BARN", "STABLE", "COOP", "DOVECOTE" -> Use.FARM;
-            case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH" -> Use.CHURCH;
+            case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH", "TOWN_CHURCH", "MINSTER" -> Use.CHURCH;
             case "VILLAGE_HALL", "TOWN_HALL", "MARKET_HALL", "TAVERN", "INN", "HOTEL" -> Use.PUBLIC;
             case "SHOP_HOUSE", "SMITHY", "BAKEHOUSE", "SMOKEHOUSE", "WASH_HOUSE", "TANNERY", "WOODCUTTER_YARD", "KILN", "BOAT_SHED", "WATERMILL", "WINDMILL",
                  "MINE_ADIT", "MINE_SHAFT", "SMELTER", "QUARRY", "BRICKWORKS", "POTTERY", "CHARCOAL_BURNERS", "SAWMILL", "PEAT_CUTTING", "SALT_PANS",

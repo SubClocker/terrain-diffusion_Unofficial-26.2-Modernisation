@@ -271,7 +271,6 @@ final class Low {
         for (int zz = z + 1; zz < main.z0(); zz++) for (int x : new int[]{vx0, vx1}) if (k.free(x, F, zz) && (wing == null || !wing.in(x, zz))) k.set(x, F, zz, l.fence);
         int bx = doorX + (doorX > (x0 + x1) / 2 ? -3 : 3);
         if (bx > x0 && bx < x1 && k.free(bx, F, main.z0() - 1)) k.set(bx, F, main.z0() - 1, stair(l.boardStair, Direction.SOUTH, false));
-        k.put(doorX + (doorX > (x0 + x1) / 2 ? 1 : -1), F, main.z0() - 1, k.flowerPot());
     }
 
     /** A little gabled porch before the door. */
@@ -350,7 +349,6 @@ final class Low {
         if (roofline() || F > 0) return;
         int bench = i > a.n / 2 ? i - 3 : i + 3;
         if (bench > 0 && bench < a.n - 1 && k.chance(0.6)) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
-        if (k.chance(0.6)) a.put(i > a.n / 2 ? i + 1 : i - 1, 0, 1, k.flowerPot());
         if (l.flat && !k.s.joinLeft() && !k.s.joinRight()) {   // ladder to the terrace
             Face s = f.face(main, Direction.EAST);
             for (int y = 0; y <= F + high; y++) s.put(2, y, 1, Kit.facing(B("ladder"), Direction.NORTH));
@@ -405,7 +403,6 @@ final class Low {
         h.anywhere(B("furnace"));
         h.anywhere(B("decorated_pot"));
         h.lamp();
-        if (k.w >= 9) for (int i = 0; i < 2; i++) k.put(cx + (i == 0 ? -2 : 2), 0, Math.max(0, cz - r - 0), i == 0 ? B("decorated_pot") : k.flowerPot());
     }
 
     // ================================================================================================= croft
