@@ -108,6 +108,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         ModelAssetManager.ensureAssetsReady();
         PipelineModels.load();
 
+        com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LocalTerrainProvider.clearCache();
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(server.getWorldPath(

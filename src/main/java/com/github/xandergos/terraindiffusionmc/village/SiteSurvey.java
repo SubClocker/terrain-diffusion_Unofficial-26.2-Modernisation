@@ -135,6 +135,16 @@ final class SiteSurvey {
         if (coast) {   // the more land lies round a shore, the deeper it lies in a bay
             v[SiteKind.HARBOUR.ordinal()] = 0.25f + 0.45f * (1f - SiteClimate.smooth(sea(ci, cj), 0.15f, 0.6f));
         }
+        // the plain lies on one side, mountains rise on the other
+        float rise = 0f;
+        int plain = 0;
+        for (int n = 0; n < 8; n++) {
+            float up = d[0][at(ci + HydroNetwork.DI[n], cj + HydroNetwork.DJ[n])] - d[0][k];
+            rise = Math.max(rise, up);
+            if (up < 120f && up > -400f) plain++;
+        }
+        if (plain >= 3 && d[0][k] - d[1][k] < 200f)
+            v[SiteKind.MOUNTAIN_FOOT.ordinal()] = 0.35f * SiteClimate.smooth(rise, 350f, 1200f);
         for (int n = 0; n < v.length; n++) {
             worth = 1f - (1f - worth) * (1f - v[n]);
             if (v[n] > best) {
