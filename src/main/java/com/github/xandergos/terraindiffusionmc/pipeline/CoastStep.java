@@ -59,6 +59,12 @@ public final class CoastStep {
         return (word >> 5) & 3;
     }
 
+    /** Climate class of a shore of mean temperature {@code t} (degC) and dryness {@code dry} (precipitation over demand). */
+    static int climateClass(float t, float dry) {
+        return t < -6f ? CL_COLD : t >= 21.5f && dry >= 0.8f ? CL_TROPICAL : dry < 0.45f ? CL_ARID
+                : t < 8f ? CL_COLD : CL_TEMPERATE;
+    }
+
     public static int distBlocks(int word) {
         return (word >>> DIST_SHIFT) & 127;
     }
@@ -181,17 +187,19 @@ public final class CoastStep {
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
                                float[] climate, int H, int W, int i1, int j1, int scale) {
-        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, H, W, i1, j1, scale, null);
+        return apply(elev, water, up, upR0, upC0, nat, nH, nW, ni0, nj0, climate, climate, H, W, i1, j1, scale, null);
     }
 
     /**
      * As above; {@code lagoon} (null for none) marks the native pixels of the window that are lagoon water behind a
      * barrier island ({@link BarrierIslands}): their shores are fetch-limited, so they get little wave exposure
-     * (narrow beaches, no foredune facing the lagoon).
+     * (narrow beaches, no foredune facing the lagoon). {@code climate} shapes the ground; {@code living} is the climate
+     * the biomes read, and gives the climate class of the zones ({@link #climate(int)}: palms, berries, coarse sand), so
+     * the plants of the beach match the land behind it. The two differ on planets only.
      */
     public static Result apply(float[] elev, short[] water, float[][] up, int upR0, int upC0,
                                float[] nat, int nH, int nW, int ni0, int nj0,
-                               float[] climate, int H, int W, int i1, int j1, int scale, byte[] lagoon) {
+                               float[] climate, float[] living, int H, int W, int i1, int j1, int scale, byte[] lagoon) {
         long t0 = System.nanoTime();
         if (scale < 2) return null;
         float blockM = 30f / scale;
@@ -457,8 +465,8 @@ public final class CoastStep {
                 wbs[idx] = (1f - s) * Wb + s * xr;
                 if (s < 0.5f && x >= Wb - 4f && x <= Wb + Wd + 20f) dunePart[idx] = 1f;
                 if (r >= 1 && r <= H && c >= 1 && c <= W) {
-                    int clim = t < -6f ? CL_COLD : (t >= 21.5f && dry >= 0.8f) ? CL_TROPICAL : dry < 0.45f ? CL_ARID
-                            : t < 8f ? CL_COLD : CL_TEMPERATE;
+                    int clim = living == climate || living == null ? climateClass(t, dry) : climateClass(living[ci],
+                            Math.max(0f, living[2 * n + ci]) / (20f * Math.max(living[ci], 0f) + 140f));
                     int zn;
                     float xp = x - Wb;
                     if (K < 0.35f) zn = NONE;
