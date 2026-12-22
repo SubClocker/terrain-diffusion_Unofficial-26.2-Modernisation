@@ -129,6 +129,11 @@ final class ExplorerExport {
         /** {lat, lon} (geo) or {i, j} (native) to pixel coordinates; null where not shown. */
         abstract double[] fwd(double a, double b);
 
+        /** {@link #fwd} of a pair. */
+        final double[] fwd2(double[] q) {
+            return fwd(q[0], q[1]);
+        }
+
         /** Whether the projection shows a disc (globe, polar). */
         boolean disc() {
             return false;
@@ -488,6 +493,8 @@ final class ExplorerExport {
         final Set<String> geo = new java.util.LinkedHashSet<>();
         /** Why geographic names were left out (null: they were not). */
         String geoNote;
+        /** Which of the picture's rivers are the world's own (null: none asked for). */
+        String riverNote;
         /** Placed names per category, for the metadata. */
         final Map<String, Integer> geoCounts = new java.util.TreeMap<>();
         /** The labels' colour set used on the composite or the first labelled picture. */
@@ -887,9 +894,8 @@ final class ExplorerExport {
             for (JsonElement e : job.vectors.getAsJsonArray("features")) if (e.isJsonPrimitive() && old.containsKey(e.getAsString())) job.geo.add(old.get(e.getAsString()));
         }
         if (!job.names) job.geo.clear();
-        if (!planet && !job.geo.isEmpty()) {
-            job.geo.clear();
-            job.geoNote = "Geographic names need a planet world: an endless world has no planet-wide map of its features.";
+        if (!planet && job.geo.retainAll(java.util.Set.of("rivers"))) {   // the rivers are the world's own: every world has them
+            job.geoNote = "Geographic names other than the rivers' need a planet world: an endless world has no planet-wide map of its features.";
         }
         String t = s(in, "title", "map");
         job.title = t.isEmpty() ? "map" : t.length() > 40 ? t.substring(0, 40) : t;
@@ -1221,7 +1227,21 @@ final class ExplorerExport {
                 if (job.cutPath.getBounds2D().isEmpty()) throw new IllegalArgumentException("The frontier is not on the picture.");
             }
             ruler(job, pr, segs, features, planet);
-            ExplorerFeatures.Features feats = planet ? mapFeatures(job, pr, segs, features) : null;
+            ExplorerRivers.Picture rivers = null;
+            float riverScale = Math.max(1f, pr.w / 2048f);
+            double riverKm = pixelMetres(job) / 1000.0 * riverScale;   // km per pixel of type
+            boolean riverLayer = job.vectorsOn("streams"), riverNames = job.geo.contains("rivers");
+            float riverMin = riverMin(job, riverKm);
+            if (riverLayer || riverNames) {
+                job.message = "Reading the rivers";
+                rivers = ExplorerRivers.picture(job.box, riverMin, () -> job.cancelled);
+                if (job.cancelled) throw new InterruptedException();
+                if (rivers != null) job.riverNote = (rivers.any() ? "the game's own where the explorer has worked them out already" : "none of the game's own are worked out here yet")
+                        + (planet ? "; elsewhere the planet grid's estimate" + (riverLayer ? " (dashed)" : "") : "; the rest is left out: open the area with the layer Rivers by size first")
+                        + "; at least " + Math.round(riverMin) + " m wide.";
+            }
+            ExplorerFeatures.Features feats = planet ? mapFeatures(job, pr, segs, features, rivers, riverMin, riverKm) : null;
+            if (rivers != null) worldRivers(job, pr, rivers, segs, features, riverLayer || job.detail != ExplorerRaster.Detail.NATIVE, riverKm, riverScale, planet);
             if (wantsWind && wg != null) windArrows(pr, wg, segs, features, planet);
             // ---- names: the page's (frontiers, waypoints, ruler) and the planet's, placed once for every picture
             List<ExplorerGeoLabels.Cand> cands = new ArrayList<>();
@@ -1237,7 +1257,7 @@ final class ExplorerExport {
                 float u = Math.max(1f, pr.w / 2048f);
                 boolean lines = !job.vectorsOn("streams") && job.detail != ExplorerRaster.Detail.NATIVE;
                 Map<String, String> nm = ExplorerNames.all(ExplorerServer.gameServer());
-                ExplorerGeoLabels.collect(pr, job.geo, feats, nm, u, pixelMetres(job) / 1000.0, lines, cands, segs);
+                ExplorerGeoLabels.collect(pr, job.geo, feats, nm, u, pixelMetres(job) / 1000.0, lines, rivers, riverMin, cands, segs);
                 // a regional picture drawn from the world's tiles: the lakes the game carves (its drainage network's), not the
                 // planet grid's. A picture drawn from the planet grid keeps the grid's lakes, so names sit on the lakes it shows.
                 if (job.geo.contains("lakes") && job.box != null && worldLakesFit(job)) {
@@ -1271,6 +1291,7 @@ final class ExplorerExport {
                     } else job.lakeSource = "the planet grid (the box is too large to read the world's own lakes)";
                 } else if (job.geo.contains("lakes")) job.lakeSource = "the planet grid (about " + Math.round(WorldPlanet.periodMetres() / ExplorerPlanet.GW / 1000) + " km cells)";
             }
+            if (rivers != null && riverNames) ExplorerGeoLabels.collectWorldRivers(pr, rivers, (x, z) -> place(pr, x, z, planet), riverScale, riverMin, cands);
             // no sea, no sea names
             if (cut && !job.cutWater) cands.removeIf(c -> "oceans".equals(c.category) || "gulfs".equals(c.category));
             List<ExplorerGeoLabels.Placed> placed = job.names || !job.frontierNames.isEmpty() ? ExplorerGeoLabels.place(cands, W, H, shownPart(job, pr)) : List.of();
@@ -2044,7 +2065,8 @@ final class ExplorerExport {
      * and features.json every kind the page shows or the names were asked for. The names and symbols themselves are
      * lettered by {@link ExplorerGeoLabels}. Returns the features (null: none asked for or not a planet).
      */
-    private static ExplorerFeatures.Features mapFeatures(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features) throws IOException {
+    private static ExplorerFeatures.Features mapFeatures(Job job, Proj p, List<Seg> segs, List<Map<String, Object>> features,
+                                                         ExplorerRivers.Picture rivers, float riverMin, double riverKm) throws IOException {
         JsonObject v = job.vectors;
         java.util.Set<String> on = new java.util.HashSet<>();
         if (v.has("features") && v.get("features").isJsonArray())
@@ -2055,10 +2077,22 @@ final class ExplorerExport {
         if (f == null) return null;
         Map<String, String> names = ExplorerNames.all(ExplorerServer.gameServer());
         float u = Math.max(1f, p.w / 2048f);
-        if (on.contains("streams")) for (float[] a : f.streams) {
+        // the planet grid's rivers are an estimate: dashed, and only where the world's own are not known
+        if (on.contains("streams")) for (int s = 0; s < f.streams.size(); s++) {
+            float[] a = f.streams.get(s), q = f.streamQ.get(s);
+            float most = 0;
+            for (float y : q) most = Math.max(most, y);
+            double w = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width(most);
+            if (w < riverMin) continue;
             List<double[]> pts = new ArrayList<>();
-            for (int i = 1; i + 1 < a.length; i += 2) pts.add(geoAt(p, a[i], a[i + 1]));
-            polyline(p, pts, u * (0.5f + 0.45f * a[0]), 0xff2a6fd6, segs);
+            for (int i = 1; i + 1 < a.length; i += 2) {
+                double[] ij = ExplorerRaster.nativeOfGeo(a[i], a[i + 1]);
+                if (rivers != null && rivers.knows(ij[0], ij[1])) {
+                    dashed(p, pts, (float) (u * 0.7 * ExplorerRivers.line(w, riverKm)), 0xa04a8cd7, 5 * u, segs);
+                    pts.clear();
+                } else pts.add(geoAt(p, a[i], a[i + 1]));
+            }
+            dashed(p, pts, (float) (u * 0.7 * ExplorerRivers.line(w, riverKm)), 0xa04a8cd7, 5 * u, segs);
         }
         List<Object[]> pts = new ArrayList<>();   // kind, name, id, place, extra properties
         if (on.contains("landmasses") || geo.contains("landmasses")) for (ExplorerFeatures.Landmass l : f.landmasses) {
@@ -2097,13 +2131,17 @@ final class ExplorerExport {
             features.add(feature(geom, props));
         }
         if (on.contains("streams") || geo.contains("rivers")) for (ExplorerFeatures.River r : f.rivers) {
+            double[] mid = ExplorerRaster.nativeOfGeo(r.path[r.path.length / 4 * 2], r.path[r.path.length / 4 * 2 + 1]);
+            if (rivers != null && rivers.knows(mid[0], mid[1])) continue;   // the world's own rivers are written instead
             Map<String, Object> props = new LinkedHashMap<>();
             props.put("kind", "river");
             props.put("name", names.getOrDefault(r.fid, ExplorerFeatures.generated(r)));
             props.put("id", r.fid);
             props.put("length_km", Math.round(r.lengthKm));
             props.put("discharge_m3s", Math.round(r.dischargeM3s));
+            props.put("width_m", Math.round(com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width((float) r.dischargeM3s)));
             props.put("strahler", r.order);
+            props.put("source", "planet grid (estimate)");
             features.add(feature(line(r.path), props));
         }
         if (on.contains("summits") || geo.contains("ranges")) for (ExplorerFeatures.Range r : f.ranges) {
@@ -2120,6 +2158,83 @@ final class ExplorerExport {
         }
         job.text("features.json", GSON.toJson(ExplorerFeatures.json(f, names, false)));
         return f;
+    }
+
+    /** The smallest river (m wide) an export shows: the page's choice, or what suits the picture's scale. */
+    private static float riverMin(Job job, double kmPx) {
+        JsonElement e = job.vectors.get("river_min");
+        if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) return Math.max(0, Math.min(100_000, e.getAsFloat()));
+        return ExplorerRivers.suits(kmPx);
+    }
+
+    /** The world's own rivers: their lines (when asked for) and, named, in the GeoJSON with their true sizes. */
+    private static void worldRivers(Job job, Proj p, ExplorerRivers.Picture rivers, List<Seg> segs, List<Map<String, Object>> features,
+                                    boolean lines, double kmPx, float u, boolean planet) {
+        double sc = WorldScaleManager.getCurrentScale();
+        // the detail tiles show the rivers themselves: over them the network's lines are only a rough course
+        int argb = job.detail == ExplorerRaster.Detail.NATIVE ? 0x592f7fd6 : 0xff2f7fd6;
+        if (lines) for (double[] b : rivers.bends) {
+            double[] s = p.fwd2(place(p, b[2] * sc, b[1] * sc, planet)), e = p.fwd2(place(p, b[6] * sc, b[5] * sc, planet));
+            if (s == null || e == null) continue;
+            double len = Math.hypot(e[0] - s[0], e[1] - s[1]);
+            if (len > Math.max(p.w, p.h) * 0.25) continue;   // over the seam of a flat map
+            int n = (int) Math.max(1, Math.min(12, len / (2 * u)));
+            float w = (float) (u * ExplorerRivers.line(b[0], kmPx));
+            for (int k = 1; k <= n; k++) {
+                double t = k / (double) n, i = (1 - t) * (1 - t) * b[1] + 2 * t * (1 - t) * b[3] + t * t * b[5],
+                        j = (1 - t) * (1 - t) * b[2] + 2 * t * (1 - t) * b[4] + t * t * b[6];
+                double[] q = p.fwd2(place(p, j * sc, i * sc, planet));
+                if (q == null) break;
+                segs.add(new Seg((float) s[0], (float) s[1], (float) q[0], (float) q[1], w, argb));
+                s = q;
+            }
+        }
+        for (Object o : rivers.rivers) {
+            Map<?, ?> r = (Map<?, ?>) o;
+            List<?> pts = (List<?>) r.get("points");
+            if (pts.size() < 2) continue;
+            List<Object> c = new ArrayList<>();
+            for (Object v : pts) {
+                double x = ((Number) ((List<?>) v).get(0)).doubleValue(), z = ((Number) ((List<?>) v).get(1)).doubleValue();
+                c.add(coord(place(p, x, z, planet), x, z, planet));
+            }
+            Map<String, Object> props = new LinkedHashMap<>();
+            props.put("kind", "river");
+            props.put("name", r.get("name"));
+            props.put("id", r.get("id"));
+            props.put("length_km", r.get("km"));
+            props.put("length_complete", r.get("whole"));
+            props.put("discharge_m3s", r.get("q"));
+            props.put("width_m", r.get("w"));
+            props.put("width_blocks", Math.round(((Number) r.get("w")).doubleValue() / ExplorerRaster.M_PER_NATIVE * sc));
+            props.put("depth_m", r.get("d"));
+            props.put("strahler", r.get("order"));
+            props.put("source", "world drainage network");
+            Map<String, Object> geom = new LinkedHashMap<>();
+            geom.put("type", "LineString");
+            geom.put("coordinates", c);
+            features.add(feature(geom, props));
+        }
+    }
+
+    /** A dashed line, dash and gap dash pixels long. */
+    private static void dashed(Proj p, List<double[]> pts, float width, int argb, float dash, List<Seg> out) {
+        double[] prev = null;
+        double at = 0;
+        for (double[] q : pts) {
+            double[] s = p.fwd(q[0], q[1]);
+            if (s != null && prev != null) {
+                double len = Math.hypot(s[0] - prev[0], s[1] - prev[1]);
+                if (len < Math.max(p.w, p.h) * 0.25) for (double t = 0; t < len; ) {
+                    double in = at % (2 * dash), step = Math.min(len - t, in < dash ? dash - in : 2 * dash - in) + 1e-6;
+                    if (in < dash) out.add(new Seg((float) (prev[0] + (s[0] - prev[0]) * t / len), (float) (prev[1] + (s[1] - prev[1]) * t / len),
+                            (float) (prev[0] + (s[0] - prev[0]) * Math.min(1, (t + step) / len)), (float) (prev[1] + (s[1] - prev[1]) * Math.min(1, (t + step) / len)), width, argb));
+                    t += step;
+                    at += step;
+                }
+            }
+            prev = s;
+        }
     }
 
     /** A GeoJSON LineString of lat, lon pairs. */
@@ -2307,6 +2422,7 @@ final class ExplorerExport {
         if (job.geoNote != null) lb.put("note", job.geoNote);
         if (job.labelTheme != null) lb.put("colours", job.labelTheme);
         if (job.lakeSource != null) lb.put("lakes_from", job.lakeSource);
+        if (job.riverNote != null) lb.put("rivers_from", job.riverNote);
         lb.put("placed", job.geoCounts);
         if ((job.composite.isEmpty() && !job.geoCounts.isEmpty()) || (job.frontierDraw && job.frontierCount > 0 && !job.layers.isEmpty()))
             lb.put("pictures", "labelled/<id>.png (the layers/<id>.png stay without names and frontiers)");
@@ -2329,6 +2445,7 @@ final class ExplorerExport {
                 + (job.frontierDraw && job.frontierCount > 0 ? "Frontiers:        " + job.frontierCount + " drawn over every picture: a colour tint on land (sea and lakes left clear), borders and names\n" : "")
                 + (job.geoCounts.isEmpty() ? "" : "legends/labels.svg the name styles and symbols\n")
                 + (job.geoNote != null ? "Names: " + job.geoNote + "\n" : "")
+                + (job.riverNote != null ? "Rivers: " + job.riverNote + "\n" : "")
                 + "legends/<id>.svg  a legend per layer; legends.json the same as data\n"
                 + "vectors.geojson   frontiers, waypoints, players, wind arrows and the ruler's path\n"
                 + "ruler.txt         the ruler's measurements (when its path was included)\n"
