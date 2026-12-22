@@ -290,7 +290,7 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 | `uCloudHeapTex` | RGBA8 3D, 384 × 384 × 80, clamped, mipmapped | Sixteen heaped clouds from a large-eddy model, 4 × 4 tiles, height upwards. R: distance inside the surface (0.5 at it, ±0.2 of the cloud's radius over the range). G: share of the sky a point sees through the cloud. B: how far the cloud has mixed with dry air. A: cloud overhead (of 1.5 radii). Read on a background thread after the game starts (about a second). |
 | `uCloudCellsTex` | RGBA8, 800 × 400, mipmapped | Two tiling pictures of 384 × 384, each with a rim of 8 texels. Left, cells of layer clouds, evened out to 0..1: R floccus, G perlucidus, B stratocumulus, A undulatus. Right, cirrus: R fibratus, G uncinus, B spissatus, A fine threads. |
 
-| `uRiverTex` | RGBA32F, 256 × 256, one texel per block around the player | Running water. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs. |
+| `uRiverTex` | RGBA16F, 1024 × 1536, several pictures in one. **Changed:** it used to be the river alone, 256 × 256, RGBA32F; a pack of your own that reads it has to be adapted. | The river is the 256 × 256 texels from (0, 1024) on, one per block around the player; for `uv` 0..1 in `uRiverBox` sample at `(vec2(0, 1024) + clamp(uv * 256.0, 0.5, 255.5)) / vec2(1024, 1536)`. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs. The rest holds the wakes of what stands in rivers, laid out as told at the top of `td_photon_wake.glsl`. |
 
 ### Uniforms
 
@@ -328,6 +328,7 @@ All positions are world block coordinates, all heights block y.
 | `vec4 uTempGrade` | x air temperature over the player in °C (eased over about 25 s), y grade strength 0..1 (the setting, faded out indoors and underwater; 0 without the weather), z heat shimmer 0..1, w seconds (stops while paused, wraps every 20 π s) |
 | `vec4 uSkyContext` | x the camera's latitude (degrees, + north), y the day of the year (0-365), z the sun's altitude (degrees), w 1 once a world is loaded (0 before: the middle atmosphere is then not drawn) |
 | `vec4 uRiverBox` | x, y the north-west corner of `uRiverTex` in the world, relative to the camera's block; z its size in blocks (0: nothing there); w the waves' clock in cycles of 3.2 s (wraps at 256) |
+| `vec4 uWakeBox` | x, y the camera's block modulo 128, its place in the wakes' part of `uRiverTex`; z how far from the camera that part is right, in blocks (0: nothing there); w 0 |
 | `vec4 uPrecipSlant` | x, y rain slant towards +x and +z (horizontal blocks per block of fall, downwind), z snow slant, w 1 while the mod already slants vanilla's weather geometry (a pack should then not tilt rain itself) |
 
 ### Functions
