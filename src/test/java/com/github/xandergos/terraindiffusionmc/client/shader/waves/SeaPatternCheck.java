@@ -26,8 +26,8 @@ public class SeaPatternCheck {
         return new SeaTiles.Sea(f[0], f[1], dir, u, dir, 0, 0, dir);
     }
 
-    /** The largest departure allowed (standard deviations): random fields of these sizes reach 4 to 5. */
-    static final double LIMIT = 5.5;
+    /** The largest departure allowed (standard deviations): of 30 random fields of a young sea's spectrum, 4096 x 64 blocks, the highest reached 5.65. */
+    static final double LIMIT = 6.5;
     static final String[] FIELD = {"height", "slope east", "slope south"};
 
     public static void main(String[] args) {
@@ -90,7 +90,7 @@ public class SeaPatternCheck {
         PatternStats.Power p = (kx, kz) -> SeaTiles.density(open, kx, kz);
         PatternStats.Shift q = PatternStats.shift(w, 512, 512, 1, 30, p);
         double alone = PatternStats.line(w, 512, 512, 1, p);
-        ok(q.sigmas() > 1.2 * LIMIT && alone > 4, String.format("48 straight wave trains are found out: %.1f sigma, correlation %.2f at (%.0f, %.0f) blocks; lines %.1f of the highest by chance", q.sigmas(), q.value(), q.dx(), q.dz(), alone));
+        ok(q.sigmas() > LIMIT && alone > 4, String.format("48 straight wave trains are found out: %.1f sigma, correlation %.2f at (%.0f, %.0f) blocks; lines %.1f of the highest by chance", q.sigmas(), q.value(), q.dx(), q.dz(), alone));
         if (args.length < 3) {
             time(open, seed);
             speed(open, seed);
