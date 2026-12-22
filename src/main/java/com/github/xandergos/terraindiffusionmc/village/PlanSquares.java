@@ -25,6 +25,11 @@ abstract class PlanSquares extends PlanRenewal {
         Plaza main = plazas.isEmpty() ? null : plazas.get(0);
         if (main != null) buildOn(main, n);
         for (Plaza q : plazas) sides(q);
+        if (n >= 40) {   // a town keeps the best side of its market for the hall or the church it will build
+            Way best = null;
+            for (Way w : lines) if (w.plaza == main && main != null && w.r.length() >= 18 && (best == null || w.r.length() > best.r.length())) best = w;
+            if (best != null && lines.size() > 1) best.held = true;
+        }
         double u = rand(), v = rand();
         if (harbour != null && n >= 22 && (main == null || main.kind != Kind.QUAY) && u < 0.75) quaySquare(harbour, harbour.first + (int) ((v - 0.5) * 20), n, false);
         if (harbour == null && river != null && !quays.isEmpty() && n >= 26 && u < 0.7) for (int e = 0; e < 4 && !quaySquare(quays.get(0), (e % 2 == 0 ? 1 : -1) * (v < 0.5 ? 1 : -1) * (13 + 5 * e), n, false); e++) ;

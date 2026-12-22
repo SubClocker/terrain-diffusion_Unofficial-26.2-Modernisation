@@ -44,7 +44,7 @@ abstract class PlanFurniture extends PlanSquares {
         return streetStyle(w.rank, w.r.p.half);
     }
 
-    /** In a paved place the paving goes up to the house fronts: a bare strip of a column or two between them is laid too. */
+    /** In a paved place the paving goes up to the house fronts and to the next paving: a bare strip of a column or two between them is laid too. */
     void strips() {
         if (!paved) return;
         List<int[]> add = new ArrayList<>();
@@ -52,6 +52,11 @@ abstract class PlanFurniture extends PlanSquares {
             if (l.kind[i] != Layout.NONE && l.kind[i] != Layout.VERGE || t.wy[i] != Terrain.DRY) continue;
             int x = i % t.w, z = i / t.w;
             if (x < 3 || z < 3 || x > t.w - 4 || z > t.h - 4) continue;
+            int joined = between(i);
+            if (joined >= 0) {
+                add.add(new int[]{i, joined});
+                continue;
+            }
             for (int s : new int[]{1, -1, t.w, -t.w}) {
                 int from = l.kind[i + s] == Layout.STREET ? i + s : l.kind[i + 2 * s] == Layout.STREET && l.kind[i + s] == l.kind[i] ? i + 2 * s : -1, d = from == i + s ? 2 : 1, house = -1;
                 if (from < 0) continue;
@@ -71,6 +76,19 @@ abstract class PlanFurniture extends PlanSquares {
             l.half[i] = l.half[f];
             l.fill[i] = l.fill[f];
         }
+    }
+
+    /** The column of a street that a bare one between two pavings goes with; -1 for none. */
+    private int between(int i) {
+        for (int s : new int[]{1, t.w}) {
+            int a = i + s, b = i - s;
+            if (l.kind[a] == l.kind[i] && Layout.walk(l.kind[b])) a += s;
+            else if (l.kind[b] == l.kind[i] && Layout.walk(l.kind[a])) b -= s;
+            if (!Layout.walk(l.kind[a]) || !Layout.walk(l.kind[b]) || Math.abs(l.lv[a] - l.lv[b]) > 1 || Paving.cover(l.top[a], stones) < 2 || Paving.cover(l.top[b], stones) < 2) continue;
+            for (int f : new int[]{a, b})
+                if (l.kind[f] == Layout.STREET && l.owner[f] > 0 && l.owner[f] < 1000 && l.stair[f] == 0 && Math.abs(2 * t.g[i] - l.lv[f]) <= 2) return f;
+        }
+        return -1;
     }
 
     /**
@@ -246,6 +264,35 @@ abstract class PlanFurniture extends PlanSquares {
             else if (edge) l.surface(x, z, Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, l.lv[i] >> 1, z), null, pal.rubble());
         }
         for (PlazaLook k : looks) k.lay();
+        joints();
+    }
+
+    /** Fronts laid with flags. */
+    private boolean[] front;
+
+    /** Where flags and setts meet over some breadth a gutter runs between them, one course of its own stone. */
+    private void joints() {
+        if (!paved) return;
+        int w = t.w;
+        List<Integer> add = new ArrayList<>();
+        for (int i = 2 * w; i < l.kind.length - 2 * w; i++) {
+            if (!Layout.walk(l.kind[i]) || l.kind[i] == Layout.BRIDGE || l.kind[i] == Layout.JETTY || l.stair[i] != 0) continue;
+            int c = Paving.cover(l.top[i], stones), x = i % w;
+            if (c < 3 || x < 2 || x > w - 3) continue;
+            for (int s : new int[]{1, -1, w, -w}) {
+                int o = i + s, b = i - s;
+                boolean wall = c == 3 && front != null && front[o];   // along a front of flags the gutter lies in the street
+                if (!wall && (c != 4 || !setts(o) || !setts(o + s) || l.kind[i] == Layout.SQUARE && l.kind[o] == Layout.SQUARE)) continue;
+                if (wall ? !setts(b) || !setts(b - s) || l.lv[i] != l.lv[b] : Math.abs(l.lv[o] - l.lv[i]) > 1 || !Layout.walk(l.kind[b]) || Paving.cover(l.top[b], stones) != 4) continue;
+                add.add(i);
+                break;
+            }
+        }
+        for (int i : add) l.surface(t.x0 + i % w, t.z0 + i / w, stones.drain(), stones.drainSlab(), Things.s(Blocks.DIRT));
+    }
+
+    private boolean setts(int i) {
+        return Layout.walk(l.kind[i]) && Paving.cover(l.top[i], stones) == 3;
     }
 
     /**
@@ -253,14 +300,16 @@ abstract class PlanFurniture extends PlanSquares {
      * trodden earth before the door and grass beside it. Where the street falls away below it, it ends in a stone edge.
      */
     private void aprons() {
+        front = new boolean[l.kind.length];
         for (Plot q : plots) {
             if (q.type.frontWall <= 0 || q.type.ownGround()) continue;
             double u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 31, 7));
-            BlockState stone = u < 0.45 ? stones.flag() : u < 0.8 ? stones.sett() : stones.other();
+            BlockState stone = u < 0.5 ? stones.flag() : stones.sett();
             for (int lz = 0; lz < Math.min(q.d, q.type.frontWall); lz++)
                 for (int lx = 0; lx < q.w; lx++) {
                     int x = q.wx(lx, lz), z = q.wz(lx, lz);
                     if (!t.in(x, z) || l.at(x, z) != Layout.PLOT) continue;
+                    front[t.i(x, z)] = paved && stone == stones.flag();
                     boolean edge = false;
                     for (Direction d : Direction.Plane.HORIZONTAL) {
                         int i = t.near(x + d.getStepX(), z + d.getStepZ());
@@ -277,6 +326,7 @@ abstract class PlanFurniture extends PlanSquares {
 
     void furnish(int n, Tradition tr) {
         for (Plaza q : plazas) {
+            even(q);
             PlazaLook.develop(this, q, count(), q == plazas.get(0));
             PlazaLook.arcades(this, q);
         }
@@ -307,10 +357,61 @@ abstract class PlanFurniture extends PlanSquares {
         if (KeptTree.living()) new PlanTrees(this).plant(n);
     }
 
+    /** Takes out the humps and pits of half a block that are only a few stones wide where the levels of a square and its streets meet. */
+    private void even(Plaza q) {
+        int w = t.w;
+        // tongues and bays one stone wide first
+        for (int round = 0; round < 4; round++)
+            for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
+                for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
+                    if (!t.in(x, z) || !level(t.i(x, z))) continue;
+                    int i = t.i(x, z), v = l.lv[i], up = 0, down = 0, far = 0;
+                    for (int s : new int[]{1, -1, w, -w}) {
+                        int j = i + s;
+                        if (j < 0 || j >= l.kind.length || !Layout.walk(l.kind[j])) continue;
+                        if (Math.abs(l.lv[j] - v) > 1) far++;
+                        else if (l.lv[j] > v) up++;
+                        else if (l.lv[j] < v) down++;
+                    }
+                    if (far == 0 && (up >= 3 && down == 0 || down >= 3 && up == 0)) l.lv[i] += up > 0 ? 1 : -1;
+                }
+        boolean[] seen = new boolean[l.kind.length];
+        for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
+            for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
+                if (!t.in(x, z) || seen[t.i(x, z)] || !level(t.i(x, z))) continue;
+                int v = l.lv[t.i(x, z)], up = 0, down = 0;
+                boolean fast = false;
+                List<Integer> part = new ArrayList<>(List.of(t.i(x, z)));
+                seen[t.i(x, z)] = true;
+                for (int e = 0; e < part.size(); e++)
+                    for (int s : new int[]{1, -1, w, -w}) {
+                        int j = part.get(e) + s;
+                        if (j < 0 || j >= l.kind.length || !Layout.walk(l.kind[j])) continue;
+                        if (l.lv[j] != v) {
+                            if (l.stair[j] != 0 || Math.abs(l.lv[j] - v) > 1) fast = true;
+                            if (l.lv[j] > v) up++;
+                            else down++;
+                        } else if (!level(j)) fast = true;   // it goes on into a stair or a street
+                        else if (!seen[j]) {
+                            seen[j] = true;
+                            part.add(j);
+                        }
+                    }
+                if (fast || part.size() > 9 || up > 0 == down > 0) continue;
+                for (int i : part) l.lv[i] += up > 0 ? 1 : -1;
+            }
+    }
+
+    private boolean level(int i) {
+        return l.kind[i] == Layout.SQUARE && l.stair[i] == 0;
+    }
+
     private final java.util.Map<Plot, int[][]> doorways = new java.util.IdentityHashMap<>();
     /** Wells and fountains: x, z. */
     final List<int[]> waters = new ArrayList<>();
     StreetLife street;
+    /** Customs booths so far. */
+    int booths;
 
     /** The doors of a building in its own frame. */
     int[][] doorsOf(Plot q) {

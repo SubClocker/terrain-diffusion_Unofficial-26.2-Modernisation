@@ -27,7 +27,7 @@ final class Monuments {
     enum Kind {
         NONE(0, 0), OPEN_WELL(1, 0), ROOFED_WELL(1, 1), GREAT_WELL(2, 3), SWEEP(3, 0), TROUGH(2, 0), CISTERN(2, 1), BIG_TREE(2, 0), BELL(1, 1),
         SUNDIAL(1, 3), COLUMN(1, 3), TALL_COLUMN(1, 4), OBELISK(1, 4), STATUE(1, 4), SHELTER(2, 3), FLOWERS(2, 3),
-        BASIN(2, 3), LONG_BASIN(3, 3), GREAT_BASIN(3, 4), PAVILION(3, 3);
+        BASIN(2, 3), LONG_BASIN(3, 3), GREAT_BASIN(3, 4), PAVILION(3, 3), POND(4, 0);
 
         final int half, stage;
 
@@ -37,7 +37,7 @@ final class Monuments {
         }
 
         boolean water() {
-            return this == OPEN_WELL || this == ROOFED_WELL || this == GREAT_WELL || this == SWEEP || this == TROUGH || this == CISTERN || this == BASIN || this == LONG_BASIN || this == GREAT_BASIN || this == PAVILION;
+            return this == OPEN_WELL || this == ROOFED_WELL || this == GREAT_WELL || this == SWEEP || this == TROUGH || this == CISTERN || this == BASIN || this == LONG_BASIN || this == GREAT_BASIN || this == PAVILION || this == POND;
         }
     }
 
@@ -91,6 +91,47 @@ final class Monuments {
         for (int e = -1; e <= 1; e++) l.o.set(cx + ux * e, y + 3, cz + uz * e, p.strippedLog().setValue(RotatedPillarBlock.AXIS, along ? Direction.Axis.X : Direction.Axis.Z));
         l.o.set(cx, y + 2, cz, b("iron_chain"));
         l.o.set(cx, y + 1, cz, b("iron_chain"));
+    }
+
+    /** Whether the ground within {@code r} blocks lies level, so that a pond stays in its hollow. */
+    static boolean level(Layout l, int cx, int cz, int r) {
+        int v = l.lv[l.t.near(cx, cz)];
+        for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
+            if (!l.t.in(cx + dx, cz + dz)) return false;
+            int i = l.t.i(cx + dx, cz + dz);
+            if (l.kind[i] != Layout.SQUARE || l.lv[i] != v || l.stair[i] != 0) return false;
+        }
+        return (v & 1) == 0;
+    }
+
+    /** The pond of a green: two deep in the middle, a trodden and muddy bank, lilies and a few reeds. */
+    static void pond(Layout l, int cx, int cz, int y, Palette p, boolean cold, long seed) {
+        for (int dz = -4; dz <= 4; dz++)
+            for (int dx = -4; dx <= 4; dx++) {
+                int x = cx + dx, z = cz + dz;
+                double d = Math.hypot(dx, dz * 1.15) - 1.5 * (Layout.noise(x, z, 4, seed) - 0.5), u = SettlementIndex.unit(SettlementIndex.mix(seed, dx, dz));
+                if (d > 4.2 || Math.max(Math.abs(dx), Math.abs(dz)) == 4 && d > 3.4) continue;
+                Things.mark(l, x, z);
+                if (d > 3.2 || Math.max(Math.abs(dx), Math.abs(dz)) == 4) {
+                    l.o.set(x, y - 1, z, s(u < 0.4 ? Blocks.MUD : u < 0.7 ? Blocks.CLAY : Blocks.GRASS_BLOCK));
+                    if (u > 0.7 && u < 0.9 && d < 3.9 && !cold) {
+                        int high = 1 + (int) (u * 97) % 3;
+                        boolean by = false;
+                        for (Direction e : Direction.Plane.HORIZONTAL) by |= water(x + e.getStepX() - cx, z + e.getStepZ() - cz, cx, cz, seed);
+                        if (by) for (int k = 0; k < high; k++) l.o.set(x, y + k, z, s(Blocks.SUGAR_CANE));
+                    }
+                    continue;
+                }
+                boolean deep = d < 1.8;
+                l.o.set(x, y - 1, z, s(Blocks.WATER));
+                l.o.set(x, y - 2, z, deep ? s(Blocks.WATER) : s(Blocks.CLAY));
+                if (deep) l.o.set(x, y - 3, z, s(Blocks.CLAY));
+                if (u < 0.14) l.o.set(x, y, z, s(Blocks.LILY_PAD));
+            }
+    }
+
+    private static boolean water(int dx, int dz, int cx, int cz, long seed) {
+        return Math.max(Math.abs(dx), Math.abs(dz)) < 4 && Math.hypot(dx, dz * 1.15) - 1.5 * (Layout.noise(cx + dx, cz + dz, 4, seed) - 0.5) <= 3.2;
     }
 
     /** A covered cistern of the dry countries: a low dome over the water, an opening on each side with a step before it. */

@@ -1184,7 +1184,7 @@ abstract class PlanGrowth extends PlanReach {
             while (q < w.length - 1 && (u -= w[q]) > 0) q++;
             Way a = all.get(q);
             int i = (int) (rand() * a.r.n), side = a.only != 0 ? a.only : rand() < 0.5 ? -1 : 1;
-            if (a.r.spanAt(i) != null || a.link != null && a.r.s[i] < 10 || a.rank == -2 && !standing(a, i)) continue;
+            if (a.r.spanAt(i) != null || a.link != null && a.r.s[i] < 10 || a.rank == -2 && !standing(a, i) || a.held && k <= 3 && b.siting != BuildingType.Siting.SQUARE && b.siting != BuildingType.Siting.CENTRE) continue;
             double h = a.r.heading(i);
             if (rand() < open) {
                 // in the open: off the street by more than a plot

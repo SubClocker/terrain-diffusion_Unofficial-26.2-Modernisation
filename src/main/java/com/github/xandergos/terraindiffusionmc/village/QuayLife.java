@@ -209,6 +209,15 @@ final class QuayLife {
                 scales++;
             }
         }
+        if (q.stage >= 4 && rows >= 3 && f.booths == 0 && n >= 24) {
+            int c = find(from, b, 3, rows - 1, 3);
+            if (c != NO) {
+                int[] at = rect(c, 3, rows - 1, 3);
+                Wares.booth(l, at[0], at[1], q.yAt(c), sea.getOpposite(), pal, r.own());
+                f.booths++;
+                from = c + 5;
+            }
+        }
         int most = 1 + Math.min(3, (b - a) / 7) + (q.stage >= 4 ? 1 : 0);
         Wares.Goods g = goods();
         for (int k = 0; k < most; k++) {

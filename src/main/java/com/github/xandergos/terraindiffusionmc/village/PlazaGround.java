@@ -37,7 +37,7 @@ final class PlazaGround {
                 // on a small square with many mouths a lane leads to the main way and to the lane farthest off
                 if (!main && n > 4 && !pair(m, o) && !pair(o, m)) continue;
                 boolean large = !main && q.area > 420;   // where there is room all round, lanes fall in with the main way
-                path(m, o, main ? 1.75 : 1.3, large);
+                path(m, o, main ? 2.2 : 1.3, large);
             }
         count();
     }
@@ -147,9 +147,15 @@ final class PlazaGround {
             for (double o = -r; o <= r; o += r) {
                 int x = (int) Math.floor(ax + ux * s - uz * o), z = (int) Math.floor(az + uz * s + ux * o);
                 if (o != 0 && (s < 3 || s > len - 3)) continue;
-                if (!pass(x, z)) return false;
+                if (!pass(x, z) || o == 0 && r > 1.4 && s >= 3 && s <= len - 3 && !broad(x, z)) return false;
                 if (o == 0 && l.stair[l.t.i(x, z)] != 0 && Math.abs(ux * q.ux + uz * q.uz) < 0.9) return false;
             }
+        return true;
+    }
+
+    /** Whether a cart three wide can stand with its middle there. */
+    private boolean broad(int x, int z) {
+        for (int dz = -1; dz <= 1; dz++) for (int dx = -1; dx <= 1; dx++) if ((dx | dz) != 0 && !pass(x + dx, z + dz)) return false;
         return true;
     }
 
@@ -210,7 +216,7 @@ final class PlazaGround {
                     if (stair && dx * q.uz + dz * q.ux != 0) continue;
                     int tight = 0;
                     for (int d = 0; d < 4; d++) if (!pass(nx + (d == 0 ? 1 : d == 1 ? -1 : 0), nz + (d == 2 ? 1 : d == 3 ? -1 : 0))) tight++;
-                    float to2 = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1) * (1 + 1.4f * tight + (stair ? carts ? 60 : 1.5f : 0)) + (near[j] > 1 ? fresh : 0);
+                    float to2 = cost[c] + (dx != 0 && dz != 0 ? 1.414f : 1) * (1 + 1.4f * tight + (stair ? carts ? 60 : 1.5f : 0) + (carts && !broad(nx, nz) ? 5 : 0)) + (near[j] > 1 ? fresh : 0);
                     if (to2 >= cost[j]) continue;
                     cost[j] = to2;
                     back[j] = c;
