@@ -343,6 +343,12 @@ Where a river reaches the open sea:
   spreads into braided threads fanning out over its last kilometre or so.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
   shore without a bank holding it up.
+- **Steep coasts.** A river held up behind a rise of the coast cuts down through it, at 0.8 % at most from the sea up,
+  but never deeper than a river of its size cuts: about 2.5 m for 0.05 m³/s, 6 m for 1 m³/s, 13 m for 10 m³/s and 35 m
+  for 100 m³/s. (This table is a choice of this mod: 1.5 to 6 m that its water lies below the ground anyway, and four times the depth of its
+  channel.) What is left of the height it falls over its cliff, block by block or in a leap. Small streams on
+  retreating rocky coasts do so too: they cannot keep pace with the cliff. In a model checked against real coasts such
+  steps form mostly in catchments of less than about 0.5 to 6 km² (Limber and Barnard 2018).
 - **Mouth bar.** Over its last three widths the channel shoals to 40 % of its depth, the depth at which the bar a
   river drops at its mouth stops growing (Edmonds and Slingerland 2007). Beyond the shore it fades into the sea bed over
   up to four widths and spreads to 1.8 times its width on the way, instead of ending in a trench.
@@ -616,7 +622,8 @@ Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769
 prescribed initial and terminal positions and tangents*, American Journal of Mathematics 79(3), 497-516. Flood plains
 and valley sides: Rosgen (1994), above. Mouth bars: Edmonds, D.A. and Slingerland, R.L. (2007), *Mechanics of river mouth
 bar formation: implications for the morphodynamics of delta distributary networks*, Journal of Geophysical Research 112,
-F02034. Rounded corners: Chaikin, G.M. (1974), *An algorithm for high-speed curve generation*, Computer Graphics and Image
+F02034. Streams at sea cliffs: Limber, P.W. and Barnard, P.L. (2018), *Coastal knickpoints and the competition between
+fluvial and wave-driven erosion on rocky coastlines*, Geomorphology 306, 1-12. Rounded corners: Chaikin, G.M. (1974), *An algorithm for high-speed curve generation*, Computer Graphics and Image
 Processing 3(4), 346-349.
 
 The river current: Manning's equation with Strickler's roughness; Arcement, G.J. and Schneider, V.R. (1989), *Guide for
