@@ -94,7 +94,7 @@ abstract class PlanGrowth extends PlanStreets {
         parcel = new short[t.w * t.h];
         double order = 0.55 + 0.42 * rand();
         draws = (int) Math.max(8, Math.min(80, Math.round(Math.log(1 - order) / Math.log(1 - 0.05))));
-        linked = 0.15 + 0.6 * rand();
+        linked = (n > 24 ? 0.4 : 0.15) + 0.55 * rand();
         if (hasSquare() && n >= 18 && p.form != Form.GREEN) marketHall();
         if (hasSquare()) squareSides();
         else middle();
@@ -196,6 +196,19 @@ abstract class PlanGrowth extends PlanStreets {
         for (byte k : l.kind) if (k != Layout.NONE) built++;
         for (Plot q : plots) far = Math.max(far, dist(q.midX(), q.midZ()) + 12);
         p.radius = Math.max((int) Math.round(far * 1.15), Math.min(p.radius, (int) Math.round(Math.sqrt(8.5 * built / Math.PI))));
+        // the fields lie along the slope, on level ground square to the first road
+        double gx = 0, gz = 0;
+        int n = 0;
+        for (int z = t.z0 + 8; z < t.z0 + t.h - 8; z += 8)
+            for (int x = t.x0 + 8; x < t.x0 + t.w - 8; x += 8) {
+                if (t.wet(x, z)) continue;
+                gx += t.ground(x + 8, z) - t.ground(x - 8, z);
+                gz += t.ground(x, z + 8) - t.ground(x, z - 8);
+                n++;
+            }
+        double fall = Math.hypot(gx, gz) / Math.max(1, n) / 16;
+        p.fieldSlope = fall > 0.05;
+        p.fieldAngle = p.fieldSlope ? Math.atan2(gz, gx) + Math.PI / 2 : ways.isEmpty() ? 0 : ways.get(0).r.heading(ways.get(0).r.n / 2) + 0.4 * (SettlementIndex.unit(s.seed() >>> 9) - 0.5);
         for (Way w : ways) {
             if (w.link == null) continue;
             double first = w.r.length() - 12, bc = 1e9;
@@ -406,7 +419,7 @@ abstract class PlanGrowth extends PlanStreets {
             case STREET -> 0.06;
             case GREEN -> 0.15;
             case HAMLET -> 0.25;
-            default -> founded > 24 ? 0.5 : 0.35;   // a town fills the land between its roads
+            default -> founded <= 24 ? 0.35 : k % 4 == 3 ? 1 : 0.45;   // a town fills the land between its roads
         };
         if (count() < 4) open = 0;
         List<Way> all = new ArrayList<>(lines);
@@ -439,6 +452,11 @@ abstract class PlanGrowth extends PlanStreets {
             double h = a.r.heading(i), off = a.r.halfAt(i) + 8, x = a.r.x[i] - Math.sin(h) * side * off, z = a.r.z[i] + Math.cos(h) * side * off;
             if (dist(x, z) > R || !suits(b, a, here(x, z, k), round) || !l.free((int) Math.floor(x), (int) Math.floor(z))) continue;
             double v = interest(b, x, z, a.rank < 0 ? 1.3 : a.rank == 0 ? 1 : 0.8, k);
+            // rows close up before the next plot along the road is taken
+            if (v > 0 && closed && b.joinable) for (Front f : a.fronts) if (f.side == side && f.plot.type.joinable && Math.min(Math.abs(a.r.s[i] - f.a0), Math.abs(a.r.s[i] - f.a1)) < 9) {
+                v += 0.9 * (1.1 - here(x, z, k));
+                break;
+            }
             if (v > 0) out.add(new Spot(v, a, i, side, x, z));
         }
         out.sort(Comparator.comparingDouble(o -> -o.score));
@@ -990,7 +1008,9 @@ abstract class PlanGrowth extends PlanStreets {
         if (!q.type.counts() || q.type == BuildingType.MARKET_HALL) return;
         double here = Math.min(1, dist(q.midX(), q.midZ()) / SettlementIndex.coreRadius(founded));
         boolean farm = q.type.farm() || q.type == BuildingType.FARMHOUSE || q.type == BuildingType.CROFT, home = q.type.dwelling();
-        int side = farm ? 7 : !home ? 2 : closed ? here < 0.5 ? 4 : 6 : 5 + (int) (4 * here), own = q.d + q.garden;
+        // in the middle of a town the ground beside a house stays free for the next one of the row
+        boolean tight = closed && here < 0.6;
+        int side = farm ? 7 : tight && q.type.joinable ? 0 : !home ? 2 : closed ? 5 : 5 + (int) (4 * here), own = q.d + q.garden;
         int deep = own + (farm ? 16 : !home ? 2 : closed && here < 0.5 ? 3 : 5 + (int) (7 * here)), W = q.w + 2 * side, D = deep + 1;
         double[] cost = new double[W * D];
         Arrays.fill(cost, 1e9);
@@ -1009,7 +1029,7 @@ abstract class PlanGrowth extends PlanStreets {
                 int lx = nx - side, j = nz * W + nx, x = q.wx(lx, nz), z = q.wz(lx, nz);
                 if (cost[j] == 0 || !l.free(x, z)) continue;
                 double climb = t.ground(x, z) - t.ground(q.wx(cx - side, cz), q.wz(cx - side, cz));
-                double across = lx < 0 ? -lx / (double) side : lx >= q.w ? (lx - q.w + 1) / (double) side : 0, back = Math.max(0, nz - own + 1) / (double) (deep - own + 1);
+                double across = lx < 0 ? -lx / (double) side : lx >= q.w ? (lx - q.w + 1) / (double) Math.max(1, side) : 0, back = Math.max(0, nz - own + 1) / (double) (deep - own + 1);
                 double c = Math.max(Math.max(across, back), cost[i]) + 0.12 * climb * climb;
                 if (c > 1 || c >= cost[j] - 1e-9) continue;
                 cost[j] = c;

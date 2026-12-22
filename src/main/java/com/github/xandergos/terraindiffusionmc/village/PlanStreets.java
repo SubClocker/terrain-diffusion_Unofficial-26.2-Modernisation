@@ -465,6 +465,8 @@ abstract class PlanStreets extends PlanSite {
         q.turnCost = 3.5;
         q.maxSpan = cls == RoadNetwork.TRUNK ? 72 : cls == RoadNetwork.ROAD ? 44 : 30;
         q.maxGap = 30;
+        q.wander = p.form == Form.PLANNED ? 0 : 6;
+        q.seed = SettlementIndex.mix(s.seed(), 0x3A7, ways.size());
         return q;
     }
 
@@ -530,6 +532,12 @@ abstract class PlanStreets extends PlanSite {
                 met = true;
                 break;
             }
+        Route m = join && rank == 0 && link != null ? merge(r) : null;
+        if (m != null) {
+            r = m;
+            met = true;
+            by = levelAt(r.x[r.n - 1], r.z[r.n - 1]);
+        }
         r.grade(t, ay, by);
         int own = ways.size() + 1;
         for (Route.Span sp : r.spans) {
@@ -544,6 +552,28 @@ abstract class PlanStreets extends PlanSite {
         w.age = l.now;
         ways.add(w);
         return w;
+    }
+
+    /** Two roads that would run side by side become one: the line up to where it first keeps company with an older road, then into it. */
+    private Route merge(Route r) {
+        for (int i = 14; i < r.n - 12; i += 2)
+            for (Way o : ways) {
+                if (o.rank != 0) continue;
+                int j = o.r.nearest(r.x[i], r.z[i]);
+                double d = Math.hypot(o.r.x[j] - r.x[i], o.r.z[j] - r.z[i]);
+                if (d > r.halfAt(i) + o.r.halfAt(j) + 5 || j < 4 || j > o.r.n - 5 || o.r.spanAt(j) != null || Math.abs(Math.sin(o.r.heading(j) - r.heading(i))) > 0.6) continue;
+                for (Route.Span sp : r.spans) if (sp.i0() < i + 4) return null;
+                int on = Math.cos(o.r.heading(j) - r.heading(i)) > 0 ? 1 : -1, e = Math.max(3, Math.min(o.r.n - 4, j + on * 9));
+                List<double[]> c = new ArrayList<>();
+                c.add(new double[]{r.x[0], r.z[0], r.heading(0)});
+                for (int k = 5; k < i - 2; k += 5) c.add(new double[]{r.x[k], r.z[k]});
+                c.add(new double[]{o.r.x[e], o.r.z[e]});
+                Route.Params q = mainParams(RoadNetwork.ROAD);
+                q.half = r.p.half;
+                q.wander = 0;
+                return Route.through(t, q, c.toArray(new double[0][]));
+            }
+        return null;
     }
 
     double levelAt(double x, double z) {

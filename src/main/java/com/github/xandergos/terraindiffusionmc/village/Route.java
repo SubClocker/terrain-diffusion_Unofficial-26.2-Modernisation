@@ -37,6 +37,9 @@ final class Route {
         double offAxis = 0;
         /** Deepest cut and highest fill before the grade is relaxed. */
         double maxWork = 3.5;
+        /** How far the line may stray to either side of its shortest way on easy ground, and what draws that. */
+        double wander;
+        long seed;
     }
 
     /** Extra cost per block at a column; infinite forbids it. */
@@ -424,6 +427,7 @@ final class Route {
         }
         c.add(new double[]{gx, gz, 1});
         relaxPoints(t, p, c);
+        if (p.wander > 0) wander(t, p, c);
         // uniform cubic B-spline, the ends met by threefold points
         List<double[]> v = new ArrayList<>();
         v.add(c.get(0));
@@ -492,6 +496,31 @@ final class Route {
                 q[0] = nx;
                 q[1] = nz;
             }
+    }
+
+    /** Lets a line stray from side to side, as a street does that was trodden before it was built along; it keeps to its level. */
+    private static void wander(Terrain t, Params p, List<double[]> c) {
+        int n = c.size();
+        double[] s = new double[n];
+        for (int i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(c.get(i)[0] - c.get(i - 1)[0], c.get(i)[1] - c.get(i - 1)[1]);
+        double[][] o = new double[n][];
+        for (int i = 0; i < n; i++) o[i] = c.get(i).clone();
+        short[] dw = t.waterDistance();
+        for (int i = 1; i < n - 1; i++) {
+            if (o[i][2] != 0) continue;
+            double dx = o[i + 1][0] - o[i - 1][0], dz = o[i + 1][1] - o[i - 1][1], q = Math.hypot(dx, dz), fade = Math.min(1, Math.min(s[i], s[n - 1] - s[i]) / 24);
+            if (q < 1e-6) continue;
+            double off = 2 * p.wander * fade * (Layout.noise(s[i], 0.5, 27, p.seed) - 0.5);
+            for (int e = 0; e < 3; e++, off /= 2) {
+                double x = o[i][0] - dz / q * off, z = o[i][1] + dx / q * off;
+                int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
+                if (!t.in(xi, zi) || dw[t.i(xi, zi)] <= (p.half + 1.8) * 2) continue;
+                if (Math.abs(t.ground(xi, zi) - t.ground((int) Math.floor(o[i][0]), (int) Math.floor(o[i][1]))) > 1) continue;
+                c.get(i)[0] = x;
+                c.get(i)[1] = z;
+                break;
+            }
+        }
     }
 
     private void addSpan(Terrain t, double[] b) {

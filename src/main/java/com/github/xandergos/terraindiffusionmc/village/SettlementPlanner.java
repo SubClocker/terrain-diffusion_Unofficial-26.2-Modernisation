@@ -133,7 +133,7 @@ public final class SettlementPlanner {
                 return finish(3);
             }
             double more = 0.8 + 0.4 * p.waterScore + (p.riverSite ? 0.15 : 0);
-            int n = Math.max(3, Math.min(SettlementIndex.MAX_BUILDINGS, (int) Math.round(s.buildings() * more)));
+            int n = Math.max(3, Math.min(Math.max(100, SettlementIndex.MAX_BUILDINGS), (int) Math.round(s.buildings() * more)));
             p.targetBuildings = n;
             p.coreRadius = Math.min(s.coreRadius() + SITE_SEARCH, SettlementIndex.coreRadius(n));
             p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));

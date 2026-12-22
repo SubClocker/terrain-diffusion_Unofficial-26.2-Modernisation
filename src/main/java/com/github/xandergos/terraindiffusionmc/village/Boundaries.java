@@ -100,6 +100,8 @@ final class Boundaries {
             // animals jump one block
             if (farm && i < GARDEN && (k[i] == Kind.LOW || k[i] == Kind.NONE)) k[i] = k[i] == Kind.LOW ? Kind.MID : Kind.PALING;
         }
+        // open behind means open altogether: a fence along the street and nothing round the yard
+        if (k[BACK] == Kind.NONE) k[SIDE] = Kind.NONE;
         // the poor of a crowded place put up nothing
         if (closed && !farm && wealth < 0.35 && v < 0.5) k[SIDE] = k[BACK] = Kind.NONE;
         return k;
