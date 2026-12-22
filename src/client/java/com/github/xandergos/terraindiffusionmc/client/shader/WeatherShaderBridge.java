@@ -1462,7 +1462,7 @@ public final class WeatherShaderBridge {
     public static Vector4f wakeBox() {
         Vec3 eye = waveCamera();
         int span = com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.SPAN;
-        float reach = riverWakeShown == null || eye == null ? 0f : com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.reach(eye.x, eye.z);
+        float reach = riverWakeShown == null || eye == null || !ClientSettings.riverWakes() ? 0f : com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.reach(eye.x, eye.z);
         if (reach <= 0f) return new Vector4f(0f, 0f, 0f, 0f);
         return new Vector4f(Math.floorMod((int) Math.floor(eye.x), span), Math.floorMod((int) Math.floor(eye.z), span), reach, 0f);
     }

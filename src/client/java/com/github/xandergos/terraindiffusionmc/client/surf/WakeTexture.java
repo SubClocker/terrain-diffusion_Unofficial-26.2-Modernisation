@@ -23,6 +23,13 @@ public final class WakeTexture {
 
     /** Which square each place of the torus shows, as {tx, tz}; null before the first. */
     private static final int[][] HOLDS = new int[Wakes.TILES * Wakes.TILES][];
+    /** The square each place shows, how far it has faded in (0..1), and whether it fades out as nothing stands there any more. */
+    private static final WakeField.Tile[] TILE = new WakeField.Tile[HOLDS.length];
+    private static final float[] SHOWN = new float[HOLDS.length];
+    private static final boolean[] LEAVES = new boolean[HOLDS.length];
+    /** A wake fades in and out in this time (ns), in steps of so much. */
+    private static final double FADE = 0.5e9, STEP = 0.02e9;
+    private static long stepped;
     private static boolean any;
     private static ShortBuffer buffer;
 
@@ -60,6 +67,9 @@ public final class WakeTexture {
     /** The texture is gone: nothing of the wakes is in it any more. */
     public static void lost() {
         java.util.Arrays.fill(HOLDS, null);
+        java.util.Arrays.fill(TILE, null);
+        java.util.Arrays.fill(SHOWN, 0);
+        java.util.Arrays.fill(LEAVES, false);
         any = false;
     }
 
@@ -72,20 +82,66 @@ public final class WakeTexture {
             if (was == null) was = begin(texture);
             square(r);
         }
+        // (asked for several times a frame)
+        long now = System.nanoTime();
+        if (now - stepped >= STEP) {
+            float more = (float) (Math.min(now - stepped, 5 * STEP) / FADE);
+            stepped = now;
+            for (int k = 0; k < HOLDS.length; k++) {
+                if (HOLDS[k] == null || !LEAVES[k] && SHOWN[k] >= 1) continue;
+                if (was == null) was = begin(texture);
+                SHOWN[k] = LEAVES[k] ? SHOWN[k] - more : Math.min(1, SHOWN[k] + more);
+                if (LEAVES[k] && SHOWN[k] <= 0) fill(k, null);
+                else own(k);
+            }
+        }
         if (was != null) end(was);
     }
 
     private static void square(Wakes.Ready r) {
-        int x = r.tx & Wakes.TILES - 1, z = r.tz & Wakes.TILES - 1, n = WakeField.N, c = WakeField.C;
-        WakeField.Tile t = r.tile;
-        int[] held = HOLDS[z * Wakes.TILES + x];
-        if (t == null && held == null) return;
+        int k = (r.tz & Wakes.TILES - 1) * Wakes.TILES + (r.tx & Wakes.TILES - 1);
+        int[] held = HOLDS[k];
+        boolean same = held != null && held[0] == r.tx && held[1] == r.tz;
+        if (r.tile == null) {
+            if (same) LEAVES[k] = true;
+            else if (held != null) fill(k, null);
+            return;
+        }
+        // (one that is changed is not faded in again)
+        if (!same) SHOWN[k] = 0;
+        LEAVES[k] = false;
+        HOLDS[k] = new int[]{r.tx, r.tz};
+        fill(k, r.tile);
+        any = true;
+    }
+
+    /** All of a place's texels; null: none, and nothing is held there any more. */
+    private static void fill(int k, WakeField.Tile t) {
+        int x = k % Wakes.TILES, z = k / Wakes.TILES, n = WakeField.N, c = WakeField.C;
+        TILE[k] = t;
         part(t == null ? null : t.fine, n, x * n, z * n);
         part(t == null ? null : t.coarse, c, 256 + x * c, 1024 + z * c);
         part(t == null ? null : t.place, c, 512 + x * c, 1024 + z * c);
-        part(t == null ? null : t.own, c, 768 + x * c, 1024 + z * c);
-        HOLDS[z * Wakes.TILES + x] = t == null ? null : new int[]{r.tx, r.tz};
-        any |= t != null;
+        if (t != null) {
+            own(k);
+            return;
+        }
+        part(null, c, 768 + x * c, 1024 + z * c);
+        HOLDS[k] = null;
+        SHOWN[k] = 0;
+        LEAVES[k] = false;
+    }
+
+    /** The part that says how far the square has faded in. */
+    private static void own(int k) {
+        int c = WakeField.C;
+        short[] from = TILE[k].own;
+        float s = Math.max(0, Math.min(1, SHOWN[k]));
+        short w = Float.floatToFloat16(s * s * (3 - 2 * s));
+        ShortBuffer b = room(c * c * 4);
+        for (int i = 0; i < c * c * 4; i += 4) b.put(from[i]).put(from[i + 1]).put(from[i + 2]).put(w);
+        b.flip();
+        GL11.glTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 768 + k % Wakes.TILES * c, 1024 + k / Wakes.TILES * c, c, c, GL11.GL_RGBA, GL30.GL_HALF_FLOAT, b);
     }
 
     private static void part(short[] texels, int n, int x, int y) {

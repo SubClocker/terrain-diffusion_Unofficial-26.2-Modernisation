@@ -59,6 +59,33 @@ final class WakeWaves {
 
     private static final double STEP = 0.12;
 
+    /**
+     * What stands in most rivers, made before it is needed: rocks and posts of one block, straight or askew to the current,
+     * and of two, at up to 2.7 m/s, and one block in fast shallow water. {width, length, depth, first speed, last speed}.
+     */
+    private static final int[][] COMMON = {{2, 1, 4, 0, 9}, {2, 2, 4, 0, 9}, {4, 2, 4, 1, 8}, {2, 1, 2, 7, 11}, {2, 2, 2, 8, 10}};
+    private int prepared;
+
+    /** Makes the next of the usual tables; false when all are there. */
+    boolean prepare() {
+        int n = prepared++;
+        for (int[] c : COMMON) {
+            int speeds = c[4] - c[3] + 1;
+            if (n >= speeds) {
+                n -= speeds;
+                continue;
+            }
+            Key k = new Key(c[3] + n, c[0], c[1], c[2], 0);
+            if (!tables.containsKey(k)) tables.put(k, make(k));
+            return true;
+        }
+        return false;
+    }
+
+    private static Table make(Key k) {
+        return make(SLOWEST * Math.exp(STEP * k.u), WIDTHS[k.d], LENGTHS[k.l], DEPTHS[k.h], OVER[k.over]);
+    }
+
     /** A new picture is begun. */
     void begin() {
         fresh = 0;
@@ -93,7 +120,7 @@ final class WakeWaves {
                 }
                 return tables.get(like);
             }
-            t = make(SLOWEST * Math.exp(STEP * k.u), WIDTHS[k.d], LENGTHS[k.l], DEPTHS[k.h], OVER[k.over]);
+            t = make(k);
             tables.put(k, t);
             made++;
             fresh++;
@@ -119,32 +146,58 @@ final class WakeWaves {
         return x <= 0 ? front : Math.min(front, back);
     }
 
+    /**
+     * One table. The thing is alike on both sides and its waves are real numbers, so half the rows and half the wavenumbers
+     * along the stream hold all there is to know: a third of the work of a plain transform there and back.
+     */
     private static Table make(double u, double d, double l, double h, double over) {
-        int n = NS * NN;
-        double[] re = new double[n], im = new double[n];
+        int rows = NN / 2 + 1, half = NS / 2 + 1;
         double ds = 1.0 / PER, head = WakeFlow.head(u);
-        for (int j = 0; j < NN; j++) {
-            double y = (j < NN / 2 ? j : j - NN) * ds;
+        double[] source = new double[rows * NS];
+        for (int j = 0; j < rows; j++) {
+            double y = j * ds;
             for (int i = 0; i < NS; i++) {
                 double s = (i - AT) * ds;
                 if (over > 0) {
                     double p = Math.pow(2 * s / l, 4) + Math.pow(2 * y / d, 4);
-                    re[j * NS + i] = (h - over) * Math.exp(-0.7 * p);
+                    source[j * NS + i] = (h - over) * Math.exp(-0.7 * p);
                 } else {
-                    re[j * NS + i] = head * pressure(s, y, d, l);
+                    source[j * NS + i] = head * pressure(s, y, d, l);
                 }
             }
         }
-        fft2(re, im, false);
+        double[] re = new double[rows * half], im = new double[rows * half], a = new double[NS], b = new double[NS];
+        // along the stream, two rows in one transform: one as its real part, one as its imaginary part
+        for (int j = 0; j < rows; j += 2) {
+            boolean two = j + 1 < rows;
+            System.arraycopy(source, j * NS, a, 0, NS);
+            if (two) System.arraycopy(source, (j + 1) * NS, b, 0, NS);
+            else java.util.Arrays.fill(b, 0);
+            fft(a, b, NS, false);
+            for (int i = 0; i < half; i++) {
+                int m = NS - i & NS - 1, o = j * half + i;
+                re[o] = 0.5 * (a[i] + a[m]);
+                im[o] = 0.5 * (b[i] - b[m]);
+                if (two) {
+                    re[o + half] = 0.5 * (b[i] + b[m]);
+                    im[o + half] = 0.5 * (a[m] - a[i]);
+                }
+            }
+        }
         double nu = 0.07 * u * Math.sqrt(0.5 * WakeFlow.friction(h));
         double soft = 0.08 * Math.min(d, 1.5);
-        for (int j = 0; j < NN; j++) {
-            double ky = 2 * Math.PI * (j < NN / 2 ? j : j - NN) / (NN * ds);
-            for (int i = 0; i < NS; i++) {
-                double kx = 2 * Math.PI * (i < NS / 2 ? i : i - NS) / (NS * ds), k = Math.hypot(kx, ky);
-                int o = j * NS + i;
+        for (int i = 0; i < half; i++) {
+            double kx = 2 * Math.PI * i / (NS * ds);
+            // across it, there and back; what is on the other side is the same
+            for (int j = 0; j < rows; j++) {
+                a[j] = a[NN - j & NN - 1] = re[j * half + i];
+                b[j] = b[NN - j & NN - 1] = im[j * half + i];
+            }
+            fft(a, b, NN, false);
+            for (int j = 0; j < rows; j++) {
+                double ky = 2 * Math.PI * j / (NN * ds), k = Math.sqrt(kx * kx + ky * ky);
                 if (k < 1e-9) {
-                    re[o] = im[o] = 0;
+                    a[j] = b[j] = 0;
                     continue;
                 }
                 // (u kx - i gamma)^2, gamma the damping
@@ -157,31 +210,47 @@ final class WakeWaves {
                     dr = qr * c - grav * sh;
                     di = qi * c;
                 } else {
-                    double w0 = grav * Math.tanh(Math.min(k * h, 30));
+                    double w0 = k * h > 19 ? grav : grav * Math.tanh(k * h);
                     nr = w0;
                     ni = 0;
                     dr = w0 - qr;
                     di = -qi;
                 }
                 double m = 1 / (dr * dr + di * di), ar = (nr * dr + ni * di) * m, ai = (ni * dr - nr * di) * m, low = Math.exp(-0.5 * k * k * soft * soft);
-                double x = re[o], y = im[o];
-                re[o] = (x * ar - y * ai) * low;
-                im[o] = (x * ai + y * ar) * low;
+                double x = a[j], y = b[j];
+                a[j] = a[NN - j & NN - 1] = (x * ar - y * ai) * low;
+                b[j] = b[NN - j & NN - 1] = (x * ai + y * ar) * low;
+            }
+            fft(a, b, NN, true);
+            for (int j = 0; j < rows; j++) {
+                re[j * half + i] = a[j];
+                im[j * half + i] = i == half - 1 ? 0 : b[j];
             }
         }
-        fft2(re, im, true);
         Table t = new Table();
         t.u = u;
         float[] high = new float[W * H];
         double most = over > 0 ? 0.6 * over : head, least = over > 0 ? 0.7 * over : 1.1 * head;
         for (int j = 0; j < H; j++) {
             double y = j * ds;
+            if (j % 2 == 0) {
+                for (int i = 0; i < half; i++) {
+                    int o = j * half + i, m = NS - i & NS - 1;
+                    double r = re[o], q = im[o], r2 = re[o + half], q2 = im[o + half];
+                    a[m] = r + q2;
+                    b[m] = r2 - q;
+                    a[i] = r - q2;
+                    b[i] = q + r2;
+                }
+                fft(a, b, NS, true);
+            }
+            double[] row = j % 2 == 0 ? a : b;
             for (int i = 0; i < W; i++) {
-                double s = i * ds - BEFORE, z = re[j * NS + i + AT - BEFORE * PER];
+                double s = i * ds - BEFORE, z = row[i + AT - BEFORE * PER];
                 if (over <= 0) {
                     // right at the thing the water stands as high as its pressure says (Bernoulli), whatever the waves farther off
-                    double out = Math.max(Math.max(-0.5 * l - s, s - 0.5 * l), y - 0.5 * d), near = Math.exp(-Math.pow(Math.max(0, out) / (0.42 * d), 2));
-                    z += (head * pressure(s, y, d, l) - z) * near;
+                    double out = Math.max(Math.max(-0.5 * l - s, s - 0.5 * l), y - 0.5 * d), r = Math.max(0, out) / (0.42 * d);
+                    if (r < 4) z += (source[j * NS + i + AT - BEFORE * PER] - z) * Math.exp(-r * r);
                 }
                 // waves cannot stand higher than the head that makes them, nor sink deeper
                 z = z > 0 ? most * Math.tanh(z / most) : least * Math.tanh(z / least);
@@ -192,7 +261,7 @@ final class WakeWaves {
             }
         }
         // where the water climbs a wave too steeply, it breaks on the side it comes from, and carries the foam on
-        double last = 0.3 + 0.35 * u;
+        double last = 0.3 + 0.35 * u, less = Math.exp(-ds / last);
         for (int j = 0; j < H; j++) {
             float carried = 0;
             for (int i = 1; i < W - 1; i++) {
@@ -200,7 +269,7 @@ final class WakeWaves {
                 double sl = (high[o + 1] - high[o - 1]) / (2 * ds), sn = (high[Math.min(j + 1, H - 1) * W + i] - high[Math.abs(j - 1) * W + i]) / (2 * ds);
                 double steep = sl > 0 ? Math.hypot(sl, 0.7 * sn) : 0.4 * Math.abs(sn);
                 float src = (float) WakeFlow.smooth((steep - 0.30) / 0.36);
-                carried = Math.max(src, (float) (carried * Math.exp(-ds / last)));
+                carried = Math.max(src, (float) (carried * less));
                 t.foam[o] = Float.floatToFloat16(carried);
             }
         }
@@ -215,28 +284,6 @@ final class WakeWaves {
         for (int i = 0; i < NS / 2; i++) {
             COS[i] = Math.cos(2 * Math.PI * i / NS);
             SIN[i] = Math.sin(2 * Math.PI * i / NS);
-        }
-    }
-
-    private static void fft2(double[] re, double[] im, boolean back) {
-        double[] a = new double[NS], b = new double[NS];
-        for (int j = 0; j < NN; j++) {
-            System.arraycopy(re, j * NS, a, 0, NS);
-            System.arraycopy(im, j * NS, b, 0, NS);
-            fft(a, b, NS, back);
-            System.arraycopy(a, 0, re, j * NS, NS);
-            System.arraycopy(b, 0, im, j * NS, NS);
-        }
-        for (int i = 0; i < NS; i++) {
-            for (int j = 0; j < NN; j++) {
-                a[j] = re[j * NS + i];
-                b[j] = im[j * NS + i];
-            }
-            fft(a, b, NN, back);
-            for (int j = 0; j < NN; j++) {
-                re[j * NS + i] = a[j];
-                im[j * NS + i] = b[j];
-            }
         }
     }
 

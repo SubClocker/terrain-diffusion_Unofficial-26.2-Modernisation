@@ -469,7 +469,9 @@ public final class SurfManager {
     /** What stands in the river: its waves, foam and slack ({@link Wakes}), wherever the river's surface is shown. */
     private static void wakes(ClientLevel level, Entity eye) {
         RiverSurface r = river;
-        if (r == null || !r.rivers) return;
+        if (r == null || !ClientSettings.riverWakes()) return;
+        Wakes.prepare();
+        if (!r.rivers) return;
         float strength = Math.max(0.3f, RiverWater.isActive() ? TerrainDiffusionConfig.riverCurrent() : RiverFlowSync.remoteStrength());
         Wakes.tick(level, eye.getX(), eye.getZ(), riverFlood, strength, ticks);
     }

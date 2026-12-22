@@ -119,6 +119,21 @@ final class Wakes {
         });
     }
 
+    private static boolean prepared;
+
+    /** Makes the wave patterns of the usual rocks ready while there is time, once a session: 0.7 s of the worker's. */
+    static void prepare() {
+        if (prepared) return;
+        prepared = true;
+        WORK.execute(Wakes::another);
+    }
+
+    private static void another() {
+        if (field == null) field = new WakeField();
+        // (one at a time: a picture that is asked for meanwhile comes first)
+        if (field.prepare()) WORK.execute(Wakes::another);
+    }
+
     /** The next square to upload, null when there is none. Render thread. */
     static Ready next() {
         return READY.poll();
@@ -206,7 +221,7 @@ final class Wakes {
     private static Cells read(ClientLevel level, LevelChunk chunk) {
         Cells c = new Cells();
         int bx = chunk.getPos().getMinBlockX(), bz = chunk.getPos().getMinBlockZ();
-        int over = 0, count = 0;
+        int[] tops = new int[4];
         for (int k = 0; k < 256; k++) {
             LEVEL[k] = Integer.MIN_VALUE;
             if (!RiverWater.flow(bx + (k & 15), bz + (k >> 4), FLOW)) {
@@ -221,8 +236,7 @@ final class Wakes {
             for (int y = FLOW.level + 1; y >= FLOW.level - 2; y--) {
                 BlockState b = state(level, chunk, k, y);
                 if (b == null || !b.getFluidState().is(FluidTags.WATER)) continue;
-                over += y - FLOW.level;
-                count++;
+                tops[y - FLOW.level + 2]++;
                 break;
             }
         }
@@ -230,8 +244,10 @@ final class Wakes {
             c.seal();
             return c;
         }
-        // (a pier's column has no water: its level is that of the water round it)
-        int shift = count == 0 ? -1 : Math.round(over / (float) count), sum = 0, runs = 0;
+        // a pier's column has no water: its level is that of the water round it, by rights the block under the flow's level
+        // (the first of air). What most columns have, as beside a step some are off by one
+        int shift = -1, sum = 0, runs = 0;
+        for (int d = -2; d <= 1; d++) if (tops[d + 2] > tops[shift + 2]) shift = d;
         for (int k = 0; k < 256; k++) {
             if (LEVEL[k] == Integer.MIN_VALUE) continue;
             column(level, chunk, c, k, LEVEL[k] + shift);

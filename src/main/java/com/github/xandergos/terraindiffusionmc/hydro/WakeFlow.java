@@ -60,18 +60,23 @@ public final class WakeFlow {
      * @param d its width (m), {@code h} the water's depth
      */
     public static double deficit(double x, double n, double d, double h) {
+        return deficit(x, n, d, h, bubble(d, h), friction(h));
+    }
+
+    /** The same with {@link #bubble} and {@link #friction} worked out before, for many places behind one thing. */
+    public static double deficit(double x, double n, double d, double h, double bubble, double friction) {
         if (x < -0.5 * d) return 0;
-        double a = 0.5 * d, m = Math.abs(n), bubble = bubble(d, h);
+        double a = 0.5 * d, m = Math.abs(n);
         double near = 0;
         if (x < 1.6 * bubble && m < 1.3 * a) near = 1.15 * (1 - smooth((m / a - 0.7) / 0.6));
         double way = Math.max(x, 0) + d, b = 0.569 * Math.sqrt(way * CD * d);
         double far = 0;
         if (m < b) {
-            double p = 1 - Math.pow(m / b, 1.5);
+            double q = m / b, p = 1 - q * Math.sqrt(q);
             far = Math.min(1, 0.976 * Math.sqrt(CD * d / way)) * p * p;
         }
         double t = smooth((x - 0.4 * bubble) / (1.2 * bubble));
-        return (near + (far - near) * t) * smooth((x + 0.5 * d) / (0.5 * d)) * Math.exp(-friction(h) * Math.max(x, 0) / Math.max(h, 0.1));
+        return (near + (far - near) * t) * smooth((x + 0.5 * d) / (0.5 * d)) * Math.exp(-friction * Math.max(x, 0) / Math.max(h, 0.1));
     }
 
     /** Half the width (m) of the wake at {@code x} behind the thing. */

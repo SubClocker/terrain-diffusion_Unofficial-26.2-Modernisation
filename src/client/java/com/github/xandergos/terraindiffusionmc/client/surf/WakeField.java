@@ -30,7 +30,7 @@ final class WakeField {
         final short[] coarse = new short[C * C * 4];
         /** {@link #COARSE} a block: how far behind the nearest thing's lower edge and beside its middle (blocks), its eddies' beat, how much this counts 0..1. */
         final short[] place = new short[C * C * 4];
-        /** {@link #COARSE} a block: that thing's width (blocks), the speed of the water that comes to it (blocks/s), the surface's height over the still water at the texel's north-west corner (blocks), 0. */
+        /** {@link #COARSE} a block: that thing's width (blocks), the speed of the water that comes to it (blocks/s), the surface's height over the still water at the texel's north-west corner (blocks), 1 ({@link WakeTexture} fades it in). */
         final short[] own = new short[C * C * 4];
         /** The surface's height over the still water (blocks) at the corners of {@link #MESH} squares a block, edges included. */
         final float[] high = new float[(TILE * MESH + 1) * (TILE * MESH + 1)];
@@ -42,6 +42,22 @@ final class WakeField {
     /** Before the squares of one picture. */
     void begin() {
         waves.begin();
+    }
+
+    /** Practice squares after the wave patterns: the first ones of a session take five times as long, until their code is compiled. */
+    private static final int PRACTICE = 8;
+    private int practised;
+
+    /** Makes one more of the wave patterns that most rivers need, then draws a square for practice; false when all is ready. */
+    boolean prepare() {
+        if (waves.prepare()) return true;
+        if (practised >= PRACTICE) return false;
+        WakeObstacles.Grid g = new WakeObstacles.Grid(0, 0, 64);
+        for (int k = 0; k < 64 * 64; k++) g.water(k, 1.2f + 0.2f * practised, 0.1f, 3);
+        for (int i = 0; i < 30; i++) g.block((8 + i * 23 % 48) * 64 + 6 + i * 7 % 50, 0, 1, 0, 1, 99, 0.1f);
+        tile(24, 24, WakeObstacles.find(g, 32, 32, 60));
+        practised++;
+        return true;
     }
 
     int tables() {
@@ -111,10 +127,36 @@ final class WakeField {
                 put(out.coarse, o * 4, a * w, b * w, c * w, d * w);
                 out.coarseFoam[o] = (float) (c * w);
                 put(out.place, o * 4, bs[o], bn[o], beat[o], Math.max(1e-3, best[o] - second[o]));
-                put(out.own, o * 4, bd[o], bv[o], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 0);
+                put(out.own, o * 4, bd[o], bv[o], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 1);
             }
         }
         return out;
+    }
+
+    /** The texels of a row, {@link #from}..{@link #to}: those a thing can reach. */
+    private int from, to;
+
+    /**
+     * Which of a row's {@code n} texels, {@code per} a block from {@code x0} on ({@code z}: the row; both from the thing's
+     * middle), lie between {@code s0} and {@code s1} along the current and no more than {@code wide} beside its middle line.
+     */
+    private void row(Thing t, double x0, double z, int n, double per, double s0, double s1, double wide) {
+        double lo = x0, hi = x0 + (n - 1) / per;
+        wide += 0.5 * Math.abs(t.bend) * Math.max(s0 * s0, s1 * s1);
+        if (Math.abs(t.dx) > 1e-6) {
+            double a = (s0 - z * t.dz) / t.dx, b = (s1 - z * t.dz) / t.dx;
+            lo = Math.max(lo, Math.min(a, b));
+            hi = Math.min(hi, Math.max(a, b));
+        }
+        if (Math.abs(t.dz) > 1e-6) {
+            double a = (z * t.dx - wide) / t.dz, b = (z * t.dx + wide) / t.dz;
+            lo = Math.max(lo, Math.min(a, b));
+            hi = Math.min(hi, Math.max(a, b));
+        } else if (Math.abs(z) > wide) {
+            hi = lo - 1;
+        }
+        from = Math.max(0, (int) Math.ceil((lo - x0) * per - 1e-3));
+        to = Math.min(n - 1, (int) Math.floor((hi - x0) * per + 1e-3));
     }
 
     private static void put(short[] to, int o, double a, double b, double c, double d) {
@@ -157,7 +199,8 @@ final class WakeField {
         double lastS = (WakeWaves.ALONG - 1) / k, firstS = -(WakeWaves.BEFORE - 1) / k, lastN = (WakeWaves.ASIDE - 0.5) / k;
         for (int j = 0; j < N + 2; j++) {
             double z = bz + (j - 0.5) / PER - t.z;
-            for (int i = 0; i < N + 2; i++) {
+            row(t, bx - 0.5 / PER - t.x, z, N + 2, PER, firstS + s0, lastS + s0, lastN + Math.abs(n0) + Math.abs(lean) * lastS);
+            for (int i = from; i <= to; i++) {
                 double x = bx + (i - 0.5) / PER - t.x, s = x * t.dx + z * t.dz - s0, n = -x * t.dz + z * t.dx - 0.5 * t.bend * s * Math.abs(s) - n0;
                 if (s < firstS || s > lastS) continue;
                 n -= lean * Math.max(0, s) * 0.5;
@@ -187,7 +230,8 @@ final class WakeField {
         if (t.over > 0 || t.banks == 3 && t.rise > 1) return;
         for (int j = 0; j < N + 2; j++) {
             double z = bz + (j - 0.5) / PER - t.z;
-            for (int i = 0; i < N + 2; i++) {
+            row(t, bx - 0.5 / PER - t.x, z, N + 2, PER, -0.5 * t.l - 2, 0.5 * t.l + 2, 0.5 * t.d + 2);
+            for (int i = from; i <= to; i++) {
                 double x = bx + (i - 0.5) / PER - t.x, s = x * t.dx + z * t.dz, n = -x * t.dz + z * t.dx;
                 double out = Math.max(Math.max(-0.5 * t.l - s, s - 0.5 * t.l), Math.abs(n) - 0.5 * t.d);
                 if (out > 2) continue;
@@ -203,7 +247,8 @@ final class WakeField {
         double head = WakeFlow.head(t.u) * t.share * on, far = 0.5 + 0.22 * Math.min(t.d, 8);
         for (int j = 0; j < N + 2; j++) {
             double z = bz + (j - 0.5) / PER - t.z;
-            for (int i = 0; i < N + 2; i++) {
+            row(t, bx - 0.5 / PER - t.x, z, N + 2, PER, -0.5 * t.l - 6 * far, 0.5 * t.l, 0.5 * t.d + 4);
+            for (int i = from; i <= to; i++) {
                 double x = bx + (i - 0.5) / PER - t.x, s = x * t.dx + z * t.dz, n = -x * t.dz + z * t.dx;
                 if (s > 0.5 * t.l || s < -0.5 * t.l - 6 * far) continue;
                 double out = Math.max(0, Math.abs(n) - 0.5 * t.d), ahead = Math.max(0, t.front(n) - s);
@@ -235,15 +280,17 @@ final class WakeField {
         if (wall) line = churn = veil = 0;
         double slackEnd = Math.min(DOWN - 4, 20 * t.d + 4), reach = Math.max(end, slackEnd), wide = Math.max(WakeFlow.halfWidth(slackEnd, t.d), a + 1) + 1;
         double left = 0.8 + 0.4 * t.own(8), right = 0.8 + 0.4 * t.own(9), lean = 0.10 * (t.own(10) - 0.5);
+        double rub = WakeFlow.friction(t.h);
         for (int j = 0; j < N; j++) {
             double z = bz + (j + 0.5) / PER - t.z;
-            for (int i = 0; i < N; i++) {
+            row(t, bx + 0.5 / PER - t.x, z, N, PER, -0.5 * t.l - 1.5, 0.5 * t.l + reach, wide);
+            for (int i = from; i <= to; i++) {
                 double x = bx + (i + 0.5) / PER - t.x, s = x * t.dx + z * t.dz, n = -x * t.dz + z * t.dx - 0.5 * t.bend * s * Math.abs(s);
                 if (s < -0.5 * t.l - 1.5 || s > 0.5 * t.l + reach || Math.abs(n) > wide) continue;
                 n -= lean * Math.max(0, s);
                 double m = Math.abs(n), back = s - t.back(n), ahead = t.front(n) - s;
                 int o = j * N + i;
-                double d = wall ? 1.0 * WakeFlow.smooth(1 - back / 9) * (back > -0.5 ? 1 : 0) : t.share * WakeFlow.deficit(back, n, t.d, t.h);
+                double d = wall ? 1.0 * WakeFlow.smooth(1 - back / 9) * (back > -0.5 ? 1 : 0) : t.share * WakeFlow.deficit(back, n, t.d, t.h, bubble, rub);
                 if (!wall) d *= WakeFlow.smooth((slackEnd - back) / (0.35 * slackEnd));
                 if (d > 0) calm[o] *= 1 - Math.min(0.97, d);
                 double f = 0;
@@ -283,7 +330,8 @@ final class WakeField {
         double a = 0.5 * t.d, last = (0.5 + 0.6 * t.u) * Math.sqrt(Math.min(t.d, 4)) * (0.8 + 0.4 * t.own(7));
         for (int j = 0; j < N; j++) {
             double z = bz + (j + 0.5) / PER - t.z;
-            for (int i = 0; i < N; i++) {
+            row(t, bx + 0.5 / PER - t.x, z, N, PER, 0.4 * t.l - 0.3, 0.4 * t.l + 4 * last, a + 1);
+            for (int i = from; i <= to; i++) {
                 double x = bx + (i + 0.5) / PER - t.x, s = x * t.dx + z * t.dz, n = -x * t.dz + z * t.dx, b = s - 0.4 * t.l;
                 if (b < -0.3 || b > 4 * last || Math.abs(n) > a + 1) continue;
                 double rough = grain(t, s * 1.7, n * 2.3, 4), in = 1 - WakeFlow.smooth((Math.abs(n) / a - 0.45 - 0.3 * rough) / 0.5);
@@ -300,12 +348,17 @@ final class WakeField {
         // (the picture's water runs at so many blocks a second for each m/s)
         double f = WakeFlow.STROUHAL * t.u * com.github.xandergos.terraindiffusionmc.world.WaterDrag.BLOCKS_PER_METRE / t.d;
         int whole = (int) Math.max(1, Math.min(2047, Math.round(f * ROUND * (0.93 + 0.14 * t.own(11)))));
+        double widest = WakeFlow.halfWidth(reach, t.d) + 0.4;
         for (int j = 0; j < C; j++) {
             double z = bz + (j + 0.5) / COARSE - t.z;
-            for (int i = 0; i < C; i++) {
+            row(t, bx + 0.5 / COARSE - t.x, z, C, COARSE, -0.5 * t.l - 2, 0.5 * t.l + reach, 3 * widest);
+            for (int i = from; i <= to; i++) {
                 double x = bx + (i + 0.5) / COARSE - t.x, s = x * t.dx + z * t.dz, n = -x * t.dz + z * t.dx - 0.5 * t.bend * s * Math.abs(s), b = s - 0.5 * t.l;
                 if (b < -t.l - 2 || b > reach) continue;
-                double w = WakeFlow.halfWidth(b, t.d) + 0.4, e = Math.exp(-Math.pow(n / (1.5 * w), 4)) * WakeFlow.smooth((reach - b) / Math.min(8, 0.6 * reach)) * WakeFlow.smooth((b + t.l + 2) / 1.5);
+                double w = WakeFlow.halfWidth(b, t.d) + 0.4, q = n / (1.5 * w);
+                q *= q;
+                if (q > 4) continue;   // (nothing left of it)
+                double e = Math.exp(-q * q) * WakeFlow.smooth((reach - b) / Math.min(8, 0.6 * reach)) * WakeFlow.smooth((b + t.l + 2) / 1.5);
                 e *= 0.15 + 0.85 * street;
                 int o = j * C + i;
                 if (e > best[o]) {
