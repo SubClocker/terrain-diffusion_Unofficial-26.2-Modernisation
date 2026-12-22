@@ -83,7 +83,8 @@ now takes the level the middle has a little further down or up the river, and th
 - **Bent lips.** A lip bends upstream in the middle, by up to 0.45 widths, because most of the water runs over it there and
   wears it back fastest (Gilbert 1907 on the Horseshoe Fall at Niagara; Lapotre and Lamb 2015).
 - **Arms and chutes.** The lips are ragged, and ribs of bare local rock stand in them, at the level of the water above or a
-  block over it, over about a quarter of their length. They part the river into arms and chutes.
+  block over it, over about a quarter of their length. They part the river into arms and chutes. The ribs are several blocks wide,
+  gathered in one part of the lip and missing in another, so the water has wide open ways through.
 - **Coarser and finer.** Where a reach falls faster than its mean its bed is up to twice as coarse, where it lies quiet up to
   half as coarse, and the current's strength follows the fall of the water at each place.
 
