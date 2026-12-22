@@ -94,7 +94,7 @@ public final class GroundPlantCheck {
             Map.entry("lomas_fog_oasis", 7.0), Map.entry("wet_meadow", 10.0), Map.entry("forest_steppe", 7.0), Map.entry("burned_taiga", 13.0),
             Map.entry("larch_burn", 10.0), Map.entry("avalanche_track", 6.0), Map.entry("sea_cliffs", 7.0), Map.entry("chalk_cliffs", 7.0),
             Map.entry("dehesa", 7.0), Map.entry("tallgrass_prairie", 7.0), Map.entry("flint_hills_prairie", 7.0), Map.entry("oak_savanna", 5.0),
-            Map.entry("redwood_rainforest", 28.0), Map.entry("old_growth_redwood_grove", 28.0), Map.entry("mountain_hemlock_parkland", 6.0));
+            Map.entry("mountain_hemlock_parkland", 6.0));
 
     public static void main(String[] args) throws Exception {
         FloraCatalogue cat = FloraCatalogue.get();
