@@ -35,7 +35,8 @@ the surface do it (Langmuir circulation; Leibovich 1983), most of all in gales.
 
 **Hills of water.** Outside the surf the sea's surface is flat in the game. With the patched Photon every point of it asks where your line of
 sight meets the waves above it, so that crests hide the troughs behind them and you see more of the slopes that face you. A
-crest higher than your eye cannot be shown that way: with your eyes just over the water the hills are lower than they are.
+crest higher than your eye cannot be shown that way: with your eyes just over the water the hills are lower than they are. From
+60 blocks above the sea on they fade out, from 110 there are none: seen from up there no crest hides anything.
 
 **All sizes at once, none of them twice.** A real sea has no wave trains and no pattern: it is the sum of countless waves of
 every length and direction. Here each octave or two of lengths, from 870 m down to 2 cm, is the sum of some thousand waves of
@@ -43,7 +44,8 @@ random phase, each at its own speed, worked out anew for every frame as a small 
 water in triangles whose corners show it from random places, turned and mirrored (Heitz and Neyret 2018), so that no picture
 is seen twice and none has an edge; the triangles run on at the speed at which groups of waves travel. A check in the source code
 (`SeaPatternCheck`) looks for anything that comes back over 4096 blocks and thirty minutes, near the origin and 1.8
-million blocks from it.
+million blocks from it. The strongest likeness of two places it finds is 5.6 standard deviations of what chance gives; in truly random
+seas with the same waves it is 5.3. (The sum of 48 wave trains per pixel that the mod drew before reached 8 to 330.)
 
 **How high each size is.** The waves that carry the sea's energy follow the JONSWAP spectrum for the height and period the
 weather gives. From about three times the peak's wavenumber down to the capillaries the waves are in balance with the
@@ -215,6 +217,20 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
+
+## Planned: the long waves as real hills
+
+Crests above the horizon in a storm, and boats that ride the waves, need the sea's surface itself to rise and sink. What it would take:
+
+- **The net.** A net of triangles round the camera out to about 200 blocks, 8,000 to 24,000 points, raised by the six longest bands of the
+  waves (over 5 m); the pixels go on drawing the shorter ones. About 430,000 readings of the waves' pictures a frame, estimated at 1 to 2 % of
+  what the sea's pixels read at 1920 x 1080, and the drawing of the net. Not measured yet.
+- **The game's own water** under the net has to go, without a gap where the net ends.
+- **Shores and surf.** The net's waves fade out from a depth of four to two wave heights, and over 16 blocks under the surf's sheet.
+- **Boats, swimmers, the camera** have to be lifted on the screen by the same waves, worked out once more by the client; whether the eye
+  is under water has to follow the raised surface. This is the hardest part, so it comes first, alone: the camera and one boat on the
+  same waves, and the water's edge across the screen.
+- **Further off** than 200 blocks, and on Distant Horizons' water, the sea stays as it is now.
 
 ## Sources
 

@@ -75,8 +75,8 @@ vec2 td_wave_relief(TdWaveState st, vec3 dir, inout float footprint) {
     float scale = min(1.0, -0.6 * rest / top);
     vec2 flow = dir.xz / dir.y;                       // (blocks along the ray per block of height)
     float away = length(flow);
-    // (waves lower than a pixel hide nothing)
-    scale *= smoothstep(0.7, 1.4, top / 2.6 * away / footprint);
+    // (waves lower than a pixel hide nothing, nor do any seen from high up)
+    scale *= smoothstep(0.7, 1.4, top / 2.6 * away / footprint) * (1.0 - smoothstep(60.0, 110.0, -rest));
     if (scale <= 0.0) return vec2(0.0);
     top *= scale;
     scale *= WATER_WAVE_STRENGTH;
