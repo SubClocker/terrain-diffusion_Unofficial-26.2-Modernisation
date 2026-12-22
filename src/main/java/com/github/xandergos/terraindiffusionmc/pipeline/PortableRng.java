@@ -23,16 +23,16 @@ public final class PortableRng {
         return h;
     }
 
-    /**
-     * One PCG64 step: (state * MULT + INC) & MASK64, output 32-bit XSH-RR.
-     * Returns { newState (64-bit), output32 (unsigned 32-bit as long) }.
-     */
-    public static long[] pcg64Next(long state) {
-        state = (state * PCG64_MULT + PCG64_INC) & MASK64;
+    /** One PCG64 step: (state * MULT + INC) & MASK64, the new 64-bit state. */
+    private static long next(long state) {
+        return state * PCG64_MULT + PCG64_INC;
+    }
+
+    /** The output of a state: 32-bit XSH-RR (unsigned 32-bit as long). */
+    private static long output(long state) {
         long x = (((state >>> 18) ^ state) >>> 27) & 0xFFFFFFFFL;
         int rot = (int) (state >>> 59);
-        long out32 = ((x >>> rot) | (x << ((32 - rot) & 31))) & 0xFFFFFFFFL;
-        return new long[]{state, out32};
+        return ((x >>> rot) | (x << ((32 - rot) & 31))) & 0xFFFFFFFFL;
     }
 
     /**
@@ -43,12 +43,10 @@ public final class PortableRng {
         long state = seed & MASK64;
         int i = 0;
         while (i < length) {
-            long[] r1 = pcg64Next(state);
-            state = r1[0];
-            long[] r2 = pcg64Next(state);
-            state = r2[0];
-            double v1 = 2.0 * (r1[1] + 1.0) * INV_2P32 - 1.0;
-            double v2 = 2.0 * (r2[1] + 1.0) * INV_2P32 - 1.0;
+            state = next(state);
+            double v1 = 2.0 * (output(state) + 1.0) * INV_2P32 - 1.0;
+            state = next(state);
+            double v2 = 2.0 * (output(state) + 1.0) * INV_2P32 - 1.0;
             double s = v1 * v1 + v2 * v2;
             if (s > 0.0 && s < 1.0) {
                 double f = Math.sqrt(-2.0 * Math.log(s) / s);
