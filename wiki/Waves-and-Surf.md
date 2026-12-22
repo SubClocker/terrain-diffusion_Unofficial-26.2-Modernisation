@@ -28,6 +28,11 @@ becomes swell when the wind drops or turns away. Waves run where the wind drives
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
 Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
 
+**Behind land.** The weather's cells are 64 blocks wide, wider than many an inlet. Around you (256 × 256 blocks) the mod
+therefore looks from every 4 blocks of water over 11 directions what land stands in the waves' way: a cove or an inlet gets
+only the share of the sea's waves that finds in, and the ripples the wind raises there itself over a short fetch. Such short
+waves hardly break: the cover of whitecaps goes with `(u*² / (ν ωp))^1.09` (Zhao and Toba 2001).
+
 ## Swell from distant storms
 
 Two things bring long waves on days without wind:
@@ -203,4 +208,6 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
   runup*, Coastal Engineering 53(7), 573-588.
 - Whitlock, C.H., Bartlett, D.S. and Gurganus, E.A. (1982), *Sea foam reflectance and influence on optimum wavelength for
   remote sensing of ocean aerosols*, Geophysical Research Letters 9(6), 719-722 (how bright the foam is in Photon).
+- Zhao, D. and Toba, Y. (2001), *Dependence of whitecap coverage on wind and wind-wave properties*, Journal of Oceanography
+  57, 603-616.
 - Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.

@@ -75,7 +75,10 @@ final class RiverSurface {
         fallTop = new float[falls.size()];
         fallFoot = new float[falls.size()];
         java.util.Arrays.fill(fallTop, Float.NaN);
-        if (surf != null) cover(surf, reach);
+        if (surf != null) {
+            cover(surf, reach);
+            lee(surf);
+        }
     }
 
     /** Looks at the blocks of the next {@code count} falls, round and round (client thread). */
@@ -143,6 +146,22 @@ final class RiverSurface {
                     if (level[q] == Integer.MIN_VALUE) break;
                     white[q] = Math.max(white[q], strong * (float) Math.exp(-Math.max(0, s - 0.5f) / tail));
                 }
+            }
+        }
+    }
+
+    /**
+     * Water that lies behind land in the waves' way: minus the share of their energy that does not come there, where no
+     * river's texel is near (its own share is mixed with those beside it).
+     */
+    private void lee(SurfField surf) {
+        for (int z = 1; z < N - 1; z++) {
+            for (int x = 1; x < N - 1; x++) {
+                int k = z * N + x;
+                boolean still = true;
+                for (int d = 0; d < 9 && still; d++) still = level[k + (d / 3 - 1) * N + d % 3 - 1] == Integer.MIN_VALUE;
+                // (known in the field's window; what lies past it is taken to be as open as its border)
+                if (still) texels[k * 4 + 3] = surf.open(ox + x + 0.5, oz + z + 0.5) - 1;
             }
         }
     }

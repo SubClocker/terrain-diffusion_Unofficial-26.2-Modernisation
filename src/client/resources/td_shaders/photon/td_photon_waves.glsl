@@ -193,6 +193,18 @@ TdSea td_wave_sea(vec2 world_xz, float surface_y) {
     return s;
 }
 
+// The sea where only a share of its waves' energy comes past the land; the wind raises that of a short fetch there itself.
+TdSea td_wave_in_lee(TdSea s, float open) {
+    if (open >= 1.0) return s;
+    float hs, tp, a = sqrt(open);
+    td_wave_cem(length(s.u10), 200.0, hs, tp);
+    float ws = s.hs_ws * a;
+    s.tp_ws = mix(min(tp, s.tp_ws), s.tp_ws, smoothstep(1.0, 2.0, ws / max(hs, 1e-3)));
+    s.hs_ws = max(ws, min(hs, s.hs_ws));
+    s.hs_sw *= a;
+    return s;
+}
+
 // --- spectrum ----------------------------------------------------------------------------------------------
 float td_wave_spread_norm(float s) { return sqrt(s * 0.0795775) * (1.0 + 0.125 / s); }
 
@@ -372,10 +384,6 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     return st;
 }
 
-TdWaveState td_wave_prepare(vec2 scene_xz, float surface_y, float depth_blocks, float skylight, float footprint, bool full) {
-    return td_wave_prepare_sea(td_wave_sea(td_wave_world(scene_xz), surface_y), scene_xz, depth_blocks, skylight, footprint, full);
-}
-
 // Amplitude (blocks) of sea component i at this pixel, with its shoaling (x); y the part of it the wind drives now
 // (the wind sea and the short waves in equilibrium with the wind: what whitecaps break from).
 vec2 td_wave_amp_sea(TdWaveState st, vec4 k, vec2 d, vec4 m, float mpb) {
@@ -543,7 +551,9 @@ float td_wave_streaks(vec2 world_xz, vec2 dir, float cover, float mpb) {
 float td_wave_foam_cover(TdWaveState st, TdWaveSurface s, vec2 p, vec2 world_xz) {
     if (st.calm) return 0.0;
     float u = length(st.sea.u10);
-    float w = min(0.25, 3.84e-6 * pow(u, 3.41));        // Monahan & O'Muircheartaigh (1980)
+    float w = min(0.25, 3.84e-6 * pow(u, 3.41));        // Monahan & O'Muircheartaigh (1980), over the open sea
+    // over a short fetch the waves are short and break less: W goes with (u*^2 / (nu wp))^1.09 (Zhao & Toba 2001)
+    w *= pow(clamp(st.sea.tp_ws * TD_WG / (8.134 * max(u, 0.5)), 0.0, 1.0), 1.09);
     float caps = w;
     if (s.sigma_j > 1e-3 && w > 1e-5) {
         // the edge of the foam is torn (bubbles, spray): the threshold wanders by noise of 1-3 m, which travels
