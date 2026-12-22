@@ -80,9 +80,9 @@ do, so they are drawn in both modes:
 
 ### Templates
 
-The model needs tens of millions of slab moves, which is too slow to run while chunks are generated. Each dune type
+The model needs hundreds of millions of slab moves, which is too slow to run while chunks are generated. Each dune type
 is therefore grown once, from a fixed seed, on a periodic **1024 × 1024** lattice. The result is shipped with the
-mod (`assets/terrain-diffusion-mc/dunes/werner.bin.gz`, @KB@ kB). If the file is missing, it is grown when first
+mod (`assets/terrain-diffusion-mc/dunes/werner.bin.gz`, 406 kB). If the file is missing, it is grown when first
 needed, which takes several minutes.
 
 | Template   | Winds                                   | Start                        | Iterations |
