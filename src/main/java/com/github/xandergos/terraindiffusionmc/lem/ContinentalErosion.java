@@ -144,8 +144,7 @@ public final class ContinentalErosion {
         /**
          * The plate's length {@code l = (D / (rho_m g))^(1/4)} (km) under a point load: 64 km for an elastic thickness of
          * 45 km (its flexural parameter under a line load is sqrt(2) l = 90 km); 28 km (15 km thick) where the
-         * lithosphere is hot. Elastic thickness is under 10-20 km under the Altiplano and the arc and over 70 km in the
-         * shield before the Andes (Stewart and Watts 1997; Tassara 2005; Perez-Gussinye et al. 2008).
+         * lithosphere is hot (arcs, back-arcs, plateaus over flat slabs).
          */
         public double alphaKm = 64, alphaHotKm = 28;
         /** How hot (0-1) the lithosphere of each cell of the plates' grid is, or null. */

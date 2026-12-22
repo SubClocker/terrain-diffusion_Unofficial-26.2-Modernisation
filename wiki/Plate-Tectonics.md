@@ -282,9 +282,8 @@ Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
 - **Isostasy and flexure.** Thickened crust floats on the mantle; the surface rises by only about a fifth of the
   thickening, and the plate bends under the load (thin elastic plate; Hetényi 1946), so a range sinks a **foreland
   basin** beside it with a forebulge beyond, and an eroding range rebounds. Cold plates are stiff, hot ones are not:
-  elastic thickness is 10-20 km under the Altiplano and the arc and over 70 km in the shield before the Andes (Stewart
-  and Watts 1997; Tassara 2005; Pérez-Gussinyé et al. 2008). Loads on arcs, flat-slab plateaus and hot back-arcs bend
-  a plate 15 km thick (length `(D / (rho_m g))^(1/4)` = 28 km), all others one of 45 km (64 km).
+  loads on arcs, flat-slab plateaus and hot back-arcs bend a plate 15 km thick (length `(D / (rho_m g))^(1/4)` = 28 km),
+  all others one of 45 km (64 km); between them the load is shared out gradually.
 - **Plateau height limit.** Crust cannot be pushed higher than about 5.5 km; there it spreads under its own weight
   (Molnar and Lyon-Caen 1988; England and Houseman 1989).
 - **Drainage.** A priority flood from the sea (Barnes, Lehman and Mulla 2014) finds how far every hollow would have to
@@ -507,8 +506,11 @@ summaries or search results only, because the papers themselves could not be ope
 - how fast quiet ground wears down (5-12 m/Myr on old low relief; outcrops 5.4 m/Myr in the median: Portenga and Bierman
   2011) and what the world's rivers carry (54 m/Myr and 15 Gt/yr: Wittmann et al. 2020; up to 23 Gt/yr: Willenbring et
   al. 2013 and their reply);
-- the width of hot back-arcs (Currie and Hyndman 2006);
-- the elastic thickness of the Andes and their foreland (Stewart and Watts 1997; Tassara 2005; Pérez-Gussinyé et al. 2008).
+- the width of hot back-arcs (Currie and Hyndman 2006).
+
+The thickness of the plate that bends (15 km where it is hot, 45 km elsewhere) is a choice within what a web search
+gave for the Andes: about 10-20 km under the high plateau and the arc, over 70 km in the shield before them. None of the
+papers was opened.
 
 From general knowledge, not looked up again: the strain rates of deforming regions (Kreemer, Blewitt and Klein 2014), the
 cold fore-arc, and the mean ice-age sea level of about half the lowstand.
