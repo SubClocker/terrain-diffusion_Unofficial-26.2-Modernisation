@@ -2176,7 +2176,7 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     float mpb = td_mpb();
     float base = td_base_m(), tropo = td_tropo_m();
     float hm0 = td_alt(p.y);
-    float od = 0.0;
+    float od = 0.0, od_hi = 0.0;
     float saved_lod = td_lod;
     td_lod = 1.0;
     // the low layer and the towers: most samples in the first 2.5 km above the base
@@ -2206,18 +2206,19 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
             vec3 s = p + light_dir * ((td_y(a) - p.y) / light_dir.y);
             vec4 w = td_sample(s.xz), l = td_layers(s.xz);
             vec2 q = (s.xz - uCloudDriftMidXZ) * mpb;
-            od += td_mid_cloud(q, s.xz * mpb, a, w, l, 0.0) * td_mid_k * (i == 0 ? 300.0 : 1500.0) / light_dir.y;
+            od_hi += td_mid_cloud(q, s.xz * mpb, a, w, l, 0.0) * td_mid_k * (i == 0 ? 300.0 : 1500.0) / light_dir.y;
         }
     }
     // the high cloud
     float hh = td_high_m();
     if (hm0 < hh) {
         vec3 s = p + light_dir * ((td_y(hh) - p.y) / light_dir.y);
-        od += td_high_cloud((s.xz - uCloudDriftHighXZ) * mpb, td_layers(s.xz)).x / max(light_dir.y, 0.1);
+        od_hi += td_high_cloud((s.xz - uCloudDriftHighXZ) * mpb, td_layers(s.xz)).x / max(light_dir.y, 0.1);
     }
     td_lod = saved_lod;
-    // light scattered forwards through the cloud still arrives in part
-    return exp(-0.4 * od);
+    // light scattered forwards through the cloud still arrives in part (through the thin sheets high up less: what they pass
+    // on scattered comes from all over the sky, as the sky's light on the ground)
+    return exp(-0.4 * od - 0.7 * od_hi);
 }
 
 #endif
@@ -2917,7 +2918,7 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
         // falling full on a heap's face: under a low sun the light it passes on is fainter, as the
         // asymptotic transmission t K(mu) K(mu0) mu0 / pi (Kokhanovsky 2004) has it, here about 1.1 mu0 of a
         // heap's; without it an altostratus with the sun 20 degrees up glowed 3 times too bright)
-        float flux = mix(1.0, min(1.1 * td_mu0(L.dir.y), 1.0), sheet_k);
+        float flux = mix(1.0, 0.55 * min(1.1 * td_mu0(L.dir.y), 1.0), sheet_k);
         // (from the side towards the sun to the side away from it over some tens of degrees: at once, the change stood in the
         // sky as a straight edge a quarter circle from the sun)
         float ms = single + (td_cloud_light(od, od, L.cos_view, 1.0) - single) * mix(1.0, thin, smoothstep(0.5, -0.4, L.cos_view)) * flux;
@@ -2984,7 +2985,7 @@ void td_add_high(inout TdClouds r, inout float weight, inout float weighted, vec
     // a little, nearly evenly
     // (and what rough crystals scatter to the side and the bright ground and cloud below send up: cirrus stands white
     // against the blue at any angle to the sun)
-    vec3 phase = td_ice_phase(L.cos_view, hc.y) * exp(-0.15 * tau) + TD_ISO * (0.55 + 0.6 * (1.0 - exp(-tau)));
+    vec3 phase = td_ice_phase(L.cos_view, hc.y) * exp(-0.15 * tau) + TD_ISO * (0.55 + 0.6 * (1.0 - exp(-tau))) * mix(1.0, 0.3, smoothstep(0.5, 0.9, l.b));
     vec3 s = sun * phase * L.day + L.sky * TD_ISO * 0.9;
     s = mix(s, L.haze * TD_ISO, td_haze(t * mpb, hm - td_alt(origin.y)));
     td_add(r, weight, weighted, s * (1.0 - trans), trans, t);
@@ -3406,7 +3407,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         float deck = in_heap && abs(heap_r - td_storm_reach) < 1.0 ? 0.0 : smoothstep(0.6, 0.95, w.r);
         float t_deck = 1.0 / (1.0 + 0.1125 * above * TD_CLOUD_EXTINCTION);
         sun *= mix(1.0, td_grazing(L.dir.y), deck);
-        sky_t = mix(sky_t, min(sky_t, 0.1 + t_deck), deck);
+        sky_t = mix(sky_t, min(sky_t, 0.1 + sqrt(t_deck)), deck);
         float occ = 0.0;
         if (in_heap) {
             // (reckoned with the volume: td_sky_vis)
@@ -3432,7 +3433,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         vec3 ground = L.color * (L.tint ? td_sun_tint(L.dir.y, 0.0) : vec3(1.0)) * max(L.dir.y, 0.0)
                     * (mix(0.12, 0.5, snow) + 0.3 * w.r * smoothstep(800.0, 4000.0, hm - base_m)) * 0.3183 * mix(0.5, 1.0, base_l.y) * max(1.0 - 0.5 * td_saturate((hm - base_m) / 5000.0), base_l.y);
         float rain_share = d.y / max(d.x + d.y, 1e-4);
-        float albedo = mix(0.98, 0.55, rain_share);
+        float albedo = mix(0.98, mix(0.9, 0.55, smoothstep(0.5, 0.85, w.g)), rain_share);
         // the middle and high layers above shade it (a deck of altostratus over heaps of cumulus
         // leaves them grey); they change over kilometres, so reckoned again only every few hundred
         // metres along the ray
@@ -3445,9 +3446,18 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         // light march reaches only a few kilometres and finds none of it under a deep deck, whose
         // underside it left black-blue. (The diffuse transmission's radiance, T mu0 E / pi, times
         // Kokhanovsky's K(mu) K(mu0), about 1.3 at these angles)
-        if (in_heap && deck_k > 0.0) sun_s = max(sun_s, deck_k * max(L.dir.y, 0.0) * 0.41 * skyv * ins);
-        else if (deck > 0.0) sun_s = max(sun_s, deck * max(L.dir.y, 0.0) * 0.41 * t_deck * ins);
-        vec3 s = sun * (sun_s * up.x + up.y * sky_t * TD_ISO) + L.sky * (sky_t * TD_ISO) + ground * (L.day * (up.x + up.y) * base_l.x);
+        // (pyranometers find about a quarter of the clear sky's light under a full deck of stratocumulus, a sixth under stratus
+        // and rain cloud (Kasten and Czeplak 1980); the eye opens as it gets darker, a pack's exposure does not: the decks are
+        // drawn as light as about the root of that, a dull grey, in the same order; the depth of the deck counts less so)
+        // (the same under an altostratus that lies on it: the two are one deck)
+        float up_t = max(up.x + up.y, 1e-3), through = 0.0;
+        if (in_heap && deck_k > 0.0) through = deck_k * max(L.dir.y, 0.0) * 0.22 * skyv * ins;
+        else if (deck > 0.0) through = deck * max(L.dir.y, 0.0) * 0.08 * pow(t_deck, 0.15) / up_t * ins;
+        // (rain takes none of it away, it scatters it on: under a deck it is as grey as the deck, not black)
+        through *= mix(1.0, 2.6, rain_share);
+        sun_s = max(sun_s, through);
+        ground *= mix(1.0, sqrt(t_deck), deck);
+        vec3 s = sun * (sun_s * up.x + up.y * max(sky_t * TD_ISO, through)) + L.sky * (sky_t * TD_ISO) + ground * (L.day * (up.x + up.y) * base_l.x);
         // (what a point in a heap does not see of the sky is mostly the rest of the cloud: on the sunlit side sunlit
         // lobes, which fill the creases with white light; round on the other side they are as dark as it is)
         if (in_heap) s += sun * (up.x * (1.0 - td_saturate(skyv)) * 0.035 * exp(-0.03 * od));
