@@ -417,9 +417,12 @@ void td_wave_material(inout Material material, inout float alpha) {
     // sheet shows, ground, sand and foam, would be white with it, without light and shade; what does come through a wave is
     // td_surf_glow and the water's own scattering. The half that is left is right for wet ground: 0.22 for the game's sand)
     if (td_surf_on()) {
-        material.sss_amount = material.sheen_amount = 0.0;
+        // (flying drops do shine through, by half)
+        float drops = step(0.5, td_surf1.w);
+        material.sss_amount *= 0.5 * drops;
+        material.sheen_amount = 0.0;
         material.albedo *= 0.5;
-        white *= 0.82;
+        white *= mix(0.82, 0.92, drops);
     }
 #endif
     if (td_wave_falls) material.sss_amount *= 0.4;   // (froth lets less light through than Photon's water: it has a shaded side)
