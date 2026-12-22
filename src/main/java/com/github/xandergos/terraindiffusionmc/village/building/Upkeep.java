@@ -238,7 +238,7 @@ final class Upkeep {
             boolean room = c != Integer.MIN_VALUE;
             if (!room) {
                 int under = l.flat ? t - 1 : k.roofUnderY(x, z);
-                if (under == Integer.MIN_VALUE) under = t - 1;   // a roof of slabs laid by hand
+                if (under == Integer.MIN_VALUE || under > t) under = t - 1;   // a roof of slabs laid by hand, or one whose underside nobody noted
                 int y = under;
                 while (y > 1 && !k.free(x, y, z)) y--;
                 room = l.flat && y > 1 && y >= t - 3;
@@ -255,6 +255,7 @@ final class Upkeep {
         }
         for (int[] s : k.stacks) {
             int t = top[s[0]][s[1]], c = k.loft.get(s[0], s[1], t);
+            if (t == Integer.MIN_VALUE) continue;   // no roof noted round this flue: it stays
             boolean bare = Math.pow((s[0] - cx) / a, 2) + Math.pow((s[1] - cz) / b, 2) < 1;
             for (int y = bare && c != Integer.MIN_VALUE ? Math.min(c + 2, t) : t + 1; y <= k.top(); y++) if (!k.free(s[0], y, s[1])) k.set(s[0], y, s[1], Frame.AIR);
         }

@@ -41,6 +41,8 @@ final class Trade {
         switch (s.type()) {
             case TANNERY -> t.tannery();
             case POTTERY -> t.pottery();
+            case BAKEHOUSE -> t.bakehouse();
+            case WOODCUTTER_YARD -> t.woodcutter();
             default -> t.smithy();
         }
         t.m.yard.garden();
@@ -84,9 +86,9 @@ final class Trade {
         trough(r);
         r.anywhere(B("grindstone"));
         if (k.w > 12) { r.anywhere(Inside.barrel()); r.anywhere(B("blast_furnace")); }
-        k.apart(98, () -> { r.anywhere(Inside.barrel()); r.anywhere(B("chest")); });
+        k.apart(98, () -> { r.anywhere(B("crafting_table")); r.anywhere(Inside.barrel()); r.anywhere(B("chest")); });
         m.lights(m.shop, r);
-        if (m.housed()) k.apart(97, () -> { Room o = m.live(beds(), !shed); o.anywhere(B("crafting_table")); });
+        if (m.housed()) k.apart(97, () -> m.live(beds(), !shed));
         int kind = (int) (k.roll(310) * 3);   // 0 tools, 1 a farrier, 2 arms and bells
         if (m.store != null) { Room s = m.floor(m.store); fuel(s, "coal_block"); s.anywhere(Inside.barrel()); m.lights(m.store, s); }
         if (m.porch != null) { Room s = m.floor(m.porch); if (kind == 1) shoeing(s); else s.anywhere(B("grindstone")); m.lights(m.porch, s); }
@@ -202,7 +204,7 @@ final class Trade {
         vats(r, a, k.w > 12 ? 8 : 6);
         r.anywhere(Inside.barrel());
         m.lights(m.shop, r);
-        if (m.housed()) k.apart(97, () -> { Room o = m.live(beds(), true); o.anywhere(B("crafting_table")); });
+        if (m.housed()) k.apart(97, () -> m.live(beds(), true));
         if (m.store != null) { Room s = m.floor(m.store); fuel(s, "podzol"); s.anywhere(Inside.barrel()); m.lights(m.store, s); }
         if (m.porch != null) { Room s = m.floor(m.porch); hides(s); m.lights(m.porch, s); }
         if (m.court != null) { Room o = m.ground(m.court); hides(o); hides(o); fuel(o, "podzol"); }
@@ -242,7 +244,7 @@ final class Trade {
         for (Direction q : new Direction[]{Direction.EAST, Direction.WEST}) {
             Face o = m.shop.face(q);
             if (m.shop.open.contains(q)) continue;
-            for (int i = 1; i < o.n - 1; i++) if (i % 3 != 2 && Kit.full(o.at(i, 1, 0)) && Kit.full(o.at(i, 2, 0)) && o.plot(i, 1) && o.free(i, 1, 1)) o.put(i, 2, 1, facing(B(k.chance(0.6) ? "brown_wall_banner" : "orange_wall_banner"), Direction.NORTH));
+            for (int i = 1; i < o.n - 1; i++) if (i % 3 != 2 && m.outdoors(o.px(i, 1), o.pz(i, 1)) && Kit.full(o.at(i, 1, 0)) && Kit.full(o.at(i, 2, 0)) && o.plot(i, 1) && o.free(i, 1, 1)) o.put(i, 2, 1, facing(B(k.h(o.px(i, 0), 2, o.pz(i, 0)) < 0.6 ? "brown_wall_banner" : "orange_wall_banner"), Direction.NORTH));
         }
     }
 
@@ -256,7 +258,7 @@ final class Trade {
         Room o = m.court == null ? null : m.ground(m.court);
         if (o == null || !dome(o)) {
             Mass.Spot at = m.spot(m.shop, r, 1, 2, m.back);
-            if (at != null) oven(r, at.a(), at.i());
+            if (at != null) oven(r, at.a(), at.i(), false);
         }
         for (Direction q : new Direction[]{Direction.NORTH, m.back.getClockWise(), m.back.getCounterClockWise(), m.back}) {
             int[] at = r.wallSpot(q);
@@ -266,7 +268,7 @@ final class Trade {
         r.anywhere(B("clay"));
         trough(r);
         m.lights(m.shop, r);
-        if (m.housed()) k.apart(97, () -> { Room q = m.live(beds(), true); q.anywhere(B("crafting_table")); });
+        if (m.housed()) k.apart(97, () -> m.live(beds(), true));
         for (Mass.Wing g : new Mass.Wing[]{m.store, m.porch}) if (g != null) {
             Room s = m.floor(g);
             for (int i = 0; i < 3; i++) s.anywhere(B("decorated_pot"));
@@ -278,16 +280,106 @@ final class Trade {
         for (int i = 1; i < s.n - 1; i++) if (i % 3 == 1 && Kit.full(s.at(i, 0, 0)) && s.free(i, 0, 1) && !k.nearDoor(s.px(i, 1), s.pz(i, 1))) s.put(i, 0, 1, B("decorated_pot"));
     }
 
+    // ================================================================================================= bakehouse
+
+    /** Bakehouse: the village's oven under a shed, a bakery with its counter to the street, or an oven built out behind a house. */
+    private void bakehouse() {
+        Plan p = m.choose(300, Plan.GABLE, 1.3, Plan.PORCH, 1.2, Plan.HALL, 0.6, Plan.TALL, 0.9, Plan.COURT, 0.6);
+        m.lay(p, live(), hard(), size() - (k.w < 11 ? 1 : 0), m.height(307));
+        Room r = m.floor(m.shop);
+        Room o = m.court == null ? null : m.ground(m.court);
+        Mass.Spot at = m.spot(m.shop, r, 1, 2, m.back);
+        if (at != null) oven(r, at.a(), at.i(), true); else if (o != null) dome(o);
+        for (Direction q : new Direction[]{m.back.getClockWise(), m.back.getCounterClockWise(), m.back, m.back.getOpposite()}) {
+            int[] c = r.wallSpot(q);
+            if (c != null && r.job(c[0], c[1], B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 4), "farmer")) break;
+        }
+        if (k.w > 9) in.table(r);
+        r.anywhere(Inside.barrel());
+        r.anywhere(Inside.barrel());
+        m.lights(m.shop, r);
+        if (m.housed()) k.apart(97, () -> { Room q = m.live(beds(), false); q.anywhere(B("hay_block")); q.anywhere(Inside.barrel()); });
+        if (m.store != null) { Room s = m.floor(m.store); s.anywhere(B("hay_block")); s.anywhere(Inside.barrel()); m.lights(m.store, s); }
+        if (m.porch != null) { Room s = m.floor(m.porch); s.anywhere(Inside.barrel()); m.lights(m.porch, s); }
+        if (o != null) { stack(o, 3); trough(o); }
+        Face s = front();
+        sh.sign(s, m.along(s, Math.max(1, s.px(1, 0))), 3);
+    }
+
+    // ================================================================================================= woodcutter
+
+    private String wood() { return l.p.wood().equals("bamboo") ? "jungle" : l.p.wood(); }
+
+    /** Woodcutter's yard: trunks and boards under a roof, the saw on its trestle in the open. */
+    private void woodcutter() {
+        Plan p = m.choose(300, Plan.COURT, 2.6, Plan.LEAN, 1.4, Plan.ELL, 1.6, Plan.TEE, 0.3, Plan.TALL, 0.4, Plan.HALL, 0.6);
+        m.lay(p, live(), hard(), size(), m.height(307));
+        Room r = m.floor(m.shop);
+        Room o = m.court == null ? null : m.ground(m.court);
+        boolean sawn = o != null && trestle(o);
+        if (!sawn) sawn = trestle(r);
+        stack(r, 4);
+        stack(r, 3);
+        boolean done = false;
+        for (Direction q : new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH, Direction.NORTH}) {
+            int[] c = r.wallSpot(q);
+            if (!done && c != null) done = r.job(c[0], c[1], facing(B("fletching_table"), q.getOpposite()), "fletcher");
+        }
+        r.anywhere(facing(B("stonecutter"), Direction.NORTH));
+        r.anywhere(Inside.barrel());
+        m.lights(m.shop, r);
+        if (m.housed()) k.apart(97, () -> m.live(beds(), true));
+        if (m.store != null) { Room s = m.floor(m.store); stack(s, 3); s.anywhere(Inside.barrel()); m.lights(m.store, s); }
+        if (m.porch != null) { Room s = m.floor(m.porch); stack(s, 3); m.lights(m.porch, s); }
+        if (o != null) { stack(o, 4); cart(o); }
+    }
+
+    /** Trunks or boards laid up on each other along a wall. */
+    private void stack(Room r, int n) {
+        for (Direction q : new Direction[]{m.back, Direction.SOUTH, Direction.EAST, Direction.WEST}) {
+            int[] at = r.wallSpot(q);
+            if (at == null) continue;
+            Direction s = q.getClockWise();
+            boolean boards = k.chance(0.4);
+            int done = 0;
+            for (int j = 0; j < n; j++) {
+                int x = at[0] + s.getStepX() * j, z = at[1] + s.getStepZ() * j;
+                BlockState b = boards ? B(wood() + "_planks") : Frame.log(B(wood() + "_log"), s.getAxis());
+                if (!r.put(x, z, b)) break;
+                done++;
+                if (boards || j > 0 || n < 4) k.put(x, 1, z, boards ? bottom(B(wood() + "_slab")) : b);
+            }
+            if (done > 1) return;
+        }
+    }
+
+    /** A trunk on two horses, half sawn. */
+    private boolean trestle(Room r) {
+        for (int z = r.z0 + 1; z < r.z0 + r.nz - 1; z++) for (int x = r.x0; x < r.x0 + r.nx - 2; x++) {
+            if (!r.fits(x, z, x + 1, z, x + 2, z)) continue;
+            for (int j = 0; j < 3; j++) {
+                r.take(x + j, z);
+                if (j != 1) k.set(x + j, 0, z, l.fence);
+                k.set(x + j, 1, z, Frame.log(B("stripped_" + wood() + "_log"), Direction.Axis.X));
+            }
+            return true;
+        }
+        return false;
+    }
+
     /** A brick oven against a wall, two deep, with its mouth to the room. */
-    private void oven(Room r, Face a, int c) {
+    private void oven(Room r, Face a, int c, boolean bread) {
         BlockState brick = brick(), st = brickStair();
         for (int j = -1; j <= 1; j++) for (int o = -1; o >= -2; o--) {
             for (int y = 0; y < 3; y++) a.set(c + j, y, o, y == 2 && j != 0 ? stair(st, j < 0 ? Direction.EAST : Direction.WEST, false) : brick);
             r.take(a.px(c + j, o), a.pz(c + j, o));
             stoneBehind(a, c + j);
         }
-        a.set(c, 0, -2, B("campfire"));
-        a.set(c, 1, -2, stair(st, Direction.NORTH, true));
+        if (bread) a.set(c, 1, -2, facing(B("smoker"), Direction.SOUTH));
+        else {
+            a.set(c, 0, -2, B("campfire"));
+            a.set(c, 1, -2, stair(st, Direction.NORTH, true));
+        }
         a.set(c, 3, -1, brick);
         r.keep(a.px(c, -3), a.pz(c, -3));
         f.chimney(a.px(c, -1), a.pz(c, -1), 4, l, 2);

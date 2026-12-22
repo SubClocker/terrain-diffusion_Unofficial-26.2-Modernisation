@@ -78,18 +78,18 @@ public enum BuildingType {
     // ---- crafts ----------------------------------------------------------------------------------------------------
     SMITHY(Siting.MAIN_STREET, 9, sizes(11, 11, 9, 9, 13, 12, 17, 14, 9, 13), sleeps(1, 0, 1, 2, 1), plot(1, 4, false, 'F')),
     /** Communal bakehouse (oven house). */
-    BAKEHOUSE(Siting.NEAR_CENTRE, 5, sizes(9, 9), sleeps(0), plot(1, 0, false, (char) 0)),
-    SMOKEHOUSE(Siting.EDGE, 5, sizes(7, 7), sleeps(0), plot(1, 0, false, (char) 0)),
+    BAKEHOUSE(Siting.NEAR_CENTRE, 9, sizes(9, 9, 11, 10, 9, 12, 13, 12), sleeps(0), plot(1, 0, false, (char) 0)),
+    SMOKEHOUSE(Siting.EDGE, 8, sizes(7, 7, 5, 6, 9, 7, 7, 10), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Roofed wash-house round a basin: near water. */
-    WASH_HOUSE(Siting.WATER_DOWNSTREAM, 5, sizes(9, 7), sleeps(0), plot(1, 0, false, 'F')),
+    WASH_HOUSE(Siting.WATER_DOWNSTREAM, 7, sizes(9, 7, 7, 7, 13, 8, 11, 11), sleeps(0), plot(1, 0, false, 'F')),
     /** Tannery: by the water at the downstream edge (smell, water). */
     TANNERY(Siting.WATER_DOWNSTREAM, 9, sizes(11, 11, 13, 13, 17, 14), sleeps(1, 1, 2), plot(1, 0, false, 'B')),
     /** Woodcutter's yard: log piles, saw pit, shed; the edge facing woodland. */
-    WOODCUTTER_YARD(Siting.EDGE_WOODLAND, 5, sizes(13, 13), sleeps(1), plot(1, 0, false, 'F')),
+    WOODCUTTER_YARD(Siting.EDGE_WOODLAND, 9, sizes(13, 13, 11, 11, 17, 14), sleeps(1, 1, 1), plot(1, 0, false, 'F')),
     /** Kilns (lime / pottery / charcoal): the edge of the village. */
-    KILN(Siting.EDGE, 7, sizes(9, 9), sleeps(0), plot(1, 0, false, 'F')),
+    KILN(Siting.EDGE, 11, sizes(9, 9, 7, 7, 13, 9, 9, 16, 11, 11), sleeps(0), plot(1, 0, false, 'F')),
     /** Boat shed on the shore: its back, with the slip, touches the water. */
-    BOAT_SHED(Siting.RIVER_BANK, 5, sizes(7, 11), sleeps(0), plot(1, 0, false, 'B')),
+    BOAT_SHED(Siting.RIVER_BANK, 8, sizes(7, 11, 9, 13, 13, 12, 7, 8), sleeps(0), plot(1, 0, false, 'B')),
 
     // ---- farm buildings --------------------------------------------------------------------------------------------
     /** Granary; on tall posts in wet hills. */

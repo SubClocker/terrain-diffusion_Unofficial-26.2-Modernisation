@@ -43,9 +43,9 @@ final class Traditions {
         on(Tradition.NORTH_COAST, Low::draw, BuildingType.FARMHOUSE);
         for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
         for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.TOWN_CHURCH, BuildingType.MINSTER, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.POTTERY}) BuildingCatalogue.register(t, Trade::draw);
-        for (BuildingType t : new BuildingType[]{BuildingType.WOODCUTTER_YARD, BuildingType.BAKEHOUSE, BuildingType.SMOKEHOUSE,
-                BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED, BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.POTTERY, BuildingType.BAKEHOUSE, BuildingType.WOODCUTTER_YARD}) BuildingCatalogue.register(t, Trade::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.SMOKEHOUSE, BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED}) BuildingCatalogue.register(t, Works::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.WATERMILL, BuildingType.WINDMILL}) BuildingCatalogue.register(t, Craft::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
                 BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED, BuildingType.WAREHOUSE}) BuildingCatalogue.register(t, Industry::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);

@@ -357,6 +357,12 @@ final class Mass {
         return k.w >= 10 && k.d >= 8 ? Plan.BAY : Plan.SHED;
     }
 
+    /** A cell that belongs to no part of the building. */
+    boolean outdoors(int x, int z) {
+        for (Wing g : wings) if (g.b.in(x, z)) return false;
+        return true;
+    }
+
     /** Whether the plan has a closed room for people. */
     boolean housed() { return plan != Plan.SHED; }
 
@@ -572,9 +578,30 @@ final class Mass {
         return r;
     }
 
+    /** An angled room has a wall where its middle would be: a lamp hangs in each leg, no cell more than seven steps from one. */
+    private void corners(Room r) {
+        java.util.List<int[]> hung = new java.util.ArrayList<>();
+        for (int n = 0; n < 4; n++) {
+            int[] best = null;
+            double most = n == 0 ? -1e9 : 7;
+            for (int x = r.x0; x < r.x0 + r.nx; x++) for (int z = r.z0; z < r.z0 + r.nz; z++) {
+                if (!k.free(x, r.y + 1, z) || !k.free(x, r.y + 2, z)) continue;
+                int near = 99, open = 0;
+                for (int[] h : hung) near = Math.min(near, Math.abs(h[0] - x) + Math.abs(h[1] - z));
+                for (Direction s : Frame.SIDES) if (k.free(x + s.getStepX(), r.y + 2, z + s.getStepZ())) open++;
+                double q = n == 0 ? open - 0.05 * (Math.abs(2 * (x - r.x0) - r.nx + 1) + Math.abs(2 * (z - r.z0) - r.nz + 1)) : near + 0.1 * open;
+                if (q > most) { most = q; best = new int[]{x, z}; }
+            }
+            if (best == null) return;
+            r.lamp(best[0], best[1]);
+            hung.add(best);
+        }
+    }
+
     /** Lanterns for a part: from the ceiling, or where it is open to the roof, from a tie laid across it. */
     void lights(Wing g, Room r) {
-        if (g.ceiling || l.flat) { in.lamps(r); return; }
+        if ((g.ceiling || l.flat) && k.free(r.x0 + r.nx / 2, r.y + 2, r.z0 + r.nz / 2)) { in.lamps(r); return; }
+        if (g.ceiling || l.flat) { corners(r); return; }
         int n = Math.max(1, (Math.max(r.nx, r.nz) + 4) / 7);
         boolean x = r.nx >= r.nz;
         for (int i = 0; i < n; i++) {
