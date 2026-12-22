@@ -94,7 +94,7 @@ final class Tenement {
         arcade = k.s.arcade();
         double front = k.roll(186), over = switch (l.t) { case COAST, WET_HILLS, TROPICS -> 0.38; case HIGHLAND, STEPPE -> 0.25; default -> 0; };
         face = arcade ? Front.PLAIN : !l.flat && front < over ? Front.LOGGIA : front < over + (l.t == Tradition.HIGHLAND || l.t == Tradition.SAVANNA ? 0.12 : 0.34) ? Front.ORIELS : null;
-        int jut = arcade ? 2 : face != null || l.flat || !framed ? 0 : q < 0.45 ? 2 : q < 0.7 ? 1 : 0;
+        int jut = arcade ? 2 : face != null || l.flat || !framed ? 0 : q < 0.7 ? 1 : 0;   // the shutters need the row before it
         if (face == null) face = jut > 0 ? Front.JUT : !l.flat && k.roll(185) < 0.6 ? Front.BALCONIES : Front.PLAIN;
         gabled = !l.flat && !l.turf && w < 14 && k.roll(187) < (l.t == Tradition.INLAND || l.t == Tradition.NORTH_COAST || l.t == Tradition.HIGHLAND || l.t == Tradition.BOREAL ? 0.45 : 0.22);
         int n = v + 2 - (v == 2 ? 1 : 0);
@@ -316,7 +316,7 @@ final class Tenement {
         if (r.z0() < b.z0()) f.upToRoof(f.face(r, Direction.NORTH), y, l.boards, l.boardSlab);
         Face a = f.face(r.z0() < b.z0() ? r : b, Direction.NORTH);
         int c = a.n / 2, ridge = k.roofUnderY(a.px(c, 0), a.pz(c, 0));
-        for (int row = y + 1, half = c - 2; row + 1 < ridge && half > 0; row += 3, half -= l.pitch == 1 ? 5 : 2) for (int i = c - half / 2 * 2; i <= c + half; i += 2) if (i > 1 && i < a.n - 2 && Kit.full(a.at(i, row, 0)) && Kit.full(a.at(i, row + 1, 0))) a.set(i, row, 0, l.pane);
+        for (int row = y + 1, half = c - 2; row + 1 < ridge && half > 0; row += 3, half -= l.pitch == 1 ? 5 : 2) for (int i = c - half / 2 * 2; i <= c + half; i += 2) if (i > 1 && i < a.n - 2 && row + 1 < k.roofUnderY(a.px(i, -1), a.pz(i, -1)) && Kit.full(a.at(i, row, 0)) && Kit.full(a.at(i, row + 1, 0))) a.set(i, row, 0, l.pane);
         if (stepped) for (int i = 0; i < a.n; i++) {
             int m = Math.min(i, a.n - 1 - i) / 2 * 2 + 1, col = Math.min(m, a.n / 2), t = Math.max(k.roofTopY(a.px(col, 0), a.pz(col, 0)), y);
             for (int j = y; j <= t + 1; j++) if (j > k.roofUnderY(a.px(i, 0), a.pz(i, 0)) || j == t + 1) a.paint(i, j, g);
