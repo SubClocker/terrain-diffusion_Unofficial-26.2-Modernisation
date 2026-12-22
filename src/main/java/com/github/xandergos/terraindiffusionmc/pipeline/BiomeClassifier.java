@@ -1028,7 +1028,7 @@ public final class BiomeClassifier {
             case PINYON_JUNIPER_WOODLAND -> 0.2f * r(x.elev, 1800, 2500) + 0.1f * r(x.dry, 0.8f, 1f) - 0.15f; // gambel oak: higher
             // potholes: kettles in the hummocky till of the ice sheets' southern plains, nowhere else
             case MIXED_GRASS_PRAIRIE -> x.till < 0.3f ? NO : 0.35f * inv(x.relief, 10, 40);
-            case SALT_MARSH -> 0.6f * inv(x.elev, 0.3f * x.highWater, 0.7f * x.highWater) - 0.3f;             // mudflats: under water at every tide
+            case SALT_MARSH -> 0.6f * inv(x.elev, 0.08f * x.highWater, 0.4f * x.highWater) - 0.4f;            // mudflats: under water at every tide
             case OAK_SAVANNA -> prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.08f;                // barrens: sandy
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
             case LICHEN_WOODLAND -> NO;                                                                       // muskeg: see mire()
@@ -1084,10 +1084,13 @@ public final class BiomeClassifier {
         float d = Float.isNaN(x.seaDist) ? 960f * (1f - Math.min(1f, 2f * x.sea)) : x.seaDist;
         // waves undercut a steep shore and keep it bare; in fjords and sounds forest stands on all but the sheerest walls
         if (x.slope > 1.1f - 0.45f * r(x.exposure, 0.15f, 0.6f) && x.elev < 160f && d < 60f + x.elev) return SEA_CLIFFS;
-        // tidal flats: mud settles and plants hold it where the waves are small and the spring tides still come
-        if (x.exposure < Shore.SHELTERED + 0.05f * x.detail && x.elev < x.highWater && x.slope < 0.02f) {
-            if (x.tMin > 13f && x.t >= 20f && x.p > 700f) return MANGROVE_FOREST;
-            if (x.t >= 1f && x.t < 21f && x.dry > 0.5f) return SALT_MARSH;
+        // tidal flats: mud settles and plants hold it where the spring tides come over a sheltered or muddy shore, up to
+        // the back of the beach of an open one (at the water's edge the slope is that of the sea floor)
+        if (x.elev < x.highWater && (x.slope < 0.02f || d < 45f)
+                && (x.exposure < Shore.SHELTERED || d > Shore.beachWidth(x.exposure))) {
+            // mangroves stand no frost: from a coldest month of 16 degC in patches among the salt marsh, from 20 alone
+            if (x.tMin > 18f + 2f * Math.max(-1f, Math.min(1f, 2f * x.patch)) && x.p > 700f) return MANGROVE_FOREST;
+            if (x.t >= 1f && x.dry > 0.5f) return SALT_MARSH;
         }
         if (x.t < -6f || x.slope > 0.12f) return null;   // frozen coasts take the land biome
         float wb = Shore.beachWidth(x.exposure);

@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
 import com.github.xandergos.terraindiffusionmc.world.WorldGlacial;
 
 import java.util.LinkedHashMap;
@@ -170,6 +171,11 @@ public final class TopoIndices {
                 int k = missing.get(q), i0 = (bi0 + k / nj) * B - M, j0 = (bj0 + k % nj) * B - M;
                 if (full[k] && hasSea(crop(all, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
             }
+        java.util.List<java.util.List<Shore.Mouth>> mouths = new java.util.ArrayList<>();
+        for (int q = 0; q < m; q++) {
+            int k = missing.get(q), i0 = (bi0 + k / nj) * B - M, j0 = (bj0 + k % nj) * B - M;
+            mouths.add(full[k] && hasSea(crop(all, gW, i0 - gi, j0 - gj)) ? mouths(p, i0, j0) : java.util.List.of());
+        }
         boolean planet = p.planet() != null;
         long seed = p.glacialSeed();
         java.util.stream.IntStream.range(0, 2 * m).parallel().forEach(t -> {
@@ -179,7 +185,7 @@ public final class TopoIndices {
             float[] ground = crop(all, gW, bi * B - M - gi, bj * B - M - gj);
             if (index) out[k][0] = middle(twi(ground, N));
             else out[k][1] = shore(ground, lagoon[q], BarrierIslands.tideAmplitude(
-                    BarrierIslands.noisePos((bi + 0.5) * B, (bj + 0.5) * B, planet), seed));
+                    BarrierIslands.noisePos((bi + 0.5) * B, (bj + 0.5) * B, planet), seed), mouths.get(q));
         });
         for (int k : missing) {
             int bi = bi0 + k / nj, bj = bj0 + k % nj;
@@ -188,6 +194,23 @@ public final class TopoIndices {
                 CACHE.put(new Key(stamp, bi, bj), out[k].clone());
             }
         }
+        return out;
+    }
+
+    /** The mouths of large rivers in the sea near the N x N window at native (i0, j0), in its pixels. */
+    private static java.util.List<Shore.Mouth> mouths(WorldPipeline p, int i0, int j0) {
+        HydroNetwork hydro = p.hydro();
+        if (hydro == null) return java.util.List.of();
+        java.util.List<Shore.Mouth> out = new java.util.ArrayList<>();
+        final int C = HydroNetwork.CELL, far = 1 + (int) (Shore.Mouth.END / RES);
+        for (int ci = Math.floorDiv(i0 - far, C); ci <= Math.floorDiv(i0 + N + far, C); ci++)
+            for (int cj = Math.floorDiv(j0 - far, C); cj <= Math.floorDiv(j0 + N + far, C); cj++) {
+                HydroNetwork.Cell a = hydro.cell(ci, cj);
+                if (!a.isRiver() || a.dir() < 0 || !hydro.cell(a.receiverI(), a.receiverJ()).is(HydroNetwork.SEA)) continue;
+                // the coast is taken half way between the two cells' centres
+                Shore.Mouth m = Shore.Mouth.of(0.5f * C * (ci + a.receiverI() + 1) - i0, 0.5f * C * (cj + a.receiverJ() + 1) - j0, a.discharge());
+                if (m != null) out.add(m);
+            }
         return out;
     }
 
@@ -206,11 +229,11 @@ public final class TopoIndices {
     }
 
     /** The channels of a block that say where the sea is (the first one, the wetness index, stays empty). */
-    private static float[] shore(float[] ground, byte[] lagoon, float tide) {
+    private static float[] shore(float[] ground, byte[] lagoon, float tide, java.util.List<Shore.Mouth> mouths) {
         float[] d = new float[CHANNELS * B * B];
         java.util.Arrays.fill(d, SEA_DIST * B * B, (SEA_DIST + 1) * B * B, Shore.FAR);
         java.util.Arrays.fill(d, HIGH_WATER * B * B, (HIGH_WATER + 1) * B * B, Shore.DRY);
-        float[][] shore = Shore.of(ground, N, lagoon, tide);
+        float[][] shore = Shore.of(ground, N, lagoon, tide, mouths);
         if (shore != null)
             for (int r = 0; r < B; r++) {
                 System.arraycopy(shore[0], (r + M) * N + M, d, (SEA_DIST * B + r) * B, B);

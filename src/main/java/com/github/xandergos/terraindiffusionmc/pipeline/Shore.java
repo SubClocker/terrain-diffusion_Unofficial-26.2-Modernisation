@@ -15,12 +15,39 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * exposure. Nothing here changes the terrain.
  *
  * <p><b>Tides</b>: the spring high water stands {@link #SPRING} times the amplitude of the mean tide above the sea
- * ({@link BarrierIslands#tideAmplitude}, 0.2-1.4 m). It floods the land pixel by pixel from the sea over ground lower
- * than itself and loses {@link #LOSS} on its way to the friction of the marsh, so low ground behind a higher rim, or too
- * far inland, stays out of its reach.
+ * ({@link BarrierIslands#tideAmplitude}, 0.2-1.4 m). It comes ashore where the waves are small (E under
+ * {@link #SHELTERED}); elsewhere they pile the beach up to a berm that keeps it out. From there it floods the land pixel
+ * by pixel over ground lower than itself and loses {@link #LOSS} on its way to the friction of the marsh, so low ground
+ * behind a higher rim, or too far inland, stays out of its reach, while the lagoon side of a spit has its marsh.
+ *
+ * <p><b>River mouths</b>: large rivers bring mud faster than waves carry it off, and its banks damp the waves themselves
+ * (the Guianas, the Mississippi: Wright and Coleman 1973; Anthony et al. 2010; the river and wave ends of Galloway's
+ * deltas), so {@link Mouth}s lower the exposure of the shores around them.
  */
 final class Shore {
     private Shore() {
+    }
+
+    /**
+     * A river's mouth at row {@code i} and column {@code j} of a window (pixels) and the share of the waves its mud takes
+     * away there (0..1).
+     */
+    record Mouth(float i, float j, float mud) {
+        /** Discharge (m3/s) from which a river's mud is felt, and at which it takes most of the waves. */
+        private static final double Q0 = Math.log(200), Q1 = Math.log(3000);
+        /** Distance (m) from the mouth to which that holds in full, and where it ends (the mouth is known to half a cell). */
+        static final float FULL = 5000f, END = 11_500f;
+
+        static Mouth of(float i, float j, float discharge) {
+            float m = 0.85f * CoastStep.smoothstep(0f, 1f, (float) ((Math.log(Math.max(1f, discharge)) - Q0) / (Q1 - Q0)));
+            return m <= 0f ? null : new Mouth(i, j, m);
+        }
+
+        /** Share of the waves left at a pixel. */
+        float left(int pi, int pj) {
+            float d = 30f * (float) Math.hypot(pi - i, pj - j);
+            return d >= END ? 1f : 1f - mud * (1f - CoastStep.smoothstep(FULL, END, d));
+        }
     }
 
     /** Distance (m) reported where no sea is near. */
@@ -60,8 +87,9 @@ final class Shore {
      *
      * @param lagoon 1 per pixel of lagoon water behind a barrier; may be null
      * @param tide   amplitude (m) of the mean tide
+     * @param mouths of large rivers near by
      */
-    static float[][] of(float[] z, int n, byte[] lagoon, float tide) {
+    static float[][] of(float[] z, int n, byte[] lagoon, float tide, java.util.List<Mouth> mouths) {
         int nn = n * n;
         boolean[] sea = new boolean[nn];
         int ns = 0;
@@ -81,6 +109,7 @@ final class Shore {
                 if (!sea[p] || sea[p - 1] && sea[p + 1] && sea[p - n] && sea[p + n]) continue;
                 shore[p] = true;
                 e[p] = exposure(sea, n, i, j) * (lagoon != null && lagoon[p] != 0 ? LAGOON : 1f);
+                for (Mouth m : mouths) e[p] *= m.left(i, j);
                 cnt++;
             }
         }
@@ -110,31 +139,33 @@ final class Shore {
             double c = box(sc, n, i0, j0, i1, j1);
             ex[p] = c > 0 ? (float) (box(se, n, i0, j0, i1, j1) / c) : e[q];
         }
-        return new float[][]{dist, ex, highWater(z, sea, n, SPRING * tide)};
+        return new float[][]{dist, ex, highWater(z, sea, ex, n, SPRING * tide)};
     }
 
     /**
-     * Level (m) of a high water of {@code hw} m at each pixel it comes to: from the sea over every pixel lower than what
-     * is left of it (shortest way, 5-7 chamfer distances in buckets). The dry pixels along its edge get its level too, so
-     * the ground's finer detail decides there.
+     * Level (m) of a high water of {@code hw} m at each pixel it comes to: from the sea over the shores without a berm (by
+     * their exposure {@code ex}) and every pixel lower than what is left of it (shortest way, 5-7 chamfer distances in
+     * buckets). The dry pixels along its edge get its level too, so the ground's finer detail decides there.
      */
-    private static float[] highWater(float[] z, boolean[] sea, int n, float hw) {
+    private static float[] highWater(float[] z, boolean[] sea, float[] ex, int n, float hw) {
         int nn = n * n, last = (int) (REACH / 6f);   // a bucket per fifth of a pixel (6 m)
         float[] level = new float[nn];
         java.util.Arrays.fill(level, DRY);
         int[] way = new int[nn], next = new int[nn], head = new int[last + 8];
         java.util.Arrays.fill(way, Integer.MAX_VALUE);
         java.util.Arrays.fill(head, -1);
+        boolean[] tidal = tidal(sea, n);
         for (int p = 0; p < nn; p++) {
             if (!sea[p]) continue;
             level[p] = hw;
+            if (!tidal[p]) continue;
             way[p] = 0;
             next[p] = head[0];
             head[0] = p;
         }
         int[] prev = new int[nn];
         java.util.Arrays.fill(prev, -1);
-        for (int p = 0; p < nn; p++) if (sea[p] && next[p] >= 0) prev[next[p]] = p;
+        for (int p = 0; p < nn; p++) if (tidal[p] && next[p] >= 0) prev[next[p]] = p;
         for (int w = 0; w <= last; w++) {
             for (int p = head[w]; p >= 0; p = head[w]) {
                 head[w] = next[p];
@@ -148,7 +179,7 @@ final class Shore {
                     int ii = i + DI[k], jj = j + DJ[k];
                     if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
                     int q = ii * n + jj, v = w + (k < 4 ? 5 : 7);
-                    if (v > last || v >= way[q]) continue;
+                    if (v > last || v >= way[q] || sea[p] && ex[q] >= SHELTERED) continue;
                     if (way[q] != Integer.MAX_VALUE) {   // out of its old bucket
                         if (prev[q] >= 0) next[prev[q]] = next[q];
                         else head[way[q]] = next[q];
@@ -163,6 +194,37 @@ final class Shore {
             }
         }
         return level;
+    }
+
+    /** Fewest pixels (0.06 km2) of water inside a window that count as an arm of the sea; smaller ones are ponds. */
+    private static final int POND = 64;
+
+    /** The sea without the ponds: patches of ground below 0 m that lie wholly inside the window and are small. */
+    private static boolean[] tidal(boolean[] sea, int n) {
+        int nn = n * n;
+        boolean[] out = sea.clone(), seen = new boolean[nn];
+        int[] queue = new int[nn];
+        for (int s = 0; s < nn; s++) {
+            if (!sea[s] || seen[s]) continue;
+            int a = 0, b = 0;
+            boolean edge = false;
+            queue[b++] = s;
+            seen[s] = true;
+            while (a < b) {
+                int p = queue[a++], i = p / n, j = p % n;
+                edge |= i == 0 || j == 0 || i == n - 1 || j == n - 1;
+                for (int k = 0; k < 8; k++) {
+                    int ii = i + DI[k], jj = j + DJ[k];
+                    if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+                    int q = ii * n + jj;
+                    if (!sea[q] || seen[q]) continue;
+                    seen[q] = true;
+                    queue[b++] = q;
+                }
+            }
+            if (!edge && b < POND) for (int k = 0; k < b; k++) out[queue[k]] = false;
+        }
+        return out;
     }
 
     private static final int[] DI = {0, 0, 1, -1, 1, 1, -1, -1}, DJ = {1, -1, 0, 0, 1, -1, 1, -1};

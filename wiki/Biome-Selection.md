@@ -132,13 +132,14 @@ The coast biomes are as wide as the coast that makes them. Behind them the fores
 | Biome | Rule |
 |---|---|
 | Sea Cliffs | slope over 0.65 on an open shore (E ≥ 0.6), over 1.1 on a sheltered one (E ≤ 0.15), below 160 m, within 60 m plus the cliff's height of the sea |
-| Mangrove Forest | **tidal flat** (see below), Tc > 13 °C, T ≥ 20 °C, P > 700 mm |
-| Salt Marsh | tidal flat, T 1-21 °C, A > 0.5; Tidal Mudflats on its lowest ground, wet at every tide |
+| Mangrove Forest | **tidal flat** (see below), P > 700 mm, Tc over 16-20 °C: in patches among the salt marsh from 16 °C, everywhere from 20 °C |
+| Salt Marsh | every other tidal flat with T ≥ 1 °C and A > 0.5; Tidal Mudflats on its lowest ground, wet at every tide |
 | Shingle Beach | within the beach width, up to one block above the sea (at least 4 m), slope < 0.12, and T below about 6.5 °C, or a granite province, or a rugged coast (noise) |
 | Sandy Beach | the rest of the beach |
 | Coastal Dune Field | the belt behind an open sandy beach, below 12 m, relief under 25 m |
 
-- **Tidal flat**: a sheltered shore (E < 0.22), slope < 0.02, and ground the **spring high water** reaches. That water stands 1.4 times the amplitude of the mean tide above the sea. The amplitude is the regional field of [[Barrier Islands]], 0.2-1.4 m, so spring tides rise 0.3-2 m. The water comes over land from the sea, only across ground lower than itself, loses 0.25 m per km to friction, and is followed for 2.5 km. Low ground behind a higher rim stays dry land or fresh wetland.
+- **Tidal flat**: flat ground (slope < 0.02, or the first pixel at the water) that the **spring high water** reaches. It comes ashore only where the shore is sheltered (E < 0.22): waves on an open shore pile the beach up to a berm that keeps it out. Behind such a beach a marsh is possible only where the tide gets there by another way, through an inlet or round the end of a spit. That water stands 1.4 times the amplitude of the mean tide above the sea. The amplitude is the regional field of [[Barrier Islands]], 0.2-1.4 m, so spring tides rise 0.3-2 m. The water comes over land from the sea, only across ground lower than itself, loses 0.25 m per km to friction, and is followed for 2.5 km. Low ground behind a higher rim stays dry land or fresh wetland. Hollows of less than 0.06 km² below sea level are ponds and send out no tide.
+- **Mud of large rivers**: within 5 km of the mouth of a large river (fading out at 11.5 km) the waves count less, from nothing at 200 m³/s to 85 % less at 3000 m³/s, because banks of fluid mud damp them. So deltas and estuaries get marsh, mangroves and mudflats instead of sand (Wright and Coleman 1973, *AAPG Bulletin* 57; Anthony et al. 2010, *Earth-Science Reviews* 103). The two discharges and the distances are set by judgement.
 - **Beach width**: (40 + 90·E) m, narrower in pockets, at least 18 m. An open coast gets 80-130 m, a bay 20-40 m. Shores with E < 0.1 have no beach at all.
 - **Dune belt**: 40 to 120 m wide where E > 0.2-0.5, up to about three times that along some reaches (noise), none on sheltered, granite or cold coasts.
 - Frozen coasts (T below −6 °C) get no beach and take the land biome behind them.
@@ -451,7 +452,18 @@ What the numbers hide:
 
 Published totals are 6-8 % for wetlands and about 3 % for peatlands (Lehner and Döll 2004, *J. Hydrol.* 296; Xu et al. 2018, *Catena* 160).
 
-**Shores** were checked on 20 real coasts at 30 m against WorldCover, with an assumed amplitude of 0.7 m for the mean tide. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Two kinds of shore still differ from Earth's: the mud coasts beside the largest rivers (the Guianas, the Yukon delta), which the rules give sand because they know no sediment load, and steep forested sounds (British Columbia), a third of which they call cliffs.
+**Shores** were checked on 20 real coasts at 30 m against WorldCover, with an assumed amplitude of 0.7 m for the mean tide. Beaches come out 30-90 m wide (median per coast) and 60-130 m at their widest tenth. On an open sandy coast of the Gulf of Aden they line 98 % of the shore, where the real cover is 98 % bare sand; on a lagoon coast of the Gulf of Mexico there is no beach, and mangroves cover 71 % of the ground within 120 m of the sea, where the real cover is 80 % wetland; in the fjords of southern Chile there is neither beach nor cliff, and forest reaches the water as it does there. Steep forested sounds (British Columbia) still differ from Earth's: the rules call a third of them cliffs. On real ground without its rivers the mud coasts (the Guianas, the Yukon delta) come out sandy; in the game the rule for the mud of large rivers covers them.
+
+**Salt marsh and mangroves** were checked on 205 random pieces of the world's coast between 56° S and 62° N, each 7.7 km wide at 30 m, with the same tide of 0.7 m everywhere. Areas are scaled up to all coasts, in 1000 km² (90 % range of the sample in brackets):
+
+| | Mangroves | Salt marsh | with mudflats | Mangroves: right place | Marsh: right place |
+|---|---|---|---|---|---|
+| Earth, WorldCover | 175 (108-248) | 36 (15-64) | | | |
+| Earth, literature | 138-147 | 53-55 | | | |
+| Patches of noise (before) | 116 (85-150) | 14 (8-21) | 26 | 0.69 | 0.05 |
+| Shelter, tide and flat ground (now) | 129 (77-188) | 9 (3-16) | 18 | 0.90 | 0.82 |
+
+"Right place" is the correlation, over the pieces of coast, between the area the rules give and the real one. Of the ground the rules call mangrove, 86 % is mangrove on Earth (before 39 %). There is still only half as much salt marsh as there should be: on most of what is missing the tide does not get through in the 30 m elevation data, whose creeks and channels are blurred. Sources: Giri et al. 2011, *Global Ecol. Biogeogr.* 20 and Bunting et al. 2022, *Remote Sensing* 14 (mangroves); Mcowen et al. 2017, *Biodivers. Data J.* 5 and Worthington et al. 2024, *Global Ecol. Biogeogr.* 33 (marsh); Osland et al. 2017, *Ecol. Monogr.* 87 (mangroves and winter cold).
 
 **Borders read off the real Earth**: the forest gives way to tundra at Tw ≈ 12.2 °C in continental lowlands; savanna holds the majority up to A ≈ 2.3; continental grassland up to A ≈ 2.35 where T is 3-7 °C and ≈ 1.75 where it is 7-14 °C (ERA5 has about a tenth more rain than the gauges there, so the rules use slightly lower values).
 
