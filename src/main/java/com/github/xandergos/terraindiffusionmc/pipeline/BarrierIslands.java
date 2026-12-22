@@ -848,7 +848,7 @@ final class BarrierIslands {
                 double mz = (wi0 + a + 1.0) * LC * PX, mx = (wj0 + b + 1.0) * LC * PX;
                 if (f.rock(mx, mz) <= BiomeClassifier.VOLCANIC_ROCK) {
                     f.sample(mx, mz, v);
-                    if (2f * v.young - 1f <= 0.55f) continue;
+                    if (2f * v.young - 1f <= CoastEvolution.FRESH) continue;
                 }
                 any = true;
                 lava[a * n + b] = lava[a * n + b + 1] = lava[(a + 1) * n + b] = lava[(a + 1) * n + b + 1] = 1f;

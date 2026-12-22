@@ -374,19 +374,26 @@ final class CoastEvolution {
     /**
      * Metres of rock that waves wear back at native pixel (i, j) over {@link #STAND_YR}, by the rock the geology puts
      * there. Rates (m a year) after the table of cliff recession by rock of Sunamura (1983), as compiled by Carter
-     * (1988): granite 0.001, limestone 0.001 to 0.01, shale and flysch 0.01, Tertiary sediments 0.1 to 1. Lava is
-     * not in it and is taken as hard as limestone. They are of the order of the medians of 1530 cliffs (Premaillon et
+     * (1988): granite 0.001, limestone 0.001 to 0.01, shale and flysch 0.01, Tertiary sediments 0.1 to 1. Volcanic
+     * rock is not in it: lava is taken as hard as limestone, and round a young volcano, where ash and scoria lie
+     * between the flows, as soft as young sediment. Which rate goes to which province is this mod's choice. They are of the order of the medians of 1530 cliffs (Premaillon et
      * al. 2018: 0.03 hard, 0.1 medium, 0.23 weak), which are of cliffs known to wear.
      */
     static float wearM(PlanetMap pm, double i, double j) {
         double mx = j * 30.0, mz = i * 30.0;
-        BiomeClassifier.Province v = lava(pm).rock(mx, mz) > BiomeClassifier.VOLCANIC_ROCK
+        Volcanism.Field f = lava(pm);
+        BiomeClassifier.Province v = f.rock(mx, mz) > BiomeClassifier.VOLCANIC_ROCK
                 ? BiomeClassifier.Province.VOLCANIC : BiomeClassifier.basementProvince(mx, mz);
         if (pm != null && v != BiomeClassifier.Province.VOLCANIC) {
             double col = j / WorldPlanet.CELL_PX, row = i / WorldPlanet.CELL_PX;
             double[] belt = TectonicRelief.foldAt(pm, col, row);
             if (belt != null && Math.max(belt[0], belt[1]) >= 0.45) return 0.01f * STAND_YR;     // shales and quartzites
             if (TectonicRelief.volcanicRock(pm, col, row) > 0.5f) v = BiomeClassifier.Province.VOLCANIC;
+        }
+        if (v == BiomeClassifier.Province.VOLCANIC) {
+            Volcanism.Sample s = new Volcanism.Sample();
+            f.sample(mx, mz, s);
+            if (2f * s.young - 1f > FRESH) v = BiomeClassifier.Province.SOFT_SEDIMENT;
         }
         return STAND_YR * switch (v) {
             case GRANITE -> 0.001f;
@@ -395,6 +402,9 @@ final class CoastEvolution {
             default -> 0.01f;
         };
     }
+
+    /** Recent volcanism ({@link BiomeClassifier#volcanicIntensity}) above which fresh ash covers the ground. */
+    static final float FRESH = 0.55f;
 
     /** The volcanic rock of the pipeline's own world, as {@link BiomeClassifier#province} takes it of the game's. */
     static Volcanism.Field lava(PlanetMap pm) {
