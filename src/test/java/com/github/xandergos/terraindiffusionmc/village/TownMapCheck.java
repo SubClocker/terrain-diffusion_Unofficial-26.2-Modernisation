@@ -65,13 +65,13 @@ public class TownMapCheck {
             }
             byte[] good = Files.readAllBytes(f);
             int wrong = 0;
-            for (int n = 0; n < 300; n++) {   // cut short, or a byte changed: a map or none, never an error
+            for (int n = 0; n < 300; n++) {   // cut short, or a byte changed: no map, and never an error
                 byte[] q = n % 2 == 0 ? Arrays.copyOf(good, r.nextInt(good.length)) : good.clone();
                 if (n % 2 == 1) q[5 + r.nextInt(q.length - 5)] ^= (byte) (1 + r.nextInt(255));
                 Files.write(f, q);
                 try {
                     TownMap m = TownMap.of(77);
-                    if (n % 2 == 0 && m != null) wrong++;
+                    if (m != null) wrong++;
                 } catch (Throwable e) {
                     if (wrong++ == 0) e.printStackTrace(System.out);
                 }

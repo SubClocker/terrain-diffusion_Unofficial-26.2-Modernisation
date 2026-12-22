@@ -256,6 +256,7 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
             List<Building> l = new ArrayList<>();
             for (int n = in.readUnsignedShort(); n > 0; n--)
                 l.add(new Building(types[in.readUnsignedByte()], x + in.readShort(), z + in.readShort(), in.readUnsignedByte(), in.readUnsignedByte(), in.readUnsignedByte()));
+            if (in.read() >= 0) throw new IOException("too long");   // (the checksum is behind the end)
             return new TownMap(id, version, x, z, ground, land, List.copyOf(l));
         } catch (RuntimeException e) {
             throw new IOException("damaged", e);
