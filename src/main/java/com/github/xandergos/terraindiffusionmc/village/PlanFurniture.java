@@ -228,13 +228,13 @@ abstract class PlanFurniture extends PlanRenewal {
                     else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, pal.dressedSlab());
                     l.take(tx + dx, tz + dz);
                 }
-            Things.tree(l, tx, tz, qy, old, true, s.seed());
+            Things.tree(l, tx, tz, qy, old, Things.Age.OLD, Things.Use.SQUARE, s.seed());
         }
         if (green) for (int a = 0; a < 3 + n / 8; a++) {
             int x = qx0 + 4 + (int) (rand() * (qw - 8)), z = qz0 + 4 + (int) (rand() * (qh - 8));
             boolean ok = true;
             for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.taken(x + dx, z + dz)) ok = false;
-            if (ok) Things.tree(l, x, z, qy, Things.treeOf(pal, false, rand()), rand() < 0.4, SettlementIndex.mix(s.seed(), a, 5));
+            if (ok) Things.tree(l, x, z, qy, Things.treeOf(pal, false, rand()), rand() < 0.4 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.SQUARE, SettlementIndex.mix(s.seed(), a, 5));
         }
         Direction side = wide ? Direction.SOUTH : Direction.EAST;   // from the first long side into the square
         Direction al = SettlementPlanner.positive(side.getClockWise());
@@ -623,7 +623,7 @@ abstract class PlanFurniture extends PlanRenewal {
                 double h = w.r.heading(i);
                 for (int sd = -1; sd <= 1; sd += 2) {
                     int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
-                    if (l.free(x, z) && !l.taken(x, z)) Things.tree(l, x, z, t.ground(x, z), k, false, SettlementIndex.mix(s.seed(), x, z));
+                    if (l.free(x, z) && !l.taken(x, z)) Things.tree(l, x, z, t.ground(x, z), k, Things.ageOf(0, SettlementIndex.mix(s.seed(), x, z)), Things.Use.STREET, SettlementIndex.mix(s.seed(), x, z));
                 }
             }
         }

@@ -531,15 +531,45 @@ final class Things {
         };
     }
 
-    static void tree(Layout l, int x, int z, int y, Tree k, boolean old, long seed) {
+    enum Age { YOUNG, GROWN, OLD }
+
+    /** What a tree is there for, which decides how it is kept: pollarded on a square, in a row along a street, cut with a hedge. */
+    enum Use { SQUARE, STREET, AVENUE, HEDGE, YARD, ORCHARD, WOOD, WAYSIDE }
+
+    /**
+     * A planted tree: its foot, what it is, and the room it has.
+     *
+     * @param y     first block of the trunk
+     * @param room  free radius round the trunk up to the next wall or roof, at most {@link #ROOM}
+     * @param clear blocks that stay free of leaves and boughs above the foot: three over ways, two elsewhere
+     */
+    record Planting(int x, int y, int z, Tree kind, Age age, Use use, int room, int clear, long seed) {
+        boolean old() {
+            return age == Age.OLD;
+        }
+    }
+
+    static final int ROOM = 12;
+
+    /**
+     * Plants a tree. The only way by which a tree gets into a village, a road or a yard: the layout keeps it until everything
+     * else stands ({@link Layout#emit}), then finds out how much room it has and hands it to {@link Overlay#tree}.
+     */
+    static void tree(Layout l, int x, int z, int y, Tree k, Age age, Use use, long seed) {
         if (!l.t.in(x, z) || k == Tree.NONE) return;
         mark(l, x, z);
-        if (old && k == Tree.PLANE) {
+        if (age == Age.OLD && k == Tree.PLANE) {
             mark(l, x + 1, z);
             mark(l, x, z + 1);
             mark(l, x + 1, z + 1);
         }
-        tree(l.o, x, z, y, k, old, seed);
+        l.trees.add(new Planting(x, y, z, k, age, use, ROOM, 2, seed));
+    }
+
+    /** Old in {@code old} of the cases, else grown, one in seven young. */
+    static Age ageOf(double old, long seed) {
+        double v = u(seed, 11, 3);
+        return v < old ? Age.OLD : v > 0.86 ? Age.YOUNG : Age.GROWN;
     }
 
     /** Where the blocks of a tree go: {@code soft} only where nothing is yet. */
@@ -550,7 +580,16 @@ final class Things {
     }
 
     /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
-    static void tree(Put o, int x, int z, int y, Tree k, boolean old, long seed) {
+    static void tree(Put o, Planting t) {
+        int x = t.x, y = t.y, z = t.z;
+        Tree k = t.kind;
+        long seed = t.seed;
+        boolean old = t.old();
+        if (k == Tree.NONE) return;
+        if (t.use == Use.ORCHARD) {
+            small(o, t);
+            return;
+        }
         String log = switch (k) {
             case BIRCH -> "birch_log";
             case PINE -> "spruce_log";
@@ -640,6 +679,17 @@ final class Things {
                 blob(o, x, y + stem + (int) Math.round(rad * 0.55), z, rad * (lobes > 0 ? 0.75 : 1), rad * (lobes > 0 ? 0.6 : 0.8), leaf, seed + 9);
             }
         }
+    }
+
+    /** A fruit tree of an orchard, kept low and narrow. */
+    private static void small(Put o, Planting t) {
+        BlockState leaf = leaves(t.kind == Tree.PALM ? "jungle_leaves" : t.kind == Tree.ACACIA ? "acacia_leaves" : (t.seed & 3) == 0 ? "flowering_azalea_leaves" : "oak_leaves");
+        BlockState trunk = b(t.kind == Tree.PALM ? "jungle_log" : t.kind == Tree.ACACIA ? "acacia_log" : "oak_log");
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++)
+                for (int q = 2; q <= 3; q++) o.soft(t.x + dx, t.y + q, t.z + dz, leaf);
+        o.soft(t.x, t.y + 4, t.z, leaf);
+        for (int q = 0; q < 3; q++) o.set(t.x, t.y + q, t.z, trunk);
     }
 
     private static void disc(Put o, int cx, int y, int cz, double r, BlockState leaf, long seed, double gaps) {

@@ -37,6 +37,8 @@ final class Layout {
     /** Something stands here. */
     final boolean[] taken;
     final Overlay o;
+    /** The trees planted so far; they are drawn last ({@link #emit}). */
+    java.util.List<Things.Planting> trees = new java.util.ArrayList<>();
     /** Half step of earth and gravel roads. */
     BlockState sill = Blocks.COBBLESTONE_SLAB.defaultBlockState();
 
@@ -69,6 +71,7 @@ final class Layout {
         o.t = b;
         n.now = now;
         n.sill = sill;
+        n.trees = trees;
         for (int z = 0; z < t.h; z++) {
             int from = z * t.w, to = b.i(t.x0, t.z0 + z);
             Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
@@ -100,6 +103,7 @@ final class Layout {
         Layout n = new Layout(t, o);
         n.now = now;
         n.sill = sill;
+        n.trees = trees;
         Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
         for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
         return n;
@@ -203,6 +207,22 @@ final class Layout {
                 o.column(wx, wz, level, s, fill[i], walk(k) ? 4 : 2);
                 if (odd && slab != null) o.soft(wx, level, wz, slab);
             }
+        for (Things.Planting p : trees) o.tree(measured(p));
+        trees = new java.util.ArrayList<>();
+    }
+
+    /** A tree with the room it really has: how far off the next house stands, and whether people pass under it. */
+    private Things.Planting measured(Things.Planting p) {
+        int R = Things.ROOM, crown = Things.crown(p.kind(), p.old()) + 1, room = R * R;
+        boolean pass = false;
+        for (int dz = -R; dz <= R; dz++)
+            for (int dx = -R; dx <= R; dx++) {
+                byte k = at(p.x() + dx, p.z() + dz);
+                int d = dx * dx + dz * dz;
+                if (k == PLOT) room = Math.min(room, d);
+                else if (walk(k) && d <= crown * crown) pass = true;
+            }
+        return new Things.Planting(p.x(), p.y(), p.z(), p.kind(), p.age(), p.use(), Math.max(1, (int) Math.sqrt(room) - 1), pass ? 3 : 2, p.seed());
     }
 
     // ------------------------------------------------------------------------------------------------- noise

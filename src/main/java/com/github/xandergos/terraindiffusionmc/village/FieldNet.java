@@ -56,8 +56,8 @@ final class FieldNet {
     record Gate(double x, double z, double nx, double nz, double from, double to) {
     }
 
-    /** A tree in a hedge, on a bank or in a wood: where, its kind's draw, whether it is an old one. */
-    record Tree(int x, int z, double kind, boolean old, long seed) {
+    /** A tree in a hedge, on a bank or in a wood: where, its kind's draw, whether it is an old one and in a wood. */
+    record Tree(int x, int z, double kind, boolean old, boolean wood, long seed) {
     }
 
     static final int S = 4;
@@ -971,7 +971,7 @@ final class FieldNet {
             double u = SettlementIndex.unit(q);
             if (f.wood) {
                 // one to about 30 square blocks, never two side by side
-                if ((a + x0 & 1) == 0 && (b + z0 & 1) == 0 || u < 0.12) add(x(i) + jitter(q, 1), z(i) + jitter(q, 2), q, u < 0.35);
+                if ((a + x0 & 1) == 0 && (b + z0 & 1) == 0 || u < 0.12) add(x(i) + jitter(q, 1), z(i) + jitter(q, 2), q, u < 0.35, true);
                 continue;
             }
             boolean edge = false, wet = false;
@@ -983,8 +983,8 @@ final class FieldNet {
                 int e = (a >> 1) + c, o = (b >> 1) + d;
                 if (e >= 0 && o >= 0 && e < walk.n && o < walk.n && walk.water(o * walk.n + e) == Country.RIVER) wet = true;
             }
-            if (edge && every > 0 && u < 1.35 * S / every) add(x(i) + 2 + 0.4 * jitter(q, 1), z(i) + 2 + 0.4 * jitter(q, 2), q, (q >>> 40 & 3) != 0);
-            else if (wet && u < 0.24) add(x(i) + jitter(q, 1), z(i) + jitter(q, 2), q, false);
+            if (edge && every > 0 && u < 1.35 * S / every) add(x(i) + 2 + 0.4 * jitter(q, 1), z(i) + 2 + 0.4 * jitter(q, 2), q, (q >>> 40 & 3) != 0, false);
+            else if (wet && u < 0.24) add(x(i) + jitter(q, 1), z(i) + jitter(q, 2), q, false, false);
         }
     }
 
@@ -992,10 +992,10 @@ final class FieldNet {
         return 2.4 * (SettlementIndex.unit(SettlementIndex.mix(q, 7, k)) - 0.5);
     }
 
-    private void add(double x, double z, long q, boolean old) {
+    private void add(double x, double z, long q, boolean old, boolean wood) {
         for (Gate t : gates) if (Math.hypot(t.x - x, t.z - z) < 5.5) return;
         for (int i = trees.size() - 1; i >= 0 && i > trees.size() - 120; i--) if (Math.hypot(trees.get(i).x - x, trees.get(i).z - z) < 4) return;
         if (line(x, z)[0] < 3.2) return;
-        trees.add(new Tree((int) Math.floor(x), (int) Math.floor(z), SettlementIndex.unit(SettlementIndex.mix(q, 7, 9)), old, q));
+        trees.add(new Tree((int) Math.floor(x), (int) Math.floor(z), SettlementIndex.unit(SettlementIndex.mix(q, 7, 9)), old, wood, q));
     }
 }

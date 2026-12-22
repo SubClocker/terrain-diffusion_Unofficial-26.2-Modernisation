@@ -480,19 +480,26 @@ final class Fields {
             for (Homestead f : farms) for (int d = 0; d < 9; d++) farm |= f.takes(t.x() + shift + 3 * (d % 3 - 1), t.z() + 3 * (d / 3 - 1));
             if (farm) continue;
             int y = g.g[i];
-            Things.tree(new Things.Put() {
-                @Override public void set(int x, int e, int z, BlockState b) {
-                    if (sink.writable(x, z)) sink.set(x, e, z, b);
-                }
-
-                @Override public void soft(int x, int e, int z, BlockState b) {
-                    if (!sink.writable(x, z) || !sink.get(x, e, z).isAir()) return;
-                    int a = (z - z0 + M) * N + x - x0 + M;
-                    if (e < y + 3 && at[a] == LANE) return;
-                    sink.set(x, e, z, b.hasProperty(LeavesBlock.PERSISTENT) ? b.setValue(LeavesBlock.PERSISTENT, true) : b);
-                }
-            }, t.x(), t.z(), y, k, t.old(), t.seed());
+            int room = 4;
+            while (room < Things.ROOM && !p.builtNear(t.x(), t.z(), room + 2)) room += 2;
+            plant(new Things.Planting(t.x(), y, t.z(), k, t.old() ? Things.Age.OLD : Things.ageOf(0, t.seed()), t.wood() ? Things.Use.WOOD : Things.Use.HEDGE, room, 3, t.seed()));
         }
+    }
+
+    /** Every tree of the land comes through here; the part of it that lies in the chunk is drawn. */
+    private void plant(Things.Planting t) {
+        Things.tree(new Things.Put() {
+            @Override public void set(int x, int e, int z, BlockState b) {
+                if (sink.writable(x, z)) sink.set(x, e, z, b);
+            }
+
+            @Override public void soft(int x, int e, int z, BlockState b) {
+                if (!sink.writable(x, z) || !sink.get(x, e, z).isAir()) return;
+                int a = (z - z0 + M) * N + x - x0 + M;
+                if (e < t.y() + t.clear() && at[a] == LANE) return;
+                sink.set(x, e, z, b.hasProperty(LeavesBlock.PERSISTENT) ? b.setValue(LeavesBlock.PERSISTENT, true) : b);
+            }
+        }, t);
     }
 
     /** What stands in the hedges and small woods of a region. */
@@ -672,14 +679,14 @@ final class Fields {
     private void orchardTree(int x, int z, int s) {
         int lx = x & 15, lz = z & 15;
         if (Math.floorMod(x, 5) != 2 || Math.floorMod(z, 5) != 2 || lx == 0 || lx == 15 || lz == 0 || lz == 15) return;
-        BlockState log = p.palette.log(), leaves = (SettlementIndex.mix(seed, x, z) & 3) == 0 ? Blocks.FLOWERING_AZALEA_LEAVES.defaultBlockState() : Blocks.OAK_LEAVES.defaultBlockState();
-        if (p.palette.wood().equals("jungle") || p.palette.wood().equals("acacia")) leaves = p.palette.leaves();
-        leaves = leaves.setValue(LeavesBlock.PERSISTENT, true);
-        for (int dz = -1; dz <= 1; dz++)
-            for (int dx = -1; dx <= 1; dx++)
-                for (int y = s + 2; y <= s + 3; y++) if (sink.get(x + dx, y, z + dz).isAir()) sink.set(x + dx, y, z + dz, leaves);
-        sink.set(x, s + 4, z, leaves);
-        for (int y = s; y < s + 3; y++) sink.set(x, y, z, log);
+        Things.Tree k = switch (p.palette.tradition()) {
+            case SAVANNA -> Things.Tree.ACACIA;
+            case TROPICS -> Things.Tree.PALM;
+            case COAST, DESERT -> (seed & 1) == 0 ? Things.Tree.OLIVE : Things.Tree.FRUIT;
+            default -> Things.Tree.FRUIT;
+        };
+        long h = SettlementIndex.mix(seed, x, z);
+        plant(new Things.Planting(x, s, z, k, Things.ageOf(0, h), Things.Use.ORCHARD, 2, 2, h));
     }
 
     /** A crop by the plan's climate weights, one to a strip, at a mid-season age. */

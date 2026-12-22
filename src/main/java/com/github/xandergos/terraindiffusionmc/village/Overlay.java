@@ -105,6 +105,11 @@ final class Overlay implements Things.Put {
         for (int y = Math.min(top, t.g[t.i(x, z)] - 1) - 2; y <= top; y++) set(x, y, z, s);
     }
 
+    /** Every tree of a village or a road comes through here. */
+    void tree(Things.Planting p) {
+        Things.tree(this, p);
+    }
+
     void sign(int x, int y, int z, BlockState s, String... lines) {
         if (!t.in(x, z)) return;
         set(x, y, z, s);

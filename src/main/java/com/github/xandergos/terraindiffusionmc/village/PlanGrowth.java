@@ -1815,7 +1815,7 @@ abstract class PlanGrowth extends PlanReach {
                     for (Direction d : Direction.Plane.HORIZONTAL) {
                         int ux = x + d.getStepX() * q, uz = z + d.getStepZ() * q;
                         if (!clear(ux - 1, uz - 1, 4, 4, Layout.NONE)) continue;
-                        Things.tree(l, ux, uz, t.ground(ux, uz), Things.treeOf(pal, true, rand()), true, s.seed());
+                        Things.tree(l, ux, uz, t.ground(ux, uz), Things.treeOf(pal, true, rand()), Things.Age.OLD, Things.Use.SQUARE, s.seed());
                         for (int dz = -1; dz <= 2; dz++) for (int dx = -1; dx <= 2; dx++) l.claim(ux + dx, uz + dz, Layout.THING, 2 * t.ground(ux + dx, uz + dz), 0);
                         return;
                     }

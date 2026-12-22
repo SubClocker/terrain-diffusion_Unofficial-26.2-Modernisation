@@ -333,7 +333,7 @@ final class Boundaries {
                 for (int q = 0; q < h; q++) l.o.set(x, from + q, z, leaf);
                 // now and then a tree was left to grow in it
                 if (cls[i] != FRONT && Math.floorMod(SettlementIndex.mix(seed, x, z), 19L) == 0 && room(i, 4))
-                    Things.tree(l, x, z, from, Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(seed + 3, x, z))), false, SettlementIndex.mix(seed + 4, x, z));
+                    Things.tree(l, x, z, from, Things.treeOf(pal, false, SettlementIndex.unit(SettlementIndex.mix(seed + 3, x, z))), Things.ageOf(0, SettlementIndex.mix(seed + 4, x, z)), Things.Use.HEDGE, SettlementIndex.mix(seed + 4, x, z));
             }
             case LOW -> {
                 int from = Math.max(y, t.g[i]);
