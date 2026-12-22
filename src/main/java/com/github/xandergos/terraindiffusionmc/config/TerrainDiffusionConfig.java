@@ -149,6 +149,14 @@ public final class TerrainDiffusionConfig {
     public static final boolean DEFAULT_WERNER_DUNES = false;
 
     /**
+     * Whether the ground between the terrain model's 30 m pixels is shaped by soil creep, running water and the beds
+     * and joints of the rock (see {@code pipeline.HillRelief}; scale 3 and up) instead of drawn gullies and noise.
+     */
+    public static boolean hillRelief() {
+        return readBoolean("worldgen.hill_relief", true);
+    }
+
+    /**
      * Whether scree and talus lie where rockfall from the cliffs lands (sources, energy-line runout, fall sorting and a
      * talus wedge at the cliff foot; see {@code pipeline.Talus}) instead of on every slope of 35-43 degrees.
      */

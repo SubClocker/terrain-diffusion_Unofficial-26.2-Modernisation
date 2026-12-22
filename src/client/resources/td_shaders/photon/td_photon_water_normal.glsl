@@ -6,10 +6,13 @@
     (td_wave_context); without them (another caller) they are estimated.
 */
 #include "/include/td/td_photon_waves.glsl"
+#include "/include/td/td_photon_river.glsl"
 
 TdWaveState td_wave_state;
 bool td_wave_state_ready = false;
 float td_wave_skylight = 1.0;
+float td_wave_air = 0.0;          // bubbles in the water, 0..1
+float td_wave_foam_light = 1.0;   // how bright the foam is here
 
 bool td_wave_applies(vec3 flat_normal, bool flowing_water) {
     return td_waves_on() && !flowing_water && abs(flat_normal.y) > 0.99;
@@ -19,6 +22,8 @@ void td_wave_context(vec3 scene_pos, mat3 tbn, float footprint, float depth_bloc
     td_wave_context(scene_pos, tbn, footprint, depth_blocks);
     td_wave_skylight = skylight;
     td_wave_state_ready = false;
+    td_wave_air = 0.0;
+    td_wave_foam_light = 1.0;
 }
 
 float td_wave_surface_y() {
@@ -54,6 +59,9 @@ vec2 get_water_parallax_coord(
     bool flowing_water
 ) {
     vec3 dir = td_wave_tbn * tangent_dir;   // view direction in the world
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    if (td_surf_on()) return coord;
+#endif
     if (!td_waves_on() || flowing_water || !td_wave_has_context || abs(td_wave_tbn[2].y) < 0.99) {
         return td_photon_get_water_parallax_coord(tangent_dir, coord, flow_dir, flowing_water);
     }
@@ -82,6 +90,115 @@ vec2 get_water_parallax_coord(
     return coord - (vec3(o.x, 0.0, o.y) * td_wave_tbn).xy;
 }
 
+void td_wave_footprint_ensure() {
+    if (td_wave_footprint > 0.0) return;
+    vec3 v = td_wave_scene;
+    float d = length(v);
+    td_wave_footprint = d * 0.0015 / max(abs(v.y) / max(d, 1e-3), 0.002);
+}
+
+/*
+    Slopes of the wind's own ripples on running water. They ride on the current (the Doppler shift: phase in the
+    water's frame, two copies half a cycle apart like the boils), and against it they are held up and steepen
+    (Longuet-Higgins and Stewart 1961; Peregrine 1976): with r the current along a wave over its own speed,
+    c / c0 = s = (1 + (1 + 4 r)^(1/2)) / 2 and a / a0 = (s (s + 2 r))^(-1/2), until at r = -1/4 it stands still and breaks.
+*/
+vec2 td_river_wind(TdWaveState st, vec2 p, vec2 flow, float footprint, out float mss) {
+    mss = 0.0;
+    if (st.calm) return vec2(0.0);
+    float mpb = td_wave_mpb(), f = max(footprint, 1e-4);
+    float ph = fract(uRiverBox.w), ph2 = fract(uRiverBox.w + 0.5);
+    float w1 = 1.0 - abs(2.0 * ph - 1.0), w2 = 1.0 - w1, norm = 1.0 / sqrt(w1 * w1 + w2 * w2);
+    vec2 p1 = p - flow * ((ph - 0.5) * TD_RIVER_CYCLE), p2 = p - flow * ((ph2 - 0.5) * TD_RIVER_CYCLE);
+    vec2 grad = vec2(0.0);
+    int n = td_wave_sea_count(), nr = td_wave_ripple_count(), base = int(uWaveSets.x);
+    for (int i = 0; i < n + nr; i++) {
+        bool ripple = i >= n;
+        int at = ripple ? base + i - n : i;
+        vec4 m = td_wave_m(at);
+        if (m.y < 2.0 * f) { if (ripple) break; i = n - 1; continue; }
+        if (m.y > 4.0) continue;   // (a river's fetch raises no longer ones)
+        vec4 k = td_wave_k(at);
+        float kl = length(k.xy);
+        if (kl < 1e-6) continue;
+        vec2 d = k.xy / kl;
+        float a = ripple ? td_wave_amp_ripple(st, k, d, m, mpb) : td_wave_amp_sea(st, k, d, m, mpb).x;
+        float r = dot(flow, d) * kl / max(k.w, 1e-3);
+        if (r <= -0.249) continue;
+        float s = 0.5 + 0.5 * sqrt(1.0 + 4.0 * r);
+        a *= min(1.0 / sqrt(max(s * (s + 2.0 * r), 0.2)), 2.2) * smoothstep(-0.249, -0.20, r) * smoothstep(2.0 * f, 4.0 * f, m.y);
+        float ka = kl * a;
+        grad += ka * d * ((w1 * cos(dot(k.xy, p1) + k.z) + w2 * cos(dot(k.xy, p2) + k.z)) * norm);
+        mss += 0.5 * ka * ka;
+    }
+    return grad;
+}
+
+// Running water: its own ripples, boils, standing waves and white water (td_photon_river.glsl), and the wind's.
+vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
+    td_wave_footprint_ensure();
+    float foam, light;
+    vec2 relief;
+    vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_world(td_wave_scene.xz), td_wave_footprint, foam, relief, light);
+    td_wave_ensure(td_wave_scene + cameraPosition, skylight);
+    float mss;
+    vec2 wind = td_river_wind(td_wave_state, td_wave_p(td_wave_scene.xz), river.flow, td_wave_footprint, mss);
+    grad = (grad + wind * (1.0 - 0.7 * foam)) * WATER_WAVE_STRENGTH + relief;
+    vec3 n = flat_normal * sign(flat_normal.y);
+    n = normalize(vec3(n.x / max(n.y, 0.3) - grad.x, 1.0, n.z / max(n.y, 0.3) - grad.y));
+    n = normalize(mix(vec3(0.0, 1.0, 0.0), n, river.on));
+    td_wave_foam = foam * river.on * clamp(uWaveCtl.x, 0.0, 1.0);
+    td_wave_foam_light = light;
+    td_wave_air = clamp(1.3 * river.white, 0.0, 1.0) * river.on;
+    td_wave_roughness = sqrt(0.002 * 0.002 + 0.004 * smoothstep(0.1, 0.6, td_wave_footprint) * min(length(river.flow), 4.0));
+    if (flat_normal.y < 0.0) n = -n;
+    return n * td_wave_tbn;
+}
+
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+// The surf mesh: its own shape, the sea's ripples on it, its foam.
+vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
+    vec3 n0 = normalize(td_surf_normal);
+    if (dot(n0, td_wave_scene) > 0.0) n0 = -n0;   // (seen from under water)
+    td_wave_footprint_ensure();
+    if (td_surf1.w > 0.5) {
+        td_wave_foam = 1.0;
+        td_wave_foam_light = 1.05;
+        td_wave_roughness = 0.6;
+        return n0 * td_wave_tbn;
+    }
+    td_wave_ensure(world_pos, 1.0);
+    // the long waves are the mesh's own: what is left are the short ones
+    TdWaveState st = td_wave_state;
+    float keep = clamp(1.0 - 4.0 * td_surf0.w, 0.0, 1.0);
+    st.norm_ws *= mix(0.06, 1.0, keep);
+    st.norm_sw *= keep;
+    TdWaveSurface s = td_wave_surface(st, td_wave_p(td_wave_scene.xz + td_surf_warp(td_wave_scene.xz) * (1.0 - keep)), td_wave_footprint);
+    vec2 g = -s.normal.xz / max(s.normal.y, 0.2);
+    g = mix(g, 0.62 * g + td_surf_ripples(td_wave_scene.xz, 0.75 * sqrt(s.mss), td_wave_footprint), 1.0 - keep);
+    // (the wave's face is stretched smooth as it stands up)
+    g *= 1.0 - 0.65 * smoothstep(0.10, 0.45, 1.0 - n0.y);
+    vec2 relief;
+    float light;
+    float foam = td_surf_foam(td_wave_scene.xz, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
+    g = mix(g, g * 0.3, foam) - relief;
+    // the slopes laid onto the mesh's surface
+    vec3 t = normalize(vec3(n0.y, -n0.x, 0.0) + vec3(1e-4, 0.0, 0.0)), b = normalize(cross(t, n0));
+    vec3 n = normalize(n0 - t * g.x * sign(t.x + 1e-5) - b * g.y * sign(b.z + 1e-5));
+    n = td_surf_streaks(n, n0, td_wave_footprint);
+    // no facet that is seen turns away from the viewer
+    vec3 v = normalize(td_wave_scene);
+    n = normalize(n - v * max(dot(n, v) + 0.04, 0.0));
+    td_wave_foam = foam;
+    td_wave_foam_light = light;
+    td_wave_air = td_surf0.y;
+    float u = length(st.sea.u10);
+    float mss_total = (0.003 + 5.12e-3 * u) * st.onset * WATER_WAVE_STRENGTH * WATER_WAVE_STRENGTH;
+    td_wave_roughness = sqrt(0.002 * 0.002 + max(mss_total - s.mss, 0.0));
+    return n * td_wave_tbn;
+}
+#endif
+
 vec3 get_water_normal(
     vec3 world_pos,
     vec3 flat_normal,
@@ -90,6 +207,13 @@ vec3 get_water_normal(
     float skylight,
     bool flowing_water
 ) {
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    if (td_surf_on()) return td_surf_water_normal(world_pos, flat_normal, skylight);
+#endif
+    if (td_waves_on() && td_wave_has_context && abs(flat_normal.y) > 0.5) {
+        TdRiver river = td_river(td_wave_scene.xz);
+        if (river.on > 0.0) return td_river_water_normal(river, flat_normal, skylight);
+    }
     if (!td_wave_applies(flat_normal, flowing_water)) {
         return td_photon_get_water_normal(world_pos, flat_normal, coord, flow_dir, skylight, flowing_water);
     }
@@ -97,7 +221,12 @@ vec3 get_water_normal(
     vec2 xz = td_wave_scene.xz + td_wave_offset;
     TdWaveSurface s = td_wave_surface(td_wave_state, td_wave_p(xz), td_wave_footprint);
     vec3 n = flat_normal.y < 0.0 ? -s.normal : s.normal;
-    td_wave_foam = td_wave_foam_cover(td_wave_state, s, td_wave_p(xz), td_wave_world(xz));
+    float cover = td_wave_foam_cover(td_wave_state, s, td_wave_p(xz), td_wave_world(xz));
+    // (the pattern of the foam: threads and holes where it is thin)
+    vec2 relief;
+    td_wave_foam = cover > 0.004 ? max(td_foam(xz, cover, td_wave_footprint, relief, td_wave_foam_light), cover * cover) : 0.0;
+    if (td_wave_foam > 0.0) n = normalize(n - vec3(relief.x, 0.0, relief.y) * td_wave_foam * sign(n.y));
+    td_wave_air = clamp(1.5 * cover, 0.0, 1.0);
     // the slopes of the waves left out: Cox & Munk's total for the wind, less what is drawn
     float u = length(td_wave_state.sea.u10);
     float mss_total = (0.003 + 5.12e-3 * u) * td_wave_state.onset * WATER_WAVE_STRENGTH * WATER_WAVE_STRENGTH;
@@ -111,7 +240,18 @@ void td_wave_material(inout Material material, inout float alpha) {
     if (td_wave_roughness < 0.0) return;
     float foam = td_wave_foam;
     material.roughness = mix(max(material.roughness, td_wave_roughness), 0.6, foam);
-    material.albedo = mix(material.albedo, vec3(0.8), foam);
+    // water full of bubbles sends light back, pale green
+    float air = td_wave_air * (1.0 - foam);
+    material.albedo = mix(material.albedo, TD_AERATED, 0.75 * air);
+    alpha = mix(alpha, 0.75, 0.75 * air);
+#if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    float sandy = td_surf_turbid();
+    material.albedo = mix(material.albedo, TD_SANDY, sandy);
+    alpha = max(alpha, sandy);
+#endif
+    // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
+    // foam keeps the same step above it)
+    material.albedo = mix(material.albedo, vec3(0.69, 0.705, 0.71) * td_wave_foam_light, foam);
     alpha = mix(alpha, 1.0, foam);
 }
 
