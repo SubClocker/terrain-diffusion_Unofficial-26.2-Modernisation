@@ -1,6 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.trees;
 
-import com.github.xandergos.terraindiffusionmc.trees.block.BranchBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.TrunkBlock;
@@ -131,7 +131,9 @@ public final class TreeFelling {
         wood.addAll(own.keySet());
         wood.add(foot.asLong());
         TreeCells.leaves(level, wood, leaves);
-        if (leaves.isEmpty() && (form.arch == TreeForm.Arch.LEADER || form.arch == TreeForm.Arch.PALM) && form.flag("sprouts") == 0) {
+        boolean crowns = false;
+        for (BlockState s : up.values()) crowns |= s.getBlock() instanceof CrownBlock;
+        if (leaves.isEmpty() && !crowns && (form.arch == TreeForm.Arch.LEADER || form.arch == TreeForm.Arch.PALM) && form.flag("sprouts") == 0) {
             LivingTrees.remove(level, foot, tree);
             return;
         }

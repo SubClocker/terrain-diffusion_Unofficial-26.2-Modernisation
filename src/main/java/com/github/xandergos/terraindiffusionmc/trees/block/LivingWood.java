@@ -31,6 +31,9 @@ public final class LivingWood {
             bark.stripped = bare;
         }
         new LivingWood("weathered", "stripped_spruce_log", "stripped_pale_oak_log", "stripped_pale_oak_log_top", 0xB4AEA6, true, SoundType.WOOD);
+        new LivingWood("palm", "jungle_log", "terrain-diffusion-mc:block/palm_bark", "jungle_log_top", 0xC9BBA6, false, SoundType.WOOD);
+        new LivingWood("palm_boots", "jungle_log", "terrain-diffusion-mc:block/palm_boots", "jungle_log_top", 0xA68A6B, false, SoundType.WOOD);
+        new LivingWood("fern", "jungle_log", "terrain-diffusion-mc:block/palm_boots", "jungle_log_top", 0x6E5540, false, SoundType.WOOD);
         new LivingWood("charred", "", "dark_oak_log", "dark_oak_log_top", 0x6A6460, true, SoundType.WOOD);
     }
 
@@ -47,6 +50,8 @@ public final class LivingWood {
     private LivingWood stripped;
     BranchBlock branch;
     TrunkBlock trunk;
+    /** Stem of palms, which have neither branches nor trunks of other trees ({@link #thick} false). */
+    PalmTrunkBlock palm;
 
     private LivingWood(String id, String log, String bark, String end, int tint, boolean thick, SoundType sound) {
         this.id = id;
@@ -92,6 +97,15 @@ public final class LivingWood {
 
     public TrunkBlock trunk() {
         return trunk;
+    }
+
+    public PalmTrunkBlock palm() {
+        return palm;
+    }
+
+    /** The blocks this wood comes in. */
+    public List<LivingWoodBlock> blocks() {
+        return palm != null ? List.of(palm) : List.of(branch, trunk);
     }
 
     /** The log block whose look and drops this wood has. */

@@ -169,6 +169,7 @@ public final class FloraCatalogue {
                 try {
                     Species s = parse(line, c.all.size());
                     c.all.add(s);
+                    c.byId.put(s.id, s);
                     c.byLayer.get(s.layer).add(s);
                 } catch (RuntimeException e) {
                     throw new IllegalStateException(FILE + ":" + lineNo + ": " + e.getMessage(), e);

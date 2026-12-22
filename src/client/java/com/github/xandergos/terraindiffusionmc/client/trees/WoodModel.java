@@ -76,6 +76,14 @@ public final class WoodModel implements BlockStateModel {
         m.level = null;
     }
 
+    /** Where the leaves of the crown at pos spring from ({@link BranchMesh#heart}). */
+    static void heart(BlockGetter level, BlockPos pos, float[] at) {
+        Mesher m = MESHER.get();
+        m.level = level;
+        m.mesh.heart(m, pos.getX(), pos.getY(), pos.getZ(), at);
+        m.level = null;
+    }
+
     @Override
     public void emitQuads(QuadEmitter out, BlockAndTintGetter level, BlockPos pos, BlockState s, RandomSource random,
                           Predicate<@Nullable Direction> cull) {
@@ -115,7 +123,7 @@ public final class WoodModel implements BlockStateModel {
         output.addAll(a);
     }
 
-    private record Part(List<BakedQuad> quads, Material.Baked particleMaterial) implements BlockStateModelPart {
+    record Part(List<BakedQuad> quads, Material.Baked particleMaterial) implements BlockStateModelPart {
         @Override
         public List<BakedQuad> getQuads(@Nullable Direction direction) {
             return direction == null ? quads : List.of();

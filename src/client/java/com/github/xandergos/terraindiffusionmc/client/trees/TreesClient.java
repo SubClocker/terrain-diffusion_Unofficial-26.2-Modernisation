@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.trees;
 
+import com.github.xandergos.terraindiffusionmc.mixin.client.TreeSpriteSourcesAccessor;
 import com.github.xandergos.terraindiffusionmc.trees.FallingTree;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
@@ -18,14 +19,19 @@ public final class TreesClient {
     }
 
     public static void init() {
+        TreeSpriteSourcesAccessor.terrainDiffusion$treeSources().put(CrownSprites.TYPE, CrownSprites.CODEC);
         ModelLoadingPlugin.register(context -> {
             for (LivingWood w : LivingWood.all()) {
                 BlockStateResolver all = c -> {
                     WoodModel.Unbaked model = new WoodModel.Unbaked(w);
                     for (BlockState s : c.block().getStateDefinition().getPossibleStates()) c.setModel(s, model);
                 };
-                for (LivingWoodBlock b : new LivingWoodBlock[]{w.branch(), w.trunk()}) context.registerBlockStateResolver(b, all);
+                for (LivingWoodBlock b : w.blocks()) context.registerBlockStateResolver(b, all);
             }
+            context.registerBlockStateResolver(LivingBlocks.crown, c -> {
+                CrownModel.Unbaked model = new CrownModel.Unbaked();
+                for (BlockState s : c.block().getStateDefinition().getPossibleStates()) c.setModel(s, model);
+            });
         });
         // seedlings of palms look like young ferns, which take the colour of the grass
         BlockColorRegistry.register(java.util.List.of(BlockTintSources.grass()), LivingBlocks.seedling);

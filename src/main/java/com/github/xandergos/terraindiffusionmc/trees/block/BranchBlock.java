@@ -36,6 +36,11 @@ public class BranchBlock extends LivingWoodBlock {
     }
 
     @Override
+    public int from(BlockState state) {
+        return state.getValue(FROM);
+    }
+
+    @Override
     protected int pack(BlockState state) {
         return Wood.branch(state.getValue(FROM), state.getValue(RADIUS), 0);
     }

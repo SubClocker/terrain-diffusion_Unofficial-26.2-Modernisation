@@ -112,7 +112,10 @@ public final class BranchMesh {
         oy = y;
         oz = z;
         switch (Wood.kind(w)) {
-            case Wood.BRANCH -> branch(x, y, z, w);
+            case Wood.BRANCH -> {
+                if (Wood.isPalm(w)) palm(x, y, z, w);
+                else if (!Wood.isCrown(w)) branch(x, y, z, w);
+            }
             case Wood.CORE -> trunk(x, y, z, 0, 0, Wood.radius(w));
             case Wood.SHELL -> {
                 int dx = Wood.toCoreX(w), dz = Wood.toCoreZ(w);
@@ -276,6 +279,110 @@ public final class BranchMesh {
     private void side(float ax, float ay, float az, int r) {
         b.normal(ax - b.x, ay - b.y, az - b.z);
         b.r = Math.min(b.r > 0 ? Math.max(b.r, r / 16f) : 1f, r * 1.2f / 16f);
+    }
+
+    // ------------------------------------------------------------------ palm stems
+
+    /** The ring in the middle of a cell of a palm stem; its place is smoothed with the cells before and after. */
+    private void palmNode(int x, int y, int z, int w, Ring o) {
+        int dir = Wood.dir(w), px = x + Dirs.DX[dir], py = y + Dirs.DY[dir], pz = z + Dirs.DZ[dir], pw = v.wood(px, py, pz);
+        float cx = x + 0.5f + Wood.offX(w), cz = z + 0.5f + Wood.offZ(w), cy = y + 0.5f;
+        float ax = cx, az = cz, bx = cx, bz = cz;
+        boolean below = Wood.isPalm(pw);
+        if (below) {
+            ax = px + 0.5f + Wood.offX(pw);
+            az = pz + 0.5f + Wood.offZ(pw);
+        }
+        o.hasMain = false;
+        int most = 0;
+        for (int d = 0; d < Dirs.COUNT; d++) {
+            if (Dirs.DY[d] != 1) continue;
+            int c = v.wood(x + Dirs.DX[d], y + 1, z + Dirs.DZ[d]);
+            if (!Wood.isPalm(c) || Dirs.opposite(d) != Wood.dir(c) || Wood.radius(c) <= most) continue;
+            most = Wood.radius(c);
+            o.hasMain = true;
+            o.mx = x + Dirs.DX[d];
+            o.my = y + 1;
+            o.mz = z + Dirs.DZ[d];
+            bx = o.mx + 0.5f + Wood.offX(c);
+            bz = o.mz + 0.5f + Wood.offZ(c);
+        }
+        o.normal(bx - ax, (o.hasMain ? 1 : 0) + (below ? 1 : 0), bz - az);
+        o.x = (below && o.hasMain ? 0.5f * cx + 0.25f * (ax + bx) : cx) - ox;
+        o.z = (below && o.hasMain ? 0.5f * cz + 0.25f * (az + bz) : cz) - oz;
+        o.y = cy - oy;
+        o.r = Wood.radius(w) / 16f;
+    }
+
+    private void palm(int x, int y, int z, int w) {
+        int n = sides(Math.max(3, Wood.radius(w)));
+        palmNode(x, y, z, w, a);
+        boolean top = !a.hasMain;
+        int dir = Wood.dir(w), px = x + Dirs.DX[dir], py = y + Dirs.DY[dir], pz = z + Dirs.DZ[dir], pw = v.wood(px, py, pz);
+        if (Wood.isPalm(pw)) {
+            palmNode(px, py, pz, pw, b);
+            if (b.hasMain && (b.mx != x || b.my != y || b.mz != z)) b.r = Math.min(b.r, a.r * 1.15f);
+            tube(b, a, n);
+        } else {
+            b.x = a.x - a.nx / Math.max(0.3f, a.ny) * 0.5f;
+            b.z = a.z - a.nz / Math.max(0.3f, a.ny) * 0.5f;
+            b.y = 0;
+            b.nx = 0;
+            b.ny = 1;
+            b.nz = 0;
+            b.r = a.r * 1.18f;
+            tube(b, a, n);
+            if (v.solid(x, y - 1, z)) {
+                c.x = b.x;
+                c.z = b.z;
+                c.y = -BURY;
+                c.r = b.r * 1.12f;
+                c.normal(0, 1, 0);
+                tube(c, b, n);
+            }
+        }
+        if (top) {
+            // the growing point: hidden in the crown, or the end of a dead stem
+            boolean crown = Wood.isCrown(v.wood(x, y + 1, z));
+            c.x = a.x + a.nx * 0.45f;
+            c.y = a.y + a.ny * 0.45f;
+            c.z = a.z + a.nz * 0.45f;
+            c.nx = a.nx;
+            c.ny = a.ny;
+            c.nz = a.nz;
+            c.r = a.r * (crown ? 0.8f : 0.95f);
+            tube(a, c, n);
+            if (!crown) cap(c, n, false);
+        }
+    }
+
+    /**
+     * Where the leaves of the crown in the cell at (x, y, z) spring from: the end of the stem below, or the ground.
+     * Fills {x, y, z, radius of the stem} relative to the cell.
+     */
+    public void heart(View view, int x, int y, int z, float[] at) {
+        v = view;
+        ox = x;
+        oy = y;
+        oz = z;
+        int w = v.wood(x, y - 1, z);
+        if (Wood.isPalm(w)) {
+            palmNode(x, y - 1, z, w, a);
+            at[0] = a.x + a.nx * 0.35f;
+            at[1] = a.y + a.ny * 0.35f;
+            at[2] = a.z + a.nz * 0.35f;
+            at[3] = a.r;
+        } else if (Wood.kind(w) == Wood.BRANCH && !Wood.isCrown(w)) {
+            node(x, y - 1, z, w, a);
+            at[0] = a.x + a.nx * 0.4f;
+            at[1] = a.y + a.ny * 0.4f;
+            at[2] = a.z + a.nz * 0.4f;
+            at[3] = a.r;
+        } else {
+            at[0] = at[2] = 0.5f;
+            at[1] = 0.02f;
+            at[3] = 0;
+        }
     }
 
     // ------------------------------------------------------------------ trunks wider than a block

@@ -34,6 +34,45 @@ public final class Wood {
         return SHELL | (cx + 2) << 2 | (cz + 2) << 5 | species << 20;
     }
 
+    /**
+     * A cell of a palm stem: a branch cell that also knows how far its middle lies off the middle of the cell
+     * ({@code ox}, {@code oz}: 0..3 for -6, -2, 2 and 6 sixteenths), so that a leaning stem curves without steps.
+     */
+    public static int palm(int dir, int radius, int ox, int oz, int species) {
+        return branch(dir, radius, species) | ox << 13 | oz << 16 | 1 << 19;
+    }
+
+    /** The cell of a crown of big leaves, on top of a palm stem; {@code size} 0..3. */
+    public static int crown(int size, int species) {
+        return branch(Dirs.DOWN, 1, species) | 4 << 13 | size << 16 | 1 << 19;
+    }
+
+    public static boolean isPalm(int w) {
+        return (w & 3) == BRANCH && (w >> 19 & 1) != 0 && (w >> 13 & 4) == 0;
+    }
+
+    public static boolean isCrown(int w) {
+        return (w & 3) == BRANCH && (w >> 19 & 1) != 0 && (w >> 13 & 4) != 0;
+    }
+
+    /** How far the middle of a palm stem lies off the middle of its cell (blocks). */
+    public static float offX(int w) {
+        return ((w >> 13 & 3) * 4 - 6) / 16f;
+    }
+
+    public static float offZ(int w) {
+        return ((w >> 16 & 3) * 4 - 6) / 16f;
+    }
+
+    /** The offset step nearest to a distance from the cell's middle (-0.5..0.5). */
+    public static int offStep(float d) {
+        return Math.max(0, Math.min(3, (int) Math.floor((d + 0.5f) * 4)));
+    }
+
+    public static int crownSize(int w) {
+        return w >> 16 & 3;
+    }
+
     public static int kind(int w) {
         return w & 3;
     }

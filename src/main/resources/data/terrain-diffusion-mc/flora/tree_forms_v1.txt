@@ -1,3 +1,15 @@
 oak_big arch=spreading outline=dome wood=oak leaves=oak_leaves h=15,20 trunk=13 base=0.16,0.45 radius=0.52,0.32 leader=0.15 up=0.10 inertia=0.55 crooked=0.3 lean=0.4 depth=4.5 spacing=2.0 leaf=1.3,0.9,0.7 ragged=0.18 roots=5,2.2 years=120 life=400
 oak like=oak_big h=11,15 trunk=7.5 base=0.22,0.48 radius=0.44,0.30 leader=0.3 crooked=0.2 roots=4,1.6 years=80
 birch arch=spreading outline=oval wood=birch leaves=birch_leaves h=11,16 trunk=5 base=0.32,0.52 radius=0.28,0.22 leader=0.55 up=0.35 inertia=0.5 crooked=0.12 lean=0.5 depth=5 spacing=1.7 leaf=1.0,1.0,0.6 ragged=0.2 roots=2,1 years=45 life=110
+palm_coconut arch=palm crown=coconut wood=palm leaves=none h=9,15 trunk=3.2 lean=3.2 crooked=0.35 bole=0.7 years=35 life=90
+palm_date arch=palm crown=date wood=palm_boots leaves=none h=8,14 trunk=4.6 lean=0.5 crooked=0.12 bole=0.15 years=50 life=150
+palm_washingtonia arch=palm crown=washingtonia wood=palm leaves=none h=13,21 trunk=3.6 lean=0.5 crooked=0.12 bole=0.6 years=60 life=150
+palm_dwarf_fan arch=palm crown=dwarf_fan wood=palm_boots leaves=none h=2,4.5 trunk=2.6 lean=0.6 crooked=0.2 stems=2,5 splay=0.7 years=40 life=120
+palm_royal arch=palm crown=royal wood=palm leaves=none h=14,20 trunk=4.2 lean=0.25 crooked=0.05 bole=0.25 belly=0.3 years=45 life=150
+palm_oil arch=palm crown=oil wood=palm_boots leaves=none h=7,14 trunk=5.2 lean=0.5 crooked=0.1 bole=0.12 years=40 life=100
+palm_sabal arch=palm crown=sabal wood=palm_boots leaves=none h=7,14 trunk=4.2 lean=0.8 crooked=0.2 years=70 life=200
+palm_nipa arch=palm crown=nipa wood=palm leaves=none h=1,1 trunk=3 stems=1,3 years=15 life=60
+palm_doum arch=palm crown=doum wood=palm leaves=none h=8,13 trunk=3.8 lean=0.4 crooked=0.15 fork=2 bole=0.2 years=60 life=150
+palm_saw arch=palm crown=saw wood=palm_boots leaves=none h=1,1.4 trunk=2 stems=2,4 years=40 life=200
+palm_acai arch=palm crown=acai wood=palm leaves=none h=8,13 trunk=1.9 lean=0.7 crooked=0.15 stems=2,5 splay=0.45 years=20 life=50
+palm_raffia arch=palm crown=raffia wood=palm_boots leaves=none h=4,8 trunk=5.5 lean=0.2 crooked=0.05 years=25 life=60

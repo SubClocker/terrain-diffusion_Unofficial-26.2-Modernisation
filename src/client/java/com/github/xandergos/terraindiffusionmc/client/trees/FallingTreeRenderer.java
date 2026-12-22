@@ -158,6 +158,16 @@ final class FallingTreeRenderer extends EntityRenderer<FallingTree, FallingTreeR
             BlockState s = f.states()[i];
             float ox = p.getX() - 0.5f, oy = p.getY(), oz = p.getZ() - 0.5f;
             BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(s);
+            if (model instanceof CrownModel crown) {
+                crown.draw(cells, p, (xyz, uv, nx, ny, nz, picture, tint) -> {
+                    TextureAtlasSprite t = crown.picture(picture);
+                    for (int k = 0; k < 4; k++) {
+                        vertex(v, ox + xyz[k * 3], oy + xyz[k * 3 + 1], oz + xyz[k * 3 + 2], t.getU(uv[k * 2] / 16f), t.getV(uv[k * 2 + 1] / 16f), nx, ny, nz);
+                        colour.add(0xFF000000 | tint);
+                    }
+                });
+                continue;
+            }
             if (s.getBlock() instanceof LivingWoodBlock b) {
                 TextureAtlasSprite bark = model.particleMaterial().sprite(), end = model instanceof WoodModel w ? w.end() : bark;
                 int tint = 0xFF000000 | b.wood.tint;

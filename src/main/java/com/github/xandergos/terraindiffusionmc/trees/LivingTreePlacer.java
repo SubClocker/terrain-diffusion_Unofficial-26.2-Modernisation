@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.trees;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeGrowth;
@@ -95,7 +96,7 @@ public final class LivingTreePlacer {
         g.begin(plan.form, plan.seed, site, s.room, plan.leanX, plan.leanZ);
         g.growTo(plan.height);
         g.finish(!plan.dead);
-        if (g.woodCount == 0) return false;
+        if (g.woodCount + g.crownCount == 0) return false;
         BlockPos.MutableBlockPos p = s.p;
         // the way up must be free: a tree does not start inside a house or a neighbour's trunk
         for (int i = 0; i < g.woodCount; i++) {
@@ -112,6 +113,13 @@ public final class LivingTreePlacer {
             LivingWood w = plan.topWood != null && g.wy[i] > plan.height * 0.4f ? plan.topWood : wood;
             boolean water = old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER);
             level.setBlock(p, LivingBlocks.state(w, g.w[i], water), FLAGS);
+        }
+        CrownKind crown = CrownKind.of(plan.form.crown);
+        for (int i = 0; crown != null && i < g.crownCount; i++) {
+            p.set(fx + g.kx[i], fy + g.ky[i], fz + g.kz[i]);
+            BlockState old = level.getBlockState(p);
+            if (level.isOutsideBuildHeight(p) || !replaceable(old)) continue;
+            level.setBlock(p, LivingBlocks.crown(crown, g.ks[i], old.getFluidState().is(net.minecraft.world.level.material.Fluids.WATER)), FLAGS);
         }
         if (g.leavesCount > 0) {
             BlockState a = leaves(plan.form.leaves), b = plan.form.leaves2.isEmpty() ? a : leaves(plan.form.leaves2);

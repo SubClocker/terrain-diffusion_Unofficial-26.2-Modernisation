@@ -1,6 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.trees;
 
-import com.github.xandergos.terraindiffusionmc.trees.block.BranchBlock;
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.TrunkBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.Dirs;
@@ -25,13 +25,18 @@ public final class TreeCells {
         return s.getBlock() instanceof LivingWoodBlock;
     }
 
+    /** The step from a cell of branch or palm stem to the cell it grew from; -1 for anything else. */
+    static int step(BlockState s) {
+        return s.getBlock() instanceof LivingWoodBlock b ? b.from(s) : -1;
+    }
+
     /** The foot of the tree the wood at pos belongs to: the cell whose parent is no wood; the core, for a thick trunk. */
     public static BlockPos foot(BlockGetter level, BlockPos pos) {
         BlockPos.MutableBlockPos p = pos.mutable();
         for (int i = 0; i < 400; i++) {
             BlockState s = level.getBlockState(p);
-            if (s.getBlock() instanceof BranchBlock) {
-                int d = s.getValue(BranchBlock.FROM);
+            int d = step(s);
+            if (d >= 0) {
                 BlockPos q = p.offset(Dirs.DX[d], Dirs.DY[d], Dirs.DZ[d]);
                 if (!isWood(level.getBlockState(q))) return p.immutable();
                 p.set(q);
@@ -49,8 +54,8 @@ public final class TreeCells {
 
     /** The foot of the tree a cell of wood belonged to that has just gone. */
     static BlockPos footOf(BlockGetter level, BlockPos pos, BlockState was) {
-        if (was.getBlock() instanceof BranchBlock) {
-            int d = was.getValue(BranchBlock.FROM);
+        int d = step(was);
+        if (d >= 0) {
             BlockPos q = pos.offset(Dirs.DX[d], Dirs.DY[d], Dirs.DZ[d]);
             return isWood(level.getBlockState(q)) ? foot(level, q) : pos;
         }
@@ -115,7 +120,7 @@ public final class TreeCells {
         for (int d = 0; d < Dirs.COUNT; d++) {
             q.set(p.getX() + Dirs.DX[d], p.getY() + Dirs.DY[d], p.getZ() + Dirs.DZ[d]);
             BlockState s = level.getBlockState(q);
-            if (!(s.getBlock() instanceof BranchBlock) || s.getValue(BranchBlock.FROM) != Dirs.opposite(d)) continue;
+            if (step(s) != Dirs.opposite(d)) continue;
             long k = q.asLong();
             if (cut.containsKey(k) || up.containsKey(k)) continue;
             up.put(k, s);
@@ -178,9 +183,8 @@ public final class TreeCells {
         while (it.hasNext()) {
             var e = it.next();
             BlockPos p = BlockPos.of(e.getLongKey());
-            if (!(e.getValue().getBlock() instanceof BranchBlock) || p.getY() > foot.getY() + 1) continue;
-            int d = e.getValue().getValue(BranchBlock.FROM);
-            if (Dirs.DY[d] == -1 && p.getY() > foot.getY() || (Dirs.DX[d] | Dirs.DZ[d]) == 0) continue;
+            int d = step(e.getValue());
+            if (d < 0 || p.getY() > foot.getY() + 1 || Dirs.DY[d] == -1 && p.getY() > foot.getY() || (Dirs.DX[d] | Dirs.DZ[d]) == 0) continue;
             long parent = BlockPos.asLong(p.getX() + Dirs.DX[d], p.getY() + Dirs.DY[d], p.getZ() + Dirs.DZ[d]);
             if (!roots.containsKey(parent) && !(cut.containsKey(parent) && BlockPos.getY(parent) == foot.getY())) continue;
             roots.put(e.getLongKey(), e.getValue());
@@ -190,8 +194,10 @@ public final class TreeCells {
 
     /** Volume of the wood of one cell in blocks (a full log is 1; a round one a block thick 0.79). */
     static float volume(BlockState s) {
-        if (s.getBlock() instanceof BranchBlock) {
-            int d = s.getValue(BranchBlock.FROM), r = s.getValue(BranchBlock.RADIUS);
+        int d = step(s);
+        if (s.getBlock() instanceof CrownBlock) return 0f;
+        if (d >= 0) {
+            int r = ((LivingWoodBlock) s.getBlock()).radius(s, null, null);
             float len = (float) Math.sqrt(Dirs.DX[d] * Dirs.DX[d] + Dirs.DY[d] * Dirs.DY[d] + Dirs.DZ[d] * Dirs.DZ[d]);
             return (float) Math.PI * r * r * len / 256f;
         }

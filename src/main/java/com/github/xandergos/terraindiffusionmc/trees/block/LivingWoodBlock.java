@@ -53,6 +53,11 @@ public abstract class LivingWoodBlock extends Block implements SimpleWaterlogged
 
     protected abstract int pack(BlockState state);
 
+    /** The step to the cell this one grew from ({@link com.github.xandergos.terraindiffusionmc.trees.core.Dirs}); -1 for cells of thick trunks. */
+    public int from(BlockState state) {
+        return -1;
+    }
+
     /** Radius in sixteenths of a block at a cell (of the whole trunk, for one cell of it). */
     public abstract int radius(BlockState state, BlockGetter level, BlockPos pos);
 

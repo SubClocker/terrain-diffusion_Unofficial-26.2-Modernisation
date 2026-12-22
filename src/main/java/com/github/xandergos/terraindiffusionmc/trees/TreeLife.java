@@ -1,9 +1,11 @@
 package com.github.xandergos.terraindiffusionmc.trees;
 
+import com.github.xandergos.terraindiffusionmc.trees.block.CrownBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingBlocks;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.block.SeedlingBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.CrownKind;
 import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
 import com.github.xandergos.terraindiffusionmc.trees.core.StandingTree;
 import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
@@ -243,6 +245,7 @@ public final class TreeLife {
         @Override
         public int wood(int x, int y, int z) {
             BlockState s = state(x, y, z);
+            if (s.getBlock() instanceof CrownBlock) return LivingWoodBlock.packed(s);
             return s.getBlock() instanceof LivingWoodBlock b && (b.wood == wood || b.wood == wood.stripped()) ? LivingWoodBlock.packed(s) : 0;
         }
 
@@ -306,7 +309,7 @@ public final class TreeLife {
     static int grow(ServerLevel level, BlockPos foot, TreeRecord t, TreeForm form, float h, BlockState at) {
         Surroundings a = around;
         if (a == null) a = around = new Surroundings();
-        LivingWood wood = at.getBlock() instanceof LivingWoodBlock b ? b.wood.unstripped() : LivingWood.get(form.wood);
+        LivingWood wood = at.getBlock() instanceof LivingWoodBlock b && !(b instanceof CrownBlock) ? b.wood.unstripped() : LivingWood.get(form.wood);
         if (wood == null) return -1;
         a.begin(level, foot, wood);
         Neighbours others = a.others;
@@ -328,7 +331,7 @@ public final class TreeLife {
             TreeCells.leaves(level, cells, old);
         }
         g.step(h, 4, t.full);
-        if (g.woodCount == 0) return -1;
+        if (g.woodCount + g.crownCount == 0) return -1;
         int[] made = {0};
         final Surroundings s = a;
         TreeFelling.quietly(() -> made[0] = write(level, foot, form, wood, s, old));
@@ -358,8 +361,19 @@ public final class TreeLife {
                 if (!soil && !yields(is)) continue;
                 made++;
             }
-            LivingWood w = is.getBlock() instanceof LivingWoodBlock b && was != 0 ? b.wood : wood;
+            LivingWood w = is.getBlock() instanceof LivingWoodBlock b && was != 0 && !(b instanceof CrownBlock) ? b.wood : wood;
             level.setBlock(p, LivingBlocks.state(w, g.w[i], is.getFluidState().is(Fluids.WATER)), FLAGS);
+        }
+        CrownKind crown = CrownKind.of(form.crown);
+        for (int i = 0; crown != null && i < g.crownCount; i++) {
+            p.set(a.fx + g.kx[i], a.fy + g.ky[i], a.fz + g.kz[i]);
+            now.add(p.asLong());
+            BlockState is = level.getBlockState(p);
+            boolean own = st.at(g.kx[i], g.ky[i], g.kz[i]) != 0;
+            if (!own && !yields(is)) continue;
+            if (!own) made++;
+            BlockState want = LivingBlocks.crown(crown, g.ks[i], is.getFluidState().is(Fluids.WATER));
+            if (is != want) level.setBlock(p, want, FLAGS);
         }
         for (int i = 0; i < st.count(); i++) {
             p.set(a.fx + st.x(i), a.fy + st.y(i), a.fz + st.z(i));

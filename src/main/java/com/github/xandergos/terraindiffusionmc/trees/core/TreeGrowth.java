@@ -109,6 +109,9 @@ public final class TreeGrowth {
     public final byte[] lx = new byte[24000], ly = new byte[24000], lz = new byte[24000];
     /** Per leaf: steps to the nearest wood (1..6) and 8 for the second kind of leaves. */
     public final byte[] l = new byte[24000];
+    /** Crowns of big leaves (palms, dragon trees): cell and size 0..3. */
+    public int crownCount;
+    public final byte[] kx = new byte[64], ky = new byte[64], kz = new byte[64], ks = new byte[64];
 
     // ------------------------------------------------------------------ hashing
 
@@ -198,6 +201,9 @@ public final class TreeGrowth {
             case LEADER -> {
                 trunk(h - 1f);
                 tiers();
+            }
+            case PALM -> {
+                // nothing to find: a palm has no branches, its stem is worked out in one go
             }
             case MULTI -> {
                 multi();
@@ -696,6 +702,11 @@ public final class TreeGrowth {
 
     /** {@code leafy} false: a tree without leaves (dead). */
     public void finish(boolean leafy) {
+        crownCount = 0;
+        if (form.arch == TreeForm.Arch.PALM) {
+            palm(leafy);
+            return;
+        }
         centre();
         for (int i = 0; i < leafCount; i++) leaf[leafCells[i]] = 0;
         leafCount = 0;
@@ -909,6 +920,89 @@ public final class TreeGrowth {
         }
     }
 
+    // ------------------------------------------------------------------ palms
+
+    /**
+     * Stems without branches (Corner's model), or forking ones (Hyphaene, Schoute's model). The stem of a palm does not
+     * thicken once it has grown; it leans over from the foot and turns upright towards the light, so its line is
+     * the same at every age and only its end moves up.
+     */
+    private void palm(boolean leafy) {
+        woodCount = leavesCount = 0;
+        blocked = false;
+        CrownKind kind = CrownKind.of(form.crown);
+        float full = form.heightMid();
+        float over = kind == null ? 1f : Math.min(0.35f * full, Math.min(2.4f, kind.length * 0.55f));
+        int m = Math.max(1, stems);
+        double a0 = 2 * Math.PI * rnd(5, 0, 0);
+        for (int s = 0; s < m; s++) {
+            float share = s == 0 ? 1f : 0.45f + 0.5f * rnd(s, 1, 601);
+            float hs = height * share;
+            if (s > 0 && hs < 1f) continue;
+            double a = a0 + s * 2.399963;
+            float d = s == 0 ? 0 : 0.9f + 0.45f * (float) Math.sqrt(s) * (0.7f + 0.6f * rnd(s, 2, 601));
+            float x = d * (float) StrictMath.cos(a), z = d * (float) StrictMath.sin(a);
+            int y = s == 0 ? 0 : site.ground(Math.round(x), Math.round(z));
+            if (Math.abs(y) > 2) continue;
+            float out = s == 0 && m == 1 ? 0 : form.splay * (s == 0 ? 0.25f : 1f);
+            // how far the end of the full-grown stem stands off its foot
+            float lx = leanX * full + out * full * 0.35f * (float) StrictMath.cos(a), lz = leanZ * full + out * full * 0.35f * (float) StrictMath.sin(a);
+            float r = form.trunk * (0.92f + 0.16f * rnd(s, 3, 601)) * (s == 0 ? 1f : 0.85f);
+            int size = height < 0.16f * full ? 0 : height < 0.3f * full ? 1 : height < 0.5f * full ? 2 : 3;
+            stem(x, y, z, lx, lz, Math.max(2f, full * share - over), hs - over, r, form.flag("fork") > 0 ? (int) form.flag("fork") : 0, s * 8, size, leafy);
+        }
+    }
+
+    private boolean blocked;
+
+    /** One stem or arm from (x0, y0, z0): {@code h} blocks high now, {@code full} one day, leaning over by (lx, lz) in all. */
+    private void stem(float x0, int y0, float z0, float lx, float lz, float full, float h, float r, int forks, int id, int size, boolean leafy) {
+        int cells = form.hHi < 2f ? 0 : Math.round(h);
+        int part = forks > 0 ? Math.max(2, Math.round(full * (0.42f + 0.12f * rnd(id, 4, 601)))) : 999;
+        int px = Math.round(x0), pz = Math.round(z0), top = -1;
+        float x = x0, z = z0;
+        for (int i = 0; i < Math.min(cells, part); i++) {
+            float t = Math.min(1f, (i + 0.5f) / full);
+            float bend = t * (2f - t);
+            float k = form.crooked * Math.min(1f, i / 3f);
+            float nx1 = x0 + lx * bend + k * wave(i / 6f, 610 + id), nz1 = z0 + lz * bend + k * wave(i / 6f, 650 + id);
+            x = Math.max(px - 1.49f, Math.min(px + 1.49f, nx1));
+            z = Math.max(pz - 1.49f, Math.min(pz + 1.49f, nz1));
+            int cx = Math.round(x), cz = Math.round(z), y = y0 + i;
+            if (!inside(cx, y + 1, cz) || !site.free(cx, y, cz)) {
+                blocked = true;
+                break;
+            }
+            int dir = i == 0 && y0 <= 2 && forks == (int) form.flag("fork") ? Dirs.DOWN : Dirs.of(px - cx, -1, pz - cz);
+            float swell = form.flag("bole") > 0 ? 1f + form.flag("bole") * (float) Math.exp(-i / 1.6f) : 1f;
+            float belly = 1f + form.flag("belly") * (float) Math.exp(-sq((t - 0.45f) / 0.22f));
+            int rad = Math.max(2, Math.min(6, Math.round(r * swell * belly * (1f - 0.18f * t))));
+            put(cx, y, cz, Wood.palm(dir, rad, Wood.offStep(x - cx), Wood.offStep(z - cz), 0));
+            px = cx;
+            pz = cz;
+            top = y;
+        }
+        if (cells > part && top == y0 + part - 1) {
+            double a = 2 * Math.PI * rnd(id, 5, 601);
+            float rest = full - part;
+            for (int k = 0; k < 2; k++, a += Math.PI) {
+                float o = rest * (0.55f + 0.2f * rnd(id, 6 + k, 601));
+                stem(x, top + 1, z, o * (float) StrictMath.cos(a), o * (float) StrictMath.sin(a), rest, h - part, r * 0.86f, forks - 1, id * 2 + 101 + k, size, leafy);
+            }
+            return;
+        }
+        if (leafy && crownCount < kx.length && inside(px, Math.max(y0, top + 1), pz) && site.free(px, Math.max(y0, top + 1), pz)) {
+            kx[crownCount] = (byte) px;
+            ky[crownCount] = (byte) Math.max(y0, top + 1);
+            kz[crownCount] = (byte) pz;
+            ks[crownCount++] = (byte) size;
+        }
+    }
+
+    private static float sq(float f) {
+        return f * f;
+    }
+
     private void write() {
         woodCount = 0;
         leavesCount = 0;
@@ -1005,6 +1099,7 @@ public final class TreeGrowth {
 
     /** Height of the highest living piece of wood (blocks over the foot). */
     public int topmost() {
+        if (form.arch == TreeForm.Arch.PALM) return blocked ? woodCount == 0 ? 0 : wy[woodCount - 1] : (int) height;
         int m = 0;
         for (int i = 0; i < n; i++) if (!dead[i] && role[i] != ROOT) m = Math.max(m, ny[i]);
         return m;
