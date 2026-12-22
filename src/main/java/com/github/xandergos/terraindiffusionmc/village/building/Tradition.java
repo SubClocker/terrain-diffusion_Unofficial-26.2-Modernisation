@@ -18,7 +18,7 @@ public enum Tradition {
     HIGHLAND,
     /** Northern steppe (Ukraine, Dobruja, Danube delta): long whitewashed clay houses, reed-like hipped roofs, blue trim. */
     STEPPE,
-    /** Far north: log houses on stone footings, steep plank or turf roofs. */
+    /** Taiga, subarctic lowland and cold coasts: log and stave houses, deep eaves, small windows, storehouse on posts, turf or board roofs. */
     BOREAL,
     /** Hot and dry: mud-brick courtyard houses, parapets, roof terraces, few outer openings. */
     DESERT,
@@ -44,8 +44,12 @@ public enum Tradition {
                 || path.contains("larch_stone_pine") || path.contains("krummholz") || path.contains("kobresia")
                 || path.contains("puna") || path.contains("bofedal");
         if (mountain && tAnn < 8.5f) return HIGHLAND;
-        if (tAnn < 3.2f || warmMonth < 11f) return warmMonth - tAnn > 11f || !mountain ? BOREAL : HIGHLAND;
         boolean grass = g == TDBiome.Group.STEPPE || path.contains("steppe") || path.contains("prairie") || path.contains("reed");
+        boolean taiga = path.contains("boreal") || path.contains("taiga") || path.contains("muskeg") || path.contains("lichen_woodland")
+                || path.contains("birch_woodland") || path.contains("palsa") || path.contains("string_bog") || g == TDBiome.Group.TUNDRA;
+        // the far north and cold wet coasts (cool summers): log and stave; dry cold grassland stays steppe
+        if (taiga && tAnn < 7f || warmMonth < 11f) return BOREAL;
+        if (!grass && (tAnn < 3.2f || tAnn < 7f && warmMonth < 15f)) return BOREAL;
         if (grass && tAnn < 14f && !(coast && tAnn > 11f)) return STEPPE;
         if (coast && coldMonth > -3f && tAnn > 8f) return COAST;
         if (hi > 1.15f && coldMonth > -4f) return WET_HILLS;
