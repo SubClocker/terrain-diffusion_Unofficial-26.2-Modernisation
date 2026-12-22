@@ -165,7 +165,7 @@ final class Tower {
         int[] y = new int[high];
         if (make == Make.TRUNK) {
             for (int j = 0; j < high; j++) {
-                int c = (int) Math.round(2 * (r1 + (r0 - r1) * Math.exp(-j / (0.26 * high))) + 1);
+                int c = (int) Math.round(2 * (r1 + (r0 - r1) * Math.exp(-j / (0.2 * high))) + 1);
                 y[j] = Math.max(full(r1), c / 2 > 3 ? c : c | 1);
             }
             return y;
@@ -622,14 +622,16 @@ final class Tower {
 
     /** The light by what the place can pay: a fire of coals with lanterns over it, a ring of oil lamps, a lens that fills the lantern. */
     private void heart(int x, int h, int z) {
+        int lamp = k.s.type() == BuildingType.HARBOUR_LIGHT && k.s.light() % 1000 >= 100 ? k.s.light() / 100 % 10 - 1 : 1;
+        BlockState glow = B(lamp == 0 ? "shroomlight" : lamp == 2 ? "verdant_froglight" : "ochre_froglight");   // behind red or green glass the light has that colour too
         for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++) {
             boolean mid = i == 0 && j == 0;
             for (int y = 1; y < tall; y++) {
                 boolean last = y == tall - 1;
                 BlockState b = switch (l.wealth) {
-                    case 0 -> mid ? y == 1 ? B("campfire") : null : last && (i == 0 || j == 0) ? hanging(B("lantern")) : null;
-                    case 1 -> mid ? B("ochre_froglight") : last ? hanging(B("lantern")) : null;
-                    default -> mid || y > 1 ? B("ochre_froglight") : null;
+                    case 0 -> lamp != 1 && mid ? glow : mid ? y == 1 ? B("campfire") : null : last && (i == 0 || j == 0) ? hanging(B("lantern")) : null;
+                    case 1 -> mid ? glow : last ? hanging(B("lantern")) : null;
+                    default -> mid || y > 1 ? glow : null;
                 };
                 k.set(x + i, h + y, z + j, b);
             }

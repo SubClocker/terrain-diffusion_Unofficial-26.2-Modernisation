@@ -495,6 +495,7 @@ final class House {
         List<Box> ups = up2 == null ? List.of(up) : List.of(up, up2);
         if (v != first()) f.floor(up, v.floor() - 1, l.floorUp);
         for (Box b : ups) { f.hollow(b, v.floor(), v.beam()); sh.storey(b, ups, v.floor(), v.beam() - 1, l.above, true); sh.course(b, v.beam()); }
+        if (corner() != 0 && (l.above == Wall.LIME || l.above == Wall.STONE)) for (Direction q : Frame.SIDES) if (!sh.party(q, up)) { Face a = f.face(up, q); for (int i = 0; i < a.n; i++) a.set(i, v.floor() - 1, 0, l.p.dressed()); }   // a string of dressed stone at every floor
         for (Box b : bays) bay(b, v);
     }
 
@@ -771,9 +772,15 @@ final class House {
     }
 
     private void counter(Face a, int i) {
-        a.set(i, 0, 0, l.board);
+        boolean high = ground > 3 && corner() != 0;
+        if (high && l.below == Wall.STONE) a.paint(i, 0, l.plinth); else a.set(i, 0, 0, l.board);
         a.set(i, 0, 1, Frame.AIR);
-        a.set(i, 2, 0, Frame.log(l.post, Direction.Axis.X));
+        a.set(i, high ? 3 : 2, 0, Frame.log(l.post, Direction.Axis.X));
+        if (high) {   // tall enough for shutters that fold up over the counter
+            BlockState flap = B(l.frameWood + "_trapdoor").trySetValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH).trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.TOP);
+            a.set(i, 2, 0, flap);
+            a.set(i, 2, 1, flap);
+        }
         a.set(i, 1, 0, B(l.frameWood + "_trapdoor").trySetValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH).trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.BOTTOM));
     }
 
@@ -805,7 +812,7 @@ final class House {
             if (cut == Cut.THREE) { k.set(cx - s, ground - 1, cz, stair(l.bracket, Direction.SOUTH, true)); k.set(cx, ground - 1, cz + 1, stair(l.bracket, s < 0 ? Direction.EAST : Direction.WEST, true)); k.set(cx, ground - 1, cz, l.board); }
         }
         for (int j = 0; j < 4; j++) { drop(cx + s, cz + j); drop(cx - s * j, cz - 1); }
-        for (int y = 0; y < ground; y++) for (int j = 0; j < 2; j++) { int x = j == 0 ? cx + s : cx, z = j == 0 ? cz : cz - 1; if (y < ground - 1 || k.at(x, y, z).is(l.log.getBlock())) k.set(x, y, z, Frame.AIR); }   // the crossed ends of the logs
+        for (int y = 0; y < ground; y++) for (int j = 0; j < 2; j++) { int x = j == 0 ? cx + s : cx, z = j == 0 ? cz : cz - 1; if (y < ground - 1) k.set(x, y, z, Frame.AIR); else if (k.at(x, y, z).is(l.log.getBlock())) k.set(x, y, z, !jetty ? Frame.AIR : stair(l.bracket, j == 1 ? Direction.SOUTH : s < 0 ? Direction.EAST : Direction.WEST, true)); }   // the crossed ends of the logs
     }
 
     private BlockState low(int x, int y, int z) { return l.below == Wall.STONE ? l.stone.at(x, y, z) : y == 0 ? l.foot.at(x, y, z) : l.infill.at(x, y, z); }
@@ -831,14 +838,14 @@ final class House {
             boolean room = up.inside(cx + x, cz + z), wall = Math.max(Math.abs(x), Math.abs(z)) == 2;
             if (cx + x < 0 || cx + x >= k.w || cz + z < 0) continue;
             for (Level v : levels) {
-                k.set(cx + x, v.floor() - 1, cz + z, wall && !room ? l.board : l.floorUp.at(cx + x, v.floor() - 1, cz + z));
+                k.set(cx + x, v.floor() - 1, cz + z, wall && !room ? v == first() ? stair(l.bracket, Tower.inward(x, z), true) : l.board : l.floorUp.at(cx + x, v.floor() - 1, cz + z));
                 for (int y = v.floor(); y < v.beam(); y++) {
                     if (room) { if (!wall && Kit.full(k.at(cx + x, y, cz + z))) k.set(cx + x, y, cz + z, Frame.AIR); continue; }
                     k.set(cx + x, y, cz + z, !wall ? Frame.AIR : (x == 0 || z == 0) && y > v.floor() && y < v.floor() + 3 && y < v.beam() - 0 ? l.pane : l.above == Wall.LOGS ? l.board : l.above == Wall.STONE ? l.stone.at(cx + x, y, cz + z) : l.infill.at(cx + x, y, cz + z));
                 }
                 k.set(cx + x, v.beam(), cz + z, wall ? Frame.log(l.post, Math.abs(x) == 2 ? Direction.Axis.Z : Direction.Axis.X) : l.board);
             }
-            if (!room && wall && !low.in(cx + x, cz + z)) k.set(cx + x, ground - 1, cz + z, stair(l.bracket, Tower.inward(x, z), true));
+            if (!room && !wall && x * x + z * z > 0 && !low.in(cx + x, cz + z)) k.set(cx + x, ground - 1, cz + z, stair(l.bracket, Tower.inward(x, z), true));
         }
         int y = last().beam() + 1;
         for (int i = y; i < y + 2; i++) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) if (x * x + z * z <= 5 && cx + x >= 0 && cx + x < k.w && cz + z >= 0) k.set(cx + x, i, cz + z, Math.max(Math.abs(x), Math.abs(z)) == 2 ? l.above == Wall.STONE ? l.stone.at(cx + x, i, cz + z) : l.infill.at(cx + x, i, cz + z) : i == y ? l.board : bottom(l.boardSlab));
