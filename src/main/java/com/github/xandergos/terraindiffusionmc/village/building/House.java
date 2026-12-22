@@ -134,10 +134,13 @@ final class House {
         k.stage(2);
         storeysBelow();
         beams();
+        if (cut != Cut.NONE) cut();
         for (Level v : levels) storeyAbove(v);
         if (gallery != null) gallery();
         k.stage(3);
         covering();
+        sh.fireWall(up);
+        if (turret) turret();
         k.stage(4);
         openings();
         if (body == Body.SETBACK) porchStair();
@@ -153,7 +156,21 @@ final class House {
 
     // ================================================================================================= masses
 
-    private boolean town() { return type == BuildingType.ROW_HOUSE || type == BuildingType.SHOP_HOUSE || joinL || joinR; }
+    /** The way through belongs to a public lane. */
+    private boolean lane() { return type == BuildingType.PASSAGE_HOUSE; }
+
+    /** What the corner of a corner house looks like at the ground: a cell cut off, three cells, a porch on a post, or square. */
+    private enum Cut { NONE, ONE, THREE, PORCH }
+
+    private Cut cut = Cut.NONE;
+    private boolean turret;
+
+    /** Side of the second street: -1 left, 1 right, 0 none. */
+    private int corner() { return type != BuildingType.CORNER_HOUSE ? 0 : k.s.side() == 'R' ? 1 : -1; }
+
+    private boolean shopHouse() { return type == BuildingType.SHOP_HOUSE || corner() != 0 && k.roll(191) < 0.7; }
+
+    private boolean town() { return lane() || corner() != 0 || type == BuildingType.ROW_HOUSE || type == BuildingType.SHOP_HOUSE || joinL || joinR; }
 
     /** Picks a body by weights; those that do not fit the plot have none. */
     private Body choose(Box all) {
@@ -190,10 +207,23 @@ final class House {
         int w = k.w, d = k.d, e = w >= 13 ? 2 : 1;
         int x0 = joinL ? 0 : e, x1 = w - 1 - (joinR ? 0 : e), z1 = d - 1 - (d >= 13 ? 2 : 1);
         left = k.chance(0.5);
+        int corner = corner();
+        if (lane()) { left = k.s.side() != 'R'; x0 = 0; x1 = w - 1; }
+        if (corner != 0) {
+            x0 = corner < 0 ? 2 : joinL ? 0 : 1;
+            x1 = w - 1 - (corner > 0 ? 2 : joinR ? 0 : 1);
+            z1 = d - 1 - (k.s.joinBack() ? 0 : 1);
+            sh.street = corner < 0 ? Direction.WEST : Direction.EAST;
+            double q = k.roll(190);
+            cut = q < 0.3 ? Cut.PORCH : q < 0.6 ? Cut.ONE : q < 0.85 ? Cut.THREE : Cut.NONE;
+            turret = k.roll(193) < (cut == Cut.NONE ? 0.8 : 0.22) && !l.flat && w > 11;
+        }
         double slim = k.rnd();
         if (!plain && !town() && x1 - x0 >= 12 && slim < 0.35) { if (left) x0 += 1 + (slim < 0.15 ? 1 : 0); else x1 -= 1 + (slim < 0.15 ? 1 : 0); }   // a side yard
         Box all = new Box(x0, front, x1, z1);
         body = plain ? Body.BLOCK : choose(all);
+        if (lane()) body = Body.PASSAGE;
+        if (corner != 0) body = Body.BLOCK;
         if (type == BuildingType.HOTEL && body != Body.ARCADE && body != Body.GALLERY && body != Body.REAR) body = Body.BLOCK;
         int bw = all.w();
         int part = Math.max(4, bw / 2 - (bw > 13 ? 1 : 0));
@@ -243,7 +273,12 @@ final class House {
                 : body != Body.SETBACK && bays.size() == 1 && spot < 0.8 && bays.get(0).x0() > low.x0() + 2 && bays.get(0).x1() < low.x1() - 2 ? (bays.get(0).x0() + bays.get(0).x1()) / 2
                 : body != Body.SETBACK && spot < 0.25 ? mid
                 : right ? low.x1() - 2 - (lw > 11 && spot > 0.7 ? 1 : 0) : low.x0() + 2 + (lw > 11 && spot > 0.7 ? 1 : 0);
-        toRight = yard != null ? yard == Direction.WEST : side ? left : lw < 9 ? !right : doorX <= mid;   // away from the second part, or from the door
+        if (corner != 0) {
+            int c = corner < 0 ? low.x0() : low.x1();
+            doorX = cut == Cut.PORCH ? c - corner : c - corner * (cut == Cut.THREE ? 3 : 2);
+            if (cut == Cut.NONE) doorX = c - corner * 3;
+        }
+        toRight = corner != 0 ? corner < 0 : yard != null ? yard == Direction.WEST : side ? left : lw < 9 ? !right : doorX <= mid;   // away from the second part, or from the door
         lows = low2 == null ? List.of(low) : List.of(low, low2);
         floors = l.t == Tradition.DESERT || l.t == Tradition.SAVANNA ? l.floor : null;
         sh.rhythm = k.ri(0, 3);
@@ -263,8 +298,9 @@ final class House {
         Box in = low.grow(-1);
         boolean wide = in.w() >= 7;
         if (type == BuildingType.HOTEL) n = 2;
+        else if ((lane() || corner() != 0) && (wide || in.d() >= 7) && k.roll(194) < (k.s.settlementSize() >= 40 ? 0.7 : 0.4) && third > 0) n = 2;
         else if (k.chance(third) && centre && !plain && k.s.settlementSize() >= 20 && (wide || in.d() >= 7) && (body == Body.BLOCK || body == Body.ARCADE || body == Body.REAR || body == Body.LEAN || body == Body.GALLERY)) n = 2;
-        boolean high = k.chance(type == BuildingType.HOUSE_TALL || type == BuildingType.TAVERN || type == BuildingType.SHOP_HOUSE ? 0.45 : 0.1);
+        boolean high = k.chance(type == BuildingType.HOUSE_TALL || type == BuildingType.TAVERN || type == BuildingType.SHOP_HOUSE || corner() != 0 ? 0.45 : 0.1);
         if (high && !plain && body != Body.SETBACK && body != Body.TERRACE && (wide || in.d() >= 7)) ground = 4;
         double flat = switch (l.t) { case HIGHLAND, BOREAL -> 0.4; case DESERT, SAVANNA -> 0.5; default -> 0.15; };
         int floor = ground + 1;
@@ -288,7 +324,7 @@ final class House {
             case HIGHLAND -> 0.1;
             default -> 0;
         };
-        if (jetty) up = new Box(up.x0(), up.z0() - 1, up.x1(), up.z1());
+        if (jetty) up = new Box(up.x0() - (corner() < 0 ? 1 : 0), up.z0() - 1, up.x1() + (corner() > 0 ? 1 : 0), up.z1());
         double b = k.rnd();
         if (body == Body.PORTICO) {
             int half = low.w() >= 13 && k.chance(0.5) ? 3 : 2, c = (low.x0() + low.x1()) / 2;
@@ -321,12 +357,13 @@ final class House {
         across = joined || up.w() > up.d() + 3 || g > (snow ? 0.5 : up.w() < up.d() ? 0.55 : 0.22);
         if (body == Body.PORTICO || !bays.isEmpty() && bayGable) across = true;
         ends = sh.ends();
+        if (corner() != 0) { ends = Shell.HIP; across = true; }
     }
 
     // ================================================================================================= the ground floor
 
     private void storeysBelow() {
-        Paint stone = floors != null ? floors : type == BuildingType.SHOP_HOUSE ? f.mix("stone_bricks", "andesite", 25) : f.mix("cobblestone", "stone_bricks", 30, "andesite", 16);
+        Paint stone = floors != null ? floors : shopHouse() ? f.mix("stone_bricks", "andesite", 25) : f.mix("cobblestone", "stone_bricks", 30, "andesite", 16);
         if (annex != null) annex.walls(stone);   // before the house, whose own wall stands over the joint
         if (body == Body.TERRACE) {
             f.floor(low2, -1, stone);
@@ -371,12 +408,16 @@ final class House {
         Face o = f.new Face(ox, left ? z1 : z0, z1 - z0 + 1, left ? Direction.WEST : Direction.EAST);
         for (int i = 0; i < o.n; i++) for (int y = 0; y < ground; y++) o.paint(i, y, l.below != Wall.STONE ? y == 0 ? l.foot : l.infill : i == 0 || i == o.n - 1 ? l.quoin : y == 0 ? l.plinth : l.stone);
         for (int x = ox + dir; x != wx; x += dir) for (int z = z0; z <= z1; z++) {
-            k.set(x, -1, z, stone.at(x, -1, z));
+            if (!lane()) k.set(x, -1, z, stone.at(x, -1, z));
             for (int y = 0; y < ground; y++) k.set(x, y, z, Frame.AIR);
         }
         for (int z : new int[]{z0, z1}) {
             k.set(ox + dir, ground - 1, z, stair(l.arch, left ? Direction.WEST : Direction.EAST, true));
             k.set(wx - dir, ground - 1, z, stair(l.arch, left ? Direction.EAST : Direction.WEST, true));
+        }
+        if (lane()) {
+            for (int z : new int[]{z0 + 1, z1 - 1}) k.set(wx - dir, 1, z, facing(B("wall_torch"), left ? Direction.WEST : Direction.EAST));
+            return;
         }
         k.set(ox + 2 * dir, ground - 1, (z0 + z1) / 2, Kit.hanging(B("lantern")));
         k.set(ox + dir, 0, z1 - 2, B("hay_block"));
@@ -400,6 +441,12 @@ final class House {
         Face a = f.face(low, Direction.NORTH);
         if (jetty) {
             for (int i : Frame.posts(a.n, 3)) if (a.px(i, 0) != doorX) f.bracket(a, i, ground - 1, l.bracket);
+            if (corner() != 0) {
+                Face s = f.face(low, sh.street);
+                for (int i : Frame.posts(s.n, 3)) f.bracket(s, i, ground - 1, l.bracket);
+                for (int x = low.x0(); x <= low.x1(); x++) if (x == low.x0() && corner() > 0 || x == low.x1() && corner() < 0) k.set(x, ground, up.z0(), Frame.log(l.post, Direction.Axis.X));
+                for (int z = up.z0() + 1; z < up.z1(); z++) { int x = corner() < 0 ? low.x0() - 1 : low.x1() + 1; if (z >= low.z0()) k.set(corner() < 0 ? low.x0() : low.x1(), ground, z, l.floorUp.at(x, ground, z)); }
+            }
         }
         for (Box b : bays) {
             boolean far = low.z0() - b.z0() > 1;
@@ -525,7 +572,7 @@ final class House {
         }
         Face a = f.face(up, Direction.NORTH);
         int best = fullBalcony ? -1 : (x0 + x1) / 2 - up.x0();
-        if (best < 0) for (int i = 2; i < a.n - 2; i++) if (best < 0 || Math.abs(2 * i - a.n) < Math.abs(2 * best - a.n)) best = i;
+        if (best < 0) for (int i = 2; i < a.n - 2; i++) if (up.x0() + i > x0 && up.x0() + i < x1) if (best < 0 || Math.abs(2 * i - a.n) < Math.abs(2 * best - a.n)) best = i;
         sh.clear(a, best, best, floor + 1, floor + 2);
         for (int i = x0 - up.x0(); i <= x1 - up.x0(); i++) for (int y = floor; y < last().beam(); y++) if (a.at(i, y, 1).is(l.lattice == null ? Frame.AIR.getBlock() : l.lattice.getBlock()) && y > floor && Math.abs(i - best) < 2) a.set(i, y, 1, Frame.AIR);
         a.set(best, floor, 1, Frame.AIR);
@@ -608,7 +655,13 @@ final class House {
     private void openings() {
         Face front = f.face(low, Direction.NORTH);
         int di = doorX - low.x0();
-        if (type == BuildingType.SHOP_HOUSE) shopFront(front, di);
+        if (shopHouse()) shopFront(front, di);
+        if (corner() != 0) {
+            Face s = f.face(low, sh.street);   // the counter runs on round the corner
+            boolean first = corner() > 0;   // cell 0 of the side lies at the front corner
+            int n = Math.min(s.n - 4, 6), skip = cut == Cut.PORCH || cut == Cut.THREE ? 2 : 1;
+            if (shopHouse()) for (int j = skip + 1; j < n; j++) counter(s, first ? j : s.n - 1 - j);
+        }
         if (yard != null) {   // the way in is from the yard
             Face y = f.face(low, yard);
             int i = yard == Direction.EAST ? 3 : y.n - 4;
@@ -617,10 +670,12 @@ final class House {
             hood(y, i);
             di = -9;
         } else {
-            front.set(di, 2, 0, Frame.log(l.post, Direction.Axis.X));
-            f.door(front, di, 0, l.door, di > front.n / 2);
+            Face at = cut == Cut.PORCH ? f.new Face(doorX, low.z0() + 2, 1, Direction.NORTH) : front;
+            int i = cut == Cut.PORCH ? 0 : di;
+            at.set(i, 2, 0, Frame.log(l.post, Direction.Axis.X));
+            f.door(at, i, 0, l.door, di > front.n / 2);
         }
-        if (!jetty && balcony == null && bays.isEmpty() && body != Body.SETBACK && body != Body.ARCADE && !l.flat && k.chance(0.5)) hood(front, di);
+        if (!jetty && balcony == null && bays.isEmpty() && body != Body.SETBACK && body != Body.ARCADE && !l.flat && k.chance(0.5) && cut != Cut.PORCH) hood(front, di);
         if (k.garden > 0 && yard == null || body == Body.REAR) {   // the way to the garden or the back building, away from the stair
             Face back = f.face(low, Direction.SOUTH);
             int bx = backDoor();
@@ -643,7 +698,7 @@ final class House {
                     int i = at[j];
                     if (sh.nearDoor(a.px(i, 0), a.pz(i, 0)) || b == low && q == Direction.NORTH && Math.abs(i - di) < 2 || !sh.open(a, b, lows)[i] || !Kit.full(a.at(i, 1, 0))) continue;
                     if (q == Direction.SOUTH && j % 2 == 0 || body == Body.PASSAGE && q == (left ? Direction.WEST : Direction.EAST)) continue;
-                    if (type == BuildingType.SHOP_HOUSE && q == Direction.NORTH) continue;
+                    if (shopHouse() && q == Direction.NORTH) continue;
                     boolean street = glass && q == Direction.NORTH;
                     a.set(i, 1, 0, street || inn() ? l.pane : l.bars);
                     if (street && ground > 3) a.set(i, 2, 0, l.pane);
@@ -666,14 +721,93 @@ final class House {
 
     /** Wide counter under a hinged board, open to the street by day. */
     private void shopFront(Face a, int di) {
-        for (int i = 1; i < a.n - 1; i++) {
-            if (Math.abs(i - di) < 2) continue;
-            a.set(i, 0, 0, l.board);
-            a.set(i, 1, 0, Frame.AIR);
-            a.set(i, 0, 1, Frame.AIR);
-            a.set(i, 2, 0, Frame.log(l.post, Direction.Axis.X));
-            a.set(i, 1, 0, B(l.frameWood + "_trapdoor").trySetValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH).trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.BOTTOM));
+        int lo = corner() < 0 ? cut == Cut.NONE ? 1 : cut == Cut.ONE ? 2 : 3 : 1, hi = corner() > 0 ? a.n - 1 - (cut == Cut.NONE ? 1 : cut == Cut.ONE ? 2 : 3) : a.n - 2;
+        for (int i = lo; i <= hi; i++) if (Math.abs(i - di) >= 2) counter(a, i);
+    }
+
+    private void counter(Face a, int i) {
+        a.set(i, 0, 0, l.board);
+        a.set(i, 0, 1, Frame.AIR);
+        a.set(i, 2, 0, Frame.log(l.post, Direction.Axis.X));
+        a.set(i, 1, 0, B(l.frameWood + "_trapdoor").trySetValue(BlockStateProperties.HORIZONTAL_FACING, Direction.NORTH).trySetValue(BlockStateProperties.HALF, net.minecraft.world.level.block.state.properties.Half.BOTTOM));
+    }
+
+    // ================================================================================================= the corner of two streets
+
+    /** Takes the corner off the ground floor, so that carts get round it; the upper floors go on over it on a bracket or a post. */
+    private void cut() {
+        int s = corner(), cx = s < 0 ? low.x0() : low.x1(), cz = low.z0(), n = cut == Cut.ONE ? 1 : 2;
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
+            if (cut == Cut.THREE && i + j > 1) continue;
+            for (int y = 0; y < ground; y++) k.set(cx - s * i, y, cz + j, Frame.AIR);
+            k.set(cx - s * i, -1, cz + j, l.p.dressed());
         }
+        for (int y = 0; y < ground; y++) {
+            BlockState q = l.below == Wall.STONE ? l.quoin.at(cx, y, cz) : y == 0 ? l.p.dressed() : l.post;
+            if (cut == Cut.PORCH) {
+                for (int j = 0; j < 3; j++) { k.set(cx - 2 * s, y, cz + j, j == 1 ? low(cx - 2 * s, y, cz + j) : q); k.set(cx - j * s, y, cz + 2, j == 1 ? low(cx - j * s, y, cz + 2) : q); }
+                k.set(cx, y, cz, y == 0 ? l.p.dressed() : l.below == Wall.STONE && k.roll(195) < 0.6 ? l.p.dressedWall() : l.post);
+            } else {
+                int m = n - (cut == Cut.THREE ? 1 : 0);
+                k.set(cx - s * m, y, cz + m, q);
+                k.set(cx - s * n, y, cz, q);
+                k.set(cx, y, cz + n, q);
+            }
+        }
+        if (cut == Cut.PORCH) { k.set(cx - 2 * s, 1, cz + 1, l.pane); k.set(cx - s, ground - 1, cz + 1, Kit.hanging(B("lantern"))); }
+        else {
+            k.set(cx, ground - 1, cz, stair(l.bracket, s < 0 ? Direction.EAST : Direction.WEST, true));
+            if (cut == Cut.THREE) { k.set(cx - s, ground - 1, cz, stair(l.bracket, Direction.SOUTH, true)); k.set(cx, ground - 1, cz + 1, stair(l.bracket, s < 0 ? Direction.EAST : Direction.WEST, true)); k.set(cx, ground - 1, cz, l.board); }
+        }
+        for (int j = 0; j < 4; j++) { drop(cx + s, cz + j); drop(cx - s * j, cz - 1); }
+        for (int y = 0; y < ground; y++) for (int j = 0; j < 2; j++) { int x = j == 0 ? cx + s : cx, z = j == 0 ? cz : cz - 1; if (y < ground - 1 || k.at(x, y, z).is(l.log.getBlock())) k.set(x, y, z, Frame.AIR); }   // the crossed ends of the logs
+    }
+
+    private BlockState low(int x, int y, int z) { return l.below == Wall.STONE ? l.stone.at(x, y, z) : y == 0 ? l.foot.at(x, y, z) : l.infill.at(x, y, z); }
+
+    private static boolean edge(int x, int z, int r) {
+        for (Direction q : Frame.SIDES) { int a = x + q.getStepX(), b = z + q.getStepZ(); if (a * a + b * b > r) return true; }
+        return false;
+    }
+
+    /** A full block that goes with the tiles. */
+    private static BlockState shell(Frame.Cover c, int x, int y, int z) {
+        String s = Look.name(c.slab().at(x, y, z)).replace("_slab", "");
+        return s.equals("brick") || s.endsWith("_brick") || s.endsWith("_tile") ? B(s + "s") : s.startsWith("cobble") || s.startsWith("mossy") || s.contains("copper") || s.contains("stone") || s.contains("deepslate") || s.contains("tuff") ? B(s) : c.full().at(x, y, z);
+    }
+
+    private void drop(int x, int z) { for (int y = 0; y < ground - 1; y++) if (Kit.isShutter(k.at(x, y, z))) k.set(x, y, z, Frame.AIR); }
+
+    /** A round turret at the corner of the upper floors with a pointed roof of its own, open to the rooms behind it. */
+    private void turret() {
+        int s = corner(), cx = (s < 0 ? up.x0() : up.x1()) - s, cz = up.z0() + 1;
+        for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) {
+            if (x * x + z * z > 5) continue;
+            boolean room = up.inside(cx + x, cz + z), wall = Math.max(Math.abs(x), Math.abs(z)) == 2;
+            if (cx + x < 0 || cx + x >= k.w || cz + z < 0) continue;
+            for (Level v : levels) {
+                k.set(cx + x, v.floor() - 1, cz + z, wall && !room ? l.board : l.floorUp.at(cx + x, v.floor() - 1, cz + z));
+                for (int y = v.floor(); y < v.beam(); y++) {
+                    if (room) { if (!wall && Kit.full(k.at(cx + x, y, cz + z))) k.set(cx + x, y, cz + z, Frame.AIR); continue; }
+                    k.set(cx + x, y, cz + z, !wall ? Frame.AIR : (x == 0 || z == 0) && y > v.floor() && y < v.floor() + 3 && y < v.beam() - 0 ? l.pane : l.above == Wall.LOGS ? l.board : l.above == Wall.STONE ? l.stone.at(cx + x, y, cz + z) : l.infill.at(cx + x, y, cz + z));
+                }
+                k.set(cx + x, v.beam(), cz + z, wall ? Frame.log(l.post, Math.abs(x) == 2 ? Direction.Axis.Z : Direction.Axis.X) : l.board);
+            }
+            if (!room && wall && !low.in(cx + x, cz + z)) k.set(cx + x, ground - 1, cz + z, stair(l.bracket, Tower.inward(x, z), true));
+        }
+        int y = last().beam() + 1;
+        for (int i = y; i < y + 2; i++) for (int x = -2; x <= 2; x++) for (int z = -2; z <= 2; z++) if (x * x + z * z <= 5 && cx + x >= 0 && cx + x < k.w && cz + z >= 0) k.set(cx + x, i, cz + z, Math.max(Math.abs(x), Math.abs(z)) == 2 ? l.above == Wall.STONE ? l.stone.at(cx + x, i, cz + z) : l.infill.at(cx + x, i, cz + z) : i == y ? l.board : bottom(l.boardSlab));
+        // rings of tiles, each a step further in, up to a ball or a spike
+        int[] ring = {10, 5, 5, 2, 2};
+        for (int i = 0; i < ring.length; i++) for (int x = -3; x <= 3; x++) for (int z = -3; z <= 3; z++) {
+            int q = x * x + z * z, xx = cx + x, zz = cz + z;
+            if (q > ring[i] || xx < 0 || xx >= k.w || zz < 0) continue;
+            int next = i + 1 < ring.length ? ring[i + 1] : 0;
+            boolean rim = q > next || i + 1 < ring.length && next == ring[i] && edge(x, z, ring[i]);
+            k.set(xx, y + 2 + i, zz, !rim ? l.board : i == 0 ? l.tile.slab().at(xx, y + 2, zz) : i + 1 < ring.length && next == ring[i] ? shell(l.tile, xx, y + 2 + i, zz) : stair(l.tile.stair().at(xx, y + 2 + i, zz), Tower.inward(x, z), false));
+        }
+        k.set(cx, y + 2 + ring.length, cz, l.p.dressedWall());
+        k.set(cx, y + 3 + ring.length, cz, B("lightning_rod"));
     }
 
     // ================================================================================================= stairs and rooms
@@ -824,7 +958,7 @@ final class House {
             this.in.hearth(g, gx, z, toRight ? Direction.EAST : Direction.WEST, ground, false);
             break;
         }
-        if (type == BuildingType.SHOP_HOUSE) shop(g);
+        if (shopHouse()) shop(g);
         else if (inn()) this.in.taproom(g);
         else if (type == BuildingType.WATERMILL) mill(g);
         else {
@@ -872,10 +1006,11 @@ final class House {
         Face a = f.face(low, Direction.NORTH);
         int di = doorX - low.x0();
         if (yard != null) return;
-        if (inn() || type == BuildingType.SHOP_HOUSE) sh.sign(a, di > a.n / 2 ? di - 2 : di + 2, 2);
+        if ((inn() || shopHouse()) && cut != Cut.PORCH) sh.sign(a, di > a.n / 2 ? di - 2 : di + 2, 2);
         int bench = di > a.n / 2 ? di - 3 : di + 3;
         if (bench > 0 && bench < a.n - 1 && k.chance(0.7)) a.put(bench, 0, 1, stair(l.boardStair, Direction.SOUTH, false));
         if (k.chance(0.6)) a.put(di > a.n / 2 ? di + 1 : di - 1, 0, 1, k.flowerPot());
+        if (cut == Cut.PORCH) return;
         if (!plain) new Life(sh).dress(low, doorX, up, first().floor() + 1, annex == null || annex.use != Annex.Use.WOOD);
     }
 

@@ -39,11 +39,14 @@ final class Shell {
 
     /** How the windows are spaced (0..3), one habit for the whole house. */
     int rhythm;
+    /** A side along a second street, with windows like the front. */
+    Direction street;
     /** A lower building against the walls: no windows look into its roof. */
     Box blind;
 
     /** A side that stands against a neighbour's wall. */
     boolean party(Direction q, Box b) {
+        if (q == Direction.SOUTH && k.s.joinBack()) return b.z1() == k.d - 1;
         return b.x0() == 0 && q == Direction.WEST && k.s.joinLeft() || b.x1() == k.w - 1 && q == Direction.EAST && k.s.joinRight();
     }
 
@@ -81,7 +84,7 @@ final class Shell {
      */
     boolean[] windows(int n, Direction q, boolean[] out, Wall w, boolean upper) {
         boolean[] r = new boolean[n];
-        boolean front = q == Direction.NORTH;
+        boolean front = q == Direction.NORTH || q == street;
         if (w == Wall.LATTICE && front && upper) {
             for (int i = 1; i < n - 1; i++) {
                 int d = Math.min(i, n - 1 - i);
@@ -255,6 +258,17 @@ final class Shell {
         }
     }
 
+    /** Between some joined houses the wall goes up through the roof, a step of stone over the tiles, to keep a fire from the neighbour. */
+    void fireWall(Box b) {
+        if (!k.s.joinLeft() || b.x0() != 0 || l.flat || l.turf || k.roll(192) > 0.4) return;
+        for (int z = 0; z < k.d; z++) {
+            int t = k.roofTopY(0, z);
+            if (t < 1 || t > 200) continue;
+            k.set(0, t, z, l.stone.at(0, t, z));
+            k.set(0, t + 1, z, l.stoneSlab);
+        }
+    }
+
     /** How high above the eaves a half hip begins: about the middle of the gable; even under a steep roof, so that its stairs meet. */
     private int halfHip(Roof r, boolean alongX) {
         int rows = ((alongX ? r.z1 - r.z0 : r.x1 - r.x0)) / 2, ridge = r.pitch == 1 ? rows : r.kick + 2 * (rows - r.kick);
@@ -339,10 +353,10 @@ final class Shell {
 
     /** A plank ceiling under a pitched roof. */
     void ceiling(Box b, int y) {
-        for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) if (k.free(x, y, z)) { k.set(x, y, z, bottom(l.boardSlab)); k.loft.put(k.plotX(x, z), k.plotZ(x, z), y); }
+        for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) if (k.free(x, y, z)) { k.set(x, y, z, bottom(l.boardSlab)); k.loft.put(k.plotX(x, z), k.plotZ(x, z), y + k.vy); }
         if (l.packing == null) return;
         for (int x = b.x0() + 1; x < b.x1(); x++) for (int z = b.z0() + 1; z < b.z1(); z++) {
-            if (!k.free(x, y + 1, z) || k.loft.get(k.plotX(x, z), k.plotZ(x, z), Integer.MIN_VALUE) != y || k.roofUnderY(x, z) == Integer.MAX_VALUE) continue;
+            if (!k.free(x, y + 1, z) || k.loft.get(k.plotX(x, z), k.plotZ(x, z), Integer.MIN_VALUE) != y + k.vy || k.roofUnderY(x, z) == Integer.MAX_VALUE) continue;
             boolean seen = false;   // not behind a window in the gable
             for (Direction q : Frame.SIDES) for (int i = 1; i < 3; i++) seen |= k.at(x + i * q.getStepX(), y + 1, z + i * q.getStepZ()).getBlock() instanceof net.minecraft.world.level.block.IronBarsBlock;
             if (seen) continue;

@@ -37,6 +37,20 @@ public enum BuildingType {
     /** Hut of a shepherd or forester, far from the villages. */
     HUT(Siting.ROADSIDE, 4, sizes(9, 9), sleeps(1), plot(1, 0, false, (char) 0)),
 
+    // ---- the closed streets of a town --------------------------------------------------------------------------------
+    /**
+     * House at a street corner, windows and shops on the front and on the side the second street runs along ({@link BuildingSite#side});
+     * the two outer rows on both street sides lie under eaves or a jetty. Its back may touch a neighbour too ({@link BuildingSite#joinBack}).
+     */
+    CORNER_HOUSE(Siting.NEAR_CENTRE, 12, sizes(11, 11, 13, 13, 15, 13), sleeps(2, 3, 4), plot(2, 0, true, (char) 0)),
+    /** Flats round one stair over shops, for several households; a yard behind. */
+    TENEMENT(Siting.NEAR_CENTRE, 21, sizes(11, 13, 13, 15, 17, 17), sleeps(6, 9, 14), plot(2, 8, true, 'B')),
+    /**
+     * House over a public lane, which runs straight through it from front to back: three wide and three high, at {@code lx} 1 to 3 or,
+     * with {@link BuildingSite#side} 'R', width - 4 to width - 2. The lane's paving is not touched.
+     */
+    PASSAGE_HOUSE(Siting.NEAR_CENTRE, 12, sizes(9, 11, 11, 13), sleeps(2, 3), plot(2, 0, true, (char) 0)),
+
     // ---- worship and civic -----------------------------------------------------------------------------------------
     /** Tiny chapel by the road. */
     WAYSIDE_CHAPEL(Siting.ROADSIDE, 6, sizes(5, 7), sleeps(0), plot(1, 0, false, (char) 0)),
@@ -46,6 +60,8 @@ public enum BuildingType {
     CHURCH(Siting.CENTRE, 18, sizes(13, 21, 19, 27), sleeps(0, 0), plot(1, 0, false, (char) 0)),
     /** Village hall: on the square. */
     VILLAGE_HALL(Siting.SQUARE, 9, sizes(15, 13), sleeps(0), plot(2, 0, false, (char) 0)),
+    /** Hall of a town, on the square: arcade with stalls, ledger, store and lock-up below, council room with its balcony above; bell or clock over it. */
+    TOWN_HALL(Siting.SQUARE, 26, sizes(17, 15, 23, 19), sleeps(0, 0), plot(2, 0, false, (char) 0)),
     /** Covered market: a roof on posts or arches, open and walkable from every side; free on the square. */
     MARKET_HALL(Siting.SQUARE, 6, sizes(9, 13, 11, 17), sleeps(0, 0), plot(0, 0, false, (char) 0)),
     /** Tavern: on the main street or the square. */
@@ -116,6 +132,8 @@ public enum BuildingType {
     FISH_RACKS(Siting.RIVER_BANK, 5, sizes(11, 8), sleeps(0), plot(1, 0, false, 'F')),
     /** Shed for nets and oars. */
     NET_SHED(Siting.RIVER_BANK, 6, sizes(7, 8), sleeps(0), plot(1, 0, false, 'F')),
+    /** Warehouse of a trading place: the gable with the cart door and the hoist looks onto the quay. */
+    WAREHOUSE(Siting.RIVER_BANK, 13, sizes(9, 13, 11, 15), sleeps(0, 0), plot(1, 0, true, 'F')),
 
     // ---- guests and guards ------------------------------------------------------------------------------------------
     /** Large inn of a town, on the square: common room below, guest rooms on two or three floors. */
@@ -131,11 +149,11 @@ public enum BuildingType {
 
     // ---- lights for ships -------------------------------------------------------------------------------------------
     /** Light on a headland or a flat shore with its keepers' house and yard: the front looks inland, the back to the sea ({@link BuildingSite#light} sets the height). */
-    LIGHTHOUSE(Siting.HIGH_EDGE, 32, sizes(19, 26, 27, 28, 21, 18, 11, 14), sleeps(2, 4, 2, 0), plot(1, 0, false, (char) 0)),
+    LIGHTHOUSE(Siting.HIGH_EDGE, 72, sizes(23, 38, 27, 40, 23, 32, 21, 21), sleeps(2, 4, 2, 0), plot(1, 0, false, (char) 0)),
     /** Small light on the head of a pier or beside a harbour mouth: a tower, a lantern house, a timber frame. */
-    HARBOUR_LIGHT(Siting.RIVER_BANK, 16, sizes(7, 7, 7, 7, 5, 5), sleeps(0, 0, 0), plot(0, 0, false, (char) 0)),
+    HARBOUR_LIGHT(Siting.RIVER_BANK, 40, sizes(17, 30, 15, 24, 13, 22), sleeps(0, 0, 0), plot(0, 0, false, (char) 0)),
     /** Tower on a rock in the sea with its rooms one above the other. Stands on masonry of its own, the ground level one block above the water, steps to the boat in front. */
-    ROCK_LIGHT(Siting.RIVER_BANK, 32, sizes(13, 15), sleeps(1), plot(0, 0, false, (char) 0)),
+    ROCK_LIGHT(Siting.RIVER_BANK, 58, sizes(21, 20), sleeps(1), plot(0, 0, false, (char) 0)),
     /** Fire on a stone drum or a timber frame, on a poor coast. */
     BEACON(Siting.HIGH_EDGE, 9, sizes(7, 9, 7, 9), sleeps(0, 0), plot(0, 0, false, (char) 0)),
     /** Short stone quay with steps and crane, or a slip with its boat: the front on the land, the ground level one block above the water. */
@@ -251,13 +269,13 @@ public enum BuildingType {
     /** People live here (it has beds and stands for a household). */
     public boolean dwelling() {
         return switch (this) {
-            case COTTAGE, HOUSE, ROW_HOUSE, SHOP_HOUSE, HOUSE_TALL, COURTYARD_HOUSE, TOWER_HOUSE, FARMHOUSE, CROFT, HUT -> true;
+            case COTTAGE, HOUSE, ROW_HOUSE, SHOP_HOUSE, CORNER_HOUSE, TENEMENT, PASSAGE_HOUSE, HOUSE_TALL, COURTYARD_HOUSE, TOWER_HOUSE, FARMHOUSE, CROFT, HUT -> true;
             default -> false;
         };
     }
 
     /** Stands on foundations of its own in the water or on a rock, so its plot is not levelled for it. */
-    public boolean ownGround() { return this == ROCK_LIGHT || this == LANDING; }
+    public boolean ownGround() { return this == LIGHTHOUSE || this == HARBOUR_LIGHT || this == ROCK_LIGHT || this == LANDING; }
 
     /** Counted as a building of the settlement's size (street furniture and yard sheds are not). */
     public boolean counts() {
