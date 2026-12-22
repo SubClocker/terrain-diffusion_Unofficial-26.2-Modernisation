@@ -465,6 +465,16 @@ mobs, in main rivers, tributaries and small streams alike.
 | Large lowland river | 1500 m³/s, 0.012 % | 1.5 m/s | 2.5 m/s | 3.1 / 4.9 blocks/s | sprinting / no |
 | Gorge with rapids | 120 m³/s, 2 % | 2.6 m/s | 5.3 m/s | 5.3 / 10.5 blocks/s | no / no |
 
+That is mid-stream in rivers of a textbook's form. In a world, over all of the water from bank to bank (368,000 river columns
+in fourteen places of one world, 3.75 m a block, at the mean flow), half of the columns run slower than the first number and
+one in twenty faster than the second:
+
+| Width | Nearly level (under 0.03 %) | 0.2 to 1 % | 1 to 4 % | Steeper than 4 % | Fastest column |
+|---|---|---|---|---|---|
+| Brooks, under 12 m | 0.18 / 0.44 m/s | 0.30 / 0.56 m/s | 0.30 / 0.56 m/s | 0.48 / 0.76 m/s | 2.9 m/s |
+| Tributaries, 30 to 80 m | 0.62 / 1.64 m/s | 1.14 / 1.76 m/s | 1.44 / 2.18 m/s | 1.98 / 2.74 m/s | 3.4 m/s |
+| Rivers, 80 to 250 m | 1.08 / 2.02 m/s | 1.22 / 2.22 m/s | 1.48 / 2.30 m/s | 1.70 / 2.36 m/s | 3.1 m/s |
+
 **What it does to you.**
 
 - **Afloat** you drift at the water's own speed and swim in it as fast as in still water: across a river you land
