@@ -239,7 +239,10 @@ Where a river lies below the ground beside it, it lies in a valley, not in a tre
   against the side of its valley.
 - **Valley sides** then climb at the angle their material holds: about 15 degrees in soft sediment, 27 in sandstone and
   volcanic rock, 29 to 31 in granite and limestone. Only where the land beyond climbs faster than that does the side
-  steepen, up to 4.5 times. The foot is concave and the shoulder rounded.
+  steepen, up to 2.4 times. The foot is concave and the shoulder rounded.
+- **Its own small valley only.** The ground beside a river is cut at most as deep as the river itself has cut into the
+  ground under its course, plus 4 m and a quarter of its width (at most 20 m more). A stream under a mountain side
+  therefore grades its own bank and leaves the mountain standing; it never opens a gorge into it.
 - **Terraces.** On some stretches the sides climb in old flood plains, treads with a short riser between.
 - **Bluffs** therefore stand only where a river really cuts into a slope, mostly outside its bends.
 - **Low ground** by a river that filled a hollow is raised to the flood plain, which falls away in a natural levee of 8 %.
@@ -259,11 +262,14 @@ they run in straight lines between pixel centres, turning only by 45 degrees. Be
   `θ_k = b1 θ_{k−1} + b2 θ_{k−2} + ε_k`, `b1 = 2h cos(2π Δs / λ)`, `b2 = −h²`, `h = exp(−Δs / λ)`, driven by noise
   hashed from the world seed and position. With no damping this is the sine-generated curve of Langbein and Leopold
   (1966), the same form the rivers' Kinoshita meanders use; the damping and the noise make the bends irregular, as on
-  real small streams. The wavelength `λ` is about twelve channel widths, at least 45 m. How much it wanders follows the
-  slope: sinuosity `K = 1 + 0.45 / (1 + S / 0.015)`, from about 1.45 on gentle ground to nearly straight on steep ground
+  real small streams. The wavelength `λ` is about twelve channel widths, at least 80 m (twelve widths of the narrowest
+  channel that can be drawn, two blocks at scale 8), and grows and shrinks by half along the stream, so no two bends
+  are alike. How much it wanders varies along it too, and follows the slope: sinuosity `K = 1 + 0.45 / (1 + S / 0.015)`, from about 1.45 on gentle ground to nearly straight on steep ground
   (Rosgen 1994: steep A and B channels are straight, gentle C and E channels sinuous), and the angle's spread is
   `σθ = √(2 ln K)` (Langbein and Leopold 1966). The stream only moves onto ground that holds its water and is no more
   than 2 m above it, and keeps clear of the cell's edges, so the crossings both cells carve stay where they are.
+- **No square corners.** The courses of channels under 12 m wide are rounded at every turn sharper than 24 degrees with
+  a quadratic curve cut from its sides (corner cutting, Chaikin 1974).
 - **Meeting the river.** A tributary ends on its river's course, and the last stretch eases over to it.
 - **Hanging over a cut-down river.** A tributary's levels are routed on the ground it runs on, but the river it joins
   can afterwards be cut well below that ground (graded down to the sea, for example). A real tributary meets a trunk
@@ -301,6 +307,9 @@ Where a river reaches the open sea:
   distributaries, while the sea is shallower than 25 m.
 - **Estuaries.** Every other river mouth widens into an estuary: the channel funnels out to three times its width
   over its last kilometre or more (at least eight channel widths).
+- **Tidal reaches wind.** Where a river has to run on over flat land at sea level to reach the open sea, it does so along
+  a sine-generated curve (Langbein and Leopold 1966) about twelve widths long, each bend with a length and swing of its
+  own, not in a straight line.
 - **Inland deltas.** A river of at least 15 m³/s that ends in a lake or on a salt pan sometimes (about one in three)
   spreads into braided threads fanning out over its last kilometre or so.
 - At the mouth the water comes down smoothly to sea level over the last few channel widths, so the river meets the
@@ -320,6 +329,10 @@ Where a river reaches the open sea:
   than 6 m higher beside the water runs on past it.
 - **Lakes are still water**: no current.
 - **Lake shores keep their trees**: the no-trees-in-channels rule applies only to rivers.
+- **Lakes at a river's end.** Where a river must end on land (a ridge the water cannot pass, a basin without a hollow
+  that would hold a lake), the lake dug there is a drowned stretch of the river's own valley: it lies along the river's
+  last stretch, its shore follows the contour a few metres above the valley floor, and it stands no higher than the
+  water running in.
 - **Closed basins.** A basin that never spills is endorheic. In dry country (potential evaporation more than twice
   precipitation) a river ending in such a basin **dies away on a salt pan** instead of ending in a lake. The floors of
   closed basins in dry country become **Salt Flats** (see [[Biome Selection]]).
@@ -483,7 +496,8 @@ Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769
 prescribed initial and terminal positions and tangents*, American Journal of Mathematics 79(3), 497-516. Flood plains
 and valley sides: Rosgen (1994), above. Mouth bars: Edmonds, D.A. and Slingerland, R.L. (2007), *Mechanics of river mouth
 bar formation: implications for the morphodynamics of delta distributary networks*, Journal of Geophysical Research 112,
-F02034.
+F02034. Rounded corners: Chaikin, G.M. (1974), *An algorithm for high-speed curve generation*, Computer Graphics and Image
+Processing 3(4), 346-349.
 
 The river current: Manning's equation with Strickler's roughness; Arcement, G.J. and Schneider, V.R. (1989), *Guide for
 selecting Manning's roughness coefficients for natural channels and flood plains*, USGS Water-Supply Paper 2339; Jarrett,
