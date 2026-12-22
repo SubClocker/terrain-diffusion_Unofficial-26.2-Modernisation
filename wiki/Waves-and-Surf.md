@@ -72,22 +72,24 @@ The plunging wave's shape is a simulation: the full, nonlinear flow of a wave th
 and Grilli and others 1997), stored at 19 moments from the first steepening to the lip's touch-down. Each wave breaks at
 another place on every path, so the break runs along the crest.
 
-After the lip has come down the wave goes on as a **bore**, a roller of foam that loses height until it is about 0.4 of the
-depth (Dally and others 1985). Its froth travels with it, while the foam it leaves stays where the wave broke: a white sheet
-at first, then a net of lines round growing holes, then threads. Most of it is gone after one or two seconds, the rest
-after some ten; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
-bubbles, pale and green.
+After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
+seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
+with it, while the foam it leaves stays where the wave broke: a white sheet at first, then torn lace round growing holes,
+then threads. Most of it is gone after one or two seconds, the rest after some ten; high waves stir bubbles deeper, and
+their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green. The next wave takes old foam
+up its face, where it is drawn out into thin streaks from the trough to the crest.
 
 ## On the beach and on rocks
 
-- **Foam on the sand.** Dense behind the front, it opens into a net as it gets older, and the water that runs back draws it
-  out into streaks.
+- **Foam on the sand.** Dense behind the front, it breaks up into soft patches as it gets older. They slide up and back
+  with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
   leaves is wet: dark and shining, until the film has drained or the next wave comes.
-- **Rocks and walls.** Where the shore stands up from the water the wave stands up against it, the water shoots up as spray,
-  up to 2.6 times the wave's height, and comes down white in front of the rock; a part of the wave runs back out and meets
-  the next.
+- **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
+  here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
+  torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
+  again. The rock stays wet and dark, the upper part for about a quarter of a minute. A part of the wave runs back out and meets the next.
 - **Sound.** The breaking you hear follows the waves you see: each roar comes as a wave comes down.
 
 ## What the surf does to you
@@ -109,7 +111,8 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   darker on the waves' faces and greener where they are thin, and foam in pixels of a sixteenth of a block, lit by the
   world's light and fog. The foam's patterns are made once as a texture.
 - **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
-  mod's foam and the light that shines through thin crests on top. **Other packs do not get it**: their shores stay as they
+  mod's foam and the light that shines through thin crests on top. The water's colour follows its depth evenly, although
+  the ground under it goes down in steps of a block. **Other packs do not get it**: their shores stay as they
   are.
 - **Inland** nothing is worked out and nothing drawn.
 
