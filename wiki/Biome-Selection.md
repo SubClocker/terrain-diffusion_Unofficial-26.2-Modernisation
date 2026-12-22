@@ -465,14 +465,14 @@ Published totals are 6-8 % for wetlands and about 3 % for peatlands (Lehner and 
 
 **Salt marsh and mangroves** were checked on 205 random pieces of the world's coast between 56° S and 62° N, each 7.7 km wide at 30 m, with the same tide of 0.7 m everywhere. Areas are scaled up to all coasts, in 1000 km² (90 % range of the sample in brackets):
 
-| | Mangroves | Salt marsh | with mudflats | Mangroves: right place | Marsh: right place |
-|---|---|---|---|---|---|
-| Earth, WorldCover | 175 (108-248) | 36 (15-64) | | | |
-| Earth, literature | 138-147 | 53-55 | | | |
-| Patches of noise (before) | 116 (85-150) | 14 (8-21) | 26 | 0.69 | 0.05 |
-| Shelter, tide and flat ground (now) | 129 (77-188) | 9 (3-16) | 18 | 0.90 | 0.82 |
+| | Mangroves | Salt marsh | with mudflats | Mangroves on real ones | Marsh and mudflats on real wetland | Places with mangroves / marsh where Earth has none |
+|---|---|---|---|---|---|---|
+| Earth, WorldCover | 175 (108-248) | 36 (15-64) | | | | |
+| Earth, literature | 138-147 | 53-55 | | | | |
+| Patches of noise (before) | 116 (85-150) | 14 (8-21) | 26 | 39 % | 27 % | 17 / 7 |
+| Shelter, tide and flat ground (now) | 129 (77-188) | 9 (3-16) | 18 | 86 % | 57 % | 4 / 2 |
 
-"Right place" is the correlation, over the pieces of coast, between the area the rules give and the real one. Of the ground the rules call mangrove, 86 % is mangrove on Earth (before 39 %). There is still only half as much salt marsh as there should be: on most of what is missing the tide does not get through in the 30 m elevation data, whose creeks and channels are blurred. Sources: Giri et al. 2011, *Global Ecol. Biogeogr.* 20 and Bunting et al. 2022, *Remote Sensing* 14 (mangroves); Mcowen et al. 2017, *Biodivers. Data J.* 5 and Worthington et al. 2024, *Global Ecol. Biogeogr.* 33 (marsh); Osland et al. 2017, *Ecol. Monogr.* 87 (mangroves and winter cold).
+The amount of mangrove at each place now follows Earth well: over the pieces of coast the correlation of the area given and the real one rose from 0.69 to 0.90, and from 0.65 to 0.86 without the largest place. For salt marsh the gain is that false marshes on open shores are gone. How much marsh a place gets is still poorly met: the correlation of 0.82 (before 0.05) rests on one great lagoon at the Gulf of Mexico, and is 0.14 without it (before 0.15). There is also only half as much marsh as there should be. On most of what is missing the tide does not get through in the 30 m elevation data, whose creeks are blurred and whose heights include the plants. Sources: Giri et al. 2011, *Global Ecol. Biogeogr.* 20 and Bunting et al. 2022, *Remote Sensing* 14 (mangroves); Mcowen et al. 2017, *Biodivers. Data J.* 5 and Worthington et al. 2024, *Global Ecol. Biogeogr.* 33 (marsh); Osland et al. 2017, *Ecol. Monogr.* 87 (mangroves and winter cold).
 
 **Borders read off the real Earth**: the forest gives way to tundra at Tw ≈ 12.2 °C in continental lowlands; savanna holds the majority up to A ≈ 2.3; continental grassland up to A ≈ 2.35 where T is 3-7 °C and ≈ 1.75 where it is 7-14 °C (ERA5 has about a tenth more rain than the gauges there, so the rules use slightly lower values).
 
