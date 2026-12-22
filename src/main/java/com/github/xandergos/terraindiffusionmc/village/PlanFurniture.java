@@ -309,6 +309,8 @@ abstract class PlanFurniture extends PlanRenewal {
         if (hasSquare()) squareThings(n);
         for (int k = 0; k < quays.size(); k++) {
             draw(2, k);
+            // nothing is stacked up where a street comes out on the quay
+            for (Way w : ways) for (int e = 0; e < w.r.n; e += Math.max(1, w.r.n - 1)) for (int c = 0; c < 9; c++) l.take((int) Math.floor(w.r.x[e]) + c % 3 - 1, (int) Math.floor(w.r.z[e]) + c / 3 - 1);
             wall(quays.get(k));
             quayThings(quays.get(k), n);
         }

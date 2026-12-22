@@ -659,6 +659,60 @@ abstract class PlanStreets extends PlanSite {
         return lay(rank, find(q, ax, az, adir, bx, bz, bdir), ay, by, join, skip, link, cls);
     }
 
+    /**
+     * The road in. Serpentines belong on a hillside; where the ground is easy a road that doubles back on itself is
+     * looked for again, with bridges that cost less and with the place of the bend made dear, and the straightest is taken.
+     */
+    private Route approach(Route.Params q, double ax, double az, double adir, double bx, double bz, double bdir) {
+        Route best = find(q, ax, az, adir, bx, bz, bdir), r = best;
+        if (best == null) return null;
+        double least = best.length() + 90 * bends(best).size();
+        List<double[]> dear = new ArrayList<>();
+        double cost = q.bridgeCost;
+        for (int k = 0; k < 3 && !bends(r).isEmpty(); k++) {
+            if (k == 0 && q.maxSpan > 0) {
+                q.bridgeCost = 0.5 * cost;
+                q.maxSpan = Math.max(q.maxSpan, 76);
+            } else dear.addAll(bends(r));
+            Route o = Route.find(t, q, ax, az, k == 2 ? Double.NaN : adir, bx, bz, bdir, (x, z) -> {
+                float c = streetCost(x, z);
+                for (double[] b : dear) if ((x - b[0]) * (x - b[0]) + (z - b[1]) * (z - b[1]) < 26 * 26) c += 4;
+                return c;
+            });
+            if (o == null) break;
+            r = o;
+            double v = o.length() + 90 * bends(o).size();
+            if (v >= least) continue;
+            least = v;
+            best = o;
+        }
+        q.bridgeCost = cost;
+        return best;
+    }
+
+    /** Where a road turns by more than 120 degrees within 80 blocks although the ground there does not ask for it. */
+    List<double[]> bends(Route r) {
+        List<double[]> out = new ArrayList<>();
+        for (int i = 0; i < r.n; i++) {
+            double turned = 0;
+            int j = i;
+            while (j + 3 < r.n && r.s[j] - r.s[i] < 80 && Math.abs(turned) < 2.1) {
+                turned += Math.IEEEremainder(r.heading(j + 3) - r.heading(j), 2 * Math.PI);
+                j += 3;
+            }
+            if (Math.abs(turned) < 2.1) continue;
+            int m = (i + j) / 2, x = (int) r.x[m], z = (int) r.z[m];
+            double steep = Math.hypot(t.ground(near(x + 9, 0), z) - t.ground(near(x - 9, 0), z), t.ground(x, near(z + 9, 1)) - t.ground(x, near(z - 9, 1))) / 18;
+            if (steep < 0.12) out.add(new double[]{r.x[m], r.z[m]});
+            i = j;
+        }
+        return out;
+    }
+
+    private int near(int v, int axis) {
+        return axis == 0 ? Math.max(t.x0, Math.min(t.x0 + t.w - 1, v)) : Math.max(t.z0, Math.min(t.z0 + t.h - 1, v));
+    }
+
     Route find(Route.Params q, double ax, double az, double adir, double bx, double bz, double bdir) {
         // a lane that would have to go a long way round is not made
         if (q.maxSpan == 0) q.most = 7 * Math.hypot(bx - ax, bz - az) + 120;
@@ -799,7 +853,7 @@ abstract class PlanStreets extends PlanSite {
             double[] m = far ? new double[]{farX, farZ, Double.NaN} : hasSquare() ? mouth(e.x(), e.z()) : new double[]{cx, cz, Double.NaN};
             double level = far ? levelAt(farX, farZ) : hasSquare() ? qy : Double.NaN;
             boolean join = far || hasSquare() || !ways.isEmpty();
-            Way w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], join, 6, e.link(), e.cls());
+            Way w = lay(0, approach(q, e.x(), e.z(), e.in(), m[0], m[1], m[2]), e.y(), level, join, 6, e.link(), e.cls());
             if (w == null) {
                 // a small road too gets the bridge and the climb it needs, rather than a town no road in
                 if (q.maxSpan > 0) q.maxSpan = 76;

@@ -1157,6 +1157,9 @@ abstract class PlanGrowth extends PlanReach {
         if (open > 0) open = Math.max(open, 0.5 * Math.min(1, (k - Math.max(14, founded)) / 14.0));
         if (count() < 4 && idle < 5) open = 0;
         open *= 1 - 0.8 * town(k);   // a town lays out its lanes from street to street
+        // when nothing along the streets is left to build on, new lanes open up the ground behind
+        int press = b.dwelling() && k >= 6 ? Math.max(0, idle - 2) : 0;
+        if (press > 0) open = Math.max(open, 0.8);
         List<Way> all = new ArrayList<>(lines);
         all.addAll(ways);
         double sum = 0;
@@ -1178,10 +1181,10 @@ abstract class PlanGrowth extends PlanReach {
             double h = a.r.heading(i);
             if (rand() < open) {
                 // in the open: off the street by more than a plot
-                double off = 22 + 36 * rand(), on = 30 * (rand() - 0.5), x = a.r.x[i] - Math.sin(h) * side * off + Math.cos(h) * on, z = a.r.z[i] + Math.cos(h) * side * off + Math.sin(h) * on;
+                double off = 22 + (36 + 3 * press) * rand(), on = 30 * (rand() - 0.5), x = a.r.x[i] - Math.sin(h) * side * off + Math.cos(h) * on, z = a.r.z[i] + Math.cos(h) * side * off + Math.sin(h) * on;
                 if (way(x, z) > limit + 14 || !roomy(x, z, 8)) continue;
                 double to = toStreet(x, z);
-                if (to < (closed ? 26 : 21) || to > 58) continue;   // nearer it would stand in somebody's garden
+                if (to < (closed ? 26 : 21) - Math.min(6, press) || to > 58 + 3 * press) continue;   // nearer it would stand in somebody's garden
                 double v = interest(b, x, z, 0.55 - (to - 24) / 45, k, false);
                 // a new lane costs work, a third of a block's walk for every block of it
                 if (v > 0) out.add(new Spot(v + town * (TOWN * (1 - (way(x, z) + 0.33 * to) * (0.92 + 0.16 * rand()) / all0) - v), null, 0, 0, x, z));
