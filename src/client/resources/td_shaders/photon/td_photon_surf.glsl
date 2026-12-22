@@ -142,8 +142,10 @@ bool td_surf_sand() { return td_surf1.w < -0.5; }
 // How far this is the thrown lip: its kind near 0.12 (as it is, too, somewhere at the sheet's border), and thin or high over
 // the sea's level (td_surf_layer tells), as its thick root is and all of it before it is thrown.
 float td_surf_hangs = 0.0;
+// (and whether it lies on its ground, with no air under it: over a flat beach the sheet's border is as thin as a lip)
+float td_surf_rests = 0.0;
 float td_surf_lip() {
-    return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, mix(0.17, 0.25, td_surf_hangs), td_surf0.w)) * max(1.0 - smoothstep(0.8, 1.6, td_surf0.z), td_surf_hangs);
+    return (1.0 - td_surf_rests) * smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, mix(0.17, 0.25, td_surf_hangs), td_surf0.w)) * max(1.0 - smoothstep(0.8, 1.6, td_surf0.z), td_surf_hangs);
 }
 
 // Photon looks straight through the water at what is drawn behind it. At a flat view that line passes over the edge of
@@ -170,11 +172,16 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
         layer_dist = min(raw, 0.5 * z / max(n, 0.3));
         return;
     }
-    td_surf_hangs = smoothstep(0.4, 0.9, direction_world.y * td_surf_eye + float(cameraPositionInt.y) + cameraPositionFract.y - (uSeaLevelY - 0.111));
+    float high = direction_world.y * td_surf_eye + float(cameraPositionInt.y) + cameraPositionFract.y - (uSeaLevelY - 0.111);
+    td_surf_hangs = smoothstep(0.4, 0.9, high);
+    td_surf_rests = (1.0 - smoothstep(0.35, 0.7, -direction_world.y * raw - z)) * (1.0 - smoothstep(0.3, 0.6, high)) * smoothstep(0.0, 0.05, -direction_world.y);
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
     // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
-    float steep = 1.0 - exp(-2.2 * tilt * tilt * (1.0 + tilt)), body = 7.0 * steep * smoothstep(0.4, 4.0, z);
+    // (and only for who looks into it from its own height: from above the light goes down through it to the ground and back, and
+    // a low wave over sand has the sand's colour there)
+    float steep = 1.0 - exp(-2.2 * tilt * tilt * (1.0 + tilt)), level = smoothstep(-0.70, -0.25, direction_world.y);
+    float body = 7.0 * steep * smoothstep(0.4, 4.0, z) * mix(0.15, 1.0, max(level, smoothstep(2.0, 4.0, z)));
     // (from 24 blocks on nothing comes through)
     float whole = max(min(raw, 24.0), 1.3 * max(z - 0.1, 0.0) * steep + body);
     // (the thin lip shows no clear view of what lies behind it: its surface is rough; thinner than a tenth of a block it is
@@ -195,7 +202,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
     // a wave's face it is the way through the wave. In deep water it runs over into the straight way of the sea beside.
-    float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), 1.3 * max(z - 0.1, 0.0) * steep + body);
+    float even = max(z / sqrt(1.0 - 0.5625 * (1.0 - n * n)), mix(0.9, 1.3, level) * max(z - 0.1, 0.0) * steep + body);
     float sea = 1.0 - smoothstep(0.0, 0.10, td_surf0.w), down = max(-direction_world.y, 0.02);
     float shallow = isEyeInWater == 1 ? 0.0 : ground * (1.0 - sea) * smoothstep(0.1, 0.3, z) * (1.0 - smoothstep(5.0, 11.0, z));
     // A sandy bed falls off evenly, the game's in steps, whose sides stand in the shade and throw one: a dark band along
@@ -301,8 +308,10 @@ vec3 td_surf_ground() {
 // The water behind the lip as it sends back the light: the ground's colour through some blocks of it.
 vec3 td_surf_body() {
     // (the thinner it is, the more of the light behind comes through; its streaks are thicker and thinner water)
-    float z = min(td_surf0.z, 2.0);
-    return (0.7 + 0.3 * td_surf_comb) * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (mix(2.6, 4.0, smoothstep(0.1, 0.9, z)) + 2.0 * z));
+    // (in a wave's face the light goes down to the ground and comes back, some three times the water's height: a small wave over
+    // pale sand has the sand's colour, a large one is turquoise)
+    float z = min(td_surf0.z, 2.0), way = mix(3.2 * min(td_surf0.z, 2.5), mix(2.6, 4.0, smoothstep(0.1, 0.9, z)) + 2.0 * z, smoothstep(0.0, 0.3, td_surf_lip()));
+    return (0.7 + 0.3 * td_surf_comb) * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * way);
 }
 
 /*
@@ -316,17 +325,20 @@ vec2 td_surf_warp(vec2 scene_xz) {
     return 1.3 * large + 0.45 * small;
 }
 
+float td_surf_near = 0.0;    // how far the finest ripples are drawn at this pixel: close by the sun glints on each of them, not on a haze of them
+
 vec2 td_surf_ripples(vec2 scene_xz, float rms, float footprint) {
     float t = TD_SURF_CLOCK;
     vec2 g = vec2(0.0), warp = 0.35 * (td_surf_warp(scene_xz + 3.7));
-    for (int o = 0; o < 3; o++) {
-        int k = o == 0 ? 2 : o == 1 ? 5 : 11;
+    for (int o = 0; o < 5; o++) {
+        int k = o == 0 ? 2 : o == 1 ? 5 : o == 2 ? 11 : o == 3 ? 24 : 53;
         float seen = 1.0 - smoothstep(0.20, 0.45, footprint * float(k));
         if (seen <= 0.0) break;
+        if (o > 2) td_surf_near += 0.45 * seen;
         // (each finer set turned against the one before, two of each that run through each other)
-        vec2 run = (o == 0 ? vec2(0.50, 0.36) : o == 1 ? vec2(-0.22, 0.41) : vec2(0.31, -0.17)) * mod(t, 1000.0);
+        vec2 run = (o == 0 ? vec2(0.50, 0.36) : o == 1 ? vec2(-0.22, 0.41) : o == 2 ? vec2(0.31, -0.17) : o == 3 ? vec2(-0.24, -0.21) : vec2(0.19, 0.27)) * mod(t, 1000.0);
         vec2 a = td_foam_noise(scene_xz + warp - run, k, 105u + uint(o)).yz, b = td_foam_noise(scene_xz - warp + run.yx + 0.5, k, 109u + uint(o)).yz;
-        g += seen * (a + b) * (o == 0 ? 0.38 : o == 1 ? 0.18 : 0.085);
+        g += seen * (a + b) * (o == 0 ? 0.38 : o == 1 ? 0.18 : o == 2 ? 0.085 : o == 3 ? 0.042 : 0.019);
     }
     return g * rms;
 }
@@ -643,6 +655,8 @@ vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
     float phase = (0.05 + 0.55 * pow(toward, 5.0)) * (1.0 - 0.6 * clamp(NoL, 0.0, 1.0));
     // (bubbles and sand in the wave take the more of it the thicker it is)
     float mass = (1.0 - exp(-2.5 * th)) * exp(-0.75 * th * (1.0 + 0.6 * td_surf_comb));
+    // (through the face of a small wave the ground is seen, whose light this would be once more)
+    mass *= mix(smoothstep(0.5, 2.3, th), 1.0, smoothstep(0.0, 0.3, td_surf_lip()));
     return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x) * (1.0 + 0.45 * td_surf_comb) + froth;
 }
 #endif

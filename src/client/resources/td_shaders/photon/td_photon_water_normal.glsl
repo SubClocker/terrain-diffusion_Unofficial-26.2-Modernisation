@@ -269,8 +269,9 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     TdWaveSurface s = td_wave_surface(st, td_wave_p(td_wave_scene.xz + td_wave_offset + td_surf_warp(td_wave_scene.xz) * (1.0 - keep)), td_wave_footprint);
     vec2 g = -s.normal.xz / max(s.normal.y, 0.2);
     g = mix(g, 0.62 * g + td_surf_ripples(td_wave_scene.xz, 0.75 * sqrt(s.mss), td_wave_footprint), 1.0 - keep);
-    // (the wave's face is stretched smooth as it stands up)
+    // (the wave's face is stretched smooth as it stands up; the film that runs over the sand is too thin for more than small ripples)
     g *= 1.0 - 0.65 * smoothstep(0.10, 0.45, 1.0 - n0.y);
+    if (td_surf_sand()) g *= mix(0.25, 1.0, smoothstep(0.01, 0.12, td_surf0.z));
     vec2 relief;
     float light;
     float foam = td_surf_foam(td_wave_scene.xz, td_wave_footprint, relief, light) * clamp(uWaveCtl.x, 0.0, 1.0);
@@ -306,7 +307,9 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     td_wave_foam = foam;
     td_wave_foam_light = light;
     td_wave_air = td_surf0.y;
-    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest + td_surf_rest);
+    td_wave_roughness = sqrt(0.002 * 0.002 + s.rest * (1.0 - 0.9 * td_surf_near) + td_surf_rest);
+    // (wet sand the water has left shines dully, by its grains)
+    if (td_surf_sand()) td_wave_roughness = max(td_wave_roughness, 0.22 * (1.0 - smoothstep(0.005, 0.04, td_surf0.z)));
     // (the open sea's, up to the sheet's border)
     if (keep > 0.0 && n.y > 0.1 && s.rest > 0.0) {
         vec2 q = td_wave_seen_slope(-n.xz / n.y, s.rest * keep, v, st.wind_dir);

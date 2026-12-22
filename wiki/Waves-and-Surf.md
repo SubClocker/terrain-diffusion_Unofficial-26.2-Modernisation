@@ -131,7 +131,10 @@ behind one another, each about half as high as the water is deep.
 The plunging wave's shape is a simulation: the full, nonlinear flow of a wave that shoals and overturns
 (`tools/surf/breaking_wave.py`, a boundary-element method after Longuet-Higgins and Cokelet 1976, Vinje and Brevig 1981
 and Grilli and others 1997), stored at 19 moments from the first steepening to the lip's touch-down. Each wave breaks at
-another place on every path, so the break runs along the crest.
+another place on every path, so the break runs along the crest. It spreads sideways, too, about as fast as the wave runs,
+where the wave is near its breaking (from seven tenths of that height on): no crest stands for long beside white water. A
+spilling wave whitens slowly, from a little at the crest to its foot over some seconds; a thrown lip turns the front white
+where it lands.
 
 **Wind on the breakers.** The wind that is felt at the shore, behind hills and round headlands, measured by the wave's own
 speed, changes how the wave ends. Its pressure acts on the wave's back or its face for the seconds in which it stands on the edge:

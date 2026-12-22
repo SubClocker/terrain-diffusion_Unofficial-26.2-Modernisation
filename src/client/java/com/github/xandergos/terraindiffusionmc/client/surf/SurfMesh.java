@@ -147,6 +147,7 @@ public final class SurfMesh {
             double pl = (xi - 0.27) / 0.2;
             f.plunge[j] = (float) (h0 < 0.12 ? 0 : Math.max(0, Math.min(1, pl)));
         }
+        spread(f, rays);
         // the breaking runs along the crest without jumps
         smooth(f.late, 1);
         smooth(f.tb, 3);
@@ -161,6 +162,44 @@ public final class SurfMesh {
         fronts.get(chain).put(w.id, f);
         return f;
     }
+
+    /**
+     * Breaking spreads sideways along the crest, about as fast as the wave runs: no part of it stands for long beside white
+     * water. On a very flat bottom the next path, its wave a little lower, else breaks dozens of blocks further in, and the
+     * white water ends as if cut off. But only where the wave is near its own breaking: over a deep channel beside a reef it
+     * runs on.
+     */
+    private void spread(Front f, List<SurfField.Ray> rays) {
+        int n = rays.size();
+        boolean[] caught = new boolean[n];
+        for (int way = 1; way >= -1; way -= 2) {
+            for (int j = way > 0 ? 1 : n - 2; j >= 0 && j < n; j += way) {
+                SurfField.Ray r = rays.get(j), b = rays.get(j - way);
+                double at = f.tb[j - way] + f.late[j - way] + b.timeShift - f.late[j] - r.timeShift;   // (when it breaks beside, in this path's time)
+                if (at >= f.tb[j]) continue;
+                int kb = (int) Math.max(0, Math.min(b.shore, place(b, f.tb[j - way] + b.timeShift)));
+                int kr = (int) Math.max(0, Math.min(r.shore, place(r, at + r.timeShift)));
+                double gap = Math.hypot(r.x[kr] - b.x[kb], r.z[kr] - b.z[kb]);
+                at += gap / Math.max(0.5, Math.sqrt(field.sea.g() * b.depth[kb]));
+                int ripe = 0;
+                while (ripe < r.shore && r.load[ripe] * f.h0[j] < RIPE) ripe++;
+                at = Math.max(at, r.time[ripe]);
+                if (at >= f.tb[j]) continue;
+                f.tb[j] = (float) at;
+                caught[j] = true;
+            }
+        }
+        for (int j = 0; j < n; j++) {
+            if (!caught[j]) continue;
+            SurfField.Ray r = rays.get(j);
+            int k = (int) Math.max(0, Math.min(r.shore, place(r, f.tb[j] + r.timeShift)));
+            f.hb[j] = Math.max(0.02f, f.h0[j] * r.gain[k]);
+            f.db[j] = Math.max(0.1f, r.depth[k]);
+        }
+    }
+
+    /** From which share of the height that breaks of itself a wave is tipped over by the white water beside it. */
+    private static final float RIPE = 0.7f;
 
     /**
      * How much deeper into the shallows the strongest wind off the land lets a wave run before it breaks (log): with
@@ -746,13 +785,19 @@ public final class SurfMesh {
         }
     }
 
+    /**
+     * How long a spilling wave takes until all its front is white water, in falls of a lip of its height. The bore stands
+     * after several breaker depths (Stive 1984, the outer region of the surf zone); eight of them is our choice.
+     */
+    private static final double SPILLS = 12;
+
     /** Foam on the wave itself: the lip's edge as it throws, all of the front after it has come down. */
     private static float roller(double p, double plunge, int q) {
         float front = q >= BreakerTable.REAR - 2 ? 1f : (float) Math.pow(Math.max(0, (q - 2) / (double) BreakerTable.REAR), 2);
-        double after = smooth01((p - 1.0) / 0.35);
-        // spilling: white water starts at the crest and slides down the face
-        double spill = (1 - plunge) * smooth01((p + 0.3) / 0.6) * (q >= BreakerTable.REAR - 1
-                ? smooth01(1.6 * (p + 0.4) - (q - BreakerTable.REAR) / (double) (P - BreakerTable.REAR)) : front);
+        double slow = 1 - plunge, after = smooth01((p - 1.0 - 2.0 * slow) / (0.35 + SPILLS * slow));
+        // spilling: white water starts as a little at the crest and slides down the face, many times slower than a lip falls
+        double spill = slow * smooth01((p + 0.3) / (0.6 + 0.5 * SPILLS * slow)) * (q >= BreakerTable.REAR - 1
+                ? smooth01((1.6 * plunge + 2 / SPILLS * slow) * (p + 0.4) - (q - BreakerTable.REAR) / (double) (P - BreakerTable.REAR)) : front);
         double edge = q >= BreakerTable.REAR + 3 && q <= BreakerTable.REAR + BreakerTable.TOP ? 0.6 * smooth01((p - 0.1) / 0.5) * Math.pow((q - BreakerTable.REAR - 2) / (BreakerTable.TOP - 2.0), 1.5) : 0;
         return (float) Math.max(Math.max(after * front, spill), edge);
     }
@@ -815,7 +860,7 @@ public final class SurfMesh {
                 double age = t - past.get(i).time - ps[i].late[j] - time;
                 if (age < -0.3) continue;
                 if (age > 26) break;
-                double tb = ps[i].touch[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.7 * tb) / (0.6 * tb));
+                double tb = ps[i].touch[j], slow = 1 - ps[i].plunge[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - (0.7 + 1.3 * slow) * tb) / ((0.6 + 0.8 * SPILLS * slow) * tb));
                 if (broke <= 0) continue;
                 broke *= Math.min(1f, ps[i].hb[j] / 0.8f);
                 int o = Math.min(LEFT_FOAM.length - 1, (int) (Math.max(0, age) * 32 * ps[i].quick[j]));
