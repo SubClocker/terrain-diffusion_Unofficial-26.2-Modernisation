@@ -139,7 +139,7 @@ vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     td_wave_footprint_ensure();
     float foam, light;
     vec2 relief;
-    vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_world(td_wave_scene.xz), td_wave_footprint, foam, relief, light);
+    vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_footprint, foam, relief, light);
     td_wave_ensure(td_wave_scene + cameraPosition, skylight);
     float mss;
     vec2 wind = td_river_wind(td_wave_state, td_wave_p(td_wave_scene.xz), river.flow, td_wave_footprint, mss);
