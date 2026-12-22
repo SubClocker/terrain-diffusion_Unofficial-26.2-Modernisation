@@ -53,12 +53,15 @@ public final class SurfMesh {
     private static final class Front {
         /** Offshore height, breaking height (blocks), travel time to the breaking point, depth there, plunge 0..1; per path. */
         final float[] h0, hb, tb, db, plunge;
+        /** Seconds from the vertical face to the lip's touching the water. */
+        final float[] touch;
         final boolean[] hit;
 
         Front(int n) {
             h0 = new float[n];
             hb = new float[n];
             tb = new float[n];
+            touch = new float[n];
             db = new float[n];
             plunge = new float[n];
             hit = new boolean[n];
@@ -118,6 +121,7 @@ public final class SurfMesh {
         smooth(f.hb, 2);
         smooth(f.plunge, 3);
         smooth(f.db, 2);
+        for (int j = 0; j < n; j++) f.touch[j] = (float) (table.touch * Math.sqrt(f.hb[j] / g));
         fronts.get(chain).put(w.id, f);
         return f;
     }
@@ -267,7 +271,7 @@ public final class SurfMesh {
                 double ahead = i + 1 < at.length ? 0.5 * (s + Math.max(0, Math.min(r.shore, at[i + 1]))) : r.shore;
                 Front f = fs[i];
                 SurfTrain.Wave w = on.get(i);
-                double tb = table.touch * Math.sqrt(f.hb[j] / field.sea.g());
+                double tb = f.touch[j];
                 double p = (t - w.time - r.timeShift - f.tb[j]) / tb;
                 boolean here = at[i] > 0 && at[i] < r.shore + 1.5;
                 float h = here ? (float) (height(f, j, r, at[i], p, tb) * fade) : 0f;
@@ -374,6 +378,16 @@ public final class SurfMesh {
         put(first, row, cols, col, r, s, 0f, 0f, 0f, 4f, in * 0.35f, past, ps, j, t, foam);
     }
 
+    /** Foam and air bubbles a broken wave leaves, by the seconds since it passed (32 steps each). */
+    private static final float[] LEFT_FOAM = new float[26 * 32 + 2], LEFT_AIR = new float[26 * 32 + 2];
+
+    static {
+        for (int i = 0; i < LEFT_FOAM.length; i++) {
+            LEFT_FOAM[i] = (float) (0.72 * Math.exp(-i / 32.0 / 1.3) + 0.42 * Math.exp(-i / 32.0 / 9));
+            LEFT_AIR[i] = (float) Math.exp(-i / 32.0 / 7);
+        }
+    }
+
     /** Writes a vertex; adds the foam the waves before have left there. */
     private void put(int first, int row, int cols, int col, SurfField.Ray r, double s, float y, float white, float air, float thick, float kind,
                      List<SurfTrain.Wave> past, Front[] ps, int j, double t, boolean foam) {
@@ -387,13 +401,12 @@ public final class SurfMesh {
                 double age = t - past.get(i).time - time;
                 if (age < -0.3) continue;
                 if (age > 26) break;
-                double tb = table.touch * Math.sqrt(ps[i].hb[j] / field.sea.g());
-                double broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.7 * tb) / (0.6 * tb));
+                double tb = ps[i].touch[j], broke = smooth01((time - r.timeShift - ps[i].tb[j] - 0.7 * tb) / (0.6 * tb));
                 if (broke <= 0) continue;
-                float big = Math.min(1f, ps[i].hb[j] / 0.8f);
-                float w = (float) (broke * big * (0.72 * Math.exp(-Math.max(0, age) / 1.3) + 0.42 * Math.exp(-age / 9)));
-                white = Math.max(white, Math.min(1f, w));
-                air = Math.max(air, (float) (broke * big * Math.exp(-Math.max(0, age) / 7)));
+                broke *= Math.min(1f, ps[i].hb[j] / 0.8f);
+                int o = (int) (Math.max(0, age) * 32);
+                white = Math.max(white, Math.min(1f, (float) broke * LEFT_FOAM[o]));
+                air = Math.max(air, (float) broke * LEFT_AIR[o]);
             }
         }
         // where waves break the water is never clear: sand and bubbles
