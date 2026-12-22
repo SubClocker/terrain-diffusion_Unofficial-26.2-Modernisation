@@ -5,8 +5,11 @@ import java.util.List;
 
 /** The regional weather over made-up ground, for the golden check: a wavy coast, a mountain ridge, an island. */
 public final class WeatherParts {
-    /** The state on a grid of points after some steps of 5 game seconds around two players (the first spins the ground up). */
-    public static Object run(long seed, int steps, double doy) {
+    /**
+     * The state on a grid of points after some steps of 5 game seconds around two players (the first spins the ground up), with the
+     * rules used by default or the physical columns ({@code weather.stage.4} to {@code 6}).
+     */
+    public static Object run(long seed, int steps, double doy, boolean physical) {
         WeatherSim.Ground ground = new WeatherSim.Ground() {
             @Override
             public float elevation(double x, double z) {
@@ -37,6 +40,8 @@ public final class WeatherParts {
             }
         };
         WeatherSim sim = new WeatherSim(new WeatherModel(seed), ground);
+        WeatherSim.STAGE4 = WeatherSim.STAGE5 = WeatherSim.STAGE6 = physical;
+        WeatherSim.applyStages();
         double t = 40000;
         for (int k = 0; k < steps; k++) {
             // the second player travels, so that tiles come and go
@@ -53,6 +58,7 @@ public final class WeatherParts {
                 if (sim.snapshot() != null) for (int n = 0; n < f.length; n++) f[n] = sim.snapshot().field(x, z, n);
                 out.add(f);
             }
+        WeatherSim.readStages();
         return out;
     }
 

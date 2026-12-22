@@ -44,8 +44,8 @@ import java.util.TreeMap;
  * With {@code batches} for TAPE it only tests whether runs may be grouped differently ({@link ModelBatchCheck}). With
  * {@code standin} for TAPE simple arithmetic takes the models' place ({@link StandInModels}): many more places and
  * worlds are then covered, on made-up ground. GAMEDIR holds {@code config} and {@code terrain-diffusion-models}. With {@code record} missing model runs are made for
- * real and added to TAPE. SUMS is written when it does not exist, else compared. {@code only} keeps the parts whose name
- * contains the text; {@code passes} repeats everything with all caches dropped, every other time in the opposite order: the
+ * real and added to TAPE. SUMS is written when it does not exist, else compared. {@code only} keeps the parts in whose name
+ * the regular expression is found; {@code passes} repeats everything with all caches dropped, every other time in the opposite order: the
  * sums must not change, whatever was made before. Exit code 0 when all agree. See the wiki page Performance.
  */
 public final class GoldenCheck {
@@ -80,6 +80,21 @@ public final class GoldenCheck {
                 }));
             }
         }
+    }
+
+    /** A walk across 5 x 5 tiles of scale 8, row by row, as a player loads them: mostly what a tile costs once its area is known. */
+    private static void walk(World w, String place, int x8, int z8) {
+        int x = Math.floorDiv(x8, 256) * 256, z = Math.floorDiv(z8, 256) * 256;
+        PARTS.add(new Part(w.name + "/" + place + "/walk", w, () -> {
+            open(w, 8);
+            LocalTerrainProvider.clearCache();
+            List<String> sums = new ArrayList<>();
+            for (int k = 0; k < 25; k++) {
+                int xk = x + 256 * (k % 5), zk = z + 256 * (k / 5);
+                sums.add(Digest.of(LocalTerrainProvider.getInstance().fetchHeightmap(zk, xk, zk + 256, xk + 256)));
+            }
+            return sums;
+        }));
     }
 
     /** Explorer tile (its private maker, past its own cache) around a block position of scale 8. */
@@ -122,6 +137,7 @@ public final class GoldenCheck {
         network(ENDLESS, "alps", 435338, 263306);
         ground(ENDLESS, "alps", 435338, 263306, new int[]{8, 2, 1, 6});
         explorer(ENDLESS, "alps", 435338, 263306, 0);
+        walk(ENDLESS, "alps", 435338, 263306);
         network(ENDLESS, "lake", 105760, 282504);
         ground(ENDLESS, "lake", 105760, 282504, new int[]{8, 4});
         explorer(ENDLESS, "lake", 105760, 282504, 0);
@@ -135,10 +151,12 @@ public final class GoldenCheck {
         network(EARTH, "range", 795648, -70656);
         ground(EARTH, "range", 795648, -70656, new int[]{8, 2});
         explorer(EARTH, "range", 795648, -70656, 0);
+        walk(EARTH, "range", 795648, -70656);
         ground(EARTH, "north", 3886080, -1833984, new int[]{8, 5});
         explorer(EARTH, "north", 3886080, -1833984, 0);
-        PARTS.add(new Part("weather/regional", ENDLESS, () -> WeatherParts.run(7, 60, 30)));
-        PARTS.add(new Part("weather/regional-summer", ENDLESS, () -> WeatherParts.run(8, 24, 200)));
+        PARTS.add(new Part("weather/regional", ENDLESS, () -> WeatherParts.run(7, 60, 30, false)));
+        PARTS.add(new Part("weather/regional-summer", ENDLESS, () -> WeatherParts.run(8, 24, 200, false)));
+        PARTS.add(new Part("weather/regional-physical", ENDLESS, () -> WeatherParts.run(7, 12, 120, true)));
         PARTS.add(new Part("weather/planet-circulation", ENDLESS, () -> GcmParts.run(9, 100, 25)));
     }
 
@@ -237,7 +255,8 @@ public final class GoldenCheck {
         ModelTape tape = standIn ? null : ModelTape.open(Path.of(a[1]), record);
         PipelineModels.load();
         List<Part> parts = new ArrayList<>();
-        for (Part p : PARTS) if (p.name.contains(only)) parts.add(p);
+        java.util.regex.Pattern wanted = java.util.regex.Pattern.compile(only);
+        for (Part p : PARTS) if (wanted.matcher(p.name).find()) parts.add(p);
 
         Map<String, String> sums = new TreeMap<>();
         Map<String, List<double[]>> costs = new LinkedHashMap<>();
