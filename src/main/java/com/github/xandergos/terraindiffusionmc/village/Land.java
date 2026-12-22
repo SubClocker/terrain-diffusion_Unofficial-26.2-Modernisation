@@ -10,6 +10,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import net.minecraft.core.Direction;
 
 /**
  * The land a village works: as much as its people need, taken field by field where the yield is worth the way there.
@@ -181,7 +182,7 @@ final class Land {
             net.gates(shut);
             if (here >= now) break;
         }
-        net.trees(kind == Kind.HEDGED ? 34 : kind == Kind.STRIPS ? 55 : kind == Kind.WALLED ? 130 : kind == Kind.FENCED ? 110 : 0, shut, walk);
+        net.trees(kind == Kind.HEDGED ? 25 : kind == Kind.STRIPS ? 38 : kind == Kind.WALLED ? 130 : kind == Kind.FENCED ? 110 : 0, shut, walk);
         w = net.w;
         h = net.h;
         x0 = net.x0;
@@ -192,6 +193,7 @@ final class Land {
                 int a = Math.floorDiv((int) Math.floor(l[i]), S) - x0, b = Math.floorDiv((int) Math.floor(l[i + 1]), S) - z0;
                 if (a >= 0 && b >= 0 && a < w && b < h) use[b * w + a] = LANE;
             }
+        if (steads.isEmpty()) farms(p, founded, walk);
         double far = 0;
         for (int i = 0; i < use.length; i++) {
             FieldNet.Field f = net.at[i] == 0 ? null : net.fields.get(net.at[i] - 1);
@@ -220,6 +222,91 @@ final class Land {
                     break;
                 }
             }
+    }
+
+    /** Farms by themselves out in the fields, and what became of them on the finished ground. */
+    final List<Homestead.Spot> steads = new ArrayList<>();
+    private final java.util.concurrent.ConcurrentHashMap<Long, Homestead> built = new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** The farms that lie near the chunk at a block, in the world's own frame. */
+    List<Homestead> steads(SettlementPlan p, int x, int z, int shift) {
+        List<Homestead> all = List.of();
+        for (int i = 0; i < steads.size(); i++) {
+            Homestead.Spot s = steads.get(i);
+            if (Math.abs(s.x() + shift - x - 8) > 72 || Math.abs(s.z() - z - 8) > 72) continue;
+            Homestead h = built.computeIfAbsent((long) i << 40 ^ shift, k -> Homestead.of(p, s, shift));
+            if (h == Homestead.NONE) continue;
+            if (all.isEmpty()) all = new ArrayList<>(2);
+            all.add(h);
+        }
+        return all;
+    }
+
+    /**
+     * Where land was enclosed field by field some farmers moved out to theirs: one farm for a small place, two or three
+     * for a large one, by the lanes well away from the houses and from each other. Where all plough together or water
+     * comes in turns, the farms stay in the village.
+     */
+    private void farms(SettlementPlan p, int n, Country.Walk walk) {
+        int want = n < 8 || kind == Kind.WATERED ? 0 : kind == Kind.STRIPS ? n < 30 ? 0 : 1 : n < 20 ? 1 : n < 50 ? 2 : 3;
+        for (int k = 0; k < want; k++) {
+            Homestead.Spot best = null;
+            double most = 0;
+            for (double[] l : net.lanes)
+                for (int i = 4; i + 5 < l.length; i += 2) {
+                    double x = l[i], z = l[i + 1], dx = l[i + 4] - l[i - 4], dz = l[i + 5] - l[i - 3], len = Math.hypot(dx, dz);
+                    if (len < 1e-6 || !clear(p, x, z, 110)) continue;
+                    long q = SettlementIndex.mix(p.settlement.seed() + 41, (long) x, (long) z);
+                    double rate = 1 + SettlementIndex.unit(q) - Math.abs(Math.hypot(x - p.settlement.x(), z - p.settlement.z()) - 0.6 * most(n) - core(n)) / most(n);
+                    if (rate <= most) continue;
+                    for (int side = -1; side <= 1 && rate > most; side += 2) {
+                        Homestead.Spot s = fits(p, x, z, -dz / len * side, dx / len * side, q, walk);
+                        if (s == null) continue;
+                        best = s;
+                        most = rate;
+                    }
+                }
+            if (best == null) return;
+            steads.add(best);
+        }
+    }
+
+    /** No house within {@code d} blocks, no other farm within twice as far. */
+    private boolean clear(SettlementPlan p, double x, double z, int d) {
+        for (Homestead.Spot o : steads) if (Math.hypot(o.x() - x, o.z() - z) < 1.6 * d) return false;
+        for (int b = -d; b <= d; b += 22) for (int a = -d; a <= d; a += 22) if (a * a + b * b <= d * d && p.builtNear((int) x + a, (int) z + b, 12)) return false;
+        return true;
+    }
+
+    /** A farm whose yard has its front to the lane at (x, z), the yard on the side (nx, nz) of it; null where it finds no room. */
+    private Homestead.Spot fits(SettlementPlan p, double x, double z, double nx, double nz, long q, Country.Walk walk) {
+        Direction front = Direction.getApproximateNearest(-nx, 0, -nz);
+        for (int off = 5; off <= 11; off += 2) {
+            Homestead.Spot s = new Homestead.Spot(x, z, front, (q & 1) == 0, (q & 6) == 0 ? 1 : 0, off, q);
+            int W = s.wide(), D = s.deep();
+            boolean ok = true, near = false;
+            for (int v = 0; v <= D && ok; v += 3)
+                for (int u = 0; u <= W && ok; u += 3) {
+                    int a = s.wx(Math.min(W - 1, u), Math.min(D - 1, v)), b = s.wz(Math.min(W - 1, u), Math.min(D - 1, v)), c = (Math.floorDiv(b, S) - z0) * w + Math.floorDiv(a, S) - x0;
+                    int e = Math.floorDiv(a, Country.C) - walk.cx0, f = Math.floorDiv(b, Country.C) - walk.cz0;
+                    if (c < 0 || c >= use.length || net.at[c] == 0 || e < 1 || f < 1 || e >= walk.n - 1 || f >= walk.n - 1 || walk.steep(f * walk.n + e) > 0.13) ok = false;
+                    else {
+                        FieldNet.Field g = net.fields.get(net.at[c] - 1);
+                        if (g.of == null || g.common || g.of == Use.WOOD) ok = false;
+                    }
+                    if (ok && v == 0) for (double[] l : net.lanes) for (int i = 2; i < l.length; i += 2) if (Math.abs(l[i] - a) < 60 && FieldNet.segment(a + 0.5, b + 0.5, l[i - 2], l[i - 1], l[i], l[i + 1])[0] < 3.5) near = true;
+                }
+            if (!ok) return null;
+            if (near) continue;
+            for (int v = 0; v <= D; v += 6)
+                for (int u = 0; u <= W; u += 6) {
+                    int a = s.wx(Math.min(W - 1, u), Math.min(D - 1, v)), b = s.wz(Math.min(W - 1, u), Math.min(D - 1, v));
+                    for (double[] l : net.lanes) for (int i = 2; i < l.length; i += 2) if (Math.abs(l[i] - a) < 60 && FieldNet.segment(a, b, l[i - 2], l[i - 1], l[i], l[i + 1])[0] < 3.5) return null;
+                    for (FieldNet.Road r : roads) for (int i = 1; i < r.xs().length; i++) if (FieldNet.segment(a, b, r.xs()[i - 1], r.zs()[i - 1], r.xs()[i], r.zs()[i])[0] < 24) return null;
+                }
+            return s;
+        }
+        return null;
     }
 
     /** What the ground of the fields is like, and how much of each the village's houses leave. */

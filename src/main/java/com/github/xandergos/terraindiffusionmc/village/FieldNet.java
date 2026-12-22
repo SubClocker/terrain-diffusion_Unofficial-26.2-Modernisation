@@ -103,8 +103,10 @@ final class FieldNet {
         int m = walk.n;
         for (int i = 0; i < who.length; i++) {
             int a = i % w, b = i / w, c = (b >> 1) * m + (a >> 1);
-            if (walk.cost[c] > core + BEYOND * most || walk.water(c) != Country.DRY) continue;
-            double x = x(i), z = z(i);
+            if (walk.cost[c] > 1e8 || walk.water(c) != Country.DRY) continue;
+            // the walk was counted from cell to cell, its rounds have straight sides: they are bent here
+            double x = x(i), z = z(i), end = 0.72 * BEYOND + 0.56 * BEYOND * (0.65 * Layout.noise(x, z, 74, seed + 31) + 0.35 * Layout.noise(x, z, 31, seed + 32));
+            if (walk.at(x, z) > core + end * most) continue;
             boolean mine = true;
             for (Border.Side o : borders) if (o.at(x, z) > -Border.GAP) mine = false;
             if (!mine) continue;
@@ -982,7 +984,7 @@ final class FieldNet {
                 if (e >= 0 && o >= 0 && e < walk.n && o < walk.n && walk.water(o * walk.n + e) == Country.RIVER) wet = true;
             }
             if (edge && every > 0 && u < 1.35 * S / every) add(x(i) + 2 + 0.4 * jitter(q, 1), z(i) + 2 + 0.4 * jitter(q, 2), q, (q >>> 40 & 3) != 0);
-            else if (wet && u < 0.2) add(x(i) + jitter(q, 1), z(i) + jitter(q, 2), q, false);
+            else if (wet && u < 0.24) add(x(i) + jitter(q, 1), z(i) + jitter(q, 2), q, false);
         }
     }
 
