@@ -1171,11 +1171,27 @@ public final class SurfField {
         return new double[]{lo, hi};
     }
 
-    /** The Iribarren number of a wave of height {@code hb} breaking at sample k of a path. */
+    /**
+     * The Iribarren number of a wave of height {@code hb} breaking at sample k of a path. The slope is between that of the
+     * profile the waves feel, which is a steep beach's everywhere (tubes need one), and the ground's own out to beyond the
+     * breakers, as beaches have bars steeper than themselves: so waves plunge on steep shores and in long swell, and spill on
+     * flat ones and in a short wind sea.
+     */
     public double iribarren(Ray r, int k, double hb) {
         int a = Math.max(0, k - 6), b = Math.min(r.shore, k + 6);
         double slope = Math.max(0.005, (r.depth[a] - r.depth[b]) / Math.max(1, b - a));
+        // (the ground from the shore to beyond the breakers; its first block stands half a step under the water)
+        a = Math.max(2, Math.min(r.shore - 45, k - 10));
+        double own = (-level(r, a) - 0.39) / Math.max(1, r.shore - a);
+        if (!Double.isNaN(own)) slope = Math.sqrt(slope * Math.max(0.004, Math.min(0.5, own)));
         double l0 = 2 * Math.PI * sea.g / (omega * omega);
         return slope / Math.sqrt(Math.max(hb, 0.05) / l0);
+    }
+
+    /** The ground round sample k of a path (blocks), without its single steps. */
+    private static double level(Ray r, int k) {
+        double sum = 0;
+        for (int i = -2; i <= 2; i++) sum += r.ground[Math.max(0, Math.min(r.n - 1, k + i))];
+        return sum / 5;
     }
 }
