@@ -29,7 +29,7 @@ public final class SiteSearch {
 
     /** Where the ground comes from, replaceable for tools. */
     public interface Ground {
-        /** The pixels from row {@code i0} and column {@code j0}, or null. */
+        /** The pixels from row {@code i0} and column {@code j0}; null when they cannot be read. */
         Land land(int i0, int j0, int n) throws Exception;
     }
 
@@ -100,7 +100,11 @@ public final class SiteSearch {
         return c;
     }
 
-    /** The best site for a wish, or null when no ground in reach carries even a hamlet. */
+    /**
+     * The best site for a wish, or null when no ground in reach carries even a hamlet.
+     *
+     * @throws NoGround when the ground cannot be read: that says nothing about the place
+     */
     static Site best(Wish w) {
         final int s = SettlementIndex.scale(), want = Math.max(3, w.buildings), r = Math.max(1, w.reach / s);
         final int pad = (int) (WIDE * SettlementIndex.coreRadius(want) / s) + 3, n = 2 * (r + pad) + 1;
@@ -111,7 +115,7 @@ public final class SiteSearch {
         } catch (Exception e) {
             throw new NoGround(e);
         }
-        if (l == null) return null;
+        if (l == null) throw new NoGround(null);
         final float[] z = l.elev;
         final byte[] wet = new byte[n * n];          // 1 sea, 2 fresh water
         for (int k = 0; k < wet.length; k++) wet[k] = (byte) (l.water != null && l.water[k] != 0 ? 2 : z[k] <= 0f ? 1 : 0);

@@ -603,6 +603,11 @@ public final class SettlementIndex {
         return coarseBlocks() / 2;
     }
 
+    /** How far at most (blocks, each way) from its listed position a settlement of the list may stand. */
+    public static int reach(Settlement s) {
+        return s.livelihood.bySea() ? cellBlocks() + HarbourSites.REACH * 8 * scale() : s.kind != SiteKind.LAND ? townReach() : reach();
+    }
+
     private static int reachOf(Cand c) {
         return c.sea() ? cellBlocks() / 2 + HarbourSites.REACH * 8 * scale() : c.town() ? townReach() : reach();
     }

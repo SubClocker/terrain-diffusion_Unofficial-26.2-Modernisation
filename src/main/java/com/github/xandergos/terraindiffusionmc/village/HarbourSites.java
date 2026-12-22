@@ -21,7 +21,7 @@ import java.util.List;
 public final class HarbourSites {
     /** The elevation (m) the landing places are looked for on, replaceable for tools. */
     public interface Ground {
-        /** Elevation of the {@code n x n} points (8 x scale blocks apart) from row {@code li0} and column {@code lj0}, or null. */
+        /** Elevation of the {@code n x n} points (8 x scale blocks apart) from row {@code li0} and column {@code lj0}; null when it cannot be read. */
         float[] fine(int li0, int lj0, int n) throws Exception;
     }
 
@@ -90,7 +90,7 @@ public final class HarbourSites {
         } catch (Exception ex) {
             throw new SiteSearch.NoGround(ex);
         }
-        if (e == null) return List.of();
+        if (e == null) throw new SiteSearch.NoGround(null);
         boolean[] sea = sea(e, n);
         final int m = (n - 1) * SUB + 1;                      // samples from the first point to the last
         final double step = 8.0 * SettlementIndex.scale() / SUB;   // blocks between samples
