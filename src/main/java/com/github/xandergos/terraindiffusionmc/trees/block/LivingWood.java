@@ -33,6 +33,7 @@ public final class LivingWood {
         new LivingWood("weathered", "stripped_spruce_log", "stripped_pale_oak_log", "stripped_pale_oak_log_top", 0xB4AEA6, true, SoundType.WOOD);
         new LivingWood("palm", "jungle_log", "terrain-diffusion-mc:block/palm_bark", "jungle_log_top", 0xC9BBA6, false, SoundType.WOOD);
         new LivingWood("palm_boots", "jungle_log", "terrain-diffusion-mc:block/palm_boots", "jungle_log_top", 0xA68A6B, false, SoundType.WOOD);
+        new LivingWood("cactus", "cactus", "cactus_side", "cactus_top", 0xFFFFFF, true, SoundType.WOOL);
         new LivingWood("fern", "jungle_log", "terrain-diffusion-mc:block/palm_boots", "jungle_log_top", 0x6E5540, false, SoundType.WOOD);
         new LivingWood("charred", "", "dark_oak_log", "dark_oak_log_top", 0x6A6460, true, SoundType.WOOD);
     }
@@ -46,6 +47,8 @@ public final class LivingWood {
     /** Constant colour multiplied onto the textures. */
     public final int tint;
     public final boolean thick;
+    /** Drawn with the ribs of a cactus. */
+    public final boolean ribbed;
     public final SoundType sound;
     private LivingWood stripped;
     BranchBlock branch;
@@ -62,6 +65,7 @@ public final class LivingWood {
         this.tint = tint;
         this.thick = thick;
         this.sound = sound;
+        this.ribbed = id.equals("cactus");
         ALL.add(this);
         BY_ID.put(id, this);
     }

@@ -22,6 +22,11 @@ public final class BranchMesh {
 
         /** Whether a cell is firm ground (full block that is no wood). */
         boolean solid(int x, int y, int z);
+
+        /** Whether wood is a ribbed cactus stem. */
+        default boolean ribbed(int wood) {
+            return false;
+        }
     }
 
     /** Receives quads: 4 corners (x, y, z in blocks relative to the cell), texture (0..16), normal, texture kind. */
@@ -70,6 +75,10 @@ public final class BranchMesh {
 
         /** Corner points of the ring. The start of the ring follows the normal, so neighbours agree on it. */
         void build(int n) {
+            build(n, false);
+        }
+
+        void build(int n, boolean ribs) {
             // reference: the horizontal x axis for upright pieces, the vertical for lying ones
             float ax, ay, az;
             if (Math.abs(ny) > 0.75f) {
@@ -90,7 +99,8 @@ public final class BranchMesh {
             float vx = ny * uz - nz * uy, vy = nz * ux - nx * uz, vz = nx * uy - ny * ux;
             float[] c = COS[n], s = SIN[n];
             for (int i = 0; i < n; i++) {
-                float a = c[i] * r, b = s[i] * r;
+                float rr = ribs && (i & 1) == 1 ? r * 0.8f : r;
+                float a = c[i] * rr, b = s[i] * rr;
                 p[i * 3] = x + ux * a + vx * b;
                 p[i * 3 + 1] = y + uy * a + vy * b;
                 p[i * 3 + 2] = z + uz * a + vz * b;
@@ -100,6 +110,7 @@ public final class BranchMesh {
 
     private final Ring a = new Ring(), b = new Ring(), c = new Ring();
     private final float[] q = new float[12], t = new float[8];
+    private boolean ribs;
     private View v;
     private Sink out;
     private int ox, oy, oz;
@@ -191,6 +202,8 @@ public final class BranchMesh {
 
     private void branch(int x, int y, int z, int w) {
         int dir = Wood.dir(w), r = Wood.radius(w), n = sides(r);
+        ribs = v.ribbed(w);
+        if (ribs) n = r >= 5 ? 20 : r >= 3 ? 16 : 12;
         int px = x + Dirs.DX[dir], py = y + Dirs.DY[dir], pz = z + Dirs.DZ[dir];
         node(x, y, z, w, a);
         boolean tip = !a.hasMain;
@@ -219,6 +232,7 @@ public final class BranchMesh {
             }
         } else if (pk == Wood.BRANCH) {
             node(px, py, pz, pw, b);
+            if (Dirs.DY[dir] == 1 && r >= 3 && !ribs && v.wood(x, y - 1, z) != 0) plate(x, y, z, px, py, pz, dir, r);
             if (!(b.hasMain && b.mx == x && b.my == y && b.mz == z)) side(ax, ay, az, r);
         } else {
             int cx = px, cz = pz, cw = pw;
@@ -245,6 +259,26 @@ public final class BranchMesh {
             c.normal(a.nx, -0.8f, a.nz);
             c.r = a.r * 0.6f;
             tube(a, c, n);
+        } else if (tip && ribs) {
+            // a cactus ends in a dome
+            tube(b, a, n);
+            float x0 = a.x, y0 = a.y, z0 = a.z, r0 = a.r;
+            c.nx = a.nx;
+            c.ny = a.ny;
+            c.nz = a.nz;
+            for (int k = 0; k < 3; k++) {
+                float f = k == 0 ? 0.25f : k == 1 ? 0.4f : 0.47f;
+                c.x = x0 + a.nx * f;
+                c.y = y0 + a.ny * f;
+                c.z = z0 + a.nz * f;
+                c.r = r0 * (k == 0 ? 0.9f : k == 1 ? 0.62f : 0.28f);
+                tube(a, c, n);
+                a.x = c.x;
+                a.y = c.y;
+                a.z = c.z;
+                a.r = c.r;
+            }
+            cap(c, n, false);
         } else if (tip && r >= 3) {
             // a cut or dead end: the tube goes on to the end of its cell and shows the end grain
             tube(b, a, n);
@@ -272,6 +306,45 @@ public final class BranchMesh {
                 c.r = a.r * 0.5f;
                 tube(a, c, n);
             }
+        }
+    }
+
+    /** Ribs of a root plate that lie over each other: the board between this one and the next below. */
+    private void plate(int x, int y, int z, int px, int py, int pz, int dir, int r) {
+        int w = v.wood(x, y - 1, z), pw = v.wood(px, py - 1, pz);
+        if (Wood.kind(w) != Wood.BRANCH || Wood.dir(w) != dir || pw == 0) return;
+        float l = (float) Math.sqrt(Dirs.DX[dir] * Dirs.DX[dir] + Dirs.DZ[dir] * Dirs.DZ[dir]);
+        if (l < 0.5f) return;
+        float sx = Dirs.DZ[dir] / l, sz = -Dirs.DX[dir] / l, h = 0.96f * r / 16f;
+        for (int side = -1; side <= 1; side += 2) {
+            float ox1 = sx * h * side, oz1 = sz * h * side;
+            float ax = a.x + ox1, az = a.z + oz1, bx = b.x + ox1, bz = b.z + oz1;
+            for (int k = 0; k < 4; k++) {
+                // out-up, in-up, in-down, out-down, or the other way round
+                int c0 = side > 0 ? k : 3 - k;
+                boolean in = c0 == 1 || c0 == 2, down = c0 >= 2;
+                q[k * 3] = in ? bx : ax;
+                q[k * 3 + 1] = (in ? b.y : a.y) - (down ? 1f : 0f);
+                q[k * 3 + 2] = in ? bz : az;
+                t[k * 2] = in ? 0 : 16;
+                t[k * 2 + 1] = down ? 16 : 0;
+            }
+            float e1x = q[3] - q[0], e1y = q[4] - q[1], e1z = q[5] - q[2], e2x = q[6] - q[3], e2y = q[7] - q[4], e2z = q[8] - q[5];
+            float n1x = e1y * e2z - e1z * e2y, n1z = e1x * e2y - e1y * e2x;
+            if (n1x * sx * side + n1z * sz * side < 0) {
+                // turn the corners round
+                for (int c1 = 0; c1 < 3; c1++) {
+                    float s1 = q[3 + c1];
+                    q[3 + c1] = q[9 + c1];
+                    q[9 + c1] = s1;
+                }
+                float s1 = t[2], s2 = t[3];
+                t[2] = t[6];
+                t[3] = t[7];
+                t[6] = s1;
+                t[7] = s2;
+            }
+            out.quad(q, t, sx * side, 0, sz * side, BARK);
         }
     }
 
@@ -315,6 +388,7 @@ public final class BranchMesh {
     }
 
     private void palm(int x, int y, int z, int w) {
+        ribs = false;
         int n = sides(Math.max(3, Wood.radius(w)));
         palmNode(x, y, z, w, a);
         boolean top = !a.hasMain;
@@ -410,6 +484,27 @@ public final class BranchMesh {
 
     private int fx, fz;
 
+    /**
+     * The middle of the trunk between the layer at y with its core at (x, z) and the next with its core at (ux, uz):
+     * the mean of the two layers below and the two above, so that a leaning trunk bends without steps.
+     */
+    private void middle(int x, int y, int z, int ux, int uz, Ring o) {
+        float sx = x + ux, sz = z + uz;
+        int keepX = fx, keepZ = fz, k = 2;
+        if (coreNear(x, y - 1, z) != 0) {
+            float lx = fx, lz = fz;
+            if (coreNear(ux, y + 2, uz) != 0) {
+                sx += lx + fx;
+                sz += lz + fz;
+                k = 4;
+            }
+        }
+        fx = keepX;
+        fz = keepZ;
+        o.x = sx / k + 0.5f - ox;
+        o.z = sz / k + 0.5f - oz;
+    }
+
     /** The ring at the top of a trunk layer whose core is at (x, y, z). Returns false where the trunk ends there. */
     private boolean trunkTop(int x, int y, int z, int r, Ring o) {
         int up = coreNear(x, y + 1, z);
@@ -418,8 +513,7 @@ public final class BranchMesh {
         o.ny = 1;
         o.nz = 0;
         if (up != 0) {
-            o.x = 0.5f * (x + fx) + 0.5f - ox;
-            o.z = 0.5f * (z + fz) + 0.5f - oz;
+            middle(x, y, z, fx, fz, o);
             o.r = 0.5f * (r + Wood.radius(up)) / 16f;
             return true;
         }
@@ -447,8 +541,7 @@ public final class BranchMesh {
         b.y = 0;
         boolean foot = false;
         if (below != 0) {
-            b.x = 0.5f * (cx + fx) + 0.5f - ox;
-            b.z = 0.5f * (cz + fz) + 0.5f - oz;
+            middle(fx, y - 1, fz, cx, cz, b);
             b.r = 0.5f * (r + Wood.radius(below)) / 16f;
         } else {
             b.x = cx + 0.5f - ox;
@@ -503,11 +596,11 @@ public final class BranchMesh {
 
     /** The tube between two rings, start and end turned against each other as little as possible. */
     private void tube(Ring s, Ring e, int n) {
-        s.build(n);
-        e.build(n);
+        s.build(n, ribs);
+        e.build(n, ribs);
         int shift = 0;
         float best = -Float.MAX_VALUE;
-        for (int k = 0; k < n; k++) {
+        for (int k = 0; k < n; k += ribs ? 2 : 1) {
             float dot = 0;
             for (int i = 0; i < n; i += Math.max(1, n / 4)) {
                 int j = (i + k) % n;
@@ -568,7 +661,7 @@ public final class BranchMesh {
     }
 
     private void cap(Ring o, int n, boolean back) {
-        o.build(n);
+        o.build(n, ribs);
         for (int i = 0; i < n; i += 2) capQuad(o, i, (i + 1) % n, (i + 2) % n, back);
     }
 

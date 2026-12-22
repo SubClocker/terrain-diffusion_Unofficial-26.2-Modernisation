@@ -99,6 +99,11 @@ public final class StandingTree {
         if (!inside(x, y, z) || count >= MAX || tail >= MAX) return -1;
         int c = cell(x, y, z);
         if (node[c] != 0) return -1;
+        if (Wood.isCrown(w)) {
+            // a crown is no wood: it goes where the stem's end goes
+            note(c, w);
+            return -1;
+        }
         int i = out.restore(x, y, z, parent, root, Wood.kind(w) == Wood.SHELL ? 1 : Wood.radius(w));
         if (i < 0) return -1;
         node[c] = (short) (i + 1);

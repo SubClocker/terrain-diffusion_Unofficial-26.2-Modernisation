@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.client.trees;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
 import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
 import com.github.xandergos.terraindiffusionmc.trees.core.BranchMesh;
+import com.github.xandergos.terraindiffusionmc.trees.core.Wood;
 import net.fabricmc.fabric.api.client.renderer.v1.Renderer;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.MutableMesh;
 import net.fabricmc.fabric.api.client.renderer.v1.mesh.QuadEmitter;
@@ -65,6 +66,11 @@ public final class WoodModel implements BlockStateModel {
         public boolean solid(int x, int y, int z) {
             BlockState s = level.getBlockState(p.set(x, y, z));
             return s.isSolid() && !(s.getBlock() instanceof LivingWoodBlock) && !(s.getBlock() instanceof LeavesBlock);
+        }
+
+        @Override
+        public boolean ribbed(int wood) {
+            return LivingWood.all().get(Wood.species(wood)).ribbed;
         }
     }
 
