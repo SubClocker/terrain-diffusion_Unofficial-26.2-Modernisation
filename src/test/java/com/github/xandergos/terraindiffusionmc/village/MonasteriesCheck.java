@@ -1,0 +1,260 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Random;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
+
+/**
+ * Self-checking test (run its main with a game folder, as {@link SettlementListCheck}): the monasteries of made-up hills.
+ * The same in any order of asking, none where nobody lives, clear of every settlement, each on dry ground it can be built
+ * on and found by every chunk it touches, and kept with the world.
+ */
+public class MonasteriesCheck {
+    private static final int SCALE = 8, CB = 256 * SCALE, R = 16 * CB, FROM = -1, TO = 2;
+    private static int bad;
+    private static volatile float device = 1f;
+    private static volatile boolean broken;
+    private static final List<int[]> asked = Collections.synchronizedList(new ArrayList<>());
+
+    private static void check(String what, boolean ok) {
+        System.out.println((ok ? "PASS " : "FAIL ") + what);
+        if (!ok) bad++;
+    }
+
+    /** Elevation (m) at a point in coarse cells from the corner of cell (0, 0): hills, and a sea here and there. */
+    private static float height(double row, double col) {
+        return device * (float) (260 * Math.sin(row / 7) * Math.cos(col / 9) + 200 * Math.sin(row / 3.1 + col / 4.3) + 190);
+    }
+
+    private static float[][] survey(int ci0, int cj0, int n) {
+        float[][] d = new float[6][n * n];
+        for (int k = 0; k < n * n; k++) {
+            float e = height(ci0 + k / n + 0.5, cj0 + k % n + 0.5);
+            d[0][k] = e;
+            d[1][k] = d[2][k] = e - 20;
+            d[4][k] = -1;
+            d[5][k] = e <= 0 ? HydroNetwork.SEA : 0;
+        }
+        return d;
+    }
+
+    /** Where the streams run: down the middle of valleys 3 km apart, which close at one end. */
+    private static double stream(double row, double col) {
+        return Math.abs(Math.sin(col / 32 + 0.8 * Math.sin(row / 60)));
+    }
+
+    // the coarse land, with valleys, knolls and steps of its own
+    private static float ground(double row, double col) {
+        float h = height(row / 256, col / 256);
+        if (h < -5) return Math.max(-60, h);
+        return (float) (h * 0.7 + 6 + 90 * stream(row, col) * (0.6 + 0.4 * Math.sin(row / 45)) + 14 * Math.sin(row / 11) * Math.cos(col / 13));
+    }
+
+    private static SiteSearch.Land land(int i, int j, int n, int[] c) throws IOException {
+        asked.add(c);
+        if (broken) throw new IOException("a passing failure");
+        float[] e = new float[n * n];
+        byte[] w = new byte[n * n];
+        for (int k = 0; k < e.length; k++) {
+            double y = i + k / n + 0.5, x = j + k % n + 0.5;
+            e[k] = ground(y, x);
+            if (e[k] > 0 && stream(y, x) < 0.02) w[k] = 1;
+        }
+        return new SiteSearch.Land(e, w);
+    }
+
+    private static List<int[]> regions(int order) {
+        List<int[]> l = new ArrayList<>();
+        for (int i = FROM; i < TO; i++) for (int j = FROM; j < TO; j++) l.add(new int[]{i, j});
+        if (order > 0) Collections.shuffle(l, new Random(order));
+        return l;
+    }
+
+    private static List<Monasteries.Monastery> list(int order) {
+        List<Monasteries.Monastery> l = new ArrayList<>();
+        for (int[] r : regions(order)) l.addAll(Monasteries.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R));
+        return l;
+    }
+
+    private static Set<String> all(int order) {
+        Set<String> s = new TreeSet<>();
+        for (Monasteries.Monastery m : list(order)) s.add(m.toString());
+        return s;
+    }
+
+    /** All that is known of a place, its ground too (arrays are not equal by what they hold). */
+    private static String told(Monasteries.Site s) {
+        if (s == null) return "none";
+        Monasteries.Ground g = s.ground();
+        return s.toString().replaceAll("\\[[SB]@[0-9a-f]+", "") + Arrays.hashCode(g.y()) + " " + Arrays.hashCode(g.use());
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path tmp = Files.createTempDirectory("monasteries");
+        try {
+            SettlementListCheck.game(Path.of(args[0]));
+            run(tmp.resolve("list"));
+        } finally {
+            SettlementIndex.close();
+            try (Stream<Path> s = Files.walk(tmp)) {
+                for (Path p : s.sorted(Comparator.reverseOrder()).toList()) Files.delete(p);
+            }
+        }
+        System.out.println(bad == 0 ? "all passed" : bad + " failed");
+        System.exit(bad == 0 ? 0 : 1);
+    }
+
+    private static void run(Path dir) throws Exception {
+        SettlementIndex.setForTools(SCALE, 42, 1);
+        // nobody lives in the west: too cold for grain, but not for monks
+        SiteClimate.setSource((i, j) -> new float[]{height(i + 0.5, j + 0.5), j < -4 ? -2f : 11f, 700f, j < -4 ? 90f : 800f, 30f});
+        SiteSurvey.source = MonasteriesCheck::survey;
+        SiteSearch.setGround(MonasteriesCheck::land);
+        HarbourSites.setGround((i, j, n) -> {
+            float[] e = new float[n * n];
+            for (int k = 0; k < e.length; k++) e[k] = ground(8 * (i + k / n) + 4, 8 * (j + k % n) + 4);
+            return e;
+        });
+
+        SettlementIndex.open(dir, null);
+        List<Monasteries.Monastery> list = list(0);
+        Set<String> want = all(0);
+        int towns = 0;
+        for (int[] r : regions(0)) towns += SettlementIndex.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).size();
+        check(list.size() + " monasteries to " + towns + " settlements", list.size() > 10 && towns > 7 * list.size() && towns < 25 * list.size());
+        for (int o = 1; o < 4; o++) {
+            SettlementIndex.open(null, null);
+            check("asked in order " + o + ": the same", want.equals(all(o)));
+        }
+        SettlementIndex.open(null, null);
+        ExecutorService pool = Executors.newFixedThreadPool(6);
+        Set<String> got = Collections.synchronizedSet(new TreeSet<>());
+        for (int[] r : regions(7)) pool.execute(() -> Monasteries.in(r[1] * R, r[0] * R, r[1] * R + R, r[0] * R + R).forEach(m -> got.add(m.toString())));
+        pool.shutdown();
+        check("6 threads at once: the same", pool.awaitTermination(90, TimeUnit.SECONDS) && got.equals(want));
+
+        double km = 7.68 / CB;
+        boolean apart = true, one = true, other = true, lived = true;
+        for (Monasteries.Monastery m : list) {
+            int mi = Math.floorDiv(m.z(), CB), mj = Math.floorDiv(m.x(), CB);
+            for (Monasteries.Monastery o : list) {
+                if (o == m) continue;
+                int di = Math.abs(mi - Math.floorDiv(o.z(), CB)), dj = Math.abs(mj - Math.floorDiv(o.x(), CB));
+                apart &= Math.hypot(m.x() - o.x(), m.z() - o.z()) * km >= 10.9;
+                one &= di + dj > 0;
+                if (di <= 2 && dj <= 2) other &= m.shape() != o.shape() && m.trade() != o.trade();
+            }
+            lived &= Math.hypot(m.near().x() - m.x(), m.near().s().z() - m.z()) * km < 46;
+        }
+        check("they lie 11 km apart and more, never two in one square", apart && one);
+        check("neighbours have other numbers", other);
+        check("none is far from everybody", lived);
+
+        // where they stand
+        SettlementIndex.open(null, Thread.currentThread());
+        SettlementIndex.missed();
+        check("the main thread is told that nothing is known yet", Monasteries.in(0, 0, R, R).isEmpty() && SettlementIndex.missed());
+        SettlementIndex.open(dir, null);
+        broken = true;
+        Monasteries.Monastery first = list.get(0);
+        check("ground that cannot be read decides nothing", Monasteries.onGround(first) == null && SettlementIndex.missed());
+        broken = false;
+        int stand = 0, lost = 0, full = 0, ways = 0;
+        boolean clear = true, dry = true, within = true, ground = true, walls = true, gate = true, living = true, belongs = true;
+        List<String> sites = new ArrayList<>();
+        Set<Monasteries.Place> places = new TreeSet<>();
+        Set<Monasteries.Living> trades = new TreeSet<>();
+        for (Monasteries.Monastery m : list) {
+            asked.clear();
+            Monasteries.Site s = Monasteries.onGround(m);
+            ground &= asked.size() == 1 && asked.get(0)[2] - asked.get(0)[0] == 1;
+            sites.add(told(s));
+            if (s == null) continue;
+            stand++;
+            places.add(s.place());
+            if (s.size() == m.size()) full++;
+            if (s.road().reached()) ways++;
+            belongs &= s.of().equals(m);
+            within &= Math.max(Math.abs(s.x() - m.x()), Math.abs(s.z() - m.z())) <= Monasteries.reach() + s.radius();
+            Monasteries.Ground g = s.ground();
+            int area = 0;
+            for (int k = 0; k < g.use().length; k++) {
+                if (g.use()[k] == 0) continue;
+                double x = g.x0() + (k % g.columns() + 0.5) * g.step(), z = g.z0() + (k / g.columns() + 0.5) * g.step();
+                dry &= ground(z / SCALE, x / SCALE) > 0 && stream(z / SCALE, x / SCALE) >= 0.02;
+                if (g.use()[k] == 2) area += g.step() * g.step();
+            }
+            walls &= g.at(s.x(), s.z()) >= 0 && g.use()[g.at(s.x(), s.z())] == 2 && area >= 0.9 * Monasteries.AREA[s.size()] && area < 1.3 * Monasteries.AREA[s.size()];
+            gate &= g.at(s.road().x(), s.road().z()) >= 0 && g.use()[g.at(s.road().x(), s.road().z())] == 2;
+            living &= s.living().size() <= 3 && !s.living().isEmpty();
+            if (s.living().isEmpty()) System.out.println("     nothing to live from: " + told(s));
+            for (Monasteries.Patch p : s.living()) {
+                trades.add(p.living());
+                living &= Math.hypot(p.x() - s.x(), p.z() - s.z()) + p.radius() <= s.radius() + 2 * SCALE;
+            }
+            for (SettlementIndex.Placed p : SettlementIndex.in(m.x() - 3 * CB, m.z() - 3 * CB, m.x() + 3 * CB, m.z() + 3 * CB)) {
+                SettlementIndex.Placed q = SettlementIndex.onGround(p);
+                if (q != null) clear &= Math.hypot(q.x() - s.x(), q.s().z() - s.z()) - q.s().radius() - s.radius() >= Monasteries.GAP - 2 * SCALE;
+            }
+            for (int e = 0; e < 8; e++) {
+                int x = (int) Math.round(s.x() + (s.radius() + 7) * Math.cos(e * Math.PI / 4)), z = (int) Math.round(s.z() + (s.radius() + 7) * Math.sin(e * Math.PI / 4));
+                if (Monasteries.near(x, z, 10).stream().noneMatch(o -> told(o).equals(told(s)))) lost++;
+            }
+        }
+        check(stand + " of " + list.size() + " find a place, " + full + " at the size they want, " + ways + " with a way out", stand > 0.8 * list.size() && ways > 0.8 * stand);
+        check("each from the ground of one coarse cell", ground);
+        check("within reach, and know what they belong to", within && belongs);
+        check(Monasteries.GAP + " blocks clear of the fields of every settlement where that stands", clear);
+        check("on dry ground only", dry);
+        check("with as much ground within the walls as their size asks for", walls);
+        check("and the gate in the wall", gate);
+        check("they live from something near: " + trades, living);
+        check("not all in the same kind of place: " + places, places.size() >= 4);
+        check("every one is found from all sides, " + lost + " not", lost == 0);
+
+        // asked by many at once
+        SettlementIndex.open(null, null);
+        Monasteries.Monastery busy = list(0).get(0);
+        asked.clear();
+        ExecutorService many = Executors.newFixedThreadPool(6);
+        Set<String> same = Collections.synchronizedSet(new TreeSet<>());
+        for (int k = 0; k < 6; k++) many.execute(() -> same.add(told(Monasteries.onGround(busy))));
+        many.shutdown();
+        check("6 threads that ask for one look at its ground once", many.awaitTermination(60, TimeUnit.SECONDS) && same.size() == 1 && asked.size() == 1);
+
+        // worked out ahead of a player
+        SettlementIndex.open(null, null);
+        int rounds = 0;
+        for (Runnable r; rounds < 60 && (r = Monasteries.undecidedNear(busy.x() + 500, busy.z() - 700, 3000)) != null; rounds++) r.run();
+        asked.clear();
+        check("those near a player are worked out ahead, in " + rounds + " steps", rounds > 1 && rounds < 60 && Monasteries.peek(busy) != null && asked.isEmpty());
+
+        // kept with the world
+        SettlementIndex.close();
+        device = 1.03f;
+        SettlementIndex.open(dir, null);
+        check("other values of the models: the kept ones stay", want.equals(all(2)));
+        broken = true;
+        List<String> again = new ArrayList<>();
+        for (Monasteries.Monastery m : list) again.add(told(Monasteries.onGround(m)));
+        check("and stand where they stood, without looking at the ground", again.equals(sites));
+        SettlementIndex.close();
+        SettlementIndex.open(null, null);
+        check("(without the folder they would not)", !want.equals(all(2)));
+        broken = false;
+    }
+}

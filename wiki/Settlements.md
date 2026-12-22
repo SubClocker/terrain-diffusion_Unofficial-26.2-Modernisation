@@ -133,6 +133,41 @@ Where ships pass, there are lights. They follow from the ports, so a coast witho
 
 All of these numbers are design values of the mod.
 
+## Monasteries
+
+In the empty land between the settlements stand hermitages, monasteries and abbeys. Land without any settlement has none.
+
+- **How many.** About one to twelve settlements, at least 11 km apart. In full country they lie closer together, in empty
+  country far apart.
+- **How far from a town.** Always at least 300 blocks beyond the outermost field of every settlement. Most lie a few
+  hours on foot from the next one, a few a day and more.
+- **How large.** Six sizes, from one cell with a chapel (2 buildings) to a great abbey (36). The larger ones are rare
+  and need gentler ground; a rich country has more of them. If the ground carries less, the house is smaller.
+- **Ruins.** About one in ten was given up long ago, more in poor country.
+
+| Place | How the ground lies |
+|---|---|
+| Valley head | the closed upper end of a valley, by its stream |
+| Spur | a hilltop or ridge end with a wide view |
+| Ledge | a level strip between a rock wall and a drop, small houses only |
+| Gorge | between two rock walls, in dry country |
+| Cape, island | at the end of a land tongue, or on a small island with a landing |
+| Slope | an even slope, best towards the sun |
+| Clearing, open land | level ground in a wood or in open country |
+
+Every spot in reach is rated as each of these. Room for the walls counts, and drinking water (a stream, a lake or a
+spring; in dry places only rain in cisterns), a few metres above the stream, and no slope above that stones or snow
+come down from. Each monastery prefers other places and other work than its neighbours.
+
+**What they live from** follows from the climate and the ground beside the walls: vines (warm summers, sunny slopes),
+olives (mild winters, dry summers), dates (hot and dry, with water), grain, orchards, pasture, wood, bees, and fish from
+the shore or from ponds by a stream. Each has up to three.
+
+The road comes to the gate from the side of the nearest settlement, over ground that can be walked. An island is reached
+by boat.
+
+All of these numbers are design values of the mod.
+
 ## Layout
 
 - A **main street** follows the terrain (contour-friendly, no steep climbs), paved more often the larger the place
