@@ -40,7 +40,7 @@ final class SmoothSections implements SmoothCells {
     /** The surface of the leaves; made when a leaf block asks, below 0 until then. */
     private final SurfaceSection leaves = new SurfaceSection();
     private int leafCorners;
-    private int water;
+    private int water, lower;
     /** The light at corners, packed as the game does; -1 where it was not asked for yet. */
     private final int[] light = new int[CORNERS * CORNERS * CORNERS];
     private boolean lit;
@@ -63,6 +63,12 @@ final class SmoothSections implements SmoothCells {
     static @Nullable SmoothSections ofLeaves(BlockAndTintGetter level) {
         SmoothSections t = find(level);
         return t == null || !t.leafy() ? null : t;
+    }
+
+    /** Whether full blocks lie on all six sides of a block of the section being built: nothing of it can be seen. */
+    static boolean buried(BlockAndTintGetter level, BlockPos pos) {
+        SmoothSections t = find(level);
+        return t != null && t.surface.open(pos.getX() - t.ox, pos.getY() - t.oy, pos.getZ() - t.oz) == 0 && !t.anyLower();
     }
 
     private static @Nullable SmoothSections find(BlockAndTintGetter level) {
@@ -98,7 +104,7 @@ final class SmoothSections implements SmoothCells {
         corners = surface.solve();
         leafCorners = -1;
         lit = false;
-        water = -1;
+        water = lower = -1;
     }
 
     /** Another number for every section that is built. */
@@ -275,6 +281,20 @@ final class SmoothSections implements SmoothCells {
             n += w;
         }
         return n == 0 ? 0 : sum / n;
+    }
+
+    /** Whether there is any ground here that ends a little below its cube, as a trodden path: beside it a sliver of the next block shows. */
+    private boolean anyLower() {
+        if (lower < 0) {
+            lower = 0;
+            for (PalettedContainerRO<BlockState> c : states) {
+                if (c != null && c.maybeHas(s -> (SmoothRules.bits(s) & (SOLID | SOFT)) == SOLID && !s.isSolidRender())) {
+                    lower = 1;
+                    break;
+                }
+            }
+        }
+        return lower == 1;
     }
 
     /** Whether there is any water in this section or beside it. */

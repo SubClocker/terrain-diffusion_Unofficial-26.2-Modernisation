@@ -50,8 +50,15 @@ final class SmoothModel extends WrapperBlockStateModel {
         int bits;
         SmoothSections s;
         if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || ((bits = SmoothRules.bits(state)) & (SmoothCells.GROUND | SmoothCells.SOFT | SmoothCells.LEAF)) == 0
-                || (bits & SmoothCells.LEAF) != 0 && !ClientSettings.smoothLeaves() || hidden(cullTest) || !FoliageDetail.building(level)
-                || (s = (bits & SmoothCells.LEAF) != 0 ? SmoothSections.ofLeaves(level) : SmoothSections.of(level)) == null) {
+                || (bits & SmoothCells.LEAF) != 0 && !ClientSettings.smoothLeaves() || !FoliageDetail.building(level)) {
+            super.emitQuads(emitter, level, pos, state, random, cullTest);
+            return;
+        }
+        // most ground lies under other ground: said at once, without asking for each side
+        if ((bits & SmoothCells.LEAF) == 0 && SmoothSections.buried(level, pos)) {
+            return;
+        }
+        if (hidden(cullTest) || (s = (bits & SmoothCells.LEAF) != 0 ? SmoothSections.ofLeaves(level) : SmoothSections.of(level)) == null) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
