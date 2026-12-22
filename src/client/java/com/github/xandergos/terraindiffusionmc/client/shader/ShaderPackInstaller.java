@@ -473,6 +473,7 @@ public final class ShaderPackInstaller {
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
                 new Edit(gt, "    // Get material and normal\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
                                 + "    if (td_surf_gone()) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),
@@ -484,6 +485,7 @@ public final class ShaderPackInstaller {
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "    if (is_water) td_surf_out(fragment_color, layer_dist);\n"
+                                + "    if (is_water) normal_tangent.xy *= td_surf_bent;\n"
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",

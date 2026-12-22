@@ -245,9 +245,13 @@ void td_wave_material(inout Material material, inout float alpha) {
     material.albedo = mix(material.albedo, TD_AERATED, 0.75 * air);
     alpha = mix(alpha, 0.75, 0.75 * air);
 #if defined PROGRAM_GBUFFERS_WATER && defined fsh
+    // the ground the straight view misses, as Photon would show it through this water (its opacity is that of red light);
+    // the ground lies flat to the light, however steep the water over it stands
+    float lies = (max(light_dir.y, 0.0) + 0.3) / (max(dot(normalize(td_surf_normal), light_dir), 0.0) + 0.3);
+    material.albedo = mix(material.albedo, TD_SANDY * clamp(lies, 0.6, 1.7) * exp(-WATER_ABSORPTION_R * td_surf_way), td_surf_missed * (1.0 - 0.75 * air));
     float sandy = td_surf_turbid();
     material.albedo = mix(material.albedo, TD_SANDY, sandy);
-    alpha = max(alpha, sandy);
+    alpha = max(alpha, max(sandy, td_surf_missed));
 #endif
     // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
     // foam keeps the same step above it)
