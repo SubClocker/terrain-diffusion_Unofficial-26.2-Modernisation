@@ -50,11 +50,22 @@ needed.
   a low edge instead, or it would go under.
 - **Rocks stay angular.** Single boulders and columns of rock lose a quarter of a block at their edges and no more, so a
   rock one or two blocks wide still looks like a block. Where the ground meets it, it runs up to the rock without a gap.
-- Plants, torches, saplings, short grass and the mod's ground decorations stand on the surface; snow layers, carpets
-  and fallen petals lie on it. Vines, lichen, fire, torches on a wall and hanging roots follow the ground they cling to. Rails, doors, beds and signs keep the ground under them level.
+- What stands on the ground is told in [Things on a slope](#things-on-a-slope).
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
   Under leaves and fences that hang two blocks over the ground it does not rise either.
+
+### Things on a slope
+
+| What | On a slope |
+|---|---|
+| Plants, saplings, torches, short grass, the mod's pebbles, sticks and driftwood | Stand on the surface and follow it along their width |
+| Snow layers, carpets, moss carpets, leaf litter, petals | Lie on it |
+| Vines, lichen, fire, torches on a wall, hanging roots | Follow the ground they cling to, and are aimed at there |
+| Everything with a body: fences, gates, walls, doors, beds, chests, lanterns, bells, farmland with its crops, slabs, stairs | Keep the ground under them level. They stand as on cubes, on a small level place in the slope |
+| Rails, redstone, levers, pressure plates, signs, banners, portals | The same |
+| Cactus, bamboo, pumpkins, melons, trunks of the game's own trees, giant mushrooms | The same. A dense bamboo forest therefore keeps its steps |
+| Item frames and paintings on a natural wall | Hang where the block's side was: up to half a block before the wall or in it. Hang them on built walls |
 
 **Raw stone, dirt, gravel, sand and white or black concrete powder that you place are rounded too**, since a placed block cannot be told from a natural
 one. Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the
