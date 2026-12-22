@@ -196,6 +196,10 @@ void td_upscale_clouds(
     vec2 sum_data = vec2(0.0);
     float sum_w = 0.0;
     float sum_d = 0.0, sum_dw = 0.0, nearest = td_no_cloud;     // (the clouds' distances, weighted by how much cloud)
+    vec4 close = vec4(0.0);             // (the same, of what lies within two or three pixels alone)
+    float close_w = 0.0;
+    vec4 closest = vec4(0.0);           // (and within one or two)
+    float closest_w = 0.0;
     vec4 beside = own;
     float beside_d2 = 1e9;              // (the drawn sample next to this pixel, and how far off squared)
     vec4 lo = vec4(1e9), hi = vec4(-1e9);
@@ -220,6 +224,11 @@ void td_upscale_clouds(
             sum += w * v;
             sum_data += w * vd;
             sum_w += w;
+            float c = match * exp(-dot(o, o) / 4.5);
+            close += c * v;
+            close_w += c;
+            closest += c * c * v;
+            closest_w += c * c;
             if (match > 0.5 && dot(o, o) < beside_d2) {
                 beside_d2 = dot(o, o);
                 beside = v;
@@ -314,7 +323,16 @@ void td_upscale_clouds(
         : texelFetch(colortex11, history_texel, 0);
 
     bool was_terrain = history_data.y >= td_terrain_tag - 0.5;
-    bool disocclusion = clamp01(previous_uv) != previous_uv
+    // (between the outermost pixels' middles and the picture's edge the old picture holds only the edge's own colour: taken for
+    // good there, a slow turn drew the edge out into the picture as streaks, which stood on after the turn. The edge is that of
+    // the last block of four: what is past it is a copy)
+    vec2 drawn = min(screen, vec2((max_src + 1) * upscaling));
+    vec2 outside = max(0.5 - previous_uv * screen, previous_uv * screen - drawn + 0.5);
+    float beyond_edge = max(max(outside.x, outside.y), 0.0);
+    // (what was behind the old view has no place in its picture, though the sums give one: the clouds stood there upside down
+    // after a leap that turned the view, or a change to the view from in front)
+    bool behind = (mat3(gbufferPreviousModelView) * world_dir).z > -0.01;
+    bool disocclusion = beyond_edge > 0.25 || behind
         || any(isnan(history))
         || world_age_changed
         || td_new_sky()
@@ -378,12 +396,24 @@ void td_upscale_clouds(
         return;
     }
 
+    // Between a jump and the new place's weather the old clouds go over into the plain sky, in a few frames and not in one
+    if (td_awaits_weather() && !world_age_changed) {
+        vec2 turned = reproject_scene_space(world_dir * 1e6, false, false).xy;
+        ivec2 t = ivec2(turned * screen);
+        vec4 old = texelFetch(colortex11, t, 0);
+        if (!behind && clamp01(turned) == turned && !any(isnan(old)) && texelFetch(colortex12, t, 0).y < td_terrain_tag - 0.5) {
+            clouds_history = mix(max0(old), vec4(0.0, 0.0, 0.0, 1.0), 0.35);
+            clouds_data = vec3(td_no_cloud, 1.0, own_data.y);
+            return;
+        }
+    }
+
     // The sky, as Photon does it, with the weather's drift and only the sky's samples
     float ambient_scattering = own_data.y;
     vec4 current = own;
     if (disocclusion) {
         if (!fresh) {
-            current = spatial;
+            current = (0.25 * spatial + close) / (0.25 + close_w);
             ambient_scattering = spatial_data.y;
         }
         history = current;
@@ -391,13 +421,33 @@ void td_upscale_clouds(
     } else if (velocity_factor > 0.05 && have_box) {
         history = mix(history, clamp(history, lo, hi), velocity_factor);
     }
+    // (a pixel's age counts frames until each has had its first turn, and from there on the samples it is the mean of, each with
+    // the same share: 16 with one, 17 with two and so on up to eight. Counted in frames, the second sample took the place of the
+    // first and the next had an eighth each: for two seconds after every new sky, and where the view had turned, the grain of a
+    // single sample stood on the clouds, white dots round every tuft)
+    float turn = float(checkerboard_area);
+    float pixel_age = disocclusion ? 0.0 : max0(history_data.y);
+    // Through its first sixteen frames a pixel is the mean of all that was drawn within two or three pixels of it, later within
+    // one or two, and that mean still counts as one and a half samples when its own come: a new sky is soft for a moment and grows sharp.
+    // Filled once and left so
+    // until its own turn, it was a comb of drawn and filled pixels, and then the grain of single samples.
+    bool young = pixel_age < turn;
+    bool own_seen = young && fract(pixel_age) < 0.25;       // (an age ending in a half: its own turn has not come yet)
+    bool wide = pixel_age < 6.0;
+    float mean_of = (wide ? 0.25 + 0.88 * pixel_age : 0.44 * pixel_age - 1.6) + (own_seen ? 0.5 : 0.0);
+    float mean_w = wide ? close_w : closest_w;
+    if (young && !fresh && !disocclusion && mean_w > 1e-4) {
+        history = mix(history, (wide ? close : closest) / mean_w, mean_w / (mean_w + mean_of));
+    }
+    if (beyond_edge > 0.0 && !disocclusion && close_w > 0.0) {
+        history = mix(history, close / close_w, 4.0 * beyond_edge);
+    }
     if (!fresh && !disocclusion) {
         current = history;
         ambient_scattering = history_data.z;
     }
 
-    float pixel_age = disocclusion ? 0.0 : max0(history_data.y);
-    float history_weight = 1.0 - rcp(max(pixel_age - float(checkerboard_area), 1.0));
+    float history_weight = disocclusion ? 0.0 : young ? 1.0 - rcp(min(mean_of, 1.5) + 1.0) : 1.0 - rcp(pixel_age - turn + 2.0);
 
     history_weight *= 1.0 - contradiction;
 
@@ -412,19 +462,19 @@ void td_upscale_clouds(
 
     clouds_history = max0(mix(current, history, history_weight));
     clouds_data.x = td_kept_distance(clouds_history.a, fresh || disocclusion ? cloud_dist : td_no_cloud, history_data.x, around_dist);
-    // A pixel only filled from others so far (its age ends in a half) grows no older than its first turn, whose sample is all of
-    // it then: as the view turns or the clouds move past, many are not drawn within sixteen frames, and kept a blur or a mesh
+    // A pixel only filled from others so far (its age ends in a half) grows no older than its first turn, whose sample is a third
+    // of it then: as the view turns or the clouds move past, many are not drawn within sixteen frames, and kept a blur or a mesh
     // of drawn and filled ones for seconds.
-    bool filled = !fresh && (disocclusion || (pixel_age < 16.0 && abs(fract(pixel_age) - 0.5) < 0.1));
-    if (filled || fresh) {
-        pixel_age = floor(pixel_age);
-    }
-    if (filled) {
-        clouds_data.y = min(pixel_age + 1.5, 15.5);
+    if (!fresh && young && (disocclusion || !own_seen)) {
+        clouds_data.y = min(floor(pixel_age) + 1.5, turn - 0.5);
         clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
         return;
     }
-    // (twice as many frames of the pixel itself kept as in Photon's own clouds; fewer as they move past)
-    clouds_data.y = min(pixel_age + 1.0, mix(float(CLOUDS_ACCUMULATION_LIMIT) + 4.0, float(checkerboard_area) + 2.0, smoothstep(0.05, 0.6, parallax)));
+    // (fewer as the clouds move past, and from the start again where another came)
+    float grown = young ? floor(pixel_age) + 1.0 : fresh ? mix(pixel_age, turn - 1.0, contradiction) + 1.0 : pixel_age;
+    if (young && grown >= turn) {
+        grown = turn + 1.0;
+    }
+    clouds_data.y = min(grown, turn + mix(6.0, 0.0, smoothstep(0.05, 0.6, parallax)));
     clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
 }

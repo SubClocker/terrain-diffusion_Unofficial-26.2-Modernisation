@@ -97,6 +97,7 @@ uniform float uLightningCount;            // how many of its texels hold flashes
 uniform float uLightningAmbient;          // how much the flashes light the land around the player, 0..3
 uniform float uWeatherActive;             // 1 when the world runs Terrain Diffusion's regional weather
 uniform vec4 uWeatherHere;                // over the player: cloud (R), cloud tops (G), degC, humidity 0..1
+uniform float uSkyClosed;                 // the share of the land within some 30 km that lies under a closed deck or sheet, 0..1
 uniform vec2 uCloudDriftXZ;               // how far the clouds have drifted (blocks), for noise: the low layer
 uniform vec2 uCloudDriftMidXZ;            // the same for the middle layer (Ac/As), with its own wind
 uniform vec2 uCloudDriftHighXZ;           // the same for the high layer (Ci/Cs), with its own wind
@@ -1980,6 +1981,12 @@ float td_ac_cell(vec2 q, float und) {
 vec3 td_mid_sun = vec3(0.0, 1.0, 0.0);
 float td_mid_od = -1.0;
 float td_mid_from = 0.0;            // (seen from: -1 below, 1 above)
+// (the fall streaks' ice: sublimating as it falls, half of it gone after 360 m)
+const float TD_VIRGA_M = 520.0;
+float td_virga_fall(float D) { return exp(-D / TD_VIRGA_M) * (1.0 - smoothstep(0.6, 1.0, D / TD_MID_VIRGA)); }
+vec2 td_mid_dq = vec2(0.0);         // (how far on, metres, the next sample of a fall streak lies, and how far up)
+float td_mid_dv = 0.0;
+float td_mid_dz = 0.0;              // (how deep a slice of the layer the sample stands for, metres; 0: a point)
 
 float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
     float z = hm - td_mid_base_m();
@@ -2034,7 +2041,12 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
                 if (kel > 0.0) { td_ac_w = 560.0 * (td_noise2x2(q / 1150.0, 27) - 0.5); e = td_ac_cell(q, und); }
                 ztop = td_ac_v.z;
                 float se = sqrt(e), zt = ztop * (0.4 + 0.6 * se), zb = 0.3 * ztop * (1.0 - se);
-                acv = smoothstep(-15.0, 70.0, min(zt - z, z - zb));
+                // (how much of the sample's slice the element fills, not whether a point in it was hit: the slices of a ray add up to
+                // the element's whole depth wherever they begin. By points, one or two of which met an element, each pixel drew
+                // another depth, and every tuft stood in a cloud of white grains)
+                float deep = zt - zb, th = clamp((0.5 * deep + 15.0) / 85.0, 0.0, 1.0), slice = max(td_mid_dz, 85.0), mid = 0.5 * (zt + zb);
+                float hf = deep > 140.0 ? 0.5 * deep - 27.5 : 85.0 * th * th * th * (1.0 - 0.5 * th);
+                acv = max(min(z + 0.5 * slice, mid + hf) - max(z - 0.5 * slice, mid - hf), 0.0) / slice;
                 float n = 0.5, rim = e * (0.3 + 0.7 * smoothstep(0.0, 0.7, e));
                 if (acv > 0.0 && e > 0.0 && !td_mid_coarse) {
                     // (cotton: lobes some 230 m wide, on them flecks down to some tens of metres and, where a pixel is under some
@@ -2133,16 +2145,24 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
                 // lag = dU/dz D^2 / (2 v_fall), ice falling about 0.8 m/s, the shear over ~3 km
                 vec2 lag = sv2 * (D * D / (2.0 * 0.8 * 3000.0));
                 vec2 ql = q + lag;
-                float pc = td_ac_raft(ql, cover, td_ac_floc(ql, cover)).x;
-                vec2 rl = td_turn(uCloudTurnMidShear, ql);
-                float v = td_cells_tap(rl, 11500.0, max(0.0019 * td_view_m, td_pixel_m)).r;
-                float there = td_saturate((v - 1.0 + pc) / 0.34);
-                // (only the older elements shed: about half)
-                float sheds = smoothstep(0.45, 0.6, td_noise2(ql / (1.7 * sp), 24));
-                float fib = td_noise2(vec2(rl.y / 90.0, D / 1400.0), 32);
-                float fall = exp(-D / 520.0) * (1.0 - smoothstep(0.6, 1.0, D / TD_MID_VIRGA));
-                d = virga * there * sheds * fall * mix(0.35, 1.0, fib) * 0.8;
-                td_mid_k = 0.004;
+                // (groups of elements shed, some ten kilometres wide: all of them at once closed the gaps to a white ceiling)
+                virga *= smoothstep(0.48, 0.7, td_noise2(ql / 9000.0, 34)) * smoothstep(0.42, 0.62, td_noise2(ql / 750.0, 24));
+                if (virga > 0.01) {
+                    // (the element it falls from: the layer's own there. A streak is drawn from the place it comes from, so it
+                    // hangs together all the way down, thinning to a point)
+                    td_ac_at(ql, cover, 1.0 - 0.5 * tufts);
+                    td_ac_w = 560.0 * (td_noise2x2(ql / 1150.0, 27) - 0.5);
+                    float e = td_ac_v.x > 0.0 ? td_ac_cell(ql, mix(0.3, 1.0, smoothstep(9.0, 18.0, sl)) * (1.0 - 0.6 * td_ac_v.y)) : 0.0;
+                    float edge = 0.15 + 0.5 * D / TD_MID_VIRGA, there = smoothstep(edge, 0.8, e);
+                    // (how far on the next sample falls from: where that is another element, all of them as a veil, and the
+                    // threads only where it is in the same one)
+                    float on = length(td_mid_dq - sv2 * (D / (0.8 * 3000.0)) * td_mid_dv) + td_px_rad * td_view_m;
+                    float fk = smoothstep(240.0, 80.0, on), fib = 0.5;
+                    there = mix(there, 0.5 * td_ac_v.x * (1.0 - edge), smoothstep(200.0, 700.0, on));
+                    if (fk > 0.0) fib = mix(0.5, td_noise2(ql / 120.0, 32), fk);
+                    d = virga * there * td_virga_fall(D) * mix(0.35, 1.0, fib) * 0.8;
+                }
+                td_mid_k = 0.0024;
                 td_mid_ice = 1.0;
                 td_mid_lit = 0.9;
             }
@@ -2950,6 +2970,11 @@ TdCurtain td_rain_curtains(vec3 origin, vec3 dir, float max_distance, float reac
     return c;
 }
 
+// (how far over the layer's base the ray is at t, metres: 0 at most)
+float td_under_mid(vec3 origin, vec3 dir, float t) {
+    return clamp(td_alt(origin.y + dir.y * t + td_curve(t * length(dir.xz))) - td_mid_base_m(), -TD_MID_VIRGA, 0.0);
+}
+
 // One stretch of the middle layer along the ray, t0 to t1, in steps; virga: the fall streaks
 // under it (thin ice, lit without a light march).
 void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3 origin, vec3 dir,
@@ -2961,9 +2986,21 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
     float up_at = -1e9;
     td_mid_sun = L.dir;
     td_mid_from = -clamp(4.0 * dir.y, -1.0, 1.0);
+    td_mid_dz = abs(dir.y) * dt * mpb;
+    // (fall streaks fade downwards: each of their samples stands for as much of the ice as the others, not for as long a way:
+    // evenly spread, one in four met nearly all of it, and the streaks were grain)
+    float z0 = td_under_mid(origin, dir, t0), z1 = td_under_mid(origin, dir, t1), f0 = exp(z0 / TD_VIRGA_M), f1 = exp(z1 / TD_VIRGA_M), dt_all = t1 - t0;
+    bool fall = virga && abs(z1 - z0) > 50.0;
     for (int i = 0; i < 32; i++) {
         if (i >= steps || r.transmittance < 0.02) break;
         float t = t0 + (float(i) + dither) * dt;
+        if (fall) {
+            vec3 at = (log(mix(vec3(f0), vec3(f1), (vec3(0.0, dither, 1.0) + float(i)) / float(steps))) * TD_VIRGA_M - z0) / (z1 - z0);
+            t = t0 + at.y * dt_all;
+            dt = (at.z - at.x) * dt_all;
+            td_mid_dq = dir.xz * dt * mpb;
+            td_mid_dv = dir.y * dt * mpb;
+        }
         vec3 p = origin + dir * t;
         p.y += td_curve(t * length(dir.xz));
         vec4 l = td_layers(p.xz);
@@ -3060,6 +3097,7 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
         s = mix(s, L.haze * TD_ISO, td_haze(metres, hm - td_alt(origin.y)));
         td_add(r, weight, weighted, s * (1.0 - step_t), step_t, t);
     }
+    td_mid_dz = 0.0;
 }
 
 // The middle layer between t0 and t1 along the ray (its fall streaks under it included), marched in
@@ -3071,6 +3109,8 @@ void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, ve
     vec4 la = td_layers((origin + dir * t0).xz), wa = td_sample((origin + dir * t0).xz), air = td_air();
     vec4 lb = td_layers((origin + dir * t1).xz);
     float hi = max(la.g, lb.g);
+    // (cold enough for ice at all? td_mid_cloud's ice)
+    bool cold = min(td_celsius(wa), td_celsius(td_sample((origin + dir * t1).xz))) - 0.0065 * (base + 300.0 - max(td_base_m() - 1000.0, 0.0)) < -7.0;
     bool sheet = hi > 0.58 || (wa.b > 0.2 && hi > 0.1);
     bool upper = sheet || air.z < 2.2;
     int low = sheet ? max(3, steps / 3) : max(6, steps);
@@ -3084,8 +3124,15 @@ void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, ve
         ab = clamp(ab, t0, t1);
         // (elements thin as they are need fewer steps on a short way through them)
         int some = sheet ? low : max(4, int(float(low) * mix(0.42, 0.8, smoothstep(600.0, 1600.0, (ab.y - ab.x) * td_mpb()))));
-        if (ab.y > ab.x && (part < 2 || upper))
-            td_mid_seg(r, weight, weighted, origin, dir, ab.x, ab.y, L, dither, part == 0 ? vs : (part == 1 ? some : steps), detail, part == 0);
+        if (ab.y > ab.x && (part == 1 || (part == 0 ? cold : upper))) {
+            // (their slices begin nearly where the layer does: moved by a whole one from pixel to pixel, each pixel saw another part
+            // of the rims a hundred metres on, and the clouds were grainy until enough frames had been averaged. From close by, or
+            // through the layer at so flat a slant that each slice meets other elements, the slices themselves would show as stripes)
+            float apart = (ab.y - ab.x) / float(some) * length(dir.xz) * td_mpb();
+            float loose = part == 1 ? mix(1.0, 0.25, smoothstep(1000.0, 3000.0, ab.x * td_mpb()) * smoothstep(500.0, 150.0, apart)) : 1.0;
+            td_mid_seg(r, weight, weighted, origin, dir, ab.x, ab.y, L, 0.5 + loose * (dither - 0.5),
+                       part == 0 ? vs : (part == 1 ? some : steps), detail, part == 0);
+        }
     }
 }
 

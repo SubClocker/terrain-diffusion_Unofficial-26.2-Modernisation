@@ -254,6 +254,12 @@ public final class ShaderPackInstaller {
                         "    // Shader sun\n    sky += draw_sun(ray_dir) * td_photon_disc_visibility(clouds_and_aurora.a); " + tag),
                 new Edit("shaders/include/sky/sky.glsl", "    sky += moon.rgb;\n",
                         "    sky += moon.rgb * td_photon_disc_visibility(clouds_and_aurora.a); " + tag))));
+        // Below the horizon Photon shows sunlit air, blue, and lets the last chunks and the sea fade into it. Under a closed
+        // sky that was an even blue strip between the grey sky and the sea.
+        patches.add(new Patch("grey air below the horizon under a closed sky", List.of(
+                new Edit("shaders/include/sky/sky.glsl", "    sky += clouds_and_aurora.rgb; // Scattering\n",
+                        "    sky += clouds_and_aurora.rgb; // Scattering\n#if defined PROGRAM_DEFERRED4\n"
+                                + "    sky = td_photon_under(sky, ray_dir); " + tag + "#endif\n"))));
         // Photon's light shafts fill the air from the ground to the middle of its own cloud layer
         // (1.2 to 2.4 km), with the cloud shadow map, and its sky takes them as lying in front of
         // every cloud. The weather's clouds start lower (300 m above the ground in humid air), so
@@ -261,7 +267,8 @@ public final class ShaderPackInstaller {
         // bright sky, while the clouds faded out behind. Their amount came from Photon's own
         // coverage, which with the weather's humidity is high in any humid climate however clear
         // the sky. While the weather draws the clouds: the shafts stop at its cloud base, and come
-        // with its cover over the player (Photon's thresholds).
+        // with its cover over the player (Photon's thresholds). In the moment between a jump and the new place's
+        // weather there are none: Photon's own amount made the plain sky a white one there, a flash.
         patches.add(new Patch("light shafts below the weather's clouds", List.of(
                 new Edit("shaders/include/sky/crepuscular_rays.glsl",
                         "    const float volume_outer_radius\n        = clouds_cumulus_radius + clouds_cumulus_thickness * 0.5;\n",
@@ -276,6 +283,8 @@ public final class ShaderPackInstaller {
                                 + "    if (td_replaces_clouds()) {\n"
                                 + "        params.crepuscular_rays_amount = dampen(clamp01(2.0 * weather.humidity))\n"
                                 + "            * linear_step(0.45, 0.7, uWeatherHere.x);\n"
+                                + "    } else if (td_awaits_weather()) {\n"
+                                + "        params.crepuscular_rays_amount = 0.0;\n"
                                 + "    }\n"
                                 + "\n    return params;\n}\n"))));
         // Photon's puddles follow Iris' wetness, which follows the rain level and dries in a fixed
