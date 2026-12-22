@@ -441,11 +441,11 @@ Snow deepens through a storm, settles over the following days, and melts from th
 | Trees | Branches catch part of the snow (it shows as a white layer on the leaves, falls off in a day or two of mild weather or wind, and partly evaporates). Under trees there is less snow, and it melts later. |
 | `/td-date` | Moving the date by hand gives the snow of the new date. |
 
-**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
+**In blocks.** One snow layer is an eighth of a block and stands for 12.5 cm; 8 layers (a full block, 1 m) are the most on even ground. Snow evens the ground out: a block that stands out carries less than the flat around it, a hollow and the foot of a step carry more (up to a second block on top of a full one), and what one column loses its neighbours get. The wind of the winter storms scours the tops of boulders and humps, leaves a shallow moat before them and drifts the snow up behind them. Ledges in steep rock keep a thin cover, and snow slopes down towards buildings. Where the bare ground can be walked up, the snow on it can be too. Hollows hold more snow and keep it longer, crests less, so the last snow of spring lies in patches. Blocks change a few columns at a time, nearest first.
 
 - Snow never replaces anything but air and small wild plants, stones and litter. Those vanish under snow as deep as they are high and come back when it melts.
 - Crops and farmland get no snow. On and against anything built the snow is one layer deep and rises from there, against a tree trunk it is two.
-- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow.
+- It does not lie where a lamp gives light level 10 or more, on ice, or on rock too steep for snow (from about 39°, over at least six blocks).
 - A path you shovel stays lower than the snow beside it and only fills with new snow. Snow you pile up goes when the snow around it is gone.
 - Grass lives on under deep snow.
 
