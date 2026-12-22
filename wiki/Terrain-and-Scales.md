@@ -246,13 +246,17 @@ moves sand along the shore by the angle at which the waves arrive:
   narrow bays and lakes hardly change.
 - **Where the waves come from** depends on the world. In normal worlds most come from the west. On planet worlds it
   goes by latitude: trade-wind swell near the equator, westerlies in the middle latitudes, polar easterlies beyond.
-- **Only soft, low shores give sand:** ground below 12 m with less than 30 m of relief around it. Rocky and cliffed
-  coasts stay as they are, and so do coasts where the sea-level temperature is below freezing.
-- **Low points and small sandy islands change most.** A narrow point of low ground can wear away, and a small sandy
-  island becomes rounder. The model does not know what rock such low ground is made of.
+- **Sand moves, rock wears.** Ground a few metres above the sea is loose sand. What stands higher (from 3 to 6 m) is
+  rock under its soil, and wears back only as fast as waves wear that kind of rock, over 6000 years: granite about 6 m,
+  limestone and lava 18 m, shale and sandstone 60 m (rates of cliff recession of Sunamura 1983, as compiled by Carter
+  1988). Soft sediment wears almost freely. What the rock loses becomes sand.
+- **High and steep ground never moves:** 12 m and more, or more than 30 m of relief around it. Coasts where the sea-level
+  temperature is below freezing stay as they are too.
+- **Small islands keep their shape.** The model is made for coasts that are nearly straight over the width of their
+  shoreface. An island shorter than about 2 km is not.
 
 Where the shoreline moves, the sea floor follows the shape real beaches have (Dean 1977: depth = 0.1 x distance^2/3,
-in metres). New land stays below 1.6 m. In two test coasts half of it lay within about 70 m of the new shore and nearly
+in metres), or the floor beside it where that is shallower. New land stays below 1.6 m. In two test coasts half of it lay within about 70 m of the new shore and nearly
 all of it within 250 m. The shoreline can move by up to 1.8 km, but most of it moves by less than 150 m.
 
 Rivers are routed on the finished coast. The beach itself (its slope, dunes and sand) is still made by the beach pass.

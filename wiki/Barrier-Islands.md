@@ -78,8 +78,14 @@ The world reads this table everywhere a coast might carry a barrier:
 
 A barrier needs all of the following. Each condition fades in smoothly rather than switching at a hard edge:
 
-- **A gentle shelf.** BRIE's geometry has to leave a lagoon at least ~300 m wide behind the barrier. On steep
-  shelves the barrier welds to the mainland and stays a plain beach.
+- **A gentle shelf.** From the shore to the shelf's edge, 130 m deep, the sea floor may fall by no more than about
+  5.9 m per kilometre: a shelf of 22 km or more. Glaeser (1978) measured shelves at 2619 places. Of the barrier islands
+  on trailing margins, 75 % stand on coasts whose shelf falls 0.57 m/km on average, 19 % on such of 2.4 m/km and 6 % on
+  such of 5.9 m/km. The way to the edge is measured over the sea, on the coarse map.
+- **Room for a lagoon.** BRIE's geometry has to leave a lagoon at least ~300 m wide behind the barrier. Where the
+  floor near the shore is too steep, the barrier welds to the mainland and stays a plain beach.
+- **No volcanic coast.** Within 2 km of volcanic rock there is no barrier. Such coasts are steep and young and have no
+  store of sand.
 - **Waves strong enough to build it.** `H` must be about 0.4 m or more. On a mostly enclosed sea it often is not.
 - **Tides that leave the coast wave-dominated.** The tide amplitude must stay below about 1.2 m.
 - **A shoreface that is not oversteepened.** `β` must stay below about 0.8 times the equilibrium shoreface slope.
@@ -140,7 +146,7 @@ table's count over the saturated count of 17 per 100 km. A kept inlet gets four 
 The biome of a barrier follows the place in its cross-section, from the sea to the lagoon:
 
 - **Beach**, then **Coastal Dune Field**. The shape of the beach and its foredune comes from the game's own beach pass,
-  which treats the barrier like any other sandy shore (black sand on volcanic coasts).
+  which treats the barrier like any other sandy shore.
 - **Wet Meadow** on the flat behind the dunes, on temperate coasts with enough rain; elsewhere the dunes reach further.
 - **Salt Marsh** on the apron and the marsh platform, creeks included. On frost-free, rainy coasts it is **Mangrove
   Forest**, and on dry or cold ones bare **Tidal Mudflats**.
@@ -195,6 +201,8 @@ The switch is **off by default**. Gentle sandy shelves are rare on most seeds, s
 - Ortiz, A. C. and Ashton, A. D. (2016). Exploring shoreface dynamics and a mechanistic explanation for a
   morphodynamic depth of closure. *JGR Earth Surface* 121, 442–464.
 - Hallermeier, R. J. (1983). Sand transport limits in coastal structure designs. *Proc. Coastal Structures '83*.
+- Glaeser, J. D. (1978). Global distribution of barrier islands in terms of tectonic setting. *The Journal of Geology*
+  86 (3).
 - Nienhuis, J. H. and Ashton, A. D. (2016). Mechanics and rates of tidal inlet migration: modeling and application
   to natural examples. *JGR Earth Surface* 121, 2118–2139.
 - Rinaldo, A., Fagherazzi, S., Lanzoni, S., Marani, M. and Dietrich, W. E. (1999). Tidal networks 2. Watershed
