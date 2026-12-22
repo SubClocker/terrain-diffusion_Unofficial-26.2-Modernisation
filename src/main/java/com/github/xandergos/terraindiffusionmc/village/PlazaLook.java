@@ -812,6 +812,11 @@ final class PlazaLook {
                     continue;
                 }
                 double v = Layout.noise(x, z, 6, q.seed), w = Layout.noise(x, z, 15, q.seed + 4), fine = SettlementIndex.unit(SettlementIndex.mix(q.seed, x, z));
+                if (q.stage >= 3 && !q.in(x, z)) {   // what lies between its edge and the houses is plain, so that the edge frames the pattern
+                    stones(x, z, v, fine);
+                    wear(x, z, e, way, v, fine);
+                    continue;
+                }
                 int dx = x - mx, dz = z - mz, m = Math.max(Math.abs(dx), Math.abs(dz));
                 double d = Math.hypot(dx, dz);
                 int u = ax ? dx : dz, c = ax ? dz : dx;

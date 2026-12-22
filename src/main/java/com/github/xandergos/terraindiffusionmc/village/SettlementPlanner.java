@@ -171,6 +171,7 @@ public final class SettlementPlanner {
             closeGaps();
             l.smooth(24);
             gatehouse(n);
+            strips();
             kerbs();
             bridgeheads();
             Earthworks.run(l, pal, s.seed(), true, true);

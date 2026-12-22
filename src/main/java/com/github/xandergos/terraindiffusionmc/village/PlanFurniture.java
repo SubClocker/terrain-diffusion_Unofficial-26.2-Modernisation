@@ -44,6 +44,35 @@ abstract class PlanFurniture extends PlanSquares {
         return streetStyle(w.rank, w.r.p.half);
     }
 
+    /** In a paved place the paving goes up to the house fronts: a bare strip of a column or two between them is laid too. */
+    void strips() {
+        if (!paved) return;
+        List<int[]> add = new ArrayList<>();
+        for (int i = 0; i < l.kind.length; i++) {
+            if (l.kind[i] != Layout.NONE && l.kind[i] != Layout.VERGE || t.wy[i] != Terrain.DRY) continue;
+            int x = i % t.w, z = i / t.w;
+            if (x < 3 || z < 3 || x > t.w - 4 || z > t.h - 4) continue;
+            for (int s : new int[]{1, -1, t.w, -t.w}) {
+                int from = l.kind[i + s] == Layout.STREET ? i + s : l.kind[i + 2 * s] == Layout.STREET && l.kind[i + s] == l.kind[i] ? i + 2 * s : -1, d = from == i + s ? 2 : 1, house = -1;
+                if (from < 0) continue;
+                for (int k = 1; k <= d && house < 0; k++) if (l.kind[i - k * s] == Layout.PLOT) house = i - k * s;
+                    else if (l.kind[i - k * s] != l.kind[i]) break;
+                if (house < 0 || Math.abs(l.lv[house] - l.lv[from]) > 2 || Math.abs(2 * t.g[i] - l.lv[from]) > 2 || l.stair[from] != 0 || l.owner[from] <= 0 || l.owner[from] >= 1000) continue;
+                add.add(new int[]{i, from});
+                break;
+            }
+        }
+        for (int[] q : add) {
+            int i = q[0], f = q[1];
+            l.claim(t.x0 + i % t.w, t.z0 + i / t.w, Layout.STREET, l.lv[f], l.owner[f]);
+            l.along[i] = l.along[f];
+            l.off[i] = l.off[f] + (l.off[f] < 0 ? -1 : 1);
+            l.top[i] = l.top[f];
+            l.half[i] = l.half[f];
+            l.fill[i] = l.fill[f];
+        }
+    }
+
     /**
      * Lets the carriageway of a rich town's streets down by half a block between its footways. The footway keeps the level
      * of the ground and of the doors, and both climb at the same places. Where a lane comes in the kerb is let down too.

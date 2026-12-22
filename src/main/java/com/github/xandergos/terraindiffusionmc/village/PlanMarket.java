@@ -31,7 +31,10 @@ abstract class PlanMarket extends PlanSite {
             }
         v *= r.in(0.72, 1.28) * (0.85 + 0.4 * wealth);
         if (p.form == Form.HILL) v *= 0.62;
-        return Math.max(62, Math.min(2000, v * switch (k) {
+        // a market square is measured by the houses that live from it
+        double most = 70 + 14 * n + 12 * Math.max(0, n - 60);
+        if (k == Kind.GREEN) most *= 1.4;
+        return Math.max(62, Math.min(Math.min(2000, most), v * switch (k) {
             case GREEN -> n < 30 ? 1.7 : 1.2;
             case LENS -> n < 24 ? 0.85 : 0.65;
             case FORK -> 0.8;

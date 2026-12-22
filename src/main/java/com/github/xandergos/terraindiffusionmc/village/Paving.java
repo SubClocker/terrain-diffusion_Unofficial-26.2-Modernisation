@@ -70,18 +70,18 @@ final class Paving {
         }
 
         /**
-         * The same with another stone for bands, frames and rims, as a place buys it for its finest squares: light on dark
-         * ground, dark or red on light ground. {@code u} from 0 to 1 picks it.
+         * The same with another stone for bands, frames and rims, as a place buys it for its finest squares: a shade lighter,
+         * darker or redder than its field. {@code u} from 0 to 1 picks it.
          */
         Stones accent(Palette p, double u) {
             String[] k = switch (p.rubbleStem()) {
-                case "sandstone" -> new String[]{"polished_granite", "polished_andesite", "brick", "polished_diorite"};
-                case "red_sandstone" -> new String[]{"smooth_sandstone", "polished_diorite", "polished_andesite"};
-                case "diorite" -> new String[]{"polished_andesite", "polished_granite", "stone_brick"};
-                case "cobbled_deepslate" -> new String[]{"polished_andesite", "polished_diorite", "polished_tuff"};
-                case "tuff" -> new String[]{"polished_diorite", "polished_granite", "brick"};
+                case "sandstone" -> new String[]{"polished_granite", "brick", "polished_andesite"};
+                case "red_sandstone" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
+                case "diorite" -> new String[]{"polished_andesite", "stone_brick", "polished_granite"};
+                case "cobbled_deepslate" -> new String[]{"polished_tuff", "tuff_brick", "polished_andesite"};
+                case "tuff" -> new String[]{"polished_andesite", "polished_granite", "brick"};
                 case "mud_brick" -> new String[]{"smooth_sandstone", "polished_granite", "brick"};
-                default -> new String[]{"polished_diorite", "polished_granite", "brick", "polished_andesite"};
+                default -> new String[]{"polished_andesite", "polished_granite", "brick", "stone_brick"};
             };
             String a = k[(int) (u * k.length)];
             return new Stones(sett, settSlab, other, otherSlab, full(a), Palette.b(a + "_slab"), drain, drainSlab, step, mossy, mossySlab);
@@ -406,6 +406,16 @@ final class Paving {
                 if (Layout.walk(l.kind[j]) && l.stair[j] == 0 && l.lv[j] + (was[j] ? 1 : 0) == l.lv[i] - 1) {
                     l.half[i] = slab;
                     l.flat[i] = false;
+                }
+        }
+        // where two ways meet a half step left out would make the next one a whole block: it is laid after all
+        for (int i = w; i < l.kind.length - w; i++) {
+            if (!l.flat[i] || (l.lv[i] & 1) == 0 || l.stair[i] != 0 || !Layout.walk(l.kind[i])) continue;
+            for (int j : new int[]{i + 1, i - 1, i + w, i - w})
+                if (Layout.walk(l.kind[j]) && l.stair[j] == 0 && l.lv[j] - (l.flat[j] ? 1 : 0) == l.lv[i] + 1) {
+                    l.half[i] = slab;
+                    l.flat[i] = false;
+                    break;
                 }
         }
     }

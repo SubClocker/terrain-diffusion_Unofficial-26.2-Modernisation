@@ -621,8 +621,20 @@ final class Things {
     }
 
     /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
-    static void tree(Put o, Planting t) {
+    static void tree(Put to, Planting t) {
         int x = t.x, y = t.y, z = t.z;
+        boolean street = t.use == Use.STREET && !t.old();
+        // over a street the lowest boughs hang five blocks up, those of slender trees three
+        int bare = street ? t.kind.plain() == Tree.POPLAR || t.kind.plain() == Tree.CYPRESS ? 3 : 5 : 0;
+        Put o = bare == 0 ? to : new Put() {
+            public void set(int bx, int by, int bz, BlockState s) {
+                if (by - y >= bare || bx == x && bz == z && !(s.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) to.set(bx, by, bz, s);
+            }
+
+            public void soft(int bx, int by, int bz, BlockState s) {
+                if (by - y >= bare) to.soft(bx, by, bz, s);
+            }
+        };
         Tree k = t.kind.plain();
         long seed = t.seed;
         boolean old = t.old();
@@ -673,7 +685,7 @@ final class Things {
                 o.set(x, y + h, z, leaf);
             }
             case PALM -> {
-                int h = 5 + (int) (r1 * 3);
+                int h = (street ? 6 : 5) + (int) (r1 * 3);
                 for (int q = 0; q < h; q++) o.set(x, y + q, z, trunk);
                 o.set(x, y + h, z, leaf);
                 for (Direction d : Direction.Plane.HORIZONTAL) {
@@ -691,13 +703,13 @@ final class Things {
                 disc(o, x, y + h + 1, z, 2.2, leaf, seed, 0.1);
             }
             case BIRCH -> {
-                int h = 6 + (int) (r1 * 3);
+                int h = (street ? 8 : 6) + (int) (r1 * 2);
                 for (int q = 0; q < h; q++) o.set(x, y + q, z, trunk);
                 blob(o, x, y + h - 1, z, 2.1, 2.6, leaf, seed);
             }
             default -> {
                 boolean big = old && k == Tree.PLANE;
-                int stem = k == Tree.OLIVE || k == Tree.FRUIT ? 2 : old ? 4 + (int) (r1 * 2) : 3 + (int) (r1 * 2);
+                int stem = street ? k == Tree.OLIVE || k == Tree.FRUIT ? 4 : 6 : k == Tree.OLIVE || k == Tree.FRUIT ? 2 : old ? 4 + (int) (r1 * 2) : 3 + (int) (r1 * 2);
                 double rad = k == Tree.PLANE ? (old ? 4.6 : 3.2) : k == Tree.OLIVE || k == Tree.FRUIT ? 1.9 : old ? 4.0 : 2.7;
                 for (int q = 0; q <= stem + 1; q++) {
                     o.set(x, y + q, z, trunk);
