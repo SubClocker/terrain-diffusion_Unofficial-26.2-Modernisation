@@ -209,7 +209,7 @@ public final class TreeLife {
         float[] most = {0f};
         near(level, foot, t, (o, f, dx, dy, dz) -> {
             if (o.height + dy < t.height * 1.15f + 1f) return;
-            float r = Math.max(1f, o.height * 0.5f * (f.radiusOpen + f.radiusForest));
+            float r = Math.max(1f, f.crown(o.height, 0.5f * (f.radiusOpen + f.radiusForest)));
             float d = (float) Math.sqrt(dx * dx + dz * dz) / r;
             most[0] = Math.max(most[0], 1f - smooth(0.6f, 1.1f, d));
         });
@@ -229,7 +229,7 @@ public final class TreeLife {
     private static float stand(ServerLevel level, BlockPos foot, TreeRecord t, float h) {
         float[] area = {0f};
         near(level, foot, t, WOOD, (o, f, dx, dy, dz) -> {
-            float d2 = dx * dx + dz * dz, r = 0.5f * o.height * (f.radiusOpen + f.radiusForest);
+            float d2 = dx * dx + dz * dz, r = f.crown(o.height, 0.5f * (f.radiusOpen + f.radiusForest));
             if (d2 <= WOOD * WOOD && o.height >= 0.5f * h) area[0] += r * r;
         });
         return smooth(0.2f, 0.65f, area[0] / (WOOD * WOOD));
@@ -486,9 +486,9 @@ public final class TreeLife {
         private void read() {
             a.begin(level, foot, wood);
             Neighbours others = a.others;
-            others.begin(h, Math.max(1f, h * form.radiusOpen));
+            others.begin(h, Math.max(1f, form.crown(h, form.radiusOpen)));
             near(level, foot, t, (o, f, dx, dy, dz) -> {
-                if (o.height >= 0.35f * h) others.add(dx, dz, dy, o.height, Math.max(1f, o.height * f.radiusOpen), o.height * f.baseForest);
+                if (o.height >= 0.35f * h) others.add(dx, dz, dy, o.height, Math.max(1f, f.crown(o.height, f.radiusOpen)), o.height * f.baseForest);
             });
             others.room(a.room);
             TreeGrowth g = a.growth;
@@ -717,7 +717,8 @@ public final class TreeLife {
         BlockState now = level.getBlockState(p);
         level.setBlock(p, LivingBlocks.seedling.defaultBlockState().setValue(SeedlingBlock.LOOK, SeedlingBlock.Look.of(form))
                 .setValue(SeedlingBlock.WATERLOGGED, now.getFluidState().is(Fluids.WATER)), Block.UPDATE_ALL);
-        float full = (form.hLo + (form.hHi - form.hLo) * random.nextFloat()) * (0.4f + 0.6f * smooth(0.05f, 0.7f, fit));
+        float full = (form.hLo + (form.hHi - form.hLo) * random.nextFloat()) * (0.4f + 0.6f * smooth(0.05f, 0.7f, fit))
+                * FloraFeature.reach(species, form, p.getX(), p.getZ());
         TreeRecord t = LivingTrees.add(level, p, species, form, random.nextLong(), 0f, full, 0f, byHand ? TreeRecord.PLANTED : 0);
         t.fit = fit;
         t.next = level.getGameTime() + 100;
