@@ -255,6 +255,17 @@ final class PlanetTectonics {
     // Plates
     // =========================================================================
 
+    /** Continental blocks (million km2) from which on a block lies on more than one plate, and the size of a further piece. */
+    private static final double SPLIT_MKM2 = 26, PIECE_MKM2 = 35;
+
+    /**
+     * On how many plates a continental block lies: two from {@link #SPLIT_MKM2} on, more by its size (Eurasia, Africa,
+     * Arabia and India, joined by their collisions, are one block on four large plates).
+     */
+    static int pieces(double area) {
+        return area < SPLIT_MKM2 ? 1 : (int) Math.max(2, Math.min(5, Math.round(area / PIECE_MKM2)));
+    }
+
     private void buildPlates(SplittableRandom rnd, boolean supercontinent) {
         Arrays.fill(plate, -1);
         // ---- continental plates: one per block, the largest split along irregular sutures
@@ -272,7 +283,7 @@ final class PlanetTectonics {
         splitPairs.clear();
         for (int b : order) {
             if (blockArea[b] < A_PLATE) continue;
-            int n = supercontinent ? (int) Math.max(1, Math.min(6, Math.round(blockArea[b] / 30))) : blockArea[b] >= 26 ? 2 : 1;
+            int n = supercontinent ? (int) Math.max(1, Math.min(6, Math.round(blockArea[b] / 30))) : pieces(blockArea[b]);
             int first = plates.size();
             for (int i = 0; i < n; i++) {
                 Plate p = new Plate();
@@ -735,6 +746,12 @@ final class PlanetTectonics {
         // what each pair of plates is asked to do
         int P = plates.size();
         Map<Long, Integer> splitMode = new HashMap<>();
+        // (of the pieces of a block only those that touch; the longest suture first, so if none is drawn it collides)
+        Map<Long, Double> suture = new HashMap<>();
+        for (int i = 0; i < nEdge; i++)
+            if (block[eA[i]] != 0 && block[eB[i]] != 0) suture.merge(pairKey(plate[eA[i]], plate[eB[i]]), edgeLen(i), Double::sum);
+        splitPairs.removeIf(pk -> !suture.containsKey(pk));
+        splitPairs.sort((x, y) -> Double.compare(suture.get(y), suture.get(x)));
         boolean anyCollision = false;
         for (long pk : splitPairs) {
             boolean col = rnd.nextDouble() < 0.5;
