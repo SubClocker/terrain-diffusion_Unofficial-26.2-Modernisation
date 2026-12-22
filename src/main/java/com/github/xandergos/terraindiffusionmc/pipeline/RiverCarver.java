@@ -512,7 +512,7 @@ final class RiverCarver {
         // (relief version 7) the bed of every channel column: grain size and unit (see Riverbed)
         byte[] bed = v7 && natural ? new byte[H * W] : null;
         byte[] speed = new byte[H * W];   // of the water (RiverHydraulics.code)
-        float[] bedOut = new float[2], stepOut = new float[3];
+        float[] bedOut = new float[2], stepOut = new float[5];
         // (relief version 7) how far over the ground each pixel's water may stand between its banks
         float[] lipM = v7 && natural && near != null ? new float[H * W] : null;
         Arrays.fill(water, NO_WATER);
@@ -547,6 +547,7 @@ final class RiverCarver {
             // (relief version 7) a wide river's steps: bent, ragged and unevenly spaced
             Rapids steps = rapids != null && near.rid[p] < rapids.length ? rapids[near.rid[p]] : null;
             stepOut[0] = near.slope[p];
+            stepOut[3] = Float.MAX_VALUE;   // (how deep a rock beside it lets the water be)
             if (steps != null) step(near, steps, p, bm, scale, stepOut);
             float ground = elev[p], d = near.d[p], L = near.level[p], hw = near.hw[p];
             int yw = yOf(toShort(L), scale);
@@ -601,7 +602,7 @@ final class RiverCarver {
                     bed[p] = Riverbed.code(Riverbed.D_MAX, Riverbed.ROCK);
                 } else if (depth > 0f) {
                     // (over ground lower than its bed a river has laid down its own)
-                    h = Math.min(ground + fill, L - depth);
+                    h = Math.min(ground + fill, L - Math.min(depth, stepOut[3]));
                     // at least one block of water, however the heights round to blocks
                     h = Math.min(h, highestAtOrBelow(yw - 1, scale));
                     // (relief version 7) a stream up to three blocks wide is a block deep, its
@@ -1173,6 +1174,13 @@ final class RiverCarver {
         out[0] = Math.max(0f, above - below) / (2f * r);
         out[1] = yOf(toShort(above), scale);
         out[2] = yOf(toShort(below), scale);
+        // (and how many blocks beyond that it is, up to three, where a rock's foot still reaches under the water)
+        for (out[4] = 0f; out[1] == out[2] && out[4] < 3f && steps.share(s) > 0.5f; ) {
+            r += bm;
+            out[4]++;
+            out[1] = yOf(toShort(steps.level(s - r, u)), scale);
+            out[2] = yOf(toShort(steps.level(s + r, u)), scale);
+        }
     }
 
     /**
@@ -1186,8 +1194,12 @@ final class RiverCarver {
             bed[p] = Riverbed.code(Math.min(Riverbed.D_MAX, bedOut[0] * (1f + (times - 1f) * steps.share(s))), (int) bedOut[1]);
         }
         int fall = (int) (step[1] - step[2]);
-        int over = fall < 1 || near.d[p] > 0.97f * hw ? -1 : steps.rock(s, near.nl[p], 2f * hw, bm, fall);
-        if (over >= 0) return (int) step[1] + over;
+        if (fall >= 1 && near.d[p] <= 0.97f * hw) {
+            float over = steps.rock(s, near.nl[p], 2f * hw, bm, fall);
+            if (over >= 0f && step[4] == 0f) return (int) step[1] + (over > Rapids.HIGH ? 1 : 0);
+            // (it widens downwards under two blocks of water, about a block out for every two down)
+            step[3] = 1f + bm * Math.max(2.05f, 1.05f + 2f * Math.max(step[4], -over / Rapids.RIM));
+        }
         // boulders the flow leaves lying where it runs fastest
         float u = near.n[p] / hw, outer = near.freeWave[p] < 0f ? 0f : clamp01(8f * near.cLag[p] * 2f * hw * u - 0.6f);
         if (bedOut[0] >= Riverbed.GRAVEL_MIN && steps.pile(s, u, 2f * hw, bm, near.speed[p], outer)) {
