@@ -184,9 +184,17 @@ quantile regression (pooling adjacent violators) and smoothed over a few channel
   model's uneven ground, and the exit can come out some metres above the entry. Up to 25 m the river keeps to its valley
   and runs level towards the exit. (Before, it was laid straight over the plain beside the valley and cut a trench 10 to
   20 blocks deep into it.)
-- **What holds.** The levels at the cell edges (taken from the same graded profile in both cells), in lakes, at the sea
-  and at the mouth of a tributary that comes in lower. Near those the river comes up at 2 % where it would otherwise have
-  to cut deeper than its own depth.
+- **The evenest way down.** The smoothed profile is not yet the river's level: it is the middle of a band the river may take, down to
+  its usual cut into the valley floor once more below it (1.5 to 6 m, more for bigger rivers) and up to half of that above it
+  where the banks are high enough. Through this band the river is laid as a taut string (Davies and Kovac 2001): the shortest
+  line, so nowhere steeper than the ground makes it. A big river wears its bed even; what falls remain are where the land falls.
+- **What holds.** The levels at the cell edges, in lakes, at the sea and at the mouth of a tributary that comes in lower. The
+  level at a cell edge is found with the same string along 960 m of ground on either side of it, so both cells find the same.
+  Within some ten widths above such a level the river may cut twice as deep. Until December 2026 the edge took the level of the ground
+  there, and rivers of any size came up from it at 2 %: large rivers had a flight of steps at most cell edges and by the sea.
+- **Before and after.** Ten rivers of over 100 m³/s in four test worlds, the steepest stretch of each measured over one width: 2.2 %
+  before and 0.7 % now (median), 3.6 % and 1.6 % (90th percentile), on a mean slope of 0.26 %. Real rivers of that size have 0.01 to 0.5 % near the sea. The
+  slope at which rivers begin to braid, `S = 0.0125 Q^-0.44` (Leopold and Wolman 1957, in m³/s), is 0.05 to 0.1 % for them.
 - **Tributaries of a river that filled its plain.** Their last stretch is backed up to the river's level, as in valleys
   blocked by a river's own deposits.
 
@@ -518,7 +526,9 @@ evolution*, Journal of Geophysical Research 111, F02017; Crosby, B.T., Whipple, 
 112, F03S10.
 
 Long profile: Schwanghart, W. and Scherler, D. (2017), *Bumps in river profiles: uncertainty assessment and smoothing
-using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
+using quantile regression techniques*, Earth Surface Dynamics 5, 821-839; Davies, P.L. and Kovac, A. (2001), *Local extremes,
+runs, strings and multiresolution*, Annals of Statistics 29(1), 1-65; Leopold, L.B. and Wolman, M.G. (1957), *River channel
+patterns: braided, meandering and straight*, USGS Professional Paper 282-B; Mohrig, D., Heller, P.L., Paola, C. and Lyons,
 W.J. (2000), *Interpreting avulsion process from ancient alluvial sequences*, GSA Bulletin 112(12), 1787-1803. Bends:
 Leopold, L.B. and Wolman, M.G. (1960), *River meanders*, GSA Bulletin 71(6), 769-793; Hickin, E.J. and Nanson, G.C.
 (1975), *The character of channel migration on the Beatton River, northeast British Columbia, Canada*, GSA Bulletin

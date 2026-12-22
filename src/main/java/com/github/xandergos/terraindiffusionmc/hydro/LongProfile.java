@@ -22,10 +22,12 @@ import java.util.List;
  * pooling adjacent violators. The steps it leaves are then smoothed over a few widths, as their
  * constrained regularized smoothing does.
  *
- * <p>The river fills a hollow no deeper than it builds its bed above its flood plain ({@link
- * RiverRouter#perchM}); a deeper one still lowers it. Its levels hold at the crossings of the cell's
- * edges, in lakes and at its end, and near those it keeps to {@link #STEP_SLOPE} as long as the cut stays
- * within a bankfull depth.
+ * <p>The river's level is then the taut string (Davies and Kovac 2001, <i>Local extremes, runs, strings and
+ * multiresolution</i>, Annals of Statistics 29, 1-65) through a band around that profile, from what a river cuts into its valley
+ * once more below it to a little above it where its banks allow: the shortest line, so the evenest fall, nowhere steeper than the
+ * ground makes it ({@link #string}). The river fills a hollow no deeper than it builds its bed above its flood plain
+ * ({@link RiverRouter#perchM}); a deeper one still lowers it. Its levels hold at the crossings of the cell's edges (found with
+ * the same string, {@link #atEdge}), in lakes and at its end.
  */
 final class LongProfile {
     private static final float RES = RiverRouter.RES;
@@ -34,8 +36,12 @@ final class LongProfile {
     /** Widths (m) between which a river takes up its graded profile: smaller ones follow the lowest ground. */
     static final float W0 = 10f;
     private static final float W1 = 24f;
-    /** Slope (m/m) a river comes up at from a level held on its way (a crossing, a lake, the sea, a confluence). */
-    private static final float STEP_SLOPE = 0.02f;
+    /** Widths over which a river has cut back up its course from a level held on its way (a crossing, a lake, the sea, a confluence). */
+    private static final float HEAD_W = 10f;
+    /** Most a river stands over its graded profile where that evens its fall, as a share of what it cuts into its valley. */
+    private static final float OVER = 0.5f;
+    /** Slope (m/m) at which a stream has cut back up its course from a river lower than it. */
+    private static final float BACK_SLOPE = 0.05f;
 
     private LongProfile() {
     }
@@ -87,15 +93,21 @@ final class LongProfile {
     }
 
     /**
-     * Ground (m) a river of discharge q crosses a cell's edge at: the graded profile of the ground z
-     * along the way over the edge, between points k and k + 1 (the two sides of the edge), no
-     * more than it fills above the lower of the two. Both cells see the same ground there.
+     * Ground (m) a river of discharge q crosses a cell's edge at: the evenest way down ({@link #string}) along the graded
+     * profile of the ground z on the way over the edge, between points k and k + 1 (the two sides of the edge), no more than
+     * it fills above the lower of the two and no more than it cuts below it. Both cells see the same ground there.
      */
     static float atEdge(float[] z, int k, float q) {
         float low = Math.min(z[k], z[k + 1]), s = share(q);
         if (s <= 0f) return low;
-        float[] g = carve(z, TAU);
-        return low + s * Math.max(0f, Math.min(RiverRouter.perchM(q), 0.5f * (g[k] + g[k + 1]) - low));
+        float cut = RiverRouter.incision(q);
+        float[] g = carve(z, TAU), x = new float[z.length], under = g.clone();
+        for (int t = 0; t < z.length; t++) {
+            x[t] = t * RES;
+            if (t > 0 && t < z.length - 1) under[t] -= cut;
+        }
+        float[] even = string(x, under, g);
+        return low + s * Math.max(-cut, Math.min(RiverRouter.perchM(q), 0.5f * (even[k] + even[k + 1]) - low));
     }
 
     /** Grades the final rivers of a cell. A reach changed is replaced. @return the most (m) any was raised by */
@@ -252,11 +264,11 @@ final class LongProfile {
         }
         if (!pin[n - 1]) {
             pin[n - 1] = true;
-            if (tied) at[n - 1] = Math.max(now[n - 1], at(rs[to[k]].along, lv[to[k]], rs[to[k]].n, toAt[k]));
+            if (tied) at[n - 1] = at(rs[to[k]].along, lv[to[k]], rs[to[k]].n, toAt[k]);
         }
         if (!pin[0] && from[k] >= 0) {
             pin[0] = true;
-            if (lv[from[k]] != null) at[0] = Math.max(now[0], at(rs[from[k]].along, lv[from[k]], rs[from[k]].n, fromAt[k]));
+            if (lv[from[k]] != null) at[0] = at(rs[from[k]].along, lv[from[k]], rs[from[k]].n, fromAt[k]);
         }
         // no higher, below a tributary's mouth, than the level that comes in at
         float[] cap = new float[n];
@@ -300,6 +312,12 @@ final class LongProfile {
             any |= stretch(a, b, a > 0 ? at[a - 1] : Float.MAX_VALUE, b < n ? at[b] : -Float.MAX_VALUE, r, want, top, cap, now, out);
             a = b;
         }
+        // a stream too small to take the profile cuts back from a river that has cut down below it
+        if (tied) for (int v = n - 2; v >= 0 && !pin[v]; v--) {
+            float l = at[n - 1] + BACK_SLOPE * (al[n - 1] - al[v]);
+            if (out[v] <= l) break;
+            out[v] = l;
+        }
         // never rising, whatever the levels held
         for (int v = 1; v < n; v++) out[v] = Math.min(out[v], out[v - 1]);
         for (int v = 0; v < n; v++) {
@@ -333,24 +351,83 @@ final class LongProfile {
             }
             s[t] = sum / ws;
         }
+        // the band the river may take within it, and the evenest way down through that
+        int first = hi < Float.MAX_VALUE ? 1 : 0, last = lo > -Float.MAX_VALUE ? 1 : 0, m = len + first + last;
+        float[] x = new float[m], low = new float[m], up = new float[m];
+        if (first == 1) {
+            x[0] = al[a - 1];
+            low[0] = up[0] = hi;
+        }
+        float roof = hi;
+        for (int t = 0; t < len; t++) {
+            int v = a + t, k = t + first;
+            float q = r.discharge[v], cut = RiverRouter.incision(q);
+            // (towards a level held below it the river has worked back up its course: it cuts as deep again there)
+            if (last == 1) cut += cut * (float) Math.exp(-(al[b] - al[v]) / (HEAD_W * 2f * r.halfWidth[v]));
+            // (over it no more than leaves the water below its banks)
+            float over = Math.max(s[t], Math.min(s[t] + OVER * RiverRouter.incision(q), top[v] - fill(q)));
+            roof = Math.min(roof, Math.max(Math.min(now[v], s[t]), Math.min(over, Math.min(top[v], cap[v]))));
+            roof = Math.max(roof, lo);   // (it never rises)
+            x[k] = al[v];
+            up[k] = roof;
+            low[k] = Math.max(lo, Math.min(roof, s[t] - cut));
+        }
+        if (last == 1) {
+            x[m - 1] = al[b];
+            low[m - 1] = up[m - 1] = lo;
+        }
+        if (first == 0) low[0] = up[0] = Math.max(low[0], Math.min(up[0], s[0]));
+        if (last == 0) low[m - 1] = up[m - 1] = Math.max(low[m - 1], Math.min(up[m - 1], s[len - 1]));
+        float[] even = string(x, low, up);
         boolean any = false;
         float prev = hi;
         for (int t = 0; t < len; t++) {
             int v = a + t;
-            float q = r.discharge[v], w = share(q);
-            float l = s[t];
-            if (lo > -Float.MAX_VALUE) {
-                // up from the level held below it, no steeper than it must be to cut no deeper than a channel's depth
-                float rise = lo + STEP_SLOPE * (al[b] - al[v]);
-                if (l > rise) l = Math.max(rise, l - HydroNetwork.depth(q));
-            }
-            l = Math.min(l, Math.min(top[v], cap[v]));
-            l = Math.max(now[v], now[v] + w * (l - now[v]));
+            float l = now[v] + share(r.discharge[v]) * (even[t + first] - now[v]);
             l = Math.max(lo, Math.min(prev, l));
             out[v] = l;
             prev = l;
             any |= Math.abs(l - now[v]) > 0.01f;
         }
         return any;
+    }
+
+    /**
+     * The taut string through a band (Davies and Kovac 2001): of all lines between {@code low} and {@code up}, which meet at
+     * both ends, the shortest, and so the one that is nowhere steeper than it has to be.
+     */
+    static float[] string(float[] x, float[] low, float[] up) {
+        int m = x.length, from = 0;
+        float[] o = new float[m];
+        o[0] = low[0];
+        while (from < m - 1) {
+            float least = -Float.MAX_VALUE, most = Float.MAX_VALUE, to = 0f;
+            int atLow = from + 1, atUp = from + 1, bend = m - 1;
+            to = low[m - 1];
+            for (int k = from + 1; k < m; k++) {
+                float dx = Math.max(1e-3f, x[k] - x[from]), l = (low[k] - o[from]) / dx, u = (up[k] - o[from]) / dx;
+                if (l > most) {
+                    bend = atUp;
+                    to = up[atUp];
+                    break;
+                }
+                if (u < least) {
+                    bend = atLow;
+                    to = low[atLow];
+                    break;
+                }
+                if (l >= least) {
+                    least = l;
+                    atLow = k;
+                }
+                if (u <= most) {
+                    most = u;
+                    atUp = k;
+                }
+            }
+            for (int k = from + 1; k <= bend; k++) o[k] = k == bend ? to : o[from] + (to - o[from]) * (x[k] - x[from]) / Math.max(1e-3f, x[bend] - x[from]);
+            from = bend;
+        }
+        return o;
     }
 }

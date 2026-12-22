@@ -20,9 +20,9 @@ import java.util.List;
  *       is sunk in the bed. What stands out is less than half a stone's width high: only a stone larger than twice
  *       the water's depth reaches its surface.</li>
  *   <li><b>Clusters</b> (Brayshaw 1984): the largest stone stops others against its upstream side, and finer gravel
- *       settles in a tapering tail in its lee. Such clusters lie about twenty times their height apart, the spacing
- *       at which they brake the flow most (Hassan and Reid 1990): some eight to ten blocks for the stones of a block or two
- *       that a world of 3.75 m blocks can show ({@link #CELL}). A third of the stones lie alone.</li>
+ *       settles in a tapering tail in its lee. Such clusters tend to the spacing at which they brake the flow most (Hassan
+ *       and Reid 1990), reported as about twenty times their height: some eight to ten blocks for the stones of a block or
+ *       two that a world of 3.75 m blocks can show ({@link #CELL}). A third of the stones lie alone.</li>
  *   <li><b>Lag.</b> Where glacial till or a cliff feeds the river it is left with stones its flow cannot move: in the rivers
  *       of glaciated shields the size and number of the boulders are those of the till, not of the flow
  *       (Mason and Polvi 2023), and blocks fallen from a hillside lie until they are worn down (Shobe, Tucker and
