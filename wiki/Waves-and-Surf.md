@@ -74,10 +74,14 @@ another place on every path, so the break runs along the crest.
 
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
-with it, while the foam it leaves stays where the wave broke: a white sheet at first, then torn lace round growing holes,
+with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
 then threads. Most of it is gone after one or two seconds, the rest after some ten; high waves stir bubbles deeper, and
-their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green. The next wave takes old foam
-up its face, where it is drawn out into thin streaks from the trough to the crest.
+their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green.
+
+Old foam goes with the water it lies on. Before a wave the water runs back to it, faster just in front of it; under the
+crest it is carried forward, by the wave's volume over the depth (the solitary wave of Munk 1949), and up the face, where the
+foam is drawn out into thin streaks; until the next wave it goes back. The last half metre before the sand is full of
+sand and hides the ground.
 
 ## On the beach and on rocks
 
@@ -176,10 +180,14 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Longuet-Higgins, M.S. and Stewart, R.W. (1961), *The changes in amplitude of short gravity waves on steady non-uniform
   currents*, Journal of Fluid Mechanics 10(4), 529-549; Peregrine, D.H. (1976), *Interaction of water waves and currents*,
   Advances in Applied Mechanics 16, 9-117.
+- Munk, W.H. (1949), *The solitary wave theory and its application to surf problems*, Annals of the New York Academy of
+  Sciences 51, 376-424.
 - Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
   113-125.
 - Snodgrass, F.E. and others (1966), *Propagation of ocean swell across the Pacific*, Philosophical Transactions of the
   Royal Society A 259, 431-497.
 - Stockdon, H.F., Holman, R.A., Howd, P.A. and Sallenger, A.H. (2006), *Empirical parameterization of setup, swash, and
   runup*, Coastal Engineering 53(7), 573-588.
+- Whitlock, C.H., Bartlett, D.S. and Gurganus, E.A. (1982), *Sea foam reflectance and influence on optimum wavelength for
+  remote sensing of ocean aerosols*, Geophysical Research Letters 9(6), 719-722 (how bright the foam is in Photon).
 - Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.

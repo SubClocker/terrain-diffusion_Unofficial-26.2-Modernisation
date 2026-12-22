@@ -143,6 +143,11 @@ in vec2 td_surf_drift;   // how far the waves have carried the water here from i
 bool td_surf_on() { return td_surf1.z > 0.5; }
 bool td_surf_sand() { return td_surf1.w < -0.5; }
 
+// How far this is the thrown lip: thin, its kind near 0.12.
+float td_surf_lip() {
+    return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, 0.17, td_surf0.w)) * (1.0 - smoothstep(0.8, 1.6, td_surf0.z));
+}
+
 // The way through the water: no longer than the wave is thick there.
 void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (!td_surf_on()) return;
@@ -161,7 +166,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     if (td_surf_sand()) return;
     // (0.12 and thin: the thrown lip, under which there is air; else water down to the ground, running out into the open
     // sea's from 0.17 down)
-    float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, 0.17, td_surf0.w)) * (1.0 - smoothstep(0.8, 1.6, z)));
+    float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - td_surf_lip());
     // (through the thrown lip shows the water under it, not the bare ground)
     layer_dist = max(layer_dist, 0.7 * min(whole, 14.0) * smoothstep(0.05, 0.11, td_surf0.w));
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
@@ -335,7 +340,7 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     // much of it here, none there
     float d = density * (0.15 + 1.7 * smoothstep(0.15, 0.85, 0.6 * td_foam_patches(scene_xz, 1, 95u) + 0.4 * td_surf_vnoise(q * 0.35, 96u)));
     if (td_surf_sand()) d *= 0.15 + 1.1 * smoothstep(0.2, 0.8, td_surf_vnoise(q * vec2(0.23, 0.13), 96u));
-    else d *= mix(1.0, 0.75, comb);
+    else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip());   // (the lip is drawn out of the clear water of the face)
     d = clamp(d, 0.0, 0.95);
     float t = 0.27 * pow(-log(1.0 - 0.97 * d), 0.74), soft = 0.035 + footprint * 0.5;
     // (thin foam lets the water through, the thickest threads do not)

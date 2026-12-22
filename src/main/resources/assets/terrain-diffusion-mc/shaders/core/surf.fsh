@@ -169,8 +169,8 @@ void main() {
         lit = mix(lit, FogColor.rgb, mix(0.7, 0.35, deep) * shine * mix(1.0 - smoothstep(12.0, 40.0, length(toEye)), 1.0, sand ? 1.0 : steep));
         float alpha = mix(0.30 + 0.35 * shine, water.a, deep);
         // where waves break the last of the water is full of sand
-        float sandy = sand ? 0.0 : 0.85 * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a);
-        lit = mix(lit, light * vec3(0.70, 0.68, 0.56), sandy);
+        float sandy = sand ? 0.0 : 0.95 * (1.0 - smoothstep(0.30, 1.35, thick)) * smoothstep(0.12, 0.34, air) * smoothstep(0.125, 0.17, surf.a);
+        lit = mix(lit, light * mix(vec3(0.75, 0.72, 0.61), vec3(0.66, 0.69, 0.61), smoothstep(0.0, 1.2, thick)), sandy);
         alpha = max(alpha, sandy);
         alpha = mix(alpha, 0.92, max(0.6 * air * deep, 0.7 * steep));
         alpha *= wet;
