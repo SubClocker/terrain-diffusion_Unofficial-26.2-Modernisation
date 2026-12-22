@@ -23,7 +23,8 @@ import java.util.Map;
  *   <li>{@link #ICE}: the weight of the LGM ice {@link GlacialSculpt} reconstructs (0..1), and
  *   {@link #FRESH}: the part of it within a few kilometres of today's ice, the ground freed last;</li>
  *   <li>{@link #SEA_DIST}: distance to the sea (m, {@link Shore#FAR} where none is near), and {@link #EXPOSURE}: how
- *   open to the waves the nearest shore is (0..1), see {@link Shore}.</li>
+ *   open to the waves the nearest shore is (0..1), and {@link #HIGH_WATER}: the level (m) the spring high water has when
+ *   it gets there ({@link Shore#DRY} where it never does), see {@link Shore}.</li>
  * </ul>
  *
  * <p>Pure function of the seed and the absolute native position: computed per {@link #B} px block
@@ -35,7 +36,7 @@ import java.util.Map;
  */
 public final class TopoIndices {
     /** Channels of {@link #window}. */
-    public static final int TWI = 0, ICE = 1, FRESH = 2, SEA_DIST = 3, EXPOSURE = 4, CHANNELS = 5;
+    public static final int TWI = 0, ICE = 1, FRESH = 2, SEA_DIST = 3, EXPOSURE = 4, HIGH_WATER = 5, CHANNELS = 6;
     static final int B = 64, M = 96, N = B + 2 * M;
     /** Margin of the ice reconstruction: the 1.2 km headwall reach of {@link GlacialSculpt} and the 3 km forefield. */
     static final int MI = 112, NI = B + 2 * MI;
@@ -114,9 +115,13 @@ public final class TopoIndices {
                 int i0 = (bi0 + missing.get(q) / nj) * B - M, j0 = (bj0 + missing.get(q) % nj) * B - M;
                 if (hasSea(crop(all, gW, i0 - gi, j0 - gj))) lagoon[q] = BarrierIslands.lagoonMask(p, i0, j0, N, N);
             }
+        boolean planet = p.planet() != null;
+        long seed = p.glacialSeed();
         java.util.stream.IntStream.range(0, m).parallel().forEach(q -> {
             int k = missing.get(q);
-            out[k] = block(crop(all, gW, (bi0 + k / nj) * B - M - gi, (bj0 + k % nj) * B - M - gj), lagoon[q]);
+            int bi = bi0 + k / nj, bj = bj0 + k % nj;
+            float tide = BarrierIslands.tideAmplitude(BarrierIslands.noisePos((bi + 0.5) * B, (bj + 0.5) * B, planet), seed);
+            out[k] = block(crop(all, gW, bi * B - M - gi, bj * B - M - gj), lagoon[q], tide);
         });
         for (int k : missing) {
             if (WorldGlacial.on()) ice(p, bi0 + k / nj, bj0 + k % nj, out[k]);
@@ -135,16 +140,18 @@ public final class TopoIndices {
     }
 
     /** The channels of a block that come from its ground (an N x N window) alone. */
-    private static float[] block(float[] ground, byte[] lagoon) {
+    private static float[] block(float[] ground, byte[] lagoon, float tide) {
         float[] d = new float[CHANNELS * B * B];
         float[] twi = twi(ground, N);
         for (int r = 0; r < B; r++) System.arraycopy(twi, (r + M) * N + M, d, r * B, B);
         java.util.Arrays.fill(d, SEA_DIST * B * B, (SEA_DIST + 1) * B * B, Shore.FAR);
-        float[][] shore = Shore.of(ground, N, lagoon);
+        java.util.Arrays.fill(d, HIGH_WATER * B * B, (HIGH_WATER + 1) * B * B, Shore.DRY);
+        float[][] shore = Shore.of(ground, N, lagoon, tide);
         if (shore != null)
             for (int r = 0; r < B; r++) {
                 System.arraycopy(shore[0], (r + M) * N + M, d, (SEA_DIST * B + r) * B, B);
                 System.arraycopy(shore[1], (r + M) * N + M, d, (EXPOSURE * B + r) * B, B);
+                System.arraycopy(shore[2], (r + M) * N + M, d, (HIGH_WATER * B + r) * B, B);
             }
         return d;
     }

@@ -13,6 +13,11 @@ package com.github.xandergos.terraindiffusionmc.pipeline;
  * <p><b>Widths</b> follow {@link CoastStep}'s profile: breakers {@code Hb = 0.3 + 2.2 E} m, a beach of
  * {@code 40 + 90 E} m (narrower in pockets), then a foredune belt of {@code 40 + 8 Hd} m whose height Hd grows with the
  * exposure. Nothing here changes the terrain.
+ *
+ * <p><b>Tides</b>: the spring high water stands {@link #SPRING} times the amplitude of the mean tide above the sea
+ * ({@link BarrierIslands#tideAmplitude}, 0.2-1.4 m). It floods the land pixel by pixel from the sea over ground lower
+ * than itself and loses {@link #LOSS} on its way to the friction of the marsh, so low ground behind a higher rim, or too
+ * far inland, stays out of its reach.
  */
 final class Shore {
     private Shore() {
@@ -24,6 +29,15 @@ final class Shore {
     static final int RAY = 32, SMOOTH = 5;
     /** Share of the open sea's waves that reach a lagoon's shores. */
     private static final float LAGOON = 0.2f;
+
+    /** Height of the spring high water over the mean sea, in amplitudes of the mean (M2) tide: the solar tide adds some 40 %. */
+    static final float SPRING = 1.4f;
+    /** Fall (m) of the high water per metre of its way over marsh and mud (0.05-0.4 m per km, Leonardi et al. 2018). */
+    private static final float LOSS = 0.25f / 1000f;
+    /** Farthest way (m) followed; the windows' margins hold it, so neighbouring windows agree. */
+    private static final float REACH = 2500f;
+    /** {@link #highWater} where the tide never comes. */
+    static final float DRY = -1f;
 
     /** Exposure under which waves no longer keep a beach of sand and mud can settle. */
     static final float SHELTERED = 0.22f;
@@ -40,12 +54,14 @@ final class Shore {
     }
 
     /**
-     * {distance to the sea (m; 0 at sea), exposure of the nearest shore} of an n x n window of ground (m), or null when
-     * the window holds no sea or no land.
+     * {distance to the sea (m; 0 at sea), exposure of the nearest shore, level (m) of the spring high water at the place
+     * ({@link #DRY} where it never comes)} of an n x n window of ground (m), or null when the window holds no sea or no
+     * land.
      *
      * @param lagoon 1 per pixel of lagoon water behind a barrier; may be null
+     * @param tide   amplitude (m) of the mean tide
      */
-    static float[][] of(float[] z, int n, byte[] lagoon) {
+    static float[][] of(float[] z, int n, byte[] lagoon, float tide) {
         int nn = n * n;
         boolean[] sea = new boolean[nn];
         int ns = 0;
@@ -94,8 +110,62 @@ final class Shore {
             double c = box(sc, n, i0, j0, i1, j1);
             ex[p] = c > 0 ? (float) (box(se, n, i0, j0, i1, j1) / c) : e[q];
         }
-        return new float[][]{dist, ex};
+        return new float[][]{dist, ex, highWater(z, sea, n, SPRING * tide)};
     }
+
+    /**
+     * Level (m) of a high water of {@code hw} m at each pixel it comes to: from the sea over every pixel lower than what
+     * is left of it (shortest way, 5-7 chamfer distances in buckets). The dry pixels along its edge get its level too, so
+     * the ground's finer detail decides there.
+     */
+    private static float[] highWater(float[] z, boolean[] sea, int n, float hw) {
+        int nn = n * n, last = (int) (REACH / 6f);   // a bucket per fifth of a pixel (6 m)
+        float[] level = new float[nn];
+        java.util.Arrays.fill(level, DRY);
+        int[] way = new int[nn], next = new int[nn], head = new int[last + 8];
+        java.util.Arrays.fill(way, Integer.MAX_VALUE);
+        java.util.Arrays.fill(head, -1);
+        for (int p = 0; p < nn; p++) {
+            if (!sea[p]) continue;
+            level[p] = hw;
+            way[p] = 0;
+            next[p] = head[0];
+            head[0] = p;
+        }
+        int[] prev = new int[nn];
+        java.util.Arrays.fill(prev, -1);
+        for (int p = 0; p < nn; p++) if (sea[p] && next[p] >= 0) prev[next[p]] = p;
+        for (int w = 0; w <= last; w++) {
+            for (int p = head[w]; p >= 0; p = head[w]) {
+                head[w] = next[p];
+                if (next[p] >= 0) prev[next[p]] = -1;
+                if (!sea[p]) {
+                    level[p] = hw - w * 6f * LOSS;
+                    if (z[p] >= level[p]) continue;   // the water stops at its foot
+                }
+                int i = p / n, j = p % n;
+                for (int k = 0; k < 8; k++) {
+                    int ii = i + DI[k], jj = j + DJ[k];
+                    if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+                    int q = ii * n + jj, v = w + (k < 4 ? 5 : 7);
+                    if (v > last || v >= way[q]) continue;
+                    if (way[q] != Integer.MAX_VALUE) {   // out of its old bucket
+                        if (prev[q] >= 0) next[prev[q]] = next[q];
+                        else head[way[q]] = next[q];
+                        if (next[q] >= 0) prev[next[q]] = prev[q];
+                    }
+                    way[q] = v;
+                    prev[q] = -1;
+                    next[q] = head[v];
+                    if (head[v] >= 0) prev[head[v]] = q;
+                    head[v] = q;
+                }
+            }
+        }
+        return level;
+    }
+
+    private static final int[] DI = {0, 0, 1, -1, 1, 1, -1, -1}, DJ = {1, -1, 0, 0, 1, -1, 1, -1};
 
     private static double box(double[] s, int n, int i0, int j0, int i1, int j1) {
         int w = n + 1;

@@ -28,10 +28,11 @@ import java.util.Map;
  * @param till        per pixel, the share (0..1) of ground the last ice covered; null when unknown
  * @param seaDist     per pixel, distance (m) to the sea ({@link Shore#FAR}: none near); null when unknown
  * @param exposure    per pixel, how open to the waves the nearest shore is (0..1, {@link Shore}); null with seaDist
+ * @param highWater   per pixel, the level (m) of the spring high water there ({@link Shore#DRY}: never); null with seaDist
  */
 public record WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear,
                            float[] riverDist, float[] riverLevel, float[] twi, float[] till,
-                           float[] seaDist, float[] exposure) {
+                           float[] seaDist, float[] exposure, float[] highWater) {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(WaterContext.class);
     private static final float RES = WorldPipelineModelConfig.nativeResolution();
     /** Widest strip (m beyond the channel edge) a river waters. */
@@ -48,7 +49,7 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
 
     /** Without the drainage and the topographic indices. */
     public WaterContext(float[] riverside, float[] basin, float[] basinFloor, float[] waterNear) {
-        this(riverside, basin, basinFloor, waterNear, null, null, null, null, null, null);
+        this(riverside, basin, basinFloor, waterNear, null, null, null, null, null, null, null);
     }
 
     /** Strip a river of half-width {@code hw} (m) waters beyond each bank (m). */
@@ -71,12 +72,13 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         return new WaterContext(riverside, basin != null ? basin[0] : null, basin != null ? basin[1] : null,
                 near != null ? near[0] : null, near != null ? near[1] : null, near != null ? near[2] : null,
                 topo != null ? topo[0] : null, topo != null ? topo[1] : null,
-                topo != null ? topo[2] : null, topo != null ? topo[3] : null);
+                topo != null ? topo[2] : null, topo != null ? topo[3] : null, topo != null ? topo[4] : null);
     }
 
     /**
-     * {wetness index, share of glacial till, distance to the sea, exposure of the shore} per pixel, from {@link TopoIndices} by the bilinear interpolation the
-     * tiles use between native pixels, or null when they could not be worked out.
+     * {wetness index, share of glacial till, distance to the sea, exposure of the shore, level of the spring high water}
+     * per pixel, from {@link TopoIndices} by the bilinear interpolation the tiles use between native pixels, or null when
+     * they could not be worked out.
      */
     static float[][] topo(int H, int W, int i0, int j0, int scale) {
         WorldPipeline p = LocalTerrainProvider.livePipeline();
@@ -94,7 +96,8 @@ public record WaterContext(float[] riverside, float[] basin, float[] basinFloor,
         return new float[][]{upsample(t, TopoIndices.TWI, nH, nW, ni0, nj0, H, W, i0, j0, scale),
                 upsample(t, TopoIndices.ICE, nH, nW, ni0, nj0, H, W, i0, j0, scale),
                 upsample(t, TopoIndices.SEA_DIST, nH, nW, ni0, nj0, H, W, i0, j0, scale),
-                upsample(t, TopoIndices.EXPOSURE, nH, nW, ni0, nj0, H, W, i0, j0, scale)};
+                upsample(t, TopoIndices.EXPOSURE, nH, nW, ni0, nj0, H, W, i0, j0, scale),
+                upsample(t, TopoIndices.HIGH_WATER, nH, nW, ni0, nj0, H, W, i0, j0, scale)};
     }
 
     /** Channel {@code ch} of a native window (from row ni0, column nj0) at the pixels of a block window. */

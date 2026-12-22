@@ -56,6 +56,7 @@ public final class BiomeClassifier {
     private static final FastNoiseLite VARIANT_NOISE = fbm(24680, 3);
     private static final FastNoiseLite VARIANT_WARP = fbm(13579, 2);
     private static final FastNoiseLite VARIANT_REGION = fbm(97531, 2);
+    private static final FastNoiseLite EDGE_NOISE = fbm(86420, 4);
 
     private static FastNoiseLite fbm(int seed, int octaves) {
         FastNoiseLite n = new FastNoiseLite(seed);
@@ -448,6 +449,8 @@ public final class BiomeClassifier {
         float twi, till;
         /** Distance (m) to the sea (NaN unknown), and how open to the waves its shore is (0..1), {@link Shore}. */
         float seaDist, exposure;
+        /** Level (m) of the spring high water where it comes to the place, {@link Shore#DRY} elsewhere. */
+        float highWater;
 
         void water(WaterContext w, int idx) {
             riverDist = w != null && w.riverDist() != null ? w.riverDist()[idx] : WaterContext.NEAR_MAX;
@@ -456,6 +459,7 @@ public final class BiomeClassifier {
             till = w != null && w.till() != null ? w.till()[idx] : 0f;
             seaDist = w != null && w.seaDist() != null ? w.seaDist()[idx] : Float.NaN;
             exposure = w != null && w.exposure() != null ? w.exposure()[idx] : 0.5f;
+            highWater = w != null && w.highWater() != null ? w.highWater()[idx] : Shore.DRY;
             wetKnown = false;
             river = w != null && w.riverside() != null ? w.riverside()[idx] : 0f;
             waterNear = w != null && w.waterNear() != null ? w.waterNear()[idx] : 0f;
@@ -923,7 +927,9 @@ public final class BiomeClassifier {
         if (v == null) return b;
         float bias = variantBias(b, x);
         if (bias == Float.NEGATIVE_INFINITY) return b;
-        return variantNoise(x, b) + bias > VARIANT_THRESHOLD ? v : b;
+        // the patch noise is smooth over kilometres: a finer one keeps the patches' edges from running straight
+        float edge = 0.3f * EDGE_NOISE.GetNoise((float) (x.vmx / 700.0), (float) (x.vmz / 700.0));
+        return variantNoise(x, b) + edge + bias > VARIANT_THRESHOLD ? v : b;
     }
 
     /** How strongly the place favours the variant (0 = neutral); -infinity where it cannot occur. */
@@ -1022,7 +1028,7 @@ public final class BiomeClassifier {
             case PINYON_JUNIPER_WOODLAND -> 0.2f * r(x.elev, 1800, 2500) + 0.1f * r(x.dry, 0.8f, 1f) - 0.15f; // gambel oak: higher
             // potholes: kettles in the hummocky till of the ice sheets' southern plains, nowhere else
             case MIXED_GRASS_PRAIRIE -> x.till < 0.3f ? NO : 0.35f * inv(x.relief, 10, 40);
-            case SALT_MARSH -> 0.2f * inv(x.elev, 2, 10) - 0.05f;                                             // mudflats: lowest
+            case SALT_MARSH -> 0.6f * inv(x.elev, 0.3f * x.highWater, 0.7f * x.highWater) - 0.3f;             // mudflats: under water at every tide
             case OAK_SAVANNA -> prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.08f;                // barrens: sandy
             case ASPEN_PARKLAND -> 0.25f * r(x.dry, 1.2f, 1.7f) - 0.12f;                                      // aspen groves: moister
             case LICHEN_WOODLAND -> NO;                                                                       // muskeg: see mire()
@@ -1067,9 +1073,6 @@ public final class BiomeClassifier {
                 / Math.max(1, com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale());
     }
 
-    /** Height (m) above the sea the spring tides reach on a sheltered shore. */
-    private static final float TIDE = 2.5f;
-
     /**
      * The shore: cliffs, tidal flats where the coast is sheltered from the waves, else a beach as wide as the waves
      * make it and the dunes behind ({@link Shore}, the widths of {@link CoastStep}'s profile). Beyond them the land
@@ -1080,9 +1083,8 @@ public final class BiomeClassifier {
         // without a shore distance (no topographic indices): from the sea's share of the landform window
         float d = Float.isNaN(x.seaDist) ? 960f * (1f - Math.min(1f, 2f * x.sea)) : x.seaDist;
         if (x.slope > 0.4f && x.elev < 160f && d < 60f + x.elev) return SEA_CLIFFS;
-        // tidal flats: mud settles and plants hold it where the waves are small, up to the height of the spring tides
-        if (x.exposure < Shore.SHELTERED + 0.05f * x.detail && d < 1500f && x.elev < Math.max(TIDE, Math.min(15f, 0.7f * blockMetres()))
-                && x.slope < 0.02f) {
+        // tidal flats: mud settles and plants hold it where the waves are small and the spring tides still come
+        if (x.exposure < Shore.SHELTERED + 0.05f * x.detail && x.elev < x.highWater && x.slope < 0.02f) {
             if (x.tMin > 13f && x.t >= 20f && x.p > 700f) return MANGROVE_FOREST;
             if (x.t >= 1f && x.t < 21f && x.dry > 0.5f) return SALT_MARSH;
         }
