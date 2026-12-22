@@ -15,6 +15,12 @@ ground once the land around it is made.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
+- **The fields decide how many live there.** A village feeds the houses whose fields lie within a walk of 300 blocks, at
+  4,200 blocks of land a household. On poor ground 13 % of that land is tilled, on good ground up to 48 %. So hamlets of 3
+  and more are the rule in poor country. In good farmland the smallest places have about 6 buildings, about half have 15
+  to 45, and at scale 8 the next place with 15 or more is some 3,000 blocks away from a random spot (median, measured in
+  an endless world). The walk, the land a household needs and the shares are assumptions of the mod, chosen for that
+  distance.
 - **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
   a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
   tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
