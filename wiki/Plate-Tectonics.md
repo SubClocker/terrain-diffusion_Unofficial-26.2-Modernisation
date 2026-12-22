@@ -22,14 +22,18 @@ the sphere, wrapping east-west); the erosion of the land runs on 7.7 km cells, t
 
 After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*, Computer Graphics Forum 38(2):
 
-- **Plates.** Each continent of at least 2 million km² (land and its shelf) is the core of a continental plate; very
-  large ones are split along an irregular line. Oceanic plates grow from seeds far from the continents. All plates
+- **Plates.** Each continent of at least 2 million km² (land and its shelf) is the core of a continental plate; large
+  ones (from 26 million km²) are split along irregular lines into two to five plates, about one per 35 million km². Oceanic plates grow from seeds far from the continents. All plates
   grow together over the sphere with noisy speeds, so their boundaries are irregular, not straight Voronoi edges.
-  Continental margins facing a wide ocean are where an oceanic plate meets the continent (active margins); the
-  others stay inside the continent's own plate (passive margins, like the Atlantic coasts).
+  Of the continental margins the two fifths that face the widest ocean are where an oceanic plate meets the
+  continent (active margins): the water in front of them is closed to the continent's own plate, so the trench lies at
+  the foot of the margin. The others stay inside the continent's own plate (passive margins, like the Atlantic
+  coasts).
 - **Motions.** Each plate turns about its own Euler pole. The poles are solved together (least squares) so that each
   kind of boundary moves in a plausible way: ocean under continent converges at 50-90 mm/yr, ridges spread at
-  20-140 mm/yr, continents collide at 25-45 mm/yr or rift apart slowly. The velocity of every boundary point then
+  20-140 mm/yr, continents collide at 25-45 mm/yr or rift apart slowly. No motion meets every boundary's wish; a
+  suture meant to close counts four times its length (a choice of the mod), because the long trenches round the
+  continents would outvote it. The velocity of every boundary point then
   follows from the poles, and the boundary is classified as convergent, divergent or transform from its own
   velocity.
 
