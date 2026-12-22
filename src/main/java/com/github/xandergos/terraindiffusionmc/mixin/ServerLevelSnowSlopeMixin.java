@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
+import com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack;
 import com.github.xandergos.terraindiffusionmc.worldgen.SnowSlope;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -20,6 +21,7 @@ public abstract class ServerLevelSnowSlopeMixin {
     @Redirect(method = "tickPrecipitation", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/level/biome/Biome;shouldSnow(Lnet/minecraft/world/level/LevelReader;Lnet/minecraft/core/BlockPos;)Z"))
     private boolean terrainDiffusion$noSnowOnSteep(Biome biome, LevelReader level, BlockPos pos) {
+        if (Snowpack.governs((ServerLevel) (Object) this)) return false;   // the snowpack lays the snow (SnowBlocks)
         if (!biome.shouldSnow(level, pos)) return false;
         return !SnowSlope.tooSteepInWorld((ServerLevel) (Object) this, pos);
     }

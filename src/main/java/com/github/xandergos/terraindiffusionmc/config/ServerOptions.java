@@ -29,6 +29,8 @@ public final class ServerOptions {
         add(ConfigOption.flag("weather.regional", true, WEATHER, WORLD));
         add(ConfigOption.number("weather.seasons.scale", "1.0", 0, 2, 0.05, "x", WEATHER, WORLD));
         add(ConfigOption.whole("weather.sim.radiusKm", 300, 50, 600, 10, " km", WEATHER, AT_ONCE));
+        add(ConfigOption.flag("weather.snowpack", true, WEATHER, WORLD).in("snow"));
+        add(ConfigOption.whole("weather.snowpack.max_layers", 8, 1, 8, 1, "", WEATHER, AT_ONCE).in("snow"));
         add(ConfigOption.choice("weather.lightning", "scheduled", WEATHER, AT_ONCE, "scheduled", "vanilla").in("lightning"));
         add(ConfigOption.number("weather.lightning.rate", "1.0", 0, 10, 0.25, "x", WEATHER, AT_ONCE).in("lightning"));
 

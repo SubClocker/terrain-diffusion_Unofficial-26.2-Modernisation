@@ -86,6 +86,19 @@ public final class TerrainDiffusionConfig {
     }
 
     /**
+     * Whether Terrain Diffusion worlds with regional weather keep a snowpack (SNOW-17): snow that deepens through a storm,
+     * settles and melts from the valleys up. Off: a thin layer where it snows, as vanilla.
+     */
+    public static boolean snowpack() {
+        return readBoolean("weather.snowpack", true);
+    }
+
+    /** The most snow layers the snowpack lays on a block (1 to 8; 8 is a full block). */
+    public static int snowpackMaxLayers() {
+        return Math.max(1, Math.min(8, readInt("weather.snowpack.max_layers", 8)));
+    }
+
+    /**
      * Whether planet worlds run the whole-planet general circulation model (a SPEEDY-type spectral GCM on a background
      * thread) that steers and rains on the regional weather; endless worlds are unaffected.
      */

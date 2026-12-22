@@ -187,7 +187,7 @@ final class SeaIceField {
      */
     static FloatTensor coarse(Object p, int ci0, int cj0, int ci1, int cj1) {
         if (p instanceof Source s) return s.get(ci0, cj0, ci1, cj1);
-        return ((WorldPipeline) p).getHydroCoarse(ci0, cj0, ci1, cj1);
+        return ((WorldPipeline) p).getClimateCoarse(ci0, cj0, ci1, cj1);
     }
 
     /** Coarse slices [7, h, w] (weighted channels, weight in 6). Tests only: replaces the pipeline when set. */
