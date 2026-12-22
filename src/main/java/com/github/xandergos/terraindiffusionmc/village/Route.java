@@ -59,9 +59,14 @@ final class Route {
     static final int[] DX = {1, 2, 1, 1, 0, -1, -1, -2, -1, -2, -1, -1, 0, 1, 1, 2}, DZ = {0, 1, 1, 2, 1, 2, 1, 1, 0, -1, -1, -2, -1, -2, -1, -1};
     static final double[] ANGLE = new double[16];
     private static final int STEP = 4;
+    /** Length of a step in each direction. */
+    private static final double[] LEN = new double[16];
 
     static {
-        for (int i = 0; i < 16; i++) ANGLE[i] = Math.atan2(DZ[i], DX[i]);
+        for (int i = 0; i < 16; i++) {
+            ANGLE[i] = Math.atan2(DZ[i], DX[i]);
+            LEN[i] = STEP * Math.hypot(DX[i], DZ[i]);
+        }
     }
 
     /** Samples about a block apart: position, distance along the line, walking level. */
@@ -220,6 +225,7 @@ final class Route {
         byte[] jump = new byte[ns];
         boolean[] done = new boolean[ns];
         byte[] land = new byte[nn * 4];
+        double[] left = new double[nn];   // the straight way from a node to the goal, 0 for not asked yet
         short[] dw = t.waterDistance();
         int near = (int) Math.round((p.half + 0.8) * 2);
         int gi = gn % nw, gj = gn / nw, gd = Double.isNaN(gdir) ? -1 : nearestDir(gdir);
@@ -256,7 +262,7 @@ final class Route {
                 int nn2 = nj * nw + ni, ns2 = nn2 * 16 + e;
                 if (done[ns2]) continue;
                 int x2 = ox + ni * STEP, z2 = oz + nj * STEP;
-                double len = STEP * Math.hypot(DX[e], DZ[e]);
+                double len = LEN[e];
                 int m = len > 6 ? 4 : 2;
                 double ex = 0;
                 boolean ok = true;
@@ -289,7 +295,7 @@ final class Route {
                 c += len * p.sideCost * side * side * 4;
                 c += p.turnCost * k * k * (4 / len);
                 if ((e & 3) != 0) c += p.offAxis * len * ((e & 1) == 0 ? 1 : 0.7);
-                relax(q, cost, prev, jump, st, ns2, cost[st] + (float) (c + ex), (byte) 0, ni, nj, gi, gj, p.most);
+                relax(q, cost, prev, jump, left, st, ns2, cost[st] + (float) (c + ex), (byte) 0, ni, nj, gi, gj, p.most);
             }
             // a bridge straight ahead
             if ((d & 3) == 0 && !landed) {
@@ -300,7 +306,7 @@ final class Route {
                     boolean wet = crossesWater(t, x, z, d, len);
                     double c = wet ? p.bridgeBase + p.bridgeCost * len : p.gapBase + p.gapCost * len;
                     int ns2 = (nj * nw + ni) * 16 + d;
-                    if (!done[ns2]) relax(q, cost, prev, jump, st, ns2, cost[st] + (float) c, (byte) 1, ni, nj, gi, gj, p.most);
+                    if (!done[ns2]) relax(q, cost, prev, jump, left, st, ns2, cost[st] + (float) c, (byte) 1, ni, nj, gi, gj, p.most);
                 }
             }
         }
@@ -312,9 +318,13 @@ final class Route {
         return path;
     }
 
-    private static void relax(Heap q, float[] cost, int[] prev, byte[] jump, int from, int to, float c, byte j, int ni, int nj, int gi, int gj, double most) {
-        double all = c + STEP * Math.hypot(ni - gi, nj - gj);
-        if (c >= cost[to] || all > most) return;
+    private static void relax(Heap q, float[] cost, int[] prev, byte[] jump, double[] left, int from, int to, float c, byte j, int ni, int nj, int gi, int gj, double most) {
+        if (c >= cost[to]) return;
+        // sixteen states share a node, each reached several times
+        double l = left[to >> 4];
+        if (l == 0) left[to >> 4] = l = STEP * Math.hypot(ni - gi, nj - gj);
+        double all = c + l;
+        if (all > most) return;
         cost[to] = c;
         prev[to] = from;
         jump[to] = j;
