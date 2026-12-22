@@ -125,16 +125,16 @@ public final class WorldScaleSettingsScreen extends Screen {
         addCenteredText(this.title, centerX, Math.max(6, top - 18), 0xFFFFFF);
         addCenteredText(SCALE_HELP, centerX, top, 0xAAAAAA);
 
-        // the scale, the rivers switch and farming share a row; the continent size and the start month the next one,
-        // in the columns of the biome switches below. A very narrow window shrinks the two switches.
-        int rowToggle = Math.max(60, Math.min(TOGGLE_WIDTH, (this.width - TEXT_FIELD_WIDTH - 4 * RIVERS_GAP - 8) / 4));
-        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 4 * RIVERS_GAP + 4 * rowToggle) / 2;
+        // the scale, the rivers switch and farming share a row; the continent size and the start month the next one.
+        // A very narrow window shrinks the two switches.
+        int rowToggle = Math.max(60, Math.min(TOGGLE_WIDTH, (this.width - TEXT_FIELD_WIDTH - 2 * RIVERS_GAP - 8) / 2));
+        int rowLeft = centerX - (TEXT_FIELD_WIDTH + 2 * RIVERS_GAP + 2 * rowToggle) / 2;
         scaleTextField = new EditBox(this.font, rowLeft, top + 12, TEXT_FIELD_WIDTH, ROW_HEIGHT, LABEL_TEXT);
         scaleTextField.setValue(String.valueOf(WorldScaleSelectionState.getPendingScaleOrDefault()));
         this.addRenderableWidget(scaleTextField);
         this.setInitialFocus(scaleTextField);
 
-        infoTextWidget = new StringWidget(0, top + 58, this.width, 9, Component.empty(), this.font);
+        infoTextWidget = new StringWidget(0, top + 80, this.width, 9, Component.empty(), this.font);
         this.addRenderableWidget(infoTextWidget);
         scaleTextField.setResponder(this::updateInfo);
 
@@ -154,13 +154,14 @@ public final class WorldScaleSettingsScreen extends Screen {
                         (button, f) -> farming = f);
         this.addRenderableWidget(farmingButton);
 
+        // what grows, and what of it is dead, have the third row
         CycleButton<Integer> floraButton = CycleButton
                 .builder((Integer v) -> Component.translatable(MOD_ID + ".world_settings.flora."
                         + floraName(v)), flora)
                 .withValues(java.util.List.of(WorldFlora.LIVING_TREES, WorldFlora.SPECIES_V1, WorldFlora.CLASSIC))
                 .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.flora."
                         + floraName(v) + ".tooltip")))
-                .create(rowLeft + TEXT_FIELD_WIDTH + 3 * RIVERS_GAP + 2 * rowToggle, top + 12, rowToggle, ROW_HEIGHT,
+                .create(centerX - TOGGLE_WIDTH - 4, top + 56, TOGGLE_WIDTH, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.flora"),
                         (button, v) -> flora = v);
         this.addRenderableWidget(floraButton);
@@ -170,7 +171,7 @@ public final class WorldScaleSettingsScreen extends Screen {
                 .withValues(java.util.List.of(WorldDeadwood.FEW, WorldDeadwood.STANDS, WorldDeadwood.NONE))
                 .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.dead_wood."
                         + deadwoodName(v) + ".tooltip")))
-                .create(rowLeft + TEXT_FIELD_WIDTH + 4 * RIVERS_GAP + 3 * rowToggle, top + 12, rowToggle, ROW_HEIGHT,
+                .create(centerX + 4, top + 56, TOGGLE_WIDTH, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.dead_wood"),
                         (button, v) -> deadwood = v);
         this.addRenderableWidget(deadwoodButton);
@@ -230,15 +231,20 @@ public final class WorldScaleSettingsScreen extends Screen {
                         (button, v) -> biomeBorders = v);
         this.addRenderableWidget(bordersButton);
 
-        addCenteredText(BIOMES_HEADER, centerX, top + 70, 0xFFFFFF);
-        int rowY = top + 82;
-        int leftX = centerX - TOGGLE_WIDTH - 4;
+        addCenteredText(BIOMES_HEADER, centerX, top + 92, 0xFFFFFF);
+        int rowY = top + 104;
+        // two columns, or three where the window is too low for five rows and the buttons under them
+        int count = AzonalBiomeToggles.TOGGLEABLE.size();
+        int columns = rowY + (count + 1) / 2 * ROW_STEP + ROW_HEIGHT + 4 <= this.height ? 2 : 3;
+        int gap = columns == 2 ? 8 : 4;
+        int cellWidth = Math.min(TOGGLE_WIDTH, (this.width - 8 - (columns - 1) * gap) / columns);
+        int leftX = centerX - (columns * cellWidth + (columns - 1) * gap) / 2;
         for (int i = 0; i < AzonalBiomeToggles.TOGGLEABLE.size(); i++) {
             TDBiome biome = AzonalBiomeToggles.TOGGLEABLE.get(i);
-            int x = (i % 2 == 0) ? leftX : centerX + 4;
-            int y = rowY + (i / 2) * ROW_STEP;
+            int x = leftX + (i % columns) * (cellWidth + gap);
+            int y = rowY + (i / columns) * ROW_STEP;
             CycleButton<Boolean> toggle = CycleButton.onOffBuilder(!disabled.contains(biome))
-                    .create(x, y, TOGGLE_WIDTH, ROW_HEIGHT, Component.literal(biome.displayName),
+                    .create(x, y, cellWidth, ROW_HEIGHT, Component.literal(biome.displayName),
                             (button, on) -> {
                                 if (on) disabled.remove(biome); else disabled.add(biome);
                             });
@@ -247,7 +253,7 @@ public final class WorldScaleSettingsScreen extends Screen {
                             + " gets the surrounding climate biome instead.")));
             this.addRenderableWidget(toggle);
         }
-        int afterToggles = rowY + ((AzonalBiomeToggles.TOGGLEABLE.size() + 1) / 2) * ROW_STEP;
+        int afterToggles = rowY + (count + columns - 1) / columns * ROW_STEP;
 
         int buttonY = Math.min(this.height - ROW_HEIGHT - 4, afterToggles + 4);
         this.addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onDonePressed())

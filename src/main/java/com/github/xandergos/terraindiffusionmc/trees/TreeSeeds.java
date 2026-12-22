@@ -211,7 +211,13 @@ public final class TreeSeeds {
         boolean living = LivingTrees.here(level);
         // the same answer for the leaves of one tree
         float u = (Mth.getSeed(p.getX() >> 3, 0, p.getZ() >> 3) >>> 8 & 0xFFFF) / 65536f;
-        Species s = FloraFeature.likely(x -> (living || !x.living) && TreeLife.formOf(x, leaves, false) != null, p.getX(), p.getZ(), u);
+        java.util.function.Predicate<Species> bears = x -> (living || !x.living) && TreeLife.formOf(x, leaves, false) != null;
+        if (!SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) {
+            // land without a climate of ours: the first species with such leaves
+            for (Species x : FloraCatalogue.get().all) if (bears.test(x)) return x.id;
+            return null;
+        }
+        Species s = FloraFeature.likely(bears, p.getX(), p.getZ(), u);
         return s == null ? null : s.id;
     }
 

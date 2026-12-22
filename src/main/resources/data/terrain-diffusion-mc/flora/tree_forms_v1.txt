@@ -90,7 +90,7 @@ redwood like=redwood_young outline=spire h=42,56 trunk=26 base=0.2,0.6 radius=0.
 redwood_giant like=redwood h=56,70 trunk=38 base=0.28,0.62 radius=0.115,0.08 roots=10,3.6 years=400 life=2000
 sequoia_giant like=redwood h=40,54 trunk=40 base=0.3,0.55 radius=0.17,0.13 tier=1.5,5,0,40,-0.3 leaf=1.4,0.9,0.8 ragged=0.4 flare=0.3 roots=9,3 years=500 life=3000
 larch like=spruce leaves=birch_leaves h=14,21 trunk=5.5 base=0.03,0.42 radius=0.2,0.15 tier=1.4,4,-12,25,0.6 leaf=0.85,0.6,0.55 ragged=0.25 years=70 life=300
-larch_stunted like=larch h=4,7 trunk=2.8 base=0.05,0.15 radius=0.22,0.18 crooked=0.12 lean=0.7 ragged=0.4 roots=0,0 years=100 life=250
+larch_stunted like=larch h=4,7 trunk=2.8 base=0.05,0.15 radius=0.24,0.2 tier=1.05,4,-10,25,0.3 leaf=0.9,0.75,0.72 crooked=0.12 lean=0.7 ragged=0.3 roots=0,0 years=100 life=250
 pine arch=spreading outline=irregular wood=spruce leaves=spruce_leaves h=13,19 trunk=5.5 base=0.22,0.62 radius=0.3,0.2 leader=0.6 up=0.12 inertia=0.6 crooked=0.25 lean=0.5 depth=2.4 spacing=2.1 leaf=1.4,0.6,0.74 ragged=0.3 roots=3,1.3 years=80 life=300
 pine_twisted like=pine h=5,9 trunk=4 base=0.35,0.45 radius=0.42,0.32 leader=0.35 crooked=0.8 lean=1.3 wind=0.4 leaf=1.3,0.55,0.72 years=110 life=300
 ponderosa like=pine outline=oval h=22,31 trunk=10 base=0.18,0.58 radius=0.18,0.13 leader=0.95 crooked=0.08 lean=0.2 depth=3 leaf=1.4,0.8,0.72 roots=4,1.8 years=120 life=450
@@ -105,7 +105,7 @@ shrub_juniper like=juniper h=1.4,2.6 trunk=1.8 stems=3,6 splay=0.9 base=0,0 radi
 krummholz like=juniper wood=spruce h=1.6,3.2 trunk=2.6 stems=3,6 splay=0.9 base=0,0 radius=1.0,0.8 leader=0.3 up=0 crooked=0.8 lean=2.5 wind=0.9 leaf=1.0,0.5,0.86 roots=0,0 years=120 life=400
 monterey_cypress like=stone_pine outline=umbrella h=8,13 trunk=9 base=0.35,0.45 radius=0.72,0.5 leader=0.1 up=0.02 crooked=0.7 lean=1.6 wind=0.5 depth=2.2 spacing=2.1 leaf=1.5,0.55,0.86 ragged=0.2 roots=5,2.2 years=70 life=250 moss=0.05
 med_cypress arch=leader outline=flame wood=spruce leaves=spruce_leaves h=12,18 trunk=4.2 base=0.04,0.06 radius=0.085,0.078 tier=99,0,50,75,0 crooked=0.03 lean=0.1 leaf=0.75,1.0,0.95 ragged=0.1 sleeve=1 roots=2,1 years=60 life=500
-juniper_column like=med_cypress h=3.5,6 trunk=2.6 base=0,0 radius=0.3,0.27 years=60 life=200
+juniper_column like=med_cypress h=3.5,6 trunk=2.6 base=0,0 radius=0.24,0.22 tier=1,4,20,60,0 leaf=0.6,0.9,0.9 years=60 life=200
 bald_cypress arch=spreading outline=column wood=spruce leaves=mangrove_leaves h=20,28 trunk=14 base=0.42,0.55 radius=0.26,0.19 leader=0.9 up=0.05 inertia=0.55 crooked=0.15 lean=0.2 depth=3.2 spacing=2.2 leaf=1.4,0.6,0.7 ragged=0.3 weep=1 roots=7,1.6 flare=1.1 knees=9 years=130 life=900 moss=0.18
 kauri arch=spreading outline=dome wood=pale_oak leaves=dark_oak_leaves h=25,35 trunk=26 base=0.35,0.6 radius=0.34,0.26 leader=0.2 up=0.2 inertia=0.6 crooked=0.12 lean=0 depth=3 spacing=2.8 leaf=1.7,0.8,0.72 ragged=0.2 roots=6,2 years=300 life=1500 surface=0.3
 podocarp like=kauri outline=irregular wood=jungle leaves=spruce_leaves h=22,31 trunk=12 base=0.35,0.62 radius=0.24,0.18 leader=0.5 ragged=0.3 years=200 life=800

@@ -571,13 +571,37 @@ public final class TreeGrowth {
     /** Height at which the limb a node belongs to leaves the stem. */
     private final byte[] joint = new byte[MAX];
     private int jointed;
+    /** The piece of stem a limb grew from, and the way (over the ground) it set out from there. */
+    private final short[] stemAt = new short[MAX];
+    private final float[] wayX = new float[MAX], wayZ = new float[MAX];
 
     private void joints(int from) {
         for (int i = from; i < n; i++) {
             int p = parent[i];
-            joint[i] = role[i] == TRUNK || p < 0 ? ny[i] : role[p] == TRUNK ? ny[p] : joint[p];
+            boolean first = role[i] == TRUNK || p < 0;
+            joint[i] = first ? ny[i] : role[p] == TRUNK ? ny[p] : joint[p];
+            wayX[i] = wayZ[i] = 0;
+            stemAt[i] = (short) (first ? i : role[p] == TRUNK ? p : stemAt[p]);
+            if (first || role[i] != LIMB) continue;
+            if (role[p] == LIMB && (wayX[p] != 0 || wayZ[p] != 0)) {
+                wayX[i] = wayX[p];
+                wayZ[i] = wayZ[p];
+                continue;
+            }
+            float dx = fx[i] - fx[stemAt[i]], dz = fz[i] - fz[stemAt[i]], l = (float) Math.sqrt(dx * dx + dz * dz);
+            if (l < 0.6f) continue;
+            wayX[i] = dx / l;
+            wayZ[i] = dz / l;
         }
         jointed = n;
+    }
+
+    /** Whether a point lies on the side of the stem the limb of node i grows to: limbs do not turn round their own stem. */
+    private boolean ahead(int i, float x, float z) {
+        if (wayX[i] == 0 && wayZ[i] == 0) return true;
+        float dx = x - fx[stemAt[i]], dz = z - fz[stemAt[i]];
+        float along = dx * wayX[i] + dz * wayZ[i];
+        return along > 0 && along * along > 0.06f * (dx * dx + dz * dz);
     }
 
     /**
@@ -688,7 +712,7 @@ public final class TreeGrowth {
                     }
                     // growth goes up and out: points under a node are reached from lower ones
                     if (dy < 0 && form.up >= 0) d += 3f * dy * dy;
-                    if (d < best) {
+                    if (d < best && ahead(i, ax[a], az[a])) {
                         best = d;
                         an[a] = (short) i;
                     }
@@ -867,6 +891,8 @@ public final class TreeGrowth {
         for (int i = 0; i < leafCount; i++) leaf[leafCells[i]] = 0;
         leafCount = 0;
         boolean needles = form.arch == TreeForm.Arch.LEADER;
+        pointed = needles && height > 5.5f && top >= 0;
+        peak = pointed ? ny[top] + 1 : height;
         for (int i = n - 1; i >= 0; i--) tips[i] = 0;
         for (int i = n - 1; i >= 0; i--) {
             if (role[i] == ROOT) continue;
@@ -912,6 +938,9 @@ public final class TreeGrowth {
         write(leafy);
     }
 
+    private boolean pointed;
+    private float peak;
+
     /** Shrubs are leafy all through their outline, down to the ground. */
     private void dome() {
         int r = (int) Math.ceil(reach[0] * 1.4f) + 1;
@@ -928,6 +957,20 @@ public final class TreeGrowth {
                 }
             }
         }
+        // a single leaf upon a single leaf looks like a chimney: the lower one gets company
+        for (int k = 0, m = leafCount; k < m; k++) {
+            int c = leafCells[k], y = c / (W * W) + Y0, z = c / W % W - RX, x = c % W - RX;
+            if (y < 1 || beside(x, y, z) || !inside(x, y + 1, z) || leaf[cell(x, y + 1, z)] == 0 || beside(x, y + 1, z)) continue;
+            for (int s = 0; s < 4; s++) if (rnd(s, y, 412) < 0.8f) leaf(x + (s == 0 ? 1 : s == 1 ? -1 : 0), y, z + (s == 2 ? 1 : s == 3 ? -1 : 0));
+        }
+    }
+
+    private boolean beside(int x, int y, int z) {
+        for (int s = 0; s < 4; s++) {
+            int qx = x + (s == 0 ? 1 : s == 1 ? -1 : 0), qz = z + (s == 2 ? 1 : s == 3 ? -1 : 0);
+            if (inside(qx, y, qz) && leaf[cell(qx, y, qz)] != 0) return true;
+        }
+        return false;
     }
 
     /** A young stem carries its leaves close by, over the upper half. */
@@ -1030,6 +1073,12 @@ public final class TreeGrowth {
 
     private void leaf(int x, int y, int z) {
         if (!inside(x, y, z) || leafCount >= leafCells.length) return;
+        if (pointed && y > peak - 5f) {
+            // conifers run out into a point
+            boolean tip = y >= peak - 2;
+            float dx = x - (tip ? nx[top] : stemX(y)), dz = z - (tip ? nz[top] : stemZ(y)), w = 0.45f + 0.42f * Math.max(0, peak - y);
+            if (dx * dx + dz * dz > w * w) return;
+        }
         int c = cell(x, y, z);
         if (leaf[c] != 0 || y > height + 0.5f || y < site.ground(x, z) || !site.free(x, y, z) || site.light(x, y, z) < minLight * 0.8f) return;
         leaf[c] = 1;
@@ -1542,6 +1591,14 @@ public final class TreeGrowth {
             for (int k = best + 1; k < n; k++) if (parent[k] == best && role[k] != TRUNK) dead[k] = true;
         }
         for (int i = 1; i < n; i++) if (parent[i] >= 0 && dead[parent[i]]) dead[i] = true;
+        // the stub that ends a forked stem breaks where it runs straight, too
+        for (int i = 1; i < n; i++) {
+            if (dead[i] || role[i] != LIMB || role[parent[i]] != TRUNK || stemAbove(parent[i]) != i) continue;
+            for (int at = i, up = stemAbove(i); up >= 0; at = up, up = stemAbove(up)) {
+                if (dead[up] && straight(up, at) > 0) break;
+                dead[up] = false;
+            }
+        }
     }
 
     /** How many steps down the stem goes on just as from {@code up} to {@code at}, at most 4; 0 also where a thick trunk leans. */
@@ -1569,7 +1626,7 @@ public final class TreeGrowth {
                     * (float) Math.max(1, sq(nx[i] - nx[p]) + sq(ny[i] - ny[p]) + sq(nz[i] - nz[p])));
             // of equals the first direction
             float score = Wood.BRANCH_RADII[Wood.branchClass(r)] * 4 + straight + 2f - 1e-4f * Dirs.of(dx, dy, dz);
-            if (rad[c] > Wood.MAX_BRANCH + 0.8f) score += 100f;
+            if (role[c] == TRUNK && rad[c] > Wood.MAX_BRANCH + 0.8f) score += 100f;
             if (score > most) {
                 most = score;
                 best = c;

@@ -170,7 +170,7 @@ public final class BranchMesh {
         float bestScore = -1f;
         for (int d = 0; d < Dirs.COUNT; d++) {
             int w = v.wood(x + Dirs.DX[d], y + Dirs.DY[d], z + Dirs.DZ[d]);
-            if (w == 0 || Wood.kind(w) != Wood.BRANCH || Dirs.opposite(d) != Wood.dir(w)) continue;
+            if (w == 0 || Wood.kind(w) != Wood.BRANCH || Wood.isCrown(w) || Dirs.opposite(d) != Wood.dir(w)) continue;
             float straight = -(Dirs.DX[d] * Dirs.DX[dir] + Dirs.DY[d] * Dirs.DY[dir] + Dirs.DZ[d] * Dirs.DZ[dir])
                     / (float) Math.sqrt(len2(d) * len2(dir));
             float score = Wood.radius(w) * 4 + straight + 2f;
@@ -350,6 +350,14 @@ public final class BranchMesh {
             c.ny = a.ny;
             c.nz = a.nz;
             c.r = a.r;
+            if (Wood.isCrown(v.wood(x, y + 1, z))) {
+                // the arm of a dragon tree or an aloe reaches up into its rosette
+                c.x = lerpTo(a.x, 0.5f + x - ox);
+                c.y = y - oy + 0.97f;
+                c.z = lerpTo(a.z, 0.5f + z - oz);
+                c.normal(a.nx * 0.5f, a.ny + 0.5f, a.nz * 0.5f);
+                c.r = a.r * 0.86f;
+            }
             tube(a, c, n);
             cap(c, n, false);
         } else {
@@ -511,6 +519,10 @@ public final class BranchMesh {
         }
     }
 
+    private static float lerpTo(float from, float to) {
+        return from + 0.5f * (to - from);
+    }
+
     /**
      * Where the leaves of the crown in the cell at (x, y, z) spring from: the end of the stem below, or the ground.
      * Fills {x, y, z, radius of the stem} relative to the cell.
@@ -529,10 +541,10 @@ public final class BranchMesh {
             at[3] = a.r;
         } else if (Wood.kind(w) == Wood.BRANCH && !Wood.isCrown(w)) {
             node(x, y - 1, z, w, a);
-            at[0] = a.x + a.nx * 0.4f;
-            at[1] = a.y + a.ny * 0.4f;
-            at[2] = a.z + a.nz * 0.4f;
-            at[3] = a.r;
+            at[0] = lerpTo(a.x, 0.5f);
+            at[1] = -0.05f;
+            at[2] = lerpTo(a.z, 0.5f);
+            at[3] = a.r * 0.86f;
         } else {
             at[0] = at[2] = 0.5f;
             at[1] = 0.02f;
