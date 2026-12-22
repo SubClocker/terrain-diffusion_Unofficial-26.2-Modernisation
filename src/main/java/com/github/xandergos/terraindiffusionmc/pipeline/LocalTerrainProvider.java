@@ -678,6 +678,9 @@ public final class LocalTerrainProvider {
             return job.get();
         } catch (java.util.concurrent.CancellationException e) {
             throw new Unwanted();
+        } catch (java.util.concurrent.ExecutionException e) {
+            // (the job came to its next window between the two steps of Wish.drop, and ended by itself)
+            throw e.getCause() instanceof Unwanted u ? u : e;
         } finally {
             wish.waitsFor(null);
         }
