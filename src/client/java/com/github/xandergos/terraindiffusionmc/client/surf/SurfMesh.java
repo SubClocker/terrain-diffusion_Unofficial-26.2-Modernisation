@@ -68,6 +68,8 @@ public final class SurfMesh {
         final float[] touch;
         /** How quickly its foam goes: high waves stir bubbles down that come up for longer. */
         final float[] quick;
+        /** The wind at the crest when it breaks: 0 none, towards 1 off the land, towards -1 onto it ({@link #blown}). */
+        final float[] wind;
         final boolean[] hit;
 
         Front(int n) {
@@ -77,6 +79,7 @@ public final class SurfMesh {
             tb = new float[n];
             touch = new float[n];
             quick = new float[n];
+            wind = new float[n];
             db = new float[n];
             plunge = new float[n];
             hit = new boolean[n];
@@ -97,6 +100,8 @@ public final class SurfMesh {
     private int sprayNext;
     /** Wind over the water (blocks/s) that carries the spray. */
     public float windX, windZ;
+    /** The wind at the shore (m/s, towards x and z): with the ground it decides how the waves break. */
+    public float shoreU, shoreV;
     private double eyeX, eyeZ;
     public float surfaceY;
 
@@ -130,10 +135,14 @@ public final class SurfMesh {
             f.h0[j] = h0;
             int k = 0;
             while (k < r.shore && r.load[k] * h0 < 1f) k++;
+            double blown = blown(r, k, h0 * r.gain[k]), stands = Math.exp(STANDS * blown);
+            if (blown != 0) for (k = 0; k < r.shore && r.load[k] * h0 < stands; ) k++;
+            f.wind[j] = (float) blown;
             f.hb[j] = Math.max(0.02f, h0 * r.gain[k]);
             f.tb[j] = r.time[k];
             f.db[j] = Math.max(0.1f, r.depth[k]);
-            double xi = field.iribarren(r, k, f.hb[j]);
+            // (the wind tips over what is near the border between spilling and plunging; a flat beach's waves spill all the same)
+            double xi = field.iribarren(r, k, f.hb[j]) * stands;
             double pl = (xi - 0.27) / 0.2;
             f.plunge[j] = (float) (h0 < 0.12 ? 0 : Math.max(0, Math.min(1, pl)));
         }
@@ -143,12 +152,29 @@ public final class SurfMesh {
         smooth(f.hb, 2);
         smooth(f.plunge, 3);
         smooth(f.db, 2);
+        smooth(f.wind, 2);
         for (int j = 0; j < n; j++) {
             f.touch[j] = (float) (table.touch * Math.sqrt(f.hb[j] / g));
             f.quick[j] = 1 / Math.max(0.8f, Math.min(2.2f, 0.4f + 0.5f * f.hb[j]));
         }
         fronts.get(chain).put(w.id, f);
         return f;
+    }
+
+    /**
+     * How much deeper into the shallows the strongest wind off the land lets a wave run before it breaks (log): with
+     * Douglass and Weggel (1988) the surf zone is up to twice as wide in a wind onto the land as in one off it.
+     */
+    private static final double STANDS = 0.5 * Math.log(2);
+
+    /**
+     * The wind across a breaking wave, measured by the wave's own speed: 0 none, towards 1 off the land (it holds the face
+     * up: the wave breaks later, in shallower water, and rather plunges), towards -1 onto it (it pushes the crest over: earlier,
+     * in deeper water, spilling). It shows from about 0.7 of the wave's speed on (Feddersen and others 2023), where this is a third.
+     */
+    private double blown(SurfField.Ray r, int k, double h) {
+        double c = Math.sqrt(field.sea.g() * (r.depth[k] + h)) * 9.81 / field.sea.g();   // (m/s)
+        return Math.tanh(-0.5 * (shoreU * r.dx[k] + shoreV * r.dz[k]) / Math.max(1, c));
     }
 
     private static void smooth(float[] a, int passes) {
@@ -488,7 +514,7 @@ public final class SurfMesh {
                 float h = here ? height(f, j, r, at[i], p, tb) : 0f;
                 // (on sand it ends as swash, at a wall it stands until the reflected wave has taken over)
                 h *= (float) (1 - smooth01(r.cliff ? (at[i] - r.shore) / 0.9 : (at[i] - r.shore + 2.5) / 3.5));
-                double old = shape(p, f.plunge[j], h, r.depth[(int) s]);
+                double old = shape(p, f.plunge[j], h, r.depth[(int) s], f.wind[j]);
                 if (old > 0) {
                     // where the waves run past the path rather than along it, they are longer on it
                     int k0 = (int) Math.max(1, Math.min(r.shore - 1, s));
@@ -508,6 +534,11 @@ public final class SurfMesh {
                     if (back > 0) yq *= (float) smooth01((sq - back) / (0.4 * (s - back) + 1e-3));
                     if (i + 1 < at.length) yq *= (float) smooth01((ahead - sq) / (0.4 * (ahead - s) + 1e-3));
                     else if (!r.cliff && p > 0.6) yq *= (float) (1 - smooth01((p - 0.6) / 0.6) * (1 - smooth01((r.shore - sq + 0.1) / (0.3 + 0.9 * h))));   // (no wall of water at the shore line)
+                    if (f.wind[j] < 0 && h > 0.25f && p < 1) {
+                        // a wind onto the land: its short waves run with the wave and make the face rough
+                        double chop = 0.16 * h * f.wind[j] * smooth01(4 * fy[q]) * (1 - smooth01(p));
+                        yq += (float) (chop * SurfField.noise(r.along / 2.7 + w.id * 2.3, (sq - s) / 1.5 - 0.7 * t, 23));
+                    }
                     float down = Math.min(DEEP, deep(r, sq) + yq), thick = DEEP, white = 0, air = 0, kind = Math.max(0.35f, 0.5f * Math.min(1f, h / 0.25f));
                     boolean lip = q >= BreakerTable.REAR - 1 && q < P - BreakerTable.FACE;
                     if (lip) {
@@ -651,10 +682,15 @@ public final class SurfMesh {
     }
 
     /** The wave's points: along the path (blocks from the crest) and over the trough (of its height), into fx and fy; returns how far it is still a round hump. */
-    private double shape(double p, double plunge, float h, float depth) {
+    private double shape(double p, double plunge, float h, float depth, float wind) {
         double p0 = table.firstStage();
         table.sample(Math.max(p, p0), plunge, fx, fy);
         for (int i = 0; i < P; i++) fx[i] *= Math.max(h, 0.05f);
+        if (wind != 0 && p > -0.6 && p < 1.4) {
+            // the lip is thrown further in a wind off the land, less far in one onto it (Feddersen and others 2023)
+            float wall = fx[P - BreakerTable.FACE], more = (float) (0.2 * wind * plunge * smooth01((1.4 - p) / 0.4));
+            for (int q = BreakerTable.REAR - 1; q < P - BreakerTable.FACE; q++) if (fx[q] > wall) fx[q] += (fx[q] - wall) * more;
+        }
         double old = 1 - smooth01((p - p0 + 2.5) / 2.8);
         if (old > 0) {
             double hh = Math.max(h, 0.05), d = Math.max(depth, hh), len = Math.sqrt(field.sea.g() * d) * field.sea.tp();
@@ -1435,6 +1471,16 @@ public final class SurfMesh {
                 double ahead = 1.8 * h * random.nextDouble(), aside = 2.6 * (random.nextDouble() - 0.5), quick = c * (0.6 + 0.35 * random.nextDouble());
                 throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + h * (0.4 + 0.5 * random.nextDouble()), z + r.dz[k] * ahead + r.dx[k] * aside,
                         r.dx[k] * quick, Math.sqrt(2 * field.sea.g() * h) * 0.40 * random.nextDouble(), r.dz[k] * quick, size(0.05f + 0.06f * h));
+            }
+        }
+        double torn = f.wind[j] * smooth01((p + 1.5) / 1.0) * smooth01((1.6 - p) / 0.4);
+        if (torn > 0.12 && !f.hit[j] && random.nextDouble() < 14 * dp * (torn - 0.12) * part) {
+            // a wind off the land tears the thin lip's edge off and blows it back over the crest
+            for (int i = 0; i < 2; i++) {
+                double ahead = h * 0.5 * random.nextDouble(), aside = 2.6 * (random.nextDouble() - 0.5), quick = 0.35 + 0.4 * random.nextDouble();
+                throwSpray(x + r.dx[k] * ahead - r.dz[k] * aside, surfaceY + h * (0.95 + 0.1 * random.nextDouble()), z + r.dz[k] * ahead + r.dx[k] * aside,
+                        r.dx[k] * c * 0.4 + windX * quick, Math.sqrt(2 * field.sea.g() * h) * (0.25 + 0.35 * random.nextDouble()), r.dz[k] * c * 0.4 + windZ * quick,
+                        (0.10f + 0.10f * h) * (0.7f + 0.8f * random.nextFloat()));
             }
         }
         if (r.cliff && s >= r.shore - 1.2 && !f.hit[j]) {

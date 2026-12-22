@@ -2,7 +2,7 @@ package com.github.xandergos.terraindiffusionmc.client.surf;
 
 /**
  * Self-checking test (run its main with the client's resources on the class path): the surf's mesh is built whatever the sea does,
- * from ripples to a storm's waves, off a sandy coast, a coast with rock walls and an island, looked at from the beach, from the water and
+ * from ripples to a storm's waves and in wind off the land and onto it, off a sandy coast, a coast with rock walls and an island, looked at from the beach, from the water and
  * from above, by a new mesh and by one that has drawn all the seas before. All its numbers are finite and its triangles are made of
  * vertices it has. (A mistake there does not stop the game, but the surf is off for the rest of the session.)
  */
@@ -21,8 +21,10 @@ public class SurfSeasCheck {
                     f.follow(null);
                     for (double[] eye : new double[][]{{20, 1.6}, {-12, 3}, {5, 25}}) {
                         String what = String.format("shore %d, waves of %.1f m and %.1f s from %.0f degrees, seen from %.0f, height %.0f", shore, sea[0], sea[1], dir, eye[0], eye[1]);
-                        build(what + ", new mesh", new SurfMesh(), f, p, eye, sea[1]);
-                        build(what + ", used mesh", used, f, p, eye, sea[1]);
+                        // (wind off the land, onto it, none)
+                        float wind = dir == 0 ? -14 : dir == 25 ? 14 : 0;
+                        build(what + ", new mesh", new SurfMesh(), f, p, eye, sea[1], wind);
+                        build(what + ", used mesh", used, f, p, eye, sea[1], wind);
                     }
                 }
             }
@@ -32,9 +34,10 @@ public class SurfSeasCheck {
         System.exit(bad == 0 ? 0 : 1);
     }
 
-    private static void build(String what, SurfMesh m, SurfField f, double[] p, double[] eye, double tp) {
+    private static void build(String what, SurfMesh m, SurfField f, double[] p, double[] eye, double tp, float wind) {
         try {
             m.setField(f);
+            m.shoreU = wind;
             SurfTrain t = new SurfTrain(5);
             double[] span = f.span();
             t.crests(f.sea.tp(), f.sea.g(), f.sea.spread());

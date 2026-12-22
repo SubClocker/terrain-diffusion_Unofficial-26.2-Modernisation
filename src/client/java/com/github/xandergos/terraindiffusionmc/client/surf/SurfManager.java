@@ -83,6 +83,9 @@ public final class SurfManager {
     private static boolean water;
     private static int waterY, tint = 0x3F76E4;
     private static double waterX, waterZ, waterAway;
+    /** The wind at the shore (m/s), without its gusts. */
+    private static float shoreU, shoreV;
+    private static final float[] UVI = new float[3];
 
     // the field: made on the worker, handed to the frames
     private static Future<SurfField> fieldJob;
@@ -252,7 +255,14 @@ public final class SurfManager {
     private static void surf(ClientLevel level, Entity eye) {
         ClientSettings.Surf q = ClientSettings.surf();
         double px = eye.getX(), pz = eye.getZ();
-        if (ticks % 20 == 1) findWater(level, px, eye.getY(), pz, q.radius + 24);
+        if (ticks % 20 == 1) {
+            findWater(level, px, eye.getY(), pz, q.radius + 24);
+            // the wind that is felt there, behind hills and round headlands, not the open one
+            ClientWeather.windAt(waterX, waterY + 4, waterZ, UVI);
+            float ease = field == null ? 1 : 0.1f;
+            shoreU += (UVI[0] - shoreU) * ease;
+            shoreV += (UVI[1] - shoreV) * ease;
+        }
         if (!water) {
             field = null;
             fieldVersion = -1;
@@ -430,7 +440,7 @@ public final class SurfManager {
             float still = waterY + SURFACE;
             int colour = tint, riverColour = riverTint;
             float[] sprite = SurfRenderer.waterSprite();
-            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV();
+            float wu = ClientWeather.openWindU(), wv = ClientWeather.openWindV(), su = shoreU, sv = shoreV;
             Entity me = Minecraft.getInstance().player;
             Entity body = me != null && me.getVehicle() != null ? me.getVehicle() : me;
             double bx = body == null ? 0 : body.getX(), bz = body == null ? 0 : body.getZ();
@@ -444,6 +454,8 @@ public final class SurfManager {
                 }
                 MESH.windX = wu * 0.6f;
                 MESH.windZ = wv * 0.6f;
+                MESH.shoreU = su;
+                MESH.shoreV = sv;
                 MESH.view = view;
                 MESH.drops = q.drops;
                 MESH.nearFirst = !vanilla;   // (the own shader draws the depth first)

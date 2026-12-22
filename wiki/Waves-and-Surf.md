@@ -130,6 +130,23 @@ The plunging wave's shape is a simulation: the full, nonlinear flow of a wave th
 and Grilli and others 1997), stored at 19 moments from the first steepening to the lip's touch-down. Each wave breaks at
 another place on every path, so the break runs along the crest.
 
+**Wind on the breakers.** The wind that is felt at the shore, behind hills and round headlands, measured by the wave's own
+speed, changes how the wave ends. Its pressure acts on the wave's back or its face for the seconds in which it stands on the edge:
+
+- **Off the land** it holds the face up. The wave runs on into shallower water, rather plunges, and throws its lip a little
+  further over a larger tube; the thin edge of the lip tears off and blows back over the crest as a plume of spray.
+- **Onto the land** it pushes the crest over. The wave breaks earlier, further out in deeper water, and more often spills;
+  its face is rough with the wind's own short waves and the lip falls closer to it.
+- **No wind** changes nothing.
+
+In the laboratory the zone of breaking waves was up to twice as wide in the strongest wind onto the land as in one off it,
+while the breakers' height stayed nearly the same, and the wind changed most what stood between two kinds of breaking
+(Douglass and Weggel 1988; Douglass 1990; King and Baker 1996). So the depth at breaking changes here by a factor of up to
+1.4 to either side and the Iribarren number by the same; the height only as the shoaling to the new place makes it. In a
+wave basin the shape of the tube answered to winds of about 0.7 of the wave's speed and more, larger with the wind off the
+land, smaller and narrower with a wind onto it (Feddersen and others 2023); there the effect here is a third of its largest.
+For a wave of 1.5 m that is a wind of 4 m/s; a breeze does little.
+
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
 with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
@@ -271,6 +288,12 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
   wind-driven waves*, Journal of Geophysical Research 102(C7), 15781-15796.
 - Gemmrich, J.R., Banner, M.L. and Garrett, C. (2008), *Spectrally resolved energy dissipation rate and momentum flux of
   breaking waves*, Journal of Physical Oceanography 38(6), 1296-1312.
+- Douglass, S.L. and Weggel, J.R. (1988), *Laboratory experiments on the influence of wind on nearshore wave breaking*,
+  Proceedings of the 21st Coastal Engineering Conference, 632-643; Douglass, S.L. (1990), *Influence of wind on breaking
+  waves*, Journal of Waterway, Port, Coastal, and Ocean Engineering 116(6), 651-663; King, D.M. and Baker, C.J. (1996),
+  *Changes to wave parameters in the surf zone due to wind effects*, Journal of Hydraulic Research 34(1), 55-76.
+- Feddersen, F. and others (2023), *Cross-shore wind-induced changes to field-scale overturning wave shape*, Journal of
+  Fluid Mechanics 958, A4.
 - Goda, Y. (2010), *Random Seas and Design of Maritime Structures*, 3rd edition, World Scientific; Kimura, A. (1980),
   *Statistical properties of random wave groups*, Proceedings of the 17th Coastal Engineering Conference, 2955-2973.
 - Grilli, S.T., Svendsen, I.A. and Subramanya, R. (1997), *Breaking criterion and characteristics for solitary waves on
