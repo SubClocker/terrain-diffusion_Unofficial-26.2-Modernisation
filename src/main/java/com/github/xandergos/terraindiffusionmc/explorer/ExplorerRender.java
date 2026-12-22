@@ -61,6 +61,11 @@ final class ExplorerRender {
         int rows = y1 - y0, bands = (rows + BAND - 1) / BAND;
         double doy = src.doy;
         boolean fp = footprints;
+        for (int k = 0; k < layers.size(); k++)
+            if (layers.get(k).startsWith("satellite")) {
+                if (opts.get(k).satRealSun) src.castReal = true;
+                else src.castNw = true;
+            }
         double d = src.spacing(), per = src.isPlanet ? WorldPlanet.periodNative() : 0;
         ExplorerPool.parallelRows(bands, b -> {
             if (cancelled.getAsBoolean()) return;

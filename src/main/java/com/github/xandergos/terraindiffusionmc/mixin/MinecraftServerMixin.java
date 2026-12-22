@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.mixin;
 
 import com.github.xandergos.terraindiffusionmc.pipeline.SpawnSelector;
+import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.server.MinecraftServer;
@@ -37,7 +38,8 @@ public class MinecraftServerMixin {
     private static void terrainDiffusionMc$overrideWorldSpawn(ServerLevel world, ServerLevelData worldProperties,
                                                               boolean bonusChest, boolean debugWorld,
                                                               LevelLoadListener loadProgress, CallbackInfo ci) {
-        if (!world.dimension().equals(Level.OVERWORLD)) {
+        // only where the ground is this terrain: superflat, default and other worlds keep vanilla's own search
+        if (!world.dimension().equals(Level.OVERWORLD) || !SeaLevelShift.isOurs(world.getChunkSource().getGenerator())) {
             return;
         }
 

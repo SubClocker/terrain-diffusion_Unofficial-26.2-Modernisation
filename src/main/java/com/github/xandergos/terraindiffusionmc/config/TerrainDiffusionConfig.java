@@ -339,6 +339,16 @@ public final class TerrainDiffusionConfig {
         return readSwitch("wind_hazards.elytra", true);
     }
 
+    /** How strongly river currents carry what is in them (0..2; 1: at the water's own speed, 0 off). */
+    public static float riverCurrent() {
+        return (float) clamp(readDouble("water.current_strength", 1.0), 0, 2);
+    }
+
+    /** How strongly breaking waves, their backwash and the current along the beach move swimmers (0..2; 0 off). */
+    public static float surfPush() {
+        return (float) clamp(readDouble("water.surf_push", 1.0), 0, 2);
+    }
+
     private static double clamp(double v, double lo, double hi) {
         return Double.isNaN(v) ? lo : Math.max(lo, Math.min(hi, v));
     }
@@ -371,6 +381,13 @@ public final class TerrainDiffusionConfig {
             PROPERTIES.setProperty("validate_model", String.valueOf(DEFAULT_VALIDATE_MODEL));
             PROPERTIES.setProperty("tile_size", String.valueOf(DEFAULT_TILE_SIZE));
         }
+    }
+
+    /** Every option and its value, in the order of their names. */
+    public static java.util.SortedMap<String, String> all() {
+        java.util.SortedMap<String, String> m = new java.util.TreeMap<>();
+        for (String k : PROPERTIES.stringPropertyNames()) m.put(k, PROPERTIES.getProperty(k).trim());
+        return m;
     }
 
     public static String readString(String key, String defaultValue) {

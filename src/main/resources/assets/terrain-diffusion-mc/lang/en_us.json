@@ -155,7 +155,7 @@
   "terrain-diffusion-mc.settings.cloud_quality": "Cloud Quality",
   "terrain-diffusion-mc.settings.cloud_quality.tooltip": "How carefully clouds are drawn: steps through the cloud, steps towards the sun for its light and shadows, and the finest billows. Low for slower graphics cards, Ultra for the sharpest clouds.",
   "terrain-diffusion-mc.settings.cloud_distance": "Cloud Distance",
-  "terrain-diffusion-mc.settings.cloud_distance.tooltip": "How far clouds are drawn. Horizon: until the haze hides them (about 150 km), never closer than the drawn world (Distant Horizons included).",
+  "terrain-diffusion-mc.settings.cloud_distance.tooltip": "How far clouds are drawn, up to 300 km. Horizon: until the haze hides them (about 150 km), never closer than the drawn world (Distant Horizons included). Beyond 150 km the air is made clearer, so the far clouds show: near the ground only the tops of storms and high cloud, as the Earth curves away; more from a mountain. Further costs more.",
   "terrain-diffusion-mc.settings.cloud_distance.horizon": "Horizon",
   "terrain-diffusion-mc.settings.cloud_shadows": "Detailed Cloud Shadows",
   "terrain-diffusion-mc.settings.cloud_shadows.tooltip": "Cloud shadows worked out for every pixel of vanilla and Distant Horizons terrain, every cloud layer included. Off: softer shadows from the weather grid alone (cheaper). In Photon, the shadows of the weather's clouds.",
