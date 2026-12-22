@@ -246,7 +246,7 @@ counts the travellers on the roads and what became of them.
 where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
 it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
 shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
-discovered ones. `/td-village maps all` turns that off again.
+discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 
 Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
 chunks.

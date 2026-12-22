@@ -1,9 +1,13 @@
 package com.github.xandergos.terraindiffusionmc.client.map;
 
+import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.village.SettlementBook;
 import com.github.xandergos.terraindiffusionmc.village.SettlementsPayload;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.network.chat.Component;
 
 import java.util.Collection;
 import java.util.Collections;
@@ -12,7 +16,8 @@ import java.util.Map;
 
 /**
  * The settlements this player has discovered in the world being played, as the server tells them ({@link SettlementsPayload}),
- * and the map that draws them. Without a map mod nobody listens, and nothing else changes. The client's thread only.
+ * and the map that draws them. Without a map mod nobody listens. A new one is told above the hotbar, once
+ * ({@link ClientSettings#discoveryMessage}). The client's thread only.
  */
 public final class KnownSettlements {
     /** A map that draws settlements. */
@@ -34,8 +39,12 @@ public final class KnownSettlements {
     }
 
     public static void init() {
-        ClientPlayNetworking.registerGlobalReceiver(SettlementsPayload.TYPE, (payload, context) -> receive(payload));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> receive(new SettlementsPayload(true, java.util.List.of()))));
+        ClientPlayNetworking.registerGlobalReceiver(SettlementsPayload.TYPE, (payload, context) -> {
+            receive(payload);
+            if (payload.found() && ClientSettings.discoveryMessage() && Minecraft.getInstance().player != null) Minecraft.getInstance().player.sendOverlayMessage(
+                    Component.translatable("terrain-diffusion-mc.village.discovered", String.join(", ", payload.places().stream().map(SettlementBook.Place::name).toList())));
+        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> receive(new SettlementsPayload(true, false, java.util.List.of()))));
     }
 
     static void receive(SettlementsPayload p) {

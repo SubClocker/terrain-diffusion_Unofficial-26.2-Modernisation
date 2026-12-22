@@ -175,6 +175,7 @@ Short grass drawn on grass blocks and leaves that stick out of the trees, in eve
 | Wind Arrows | on / off | off | The same as the Wind button on the map |
 | Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
 | Discovered Villages | on / off | on | The same as the Villages button on the map |
+| Discovery Message | on / off | on | Names a village or town above the hotbar when you come to it for the first time; needs no JourneyMap |
 
 ## Key binds
 

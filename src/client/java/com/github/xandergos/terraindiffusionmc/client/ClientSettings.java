@@ -460,6 +460,8 @@ public final class ClientSettings {
     private static boolean mapClouds, mapCloudShadows = true;
     /** The settlements the player has discovered, on JourneyMap's maps. */
     private static boolean mapSettlements = true;
+    /** Whether a line above the hotbar names a settlement the player has just discovered. */
+    private static boolean discoveryMessage = true;
 
     /** The colour fill of the weather on the map. */
     public enum MapFill { NONE, TEMPERATURE, PRECIPITATION }
@@ -933,6 +935,16 @@ public final class ClientSettings {
         save();
     }
 
+    /** Whether a line above the hotbar names a settlement the player has just discovered. */
+    public static boolean discoveryMessage() {
+        return discoveryMessage;
+    }
+
+    public static void setDiscoveryMessage(boolean on) {
+        discoveryMessage = on;
+        save();
+    }
+
     /** Whether the map shows the cloud cover as a satellite would see it (stacks over the colour fill). */
     public static boolean mapClouds() {
         return mapClouds;
@@ -1040,6 +1052,7 @@ public final class ClientSettings {
         mapOpacity = number(props, "map_opacity", 55, 10, 100);
         mapFineDetail = !"false".equalsIgnoreCase(props.getProperty("map_fine_detail", "true").trim());
         mapSettlements = !"false".equalsIgnoreCase(props.getProperty("map_settlements", "true").trim());
+        discoveryMessage = !"false".equalsIgnoreCase(props.getProperty("discovery_message", "true").trim());
         mapClouds = "true".equalsIgnoreCase(props.getProperty("map_clouds", "false").trim());
         mapCloudShadows = !"false".equalsIgnoreCase(props.getProperty("map_cloud_shadows", "true").trim());
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
@@ -1148,6 +1161,7 @@ public final class ClientSettings {
         props.setProperty("map_opacity", Integer.toString(mapOpacity));
         props.setProperty("map_fine_detail", Boolean.toString(mapFineDetail));
         props.setProperty("map_settlements", Boolean.toString(mapSettlements));
+        props.setProperty("discovery_message", Boolean.toString(discoveryMessage));
         props.setProperty("map_clouds", Boolean.toString(mapClouds));
         props.setProperty("map_cloud_shadows", Boolean.toString(mapCloudShadows));
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));

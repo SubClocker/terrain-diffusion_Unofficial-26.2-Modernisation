@@ -3,19 +3,22 @@ package com.github.xandergos.terraindiffusionmc.village;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
+import io.netty.buffer.Unpooled;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.UUIDUtil;
-import net.minecraft.network.chat.Component;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.saveddata.SavedData;
 import net.minecraft.world.level.saveddata.SavedDataType;
+import org.slf4j.LoggerFactory;
 
+import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -81,30 +84,38 @@ public final class SettlementBook extends SavedData {
         }
     }
 
-    private static <E extends Enum<E>> Codec<E> named(E[] all, E other) {
-        return Codec.STRING.xmap(s -> {
-            for (E e : all) if (e.name().equals(s)) return e;
-            return other;
-        }, Enum::name);
+    /** Counted up when {@link SettlementsPayload#write}, {@link Livelihood} or {@link SiteKind} change: an older list is left out. */
+    private static final byte FORMAT = 1;
+
+    /**
+     * The places in one piece of bytes: the game turns saved data into its own form on the server's thread, and a map for
+     * each of thousands of places takes a good part of a tick there.
+     */
+    private static final Codec<List<Place>> PLACES = Codec.BYTE_BUFFER.xmap(SettlementBook::unpack, SettlementBook::pack);
+
+    private static ByteBuffer pack(List<Place> l) {
+        FriendlyByteBuf b = new FriendlyByteBuf(Unpooled.buffer(16 + 64 * l.size()));
+        b.writeByte(FORMAT);
+        b.writeVarInt(l.size());
+        for (Place p : l) SettlementsPayload.write(b, p);
+        return ByteBuffer.wrap(b.array(), 0, b.writerIndex()).slice();
     }
 
-    private static final Codec<Place> PLACE = RecordCodecBuilder.create(i -> i.group(
-            Codec.LONG.fieldOf("id").forGetter(Place::id),
-            Codec.STRING.optionalFieldOf("name", "").forGetter(Place::name),
-            Codec.INT.fieldOf("x").forGetter(Place::x),
-            Codec.INT.fieldOf("z").forGetter(Place::z),
-            Codec.INT.optionalFieldOf("buildings", 0).forGetter(Place::buildings),
-            Codec.INT.optionalFieldOf("core", 0).forGetter(Place::core),
-            Codec.INT.optionalFieldOf("radius", 0).forGetter(Place::radius),
-            named(Livelihood.values(), Livelihood.FARMING).fieldOf("lives").forGetter(Place::lives),
-            named(SiteKind.values(), SiteKind.LAND).fieldOf("site").forGetter(Place::site),
-            Codec.INT.optionalFieldOf("marks", 0).forGetter(Place::marks),
-            Codec.INT.optionalFieldOf("version", 1).forGetter(Place::version)
-    ).apply(i, Place::new));
+    private static List<Place> unpack(ByteBuffer bytes) {
+        try {
+            FriendlyByteBuf b = new FriendlyByteBuf(Unpooled.wrappedBuffer(bytes));
+            List<Place> l = new ArrayList<>();
+            if (b.readByte() == FORMAT) for (int n = b.readVarInt(); n > 0; n--) l.add(SettlementsPayload.read(b));
+            return l;
+        } catch (RuntimeException e) {
+            LoggerFactory.getLogger(SettlementBook.class).warn("What has become of the settlements could not be read and is written anew", e);
+            return List.of();
+        }
+    }
 
     static final Codec<SettlementBook> CODEC = RecordCodecBuilder.create(i -> i.group(
             Codec.BOOL.optionalFieldOf("maps_show_all", true).forGetter(b -> b.showAll),
-            PLACE.listOf().optionalFieldOf("places", List.of()).forGetter(b -> List.copyOf(b.places.values())),
+            PLACES.optionalFieldOf("places", List.of()).forGetter(b -> List.copyOf(b.places.values())),
             Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG_STREAM.xmap(LongStream::toArray, LongStream::of)).optionalFieldOf("discovered", Map.of()).forGetter(SettlementBook::packed)
     ).apply(i, SettlementBook::new));
 
@@ -197,14 +208,12 @@ public final class SettlementBook extends SavedData {
         if (!changed.isEmpty()) for (ServerPlayer p : s.getPlayerList().getPlayers()) {
             Set<Long> knows = b.knownTo(p.getUUID());
             List<Place> l = changed.stream().filter(q -> knows.contains(q.id())).limit(SettlementsPayload.MOST).toList();
-            if (!l.isEmpty()) tell(p, new SettlementsPayload(false, l));
+            if (!l.isEmpty()) tell(p, new SettlementsPayload(false, false, l));
         }
         for (ServerPlayer p : s.getPlayerList().getPlayers()) {
             if ((t + 7 * k++) % EVERY != 0 || p.level() != s.overworld()) continue;
             List<Place> found = b.visit(p.getUUID(), p.getX(), p.getZ());
-            if (found.isEmpty()) continue;
-            tell(p, new SettlementsPayload(false, found));
-            p.sendOverlayMessage(Component.translatable("terrain-diffusion-mc.village.discovered", String.join(", ", found.stream().map(Place::name).toList())));
+            if (!found.isEmpty()) tell(p, new SettlementsPayload(false, true, found));
         }
     }
 
@@ -292,6 +301,25 @@ public final class SettlementBook extends SavedData {
             if (p != null && p.stands()) l.add(p);
         }
         return l;
+    }
+
+    /** The nearest of the places a player knows and that stand, or null. From any thread. */
+    Place nearestKnown(UUID who, double x, double z) {
+        Place best = null;
+        double near = Double.MAX_VALUE;
+        for (Place p : placesKnownTo(who)) {
+            double d = Math.hypot(p.x() + turns(p.x(), x) - x, p.z() - z);
+            if (d >= near) continue;
+            near = d;
+            best = p;
+        }
+        return best;
+    }
+
+    /** What to add to block column {@code x} to have it on the same side of a planet's seam as {@code here}. */
+    static int turns(int x, double here) {
+        int period = WorldPlanet.active() ? WorldPlanet.periodBlocks() : 0;
+        return period == 0 ? 0 : (int) Math.round((here - x) / period) * period;
     }
 
     // ------------------------------------------------------------------ maps

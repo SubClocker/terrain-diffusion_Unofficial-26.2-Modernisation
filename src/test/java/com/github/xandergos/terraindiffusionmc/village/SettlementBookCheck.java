@@ -4,6 +4,8 @@ import com.github.xandergos.terraindiffusionmc.world.ContinentSize;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.mojang.serialization.JsonOps;
 import io.netty.buffer.Unpooled;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.FriendlyByteBuf;
 
 import java.util.ArrayList;
@@ -66,6 +68,19 @@ public class SettlementBookCheck {
         check("kept with the world: the places", c.visit(ann, 0, 0).isEmpty() && c.visit(new UUID(7, 8), 0, 0).equals(List.of(place(1, 0, 0, 44, 110, 260, 9))));
         check("the book of a new world: empty, the explorer shows all", SettlementBook.CODEC.parse(JsonOps.INSTANCE, new com.google.gson.JsonObject()).getOrThrow().showAll());
 
+        // the form it is saved in
+        var tag = SettlementBook.CODEC.encodeStart(NbtOps.INSTANCE, b).getOrThrow();
+        SettlementBook again = SettlementBook.CODEC.parse(NbtOps.INSTANCE, tag).getOrThrow();
+        check("the same in the game's own form", again.placesKnownTo(ann).stream().collect(java.util.stream.Collectors.toSet()).equals(new HashSet<>(b.placesKnownTo(ann))) && !again.showAll());
+        CompoundTag torn = (CompoundTag) tag.copy();
+        byte[] bytes = torn.getByteArray("places").orElseThrow();
+        torn.putByteArray("places", java.util.Arrays.copyOf(bytes, bytes.length / 2));
+        again = SettlementBook.CODEC.parse(NbtOps.INSTANCE, torn).getOrThrow();
+        check("places cut short are left out, who knows what stays", again.placesKnownTo(ann).isEmpty() && again.knownTo(ann).equals(b.knownTo(ann)));
+        bytes[0] = 99;
+        torn.putByteArray("places", bytes);
+        check("and so are those of another version", SettlementBook.CODEC.parse(NbtOps.INSTANCE, torn).getOrThrow().placesKnownTo(ann).isEmpty());
+
         // what a client is told
         check("the client is told of what its player knows and what stands", ids(b.placesKnownTo(ann)).equals(List.of(1L, 2L, 4L, 9L)) && b.placesKnownTo(new UUID(9, 9)).isEmpty());
         List<SettlementBook.Place> many = new ArrayList<>(b.placesKnownTo(ann));
@@ -90,6 +105,8 @@ public class SettlementBookCheck {
         write(p, place(1, half - 40, 1000, 40, 100, 220, 1), place(2, -half + 30, -2000, 40, 100, 220, 1));
         check("across the seam, eastwards", ids(p.visit(ann, -half + 100, 1000)).equals(List.of(1L)));
         check("across the seam, westwards", ids(p.visit(ann, half - 100, -2000)).equals(List.of(2L)));
+        check("the nearest a player knows, across the seam", p.nearestKnown(ann, -half + 100, 1000).id() == 1 && p.nearestKnown(ann, -half + 100, -1900).id() == 2 && p.nearestKnown(bob, 0, 0) == null);
+        check("and where it is from there", half - 40 + SettlementBook.turns(half - 40, -half + 100) == -half - 40 && SettlementBook.turns(half - 40, half - 500) == 0);
         check("not from further away", p.visit(bob, -half + 200, 1000).isEmpty());
 
         // 20 players, 20,000 places on 400 x 400 km of their planet; the same answer as looking at every place
@@ -137,8 +154,7 @@ public class SettlementBookCheck {
         double each = t / 1000.0 / (rounds / 2);
         System.out.printf("20,000 places: one look at 20 players takes %.1f us on average, %.0f us at most; one in 3 s%n", each, longest / 1000.0);
         check("that is less than a thousandth of a tick", each < 50);
-        String text = SettlementBook.CODEC.encodeStart(JsonOps.INSTANCE, big).getOrThrow().toString();
-        System.out.printf("20,000 places and %d discoveries are %d KB as text%n", found, text.length() / 1024);
+        System.out.printf("20,000 places and %d discoveries are saved as %d KB%n", found, SettlementBook.CODEC.encodeStart(NbtOps.INSTANCE, big).getOrThrow().sizeInBytes() / 1024);
         System.out.println(bad == 0 ? "all passed" : bad + " failed");
         System.exit(bad == 0 ? 0 : 1);
     }

@@ -193,7 +193,8 @@ public final class TerrainDiffusionSettingsScreen extends OptionsSubScreen {
                     toggle("map_settlements", ClientSettings.mapSettlements(), on -> {
                         ClientSettings.setMapSettlements(on);
                         com.github.xandergos.terraindiffusionmc.client.map.KnownSettlements.redraw();
-                    }));
+                    }),
+                    toggle("discovery_message", ClientSettings.discoveryMessage(), ClientSettings::setDiscoveryMessage));
         }
     }
 
