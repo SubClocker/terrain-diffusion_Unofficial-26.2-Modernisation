@@ -22,6 +22,7 @@ import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
@@ -379,9 +380,21 @@ public final class SnowBlocks {
         SnowChunk[] s = new SnowChunk[9];
         for (int k = 0; k < 9; k++) s[k] = c[k].getAttached(SnowChunk.TYPE);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
-        return (x, z) -> {
-            int k = (x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1), v = SnowRules.ground(c[k], x, z, p);
-            return s[k] != null && s[k].trod(x & 15, z & 15) ? v & ~3 | SnowShape.BUILT : v;
+        return new SnowShape.Grounds() {
+            private int chunk(int x, int z) {
+                return (x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1);
+            }
+
+            @Override
+            public int at(int x, int z) {
+                int k = chunk(x, z), v = SnowRules.ground(c[k], x, z, p);
+                return s[k] != null && s[k].trod(x & 15, z & 15) ? v & ~3 | SnowShape.BUILT : v;
+            }
+
+            @Override
+            public boolean door(int x, int y, int z) {
+                return c[chunk(x, z)].getBlockState(p.set(x, y, z)).getBlock() instanceof DoorBlock;
+            }
         };
     }
 
@@ -395,16 +408,28 @@ public final class SnowBlocks {
         for (int k = 0; k < 9; k++) c[k] = k == 4 ? chunk : level.getChunk(cx + k % 3 - 1, cz + k / 3 - 1);
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos();
         boolean roads = SettlementIndex.enabled();
-        return (x, z) -> {
-            ChunkAccess o = c[(x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1)];
-            int v;
-            if (o == chunk) {
-                v = SnowRules.ground(chunk, x, z, p);
-            } else {
-                int y = o.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15);
-                v = y << 2 | (y <= o.getMinY() || o.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) > y ? SnowShape.NONE : SnowShape.LAND);
+        return new SnowShape.Grounds() {
+            private ChunkAccess chunk(int x, int z) {
+                return c[(x >> 4) - cx + 1 + 3 * ((z >> 4) - cz + 1)];
             }
-            return roads && SettlementVeto.vetoed(x, z, false) ? v & ~3 | SnowShape.BUILT : v;
+
+            @Override
+            public int at(int x, int z) {
+                ChunkAccess o = chunk(x, z);
+                int v;
+                if (o == chunk) {
+                    v = SnowRules.ground(chunk, x, z, p);
+                } else {
+                    int y = o.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x & 15, z & 15);
+                    v = y << 2 | (y <= o.getMinY() || o.getHeight(Heightmap.Types.WORLD_SURFACE_WG, x & 15, z & 15) > y ? SnowShape.NONE : SnowShape.LAND);
+                }
+                return roads && SettlementVeto.vetoed(x, z, false) ? v & ~3 | SnowShape.BUILT : v;
+            }
+
+            @Override
+            public boolean door(int x, int y, int z) {
+                return chunk(x, z) == chunk && chunk.getBlockState(p.set(x, y, z)).getBlock() instanceof DoorBlock;
+            }
         };
     }
 
