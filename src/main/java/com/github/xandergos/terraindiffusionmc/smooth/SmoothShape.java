@@ -29,6 +29,11 @@ public final class SmoothShape extends VoxelShape {
         return ground;
     }
 
+    /** See {@link SurfaceCollider#rise}. */
+    public double rise(AABB b, double dx, double dz, double most) {
+        return ground.rise(store, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ, dx, dz, most);
+    }
+
     public boolean meets(AABB b) {
         return ground.meets(b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
     }

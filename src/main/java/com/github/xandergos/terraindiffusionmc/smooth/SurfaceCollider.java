@@ -19,6 +19,8 @@ public final class SurfaceCollider {
     static final double SLACK = 1.0e-6;
     /** The steepest ground to walk up: this much up per block along. */
     public static final double STEEPEST = 1.2;
+    /** How far ahead to look whether a steep face is only a low ledge. */
+    private static final double LEDGE = 0.5;
     /** The same as the upward part of the ground's direction. */
     private static final double FLATTEST = 1 / Math.sqrt(1 + STEEPEST * STEEPEST);
     /** Corners of the faces down, up, north, south, west, east, seen from outside against the clock. */
@@ -346,9 +348,11 @@ public final class SurfaceCollider {
 
     /**
      * How far a box has to be lifted to stand on the ground after going (dx, dz), at most {@code most}.
-     * Below 0 when there is nothing to step on, or when the ground is too steep to walk up.
+     * Below 0 when there is nothing to step on, or when the ground is too steep to walk up; a low ledge may be steep.
+     *
+     * @param view where these faces are from
      */
-    public double rise(double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dx, double dz, double most) {
+    public double rise(SurfaceView view, double minX, double minY, double minZ, double maxX, double maxY, double maxZ, double dx, double dz, double most) {
         double x0 = minX - ox + Math.min(0, dx), y0 = minY - oy, z0 = minZ - oz + Math.min(0, dz);
         double x1 = maxX - ox + Math.max(0, dx), z1 = maxZ - oz + Math.max(0, dz);
         double wx = (maxX - minX) / 4, wz = (maxZ - minZ) / 4, lift = lift(Math.min(maxX - minX, maxZ - minZ), maxY - minY);
@@ -359,8 +363,18 @@ public final class SurfaceCollider {
             up = body;
             normal = riseNormal;
         }
-        if (up <= 0 || up > most || normal < FLATTEST && up > STEEPEST * Math.sqrt(dx * dx + dz * dz) + 0.01) {
+        if (up <= 0 || up > most) {
             return -1;
+        }
+        double way = Math.sqrt(dx * dx + dz * dz);
+        if (normal < FLATTEST && up > STEEPEST * way + 0.01) {
+            // is that all of it, or the foot of a wall?
+            double ax = dx / way * LEDGE, az = dz / way * LEDGE;
+            double lx = minX + wx + Math.min(0, ax), lz = minZ + wz + Math.min(0, az), hx = maxX - wx + Math.max(0, ax), hz = maxZ - wz + Math.max(0, az);
+            SurfaceCollider ahead = way < 1.0e-6 ? null : near(view, lx, minY, lz, hx, minY + most + 1, hz);
+            if (ahead == null || ahead.top(lx - ahead.ox, lz - ahead.oz, hx - ahead.ox, hz - ahead.oz, minY - ahead.oy, minY - ahead.oy + most + 1) + ahead.oy > minY + most) {
+                return -1;
+            }
         }
         return up + SLACK;
     }

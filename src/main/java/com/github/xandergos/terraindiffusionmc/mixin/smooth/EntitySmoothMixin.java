@@ -54,7 +54,7 @@ public abstract class EntitySmoothMixin {
                 List<VoxelShape> rest = new ArrayList<>(colliders);
                 rest.remove(shape);
                 float[] steps = original.call(box, rest, most, skip);
-                double up = ground.ground().rise(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, movement.x, movement.z, most);
+                double up = ground.rise(box, movement.x, movement.z, most);
                 if (up > 0) {
                     steps = Arrays.copyOf(steps, steps.length + 1);
                     steps[steps.length - 1] = (float) up;
