@@ -366,6 +366,18 @@ mobs, in main rivers, tributaries and small streams alike.
   them to players with the mod, whose own movement it is; players without the mod are moved only as boats, items and
   mobs are.
 
+**What it looks like.** The water moves at the speed and in the direction it pushes you:
+
+- **Ripples and boils** ride on the current. The pattern is carried along for a few seconds, then a fresh one takes over
+  while another shows, so it never shears apart (Max and Becker 1995; Vlachos 2010).
+- **Standing waves** stay in place over riffles and in rapids while the water runs through them, as long as a wave the
+  current just holds: 0.6 m at 1 m/s, 2.6 m at 2 m/s.
+- **White water** starts at about 1.7 m/s, breaks on those standing waves and is drawn out in streaks; below a fall the
+  water is white and the foam drifts off downstream. After rain, with the speed, there is more of it.
+- With the **patched Photon** this is the water's own surface, within 128 blocks (see [[Shaders and Photon]]). **Without a
+  shader pack** the mod draws running streaks and foam in the game's pixels over the water, within 56 blocks. It belongs to
+  *Breaking Waves* in the settings (see [[Waves and Surf]]). With other packs the water looks as they draw it.
+
 ## Trees and riverside forest
 
 - **No trees in river channels** or on their bars (this includes the hand-built palms and cypresses). Lake shallows
@@ -419,7 +431,9 @@ R.D. (1984), *Hydraulics of high-gradient streams*, Journal of Hydraulic Enginee
 and Maddock, T. (1953), *The hydraulic geometry of stream channels and some physiographic implications*, USGS Professional
 Paper 252; Abt, S.R., Wittler, R.J., Taylor, A. and Love, D.J. (1989), *Human stability in a high flood hazard zone*,
 Water Resources Bulletin 25(4), 881-890; Jonkman, S.N. and Penning-Rowsell, E. (2008), *Human instability in flood
-flows*, Journal of the American Water Resources Association 44(5), 1208-1218.
+flows*, Journal of the American Water Resources Association 44(5), 1208-1218. Its look: Max, N. and Becker, B. (1995), *Flow
+visualization using moving textures*, Proceedings of the ICASE/LaRC Symposium on Visualizing Time-Varying Data, 77-87;
+Vlachos, A. (2010), *Water flow in Portal 2*, SIGGRAPH 2010 course Advances in Real-Time Rendering.
 
 The meander model follows [meanderpy](https://github.com/zsylvester/meanderpy) by Zoltán Sylvester (Apache License
 2.0) and the papers it implements: Howard, A.D. and Knutson, T.R. (1984), *Sufficient conditions for river meandering:

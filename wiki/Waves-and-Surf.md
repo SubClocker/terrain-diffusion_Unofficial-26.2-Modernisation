@@ -73,16 +73,19 @@ and Grilli and others 1997), stored at 19 moments from the first steepening to t
 another place on every path, so the break runs along the crest.
 
 After the lip has come down the wave goes on as a **bore**, a roller of foam that loses height until it is about 0.4 of the
-depth (Dally and others 1985). Foam stays where a wave broke: a white sheet at first, then a net of lines round growing
-holes, then threads. The water under it stays full of bubbles, pale and green, for longer.
+depth (Dally and others 1985). Its froth travels with it, while the foam it leaves stays where the wave broke: a white sheet
+at first, then a net of lines round growing holes, then threads. Most of it is gone after one or two seconds, the rest
+after some ten; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
+bubbles, pale and green.
 
 ## On the beach and on rocks
 
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
-  the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge, and leaves a film of
-  water.
-- **Rocks and walls.** Where the shore stands up from the water the wave hits it: the water shoots up as spray, and a part
-  of the wave runs back out.
+  the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
+  leaves is wet: dark and shining, until the film has drained or the next wave comes.
+- **Rocks and walls.** Where the shore stands up from the water the wave stands up against it, the water shoots up as spray,
+  up to 2.6 times the wave's height, and comes down white in front of the rock; a part of the wave runs back out and meets
+  the next.
 - **Sound.** The breaking you hear follows the waves you see: each roar comes as a wave comes down.
 
 ## What the surf does to you
@@ -100,10 +103,12 @@ for every frame on its own thread. Two other ways were weighed: raising the wate
 overhang, so it has no lip and no tube; marching rays through a wave inside the water's shader can, but only within the
 pixels the flat water covers, and a breaker stands above them against the sky and the beach.
 
-- **Without a shader pack** it is drawn with the mod's own small shader: the sky's reflection, the light through the crest
-  and the foam, lit by the world's light and fog.
+- **Without a shader pack** it is drawn with the mod's own small shader in the game's own style: the game's water texture,
+  darker on the waves' faces and greener where they are thin, and foam in pixels of a sixteenth of a block, lit by the
+  world's light and fog.
 - **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
-  mod's foam and the light that shines through thin crests on top. Other packs draw it as water.
+  mod's foam and the light that shines through thin crests on top. **Other packs do not get it**: their shores stay as they
+  are.
 - **Inland** nothing is worked out and nothing drawn.
 
 ## Settings
