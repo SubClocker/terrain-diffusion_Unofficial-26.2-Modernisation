@@ -1331,6 +1331,7 @@ final class PlanetTectonics {
      * end and old at the other.
      */
     private void collisionStyle(SplittableRandom rnd) {
+        final double keep = Double.parseDouble(System.getProperty("td.planet.keep", "" + KEEP));
         eColT = new float[nEdge];
         eColDt = new float[nEdge];
         eColCap = new float[nEdge];
@@ -1411,7 +1412,7 @@ final class PlanetTectonics {
             if (d > (up ? 2000 : 700)) continue;
             colS[k] = (float) (up ? d : -d);
             w[k] = 1;
-            colFlux[k] = (float) (KEEP * Math.max(5, Math.min(50, eConv[e])) * H0 * eColW[e]);
+            colFlux[k] = (float) (keep * Math.max(5, Math.min(50, eConv[e])) * H0 * eColW[e]);
             colT[k] = eColT[e];
             colDt[k] = eColDt[e];
             colCap[k] = eColCap[e];

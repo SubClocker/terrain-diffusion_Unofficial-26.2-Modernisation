@@ -16,7 +16,7 @@ Related pages: [[Terrain and Scales]] · [[Geology]] · [[Rivers and Lakes]]
 ## What is simulated
 
 Everything runs once, when the world's planet map is built, on a grid of about 30 km cells (1296 x 651 cells over
-the sphere, wrapping east-west). It takes a few seconds and is not saved: it is rebuilt from the seed each time.
+the sphere, wrapping east-west); the erosion of the land runs on 7.7 km cells, the size of the hint map itself. It takes a few seconds and is not saved: it is rebuilt from the seed each time.
 
 ### Plates and their motions
 
@@ -306,7 +306,7 @@ threshold and the relief stops growing.
 **The terrain model takes this ground as given.** Before, the coarse model saw the hint through noise (signal to noise
 0.8) and followed it only over more than about 60 km: given the *real* relief of the Himalaya and the Rockies it drew
 bumps of its own on the plateaus (correlation 0.8-0.9 at 160-400 km, 0.4-0.5 at 60 km, 0.1 below 25 km), and a stronger
-signal changed nothing below 60 km. Now, on planets with plates, the elevation of land cells is not drawn but given at
+signal changed nothing below 60 km. Now, on planets with plates, the elevation (land and sea) is not drawn but given at
 every step of the model's denoising (imputation with a diffusion model: Song et al. 2021; Lugmayr et al. 2022,
 *RePaint*), and the model draws the rest to match it: valley floors, climate, the sea floor, and in its next stages the
 ground inside the 7.7 km cells. The sea, the polar regions and worlds without plates are drawn as before.
@@ -337,16 +337,21 @@ sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 - **Hot back-arcs** (Hyndman, Currie and Mazzotti 2005; Hyndman and Currie 2011). The lithosphere behind a subduction
   zone is thin and hot (Moho 800-900 degC against 400-500 under a craton) and thermal expansion holds it about 1.1 km
   higher than a craton on crust no thicker (the North American Cordillera stands about 1.5 km, the craton 0.4 km).
-  Hot: the upper plate behind active subduction zones, collision belts, and where a past flat slab rolled back (the
-  Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
+  Hot: the upper plate behind active subduction zones, over 350-900 km from place to place (Hyndman and Currie find 250
+  to more than 900), collision belts, and where a past flat slab rolled back (the Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
 - **Dynamic topography** (Hager and Richards 1989; Lithgow-Bertelloni and Silver 1998). The mantle's flow holds the
   surface down above sinking slabs and up above the broad upwellings between them. The density anomalies are the slabs
   of the present subduction zones (convergence x length, under the upper plate 500 km behind the trench); the surface
   takes their field smoothed at the long wavelengths that dominate the mantle's response (a Gaussian of 1,500 km on the
-  sphere), with zero mean over the planet and an rms of 300 m (a few hundred metres at these wavelengths:
-  Molnar, England and Jones 2015). A continent ringed by trenches sits low and floods
+  sphere), with an rms of 300 m (a few hundred metres at these wavelengths: Molnar, England and Jones 2015). A continent ringed by trenches sits low and floods
   (Western Interior Seaway: Mitrovica, Beaumont and Jarvis 1989; Gurnis 1990), one far from every trench stands high
-  (the African superswell).
+  (the African superswell). Its mean over the land is taken out: the sea level, and with it the freeboard above, already
+  knows it.
+- **Swells and basins.** Smaller cells of the mantle lift and lower the surface by a few hundred metres over about
+  1,000-2,000 km (Hoggard, White and Al-Attar 2016: about 500 m either way from residual depths and heights). Continents
+  that move slowly carry them as basins and swells side by side (Holmes 1965; Burke and Gunnell 2008: Congo, Chad and
+  Kalahari with the high ground between them). Here a smooth field of 1,800 km and 260 m rms: rivers gather in the
+  basins and the swells wear into dissected uplands.
 - **Plume swells** (Sleep 1990): `B = rho_m W E v`, the height from the plume's buoyancy flux and the plate's speed
   over it, a few hundred metres to 1.2 km over 250-950 km. The swell is the dome over the plume (no separate placed
   domes with the plates).
@@ -354,9 +359,10 @@ sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 The old parts (freeboard, margins, aulacogens, the heat old orogens keep) are the surface the erosion run starts from
 and wears down towards the sea, with isostatic rebound, faster where more rain runs off: old shields end at 300-500 m,
 sediment-covered lowlands near the sea. The young parts (back-arc heat, dynamic topography, swells, rift floors) rise
-during the present plate motions, and rivers cut into what rises. The terrain model draws the relief inside each 30 km
+during the present plate motions, and rivers cut into what rises. The terrain model draws the relief inside each 7.7 km
 cell, its ruggedness steered by the eroded relief (below): there are no hills of noise any more (`PlanetCliffs` keeps
-its coastal cliffs and hint-following scarps, but its noise hills on 300-600 m uplands are off with the plates).
+its coastal cliffs; its noise hills on 300-600 m uplands and its hint-following scarps are off with the plates, whose
+erosion run cuts its own escarpments).
 
 **Islands, peninsulas and provinces.** With the plates, small islands no longer get random mountains (three in five
 before): an island is as high as its plates made it (an arc, a fragment, a hotspot volcano). Peninsulas keep their
@@ -364,7 +370,8 @@ shapes, but their template mountain spines are left out: their mountains are the
 only where the crust stretches (behind a margin whose past flat slab rolled back), and cuts tilted blocks into the
 hot back-arc's own surface instead of setting the floor at 0.9-1.4 km; mesas are placed only on flat-lying cover that
 a young broad uplift has raised (the Colorado Plateau) and are cut down in steps from that surface instead of being set
-at 1.3-2 km; separate domes are not placed (the swells are the domes). Piedmonts, arc volcanoes, the large volcanoes
+at 1.3-2 km; separate domes and piedmont ramps are not placed (the swells are the domes, sediment laid down by the rivers makes the
+piedmonts); the blocks of basin and range stand 26-35 km apart, as in Nevada. Arc volcanoes, the large volcanoes
 of continental plumes, Laramide uplifts and flood basalts stay as they were.
 
 ### How rugged the ground is
@@ -445,7 +452,7 @@ The sea floor of Earth 3997601788640906987 (plates on):
 
 - The continents come first and the plates are fitted to them, not the other way round: the simulation does not move
   continents through time.
-- The grid is 30 km: single valleys and ridges come from the diffusion model, not from this simulation.
+- The erosion's grid is 7.7 km: valleys and ridges closer together than about 20 km come from the diffusion model.
 - The polar continent keeps its own ice-sheet surface.
 - The mechanisms are placed by plate geometry, not grown through time: a belt's age, a flat slab, a plume are drawn
   once from the present plates, not from a history of moving continents.
@@ -461,8 +468,6 @@ The sea floor of Earth 3997601788640906987 (plates on):
   slabs, not the heat a supercontinent traps under itself (Gurnis 1988), which would lift it.
 - The dynamic topography is a smoothed field of the slabs, not a solution of mantle flow with depth-dependent
   response kernels.
-- On the 30 km grid the hint keeps some steps between cells; the terrain model smooths them out. The stepped levels of
-  a mesa province are not followed by the model.
 - Ridge segments are offset along the flow lines, but the ridge crest itself follows the plates' boundary, which the
   plate growth left irregular rather than as a staircase of straight segments and transforms.
 - Hotspot chains on young plates near a ridge come out closely spaced (11-25 km: the thin plate's flexural parameter

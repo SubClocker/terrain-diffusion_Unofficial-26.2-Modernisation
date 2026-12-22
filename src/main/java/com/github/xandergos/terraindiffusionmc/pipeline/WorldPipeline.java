@@ -330,7 +330,7 @@ public final class WorldPipeline implements AutoCloseable {
             for (int px = 0; px < S * S; px++) {
                 eps[px] = sample[px] / sched.sigmas[0];
                 if (known[px] == known[px])
-                    known[px] = ((float) Math.sqrt(known[px]) - MODEL_MEANS[0]) / MODEL_STDS[0] * SIGMA_DATA;
+                    known[px] = ((float) (Math.signum(known[px]) * Math.sqrt(Math.abs(known[px]))) - MODEL_MEANS[0]) / MODEL_STDS[0] * SIGMA_DATA;
             }
 
         // 20-step DPM-Solver++

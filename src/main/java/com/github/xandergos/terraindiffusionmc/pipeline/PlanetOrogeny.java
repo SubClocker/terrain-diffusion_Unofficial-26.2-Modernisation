@@ -858,9 +858,14 @@ final class PlanetOrogeny {
         return sw > 1e-6 ? s / sw : 0;
     }
 
+    /** Whether a canonical row takes its land and sea from the plates as they are, outside the polar regions. */
+    boolean plain(double row) {
+        return gFine != null && latWeight(row) >= 0.999;
+    }
+
     /** Whether the plates' erosion run worked out the ground at canonical (col, row), outside the polar regions. */
     boolean worked(double col, double row) {
-        return gFine != null && latWeight(row) >= 0.999 && fine(col, row) > 0;
+        return plain(row) && fine(col, row) > 0;
     }
 
     /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
