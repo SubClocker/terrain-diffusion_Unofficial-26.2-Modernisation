@@ -461,7 +461,10 @@ public final class PlanetMap implements HintMap {
         if (PlanetOrogeny.enabled) {
             float[] e0 = new float[GW * GH];
             for (int k = 0; k < e0.length; k++) e0[k] = elevation(gridF[k]);
-            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates);
+            this.orogeny = new PlanetOrogeny(worldSeed, supercontinent, polarN != null, polarS != null, gridF, seaF, e0, shift, pen, gT, gP, plates, plates ? fineLand() : null);
+            // the ranges change the rain: wet windward flanks, dry lee sides
+            if (plates && orogeny.tect.rain != null)
+                for (int k = 0; k < gP.length; k++) gP[k] = Math.max(15f, gP[k] * orogeny.tect.rain[k]);
         }
     }
 
@@ -1297,6 +1300,30 @@ public final class PlanetMap implements HintMap {
                 gV[k] = (float) Math.max(10, Math.min(140, v));
             }
         });
+    }
+
+    /**
+     * Whether each coarse cell (rows -ZP..ZP x {@link #NC}) is land. The field is only evaluated within a cell of the
+     * grid's coasts; elsewhere the grid says it.
+     */
+    private boolean[] fineLand() {
+        boolean[] out = new boolean[(2 * ZP + 1) * NC];
+        IntStream.rangeClosed(-ZP, ZP).parallel().forEach(row -> {
+            int g0 = Math.floorDiv(row - GR0, G);
+            for (int c = 0; c < GW; c++) {
+                int n = 0, of = 0;
+                for (int g = Math.max(0, g0 - 1); g <= Math.min(GH - 1, g0 + 2); g++)
+                    for (int d = -1; d <= 2; d++) {
+                        of++;
+                        n += gLand[g * GW + Math.floorMod(c + d, GW)];
+                    }
+                for (int i = 0; i < G; i++) {
+                    boolean l = n == of || n > 0 && elevation(field(c * G + i, row)) > 0;
+                    if (l) out[(row + ZP) * NC + c * G + i] = true;
+                }
+            }
+        });
+        return out;
     }
 
     /** Box blur of a grid field, +-rx columns (periodic) and +-ry rows (clamped), twice (about a tent). */

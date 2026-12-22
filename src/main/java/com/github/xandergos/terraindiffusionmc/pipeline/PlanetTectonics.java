@@ -1,5 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -30,7 +32,7 @@ import java.util.SplittableRandom;
  * <p><b>History.</b> The present motions are taken to have lasted the last {@link #ACTIVE_MYR} Myr; old orogens
  * come from an earlier assembly of each large continent (sutures between its older blocks, each with its own age),
  * and passive margins had a rift shoulder when their ocean opened (its oldest crust). These give the crustal
- * thickening history that {@link com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion} turns into relief.
+ * thickening history that {@link ContinentalErosion} turns into relief.
  *
  * <p>Ocean depth follows the age of the crust (Parsons and Sclater 1977), with trenches, outer rises, island arcs,
  * continental rises and hotspot swells and seamount chains.
@@ -2066,47 +2068,44 @@ final class PlanetTectonics {
     // Erosion
     // =========================================================================
 
-    /** Relief (m above the lowland base) the uplift and erosion leave; its erosion rate (m/Myr) now; drainage (m2). */
-    float[] relief, erosionRate, drainage;
+    /**
+     * On the grid: mean surface (m) of the land after uplift and erosion, relief above the isostatic platform (m),
+     * erosion rate now (m/Myr), drainage (m3/yr) and how much the ground changes the rain (1 = not at all).
+     */
+    float[] surface, relief, erosionRate, drainage, rain;
+    /** The same surface (m) on every coarse cell of the hint (rows -ZP..ZP x {@link PlanetMap#NC}); 0 where it is not computed. */
+    short[] fine;
+    /** The continents' platform, swells, dynamic topography and stretched basins ({@link ContinentalIsostasy}). */
+    ContinentalIsostasy iso;
 
     /**
-     * Runs uplift and erosion over the planet's history (from the oldest orogeny still standing to now).
-     *
-     * @param base lowland elevation (m above the sea) the relief stands on; the sea and the polar ice are fixed
-     * @param gP   precipitation (mm/yr), for the runoff
+     * The plates of a planet and their sea floor, and the platform the continents stand on: built on the rank-mapped
+     * elevation {@code e0} (m) of its grid. The relief comes with {@link #erode}.
      */
-    /**
-     * The plates of a planet and the relief they leave: built on the rank-mapped elevation {@code e0} (m) of its
-     * grid, eroded with its precipitation {@code gP} (mm) outside the polar rows ({@code wLat} 0).
-     */
-    static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gP, float[] gT, double[] wLat) {
+    static PlanetTectonics of(long seed, boolean supercontinent, float[] e0, int shift, float[] gT) {
         PlanetTectonics t = new PlanetTectonics(seed, supercontinent, e0, shift);
         t.seaFloor(e0, gT);
         t.iso = new ContinentalIsostasy(t);
-        // the run starts from the old platform (freeboard, stretched margins, aulacogens, old orogens' heat) above a
-        // floor at the sea, and wears it down; what rose since (back-arc heat, dynamic topography, swells, rift floors)
-        // rises during the run
-        float[] floor = new float[N], start = new float[N];
-        for (int k = 0; k < N; k++) {
-            floor[k] = e0[k] > 0 ? 1f : 0f;
-            start[k] = e0[k] > 0 ? Math.max(0f, t.iso.platformOld[k] - 1f) : 0f;
-        }
-        t.relief0 = start;
-        t.erode(floor, gP, wLat, seed);
-        // (the relief above the isostatic platform: the ranges, their basins and what erosion took)
-        for (int k = 0; k < N; k++) t.relief[k] = floor[k] > 0 ? t.surface[k] - t.iso.platform[k] : 0f;
         return t;
     }
 
-    /** The continents' platform, swells, dynamic topography and stretched basins ({@link ContinentalIsostasy}). */
-    ContinentalIsostasy iso;
-    /** Land surface (m above the sea) after uplift and erosion: the platform plus the relief; 0 at sea. */
-    float[] surface;
-    /** The surface (m above the base) the erosion run starts from, or null for none. */
-    float[] relief0;
+    /** Coasts said to be cliffed rose during this time (Myr). */
+    static final double COAST_MYR = 20;
 
-    void erode(float[] base, float[] gP, double[] wLat, long seed) {
-        com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Grid g = new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Grid();
+    /**
+     * Runs uplift and erosion over the planet's history, from the oldest orogeny still standing to now
+     * ({@link ContinentalErosion}). The run starts from the old platform (freeboard, stretched margins, aulacogens, old
+     * orogens' heat) and wears it down; what rose since (back-arc heat, dynamic topography, swells, rift floors) rises
+     * during the run.
+     *
+     * @param land    land of every coarse cell (rows -ZP..ZP x NC)
+     * @param gP      precipitation (mm/yr) of the grid, for the runoff
+     * @param gT      sea-level temperature (degC) of the grid
+     * @param wLat    0 on rows whose land is left alone (polar ice)
+     * @param coastUp uplift (m) of the rocky coasts over the last {@link #COAST_MYR} Myr
+     */
+    void erode(boolean[] land, float[] gP, float[] gT, double[] wLat, float[] coastUp) {
+        ContinentalErosion.Grid g = new ContinentalErosion.Grid();
         g.w = GW;
         g.h = GH;
         g.dy = CELL_KM * 1000;
@@ -2116,15 +2115,28 @@ final class PlanetTectonics {
             g.dx[r] = dxRow[r] * 1000;
             g.area[r] = Math.max(1e-3, areaRow[r]) * 1e6;
         }
-        boolean[] fixed = new boolean[N];
-        float[] runoff = new float[N];
-        for (int k = 0; k < N; k++) {
-            fixed[k] = base[k] <= 0 || wLat[k / GW] <= 0;
-            double p = gP[k] / 1000.0;
-            // (a Budyko-like share of the rain runs off: little in dry country, most in wet)
-            runoff[k] = (float) (p * p / (p + 0.7));
+        ContinentalErosion.Fine f = new ContinentalErosion.Fine();
+        f.w = PlanetMap.NC;
+        f.h = 2 * ZP + 1;
+        f.stride = G;
+        f.row0 = GR0 + ZP;
+        f.dy = PlanetMap.KM_PER_CELL * 1000;
+        f.dx = new double[f.h];
+        f.land = land.clone();
+        for (int r = 0; r < f.h; r++) {
+            f.dx[r] = f.dy * Math.max(0.02, Math.cos(Math.toRadians(com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeOfRow(r - ZP))));
+            if (wLat[Math.max(0, Math.min(GH - 1, (r - f.row0 + G / 2) / G))] <= 0) Arrays.fill(f.land, r * f.w, (r + 1) * f.w, false);
         }
-        com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Params p = new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Params();
+        float[] precip = new float[N];
+        double[] u = new double[GH], v = new double[GH];
+        for (int k = 0; k < N; k++) precip[k] = gP[k] / 1000f;
+        for (int r = 0; r < GH; r++) {
+            // trades, westerlies, polar easterlies; the easterlies blow towards the equator
+            double a = Math.abs(latDeg[r]), w = smooth(25, 35, a) * (1 - smooth(57, 67, a));
+            u[r] = 11 * (2 * w - 1);
+            v[r] = (latDeg[r] > 0 ? -3.5 : 3.5) * (1 - 2 * w) * (1 - smooth(60, 70, a));
+        }
+        ContinentalErosion.Params p = new ContinentalErosion.Params();
         double oldest = 0;
         for (int k = 0; k < N; k++) {
             if (thickOld[k] > 0) oldest = Math.max(oldest, ageOld[k] + OLD_PULSE);
@@ -2141,27 +2153,35 @@ final class PlanetTectonics {
         p.times = new double[ts.size()];
         for (int i = 0; i < p.times.length; i++) p.times[i] = ts.get(i);
         p.seed = seed;
-        // erodibility, calibrated once (Earth 3997601788640906987) so that the land's hypsometry is Earth's: on a
-        // 30 km grid every cell is a channel, so the grid's K is well below a single channel's
-        p.k = Double.parseDouble(System.getProperty("td.planet.lemK", "3.5e-7"));
-        com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Result r =
-                com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.run(g, base, fixed, runoff, null, relief0,
-                        new com.github.xandergos.terraindiffusionmc.lem.ContinentalErosion.Thickening() {
-                            @Override
-                            public void rate(double t0, double t1, float[] out) {
-                                PlanetTectonics.this.rate(t0, t1, out);
-                            }
+        p.windU = u;
+        p.windV = v;
+        p.temperature = gT;
+        p.k = Double.parseDouble(System.getProperty("td.planet.lemK", "" + p.k));
+        p.debug = Boolean.getBoolean("td.planet.lemDebug");
+        ContinentalErosion.Result r = ContinentalErosion.run(g, f, iso.platformOld, precip, new ContinentalErosion.Thickening() {
+            @Override
+            public void rate(double t0, double t1, float[] out) {
+                PlanetTectonics.this.rate(t0, t1, out);
+            }
 
-                            @Override
-                            public void surface(double t0, double t1, float[] out) {
-                                if (iso != null) iso.surface(t0, t1, out);
-                            }
-                        }, p);
-        relief = r.relief;
-        surface = new float[N];
-        for (int k = 0; k < N; k++) surface[k] = base[k] > 0 ? base[k] + relief[k] : 0f;
+            @Override
+            public void surface(double t0, double t1, float[] out) {
+                iso.surface(t0, t1, out);
+                float c = (float) (overlap(t0, t1, -COAST_MYR, 0) / COAST_MYR);
+                if (c > 0 && coastUp != null) for (int k = 0; k < N; k++) out[k] += c * coastUp[k];
+            }
+        }, new PlanetStructure(this, seed, shift), p);
+        fine = r.surface;
+        surface = r.mean;
         erosionRate = r.erosionRate;
         drainage = r.drainage;
+        rain = r.rain;
+        relief = new float[N];
+        for (int k = 0; k < N; k++) {
+            if (e0ref[k] <= 0) surface[k] = 0f;
+            else if (surface[k] <= 0f) surface[k] = Math.max(1f, iso.platform[k]);
+            relief[k] = e0ref[k] > 0 ? surface[k] - iso.platform[k] : 0f;
+        }
     }
 
     // =========================================================================

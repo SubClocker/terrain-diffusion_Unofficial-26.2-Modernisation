@@ -73,6 +73,8 @@ final class PlanetOrogeny {
     private float[] gRug, gFloor;
     /** With the plates: the continental platform the relief stands on (m; {@link ContinentalIsostasy}), 0 at sea. */
     private float[] gBase;
+    /** With the plates: their eroded surface (m) on every coarse cell of the hint, 0 where it was not computed. */
+    private short[] gFine;
     /** The plates' sea floor, sampled at any position (null without the plates). */
     PlanetSeaFloor sea;
     float gainA = 1, gainB = 1;
@@ -172,7 +174,7 @@ final class PlanetOrogeny {
     }
 
     PlanetOrogeny(long seed, boolean supercontinent, boolean polarNorth, boolean polarSouth, float[] gridF, float seaF,
-                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP, boolean plates) {
+                  float[] gridE0, int shift, PlanetPeninsulas pen, float[] gT, float[] gP, boolean plates, boolean[] fineLand) {
         this.shift = shift;
         int s = (int) (seed ^ (seed >>> 32));
         nU1 = noise(s ^ 0x3001, 1f / 260f, 3, false);
@@ -206,32 +208,10 @@ final class PlanetOrogeny {
         // ---- the plates and the relief their thickening leaves after erosion
         PlanetTectonics tect = null;
         if (plates) {
-            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gP, gT, wLat);
-            gRug = new float[N];
+            tect = PlanetTectonics.of(seed, supercontinent, gridE0, shift, gT);
             sea = tect.sea;
             gFloor = tect.floor.clone();
             for (int k = 0; k < N; k++) if (!(gFloor[k] == gFloor[k])) gFloor[k] = Math.min(gridE0[k], -200f);
-            float[] z = new float[N];
-            gBase = new float[N];
-            for (int k = 0; k < N; k++) {
-                z[k] = gridE0[k] > 0 ? tect.surface[k] : 0f;
-                gBase[k] = gridE0[k] > 0 ? tect.iso.platform[k] : 0f;
-            }
-            for (int g = 0; g < GH; g++)
-                for (int c = 0; c < GW; c++) {
-                    int k = g * GW + c;
-                    if (!land[k]) continue;
-                    // local relief over about 90 km
-                    float lo = z[k], hi = z[k];
-                    for (int dg = -1; dg <= 1; dg++)
-                        for (int dc = -1; dc <= 1; dc++) {
-                            int gg = Math.max(0, Math.min(GH - 1, g + dg)), q = gg * GW + Math.floorMod(c + dc, GW);
-                            if (!land[q]) continue;
-                            lo = Math.min(lo, z[q]);
-                            hi = Math.max(hi, z[q]);
-                        }
-                    gRug[k] = (float) smooth(150, 1100, hi - lo);
-                }
         }
         this.fromPlates = plates;
         this.tectGrids = tect != null ? new TectonicRelief.Grids(tect) : null;
@@ -404,6 +384,37 @@ final class PlanetOrogeny {
             aAct[k] = Math.min(1f, 1.5f * aAct[k]);
             aCol[k] = Math.min(1f, 1.7f * aCol[k]);
             aEsc[k] = Math.min(1f, 1.5f * aEsc[k]);
+        }
+
+        // ---- with the plates: uplift and erosion, the rocky coasts risen lately
+        if (tc != null) {
+            float[] up = new float[N];
+            for (int k = 0; k < N; k++) {
+                if (!land[k] || aCliff[k] < 0.05f || dist[k] > 400) continue;
+                double d = dist[k] / 120;
+                up[k] = (float) (aCliff[k] * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, noiseVec(k), 97))) * Math.exp(-d * d));
+            }
+            tc.erode(fineLand, gP, gT, wLat, up);
+            gFine = tc.fine;
+            gRug = new float[N];
+            gBase = new float[N];
+            float[] z = tc.surface;
+            for (int k = 0; k < N; k++) gBase[k] = gridE0[k] > 0 ? tc.iso.platform[k] : 0f;
+            for (int g = 0; g < GH; g++)
+                for (int c = 0; c < GW; c++) {
+                    int k = g * GW + c;
+                    if (!land[k]) continue;
+                    // local relief over about 90 km
+                    float lo = z[k], hi = z[k];
+                    for (int dg = -1; dg <= 1; dg++)
+                        for (int dc = -1; dc <= 1; dc++) {
+                            int gg = Math.max(0, Math.min(GH - 1, g + dg)), q = gg * GW + Math.floorMod(c + dc, GW);
+                            if (!land[q]) continue;
+                            lo = Math.min(lo, z[q]);
+                            hi = Math.max(hi, z[q]);
+                        }
+                    gRug[k] = (float) smooth(150, 1100, hi - lo);
+                }
         }
 
         // ---- belts along the margins
@@ -817,13 +828,32 @@ final class PlanetOrogeny {
     private double[] shapePlates(double col, double row, double[] pu, double open, double cliff) {
         double base = PlanetMap.bilinear(gBase, col, row);
         double env = PlanetMap.bilinear(gRange, col, row), plat = PlanetMap.bilinear(gPlat, col, row);
-        double a = 0;
+        double a = 0, fine = fine(col, row);
+        // (rivers, valleys and ridges at the hint's own resolution; the rocky coasts rose before they were cut)
+        if (fine > 0) env = fine - base;
         // a cliffed coast stands high from the shore on: a coastal upland of 100 to 500 m, uneven along the coast
-        if (cliff > 0.05) a = Math.max(a, cliff * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, pu, 97))) * (0.85 + 0.3 * sph(nH1, pu)) - Math.max(0, base + env));
+        else if (cliff > 0.05) a = Math.max(a, cliff * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, pu, 97))) * (0.85 + 0.3 * sph(nH1, pu)) - Math.max(0, base + env));
         double[] r = {a, env, Math.max(0, env), 0, 1, plat, 0};
         if (landforms != null && open > 1e-3) landforms.apply(col, row, pu, r);
         // (a province that replaces the plateau takes it out of the relief)
-        return new double[]{open * r[0], open * (r[1] - (plat - r[5])), cliff, open * r[3], r[4], open * r[6], base};
+        return new double[]{open * r[0], open * (r[1] - (plat - r[5])), cliff, open * r[3], r[4], open * r[6], base, fine > 0 ? 1 : 0};
+    }
+
+    /** The plates' eroded surface (m) at canonical (col, row), between its cells; 0 where there is none. */
+    private double fine(double col, double row) {
+        if (gFine == null) return 0;
+        double y = Math.max(0, Math.min(2 * PlanetMap.ZP, row + PlanetMap.ZP));
+        int x0 = (int) Math.floor(col), y0 = Math.min(2 * PlanetMap.ZP - 1, (int) y);
+        double fx = col - x0, fy = y - y0, sw = 0, s = 0;
+        for (int i = 0; i < 4; i++) {
+            double w = ((i & 1) == 0 ? 1 - fx : fx) * ((i & 2) == 0 ? 1 - fy : fy);
+            if (w <= 0) continue;
+            int e = gFine[(y0 + (i >> 1)) * PlanetMap.NC + Math.floorMod(x0 + (i & 1), PlanetMap.NC)];
+            if (e <= 0) continue;
+            sw += w;
+            s += w * e;
+        }
+        return sw > 1e-6 ? s / sw : 0;
     }
 
     /** How much of the relief a canonical row keeps, 0-1 (it fades out towards the polar regions). */
@@ -840,6 +870,11 @@ final class PlanetOrogeny {
     }
 
     private static double lift(double e0, double[] ab, double ga, double gb) {
+        if (ab.length > 7 && ab[7] > 0) {
+            // with the plates' eroded surface: it is the ground, down to the shore
+            double e = Math.max(1, ab[6] + ab[0] + ab[1] + ab[3]);
+            return e > 5600 ? 5600 + 1200 * Math.tanh((e - 5600) / 1200) : e;
+        }
         if (ab.length > 6) {
             // with the plates: the platform and its relief; the lowland field only keeps land land at the coast
             double c1 = 1 - Math.min(1, ab[2]);
