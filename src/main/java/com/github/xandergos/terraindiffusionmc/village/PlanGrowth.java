@@ -632,9 +632,10 @@ abstract class PlanGrowth extends PlanReach {
         if (bank != null) {
             if (bank[i] == 0) return -1;
             int far = 0;
-            for (Plot q : plots) if (!q.gone && q.type.counts() && bankAt(q.midX(), q.midZ()) == 2) far++;
-            if (bank[i] == 2) {
-                if (farShare <= 0 || k < 6 || far >= farShare * (k + 1)) return -1;
+            if (bank[i] > 1) for (Plot q : plots) if (!q.gone && q.type.counts() && bankAt(q.midX(), q.midZ()) == bank[i]) far++;
+            if (bank[i] > 1) {
+                double share = bank[i] == 2 ? farShare : thirdShare;
+                if (share <= 0 || k < 6 || far >= share * (k + 1)) return -1;
                 bias = 1.4;
             }
         }
@@ -1950,7 +1951,7 @@ abstract class PlanGrowth extends PlanReach {
     /** How long the street along the water is at {@code k} buildings. */
     private double wanted(int b, int k) {
         Quay q = quays.get(b);
-        return !q.river ? 34 + 2.4 * k : b == 0 ? 18 + 1.4 * k : farShare <= 0 ? 0 : 16 + 0.8 * k;
+        return !q.river ? 34 + 2.4 * k : b == 0 || b == 2 ? 18 + 1.4 * k : farShare <= 0 ? 0 : 16 + 0.8 * k;
     }
 
     Plot plotAt(int x, int z) {
