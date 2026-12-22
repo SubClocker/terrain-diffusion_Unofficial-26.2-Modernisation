@@ -274,10 +274,11 @@ public final class SettlementIndex {
         long k = key(cx, cz);
         Cand s = COAST.get(k);
         if (s != null) return s;
+        long world = stamp;
         int[] at = HarbourSites.coast(cx, cz);
         s = at == null ? NONE : c.at(at[0], at[1]);
         if (COAST.size() > 200_000) COAST.clear();
-        COAST.put(k, s);
+        if (world == stamp) COAST.put(k, s);   // (another world may have been opened meanwhile)
         return s;
     }
 
@@ -333,6 +334,7 @@ public final class SettlementIndex {
         long k = key(cx, cz);
         Cand s = STANDING.get(k);
         if (s != null) return s;
+        long world = stamp;
         Cand c = listed(cx, cz, cand(cx, cz));
         SiteSearch.Area area = area(cx, cz, c);
         float[] clim = SiteClimate.at(c.x + 0.5, c.z + 0.5, coarseBlocks());
@@ -346,7 +348,7 @@ public final class SettlementIndex {
         }
         s = site == null ? NONE : c.of(site.buildings()).at(site.x(), site.z());
         if (STANDING.size() > 20_000) STANDING.clear();
-        STANDING.put(k, s);
+        if (world == stamp) STANDING.put(k, s);
         return s;
     }
 
@@ -418,19 +420,45 @@ public final class SettlementIndex {
     }
 
     /**
+     * What is known so far of where a listed settlement stands: not decided yet, or {@code place} as {@link #onGround}
+     * gives it (null: there is no place for it).
+     */
+    public record Standing(boolean decided, Placed place) {
+    }
+
+    /** {@link #onGround} as far as somebody asked already. Never waits and starts no work: for maps, from any thread. */
+    public static Standing peek(Placed p) {
+        checkStamp();
+        Cand c = STANDING.get(p.s.id);
+        return c == null ? new Standing(false, null)
+                : new Standing(true, c == NONE ? null : new Placed(toSettlement((int) (p.s.id >> 32), (int) p.s.id, c), p.shiftX));
+    }
+
+    /**
      * Settlements listed in the block rectangle [x0, x1) x [z0, z1), in that frame; {@link #onGround} tells where they
      * stand. In cold country this may wait for the terrain models, {@link #inland} never does.
      */
     public static List<Placed> in(int x0, int z0, int x1, int z1) {
-        return in(x0, z0, x1, z1, true);
+        return in(x0, z0, x1, z1, Sea.ALL);
     }
 
     /** {@link #in} without the fishing places: the settlements that roads join, at their road nodes. Never waits for the terrain models. */
     public static List<Placed> inland(int x0, int z0, int x1, int z1) {
-        return in(x0, z0, x1, z1, false);
+        return in(x0, z0, x1, z1, Sea.NONE);
     }
 
-    private static List<Placed> in(int x0, int z0, int x1, int z1, boolean sea) {
+    /**
+     * {@link #inland} and those fishing places of {@link #in} that are known already because ground was made near them.
+     * Never waits for the terrain models: for maps.
+     */
+    public static List<Placed> known(int x0, int z0, int x1, int z1) {
+        return in(x0, z0, x1, z1, Sea.KNOWN);
+    }
+
+    /** Which fishing places a list holds. */
+    private enum Sea { NONE, KNOWN, ALL }
+
+    private static List<Placed> in(int x0, int z0, int x1, int z1, Sea sea) {
         List<Placed> out = new ArrayList<>();
         if (!enabled()) return out;
         checkStamp();
@@ -439,11 +467,15 @@ public final class SettlementIndex {
             for (int ux = Math.floorDiv(x0, C); ux <= Math.floorDiv(x1 - 1, C); ux++) {
                 int wx = wrapCell(ux);
                 Cand c = cand(wx, uz);
-                if (c == NONE || c.sea() && !sea) continue;
-                if (c.sea() && (c = onCoast(wx, uz, c)) == NONE) continue;
+                if (c == NONE || c.sea() && sea == Sea.NONE) continue;
+                if (c.sea()) {
+                    if (sea == Sea.KNOWN && !Boolean.TRUE.equals(KEPT.get(key(wx, uz)))) continue;
+                    c = sea == Sea.KNOWN ? COAST.get(key(wx, uz)) : onCoast(wx, uz, c);
+                    if (c == null || c == NONE) continue;
+                }
                 int shift = (ux - wx) * C, px = c.x + shift;
                 if (px < x0 || px >= x1 || c.z < z0 || c.z >= z1) continue;
-                if (!kept(wx, uz)) continue;
+                if (!(c.sea() && sea == Sea.KNOWN) && !kept(wx, uz)) continue;
                 out.add(new Placed(toSettlement(wx, uz, c), shift));
             }
         return out;
