@@ -3,6 +3,7 @@ package com.github.xandergos.terraindiffusionmc.client.surf;
 import com.github.xandergos.terraindiffusionmc.client.surf.WakeObstacles.Grid;
 import com.github.xandergos.terraindiffusionmc.client.surf.WakeObstacles.Thing;
 import com.github.xandergos.terraindiffusionmc.hydro.WakeFlow;
+import com.github.xandergos.terraindiffusionmc.hydro.WakeShelter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -207,10 +208,26 @@ public class WakeCheck {
         check(l.size() == 2 && l.get(1).u < 0.7 * l.get(0).u, "the rock behind another one gets %.2f m/s, the first %.2f", l.get(1).u, l.get(0).u);
     }
 
+    private static double lee(double x, double z, double dx, double dz, WakeShelter.Look l) {
+        return WakeShelter.slack(x, z, dx, dz, 4, l);
+    }
+
     private static void slack() {
         check(Math.abs(WakeFlow.head(2.5) - 0.319) < 0.001, "the water stands up by U^2 / 2g: %.3f at 2.5 m/s", WakeFlow.head(2.5));
         check(WakeFlow.deficit(1, 0, 1, 4) > 0.9 && WakeFlow.deficit(1, 3, 1, 4) == 0, "slack right behind a rock, none beside it");
         check(WakeFlow.deficit(20, 0, 1, 4) < 0.3 && WakeFlow.deficit(20, 0, 1, 4) > 0.05, "20 widths down %.2f is still missing", WakeFlow.deficit(20, 0, 1, 4));
         check(WakeFlow.shedding(1, 3) > 0.9 && WakeFlow.shedding(30, 1) < 0.4, "a rock sheds eddies, a wide thing in shallow water hardly");
+        // what a swimmer feels: one rock at (10, 10), a pier 3 wide at (10, 30), a post at (10, 50); water along +x and askew
+        WakeShelter.Look l = (x, z, b) -> {
+            boolean post = x == 10 && z == 50;
+            b[0] = b[2] = post ? 0.375 : 0;
+            b[1] = b[3] = post ? 0.625 : 1;
+            return x == 10 && z == 10 || post || x == 10 && z >= 30 && z < 33;
+        };
+        double rock = lee(12, 10.5, 1, 0, l), beside = lee(12, 13, 1, 0, l), before = lee(8, 10.5, 1, 0, l), pier = lee(16, 31.5, 1, 0, l), one = lee(16, 10.5, 1, 0, l), post = lee(12, 50.5, 1, 0, l);
+        check(rock > 0.9 && beside == 0 && before == 0, "a swimmer a block behind a rock misses %.2f of the current, beside it %.2f, before it %.2f", rock, beside, before);
+        check(pier > one && post < rock && post > 0, "more behind a wider pier (%.2f, a rock %.2f at the same place), less behind a post (%.2f)", pier, one, post);
+        double r = Math.sqrt(0.5), askew = lee(10.5 + 2 * r, 10.5 + 2 * r, r, r, l);
+        check(askew > 0.8, "the same where the river runs askew: %.2f", askew);
     }
 }
