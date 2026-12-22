@@ -133,7 +133,7 @@ final class CoastEvolution {
         int wi0 = bi * B - B / 2 - MG, wj0 = bj * B - B / 2 - MG;
         if (!mayHaveCoast(p, wi0, wj0)) return NONE;
         float[] z = p.computeElevRaw(wi0, wj0, wi0 + N, wj0 + N);
-        float[] clim = p.getClimateBase(wi0, wj0, wi0 + N, wj0 + N);
+        float[] clim = p.getReliefClimateBase(wi0, wj0, wi0 + N, wj0 + N);
         long t = System.nanoTime();
         float[] d = core(z, clim, wi0, p.planet() != null, p.glacialSeed());
         CORE_NANOS.add(System.nanoTime() - t);

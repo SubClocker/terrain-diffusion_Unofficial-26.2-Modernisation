@@ -85,7 +85,7 @@ Open **Terrain Diffusion Settings**:
 - from **Mod Menu**: the mod is listed as **terrain-diffusion-mc**; click **Configure**;
 - or with the key bind **Open Terrain Diffusion settings** (unbound by default, see [Key binds](#key-binds)).
 
-The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server.
+The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server. The exception is **Deep snow**, below the buttons: it is kept in `config/terrain-diffusion-mc.properties` and counts for the worlds you open next (see [[Weather and Climate]]).
 
 ### Weather Display
 
@@ -177,6 +177,7 @@ Natural ground as one rounded surface, with collision on it or without; see [[Sm
 |---|---|---|---|
 | Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
 | Wind Arrows | on / off | off | The same as the Wind button on the map |
+| Cloud Cover | on / off | off | The same as the Cloud cover button on the map |
 | Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
 
 ## Key binds
@@ -257,6 +258,8 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `spawn_search.initial_size` | `16` | Spawn search: starts with a square this many coarse pixels wide around (0, 0)... |
 | `spawn_search.max_size` | `128` | ...and grows by 8 each try up to this size, looking for land |
 | `weather.regional` | `true` | Regional weather in Terrain Diffusion worlds. `false`: vanilla's single world-wide weather (no weather display, no shader weather, no map layers). |
+| `weather.snowpack` | `true` | Snow as deep as a snowpack model has it for the place and date. `false`: a thin layer where it snows. Also **Deep snow** on the first page of the settings; read when a world is opened. |
+| `weather.snowpack.max_layers` | `8` | The most snow layers on even ground (1 to 8; with 8, a full block, hollows hold up to twice as much). |
 | `weather.stage.3` | `on` | Layered winds of the weather simulation (thermal wind, Ekman boundary layer); `off`: the middle and high cloud move 1.3 and 1.7 times as fast as the low cloud, as before. See [[Weather and Climate]]. |
 | `weather.stage.4` | `off` | **Experimental.** `on`: cloud and precipitation physics of the weather simulation and the cloud type from the air's state, instead of the earlier relaxation rules (5 and 6 need it). Its rain does not yet match the climate maps region by region, see [[Weather and Climate]]. |
 | `weather.stage.5` | `off` | **Experimental** (needs 4). Orographic rain and rain shadows from the Smith-Barstad model. |
@@ -279,15 +282,16 @@ World options (scale, rivers, azonal biome switches) are not in either file: the
 
 ## JourneyMap weather layers
 
-With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets three buttons on the left, in a column just right of JourneyMap's zoom buttons:
+With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets four buttons on the left, in a column just right of JourneyMap's zoom buttons:
 
 | Button | What it does |
 |---|---|
 | **Temperature** | Colours the map by the air temperature |
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
+| **Cloud cover** | Draws the clouds as a satellite sees them: thick cloud white, thin cirrus faint, storm anvils brightest. The rafts of altocumulus stand where the sky of a patched shader pack has them |
 
-Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind can be added to either. The buttons and the Map page of the settings change the same settings.
+Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind and Cloud cover can be added to either. The buttons and the Map page of the settings change the same settings.
 
 **Temperature colours** (in your temperature unit on the legend):
 
@@ -368,7 +372,7 @@ Each layer that has a scale shows a legend in the bottom right. Temperatures, ra
 
 **Weather now.** The *Weather now* section shows the game date and time the weather layers show, where they come from, a **Refresh** button (**Shift+R**) and **Auto-update** (every 30 s). Without an open world the clock runs from a fixed start and the **−6 h … +1 d** buttons step it.
 
-- **Clouds now**: low, mid and high cloud cover as seen from space (white by optical thickness), by level (low orange, mid green, high blue) or by cloud type (the WMO genus: cumulus, stratocumulus, cumulonimbus, cirrus…), chosen under the layer.
+- **Clouds now**: low, mid and high cloud cover as seen from space (white by optical thickness), by level (low orange, mid green, high blue) or by cloud type (the WMO genus: cumulus, stratocumulus, cumulonimbus, cirrus…), chosen under the layer. The amount of cloud is the weather's, the same as in the sky; single clouds and rafts do not stand exactly where the sky has them (the rafts of altocumulus under the Cloud cover button of the in-game map do).
 - **Temperature now (2 m)**, **Wind now (10 m)** (speed in colour plus arrows pointing downwind, coloured by speed), **Precipitation now** (rain and snow in mm/h, sleet and freezing rain pink, thunderstorms magenta).
 - **Day & night**: the day side clear, the terminator orange, then civil (0 to −6°), nautical (−6 to −12°) and astronomical (−12 to −18°) twilight and night, from the mod's sun (`SunModel`). On a planet the sun stands at each place's latitude and **local solar time = world clock + longitude / 15 hours** (east ahead; longitude 0 keeps the clock's time), so the terminator is a real one that sweeps west as the day goes on. On an endless world the sun uses the climate's effective latitude and the one world clock.
 - **Time zones** (planet worlds): 24 nautical zones of 15°, centred on multiples of 15°, in alternating tints, offset = round(longitude / 15) hours (UTC−12 … UTC+12; +12 and −12 share the zone at the date line). The date line at ±180° is red; each zone is labelled with its offset and its clock now (and its date where it differs from UTC's). The day, twilights and night of the moment are drawn over the zones. The date changes at local 06:00, when Minecraft's day starts. An endless world has no longitude, so the layer is disabled there: one clock is shared everywhere.

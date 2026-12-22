@@ -149,6 +149,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.indoor.IndoorClimate.register();
         com.github.xandergos.terraindiffusionmc.body.BodyService.register();
         com.github.xandergos.terraindiffusionmc.weather.WindHazards.init();
+        com.github.xandergos.terraindiffusionmc.weather.snow.SnowBlocks.init();
         WeatherSounds.register();
 
         ServerLevelEvents.LOAD.register((server, world) -> {
@@ -224,7 +225,13 @@ public class TerrainDiffusionMc implements ModInitializer {
                 Math.hypot(l.wind().u(), l.wind().v()), compassFrom(l.wind().u(), l.wind().v()), l.wind().gustiness(),
                 l.wind().enclosed() ? " (enclosed)" : l.wind().roofed() ? " (under cover)" : "",
                 Math.hypot(s.windU(), s.windV()), compassFrom(s.windU(), s.windV()));
-        src.sendSuccess(() -> Component.literal(msg), false);
+        var snow = new com.github.xandergos.terraindiffusionmc.weather.snow.SnowSource.Snow();
+        boolean lies = com.github.xandergos.terraindiffusionmc.weather.snow.Snowpack.source().at(src.getPosition().x * mpb,
+                src.getPosition().z * mpb, (src.getPosition().y - com.github.xandergos.terraindiffusionmc.world.HeightConverter
+                        .seaLevel()) * mpb, snow) && snow.sweMm >= 0.5f;
+        String lie = lies ? String.format("; snow on open ground %.0f cm deep (%.0f mm of water), %.1f mm/h melting",
+                snow.depthM * 100, snow.sweMm, snow.meltMmH) : "";
+        src.sendSuccess(() -> Component.literal(msg + lie), false);
         return 1;
     }
 

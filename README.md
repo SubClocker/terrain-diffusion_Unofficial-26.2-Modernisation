@@ -304,8 +304,12 @@ Instead of vanilla's single world-wide weather, weather in a Terrain Diffusion o
 - Warm and cold spells, cooling by rain and the day-night swing change the temperature on top of the season.
 - In the mod's biomes **snow falls at about 1 °C and below** (the same temperature the weather display shows), so
   winter brings snow where it is cold; **lakes and rivers freeze only on cold days** (a day's mean of −2 °C or below, or
-  a hard frost of −5 °C). Snow layers **melt again** above about 3 °C, lake ice once the day's mean is above 0 °C as well
-  (only ice lying on or beside water, so ice you place on dry ground stays).
+  a hard frost of −5 °C), and thaw again above about 3 °C once the day's mean is above 0 °C (only ice lying on or beside
+  water, so ice you place on dry ground stays).
+- **Snow on the ground is as deep as a real snowpack**: it deepens through storms, settles, and melts from the valleys
+  up in spring, later on shaded slopes and under trees. New land comes with the snow of its place and date. Crops and
+  buildings are not buried. Switch: **Deep snow** in the settings; details in
+  [Weather and Climate](wiki/Weather-and-Climate.md#snow-on-the-ground).
 - Rain, snow cover and lightning are decided per place. The sky, rain and snow, and vanilla clouds follow the weather
   around you. **Clouds drift with the real wind at their height** (10 m/s carries them 12 km of the world per game
   day at every world scale); the weather also works out the middle and high layers' own winds for shader packs.
@@ -687,6 +691,11 @@ spawn_search.max_size=128
 # place's climate; warm and cold spells move the snow line. Set to false for vanilla's single
 # world-wide weather. (/weather still overrides it everywhere for the command's duration.)
 weather.regional=true
+
+# Snowpack in Terrain Diffusion worlds with regional weather: snow deepens through a storm, settles, and melts from the
+# valleys up as the year warms. Set to false for a thin layer where it snows, as vanilla.
+weather.snowpack=true
+weather.snowpack.max_layers=8
 ```
 
 `inference.device=gpu` uses DirectML on the `-windows` build and CUDA on the `-cuda` build; the CPU build uses `auto`.
@@ -903,6 +912,11 @@ plausible; please report anything odd.
   ([UNC-CECL/brie](https://github.com/UNC-CECL/brie), MIT licence, copyright 2023 Katherine Anarde), with the barrier
   model of Lorenzo-Trueba and Ashton (2014). Switch: `worldgen.barrier_islands` (off by default). See
   [Barrier Islands](wiki/Barrier-Islands.md).
+- **Snowpack**: the depth of the snow comes from a Java translation of **SNOW-17**, the snow accumulation and ablation
+  model of the US National Weather Service by Eric A. Anderson (1973, 2006), from the Fortran of
+  [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17) (Apache License 2.0), with the snow depth of Victor Koren. Snow
+  caught by trees after Hedstrom and Pomeroy (1998) and Roesch et al. (2001). Switch: `weather.snowpack` (on by
+  default).
 - **Photon** is by Benjamin Stott ([sixthsurge](https://github.com/sixthsurge/photon)) and is under
   [its own licence](https://github.com/sixthsurge/photon/blob/main/LICENSE); this fork ships none of its code and only
   patches a copy on your computer.
@@ -915,6 +929,9 @@ headers:
 - `explorer/Colormaps.java`: colour tables from matplotlib, under the matplotlib licence.
 - `hydro/MeanderModel.java`: after meanderpy, Copyright (c) Zoltán Sylvester, Apache License 2.0
   (http://www.apache.org/licenses/LICENSE-2.0); changes from meanderpy are described in the file.
+- `weather/snow/Snow17.java`: a Java translation of SNOW-17 from [NOAA-OWP/snow17](https://github.com/NOAA-OWP/snow17),
+  Apache License 2.0 (http://www.apache.org/licenses/LICENSE-2.0), by Eric Anderson, Victor Koren, Qingyun Duan and Andy
+  Wood; changes from the Fortran are described in the file.
 - `hydro/DeltaRCM.java`: deltas after [pyDeltaRCM](https://github.com/DeltaRCM/pyDeltaRCM) (MIT License; Moodie et al.
   2021, JOSS; Liang et al. 2015, Earth Surface Dynamics), an independent reduced-complexity rewrite.
 - `lem/LandscapeEvolution.java` (optional landscape-evolution pass, `worldgen.landscape_evolution`): a Java

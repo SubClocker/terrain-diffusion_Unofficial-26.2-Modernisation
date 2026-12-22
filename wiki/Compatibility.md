@@ -91,6 +91,7 @@ If you already use a mod for one of these, expect the two to overlap or disagree
 ### Distant Horizons
 
 - The mod reads Distant Horizons' render distance (and whether it draws at all) to request weather that far, so clouds, storms and rain shafts reach the edge of Distant Horizons' terrain, with cloud shadows on it.
+- Its far terrain carries the snow of the day it was made or last loaded: far slopes catch up with the season when you come near.
 - This needs a shader pack that draws the weather (the standalone pack or patched Photon). Without Iris, Distant Horizons works as usual.
 
 ### Voxy
