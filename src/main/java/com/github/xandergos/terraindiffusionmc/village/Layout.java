@@ -34,6 +34,8 @@ final class Layout {
     final byte[] stair;
     /** Where a street column lies on its street: distance along it and signed distance from its middle. */
     final float[] along, off;
+    /** A column at an odd level where nothing shows of the half step ({@link Paving#rows}). */
+    final boolean[] flat;
     /** Something stands here. */
     final boolean[] taken;
     final Overlay o;
@@ -59,6 +61,7 @@ final class Layout {
         along = new float[n];
         off = new float[n];
         taken = new boolean[n];
+        flat = new boolean[n];
         top = new BlockState[n];
         half = new BlockState[n];
         fill = new BlockState[n];
@@ -74,7 +77,7 @@ final class Layout {
         n.trees = trees;
         for (int z = 0; z < t.h; z++) {
             int from = z * t.w, to = b.i(t.x0, t.z0 + z);
-            Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
+            Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.top, n.half, n.fill};
             for (int k = 0; k < a.length; k++) System.arraycopy(a[k], from, c[k], to, t.w);
         }
         return n;
@@ -104,7 +107,7 @@ final class Layout {
         n.now = now;
         n.sill = sill;
         n.trees = trees;
-        Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.top, n.half, n.fill};
+        Object[] a = {kind, lv, owner, age, reserved, stair, along, off, taken, flat, top, half, fill}, c = {n.kind, n.lv, n.owner, n.age, n.reserved, n.stair, n.along, n.off, n.taken, n.flat, n.top, n.half, n.fill};
         for (int k = 0; k < a.length; k++) System.arraycopy(a[k], 0, c[k], 0, kind.length);
         return n;
     }
@@ -134,6 +137,7 @@ final class Layout {
         this.half[i] = half;
         this.fill[i] = fill;
         this.stair[i] = 0;
+        this.flat[i] = false;
     }
 
     /** First free block above the walking surface (a slab counts as a block), the natural ground where nothing is laid. */
@@ -190,7 +194,7 @@ final class Layout {
                 BlockState s = top[i];
                 boolean odd = (lv[i] & 1) != 0;
                 BlockState slab = half[i];
-                if (odd && slab == null && walk(k)) {
+                if (odd && slab == null && walk(k) && !flat[i]) {
                     // earth and gravel: level ground, with a stone sill only where the next step goes up
                     boolean up = false;
                     for (int d = 0; d < 4 && !up; d++) {

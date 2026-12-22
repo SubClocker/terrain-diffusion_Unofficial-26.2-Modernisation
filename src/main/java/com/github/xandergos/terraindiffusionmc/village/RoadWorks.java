@@ -85,7 +85,9 @@ final class RoadWorks {
         for (RoadTile.Way w : ways) things(w);
         for (RoadTile.Way w : ways) ditches(w);
         for (RoadTile.Way w : ways) sides(w);
-        Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0);
+        for (RoadTile.Way w : ways) Paving.rows(l, w.r, w.order + 1, Layout.STREET, pals[w.order].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[w.order].settSlab());
+        if (!ways.isEmpty()) Paving.sills(l, pals[ways.get(0).order].arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : stones[ways.get(0).order].settSlab());
+        Earthworks.run(l, ways.isEmpty() ? null : pals[0], tile.x0 * 31L + tile.z0, false, false);
         l.emit();
         return l.o.bake();
     }

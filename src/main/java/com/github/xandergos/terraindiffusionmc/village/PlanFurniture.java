@@ -28,40 +28,193 @@ abstract class PlanFurniture extends PlanRenewal {
 
     // ============================================================================================ surfaces
 
+    /** Where the last house, gate or side street of an open end lies: from there on it is a cart track. */
+    private double last(Way w) {
+        double last = 14;
+        for (Way.Front g : w.fronts) last = Math.max(last, g.a1 + 5);
+        for (double[] m : w.mouths) last = Math.max(last, m[0] + 5);
+        return last;
+    }
+
+    private static boolean track(Way w) {
+        return w.link == null && !w.joined && w.rank == 0;
+    }
+
+    private Paving.Style style(Way w) {
+        return streetStyle(w.rank, w.r.p.half);
+    }
+
+    /**
+     * Lets the carriageway of a rich town's streets down by half a block between its footways. The footway keeps the level
+     * of the ground and of the doors, and both climb at the same places. Where a lane comes in the kerb is let down too.
+     * A street that runs aslant to the blocks keeps its carriageway level with the footways, for its kerb would be a saw;
+     * there a line of other stones marks the edge.
+     */
+    void kerbs() {
+        for (Way w : ways) {
+            Paving.Style st = style(w);
+            if (st.inner() <= 0) continue;
+            Route r = w.r;
+            int[] steep = Paving.steps(r, true)[1];
+            double end = track(w) ? last(w) - 1 : r.length() + 9;
+            boolean[] low = new boolean[r.n];
+            int straight = 0;
+            for (int i = 0; i < r.n; i++) if (Math.min(Math.abs(Math.sin(r.heading(i))), Math.abs(Math.cos(r.heading(i)))) < 0.3) straight++;
+            boolean sunk = straight > 0.72 * r.n;
+            for (int i = 0; i < r.n; i++) {
+                low[i] = sunk && r.s[i] > w.begins + (w.link == null ? -1 : 1) && r.s[i] < end && r.halfAt(i) >= st.inner() + 0.55;
+                for (int k = Math.max(0, i - 4); k <= Math.min(r.n - 1, i + 4) && low[i]; k++) if (steep[k] != 0 || Math.abs(k - i) < 3 && r.spanAt(k) != null) low[i] = false;
+            }
+            // 1 carriageway, 2 footway
+            byte[] m = new byte[l.kind.length];
+            List<Integer> on = new ArrayList<>();
+            for (int i = 0; i < l.kind.length; i++) {
+                if (l.owner[i] != w.owner || l.kind[i] != Layout.STREET || l.stair[i] != 0) continue;
+                m[i] = (byte) (Math.abs(l.off[i]) <= st.inner() ? 1 : 2);
+                on.add(i);
+            }
+            // no teeth in the kerb: a column goes with the three that stand round it
+            for (int round = 0; round < 2; round++)
+                for (int i : on) {
+                    int x = i % t.w, z = i / t.w, n = 0;
+                    if (x == 0 || z == 0 || x == t.w - 1 || z == t.h - 1) continue;
+                    for (int j : new int[]{i + 1, i - 1, i + t.w, i - t.w}) if (m[j] == 3 - m[i]) n++;
+                    if (n >= 3) m[i] = (byte) (3 - m[i]);
+                }
+            // where the way is hardly wider than its carriageway, a few stones of footway would lie there like lost ones
+            boolean[] seen = new boolean[m.length];
+            for (int i : on) {
+                if (m[i] != 2 || seen[i]) continue;
+                List<Integer> part = new ArrayList<>(List.of(i));
+                seen[i] = true;
+                for (int q = 0; q < part.size(); q++) for (int j : new int[]{part.get(q) + 1, part.get(q) - 1, part.get(q) + t.w, part.get(q) - t.w})
+                    if (j >= 0 && j < m.length && m[j] == 2 && !seen[j]) {
+                        seen[j] = true;
+                        part.add(j);
+                    }
+                if (part.size() < 9) for (int j : part) m[j] = 1;
+            }
+            for (int i : on) {
+                boolean down = m[i] == 1, kerb = false;
+                for (int j : new int[]{i + 1, i - 1, i + t.w, i - t.w}) if (j >= 0 && j < m.length && m[j] == 1) kerb = m[i] == 2;
+                if (!down) for (double[] q : w.mouths) if (Math.abs(q[0] - l.along[i]) < 2.1 && q[1] * l.off[i] > 0) down = true;
+                if (down && low[near(r, l.along[i])]) l.lv[i]--;
+                int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
+                if (kerb || down && m[i] == 2) l.surface(x, z, stones.drain(), stones.drainSlab(), Things.s(Blocks.DIRT));
+                else if (m[i] == 2) {
+                    if (l.top[i] != stones.mossy()) l.surface(x, z, stones.flag(), stones.flagSlab(), Things.s(Blocks.DIRT));
+                } else if (l.top[i] == stones.flag()) l.surface(x, z, stones.sett(), stones.settSlab(), Things.s(Blocks.DIRT));
+            }
+            // no single stone left standing in the carriageway, none missing in the kerb
+            for (int round = 0; round < 3; round++)
+                for (int i : on) {
+                    int x = i % t.w, z = i / t.w, up = 0, down = 0;
+                    if (x == 0 || z == 0 || x == t.w - 1 || z == t.h - 1) continue;
+                    for (int j : new int[]{i + 1, i - 1, i + t.w, i - t.w}) if (Layout.walk(l.kind[j])) if (l.lv[j] > l.lv[i]) up++; else if (l.lv[j] < l.lv[i]) down++;
+                    if (down >= 3) l.lv[i]--;
+                    else if (up >= 3) l.lv[i]++;
+                }
+        }
+    }
+
+    /**
+     * Where a street along the water meets the head of a bridge it goes on across it: the quay climbs to the deck, half a
+     * block at a time, and the parapet leaves a gap as wide as the quay.
+     */
+    void bridgeheads() {
+        int w = t.w, n = w * t.h;
+        List<int[]> meet = new ArrayList<>();   // column of the parapet, of the quay, of the carriageway
+        for (int i = w; i < n - w; i++) {
+            if (l.kind[i] != Layout.BRIDGE) continue;
+            for (int d : new int[]{1, -1, w, -w})
+                if (l.kind[i + d] == Layout.QUAY && l.kind[i - d] == Layout.BRIDGE && l.kind[i - 2 * d] == Layout.BRIDGE && Math.abs(l.lv[i - d] - l.lv[i + d]) <= 7) meet.add(new int[]{i, i + d, i - d});
+        }
+        if (meet.isEmpty()) return;
+        // how far a column is from the next door: there the quay stays as it is
+        int[] free = new int[n], to = new int[n];
+        java.util.Arrays.fill(free, 9);
+        java.util.ArrayDeque<Integer> q = new java.util.ArrayDeque<>();
+        for (int i = w; i < n - w; i++) {
+            if (!quay(i)) continue;
+            for (int d : new int[]{1, -1, w, -w}) if (l.kind[i + d] == Layout.PLOT || l.kind[i + d] == Layout.KERB) free[i] = 0;
+            if (free[i] == 0) q.add(i);
+        }
+        while (!q.isEmpty()) {
+            int i = q.poll();
+            for (int d : new int[]{1, -1, w, -w}) if (i + d >= 0 && i + d < n && quay(i + d) && free[i + d] > free[i] + 1) {
+                free[i + d] = free[i] + 1;
+                q.add(i + d);
+            }
+        }
+        // the level a column should have for a climb of half a block to each column
+        short[] was = l.lv.clone();
+        java.util.Arrays.fill(to, Integer.MIN_VALUE);
+        for (int sign = 1; sign >= -1; sign -= 2) {
+            java.util.Arrays.fill(to, Integer.MIN_VALUE);
+            for (int[] m : meet) if (sign * (was[m[2]] - was[m[1]]) > 1) {
+                to[m[1]] = Math.max(to[m[1]], sign * was[m[2]] - 1);
+                q.add(m[1]);
+            }
+            while (!q.isEmpty()) {
+                int i = q.poll();
+                for (int d : new int[]{1, -1, w, -w}) {
+                    int j = i + d;
+                    if (j < 0 || j >= n || !quay(j) || to[j] >= to[i] - 1 || to[i] - 1 <= sign * was[j]) continue;
+                    to[j] = to[i] - 1;
+                    q.add(j);
+                }
+            }
+            for (int i = 0; i < n; i++) if (to[i] != Integer.MIN_VALUE) l.lv[i] = (short) (was[i] + sign * Math.max(0, Math.min(free[i], to[i] - sign * was[i])));
+        }
+        for (int[] m : meet) {
+            int L = l.lv[m[2]], x = t.x0 + m[0] % w, z = t.z0 + m[0] / w, ix = t.x0 + m[2] % w, iz = t.z0 + m[2] / w, y = L >> 1;
+            BlockState way = l.o.get(ix, y - 1, iz), half = (L & 1) != 0 ? l.o.get(ix, y, iz) : null;
+            if (Math.abs(L - l.lv[m[1]]) > 1 || way == null) continue;
+            l.o.set(x, y - 1, z, way);
+            for (int k = 0; k < 4; k++) l.o.set(x, y + k, z, k == 0 && half != null ? half : Overlay.AIR);
+            l.lv[m[0]] = (short) L;
+        }
+    }
+
+    private boolean quay(int i) {
+        return l.kind[i] == Layout.QUAY || l.kind[i] == Layout.QUAY_EDGE;
+    }
+
+    /** The sample of a line nearest to an arc measured from its beginning. */
+    private static int near(Route r, double at) {
+        int i = r.nearestArc(at);
+        while (i > 0 && Math.abs(r.s[i - 1] - at) < Math.abs(r.s[i] - at)) i--;
+        while (i < r.n - 1 && Math.abs(r.s[i + 1] - at) < Math.abs(r.s[i] - at)) i++;
+        return i;
+    }
+
     /** Roads keep their country surface up to the first houses; the square gets its paving. */
     void relay() {
         for (Way w : ways) {
-            if (w.link == null || w.begins <= 0) continue;
-            Paving.Style st = roadStyle(w.link, w.r.p.half);
-            for (int i = 0; i < l.kind.length; i++)
-                if (l.owner[i] == w.owner && l.kind[i] == Layout.STREET && l.stair[i] == 0 && l.along[i] < w.begins && !t.marsh[i])
-                    Paving.lay(l, t.x0 + i % t.w, t.z0 + i / t.w, st, l.along[i], l.off[i], 0.2);
-        }
-        // a street that ends in the fields is a cart track from the last door on
-        Paving.Style track = new Paving.Style(Paving.Kind.TRAIL, 1.4, false, false, 0.6, damp, stones, pal, s.seed());
-        for (Way w : ways) {
-            if (w.link != null || w.joined || w.rank != 0) continue;
-            double last = 14;
-            for (Way.Front g : w.fronts) last = Math.max(last, g.a1 + 5);
-            for (double[] m : w.mouths) last = Math.max(last, m[0] + 5);
-            for (int i = 0; i < l.kind.length; i++)
-                if (l.owner[i] == w.owner && l.kind[i] == Layout.STREET && l.stair[i] == 0 && l.along[i] > last && !t.marsh[i])
-                    Paving.lay(l, t.x0 + i % t.w, t.z0 + i / t.w, track, l.along[i], l.off[i], 0.3);
-        }
-        // the footway is let down where a lane comes in, so that carts can turn
-        for (Way w : ways) {
-            Paving.Style st = streetStyle(w.rank, w.r.p.half);
-            if (st.walk() <= 0 || w.mouths.isEmpty()) continue;
+            boolean road = w.link != null && w.begins > 0;
+            if (!road && !track(w)) continue;
+            // a street that ends in the fields is a cart track from the last door on
+            Paving.Style st = road ? roadStyle(w.link, w.r.p.half) : new Paving.Style(Paving.Kind.TRAIL, 1.4, false, false, 0.6, damp, stones, pal, s.seed());
+            double last = road ? 0 : last(w);
             for (int i = 0; i < l.kind.length; i++) {
-                if (l.owner[i] != w.owner || l.kind[i] != Layout.STREET || l.stair[i] != 0) continue;
-                Paving.Style at = st.wide(w.r.halfAt(w.r.nearestArc(l.along[i])));
-                if (!at.footway(l.off[i])) continue;
-                for (double[] m : w.mouths) if (Math.abs(m[0] - l.along[i]) < 2.1 && m[1] * l.off[i] > 0) {
-                    l.lv[i]--;
-                    l.surface(t.x0 + i % t.w, t.z0 + i / t.w, stones.drain(), stones.drainSlab(), Things.s(Blocks.DIRT));
-                    break;
-                }
+                if (l.owner[i] != w.owner || l.kind[i] != Layout.STREET || l.stair[i] != 0 || t.marsh[i] || (road ? l.along[i] >= w.begins : l.along[i] <= last)) continue;
+                Paving.lay(l, t.x0 + i % t.w, t.z0 + i / t.w, st, l.along[i], l.off[i], road ? 0.2 : 0.3, Paving.climb(w.r, near(w.r, l.along[i]), 5));
             }
+        }
+        // stone where stone is at hand or there is money, planks pegged into the ground elsewhere
+        BlockState slab = paved || pal.tradition() == Tradition.HIGHLAND || pal.tradition() == Tradition.NORTH_COAST ? stones.settSlab() : pal.arid() ? Things.s(Blocks.MUD_BRICK_SLAB) : pal.woodSlab();
+        for (Way w : ways) Paving.rows(l, w.r, w.owner, Layout.STREET, slab);
+        Paving.sills(l, slab);
+        aprons();
+        // a trodden place before a house ends in stones where the lane lies lower
+        for (int i = t.w; i < l.kind.length - t.w; i++) {
+            boolean way = l.kind[i] == Layout.STREET && l.stair[i] == 0 && l.top[i] != null && (l.top[i].is(Blocks.DIRT_PATH) || l.top[i].is(Blocks.GRASS_BLOCK) || l.top[i].is(Blocks.COARSE_DIRT) || l.top[i].is(Blocks.GRAVEL));
+            if (!way && l.kind[i] != Layout.KERB && (l.kind[i] != Layout.YARD || l.fill[i] == null) || l.half[i] != null || l.taken[i] && l.kind[i] == Layout.YARD) continue;
+            boolean edge = false;
+            for (int j : new int[]{i + 1, i - 1, i + t.w, i - t.w}) if (Layout.walk(l.kind[j]) && l.half[j] == null && l.lv[i] + (l.flat[i] ? 1 : 0) - l.lv[j] - (l.flat[j] ? 1 : 0) >= 2) edge = true;
+            int x = t.x0 + i % t.w, z = t.z0 + i / t.w;
+            if (edge && way) l.top[i] = Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, l.lv[i] >> 1, z);
+            else if (edge) l.surface(x, z, Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, l.lv[i] >> 1, z), null, pal.rubble());
         }
         if (!hasSquare()) return;
         for (int z = qz0; z < qz0 + qh; z++)
@@ -70,11 +223,11 @@ abstract class PlanFurniture extends PlanRenewal {
                 int ex = Math.min(x - qx0, qx0 + qw - 1 - x), ez = Math.min(z - qz0, qz0 + qh - 1 - z), e = rim(x, z);
                 if (p.form == Form.GREEN) {
                     if (e >= 3) l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
-                    else Paving.lay(l, x, z, streetStyle(0, 1.4), ex < ez ? z : x, e - 1, 0.1);
+                    else Paving.lay(l, x, z, streetStyle(0, 1.4), ex < ez ? z : x, e - 1, 0.1, 0);
                     continue;
                 }
                 if (!paved) {
-                    Paving.lay(l, x, z, new Paving.Style(Paving.Kind.GRAVEL, 40, false, false, 0.5, damp, stones, pal, s.seed()), x, 0, 0);
+                    Paving.lay(l, x, z, new Paving.Style(Paving.Kind.GRAVEL, 40, false, false, 0.5, damp, stones, pal, s.seed()), x, 0, 0, 0);
                     continue;
                 }
                 // a frame of flags, bands of flags every six blocks, setts in rings between them
@@ -87,6 +240,31 @@ abstract class PlanFurniture extends PlanRenewal {
                 BlockState top = SettlementIndex.unit(SettlementIndex.mix(s.seed(), x, z)) < 0.12 * damp ? stones.mossy() : two ? stones.other() : stones.sett();
                 l.surface(x, z, top, two ? stones.otherSlab() : stones.settSlab(), Things.s(Blocks.DIRT));
             }
+    }
+
+    /**
+     * The strip under a house's eaves goes with the street: in a paved place flagstones or setts, as the house has it, else
+     * trodden earth before the door and grass beside it. Where the street falls away below it, it ends in a stone edge.
+     */
+    private void aprons() {
+        for (Plot q : plots) {
+            if (q.type.frontWall <= 0 || q.type.ownGround()) continue;
+            double u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 31, 7));
+            BlockState stone = u < 0.45 ? stones.flag() : u < 0.8 ? stones.sett() : stones.other();
+            for (int lz = 0; lz < Math.min(q.d, q.type.frontWall); lz++)
+                for (int lx = 0; lx < q.w; lx++) {
+                    int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                    if (!t.in(x, z) || l.at(x, z) != Layout.PLOT) continue;
+                    boolean edge = false;
+                    for (Direction d : Direction.Plane.HORIZONTAL) {
+                        int i = t.near(x + d.getStepX(), z + d.getStepZ());
+                        if (l.kind[i] != Layout.PLOT && (l.kind[i] == Layout.NONE ? 2 * t.g[i] : l.lv[i]) < 2 * q.gy - 1) edge = true;
+                    }
+                    BlockState top = paved ? stone : edge ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, q.gy - 1, z)
+                            : Math.abs(lx - (q.w - 1) / 2.0) < 1.6 ? Things.s(pal.arid() || u < 0.5 ? Blocks.DIRT_PATH : Blocks.GRAVEL) : u < 0.7 && damp > 0.1 ? Things.s(Blocks.GRASS_BLOCK) : Things.s(Blocks.DIRT_PATH);
+                    l.o.column(x, z, q.gy, top, pal.rubble(), 2);
+                }
+        }
     }
 
     // ============================================================================================ furniture
@@ -187,13 +365,14 @@ abstract class PlanFurniture extends PlanRenewal {
     /** Whether a street column can carry something and still leave {@code clear} columns to pass. */
     boolean room(int x, int z, int clear) {
         if (!l.walkable(x, z) || l.taken(x, z) || (l.lv[t.i(x, z)] & 1) != 0 || l.stair[t.i(x, z)] != 0) return false;
-        int most = 0;
+        // on one side at least along each of the two axes, so that a way is never narrowed below that
+        boolean alongX = false, alongZ = false;
         for (Direction d : Direction.Plane.HORIZONTAL) {
             int k = 1;
             while (k <= clear && l.walkable(x + d.getStepX() * k, z + d.getStepZ() * k) && !l.taken(x + d.getStepX() * k, z + d.getStepZ() * k)) k++;
-            most = Math.max(most, k - 1);
+            if (k > clear) if (d.getAxis() == Direction.Axis.X) alongX = true; else alongZ = true;
         }
-        return most >= clear;
+        return alongX && alongZ;
     }
 
     boolean roomRow(int x, int z, Direction al, int from, int to, int clear) {
@@ -240,7 +419,9 @@ abstract class PlanFurniture extends PlanRenewal {
         Direction al = SettlementPlanner.positive(side.getClockWise());
         for (int a = 3; a < Math.max(qw, qh) - 3; a++) {
             int x = wide ? qx0 + a : qx0 + 1, z = wide ? qz0 + 1 : qz0 + a;
-            if (!roomRow(x, z, al, -1, 1, 3)) continue;
+            boolean mouth = false;   // not across a street that comes in here
+            for (int e = -1; e <= 1; e++) for (int b = 0; b < 3; b++) if (l.at(x + al.getStepX() * e - side.getStepX() * b, z + al.getStepZ() * e - side.getStepZ() * b) == Layout.STREET) mouth = true;
+            if (mouth || !roomRow(x, z, al, -1, 1, 3)) continue;
             Things.noticeBoard(l, x, z, qy, side, pal, p.name);
             break;
         }
@@ -346,11 +527,17 @@ abstract class PlanFurniture extends PlanRenewal {
         }
         for (int a = lo + 2; a < hi - 2; a += 5 + (int) (rand() * 4)) {
             if (!q.at(a) || (q.lvAt(a) & 1) != 0) continue;
-            int f = q.frontAt(a) - 1, x = q.px(a, f), z = q.pz(a, f), y = q.yAt(a);
+            boolean narrow = q.deep < 5;   // there the lamp stands on the edge itself
+            int f = q.frontAt(a) - (narrow ? 0 : 1), x = q.px(a, f), z = q.pz(a, f), y = l.y(x, z);
             double u = rand();
+            if (narrow && (open[a - q.a0] || l.taken(x, z) || l.at(x, z) != Layout.QUAY_EDGE || n < 10)) continue;
+            if (narrow) {
+                Things.lamp(l, x, z, y, q.sea.getOpposite(), pal, 1);
+                continue;
+            }
             if (!room(x, z, q.deep >= 5 ? 3 : 2)) continue;
             if (!q.river && u < 0.4 && roomRow(x, z, along, 0, 1, 2)) Things.barrels(l, x, z, y, along, SettlementIndex.mix(s.seed(), x, z));
-            else if (u < 0.65 || q.deep < 5) {
+            else if (u < 0.65) {
                 if (n >= 10) Things.lamp(l, x, z, y, q.sea.getOpposite(), pal, 1);
             } else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, y, along, q.sea, 2, pal, false);
         }
@@ -573,12 +760,12 @@ abstract class PlanFurniture extends PlanRenewal {
     /** Lamps along the streets, now on one side and now on the other. */
     void lamps() {
         for (Way w : ways) {
-            if (w.rank > 1) continue;
+            if (w.rank > 1 && w.fronts.isEmpty()) continue;
             draw(4, w.owner);
-            double next = w.begins + 8;
+            double next = w.begins + 8, end = track(w) || w.rank > 1 ? last(w) + 3 : 1e9;
             int side = 1;
             for (int i = 4; i < w.r.n - 3; i++) {
-                if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
+                if (w.r.s[i] < next || w.r.s[i] > end || w.r.spanAt(i) != null) continue;
                 boolean done = lamp(w, i, side) || lamp(w, i, -side);
                 side = -side;
                 next = w.r.s[i] + (done ? 15 + rand() * 7 : 3);
@@ -590,6 +777,8 @@ abstract class PlanFurniture extends PlanRenewal {
         double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
         Direction to = Things.dir(Math.atan2(-nz, -nx));
         int mid = l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]));
+        if (w.r.halfAt(i) < 2.4) for (double q = w.r.halfAt(i); q < w.r.halfAt(i) + 2; q += 0.5)
+            if (onFence((int) Math.floor(w.r.x[i] + nx * q), (int) Math.floor(w.r.z[i] + nz * q))) return true;
         for (double q = w.r.halfAt(i) - 0.5; q < w.r.halfAt(i) + 5; q += 0.5) {
             int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
             if (l.free(x, z) && !l.taken(x, z)) {
@@ -598,19 +787,36 @@ abstract class PlanFurniture extends PlanRenewal {
                 return true;
             }
             // on the way only at its very edge, whichever way it is
-            if (l.at(x, z) == Layout.STREET && Math.abs(l.off[t.i(x, z)]) < Math.min(w.r.halfAt(i), 2.4) - 0.9) continue;
+            if (l.at(x, z) == Layout.STREET && Math.abs(l.off[t.i(x, z)]) < (w.r.halfAt(i) < 2 ? w.r.halfAt(i) - 0.55 : Math.min(w.r.halfAt(i), 2.4) - 0.9)) continue;
             boolean amid = false;
             for (Way o : ways) if (o != w) {
                 int j = o.r.nearest(x + 0.5, z + 0.5);
                 if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.3) amid = true;
             }
             if (amid) continue;
-            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, w.r.p.half >= 2 ? 3 : 2)) {
+            if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, 3)) {
                 Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
                 return true;
             }
         }
         return false;
+    }
+
+    /** Where the yards come up to a narrow lane: a lantern on a post of the fence, or on the wall. */
+    private boolean onFence(int x, int z) {
+        byte k = l.at(x, z);
+        if (k != Layout.YARD && k != Layout.GARDEN || !l.taken(x, z)) return false;
+        int y = l.y(x, z), top = y;
+        while (top < y + 4 && l.o.get(x, top, z) != null && !l.o.get(x, top, z).isAir()) top++;
+        if (top == y || top > y + 2) return false;
+        BlockState s = l.o.get(x, top - 1, z);
+        if (s.is(net.minecraft.tags.BlockTags.FENCE_GATES) || s.is(net.minecraft.tags.BlockTags.DOORS) || s.is(net.minecraft.tags.BlockTags.STAIRS)) return false;
+        boolean wall = s.is(net.minecraft.tags.BlockTags.WALLS) || s.is(net.minecraft.tags.BlockTags.SLABS) || s.isSolidRender();
+        if (s.is(net.minecraft.tags.BlockTags.SLABS)) top--;
+        if (!wall) for (int q = y; q < top; q++) l.o.set(x, q, z, pal.fence());
+        for (; top < y + 2; top++) l.o.set(x, top, z, wall ? pal.dressedWall() : pal.fence());
+        l.o.set(x, top, z, Things.s(Blocks.LANTERN));
+        return true;
     }
 
     /** Rows of trees along the wide streets of the plains. */
