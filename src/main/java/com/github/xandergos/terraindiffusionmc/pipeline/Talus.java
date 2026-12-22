@@ -141,6 +141,17 @@ public final class Talus {
      * pixels past the tile's native pixels.
      */
     public static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W) {
+        return compute(elevNative, bH, bW, oi, oj, scale, i1, j1, H, W, null);
+    }
+
+    /** Shapes the grid of ground heights before the cliffs are looked for on it, as a pure function of position. */
+    interface Shape {
+        /** @param z heights of gh x gw cells from world cell (r0, c0), {@code per} cells to a native pixel */
+        void apply(float[] z, int r0, int c0, int gh, int gw, int per);
+    }
+
+    /** As above, on the ground as {@code shape} (may be null) makes it. */
+    static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W, Shape shape) {
         long t0 = System.nanoTime();
         float px = WorldPipelineModelConfig.nativeResolution();
         int k = cellsPerPixel(scale), g = scale / k;
@@ -162,6 +173,7 @@ public final class Talus {
             float[][] up = LaplacianUtils.bicubicResize(nat, GH, GW);
             for (int r = 0; r < GH; r++) System.arraycopy(up[r], 0, z, r * GW, GW);
         }
+        if (shape != null) shape.apply(z, wi * k, wj * k, GH, GW, k);
         // grid cell (0, 0) is world cell (wi * k, wj * k); a cell is g x g blocks
         Grid grid = run(z, GH, GW, cs, 2 * k);
 

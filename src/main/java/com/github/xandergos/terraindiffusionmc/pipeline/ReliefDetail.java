@@ -69,6 +69,12 @@ final class ReliefDetail {
      */
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm, float[] noGully, float[] glacial) {
+        add(out, smooth, padded, climate, terrain, H, W, z0, x0, bm, noGully, glacial, true);
+    }
+
+    /** As above; without {@code gullies} the slopes are left smooth, for {@link HillRelief} to shape. */
+    static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
+                    int z0, int x0, float bm, float[] noGully, float[] glacial, boolean gullies) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
         if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
@@ -151,7 +157,7 @@ final class ReliefDetail {
 
                 // 2. gullies and spurs on slopes
                 // ragged start, not blob-shaped patches at one slope
-                float onSlope = smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2));
+                float onSlope = gullies ? smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2)) : 0f;
                 if (onSlope > 0f) {
                     float ux = gx / slope, uz = gz / slope;   // uphill unit vector
                     // ground: soft sediment and volcanic ash gully most, sandstone sharply; on limestone

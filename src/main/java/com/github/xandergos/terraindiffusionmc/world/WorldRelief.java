@@ -35,12 +35,15 @@ package com.github.xandergos.terraindiffusionmc.world;
  *   along the shared edge, run down the way water takes on that ground and meet at real
  *   confluences on the valley floors; small hollows on the way are cut through or hold ponds; and
  *   a dense network of streams, one block wide at their heads, rises wherever enough ground drains
- *   to a point. New worlds get it.</li>
+ *   to a point.</li>
+ *   <li>{@link #HILLS} (8): as drainage, and from scale 3 up the ground between the model's pixels is shaped by
+ *   soil creep and running water on the 30 m ground, and steep ground by the beds and joints of its rock (see
+ *   {@code pipeline.HillRelief}), instead of drawn gullies and noise. New worlds get it.</li>
  * </ul>
  */
 public final class WorldRelief {
-    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5, VALLEYS = 6, DRAINAGE = 7;
-    public static final int CURRENT = DRAINAGE;
+    public static final int CLASSIC = 0, DETAILED = 1, CLIFFS = 2, LANDFORMS = 3, CHANNELS = 4, BASINS = 5, VALLEYS = 6, DRAINAGE = 7, HILLS = 8;
+    public static final int CURRENT = HILLS;
 
     private static volatile int version = CURRENT;
 
@@ -84,6 +87,11 @@ public final class WorldRelief {
     /** Whether water follows the lowest ground of the finished terrain, with a dense stream network (version 7). */
     public static boolean drainage() {
         return version >= DRAINAGE;
+    }
+
+    /** Whether hills come from hillslope and valley erosion and cliffs from the rock's beds and joints (version 8). */
+    public static boolean hills() {
+        return version >= HILLS;
     }
 
     /** @return true if it changed (terrain caches must then be dropped) */

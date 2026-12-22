@@ -1121,7 +1121,8 @@ public final class LocalTerrainProvider {
         // experimental model detail: the models' own relief below the 30 m pixel, in place of the rule-based one
         // (before the rivers, which cut through it as they cut through the rule-based relief)
         int modelDetail = scale >= 4 ? modelDetailMode : 0;
-        float[] elevOutBig = modelDetail != 0 ? withModelDetail(elevSmoothBig, i1 - 1, j1 - 1, H + 2, W + 2, scale)
+        boolean hills = HillRelief.on(scale) && modelDetail == 0;
+        float[] elevOutBig = hills ? elevSmoothBig.clone() : modelDetail != 0 ? withModelDetail(elevSmoothBig, i1 - 1, j1 - 1, H + 2, W + 2, scale)
                 : addElevationNoise(elevSmoothBig, elevPaddedBig, i1 - 1, j1 - 1, H + 2, W + 2, pixelSizeM);
         // worlds with drainage gullies (ground version 1) keep the striped gullies for the rivers to be
         // cut into, so every water level and shore stays where it was, and swap them afterwards
@@ -1135,7 +1136,7 @@ public final class LocalTerrainProvider {
         } else if (com.github.xandergos.terraindiffusionmc.world.WorldRelief.detailed()) {
             ReliefDetail.add(elevOutBig, elevSmoothBig, elevPaddedBig, climate, terrain, H, W, i1 - 1, j1 - 1, pixelSizeM,
                     noGully, glacial == null ? null
-                            : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale));
+                            : upsampleChannels(glacial, 3, nH, nW, cropI1, cropJ1, H, W, nH * scale, nW * scale), !hills);
         }
         boolean desertOn = com.github.xandergos.terraindiffusionmc.world.WorldDesert.on();
         float[] preCarve = groundDetail || desertOn ? elevOutBig.clone() : null;
@@ -1150,7 +1151,9 @@ public final class LocalTerrainProvider {
                     (i2n - i1n) + 2 * gp, (j2n - j1n) + 2 * gp);
             GroundDetail.TIMES[4] += System.nanoTime() - tg;
             GroundDetail.apply(elevOutBig, preCarve, noGully, rivers == null ? null : rivers.water(), field, rivers(),
-                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink());
+                    H + 2, W + 2, i1 - 1, j1 - 1, scale, cacheStamp(), GroundDetail.debugSink(),
+                    hills ? HillRelief.change(pipeline, elevUp, cropI1 - 1, cropJ1 - 1, H + 2, W + 2, i1 - 1, j1 - 1, scale,
+                            cacheStamp(), glacial, i1p, j1p, i2p - i1p, j2p - j1p) : null);
         }
         // feat-desert: heightmap dunes, on the finished ground (after the drainage gullies, which would otherwise
         // be cut and fanned over the sand); biomes still use elevSmooth
@@ -1168,7 +1171,8 @@ public final class LocalTerrainProvider {
         // rockfall talus: where the debris of the cliffs lands (sorting zones), and the wedge it builds at their foot
         Talus.Tile talus = null;
         if (scale >= 2 && com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.talus()) {
-            talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W);
+            talus = Talus.compute(elevBig, bH, bW, i1n - P, j1n - P, scale, i1, j1, H, W, !hills ? null
+                    : (z, r0, c0, gh, gw, per) -> HillRelief.benches(pipeline, z, gh, gw, r0, c0, per, scale, cacheStamp()));
             if (talus.raises()) {
                 float[] near = rivers() == null ? null
                         : WaterContext.compute(H + 2, W + 2, i1 - 1, j1 - 1, scale, rivers(), null).waterNear();
