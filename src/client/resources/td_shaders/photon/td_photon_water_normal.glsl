@@ -234,6 +234,14 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
 }
 #endif
 
+// The back of a wave that slopes away from the eye is hidden by its crest: what is seen in its place just grazes it. (Without
+// this it is lit from behind, a black slit on the far sea when the waves are high.)
+vec3 td_wave_seen(vec3 n) {
+    vec3 v = normalize(td_wave_scene);
+    float d = -dot(n, v);
+    return normalize(n - v * (0.5 * (sqrt(d * d + 0.0036) - d)));
+}
+
 vec3 get_water_normal(
     vec3 world_pos,
     vec3 flat_normal,
@@ -262,6 +270,7 @@ vec3 get_water_normal(
     vec2 relief;
     td_wave_foam = cover > 0.004 ? max(td_foam(xz, cover, td_wave_footprint, relief, td_wave_foam_light), cover * cover) : 0.0;
     if (td_wave_foam > 0.0) n = normalize(n - vec3(relief.x, 0.0, relief.y) * td_wave_foam * sign(n.y));
+    n = td_wave_seen(n);
     td_wave_air = clamp(1.5 * cover, 0.0, 1.0);
     // the slopes of the waves left out: Cox & Munk's total for the wind, less what is drawn
     float u = length(td_wave_state.sea.u10);
