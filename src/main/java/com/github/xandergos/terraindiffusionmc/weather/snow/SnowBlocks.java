@@ -365,9 +365,11 @@ public final class SnowBlocks {
             int cur = SnowRules.layers(at);
             if (want == old && (grown < 0 || cur >= want)) return;
             if (cur == 0 && !at.isAir()) {
-                // something stands here: only small wild plants give way, to snow as deep as they are high, all at once
+                // something stands here: only small wild plants give way, all at once, to snow as deep as they are high and
+                // no deeper than it can have grown among them
                 int hides = SnowRules.hides(at);
                 if (hides == 0 || want < hides) return;
+                if (before >= hides) want = Math.min(want, hides - 1 + Math.max(1, grown));
                 old = -1;
             }
             int cell = SnowChunk.cell(x & 15, y, z & 15);
