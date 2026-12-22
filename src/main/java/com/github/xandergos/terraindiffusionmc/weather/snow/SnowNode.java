@@ -200,7 +200,7 @@ public final class SnowNode {
         Snow17.Params[][] p1 = null, p6 = null;
         float[] sun = null;
         double sunDay = Double.NaN;
-        boolean lagged = true;
+        boolean lagged = false;   // between runs the water on its way through the snow is kept in hourly steps
         for (long h = from; h < to; ) {
             boolean big = to - h > 12 && Math.floorMod(now.clockHour(h), 6) == 0;
             int hours = big ? 6 : 1;
@@ -223,7 +223,7 @@ public final class SnowNode {
                 sunDay = doy;
             }
             int idn = Snow17.dayNumber(doy);
-            if (big != lagged || p1 == null && p6 == null) {
+            if (big != lagged) {
                 for (SnowBand q : b) for (Snow17.State s : q.s) Snow17.changeStep(s);
                 lagged = big;
             }

@@ -160,7 +160,7 @@ public class SnowpackCheck {
             double sum = 0;
             int with = 0, n = 4000;
             for (int k = 0; k < n; k++) {
-                float d = SnowField.column(depth, cover, false, (k + 0.5f) / n);
+                float d = SnowField.ranked(depth, cover, false, (k + 0.5f) / n);
                 sum += d / n;
                 if (d > 0f) with++;
             }

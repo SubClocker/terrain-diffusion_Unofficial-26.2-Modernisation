@@ -114,11 +114,11 @@ public final class SnowField {
     public float column(float altitude, float sun, boolean trees, float rank) {
         float d = depth(altitude, sun, trees);
         if (d <= 0f) return 0f;
-        return column(d, cover(altitude, sun, trees), trees, rank);
+        return ranked(d, cover(altitude, sun, trees), trees, rank);
     }
 
     /** Depth (m) of the column of a rank where the mean over covered and bare ground is {@code depth}. */
-    static float column(float depth, float cover, boolean trees, float rank) {
+    static float ranked(float depth, float cover, boolean trees, float rank) {
         if (cover <= 0f || rank >= cover && cover < 0.999f) return 0f;
         float in = Math.min(1f, rank / cover), spread = trees ? SPREAD_FOREST : SPREAD_OPEN;
         return depth / cover * (1f + spread * (1f - 2f * in));
