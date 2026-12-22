@@ -288,6 +288,7 @@ final class Farm {
         k.set(c, 3, c, l.board);
         k.set(c, 2, c, hanging(B("lantern")));
         k.set(c, 4, c, B("hay_block"));
+        k.set(c, 5, c, bottom(l.boardSlab));
         Shell.Part p = new Shell.Part(b, true, true, 1, 1);
         if (l.flat) f.roofs(l.tile, new Roof(0, 0, w - 1, k.d - 1, 6, 1, 0, Frame.SIDES)); else sh.cover(6 + (l.pitch == 1 ? 1 : 0), false, p);
         f.upToRoof(b, 6, l.boards, l.boardSlab);

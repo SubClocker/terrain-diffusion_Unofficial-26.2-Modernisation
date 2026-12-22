@@ -87,9 +87,19 @@ final class Room {
         return true;
     }
 
+    /** Things people walk up to and use. */
+    private static final java.util.Set<net.minecraft.world.level.block.Block> USED = java.util.Set.copyOf(java.util.stream.Stream.of("loom", "composter", "brewing_stand", "smoker", "blast_furnace", "furnace",
+            "grindstone", "smithing_table", "cartography_table", "fletching_table", "stonecutter", "lectern", "crafting_table", "chest").map(n -> Kit.B(n).getBlock()).toList());
+
     /** Sets one block on the floor when the room stays walkable. */
     boolean put(int x, int z, BlockState s) {
         if (!fits(x, z)) return false;
+        if (USED.contains(s.getBlock())) {
+            boolean side = false;
+            for (Direction d : Frame.SIDES) { int a = x + d.getStepX(), b = z + d.getStepZ(); side |= has(a, b) && cell[a - x0][b - z0] != 1; }
+            if (!side) return false;
+            served.add(new int[]{x, z});
+        }
         k.set(x, y, z, s);
         take(x, z);
         return true;
@@ -106,6 +116,7 @@ final class Room {
             if (has(a, b) && cell[a - x0][b - z0] != 1) {
                 take(x, z);
                 served.add(new int[]{x, z});
+                cell[a - x0][b - z0] = 2;
                 k.job(x, y, z, s, profession, a, b);
                 return true;
             }

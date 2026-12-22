@@ -231,12 +231,13 @@ final class Low {
             m = left ? new Box(wx + 1, m.z0(), m.x1(), m.z1()) : new Box(m.x0(), m.z0(), wx - 1, m.z1());
             for (int z = main.z0(); z <= main.z1(); z++) for (int yy = y; yy < c; yy++) if (z > main.z0() && z < main.z1()) k.set(wx, yy, z, l.board);
             for (int z = main.z0(); z <= main.z1(); z++) k.set(left ? main.x0() : main.x1(), y, z, k.at(left ? main.x0() : main.x1(), y, z));
-            Face p = f.new Face(wx, m.z0() + 1, 1, left ? Direction.EAST : Direction.WEST);
-            f.door(p, 0, y, l.door, false);
             Box wi = wing.grow(-1);
-            for (int x = wi.x0(); x <= wi.x1(); x++) for (int yy = y; yy < c; yy++) if (!k.free(x, yy, main.z0())) k.set(x, yy, main.z0(), Frame.AIR);
+            boolean two = wi.d() >= 9 && want >= 3;
             int half = wi.z0() + wi.d() / 2;
-            if (wi.d() >= 9 && want >= 3) {   // two chambers
+            Face p = f.new Face(wx, two && m.z0() + 1 == half ? half + 1 : m.z0() + 1, 1, left ? Direction.EAST : Direction.WEST);
+            f.door(p, 0, y, l.door, false);
+            for (int x = wi.x0(); x <= wi.x1(); x++) for (int yy = y; yy < c; yy++) if (!k.free(x, yy, main.z0())) k.set(x, yy, main.z0(), Frame.AIR);
+            if (two) {   // two chambers
                 in.partition(wi, false, half, left ? wi.x1() - 1 : wi.x0() + 1, y, c);
                 want -= in.chamber(in.room(new Box(wi.x0(), wi.z0(), wi.x1(), half - 1), y, c), (want + 1) / 2);
                 want -= in.chamber(in.room(new Box(wi.x0(), half + 1, wi.x1(), wi.z1()), y, c), want);
@@ -339,7 +340,8 @@ final class Low {
         for (int x = 2; x < w - 3; x++) for (int y = 0; y < 3; y++) k.set(x, y, split, l.stone.at(x, y, split));
         Face yard = f.face(main, Direction.EAST);
         int di = split - 4 - 1, bi = split + 2 - 1;
-        for (int i : new int[]{di - 1, di, di + 1, bi - 1, bi, bi + 1, bi + 2}) for (int y = 0; y < 3; y++) if (Kit.isShutter(yard.at(i, y, 1))) yard.set(i, y, 1, Frame.AIR);
+        sh.clear(yard, di, di, 0, 2);
+        sh.clear(yard, bi, bi + 1, 0, 2);
         for (int j = di - 1; j <= di + 1; j += 2) for (int y = 1; y < 3; y++) if (!Kit.full(yard.at(j, y, 0))) yard.set(j, y, 0, l.post);
         yard.set(di, 2, 0, Frame.log(l.post, Direction.Axis.X));
         f.door(yard, di, 0, l.door, false);

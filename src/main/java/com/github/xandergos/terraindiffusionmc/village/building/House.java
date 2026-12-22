@@ -79,6 +79,7 @@ final class House {
         upperStorey();
         covering();
         openings();
+        if (porch) porchStair();
         inside();
         outside();
     }
@@ -265,7 +266,7 @@ final class House {
         sh.flat(low2, List.of(low), ground, false);
         Direction q = left ? Direction.WEST : Direction.EAST;
         Face a = f.face(up, q);
-        int i = a.n / 2;
+        int i = left ? a.n - 3 : 2;   // near the front, away from the stair
         for (int y = floor; y < floor + 3; y++) a.set(i, y, 1, Frame.AIR);
         a.set(i, floor + 2, 0, Frame.log(l.post, Direction.Axis.X));
         f.door(a, i, floor, l.door, false);
@@ -384,15 +385,16 @@ final class House {
         livingRooms(up.grow(-1), toRight);
         if (up2 != null) want -= this.in.chamber(this.in.room(up2.grow(-1), floor, beam), want);
         if (want > 0 && lastHall != null) want -= lastHall.beds(want);
+        if (want > 0) want -= groundRoom.beds(want);
     }
 
     private int want;
 
-    private Room lastHall;
+    private Room lastHall, groundRoom;
 
     private void groundRooms(Box in, boolean toRight) {
         want = type.beds(k.s.variant());
-        Room g = this.in.room(in, 0, ground, stairFoot);
+        Room g = groundRoom = this.in.room(in, 0, ground, stairFoot);
         if (type == BuildingType.SHOP_HOUSE) shop(g);
         else if (inn()) this.in.taproom(g);
         else if (type == BuildingType.WATERMILL) mill(g);
@@ -403,6 +405,7 @@ final class House {
                 if (c == null) c = g.wallSpot(Direction.EAST);
                 if (c != null) g.job(c[0], c[1], B("composter").trySetValue(BlockStateProperties.LEVEL_COMPOSTER, 5), "farmer");
             }
+            if (in.w() < 5 && want > 1) want -= g.beds(1);
             this.in.stores(g);
         }
         if (low2 != null) this.in.kitchen(this.in.room(low2.grow(-1), 0, ground));
@@ -447,7 +450,7 @@ final class House {
         Room h = this.in.room(hall, floor, beam, stairHead, stairTop);
         Direction hw = toRight ? Direction.EAST : Direction.WEST;
         int cx = toRight ? hall.x1() : hall.x0(), cz = hall.z0() + (wide ? hall.d() / 2 - 1 : 2);
-        if (terrace && left == !toRight) { cz = hall.z0() + 1; }
+        if (terrace && left == !toRight) { cz = hall.z0() + 3; }
         this.in.hearth(h, cx, cz, hw, beam);
         if (bay != null) for (int x = bay.x0() + 1; x < bay.x1(); x++) k.set(x, floor, low.z0(), stair(l.boardStair, Direction.NORTH, false));
         if (sleep != null) want -= this.in.chamber(this.in.room(sleep, floor, beam, stairHead, stairTop), want);
@@ -459,7 +462,6 @@ final class House {
     // ================================================================================================= outside
 
     private void outside() {
-        if (porch) porchStair();
         // things by the wall: a bench by the door, a barrel, firewood
         Face a = f.face(low, Direction.NORTH);
         int di = doorX - low.x0();

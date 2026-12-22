@@ -300,7 +300,7 @@ final class Craft {
             double q = Math.sqrt(x * x + z * z);
             if (q > r[y]) continue;
             boolean wallCell = q > r[y] - 1.25 || y > 0 && q > r[Math.min(y + 1, r.length - 1)] - 0.6;
-            if (wallCell) k.set(c + x, y, c + z, (y < 2 ? l.stone : m).at(c + x, y, c + z));
+            k.set(c + x, y, c + z, wallCell ? (y < 2 ? l.stone : m).at(c + x, y, c + z) : l.p.rubble());   // stacked ware inside
         }
         // stoking arch
         for (int s = -1; s <= 1; s += 2) for (int y = 0; y < 2; y++) k.set(c + s, y, 1, l.p.dressed());
@@ -420,8 +420,8 @@ final class Craft {
         r.anywhere(Inside.barrel());
         r.lamp(cx - 1, cz);
         Room u = in.room(new Box(cx - 2, cz - 2, cx + 2, cz + 1), 4, 7);
-        u.put(cx, cz - 1, bottom(B("smooth_stone_slab")));
-        k.set(cx, 5, cz - 1, facing(B("grindstone"), Direction.NORTH).trySetValue(BlockStateProperties.ATTACH_FACE, net.minecraft.world.level.block.state.properties.AttachFace.FLOOR));
+        u.put(cx, cz - 1, B("smooth_stone"));
+        k.set(cx, 5, cz - 1, bottom(B("smooth_stone_slab")));
         u.anywhere(Inside.barrel());
         u.anywhere(B("hay_block"));
         u.lamp(cx + 1, cz);

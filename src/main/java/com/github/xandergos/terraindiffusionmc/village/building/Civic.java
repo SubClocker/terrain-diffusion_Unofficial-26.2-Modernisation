@@ -214,7 +214,12 @@ final class Civic {
         yard.woodpile(left ? w - 2 : 1, 4, 3, left ? Direction.WEST : Direction.EAST);
         k.put(left ? w - 2 : 1, 0, hd - 1, Inside.barrel());
         k.put(left ? w - 2 : 1, 0, hd, B("water_cauldron").trySetValue(BlockStateProperties.LEVEL_CAULDRON, 3));
-        k.put(left ? hw : gate - 1, 2, hd - 2, facing(B("wall_torch"), left ? Direction.EAST : Direction.WEST));
+        for (int i = 1; i < 6; i++) {   // a torch on the house wall by the yard
+            int x = left ? hw - i : gate - 1 + i, back = left ? x - 1 : x + 1;
+            if (!Kit.full(k.at(back, 2, hd - 4))) continue;
+            k.put(x, 2, hd - 4, facing(B("wall_torch"), left ? Direction.EAST : Direction.WEST));
+            break;
+        }
         k.doorAt(gx, 0, BuildingCatalogue.DOOR_CART);
         sh.sign(f.new Face(hx + (left ? hw - 2 : 1), 1, 1, Direction.NORTH), 0, 4);
     }
@@ -294,7 +299,7 @@ final class Civic {
         Room h = in.room(house.grow(-1), 0, high, new int[]{wx, 6});
         in.hearth(h, left ? house.x1() - 1 : house.x0() + 1, 3, left ? Direction.EAST : Direction.WEST, high);
         int want = k.s.type().beds(k.s.variant());
-        want -= h.beds(Math.min(2, want));
+        want -= h.beds(want);
         in.hall(h, false);
         Box ti = t.grow(-1);
         Room g = in.room(ti, 0, 4, new int[]{lx, lz - 1}, new int[]{wx, ti.z0()});
@@ -304,7 +309,7 @@ final class Civic {
             r.cell[lx - r.x0][lz - r.z0] = 1;
             if (want > 0) want -= r.beds(want);
             r.anywhere(i == 0 ? B("chest") : Inside.barrel());
-            r.lamp(ti.x0() + 1, ti.z0() + 1);
+            if (i < 2) r.lamp(ti.x0() + 1, ti.z0() + 1); else r.put(ti.x0(), ti.z0(), B("lantern"));
         }
         yard.woodpile(left ? w - 2 : 1, 9, 3, left ? Direction.WEST : Direction.EAST);
         k.doorAt(front.px(di, 1), 0, BuildingCatalogue.DOOR_FRONT);
@@ -385,7 +390,6 @@ final class Civic {
         if (w > 3) { k.set(w - 1, 0, 1, B(k.pick("hay_block", "melon", "pumpkin", "composter"))); }
         k.set(w / 2, 1, d - 1, Frame.AIR);
         if (w > 3) k.set(w / 2 + 1, 1, 1, hanging(B("lantern")));
-        k.doorAt(w / 2, 0, BuildingCatalogue.DOOR_FRONT);
     }
 
     // ================================================================================================= wells

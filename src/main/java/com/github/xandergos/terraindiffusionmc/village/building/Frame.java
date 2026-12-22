@@ -318,7 +318,7 @@ final class Frame {
             if (lo == none) continue;
             int y = Math.floorDiv(lo, 2);
             k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
-            for (Direction d : SIDES) { int q = t[i + d.getStepX()][j + d.getStepZ()]; if (q != none) low = Math.min(low, q + 1); }
+            for (Direction d : SIDES) { int q = t[i + d.getStepX()][j + d.getStepZ()]; low = Math.min(low, q != none ? q + 1 : Math.max(2 * base + 1, lo - 3)); }
             for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
             k.roofBottom.max(x, z, Math.min(lo, low));
             k.roofTop.max(x, z, lo + 1);

@@ -61,6 +61,8 @@ final class Worship {
 
     // ================================================================================================= shared parts
 
+    private void put(int x, int y, int z, BlockState b) { if (k.free(x, y, z)) k.set(x, y, z, b); }
+
     /** A wall of one paint with squared corners. */
     private void walls(Box b, int y0, int y1, Paint p, Paint corner) {
         for (Direction q : Frame.SIDES) {
@@ -77,7 +79,8 @@ final class Worship {
     /** A tall window: glass in the wall under a level hood mould, a sill below. */
     private void window(Face a, int i, int y0, int y1, BlockState mould, int sill) {
         for (int y = y0; y <= y1; y++) a.set(i, y, 0, l.pane);
-        for (int j = i - 1; j <= i + 1; j++) a.put(j, y1 + 1, 1, bottom(sill(mould)));
+        int half = l.t == Tradition.STEPPE ? 0 : 1;
+        for (int j = i - half; j <= i + half; j++) a.put(j, y1 + 1, 1, bottom(sill(mould)));
         if (sill > 0) a.put(i, y0 - 1, 1, top(sill(mould)));
     }
 
@@ -250,7 +253,7 @@ final class Worship {
         for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) if (x * x + z * z <= dr * dr + 1) for (int y = base; y <= dt; y++) k.set(c + x, y, cz + z, Frame.AIR);
         drum(c, cz, dr, base, dt, banded(l.quoin, brick), size > 1);
         for (int s = 0; s < 4; s++) if (size > 1) { Direction q = Frame.SIDES[s]; for (int y = base; y <= k.roofTopY(c + q.getStepX() * (half + 1), cz + q.getStepZ() * (half + 1)); y++) k.set(c + q.getStepX() * half, y, cz + q.getStepZ() * half, l.quoin.at(c, y, cz)); }
-        f.dome(c, cz, dr + 0.6, dt + 1, 0.62, l.tile);
+        f.dome(c, cz, dr + 0.35, dt + 1, 0.7, l.tile);
         if (size > 1) k.set(c, k.roofTopY(c, cz) + 1, cz, B("lightning_rod"));
         ceilingAround(b, high, c, cz, dr);
         // porch
@@ -262,11 +265,11 @@ final class Worship {
         Room r = nave(b, high, c, z0 + 1);
         furnish(r, c, z1 - 1, z0 + 3, cz - 1);
         k.set(c, 3, cz, hanging(B("lantern")));
-        for (int y = 4; y <= dt; y++) k.set(c, y, cz, B("iron_chain"));
+        for (int y = 4; y < 60 && k.free(c, y, cz); y++) k.set(c, y, cz, B("iron_chain"));
         lamps(c, z0 + 2, cz - 3, 5, high, 4);
         lamps(c - 2, z0 + 4, z1 - 2, 6, high, 4);
         lamps(c + 2, z0 + 4, z1 - 2, 6, high, 4);
-        k.put(c, 3, z1 + 1, hanging(B("lantern")));
+        put(c, 3, z1 + 1, hanging(B("lantern")));
     }
 
     /** A board ceiling with the round opening of a dome in it. */
@@ -283,7 +286,8 @@ final class Worship {
         for (int y = 0; y < 4; y++) for (int j = i - 1; j <= i + 1; j++) if (a.plot(j, 1)) a.set(j, y, 1, Frame.AIR);
         a.set(i, 2, 0, l.p.dressed());
         f.door(a, i, 0, l.door, false);
-        for (int j = i - 1; j <= i + 1; j++) a.put(j, 2, 1, top(sill(mould)));
+        int half = l.t == Tradition.STEPPE ? 0 : 1;
+        for (int j = i - half; j <= i + half; j++) a.put(j, 2, 1, top(sill(mould)));
         k.doorAt(a.px(i, 1), 0, BuildingCatalogue.DOOR_FRONT);
     }
 
@@ -353,7 +357,7 @@ final class Worship {
         ceilingAround(b, high, c, cz, dome ? dr : 0);
         // the porch: posts, a deck, its ceiling
         Box po = new Box(b.x0(), 1, b.x1(), z0);
-        for (int x = po.x0(); x <= po.x1(); x++) for (int z = 1; z < z0; z++) { k.set(x, -1, z, timber ? l.board : l.p.dressed()); k.put(x, high, z, bottom(l.boardSlab)); }
+        for (int x = po.x0(); x <= po.x1(); x++) for (int z = 1; z < z0; z++) { k.set(x, -1, z, timber ? l.board : l.p.dressed()); put(x, high, z, bottom(l.boardSlab)); }
         for (Direction q : new Direction[]{Direction.EAST, Direction.NORTH, Direction.WEST}) {
             Face a = f.face(new Box(po.x0(), 2, po.x1(), z0), q);
             int[] ps = Frame.posts(a.n, 3);
@@ -378,7 +382,7 @@ final class Worship {
         r.job(c + 1, b.z1() - 1, B("brewing_stand"), "cleric");
         r.put(c - 3, b.z1() - 1, l.boardStair.isAir() ? l.board : stair(l.boardStair, Direction.WEST, false));
         r.put(c - 4, b.z1() - 1, l.board);
-        if (dome) { k.set(c, 4, cz, hanging(B("lantern"))); for (int y = 5; y <= high + 3 + (int) (dr * 0.85); y++) k.set(c, y, cz, B("iron_chain")); }
+        if (dome) { k.set(c, 4, cz, hanging(B("lantern"))); for (int y = 5; y < 60 && k.free(c, y, cz); y++) k.set(c, y, cz, B("iron_chain")); }
         for (int s = -1; s <= 1; s += 2) lamps(c + s * (b.w() / 4 + 1), b.z0() + 3, b.z1() - 2, 5, high, 4);
         if (tower) {
             int tx = left ? 1 : w - 2, tz = Math.min(d - 2, b.z1() + (size == 1 ? 0 : 1));
@@ -487,8 +491,8 @@ final class Worship {
         Room r = nave(b, high, c, z0 + 1);
         furnish(r, c, z1 - 1, z0 + 2, z1);
         for (int s = -1; s <= 1; s += 2) lamps(c + s * (size == 1 ? 1 : 2), z0 + 3, z1 - 2, 6, high + 1, 4);
-        if (size > 1) k.put(c, 3, d - 4, hanging(B("lantern")));
-        if (size > 1) for (int y = 4; y < high - 1; y++) k.put(c, y, d - 4, B("iron_chain"));
+        if (size > 1) put(c, 3, d - 4, hanging(B("lantern")));
+        if (size > 1) for (int y = 4; y < high - 1; y++) put(c, y, d - 4, B("iron_chain"));
     }
 
     // ================================================================================================= steppe
@@ -572,8 +576,8 @@ final class Worship {
         Room r = in.room(nave.grow(-1), 0, high, new int[]{c, n0 + 1});
         furnish(r, c, n1 - 1, n0 + 2, n1);
         for (int s = -1; s <= 1; s += 2) lamps(c + s * (nave.w() / 4 + (size == 1 ? 0 : 1)), n0 + 2, n1 - 2, 5, high, size == 1 ? 3 : 4);
-        k.put(c, 3, n1 + 1, hanging(B("lantern")));
-        for (int y = 4; y < high - 1; y++) k.put(c, y, n1 + 1, B("iron_chain"));
+        put(c, 3, n1 + 1, hanging(B("lantern")));
+        for (int y = 4; y < high - 1; y++) put(c, y, n1 + 1, B("iron_chain"));
     }
 
     /** A drum with a bulb and a rod; open below down to row {@code open} when it is to be seen from inside. */
@@ -641,7 +645,7 @@ final class Worship {
         for (int y = g - 1; y <= g + th; y++) for (int x = -half; x <= half; x++) for (int z = -half; z <= half; z++) {
             boolean edge = Math.max(Math.abs(x), Math.abs(z)) == half, corner = Math.abs(x) == half && Math.abs(z) == half;
             if (edge) k.set(c + x, y, cz + z, corner ? B("spruce_log") : y > g && y < g + th ? l.fence : B("spruce_planks"));
-            else k.set(c + x, y, cz + z, y == g - 1 ? B("spruce_planks") : Frame.AIR);
+            else k.set(c + x, y, cz + z, y == g - 1 ? bottom(B("spruce_slab")) : Frame.AIR);
         }
         bell(c, g + th - 1, cz);
         k.set(c, g + th, cz, B("spruce_planks"));
@@ -661,9 +665,9 @@ final class Worship {
         furnish(r, c, z1 - (size == 1 ? 1 : 4), size == 1 ? 4 : 6, size == 1 ? z1 - 3 : z1 - 7);
         if (size == 1) lamps(c, 4, z1 - 2, 5, low, 3);
         else {
-            for (int z = nave.z0() + 2; z < nave.z1(); z += 5) { k.put(c, 5, z, hanging(B("lantern"))); for (int y = 6; y < high; y++) k.put(c, y, z, B("iron_chain")); }
-            for (int z = 3; z < d - 2; z += 6) for (int x : new int[]{e + 1, w - 2 - e}) k.put(x, low - 1, z, hanging(B("lantern")));
-            k.put(c - 2, low - 1, z1 - 1, hanging(B("lantern")));
+            for (int z = nave.z0() + 2; z < nave.z1(); z += 5) { put(c, 5, z, hanging(B("lantern"))); for (int y = 6; y < high; y++) put(c, y, z, B("iron_chain")); }
+            for (int z = 3; z < d - 2; z += 5) for (int x : new int[]{e + 1, w - 2 - e}) put(x, low - 1, z, hanging(B("lantern")));
+            put(c - 2, low - 1, z1 - 1, hanging(B("lantern")));
         }
     }
 
@@ -695,7 +699,7 @@ final class Worship {
         for (Direction q : Frame.SIDES) {
             Face a = f.face(b, q);
             int[] ps = Frame.posts(a.n, sudan ? 3 : 4);
-            for (int i : ps) if (sudan) {   // rounded buttresses ending in points over the parapet
+            for (int i : ps) if (q == Direction.NORTH && Math.abs(a.px(i, 0) - c) < 2) continue; else if (sudan) {   // rounded buttresses ending in points over the parapet
                 for (int y = 0; y <= high; y++) a.put(i, y, 1, l.infill.at(a.px(i, 1), y, a.pz(i, 1)));
                 a.set(i, high + 2, 0, l.infill.at(a.px(i, 0), high + 2, a.pz(i, 0)));
                 a.set(i, high + 3, 0, B(Look.name(slab).replace("_slab", "_wall")));
@@ -786,7 +790,7 @@ final class Worship {
     private void stepped() {
         int w = k.w, d = k.d, c = w / 2, m = Math.min(w, d) / 2 - 1, cz = size == 1 ? d / 2 : d / 2 + 1;
         int high = 4, tiers = size == 1 ? 2 : 3;
-        Box out = new Box(c - m, cz - m, c + m, cz + m), room = out.grow(-2);
+        Box out = new Box(c - m, cz - m, c + m, cz + m), room = out.grow(size == 1 ? -1 : -2);
         Cover cover = k.chance(0.5) ? l.tile : shingles("dark_oak");
         for (int x = out.x0(); x <= out.x1(); x++) for (int z = out.z0(); z <= out.z1(); z++) k.set(x, -1, z, out.inside(x, z) ? l.board : l.p.dressed());
         for (int z = 0; z < out.z0(); z++) for (int x = c - 1; x <= c + 1; x++) k.set(x, -1, z, l.p.dressed());
@@ -836,8 +840,8 @@ final class Worship {
         r.on(c, room.z1() - 1, B("white_candle").trySetValue(BlockStateProperties.LIT, true).trySetValue(BlockStateProperties.CANDLES, 4));
         for (int x = room.x0() + 2; x < room.x1() - 1; x++) for (int z = room.z0() + 2; z < room.z1() - 1; z++) if (k.free(x, 0, z)) k.set(x, 0, z, B(l.cloth + "_carpet"));
         in.lamps(r);
-        for (int s = -1; s <= 1; s += 2) { k.put(c + s * (m - 1), high - 2, cz - m + 1, hanging(B("lantern"))); k.put(c + s * (m - 1), high - 1, cz - m + 1, l.board); }
-        k.put(c - 2, 0, 0, k.flowerPot());
-        k.put(c + 2, 0, 0, k.flowerPot());
+        for (int s = -1; s <= 1; s += 2) { put(c + s * (m - 1), high - 2, cz - m + 1, hanging(B("lantern"))); put(c + s * (m - 1), high - 1, cz - m + 1, l.board); }
+        put(c - 2, 0, 0, k.flowerPot());
+        put(c + 2, 0, 0, k.flowerPot());
     }
 }

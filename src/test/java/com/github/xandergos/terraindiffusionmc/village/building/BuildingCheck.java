@@ -325,7 +325,10 @@ public final class BuildingCheck {
 
         boolean gates;
 
-        boolean through(int i) { return f[i][1] > 0 || gates && b[i].getBlock() instanceof FenceGateBlock; }
+        boolean through(int i) { return f[i][1] > 0 || gates && (b[i].getBlock() instanceof FenceGateBlock || climb(i)); }
+
+        /** The player's flood may use ladders. */
+        boolean climb(int i) { return gates && b[i].is(Blocks.LADDER); }
 
         /** Floods all ways from the street; {@code gates}: shut gates are opened. */
         void walk(boolean gates) {
@@ -341,9 +344,10 @@ public final class BuildingCheck {
             }
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
+                if (climb(i)) for (int j : new int[]{i + up, i - up}) if (j >= 0 && j < b.length && !seen[j] && through(j)) { seen[j] = true; q[n++] = j; }
                 for (Direction d : Direction.Plane.HORIZONTAL) for (int yy = y - 3; yy <= y + 1; yy++) {
                     int xx = x + d.getStepX(), zz = z + d.getStepZ(), j = at(xx, yy, zz);
-                    if (j < 0 || seen[j] || Double.isNaN(feet[j]) || feet[j] - feet[i] > 1.126) continue;
+                    if (j < 0 || seen[j] || Double.isNaN(feet[j]) && !(climb(j) && yy == y) || feet[j] - feet[i] > 1.126) continue;
                     if (yy > y && !pass(x, y + 2, z)) continue;
                     boolean clear = true;
                     for (int k = yy + 2; k <= y + 1; k++) clear &= pass(xx, k, zz);
@@ -399,18 +403,35 @@ public final class BuildingCheck {
             }
         }
 
+        /** Part of a floor at least two by two (not the top of a beam or a wall). */
+        private boolean square(boolean[] flat, int i) {
+            for (int dx = -1; dx <= 1; dx += 2) for (int dz = -1; dz <= 1; dz += 2) {
+                int p = at(x(i) + dx, y(i), z(i)), q = at(x(i), y(i), z(i) + dz), r = at(x(i) + dx, y(i), z(i) + dz);
+                if (p >= 0 && q >= 0 && r >= 0 && flat[p] && flat[q] && flat[r]) return true;
+            }
+            return false;
+        }
+
+        /** Things lying on a floor or table, whose tops are no floor. */
+        private static boolean goods(BlockState k) {
+            String n = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(k.getBlock()).getPath();
+            return n.equals("hay_block") || n.equals("melon") || n.equals("pumpkin") || n.equals("barrel") || n.endsWith("_wool") || n.endsWith("bookshelf") || n.equals("crafting_table");
+        }
+
         /** Holes beside the ways indoors, and floors nobody gets to. */
         void floors() {
             int up = 0, reached = 0, miss = -1;
+            boolean[] flat = new boolean[b.length];
+            for (int i = nx * nz; i < b.length; i++) flat[i] = !Double.isNaN(feet[i]) && (f[i - nx * nz][2] > 0 || y(i) == GY) && !goods(b[i - nx * nz]);
             for (int i = 0; i < b.length; i++) {
                 if (Double.isNaN(feet[i]) || !inPlot(i) || !covered(i, 9) || shut(i) < 4) continue;
                 if (y(i) >= GY && b[i - nx * nz].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, Direction.UP)) {
-                    if (f[i - nx * nz][2] > 0 || y(i) == GY) { up++; if (seen[i]) reached++; else if (miss < 0) miss = i; }
+                    if (flat[i] && square(flat, i)) { up++; if (seen[i]) reached++; else if (miss < 0) miss = i; }
                 }
-                if (!seen[i]) continue;
+                if (!seen[i] || climb(i)) continue;
                 for (Direction d : Direction.Plane.HORIZONTAL) {
                     int x = x(i) + d.getStepX(), z = z(i) + d.getStepZ(), y = y(i);
-                    if (!pass(x, y, z) || !pass(x, y + 1, z)) continue;
+                    if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
                     if (drop >= 4) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
