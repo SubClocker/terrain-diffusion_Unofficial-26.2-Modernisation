@@ -846,6 +846,7 @@ public final class BiomeClassifier {
         if (x.tMax < ECOTONE_TMAX) {
             if (x.montane()) {
                 if (x.slope > 0.75f) return ALPINE_SCREE;
+                if (bristlecone(x)) return BRISTLECONE_PINE_WOODLAND;
                 if (x.dry < 0.8f) return ALPINE_STEPPE;
                 return x.patch + 0.25f * x.detail > 0.1f ? SUBALPINE_MEADOW : SUBALPINE_FOREST;
             }
@@ -885,13 +886,13 @@ public final class BiomeClassifier {
         return 1f - r(v, lo, hi);
     }
 
-    private static boolean prov(Pixel x, Province a) {
     /** A polynya, open water in the winter ice, only where the winter wind leaves a coast or an ice shelf. */
     private static float polynyaBias(Pixel x) {
         float lee = PolynyaField.leeKm(x.mx, x.mz);
         return lee >= 30f ? Float.NEGATIVE_INFINITY : 0.25f - 0.02f * lee;   // common at the shore, rare 20 km out
     }
 
+    private static boolean prov(Pixel x, Province a) {
         return x.province == a;
     }
 
@@ -948,7 +949,7 @@ public final class BiomeClassifier {
             case COASTAL_SAGE_SCRUB -> 0.3f * r(x.t, 14, 19) - 0.15f;                       // succulent scrub: warmest coast
             case CHAMISE_CHAPARRAL -> 0.25f * inv(x.slope, 0.08f, 0.3f) - 0.1f + 0.1f * r(x.dry, 0.9f, 1.4f); // oak woodland: valleys, foothills
             case MARITIME_CHAPARRAL -> 0.1f * r(x.dry, 1f, 1.5f);                          // closed-cone pines: foggier
-            case MONTANE_CHAPARRAL -> 0.35f * r(x.elev, 1800, 2800) - 0.2f + (prov(x, Province.LIMESTONE) ? 0.15f : 0f); // bristlecones: high, on dolomite
+            case MONTANE_CHAPARRAL -> NO;                                                   // bristlecones: see bristlecone()
             case FYNBOS -> (prov(x, Province.SOFT_SEDIMENT, Province.ORDINARY) ? 0.15f : -0.15f) + 0.15f * inv(x.dry, 0.8f, 1.4f); // renosterveld: shale, drier
             case MALLEE -> (prov(x, Province.SANDSTONE, Province.GRANITE) ? 0.2f : -0.05f) + 0.1f * r(x.dry, 0.7f, 1.2f); // kwongan: sandplains
             // temperate rainforests
@@ -968,8 +969,9 @@ public final class BiomeClassifier {
             case COLD_DESERT -> 0.3f * r(-x.tpiL, 0, 12) * inv(x.slope, 0.02f, 0.06f) - 0.1f;               // takyr: clay pans
             case COASTAL_DESERT -> 0.35f * r(x.elev, 150, 600) - 0.15f * r(x.elev, 1000, 1500) - 0.15f;     // lomas: fog belt
             case POLAR_DESERT -> 0.25f * inv(x.slope, 0.02f, 0.08f) - 0.1f;                                  // patterned ground: flats
-            // bofedal: valley floors that gather the water of the slopes
-            case PUNA_DESERT -> x.twi < 10f && x.riverDist > 200f ? NO
+            // bofedal (3200-5000 m, yearly mean 3 to 10 degC): by a river, or on valley floors that gather the water of
+            // the slopes; under 200 mm a year the slopes give none
+            case PUNA_DESERT -> x.t > 10f || x.riverDist > 200f && (x.p < 200f || !gathers(x, 10f)) ? NO
                     : 0.35f * r(-x.tpiL, 0, 15) * inv(x.slope, 0.02f, 0.07f) - 0.1f + 0.1f * r(x.dry, 0.4f, 0.8f);
             // forests
             case TROPICAL_RAINFOREST -> prov(x, Province.SANDSTONE) ? 0.15f : -0.15f;                         // kerangas: white sands
@@ -1010,8 +1012,9 @@ public final class BiomeClassifier {
             // travertine: the apron below a field; inside a field's margin too where it lies on carbonate rock
             case GEOTHERMAL_FIELDS -> x.travertine ? 1f
                     : x.basement == Province.LIMESTONE && x.vs.geo < 0.35f ? 0.25f : NO;
-            case BASALT_PLAINS -> 0.3f * r(x.dry, 1.2f, 2.5f) - 0.15f;                                        // mossy lava: wet climates
-            case LAVA_TUBES -> 0.25f * r(x.dry, 1f, 2f) - 0.15f;                                              // kipuka: wet climates
+            // mossy lava: woolly fringe-moss mats need the cool, wet, mild climate of the ocean's edge (Iceland, Jan Mayen)
+            case BASALT_PLAINS -> x.t > 8.5f || x.tMax > 15f || x.tMin < -12f || x.p < 600f ? NO : 0.1f + 0.4f * r(x.p, 600, 1000);
+            case LAVA_TUBES -> x.t < 10f ? NO : 0.25f * r(x.dry, 1f, 2f) - 0.15f;                                              // kipuka: wet climates, warm
             case RIPARIAN_FOREST -> x.t > 17f && x.dry < 0.8f ? 0.15f : NO;                                  // palm oasis: hot deserts only
             case ALLUVIAL_FAN -> x.t > 14f ? 0.1f : NO;                                                       // cactus bajada: warm deserts
             case BADLANDS -> 0.15f * inv(x.slope, 0.15f, 0.5f) - 0.05f;                                       // painted hills: rounded
@@ -1141,11 +1144,14 @@ public final class BiomeClassifier {
         }
         if (x.province == Province.VOLCANIC) {
             boolean basaltic = v.kind == Volcanism.Kind.RIFT || v.kind == Volcanism.Kind.HOTSPOT;
+            // under rain lava turns to soil and forest within centuries, but where the summers are too cool for trees to
+            // take it, it lies raw for thousands of years however wet it is (Iceland: 4 degC, 1000 mm and more)
+            boolean raw = x.tMax < 13f;
             // young basaltic flank flows of shields and rift fissures: tube-fed pahoehoe
-            if (basaltic && v.young > 0.15f && v.young < 0.75f && x.slope < 0.12f && x.dry < 3.5f
+            if (basaltic && v.young > 0.15f && v.young < 0.75f && x.slope < 0.12f && (raw || x.dry < 3.5f)
                     && x.patch + 0.4f * x.detail > -0.2f && on(LAVA_TUBES)) return LAVA_TUBES;
             // fresh lava and ash round a young centre
-            if (v.young > 0.3f && x.slope < 0.3f && x.dry < 3.0f && x.patch - 0.3f * x.detail > -0.35f
+            if (v.young > 0.3f && x.slope < 0.3f && (raw || x.dry < 3.0f) && x.patch - 0.3f * x.detail > -0.35f
                     && on(BASALT_PLAINS)) return BASALT_PLAINS;
             // flood basalt plateaus and rift lavas: bare only where the climate is dry (harrats); elsewhere they
             // weather to farmland and forest, and only the rock and the soil tell
@@ -1193,9 +1199,11 @@ public final class BiomeClassifier {
             if (blanketBog(x)) return PEAT_BOG;
         }
 
-        // ---- riparian gallery forest in dry-land valley bottoms ----
+        // ---- riparian gallery forest in dry-land valley bottoms: by a river, or where the steppe's rain gathers; a desert
+        // valley without a river carries no such trees ----
         if (x.dry >= 0.3f && x.dry < 1.1f && x.t > 4f && x.tpiL < -25f && x.tpiS < -4f && x.slope < 0.08f
-                && x.relief > 35f && (x.riverDist < WaterContext.NEAR_MAX || !(x.twi < 10.5f)) && on(RIPARIAN_FOREST))
+                && x.relief > 35f && (x.riverDist < WaterContext.NEAR_MAX || x.dry >= 0.6f && gathers(x, 10.5f))
+                && on(RIPARIAN_FOREST))
             return RIPARIAN_FOREST;
         return null;
     }
@@ -1268,6 +1276,7 @@ public final class BiomeClassifier {
         if (alpine) {
             if (x.slope > 0.7f) return ALPINE_SCREE;
             if (x.elev > 3000f && x.t > 0f && x.t + 0.0062f * x.elev > 22f) {   // tropical high Andes / Altiplano
+                if (x.t < 10f && x.wetness() == Pixel.WET) return BOFEDAL;   // fed by the ground water of the slopes
                 if (x.dry < 0.9f) return PUNA_DESERT;
                 return ALPINE_TUNDRA;
             }
@@ -1284,6 +1293,7 @@ public final class BiomeClassifier {
 
     static TDBiome zonal(Pixel x) {
         if (x.dry < DESERT_RATIO) return desert(x);
+        if (bristlecone(x)) return BRISTLECONE_PINE_WOODLAND;
         if (x.dry < STEPPE_RATIO) return semiArid(x);
         if (x.dry < SEMIHUMID_RATIO) return semiHumid(x);
         return humid(x);
@@ -1350,6 +1360,23 @@ public final class BiomeClassifier {
         if (x.slope < 0.04f) forest = x.dry > 0.98f + 0.08f * j;
         else forest = shade(x) > 0.5f - 1.0f * r(x.dry, 0.80f, 1.15f);
         return forest ? MOUNTAIN_FOREST_STEPPE : null;
+    }
+
+    /**
+     * Bristlecone pine woodland (White Mountains, Snake Range): the last open woodland under the tree line of dry
+     * mountains, a yearly mean of about 0 to 5 degC and 250 to 500 mm that do not fall mainly in summer, winters cold
+     * but not Siberian. On rocky slopes; on limestone and dolomite, where little else grows, over most of them, on other
+     * rock in places.
+     */
+    static boolean bristlecone(Pixel x) {
+        return x.realm == Realm.HOLARCTIC && x.montane() && x.t > -1.5f && x.t < 5.5f && x.tMin > -12f && x.tMax < 17f
+                && x.p > 200f && x.p < 500f && x.pCv < 70f && x.dry >= 0.6f && (x.slope > 0.08f || x.relief > 120f)
+                && x.tpiL > -20f && x.patch + 0.3f * x.detail > (x.province == Province.LIMESTONE ? -0.3f : 0.3f);
+    }
+
+    /** Whether water of the slopes gathers here: by the wetness index, or on maps that have none in a deep hollow. */
+    private static boolean gathers(Pixel x, float twi) {
+        return Float.isNaN(x.twi) ? x.tpiL < -10f : x.twi >= twi;
     }
 
     /** Guinean-type forest-savanna mosaic: gallery forest in valleys and along water, tall grass on interfluves. */

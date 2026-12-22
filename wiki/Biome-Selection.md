@@ -155,8 +155,8 @@ Azonal biomes depend on the ground more than on the climate. Each has its own co
 | Biome | Conditions |
 |---|---|
 | Geothermal Fields | inside a geothermal field (about 12 km², a few to 30 km from a young centre), favouring valley floors, slope < 0.35; the travertine apron below it where the water drains carbonate or CO₂-rich ground; any climate |
-| Lava Tubes | volcanic province of a rift or hotspot, recent volcanism 0.15-0.75, slope < 0.12, A < 3.5 |
-| Basalt / Ash Plains | volcanic province, recent volcanism > 0.3, slope < 0.3, A < 3.0; or flood basalt / rift lava with A < 0.6, slope < 0.2 |
+| Lava Tubes | volcanic province of a rift or hotspot, recent volcanism 0.15-0.75, slope < 0.12, A < 3.5 or Tw < 13 °C |
+| Basalt / Ash Plains | volcanic province, recent volcanism > 0.3, slope < 0.3, A < 3.0 or Tw < 13 °C; or flood basalt / rift lava with A < 0.6, slope < 0.2 |
 | Salt Flats | floor of a closed basin in dry country: about halfway or more inside the basin (noise moves the edge), A < 0.6, slope < 0.02, within 40 m of the basin floor, Tw > 5 °C |
 | Riparian Forest | close to a river, A < 1.3, T > 2 °C, slope < 0.15, Tw ≥ 10 °C |
 | Salt Flats (second rule) | A < 0.45, very flat (slope < 0.012), a hollow more than 6 m below its surroundings that gathers water (wetness index ≥ 11), Tw > 8 °C |
@@ -166,7 +166,7 @@ Azonal biomes depend on the ground more than on the climate. Each has its own co
 | Inselbergs | a dome more than 70 m above its surroundings, slope > 0.22, T > 11 °C, A < 1.8, relief < 260 m, granite or sandstone province (or detail noise) |
 | Karst (Stone Forests) | limestone province, A > 1.1, T > 9 °C, Tw > 16 °C, below 2400 m, relief < 220 m, on rises or slopes |
 | Wetlands | the water table stands at the surface (see below) |
-| Riparian Forest (second rule) | deep valley bottoms in dry country: A 0.3-1.1, T > 4 °C, more than 25 m below the surroundings (and more than 4 m below the nearby ground), slope < 0.08, relief > 35 m, with a river within 1 km or a wetness index ≥ 10.5 |
+| Riparian Forest (second rule) | deep valley bottoms in dry country: A 0.3-1.1, T > 4 °C, more than 25 m below the surroundings (and more than 4 m below the nearby ground), slope < 0.08, relief > 35 m, with a river within 1 km, or where A ≥ 0.6 and the wetness index is ≥ 10.5. A desert valley without a river carries no such forest |
 
 **Wetlands** stand where the ground water cannot drain away, not where a score of flatness and noise says so. `GroundWater` works out the depth of the water table under every point:
 
@@ -359,7 +359,10 @@ A variant replaces its parent where
   - Bottomland Hardwood Forest only outside the tropics
   - Prairie Potholes only on glacial till; Alder Carr only where T ≥ 3 °C
   - Wet Sedge Tundra only where the water table is within 0.4 m of the surface; Bofedal only on valley floors that gather water or beside a river
-- Four variants are **never placed by noise**: Palsa Mire, Black Spruce Muskeg and String Bog are mires and follow the mire zones of step 4, and the Coastal Dune Field follows the shore of step 3. Their own climate and ground decide.
+- Five variants are **never placed by noise**: Palsa Mire, Black Spruce Muskeg and String Bog are mires and follow the mire zones of step 4, the Coastal Dune Field follows the shore of step 3, and Bristlecone Pine Woodland has a climate that its parent, Montane Chaparral (T of 11 °C and more), never has. Their own climate and ground decide.
+  - **Bristlecone Pine Woodland** is the last open woodland under the tree line of dry mountains: T −1.5 to 5.5 °C, Tw below 17 °C, Tc above −12 °C, 200-500 mm with a CV below 70 %, on slopes and hills; over most of them on limestone and dolomite, in places on other rock. On real ground at 30 m it takes 2-11 % of 7.7 km windows round the known groves (White Mountains, Snake Range, Mount Moriah, Spring Mountains) and lies at yearly means of 1-4 °C over the whole Earth. As a variant of the chaparral it lay at 13-19 °C.
+  - **Bofedal** needs T below 10 °C and more than 3000 m, and either a river or ground water at the surface; valley floors that only gather the slopes' water need 200 mm a year. On real ground it now lies on the valley floors of Surire (21 % of the window), Sajama and Parinacota (5 %), where it was missing.
+  - **Mossy Lava Field** needs the cool, wet, mild climate of the ocean's edge: T below 8.5 °C, Tw below 15 °C, Tc above −12 °C and 600 mm, most of all above 1000 mm (Iceland). Lava stays bare there however wet it is, because the summers are too cool for forest to take it. On the planets it moved from a median of 11 °C and 370 mm to 2-3 °C and 1050 mm.
 
 The "Favoured where" column of the [[Biome Catalogue]] gives the site each variant prefers. Variants count as their parent in the azonal switches below.
 
