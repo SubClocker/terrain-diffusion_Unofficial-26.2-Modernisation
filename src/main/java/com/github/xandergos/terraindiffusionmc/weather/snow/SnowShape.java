@@ -147,14 +147,15 @@ final class SnowShape {
                 float t = Math.max(0f, Math.min(1f, (held / (float) land - 0.25f) / 0.55f));
                 v *= 0.15f + 0.85f * t * t * (3f - 2f * t);
             }
+            if (kind[at] == BUILT) v = 1f;   // a roof, a street: one layer at most, which lies as it falls
             share[c] = (byte) Math.min(127, Math.round(64f * Math.max(KEEPS, v)));
             most[c] = (byte) (near == 0 ? 1 : near == 1 ? 3 : near == 2 ? 6 : 16);
         }
     }
 
-    /** The depth (m) on column (dx, dz) of the chunk where the snow around is {@code depth} deep. */
+    /** The depth (m) on column (dx, dz) of the chunk where the snow around is {@code depth} deep; one layer holds anywhere. */
     float depth(float depth, int dx, int dz) {
-        return depth * (1f + (share[dx | dz << 4] / 64f - 1f) * Math.min(1f, depth / SETTLED_M));
+        return Math.max(Math.min(depth, SnowField.LAYER_M), depth * (1f + (share[dx | dz << 4] / 64f - 1f) * Math.min(1f, depth / SETTLED_M)));
     }
 
     /** The most layers a column may carry with what is built near it. */

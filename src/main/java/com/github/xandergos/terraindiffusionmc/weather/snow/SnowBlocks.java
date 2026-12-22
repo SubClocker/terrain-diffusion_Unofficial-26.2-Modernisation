@@ -103,6 +103,7 @@ public final class SnowBlocks {
     /** Registers the attachment and the chunk events (once, from the mod's start). */
     public static void init() {
         Object loaded = SnowChunk.TYPE;
+        loaded = com.github.xandergos.terraindiffusionmc.indoor.IndoorMeltData.TYPE;   // every block change asks it: loaded here, not by the session's first snow
         ServerChunkEvents.CHUNK_LOAD.register((level, chunk, generated) -> {
             if (!Snowpack.governs(level) || !SeaLevelShift.isOurs(level.getChunkSource().getGenerator())) return;
             SnowChunk s = chunk.getAttached(SnowChunk.TYPE);
@@ -152,6 +153,10 @@ public final class SnowBlocks {
                 int dx = c & 15, dz = c >> 4;
                 float rank = lie.rank(x0 + dx, dz, dx, dz), alt = 1000f * k / 400;
                 sum += SnowField.layers(f.column(alt, lie.sun(dx, dz), (c & 1) == 0, rank), DEEP) + (f.crown(alt, rank) ? 1 : 0);
+            }
+            if ((k & 7) == 0) {
+                SnowShape shape = SnowShape.of((x, z) -> 64 + (x * x + 3 * z >> 5 & 7) << 2 | ((x * 5 + z & 63) == 0 ? SnowShape.BUILT : SnowShape.LAND), x0, 0);
+                for (int c = 0; c < 256; c++) sum += Math.min(shape.depth(1f, c & 15, c >> 4), shape.most(c & 15, c >> 4));
             }
             sum += f.differs(f.over(1, 9).over(0, 12));
         }
