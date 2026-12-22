@@ -97,6 +97,12 @@ public final class ContinentalErosion {
         /** Erodibility of crust that is not being deformed, as a share of that of an active belt. */
         public double kQuiet = 0.12;
         /**
+         * Thickening (m/Myr) at which rock is as weak as an active belt's. 500 m/Myr of a 35 km crust is a strain rate of
+         * 14e-9 per year; deforming regions strain at about 3 to 100e-9, the inside of plates at under 1e-9 (Kreemer,
+         * Blewitt and Klein 2014).
+         */
+        public double weakAt = 500;
+        /**
          * Grade of an alluvial river of 5e12 m3/yr along the grid; it goes with discharge to the -1/3. Real rivers: the
          * lower Amazon 2e-5 (6.6e12 m3/yr), the Volga 6e-5 (2.5e11), sand and gravel rivers of 1e9 about 4e-4; half
          * as much again here, for the bends the grid's straight lines leave out. A river loaded with more sediment than
@@ -111,6 +117,11 @@ public final class ContinentalErosion {
          * (2002) find at no relief (old, flat shields lose 1 to 10 m/Myr); in proportion to P / (P + 0.5 m) elsewhere.
          */
         public double weather = 10;
+        /**
+         * How far below today's (m) the sea stood in the last step's mean: it swung between today's level and 120-130 m
+         * below it through the ice ages, so rivers cut down to about half of that and silted their mouths up since.
+         */
+        public double lowstand = 60;
         /** How much (either way) the grain of the rocks favours one way down over another. */
         public double grain = 0.4;
         /** Crust and mantle density ratio. */
@@ -359,7 +370,7 @@ public final class ContinentalErosion {
                     l.z[i] = Math.max(z, -400f);
                     // rock is weak where the crust is being deformed now (fractured, young sediment) and strong where it
                     // has been quiet (old crystalline cores): Molnar, Anderson and Anderson 2007
-                    l.kk[i] = (float) (p.k * (p.kQuiet + (1 - p.kQuiet) * smooth01(t / 150.0))) * l.kf[i];
+                    l.kk[i] = (float) (p.k * (p.kQuiet + (1 - p.kQuiet) * smooth01(t / p.weakAt))) * l.kf[i];
                 }
             });
             long c2 = System.nanoTime();
@@ -380,7 +391,8 @@ public final class ContinentalErosion {
             deposit(l, fine, g, precip, p.weather, prev > 0 ? dt / prev : 1, dt * 1e6);
             prev = dt;
             // ---- 5. incision, receivers first
-            incise(l, dt * 1e6, p);
+            incise(l, dt * 1e6, p, t1 >= 0 ? -p.lowstand : 0);
+            if (t1 >= 0) drown(l, p, (int) (p.seed * 31 + step));
             means(l, fine, g, l.ero, ePrev, landShare);
             for (int k = 0; k < gn; k++) ePrev[k] /= (float) dt;
             means(l, fine, g, l.z, zc, landShare);
@@ -781,15 +793,28 @@ public final class ContinentalErosion {
      * hollow's water stands at its filled surface ({@code zf}, then the level cut down with the outlet); its bed is
      * cut once the water falls below it.
      */
-    private static void incise(Level l, double dtYr, Params p) {
-        IntStream.range(0, l.slices.length).parallel().forEach(t -> incise(l, dtYr, p, t == 0 ? 0 : l.slices[t - 1], l.slices[t]));
+    private static void incise(Level l, double dtYr, Params p, double sea) {
+        IntStream.range(0, l.slices.length).parallel().forEach(t -> incise(l, dtYr, p, sea, t == 0 ? 0 : l.slices[t - 1], l.slices[t]));
     }
 
-    private static void incise(Level l, double dtYr, Params p, int from, int to) {
+    /** The sea back at its level: the valleys cut below it fill up with their rivers' sediment, from the shore up at their grade. */
+    private static void drown(Level l, Params p, int seed) {
+        Arrays.fill(l.mark, (byte) 0);
+        for (int a = 0; a < l.n; a++) {
+            int i = l.stack[a], r = l.rec[i];
+            if (r >= 0 && l.mark[r] == 0) continue;
+            float fill = (float) ((r < 0 ? 0 : l.z[r]) + grade(l, i, p.agrade, p.gradeLoad, seed) * l.len(l.cell[i] / l.w, l.dir[i]));
+            if (l.z[i] >= fill) continue;
+            l.z[i] = fill;
+            l.mark[i] = 1;
+        }
+    }
+
+    private static void incise(Level l, double dtYr, Params p, double sea, int from, int to) {
         final boolean half = p.m == 0.5;
         for (int a = from; a < to; a++) {
             int i = l.stack[a], r = l.rec[i];
-            double z0 = l.z[i], zk = Math.max(z0, l.zf[i]), ze = r < 0 ? 0 : l.zf[r], drop = zk - ze, zn = zk;
+            double z0 = l.z[i], zk = Math.max(z0, l.zf[i]), ze = r < 0 ? sea : l.zf[r], drop = zk - ze, zn = zk;
             if (drop > 0) {
                 double f = (half ? Math.sqrt(l.q[i]) : Math.pow(l.q[i], p.m)) / l.len(l.cell[i] / l.w, l.dir[i]);
                 zn = ze + solve(f, dtYr * l.kk[i], p.omegaC, drop) / f;

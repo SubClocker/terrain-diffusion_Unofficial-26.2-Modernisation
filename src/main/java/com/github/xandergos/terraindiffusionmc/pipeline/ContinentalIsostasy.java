@@ -37,7 +37,8 @@ import java.util.stream.IntStream;
  *   subduction zone is thin and hot (Moho 800-900 degC against 400-500 under a craton) for as long as the subduction
  *   runs and some hundreds of Myr after, and thermal expansion holds it about {@link #H_HOT} m higher than a craton
  *   with the same crust (the North American Cordillera stands about 1.5 km, the craton 0.4 km, on crust no thicker).
- *   Hot: the upper plate behind active subduction zones, collision belts, and where a past flat slab rolled back
+ *   Hot: the upper plate behind the arc of active subduction zones, evenly over its whole width (Currie and Hyndman
+ *   2006; the fore-arc is cold and low, cooled by the slab), collision belts, and where a past flat slab rolled back
  *   (the Great Basin); old orogens keep {@code exp(-age / tau_L)} of it, tau_L the thermal time constant of a 200 km
  *   lithosphere ({@link #TAU_L_MYR}).</li>
  *   <li><b>Plume swells</b> (Sleep 1990): {@code B = rho_m W E v}, so the swell's height follows the plume's buoyancy flux
@@ -56,6 +57,13 @@ final class ContinentalIsostasy {
     static final double E_SHORE = 25;
     /** Width (km) over which a passive margin's stretching fades inland. */
     static final double MARGIN_KM = 140;
+    /** The same for the edge of an active margin. */
+    static final double ACTIVE_KM = 50;
+    /**
+     * Width (km) over which what lifts the land now (heat, dynamic topography, swells) comes up from nothing at the shore:
+     * the shore is where the ground meets the sea, so whatever lifts a coast moves it seaward and leaves its height.
+     */
+    static final double SHORE_KM = 60;
     /** How much higher (m) hot back-arc lithosphere stands than a craton's (Hyndman and Currie 2011). */
     static final double H_HOT = Double.parseDouble(System.getProperty("td.planet.hotArc", "1100"));
     /** Thermal time constant (Myr) of a 200 km thick lithosphere, {@code a^2 / (pi^2 kappa)}. */
@@ -127,11 +135,14 @@ final class ContinentalIsostasy {
         for (int k = 0; k < N; k++) {
             if (!landC[k]) continue;
             double passive = 1 - Math.max(t.act[k], t.col[k]);
+            // (an active margin's crust thins towards the trench over a shorter way; its shore too is where the ground
+            // meets the sea)
+            marginSub[k] = (float) ((1 - passive) * (E_REF - E_SHORE) * Math.exp(-t.dCoast[k] / ACTIVE_KM));
             if (passive <= 0) continue;
             double age = t.ageFlank[k] > 0 ? t.ageFlank[k] : 250;
             double bc = betaFor(E_REF - E_SHORE, age);
             double beta = 1 + (bc - 1) * Math.exp(-t.dCoast[k] / MARGIN_KM);
-            marginSub[k] = (float) (passive * subsidence(beta, age));
+            marginSub[k] += (float) (passive * subsidence(beta, age));
         }
         // ---- failed rift arms: stretched by 1.25-1.5 when their ocean opened; the thermal sag is wider than the graben
         float[] sI = new float[N], sT = new float[N];
@@ -148,7 +159,7 @@ final class ContinentalIsostasy {
         // ---- hot lithosphere: back-arcs, collision belts, rolled-back slabs now; old orogens cooling since
         for (int k = 0; k < N; k++) {
             if (t.block[k] == 0) continue;
-            hotNow[k] = (float) Math.min(1, Math.max(Math.max(Math.max(t.act[k], t.hotArc[k]), 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
+            hotNow[k] = (float) Math.min(1, Math.max(Math.max(t.hotArc[k], 0.8 * t.col[k]), Math.max(t.gRoll[k], 0.7 * t.flatPast[k])));
             if (t.thickOld[k] > 0) hotOld[k] = (float) (Math.min(1, t.thickOld[k] / 400) * Math.exp(-t.ageOld[k] / TAU_L_MYR));
         }
         // (heat spreads through the lithosphere: about 100 km)
@@ -175,6 +186,12 @@ final class ContinentalIsostasy {
         dynamicTopography();
         swellsAndBasins(landC);
         tectonothermalAge();
+        for (int k = 0; k < N; k++) {
+            float f = (float) (1 - Math.exp(-t.dCoast[k] / SHORE_KM));
+            hotNow[k] *= f;
+            dynamic[k] *= f;
+            swell[k] *= f;
+        }
         for (int k = 0; k < N; k++) {
             if (!landC[k]) continue;
             double old = E_REF + hotOld[k] - Math.max(marginSub[k], aulaSub[k]);

@@ -1238,7 +1238,8 @@ final class PlanetTectonics {
                 if (cu) {
                     act[k] = (float) (smooth(da + bw + 300, da + 100, d) * Math.min(1, g * 1.4));
                     double hw = 350 + 550 * smooth(-0.8, 0.8, 3.2 * noiseAt(nHot, k, 0));
-                    hotArc[k] = (float) (smooth(da + Math.max(bw, 150) + hw, da + 0.4 * hw, d) * Math.min(1, g * 1.4));
+                    // (even across the back-arc: Currie and Hyndman 2006; none in the fore-arc, which the slab cools)
+                    hotArc[k] = (float) (smooth(da - 70, da + 10, d) * smooth(da + hw + 150, da + hw - 50, d) * Math.min(1, g * 1.4));
                     if (e0ref[k] > 0) gArc[k] = (float) ((1 - fl) * Math.exp(-((d - da + 15) / 45) * ((d - da + 15) / 45)) * Math.min(1, g * 1.4));
                     if (fl + fp > 0.02) {
                         // the flat slab drags the base of the upper plate far inland: distributed shortening and
@@ -1278,8 +1279,13 @@ final class PlanetTectonics {
      * (the pro-wedge, the gentler side).
      */
     static final double W_CRIT = 260, F_PRO = 0.6;
-    /** Crust thickness (km) the colliding plates bring, and the share of it that stays in the belt. */
-    static final double H0 = 35, KEEP = 0.3;
+    /**
+     * Crust thickness (km) the colliding plates bring, and the share of it that stays in the belt. Between India and Asia
+     * about half of the crust is missing at the surface (Ingalls et al. 2016), or 40-50 % of India's and 3 % of Asia's
+     * (Replumaz et al. 2010), or 30 % of an average crust and none of one that was 23-29 km thick (Yakovlev and Clark
+     * 2014): 50 to 100 % stays, some of which escapes sideways. What rivers carry off is the erosion run's part.
+     */
+    static final double H0 = 35, KEEP = 0.5;
 
     /** Per collision edge: how long ago it began (Myr), the thickest crust it can build (km), the cap of its plateau (km). */
     float[] eColT, eColDt, eColCap;
@@ -2165,6 +2171,7 @@ final class PlanetTectonics {
         p.temperature = gT;
         p.k = Double.parseDouble(System.getProperty("td.planet.lemK", "" + p.k));
         p.kQuiet = Double.parseDouble(System.getProperty("td.planet.lemQuiet", "" + p.kQuiet));
+        p.weakAt = Double.parseDouble(System.getProperty("td.planet.lemWeak", "" + p.weakAt));
         p.agrade = Double.parseDouble(System.getProperty("td.planet.lemGrade", "" + p.agrade));
         p.fineFrom = Double.parseDouble(System.getProperty("td.planet.lemFine", "" + p.fineFrom));
         p.debug = Boolean.getBoolean("td.planet.lemDebug");
