@@ -22,6 +22,8 @@ import java.util.List;
 final class Route {
     /** How a class of road is laid out. */
     static final class Params {
+        /** The search is given up where a way would cost more than this. */
+        double most = Double.POSITIVE_INFINITY;
         /** Half width of the carriageway. */
         double half = 2;
         /** Steepest grade of the design (rise per block); steeper only where the ground leaves no choice. */
@@ -287,7 +289,7 @@ final class Route {
                 c += len * p.sideCost * side * side * 4;
                 c += p.turnCost * k * k * (4 / len);
                 if ((e & 3) != 0) c += p.offAxis * len * ((e & 1) == 0 ? 1 : 0.7);
-                relax(q, cost, prev, jump, st, ns2, cost[st] + (float) (c + ex), (byte) 0, ni, nj, gi, gj);
+                relax(q, cost, prev, jump, st, ns2, cost[st] + (float) (c + ex), (byte) 0, ni, nj, gi, gj, p.most);
             }
             // a bridge straight ahead
             if ((d & 3) == 0 && !landed) {
@@ -298,7 +300,7 @@ final class Route {
                     boolean wet = crossesWater(t, x, z, d, len);
                     double c = wet ? p.bridgeBase + p.bridgeCost * len : p.gapBase + p.gapCost * len;
                     int ns2 = (nj * nw + ni) * 16 + d;
-                    if (!done[ns2]) relax(q, cost, prev, jump, st, ns2, cost[st] + (float) c, (byte) 1, ni, nj, gi, gj);
+                    if (!done[ns2]) relax(q, cost, prev, jump, st, ns2, cost[st] + (float) c, (byte) 1, ni, nj, gi, gj, p.most);
                 }
             }
         }
@@ -310,12 +312,13 @@ final class Route {
         return path;
     }
 
-    private static void relax(Heap q, float[] cost, int[] prev, byte[] jump, int from, int to, float c, byte j, int ni, int nj, int gi, int gj) {
-        if (c >= cost[to]) return;
+    private static void relax(Heap q, float[] cost, int[] prev, byte[] jump, int from, int to, float c, byte j, int ni, int nj, int gi, int gj, double most) {
+        double all = c + STEP * Math.hypot(ni - gi, nj - gj);
+        if (c >= cost[to] || all > most) return;
         cost[to] = c;
         prev[to] = from;
         jump[to] = j;
-        q.push(c + STEP * (float) Math.hypot(ni - gi, nj - gj), to);
+        q.push((float) all, to);
     }
 
     private static float height(Terrain t, float[] hs, int nd, int x, int z) {
