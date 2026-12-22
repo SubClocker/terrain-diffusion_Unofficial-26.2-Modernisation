@@ -36,9 +36,17 @@ TdRiver td_river(vec2 scene_xz) {
     vec4 t = textureLod(uRiverTex, uv, 0.0);
     if (t.w < 0.01) return r;
     r.flow = t.xy / t.w;   // (texels without running water hold zeros)
-    r.white = t.z / t.w;
+    r.white = max(t.z, 0.0) / t.w;
     r.on = inside * smoothstep(0.05, 0.4, t.w);
     return r;
+}
+
+// How much the surf's mesh covers the sea here (0..1): the still water under it lies still.
+float td_surf_cover(vec2 scene_xz) {
+    if (uRiverBox.z <= 0.0) return 0.0;
+    vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
+    if (clamp(uv, 0.0, 1.0) != uv) return 0.0;
+    return clamp(-textureLod(uRiverTex, uv, 0.0).z, 0.0, 1.0);
 }
 
 /*

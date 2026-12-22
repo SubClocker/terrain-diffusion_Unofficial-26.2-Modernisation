@@ -425,6 +425,24 @@ public final class ClientSettings {
 
     private static CloudQuality cloudQuality = CloudQuality.HIGH;
     private static OceanWaves oceanWaves = OceanWaves.MEDIUM;
+
+    /**
+     * Breaking waves on beaches and rocks, drawn as their own surface near the player: how far (blocks) and how fine
+     * (blocks between two sections along the shore).
+     */
+    public enum Surf {
+        OFF(0, 1), LOW(48, 2.0), MEDIUM(72, 1.25), HIGH(104, 0.8);
+
+        public final int radius;
+        public final double spacing;
+
+        Surf(int radius, double spacing) {
+            this.radius = radius;
+            this.spacing = spacing;
+        }
+    }
+
+    private static Surf surf = Surf.MEDIUM;
     /** Whitecaps, wind streaks and surf on the weather's waves. */
     private static boolean waveFoam = true;
     private static boolean wavesPlayerScale = true;
@@ -463,6 +481,15 @@ public final class ClientSettings {
 
     public static void setOceanWaves(OceanWaves w) {
         oceanWaves = w;
+        save();
+    }
+
+    public static Surf surf() {
+        return surf;
+    }
+
+    public static void setSurf(Surf s) {
+        surf = s;
         save();
     }
 
@@ -914,6 +941,7 @@ public final class ClientSettings {
         cloudQuality = parse(CloudQuality.class, props.getProperty("cloud_quality"), CloudQuality.HIGH);
         cloudShadows = flag(props, "cloud_shadows");
         oceanWaves = parse(OceanWaves.class, props.getProperty("ocean_waves"), OceanWaves.MEDIUM);
+        surf = parse(Surf.class, props.getProperty("surf"), Surf.MEDIUM);
         waveFoam = flag(props, "wave_foam");
         wavesPlayerScale = flag(props, "waves_player_scale");
         cloudReplacePack = flag(props, "cloud_replace_pack");
@@ -1013,6 +1041,7 @@ public final class ClientSettings {
         props.setProperty("cloud_quality", cloudQuality.name().toLowerCase(Locale.ROOT));
         props.setProperty("cloud_shadows", Boolean.toString(cloudShadows));
         props.setProperty("ocean_waves", oceanWaves.name().toLowerCase(Locale.ROOT));
+        props.setProperty("surf", surf.name().toLowerCase(Locale.ROOT));
         props.setProperty("wave_foam", Boolean.toString(waveFoam));
         props.setProperty("waves_player_scale", Boolean.toString(wavesPlayerScale));
         props.setProperty("cloud_replace_pack", Boolean.toString(cloudReplacePack));

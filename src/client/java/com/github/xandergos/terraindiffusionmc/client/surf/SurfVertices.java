@@ -1,0 +1,91 @@
+package com.github.xandergos.terraindiffusionmc.client.surf;
+
+import org.lwjgl.system.MemoryUtil;
+
+import java.nio.ByteBuffer;
+
+/**
+ * A {@link SurfMesh} in the layout of the graphics card's buffers. The layout is Iris's for terrain (52 bytes), so that the
+ * mesh runs in a shader pack's water program; the game's own rendering uses the same buffer with the mod's shader.
+ *
+ * <pre>
+ * Position       3 float   blocks, from the origin
+ * Color          4 ubyte   foam, air, thickness (4 blocks = 1), 0..1/4 the sheet's own waves or 1 spray
+ * UV0            2 float   along the shore, across the wave (spray: -1..1)
+ * UV2            2 short   the surface's normal, octahedral
+ * Normal         4 byte    up (the packs' tangent frame is the still water's)
+ * mc_Entity      2 short   the pack's id of water; {@link #MARK}
+ * mc_midTexCoord 2 float   the middle of the water's sprite in the block atlas
+ * at_tangent     4 byte    east
+ * at_midBlock    4 byte    the water's tint (0..127 a channel); 0
+ * </pre>
+ */
+final class SurfVertices {
+    static final int BYTES = 52;
+    /** Tells the packs' patched water program that a vertex is the surf's. */
+    static final int MARK = 77;
+
+    ByteBuffer vertices = MemoryUtil.memAlloc(1 << 20), indices = MemoryUtil.memAlloc(1 << 19);
+    int vertexCount, indexCount;
+    double originX, originY, originZ;
+
+    /** The next frame's data; the buffers grow and are kept. */
+    void write(SurfMesh m, int waterId, int tint, float spriteU, float spriteV) {
+        vertexCount = m.vertexCount;
+        indexCount = m.indexCount;
+        originX = m.originX;
+        originY = m.originY;
+        originZ = m.originZ;
+        if (vertices.capacity() < vertexCount * BYTES) vertices = grow(vertices, vertexCount * BYTES);
+        if (indices.capacity() < indexCount * 4) indices = grow(indices, indexCount * 4);
+        vertices.clear();
+        indices.clear();
+        long p = MemoryUtil.memAddress(vertices);
+        float[] v = m.vertices;
+        int colour = (tint >> 17 & 0x7f) | (tint >> 9 & 0x7f) << 8 | (tint >> 1 & 0x7f) << 16;
+        for (int i = 0; i < vertexCount; i++, p += BYTES) {
+            int o = i * SurfMesh.STRIDE;
+            MemoryUtil.memPutFloat(p, v[o + SurfMesh.X]);
+            MemoryUtil.memPutFloat(p + 4, v[o + SurfMesh.Y]);
+            MemoryUtil.memPutFloat(p + 8, v[o + SurfMesh.Z]);
+            float kind = v[o + SurfMesh.KIND];
+            MemoryUtil.memPutByte(p + 12, unit(v[o + SurfMesh.FOAM]));
+            MemoryUtil.memPutByte(p + 13, unit(v[o + SurfMesh.AIR]));
+            MemoryUtil.memPutByte(p + 14, unit(v[o + SurfMesh.THICK] * 0.25f));
+            MemoryUtil.memPutByte(p + 15, unit(kind >= 1f ? 1f : 0.5f * kind));
+            MemoryUtil.memPutFloat(p + 16, v[o + SurfMesh.U]);
+            MemoryUtil.memPutFloat(p + 20, v[o + SurfMesh.V]);
+            // octahedral about y
+            float nx = v[o + SurfMesh.NX], ny = v[o + SurfMesh.NY], nz = v[o + SurfMesh.NZ];
+            float s = 1f / Math.max(1e-6f, Math.abs(nx) + Math.abs(ny) + Math.abs(nz));
+            float a = nx * s, b = nz * s;
+            if (ny < 0) {
+                float c = (1 - Math.abs(b)) * (a >= 0 ? 1 : -1);
+                b = (1 - Math.abs(a)) * (b >= 0 ? 1 : -1);
+                a = c;
+            }
+            MemoryUtil.memPutShort(p + 24, (short) Math.round(a * 32000));
+            MemoryUtil.memPutShort(p + 26, (short) Math.round(b * 32000));
+            MemoryUtil.memPutInt(p + 28, 0x00007F00);
+            MemoryUtil.memPutShort(p + 32, (short) waterId);
+            MemoryUtil.memPutShort(p + 34, (short) MARK);
+            MemoryUtil.memPutFloat(p + 36, spriteU);
+            MemoryUtil.memPutFloat(p + 40, spriteV);
+            MemoryUtil.memPutInt(p + 44, 0x7F00007F);
+            MemoryUtil.memPutInt(p + 48, colour);
+        }
+        long q = MemoryUtil.memAddress(indices);
+        for (int i = 0; i < indexCount; i++) MemoryUtil.memPutInt(q + 4L * i, m.indices[i]);
+        vertices.limit(vertexCount * BYTES);
+        indices.limit(indexCount * 4);
+    }
+
+    private static ByteBuffer grow(ByteBuffer b, int size) {
+        MemoryUtil.memFree(b);
+        return MemoryUtil.memAlloc(size + size / 2);
+    }
+
+    private static byte unit(float f) {
+        return (byte) Math.round(255f * Math.max(0f, Math.min(1f, f)));
+    }
+}

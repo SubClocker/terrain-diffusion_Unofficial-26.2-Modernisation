@@ -7,7 +7,7 @@
       colour r  foam cover 0..1, g air in the water 0..1, b thickness of the water behind the surface (4 blocks = 1),
              a  0..0.25: how far the mesh carries the sea's long waves itself (0.25: only ripples are added), 1: spray;
       uv        along the shore and across the wave (spray: the sprite's -1..1);
-      light     the smooth normal, x and z (y from the third colour's sign is never needed: see td_surf_decode).
+      light     the smooth normal, octahedral (td_photon_surf_vertex.glsl decodes them).
 
     Foam is a raft of bubbles that breaks up as it ages: a sheet, then a net of lines round growing holes, then threads
     (the edges of a cellular pattern: cover is the share of the surface, whatever the pattern). It lies still in the
@@ -121,7 +121,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
 }
 
 // Spray: a puff of drops, each a dot of the noise that the puff thins out. False: nothing here.
-bool td_surf_spray(vec3 scene) {
+bool td_surf_spray() {
     vec2 q = td_surf1.xy;
     float r = dot(q, q), a = td_surf0.x * (1.0 - smoothstep(0.1, 1.0, r));
     float k = 46.0;
@@ -138,15 +138,16 @@ bool td_surf_spray(vec3 scene) {
 /*
     Light through a wave: sunlight that enters the crest's back comes out of its face towards the viewer, green, the
     brighter the thinner the water and the more the viewer looks towards the sun; and the sky's light through it.
-    sun: the sunlight here; LoV: the cosine between the light's and the viewer's directions (-1: towards the sun).
+    sun: the sunlight here; LoV: the cosine between the light's and the viewer's directions (-1: towards the sun); NoL:
+    the surface's towards the light (the light comes in at the other side: most where this side faces away from it).
 */
-vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, vec3 normal, vec3 absorption) {
+vec3 td_surf_glow(vec3 sun, vec3 sky, float LoV, float NoL, vec3 absorption) {
     if (!td_surf_on() || td_surf1.w > 0.5) return vec3(0.0);
     float steep = 1.0 - smoothstep(0.55, 0.97, normalize(td_surf_normal).y);
     float th = td_surf0.z;
     vec3 through = exp(-absorption * (0.6 + 1.6 * th));
     float toward = clamp(0.5 - 0.5 * LoV, 0.0, 1.0);
-    float phase = 0.05 + 0.55 * pow(toward, 5.0);
+    float phase = (0.05 + 0.55 * pow(toward, 5.0)) * (1.0 - 0.6 * clamp(NoL, 0.0, 1.0));
     float mass = 1.0 - exp(-1.8 * th);
     return (sun * phase + sky * 0.10) * through * vec3(0.55, 1.0, 0.86) * mass * steep * (1.0 - 0.8 * td_surf0.x);
 }

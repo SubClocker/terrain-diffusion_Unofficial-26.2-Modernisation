@@ -183,6 +183,10 @@ public final class SurfMesh {
         double dt = Double.isNaN(last) ? 0 : Math.max(0, Math.min(0.1, t - last));
         last = t;
         if (field == null) return;
+        // what a new field moved the crests by is made up for slowly
+        for (List<SurfField.Ray> rays : field.chains) {
+            for (SurfField.Ray r : rays) r.timeShift -= (float) (Math.signum(r.timeShift) * Math.min(Math.abs(r.timeShift), dt * Math.min(0.2, 0.03 + Math.abs(r.timeShift) / 12)));
+        }
         List<SurfTrain.Wave> waves = new ArrayList<>();
         for (SurfTrain.Wave w : train.waves()) waves.add(w);
         for (int c = 0; c < field.chains.size(); c++) {

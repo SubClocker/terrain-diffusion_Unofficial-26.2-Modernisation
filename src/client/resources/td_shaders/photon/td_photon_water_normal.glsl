@@ -97,13 +97,53 @@ void td_wave_footprint_ensure() {
     td_wave_footprint = d * 0.0015 / max(abs(v.y) / max(d, 1e-3), 0.002);
 }
 
-// Running water: its own ripples, boils, standing waves and white water (td_photon_river.glsl).
+/*
+    Slopes of the wind's own ripples on running water. They ride on the current (the Doppler shift: phase in the
+    water's frame, two copies half a cycle apart like the boils), and against it they are held up and steepen
+    (Longuet-Higgins and Stewart 1961; Peregrine 1976): with r the current along a wave over its own speed,
+    c / c0 = s = (1 + (1 + 4 r)^(1/2)) / 2 and a / a0 = (s (s + 2 r))^(-1/2), until at r = -1/4 it stands still and breaks.
+*/
+vec2 td_river_wind(TdWaveState st, vec2 p, vec2 flow, float footprint, out float mss) {
+    mss = 0.0;
+    if (st.calm) return vec2(0.0);
+    float mpb = td_wave_mpb(), f = max(footprint, 1e-4);
+    float ph = fract(uRiverBox.w), ph2 = fract(uRiverBox.w + 0.5);
+    float w1 = 1.0 - abs(2.0 * ph - 1.0), w2 = 1.0 - w1, norm = 1.0 / sqrt(w1 * w1 + w2 * w2);
+    vec2 p1 = p - flow * ((ph - 0.5) * TD_RIVER_CYCLE), p2 = p - flow * ((ph2 - 0.5) * TD_RIVER_CYCLE);
+    vec2 grad = vec2(0.0);
+    int n = td_wave_sea_count(), nr = td_wave_ripple_count(), base = int(uWaveSets.x);
+    for (int i = 0; i < n + nr; i++) {
+        bool ripple = i >= n;
+        int at = ripple ? base + i - n : i;
+        vec4 m = td_wave_m(at);
+        if (m.y < 2.0 * f) { if (ripple) break; i = n - 1; continue; }
+        if (m.y > 4.0) continue;   // (a river's fetch raises no longer ones)
+        vec4 k = td_wave_k(at);
+        float kl = length(k.xy);
+        if (kl < 1e-6) continue;
+        vec2 d = k.xy / kl;
+        float a = ripple ? td_wave_amp_ripple(st, k, d, m, mpb) : td_wave_amp_sea(st, k, d, m, mpb).x;
+        float r = dot(flow, d) * kl / max(k.w, 1e-3);
+        if (r <= -0.249) continue;
+        float s = 0.5 + 0.5 * sqrt(1.0 + 4.0 * r);
+        a *= min(1.0 / sqrt(max(s * (s + 2.0 * r), 0.2)), 2.2) * smoothstep(-0.249, -0.20, r) * smoothstep(2.0 * f, 4.0 * f, m.y);
+        float ka = kl * a;
+        grad += ka * d * ((w1 * cos(dot(k.xy, p1) + k.z) + w2 * cos(dot(k.xy, p2) + k.z)) * norm);
+        mss += 0.5 * ka * ka;
+    }
+    return grad;
+}
+
+// Running water: its own ripples, boils, standing waves and white water (td_photon_river.glsl), and the wind's.
 vec3 td_river_water_normal(TdRiver river, vec3 flat_normal, float skylight) {
     td_wave_footprint_ensure();
     float foam, light;
     vec2 relief;
     vec2 grad = td_river_surface(river, td_wave_scene.xz, td_wave_world(td_wave_scene.xz), td_wave_footprint, foam, relief, light);
-    grad = grad * WATER_WAVE_STRENGTH + relief;
+    td_wave_ensure(td_wave_scene + cameraPosition, skylight);
+    float mss;
+    vec2 wind = td_river_wind(td_wave_state, td_wave_p(td_wave_scene.xz), river.flow, td_wave_footprint, mss);
+    grad = (grad + wind * (1.0 - 0.7 * foam)) * WATER_WAVE_STRENGTH + relief;
     vec3 n = flat_normal * sign(flat_normal.y);
     n = normalize(vec3(n.x / max(n.y, 0.3) - grad.x, 1.0, n.z / max(n.y, 0.3) - grad.y));
     n = normalize(mix(vec3(0.0, 1.0, 0.0), n, river.on));

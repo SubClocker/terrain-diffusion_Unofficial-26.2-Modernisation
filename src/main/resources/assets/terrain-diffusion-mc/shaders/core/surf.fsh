@@ -1,0 +1,86 @@
+#version 330
+
+// Breaking waves in the look of the game's own water: its texture and tint, shaded by the wave's shape, with foam and spray.
+#moj_import <minecraft:fog.glsl>
+#moj_import <minecraft:dynamictransforms.glsl>
+
+uniform sampler2D Sampler0;
+
+in float sphericalVertexDistance;
+in float cylindricalVertexDistance;
+in vec4 surf;
+in vec2 across;
+in vec3 toEye;
+in vec2 world;
+in vec3 normal;
+in vec3 light;
+in vec3 tint;
+
+out vec4 fragColor;
+
+float hash(vec2 c) {
+    c = mod(c, 256.0);
+    uint h = uint(c.x) * 0x8da6b343u ^ uint(c.y) * 0xd8163841u;
+    h = (h ^ (h >> 15u)) * 0x2c1b3c6du;
+    h = (h ^ (h >> 12u)) * 0x297a2d39u;
+    return float((h ^ (h >> 15u)) & 0xffffu) / 65535.0;
+}
+
+float noise(vec2 q) {
+    vec2 i = floor(q), f = q - i;
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+
+// Distance from the edges of a cellular pattern: foam breaks up into a net of lines.
+float cells(vec2 q) {
+    vec2 i = floor(q), f = q - i;
+    float f1 = 8.0, f2 = 8.0;
+    for (int y = -1; y <= 1; y++) {
+        for (int x = -1; x <= 1; x++) {
+            vec2 o = vec2(x, y), r = o + vec2(hash(i + o), hash(i + o + 71.0)) - f;
+            float d = dot(r, r);
+            if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
+        }
+    }
+    return sqrt(f2) - sqrt(f1);
+}
+
+void main() {
+    bool spray = surf.a > 0.6;
+    vec3 n = normalize(normal), v = normalize(toEye);
+    // the game's pixels: sixteen to the block
+    vec2 px = floor(world * 16.0) / 16.0;
+    vec4 color;
+    if (spray) {
+        float r = dot(across, across);
+        if (hash(floor(across * 5.0) + floor(surf.g * 200.0)) > surf.r * (1.0 - smoothstep(0.1, 1.0, r)) * 1.4) discard;
+        color = vec4(light * 0.95, 0.85);
+    } else {
+        vec2 uv = TextureMat[0].xy + fract(world) * TextureMat[0].zw;
+        vec4 water = textureLod(Sampler0, uv, 0.0) * vec4(tint, 1.0);
+        if (dot(n, v) < 0.0) n = -n;
+        // faces lean away from the sky's light and let the light behind them through where they are thin
+        float up = 0.62 + 0.38 * n.y, thin = 1.0 - surf.b;
+        vec3 lit = water.rgb * light * mix(1.0, up, 0.9);
+        float steep = 1.0 - smoothstep(0.5, 0.95, n.y);
+        lit = mix(lit, light * vec3(0.30, 0.68, 0.62), 0.55 * steep * thin);
+        float shine = pow(1.0 - max(dot(n, v), 0.0), 4.0);
+        lit = mix(lit, FogColor.rgb, 0.35 * shine);
+        lit = mix(lit, light * vec3(0.52, 0.76, 0.74), 0.5 * surf.g);
+        float alpha = mix(water.a, 0.92, max(0.6 * surf.g, 0.7 * steep));
+        float foam = surf.r * TextureMat[1].w;
+        if (foam > 0.01) {
+            float d = clamp(foam * (0.55 + 0.9 * noise(px)), 0.0, 1.0);
+            d = mix(d, 1.0, smoothstep(0.8, 1.0, foam));
+            float t = 0.27 * pow(-log(max(1.0 - 0.97 * d, 0.03)), 0.74);
+            float e = min(cells(px + 0.4 * noise(px * 2.0)), 0.6 * cells(px * 3.0) + 0.15);
+            float c = 1.0 - smoothstep(t - 0.08, t + 0.08, e);
+            lit = mix(lit, light * (0.82 + 0.18 * noise(px * 4.0)) * (0.80 + 0.20 * n.y), c);
+            alpha = mix(alpha, 1.0, c);
+        }
+        color = vec4(lit, alpha);
+    }
+    fragColor = apply_fog(color * ColorModulator, sphericalVertexDistance, cylindricalVertexDistance, FogEnvironmentalStart, FogEnvironmentalEnd,
+            FogRenderDistanceStart, FogRenderDistanceEnd, FogColor);
+}

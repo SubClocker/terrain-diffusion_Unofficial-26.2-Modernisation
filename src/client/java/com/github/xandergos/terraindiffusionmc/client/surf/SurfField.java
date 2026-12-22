@@ -288,7 +288,6 @@ public final class SurfField {
                 boolean border = i == 0 || j == 0 || i == M - 1 || j == M - 1;
                 if (!border || slow[m] >= inf) continue;
                 boolean in = i == 0 && ux > 0.05 || i == M - 1 && ux < -0.05 || j == 0 && uz > 0.05 || j == M - 1 && uz < -0.05;
-                // plane wave in the world's frame, so the crests stay where they are when the window moves
                 if (in) time[m] = (float) (((i * CELL - N / 2) * ux + (j * CELL - N / 2) * uz) / c0 + 1000);
             }
         }
@@ -619,6 +618,70 @@ public final class SurfField {
             r.edge = Math.min(1f, end / 5f);
         }
         chains.add(chain);
+    }
+
+    /** Moves all travel times by dt (s). */
+    public void rebase(double dt) {
+        for (List<Ray> chain : chains) for (Ray r : chain) for (int k = 0; k < r.n; k++) r.time[k] += (float) dt;
+    }
+
+    /**
+     * Carries on from the field before: the crests stay where they are at the shore line. The common part of the difference
+     * goes into the travel times, what is left of each path's into its {@link Ray#timeShift}, which dies away.
+     */
+    public void follow(SurfField before) {
+        java.util.HashMap<Long, Ray> old = new java.util.HashMap<>();
+        if (before != null) {
+            for (List<Ray> chain : before.chains) for (Ray r : chain) old.put(cell(r, 0, 0), r);
+        }
+        List<Double> diff = new ArrayList<>();
+        List<Ray> met = new ArrayList<>();
+        double first = Double.MAX_VALUE;
+        for (List<Ray> chain : chains) {
+            for (Ray r : chain) {
+                first = Math.min(first, r.time[0]);
+                Ray o = null;
+                for (int d = 0; d < 9 && o == null; d++) o = old.get(cell(r, d % 3 - 1, d / 3 - 1));
+                if (o == null) continue;
+                diff.add((double) (o.time[o.shore] + o.timeShift - r.time[r.shore]));
+                met.add(r);
+            }
+        }
+        if (diff.isEmpty()) {
+            if (first < Double.MAX_VALUE) rebase(-first);
+            return;
+        }
+        List<Double> sorted = new ArrayList<>(diff);
+        java.util.Collections.sort(sorted);
+        double mid = sorted.get(sorted.size() / 2);
+        rebase(mid);
+        for (int i = 0; i < met.size(); i++) met.get(i).timeShift = (float) (diff.get(i) - mid);
+        // paths without one before take their neighbours' shift
+        for (List<Ray> chain : chains) {
+            for (int pass = 0; pass < 3; pass++) {
+                float[] t = new float[chain.size()];
+                for (int j = 0; j < t.length; j++) {
+                    t[j] = 0.5f * chain.get(j).timeShift + 0.25f * (chain.get(Math.max(0, j - 1)).timeShift + chain.get(Math.min(t.length - 1, j + 1)).timeShift);
+                }
+                for (int j = 0; j < t.length; j++) chain.get(j).timeShift = t[j];
+            }
+        }
+    }
+
+    private static long cell(Ray r, int dx, int dz) {
+        return (long) ((int) Math.floor(r.x[r.shore] / 2) + dx) << 32 | ((int) Math.floor(r.z[r.shore] / 2) + dz) & 0xffffffffL;
+    }
+
+    /** First and last travel time over all paths (s), with their shifts. */
+    public double[] span() {
+        double lo = Double.MAX_VALUE, hi = -Double.MAX_VALUE;
+        for (List<Ray> chain : chains) {
+            for (Ray r : chain) {
+                lo = Math.min(lo, r.time[0] + r.timeShift);
+                hi = Math.max(hi, r.time[r.shore] + r.timeShift);
+            }
+        }
+        return new double[]{lo, hi};
     }
 
     /** The Iribarren number of a wave of height {@code hb} breaking at sample k of a path. */
