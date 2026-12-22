@@ -37,8 +37,13 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
 
 - **Ocean under continent (subduction):** a trench offshore, a volcanic cordillera 120-260 km inland and, when the
   upper plate pushes against the trench, a wide belt of shortening behind it (Uyeda and Kanamori 1979: compressive
-  "Chilean" against extensional "Mariana" type margins). Andes, Cascades.
-- **Ocean under ocean:** a trench and an island-arc ridge on the younger plate.
+  "Chilean" against extensional "Mariana" type margins). Andes, Cascades. The arc thickens at up to 250 m/Myr, or 44 km3
+  of magma per km of arc and Myr: between the flare-ups (70-90, some 30 Myr long) and the lulls (under 20) of real arcs
+  (Paterson and Ducea 2015). The belt behind it thickens at up to 450 m/Myr (the central Andes shortened by some 300 km
+  in 50 Myr: Giambiagi et al. 2022). Only the coast over the trench gets an arc; the other coasts of the same land are
+  passive margins.
+- **Ocean under ocean:** a trench and an island-arc ridge on the younger plate. Both die out over some 400 km towards the
+  ends of the subduction zone, and a zone shorter than about 500 km has hardly an arc.
 - **Continent against continent:** a belt whose size follows how much the plates have shortened since they met (see
   *Collision belts* below): a narrow Alpine wedge, or a wedge with a high plateau behind it (Himalaya and Tibet).
 - **Continental rift:** twin shoulders with a floor between them, on a broad dome. East Africa.
@@ -57,8 +62,10 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
 Each collision has a start time: the ocean between the two continents closed first at one end of the belt and last at
 the other (scissor closure), so the time since collision grows along the belt, from a few Myr to as much as 60 Myr at
 the old end of the oldest belts. Most belts are young. The shortening since then (convergence rate x time) brings in
-crust; about 30 % of it stays thickened in the belt, the rest is eroded, subducted or pushed out sideways (the India-Asia
-crustal budget: Le Pichon, Fournier and Jolivet 1992).
+crust; half of it thickens the belt, the rest is subducted or pushed out sideways. The India-Asia budgets leave 50 to 100 %
+at the surface: about half is missing (Ingalls et al. 2016), or 40-50 % of India's crust and 3 % of Asia's (Replumaz et
+al. 2010), or 30 % of an average crust and none of a thin one (Yakovlev and Clark 2014). What rivers carry off is not
+part of this share: the erosion run takes it (below).
 
 - While the belt holds little crust it is a **doubly vergent critical wedge** (Willett, Beaumont and Fullsack 1993): a
   gentler pro-wedge over the lower plate (60 % of its width) and a steeper retro-wedge on the upper plate, growing
@@ -295,7 +302,11 @@ Each step (40 Myr long in the distant past, 10 Myr long since 60 Myr ago):
 - **River incision:** the stream-power law `E = K Q^m S` (K = 2.0e-6, Q in m3/yr, m = 0.5), solved implicitly from the
   sea upstream (Braun and Willett 2013), with a smooth erosion threshold (Shobe et al. 2017) so that low, gentle relief
   wears down very slowly, and rock that is no longer being deformed eight times harder than rock in an active belt
-  (Molnar, Anderson and Anderson 2007).
+  (Molnar, Anderson and Anderson 2007). It is weakest from a strain rate of about 14e-9 per year (0.5 km of thickening
+  per Myr); deforming regions strain at 3-100e-9, the inside of plates at under 1e-9 (Kreemer, Blewitt and Klein 2014).
+- **Sea level.** Through the ice ages the sea stood on average some 60 m lower (between today's level and 120-130 m
+  below it), so in the last step rivers cut down to that level; the valleys drowned since fill up with sediment from the
+  shore at the river's own grade. Large rivers come to the sea on a plain, not through a canyon.
 - Thickening never lifts the surface past the plateau limit within a step: the crust that would stand higher spreads
   away and takes its load with it.
 
@@ -309,7 +320,7 @@ bumps of its own on the plateaus (correlation 0.8-0.9 at 160-400 km, 0.4-0.5 at 
 signal changed nothing below 60 km. Now, on planets with plates, the elevation (land and sea) is not drawn but given at
 every step of the model's denoising (imputation with a diffusion model: Song et al. 2021; Lugmayr et al. 2022,
 *RePaint*), and the model draws the rest to match it: valley floors, climate, the sea floor, and in its next stages the
-ground inside the 7.7 km cells. The sea, the polar regions and worlds without plates are drawn as before.
+ground inside the 7.7 km cells. The polar regions and worlds without plates are drawn as before.
 
 ### The continents' platform: isostasy, heat and the mantle
 
@@ -337,8 +348,9 @@ sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
 - **Hot back-arcs** (Hyndman, Currie and Mazzotti 2005; Hyndman and Currie 2011). The lithosphere behind a subduction
   zone is thin and hot (Moho 800-900 degC against 400-500 under a craton) and thermal expansion holds it about 1.1 km
   higher than a craton on crust no thicker (the North American Cordillera stands about 1.5 km, the craton 0.4 km).
-  Hot: the upper plate behind active subduction zones, over 350-900 km from place to place (Hyndman and Currie find 250
-  to more than 900), collision belts, and where a past flat slab rolled back (the Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
+  Hot: the upper plate behind the arcs of active subduction zones, evenly across a back-arc 350-900 km wide (Currie and
+  Hyndman 2006 find even heat across widths of 250 to more than 900 km), but not the fore-arc, which the slab keeps cold
+  and low (Chile's and Oregon's coastal valleys); collision belts, and where a past flat slab rolled back (the Great Basin); old orogens keep `exp(-age/tau_L)` of it, tau_L = 200 km squared over pi^2 kappa = 160 Myr.
 - **Dynamic topography** (Hager and Richards 1989; Lithgow-Bertelloni and Silver 1998). The mantle's flow holds the
   surface down above sinking slabs and up above the broad upwellings between them. The density anomalies are the slabs
   of the present subduction zones (convergence x length, under the upper plate 500 km behind the trench); the surface
@@ -352,6 +364,9 @@ sum of published physical models on the 30 km grid (`ContinentalIsostasy`):
   that move slowly carry them as basins and swells side by side (Holmes 1965; Burke and Gunnell 2008: Congo, Chad and
   Kalahari with the high ground between them). Here a smooth field of 1,800 km and 260 m rms: rivers gather in the
   basins and the swells wear into dissected uplands.
+- **The shore is where the ground meets the sea.** What lifts a coast moves it seaward rather than raising it, and the
+  coasts here stay where they are, so the lift of heat, dynamic topography and swells comes up from nothing at the shore
+  (over about 60 km), and active margins thin towards the trench as passive ones do towards the ocean (over 50 km).
 - **Plume swells** (Sleep 1990): `B = rho_m W E v`, the height from the plume's buoyancy flux and the plate's speed
   over it, a few hundred metres to 1.2 km over 250-950 km. The swell is the dome over the plume (no separate placed
   domes with the plates).

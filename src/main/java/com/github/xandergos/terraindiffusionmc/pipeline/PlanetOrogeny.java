@@ -391,8 +391,9 @@ final class PlanetOrogeny {
             float[] up = new float[N];
             for (int k = 0; k < N; k++) {
                 if (!land[k] || aCliff[k] < 0.05f || dist[k] > 400) continue;
-                double d = dist[k] / 120;
-                up[k] = (float) (aCliff[k] * (110 + 420 * smooth(-0.35, 0.4, sph(nBelt, noiseVec(k), 97))) * Math.exp(-d * d));
+                // (the strip along a rocky coast, not the land behind it: that takes a mountain range or an escarpment)
+                double d = dist[k] / 50;
+                up[k] = (float) (aCliff[k] * (80 + 220 * smooth(-0.35, 0.4, sph(nBelt, noiseVec(k), 97))) * Math.exp(-d * d));
             }
             tc.erode(fineLand, gP, gT, wLat, up);
             gFine = tc.fine;

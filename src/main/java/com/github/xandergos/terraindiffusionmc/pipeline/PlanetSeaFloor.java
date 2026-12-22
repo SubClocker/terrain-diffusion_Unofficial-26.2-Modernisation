@@ -364,14 +364,14 @@ final class PlanetSeaFloor {
 
     private void trenches() {
         int ne = t.nEdge;
-        float[] eDt = new float[ne], eAl = new float[ne];
+        float[] eDt = new float[ne], eAl = new float[ne], along = alongTrench();
         for (int i = 0; i < ne; i++) {
             if (!t.subduction(i) || t.eUpper[i] < 0) continue;
             int low = t.eUpper[i] == t.eA[i] ? t.eB[i] : t.eA[i];
             double ageLow = t.block[low] != 0 ? 80 : Math.max(5, t.age[low]);
             double g = Math.min(1.4, Math.max(0.4, t.eConv[i] / 60));
             // deeper on older, faster slabs
-            eDt[i] = (float) (2600 * g * (0.75 + 0.25 * Math.min(1, ageLow / 100)));
+            eDt[i] = (float) (2600 * g * (0.75 + 0.25 * Math.min(1, ageLow / 100)) * along[i]);
             eAl[i] = (float) flexTrench(elasticThickness(ageLow));
         }
         Arrays.fill(trD, Float.NaN);
@@ -406,7 +406,7 @@ final class PlanetSeaFloor {
             carry[0][k] = eDt[bestE];
             carry[1][k] = eAl[bestE];
             carry[2][k] = t.eArc[bestE];
-            carry[3][k] = bestUp ? 1 : 0;
+            carry[3][k] = bestUp ? along[bestE] : 0;
         });
         // the trench's numbers smoothed along it (they come from the edge each cell happened to reach)
         float[] ws = w.clone();
@@ -423,6 +423,46 @@ final class PlanetSeaFloor {
             trArc[k] = carry[2][k] * inv;
             trOce[k] = carry[3][k] * inv;
         }
+    }
+
+    /** Reach (km) over which a trench and its island arc die out along the plate boundary. */
+    private static final double TRENCH_END_KM = 400;
+
+    /**
+     * How fully a trench and its arc are grown at each subduction edge (0-1): they die out towards the ends of the
+     * subduction zone, and one of less than some 500 km has hardly an arc. Measured by the mean place and the spread of
+     * the subduction edges within {@link #TRENCH_END_KM} (weights 1 - (s/R)^2): along a long trench the mean place is
+     * the edge itself and the spread 0.447 R, at an end the mean lies 0.375 R off.
+     */
+    private float[] alongTrench() {
+        int ne = t.nEdge, n = 0;
+        int[] sub = new int[ne];
+        double[][] m = new double[ne][];
+        for (int i = 0; i < ne; i++) if (t.subduction(i) && t.eUpper[i] >= 0) {
+            m[n] = t.mid(i);
+            sub[n++] = i;
+        }
+        final int cnt = n;
+        float[] out = new float[ne];
+        double r2 = TRENCH_END_KM / PlanetTectonics.R_KM * (TRENCH_END_KM / PlanetTectonics.R_KM);
+        IntStream.range(0, cnt).parallel().forEach(a -> {
+            double[] p = m[a];
+            double ws = 0, x = 0, y = 0, z = 0, q = 0;
+            for (int b = 0; b < cnt; b++) {
+                double dx = m[b][0] - p[0], dy = m[b][1] - p[1], dz = m[b][2] - p[2], d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 >= r2) continue;
+                double w = 1 - d2 / r2;
+                ws += w;
+                x += w * dx;
+                y += w * dy;
+                z += w * dz;
+                q += w * d2;
+            }
+            double off2 = (x * x + y * y + z * z) / (ws * ws), var = Math.max(0, q / ws - off2);
+            out[sub[a]] = (float) (PlanetTectonics.smooth(0.34, 0.1, Math.sqrt(off2 / r2))
+                    * PlanetTectonics.smooth(0.3, 0.8, Math.sqrt(var / r2) / 0.447));
+        });
+        return out;
     }
 
     /** Relief (m) of a trench at distance x (km, + on the subducting plate): the broken plate's flexure, the inner wall. */

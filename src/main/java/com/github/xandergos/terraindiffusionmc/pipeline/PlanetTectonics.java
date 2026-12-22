@@ -1182,6 +1182,18 @@ final class PlanetTectonics {
     /** Per edge: how much of the boundary round it is collision (0-1). */
     private float[] eColW;
 
+    /**
+     * Thickening (m/Myr) of the crust under a fast arc: 250 across its width is 44 km3 of magma per km of arc and Myr,
+     * the mean of flare-ups (70-90 or more, about 30 Myr long) and the lulls between them (under 20; Paterson and
+     * Ducea 2015).
+     */
+    static final double ARC_RATE = 250;
+    /**
+     * And behind an arc whose upper plate is squeezed: the central Andes shortened by about 300 km in 50 Myr (Giambiagi
+     * et al. 2022), which makes 22-24 km of crust across the plateau and its thrust belt.
+     */
+    static final double BACK_RATE = 450;
+
     /** The present thickening, from the fronts (Cortial et al. 2019's uplift, as crustal thickening rates). */
     private void presentThickening() {
         thickNow = new float[N];
@@ -1194,6 +1206,8 @@ final class PlanetTectonics {
         gFlatD = new float[N];
         gRoll = new float[N];
         hotArc = new float[N];
+        final double arcRate = Double.parseDouble(System.getProperty("td.planet.arcRate", "" + ARC_RATE));
+        final double backRate = Double.parseDouble(System.getProperty("td.planet.backRate", "" + BACK_RATE));
         FastNoiseLite nHot = noise((int) (seed ^ (seed >>> 32)) ^ 0x407A, (float) (PlanetMap.KM_PER_CELL / 1400), 2);
         // ---- subduction: the edge's numbers carried to each cell of the upper plate, then smoothed over about 200 km,
         // so neighbouring cells reached from different stretches of the boundary do not differ (no wedges)
@@ -1228,12 +1242,16 @@ final class PlanetTectonics {
                 // under a continent the arc stands 100-250 km from the trench, which is about 100 km off the coast:
                 // where the shelf is wider, the distance is counted from the coast
                 boolean cu = plates.get(plate[eUpper[e]]).continental;
-                if (cu) d = Math.min(d, dCoast[k] + 110);
+                // (up to 250 km of it: the far coasts of the same land face no trench, and have no arc)
+                if (cu) {
+                    double shelf = d - dCoast[k] - 110;
+                    if (shelf > 0) d -= shelf * smooth(450, 250, shelf);
+                }
                 double w = d < da ? 75 : 125;
                 double arcShape = Math.exp(-((d - da) / w) * ((d - da) / w));
                 // a flat slab has no mantle wedge above it: no arc where it is flat now (Gutscher et al. 2000)
-                double arc = 430 * (1 - fl) * arcShape;
-                double back = comp * 380 * smooth(da - 90, da + 70, d) * smooth(da + bw, da + bw - 220, d);
+                double arc = arcRate * (1 - fl) * arcShape;
+                double back = comp * backRate * smooth(da - 90, da + 70, d) * smooth(da + bw, da + bw - 220, d);
                 t += g * (arc + back);
                 if (cu) {
                     act[k] = (float) (smooth(da + bw + 300, da + 100, d) * Math.min(1, g * 1.4));
