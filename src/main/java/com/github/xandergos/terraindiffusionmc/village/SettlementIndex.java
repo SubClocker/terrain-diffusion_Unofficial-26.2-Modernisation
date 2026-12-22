@@ -125,8 +125,12 @@ public final class SettlementIndex {
     private record Key(long world, long region) {
     }
 
+    /** A region being made, and whether it is made ahead of time ({@link LocalTerrainProvider.Behind}). */
+    private record Making(CompletableFuture<Region> region, boolean early) {
+    }
+
     /** Regions being made: who comes second waits for the first. */
-    private static final ConcurrentHashMap<Key, CompletableFuture<Region>> MAKING = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<Key, Making> MAKING = new ConcurrentHashMap<>();
     /** Regions looked for in the world's folder in vain. */
     private static final java.util.Set<Long> ABSENT = ConcurrentHashMap.newKeySet();
     private static final ConcurrentHashMap<Long, Boolean> KEPT = new ConcurrentHashMap<>();
@@ -296,9 +300,10 @@ public final class SettlementIndex {
         }
         // making a region asks for no other one, so nobody can wait here for somebody who waits for him
         Key mk = new Key(world, k);
-        CompletableFuture<Region> mine = new CompletableFuture<>(), other = MAKING.putIfAbsent(mk, mine);
+        Making mine = new Making(new CompletableFuture<>(), LocalTerrainProvider.Behind.isCurrent()), other = MAKING.putIfAbsent(mk, mine);
         if (other != null) {
-            r = other.join();
+            if (other.early) LocalTerrainProvider.Behind.hurry();
+            r = other.region.join();
             if (r == null) MISSED.get()[0] = true;
             return r;
         }
@@ -309,13 +314,15 @@ public final class SettlementIndex {
                 r = keep(k, make(rx, rz), world);
                 save(rx, rz, r, world);
             }
+        } catch (java.util.concurrent.CancellationException e) {
+            MISSED.get()[0] = true;   // the world was closed
         } catch (Exception e) {
             if (!warned) LoggerFactory.getLogger(SettlementIndex.class).warn("No settlements in region {}, {}", rx, rz, e);
             warned = true;
             MISSED.get()[0] = true;
         } finally {
             MAKING.remove(mk, mine);
-            mine.complete(r);
+            mine.region.complete(r);
         }
         return r;
     }
