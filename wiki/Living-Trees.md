@@ -12,7 +12,7 @@ the living trees with the rest of the world.
 
 Contents: [Shapes](#shapes), [Forests](#forests), [Growth](#growth), [Felling](#felling),
 [Lianas, moss and pods](#lianas-moss-and-pods), [Dead wood](#dead-wood), [Leaf colours](#leaf-colours),
-[Settings](#settings), [Seeds](#seeds), [Sources](#sources)
+[Settings](#settings), [Seeds](#seeds), [What it costs](#what-it-costs), [Sources](#sources)
 
 ## Shapes
 
@@ -29,12 +29,18 @@ two trees of a kind are alike.
 | Ribbed columns | saguaro and other cacti |
 
 - **Thickness** follows the pipe model: a branch is as thick as all it feeds together ask for, and the trunk widens
-  with the height of the tree. In closed forest, where trees race for the light, a trunk is up to a third thinner than
+  with the height of the tree. Where a thick trunk forks, its limbs share its cross-section (da Vinci's rule), so it
+  stays broad right up to the fork. In closed forest, where trees race for the light, a trunk is up to a third thinner than
   that of a free-standing tree of the same height.
 - **Roots** flare at the foot and follow the ground. Tall rainforest trees stand on plates (buttresses), mangroves and
   screw pines on stilts, bald cypresses on a swollen foot with knees round it.
 - **Light and room**: crowns grow into the room their neighbours leave. Trees in closed forest have a clear bole and
   a narrow crown, trees in the open a low wide one, trees at the edge of a wood lean and branch outwards.
+- **Outline**: crowns have no long straight edges. Seen from any side the outline runs level or upright for two blocks at
+  the most in small crowns, and the rim is thinner than the middle. A birch that stands alone carries its crown far down
+  with thin veils of hanging twigs, one in a dense wood only at the top.
+- **Mountain birches** at the cold limit have one to four crooked stems of different height, each with a loose dome of its
+  own, and thin twigs with a leaf at the end.
 - **Cold, drought and wind** give stunted, many-stemmed and wind-flagged trees.
 - **Low shrubs** (heather, gorse, lavender, sagebrush, ...) are single plants of twigs with leaves and flowers, no two
   alike. Tall shrubs and small trees (hazel, hawthorn, elder, box, mastic, banksia, ...) have stems and limbs of their own.
@@ -44,6 +50,11 @@ two trees of a kind are alike.
 The trees of a stand are chosen and placed from the climate, the soil and the age of the stand, then grown together so
 that their crowns do not run into each other. Old stands have few big trees and young ones under their gaps, young
 stands many thin ones. The result is the same however a world is explored.
+
+**Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
+two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of
+their height); trees of swamps do not mind. At the cold limit trees of every age stand side by side, with room between them,
+because there it is the ground and not the light that they are short of.
 
 ## Growth
 
@@ -257,6 +268,21 @@ the pack in use. In worlds without living trees a seed grows into the block tree
 | Ocotillo Seeds | Cactus desert | warm to hot, very dry to dry; no frost | 4 to 5 |
 | Prickly Pear | Cactus desert | mild to hot, very dry to fairly moist | 1 to 2 |
 | Agave Seeds | Mediterranean woodland, chaparral, pinyon-juniper woodland and others | mild to hot, very dry to fairly moist; no frost; stays low |  |
+
+## What it costs
+
+Living trees ask for a little more than block trees. Measured on the same ground with both kinds:
+
+| | Block trees (*By climate*) | Living trees |
+|---|---|---|
+| Making the plants of a new chunk, processor time | 3.0 to 3.7 ms | 3.7 to 5.1 ms |
+| Faces to draw in a dense wood | 1 | 1.25 (1.35 with the loose leaves of [[Grass and Leaves]]) |
+| Memory for the blocks of a chunk above the ground | 6.5 KB | 8.3 KB |
+
+- Trees that stand still cost nothing: a chunk is looked at every half minute, and only a tree that is due does any work.
+- A step of growth of a big tree is much work. It is done in small pieces over several ticks, one to three milliseconds
+  in each, the trees nearest to a player first. Felling happens at once, in the tick in which the trunk is cut through.
+- The wood of living trees adds 3,930 block states to the game's 32,500.
 
 ## Sources
 

@@ -47,6 +47,13 @@ public abstract class IrisUniformsMixin {
                 .uniform4f(f, "uCloudDriftVelMH", WeatherShaderBridge::cloudDriftVelocityMH)
                 .uniform2f(f, "uCloudDriftStep", () -> WeatherShaderBridge.cloudDriftStep(SystemTimeUniforms.COUNTER.getAsInt()))
                 .uniform4f(f, "uCloudDriftStepMH", () -> WeatherShaderBridge.cloudDriftStepMH(SystemTimeUniforms.COUNTER.getAsInt()))
+                .uniform4f(f, "uCloudTurnLow", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_LOW))
+                .uniform4f(f, "uCloudTurnMid", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_MID))
+                .uniform4f(f, "uCloudTurnHigh", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_HIGH))
+                .uniform4f(f, "uCloudTurnMidShear", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_MID_SHEAR))
+                .uniform4f(f, "uCloudTurnHighShear", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_HIGH_SHEAR))
+                .uniform4f(f, "uAirTurn", () -> WeatherShaderBridge.patternTurn(SystemTimeUniforms.COUNTER.getAsInt(), WeatherShaderBridge.TURN_AIR))
+                .uniform1f(f, "uCloudMixedM", WeatherShaderBridge::mixedMetres)
                 .uniform2f(f, "uAirDriftXZ", WeatherShaderBridge::airDrift)
                 .uniform2f(f, "uDew", WeatherShaderBridge::dew)
                 .uniform2f(f, "uWorldCurve", WorldCurvature::forPack)
@@ -67,6 +74,8 @@ public abstract class IrisUniformsMixin {
                 .uniform4f(f, "uWaveAnchor", WeatherShaderBridge::waveAnchor)
                 .uniform4f(f, "uWaveNoise", WeatherShaderBridge::waveNoise)
                 .uniform4f(f, "uWaveNoise2", WeatherShaderBridge::waveNoise2)
-                .uniform4f(f, "uRiverBox", WeatherShaderBridge::riverBox);
+                .uniform4f(f, "uRiverBox", WeatherShaderBridge::riverBox)
+                .uniform4f(f, "uWakeBox", WeatherShaderBridge::wakeBox)
+                .uniform3f(f, "uWaterTint", com.github.xandergos.terraindiffusionmc.client.surf.SurfManager::waterTint);
     }
 }

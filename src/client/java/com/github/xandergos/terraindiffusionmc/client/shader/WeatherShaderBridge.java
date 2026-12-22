@@ -73,8 +73,11 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uCloudDriftStepMH</td><td>the same of the middle (xy) and high (zw) layers</td></tr>
  *   <tr><td>vec2 uAirDriftXZ</td><td>how far the air near the ground has moved (blocks), like uWindOffsetXZ but wrapping only every 2^20 blocks (streaks of wind-blown rain mist, wisps of ground fog)</td></tr>
  *   <tr><td>vec2 uDew</td><td>x dew on open surfaces around the player 0..1 (a wet sheen at dawn after a clear, calm night; it dries as the sun rises), y the share of it that is hoar frost 0..1; see {@link ClientWeather#dew}</td></tr>
- *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs; see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
+ *   <tr><td>sampler2D uRiverTex</td><td>RGBA32F, a texel per block: the rivers' surface current (blocks per second, x east, z south), white water 0..1 (negative: how far the mod's surf covers the sea), 1 where water runs (negative: minus the share of the sea's wave energy that land keeps from there); see {@link com.github.xandergos.terraindiffusionmc.client.surf.SurfManager}</td></tr>
+ *   <tr><td>sampler2D uRiverWakeTex</td><td>RGBA16F, 1024 x 1536: from texel (0, 1024) on uRiverTex's 256 x 256; the rest holds what the things that stand in the rivers do to the water (see {@code td_photon_wake.glsl}). Read it instead of uRiverTex, not beside it</td></tr>
+ *   <tr><td>vec4 uWakeBox</td><td>for the wakes in uRiverWakeTex: the camera's block modulo 128 (xy), how far from the camera they hold (z, blocks; 0: none), 0</td></tr>
  *   <tr><td>vec4 uRiverBox</td><td>uRiverTex's north-west corner relative to the camera's block (xy), its size (z, blocks; 0: none), the waves' clock in cycles of 3.2 s (w)</td></tr>
+ *   <tr><td>vec3 uWaterTint</td><td>the tint of the water near the camera (sRGB, its biome's, gliding over borders); 0 0 0 before the first is known</td></tr>
  *   <tr><td>sampler2D uGroundFogTex</td><td>RGBA32F, the AIR page's cells: R fog lying on the ground 0..1 (radiation fog in valleys, sea fog), G its flat top as (metres above sea level + 500) / 6000; fixed to the ground</td></tr>
  *   <tr><td>vec4 uGroundFogBox</td><td>uGroundFogTex's north-west corner (xy, blocks) and size (zw, blocks); 0 while there is none</td></tr>
  *   <tr><td>vec2 uWindOffsetXZ</td><td>how far the air near the ground has moved (blocks), wrapping every 4608</td></tr>
@@ -86,6 +89,10 @@ import java.nio.FloatBuffer;
  *   <tr><td>vec4 uCloudAir</td><td>the free troposphere over the player: x d(theta)/dz (K/km), y free-air relative humidity 0..1, z bulk Richardson number 850-500 hPa, w the same 500-250 hPa; all 0 before the server's first column (then neutral air)</td></tr>
  *   <tr><td>vec2 uWorldCurve</td><td>how the drawn ground sinks with its distance from the eye (World Curvature): x 1 / (2 R) per block, 0 flat; y the squared distance (blocks) where the drop ends; see {@link com.github.xandergos.terraindiffusionmc.client.curve.WorldCurvature}</td></tr>
  *   <tr><td>vec2 uCloudUpperWind</td><td>wind at the cloud tops (m/s), the high layer's: cirrus streaks and anvils follow it</td></tr>
+ *   <tr><td>vec4 uCloudTurnLow, uCloudTurnMid, uCloudTurnHigh</td><td>the patterns drawn along the wind aloft in the low, middle and high layer's drifting air: xy their direction, zw their offset (metres), see {@link PatternTurn}</td></tr>
+ *   <tr><td>vec4 uCloudTurnMidShear, uCloudTurnHighShear</td><td>the same for those drawn across the shear between the middle layer's wind and the wind aloft</td></tr>
+ *   <tr><td>vec4 uAirTurn</td><td>the same for those along the wind near the ground (uAirDriftXZ)</td></tr>
+ *   <tr><td>float uCloudMixedM</td><td>how deep the air is mixed: the cloud base over the ground (metres); the cumulus' sizes and spacing go by it</td></tr>
  *   <tr><td>vec4 uCloudQuality</td><td>x raymarch steps, y light steps, z fine detail 0..1, w the simulated clouds (uCloudHeapTex, uCloudCellsTex) are ready 0/1</td></tr>
  *   <tr><td>vec4 uTempGrade</td><td>the colour that follows the temperature: x air temperature over the player (degC, smoothed over about 25 s), y strength 0..1 (the setting, faded out indoors, in caves and underwater; 0 without the weather), z heat shimmer 0..1 (hot, dry, clear and calm-skied air in the open; 0 when turned off), w seconds of real time (stops while paused, wraps every 20 pi s)</td></tr>
  *   <tr><td>vec4 uPrecipSlant</td><td>rain and snow slanted by the wind (#67): x, y the rain's slant towards +x and +z (horizontal blocks per block of fall, downwind), z the snow's slant (same units, its magnitude), w 1 while the mod already slants the vanilla weather geometry on the CPU (then a pack drops its own tilt), else 0</td></tr>
@@ -118,7 +125,7 @@ public final class WeatherShaderBridge {
     private static int sentRadius;
     private static long ticks;
     /** Smoothed height of the ground under the player above sea level (m), the cloud base and the tropopause. */
-    private static float groundMetres = Float.NaN, baseMetres = 1200f, tropoMetres = 11000f;
+    private static float groundMetres = Float.NaN, baseMetres = 1200f, mixedMetres = 1100f, tropoMetres = 11000f;
     /** Where the player was last tick, and whether the heights start over at the next ground found. */
     private static double lastX = Double.NaN, lastZ = Double.NaN;
     private static boolean snapHeights = true;
@@ -334,7 +341,7 @@ public final class WeatherShaderBridge {
         float t = known ? ClientWeather.temperature() : 15f;
         float rh = known ? ClientWeather.humidity() : 0.6f;
         float lcl = Math.max(300f, Math.min(3500f, 125f * Math.max(0f, t - dewPoint(t, rh))));
-        float base = (Float.isNaN(groundMetres) ? 0f : groundMetres) + lcl;
+        float base = (Float.isNaN(groundMetres) ? 0f : groundMetres) + lcl, mixed = lcl;
         float tropo = Math.max(8000f, Math.min(16000f, 11000f + 150f * (t - 10f)));
         // WP2 S1: the server's column: the cloud base is the mixed layer's exact LCL in this 3 km cell, the tropopause
         // where the troposphere meets the stratosphere's temperature. ClientWeather.column() is there whenever the
@@ -365,16 +372,20 @@ public final class WeatherShaderBridge {
             float g = Float.isNaN(groundMetres) ? heldCellGround : groundMetres;
             base = Math.max(g + 30f, Math.min(heldCellGround + 6000f, heldBase));
             if (Float.isFinite(heldTropo)) tropo = heldTropo;
+            mixed = heldBase - heldCellGround;
         }
         if (snap || Float.isNaN(easedOnce)) {
             baseMetres = base;
             tropoMetres = tropo;
+            mixedMetres = mixed;
             easedOnce = 0f;
         } else {
             // a cloud deck rises and sinks over minutes, not seconds: eased over about 10 s and never faster than
             // 1.5 m a tick (30 m/s), so crossing into a cell with another base slides the deck instead of hopping it
             baseMetres += clampStep((base - baseMetres) * EASE, 1.5f);
             tropoMetres += clampStep((tropo - tropoMetres) * EASE, 6f);
+            // (the cumulus grow and shrink with it: over a minute or two)
+            mixedMetres += (mixed - mixedMetres) * 0.0008f;
         }
         GRID.setHeights(baseMetres, tropoMetres);
     }
@@ -722,6 +733,11 @@ public final class WeatherShaderBridge {
         return seaLevelY() + baseMetres / metresPerBlock();
     }
 
+    /** The cloud base over the ground (metres). */
+    public static float mixedMetres() {
+        return Math.max(mixedMetres, 1f);
+    }
+
     public static float topAltitudeY() {
         return seaLevelY() + tropoMetres / metresPerBlock();
     }
@@ -956,6 +972,39 @@ public final class WeatherShaderBridge {
     public static Vector4f cloudDriftStepMH(int frame) {
         int m = ClientWeather.CLOUD_MID, h = ClientWeather.CLOUD_HIGH;
         return new Vector4f(driftStep(frame, m, 0), driftStep(frame, m, 1), driftStep(frame, h, 0), driftStep(frame, h, 1));
+    }
+
+    /** Which pattern {@link #patternTurn} turns. */
+    public static final int TURN_LOW = 0, TURN_MID = 1, TURN_HIGH = 2, TURN_MID_SHEAR = 3, TURN_HIGH_SHEAR = 4, TURN_AIR = 5;
+    private static final PatternTurn[] TURNS = {new PatternTurn(), new PatternTurn(), new PatternTurn(), new PatternTurn(), new PatternTurn(), new PatternTurn()};
+    private static int turnFrame = Integer.MIN_VALUE;
+    private static long turnNanos;
+
+    /** A cloud pattern's direction (x, y) and offset (z, w, metres), see {@link PatternTurn}; frame as {@link #cloudDriftStep}'s. */
+    public static Vector4f patternTurn(int frame, int which) {
+        if (frame != turnFrame) {
+            turnFrame = frame;
+            Minecraft mc = Minecraft.getInstance();
+            long now = System.nanoTime();
+            double s = turnNanos == 0L || mc.isPaused() ? 0 : (now - turnNanos) / 1e9, mpb = metresPerBlock();
+            turnNanos = now;
+            Vec3 p = mc.gameRenderer.mainCamera().position();
+            float pt = partialTick();
+            Vector2f up = cloudUpperWind(), mid = cloudMidWind(), low = windVector(), air = airDrift();
+            // (as td_mid_wind has it)
+            if (mid.lengthSquared() <= 1e-4f) mid = new Vector2f(0.5f * (1.4f * low.x + up.x), 0.5f * (1.4f * low.y + up.y));
+            for (int i = 0; i < TURNS.length; i++) {
+                int layer = i == TURN_LOW ? ClientWeather.CLOUD_LOW : i == TURN_MID || i == TURN_MID_SHEAR ? ClientWeather.CLOUD_MID : ClientWeather.CLOUD_HIGH;
+                double dx = i == TURN_AIR ? air.x : ClientWeather.cloudOffset(layer, pt, 0), dz = i == TURN_AIR ? air.y : ClientWeather.cloudOffset(layer, pt, 1);
+                boolean shear = i == TURN_MID_SHEAR || i == TURN_HIGH_SHEAR;
+                double wx = i == TURN_AIR ? low.x : shear ? up.x - mid.x : up.x, wz = i == TURN_AIR ? low.y : shear ? up.y - mid.y : up.y;
+                // (hardly any wind or shear: which way it goes means nothing, the pattern stays)
+                if (Math.hypot(wx, wz) < 0.5) wx = wz = 0;
+                TURNS[i].update((p.x - dx) * mpb, (p.z - dz) * mpb, wx, wz, s);
+            }
+        }
+        PatternTurn t = TURNS[which];
+        return new Vector4f((float) t.dirX(), (float) t.dirZ(), (float) t.offX(), (float) t.offZ());
     }
 
     /** How far the middle cloud layer (Ac/As) has drifted with its own wind (blocks); see {@link #cloudDrift}. */
@@ -1374,15 +1423,55 @@ public final class WeatherShaderBridge {
         return riverTexture;
     }
 
+    private static int riverWakeTexture;
+    private static float[] riverWakeShown;
+
+    /**
+     * The rivers' surface with the wakes of what stands in them (uRiverWakeTex, {@code WakeTexture}). For packs that read this
+     * one instead of uRiverTex: both in one texture, as a water program has no unit to spare for a second.
+     */
+    public static int riverWakeTextureId() {
+        riverTextureId();   // (brings RIVER_CORNER up to date, which both go by)
+        if (failed) return 0;
+        try {
+            boolean fresh = riverWakeTexture == 0;
+            if (fresh) riverWakeTexture = GL11.glGenTextures();
+            if (riverShown == null) {
+                if (fresh || riverWakeShown != null) uploadTo(riverWakeTexture, new float[4], 1, 1, true);
+                com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.lost();
+            } else {
+                if (riverWakeShown != riverShown) {
+                    com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.river(riverWakeTexture, riverShown,
+                            com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(), riverWakeShown == null);
+                }
+                com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.wakes(riverWakeTexture);
+            }
+            riverWakeShown = riverShown;
+        } catch (Throwable t) {
+            waveFailure("river wake texture", t);
+        }
+        return riverWakeTexture;
+    }
+
     /** uRiverBox: the texture's north-west corner relative to the camera's block, its size (0: none), its clock in cycles of 3.2 s. */
     public static Vector4f riverBox() {
-        riverTextureId();
+        if (riverWakeTexture != 0) riverWakeTextureId();
+        else riverTextureId();
         Vec3 eye = waveCamera();
         com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.stepClock();
         if (riverShown == null || eye == null) return new Vector4f(0f, 0f, 0f, (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
         return new Vector4f((float) (RIVER_CORNER[0] - Math.floor(eye.x)), (float) (RIVER_CORNER[1] - Math.floor(eye.z)),
                 com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.riverSize(),
                 (float) (com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.clock() / 3.2 % 256));
+    }
+
+    /** uWakeBox: the camera's block modulo the wakes' 128 blocks, how far from it their picture holds (0: none). */
+    public static Vector4f wakeBox() {
+        Vec3 eye = waveCamera();
+        int span = com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.SPAN;
+        float reach = riverWakeShown == null || eye == null || !ClientSettings.riverWakes() ? 0f : com.github.xandergos.terraindiffusionmc.client.surf.WakeTexture.reach(eye.x, eye.z);
+        if (reach <= 0f) return new Vector4f(0f, 0f, 0f, 0f);
+        return new Vector4f(Math.floorMod((int) Math.floor(eye.x), span), Math.floorMod((int) Math.floor(eye.z), span), reach, 0f);
     }
 
     /** The render camera's position (freecam, replay), else the camera entity's eye. */

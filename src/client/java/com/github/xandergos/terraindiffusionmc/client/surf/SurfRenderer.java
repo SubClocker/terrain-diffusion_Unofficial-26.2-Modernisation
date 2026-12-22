@@ -100,7 +100,7 @@ final class SurfRenderer {
 
     /** Whether the way the world is drawn now has a place for the surf: the game's own, or a pack that knows it. */
     static boolean canDraw() {
-        return !IRIS || !SurfIris.packInUse() || SurfIris.packKnows();
+        return !IRIS || !SurfIris.packInUse() || SurfIris.draws();
     }
 
     /** Whether a shader pack in use reads the rivers' surface and draws the surf. */
@@ -208,6 +208,7 @@ final class SurfRenderer {
                 pass.setVertexBuffer(0, VERTICES[current].slice());
                 pass.setIndexBuffer(INDICES[current], IndexType.INT);
                 pass.drawIndexed(d.indexCount, 1, 0, 0, 0);
+                if (!vanilla()) SurfIris.check();
             }
         }
     }

@@ -115,9 +115,10 @@ public class ColdGroundFeature extends Feature<NoneFeatureConfiguration> {
     }
 
     private static boolean isGround(BlockState s) {
-        return s.is(BlockTags.DIRT) || s.is(Blocks.GRAVEL) || s.is(Blocks.COARSE_DIRT) || s.is(Blocks.PODZOL)
+        // (this version's "dirt" tag holds no grass, podzol, moss or mud: "substrate_overworld" does)
+        return s.is(BlockTags.SUBSTRATE_OVERWORLD) || s.is(Blocks.GRAVEL)
                 || s.is(Blocks.STONE) || s.is(Blocks.ANDESITE) || s.is(Blocks.TUFF) || s.is(Blocks.DIORITE)
-                || s.is(Blocks.GRANITE) || s.is(Blocks.COBBLESTONE) || s.is(Blocks.CLAY) || s.is(Blocks.MUD)
+                || s.is(Blocks.GRANITE) || s.is(Blocks.COBBLESTONE) || s.is(Blocks.CLAY)
                 || s.is(Blocks.SAND);
     }
 
@@ -163,7 +164,7 @@ public class ColdGroundFeature extends Feature<NoneFeatureConfiguration> {
                 int x = cx + dx, z = cz + dz, o = (dz + 1) * S + dx + 1;
                 int y = level.getHeight(Heightmap.Types.OCEAN_FLOOR_WG, x, z) - 1;
                 BlockState old = level.getBlockState(p.set(x, y, z));
-                ok[o] = (isGround(old) || old.is(Blocks.MOSS_BLOCK) || old.is(Blocks.MUDDY_MANGROVE_ROOTS))
+                ok[o] = isGround(old)
                         && level.getBlockState(p.set(x, y + 1, z)).getFluidState().isEmpty();
                 PeatBog.column(t, x, z, c);
                 raiseOf[o] = c.type == PeatBog.RAISED && code[o] != PeatBog.NONE ? (int) Math.round(c.h / mpb) : 0;
