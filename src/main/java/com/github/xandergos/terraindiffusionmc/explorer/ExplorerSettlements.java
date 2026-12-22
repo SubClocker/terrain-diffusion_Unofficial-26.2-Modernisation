@@ -607,7 +607,7 @@ final class ExplorerSettlements {
             int far = SettlementIndex.maxReach() * 4;
             SettlementIndex.in(s.x() - far, s.z() - far, s.x() + far, s.z() + far);
             // then the river courses within reach, most of the work, a cell at a time so that the game's tiles get their turn between them
-            if (s.kind() != SiteKind.HARBOUR && WorldRivers.enabled()) {
+            if ((!s.livelihood().bySea() || s.kind() == SiteKind.RIVER_MOUTH) && WorldRivers.enabled()) {
                 int cb = 256 * WorldScaleManager.getCurrentScale(), r = SettlementIndex.reach(s) + (s.kind() == SiteKind.LAND || s.kind() == SiteKind.MOUNTAIN_FOOT ? s.coreRadius() : 0);
                 int i0 = Math.floorDiv(s.z() - r, cb), i1 = Math.floorDiv(s.z() + r, cb), j0 = Math.floorDiv(s.x() - r, cb), j1 = Math.floorDiv(s.x() + r, cb);
                 q.parts = (i1 - i0 + 1) * (j1 - j0 + 1) + 1;
