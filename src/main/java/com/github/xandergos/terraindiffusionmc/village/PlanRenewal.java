@@ -47,7 +47,7 @@ abstract class PlanRenewal extends PlanGrowth {
     @Override
     boolean renew(int k) {
         if (k < 12) return false;
-        if (rand() < 0.35 && behind(k)) return true;
+        if (rand() < (k < 60 ? 0.35 : 0.6) && behind(k)) return true;
         record Old(double gain, Plot q) {
         }
         List<Old> old = new ArrayList<>();

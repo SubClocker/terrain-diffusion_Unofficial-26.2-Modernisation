@@ -633,8 +633,20 @@ abstract class PlanStreets extends PlanSite {
     /** Old property lines, wet spots and big trees that nobody remembers: what bends a street on level ground. */
     private float streetCost(int x, int z) {
         byte k = l.at(x, z);
-        return k == Layout.NONE ? 0.2f + (float) (2.1 * Layout.noise(x, z, 34, s.seed() ^ 0x51A7)) : Layout.walk(k) ? 0f : Float.POSITIVE_INFINITY;
+        if (k != Layout.NONE) return Layout.walk(k) ? 0f : Float.POSITIVE_INFINITY;
+        if (bendsOf != t) {
+            bendsOf = t;
+            bends = new float[t.w * t.h];
+        }
+        int i = t.i(x, z);
+        float v = bends[i];
+        if (v == 0f) bends[i] = v = 0.2f + (float) (2.1 * Layout.noise(x, z, 34, s.seed() ^ 0x51A7));
+        return v;
     }
+
+    /** The cost of free ground, worked out once for each column of the ground as it is known now. */
+    private float[] bends;
+    private Terrain bendsOf;
 
     /**
      * Lays a street from a to b. {@code join}: it ends where it first meets a street (looked for from sample
