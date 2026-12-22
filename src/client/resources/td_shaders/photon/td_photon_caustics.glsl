@@ -30,7 +30,7 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
     TdSea sea = td_wave_in_lee(td_wave_sea(td_wave_world(p), float(cameraPositionInt.y) + cameraPositionFract.y + scene.y + h), td_open_water(p));
     TdWaveState st = td_wave_prepare_sea(sea, p, h, 1.0);
     if (st.calm) return 1.0;
-    float mpb = td_wave_mpb(), carry = TD_CAUSTIC_BEND * h / down * WATER_WAVE_STRENGTH, sum = 0.0, loose = 0.0, finest = 0.0;
+    float mpb = td_wave_mpb(), carry = TD_CAUSTIC_BEND * h / down * WATER_WAVE_STRENGTH, sum = 0.0, drawn = 0.0, loose = 0.0, finest = 0.0;
     int n = td_wave_bands(), last = -1;
     float share[TD_BANDS];
     // the waves that focus no higher than the ground; what the others do to the light is a blur
@@ -44,6 +44,7 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
         sum += bend * bend;
         float s = 1.0 / (1.0 + pow(sum / (TD_CAUSTIC_FOCUS * TD_CAUSTIC_FOCUS), 2.0));
         share[b] = s * step(0.02, s);
+        drawn += share[b] * share[b] * bend * bend;
         loose += (1.0 - s * s) * steep * steep;
         if (share[b] > 0.0) { last = b; finest = k2; }
     }
@@ -75,8 +76,8 @@ float td_caustics(vec3 scene, float h, vec3 sun) {
     // the lines have the width of the blur
     float soft = 0.16 + 0.6 * blur * finest;
     float light = 1.0 / sqrt(det * det + soft * soft);
-    // (the mean over the ground stays one: found by averaging)
-    light /= sqrt(1.0 + 1.1 * min(sum, TD_CAUSTIC_FOCUS * TD_CAUSTIC_FOCUS));
+    // (the mean over the ground stays one: averaged over random seas for bends of up to 0.7 and a softness of 0.16 to 1)
+    light *= sqrt(1.0 + soft * soft) / (1.0 + drawn * (0.09 / soft - 0.36));
     return max(mix(1.0, light, WATER_CAUSTICS_INTENSITY * (1.0 - smoothstep(0.3, 1.6, footprint * finest))), 0.0);
 }
 
