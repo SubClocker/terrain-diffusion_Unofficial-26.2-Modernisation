@@ -35,7 +35,7 @@ public enum BuildingType {
     /** House and byre in line under one roof, long side away from the street. */
     CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */
-    HUT(Siting.ROADSIDE, 4, sizes(7, 7), sleeps(1), plot(1, 0, false, (char) 0)),
+    HUT(Siting.ROADSIDE, 4, sizes(9, 9), sleeps(1), plot(1, 0, false, (char) 0)),
 
     // ---- worship and civic -----------------------------------------------------------------------------------------
     /** Tiny chapel by the road. */

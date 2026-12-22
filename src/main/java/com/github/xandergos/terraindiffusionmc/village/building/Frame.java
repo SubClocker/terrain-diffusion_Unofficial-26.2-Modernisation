@@ -7,9 +7,7 @@ import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.B;
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.axis;
@@ -297,25 +295,35 @@ final class Frame {
     /** How much of the rain the roof cell being painted gathers, 0..1. */
     double gather = 0.2;
 
-    /** A round roof: a cone of {@code pitch} half blocks per block over a circle, from its eave at row {@code base}. */
+    /** A round roof: a cone of {@code pitch} half blocks per block over a circle, from its eave at row {@code base}; it rises in even rings. */
     void cone(double cx, double cz, double r, int base, double pitch, Cover m) {
-        int a = (int) Math.ceil(r);
-        Map<Long, Integer> t = new HashMap<>();
-        for (int x = (int) Math.floor(cx) - a; x <= cx + a + 0.5; x++) for (int z = (int) Math.floor(cz) - a; z <= cz + a + 0.5; z++) {
-            double q = r - Math.sqrt((x - cx) * (x - cx) + (z - cz) * (z - cz));
-            if (q >= 0) t.put(key(x, z), 2 * base + (int) Math.floor(q * pitch));
+        round(cx, cz, r, base, q -> (int) Math.floor(Math.floor(r - q + 0.3) * pitch), m);
+    }
+
+    /** A dome of {@code rise} times its radius in height over a circle, from row {@code base}. */
+    void dome(double cx, double cz, double r, int base, double rise, Cover m) {
+        round(cx, cz, r, base, q -> (int) Math.floor(2 * rise * Math.sqrt(Math.max(0, r * r - q * q))), m);
+    }
+
+    /** A roof over a circle; {@code height}: half blocks above the base by distance from the axis. */
+    private void round(double cx, double cz, double r, int base, java.util.function.DoubleToIntFunction height, Cover m) {
+        int a = (int) Math.ceil(r), ox = (int) Math.floor(cx) - a - 1, oz = (int) Math.floor(cz) - a - 1, n = 2 * a + 4, none = Integer.MAX_VALUE;
+        int[][] t = new int[n][n];
+        for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) {
+            double q = Math.sqrt((ox + i - cx) * (ox + i - cx) + (oz + j - cz) * (oz + j - cz));
+            t[i][j] = q > r || i == 0 || j == 0 || i == n - 1 || j == n - 1 ? none : 2 * base + height.applyAsInt(q);
         }
-        for (var e : t.entrySet()) {
-            int x = (int) (e.getKey() >> 32), z = (int) (long) e.getKey(), lo = e.getValue(), y = Math.floorDiv(lo, 2), low = lo;
+        for (int i = 1; i < n - 1; i++) for (int j = 1; j < n - 1; j++) {
+            int lo = t[i][j], low = lo, x = ox + i, z = oz + j;
+            if (lo == none) continue;
+            int y = Math.floorDiv(lo, 2);
             k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
-            for (Direction d : SIDES) low = Math.min(low, t.getOrDefault(key(x + d.getStepX(), z + d.getStepZ()), lo) + 1);
+            for (Direction d : SIDES) { int q = t[i + d.getStepX()][j + d.getStepZ()]; low = Math.min(low, q != none ? q + 1 : Math.max(2 * base + 1, lo - 3)); }
             for (int yy = y - 1; 2 * yy + 2 > low; yy--) k.set(x, yy, z, m.full.at(x, yy, z));
             k.roofBottom.max(x, z, Math.min(lo, low));
             k.roofTop.max(x, z, lo + 1);
         }
     }
-
-    private static long key(int x, int z) { return ((long) x << 32) ^ (z & 0xffffffffL); }
 
     /** Fills the walls of a box up to the roof above them (gables, wall plates), starting at y0. */
     void upToRoof(Box b, int y0, Paint wall, BlockState slab) {

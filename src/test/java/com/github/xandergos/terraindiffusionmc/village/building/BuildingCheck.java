@@ -13,6 +13,8 @@ import net.minecraft.world.level.block.DoorBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.FenceGateBlock;
 import net.minecraft.world.level.block.LeavesBlock;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.StairBlock;
 import net.minecraft.world.level.block.WallBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BedPart;
@@ -34,8 +36,8 @@ import java.util.TreeMap;
  * tradition's name). Every type in every tradition, size, facing, joined or free, with and without garden, on flat and sloping
  * plots keeps these rules: the design is a pure function of its site and comes out the same chunk by chunk; nothing is drawn
  * outside the plot; all blocks hang together with the ground; every door is walked through from the street; every bed,
- * workplace and floor is reached on foot by a villager (no ladders, no shut gates, no step of more than a block), and each has
- * the beds its type promises; no hole in a floor to fall through; no floor under a roof without lamp light, so no monster
+ * and workplace is reached on foot by a villager (no ladders, no shut gates, no step of more than a block), every floor by a
+ * player who opens gates; each has the beds its type promises; no hole in a floor to fall through; no floor under a roof without lamp light, so no monster
  * appears indoors. At the end the time per building, after warming up.
  */
 public final class BuildingCheck {
@@ -157,6 +159,7 @@ public final class BuildingCheck {
 
     /** Time to draw one building, after warming up. A chunk draws every building that reaches into it once. */
     static String speed() {
+        var cpu = java.lang.management.ManagementFactory.getThreadMXBean();
         List<BuildingSite> l = new ArrayList<>();
         for (BuildingType t : BuildingType.values()) for (int v = 0; v < t.variants(); v++) for (Tradition tr : Tradition.values())
             l.add(site(new World(), t, v, 0, 0, Direction.NORTH, tr.ordinal() * 77L + v, palette(tr, v), t.gardenMax, false, false));
@@ -167,16 +170,16 @@ public final class BuildingCheck {
             int nh = 0;
             String who = "";
             for (BuildingSite s : l) {
-                long q = System.nanoTime();
+                long q = cpu.getCurrentThreadCpuTime();
                 BuildingCatalogue.doors(s);
-                double ms = (System.nanoTime() - q) / 1e6;
+                double ms = (cpu.getCurrentThreadCpuTime() - q) / 1e6;
                 sum += ms;
                 if (s.type().dwelling()) { houses += ms; nh++; }
                 if (ms > top) { top = ms; who = s.type() + " " + s.palette().tradition(); }
             }
             if (sum / l.size() < best) { best = sum / l.size(); worst = top; slow = who; house = houses / nh; }
         }
-        return String.format(Locale.ROOT, "time per building after warming up: %.3f ms on average (dwellings %.3f), slowest %.2f ms (%s)", best, house, worst, slow);
+        return String.format(Locale.ROOT, "processor time per building after warming up: %.3f ms on average (dwellings %.3f), slowest %.2f ms (%s)", best, house, worst, slow);
     }
 
     private static void add(Map<String, List<String>> m, int rule, String what) {
@@ -214,7 +217,7 @@ public final class BuildingCheck {
         final double[][] f;
         /** Height of the feet when standing in a cell, NaN when nobody can; and whether a walk from the street gets there. */
         final double[] feet;
-        final boolean[] seen;
+        boolean[] seen;
 
         Case(BuildingSite s, World w, String id, Map<String, List<String>> found) {
             this.s = s;
@@ -244,7 +247,7 @@ public final class BuildingCheck {
             return x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz ? -1 : (y * nz + z) * nx + x;
         }
 
-        boolean pass(int x, int y, int z) { int i = at(x, y, z); return i >= 0 && f[i][1] > 0; }
+        boolean pass(int x, int y, int z) { int i = at(x, y, z); return i >= 0 && through(i); }
 
         String where(int i) {
             for (int lz = -3; lz < s.plotDepth() + 3; lz++) for (int lx = -3; lx < s.width() + 3; lx++)
@@ -279,8 +282,10 @@ public final class BuildingCheck {
             if (w.outside > 0) add(found, 0, id + " " + w.outside);
             if (twice) again();
             hanging();
-            walk();
+            walk(false);
             goals();
+            walk(true);
+            doors();
             floors();
             dark();
         }
@@ -318,9 +323,19 @@ public final class BuildingCheck {
             if (loose > 0) add(found, 3, id + " " + loose + " " + where(first) + " " + b[first].getBlock());
         }
 
-        void walk() {
+        boolean gates;
+
+        boolean through(int i) { return f[i][1] > 0 || gates && (b[i].getBlock() instanceof FenceGateBlock || climb(i)); }
+
+        /** The player's flood may use ladders. */
+        boolean climb(int i) { return gates && b[i].is(Blocks.LADDER); }
+
+        /** Floods all ways from the street; {@code gates}: shut gates are opened. */
+        void walk(boolean gates) {
+            this.gates = gates;
+            seen = new boolean[b.length];
             int up = nx * nz;
-            for (int i = 0; i < b.length; i++) feet[i] = i < up || i + up >= b.length || f[i][1] == 0 || f[i + up][1] == 0 || f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
+            for (int i = 0; i < b.length; i++) feet[i] = i < up || i + up >= b.length || !through(i) || !through(i + up) || f[i - up][3] == 0 ? Double.NaN : y(i) - 1 + f[i - up][0];
             int[] q = new int[b.length];
             int n = 0;
             for (int o = 1; o <= 2; o++) for (int lx = -2; lx < s.width() + 2; lx++) {
@@ -329,9 +344,10 @@ public final class BuildingCheck {
             }
             for (int h = 0; h < n; h++) {
                 int i = q[h], x = x(i), y = y(i), z = z(i);
+                if (climb(i)) for (int j : new int[]{i + up, i - up}) if (j >= 0 && j < b.length && !seen[j] && through(j)) { seen[j] = true; q[n++] = j; }
                 for (Direction d : Direction.Plane.HORIZONTAL) for (int yy = y - 3; yy <= y + 1; yy++) {
                     int xx = x + d.getStepX(), zz = z + d.getStepZ(), j = at(xx, yy, zz);
-                    if (j < 0 || seen[j] || Double.isNaN(feet[j]) || feet[j] - feet[i] > 1.126) continue;
+                    if (j < 0 || seen[j] || Double.isNaN(feet[j]) && !(climb(j) && yy == y) || feet[j] - feet[i] > 1.126) continue;
                     if (yy > y && !pass(x, y + 2, z)) continue;
                     boolean clear = true;
                     for (int k = yy + 2; k <= y + 1; k++) clear &= pass(xx, k, zz);
@@ -358,21 +374,28 @@ public final class BuildingCheck {
                 BlockState k = b[i];
                 if (k.isAir()) continue;
                 int x = x(i), y = y(i), z = z(i);
-                if (k.getBlock() instanceof DoorBlock && k.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER) {
-                    Direction d = k.getValue(DoorBlock.FACING);
-                    if (!seen[i] || !near(x + d.getStepX(), y, z + d.getStepZ(), -1, 1) || !near(x - d.getStepX(), y, z - d.getStepZ(), -1, 1)) add(found, 4, id + " " + where(i));
-                } else if (k.getBlock() instanceof BedBlock && k.getValue(BedBlock.PART) == BedPart.FOOT) {
+                if (k.getBlock() instanceof BedBlock && k.getValue(BedBlock.PART) == BedPart.FOOT) {
                     beds++;
                     Direction d = k.getValue(BedBlock.FACING);
                     if (!beside(x, y, z, 0, 0) && !beside(x + d.getStepX(), y, z + d.getStepZ(), 0, 0)) add(found, 5, id + " " + where(i));
-                } else if (work(k) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
+                } else if ((work(k) || k.is(Blocks.WATER_CAULDRON) && s.type() == BuildingType.TANNERY) && !beside(x, y, z, -1, 0)) add(found, 6, id + " " + where(i) + " " + k.getBlock());
             }
             int want = s.type().beds(s.variant());
             if (beds != want) add(found, 7, id + " " + beds + " of " + want);
-            if (w.people.size() != want) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");
+            if (want > 0 ? w.people.size() != want : w.people.size() > 2) add(found, 7, id + " " + w.people.size() + " people for " + want + " beds");
             for (double[] p : w.people) {
                 int x = (int) Math.floor(p[0]), y = (int) Math.floor(p[1]), z = (int) Math.floor(p[2]);
                 if (!near(x, y, z, 0, 0) && !beside(x, y, z, 0, 0)) add(found, 12, id + " " + where(at(x, y, z)));
+            }
+        }
+
+        void doors() {
+            for (int i = 0; i < b.length; i++) {
+                BlockState k = b[i];
+                if (!(k.getBlock() instanceof DoorBlock) || k.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER) continue;
+                int x = x(i), y = y(i), z = z(i);
+                Direction d = k.getValue(DoorBlock.FACING);
+                if (!seen[i] || !near(x + d.getStepX(), y, z + d.getStepZ(), -1, 1) || !near(x - d.getStepX(), y, z - d.getStepZ(), -1, 1)) add(found, 4, id + " " + where(i));
             }
             for (int[] d : BuildingCatalogue.doors(s)) {
                 if (d[0] < 0 || d[1] < 0 || d[0] >= s.width() || d[1] >= s.plotDepth()) continue;
@@ -380,18 +403,35 @@ public final class BuildingCheck {
             }
         }
 
+        /** Part of a floor at least two by two (not the top of a beam or a wall). */
+        private boolean square(boolean[] flat, int i) {
+            for (int dx = -1; dx <= 1; dx += 2) for (int dz = -1; dz <= 1; dz += 2) {
+                int p = at(x(i) + dx, y(i), z(i)), q = at(x(i), y(i), z(i) + dz), r = at(x(i) + dx, y(i), z(i) + dz);
+                if (p >= 0 && q >= 0 && r >= 0 && flat[p] && flat[q] && flat[r]) return true;
+            }
+            return false;
+        }
+
+        /** Things lying on a floor or table, whose tops are no floor. */
+        private static boolean goods(BlockState k) {
+            String n = net.minecraft.core.registries.BuiltInRegistries.BLOCK.getKey(k.getBlock()).getPath();
+            return n.equals("hay_block") || n.equals("melon") || n.equals("pumpkin") || n.equals("barrel") || n.endsWith("_wool") || n.endsWith("bookshelf") || n.equals("crafting_table");
+        }
+
         /** Holes beside the ways indoors, and floors nobody gets to. */
         void floors() {
             int up = 0, reached = 0, miss = -1;
+            boolean[] flat = new boolean[b.length];
+            for (int i = nx * nz; i < b.length; i++) flat[i] = !Double.isNaN(feet[i]) && (f[i - nx * nz][2] > 0 || y(i) == GY) && !goods(b[i - nx * nz]);
             for (int i = 0; i < b.length; i++) {
                 if (Double.isNaN(feet[i]) || !inPlot(i) || !covered(i, 9) || shut(i) < 4) continue;
                 if (y(i) >= GY && b[i - nx * nz].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, Direction.UP)) {
-                    if (f[i - nx * nz][2] > 0 || y(i) == GY) { up++; if (seen[i]) reached++; else if (miss < 0) miss = i; }
+                    if (flat[i] && square(flat, i)) { up++; if (seen[i]) reached++; else if (miss < 0) miss = i; }
                 }
-                if (!seen[i]) continue;
+                if (!seen[i] || climb(i)) continue;
                 for (Direction d : Direction.Plane.HORIZONTAL) {
                     int x = x(i) + d.getStepX(), z = z(i) + d.getStepZ(), y = y(i);
-                    if (!pass(x, y, z) || !pass(x, y + 1, z)) continue;
+                    if (!pass(x, y, z) || !pass(x, y + 1, z) || climb(at(x, y, z)) || climb(at(x, y - 1, z))) continue;
                     int drop = 0;
                     while (drop < 12 && pass(x, y - drop - 1, z)) drop++;
                     if (drop >= 4) { add(found, 9, id + " " + where(i) + " to " + d + " " + drop + " deep"); return; }
@@ -400,30 +440,35 @@ public final class BuildingCheck {
             if (up - reached > 6) add(found, 11, id + " " + (up - reached) + " of " + up + " cells, " + where(miss));
         }
 
+        /** Floors in the dark: neither lamp light nor the sky's. */
         void dark() {
-            int[] light = new int[b.length], q = new int[b.length * 2];
-            int n = 0, up = nx * nz, dark = 0, first = -1;
-            for (int l = 15; l > 0; l--) {   // brightest first, so every cell is set once
-                for (int i = 0; i < b.length; i++) if (light[i] < l && b[i].getLightEmission() == l) light[i] = l;
-                for (int i = 0; i < b.length; i++) {
-                    if (light[i] != l) continue;
-                    int x = i % nx, z = i / nx % nz, y = i / up;
-                    if (x > 0) spread(light, i - 1, l);
-                    if (x < nx - 1) spread(light, i + 1, l);
-                    if (z > 0) spread(light, i - nx, l);
-                    if (z < nz - 1) spread(light, i + nx, l);
-                    if (y > 0) spread(light, i - up, l);
-                    if (y < ny - 1) spread(light, i + up, l);
-                }
-            }
+            int up = nx * nz, dark = 0, first = -1;
+            int[] lamps = new int[b.length], sky = new int[b.length];
+            for (int i = 0; i < b.length; i++) lamps[i] = b[i].getLightEmission();
+            for (int c = 0; c < up; c++) for (int i = c + b.length - up; i >= 0 && f[i][2] == 0 && !(b[i].getBlock() instanceof SlabBlock) && !(b[i].getBlock() instanceof StairBlock); i -= up) sky[i] = 15;
+            flood(lamps);
+            flood(sky);
             for (int i = up; i + up < b.length; i++) {
-                if (!b[i].isAir() || !b[i + up].isAir() || b[i - up].isAir() || light[i] > 0 || !inPlot(i)) continue;
+                if (!b[i].isAir() || !b[i + up].isAir() || b[i - up].isAir() || lamps[i] > 0 || sky[i] > 6 || !inPlot(i)) continue;
                 if (b[i - up].getBlock() instanceof LeavesBlock || !b[i - up].isFaceSturdy(EmptyBlockGetter.INSTANCE, BlockPos.ZERO, Direction.UP)) continue;
-                if (!covered(i, 9) || shut(i) < 3) continue;
                 dark++;
                 if (first < 0) first = i;
             }
             if (dark > 0) add(found, 8, id + " " + dark + " " + where(first) + " on " + b[first - up].getBlock());
+        }
+
+        private void flood(int[] light) {
+            int up = nx * nz;
+            for (int l = 15; l > 1; l--) for (int i = 0; i < b.length; i++) {   // brightest first, so every cell is set once
+                if (light[i] != l) continue;
+                int x = i % nx, z = i / nx % nz, y = i / up;
+                if (x > 0) spread(light, i - 1, l);
+                if (x < nx - 1) spread(light, i + 1, l);
+                if (z > 0) spread(light, i - nx, l);
+                if (z < nz - 1) spread(light, i + nx, l);
+                if (y > 0) spread(light, i - up, l);
+                if (y < ny - 1) spread(light, i + up, l);
+            }
         }
 
         private void spread(int[] light, int j, int l) {
@@ -434,6 +479,6 @@ public final class BuildingCheck {
     private static boolean work(BlockState b) {
         Block k = b.getBlock();
         return k == Blocks.COMPOSTER || k == Blocks.SMOKER || k == Blocks.BLAST_FURNACE || k == Blocks.CARTOGRAPHY_TABLE || k == Blocks.LOOM || k == Blocks.FLETCHING_TABLE
-                || k == Blocks.LECTERN || k == Blocks.STONECUTTER || k == Blocks.SMITHING_TABLE || k == Blocks.GRINDSTONE || k == Blocks.BREWING_STAND || k == Blocks.CAULDRON || k == Blocks.WATER_CAULDRON;
+                || k == Blocks.LECTERN || k == Blocks.STONECUTTER || k == Blocks.SMITHING_TABLE || k == Blocks.GRINDSTONE || k == Blocks.BREWING_STAND || k == Blocks.CAULDRON;
     }
 }

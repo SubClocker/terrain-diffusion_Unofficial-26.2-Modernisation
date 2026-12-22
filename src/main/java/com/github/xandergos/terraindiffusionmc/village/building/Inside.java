@@ -107,6 +107,20 @@ final class Inside {
         return n;
     }
 
+    /** Common room of a tavern: a bar with casks along the back, tables with stools, a stove or oven with someone at it. */
+    void taproom(Room r) {
+        Direction side = k.chance(0.5) ? Direction.EAST : Direction.WEST;
+        int[] c = r.wallSpot(side);
+        if (c == null) c = r.wallSpot(side.getOpposite());
+        if (c != null) r.job(c[0], c[1], facing(B("smoker"), r.has(c[0] + 1, c[1]) ? Direction.EAST : Direction.WEST), "butcher");
+        for (int i = 0; i < 3; i++) if (r.against(Direction.SOUTH, facing(B("barrel"), Direction.NORTH)) && i == 0) k.chance(0.5);
+        int n = Math.max(2, r.nx * r.nz / 16);
+        for (int i = 0; i < n; i++) table(r);
+        r.anywhere(B("brewing_stand"));
+        r.anywhere(barrel());
+        lamps(r);
+    }
+
     /** Stores, tools, a churn: ground floors under a living floor. */
     void stores(Room r) {
         r.anywhere(barrel());

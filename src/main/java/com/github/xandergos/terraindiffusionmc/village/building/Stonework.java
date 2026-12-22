@@ -93,8 +93,8 @@ public final class Stonework {
         double fray = 0.5 + hash(x, y, z, 1);   // soft edges
         if (use == Use.TILE) {   // single tiles and short rows
             if (damp > 0 && t[MOSS][f] != null && patch(x, 0, z, 2, 1, 11) < damp * fray) return t[MOSS][f];
-            return t[SECOND][f] != null && patch(x, 0, z, 3, 1, 37) < (0.07 + 0.2 * wear) * fray ? t[SECOND][f]
-                    : t[BIG][f] != null && patch(x, 0, z, 3, 1, 41) < (0.16 + 0.12 * wear) * fray ? t[BIG][f] : t[BASE][f];
+            return t[SECOND][f] != null && patch(x, 0, z, 2, 1, 37) < (0.07 + 0.2 * wear) * fray ? t[SECOND][f]
+                    : t[BIG][f] != null && patch(x, 0, z, 2, 1, 41) < (0.16 + 0.12 * wear) * fray ? t[BIG][f] : t[BASE][f];
         }
         // every course is laid on its own: it runs a little further or less far than the one below
         int sx = x + (int) (4 * hash(0, y, 0, 7)), sz = z + (int) (4 * hash(0, y, 0, 8));
@@ -132,7 +132,7 @@ public final class Stonework {
             Map.entry("polished_andesite", new String[]{"polished_andesite", "", "stone_brick", "mossy_stone_brick", "cracked_stone_brick"}),
             Map.entry("tuff_brick", new String[]{"tuff_brick", "polished_tuff", "", "mossy_stone_brick", ""}),
             Map.entry("deepslate_brick", new String[]{"deepslate_brick", "polished_deepslate", "", "", "cracked_deepslate_brick"}),
-            Map.entry("tile", new String[]{"brick", "mud_brick", "granite", "mossy_cobblestone", ""}));
+            Map.entry("tile", new String[]{"brick", "", "mud_brick", "mossy_cobblestone", ""}));
 
     /** The mixes, for the brightness check: every row may lie side by side. */
     static Iterable<String[]> mixes() { return MIXES.values(); }
