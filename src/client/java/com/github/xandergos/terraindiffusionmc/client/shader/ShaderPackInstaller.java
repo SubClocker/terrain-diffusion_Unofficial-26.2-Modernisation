@@ -416,6 +416,9 @@ public final class ShaderPackInstaller {
                 Edit.absent(ANY_FILE, "cameraPositionFract"),
                 new Edit(gt, "    bool is_water = material_mask == MATERIAL_WATER;\n",
                         "    float td_wave_fp = max(length(dFdx(position_scene)), length(dFdy(position_scene))); " + tag
+                                + "#if defined PROGRAM_GBUFFERS_WATER\n"
+                                + "    vec2 td_light = material_mask == MATERIAL_WATER && td_waves_on() ? td_fall_light(light_levels, position_scene, tbn[2]) : light_levels;\n"
+                                + "#define light_levels td_light\n#endif\n"
                                 + "    bool is_water = material_mask == MATERIAL_WATER;\n"),
                 new Edit(wn, "vec3 get_water_normal(\n", "vec3 td_photon_get_water_normal(\n"),
                 new Edit(wn, "vec2 get_water_parallax_coord(\n", "vec2 td_photon_get_water_parallax_coord(\n"),

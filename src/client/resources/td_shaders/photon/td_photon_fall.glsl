@@ -39,6 +39,15 @@ TdFall td_fall_at(vec2 scene_xz, float y) {
     return f;
 }
 
+// The light on the side of falling water. The game takes a level of sky light away in every block of water, though the
+// curtain hangs in the open air: only its topmost block kept all of it, and as Photon's mirrored sky and its light fall off
+// within the first levels, a line ran across every fall one block under its lip.
+vec2 td_fall_light(vec2 light, vec3 scene, vec3 side) {
+    if (light.y < 0.5 || abs(side.y) > 0.5) return light;
+    TdFall f = td_fall_at(scene.xz - 0.5 * side.xz, float(cameraPositionInt.y) + cameraPositionFract.y + scene.y);
+    return f.on ? vec2(light.x, min(light.y + 2.0 / 15.0, 1.0)) : light;
+}
+
 // The height up to which the river's column at scene_xz holds water, its own or a fall's; y: a height near it. Far below: none.
 float td_fall_top(vec2 scene_xz, float y) {
     vec2 q = cameraPositionFract.xz + scene_xz - uRiverBox.xy;
