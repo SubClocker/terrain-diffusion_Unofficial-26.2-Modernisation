@@ -147,6 +147,7 @@ final class WakeField {
                 put(out.own, o * 4, bd[p], bv[p], out.high[(j * (TILE * MESH + 1) + i) * MESH / COARSE], 1);
             }
         }
+        for (Thing t : things) corners(t, bx, bz, out);
         return out;
     }
 
@@ -309,6 +310,26 @@ final class WakeField {
         }
     }
 
+    /**
+     * The faces of the game's water bend only at the blocks' corners, and a thing's front lies between two or three of them.
+     * What the surface does there within a hand's breadth, high in the middle and low at the very edge, would be a zigzag:
+     * so at the corners along the front the water stands as high as it does along most of it.
+     */
+    private static void corners(Thing t, int bx, int bz, Tile out) {
+        if (t.over > 0 || t.banks == 3) return;
+        double a = 0.5 * t.d, far = Math.hypot(a, 0.5 * t.l) + 1, high = Math.min(0.62 * WakeFlow.head(Math.min(t.u, t.river)) * t.share, t.rise - 0.05);
+        for (int z = Math.max(0, (int) Math.ceil(t.z - far) - bz); z <= Math.min(TILE - 1, (int) Math.floor(t.z + far) - bz); z++) {
+            for (int x = Math.max(0, (int) Math.ceil(t.x - far) - bx); x <= Math.min(TILE - 1, (int) Math.floor(t.x + far) - bx); x++) {
+                double px = bx + x - t.x, pz = bz + z - t.z, s = px * t.dx + pz * t.dz, n = -px * t.dz + pz * t.dx, m = Math.abs(n) / a;
+                if (m > 1 + 0.2 / a || Math.abs(t.front(n * (1 - 0.05 / a)) - s) > 0.3) continue;
+                // (less towards its sides, and none where the front runs back aslant and the water is already past)
+                double h = high * (1 - 0.25 * m * m) * (1 - WakeFlow.smooth((s + 0.5 * t.l - 0.1) / (0.6 * t.d)));
+                int o = (z * C + x) * COARSE * 4 + 2;
+                if (h > Float.float16ToFloat(out.own[o])) out.own[o] = Float.floatToFloat16((float) h);
+            }
+        }
+    }
+
     /** The water piled up before a wall or a deck that is wide. */
     private void before(Thing t, int bx, int bz, double on) {
         double head = WakeFlow.head(t.u) * t.share * on, far = 0.5 + 0.22 * Math.min(t.d, 8);
@@ -345,7 +366,7 @@ final class WakeField {
         // foam: some bubbles along the edges from half a metre a second on, white from about 1.7 on
         double line = (0.36 * WakeFlow.smooth((u - 0.25) / 0.5) + 0.39 * WakeFlow.smooth((u - 0.8) / 1.6)) * Math.min(1, 0.5 + 0.5 * t.d) * (0.8 + 0.4 * t.own(5));
         double churn = (0.80 + 0.16 * WakeFlow.rapid(t.river, t.h)) * WakeFlow.smooth((u - 1.2) / 1.4) * Math.min(1, 0.45 + 0.55 * t.d) * (0.8 + 0.4 * t.own(6)) * t.share;
-        double cushion = 0.85 * WakeFlow.smooth((u - 1.1) / 2.2) * t.share;
+        double cushion = 0.85 * WakeFlow.smooth((u - 0.9) / 1.5) * t.share;
         // at the thing and right behind it the water is white by its speed, further down only as far as the river is a rapid
         double rapid = WakeFlow.rapid(t.river, t.h);
         double last = (0.8 + 1.25 * u) * size * (0.75 + 0.5 * t.own(7)) * (0.7 + 0.3 * rapid), trail = Math.max(last, trail(t)), end = foamEnd(t);

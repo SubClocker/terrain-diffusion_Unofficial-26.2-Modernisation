@@ -190,6 +190,17 @@ public class WakeCheck {
             double[][] want = {{1, 1}, {2, 2}, {2, 4}, {0.25, 0.25}};
             for (int i = 0; i < 4; i++) check(Math.abs(l.get(i).d - want[i][0]) < 0.01 && Math.abs(l.get(i).l - want[i][1]) < 0.01, "pier %d: %.2f wide, %.2f long", i, l.get(i).d, l.get(i).l);
         }
+        // what the corners of the water's faces take: along the front of the pier two wide no zigzag, and none above a low rock
+        WakeField w = new WakeField();
+        for (float top : new float[]{99, 0.11f}) {
+            Grid q = river(0, 0, 2.5, 4);
+            for (int k = 0; k < 4; k++) q.block((50 + k / 2) * M + 20 + k % 2, 0, 1, 0, 1, 99, top);
+            WakeField.Tile t = w.tile(16, 48, find(q));
+            double[] h = new double[5];
+            for (int k = 0; k < 5; k++) h[k] = Float.float16ToFloat(t.own[((k < 3 ? 2 + k : 2) * 2 * WakeField.C + (k < 3 ? 4 : k + 2) * 2) * 4 + 2]);
+            if (top > 1) check(h[0] > 0.6 * h[1] && h[2] > 0.6 * h[1] && h[1] > 0.12 && h[3] < 0, "at a pier's front the water stands at %.2f %.2f %.2f, beside it at %.2f", h[0], h[1], h[2], h[3]);
+            else check(Math.max(h[0], Math.max(h[1], h[2])) < 0.13, "before a rock that comes %.2f out of the water it does not go over it by more than a hair: %.2f %.2f %.2f", top, h[0], h[1], h[2]);
+        }
         // a row from the bank over a part of the river
         g = river(0, 0, 2.5, 4);
         for (int z = 34; z < 46; z++) rock(g, 20, z);
