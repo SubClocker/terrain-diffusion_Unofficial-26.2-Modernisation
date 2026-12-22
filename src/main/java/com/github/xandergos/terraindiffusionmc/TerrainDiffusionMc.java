@@ -111,6 +111,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
         com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
+            com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.worldOpens();   // before anything reads an option
             LocalTerrainProvider.clearCache();
             java.nio.file.Path kept = server.getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).normalize().resolve("terrain-diffusion");
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(kept.resolve("settlements"), server.getRunningThread());
@@ -120,6 +121,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             WorldScaleManager.prepareForServer(server);
         });
 
+        com.github.xandergos.terraindiffusionmc.config.OptionsNet.register();
         PayloadTypeRegistry.clientboundPlay().register(WeatherPayload.TYPE, WeatherPayload.CODEC);
         // the weather grid around a player, for shader packs (only to clients that ask)
         PayloadTypeRegistry.clientboundPlay().register(WeatherGridPayload.TYPE, WeatherGridPayload.CODEC);

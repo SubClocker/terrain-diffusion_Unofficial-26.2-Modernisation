@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.weather;
 
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.weather.core.MoistAdiabat;
 import com.github.xandergos.terraindiffusionmc.weather.core.RegionalSample;
 import com.github.xandergos.terraindiffusionmc.weather.core.SmithBarstad;
@@ -102,10 +103,10 @@ public final class WeatherSim {
     /** Reads the stage switches from the mod's configuration (defaults on; unreadable configuration keeps them). */
     static void readStages() {
         try {
-            STAGE3 = on("weather.stage.3", true);
-            STAGE4 = on("weather.stage.4", false);
-            STAGE5 = on("weather.stage.5", false);
-            STAGE6 = on("weather.stage.6", false);
+            STAGE3 = TerrainDiffusionConfig.readSwitch("weather.stage.3", true);
+            STAGE4 = TerrainDiffusionConfig.readSwitch("weather.stage.4", false);
+            STAGE5 = TerrainDiffusionConfig.readSwitch("weather.stage.5", false);
+            STAGE6 = TerrainDiffusionConfig.readSwitch("weather.stage.6", false);
         } catch (Throwable t) {
             // headless or no configuration: the defaults stand
         }
@@ -120,11 +121,6 @@ public final class WeatherSim {
 
     /** See {@link WeatherModel#systemSpeedup}. */
     static final double SYSTEM_SPEEDUP = 9.0;
-
-    private static boolean on(String key, boolean def) {
-        String v = com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig.readString(key, def ? "on" : "off");
-        return def ? !"off".equals(v) : "on".equals(v);
-    }
 
     /** What the sim knows of the ground: NaN where it is not known yet. */
     public interface Ground {
