@@ -19,11 +19,11 @@ public final class MiddleRafts {
      *
      * @param out 0 the share of the sky that its elements fill, 0..0.94; 1 how much they are tufts apart from each other
      *            (floccus, 1) rather than close cells (perlucidus, 0); 2 how far in from the raft's edge, 0..1: towards its edge
-     *            the elements thin away
-     * @return whether there is one
+     *            the elements thin away; 3 how closed a grey sheet (altostratus) is there, 0 in its openings
+     * @return whether there is any of it
      */
     public static boolean raft(double x, double z, float cover, float[] out) {
-        out[0] = out[1] = out[2] = 0f;
+        out[0] = out[1] = out[2] = out[3] = 0f;
         if (cover <= 0.01f) return false;
         float tufts = smoothstep(0.44f, 0.3f, cover + 0.2f * (noise2(x / 30000.0, z / 30000.0, 24) - 0.5f));
         // (the shader's mat2 come column by column)
@@ -31,14 +31,16 @@ public final class MiddleRafts {
         float b = noise2((0.96 * x - 0.28 * z) / 7300.0 + 1.6f * a, (0.28 * x + 0.96 * z) / 7300.0 - 1.1f * a, 22);
         float r = a * 0.5f + b * 0.33f
                 + noise2((0.28 * x + 0.96 * z) / 2300.0 - 1.3f * b, (-0.96 * x + 0.28 * z) / 2300.0 + 2.4f * b, 23) * 0.17f;
-        float from = 0.675f - 0.53f * (float) Math.sqrt(cover) - 0.1f * smoothstep(0.35f, 0.55f, cover)
-                + 0.3f * smoothstep(0.08f, 0.03f, cover);
+        float c = Math.min(cover, 0.62f), open = 0.805f - 0.52f * cover, sheet = smoothstep(0.6f, 0.92f, cover);
+        float from = 0.6f + c * (-1.474f + c * (2.906f - 2.533f * c));
+        from += (open + 0.02f - from) * sheet + 0.3f * smoothstep(0.08f, 0.03f, cover);
         float in = smoothstep(0f, 1f, (r - from) / 0.26f);
         tufts *= 1f - 0.8f * smoothstep(0.45f, 1f, in);
         out[0] = in * (0.94f + (0.72f - 0.94f) * tufts);
         out[1] = tufts;
         out[2] = in;
-        return in > 0f;
+        out[3] = Math.max(smoothstep(open - 0.05f, open + 0.05f, r), smoothstep(0.93f, 0.99f, cover));
+        return in > 0f || out[3] > 0f;
     }
 
     /** td_noise2: value noise, 0..1. */
