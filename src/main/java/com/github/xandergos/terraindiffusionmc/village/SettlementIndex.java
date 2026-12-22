@@ -768,6 +768,25 @@ public final class SettlementIndex {
         return out;
     }
 
+    /**
+     * The nearest region of the list to block (x, z) that is not known yet, out of the one there and the eight round it:
+     * {block x and z of its middle, blocks from (x, z) to its edge}, or null. Makes nothing.
+     */
+    static int[] missingNear(int x, int z) {
+        checkStamp();
+        final int R = RC * cellBlocks();
+        int[] best = null;
+        for (int dz = -1; dz <= 1; dz++)
+            for (int dx = -1; dx <= 1; dx++) {
+                int rx = Math.floorDiv(x, R) + dx, rz = Math.floorDiv(z, R) + dz;
+                int ex = dx == 0 ? 0 : dx < 0 ? x - (rx + 1) * R : rx * R - x, ez = dz == 0 ? 0 : dz < 0 ? z - (rz + 1) * R : rz * R - z;
+                int d = (int) Math.hypot(ex, ez);
+                if ((best == null || d < best[2]) && region(wrapCell(rx * RC), rz * RC, false) == null) best = new int[]{rx * R + R / 2, rz * R + R / 2, d};
+            }
+        missed();
+        return best;
+    }
+
     /** {@link #in} without the fishing places, which are reached by sea and have no roads. */
     public static List<Placed> inland(int x0, int z0, int x1, int z1) {
         List<Placed> out = in(x0, z0, x1, z1);
