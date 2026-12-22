@@ -58,7 +58,9 @@ public final class Riverbed {
     static final float RP_AMP = 0.3f;
 
     /** Morphological units, stored with the grain size in a bed code. */
-    public static final int RUN = 0, POOL = 1, RIFFLE = 2, STEP = 3, BAR = 4, CASCADE = 5;
+    public static final int RUN = 0, POOL = 1, RIFFLE = 2, STEP = 3, BAR = 4, CASCADE = 5,
+    /** Bare rock standing in a rapid or at the lip of a fall ({@link Rapids}). */
+    ROCK = 6;
 
     private Riverbed() {
     }

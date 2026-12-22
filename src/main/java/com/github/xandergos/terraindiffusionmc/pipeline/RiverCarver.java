@@ -184,6 +184,31 @@ final class RiverCarver {
         boolean has(int p) {
             return best[p] != Float.MAX_VALUE;
         }
+
+        /** The nearest channel of a pixel becomes its nearest other one. */
+        void demote(int p, boolean v4, boolean v7) {
+            best2[p] = best[p];
+            d2[p] = d[p];
+            hw2[p] = hw[p];
+            cap2[p] = cap[p];
+            if (v7) {
+                level2[p] = level[p];
+                reach2[p] = reach[p];
+                fill2[p] = fill[p];
+                plain2[p] = plain[p];
+                side2[p] = side[p];
+                cut2[p] = cut[p];
+                slope2[p] = slope[p];
+                outer2[p] = outer(curv[p], hw[p], detail[p], n[p]);
+            }
+            if (v4) {
+                toI2[p] = toI[p];
+                toJ2[p] = toJ[p];
+                di2[p] = di[p];
+                dj2[p] = dj[p];
+                rid2[p] = rid[p];
+            }
+        }
     }
 
     /** Relief version 7: the most (m) a bank is built up over the ground to keep water in. */
@@ -270,6 +295,8 @@ final class RiverCarver {
         BedBlend blend = null;   // (relief version 7) the beds of the channels, from every stretch near a pixel
         boolean v4 = WorldTerrain.riverHierarchy();
         int reachId = 0;
+        // (relief version 7) how the wide rivers here step down, by reach
+        Rapids[] rapids = null;
         // confluences (terrain version 4): native i, j, the joining river's half width (m), the
         // coarse cell (i, j) whose rivers meet there and the joining reach (its id below, -1 where
         // it lies outside the window); a pixel sees only its own cell's
@@ -388,27 +415,7 @@ final class RiverCarver {
                                     float kOld = near.best[p];
                                     if (key < kOld) {
                                         if (near.rid[p] >= 0 && kOld < near.best2[p]) {
-                                            near.best2[p] = kOld;
-                                            near.d2[p] = near.d[p];
-                                            near.hw2[p] = near.hw[p];
-                                            near.cap2[p] = near.cap[p];
-                                            if (v7) {
-                                                near.level2[p] = near.level[p];
-                                                near.reach2[p] = near.reach[p];
-                                                near.fill2[p] = near.fill[p];
-                                                near.plain2[p] = near.plain[p];
-                                                near.side2[p] = near.side[p];
-                                                near.cut2[p] = near.cut[p];
-                                                near.slope2[p] = near.slope[p];
-                                                near.outer2[p] = outer(near.curv[p], near.hw[p], near.detail[p], near.n[p]);
-                                            }
-                                            if (v4) {
-                                                near.toI2[p] = near.toI[p];
-                                                near.toJ2[p] = near.toJ[p];
-                                                near.di2[p] = near.di[p];
-                                                near.dj2[p] = near.dj[p];
-                                                near.rid2[p] = near.rid[p];
-                                            }
+                                            near.demote(p, v4, v7);
                                         }
                                     } else {
                                         if (key < near.best2[p]) {
@@ -487,6 +494,11 @@ final class RiverCarver {
                         }
                     }
                     if (bedProf != null && near != null) {
+                        Rapids steps = Rapids.of(r, cr.reaches, bm);
+                        if (steps != null) {
+                            if (rapids == null || rapids.length <= id) rapids = rapids == null ? new Rapids[id + 4] : Arrays.copyOf(rapids, id + 4);
+                            rapids[id] = steps;
+                        }
                         if (blend == null) blend = new BedBlend(H * W);
                         blend.add(r, bedProf, ci, cj, i0, j0, H, W, scale);
                     }
@@ -500,7 +512,7 @@ final class RiverCarver {
         // (relief version 7) the bed of every channel column: grain size and unit (see Riverbed)
         byte[] bed = v7 && natural ? new byte[H * W] : null;
         byte[] speed = new byte[H * W];   // of the water (RiverHydraulics.code)
-        float[] bedOut = new float[2];
+        float[] bedOut = new float[2], stepOut = new float[3];
         // (relief version 7) how far over the ground each pixel's water may stand between its banks
         float[] lipM = v7 && natural && near != null ? new float[H * W] : null;
         Arrays.fill(water, NO_WATER);
@@ -532,6 +544,10 @@ final class RiverCarver {
             if (!river) continue;
             int y = p / W, x = p % W;
             float bx = j0 + x, bz = i0 + y;   // block position
+            // (relief version 7) a wide river's steps: bent, ragged and unevenly spaced
+            Rapids steps = rapids != null && near.rid[p] < rapids.length ? rapids[near.rid[p]] : null;
+            stepOut[0] = near.slope[p];
+            if (steps != null) step(near, steps, p, bm, scale, stepOut);
             float ground = elev[p], d = near.d[p], L = near.level[p], hw = near.hw[p];
             int yw = yOf(toShort(L), scale);
             float h;
@@ -577,7 +593,13 @@ final class RiverCarver {
                     float t = 1f - Math.min(1f, jd / rj);
                     if (t > 0f && depth > 0f) depth *= 1f + 0.6f * t * t * near.detail[p];
                 }
-                if (depth > 0f) {
+                int rib = steps != null && bed != null && depth > 0f && yw > sea ? rock(near, steps, p, bm, stepOut, bedOut, bed) : NO_ROCK;
+                if (rib != NO_ROCK) {
+                    // rock parting the water
+                    h = Math.max(lowestAt(rib, scale), Math.min(ground, L));
+                    flow[p] = BAR;
+                    bed[p] = Riverbed.code(Riverbed.D_MAX, Riverbed.ROCK);
+                } else if (depth > 0f) {
                     // (over ground lower than its bed a river has laid down its own)
                     h = Math.min(ground + fill, L - depth);
                     // at least one block of water, however the heights round to blocks
@@ -597,7 +619,7 @@ final class RiverCarver {
                         water[p] = toShort(L);
                         // current: along the channel, faster on steeper reaches and mid-stream
                         int angle = Math.floorMod(Math.round((float) Math.atan2(near.di[p], near.dj[p]) / (2f * (float) Math.PI) * 256f), 256);
-                        float strength = Math.max(0.3f, Math.min(1f, 0.35f + near.slope[p] * 120f)) * (1f - 0.4f * u * u);
+                        float strength = Math.max(0.3f, Math.min(1f, 0.35f + stepOut[0] * 120f)) * (1f - 0.4f * u * u);
                         flow[p] = near.slope[p] < 0f ? 0 : (short) ((angle << 8) | Math.max(1, Math.min(255, Math.round(strength * 255f))));
                         if (near.slope[p] < 0f) {
                             speed[p] = 0;
@@ -1133,6 +1155,41 @@ final class RiverCarver {
         float edge = 0.18f * patch + 0.08f * speck;
         out[1] = cascade + edge > 0.5f ? Riverbed.CASCADE : bar + edge > 0.5f ? Riverbed.BAR
                 : pool + edge > 0.4f ? Riverbed.POOL : pool + edge < -0.4f ? Riverbed.RIFFLE : Riverbed.RUN;
+    }
+
+    /** No rock stands in a rapid at a column ({@link #rock}). */
+    private static final int NO_ROCK = Integer.MIN_VALUE;
+
+    /**
+     * A wide river's water at a pixel ({@link Rapids}): its level there, and in {@code out} how steeply it falls, and the
+     * blocks it stands at a little above and below.
+     */
+    private static void step(Near near, Rapids steps, int p, float bm, int scale, float[] out) {
+        float s = near.along[p], u = Math.max(-1f, Math.min(1f, near.nl[p] / near.hw[p]));
+        near.level[p] = steps.level(s, u);
+        out[1] = out[2] = 0f;
+        if (near.d[p] >= near.hw[p]) return;
+        float r = Math.max(2.5f * bm, Math.min(6f * bm, near.hw[p] / 12f));   // (how far from the lip rock may stand)
+        float above = steps.level(s - r, u), below = steps.level(s + r, u);
+        out[0] = Math.max(0f, above - below) / (2f * r);
+        out[1] = yOf(toShort(above), scale);
+        out[2] = yOf(toShort(below), scale);
+    }
+
+    /**
+     * The bed of a wide river where it steps down: coarser where it falls faster than the reach's mean, finer where it lies
+     * quiet; and the rock that stands in its way, as the block it reaches, or {@link #NO_ROCK}.
+     */
+    private static int rock(Near near, Rapids steps, int p, float bm, float[] step, float[] bedOut, byte[] bed) {
+        float hw = near.hw[p], s = near.along[p];
+        if (bedOut[0] >= Riverbed.GRAVEL_MIN && near.bedSlope[p] > 1e-4f) {
+            float times = Math.max(0.5f, Math.min(2f, step[0] / near.bedSlope[p]));
+            bed[p] = Riverbed.code(Math.min(Riverbed.D_MAX, bedOut[0] * (1f + (times - 1f) * steps.share(s))), (int) bedOut[1]);
+        }
+        int fall = (int) (step[1] - step[2]);
+        if (fall < 1 || near.d[p] > 0.97f * hw) return NO_ROCK;
+        int over = steps.rock(s, near.nl[p], 2f * hw, bm, fall);
+        return over < 0 ? NO_ROCK : (int) step[1] + over;
     }
 
     /** {@link #bedV7}: the depth with the bed's texture and the braid bars laid on it. */
