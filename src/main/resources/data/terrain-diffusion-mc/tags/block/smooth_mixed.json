@@ -2,8 +2,6 @@
   "replace": false,
   "values": [
     "minecraft:cobblestone",
-    "minecraft:mossy_cobblestone",
-    "minecraft:white_concrete_powder",
-    "minecraft:black_concrete_powder"
+    "minecraft:mossy_cobblestone"
   ]
 }

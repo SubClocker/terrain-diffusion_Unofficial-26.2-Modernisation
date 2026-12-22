@@ -35,7 +35,7 @@ needed.
 
 | Blocks | How |
 |---|---|
-| Soil, sand, gravel, clay, snow, mud, moss, trodden paths | Flow: a step of one block becomes a slope about six blocks long |
+| Soil, sand, gravel, clay, snow, mud, moss, trodden paths, white and black concrete powder (the mod's white and black sand) | Flow: a step of one block becomes a slope about six blocks long |
 | Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
 | Leaves | Round crowns (drawn only; walked on as blocks) |
 | Sandstone, terracotta, packed ice, snow blocks, packed mud | Both: ground where they belong to something at least three blocks thick, cubes in walls, floors and pillars |
@@ -53,7 +53,7 @@ needed.
 - Tunnels stay passable: a gap one block wide is never narrowed, a passage two blocks high loses at most an eighth.
   Under leaves and fences that hang two blocks over the ground it does not rise either.
 
-**Raw stone, dirt, gravel and sand that you place are rounded too**, since a placed block cannot be told from a natural
+**Raw stone, dirt, gravel, sand and white or black concrete powder that you place are rounded too**, since a placed block cannot be told from a natural
 one. Build with cobblestone, bricks, planks or polished stone, or [take blocks out of the
 list](#changing-what-is-rounded). To keep thin walls of raw stone as cubes, add it to `smooth_thick`.
 
@@ -75,9 +75,9 @@ With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts 
 
 ## Known limits of this first version
 
-- **Small natural patches of building-like ground stay cubes.** Sandstone, terracotta, packed mud, cobblestone and
-  concrete powder are rounded only where they belong to thick ground, because a small patch looks the same as something
-  you built. On a coast we counted, that was about one surface block in 760, most often small outcrops of sandstone and
+- **Small natural patches of building-like ground stay cubes.** Sandstone, terracotta, packed mud and
+  cobblestone are rounded only where they belong to thick ground, because a small patch looks the same as something you
+  built. On a coast we counted, that was about one surface block in 1100, most often small outcrops of sandstone and
   red sandstone. There you still jump. A looser rule would round the feet of your sandstone walls.
 - **Ground that touches a fence, a wall or another built block keeps its cube corners there**, so a step beside a fence
   has to be jumped as before.
