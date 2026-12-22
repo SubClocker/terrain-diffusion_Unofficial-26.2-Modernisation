@@ -38,13 +38,13 @@ public class TownMapCheck {
         Set<String> names = new HashSet<>();
         for (BuildingType t : BuildingType.values()) {
             String l = new TownMap.Building(t.name(), 0, 0, 1, 1, 0).label();
-            if (TownMap.use(t) == null || !Character.isUpperCase(l.charAt(0)) || l.contains("_") || t.name().startsWith("MINE_") == names.add(l) && !l.equals("Mine")) open.add(t.name());
+            if (TownMap.use(t.name()) == null || !Character.isUpperCase(l.charAt(0)) || l.contains("_") || t.name().startsWith("MINE_") == names.add(l) && !l.equals("Mine")) open.add(t.name());
         }
         check("every building has a use and a name of its own " + open, open.isEmpty());
         boolean marks = true;
         for (BuildingType t : BuildingType.values()) {
             String m = new TownMap.Building(t.name(), 0, 0, 1, 1, 0).mark();
-            TownMap.Use u = TownMap.use(t);
+            TownMap.Use u = TownMap.use(t.name());
             marks &= (m != null) == (u == TownMap.Use.CHURCH || u == TownMap.Use.PUBLIC || u == TownMap.Use.GUARD);
         }
         check("churches, halls, inns and watches have a symbol, nothing else", marks);

@@ -6137,7 +6137,7 @@ const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'rive
 const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
 /** Symbols on the houses people look for, so that they are told apart without their colour: a name, and a path on 16 x 16. */
 const VIL_MARK = {
-  church: ['Church', 'M7 1h2v4h4v2H9v8H7V7H3V5h4z'],
+  church: ['Church', 'M4.2.3 7.2 5v3.4L11 5l4.5 3.8v6.9H1.3V5zM9.8 11.2h2.6v4.5H9.8z'],   // a house with a tower: it stands for all regions
   hall: ['Hall', 'M8 1 15.5 5.5V7H.5V5.5zM2 8h2.4v5H2zM6.8 8h2.4v5H6.8zM11.6 8H14v5h-2.4zM.5 14h15v1.8H.5z'],
   market: ['Market hall', 'M2.5 2h11L15.5 7H.5zM2 8h1.8v7.5H2zM12.2 8H14v7.5h-1.8zM4.6 10h6.8v1.8H4.6z'],
   inn: ['Inn, tavern', 'M2 3h9v11.5H2zM12 5h1.6A1.9 1.9 0 0 1 15.5 6.9v3.2A1.9 1.9 0 0 1 13.6 12H12v-1.8h1.5V6.8H12z'],
@@ -6293,12 +6293,12 @@ function drawPlan(g, p, m, X0, Y0, px) {
   [m.land, m.ground].forEach((r, k) => { if (m.pics[k]) { g.imageSmoothingEnabled = px * r.cell < 1; g.drawImage(m.pics[k], X0 + r.x * px, Y0 + r.z * px, r.w * r.cell * px, r.h * r.cell * px); } });
   g.imageSmoothingEnabled = smooth;
   g.setLineDash([]);
-  for (const pass of [0, 1]) for (const b of m.buildings) {   // edges first: they then never cover a neighbour
+  for (const pass of [0, 1]) for (const b of m.buildings) {   // edges first: they then never cover a neighbour; and a line stays between houses wall to wall
     const x = X0 + b[1] * px, y = Y0 + b[2] * px, w = b[3] * px, h = b[4] * px;
     if (x > W || y > H || x + w < 0 || y + h < 0) continue;
     const e = px >= 1 ? 1 : 0.6;
     if (!pass) { g.fillStyle = '#2b1d0e'; g.fillRect(x - e, y - e, w + 2 * e, h + 2 * e); continue; }
-    g.fillStyle = (VIL_USE[m.types[b[0]].use] || VIL_USE.small)[1]; g.fillRect(x, y, w, h);
+    const c = px >= 1 ? 0.5 : px >= 0.5 ? 0.3 : 0; g.fillStyle = (VIL_USE[m.types[b[0]].use] || VIL_USE.small)[1]; g.fillRect(x + c, y + c, w - 2 * c, h - 2 * c);
     if (px >= 1.5) {   // where the front is
       const t = Math.max(2, 1.2 * px), d = 3 * px, f = b[5];
       g.fillStyle = '#2b1d0e';
@@ -6309,15 +6309,19 @@ function drawPlan(g, p, m, X0, Y0, px) {
       const u = Math.min(k, 24) / 16, path = mark[2] || (mark[2] = new Path2D(mark[1]));
       g.save(); g.translate(x + w / 2 - 8 * u, y + h / 2 - 8 * u); g.scale(u, u);
       if (u > 0.6) { g.lineWidth = 2; g.strokeStyle = 'rgba(20,12,4,0.55)'; g.stroke(path); }
-      g.fillStyle = '#ffffff'; g.fill(path); g.restore();
+      g.fillStyle = '#ffffff'; g.fill(path, 'evenodd'); g.restore();
     }
   }
   const sel = vil.house && vil.house.id === p.id && m.buildings[vil.house.n];
   if (sel) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.strokeRect(X0 + sel[1] * px - 2, Y0 + sel[2] * px - 2, sel[3] * px + 4, sel[4] * px + 4); }
-  if (px >= 1) for (let n = 0; n < m.buildings.length; n++) {   // names of all that is no plain home or shed
+  const said = [];
+  if (px >= 1) for (const n of m.buildings.map((b, n) => n).sort((a, b) => m.buildings[b][3] * m.buildings[b][4] - m.buildings[a][3] * m.buildings[a][4])) {   // names of all that is no plain home or shed, one for a row of the same
     const b = m.buildings[n], t = m.types[b[0]];
     if (b !== sel && (t.use === 'home' || t.use === 'small' || t.use === 'workshop' && px < 1.4 || t.use === 'farm' && px < 2)) continue;
-    addLabel({ o: { group: 'settlement-house', p, n }, text: t.name, x: X0 + (b[1] + b[3] / 2) * px, y: Y0 + (b[2] + b[4]) * px + 8, anchor: 'c', size: 10, bold: false, spacing: 0, prio: b === sel ? 940 : 900 + b[3] * b[4] / 100,
+    const x = X0 + (b[1] + b[3] / 2) * px, y = Y0 + (b[2] + b[4]) * px + 8;
+    if (b !== sel && said.some(q => q[0] === b[0] && Math.hypot(q[1] - x, q[2] - y) < 130)) continue;
+    said.push([b[0], x, y]);
+    addLabel({ o: { group: 'settlement-house', p, n }, text: t.name, x, y, anchor: 'c', size: 10, bold: false, spacing: 0, prio: b === sel ? 940 : 900 + b[3] * b[4] / 100,
       fill: '#fff6e4', halo: 'rgba(30,18,6,0.82)' });
   }
   vil.drawn.push({ p, m, X0, Y0, px });
@@ -6335,7 +6339,7 @@ function vilLegendHtml() {
 /** The patch of colour of a legend, with its pattern or symbol. */
 function vilSwatch([, c, d, how], mark) {
   const bg = how === 'rows' ? `repeating-linear-gradient(0deg,${c} 0 3px,${d} 3px 5px)` : how === 'cols' ? `repeating-linear-gradient(90deg,${c} 0 2px,${d} 2px 4px)` : how === 'dots' ? `radial-gradient(circle,${d} 0 2.6px,${c} 3.2px)` : c;
-  return `<span class="bl-sw" style="background:${bg}">${mark ? `<svg viewBox="-2 -2 20 20" width="100%" height="100%" aria-hidden="true" style="display:block"><path fill="#fff" d="${VIL_MARK[mark][1]}"/></svg>` : ''}</span>`;
+  return `<span class="bl-sw" style="background:${bg}">${mark ? `<svg viewBox="-2 -2 20 20" width="100%" height="100%" aria-hidden="true" style="display:block"><path fill="#fff" fill-rule="evenodd" d="${VIL_MARK[mark][1]}"/></svg>` : ''}</span>`;
 }
 /** Which values a rectangle of the map holds. */
 function vilSeen(r) {
