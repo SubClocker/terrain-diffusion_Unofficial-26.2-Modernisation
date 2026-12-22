@@ -129,35 +129,28 @@ CloudsResult draw_clouds(
     float distance_to_terrain,
     float dither
 ) {
-    if (td_replaces_clouds()) {
-        return td_photon_weather(
+    // (td_photon_weather called from one place only: every call is a whole copy of it to the compiler)
+    bool all = td_replaces_clouds();
+    CloudsResult result = clouds_not_hit;
+    if (!all) {
+        result = td_photon_draw_clouds(
             air_viewer_pos,
             ray_dir,
             clear_sky,
             distance_to_terrain,
-            dither,
-            0.0
+            dither
         );
+        if (!td_active()) {
+            return result;
+        }
     }
-    CloudsResult result = td_photon_draw_clouds(
+    CloudsResult ours = td_photon_weather(
         air_viewer_pos,
         ray_dir,
         clear_sky,
         distance_to_terrain,
-        dither
+        dither,
+        all ? 0.0 : 1.0
     );
-    if (!td_active()) {
-        return result;
-    }
-    return blend_layers(
-        result,
-        td_photon_weather(
-            air_viewer_pos,
-            ray_dir,
-            clear_sky,
-            distance_to_terrain,
-            dither,
-            1.0
-        )
-    );
+    return all ? ours : blend_layers(result, ours);
 }
