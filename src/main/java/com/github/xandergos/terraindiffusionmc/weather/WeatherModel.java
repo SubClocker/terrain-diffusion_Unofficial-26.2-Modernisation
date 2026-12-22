@@ -544,7 +544,7 @@ public final class WeatherModel {
                 season = (1 - wS) * Seasons.tempOffset(dN, ac) + wS * Seasons.tempOffset(dS, ac);
                 seaSeason = (1 - wS) * Seasons.seaOffset(dN, temp) + wS * Seasons.seaOffset(dS, temp);
             }
-            regime = Seasons.regime(t0, ac, precip, temp, pCv);
+            regime = Seasons.regime(t0, ac, precip, temp, pCv, planetLat);
             sP = Seasons.precipFactor(doy, regime);
             phi = Double.isNaN(planetLat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(planetLat);
             sun = Seasons.sunFactor(doy, phi);
@@ -950,7 +950,7 @@ public final class WeatherModel {
         if (Float.isNaN(temp)) temp = 10f;
         float ac = Seasons.climateAmplitude(tStd, temp, precip, h), t0 = Seasons.t0(temp, h);
         double lat = com.github.xandergos.terraindiffusionmc.world.WorldPlanet.latitudeAtMetres(z);
-        return new Place(x, z, precip, temp, h, ac, Seasons.regime(t0, ac, precip, temp, pCv),
+        return new Place(x, z, precip, temp, h, ac, Seasons.regime(t0, ac, precip, temp, pCv, lat),
                 Double.isNaN(lat) ? Seasons.phiEff(t0, ac) : (float) Math.abs(lat));
     }
 
