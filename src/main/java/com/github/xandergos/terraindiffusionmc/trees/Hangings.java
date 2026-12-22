@@ -130,21 +130,23 @@ public final class Hangings {
      * without the game's updates of neighbours.)
      */
     static void settle(LevelAccessor level, LongArrayList changed) {
+        for (int i = 0; i < changed.size(); i++) settle(level, changed.getLong(i));
+    }
+
+    static void settle(LevelAccessor level, long changed) {
         BlockPos.MutableBlockPos p = new BlockPos.MutableBlockPos(), q = new BlockPos.MutableBlockPos();
-        for (int i = 0; i < changed.size(); i++) {
-            p.set(changed.getLong(i));
-            for (Direction d : Direction.values()) {
-                if (d == Direction.UP) continue;
-                q.setWithOffset(p, d);
-                for (int k = 0; k < 40 && !level.isOutsideBuildHeight(q); k++) {
-                    BlockState s = level.getBlockState(q), n;
-                    if (s.getBlock() instanceof VineBlock) n = Block.updateFromNeighbourShapes(s, level, q);
-                    else if (s.is(Blocks.PALE_HANGING_MOSS)) n = s.canSurvive(level, q) ? s : Blocks.AIR.defaultBlockState();
-                    else break;
-                    if (n == s) break;
-                    level.setBlock(q, n, FLAGS);
-                    q.move(Direction.DOWN);
-                }
+        p.set(changed);
+        for (Direction d : Direction.values()) {
+            if (d == Direction.UP) continue;
+            q.setWithOffset(p, d);
+            for (int k = 0; k < 40 && !level.isOutsideBuildHeight(q); k++) {
+                BlockState s = level.getBlockState(q), n;
+                if (s.getBlock() instanceof VineBlock) n = Block.updateFromNeighbourShapes(s, level, q);
+                else if (s.is(Blocks.PALE_HANGING_MOSS)) n = s.canSurvive(level, q) ? s : Blocks.AIR.defaultBlockState();
+                else break;
+                if (n == s) break;
+                level.setBlock(q, n, FLAGS);
+                q.move(Direction.DOWN);
             }
         }
     }

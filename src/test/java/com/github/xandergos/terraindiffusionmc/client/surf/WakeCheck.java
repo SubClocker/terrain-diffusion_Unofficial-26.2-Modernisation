@@ -214,6 +214,11 @@ public class WakeCheck {
             }
         }
         check(up > 0.05 && foam < 0.02 && slack > 0.5 && waves < 0.02, "a wall: the water rises before it (slope %.2f); below it foam %.2f, slack %.2f, waves %.3f", up, foam, slack, waves);
+        // rock the terrain leaves standing in a rapid (Riverbed.ROCK): no river there at all, the river runs round it
+        g = river(0, 0, 2.5, 4);
+        for (int z = 60; z < 62; z++) for (int x = 60; x < 63; x++) g.kind[z * M + x] = WakeObstacles.LAND;
+        l = find(g);
+        check(l.size() == 1 && l.getFirst().banks == 0 && l.getFirst().over == 0 && Math.abs(l.getFirst().d - 2) < 0.1 && l.getFirst().u > 2.4, "a rock that is no river of its own is a thing in it, %.1f wide", l.isEmpty() ? 0 : l.getFirst().d);
         // a deck that lies in the water's top layer
         g = river(0, 0, 2.5, 4);
         for (int z = 34; z < 94; z++) g.block(z * M + 71, 0, 1, 0, 1, 0.89f, 0.11f);

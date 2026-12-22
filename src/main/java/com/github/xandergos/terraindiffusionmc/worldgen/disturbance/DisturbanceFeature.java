@@ -537,9 +537,16 @@ public final class DisturbanceFeature {
             level.setBlock(p, st, 2);
         }
 
-        /** Replaces the top block only where it is soil ({@code #minecraft:dirt}). */
+        /**
+         * Replaces the top block only where it is soil ({@code #minecraft:substrate_overworld}: grass, podzol, moss, mud and
+         * bare soil) and nothing but plants stands on it. Plants that cannot live on the new ground go.
+         */
         void setSoil(BlockPos p, BlockState st) {
-            if (level.getBlockState(p).is(BlockTags.DIRT)) level.setBlock(p, st, 2);
+            BlockPos up = p.above();
+            if (!level.getBlockState(p).is(BlockTags.SUBSTRATE_OVERWORLD) || !placeable(up)) return;
+            level.setBlock(p, st, 2);
+            BlockState plant = level.getBlockState(up);
+            if (!plant.isAir() && !plant.canSurvive(level, up)) clearPlants(p.getX(), p.getY(), p.getZ());
         }
 
         /** Removes plants standing on the ground block at {@code gy}. */

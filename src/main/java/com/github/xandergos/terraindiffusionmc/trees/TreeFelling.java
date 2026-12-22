@@ -178,33 +178,34 @@ public final class TreeFelling {
 
     /** Vines, moss, pods and snow that hung on the tree or lay on it go with it. */
     static void tidy(ServerLevel level, Long2ObjectLinkedOpenHashMap<BlockState> up, Long2ObjectLinkedOpenHashMap<BlockState> leaves) {
+        for (var cells : List.of(up, leaves)) for (long k : cells.keySet()) tidy(level, k);
+    }
+
+    /** The same round one cell. */
+    static void tidy(ServerLevel level, long cell) {
         BlockPos.MutableBlockPos q = new BlockPos.MutableBlockPos();
-        for (var cells : List.of(up, leaves)) {
-            for (long k : cells.keySet()) {
-                BlockPos p = BlockPos.of(k);
-                for (Direction d : Direction.values()) {
-                    q.setWithOffset(p, d);
-                    BlockState s = level.getBlockState(q);
-                    if (s.isAir() || s.isSolid() && !s.is(Blocks.COCOA)) continue;
-                    if (s.getBlock() instanceof VineBlock) {
-                        BlockState n = Block.updateFromNeighbourShapes(s, level, q);
-                        for (int i = 0; n.isAir() && i < 40; i++) {
-                            level.setBlock(q, n, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-                            q.move(Direction.DOWN);
-                            s = level.getBlockState(q);
-                            if (!(s.getBlock() instanceof VineBlock)) break;
-                            n = Block.updateFromNeighbourShapes(s, level, q);
-                        }
-                        if (s.getBlock() instanceof VineBlock && !n.isAir() && n != s) level.setBlock(q, n, Block.UPDATE_CLIENTS);
-                    } else if (!s.canSurvive(level, q) && !s.is(BlockTags.LEAVES)) {
-                        level.destroyBlock(q, !s.is(Blocks.SNOW), null);
-                        for (int i = 0; i < 40; i++) {
-                            q.move(Direction.DOWN);
-                            s = level.getBlockState(q);
-                            if (s.isAir() || !s.is(Blocks.PALE_HANGING_MOSS) || s.canSurvive(level, q)) break;
-                            level.setBlock(q, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
-                        }
-                    }
+        BlockPos p = BlockPos.of(cell);
+        for (Direction d : Direction.values()) {
+            q.setWithOffset(p, d);
+            BlockState s = level.getBlockState(q);
+            if (s.isAir() || s.isSolid() && !s.is(Blocks.COCOA)) continue;
+            if (s.getBlock() instanceof VineBlock) {
+                BlockState n = Block.updateFromNeighbourShapes(s, level, q);
+                for (int i = 0; n.isAir() && i < 40; i++) {
+                    level.setBlock(q, n, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
+                    q.move(Direction.DOWN);
+                    s = level.getBlockState(q);
+                    if (!(s.getBlock() instanceof VineBlock)) break;
+                    n = Block.updateFromNeighbourShapes(s, level, q);
+                }
+                if (s.getBlock() instanceof VineBlock && !n.isAir() && n != s) level.setBlock(q, n, Block.UPDATE_CLIENTS);
+            } else if (!s.canSurvive(level, q) && !s.is(BlockTags.LEAVES)) {
+                level.destroyBlock(q, !s.is(Blocks.SNOW), null);
+                for (int i = 0; i < 40; i++) {
+                    q.move(Direction.DOWN);
+                    s = level.getBlockState(q);
+                    if (s.isAir() || !s.is(Blocks.PALE_HANGING_MOSS) || s.canSurvive(level, q)) break;
+                    level.setBlock(q, Blocks.AIR.defaultBlockState(), Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE);
                 }
             }
         }

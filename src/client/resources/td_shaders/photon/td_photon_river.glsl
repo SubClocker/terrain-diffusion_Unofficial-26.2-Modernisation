@@ -56,6 +56,17 @@ float td_surf_cover(vec2 scene_xz) {
     return clamp(-td_river_texel(uv).z, 0.0, 1.0);
 }
 
+// How much of the sea's waves come here past the land about (0..1, a share of their energy): the sea state's cells are 64
+// blocks wide, wider than many an inlet.
+float td_open_water(vec2 scene_xz) {
+    if (uRiverBox.z <= 0.0) return 1.0;
+    vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
+    vec2 e = min(uv, 1.0 - uv);
+    float inside = smoothstep(0.0, 0.12, min(e.x, e.y));
+    if (inside <= 0.0) return 1.0;
+    return 1.0 - inside * clamp(-td_river_texel(uv).w, 0.0, 1.0);
+}
+
 // Value noise of k cells a block drawn out along the current (samples in a row along it, pace blocks apart), 0..1 with its
 // contrast restored.
 float td_river_streaks(vec2 at, vec2 dir, int k, float pace, uint salt) {

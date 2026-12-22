@@ -28,6 +28,11 @@ becomes swell when the wind drops or turns away. Waves run where the wind drives
 longer and lower; against it shorter and steeper, by the conservation of wave action (`c = c0 (1 + sqrt(1 + 4 U / c0)) / 2`,
 Longuet-Higgins and Stewart 1961), and those slower than four times the current cannot come up it at all.
 
+**Behind land.** The weather's cells are 64 blocks wide, wider than many an inlet. Around you (256 × 256 blocks) the mod
+therefore looks from every 4 blocks of water over 11 directions what land stands in the waves' way: a cove or an inlet gets
+only the share of the sea's waves that finds in, and the ripples the wind raises there itself over a short fetch. Such short
+waves hardly break: the cover of whitecaps goes with `(u*² / (ν ωp))^1.09` (Zhao and Toba 2001).
+
 ## Swell from distant storms
 
 Two things bring long waves on days without wind:
@@ -50,9 +55,19 @@ some way or the sea has changed):
   distance d from the shore line (Bruun 1954; Dean 1977). Where the ground really falls off, as under a cliff, that limit
   lifts. A varies along the shore, as bars and rips make it, so a wave breaks here before it breaks beside.
 - **Refraction.** Waves slow in shallow water. The travel time of the crests solves the eikonal equation
-  `|grad T| = 1 / c(h)` (fast sweeping method, Zhao 2005): crests turn towards the shore and bend round headlands.
+  `|grad T| = 1 / c(h)` (fast sweeping method, Zhao 2005): crests turn towards the shore and bend round headlands. Before
+  they get to the part of the sea that is worked out they have run over a bottom that falls off from the shore already: they
+  come in over its border turned by Snell's law, `sin a / c = sin a0 / c0`. Waves that run along a coast therefore still
+  turn in, and break from one end of the beach to the other.
+- **One shore for each place.** Where two shores face each other the waves of each run out to the middle between them, the
+  ridge of the distance to the shore (Blum 1967), so that no two sheets lie in the same water. Water narrower than about 40
+  blocks, and water that hardly any wave gets to (under about 0.15 m), has no surf: it keeps the sea's own look, and that
+  of the wind on the water there. Rocks of fewer than 40 blocks do not hold the waves up.
 - **Height.** Where their paths come together the waves are higher (headlands), where they part lower (bays); they grow as
   they slow, `H = H0 Ks Kr`. Land in the way takes the part of the waves that comes from there.
+- **Short crests.** Waves of a spread of directions add up to crests that end: high in one place, running out in another,
+  bent, each wave otherwise than the one before. How long they are follows from the period and the spread; the higher parts
+  break first and further out, and the break runs from there to both sides.
 - **Sets.** Heights follow each other in groups: a Markov chain with the correlation measured in swell and wind sea (Kimura
   1980; Goda 2010). Between the sets it is quieter.
 
@@ -121,7 +136,9 @@ pixels the flat water covers, and a breaker stands above them against the sky an
 - **Inland** nothing is worked out and nothing drawn.
 
 The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
-are not loaded, in height, colour and foam. The wet sand's edge is worked out for each pixel from the distance to it.
+are not loaded, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
+same waves, whitecaps and colour. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
+under 0.08 m there is none. The wet sand's edge is worked out for each pixel from the distance to it.
 
 **What it costs.** Counted in the test scenes (a beach seen from its top and from above, a rock coast; 854 × 480, without a
 shader pack), so not dependent on the computer:
@@ -154,8 +171,7 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 ## Known limits
 
 - The surf follows the shore line in blocks, smoothed. At the ends of a stretch of shore, for example where a river comes
-  in, waves fade out. Round a pier or a thin headland the waves of both sides meet along a line, which can show as a faint
-  seam.
+  in, waves fade out. In a bay the waves of its two sides fade out towards the middle.
 - Behind a rock that stands alone in the sea the waves close again by their spread of directions, not by true
   diffraction.
 - The sheet does not cast shadows, and Distant Horizons' water, further off than the surf reaches, stays flat.
@@ -165,6 +181,8 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
 - Barber, N.F. and Ursell, F. (1948), *The generation and propagation of ocean waves and swell*, Philosophical Transactions
   of the Royal Society A 240, 527-560.
 - Battjes, J.A. (1974), *Surf similarity*, Proceedings of the 14th Coastal Engineering Conference, 466-480.
+- Blum, H. (1967), *A transformation for extracting new descriptors of shape*, in: Models for the Perception of Speech and
+  Visual Form, MIT Press, 362-380.
 - Bruun, P. (1954), *Coast erosion and the development of beach profiles*, Beach Erosion Board Technical Memorandum 44;
   Dean, R.G. (1977), *Equilibrium beach profiles: U.S. Atlantic and Gulf coasts*, University of Delaware Ocean Engineering
   Report 12.
@@ -191,4 +209,6 @@ In **Mod Menu → Terrain Diffusion → Clouds & Shader Packs**, section **Waves
   runup*, Coastal Engineering 53(7), 573-588.
 - Whitlock, C.H., Bartlett, D.S. and Gurganus, E.A. (1982), *Sea foam reflectance and influence on optimum wavelength for
   remote sensing of ocean aerosols*, Geophysical Research Letters 9(6), 719-722 (how bright the foam is in Photon).
+- Zhao, D. and Toba, Y. (2001), *Dependence of whitecap coverage on wind and wind-wave properties*, Journal of Oceanography
+  57, 603-616.
 - Zhao, H. (2005), *A fast sweeping method for eikonal equations*, Mathematics of Computation 74, 603-627.
