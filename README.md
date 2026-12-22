@@ -79,6 +79,7 @@ Many things that usually take a separate mod each come with this fork:
 | Map weather overlay | Temperature, rain/snow, cloud cover and wind layers on the JourneyMap map |
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) |
 | Short grass and shaggy leaves | Blades on every grass, moss, podzol and mycelium block and tufts on every leaf block, drawn from your resource pack's own textures; nothing is placed, so there is nothing to touch or break |
+| Smooth terrain | Natural ground as one rounded surface that you, animals and items walk and rest on, with plants standing on it; built blocks stay cubes, no block is changed |
 
 **Contents:** [Requirements](#requirements) ·
 [Showcase](#showcase) · [Which build?](#which-build-should-i-use) · [Installation](#installation) · [Features](#features) ·
@@ -472,6 +473,12 @@ their own leaves sticking out, painted from the textures of the resource pack in
 outline, no collision, nothing on a server. They thin out with distance (8 chunks by default). Density, height and
 distance, or off: **Terrain Diffusion Settings → Grass and Leaves**; details and costs in the
 [Grass and Leaves](wiki/Grass-and-Leaves.md) wiki page.
+
+**Smooth terrain** *(fork)*: natural ground is drawn as one rounded surface in place of steps, and players, animals,
+items, boats and arrows move on that surface: up a slope without jumping. Plants, torches and snow lie on it; built
+blocks stay cubes and join it without a gap. No block is changed, so it works in every world and leaves nothing behind.
+Off, only drawn, or drawn and walked on: **Terrain Diffusion Settings → Grass and Leaves**; servers have a switch of
+their own. Which blocks are rounded is up to block tags; see the [Smooth Terrain](wiki/Smooth-Terrain.md) wiki page.
 
 The patched Photon copies contain Photon's code under
 [Photon's licence](https://github.com/sixthsurge/photon/blob/main/LICENSE). Please keep them for your own use and do not

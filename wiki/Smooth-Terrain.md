@@ -56,8 +56,8 @@ list](#changing-what-is-rounded). To keep thin walls of raw stone as cubes, add 
 
 With *Drawn and walked on*, players, animals, monsters, items, boats, minecarts and arrows meet the surface itself.
 
-- Slopes up to about 50 degrees are walked up without jumping. Steeper ones are walls, except ledges no higher than a
-  normal step.
+- Slopes up to about 60 degrees are walked up without jumping. Steeper ones are walls, except ledges no higher than a
+  normal step. Animals and monsters jump where such a wall holds them up on their way.
 - Nothing slides: standing on a slope means standing still.
 - Going downhill you stay on the ground and do not hop from step to step.
 - Falling sand and pistons still use blocks, because they must come to rest on the grid. Path finding does too; its

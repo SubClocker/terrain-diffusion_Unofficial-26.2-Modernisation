@@ -63,10 +63,15 @@ Many things that usually take a separate mod each come with this fork:
 | Denser, natural forests | Tree density recalibrated per biome (closed forests have 80-93 % canopy) | [[Trees and Vegetation]] |
 | Ground clutter / decoration | Pebbles, rocks, boulders, sticks, pinecones, shells, driftwood and bones on the ground and on river beds (new chunks only) | [[Ground Decorations]] |
 | Short grass on blocks, fuller leaves | Blades on every grass block and tufts sticking out of leaves, from the resource pack's own textures, swaying with the wind in the shader packs | [[Grass and Leaves]] |
+| Smooth terrain | Natural ground drawn and walked on as one rounded surface; built blocks stay cubes; no block is changed | [[Smooth Terrain]] |
 
-If you already use a mod for one of these, expect the two to overlap or disagree (two weather HUDs, two weather systems, two sets of wind sounds). The mod's own versions can each be switched off: the weather display, calendar and wind sounds in the settings screen, regional weather with `weather.regional=false` in `config/terrain-diffusion-mc.properties`, short grass and shaggy leaves in the settings screen (**Grass and Leaves**), ground decorations with `worldgen.ground_decorations=false`, and rivers and the azonal biomes when creating the world.
+If you already use a mod for one of these, expect the two to overlap or disagree (two weather HUDs, two weather systems, two sets of wind sounds). The mod's own versions can each be switched off: the weather display, calendar and wind sounds in the settings screen, regional weather with `weather.regional=false` in `config/terrain-diffusion-mc.properties`, short grass, shaggy leaves and smooth terrain in the settings screen (**Grass and Leaves**), ground decorations with `worldgen.ground_decorations=false`, and rivers and the azonal biomes when creating the world.
 
 ## Mod-by-mod notes
+
+### Lithium
+
+- Smooth terrain needs two parts of the game that Lithium replaces, so its options `mixin.entity.collisions.movement` and `mixin.entity.collisions.intersection` are switched off; the log says so once. Everything else of Lithium stays on.
 
 ### Iris and Sodium
 
