@@ -612,7 +612,15 @@ public final class SettlementIndex {
         return coarseBlocks() / 2;
     }
 
-    /** How far at most (blocks, each way) from its listed position a settlement of the list may stand. */
+    /** The largest {@link #reach(Settlement)} of any settlement. */
+    public static int maxReach() {
+        return Math.max(townReach(), cellBlocks() + HarbourSites.REACH * 8 * scale());
+    }
+
+    /**
+     * How far at most (blocks, each way) from its listed position a settlement of the list may stand. Only for one of the
+     * list: what a settlement was founded by may turn out otherwise where it stands.
+     */
     public static int reach(Settlement s) {
         return s.livelihood.bySea() ? cellBlocks() + HarbourSites.REACH * 8 * scale() : s.kind != SiteKind.LAND ? townReach() : reach();
     }
