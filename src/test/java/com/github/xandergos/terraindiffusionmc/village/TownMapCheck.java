@@ -41,6 +41,13 @@ public class TownMapCheck {
             if (TownMap.use(t) == null || !Character.isUpperCase(l.charAt(0)) || l.contains("_") || t.name().startsWith("MINE_") == names.add(l) && !l.equals("Mine")) open.add(t.name());
         }
         check("every building has a use and a name of its own " + open, open.isEmpty());
+        boolean marks = true;
+        for (BuildingType t : BuildingType.values()) {
+            String m = new TownMap.Building(t.name(), 0, 0, 1, 1, 0).mark();
+            TownMap.Use u = TownMap.use(t);
+            marks &= (m != null) == (u == TownMap.Use.CHURCH || u == TownMap.Use.PUBLIC || u == TownMap.Use.GUARD);
+        }
+        check("churches, halls, inns and watches have a symbol, nothing else", marks);
         TownMap.Building odd = new TownMap.Building("AIRPORT_TOWER", 0, 0, 1, 1, 0);
         check("a building of another version still has a name", odd.use() == null && odd.label().equals("Airport tower"));
 

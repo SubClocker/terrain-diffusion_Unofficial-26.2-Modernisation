@@ -72,13 +72,35 @@ public record TownMap(long id, int version, int x, int z, Raster ground, Raster 
             return s != null ? s : type.isEmpty() ? "Building" : type.charAt(0) + type.substring(1).toLowerCase(Locale.ROOT).replace('_', ' ');
         }
 
+        private BuildingType known() {
+            for (BuildingType t : BuildingType.values()) if (t.name().equals(type)) return t;
+            return null;
+        }
+
         /** Null for a type this version of the mod does not have. */
         public Use use() {
-            for (BuildingType t : BuildingType.values()) if (t.name().equals(type)) {
-                Use u = TownMap.use(t);
-                return u == null ? Use.WORKSHOP : u;
-            }
-            return null;
+            BuildingType t = known();
+            Use u = t == null ? null : TownMap.use(t);
+            return t != null && u == null ? Use.WORKSHOP : u;
+        }
+
+        /** Whether it is one of the {@link SettlementBook.Place#buildings} of the place: wells, stalls and sheds are not. */
+        public boolean counts() {
+            BuildingType t = known();
+            return t == null || t.counts();
+        }
+
+        /** The symbol maps give the houses people look for, or null: church, hall, market, inn, watch, light. */
+        public String mark() {
+            return switch (type) {
+                case "WAYSIDE_CHAPEL", "CHAPEL", "CHURCH" -> "church";
+                case "VILLAGE_HALL" -> "hall";
+                case "MARKET_HALL" -> "market";
+                case "TAVERN", "INN", "HOTEL" -> "inn";
+                case "TOLL_HOUSE", "GATEHOUSE", "WATCHTOWER", "BARRACKS", "ARMY_CAMP" -> "watch";
+                case "LIGHTHOUSE", "HARBOUR_LIGHT", "ROCK_LIGHT", "BEACON" -> "light";
+                default -> null;
+            };
         }
     }
 

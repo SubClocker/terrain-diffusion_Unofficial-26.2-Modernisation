@@ -552,7 +552,7 @@ final class ExplorerSettlements {
      * The map of the settlement whose listed centre is block (x, z) ({@link TownMap}): {@code id}, {@code version} (left out:
      * there is no map of it, or none yet), {@code ground} and {@code land} as rectangles ({@code x}, {@code z}, {@code w},
      * {@code h}, blocks to a {@code cell}, the names of its values and its {@code runs} in base64), the {@code types} of its
-     * buildings ({@code name}, {@code use}) and {@code buildings}: number of the type, x, z, size in x and z, side of the front
+     * buildings ({@code name}, {@code use}, {@code mark}: its symbol, {@code counts}: false for wells and the like) and {@code buildings}: number of the type, x, z, size in x and z, side of the front
      * (0 south, 1 west, 2 north, 3 east). Null: no such settlement, or none that {@code eyes} know. It is read, never made.
      */
     static Map<String, Object> plan(int x, int z, Eyes eyes) {
@@ -574,7 +574,12 @@ final class ExplorerSettlements {
             Integer n = types.get(b.type());
             if (n == null) {
                 types.put(b.type(), n = types.size());
-                names.add(Map.of("name", b.label(), "use", b.use() == null ? "small" : b.use().name().toLowerCase(Locale.ROOT)));
+                Map<String, Object> y = new LinkedHashMap<>();
+                y.put("name", b.label());
+                y.put("use", b.use() == null ? "small" : b.use().name().toLowerCase(Locale.ROOT));
+                if (b.mark() != null) y.put("mark", b.mark());
+                if (!b.counts()) y.put("counts", false);
+                names.add(y);
             }
             l.add(new int[]{n, b.x(), b.z(), b.sizeX(), b.sizeZ(), b.front()});
         }

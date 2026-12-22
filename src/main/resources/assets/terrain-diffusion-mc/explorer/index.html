@@ -6134,9 +6134,19 @@ const VIL_LIVES = { harbour: 'the harbour, fishing and fields' };
 const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'river bank': 'on a river', confluence: 'where two rivers meet', 'lake outlet': 'where a river leaves a lake', 'head of navigation': 'where a river becomes fit for boats',
   'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
 /** What a house is for and what the ground is, on the map of a place: each colour with its name. */
-const VIL_USE = { home: ['Home', '#a5927b'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
-const VIL_GROUND = { street: ['Street', '#eadcbd'], square: ['Square', '#f6ecd2'], quay: ['Quay', '#bfbab0'], bridge: ['Bridge', '#cbb087'], jetty: ['Jetty', '#a5855a'], yard: ['Yard', '#cfbd98e0'], garden: ['Garden', '#93b469e8'], wall: ['Wall, fence', '#6f665b'] };
-const VIL_LAND = { arable: ['Ploughed', '#e2c66ed8'], fallow: ['Fallow', '#b89c76d8'], pasture: ['Pasture', '#8db866d8'], meadow: ['Meadow', '#d2dc94d8'], orchard: ['Orchard', '#5d8d4bd8'] };
+const VIL_USE = { home: ['Home', '#8a7260'], workshop: ['Craft or shop', '#c2352f'], farm: ['Farm building', '#d99a00'], church: ['Church', '#2f86e0'], public: ['Hall, inn, market', '#0b8a6a'], guard: ['Watch, light', '#5a34a6'], small: ['Shed, stall, well', '#d3c9b8'] };
+/** Symbols on the houses people look for, so that they are told apart without their colour: a name, and a path on 16 x 16. */
+const VIL_MARK = {
+  church: ['Church', 'M7 1h2v4h4v2H9v8H7V7H3V5h4z'],
+  hall: ['Hall', 'M8 1 15.5 5.5V7H.5V5.5zM2 8h2.4v5H2zM6.8 8h2.4v5H6.8zM11.6 8H14v5h-2.4zM.5 14h15v1.8H.5z'],
+  market: ['Market hall', 'M2.5 2h11L15.5 7H.5zM2 8h1.8v7.5H2zM12.2 8H14v7.5h-1.8zM4.6 10h6.8v1.8H4.6z'],
+  inn: ['Inn, tavern', 'M2 3h9v11.5H2zM12 5h1.6A1.9 1.9 0 0 1 15.5 6.9v3.2A1.9 1.9 0 0 1 13.6 12H12v-1.8h1.5V6.8H12z'],
+  watch: ['Watch', 'M3 1h2.4v2h1.4V1h2.4v2h1.4V1H13v5.5L11.6 8v7.5H4.4V8L3 6.5z'],
+  light: ['Light for ships', 'M8 4.6a3.4 3.4 0 1 0 0 6.8 3.4 3.4 0 0 0 0-6.8zM7.1 0h1.8v3.2H7.1zM7.1 12.8h1.8V16H7.1zM0 7.1h3.2v1.8H0zM12.8 7.1H16v1.8h-3.2z'],
+};
+/** The ground; a second colour comes as rows, columns or dots, since so many shades are not told apart by themselves. */
+const VIL_GROUND = { street: ['Street', '#f0e5cc'], square: ['Square', '#fbf5e4'], quay: ['Quay', '#a9a9ad'], bridge: ['Bridge', '#c09a66'], jetty: ['Jetty', '#8f6d44'], yard: ['Yard', '#d8c9a4e8'], garden: ['Garden', '#6fa04ff0', '#93804cf0', 'cols'], wall: ['Wall, fence', '#5e574f'] };
+const VIL_LAND = { arable: ['Ploughed', '#e6c566e0', '#cfa749e0', 'rows'], fallow: ['Fallow', '#b8966fd8'], pasture: ['Pasture', '#a2cb76d8'], meadow: ['Meadow', '#dfe6a4d8'], orchard: ['Orchard', '#a2cb76d8', '#2f6430f0', 'dots'] };
 const VIL_PLAN = 0.25;                                      // screen px per block from which a place's own map is drawn
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
@@ -6265,12 +6275,14 @@ function vilPlan(p) {
 function vilRaster(r, look) {
   if (!r.w || !r.h) return null;
   const c = document.createElement('canvas'), q = c.getContext('2d'), im = q.createImageData(c.width = r.w, c.height = r.h), px = new Uint32Array(im.data.buffer), s = atob(r.runs);
-  const col = r.values.map(v => { const h = look[v] && look[v][1]; return h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0; });
+  const rgba = h => h ? [1, 3, 5, 7].reduce((n, k, i) => n | (k < h.length ? parseInt(h.substr(k, 2), 16) : 255) << 8 * i, 0) >>> 0 : 0, col = r.values.map(v => rgba(look[v] && look[v][1])), two = r.values.map(v => look[v] && look[v][3] ? [rgba(look[v][2]), look[v][3]] : null);
   for (let i = 0, at = 0; i < s.length;) {
     const v = s.charCodeAt(i++);
     let n = 0;
     for (let sh = 0; ; sh += 7) { const b = s.charCodeAt(i++); n |= (b & 127) << sh; if (b < 128) break; }
+    const q = two[v], b0 = at;
     px.fill(col[v] || 0, at, at += n);
+    if (q) for (let k = b0; k < at; k++) { const x = k % r.w, z = (k - x) / r.w; if (q[1] === 'rows' ? z & 1 : q[1] === 'cols' ? x & 1 : !(x & 1 | z & 1)) px[k] = q[0]; }
   }
   q.putImageData(im, 0, 0);
   return c;
@@ -6292,6 +6304,13 @@ function drawPlan(g, p, m, X0, Y0, px) {
       g.fillStyle = '#2b1d0e';
       if (f === 0 || f === 2) g.fillRect(x + w / 2 - d / 2, f ? y : y + h - t, d, t); else g.fillRect(f === 1 ? x : x + w - t, y + h / 2 - d / 2, t, d);
     }
+    const mark = VIL_MARK[m.types[b[0]].mark], k = Math.min(w, h) * 0.74;
+    if (mark && k >= 6) {
+      const u = Math.min(k, 24) / 16, path = mark[2] || (mark[2] = new Path2D(mark[1]));
+      g.save(); g.translate(x + w / 2 - 8 * u, y + h / 2 - 8 * u); g.scale(u, u);
+      if (u > 0.6) { g.lineWidth = 2; g.strokeStyle = 'rgba(20,12,4,0.55)'; g.stroke(path); }
+      g.fillStyle = '#ffffff'; g.fill(path); g.restore();
+    }
   }
   const sel = vil.house && vil.house.id === p.id && m.buildings[vil.house.n];
   if (sel) { g.lineWidth = 2.5; g.strokeStyle = '#ffffff'; g.strokeRect(X0 + sel[1] * px - 2, Y0 + sel[2] * px - 2, sel[3] * px + 4, sel[4] * px + 4); }
@@ -6304,14 +6323,19 @@ function drawPlan(g, p, m, X0, Y0, px) {
   vil.drawn.push({ p, m, X0, Y0, px });
 }
 function vilLegendHtml() {
-  const row = ([n, c]) => `<div class="bl-row"><span class="bl-sw" style="background:${c}"></span><span>${n}</span></div>`, set = new Set(), ground = new Set(), land = new Set();
+  const row = (l, mark) => `<div class="bl-row">${vilSwatch(l, mark)}<span>${mark ? VIL_MARK[mark][0] : l[0]}</span></div>`, set = new Set(), marks = new Map(), ground = new Set(), land = new Set();
   for (const { m } of vil.drawn) {
-    for (const t of m.types) set.add(t.use);
+    for (const t of m.types) if (VIL_MARK[t.mark]) marks.set(t.mark, t.use); else set.add(t.use);
     for (const [r, s] of [[m.ground, ground], [m.land, land]]) if (r.w) r.values.forEach((v, k) => { if (r.seen ? r.seen.has(k) : (r.seen = vilSeen(r)).has(k)) s.add(v); });
   }
   const part = (look, s) => Object.keys(look).filter(k => s.has(k)).map(k => row(look[k])).join('');
-  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${part(VIL_GROUND, ground)}${part(VIL_LAND, land)}</div>` +
+  return `<div class="legend"><div class="lt">Houses and land of a place</div><div style="display:grid;grid-template-columns:1fr 1fr;column-gap:8px">${part(VIL_USE, set)}${Object.keys(VIL_MARK).filter(k => marks.has(k)).map(k => row(VIL_USE[marks.get(k)], k)).join('')}${part(VIL_GROUND, ground)}${part(VIL_LAND, land)}</div>` +
     '<div class="hint">The dark mark on a house is its front. Click a house for what it is.</div></div>';
+}
+/** The patch of colour of a legend, with its pattern or symbol. */
+function vilSwatch([, c, d, how], mark) {
+  const bg = how === 'rows' ? `repeating-linear-gradient(0deg,${c} 0 3px,${d} 3px 5px)` : how === 'cols' ? `repeating-linear-gradient(90deg,${c} 0 2px,${d} 2px 4px)` : how === 'dots' ? `radial-gradient(circle,${d} 0 2.6px,${c} 3.2px)` : c;
+  return `<span class="bl-sw" style="background:${bg}">${mark ? `<svg viewBox="-2 -2 20 20" width="100%" height="100%" aria-hidden="true" style="display:block"><path fill="#fff" d="${VIL_MARK[mark][1]}"/></svg>` : ''}</span>`;
 }
 /** Which values a rectangle of the map holds. */
 function vilSeen(r) {
@@ -6446,12 +6470,14 @@ function vilHouses(d) {
   if (!m) { const q = vil.plans.get(d.id); if (q && q.asking) q.wait.then(() => { if (vil.card === d) vilHouses(d); }); return; }
   const count = m.types.map(() => 0), h = vil.house && vil.house.id === d.id ? m.buildings[vil.house.n] : null;
   for (const b of m.buildings) count[b[0]]++;
+  const sum = k => m.types.reduce((a, t, n) => a + ((t.counts !== false) === k ? count[n] : 0), 0), all = sum(true), extra = sum(false);
+  if ($('vil-count')) $('vil-count').textContent = all;
   const rows = Object.entries(VIL_USE).map(([k, [name, c]]) => {
     const l = m.types.map((t, n) => [t.name, count[n], t.use]).filter(t => t[2] === k).sort((a, b) => b[1] - a[1]);
-    return l.length ? `<div class="vil-use"><span class="bl-sw" style="background:${c}"></span><span><span class="vil-un">${name}${l.length > 1 || l[0][0] !== name ? '' : l[0][1] > 1 ? ' × ' + l[0][1] : ''}</span> ${l.length === 1 && l[0][0] === name ? '' : l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
+    return l.length ? `<div class="vil-use">${vilSwatch(['', c], k === 'church' ? k : '')}<span><span class="vil-un">${name}${l.length > 1 || l[0][0] !== name ? '' : l[0][1] > 1 ? ' × ' + l[0][1] : ''}</span> ${l.length === 1 && l[0][0] === name ? '' : l.map(t => escapeHtml(t[0]) + (t[1] > 1 ? ' × ' + t[1] : '')).join(', ')}</span></div>` : '';
   }).join('');
   el.innerHTML = (h ? `<div class="vil-house"><b>${escapeHtml(m.types[h[0]].name)}</b><br><span class="hint">${(u => u === m.types[h[0]].name ? '' : u + ', ')((VIL_USE[m.types[h[0]].use] || VIL_USE.small)[0])}${h[3]} × ${h[4]} blocks, its front to the ${['south', 'west', 'north', 'east'][h[5]] || 'street'}, at x ${h[1] + (h[3] >> 1)} · z ${h[2] + (h[4] >> 1)}</span></div>` : '') +
-    `<details ${vil.unfold ? 'open' : ''}><summary>What stands here</summary>${rows}</details>`;
+    `<details ${vil.unfold ? 'open' : ''}><summary>What stands here: ${all} building${all === 1 ? '' : 's'}${extra ? `, and ${extra} thing${extra === 1 ? '' : 's'} not counted (wells, stalls, sheds)` : ''}</summary>${rows}</details>`;
   el.querySelector('details').ontoggle = x => { vil.unfold = x.target.open; };
 }
 /** The layer's own controls, under its opacity. */
@@ -6521,7 +6547,7 @@ function vilCard(d) {
   const water = built && [d.coast ? 'the sea' : '', d.river ? 'a river' : ''].filter(Boolean).join(' and '), RANK = { highway: 'Highway', main: 'Main road', road: 'Country road', path: 'Footpath' };
   el.innerHTML = `<div class="fc-kind">${d.kind[0].toUpperCase() + d.kind.slice(1)}</div><div class="fc-name">${escapeHtml(vilName(d))}</div>` +
     (none ? '<div class="hint">No village stands here: the ground is too steep, too wet or in the sea.' + (d.roads.length ? ' The roads still meet here.' : '') + '</div>' : '') +
-    (none ? '' : kv('Buildings', built ? d.buildings : `about ${d.buildings}`) + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}` + (d.about ? `<br>within ${d.about.toLocaleString('en-US')} blocks` : '')) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
+    (none ? '' : kv('Buildings', built ? `<b id="vil-count" style="font-weight:inherit">${d.buildings}</b>` : `about ${d.buildings}`) + (d.news ? `<div class="hint">${escapeHtml(d.news)}</div>` : '') + (d.lives ? kv('Lives from', VIL_LIVES[d.lives] || d.lives) : '') + (d.site ? kv('Founded', VIL_SITE[d.site] || d.site) : '')) + kv(sure ? 'Position' : 'Position, roughly', `x ${d.x} · z ${d.z}` + (d.about ? `<br>within ${d.about.toLocaleString('en-US')} blocks` : '')) + (none ? '' : kv('Across, with its fields', `${(2 * d.radius).toLocaleString('en-US')} blocks`)) +
     (c ? kv('Climate', `${c.mean_c} °C, ${c.coldest_c} to ${c.warmest_c} °C`) + kv('Rain a year', `${c.rain_mm.toLocaleString('en-US')} mm`) + (c.farmland ? kv('Farmland', c.farmland) : '') : '') + (water ? kv('Lies by', water) : '') +
     '<div id="vil-houses" role="status"></div>' +
     (d.roads.length ? `<div class="hint">Neighbours, with the way by road</div><div class="vil-roads">${d.roads.map((r, k) => `<button class="small" data-r="${k}" title="${RANK[r.rank] || 'Road'}, about ${r.length.toLocaleString('en-US')} blocks by road: go there">${escapeHtml(vilName(r))} · ${fmtKm(r.length)} ${bearing(d.x, d.z, r.x, r.z)}</button>`).join('')}</div>` : kv('Roads', d.roads_open ? 'not worked out yet' : 'none')) +
