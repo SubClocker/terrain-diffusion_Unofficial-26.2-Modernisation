@@ -51,6 +51,33 @@ The trees of a stand are chosen and placed from the climate, the soil and the ag
 that their crowns do not run into each other. Old stands have few big trees and young ones under their gaps, young
 stands many thin ones. The result is the same however a world is explored.
 
+**Woods named after a tree are made of it.** In a mixed forest the climate, the soil and the light decide among a dozen
+species. In these biomes one or two make nearly all of the canopy and others come in here and there, more of them (spruce
+and fir under aspen and birch) where the trees grew up in shade:
+
+| Biome | Canopy | With it |
+|---|---|---|
+| Quaking Aspen Grove, Aspen Parkland | aspen | spruce, fir, pine, birch; cottonwood and willow where it is wet |
+| Silver Birch Forest | birch | pine, aspen, spruce |
+| Mountain birch woods | birch | aspen, pine, spruce, rowan |
+| Mountain Forest-Steppe | larch | birch, aspen, pine |
+| Larch Burn (Birch Regrowth) | birch, larch | aspen, pine |
+| Larch-Stone Pine Forest | larch, stone pine | spruce |
+| Black Spruce Muskeg | black spruce | larch |
+| Lichen Woodland | black spruce, pine | larch |
+| Steppe Pine Bor | pine | birch, aspen |
+| Dwarf Mountain Pine Thicket | low pines | juniper |
+| Mountain Hemlock Parkland | hemlock, subalpine fir | spruce, limber pine |
+| Old-Growth Beech Forest | beech | fir, maple, ash, holly, yew |
+| Oak Savanna, Oak Barrens, Blue Oak Woodland | oak | aspen and elm; live oak and pine |
+| Mossy Maple Flats | maple | hemlock, sitka spruce, alder |
+| Dehesa | holm oak, cork oak | wild olive |
+| Closed-Cone Pine Forest | pine, cypress | live oak |
+| Dry Dipterocarp Woodland | teak and sal | semi-evergreen trees |
+
+Bogs carry pine, birch, black spruce and larch, which live on rain alone; alder and willow stand on fens and marshes, which
+have ground water. Prairies have oaks, cottonwoods and willows and no pines.
+
 **Height follows the place.** Trees reach their full height where the summer brings about 1,200 degree days over 5 °C, about
 two thirds of it in the far north and less than half at the tree line. Trees of dry ground stay low on bogs (two fifths of
 their height); trees of swamps do not mind. At the cold limit trees of every age stand side by side, with room between them,
@@ -293,5 +320,6 @@ Living trees ask for a little more than block trees. Measured on the same ground
 - Jucker and others 2017 (height, crown and trunk of trees around the world)
 - Richards 1959, Chapman 1961 (growth curves)
 - Reineke 1933 (how many trees a stand can hold)
+- Mueggler 1988, Bartos 2001 (aspen woods); Bird 1961 (aspen parkland)
 - Maser and others 1979 (decay of standing and fallen dead trees)
 - Thompson and others 1999-2006, San-Miguel-Ayanz and others 2016, EUFORGEN (climates of the species)
