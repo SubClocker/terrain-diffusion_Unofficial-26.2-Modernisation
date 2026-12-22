@@ -308,9 +308,9 @@ abstract class PlanGrowth extends PlanReach {
             ground = new Trades(p, t, span(Math.max(8, founded)) * 0.9);
             living = ground.choose(this::way);
             // one in a hamlet and not in every one, two or three in a village, several in a town
-            if (founded < 8 && turn[3] < 0.45 && s.livelihood() == Livelihood.FARMING) living = List.of();
+            if (founded < 8 && turn[3] < 0.45 && grain()) living = List.of();
         }
-        boolean corn = p.growth.grain() > 0.05 && s.livelihood() == Livelihood.FARMING;
+        boolean corn = p.growth.grain() > 0.05 && grain();
         BuildingType[] farm = corn ? new BuildingType[]{BuildingType.BARN, BuildingType.STABLE, BuildingType.GRANARY, BuildingType.HAY_BARN, BuildingType.CROFT, BuildingType.COOP, BuildingType.FARMHOUSE}
                 : new BuildingType[]{BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CROFT};
         int fields = tr == Tradition.COAST && p.form == Form.PORT ? 16 : 8;
@@ -320,7 +320,7 @@ abstract class PlanGrowth extends PlanReach {
                 on(k, TRADE[q], q < 2 ? 55 : 0, living.get(q));
                 if (living.get(q) == BuildingType.MINE_ADIT || living.get(q) == BuildingType.MINE_SHAFT) on(k, TRADE[q] + 3, 0, BuildingType.SMELTER);
             }
-            if (s.livelihood() == Livelihood.FISHING) {
+            if (!grain() && s.livelihood().bySea()) {
                 on(k, 1, 9, BuildingType.BOAT_SHED);
                 on(k, 2, 8, BuildingType.FISH_RACKS);
                 on(k, 3, 10, BuildingType.NET_SHED);
@@ -343,8 +343,10 @@ abstract class PlanGrowth extends PlanReach {
             if (pal.cold()) on(k, 11, 30, BuildingType.SMOKEHOUSE);
             if (turn[2] < 0.6 && corn) on(k, 9, 45, BuildingType.WINDMILL);
             if (p.form == Form.PORT) {
-                if (s.livelihood() != Livelihood.FISHING) on(k, 4, 14, BuildingType.BOAT_SHED);
-                on(k, 9, 30, BuildingType.NET_SHED);
+                boolean sea = s.livelihood() == Livelihood.HARBOUR;   // trade, fishing and the fields behind the town together
+                if (grain()) on(k, sea ? 2 : 4, 14, BuildingType.BOAT_SHED);
+                on(k, sea ? 5 : 9, 30, BuildingType.NET_SHED);
+                if (sea) on(k, 7, 26, BuildingType.FISH_RACKS);
             }
             if (p.riverSite || river != null) {
                 if (corn) on(k, founded >= 20 ? 10 : 1, 45, BuildingType.WATERMILL);
@@ -352,6 +354,11 @@ abstract class PlanGrowth extends PlanReach {
                 on(k, 18, 60, BuildingType.TANNERY);
             }
         }
+    }
+
+    /** Whether the people plough: farmers, and those of a harbour town whose fields lie behind it. */
+    private boolean grain() {
+        return s.livelihood() == Livelihood.FARMING || s.livelihood() == Livelihood.HARBOUR;
     }
 
     /** Asks for a building at {@code first} houses and then every {@code each}, 0 for never again. */

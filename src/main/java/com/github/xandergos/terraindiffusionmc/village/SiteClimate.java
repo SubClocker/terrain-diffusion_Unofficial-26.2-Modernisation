@@ -188,6 +188,35 @@ public final class SiteClimate {
     }
 
     /**
+     * Settlements by the sea per km of coast (as the crow flies), from {@link #at}: {@link #fishingDensity} on cold
+     * coasts; where grain ripens a harbour lives from trade, fish and the fields behind it together, so there is one in
+     * 18 km on fertile coasts, besides the harbour towns, and one in 90 km where the land behind gives nothing. Assumed densities.
+     */
+    static float harbourDensity(float[] c) {
+        if (c == null) return 0f;
+        float[] shore = atHeight(c, 0f);
+        float grain = warmth(shore[1], shore[2]);
+        return fishingDensity(c) + grain * (0.2f + 0.8f * smooth(suitability(shore), 0f, 0.5f)) / 18f;
+    }
+
+    /** Whether people by the sea in a climate from {@link #at} have fields as well. */
+    static boolean grainByTheSea(float[] c) {
+        if (c == null) return false;
+        float[] shore = atHeight(c, 0f);
+        return warmth(shore[1], shore[2]) >= 0.35f;
+    }
+
+    /**
+     * {@link #suitability} of the land by a river of {@code flow} m3/s: a large river waters fields where rain fails, as
+     * the Nile does.
+     */
+    static float riverside(float[] c, float flow) {
+        if (c == null) return 0f;
+        float wet = 0.6f * smooth(flow, 5f, 60f);
+        return suitability(c[4] >= wet ? c : new float[]{c[0], c[1], c[2], c[3], wet});
+    }
+
+    /**
      * Fishing and hunting settlements per km of a cold coast (as the crow flies), from {@link #at}, where grain does
      * not ripen. One in 12-13 km with 8 months of open water, 25 km with 5.5, 45 km with 4.6, 90 km with 3.9, nearly
      * none below 3 months; and none where the warmest month stays below 3 degC. Assumed densities, not from a checked
