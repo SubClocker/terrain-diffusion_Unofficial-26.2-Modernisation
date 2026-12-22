@@ -553,13 +553,59 @@ final class ExplorerGeoLabels {
         return out;
     }
 
+    /** The names of the world's own rivers, along the part of their course the picture shows at their size. */
+    static void collectWorldRivers(ExplorerExport.Proj p, ExplorerRivers.Picture world, java.util.function.BiFunction<Double, Double, double[]> place,
+                                   float u, float riverMin, List<Cand> out) {
+        double lim = Math.max(p.w, p.h) * 0.25;
+        for (Object o : world.rivers) {
+            Map<?, ?> r = (Map<?, ?>) o;
+            List<float[]> best = new ArrayList<>(), cur = new ArrayList<>();
+            float[] prev = null;
+            for (Object v : (List<?>) r.get("points")) {
+                List<?> q = (List<?>) v;
+                if (((Number) q.get(2)).doubleValue() < riverMin) continue;
+                double[] s = p.fwd2(place.apply(((Number) q.get(0)).doubleValue(), ((Number) q.get(1)).doubleValue()));
+                float[] t = s == null || s[0] < 0 || s[1] < 0 || s[0] > p.w || s[1] > p.h ? null : new float[]{(float) s[0], (float) s[1]};
+                if (t == null || prev != null && Math.hypot(t[0] - prev[0], t[1] - prev[1]) > lim) {
+                    if (cur.size() > best.size()) best = cur;
+                    cur = new ArrayList<>();
+                }
+                if (t != null) cur.add(t);
+                prev = t;
+            }
+            if (cur.size() > best.size()) best = cur;
+            if (best.size() < 2) continue;
+            // the network's steps evened out: a name needs a calm line
+            float[] P = new float[best.size() * 2];
+            for (int i = 0; i < best.size(); i++) { P[2 * i] = best.get(i)[0]; P[2 * i + 1] = best.get(i)[1]; }
+            for (int n = 0; n < 6; n++) {
+                float[] Q = P.clone();
+                for (int i = 2; i + 3 < P.length; i++) Q[i] = (P[i - 2] + 2 * P[i] + P[i + 2]) / 4;
+                P = Q;
+            }
+            double len = 0;
+            for (int i = 2; i + 1 < P.length; i += 2) len += Math.hypot(P[i] - P[i - 2], P[i + 1] - P[i - 1]);
+            if (len < 60 * u) continue;
+            Cand c = new Cand();
+            c.category = "rivers";
+            c.text = (String) r.get("name");
+            c.italic = true;
+            c.size = u * 10;
+            c.spacing = u * 0.6f;
+            c.style = Style.RIVER;
+            c.path = P;
+            c.prio = 652 + 10 * Math.log10(Math.max(1, ((Number) r.get("q")).doubleValue())) / 5;
+            out.add(c);
+        }
+    }
+
     /**
      * The names of the categories asked for, as candidates; the main stems of the named rivers as lines when
      * {@code riverLines} (the picture has no rivers of its own). u: the picture's scale of type (1 at 2048 px);
      * kmPx: km per picture pixel at its centre.
      */
     static void collect(ExplorerExport.Proj p, Set<String> cats, ExplorerFeatures.Features f, Map<String, String> names, float u,
-                        double kmPx, boolean riverLines, List<Cand> out, List<ExplorerExport.Seg> segs) {
+                        double kmPx, boolean riverLines, ExplorerRivers.Picture world, float riverMin, List<Cand> out, List<ExplorerExport.Seg> segs) {
         double kmU = kmPx * u;   // km per pixel of type
         // where a landmass or a basin covers part of the picture but its own label point is off it, the name goes to its
         // visible point farthest from the coast
@@ -687,12 +733,14 @@ final class ExplorerGeoLabels {
             out.add(c);
         }
         if (cats.contains("rivers")) for (ExplorerFeatures.River r : f.rivers) {
-            double px = r.lengthKm / kmU;
-            if (px < 30) continue;
+            double px = r.lengthKm / kmU, w = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.width((float) r.dischargeM3s);
+            if (px < 30 || w < riverMin) continue;
+            double[] mid = ExplorerRaster.nativeOfGeo(r.path[r.path.length / 4 * 2], r.path[r.path.length / 4 * 2 + 1]);
+            if (world != null && world.knows(mid[0], mid[1])) continue;   // the world's own river there has its own name
             float[] P = chaikin(screenPath(p, r.path), 3);
             if (P.length < 4) continue;
             if (riverLines) for (int i = 2; i + 1 < P.length; i += 2)
-                segs.add(new ExplorerExport.Seg(P[i - 2], P[i - 1], P[i], P[i + 1], u * (0.45f + 0.22f * r.order), 0xe0337fd8));
+                segs.add(new ExplorerExport.Seg(P[i - 2], P[i - 1], P[i], P[i + 1], (float) (u * 0.7 * ExplorerRivers.line(w, kmU)), 0xa04a8cd7));
             if (px < 60) continue;
             Cand c = new Cand();
             c.category = "rivers";
