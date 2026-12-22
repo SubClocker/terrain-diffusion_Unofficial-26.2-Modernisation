@@ -154,7 +154,13 @@ public final class ShaderPackInstaller {
         List<Patch> patches = new ArrayList<>();
         patches.add(new Patch("weather uniforms and functions", List.of(new Edit("shaders/include/global.glsl",
                 "#include \"/settings.glsl\"\n",
-                "#include \"/settings.glsl\"\n\n" + tag + "#include \"/include/td/td_weather.glsl\"\n"))));
+                "#include \"/settings.glsl\"\n\n" + tag
+                        // (only three programs draw the clouds or their shadow; the others compile many times faster without them)
+                        + "#define TD_NO_MARCH\n"
+                        + "#if !defined fsh || !(defined PROGRAM_DEFERRED0 || defined PROGRAM_DEFERRED1)\n#define TD_NO_CLOUD_DRAWING\n#endif\n"
+                        + "#if !defined fsh || !defined PROGRAM_PREPARE\n#define TD_NO_CLOUD_SHADOW\n#endif\n"
+                        + "#if defined PROGRAM_DEFERRED0\n#define TD_SMALL_MAP\n#endif\n"
+                        + "#include \"/include/td/td_weather.glsl\"\n"))));
         patches.add(new Patch("cloud coverage", List.of(
                 new Edit("shaders/include/sky/clouds/coverage_map.glsl",
                         "float clouds_cumulus_local_coverage(vec2 pos) {\n",
