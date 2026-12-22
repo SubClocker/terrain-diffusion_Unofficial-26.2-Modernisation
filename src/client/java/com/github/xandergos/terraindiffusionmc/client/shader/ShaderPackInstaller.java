@@ -466,6 +466,7 @@ public final class ShaderPackInstaller {
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
                 new Edit(gt, "    // Get material and normal\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    td_surf_eye = length(position_scene);\n"
                                 + "    td_surf_layer(layer_dist, direction_world);\n"
                                 + "    if (td_surf_gone()) { discard; return; }\n"
                                 + "#endif\n\n    // Get material and normal\n"),

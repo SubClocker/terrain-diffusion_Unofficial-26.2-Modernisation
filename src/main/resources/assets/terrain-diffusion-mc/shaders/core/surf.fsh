@@ -29,6 +29,14 @@ float hash(vec2 c) {
     return float((h ^ (h >> 15u)) & 0xffffu) / 65535.0;
 }
 
+// A sheet of falling water before the very eye is no wall but drops, the fewer the nearer it is: whether none is here.
+bool open_sheet() {
+    float close = 1.0 - smoothstep(0.35, 1.4, length(toEye));
+    if (close <= 0.0 || surf.a > 0.52) return false;
+    close *= max((1.0 - smoothstep(0.125, 0.17, surf.a)) * smoothstep(0.05, 0.11, surf.a), smoothstep(0.2, 0.5, 1.0 - abs(normalize(normal).y)));
+    return hash(floor(across * 24.0) + floor(TextureMat[1].z * 12.0) * vec2(17.0, 29.0)) < 1.08 * close;
+}
+
 float noise(vec2 q) {
     vec2 i = floor(q), f = q - i;
     f = f * f * (3.0 - 2.0 * f);
@@ -134,6 +142,7 @@ void main() {
         vec4 water = still();
         color = vec4(mix(water.rgb * light, light * (0.72 + 0.27 * smoothstep(0.15, 0.85, run.z)), c), mix(water.a, 1.0, c));
     } else {
+        if (open_sheet()) discard;
         vec3 n = normalize(normal), v = normalize(toEye);
         if (dot(n, v) < 0.0) n = -n;
         bool sand = surf.a > 0.52;
