@@ -6,6 +6,8 @@
     "#minecraft:pressure_plates",
     "#minecraft:buttons",
     "#minecraft:beds",
-    "#minecraft:doors"
+    "#minecraft:doors",
+    "#minecraft:all_signs",
+    "#minecraft:banners"
   ]
 }

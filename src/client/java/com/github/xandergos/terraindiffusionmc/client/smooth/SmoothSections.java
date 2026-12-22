@@ -30,6 +30,7 @@ final class SmoothSections implements SmoothCells {
     private final PalettedContainerRO<BlockState>[] states = new PalettedContainerRO[27];
     private WeakReference<SectionSource> source = new WeakReference<>(null);
     private int filled;
+    private int build;
     private int ox, oy, oz;
     private int corners;
     /** The surface of the leaves; made when a leaf block asks, below 0 until then. */
@@ -67,6 +68,7 @@ final class SmoothSections implements SmoothCells {
     private void start(SectionSource s) {
         source = new WeakReference<>(s);
         filled = s.terrainDiffusion$filled();
+        build++;
         ox = s.terrainDiffusion$sectionX() << 4;
         oy = s.terrainDiffusion$sectionY() << 4;
         oz = s.terrainDiffusion$sectionZ() << 4;
@@ -86,6 +88,11 @@ final class SmoothSections implements SmoothCells {
         leafCorners = -1;
         lit = false;
         water = -1;
+    }
+
+    /** Another number for every section that is built. */
+    int build() {
+        return build;
     }
 
     private boolean leafy() {

@@ -8,11 +8,25 @@ final class SmoothTop {
 
     /** Of the corners (0,0), (1,0), (0,1), (1,1) in x and z: the values of {@link SurfaceShape#corner}. */
     final int[][] corner = new int[4][SurfaceShape.VALUES];
-    private float u, v;
+    /** The point asked for last, and where it lies on the unmoved top. */
+    private float atX = Float.NaN, atZ, u, v;
+    /** The block read last, and of which build of which section. */
+    private SmoothSections from;
+    private int build, x, y, z;
+    private boolean moved;
 
     /** Reads the corners of the top of the block (x, y, z); false if none moved. */
     boolean read(SmoothSections s, int x, int y, int z) {
-        boolean moved = false;
+        if (from == s && build == s.build() && this.x == x && this.y == y && this.z == z) {
+            return moved;
+        }
+        from = s;
+        build = s.build();
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        atX = Float.NaN;
+        moved = false;
         for (int i = 0; i < 4; i++) {
             int[] c = corner[i];
             if (s.corner(x + (i & 1), y + 1, z + (i >> 1), c)) {
@@ -33,6 +47,11 @@ final class SmoothTop {
 
     /** Finds the point of the unmoved top that has moved to (x, z). */
     private void find(float x, float z) {
+        if (x == atX && z == atZ) {
+            return;
+        }
+        atX = x;
+        atZ = z;
         u = x;
         v = z;
         for (int i = 0; i < 4; i++) {
