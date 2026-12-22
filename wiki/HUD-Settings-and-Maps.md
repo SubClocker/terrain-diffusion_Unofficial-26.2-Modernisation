@@ -174,6 +174,8 @@ Short grass drawn on grass blocks and leaves that stick out of the trees, in eve
 | Map Colours | None, Temperature, Precipitation | None | The same as the Temperature and Rain and snow buttons on the map |
 | Wind Arrows | on / off | off | The same as the Wind button on the map |
 | Colour Opacity | 10 % to 100 % in steps of 5 % | 55 % | How strongly the colours cover the map |
+| Discovered Villages | on / off | on | The same as the Villages button on the map |
+| Discovery Message | on / off | on | Names a village or town above the hotbar when you come to it for the first time; needs no JourneyMap |
 
 ## Key binds
 
@@ -272,15 +274,18 @@ World options (scale, rivers, azonal biome switches) are not in either file: the
 
 ## JourneyMap weather layers
 
-With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets three buttons on the left, in a column just right of JourneyMap's zoom buttons:
+With [JourneyMap](https://modrinth.com/mod/journeymap) installed (tested with 6.0.11), the **full-screen map** gets these buttons on the left, in a column just right of JourneyMap's zoom buttons:
 
 | Button | What it does |
 |---|---|
 | **Temperature** | Colours the map by the air temperature |
 | **Rain and snow** | Colours where it rains or snows now, and how hard |
 | **Wind** | Draws arrows the way the wind blows, longer and redder in stronger wind |
+| **Villages** | Shows the villages and towns you have discovered (on at first) |
 
 Temperature and Rain and snow are one at a time (clicking the lit one switches it off); Wind can be added to either. The buttons and the Map page of the settings change the same settings.
+
+**Villages** appear on the full-screen map and the minimap as soon as you discover them (see [[Settlements]]), also on a server: it tells your game only of the places you know. The signs are those of the explorer: the larger the place, the larger the sign, towns square. Names stand on the full-screen map, those of small places once you zoom in; point at a sign for the number of buildings and what the place lives from.
 
 **Temperature colours** (in your temperature unit on the legend):
 
@@ -356,6 +361,7 @@ Each layer that has a scale shows a legend in the bottom right. Temperatures, ra
 | Geology | **Ice & sea ice** | Ice sheets, ice shelves and sea ice |
 | Geology | **Tectonic plates**, **Ocean-floor age** | Plates (continental bright, oceanic pale) with convergent, divergent and transform boundaries, and the age of the oceanic crust (Müller et al. 2008 colours). Only on planet worlds with `worldgen.planet_tectonics=true` |
 | Geology | **Volcanoes & seismic hazard** | Arc volcanoes 120–260 km inside the overriding plate of subduction zones, rift volcanoes on spreading ridges above the sea, and a seismic hazard index from the distance to the nearest plate boundary and its rate (a heuristic for orientation, not a hazard model). Planet worlds with plates only |
+| Human | **Villages and roads** | Every settlement of the world and the roads between them, on the block map. See *Villages and roads* below |
 | Human | **Ruler path** | The ruler's path (see *Ruler*) |
 | Human | **Latitude lines**, **Names**, **Players**, **Waypoints**, **Frontiers** | As before, now ordinary layers in every view |
 
@@ -403,6 +409,18 @@ All names go through **one placement** for every layer: continents first, then o
 - The areas you look at are worked out one after another in the background and then kept. On a planet a **dashed** line shows the planet grid's estimate until the real rivers of that area are known.
 - Hover over a river for its width and discharge, click its name for a card. The card also gives the **Strahler order**, which counts how often branches of equal rank have joined. It says how branched a river is, not how wide.
 - The lines follow the network's 7.7 km cells, so they give the course roughly. The *Rivers & lakes* layer shows the exact banks once you zoom in.
+
+**Villages and roads.** The layer (under *Human*) shows the settlements of the world, also where nobody has been.
+
+- The larger the sign, the larger the place: hamlets have up to 7 buildings, villages 8 to 19, large villages 20 to 29, and towns (square signs) 30 or more. **Show**, under the layer, sets the smallest place drawn; *what fits the zoom* leaves the small ones out in very wide views.
+- Thick yellow lines are highways, thinner yellow ones main roads, white ones country roads, dotted lines footpaths. They give the rough course; the road itself bends round the ground.
+- **Click a place** for its card: buildings, position, climate, farmland, what it lives from, why it was founded there (where two rivers meet, in a sheltered bay, at the foot of the mountains and so on), and where its roads lead. From the card you can go there, make a waypoint or teleport.
+- **Hatched land is not surveyed yet.** What stands there is not known, so do not take it for empty. It is surveyed while you look at it, nearest to the middle of the view first, and the box at the bottom of the map says how many areas are missing. Land you leave before its turn is let go; land once surveyed is kept with the world. An export draws only what is surveyed, and says when something is missing. The roads follow after the places.
+- The list is worked out from the climate, the rough lie of the land and the rivers, so where the land is not made yet it says where places are *possible*. From afar these signs are **paler**; nearer, a possible place is a **wide pale ring** with "about here": it stands somewhere inside, and at scale 8 that can be 1,400 blocks from the middle, by the sea or at a river's mouth even more. The land decides the exact spot, or that nothing stands there because the ground is too steep or in the sea. In hilly country by the coast that is a large part of the list, so not every pale sign is a village. **Full colour** means that the land is made and the spot is certain. The number of buildings is final once the place is built. **With a dot** means that the game has built the place.
+- **Find the exact spot**, on the card of a possible place, makes the land there and then shows where the place stands, or that there is none. Where nobody has been this can take a few minutes. The card shows how long it has been at it and **Stop looking** ends it. The game also finds the spots near players by itself; an open map then replaces the ring with the sign, and the roads follow.
+- **Close to a place the game has planned you see the place itself**: streets, squares, quays and bridges, yards and gardens, the fields round it, and every house in the colour of its use (home, craft or shop, farm building, church, hall or inn, watch or light). Churches, halls, market halls, inns, watches and lights also carry a symbol. The legend names colours and symbols, and the dark mark on a house is its front. **Click a house** for what it is; the card of the place also lists all that stands there. Wells, market stalls and sheds are drawn but not counted as buildings. A place is planned when somebody first comes near, and the map is read from what was planned then: looking at it never makes one.
+- **Only what you have discovered.** The explorer shows every settlement. An operator can change that for the world with `/td-village maps discovered` (and back with `/td-village maps all`): the map, the search, the cards and exports then show players only the places they have been to and the roads between those, and nothing is surveyed for it. Open the explorer from the link `/td-explore` gives you, so that it knows who you are.
+- See [[Settlements]] for how settlements come about and what counts as discovered.
 
 **Ruler (R) and area (A).** The ruler tool on the rail (or **R**) measures in every view; the area tool (**A**) is the same ruler that closes the path by itself, so it shows the area from the third point on. *Measure from here* in the click card or the right-click menu starts a path at that place.
 
@@ -474,6 +492,8 @@ The legend shows the depth scale and the ground-cover key (or the height scale).
 - **Largest** or **Nearest** puts that first in the list. Each river shows its name, width in metres and blocks, depth, discharge, distance and direction, and how long it is.
 - **Click a river** to highlight its known course and centre the map on its widest point. From there you can copy the `/tp` or teleport to its bank.
 - **Largest rivers of the planet** (planet worlds) takes the planet grid's largest rivers and looks each one up in the game's own network. Rivers not looked up yet are marked as estimates.
+
+**Find villages.** In the *Places* tab, choose a size, whether to search from your player or the map centre, and how far, then press **Find villages**. The list shows the nearest or the largest first, with distance, direction and position; click one to see it on the map. Land that is not surveyed yet is surveyed on the way, area by area from the nearest on, and the places show up as they are found; **Stop** ends it and keeps what was found. In a wide search over new land this can take a long time. *Possible* marks places whose land is not made yet (see *Villages and roads* above). *Name* searches for part of a name, and so does the *Go to* box at the top (only in land already surveyed). Two places can share a name, so look at the position too.
 
 **Waypoints.** Right-click the map (or use **Add at map centre** / **Add at my player**) to add a waypoint with a name, a note and a colour. Waypoints are stored per world in `<world>/terrain-diffusion/explorer_waypoints.json`. Click one in the list to centre it; edit, delete or teleport with its buttons. **Export JourneyMap** downloads a zip with one JourneyMap waypoint file per waypoint (unzip its `waypoints` folder into `journeymap/data/<sp or mp>/<world>/` while the game is closed; JourneyMap 6 imports them at the next start). **Export Xaero** downloads a Xaero's Minimap waypoint file (copy it over `mw$default_1.txt` in the world's `XaeroWaypoints/<world>/dim%0/` folder, or merge the lines).
 
@@ -548,7 +568,7 @@ The explorer runs inside the game (or server) and only while it is running.
 
 **Plugging in a global model.** The weather layers read the interface `weather.GlobalWeatherField`: `sample(xM, zM, point)` fills a `Point` (2 m temperature, 10 m wind, low/mid/high cloud cover, convective form, precipitation and its type, thunder, humidity, sea-level pressure, fog) and names its source (`SIM`, `MODEL`, `GCM`). The explorer's own provider (`ExplorerWeather.Today`) asks the regional simulation first, then an installed global field, then the large-scale model. A planet-wide circulation model plugs in with `GlobalWeatherField.install(field)` (and `install(null)` to remove it): from then on the explorer draws its fields wherever the regional simulation has no tile, the hover readout names it *planet GCM*, and **Pressure** becomes available (the registry checks `GlobalWeatherField.installed()`). Nothing in the explorer depends on a particular model.
 
-**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status` (with every zone's clock on planets), `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/sun?i&j` or `?lat&lon` (the day at a place: local time and zone, sunrise, sunset, day length or polar day / night, civil twilight), `/api/wind_now`, `/api/features`, `/api/rivers/search` (POST `x, z, km, w`; also `/state`, `/stop` (POST), `/course`), `/api/rivers/spot?ci&cj` (the exact place at a river cell), `/api/rivers/map`, `/api/rivers/named`, `/api/rivers/planet` (GET and POST), `/api/drop?page&n=1,2` (POST: requests sent with the header `X-TD-Want: page.number` that the page no longer waits for), `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
+**Explorer endpoints** (all on localhost; GET unless noted): `/api/layers` (the registry: groups, layers, availability per view, legends), `/api/weather_status` (with every zone's clock on planets), `/api/layer_tile?layers=a,b&kind=c|n&L&ti&tj` (server-rendered map tiles, several layers in one answer), `/api/world_layers?layers=&w=` (planet textures), `/api/point?i&j` or `?lat&lon` (the hover readout), `/api/sun?i&j` or `?lat&lon` (the day at a place: local time and zone, sunrise, sunset, day length or polar day / night, civil twilight), `/api/wind_now`, `/api/features`, `/api/settlements/area?t=row:column,...&min&roads&page`, `/api/settlements/search?x&z&km&min&q&sort&page` (`open`: land not surveyed yet, which a request with `page` has surveyed), `/api/settlements/card?x&z`, `/api/settlements/plan?x&z` (the streets, houses and fields of a planned place; read, never made), `/api/settlements/spot?x&z` (POST; makes the land there: ask again until it is done, `stop=1` ends it) (settlements and roads), `/api/rivers/search` (POST `x, z, km, w`; also `/state`, `/stop` (POST), `/course`), `/api/rivers/spot?ci&cj` (the exact place at a river cell), `/api/rivers/map`, `/api/rivers/named`, `/api/rivers/planet` (GET and POST), `/api/drop?page&n=1,2` (POST: requests sent with the header `X-TD-Want: page.number` that the page no longer waits for), `/api/names` (GET; POST `{id, name}` renames, an empty name resets), `/api/export/start` (POST), `/api/export/status?job`, `/api/export/cancel?job` (POST), `/api/export/download?job`.
 
 **References.** Barnes, Lehman & Mulla (2014) *Priority-flood*, Computers & Geosciences 62; Budyko (1974) *Climate and Life*; Conrad (1946) *Usual formulas of continentality*, Trans. AGU 27; Grace, Berninger & Nagy (2002) *Impacts of climate change on the tree line*, Ann. Bot. 90; Köppen (1936); Kottek et al. (2006) *World map of the Köppen-Geiger climate classification updated*, Meteorol. Z. 15; Müller et al. (2008) *Age, spreading rates and spreading asymmetry of the world's ocean crust*, G-cubed 9; Ohmura, Kasser & Funk (1992) *Climate at the equilibrium line of glaciers*, J. Glaciol. 38; Riley, DeGloria & Elliot (1999) *A terrain ruggedness index*, Intermountain J. Sci. 5; Strahler (1957) *Quantitative analysis of watershed geomorphology*, Trans. AGU 38; Thornthwaite (1948) *An approach toward a rational classification of climate*, Geogr. Rev. 38; Willmott, Rowe & Mintz (1985) on Thornthwaite above 26.5 °C; NASA Blue Marble and ESA Sentinel-2 for the satellite tones.
 

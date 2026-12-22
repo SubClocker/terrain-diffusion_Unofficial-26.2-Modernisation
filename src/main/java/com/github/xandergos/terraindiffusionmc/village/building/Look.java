@@ -106,11 +106,11 @@ final class Look {
         double w = k.roll(1);
         wealth = k.s.wealth() >= 0 ? Math.min(2, k.s.wealth()) : switch (k.s.type()) {
             case COTTAGE, HUT, SHED, COOP, CROFT -> 0;
-            case HOUSE_TALL, COURTYARD_HOUSE, VILLAGE_HALL, INN, HOTEL -> 2;
+            case HOUSE_TALL, COURTYARD_HOUSE, VILLAGE_HALL, TOWN_HALL, INN, HOTEL -> 2;
             default -> w < 0.25 ? 0 : w < 0.78 ? 1 : 2;
         };
         double years = k.roll(2);
-        boolean house = switch (k.s.type()) { case COTTAGE, HUT, CROFT, HOUSE, HOUSE_TALL, ROW_HOUSE, SHOP_HOUSE, FARMHOUSE, SHED, COOP -> true; default -> false; };
+        boolean house = switch (k.s.type()) { case COTTAGE, HUT, CROFT, HOUSE, HOUSE_TALL, ROW_HOUSE, SHOP_HOUSE, CORNER_HOUSE, TENEMENT, PASSAGE_HOUSE, FARMHOUSE, SHED, COOP -> true; default -> false; };
         double poor = 0.06 * (2 - wealth);   // people without money mend later
         repair = k.s.repair() >= 0 ? Math.min(3, k.s.repair()) : years < 0.15 ? 3 : !house || years < 0.95 - poor ? 2 : years < 0.985 ? 1 : 0;
         age = switch (repair) { case 3 -> 0.35 * years; case 2 -> years; case 1 -> 0.55 + 0.45 * years; default -> 0.8 + 0.2 * years; };
@@ -142,6 +142,7 @@ final class Look {
         };
         if (bracket == null) bracket = B(frameWood + "_stairs");
         if (shutter == null) shutter = trap;
+        calm();
         if (party == null) party = infill == null || above == Wall.LATTICE ? stone : infill;
         if (single == null) single = above;
         if (foot == null) foot = plinth;
@@ -253,6 +254,14 @@ final class Look {
     private void paint(int choice, double share, String... woods) {
         double q = k.roll(choice);
         if (q < share && wealth > 0) shutter = B(woods[(int) (q / share * woods.length)] + "_trapdoor");
+    }
+
+    /** Plain boards are the rule, red ones are seen now and then, blue-green ones at one house in twenty: their pierced pattern is restless in a row. */
+    private void calm() {
+        double q = k.roll(58);
+        if (!(shutter.is(B("warped_trapdoor").getBlock()) && q > 0.15) && !(shutter.is(B("mangrove_trapdoor").getBlock()) && q > 0.4)) return;
+        shutter = B(pick(59, "spruce", "oak", "dark_oak", "birch") + "_trapdoor");
+        if (door.is(B("warped_door").getBlock())) door = B(frameWood + "_door");
     }
 
     private void glass(boolean white) {
@@ -440,7 +449,7 @@ final class Look {
     }
 
     private void desert() {
-        timber(p.wood().equals("acacia") ? "acacia" : "oak", p.wood().equals("acacia") ? "acacia" : "oak");
+        timber(p.wood().equals("acacia") ? "spruce" : "oak", p.wood().equals("acacia") ? "spruce" : "oak");   // grey-brown palm wood, not the orange of acacia
         rubble();
         above = single = below = Wall.MUD;
         boolean sand = p.stone().equals("sandstone") || p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE;

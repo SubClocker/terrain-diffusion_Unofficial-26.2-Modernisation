@@ -34,7 +34,7 @@ final class PlanTrees {
 
     void plant(int n) {
         if (tr == Tradition.NORTH_COAST) return;   // the wind leaves none
-        for (Plot q : f.plots) if (!q.gone && (q.type == BuildingType.CHURCH || q.type == BuildingType.CHAPEL)) church(q);
+        for (Plot q : f.plots) if (!q.gone && (q.type == BuildingType.CHURCH || q.type == BuildingType.CHAPEL || q.type == BuildingType.TOWN_CHURCH || q.type == BuildingType.MINSTER)) church(q);
         road(n);
         water(n);
         for (Plot q : f.plots) if (!q.gone && q.type.dwelling() && u(q.seed, 1) < 0.6) wall(q);

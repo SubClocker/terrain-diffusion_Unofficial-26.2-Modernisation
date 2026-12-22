@@ -467,9 +467,9 @@ public final class ShaderPackInstaller {
                 Edit.absent(gv, "at_midBlock"),
                 new Edit(gv, "flat out mat3 tbn;\n",
                         "flat out mat3 tbn;\n\n#if defined PROGRAM_GBUFFERS_WATER " + tag
-                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\n#endif\n"),
+                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\nout vec3 td_surf_bed;\n#endif\n"),
                 new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
-                        "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec3 at_midBlock;\n#endif\n"),
+                        "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec4 at_midBlock;\n#endif\n"),
                 new Edit(gv, "    tbn = get_tbn_matrix();\n",
                         "    tbn = get_tbn_matrix();\n#if defined PROGRAM_GBUFFERS_WATER " + tag
                                 + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),

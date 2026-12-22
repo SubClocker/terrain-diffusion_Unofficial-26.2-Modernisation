@@ -771,9 +771,34 @@ public final class RiverRouter {
         meander.SetFractalGain(0.35f);
     }
 
+    /**
+     * About the rivers of a coarse cell, from the finished ground of this cell alone: those of the drainage network as
+     * {@link #cell} has them, and the streams that rise in the cell itself. Streams that enter from the cells beside are
+     * missing, and the others are not joined up with them. {@link #cell} reads the ground of the four cells beside as
+     * well; for choosing where a settlement stands this is enough. Call on the inference thread.
+     */
+    public CellRivers sketch(int ci, int cj) {
+        forget();
+        return fineDrainage() && fineSource != null ? withStreams(ci, cj, false) : compute(ci, cj, true);
+    }
+
     /** Rivers of coarse cell (ci = row/Z, cj = column/X). Call on the inference thread. */
     public CellRivers cell(int ci, int cj) {
         long key = ((long) ci << 32) ^ (cj & 0xffffffffL);
+        forget();
+        synchronized (cache) {
+            CellRivers r = cache.get(key);
+            if (r != null) return r;
+        }
+        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj, true) : compute(ci, cj, true);
+        synchronized (cache) {
+            cache.put(key, r);
+        }
+        return r;
+    }
+
+    /** Forgets what was made for another world. */
+    private void forget() {
         synchronized (cache) {
             if (madeFor != madeFor()) {   // another world, whose rivers are made differently
                 cache.clear();
@@ -794,14 +819,7 @@ public final class RiverRouter {
                 }
                 madeFor = madeFor();
             }
-            CellRivers r = cache.get(key);
-            if (r != null) return r;
         }
-        CellRivers r = fineDrainage() && fineSource != null ? withStreams(ci, cj) : compute(ci, cj, true);
-        synchronized (cache) {
-            cache.put(key, r);
-        }
-        return r;
     }
 
     private float[] ring(int ci, int cj) {
@@ -995,6 +1013,20 @@ public final class RiverRouter {
     /** How far (m) a river's water stands below the ground under its channel: deeper for larger rivers. */
     static float incision(float q) {
         return Math.min(6f, 1.5f + 0.02f * HydroNetwork.width(q));
+    }
+
+    /** How much steeper than a valley's side the ground above a cut may stand. */
+    public static final float STEEP = 1.2f;
+
+    /**
+     * Relief version 7: how high (m) over the water's edge the ground a river has not cut down may
+     * stand {@code out} metres from it: at {@link #STEEP} times the slope of the valley's side
+     * there, and steeper farther out (over some 30 m), so a bank is laid back and the mountain
+     * above it left as it is.
+     */
+    public static float laidBack(float slope, float out, float hw) {
+        float far = out / (30f + 0.1f * hw);
+        return STEEP * slope * out * (1f + far * far);
     }
 
     /** The level a crossing beyond a ridge takes: where the river gets to, less the fall of its rapids. */
@@ -1816,8 +1848,8 @@ public final class RiverRouter {
         return true;
     }
 
-    /** Relief version 7: a cell's rivers of the drainage network and its streams. */
-    private CellRivers withStreams(int ci, int cj) {
+    /** Relief version 7: a cell's rivers of the drainage network and its streams, with or without those the cells beside send in. */
+    private CellRivers withStreams(int ci, int cj, boolean beside) {
         CellRivers net = network(ci, cj);
         List<Reach> reaches = new ArrayList<>(net.reaches);
         List<Lake> lakes = new ArrayList<>(net.lakes);
@@ -1831,7 +1863,7 @@ public final class RiverRouter {
         StreamTable[] in = new StreamTable[4];
         // (one deep: each neighbour's table from its own ground alone, so a cell needs only its
         // four neighbours' networks and ground, not those of the cells beyond them)
-        for (int k = 0; k < 4; k++) in[k] = ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]);
+        for (int k = 0; k < 4; k++) in[k] = beside ? ownTable(ci + SIDE_DI[k], cj + SIDE_DJ[k]) : NO_STREAMS;
         streams(ci, cj, fg, net, in, reaches, lakes, res.notes, null);
         int lowered = lowerToStreams(ci, cj, in, reaches);
         if (lowered > 0) res.notes.append(" [entries lowered ").append(lowered).append("]");
@@ -8493,6 +8525,31 @@ public final class RiverRouter {
                 return new float[][]{xr, xc};
             }
 
+            /**
+             * Relief version 7: a river comes down to the sea no deeper in the ground than one of
+             * its size cuts ({@link #maxCut}: the power to cut down grows with discharge and slope,
+             * E = K Q^m S^n), and falls the rest of the way over its cliff, as streams do on steep
+             * coasts, whose valleys hang over the shore. Held to {@link #MOUTH_GRADE} whatever it
+             * carried, a brook of 0.05 m^3/s down a steep coast lay in a canyon cut to sea level,
+             * up to 148 m deep, with sheer walls round its head.
+             *
+             * @param run the levels before the fall to the sea
+             */
+            private void overCliff(int m, float[] oi, float[] oj, float[] ol, float[] run, float[] along, float[] detail) {
+                for (int k = 0; k < m - 1; k++) {
+                    ol[k] = Math.max(ol[k], run[k] - maxCut(q[k], 0.05f));
+                    if (k > 0) ol[k] = Math.min(ol[k], ol[k - 1]);
+                }
+                // over the last stretch, where the ground may fall away between two vertices, the
+                // water keeps to the ground, or it would stand in the air short of the sea
+                for (int k = m - 2; k >= 0 && detail[k] > 0f && along[m - 1] - along[k] < 200f; k--) {
+                    for (int e = 1; e < 8; e++) {
+                        float t = e / 8f, g = Math.max(0f, grid.fine.at(oi[k] + t * (oi[k + 1] - oi[k]), oj[k] + t * (oj[k + 1] - oj[k])));
+                        ol[k] = Math.min(ol[k], Math.max(ol[k + 1], (g - t * ol[k + 1]) / (1f - t)));
+                    }
+                }
+            }
+
             Reach reachOf(int m, boolean mouth, boolean estuary, int lobe) {
                 if (m < 2) return null;
                 float[] oi = new float[m], oj = new float[m], ol = new float[m], hw = new float[m], dp = new float[m],
@@ -8562,6 +8619,7 @@ public final class RiverRouter {
                         float cap = Math.max(0f, (endAlong - along[k]) * MOUTH_GRADE);
                         if (ol[k] > cap && !graded) ol[k] -= (ol[k] - cap) * detail[k];
                     }
+                    if (!graded && lobe < 0 && fineDrainage()) overCliff(m, oi, oj, ol, olRun, along, detail);
                 }
                 // (relief version 7) the width and depth each vertex would take from its banks and
                 // slope, as a share of what its discharge gives, eased along the river below

@@ -15,12 +15,19 @@ ground once the land around it is made.
 - **No grid.** Candidates are scattered and thinned by livability; the mean distance between settlements in the best
   farmland is `400 x scale^0.85 x worldgen.village_rarity` blocks (about 400 blocks at scale 1, 1,300 at scale 4 and
   2,350 at scale 8). Poorer land is sparser.
+- **The fields decide how many live there.** A village feeds the houses whose fields lie within a walk of 300 blocks, at
+  4,200 blocks of tilled land a household (pasture and meadows come on top). On poor ground 13 % of that land is tilled, on good ground up to 48 %. So hamlets of 3
+  and more are the rule in poor country. In good farmland the smallest places have about 6 buildings, about half have 15
+  to 45, and at scale 8 the next place with 15 or more is some 3,000 blocks away from a random spot (median, measured in
+  an endless world). The walk, the tilled land a household needs and the shares are assumptions of the mod, chosen for that
+  distance.
 - **Height** counts through the temperature: 6.5 K colder for every km higher, judged on the lowest quarter of the ground
   a settlement can reach. So the last fields lie a few hundred metres up in cold country and above 3,000 m in the
   tropics. Above 3,800 m farming thins out whatever the warmth, and it ends at 4,700 m; those two heights are an
   assumption of the mod.
 - **The best ground near by.** Every settlement looks for its site within half a candidate cell (64 x scale blocks each
-  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It
+  way: 512 blocks at scale 8, 256 at scale 4) of its listed position, on the finished ground with the rivers cut in. It does
+  not leave the square of 7.68 km it was listed in, except for a landing place just across the edge. It
   weighs room for its houses, the walk to water, gentle ground, in cold country low ground and the side facing the sun, a
   shore to land boats on, and the distance.
 - **The ground decides the size.** Ground up to 8 degrees steep takes any size, up to 12 degrees 50 buildings, up to
@@ -51,7 +58,8 @@ would draw people there, and gives each reason a worth:
   the country round it: one of 100 buildings has no larger one within about 60 km, one of 25 within about 30 km. That
   leaves a few large towns, more small ones and many villages.
 - **By the water.** On the finished ground a town moves to the feature it was founded for: its middle stands about 35
-  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it.
+  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it. It
+  looks at the rivers of its own square only, and prefers not to stand at the edge of that square.
 - **Harbours on warm coasts** live from trade, fishing and the farmland behind them together. Unlike the fishing places
   of the cold coasts they have roads and fields. Where grain fails, a coast still has its fishing places.
 - **The number of ports is a choice of the mod**, not a figure from the real world: about 7 for every 100 km of coast
@@ -65,6 +73,14 @@ founded for, but no figure is taken from a source.
 in the world's folder, `terrain-diffusion/settlements`, one small file (about 2.5 KB) for every 32,768 x 32,768 blocks at
 scale 8. A town therefore stays where it is when you change the graphics card or its driver. The list depends only on
 the seed and the world settings, not on what was explored before. A damaged or missing file is worked out again.
+
+**Worked out ahead.** Where the settlements within 3,000 blocks of a player stand is worked out in the background, the
+nearest first, whenever no terrain is waiting to be made. When you are faster than that, the ground a settlement is
+placed on is the ground of its own square, which the terrain around it needs anyway.
+
+**The map of a settlement.** When a settlement is planned, a small map of it (its streets, houses and fields; 1 to 5 KB) is
+kept in `terrain-diffusion/settlement_maps` for the explorer. If the settlement is planned anew with more houses, the map
+is replaced. A missing map costs nothing but the picture: the explorer then shows the sign of the place.
 
 ## Cold coasts and grassland
 
@@ -94,6 +110,32 @@ follows it: hay meadows and pasture instead of wheat, a harbour instead of roads
 The limits and distances here are assumptions of the mod, set so that the coldest coasts carry a few hamlets far apart
 and milder ones a chain of them. They are not taken from a checked source. The months of open water count air above
 -1.8 degC, the freezing point of sea water; the mod does not read sea ice for this.
+
+## Lights on the coast
+
+Where ships pass, there are lights. They follow from the ports, so a coast without ports has none.
+
+| Light | Where |
+|---|---|
+| Harbour light | on the shore of a port, open to the sea. The smallest have 8 buildings; about one in ten of those has a light, from 32 buildings on every port |
+| Lighthouse on a headland | on a cape or a strait that ships pass on their way between two ports, both within 46 km. Level ground for the keeper's house lies a few blocks behind it, and where the shore allows it a landing in its lee |
+| Rock light | on a small islet before such a headland, rarely, and only where the ports are wealthy |
+| Beacon fire | instead of a lighthouse where the ports are small and poor |
+
+- **How far apart.** Lighthouses on headlands stand at least 45 km (12,000 blocks at scale 8) apart on a busy coast and
+  about 100 km on a quiet one. With the harbour lights that makes one light for about every 45 km of coast in a sample
+  of 5,600 km of settled coast of an endless world.
+- **Which headland.** Two ports send ships past a point when it makes their way hardly longer. The more and the larger
+  such ports are and the wider the sea lies open, the better the point; shoals before it count a little more.
+- **The spot** is chosen on the finished ground: seen from far over a wide angle, back from the edge of a cliff, out of
+  the surf on a flat shore. Fog and low cloud hide a light that stands too high, so spots above 40 m count less, and a
+  tower on a cliff is lower than one on flat sand. Of two good spots the one that sees more open sea wins.
+- **The lamp.** The higher it stands above the sea, the farther it is seen, up to what its owners can pay for:
+  lighthouses 12 to 22 nautical miles, rock lights 10 to 18, harbour lights 4 to 9, beacon fires 5. Each lighthouse has
+  its own rhythm of white flashes. The light of a port is red when it stands to the left of a ship that comes in, green
+  when it stands to the right.
+
+All of these numbers are design values of the mod.
 
 ## Layout
 
@@ -247,6 +289,12 @@ never generates terrain. In new country the answer can take a moment; the game g
 after a few unknown parts of the world.
 `/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
 counts the travellers on the roads and what became of them.
+
+**Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
+where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
+it is kept with the world. With JourneyMap installed, its maps show what you have discovered. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
+discovered ones, and `/td-village` names no others to players who are not operators. `/td-village maps all` turns that off again.
 
 Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
 chunks.

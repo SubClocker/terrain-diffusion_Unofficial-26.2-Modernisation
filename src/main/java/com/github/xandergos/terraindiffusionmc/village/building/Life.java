@@ -157,7 +157,7 @@ final class Life {
                 case WEAVER -> { if (j == 0) a.put(i, 0, 1, B(l.cloth + "_wool")); else if (j == 1) a.put(i, 0, 1, B("white_wool")); }
                 case CARPENTER -> { a.put(i, 0, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); if (j > 0) a.put(i, 1, 1, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.X)); }
                 case CARTER -> a.put(i, 0, 1, j == 1 ? Inside.barrel() : B("hay_block"));
-                case HERBS -> a.put(i, 0, 1, B(j == 0 ? "potted_fern" : j == 1 ? "potted_allium" : "potted_azure_bluet"));
+                case HERBS -> a.put(i, 0, 1, j == 0 ? B("composter") : Inside.barrel());
                 case BEES -> { if (j < 2) a.put(i, 0, 1, facing(B("beehive"), Direction.NORTH)); }
                 default -> { }
             }
@@ -214,7 +214,7 @@ final class Life {
     private void firewood(Box low) {
         BlockState log = B((l.p.wood().equals("bamboo") ? "oak" : l.p.wood()) + "_log");
         for (Direction q : k.chance(0.5) ? new Direction[]{Direction.EAST, Direction.WEST, Direction.SOUTH} : new Direction[]{Direction.SOUTH, Direction.WEST, Direction.EAST}) {
-            if (sh.party(q, low)) continue;
+            if (sh.party(q, low) || q == sh.street) continue;   // not before the shop round the corner
             Face a = f.face(low, q);
             List<Integer> s = spots(a, 4);
             if (s.size() < 2) continue;

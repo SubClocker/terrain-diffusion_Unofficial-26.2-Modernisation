@@ -132,13 +132,15 @@ another place on every path, so the break runs along the crest.
 After the lip has come down the wave goes on as a **bore**, a heap of tumbling foam that sinks within one and a half to two
 seconds to about 0.4 of the depth (Dally and others 1985) and thins out towards its ragged lower edge. Its froth travels
 with it; the foam it leaves lies on the water behind it: a white sheet at first, then torn lace round growing holes,
-then threads. Most of it is gone after one or two seconds, the rest after some ten; high waves stir bubbles deeper, and
-their foam lasts up to twice as long. The water under it stays full of bubbles, pale and green.
+then threads. Most of it is gone after some three seconds, the rest after some thirteen, so that the next wave still finds
+part of it; high waves stir bubbles deeper, and their foam lasts up to twice as long. The water under it stays full of
+bubbles, pale and green. In the shade white water is grey, not blue: the sun's light goes through the froth and from one
+heap to the next.
 
 Old foam goes with the water it lies on. A wave carries the water forward by its volume over the depth (the solitary wave of
 Munk 1949), and once it has broken, up to a few blocks further. Until the next wave all of it runs back, faster and
-faster: the foam slides seaward and is drawn out, then goes up the new wave's face in thin streaks. The last half metre
-before the sand is full of sand and hides the ground.
+faster: the foam slides seaward and is drawn out into streaks, then goes up the new wave's face in thin threads. In the last
+metre of water each wave stirs up sand, in clouds that drift and thin out again; between them the ground shows.
 
 ## On the beach and on rocks
 
@@ -146,7 +148,9 @@ before the sand is full of sand and hides the ground.
   with the water, which draws them out into streaks. The thin sheet of water that carries them mirrors the sky.
 - **Swash.** The front of each wave runs up the sand and back like something thrown up a slope (Shen and Meyer 1963), to
   the run-up height of Stockdon and others (2006), in tongues, with a roll of foam at its edge. The sand it
-  leaves is wet: dark and shining, until the film has drained or the next wave comes.
+  leaves is wet: dark and shining, until the film has drained or the next wave comes. The water lies on the blocks themselves,
+  on their tops and on the sides of the steps it gets over: at each step it waits until it stands high enough, then runs on; a
+  step too high for it ends it. As far as a middling wave comes the sand stays wet from one wave to the next.
 - **Rocks and walls.** Where the shore stands up from the water the wave stands up against it. The water climbs the rock,
   here half the wave's height and there twice as high, but no higher than the rock itself, and drains back down it in white streaks; what is
   torn off flies up as spray, up to 2.6 times the wave's height. Foam lies along the whole foot, and each wave stirs it up
@@ -173,14 +177,25 @@ pixels the flat water covers, and a breaker stands above them against the sky an
   world's light and fog. The foam's patterns are made once as a texture.
 - **With the patched Photon** the sheet goes through Photon's water, with its reflections, refraction and light, and the
   mod's foam and the light that shines through thin crests on top. The water's colour follows its depth evenly, although
-  the ground under it goes down in steps of a block. **Other packs do not get it**: their shores stay as they
-  are.
+  the ground under it goes down in steps of a block. The shallow bed is drawn evenly as well, in the colour of the blocks
+  there: each line of sight is bent by the waves (index of refraction 1.33) and shows the place of the slope where it comes
+  down, with ripple marks in the sand and, with *Water Caustics* on, the net of light. The steps' shaded sides would show as
+  dark bands along the shore. Whatever stands or swims in the water is drawn as it is. Through the thrown lip you see the wave
+  behind it, in the shade of the tube. Photon lights water as a stuff like wax: half of the sun's light on its surface and
+  a lot that shines through it. On the bed, the sand and the foam that the sheet shows, this made everything milky white, so
+  there the surf takes ordinary light; what shines through a wave is worked out from its thickness. Photon also looks for what
+  the water mirrors among the solid blocks only: a wave's steep face would mirror the bed under the water before it, in full
+  sun, so what lies below the face is not mirrored. **Other packs do not get it**: their shores stay as they are.
 - **Inland** nothing is worked out and nothing drawn.
 
 The sheet runs out into the still water over 16 blocks at its seaward end, at the edge of the surf's range and where chunks
 are not loaded, in height, colour and foam: with the patched Photon what is left of it there is the sea beside it, with the
 same waves, whitecaps and colour. In a sea of less than about 0.3 m it carries the less the lower the waves are, and
 under 0.08 m there is none. The wet sand's edge is worked out for each pixel from the distance to it.
+
+Two checks in the source code go over what no one could look at by hand: `SurfShoreCheck` (28 made-up shores, from inlets of 12
+blocks to a wild coast: no folded or doubled sheets) and `SurfSeasCheck` (seas from 0.2 to 10 m on three coasts: every mesh can be
+made). Should a sheet fail all the same, it is left out, the log says for which sea, at most once a minute, and the next is tried.
 
 **What it costs.** Counted in the test scenes (a beach seen from its top and from above, a rock coast; 854 × 480, without a
 shader pack), so not dependent on the computer:

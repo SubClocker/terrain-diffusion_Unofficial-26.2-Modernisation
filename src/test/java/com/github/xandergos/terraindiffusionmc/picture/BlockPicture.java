@@ -124,6 +124,9 @@ public final class BlockPicture {
     }
 
     /** Textures or states the tool could not find (empty when all is well). */
+    /** How far one sees: a larger number is clearer air. */
+    public static double haze = 900;
+
     public static List<String> missing() {
         return models == null ? List.of() : models.missing;
     }
@@ -384,7 +387,7 @@ public final class BlockPicture {
             float lampL = sample(lamp, ex, ey, ez, nxx, nyy, nzz) / 15f;
             float lv = (float) Math.pow(lampL, 2.2) * 0.95f + (h.glow > 0 ? 0.6f * h.glow / 15f : 0);
             float lr = 1.25f * sun + r + lv * 1.0f, lg = 1.18f * sun + g + lv * 0.74f, lb = 1.02f * sun + b + lv * 0.46f;
-            float al = h.a, fog = (float) (1 - Math.exp(-Math.max(0, h.t - 40) / 900));
+            float al = h.a, fog = (float) (1 - Math.exp(-Math.max(0, h.t - 40) / haze));
             float[] s = fog > 0.01f ? skyColour(dx, 0.02, dz) : null;
             float cr = h.r * lr, cg = h.g * lg, cb = h.b * lb;
             if (s != null) { cr += fog * (s[0] - cr); cg += fog * (s[1] - cg); cb += fog * (s[2] - cb); }
@@ -454,7 +457,7 @@ public final class BlockPicture {
      * width of the ray per block of distance and at its start, for the mip level).
      */
     private boolean trace(double ox, double oy, double oz, double dx, double dy, double dz, double tMin, double tMax, boolean colour, double cone, double flat, Hit h) {
-        int hy = Math.min(Math.min(ny, topY + 1), Math.max(0, cutY - y0));
+        int hy = (int) Math.min(Math.min(ny, topY + 1), Math.max(0L, (long) cutY - y0));
         double a = tMin, b = tMax;
         // clip to the volume
         double ix = 1 / dx, iy = 1 / dy, iz = 1 / dz;

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Comparator;
@@ -138,6 +139,8 @@ public final class LocalTerrainProvider {
     /** {@link Job} priorities: lower runs first. */
     private static final int INTERACTIVE = 0, TILE = 1, BEHIND = 2;
     private static final AtomicLong JOB_CLOCK = new AtomicLong();
+    /** The task the inference thread is at; no other thread looks at it. */
+    private static Job<?> running;
 
     /** A task of the inference thread with its place in the queue. */
     private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
@@ -158,9 +161,11 @@ public final class LocalTerrainProvider {
         @Override
         public void run() {
             RUNNING.set(wish);
+            running = this;
             try {
                 super.run();
             } finally {
+                running = null;
                 RUNNING.remove();
             }
         }
@@ -205,6 +210,7 @@ public final class LocalTerrainProvider {
         com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
             Wish w = RUNNING.get();
             if (w != null && w.gone) throw new Unwanted();
+            Behind.giveWay();
         };
     }
 
@@ -339,14 +345,6 @@ public final class LocalTerrainProvider {
      * the coarse step of the terrain models only. In a world without rivers the discharge is 0 and no cell is a river.
      */
     public static float[][] getHydroSurvey(int ci0, int cj0, int n) throws Exception {
-        if (Behind.isCurrent() && !getInstance().pipeline.hydro().surveyed(ci0, cj0, n)) {
-            // the coarse step one window at a time, so that no tile of the game waits longer than for one of them
-            int[] w = com.github.xandergos.terraindiffusionmc.hydro.HydroNetwork.surveyWindow(ci0, cj0, n);
-            int st = WorldPipeline.COARSE_TILE_STRIDE, own = WorldPipeline.COARSE_TILE_SIZE - st;
-            for (int i = Math.floorDiv(w[0] - own, st); i * st < w[0] + w[2]; i++)
-                for (int j = Math.floorDiv(w[1] - own, st); j * st < w[1] + w[2]; j++)
-                    getPipelineCoarse(i * st + own, j * st + own, i * st + own + 1, j * st + own + 1);
-        }
         return submitToInferenceThread(() -> {
             float[][] s = getInstance().pipeline.hydro().survey(ci0, cj0, n);
             if (!com.github.xandergos.terraindiffusionmc.world.WorldRivers.enabled())
@@ -734,7 +732,9 @@ public final class LocalTerrainProvider {
     }
 
     /**
-     * Work done ahead of time: everything its thread asks of the terrain models waits until no tile of the game is waiting, unless somebody comes to need it at once ({@link #hurry}). One at a time.
+     * Work done ahead of time: everything its thread asks of the terrain models waits until no tile of the game is
+     * waiting, and is laid aside between two windows of the models as soon as one comes, unless somebody needs it at once
+     * ({@link #hurry}). One at a time.
      */
     public static final class Behind implements AutoCloseable {
         private static volatile Behind current;
@@ -783,15 +783,38 @@ public final class LocalTerrainProvider {
             INFERENCE_EXECUTOR.execute(j);
         }
 
+        /** Ends a task made ahead of time; it is asked for again and finds the windows made so far. */
+        private static final class GaveWay extends Error {
+            GaveWay() {
+                super("a tile goes first", null, false, false);
+            }
+        }
+
+        /** Before every window of the models. */
+        private static void giveWay() {
+            if (!Thread.currentThread().getName().equals("terrain-diffusion-inference")) return;
+            Job<?> r = running;
+            Behind b = current;
+            if (r == null || r.priority != BEHIND || b == null) return;
+            if (b.dropped) throw new java.util.concurrent.CancellationException("the world is closed");
+            if (!b.hurried && ((java.util.concurrent.ThreadPoolExecutor) INFERENCE_EXECUTOR).getQueue().peek() instanceof Job<?> n && n.priority < BEHIND) throw new GaveWay();
+        }
+
         private <T> T submit(Callable<T> task) throws Exception {
-            if (dropped) throw new java.util.concurrent.CancellationException("the world is closed");
-            Job<T> j = new Job<>(task, hurried ? INTERACTIVE : BEHIND);
-            INFERENCE_EXECUTOR.execute(j);
-            job = j;
-            // (asked for between the lines above)
-            if (hurried) raise();
-            if (dropped) drop();
-            return j.get();
+            while (true) {
+                if (dropped) throw new java.util.concurrent.CancellationException("the world is closed");
+                Job<T> j = new Job<>(task, hurried ? INTERACTIVE : BEHIND);
+                INFERENCE_EXECUTOR.execute(j);
+                job = j;
+                // (asked for between the lines above)
+                if (hurried) raise();
+                if (dropped) drop();
+                try {
+                    return j.get();
+                } catch (java.util.concurrent.ExecutionException e) {
+                    if (!(e.getCause() instanceof GaveWay)) throw e;
+                }
+            }
         }
 
         @Override
@@ -1324,11 +1347,40 @@ public final class LocalTerrainProvider {
         });
     }
 
+    /**
+     * What the place of a settlement is chosen on: a window of native pixels and the rivers of the coarse cells it may
+     * stand in ({@link com.github.xandergos.terraindiffusionmc.hydro.RiverRouter#sketch}). Beyond those cells no water
+     * is shown.
+     */
+    public record SiteGround(NativeWater ground, List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> rivers) {}
+
+    /**
+     * {@link SiteGround} of a window, with the rivers of cells ci0..ci1 and cj0..cj1 (without the last). For one cell it
+     * reads no more than this cell's finished ground and 40 pixels round it, which every tile of the game in the cell and
+     * in the four cells beside reads too. Waits for the terrain models.
+     */
+    public static SiteGround getSiteGround(int i1, int j1, int i2, int j2, int ci0, int cj0, int ci1, int cj1) throws Exception {
+        return submitToInferenceThread(() -> {
+            LocalTerrainProvider p = getInstance();
+            var router = p.rivers();
+            List<com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers> all = new java.util.ArrayList<>();
+            if (router != null) for (int ci = ci0; ci < ci1; ci++) for (int cj = cj0; cj < cj1; cj++) all.add(router.sketch(ci, cj));
+            NativeWater w = p.waterNative(i1, j1, i2, j2, (a, b) -> a < ci0 || a >= ci1 || b < cj0 || b >= cj1 || router == null
+                    ? null : all.get((a - ci0) * (cj1 - cj0) + b - cj0));
+            return new SiteGround(w, all);
+        });
+    }
+
     private NativeWater waterNative(int i1, int j1, int i2, int j2) {
+        var router = rivers();
+        return waterNative(i1, j1, i2, j2, router == null ? (a, b) -> null : router::cell);
+    }
+
+    private NativeWater waterNative(int i1, int j1, int i2, int j2, RiverCarver.Cells rivers) {
         int H = i2 - i1, W = j2 - j1;
         // one pixel wider, as for a tile, so the banks beside every channel are known
         float[] big = pipeline.get(i1 - 1, j1 - 1, i2 + 1, j2 + 1, false)[0].clone();
-        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers());
+        RiverCarver.Result r = RiverCarver.carve(big, H + 2, W + 2, i1 - 1, j1 - 1, 1, rivers);
         float[] elev = cropInner(big, H, W);
         byte[] kind = null;
         if (r != null) {
