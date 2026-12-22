@@ -458,6 +458,8 @@ public final class RiverRouter {
         public float[] floor;
         /** Relief version 7: width (m) of the flood plain kept beyond each bank, or null ({@link ValleyShape}). */
         public float[] plain;
+        /** Relief version 7: how far (m) over low ground the river builds its bed and flood plain at each vertex, or null. */
+        public float[] fill;
         /** Relief version 7: rise per metre of the valley's sides beyond it, or null ({@link ValleyShape}). */
         public float[] side;
         /**
@@ -1798,6 +1800,8 @@ public final class RiverRouter {
         int hung = meetRivers(reaches);
         if (hung > 0) res.notes.append(" [hanging ").append(hung).append("]");
         // the valleys the rivers now lie in, once their levels are settled
+        int backed = LongProfile.backwater(reaches, fg);
+        if (backed > 0) res.notes.append(" [backed up ").append(backed).append("]");
         ValleyShape.apply(reaches, fg, ci, cj);
         return res;
     }

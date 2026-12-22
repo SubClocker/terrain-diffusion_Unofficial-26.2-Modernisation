@@ -146,6 +146,40 @@ final class LongProfile {
         return most[0];
     }
 
+    /**
+     * Brings the streams up to the water they end in. A river that filled a hollow of its flood plain
+     * stands above the stream draining it; such a valley dammed by the river's own deposits backs the
+     * stream's water up to the river's level (a blocked valley). The stream runs over the low ground
+     * between its own levees there ({@code Reach.fill}).
+     */
+    static int backwater(List<RiverRouter.Reach> reaches, RiverRouter.FineGround fg) {
+        int raised = 0;
+        float[] hit = new float[2];
+        for (int pass = 0; pass < 3; pass++) {
+            boolean any = false;
+            RiverRouter.Reach[] rs = reaches.toArray(new RiverRouter.Reach[0]);
+            for (int k = 0; k < rs.length; k++) {
+                RiverRouter.Reach r = rs[k];
+                if (r.kind == RiverRouter.OXBOW || !r.junction || r.n < 2 || r.mouth || r.detail[r.n - 1] <= 0f || !on(rs, k, r.n - 1, hit)) continue;
+                RiverRouter.Reach q = rs[(int) hit[0]];
+                float to = at(q.along, q.level, q.n, hit[1]);
+                if (r.level[r.n - 1] >= to - 0.05f || to - r.level[r.n - 1] > 12f) continue;
+                float[] lv = r.level.clone(), fill = r.fill != null ? r.fill.clone() : new float[r.n];
+                for (int v = r.n - 1; v >= 0 && lv[v] < to && r.detail[v] > 0f; v--) {
+                    lv[v] = to;
+                    fill[v] = Math.max(fill[v], Math.max(0f, Math.min(12f, to + 1f - fg.at(r.i[v], r.j[v]))));
+                }
+                RiverRouter.Reach o = with(r, lv);
+                o.fill = fill;
+                reaches.set(k, o);
+                raised++;
+                any = true;
+            }
+            if (!any) break;
+        }
+        return raised;
+    }
+
     /** The river's course and all else, with other levels. */
     private static RiverRouter.Reach with(RiverRouter.Reach r, float[] level) {
         RiverRouter.Reach o = new RiverRouter.Reach(r.i, r.j, level, r.halfWidth, r.depth, r.bank, r.reachLimit, r.mouth, r.along,
@@ -158,6 +192,7 @@ final class LongProfile {
         o.oxbowAge = r.oxbowAge;
         o.plain = r.plain;
         o.side = r.side;
+        o.fill = r.fill;
         return o;
     }
 

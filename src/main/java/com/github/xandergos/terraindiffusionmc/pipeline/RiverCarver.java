@@ -113,6 +113,8 @@ final class RiverCarver {
          * of its valley's sides beyond that ({@code ValleyShape}); a plain under 0 where unknown.
          */
         final float[] plain, side;
+        /** Relief version 7: how far (m) the nearest channel fills low ground; and the nearest other one, with its flood plain. */
+        final float[] fill, fill2, plain2;
 
         Near(int size, boolean v4, boolean v7) {
             level2 = v7 ? new float[size] : null;
@@ -125,6 +127,9 @@ final class RiverCarver {
             freeWave = v7 ? new float[size] : null;
             plain = v7 ? new float[size] : null;
             side = v7 ? new float[size] : null;
+            fill = v7 ? new float[size] : null;
+            fill2 = v7 ? new float[size] : null;
+            plain2 = v7 ? new float[size] : null;
             best = new float[size];
             Arrays.fill(best, Float.MAX_VALUE);
             d = new float[size];
@@ -172,10 +177,20 @@ final class RiverCarver {
     /** Relief version 7: slope of the natural levee a river's filled flood plain ends in ({@link #valleyBank}). */
     static final float LEVEE_SLOPE = 0.08f;
 
-    /** Relief version 7: how far (m) a river fills the low ground it runs over ({@code LongProfile}), by its size. */
-    private static float fillM(Near near, int p) {
-        if (near.plain == null || !(near.plain[p] >= 0f)) return 0f;
-        return RiverRouter.smoothstepPublic(clamp01((2f * near.hw[p] - 10f) / 14f)) * Math.max(3f, Math.min(10f, near.depth[p]));
+    /**
+     * Relief version 7: the surface (m) of the flood plain a river fills low ground up to, {@code out}
+     * metres beyond its channel: level with its banks' {@code rim}, then falling away in a natural levee.
+     */
+    private static float filled(float rim, float ground, float plain, float zone, float out, float wide, float bm) {
+        float flat = Math.min(0.6f * plain * (0.55f + 0.9f * wide), 0.5f * zone);
+        float sl = Math.max(LEVEE_SLOPE, (rim - ground) / Math.max(bm, 0.85f * zone - flat));
+        return rim - Math.max(0f, out - flat) * sl;
+    }
+
+    /** Relief version 7: height (m) of a bank's rim over its water: a half to a whole block, all but none by a trickle. */
+    private static float rimM(float hw, float k, float bm) {
+        float flush = 1f - RiverRouter.smoothstepPublic(clamp01((hw - 0.5f * bm) / (2.5f * bm)));
+        return bm * (0.55f + 0.5f * k) * (1f - 0.9f * flush);
     }
 
     /**
@@ -318,6 +333,8 @@ final class RiverCarver {
                                             if (v7) {
                                                 near.level2[p] = near.level[p];
                                                 near.reach2[p] = near.reach[p];
+                                                near.fill2[p] = near.fill[p];
+                                                near.plain2[p] = near.plain[p];
                                             }
                                             if (v4) {
                                                 near.toI2[p] = near.toI[p];
@@ -336,6 +353,8 @@ final class RiverCarver {
                                             if (v7) {
                                                 near.level2[p] = lerp(r.level[k], r.level[k + 1], t);
                                                 near.reach2[p] = reach;
+                                                near.fill2[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
+                                                near.plain2[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
                                             }
                                             if (v4) {
                                                 near.toI2[p] = qi;
@@ -372,6 +391,7 @@ final class RiverCarver {
                                 if (v7) {
                                     near.plain[p] = r.plain == null ? -1f : lerp(r.plain[k], r.plain[k + 1], t);
                                     near.side[p] = r.side == null ? 0f : lerp(r.side[k], r.side[k + 1], t);
+                                    near.fill[p] = r.fill == null ? 0f : lerp(r.fill[k], r.fill[k + 1], t);
                                 }
                                 if (bedProf != null) {
                                     near.cLag[p] = lerp(bedProf.cLag[k], bedProf.cLag[k + 1], t);
@@ -453,7 +473,20 @@ final class RiverCarver {
             // (relief version 7: a half-open band, by a hundredth of a block to one side, so a line
             // through the middles of blocks takes the blocks on one side of it, not both or neither)
             boolean inChannel = v7 ? Math.abs(near.n[p] - 0.01f * bm) < hw : d < hw;
-            float fill = v7 && natural ? fillM(near, p) : 0f;
+            float fill = v7 && natural ? near.fill[p] : 0f;
+            if (v7 && natural && near.fill2[p] > 0f && near.best2[p] != Float.MAX_VALUE) {
+                // on the flood plain another river has filled: that is the ground here
+                float rim2 = near.level2[p] + rimM(near.hw2[p], 0.5f + 0.5f * BANK.GetNoise(bx, bz), bm);
+                if (ground < rim2) {
+                    float zone2 = Math.max(1e-3f, near.reach2[p] - near.hw2[p]);
+                    float to = Math.min(ground + near.fill2[p], filled(rim2, ground, Math.max(0f, near.plain2[p]), zone2,
+                            Math.max(0f, near.d2[p] - near.hw2[p]), 0.5f + 0.5f * TERRACE.GetNoise(0.8f * bx - 517.3f, 0.8f * bz + 211.9f), bm));
+                    if (to > ground) {
+                        fill += to - ground;
+                        ground = to;
+                    }
+                }
+            }
             if (lipM != null) lipM[p] = fill;
             if (inChannel) {
                 float depth;
@@ -1114,15 +1147,12 @@ final class RiverCarver {
         float k = 0.5f + 0.5f * BANK.GetNoise(bx, bz);
         float b = Math.max(-1f, Math.min(1f, near.curv[p] * 4f * hw)) * near.detail[p];
         float outer = near.n[p] >= 0f ? b : -b;   // 1 outside a tight bend, -1 inside it
-        float flush = 1f - RiverRouter.smoothstepPublic(clamp01((hw - 0.5f * bm) / (2.5f * bm)));
-        float rim = L + bm * (0.55f + 0.5f * k) * (1f - 0.9f * flush);
+        float rim = L + rimM(hw, k, bm);
         float wide = 0.5f + 0.5f * TERRACE.GetNoise(0.8f * bx - 517.3f, 0.8f * bz + 211.9f);
         float plain = near.plain[p] * (0.55f + 0.9f * wide) * (1f - 0.75f * Math.max(0f, outer) - 0.4f * Math.min(0f, outer));
         if (ground < rim) {
             // low ground, filled to a flood plain that falls away in a natural levee
-            float flat = Math.min(0.6f * plain, 0.5f * zone);
-            float sl = Math.max(LEVEE_SLOPE, (rim - ground) / Math.max(bm, 0.85f * zone - flat));
-            return Math.max(ground, rim - Math.max(0f, out - flat) * sl);
+            return Math.max(ground, filled(rim, ground, near.plain[p], zone, out, wide, bm));
         }
         float slope = near.side[p] * (0.8f + 0.5f * k) * (1f + 0.8f * Math.max(0f, outer));
         // the flood plain, all but level (a little ridge and swale of its own), then the side

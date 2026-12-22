@@ -67,7 +67,11 @@ final class ValleyShape {
 
     private static RiverRouter.Reach shaped(RiverRouter.Reach r, RiverRouter.FineGround fg, int ci, int cj) {
         int n = r.n;
-        float[] plain = new float[n], side = new float[n], bank = new float[n], lim = new float[n];
+        float[] plain = new float[n], side = new float[n], bank = new float[n], lim = new float[n], fill = new float[n];
+        for (int k = 0; k < n; k++) {
+            fill[k] = r.discharge == null || r.kind == RiverRouter.OXBOW ? 0f : LongProfile.fill(r.discharge[k]);
+            if (r.fill != null) fill[k] = Math.max(fill[k], r.fill[k]);
+        }
         // the material, every few hundred metres (its contacts are kilometres apart)
         float next = -1f, held = 0f;
         for (int k = 0; k < n; k++) {
@@ -95,7 +99,7 @@ final class ValleyShape {
         plain = smooth(plain, r.along, 100f, r.detail);
         for (int k = 0; k < n; k++) {
             if (r.floor != null) plain[k] = Math.max(plain[k], r.floor[k]);
-            bank[k] = reachOut(r, k, plain[k], side, fg);
+            bank[k] = reachOut(r, k, plain[k], side, fill[k] > 1f, fg);
             // (an oxbow, and the flat ground by a river, still have a bank to shape)
             bank[k] = Math.max(bank[k], Math.min(r.halfWidth[k] + 15f, 60f));
         }
@@ -122,6 +126,7 @@ final class ValleyShape {
         o.oxbowAge = r.oxbowAge;
         o.plain = plain;
         o.side = side;
+        o.fill = fill;
         return o;
     }
 
@@ -130,14 +135,13 @@ final class ValleyShape {
      * meet the finished ground, on the farther of the two. Raises {@code side[k]} where the ground
      * climbs too fast to be met within {@link #REACH_MAX}.
      */
-    private static float reachOut(RiverRouter.Reach r, int k, float plain, float[] side, RiverRouter.FineGround fg) {
+    private static float reachOut(RiverRouter.Reach r, int k, float plain, float[] side, boolean fills, RiverRouter.FineGround fg) {
         int a = Math.max(0, k - 1), b = Math.min(r.n - 1, k + 1);
         // (at an edge the corridor runs straight across: its direction from the vertex inside alone)
         float di = r.i[b] - r.i[a], dj = r.j[b] - r.j[a], l = (float) Math.hypot(di, dj);
         if (l < 1e-6f) return RiverRouter.bankM(r.halfWidth[k]);
         float ni = -dj / l, nj = di / l, hw = r.halfWidth[k], level = r.level[k], step = 15f;
         float far = 0f;
-        boolean fills = r.discharge != null && LongProfile.fill(r.discharge[k]) > 1f;
         for (float st : STEEPER) {
             float s = side[k] * st;
             boolean met = true;
