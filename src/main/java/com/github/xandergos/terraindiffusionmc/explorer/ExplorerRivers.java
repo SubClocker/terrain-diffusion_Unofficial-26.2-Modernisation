@@ -546,6 +546,7 @@ final class ExplorerRivers {
         }
         atlas = null;
         largest = null;
+        guess = null;
         view = null;
     }
 
@@ -918,7 +919,77 @@ final class ExplorerRivers {
             m.put("run_ms", at.runs > 0 ? Math.round((double) at.runMs / at.runs) : 0);
             m.put("seconds", Math.round((System.currentTimeMillis() - started) / 1000.0));
             m.putAll(snapshot);
+            m.put("maybe", maybe());
             return m;
+        }
+
+        private List<Object> maybe = List.of();
+        private Object[] maybeFor;
+
+        /**
+         * What the planet's map expects in the areas not searched yet, largest first: an estimate to show at once, which
+         * goes as soon as the world's own rivers of its area are known. Empty on an endless world, which has no such map,
+         * and until the map is made ({@link ExplorerFeatures#get}).
+         */
+        private synchronized List<Object> maybe() {
+            Guess g = at.planet ? guess() : null;
+            List<int[]> l = todo;
+            int n = next;
+            if (g == null || n >= l.size()) return List.of();
+            Map<Long, Map<String, Object>> known = courses;
+            Object[] now = {g, l, n, minW, known, radiusKm};
+            if (java.util.Arrays.equals(now, maybeFor)) return maybe;
+            Set<Long> open = new HashSet<>();
+            for (int[] p : l.subList(n, l.size())) open.add(key(p[0], at.wrapBlock(p[1])));
+            // where the rivers found already run (squares of 4 cells, about 30 km): those are no longer a guess
+            Set<Long> sure = new HashSet<>();
+            for (Map<String, Object> c : known.values()) for (Object o : (List<?>) c.get("points")) {
+                List<?> p = (List<?>) o;
+                sure.add(key(Math.floorDiv((int) Math.floor(((Number) p.get(1)).doubleValue() / at.cs), 4),
+                        Math.floorDiv(at.wrap((int) Math.floor(((Number) p.get(0)).doubleValue() / at.cs)), 4)));
+            }
+            Map<Integer, int[]> stems = new HashMap<>();   // stem: its widest and its nearest place (indices of g)
+            Set<Integer> found = new HashSet<>();
+            double lim = radiusKm / at.cellKm;
+            for (int k = 0; k < g.cell.length; k++) {
+                if (HydroNetwork.width(g.q[k]) < minW || !open.contains(key(Math.floorDiv(g.ci[k], B), Math.floorDiv(g.cj[k], B)))) continue;
+                double d = away(g.ci[k], g.cj[k]);
+                if (d > lim) continue;
+                int a = Math.floorDiv(g.ci[k], 4), b = Math.floorDiv(g.cj[k], 4);
+                for (int i = -1; i <= 1; i++) for (int j = -1; j <= 1; j++)
+                    if (sure.contains(key(a + i, Math.floorDiv(at.wrap((b + j) * 4), 4)))) found.add(g.stem[k]);
+                int[] w = stems.computeIfAbsent(g.stem[k], s -> new int[]{-1, -1});
+                if (w[0] < 0 || g.q[k] > g.q[w[0]]) w[0] = k;
+                if (w[1] < 0 || d < away(g.ci[w[1]], g.cj[w[1]])) w[1] = k;
+            }
+            stems.keySet().removeAll(found);
+            List<Map.Entry<Integer, int[]>> all = new ArrayList<>(stems.entrySet());
+            Set<Map.Entry<Integer, int[]>> keep = new java.util.LinkedHashSet<>();
+            all.sort((u, v) -> Float.compare(g.q[v.getValue()[0]], g.q[u.getValue()[0]]));
+            keep.addAll(all.subList(0, Math.min(20, all.size())));
+            all.sort(Comparator.comparingDouble(u -> away(g.ci[u.getValue()[1]], g.cj[u.getValue()[1]])));
+            keep.addAll(all.subList(0, Math.min(20, all.size())));
+            Map<String, String> names = ExplorerNames.all(ExplorerServer.gameServer());
+            List<Object> out = new ArrayList<>();
+            for (Map.Entry<Integer, int[]> e : keep) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                ExplorerFeatures.River f = g.named.get(e.getKey());
+                m.put("id", f != null ? f.fid : "guess:" + e.getKey());
+                if (f != null) m.put("name", names.getOrDefault(f.fid, ExplorerFeatures.generated(f)));
+                m.put("sure", false);
+                String[] as = {"wide", "near"};
+                for (int i = 0; i < 2; i++) {
+                    int k = e.getValue()[i];
+                    Map<String, Object> p = size(at, g.q[k]);
+                    p.put("x", at.blockX(g.cj[k]));
+                    p.put("z", at.blockZ(g.ci[k]));
+                    p.put("away", Math.round(away(g.ci[k], g.cj[k]) * at.cs));
+                    m.put(as[i], p);
+                }
+                out.add(m);
+            }
+            maybeFor = now;
+            return maybe = out;
         }
 
         /** A river as the list shows it. */
@@ -973,6 +1044,70 @@ final class ExplorerRivers {
                 return m;
             }
         }
+    }
+
+    /** The rivers of the planet's map as main stems: which river cell belongs to which river. */
+    private static final class Guess {
+        final ExplorerFeatures.Features f;
+        /** River cells of the map: their place in the network's cells, their discharge, and the last cell of their river. */
+        final int[] cell, ci, cj, stem;
+        final float[] q;
+        /** Named rivers of the map by the last cell of their stem. */
+        final Map<Integer, ExplorerFeatures.River> named = new HashMap<>();
+
+        Guess(ExplorerFeatures.Features f) {
+            this.f = f;
+            int n = 0;
+            for (int c = 0; c < f.n; c++) if (f.order[c] > 0) n++;
+            cell = new int[n];
+            ci = new int[n];
+            cj = new int[n];
+            stem = new int[n];
+            q = new float[n];
+            Map<Integer, Integer> main = new HashMap<>(), end = new HashMap<>();   // largest donor; the river's last cell
+            int k = 0;
+            for (int c = 0; c < f.n; c++) if (f.order[c] > 0) {
+                double[] ij = ExplorerRaster.nativeOfGeo(f.lat(c / f.w), f.lon(c % f.w));
+                cell[k] = c;
+                ci[k] = (int) Math.floor(ij[0] / HydroNetwork.CELL);
+                cj[k] = WorldPlanet.wrap((int) Math.floor(ij[1] / HydroNetwork.CELL), WorldPlanet.PERIOD_CELLS);
+                q[k++] = f.q[c];
+                int d = f.down[c];
+                if (d >= 0 && f.order[d] > 0) main.merge(d, c, (u, v) -> f.q[v] > f.q[u] ? v : u);
+            }
+            List<Integer> path = new ArrayList<>();
+            for (k = 0; k < n; k++) {
+                int c = cell[k];
+                path.clear();
+                Integer e = null;
+                while ((e = end.get(c)) == null) {
+                    path.add(c);
+                    int d = f.down[c];
+                    if (d < 0 || f.order[d] == 0 || main.get(d) != c || path.size() > f.n) {
+                        e = c;
+                        break;
+                    }
+                    c = d;
+                }
+                for (int p : path) end.put(p, e);
+                stem[k] = e;
+            }
+            for (ExplorerFeatures.River r : f.rivers) {   // largest first
+                Integer e = end.get(f.cellAt(r.path[0], r.path[1]));
+                if (e != null) named.putIfAbsent(e, r);
+            }
+        }
+    }
+
+    private static volatile Guess guess;
+
+    /** The estimate for this planet when its map is made already, else null. */
+    private static Guess guess() {
+        ExplorerFeatures.Features f = ExplorerFeatures.peek();
+        if (f == null) return null;
+        Guess g = guess;
+        if (g == null || g.f != f) guess = g = new Guess(f);
+        return g;
     }
 
     /** Width and depth (m) and discharge (m3/s) of a river of discharge q, as the world carves it. */

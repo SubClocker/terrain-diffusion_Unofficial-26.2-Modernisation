@@ -166,8 +166,8 @@
   .riv .rw small { display: block; color: var(--muted); font-weight: 400; font-size: var(--fs-xs); }
   .riv .more { padding: 2px 8px 8px 39px; display: flex; flex-direction: column; gap: 6px; }
   .riv .no.maybe { background: transparent; border: 1.5px dashed #f1c56b; color: #f1c56b; }
-  #riv-planet { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
-  #riv-planet:empty { display: none; }
+  #riv-planet, #riv-maybe { display: flex; flex-direction: column; gap: 8px; margin-top: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #riv-planet:empty, #riv-maybe:empty { display: none; }
   .riv-ph { font-weight: 600; font-size: var(--fs-s); }
   .riv .est { color: #f1c56b; }
   .wp-list { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; }
@@ -498,6 +498,7 @@
         <div class="hint" id="riv-work"></div>
         <div class="row hint" id="riv-sortrow" style="display:none"><span>Show first</span><span class="seg" role="group" aria-label="Order of the list"><button data-s="big" class="active" aria-pressed="true">Largest</button><button data-s="near" aria-pressed="false">Nearest</button></span></div>
         <div class="results riv-list" id="riv-results" role="list" aria-label="Rivers found"></div>
+        <div id="riv-maybe"></div>
         <div id="riv-planet"></div>
       </div>
     </details>
@@ -5404,6 +5405,11 @@ function rivTake(d) {
   clearTimeout(riv.timer);
   if (d.state === 'running' || d.state === 'stopping') riv.timer = setTimeout(rivPoll, 700);
   rivRender(); draw(); drawWorld();
+  // a planet has a map that says at once what to expect; the server makes it on the first question
+  if (state.planet && riv.guessed !== d.id) {
+    riv.guessed = d.id;
+    fetch('/api/rivers/estimate?id=' + encodeURIComponent(d.id)).then(r => r.ok ? r.json() : null).then(e => { if (e && riv.id === e.id) { riv.search.maybe = e.maybe; rivRender(); draw(); drawWorld(); } }).catch(() => {});
+  }
 }
 async function rivPoll() {
   const id = riv.id;
@@ -5454,6 +5460,15 @@ function rivList() {
   const l = ((riv.search && riv.search.rivers) || []).slice();
   return riv.sort === 'near' ? l.sort((a, b) => a.near.away - b.near.away).slice(0, 40) : l.sort((a, b) => b.wide.q - a.wide.q).slice(0, 60);
 }
+/** What the planet's map expects where the search has not been yet. */
+function rivMaybes() {
+  const l = ((riv.search && riv.search.maybe) || []).slice(), near = riv.sort === 'near';
+  return l.sort((a, b) => near ? a.near.away - b.near.away : b.wide.q - a.wide.q).slice(0, 20);
+}
+function rivGuessShow(r) {
+  rivCentre(riv.sort === 'near' ? r.near : r.wide, false);
+  toast('Only an estimate: the real river can run elsewhere or be smaller. The search will tell.');
+}
 function rivEndText(r) {
   const km = r.km.toLocaleString('en-US');
   if (!r.whole) return `at least ${km} km long`;
@@ -5462,7 +5477,7 @@ function rivEndText(r) {
 function rivRender() {
   const s = riv.search, el = $('riv-results');
   rivButtons();
-  if (!s) { el.innerHTML = ''; $('riv-badge').textContent = $('riv-work').textContent = ''; return; }
+  if (!s) { el.innerHTML = $('riv-maybe').innerHTML = ''; $('riv-badge').textContent = $('riv-work').textContent = ''; return; }
   const run = s.state === 'running' || s.state === 'stopping', n = s.found || 0;
   $('riv-badge').textContent = n ? String(n) : '';
   const size = s.min_w ? `wider than ${fmtM(s.min_w)}` : 'of any size';
@@ -5488,11 +5503,17 @@ function rivRender() {
   el.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivToggle(list[+b.dataset.k], riv.sort === 'near' ? 'near' : 'wide', 'search'));
   if (riv.src === 'search') rivWire(el, list.find(r => r.key === riv.sel));
   if (focus) { const f = el.querySelector(`[data-f="${focus}"]`); if (f) f.focus(); }
+  const me = $('riv-maybe'), guess = rivMaybes(), was = me.querySelector('.riv-list'), top = was ? was.scrollTop : 0, at = document.activeElement && me.contains(document.activeElement) ? document.activeElement.dataset.f : null;
+  me.innerHTML = guess.length ? `<div class="riv-ph">Expected, not checked yet</div><div class="hint">Estimated on the planet's coarse map. ${run ? 'Each one goes when the search has been there, and the real rivers are listed above.' : 'The search has not been there.'}</div>` +
+    `<div class="results riv-list" role="list" aria-label="Rivers expected, not checked yet">${guess.map((r, k) => { const p = riv.sort === 'near' ? r.near : r.wide; return rivRow(r, k, p, `${fmtKm(p.away)} ${rivDir(ox, oz, p)} · estimate`, 'guess', false); }).join('')}</div>` : '';
+  me.querySelectorAll('button.rh').forEach(b => b.onclick = () => rivGuessShow(guess[+b.dataset.k]));
+  if (guess.length) me.querySelector('.riv-list').scrollTop = top;
+  if (at) { const f = me.querySelector(`[data-f="${at}"]`); if (f) f.focus(); }
 }
 function rivRow(r, k, p, text, src, far) {
   const on = riv.src === src && r.key != null && r.key === riv.sel;
-  return `<div class="riv${on ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" data-f="h${r.key || r.id}" aria-expanded="${on}" title="${r.sure === false ? 'Look this river up in the game' : 'Show its whole course on the map'}"><span class="no${r.sure === false ? ' maybe' : ''}">${r.sure === false ? '?' : k + 1}</span>` +
-    `<span><span class="nm">${escapeHtml(r.name)}</span><span class="rd${r.sure === false ? ' est' : ''}" style="display:block">${escapeHtml(text)}</span></span>` +
+  return `<div class="riv${on ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" data-f="h${r.key || r.id}" aria-expanded="${on}" title="${src === 'guess' ? 'Show where it is expected' : r.sure === false ? 'Look this river up in the game' : 'Show its whole course on the map'}"><span class="no${r.sure === false ? ' maybe' : ''}">${r.sure === false ? '?' : k + 1}</span>` +
+    `<span><span class="nm">${escapeHtml(r.name || 'A river')}</span><span class="rd${r.sure === false ? ' est' : ''}" style="display:block">${escapeHtml(text)}</span></span>` +
     `<span class="rw">${r.sure === false ? 'about ' : ''}${fmtM(p.w)}${r.sure === false ? '' : ' wide'}<small>${rivBlocks(p.w).toLocaleString('en-US')} blocks</small></span></button>${on ? rivMore(r, p, far) : ''}</div>`;
 }
 function rivToggle(r, which, src) {
@@ -5703,6 +5724,16 @@ function drawFound(g) {
       riv.hits.push({ X, Y: Y - R - 5, r, R, src: pl ? 'planet' : 'search' });
     }
   }
+  if (!pl) for (const r of rivMaybes()) {
+    const p = riv.sort === 'near' ? r.near : r.wide;
+    for (const [X, Y] of rivScreens(p.x, p.z)) {
+      if (riv.hits.some(h => Math.hypot(h.X - X, h.Y - Y) < 18)) continue;
+      g.beginPath(); g.arc(X, Y, 8, 0, TAU); g.fillStyle = 'rgba(20,30,40,0.72)'; g.fill();
+      g.setLineDash([3, 2.5]); g.lineWidth = 1.5; g.strokeStyle = '#f1c56b'; g.stroke(); g.setLineDash([]);
+      g.fillStyle = '#f1c56b'; g.fillText('?', X, Y + 0.5);
+      riv.hits.push({ X, Y, r, R: 8, src: 'guess' });
+    }
+  }
   g.restore();
 }
 function rivScreens(x, z) {
@@ -5715,6 +5746,7 @@ function rivScreens(x, z) {
 function rivClick(X, Y) {
   for (const h of riv.hits) if (Math.hypot(h.X - X, h.Y - Y) <= h.R + 3) {
     openPanel('places'); $('sec-rivers').open = true;
+    if (h.src === 'guess') { rivGuessShow(h.r); return true; }
     rivShow(h.r, riv.sort === 'near' && h.r.near ? 'near' : 'wide', h.src);
     const el = $('sec-rivers').querySelector('.riv.sel'); if (el) el.scrollIntoView({ block: 'nearest' });
     return true;

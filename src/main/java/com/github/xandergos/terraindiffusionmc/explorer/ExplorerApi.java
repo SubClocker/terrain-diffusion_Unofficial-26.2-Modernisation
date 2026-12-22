@@ -52,6 +52,7 @@ final class ExplorerApi {
         server.createContext("/api/rivers/search", ExplorerServer.guard(ExplorerApi::handleRiverSearch));
         server.createContext("/api/rivers/stop", ExplorerServer.guard(ExplorerApi::handleRiverStop));
         server.createContext("/api/rivers/state", ExplorerServer.guard(ExplorerApi::handleRiverState));
+        server.createContext("/api/rivers/estimate", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverEstimate)));
         server.createContext("/api/rivers/planet", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverPlanet)));
         server.createContext("/api/rivers/course", ExplorerServer.guard(ExplorerApi::handleRiverCourse));
         server.createContext("/api/rivers/spot", ExplorerServer.heavy(ExplorerServer.guard(ExplorerApi::handleRiverSpot)));
@@ -256,6 +257,15 @@ final class ExplorerApi {
         if (!get(ex)) return;
         ExplorerRivers.Search s = riverSearch(ex, query(ex));
         if (s != null) ExplorerServer.sendJson(ex, 200, s.json());
+    }
+
+    /** GET /api/rivers/estimate?id: as state, with the planet's map made first, whose rivers the search shows as estimates. */
+    private static void handleRiverEstimate(HttpExchange ex) throws IOException {
+        if (!get(ex)) return;
+        ExplorerRivers.Search s = riverSearch(ex, query(ex));
+        if (s == null) return;
+        ExplorerFeatures.get();
+        ExplorerServer.sendJson(ex, 200, s.json());
     }
 
     /** GET /api/rivers/course?id&key: the course of a river search {@code id} (or the list "planet") found, by its key. */
