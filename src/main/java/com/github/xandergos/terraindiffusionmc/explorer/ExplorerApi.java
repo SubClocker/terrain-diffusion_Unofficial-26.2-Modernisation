@@ -361,7 +361,13 @@ final class ExplorerApi {
     /** Longest answer (ms) of a request for settlements: the rest comes with the next one. */
     private static final long AREA_MS = 350, SEARCH_MS = 600;
 
-    /** GET /api/settlements/area?t=row:column,...&min&roads: the settlements and roads of squares ({@link ExplorerSettlements#areas}). */
+    /** Whose need of a survey this is: a page ({@code page}), its map or its search. Null, and nothing is surveyed, for others. */
+    private static String who(Map<String, String> q, String what) {
+        String p = q.get("page");
+        return p == null || p.isBlank() || p.length() > 40 ? null : p + " " + what;
+    }
+
+    /** GET /api/settlements/area?t=row:column,...&min&roads&page: the settlements and roads of squares ({@link ExplorerSettlements#areas}). */
     private static void handleSettlementArea(HttpExchange ex) throws IOException {
         if (!get(ex)) return;
         Map<String, String> q = query(ex);
@@ -378,12 +384,13 @@ final class ExplorerApi {
             return;
         }
         double min = num(q, "min");
-        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.areas(want, min >= 0 ? (int) min : 0, "1".equals(q.get("roads")), AREA_MS));
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.areas(want, min >= 0 ? (int) min : 0, "1".equals(q.get("roads")), AREA_MS, who(q, "map")));
     }
 
     /**
-     * GET /api/settlements/search?x&z&km&min&q&sort=near|big: settlements round a place by size and name. While {@code done}
-     * is less than {@code total}, the same request goes on where this one stopped ({@link ExplorerSettlements#search}).
+     * GET /api/settlements/search?x&z&km&min&q&sort=near|big&page: settlements round a place by size and name. While {@code done}
+     * is less than {@code total}, the same request goes on where this one stopped ({@link ExplorerSettlements#search}). Without {@code page} it looks
+     * through the land already surveyed only.
      */
     private static void handleSettlementSearch(HttpExchange ex) throws IOException {
         if (!get(ex)) return;
@@ -394,7 +401,7 @@ final class ExplorerApi {
             return;
         }
         double blocks = Math.min(km, MAX_SEARCH_KM) * 1000 / ExplorerRaster.M_PER_NATIVE * com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale();
-        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS));
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search")));
     }
 
     /** GET /api/settlements/card?x&z: all that is known of the settlement whose listed centre ({@code at}) is block (x, z). */

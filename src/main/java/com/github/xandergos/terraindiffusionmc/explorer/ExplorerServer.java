@@ -151,6 +151,7 @@ public final class ExplorerServer {
             ExplorerWants.close();
             KEYS.clear();
             ExplorerRivers.close();
+            ExplorerSettlements.close();
             ExplorerTiles.clear();
             ExplorerWaypoints.forget();
             ExplorerNames.forget();

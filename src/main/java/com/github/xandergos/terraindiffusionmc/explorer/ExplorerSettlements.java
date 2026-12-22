@@ -1,13 +1,17 @@
 package com.github.xandergos.terraindiffusionmc.explorer;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
 import com.github.xandergos.terraindiffusionmc.village.Livelihood;
 import com.github.xandergos.terraindiffusionmc.village.RoadNetwork;
 import com.github.xandergos.terraindiffusionmc.village.SettlementIndex;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan;
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlanner;
 import com.github.xandergos.terraindiffusionmc.village.SiteClimate;
+import com.github.xandergos.terraindiffusionmc.village.SiteKind;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.world.WorldScaleManager;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -23,21 +27,25 @@ import java.util.function.BooleanSupplier;
 
 /**
  * The world's settlements and the roads between them for the explorer: the game's own list ({@link SettlementIndex},
- * {@link RoadNetwork}), which knows every place of a world from its climate alone. Nothing here runs the terrain model
- * or plans a village, but for {@link #spot}, which a player asks for one place at a time.
+ * {@link RoadNetwork}). It is made region by region from the coarse terrain and the rivers, so land that nobody has
+ * surveyed yet is not empty but unknown; every answer says which land that is.
  *
  * <p><b>Possible, certain, built.</b> The list says where settlements are meant to be. The ground has the last word: it
  * decides the exact spot and the size, or that nothing stands there. {@link #json} therefore gives every place a
  * {@code state}: {@code possible} (from the list, its ground is not made yet), {@code certain} (the game knows where it
  * stands: {@link SettlementIndex#peek}) or {@code built} (planned in this session). A place known to stay empty is left out.
  *
- * <p><b>Squares.</b> The world is read in squares of {@value #CELLS} coarse climate cells (245 km), each worked out once
- * and kept, so a wide view does not push the game's own look-ups out of the list's caches again and again. Every request
- * has a time limit and answers with what is ready; the page asks again for the rest.
+ * <p><b>Squares and their survey.</b> The world is read in squares of {@value #CELLS} coarse cells (245 km). A request never
+ * waits: it answers with what is known, and leaves a {@link Wish} for the rest, which takes the place of the page's last
+ * one. One thread surveys the wished squares, nearest first and one run of the coarse terrain model at a time, each
+ * queued behind the game's own tiles ({@link LocalTerrainProvider#getHydroCoarse}). So a square that leaves the view is
+ * let go before its next run, and a page that is closed is forgotten after {@value #WISH_S} seconds.
  *
  * <p>{@link #json} is the one description of a settlement; anything that draws settlements reads this form.
  */
 final class ExplorerSettlements {
+    private static final Logger LOG = LoggerFactory.getLogger(ExplorerSettlements.class);
+
     private ExplorerSettlements() {}
 
     /** Coarse cells per side of a square. */
@@ -48,14 +56,16 @@ final class ExplorerSettlements {
 
     /** A square: its settlements, and the roads that start at them (each road belongs to its lower-id end). */
     private static final class Area {
+        /** Null: not surveyed yet. */
         volatile List<SettlementIndex.Settlement> places;
         volatile List<RoadNetwork.Link> roads;
-        /** When the places were read. */
-        volatile long read;
-    }
+        /** The survey failed: not tried again before this ({@link System#nanoTime}). */
+        volatile long notBefore = System.nanoTime();
 
-    /** Fishing places join the list as the ground near them is made: how long (ns) a square on the map stands as it was read. */
-    private static final long STALE = 15_000_000_000L;
+        boolean may() {
+            return System.nanoTime() - notBefore >= 0;
+        }
+    }
 
     private static final Map<Long, Area> AREAS = new LinkedHashMap<>(64, 0.75f, true) {
         @Override
@@ -96,46 +106,198 @@ final class ExplorerSettlements {
         return ExplorerTiles.worldKey() + "-" + SettlementIndex.rarity() + "-" + SettlementIndex.enabled() + "-" + RoadNetwork.enabled();
     }
 
-    private static Area known(String w, long k) {
+    /** The square (a, b) (row, column; b within the planet) of world {@code w}. */
+    private static Area area(String w, int a, int b) {
         synchronized (AREAS) {
             if (!w.equals(world)) {
                 AREAS.clear();
                 world = w;
             }
-            return AREAS.get(k);
+            return AREAS.computeIfAbsent((long) a << 32 ^ b & 0xffffffffL, k -> new Area());
         }
     }
 
-    /** The square (a, b) (row, column; b within the planet), worked out when it is new. */
-    private static Area area(String w, int a, int b, boolean roads) {
-        long k = (long) a << 32 ^ b & 0xffffffffL;
-        Area r = known(w, k);
-        if (r == null) {
-            r = new Area();
-            read(r, a, b);
-            synchronized (AREAS) {
-                if (w.equals(world) && w.equals(key())) AREAS.put(k, r);
-            }
-        }
-        if (roads && r.roads == null) {
-            List<RoadNetwork.Link> l = new ArrayList<>();
-            if (RoadNetwork.enabled()) for (SettlementIndex.Settlement s : r.places)
-                for (RoadNetwork.Nb nb : RoadNetwork.neighbours(s)) {
-                    if (nb.s().id() < s.id()) continue;
-                    RoadNetwork.Link x = RoadNetwork.link(s, nb);
-                    if (x != null) l.add(x);
-                }
-            r.roads = l;
-        }
-        return r;
+    /** The settlements of a square as far as they are known; {@link Area#places} is set when that is all of them. Never waits. */
+    private static List<SettlementIndex.Settlement> look(Area r, int a, int b) {
+        List<SettlementIndex.Settlement> l = r.places;
+        if (l != null) return l;
+        SettlementIndex.missed();
+        l = list(a, b, false);
+        if (!SettlementIndex.missed()) r.places = l;
+        return l;
     }
 
-    private static void read(Area r, int a, int b) {
+    private static List<SettlementIndex.Settlement> list(int a, int b, boolean wait) {
         int n = size();
         List<SettlementIndex.Settlement> l = new ArrayList<>();
-        for (SettlementIndex.Placed p : SettlementIndex.known(b * n, a * n, (b + 1) * n, (a + 1) * n)) l.add(p.s());
-        r.places = l;
-        r.read = System.nanoTime();
+        for (SettlementIndex.Placed p : wait ? SettlementIndex.in(b * n, a * n, (b + 1) * n, (a + 1) * n)
+                : SettlementIndex.known(b * n, a * n, (b + 1) * n, (a + 1) * n)) l.add(p.s());
+        return l;
+    }
+
+    // =========================================================================
+    // The survey
+    // =========================================================================
+
+    /** Squares {row, column} a page needs, the most wanted first, with their roads or not, until a time ({@link System#nanoTime}). */
+    private record Wish(String world, List<int[]> squares, boolean roads, long until) {
+    }
+
+    /** How long (s) a wish stands when it is not renewed; the pages ask every second or so. */
+    private static final int WISH_S = 5;
+    /** After a failed survey (the terrain models could not run), the next try at the earliest (s). */
+    private static final int AGAIN_S = 60;
+    /**
+     * The runs of the coarse model: one run gives {@value #RUN} x {@value #RUN} cells, the next one starts {@value #STEP} cells
+     * on. The drainage network reads up to {@value #RIM} cells round the square for its places.
+     */
+    private static final int STEP = 48, RUN = 64, RIM = 56;
+
+    private static final Map<String, Wish> WISHES = new LinkedHashMap<>();
+    private static Thread surveyor;
+    private static int turn;
+
+    /** What {@code who} (the map or the search of one page) needs now; it takes the place of what it needed before. */
+    private static void want(String who, String w, List<int[]> squares, boolean roads) {
+        if (who == null) return;
+        synchronized (WISHES) {
+            WISHES.remove(who);
+            if (squares.isEmpty()) return;
+            WISHES.put(who, new Wish(w, List.copyOf(squares), roads, System.nanoTime() + WISH_S * 1_000_000_000L));
+            if (surveyor == null) {
+                surveyor = new Thread(ExplorerSettlements::survey, "terrain-explorer-settlements");
+                surveyor.setDaemon(true);
+                surveyor.setPriority(Thread.MIN_PRIORITY);
+                surveyor.start();
+            }
+            WISHES.notifyAll();
+        }
+    }
+
+    /** The explorer is closed. */
+    static void close() {
+        synchronized (WISHES) {
+            WISHES.clear();
+        }
+    }
+
+    /** One square whose places, or whose roads, are to be worked out. */
+    private record Task(Area area, int a, int b, boolean roads) {
+    }
+
+    /** The next work, the wishes taking turns; null when there is none for a while: the thread then ends. */
+    private static Task next(String w) throws InterruptedException {
+        long idle = System.nanoTime() + 20_000_000_000L;
+        synchronized (WISHES) {
+            while (true) {
+                long now = System.nanoTime();
+                WISHES.values().removeIf(q -> now - q.until > 0 || !q.world.equals(w));
+                List<Wish> l = new ArrayList<>(WISHES.values());
+                for (int k = 0; k < l.size(); k++) {
+                    Task t = task(l.get((k + turn) % l.size()), w);
+                    if (t == null) continue;
+                    turn = (k + turn) % l.size() + 1;
+                    return t;
+                }
+                if (now - idle > 0 || !w.equals(key())) {
+                    surveyor = null;
+                    return null;
+                }
+                WISHES.wait(500);
+            }
+        }
+    }
+
+    private static Task task(Wish q, String w) {
+        for (int[] s : q.squares) {
+            Area r = area(w, s[0], wrap(s[1]));
+            if (r.places == null && r.may()) return new Task(r, s[0], wrap(s[1]), false);
+        }
+        if (!q.roads || !RoadNetwork.enabled()) return null;
+        int[] rows = rows();
+        for (int[] s : q.squares) {
+            Area r = area(w, s[0], wrap(s[1]));
+            if (r.places == null || r.roads != null || !r.may()) continue;
+            // a road's rank follows from the places round it: the squares beside this one come first
+            boolean all = true;
+            for (int a = Math.max(rows[0], s[0] - 1); a <= Math.min(rows[1], s[0] + 1); a++) for (int b = s[1] - 1; b <= s[1] + 1; b++) {
+                Area o = area(w, a, wrap(b));
+                if (o.places != null) continue;
+                if (o.may()) return new Task(o, a, wrap(b), false);
+                all = false;
+            }
+            if (all) return new Task(r, s[0], wrap(s[1]), true);
+        }
+        return null;
+    }
+
+    private static void survey() {
+        String w = key();
+        // runs of the coarse model made for this list, which the terrain keeps for a while
+        java.util.Set<Long> made = java.util.Collections.newSetFromMap(new LinkedHashMap<>(64, 0.75f, false) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Long, Boolean> e) {
+                return size() > 400;
+            }
+        });
+        while (true) {
+            Task t = null;
+            try {
+                t = next(w);
+                if (t == null) return;
+                if (t.roads) t.area.roads = roads(t.area.places);
+                else {
+                    if (look(t.area, t.a, t.b) != null && t.area.places != null) continue;   // the game has surveyed it, or the world's folder has it
+                    int[] run = run(t.a, t.b, made);
+                    if (run != null) {
+                        LocalTerrainProvider.getHydroCoarse(run[0] * STEP + 24, run[1] * STEP + 24, run[0] * STEP + 25, run[1] * STEP + 25);   // a cell of this run alone
+                        made.add((long) run[0] << 32 ^ run[1] & 0xffffffffL);
+                        continue;
+                    }
+                    SettlementIndex.missed();
+                    List<SettlementIndex.Settlement> l = list(t.a, t.b, true);
+                    if (SettlementIndex.missed()) throw new IllegalStateException("The terrain models gave no land.");
+                    if (w.equals(key())) t.area.places = l;
+                }
+            } catch (InterruptedException e) {
+                synchronized (WISHES) {
+                    surveyor = null;
+                }
+                return;
+            } catch (Throwable e) {
+                LOG.warn("The explorer could not survey the settlements of an area", e);
+                if (t != null) t.area.notBefore = System.nanoTime() + AGAIN_S * 1_000_000_000L;
+                java.util.concurrent.locks.LockSupport.parkNanos(5_000_000_000L);   // the next square would fare no better at once
+            }
+        }
+    }
+
+    /** The run of the coarse model nearest to the middle of square (a, b) that it needs and that is not in {@code made}, or null. */
+    private static int[] run(int a, int b, java.util.Set<Long> made) {
+        int i0 = Math.floorDiv(a * CELLS - RIM - RUN, STEP) + 1, i1 = Math.floorDiv((a + 1) * CELLS + RIM - 1, STEP);
+        int j0 = Math.floorDiv(b * CELLS - RIM - RUN, STEP) + 1, j1 = Math.floorDiv((b + 1) * CELLS + RIM - 1, STEP);
+        int[] best = null;
+        double bd = 1e9;
+        for (int i = i0; i <= i1; i++) for (int j = j0; j <= j1; j++) {
+            if (made.contains((long) i << 32 ^ j & 0xffffffffL)) continue;
+            double d = Math.hypot(i * STEP + RUN / 2.0 - (a + 0.5) * CELLS, j * STEP + RUN / 2.0 - (b + 0.5) * CELLS);
+            if (d < bd) {
+                bd = d;
+                best = new int[]{i, j};
+            }
+        }
+        return best;
+    }
+
+    private static List<RoadNetwork.Link> roads(List<SettlementIndex.Settlement> places) {
+        List<RoadNetwork.Link> l = new ArrayList<>();
+        for (SettlementIndex.Settlement s : places)
+            for (RoadNetwork.Nb nb : RoadNetwork.neighbours(s)) {
+                if (nb.s().id() < s.id()) continue;
+                RoadNetwork.Link x = RoadNetwork.link(s, nb);
+                if (x != null) l.add(x);
+            }
+        return l;
     }
 
     // =========================================================================
@@ -217,7 +379,8 @@ final class ExplorerSettlements {
 
     /**
      * A settlement: {@code id}, {@code name} (left out while there are none), {@code x} and {@code z} of its centre,
-     * {@code buildings}, {@code kind} (hamlet, village, large village, town), {@code lives} (farming, herding, fishing),
+     * {@code buildings}, {@code kind} (hamlet, village, large village, town), {@code lives} (farming, herding, fishing,
+     * harbour), {@code site} (why it was founded there: river bank, confluence, ...; left out where it is only the land),
      * {@code core} and {@code radius} (blocks: the built-up part and with its fields), {@code state} (possible, certain,
      * built; empty: nothing stands there), {@code at} its listed centre, by which {@link #card} finds it.
      */
@@ -238,6 +401,7 @@ final class ExplorerSettlements {
         m.put("buildings", n);
         m.put("kind", kind(n));
         m.put("lives", listed.livelihood().name().toLowerCase(Locale.ROOT));
+        if (listed.kind() != SiteKind.LAND) m.put("site", listed.kind().name().toLowerCase(Locale.ROOT).replace('_', ' '));
         m.put("core", p != null ? p.coreRadius : s.coreRadius());
         m.put("radius", p != null ? p.radius : s.radius());
         m.put("state", now.empty() ? "empty" : p != null ? "built" : now.certain ? "certain" : "possible");
@@ -262,7 +426,7 @@ final class ExplorerSettlements {
         return m;
     }
 
-    /** The settlement whose listed centre is block (x, z), with all that is known of it: its climate, its roads. Null: none. */
+    /** The settlement whose listed centre is block (x, z), with all that is known of it: its climate, its roads ({@code roads_open}: not worked out yet). Null: none. */
     static Map<String, Object> card(int x, int z) {
         SettlementIndex.Settlement s = listed(x, z);
         if (s == null) return null;
@@ -280,7 +444,7 @@ final class ExplorerSettlements {
             cl.put("warmest_c", Math.round((c[1] + c[2]) * 10) / 10.0);
             cl.put("coldest_c", Math.round((c[1] - c[2]) * 10) / 10.0);
             cl.put("rain_mm", Math.round(c[3]));
-            if (s.livelihood() == Livelihood.FARMING) cl.put("farmland", switch (SiteClimate.suitabilityClass(s.suitability())) {
+            if (s.livelihood() == Livelihood.FARMING || s.livelihood() == Livelihood.HARBOUR) cl.put("farmland", switch (SiteClimate.suitabilityClass(s.suitability())) {
                 case 4 -> "excellent";
                 case 3 -> "good";
                 case 2 -> "fair";
@@ -289,7 +453,10 @@ final class ExplorerSettlements {
             m.put("climate", cl);
         }
         List<Map<String, Object>> roads = new ArrayList<>();
-        for (RoadNetwork.PlacedLink pl : RoadNetwork.linksOf(s)) {
+        int n = size();
+        boolean open = RoadNetwork.enabled() && area(key(), Math.floorDiv(s.z(), n), wrap(Math.floorDiv(s.x(), n))).roads == null;
+        if (open) m.put("roads_open", true);
+        else for (RoadNetwork.PlacedLink pl : RoadNetwork.linksOf(s)) {
             SettlementIndex.Settlement o = pl.l().other(s);
             Now on = Now.of(o);
             if (on.empty()) continue;
@@ -339,30 +506,38 @@ final class ExplorerSettlements {
 
     /**
      * The squares {@code want} ({row, column} pairs), as far as {@code millis} allow (at least one): for each {@code "row:column"}
-     * its places of {@code min} buildings or more and, with {@code roads}, the roads that start there.
+     * its places of {@code min} buildings or more and, with {@code roads}, the roads that start there. {@code open} marks a
+     * square that is not surveyed yet (what is known of it is there), {@code roads_open} one whose roads are not worked out;
+     * {@code who} (null: nobody) has them surveyed.
      */
-    static Map<String, Object> areas(List<int[]> want, int min, boolean roads, long millis) {
+    static Map<String, Object> areas(List<int[]> want, int min, boolean roads, long millis, String who) {
         String w = key();
         long end = System.nanoTime() + millis * 1_000_000L;
         Map<String, Object> out = new LinkedHashMap<>(), sq = new LinkedHashMap<>();
         int[] rows = rows();
+        List<int[]> todo = new ArrayList<>();
         for (int[] q : want) {
             if (!sq.isEmpty() && System.nanoTime() > end) break;
             Map<String, Object> m = new LinkedHashMap<>();
             List<Map<String, Object>> pl = new ArrayList<>(), rl = new ArrayList<>();
             if (q[0] >= rows[0] && q[0] <= rows[1]) {
-                Area a = area(w, q[0], wrap(q[1]), roads);
-                if (System.nanoTime() - a.read > STALE) read(a, q[0], wrap(q[1]));
-                for (SettlementIndex.Settlement s : a.places) {
+                Area a = area(w, q[0], wrap(q[1]));
+                for (SettlementIndex.Settlement s : look(a, q[0], wrap(q[1]))) {
                     Now now = Now.of(s);
                     if (!now.empty() && now.buildings() >= min) pl.add(json(s, now));
                 }
-                if (roads) for (RoadNetwork.Link l : a.roads) if (shown(l, min)) rl.add(json(l));
+                List<RoadNetwork.Link> rd = a.roads;
+                boolean open = a.places == null, way = roads && rd == null && RoadNetwork.enabled();
+                if (roads && rd != null) for (RoadNetwork.Link l : rd) if (shown(l, min)) rl.add(json(l));
+                if (open) m.put("open", true);
+                if (way) m.put("roads_open", true);
+                if (open || way) todo.add(q);
             }
             m.put("places", pl);
             m.put("roads", rl);
             sq.put(q[0] + ":" + wrap(q[1]), m);
         }
+        want(who, w, todo, roads);
         out.put("key", w);
         out.put("size", size());
         out.put("around", around());
@@ -385,10 +560,12 @@ final class ExplorerSettlements {
     /**
      * Settlements within {@code radius} blocks of (x, z) with {@code min} buildings or more whose name contains {@code text}
      * (null: any). The nearest squares are read first, as far as {@code millis} allow: {@code done} of {@code total} squares
-     * have been read, and the same question again goes on from there. {@code found} counts all; {@code places} has the
-     * {@code most} nearest, or the largest with {@code largest}.
+     * have been read. {@code open} of the others are not surveyed yet; {@code who} (null: nobody) has them surveyed, and
+     * the same question again goes on from there. {@code found} counts all; {@code places} has the {@code most} nearest, or
+     * the largest with {@code largest}.
      */
-    static Map<String, Object> search(double x, double z, double radius, int min, String text, boolean largest, int most, long millis) {
+    static Map<String, Object> search(double x, double z, double radius, int min, String text, boolean largest, int most, long millis,
+                                      String who) {
         String w = key(), t = text == null || text.isBlank() ? null : text.trim().toLowerCase(Locale.ROOT);
         int n = size(), around = around();
         int[] rows = rows();
@@ -408,10 +585,15 @@ final class ExplorerSettlements {
         long end = System.nanoTime() + millis * 1_000_000L;
         List<Hit> hits = new ArrayList<>();
         int done = 0;
+        List<int[]> todo = new ArrayList<>();
         for (double[] q : sq) {
             if (done > 0 && System.nanoTime() > end) break;
             int a = (int) q[1], b = (int) q[2], bw = wrap(b), shift = (b - bw) * n;
-            for (SettlementIndex.Settlement s : area(w, a, bw, false).places) {
+            Area r = area(w, a, bw);
+            List<SettlementIndex.Settlement> in = look(r, a, bw);
+            if (r.places == null) todo.add(new int[]{a, bw});
+            else done++;
+            for (SettlementIndex.Settlement s : in) {
                 Now now = Now.of(s);
                 if (now.empty() || now.buildings() < min) continue;
                 double d = Math.hypot(now.x() + (double) shift - x, now.z() - z);
@@ -422,8 +604,8 @@ final class ExplorerSettlements {
                 }
                 hits.add(new Hit(s, now, shift, d));
             }
-            done++;
         }
+        want(who, w, todo, false);
         Comparator<Hit> near = Comparator.comparingDouble(Hit::away);
         hits.sort(largest ? Comparator.comparingInt((Hit h) -> -h.buildings()).thenComparing(near) : near);
         List<Map<String, Object>> l = new ArrayList<>();
@@ -441,6 +623,7 @@ final class ExplorerSettlements {
         out.put("min", min);
         out.put("named", NAMES != null);
         out.put("done", done);
+        out.put("open", todo.size());
         out.put("total", sq.size());
         out.put("found", hits.size());
         out.put("places", l);
@@ -451,8 +634,11 @@ final class ExplorerSettlements {
     // Exports
     // =========================================================================
 
-    /** The settlements and roads of a picture, in the canonical frame: places of {@code min} buildings or more. */
-    record Picture(List<SettlementIndex.Settlement> places, List<RoadNetwork.Link> roads, int min) {
+    /**
+     * The settlements and roads of a picture, in the canonical frame: places of {@code min} buildings or more. Of its
+     * {@code squares}, {@code open} are not surveyed yet: what stands there is not known.
+     */
+    record Picture(List<SettlementIndex.Settlement> places, List<RoadNetwork.Link> roads, int min, int squares, int open) {
     }
 
     /** Squares an export reads at most. */
@@ -460,7 +646,7 @@ final class ExplorerSettlements {
 
     /**
      * The places of {@code min} buildings or more and, with {@code roads}, their roads in the native box {i0, j0, i1, j1}
-     * (null: the whole planet). Null when the box is too large, settlements are off or {@code cancelled}.
+     * (null: the whole planet), as far as they are known: an export has nothing surveyed. Null when the box is too large, settlements are off or {@code cancelled}.
      */
     static Picture picture(double[] box, int min, boolean roads, BooleanSupplier cancelled) {
         if (!SettlementIndex.enabled()) return null;
@@ -479,12 +665,19 @@ final class ExplorerSettlements {
         if ((long) (a1 - a0 + 1) * (b1 - b0 + 1) > MAX_EXPORT) return null;
         List<SettlementIndex.Settlement> pl = new ArrayList<>();
         List<RoadNetwork.Link> rl = new ArrayList<>();
+        int all = 0, open = 0;
+        double p0 = box == null ? 0 : box[0] * scale, p1 = box == null ? 0 : box[2] * scale, q0 = box == null ? 0 : box[1] * scale, q1 = box == null ? 0 : box[3] * scale;
         for (int a = a0; a <= a1; a++) for (int b = b0; b <= b1; b++) {
             if (cancelled.getAsBoolean()) return null;
-            Area q = area(w, a, wrap(b), roads);
-            for (SettlementIndex.Settlement s : q.places) if (buildings(s) >= Math.max(1, min)) pl.add(s);
-            if (roads) for (RoadNetwork.Link l : q.roads) if (shown(l, min)) rl.add(l);
+            Area q = area(w, a, wrap(b));
+            for (SettlementIndex.Settlement s : look(q, a, wrap(b))) if (buildings(s) >= Math.max(1, min)) pl.add(s);
+            List<RoadNetwork.Link> rd = q.roads;
+            if (roads && rd != null) for (RoadNetwork.Link l : rd) if (shown(l, min)) rl.add(l);
+            // (the squares beside the picture are read for their roads only)
+            if (box != null && ((a + 1.0) * n <= p0 || (double) a * n >= p1 || (b + 1.0) * n <= q0 || (double) b * n >= q1)) continue;
+            all++;
+            if (q.places == null || roads && rd == null && RoadNetwork.enabled()) open++;
         }
-        return new Picture(pl, rl, min);
+        return new Picture(pl, rl, min, all, open);
     }
 }
