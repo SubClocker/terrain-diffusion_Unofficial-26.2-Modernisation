@@ -2,6 +2,7 @@ package com.github.xandergos.terraindiffusionmc.village.building;
 
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Cover;
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Paint;
+import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.block.state.BlockState;
 
@@ -51,6 +52,8 @@ final class Look {
     double hip;
 
     Paint stone, quoin, plinth;
+    /** Stones over openings, where walls crack first. */
+    Paint lintel;
     BlockState stoneStair, stoneSlab, stoneWall;
     String frameWood, boardWood;
     BlockState post, board, boardStair, boardSlab, fence, gate, trap, door, plate, log;
@@ -136,25 +139,27 @@ final class Look {
         infillSlab = boardSlab;
     }
 
-    /** Rubble of the local rock, a little mixed, and squared quoins. */
+    /** Rubble of the local rock and squared quoins, weathered by age, upkeep and damp ({@link Stonework}). */
     private void rubble() {
-        String r = p.rubbleStem(), main = name(p.rubble());
-        double moss = p.arid() ? 0 : age * 6;
-        stone = switch (r) {
-            case "diorite" -> f.mix("diorite", "calcite", 14, "andesite", 6, "polished_diorite", 10);
-            case "andesite" -> f.mix("andesite", "stone", 18, "cobblestone", 22, "granite", 4);
-            case "tuff" -> f.mix("tuff", "andesite", 12, "cobblestone", 12, "tuff_bricks", 7);
-            case "cobbled_deepslate" -> f.mix("cobbled_deepslate", "deepslate_bricks", 7, "tuff", 8);
-            case "sandstone" -> f.mix("sandstone", "smooth_sandstone", 14, "cut_sandstone", 12);
-            case "red_sandstone" -> f.mix("red_sandstone", "smooth_red_sandstone", 14, "cut_red_sandstone", 12);
-            case "mud_brick" -> f.mix("mud_bricks", "packed_mud", 22);
-            default -> f.mix("cobblestone", "stone", 9, "andesite", 14, "mossy_cobblestone", moss);
-        };
-        plinth = main.equals("cobblestone") && !p.arid() ? f.mix(main, "mossy_cobblestone", 14 + age * 20, "andesite", 12) : stone;
-        quoin = Frame.plain(p.dressed());
+        stone = weathered(Stonework.Use.RUBBLE, Stonework.Form.FULL, 0);
+        plinth = stone;
+        quoin = weathered(Stonework.Use.DRESSED, Stonework.Form.FULL, 0.3);
+        lintel = weathered(Stonework.Use.DRESSED, Stonework.Form.FULL, 0.9);
         stoneStair = p.rubbleStairs();
         stoneSlab = p.rubbleSlab();
         stoneWall = p.rubbleWall();
+    }
+
+    /** Masonry at its place in the world; {@code weak}: more cracks (corners, beside openings). */
+    Paint weathered(Stonework.Use use, Stonework.Form form, double weak) {
+        double upkeep = wealth / 2.0;
+        return (x, y, z) -> {
+            Direction out = k.world(f.looks);
+            boolean roof = use == Stonework.Use.TILE;
+            double damp = Stonework.damp(p, roof ? 1 : Math.max(0, y), out, !roof && y >= 2 && !flat, 99) * (roof ? 0.03 + 0.57 * age * age : 0.12 + 0.88 * age) * (1.1 - 0.35 * upkeep);
+            double wear = Math.max(Stonework.wear(age, upkeep, y <= 0), weak * age);
+            return Stonework.block(p, use, form, k.worldX(x, z), k.s.groundY() + y, k.worldZ(x, z), Math.max(0, y), damp, wear);
+        };
     }
 
     static String name(BlockState s) {
@@ -176,13 +181,19 @@ final class Look {
 
     /** Reed or straw: grey-gold, paler when new. */
     private Cover thatch(BlockState soffit) {
-        return age < 0.3 ? cover("birch", "birch_planks", soffit, "oak", 5) : cover("oak", "oak_planks", soffit, "birch", 3);
+        return age < 0.25 ? cover("birch", "birch_planks", soffit) : cover("oak", "oak_planks", soffit);
     }
 
-    /** Clay tiles: brick red, darkened with age, or fresh orange ones on rich houses. */
+    /** Clay tiles as they weather: patches of paler and browner ones, moss on the shaded side where it is wet. */
+    private Cover clay(BlockState soffit) {
+        return new Cover(weathered(Stonework.Use.TILE, Stonework.Form.SLAB, 0), weathered(Stonework.Use.TILE, Stonework.Form.STAIRS, 0), weathered(Stonework.Use.TILE, Stonework.Form.FULL, 0), soffit);
+    }
+
+    /** Tiled roof: weathered brick red, or fresh orange tiles on a new rich house. */
     private void tiles(BlockState soffit) {
-        boolean fresh = wealth == 2 && age < 0.4;
-        tile = fresh ? cover("waxed_cut_copper", "waxed_cut_copper", soffit) : cover("brick", "bricks", soffit, "granite", 1 + age * 7);
+        boolean fresh = wealth == 2 && age < 0.3;
+        tile = fresh ? cover("waxed_cut_copper", "waxed_cut_copper", soffit, "waxed_exposed_cut_copper", age * 40)
+                : clay(soffit);
     }
 
     private void glass(boolean white) {
@@ -206,15 +217,16 @@ final class Look {
         hip = 1;
         boolean white = wealth > 0 && k.chance(0.75);
         if (white) {
-            stone = f.mix("polished_diorite", "diorite", 13, "stone_bricks", 4 + age * 5);
-            quoin = Frame.plain(B("polished_diorite"));
+            stone = f.mix("polished_diorite", "diorite", 16 + age * 14);
+            plinth = p.rock() == com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.LIMESTONE ? stone : plinth;
+            quoin = lintel = Frame.plain(B("polished_diorite"));
             stoneStair = B("diorite_stairs");
             stoneSlab = B("diorite_slab");
             stoneWall = B("diorite_wall");
         }
         if (age > 0.5 || wealth == 0) {   // close-set thin timbers, weathered
             lattice = B("ladder");
-            infill = f.mix("calcite", "diorite", 12 + age * 12);
+            infill = f.mix("calcite", "smooth_quartz", 25);
         } else {
             lattice = B("dark_oak_fence");
             infill = f.mix("smooth_quartz", "calcite", 20 + age * 30);
@@ -229,7 +241,7 @@ final class Look {
         timber("dark_oak", "dark_oak");
         rubble();
         above = k.chance(0.8) ? Wall.BOARDS : Wall.PLASTER;
-        if (above == Wall.PLASTER) { infill = f.mix("calcite", "diorite", age * 8); infillSlab = B("smooth_quartz_slab"); }
+        if (above == Wall.PLASTER) { infill = f.mix("calcite", "smooth_quartz", 18); infillSlab = B("smooth_quartz_slab"); }
         single = k.chance(0.5) ? Wall.STONE : Wall.BOARDS;
         hip = 0.4;
         glass(k.chance(0.35));
@@ -245,7 +257,7 @@ final class Look {
         timber(k.chance(0.7) ? "dark_oak" : "spruce", "spruce");
         rubble();
         above = wealth == 0 || k.chance(0.25) ? Wall.BRICK : Wall.PLASTER;
-        infill = above == Wall.BRICK ? f.mix("bricks", "mud_bricks", 10 + age * 22) : wealth == 2 ? f.mix("smooth_quartz") : f.mix("calcite", "diorite", age * 8);
+        infill = above == Wall.BRICK ? f.mix("bricks", "mud_bricks", 10 + age * 22) : wealth == 2 ? f.mix("smooth_quartz") : f.mix("calcite", "smooth_quartz", 18);
         infillSlab = B(above == Wall.BRICK ? "brick_slab" : "smooth_quartz_slab");
         hip = 0.65;
         glass(false);
@@ -280,7 +292,7 @@ final class Look {
         pitch = 2;
         hip = 0.75;
         glass(false);
-        tile = wealth == 2 && k.chance(0.6) ? cover("brick", "bricks", B("oak_slab"), "granite", 1 + age * 7) : thatch(B("oak_slab"));
+        tile = wealth == 2 && k.chance(0.6) ? clay(B("oak_slab")) : thatch(B("oak_slab"));
         chimneys("smooth_quartz", "diorite_wall", "brick_slab");
         shutter = B(k.pick("warped_trapdoor", "warped_trapdoor", "oak_trapdoor", "spruce_trapdoor"));
         if (shutter.is(B("warped_trapdoor").getBlock())) door = B("warped_door");

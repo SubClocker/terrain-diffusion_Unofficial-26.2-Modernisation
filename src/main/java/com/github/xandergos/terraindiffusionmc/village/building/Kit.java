@@ -147,6 +147,13 @@ final class Kit {
         return switch (vf) { case EAST -> vz + x; case SOUTH -> vz + d - 1 - z; case WEST -> vz + w - 1 - x; default -> vz + z; };
     }
 
+    /** World position of a cell of the current view, and a direction of the view turned to the world. */
+    int worldX(int x, int z) { return s.worldX(plotX(x, z), plotZ(x, z)); }
+
+    int worldZ(int x, int z) { return s.worldZ(plotX(x, z), plotZ(x, z)); }
+
+    Direction world(Direction d) { return d == null ? null : c.turn(vr.rotate(d)); }
+
     /** Natural ground (walking level) under a cell of the current view, relative to the floor. */
     int ground(int x, int z) { return s.terrain(plotX(x, z), plotZ(x, z)); }
 

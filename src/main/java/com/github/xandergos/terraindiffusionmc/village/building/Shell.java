@@ -135,7 +135,7 @@ final class Shell {
                 if (!l0 && !(i > 1 && win[i - 2])) a.put(i - 1, y, 1, Kit.shutter(l.shutter, Direction.NORTH));
                 if (!r0) a.put(i + 1, y, 1, Kit.shutter(l.shutter, Direction.NORTH));
             }
-            if (w == Wall.STONE) { a.set(i, wy + wh, 0, l.quoin.at(0, 0, 0)); }
+            if (w == Wall.STONE) a.paint(i, wy + wh, l.lintel);
             if (w == Wall.MUD && wy + wh <= y1) a.set(i, wy + wh, 0, Frame.log(l.post, Direction.Axis.X));
         }
     }

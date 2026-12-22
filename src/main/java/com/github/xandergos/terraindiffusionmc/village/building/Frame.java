@@ -97,7 +97,7 @@ final class Frame {
             if (a >= 0 && b >= 0 && a < k.w && b < k.d + k.garden && k.free(a, y, b)) k.set(a, y, b, s.rotate(r));
         }
 
-        void paint(int i, int y, Paint p) { k.set(px(i, 0), y, pz(i, 0), p.at(px(i, 0), y, pz(i, 0)).rotate(r)); }
+        void paint(int i, int y, Paint p) { looks = out; k.set(px(i, 0), y, pz(i, 0), p.at(px(i, 0), y, pz(i, 0)).rotate(r)); looks = null; }
 
         boolean free(int i, int y, int o) { return k.free(px(i, o), y, pz(i, o)); }
 
@@ -116,7 +116,10 @@ final class Frame {
         return (x, y, z) -> s;
     }
 
-    /** A main material with a few others strewn in: {@code share} per cent of each, chosen by place. */
+    /** The side the cell being painted looks to (in the current view's frame), for {@link Paint}s that weather; null: unknown. */
+    Direction looks;
+
+    /** A main material with patches of others: {@code share} per cent of each, a few blocks wide, soft at the edges. */
     Paint mix(String main, Object... others) {
         BlockState m = B(main);
         BlockState[] o = new BlockState[others.length / 2];
@@ -127,8 +130,11 @@ final class Frame {
             q[i] = s += ((Number) others[2 * i + 1]).doubleValue() / 100;
         }
         return (x, y, z) -> {
-            double h = k.h(x * 3 + 1, y * 5 + 2, z * 7 + 3);
-            for (int i = 0; i < o.length; i++) if (h < q[i]) return o[i];
+            int wx = k.worldX(x, z), wy = k.s.groundY() + y, wz = k.worldZ(x, z);
+            for (int i = 0; i < o.length; i++) {
+                double share = i == 0 ? q[0] : q[i] - q[i - 1];
+                if (Stonework.patch(wx, wy, wz, 4, 2, 61 + 7 * i) < share * (0.7 + 0.6 * Stonework.hash(wx, wy, wz, 3))) return o[i];
+            }
             return m;
         };
     }
@@ -267,6 +273,7 @@ final class Frame {
                 int[] c = f.get(key(x, z));
                 if (c == null) continue;
                 int lo = c[0], y = Math.floorDiv(lo, 2);
+                looks = c[2] < 0 ? null : Direction.from2DDataValue(c[2]).getOpposite();
                 Cover m = edge.contains(key(x, z)) ? cover.verge : cover;
                 if (c[1] == 2) k.set(x, y, z, stair(m.stair.at(x, y, z), Direction.from2DDataValue(c[2]), false));
                 else k.set(x, y, z, (lo & 1) == 0 ? bottom(m.slab.at(x, y, z)) : top(m.slab.at(x, y, z)));
@@ -279,6 +286,7 @@ final class Frame {
                 k.roofBottom.merge(ck(x, z), Math.min(lo, low), Math::max);
                 k.roofTop.merge(ck(x, z), lo + c[1], Math::max);
             }
+        looks = null;
     }
 
     /** A round roof: a cone of {@code pitch} half blocks per block over a circle, from its eave at row {@code base}. */

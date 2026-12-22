@@ -24,8 +24,18 @@ import net.minecraft.world.level.block.state.BlockState;
  * @param wooded the country round is wooded (timber quays and fences rather than stone)
  * @param rock   the rock province it stands on ({@code BiomeClassifier.province}): rubble and dressed stone come from it
  * @param tradition how people build here
+ * @param wet    how damp the climate keeps walls, 0..1 (moss, see {@link Stonework})
+ * @param south  south of the equator: the shaded side of a wall is its south side
  */
-public record Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded, Province rock, Tradition tradition) {
+public record Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded, Province rock, Tradition tradition, float wet, boolean south) {
+
+    /** A palette with the usual dampness of its tradition, north of the equator. */
+    public Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded, Province rock, Tradition tradition) {
+        this(wood, stone, arid, cold, wooded, rock, tradition, switch (tradition) {
+            case WET_HILLS -> 0.9f; case TROPICS -> 0.95f; case COAST, HIGHLAND -> 0.6f; case BOREAL -> 0.5f; case INLAND -> 0.4f;
+            case STEPPE -> 0.12f; case SAVANNA -> 0.08f; case DESERT -> 0f;
+        }, false);
+    }
 
     /** A palette without a rock map or a climate behind it. */
     public Palette(String wood, String stone, boolean arid, boolean cold, boolean wooded) {
@@ -40,7 +50,7 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
             case SANDSTONE -> stone.equals("red_sandstone") ? "red_sandstone" : "sandstone";
             case VOLCANIC -> stone.equals("deepslate") ? "cobbled_deepslate" : "tuff";
             case GRANITE -> "andesite";
-            case SOFT_SEDIMENT -> arid ? "mud_brick" : "cobblestone";
+            case SOFT_SEDIMENT -> arid ? "mud_brick" : "brick";   // no stone within carting distance
             default -> !arid ? "cobblestone" : stone.equals("mud_bricks") ? "mud_brick" : stone.equals("sandstone") ? "sandstone" : "cobblestone";
         };
     }
@@ -162,6 +172,11 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
      * @param coast     the settlement stands on the sea
      */
     public static Palette of(TDBiome biome, float tAnn, float warmMonth, float hi, float pick, Province rock, boolean coast) {
+        return of(biome, tAnn, warmMonth, hi, pick, rock, coast, false);
+    }
+
+    /** The same, {@code south} of the equator or not. */
+    public static Palette of(TDBiome biome, float tAnn, float warmMonth, float hi, float pick, Province rock, boolean coast, boolean south) {
         TDBiome.Group g = biome == null ? TDBiome.Group.PLAINS : biome.base().group;
         String path = biome == null ? "" : biome.base().path;
         boolean arid = hi < 0.45f, cold = tAnn < 5f;
@@ -183,6 +198,9 @@ public record Palette(String wood, String stone, boolean arid, boolean cold, boo
         else stone = pick < 0.55f ? "cobblestone" : "stone_bricks";
         if (rock == Province.VOLCANIC && !(arid && tAnn > 15f)) stone = pick < 0.4f ? "deepslate" : "tuff_bricks";
         if (rock == Province.SANDSTONE && path.matches(".*(badlands|canyon|painted|slickrock).*")) stone = "red_sandstone";
-        return new Palette(wood, stone, arid, cold, wooded, rock, Tradition.of(biome, tAnn, warmMonth, hi, coast));
+        // moss needs moisture through the year, some warmth, and thrives in sea air
+        float wet = Math.max(0f, Math.min(1f, (hi - 0.4f) / 0.95f)) * Math.max(0.3f, Math.min(1f, (warmMonth - 1f) / 10f));
+        if (coast) wet = Math.min(1f, wet * 1.15f + 0.05f * Math.min(1f, hi));
+        return new Palette(wood, stone, arid, cold, wooded, rock, Tradition.of(biome, tAnn, warmMonth, hi, coast), wet, south);
     }
 }

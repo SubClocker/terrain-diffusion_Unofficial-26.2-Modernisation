@@ -6,8 +6,6 @@ import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 
-import java.util.ArrayList;
-import java.util.List;
 
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.B;
 import static com.github.xandergos.terraindiffusionmc.village.building.Kit.bottom;
@@ -47,18 +45,14 @@ final class Yard {
     /** A rubble wall with tile or stone coping along a row of cells, following the ground. */
     void wall(int x0, int z0, int x1, int z1, int high) {
         int dx = Integer.signum(x1 - x0), dz = Integer.signum(z1 - z0), n = Math.max(Math.abs(x1 - x0), Math.abs(z1 - z0));
-        Direction across = dx != 0 ? Direction.NORTH : Direction.EAST;
         for (int i = 0; i <= n; i++) {
             int x = x0 + dx * i, z = z0 + dz * i, y = y(x, z);
             if (!k.free(x, y, z)) continue;
-            for (int j = -1; j < high; j++) k.set(x, y + j, z, j == 0 ? l.plinth.at(x, j, z) : l.stone.at(x, j, z));
-            k.set(x, y + high, z, coping(across));
+            int wx = k.worldX(x, z), wy = k.s.groundY() + y, wz = k.worldZ(x, z);
+            double age = 0.15 + 0.85 * l.age, wear = Stonework.wear(age, l.wealth / 2.0, i == 0 || i == n);
+            for (int j = -1; j < high; j++) k.set(x, y + j, z, Stonework.block(l.p, Stonework.Use.RUBBLE, Stonework.Form.FULL, wx, wy + j, wz, Math.max(0, j), age * Stonework.damp(l.p, Math.max(0, j), null, j == high - 1, 99), wear));
+            k.set(x, y + high, z, Stonework.coping(l.p, wx, wy + high, wz, age * Stonework.damp(l.p, 1, null, false, 99), wear));
         }
-    }
-
-    private BlockState coping(Direction across) {
-        boolean clay = !l.flat && l.t != Tradition.HIGHLAND && l.t != Tradition.BOREAL && l.t != Tradition.SAVANNA && l.t != Tradition.TROPICS;
-        return bottom(clay ? B("brick_slab") : l.stoneSlab);
     }
 
     /** A roofed double gate in a wall along x at row z: pillars, plank doors, lintel, a little tiled saddle roof. */
@@ -219,15 +213,13 @@ final class Yard {
 
     // ================================================================================================= the garden behind a house
 
-    /** Fills the garden rows behind the building: enclosure, beds, a tree, washing, a woodpile; by size and habit. */
+    /**
+     * Fills the garden rows behind the building: beds, a tree, washing, hens. The outermost ring stays empty: the wall, hedge or
+     * fence on it belongs to both neighbours and is drawn with the streets.
+     */
     void garden() {
         int g = k.garden, w = k.w, z0 = k.d, z1 = k.d + g - 1;
         if (g < 3) return;
-        boolean stone = l.t == Tradition.COAST || l.t == Tradition.HIGHLAND || l.t == Tradition.DESERT || l.t == Tradition.SAVANNA || l.t == Tradition.INLAND && l.wealth == 2;
-        // enclosure on the two sides and the back
-        for (int z = z0; z <= z1; z++) for (int x : new int[]{0, w - 1}) edge(x, z, stone, x, z - 1, x, z + 1);
-        for (int x = 1; x < w - 1; x++) edge(x, z1, stone, x - 1, z1, x + 1, z1);
-        List<Runnable> parts = new ArrayList<>();
         int mid = w / 2, a = 2, b = mid - 1, c = mid + 1, e = w - 3;
         boolean flip = k.chance(0.5);
         int bx0 = flip ? c : a, bx1 = flip ? e : b, ox0 = flip ? a : c, ox1 = flip ? b : e;
@@ -246,11 +238,4 @@ final class Yard {
         }
     }
 
-    private void edge(int x, int z, boolean stone, int ax, int az, int bx, int bz) {
-        int y = y(x, z), t = y;
-        if (!k.free(x, y, z)) return;
-        if (in(ax, az)) t = Math.max(t, y(ax, az));
-        if (in(bx, bz)) t = Math.max(t, y(bx, bz));
-        for (int j = y; j <= Math.min(t, y + 3); j++) k.set(x, j, z, stone ? l.stoneWall : l.fence);
-    }
 }
