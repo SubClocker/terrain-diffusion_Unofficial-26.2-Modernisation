@@ -75,7 +75,7 @@ final class KeptTrees {
 
     /** Trees that can stand for each other. */
     private static final Things.Tree[][] LIKE = {
-            {Things.Tree.APPLE, Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.ALMOND, Things.Tree.FIG, Things.Tree.ORANGE, Things.Tree.HAZEL, Things.Tree.OLIVE},
+            {Things.Tree.APPLE, Things.Tree.PEAR, Things.Tree.CHERRY, Things.Tree.MULBERRY, Things.Tree.ALMOND, Things.Tree.FIG, Things.Tree.ORANGE, Things.Tree.HAZEL, Things.Tree.OLIVE, Things.Tree.FRUIT},
             {Things.Tree.POPLAR, Things.Tree.CYPRESS, Things.Tree.PINE, Things.Tree.STONE_PINE, Things.Tree.BIRCH, Things.Tree.PALM, Things.Tree.COCONUT},
             {Things.Tree.LINDEN, Things.Tree.PLANE, Things.Tree.OAK, Things.Tree.WALNUT, Things.Tree.CHESTNUT, Things.Tree.BIRCH, Things.Tree.ACACIA, Things.Tree.SHADE}};
 
@@ -125,7 +125,7 @@ final class KeptTrees {
         while (full > lowest && f.crown(full, f.radiusOpen) > wide) full = Math.max(lowest, full * 0.95f);
         boolean stout = p.old() && full < 0.8f * f.hLo && f.arch == TreeForm.Arch.SPREADING;
         // trained against a wall: as high as the eaves let it, never long in the stem
-        if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.3f, 3.3f + 1.4f * (float) u);
+        if (p.use() == Things.Use.WALL) full = Math.min(p.room() - 0.2f, 3.3f + 1.4f * (float) u);
         float height = full, years;
         if (p.age() == Things.Age.YOUNG) {
             height = Math.max(Math.min(full, 2.5f), full * (float) (0.4 + 0.25 * v));

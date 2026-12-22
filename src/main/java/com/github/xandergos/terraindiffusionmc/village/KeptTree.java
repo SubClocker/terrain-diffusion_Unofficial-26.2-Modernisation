@@ -133,8 +133,9 @@ public final class KeptTree {
         return k;
     }
 
-    /** A small tree in a house garden or a corner of a yard: a crown five blocks wide at the most; null: none grows there. */
+    /** A small tree in a house garden or a corner of a yard: a crown five blocks wide at the most; null: none grows there, or trees are made of blocks. */
     public static KeptTree garden(int x, int y, int z, Tradition of, long seed) {
+        if (!living()) return null;
         double u = SettlementIndex.unit(SettlementIndex.mix(seed, x, z));
         Things.Tree kind = switch (of) {
             case TROPICS -> Things.Tree.ORANGE;

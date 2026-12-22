@@ -228,12 +228,15 @@ final class PlanTrees {
                         BuildingCatalogue.place(q.site(t, f.p.palette, f.p.targetBuildings), look);
                     }
                     if (!before(look, x, z, d, y, in) || !before(look, x + sx, z + sz, d, y, in) || !before(look, x - sx, z - sz, d, y, in)) continue;
-                    int top = 4;
-                    while (top < 6 && look.get(x, y + top, z).isAir()) top++;
                     double v = u(q.seed, 8);
                     Things.Tree k = tr == Tradition.COAST || tr == Tradition.DESERT ? v < 0.4 ? Things.Tree.FIG : v < 0.7 ? Things.Tree.ORANGE : Things.Tree.PEAR
                             : tr == Tradition.TROPICS || tr == Tradition.SAVANNA ? Things.Tree.ORANGE : v < 0.55 ? Things.Tree.PEAR : v < 0.8 ? Things.Tree.APPLE : Things.Tree.CHERRY;
                     int l0 = before(look, x - 2 * sx, z - 2 * sz, d, y, in) ? 2 : 1, h0 = before(look, x + 2 * sx, z + 2 * sz, d, y, in) ? 2 : 1;
+                    // up to the eaves, and not before the windows of the floor above
+                    int top = 3;
+                    for (boolean on = true; on && top < 6; top += on ? 1 : 0)
+                        for (int i = -l0; i <= h0; i++)
+                            if (!look.get(x + i * sx, y + top, z + i * sz).isAir() || !look.get(x + i * sx - d.getStepX(), y + top, z + i * sz - d.getStepZ()).isSolidRender()) on = false;
                     KeptTree w = KeptTree.wall(x, y, z, k, ns, l0, h0, top, SettlementIndex.mix(seed, x, z), KeptTree.climate(x, z));
                     if (w == null) return;
                     for (int i = -l0; i <= h0; i++) l.take(x + i * sx, z + i * sz);
