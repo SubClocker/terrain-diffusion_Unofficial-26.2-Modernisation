@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.weather.Seasons;
 import com.github.xandergos.terraindiffusionmc.world.AzonalBiomeToggles;
 import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
@@ -720,8 +721,8 @@ public final class BiomeClassifier {
      * comes from latitude and continentality.
      */
     static float correctedSeasonality(float sdRaw, float t, float dry) {
-        // a planet's climate is its own (PlanetMap#correction puts it back after the model): it has no such bias
-        if (WorldPlanet.active()) return Math.max(0.4f, sdRaw);
+        float own = Seasons.ownSd(sdRaw);   // a planet's climate has no such bias
+        if (!Float.isNaN(own)) return own;
         float bias = Math.min(4.5f, Math.max(0f, 0.25f * (t - 2f)));
         if (dry < 0.5f) bias *= 0.3f;
         else if (dry < 1.0f) bias *= 0.7f;
