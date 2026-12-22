@@ -75,7 +75,7 @@ final class QuayLife {
 
     private boolean is(int a, int k) {
         byte b = l.at(x(a, k), z(a, k));
-        return q.at(a) && (b == Layout.QUAY || b == Layout.QUAY_EDGE) && !l.taken(x(a, k), z(a, k));
+        return q.at(a) && (b == Layout.QUAY || b == Layout.QUAY_EDGE) && !l.taken(x(a, k), z(a, k)) && !f.over(x(a, k), z(a, k));
     }
 
     /** Whether {@code len} by {@code deep} columns are free from row {@code back} on, level, with room to pass behind. */

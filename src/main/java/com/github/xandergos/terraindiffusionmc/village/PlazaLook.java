@@ -924,6 +924,7 @@ final class PlazaLook {
                             if (rr < R + 0.4) best = (int) Math.floor(rr + 0.3);
                         }
                         if (e == 0) flag(x, z);
+                        else if (best == R) drain(x, z);   // the rim of each scale
                         else if ((best & 1) == 0) other(x, z);
                         else sett(x, z);
                     }

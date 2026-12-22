@@ -244,8 +244,9 @@ public final class SettlementPlanner {
                     if (e - a >= 5) {
                         int k = e - a + 1;
                         double[] x = new double[k], z = new double[k], y = new double[k];
-                        for (int c = 0, w = q.mid(a); c < k; c++) {
-                            w = clear(q, a + c, w);
+                        int[] row = rows(q, a, e);
+                        for (int c = 0; c < k; c++) {
+                            int w = row[c];
                             x[c] = q.px(a + c, w) + 0.5;
                             z[c] = q.pz(a + c, w) + 0.5;
                             y[c] = l.lv[t.near(q.px(a + c, w), q.pz(a + c, w))] / 2.0;
@@ -257,19 +258,43 @@ public final class SettlementPlanner {
             return p;
         }
 
-        /** The row of a quay to walk in at {@code a}: beside what stands on it, near the middle and near the row before. */
-        private int clear(Quay q, int a, int last) {
-            int best = q.mid(a);
-            double bc = 1e9;
-            for (int w = q.frontAt(a) - q.deep + 1; w < q.frontAt(a); w++) {
-                boolean free = true;
-                for (int d = -1; d <= 1; d++) free &= l.walkable(q.px(a + d, w), q.pz(a + d, w)) && !l.taken(q.px(a + d, w), q.pz(a + d, w));
-                double c = (free ? 0 : 20) + 0.5 * Math.abs(w - q.mid(a)) + Math.abs(w - last);
-                if (c >= bc) continue;
-                bc = c;
-                best = w;
+        /** The rows of a quay to walk in from {@code a} to {@code e}: beside what stands on it, near the middle, and one row to the side at a time. */
+        private int[] rows(Quay q, int a, int e) {
+            int k = e - a + 1, m = q.deep;   // row j lies at mid + j - m / 2
+            double[][] shut = new double[k][m];
+            for (int i = 0; i < k; i++) for (int j = 0; j < m; j++) {
+                int w = q.mid(a + i) + j - m / 2, x = q.px(a + i, w), z = q.pz(a + i, w);
+                shut[i][j] = w >= q.frontAt(a + i) || !t.in(x, z) || !l.walkable(x, z) ? 60 : l.taken(x, z) ? 40 : 0;
             }
-            return best;
+            double[] c = new double[m];
+            byte[][] from = new byte[k][m];
+            for (int i = 0; i < k; i++) {
+                double[] o = c;
+                c = new double[m];
+                for (int j = 0; j < m; j++) {
+                    double least = i == 0 ? 0 : 1e9;
+                    int best = j;
+                    // to the side only where neither corner is in the way; the rows shift with the front of the quay
+                    for (int d = -1; d <= 1 && i > 0; d++) {
+                        int p = j + d;
+                        if (p < 0 || p >= m) continue;
+                        double v = o[p] + (d == 0 ? 0 : 0.7 + 0.5 * (shut[i][p] + shut[i - 1][j]));
+                        if (v >= least) continue;
+                        least = v;
+                        best = p;
+                    }
+                    from[i][j] = (byte) best;
+                    c[j] = least + 0.4 * Math.abs(j - m / 2) + shut[i][j];
+                }
+            }
+            int[] w = new int[k];
+            int j = 0;
+            for (int o = 1; o < m; o++) if (c[o] < c[j]) j = o;
+            for (int i = k - 1; i >= 0; i--) {
+                w[i] = q.mid(a + i) + j - m / 2;
+                j = from[i][j];
+            }
+            return w;
         }
 
         private List<BuildingSite> sites(List<Plot> ps, int n) {

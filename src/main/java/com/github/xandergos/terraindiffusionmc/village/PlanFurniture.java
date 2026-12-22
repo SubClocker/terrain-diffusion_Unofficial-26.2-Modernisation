@@ -561,11 +561,19 @@ abstract class PlanFurniture extends PlanSquares {
     /** What the squares look like; they are paved last. */
     private final List<PlazaLook> looks = new ArrayList<>();
 
-    /** Columns of the ways over the squares, kept free by all that comes after. */
+    /** Columns of the ways over squares and quays, kept free by all that comes after. */
     private boolean[] over;
+
+    boolean over(int x, int z) {
+        return over != null && t.in(x, z) && over[t.i(x, z)];
+    }
 
     void squareThings(int n) {
         over = new boolean[l.kind.length];
+        // where a street comes out on a quay, its last blocks
+        for (Way w : ways) for (int i = 0; i < w.r.n; i++) if (l.at((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i])) == Layout.QUAY)
+            for (int z = (int) Math.floor(w.r.z[i] - 1.5); z <= w.r.z[i] + 1.5; z++)
+                for (int x = (int) Math.floor(w.r.x[i] - 1.5); x <= w.r.x[i] + 1.5; x++) if (l.at(x, z) == Layout.QUAY && Math.hypot(x + 0.5 - w.r.x[i], z + 0.5 - w.r.z[i]) < 1.5) over[t.i(x, z)] = true;
         for (Plaza q : plazas) {
             PlazaLook k = new PlazaLook(this, q, n);
             looks.add(k);
