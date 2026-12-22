@@ -51,7 +51,7 @@ final class Life {
             int di = door - low.x0();
             if (k.roll(63) < 0.22 && (l.t == Tradition.COAST || l.t == Tradition.INLAND || l.t == Tradition.WET_HILLS || l.t == Tradition.STEPPE)) pergola(front, di);
             trade(front, low);
-            if (l.wealth > 0 && l.repair > 1 && k.roll(64) < (l.flat ? 0.12 : 0.42)) sills(high, row);
+            if (l.wealth > 0 && l.repair > 1 && k.roll(64) < (l.flat ? 0.12 : l.wealth == 2 ? 0.75 : 0.42)) sills(high, row);
             else if (k.roll(64) > 0.86) airing(high, row);
             if (l.wealth > 0) lamp(front, di);
             if (k.s.type() == BuildingType.SHOP_HOUSE) awning(front, di);

@@ -129,6 +129,18 @@ public enum BuildingType {
     /** Tents of a company behind ditch and palisade, on open ground away from the houses. */
     ARMY_CAMP(Siting.EDGE, 6, sizes(23, 21), sleeps(6), plot(0, 0, false, 'F')),
 
+    // ---- lights for ships -------------------------------------------------------------------------------------------
+    /** Light on a headland or a flat shore with its keepers' house and yard: the front looks inland, the back to the sea ({@link BuildingSite#light} sets the height). */
+    LIGHTHOUSE(Siting.HIGH_EDGE, 32, sizes(19, 26, 27, 28, 21, 18, 11, 14), sleeps(2, 4, 2, 0), plot(1, 0, false, (char) 0)),
+    /** Small light on the head of a pier or beside a harbour mouth: a tower, a lantern house, a timber frame. */
+    HARBOUR_LIGHT(Siting.RIVER_BANK, 16, sizes(7, 7, 7, 7, 5, 5), sleeps(0, 0, 0), plot(0, 0, false, (char) 0)),
+    /** Tower on a rock in the sea with its rooms one above the other. Stands on masonry of its own, the ground level one block above the water, steps to the boat in front. */
+    ROCK_LIGHT(Siting.RIVER_BANK, 32, sizes(13, 15), sleeps(1), plot(0, 0, false, (char) 0)),
+    /** Fire on a stone drum or a timber frame, on a poor coast. */
+    BEACON(Siting.HIGH_EDGE, 9, sizes(7, 9, 7, 9), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+    /** Short stone quay with steps and crane, or a slip with its boat: the front on the land, the ground level one block above the water. */
+    LANDING(Siting.RIVER_BANK, 7, sizes(9, 13, 9, 13), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+
     // ---- street furniture with a footprint --------------------------------------------------------------------------
     MARKET_STALL(Siting.SQUARE, 3, sizes(3, 3, 5, 3), sleeps(0, 0), plot(0, 0, false, 'F')),
     WELL(Siting.SQUARE, 5, sizes(3, 3, 5, 5), sleeps(0, 0), plot(0, 0, false, (char) 0));
@@ -243,6 +255,9 @@ public enum BuildingType {
             default -> false;
         };
     }
+
+    /** Stands on foundations of its own in the water or on a rock, so its plot is not levelled for it. */
+    public boolean ownGround() { return this == ROCK_LIGHT || this == LANDING; }
 
     /** Counted as a building of the settlement's size (street furniture and yard sheds are not). */
     public boolean counts() {

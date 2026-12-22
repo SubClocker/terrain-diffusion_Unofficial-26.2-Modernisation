@@ -143,6 +143,8 @@ public class SettlementListCheck {
         Path tmp = Files.createTempDirectory("settlements");
         try {
             game(Path.of(args[0]));
+            // no river courses: those of the world would load the terrain models
+            SiteFeature.source = (ci0, cj0, ci1, cj1) -> new com.github.xandergos.terraindiffusionmc.hydro.RiverRouter.CellRivers[0];
             run(tmp.resolve("list"));
         } finally {
             SettlementIndex.close();

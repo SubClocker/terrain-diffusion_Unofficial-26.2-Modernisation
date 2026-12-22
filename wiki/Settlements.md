@@ -1,9 +1,9 @@
 # Settlements
 
 Terrain Diffusion worlds do not generate vanilla villages. The mod places its own settlements instead: hamlets of 3
-buildings up to villages of about 50, sited by how livable the land is, laid out on the real terrain, and built from
-procedurally drawn buildings in a regional style. Where settlements are meant to be is decided from the coarse terrain
-and climate the world already has. Where exactly one stands, and how large it can be, is decided from the finished
+buildings up to towns of 100, sited by how livable the land is and by what a founder looks for (a river, a harbour),
+laid out on the real terrain, and built from procedurally drawn buildings in a regional style. Where settlements are
+meant to be is decided from the coarse terrain, climate and rivers the world already has. Where exactly one stands, and how large it can be, is decided from the finished
 ground once the land around it is made.
 
 ## Where settlements are
@@ -31,6 +31,40 @@ ground once the land around it is made.
 - Buildings never stand in water, on cliffs or cut more than 3 blocks into a slope (6 for root cellars, which are dug
   into it).
 - **Neighbours** keep apart: each settlement may only move on its own side of the half-way line to the next one.
+
+## Towns and ports
+
+Villages and hamlets fill the good land. Towns are founded for a place. In every square of 7.68 km the mod asks what
+would draw people there, and gives each reason a worth:
+
+| Reason | Worth |
+|---|---|
+| River mouth | 0.45 to 0.95, more by a larger river |
+| Confluence | 0.35 to 0.85, more where both rivers are large |
+| Harbour on the open coast | 0.25 to 0.70, most in a sheltered bay |
+| Bank of a river | 0.12 to 0.50 |
+| Foot of the mountains, with a plain on the other side | up to 0.35 |
+| Outlet of a lake, head of navigation | by the size of the river |
+
+- Several reasons in one square add up. Steep land lowers the worth, and so does land that feeds nobody.
+- **Size.** The better the place, the likelier a town and the larger it is, from 8 to 100 buildings. A large town needs
+  the country round it: one of 100 buildings has no larger one within about 60 km, one of 25 within about 30 km. That
+  leaves a few large towns, more small ones and many villages.
+- **By the water.** On the finished ground a town moves to the feature it was founded for: its middle stands about 35
+  blocks from the edge of the river, above the height the river rises to in a flood, and not on a cliff above it.
+- **Harbours on warm coasts** live from trade, fishing and the farmland behind them together. Unlike the fishing places
+  of the cold coasts they have roads and fields. Where grain fails, a coast still has its fishing places.
+- **The number of ports is a choice of the mod**, not a figure from the real world: about 7 for every 100 km of coast
+  (counted in steps of 3.84 km), 1.5 of them with at least 15 buildings, in a sample of 3.5 million km2 of an endless
+  world.
+
+All the worths, sizes and distances here are design values of the mod as well. They follow the reasons towns are usually
+founded for, but no figure is taken from a source.
+
+**The list is kept.** The first time a part of the world is needed, the list of its settlements is worked out and saved
+in the world's folder, `terrain-diffusion/settlements`, one small file (about 2.5 KB) for every 32,768 x 32,768 blocks at
+scale 8. A town therefore stays where it is when you change the graphics card or its driver. The list depends only on
+the seed and the world settings, not on what was explored before. A damaged or missing file is worked out again.
 
 ## Cold coasts and grassland
 
@@ -201,8 +235,10 @@ removed, and travellers saved with a world are removed when they load (their tri
 | `worldgen.village_roads` | `true` | Roads between settlements |
 | `worldgen.travellers` | `true` | Travellers on the roads near players |
 
-`/td-village` reports the nearest settlement: where it is, how many buildings, how suitable the site is, its footprint
-and whether it has been generated yet. It only searches the settlement list and never generates terrain.
+`/td-village` reports the nearest settlement: where it is, how many buildings, what it lives from and why it was founded,
+how suitable the site is, its footprint and whether it has been generated yet. It only searches the settlement list and
+never generates terrain. In new country the answer can take a moment; the game goes on meanwhile, and the search stops
+after a few unknown parts of the world.
 `/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
 counts the travellers on the roads and what became of them.
 
