@@ -1,0 +1,111 @@
+/*
+    Terrain Diffusion (added to a local copy of Photon by the mod's patcher).
+    The surface of running water: it moves at the river's own speed and direction (uRiverTex, from the hydraulics that
+    also push swimmers), and its look follows from that speed.
+
+      - Boils and ripples ride on the water: noise carried along with the flow. The flow differs from place to place, so
+        the pattern would shear without end; two copies half a cycle apart, each started afresh while the other shows,
+        keep it whole (Max and Becker 1995; Vlachos 2010's flow maps), with a new pattern each cycle.
+      - Standing waves stay in place while the water runs through them: over riffles and in rapids, their length is that of
+        a wave which the current just holds, 2 pi v^2 / g (0.6 m at 1 m/s, 2.6 m at 2 m/s).
+      - White water where it runs fast or drops a step, in shreds that the current draws out and carries off.
+*/
+#if !defined TD_PHOTON_RIVER_INCLUDED
+#define TD_PHOTON_RIVER_INCLUDED
+
+#include "/include/td/td_photon_surf.glsl"
+
+uniform sampler2D uRiverTex;     // 1 texel per block: flow x, z (blocks/s), white water 0..1, 1 where water runs
+uniform vec4 uRiverBox;          // its NW corner (xy, blocks, relative to the camera's block), its size (z, blocks; 0 none), the clock in cycles (w)
+
+const float TD_RIVER_CYCLE = 3.2;   // s
+
+struct TdRiver {
+    vec2 flow;      // blocks/s
+    float white;    // 0..1
+    float on;       // 0..1
+};
+
+TdRiver td_river(vec2 scene_xz) {
+    TdRiver r = TdRiver(vec2(0.0), 0.0, 0.0);
+    if (uRiverBox.z <= 0.0) return r;
+    vec2 uv = (cameraPositionFract.xz + scene_xz - uRiverBox.xy) / uRiverBox.z;
+    vec2 e = min(uv, 1.0 - uv);
+    float inside = smoothstep(0.0, 0.06, min(e.x, e.y));
+    if (inside <= 0.0) return r;
+    vec4 t = textureLod(uRiverTex, uv, 0.0);
+    if (t.w < 0.01) return r;
+    r.flow = t.xy / t.w;   // (texels without running water hold zeros)
+    r.white = t.z / t.w;
+    r.on = inside * smoothstep(0.05, 0.4, t.w);
+    return r;
+}
+
+/*
+    Slopes (x, z) of the running surface; foam its white water's cover, relief the foam's, light its brightness.
+*/
+vec2 td_river_surface(TdRiver r, vec2 scene_xz, vec2 world_xz, float footprint, out float foam, out vec2 relief, out float light) {
+    foam = 0.0;
+    relief = vec2(0.0);
+    light = 0.0;
+    float speed = length(r.flow);
+    float v = 0.5 * speed;                              // real m/s (2 blocks/s to 1 m/s)
+    vec2 dir = speed > 1e-3 ? r.flow / speed : vec2(1.0, 0.0);
+    vec2 grad = vec2(0.0);
+    float a1 = min(0.022 + 0.050 * v + 0.10 * r.white, 0.20);
+    float near = 1.0 - smoothstep(0.04, 0.22, footprint), mid = 1.0 - smoothstep(0.15, 0.6, footprint);
+    float norm = 0.0, foam_w = 0.0;
+    for (int i = 0; i < 2; i++) {
+        float c = uRiverBox.w + 0.5 * float(i);
+        float ph = fract(c), w = 1.0 - abs(2.0 * ph - 1.0);
+        uint salt = uint(int(floor(c)) & 255) * 4u + uint(i) * 2048u + 100u;
+        vec2 at = scene_xz - r.flow * ((ph - 0.5) * TD_RIVER_CYCLE);
+        vec2 g = a1 * 0.62 * mid * td_foam_noise(at, 1, salt).yz;
+        if (mid > 0.0) g += a1 * 0.30 * mid * td_foam_noise(at, 3, salt + 1u).yz;
+        if (near > 0.0) g += a1 * 0.085 * near * td_foam_noise(at, 9, salt + 2u).yz;
+        grad += w * g;
+        norm += w * w;
+        float want = clamp(1.25 * r.white + 0.10 * smoothstep(0.7, 1.6, v), 0.0, 1.0);
+        if (want > 0.01) {
+            vec2 rl;
+            float li;
+            // drawn out along the current: the pattern is squeezed across it
+            float f = td_foam(at, want, footprint, rl, li);
+            foam += w * f;
+            relief += w * rl * f;
+            light += w * li;
+        }
+        foam_w += w;
+    }
+    grad /= sqrt(max(norm, 1e-3));
+    foam /= foam_w;
+    relief /= foam_w;
+    light = light > 0.0 ? light / foam_w : 1.0;
+    // standing waves, their crests across the current, drawn in the two nearest of 16 fixed directions
+    float stand = smoothstep(0.35, 1.0, v) * (0.35 + 0.65 * r.white) * mid;
+    if (stand > 0.01) {
+        float len = clamp(0.64 * v * v, 0.7, 5.0);
+        float o = log2(len);
+        float a = atan(dir.y, dir.x) * (16.0 / 3.14159265), a0 = floor(a), t = a - a0;
+        for (int j = 0; j < 2; j++) {
+            float ang = (a0 + float(j)) * (3.14159265 / 16.0);
+            vec2 e = vec2(cos(ang), sin(ang));
+            uint salt = uint(int(mod(a0 + float(j) + 32.0, 32.0))) + 300u;
+            float ow = fract(o), l0 = exp2(floor(o));
+            for (int q = 0; q < 2; q++) {
+                float l = l0 * float(1 + q);
+                vec2 p = vec2(dot(world_xz, e), dot(world_xz, vec2(-e.y, e.x))) / l;
+                vec2 c = vec2(p.x * 0.45, p.y * 0.30), ci = floor(c), cf = c - ci;
+                cf = cf * cf * (3.0 - 2.0 * cf);
+                ivec2 n = ivec2(ci);
+                float nse = mix(mix(td_foam_hash(n, salt), td_foam_hash(n + ivec2(1, 0), salt), cf.x),
+                                mix(td_foam_hash(n + ivec2(0, 1), salt), td_foam_hash(n + ivec2(1, 1), salt), cf.x), cf.y);
+                float s = cos(6.2831853 * p.x + 9.0 * nse) * smoothstep(0.35, 0.8, nse);
+                grad += e * (s * 0.34 * stand * (j == 0 ? 1.0 - t : t) * (q == 0 ? 1.0 - ow : ow));
+            }
+        }
+    }
+    return grad;
+}
+
+#endif // TD_PHOTON_RIVER_INCLUDED
