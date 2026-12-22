@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * Last stage of a plan: the final surfaces and everything that stands on streets, squares, quays and before the houses.
  * Each group of things draws its own random numbers, so that a new house moves nothing that stood before.
  */
-abstract class PlanFurniture extends PlanRenewal {
+abstract class PlanFurniture extends PlanSquares {
     PlanFurniture(SettlementIndex.Settlement s) {
         super(s);
     }
@@ -216,30 +216,7 @@ abstract class PlanFurniture extends PlanRenewal {
             if (edge && way) l.top[i] = Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, l.lv[i] >> 1, z);
             else if (edge) l.surface(x, z, Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, l.lv[i] >> 1, z), null, pal.rubble());
         }
-        if (!hasSquare()) return;
-        for (int z = qz0; z < qz0 + qh; z++)
-            for (int x = qx0; x < qx0 + qw; x++) {
-                if (l.at(x, z) != Layout.SQUARE) continue;
-                int ex = Math.min(x - qx0, qx0 + qw - 1 - x), ez = Math.min(z - qz0, qz0 + qh - 1 - z), e = rim(x, z);
-                if (p.form == Form.GREEN) {
-                    if (e >= 3) l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
-                    else Paving.lay(l, x, z, streetStyle(0, 1.4), ex < ez ? z : x, e - 1, 0.1, 0);
-                    continue;
-                }
-                if (!paved) {
-                    Paving.lay(l, x, z, new Paving.Style(Paving.Kind.GRAVEL, 40, false, false, 0.5, damp, stones, pal, s.seed()), x, 0, 0, 0);
-                    continue;
-                }
-                // a frame of flags, bands of flags every six blocks, setts in rings between them
-                int gx = Math.floorMod(x - qx0 - 3, 6), gz = Math.floorMod(z - qz0 - 3, 6);
-                if (e == 0 || e > 1 && (gx == 0 || gz == 0)) {
-                    l.surface(x, z, stones.flag(), stones.flagSlab(), Things.s(Blocks.DIRT));
-                    continue;
-                }
-                boolean two = (Math.max(Math.abs(gx - 3), Math.abs(gz - 3)) & 1) == 0;
-                BlockState top = SettlementIndex.unit(SettlementIndex.mix(s.seed(), x, z)) < 0.12 * damp ? stones.mossy() : two ? stones.other() : stones.sett();
-                l.surface(x, z, top, two ? stones.otherSlab() : stones.settSlab(), Things.s(Blocks.DIRT));
-            }
+        for (PlazaLook k : looks) k.lay();
     }
 
     /**
@@ -277,7 +254,7 @@ abstract class PlanFurniture extends PlanRenewal {
         b.run();
         if (b.shut > 0) p.notes.add(b.shut + " of " + b.walled + " parcels open only through the house");
         draw(1, 0);
-        if (hasSquare()) squareThings(n);
+        squareThings(count());
         for (int k = 0; k < quays.size(); k++) {
             draw(2, k);
             wall(quays.get(k));
@@ -380,110 +357,15 @@ abstract class PlanFurniture extends PlanRenewal {
         return true;
     }
 
-    void squareThings(int n) {
-        boolean hall = false, wide = qw >= qh, green = p.form == Form.GREEN;
-        Tradition tr = pal.tradition();
-        for (Plot q : plots) if (q.type == BuildingType.MARKET_HALL) hall = true;
-        // fountain or well, and an old tree with a stone bench round it, share the open part
-        int x0 = qx0 + (hall && wide ? 16 : 0), z0 = qz0 + (hall && !wide ? 16 : 0), w = qx0 + qw - x0, h = qz0 + qh - z0;
-        int tx = wide && !hall ? qx0 + qw * 3 / 4 : x0 + w / 2 - 1, tz = wide || hall ? z0 + h / 2 - 1 : qz0 + qh * 3 / 4;
-        if (hall) {
-            if (wide) tz = qz0 + 4;
-            else tx = qx0 + 4;
-        }
-        int fx = hall ? (wide ? x0 + w / 2 : qx0 + qw - 5) : wide ? qx0 + qw / 4 + 1 : qx0 + qw / 2, fz = hall ? (wide ? qz0 + qh - 5 : z0 + h / 2) : wide ? qz0 + qh / 2 : qz0 + qh / 4 + 1;
-        // water: a basin with a column in stone-built towns, one under a roof in the wet hills, a sweep well on the plains
-        int cw = tr == Tradition.WET_HILLS || tr == Tradition.INLAND && (s.seed() >>> 12 & 3) == 0 ? 1 : tr == Tradition.STEPPE ? 2 : 0;
-        if (cw == 1 && n >= 12 && Math.min(w, h) >= 11 && clear(fx - 3, fz - 3, 7, 7, Layout.SQUARE)) Decor.pavilion(l, fx, fz, qy, qw >= qh ? Direction.EAST : Direction.SOUTH, pal);
-        else if (cw == 2 && clear(fx - 5, fz - 5, 11, 11, Layout.SQUARE)) Decor.sweep(l, fx, fz, qy, qw >= qh ? Direction.EAST : Direction.SOUTH, pal);
-        else if (paved && n >= 14 && Math.min(w, h) >= 7) Things.fountain(l, fx, fz, qy, n >= 30 && !hall ? 3 : 2, pal);
-        else well(fx, fz, qy);
-        Things.Tree old = Things.treeOf(pal, true, rand());
-        if (old != Things.Tree.NONE && !l.taken(tx, tz) && !l.taken(tx + 1, tz + 1)) {
-            for (int dz = -1; dz <= 2; dz++)
-                for (int dx = -1; dx <= 2; dx++) {
-                    boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
-                    if (in) l.o.set(tx + dx, qy - 1, tz + dz, Things.s(Blocks.ROOTED_DIRT));
-                    else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, pal.dressedSlab());
-                    l.take(tx + dx, tz + dz);
-                }
-            Things.tree(l, tx, tz, qy, old, Things.Age.OLD, Things.Use.SQUARE, s.seed());
-        }
-        if (green) for (int a = 0; a < 3 + n / 8; a++) {
-            int x = qx0 + 4 + (int) (rand() * (qw - 8)), z = qz0 + 4 + (int) (rand() * (qh - 8));
-            boolean ok = true;
-            for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.taken(x + dx, z + dz)) ok = false;
-            if (ok) Things.tree(l, x, z, qy, Things.treeOf(pal, false, rand()), rand() < 0.4 ? Things.Age.OLD : Things.Age.GROWN, Things.Use.SQUARE, SettlementIndex.mix(s.seed(), a, 5));
-        }
-        Direction side = wide ? Direction.SOUTH : Direction.EAST;   // from the first long side into the square
-        Direction al = SettlementPlanner.positive(side.getClockWise());
-        for (int a = 3; a < Math.max(qw, qh) - 3; a++) {
-            int x = wide ? qx0 + a : qx0 + 1, z = wide ? qz0 + 1 : qz0 + a;
-            boolean mouth = false;   // not across a street that comes in here
-            for (int e = -1; e <= 1; e++) for (int b = 0; b < 3; b++) if (l.at(x + al.getStepX() * e - side.getStepX() * b, z + al.getStepZ() * e - side.getStepZ() * b) == Layout.STREET) mouth = true;
-            if (mouth || !roomRow(x, z, al, -1, 1, 3)) continue;
-            Things.noticeBoard(l, x, z, qy, side, pal, p.name);
-            break;
-        }
-        for (int a = Math.max(qw, qh) - 4; a > 3; a--) {
-            int x = wide ? qx0 + a : qx0 + qw - 2, z = wide ? qz0 + qh - 2 : qz0 + a;
-            if (!roomRow(x, z, al, -1, 1, 3)) continue;
-            Things.bell(l, x, z, qy, side.getOpposite(), pal);
-            break;
-        }
-        // a column where the roads are measured from, a stage in the big towns, a swing on a green
-        if (n >= 20 && !green) for (int k = 0; k < 30; k++) {
-            int x = qx0 + 4 + (int) (rand() * (qw - 8)), z = qz0 + 4 + (int) (rand() * (qh - 8));
-            if (!clear(x - 3, z - 3, 7, 7, Layout.SQUARE)) continue;
-            Decor.column(l, x, z, qy, pal, n >= 40);
-            break;
-        }
-        if (n >= 45 && rand() < 0.6) for (int k = 0; k < 30; k++) {
-            Direction f = Direction.from2DDataValue((int) (rand() * 4));
-            int x = qx0 + 5 + (int) (rand() * (qw - 10)), z = qz0 + 5 + (int) (rand() * (qh - 10));
-            if (!clear(x - 4, z - 4, 9, 9, Layout.SQUARE)) continue;
-            Decor.stage(l, x, z, qy, f, pal, s.seed());
-            break;
-        }
-        if (green && n >= 6) for (int k = 0; k < 40; k++) {
-            int x = qx0 + 5 + (int) (rand() * (qw - 10)), z = qz0 + 5 + (int) (rand() * (qh - 10));
-            if (!clear(x - 3, z - 3, 7, 7, Layout.SQUARE)) continue;
-            Decor.swing(l, x, z, qy, rand() < 0.5 ? Direction.EAST : Direction.SOUTH, pal);
-            break;
-        }
-        // benches, lamps, tubs and barrels round the edge
-        for (int d = 0; d < 4; d++) {
-            Direction in = Direction.from2DDataValue(d), pos = SettlementPlanner.positive(in.getClockWise());
-            int len = in.getAxis() == Direction.Axis.X ? qh : qw;
-            for (int a = 1; a < len - 2; a += 4 + (int) (rand() * 3)) {
-                int x = in == Direction.EAST ? qx0 : in == Direction.WEST ? qx0 + qw - 1 : qx0 + a, z = in == Direction.SOUTH ? qz0 : in == Direction.NORTH ? qz0 + qh - 1 : qz0 + a;
-                for (int k = 0; k < 14 && rim(x, z) < 0; k++) {
-                    x += in.getStepX();
-                    z += in.getStepZ();
-                }
-                if (l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.STREET || !room(x, z, 4)) continue;
-                double u = rand();
-                if (rich() && Decor.tubs(pal, p.tAnn) && u > 0.55) {
-                    Decor.tub(l, x, z, qy, pal, p.tAnn, s.seed());
-                    continue;
-                }
-                if (u < 0.4) Things.lamp(l, x, z, qy, in, pal, wealth > 0.5 ? 2 : 1);
-                else if (u < 0.7 && roomRow(x, z, pos, 0, 1, 4)) Things.bench(l, x, z, qy, pos, in, 2, pal, false);
-                else if (u < 0.85 && roomRow(x, z, pos, 0, 1, 4)) Things.barrels(l, x, z, qy, pos, SettlementIndex.mix(s.seed(), x, z));
-            }
-        }
-        if (n >= 16 && !green) stalls(Math.min(5, 1 + n / 10));
-    }
+    /** What the squares look like; they are paved last. */
+    private final List<PlazaLook> looks = new ArrayList<>();
 
-    void stalls(int want) {
-        for (int k = 0; k < 40 && want > 0; k++) {
-            Plot q = Plot.of(BuildingType.MARKET_STALL, (int) (rand() * 2), Direction.from2DDataValue((int) (rand() * 4)), qy);
-            q.minX = qx0 + 2 + (int) (rand() * (qw - 7));
-            q.minZ = qz0 + 2 + (int) (rand() * (qh - 7));
-            if (!clear(q.minX - 2, q.minZ - 2, q.sizeX() + 4, q.sizeZ() + 4, Layout.SQUARE)) continue;
-            add(q);
-            for (int z = 0; z < q.sizeZ(); z++) for (int x = 0; x < q.sizeX(); x++) l.take(q.minX + x, q.minZ + z);
-            want--;
+    void squareThings(int n) {
+        for (Plaza q : plazas) {
+            PlazaLook.develop(this, q, n, q == plazas.get(0));
+            PlazaLook k = new PlazaLook(this, q, n);
+            looks.add(k);
+            k.furnish(q == plazas.get(0));
         }
     }
 

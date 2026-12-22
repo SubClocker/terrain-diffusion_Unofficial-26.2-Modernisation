@@ -1,0 +1,862 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
+import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
+import java.util.ArrayList;
+import java.util.List;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.StairBlock;
+import net.minecraft.world.level.block.state.BlockState;
+
+import static com.github.xandergos.terraindiffusionmc.village.Things.b;
+import static com.github.xandergos.terraindiffusionmc.village.Things.s;
+
+/**
+ * What a square looks like: its paving, what stands in its midst, its trees, its edge and what it is used for. All five are
+ * chosen on their own from what a stage of development, the tradition and the kind of square allow ({@link Plaza#stage}), so
+ * that a town seldom has two alike. Every thing stands beside the ways across the square ({@link PlazaGround}).
+ */
+final class PlazaLook {
+    enum Pave { GRASS, TRODDEN, GRAVEL, GRAVEL_RING, FIELD_WAYS, FIELD_RING, COBBLES, COBBLES_CROSS, COBBLES_RUNS, COBBLES_FLAGS, BANDS, LATTICE, DIAGONAL, FANS, FRAMES, CHECKER, HERRING, RAYS, RINGS, CARPET }
+
+    enum Edge { NONE, BOLLARDS, TUBS, BENCHES, PLANTERS, LAMPS, POTS, RAIL }
+
+    enum Trees { NONE, ONE, PAIR, ROW, GROVE, CORNERS }
+
+    enum Use { NONE, STALLS, POTS, TIMBER, HAY, CLOTH, TABLES, STAGE, WASHING, WAGONS, GAME, PENS }
+
+    private final PlanFurniture f;
+    private final Layout l;
+    private final Plaza q;
+    private final Palette pal;
+    private final Paving.Stones st;
+    private final int n;
+    private final Tradition tr;
+    private PlazaGround g;
+    private Pave pave;
+    private Monuments.Kind monument = Monuments.Kind.NONE;
+    /** Middle of the pattern: the monument, or the middle of the square. */
+    private int mx, mz;
+
+    PlazaLook(PlanFurniture f, Plaza q, int n) {
+        this.f = f;
+        this.l = f.l;
+        this.q = q;
+        this.pal = f.pal;
+        this.st = f.stones;
+        this.n = n;
+        this.tr = f.pal.tradition();
+        mx = (int) Math.floor(q.cx);
+        mz = (int) Math.floor(q.cz);
+    }
+
+    /** How far a square has come and how it is kept, in a place of {@code n} houses. The only place where these two are set. */
+    static void develop(PlanFurniture f, Plaza q, int n, boolean main) {
+        Plaza.Row r = new Plaza.Row(q.seed + 101);
+        double v = 2.1 * f.wealth + Math.max(-0.4, Math.min(1.7, (n - 7) / 26.0)) + (f.paved ? 0.95 : -0.2) + (main ? 0.45 : 0) + 0.9 * (r.next() - 0.5);
+        v += switch (q.kind) {
+            case HALL -> 0.6;
+            case CHURCH -> 0.4;
+            case QUAY -> 0.3;
+            case COURT -> -0.6;
+            case PASSAGE -> -0.4;
+            case ANIMALS -> -2;
+            case GREEN -> -0.4;
+            default -> 0;
+        };
+        if (q.born > 0 && f.p.entries - q.born < 5) v -= 1;   // hardly begun
+        int most = q.kind == Plaza.Kind.ANIMALS ? 2 : f.paved ? 5 : f.wealth > 0.6 ? 3 : 2;
+        q.stage = (int) Math.max(0, Math.min(most, v));
+        q.upkeep = Math.max(0.05, Math.min(1, 0.34 + 0.62 * f.wealth + 0.3 * (r.next() - 0.5) - (r.next() < 0.1 ? 0.4 : 0)));
+    }
+
+    private static <T> T pick(double u, List<T> of) {
+        return of.get(Math.min(of.size() - 1, (int) (u * of.size())));
+    }
+
+    // ================================================================================================ what is chosen
+
+    private List<Pave> pavings() {
+        if (q.kind == Plaza.Kind.GREEN) return List.of(q.stage < 2 ? Pave.GRASS : q.stage == 2 ? Pave.FIELD_WAYS : Pave.COBBLES_FLAGS);
+        if (q.kind == Plaza.Kind.ANIMALS) return q.stage == 0 ? List.of(Pave.TRODDEN) : List.of(Pave.TRODDEN, Pave.GRAVEL);
+        return switch (q.stage) {
+            case 0 -> pal.arid() ? List.of(Pave.TRODDEN) : List.of(Pave.GRASS, Pave.GRASS, Pave.TRODDEN);
+            case 1 -> List.of(Pave.GRAVEL, Pave.GRAVEL_RING, Pave.TRODDEN);
+            case 2 -> List.of(Pave.FIELD_WAYS, Pave.FIELD_RING, Pave.GRAVEL_RING, Pave.COBBLES);
+            case 3 -> List.of(Pave.COBBLES, Pave.COBBLES_CROSS, Pave.COBBLES_RUNS, Pave.COBBLES_FLAGS, Pave.FIELD_RING);
+            case 4 -> tr == Tradition.COAST ? List.of(Pave.FANS, Pave.FANS, Pave.BANDS, Pave.LATTICE, Pave.FRAMES, Pave.HERRING, Pave.COBBLES_FLAGS)
+                    : List.of(Pave.BANDS, Pave.LATTICE, Pave.DIAGONAL, Pave.FRAMES, Pave.CHECKER, Pave.HERRING, Pave.COBBLES_FLAGS, Pave.FANS);
+            default -> tr == Tradition.COAST ? List.of(Pave.FANS, Pave.FANS, Pave.RAYS, Pave.RINGS, Pave.CARPET, Pave.DIAGONAL) : List.of(Pave.RAYS, Pave.RINGS, Pave.CARPET, Pave.DIAGONAL, Pave.LATTICE, Pave.FANS, Pave.FRAMES);
+        };
+    }
+
+    private List<Monuments.Kind> monuments() {
+        List<Monuments.Kind> k = new ArrayList<>();
+        int d = q.stage;
+        double size = q.area;
+        boolean wet = tr == Tradition.WET_HILLS || tr == Tradition.TROPICS, plain = tr == Tradition.STEPPE || tr == Tradition.SAVANNA;
+        if (q.kind == Plaza.Kind.ANIMALS) return List.of(Monuments.Kind.TROUGH, Monuments.Kind.TROUGH, plain ? Monuments.Kind.SWEEP : Monuments.Kind.OPEN_WELL);
+        if (plain && size > 180) for (int e = 0; e < 3; e++) k.add(Monuments.Kind.SWEEP);
+        if (pal.arid() && tr != Tradition.STEPPE && size > 130) for (int e = 0; e < 3; e++) k.add(Monuments.Kind.CISTERN);
+        if (d <= 2) {
+            k.add(Monuments.Kind.OPEN_WELL);
+            k.add(Monuments.Kind.OPEN_WELL);
+            if (tr != Tradition.NORTH_COAST) k.add(Monuments.Kind.BIG_TREE);
+            if (d > 0) k.add(Monuments.Kind.ROOFED_WELL);
+            if (d > 0) k.add(Monuments.Kind.ROOFED_WELL);
+            if (d > 1) k.add(Monuments.Kind.TROUGH);
+            if (d > 1) k.add(Monuments.Kind.BELL);
+            return k;
+        }
+        if (size < 190) return List.of(Monuments.Kind.OPEN_WELL, Monuments.Kind.ROOFED_WELL, Monuments.Kind.BASIN, Monuments.Kind.SUNDIAL, Monuments.Kind.FLOWERS, Monuments.Kind.BIG_TREE, Monuments.Kind.COLUMN);
+        k.addAll(List.of(Monuments.Kind.BASIN, Monuments.Kind.BASIN, Monuments.Kind.LONG_BASIN, Monuments.Kind.GREAT_WELL, Monuments.Kind.COLUMN, Monuments.Kind.SHELTER));
+        if (wet) for (int e = 0; e < 4; e++) k.add(Monuments.Kind.PAVILION);
+        else if (tr == Tradition.INLAND) k.add(Monuments.Kind.PAVILION);
+        if (d >= 4) {
+            k.addAll(List.of(Monuments.Kind.STATUE, Monuments.Kind.OBELISK, Monuments.Kind.TALL_COLUMN));
+            if (size > 380) for (int e = 0; e < 4; e++) k.add(Monuments.Kind.GREAT_BASIN);
+        }
+        return k;
+    }
+
+    // ================================================================================================ what stands on it
+
+    void furnish(boolean main) {
+        Plaza.Row r = new Plaza.Row(q.seed + 202);
+        seal();
+        pave = pick(r.next(), pavings());
+        q.look[0] = pave.name();
+        g = new PlazaGround(l, q, f.ways);
+        boolean alone = q.kind == Plaza.Kind.CHURCH;   // the middle line before the door stays open
+        if (alone) keepOpen();
+        double u = r.next();
+        List<Monuments.Kind> ks = monuments();
+        for (int e = 0; e < 5 && monument == Monuments.Kind.NONE; e++) {
+            Monuments.Kind k = pick((u + e * 0.37) % 1, ks);
+            if (monument(k, q.seed + 7)) monument = k;
+        }
+        q.look[1] = monument.name();
+        // a second one on the larger squares: water if the first was none, else a column or a statue
+        if (q.area > 520 && q.stage >= 2 || !monument.water() && monument != Monuments.Kind.NONE && q.area > 140) {
+            List<Monuments.Kind> more = monument.water() ? q.stage >= 4 ? List.of(Monuments.Kind.STATUE, Monuments.Kind.TALL_COLUMN, Monuments.Kind.OBELISK, Monuments.Kind.SUNDIAL, Monuments.Kind.FLOWERS) : q.stage == 3 ? List.of(Monuments.Kind.COLUMN, Monuments.Kind.SHELTER, Monuments.Kind.BELL, Monuments.Kind.SUNDIAL) : List.of(Monuments.Kind.BELL)
+                    : q.stage >= 3 ? List.of(Monuments.Kind.BASIN, Monuments.Kind.ROOFED_WELL, Monuments.Kind.LONG_BASIN, Monuments.Kind.OPEN_WELL) : List.of(Monuments.Kind.OPEN_WELL, Monuments.Kind.ROOFED_WELL);
+            Monuments.Kind k = pick(r.next(), more);
+            if (monument(k, q.seed + 17)) q.look[1] += "+" + k.name();
+        }
+        if (main) board(r);
+        Use use = use(r);
+        q.look[4] = use.name();
+        q.look[3] = trees(r).name();
+        q.look[2] = edge(r).name();
+        lights(r);
+        if (q.stage >= 3) drains(r);
+        walls();
+    }
+
+    /** Ground between the square and the houses round it that belongs to nobody is paved with it. */
+    private void seal() {
+        for (int round = 0; round < 3; round++) {
+            List<int[]> add = new ArrayList<>();
+            for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
+                for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
+                    if (!l.free(x, z) && !(l.t.in(x, z) && l.at(x, z) == Layout.NONE && l.t.wy[l.t.i(x, z)] == Terrain.DRY)) continue;
+                    int way = 0, wall = 0, lv = 0;
+                    for (Direction d : Direction.Plane.HORIZONTAL) {
+                        byte k = l.at(x + d.getStepX(), z + d.getStepZ());
+                        if (k == Layout.SQUARE || k == Layout.KERB) {
+                            way++;
+                            lv = l.lv[l.t.i(x + d.getStepX(), z + d.getStepZ())];
+                        } else if (k == Layout.PLOT || k == Layout.STREET || k == Layout.WALL || k == Layout.QUAY || k == Layout.FENCE) wall++;
+                    }
+                    if (way > 0 && way + wall >= 3 && Math.abs(2 * l.t.ground(x, z) - lv) <= 5) add.add(new int[]{x, z, lv});
+                }
+            for (int[] c : add) l.claim(c[0], c[1], Layout.SQUARE, c[2], 0);
+            if (add.isEmpty()) return;
+        }
+    }
+
+    private void keepOpen() {
+        for (Plot b : f.plots) {
+            if (b.type != BuildingType.CHURCH && b.type != BuildingType.TOWN_CHURCH && b.type != BuildingType.MINSTER && b.type != BuildingType.TOWN_HALL) continue;
+            for (int k = 1; k < 12; k++)
+                for (int e = -2; e <= 2; e++) {
+                    int x = b.wx(b.w / 2 + e, -k), z = b.wz(b.w / 2 + e, -k);
+                    if (q.in(x, z)) g.way[g.i(x, z)] = true;
+                }
+        }
+        g.count();
+    }
+
+    private boolean monument(Monuments.Kind k, long seed) {
+        if (k == Monuments.Kind.NONE || k.stage > q.stage) return false;
+        boolean ax = Math.abs(Math.cos(q.along)) > 0.7;
+        boolean slim = k == Monuments.Kind.TROUGH || k == Monuments.Kind.LONG_BASIN || k == Monuments.Kind.SWEEP;
+        int half = k.half, w = 2 * half + 1, h = w;
+        if (slim) {
+            if (ax) h = 3;
+            else w = 3;
+            if (k == Monuments.Kind.TROUGH) if (ax) h = 1;
+            else w = 1;
+        }
+        if (k == Monuments.Kind.BIG_TREE) w = h = 4;
+        if (k == Monuments.Kind.BELL) if (ax) h = 1;
+        else w = 1;
+        int[] at = g.spot(w, h, k == Monuments.Kind.OPEN_WELL || k == Monuments.Kind.ROOFED_WELL || k == Monuments.Kind.TROUGH || k == Monuments.Kind.BELL ? 1 : 2, 0.7, seed);
+        if (at == null) return false;
+        int cx = at[0] + w / 2, cz = at[1] + h / 2, y = l.y(cx, cz);
+        boolean dry = q.upkeep < 0.33 && q.stage >= 3;
+        long v = SettlementIndex.mix(seed, 3, 9);
+        Direction al = ax ? Direction.EAST : Direction.SOUTH;
+        switch (k) {
+            case OPEN_WELL -> Monuments.openWell(l, cx, cz, y, pal, (v & 1) == 0, q.stage > 0 || (v & 6) != 0);
+            case ROOFED_WELL -> f.well(cx, cz, y);
+            case GREAT_WELL -> {
+                Plot p = Plot.of(BuildingType.WELL, 1, Direction.SOUTH, y);
+                p.minX = at[0];
+                p.minZ = at[1];
+                f.add(p);
+                for (int e = 0; e < 25; e++) l.take(at[0] + e % 5, at[1] + e / 5);
+            }
+            case SWEEP -> Decor.sweep(l, cx, cz, y, al, pal);
+            case TROUGH -> Monuments.trough(l, cx, cz, y, (v & 1) == 0 ? al : al.getOpposite(), pal, dry);
+            case CISTERN -> Monuments.cistern(l, cx, cz, y, pal);
+            case BIG_TREE -> tree(at[0] + 1, at[1] + 1, y, true, v);
+            case BELL -> Things.bell(l, cx, cz, y, ax ? Direction.SOUTH : Direction.EAST, pal);
+            case SUNDIAL -> Monuments.sundial(l, cx, cz, y, pal, Direction.NORTH);
+            case COLUMN -> Decor.column(l, cx, cz, y, pal, false);
+            case TALL_COLUMN -> Decor.column(l, cx, cz, y, pal, true);
+            case OBELISK -> Monuments.obelisk(l, cx, cz, y, pal, 5 + (int) (v & 3));
+            case STATUE -> Monuments.statue(l, cx, cz, y, pal, v);
+            case SHELTER -> Monuments.shelter(l, cx, cz, y, pal, (v & 1) == 0);
+            case FLOWERS -> Monuments.flowers(l, cx, cz, y, pal, 2, v);
+            case BASIN -> Monuments.basin(l, cx, cz, y, (int) (v & 3), 2, (int) (v >>> 4 & 0xffff) % 7, pal, dry, v);
+            case LONG_BASIN -> Monuments.longBasin(l, cx, cz, y, (v & 1) == 0 ? al : al.getOpposite(), pal, dry, v);
+            case GREAT_BASIN -> Monuments.basin(l, cx, cz, y, (int) (v & 3), 3, (int) (v >>> 4 & 0xffff) % 7, pal, dry, v);
+            case PAVILION -> Decor.pavilion(l, cx, cz, y, (v & 1) == 0 ? al : al.getClockWise(), pal);
+            default -> {
+                return false;
+            }
+        }
+        if (monument == Monuments.Kind.NONE) {
+            mx = cx;
+            mz = cz;
+        }
+        g.count();
+        return true;
+    }
+
+    /** An old tree with a seat of stone round it. */
+    private void tree(int x, int z, int y, boolean old, long v) {
+        Things.Tree k = Things.treeOf(pal, true, SettlementIndex.unit(v));
+        if (k == Things.Tree.NONE) return;
+        for (int dz = -1; dz <= 2; dz++)
+            for (int dx = -1; dx <= 2; dx++) {
+                boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
+                if (in) l.o.set(x + dx, y - 1, z + dz, s(Blocks.ROOTED_DIRT));
+                else if (q.stage >= 2 && !corner) l.o.set(x + dx, y, z + dz, q.stage >= 3 ? pal.dressedSlab() : pal.rubbleSlab());
+                l.take(x + dx, z + dz);
+            }
+        Things.tree(l, x, z, y, k, Things.Age.OLD, Things.Use.SQUARE, v);
+    }
+
+    /** A young or grown tree in a pit of its own; true where it found room. */
+    private boolean small(int x, int z, Things.Tree k, long v) {
+        if (!g.fits(x, z, 1, 1, 1) || k == Things.Tree.NONE) return false;
+        for (Things.Planting p : l.trees) if (Math.hypot(p.x() - x, p.z() - z) < 2.5 + Things.crown(p.kind(), p.old())) return false;
+        for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.at(x + dx, z + dz) == Layout.PLOT && Math.abs(dx) + Math.abs(dz) < 5) return false;   // not against a wall
+        int y = l.y(x, z);
+        l.o.set(x, y - 1, z, s(Blocks.ROOTED_DIRT));
+        if (q.stage >= 4) for (Direction d : Direction.Plane.HORIZONTAL) if (l.at(x + d.getStepX(), z + d.getStepZ()) == Layout.SQUARE) l.o.set(x + d.getStepX(), y - 1, z + d.getStepZ(), s(Blocks.GRASS_BLOCK));
+        Things.tree(l, x, z, y, k, Things.ageOf(0.05, v), Things.Use.SQUARE, v);
+        return true;
+    }
+
+    private Trees trees(Plaza.Row r) {
+        double u = r.next(), v = r.next();
+        if (tr == Tradition.NORTH_COAST || q.kind == Plaza.Kind.ANIMALS && u < 0.5) return Trees.NONE;
+        boolean had = monument == Monuments.Kind.BIG_TREE || q.look[1].contains("BIG_TREE");
+        Trees want = q.kind == Plaza.Kind.GREEN ? Trees.GROVE : q.area < 150 ? u < 0.75 ? Trees.ONE : Trees.NONE
+                : q.stage < 2 ? u < 0.6 ? Trees.ONE : u < 0.8 ? Trees.PAIR : Trees.NONE
+                : u < 0.22 ? Trees.ONE : u < 0.38 ? Trees.PAIR : u < 0.6 ? Trees.ROW : u < 0.74 ? Trees.GROVE : u < 0.88 ? Trees.CORNERS : Trees.NONE;
+        if (had && want == Trees.ONE) want = Trees.NONE;
+        Things.Tree k = Things.treeOf(pal, false, v), grand = Things.treeOf(pal, true, v);
+        if (k == Things.Tree.FRUIT && q.stage >= 3) k = grand;
+        int done = 0;
+        switch (want) {
+            case ONE -> {
+                int[] at = q.area >= 150 ? g.spot(4, 4, 1, 0.1, q.seed + 41) : null;
+                if (at != null) {
+                    tree(at[0] + 1, at[1] + 1, l.y(at[0] + 1, at[1] + 1), true, q.seed + 43);
+                    done++;
+                } else {
+                    at = g.spot(1, 1, 1, 0, q.seed + 42);
+                    if (at != null && small(at[0], at[1], k, q.seed + 43)) done++;
+                }
+            }
+            case PAIR -> {
+                for (int e = 0; e < 2; e++) {
+                    int[] at = g.spot(1, 1, 2, -0.25, q.seed + 44 + e);
+                    if (at != null && small(at[0], at[1], k, q.seed + 46 + e)) done++;
+                    g.count();
+                }
+            }
+            case ROW -> {
+                // along the longest side, two columns before the houses or the water
+                int n = q.corners(), best = 0;
+                double len = 0;
+                for (int i = 0; i < n; i++) {
+                    double d = Math.hypot(q.xs[(i + 1) % n] - q.xs[i], q.zs[(i + 1) % n] - q.zs[i]) * (q.open[i] ? 1.6 : 1);
+                    if (d > len) {
+                        len = d;
+                        best = i;
+                    }
+                }
+                double dl = Math.hypot(q.xs[(best + 1) % n] - q.xs[best], q.zs[(best + 1) % n] - q.zs[best]), ux = (q.xs[(best + 1) % n] - q.xs[best]) / dl, uz = (q.zs[(best + 1) % n] - q.zs[best]) / dl, in = q.open[best] ? 3.5 : 4.5;
+                double gap = 4 + (int) (r.next() * 3);
+                for (double a = 3; a < dl - 2; a += gap) for (double e = 0; e < 2; e++) if (small((int) Math.floor(q.xs[best] + ux * a - uz * (in + e)), (int) Math.floor(q.zs[best] + uz * a + ux * (in + e)), k, SettlementIndex.mix(q.seed, (int) a, 6))) {
+                    done++;
+                    break;
+                }
+            }
+            case GROVE -> {
+                int step = 5, ox = (int) (r.next() * 5), oz = (int) (r.next() * 5), most = q.kind == Plaza.Kind.GREEN ? 3 + q.area / 90 : 3 + q.area / 160;
+                boolean wild = q.kind == Plaza.Kind.GREEN || q.stage < 2;
+                double cx = q.cx + (r.next() - 0.5) * q.w * 0.5, cz = q.cz + (r.next() - 0.5) * q.h * 0.5;
+                List<int[]> at = new ArrayList<>();
+                for (int z = q.z0 + oz; z < q.z0 + q.h; z += step) for (int x = q.x0 + ox; x < q.x0 + q.w; x += step) at.add(new int[]{wild ? x + (int) (r.next() * 3) - 1 : x, wild ? z + (int) (r.next() * 3) - 1 : z});
+                at.sort(java.util.Comparator.comparingDouble(a -> wild ? SettlementIndex.unit(SettlementIndex.mix(q.seed, a[0], a[1])) : Math.hypot(a[0] - cx, a[1] - cz)));
+                for (int[] a : at) if (done < most && small(a[0], a[1], wild ? Things.treeOf(pal, false, r.next()) : k, SettlementIndex.mix(q.seed, a[0], a[1]))) done++;
+            }
+            case CORNERS -> {
+                for (int i = 0; i < q.corners(); i++) for (double in = 3; in < 6; in++) {
+                    double d = Math.hypot(q.cx - q.xs[i], q.cz - q.zs[i]);
+                    if (small((int) Math.floor(q.xs[i] + (q.cx - q.xs[i]) / d * in * 1.4), (int) Math.floor(q.zs[i] + (q.cz - q.zs[i]) / d * in * 1.4), k, SettlementIndex.mix(q.seed, i, 8))) {
+                        done++;
+                        break;
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+        g.count();
+        return done > 0 ? want : Trees.NONE;
+    }
+
+    // ================================================================================================ use
+
+    private Use use(Plaza.Row r) {
+        double u = r.next();
+        boolean tavern = false;
+        for (Plot b : f.plots) if ((b.type == BuildingType.TAVERN || b.type == BuildingType.INN || b.type == BuildingType.HOTEL) && q.in(b.wx(b.w / 2, -2), b.wz(b.w / 2, -2))) tavern = true;
+        Use want = switch (q.kind) {
+            case ANIMALS -> Use.PENS;
+            case GREEN -> u < 0.45 ? Use.GAME : u < 0.7 ? Use.WASHING : Use.NONE;
+            case COURT -> u < 0.25 ? Use.WASHING : u < 0.4 ? Use.TIMBER : u < 0.6 ? Use.GAME : Use.NONE;
+            case PASSAGE -> u < 0.3 ? Use.TIMBER : u < 0.55 ? Use.WASHING : Use.NONE;
+            case CHURCH -> u < 0.25 ? Use.STALLS : Use.NONE;
+            default -> tavern && u < 0.3 ? Use.TABLES : n < 12 ? u < 0.2 ? Use.WAGONS : u < 0.35 ? Use.HAY : Use.NONE
+                    : u < 0.52 ? Use.STALLS : u < 0.6 ? Use.POTS : u < 0.67 ? Use.TIMBER : u < 0.74 ? Use.HAY : u < 0.8 ? Use.CLOTH : u < 0.86 ? Use.WAGONS : u < 0.93 && n >= 30 ? Use.STAGE : Use.NONE;
+        };
+        int done = 0;
+        boolean ax = Math.abs(Math.cos(q.along)) > 0.7;
+        Direction al = ax ? Direction.EAST : Direction.SOUTH;
+        long h = q.seed + 61;
+        switch (want) {
+            case STALLS -> {
+                int most = Math.max(2, Math.min(3 + n / 8, q.area / 75));
+                boolean rows = q.stage >= 3 && r.next() < 0.6 || q.kind == Plaza.Kind.LONG;
+                Direction face = Direction.from2DDataValue((int) (r.next() * 4));
+                int[] last = null;
+                for (int e = 0; e < most; e++) {
+                    Plot b = Plot.of(BuildingType.MARKET_STALL, (int) (r.next() * 2), rows ? face : Direction.from2DDataValue((int) (r.next() * 4)), 0);
+                    int[] at = null;
+                    // a row stands along one line
+                    if (rows && last != null) for (int d = 1; d < 4 && at == null; d++) for (int sg = -1; sg <= 1 && at == null; sg += 2) {
+                        boolean x = face.getAxis() == Direction.Axis.Z;
+                        int gap = d + (sg > 0 ? last[2] : (x ? b.sizeX() : b.sizeZ()));
+                        int[] c = {last[0] + (x ? sg * gap : 0), last[1] + (x ? 0 : sg * gap)};
+                        if (g.fits(c[0], c[1], b.sizeX(), b.sizeZ(), 1)) at = c;
+                    }
+                    if (at == null) at = g.spot(b.sizeX(), b.sizeZ(), 1, 0.15, h + e);
+                    if (at == null) break;
+                    b.minX = at[0];
+                    b.minZ = at[1];
+                    b.gy = l.y(at[0], at[1]);
+                    f.add(b);
+                    for (int z = 0; z < b.sizeZ(); z++) for (int x = 0; x < b.sizeX(); x++) l.take(at[0] + x, at[1] + z);
+                    last = new int[]{at[0], at[1], face.getAxis() == Direction.Axis.Z ? b.sizeX() : b.sizeZ()};
+                    done++;
+                    g.count();
+                }
+            }
+            case POTS, TIMBER, HAY, CLOTH, WAGONS -> {
+                int most = Math.max(1, Math.min(4, q.area / 150));
+                for (int e = 0; e < most; e++) {
+                    boolean turn = r.next() < 0.5;
+                    Direction d = turn ? al : al.getClockWise();
+                    int len = want == Use.CLOTH ? 4 : 3, wide = want == Use.WAGONS ? 3 : want == Use.CLOTH ? 1 : 2, w = d == Direction.EAST ? len : wide, hh = d == Direction.EAST ? wide : len;
+                    if (d == Direction.NORTH || d == Direction.WEST) d = d.getOpposite();
+                    int[] at = g.spot(w, hh, 1, -0.1, h + 5 * e);
+                    if (at == null) break;
+                    Wares.lot(l, at[0], at[1], l.y(at[0], at[1]), w, hh, want, pal, SettlementIndex.mix(h, e, 2));
+                    done++;
+                    g.count();
+                }
+            }
+            case TABLES -> {
+                for (Plot b : f.plots) if (b.type == BuildingType.TAVERN || b.type == BuildingType.INN || b.type == BuildingType.HOTEL)
+                    for (int e = 0; e < 4 && done < 4; e++) for (int k = 3; k < 6; k++) {
+                        int x = b.wx(1 + e * 4, -k), z = b.wz(1 + e * 4, -k);
+                        if (1 + e * 4 >= b.w || !q.in(x, z) || !g.fits(x - 1, z - 1, 3, 3, 1)) continue;
+                        Wares.table(l, x, z, l.y(x, z), al, pal, q.stage >= 3, SettlementIndex.mix(h, e, 4));
+                        g.count();
+                        done++;
+                        break;
+                    }
+            }
+            case STAGE -> {
+                Direction d = Direction.from2DDataValue((int) (r.next() * 4));
+                boolean x = d.getAxis() == Direction.Axis.Z;
+                int[] at = g.spot(x ? 5 : 4, x ? 4 : 5, 2, 0, h);
+                if (at != null) {
+                    int bx = x ? at[0] + 2 : d == Direction.EAST ? at[0] + 2 : at[0] + 1, bz = !x ? at[1] + 2 : d == Direction.SOUTH ? at[1] + 2 : at[1] + 1;
+                    Decor.stage(l, bx, bz, l.y(bx, bz), d, pal, h);
+                    done++;
+                }
+            }
+            case WASHING -> {
+                int len = 4 + (int) (r.next() * 3);
+                int[] at = g.spot(ax ? len : 1, ax ? 1 : len, 1, -0.2, h);
+                if (at != null) {
+                    Decor.line(l, at[0], at[1], l.y(at[0], at[1]), al, len, pal, false, h);
+                    done++;
+                }
+            }
+            case GAME -> {
+                boolean swing = q.kind == Plaza.Kind.GREEN || r.next() < 0.4;
+                int[] at = swing ? g.spot(ax ? 5 : 1, ax ? 1 : 5, 1, -0.1, h) : g.spot(ax ? 7 : 3, ax ? 3 : 7, 1, 0, h);
+                if (at != null) {
+                    if (swing) Decor.swing(l, at[0] + (ax ? 2 : 0), at[1] + (ax ? 0 : 2), l.y(at[0], at[1]), al, pal);
+                    else Wares.bowls(l, at[0], at[1], l.y(at[0], at[1]), ax ? 7 : 3, ax ? 3 : 7, pal, h);
+                    done++;
+                }
+            }
+            case PENS -> {
+                int most = Math.max(2, Math.min(5, q.area / 130));
+                for (int e = 0; e < most; e++) {
+                    int w = 5 + (int) (r.next() * 3), hh = 4 + (int) (r.next() * 2);
+                    int[] at = g.spot(ax ? w : hh, ax ? hh : w, 2, -0.15, h + 3 * e);
+                    if (at == null) break;
+                    Wares.pen(l, at[0], at[1], l.y(at[0], at[1]), ax ? w : hh, ax ? hh : w, pal, SettlementIndex.mix(h, e, 7));
+                    done++;
+                    g.count();
+                }
+                int[] at = g.spot(3, 2, 1, -0.2, h + 91);
+                if (at != null) Wares.lot(l, at[0], at[1], l.y(at[0], at[1]), 3, 2, Use.HAY, pal, h);
+                g.count();
+                for (int e = 0; e < 2; e++) {
+                    at = g.spot(ax ? 4 : 1, ax ? 1 : 4, 1, -0.3, h + 93 + e);
+                    if (at != null) Things.hitching(l, at[0], at[1], l.y(at[0], at[1]), al, 4, pal);
+                    g.count();
+                }
+            }
+            default -> {
+            }
+        }
+        g.count();
+        return done > 0 ? want : Use.NONE;
+    }
+
+    // ================================================================================================ the edge
+
+    /** Notice board and bell of the place stand on its main square, their backs to a wall. */
+    private void board(Plaza.Row r) {
+        if (n < 7) return;
+        for (int e = 0; e < 2; e++) {
+            if (e == 1 && (n < 14 || q.look[1].contains("BELL"))) return;
+            double best = 1e9;
+            int[] at = null;
+            Direction face = null;
+            for (int z = q.z0; z < q.z0 + q.h; z++)
+                for (int x = q.x0; x < q.x0 + q.w; x++) {
+                    if (q.rim(x, z) > 2 || !g.free(x, z)) continue;
+                    for (Direction d : Direction.Plane.HORIZONTAL) {
+                        Direction a = d.getClockWise();
+                        boolean ok = true;
+                        for (int k = -1; k <= 1 && ok; k++) {
+                            int bx = x + a.getStepX() * k, bz = z + a.getStepZ() * k;
+                            ok = g.free(bx, bz) && l.lv[l.t.i(bx, bz)] == l.lv[l.t.i(x, z)] && l.walkable(bx + d.getStepX(), bz + d.getStepZ()) && !l.taken(bx + d.getStepX(), bz + d.getStepZ()) && !l.walkable(bx - 2 * d.getStepX(), bz - 2 * d.getStepZ());
+                        }
+                        if (!ok) continue;
+                        double c = SettlementIndex.unit(SettlementIndex.mix(q.seed + e, x, z)) + 0.05 * Math.hypot(x - mx, z - mz);
+                        if (c < best) {
+                            best = c;
+                            at = new int[]{x, z};
+                            face = d;
+                        }
+                    }
+                }
+            if (at == null) return;
+            if (e == 0) Things.noticeBoard(l, at[0], at[1], l.y(at[0], at[1]), face, pal, f.p.name);
+            else Things.bell(l, at[0], at[1], l.y(at[0], at[1]), face, pal);
+            g.count();
+        }
+    }
+
+    /** Walks round the square just inside its sides: {x, z, side}, about a block apart. */
+    private List<int[]> round(double in) {
+        List<int[]> at = new ArrayList<>();
+        int n = q.corners(), lx = Integer.MIN_VALUE, lz = 0;
+        for (int i = 0; i < n; i++) {
+            int j = (i + 1) % n;
+            double len = Math.hypot(q.xs[j] - q.xs[i], q.zs[j] - q.zs[i]), ux = (q.xs[j] - q.xs[i]) / len, uz = (q.zs[j] - q.zs[i]) / len;
+            for (double a = 0.5; a < len; a += 0.5) {
+                int x = (int) Math.floor(q.xs[i] + ux * a - uz * in), z = (int) Math.floor(q.zs[i] + uz * a + ux * in);
+                if (x == lx && z == lz) continue;
+                lx = x;
+                lz = z;
+                at.add(new int[]{x, z, i});
+            }
+        }
+        return at;
+    }
+
+    /** The direction from a side into the square, along the block grid. */
+    private Direction inside(int side) {
+        int j = (side + 1) % q.corners();
+        return Things.dir(Math.atan2(q.xs[j] - q.xs[side], -(q.zs[j] - q.zs[side])));
+    }
+
+    private boolean spare(int x, int z) {
+        return g.fits(x, z, 1, 1, 0) && f.room(x, z, 2);
+    }
+
+    private Edge edge(Plaza.Row r) {
+        double u = r.next();
+        boolean tubs = Decor.tubs(pal, f.p.tAnn);
+        Edge want = q.kind == Plaza.Kind.ANIMALS ? Edge.RAIL : q.stage < 2 ? u < 0.5 ? Edge.BENCHES : Edge.NONE
+                : q.stage == 2 ? u < 0.6 ? Edge.BENCHES : u < 0.8 ? Edge.POTS : Edge.BOLLARDS
+                : u < 0.24 ? Edge.BOLLARDS : u < 0.42 && tubs ? Edge.TUBS : u < 0.66 ? Edge.BENCHES : u < 0.8 ? Edge.PLANTERS : u < 0.9 ? Edge.POTS : Edge.LAMPS;
+        int done = 0, wait = 2;
+        List<int[]> ring = round(want == Edge.BOLLARDS ? 3.4 : 0.6);
+        for (int e = 0; e < ring.size(); e++) {
+            int[] c = ring.get(e);
+            if (wait-- > 0) continue;
+            int x = c[0], z = c[1];
+            Direction in = inside(c[2]), al = SettlementPlanner.positive(in.getClockWise());
+            boolean two = g.free(x + al.getStepX(), z + al.getStepZ()) && l.lv[l.t.near(x, z)] == l.lv[l.t.near(x + al.getStepX(), z + al.getStepZ())];
+            if (!g.free(x, z) || !spare(x, z)) continue;
+            // nothing stands before an open side but what guards it
+            boolean wall = !l.walkable(x - in.getStepX(), z - in.getStepZ());
+            int y = l.y(x, z);
+            long h = SettlementIndex.mix(q.seed, x, z);
+            switch (want) {
+                case BOLLARDS -> {
+                    Things.bollard(l, x, z, y, pal);
+                    wait = 3;
+                }
+                case TUBS -> {
+                    if (!wall) continue;
+                    Decor.tub(l, x, z, y, pal, f.p.tAnn, q.seed);
+                    wait = 6;
+                }
+                case BENCHES -> {
+                    if (!two || !wall && !q.open[c[2]]) continue;
+                    Things.bench(l, x, z, y, al, in, 2, pal, q.stage >= 4 && (q.seed & 8) == 0);
+                    wait = 7 + (int) (r.next() * 5);
+                }
+                case PLANTERS -> {
+                    if (!two || !wall || !g.free(x + in.getStepX(), z + in.getStepZ())) continue;
+                    Wares.box(l, x, z, y, al, 2, pal, q.seed);
+                    wait = 6 + (int) (r.next() * 4);
+                }
+                case LAMPS -> {
+                    if (!wall) continue;
+                    Things.lamp(l, x, z, y, in, pal, 2);
+                    wait = 8;
+                }
+                case POTS -> {
+                    if (!wall) continue;
+                    Things.pot(l, x, z, y, h);
+                    wait = 6 + (int) (r.next() * 5);
+                }
+                case RAIL -> {
+                    if (q.open[c[2]] || l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.PLOT) continue;
+                    l.o.set(x, y, z, pal.fence());
+                    l.take(x, z);
+                }
+                default -> {
+                    return Edge.NONE;
+                }
+            }
+            done++;
+        }
+        g.count();
+        return done > 0 ? want : Edge.NONE;
+    }
+
+    /** Lamps so that no corner of it is dark: on posts beside the ways, stone pillars where there is money. */
+    private void lights(Plaza.Row r) {
+        if (q.stage == 0 && n < 8) return;
+        int gap = q.stage >= 3 ? 9 : 12;
+        List<int[]> had = new ArrayList<>();
+        for (int e = 0; e < 2 + q.area / 70; e++) {
+            int[] at = null;
+            double best = gap;
+            for (int z = q.z0; z < q.z0 + q.h; z++)
+                for (int x = q.x0; x < q.x0 + q.w; x++) {
+                    if (!g.free(x, z) || !spare(x, z)) continue;
+                    double d = 14;
+                    for (int[] o : had) d = Math.min(d, Math.hypot(o[0] - x, o[1] - z));
+                    // beside a way, or near a wall
+                    double v = d + (g.near[g.i(x, z)] <= 3 ? 1.6 : 0) + (q.rim(x, z) <= 1 ? 1.2 : 0) + 0.8 * SettlementIndex.unit(SettlementIndex.mix(q.seed + 3, x, z));
+                    if (d < gap || v <= best) continue;
+                    best = v;
+                    at = new int[]{x, z};
+                }
+            if (at == null) break;
+            had.add(at);
+            Direction to = Things.dir(Math.atan2(mz - at[1], mx - at[0]));
+            Things.lamp(l, at[0], at[1], l.y(at[0], at[1]), to, pal, q.stage >= 4 ? 2 : 1);
+            g.count();
+        }
+    }
+
+    /** Gratings where the water of the square runs off. */
+    private void drains(Plaza.Row r) {
+        int want = 1 + q.area / 260;
+        for (int e = 0; e < 30 && want > 0; e++) {
+            int x = q.x0 + (int) (r.next() * q.w), z = q.z0 + (int) (r.next() * q.h);
+            if (q.rim(x, z) < 1 || q.rim(x, z) > 3 || l.at(x, z) != Layout.SQUARE || l.taken(x, z) || l.stair[l.t.i(x, z)] != 0 || (l.lv[l.t.i(x, z)] & 1) != 0) continue;
+            Wares.grating(l, x, z, l.y(x, z));
+            want--;
+        }
+    }
+
+    /** The wall between two levels: its stones, and a parapet above the drop. */
+    private void walls() {
+        if (q.rise == 0) return;
+        for (int z = q.z0; z < q.z0 + q.h; z++)
+            for (int x = q.x0; x < q.x0 + q.w; x++) {
+                if (!q.in(x, z) || l.at(x, z) != Layout.WALL) continue;
+                int top = l.lv[l.t.i(x, z)] + 1 >> 1, foot = top, drop = top;
+                for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) drop = Math.min(drop, l.lv[l.t.i(x + d.getStepX(), z + d.getStepZ())] >> 1);
+                foot = drop - 1;
+                double damp = Stonework.damp(pal, 1, null, false, 99);
+                for (int y = foot; y < top; y++) l.o.set(x, y, z, Stonework.block(pal, y == top - 1 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, y - foot, damp, 0.5 - 0.4 * q.upkeep));
+                l.o.set(x, top, z, q.stage >= 3 ? pal.dressedWall() : q.stage == 2 ? pal.rubbleWall() : pal.fence());
+                l.take(x, z);
+            }
+    }
+
+    // ================================================================================================ paving
+
+    private void put(int x, int z, BlockState top, BlockState slab) {
+        int i = l.t.i(x, z);
+        byte up = l.stair[i];
+        l.surface(x, z, top, slab, s(Blocks.DIRT));
+        l.stair[i] = up;
+    }
+
+    private void sett(int x, int z) {
+        put(x, z, st.sett(), st.settSlab());
+    }
+
+    private void other(int x, int z) {
+        put(x, z, st.other(), st.otherSlab());
+    }
+
+    private void flag(int x, int z) {
+        put(x, z, st.flag(), st.flagSlab());
+    }
+
+    private void drain(int x, int z) {
+        put(x, z, st.drain(), st.drainSlab());
+    }
+
+    /** Lays the ground of the whole square; after everything else is known. */
+    void lay() {
+        Plaza.Row r = new Plaza.Row(q.seed + 303);
+        int p = 5 + (int) (r.next() * 3), tone = (int) (r.next() * 3), rays = 8 + 4 * (int) (r.next() * 3);
+        boolean flip = r.next() < 0.5, ax = Math.abs(Math.cos(q.along)) > 0.7;
+        for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
+            for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
+                if (l.at(x, z) != Layout.SQUARE || !q.in(x, z) && !near(x, z)) continue;
+                int i = l.t.i(x, z), e = Math.max(0, q.rim(x, z)), way = q.in(x, z) ? g.near[g.i(x, z)] : 99;
+                if (l.stair[i] != 0) {
+                    put(x, z, q.stage >= 2 ? st.step() : pal.rubbleStairs(), null);
+                    continue;
+                }
+                double v = Layout.noise(x, z, 6, q.seed), w = Layout.noise(x, z, 15, q.seed + 4), fine = SettlementIndex.unit(SettlementIndex.mix(q.seed, x, z));
+                int dx = x - mx, dz = z - mz, m = Math.max(Math.abs(dx), Math.abs(dz));
+                double d = Math.hypot(dx, dz);
+                int u = ax ? dx : dz, c = ax ? dz : dx;
+                switch (pave) {
+                    case GRASS -> ground(x, z, way <= 1 ? 2 : way == 2 && v > 0.45 || d < 3.2 && monument != Monuments.Kind.NONE ? 1 : 0, v, fine);
+                    case TRODDEN -> ground(x, z, way <= 2 || w > 0.36 ? 2 : e == 0 && v > 0.4 || w < 0.2 ? 0 : 1, v, fine);
+                    case GRAVEL -> ground(x, z, way <= 2 || w > 0.34 ? 3 : v > 0.5 ? 2 : e < 2 && w < 0.24 ? 0 : 1, v, fine);
+                    case GRAVEL_RING -> {
+                        if (d < 3.4 && monument != Monuments.Kind.NONE) stones(x, z, v, fine);
+                        else ground(x, z, v > 0.24 ? 3 : 1, v, fine);
+                    }
+                    case FIELD_WAYS -> {
+                        if (way <= 1 || d < 3.6 && monument != Monuments.Kind.NONE) stones(x, z, v, fine);
+                        else ground(x, z, q.kind == Plaza.Kind.GREEN ? 0 : way == 2 || v > 0.3 ? 3 : e < 2 ? 0 : 1, v, fine);
+                    }
+                    case FIELD_RING -> {
+                        if (d < 6 || e < 2 || way <= 1 && v > 0.3) stones(x, z, v, fine);
+                        else ground(x, z, v > 0.2 ? 3 : 1, v, fine);
+                    }
+                    case COBBLES -> {
+                        if (e == 0) flag(x, z);
+                        else if (e == 2) drain(x, z);
+                        else stones(x, z, v, fine);
+                    }
+                    case COBBLES_CROSS -> {
+                        if (e == 0) flag(x, z);
+                        else if (c == 0 || u == 0 && Math.abs(c) < 40) drain(x, z);
+                        else if (v > 0.6) other(x, z);
+                        else stones(x, z, v, fine);
+                    }
+                    case COBBLES_RUNS -> {
+                        if (e == 0) flag(x, z);
+                        else if (Math.floorMod(c, p + 2) == 0) drain(x, z);
+                        else if ((Math.floorMod(c, p + 2) & 1) == 0 && fine < 0.8) other(x, z);
+                        else stones(x, z, v, fine);
+                    }
+                    case COBBLES_FLAGS -> {
+                        if (q.kind == Plaza.Kind.GREEN) {
+                            if (way <= 1 || d < 3.6) {
+                                if (way == 0 || m <= 2) flag(x, z);
+                                else stones(x, z, v, fine);
+                            } else ground(x, z, 0, v, fine);
+                        } else if (e == 0 || way <= 1 && way >= 0 || d < 3.5) flag(x, z);
+                        else stones(x, z, v, fine);
+                    }
+                    case BANDS -> {
+                        int k = Math.floorMod(flip ? u : c, p + 1);
+                        if (e == 0 || k == 0) flag(x, z);
+                        else if (tone > 0 && (k == 1 || k == p)) other(x, z);
+                        else if (tone == 2 && fine < 0.2) other(x, z);
+                        else sett(x, z);
+                    }
+                    case LATTICE -> {
+                        int kx = Math.floorMod(dx + (p + 1) / 2, p + 1), kz = Math.floorMod(dz + (p + 1) / 2, p + 1);
+                        if (e == 0 || kx == 0 || kz == 0) flag(x, z);
+                        else {
+                            int ring = Math.max(Math.abs(2 * kx - p - 1), Math.abs(2 * kz - p - 1)) / 2;
+                            if ((ring + tone & 1) == 0) other(x, z);
+                            else sett(x, z);
+                        }
+                    }
+                    case DIAGONAL -> {
+                        int ka = Math.floorMod(dx + dz, p + 2), kb = Math.floorMod(dx - dz, p + 2);
+                        if (e == 0 || e == 2 && tone == 0) flag(x, z);
+                        else if (ka == 0 || kb == 0) drain(x, z);
+                        else if ((Math.floorDiv(dx + dz, p + 2) + Math.floorDiv(dx - dz, p + 2) & 1) == 0) other(x, z);
+                        else sett(x, z);
+                    }
+                    case FANS -> {
+                        int R = p > 6 ? 5 : 4, row = Math.floorDiv(c, R - 1), best = 0;
+                        // scales: the row in front lies over the one behind it
+                        for (int o = 1; o >= 0; o--) {
+                            int cy = (row + o) * (R - 1), off = (row + o & 1) == 0 ? 0 : R;
+                            int mu = Math.floorDiv(u - off + R, 2 * R) * 2 * R + off;
+                            double rr = Math.hypot(u - mu, c - cy + (R - 1));
+                            if (rr < R + 0.4) best = (int) Math.floor(rr + 0.3);
+                        }
+                        if (e == 0) flag(x, z);
+                        else if ((best & 1) == 0) other(x, z);
+                        else sett(x, z);
+                    }
+                    case FRAMES -> {
+                        int k = Math.floorMod(e, p);
+                        if (k == 0) flag(x, z);
+                        else if (k == 1 && tone > 0 || k == p - 1 && tone > 1) drain(x, z);
+                        else if ((Math.floorDiv(e, p) & 1) == 0) sett(x, z);
+                        else other(x, z);
+                    }
+                    case CHECKER -> {
+                        int k = tone == 0 ? 2 : 3;
+                        if (e == 0) flag(x, z);
+                        else if ((Math.floorDiv(dx, k) + Math.floorDiv(dz, k) & 1) == 0) other(x, z);
+                        else if (tone == 2) flag(x, z);
+                        else sett(x, z);
+                    }
+                    case HERRING -> {
+                        if (e == 0) flag(x, z);
+                        else if (Math.floorMod(u + Math.abs(Math.floorMod(c, 2 * p) - p), 4) < 2) other(x, z);
+                        else sett(x, z);
+                    }
+                    case RAYS -> {
+                        double a = Math.atan2(dz, dx) / (2 * Math.PI) * rays, off = Math.abs(a - Math.round(a)) * 2 * Math.PI / rays * d;
+                        if (e == 0 || d < 4.4 || Math.abs(d - 9.5) < 0.6 || off < 0.55) flag(x, z);
+                        else if ((Math.floorMod((int) Math.floor(a), 2) == 0) == (d < 9.5)) other(x, z);
+                        else sett(x, z);
+                    }
+                    case RINGS -> {
+                        int k = Math.floorMod((int) Math.round(d), p);
+                        if (e == 0 || k == 0) flag(x, z);
+                        else if (tone > 0 && k == p - 1) drain(x, z);
+                        else if ((Math.floorDiv((int) Math.round(d), p) + tone & 1) == 0) sett(x, z);
+                        else other(x, z);
+                    }
+                    case CARPET -> {
+                        if (e == 0 || e == 4) flag(x, z);
+                        else if (e == 5) drain(x, z);
+                        else if (e < 4) {
+                            if (Math.floorMod(dx + dz, 4) == 0) other(x, z);
+                            else sett(x, z);
+                        } else {
+                            int kx = Math.floorMod(dx, 4), kz = Math.floorMod(dz, 4);
+                            if (kx == 0 && kz == 0) drain(x, z);
+                            else if (kx == 0 || kz == 0) sett(x, z);
+                            else other(x, z);
+                        }
+                    }
+                }
+                wear(x, z, e, way, v, fine);
+            }
+    }
+
+    private boolean near(int x, int z) {
+        for (Plaza o : f.plazas) if (o != q && o.in(x, z)) return false;
+        return true;
+    }
+
+    /** Bare ground: 0 grass, 1 thin, 2 trodden, 3 gravel. */
+    private void ground(int x, int z, int how, double v, double fine) {
+        boolean dry = f.damp < 0.12;
+        BlockState t = s(switch (how) {
+            case 0 -> dry ? fine < 0.5 ? Blocks.COARSE_DIRT : Blocks.DIRT_PATH : Blocks.GRASS_BLOCK;
+            case 1 -> Blocks.COARSE_DIRT;
+            case 2 -> Blocks.DIRT_PATH;
+            default -> fine < 0.06 ? Blocks.COARSE_DIRT : Blocks.GRAVEL;
+        });
+        put(x, z, t, null);
+        if (how == 0 && !dry && q.stage < 3 && !l.taken(x, z) && (l.lv[l.t.i(x, z)] & 1) == 0 && fine < 0.16 && q.in(x, z) && g.near[g.i(x, z)] > 2) {
+            l.o.soft(x, l.y(x, z), z, fine < 0.012 ? Things.flower(q.seed) : s(Blocks.SHORT_GRASS));
+        }
+    }
+
+    /** Field stones: two sorts as they came, moss where it is damp. */
+    private void stones(int x, int z, double v, double fine) {
+        if (v > 0.68 || fine < 0.1) other(x, z);
+        else sett(x, z);
+    }
+
+    /** What time and neglect do: moss in the joints by the walls, grass where nobody walks, stones gone and gravel in their place. */
+    private void wear(int x, int z, int e, int way, double v, double fine) {
+        if (q.stage < 2) return;
+        BlockState top = l.top[l.t.i(x, z)];
+        if (top == null || top.is(Blocks.GRAVEL) || top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.COARSE_DIRT) || top.is(Blocks.DIRT_PATH)) return;
+        double bad = (1 - q.upkeep) * (1 - q.upkeep), quiet = way > 3 ? 1 : way > 1 ? 0.45 : 0.1, patch = Layout.noise(x, z, 5, q.seed + 9);
+        if (st.mossy() != st.sett() && fine < f.damp * (e < 2 ? 0.3 : 0.05 + 0.5 * bad) * (patch > 0.5 ? 1.5 : 0.4)) put(x, z, st.mossy(), st.mossySlab());
+        else if (patch > 1 - 1.1 * bad * quiet && f.damp > 0.12) put(x, z, s(Blocks.GRASS_BLOCK), null);
+        else if (patch < 0.42 * bad && v < 0.6) put(x, z, s(fine < 0.7 ? Blocks.GRAVEL : Blocks.COARSE_DIRT), null);
+    }
+}

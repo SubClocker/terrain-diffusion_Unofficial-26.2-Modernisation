@@ -51,6 +51,8 @@ final class Way {
     int age;
     Way from;
     boolean onward;
+    /** Rank -1: the square whose side this is. */
+    Plaza plaza;
 
     Way(int rank, int owner, Route r, RoadNetwork.Link link, int only) {
         this.rank = rank;

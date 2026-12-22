@@ -16,7 +16,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * bridge, the market place and the roads that come in. Nothing here depends on how far the settlement has grown, only on
  * its ground, its seed and the size it was founded for.
  */
-abstract class PlanStreets extends PlanSite {
+abstract class PlanStreets extends PlanMarket {
     /** A crossing of the river: along x or z, the other coordinate, first and last wet column, water level. */
     record Crossing(boolean alongX, int cross, int from, int to, int wl) {
         int width() {
@@ -27,8 +27,6 @@ abstract class PlanStreets extends PlanSite {
     /** For tools: every inland site takes this form. */
     static volatile Form force;
 
-    /** The harbour's shore, null inland. */
-    Quay harbour;
     /** The river crossing the place grew at; null without one. {@code from} lies on the home bank. */
     Crossing river;
     /** A river too wide to bridge is crossed by a ferry. */
@@ -187,6 +185,7 @@ abstract class PlanStreets extends PlanSite {
     }
 
     /** Takes the columns {@code from} to {@code to} of a quay into the layout: from now on they are street. */
+    @Override
     void quay(Quay q, int from, int to) {
         for (int a = Math.min(from, to); a <= Math.max(from, to); a++) {
             if (!q.could(a) || q.at(a)) continue;
@@ -469,108 +468,6 @@ abstract class PlanStreets extends PlanSite {
         p.notes.add("a ferry over " + river.width() + " blocks");
     }
 
-    // ================================================================================================ the market place
-
-    /**
-     * The market place or green, on the flattest ground near the centre: a widening where the roads meet, so none of its
-     * sides need be square to another.
-     */
-    private void core(int n) {
-        if (p.form == Form.HAMLET || p.form == Form.STREET || p.form == Form.HILL && n < 14 || p.form == Form.PORT && n < 12 || p.form == Form.BRIDGE && n < 14) return;
-        boolean green = p.form == Form.GREEN;
-        int w = green ? 19 + n / 2 : n < 16 ? 16 : n < 28 ? 21 : 26, h = green ? 17 : p.form == Form.HILL || n < 16 ? 13 : n < 28 ? 16 : 19;
-        double best = 1e9;
-        for (int o = 0; o < 2; o++) {
-            int sw = o == 0 ? w : h, sh = o == 0 ? h : w;
-            int[] hs = new int[sw * sh];
-            for (int dz = -16; dz <= 16; dz += 2)
-                next:
-                for (int dx = -16; dx <= 16; dx += 2) {
-                    int x0 = p.centreX + dx - sw / 2, z0 = p.centreZ + dz - sh / 2, c = 0;
-                    for (int z = z0 - 2; z < z0 + sh + 2; z++)
-                        for (int x = x0 - 2; x < x0 + sw + 2; x++) {
-                            if (!l.free(x, z)) continue next;
-                            if (x >= x0 && z >= z0 && x < x0 + sw && z < z0 + sh) hs[c++] = t.ground(x, z);
-                        }
-                    Arrays.sort(hs);
-                    int lo = hs[hs.length / 12], hi = hs[hs.length - 1 - hs.length / 12];
-                    double cost = hi - lo + 0.06 * Math.hypot(dx, dz) + 0.6 * SettlementIndex.unit(SettlementIndex.mix(s.seed() + o, dx, dz));
-                    if (hi - lo > 7 || cost >= best) continue;
-                    best = cost;
-                    qx0 = x0;
-                    qz0 = z0;
-                    qw = sw;
-                    qh = sh;
-                    qy = hs[hs.length / 2];
-                }
-        }
-        if (!hasSquare()) {
-            p.notes.add("no level ground for a square");
-            return;
-        }
-        if (p.form != Form.PLANNED) {
-            // each side leans in at one end; now and then the place closes to a funnel
-            int funnel = rand() < 0.35 ? 2 * (int) (rand() * 2) + (qw >= qh ? 0 : 1) : -1, tip = rand() < 0.5 ? 0 : 1;
-            for (int d = 0; d < 4; d++) {
-                int e = (int) (rand() * 2), m = 1 + (int) (rand() * Math.min(4, ((d & 1) == 0 ? qw : qh) / 6.0));
-                if (d == funnel) {
-                    m = 3 + (int) (rand() * (Math.min(qw, qh) / 4.0));
-                    e = tip;
-                }
-                skew[2 * d + e] = m;
-            }
-        }
-        for (int z = qz0; z < qz0 + qh; z++)
-            for (int x = qx0; x < qx0 + qw; x++) if (rim(x, z) >= 0) l.claim(x, z, Layout.SQUARE, 2 * qy, 0);
-    }
-
-    /** Columns from (x, z) to the nearest side of the square; 0 on its rim, negative outside. */
-    int rim(int x, int z) {
-        double u = (x + 0.5 - qx0) / qw, v = (z + 0.5 - qz0) / qh;
-        if (u < 0 || v < 0 || u > 1 || v > 1) return -1;
-        double n = z + 0.5 - qz0 - (skew[0] + (skew[1] - skew[0]) * u), e = qx0 + qw - x - 0.5 - (skew[2] + (skew[3] - skew[2]) * v);
-        double so = qz0 + qh - z - 0.5 - (skew[5] + (skew[4] - skew[5]) * u), w = x + 0.5 - qx0 - (skew[7] + (skew[6] - skew[7]) * v);
-        return (int) Math.floor(Math.min(Math.min(n, e), Math.min(so, w)));
-    }
-
-    boolean hasSquare() {
-        return qy != Integer.MIN_VALUE;
-    }
-
-    double midX() {
-        return hasSquare() ? qx0 + qw / 2.0 : p.centreX + 0.5;
-    }
-
-    double midZ() {
-        return hasSquare() ? qz0 + qh / 2.0 : p.centreZ + 0.5;
-    }
-
-    /** The point on the square's rim where a street from (x, z) arrives, and its heading there: rather at a corner than in the middle of a side. */
-    double[] mouth(double fromX, double fromZ) {
-        double dx = fromX - midX(), dz = fromZ - midZ();
-        boolean ax = Math.abs(dx) * qh >= Math.abs(dz) * qw;
-        double half = (ax ? qh : qw) / 2.0, d = ax ? dz : dx, off = rand() < 0.65 ? (d >= 0 ? 1 : -1) * (half - 4 - rand() * 2) : (rand() - 0.5) * half;
-        if (Math.abs(d) < half * 0.5 && rand() < 0.5) off = -off;
-        return side(ax ? dx > 0 ? Direction.EAST : Direction.WEST : dz > 0 ? Direction.SOUTH : Direction.NORTH, off);
-    }
-
-    /** The side of the square that looks towards a point. */
-    private Direction towards(double x, double z) {
-        double dx = x - midX(), dz = z - midZ();
-        return Math.abs(dx) * qh >= Math.abs(dz) * qw ? dx > 0 ? Direction.EAST : Direction.WEST : dz > 0 ? Direction.SOUTH : Direction.NORTH;
-    }
-
-    /** The point on one side of the square, {@code off} from its middle, and the heading into the square. */
-    private double[] side(Direction d, double off) {
-        boolean ax = d.getAxis() == Direction.Axis.X;
-        int x = ax ? d.getStepX() > 0 ? qx0 + qw - 1 : qx0 : (int) Math.floor(midX() + off), z = !ax ? d.getStepZ() > 0 ? qz0 + qh - 1 : qz0 : (int) Math.floor(midZ() + off);
-        for (int k = 0; k < 14 && rim(x, z) < 0; k++) {
-            x -= d.getStepX();
-            z -= d.getStepZ();
-        }
-        return new double[]{x + 0.5, z + 0.5, Math.atan2(-d.getStepZ(), -d.getStepX())};
-    }
-
     // ================================================================================================ laying a street
 
     Route.Params mainParams(int cls) {
@@ -779,7 +676,7 @@ abstract class PlanStreets extends PlanSite {
                 double[] m = hasSquare() ? side(towards(r.x[0], r.z[0]), 0) : new double[]{cx, cz, 0};
                 best = Route.through(t, mainParams(RoadNetwork.ROAD), new double[]{m[0], m[1]}, new double[]{r.x[0], r.z[0]});
             }
-            Way w = lay(0, best, hasSquare() ? qy : Double.NaN, r.y[0], true, 5, null, RoadNetwork.ROAD);
+            Way w = lay(0, best, hasSquare() ? levelAt(best == null ? cx : best.x[0], best == null ? cz : best.z[0]) : Double.NaN, r.y[0], true, 5, null, RoadNetwork.ROAD);
             if (w == null) p.notes.add("no street to the bridge");
         }
         // ---- the roads in ----
@@ -789,7 +686,7 @@ abstract class PlanStreets extends PlanSite {
             boolean far = bankAt(e.x(), e.z()) == 2 && !Double.isNaN(farX);
             if (far || bankAt(e.x(), e.z()) == 1) q.maxSpan = 0;
             double[] m = far ? new double[]{farX, farZ, Double.NaN} : hasSquare() ? mouth(e.x(), e.z()) : new double[]{cx, cz, Double.NaN};
-            double level = far ? levelAt(farX, farZ) : hasSquare() ? qy : Double.NaN;
+            double level = far ? levelAt(farX, farZ) : hasSquare() ? m[3] : Double.NaN;
             Way w = street(0, q, e.x(), e.z(), e.y(), e.in(), m[0], m[1], level, m[2], far || hasSquare() || !ways.isEmpty(), 6, e.link(), e.cls());
             if (w == null) p.notes.add("no way in from " + Math.round(e.x() - cx) + "," + Math.round(e.z() - cz));
             else {
@@ -808,7 +705,7 @@ abstract class PlanStreets extends PlanSite {
             Route.Params q = mainParams(RoadNetwork.PATH);
             q.maxSpan = n >= 14 && bank == null ? 40 : 0;
             double[] m = hasSquare() ? mouth(ex, ez) : new double[]{cx, cz, Double.NaN};
-            street(0, q, m[0], m[1], hasSquare() ? qy : ways.isEmpty() ? Double.NaN : levelAt(cx, cz), m[2] + Math.PI, ex, ez, Double.NaN, Double.NaN, false, 0, null, RoadNetwork.PATH);
+            street(0, q, m[0], m[1], hasSquare() ? m[3] : ways.isEmpty() ? Double.NaN : levelAt(cx, cz), m[2] + Math.PI, ex, ez, Double.NaN, Double.NaN, false, 0, null, RoadNetwork.PATH);
         }
         if (farShare <= 0 || Double.isNaN(farX)) return;
         for (Entry e : entries) if (bankAt(e.x(), e.z()) == 2) return;
@@ -822,6 +719,7 @@ abstract class PlanStreets extends PlanSite {
     /** The quay, and the street that leads down to it from the market: seldom straight. */
     private void harbourStreet() {
         Quay k = harbour;
+        if (hasSquare() && plazas.get(0).kind == Plaza.Kind.QUAY) return;   // the market lies on the quay itself
         boolean ax = k.sea.getAxis() == Direction.Axis.X;
         double dir = Math.atan2(k.sea.getStepZ(), k.sea.getStepX()), sx = midX(), sz = midZ(), sy = Double.NaN;
         if (hasSquare()) {
@@ -829,7 +727,7 @@ abstract class PlanStreets extends PlanSite {
             double[] m = side(k.sea, (rand() - 0.5) * 2 * half);
             sx = m[0];
             sz = m[1];
-            sy = qy;
+            sy = m[3];
         }
         int at = (int) Math.floor((sx - p.centreX) * k.side.getStepX() + (sz - p.centreZ) * k.side.getStepZ()), way = rand() < 0.5 ? -1 : 1;
         at = Math.max(k.a0 + 10, Math.min(k.a1 - 10, at));

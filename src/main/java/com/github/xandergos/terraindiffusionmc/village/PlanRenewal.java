@@ -25,7 +25,7 @@ abstract class PlanRenewal extends PlanGrowth {
     }
 
     /** What stands there is worth, 99 what stays for good. */
-    private double worth(Plot q) {
+    double worth(Plot q) {
         double w = switch (q.type) {
             case CROFT -> 0.4;
             case COTTAGE -> 0.7;
@@ -171,7 +171,7 @@ abstract class PlanRenewal extends PlanGrowth {
     // ================================================================================================ pulling down
 
     /** What stood on some columns, to put it back. */
-    private final class Razed {
+    final class Razed {
         private record Col(int i, byte kind, short lv, short owner, short age, byte stair, short parcel, BlockState top, BlockState half, BlockState fill) {
         }
 
@@ -209,7 +209,7 @@ abstract class PlanRenewal extends PlanGrowth {
     }
 
     /** Pulls a building down: its ground, yard and garden are free again. */
-    private Razed raze(Plot q) {
+    Razed raze(Plot q) {
         Razed z = new Razed(q);
         int id = plots.indexOf(q), m = 26;
         for (int[] c : q.court) if (l.at(c[0], c[1]) == Layout.KERB || l.at(c[0], c[1]) == Layout.YARD) z.take(t.i(c[0], c[1]));

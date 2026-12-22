@@ -28,7 +28,7 @@ final class Things {
     }
 
     /** Reserves a column for a thing; street columns keep their kind. */
-    private static void mark(Layout l, int x, int z) {
+    static void mark(Layout l, int x, int z) {
         if (l.t.in(x, z) && l.kind[l.t.i(x, z)] == Layout.NONE) {
             l.kind[l.t.i(x, z)] = Layout.THING;
             l.lv[l.t.i(x, z)] = (short) (2 * l.t.g[l.t.i(x, z)]);

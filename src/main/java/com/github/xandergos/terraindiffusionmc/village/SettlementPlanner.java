@@ -217,6 +217,10 @@ public final class SettlementPlanner {
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
+            for (Plaza q : plazas) {
+                int x = (int) Math.floor(q.cx), z = (int) Math.floor(q.cz);
+                p.squares.add(new SettlementPlan.Square(q.kind.name(), q.xs, q.zs, x, (q.lv(x, z) + 1) >> 1, z, q.area, q.stage, q.upkeep, q.born, List.of(q.look)));
+            }
             // the streets along the water, for people to walk on
             for (Quay q : quays)
                 for (int a = q.a0; a <= q.a1; a++) {
