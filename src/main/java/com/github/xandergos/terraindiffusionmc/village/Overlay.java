@@ -217,7 +217,7 @@ final class Overlay implements Things.Put {
                 }
                 return;
             }
-            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 3 : 2) : Integer.MAX_VALUE;
+            int top = Math.max(s + 1, c.level + c.clear), crown = KeptTree.living() ? c.level + (c.clear > 2 ? 4 : 2) : Integer.MAX_VALUE;
             for (int y = c.level; y <= top; y++) {
                 BlockState b = sink.get(c.x, y, c.z);
                 // boughs of a tree in the chunk beside this one, made before it, hang over the way as they would if made after it
