@@ -227,7 +227,8 @@ vec3 td_surf_water_normal(vec3 world_pos, vec3 flat_normal, float skylight) {
     // the long waves are the mesh's own: what is left are the short ones
     TdWaveState st = td_wave_state;
     // (at the sheet's border, where it lies flat, it must look like the sea beside)
-    float keep = clamp(1.0 - 4.0 * td_surf0.w, 0.0, 1.0);
+    // (but not where a wave stands high: the lip's number lies between, and the open sea's whitecaps on it made it pale)
+    float keep = clamp(1.0 - 4.0 * td_surf0.w, 0.0, 1.0) * (1.0 - max(td_surf_lip(), td_surf_hangs));
     if (keep > 0.0) td_wave_look(keep);
     st.norm_ws *= mix(0.06, 1.0, keep);
     st.norm_sw *= keep;
@@ -342,7 +343,8 @@ void td_wave_material(inout Material material, inout float alpha) {
         td_surf_focus *= bare * (1.0 - sandy) * (1.0 - foam);
     }
     material.albedo = mix(material.albedo, td_surf_mud(), sandy);
-    alpha = max(alpha, max(sandy, td_surf_missed));
+    material.albedo = mix(material.albedo, td_surf_body(), td_surf_veil);
+    alpha = max(alpha, max(max(sandy, td_surf_veil), td_surf_missed));
 #endif
     // (dense fresh foam sends back some 0.55 of the light, Whitlock and others 1982; dry sand 0.4, but the game's 0.62:
     // foam keeps the same step above it)

@@ -139,9 +139,11 @@ in vec3 td_surf_bed;     // the ground's colour (its reflectance) as it lies wet
 bool td_surf_on() { return td_surf1.z > 0.5; }
 bool td_surf_sand() { return td_surf1.w < -0.5; }
 
-// How far this is the thrown lip: thin, its kind near 0.12.
+// How far this is the thrown lip: its kind near 0.12 (as it is, too, somewhere at the sheet's border), and thin or high over
+// the sea's level (td_surf_layer tells), as its thick root is and all of it before it is thrown.
+float td_surf_hangs = 0.0;
 float td_surf_lip() {
-    return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, 0.17, td_surf0.w)) * (1.0 - smoothstep(0.8, 1.6, td_surf0.z));
+    return smoothstep(0.05, 0.11, td_surf0.w) * (1.0 - smoothstep(0.125, mix(0.17, 0.25, td_surf_hangs), td_surf0.w)) * max(1.0 - smoothstep(0.8, 1.6, td_surf0.z), td_surf_hangs);
 }
 
 // Photon looks straight through the water at what is drawn behind it. At a flat view that line passes over the edge of
@@ -150,6 +152,7 @@ float td_surf_lip() {
 // and what is left of the refraction's offset, which Photon makes as long as the straight line.
 float td_surf_missed = 0.0, td_surf_way = 0.0, td_surf_bent = 1.0;
 
+float td_surf_veil = 0.0;    // how much of what is drawn behind the lip it hides
 float td_surf_eye = 100.0;   // how far this is from the eye (blocks)
 float td_surf_behind = 0.0;  // cosine between the surface's direction and the line of sight: above 0 it is seen from inside the water
 
@@ -167,6 +170,7 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
         layer_dist = min(raw, 0.5 * z / max(n, 0.3));
         return;
     }
+    td_surf_hangs = smoothstep(0.4, 0.9, direction_world.y * td_surf_eye + float(cameraPositionInt.y) + cameraPositionFract.y - (uSeaLevelY - 0.111));
     // seen through its face, the light has come level through the wave, not up from the ground; and a wave's body is
     // turned over and full of fine air: no clear view through it to what stands behind
     // (coming on slowly from the foot of the face upwards: at the foot the ground is still seen)
@@ -180,7 +184,9 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     // (0.12 and thin: the thrown lip, under which there is air; else water down to the ground, running out into the open
     // sea's from 0.17 down)
     float ground = smoothstep(0.0, 0.17, td_surf0.w) * (1.0 - td_surf_lip());
-    // (through the thrown lip shows the wave behind it, not the bare ground and its ledges)
+    // (through the lip shows the wave behind it in the shade of the tube, not the ground in the sun or the sky: td_surf_body;
+    // from under it, half of what comes through is daylight)
+    td_surf_veil = smoothstep(0.0, 0.3, td_surf_lip()) * mix(0.6, 0.92, smoothstep(-0.3, 0.10, up.y)) * smoothstep(0.0, 0.1, -td_surf_behind);
     layer_dist = max(layer_dist, mix(0.7 * whole, 6.0, smoothstep(1.0, 3.5, whole)) * smoothstep(0.05, 0.11, td_surf0.w));
     // The ground's steps are blocks, but the water's colour over them changes evenly: the way is that of the light bent
     // into the water (index 1.33) down through the smoothed depth, whatever stands far behind on the straight line; through
@@ -285,6 +291,11 @@ vec3 td_surf_ground() {
     }
 #endif
     return bed * mix(vec3(1.0), down, 0.7);
+}
+
+// The water behind the lip as it sends back the light: the ground's colour through some blocks of it.
+vec3 td_surf_body() {
+    return 0.7 * max(td_surf_bed, 0.3 * TD_AERATED) * exp(-td_water_absorption() * (4.0 + 2.0 * td_surf0.z));
 }
 
 /*
@@ -437,7 +448,8 @@ float td_surf_old(vec2 scene_xz, float density, float footprint) {
     // much of it here, none there
     float d = density * (0.15 + 1.7 * smoothstep(0.15, 0.85, 0.6 * td_foam_patches(scene_xz, 1, 95u) + 0.4 * td_surf_vnoise(q * 0.35, 96u)));
     if (td_surf_sand()) d *= 0.15 + 1.1 * smoothstep(0.2, 0.8, td_surf_vnoise(q * vec2(0.23, 0.13), 96u));
-    else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip());   // (the lip is drawn out of the clear water of the face)
+    // (the lip is drawn out of the clear water of the face; its thin edge frays)
+    else d *= mix(1.0, 0.75, comb) * (1.0 - 0.8 * td_surf_lip() * smoothstep(0.3, 0.8, td_surf0.z));
     d = clamp(d, 0.0, 0.95);
     float t = 0.27 * pow(-log(1.0 - 0.97 * d), 0.74), soft = 0.035 + footprint * 0.5;
     // (thin foam lets the water through, the thickest threads do not)
@@ -565,7 +577,8 @@ void td_surf_out(inout vec4 color, float layer_dist) {
         color.a = 1.0 - clamp(bare, 0.0, 1.0) * thin * (1.0 - td_surf_wet(layer_dist));
     }
     if (td_surf1.w > 0.5) td_water_through = color.a = 1.0;   // (its share of the pixel is td_surf_soft)
-    color.a = max(color.a, max(td_surf_turbid(), td_surf_missed));
+    // (what is hidden is so for all colours: Photon sets the share of red against td_water_through)
+    color.a = 1.0 - (1.0 - color.a) * (1.0 - max(td_surf_turbid(), max(td_surf_missed, td_surf_veil)));
     color *= td_surf_soft;
 }
 
@@ -593,7 +606,9 @@ vec3 td_surf_inside() {
     // (in the thin lip the light is thrown to and fro between its two sides before it comes out: it has gone a longer way
     // than the lip is thick, and is no whiter than that of the water beside it)
     float z = mix(td_surf0.z, max(td_surf0.z, 1.3), smoothstep(0.0, 0.3, td_surf_lip()));
-    return mix(vec3(1.0), 1.5 * exp(-td_water_absorption() * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
+    vec3 light = mix(vec3(1.0), 1.5 * exp(-td_water_absorption() * 1.1 * z - 0.13 * z) * (1.0 + 0.55 * td_surf_comb), td_surf_steep());
+    // (and what is seen through it is the wave's face in the shade of the tube)
+    return light * mix(1.0, 1.0 - 0.7 * exp(-0.9 * td_surf0.z), smoothstep(0.0, 0.3, td_surf_lip()));
 }
 
 /*
