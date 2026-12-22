@@ -470,7 +470,7 @@ public final class ShaderPackInstaller {
                                 + "#endif\n\n    // Specular reflections\n"),
                 new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
                         "#if defined PROGRAM_GBUFFERS_WATER " + tag
-                                + "    if (is_water) fragment_color.a = max(fragment_color.a, td_surf_wet());\n"
+                                + "    if (is_water) fragment_color.a = max(fragment_color.a, td_surf_wet(layer_dist));\n"
                                 + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",

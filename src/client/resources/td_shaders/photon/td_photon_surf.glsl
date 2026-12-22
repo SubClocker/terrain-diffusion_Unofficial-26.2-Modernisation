@@ -152,9 +152,9 @@ void td_surf_layer(inout float layer_dist, vec3 direction_world) {
     layer_dist = min(layer_dist, max(td_surf0.z, 4.0 * smoothstep(0.1, 0.5, 1.0 - up.y) * smoothstep(0.10, 0.14, td_surf0.z)) / max(n, 0.18));
 }
 
-// Wet sand under the film the waves leave on it: what share of its light it loses.
-float td_surf_wet() {
-    return td_surf_on() && td_surf1.w < 0.5 ? 0.36 * (1.0 - smoothstep(0.10, 0.13, td_surf0.z)) : 0.0;
+// Wet sand, under the film the waves leave on it and under shallow water: what share of its light it loses.
+float td_surf_wet(float layer_dist) {
+    return td_surf_on() && td_surf1.w < 0.5 ? 0.36 * (1.0 - smoothstep(0.3, 2.0, layer_dist)) : 0.0;
 }
 
 float td_surf_vnoise(vec2 q, uint salt) {
@@ -247,8 +247,8 @@ float td_surf_foam(vec2 scene_xz, float footprint, out vec2 relief, out float li
             // (the mean of two patterns is flatter than either)
             f = (mix(f2, f1, w) - vec4(0.74, 0.5, 0.0, 0.0)) / sqrt(w * w + (1.0 - w) * (1.0 - w)) + vec4(0.74, 0.5, 0.0, 0.0);
         }
-        light = mix(light, clamp(0.16 + 0.62 * f.x + 0.62 * f.y, 0.0, 1.08), roll);
-        relief = mix(relief, -f.zw, roll);
+        light = mix(light, clamp(0.02 + 0.72 * f.x + 0.70 * f.y, 0.0, 1.08), roll);
+        relief = mix(relief, -1.5 * f.zw, roll);
         float thin = 1.0 - smoothstep(0.78, 1.0, td_surf0.x);
         foam = mix(foam, 1.0 - 0.8 * smoothstep(0.02, -0.12, f.y + 0.35 * (f.x - 0.74) - mix(0.30, 0.46, thin)), roll);
     }

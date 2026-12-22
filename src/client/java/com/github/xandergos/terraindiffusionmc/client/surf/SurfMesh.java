@@ -318,7 +318,7 @@ public final class SurfMesh {
                         // the roller goes with the wave; behind it the foam stays where it is
                         if (h > 0.25f) kind += (float) (0.48 * Math.min(1, speed / FROTH) * smooth01((white - 0.5) / 0.4) * smooth01((q - 0.35 * BreakerTable.REAR) / (0.5 * BreakerTable.REAR)));
                         // the roller is a heap of tumbling lumps, not a ramp
-                        double rough = h * 0.17 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.55) / 0.4) * Math.min(1, 4 * fy[q]);
+                        double rough = h * 0.26 * smooth01((p - 0.7) / 0.6) * smooth01((white - 0.55) / 0.4) * Math.min(1, 4 * fy[q]);
                         if (rough > 0.01) {
                             double lu = r.along / (0.35 + 0.65 * h), lq = 0.8 * q - 1.6 * t / Math.sqrt(0.3 + h);
                             double n1 = SurfField.noise(lu * 0.75 + w.id * 5.7, lq, 21), n2 = SurfField.noise(lu * 1.9 + w.id * 3.1, 2.1 * lq + 7, 22);
@@ -496,6 +496,8 @@ public final class SurfMesh {
             double s = Math.min(k, film), sr = r.shore + s;
             int q = (int) Math.min(r.n - 1, Math.round(sr));
             float ground = Math.max(0f, Math.max(r.ground[q], r.ground[Math.max(0, q - 1)]));
+            // (up to a low step of the sand already in front of it, else a strip of it would stay dry)
+            if (k == 0 && film > 0.3 && q + 1 < r.n && r.ground[q + 1] < 0.35f) ground = Math.max(ground, r.ground[q + 1]);
             float climb = (float) (level + reach * r.beach * 1.2);
             float y, white = 0;
             float d = reach > 0.01 ? (float) Math.max(0, 1 - s / reach) : 0;
