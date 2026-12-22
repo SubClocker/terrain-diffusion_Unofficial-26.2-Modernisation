@@ -23,8 +23,8 @@ import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Sequence;
  * a few tens of metres to do so, the mean over a couple of hundred metres of rock staying where it was.
  *
  * <h2>Joints</h2>
- * Faces break along near-vertical joints in two sets, along and across the foliation, into blocks from ten to a few
- * tens of metres wide that stand a little forward or back of each other ({@link #jointOffset}).
+ * Faces break along near-vertical joints in two sets, along and across the foliation, into blocks from ten to some
+ * seventy metres wide that stand a little forward or back of each other ({@link #jointOffset}).
  */
 public final class RockFaces {
     private RockFaces() {
@@ -298,16 +298,16 @@ public final class RockFaces {
      */
     public static float sheeting(double mx, double mz, double height) {
         float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / 130.0), (float) (mz / 330.0));
-        float t = Math.max(0f, Math.min(1f, (n + 0.05f) / 0.45f));
+        float t = Math.max(0f, Math.min(1f, (n - 0.05f) / 0.5f));
         return t * t * (3f - 2f * t);
     }
 
     /** Joint block sizes (m) along the first set (the second is a third wider), and how far they stand out, as a share. */
-    private static final double[] JOINT = {26.0, 11.0};
-    private static final double[] STAND = {0.42, 0.5};
+    private static final double[] JOINT = {46.0, 17.0};
+    private static final double[] STAND = {0.30, 0.30};
 
     /**
-     * How far (m) the face stands out at a place, one value for each joint-bounded block: about -17 to 17.
+     * How far (m) the face stands out at a place, one value for each joint-bounded block: about -21 to 21.
      *
      * @param mx,mz        world metres
      * @param along,across foliation coordinates there (m)
@@ -316,11 +316,14 @@ public final class RockFaces {
         double a = along + 13.0 * BEND.GetNoise((float) (mx / 95.0), (float) (mz / 95.0));
         double b = across + 13.0 * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f);
         double d = 0;
+        // joints are patchy: smooth panels between broken ones
+        double broken = Math.max(0.0, Math.min(1.0, 0.5 + 1.1 * BEND.GetNoise((float) (mx / 240.0) - 5.2f, (float) (mz / 240.0) + 8.9f)));
+        double open = Math.max(0.0, Math.min(1.0, 0.5 + 1.1 * BEND.GetNoise((float) (mx / 310.0) + 14.8f, (float) (mz / 310.0) + 3.3f)));
         for (int k = 0; k < JOINT.length; k++) {
             int i = cell(a / JOINT[k], k);
             double off = Geology.u01(Geology.hash(0x3C1F, i, k, 0, 811));
             int j = cell(b / (JOINT[k] * 1.33) + off, k + 2);
-            d += STAND[k] * JOINT[k] * (2.0 * Geology.u01(Geology.hash(0x3C1F, i, k + 7, j, 812)) - 1.0);
+            d += (k == 0 ? 0.3 + 1.2 * open : 0.3 + 1.2 * broken) * STAND[k] * JOINT[k] * (2.0 * Geology.u01(Geology.hash(0x3C1F, i, k + 7, j, 812)) - 1.0);
         }
         return (float) d;
     }

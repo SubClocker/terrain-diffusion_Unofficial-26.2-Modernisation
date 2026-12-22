@@ -577,21 +577,22 @@ final class HillRelief {
         /**
          * How far the ground at height e (m) moves to stand in cliffs and benches where the beds show fully. It cannot
          * sink into the valley floor or rise over the summit near by: benches run out where the slope they are cut in ends.
+         * Thin beds show by {@code thin} at most (0..1): they are lost under the soil of gentle ground.
          */
-        float bench(float e) {
-            float d = move(e), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
+        float bench(float e, float thin) {
+            float d = move(e, thin), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
             if (room <= 0f) return 0f;
             return room * (float) Math.tanh(d / room);
         }
 
-        private float move(float e) {
+        private float move(float e, float thin) {
             float bedded = smoothstep(-10f, 25f, e - top), d = 0f;
             if (bedded > 0f && beds > 0) {
-                d += bedded * RockFaces.displacement(beds, datum - e, hillside, RockFaces.ledges(mx, mz, datum - e, hillside));
+                d += bedded * RockFaces.displacement(beds, datum - e, hillside, thin * RockFaces.ledges(mx, mz, datum - e, hillside));
             }
             if (bedded < 1f) {
                 d += (1f - bedded) * RockFaces.sheeting(mx, mz, e)
-                        * RockFaces.displacement(0, sheet - e, hillside, RockFaces.ledges(mx, mz, sheet - e, hillside));
+                        * RockFaces.displacement(0, sheet - e, hillside, thin * RockFaces.ledges(mx, mz, sheet - e, hillside));
             }
             return d;
         }
@@ -668,14 +669,18 @@ final class HillRelief {
                 e = e0 + ease * (e - e0);
                 float land = smoothstep(4f, 22f, e0);
                 if (ice != null && land > 0f && rocks.hillside < 0.6f) {
-                    int gi = Math.max(0, Math.min(iceH - 1, Math.floorDiv(z0 + r, scale) - iceI));
-                    int gj = Math.max(0, Math.min(iceW - 1, Math.floorDiv(x0 + c, scale) - iceJ)), o = gi * iceW + gj, a = iceH * iceW;
                     // bare hard rock, not under moraine or on steep walls
-                    float k = nativeAt(ice, 0, gi, gj, iceH, iceW, i - iceI, (x0 + c + 0.5) / scale - iceJ);
+                    double gi = i - iceI, gj = (x0 + c + 0.5) / scale - iceJ;
+                    float k = nativeAt(ice, 0, iceH, iceW, gi, gj);
                     if (k > 0f) k *= land * rocks.hard(e) * smoothstep(0.6f, 0.35f, rocks.hillside)
-                            * smoothstep(0.015f, 0.05f, rocks.hillside) * (1f - ice[a + o])
-                            * smoothstep(-0.25f, 0.3f, PATCH.GetNoise((float) (mx / 700.0) + 51f, (float) (mz / 700.0)));
-                    if (k > 0.01f) e += k * scoured(mx, mz, ice[3 * a + o], ice[4 * a + o]);
+                            * smoothstep(0.015f, 0.05f, rocks.hillside)
+                            * smoothstep(0f, 0.45f, PATCH.GetNoise((float) (mx / 700.0) + 51f, (float) (mz / 700.0)));
+                    if (k > 0.01f) {
+                        float fx = nativeAt(ice, 3, iceH, iceW, gi, gj), fz = nativeAt(ice, 4, iceH, iceW, gi, gj);
+                        float f = (float) Math.sqrt(fx * fx + fz * fz);
+                        k *= smoothstep(0.3f, 0.8f, f) * (1f - nativeAt(ice, 1, iceH, iceW, gi, gj));
+                        if (k > 0.01f) e += k * scoured(mx, mz, fx / f, fz / f);
+                    }
                 }
                 if (land > 0f && (rocks.hillside > 0.15f || plain != null && Math.abs(e0 - plain[ci + r][cj + c]) > 1f)) {
                     float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
@@ -685,8 +690,10 @@ final class HillRelief {
                     float k = land * share(rocks, mx, mz);
                     if (k > 0f) {
                         // on steep mountainsides beds stand out on the ribs; the chutes between are full of what fell
+                        float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
+                        float near = (float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm);
                         float hollow = (0.25f * (z[q - around] + z[q + around] + z[q - around * w] + z[q + around * w]) - z[q]) / (around * bm);
-                        e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow)) * rocks.bench(e);
+                        e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow)) * rocks.bench(e, smoothstep(0.1f, 0.3f, near));
                     }
                 }
                 out[r * W2 + c] = Math.max(0f, e) - e0;
@@ -698,7 +705,7 @@ final class HillRelief {
     }
 
     /** Channel ch of the glacial fields, bilinear at row u, column v (pixel centres at + 0.5). */
-    private static float nativeAt(float[] f, int ch, int gi, int gj, int h, int w, double u, double v) {
+    private static float nativeAt(float[] f, int ch, int h, int w, double u, double v) {
         double uu = u - 0.5, vv = v - 0.5;
         int a = (int) Math.floor(uu), b = (int) Math.floor(vv);
         float tu = (float) (uu - a), tv = (float) (vv - b);
@@ -709,32 +716,31 @@ final class HillRelief {
     }
 
     /**
-     * Rock scoured by ice (m): roches moutonnees, knobs a few tens of metres long with a long abraded back facing the
+     * Rock scoured by ice (m): roches moutonnees, knobs some 50 to 200 m long with a long abraded back facing the
      * ice and a short, steep, plucked lee, and the hollows between them. (fx, fz) is the ice flow.
      */
     private static float scoured(double mx, double mz, float fx, float fz) {
-        if (fx == 0f && fz == 0f) return 0f;
         float h = 0f;
         for (int o = 0; o < 2; o++) {
-            double cell = o == 0 ? 84.0 : 37.0;
+            double cell = o == 0 ? 170.0 : 74.0;
             int a0 = (int) Math.floor(mx / cell), b0 = (int) Math.floor(mz / cell);
             float top = 0f;
             for (int a = a0 - 1; a <= a0 + 1; a++) {
                 for (int b = b0 - 1; b <= b0 + 1; b++) {
                     long k = GroundDetail.hash(a, b, 0x20C5E + o);
-                    if ((k >>> 52 & 255) > 150) continue;
+                    if ((k >>> 52 & 255) > (o == 0 ? 215 : 190)) continue;
                     double dx = mx - (a + 0.15 + 0.7 * GroundDetail.unit(k)) * cell, dz = mz - (b + 0.15 + 0.7 * GroundDetail.unit(k >>> 20)) * cell;
                     double half = cell * (0.38 + 0.34 * GroundDetail.unit(k >>> 40));
                     double t = (dx * fx + dz * fz) / half, s = (dz * fx - dx * fz) / (0.55 * half);
                     // summit a third of the way down the ice from the middle
                     double u = t < 0.35 ? (t - 0.35) / 1.35 : (t - 0.35) / 0.38;
                     double q = 1 - u * u - s * s;
-                    if (q > 0) top = Math.max(top, (float) ((o == 0 ? 0.2 : 0.13) * half * q * Math.sqrt(q)));   // runs out smoothly
+                    if (q > 0) top = Math.max(top, (float) (0.13 * half * q * Math.sqrt(q)));   // runs out smoothly
                 }
             }
             h += top;
         }
-        return h - 1.7f;
+        return h - 2.7f;   // the mean stays
     }
 
     /**
@@ -751,7 +757,7 @@ final class HillRelief {
                 if (land <= 0f) continue;
                 rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
                 float k = land * share(rocks, (c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs);
-                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q]));
+                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f));
             }
         }
     }
