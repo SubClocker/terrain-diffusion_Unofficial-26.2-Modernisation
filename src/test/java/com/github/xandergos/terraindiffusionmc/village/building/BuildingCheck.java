@@ -41,7 +41,7 @@ import java.util.TreeMap;
  * appears indoors. At the end the time per building, after warming up.
  */
 public final class BuildingCheck {
-    private static final int GY = 64, BELOW = 8, HIGH = 48;
+    private static final int GY = 64, BELOW = 8, HIGH = 84;
     private static final String[] RULES = {"outside the plot", "differs by chunk", "not a pure function", "hanging in the air", "door blocked", "bed out of reach",
             "work block out of reach", "beds missing", "dark floor", "floor hole", "exception", "floor out of reach", "villager not on a walkable place"};
 
@@ -214,7 +214,7 @@ public final class BuildingCheck {
         return sh.isEmpty() ? 0 : sh.max(Direction.Axis.Y);
     }
 
-    private static final class Case {
+    static final class Case {
         final BuildingSite s;
         final World w;
         final String id;

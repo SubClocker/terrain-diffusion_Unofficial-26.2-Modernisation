@@ -55,9 +55,13 @@ public enum BuildingType {
     /** Tiny chapel by the road. */
     WAYSIDE_CHAPEL(Siting.ROADSIDE, 6, sizes(5, 7), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Small chapel (hamlets and small villages). */
-    CHAPEL(Siting.CENTRE, 8, sizes(9, 13), sleeps(0), plot(1, 6, false, (char) 0)),
+    CHAPEL(Siting.CENTRE, 15, sizes(9, 13, 7, 9, 9, 11), sleeps(0, 0, 0), plot(1, 6, false, (char) 0)),
     /** Parish church; the larger one stands in a walled churchyard. Fronts the square or the main street. */
-    CHURCH(Siting.CENTRE, 18, sizes(13, 21, 19, 27), sleeps(0, 0), plot(1, 0, false, (char) 0)),
+    CHURCH(Siting.CENTRE, 40, sizes(11, 17, 13, 21, 15, 25, 19, 27, 21, 33), sleeps(0, 0, 0, 0, 0), plot(1, 0, false, (char) 0)),
+    /** Church of a town, with aisles and a high tower: on the main square or beside it. */
+    TOWN_CHURCH(Siting.SQUARE, 54, sizes(25, 41), sleeps(0), plot(1, 0, false, (char) 0)),
+    /** The great church of a region, in one rich town only: on the main square, its towers seen from far away. */
+    MINSTER(Siting.SQUARE, 74, sizes(33, 57), sleeps(0), plot(1, 0, false, (char) 0)),
     /** Village hall: on the square. */
     VILLAGE_HALL(Siting.SQUARE, 9, sizes(15, 13), sleeps(0), plot(2, 0, false, (char) 0)),
     /** Hall of a town, on the square: arcade with stalls, ledger, store and lock-up below, council room with its balcony above; bell or clock over it. */

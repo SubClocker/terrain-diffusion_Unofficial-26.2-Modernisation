@@ -43,7 +43,7 @@ final class Traditions {
         on(Tradition.NORTH_COAST, Low::draw, BuildingType.FARMHOUSE);
         for (Tradition t : new Tradition[]{Tradition.WET_HILLS, Tradition.BOREAL, Tradition.HIGHLAND}) on(t, Stores::granary, BuildingType.GRANARY);
         for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
-        for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.CHURCH, BuildingType.CHAPEL, BuildingType.TOWN_CHURCH, BuildingType.MINSTER, BuildingType.WAYSIDE_CHAPEL}) BuildingCatalogue.register(t, Worship::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.SMITHY, BuildingType.TANNERY, BuildingType.WOODCUTTER_YARD, BuildingType.BAKEHOUSE, BuildingType.SMOKEHOUSE,
                 BuildingType.WASH_HOUSE, BuildingType.KILN, BuildingType.BOAT_SHED, BuildingType.WATERMILL, BuildingType.WINDMILL, BuildingType.POTTERY}) BuildingCatalogue.register(t, Craft::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.MINE_ADIT, BuildingType.MINE_SHAFT, BuildingType.SMELTER, BuildingType.QUARRY, BuildingType.BRICKWORKS, BuildingType.CHARCOAL_BURNERS,
