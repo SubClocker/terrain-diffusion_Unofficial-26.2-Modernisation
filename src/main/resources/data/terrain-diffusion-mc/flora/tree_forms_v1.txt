@@ -138,15 +138,15 @@ barrel_cactus arch=cactus wood=cactus leaves=none h=1,2 trunk=8 roots=0,0 years=
 
 # ---------------- shrubs
 shrub_hazel arch=multi outline=oval wood=oak leaves=oak_leaves h=3.5,5.5 trunk=2.6 stems=5,9 splay=0.5 base=0.08,0.2 radius=0.52,0.45 leader=0.75 up=0.3 crooked=0.25 depth=3 spacing=1.6 leaf=1.1,0.7,0.72 ragged=0.25 roots=0,0 years=20 life=70
-shrub_scrub_oak like=shrub_hazel outline=dome leaves=oak_leaves h=2,3.6 stems=3,6 radius=0.65,0.5 crooked=0.6 depth=2.5 years=30 life=100 base=0,0
+shrub_scrub_oak like=shrub_hazel outline=dome leaves=oak_leaves h=2,3.6 stems=3,6 radius=0.8,0.62 crooked=0.6 depth=4 years=30 life=100 base=0,0 leaf=1.1,0.7,0.88
 shrub_laurel like=shrub_hazel outline=round leaves=jungle_leaves h=2.5,4.2 stems=2,4 radius=0.62,0.52 leaf=1.1,0.9,0.95 years=30 base=0,0 depth=5
-shrub_rhododendron like=shrub_hazel outline=dome leaves=flowering_azalea_leaves,azalea_leaves,0.55 h=2.4,4 stems=3,6 radius=0.6,0.5 crooked=0.6 depth=5 leaf=1.1,0.6,0.96 years=35 life=120 base=0,0
-shrub_ceanothus like=shrub_rhododendron outline=round h=2,3.4 radius=0.55,0.45 leaf=1.0,0.8,0.96 years=15 life=40 base=0,0 depth=5
+shrub_rhododendron like=shrub_hazel outline=dome leaves=flowering_azalea_leaves,azalea_leaves,0.55 h=2.4,4 stems=3,6 radius=0.78,0.62 crooked=0.6 depth=5 leaf=1.1,0.6,0.96 years=35 life=120 base=0,0
+shrub_ceanothus like=shrub_rhododendron outline=round h=2,3.4 radius=0.74,0.6 leaf=1.0,0.8,0.96 years=15 life=40 base=0,0 depth=5
 shrub_jungle like=shrub_hazel wood=jungle leaves=jungle_leaves h=2,4 stems=2,5 radius=0.6,0.5 leaf=1.2,0.6,0.75 years=15 base=0,0
 # Low shrubs are drawn as sprays of twigs out of one block (CrownKind): blocks of leaves are too coarse for them.
 heather arch=palm crown=heather wood=palm_boots leaves=none h=1,1 trunk=2 stems=1,2 years=10 life=35
 shrub_chamise like=heather crown=chamise years=15 life=80
-shrub_manzanita like=shrub_scrub_oak wood=stripped_mangrove leaves=azalea_leaves h=2.4,4.2 trunk=3 stems=3,5 base=0.35,0.4 crooked=0.9 depth=1.4 leaf=1.0,0.6,0.78 years=25 life=90
+shrub_manzanita like=shrub_scrub_oak wood=stripped_mangrove leaves=azalea_leaves h=2.4,4.2 trunk=3 stems=2,4 base=0.35,0.4 crooked=0.9 depth=2.4 leaf=1.0,0.6,0.78 years=25 life=90 radius=0.75,0.6 full=0.88
 shrub_protea like=heather crown=protea years=12 life=35
 shrub_thorn like=shrub_hazel outline=umbrella wood=acacia leaves=acacia_leaves h=2.5,4.2 stems=3,6 splay=0.8 base=0.35,0.4 radius=0.75,0.6 crooked=0.6 depth=1.6 leaf=1.0,0.5,0.62 years=25 life=80
 shrub_willow like=heather crown=mat_willow stems=2,4 years=30 life=80
@@ -159,7 +159,7 @@ broom like=heather crown=broom stems=1,1 years=8 life=20
 lavender like=heather crown=lavender stems=1,2 years=8 life=20
 rosemary like=heather crown=rosemary stems=1,1 years=12 life=35
 rockrose like=heather crown=rockrose stems=1,2 years=8 life=20
-mastic like=shrub_scrub_oak outline=dome wood=stripped_mangrove leaves=dark_oak_leaves h=1.8,3.4 trunk=2.6 stems=4,7 splay=0.8 radius=0.8,0.62 crooked=0.6 depth=1.8 leaf=1.0,0.7,0.9 ragged=0.15 years=30 life=100
+mastic like=shrub_scrub_oak outline=dome wood=stripped_mangrove leaves=dark_oak_leaves h=1.8,3.4 trunk=2.6 stems=4,7 splay=0.8 radius=0.9,0.7 crooked=0.6 depth=4 leaf=1.0,0.7,0.9 ragged=0.15 years=30 life=100
 box like=shrub_laurel outline=round wood=pale_oak leaves=azalea_leaves h=2,3.7 trunk=2.2 stems=1,2 splay=0.2 radius=0.74,0.6 crooked=0.35 depth=6 leaf=0.9,0.9,0.97 ragged=0.08 years=60 life=300 full=1
 cushion_plant like=heather crown=cushion stems=1,2 years=60 life=400
 saltbush like=heather crown=saltbush stems=1,2 years=15 life=50

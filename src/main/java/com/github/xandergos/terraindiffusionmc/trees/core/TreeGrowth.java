@@ -972,6 +972,7 @@ public final class TreeGrowth {
             if (form.flag("full") > 0) plump(form.flag("full"));
             if (!needles) soften(bush || form.flag("full") > 0);
             if (!needles && !mono()) caps();
+            if (bush || form.flag("full") > 0) waist();
             close(0);
             close(1);
         }
@@ -1058,6 +1059,19 @@ public final class TreeGrowth {
         leafCount = k;
     }
 
+    /** Bushes have no waist: a gap of one or two blocks between leaves in the same column is closed. */
+    private void waist() {
+        for (int k = 0, m = leafCount; k < m; k++) {
+            int c = leafCells[k], y = c / (W * W) + Y0, z = c / W % W - RX, x = c % W - RX;
+            if (y < 2 || leafAt(x, y - 1, z) || woodAt(x, y - 1, z)) continue;
+            if (leafAt(x, y - 2, z)) leaf(x, y - 1, z);
+            else if (leafAt(x, y - 3, z) && !woodAt(x, y - 2, z)) {
+                leaf(x, y - 1, z);
+                leaf(x, y - 2, z);
+            }
+        }
+    }
+
     /** Whether no leaf and no wood is round a cell in its layer. */
     private boolean alone(int x, int y, int z) {
         for (int k = 0; k < 9; k++) if (k != 4 && (leafAt(x + k % 3 - 1, y, z + k / 3 - 1) || woodAt(x + k % 3 - 1, y, z + k / 3 - 1))) return false;
@@ -1085,7 +1099,8 @@ public final class TreeGrowth {
                 for (int d = 0; d < 12; d++) {
                     int along = d % 4 - 1, off = d / 4 - 1;
                     if (off == 0 && (along == 0 || along == 1)) continue;
-                    if (leafAt(x + along * ax + off * az, y, z + along * az + off * ax)) others++;
+                    int qx = x + along * ax + off * az, qz = z + along * az + off * ax;
+                    if (leafAt(qx, y, qz) || woodAt(qx, y, qz)) others++;
                 }
                 if (others > 0 || woodAt(x, y, z) || woodAt(x + ax, y, z + az) || woodAt(x, y - 1, z) || woodAt(x + ax, y - 1, z + az)) continue;
                 leaf[cell(x, y, z)] = 0;
@@ -1227,11 +1242,14 @@ public final class TreeGrowth {
 
     /** Twigs too thin to show are drawn as leaves, so that every cluster hangs on the wood it grew from. */
     private void twigs() {
+        boolean shrub = form.arch == TreeForm.Arch.MULTI && form.hHi <= 5.7f;
         for (int i = 0; i < n; i++) drop[i] = false;
         for (int i = 0; i < n; i++) if (!dead[i] && role[i] != ROOT && parent[i] >= 0) drop[parent[i]] = true;
         for (int i = 0; i < n; i++) {
+            // a limb that ends at the very top would stand out like a spike: its end is a twig among the leaves
+            if (!dead[i] && !drop[i] && role[i] == LIMB && ny[i] + 1 > height + 0.5f && had[i] < form.minWood) rad[i] = Math.min(rad[i], form.minWood - 1);
             // no end of a limb or stem without a leaf
-            if (!dead[i] && !drop[i] && role[i] != ROOT && ny[i] > 0 && !beside(nx[i], ny[i], nz[i]) && !leafAt(nx[i], ny[i] + 1, nz[i])) {
+            if (!dead[i] && !drop[i] && role[i] != ROOT && ny[i] > 0 && (shrub || !beside(nx[i], ny[i], nz[i])) && !leafAt(nx[i], ny[i] + 1, nz[i])) {
                 leaf(nx[i], ny[i] + 1, nz[i]);
                 int p = parent[i], ex = p < 0 ? 0 : nx[i] - nx[p], ez = p < 0 ? 0 : nz[i] - nz[p];
                 if ((ex | ez) != 0) leaf(nx[i] + (ex != 0 ? ex : 0), ny[i], nz[i] + (ex != 0 ? 0 : ez));
