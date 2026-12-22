@@ -19,11 +19,11 @@ import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
  *   tropical ones; the sea surface has its own, smaller cycle from its warmth, coldest in early March.</li>
  *   <li><b>Rain.</b> The {@code precipStd} channel is BIO15, the coefficient of variation (%) of
  *   the monthly totals: how seasonal the rain is, not when it falls. When it falls comes from the
- *   other channels, by thresholds fitted to weather stations ({@link Rule}): winter rain where it is
- *   seasonal, warm-temperate and not too continental (Mediterranean; on planets only at the latitudes
- *   the storm tracks reach in winter alone, but then on wet mountains too), summer rain where it is warm
- *   (monsoon, savanna) and, the more continental the year, elsewhere (summer showers), rain around the turn
- *   of the year in oceanic climates. The regimes blend smoothly; the factor has a yearly mean of 1 and
+ *   other channels ({@link RainSeason}, fitted to weather stations): winter rain where it is seasonal,
+ *   warm-temperate and not too continental (Mediterranean), summer rain where it is warm (monsoon,
+ *   savanna) and, the more continental the year, elsewhere (summer showers), rain around the turn of
+ *   the year in oceanic climates; on planets also from which side of a continent the place is on.
+ *   The factor has a yearly mean of 1 and
  *   {@link #rainFraction} keeps the year's mean share of rainy time, so the annual totals of the climate
  *   stay about as they were.</li>
  *   <li><b>Sun.</b> An effective latitude, from the sea-level temperature and the amplitude, makes
@@ -224,41 +224,6 @@ public final class Seasons {
     // Precipitation
     // ------------------------------------------------------------------
 
-    /**
-     * When the rain falls, told from the climate's yearly numbers: how far a place belongs to each of five rain regimes
-     * (from {@code ..0} to {@code ..1} of a quantity, smoothly) and the wettest day of each. Every number is fitted to the
-     * mean months of 564 weather stations over the whole Earth (GHCN-Daily, the southern ones half a year on), each kind
-     * of climate weighed by the root of its number of stations.
-     *
-     * @param medT0 winter rain (Mediterranean, and mountains above it): sea-level mean temperature, degC, from
-     * @param medHot0 and up to
-     * @param medHi0 not wetter than (P/PET)
-     * @param medA0 half-range of the temperature below (K)
-     * @param medCv0 uneven rain (CV of the monthly totals)
-     * @param medLat0 latitude (deg), poleward of
-     * @param medFar0 and equatorward of
-     * @param aridHi0 warm deserts: drier than, and warmer than {@code aridT}
-     * @param monT0 summer rain of warm countries: warmer than, uneven (Cv), wetter than (Hi)
-     * @param contA0 summer rain inland: half-range of the temperature above
-     * @param med wettest day of the year of each regime; mar: of what is left, the maritime climates
-     */
-    private record Rule(float medT0, float medT1, float medHot0, float medHot1, float medHi0, float medHi1, float medA0, float medA1,
-                        float medCv0, float medCv1, float medLat0, float medLat1, float medFar0, float medFar1,
-                        float aridHi0, float aridHi1, float aridT0, float aridT1, float monT0, float monT1, float monCv0, float monCv1,
-                        float monHi0, float monHi1, float contA0, float contA1, float med, float arid, float mon, float cont, float mar) {
-    }
-
-    /** Endless worlds: no latitude to go by. */
-    private static final Rule ANYWHERE = new Rule(15.3f, 16.5f, 21.2f, 25.4f, 0.74f, 0.94f, 14.7f, 16.1f, 0.30f, 0.57f, -2f, -1f, 91f, 92f,
-            -0.08f, 0.30f, 19.6f, 27.9f, 20.2f, 23.1f, -0.21f, 0.65f, -0.09f, 0.05f, 2.9f, 18.8f,
-            23f, 31f, 210f, 208f, 355f);
-    /**
-     * Planets: rain comes in winter where the storm tracks reach in winter only, between 28-34 and 44-52 degrees, however
-     * wet the year is.
-     */
-    private static final Rule BY_LATITUDE = new Rule(15.6f, 16.6f, 28.1f, 29.7f, 1.44f, 1.68f, 14.1f, 16.2f, -0.00f, 0.67f, 27.6f, 33.6f, 43.5f, 51.5f,
-            -0.12f, 0.20f, 12.5f, 18.2f, 18.6f, 24.2f, -0.19f, 0.65f, 0.03f, 0.18f, 3.9f, 17.5f,
-            26f, 154f, 210f, 209f, 344f);
     /** kappa of exp(kappa cos) whose 12 monthly totals have a CV of i/100, and that shape's yearly mean. */
     private static final double[] KAPPA = new double[301], NORM = new double[301];
 
@@ -338,26 +303,11 @@ public final class Seasons {
      * @param p     annual precipitation (mm)
      * @param t     mean temperature at the ground (degC)
      * @param cvPct BIO15 (%), NaN where unknown
-     * @param lat   latitude (deg, either sign), NaN in endless worlds
+     * @param west  share of land the west wind has come over ({@link LandWind}), NaN in endless worlds; east: the same for the east wind
      */
-    public static float regime(float t0, float a, float p, float t, float cvPct, double lat) {
-        Rule r = Double.isNaN(lat) ? ANYWHERE : BY_LATITUDE;
+    public static float regime(float t0, float a, float p, float t, float cvPct, float west, float east) {
         float cv = Float.isNaN(cvPct) ? DEFAULT_CV / 100f : Math.max(0f, Math.min(2.5f, cvPct / 100f));
-        float hi = humidityIndex(p, t), pole = Double.isNaN(lat) ? 45f : (float) Math.abs(lat);
-        float wMed = sm(t0, r.medT0, r.medT1) * (1f - sm(t0, r.medHot0, r.medHot1)) * (1f - sm(hi, r.medHi0, r.medHi1))
-                * (1f - sm(a, r.medA0, r.medA1)) * sm(cv, r.medCv0, r.medCv1)
-                * sm(pole, r.medLat0, r.medLat1) * (1f - sm(pole, r.medFar0, r.medFar1));
-        float wArid = (1f - wMed) * (1f - sm(hi, r.aridHi0, r.aridHi1)) * sm(t0, r.aridT0, r.aridT1);
-        float wMon = sm(t0, r.monT0, r.monT1) * sm(cv, r.monCv0, r.monCv1) * sm(hi, r.monHi0, r.monHi1) * (1f - wMed) * (1f - wArid);
-        float wCont = sm(a, r.contA0, r.contA1) * (1f - wMed) * (1f - wMon) * (1f - wArid);
-        float wMar = Math.max(0f, 1f - wMed - wArid - wMon - wCont);
-        double c = wMed * cosD(r.med) + wArid * cosD(r.arid) + wMon * cosD(r.mon) + wCont * cosD(r.cont) + wMar * cosD(r.mar);
-        double s = wMed * sinD(r.med) + wArid * sinD(r.arid) + wMon * sinD(r.mon) + wCont * sinD(r.cont) + wMar * sinD(r.mar);
-        double mag = Math.min(1.0, Math.hypot(c, s));
-        double ph = Math.atan2(s, c) * 365.0 / (2 * Math.PI);
-        if (ph < 0) ph += 365;
-        int cvi = (int) Math.round(Math.min(3.0, cv * mag) * 100.0);
-        return (float) (Math.min(364.9, ph) + 1000.0 * cvi);
+        return RainSeason.regime(t0, a, humidityIndex(p, t), cv, west, east);
     }
 
     public static float regimePhase(float regime) {
@@ -366,14 +316,6 @@ public final class Seasons {
 
     public static float regimeCv(float regime) {
         return (float) Math.floor(regime / 1000f) / 100f;
-    }
-
-    private static double cosD(float doy) {
-        return Math.cos(2 * Math.PI * doy / 365.0);
-    }
-
-    private static double sinD(float doy) {
-        return Math.sin(2 * Math.PI * doy / 365.0);
     }
 
     /** Seasonal factor on the share of the time it rains, day of the year doy: yearly mean 1. */

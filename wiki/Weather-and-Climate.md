@@ -573,27 +573,54 @@ The weather follows the 365-day calendar (`Seasons`). **The world has one hemisp
 | Sea surface | The sea's half-range comes from its own mean temperature, `0.45 × (27 − T)` between 0.7 and 5.5 K (the model's seasonality is a land climate's), coldest on 3 March and warmest in early September; air off the sea damps coasts. |
 | Warm and cold spells | How far a day strays from its month (standard deviation) is `1.05 × (1 + A)^0.489 × e^(−0.0117 T)` K, with T the season's mean temperature and 13 % less in midsummer: about 1 K in the wet tropics, 3 K in a mild climate, 6-7 K in a Siberian winter. The upside of a hot summer's spells is damped (by up to half above a 28-36 °C day mean). |
 | Mild air brings the snow | Where it is cold it snows and rains when mild, moist air comes in; where it is warm, rain falls on the cooler days. So the spells go with the moist air below 15 °C, the more the colder it is (a correlation of up to 0.6). |
-| Rain season | The share of the time it rains is multiplied by a seasonal factor whose yearly mean is 1. Its strength comes from BIO15, its timing from the climate: winter rain (peak in late January) where the rain is seasonal (BIO15 30-60 % and up) and it is warm-temperate and not too continental (Mediterranean); summer rain (late July) where it is warm (monsoon, savanna) and, more and more with a half-range of 3-19 K, inland; the turn of the year in warm deserts and in mild oceanic climates. Mixed climates blend smoothly. **On a planet** winter rain also asks for the latitude the storm tracks reach in winter only (28-34° to 44-52°), and there it comes on wet mountains as well; the little rain of other deserts falls in early summer. A wet season may rain up to 85 % of the time and a dry season down to 0.2 %; a precomputed gain keeps the year's mean share of rainy time at the climate's. |
+| Rain season | The share of the time it rains is multiplied by a seasonal factor whose yearly mean is 1. Its strength comes from BIO15, its timing from the climate (`RainSeason`): winter rain where the rain is seasonal and it is warm-temperate and not too continental (Mediterranean); summer rain where it is warm (monsoon, savanna) and, the larger the yearly swing of the temperature, inland; around the turn of the year in mild oceanic climates. A place is a mixture of five kinds of year, each with its wettest day; the weights come from the sea-level temperature, the half-range, P/PET and BIO15 and are fitted to weather stations. **On a planet** the weather also knows how much land the winds from the west and from the east have come over (`LandWind`: along the parallel, land within about 1500 km counts most). That tells the west side of a continent, where storms bring the rain in winter, from the east side with its summer monsoon. In endless worlds what lies so far up the wind is not known before someone goes there, so they use a rule without it. Neither rule uses the latitude. A wet season may rain up to 85 % of the time and a dry season down to 0.2 %; a precomputed gain keeps the year's mean share of rainy time at the climate's. |
 | Dry and wet seasons | Humidity and thunderstorms follow the season's rain; a dry season gives the day-night swing of a drier climate. |
 | Sun | An effective latitude (from the sea-level temperature and `A`, 0 to 90°) makes the day-night swing up to 30 % larger in summer and smaller in winter (up to 70 % smaller from 50-70°, where winter days are short), and places the climate sun: day length, polar day and night, twilight (see [[#Sun, day length and twilight]]). |
 | Underground | Caves keep nearly the annual mean: 10 % of the season reaches them. |
 
 Examples from the model with the terrain model's own seasonality (mean daily maximum, January / July): Mediterranean lowland about 13 / 37 °C (16 / 32 on the coast with the sea air), with summer rain under 6 % of the year's; humid continental about −4 / 23 °C; subarctic about −25 / 19 °C; temperate with 600 mm about 4 / 28 °C; hot desert about 23 / 45 °C with its rain in spring; rainforest 27 / 30 °C all year. A monsoon climate gets 60-75 % of its rain from June to September.
 
-**Checked against weather stations.** The rules of the last three weather rows are fitted to 564 stations of NOAA's GHCN-Daily and were then tested once on 337 others that had been kept aside. The stations' own temperature and rain (yearly means, BIO4 and BIO15) go in, the months come out.
+**Checked against weather stations.** The rules of the last three weather rows are fitted to stations of NOAA's GHCN-Daily all over the Earth. The stations' own temperature and rain (yearly means, BIO4 and BIO15) go in, the months come out.
+
+*When it rains*: 901 stations, in ten groups made of whole blocks of 10 degrees. Each group is told by a rule fitted to the other nine, so every number below is from places the rule had not seen. This is a cross-validation, not a sealed test: the form of the rule was chosen with the same ten groups.
+
+| | Before | Planets | Endless worlds |
+|---|---|---|---|
+| Rain in the wrong month, share of the year's | 21.1 % | 13.9 % | 15.3 % |
+| Share of the rain from November to March, mean error | 11.7 points | 6.7 | 8.7 |
+| Rain in the wrong month with whole parts of the world left out (8 of them) | 21.1 % | 15.2 % | 16.6 % |
+
+Share of the rain from November to March (May to September in the south), by climate and latitude:
+
+| Climate | Latitude | Stations | Measured | Before | Planets | Endless worlds |
+|---|---|---|---|---|---|---|
+| Humid tropics | 0-15° | 112 | 27 % | 29 | 24 | 23 |
+| Humid tropics | 15-30° | 61 | 23 % | 33 | 23 | 22 |
+| Desert | 15-30° | 48 | 38 % | 63 | 34 | 47 |
+| Steppe | 15-30° | 34 | 17 % | 33 | 18 | 17 |
+| Temperate | 15-30° | 69 | 20 % | 23 | 19 | 19 |
+| Desert | 30-45° | 47 | 43 % | 49 | 40 | 43 |
+| Steppe | 30-45° | 53 | 47 % | 45 | 46 | 48 |
+| Temperate | 30-45° | 103 | 44 % | 42 | 44 | 43 |
+| Winters below −3 °C | 30-45° | 51 | 29 % | 28 | 31 | 33 |
+| Temperate | 45-60° | 25 | 45 % | 44 | 47 | 47 |
+| Winters below −3 °C | 45-60° | 99 | 27 % | 22 | 27 | 26 |
+| Winters below −3 °C | 60-90° | 70 | 27 % | 21 | 27 | 26 |
+| Polar, high peaks | 60-90° | 70 | 33 % | 26 | 32 | 32 |
+
+**Two weak spots of endless worlds.** The two sides of a continent can have the same yearly numbers and rain at opposite times of the year, and without the land up the wind the rule takes the mean of both. The means of the table are right, but a single temperate place at 30-45° is off by 15 points (before: 13) and a single Mediterranean one by 16 (before: 14). On planets it is 5 and 8.
+
+*How the days differ*: fitted to 564 of the stations and tested once on the other 337.
 
 | On the 337 stations | Before | Now | Measured |
 |---|---|---|---|
-| Rain in the wrong month, share of the year's | 21.4 % | 17.6 % | |
-| Share of the rain from November to March, mean error | 12.2 points | 10.3 points | |
 | Year's rain, places below −10 °C with less than 300 mm | 1.25 times too much | 0.99 | 1 |
 | Year's rain, places of −10 to 0 °C with 700 mm and more (4 stations) | 0.77-0.84 | 0.94-1.02 | 1 |
 | How far a winter day strays from its month at −25 to −15 °C | 3.1 K | 6.1 K | 6.9 K |
 | The same at 1 to 5 °C | 2.3 K | 3.6 K | 3.9 K |
 | How much milder than its month a day with precipitation is, at −25 to −15 °C | −0.1 K | 3.9 K | 4.3 K |
-| Snowfall in continental climates (Df), mean error | 72 mm | 36 mm | 233 mm fall |
 
-The timing is still the weakest part: yearly numbers alone do not say when it rains, and on the stations kept aside the gain was about half of that on the fitted ones (where the mean error fell from 11.5 to 7.7 points). Knowing the latitude did not make the result measurably better; it only keeps winter rain out of the trade wind deserts of a planet. Steppes and temperate places at 30-45° still get too much of their rain in winter (55 and 52 % against 42 and 41 %), and places with winters near freezing 40 % too much snow. In the tropics it rains on fewer days than measured, but harder.
+In the tropics it rains on fewer days than measured, but harder.
 
 `weather.seasons.scale` in `config/terrain-diffusion-mc.properties` scales the temperature cycle (1 = the climate's own, 0 = none, up to 2). `/time set` moves the season with the calendar; the simulation takes the new season at once after a jump of more than two days.
 
