@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.pipeline;
 
+import com.github.xandergos.terraindiffusionmc.hydro.RiverHydraulics;
 import com.github.xandergos.terraindiffusionmc.hydro.RiverRouter;
 
 /**
@@ -102,6 +103,8 @@ public final class Riverbed {
         final float[] d50;
         /** Mean flow depth at bankfull (m), unfloored. */
         final float[] h;
+        /** Mean speed of the water (m/s) at the river's mean flow ({@link RiverHydraulics}). */
+        final float[] speed;
         /** Free riffle-pool wavelength, in half widths (10 to 14: five to seven widths). */
         final float freeWave;
         final boolean still;
@@ -112,6 +115,7 @@ public final class Riverbed {
             slope = new float[n];
             d50 = new float[n];
             h = new float[n];
+            speed = new float[n];
             this.freeWave = freeWave;
             this.still = still;
         }
@@ -185,6 +189,11 @@ public final class Riverbed {
                 d = Math.min(d, D_MAX);
             }
             pr.d50[k] = d;
+            if (!still) {
+                // (a reach without its discharge at hand: from its width, w = 8 sqrt Q)
+                float q = r.discharge != null ? r.discharge[k] : r.halfWidth[k] * r.halfWidth[k] / 16f;
+                pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
+            }
         }
         return pr;
     }
