@@ -277,6 +277,15 @@ final class BarrierIslands {
         return t * t * (3 - 2 * t);
     }
 
+    /** Width (m) of the overwash apron behind the island. */
+    private static final float BACK = 120f;
+
+    /** Width (m) of the island without the drumstick at its inlets; it narrows to a point at the ends of a chain. */
+    private static float width(Px x, double[] pos, float wS, long seed) {
+        return x.wm * (1f + 0.15f * noise(N_WIDTH, pos, 1600, seed)) * (1f + 0.25f * noise(N_SEL, pos, 1100, seed))
+                * (0.15f + 0.85f * (float) Math.sqrt(wS));
+    }
+
     /** The new elevation of native pixel (r, c), whose elevation so far is {@code z}. */
     static float pixel(Region g, int r, int c, float z, Px x, boolean planet, long seed) {
         int[] zone = LAST_ZONE.get();
@@ -296,9 +305,8 @@ final class BarrierIslands {
         if (sd < -(x.wm * 2.5f + 1500f + 1.8f * wl)) return z;
         double[] pos = noisePos(r + 0.5, c + 0.5, planet);
         // barrier width: BRIE's mean, a little alongshore variation, the drumstick updrift of inlets
-        float width = x.wm * (1f + 0.15f * noise(N_WIDTH, pos, 1600, seed)) * (1f + 0.25f * noise(N_SEL, pos, 1100, seed));
+        float width = width(x, pos, wS, seed);
         float hb = x.hb * wS;
-        width *= 0.15f + 0.85f * (float) Math.sqrt(wS);        // the island narrows to a point at its ends
         Inlet near = null;
         float inletA = Float.MAX_VALUE, cut = 0f;
         for (Inlet in : g.inlets) {
@@ -313,7 +321,7 @@ final class BarrierIslands {
                 near = in;
             }
         }
-        float back = 120f;
+        final float back = BACK;
         float out;
         if (sd >= 0f) {
             // the shoreface: built up to BRIE's straight equilibrium profile
@@ -328,9 +336,11 @@ final class BarrierIslands {
             out = z + Math.max(0f, zb - z);
             zone[0] = Z_BARRIER;
         } else if (sd >= -width - back) {
-            // overwash apron: down to the lagoon floor
+            // overwash apron: down to the marsh that has grown onto it, or to the lagoon floor
             float t = (-sd - width) / back;
-            float zb = (0.5f * hb) * (1 - t) - (float) BB_DEPTH * 0.6f * t * wS;
+            float foot = -(float) BB_DEPTH * 0.6f * wS;
+            foot += sm(-60f, 0f, marshInner(x, gl, 0f, z, pos, seed)) * (MARSH_Z - foot);
+            float zb = (0.5f * hb) * (1 - t) + foot * t;
             out = z + Math.max(0f, zb - z);
             zone[0] = Z_BACK;
         } else {
@@ -386,6 +396,65 @@ final class BarrierIslands {
             }
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------ biomes
+
+    /**
+     * Gives the columns of a barrier island the biome of their place in its cross-section, after the general
+     * classifier, which knows no barriers: beach, dunes, the flat behind them and marsh on the lagoon side (its creeks
+     * too), or mangroves on frost-free coasts and bare flats on dry ones. The beach proper and the foredune stay
+     * {@link CoastStep}'s, which runs afterwards. One answer per 4 x 4 blocks of the world, as biomes are stored.
+     *
+     * @param elev    final elevation (m) of the blocks, H x W from block row {@code i1}, column {@code j1}
+     * @param climate (4, H, W): temperature, its SD x 100, precipitation (mm), its CV
+     */
+    static void biomes(WorldPipeline p, short[] ids, float[] elev, float[] climate, int i1, int j1, int H, int W, int scale) {
+        int span = RC * LC, hw = H * W, lastI = Integer.MIN_VALUE, lastJ = 0;
+        boolean planet = p.planet() != null;
+        long seed = p.glacialSeed();
+        Region g = EMPTY;
+        Px x = new Px();
+        for (int a = Math.floorDiv(i1, 4) * 4; a < i1 + H; a += 4)
+            for (int b = Math.floorDiv(j1, 4) * 4; b < j1 + W; b += 4) {
+                double r = (a + 2.0) / scale, c = (b + 2.0) / scale;
+                int ri = Math.floorDiv((int) Math.floor(r), span), rj = Math.floorDiv((int) Math.floor(c), span);
+                if (ri != lastI || rj != lastJ) {
+                    g = region(p, ri, rj);
+                    lastI = ri;
+                    lastJ = rj;
+                }
+                if (g == EMPTY || !sample(g, r - 0.5, c - 0.5, x)) continue;
+                float wS = sm(0.5f, 0.75f, x.s), gl = Math.max((float) Math.hypot(x.dphiI, x.dphiJ), 4e-4f), u = -x.phi / gl;
+                if (wS <= 0f || u < -60f) continue;
+                double[] pos = noisePos(r, c, planet);
+                float width = width(x, pos, wS, seed);
+                for (Inlet in : g.inlets) {
+                    double di = r - in.i, dj = c - in.j, up = (di * in.ui + dj * in.uj) * PX;
+                    if (Math.hypot(di, dj) < 2500 / PX && up > in.wi / 2 && Math.abs(di * in.ni + dj * in.nj) * PX < 1500)
+                        width += (float) (in.dw * Math.exp(-(up - in.wi / 2) / 650.0));
+                }
+                int o = Math.max(0, Math.min(H - 1, a + 2 - i1)) * W + Math.max(0, Math.min(W - 1, b + 2 - j1));
+                float t = climate[o], cold = t - 1.41f * climate[hw + o] / 100f, rain = climate[2 * hw + o];
+                boolean wet = rain > 0.7f * (20f * Math.max(t, 0f) + 140f);
+                boolean marsh = u > width + 0.3f * BACK && marshInner(x, gl, Math.max(0f, u - width - BACK), 0f, pos, seed) > 0f;
+                com.github.xandergos.terraindiffusionmc.worldgen.TDBiome to;
+                if (marsh) to = t >= 20f && cold > 13f && rain > 700f ? com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.MANGROVE_FOREST
+                        : t >= 3f && wet ? com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.SALT_MARSH
+                        : com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.TIDAL_MUDFLATS;
+                else if (u > width + BACK) continue;
+                else if (u < 45f) to = com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.SANDY_BEACH;
+                // the flat behind the dunes lies near the water table: damp grassland where it rains enough
+                else to = u > width * (0.6f + 0.15f * noise(N_MARSH, pos, 500, seed + 17)) && wet && t >= 3f && t < 20f
+                        ? com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.WET_MEADOW
+                        : com.github.xandergos.terraindiffusionmc.worldgen.TDBiome.COASTAL_DUNE_FIELD;
+                for (int k = Math.max(a, i1); k < Math.min(a + 4, i1 + H); k++)
+                    for (int m = Math.max(b, j1); m < Math.min(b + 4, j1 + W); m++) {
+                        int q = (k - i1) * W + m - j1;
+                        // water keeps its sea, but for the creeks of the marsh; older, higher ground keeps its own
+                        if (elev[q] >= (marsh ? CREEK_Z - 0.3f : 0f) && elev[q] < 12f) ids[q] = to.id();
+                    }
+            }
     }
 
     // ------------------------------------------------------------------ marsh and tidal creeks
@@ -473,9 +542,7 @@ final class BarrierIslands {
                 float gl = Math.max((float) Math.hypot(x.dphiI, x.dphiJ), 4e-4f);
                 double[] pos = noisePos(i, j, planet);
                 float wS = sm(0.5f, 0.75f, x.s);
-                float width = x.wm * (1f + 0.15f * noise(N_WIDTH, pos, 1600, seed)) * (1f + 0.25f * noise(N_SEL, pos, 1100, seed))
-                        * (0.15f + 0.85f * (float) Math.sqrt(wS));
-                float in = marshInner(x, gl, -x.phi / gl - width - 120f, 0f, pos, seed);
+                float in = marshInner(x, gl, -x.phi / gl - width(x, pos, wS, seed) - BACK, 0f, pos, seed);
                 nd[a * e + b] = new float[]{(float) (i - li0 * LC), (float) (j - lj0 * LC), in, -1f};
                 any |= in > 0f;
             }

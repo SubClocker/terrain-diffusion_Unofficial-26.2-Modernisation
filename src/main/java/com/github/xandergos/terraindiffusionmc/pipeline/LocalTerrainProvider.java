@@ -935,6 +935,7 @@ public final class LocalTerrainProvider {
             float[] elevPadE = pipeline.get(i1 - m - 1, j1 - m - 1, i2 + m + 1, j2 + m + 1, false)[0];
             float[] elevE = cropChannels(elevPadE, 1, H + 2 * m + 2, W + 2 * m + 2, 1, 1, H + 2 * m, W + 2 * m);
             short[] eco = classifyEcotones(elevE, elevPadE, i1, j1, H, W, 1, NATIVE_RESOLUTION);
+            if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, eco, nb.elev(), nb.climate(), i1, j1, H, W, 1);
             planetPolarBiomes(eco, nb.elev(), i1, j1, H, W, 1);
             nb = new NativeBiomes(nb.elev(), eco, nb.regional(), nb.height(), nb.width(), nb.elevPadded(),
                     nb.climate(), nb.terrain());
@@ -1053,6 +1054,7 @@ public final class LocalTerrainProvider {
 
         WaterContext water = WaterContext.compute(H, W, i1, j1, 1, rivers(), pipeline.hydro());
         short[] biomeFlat = BiomeClassifier.classify(elevFlat, climate, terrain, i1, j1, elevPadded, H, W, NATIVE_RESOLUTION, water);
+        if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, biomeFlat, elevFlat, climate, i1, j1, H, W, 1);
         planetPolarBiomes(biomeFlat, elevFlat, i1, j1, H, W, 1);
         return new NativeBiomes(elevFlat, biomeFlat, regionalElevation(elevFlat, terrain, H * W), H, W, elevPadded,
                 climate, terrain);
@@ -1250,6 +1252,8 @@ public final class LocalTerrainProvider {
             WaterContext water = WaterContext.compute(H, W, i1, j1, scale, rivers(), pipeline.hydro());
             biomeFlat = BiomeClassifier.classify(elevSmooth, climate, terrain, i1, j1, elevPadded, H, W, pixelSizeM, water);
         }
+        // a barrier island's biomes follow its cross-section
+        if (BarrierIslands.on()) BarrierIslands.biomes(pipeline, biomeFlat, elevOut, climate, i1, j1, H, W, scale);
         if (coast != null) coast.overrideBiomes(biomeFlat);
         // after the beaches: a polar ice sheet reaches the sea as ice, not as a beach biome
         planetPolarBiomes(biomeFlat, elevSmooth, i1, j1, H, W, scale);
