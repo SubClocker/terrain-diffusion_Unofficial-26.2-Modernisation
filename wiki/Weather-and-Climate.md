@@ -677,7 +677,7 @@ Volume follows the **Weather** slider in Music & Sounds plus the mod's own slide
 
 ## Sounds around you (positional)
 
-Besides the wind where you stand, the mod places sounds in the world where they come from: in the tree crowns, on grass, sand and shores and at river banks. They are synthesized too (19 files, about 1.5 MB, made by `scripts/generate_ambient_sounds.py`), driven by the weather at their place, and play only in the overworld while regional weather runs. Leaves, grass, sand and the wind play in the **Weather** category; rivers, lakes and surf in **Ambient/Environment**.
+Besides the wind where you stand, the mod places sounds in the world where they come from: in the tree crowns, on grass, sand and shores and at river banks. They are synthesized too (55 files, about 2.6 MB, made by `scripts/generate_ambient_sounds.py`), driven by the weather at their place, and play only in the overworld while regional weather runs. Leaves, grass, sand and the wind play in the **Weather** category; rivers, lakes and surf in **Ambient/Environment**.
 
 | Sound | When | Notes |
 |---|---|---|
@@ -685,7 +685,7 @@ Besides the wind where you stand, the mod places sounds in the world where they 
 | Grass & crops | from 2.5 m/s | Grass, ferns, bushes, dry grass, crops, sugar cane, bamboo, flowers; quieter in heavy rain |
 | Drifting sand | from 6 m/s | Exposed sand, dust (the wind-hazard sand and dust tags), and dry snow below -2 °C; grows with the cube of the wind; none on wet ground |
 | Streams and rivers | always | Babble, rush or rapids by width, current and broken water (drops, flowing water); louder after rain (subtitles "River rushes", "Rapids roar") |
-| Lakes | always | Soft lapping on lake shores, a little more with the lake's waves |
+| Lakes | always | Soft lapping on lake shores, a little more with the lake's waves; close to the edge the single laps and bubbles (see [[Waves and Surf]]) |
 | Surf | always | The wash between breakers and breakers one wave period apart, bigger in sets of three; small slaps, breaks or crashes by the wave height. Waves come from the weather's sea state (wind sea over the fetch); breaking power grows as height squared times period (subtitles "Waves break", "Surf crashes") |
 | Distant surf | big surf | Heard from the nearest shore up to 96-160 blocks away, further for bigger surf, when no near shore is heard |
 | Wind direction | from 2 m/s | Part of the wind (25-90 %) is heard from where it blows, more in the open and on ridges, at the same total loudness (equal-power split); indoors it comes through the largest opening (a door, a window) |

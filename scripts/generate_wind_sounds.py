@@ -489,9 +489,11 @@ def check(name, loops, intended, path):
     """Decode the file, print its measurements, and return False if a check fails."""
     decoded = decode(path)
     problems = []
-    if len(decoded) != len(intended):
+    # (some decoders leave out the last short block, which is silence in a one-shot)
+    if len(decoded) != len(intended) and (loops or abs(len(decoded) - len(intended)) > 256):
         problems.append(f"decoded {len(decoded)} samples, expected {len(intended)}")
-        decoded = np.resize(decoded, len(intended))
+    if len(decoded) != len(intended):
+        decoded = np.pad(decoded, (0, max(0, len(intended) - len(decoded))))[: len(intended)]
     offset = lag(intended, decoded)
     if offset:
         problems.append(f"decoded audio is offset by {offset} samples")

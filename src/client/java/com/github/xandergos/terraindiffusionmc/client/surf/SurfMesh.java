@@ -1604,9 +1604,19 @@ public final class SurfMesh {
         double inside = 0, radius = 0, aside = 1;
         boolean drowned = false;
         int n = 0;
+        java.util.Arrays.fill(edge, 0);
+        SurfField.Ray closest = null;
+        double close = Double.MAX_VALUE;
         for (int c = 0; c < field.chains.size(); c++) {
             List<SurfField.Ray> rays = field.chains.get(c);
             int count = rays.size();
+            edge(c, rays, waves, t);
+            for (SurfField.Ray r : rays) {
+                double x = r.x[r.shore] - eyeX, z = r.z[r.shore] - eyeZ, d = x * x + z * z;
+                if (d >= close) continue;
+                close = d;
+                closest = r;
+            }
             if (stages.length < count) {
                 stages = new double[count];
                 heardX = new double[count];
@@ -1684,7 +1694,58 @@ public final class SurfMesh {
             }
         }
         spat.removeIf(s -> t - s[2] > 3);
-        heard = new SurfSound.Heard(sections(n), shots, (float) inside, (float) radius, drowned);
+        List<SurfSound.Edge> edges = new ArrayList<>(2);
+        for (int o = 0; o < edge.length; o += 7) {
+            double q = edge[o];
+            if (q > 1e-3) edges.add(new SurfSound.Edge(edge[o + 1] / q, surfaceY + 0.2, edge[o + 2] / q, edge[o + 3], edge[o + 4], (float) (edge[o + 5] / q), (float) q));
+        }
+        heard = new SurfSound.Heard(sections(n), shots, (float) inside, (float) radius, drowned, edges, closest == null ? null : new SurfSound.Shore(closest.x[closest.shore], surfaceY + 1, closest.z[closest.shore],
+                -closest.dz[closest.shore], closest.dx[closest.shore], Math.sqrt(close), field.sea.hs() * metres));
+    }
+
+    /** For the left and the right of the ear: weight, x, z, way up and way back (blocks/s), height (m), each times the weight; 0. */
+    private final double[] edge = new double[14];
+
+    /** The water's edge on the sand near the ear, as {@link #runUp} has it: how fast it goes up or back. */
+    private void edge(int c, List<SurfField.Ray> rays, List<SurfTrain.Wave> waves, double t) {
+        double g = field.sea.g(), l0 = g * field.sea.tp() * field.sea.tp() / (2 * Math.PI), reach = SurfSound.EDGE_REACH + 8;
+        double lx = Double.NaN, lz = 0;
+        for (int j = 0; j < rays.size(); j++) {
+            SurfField.Ray r = rays.get(j);
+            double sx = r.x[r.shore], sz = r.z[r.shore];
+            if (Math.abs(sx - eyeX) > reach || Math.abs(sz - eyeZ) > reach) {
+                lx = Double.NaN;
+                continue;
+            }
+            double ds = Double.isNaN(lx) ? 1 : Math.min(3, Math.hypot(sx - lx, sz - lz)), on = drawn(r, r.shore, sx, sz), home = r.time[r.shore] + r.timeShift;
+            lx = sx;
+            lz = sz;
+            double far = 0, speed = 0, high = 0;
+            for (SurfTrain.Wave w : waves) {
+                double least = t - w.time - home;
+                if (least < -4 || least > 40) continue;
+                Front f = front(c, rays, w);
+                double age = least - f.late[j], h0 = Math.max(0.02, f.h0[j]);
+                if (age <= 0) continue;
+                double run = Math.min(height(h0, r.beach, l0), 1.4 * h0 + 0.1) * on, u0 = Math.sqrt(2 * g * run), b = r.cliff ? 1 : r.beach;
+                double x = u0 * age - 0.5 * g * b * age * age;
+                if (x <= far) continue;
+                far = x;
+                speed = u0 - g * b * age;
+                high = h0;
+            }
+            // (between two waves it lies still at the foot of the shore)
+            int k = (int) Math.min(r.n - 1, r.shore + (r.cliff ? 0 : Math.min(far, Math.max(0, r.land))));
+            double x = r.x[k], z = r.z[k], d2 = (x - eyeX) * (x - eyeX) + (z - eyeZ) * (z - eyeZ) + (surfaceY - eyeY) * (surfaceY - eyeY), q = ds * SurfSound.edge(d2);
+            if (q <= 0) continue;
+            int o = (z - eyeZ) * r.dx[r.shore] - (x - eyeX) * r.dz[r.shore] < 0 ? 0 : 7;
+            edge[o] += q;
+            edge[o + 1] += q * x;
+            edge[o + 2] += q * z;
+            edge[o + 3] += q * Math.max(0, speed) * metres;
+            edge[o + 4] += q * Math.max(0, -speed) * metres;
+            edge[o + 5] += q * high * metres;
+        }
     }
 
     /**

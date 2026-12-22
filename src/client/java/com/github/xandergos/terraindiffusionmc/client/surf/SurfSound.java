@@ -39,9 +39,33 @@ public final class SurfSound {
     public record Shot(int kind, double x, double y, double z, double power, float height) {
     }
 
+    /**
+     * The edge of the water on the shore, on one side of the ear: where it is (by loudness), how fast it runs up there and
+     * back (blocks/s, each counted by how near it is: whole for ten blocks of shore three blocks off), its waves' height (m).
+     */
+    public record Edge(double x, double y, double z, double up, double back, float height, float near) {
+    }
+
+    /** How far the edge of the water is heard (blocks). */
+    public static final double EDGE_REACH = 17;
+
+    /** What a block of the edge counts at the square of this distance. */
+    public static double edge(double d2) {
+        double d = Math.sqrt(d2);
+        return d >= EDGE_REACH ? 0 : 1.65 / (2 + d2) * smooth((EDGE_REACH - d) / 6);
+    }
+
+    /**
+     * The shore as a whole: its point nearest to the ear, the way along it (unit), how far that point is (blocks) and the
+     * height of the waves out at sea (m).
+     */
+    public record Shore(double x, double y, double z, double tx, double tz, double distance, double height) {
+    }
+
     /** All the ear has of the surf at one moment. {@code inside}: how much of the sky a tube shuts out (0..1), its radius (m). */
-    public record Heard(java.util.List<Section> sections, java.util.List<Shot> shots, float inside, float radius, boolean drowned) {
-        public static final Heard NOTHING = new Heard(java.util.List.of(), java.util.List.of(), 0, 0, false);
+    public record Heard(java.util.List<Section> sections, java.util.List<Shot> shots, float inside, float radius, boolean drowned,
+                        java.util.List<Edge> edges, Shore shore) {
+        public static final Heard NOTHING = new Heard(java.util.List.of(), java.util.List.of(), 0, 0, false, java.util.List.of(), null);
     }
 
     /** Sound power of a block of crest of a wave as it breaks, 1 at 2 m of height. */

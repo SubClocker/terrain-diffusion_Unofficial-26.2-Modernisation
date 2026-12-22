@@ -198,11 +198,33 @@ water shuts out. The wave's own roar is all round you, and the air in the tube r
 The sound falls with the distance as it does in open air, the hiss a little faster than the roar (ISO 9613-1). A dune, a wall or
 a hill between you and the wave holds the hiss back twice as much as the roar, so behind the dunes only the low rumble is
 left. In small surf there is no more than a slap and a short hiss. With your head in a wave you hear it as from under water. Shores further off than the surf is drawn
-keep their simpler sound, a roar for each wave, and the sea's distant rumble and the wash on the sand are as before. All of
+keep their simpler sound, a roar for each wave, with the sea's distant rumble and the wash on the sand. All of
 it obeys the setting **Surf** under the ambient sounds (see [[HUD Settings and Maps]]). All samples are made by the mod's own script
 (`scripts/generate_ambient_sounds.py`); nothing is recorded.
 
-The levels follow what was measured in the air beside breaking waves (Bolin and Abom 2010), the thump the theory of a plume that
+### The water's edge
+
+Within about 16 blocks of the edge of the water you also hear the thin sheet that runs up the shore and back, from where the
+drawn edge is at that moment, on your left and on your right apart. It is much softer than the breaking wave and is lost under
+high surf.
+
+| The edge | What you hear |
+|---|---|
+| Runs up | a soft hiss, as loud as the edge is fast, and small laps |
+| Turns | almost nothing |
+| Drains back | trickling: single bubbles of 1 to 3 mm, each with the note of its size (3.3 kHz for a radius of 1 mm, Minnaert 1933) |
+
+On sand the sheet fizzes as it sinks in; gravel rattles on the way back; at rock, quays and walls the water slaps and gurgles
+in the joints; ice and snow muffle it. When each lap, bubble and stone comes, and which, is drawn by chance.
+
+Still water has its edge too: lakes, ponds, harbours and the side of a boat, with waves of a few centimetres. How high they are
+follows from the wind and the free water it blows over from there (the effective fetch of Saville 1954), so the shore the wind
+blows on laps and the one in its lee is still. In a dead calm there is no sound. Running water keeps the sounds of its banks.
+
+Between two waves you hear the rest of the shore: a soft roar from both sides that follows the height of the waves and rises
+and falls slowly by chance.
+
+The levels of the breakers follow what was measured in the air beside breaking waves (Bolin and Abom 2010), the thump the theory of a plume that
 swings as one body (Carey and others 1993; Loewen and Melville 1994; the single bubble's note is Minnaert's of 1933). At
 such depths most loudspeakers play only the upper notes of a big wave's thump.
 
@@ -353,6 +375,7 @@ Crests above the horizon in a storm, and boats that ride the waves, need the sea
   wind speed*, Journal of Physical Oceanography 10(12), 2094-2099.
 - Munk, W.H. (1949), *The solitary wave theory and its application to surf problems*, Annals of the New York Academy of
   Sciences 51, 376-424.
+- Saville, T. (1954), *The effect of fetch width on wave generation*, Beach Erosion Board, Technical Memorandum 70.
 - Shen, M.C. and Meyer, R.E. (1963), *Climb of a bore on a beach. Part 3: run-up*, Journal of Fluid Mechanics 16(1),
   113-125.
 - Snodgrass, F.E. and others (1966), *Propagation of ocean swell across the Pacific*, Philosophical Transactions of the

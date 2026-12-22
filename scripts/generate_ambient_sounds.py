@@ -102,6 +102,28 @@ surf_clap_1/2 (4.5 s, one-shot)
     A wave against rock: the clap of the air pocket between water and wall (a
     few milliseconds of rise), the slap of the sheet going up, drops that fall
     back a second later and the water draining out of the cracks.
+shore_hiss_1/2 (7 and 9 s loops)
+    The thin sheet of water on its way up the sand, close by: noise of 1.2 to
+    9 kHz, lumpy at 3 to 9 Hz, and the fizz of bubbles of 0.35 to 1 mm. The
+    game plays it as loud as the edge of the water is fast.
+shore_lap_1..5 (1.0 s, one-shot)
+    A small lap: the edge folds over with a soft splash of 300 to 2600 Hz and
+    leaves two to five bubbles of 1.5 to 4 mm (0.8 to 2.2 kHz).
+shore_drip_1..6 (0.75 s, one-shot)
+    What trickles back: one to three single bubbles of 1 to 3 mm (1.1 to
+    3.3 kHz, Minnaert 1933), each some ten to thirty swings long.
+shore_pebbles_1..4 (1.3 s, one-shot)
+    Pebbles rolling back with the water: knocks of stones of 5 to 25 mm (each
+    three partials of 2 to 9 kHz that die within ten milliseconds), dense at
+    first and then fewer.
+shore_gurgle_1..3 (1.3 s, one-shot)
+    Water in the joints of a wall or between rocks: a soft slap, then five to
+    nine bubbles of 4 to 9 mm (360 to 800 Hz), each a little higher than the
+    one before as the gap fills.
+shore_far_1/2 (11 and 13 s loops)
+    All the other waves along the shore at once, from the left and from the
+    right: a steady soft roar of 45 to 700 Hz with a trace up to 2.6 kHz. The
+    game lets each rise and fall slowly by chance.
 surf_distant (16 s loop)
     Surf heard from afar: brown-ish noise under 600 Hz (30 dB down by
     1.2 kHz) swelling with two waves per loop, each rising over 2 to 3 s, and
@@ -525,6 +547,86 @@ def surf_clap(n, rng):
     return one_shot(clap + 0.35 * knock + 0.30 * sheet + 0.35 * unit(drops) * (falling > 1e-3) + 0.14 * unit(gurgle) + 0.07 * unit(trickle), n)
 
 
+def short(y, n):
+    """As one_shot, for sounds of a second or less."""
+    t = np.arange(n) / FS
+    y = filt(y * np.clip((n / FS - 0.07 - t) / 0.12, 0.0, 1.0) ** 2, highpass(60.0), lowpass(15000.0, 4))
+    y = y * np.clip((t - 0.05) / 0.004, 0.0, 1.0) * np.clip((n / FS - 0.055 - t) / 0.01, 0.0, 1.0)
+    return y * (db(ONE_SHOT_PEAK_DB) / np.max(np.abs(y)))
+
+
+def bubble(n, at, r_mm, a, chirp=0.1):
+    """One bubble of this radius that rings from `at` seconds on (see bubbles)."""
+    f0 = 3260.0 / r_mm
+    d = 0.13 * f0 + 0.0072 * f0 ** 1.5
+    t = np.maximum(np.arange(n) / FS - at, 0.0)
+    return a * np.sin(2 * np.pi * f0 * (t + 0.5 * chirp * d * t * t)) * np.exp(-d * t)
+
+
+def shore_hiss(n, rng):
+    lumps = db(2.2 * unit(wander(n, rng, 3.0, 9.0)) + 1.0 * unit(wander(n, rng, 0.3, 1.2)))
+    sheet = noise(n, rng, tilt(-0.7), highpass(1200.0), lowpass(9000.0, 4))
+    fizz = bubbles(n, rng, np.full(n, 1400.0) * np.clip(lumps, 0.3, 3.0), (0.35, 1.0), max_s=0.01)
+    return unit(sheet) * lumps + db(-3.0) * unit(fizz)
+
+
+def shore_lap(n, rng):
+    t = np.arange(n) / FS
+    y = np.zeros(n)
+    for k in range(int(rng.integers(1, 3))):   # it folds once or twice
+        at = 0.054 + 0.16 * k * rng.uniform(0.8, 1.3)
+        after = np.maximum(t - at, 0.0)
+        body = noise(n, rng, tilt(-0.9), bandpass(300.0, 2600.0))
+        y += (0.6 if k else 1.0) * body * np.minimum(1.0, after / 0.035) * np.exp(-after / rng.uniform(0.07, 0.12)) * (t >= at)
+    y = 0.45 * unit(y)
+    for _ in range(int(rng.integers(2, 6))):
+        y += bubble(n, rng.uniform(0.09, 0.6), np.exp(rng.uniform(np.log(1.5), np.log(4.0))), 0.9 * rng.lognormal(0.0, 0.5))
+    return short(y, n)
+
+
+def shore_drip(n, rng):
+    y, at = np.zeros(n), 0.056
+    for _ in range(int(rng.integers(1, 4))):
+        y += bubble(n, at, np.exp(rng.uniform(0.0, np.log(3.0))), rng.lognormal(0.0, 0.5), 0.14)
+        at += rng.uniform(0.05, 0.19)
+    return short(y, n)
+
+
+def shore_pebbles(n, rng):
+    y = np.zeros(n)
+    t = 0.056
+    while t < n / FS - 0.14:
+        # (a stone's note goes as one over its size)
+        size = np.exp(rng.uniform(np.log(5.0), np.log(25.0)))
+        base, a = 2000.0 * (25.0 / size) ** 0.8, (size / 25.0) ** 0.8 * rng.lognormal(0.0, 0.6)
+        k = int(t * FS)
+        tt = np.arange(min(n - k, int(0.05 * FS))) / FS
+        knock = sum(b * np.sin(2 * np.pi * min(base * m, 14000.0) * tt + rng.uniform(0, 6.28)) for m, b in ((1.0, 1.0), (1.51, 0.6), (2.24, 0.4)))
+        y[k:k + len(tt)] += a * knock * np.exp(-tt / rng.uniform(0.002, 0.007)) * np.minimum(1.0, tt / 0.0003)
+        t += rng.exponential(0.012 + 0.05 * (t / (n / FS)) ** 1.5)
+    return short(y, n)
+
+
+def shore_gurgle(n, rng):
+    t = np.arange(n) / FS
+    after = np.maximum(t - 0.054, 0.0)
+    slap = unit(noise(n, rng, tilt(-1.0), bandpass(140.0, 1600.0)) * np.minimum(1.0, after / 0.012) * np.exp(-after / 0.07) * (t >= 0.054))
+    y, at, r = 0.30 * slap, rng.uniform(0.15, 0.23), rng.uniform(7.0, 9.0)
+    for _ in range(int(rng.integers(5, 10))):
+        y += bubble(n, at, r, 1.1 * rng.lognormal(0.0, 0.35), 0.18)
+        at += rng.uniform(0.05, 0.13)
+        r = max(3.8, r * rng.uniform(0.84, 0.99))
+    return short(y, n)
+
+
+def shore_far(n, rng):
+    """All the waves along a shore at once: no single one stands out."""
+    lumps = db(0.8 * unit(wander(n, rng, 0.3, 1.5)))
+    body = unit(noise(n, rng, tilt(-1.1), highpass(45.0), lowpass(700.0, 2)))
+    high = unit(noise(n, rng, tilt(-1.2), bandpass(600.0, 2600.0)))
+    return (body + db(-13.0) * high) * lumps
+
+
 def surf_distant(n, rng):
     t = np.arange(n) / FS
     period = n / FS
@@ -587,6 +689,14 @@ SOUNDS = (
     ("surf_spit_2", 1.8, 7242, surf_spit, None, "3"),
     ("surf_clap_1", 4.5, 7243, surf_clap, None, "3"),
     ("surf_clap_2", 4.5, 7244, surf_clap, None, "3"),
+    ("shore_hiss_1", 7.0, 7251, shore_hiss, 5.0, "3"),
+    ("shore_hiss_2", 9.0, 7252, shore_hiss, 5.0, "3"),
+    ("shore_far_1", 11.0, 7290, shore_far, 10.0, "3"),
+    ("shore_far_2", 13.0, 7291, shore_far, 10.0, "3"),
+    *((f"shore_lap_{k}", 1.0, 7252 + k, shore_lap, None, "4") for k in range(1, 6)),
+    *((f"shore_drip_{k}", 0.75, 7259 + k, shore_drip, None, "4") for k in range(1, 7)),
+    *((f"shore_pebbles_{k}", 1.3, 7269 + k, shore_pebbles, None, "3") for k in range(1, 5)),
+    *((f"shore_gurgle_{k}", 1.3, 7279 + k, shore_gurgle, None, "4") for k in range(1, 4)),
     ("surf_distant", 16.0, 7212, surf_distant, 10.0, "3"),
     ("wind_whistle", 12.0, 7213, wind_whistle, 10.0, "4"),
 )

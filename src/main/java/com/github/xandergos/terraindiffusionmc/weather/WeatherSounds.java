@@ -62,6 +62,12 @@ public final class WeatherSounds {
     public static final SoundEvent AMBIENT_SURF_THUMP = event("ambient.surf.thump");
     public static final SoundEvent AMBIENT_SURF_SPIT = event("ambient.surf.spit");
     public static final SoundEvent AMBIENT_SURF_CLAP = event("ambient.surf.clap");
+    public static final SoundEvent AMBIENT_SHORE_HISS = event("ambient.shore.hiss");
+    public static final SoundEvent AMBIENT_SHORE_LAP = event("ambient.shore.lap");
+    public static final SoundEvent AMBIENT_SHORE_DRIP = event("ambient.shore.drip");
+    public static final SoundEvent AMBIENT_SHORE_PEBBLES = event("ambient.shore.pebbles");
+    public static final SoundEvent AMBIENT_SHORE_GURGLE = event("ambient.shore.gurgle");
+    public static final SoundEvent AMBIENT_SHORE_FAR = event("ambient.shore.far");
     public static final SoundEvent AMBIENT_SURF_DISTANT = event("ambient.surf.distant");
     public static final SoundEvent AMBIENT_WIND_WHISTLE = event("ambient.wind.whistle");
 
@@ -70,6 +76,7 @@ public final class WeatherSounds {
             AMBIENT_LEAVES_NEEDLES_STRONG, AMBIENT_GRASS, AMBIENT_SAND, AMBIENT_RIVER_BABBLE, AMBIENT_RIVER_RUSH,
             AMBIENT_RIVER_RAPIDS, AMBIENT_LAKE, AMBIENT_SURF_WASH, AMBIENT_SURF_SLAP, AMBIENT_SURF_BREAK, AMBIENT_SURF_CRASH,
             AMBIENT_SURF_ROAR, AMBIENT_SURF_RUSH, AMBIENT_SURF_HOLLOW, AMBIENT_SURF_RIP, AMBIENT_SURF_THUMP, AMBIENT_SURF_SPIT, AMBIENT_SURF_CLAP,
+            AMBIENT_SHORE_HISS, AMBIENT_SHORE_LAP, AMBIENT_SHORE_DRIP, AMBIENT_SHORE_PEBBLES, AMBIENT_SHORE_GURGLE, AMBIENT_SHORE_FAR,
             AMBIENT_SURF_DISTANT, AMBIENT_WIND_WHISTLE};
 
     private static SoundEvent[][] thunder() {

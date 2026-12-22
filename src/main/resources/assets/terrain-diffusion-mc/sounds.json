@@ -424,6 +424,143 @@
       }
     ]
   },
+  "ambient.shore.hiss": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_hiss_1",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_hiss_2",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.shore.lap": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.shore.lap",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_lap_1",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_lap_2",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_lap_3",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_lap_4",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_lap_5",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.shore.drip": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_drip_1",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_drip_2",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_drip_3",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_drip_4",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_drip_5",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_drip_6",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.shore.pebbles": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.shore.pebbles",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_pebbles_1",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_pebbles_2",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_pebbles_3",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_pebbles_4",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.shore.gurgle": {
+    "subtitle": "subtitles.terrain-diffusion-mc.ambient.shore.gurgle",
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_gurgle_1",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_gurgle_2",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_gurgle_3",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
+  "ambient.shore.far": {
+    "sounds": [
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_far_1",
+        "preload": true,
+        "attenuation_distance": 16
+      },
+      {
+        "name": "terrain-diffusion-mc:ambient/shore_far_2",
+        "preload": true,
+        "attenuation_distance": 16
+      }
+    ]
+  },
   "ambient.surf.distant": {
     "sounds": [
       {

@@ -522,9 +522,14 @@ public final class SurfManager {
             SHOTS.clear();
             return null;
         }
-        SurfSound.Heard now = new SurfSound.Heard(heard.sections(), List.copyOf(SHOTS), heard.inside(), heard.radius(), heard.drowned());
+        SurfSound.Heard now = new SurfSound.Heard(heard.sections(), List.copyOf(SHOTS), heard.inside(), heard.radius(), heard.drowned(), heard.edges(), heard.shore());
         SHOTS.clear();
         return now;
+    }
+
+    /** The shore of the drawn surf; null: none is drawn here. */
+    public static SurfSound.Shore shore() {
+        return field == null || shown == null || ticks - heardAt > 10 ? null : heard.shore();
     }
 
     // --- the swimmer --------------------------------------------------------------------------------
