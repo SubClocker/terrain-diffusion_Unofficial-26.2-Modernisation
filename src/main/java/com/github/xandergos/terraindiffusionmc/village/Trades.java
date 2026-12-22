@@ -134,8 +134,10 @@ public final class Trades {
         double slope = (hi - lo) / (2.0 * r), flat = Math.max(0, 1 - slope / 0.35), out = go < edge ? Math.max(0, 1 - (edge - go) / 12) : Math.max(0, 1 - (go - edge * 1.15) / (edge * 0.8 + 60));
         // (these count half blocks)
         double fresh = t.freshDistance()[i], sea = t.seaDistance()[i], stream = fresh > 80 ? 0 : 1 - fresh / 80.0;
-        BiomeClassifier.Province rock = BiomeClassifier.province(x * m, z * m);
-        boolean soft = rock == BiomeClassifier.Province.SOFT_SEDIMENT;
+        boolean soft = switch (b) {
+            case QUARRY, MINE_ADIT, BRICKWORKS, POTTERY -> soft(x, z);
+            default -> false;   // does not ask
+        };
         TDBiome o = TDBiome.byId(t.biome[i] & 0x3FFF);
         String path = o == null ? "" : o.base().path;
         double w = wood[(z - t.z0) / 16 * ((t.w + 15) / 16) + (x - t.x0) / 16];
@@ -155,6 +157,19 @@ public final class Trades {
             case ARMY_CAMP -> go < edge * 0.7 ? 0 : flat * (0.4 + 0.6 * commanding(t, x, z)) * Math.max(0, 1 - go / (edge * 2.4 + 60));
             default -> 0;
         };
+    }
+
+    private int softX = Integer.MIN_VALUE, softZ;
+    private boolean soft;
+
+    /** Whether the rock is a soft sediment; kept for the last spot, where one trade after the other asks. */
+    private boolean soft(int x, int z) {
+        if (x != softX || z != softZ) {
+            soft = BiomeClassifier.province(x * m, z * m) == BiomeClassifier.Province.SOFT_SEDIMENT;
+            softX = x;
+            softZ = z;
+        }
+        return soft;
     }
 
     /**

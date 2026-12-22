@@ -615,15 +615,12 @@ old chunks (see [Existing worlds](#existing-worlds)).
 ### Mod settings screen *(fork, client)*
 Open **Terrain Diffusion Settings** from Mod Menu (the mod is listed there as **terrain-diffusion-mc**; click
 **Configure**), or with the key bind **Open Terrain Diffusion settings** (Options → Controls → Key Binds → Terrain
-Diffusion; unbound by default). Changes apply at once and are saved to `config/terrain-diffusion-mc-client.properties`.
-
-| Page | Settings |
-|---|---|
-| Weather Display | on/off; position (left or right of the hotbar, or a screen corner); size 50-200 %; backdrop opacity; wind arrow relative to view or north; temperature and wind units; thermometer, humidity and gust parts |
-| Calendar | on/off; top left or top right |
-| Wind Sounds | on/off; wind volume; gust swells; leaves & grass volume; blowing sand volume; thunder volume; **Sounds around you**: on/off, trees, grass & crops, drifting sand, rivers & lakes, surf, wind direction (0-200 %), most at once (4-16), gale whistle, with AmbientSounds (auto/full/reduced/minimal) |
-| Clouds & Shader Packs | weather in shader packs; cloud quality (low to ultra); cloud distance (horizon or 10-300 km); detailed cloud shadows; replace the pack's clouds; temperature colour (0-100 %); heat shimmer; rain slants with wind; leaves drift with wind; leaves in gusts (0-300 %); ocean waves (off to high); whitecaps and foam; auto-install packs; **Patch compatible shaderpacks** |
-| Map (JourneyMap) | map colours (none, temperature, precipitation); wind arrows; colour opacity; fine detail; cloud cover; cloud shadows |
+Diffusion; unbound by default). **Every option of the mod** is there, on pages with tabs and Previous / Next buttons and a
+search field: weather display, calendar, sounds, clouds & shader packs, colours, grass & leaves, map & explorer, weather &
+seasons, sun & climate, land & rivers, trees & plants, villages & roads, survival, speed & models, the open world's own
+options, and an advanced page. Each option says what it does, its default and when a change counts (at once, in new land,
+when the world is opened again, after a restart). On a server the operators change the world's rules in the same screen.
+All options with their values: [All Settings](wiki/All-Settings.md).
 
 Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Diffusion settings**.
 
@@ -642,48 +639,10 @@ Key binds (unbound by default): **Show/hide weather display**, **Open Terrain Di
 | `/weather ...` | Vanilla command; overrides the regional weather everywhere for its duration |
 
 ### Configuration file
-`config/terrain-diffusion-mc.properties` is created on the first launch with this content:
-
-```properties
-# Terrain Diffusion MC configuration
-
-# Inference device: "cpu", "gpu", or "auto" (try GPU first then fall back to CPU).
-# Ignored for the CPU build.
-inference.device=gpu
-
-# Offload inactive models from VRAM so only one model occupies the GPU at a time.
-# Keeps peak VRAM to 1.5-2 GB. Set to false if you have ~2.5+ GB of free VRAM for
-# slightly faster generation (avoids reloading sessions between pipeline stages).
-#
-# NOTE: With DirectML (Windows build), session re-creation after eviction can fail
-# ("no GPU provider available"). If you have >=4 GB VRAM, set this to false to keep
-# all model sessions alive and avoid the re-creation failure.
-inference.offload_models=false
-
-# Validate SHA-256 for pre-existing files in .minecraft/terrain-diffusion-models.
-# Set to false to allow custom user-provided models/config without hash checks.
-validate_model=true
-
-# Port for the local terrain explorer web UI (started with /td-explore command).
-explorer.port=19801
-
-# Terrain generation region side length in blocks. Must be a power of 2.
-# Examples: 128, 256, 512, 1024.
-# Use larger values to generate in larger batches (more chunks per second)
-# Use smaller values to generate in smaller batches (most responsive)
-tile_size=256
-
-# Spawn search: coarse-pixel region sizes for land detection near (0,0).
-# Starts at initial_size x initial_size, expands by 8 each iteration up to max_size x max_size.
-spawn_search.initial_size=16
-spawn_search.max_size=128
-
-# Regional weather in Terrain Diffusion worlds: rain, snow and storms move across the land with
-# the wind, rain more on windward slopes and less in the lee of mountains, and follow each
-# place's climate; warm and cold spells move the snow line. Set to false for vanilla's single
-# world-wide weather. (/weather still overrides it everywhere for the command's duration.)
-weather.regional=true
-```
+`config/terrain-diffusion-mc.properties` is created on the first launch. It holds the rules of the worlds (generation,
+weather, survival), each with a comment, and can be changed in the settings screen or by hand (all keys:
+[All Settings](wiki/All-Settings.md)). Your own display, sound and shader options are in
+`config/terrain-diffusion-mc-client.properties`.
 
 `inference.device=gpu` uses DirectML on the `-windows` build and CUDA on the `-cuda` build; the CPU build uses `auto`.
 `inference.offload_models` is `false` by default in this fork; set it to `true` only if you are short of VRAM.
@@ -724,8 +683,8 @@ If a GPU session fails during play, the mod falls back to the CPU for that model
   the same mean temperature, so a dry-ish temperate place gets central-European winters (around 0 °C, some snow) and
   the coldest interiors stop near −25 °C in January; monsoons peak in July rather than before the rains; monsoon and
   desert rain totals can run up to about 10 % above the climate's. Leaf colours do not change with the seasons.
-- The weather simulation radius is fixed at about 300 km. Some `weather.*` configuration keys exist in the code for
-  features still in development and have no effect yet; they are not in the bundled config file.
+- The weather simulation radius is fixed at about 300 km. `weather.fine` and `weather.calibration` belong to features still in
+  development and have no effect yet.
 - Regional weather, the weather display and the shader weather need the mod on the server; on a server without it you
   get vanilla weather and the packs draw their own.
 - Worlds from the 1.21.x mod cannot be opened on 26.2.

@@ -345,6 +345,30 @@ public final class CoastLights {
         return SettlementIndex.cellBlocks() * 3 / 4;
     }
 
+    /** A light that belongs to no port, in its own frame, and how far that is moved for whoever asked. */
+    record Alone(Site site, int shift) {
+    }
+
+    /** The light a settlement on its ground is to have, in the settlement's own frame, or null. Needs no ground: whoever plans the port finds the place. */
+    static Light of(SettlementIndex.Settlement s) {
+        SettlementIndex.Placed l = port(s) ? SettlementIndex.listed(new SettlementIndex.Placed(s, 0)) : null;
+        return l == null ? null : harbour(l);
+    }
+
+    /**
+     * Tells where a light really came to stand, once that is decided on the finished ground, so that maps show it there; null
+     * where there was no room for it after all.
+     */
+    static void built(Light l, Site s) {
+        boolean harbour = l.kind == Kind.HARBOUR;
+        long id = harbour ? l.id : l.id ^ 1L << 62;
+        int cx = (int) (id >> 32), cz = (int) id;
+        Region r = region(cx, cz);
+        AtomicReferenceArray<Site> kept = harbour ? r.harbours : r.sites;
+        Site now = s == null ? NO_SITE : s;
+        if (!now.equals(kept.getAndSet(slot(cx, cz), now))) save(cx, cz, r);
+    }
+
     /**
      * The lights that stand within {@code reach} blocks of block (x, z), in the caller's frame. For the threads that make
      * terrain: it may wait for the terrain models. The settlements it needs the places of are those that {@link
@@ -360,6 +384,15 @@ public final class CoastLights {
             Site s = l == null ? null : onGround(l);
             if (s != null && Math.hypot(s.x - x, s.z - z) <= reach) out.add(s);
         }
+        for (Alone a : alone(x, z, reach)) out.add(a.site.moved(a.shift));
+        return out;
+    }
+
+    /** {@link #near} without the lights of the ports. */
+    static List<Alone> alone(int x, int z, int reach) {
+        List<Alone> out = new ArrayList<>(1);
+        if (!SettlementIndex.enabled()) return out;
+        SettlementIndex.checkStamp();
         final int C = SettlementIndex.cellBlocks(), may = reach();
         for (int uz = Math.floorDiv(z - reach - may, C); uz <= Math.floorDiv(z + reach + may, C); uz++)
             for (int ux = Math.floorDiv(x - reach - may, C); ux <= Math.floorDiv(x + reach + may, C); ux++) {
@@ -369,7 +402,7 @@ public final class CoastLights {
                 if (h == null || h == NO_HEAD || Math.max(Math.abs(h.x + shift - x), Math.abs(h.z - z)) > may + reach) continue;
                 Light l = light(wx, uz, true);
                 Site s = l == NO_LIGHT ? null : onGround(l);
-                if (s != null && Math.hypot(s.x + shift - x, s.z - z) <= reach) out.add(s.moved(shift));
+                if (s != null && Math.hypot(s.x + shift - x, s.z - z) <= reach) out.add(new Alone(s, shift));
             }
         return out;
     }

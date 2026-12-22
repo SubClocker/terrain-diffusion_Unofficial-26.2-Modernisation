@@ -50,6 +50,11 @@ final class SeaIceField {
     private SeaIceField() {
     }
 
+    /** The pipeline goes on to another world: what is kept is of the last one. */
+    static synchronized void forget() {
+        BLOCKS.clear();
+    }
+
     private static FastNoiseLite noise() {
         FastNoiseLite n = new FastNoiseLite(70411);
         n.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);

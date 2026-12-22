@@ -490,12 +490,15 @@ final class RoadTile {
         short[] who = new short[T * T];   // 1 + index of the way that has painted a column
         float[] lvl = new float[T * T];
         List<SettlementIndex.Placed> near = SettlementIndex.near(x0 + T / 2, z0 + T / 2, T);
+        double[] reach = near.stream().mapToDouble(s -> s.s().coreRadius() + RoadNetwork.JOINT - 12).toArray();
         for (Pass p : passes) {
             Route.Params q = params(p.link().cls);
             Route.Cost cost = (x, z) -> {
                 float c = who[t.i(x, z)] != 0 ? 0f : ways.isEmpty() ? 0f : 0.45f;
-                for (SettlementIndex.Placed s : near) {
-                    double d = Math.hypot(x - s.x(), z - s.s().z()), r = s.s().coreRadius() + RoadNetwork.JOINT - 12;
+                for (int k = 0; k < reach.length; k++) {
+                    double dx = x - near.get(k).x(), dz = z - near.get(k).s().z(), r = reach[k];
+                    if (Math.abs(dx) >= r || Math.abs(dz) >= r) continue;   // so is the distance
+                    double d = Math.hypot(dx, dz);
                     if (d < r) c += (float) Math.min(6, (r - d) * 0.3);
                 }
                 return c;

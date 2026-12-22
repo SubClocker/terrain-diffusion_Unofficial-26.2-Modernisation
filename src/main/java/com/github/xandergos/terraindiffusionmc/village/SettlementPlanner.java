@@ -94,10 +94,18 @@ public final class SettlementPlanner {
 
     /** Bog and swamp by a terrain tile's biome id: roads there lie on logs. */
     static boolean marsh(short biome) {
-        TDBiome b = TDBiome.byId(biome & 0x3FFF);
-        if (b == null) return false;
-        String q = b.base().path;
-        return b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+        int id = biome & 0x3FFF;
+        return id < MARSH.length && MARSH[id];
+    }
+
+    /** By biome id: asked for every column of a place, so the names are read once. */
+    private static final boolean[] MARSH = new boolean[TDBiome.count() + 1];
+
+    static {
+        for (TDBiome b : TDBiome.values()) {
+            String q = b.base().path;
+            MARSH[b.id()] = b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+        }
     }
 
     static Direction positive(Direction d) {
@@ -215,6 +223,7 @@ public final class SettlementPlanner {
             plots.forEach(this::standing);
             later.forEach(this::standing);
             for (Plot q : plots) p.buildings.add(q.site(t, p.palette, n));
+            if (p.light != null) p.buildings.add(p.light);
             for (Plot q : later) p.next.add(q.site(t, p.palette, n));
             for (Step e : history) p.history.add(new SettlementPlan.Entry(e.number(), e.why(), sites(e.gone(), n), sites(e.came(), n)));
             p.parcel = parcel == null ? p.parcel : parcel;
