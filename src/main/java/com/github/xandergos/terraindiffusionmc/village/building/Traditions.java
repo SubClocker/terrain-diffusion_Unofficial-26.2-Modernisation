@@ -50,6 +50,7 @@ final class Traditions {
                 BuildingType.SAWMILL, BuildingType.PEAT_CUTTING, BuildingType.SALT_PANS, BuildingType.FISH_RACKS, BuildingType.NET_SHED}) BuildingCatalogue.register(t, Industry::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.GATEHOUSE, BuildingType.WATCHTOWER, BuildingType.BARRACKS, BuildingType.ARMY_CAMP}) BuildingCatalogue.register(t, Garrison::draw);
         BuildingCatalogue.register(BuildingType.HOTEL, House::draw);
+        for (BuildingType t : new BuildingType[]{BuildingType.LIGHTHOUSE, BuildingType.HARBOUR_LIGHT, BuildingType.ROCK_LIGHT, BuildingType.BEACON, BuildingType.LANDING}) BuildingCatalogue.register(t, Lights::draw);
         for (BuildingType t : new BuildingType[]{BuildingType.VILLAGE_HALL, BuildingType.INN, BuildingType.TOLL_HOUSE, BuildingType.TOWER_HOUSE, BuildingType.MARKET_HALL,
                 BuildingType.MARKET_STALL, BuildingType.WELL}) BuildingCatalogue.register(t, Civic::draw);
         for (Tradition t : Tradition.values()) on(t, t == Tradition.SAVANNA || t == Tradition.STEPPE ? Low::draw : House::draw, BuildingType.TAVERN);

@@ -295,40 +295,63 @@ final class Industry {
 
     // ================================================================================================= stone and clay
 
-    /** A quarry in benches one block high, cut blocks by the way out, a crane over the deepest place. */
+    /**
+     * A quarry: a ramp from the way down to a flat floor six blocks deep between upright faces of bare rock, cut in benches with the
+     * marks of wedges; loose blocks at the foot, a crane on the edge.
+     */
     private void quarry() {
-        int w = k.w, d = k.d, c = w / 2;
+        int w = k.w, d = k.d, deep = 6, side = k.chance(0.5) ? 1 : -1;
         trodden(0, 0, w - 1, 3);
+        // the ramp runs down along one wall and turns at the back; the rest is floor below faces of rock, with a bench half way up
         int[][] low = new int[w][d];
+        int ramp = side > 0 ? 1 : w - 3;
         for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
-            double wob = 0.9 * k.h(x / 3, 2, z / 3);
-            low[x][z] = z < 4 ? 0 : (int) Math.max(0, Math.min(4, Math.min((z - 3 + wob) * 0.62, Math.min(Math.min(x, w - 1 - x) + wob, d - 1 - z + wob))));
+            boolean rim = x == 0 || x == w - 1 || z == d - 1 || z < 4;
+            int in = Math.min(Math.min(x, w - 1 - x), Math.min(z - 3, d - 1 - z)), a = side > 0 ? x : w - 1 - x;
+            if (rim) low[x][z] = 0;
+            else if (a <= 3 && z >= 4) low[x][z] = Math.min(deep, Math.max(1, z - 4));   // the ramp, three wide, one down for each step
+            else low[x][z] = in < 2 && k.h(x / 3, 2, z / 3) < 0.6 ? deep / 2 : deep;
         }
-        for (int x = 0; x < w; x++) for (int z = 4; z < d; z++) {
-            boolean edge = x == 0 || x == w - 1 || z == d - 1;
-            for (int y = -6; y <= -1; y++) k.set(x, y, z, y >= -low[x][z] ? Frame.AIR : edge && y == -1 ? B(l.p.arid() ? "coarse_dirt" : "grass_block") : k.h(x, y, z) < 0.1 ? B("gravel") : vein(x, y, z));
+        for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) {
+            if (z < 4 && low[x][z] == 0) continue;
+            for (int y = -deep - 1; y <= -1; y++) {
+                boolean air = y >= -low[x][z], floor = y == -low[x][z] - 1, a = (side > 0 ? x : w - 1 - x) <= 3;
+                k.set(x, y, z, air ? Frame.AIR : y == -1 ? B(l.p.arid() ? "coarse_dirt" : "grass_block") : floor && a ? B(k.h(x, y, z) < 0.6 ? "gravel" : "packed_mud")
+                        : floor && k.h(x, y, z) < 0.3 ? B("gravel") : face(x, y, z));
+            }
         }
-        // steps between benches that differ by more than one
-        for (int n = 0; n < 4; n++) for (int x = 1; x < w - 1; x++) for (int z = 4; z < d - 1; z++) for (Direction q : Frame.SIDES) {
-            int xx = x + q.getStepX(), zz = z + q.getStepZ();
-            if (low[x][z] > low[xx][zz] + 1) { low[x][z]--; k.set(x, -low[x][z] - 1, z, vein(x, 0, z)); }
-        }
-        for (int[] at : new int[][]{{c - 3, 9}, {c + 3, 10}, {c, 7}}) { int y = -low[at[0]][at[1]]; if (k.free(at[0], y, at[1])) k.set(at[0], y, at[1], B("lantern")); }
-        // cut blocks, a sledge, the crane
+        for (int x = 0; x < w; x++) for (int y = -deep; y < 0; y++) if (low[x][4] > 0 && -y <= low[x][4]) k.set(x, y, 3, y == -1 ? k.at(x, -1, 3) : face(x, y, 3));
+        int cx = side > 0 ? w - 5 : 4, floor = -deep;
         BlockState cut = l.p.dressed();
-        int bx = k.chance(0.5) ? 1 : w - 4;
-        for (int x = 0; x < 3; x++) for (int z = 1; z < 3; z++) for (int y = 0; y < (x == 1 ? 2 : 1); y++) k.set(bx + x, y, z, cut);
-        int px = bx < c ? w - 4 : 3, arm = bx < c ? -1 : 1;
-        for (int y = 0; y < 6; y++) k.set(px, y, 3, y == 0 ? l.p.dressed() : B(wood + "_log"));
-        for (int i = 1; i < 5; i++) k.set(px + (i > 3 ? 0 : 0), 5, 3 + i, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Z));
-        k.set(px, 4, 4, stair(B(wood + "_stairs"), Direction.NORTH, true));
-        for (int y = 4; y > 1; y--) k.set(px, y, 7, B("iron_chain"));
-        k.set(px, 1, 7, cut);
-        k.job(px + arm * 3, 0, 1, facing(B("stonecutter"), Direction.NORTH), "mason", px + arm * 3, 0);
-        k.set(px + arm * 4, 0, 1, Inside.barrel());
-        lampPost(px + (arm < 0 ? 2 : -2), 1);
-        k.doorAt(c, 0, BuildingCatalogue.DOOR_CART);
+        for (int z = 6; z < d - 1; z++) { int x = side > 0 ? 3 : w - 4, y = -low[x][z]; if (y > -deep + 1) k.put(x, y, z, l.p.rubbleWall()); }   // a parapet along the ramp
+        // ---- on the floor: blocks split off the face, some waiting for the crane
+        for (int i = 0; i < 3; i++) for (int j = 0; j < (i == 1 ? 2 : 1); j++) k.put(cx - 1 + i, floor + j, d - 4, cut);
+        k.put(cx + side, floor, 8, cut);
+        k.put(cx - side * 2, floor, 9, cut);
+        k.put(cx - side * 2, floor + 1, 9, l.p.dressedSlab());
+        lantern(cx + side, floor, 9);
+        lantern(cx - side * 2, floor, 6);
+        // ---- the crane on the front edge, its hook over the floor
+        for (int y = 0; y < 6; y++) k.set(cx, y, 2, y == 0 ? cut : B(wood + "_log"));
+        for (int z = 1; z < 8; z++) k.set(cx, 5, z, Frame.log(B("stripped_" + wood + "_log"), Direction.Axis.Z));
+        k.set(cx, 4, 3, stair(B(wood + "_stairs"), Direction.NORTH, true));
+        k.set(cx, 4, 1, B("cobbled_deepslate"));   // the counterweight
+        for (int y = 4; y > floor + 2; y--) k.set(cx, y, 7, B("iron_chain"));
+        k.set(cx, floor + 2, 7, cut);
+        // ---- above: blocks ready for the cart, the mason's bench, a fence along the edge
+        int bx = side > 0 ? 5 : w - 8;
+        for (int x = 0; x < 3; x++) for (int y = 0; y < (x == 1 ? 2 : 1); y++) k.set(bx + x, y, 1, cut);
+        for (int x = 0; x < w; x++) if (low[x][4] > 1 || (side > 0 ? x > 3 : x < w - 4) && low[x][4] > 0) if (x != cx) k.put(x, 0, 3, B(wood + "_fence"));
+        k.job(cx + side * 2, 0, 1, facing(B("stonecutter"), Direction.NORTH), "mason", cx + side * 2, 0);
+        k.set(cx + side * 3, 0, 1, Inside.barrel());
+        lampPost(cx - side * 2, 1);
+        k.doorAt(side > 0 ? 2 : w - 3, 0, BuildingCatalogue.DOOR_CART);
     }
+
+    /** Bare rock as the wedges left it: the country's stone in level beds. */
+    private BlockState face(int x, int y, int z) { return Math.floorMod(y, 3) == 0 ? l.p.rubble() : vein(x, y, z); }
+
+    private void lantern(int x, int y, int z) { if (k.free(x, y, z) && Kit.full(k.at(x, y - 1, z))) k.set(x, y, z, B("lantern")); }
 
     /** Brickworks: the clay pit, the long drying roof with rows of raw bricks, the clamp kiln with its fire holes. */
     private void brickworks() {
@@ -479,7 +502,7 @@ final class Industry {
     private void fishRacks() {
         int w = k.w, d = k.d;
         for (int x = 0; x < w; x++) for (int z = 0; z < d; z++) k.set(x, -1, z, B(k.h(x, 1, z) < 0.5 ? "gravel" : l.p.arid() ? "sand" : k.h(x, 1, z) < 0.75 ? "coarse_dirt" : "grass_block"));
-        BlockState pole = Frame.log(B("stripped_spruce_log"), Direction.Axis.X);
+        BlockState pole = bottom(B("spruce_slab"));   // flat on the posts, the fish hangs from it
         for (int z : new int[]{2, 5}) for (int x = 1; x < w - 1; x++) {
             boolean post = (x - 1) % 4 == 0;
             for (int y = 0; y < 3; y++) if (post) k.set(x, y, z, l.fence);

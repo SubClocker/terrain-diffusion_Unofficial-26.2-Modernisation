@@ -57,6 +57,14 @@ final class Room {
         return ok;
     }
 
+    /** Cubic metres people can use before it is furnished. */
+    int volume() {
+        if (!closed) { closed = true; pockets(); }
+        int n = 0;
+        for (byte[] c : cell) for (byte b : c) if (b != 1) n++;
+        return n * (ceiling - y);
+    }
+
     private boolean closed;
 
     /** Takes corners that nobody can get to (beside and under a stair) out of the floor, so that they do not count as cut off later. */
@@ -81,7 +89,7 @@ final class Room {
             }
             if (size[n] > size[best]) best = n;
         }
-        if (n > 1) for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (cell[x][z] == 0 && part[x][z] != best) cell[x][z] = 1;
+        if (n > 1) for (int x = 0; x < nx; x++) for (int z = 0; z < nz; z++) if (part[x][z] != 0 && part[x][z] != best) cell[x][z] = 1;
     }
 
     private boolean whole() {
