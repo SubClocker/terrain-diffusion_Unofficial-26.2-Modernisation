@@ -30,6 +30,9 @@ public final class RockFaces {
     private RockFaces() {
     }
 
+    public static final java.util.HashMap<String, Float> XX = new java.util.HashMap<>();
+    public static float X(String n, float d) { String v = System.getProperty(n); return v == null ? d : Float.parseFloat(v); }
+
     /** Unit weight of rock (kN/m3). */
     private static final double GAMMA = 25.0;
     /** Steepest face (degrees): faces lean back a little even in the strongest rock. */
@@ -80,6 +83,8 @@ public final class RockFaces {
         final Sequence seq;
         /** Displacement by depth on steep hillsides and on moderate ones: of the formations alone, and with their thin beds. */
         final float[] steep, moderate, steepThin, moderateThin;
+        /** How much of the rock within some 15 m of each depth is weak enough to slide (0..1). */
+        final float[] weak;
 
         Pile(Sequence seq, double[][] units, long salt) {
             this.seq = seq;
@@ -119,7 +124,7 @@ public final class RockFaces {
                     while (true) {
                         h = Geology.mix(h + 1);
                         double far = Geology.u01(h);
-                        i += weak ? 18 + (int) (37 * far) : (int) (lava * (15 + 95 * far * far));
+                        i += (int) (weak ? TW * (18 + 37 * far) : TS * lava * (15 + 95 * far * far));
                         h = Geology.mix(h + 2);
                         int t = weak ? 4 + (int) (6 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
@@ -133,6 +138,21 @@ public final class RockFaces {
                     top += u[0];
                 }
             }
+            weak = new float[n + 1];
+            double[] soft = new double[n];
+            if (seq != null) {
+                top = 0;
+                for (int c = 0, i = 0; c < cycles; c++) {
+                    for (double[] u : units) {
+                        top += u[0];
+                        // clay and shale fail in slides; hard beds only ride on them
+                        double q = u[1] <= CLAYEY[0] ? 1 : u[1] <= WEAK[0] ? 0.8 : u[1] <= FAIR[0] ? 0.25 : 0;
+                        for (; i < n && i < top; i++) soft[i] = q;
+                    }
+                }
+                soft = blur(soft, 14.0);
+            }
+            for (int i = 0; i <= n; i++) weak[i] = (float) soft[i % n];
             double less = seq == null ? 0.85 : 1.0;   // walls of one rock are less even in their steepness than beds
             steep = spend(plain, CONTRAST_STEEP * less);
             moderate = spend(plain, CONTRAST_MODERATE * less);
@@ -219,8 +239,14 @@ public final class RockFaces {
     private static final double[][] CRYSTALLINE = {{62, 900, 40}, {24, 0, 36}, {97, 900, 40}, {33, 0, 38}, {44, 900, 40},
             {16, 0, 35}, {78, 900, 40}, {28, 0, 37}};
 
-    /** The piles by index; 0 is unbedded rock. */
+    /** Panels of a wall between ramps: closer together than its ledges, and the ramps narrow. */
+    private static final double[][] PANELS = {{34, 900, 40}, {11, 0, 37}, {58, 900, 40}, {15, 0, 38}, {24, 900, 40},
+            {9, 0, 36}, {45, 900, 40}, {13, 0, 37}, {71, 900, 40}, {10, 0, 38}};
+
+    /** The piles by index; 0 is unbedded rock, the last its ramps. */
+    static final float TW = X("tw", .5f), TS = X("ts", .5f);
     private static final Pile[] PILES;
+    public static final int RAMPS;
 
     static {
         Sequence[] s = {null, Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE),
@@ -229,8 +255,10 @@ public final class RockFaces {
                 Geology.VOLCANIC_V1_SEQ,
                 Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.GRANITE),
                 Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY)};
-        PILES = new Pile[s.length];
+        PILES = new Pile[s.length + 1];
+        RAMPS = s.length;
         for (int i = 0; i < s.length; i++) PILES[i] = new Pile(s[i], s[i] == null ? CRYSTALLINE : units(s[i]), 0x51A7 + i);
+        PILES[RAMPS] = new Pile(null, PANELS, 0x51C9);
     }
 
     /** Coordinates (m) along and across the foliation of this world's rock at world metres. */
@@ -244,6 +272,11 @@ public final class RockFaces {
      */
     public static float displacement(int pile, double depth, float hillside, float thin) {
         return PILES[pile].at(depth, hillside, thin);
+    }
+
+    /** How weak the rock is (0..1) about a depth below the datum of a pile: clay, shale and tuff fail in slides. */
+    public static float weakness(int pile, double depth) {
+        return Pile.at(PILES[pile].weak, depth);
     }
 
     /**
@@ -278,15 +311,47 @@ public final class RockFaces {
         Geology.Column c = new Geology.Column(x, z, surfaceM, regionalM, 0f);
         Rock r = new Rock();
         r.pile = -1;
-        for (int i = 1; i < PILES.length; i++) if (PILES[i].seq == c.seq) r.pile = i;
+        for (int i = 1; i < RAMPS; i++) if (PILES[i].seq == c.seq) r.pile = i;
         r.along = c.along;
         r.across = c.across;
         r.datum = c.datum + (c.massive ? c.lobe : 0f);
         double top = c.folded ? Math.max(c.basementTop, c.plutonTop) : c.datum - c.seq.cover();
         r.crystalTop = (float) Math.max(-1e4, top);
         double res = c.res;
-        r.crystalDatum = (float) (0.28 * c.across + 45.0 * SHEET.GetNoise((float) (x * res / 420.0), (float) (z * res / 420.0)));
+        r.crystalDatum = (float) (0.28 * c.across + SN * SHEET.GetNoise((float) (x * res / 420.0), (float) (z * res / 420.0)));
         return r;
+    }
+
+    /**
+     * Datum (m) of the ramps of unbedded rock: joints that dip steeply along the hillside cut a wall into leaning
+     * panels, with a narrow ramp between each two.
+     */
+    public static double rampDatum(double mx, double mz, double along, double across) {
+        return RD * along - 0.2 * across + RN * SHEET.GetNoise((float) (mx / 260.0) - 21f, (float) (mz / 260.0) + 9f);
+    }
+    static final float RD = X("rd", 0.4f), RW = X("rw", 1f), RS = X("rs", 0.05f), RN = X("rn", 12f);
+
+    /** Share (0..1) of the ramps at a place and height, where the ledges have {@code ledges} of it. */
+    public static float ramps(double mx, double mz, double height, float ledges) {
+        float n = SHEET.GetNoise((float) (mx / 280.0) - 33f, (float) (height / 160.0), (float) (mz / 280.0) + 5f);
+        float t = Math.max(0f, Math.min(1f, (n + RS + 0.1f) / 0.4f));
+        return RW * (1f - ledges) * t * t * (3f - 2f * t);
+    }
+
+    /**
+     * How much of its cliffs and benches a pile of beds shows at a place and depth: beds pinch out, and soil and scree
+     * lie over them for a while, then they come out again some hundred metres on.
+     */
+    public static float outcrop(double mx, double mz, double depth) {
+        float n = LEDGE.GetNoise((float) (mx / 260.0) + 41f, (float) (depth / 150.0), (float) (mz / 260.0) - 17f);
+        float t = Math.max(0f, Math.min(1f, (n + OA) / OB));
+        return OC + (1f - OC) * t * t * (3f - 2f * t);
+    }
+    static final float OA = X("oa", 0.35f), OB = X("ob", 0.6f), OC = X("oc", 0.1f), TH = X("th", 14f);
+
+    /** Beds swell and thin along the hillside: depth (m) in the pile as if they did not. */
+    public static double evenDepth(double mx, double mz, double depth) {
+        return depth + TH * LEDGE.GetNoise((float) (mx / 420.0) - 9f, (float) (depth / 90.0), (float) (mz / 420.0) + 23f);
     }
 
     private static final FastNoiseLite SHEET = Geology.noise(88_211, 2);
@@ -299,40 +364,76 @@ public final class RockFaces {
     public static float sheeting(double mx, double mz, double height) {
         float n = SHEET.GetNoise((float) (mx / 330.0) + 17f, (float) (height / 130.0), (float) (mz / 330.0));
         float t = Math.max(0f, Math.min(1f, (n - 0.05f) / 0.5f));
-        return t * t * (3f - 2f * t);
+        return SHW * t * t * (3f - 2f * t);
     }
+    static final float SHW = X("sh", 1f);
 
-    /** Joint block sizes (m) along the first set (the second is a third wider), and how far they stand out, as a share. */
-    private static final double[] JOINT = {46.0, 17.0};
-    private static final double[] STAND = {0.30, 0.30};
+    /** Mean width (m) of the large joint blocks along the first set (the second is a third wider). */
+    private static final double JOINT = 46.0;
+    static final float JA = X("ja", 1.0f), JB = X("jb", 1.0f), JR = X("jr", 0.6f);
 
     /**
      * How far (m) the face stands out at a place, one value for each joint-bounded block: about -21 to 21.
+     *
+     * <p>Large blocks lie between master joints of the two sets. Inside each one smaller joints break it up its own way:
+     * their direction, their spacing (9 to 30 m) and how far the pieces stand apart are the block's own, and a third of
+     * the blocks are whole.
      *
      * @param mx,mz        world metres
      * @param along,across foliation coordinates there (m)
      */
     public static float jointOffset(double mx, double mz, double along, double across) {
-        double a = along + 13.0 * BEND.GetNoise((float) (mx / 95.0), (float) (mz / 95.0));
-        double b = across + 13.0 * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f);
-        double d = 0;
+        double a = along + 13.0 * BEND.GetNoise((float) (mx / 95.0), (float) (mz / 95.0))
+                + 60.0 * BEND.GetNoise((float) (mx / 420.0) + 3.1f, (float) (mz / 420.0) + 7.7f);
+        double b = across + 13.0 * BEND.GetNoise((float) (mx / 95.0) + 31.7f, (float) (mz / 95.0) - 12.3f)
+                + 60.0 * BEND.GetNoise((float) (mx / 420.0) - 8.4f, (float) (mz / 420.0) + 1.9f);
         // joints are patchy: smooth panels between broken ones
         double broken = Math.max(0.0, Math.min(1.0, 0.5 + 1.1 * BEND.GetNoise((float) (mx / 240.0) - 5.2f, (float) (mz / 240.0) + 8.9f)));
         double open = Math.max(0.0, Math.min(1.0, 0.5 + 1.1 * BEND.GetNoise((float) (mx / 310.0) + 14.8f, (float) (mz / 310.0) + 3.3f)));
-        for (int k = 0; k < JOINT.length; k++) {
-            int i = cell(a / JOINT[k], k);
-            double off = Geology.u01(Geology.hash(0x3C1F, i, k, 0, 811));
-            int j = cell(b / (JOINT[k] * 1.33) + off, k + 2);
-            d += (k == 0 ? 0.3 + 1.2 * open : 0.3 + 1.2 * broken) * STAND[k] * JOINT[k] * (2.0 * Geology.u01(Geology.hash(0x3C1F, i, k + 7, j, 812)) - 1.0);
+        double ua = a / JOINT;
+        int i = cell(ua, 0);
+        double off = Geology.u01(Geology.hash(0x3C1F, i, 0, 0, 811)), ub = b / (JOINT * 1.33) + off;
+        int j = cell(ub, 2);
+        long h = Geology.hash(0x3C1F, i, 7, j, 812);
+        double step = 2.0 * Geology.u01(h) - 1.0;
+        double d = (0.3 + 1.2 * open) * JA * JOINT * (JS * step + (1 - JS) * facet(ua, i, 0, b / (JOINT * 1.33), cell(b / (JOINT * 1.33), 2), 2, 0));
+        h = Geology.mix(h + 1);
+        double whole = Geology.u01(h);
+        if (whole > 0.33) {
+            h = Geology.mix(h + 1);
+            double turn = JR * (2.0 * Geology.u01(h) - 1.0), cs = Math.cos(turn), sn = Math.sin(turn);
+            h = Geology.mix(h + 1);
+            double size = 9.0 * Math.exp(1.2 * Geology.u01(h));
+            int s = (int) (h >>> 40) & 31;
+            double u = (a * cs - b * sn) / size, v = (a * sn + b * cs) / (size * 1.5);
+            // the pieces meet the edge of their block at its own face
+            double edge = Math.min(Math.min(ua - joint(i, 0), joint(i + 1, 0) - ua), Math.min(ub - joint(j, 2), joint(j + 1, 2) - ub));
+            d += Math.min(1.0, 6.0 * edge) * (0.3 + 1.2 * broken) * JB * size * facet(u, cell(u, 4 + s), 4 + s, v, cell(v, 40 + s), 40 + s, h >>> 20 & 4095);
         }
         return (float) d;
+    }
+    static final float JS = X("js", 0.08f);
+
+    /** Flat facets (-1..1) that meet along the joints: a random height at each crossing of joints, straight between them. */
+    private static double facet(double u, int i, int setU, double v, int j, int setV, long salt) {
+        double a0 = joint(i, setU), b0 = joint(j, setV), t = (u - a0) / (joint(i + 1, setU) - a0), w = (v - b0) / (joint(j + 1, setV) - b0);
+        double z00 = node(i, j, salt), z01 = node(i, j + 1, salt), z10 = node(i + 1, j, salt), z11 = node(i + 1, j + 1, salt);
+        return 2.0 * ((1 - t) * ((1 - w) * z00 + w * z01) + t * ((1 - w) * z10 + w * z11)) - 1.0;
+    }
+
+    private static double node(int i, int j, long salt) {
+        return Geology.u01(Geology.hash(0x3C1F, i, (int) salt, j, 817));
+    }
+
+    /** Place of joint i of a set, in mean spacings: neighbours are 0.4 to 1.6 apart. */
+    private static double joint(int i, int set) {
+        return i + 0.6 * (Geology.u01(Geology.hash(0x3C1F, i, set, 0, 815)) - 0.5);
     }
 
     /** The joint-bounded slab a coordinate (in mean spacings) lies in: spacings between 0.4 and 1.6 of the mean. */
     private static int cell(double u, int set) {
         int i = (int) Math.floor(u + 0.5);
-        double joint = i + 0.6 * (Geology.u01(Geology.hash(0x3C1F, i, set, 0, 815)) - 0.5);
-        return u >= joint ? i : i - 1;
+        return u >= joint(i, set) ? i : i - 1;
     }
 
     /**
@@ -354,4 +455,23 @@ public final class RockFaces {
         }
         return (float) Math.min(6.0, v);
     }
+
+    /**
+     * How much of a couloir a place is in (0..1): master fracture zones some 300 m apart, which snow, falling rock and
+     * debris flows keep open from the top of a wall to its foot.
+     */
+    public static float couloir(double mx, double mz, double along, double across) {
+        double c = 0;
+        for (int k = 0; k < 2; k++) {
+            double sp = k == 0 ? CS : 1.4 * CS;
+            double u = (k == 0 ? 0.94 * along + 0.34 * across : 0.5 * across - 0.87 * along)
+                    + 60.0 * BEND.GetNoise((float) (mx / 330.0) + 5f + 9f * k, (float) (mz / 330.0) - 4f);
+            int i = (int) Math.floor(u / sp);
+            double at = (0.2 + 0.6 * Geology.u01(Geology.hash(0x3C1F, i, k, 0, 816))) * sp, wide = 8.0 + 8.0 * Geology.u01(Geology.hash(0x3C1F, i, k, 1, 816));
+            double d = (u - i * sp - at) / wide;
+            c = Math.max(c, Math.exp(-d * d));
+        }
+        return (float) c;
+    }
+    static final float CS = X("cs", 300f), SN = X("sn", 45f);
 }
