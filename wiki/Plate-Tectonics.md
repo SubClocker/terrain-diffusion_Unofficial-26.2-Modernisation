@@ -55,7 +55,8 @@ After Cortial, Peytavie, Galin and Guérin (2019), *Procedural Tectonic Planets*
   plate's track (Hawaii-Emperor; see *The sea floor*); under a continent, a swell with a volcanic field (see
   *Continental volcanism* below).
 - **Old orogens:** the large continents are themselves assembled from older blocks: their sutures carry ranges that
-  stopped growing 260-520 Myr ago and have been wearing down since (Urals, Appalachians, Caledonides). Passive
+  stopped growing 60-490 Myr ago and have been wearing down since (from Verkhoyansk to the Urals, Appalachians and
+  Caledonides), or in the Precambrian and are worn flat. Passive
   margins carry the rift shoulder their ocean left when it opened (Great Escarpment, Western Ghats).
 
 ### Collision belts: Alps or Tibet
