@@ -397,28 +397,52 @@ public final class SurfField {
         return 1 / speed(h);
     }
 
+    /**
+     * The share of the waves' energy that comes to a place past the land: over 11 directions within 75 degrees of the waves'
+     * own, out to 1500 blocks. In the window every 4 blocks; past its border from the coarser land, as from every 32 blocks.
+     */
     private void shelterFrom(FarLand far) {
-        // coarse: every 8 cells of the M grid, 11 directions within 75 degrees of the waves', out to 1500 blocks
-        int S = 8, R = M / S + 1;
+        int A = 11, S = 2, R = M / S + 1, F = 16, Q = M / F + 1;
+        double[] ux = new double[A], uz = new double[A], w = new double[A];
+        double all = 0;
+        for (int a = 0; a < A; a++) {
+            double t = (a - 5) * Math.toRadians(15);
+            ux[a] = -Math.cos(sea.dir + t);
+            uz[a] = -Math.sin(sea.dir + t);
+            all += w[a] = Math.pow(Math.cos(0.5 * t), 2 * sea.spread);
+        }
+        boolean[] land = new boolean[Q * Q * A];
+        for (int q = 0; far != null && q < land.length; q++) {
+            int a = q % A;
+            double x0 = q / A % Q * F * CELL, z0 = q / A / Q * F * CELL;
+            for (double s = 6; s < 1500 && !land[q]; s += s < 260 ? 4 : 32) {
+                double x = x0 + ux[a] * s, z = z0 + uz[a] * s;
+                if (!(x >= 0 && z >= 0 && x < N && z < N)) land[q] = far.land(ox + x, oz + z);
+            }
+        }
         float[] c = new float[R * R];
         for (int j = 0; j < R; j++) {
             for (int i = 0; i < R; i++) {
-                double x0 = i * S * CELL, z0 = j * S * CELL, sum = 0, all = 0;
-                for (int a = -5; a <= 5; a++) {
-                    double t = a * Math.toRadians(15), w = Math.pow(Math.cos(0.5 * t), 2 * sea.spread);
-                    double ux = -Math.cos(sea.dir + t), uz = -Math.sin(sea.dir + t);
-                    all += w;
-                    boolean open = true;
-                    for (double s = 6; s < 1500 && open; s += s < 260 ? 4 : 32) {
-                        double x = x0 + ux * s, z = z0 + uz * s;
-                        if (x >= 0 && z >= 0 && x < N && z < N) {
-                            // (starting on land beside the shore: the land there is not in the way)
-                            if (s > 14 && ground[(int) z * N + (int) x] >= 0.3f) open = false;
-                        } else if (far != null && far.land(ox + x, oz + z)) {
-                            open = false;
-                        }
+                double x0 = i * S * CELL, z0 = j * S * CELL, sum = 0;
+                // (a place on land beside the shore sees what the water before it sees)
+                for (int k = 0; k < 4; k++) {
+                    double d = sample(dist, ox + x0, oz + z0), gx = sample(dist, ox + x0 + 1.5, oz + z0) - sample(dist, ox + x0 - 1.5, oz + z0), gz = sample(dist, ox + x0, oz + z0 + 1.5) - sample(dist, ox + x0, oz + z0 - 1.5), g = Math.hypot(gx, gz);
+                    if (d > 1.5 || d < -14 || g < 1e-3) break;
+                    x0 += gx / g * (2 - d);
+                    z0 += gz / g * (2 - d);
+                }
+                int near = Math.min(Q - 1, (j * S + F / 2) / F) * Q + Math.min(Q - 1, (i * S + F / 2) / F);
+                for (int a = 0; a < A; a++) {
+                    boolean open = !land[near * A + a];
+                    // (the distance to the shore tells how far the way is free at least)
+                    for (double s = 1; open; ) {
+                        double x = x0 + ux[a] * s, z = z0 + uz[a] * s;
+                        if (!(x >= 0 && z >= 0 && x < N && z < N)) break;
+                        float d = dist[(int) z * N + (int) x];
+                        if (d <= 0) open = false;
+                        s += Math.max(1.5, 0.8 * d);
                     }
-                    if (open) sum += w;
+                    if (open) sum += w[a];
                 }
                 c[j * R + i] = (float) (sum / all);
             }
@@ -432,6 +456,11 @@ public final class SurfField {
                 shelter[j * M + i] = (c[b * R + a] * (1 - u) + c[b * R + a + 1] * u) * (1 - v) + (c[(b + 1) * R + a] * (1 - u) + c[(b + 1) * R + a + 1] * u) * v;
             }
         }
+    }
+
+    /** How much of the sea's waves come to a place (0..1, a share of their energy). */
+    float open(double x, double z) {
+        return sampleShelter(x, z);
     }
 
     /**

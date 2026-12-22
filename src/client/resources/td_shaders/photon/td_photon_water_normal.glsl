@@ -67,7 +67,8 @@ void td_wave_ensure(vec3 world_pos, float skylight) {
         float d = length(v);
         td_wave_footprint = d * 0.0015 / max(abs(v.y) / max(d, 1e-3), 0.002);
     }
-    td_wave_state = td_wave_prepare(td_wave_scene.xz, td_wave_surface_y(), td_wave_depth, td_wave_skylight, td_wave_footprint, true);
+    TdSea sea = td_wave_in_lee(td_wave_sea(td_wave_world(td_wave_scene.xz), td_wave_surface_y()), td_open_water(td_wave_scene.xz));
+    td_wave_state = td_wave_prepare_sea(sea, td_wave_scene.xz, td_wave_depth, td_wave_skylight, td_wave_footprint, true);
     td_wave_state_ready = true;
 }
 

@@ -290,7 +290,7 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 | `uCloudHeapTex` | RGBA8 3D, 384 × 384 × 80, clamped, mipmapped | Sixteen heaped clouds from a large-eddy model, 4 × 4 tiles, height upwards. R: distance inside the surface (0.5 at it, ±0.2 of the cloud's radius over the range). G: share of the sky a point sees through the cloud. B: how far the cloud has mixed with dry air. A: cloud overhead (of 1.5 radii). Read on a background thread after the game starts (about a second). |
 | `uCloudCellsTex` | RGBA8, 800 × 400, mipmapped | Two tiling pictures of 384 × 384, each with a rim of 8 texels. Left, cells of layer clouds, evened out to 0..1: R floccus, G perlucidus, B stratocumulus, A undulatus. Right, cirrus: R fibratus, G uncinus, B spissatus, A fine threads. |
 
-| `uRiverTex` | RGBA32F, 256 × 256, one texel per block around the player | Running water. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs. |
+| `uRiverTex` | RGBA32F, 256 × 256, one texel per block around the player | Running water. RG: the current at the surface, blocks per second (x east, z south). B: white water 0..1; negative: how far the mod's surf covers the sea here. A: 1 where water runs; negative: minus the share of the sea's wave energy that land in the way keeps from this place. |
 
 ### Uniforms
 
