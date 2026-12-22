@@ -15,6 +15,10 @@ final class Plot {
     int age;
     boolean joinLeft, joinRight;
     char water;
+    /** Rank of the street before the door: 0 for the main ones and the square, 9 where there is none. */
+    int rank = 9;
+    /** Wealth and repair of the building, -1 to leave them to its seed. */
+    int wealth = -1, repair = -1;
 
     static Plot of(BuildingType type, int variant, Direction facing, int gy) {
         Plot q = new Plot();
@@ -28,7 +32,7 @@ final class Plot {
     }
 
     BuildingSite site(Terrain t, Palette p, int n) {
-        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight);
+        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight, wealth, repair);
         short[] h = s.terrainLocal();
         for (int lz = 0; lz < d + garden; lz++)
             for (int lx = 0; lx < w; lx++) h[lz * w + lx] = (short) t.ground(s.worldX(lx, lz), s.worldZ(lx, lz));

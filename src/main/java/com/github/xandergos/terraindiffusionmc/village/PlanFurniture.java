@@ -4,6 +4,7 @@ import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayList;
 import java.util.List;
@@ -85,6 +86,7 @@ abstract class PlanFurniture extends PlanGrowth {
         if (hasSquare()) squareThings(n);
         for (int k = 0; k < quays.size(); k++) {
             draw(2, k);
+            wall(quays.get(k));
             quayThings(quays.get(k), n);
         }
         houseThings();
@@ -218,28 +220,76 @@ abstract class PlanFurniture extends PlanGrowth {
 
     // ---- the quay ------------------------------------------------------------------------------------------------
 
+    /**
+     * What a riverside street has besides houses: steps down to the water, bollards, lamps, benches that look over it, a
+     * low parapet in town where nothing lands; at sea stages, boats and barrels.
+     */
     void quayThings(Quay q, int n) {
         Direction along = SettlementPlanner.positive(q.side);
-        for (int a = q.a0 + 1; a < q.a1; a++)
-            if (q.at(a) && Math.floorMod(a, q.river ? 7 : 5) == 0) Things.bollard(l, q.px(a, q.frontAt(a)), q.pz(a, q.frontAt(a)), q.y, pal);
-        int span = Math.max(1, q.a1 - q.a0 - 10);
+        int lo = q.end(-1), hi = q.end(1), span = hi - lo - 10;
+        if (span < 1) return;
+        boolean town = q.kind == Quay.Kind.STONE;
         if (!q.river) for (int k = 0, done = 0; k < 30 && done < 1 + n / 22; k++) {
-            int a = q.a0 + 5 + (int) (rand() * span);
-            if (Math.abs(a) >= 6 && jetty(q, a, 9 + (int) (rand() * 7), k)) done++;
+            int a = lo + 5 + (int) (rand() * span);
+            if (jetty(q, a, 9 + (int) (rand() * 7), k)) done++;
         }
+        boolean[] open = new boolean[q.a1 - q.a0 + 1];
+        if (q.kind != Quay.Kind.BANK) for (int a = lo + 6 + (int) (rand() * 8); a < hi - 6; a += 26 + (int) (rand() * 14))
+            for (int e = 0; e < 9; e++) if (steps(q, a + e)) {
+                for (int u = -2; u < 6; u++) if (a + e + u >= q.a0 && a + e + u <= q.a1) open[a + e + u - q.a0] = true;
+                break;
+            }
         for (int k = 0; k < (q.river ? 1 : 4 + n / 8); k++) {
-            int a = q.a0 + 4 + (int) (rand() * span);
-            boat(q, a, q.frontAt(a) + 2 + (int) (rand() * 2), along, k);
+            int a = lo + 4 + (int) (rand() * span);
+            if (q.at(a)) boat(q, a, q.frontAt(a) + 2 + (int) (rand() * 2), along, k);
         }
-        for (int a = q.a0 + 2; a < q.a1 - 2; a += 5 + (int) (rand() * 4)) {
-            if (!q.at(a)) continue;
-            int f = q.frontAt(a) - (rand() < 0.5 ? 1 : q.deep - 1), x = q.px(a, f), z = q.pz(a, f);
+        for (int a = lo + 1; a < hi; a++) {
+            int f = q.frontAt(a), x = q.px(a, f), z = q.pz(a, f);
+            if (!q.at(a) || l.at(x, z) != Layout.QUAY_EDGE || l.taken(x, z) || open[a - q.a0]) continue;
+            int m = Math.floorMod(a, q.river ? 7 : 5), y = q.yAt(a);
+            if (q.kind == Quay.Kind.BANK) continue;
+            boolean flat = (q.lvAt(a) & 1) == 0;
+            if (m == 0 && flat) Things.bollard(l, x, z, y, pal);
+            else if (town && q.river && Math.floorMod(Math.floorDiv(a, 14), 3) != 0) {
+                // a parapet of dressed stone, knee high
+                l.o.set(x, y, z, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.SLAB, x, y, z, 2, 0.4, 0.3));
+                l.take(x, z);
+            }
+        }
+        for (int a = lo + 2; a < hi - 2; a += 5 + (int) (rand() * 4)) {
+            if (!q.at(a) || (q.lvAt(a) & 1) != 0) continue;
+            int f = q.frontAt(a) - 1, x = q.px(a, f), z = q.pz(a, f), y = q.yAt(a);
             double u = rand();
-            if (!room(x, z, 3)) continue;
-            if (!q.river && u < 0.4 && roomRow(x, z, along, 0, 1, 2)) Things.barrels(l, x, z, q.y, along, SettlementIndex.mix(s.seed(), x, z));
-            else if (u < 0.7) Things.lamp(l, x, z, q.y, q.sea, pal, 1);
-            else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, q.y, along, q.sea, 2, pal, false);
+            if (!room(x, z, q.deep >= 5 ? 3 : 2)) continue;
+            if (!q.river && u < 0.4 && roomRow(x, z, along, 0, 1, 2)) Things.barrels(l, x, z, y, along, SettlementIndex.mix(s.seed(), x, z));
+            else if (u < 0.65 || q.deep < 5) {
+                if (n >= 10) Things.lamp(l, x, z, y, q.sea.getOpposite(), pal, 1);
+            } else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, y, along, q.sea, 2, pal, false);
         }
+    }
+
+    /** Steps along the wall down to the water, one column wide, with a landing at the bottom. */
+    private boolean steps(Quay q, int a) {
+        int y = q.yAt(a), f = q.frontAt(a), drop = y - q.lvAt(a) % 2 - (waterAt(q, a) - 1);
+        if (drop < 1 || drop > 3) return false;
+        for (int e = -1; e <= drop + 1; e++) {
+            int x = q.px(a + e, f), z = q.pz(a + e, f), ox = q.px(a + e, f + 1), oz = q.pz(a + e, f + 1);
+            if (!q.at(a + e) || q.frontAt(a + e) != f || q.lvAt(a + e) != 2 * y || l.at(x, z) != Layout.QUAY_EDGE || l.taken(x, z)) return false;
+            if (e >= 0 && (l.at(ox, oz) != Layout.NONE || !t.wet(ox, oz) && t.ground(ox, oz) >= y - 1)) return false;
+        }
+        for (int e = 0; e <= drop + 1; e++) {
+            int x = q.px(a + e, f), z = q.pz(a + e, f), top = y - 1 - Math.min(e, drop);
+            for (int v = top + 1; v < y + 3; v++) l.o.set(x, v, z, Overlay.AIR);
+            if (e < drop) l.o.set(x, top, z, pal.dressedStairs().setValue(net.minecraft.world.level.block.StairBlock.FACING, q.side.getOpposite()));
+            else l.o.set(x, top, z, Stonework.block(pal, Stonework.Use.DRESSED, Stonework.Form.FULL, x, top, z, 0, 0.9, 0.4));
+            l.take(x, z);
+        }
+        return true;
+    }
+
+    private int waterAt(Quay q, int a) {
+        for (int k = 1; k < 5; k++) if (t.wet(q.px(a, q.frontAt(a) + k), q.pz(a, q.frontAt(a) + k))) return t.wy[t.i(q.px(a, q.frontAt(a) + k), q.pz(a, q.frontAt(a) + k))];
+        return q.waterY;
     }
 
     void boat(Quay q, int a, int f, Direction along, int k) {
@@ -351,6 +401,12 @@ abstract class PlanFurniture extends PlanGrowth {
             }
             // on the way only at its very edge, whichever way it is
             if (l.at(x, z) == Layout.STREET && Math.abs(l.off[t.i(x, z)]) < Math.min(w.r.halfAt(i), 2.4) - 0.9) continue;
+            boolean amid = false;
+            for (Way o : ways) if (o != w) {
+                int j = o.r.nearest(x + 0.5, z + 0.5);
+                if (Math.hypot(o.r.x[j] - x - 0.5, o.r.z[j] - z - 0.5) < Math.min(o.r.halfAt(j), 2) + 0.3) amid = true;
+            }
+            if (amid) continue;
             if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, w.r.p.half >= 2 ? 3 : 2)) {
                 Things.lamp(l, x, z, l.y(x, z), to, pal, 1);
                 return true;

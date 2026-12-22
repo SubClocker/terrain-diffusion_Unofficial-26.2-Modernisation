@@ -44,7 +44,7 @@ final class Fields {
      */
     private static final class Field {
         long id;
-        int frame, strips;
+        int frame, strips, way, side;
         double u0, u1, v0, v1;
         /** Strips run along u, or along v. */
         boolean along;
@@ -63,7 +63,7 @@ final class Fields {
     /** For the chunk's columns and one more row all round: the field and the place in it. */
     private static final int N = 18;
     private final Field[] at = new Field[N * N];
-    private final double[] us = new double[N * N], vs = new double[N * N];
+    private final double[] us = new double[N * N + 1], vs = new double[N * N + 1];
     private final RoadTile roads;
     private final int shift;
 
@@ -97,13 +97,14 @@ final class Fields {
     private record Piece(double ax, double az, double bx, double bz, double along, int way, boolean open, boolean shut, double far) {
     }
 
-    private final List<Piece> near = new ArrayList<>();
+    private List<Piece> near;
     private final Map<Long, Field> known = new HashMap<>();
     /** Direction of the net and the village's middle in it. */
     private double cos, sin, cu, cv;
 
-    private void layOut() {
-        double cx = x0 + 8, cz = z0 + 8, best = 1e9;
+    private static List<Piece> roadsNear(SettlementPlan p, double cx, double cz, double reach) {
+        List<Piece> near = new ArrayList<>();
+        double best = 1e9;
         for (int w = 0; w < p.streets.size(); w++) {
             SettlementPlan.Street s = p.streets.get(w);
             if (s.age() != 0 || s.rank() != 0) continue;
@@ -111,7 +112,7 @@ final class Fields {
             int n = s.xs().length - 1;
             for (int i = 1; i <= n; i++) {
                 double len = Math.hypot(s.xs()[i] - s.xs()[i - 1], s.zs()[i] - s.zs()[i - 1]), d = segment(cx, cz, s.xs()[i - 1], s.zs()[i - 1], s.xs()[i], s.zs()[i])[0];
-                if (d < 110) {
+                if (d < 100 + reach) {
                     near.add(new Piece(s.xs()[i - 1], s.zs()[i - 1], s.xs()[i], s.zs()[i], along, w, i == 1, i == n, d));
                     best = Math.min(best, d);
                 }
@@ -123,12 +124,17 @@ final class Fields {
             int e = first ? 0 : n, i = first ? 8 : n - 8;
             double dx = s.xs()[e] - s.xs()[i], dz = s.zs()[e] - s.zs()[i], q = p.radius / Math.max(1e-6, Math.hypot(dx, dz)), fx = s.xs()[e] + dx * q, fz = s.zs()[e] + dz * q;
             double d = segment(cx, cz, s.xs()[e], s.zs()[e], fx, fz)[0];
-            if (d >= 110) continue;
+            if (d >= 100 + reach) continue;
             near.add(first ? new Piece(fx, fz, s.xs()[e], s.zs()[e], -Math.hypot(dx, dz) * q, w, true, false, d) : new Piece(s.xs()[e], s.zs()[e], fx, fz, along, w, false, true, d));
             best = Math.min(best, d);
         }
-        double most = best + 27;
+        double most = best + 2 * reach + 4;
         near.removeIf(q -> q.far > most);
+        return near;
+    }
+
+    private void layOut() {
+        near = roadsNear(p, x0 + 8, z0 + 8, 12);
         double a = p.fieldAngle;
         cos = Math.cos(a);
         sin = Math.sin(a);
@@ -137,8 +143,9 @@ final class Fields {
         for (int z = 0; z < N; z++)
             for (int x = 0; x < N; x++) {
                 int wx = x0 + x - 1, wz = z0 + z - 1, i = z * N + x;
-                at[i] = p.inFarmland(wx, wz) && (roads == null || !roads.near(wx + shift, wz, 2)) ? field(wx + 0.5, wz + 0.5, i) : NONE;
+                at[i] = p.inFarmland(wx, wz) && (roads == null || !roads.near(wx + shift, wz, 2)) ? field(wx + 0.5, wz + 0.5, i, near) : NONE;
             }
+        for (Field q : List.copyOf(known.values())) if (q.of != Of.WILD && p.leftovers.computeIfAbsent(q.id, k -> small(q))) q.of = Of.WILD;
     }
 
     /** {distance to a piece of road, share along it, side}. */
@@ -148,7 +155,7 @@ final class Fields {
         return new double[]{Math.hypot(ex, ez), u, dx * ez - dz * ex > 0 ? 1 : -1};
     }
 
-    private Field field(double x, double z, int i) {
+    private Field field(double x, double z, int i, List<Piece> near) {
         // strips along the old roads
         double bd = 1e9, bu = 0;
         int side = 1;
@@ -170,7 +177,7 @@ final class Fields {
             else if (s >= edge(h, g + 1, w)) g++;
             double deep = 40 + 34 * SettlementIndex.unit(SettlementIndex.mix(h, Math.floorDiv(g, 3), 3));
             if (bd < deep) {
-                int gg = g;
+                int gg = g, bw = b.way, bsd = side;
                 Field f = known.computeIfAbsent(SettlementIndex.mix(h, g, 11) | 1, id -> {
                     Field n = new Field();
                     n.id = id;
@@ -179,6 +186,8 @@ final class Fields {
                     n.u1 = edge(h, gg + 1, w);
                     n.v0 = 0;
                     n.v1 = deep;
+                    n.way = bw;
+                    n.side = bsd;
                     n.along = false;
                     n.strips = Math.max(1, (int) Math.round((n.u1 - n.u0) / 9));
                     n.of = use(id, 0.3, p.coreRadius);
@@ -237,6 +246,62 @@ final class Fields {
         });
     }
 
+    /** Whether less than about a hundred columns of a field are left between roads, houses and its neighbours. */
+    private boolean small(Field f) {
+        int n = 0;
+        List<Piece> by = null;
+        for (double v = f.v0 + 1.5; v < f.v1; v += 3)
+            for (double u = f.u0 + 1.5; u < f.u1; u += 3) {
+                double[] w = f.frame == 0 ? net(u, v) : beside(f.way, f.side, u, v);
+                if (w == null) continue;
+                if (by == null) by = roadsNear(p, w[0], w[1], 60);
+                if (!p.inFarmland((int) Math.floor(w[0]), (int) Math.floor(w[1])) || field(w[0], w[1], N * N, by) != f) continue;
+                // the narrow ends of a wedge do not count
+                boolean wide = true;
+                for (int e = 0; e < 4 && wide; e++) wide = field(w[0] + (e == 0 ? 3.5 : e == 1 ? -3.5 : 0), w[1] + (e == 2 ? 3.5 : e == 3 ? -3.5 : 0), N * N, by) == f;
+                if (wide && ++n > 7) return false;
+            }
+        return true;
+    }
+
+    /** The place in the world of a point of the net. */
+    private double[] net(double u, double v) {
+        double bx = u * cos - v * sin, bz = u * sin + v * cos, x = bx, z = bz;
+        for (int k = 0; k < 4; k++) {
+            double nx = bx - 26 * (Layout.noise(x, z, 73, seed + 91) - 0.5);
+            z = bz - 26 * (Layout.noise(x, z, 73, seed + 92) - 0.5);
+            x = nx;
+        }
+        return new double[]{x, z};
+    }
+
+    /** The place in the world of a point beside a road: how far along and how far off. */
+    private double[] beside(int way, int side, double along, double off) {
+        SettlementPlan.Street s = p.streets.get(way);
+        int n = s.xs().length - 1;
+        double a = 0, ax = s.xs()[0], az = s.zs()[0], dx = s.xs()[Math.min(n, 8)] - ax, dz = s.zs()[Math.min(n, 8)] - az, len = Math.hypot(dx, dz), t = along;
+        for (int i = 1; i <= n && along > 0; i++) {
+            double ex = s.xs()[i] - s.xs()[i - 1], ez = s.zs()[i] - s.zs()[i - 1], l = Math.hypot(ex, ez);
+            ax = s.xs()[i - 1];
+            az = s.zs()[i - 1];
+            if (i == n) {
+                dx = s.xs()[n] - s.xs()[Math.max(0, n - 8)];
+                dz = s.zs()[n] - s.zs()[Math.max(0, n - 8)];
+            } else {
+                dx = ex;
+                dz = ez;
+            }
+            len = Math.hypot(dx, dz);
+            t = along - a;
+            if (t <= l) break;
+            a += l;
+        }
+        if (len < 1e-6) return null;
+        dx /= len;
+        dz /= len;
+        return new double[]{ax + dx * t - dz * side * off, az + dz * t + dx * side * off};
+    }
+
     private static double edge(long h, int k, double w) {
         return w * (k + 0.5 * SettlementIndex.unit(SettlementIndex.mix(h, k, 5)));
     }
@@ -290,7 +355,7 @@ final class Fields {
             Field o = at[j];
             boolean rim = o == NONE, tight = enclosed(k) && !f.common || !rim && enclosed(o.of) && !o.common;
             // against the village's own walls and gardens only where animals are kept: a green way runs round behind the houses
-            boolean behind = rim && p.builtNear(x, z, SettlementPlan.VILLAGE_PAD + 1), shut = tight || stony && !behind && !(f.common && (rim || o.common)) && k != Of.WILD && (rim || o.of != Of.WILD);
+            boolean behind = rim && p.builtNear(x, z, SettlementPlan.VILLAGE_PAD + 1), shut = tight || stony && !behind && !(f.common && (rim || o.common)) && (k != Of.WILD || !rim && o.of != Of.WILD);
             if (shut) barrier(x, s, z, gate(i, f, o), sides == 3 && at[i - 1] != at[i - N] && at[i - N - 1] != at[i - 1], tight, h);
             else {
                 sink.set(x, s - 1, z, Blocks.GRASS_BLOCK.defaultBlockState());

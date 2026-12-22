@@ -44,6 +44,9 @@ final class Way {
     final List<Front> fronts = new ArrayList<>();
     /** Whether its far end runs into another street, square or quay; a dead end is cut back to its last door. */
     boolean joined;
+    /** A house closes its end; how often a way on from its end was looked for in vain. */
+    boolean blind;
+    int tries;
     /** After how many houses it was laid; the way it leaves, and whether it goes on from that one's end. */
     int age;
     Way from;

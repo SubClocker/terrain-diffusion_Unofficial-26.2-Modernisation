@@ -315,7 +315,10 @@ final class Boundaries {
         columns[k.ordinal()]++;
         claim(x, z);
         boolean ew = wall[i - 1] != 0 || wall[i + 1] != 0, ns = wall[i - t.w] != 0 || wall[i + t.w] != 0;
-        boolean corner = ew && ns && Math.floorMod(x + z, 3) == 0 || !ew && !ns;
+        int links = 0;
+        for (int e : new int[]{1, -1, t.w, -t.w}) if (wall[i + e] != 0 || l.kind[i + e] == Layout.PLOT || l.kind[i + e] == Layout.WALL) links++;
+        // posts at the ends and at the corners towards the street
+        boolean corner = links < 2 || ew && ns && links == 2 && cls[i] == FRONT || ew && ns && Math.floorMod(x + z, 3) == 0;
         switch (k) {
             case PALING -> {
                 for (int q = g; q < Math.max(y, t.g[i]); q++) if (q < t.g[i] - 1 || q >= t.g[i]) l.o.set(x, q, z, stone(Use.RUBBLE, Form.FULL, x, q, z, 0));

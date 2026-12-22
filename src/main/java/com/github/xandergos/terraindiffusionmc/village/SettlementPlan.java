@@ -39,6 +39,8 @@ public final class SettlementPlan {
     /** Direction of the field net (radians), and whether it follows a slope. */
     public double fieldAngle;
     public boolean fieldSlope;
+    /** Fields found too small to be worth a wall, by their numbers. */
+    final java.util.Map<Long, Boolean> leftovers = new java.util.concurrent.ConcurrentHashMap<>();
 
     /** A street of the village (for people who walk it), and after how many houses it was laid. */
     public record Street(int rank, double[] xs, double[] zs, double[] ys, long link, int age) {

@@ -3,17 +3,20 @@ package com.github.xandergos.terraindiffusionmc.village;
 import net.minecraft.core.Direction;
 
 /**
- * A walled waterfront: a paved strip along a shore or river bank whose front stands in straight pieces on the bed. Its
- * columns are counted by {@code a} along the shore and {@code k} towards the water from an origin.
+ * A riverside or harbour street: a strip along the bank whose wall stands at the water's edge, houses on its land side.
+ * Its columns are counted by {@code a} along the shore and {@code k} towards the water from an origin. The line it can
+ * take is known from the beginning; it is built piece by piece as the houses come.
  */
 final class Quay {
-    /** How it is built, by the wealth of the place. */
+    /** How it is built, by the size and wealth of the place. */
     enum Kind {
-        /** The bank held by posts. */
+        /** A trodden path, the bank held by posts. */
         BANK,
+        /** Rubble wall and gravel. */
+        RUBBLE,
         /** Piles and planks. */
         TIMBER,
-        /** Dressed stone with a coping. */
+        /** Dressed stone with a coping, paved. */
         STONE
     }
 
@@ -21,9 +24,11 @@ final class Quay {
     final Direction sea, side;
     final Kind kind;
     final boolean river;
-    /** By {@code a - a0}: the front's {@code k}, and whether the quay is built there. */
-    final int[] front;
+    /** By {@code a - a0}: the front's {@code k}, twice the level of the surface, whether the bank can carry it. */
+    final int[] front, lv;
     final boolean[] ok;
+    /** By {@code a - a0}: 1 + the number of houses there were when it was built, 0 where it is not. */
+    final short[] built;
 
     Quay(int cx, int cz, Direction sea, int a0, int a1, int waterY, int y, int deep, Kind kind, boolean river) {
         this.cx = cx;
@@ -37,8 +42,12 @@ final class Quay {
         this.deep = deep;
         this.kind = kind;
         this.river = river;
-        this.front = new int[a1 - a0 + 1];
-        this.ok = new boolean[a1 - a0 + 1];
+        int n = a1 - a0 + 1;
+        this.front = new int[n];
+        this.lv = new int[n];
+        java.util.Arrays.fill(lv, 2 * y);
+        this.ok = new boolean[n];
+        this.built = new short[n];
     }
 
     int px(int a, int k) {
@@ -49,16 +58,61 @@ final class Quay {
         return cz + sea.getStepZ() * k + side.getStepZ() * a;
     }
 
-    int frontAt(int a) {
-        return front[Math.max(0, Math.min(front.length - 1, a - a0))];
+    /** The {@code a} of a column of the world. */
+    int along(double x, double z) {
+        return (int) Math.floor((x - cx - 0.5) * side.getStepX() + (z - cz - 0.5) * side.getStepZ() + 0.5);
     }
 
+    private int in(int a) {
+        return Math.max(0, Math.min(front.length - 1, a - a0));
+    }
+
+    int frontAt(int a) {
+        return front[in(a)];
+    }
+
+    int lvAt(int a) {
+        return lv[in(a)];
+    }
+
+    /** The first air above the surface. */
+    int yAt(int a) {
+        return lv[in(a)] + 1 >> 1;
+    }
+
+    /** The middle of the strip, clear of what stands on its edge. */
+    int mid(int a) {
+        return frontAt(a) - deep / 2;
+    }
+
+    /** Whether the street stands at {@code a}. */
     boolean at(int a) {
+        return a >= a0 && a <= a1 && built[a - a0] > 0;
+    }
+
+    /** Whether it could. */
+    boolean could(int a) {
         return a >= a0 && a <= a1 && ok[a - a0];
     }
 
-    /** Outer row of the strip: water in front of it, or the quay's end. */
+    int length() {
+        int c = 0;
+        for (short b : built) if (b > 0) c++;
+        return c;
+    }
+
+    /** The built end in one direction; {@link Integer#MIN_VALUE} where nothing is built. */
+    int end(int dir) {
+        for (int i = dir > 0 ? a1 : a0; i >= a0 && i <= a1; i -= dir) if (at(i)) return i;
+        return Integer.MIN_VALUE;
+    }
+
+    void cut(int size) {
+        for (int i = 0; i < built.length; i++) if (built[i] - 1 > size) built[i] = 0;
+    }
+
+    /** Outer row: water in front of it. */
     boolean edge(int a, int k) {
-        return k == frontAt(a) || !at(a - 1) || !at(a + 1) || k > frontAt(a - 1) || k > frontAt(a + 1);
+        return k == frontAt(a);
     }
 }

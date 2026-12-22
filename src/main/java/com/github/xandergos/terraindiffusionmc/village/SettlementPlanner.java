@@ -155,6 +155,15 @@ public final class SettlementPlanner {
             return finish(n);
         }
 
+        /** How well off a house is and how well kept: better by the square and the main street, poorer in the back lanes and at the edge. */
+        private void standing(Plot q) {
+            double here = Math.min(1.2, dist(q.midX(), q.midZ()) / SettlementIndex.coreRadius(founded())), u = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 1)), v = SettlementIndex.unit(SettlementIndex.mix(q.seed, 7, 2));
+            double rich = wealth + 0.4 * (0.5 - here) + (q.rank == 0 ? 0.1 : -0.12) + 0.5 * (u - 0.5);
+            q.wealth = rich < 0.3 ? 0 : rich > 0.78 ? 2 : 1;
+            // a house or two in every place is let go, at the edge rather than in the middle
+            q.repair = q.wealth == 2 ? v < 0.35 ? 3 : 2 : v < (q.wealth == 0 ? 0.3 : 0.12) ? (v < 0.05 * here && !q.type.counts() ? 0 : 1) : 2;
+        }
+
         SettlementPlan finish(int n) {
             l.smooth(24);
             relay();
@@ -170,6 +179,8 @@ public final class SettlementPlanner {
             p.ground = t.g;
             p.work = l.o.bake();
             // a house looks the same however far the place has grown since
+            plots.forEach(this::standing);
+            later.forEach(this::standing);
             for (Plot q : plots) p.buildings.add(q.site(t, p.palette, n));
             for (Plot q : later) p.next.add(q.site(t, p.palette, n));
             p.parcel = parcel == null ? p.parcel : parcel;
@@ -184,6 +195,25 @@ public final class SettlementPlanner {
                 }
                 p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key, w.age));
             }
+            // the streets along the water, for people to walk on
+            for (Quay q : quays)
+                for (int a = q.a0; a <= q.a1; a++) {
+                    if (!q.at(a)) continue;
+                    int e = a, age = 0;
+                    while (q.at(e + 1)) e++;
+                    for (int c = a; c <= e; c++) age = Math.max(age, q.built[c - q.a0] - 1);
+                    if (e - a >= 5) {
+                        int k = e - a + 1;
+                        double[] x = new double[k], z = new double[k], y = new double[k];
+                        for (int c = 0; c < k; c++) {
+                            x[c] = q.px(a + c, q.mid(a + c)) + 0.5;
+                            z[c] = q.pz(a + c, q.mid(a + c)) + 0.5;
+                            y[c] = q.lvAt(a + c) / 2.0;
+                        }
+                        p.streets.add(new SettlementPlan.Street(1, x, z, y, 0, age));
+                    }
+                    a = e;
+                }
             return p;
         }
 

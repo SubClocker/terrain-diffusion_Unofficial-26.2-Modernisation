@@ -1,6 +1,7 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
+import com.github.xandergos.terraindiffusionmc.village.building.Stonework;
 import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ abstract class PlanStreets extends PlanSite {
             harbour = shore(n);
             if (harbour != null && (t.sea[t.near(harbour.px(0, harbour.frontAt(0) + 2), harbour.pz(0, harbour.frontAt(0) + 2))] || v < 0.5 || place != null && place.harbour())) {
                 p.form = Form.PORT;
+                adopt(harbour);
                 return;
             }
             harbour = null;
@@ -93,8 +95,8 @@ abstract class PlanStreets extends PlanSite {
             sea = d;
         }
         if (sea == null) return null;
-        int wy = t.wy[t.i(p.centreX + sea.getStepX() * dist, p.centreZ + sea.getStepZ() * dist)], A = Math.min(46, 16 + n);
-        Quay all = new Quay(p.centreX, p.centreZ, sea, -A, A, wy, wy + 1, 6, quayKind(n), false);
+        int wy = t.wy[t.i(p.centreX + sea.getStepX() * dist, p.centreZ + sea.getStepZ() * dist)], A = Math.min(110, half() - 24);
+        Quay all = new Quay(p.centreX, p.centreZ, sea, -A, A, wy, wy + 1, quayDeep(quayKind(n)) + 1, quayKind(n), false);
         int[] sh = waterline(all, dist, 26, 8);
         if (sh[A] == NO) return null;
         int a0 = 0, a1 = 0;
@@ -102,21 +104,67 @@ abstract class PlanStreets extends PlanSite {
         while (a1 < A && sh[a1 + 1 + A] != NO && Math.abs(sh[a1 + 1 + A] - sh[a1 + A]) <= 4) a1++;
         if (a1 - a0 < 14) return null;
         Quay q = new Quay(p.centreX, p.centreZ, sea, a0, a1, wy, wy + 1, all.deep, all.kind, false);
-        for (int a = a0; a <= a1; ) {
-            int len = Math.min(a1 - a + 1, 9 + (int) (rand() * 9)), lo = 999, hi = 0;
-            if (a1 - a + 1 - len < 6) len = a1 - a + 1;
-            for (int k = 0; k < len; k++) {
-                lo = Math.min(lo, sh[a + k + A]);
-                hi = Math.max(hi, sh[a + k + A]);
+        // straight pieces standing on the bed, worked out from the middle to either side
+        for (int dir = -1; dir <= 1; dir += 2)
+            for (int a = dir < 0 ? -1 : 0; a >= a0 && a <= a1; ) {
+                int most = dir < 0 ? a - a0 + 1 : a1 - a + 1, len = Math.min(most, 9 + (int) (rand() * 9)), lo = 999, hi = 0;
+                if (most - len < 6) len = most;
+                for (int k = 0; k < len; k++) {
+                    lo = Math.min(lo, sh[a + dir * k + A]);
+                    hi = Math.max(hi, sh[a + dir * k + A]);
+                }
+                for (int k = 0; k < len; k++) q.front[a + dir * k - a0] = Math.min(hi + 1, lo + 4);
+                a += dir * len;
             }
-            for (int k = 0; k < len; k++) q.front[a + k - a0] = Math.min(hi + 1, lo + 4);
-            a += len;
-        }
+        Arrays.fill(q.ok, true);
+        firm(q);
         return q;
     }
 
+    /** Blocks from the centre to the nearest edge of the ground at hand. */
+    int half() {
+        return Math.min(Math.min(p.centreX - t.x0, t.x0 + t.w - p.centreX), Math.min(p.centreZ - t.z0, t.z0 + t.h - p.centreZ));
+    }
+
+    /** Where the bank can carry a street: not under a cliff, nor in deep water. */
+    private void firm(Quay q) {
+        for (int a = q.a0; a <= q.a1; a++) {
+            int f = q.frontAt(a), y = q.yAt(a), back = t.ground(q.px(a, f - q.deep), q.pz(a, f - q.deep)) - y;
+            q.ok[a - q.a0] = q.ok[a - q.a0] && back <= (q.river ? 4 : 9) && back >= -4 && t.ground(q.px(a, f), q.pz(a, f)) > q.waterY - 11 && t.in(q.px(a, f + 6), q.pz(a, f + 6)) && t.in(q.px(a, f - 16), q.pz(a, f - 16));
+        }
+    }
+
+    /** Makes a line part of the plan. */
+    private void adopt(Quay q) {
+        quays.add(q);
+        p.hasQuay = true;
+        strip(q, true);
+    }
+
+    /** Keeps the line of a quay free where it is not built yet, or gives it back. */
+    void strip(Quay q, boolean on) {
+        for (int a = q.a0; a <= q.a1; a++) {
+            if (!q.ok[a - q.a0] || q.at(a)) continue;
+            for (int k = q.frontAt(a) - q.deep + 1; k <= q.frontAt(a); k++) {
+                int x = q.px(a, k), z = q.pz(a, k);
+                if (t.in(x, z) && (!on || l.at(x, z) == Layout.NONE)) l.reserved[t.i(x, z)] = on;
+            }
+        }
+    }
+
+    /** Trodden bank, then a wall of rubble or piles where timber is cheap, dressed stone in a well-to-do town. */
     Quay.Kind quayKind(int n) {
-        return wealth > 0.45 && n >= 12 ? Quay.Kind.STONE : n >= 9 ? Quay.Kind.TIMBER : Quay.Kind.BANK;
+        Tradition tr = pal.tradition();
+        boolean wood = tr == Tradition.BOREAL || tr == Tradition.WET_HILLS || tr == Tradition.TROPICS;
+        return n < 10 ? Quay.Kind.BANK : wealth > 0.45 && n >= 18 ? Quay.Kind.STONE : wood ? Quay.Kind.TIMBER : Quay.Kind.RUBBLE;
+    }
+
+    int quayDeep(Quay.Kind k) {
+        return switch (k) {
+            case BANK, RUBBLE -> 3;
+            case TIMBER -> 4;
+            default -> wealth > 0.7 ? 6 : 5;
+        };
     }
 
     private static final int NO = -999;
@@ -137,40 +185,60 @@ abstract class PlanStreets extends PlanSite {
         return sh;
     }
 
-    /** Claims a quay and builds it as one would: its wall or piles from the bed up, the fill behind, then the surface. */
-    void quay(Quay q) {
-        p.hasQuay = true;
-        quays.add(q);
-        BlockState stone = pal.rubble(), cope = pal.dressed(), pile = pal.log(), plank = pal.planks();
-        for (int a = q.a0; a <= q.a1; a++) {
-            int f = q.frontAt(a), back = t.ground(q.px(a, f - q.deep), q.pz(a, f - q.deep)) - q.y;
-            // no quay under a cliff or in deep water
-            q.ok[a - q.a0] = back <= (q.river ? 4 : 9) && back >= -4 && t.ground(q.px(a, f), q.pz(a, f)) > q.waterY - 11;
+    /** Takes the columns {@code from} to {@code to} of a quay into the layout: from now on they are street. */
+    void quay(Quay q, int from, int to) {
+        for (int a = Math.min(from, to); a <= Math.max(from, to); a++) {
+            if (!q.could(a) || q.at(a)) continue;
+            q.built[a - q.a0] = (short) (l.now + 1);
+            int f = q.frontAt(a), L = q.lvAt(a);
+            for (int k = f - q.deep + 1; k <= f; k++) {
+                int x = q.px(a, k), z = q.pz(a, k), i = t.i(x, z);
+                if (l.kind[i] != Layout.NONE) continue;
+                boolean edge = q.edge(a, k);
+                l.claim(x, z, edge ? Layout.QUAY_EDGE : Layout.QUAY, L, 0);
+                double u = SettlementIndex.unit(SettlementIndex.mix(s.seed() + 9, x, z)), v = Layout.noise(x, z, 5, s.seed());
+                boolean slab = !edge && u < 0.5;
+                BlockState top = switch (q.kind) {
+                    case STONE -> edge || Math.floorMod(a, 6) == 0 ? stones.flag() : Math.floorMod(a + (k & 1) * 3, 6) == 3 ? stones.other() : u < 0.08 * damp ? stones.mossy() : stones.sett();
+                    case TIMBER -> edge || k == f - 1 ? pal.planks() : paved ? stones.sett() : Things.s(Blocks.GRAVEL);
+                    case RUBBLE -> edge ? stones.sett() : v < 0.3 ? Things.s(Blocks.DIRT_PATH) : u < 0.12 ? Things.s(Blocks.COBBLESTONE) : Things.s(Blocks.GRAVEL);
+                    default -> edge ? Things.s(Blocks.COARSE_DIRT) : v < 0.4 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.DIRT_PATH);
+                };
+                BlockState half = switch (q.kind) {
+                    case STONE -> edge ? stones.flagSlab() : slab ? stones.otherSlab() : stones.settSlab();
+                    case TIMBER -> edge || k == f - 1 ? pal.woodSlab() : stones.settSlab();
+                    default -> stones.settSlab();
+                };
+                l.surface(x, z, top, half, pal.rubble());
+            }
         }
+    }
+
+    /** Builds what stands of a quay, as one would: its wall or piles from the bed up, the fill behind, then the surface. */
+    void wall(Quay q) {
         for (int a = q.a0; a <= q.a1; a++) {
             if (!q.at(a)) continue;
             int f = q.frontAt(a);
             for (int k = f - q.deep + 1; k <= f; k++) {
                 int x = q.px(a, k), z = q.pz(a, k), i = t.i(x, z);
-                if (l.kind[i] != Layout.NONE) continue;
-                boolean edge = q.edge(a, k), wet = t.wy[i] != Terrain.DRY;
-                l.claim(x, z, edge ? Layout.QUAY_EDGE : Layout.QUAY, 2 * q.y, 0);
-                BlockState top = switch (q.kind) {
-                    case STONE -> edge || Math.floorMod(a, 6) == 0 ? stones.flag() : Math.floorMod(a + (k & 1) * 3, 6) == 3 ? stones.other() : stones.sett();
-                    case TIMBER -> edge || k == f - 1 ? plank : paved ? stones.sett() : Things.s(Blocks.GRAVEL);
-                    default -> edge ? Things.s(Blocks.COARSE_DIRT) : Layout.noise(x, z, 5, s.seed()) < 0.4 ? Things.s(Blocks.GRAVEL) : Things.s(Blocks.DIRT_PATH);
-                };
-                if (wet || edge) {
-                    boolean post = edge && (Math.floorMod(a, 3) == 0 || k != f);
-                    for (int y = t.g[i] - 3; y < q.y - 1; y++)
-                        l.o.set(x, y, z, switch (q.kind) {
-                            case STONE -> edge && y >= q.waterY - 1 ? cope : stone;
-                            case TIMBER -> !edge ? Things.s(Blocks.DIRT) : post ? pile : plank;
-                            default -> !edge ? Things.s(Blocks.DIRT) : post ? pile : Things.s(Blocks.PACKED_MUD);
-                        });
-                    l.o.set(x, q.y - 1, z, top);
-                    for (int y = q.y; y < Math.max(q.y + 4, t.g[i] + 1); y++) l.o.set(x, y, z, Overlay.AIR);
-                } else l.surface(x, z, top, null, stone);
+                if (l.kind[i] != Layout.QUAY && l.kind[i] != Layout.QUAY_EDGE) continue;
+                boolean edge = q.edge(a, k), wet = t.wy[i] != Terrain.DRY, open = !q.at(a - 1) || !q.at(a + 1);
+                if (!wet && !edge) continue;
+                int L = l.lv[i], y1 = L >> 1;
+                boolean post = edge && Math.floorMod(a, 3) == 0;
+                for (int y = t.g[i] - 3; y < y1 - 1; y++) {
+                    int over = y - q.waterY + 1;
+                    double wetness = Stonework.damp(pal, over + 1, q.sea, false, 0);
+                    l.o.set(x, y, z, switch (q.kind) {
+                        case STONE -> edge || open ? Stonework.block(pal, edge && over >= 0 ? Stonework.Use.DRESSED : Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.3) : pal.rubble();
+                        case RUBBLE -> edge || open ? Stonework.block(pal, Stonework.Use.RUBBLE, Stonework.Form.FULL, x, y, z, over, wetness, 0.5) : pal.rubble();
+                        case TIMBER -> !edge ? pal.rubble() : post ? pal.log() : pal.planks();
+                        default -> !edge ? Things.s(Blocks.DIRT) : post ? pal.log() : Things.s(Blocks.PACKED_MUD);
+                    });
+                }
+                l.o.set(x, y1 - 1, z, (L & 1) == 0 ? l.top[i] : pal.rubble());
+                if ((L & 1) == 1) l.o.set(x, y1, z, l.half[i]);
+                for (int y = y1 + (L & 1); y < Math.max(y1 + 4, t.g[i] + 1); y++) l.o.set(x, y, z, Overlay.AIR);
             }
         }
     }
@@ -291,6 +359,61 @@ abstract class PlanStreets extends PlanSite {
         return bank == null ? 0 : bank[t.near((int) Math.floor(x), (int) Math.floor(z))];
     }
 
+    /**
+     * The line of a riverside street, followed from the bridge to either side: the wall stands on the last dry column, so
+     * the river keeps its whole bed, and the surface lies two blocks above the water and falls with it in half steps.
+     */
+    private Quay bankLine(Quay all) {
+        int n = all.a1 - all.a0 + 1, o = -all.a0;
+        int[] sh = new int[n], wl = new int[n];
+        Arrays.fill(sh, NO);
+        for (int dir = -1; dir <= 1; dir += 2) {
+            int at = 0, w = all.waterY, miss = 0;
+            for (int a = dir < 0 ? -1 : 0; a >= all.a0 && a <= all.a1; a += dir) {
+                int hit = NO, y = w;
+                for (int e = 0; e < 15 && hit == NO; e++) {
+                    int k = at + ((e & 1) == 0 ? -(e + 1) / 2 : (e + 1) / 2);
+                    int x = all.px(a, k), z = all.pz(a, k), bx = all.px(a, k - 1), bz = all.pz(a, k - 1);
+                    if (!t.in(all.px(a, k + 4), all.pz(a, k + 4)) || !t.in(bx, bz)) continue;
+                    int i = t.i(x, z);
+                    if (t.wy[i] == Terrain.DRY || t.sea[i] || Math.abs(t.wy[i] - w) > 2 || t.wet(bx, bz) || !t.wet(all.px(a, k + 2), all.pz(a, k + 2))) continue;
+                    hit = k;
+                    y = t.wy[i];
+                }
+                if (hit == NO) {
+                    if (++miss > 6) break;
+                    continue;
+                }
+                miss = 0;
+                at = hit;
+                w = y;
+                sh[a + o] = hit;
+                wl[a + o] = y;
+            }
+        }
+        if (sh[o] == NO) return null;
+        int a0 = 0, a1 = 0;
+        for (int a = all.a0; a <= all.a1; a++) if (sh[a + o] != NO) {
+            a0 = Math.min(a0, a);
+            a1 = Math.max(a1, a);
+        }
+        if (a1 - a0 < 10) return null;
+        Quay q = new Quay(all.cx, all.cz, all.sea, a0, a1, all.waterY, all.y, all.deep, all.kind, true);
+        int last = 0;
+        for (int a = a0; a <= a1; a++) {
+            // the last dry column over a few columns, so that the wall runs in pieces and not with every tooth of the bank
+            int m = 999;
+            for (int e = -2; e <= 2; e++) if (a + e >= a0 && a + e <= a1 && sh[a + e + o] != NO) m = Math.min(m, sh[a + e + o]);
+            q.front[a - a0] = m == 999 ? last : m - 1;
+            last = q.front[a - a0];
+            q.ok[a - a0] = m != 999 && sh[a + o] != NO && (a == a0 || Math.abs(q.front[a - a0] - q.front[a - a0 - 1]) <= 2);
+            int top = 0;
+            for (int b = Math.max(a0, a - 18); b <= Math.min(a1, a + 18); b++) if (sh[b + o] != NO) top = Math.max(top, 2 * (wl[b + o] + 2) - Math.abs(a - b) / 3);
+            q.lv[a - a0] = top == 0 ? 2 * q.y : top;
+        }
+        return q;
+    }
+
     /** The bridge with its two heads, laid before anything else; or the ferry's landings. */
     private void overTheRiver(int n) {
         int sg = river.to > river.from ? 1 : -1, lead = 12, cls = RoadNetwork.PATH;
@@ -313,27 +436,18 @@ abstract class PlanStreets extends PlanSite {
             }
         }
         if (Double.isNaN(farX) && !ferry) farShare = 0;
-        // the banks beside the bridge are walled
-        int reach = ferry ? 10 : 8 + (int) (wealth * 26);
+        // the riverside streets: their whole line is laid down now, at first only a landing at the bridge is built
+        int R = Math.min(110, half() - 24);
         for (int b = 0; b < 2; b++) {
             if (b == 1 && Double.isNaN(farX) && !ferry) break;
             Direction to = river.alongX ? (sg > 0 == (b == 0) ? Direction.EAST : Direction.WEST) : sg > 0 == (b == 0) ? Direction.SOUTH : Direction.NORTH;
-            int edge = b == 0 ? river.from : river.to, ox = river.alongX ? edge : river.cross, oz = river.alongX ? river.cross : edge, len = b == 0 ? reach : reach * 2 / 3;
-            Quay.Kind k = b == 1 && quayKind(n) == Quay.Kind.STONE && wealth < 0.7 ? Quay.Kind.TIMBER : quayKind(n);
-            Quay all = new Quay(ox, oz, to, -len, len, river.wl, river.wl + 2, k == Quay.Kind.BANK ? 3 : 5, k, true);
-            int[] sh = waterline(all, 0, 14, Math.min(4, river.width() - 1));
-            int a0 = 0, a1 = 0;
-            while (a0 > -len && sh[a0 - 1 + len] != NO && Math.abs(sh[a0 - 1 + len] - sh[a0 + len]) <= 2) a0--;
-            while (a1 < len && sh[a1 + 1 + len] != NO && Math.abs(sh[a1 + 1 + len] - sh[a1 + len]) <= 2) a1++;
-            if (sh[len] == NO || a1 - a0 < 10) continue;
-            Quay q = new Quay(ox, oz, to, a0, a1, all.waterY, all.y, all.deep, k, true);
-            // the front keeps to the bank: at most one column of the river goes under it
-            for (int a = a0; a <= a1; a++) {
-                int m = sh[a + len], near = m;
-                for (int e = -2; e <= 2; e++) near = Math.min(near, sh[Math.max(a0, Math.min(a1, a + e)) + len]);
-                q.front[a - a0] = Math.max(m - 1, near);
-            }
-            quay(q);
+            int edge = b == 0 ? river.from : river.to, ox = river.alongX ? edge : river.cross, oz = river.alongX ? river.cross : edge;
+            Quay.Kind k = b == 1 && quayKind(n) == Quay.Kind.STONE && wealth < 0.7 ? Quay.Kind.RUBBLE : quayKind(n);
+            Quay q = bankLine(new Quay(ox, oz, to, -R, R, river.wl, river.wl + 2, quayDeep(k), k, true));
+            if (q == null) continue;
+            firm(q);
+            adopt(q);
+            quay(q, -9, 9);
         }
         if (!ferry) return;
         // a short stage on either bank for the ferry
@@ -649,7 +763,6 @@ abstract class PlanStreets extends PlanSite {
 
     /** The quay, and the street that leads down to it from the market: seldom straight. */
     private void harbourStreet() {
-        quay(harbour);
         Quay k = harbour;
         boolean ax = k.sea.getAxis() == Direction.Axis.X;
         double dir = Math.atan2(k.sea.getStepZ(), k.sea.getStepX()), sx = midX(), sz = midZ(), sy = Double.NaN;
@@ -661,13 +774,15 @@ abstract class PlanStreets extends PlanSite {
             sy = qy;
         }
         int at = (int) Math.floor((sx - p.centreX) * k.side.getStepX() + (sz - p.centreZ) * k.side.getStepZ()), way = rand() < 0.5 ? -1 : 1;
+        at = Math.max(k.a0 + 10, Math.min(k.a1 - 10, at));
+        quay(k, at - 14, at + 14);
         for (int q = 0; q < 8; q++) {
             int off = q == 7 ? 0 : ((q & 1) == 0 ? way : -way) * (6 + (int) (rand() * 8)), a = Math.max(k.a0 + 3, Math.min(k.a1 - 3, at + off));
             if (!k.at(a) || !k.at(a - 2) || !k.at(a + 2)) continue;
             Route.Params r = mainParams(RoadNetwork.ROAD);
             r.half = 2;
             r.maxSpan = r.maxGap = 0;
-            Way w = street(0, r, sx, sz, sy, dir, k.px(a, k.frontAt(a) - k.deep + 1) + 0.5, k.pz(a, k.frontAt(a) - k.deep + 1) + 0.5, k.y, dir, false, 0, null, RoadNetwork.ROAD);
+            Way w = street(0, r, sx, sz, sy, dir, k.px(a, k.frontAt(a) - k.deep + 1) + 0.5, k.pz(a, k.frontAt(a) - k.deep + 1) + 0.5, k.lvAt(a) / 2.0, dir, false, 0, null, RoadNetwork.ROAD);
             if (w == null) continue;
             w.joined = true;
             return;
