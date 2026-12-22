@@ -83,7 +83,7 @@ public final class RockFaces {
 
         Pile(Sequence seq, double[][] units, long salt) {
             this.seq = seq;
-            double period = 0, mean = 0;
+            double period = 0, mean = 0, lava = seq == Geology.VOLCANIC_V1_SEQ ? 2 : 1;
             for (double[] u : units) {
                 period += u[0];
                 mean += u[0] * Math.log(limitGradient(u[1], u[2], Math.min(120, u[0])));
@@ -107,7 +107,7 @@ public final class RockFaces {
                     for (int i = a; i < b; i++) plain[i] = g[i] = 1 / tan;
                     // thin beds of the other kind, a few of them strong: hard ones 4 to 10 m thick every 18 to 55 m of
                     // shale make its ledges, soft ones 2 to 5 m thick every 15 to 110 m of hard rock the recesses in
-                    // its cliffs
+                    // its cliffs (rubble between lava flows, which are thicker: half as many)
                     boolean weak = tan < 1.6;
                     if (u[1] <= 0) {
                         filled = b;
@@ -119,7 +119,7 @@ public final class RockFaces {
                     while (true) {
                         h = Geology.mix(h + 1);
                         double far = Geology.u01(h);
-                        i += weak ? 18 + (int) (37 * far) : 15 + (int) (95 * far * far);
+                        i += weak ? 18 + (int) (37 * far) : (int) (lava * (15 + 95 * far * far));
                         h = Geology.mix(h + 2);
                         int t = weak ? 4 + (int) (6 * Geology.u01(h)) : 2 + (int) (3 * Geology.u01(h));
                         if (i + t >= b) break;
