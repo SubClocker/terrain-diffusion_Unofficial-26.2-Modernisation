@@ -733,6 +733,19 @@ public final class ExplorerServer {
     }
 
     /**
+     * The settlements this page may show ({@link com.github.xandergos.terraindiffusionmc.village.SettlementBook#showAll}). In a world that shows only what its players have
+     * discovered they are those of the player whose /td-explore link it was opened with; the server's console sees all.
+     */
+    static ExplorerSettlements.Eyes eyes(HttpExchange ex) {
+        com.github.xandergos.terraindiffusionmc.village.SettlementBook b = com.github.xandergos.terraindiffusionmc.village.SettlementBook.get();
+        if (b == null || b.showAll()) return ExplorerSettlements.Eyes.ALL;
+        Owner o = ownerOf(ex);
+        if (o == null) return new ExplorerSettlements.Eyes(false, java.util.Set.of(),
+                "This world shows only the villages you have discovered. Open the explorer from the link /td-explore gives you in game, so that it knows who you are.");
+        return o.player() == null ? ExplorerSettlements.Eyes.ALL : new ExplorerSettlements.Eyes(false, b.knownTo(o.player()), null);
+    }
+
+    /**
      * Every request: the Host header must name this machine (so a web page elsewhere cannot reach the explorer
      * through a DNS name pointing at 127.0.0.1), and anything that changes state must be a POST carrying the
      * X-TD-Explorer header, which a page on another site cannot send without the browser asking first (CORS).

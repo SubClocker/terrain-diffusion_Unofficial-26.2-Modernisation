@@ -747,5 +747,6 @@
   "terrain-diffusion-mc.seed.why.year": "the seasons do not suit it",
   "terrain-diffusion-mc.seed.why.soil": "poor soil for it",
   "terrain-diffusion-mc.seed.then.die": "%s; it will wither",
-  "terrain-diffusion-mc.seed.then.small": "%s; it will grow slowly and stay small"
+  "terrain-diffusion-mc.seed.then.small": "%s; it will grow slowly and stay small",
+  "terrain-diffusion-mc.village.discovered": "Discovered: %s"
 }

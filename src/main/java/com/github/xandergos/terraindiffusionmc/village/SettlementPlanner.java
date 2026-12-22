@@ -71,13 +71,16 @@ public final class SettlementPlanner {
                     }
                 }
                 int before = RoadNetwork.misses();
+                SettlementPlan plan = null;
                 try {
-                    mine.complete(new Run(s).run(now == null ? 0 : now.applyAsInt(s)));
+                    plan = new Run(s).run(now == null ? 0 : now.applyAsInt(s));
+                    mine.complete(plan);
                 } catch (Throwable t) {
                     LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
                 }
                 if (RoadNetwork.misses() != before) CACHE.remove(s.id(), mine);   // the list could not be read
+                else if (plan != null) SettlementBook.note(plan);
             }
         }
         return f.join();

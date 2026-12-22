@@ -1,0 +1,275 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.mojang.serialization.Codec;
+import com.mojang.serialization.codecs.RecordCodecBuilder;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+import net.minecraft.core.UUIDUtil;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.LongStream;
+
+/**
+ * What has become of the settlements in this world, and which player knows which: kept with the world
+ * ({@code data/terrain-diffusion-mc/settlement_book.dat}).
+ *
+ * <p><b>Places.</b> {@link SettlementIndex} lists where settlements are meant to be; a settlement is built when the first
+ * ground of it is made ({@link SettlementPlanner}), and what came of it is written down here then ({@link #note}): where it
+ * really stands and how large it is, or that nothing stands there. So maps need no plan, which is long forgotten after a
+ * restart, and never have one made.
+ *
+ * <p><b>Discovery.</b> Players discover a place by coming to its fields or, at a hamlet, to within {@value #NEAR} blocks of
+ * its houses. Each of them is looked at once in {@value #EVERY} ticks, against the places written down near by. That
+ * makes no terrain and never waits; everything one can walk into has been written down.
+ *
+ * <p><b>Maps.</b> A map in a player's hands shows what that player has discovered. {@link #showAll} says whether the explorer, a tool
+ * outside the game, shows every place or only those too.
+ */
+public final class SettlementBook extends SavedData {
+    /** Ticks between two looks at a player. */
+    private static final int EVERY = 60;
+    /** Blocks from the houses at which a place counts as discovered where it has no fields that far out. */
+    private static final int NEAR = 32;
+    /** Side (blocks) of the squares the places are sorted into; no place reaches further from its middle. */
+    private static final int SQUARE = 1024;
+
+    public static final int QUAY = 1, RIVER = 2, COAST = 4;
+
+    /**
+     * A settlement of the list ({@code id}: {@link SettlementIndex.Settlement#id}) and what is known of it.
+     *
+     * @param buildings 0: nothing stands there
+     * @param marks     {@link #QUAY}, {@link #RIVER} and {@link #COAST}: what it lies by
+     * @param version   grows with the settlement; a map that keeps an older one asks anew. 0: only heard of, not built yet:
+     *                  position and size are what the list expects
+     */
+    public record Place(long id, String name, int x, int z, int buildings, int core, int radius, Livelihood lives, SiteKind site, int marks, int version) {
+        public boolean stands() {
+            return buildings > 0;
+        }
+
+        public boolean built() {
+            return version > 0;
+        }
+
+        private static Place of(SettlementPlan p) {
+            SettlementIndex.Settlement s = p.settlement;
+            return p.rejected ? new Place(s.id(), "", s.x(), s.z(), 0, 0, 0, s.livelihood(), s.kind(), 0, 1)
+                    : new Place(s.id(), p.name, p.centreX, p.centreZ, Math.max(1, p.placedBuildings), p.coreRadius, p.radius, s.livelihood(), s.kind(),
+                    (p.hasQuay ? QUAY : 0) | (p.riverSite ? RIVER : 0) | (p.coastSite ? COAST : 0), p.entries + 1);
+        }
+
+        private int reach() {
+            return Math.min(SQUARE, Math.max(core + NEAR, radius));
+        }
+    }
+
+    private static <E extends Enum<E>> Codec<E> named(E[] all, E other) {
+        return Codec.STRING.xmap(s -> {
+            for (E e : all) if (e.name().equals(s)) return e;
+            return other;
+        }, Enum::name);
+    }
+
+    private static final Codec<Place> PLACE = RecordCodecBuilder.create(i -> i.group(
+            Codec.LONG.fieldOf("id").forGetter(Place::id),
+            Codec.STRING.optionalFieldOf("name", "").forGetter(Place::name),
+            Codec.INT.fieldOf("x").forGetter(Place::x),
+            Codec.INT.fieldOf("z").forGetter(Place::z),
+            Codec.INT.optionalFieldOf("buildings", 0).forGetter(Place::buildings),
+            Codec.INT.optionalFieldOf("core", 0).forGetter(Place::core),
+            Codec.INT.optionalFieldOf("radius", 0).forGetter(Place::radius),
+            named(Livelihood.values(), Livelihood.FARMING).fieldOf("lives").forGetter(Place::lives),
+            named(SiteKind.values(), SiteKind.LAND).fieldOf("site").forGetter(Place::site),
+            Codec.INT.optionalFieldOf("marks", 0).forGetter(Place::marks),
+            Codec.INT.optionalFieldOf("version", 1).forGetter(Place::version)
+    ).apply(i, Place::new));
+
+    static final Codec<SettlementBook> CODEC = RecordCodecBuilder.create(i -> i.group(
+            Codec.BOOL.optionalFieldOf("maps_show_all", true).forGetter(b -> b.showAll),
+            PLACE.listOf().optionalFieldOf("places", List.of()).forGetter(b -> List.copyOf(b.places.values())),
+            Codec.unboundedMap(UUIDUtil.STRING_CODEC, Codec.LONG_STREAM.xmap(LongStream::toArray, LongStream::of)).optionalFieldOf("discovered", Map.of()).forGetter(SettlementBook::packed)
+    ).apply(i, SettlementBook::new));
+
+    public static final SavedDataType<SettlementBook> TYPE = new SavedDataType<>(
+            Identifier.fromNamespaceAndPath("terrain-diffusion-mc", "settlement_book"), SettlementBook::new, CODEC, null);
+
+    /** Of the world being played; null: none. */
+    private static volatile SettlementBook open;
+    /** Written by the threads that make chunks, taken into the book by the server's own. */
+    private static final Map<Long, Place> NEW = new ConcurrentHashMap<>();
+
+    // (read by the explorer's threads too)
+    private final Map<Long, Place> places = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<Long>> known = new ConcurrentHashMap<>();
+    private volatile boolean showAll = true;
+    /** The places that stand, by the square of their middle. The server's thread only. */
+    private final Map<Long, List<Place>> squares = new HashMap<>();
+
+    SettlementBook() {
+    }
+
+    private SettlementBook(boolean showAll, List<Place> places, Map<UUID, long[]> known) {
+        this.showAll = showAll;
+        for (Place p : places) put(p);
+        known.forEach((who, ids) -> {
+            Set<Long> l = ConcurrentHashMap.newKeySet();
+            for (long id : ids) l.add(id);
+            this.known.put(who, l);
+        });
+    }
+
+    private Map<UUID, long[]> packed() {
+        Map<UUID, long[]> m = new HashMap<>();
+        known.forEach((who, ids) -> m.put(who, ids.stream().mapToLong(Long::longValue).toArray()));
+        return m;
+    }
+
+    // ------------------------------------------------------------------ the world
+
+    public static void register() {
+        ServerTickEvents.END_SERVER_TICK.register(SettlementBook::tick);
+    }
+
+    /** The overworld is loaded; nothing of it is made yet. */
+    public static void open(ServerLevel overworld) {
+        NEW.clear();
+        open = overworld.getDataStorage().computeIfAbsent(TYPE);
+    }
+
+    public static void close() {
+        open = null;
+        NEW.clear();
+    }
+
+    /** The book of the world being played, or null. */
+    public static SettlementBook get() {
+        return open;
+    }
+
+    /** A settlement is planned: what came of it. From any thread. */
+    static void note(SettlementPlan p) {
+        write(Place.of(p));
+    }
+
+    static void write(Place p) {
+        NEW.put(p.id(), p);
+    }
+
+    /** What is written of a settlement (see {@link Place#stands}), or null: nobody has come near it yet. From any thread. */
+    public static Place of(long id) {
+        Place p = NEW.get(id);
+        SettlementBook b = open;
+        return p != null || b == null ? p : b.places.get(id);
+    }
+
+    private static void tick(MinecraftServer s) {
+        SettlementBook b = open;
+        if (b == null) return;
+        int t = s.getTickCount(), k = 0;
+        if (t % 20 == 0) b.take();
+        for (ServerPlayer p : s.getPlayerList().getPlayers()) {
+            if ((t + 7 * k++) % EVERY != 0 || p.level() != s.overworld()) continue;
+            for (Place q : b.visit(p.getUUID(), p.getX(), p.getZ())) p.sendOverlayMessage(Component.translatable("terrain-diffusion-mc.village.discovered", q.name()));
+        }
+    }
+
+    // ------------------------------------------------------------------ places
+
+    /** Takes in what the threads that make chunks have written. The server's thread. */
+    void take() {
+        if (NEW.isEmpty()) return;
+        for (Map.Entry<Long, Place> e : NEW.entrySet()) {
+            Place p = e.getValue();
+            if (!p.equals(places.get(p.id()))) {
+                put(p);
+                setDirty();
+            }
+            NEW.remove(e.getKey(), p);
+        }
+    }
+
+    private void put(Place p) {
+        Place old = places.put(p.id(), p);
+        if (old != null && old.stands()) {
+            List<Place> l = squares.get(square(old.x(), old.z()));
+            if (l != null) l.remove(old);
+        }
+        if (p.stands()) squares.computeIfAbsent(square(p.x(), p.z()), k -> new ArrayList<>(2)).add(p);
+    }
+
+    private static long square(int x, int z) {
+        return key(Math.floorDiv(WorldPlanet.wrapBlockX(x), SQUARE), Math.floorDiv(z, SQUARE));
+    }
+
+    private static long key(int a, int b) {
+        return (long) a << 32 ^ b & 0xffffffffL;
+    }
+
+    // ------------------------------------------------------------------ discovery
+
+    /** A player is at (x, z): the places discovered there now, known to the player from now on; mostly none. The server's thread. */
+    List<Place> visit(UUID who, double x, double z) {
+        List<Place> found = List.of();
+        int px = WorldPlanet.wrapBlockX((int) Math.floor(x)), pz = (int) Math.floor(z), period = WorldPlanet.active() ? WorldPlanet.periodBlocks() : 0;
+        int a = Math.floorDiv(px, SQUARE), b = Math.floorDiv(pz, SQUARE), round = period / SQUARE;   // (squares fit round the planet)
+        for (int i = b - 1; i <= b + 1; i++) for (int j = a - 1; j <= a + 1; j++) {
+            List<Place> l = squares.get(key(round > 0 ? WorldPlanet.wrap(j, round) : j, i));
+            if (l != null) for (Place p : l) {
+                double dx = Math.abs((double) p.x() - px), r = p.reach();
+                if (period > 0) dx = Math.min(dx, period - dx);
+                if (Math.hypot(dx, p.z() - pz) > r || !learn(who, p.id())) continue;
+                if (found.isEmpty()) found = new ArrayList<>(2);
+                found.add(p);
+            }
+        }
+        return found;
+    }
+
+    private boolean learn(UUID who, long id) {
+        if (!known.computeIfAbsent(who, k -> ConcurrentHashMap.newKeySet()).add(id)) return false;
+        setDirty();
+        return true;
+    }
+
+    /**
+     * A player hears of a place without having been there: for signposts and the like, which nothing uses yet. A place
+     * nobody has built ({@code version} 0) is written down as told until it is. False: it was known.
+     */
+    public boolean reveal(UUID who, Place p) {
+        if (places.get(p.id()) == null) put(p);
+        return learn(who, p.id());
+    }
+
+    /** The ids of the places a player knows; some may turn out empty ({@link Place#stands}). From any thread, not to be changed. */
+    public Set<Long> knownTo(UUID who) {
+        Set<Long> l = known.get(who);
+        return l == null ? Set.of() : java.util.Collections.unmodifiableSet(l);
+    }
+
+    // ------------------------------------------------------------------ maps
+
+    /** Whether the explorer shows every settlement, or players only those they have discovered. */
+    public boolean showAll() {
+        return showAll;
+    }
+
+    public void setShowAll(boolean all) {
+        if (all == showAll) return;
+        showAll = all;
+        setDirty();
+    }
+}

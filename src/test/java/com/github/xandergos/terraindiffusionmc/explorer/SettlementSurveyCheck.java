@@ -52,7 +52,7 @@ public class SettlementSurveyCheck {
 
     @SuppressWarnings("unchecked")
     private static Map<String, Object> square(int a, int b, String who) {
-        Map<String, Object> d = ExplorerSettlements.areas(List.of(new int[]{a, b}), 0, false, 1000, who);
+        Map<String, Object> d = ExplorerSettlements.areas(List.of(new int[]{a, b}), 0, false, 1000, who, ExplorerSettlements.Eyes.ALL);
         return ((Map<String, Map<String, Object>>) d.get("squares")).get(a + ":" + b);
     }
 

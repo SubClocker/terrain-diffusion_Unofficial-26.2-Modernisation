@@ -206,5 +206,11 @@ and whether it has been generated yet. It only searches the settlement list and 
 `/td-village roads` lists the roads of the nearest settlement (class, other end, length); `/td-village travellers`
 counts the travellers on the roads and what became of them.
 
+**Discovering settlements.** You discover a settlement when you come to its fields, or to within 32 blocks of its houses
+where it has no fields that far out; its name appears above the hotbar. Every player has a list of their own, and
+it is kept with the world. `/td-village maps` tells how many you have discovered. The [[Terrain Explorer|HUD-Settings-and-Maps]]
+shows all settlements unless an operator sets `/td-village maps discovered`: then it shows each player only the
+discovered ones. `/td-village maps all` turns that off again.
+
 Chunks generated before settlements were enabled keep what they have; a settlement crossing them is drawn only in new
 chunks.

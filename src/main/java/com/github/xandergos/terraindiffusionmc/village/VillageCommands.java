@@ -28,6 +28,9 @@ public final class VillageCommands {
         d.register(literal("td-village").executes(VillageCommands::locate)
                 .then(literal("locate").executes(VillageCommands::locate))
                 .then(literal("roads").executes(VillageCommands::roads))
+                .then(literal("maps").executes(VillageCommands::maps)
+                        .then(literal("all").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(c -> maps(c, true)))
+                        .then(literal("discovered").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(c -> maps(c, false))))
                 .then(literal("travellers").executes(VillageCommands::travellers)
                         .then(literal("anchor").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS))
                                 .then(literal("off").executes(c -> { Travellers.setAnchor(null); return 1; }))
@@ -107,6 +110,28 @@ public final class VillageCommands {
             }
             return sb.toString();
         });
+    }
+
+    /** {@code /td-village maps all|discovered}: which settlements the explorer shows. */
+    private static int maps(CommandContext<CommandSourceStack> ctx, boolean all) {
+        SettlementBook b = SettlementBook.get();
+        if (b != null) b.setShowAll(all);
+        return maps(ctx);
+    }
+
+    /** {@code /td-village maps}: what is set, and how many settlements the player has discovered. */
+    private static int maps(CommandContext<CommandSourceStack> ctx) {
+        SettlementBook b = SettlementBook.get();
+        if (b == null) {
+            ctx.getSource().sendFailure(Component.literal("No world is open."));
+            return 0;
+        }
+        net.minecraft.server.level.ServerPlayer p = ctx.getSource().getPlayer();
+        long n = p == null ? 0 : b.knownTo(p.getUUID()).stream().map(SettlementBook::of).filter(q -> q != null && q.stands()).count();
+        String out = (b.showAll() ? "The explorer shows every settlement of this world." : "The explorer shows players only the settlements they have discovered.")
+                + (p == null ? "" : n == 1 ? " You have discovered 1 settlement." : " You have discovered " + n + " settlements.");
+        ctx.getSource().sendSuccess(() -> Component.literal(out), false);
+        return 1;
     }
 
     /** {@code /td-village travellers}: how many travellers are on the roads and what became of them. */

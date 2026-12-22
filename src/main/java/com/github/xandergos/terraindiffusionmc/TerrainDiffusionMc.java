@@ -109,6 +109,7 @@ public class TerrainDiffusionMc implements ModInitializer {
         PipelineModels.load();
 
         com.github.xandergos.terraindiffusionmc.village.SettlementAhead.register();
+        com.github.xandergos.terraindiffusionmc.village.SettlementBook.register();
         ServerLifecycleEvents.SERVER_STARTING.register(server -> {
             LocalTerrainProvider.clearCache();
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.open(server.getWorldPath(
@@ -156,6 +157,7 @@ public class TerrainDiffusionMc implements ModInitializer {
             if (world.dimension() == Level.OVERWORLD) {
                 WorldScaleManager.initializeForWorld(world);
                 LocalTerrainProvider.init(world.getSeed());
+                com.github.xandergos.terraindiffusionmc.village.SettlementBook.open(world);
                 WeatherService.setServer(server);
                 if (RiverWater.isActive()) WeatherService.start(world.getSeed());
                 else WeatherService.stop();
@@ -174,6 +176,7 @@ public class TerrainDiffusionMc implements ModInitializer {
 
         ServerLifecycleEvents.SERVER_STOPPED.register(server -> {
             com.github.xandergos.terraindiffusionmc.village.SettlementIndex.close();
+            com.github.xandergos.terraindiffusionmc.village.SettlementBook.close();
             WorldScaleManager.resetAfterServer();
             WeatherService.stop();
             WeatherService.setServer(null);

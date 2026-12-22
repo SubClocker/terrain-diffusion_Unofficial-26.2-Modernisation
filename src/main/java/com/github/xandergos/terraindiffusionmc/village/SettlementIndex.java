@@ -753,6 +753,15 @@ public final class SettlementIndex {
     public record Standing(boolean decided, Placed place) {
     }
 
+    /** The settlement of the list with this id as far as it is {@link #known}, where it is listed; else null. */
+    public static Settlement listed(long id) {
+        if (!enabled()) return null;
+        checkStamp();
+        int cx = (int) (id >> 32), cz = (int) id;   // (see key)
+        Cand c = cand(cx, cz, false);
+        return c == NONE || !kept(cx, cz, false) ? null : toSettlement(cx, cz, c);
+    }
+
     /** {@link #onGround} as far as somebody asked already. Never waits and starts no work: for maps, from any thread. */
     public static Standing peek(Placed p) {
         checkStamp();

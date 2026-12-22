@@ -384,7 +384,7 @@ final class ExplorerApi {
             return;
         }
         double min = num(q, "min");
-        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.areas(want, min >= 0 ? (int) min : 0, "1".equals(q.get("roads")), AREA_MS, who(q, "map")));
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.areas(want, min >= 0 ? (int) min : 0, "1".equals(q.get("roads")), AREA_MS, who(q, "map"), ExplorerServer.eyes(ex)));
     }
 
     /**
@@ -401,7 +401,7 @@ final class ExplorerApi {
             return;
         }
         double blocks = Math.min(km, MAX_SEARCH_KM) * 1000 / ExplorerRaster.M_PER_NATIVE * com.github.xandergos.terraindiffusionmc.world.WorldScaleManager.getCurrentScale();
-        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search")));
+        ExplorerServer.sendJson(ex, 200, ExplorerSettlements.search(x, z, blocks, min >= 0 ? (int) min : 0, q.get("q"), "big".equals(q.get("sort")), 60, SEARCH_MS, who(q, "search"), ExplorerServer.eyes(ex)));
     }
 
     /** GET /api/settlements/card?x&z: all that is known of the settlement whose listed centre ({@code at}) is block (x, z). */
@@ -413,7 +413,7 @@ final class ExplorerApi {
             ExplorerServer.sendError(ex, 400, "Missing or bad position.");
             return;
         }
-        Map<String, Object> c = ExplorerSettlements.card((int) x, (int) z);
+        Map<String, Object> c = ExplorerSettlements.card((int) x, (int) z, ExplorerServer.eyes(ex));
         if (c == null) ExplorerServer.sendError(ex, 404, "There is no settlement at this place.");
         else ExplorerServer.sendJson(ex, 200, c);
     }
@@ -432,7 +432,7 @@ final class ExplorerApi {
         }
         Map<String, Object> c;
         try {
-            c = ExplorerSettlements.spot((int) x, (int) z, "1".equals(q.get("stop")));
+            c = ExplorerSettlements.spot((int) x, (int) z, "1".equals(q.get("stop")), ExplorerServer.eyes(ex));
         } catch (IllegalStateException e) {
             ExplorerServer.sendError(ex, 409, e.getMessage());
             return;
@@ -775,7 +775,7 @@ final class ExplorerApi {
             return;
         }
         try {
-            ExplorerExport.Job job = ExplorerExport.start(in);
+            ExplorerExport.Job job = ExplorerExport.start(in, ExplorerServer.eyes(ex));
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("job", job.id);
             m.put("width", job.width);

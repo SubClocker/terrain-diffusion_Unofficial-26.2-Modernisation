@@ -495,6 +495,8 @@ final class ExplorerExport {
         String geoNote;
         /** Which of the picture's rivers are the world's own (null: none asked for). */
         String riverNote;
+        /** The settlements whoever asked for the picture may see. */
+        ExplorerSettlements.Eyes eyes = ExplorerSettlements.Eyes.ALL;
         /** What the exported settlements are, or why there are none. */
         String villageNote;
         /** What the picture lacks, said in the dialog too (null: nothing). */
@@ -682,7 +684,7 @@ final class ExplorerExport {
         return e.getAsString();
     }
 
-    static Job start(JsonObject in) {
+    static Job start(JsonObject in, ExplorerSettlements.Eyes eyes) {
         sweep();
         long active = JOBS.values().stream().filter(Job::running).count();
         if (active >= 2) throw new IllegalStateException("An export is already running; wait for it or cancel it.");
@@ -693,6 +695,7 @@ final class ExplorerExport {
             old.delete();
         }
         Job job = configure(in);
+        job.eyes = eyes;
         try {
             job.dir = Files.createTempDirectory("td-explorer-export-");
         } catch (IOException e) {
@@ -2244,7 +2247,7 @@ final class ExplorerExport {
         int min = kmPx > 4 ? 30 : kmPx > 2.5 ? 20 : kmPx > 1.2 ? 8 : 0;
         if (e != null && e.isJsonPrimitive() && e.getAsJsonPrimitive().isNumber()) min = Math.max(0, Math.min(1000, e.getAsInt()));
         job.message = "Reading the settlements";
-        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, () -> job.cancelled);
+        ExplorerSettlements.Picture v = ExplorerSettlements.picture(job.box, min, kmPx <= 4, job.eyes, () -> job.cancelled);
         if (job.cancelled) throw new InterruptedException();
         if (v == null) {
             job.villageNote = "left out: the picture is too large for them (choose a smaller part of the world).";
@@ -2324,6 +2327,13 @@ final class ExplorerExport {
             geom.put("type", "Point");
             geom.put("coordinates", coord(q, x, z, planet, p));
             features.add(feature(geom, props));
+        }
+        if (!job.eyes.all()) {
+            job.villageNote = places + (places == 1 ? " settlement" : " settlements") + (min > 0 ? " of " + min + " buildings or more" : "") + " and " + roads + " roads: this world shows only those the player has discovered."
+                    + (job.eyes.why() != null ? " " + job.eyes.why() : v.open() > 0 ? " NOT COMPLETE: the roads of " + v.open() + " settlements are not worked out yet. Look at them on the map with the layer on, then export again." : "");
+            if (job.eyes.why() != null) job.lacks = "Villages: " + job.eyes.why();
+            else if (v.open() > 0) job.lacks = "Villages: some of their roads are not worked out yet and are missing. Look at the area on the map with the layer on, then export again.";
+            return;
         }
         if (v.open() > 0) job.lacks = "Villages: " + v.open() + " of the " + v.squares() + " areas in the picture are not surveyed yet, so villages or roads are missing there."
                 + " Look at the area on the map with the layer on, then export again.";

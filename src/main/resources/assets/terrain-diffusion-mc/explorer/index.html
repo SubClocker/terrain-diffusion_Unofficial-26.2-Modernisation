@@ -6129,11 +6129,13 @@ const VIL_SITE = { 'mountain foot': 'where the plain meets the mountains', 'rive
   'river mouth': 'at the mouth of a river', harbour: 'in a sheltered bay' };
 const VIL_LINES = 4, VIL_MOST = 7;                          // km per pixel: up to here the main roads, any place at all
 const vil = {
-  key: '', size: 0, around: 0, looking: null, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false,
+  key: '', size: 0, around: 0, looking: null, stores: { 0: new Map(), 8: new Map(), 20: new Map() }, asking: false, again: 0, open: false, min: 'auto', named: false, mine: false, why: '',   // mine: only what this player has discovered; why: nobody knows who that is
   hits: [], blank: 0, of: 0, hatch: null, q: null, found: null, busy: false, run: 0, sort: 'near', sel: null, card: null,
 };
 try { const m = localStorage.getItem('tdx-vil-min'); if (m) vil.min = m; } catch (_) {}
 
+/** A request for settlements: with the key of the link this page was opened with, since a world can show players only what they have discovered. */
+const vilFetch = (url, o = {}) => fetch(url, { ...o, headers: { ...o.headers, ...(state.key ? { 'X-TD-Key': state.key } : {}) } });
 function vilOff() { const r = LAYER.villages && LAYER.villages.reg; return r && r.unavailable ? r.unavailable.map : null; }
 function vilName(p) { return p.name || p.kind[0].toUpperCase() + p.kind.slice(1); }
 function vilCount(p) { return `${p.buildings} building${p.buildings === 1 ? '' : 's'}`; }
@@ -6163,7 +6165,7 @@ function vilState() {
   const n = shownIn(LAYER.villages) ? vilNeeds() : null, q = n ? n.keys.map(k => n.st.get(k)) : [];
   vil.of = q.length; vil.blank = q.filter(o => o && o.open).length;
   const bare = q.filter(o => o && !o.open && o.ropen).length, el = $('vil-chip'), areas = k => k === 1 ? '1 area' : k + ' areas';
-  const t = vil.blank ? `Villages: ${vil.blank === vil.of ? (vil.of === 1 ? 'this area is' : 'the areas in view are') : `${vil.blank} of the ${vil.of} areas in view ${vil.blank === 1 ? 'is' : 'are'}`} not surveyed yet (hatched). Surveying…`
+  const t = n && vil.why ? vil.why : vil.blank ? `Villages: ${vil.blank === vil.of ? (vil.of === 1 ? 'this area is' : 'the areas in view are') : `${vil.blank} of the ${vil.of} areas in view ${vil.blank === 1 ? 'is' : 'are'}`} not surveyed yet (hatched). Surveying…`
     : bare ? `Roads of ${areas(bare)} still to be worked out…` : '';
   if (el.textContent !== t) el.textContent = t;
   el.style.display = t ? '' : 'none';
@@ -6186,11 +6188,13 @@ async function vilWanted() {
     vil.open = miss.length > 0;
     if (n && !miss.length && state.worldOpen && n.keys.length <= 12) miss = n.keys.filter(k => t - n.st.get(k).t > 20000);
     if (!n || miss.length) {
-      const r = await fetch(`/api/settlements/area?t=${miss.slice(0, 120).join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
+      const r = await vilFetch(`/api/settlements/area?t=${miss.slice(0, 120).join(',')}&min=${n ? n.level : 0}&roads=${lines ? 1 : 0}&page=${PAGE}`);
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const d = await r.json();
       if (d.key !== vil.key) { vilReset(); vil.key = d.key; }
       vil.size = d.size; vil.around = d.around; vil.named = d.named;
+      const mine = !!d.discovered + (d.why || '');
+      if (mine !== vil.mine + vil.why) { vil.mine = !!d.discovered; vil.why = d.why || ''; vilRender(); }
       for (const [k, q] of Object.entries(d.squares)) {
         const [a, b] = k.split(':').map(Number);
         n.st.set(k, { a, b, t: performance.now(), places: q.places, roads: q.roads, open: !!q.open, ropen: lines ? !!q.roads_open : null });   // null: not asked for
@@ -6330,7 +6334,7 @@ async function vilOpen(p) {
   vil.sel = p.id; draw(); vilRender();
   let d;
   try {
-    const r = await fetch(`/api/settlements/card?x=${p.at[0]}&z=${p.at[1]}`);
+    const r = await vilFetch(`/api/settlements/card?x=${p.at[0]}&z=${p.at[1]}`);
     d = await r.json();
     if (!r.ok) throw new Error(d.error);
   } catch (e) { toast('This place could not be read: ' + e.message); return; }
@@ -6343,7 +6347,7 @@ async function vilSpot(p) {
   let d = null, err = '';
   while (true) {   // asking is what keeps it going
     try {
-      const r = await fetch(`/api/settlements/spot?x=${p.at[0]}&z=${p.at[1]}${q.stop ? '&stop=1' : ''}`, { method: 'POST', headers: { 'X-TD-Explorer': '1' } });
+      const r = await vilFetch(`/api/settlements/spot?x=${p.at[0]}&z=${p.at[1]}${q.stop ? '&stop=1' : ''}`, { method: 'POST', headers: { 'X-TD-Explorer': '1' } });
       d = await r.json();
       if (!r.ok) { err = d.error || 'HTTP ' + r.status; d = null; }
     } catch (_) { d = null; err = 'the explorer does not answer.'; }
@@ -6433,7 +6437,7 @@ async function vilAsk() {
   vil.busy = true; vilRender();
   try {
     for (;;) {
-      const r = await fetch(`/api/settlements/search?x=${q.x}&z=${q.z}&km=${q.km}&min=${q.min}&sort=${vil.sort}&page=${PAGE}` + (q.text ? '&q=' + encodeURIComponent(q.text) : '')), d = await r.json();
+      const r = await vilFetch(`/api/settlements/search?x=${q.x}&z=${q.z}&km=${q.km}&min=${q.min}&sort=${vil.sort}&page=${PAGE}` + (q.text ? '&q=' + encodeURIComponent(q.text) : '')), d = await r.json();
       if (vil.run !== run) return;
       if (!r.ok) throw new Error(d.error);
       vil.found = d; vil.named = d.named; vilRender();
@@ -6459,12 +6463,13 @@ function vilRender() {
   const d = vil.found, q = vil.q, el = $('vil-results');
   vilButtons();
   $('vil-badge').textContent = d && d.found ? String(d.found) : '';
-  if (!q || !d) { rivPut(el, ''); if (!vil.busy && !q) $('vil-status').textContent = 'Looks through the world\'s own list of settlements. New land is surveyed on the way.'; return; }
+  if (!q || !d) { rivPut(el, ''); if (!vil.busy && !q) $('vil-status').textContent = vil.why || (vil.mine ? 'Looks through the settlements you have discovered.' : 'Looks through the world\'s own list of settlements. New land is surveyed on the way.'); return; }
   const what = q.min >= 30 ? ['town', 'towns'] : q.min >= 20 ? ['large village or town', 'large villages and towns'] : q.min >= 8 ? ['village or town', 'villages and towns'] : ['settlement', 'settlements'];
   let t = `${d.found ? d.found.toLocaleString('en-US') : 'No'} ${what[d.found === 1 ? 0 : 1]}${q.min ? ` of ${q.min} buildings or more` : ''}${q.text ? ` with "${q.text}" in the name` : ''} within ${q.km.toLocaleString('en-US')} km of ${q.from}`;
   const land = d.open ? `${d.open} of ${d.total} areas ${d.open === 1 ? 'is' : 'are'} not surveyed yet` : '';
   if (vil.busy) t = 'Searching. ' + t + ' so far' + (land ? `. ${land}: that is being done now, the nearest first, and kept` : ''); else if (d.done < d.total) t = (land ? `Stopped: ${land}. ` : `Stopped after ${d.done} of ${d.total} areas. `) + t + ' so far';
   else if (d.found > d.places.length) t += `; the ${d.places.length} ${vil.sort === 'big' ? 'largest' : 'nearest'} are listed`;
+  if (d.discovered) t = d.why ? d.why.replace(/\.$/, '') : t + '. Only places you have discovered are shown';
   if ($('vil-status').textContent !== t + '.') $('vil-status').textContent = t + '.';
   const keep = el.scrollTop, focus = document.activeElement && el.contains(document.activeElement) ? document.activeElement.dataset.k : null;
   const put = rivPut(el, d.places.map((p, k) => `<div class="riv${vil.sel === p.id ? ' sel' : ''}" role="listitem"><button class="rh" data-k="${k}" title="Show this place on the map"><span class="vs ${p.kind.replace(' ', '-')}${p.state === 'possible' ? ' maybe' : ''}" aria-hidden="true"></span>` +
@@ -6490,7 +6495,7 @@ async function vilNamed(text) {
   const end = performance.now() + 6000, want = text.toLowerCase();
   let hit = null;
   for (;;) {
-    const r = await fetch(`/api/settlements/search?x=${Math.round(state.cx * state.scale)}&z=${Math.round(state.cz * state.scale)}&km=1500&min=0&q=${encodeURIComponent(text)}`);
+    const r = await vilFetch(`/api/settlements/search?x=${Math.round(state.cx * state.scale)}&z=${Math.round(state.cz * state.scale)}&km=1500&min=0&q=${encodeURIComponent(text)}`);
     if (!r.ok) return hit;
     const d = await r.json();
     hit = d.places.find(p => p.name.toLowerCase() === want) || d.places.find(p => p.name.toLowerCase().startsWith(want)) || d.places[0] || null;
