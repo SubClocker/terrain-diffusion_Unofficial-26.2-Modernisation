@@ -149,13 +149,13 @@ public enum BuildingType {
 
     // ---- lights for ships -------------------------------------------------------------------------------------------
     /** Light on a headland or a flat shore with its keepers' house and yard: the front looks inland, the back to the sea ({@link BuildingSite#light} sets the height). */
-    LIGHTHOUSE(Siting.HIGH_EDGE, 72, sizes(23, 38, 27, 40, 23, 32, 21, 21), sleeps(2, 4, 2, 0), plot(1, 0, false, (char) 0)),
+    LIGHTHOUSE(Siting.HIGH_EDGE, 72, sizes(23, 38, 27, 40, 23, 32, 21, 21, 19, 27, 15, 17, 31, 24), sleeps(2, 4, 2, 0, 1, 2, 0), plot(1, 0, false, (char) 0)),
     /** Small light on the head of a pier or beside a harbour mouth: a tower, a lantern house, a timber frame. */
     HARBOUR_LIGHT(Siting.RIVER_BANK, 40, sizes(17, 30, 15, 24, 13, 22), sleeps(0, 0, 0), plot(0, 0, false, (char) 0)),
     /** Tower on a rock in the sea with its rooms one above the other. Stands on masonry of its own, the ground level one block above the water, steps to the boat in front. */
-    ROCK_LIGHT(Siting.RIVER_BANK, 58, sizes(21, 20), sleeps(1), plot(0, 0, false, (char) 0)),
+    ROCK_LIGHT(Siting.RIVER_BANK, 66, sizes(21, 20, 23, 24), sleeps(1, 1), plot(0, 0, false, (char) 0)),
     /** Fire on a stone drum or a timber frame, on a poor coast. */
-    BEACON(Siting.HIGH_EDGE, 9, sizes(7, 9, 7, 9), sleeps(0, 0), plot(0, 0, false, (char) 0)),
+    BEACON(Siting.HIGH_EDGE, 18, sizes(7, 9, 7, 9, 13, 14), sleeps(0, 0, 0), plot(0, 0, false, (char) 0)),
     /** Short stone quay with steps and crane, or a slip with its boat: the front on the land, the ground level one block above the water. */
     LANDING(Siting.RIVER_BANK, 7, sizes(9, 13, 9, 13), sleeps(0, 0), plot(0, 0, false, (char) 0)),
 

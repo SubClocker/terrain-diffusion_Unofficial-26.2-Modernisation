@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.village.building.Frame.Face;
 import com.github.xandergos.terraindiffusionmc.village.building.Frame.Paint;
 import com.github.xandergos.terraindiffusionmc.village.building.Look.Wall;
 import com.github.xandergos.terraindiffusionmc.village.building.Tower.Cap;
+import com.github.xandergos.terraindiffusionmc.village.building.Tower.Make;
 import com.github.xandergos.terraindiffusionmc.village.building.Tower.Skin;
 import net.minecraft.core.Direction;
 import net.minecraft.world.level.block.state.BlockState;
@@ -48,9 +49,9 @@ final class Lights {
         switch (s.type()) {
             case HARBOUR_LIGHT -> b.harbour();
             case ROCK_LIGHT -> b.rock();
-            case BEACON -> { if (s.variant() == 0) b.cairn(); else b.fireFrame(); }
+            case BEACON -> { if (s.variant() == 0) b.cairn(); else if (s.variant() == 1) b.fireFrame(); else b.oldBeacon(); }
             case LANDING -> { if (s.variant() == 0) b.quay(); else b.slip(); }
-            default -> b.station();
+            default -> { switch (s.variant()) { case 4 -> b.cliffLight(); case 5 -> b.ridgeLight(); case 6 -> b.successor(); default -> b.station(); } }
         }
         b.k.flush();
     }
@@ -67,36 +68,61 @@ final class Lights {
         return hi - lo;
     }
 
+    /** Width of the squares of the world within which lights share a day mark, in blocks. */
+    private static final int CELL = 4096;
+
     /**
-     * The face a light shows by day, for a number q in [0, 1), so that a planner can give neighbours different ones. Most are
-     * limewashed or of the bare stone; bands are for low shores, where nothing else tells one light from the next.
+     * The day mark of a place, 0 to 24: five faces times five colours of the cap. Squares side by side get other faces, and within five
+     * squares, some 20 000 blocks, no two marks are the same, so that a sailor never takes one light for its neighbour.
      */
-    static Skin skin(BuildingSite s, double q) {
-        Tradition t = s.palette().tradition();
-        boolean low = fall(s) < 9, wood = t == Tradition.BOREAL || t == Tradition.NORTH_COAST, clay = s.palette().rock() == Province.SOFT_SEDIMENT;
-        if (wood && q < 0.45) return Skin.BOARDS;
-        if (wood) q = (q - 0.45) / 0.55;
-        if (low && q > 0.72) return q < 0.89 ? Skin.RED_BANDS : Skin.BLACK_BANDS;
-        q /= low ? 0.72 : 1;
-        if (clay && q < 0.55) return Skin.BRICK;
-        return q < 0.42 ? Skin.WHITE : q < 0.7 ? Skin.STONE : q < 0.86 ? Skin.HALF : q < 0.93 ? Skin.BELT : Skin.BRICK;
+    static int mark(int x, int z) {
+        int a = Math.floorDiv(x, CELL), b = Math.floorDiv(z, CELL);
+        return 5 * Math.floorMod(a + 2 * b, 5) + Math.floorMod(a + 3 * b, 5);
     }
 
-    /** The tower by its height, the lie of the land and the seed: 4.5 to 6 times as high as wide at the foot on a low shore, 3 to 4 times on a cliff. */
+    private int mark() { return k.s.light() >= 100 ? k.s.light() / 100 - 1 : mark(k.worldX(k.w / 2, k.d / 2), k.worldZ(k.w / 2, k.d / 2)); }
+
+    /** Height of the lantern's floor above the tower's floor as the site asks for it, 0 where the tower may choose. */
+    private int asked() { return k.s.light() % 100; }
+
+    /** The face of a day mark: bands are for low shores, where nothing else tells one light from the next, boards for the wooded north. */
+    private Skin skin() {
+        Tradition t = k.s.palette().tradition();
+        Province rock = k.s.palette().rock();
+        Skin[] s = t == Tradition.BOREAL || t == Tradition.NORTH_COAST ? new Skin[]{Skin.BOARDS, Skin.RED_BOARDS, Skin.WHITE, Skin.SHINGLES, Skin.STONE}
+                : k.s.palette().arid() ? new Skin[]{Skin.WHITE, Skin.CLAY, Skin.HALF, Skin.BELT, rock == Province.SANDSTONE ? Skin.STONE : Skin.OCHRE}
+                : fall(k.s) < 9 ? new Skin[]{Skin.WHITE, Skin.RED_BANDS, rock == Province.SOFT_SEDIMENT ? Skin.BRICK : Skin.STONE, Skin.BLACK_BANDS, Skin.HALF}
+                : new Skin[]{Skin.WHITE, Skin.STONE, Skin.HALF, rock == Province.SANDSTONE ? Skin.BRICK : Skin.OCHRE, Skin.BELT};
+        return s[mark() / 5];
+    }
+
+    private static boolean wooden(Skin q) { return q == Skin.BOARDS || q == Skin.RED_BOARDS || q == Skin.SHINGLES; }
+
+    private Cap cap() { double c = k.roll(154); return c < 0.4 ? Cap.CONE : c < 0.8 ? Cap.DOME : Cap.SPIRE; }
+
+    /**
+     * The tower by its height, the lie of the land, the wealth of the place and the seed: 4.5 to 6 times as high as wide at the foot on a
+     * low shore, 3 to 4 times on a cliff. Wooden ones are hexagons or octagons and stay low, dry countries build drums with a cupola,
+     * rich ports on soft ground an iron frame.
+     */
     private Tower tower() {
-        boolean mole = k.s.type() == BuildingType.HARBOUR_LIGHT, low = fall(k.s) < 9;
-        Skin q = skin(k.s, k.roll(151));
-        if (mole && k.s.variant() == 2) q = Skin.BOARDS;
+        boolean mole = k.s.type() == BuildingType.HARBOUR_LIGHT, low = fall(k.s) < 9, arid = k.s.palette().arid();
+        int v = k.s.variant(), colour = mark() % 5, high = asked();
+        Skin q = skin();
+        if (mole && v == 1) return new Tower(sh, wooden(q) ? Make.EIGHT : Make.ROUND, 4, 3, high > 0 ? Math.max(7, Math.min(14, high)) : 8 + (int) (3 * k.roll(150)), q == Skin.STONE || q == Skin.BOARDS || q == Skin.RED_BOARDS ? q : Skin.WHITE, cap() == Cap.CONE ? Cap.CONE : Cap.DOME, colour % 3);
+        if (mole && v == 2) q = wooden(q) ? q : Skin.BOARDS;
         double slim = mole ? 2.2 + 0.7 * k.roll(150) : low ? 4.6 + 1.1 * k.roll(150) : 3.1 + 0.8 * k.roll(150);
-        int r0, high = k.s.light();
-        if (mole) { r0 = 3; high = high > 0 ? Math.max(9, Math.min(26, high)) : (int) Math.round(slim * 7 * (k.s.variant() == 0 ? 1 : 0.72)); }
-        else if (high > 0) { r0 = Math.max(3, Math.min(5, (int) Math.round((high / slim - 1) / 2))); high = Math.max((int) (3 * (2 * r0 + 1)), Math.min(6 * (2 * r0 + 1), high)); }
+        int r0;
+        if (mole) { r0 = 3; high = high > 0 ? Math.max(9, Math.min(26, high)) : (int) Math.round(slim * 7 * (v == 0 ? 1 : 0.72)); }
+        else if (high > 0) { r0 = Math.max(3, Math.min(5, (int) Math.round((high / slim - 1) / 2))); high = Math.max(14, Math.min(60, high)); }
         else { r0 = l.wealth == 2 ? 5 : l.wealth == 1 ? 4 : 3; if (k.roll(157) < 0.3) r0 = Math.max(3, Math.min(5, r0 + (k.roll(159) < 0.5 ? 1 : -1))); high = (int) Math.round(slim * (2 * r0 + 1)); }
-        if (q == Skin.BOARDS) high = Math.min(high, 34);
-        boolean eight = q == Skin.BOARDS || k.roll(153) < (q == Skin.BRICK ? 0.6 : 0.25);
+        double form = k.roll(153);
+        if (!mole && arid && high <= 26 && form < 0.75) return new Tower(sh, Make.DRUM, high > 18 || r0 > 3 ? 4 : 3, high > 18 ? 3 : r0 > 3 ? 4 : 3, high, q, Cap.CUPOLA, colour);
+        if (!mole && l.wealth == 2 && !wooden(q) && k.s.palette().rock() == Province.SOFT_SEDIMENT && high >= 26 && form < 0.45) return new Tower(sh, Make.FRAME, high > 40 ? 9 : high > 32 ? 8 : 7, 3, high, Skin.WHITE, cap(), colour);
+        if (!mole && wooden(q)) { if (high <= 26) return new Tower(sh, form < 0.7 ? Make.SIX : Make.EIGHT, high > 16 ? 5 : 4, 3, high, q, cap(), colour); high = Math.min(high, 34); r0 = Math.max(4, r0); }
+        boolean eight = wooden(q) || form < (q == Skin.BRICK ? 0.6 : 0.2);
         int r1 = r0 == 5 || r0 == 4 && k.roll(156) < 0.5 ? 3 : 2;
-        double c = k.roll(154);
-        return new Tower(sh, r0, r1, eight, Math.min(62, high), q, c < 0.4 ? Cap.CONE : c < 0.8 ? Cap.DOME : Cap.SPIRE);
+        return new Tower(sh, eight ? Make.EIGHT : Make.ROUND, r0, r1, high, q, cap(), colour);
     }
 
     // ================================================================================================= ground
@@ -425,11 +451,12 @@ final class Lights {
      * The ground level lies one block above the water.
      */
     private void rock() {
-        Skin q = skin(k.s, k.roll(151));
-        if (q == Skin.BOARDS || q == Skin.BRICK) q = Skin.STONE;
-        int h = k.s.light() > 0 ? k.s.light() : 26 + (int) (15 * k.roll(150)), n = Math.max(6, Math.min(11, (h + 2) / 4)), cx = k.w / 2, cz = 9;
-        double r = k.roll(154);
-        Tower t = new Tower(sh, 6, 4, false, 4 * n, q, r < 0.4 ? Cap.CONE : r < 0.8 ? Cap.DOME : Cap.SPIRE);
+        Skin q = skin();
+        if (wooden(q) || q == Skin.BRICK || q == Skin.CLAY) q = Skin.STONE;
+        int h = asked() > 0 ? asked() : 26 + (int) (15 * k.roll(150)), cx = k.w / 2;
+        if (k.s.variant() == 1) { trunk(cx, h, q == Skin.WHITE || q == Skin.HALF ? Skin.STONE : q); return; }
+        int n = Math.max(6, Math.min(11, (h + 2) / 4)), cz = 9;
+        Tower t = new Tower(sh, Make.ROUND, 6, 4, 4 * n, q, cap(), mark() % 5);
         // ---- the rock is cut to a level round the foot
         for (int x = -8; x <= 8; x++) for (int z = -8; z <= 8; z++) {
             int px = cx + x, pz = cz + z, g = k.ground(px, pz);
@@ -449,6 +476,32 @@ final class Lights {
         t.rooms(cx, cz, 1, Direction.NORTH);
         for (int s = 0; s < n; s++) { int m = s % 2 == 0 ? 1 : -1, y0 = 1 + 4 * s, ss = s; k.lift(y0, () -> storey(cx, cz, ss, m, 0, n)); }
         boulders(cx, cz, 7.5, 10, 16);
+        k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
+    }
+
+    /**
+     * The light in the surf: a trunk of granite that swells towards its foot like an oak, solid up to a door high above the highest
+     * waves, rungs up to it; no house, no wall, only the rock with a landing step.
+     */
+    private void trunk(int cx, int h, Skin q) {
+        int up = 9, n = Math.max(5, Math.min(11, (h - up + 2) / 4)), cz = 12;
+        Tower t = new Tower(sh, Make.TRUNK, 8, 4, up + 4 * n, q, cap() == Cap.SPIRE ? Cap.DOME : cap(), mark() % 5);
+        int base = 0;
+        for (int x = -11; x <= 11; x++) for (int z = -11; z <= 11; z++) {   // the reef: ledges round the foot, lower and broken outwards
+            double r = Math.sqrt(x * x + z * z), e = 11.4 - 2.6 * k.h(cx + x >> 1, 21, cz + z >> 1);
+            if (r > e || cz + z < 0) continue;
+            int top = r < 8.7 ? -1 : r < 9.8 ? -1 - (k.h(cx + x, 22, cz + z) < 0.5 ? 1 : 0) : -2 - (k.h(cx + x, 22, cz + z) < 0.4 ? 1 : 0);
+            pile(cx + x, cz + z, top, (xx, yy, zz) -> rock(xx, yy, zz));
+            for (int y = 0; y < Math.min(14, k.ground(cx + x, cz + z) + 1); y++) if (r < 9.5) k.set(cx + x, y, cz + z, Frame.AIR);
+        }
+        t.rock(cx, cz, base, Direction.NORTH, up);
+        for (int s = 0; s < n; s++) { int m = s % 2 == 0 ? 1 : -1, y0 = up + 4 * s, ss = s; k.lift(y0, () -> storey(cx, cz, ss, m, 0, n)); }
+        for (int x = cx - 1; x <= cx + 1; x++) {   // the step where a boat can lie in calm weather
+            for (int z = 1; z < 4; z++) { pile(x, z, -1, foot); for (int y = 0; y < 3; y++) k.set(x, y, z, Frame.AIR); }
+            k.set(x, -2, 0, stair(step, Direction.SOUTH, false).trySetValue(BlockStateProperties.WATERLOGGED, k.ground(x, 0) < -1));
+            pile(x, 0, -3, foot);
+        }
+        k.set(cx + 1, 0, 2, l.p.dressedWall());
         k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
     }
 
@@ -484,7 +537,179 @@ final class Lights {
         }
     }
 
+    // ================================================================================================= short lights, old lights
+
+    /**
+     * On a high cliff the light needs no height: a short, thick tower built onto a low service room with a round end, where the keeper
+     * on watch sits by his stove. No other house; a wall along the edge, a cistern, a flagpole or a bell.
+     */
+    private void cliffLight() {
+        int cx = k.w / 2, r0 = k.roll(156) < 0.5 ? 6 : 5, tz = k.d - 4 - r0, high = asked() > 0 ? Math.max(9, Math.min(18, asked())) : 11 + (int) (5 * k.roll(150));
+        Skin q = skin();
+        if (wooden(q) || q == Skin.RED_BANDS || q == Skin.BLACK_BANDS) q = Skin.WHITE;
+        Tower t = new Tower(sh, Make.ROUND, r0, 4, high, q, cap(), mark() % 5);
+        int len = 6, zc = tz - r0 - len + 1, base = base(t, cx, tz);
+        for (int z = zc - 4; z < tz - r0; z++) for (int x = cx - 4; x <= cx + 4; x++) base = Math.max(base, Math.min(6, k.ground(x, z)));
+        t.draw(cx, tz, base, Direction.NORTH);
+        int b = base;
+        k.lift(base, () -> room(cx, zc, tz - r0, t));
+        trail(0, new int[]{cx, 0}, new int[]{cx, Math.max(1, zc - 6 - Math.max(0, b - 1))});
+        steps(cx, zc - 5, b);
+        k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
+        if (k.roll(158) < 0.7) cistern(cx - 8 < 0 ? 0 : cx - 8, zc);
+        if (k.roll(155) < 0.5) flag(cx + 7, zc + 1); else bell(cx + 7, zc + 1);
+        dyke(new double[]{1.5, zc + 5}, new double[]{0.6, tz - 2}, new double[]{2.4, tz + 4});
+        boulders(cx, tz, r0 + 1.5, r0 + 5, 18);
+        parapet(tz - r0, base);
+    }
+
+    /** Steps down to the north from a floor at row {@code base} until the ground is reached. */
+    private void steps(int cx, int z, int base) {
+        for (int o = 0; o < 10 && z - o >= 0; o++) {
+            int y = base - 1 - o;
+            boolean done = true;
+            for (int x = cx - 1; x <= cx + 1; x++) if (k.ground(x, z - o) <= y) done = false;
+            if (done) return;
+            for (int x = cx - 1; x <= cx + 1; x++) {
+                for (int j = Math.max(-30, Math.min(y - 1, k.ground(x, z - o) - 2)); j < y; j++) k.set(x, j, z - o, l.stone.at(x, j, z - o));
+                k.set(x, y, z - o, stair(step, Direction.SOUTH, false));
+                for (int j = y + 1; j < Math.max(base + 2, k.ground(x, z - o) + 1); j++) k.set(x, j, z - o, Frame.AIR);
+            }
+        }
+    }
+
+    /** The service room of such a light: nine wide, its landward end a half round, walls of the same make, a low roof of slabs. */
+    private void room(int cx, int zc, int zt, Tower t) {
+        int r = 4, high = 3;
+        BlockState full = l.p.dressed();
+        for (int x = -r - 1; x <= r + 1; x++) for (int z = zc - r - 1; z < zt; z++) {
+            double q = z < zc ? Math.sqrt(x * x + (z - zc) * (z - zc)) : Math.abs(x);
+            int px = cx + x;
+            if (q > r + 1.4) continue;
+            boolean in = apse(x, z - zc), wall = in && !(apse(x - 1, z - zc) && apse(x + 1, z - zc) && apse(x, z - zc - 1) && apse(x - 1, z - zc - 1) && apse(x + 1, z - zc - 1));
+            if (in) {
+                for (int y = Math.max(-30, Math.min(-2, k.ground(px, z) - 2)); y < 0; y++) k.set(px, y, z, y == -1 && !wall ? tread : l.stone.at(px, y, z));
+                for (int y = 0; y < high; y++) k.set(px, y, z, wall ? y == 0 ? l.stone.at(px, y, z) : t.face().at(px, y, z) : Frame.AIR);
+                k.set(px, high, z, wall ? full : l.board);
+                for (int y = high + 1; y < k.ground(px, z) + 1; y++) k.set(px, y, z, Frame.AIR);
+            }
+            int half = (int) Math.floor((r + 1.4 - q) * 0.8);   // a low cone running into a low ridge
+            for (int i = 0; i <= half; i++) if (in || i == half) { int y = high + (in ? 1 : 0) + i / 2; k.set(px, y, z, i == half && i % 2 == 0 ? Kit.bottom(l.tile.slab().at(px, y, z)) : l.tile.full().at(px, y, z)); }
+        }
+        Face door = f.new Face(cx, zc - r, 1, Direction.NORTH);
+        f.door(door, 0, 0, l.door, false);
+        for (int s = -1; s <= 1; s += 2) for (int z = zc + 1; z < zt - 1; z += 3) { k.set(cx + s * r, 1, z, l.pane); k.set(cx + s * r, 2, z, z == zc + 1 ? l.pane : k.at(cx + s * r, 2, z)); }
+        // ---- stove, bed for the watch, desk with the log, oil
+        k.set(cx - 3, 0, zc, facing(B("furnace"), Direction.EAST).trySetValue(BlockStateProperties.LIT, l.lit));
+        k.mark(BuildingCatalogue.PLACE_HEARTH, cx - 3, 0, zc);
+        for (int y = 1; y < high + 3; y++) k.set(cx - 3, y, zc, B(y < high + 2 ? "bricks" : "brick_wall"));
+        k.bed(cx + 2, 0, zc, Direction.EAST);
+        k.set(cx + 3, 0, zc + 2, B("chest"));
+        k.set(cx - 3, 0, zc + 2, l.fence);
+        k.set(cx - 3, 1, zc + 2, l.plate);
+        k.set(cx - 2, 0, zc + 2, stair(l.boardStair, Direction.EAST, false));
+        for (int z = zt - 2; z < zt; z++) k.set(cx + 3, 0, z, Inside.barrel());
+        k.set(cx + 3, 1, zt - 1, Inside.barrel());
+        k.set(cx - 3, 0, zt - 1, B("bookshelf"));
+        k.set(cx - 3, 1, zt - 1, B("bookshelf"));
+        k.set(cx, 2, zc - 1, hanging(B("lantern")));
+        k.set(cx, 2, zt - 2, hanging(B("lantern")));
+    }
+
+    /** Whether a cell, counted from the middle of the half round, lies under the roof of the service room. */
+    private static boolean apse(int x, int z) { return z < 0 ? x * x + z * z <= Tower.ROUND[4] : Math.abs(x) <= 4; }
+
+    /** The keeper's house with a small glazed lantern on the ridge of its own roof: for a sheltered water or a poor coast. */
+    private void ridgeLight() {
+        int w = k.w, cx = w / 2, cz = 6;
+        level(1, 1, w - 2, 11);
+        Box b = new Box(2, 2, w - 3, 10);
+        int high = 3, top = sh.simple(b, high, l.single, true, true, 1, false, true);
+        int part = cx + 1;
+        sh.door(f.face(b, Direction.NORTH), cx - 2 - b.x0(), true);
+        Inside in = new Inside(sh);
+        Box i = b.grow(-1);
+        in.partition(i, true, part, i.z1(), 0, high);
+        for (int z : new int[]{b.z0(), b.z1()}) for (int y = 0; y < high; y++) if (!Kit.full(k.at(part, y, z)) && !k.free(part, y, z)) k.set(part, y, z, l.post);
+        // ---- ladder through the loft into the lantern
+        int ridge = Math.max(k.roofTopY(cx, cz), high), lamp = ridge + 3;
+        for (int y = 0; y < ridge; y++) { if (y >= high) k.set(part, y, cz, l.board); k.set(cx, y, cz, facing(B("ladder"), Direction.WEST)); }
+        BlockState post = B("quartz_pillar"), sill = B("smooth_quartz");
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) {
+            if (x == 0 && z == 0) continue;
+            for (int y = ridge - 1; y <= lamp; y++) k.set(cx + x, y, cz + z, y <= ridge ? sill : x != 0 && z != 0 ? post : B("glass"));
+        }
+        for (int y = ridge; y < lamp; y++) k.set(cx, y, cz, facing(B("ladder"), Direction.WEST));
+        k.set(cx, lamp, cz, l.wealth == 0 ? B("lantern").trySetValue(BlockStateProperties.HANGING, true) : B("ochre_froglight"));
+        k.mark(BuildingCatalogue.PLACE_LIGHT, cx, lamp, cz);
+        String m = Tower.capStem(l, mark() % 5, l.wealth == 0);
+        BlockState s = B(m + "_stairs"), slab = Kit.bottom(B(m + "_slab")), full = Tower.capFull(m);
+        for (int x = -1; x <= 1; x++) for (int z = -1; z <= 1; z++) k.set(cx + x, lamp + 1, cz + z, x == 0 && z == 0 ? full : stair(s, Tower.inward(x, z), false));
+        k.set(cx, lamp + 2, cz, slab);
+        k.set(cx, lamp + 3, cz, B("lightning_rod"));
+        // ---- rooms
+        Room c = in.room(new Box(part + 1, i.z0(), i.x1(), i.z1()), 0, high), h = in.room(new Box(i.x0(), i.z0(), part - 1, i.z1()), 0, high);
+        h.keep(cx, cz).keep(cx - 1, cz);
+        in.chamber(c, k.s.type().beds(k.s.variant()));
+        in.hearth(h, i.x0(), cz, Direction.WEST, l.flat ? high + 1 : high);
+        in.hall(h, false);
+        // ---- outside
+        int door = cx - 2;
+        trail(0, new int[]{door, 0}, new int[]{door, 1});
+        k.doorAt(door, -1, BuildingCatalogue.DOOR_FRONT);
+        dyke(new double[]{0.5, 9}, new double[]{0.8, k.d - 3.5}, new double[]{5, k.d - 0.6}, new double[]{w - 1.2, k.d - 1.4}, new double[]{w - 0.6, 12});
+        yard.bed(3, 13, 7, 14);
+        yard.line(w - 7, w - 3, 13);
+        if (k.roll(156) < 0.5) flag(w - 2, 1); else bell(w - 2, 0);
+        boulders(cx, k.d + 1, 3, 7, 12);
+    }
+
+    /** A tower beside the stump of the older, lower one that it took over from. */
+    private void successor() {
+        int w = k.w, d = k.d;
+        boolean left = k.roll(155) < 0.5;
+        Tower t = tower();
+        int r = t.reach(), cx = left ? r + 1 : w - 2 - r, tz = d - 3 - r, base = base(t, cx, tz);
+        t.draw(cx, tz, base, Direction.NORTH);
+        trail(0, new int[]{w / 2, 0}, new int[]{w / 2, 3}, new int[]{cx, Math.max(4, foot(cx, tz - t.r0) - 2)}, new int[]{cx, Math.max(4, foot(cx, tz - t.r0))});
+        k.doorAt(w / 2, -1, BuildingCatalogue.DOOR_FRONT);
+        int ox = left ? w - 7 : 6, oz = tz - 1 - (int) (3 * k.roll(158));
+        ruin(ox, oz, 4);
+        boulders(cx, tz, r - 0.5, r + 4, 20);
+        parapet(tz - r, base);
+    }
+
+    /** What is left of a round tower: a wall that crumbles from one side to the other, rubble and grass within, stones lying about. */
+    private void ruin(int cx, int cz, int r) {
+        int base = Integer.MIN_VALUE;
+        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) if (round(r, x, z)) base = Math.max(base, k.ground(cx + x, cz + z));
+        double low = 2 * Math.PI * k.roll(170);
+        for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++) {
+            if (!round(r, x, z)) continue;
+            int px = cx + x, pz = cz + z, g = k.ground(px, pz);
+            boolean wall = !round(r - 1, x, z) || Math.max(Math.abs(x), Math.abs(z)) > 2;
+            double side = 0.5 - 0.5 * Math.cos(Math.atan2(z, x) - low), n = Stonework.patch(k.worldX(px, pz), 0, k.worldZ(px, pz), 2, 1, 45);
+            int top = base + (wall ? (int) (1 + 6 * side * side + 2.6 * n) : n > 0.6 ? 1 : 0);
+            if (x == 0 && z < 0 && wall) top = base;   // where the door was
+            for (int y = Math.max(-30, g - 2); y < top; y++) k.set(px, y, pz, wall ? l.stone.at(px, y, pz) : y == base - 1 && n < 0.45 ? B("grass_block") : l.p.rubble());
+            for (int y = top; y <= Math.max(top, g); y++) k.set(px, y, pz, Frame.AIR);
+            if (wall && top > base && n > 0.5) k.set(px, top, pz, l.p.rubbleSlab());
+            else if (!wall && n < 0.45) k.set(px, base, pz, B(n < 0.12 ? "fern" : "short_grass"));
+        }
+        boulders(cx, cz, r + 0.6, r + 3.4, 14);
+    }
+
     // ================================================================================================= beacon fires
+
+    /** The old beacon of a small place: a low round tower of rough stone, an iron basket with a fire of coals on a pillar above its parapet. */
+    private void oldBeacon() {
+        int cx = k.w / 2, cz = k.d - 7, high = asked() > 0 ? Math.max(6, Math.min(12, asked())) : 6 + (int) (4 * k.roll(150));
+        Tower t = new Tower(sh, Make.ROUND, 4, 3, high, Skin.ROUGH, Cap.BASKET, 1);
+        yard.grass(0, 0, k.w - 1, k.d - 1);
+        t.draw(cx, cz, 2, Direction.NORTH);
+        for (int z = 5; z < 8; z++) { k.put(0, 0, z, Frame.log(B("spruce_log"), Direction.Axis.X)); if (z == 6) k.put(0, 1, z, Frame.log(B("spruce_log"), Direction.Axis.X)); }
+        k.doorAt(cx, -1, BuildingCatalogue.DOOR_FRONT);
+    }
 
     /** A drum of rough stones with steps in front and an iron basket of coals on it. */
     private void cairn() {

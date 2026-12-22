@@ -35,7 +35,8 @@ import net.minecraft.core.Direction;
  * @param repair      0 falling down, 1 neglected, 2 kept, 3 just done up, -1 from the seed; the same promise
  * @param side        corner houses: the side along the second street, 'L' at lx = 0, 'R' at lx = width-1; passage houses: the side the lane runs on; 0 none
  * @param joinBack    corner houses: a neighbour touches the back
- * @param light       lights for ships: height of the lantern's floor above the ground (tall on flat shores, low on cliffs), 0 from the seed
+ * @param light       lights for ships: height of the lantern's floor above the tower's floor (tall on flat shores, low on cliffs), 0 from the
+ *                    seed; plus 100 times one more than the day mark (0..24) where that is not to follow from the place (see {@link LightPlan})
  */
 public record BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                            Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
