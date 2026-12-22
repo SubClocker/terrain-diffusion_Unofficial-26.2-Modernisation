@@ -357,8 +357,10 @@ public final class TreeSeeds {
         if (min != null && min[1] >= 5) more.add("frost");
         for (String m : more) out.add(Component.translatable(KEY + m).withStyle(ChatFormatting.GRAY));
         TreeForm f = common(s);
-        if (f != null) out.add((f.shown(true) < 1.5f ? Component.translatable(KEY + "low") : Component.translatable(KEY + "height", Math.max(1, Math.round(f.shown(false))), Math.round(f.shown(true))))
-                .withStyle(ChatFormatting.DARK_GRAY));
+        if (f != null) {
+            int tall = Math.round(f.shown(true)), low = Math.max(1, Math.min(tall - 1, Math.round(f.shown(false))));
+            out.add((tall < 2 ? Component.translatable(KEY + "low") : Component.translatable(KEY + "height", low, tall)).withStyle(ChatFormatting.DARK_GRAY));
+        }
         return out;
     }
 }

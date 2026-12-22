@@ -152,7 +152,7 @@ shrub_thorn like=shrub_hazel outline=umbrella wood=acacia leaves=acacia_leaves h
 shrub_willow like=heather crown=mat_willow stems=2,4 years=30 life=80
 shrub_dwarf_birch like=heather crown=dwarf_birch stems=1,3 years=35 life=80
 sagebrush like=heather crown=sagebrush years=20 life=70
-saxaul arch=forked crown=tuft_saxaul wood=weathered leaves=none h=2.4,4.6 trunk=4.5 base=0.22,0.25 spacing=1 tier=0,0,30,60,0 gens=4 three=0.3 crooked=0.9 lean=0.6 roots=0,0 years=30 life=60
+saxaul arch=forked crown=tuft_saxaul wood=weathered leaves=none h=3,5.4 trunk=3.6 base=0.16,0.2 spacing=0.9 tier=0,0,30,60,0 gens=4 three=0.45 crooked=0.8 lean=0.6 roots=0,0 years=30 life=60
 bilberry like=heather crown=bilberry stems=1,3 years=12 life=40
 gorse like=heather crown=gorse stems=1,2 years=10 life=30
 broom like=heather crown=broom stems=1,1 years=8 life=20

@@ -29,13 +29,15 @@ two trees of a kind are alike.
 | Ribbed columns | saguaro and other cacti |
 
 - **Thickness** follows the pipe model: a branch is as thick as all it feeds together ask for, and the trunk widens
-  with the height of the tree.
+  with the height of the tree. In closed forest, where trees race for the light, a trunk is up to a third thinner than
+  that of a free-standing tree of the same height.
 - **Roots** flare at the foot and follow the ground. Tall rainforest trees stand on plates (buttresses), mangroves and
   screw pines on stilts, bald cypresses on a swollen foot with knees round it.
 - **Light and room**: crowns grow into the room their neighbours leave. Trees in closed forest have a clear bole and
   a narrow crown, trees in the open a low wide one, trees at the edge of a wood lean and branch outwards.
 - **Cold, drought and wind** give stunted, many-stemmed and wind-flagged trees.
-- **Low shrubs** (heather, gorse, lavender, sagebrush, ...) are single plants of twigs with leaves and flowers.
+- **Low shrubs** (heather, gorse, lavender, sagebrush, ...) are single plants of twigs with leaves and flowers, no two
+  alike. Tall shrubs and small trees (hazel, hawthorn, elder, box, mastic, banksia, ...) have stems and limbs of their own.
 
 ## Forests
 
@@ -88,7 +90,7 @@ The option **Dead wood**, beside the plants on the same screen, says how much of
 
 | Choice | Standing dead trees | Fallen stems | Dead stands |
 |---|---|---|---|
-| **A little** (default) | in old natural forest about one to 14 living trees, none in young woods | now and then, in old forest | none |
+| **A little** (default) | about one to 70 living trees (40 to 120, by the kind of forest) | now and then, in old forest | none |
 | Dead stands too | more, after moths, storms and beetles | many where a storm went through | yes |
 | None | none | none | none |
 
@@ -196,13 +198,13 @@ the pack in use. In worlds without living trees a seed grows into the block tree
 | Andean Oak Acorn | Subtropical evergreen forest, cloud forest | mild to warm, moist or wetter; no frost | 11 to 15 |
 | Sagebrush Seeds | Pinyon-juniper woodland, cold steppe, shrub-steppe and others | cold to cool, very dry to fairly moist; stays low |  |
 | Saltbush Seeds | Mallee, warm steppe | cool to hot, very dry to fairly moist; salty shores and mud; stays low |  |
-| Creosote Bush Seeds | Joshua tree woodland, hot desert, cactus desert | mild to hot, very dry to dry; stays low |  |
-| Saxaul Seeds | Cold desert | cold to mild, very dry to dry | 2 to 5 |
-| Chamise Seeds | Chaparral | mild to warm, dry to moist; no frost; stays low |  |
+| Creosote Bush Seeds | Joshua tree woodland, hot desert, cactus desert | mild to hot, very dry to dry | 1 to 2 |
+| Saxaul Seeds | Cold desert | cold to mild, very dry to dry | 3 to 5 |
+| Chamise Seeds | Chaparral | mild to warm, dry to moist; no frost | 1 to 2 |
 | Manzanita Berries | Chaparral | cool to warm, dry to moist | 2 to 4 |
 | Ceanothus Capsules | Chaparral | mild to warm, fairly moist to moist | 2 to 3 |
 | Scrub Oak Acorn | Mediterranean woodland, chaparral, fynbos | cool to warm, dry to moist | 2 to 4 |
-| Protea Seed Head | Fynbos | mild to warm, fairly moist to moist; no frost; stays low |  |
+| Protea Seed Head | Fynbos | mild to warm, fairly moist to moist; no frost | 1 to 2 |
 | Mesquite Pod | Warm steppe, thorn woodland | warm to hot, very dry to fairly moist; no frost | 3 to 4 |
 | Hazelnut | Hemiboreal mixed forest, temperate deciduous forest | cool to mild, moist or wetter | 4 to 6 |
 | Rhododendron Capsule | Temperate deciduous forest, temperate rainforest, redwood forest | cold to mild, wet | 2 to 4 |
@@ -212,7 +214,7 @@ the pack in use. In worlds without living trees a seed grows into the block tree
 | Arctic Willow Fluff | Bare tundra, tundra, shrub tundra and others | very cold to cold, fairly moist or wetter; wet ground, banks; stays low |  |
 | Dwarf Birch Catkin | Tundra, shrub tundra, forest-tundra | very cold, fairly moist or wetter; stays low |  |
 | Saguaro Fruit | Cactus desert | warm to hot, very dry to dry; no frost | 6 to 11 |
-| Cholla Joint | Cactus desert | mild to hot, very dry to fairly moist; stays low |  |
+| Cholla Joint | Cactus desert | mild to hot, very dry to fairly moist | 1 to 2 |
 | Barrel Cactus Fruit | Hot desert, cactus desert | warm to hot, very dry to dry | 2 to 5 |
 | Dwarf Fan Palm Fruit | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost | 2 to 5 |
 | Cabbage Palm Fruit | Swamp forest | warm to hot, fairly moist or wetter; wet ground or shallow water; no frost | 7 to 14 |
@@ -236,24 +238,24 @@ the pack in use. In worlds without living trees a seed grows into the block tree
 | Argan Nut | Mediterranean woodland, chaparral, warm steppe | warm, very dry to dry; no frost | 5 to 9 |
 | Quiver Tree Seeds | Fynbos, warm steppe, hot desert | warm, very dry; no frost | 4 to 7 |
 | Trumpet Tree Fruit | Tropical rainforest | hot, wet; no frost | 9 to 16 |
-| Elderberries | Hemiboreal mixed forest, temperate deciduous forest, parkland and others | cool to mild, moist or wetter; stays low |  |
-| Hawthorn Berries | Temperate deciduous forest | cool to mild, fairly moist or wetter; stays low |  |
-| Box Capsule | Temperate deciduous forest, montane conifer forest, Mediterranean woodland | cool to mild, fairly moist or wetter; stays low |  |
+| Elderberries | Hemiboreal mixed forest, temperate deciduous forest, parkland and others | cool to mild, moist or wetter | 3 to 5 |
+| Hawthorn Berries | Temperate deciduous forest | cool to mild, fairly moist or wetter | 4 to 6 |
+| Box Capsule | Temperate deciduous forest, montane conifer forest, Mediterranean woodland | cool to mild, fairly moist or wetter | 2 to 4 |
 | Frankincense Fruit | Thorn woodland, hot desert, savanna | warm to hot, very dry to dry; no frost | 4 to 7 |
 | Tamarisk Fluff | Cold steppe, shrub-steppe, warm steppe and others | mild to hot, very dry to fairly moist; wet ground, banks | 3 to 6 |
-| Banksia Cone | Fynbos | mild to warm, fairly moist or wetter; no frost; stays low |  |
+| Banksia Cone | Fynbos | mild to warm, fairly moist or wetter; no frost | 3 to 6 |
 | Grass Tree Seeds | Fynbos, mallee, eucalypt forest and others | mild to warm, dry or wetter; no frost | 2 to 4 |
 | Dragon Tree Berries | Mediterranean woodland, chaparral, hot desert | warm, dry to fairly moist; no frost | 7 to 11 |
 | Screw Pine Fruit | Tropical rainforest, mangroves, nipa swamp | hot, wet; near the sea; no frost | 5 to 8 |
 | Tree Heath Seeds | Mediterranean woodland | mild to warm, fairly moist or wetter; no frost | 2 to 5 |
 | Rockrose Capsule | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost; stays low |  |
-| Mastic Berries | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost; stays low |  |
+| Mastic Berries | Mediterranean woodland, chaparral | mild to warm, dry to moist; no frost | 2 to 3 |
 | Lavender Seeds | Mediterranean woodland, chaparral | cool to warm, dry to moist; stays low |  |
 | Rosemary Seeds | Chaparral | mild to warm, dry to moist; no frost; stays low |  |
-| Gorse Pod | Heath | cool to mild, moist or wetter; stays low |  |
-| Broom Pod | Heath | cool to mild, fairly moist or wetter; stays low |  |
-| Ocotillo Seeds | Cactus desert | warm to hot, very dry to dry; no frost; stays low |  |
-| Prickly Pear | Cactus desert | mild to hot, very dry to fairly moist; stays low |  |
+| Gorse Pod | Heath | cool to mild, moist or wetter | 1 to 2 |
+| Broom Pod | Heath | cool to mild, fairly moist or wetter | 1 to 2 |
+| Ocotillo Seeds | Cactus desert | warm to hot, very dry to dry; no frost | 4 to 5 |
+| Prickly Pear | Cactus desert | mild to hot, very dry to fairly moist | 1 to 2 |
 | Agave Seeds | Mediterranean woodland, chaparral, pinyon-juniper woodland and others | mild to hot, very dry to fairly moist; no frost; stays low |  |
 
 ## Sources

@@ -122,7 +122,7 @@ public final class TreeGrowth {
     public final byte[] l = new byte[24000];
     /** Crowns of big leaves (palms, dragon trees): cell and size 0..3. */
     public int crownCount;
-    public final byte[] kx = new byte[64], ky = new byte[64], kz = new byte[64], ks = new byte[64];
+    public final byte[] kx = new byte[160], ky = new byte[160], kz = new byte[160], ks = new byte[160];
 
     // ------------------------------------------------------------------ hashing
 
@@ -1472,19 +1472,37 @@ public final class TreeGrowth {
         boolean[] ends = new boolean[n];
         java.util.Arrays.fill(ends, true);
         for (int i = 0; i < n; i++) if (parent[i] >= 0 && role[i] != ROOT) ends[parent[i]] = false;
+        if (leafy && !cactus) shaded(ends);
         write(leafy);
         CrownKind kind = CrownKind.of(form.crown);
         if (!leafy || cactus || kind == null) return;
         float full = form.heightMid();
         int size = height < 0.12f * full ? 0 : height < 0.22f * full ? 1 : height < 0.4f * full ? 2 : 3;
         for (int i = 0; i < n && crownCount < kx.length; i++) {
-            if (role[i] == ROOT || !ends[i]) continue;
+            if (role[i] == ROOT || !ends[i] || dead[i]) continue;
             int x = nx[i], y = ny[i] + 1, z = nz[i];
-            if (!inside(x, y, z) || grid[cell(x, y, z)] != 0 || !site.free(x, y, z)) continue;
+            int above = inside(x, y, z) ? grid[cell(x, y, z)] : 0;
+            if (!inside(x, y, z) || above != 0 && !dead[above - 1] || !site.free(x, y, z)) continue;
             kx[crownCount] = (byte) x;
             ky[crownCount] = (byte) y;
             kz[crownCount] = (byte) z;
             ks[crownCount++] = (byte) size;
+        }
+    }
+
+    /** An arm that ends under another one has no light for a rosette of its own: it falls, back to the next fork. */
+    private void shaded(boolean[] ends) {
+        for (int i = n - 1; i >= 0; i--) {
+            if (!ends[i] || role[i] != LIMB) continue;
+            int x = nx[i], y = ny[i] + 1, z = nz[i];
+            if (!inside(x, y, z)) continue;
+            int o = grid[cell(x, y, z)] - 1;
+            if (o < 0 || dead[o]) continue;
+            dead[i] = true;
+            int p = parent[i];
+            boolean last = p >= 0;
+            for (int j = p + 1; j < n && last; j++) last = parent[j] != p || dead[j] || role[j] == ROOT;
+            if (last) ends[p] = true;
         }
     }
 
