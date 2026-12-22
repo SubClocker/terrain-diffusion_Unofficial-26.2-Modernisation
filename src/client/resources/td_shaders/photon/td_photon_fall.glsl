@@ -71,8 +71,11 @@ float td_fall_white(vec2 at, float late, float cover, float footprint, out float
         fine = mix(none, td_fall_noise(p + 0.06 * (lump.x - 0.5), time + 0.02 * thread.x, 14, 12.5, 404u), near);
         spray = mix(none, td_fall_noise(p + 0.05 * (fine.x - 0.5), time + 0.03 * lump.x, 27, 25.0, 405u), near);
     }
+    // (some of it comes down in broad veils, with wide gaps beside them: the river brings here more water and there less)
+    float broad = smoothstep(0.28, 0.72, td_fall_noise(at, time, 1, 0.3125, 406u).x);
+    cover *= 1.0 + 0.62 * (broad - 0.55) * (1.0 - smoothstep(0.90, 0.97, cover));
     vec3 sum = 0.36 * thread + 0.32 * lump + 0.20 * fine + 0.12 * spray;
-    float f = smoothstep(0.24, 0.76, sum.x), soft = 0.12 + 0.38 * (1.0 - mid);
+    float f = smoothstep(0.24, 0.76, sum.x + 0.10 * (broad - 0.5)), soft = 0.12 + 0.38 * (1.0 - mid);
     float white = smoothstep(1.0 - cover - soft, 1.0 - cover + soft, f);
     // thick threads stand out and are bright, what lies between them is in their shade
     light = 0.42 + 0.58 * smoothstep(0.28, 0.72, 0.24 * thread.x + 0.34 * lump.x + 0.24 * fine.x + 0.18 * spray.x);
