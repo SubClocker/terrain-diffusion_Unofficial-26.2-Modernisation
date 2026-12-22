@@ -652,8 +652,8 @@ public final class WeatherModel {
                 : airField((px, pz) -> warm.GetNoise((float) (px / WARM_M), (float) (pz / WARM_M), (float) (t / WARM_S)),
                 wW, ax, az, bx, bz, cm);
         float spell = eqBlend
-                ? (1 - wS) * Seasons.spell(dN, swing, warmN, moist, temp + season) + wS * Seasons.spell(dS, swing, warmN, moist, temp + season)
-                : Seasons.spell(doy, swing, warmN, moist, temp + season);
+                ? (1 - wS) * Seasons.spell(dN, swing, warmN, moist, temp + season, h) + wS * Seasons.spell(dS, swing, warmN, moist, temp + season, h)
+                : Seasons.spell(doy, swing, warmN, moist, temp + season, h);
         float aridity = clamp01((1200f - Math.min(precip, pEff)) / 1000f);
         float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
         float anomaly = spell + season - RAIN_COOLING * rain + diurnal;
@@ -1034,8 +1034,8 @@ public final class WeatherModel {
         float cloud = clamp01(0.5f + (threshold(Math.min(0.85f, 2.2f * frac + 0.1f), false) - 0.075f - m) / CLOUD_BAND);
         cloud = Math.max(cloud, rain);
         float spell = eqBlend
-                ? (1 - wS) * Seasons.spell(dN, p.amplitude, warmN, moist, p.temp + season) + wS * Seasons.spell(dS, p.amplitude, warmN, moist, p.temp + season)
-                : Seasons.spell(doy, p.amplitude, warmN, moist, p.temp + season);
+                ? (1 - wS) * Seasons.spell(dN, p.amplitude, warmN, moist, p.temp + season, p.h) + wS * Seasons.spell(dS, p.amplitude, warmN, moist, p.temp + season, p.h)
+                : Seasons.spell(doy, p.amplitude, warmN, moist, p.temp + season, p.h);
         float aridity = clamp01((1200f - Math.min(p.precip, p.precip * sP)) / 1000f);
         float diurnal = (3.5f + 5f * aridity) * sun * day * (1f - 0.7f * cloud);
         out[0] = rain;

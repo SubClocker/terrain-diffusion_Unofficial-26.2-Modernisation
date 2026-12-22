@@ -194,13 +194,21 @@ public final class Seasons {
     }
 
     /**
-     * How closely warm spells go with moist air: not at all from 15 degC up, by 0.6 at most in the cold. There it snows
-     * and rains when mild air comes in, for only that brings the water: at -20 degC precipitation falls on days 4 K milder
-     * than their month, at 0 degC on slightly milder ones, in warm countries on cooler ones, which the rain's own cooling
-     * accounts for (the same stations).
+     * How closely warm spells go with moist air, -0.5..0.6 (below 0: it rains when it is cooler than usual). In the cold
+     * it snows and rains when mild air comes in, for only that brings the water, and in winter clouds keep the ground
+     * warm: at -20 degC precipitation falls on days 4 K milder than their month. In spring and summer clouds take the
+     * sun away, so wet days are the cooler ones, and high up they come with the cold air behind the lows. Fitted to the
+     * months of the same stations; those left out agree.
+     *
+     * @param mean the day's mean temperature (degC)
+     * @param a    half-range (K) of the year ({@link #climateAmplitude})
+     * @param h    height of the ground above the sea (m), NaN: 0
      */
-    static float mildRain(float mean) {
-        return Math.max(0f, Math.min(0.6f, 0.0155f * (15f - mean)));
+    static float mildRain(double doy, float mean, float a, float h) {
+        double tied = mean < 0f ? 0.234 + 0.0167 * Math.min(30f, -mean) : 0.234 - 0.0056 * Math.min(35f, mean);
+        if (!Double.isNaN(doy)) tied -= 0.184 * summer(doy) * Math.min(1f, Math.max(0f, a) / 10f);
+        if (h > 0f) tied -= 0.092e-3 * Math.min(3500f, h);
+        return (float) Math.max(-0.5, Math.min(0.6, tied));
     }
 
     /**
@@ -211,9 +219,10 @@ public final class Seasons {
      * @param warm the spells' own noise
      * @param dry  share of the weather that is moister than this moment (0: the wettest)
      * @param mean the day's mean temperature without the spell (degC)
+     * @param h    height of the ground above the sea (m), NaN: 0
      */
-    public static float spell(double doy, float a, float warm, double dry, float mean) {
-        float tied = mildRain(mean);
+    public static float spell(double doy, float a, float warm, double dry, float mean, float h) {
+        float tied = mildRain(doy, mean, a, h);
         double n = Math.sqrt(1f - tied * tied) * warm / WARM_SD + tied * SQRT3 * (1.0 - 2.0 * dry);
         if (Double.isNaN(doy)) return (float) (6f * WARM_SD * n);
         float s = (float) (n * swing(doy, mean, a));

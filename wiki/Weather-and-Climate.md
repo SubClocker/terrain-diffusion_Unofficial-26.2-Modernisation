@@ -457,16 +457,16 @@ The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying;
 
 | Climate | Stations | Days with snow, measured / mod | Deepest snow | Last day with snow |
 |---|---|---|---|---|
-| Tundra | 17 | 245 / 236 | 56 / 60 cm | 21 / 16 Jun |
-| Subarctic | 28 | 179 / 179 | 81 / 78 cm | 6 / 4 May |
-| Continental | 26 | 125 / 130 | 75 / 79 cm | 19 / 13 Apr |
-| Maritime, mild winters | 12 | 71 / 78 | 69 / 82 cm | 29 / 24 Mar |
-| Winters near 0 °C | 9 | 30 / 45 | 23 / 53 cm | 9 / 12 Mar |
-| Mild lowland | 17 | 2 / 7 | 4 / 12 cm | |
+| Tundra | 17 | 245 / 237 | 56 / 60 cm | 21 / 21 Jun |
+| Subarctic | 28 | 179 / 177 | 81 / 77 cm | 6 / 6 May |
+| Continental | 26 | 125 / 128 | 75 / 78 cm | 19 / 14 Apr |
+| Maritime, mild winters | 12 | 71 / 72 | 69 / 79 cm | 29 / 24 Mar |
+| Winters near 0 °C | 9 | 30 / 39 | 23 / 46 cm | 9 / 10 Mar |
+| Mild lowland | 17 | 2 / 5 | 4 / 9 cm | |
 | Cold steppe | 1 | 14 / 2 | 11 / 5 cm | |
-| High mountains | 13 | 187 / 140 | 165 / 139 cm | 22 May / 21 Apr |
+| High mountains | 13 | 187 / 144 | 165 / 148 cm | 22 May / 26 Apr |
 
-The differences come mostly from the mod's weather, not from the snowpack. High mountains get the right rain and snowfall in winter but too little snow in spring and autumn: at 20 of them 43 % of April's precipitation falls as snow and in the mod 15 %, because there wet days are 1 to 2 °C colder than the month in those seasons and in the mod hardly at all. The excess at winters near 0 °C comes from two stations on the coast of Alaska with 1,470 and 3,870 mm of precipitation a year (73 / 124 days, 51 / 167 cm); at the other seven it is 18 / 22 days and 15 / 21 cm. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 25 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
+The differences come mostly from the mod's weather, not from the snowpack. High mountains get the right rain and snowfall in winter but too little snow in spring and autumn: at 20 of them 43 % of April's precipitation falls as snow and in the mod 21 %. The excess at winters near 0 °C is that of two stations on the coast of Alaska with 1,470 and 3,870 mm of precipitation a year. Run with the stations' own daily weather, the same snowpack gives high mountains 158 days and 182 cm, and winters near 0 °C 31 days and 23 cm. Single stations differ from the model by 25 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations, with their own daily weather.
 
 ## Wind-driven rain, snow and leaves
 
@@ -621,6 +621,11 @@ Share of the rain from November to March (May to September in the south), by cli
 | How far a winter day strays from its month at −25 to −15 °C | 3.1 K | 6.1 K | 6.9 K |
 | The same at 1 to 5 °C | 2.3 K | 3.6 K | 3.9 K |
 | How much milder than its month a day with precipitation is, at −25 to −15 °C | −0.1 K | 3.9 K | 4.3 K |
+| The same in March to May at −3 to 12 °C | 0.1 K | −0.2 K | −0.9 K |
+| The same in June to August at 5 to 15 °C | −0.4 K | −0.7 K | −0.9 K |
+| The same in December to February at −3 to 12 °C | 0.1 K | 0.5 K | 0.0 K |
+
+Wet days are the milder ones in the cold and in winter, when clouds keep the ground warm, and the cooler ones in spring and summer, when clouds take the sun away, and high in the mountains (`Seasons.mildRain`). In mild winters the mod makes a little too much of that; the snowfall of the stations left out is still closer than without it (39 mm off on the average, 40 before).
 
 In the tropics it rains on fewer days than measured, but harder.
 
