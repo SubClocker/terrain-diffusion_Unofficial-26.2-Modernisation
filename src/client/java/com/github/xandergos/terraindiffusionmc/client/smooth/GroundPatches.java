@@ -34,7 +34,7 @@ final class GroundPatches {
         return t * t * (3 - 2 * t);
     }
 
-    private static float hash(int x, int y, int z) {
+    static float hash(int x, int y, int z) {
         long h = x * 0x9E3779B97F4A7C15L ^ y * 0x165667B19E3779F9L ^ z * 0xC2B2AE3D27D4EB4FL;
         h = (h ^ h >>> 30) * 0xBF58476D1CE4E5B9L;
         h = (h ^ h >>> 27) * 0x94D049BB133111EBL;

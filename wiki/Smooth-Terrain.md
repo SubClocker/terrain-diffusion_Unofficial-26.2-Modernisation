@@ -38,11 +38,14 @@ needed.
 | Natural stone, ores, sandstone, terracotta of the badlands, ice | Keep their edges: ledges and boulders get a bevel. Walls run through as planes, whatever the steps behind them |
 | Leaves | Round crowns (drawn only; walked on as blocks) |
 | Sandstone, terracotta, packed ice, snow blocks, packed mud | Both: ground where they belong to something at least three blocks thick, cubes in walls, floors and pillars |
-| Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in; cubes in everything built of it |
+| Cobblestone, mossy cobblestone | Both: ground in scree, stream beds and moraines, where other ground is mixed in, and as a stone that lies alone; cubes in everything built of it |
 | Everything else that is built: planks, bricks, polished stone, slabs, doors, chests, paths, farmland | Cubes, as before |
 
 - Turf holds on slopes up to about 60 degrees. Steeper faces show the soil, with a ragged edge between the two, and
   where only a skin of soil lies on a wall of rock, the rock.
+- Where two kinds of ground meet, one reaches over the other in small teeth along the pixels of the texture: grass over
+  sand, sand over soil, all of them over rock. The pictures are those of your resource pack.
+- Ground at a shore stays above the water and slopes down from its edge. The water ends in that slope.
 - Plants, torches, saplings, short grass and the mod's ground decorations stand on the surface; snow layers, carpets
   and fallen petals lie on it. Rails, doors, beds and signs keep the ground under them level.
 - Outline, breaking cracks and aiming follow the surface. Digging and placing work on blocks as always.
@@ -107,8 +110,8 @@ default `@SDEFAULT@`). In single player the game's own setting is used.
 - **The surface:** the blocks count as full or empty, and that field is blurred over three blocks to each side. Every
   corner of the block grid that lies on the ground moves straight to where the blurred field is one half, by at most
   half a block along each axis. Each face of a block is then drawn between its four moved corners. So one face stays
-  one face: textures, tint and resource packs work as before, there are no more faces than with cubes, and no face can
-  cross another.
+  one face: textures, tint and resource packs work as before, there are no more faces than with cubes (except on tops
+  that other ground reaches over), and no face can cross another.
 - **Rock** is blurred less and moves a quarter of a block at most, except on walls.
 - **Light:** the shade of a slope comes from the smooth surface and runs evenly across the faces.
 - **Collision** is worked out against the surface itself, not against small boxes. Ground whose corners have not moved

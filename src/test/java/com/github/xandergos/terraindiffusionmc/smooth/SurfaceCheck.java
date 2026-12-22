@@ -84,6 +84,16 @@ public class SurfaceCheck {
             }
         }
 
+        // a lake in the hollows
+        int lake = 13;
+        for (int x = 0; x < N; x++) {
+            for (int z = 0; z < N; z++) {
+                for (int y = lake; y > top(x, z) && (at(x, y, z) & SmoothCells.SOLID) == 0; y--) {
+                    put(x, y, z, SmoothCells.WATER);
+                }
+            }
+        }
+
         SmoothCells cells = SurfaceCheck::at;
         SurfaceStore store = new SurfaceStore(cells);
         SurfaceView plain = SurfaceView.direct(cells);
@@ -132,6 +142,30 @@ public class SurfaceCheck {
         }
         ok(stay == 0, "walls of cobblestone and sandstone stay cubes (" + stay + " blocks do not)");
         ok(strays <= stones / 50, "stones in scree and beds in a slope are ground (" + strays + " of " + stones + " are not)");
+
+        int sunk = 0, shore = 0;
+        for (int x = 4; x < N - 4; x++) {
+            for (int z = 4; z < N - 4; z++) {
+                boolean ground = false, water = false, over = false;
+                for (int i = 0; i < 4; i++) {
+                    int c = at(x - (i & 1), lake, z - (i >> 1));
+                    ground |= (c & SmoothCells.SOLID) != 0;
+                    water |= c == SmoothCells.WATER;
+                    over |= at(x - (i & 1), lake + 1, z - (i >> 1)) != 0;
+                }
+                if (ground && water && !over) {
+                    shore++;
+                    sunk += SurfaceView.moveY(store.corner(x, lake + 1, z)) < -1 / 9.0 ? 1 : 0;
+                }
+            }
+        }
+        ok(shore > 50 && sunk == 0, "ground level with water stays above it (" + sunk + " of " + shore + " corners at the shore do not)");
+        int[] one = new int[27];
+        for (int i = 0; i < 27; i++) {
+            one[i] = i < 6 ? SOIL : i == 13 ? COBBLE : 0;
+        }
+        ok(!SurfaceShape.built((x, y, z) -> x < -1 || y < -1 || z < -1 || x > 1 || y > 1 || z > 1 ? 0 : one[(y + 1) * 9 + (z + 1) * 3 + x + 1], 0, 0, 0),
+                "a stone that lies alone at the edge of a bank is ground");
 
         double least = 9;
         for (int x = 10; x < 28; x++) {
@@ -194,7 +228,7 @@ public class SurfaceCheck {
                 double ox = x, oy = y, oz = z, mx = slide(store, c, 0, dx), mz = slide(store, c, 2, dz);
                 if (mx != dx || mz != dz) {
                     // as the game's own step up: the surface's rise, and a full step onto a cube of half height or less
-                    double nx = x, nz = z, up = c == null ? -1 : c.rise(store, ox - HALF, oy, oz - HALF, ox + HALF, oy + HIGH, oz + HALF, dx, dz, 0.6);
+                    double nx = x, nz = z, up = c == null ? -1 : c.rise(store, ox - HALF, oy, oz - HALF, ox + HALF, oy + HIGH, oz + HALF, dx, dz, SurfaceCollider.STEP);
                     if (up > 0) {
                         x = ox;
                         z = oz;

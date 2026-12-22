@@ -33,19 +33,19 @@ public final class SurfaceSection {
 
     /** Full blocks, ground, rock, soft and pinning blocks, ground that may be built, a row along x per (y, z). */
     private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], soft = new int[SIDE * SIDE], pins = new int[SIDE * SIDE],
-            thick = new int[SIDE * SIDE], mixed = new int[SIDE * SIDE];
+            thick = new int[SIDE * SIDE], mixed = new int[SIDE * SIDE], water = new int[SIDE * SIDE];
     private final int[] cubes = new int[SIDE * SIDE], others = new int[SIDE * SIDE], natural = new int[SIDE * SIDE];
     /** The corners that moved, a row along x per (y, z). */
     private final int[] moved = new int[CORNERS * CORNERS];
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
     private int[] data = new int[N * 512];
     private int count;
-    private boolean snowy, anyThick, anyMixed;
+    private boolean snowy, anyThick, anyMixed, anyWater;
     private final int[] one = new int[N], soil = new int[4], hard = new int[4];
 
     /** Forgets all blocks. */
     public void clear() {
-        snowy = anyThick = anyMixed = false;
+        snowy = anyThick = anyMixed = anyWater = false;
         Arrays.fill(full, 0);
         Arrays.fill(ground, 0);
         Arrays.fill(rock, 0);
@@ -53,6 +53,7 @@ public final class SurfaceSection {
         Arrays.fill(pins, 0);
         Arrays.fill(thick, 0);
         Arrays.fill(mixed, 0);
+        Arrays.fill(water, 0);
     }
 
     /** Sets a block, in blocks from the section's lowest corner, {@code -EDGE} to {@code 15 + EDGE}, to {@link SmoothCells} bits. */
@@ -80,6 +81,10 @@ public final class SurfaceSection {
         }
         if ((bits & SmoothCells.PINS) != 0) {
             pins[row] |= bit;
+        }
+        if ((bits & SmoothCells.WATER) != 0) {
+            water[row] |= bit;
+            anyWater = true;
         }
         snowy |= SmoothCells.snow(bits) != 0;
     }
@@ -209,6 +214,9 @@ public final class SurfaceSection {
             blur(row, x, SurfaceShape.ROCK, SurfaceShape.ROCK_SLOPE, ROCK, ROCK_SLOPE, hard);
         }
         SurfaceShape.finish(this::isFull, x, y, z, soil, hard, rocks, solids, pinned, one);
+        if (anyWater && one[1] < SurfaceShape.SHORE && shore(row, x)) {
+            one[1] = SurfaceShape.SHORE;
+        }
         if (N * (count + 1) > data.length) {
             data = Arrays.copyOf(data, data.length * 2);
         }
@@ -217,6 +225,15 @@ public final class SurfaceSection {
         if ((one[0] | one[1] | one[2]) != 0) {
             moved[y * CORNERS + z] |= 1 << x;
         }
+    }
+
+    /** As {@link SurfaceShape} asks for a corner beside the surface of water. */
+    private boolean shore(int row, int x) {
+        int any = 0;
+        for (int r = row - EDGE; r < row + EDGE; r++) {
+            any |= water[r - SIDE] & ~water[r];
+        }
+        return (any >> x & 63) != 0;
     }
 
     /** The corners of a row that moved: a bit for each x from 0 to 16. */

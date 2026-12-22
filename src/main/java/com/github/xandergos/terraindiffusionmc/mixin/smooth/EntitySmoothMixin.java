@@ -5,6 +5,7 @@ import com.github.xandergos.terraindiffusionmc.smooth.SmoothWalk;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothWalker;
 import com.github.xandergos.terraindiffusionmc.smooth.SurfaceCollider;
 import com.github.xandergos.terraindiffusionmc.smooth.SurfaceStore;
+import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -51,6 +52,9 @@ public abstract class EntitySmoothMixin implements SmoothWalker {
     @Shadow
     public abstract Level level();
 
+    @Shadow
+    public abstract float maxUpStep();
+
     @WrapMethod(method = "collide")
     private Vec3 terrainDiffusion$settle(Vec3 movement, Operation<Vec3> original) {
         SurfaceStore store = SmoothWalk.of(level(), (Entity) (Object) this);
@@ -89,16 +93,23 @@ public abstract class EntitySmoothMixin implements SmoothWalker {
         return ground.faces() == 0 ? Optional.empty() : Optional.of(ground.carrier((box.minX + box.maxX) / 2, box.minY, (box.minZ + box.maxZ) / 2));
     }
 
+    @ModifyExpressionValue(method = "collide", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/entity/Entity;maxUpStep()F"))
+    private float terrainDiffusion$high(float step) {
+        return step >= 0.5f && step < SurfaceCollider.STEP && SmoothWalk.of(level(), (Entity) (Object) this) != null ? SurfaceCollider.STEP : step;
+    }
+
     /** The game tries the edges of the shapes it bumped into; the surface has none, but it knows how high to step. */
     @WrapOperation(method = "collide", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/world/entity/Entity;collectCandidateStepUpHeights(Lnet/minecraft/world/phys/AABB;Ljava/util/List;FF)[F"))
     private float[] terrainDiffusion$slope(AABB box, List<VoxelShape> colliders, float most, float skip, Operation<float[]> original,
                                            @Local(argsOnly = true) Vec3 movement) {
+        // onto blocks as high as ever
+        float own = Math.min(most, maxUpStep());
         for (VoxelShape shape : colliders) {
             if (shape instanceof SmoothShape ground) {
                 List<VoxelShape> rest = new ArrayList<>(colliders);
                 rest.remove(shape);
-                float[] steps = original.call(box, rest, most, skip);
+                float[] steps = original.call(box, rest, own, skip);
                 double up = ground.rise(box, movement.x, movement.z, most);
                 if (up > 0) {
                     steps = Arrays.copyOf(steps, steps.length + 1);
@@ -108,7 +119,7 @@ public abstract class EntitySmoothMixin implements SmoothWalker {
                 return steps;
             }
         }
-        return original.call(box, colliders, most, skip);
+        return original.call(box, colliders, own, skip);
     }
 
     /** The game takes the block a little below the feet: the surface may be up to half a block from its own. */

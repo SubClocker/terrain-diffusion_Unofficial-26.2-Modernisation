@@ -22,8 +22,12 @@ public final class SurfaceCollider {
     static final double SLACK = 1.0e-6;
     /** The steepest ground to walk up: this much up per block along. */
     public static final double STEEPEST = 1.75;
+    /** How high those step who can step at all, on the surface: the steps that rock keeps are higher than the game's own. */
+    public static final float STEP = 0.8f;
     /** How far ahead to look whether a steep face is only a low ledge. */
     private static final double LEDGE = 0.5;
+    /** How far ahead to look whether it is one step of a slope of rock, which keeps its steps, and how high the ground may be there. */
+    private static final double STAIR = 1, STAIR_HIGH = 1.25;
     /** The same as the upward part of the ground's direction. */
     private static final double FLATTEST = 1 / Math.sqrt(1 + STEEPEST * STEEPEST);
     /** Corners of the faces down, up, north, south, west, east, seen from outside against the clock. */
@@ -472,15 +476,26 @@ public final class SurfaceCollider {
         double way = Math.sqrt(dx * dx + dz * dz);
         if (normal < FLATTEST && up > STEEPEST * way + 0.01) {
             // is that all of it, or the foot of a wall?
-            double ax = dx / way * LEDGE, az = dz / way * LEDGE;
-            double lx = minX + wx + Math.min(0, ax), lz = minZ + wz + Math.min(0, az), hx = maxX - wx + Math.max(0, ax), hz = maxZ - wz + Math.max(0, az);
-            SurfaceCollider ahead = way < 1.0e-6 ? null : store != null && holds(store, lx, minY, lz, hx, minY + most + 1, hz) ? this
-                    : near(view, lx, minY, lz, hx, minY + most + 1, hz, true);
-            if (ahead == null || ahead.top(lx - ahead.ox, lz - ahead.oz, hx - ahead.ox, hz - ahead.oz, minY - ahead.oy, minY - ahead.oy + most + 1) + ahead.oy > minY + most) {
+            if (way < 1.0e-6) {
+                return -1;
+            }
+            double ax = dx / way, az = dz / way;
+            double lx = minX + wx, lz = minZ + wz, hx = maxX - wx, hz = maxZ - wz;
+            if (!lower(view, lx, lz, hx, hz, ax * LEDGE, az * LEDGE, minY, most) && !lower(view, lx, lz, hx, hz, ax * STAIR, az * STAIR, minY, STAIR_HIGH)) {
                 return -1;
             }
         }
         return up + SLACK;
+    }
+
+    /** Whether the ground on a way is there, and nowhere higher than {@code most} over y. */
+    private boolean lower(SurfaceView view, double x0, double z0, double x1, double z1, double dx, double dz, double y, double most) {
+        x0 += Math.min(0, dx);
+        z0 += Math.min(0, dz);
+        x1 += Math.max(0, dx);
+        z1 += Math.max(0, dz);
+        SurfaceCollider c = store != null && holds(store, x0, y, z0, x1, y + most + 1, z1) ? this : near(view, x0, y, z0, x1, y + most + 1, z1, true);
+        return c != null && c.top(x0 - c.ox, z0 - c.oz, x1 - c.ox, z1 - c.oz, y - c.oy, y - c.oy + most + 1) + c.oy <= y + most;
     }
 
     /** The highest ground facing up within a rectangle, of the faces that reach into the heights between. */

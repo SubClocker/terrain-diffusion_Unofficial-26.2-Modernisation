@@ -30,9 +30,6 @@ import java.util.function.Predicate;
  * of the smooth surface. For one thread; prepared for one block at a time.
  */
 final class SmoothFaces implements QuadTransform {
-    /** Water fills its block to here. */
-    private static final float WATER = 8f / 9f;
-
     /**
      * What to paint a block with that grass or the like grows on. Null for any other block.
      *
@@ -48,7 +45,7 @@ final class SmoothFaces implements QuadTransform {
     private final int[] out = new int[SurfaceShape.VALUES];
     private final int[] seen = new int[6];
     private final float[] px = new float[4], py = new float[4], pz = new float[4], w = new float[8];
-    private final float[] mx = new float[4], my = new float[4], mz = new float[4], dark = new float[4];
+    private final float[] mx = new float[4], my = new float[4], mz = new float[4], dark = new float[4], shoreline = new float[4];
 
     private BlockPos pos;
     private CardinalLighting lighting;
@@ -62,6 +59,8 @@ final class SmoothFaces implements QuadTransform {
     /** 0: as the block has it; 1: turf all over; 2: soil or the wall's rock all over; 3: the wall's rock under the fringe of the turf. By side. */
     private final int[] paint = new int[6];
     private int wear;
+    /** Cuts the block's top where other ground reaches over it. */
+    final GroundBorder border = new GroundBorder();
 
     /**
      * Reads the corners of the block at pos, whose cube starts at (x, y, z) from there.
@@ -96,6 +95,7 @@ final class SmoothFaces implements QuadTransform {
         java.util.Arrays.fill(paint, 0);
         turf = null;
         stone = null;
+        border.clear();
         return moved;
     }
 
@@ -127,6 +127,7 @@ final class SmoothFaces implements QuadTransform {
         }
         java.util.Arrays.fill(paint, 0);
         turf = null;
+        border.clear();
         return moved;
     }
 
@@ -232,11 +233,12 @@ final class SmoothFaces implements QuadTransform {
             // the renderer asks this too, but only after the quad has lost its face here
             return false;
         }
-        Direction face = q.cullFace() != null ? q.cullFace() : q.lightFace();
+        boolean piece = border.emitting();
+        Direction face = piece ? Direction.UP : q.cullFace() != null ? q.cullFace() : q.lightFace();
         int k = face.ordinal();
-        boolean first = seen[k]++ == 0;
+        boolean first = !piece && seen[k]++ == 0;
         // the block's own top is turf already
-        boolean painted = paint[k] != 0 && !(k == 1 && paint[k] == 1 && wear == -1 && !turf.other);
+        boolean painted = !piece && paint[k] != 0 && !(k == 1 && paint[k] == 1 && wear == -1 && !turf.other);
         if (painted && !first && paint[k] != 3) {
             // one picture all over in place of the block's own layers
             return false;
@@ -252,6 +254,10 @@ final class SmoothFaces implements QuadTransform {
             }
             q.tintIndex(grown && wear == -1 ? turf.tint : -1);
             q.chunkLayer(ChunkSectionLayer.SOLID);
+        }
+        if (k == 1 && !piece && border.keep(q)) {
+            // drawn in pieces afterwards
+            return false;
         }
         boolean apart = DetailVertexData.available();
         DetailVertexData data = apart ? DetailVertexData.ofThread() : null;
@@ -329,30 +335,53 @@ final class SmoothFaces implements QuadTransform {
         return s;
     }
 
-    /** Draws the water of the blocks beside also in this one, where its ground dips below it: the shore is then where both meet. */
+    /**
+     * Draws the water of the blocks beside also in this one, where its side recedes from them: the shore is then where both meet.
+     * Its corners lie as high as those of the water they touch.
+     */
     void water(SmoothSections s, QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos) {
-        if (Math.min(Math.min(dy[2], dy[3]), Math.min(dy[6], dy[7])) >= WATER - 1 || !s.anyWater()) {
+        if (!s.anyWater()) {
             return;
         }
-        int x = pos.getX(), y = pos.getY(), z = pos.getZ();
-        boolean near = false;
-        for (int a = -2; a <= 2 && !near; a++) {
-            for (int b = -2; b <= 2 && !near; b++) {
-                near = s.waterTop(x + a, y, z + b);
+        boolean moved = false;
+        for (int i = 0; i < 8; i++) {
+            moved |= dx[i] != 0 || dz[i] != 0;
+        }
+        if (!moved) {
+            return;
+        }
+        int x = pos.getX(), y = pos.getY(), z = pos.getZ(), light = -1;
+        float mean = 0;
+        int known = 0;
+        for (int i = 0; i < 4; i++) {
+            float h = s.waterHeight(x + (i >> 1), y, z + (i == 1 || i == 2 ? 1 : 0));
+            shoreline[i] = h;
+            if (h > 0) {
+                mean += h;
+                known++;
             }
         }
-        if (!near) {
+        if (known == 0) {
+            return;
+        }
+        mean /= known;
+        for (int i = 0; i < 9 && light == -1; i++) {
+            int a = x + i % 3 - 1, b = z + i / 3 - 1;
+            if (s.waterTop(a, y, b)) {
+                light = LightCoordsUtil.getLightCoords(level, new BlockPos(a, y + 1, b));
+            }
+        }
+        if (light == -1) {
+            // deep under the surface
             return;
         }
         BlockState water = Fluids.WATER.defaultFluidState().createLegacyBlock();
         FluidModel model = Minecraft.getInstance().getModelManager().getFluidStateModelSet().get(water.getFluidState());
         TextureAtlasSprite sprite = model.stillMaterial().sprite();
         int colour = 0xFF000000 | (model.tintSource() != null ? BiomeColors.getAverageWaterColor(level, pos) : 0xFFFFFF);
-        BlockPos above = pos.above();
-        int light = LightCoordsUtil.getLightCoords(level, above);
         for (int i = 0; i < 4; i++) {
             float u = i < 2 ? 0 : 1, v = i == 0 || i == 3 ? 0 : 1;
-            emitter.pos(i, u, WATER - 0.001f, v);
+            emitter.pos(i, u, (shoreline[i] > 0 ? shoreline[i] : mean) - 0.001f, v);
             emitter.uv(i, sprite.getU(u), sprite.getV(v));
             emitter.color(i, colour);
             emitter.lightmap(i, light);

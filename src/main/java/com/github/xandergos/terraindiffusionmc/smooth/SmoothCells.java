@@ -29,6 +29,9 @@ public interface SmoothCells {
     /** Goes with {@link #THICK}: a thing made of nothing but such blocks is built however thick it is (cobblestone). */
     int MIXED = 1024;
 
+    /** Holds water, still or flowing: ground beside its surface stays above it. */
+    int WATER = 2048;
+
     /** The snow in the bits of a block, 0 to 7. */
     static int snow(int bits) {
         return bits / SNOW & 7;

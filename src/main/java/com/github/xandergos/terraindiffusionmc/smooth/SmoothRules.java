@@ -19,6 +19,7 @@ import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.VineBlock;
 import net.minecraft.world.level.block.WallTorchBlock;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluids;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -64,7 +65,7 @@ public final class SmoothRules {
         SmoothState s = (SmoothState) (Object) state;
         int known = s.terrainDiffusion$smooth(), now = round;
         if (known >>> 12 != now) {
-            known = now << 12 | find(state);
+            known = now << 12 | find(state) | (Fluids.WATER.isSame(state.getFluidState().getType()) ? SmoothCells.WATER : 0);
             s.terrainDiffusion$smooth(known);
         }
         return known & 0xFFF;

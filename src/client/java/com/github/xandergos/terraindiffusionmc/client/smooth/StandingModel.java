@@ -35,16 +35,27 @@ final class StandingModel extends WrapperBlockStateModel {
     public void emitQuads(QuadEmitter emitter, BlockAndTintGetter level, BlockPos pos, BlockState state, RandomSource random,
                           Predicate<Direction> cullTest) {
         SmoothSections s;
+        Predicate<Direction> cull = cullTest;
+        if (lies && FoliageDetail.building(level) && (s = SmoothSections.of(level)) != null) {
+            // the ground beside may lie lower than its cube: only the same layer going on hides a side
+            SmoothSections around = s;
+            cull = d -> d == null || d.getAxis().isVertical() ? cullTest.test(d) : goesOn(around, pos, state, d);
+        }
         if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || (SmoothRules.bits(state) & (SmoothCells.SOLID | SmoothCells.PINS)) != 0
-                || !FoliageDetail.building(level) || (s = SmoothSections.of(level)) == null || !push(emitter, s, level, pos, state, cullTest)) {
+                || !FoliageDetail.building(level) || (s = SmoothSections.of(level)) == null || !push(emitter, s, level, pos, state, cull)) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
         try {
-            super.emitQuads(emitter, level, pos, state, random, cullTest);
+            super.emitQuads(emitter, level, pos, state, random, cull);
         } finally {
             emitter.popTransform();
         }
+    }
+
+    private static boolean goesOn(SmoothSections s, BlockPos pos, BlockState state, Direction side) {
+        BlockState b = s.state(pos.getX() + side.getStepX(), pos.getY(), pos.getZ() + side.getStepZ());
+        return b == null || b.is(state.getBlock());
     }
 
     /** Makes the quads to come follow the ground; false if they stay where they are. */

@@ -214,6 +214,28 @@ final class SmoothSections implements SmoothCells {
         return over == null || !over.getFluidState().is(FluidTags.WATER);
     }
 
+    /** How high the game draws the water's surface at a corner of the grid, in the blocks above y; 0 if none of the four blocks around holds water. */
+    float waterHeight(int x, int y, int z) {
+        float sum = 0;
+        int n = 0;
+        for (int i = 0; i < 4; i++) {
+            int cx = x - (i & 1), cz = z - (i >> 1);
+            BlockState c = state(cx, y, cz);
+            if (c == null || !c.getFluidState().is(FluidTags.WATER)) {
+                continue;
+            }
+            if (!waterTop(cx, y, cz)) {
+                return 1;
+            }
+            float h = c.getFluidState().getOwnHeight();
+            // as the game weighs them: full ones count most
+            int w = h >= 0.8f ? 10 : 1;
+            sum += h * w;
+            n += w;
+        }
+        return n == 0 ? 0 : sum / n;
+    }
+
     /** Whether there is any water in this section or beside it. */
     boolean anyWater() {
         if (water < 0) {

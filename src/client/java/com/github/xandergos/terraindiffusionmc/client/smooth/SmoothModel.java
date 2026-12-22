@@ -11,8 +11,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.BiomeColors;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags;
 import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.tags.BlockTags;
@@ -22,6 +25,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jspecify.annotations.Nullable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.function.Predicate;
 
 /** The model of a full block or of leaves, drawn as part of the smooth surface where the block is natural ground or belongs to a crown. */
@@ -31,6 +36,8 @@ final class SmoothModel extends WrapperBlockStateModel {
 
     /** For blocks with something growing on their top. */
     private final SmoothFaces.@Nullable Turf turf;
+    /** The picture of the block's top; looked up when other ground beside it asks. */
+    private volatile @Nullable TextureAtlasSprite top;
 
     SmoothModel(BlockStateModel wrapped, SmoothFaces.@Nullable Turf turf) {
         super(wrapped);
@@ -52,7 +59,8 @@ final class SmoothModel extends WrapperBlockStateModel {
         boolean moved = faces.prepare(s, level, pos, bits, cullTest);
         boolean soil = turf != null || state.is(BlockTags.DIRT);
         // beside built blocks and trunks the ground keeps its steps; their sides are turf all the same
-        if (!moved && !(soil && faces.sideShows())) {
+        boolean seam = (bits & SmoothCells.GROUND) != 0 && !cullTest.test(Direction.UP) && borders(faces.border, s, level, pos, state);
+        if (!moved && !seam && !(soil && faces.sideShows())) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
@@ -63,7 +71,7 @@ final class SmoothModel extends WrapperBlockStateModel {
                 faces.paint(snowy(state) ? snow(turf) : turf, true, stone);
             } else {
                 Over over = above(s, pos);
-                if (over == null && !moved && stone == null) {
+                if (over == null && !moved && !seam && stone == null) {
                     super.emitQuads(emitter, level, pos, state, random, cullTest);
                     return;
                 }
@@ -79,12 +87,71 @@ final class SmoothModel extends WrapperBlockStateModel {
         emitter.pushTransform(faces);
         try {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
+            if (seam) {
+                faces.border.emit(emitter);
+            }
         } finally {
             emitter.popTransform();
         }
         if ((bits & SmoothCells.LEAF) == 0) {
             faces.water(s, emitter, level, pos);
         }
+    }
+
+    /** Finds the ground beside this block's top that reaches a little over it: grass over sand, sand over rock. False if there is none. */
+    private static boolean borders(GroundBorder border, SmoothSections s, BlockAndTintGetter level, BlockPos pos, BlockState state) {
+        int own = -1;
+        boolean any = false;
+        for (int side = 0; side < 4; side++) {
+            int x = pos.getX() + GroundBorder.X[side], y = pos.getY(), z = pos.getZ() + GroundBorder.Z[side];
+            BlockState b = s.state(x, y, z), over = s.state(x, y + 1, z);
+            if (over != null && (SmoothRules.bits(over) & SmoothCells.SOLID) != 0) {
+                // a step up
+                b = over;
+                over = s.state(x, ++y + 1, z);
+                if (over != null && (SmoothRules.bits(over) & SmoothCells.SOLID) != 0) {
+                    continue;
+                }
+            }
+            if (b == null || b.getBlock() == state.getBlock() || (SmoothRules.bits(b) & SmoothCells.GROUND) == 0) {
+                continue;
+            }
+            if (own == -1) {
+                own = rank(state);
+            }
+            int other = rank(b);
+            if (other <= own || !(model(b) instanceof SmoothModel m)) {
+                continue;
+            }
+            SmoothFaces.Turf t = m.turf == null || !snowy(b) ? m.turf : snow(m.turf);
+            TextureAtlasSprite sprite = t != null ? t.top() : m.top();
+            int colour = t != null && t.tint() >= 0 && b.is(Blocks.GRASS_BLOCK) ? BiomeColors.getAverageGrassColor(level, new BlockPos(x, y, z)) | 0xFF000000 : -1;
+            border.add(side, pos, sprite, colour, other);
+            any = true;
+        }
+        return any;
+    }
+
+    /** Which of two kinds of ground reaches over the other where they meet: what grows over what is loose, that over soil, rock under all. */
+    private static int rank(BlockState state) {
+        int kind = model(state) instanceof SmoothModel m && m.turf != null || state.is(Blocks.MOSS_BLOCK) || state.is(Blocks.PALE_MOSS_BLOCK) ? 3
+                : (SmoothRules.bits(state) & SmoothCells.ROCK) != 0 ? 0 : state.is(BlockTags.DIRT) ? 1 : 2;
+        return kind << 24 | BuiltInRegistries.BLOCK.getId(state.getBlock());
+    }
+
+    private TextureAtlasSprite top() {
+        TextureAtlasSprite s = top;
+        if (s == null) {
+            List<BlockStateModelPart> parts = new ArrayList<>();
+            collectParts(RandomSource.create(42L), parts);
+            for (BlockStateModelPart part : parts) {
+                for (BakedQuad q : part.getQuads(Direction.UP)) {
+                    s = q.materialInfo().sprite();
+                }
+            }
+            top = s = s == null ? particleMaterial().sprite() : s;
+        }
+        return s;
     }
 
     /** The turf close over this soil, which wears it too where the slope is not steep: a high step shows no band of soil. Null if there is none. */

@@ -29,6 +29,8 @@ public final class SurfaceShape {
     public static final int VALUES = 8;
     /** The largest move of a corner of rock: edges get a bevel, and a boulder keeps its height. */
     private static final int ROCK_MOST = UNIT / 4;
+    /** How far ground may sink that is level with water within {@link #REACH} blocks: the water's surface lies deeper. */
+    static final int SHORE = -UNIT / 13;
     /** The most a corner moves into ground that is one block thick. */
     private static final int THIN = UNIT / 4;
     /** Weights of the six blocks across a corner along each axis, for soil and for rock, and how the blur changes along the axis. */
@@ -82,6 +84,24 @@ public final class SurfaceShape {
         blur(full, x, y, z, SOIL, SOIL_SLOPE, soil);
         blur(full, x, y, z, ROCK, ROCK_SLOPE, hard);
         finish(full, x, y, z, soil, hard, rock, solid, pinned, out);
+        if (out[1] < SHORE && shore(cells, x, y, z)) {
+            out[1] = SHORE;
+        }
+    }
+
+    /**
+     * Whether the surface of water lies beside the blocks under a corner. Ground at a shore would sink below it far inland, and the
+     * water, cut by ground that is almost level, would end in spikes and puddles. So the shore stays above it, and slopes down from there.
+     */
+    private static boolean shore(SmoothCells cells, int x, int y, int z) {
+        for (int a = -REACH; a < REACH; a++) {
+            for (int b = -REACH; b < REACH; b++) {
+                if ((cells.at(x + a, y - 1, z + b) & SmoothCells.WATER) != 0 && (cells.at(x + a, y, z + b) & SmoothCells.WATER) == 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     /**
@@ -119,7 +139,7 @@ public final class SurfaceShape {
 
     /** Of the 27 blocks around and including one: whether so much is natural ground, and so little like that one, that it just lies there. */
     static boolean lump(int natural, int thick) {
-        return natural >= 9 && natural > 3 * (thick - 1);
+        return natural >= (thick == 1 ? 4 : 9) && natural > 3 * (thick - 1);
     }
 
     private static void blur(Full full, int x, int y, int z, int[] weight, int[] slope, int[] sum) {
