@@ -115,7 +115,8 @@ default `off`). In single player the game's own setting is used.
 
 ## Other mods
 
-- **Sodium**, **Iris**: not tried yet.
+- **Sodium**: works, seen with version 0.9.2: hills, a beach and a river bank without holes.
+- **Iris** and shader packs: Iris was running beside it, but no shader pack has been tried yet.
 - **Lithium**: two of its options replace the parts of the game this needs (`mixin.entity.collisions.movement` and
   `mixin.entity.collisions.intersection`). They are switched off, and the log says so once.
 - **Distant Horizons** and **Voxy**: not tried yet. They draw the far terrain as blocks, so by the way the surface is
@@ -123,7 +124,22 @@ default `off`). In single player the game's own setting is used.
 
 ## What it costs
 
-@COSTS@
+Measured in the game over 137 sections of a wooded coast (fastest of ten rounds, game's own renderer, other programs
+running beside it):
+
+| | Building a section |
+|---|---|
+| Cubes | 1.18 ms |
+| Smooth | 1.37 ms (1.16 times) |
+| Smooth with *Ragged Borders* | 1.53 ms (1.29 times) |
+| Cubes with [short grass and shaggy leaves](Grass-and-Leaves.md) | 1.37 ms |
+| Smooth with *Ragged Borders*, short grass and shaggy leaves | 1.69 ms (1.23 times the cubes with grass) |
+
+- **Drawing:** the smooth surface has as many faces as the cubes had; the borders add about a fifth where the ground is made of many
+  kinds of blocks. The effect on frames per second has not been measured on a real graphics card.
+- **Walking:** 200 animals on slopes cost the server about 0.6 to 0.8 ms more in each tick of 50 ms, on level ground
+  less than 0.1 ms.
+- Switched off, the game builds the ground as before.
 
 ## How it works
 
