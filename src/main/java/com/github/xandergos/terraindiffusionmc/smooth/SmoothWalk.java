@@ -39,6 +39,58 @@ public final class SmoothWalk {
         return context instanceof EntityCollisionContext e ? e.getEntity() : null;
     }
 
+    /** How far beyond what is asked for the ground around someone is gathered: the way of a few ticks. */
+    private static final double MARGIN = 0.4;
+
+    /** The surface within a box and around it, for one that moves there. Null where all ground is cubes. */
+    public static @Nullable SurfaceCollider ground(SurfaceStore store, Entity who, AABB box) {
+        SmoothWalker walker = (SmoothWalker) who;
+        SurfaceCollider known = walker.terrainDiffusion$ground();
+        if (known == null || !known.holds(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ)) {
+            AABB own = who.getBoundingBox();
+            boolean slow = box.getXsize() < own.getXsize() + 1 && box.getYsize() < own.getYsize() + 1.5 && box.getZsize() < own.getZsize() + 1
+                    && own.getXsize() < 3 && box.intersects(own.inflate(0.5));
+            if (slow) {
+                own = box.minmax(own);
+                known = SurfaceCollider.keep(store, own.minX - MARGIN, own.minY - MARGIN, own.minZ - MARGIN,
+                        own.maxX + MARGIN, own.maxY + who.maxUpStep() + 0.1, own.maxZ + MARGIN);
+                walker.terrainDiffusion$ground(known);
+            } else {
+                known = SurfaceCollider.keep(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ);
+            }
+        }
+        return known.any() ? known : null;
+    }
+
+    /**
+     * The surface within a box, if it is all that is there to bump into; null if there may be something else: then the game
+     * has to look for itself.
+     */
+    public static @Nullable SurfaceCollider alone(@Nullable SurfaceStore store, @Nullable Entity who, AABB box) {
+        SurfaceCollider ground = store == null || who == null || who.noPhysics ? null : ground(store, who, box);
+        return ground != null && ground.alone(who.level()) && !who.level().getWorldBorder().isInsideCloseToBorder(who, box) ? ground : null;
+    }
+
+    /** A move against the surface alone, as the game does it: along one axis after the other. */
+    public static Vec3 move(SurfaceStore store, SurfaceCollider ground, Vec3 by, AABB box) {
+        double x = 0, y = 0, z = 0;
+        if (by.y != 0) {
+            y = ground.slide(1, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, by.y);
+            if (by.y < 0) {
+                store.sunk = Math.max(store.sunk, ground.sunk());
+            }
+        }
+        boolean last = Math.abs(by.x) < Math.abs(by.z);
+        for (int i = 0; i < 2; i++) {
+            if (last == (i == 1)) {
+                x = by.x == 0 ? 0 : ground.slide(0, box.minX, box.minY + y, box.minZ + z, box.maxX, box.maxY + y, box.maxZ + z, by.x);
+            } else {
+                z = by.z == 0 ? 0 : ground.slide(2, box.minX + x, box.minY + y, box.minZ, box.maxX + x, box.maxY + y, box.maxZ, by.z);
+            }
+        }
+        return new Vec3(x, y, z);
+    }
+
     /** Whether there is ground that is no longer a cube within reach of a box. */
     public static boolean near(SurfaceStore store, AABB box) {
         // with snow on it the surface reaches higher
@@ -57,9 +109,9 @@ public final class SmoothWalk {
                 || SmoothRules.lies(state) && store.open(pos.getX(), pos.getY() - 1, pos.getZ()) >= 0;
     }
 
-    /** The surface within a box as something to bump into; null if there is none. */
-    public static @Nullable SmoothShape shape(SurfaceStore store, AABB box) {
-        SurfaceCollider ground = SurfaceCollider.near(store, box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ, true);
+    /** The surface within a box as something to bump into; null where all ground is cubes. */
+    public static @Nullable SmoothShape shape(SurfaceStore store, Entity who, AABB box) {
+        SurfaceCollider ground = ground(store, who, box);
         return ground == null ? null : new SmoothShape(ground, store, box);
     }
 
@@ -88,10 +140,13 @@ public final class SmoothWalk {
             return got;
         }
         double down = SurfaceCollider.STEEPEST * Math.sqrt(got.x * got.x + got.z * got.z) + 0.05;
-        if (!near(store, who.getBoundingBox().move(got).expandTowards(0, -down, 0))) {
+        AABB there = who.getBoundingBox().move(got);
+        SurfaceCollider ground = ground(store, who, there.expandTowards(0, -down, 0));
+        if (ground == null) {
             return got;
         }
-        double fall = free(who, got, -down);
+        double fall = ground.alone(who.level()) ? ground.slide(1, there.minX, there.minY, there.minZ, there.maxX, there.maxY, there.maxZ, -down)
+                : free(who, got, -down);
         return fall > -down ? new Vec3(got.x, got.y + fall, got.z) : got;
     }
 

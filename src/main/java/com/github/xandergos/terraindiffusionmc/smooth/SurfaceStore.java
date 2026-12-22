@@ -37,6 +37,8 @@ public final class SurfaceStore extends SurfaceView {
     private Corners last;
     /** How deep a box was in the ground when it last tried to move down; for whoever moves it, who sets it back to 0. */
     double sunk;
+    /** Goes up with each change of the ground anywhere in the level. */
+    private int version;
 
     /** Reads the blocks of a section and those around it. */
     @FunctionalInterface
@@ -157,6 +159,7 @@ public final class SurfaceStore extends SurfaceView {
 
     /** A block has changed. */
     public void changed(int x, int y, int z) {
+        version++;
         if (kept.isEmpty()) {
             return;
         }
@@ -174,6 +177,7 @@ public final class SurfaceStore extends SurfaceView {
 
     /** All blocks of a chunk have come, gone or changed. */
     public void changedChunk(int x, int z) {
+        version++;
         for (LongIterator keys = kept.keySet().iterator(); keys.hasNext(); ) {
             long key = keys.nextLong();
             if (Math.abs((int) (key >> 42) - x) <= 1 && Math.abs((int) (key << 22 >> 42) - z) <= 1) {
@@ -190,8 +194,13 @@ public final class SurfaceStore extends SurfaceView {
 
     /** Forgets everything. */
     public void clear() {
+        version++;
         kept.clear();
         last = null;
+    }
+
+    int version() {
+        return version;
     }
 
     /** Sections kept now. */

@@ -6,6 +6,7 @@ import com.github.xandergos.terraindiffusionmc.smooth.SurfaceStore;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockCollisions;
 import net.minecraft.world.level.CollisionGetter;
 import net.minecraft.world.level.block.state.BlockState;
@@ -51,10 +52,12 @@ public abstract class BlockCollisionsSmoothMixin<T> {
             at = @At("TAIL"))
     private void terrainDiffusion$find(CollisionGetter level, CollisionContext context, AABB box, boolean suffocating,
                                        BiFunction<BlockPos.MutableBlockPos, VoxelShape, T> result, CallbackInfo ci) {
-        SurfaceStore store = SmoothWalk.of(level, SmoothWalk.who(context));
-        if (store != null && SmoothWalk.near(store, box)) {
+        Entity who = SmoothWalk.who(context);
+        SurfaceStore store = SmoothWalk.of(level, who);
+        SmoothShape ground = store == null ? null : SmoothWalk.shape(store, who, box);
+        if (ground != null) {
             terrainDiffusion$store = store;
-            terrainDiffusion$ground = suffocating ? null : SmoothWalk.shape(store, box);
+            terrainDiffusion$ground = suffocating || ground.ground().faces() == 0 ? null : ground;
         }
     }
 

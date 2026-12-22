@@ -2,6 +2,8 @@ package com.github.xandergos.terraindiffusionmc.mixin.smooth;
 
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothShape;
 import com.github.xandergos.terraindiffusionmc.smooth.SmoothWalk;
+import com.github.xandergos.terraindiffusionmc.smooth.SmoothWalker;
+import com.github.xandergos.terraindiffusionmc.smooth.SurfaceCollider;
 import com.github.xandergos.terraindiffusionmc.smooth.SurfaceStore;
 import com.llamalad7.mixinextras.injector.ModifyReturnValue;
 import com.llamalad7.mixinextras.injector.wrapmethod.WrapMethod;
@@ -14,8 +16,10 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.phys.shapes.VoxelShape;
+import org.jspecify.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -27,7 +31,20 @@ import java.util.Optional;
 
 /** Walking on the smooth ground: up a slope without jumping, down it without leaving it. */
 @Mixin(Entity.class)
-public abstract class EntitySmoothMixin {
+public abstract class EntitySmoothMixin implements SmoothWalker {
+    @Unique
+    private @Nullable SurfaceCollider terrainDiffusion$ground;
+
+    @Override
+    public @Nullable SurfaceCollider terrainDiffusion$ground() {
+        return terrainDiffusion$ground;
+    }
+
+    @Override
+    public void terrainDiffusion$ground(@Nullable SurfaceCollider ground) {
+        terrainDiffusion$ground = ground;
+    }
+
     @Shadow
     public Optional<BlockPos> mainSupportingBlockPos;
 
@@ -42,6 +59,34 @@ public abstract class EntitySmoothMixin {
         }
         store.forgetSunk();
         return SmoothWalk.settle(store, (Entity) (Object) this, movement, original.call(movement));
+    }
+
+    /** Where there is nothing but the surface, it answers at once: the search for blocks is most of the cost of a move. */
+    @WrapOperation(method = "collide", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/Entity;collideBoundingBox(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/AABB;Lnet/minecraft/world/level/Level;Ljava/util/List;)Lnet/minecraft/world/phys/Vec3;"))
+    private Vec3 terrainDiffusion$move(Entity self, Vec3 movement, AABB box, Level level, List<VoxelShape> others, Operation<Vec3> original) {
+        SurfaceStore store = others.isEmpty() ? SmoothWalk.of(level, self) : null;
+        SurfaceCollider ground = SmoothWalk.alone(store, self, box.expandTowards(movement));
+        return ground == null ? original.call(self, movement, box, level, others) : SmoothWalk.move(store, ground, movement, box);
+    }
+
+    @WrapOperation(method = "collide", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/entity/Entity;collectCollidersIgnoringWorldBorder(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/level/Level;Ljava/util/List;Lnet/minecraft/world/phys/AABB;)Ljava/util/List;"))
+    private List<VoxelShape> terrainDiffusion$step(Entity self, Level level, List<VoxelShape> others, AABB box, Operation<List<VoxelShape>> original) {
+        SurfaceStore store = others.isEmpty() ? SmoothWalk.of(level, self) : null;
+        SurfaceCollider ground = SmoothWalk.alone(store, self, box);
+        return ground == null ? original.call(self, level, others, box) : List.of(new SmoothShape(ground, store, box));
+    }
+
+    @WrapOperation(method = "checkSupportingBlock", at = @At(value = "INVOKE",
+            target = "Lnet/minecraft/world/level/Level;findSupportingBlock(Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;)Ljava/util/Optional;"))
+    private Optional<BlockPos> terrainDiffusion$carrier(Level level, Entity self, AABB box, Operation<Optional<BlockPos>> original) {
+        SurfaceStore store = SmoothWalk.of(level, self);
+        SurfaceCollider ground = SmoothWalk.alone(store, self, box);
+        if (ground == null) {
+            return original.call(level, self, box);
+        }
+        return ground.faces() == 0 ? Optional.empty() : Optional.of(ground.carrier((box.minX + box.maxX) / 2, box.minY, (box.minZ + box.maxZ) / 2));
     }
 
     /** The game tries the edges of the shapes it bumped into; the surface has none, but it knows how high to step. */

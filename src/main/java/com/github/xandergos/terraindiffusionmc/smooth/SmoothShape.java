@@ -18,7 +18,7 @@ public final class SmoothShape extends VoxelShape {
     private final AABB box;
 
     /** @param box what was asked about; the shape is empty if the surface does not pass through it */
-    SmoothShape(SurfaceCollider ground, SurfaceStore store, AABB box) {
+    public SmoothShape(SurfaceCollider ground, SurfaceStore store, AABB box) {
         super(BitSetDiscreteVoxelShape.withFilledBounds(1, 1, 1, 0, 0, 0, 1, 1, 1));
         this.ground = ground;
         this.store = store;

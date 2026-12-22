@@ -1,6 +1,9 @@
 package com.github.xandergos.terraindiffusionmc.smooth;
 
 import org.joml.Vector3f;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Arrays;
@@ -18,7 +21,7 @@ public final class SurfaceCollider {
     /** Slack for boxes that touch the ground. */
     static final double SLACK = 1.0e-6;
     /** The steepest ground to walk up: this much up per block along. */
-    public static final double STEEPEST = 1.2;
+    public static final double STEEPEST = 1.75;
     /** How far ahead to look whether a steep face is only a low ledge. */
     private static final double LEDGE = 0.5;
     /** The same as the upward part of the ground's direction. */
@@ -44,6 +47,14 @@ public final class SurfaceCollider {
     private double sunk;
     private int hit;
 
+    /** For one that is kept: what it holds the faces of, and since when. */
+    private @Nullable SurfaceStore store;
+    private int version;
+    private boolean any;
+    /** Whether nothing else is there to bump into: 1 yes, -1 no, 0 not known yet. */
+    private int alone;
+    private double fromX, fromY, fromZ, toX, toY, toZ;
+
     private SurfaceCollider(int x, int y, int z) {
         ox = x;
         oy = y;
@@ -66,6 +77,12 @@ public final class SurfaceCollider {
         if (view instanceof SurfaceStore store && !store.anyShaped(x0, y0, z0, x1, y1, z1)) {
             return null;
         }
+        SurfaceCollider c = gather(view, x0, y0, z0, x1, y1, z1, minX, minY, minZ, maxX, maxY, maxZ, snow);
+        return c.count == 0 ? null : c;
+    }
+
+    private static SurfaceCollider gather(SurfaceView view, int x0, int y0, int z0, int x1, int y1, int z1,
+                                          double minX, double minY, double minZ, double maxX, double maxY, double maxZ, boolean snow) {
         SurfaceCollider c = new SurfaceCollider(x0, y0, z0);
         float ax = (float) (minX - x0 - SLACK), ay = (float) (minY - y0 - SLACK), az = (float) (minZ - z0 - SLACK);
         float bx = (float) (maxX - x0 + SLACK), by = (float) (maxY - y0 + SLACK), bz = (float) (maxZ - z0 + SLACK);
@@ -79,7 +96,81 @@ public final class SurfaceCollider {
                 }
             }
         });
-        return c.count == 0 ? null : c;
+        return c;
+    }
+
+    /** The ground with its snow within these bounds, to be kept as long as {@link #holds} says so. */
+    static SurfaceCollider keep(SurfaceStore store, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        int x0 = floor(minX - 0.5), y0 = floor(minY - 1.4), z0 = floor(minZ - 0.5);
+        int x1 = floor(maxX + 0.5), y1 = floor(maxY + 0.5), z1 = floor(maxZ + 0.5);
+        boolean any = store.anyShaped(x0, y0, z0, x1, y1, z1);
+        SurfaceCollider c = any ? gather(store, x0, y0, z0, x1, y1, z1, minX, minY, minZ, maxX, maxY, maxZ, true) : new SurfaceCollider(0, 0, 0);
+        c.any = any;
+        c.store = store;
+        c.version = store.version();
+        c.fromX = minX;
+        c.fromY = minY;
+        c.fromZ = minZ;
+        c.toX = maxX;
+        c.toY = maxY;
+        c.toZ = maxZ;
+        return c;
+    }
+
+    /** Whether there is ground here that is no longer a cube, be its faces near enough or not. */
+    boolean any() {
+        return any;
+    }
+
+    /**
+     * Whether the surface is all that a block can put in the way here: no cubes but those it covers, no fence, no crown.
+     * Looked up once, for one that is kept.
+     */
+    boolean alone(BlockGetter level) {
+        if (alone == 0) {
+            alone = store != null && onlySurface(level) ? 1 : -1;
+        }
+        return alone > 0;
+    }
+
+    private boolean onlySurface(BlockGetter level) {
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        // a fence reaches half a block out of its own
+        for (int y = floor(fromY) - 1, y1 = floor(toY); y <= y1; y++) {
+            for (int z = floor(fromZ), z1 = floor(toZ); z <= z1; z++) {
+                for (int x = floor(fromX), x1 = floor(toX); x <= x1; x++) {
+                    BlockState state = level.getBlockState(at.set(x, y, z));
+                    if (state.isAir()) {
+                        continue;
+                    }
+                    int bits = SmoothRules.bits(state);
+                    if ((bits & SmoothCells.SOLID) != 0) {
+                        if ((bits & SmoothCells.SOFT) != 0 || store.open(x, y, z) < 0 && shows(x, y, z)) {
+                            return false;
+                        }
+                    } else if ((bits & (SmoothCells.PINS | SmoothCells.LEAF)) != 0
+                            || !SmoothWalk.gone(store, state, at) && !state.getCollisionShape(level, at).isEmpty()) {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Whether a full block has a side that no other full block covers. */
+    private boolean shows(int x, int y, int z) {
+        for (int side = 0; side < 6; side++) {
+            if ((store.cell(x + SX[side], y + SY[side], z + SZ[side]) & (SmoothCells.SOLID | SmoothCells.SOFT)) != SmoothCells.SOLID) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Whether these are still all faces within a box. */
+    boolean holds(SurfaceStore of, double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+        return store == of && version == of.version() && minX >= fromX && minY >= fromY && minZ >= fromZ && maxX <= toX && maxY <= toY && maxZ <= toZ;
     }
 
     private void add(SurfaceView view, int x, int y, int z, int side, boolean snow) {
@@ -164,6 +255,12 @@ public final class SurfaceCollider {
             }
         }
         return best;
+    }
+
+    /** The block of that face. */
+    public BlockPos carrier(double x, double y, double z) {
+        int f = under(x, y, z);
+        return new BlockPos(ownerX(f), ownerY(f), ownerZ(f));
     }
 
     /**
@@ -377,7 +474,8 @@ public final class SurfaceCollider {
             // is that all of it, or the foot of a wall?
             double ax = dx / way * LEDGE, az = dz / way * LEDGE;
             double lx = minX + wx + Math.min(0, ax), lz = minZ + wz + Math.min(0, az), hx = maxX - wx + Math.max(0, ax), hz = maxZ - wz + Math.max(0, az);
-            SurfaceCollider ahead = way < 1.0e-6 ? null : near(view, lx, minY, lz, hx, minY + most + 1, hz, true);
+            SurfaceCollider ahead = way < 1.0e-6 ? null : store != null && holds(store, lx, minY, lz, hx, minY + most + 1, hz) ? this
+                    : near(view, lx, minY, lz, hx, minY + most + 1, hz, true);
             if (ahead == null || ahead.top(lx - ahead.ox, lz - ahead.oz, hx - ahead.ox, hz - ahead.oz, minY - ahead.oy, minY - ahead.oy + most + 1) + ahead.oy > minY + most) {
                 return -1;
             }

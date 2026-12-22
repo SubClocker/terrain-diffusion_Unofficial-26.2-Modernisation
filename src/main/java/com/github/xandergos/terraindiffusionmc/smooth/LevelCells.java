@@ -116,14 +116,20 @@ public final class LevelCells implements SmoothCells, SurfaceStore.Reader {
 
     /** A block was replaced: asked for every change in a loaded chunk, so quick to say no. */
     public static void changed(Level level, int x, int y, int z, BlockState old, BlockState now) {
-        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || SmoothRules.bits(old) == SmoothRules.bits(now)) {
+        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF) {
             return;
         }
-        SurfaceStore store = ((SmoothLevel) level).terrainDiffusion$surface();
-        if (store != null) {
-            store.changed(x, y, z);
-        } else {
-            ((SmoothLevel) level).terrainDiffusion$cells().changedAll();
+        int other = SmoothRules.bits(old) ^ SmoothRules.bits(now);
+        if (other == 0) {
+            return;
+        }
+        if ((other & ~LEAF) != 0) {
+            SurfaceStore store = ((SmoothLevel) level).terrainDiffusion$surface();
+            if (store != null) {
+                store.changed(x, y, z);
+            } else {
+                ((SmoothLevel) level).terrainDiffusion$cells().changedAll();
+            }
         }
         SmoothTerrain.tell(level, x, y, z);
     }

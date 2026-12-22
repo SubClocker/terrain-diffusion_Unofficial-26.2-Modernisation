@@ -22,8 +22,8 @@ public abstract class AbstractBoatSmoothMixin {
         Entity self = (Entity) (Object) this;
         SurfaceStore store = SmoothWalk.of(self.level(), self);
         AABB b = self.getBoundingBox(), box = new AABB(b.minX, b.minY - 0.001, b.minZ, b.maxX, b.minY, b.maxZ);
-        SmoothShape ground = store == null || !SmoothWalk.near(store, box) ? null : SmoothWalk.shape(store, box);
-        if (ground == null) {
+        SmoothShape ground = store == null ? null : SmoothWalk.shape(store, self, box);
+        if (ground == null || ground.ground().faces() == 0) {
             return friction;
         }
         BlockPos.MutableBlockPos on = new BlockPos.MutableBlockPos();
