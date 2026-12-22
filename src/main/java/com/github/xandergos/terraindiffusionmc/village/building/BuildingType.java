@@ -19,19 +19,19 @@ public enum BuildingType {
     /** Small poor cottage of one or two rooms: village edge, hamlets, alone by the road. */
     COTTAGE(Siting.ANY, 4, sizes(9, 8, 9, 10), sleeps(1, 2), plot(1, 8, true, 'B')),
     /** The common house of the tradition, detached or joined to a neighbour, with a garden. */
-    HOUSE(Siting.ANY, 7, sizes(11, 10, 13, 11, 15, 13, 17, 15), sleeps(2, 3, 3, 4), plot(2, 12, true, 'B')),
+    HOUSE(Siting.ANY, 7, sizes(11, 11, 13, 12, 16, 13, 19, 14), sleeps(2, 3, 3, 4), plot(2, 12, true, 'B')),
     /** Narrow, deep two-storey house between party walls, for closed street fronts. */
     ROW_HOUSE(Siting.NEAR_CENTRE, 7, sizes(7, 11, 8, 13, 9, 13), sleeps(2, 2, 3), plot(2, 8, true, 'B')),
     /** The same with a shop or workshop open to the street on the ground floor. */
     SHOP_HOUSE(Siting.MAIN_STREET, 7, sizes(7, 12, 9, 13), sleeps(1, 2), plot(2, 6, true, 'B')),
     /** Large two-storey house of a merchant or landlord. */
-    HOUSE_TALL(Siting.NEAR_CENTRE, 8, sizes(13, 13, 15, 15), sleeps(3, 4), plot(2, 10, true, 'B')),
+    HOUSE_TALL(Siting.NEAR_CENTRE, 8, sizes(15, 13, 19, 15), sleeps(3, 4), plot(2, 10, true, 'B')),
     /** House behind a street wall with a roofed gate and a yard. The wall line is the front wall. */
     COURTYARD_HOUSE(Siting.NEAR_CENTRE, 7, sizes(15, 17, 19, 20), sleeps(3, 4), plot(1, 6, true, 'B')),
     /** Stone tower with a lower house against it (snowy mountains). */
     TOWER_HOUSE(Siting.ANY, 15, sizes(13, 13), sleeps(3), plot(1, 6, false, 'B')),
     /** Farmhouse of an outlying farmstead or the village edge. */
-    FARMHOUSE(Siting.EDGE, 7, sizes(15, 13, 19, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
+    FARMHOUSE(Siting.EDGE, 7, sizes(16, 13, 20, 15), sleeps(3, 4), plot(2, 12, false, 'B')),
     /** House and byre in line under one roof, long side away from the street. */
     CROFT(Siting.EDGE, 5, sizes(9, 15, 10, 18), sleeps(2, 2), plot(1, 10, false, 'R')),
     /** Hut of a shepherd or forester, far from the villages. */

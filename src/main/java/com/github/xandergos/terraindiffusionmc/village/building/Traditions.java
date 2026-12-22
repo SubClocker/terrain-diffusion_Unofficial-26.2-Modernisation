@@ -1,0 +1,43 @@
+package com.github.xandergos.terraindiffusionmc.village.building;
+
+import java.util.EnumMap;
+import java.util.Map;
+
+/** Which design draws a type in which {@link Tradition}; types and traditions without one keep the general design. */
+final class Traditions {
+    private static final Map<BuildingType, Map<Tradition, BuildingDesign>> BY = new EnumMap<>(BuildingType.class);
+
+    private Traditions() {
+    }
+
+    private static void on(Tradition t, BuildingDesign d, BuildingType... types) {
+        for (BuildingType b : types) BY.computeIfAbsent(b, k -> new EnumMap<>(Tradition.class)).put(t, d);
+    }
+
+    /** A house of one storey with the given probability, else of two. */
+    private static BuildingDesign either(double low) {
+        return (s, c) -> { if (((s.seed() * 0x9E3779B97F4A7C15L) >>> 11) * 0x1.0p-53 < low) Low.draw(s, c); else House.draw(s, c); };
+    }
+
+    static void register() {
+        for (Tradition t : Tradition.values()) {
+            // earth and clay countries build in one storey; only few rich houses have two
+            boolean flatLand = t == Tradition.SAVANNA || t == Tradition.STEPPE;
+            on(t, House::draw, BuildingType.HOUSE_TALL, BuildingType.SHOP_HOUSE);
+            on(t, flatLand ? Low::draw : House::draw, BuildingType.ROW_HOUSE);
+            if (flatLand) on(t, either(0.7), BuildingType.HOUSE_TALL);
+            on(t, Low::draw, BuildingType.COTTAGE, BuildingType.HUT, BuildingType.CROFT);
+            double low = switch (t) { case STEPPE -> 0.95; case BOREAL -> 0.6; case SAVANNA -> 0.95; case TROPICS -> 0.65; case DESERT -> 0.4; case HIGHLAND -> 0.2; default -> 0; };
+            on(t, either(low), BuildingType.HOUSE, BuildingType.FARMHOUSE);
+        }
+        for (Tradition t : Tradition.values()) on(t, Farm::draw, BuildingType.BARN, BuildingType.HAY_BARN, BuildingType.STABLE, BuildingType.CART_SHED, BuildingType.COOP,
+                BuildingType.SHED, BuildingType.DOVECOTE, BuildingType.ROOT_CELLAR, BuildingType.GRANARY);
+        for (Tradition t : new Tradition[]{Tradition.WET_HILLS, Tradition.BOREAL, Tradition.HIGHLAND}) on(t, Stores::granary, BuildingType.GRANARY);
+        for (Tradition t : Tradition.values()) on(t, Courtyard::draw, BuildingType.COURTYARD_HOUSE);
+        for (var e : BY.entrySet()) {
+            BuildingDesign general = BuildingCatalogue.design(e.getKey());
+            Map<Tradition, BuildingDesign> by = e.getValue();
+            BuildingCatalogue.register(e.getKey(), (s, c) -> by.getOrDefault(s.palette().tradition(), general).build(s, c));
+        }
+    }
+}
