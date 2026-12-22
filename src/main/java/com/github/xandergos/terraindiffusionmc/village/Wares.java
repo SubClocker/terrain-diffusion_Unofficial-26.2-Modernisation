@@ -175,6 +175,41 @@ final class Wares {
     }
 
     /**
+     * Customs booth, 3 by 3 with (x0, z0) its lowest corner: posts, a back and two sides of boards, a counter open towards
+     * {@code f}, a hipped roof with a lantern under it, ledgers and a chest behind.
+     */
+    static void booth(Layout l, int x0, int z0, int y, Direction f, Palette p, long seed) {
+        int cx = x0 + 1, cz = z0 + 1;
+        Direction r = f.getClockWise();
+        for (int k = -1; k <= 1; k++)
+            for (int a = -1; a <= 1; a++) {
+                int x = cx + f.getStepX() * k + r.getStepX() * a, z = cz + f.getStepZ() * k + r.getStepZ() * a;
+                Things.mark(l, x, z);
+                l.o.set(x, y - 1, z, p.dressed());
+                if (a != 0 && k != 0) for (int v = 0; v < 3; v++) l.o.set(x, y + v, z, v == 0 ? p.dressed() : p.strippedLog());
+                else if (k == 1) {   // the counter
+                    l.o.set(x, y, z, p.planks());
+                    l.o.set(x, y + 1, z, board(p, f, false, Half.BOTTOM));
+                } else if (k == -1 || a != 0) for (int v = 0; v < 3; v++) l.o.set(x, y + v, z, v == 1 && a != 0 ? p.fence() : p.planks());
+                else l.o.set(x, y, z, (seed & 1) == 0 ? s(Blocks.CHEST).setValue(net.minecraft.world.level.block.ChestBlock.FACING, f) : barrel(Direction.UP));
+            }
+        for (int dz = -2; dz <= 2; dz++)
+            for (int dx = -2; dx <= 2; dx++) {
+                int m = Math.max(Math.abs(dx), Math.abs(dz));
+                Direction in = Math.abs(dx) >= Math.abs(dz) ? dx > 0 ? Direction.WEST : Direction.EAST : dz > 0 ? Direction.NORTH : Direction.SOUTH;
+                if (m == 2) l.o.set(cx + dx, y + 3, cz + dz, p.roofStairs().setValue(StairBlock.FACING, in));
+                else if (m == 1) {
+                    l.o.set(cx + dx, y + 3, cz + dz, p.planks());
+                    l.o.set(cx + dx, y + 4, cz + dz, p.roofStairs().setValue(StairBlock.FACING, in));
+                }
+            }
+        l.o.set(cx, y + 3, cz, p.planks());
+        l.o.set(cx, y + 2, cz, s(Blocks.LANTERN).setValue(net.minecraft.world.level.block.LanternBlock.HANGING, true));
+        l.o.set(cx, y + 4, cz, p.roofPlanks());
+        l.o.set(cx, y + 5, cz, p.roofSlab());
+    }
+
+    /**
      * A crane: a mast on a stone foot, a jib out over the water with a load on its chain, a winch beside the mast. The foot and
      * the winch stand in one row along the quay, at (x, z) and one further along {@code al}.
      */

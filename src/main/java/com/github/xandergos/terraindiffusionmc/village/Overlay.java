@@ -255,6 +255,13 @@ final class Overlay implements Things.Put {
             b.blockCount += ks.length;
         }
         Long2ObjectOpenHashMap<List<Column>> cs = new Long2ObjectOpenHashMap<>();
+        // a trodden path does not last under a post, a wall or a barrel
+        for (var e : columns.entrySet()) {
+            Column c = e.getValue();
+            if (c.top == null || !c.top.is(Blocks.DIRT_PATH)) continue;
+            BlockState on = blocks.get(BlockPos.asLong(c.x, c.level, c.z));
+            if (on != null && on.isSolid()) e.setValue(new Column(c.x, c.z, c.level, Blocks.COARSE_DIRT.defaultBlockState(), c.fill, c.clear));
+        }
         for (Column c : columns.values()) cs.computeIfAbsent(key(c.x >> 4, c.z >> 4), q -> new ArrayList<>()).add(c);
         for (var e : cs.long2ObjectEntrySet())
             b.parts.computeIfAbsent(e.getLongKey(), q -> new Baked.Part()).columns = e.getValue().toArray(new Column[0]);

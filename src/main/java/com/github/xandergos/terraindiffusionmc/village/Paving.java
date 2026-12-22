@@ -163,7 +163,7 @@ final class Paving {
                     second = Math.floorMod((int) Math.floor(along + sag), 3) == 0;
                 } else if (s.kind == Kind.COURSES) second = Math.floorMod((int) Math.floor(along), 2) == 0;
                 else if (s.kind == Kind.FLAGS) second = Math.floorMod((int) Math.floor(along) + 2 * Math.floorMod((int) Math.floor(off), 2), 4) < 2;
-                else second = patch > 0.66;
+                else second = mixed(patch, fine);
                 top = second ? q.other : q.sett;
                 half = second ? q.otherSlab : q.settSlab;
                 if (s.kind == Kind.FLAGS) {
@@ -184,7 +184,7 @@ final class Paving {
                     half = q.mossySlab;
                 } else if (s.kind == Kind.COBBLES && edge < 1 && patch < 0.4 * s.wear) {
                     top = st(big > 0.55 ? Blocks.GRAVEL : Blocks.COARSE_DIRT);   // the edge has gone in places; the middle is kept up
-                } else if (!s.footway(off) && patch < 0.1 && big > 0.6) {
+                } else if (s.kind != Kind.COBBLES && !s.footway(off) && patch < 0.1 && big > 0.6) {
                     top = second ? q.sett : q.other;   // mended once with what was at hand
                     half = second ? q.settSlab : q.otherSlab;
                 }
@@ -197,6 +197,22 @@ final class Paving {
         if (top != null && top.isAir()) top = q.sett;
         if (half != null && half.isAir()) half = q.settSlab;
         l.surface(x, z, top, half, fill);
+    }
+
+    /**
+     * Whether a field stone is one of the second sort: they lie singly among the others, more of them where a load of them
+     * was used up, and never as a patch with an edge.
+     */
+    static boolean mixed(double patch, double fine) {
+        double t = Math.max(0, Math.min(1, (patch - 0.4) / 0.4));
+        return 1 - fine < 0.07 + 0.3 * t * t * (3 - 2 * t);
+    }
+
+    /** What a column is laid with: 0 nothing, 1 earth and gravel, 2 the stones of gutters, 3 setts, 4 flags. */
+    static int cover(BlockState top, Stones q) {
+        if (top == null) return 0;
+        if (top.is(Blocks.GRAVEL) || top.is(Blocks.GRASS_BLOCK) || top.is(Blocks.COARSE_DIRT) || top.is(Blocks.DIRT_PATH) || top.is(Blocks.DIRT) || top.is(Blocks.MUD)) return 1;
+        return top == q.sett || top == q.other || top == q.mossy ? 3 : top == q.drain ? 2 : 4;
     }
 
     /**

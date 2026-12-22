@@ -57,6 +57,8 @@ final class Way {
      */
     int stage;
     double upkeep = 0.7;
+    /** A side of the main square on which only halls and churches are built at first. */
+    boolean held;
     /** Rank -1: the square whose side this is. */
     Plaza plaza;
 

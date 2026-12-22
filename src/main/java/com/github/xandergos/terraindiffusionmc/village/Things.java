@@ -623,9 +623,9 @@ final class Things {
     /** The same tree at the same place whoever asks, so that each chunk can draw its own part of it. */
     static void tree(Put to, Planting t) {
         int x = t.x, y = t.y, z = t.z;
-        boolean street = t.use == Use.STREET && !t.old();
-        // over a street the lowest boughs hang five blocks up, those of slender trees three
-        int bare = street ? t.kind.plain() == Tree.POPLAR || t.kind.plain() == Tree.CYPRESS ? 3 : 5 : 0;
+        boolean street = (t.use == Use.STREET || t.use == Use.SQUARE) && !t.old();
+        // over a street the lowest boughs hang five blocks up, on a square four, those of slender trees three
+        int bare = street ? t.kind.plain() == Tree.POPLAR || t.kind.plain() == Tree.CYPRESS ? 3 : t.use == Use.SQUARE ? 4 : 5 : 0;
         Put o = bare == 0 ? to : new Put() {
             public void set(int bx, int by, int bz, BlockState s) {
                 if (by - y >= bare || bx == x && bz == z && !(s.getBlock() instanceof net.minecraft.world.level.block.LeavesBlock)) to.set(bx, by, bz, s);
@@ -652,7 +652,7 @@ final class Things {
             case WALNUT -> "dark_oak_log";
             default -> "oak_log";
         };
-        BlockState trunk = b(log), leaf = leaves(switch (k) {
+        BlockState trunk = b(log), bough = b(log.replace("_log", "_wood")), leaf = leaves(switch (k) {
             case PLANE, OLIVE -> "oak_leaves";
             case LINDEN -> "azalea_leaves";
             case WALNUT -> "dark_oak_leaves";
@@ -709,7 +709,7 @@ final class Things {
             }
             default -> {
                 boolean big = old && k == Tree.PLANE;
-                int stem = street ? k == Tree.OLIVE || k == Tree.FRUIT ? 4 : 6 : k == Tree.OLIVE || k == Tree.FRUIT ? 2 : old ? 4 + (int) (r1 * 2) : 3 + (int) (r1 * 2);
+                int stem = street ? (k == Tree.OLIVE || k == Tree.FRUIT ? 4 : 6) - (t.use == Use.SQUARE ? 1 : 0) : k == Tree.OLIVE || k == Tree.FRUIT ? 2 : old ? 4 + (int) (r1 * 2) : 3 + (int) (r1 * 2);
                 double rad = k == Tree.PLANE ? (old ? 4.6 : 3.2) : k == Tree.OLIVE || k == Tree.FRUIT ? 1.9 : old ? 4.0 : 2.7;
                 for (int q = 0; q <= stem + 1; q++) {
                     o.set(x, y + q, z, trunk);
@@ -726,7 +726,7 @@ final class Things {
                     double a = a0 + q * 2 * Math.PI / lobes + (u(seed, 2, q) - 0.5) * 0.7, out = rad * 0.5;
                     double ex = x + 0.5 + Math.cos(a) * out, ez = z + 0.5 + Math.sin(a) * out;
                     int ey = y + stem + 1 + (int) (u(seed, 3, q) * 2);
-                    for (int m = 1; m <= 3; m++) o.set((int) Math.floor(x + 0.5 + (ex - x - 0.5) * m / 3), y + stem - 1 + (ey - y - stem + 1) * m / 3, (int) Math.floor(z + 0.5 + (ez - z - 0.5) * m / 3), trunk.setValue(RotatedPillarBlock.AXIS, Math.abs(Math.cos(a)) > Math.abs(Math.sin(a)) ? Direction.Axis.X : Direction.Axis.Z));
+                    for (int m = 1; m <= 3; m++) o.set((int) Math.floor(x + 0.5 + (ex - x - 0.5) * m / 3), y + stem - 1 + (ey - y - stem + 1) * m / 3, (int) Math.floor(z + 0.5 + (ez - z - 0.5) * m / 3), bough);
                     blob(o, (int) Math.floor(ex), ey + 1, (int) Math.floor(ez), rad * 0.62, rad * 0.45, leaf, seed + q);
                 }
                 blob(o, x, y + stem + (int) Math.round(rad * 0.55), z, rad * (lobes > 0 ? 0.75 : 1), rad * (lobes > 0 ? 0.6 : 0.8), leaf, seed + 9);

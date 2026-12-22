@@ -240,7 +240,7 @@ final class Layout {
                 if (k == PLOT) room = Math.min(room, d);
                 else if (walk(k) && d <= crown * crown) pass = true;
             }
-        return new Things.Planting(p.x(), p.y(), p.z(), p.kind(), p.age(), p.use(), Math.max(1, (int) Math.sqrt(room) - 1), pass ? 3 : 2, p.seed());
+        return new Things.Planting(p.x(), p.y(), p.z(), p.kind(), p.age(), p.use(), Math.max(1, (int) Math.sqrt(room) - 1), p.use() == Things.Use.STREET && !p.old() ? 5 : pass ? 3 : 2, p.seed());
     }
 
     // ------------------------------------------------------------------------------------------------- noise

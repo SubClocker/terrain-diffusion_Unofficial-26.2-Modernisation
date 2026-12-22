@@ -565,7 +565,7 @@ final class StreetLife {
                 boolean put = false;
                 for (double off = w.r.halfAt(i) - 0.6; off > w.r.halfAt(i) - 1.7 && !put; off -= 0.5) {
                     int x = (int) Math.floor(w.r.x[i] + nx * off), z = (int) Math.floor(w.r.z[i] + nz * off);
-                    if (!spare(x, z, 5) || amid(w, x, z) || !roomy(x, z, k)) continue;
+                    if (!spare(x, z, 5) || amid(w, x, z) || !roomy(x, l.y(x, z), z, k)) continue;
                     long v = r.own();
                     Greens.pit(l, x, z, l.y(x, z), w.stage, pal);
                     Things.tree(l, x, z, l.y(x, z), k, Things.ageOf(0.1 * w.upkeep, v), Things.Use.STREET, v);
@@ -590,8 +590,8 @@ final class StreetLife {
     }
 
     /** Whether a crown has air round it: no wall within two blocks, no other tree close by. */
-    private boolean roomy(int x, int z, Things.Tree k) {
-        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if (wall(x + dx, l.y(x, z) + 3, z + dz)) return false;
+    private boolean roomy(int x, int y, int z, Things.Tree k) {
+        for (int dz = -2; dz <= 2; dz++) for (int dx = -2; dx <= 2; dx++) if (wall(x + dx, y + 3, z + dz)) return false;
         return alone(x, z, k);
     }
 
@@ -650,7 +650,7 @@ final class StreetLife {
         if (far(waters, x, z, 34) && u < 0.45) {
             Monuments.openWell(l, x, z, y, pal, al == Direction.EAST, w.stage >= 2);
             waters.add(new int[]{x, z});
-        } else if (u < 0.75 && k != Things.Tree.NONE) {
+        } else if (u < 0.75 && k != Things.Tree.NONE && roomy(x - to.getStepX(), y, z - to.getStepZ(), k)) {
             Things.tree(l, x - to.getStepX(), z - to.getStepZ(), y, k, Things.ageOf(0.15, h), Things.Use.STREET, h);
             int bx = x + to.getStepX(), bz = z + to.getStepZ();
             if (w.stage >= 2) Things.bench(l, bx, bz, y, r.next() < 0.5 ? al : al.getOpposite(), to, 2, pal, w.stage >= 5);

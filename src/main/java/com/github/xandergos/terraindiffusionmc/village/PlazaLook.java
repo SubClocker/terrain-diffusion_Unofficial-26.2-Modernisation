@@ -122,6 +122,7 @@ final class PlazaLook {
         double size = q.area;
         boolean wet = tr == Tradition.WET_HILLS || tr == Tradition.TROPICS, plain = tr == Tradition.STEPPE || tr == Tradition.SAVANNA;
         if (q.kind == Plaza.Kind.ANIMALS) return List.of(Monuments.Kind.TROUGH, Monuments.Kind.TROUGH, plain ? Monuments.Kind.SWEEP : Monuments.Kind.OPEN_WELL);
+        if (q.kind == Plaza.Kind.GREEN && size > 260 && !pal.arid()) for (int e = 0; e < 5; e++) k.add(Monuments.Kind.POND);
         if (plain && size > 180) for (int e = 0; e < 3; e++) k.add(Monuments.Kind.SWEEP);
         if (pal.arid() && tr != Tradition.STEPPE && size > 130) for (int e = 0; e < 3; e++) k.add(Monuments.Kind.CISTERN);
         if (d <= 2) {
@@ -175,6 +176,15 @@ final class PlazaLook {
         if (main && use == Use.STALLS && q.area > 420) {
             Use more = use(r, null);
             if (more != Use.NONE && more != Use.STALLS) q.look[4] += "+" + more.name();
+        }
+        if (q.kind == Plaza.Kind.QUAY && q.stage >= 3 && n >= 20) {   // where the goods are weighed and the dues are paid
+            int[] at = g.spot(3, 3, 2, -0.15, q.seed + 71);
+            if (at != null) {
+                Wares.booth(l, at[0], at[1], l.y(at[0], at[1]), Things.dir(Math.atan2(q.cz - at[1] - 1.5, q.cx - at[0] - 1.5)), pal, q.seed);
+                q.look[4] += "+BOOTH";
+                f.booths++;
+                g.count();
+            }
         }
         q.look[3] = trees(r);
         q.look[2] = edge(r).name();
@@ -315,6 +325,10 @@ final class PlazaLook {
             case SWEEP -> Decor.sweep(l, cx, cz, y, al, pal);
             case TROUGH -> Monuments.trough(l, cx, cz, y, (v & 1) == 0 ? al : al.getOpposite(), pal, dry);
             case CISTERN -> Monuments.cistern(l, cx, cz, y, pal);
+            case POND -> {
+                if (!Monuments.level(l, cx, cz, 5)) return false;
+                Monuments.pond(l, cx, cz, y, pal, f.p.tAnn < 6, v);
+            }
             case BIG_TREE -> tree(at[0] + big() - 3, at[1] + big() - 3, y, true, v);
             case BELL -> Things.bell(l, cx, cz, y, ax ? Direction.SOUTH : Direction.EAST, pal);
             case SUNDIAL -> Monuments.sundial(l, cx, cz, y, pal, Direction.NORTH);
@@ -844,7 +858,6 @@ final class PlazaLook {
                     case COBBLES_CROSS -> {
                         if (e == 0) flag(x, z);
                         else if (c == 0 || u == 0 && Math.abs(c) < 40) drain(x, z);
-                        else if (v > 0.6) other(x, z);
                         else stones(x, z, v, fine);
                     }
                     case COBBLES_RUNS -> {
@@ -946,6 +959,33 @@ final class PlazaLook {
                 }
                 wear(x, z, e, way, v, fine);
             }
+        if (q.stage >= 2) hollows();
+    }
+
+    /** Earth has no half blocks: on a half step it lies lower than the stones round it, and a few columns of it would be a pit. */
+    private void hollows() {
+        java.util.Set<Integer> seen = new java.util.HashSet<>();
+        for (int round = 0; round < 3; round++)
+            for (int z = q.z0 - 3; z < q.z0 + q.h + 3; z++)
+                for (int x = q.x0 - 3; x < q.x0 + q.w + 3; x++) {
+                    if (!sunk(x, z)) continue;
+                    int up = 0;
+                    for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ()) && !sunk(x + d.getStepX(), z + d.getStepZ()) && l.lv[l.t.i(x + d.getStepX(), z + d.getStepZ())] >= l.lv[l.t.i(x, z)]) up++;
+                    if (up >= 3) sett(x, z);
+                    if (round < 2 || !sunk(x, z) || !seen.add(l.t.i(x, z))) continue;
+                    List<int[]> part = new ArrayList<>(List.of(new int[]{x, z}));
+                    for (int e = 0; e < part.size(); e++) for (Direction d : Direction.Plane.HORIZONTAL) {
+                        int cx = part.get(e)[0] + d.getStepX(), cz = part.get(e)[1] + d.getStepZ();
+                        if (sunk(cx, cz) && seen.add(l.t.i(cx, cz))) part.add(new int[]{cx, cz});
+                    }
+                    if (part.size() < 16) for (int[] c : part) sett(c[0], c[1]);
+                }
+    }
+
+    private boolean sunk(int x, int z) {
+        if (l.at(x, z) != Layout.SQUARE) return false;
+        int i = l.t.i(x, z);
+        return (l.lv[i] & 1) != 0 && l.stair[i] == 0 && Paving.cover(l.top[i], f.stones) == 1;
     }
 
     private boolean near(int x, int z) {
@@ -970,7 +1010,7 @@ final class PlazaLook {
 
     /** Field stones: two sorts as they came, moss where it is damp. */
     private void stones(int x, int z, double v, double fine) {
-        if (v > 0.68 || fine < 0.1) other(x, z);
+        if (Paving.mixed(v, fine)) other(x, z);
         else sett(x, z);
     }
 
