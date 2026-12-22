@@ -110,7 +110,9 @@ public final class SettlementIndex {
         SiteClimate.clear();
         SettlementPlanner.clearCache();
         RoadNetwork.clear();
-        RoadRouter.clear();
+        RoadTile.clear();
+        Terrain.clear();
+        SettlementVeto.clear();
     }
 
     /** Width (blocks) of the candidate cells. */

@@ -1,0 +1,65 @@
+package com.github.xandergos.terraindiffusionmc.village;
+
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
+import com.github.xandergos.terraindiffusionmc.village.building.Palette;
+import net.minecraft.core.Direction;
+
+/** A building's ground: the site while it can still change. */
+final class Plot {
+    BuildingType type;
+    int variant, minX, minZ, w, d, garden, gy;
+    Direction facing;
+    long seed;
+    boolean joinLeft, joinRight;
+    char water;
+
+    static Plot of(BuildingType type, int variant, Direction facing, int gy) {
+        Plot q = new Plot();
+        q.type = type;
+        q.variant = variant;
+        q.w = type.width(variant);
+        q.d = type.depth(variant);
+        q.facing = facing;
+        q.gy = gy;
+        return q;
+    }
+
+    BuildingSite site(Terrain t, Palette p, int n) {
+        BuildingSite s = new BuildingSite(type, variant, minX, minZ, facing, gy, seed, p, n, water, new short[w * (d + garden)], garden, joinLeft, joinRight);
+        short[] h = s.terrainLocal();
+        for (int lz = 0; lz < d + garden; lz++)
+            for (int lx = 0; lx < w; lx++) h[lz * w + lx] = (short) t.ground(s.worldX(lx, lz), s.worldZ(lx, lz));
+        return s;
+    }
+
+    int sizeX() {
+        return facing.getAxis() == Direction.Axis.Z ? w : d + garden;
+    }
+
+    int sizeZ() {
+        return facing.getAxis() == Direction.Axis.Z ? d + garden : w;
+    }
+
+    int wx(int lx, int lz) {
+        return switch (facing) {
+            case SOUTH -> minX + w - 1 - lx;
+            case EAST -> minX + d + garden - 1 - lz;
+            case WEST -> minX + lz;
+            default -> minX + lx;
+        };
+    }
+
+    int wz(int lx, int lz) {
+        return switch (facing) {
+            case SOUTH -> minZ + d + garden - 1 - lz;
+            case EAST -> minZ + lx;
+            case WEST -> minZ + w - 1 - lx;
+            default -> minZ + lz;
+        };
+    }
+
+    boolean covers(int x, int z) {
+        return x >= minX && z >= minZ && x < minX + sizeX() && z < minZ + sizeZ();
+    }
+}

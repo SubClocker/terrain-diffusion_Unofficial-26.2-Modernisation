@@ -16,6 +16,8 @@ import static net.minecraft.commands.Commands.literal;
  * most 64 candidate cells away) and, where it has been planned already, its layout.
  */
 public final class VillageCommands {
+    private static final String[] FORMS = {"hamlet", "street village", "village round a green", "village round a square", "hill village", "port"};
+
     private VillageCommands() {
     }
 
@@ -44,12 +46,12 @@ public final class VillageCommands {
         }
         SettlementIndex.Settlement s = p.s();
         SettlementPlan plan = SettlementPlanner.peek(s.id());
-        String msg = String.format(Locale.ROOT, "Settlement at %d, %d (%d blocks away): about %d buildings, suitability %.2f, footprint radius %d",
-                p.x(), s.z(), Math.round(Math.hypot(p.x() - x, s.z() - z)), s.buildings(), s.suitability(), s.radius());
+        String msg = String.format(Locale.ROOT, "%s at %d, %d (%d blocks away): about %d buildings, suitability %.2f, footprint radius %d",
+                SettlementNames.of(s), p.x(), s.z(), Math.round(Math.hypot(p.x() - x, s.z() - z)), s.buildings(), s.suitability(), s.radius());
         if (plan != null) {
             msg += plan.rejected ? "; site rejected (" + plan.reason + ")"
-                    : String.format(Locale.ROOT, "; planned: %d of %d buildings, %d streets, quay %s, %d road exits",
-                    plan.placedBuildings, plan.targetBuildings, plan.streets.size(), plan.hasQuay ? "yes" : "no", plan.exits.size());
+                    : String.format(Locale.ROOT, "; planned: %s, a %s of %d buildings (%d wanted), %d streets%s",
+                    plan.name, FORMS[plan.form.ordinal()], plan.placedBuildings, plan.targetBuildings, plan.streets.size(), plan.hasQuay ? ", quay" : "");
         } else {
             msg += "; not generated yet";
         }
@@ -71,13 +73,13 @@ public final class VillageCommands {
             src.sendFailure(Component.literal("No settlement nearby."));
             return 0;
         }
-        StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "Settlement at %d, %d: %d roads", p.x(), p.s().z(),
+        StringBuilder sb = new StringBuilder(String.format(Locale.ROOT, "%s at %d, %d: %d roads", SettlementNames.of(p.s()), p.x(), p.s().z(),
                 RoadNetwork.linksOf(p.s()).size()));
         String[] cls = {"trunk road", "road", "footpath"};
         for (RoadNetwork.PlacedLink l : RoadNetwork.linksOf(p.s())) {
             SettlementIndex.Settlement o = l.l().other(p.s());
             int ox = o.x() + (o.id() == l.l().b.id() ? l.l().bShift : 0) + l.shiftX() + p.shiftX();
-            sb.append(String.format(Locale.ROOT, "%n  %s to %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], ox, o.z(), o.buildings(), l.l().length()));
+            sb.append(String.format(Locale.ROOT, "%n  %s to %s at %d, %d (%d buildings, %.0f blocks)", cls[l.l().cls], SettlementNames.of(o), ox, o.z(), o.buildings(), l.l().length()));
         }
         String out = sb.toString();
         src.sendSuccess(() -> Component.literal(out), false);

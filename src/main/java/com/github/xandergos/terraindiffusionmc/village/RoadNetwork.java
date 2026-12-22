@@ -18,11 +18,10 @@ import java.util.concurrent.ConcurrentHashMap;
  * trunk roads. Links between two small hamlets are sometimes left out (some remote hamlets stay unlinked), links that
  * touch a hamlet are footpaths, and lines over open sea (judged on the coarse climate elevation) are dropped.
  *
- * <p><b>Line.</b> A link leaves each settlement at a point {@code P} on the edge of its farmland (inside the area whose
- * chunks plan the settlement anyway, {@link #zone}); between the two {@code P}s the road follows a gently meandering
- * polyline (midpoint displacement, hashed). {@link RoadRouter} then routes the real road over the finished ground of
- * each terrain tile between the points where that line crosses the tile's edges, and from each {@code P} to the
- * nearest street exit of the planned village.
+ * <p><b>Line.</b> A link leaves each settlement at a {@link Joint} on the edge of the ground the settlement plans; between
+ * the two joints the road follows a gently meandering polyline (midpoint displacement, hashed), led round other
+ * settlements. {@link RoadTile} then routes the real road over the finished ground of each terrain tile between the points
+ * where that line crosses the tile's edges; inside the joints the road is a street of the planned village.
  *
  * <p><b>Frames.</b> A link is stored in the canonical frame of its lower-id settlement {@code a}; {@code b} stands at
  * {@code b.x + bShift} there (planet worlds: the nearest copy across the seam). Queries return links with the shift to
@@ -30,6 +29,8 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class RoadNetwork {
     public static final int TRUNK = 0, ROAD = 1, PATH = 2;
+    /** Blocks beyond a settlement's nominal core where its own plan ends and the road network begins. */
+    public static final int JOINT = 48;
     /** Settlements of this many buildings or more are joined by trunk roads. */
     public static final int BIG = 20;
 
@@ -128,11 +129,6 @@ public final class RoadNetwork {
         return 10.0 * SettlementIndex.goodSpacing();
     }
 
-    /** Radius around a settlement's nominal centre within which its chunks plan it (roads there may use the plan). */
-    public static int zone(SettlementIndex.Settlement s) {
-        return s.radius() + 100;
-    }
-
     // ------------------------------------------------------------------ graph
 
     /** The settlements linked to {@code s}, in s's frame (cached). */
@@ -216,22 +212,22 @@ public final class RoadNetwork {
             case ROAD -> 3;
             default -> SettlementIndex.unit(SettlementIndex.mix(key, 1, 2)) < 0.5 ? 1 : 2;
         };
-        // where the road leaves each settlement: on the edge of its farmland, towards the other, with a hashed offset
-        double ra = Math.min(zone(a) - 8, SettlementIndex.coreRadius(a.buildings()) * 1.45 + 40);
-        double rb = Math.min(zone(b) - 8, SettlementIndex.coreRadius(b.buildings()) * 1.45 + 40);
-        if (ra + rb > d - 30) {
-            double k = Math.max(0.2, (d - 30) / (ra + rb));
+        // where the road leaves each settlement: a fixed way out from the middle, along one of 16 directions, and straight on
+        // for a while (so the plan of the settlement and the road outside need not know each other)
+        double ra = SettlementIndex.coreRadius(a.buildings()) + JOINT, rb = SettlementIndex.coreRadius(b.buildings()) + JOINT;
+        if (ra + rb > d - 40) {
+            double k = Math.max(0.2, (d - 40) / (ra + rb));
             ra *= k;
             rb *= k;
         }
-        double oa = (SettlementIndex.unit(SettlementIndex.mix(key, 3, 4)) - 0.5) * 0.5;
-        double ob = (SettlementIndex.unit(SettlementIndex.mix(key, 5, 6)) - 0.5) * 0.5;
-        double pax = ax + ra * Math.cos(dir + oa), paz = az + ra * Math.sin(dir + oa);
-        double pbx = bx + rb * Math.cos(dir + Math.PI + ob), pbz = bz + rb * Math.sin(dir + Math.PI + ob);
+        double da = Route.ANGLE[Route.nearestDir(dir + (SettlementIndex.unit(SettlementIndex.mix(key, 3, 4)) - 0.5) * 0.5)];
+        double db = Route.ANGLE[Route.nearestDir(dir + Math.PI + (SettlementIndex.unit(SettlementIndex.mix(key, 5, 6)) - 0.5) * 0.5)];
+        double[] pa = inTile(ax + ra * Math.cos(da), az + ra * Math.sin(da)), pb = inTile(bx + rb * Math.cos(db), bz + rb * Math.sin(db));
+        double lead = Math.min(28, Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / 4);
         // meander: midpoint displacement, 4 levels
         List<double[]> pts = new ArrayList<>();
-        pts.add(new double[]{pax, paz});
-        pts.add(new double[]{pbx, pbz});
+        pts.add(new double[]{pa[0] + lead * Math.cos(da), pa[1] + lead * Math.sin(da)});
+        pts.add(new double[]{pb[0] + lead * Math.cos(db), pb[1] + lead * Math.sin(db)});
         double[] amp = {0.16, 0.11, 0.07, 0.045};
         for (int lev = 0; lev < amp.length; lev++) {
             List<double[]> nx = new ArrayList<>();
@@ -248,6 +244,9 @@ public final class RoadNetwork {
             nx.add(pts.get(pts.size() - 1));
             pts = nx;
         }
+        around(pts, a, b, bShift);
+        pts.add(0, pa);
+        pts.add(pb);
         double[] xs = new double[pts.size()], zs = new double[pts.size()];
         for (int i = 0; i < pts.size(); i++) {
             xs[i] = pts.get(i)[0];
@@ -279,6 +278,76 @@ public final class RoadNetwork {
             run += sl;
         }
         return new Link(key, a, b, bShift, cls, width, xs, zs, nc > 0 ? tSum / nc : 10f, nc > 0 ? hSum / nc : 1f);
+    }
+
+    /** Moves a point at least 14 blocks into the terrain tile it lies in. */
+    private static double[] inTile(double x, double z) {
+        int T = Terrain.size();
+        double tx = Math.floor(x / T) * T, tz = Math.floor(z / T) * T;
+        return new double[]{Math.floor(Math.max(tx + 14, Math.min(tx + T - 14, x))) + 0.5, Math.floor(Math.max(tz + 14, Math.min(tz + T - 14, z))) + 0.5};
+    }
+
+    /** Leads a line round the ground of other settlements it would run through. */
+    private static void around(List<double[]> pts, SettlementIndex.Settlement a, SettlementIndex.Settlement b, int bShift) {
+        double x0 = Double.MAX_VALUE, z0 = x0, x1 = -x0, z1 = -x0;
+        for (double[] p : pts) {
+            x0 = Math.min(x0, p[0]);
+            z0 = Math.min(z0, p[1]);
+            x1 = Math.max(x1, p[0]);
+            z1 = Math.max(z1, p[1]);
+        }
+        int M = SettlementIndex.coreRadius(SettlementIndex.MAX_BUILDINGS) + 100;
+        for (SettlementIndex.Placed c : SettlementIndex.in((int) x0 - M, (int) z0 - M, (int) x1 + M, (int) z1 + M)) {
+            if (c.s().id() == a.id() && c.shiftX() == 0 || c.s().id() == b.id() && c.shiftX() == bShift) continue;
+            double r = SettlementIndex.coreRadius(c.s().buildings()) + 64;
+            for (int i = 1; i < pts.size() - 1; i++) {
+                double[] p = pts.get(i);
+                double dx = p[0] - c.x(), dz = p[1] - c.s().z(), d = Math.hypot(dx, dz);
+                if (d >= r || d < 1e-6) continue;
+                p[0] = c.x() + dx / d * r;
+                p[1] = c.s().z() + dz / d * r;
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ joints
+
+    /** Where a road leaves the ground a settlement plans: middle of a column, walking level (whole), heading away from the settlement. */
+    public record Joint(double x, double z, double y, double heading) {
+    }
+
+    /**
+     * The joint of link {@code l} at settlement {@code s}, in s's own frame: the point the network names, moved to dry and even
+     * ground near it. It reads only the terrain tile the point lies in, so the settlement's plan and the road's tile find
+     * the same one.
+     */
+    static Joint joint(Link l, SettlementIndex.Settlement s) {
+        boolean atA = s.id() == l.a.id();
+        int n = l.xs.length;
+        double px = atA ? l.pax : l.pbx - l.bShift, pz = atA ? l.paz : l.pbz;
+        double qx = atA ? l.xs[1] : l.xs[n - 2] - l.bShift, qz = atA ? l.zs[1] : l.zs[n - 2];
+        double heading = Route.ANGLE[Route.nearestDir(Math.atan2(qz - pz, qx - px))];
+        int T = Terrain.size(), xi = (int) Math.floor(px), zi = (int) Math.floor(pz);
+        Terrain t = Terrain.tile(Math.floorDiv(xi, T) * T, Math.floorDiv(zi, T) * T);
+        short[] dw = t.waterDistance();
+        int bx = xi, bz = zi;
+        double best = Double.MAX_VALUE;
+        for (int dz = -28; dz <= 28; dz += 2)
+            for (int dx = -28; dx <= 28; dx += 2) {
+                int x = xi + dx, z = zi + dz;
+                if (!t.in(x - 10, z - 10) || !t.in(x + 10, z + 10)) continue;
+                int w = dw[t.i(x, z)];
+                if (w <= 10) continue;
+                double steep = Math.max(Math.abs(t.ground(x + 3, z) - t.ground(x - 3, z)), Math.abs(t.ground(x, z + 3) - t.ground(x, z - 3)));
+                double c = Math.hypot(dx, dz) + 4 * Math.max(0, steep - 2) + (w < 20 ? 6 : 0);
+                if (c < best) {
+                    best = c;
+                    bx = x;
+                    bz = z;
+                }
+            }
+        if (best == Double.MAX_VALUE) return null;
+        return new Joint(bx + 0.5, bz + 0.5, Math.round(t.mean(bx, bz, 1)), heading);
     }
 
     // ------------------------------------------------------------------ queries
@@ -314,10 +383,5 @@ public final class RoadNetwork {
             out.add(new PlacedLink(l, s.id() == l.a.id() ? 0 : -l.bShift));
         }
         return out;
-    }
-
-    /** Where link l leaves settlement s ({@code P}), in s's own frame. */
-    public static double[] exitPoint(Link l, SettlementIndex.Settlement s) {
-        return s.id() == l.a.id() ? new double[]{l.pax, l.paz} : new double[]{l.pbx - l.bShift, l.pbz};
     }
 }

@@ -1,48 +1,44 @@
 package com.github.xandergos.terraindiffusionmc.village;
 
-import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.farming.FarmModel;
-import com.github.xandergos.terraindiffusionmc.pipeline.LocalTerrainProvider;
-import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.PropKind;
-import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Street;
+import com.github.xandergos.terraindiffusionmc.village.SettlementPlan.Form;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingCatalogue;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
 import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import com.github.xandergos.terraindiffusionmc.village.building.Palette;
-import com.github.xandergos.terraindiffusionmc.world.HeightConverter;
+import com.github.xandergos.terraindiffusionmc.village.building.Tradition;
 import com.github.xandergos.terraindiffusionmc.worldgen.TDBiome;
-import net.minecraft.core.Direction;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.FenceGateBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import org.slf4j.LoggerFactory;
 
 /**
- * Plans a settlement from its site's finished terrain: the heights, water and biomes of the terrain tiles under its
- * built-up core (the same tiles the chunk generator makes the ground from, so the plan matches the ground).
+ * Plans a settlement from its site's finished terrain (the same tiles the chunk generator makes the ground from, so the
+ * plan matches the ground). The order follows Emilien, Bernhardt, Peytavie, Cani and Galin 2012 ("Procedural generation
+ * of villages on arbitrary terrains", The Visual Computer 28): the settlement's kind and seed first, then roads and
+ * parcels grown together out of what the ground, the water and the roads already there offer.
  *
  * <ol>
- *   <li><b>Site.</b> The best centre within 32 blocks of the nominal one: flat (mean slope over 24 blocks), dry, near
- *   fresh water (river or lake; the coast counts for less; dry climates must have it), in a biome that is not ice,
- *   desert, wetland or rock. Sites that score too low are rejected (nothing is built). Fresh water and a river
- *   crossing make the settlement up to 35 % larger (at most 50 buildings).</li>
- *   <li><b>Main street.</b> Of 16 directions through the centre, the gentlest (least climb, no sea, at most one
- *   short river crossing, a bonus for running along a river bank 6-30 blocks from it), then grown both ways in
- *   4-block steps that turn up to 20 degrees towards the least climb: it follows contours and valley floors, crosses a
- *   river once on a bridge, and stops at water or steep ground. Graded to at most 1 block per 4.</li>
- *   <li><b>Square</b> (12+ buildings) where the main street passes the centre; <b>arteries</b> (3-4 wide) branch off it
- *   and <b>lanes</b> (2-3 wide) off those, each grown the same way, ending in dead ends or joining another street
- *   (loops).</li>
- *   <li><b>Quay</b> (some riverside and coastal settlements): the land cells along the water's edge inside the core,
- *   walled on the water side and paved at 2 blocks above the water, with steps, mooring posts, jetties and a
- *   waterfront lane behind it.</li>
- *   <li><b>Buildings.</b> Special buildings first, each at its best plot by its siting rule (church, hall, market and
- *   well on the square; tavern and smithy on the main street; farm buildings, kilns and the woodcutter at the edge;
- *   mills and tanneries at the water; root cellars into a bank), then houses from the centre outwards along every
- *   street with irregular gaps. A plot faces its street, stands at the street's level and is rejected over water, or
- *   where it would need more than 4 blocks of foundation or cut more than 3 into a slope.</li>
- *   <li><b>Gardens and yards</b> behind houses, street furniture, road exits, outlying farmsteads and farm tracks.</li>
+ *   <li><b>Site and form.</b> The best centre near the nominal one (flat, dry, near water, in a habitable biome); then a
+ *   {@link Form} from the shore, the slope, the size and the building tradition.</li>
+ *   <li><b>Core.</b> A level square or green on the flattest ground, or none; in ports a quay with a street
+ *   straight down to it.</li>
+ *   <li><b>Streets.</b> The roads of the network come in as least-cost paths ({@link Route}) that join what is already
+ *   there; lanes branch off them a plot's depth apart and are joined at the back, so blocks form.</li>
+ *   <li><b>Plots.</b> Fronts are laid along the streets from the centre outwards, close together where the tradition builds
+ *   in rows and near the centre, with walls, gates and hedges in the gaps further out (street-oriented parcels, after
+ *   Vanegas and others 2012, "Procedural generation of parcels in urban modeling").</li>
+ *   <li><b>What stands in the streets</b>: gates and signs at the ends, fountain, trees, benches, lamps, carts, quay and
+ *   boats; and the earth banks and retaining walls that join it all to the ground.</li>
  * </ol>
  */
 public final class SettlementPlanner {
@@ -50,9 +46,8 @@ public final class SettlementPlanner {
     private static final int MAX_CACHE = 24;
     /** Blocks the site may move from the nominal centre. */
     private static final int SITE_SEARCH = 32;
-    /** Grid margin beyond the core radius. */
-    private static final int MARGIN = 40;
-    private static final int STEP = 4;
+    /** Planned ground beyond the core radius; the road network joins {@link RoadNetwork#JOINT} blocks beyond it. */
+    private static final int MARGIN = 58;
 
     private SettlementPlanner() {
     }
@@ -76,10 +71,10 @@ public final class SettlementPlanner {
                     }
                 }
                 try {
-                    mine.complete(new SettlementPlanner.Run(s).run());
+                    mine.complete(new Run(s).run());
                 } catch (Throwable t) {
+                    LoggerFactory.getLogger(SettlementPlanner.class).warn("Planning the settlement at {}, {} failed", s.x(), s.z(), t);
                     mine.complete(new SettlementPlan(s, true, "planning failed: " + t));
-                    CACHE.remove(s.id());
                 }
             }
         }
@@ -92,16 +87,98 @@ public final class SettlementPlanner {
         return f != null && f.isDone() ? f.getNow(null) : null;
     }
 
+    /** Bog and swamp by a terrain tile's biome id: roads there lie on logs. */
+    static boolean marsh(short biome) {
+        TDBiome b = TDBiome.byId(biome & 0x3FFF);
+        if (b == null) return false;
+        String q = b.base().path;
+        return b.base().group == TDBiome.Group.WETLAND || q.contains("swamp") || q.contains("bog") || q.contains("marsh") || q.contains("fen") || q.contains("muskeg");
+    }
+
+    static Direction positive(Direction d) {
+        return d.getAxisDirection() == Direction.AxisDirection.POSITIVE ? d : d.getOpposite();
+    }
+
+    // =================================================================================================================
+
+    /** A street of the plan. {@code rank} 0 main, 1 lane, 2 back lane or path. */
+    private static final class Way {
+        final int rank, owner;
+        final Route r;
+        final RoadNetwork.Link link;
+        /** Arc at which the village begins when the way comes in from outside (samples run inwards), else 0. */
+        double begins = 0;
+        /** Junctions along it: arc and side. */
+        final List<double[]> mouths = new ArrayList<>();
+        /** Arc range and side of the plots along it. */
+        final List<double[]> fronts = new ArrayList<>();
+
+        Way(int rank, int owner, Route r, RoadNetwork.Link link) {
+            this.rank = rank;
+            this.owner = owner;
+            this.r = r;
+            this.link = link;
+        }
+    }
+
+    /** Where the next plot along one side of a way may begin. */
+    private static final class Cursor {
+        /** Null for the sides of a square or quay. */
+        final Way way;
+        final Route line;
+        /** Side of the line (1 right), and the way it walks along it. */
+        final int side, step;
+        final boolean square;
+        int i;
+        Plot last;
+        /** Column after the last plot, and its front line. */
+        int lastEnd, lastFront;
+        Direction lastDir;
+
+        Cursor(Way way, Route line, int side, int step, int i, boolean square) {
+            this.way = way;
+            this.line = line;
+            this.side = side;
+            this.step = step;
+            this.i = i;
+            this.square = square;
+        }
+    }
+
+    /** Columns left between two fronts, to be closed by a wall or hedge. */
+    private record Gap(int x, int z, Direction along, Direction out, int len, int y, double here, long seed) {
+    }
+
+    /** A road coming in: where, how high, its heading inwards. */
+    private record Entry(double x, double z, double y, double in, RoadNetwork.Link link, int cls, double angle) {
+    }
+
     // =================================================================================================================
 
     /** One planning run. */
     private static final class Run {
         final SettlementIndex.Settlement s;
-        final SettlementPlan p;
+        SettlementPlan p;
+        Terrain t;
+        Layout l;
         long rng;
-        int seaLevel;
-        short[] distW;     // distance (cells, chamfer x2) to any water
-        short[] distFresh; // distance to fresh water
+        final List<Way> ways = new ArrayList<>();
+        final List<Plot> plots = new ArrayList<>();
+        final List<Gap> gaps = new ArrayList<>();
+        final List<Entry> entries = new ArrayList<>();
+        final List<BuildingType> todo = new ArrayList<>();
+        /** Fronts close up into rows; streets are paved; 0 poor to 1 rich. */
+        boolean closed, paved;
+        double wealth, damp;
+        Paving.Stones stones;
+        /** The square: corner, size and level ({@code qy} = MIN_VALUE: none). */
+        int qx0, qz0, qw, qh, qy = Integer.MIN_VALUE;
+        /** The quay: direction to the water, level, extent along the shore, front line by offset. */
+        Direction sea;
+        int quayY, quayA0, quayA1, waterY, shoreDist, shoreCell;
+        int[] quayFront;
+        boolean[] quayOk;
+        static final int QUAY_DEEP = 6;
 
         Run(SettlementIndex.Settlement s) {
             this.s = s;
@@ -114,37 +191,111 @@ public final class SettlementPlanner {
             return SettlementIndex.unit(rng);
         }
 
-        SettlementPlan reject(String why) {
-            SettlementPlan r = new SettlementPlan(s, true, why);
-            r.centreX = s.x();
-            r.centreZ = s.z();
-            return r;
+        double dist(double x, double z) {
+            return Math.hypot(x - p.centreX, z - p.centreZ);
         }
 
+        // ============================================================================================ the plan
+
         SettlementPlan run() {
-            seaLevel = HeightConverter.seaLevel();
             int half = s.coreRadius() + SITE_SEARCH + MARGIN;
-            loadGrid(s.x() - half, s.z() - half, 2 * half, 2 * half);
-            computeWaterDistances();
-            // ---- climate -------------------------------------------------------------------------------------------
+            t = Terrain.box(s.x() - half, s.z() - half, 2 * half, 2 * half);
+            l = new Layout(t);
+            t.marsh = new boolean[t.w * t.h];
+            for (int i = 0; i < t.marsh.length; i++) t.marsh[i] = marsh(t.biome[i]);
             float[] clim = SiteClimate.at(s.x() + 0.5, s.z() + 0.5, SettlementIndex.coarseBlocks());
-            p.tAnn = clim != null ? clim[1] : 10f;
-            p.hi = clim != null ? clim[4] : 1f;
-            p.warmMonth = clim != null ? clim[1] + clim[2] : 18f;
-            boolean dry = p.hi < 0.4f;
-            // ---- site ------------------------------------------------------------------------------------------------
+            float tAnn = clim != null ? clim[1] : 10f, hi = clim != null ? clim[4] : 1f, warm = clim != null ? clim[1] + clim[2] : 18f;
+            boolean rejected = site(hi < 0.4f);
+            p.tAnn = tAnn;
+            p.hi = hi;
+            p.warmMonth = warm;
+            damp = Math.max(0, Math.min(1, (hi - 0.4) / 0.9));
+            int ci = t.i(p.centreX, p.centreZ);
+            p.riverSite = t.freshDistance()[ci] < 2 * 60;
+            p.coastSite = t.seaDistance()[ci] < 2 * 90;
+            TDBiome biome = TDBiome.byId(t.biome[ci] & 0x3FFF);
+            double m = 30.0 / SettlementIndex.scale();
+            p.palette = Palette.of(biome, tAnn, warm, hi, (float) rand(), BiomeClassifier.province(p.centreX * m, p.centreZ * m), p.coastSite);
+            stones = Paving.Stones.of(p.palette);
+            l.sill = stones.settSlab();
+            p.name = SettlementNames.of(s);
+            chooseFarming();
+            readEntries();
+            if (rejected) {
+                junction();
+                return finish();
+            }
+            double grow = 0.8 + 0.4 * p.waterScore + (p.riverSite ? 0.15 : 0);
+            int n = Math.max(3, Math.min(SettlementIndex.MAX_BUILDINGS, (int) Math.round(s.buildings() * grow)));
+            p.targetBuildings = n;
+            p.coreRadius = Math.min(s.coreRadius() + SITE_SEARCH, SettlementIndex.coreRadius(n));
+            p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));
+            Tradition tr = p.palette.tradition();
+            wealth = Math.max(0, Math.min(1, 0.15 + n / 45.0 + 0.35 * (rand() - 0.4)));
+            closed = tr == Tradition.COAST || tr == Tradition.INLAND || tr == Tradition.DESERT;
+            paved = switch (tr) {
+                case COAST, INLAND -> n >= 7 || rand() < 0.4;
+                case STEPPE, SAVANNA, TROPICS, BOREAL -> n >= 24 && rand() < 0.4;
+                default -> n >= 12 && rand() < 0.4 + 0.5 * wealth;
+            };
+            chooseForm(n, tr);
+            core(n);
+            streets(n);
+            build(n, tr);
+            furnish(n, tr);
+            return finish();
+        }
+
+        SettlementPlan finish() {
+            l.smooth(24);
+            relay();
+            Earthworks.run(l, p.palette, s.seed());
+            l.emit();
+            p.gx0 = t.x0;
+            p.gz0 = t.z0;
+            p.gw = t.w;
+            p.gh = t.h;
+            p.kind = l.kind;
+            p.ground = t.g;
+            p.work = l.o.bake();
+            for (Plot q : plots) p.buildings.add(q.site(t, p.palette, Math.max(3, p.targetBuildings)));
+            for (Way w : ways) {
+                int k = Math.max(2, w.r.n / 3);
+                double[] x = new double[k], z = new double[k], y = new double[k];
+                for (int i = 0; i < k; i++) {
+                    int j = i * (w.r.n - 1) / (k - 1);
+                    x[i] = w.r.x[j];
+                    z[i] = w.r.z[j];
+                    y[i] = w.r.y[j];
+                }
+                p.streets.add(new SettlementPlan.Street(w.rank, x, z, y, w.link == null ? 0 : w.link.key));
+            }
+            if (!p.rejected) {
+                // farmland is about four fifths of the footprint
+                long built = 0;
+                double far = 20;
+                for (byte k : l.kind) if (k != Layout.NONE) built++;
+                for (Plot q : plots) far = Math.max(far, dist(q.minX, q.minZ) + 12);
+                p.radius = Math.max((int) Math.round(far * 1.15), Math.min(p.radius, (int) Math.round(Math.sqrt(8.5 * built / Math.PI))));
+            }
+            return p;
+        }
+
+        // ============================================================================================ site
+
+        /** Finds the best centre; true where no village can stand. */
+        boolean site(boolean dry) {
             double best = -1;
             int bx = s.x(), bz = s.z();
             float bFlat = 0, bWater = 0;
             for (int dz = -SITE_SEARCH; dz <= SITE_SEARCH; dz += 8)
                 for (int dx = -SITE_SEARCH; dx <= SITE_SEARCH; dx += 8) {
                     int x = s.x() + dx, z = s.z() + dz;
-                    int i = p.idx(x, z);
-                    if (p.waterY[i] != SettlementPlan.NO_WATER) continue;
-                    float flat = flatness(x, z, 24);
-                    float water = waterScore(x, z, dry);
-                    float bio = biomeScore(x, z);
-                    double sc = flat * water * bio * (1 - 0.15 * Math.hypot(dx, dz) / SITE_SEARCH) * (0.9 + 0.1 * rand());
+                    if (t.wet(x, z)) continue;
+                    float flat = flatness(x, z, 24), water = waterScore(x, z, dry), bio = biomeScore(x, z);
+                    double ds = t.seaDistance()[t.i(x, z)] / 2.0;
+                    double harbour = ds < 90 ? 1 + 0.35 * Math.exp(-(ds - 40) * (ds - 40) / 300) : 1;
+                    double sc = flat * water * bio * harbour * (1 - 0.15 * Math.hypot(dx, dz) / SITE_SEARCH) * (0.9 + 0.1 * rand());
                     if (sc > best) {
                         best = sc;
                         bx = x;
@@ -153,216 +304,57 @@ public final class SettlementPlanner {
                         bWater = water;
                     }
                 }
-            if (best < 0.12) return reject(String.format(java.util.Locale.ROOT, "site score %.2f (flat %.2f water %.2f)", Math.max(0, best), bFlat, bWater));
+            boolean rejected = best < 0.12;
+            if (rejected) p = new SettlementPlan(s, true, String.format(java.util.Locale.ROOT, "site score %.2f (flat %.2f water %.2f)", Math.max(0, best), bFlat, bWater));
             p.centreX = bx;
             p.centreZ = bz;
-            p.centreY = groundAvg(bx, bz, 2);
+            p.centreY = (int) Math.round(t.mean(bx, bz, 2));
             p.flatScore = bFlat;
             p.waterScore = bWater;
             p.siteScore = (float) best;
-            int ci = p.idx(bx, bz);
-            p.riverSite = distFresh[ci] < 2 * 60;
-            p.coastSite = distW[ci] < 2 * 80 && !p.riverSite;
-            // ---- size --------------------------------------------------------------------------------------------------
-            double grow = 0.8 + 0.4 * bWater + (p.riverSite ? 0.15 : 0);
-            int n = (int) Math.round(s.buildings() * grow);
-            n = Math.max(3, Math.min(SettlementIndex.MAX_BUILDINGS, n));
-            p.targetBuildings = n;
-            p.coreRadius = Math.min(s.coreRadius() + SITE_SEARCH, SettlementIndex.coreRadius(n));
-            p.radius = (int) Math.round(p.coreRadius * Math.sqrt(5.0));
-            TDBiome cb = TDBiome.byId(p.biome[ci] & 0x3FFF);
-            p.palette = Palette.of(cb, p.tAnn, p.hi, (float) rand());
-            chooseFarming(cb);
-            // ---- streets ---------------------------------------------------------------------------------------------
-            boolean paved = rand() < 0.12 + 0.75 * (n - 3) / 47.0;
-            Street main = mainStreet(n, paved);
-            if (main == null) return reject("no main street (steep or water all round)");
-            if (n >= 12) square(main, n, paved);
-            arteries(main, n, paved);
-            lanes(n);
-            // ---- quay ---------------------------------------------------------------------------------------------------
-            quay(n);
-            // ---- buildings ----------------------------------------------------------------------------------------------
-            buildings(n);
-            gardens();
-            fitFootprint();
-            props();
-            exits();
-            farmsteadsAndTracks(n);
-            return p;
+            return rejected;
         }
 
-        /**
-         * Sizes the farmland so it is about 80 % of the footprint: the village proper is every cell within
-         * {@link SettlementPlan#VILLAGE_PAD} of something built (streets, plots, yards, gardens...), and the footprint
-         * disc is five times that area (never larger than the listed footprint, never inside the core).
-         */
-        void fitFootprint() {
-            int w = p.gw, h = p.gh, r = SettlementPlan.VILLAGE_PAD;
-            boolean[] rowDil = new boolean[w * h];
-            for (int z = 0; z < h; z++) {
-                int last = Integer.MIN_VALUE / 2;
-                for (int x = 0; x < w; x++) { if (p.kind[z * w + x] != SettlementPlan.NONE) last = x; if (x - last <= r) rowDil[z * w + x] = true; }
-                last = Integer.MAX_VALUE / 2;
-                for (int x = w - 1; x >= 0; x--) { if (p.kind[z * w + x] != SettlementPlan.NONE) last = x; if (last - x <= r) rowDil[z * w + x] = true; }
-            }
-            long area = 0;
-            for (int x = 0; x < w; x++) {
-                int last = Integer.MIN_VALUE / 2;
-                boolean[] col = new boolean[h];
-                for (int z = 0; z < h; z++) { if (rowDil[z * w + x]) last = z; if (z - last <= r) col[z] = true; }
-                last = Integer.MAX_VALUE / 2;
-                for (int z = h - 1; z >= 0; z--) { if (rowDil[z * w + x]) last = z; if (last - z <= r) col[z] = true; }
-                for (int z = 0; z < h; z++) if (col[z]) area++;
-            }
-            p.villageArea = area;
-            int fit = (int) Math.round(Math.sqrt(5.6 * area / Math.PI));   // 5.6, not 5: the wobbly rim and fields past it
-            p.radius = Math.max((int) Math.round(p.coreRadius * 1.1), Math.min(p.radius, fit));
-        }
-
-        // ============================================================================================ terrain grid
-
-        void loadGrid(int x0, int z0, int w, int h) {
-            p.gx0 = x0;
-            p.gz0 = z0;
-            p.gw = w;
-            p.gh = h;
-            int n = w * h;
-            p.ground = new short[n];
-            p.waterY = new short[n];
-            p.biome = new short[n];
-            p.streetY = new short[n];
-            p.owner = new short[n];
-            p.kind = new byte[n];
-            p.material = new byte[n];
-            p.width = new byte[n];
-            java.util.Arrays.fill(p.owner, (short) -1);
-            int T = TerrainDiffusionConfig.tileSize();
-            LocalTerrainProvider prov = LocalTerrainProvider.getInstance();
-            for (int tz = Math.floorDiv(z0, T) * T; tz < z0 + h; tz += T)
-                for (int tx = Math.floorDiv(x0, T) * T; tx < x0 + w; tx += T) {
-                    LocalTerrainProvider.HeightmapData d = prov.fetchHeightmap(tz, tx, tz + T, tx + T);
-                    for (int z = Math.max(z0, tz); z < Math.min(z0 + h, tz + T); z++)
-                        for (int x = Math.max(x0, tx); x < Math.min(x0 + w, tx + T); x++) {
-                            int lx = Math.min(d.width - 1, x - tx), lz = Math.min(d.height - 1, z - tz);
-                            int i = (z - z0) * w + (x - x0);
-                            int g = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
-                            p.ground[i] = (short) g;
-                            p.biome[i] = d.biomeIds[lz][lx];
-                            short wv = d.water != null ? d.water[lz][lx] : LocalTerrainProvider.HeightmapData.NO_WATER;
-                            if (wv != LocalTerrainProvider.HeightmapData.NO_WATER) {
-                                int wy = HeightConverter.convertToMinecraftHeight(wv);
-                                p.waterY[i] = wy > g ? (short) wy : SettlementPlan.NO_WATER;
-                                if (wy > g) p.biome[i] = (short) (p.biome[i] | 0x4000);   // fresh-water flag
-                            } else if (g < seaLevel) {
-                                p.waterY[i] = (short) seaLevel;
-                            } else {
-                                p.waterY[i] = SettlementPlan.NO_WATER;
-                            }
-                        }
-                }
-        }
-
-        boolean water(int x, int z) {
-            return !p.inGrid(x, z) || p.waterY[p.idx(x, z)] != SettlementPlan.NO_WATER;
-        }
-
-        boolean fresh(int i) {
-            return (p.biome[i] & 0x4000) != 0;
-        }
-
-        int ground(int x, int z) {
-            x = Math.max(p.gx0, Math.min(p.gx0 + p.gw - 1, x));
-            z = Math.max(p.gz0, Math.min(p.gz0 + p.gh - 1, z));
-            return p.ground[p.idx(x, z)];
-        }
-
-        int groundAvg(double x, double z, int r) {
-            int xi = (int) Math.floor(x), zi = (int) Math.floor(z);
-            int sum = 0, c = 0;
-            for (int dz = -r; dz <= r; dz++)
-                for (int dx = -r; dx <= r; dx++) {
-                    sum += ground(xi + dx, zi + dz);
-                    c++;
-                }
-            return Math.round((float) sum / c);
-        }
-
-        /** Two-pass chamfer distance (x2) to water and to fresh water. */
-        void computeWaterDistances() {
-            int n = p.gw * p.gh;
-            distW = new short[n];
-            distFresh = new short[n];
-            for (int i = 0; i < n; i++) {
-                boolean w = p.waterY[i] != SettlementPlan.NO_WATER;
-                distW[i] = w ? 0 : Short.MAX_VALUE;
-                distFresh[i] = w && fresh(i) ? 0 : Short.MAX_VALUE;
-            }
-            chamfer(distW);
-            chamfer(distFresh);
-        }
-
-        void chamfer(short[] d) {
-            int w = p.gw, h = p.gh;
-            for (int z = 0; z < h; z++)
-                for (int x = 0; x < w; x++) {
-                    int i = z * w + x, v = d[i];
-                    if (x > 0) v = Math.min(v, d[i - 1] + 2);
-                    if (z > 0) {
-                        v = Math.min(v, d[i - w] + 2);
-                        if (x > 0) v = Math.min(v, d[i - w - 1] + 3);
-                        if (x < w - 1) v = Math.min(v, d[i - w + 1] + 3);
-                    }
-                    d[i] = (short) Math.min(Short.MAX_VALUE, v);
-                }
-            for (int z = h - 1; z >= 0; z--)
-                for (int x = w - 1; x >= 0; x--) {
-                    int i = z * w + x, v = d[i];
-                    if (x < w - 1) v = Math.min(v, d[i + 1] + 2);
-                    if (z < h - 1) {
-                        v = Math.min(v, d[i + w] + 2);
-                        if (x < w - 1) v = Math.min(v, d[i + w + 1] + 3);
-                        if (x > 0) v = Math.min(v, d[i + w - 1] + 3);
-                    }
-                    d[i] = (short) Math.min(Short.MAX_VALUE, v);
-                }
-        }
-
-        double distWater(int x, int z) {
-            return p.inGrid(x, z) ? distW[p.idx(x, z)] / 2.0 : 0;
-        }
-
-        /** 1 on flat ground, falling to 0 at a mean slope of 0.35 (rise over run) within r blocks. */
         float flatness(int x, int z, int r) {
             double sum = 0;
             int c = 0;
             for (int dz = -r; dz <= r; dz += 4)
                 for (int dx = -r; dx <= r; dx += 4) {
                     if (dx * dx + dz * dz > r * r) continue;
-                    int a = ground(x + dx, z + dz), b = ground(x + dx + 4, z + dz), d = ground(x + dx, z + dz + 4);
+                    int a = t.ground(x + dx, z + dz), b = t.ground(x + dx + 4, z + dz), d = t.ground(x + dx, z + dz + 4);
                     sum += Math.hypot(b - a, d - a) / 4.0;
-                    if (water(x + dx, z + dz)) sum += 0.15;
+                    if (t.wet(x + dx, z + dz)) sum += 0.12;
                     c++;
                 }
-            double m = c == 0 ? 1 : sum / c;
-            return 1f - SiteClimate.smooth((float) m, 0.06f, 0.35f);
+            return 1f - SiteClimate.smooth((float) (c == 0 ? 1 : sum / c), 0.1f, 0.5f);
+        }
+
+        double slope(int x, int z, int r) {
+            double sum = 0;
+            int c = 0;
+            for (int dz = -r; dz <= r; dz += 6)
+                for (int dx = -r; dx <= r; dx += 6) {
+                    if (t.wet(x + dx, z + dz)) continue;
+                    sum += Math.hypot(t.ground(x + dx + 6, z + dz) - t.ground(x + dx - 6, z + dz), t.ground(x + dx, z + dz + 6) - t.ground(x + dx, z + dz - 6)) / 12;
+                    c++;
+                }
+            return c == 0 ? 0 : sum / c;
         }
 
         /** Access to water: fresh water within 40-250 blocks, the coast for less; wells (0.3) only in humid country. */
         float waterScore(int x, int z, boolean dry) {
-            int i = p.idx(x, z);
-            double df = distFresh[i] / 2.0, dw = distW[i] / 2.0;
-            // beyond the grid: what the grid shows is all we know (the core is what matters)
+            int i = t.i(x, z);
+            double df = t.freshDistance()[i] / 2.0, dw = t.waterDistance()[i] / 2.0;
             float fresh = 1f - SiteClimate.smooth((float) df, 40f, 250f);
-            float coast = 0.7f * (1f - SiteClimate.smooth((float) dw, 30f, 200f));
+            float coast = 0.8f * (1f - SiteClimate.smooth((float) dw, 50f, 200f));
             float wells = dry ? 0.04f : 0.3f;
-            float near = dw < 4 ? 0.6f : 1f;   // right at the water's edge: floods, banks
+            float near = dw < 8 ? 0.6f : 1f;   // right at the water's edge: floods, banks
             return Math.max(wells, Math.max(fresh, coast)) * near;
         }
 
         float biomeScore(int x, int z) {
-            int i = p.idx(x, z);
-            TDBiome b = TDBiome.byId(p.biome[i] & 0x3FFF);
+            int i = t.i(x, z);
+            TDBiome b = TDBiome.byId(t.biome[i] & 0x3FFF);
             if (b == null) return 0.5f;
             if (b.ocean) return 0f;
             TDBiome base = b.base();
@@ -373,8 +365,8 @@ public final class SettlementPlanner {
                 return 0f;
             return switch (base.group) {
                 case POLAR -> 0f;
-                case DESERT -> fresh(i) || distFresh[i] < 2 * 80 ? 0.45f : 0.05f;
-                case WETLAND -> distW[i] > 2 * 6 ? 0.35f : 0.1f;
+                case DESERT -> t.freshDistance()[i] < 2 * 80 ? 0.45f : 0.05f;
+                case WETLAND -> t.waterDistance()[i] > 2 * 6 ? 0.35f : 0.1f;
                 case TUNDRA -> 0.4f;
                 case AZONAL -> 0.6f;
                 case FOREST, TEMPERATE_RAINFOREST -> 0.8f;
@@ -382,1033 +374,1287 @@ public final class SettlementPlanner {
             };
         }
 
-        void chooseFarming(TDBiome b) {
-            float tw = p.warmMonth;
+        void chooseFarming() {
             FarmModel.Crop[] cs = {FarmModel.Crop.WHEAT, FarmModel.Crop.POTATO, FarmModel.Crop.CARROT,
                     FarmModel.Crop.BEETROOT, FarmModel.Crop.PUMPKIN, FarmModel.Crop.MELON};
-            String[] keys = new String[cs.length];
-            float[] w = new float[cs.length];
+            p.crops = new String[cs.length];
+            p.cropWeights = new float[cs.length];
             for (int k = 0; k < cs.length; k++) {
-                keys[k] = cs[k].key;
-                float th = cs[k].thermal(tw - 2f);
-                float wet = Math.min(1f, p.hi / Math.max(0.1f, cs[k].need));
-                w[k] = th * (0.4f + 0.6f * wet) * (k >= 4 ? 0.35f : 1f) * (k == 0 ? 1.6f : 1f);
+                p.crops[k] = cs[k].key;
+                float th = cs[k].thermal(p.warmMonth - 2f), wet = Math.min(1f, p.hi / Math.max(0.1f, cs[k].need));
+                p.cropWeights[k] = th * (0.4f + 0.6f * wet) * (k >= 4 ? 0.35f : 1f) * (k == 0 ? 1.6f : 1f);
             }
-            p.crops = keys;
-            p.cropWeights = w;
             p.irrigate = p.hi < 0.6f;
-            TDBiome.Group g = b == null ? TDBiome.Group.PLAINS : b.base().group;
             double r = rand();
-            if (p.hi < 0.5f) p.boundaryStyle = r < 0.6 ? 2 : 3;                     // dry: walls and ditches
-            else if (g == TDBiome.Group.FOREST || g == TDBiome.Group.TEMPERATE_RAINFOREST) p.boundaryStyle = r < 0.6 ? 1 : 0;
-            else if (p.tAnn < 7f) p.boundaryStyle = r < 0.55 ? 2 : 1;               // cold uplands: dry-stone walls
-            else p.boundaryStyle = r < 0.55 ? 0 : (r < 0.8 ? 1 : 3);                // lowland: hedges
+            p.boundaryStyle = switch (p.palette.tradition()) {
+                case COAST, INLAND, HIGHLAND, DESERT -> r < 0.7 ? 2 : r < 0.85 ? 1 : 0;
+                case WET_HILLS -> r < 0.45 ? 2 : r < 0.75 ? 1 : 0;
+                case STEPPE -> r < 0.5 ? 1 : 3;
+                case BOREAL -> r < 0.7 ? 1 : 2;
+                default -> r < 0.5 ? 1 : r < 0.8 ? 0 : 3;
+            };
+        }
+
+        void readEntries() {
+            if (!RoadNetwork.enabled()) return;
+            for (RoadNetwork.PlacedLink pl : RoadNetwork.linksOf(s)) {
+                RoadNetwork.Joint j = RoadNetwork.joint(pl.l(), s);
+                if (j == null || !t.in((int) Math.floor(j.x()), (int) Math.floor(j.z()))) continue;
+                entries.add(new Entry(j.x(), j.z(), j.y(), j.heading() + Math.PI, pl.l(), pl.l().cls, Math.atan2(j.z() - p.centreZ, j.x() - p.centreX)));
+            }
+            entries.sort(Comparator.<Entry>comparingInt(e -> e.cls).thenComparingLong(e -> e.link.key));
+        }
+
+        // ============================================================================================ form and core
+
+        void chooseForm(int n, Tradition tr) {
+            double u = rand(), sl = slope(p.centreX, p.centreZ, 42);
+            if (n >= 6 && shore(n) && (t.sea[shoreCell] || rand() < 0.5)) {
+                p.form = Form.PORT;
+                return;
+            }
+            sea = null;
+            if (n < 8) p.form = Form.HAMLET;
+            else if (sl > 0.15) p.form = Form.HILL;
+            else p.form = switch (tr) {
+                case STEPPE, SAVANNA -> u < 0.6 ? Form.STREET : u < 0.85 ? Form.GREEN : Form.SQUARE;
+                case BOREAL, TROPICS -> u < 0.45 ? Form.STREET : u < 0.75 ? Form.GREEN : Form.SQUARE;
+                case WET_HILLS, HIGHLAND -> u < 0.4 ? Form.STREET : u < 0.55 ? Form.GREEN : Form.SQUARE;
+                default -> u < (n < 14 ? 0.5 : 0.15) ? Form.STREET : Form.SQUARE;
+            };
+        }
+
+        /** Looks for open water down one of the four axes, and draws the front of a quay along its shore in straight pieces. */
+        boolean shore(int n) {
+            shoreDist = 999;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int at = -1;
+                for (int k = 6; k < 84; k++) {
+                    int x = p.centreX + d.getStepX() * k, z = p.centreZ + d.getStepZ() * k;
+                    if (!t.in(x + d.getStepX() * 16, z + d.getStepZ() * 16)) break;
+                    if (!t.wet(x, z)) continue;
+                    boolean open = true;
+                    for (int q = 0; q <= 15 && open; q += 3) open = t.wet(x + d.getStepX() * q, z + d.getStepZ() * q);
+                    if (open) at = k;
+                    break;
+                }
+                if (at < 18 || at >= shoreDist) continue;
+                shoreDist = at;
+                sea = d;
+                shoreCell = t.i(p.centreX + d.getStepX() * at, p.centreZ + d.getStepZ() * at);
+            }
+            if (sea == null) return false;
+            waterY = t.wy[shoreCell];
+            quayY = waterY + 1;
+            int A = Math.min(46, 16 + n);
+            int[] sh = new int[2 * A + 1];
+            Arrays.fill(sh, -1);
+            for (int a = -A; a <= A; a++)
+                for (int k = Math.max(2, shoreDist - 26); k < shoreDist + 26; k++) {
+                    if (!t.in(px(a, k + 8), pz(a, k + 8))) break;
+                    if (t.wet(px(a, k), pz(a, k)) && t.wy[t.i(px(a, k), pz(a, k))] == waterY && t.wet(px(a, k + 4), pz(a, k + 4)) && t.wet(px(a, k + 8), pz(a, k + 8))) {
+                        sh[a + A] = k;
+                        break;
+                    }
+                }
+            int a0 = 0, a1 = 0;
+            while (a0 > -A && sh[a0 - 1 + A] > 0 && Math.abs(sh[a0 - 1 + A] - sh[a0 + A]) <= 4) a0--;
+            while (a1 < A && sh[a1 + 1 + A] > 0 && Math.abs(sh[a1 + 1 + A] - sh[a1 + A]) <= 4) a1++;
+            if (a1 - a0 < 14) return false;
+            quayA0 = a0;
+            quayA1 = a1;
+            quayFront = new int[a1 - a0 + 1];
+            quayOk = new boolean[a1 - a0 + 1];
+            for (int a = a0; a <= a1; ) {
+                int len = Math.min(a1 - a + 1, 9 + (int) (rand() * 9)), lo = 999, hi = 0;
+                if (a1 - a + 1 - len < 6) len = a1 - a + 1;
+                for (int k = 0; k < len; k++) {
+                    lo = Math.min(lo, sh[a + k + A]);
+                    hi = Math.max(hi, sh[a + k + A]);
+                }
+                for (int k = 0; k < len; k++) quayFront[a + k - a0] = Math.min(hi + 1, lo + 4);
+                a += len;
+            }
+            return true;
+        }
+
+        /** World column {@code a} along the shore and {@code k} towards the water from the centre. */
+        int px(int a, int k) {
+            return p.centreX + sea.getStepX() * k + sea.getClockWise().getStepX() * a;
+        }
+
+        int pz(int a, int k) {
+            return p.centreZ + sea.getStepZ() * k + sea.getClockWise().getStepZ() * a;
+        }
+
+        int frontAt(int a) {
+            return quayFront[Math.max(0, Math.min(quayFront.length - 1, a - quayA0))];
+        }
+
+        boolean quayAt(int a) {
+            return a >= quayA0 && a <= quayA1 && quayOk[a - quayA0];
+        }
+
+        /** Claims the quay: masonry in the water's edge, paved behind. */
+        void quay() {
+            p.hasQuay = true;
+            BlockState stone = p.palette.rubble(), cope = p.palette.dressed();
+            for (int a = quayA0; a <= quayA1; a++) {
+                int f = frontAt(a);
+                // no quay under a cliff or in deep water
+                quayOk[a - quayA0] = Math.abs(t.ground(px(a, f - QUAY_DEEP), pz(a, f - QUAY_DEEP)) - quayY) <= 9 && t.ground(px(a, f), pz(a, f)) > waterY - 11;
+            }
+            for (int a = quayA0; a <= quayA1; a++) {
+                if (!quayAt(a)) continue;
+                int f = frontAt(a);
+                for (int k = f - QUAY_DEEP + 1; k <= f; k++) {
+                    int x = px(a, k), z = pz(a, k), i = t.i(x, z);
+                    boolean edge = k == f || !quayAt(a - 1) || !quayAt(a + 1) || k > frontAt(a - 1) || k > frontAt(a + 1);
+                    l.claim(x, z, edge ? Layout.QUAY_EDGE : Layout.QUAY, 2 * quayY, 0);
+                    BlockState top = edge || Math.floorMod(a, 6) == 0 ? stones.flag() : Math.floorMod(a + (k & 1) * 3, 6) == 3 ? stones.other() : stones.sett();
+                    if (t.wy[i] != Terrain.DRY || edge) {
+                        for (int y = t.g[i] - 3; y < quayY - 1; y++) l.o.set(x, y, z, edge && y >= waterY - 1 ? cope : stone);
+                        l.o.set(x, quayY - 1, z, top);
+                        for (int y = quayY; y < Math.max(quayY + 4, t.g[i] + 1); y++) l.o.set(x, y, z, Overlay.AIR);
+                    } else l.surface(x, z, top, null, stone);
+                }
+            }
+        }
+
+        /** The square or green: the flattest rectangle near the centre. */
+        void core(int n) {
+            if (p.form == Form.HAMLET || p.form == Form.STREET || p.form == Form.HILL && n < 14 || p.form == Form.PORT && n < 12) return;
+            boolean green = p.form == Form.GREEN;
+            int w = green ? 19 + n / 2 : n < 16 ? 15 : n < 28 ? 19 : 23, h = green ? 17 : p.form == Form.HILL || n < 16 ? 13 : n < 28 ? 16 : 19;
+            double best = 1e9;
+            for (int o = 0; o < 2; o++) {
+                int sw = o == 0 ? w : h, sh = o == 0 ? h : w;
+                int[] hs = new int[sw * sh];
+                for (int dz = -16; dz <= 16; dz += 2)
+                    next:
+                    for (int dx = -16; dx <= 16; dx += 2) {
+                        // in a port the street to the quay leaves from the middle of the square's side
+                        if (sea != null && (sea.getAxis() == Direction.Axis.Z ? dx : dz) != 0) continue;
+                        int x0 = p.centreX + dx - sw / 2, z0 = p.centreZ + dz - sh / 2, c = 0;
+                        for (int z = z0 - 2; z < z0 + sh + 2; z++)
+                            for (int x = x0 - 2; x < x0 + sw + 2; x++) {
+                                if (!t.in(x, z) || t.wet(x, z)) continue next;
+                                if (x >= x0 && z >= z0 && x < x0 + sw && z < z0 + sh) hs[c++] = t.ground(x, z);
+                            }
+                        Arrays.sort(hs);
+                        int lo = hs[hs.length / 12], hi = hs[hs.length - 1 - hs.length / 12];
+                        double cost = hi - lo + 0.06 * Math.hypot(dx, dz);
+                        if (hi - lo > 7 || cost >= best) continue;
+                        best = cost;
+                        qx0 = x0;
+                        qz0 = z0;
+                        qw = sw;
+                        qh = sh;
+                        qy = hs[hs.length / 2];
+                    }
+            }
+            if (!hasSquare()) {
+                p.notes.add("no level ground for a square");
+                return;
+            }
+            for (int z = qz0; z < qz0 + qh; z++)
+                for (int x = qx0; x < qx0 + qw; x++) l.claim(x, z, Layout.SQUARE, 2 * qy, 0);
+        }
+
+        boolean hasSquare() {
+            return qy != Integer.MIN_VALUE;
+        }
+
+        double midX() {
+            return hasSquare() ? qx0 + qw / 2.0 : p.centreX + 0.5;
+        }
+
+        double midZ() {
+            return hasSquare() ? qz0 + qh / 2.0 : p.centreZ + 0.5;
         }
 
         // ============================================================================================ streets
 
-        byte streetMaterial(boolean paved, int kind, int n) {
-            boolean aridHot = p.hi < 0.45f && p.tAnn > 15f;
-            boolean cold = p.tAnn < 6f;
-            if (!paved) {
-                if (aridHot) return SettlementPlan.COARSE;
-                if (cold) return rand() < 0.5 ? SettlementPlan.GRAVEL : SettlementPlan.DIRT_PATH;
-                return kind == SettlementPlan.LANE && rand() < 0.4 ? SettlementPlan.COARSE : SettlementPlan.DIRT_PATH;
-            }
-            if (aridHot) return p.palette.stone().equals("sandstone") ? SettlementPlan.SANDSTONE : SettlementPlan.PACKED_MUD;
-            if (kind == SettlementPlan.MAIN && n >= 30 && rand() < 0.5) return SettlementPlan.STONE_BRICK;
-            return rand() < 0.7 ? SettlementPlan.COBBLE : SettlementPlan.GRAVEL;
+        Route.Params mainParams(int cls) {
+            Route.Params q = new Route.Params();
+            q.half = cls == RoadNetwork.PATH && !paved ? 1 : 2;
+            q.grade = 0.16;
+            q.gradeLimit = 0.5;
+            q.offAxis = 0.35;
+            q.slopeCost = 4;
+            q.maxSpan = cls == RoadNetwork.TRUNK ? 72 : cls == RoadNetwork.ROAD ? 44 : 30;
+            q.maxGap = 30;
+            return q;
         }
 
-        Street mainStreet(int n, boolean paved) {
-            int cx = p.centreX, cz = p.centreZ;
-            double best = Double.MAX_VALUE, bestH = 0;
-            int L = p.coreRadius;
-            double offset = rand() * Math.PI / 8;
-            for (int k = 0; k < 16; k++) {
-                double h = offset + k * Math.PI / 16;   // a line: h and h + pi
-                double cost = 0;
-                int crossings = 0;
-                boolean inWater = false;
-                int prev = ground(cx, cz);
-                for (int sgn = -1; sgn <= 1; sgn += 2) {
-                    prev = ground(cx, cz);
-                    inWater = false;
-                    for (int t = STEP; t <= L; t += STEP) {
-                        int x = (int) Math.round(cx + sgn * t * Math.cos(h)), z = (int) Math.round(cz + sgn * t * Math.sin(h));
-                        if (!p.inGrid(x, z)) { cost += 5; continue; }
-                        int i = p.idx(x, z);
-                        if (p.waterY[i] != SettlementPlan.NO_WATER) {
-                            if (!fresh(i)) cost += 30;
-                            else if (!inWater) { crossings++; cost += 12; }
-                            inWater = true;
-                            continue;
-                        }
-                        inWater = false;
-                        int g = ground(x, z);
-                        cost += Math.abs(g - prev) * 1.5 + Math.max(0, Math.abs(g - prev) - 1) * 4;
-                        prev = g;
-                        double dw = distW[i] / 2.0;
-                        if (dw > 6 && dw < 30) cost -= 0.4;
-                    }
-                }
-                if (crossings > 1) cost += 60 * (crossings - 1);
-                cost *= 0.9 + 0.2 * rand();
-                if (cost < best) { best = cost; bestH = h; }
-            }
-            float width = n >= 30 ? 7 : n >= 12 ? 6 : n >= 6 ? 5 : 4;
-            byte mat = streetMaterial(paved, SettlementPlan.MAIN, n);
-            double len = L * 1.05;
-            Grown a = grow(cx, cz, bestH, len, 20, 1, true, -1), b = grow(cx, cz, bestH + Math.PI, len, 20, 1, true, -1);
-            // join: b reversed, then a (without its first point)
-            int na = a.xs.size(), nb = b.xs.size();
-            if (na + nb - 1 < 3) return null;
-            double[] xs = new double[na + nb - 1], zs = new double[na + nb - 1];
-            boolean[] br = new boolean[na + nb - 2];
-            for (int i = 0; i < nb; i++) {
-                xs[i] = b.xs.get(nb - 1 - i);
-                zs[i] = b.zs.get(nb - 1 - i);
-            }
-            for (int i = 0; i < nb - 1; i++) br[i] = b.bridge.get(nb - 2 - i);
-            for (int i = 1; i < na; i++) {
-                xs[nb - 1 + i] = a.xs.get(i);
-                zs[nb - 1 + i] = a.zs.get(i);
-                br[nb - 2 + i] = a.bridge.get(i - 1);
-            }
-            Street st = finish(SettlementPlan.MAIN, width, mat, paved, xs, zs, br, 1);
-            if (st.length() < 16) return null;
-            raster(st);
-            p.streets.add(st);
-            return st;
+        Route.Params laneParams() {
+            Route.Params q = new Route.Params();
+            q.half = 1;
+            q.grade = 0.34;
+            q.gradeLimit = 1.0;
+            q.offAxis = 0.3;
+            q.slopeCost = 2.5;
+            q.turnCost = 3;
+            q.maxSpan = 0;
+            q.maxGap = 0;
+            q.maxWork = 2.5;
+            return q;
         }
 
-        /** A street being grown. */
-        final class Grown {
-            final List<Double> xs = new ArrayList<>(), zs = new ArrayList<>();
-            final List<Boolean> bridge = new ArrayList<>();
+        Paving.Style streetStyle(int rank, double half) {
+            Tradition tr = p.palette.tradition();
+            Paving.Kind k;
+            if (paved && rank == 0) k = tr == Tradition.COAST || tr == Tradition.INLAND && (s.seed() & 1) == 0 ? Paving.Kind.ARCS
+                    : closed || wealth > 0.6 ? Paving.Kind.COURSES : Paving.Kind.COBBLES;
+            else if (paved) k = closed ? Paving.Kind.COURSES : wealth > 0.55 ? Paving.Kind.COBBLES : Paving.Kind.GRAVEL;
+            else k = rank == 0 && half > 1 ? (wealth > 0.5 ? Paving.Kind.GRAVEL : Paving.Kind.EARTH) : Paving.Kind.TRAIL;
+            boolean edging = k.ordinal() <= Paving.Kind.FLAGS.ordinal() && half >= 2;
+            return new Paving.Style(k, half, edging, edging && tr != Tradition.COAST, 0.5, damp, stones, p.palette, s.seed());
+        }
+
+        /** The country road's own surface, as the road network has it at the joint. */
+        Paving.Style roadStyle(RoadNetwork.Link k, double half) {
+            return new Paving.Style(RoadWorks.kind(k, s.id() == k.a.id() ? 0 : k.length()), half, false, false, 0.6, damp, stones, p.palette, k.key);
+        }
+
+        float streetCost(int x, int z) {
+            byte k = l.at(x, z);
+            return k == Layout.NONE ? 0.25f : Layout.walk(k) ? 0f : Float.POSITIVE_INFINITY;
         }
 
         /**
-         * Grows a street from (x, z) along {@code heading}: each 4-block step turns up to {@code maxTurn} degrees
-         * towards the least climb; stops at water (a main street may bridge one river), steep ground, the core's edge
-         * or another street (a junction).
+         * Lays a street from a to b. {@code join}: it ends where it first meets a street (looked for from sample
+         * {@code skip} on). Null if there is no way.
          */
-        Grown grow(double x, double z, double heading, double maxLen, double maxTurn, int maxRise, boolean bridges, int joinPad) {
-            Grown g = new Grown();
-            g.xs.add(x);
-            g.zs.add(z);
-            double len = 0, h = heading;
-            boolean bridged = false;
-            double limit = p.coreRadius * 1.1;
-            while (len < maxLen) {
-                double bestC = Double.MAX_VALUE, bh = 0, bx = 0, bz = 0;
-                int g0 = groundAvg(x, z, 1);
-                for (int k = -2; k <= 2; k++) {
-                    double hh = h + Math.toRadians(maxTurn * k / 2.0);
-                    double nx = x + STEP * Math.cos(hh), nz = z + STEP * Math.sin(hh);
-                    int ix = (int) Math.floor(nx), iz = (int) Math.floor(nz);
-                    if (!p.inGrid(ix - 4, iz - 4) || !p.inGrid(ix + 4, iz + 4)) continue;
-                    if (Math.hypot(nx - p.centreX, nz - p.centreZ) > limit) continue;
-                    if (water(ix, iz)) continue;
-                    int rise = Math.abs(groundAvg(nx, nz, 1) - g0);
-                    if (rise > maxRise + 2) continue;
-                    double turn = Math.abs(hh - heading);
-                    double c = rise * 3.0 + Math.abs(k) * 0.35 + turn * 1.2 + rand() * 0.4;
-                    if (distWater(ix, iz) < 3) c += 2;
-                    if (c < bestC) { bestC = c; bh = hh; bx = nx; bz = nz; }
-                }
-                if (bestC == Double.MAX_VALUE) {
-                    if (bridges && !bridged) {
-                        Grown span = bridge(x, z, h);
-                        if (span != null) {
-                            for (int i = 0; i < span.xs.size(); i++) {
-                                g.xs.add(span.xs.get(i));
-                                g.zs.add(span.zs.get(i));
-                                g.bridge.add(true);
-                            }
-                            int last = span.xs.size() - 1;
-                            x = span.xs.get(last);
-                            z = span.zs.get(last);
-                            len += STEP * span.xs.size();
-                            bridged = true;
-                            continue;
-                        }
-                    }
+        Way street(int rank, Route.Params q, double ax, double az, double ay, double adir, double bx, double bz, double by, double bdir,
+                   boolean join, int skip, RoadNetwork.Link link, int cls) {
+            Route r = Route.find(t, q, ax, az, adir, bx, bz, bdir, this::streetCost);
+            if (r == null) return null;
+            if (join)
+                for (int i = skip; i < r.n - 1; i++) {
+                    int x = (int) Math.floor(r.x[i]), z = (int) Math.floor(r.z[i]);
+                    if (!l.walkable(x, z) || r.spanAt(i) != null) continue;
+                    if (i < 4) return null;
+                    by = l.lv[t.i(x, z)] / 2.0;
+                    r = r.part(0, i + 1);
                     break;
                 }
-                g.xs.add(bx);
-                g.zs.add(bz);
-                g.bridge.add(false);
-                len += STEP;
-                x = bx;
-                z = bz;
-                h = bh;
-                if (joinPad >= 0 && len > 8 && nearOtherStreet((int) Math.floor(x), (int) Math.floor(z), joinPad)) break;
+            r.grade(t, ay, by);
+            int own = ways.size() + 1;
+            for (Route.Span sp : r.spans) {
+                Bridges.Job job = new Bridges.Job(p.palette, q.half >= 2 ? 5 : 3, cls == RoadNetwork.PATH && q.half < 2, cls == RoadNetwork.TRUNK, wealth,
+                        SettlementIndex.mix(s.seed(), sp.cross(), sp.from()));
+                p.bridges.add(Bridges.build(l, r, sp, job) + " " + sp.length());
             }
-            return g;
+            Paving.way(l, r, streetStyle(rank, q.half), 0, r.n - 1, Layout.STREET, own);
+            Way w = new Way(rank, own, r, link);
+            ways.add(w);
+            return w;
         }
 
-        /** A straight bridge over fresh water from (x, z) along h, landing on dry ground within 28 blocks. */
-        Grown bridge(double x, double z, double h) {
-            Grown g = new Grown();
-            boolean wet = false;
-            for (int t = STEP; t <= 28; t += STEP) {
-                double nx = x + t * Math.cos(h), nz = z + t * Math.sin(h);
-                int ix = (int) Math.floor(nx), iz = (int) Math.floor(nz);
-                if (!p.inGrid(ix, iz)) return null;
-                int i = p.idx(ix, iz);
-                boolean w = p.waterY[i] != SettlementPlan.NO_WATER;
-                // every column crossed must be fresh water or dry ground
-                for (double u = t - STEP; u <= t; u += 1) {
-                    int jx = (int) Math.floor(x + u * Math.cos(h)), jz = (int) Math.floor(z + u * Math.sin(h));
-                    if (p.inGrid(jx, jz)) {
-                        int j = p.idx(jx, jz);
-                        if (p.waterY[j] != SettlementPlan.NO_WATER && !fresh(j)) return null;
+        /** The point on the square's edge where a street from (x, z) arrives, and its heading there. */
+        double[] mouth(double fromX, double fromZ) {
+            double cx = midX(), cz = midZ(), dx = fromX - cx, dz = fromZ - cz;
+            boolean ax = Math.abs(dx) * qh >= Math.abs(dz) * qw;
+            double along = ax ? cz + Math.max(-qh / 2.0 + 3.5, Math.min(qh / 2.0 - 3.5, dz * 0.25 + (rand() - 0.5) * 4)) : cx + Math.max(-qw / 2.0 + 3.5, Math.min(qw / 2.0 - 3.5, dx * 0.25 + (rand() - 0.5) * 4));
+            along = Math.floor(along) + 0.5;
+            if (ax) return new double[]{dx > 0 ? qx0 + qw - 0.5 : qx0 + 0.5, along, dx > 0 ? Math.PI : 0};
+            return new double[]{along, dz > 0 ? qz0 + qh - 0.5 : qz0 + 0.5, dz > 0 ? -Math.PI / 2 : Math.PI / 2};
+        }
+
+        double levelAt(double x, double z) {
+            int i = t.near((int) Math.floor(x), (int) Math.floor(z));
+            return Layout.walk(l.kind[i]) ? l.lv[i] / 2.0 : t.g[i];
+        }
+
+        void streets(int n) {
+            double cx = midX(), cz = midZ();
+            // ---- down to the water ----
+            if (p.form == Form.PORT) {
+                quay();
+                double dir = Math.atan2(sea.getStepZ(), sea.getStepX()), gx = px(0, frontAt(0) - QUAY_DEEP + 1) + 0.5, gz = pz(0, frontAt(0) - QUAY_DEEP + 1) + 0.5;
+                Route.Params q = mainParams(RoadNetwork.ROAD);
+                q.half = 2;
+                q.maxSpan = q.maxGap = 0;
+                boolean ax = sea.getAxis() == Direction.Axis.X;
+                double sx = !hasSquare() || !ax ? p.centreX + 0.5 : sea == Direction.EAST ? qx0 + qw - 0.5 : qx0 + 0.5;
+                double sz = !hasSquare() || ax ? p.centreZ + 0.5 : sea == Direction.SOUTH ? qz0 + qh - 0.5 : qz0 + 0.5;
+                if (street(0, q, sx, sz, hasSquare() ? qy : Double.NaN, dir, gx, gz, quayY, dir, false, 0, null, RoadNetwork.ROAD) == null) p.notes.add("no street to the quay");
+            }
+            // ---- the roads in ----
+            List<Double> used = new ArrayList<>();
+            for (Entry e : entries) {
+                Route.Params q = mainParams(e.cls);
+                double[] m = hasSquare() ? mouth(e.x, e.z) : new double[]{cx, cz, Double.NaN};
+                Way w = street(0, q, e.x, e.z, e.y, e.in, m[0], m[1], hasSquare() ? qy : Double.NaN, m[2], hasSquare() || !ways.isEmpty(), 6, e.link, e.cls);
+                if (w == null) p.notes.add("no way in from " + Math.round(e.x - cx) + "," + Math.round(e.z - cz));
+                else used.add(e.angle);
+            }
+            // ---- a street through the place even where only one road or none comes in ----
+            int want = p.form == Form.HAMLET ? 1 : 2;
+            for (int k = 0; k < 5 && used.size() < want; k++) {
+                double a = easiest(cx, cz, used);
+                if (Double.isNaN(a)) break;
+                used.add(a);
+                double len = Math.min(p.coreRadius * 0.95 + 8, 62), ex = cx + Math.cos(a) * len, ez = cz + Math.sin(a) * len;
+                Route.Params q = mainParams(RoadNetwork.PATH);
+                q.maxSpan = n >= 14 ? 40 : 0;
+                double[] m = hasSquare() ? mouth(ex, ez) : new double[]{cx, cz, Double.NaN};
+                street(0, q, m[0], m[1], hasSquare() ? qy : ways.isEmpty() ? Double.NaN : levelAt(cx, cz), m[2] + Math.PI, ex, ez, Double.NaN, Double.NaN, false, 0, null, RoadNetwork.PATH);
+            }
+            lanes(n);
+        }
+
+        /** The easiest direction for a street out of the centre, well away from those in use. */
+        double easiest(double cx, double cz, List<Double> used) {
+            double best = 90, ba = Double.NaN;
+            next:
+            for (int k = 0; k < 16; k++) {
+                double a = Route.ANGLE[k];
+                for (double u : used) if (Math.abs(Math.IEEEremainder(a - u, 2 * Math.PI)) < 1.9) continue next;
+                double c = ((k & 3) == 0 ? 0 : 3) + rand() * 3;
+                int prev = p.centreY;
+                for (int d = 8; d <= 56; d += 8) {
+                    int x = (int) (cx + Math.cos(a) * d), z = (int) (cz + Math.sin(a) * d);
+                    if (!t.in(x, z)) continue next;
+                    if (t.wet(x, z)) c += t.sea[t.i(x, z)] ? 60 : 12;
+                    else {
+                        c += Math.abs(t.ground(x, z) - prev);
+                        prev = t.ground(x, z);
                     }
                 }
-                g.xs.add(nx);
-                g.zs.add(nz);
-                if (w) wet = true;
-                else if (wet && distWater(ix, iz) >= 2) return g;
-            }
-            return null;
-        }
-
-        boolean nearOtherStreet(int x, int z, int pad) {
-            for (int dz = -pad; dz <= pad; dz++)
-                for (int dx = -pad; dx <= pad; dx++) {
-                    if (!p.inGrid(x + dx, z + dz)) continue;
-                    byte k = p.kind[p.idx(x + dx, z + dz)];
-                    if (k == SettlementPlan.STREET || k == SettlementPlan.SQUARE) return true;
-                }
-            return false;
-        }
-
-        /** Grades a polyline (walking level per vertex: smoothed ground, at most maxStep per vertex, bridges level). */
-        Street finish(int kind, float width, byte mat, boolean paved, double[] xs, double[] zs, boolean[] br, int maxStep) {
-            int n = xs.length;
-            int[] y = new int[n];
-            double[] raw = new double[n];
-            for (int i = 0; i < n; i++) raw[i] = groundAvg(xs[i], zs[i], 1);
-            // over water: the banks' level
-            for (int i = 0; i < n; i++) {
-                int ix = (int) Math.floor(xs[i]), iz = (int) Math.floor(zs[i]);
-                if (water(ix, iz)) {
-                    int wy = p.inGrid(ix, iz) ? p.waterY[p.idx(ix, iz)] : seaLevel;
-                    raw[i] = Math.max(raw[i], wy + 2);
+                if (c < best) {
+                    best = c;
+                    ba = a;
                 }
             }
-            for (int pass = 0; pass < 3; pass++) {
-                double[] s2 = raw.clone();
-                for (int i = 1; i < n - 1; i++) s2[i] = (raw[i - 1] + 2 * raw[i] + raw[i + 1]) / 4;
-                raw = s2;
-            }
-            for (int i = 0; i < n; i++) y[i] = (int) Math.round(raw[i]);
-            // bridge decks: level, 2 above the highest water they cross
-            for (int i = 0; i < n - 1; i++) {
-                if (br[i]) {
-                    int ix = (int) Math.floor((xs[i] + xs[i + 1]) / 2), iz = (int) Math.floor((zs[i] + zs[i + 1]) / 2);
-                    int wy = p.inGrid(ix, iz) && p.waterY[p.idx(ix, iz)] != SettlementPlan.NO_WATER ? p.waterY[p.idx(ix, iz)] : y[i] - 2;
-                    y[i] = Math.max(y[i], wy + 2);
-                    y[i + 1] = Math.max(y[i + 1], wy + 2);
-                }
-            }
-            for (int i = 1; i < n; i++) y[i] = Math.max(y[i - 1] - maxStep, Math.min(y[i - 1] + maxStep, y[i]));
-            for (int i = n - 2; i >= 0; i--) y[i] = Math.max(y[i + 1] - maxStep, Math.min(y[i + 1] + maxStep, y[i]));
-            return new Street(kind, width, mat, paved, xs, zs, y, br);
+            return ba;
         }
 
-        /** Writes a street into the grid: cells within half its width of the centre line. */
-        void raster(Street st) {
-            double hw = st.width / 2.0;
-            for (int i = 0; i < st.xs.length - 1; i++) {
-                double ax = st.xs[i], az = st.zs[i], bx = st.xs[i + 1], bz = st.zs[i + 1];
-                int x0 = (int) Math.floor(Math.min(ax, bx) - hw - 1), x1 = (int) Math.ceil(Math.max(ax, bx) + hw + 1);
-                int z0 = (int) Math.floor(Math.min(az, bz) - hw - 1), z1 = (int) Math.ceil(Math.max(az, bz) + hw + 1);
-                double dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz;
-                for (int z = z0; z <= z1; z++)
-                    for (int x = x0; x <= x1; x++) {
-                        if (!p.inGrid(x, z)) continue;
-                        double px = x + 0.5 - ax, pz = z + 0.5 - az;
-                        double t = l2 == 0 ? 0 : Math.max(0, Math.min(1, (px * dx + pz * dz) / l2));
-                        double ex = px - t * dx, ez = pz - t * dz;
-                        if (ex * ex + ez * ez > hw * hw) continue;
-                        int k = p.idx(x, z);
-                        boolean w = p.waterY[k] != SettlementPlan.NO_WATER;
-                        if (w && !st.bridge[i]) continue;   // streets never fill water
-                        byte cur = p.kind[k];
-                        if (cur == SettlementPlan.SQUARE || cur == SettlementPlan.QUAY || cur == SettlementPlan.QUAY_EDGE) continue;
-                        if (cur == SettlementPlan.STREET || cur == SettlementPlan.BRIDGE) {
-                            if ((p.width[k] & 0xFF) >= st.width) continue;
-                        } else if (cur != SettlementPlan.NONE) continue;
-                        p.kind[k] = w ? SettlementPlan.BRIDGE : SettlementPlan.STREET;
-                        p.streetY[k] = (short) Math.round(st.ys[i] + t * (st.ys[i + 1] - st.ys[i]));
-                        p.material[k] = st.material;
-                        p.width[k] = (byte) Math.round(st.width);
-                        if (w) p.waterCellsBuilt += 0;   // a deck above the water, nothing in it
-                    }
-            }
-        }
-
-        int nearestVertex(Street st, double x, double z) {
-            int best = 0;
-            double bd = Double.MAX_VALUE;
-            for (int i = 0; i < st.xs.length; i++) {
-                double d = Math.hypot(st.xs[i] - x, st.zs[i] - z);
-                if (d < bd) { bd = d; best = i; }
-            }
-            return best;
-        }
-
-        double headingAt(Street st, int i) {
-            int a = Math.max(0, i - 1), b = Math.min(st.xs.length - 1, i + 1);
-            return Math.atan2(st.zs[b] - st.zs[a], st.xs[b] - st.xs[a]);
-        }
-
-        int squareR;
-        double squareX, squareZ;
-        int squareY;
-
-        void square(Street main, int n, boolean paved) {
-            int v = nearestVertex(main, p.centreX, p.centreZ);
-            squareX = main.xs[v];
-            squareZ = main.zs[v];
-            squareY = main.ys[v];
-            squareR = Math.min(11, 4 + n / 7);
-            byte mat = paved ? (p.hi < 0.45f && p.tAnn > 15f ? SettlementPlan.PACKED_MUD
-                    : (n >= 25 ? SettlementPlan.STONE_BRICK : SettlementPlan.COBBLE)) : main.material;
-            long sd = s.seed();
-            for (int dz = -squareR - 2; dz <= squareR + 2; dz++)
-                for (int dx = -squareR - 2; dx <= squareR + 2; dx++) {
-                    int x = (int) Math.floor(squareX) + dx, z = (int) Math.floor(squareZ) + dz;
-                    if (!p.inGrid(x, z)) continue;
-                    double a = Math.atan2(dz, dx);
-                    double rr = squareR * (1 + 0.15 * Math.sin(a * 3 + sd % 5) + 0.08 * Math.cos(a * 5));
-                    if (dx * dx + dz * dz > rr * rr) continue;
-                    int k = p.idx(x, z);
-                    if (p.waterY[k] != SettlementPlan.NO_WATER) continue;
-                    if (Math.abs(p.ground[k] - squareY) > 3) continue;
-                    p.kind[k] = SettlementPlan.SQUARE;
-                    p.streetY[k] = (short) squareY;
-                    p.material[k] = mat;
-                    p.width[k] = 20;
-                }
-        }
-
-        final List<Street> branchable = new ArrayList<>();
-
-        void arteries(Street main, int n, boolean paved) {
-            branchable.add(main);
-            int count = n < 6 ? 0 : Math.min(6, 1 + n / 9);
-            int m = main.xs.length;
-            List<Integer> used = new ArrayList<>();
-            for (int a = 0; a < count * 3 && used.size() < count; a++) {
-                int v = 2 + (int) (rand() * Math.max(1, m - 4));
-                boolean close = false;
-                for (int u : used) if (Math.abs(u - v) < 3) close = true;
-                if (close) continue;
-                if (squareR > 0 && Math.hypot(main.xs[v] - squareX, main.zs[v] - squareZ) < squareR - 1 && rand() < 0.5) {
-                    // arteries may leave from the square
-                }
-                double side = (used.size() % 2 == 0 ? 1 : -1) * (rand() < 0.85 ? 1 : -1);
-                double h = headingAt(main, v) + side * Math.toRadians(70 + 40 * rand());
-                double len = p.coreRadius * (0.5 + 0.45 * rand());
-                float w = rand() < 0.5 ? 3 : 4;
-                double hw = main.width / 2.0 + 0.5;
-                Grown g = grow(main.xs[v] + Math.cos(h) * hw, main.zs[v] + Math.sin(h) * hw, h, len, 30, 1, false, 2);
-                if (g.xs.size() < 4) continue;
-                boolean pv = paved && rand() < 0.5;
-                Street st = finishFrom(SettlementPlan.ARTERY, w, streetMaterial(pv, SettlementPlan.ARTERY, n), pv, main, v, g, 1);
-                raster(st);
-                p.streets.add(st);
-                branchable.add(st);
-                used.add(v);
-            }
-        }
-
+        /** Lanes off the main streets, a plot's depth apart, joined at the back. */
         void lanes(int n) {
-            int count = n / 7;
-            for (int a = 0, made = 0; a < count * 4 && made < count; a++) {
-                Street from = branchable.get((int) (rand() * branchable.size()));
-                int m = from.xs.length;
-                if (m < 5) continue;
-                int v = 1 + (int) (rand() * (m - 2));
-                double h = headingAt(from, v) + (rand() < 0.5 ? 1 : -1) * Math.toRadians(60 + 60 * rand());
-                double hw = from.width / 2.0 + 0.5;
-                Grown g = grow(from.xs[v] + Math.cos(h) * hw, from.zs[v] + Math.sin(h) * hw, h, 12 + 30 * rand(), 40, 2, false, 2);
-                if (g.xs.size() < 3) continue;
-                float w = rand() < 0.5 ? 2 : 3;
-                Street st = finishFrom(SettlementPlan.LANE, w, streetMaterial(false, SettlementPlan.LANE, n), false, from, v, g, 2);
-                raster(st);
-                p.streets.add(st);
-                made++;
-            }
-        }
-
-        /** A branch: its first vertex is the parent's vertex v (so the junction meets at the parent's level). */
-        Street finishFrom(int kind, float w, byte mat, boolean paved, Street parent, int v, Grown g, int maxStep) {
-            int n = g.xs.size() + 1;
-            double[] xs = new double[n], zs = new double[n];
-            boolean[] br = new boolean[n - 1];
-            xs[0] = parent.xs[v];
-            zs[0] = parent.zs[v];
-            for (int i = 0; i < g.xs.size(); i++) {
-                xs[i + 1] = g.xs.get(i);
-                zs[i + 1] = g.zs.get(i);
-            }
-            Street st = finish(kind, w, mat, paved, xs, zs, br, maxStep);
-            // pin the junction to the parent's level, then re-limit the climb from it
-            st.ys[0] = parent.ys[v];
-            for (int i = 1; i < n; i++) st.ys[i] = Math.max(st.ys[i - 1] - maxStep, Math.min(st.ys[i - 1] + maxStep, st.ys[i]));
-            return st;
-        }
-
-        // ============================================================================================ quay
-
-        void quay(int n) {
-            if (p.coastSite == p.riverSite && !p.riverSite) {
-                // neither: no water near the centre
-                if (distW[p.idx(p.centreX, p.centreZ)] > 2 * p.coreRadius) return;
-            }
-            double chance = 0.25 + 0.55 * (n - 3) / 47.0;
-            if (rand() >= chance) return;
-            double lim = p.coreRadius * 0.95;
-            // edge cells: dry, next to water that is wide enough to moor at, bank not too high above the water
-            List<int[]> edge = new ArrayList<>();
-            for (int z = p.gz0 + 1; z < p.gz0 + p.gh - 1; z++)
-                for (int x = p.gx0 + 1; x < p.gx0 + p.gw - 1; x++) {
-                    if (Math.hypot(x - p.centreX, z - p.centreZ) > lim) continue;
-                    int k = p.idx(x, z);
-                    if (p.waterY[k] != SettlementPlan.NO_WATER || p.kind[k] != SettlementPlan.NONE && p.kind[k] != SettlementPlan.STREET) continue;
-                    int wy = Integer.MIN_VALUE;
-                    for (Direction d : Direction.Plane.HORIZONTAL) {
-                        int j = p.idx(x + d.getStepX(), z + d.getStepZ());
-                        if (p.waterY[j] != SettlementPlan.NO_WATER) wy = Math.max(wy, p.waterY[j]);
-                    }
-                    if (wy == Integer.MIN_VALUE) continue;
-                    if (p.ground[k] > wy + 4) continue;   // a high bank needs no quay
-                    if (openWater(x, z) < 6) continue;      // a brook: too narrow to moor
-                    edge.add(new int[]{x, z, wy});
-                }
-            if (edge.size() < 16) return;
-            p.hasQuay = true;
-            for (int[] e : edge) {
-                int k = p.idx(e[0], e[1]);
-                p.kind[k] = SettlementPlan.QUAY_EDGE;
-                p.streetY[k] = (short) (e[2] + 2);
-                p.material[k] = p.palette.wooded() ? SettlementPlan.PLANKS : SettlementPlan.STONE_BRICK;
-                p.quayEdgeCells++;
-            }
-            // the deck behind the wall (2 more cells inland) at the wall's level; level follows the water along the bank
-            List<int[]> deck = new ArrayList<>();
-            for (int[] e : edge) {
-                for (int dz = -2; dz <= 2; dz++)
-                    for (int dx = -2; dx <= 2; dx++) {
-                        int x = e[0] + dx, z = e[1] + dz;
-                        if (!p.inGrid(x, z)) continue;
-                        int k = p.idx(x, z);
-                        if (p.waterY[k] != SettlementPlan.NO_WATER) continue;
-                        if (p.kind[k] != SettlementPlan.NONE && p.kind[k] != SettlementPlan.STREET) continue;
-                        if (distW[k] > 2 * 3) continue;
-                        if (p.ground[k] > e[2] + 4) continue;
-                        deck.add(new int[]{x, z, e[2] + 2});
-                    }
-            }
-            for (int[] d : deck) {
-                int k = p.idx(d[0], d[1]);
-                if (p.kind[k] == SettlementPlan.QUAY_EDGE) continue;
-                if (p.kind[k] == SettlementPlan.QUAY) { p.streetY[k] = (short) Math.max(p.streetY[k], d[2]); continue; }
-                p.kind[k] = SettlementPlan.QUAY;
-                p.streetY[k] = (short) Math.max(d[2], p.ground[k]);
-                p.material[k] = p.palette.wooded() ? SettlementPlan.PLANKS : SettlementPlan.COBBLE;
-            }
-            // waterfront lane behind the deck
-            byte wmat = p.palette.wooded() ? SettlementPlan.GRAVEL : SettlementPlan.COBBLE;
-            for (int[] d : deck) {
-                for (int dz = -2; dz <= 2; dz++)
-                    for (int dx = -2; dx <= 2; dx++) {
-                        int x = d[0] + dx, z = d[1] + dz;
-                        if (!p.inGrid(x, z)) continue;
-                        int k = p.idx(x, z);
-                        if (p.kind[k] != SettlementPlan.NONE || p.waterY[k] != SettlementPlan.NO_WATER) continue;
-                        double dw = distW[k] / 2.0;
-                        if (dw < 3.5 || dw > 5.5) continue;
-                        if (Math.abs(p.ground[k] - d[2]) > 3) continue;
-                        p.kind[k] = SettlementPlan.STREET;
-                        p.streetY[k] = (short) Math.max(p.ground[k], d[2]);
-                        p.material[k] = wmat;
-                        p.width[k] = 3;
-                    }
-            }
-            // steps and mooring posts along the edge, jetties into the water
-            int count = 0, jetties = 0, maxJ = 1 + n / 15;
-            edge.sort(Comparator.comparingDouble(e -> Math.atan2(e[1] - p.centreZ, e[0] - p.centreX)));
-            for (int[] e : edge) {
-                count++;
-                if (count % 8 == 3) p.props.add(new SettlementPlan.Prop(PropKind.MOORING_POST, e[0], e[1], e[2] + 2, 0));
-                if (count % 21 == 10) p.props.add(new SettlementPlan.Prop(PropKind.STEPS, e[0], e[1], e[2] + 2, waterDir(e[0], e[1])));
-                if (count % 29 == 17 && jetties < maxJ) {
-                    int dir = waterDir(e[0], e[1]);
-                    Direction d = Direction.from2DDataValue(dir);
-                    int across = openWater(e[0], e[1]);
-                    int len = Math.min(7, Math.max(0, across / 3));
-                    if (len < 3) continue;
-                    jetties++;
-                    for (int t = 1; t <= len; t++) {
-                        int x = e[0] + d.getStepX() * t, z = e[1] + d.getStepZ() * t;
-                        if (!p.inGrid(x, z)) break;
-                        int k = p.idx(x, z);
-                        if (p.waterY[k] == SettlementPlan.NO_WATER) break;
-                        p.kind[k] = SettlementPlan.JETTY;
-                        p.streetY[k] = (short) (e[2] + 1);
-                        p.material[k] = SettlementPlan.PLANKS;
-                        p.jettyCells++;
-                        if (t % 3 == 0) p.waterCellsBuilt++;   // the post standing in the water
+            double need = n * (closed ? 11 : 16), have = hasSquare() ? qw + qh : 0;
+            for (Way w : ways) for (int i = 0; i < w.r.n; i++) if (dist(w.r.x[i], w.r.z[i]) < p.coreRadius * 0.9) have += 1.4;
+            double deep = closed ? 34 : 40;
+            List<double[]> ends = new ArrayList<>();   // x, z, level
+            for (int round = 0; round < 40 && have < need; round++) {
+                // the free stretch of street nearest to the centre
+                Way bw = null;
+                int bi = 0, bs = 0;
+                double bd = p.coreRadius * 0.9;
+                for (Way w : ways) {
+                    if (w.rank > (round > 12 ? 1 : 0)) continue;
+                    for (int i = 9; i < w.r.n - 9; i += 2) {
+                        double d = dist(w.r.x[i], w.r.z[i]) + 7 * w.rank;
+                        if (d >= bd || w.r.spanAt(i) != null) continue;
+                        for (int sd = -1; sd <= 1; sd += 2) {
+                            boolean near = false;
+                            for (double[] m : w.mouths) if (Math.abs(m[0] - w.r.s[i]) < (m[1] == sd ? deep * 0.85 : 6)) near = true;
+                            double h = w.r.heading(i) + sd * Math.PI / 2;
+                            for (int k = 6; k <= 20 && !near; k += 2) near = !l.free((int) Math.floor(w.r.x[i] + Math.cos(h) * k), (int) Math.floor(w.r.z[i] + Math.sin(h) * k));
+                            if (near) continue;
+                            bd = d;
+                            bw = w;
+                            bi = i;
+                            bs = sd;
+                        }
                     }
                 }
+                if (bw == null) break;
+                bw.mouths.add(new double[]{bw.r.s[bi], bs});
+                double h = Math.round((bw.r.heading(bi) + bs * Math.PI / 2) / (Math.PI / 2)) * Math.PI / 2;   // square to the block grid
+                double len = deep * (0.9 + 0.35 * rand()), a = h + (rand() - 0.5) * 0.5;
+                double ex = bw.r.x[bi] + Math.cos(a) * len, ez = bw.r.z[bi] + Math.sin(a) * len;
+                int xi = (int) Math.floor(ex), zi = (int) Math.floor(ez);
+                if (!l.free(xi, zi) || t.waterDistance()[t.i(xi, zi)] < 8) continue;
+                Way w = street(1, laneParams(), bw.r.x[bi], bw.r.z[bi], levelAt(bw.r.x[bi], bw.r.z[bi]), h, ex, ez, Double.NaN, Double.NaN, true, 7, null, RoadNetwork.PATH);
+                if (w == null || w.r.length() < 14) continue;
+                have += w.r.length() * 1.4;
+                int e = w.r.n - 1;
+                double[] me = {w.r.x[e], w.r.z[e], w.r.y[e]}, nb = null;
+                double nd = 80;
+                for (double[] o : ends) {
+                    double d = Math.hypot(o[0] - me[0], o[1] - me[1]);
+                    if (d > 16 && d < nd) {
+                        nd = d;
+                        nb = o;
+                    }
+                }
+                if (nb != null && !l.walkable((int) Math.floor(me[0] + Math.cos(h) * 3), (int) Math.floor(me[1] + Math.sin(h) * 3))) {
+                    Route.Params q = laneParams();
+                    q.grade = 0.22;
+                    Way back = street(2, q, me[0], me[1], me[2], Double.NaN, nb[0], nb[1], nb[2], Double.NaN, true, 5, null, RoadNetwork.PATH);
+                    if (back != null) have += back.r.length() * 1.3;
+                }
+                ends.add(me);
             }
-        }
-
-        /** Horizontal direction (2D data value) from a bank cell towards its water. */
-        int waterDir(int x, int z) {
-            for (Direction d : Direction.Plane.HORIZONTAL) {
-                int j = p.idx(x + d.getStepX(), z + d.getStepZ());
-                if (p.inGrid(x + d.getStepX(), z + d.getStepZ()) && p.waterY[j] != SettlementPlan.NO_WATER) return d.get2DDataValue();
-            }
-            return 0;
-        }
-
-        /** Width of the water in front of a bank cell (blocks, up to 40). */
-        int openWater(int x, int z) {
-            Direction d = Direction.from2DDataValue(waterDir(x, z));
-            int t = 1;
-            for (; t <= 40; t++) {
-                int xx = x + d.getStepX() * t, zz = z + d.getStepZ() * t;
-                if (!p.inGrid(xx, zz)) break;
-                if (p.waterY[p.idx(xx, zz)] == SettlementPlan.NO_WATER) break;
-            }
-            return t - 1;
         }
 
         // ============================================================================================ buildings
 
-        /** A frontage slot: a point on a street edge with the outward normal. */
-        record Slot(double x, double z, double nx, double nz, int y, int street, double dist) {
-        }
+        void build(int n, Tradition tr) {
+            // ---- what the place has besides houses, in the order it gets its plots ----
+            if (n >= 14) todo.add(BuildingType.CHURCH);
+            else if (n >= 6) todo.add(BuildingType.CHAPEL);
+            if (n >= 20) todo.add(BuildingType.VILLAGE_HALL);
+            if (n >= 8) todo.add(BuildingType.TAVERN);
+            if (n >= 7) todo.add(BuildingType.SMITHY);
+            if (n >= 11) todo.add(BuildingType.BAKEHOUSE);
+            int shops = closed ? (n - 9) / 4 : (n - 16) / 8;
+            for (int i = 0; i < Math.min(7, shops); i++) todo.add(BuildingType.SHOP_HOUSE);
+            if (n >= 26) todo.add(BuildingType.TAVERN);
+            int farms = tr == Tradition.COAST && p.form == Form.PORT ? n / 16 : 1 + n / 9;
+            BuildingType[] farm = {BuildingType.BARN, BuildingType.STABLE, BuildingType.GRANARY, BuildingType.HAY_BARN, BuildingType.CROFT, BuildingType.COOP, BuildingType.FARMHOUSE};
+            int off = (int) (rand() * farm.length);
+            for (int i = 0; i < farms; i++) todo.add(farm[(i + off) % farm.length]);
+            if (n >= 16) todo.add(rand() < 0.5 ? BuildingType.KILN : BuildingType.WOODCUTTER_YARD);
+            if (n >= 12 && p.palette.cold()) todo.add(BuildingType.SMOKEHOUSE);
+            if (n >= 10 && rand() < 0.6) todo.add(BuildingType.WINDMILL);
 
-        List<Slot> slots;
-
-        void buildings(int n) {
-            slots = new ArrayList<>();
-            for (int si = 0; si < p.streets.size(); si++) {
-                Street st = p.streets.get(si);
-                double acc = 0;
-                for (int i = 0; i < st.xs.length - 1; i++) {
-                    if (st.bridge[i]) continue;
-                    double dx = st.xs[i + 1] - st.xs[i], dz = st.zs[i + 1] - st.zs[i], l = Math.hypot(dx, dz);
-                    if (l < 1e-6) continue;
-                    for (double t = 0; t < l; t += 2) {
-                        double x = st.xs[i] + dx * t / l, z = st.zs[i] + dz * t / l;
-                        int y = (int) Math.round(st.ys[i] + (st.ys[i + 1] - st.ys[i]) * t / l);
-                        double nx = -dz / l, nz = dx / l, hw = st.width / 2.0 + 0.6;
-                        for (int side = -1; side <= 1; side += 2) {
-                            double fx = x + side * nx * hw, fz = z + side * nz * hw;
-                            slots.add(new Slot(fx, fz, side * nx, side * nz, y, si, Math.hypot(fx - p.centreX, fz - p.centreZ)));
-                        }
-                        acc += 2;
+            if (hasSquare() && n >= 18 && p.form != Form.GREEN) marketHall();
+            if (p.form == Form.PORT) boatSheds(1 + n / 14);
+            if (p.riverSite && n >= 6) {
+                bankPlot(BuildingType.WATERMILL);
+                if (n >= 9) bankPlot(BuildingType.WASH_HOUSE);
+                if (n >= 20) bankPlot(BuildingType.TANNERY);
+            }
+            List<Cursor> cs = new ArrayList<>();
+            if (hasSquare()) squareSides(cs);
+            if (p.form == Form.PORT) quaySide(cs);
+            for (Way w : ways) {
+                int m = 0;
+                for (int i = 1; i < w.r.n; i++) if (dist(w.r.x[i], w.r.z[i]) < dist(w.r.x[m], w.r.z[m])) m = i;
+                for (int side = -1; side <= 1; side += 2) {
+                    cs.add(new Cursor(w, w.r, side, 1, m, false));
+                    if (m > 6) cs.add(new Cursor(w, w.r, side, -1, m - 1, false));
+                }
+            }
+            double reach = p.coreRadius * 1.12;
+            int placed = count();
+            for (int tries = 0; placed < n && tries < 6000; tries++) {
+                Cursor bc = null;
+                double bk = reach;
+                for (Cursor c : cs) {
+                    if (c.i < 0 || c.i >= c.line.n) continue;
+                    double k = dist(c.line.x[c.i], c.line.z[c.i]) + (c.way == null ? -14 : c.way.rank * 6);
+                    if (k < bk) {
+                        bk = k;
+                        bc = c;
                     }
                 }
-            }
-            // square frontage: the square's rim, facing in
-            if (squareR > 0) {
-                for (int a = 0; a < 48; a++) {
-                    double ang = a * Math.PI * 2 / 48;
-                    double fx = squareX + Math.cos(ang) * (squareR + 0.6), fz = squareZ + Math.sin(ang) * (squareR + 0.6);
-                    slots.add(new Slot(fx, fz, Math.cos(ang), Math.sin(ang), squareY, -1, Math.hypot(fx - p.centreX, fz - p.centreZ)));
-                }
-            }
-            // ---- the programme ------------------------------------------------------------------------------------
-            List<BuildingType> special = new ArrayList<>();
-            if (n >= 15) special.add(BuildingType.CHURCH); else if (n >= 7) special.add(BuildingType.CHAPEL);
-            if (n >= 20) special.add(BuildingType.VILLAGE_HALL);
-            if (n >= 10) special.add(BuildingType.TAVERN);
-            if (n >= 8) special.add(BuildingType.SMITHY);
-            if (n >= 10) special.add(nearFreshWater() ? BuildingType.WATERMILL : BuildingType.WINDMILL);
-            if (n >= 14) special.add(BuildingType.BAKEHOUSE);
-            if (n >= 6) special.add(BuildingType.GRANARY);
-            if (n >= 9) special.add(BuildingType.BARN);
-            if (n >= 12) special.add(BuildingType.STABLE);
-            if (n >= 18) special.add(BuildingType.SMOKEHOUSE);
-            if (n >= 22 && nearFreshWater()) special.add(BuildingType.TANNERY);
-            if (n >= 16 && woodlandShare() > 0.04) special.add(BuildingType.WOODCUTTER_YARD);   // only with trees to fell
-            if (n >= 25) special.add(BuildingType.KILN);
-            for (int i = 0; i < n / 12; i++) special.add(BuildingType.COOP);
-            for (int i = 0; i < n / 15; i++) special.add(BuildingType.ROOT_CELLAR);
-            for (int i = 1; i < n / 16; i++) { special.add(BuildingType.BARN); special.add(BuildingType.GRANARY); }
-            if (n >= 30) special.add(BuildingType.KILN);
-            int placed = 0;
-            for (BuildingType t : special) {
-                if (placed >= n - 2) break;   // houses first in tiny places
-                if (placeBest(t, n)) placed++;
-                else if (t == BuildingType.WATERMILL && placeBest(BuildingType.WINDMILL, n)) placed++;   // no bank plot: a windmill
-            }
-            // street furniture on the square
-            if (squareR > 0) {
-                placeBest(BuildingType.WELL, n);
-                int stalls = n >= 20 ? 2 + n / 12 : 0;
-                for (int i = 0; i < stalls; i++) placeBest(BuildingType.MARKET_STALL, n);
-            } else if (n >= 5) {
-                placeBest(BuildingType.WELL, n);
-            }
-            // houses from the centre outwards, irregularly spaced
-            List<Slot> order = new ArrayList<>(slots);
-            order.sort(Comparator.comparingDouble(sl -> sl.dist * (0.85 + 0.3 * SettlementIndex.unit(SettlementIndex.mix(s.seed(), (long) (sl.x * 7), (long) (sl.z * 13))))));
-            for (Slot sl : order) {
-                if (placed >= n) break;
-                if (sl.dist > p.coreRadius * 1.05) continue;
-                double r = rand();
-                BuildingType t = BuildingType.HOUSE;
-                int v;
-                if (n >= 15 && sl.dist < p.coreRadius * 0.45 && r < 0.35) { t = BuildingType.HOUSE_TALL; v = rand() < 0.5 ? 0 : 1; }
-                else v = r < 0.4 ? 0 : r < 0.68 ? 1 : r < 0.85 ? 3 : 2;
-                if (sl.dist > p.coreRadius * 0.8 && rand() < 0.15) { t = BuildingType.FARMHOUSE; v = 0; }
-                boolean ok = tryPlace(t, v, sl, 1 + (int) (rand() * 3)) != null;
-                while (!ok && v > 0) { v--; ok = tryPlace(t, v, sl, 1) != null; }
-                if (ok) placed++;
+                if (bc == null) break;
+                if (front(bc, n, tr)) placed = count();
             }
             p.placedBuildings = placed;
+            if (!todo.isEmpty()) p.notes.add("no place for " + todo);
         }
 
-        /** Share of the planned area in forest biomes (sampled). */
-        double woodlandShare() {
-            int all = 0, wood = 0;
-            for (int i = 0; i < p.biome.length; i += 37) {
-                TDBiome b = TDBiome.byId(p.biome[i] & 0x3FFF);
-                if (b == null) continue;
-                all++;
-                if (b.base().group == TDBiome.Group.FOREST || b.base().group == TDBiome.Group.TEMPERATE_RAINFOREST) wood++;
-            }
-            return all == 0 ? 0 : wood / (double) all;
-        }
-
-        boolean nearFreshWater() {
-            return distFresh[p.idx(p.centreX, p.centreZ)] < 2 * p.coreRadius;
-        }
-
-        /** Places one building of type t at its best slot by its siting rule. */
-        boolean placeBest(BuildingType t, int n) {
-            Slot best = null;
-            double bs = -Double.MAX_VALUE;
-            int bv = 0;
-            int v0 = t.variants() > 1 && n >= 25 ? 1 : 0;
-            for (Slot sl : slots) {
-                double sc = siting(t, sl);
-                if (sc == -Double.MAX_VALUE) continue;
-                sc += rand() * 3;
-                if (sc <= bs) continue;
-                if (check(t, v0, sl) == null) continue;
-                bs = sc;
-                best = sl;
-                bv = v0;
-            }
-            if (best == null && v0 > 0) {
-                for (Slot sl : slots) {
-                    double sc = siting(t, sl);
-                    if (sc == -Double.MAX_VALUE) continue;
-                    sc += rand() * 3;
-                    if (sc <= bs || check(t, 0, sl) == null) continue;
-                    bs = sc;
-                    best = sl;
-                    bv = 0;
-                }
-            }
-            if (best == null) return false;
-            return tryPlace(t, bv, best, 1 + (int) (rand() * 2)) != null;
-        }
-
-        /** Siting score of a slot for a type (higher is better), -MAX where not allowed. */
-        double siting(BuildingType t, Slot sl) {
-            double core = p.coreRadius, d = sl.dist;
-            boolean main = sl.street == 0, square = sl.street == -1;
-            switch (t.siting) {
-                case SQUARE:
-                    if (squareR > 0) return square ? 10 - Math.abs(d) * 0.1 : -Double.MAX_VALUE;
-                    return main && d < core * 0.3 ? 5 - d * 0.2 : -Double.MAX_VALUE;
-                case CENTRE:
-                    if (square) return 12;
-                    return d < core * 0.4 ? 8 - d * 0.15 + (main ? 2 : 0) : -Double.MAX_VALUE;
-                case MAIN_STREET:
-                    if (square) return 6;
-                    return main ? 8 - Math.abs(d - core * 0.3) * 0.1 : (d < core * 0.6 ? 2 - d * 0.05 : -Double.MAX_VALUE);
-                case NEAR_CENTRE:
-                    return d < core * 0.55 ? 6 - d * 0.1 : -Double.MAX_VALUE;
-                case EDGE:
-                    return d > core * 0.5 ? d * 0.08 + (main ? -1 : 1) : -Double.MAX_VALUE;
-                case EDGE_WOODLAND: {
-                    if (d < core * 0.5) return -Double.MAX_VALUE;
-                    int bx = (int) Math.floor(sl.x + sl.nx * 30), bz = (int) Math.floor(sl.z + sl.nz * 30);
-                    TDBiome b = p.inGrid(bx, bz) ? TDBiome.byId(p.biome[p.idx(bx, bz)] & 0x3FFF) : null;
-                    boolean wood = b != null && (b.base().group == TDBiome.Group.FOREST || b.base().group == TDBiome.Group.TEMPERATE_RAINFOREST);
-                    return d * 0.08 + (wood ? 6 : 0);
-                }
-                case HIGH_EDGE:
-                    return d > core * 0.5 ? (sl.y - p.centreY) * 0.8 + d * 0.03 : -Double.MAX_VALUE;
-                case RIVER_BANK: {
-                    // the back of the plot (away from the street) must reach fresh water
-                    int bx = (int) Math.floor(sl.x + sl.nx * (t.depth(0) + 1)), bz = (int) Math.floor(sl.z + sl.nz * (t.depth(0) + 1));
-                    if (!p.inGrid(bx, bz)) return -Double.MAX_VALUE;
-                    int k = p.idx(bx, bz);
-                    return distFresh[k] <= 2 * 2 ? 10 - d * 0.02 : -Double.MAX_VALUE;
-                }
-                case WATER_DOWNSTREAM: {
-                    int bx = (int) Math.floor(sl.x + sl.nx * (t.depth(0) + 2)), bz = (int) Math.floor(sl.z + sl.nz * (t.depth(0) + 2));
-                    if (!p.inGrid(bx, bz)) return -Double.MAX_VALUE;
-                    int k = p.idx(bx, bz);
-                    if (distFresh[k] > 2 * 10 || d < core * 0.4) return -Double.MAX_VALUE;
-                    return d * 0.05 - sl.y * 0.5;   // lower = downstream
-                }
-                case SLOPE: {
-                    int bx = (int) Math.floor(sl.x + sl.nx * (t.depth(0) + 1)), bz = (int) Math.floor(sl.z + sl.nz * (t.depth(0) + 1));
-                    int rise = ground(bx, bz) - sl.y;
-                    return rise >= 2 && rise <= 5 && d > core * 0.3 ? rise + d * 0.02 : -Double.MAX_VALUE;
-                }
-                default:
-                    return d < core ? 5 - d * 0.05 : -Double.MAX_VALUE;
-            }
-        }
-
-        /** Footprint of type t / variant v at a slot: {minX, minZ, sizeX, sizeZ, facing 2D value, groundY}, or null. */
-        int[] check(BuildingType t, int v, Slot sl) {
-            Direction facing = facingFor(-sl.nx, -sl.nz);
-            int w = t.width(v), d = t.depth(v);
-            int fx = (int) Math.floor(sl.x), fz = (int) Math.floor(sl.z);
-            // set back from the street by 0-3 blocks until the footprint clears it (diagonal streets)
-            for (int back = 0; back <= 3; back++) {
-                int[] f = checkAt(t, v, sl, facing, w, d, fx, fz, back);
-                if (f != null) return f;
-            }
-            return null;
-        }
-
-        int[] checkAt(BuildingType t, int v, Slot sl, Direction facing, int w, int d, int fx, int fz, int back) {
-            int minX, minZ, sx, sz;
-            switch (facing) {
-                case NORTH -> { sx = w; sz = d; minX = fx - w / 2; minZ = fz + back; }
-                case SOUTH -> { sx = w; sz = d; minX = fx - w / 2; minZ = fz - d + 1 - back; }
-                case EAST -> { sx = d; sz = w; minX = fx - d + 1 - back; minZ = fz - w / 2; }
-                default -> { sx = d; sz = w; minX = fx + back; minZ = fz - w / 2; }
-            }
-            if (!p.inGrid(minX - 1, minZ - 1) || !p.inGrid(minX + sx, minZ + sz)) return null;
-            int gy = sl.y;
-            int hi = Integer.MIN_VALUE, lo = Integer.MAX_VALUE;
-            for (int z = minZ - 1; z <= minZ + sz; z++)
-                for (int x = minX - 1; x <= minX + sx; x++) {
-                    int k = p.idx(x, z);
-                    boolean inside = x >= minX && x < minX + sx && z >= minZ && z < minZ + sz;
-                    byte kd = p.kind[k];
-                    if (inside) {
-                        if (kd != SettlementPlan.NONE) return null;
-                        if (p.waterY[k] != SettlementPlan.NO_WATER) return null;
-                        if (t != BuildingType.WATERMILL && t != BuildingType.TANNERY && distW[k] < 2 * 2) return null;
-                        hi = Math.max(hi, p.ground[k]);
-                        lo = Math.min(lo, p.ground[k]);
-                    } else if (kd == SettlementPlan.PLOT) {
-                        return null;   // keep a gap between buildings
-                    }
-                }
-            if (hi - gy > (t == BuildingType.ROOT_CELLAR ? 6 : 3)) return null;   // cut into the hill
-            if (gy - lo > 4) return null;                                          // foundation too tall
-            if (Math.hypot(minX + sx / 2.0 - p.centreX, minZ + sz / 2.0 - p.centreZ) > p.coreRadius * 1.15) return null;
-            return new int[]{minX, minZ, sx, sz, facing.get2DDataValue(), gy};
-        }
-
-        BuildingSite tryPlace(BuildingType t, int v, Slot sl, int gap) {
-            int[] f = check(t, v, sl);
-            if (f == null) return null;
-            Direction facing = Direction.from2DDataValue(f[4]);
-            int w = t.width(v), d = t.depth(v);
-            int bi = p.buildings.size();
-            // terrain in the building's own frame
-            BuildingSite tmp = new BuildingSite(t, v, f[0], f[1], facing, f[5], 0, p.palette, p.targetBuildings, (char) 0, new short[w * d]);
-            short[] terr = new short[w * d];
-            char waterSide = 0;
-            for (int lz = 0; lz < d; lz++)
-                for (int lx = 0; lx < w; lx++) {
-                    int x = tmp.worldX(lx, lz), z = tmp.worldZ(lx, lz);
-                    terr[lz * w + lx] = p.ground[p.idx(x, z)];
-                }
-            if (t.siting == BuildingType.Siting.RIVER_BANK || t.siting == BuildingType.Siting.WATER_DOWNSTREAM) waterSide = 'B';
-            long seed = SettlementIndex.mix(s.seed(), bi, t.ordinal());
-            BuildingSite site = new BuildingSite(t, v, f[0], f[1], facing, f[5], seed, p.palette, p.targetBuildings, waterSide, terr);
-            p.buildings.add(site);
-            for (int z = f[1]; z < f[1] + f[3]; z++)
-                for (int x = f[0]; x < f[0] + f[2]; x++) {
-                    int k = p.idx(x, z);
-                    p.kind[k] = SettlementPlan.PLOT;
-                    p.owner[k] = (short) bi;
-                    p.streetY[k] = (short) f[5];
-                }
-            // side and front yards: a gap of 1-3 to the next plot, at the building's level
-            for (int z = f[1] - gap; z < f[1] + f[3] + gap; z++)
-                for (int x = f[0] - gap; x < f[0] + f[2] + gap; x++) {
-                    if (!p.inGrid(x, z)) continue;
-                    int k = p.idx(x, z);
-                    if (p.kind[k] != SettlementPlan.NONE || p.waterY[k] != SettlementPlan.NO_WATER) continue;
-                    p.kind[k] = SettlementPlan.YARD;
-                    p.owner[k] = (short) bi;
-                    p.streetY[k] = (short) f[5];
-                }
-            return site;
-        }
-
-        Direction facingFor(double dx, double dz) {
-            if (Math.abs(dx) > Math.abs(dz)) return dx > 0 ? Direction.EAST : Direction.WEST;
-            return dz > 0 ? Direction.SOUTH : Direction.NORTH;
-        }
-
-        // ============================================================================================ gardens, props
-
-        void gardens() {
-            for (int bi = 0; bi < p.buildings.size(); bi++) {
-                BuildingSite b = p.buildings.get(bi);
-                if (b.type() != BuildingType.HOUSE && b.type() != BuildingType.HOUSE_TALL && b.type() != BuildingType.FARMHOUSE
-                        && b.type() != BuildingType.TAVERN) continue;
-                int depth = 3 + (int) (rand() * 5);
-                int w = b.width(), d = b.depth();
-                List<int[]> cells = new ArrayList<>();
-                for (int lz = d; lz < d + depth; lz++)
-                    for (int lx = -1; lx <= w; lx++) {
-                        int x = b.worldX(lx, lz), z = b.worldZ(lx, lz);
-                        if (!p.inGrid(x, z)) continue;
-                        int k = p.idx(x, z);
-                        if (p.kind[k] != SettlementPlan.NONE && p.kind[k] != SettlementPlan.YARD) continue;
-                        if (p.kind[k] == SettlementPlan.YARD && p.owner[k] != bi) continue;
-                        if (p.waterY[k] != SettlementPlan.NO_WATER) continue;
-                        if (Math.abs(p.ground[k] - b.groundY()) > 2) continue;
-                        boolean rim = lz == d + depth - 1 || lx == -1 || lx == w;
-                        cells.add(new int[]{x, z, rim ? 1 : 0});
-                    }
-                for (int[] c : cells) {
-                    int k = p.idx(c[0], c[1]);
-                    p.kind[k] = c[2] == 1 ? SettlementPlan.FENCE : SettlementPlan.GARDEN;
-                    p.owner[k] = (short) bi;
-                    p.streetY[k] = p.ground[k];
-                }
-            }
-        }
-
-        /** The world direction of a north-frame direction for a building facing {@code facing}. */
-        Direction turnLocal(Direction facing, Direction local) {
-            Direction d = local;
-            int turns = switch (facing) { case EAST -> 1; case SOUTH -> 2; case WEST -> 3; default -> 0; };
-            for (int i = 0; i < turns; i++) d = d.getClockWise();
-            return d;
-        }
-
-        void props() {
-            // lamps along the main street and arteries, alternating sides, every ~12-16 blocks
-            for (int si = 0; si < p.streets.size(); si++) {
-                Street st = p.streets.get(si);
-                if (st.kind > SettlementPlan.ARTERY) continue;
-                double acc = 6 * rand(), next = 8;
-                int side = 1;
-                for (int i = 0; i < st.xs.length - 1; i++) {
-                    double l = Math.hypot(st.xs[i + 1] - st.xs[i], st.zs[i + 1] - st.zs[i]);
-                    acc += l;
-                    if (acc < next || st.bridge[i]) continue;
-                    acc = 0;
-                    next = 12 + 6 * rand();
-                    double h = Math.atan2(st.zs[i + 1] - st.zs[i], st.xs[i + 1] - st.xs[i]);
-                    double off = st.width / 2.0 + 0.2;
-                    int x = (int) Math.floor(st.xs[i] - Math.sin(h) * off * side), z = (int) Math.floor(st.zs[i] + Math.cos(h) * off * side);
-                    side = -side;
-                    if (!p.inGrid(x, z)) continue;
-                    int k = p.idx(x, z);
-                    byte kd = p.kind[k];
-                    if (kd != SettlementPlan.NONE && kd != SettlementPlan.YARD) continue;
-                    if (p.waterY[k] != SettlementPlan.NO_WATER) continue;
-                    p.props.add(new SettlementPlan.Prop(PropKind.LAMP, x, z, st.ys[i], 0));
-                    p.kind[k] = SettlementPlan.YARD;
-                    p.streetY[k] = (short) st.ys[i];
-                }
-            }
-            // junction signposts: where a branch leaves its parent
-            for (int si = 1; si < p.streets.size(); si++) {
-                Street st = p.streets.get(si);
-                if (st.kind > SettlementPlan.LANE || st.xs.length < 3 || rand() < 0.4) continue;
-                double h = Math.atan2(st.zs[2] - st.zs[0], st.xs[2] - st.xs[0]);
-                int x = (int) Math.floor(st.xs[1] + Math.cos(h + Math.PI / 2) * (st.width / 2 + 0.6));
-                int z = (int) Math.floor(st.zs[1] + Math.sin(h + Math.PI / 2) * (st.width / 2 + 0.6));
-                if (free(x, z)) {
-                    p.props.add(new SettlementPlan.Prop(PropKind.SIGNPOST, x, z, st.ys[1], (int) Math.round(h / (Math.PI / 8)) & 15));
-                    p.kind[p.idx(x, z)] = SettlementPlan.YARD;
-                    p.streetY[p.idx(x, z)] = (short) st.ys[1];
-                }
-            }
-            // the square: bell, benches, barrels, hay, carts, a trough
-            if (squareR > 0) {
-                int cx = (int) Math.floor(squareX), cz = (int) Math.floor(squareZ);
-                p.props.add(new SettlementPlan.Prop(PropKind.BELL, cx, cz, squareY, (int) (rand() * 4)));
-                int clutter = 4 + p.targetBuildings / 5;
-                for (int i = 0; i < clutter; i++) {
-                    double a = rand() * Math.PI * 2, r = squareR * (0.55 + 0.4 * rand());
-                    int x = (int) Math.floor(squareX + Math.cos(a) * r), z = (int) Math.floor(squareZ + Math.sin(a) * r);
-                    if (!p.inGrid(x, z) || p.kind[p.idx(x, z)] != SettlementPlan.SQUARE) continue;
-                    PropKind[] ks = {PropKind.BARREL, PropKind.HAY, PropKind.BENCH, PropKind.CART, PropKind.TROUGH, PropKind.FLOWERS, PropKind.BARREL};
-                    p.props.add(new SettlementPlan.Prop(ks[(int) (rand() * ks.length)], x, z, squareY, (int) (rand() * 4)));
-                }
-            } else {
-                p.props.add(new SettlementPlan.Prop(PropKind.BELL, p.centreX, p.centreZ, p.centreY, (int) (rand() * 4)));
-            }
-            // yards: hay by barns and stables, barrels and carts by workshops, flowers and small trees by houses
-            for (BuildingSite b : p.buildings) {
-                int tries = 2;
-                for (int i = 0; i < tries; i++) {
-                    int lx = (int) (rand() * (b.width() + 2)) - 1, lz = rand() < 0.5 ? -1 : b.depth();
-                    int x = b.worldX(lx, lz), z = b.worldZ(lx, lz);
-                    if (!p.inGrid(x, z) || p.kind[p.idx(x, z)] != SettlementPlan.YARD) continue;
-                    PropKind k = switch (b.type()) {
-                        case BARN, STABLE, GRANARY -> rand() < 0.6 ? PropKind.HAY : PropKind.CART;
-                        case SMITHY, TAVERN, BAKEHOUSE, SMOKEHOUSE, TANNERY, KILN -> rand() < 0.6 ? PropKind.BARREL : PropKind.CART;
-                        case HOUSE, HOUSE_TALL, FARMHOUSE -> rand() < 0.55 ? PropKind.FLOWERS : rand() < 0.5 ? PropKind.SMALL_TREE : PropKind.BARREL;
-                        default -> PropKind.BARREL;
-                    };
-                    p.props.add(new SettlementPlan.Prop(k, x, z, b.groundY(), (int) (rand() * 4)));
-                }
-            }
-        }
-
-        boolean free(int x, int z) {
-            if (!p.inGrid(x, z)) return false;
-            int k = p.idx(x, z);
-            return p.kind[k] == SettlementPlan.NONE && p.waterY[k] == SettlementPlan.NO_WATER;
-        }
-
-        void exits() {
-            for (Street st : p.streets) {
-                if (st.kind > SettlementPlan.ARTERY) continue;
-                int m = st.xs.length;
-                if (m < 2) continue;
-                if (st.kind == SettlementPlan.MAIN) {
-                    addExit(st, 0, 1);
-                    addExit(st, m - 1, m - 2);
-                } else {
-                    double d = Math.hypot(st.xs[m - 1] - p.centreX, st.zs[m - 1] - p.centreZ);
-                    if (d > p.coreRadius * 0.7) addExit(st, m - 1, m - 2);
-                }
-            }
-        }
-
-        void addExit(Street st, int end, int prev) {
-            double h = Math.atan2(st.zs[end] - st.zs[prev], st.xs[end] - st.xs[prev]);
-            p.exits.add(new SettlementPlan.RoadExit((int) Math.floor(st.xs[end]), (int) Math.floor(st.zs[end]), st.ys[end], h,
-                    st.width, st.kind));
-        }
-
-        void farmsteadsAndTracks(int n) {
-            int count = n >= 12 ? 1 + n / 10 : n >= 6 ? 1 : 0;
-            int T = TerrainDiffusionConfig.tileSize();
-            for (int i = 0; i < count; i++) {
-                double a = rand() * Math.PI * 2;
-                double r = p.coreRadius * 1.25 + (p.radius * 0.85 - p.coreRadius * 1.25) * rand();
-                int x = (int) Math.round(p.centreX + Math.cos(a) * r), z = (int) Math.round(p.centreZ + Math.sin(a) * r);
-                // keep the cluster (~36 x 36) inside one terrain tile, so its ground comes from that tile alone
-                int tx = Math.floorDiv(x, T) * T, tz = Math.floorDiv(z, T) * T;
-                x = Math.max(tx + 22, Math.min(tx + T - 23, x));
-                z = Math.max(tz + 22, Math.min(tz + T - 23, z));
-                p.farmsteads.add(new SettlementPlan.Farmstead(x, z, i, SettlementIndex.mix(s.seed(), 101, i)));
-                // a track from the nearest exit (else the centre)
-                double sx = p.centreX, sz = p.centreZ, bd = Double.MAX_VALUE;
-                for (SettlementPlan.RoadExit e : p.exits) {
-                    double d = Math.hypot(e.x() - x, e.z() - z);
-                    if (d < bd) { bd = d; sx = e.x(); sz = e.z(); }
-                }
-                p.tracks.add(wiggle(sx, sz, x, z, 2));
-            }
-            // field tracks: from each road exit outwards to the ring's edge
-            for (SettlementPlan.RoadExit e : p.exits) {
-                double len = p.radius - Math.hypot(e.x() - p.centreX, e.z() - p.centreZ);
-                if (len < 30) continue;
-                double h = e.heading() + (rand() - 0.5) * 0.6;
-                p.tracks.add(wiggle(e.x(), e.z(), e.x() + Math.cos(h) * len, e.z() + Math.sin(h) * len, e.streetKind() == SettlementPlan.MAIN ? 3 : 2));
-            }
-        }
-
-        SettlementPlan.Track wiggle(double x0, double z0, double x1, double z1, float w) {
-            double len = Math.hypot(x1 - x0, z1 - z0);
-            int m = Math.max(2, (int) (len / 12) + 1);
-            double[] xs = new double[m], zs = new double[m];
-            double nx = -(z1 - z0) / Math.max(1, len), nz = (x1 - x0) / Math.max(1, len);
-            double off = 0;
-            for (int i = 0; i < m; i++) {
-                double t = i / (double) (m - 1);
-                if (i > 0 && i < m - 1) off = Math.max(-10, Math.min(10, off + (rand() - 0.5) * 8));
-                else off = 0;
-                xs[i] = x0 + (x1 - x0) * t + nx * off;
-                zs[i] = z0 + (z1 - z0) * t + nz * off;
-            }
-            return new SettlementPlan.Track(xs, zs, w);
-        }
-    }
-
-    // ================================================================================================= farmsteads
-
-    /** The buildings of a farmstead, from its own terrain tile (resolved once, the first time a chunk needs them). */
-    static List<BuildingSite> farmstead(SettlementPlan p, SettlementPlan.Farmstead f) {
-        return p.farmsteadSites.computeIfAbsent(f.index(), k -> resolveFarmstead(p, f));
-    }
-
-    private static List<BuildingSite> resolveFarmstead(SettlementPlan p, SettlementPlan.Farmstead f) {
-        List<BuildingSite> out = new ArrayList<>();
-        int T = TerrainDiffusionConfig.tileSize();
-        int tx = Math.floorDiv(f.x(), T) * T, tz = Math.floorDiv(f.z(), T) * T;
-        LocalTerrainProvider.HeightmapData d = LocalTerrainProvider.getInstance().fetchHeightmap(tz, tx, tz + T, tx + T);
-        int sea = HeightConverter.seaLevel();
-        long r = f.seed();
-        // farmhouse north of the yard facing south, barn east facing west, a third building west facing east
-        BuildingType third = switch ((int) Math.floorMod(r, 3L)) { case 0 -> BuildingType.COOP; case 1 -> BuildingType.STABLE; default -> BuildingType.GRANARY; };
-        Object[][] layout = {
-                {BuildingType.FARMHOUSE, 0, -12, Direction.SOUTH},
-                {BuildingType.BARN, 9, -3, Direction.WEST},
-                {third, -9, -2, Direction.EAST}};
-        int i = 0;
-        for (Object[] l : layout) {
-            BuildingType t = (BuildingType) l[0];
-            int v = 0;
-            Direction facing = (Direction) l[3];
-            int w = t.width(v), dep = t.depth(v);
-            int sx = facing.getAxis() == Direction.Axis.Z ? w : dep, sz = facing.getAxis() == Direction.Axis.Z ? dep : w;
-            int minX = f.x() + (Integer) l[1] - sx / 2, minZ = f.z() + (Integer) l[2] - sz / 2;
-            int lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
-            boolean wet = false;
-            int[] hs = new int[sx * sz];
+        int count() {
             int c = 0;
-            for (int z = minZ; z < minZ + sz; z++)
-                for (int x = minX; x < minX + sx; x++) {
-                    int lx = Math.max(0, Math.min(d.width - 1, x - tx)), lz = Math.max(0, Math.min(d.height - 1, z - tz));
-                    int g = HeightConverter.convertToMinecraftHeight(d.heightmap[lz][lx]);
-                    if (g < sea) wet = true;
-                    if (d.water != null && d.water[lz][lx] != LocalTerrainProvider.HeightmapData.NO_WATER
-                            && HeightConverter.convertToMinecraftHeight(d.water[lz][lx]) > g) wet = true;
-                    lo = Math.min(lo, g);
-                    hi = Math.max(hi, g);
-                    hs[c++] = g;
-                }
-            java.util.Arrays.sort(hs);
-            int gy = hs[hs.length / 2];
-            i++;
-            if (wet || hi - gy > 3 || gy - lo > 4) continue;
-            BuildingSite tmp = new BuildingSite(t, v, minX, minZ, facing, gy, 0, p.palette, p.targetBuildings, (char) 0, new short[w * dep]);
-            short[] terr = new short[w * dep];
-            for (int lz = 0; lz < dep; lz++)
-                for (int lx = 0; lx < w; lx++) {
-                    int x = tmp.worldX(lx, lz), z = tmp.worldZ(lx, lz);
-                    int ax = Math.max(0, Math.min(d.width - 1, x - tx)), az = Math.max(0, Math.min(d.height - 1, z - tz));
-                    terr[lz * w + lx] = (short) HeightConverter.convertToMinecraftHeight(d.heightmap[az][ax]);
-                }
-            out.add(new BuildingSite(t, v, minX, minZ, facing, gy, SettlementIndex.mix(r, i, t.ordinal()), p.palette,
-                    p.targetBuildings, (char) 0, terr));
+            for (Plot q : plots) if (q.type.counts()) c++;
+            return c;
         }
-        return out;
+
+        /** Enters a plot in the layout. */
+        int add(Plot q) {
+            q.seed = SettlementIndex.mix(s.seed(), q.minX, q.minZ);
+            int id = plots.size();
+            plots.add(q);
+            for (int lz = 0; lz < q.d; lz++)
+                for (int lx = 0; lx < q.w; lx++) l.claim(q.wx(lx, lz), q.wz(lx, lz), Layout.PLOT, 2 * q.gy, 1000 + id);
+            return id;
+        }
+
+        /** Lines just inside the square along its sides, clockwise: outside is to the left. */
+        void squareSides(List<Cursor> cs) {
+            double x0 = qx0 + 1.5, x1 = qx0 + qw - 1.5, z0 = qz0 + 1.5, z1 = qz0 + qh - 1.5;
+            double[][][] sides = {{{x0 - 1, z0}, {x1 + 1, z0}}, {{x1, z0 - 1}, {x1, z1 + 1}}, {{x1 + 1, z1}, {x0 - 1, z1}}, {{x0, z1 + 1}, {x0, z0 - 1}}};
+            for (double[][] e : sides) {
+                Route r = Route.through(t, laneParams(), e[0], e[1]);
+                Arrays.fill(r.y, qy);
+                cs.add(new Cursor(null, r, -1, 1, 0, true));
+            }
+        }
+
+        /** Lines along the back of the quay, the land to their right. */
+        void quaySide(List<Cursor> cs) {
+            for (int a = quayA0; a <= quayA1; a++) {
+                if (!quayAt(a)) continue;
+                int e = a;
+                while (quayAt(e + 1) && frontAt(e + 1) == frontAt(a)) e++;
+                if (e - a >= 6) {
+                    int f = frontAt(a) - QUAY_DEEP + 2;
+                    Route r = Route.through(t, laneParams(), new double[]{px(a, f) + 0.5, pz(a, f) + 0.5}, new double[]{px(e, f) + 0.5, pz(e, f) + 0.5});
+                    Arrays.fill(r.y, quayY);
+                    cs.add(new Cursor(null, r, 1, 1, 0, false));
+                }
+                a = e;
+            }
+        }
+
+        /** Tries to put a building at the cursor and moves it on. */
+        boolean front(Cursor c, int n, Tradition tr) {
+            double here = dist(c.line.x[c.i], c.line.z[c.i]) / p.coreRadius;
+            boolean main = c.way == null || c.way.rank == 0;
+            // what goes here: a public building that belongs here, else a house
+            List<int[]> opts = new ArrayList<>();
+            for (int k = 0; k < todo.size() && opts.size() < 3; k++) {
+                BuildingType b = todo.get(k);
+                boolean fits = switch (b.siting) {
+                    case CENTRE, SQUARE -> hasSquare() ? c.square : here < 0.6 && main;
+                    case MAIN_STREET -> main && here < 0.85;
+                    case NEAR_CENTRE -> here < 0.6;
+                    case EDGE, EDGE_WOODLAND, HIGH_EDGE, SLOPE -> here > 0.55 && c.way != null;
+                    default -> c.way != null;
+                };
+                if (!fits) continue;
+                int v = b == BuildingType.CHURCH ? (n >= 32 ? 1 : 0) : b == BuildingType.TAVERN ? (n >= 24 ? 1 : 0) : (int) (rand() * b.variants());
+                opts.add(new int[]{b.ordinal(), v, k});
+            }
+            opts.add(house(here, n, tr));
+            opts.add(new int[]{(closed ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE).ordinal(), 0, -1});
+            // how far from the last front: rows in the middle, room between houses further out
+            double row = closed ? 1.15 - here : tr == Tradition.STEPPE || tr == Tradition.BOREAL ? 0.25 - 0.3 * here : 0.35 - 0.4 * here;
+            int gap = c.last == null ? (c.way == null ? 0 : 1) : rand() < row ? 0 : closed ? 3 + (int) (rand() * 5) : 4 + (int) (rand() * (5 + 7 * here));
+            for (int[] o : opts) {
+                BuildingType b = BuildingType.values()[o[0]];
+                int g = gap == 0 && c.last != null && !(b.joinable && c.last.type.joinable) ? 2 : gap, set = setback(b, here, tr);
+                for (int slide = 0; slide < (o[2] >= 0 ? 3 : 1); slide++) {
+                    if (!plot(c, b, o[1], g + slide * 2, set)) continue;
+                    if (o[2] >= 0) todo.remove(o[2]);
+                    return true;
+                }
+            }
+            c.i += 2 * c.step;
+            return false;
+        }
+
+        int setback(BuildingType b, double here, Tradition tr) {
+            if (closed && here < 0.7 || b == BuildingType.SHOP_HOUSE || b == BuildingType.COURTYARD_HOUSE) return 0;
+            if (b.farm() || !b.dwelling()) return 1;
+            return (tr == Tradition.STEPPE ? 3 : 1) + (int) (rand() * 3);
+        }
+
+        /** A dwelling for this distance from the centre: {type, variant, -1}. */
+        int[] house(double here, int n, Tradition tr) {
+            double u = rand(), q = rand();
+            BuildingType b = switch (tr) {
+                case COAST -> here < 0.5 ? (u < 0.6 ? BuildingType.ROW_HOUSE : u < 0.75 ? BuildingType.HOUSE : u < 0.87 && n > 14 ? BuildingType.HOUSE_TALL : BuildingType.ROW_HOUSE)
+                        : here < 0.8 ? (u < 0.4 ? BuildingType.HOUSE : u < 0.6 ? BuildingType.COURTYARD_HOUSE : u < 0.85 ? BuildingType.ROW_HOUSE : BuildingType.COTTAGE)
+                        : u < 0.5 ? BuildingType.HOUSE : u < 0.85 ? BuildingType.COTTAGE : BuildingType.CROFT;
+                case INLAND -> here < 0.5 ? (u < 0.42 ? BuildingType.ROW_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.82 && n > 12 ? BuildingType.HOUSE_TALL : BuildingType.COURTYARD_HOUSE)
+                        : here < 0.8 ? (u < 0.45 ? BuildingType.HOUSE : u < 0.75 ? BuildingType.COURTYARD_HOUSE : BuildingType.ROW_HOUSE)
+                        : u < 0.55 ? BuildingType.HOUSE : u < 0.8 ? BuildingType.COTTAGE : BuildingType.CROFT;
+                case DESERT, SAVANNA -> here < 0.6 ? (u < 0.45 ? BuildingType.COURTYARD_HOUSE : u < 0.75 && tr == Tradition.DESERT ? BuildingType.ROW_HOUSE : BuildingType.HOUSE)
+                        : u < 0.5 ? BuildingType.HOUSE : u < 0.75 ? BuildingType.COURTYARD_HOUSE : BuildingType.COTTAGE;
+                case HIGHLAND -> u < 0.14 && n >= 6 ? BuildingType.TOWER_HOUSE : u < 0.62 ? BuildingType.HOUSE : u < 0.75 && here < 0.4 ? BuildingType.HOUSE_TALL : BuildingType.COTTAGE;
+                case STEPPE -> u < 0.55 ? BuildingType.HOUSE : u < 0.8 ? BuildingType.COTTAGE : here > 0.5 ? BuildingType.CROFT : BuildingType.HOUSE;
+                default -> here < 0.35 && u < 0.2 && n > 14 ? BuildingType.HOUSE_TALL : u < 0.62 ? BuildingType.HOUSE : u < 0.9 ? BuildingType.COTTAGE : BuildingType.CROFT;
+            };
+            int v = switch (b) {
+                case HOUSE -> q < 0.4 ? 0 : q < 0.75 ? 1 : q < 0.93 || wealth < 0.4 ? 2 : 3;
+                case ROW_HOUSE -> q < 0.45 ? 0 : q < 0.8 ? 1 : 2;
+                case COURTYARD_HOUSE, HOUSE_TALL -> q < 0.7 - 0.3 * wealth ? 0 : 1;
+                default -> (int) (q * b.variants());
+            };
+            return new int[]{b.ordinal(), v, -1};
+        }
+
+        /** One plot at the cursor, {@code gap} columns after the last one and {@code set} rows behind the street's edge. */
+        boolean plot(Cursor c, BuildingType b, int v, int gap, int set) {
+            Route r = c.line;
+            Direction tv = Things.dir(r.heading(c.i)), out = c.side > 0 ? tv.getClockWise() : tv.getCounterClockWise();
+            if (c.step < 0) tv = tv.getOpposite();
+            boolean ax = tv.getAxis() == Direction.Axis.X;
+            int sg = tv.getAxisDirection().getStep(), os = out.getAxisDirection().getStep(), w = b.width(v), d = b.depth(v);
+            int at = (int) Math.floor(ax ? r.x[c.i] : r.z[c.i]);
+            int p0 = c.last != null && c.lastDir == tv ? c.lastEnd + sg * gap : at + sg * gap;
+            if ((p0 - at) * sg < 0) p0 = at;
+            // the street's edge before each column of the front
+            int j = c.i, lo = Integer.MAX_VALUE, hi = Integer.MIN_VALUE;
+            int[] edge = new int[w], lev = new int[w];
+            for (int k = 0; k < w; k++) {
+                int q = p0 + sg * k;
+                while (j >= 0 && j < r.n && (q - (int) Math.floor(ax ? r.x[j] : r.z[j])) * sg > 0) j += c.step;
+                if (j < 0 || j >= r.n || Math.abs((int) Math.floor(ax ? r.x[j] : r.z[j]) - q) > 1) return false;   // the street ends or turns away
+                int e = (int) Math.floor(ax ? r.z[j] : r.x[j]), m = 0;
+                while (m < 9 && l.walkable(ax ? q : e, ax ? e : q)) {
+                    e += os;
+                    m++;
+                }
+                if (m == 0 || m == 9) return false;
+                edge[k] = e;
+                lev[k] = l.lv[t.near(ax ? q : e - os, ax ? e - os : q)];
+                lo = Math.min(lo, e * os);
+                hi = Math.max(hi, e * os);
+            }
+            if (hi - lo > 4) return false;
+            int front = (hi + set) * os;
+            // the floor stands at the street's level before the door
+            int lv = Integer.MIN_VALUE;
+            for (int k = w / 3; k < w - w / 3; k++) lv = Math.max(lv, lev[k]);
+            Plot q = Plot.of(b, v, out.getOpposite(), (lv + 1) >> 1);
+            int pa = Math.min(p0, p0 + sg * (w - 1)), fa = os > 0 ? front : front - d + 1;
+            q.minX = ax ? pa : fa;
+            q.minZ = ax ? fa : pa;
+            for (int lz = -set; lz < d; lz++)
+                for (int lx = b.joinable || lz < 0 ? 0 : -1; lx < w + (b.joinable || lz < 0 ? 0 : 1); lx++) {
+                    int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                    if (lx < 0 || lx >= w) {   // room to walk round what stands alone
+                        if (l.at(x, z) == Layout.PLOT) return false;
+                        continue;
+                    }
+                    if (lz < 0 ? !l.free(x, z) && !l.walkable(x, z) : !l.free(x, z)) return false;
+                    if (lz >= 0 && Math.abs(t.ground(x, z) - q.gy) > 6) return false;
+                }
+            int id = add(q);
+            double here = dist(q.minX, q.minZ) / p.coreRadius;
+            garden(q, id, here);
+            forecourt(c, q, id, edge, lev, front, p0, sg, os, ax, paved && (here < 0.75 || set == 0));
+            if (c.last != null && c.lastDir == tv) {
+                int len = (p0 - c.lastEnd) * sg;
+                if (len == 0 && Math.abs(front - c.lastFront) <= 5) {
+                    if (c.last.covers(q.wx(-1, d / 2), q.wz(-1, d / 2))) q.joinLeft = c.last.joinRight = true;
+                    else if (c.last.covers(q.wx(w, d / 2), q.wz(w, d / 2))) q.joinRight = c.last.joinLeft = true;
+                } else if (len > 0 && len < 26) {
+                    int line = os > 0 ? Math.max(front, c.lastFront) : Math.min(front, c.lastFront), from = Math.min(c.lastEnd, p0 - sg);
+                    gaps.add(new Gap(ax ? from : line, ax ? line : from, ax ? Direction.EAST : Direction.SOUTH, out.getOpposite(), len, q.gy, here, q.seed));
+                }
+            }
+            c.last = q;
+            c.lastDir = tv;
+            c.lastEnd = p0 + sg * w;
+            c.lastFront = front;
+            int i0 = c.i;
+            while (c.i >= 0 && c.i < r.n && (c.lastEnd - (int) Math.floor(ax ? r.x[c.i] : r.z[c.i])) * sg > 0) c.i += c.step;
+            if (c.way != null) {
+                double a0 = r.s[i0], a1 = r.s[Math.max(0, Math.min(r.n - 1, c.i))];
+                c.way.fronts.add(new double[]{Math.min(a0, a1), Math.max(a0, a1), c.side});
+            }
+            return true;
+        }
+
+        /** The strip between the street and a front: flagstones, or grass and flowers with a path to the door. */
+        void forecourt(Cursor c, Plot q, int id, int[] edge, int[] lev, int front, int p0, int sg, int os, boolean ax, boolean stone) {
+            for (int k = 0; k < q.w; k++)
+                for (int e = edge[k]; (front - e) * os > 0; e += os) {
+                    int pc = p0 + sg * k, x = ax ? pc : e, z = ax ? e : pc;
+                    if (l.at(x, z) != Layout.NONE) continue;
+                    if (stone || Math.abs(k - (q.w - 1) / 2.0) <= 1.2) {
+                        l.claim(x, z, Layout.KERB, lev[k], c.way == null ? 0 : c.way.owner);
+                        if (paved) l.surface(x, z, stones.flag(), stones.flagSlab(), Things.s(Blocks.DIRT));
+                        else l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
+                    } else {
+                        int y = lev[k] >> 1;
+                        l.claim(x, z, Layout.YARD, 2 * y, 1000 + id);
+                        l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+                        double f = SettlementIndex.unit(SettlementIndex.mix(q.seed, x, z));
+                        if (f < 0.3) l.o.set(x, y, z, f < 0.14 ? Things.s(Blocks.SHORT_GRASS) : Things.flower(SettlementIndex.mix(q.seed, k, e)));
+                    }
+                }
+            // under the eaves
+            if (paved && q.type != BuildingType.WINDMILL) for (int lz = 0; lz < q.type.frontWall; lz++)
+                for (int lx = 0; lx < q.w; lx++) l.o.set(q.wx(lx, lz), q.gy - 1, q.wz(lx, lz), stones.flag());
+        }
+
+        /** Gives a plot as many rows of garden as there is room for. */
+        void garden(Plot q, int id, double here) {
+            int want = Math.min(q.type.gardenMax, closed && here < 0.5 ? 4 + (int) (rand() * 5) : 6 + (int) (rand() * 8)), g = 0;
+            Direction back = q.facing.getOpposite();
+            rows:
+            for (; g < want; g++)
+                for (int lx = 0; lx < q.w; lx++) {
+                    int x = q.wx(lx, q.d - 1) + back.getStepX() * (g + 1), z = q.wz(lx, q.d - 1) + back.getStepZ() * (g + 1);
+                    if (!l.free(x, z) || Math.abs(t.ground(x, z) - q.gy) > 5) break rows;
+                }
+            if (g < 3) return;
+            for (int k = 1; k <= g; k++)
+                for (int lx = 0; lx < q.w; lx++) {
+                    int x = q.wx(lx, q.d - 1) + back.getStepX() * k, z = q.wz(lx, q.d - 1) + back.getStepZ() * k;
+                    l.claim(x, z, Layout.GARDEN, 2 * t.ground(x, z), 1000 + id);
+                }
+            if (q.facing == Direction.SOUTH) q.minZ -= g;
+            if (q.facing == Direction.EAST) q.minX -= g;
+            q.garden = g;
+        }
+
+        /** The market hall stands free on the square, at one end of it. */
+        void marketHall() {
+            boolean wide = qw >= qh;
+            Plot q = Plot.of(BuildingType.MARKET_HALL, 0, wide ? Direction.EAST : Direction.SOUTH, qy);
+            if (qw < q.sizeX() + 6 || qh < q.sizeZ() + 6) return;
+            q.minX = wide ? qx0 + 2 : qx0 + (qw - q.sizeX()) / 2;
+            q.minZ = wide ? qz0 + (qh - q.sizeZ()) / 2 : qz0 + 2;
+            add(q);
+        }
+
+        /** Boat sheds past the ends of the quay: their backs, with the slip, in the water. */
+        void boatSheds(int want) {
+            for (int e = 0; e < 2; e++)
+                for (int k = 1; k < 26 && want > 0; k++)
+                    if (shed(e == 0 ? quayA1 + 2 + k : quayA0 - 9 - k)) {
+                        want--;
+                        k += 8;
+                    }
+        }
+
+        boolean shed(int a) {
+            Plot q = Plot.of(BuildingType.BOAT_SHED, 0, sea.getOpposite(), waterY + 1);
+            q.water = 'B';
+            int lo = 999, hi = -1;
+            for (int k = 0; k < q.w; k++) {
+                int f = 4;
+                while (f < 100 && t.in(px(a + k, f), pz(a + k, f)) && !t.wet(px(a + k, f), pz(a + k, f))) f++;
+                if (f == 100 || !t.in(px(a + k, f), pz(a + k, f)) || t.wy[t.i(px(a + k, f), pz(a + k, f))] != waterY) return false;
+                lo = Math.min(lo, f);
+                hi = Math.max(hi, f);
+            }
+            if (hi - lo > 3) return false;
+            q.minX = Math.min(px(a, lo - q.d), px(a + q.w - 1, lo - 1));
+            q.minZ = Math.min(pz(a, lo - q.d), pz(a + q.w - 1, lo - 1));
+            if (!level(q, 3)) return false;
+            add(q);
+            connect(q);
+            return true;
+        }
+
+        /** Whether a plot's ground is free, dry and within {@code most} of its floor. */
+        boolean level(Plot q, int most) {
+            for (int lz = 0; lz < q.d; lz++)
+                for (int lx = 0; lx < q.w; lx++) if (!l.free(q.wx(lx, lz), q.wz(lx, lz)) || Math.abs(t.ground(q.wx(lx, lz), q.wz(lx, lz)) - q.gy) > most) return false;
+            return true;
+        }
+
+        /** Watermill, wash-house or tannery with its back on a river bank, where there is one. */
+        void bankPlot(BuildingType b) {
+            short[] df = t.freshDistance();
+            Plot best = null;
+            double bk = p.coreRadius * 1.1 + 10;
+            for (int z = t.z0 + 24; z < t.z0 + t.h - 24; z += 3)
+                for (int x = t.x0 + 24; x < t.x0 + t.w - 24; x += 3) {
+                    int f = df[t.i(x, z)];
+                    double k = dist(x, z) + SettlementIndex.unit(SettlementIndex.mix(s.seed() + b.ordinal(), x, z)) * 24;
+                    if (f < 2 || f > 7 || k > bk || !l.free(x, z)) continue;
+                    for (Direction w : Direction.Plane.HORIZONTAL) {
+                        int e = 1;   // blocks to the water that way
+                        while (e < 5 && !t.wet(x + w.getStepX() * e, z + w.getStepZ() * e)) e++;
+                        if (e == 5) continue;
+                        int wl = t.wy[t.i(x + w.getStepX() * e, z + w.getStepZ() * e)], bx = x + w.getStepX() * (e - 1), bz = z + w.getStepZ() * (e - 1);
+                        Plot q = Plot.of(b, 0, w.getOpposite(), wl + 1);
+                        q.water = 'B';
+                        boolean al = w.getAxis() == Direction.Axis.Z;
+                        q.minX = al ? bx - q.w / 2 : w.getStepX() > 0 ? bx - q.d + 1 : bx;
+                        q.minZ = !al ? bz - q.w / 2 : w.getStepZ() > 0 ? bz - q.d + 1 : bz;
+                        int back = 0;
+                        for (int lx = 0; lx < q.w; lx++) if (t.wet(q.wx(lx, q.d), q.wz(lx, q.d))) back++;
+                        if (back < q.w / 2 || !level(q, 3)) continue;
+                        bk = k;
+                        best = q;
+                    }
+                }
+            if (best == null) return;
+            add(best);
+            connect(best);
+        }
+
+        /** A path from a building's front to the nearest street or quay. */
+        void connect(Plot q) {
+            double fx = q.wx(q.w / 2, -2) + 0.5, fz = q.wz(q.w / 2, -2) + 0.5, h = Math.atan2(q.facing.getStepZ(), q.facing.getStepX());
+            if (l.walkable((int) Math.floor(fx), (int) Math.floor(fz))) return;
+            double bd = 110, bx = 0, bz = 0;
+            for (Way w : ways)
+                for (int i = 0; i < w.r.n; i += 3) {
+                    double d = Math.hypot(w.r.x[i] - fx, w.r.z[i] - fz);
+                    if (d < bd) {
+                        bd = d;
+                        bx = w.r.x[i];
+                        bz = w.r.z[i];
+                    }
+                }
+            if (p.hasQuay) for (int a = quayA0 + 2; a < quayA1 - 1; a += 3) {
+                if (!quayAt(a)) continue;
+                double x = px(a, frontAt(a) - 4) + 0.5, z = pz(a, frontAt(a) - 4) + 0.5, d = Math.hypot(x - fx, z - fz);
+                if (d < bd) {
+                    bd = d;
+                    bx = x;
+                    bz = z;
+                }
+            }
+            if (bd == 110) return;
+            for (int lz = -2; lz < 0; lz++)
+                for (int lx = q.w / 2 - 1; lx <= q.w / 2 + 1; lx++) {
+                    int x = q.wx(lx, lz), z = q.wz(lx, lz);
+                    if (!l.free(x, z)) continue;
+                    l.claim(x, z, Layout.KERB, 2 * q.gy, 999);
+                    l.surface(x, z, Things.s(Blocks.DIRT_PATH), null, Things.s(Blocks.DIRT));
+                }
+            if (street(2, laneParams(), fx, fz, q.gy, h, bx, bz, Double.NaN, Double.NaN, true, 4, null, RoadNetwork.PATH) == null) p.notes.add("no path to the " + q.type);
+        }
+
+        // ============================================================================================ surfaces
+
+        /** Roads keep their country surface up to the first houses; the square gets its paving. */
+        void relay() {
+            for (Way w : ways) {
+                if (w.link == null || w.begins <= 0) continue;
+                Paving.Style st = roadStyle(w.link, w.r.p.half);
+                for (int i = 0; i < l.kind.length; i++)
+                    if (l.owner[i] == w.owner && l.kind[i] == Layout.STREET && l.stair[i] == 0 && l.along[i] < w.begins && !t.marsh[i])
+                        Paving.lay(l, t.x0 + i % t.w, t.z0 + i / t.w, st, l.along[i], l.off[i], 0.2);
+            }
+            if (!hasSquare()) return;
+            for (int z = qz0; z < qz0 + qh; z++)
+                for (int x = qx0; x < qx0 + qw; x++) {
+                    if (l.at(x, z) != Layout.SQUARE) continue;
+                    int ex = Math.min(x - qx0, qx0 + qw - 1 - x), ez = Math.min(z - qz0, qz0 + qh - 1 - z), e = Math.min(ex, ez);
+                    if (p.form == Form.GREEN) {
+                        if (e >= 3) l.surface(x, z, Things.s(Blocks.GRASS_BLOCK), null, Things.s(Blocks.DIRT));
+                        else Paving.lay(l, x, z, streetStyle(0, 1.4), ex < ez ? z : x, e - 1, 0.1);
+                        continue;
+                    }
+                    if (!paved) {
+                        Paving.lay(l, x, z, new Paving.Style(Paving.Kind.GRAVEL, 40, false, false, 0.5, damp, stones, p.palette, s.seed()), x, 0, 0);
+                        continue;
+                    }
+                    // a frame of flags, bands of flags every six blocks, setts in rings between them
+                    int gx = Math.floorMod(x - qx0 - 3, 6), gz = Math.floorMod(z - qz0 - 3, 6);
+                    if (e == 0 || e > 1 && (gx == 0 || gz == 0)) {
+                        l.surface(x, z, stones.flag(), stones.flagSlab(), Things.s(Blocks.DIRT));
+                        continue;
+                    }
+                    boolean two = (Math.max(Math.abs(gx - 3), Math.abs(gz - 3)) & 1) == 0;
+                    BlockState top = SettlementIndex.unit(SettlementIndex.mix(s.seed(), x, z)) < 0.12 * damp ? stones.mossy() : two ? stones.other() : stones.sett();
+                    l.surface(x, z, top, two ? stones.otherSlab() : stones.settSlab(), Things.s(Blocks.DIRT));
+                }
+        }
+
+        // ============================================================================================ furniture
+
+        void furnish(int n, Tradition tr) {
+            doors();
+            ends(n);
+            for (Gap g : gaps) close(g, tr);
+            if (hasSquare()) squareThings(n);
+            else middle();
+            if (p.hasQuay) quayThings(n);
+            houseThings();
+            lamps();
+            if (tr == Tradition.STEPPE || tr == Tradition.BOREAL || tr == Tradition.INLAND) avenues(tr);
+            signpost();
+        }
+
+        /** Keeps the ways to doors free. */
+        void doors() {
+            for (Plot q : plots) {
+                if (q.type == BuildingType.MARKET_HALL) continue;
+                BuildingSite b = q.site(t, p.palette, p.targetBuildings);
+                for (int[] d : BuildingCatalogue.doors(b))
+                    for (int k = 0; k < 4; k++)
+                        for (int a = k > 1 ? 0 : -1; a <= (k > 1 ? 0 : 1); a++) l.take(b.worldX(d[0] + a, d[1] - k), b.worldZ(d[0] + a, d[1] - k));
+            }
+        }
+
+        /** Gates, gateposts and name boards where the roads come in. */
+        void ends(int n) {
+            for (Way w : ways) {
+                if (w.link == null) continue;
+                double first = w.r.length() - 12;
+                for (double[] f : w.fronts) first = Math.min(first, f[0]);
+                for (double[] m : w.mouths) first = Math.min(first, m[0] - 4);
+                // the straightest level place before the first house
+                int best = -1;
+                double bc = 1e9;
+                for (int i = 3; i < w.r.n - 3; i++) {
+                    if (w.r.s[i] < first - 18 || w.r.s[i] > first - 3 || w.r.spanAt(i) != null) continue;
+                    int x = (int) Math.floor(w.r.x[i]), z = (int) Math.floor(w.r.z[i]);
+                    if (l.at(x, z) != Layout.STREET || l.owner[t.i(x, z)] != w.owner) continue;
+                    double c = Math.abs(Math.sin(2 * w.r.heading(i))) * 3 + Math.abs(w.r.y[i + 2] - w.r.y[i - 2]) * 2 + (first - w.r.s[i]) * 0.05;
+                    if (c < bc) {
+                        bc = c;
+                        best = i;
+                    }
+                }
+                if (best < 0) {
+                    w.begins = Math.max(0, first - 4);
+                    continue;
+                }
+                w.begins = w.r.s[best];
+                int x = (int) Math.floor(w.r.x[best]), z = (int) Math.floor(w.r.z[best]), y = (l.lv[t.i(x, z)] + 1) >> 1, half = (int) Math.round(w.r.p.half);
+                Direction in = Things.dir(w.r.heading(best));
+                if (n >= 13 && w.link.cls != RoadNetwork.PATH && bc < 2.6) Things.gate(l, x, z, y, in, half, p.name, p.palette, paved || p.palette.tradition() == Tradition.HIGHLAND, s.seed() + best);
+                else if (n >= 7 && bc < 2.6) Things.gateposts(l, x, z, y, in, half, p.name, p.palette);
+                else for (int k = half + 1; k < half + 4; k++) {
+                    int bx = x + in.getClockWise().getStepX() * k, bz = z + in.getClockWise().getStepZ() * k;
+                    if (!l.free(bx, bz) || Math.abs(t.ground(bx, bz) - y) > 1) continue;
+                    Things.nameBoard(l, bx, bz, t.ground(bx, bz), in.getOpposite(), p.name, p.palette);
+                    break;
+                }
+            }
+        }
+
+        /** Closes the gap between two fronts: a courtyard wall with a roofed gate, or a fence or hedge. */
+        void close(Gap g, Tradition tr) {
+            int ax = g.along.getStepX(), az = g.along.getStepZ(), ox = g.out.getStepX(), oz = g.out.getStepZ();
+            if (g.len < 2) return;
+            for (int k = 0; k < g.len; k++) if (!l.free(g.x + ax * k, g.z + az * k)) return;
+            boolean wall = closed || tr == Tradition.SAVANNA || tr == Tradition.HIGHLAND && g.here < 0.6;
+            if (wall) {
+                Things.courtWall(l, g.x, g.z, g.y, g.along, g.out, g.len, p.palette, g.len >= 5, g.seed);
+                for (int k = 0; k < g.len; k++)   // paved up to the wall
+                    for (int e = 1; e < 6; e++) {
+                        int x = g.x + ax * k + ox * e, z = g.z + az * k + oz * e;
+                        if (!l.free(x, z)) break;
+                        l.claim(x, z, Layout.KERB, 2 * g.y, 0);
+                        l.surface(x, z, paved ? stones.flag() : Things.s(Blocks.COARSE_DIRT), paved ? stones.flagSlab() : null, Things.s(Blocks.DIRT));
+                    }
+                // a tree looks over the wall
+                int x = g.x + ax * (g.len / 2) - ox * 4, z = g.z + az * (g.len / 2) - oz * 4;
+                if (g.len >= 6 && SettlementIndex.unit(g.seed) < 0.7 && l.free(x, z)) Things.tree(l, x, z, t.ground(x, z), Things.treeOf(p.palette, false, SettlementIndex.unit(g.seed >> 3)), false, g.seed);
+                return;
+            }
+            boolean hedge = (g.seed & 3) == 0 && tr != Tradition.STEPPE;
+            for (int k = 0; k < g.len; k++) {
+                int x = g.x + ax * k, z = g.z + az * k, y = t.ground(x, z);
+                l.o.set(x, y, z, k == g.len / 2 ? p.palette.fenceGate().setValue(FenceGateBlock.FACING, g.out) : hedge ? Things.leaves("oak_leaves") : p.palette.fence());
+                l.claim(x, z, Layout.FENCE, 2 * y, 0);
+                l.take(x, z);
+            }
+        }
+
+        /** Whether a street column can carry something and still leave {@code clear} columns to pass. */
+        boolean room(int x, int z, int clear) {
+            if (!l.walkable(x, z) || l.taken(x, z) || (l.lv[t.i(x, z)] & 1) != 0 || l.stair[t.i(x, z)] != 0) return false;
+            int most = 0;
+            for (Direction d : Direction.Plane.HORIZONTAL) {
+                int k = 1;
+                while (k <= clear && l.walkable(x + d.getStepX() * k, z + d.getStepZ() * k) && !l.taken(x + d.getStepX() * k, z + d.getStepZ() * k)) k++;
+                most = Math.max(most, k - 1);
+            }
+            return most >= clear;
+        }
+
+        boolean roomRow(int x, int z, Direction al, int from, int to, int clear) {
+            for (int k = from; k <= to; k++) if (!room(x + al.getStepX() * k, z + al.getStepZ() * k, clear) || l.lv[t.i(x + al.getStepX() * k, z + al.getStepZ() * k)] != l.lv[t.i(x, z)]) return false;
+            return true;
+        }
+
+        void squareThings(int n) {
+            boolean hall = false, wide = qw >= qh, green = p.form == Form.GREEN;
+            for (Plot q : plots) if (q.type == BuildingType.MARKET_HALL) hall = true;
+            // fountain or well, and an old tree with a stone bench round it, share the open part
+            int x0 = qx0 + (hall && wide ? 16 : 0), z0 = qz0 + (hall && !wide ? 16 : 0), w = qx0 + qw - x0, h = qz0 + qh - z0;
+            int tx = wide && !hall ? qx0 + qw * 3 / 4 : x0 + w / 2 - 1, tz = wide || hall ? z0 + h / 2 - 1 : qz0 + qh * 3 / 4;
+            if (hall) {
+                if (wide) tz = qz0 + 4;
+                else tx = qx0 + 4;
+            }
+            int fx = hall ? (wide ? x0 + w / 2 : qx0 + qw - 5) : wide ? qx0 + qw / 4 + 1 : qx0 + qw / 2, fz = hall ? (wide ? qz0 + qh - 5 : z0 + h / 2) : wide ? qz0 + qh / 2 : qz0 + qh / 4 + 1;
+            if (paved && n >= 14 && Math.min(w, h) >= 7) Things.fountain(l, fx, fz, qy, n >= 30 && !hall ? 3 : 2, p.palette);
+            else well(fx, fz, qy);
+            if (!l.taken(tx, tz) && !l.taken(tx + 1, tz + 1)) {
+                for (int dz = -1; dz <= 2; dz++)
+                    for (int dx = -1; dx <= 2; dx++) {
+                        boolean in = dx >= 0 && dx <= 1 && dz >= 0 && dz <= 1, corner = (dx == -1 || dx == 2) && (dz == -1 || dz == 2);
+                        if (in) l.o.set(tx + dx, qy - 1, tz + dz, Things.s(Blocks.ROOTED_DIRT));
+                        else if (paved && !corner) l.o.set(tx + dx, qy, tz + dz, p.palette.dressedSlab());
+                        l.take(tx + dx, tz + dz);
+                    }
+                Things.tree(l, tx, tz, qy, Things.treeOf(p.palette, true, rand()), true, s.seed());
+            }
+            if (green) for (int a = 0; a < 3 + n / 8; a++) {
+                int x = qx0 + 4 + (int) (rand() * (qw - 8)), z = qz0 + 4 + (int) (rand() * (qh - 8));
+                boolean ok = true;
+                for (int dz = -3; dz <= 3; dz++) for (int dx = -3; dx <= 3; dx++) if (l.taken(x + dx, z + dz)) ok = false;
+                if (ok) Things.tree(l, x, z, qy, Things.treeOf(p.palette, false, rand()), rand() < 0.4, SettlementIndex.mix(s.seed(), a, 5));
+            }
+            Direction side = wide ? Direction.SOUTH : Direction.EAST;   // from the first long side into the square
+            Direction al = positive(side.getClockWise());
+            for (int a = 3; a < Math.max(qw, qh) - 3; a++) {
+                int x = wide ? qx0 + a : qx0 + 1, z = wide ? qz0 + 1 : qz0 + a;
+                if (!roomRow(x, z, al, -1, 1, 3)) continue;
+                Things.noticeBoard(l, x, z, qy, side, p.palette, p.name);
+                break;
+            }
+            for (int a = Math.max(qw, qh) - 4; a > 3; a--) {
+                int x = wide ? qx0 + a : qx0 + qw - 2, z = wide ? qz0 + qh - 2 : qz0 + a;
+                if (!roomRow(x, z, al, -1, 1, 3)) continue;
+                Things.bell(l, x, z, qy, side.getOpposite(), p.palette);
+                break;
+            }
+            // benches, lamps and barrels round the edge
+            for (int d = 0; d < 4; d++) {
+                Direction in = Direction.from2DDataValue(d), pos = positive(in.getClockWise());
+                int len = in.getAxis() == Direction.Axis.X ? qh : qw;
+                for (int a = 1; a < len - 2; a += 4 + (int) (rand() * 3)) {
+                    int x = in == Direction.EAST ? qx0 : in == Direction.WEST ? qx0 + qw - 1 : qx0 + a, z = in == Direction.SOUTH ? qz0 : in == Direction.NORTH ? qz0 + qh - 1 : qz0 + a;
+                    if (l.at(x - in.getStepX(), z - in.getStepZ()) == Layout.STREET || !room(x, z, 4)) continue;
+                    double u = rand();
+                    if (u < 0.4) Things.lamp(l, x, z, qy, in, p.palette, wealth > 0.5 ? 2 : 1);
+                    else if (u < 0.7 && roomRow(x, z, pos, 0, 1, 4)) Things.bench(l, x, z, qy, pos, in, 2, p.palette, false);
+                    else if (u < 0.85 && roomRow(x, z, pos, 0, 1, 4)) Things.barrels(l, x, z, qy, pos, SettlementIndex.mix(s.seed(), x, z));
+                }
+            }
+            if (n >= 16 && !green) stalls(Math.min(5, 1 + n / 10));
+        }
+
+        /** Whether nothing stands on a rectangle and it is all of one kind. */
+        boolean clear(int x0, int z0, int w, int h, byte kind) {
+            for (int z = z0; z < z0 + h; z++)
+                for (int x = x0; x < x0 + w; x++) if (l.at(x, z) != kind || l.taken(x, z)) return false;
+            return true;
+        }
+
+        boolean well(int x, int z, int y) {
+            Plot q = Plot.of(BuildingType.WELL, 0, Direction.SOUTH, y);
+            q.minX = x - 1;
+            q.minZ = z - 1;
+            byte k = l.at(x, z);
+            if (!clear(q.minX, q.minZ, q.w, q.d, k) || t.wet(x, z)) return false;
+            add(q);
+            for (int lz = 0; lz < q.d; lz++) for (int lx = 0; lx < q.w; lx++) l.take(q.minX + lx, q.minZ + lz);
+            return true;
+        }
+
+        void stalls(int want) {
+            for (int k = 0; k < 40 && want > 0; k++) {
+                Plot q = Plot.of(BuildingType.MARKET_STALL, (int) (rand() * 2), Direction.from2DDataValue((int) (rand() * 4)), qy);
+                q.minX = qx0 + 2 + (int) (rand() * (qw - 7));
+                q.minZ = qz0 + 2 + (int) (rand() * (qh - 7));
+                if (!clear(q.minX - 2, q.minZ - 2, q.sizeX() + 4, q.sizeZ() + 4, Layout.SQUARE)) continue;
+                add(q);
+                for (int z = 0; z < q.sizeZ(); z++) for (int x = 0; x < q.sizeX(); x++) l.take(q.minX + x, q.minZ + z);
+                want--;
+            }
+        }
+
+        /** Places without a square: a well and an old tree beside the way near the centre. */
+        void middle() {
+            for (int r = 3; r < 26; r++)
+                for (int a = 0; a < 12; a++) {
+                    double g = a * Math.PI / 6 + (s.seed() & 7);
+                    int x = (int) Math.floor(p.centreX + Math.cos(g) * r), z = (int) Math.floor(p.centreZ + Math.sin(g) * r), y = t.ground(x, z);
+                    boolean ok = clear(x - 1, z - 1, 3, 3, Layout.NONE), beside = false;
+                    for (int dz = -2; dz <= 2; dz++)
+                        for (int dx = -2; dx <= 2; dx++) {
+                            if (l.walkable(x + dx, z + dz)) beside = true;
+                            else if (Math.abs(t.ground(x + dx, z + dz) - y) > 1) ok = false;
+                        }
+                    if (!ok || !beside || !well(x, z, y)) continue;
+                    for (int q = 4; q < 8; q++)
+                        for (Direction d : Direction.Plane.HORIZONTAL) {
+                            int ux = x + d.getStepX() * q, uz = z + d.getStepZ() * q;
+                            if (!clear(ux - 1, uz - 1, 4, 4, Layout.NONE)) continue;
+                            Things.tree(l, ux, uz, t.ground(ux, uz), Things.treeOf(p.palette, true, rand()), true, s.seed());
+                            return;
+                        }
+                    return;
+                }
+        }
+
+        // ---- the quay ------------------------------------------------------------------------------------------------
+
+        void quayThings(int n) {
+            Direction along = positive(sea.getClockWise());
+            for (int a = quayA0 + 1; a < quayA1; a++)
+                if (quayAt(a) && Math.floorMod(a, 5) == 0) Things.bollard(l, px(a, frontAt(a)), pz(a, frontAt(a)), quayY, p.palette);
+            int span = Math.max(1, quayA1 - quayA0 - 10);
+            for (int k = 0, done = 0; k < 30 && done < 1 + n / 22; k++) {
+                int a = quayA0 + 5 + (int) (rand() * span);
+                if (Math.abs(a) >= 6 && jetty(a, 9 + (int) (rand() * 7), k)) done++;
+            }
+            for (int k = 0; k < 4 + n / 8; k++) {
+                int a = quayA0 + 4 + (int) (rand() * span);
+                boat(a, frontAt(a) + 2 + (int) (rand() * 2), along, k);
+            }
+            for (int a = quayA0 + 2; a < quayA1 - 2; a += 5 + (int) (rand() * 4)) {
+                if (!quayAt(a)) continue;
+                int f = frontAt(a) - (rand() < 0.5 ? 1 : QUAY_DEEP - 1), x = px(a, f), z = pz(a, f);
+                double u = rand();
+                if (!room(x, z, 3)) continue;
+                if (u < 0.4 && roomRow(x, z, along, 0, 1, 2)) Things.barrels(l, x, z, quayY, along, SettlementIndex.mix(s.seed(), x, z));
+                else if (u < 0.7) Things.lamp(l, x, z, quayY, sea, p.palette, 1);
+                else if (roomRow(x, z, along, 0, 1, 2)) Things.bench(l, x, z, quayY, along, sea, 2, p.palette, false);
+            }
+        }
+
+        void boat(int a, int f, Direction along, int k) {
+            int x = px(a, f), z = pz(a, f);
+            Direction r = along.getClockWise();
+            for (int u = -3; u <= 3; u++)
+                for (int v = -1; v <= 1; v++) {
+                    int cx = x + along.getStepX() * u + r.getStepX() * v, cz = z + along.getStepZ() * u + r.getStepZ() * v;
+                    if (!t.in(cx, cz) || !t.wet(cx, cz) || l.at(cx, cz) != Layout.NONE || l.taken(cx, cz)) return;
+                }
+            Things.boat(l, x, z, waterY - 1, (k & 1) == 0 ? along : along.getOpposite(), p.palette, SettlementIndex.mix(s.seed(), a, k));
+        }
+
+        /** A landing stage of planks on posts, two wide, out from the quay at offset {@code a}. */
+        boolean jetty(int a, int len, int k) {
+            if (!quayAt(a) || !quayAt(a + 1) || frontAt(a) != frontAt(a + 1)) return false;
+            int f = frontAt(a) + 1;
+            for (int q = f; q < f + len + 2; q++)
+                for (int b = -3; b <= 4; b++) {
+                    int x = px(a + b, q), z = pz(a + b, q);
+                    if (!t.in(x, z) || !t.wet(x, z) || l.taken(x, z) || l.at(x, z) != Layout.NONE) return false;
+                }
+            for (int q = f; q < f + len; q++)
+                for (int b = 0; b < 2; b++) {
+                    int x = px(a + b, q), z = pz(a + b, q);
+                    boolean head = q == f + len - 1;
+                    l.claim(x, z, Layout.JETTY, 2 * quayY - 1, 0);
+                    l.o.set(x, quayY - 1, z, p.palette.woodSlab());
+                    if ((q - f) % 4 == 2 || head) for (int y = quayY - 2; y >= t.ground(x, z) - 2; y--) l.o.set(x, y, z, p.palette.log());
+                    if (head) {
+                        l.o.set(x, quayY - 1, z, p.palette.log());
+                        if (b == 0) {
+                            l.o.set(x, quayY, z, p.palette.fence());
+                            l.o.set(x, quayY + 1, z, Things.s(Blocks.LANTERN));
+                        }
+                    }
+                    l.take(x, z);
+                }
+            boat(a + 4, f + len / 2 + 1, sea, k);
+            boat(a - 3, f + len / 2, sea, k + 1);
+            return true;
+        }
+
+        // ---- streets -------------------------------------------------------------------------------------------------
+
+        /** What stands before the houses: benches, pots, barrels, hitching rails, troughs. */
+        void houseThings() {
+            for (Plot q : plots) {
+                if (!q.type.counts() || q.type == BuildingType.MARKET_HALL) continue;
+                Direction pos = positive(q.facing.getClockWise());
+                for (int k = 0, put = 0; k < 5 && put < 2; k++) {
+                    int lx = 1 + (int) (rand() * (q.w - 2)), x = q.wx(lx, -1), z = q.wz(lx, -1), y = l.y(x, z);
+                    double u = rand();
+                    long h = SettlementIndex.mix(q.seed, k, 9);
+                    if (!room(x, z, 3)) continue;
+                    boolean two = roomRow(x, z, pos, 0, 1, 3);
+                    put++;
+                    switch (q.type) {
+                        case SHOP_HOUSE, BAKEHOUSE -> {
+                            if (u < 0.5) Things.barrels(l, x, z, y, pos, h | 1);
+                            else Things.pot(l, x, z, y, h);
+                        }
+                        case TAVERN, INN -> {
+                            if (two && u < 0.45) Things.bench(l, x, z, y, pos, q.facing, 2, p.palette, false);
+                            else if (two && u < 0.7) Things.hitching(l, x, z, y, pos, 2, p.palette);
+                            else Things.barrels(l, x, z, y, pos, h | 1);
+                        }
+                        case SMITHY, BARN, STABLE, HAY_BARN, GRANARY -> {
+                            if (two && u < 0.35) Things.trough(l, x, z, y, pos, 2, p.palette);
+                            else if (two && u < 0.6) Things.hitching(l, x, z, y, pos, 2, p.palette);
+                        }
+                        default -> {
+                            if (!q.type.dwelling()) break;
+                            if (two && u < 0.28) Things.bench(l, x, z, y, pos, q.facing, 2, p.palette, false);
+                            else if (u < 0.65) Things.pot(l, x, z, y, h);
+                        }
+                    }
+                }
+            }
+        }
+
+        /** Lamps along the streets, now on one side and now on the other. */
+        void lamps() {
+            for (Way w : ways) {
+                if (w.rank > 1) continue;
+                double next = w.begins + 8;
+                int side = 1;
+                for (int i = 4; i < w.r.n - 3; i++) {
+                    if (w.r.s[i] < next || w.r.spanAt(i) != null) continue;
+                    boolean done = lamp(w, i, side) || lamp(w, i, -side);
+                    side = -side;
+                    next = w.r.s[i] + (done ? 15 + rand() * 7 : 3);
+                }
+            }
+        }
+
+        boolean lamp(Way w, int i, int side) {
+            double h = w.r.heading(i), nx = -Math.sin(h) * side, nz = Math.cos(h) * side;
+            Direction to = Things.dir(Math.atan2(-nz, -nx));
+            int mid = l.y((int) Math.floor(w.r.x[i]), (int) Math.floor(w.r.z[i]));
+            for (double q = w.r.p.half; q < w.r.p.half + 5; q += 0.5) {
+                int x = (int) Math.floor(w.r.x[i] + nx * q), z = (int) Math.floor(w.r.z[i] + nz * q);
+                if (l.free(x, z) && !l.taken(x, z)) {
+                    if (Math.abs(t.ground(x, z) - mid) > 1) return false;
+                    Things.lamp(l, x, z, t.ground(x, z), to, p.palette, 0);
+                    return true;
+                }
+                if (!l.walkable(x + to.getOpposite().getStepX(), z + to.getOpposite().getStepZ()) && room(x, z, w.r.p.half >= 2 ? 3 : 2)) {
+                    Things.lamp(l, x, z, l.y(x, z), to, p.palette, 1);
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /** Rows of trees along the wide streets of the plains. */
+        void avenues(Tradition tr) {
+            for (Way w : ways) {
+                if (w.rank != 0) continue;
+                Things.Tree k = Things.treeOf(p.palette, false, SettlementIndex.unit(SettlementIndex.mix(s.seed(), w.owner, 3)) * 0.5);
+                for (int i = 6; i < w.r.n - 6; i += tr == Tradition.STEPPE ? 7 : 13) {
+                    if (w.r.spanAt(i) != null) continue;
+                    double h = w.r.heading(i);
+                    for (int sd = -1; sd <= 1; sd += 2) {
+                        int x = (int) Math.floor(w.r.x[i] - Math.sin(h) * sd * (w.r.p.half + 2)), z = (int) Math.floor(w.r.z[i] + Math.cos(h) * sd * (w.r.p.half + 2));
+                        if (l.free(x, z) && !l.taken(x, z)) Things.tree(l, x, z, t.ground(x, z), k, false, SettlementIndex.mix(s.seed(), x, z));
+                    }
+                }
+            }
+        }
+
+        /** Where the roads part: names, distances and arrows. */
+        void signpost() {
+            if (entries.isEmpty()) return;
+            double cx = midX(), cz = midZ();
+            List<Things.Way> all = new ArrayList<>();
+            for (Entry e : entries) all.add(new Things.Way(SettlementNames.of(e.link.other(s)), e.link.length() + Math.hypot(e.x - cx, e.z - cz) + e.link.other(s).coreRadius() + RoadNetwork.JOINT, Math.atan2(e.z - cz, e.x - cx)));
+            int mid = l.y((int) Math.floor(cx), (int) Math.floor(cz));
+            for (int r = 2; r < 24; r++)
+                for (int a = 0; a < 16; a++) {
+                    double g = a * Math.PI / 8 + 0.2;
+                    int x = (int) Math.floor(cx + Math.cos(g) * r), z = (int) Math.floor(cz + Math.sin(g) * r), y = l.y(x, z);
+                    Direction f = null;   // the boards face the way
+                    for (Direction d : Direction.Plane.HORIZONTAL) if (l.walkable(x + d.getStepX(), z + d.getStepZ())) f = d;
+                    if (f == null || Math.abs(y - mid) > 3 || !(l.free(x, z) && !l.taken(x, z) || room(x, z, 4))) continue;
+                    Things.signpost(l, x, z, y, f, all, p.palette);
+                    return;
+                }
+        }
+
+        // ============================================================================================ no village here
+
+        /** A site that holds no village: the roads meet at a signpost by an inn or chapel, or end at a lone farm. */
+        void junction() {
+            p.coreRadius = 60;
+            p.radius = 0;
+            p.targetBuildings = 3;
+            double cx = p.centreX + 0.5, cz = p.centreZ + 0.5;
+            if (entries.isEmpty() || t.wet(p.centreX, p.centreZ)) return;
+            for (Entry e : entries) {
+                Route.Params q = mainParams(e.cls);
+                q.offAxis = 0.05;
+                Way w = street(0, q, e.x, e.z, e.y, e.in, cx, cz, Double.NaN, Double.NaN, !ways.isEmpty(), 6, e.link, e.cls);
+                if (w == null) p.notes.add("no way in from " + Math.round(e.x - cx) + "," + Math.round(e.z - cz));
+                else w.begins = 1e9;
+            }
+            boolean busy = entries.get(0).cls == RoadNetwork.TRUNK || entries.size() > 2;
+            BuildingType[] lone = entries.size() == 1 ? new BuildingType[]{BuildingType.FARMHOUSE, BuildingType.BARN}
+                    : busy ? new BuildingType[]{BuildingType.INN, BuildingType.WAYSIDE_CHAPEL}
+                    : new BuildingType[]{rand() < 0.5 ? BuildingType.COTTAGE : BuildingType.WAYSIDE_CHAPEL};
+            for (BuildingType b : lone) lone(b);
+            doors();
+            signpost();
+        }
+
+        boolean lone(BuildingType b) {
+            for (Way w : ways)
+                for (int sd = -1; sd <= 1; sd += 2)
+                    for (int i = w.r.n - 8; i > 8 && i > w.r.n - 70; i -= 4) if (plot(new Cursor(w, w.r, sd, 1, i, false), b, 0, 0, 2)) return true;
+            return false;
+        }
     }
 }

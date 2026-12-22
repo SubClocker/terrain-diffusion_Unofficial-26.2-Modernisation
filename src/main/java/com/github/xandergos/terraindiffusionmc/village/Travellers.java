@@ -2,6 +2,8 @@ package com.github.xandergos.terraindiffusionmc.village;
 
 import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
 import com.github.xandergos.terraindiffusionmc.world.SeaLevelShift;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingSite;
+import com.github.xandergos.terraindiffusionmc.village.building.BuildingType;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.minecraft.core.BlockPos;
@@ -44,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * own navigation with a goal that keeps their idle wandering off (the rider is a passenger that does not steer, see
  * the {@code non_controlling_rider} tag). A traveller that makes no progress is pushed ahead along the road; a
  * mounted one that stays stuck gets off and walks. Travellers that end up more than 160 blocks from every player are
- * removed, and travellers loaded from a saved world (their trip was not saved) are removed as they load.
+ * removed, some of them rest for a while at an inn they pass, and travellers loaded from a saved world (their trip was not saved) are removed as they load.
  */
 public final class Travellers {
     public static final String TAG = "td_traveller";
@@ -61,7 +63,8 @@ public final class Travellers {
         final int destShift;
         double lastX, lastZ;
         int still, stuckTotal, pushes;
-        long started;
+        long started, restUntil;
+        boolean rested;
         final String kind;
 
         Trip(Entity mover, RoadNetwork.Link link, int shift, boolean toB, String kind) {
@@ -203,6 +206,25 @@ public final class Travellers {
                 it.remove();
                 continue;
             }
+            // a rest at an inn on the way
+            if (tick < t.restUntil) {
+                t.still = 0;
+                continue;
+            }
+            if (!t.rested) {
+                BuildingSite inn = inn(m.getX(), m.getZ());
+                if (inn != null) {
+                    t.rested = true;
+                    if (RNG.nextFloat() < 0.6f) {
+                        t.restUntil = tick + 400 + RNG.nextInt(800);
+                        BlockPos door = new BlockPos(inn.worldX(inn.width() / 2, -2), inn.groundY(), inn.worldZ(inn.width() / 2, -2));
+                        if (m instanceof Villager v) v.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(door, 0.55f, 1));
+                        else if (m instanceof WanderingTrader w) w.setWanderTarget(door);
+                        else if (m instanceof Mob mob) mob.getNavigation().moveTo(door.getX() + 0.5, door.getY(), door.getZ() + 0.5, 1.2);
+                        continue;
+                    }
+                }
+            }
             // progress
             double moved = Math.hypot(m.getX() - t.lastX, m.getZ() - t.lastZ);
             t.lastX = m.getX();
@@ -255,15 +277,20 @@ public final class Travellers {
 
     /** The point about {@code ahead} blocks further along the road towards the destination. */
     static Vec3 nextTarget(Trip t, double x, double z, int ahead) {
-        int T = RoadRouter.T();
-        int tx = Math.floorDiv((int) Math.floor(x), T) * T, tz = Math.floorDiv((int) Math.floor(z), T) * T;
-        // 1. the routed road in the destination's own area (towards the street exit: centreline runs exit -> P)
-        RoadRouter.Part in = RoadRouter.peekInner(new SettlementIndex.Placed(t.dest, t.destShift), tx, tz);
-        Vec3 v = onLegs(in, t.link.key, true, x, z, ahead, false);
-        if (v != null) return v;
-        // 2. the routed road in this tile (centreline runs a -> b)
-        Vec3 o = onLegs(RoadRouter.peekTile(tx, tz), t.link.key, false, x, z, ahead, !t.toB);
-        if (o != null) return o;
+        // 1. the street the road becomes in the destination (it runs from the edge inwards)
+        SettlementPlan plan = SettlementPlanner.peek(t.dest.id());
+        if (plan != null) for (SettlementPlan.Street q : plan.streets) {
+            if (q.link() != t.link.key) continue;
+            Vec3 v = along(q.xs(), q.zs(), t.destShift, x, z, ahead, true);
+            if (v != null) return v;
+        }
+        // 2. the road in this tile (it runs from a to b)
+        RoadTile tile = RoadTile.peek((int) Math.floor(x), (int) Math.floor(z));
+        if (tile != null) for (RoadTile.Pass q : tile.passes) {
+            if (q.link().key != t.link.key || q.line == null) continue;
+            Vec3 v = along(q.line.x, q.line.z, 0, x, z, ahead, t.toB);
+            if (v != null) return v;
+        }
         // 3. the road's rough line
         RoadNetwork.Link l = t.link;
         double best = Double.MAX_VALUE, arc = 0;
@@ -290,31 +317,32 @@ public final class Travellers {
         return new Vec3(t.destX(), 0, t.destZ());
     }
 
-    private static Vec3 onLegs(RoadRouter.Part part, long key, boolean inner, double x, double z, int ahead, boolean backwards) {
-        if (part == null) return null;
-        RoadRouter.Leg bestLeg = null;
-        int bj = -1;
+    /** The point {@code ahead} blocks on along a line close by, or null when it is not near or ends before that. */
+    private static Vec3 along(double[] xs, double[] zs, int shift, double x, double z, int ahead, boolean forward) {
+        int best = -1;
         double bd = 12;
-        for (RoadRouter.Leg leg : part.legs) {
-            if (leg.link.key != key || leg.inner != inner) continue;
-            for (int j = 0; j < leg.cx.length; j++) {
-                double d = Math.hypot(leg.cx[j] + 0.5 - x, leg.cz[j] + 0.5 - z);
-                if (d < bd) {
-                    bd = d;
-                    bestLeg = leg;
-                    bj = j;
-                }
+        for (int i = 0; i < xs.length; i++) {
+            double d = Math.hypot(xs[i] + shift - x, zs[i] - z);
+            if (d < bd) {
+                bd = d;
+                best = i;
             }
         }
-        if (bestLeg == null) return null;
-        int step = inner ? -ahead : backwards ? -ahead : ahead;
-        int j = bj + step;
-        if (inner && j < 0) j = 0;   // at the street exit: the arrival check takes over inside the village
-        if (j < 0 || j >= bestLeg.cx.length) {
-            if (inner) return new Vec3(bestLeg.cx[0] + 0.5, 0, bestLeg.cz[0] + 0.5);
-            return null;   // off the end of this tile's part: the rough line carries on into the next tile
+        if (best < 0) return null;
+        double run = 0;
+        for (int i = best, sg = forward ? 1 : -1; i + sg >= 0 && i + sg < xs.length; i += sg) {
+            run += Math.hypot(xs[i + sg] - xs[i], zs[i + sg] - zs[i]);
+            if (run >= ahead) return new Vec3(xs[i + sg] + shift, 0, zs[i + sg]);
         }
-        return new Vec3(bestLeg.cx[j] + 0.5, 0, bestLeg.cz[j] + 0.5);
+        return null;   // off the end: the next part of the road takes over
+    }
+
+    /** The inn a traveller is passing, or null. */
+    private static BuildingSite inn(double x, double z) {
+        RoadTile tile = RoadTile.peek((int) Math.floor(x), (int) Math.floor(z));
+        if (tile != null) for (BuildingSite b : tile.sites)
+            if (b.type() == BuildingType.INN && Math.hypot(b.worldX(b.width() / 2, 0) - x, b.worldZ(b.width() / 2, 0) - z) < 14) return b;
+        return null;
     }
 
     private static void arrive(ServerLevel level, Trip t) {
@@ -352,30 +380,30 @@ public final class Travellers {
     // ================================================================================================ spawning
 
     private static void spawnNear(ServerLevel level, double ax, double az) {
-        int T = RoadRouter.T();
-        List<Object[]> cands = new ArrayList<>();
-        int tx0 = Math.floorDiv((int) ax - 96, T) * T, tz0 = Math.floorDiv((int) az - 96, T) * T;
-        for (int tz = tz0; tz <= az + 96; tz += T)
-            for (int tx = tx0; tx <= ax + 96; tx += T) {
-                RoadRouter.Part p = RoadRouter.peekTile(tx, tz);
-                if (p == null) continue;
-                for (RoadRouter.Leg leg : p.legs)
-                    for (int j = 0; j < leg.cx.length; j += 4) {
-                        double d = Math.hypot(leg.cx[j] - ax, leg.cz[j] - az);
-                        if (d < 40 || d > 96) continue;
-                        cands.add(new Object[]{leg, j});
+        int T = Terrain.size();
+        record Place(RoadTile.Pass pass, int i) {
+        }
+        List<Place> places = new ArrayList<>();
+        for (int tz = Math.floorDiv((int) az - 96, T) * T; tz <= az + 96; tz += T)
+            for (int tx = Math.floorDiv((int) ax - 96, T) * T; tx <= ax + 96; tx += T) {
+                RoadTile r = RoadTile.peek(tx, tz);
+                if (r == null) continue;
+                for (RoadTile.Pass p : r.passes) {
+                    if (p.line == null) continue;
+                    for (int j = 0; j < p.line.n; j += 4) {
+                        double d = Math.hypot(p.line.x[j] - ax, p.line.z[j] - az);
+                        if (d >= 40 && d <= 96) places.add(new Place(p, j));
                     }
+                }
             }
-        if (cands.isEmpty()) return;
-        Object[] c = cands.get(RNG.nextInt(cands.size()));
-        RoadRouter.Leg leg = (RoadRouter.Leg) c[0];
-        int j = (Integer) c[1];
-        int x = leg.cx[j], z = leg.cz[j];
+        if (places.isEmpty()) return;
+        Place c = places.get(RNG.nextInt(places.size()));
+        int x = (int) Math.floor(c.pass.line.x[c.i]), z = (int) Math.floor(c.pass.line.z[c.i]);
         if (!level.hasChunk(x >> 4, z >> 4)) return;
         int y = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z);
         if (!level.getFluidState(new BlockPos(x, y - 1, z)).isEmpty()) return;
-        RoadNetwork.Link l = leg.link;
-        // the shift of the link in this frame: the leg's columns are world columns; find it from the rough line
+        RoadNetwork.Link l = c.pass.link();
+        // the shift of the link in this frame: the tile's roads are in world columns; find it from the rough line
         int shift = shiftOf(l, x, z);
         boolean toB;
         SettlementPlan pa = SettlementPlanner.peek(l.a.id()), pb = SettlementPlanner.peek(l.b.id());
@@ -387,7 +415,7 @@ public final class Travellers {
             toB = RNG.nextFloat() < 0.7f ? db < da : da < db;
         }
         float r = RNG.nextFloat();
-        String kind = leg.cls == RoadNetwork.PATH || r < 0.55f ? "walker" : r < 0.8f ? "rider" : "trader";
+        String kind = l.cls == RoadNetwork.PATH || r < 0.55f ? "walker" : r < 0.8f ? "rider" : "trader";
         Entity mover;
         Entity rider = null;
         switch (kind) {
