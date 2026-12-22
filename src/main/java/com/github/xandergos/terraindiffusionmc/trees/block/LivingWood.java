@@ -1,0 +1,99 @@
+package com.github.xandergos.terraindiffusionmc.trees.block;
+
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.material.MapColor;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * The woods living trees are made of: every vanilla log, with and without its bark, dead wood grey from the weather,
+ * charred wood, the ringed stems of palms and the flesh of cacti. Bark and end grain are the textures the current
+ * resource pack gives the log; the item dropped is the ordinary log.
+ */
+public final class LivingWood {
+    private static final List<LivingWood> ALL = new ArrayList<>();
+    private static final Map<String, LivingWood> BY_ID = new HashMap<>();
+    static final String[] VANILLA = {"oak", "spruce", "birch", "jungle", "acacia", "dark_oak", "mangrove", "cherry", "pale_oak"};
+
+    static {
+        for (String w : VANILLA) {
+            boolean cherry = w.equals("cherry");
+            LivingWood bark = new LivingWood(w, w + "_log", w + "_log", w + "_log_top", 0xFFFFFF, true,
+                    cherry ? SoundType.CHERRY_WOOD : SoundType.WOOD);
+            LivingWood bare = new LivingWood("stripped_" + w, "stripped_" + w + "_log", "stripped_" + w + "_log",
+                    "stripped_" + w + "_log_top", 0xFFFFFF, true, bark.sound);
+            bark.stripped = bare;
+        }
+        new LivingWood("weathered", "stripped_spruce_log", "stripped_pale_oak_log", "stripped_pale_oak_log_top", 0xB4AEA6, true, SoundType.WOOD);
+        new LivingWood("charred", "", "dark_oak_log", "dark_oak_log_top", 0x6A6460, true, SoundType.WOOD);
+    }
+
+    public final String id;
+    /** Position in {@link #all()}. */
+    public final int index;
+    /** The vanilla log that drops, or "" (charred wood drops charcoal). */
+    public final String log;
+    public final String bark, end;
+    /** Constant colour multiplied onto the textures. */
+    public final int tint;
+    public final boolean thick;
+    public final SoundType sound;
+    private LivingWood stripped;
+    BranchBlock branch;
+    TrunkBlock trunk;
+
+    private LivingWood(String id, String log, String bark, String end, int tint, boolean thick, SoundType sound) {
+        this.id = id;
+        this.index = ALL.size();
+        this.log = log;
+        this.bark = bark;
+        this.end = end;
+        this.tint = tint;
+        this.thick = thick;
+        this.sound = sound;
+        ALL.add(this);
+        BY_ID.put(id, this);
+    }
+
+    public static List<LivingWood> all() {
+        return ALL;
+    }
+
+    /** The wood of this name ("oak", "stripped_birch"...); oak for an unknown one. */
+    public static LivingWood get(String id) {
+        LivingWood w = BY_ID.get(id);
+        return w != null ? w : ALL.get(0);
+    }
+
+    /** This wood without its bark; itself when it has none. */
+    public LivingWood stripped() {
+        return stripped != null ? stripped : this;
+    }
+
+    public boolean hasBark() {
+        return stripped != null;
+    }
+
+    public BranchBlock branch() {
+        return branch;
+    }
+
+    public TrunkBlock trunk() {
+        return trunk;
+    }
+
+    /** The log block whose look and drops this wood has. */
+    public Block logBlock() {
+        return BuiltInRegistries.BLOCK.getValue(Identifier.withDefaultNamespace(log.isEmpty() ? "dark_oak_log" : log));
+    }
+
+    MapColor color() {
+        return logBlock().defaultMapColor();
+    }
+}

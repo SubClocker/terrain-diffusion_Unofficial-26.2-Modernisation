@@ -1,0 +1,33 @@
+package com.github.xandergos.terraindiffusionmc.client.trees;
+
+import com.github.xandergos.terraindiffusionmc.trees.FallingTree;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import net.fabricmc.fabric.api.client.model.loading.v1.BlockStateResolver;
+import net.fabricmc.fabric.api.client.model.loading.v1.ModelLoadingPlugin;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.EntityRendererRegistry;
+import net.minecraft.world.level.block.state.BlockState;
+
+/** Client side of living trees: models and falling trees. */
+public final class TreesClient {
+    private TreesClient() {
+    }
+
+    public static void init() {
+        ModelLoadingPlugin.register(context -> {
+            for (LivingWood w : LivingWood.all()) {
+                BlockStateResolver all = c -> {
+                    WoodModel.Unbaked model = new WoodModel.Unbaked(w);
+                    for (BlockState s : c.block().getStateDefinition().getPossibleStates()) c.setModel(s, model);
+                };
+                for (LivingWoodBlock b : new LivingWoodBlock[]{w.branch(), w.trunk()}) context.registerBlockStateResolver(b, all);
+            }
+        });
+        EntityRendererRegistry.register(FallingTree.TYPE, FallingTreeRenderer::new);
+        ClientPlayNetworking.registerGlobalReceiver(FallingTree.Fall.ID, (fall, context) -> {
+            if (FallingTree.RECEIVED.size() > 200) FallingTree.RECEIVED.clear();
+            FallingTree.RECEIVED.put(fall.entity(), fall);
+        });
+    }
+}

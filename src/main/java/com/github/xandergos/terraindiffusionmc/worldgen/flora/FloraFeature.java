@@ -15,6 +15,11 @@ import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Axi
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Form;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Layer;
 import com.github.xandergos.terraindiffusionmc.worldgen.flora.FloraCatalogue.Species;
+import com.github.xandergos.terraindiffusionmc.trees.LivingTreePlacer;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWood;
+import com.github.xandergos.terraindiffusionmc.trees.block.LivingWoodBlock;
+import com.github.xandergos.terraindiffusionmc.trees.core.Neighbours;
+import com.github.xandergos.terraindiffusionmc.trees.core.TreeForm;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Registry;
@@ -84,6 +89,8 @@ public final class FloraFeature {
 
     /** Trunks this far outside the chunk still shade it (the widest crown). */
     private static final int DM = 5;
+    /** The same in worlds with living trees, whose crowns are wider. */
+    private static final int DM_LIVING = Neighbours.REACH;
     /** Trunks closer than this share of the two crown radii compete: the smaller tree is not grown. */
     private static final float THIN = 0.6f;
     /**
@@ -480,7 +487,52 @@ public final class FloraFeature {
      * stunted, 1 young, 2 mature, 3 old growth).
      */
     private record Tree(int x, int z, Species sp, Form form, int layer, float radius, float opacity, boolean snag,
-                        boolean dead, boolean exempt, float age, int cls) {
+                        boolean dead, boolean exempt, float age, int cls, TreeForm living, float height) {
+        Tree(int x, int z, Species sp, Form form, int layer, float radius, float opacity, boolean snag,
+             boolean dead, boolean exempt, float age, int cls) {
+            this(x, z, sp, form, layer, radius, opacity, snag, dead, exempt, age, cls, null, 0f);
+        }
+
+        Tree suppressed(float share) {
+            return new Tree(x, z, sp, form, layer, radius * share, opacity, snag, dead, exempt, age, cls, living, height * share);
+        }
+    }
+
+    /**
+     * The woody plants decided for one chunk in a world with living trees, before thinning: worked out once and shared
+     * by the nine chunks whose trees meet them.
+     */
+    private record Stand(long stamp, long seed, int cx, int cz, List<Tree> trees) {
+    }
+
+    private static final int STAND_SLOTS = 1024;
+    private static final java.util.concurrent.atomic.AtomicReferenceArray<Stand> STANDS =
+            new java.util.concurrent.atomic.AtomicReferenceArray<>(STAND_SLOTS);
+
+    private static Stand stand(LocalTerrainProvider provider, long seed, Resolved res, FloraCatalogue cat, FloraFields own, int cx, int cz) {
+        long stamp = LocalTerrainProvider.cacheStamp();
+        int slot = (int) (hash(0x57A2DL, cx >> 4, cz >> 4, 5) & (STAND_SLOTS - 1));
+        Stand s = STANDS.get(slot);
+        if (s != null && s.cx == cx && s.cz == cz && s.stamp == stamp && s.seed == seed) return s;
+        FloraFields f = own != null ? own : new FloraFields(provider, cx, cz);
+        List<Tree> trees = List.of();
+        if (f.ok) {
+            Run r = new Run(null, null, seed, res, cat, f, cx, cz);
+            r.decideWoody();
+            trees = List.copyOf(r.trees);
+        }
+        s = new Stand(stamp, seed, cx, cz, trees);
+        STANDS.set(slot, s);
+        return s;
+    }
+
+    /** The living form of a catalogue form, or null while it has none. */
+    private static TreeForm living(Form form) {
+        String id = form.id();
+        if (id.startsWith("cf:")) id = id.substring(id.lastIndexOf('/') + 1);
+        if (id.startsWith("minecraft:")) id = id.substring(10);
+        if (id.endsWith("_checked")) id = id.substring(0, id.length() - 8);
+        return TreeForm.get(id);
     }
 
     /** One chunk's work. */
@@ -502,6 +554,9 @@ public final class FloraFeature {
         final List<Tree> trees = new ArrayList<>();
         final float[] light = new float[256];
         final BlockPos.MutableBlockPos mp = new BlockPos.MutableBlockPos();
+        /** Living trees, and how far outside the chunk trees are decided (0: only its own, see {@link Stand}). */
+        final boolean lives = WorldFlora.livingTrees();
+        final int dm = lives ? 0 : DM;
 
         /** Gaps of the shifting mosaic that may cover a column of the window, youngest first. */
         final List<StandMosaic.Gap> gaps;
@@ -530,7 +585,7 @@ public final class FloraFeature {
             this.cz = cz;
             this.seed = seed;
             this.res = res;
-            this.gaps = StandMosaic.near(seed, cx - DM, cz - DM, cx + 15 + DM, cz + 15 + DM);
+            this.gaps = StandMosaic.near(seed, cx - DM_LIVING, cz - DM_LIVING, cx + 15 + DM_LIVING, cz + 15 + DM_LIVING);
             int nn = FloraFields.N * FloraFields.N;
             sAge = new short[nn];
             java.util.Arrays.fill(sAge, (short) -1);
@@ -930,14 +985,15 @@ public final class FloraFeature {
 
         boolean run() {
             long t0 = DBG ? System.nanoTime() : 0L;
-            decideWoody();
+            if (lives) gather();
+            else decideWoody();
             lightMap();
             long t1 = DBG ? System.nanoTime() : 0L;
             boolean any = false;
             int dbgIn = 0, dbgOk = 0;
             for (Tree t : trees) {
                 if (t.x >= cx && t.x < cx + 16 && t.z >= cz && t.z < cz + 16) {
-                    if (thinned(t)) continue;
+                    if (!lives && thinned(t)) continue;
                     dbgIn++;
                     long tp = DBG ? System.nanoTime() : 0L;
                     boolean ok = placeWoody(t);
@@ -976,10 +1032,98 @@ public final class FloraFeature {
             return any;
         }
 
+        // ------------------------------------------------------------------ living trees
+
+        /**
+         * The trees of this chunk and of the {@link Neighbours#REACH} blocks round it, thinned: each one's fate is
+         * settled by the trees within reach of it, all of which are known, so every chunk comes to the same stand.
+         * A tree that loses to a bigger neighbour stays as a suppressed one under its crown if it bears the shade.
+         */
+        private void gather() {
+            LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+            List<Tree> all = new ArrayList<>(192);
+            for (int dz = -16; dz <= 16; dz += 16) {
+                for (int dx = -16; dx <= 16; dx += 16) {
+                    all.addAll(FloraFeature.stand(provider, seed, res, cat, dx == 0 && dz == 0 ? f : null, cx + dx, cz + dz).trees);
+                }
+            }
+            int x0 = cx - DM_LIVING, z0 = cz - DM_LIVING, x1 = cx + 15 + DM_LIVING, z1 = cz + 15 + DM_LIVING;
+            for (Tree t : all) {
+                if (t.x < x0 || t.x > x1 || t.z < z0 || t.z > z1) continue;
+                float share = survives(t, all);
+                if (share <= 0f) continue;
+                trees.add(share < 1f ? t.suppressed(share) : t);
+            }
+        }
+
+        /** 1 for a tree that holds its place, a smaller share of its size for a suppressed one, 0 for none. */
+        private float survives(Tree t, List<Tree> all) {
+            boolean canopy = t.layer == L_C || t.layer == L_E;
+            float rankT = rank(t);
+            float share = 1f;
+            for (Tree o : all) {
+                if (o == t || o.living == null && t.living == null && !canopy) continue;
+                int dx = Math.abs(o.x - t.x), dz = Math.abs(o.z - t.z);
+                if (dx > DM_LIVING || dz > DM_LIVING) continue;
+                boolean oc = o.layer == L_C || o.layer == L_E;
+                if (!oc && canopy) continue;
+                float d2 = dx * dx + dz * dz;
+                if (oc && !canopy) {
+                    // shrubs and understory keep clear of the trunks only
+                    if (d2 < 4.5f) return 0f;
+                    continue;
+                }
+                float ro = rank(o);
+                if (ro < rankT || ro == rankT && (o.x > t.x || o.x == t.x && o.z > t.z)) continue;
+                float reach = Math.min(DM_LIVING, (canopy ? THIN : 0.55f) * (o.radius + t.radius));
+                if (d2 >= reach * reach) continue;
+                if (!canopy || t.snag || t.dead || o.snag || o.dead) {
+                    if (d2 < 2.5f || !t.snag && !t.dead) return 0f;
+                    continue;
+                }
+                // self-thinning: the shade-tolerant wait under the canopy, the others are gone
+                if (d2 < 5f || u(seed, t.x, t.z, t.layer * 16 + 11) > 0.12f + 0.5f * t.sp.tau * t.sp.tau) return 0f;
+                share = Math.min(share, 0.32f + 0.25f * u(seed, t.x, t.z, t.layer * 16 + 3));
+            }
+            return share;
+        }
+
+        private final Neighbours others = new Neighbours();
+        private final LivingTreePlacer.Plan plan = new LivingTreePlacer.Plan();
+
+        private boolean placeLiving(Tree t, int x, int y, int z) {
+            if (!t.exempt && !t.dead && DisturbanceHooks.wouldVeto(seed, x, z)) return false;
+            TreeForm lf = t.living;
+            others.begin(t.height, Math.max(1f, t.height * lf.radiusOpen));
+            for (Tree o : trees) {
+                if (o == t || o.living == null || o.dead || o.snag || o.height < 0.35f * t.height) continue;
+                int ox = o.x - x, oz = o.z - z;
+                if (Math.abs(ox) > DM_LIVING || Math.abs(oz) > DM_LIVING || !f.inside(o.x, o.z)) continue;
+                others.add(ox, oz, f.ground[f.k(o.x, o.z)] - f.ground[f.k(x, z)], o.height, Math.max(1f, o.height * o.living.radiusOpen),
+                        o.height * o.living.baseForest);
+            }
+            plan.form = lf;
+            plan.seed = hash(seed, x, z, t.layer * 16 + 9);
+            plan.foot = new BlockPos(x, y, z);
+            plan.height = t.height;
+            plan.dead = false;
+            plan.wood = null;
+            plan.topWood = null;
+            plan.leanX = plan.leanZ = 0f;
+            plan.ground = this::groundY;
+            if (t.snag || t.dead) {
+                plan.dead = true;
+                LivingWood own = LivingWood.get(lf.wood);
+                plan.wood = u(seed, x, z, 611) < 0.4f ? own : own.stripped();
+                plan.topWood = LivingWood.get("weathered");
+            }
+            return LivingTreePlacer.place(level, plan, others);
+        }
+
         // ------------------------------------------------------------------ woody layers
 
         private void decideWoody() {
-            int x0 = cx - DM, z0 = cz - DM, x1 = cx + 15 + DM, z1 = cz + 15 + DM;
+            int x0 = cx - dm, z0 = cz - dm, x1 = cx + 15 + dm, z1 = cz + 15 + dm;
             // emergent, canopy, understory and shrubs: one candidate per cell
             grid(GE, JE, L_E, x0, z0, x1, z1);
             grid(GC, JC, L_C, x0, z0, x1, z1);
@@ -1161,7 +1305,7 @@ public final class FloraFeature {
             // trunks two blocks wide are the giants of old-growth forest: a minority even there, and only in the
             // zones that have them (elsewhere the tree grows in its ordinary form, or not at all)
             Placer pl = res == null ? null : res.forms.get(form);
-            if (pl != null && pl.wideTrunk()) {
+            if (pl != null && pl.wideTrunk() && !(lives && living(form) != null && cls != 3)) {
                 // (the emergent layer is already thinned by the zone's share of giants)
                 if (layer != L_E && u(seed, x, z, salt + 11) >= 0.5f * zBlend(zones.giant, k)) {
                     if (forms == s.mature || s.mature.length == 0) return null;
@@ -1173,12 +1317,23 @@ public final class FloraFeature {
                     radius = s.crown;
                 }
             }
+            TreeForm lf = lives ? living(form) : null;
+            float height = 0f;
+            if (lf != null) {
+                // height by age (Chapman-Richards): fast in youth, levelling off at the site's height
+                float dev = age * (0.55f + 0.45f * sc) * (0.75f + 0.5f * u(seed, x, z, salt + 5));
+                float full = lf.hLo + (lf.hHi - lf.hLo) * (0.7f * u(seed, x, z, salt + 3) + 0.3f * sc);
+                float grown = cls == 0 || layer == L_S || layer == L_U ? 0.75f + 0.25f * Math.min(1f, dev / 20f)
+                        : (float) Math.pow(1 - Math.exp(-3.2 * Math.max(dev, 4f) / lf.years), 1.2);
+                height = Math.max(Math.min(2f, full), full * grown * (0.72f + 0.28f * Math.min(vCold, sc)));
+                radius = Math.max(0.6f, height * 0.5f * (lf.radiusOpen + lf.radiusForest));
+            }
             boolean snag = false;
             if ((layer == L_C || layer == L_E) && !dead) {
                 float pSnag = 0.02f + 0.1f * (1f - Math.min(vCold, sc)) + 0.06f * smooth(150f, 350f, age);
                 snag = u(seed, x, z, salt + 7) < pSnag;
             }
-            return new Tree(x, z, s, form, layer, radius, snag || dead ? 0.1f : s.opacity, snag, dead, exempt && !snag, age, cls);
+            return new Tree(x, z, s, form, layer, radius, snag || dead ? 0.1f : s.opacity, snag, dead, exempt && !snag, age, cls, lf, height);
         }
 
         /**
@@ -1240,6 +1395,7 @@ public final class FloraFeature {
             for (; y > min; y--) {
                 BlockState s = level.getBlockState(mp.set(x, y, z));
                 if (s.isAir()) continue;
+                if (s.getBlock() instanceof LivingWoodBlock) continue;
                 if (s.is(BlockTags.LOGS)) return NO_GROUND;
                 if (s.is(BlockTags.LEAVES)) continue;
                 if (!s.isSolid()) {
@@ -1302,6 +1458,11 @@ public final class FloraFeature {
                 if (hard && !(rockTree && range <= 2)) { if (DBG) why.merge("hard-ground", 1, Integer::sum); return false; }
                 if (range > (t.layer == L_S ? MAX_RELIEF + 1 : MAX_RELIEF)) { if (DBG) why.merge("steep", 1, Integer::sum); return false; }
                 if (!rockTree && rockAround(x, z) > 8) { if (DBG) why.merge("rocky", 1, Integer::sum); return false; }
+            }
+            if (t.living != null) {
+                boolean ok = placeLiving(t, x, y, z);
+                if (ok) tidyUnder(t);
+                return ok;
             }
             Placer p;
             if (t.snag) p = res.configured.get("snag");

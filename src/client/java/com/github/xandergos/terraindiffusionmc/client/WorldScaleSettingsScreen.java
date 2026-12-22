@@ -92,7 +92,7 @@ public final class WorldScaleSettingsScreen extends Screen {
     private WorldFarming farming;
     /** Biome border version: {@link WorldBiomes#ECOTONES} (natural) or {@link WorldBiomes#CLASSIC}. */
     private int biomeBorders;
-    /** Vegetation version: {@link WorldFlora#SPECIES_V1} (by climate) or {@link WorldFlora#CLASSIC}. */
+    /** Vegetation version: {@link WorldFlora#LIVING_TREES}, {@link WorldFlora#SPECIES_V1} (by climate) or {@link WorldFlora#CLASSIC}. */
     private int flora;
     private EditBox scaleTextField;
     private StringWidget infoTextWidget;
@@ -152,10 +152,10 @@ public final class WorldScaleSettingsScreen extends Screen {
 
         CycleButton<Integer> floraButton = CycleButton
                 .builder((Integer v) -> Component.translatable(MOD_ID + ".world_settings.flora."
-                        + (v >= WorldFlora.SPECIES_V1 ? "species" : "classic")), flora)
-                .withValues(java.util.List.of(WorldFlora.SPECIES_V1, WorldFlora.CLASSIC))
+                        + floraName(v)), flora)
+                .withValues(java.util.List.of(WorldFlora.LIVING_TREES, WorldFlora.SPECIES_V1, WorldFlora.CLASSIC))
                 .withTooltip(v -> Tooltip.create(Component.translatable(MOD_ID + ".world_settings.flora."
-                        + (v >= WorldFlora.SPECIES_V1 ? "species" : "classic") + ".tooltip")))
+                        + floraName(v) + ".tooltip")))
                 .create(rowLeft + TEXT_FIELD_WIDTH + 3 * RIVERS_GAP + 2 * rowToggle, top + 12, rowToggle, ROW_HEIGHT,
                         Component.translatable(MOD_ID + ".world_settings.flora"),
                         (button, v) -> flora = v);
@@ -244,6 +244,10 @@ public final class WorldScaleSettingsScreen extends Screen {
                 .build());
 
         updateInfo(scaleTextField.getValue());
+    }
+
+    private static String floraName(int version) {
+        return version >= WorldFlora.LIVING_TREES ? "living" : version >= WorldFlora.SPECIES_V1 ? "species" : "classic";
     }
 
     /** One line describing the chosen scale (metres per block and the build range), or what is wrong with it. */
