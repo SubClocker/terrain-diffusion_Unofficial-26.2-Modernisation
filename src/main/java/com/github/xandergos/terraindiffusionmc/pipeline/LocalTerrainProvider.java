@@ -129,7 +129,7 @@ public final class LocalTerrainProvider {
      * climate requests in the order they came. Every job is a function of the world alone, so the
      * order changes how long each waits and nothing else.
      */
-    private static final ExecutorService INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
+    private static final java.util.concurrent.ThreadPoolExecutor INFERENCE_EXECUTOR = new java.util.concurrent.ThreadPoolExecutor(1, 1,
             0L, java.util.concurrent.TimeUnit.MILLISECONDS, new java.util.concurrent.PriorityBlockingQueue<>(), r -> {
         Thread t = new Thread(r, "terrain-diffusion-inference");
         t.setDaemon(true);
@@ -143,15 +143,80 @@ public final class LocalTerrainProvider {
     private static final class Job<T> extends FutureTask<T> implements Comparable<Job<?>> {
         final int priority;
         final long order = JOB_CLOCK.incrementAndGet();
+        private final Wish wish;
 
         Job(Callable<T> task, int priority) {
+            this(task, priority, null);
+        }
+
+        Job(Callable<T> task, int priority, Wish wish) {
             super(task);
             this.priority = priority;
+            this.wish = wish;
+        }
+
+        @Override
+        public void run() {
+            RUNNING.set(wish);
+            try {
+                super.run();
+            } finally {
+                RUNNING.remove();
+            }
         }
 
         @Override
         public int compareTo(Job<?> o) {
             return priority != o.priority ? Integer.compare(priority, o.priority) : Long.compare(order, o.order);
+        }
+    }
+
+    /** Terrain asked for that nobody waits for any more ({@link Wish#drop}). */
+    public static final class Unwanted extends RuntimeException {
+        public Unwanted() {
+            super("no longer wanted", null, false, false);
+        }
+    }
+
+    /**
+     * What the terrain asked for in {@link #forWish} is needed for. When it is dropped, whoever asked gets {@link Unwanted}:
+     * work that waits for its turn is not begun, and work under way ends before the next window of a model. The windows
+     * made by then are kept.
+     */
+    public static final class Wish {
+        private volatile boolean gone;
+        private Job<?> job;
+
+        public synchronized void drop() {
+            gone = true;
+            if (job != null) INFERENCE_EXECUTOR.remove(job);
+            if (job != null) job.cancel(false);
+        }
+
+        private synchronized void waitsFor(Job<?> j) {
+            if (gone && j != null) throw new Unwanted();
+            job = j;
+        }
+    }
+
+    private static final ThreadLocal<Wish> WISH = new ThreadLocal<>(), RUNNING = new ThreadLocal<>();
+
+    static {
+        com.github.xandergos.terraindiffusionmc.infinitetensor.InfiniteTensor.beforeWindow = () -> {
+            Wish w = RUNNING.get();
+            if (w != null && w.gone) throw new Unwanted();
+        };
+    }
+
+    /** Does {@code task}; the terrain this thread asks for in it can be let go with {@link Wish#drop}. */
+    public static <T> T forWish(Wish wish, Callable<T> task) throws Exception {
+        Wish before = WISH.get();
+        WISH.set(wish);
+        try {
+            return task.call();
+        } finally {
+            if (before == null) WISH.remove();
+            else WISH.set(before);
         }
     }
 
@@ -601,9 +666,21 @@ public final class LocalTerrainProvider {
 
     /** Runs a task on the inference thread ahead of the game's tiles and waits for it. */
     private static <T> T submitToInferenceThread(Callable<T> task) throws Exception {
-        Job<T> job = new Job<>(task, INTERACTIVE);
-        INFERENCE_EXECUTOR.execute(job);
-        return job.get();
+        Wish wish = WISH.get();
+        Job<T> job = new Job<>(task, INTERACTIVE, wish);
+        if (wish == null) {
+            INFERENCE_EXECUTOR.execute(job);
+            return job.get();
+        }
+        wish.waitsFor(job);
+        try {
+            INFERENCE_EXECUTOR.execute(job);
+            return job.get();
+        } catch (java.util.concurrent.CancellationException e) {
+            throw new Unwanted();
+        } finally {
+            wish.waitsFor(null);
+        }
     }
 
     /**
@@ -1540,6 +1617,8 @@ public final class LocalTerrainProvider {
     private float[] topoIndices(int i1, int j1, int i2, int j2) {
         try {
             return TopoIndices.window(pipeline, cacheStamp(), i1, j1, i2, j2);
+        } catch (Unwanted e) {
+            throw e;
         } catch (RuntimeException e) {
             LOG.warn("Topographic indices failed at native ({}, {})", i1, j1, e);
             return null;
