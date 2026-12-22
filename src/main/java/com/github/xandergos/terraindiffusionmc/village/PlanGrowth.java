@@ -1059,6 +1059,7 @@ abstract class PlanGrowth extends PlanReach {
             Route.Params r = laneParams();
             r.half = 1;
             r.grade = 0.4;
+            r.most = 3.8 * m[3] + 30;
             Route f = m[3] < 9 ? Route.through(t, r, new double[]{x, z}, new double[]{m[1], m[2]}) : find(r, x, z, Double.NaN, m[1], m[2], Double.NaN);
             if (f == null || f.length() > 1.7 * m[3] + 8 || m[3] < 9 && !across(f)) continue;
             Way on = lay(w.rank == 0 ? 1 : 2, f, w.r.y[e], Double.NaN, true, 4, null, RoadNetwork.PATH);
@@ -1439,7 +1440,9 @@ abstract class PlanGrowth extends PlanReach {
         bz = b.r.z[j];
         double ha = square(a, i, bx, bz), hb = square(b, j, ax, az);
         if (!leaves(a, i, ha) || !leaves(b, j, hb)) return false;
-        Route f = find(laneParams(), ax, az, ha, bx, bz, hb + Math.PI);
+        Route.Params way = laneParams();
+        way.most = 3.4 * d + 40;   // only a lane that goes there without a detour joins anything
+        Route f = find(way, ax, az, ha, bx, bz, hb + Math.PI);
         if (f == null || f.length() < 16 || f.length() > 1.5 * d + 8) return false;
         int close = 0, n = 0, shore = 0;
         double end = f.length() - b.r.halfAt(j) - 3;

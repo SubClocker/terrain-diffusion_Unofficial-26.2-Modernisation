@@ -715,7 +715,7 @@ abstract class PlanStreets extends PlanSite {
 
     Route find(Route.Params q, double ax, double az, double adir, double bx, double bz, double bdir) {
         // a lane that would have to go a long way round is not made
-        if (q.maxSpan == 0) q.most = 7 * Math.hypot(bx - ax, bz - az) + 120;
+        if (q.maxSpan == 0 && q.most == Double.POSITIVE_INFINITY) q.most = 7 * Math.hypot(bx - ax, bz - az) + 120;
         return Route.find(t, q, ax, az, adir, bx, bz, bdir, this::streetCost);
     }
 
