@@ -43,7 +43,7 @@ public final class ShaderPackInstaller {
      * Bumped when the way copies are written changes. A change to the bundled shaders or to the
      * patch's edits needs no bump: the marker also holds a fingerprint of them ({@link #stamp()}).
      */
-    static final String VERSION = "12";
+    static final String VERSION = "13";
     static final String STANDALONE_NAME = "Terrain Diffusion Weather (standalone).zip";
     static final String SUFFIX = " + TD Weather.zip";
     private static final String MARKER = "shaders/td_weather_patch.txt";
@@ -55,7 +55,8 @@ public final class ShaderPackInstaller {
             "photon/td_photon_coverage.glsl", "photon/td_photon_storms.glsl", "photon/td_photon_shadow.glsl",
             "photon/td_photon_puddles.glsl", "photon/td_photon_sky.glsl", "photon/td_photon_upscaling.glsl",
             "photon/td_photon_grade.glsl", "photon/td_photon_fog.glsl", "photon/td_photon_waves.glsl",
-            "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl"};
+            "photon/td_photon_water_normal.glsl", "photon/td_photon_heave.glsl", "photon/td_photon_surf.glsl",
+            "photon/td_photon_river.glsl", "photon/td_photon_surf_vertex.glsl"};
 
     /** What happened to one pack. */
     public record Result(String pack, String output, String status, List<String> skipped) {
@@ -379,6 +380,13 @@ public final class ShaderPackInstaller {
                         + "            wind_strength / (0.25 + 0.66 * rainStrength), is_tall_plant_top_vertex);\n"
                         + "    }\n\n"
                         + "    const float wind_angle = 30.0 * degree;\n"))));
+        // The crowns of living trees (palm leaves, rosettes, low shrubs) are one block of their own each, which Photon
+        // cannot know: they sway and let light through as leaves do. A leaf of a palm is a row of quads, so all of it has
+        // to move by its place in the world; moving the tops only, as for grass, would tear it apart. Seedlings are plants.
+        String bp = "shaders/block.properties";
+        patches.add(new Patch("palm crowns and shrubs of living trees sway as leaves", List.of(
+                new Edit(bp, "block.10005 = tags_leaves ", "block.10005 = terrain-diffusion-mc:crown tags_leaves "),
+                new Edit(bp, "block.10002 = tags_small_plants ", "block.10002 = terrain-diffusion-mc:seedling tags_small_plants "))));
         // Rain and snow slant with the wind (#67): the mod already shears the vanilla weather geometry on the CPU
         // (PrecipSlant), which Photon's gbuffers_weather draws as it is, so Photon's own fixed 30-degree tilt is
         // skipped while the mod's slant is on (uPrecipSlant.w); without the weather or with the setting off,
@@ -448,6 +456,37 @@ public final class ShaderPackInstaller {
                                 + "float td_photon_get_water_displacement(vec3 world_pos, float skylight) {\n"),
                 new Edit(disp, "        world_pos.xy * wave_frequency,\n",
                         "        world_pos.xz * wave_frequency, /* " + "Terrain Diffusion: x and z (was x and the vertical) */\n"))));
+        // Breaking waves: the mod draws the surf as a mesh of its own in the water program (SurfRenderer), its vertices
+        // marked in mc_Entity.y; they bring foam, air, thickness and a smooth normal in place of colour and light
+        // (td_photon_surf.glsl). The way through the water ends where the wave does; spray is cut out; thin crests glow.
+        String gv = "shaders/program/gbuffers_all_translucent.vsh";
+        patches.add(new Patch("breaking waves and running rivers", List.of(
+                Edit.present(wn, "vec3 td_photon_get_water_normal(\n"),
+                Edit.absent(gv, "at_midBlock"),
+                new Edit(gv, "flat out mat3 tbn;\n",
+                        "flat out mat3 tbn;\n\n#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "out vec4 td_surf0;\nout vec4 td_surf1;\nout vec3 td_surf_normal;\nout vec2 td_surf_drift;\n#endif\n"),
+                new Edit(gv, "attribute vec2 mc_midTexCoord;\n",
+                        "attribute vec2 mc_midTexCoord;\n#if defined PROGRAM_GBUFFERS_WATER " + tag + "attribute vec3 at_midBlock;\n#endif\n"),
+                new Edit(gv, "    tbn = get_tbn_matrix();\n",
+                        "    tbn = get_tbn_matrix();\n#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "#include \"/include/td/td_photon_surf_vertex.glsl\"\n#endif\n"),
+                new Edit(gt, "    // Get material and normal\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    td_surf_eye = length(position_scene);\n"
+                                + "    td_surf_layer(layer_dist, direction_world);\n"
+                                + "    if (td_surf_gone()) { discard; return; }\n"
+                                + "#endif\n\n    // Get material and normal\n"),
+                new Edit(gt, "    // Specular reflections\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    if (is_water) fragment_color.rgb += td_surf_glow(light_color * shadows * cloud_shadows,\n"
+                                + "        ambient_color * light_levels.y, LoV, NoL, biome_water_coeff(srgb_eotf_inv(tint.rgb) * rec709_to_working_color));\n"
+                                + "#endif\n\n    // Specular reflections\n"),
+                new Edit(gt, "    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n",
+                        "#if defined PROGRAM_GBUFFERS_WATER " + tag
+                                + "    if (is_water) td_surf_out(fragment_color, layer_dist);\n"
+                                + "    if (is_water) normal_tangent.xy *= td_surf_bent;\n"
+                                + "#endif\n\n    // Fog\n\n    vec4 fog = common_fog(length(position_scene), false);\n"))));
         patches.add(new Patch("clouds to the edge of the drawn world", List.of(new Edit("shaders/include/sky/clouds/cumulus.glsl",
                 "    const float max_ray_length = 2e4;\n",
                 "    float max_ray_length = td_active() ? max(2e4, td_cloud_reach() * CLOUDS_SCALE) : 2e4; " + tag))));

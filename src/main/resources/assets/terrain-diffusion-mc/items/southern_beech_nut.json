@@ -1,0 +1,16 @@
+{
+  "model": {
+    "type": "minecraft:model",
+    "model": "terrain-diffusion-mc:item/seed/beechnut",
+    "tints": [
+      {
+        "type": "minecraft:constant",
+        "value": -5727666
+      },
+      {
+        "type": "minecraft:constant",
+        "value": -3094396
+      }
+    ]
+  }
+}
