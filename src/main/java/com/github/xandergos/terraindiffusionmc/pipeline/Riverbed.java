@@ -195,6 +195,18 @@ public final class Riverbed {
                 pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
             }
         }
+        // Where the course goes on in the next cell (its corridor at the edge, laid alike from both sides) the slope is
+        // known on one side only, and the corridor's water stands level: over the stretch the slope is averaged on, the
+        // speed eases to what the discharge alone gives, the same from both sides.
+        for (int side = 0; side < 2 && !still; side++) {
+            int e = side == 0 ? 0 : n - 1;
+            if (r.detail[e] > 0f || r.discharge == null || side == 1 && (r.mouth || r.junction)) continue;
+            float over = 1.2f * Math.max(150f, 10f * r.halfWidth[e]);
+            for (int k = e; k >= 0 && k < n && Math.abs(al[k] - al[e]) < over; k += side == 0 ? 1 : -1) {
+                float t = Math.abs(al[k] - al[e]) / over, w = 1f - t * t * (3f - 2f * t);
+                if (pr.speed[k] > 0f) pr.speed[k] = (float) (Math.pow(pr.speed[k], 1f - w) * Math.pow(RiverHydraulics.regimeSpeed(r.discharge[k]), w));
+            }
+        }
         return pr;
     }
 
