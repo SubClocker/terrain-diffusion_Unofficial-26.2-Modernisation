@@ -451,7 +451,20 @@ The game rule `max_snow_accumulation_height` set to 0 stops new snow from lying.
 
 `/td-weather` gives the depth of the snow, the water in it and how fast it melts.
 
-@@NUMBERS@@
+**Against measured snow.** Mean winters at 123 weather stations with snow (GHCN-Daily, 1981-2020), and the snowpack in the mod's own weather at places with the stations' climates:
+
+| Climate | Stations | Days with snow, measured / mod | Deepest snow | Last day with snow |
+|---|---|---|---|---|
+| Tundra | 17 | 245 / 244 | 56 / 71 cm | 21 / 19 Jun |
+| Subarctic | 28 | 179 / 184 | 81 / 81 cm | 6 / 5 May |
+| Continental | 26 | 125 / 136 | 75 / 83 cm | 19 / 12 Apr |
+| Maritime, mild winters | 12 | 71 / 56 | 69 / 67 cm | 29 / 9 Mar |
+| Winters near 0 °C | 9 | 30 / 42 | 23 / 46 cm | 11 / 14 Mar |
+| Mild lowland | 17 | 2 / 1 | 4 / 4 cm | |
+| Cold steppe | 1 | 14 / 5 | 11 / 8 cm | |
+| High mountains | 13 | 187 / 138 | 165 / 105 cm | 30 May / 28 Apr |
+
+High mountains fall short because the mod's weather gives them too much of their rain in summer and autumn. Run with the stations' own daily weather, the same snowpack gives them 158 days and 182 cm. Single stations differ from the model by 24 days and 30 cm on average. Three of its numbers (the two melt factors of open ground and the catch of snowfall) were set on these same stations.
 
 ## Wind-driven rain, snow and leaves
 
@@ -810,6 +823,7 @@ It gives the date, the temperature and its departure from the annual mean (and h
 These are **not** on this branch:
 
 - **Seasons are a first version.** The terrain model's seasonality hardly tells oceanic from continental climates of the same mean temperature, so a dry-ish temperate place gets central-European winters and the coldest interiors stop near −25 °C in January; monsoons peak in July rather than before the rains; monsoon and desert rain totals can run up to about 10 % above the climate's; leaf colours do not change.
+- **Melting snow does not raise the rivers yet**, and there are no avalanches.
 - **No felt temperature, wind chill or temperature effects on players.** The display shows the air temperature.
 - **No wind hazards.** The wind does not push, slow or blind players or mobs (only river water carries things).
 - **Rain does not put out fires locally.** Fire still asks vanilla's world-wide rain flag, which under regional weather is only set by `/weather rain` or `/weather thunder`.
