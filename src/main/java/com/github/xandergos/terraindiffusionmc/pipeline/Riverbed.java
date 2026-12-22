@@ -44,6 +44,8 @@ public final class Riverbed {
     static final float R = 1.65f;
     /** Bankfull Shields number of a gravel bed at the threshold of its armour. */
     static final float TAU_GRAVEL = 0.045f;
+    /** Channel widths either way over which the grain size of a river is averaged along it. */
+    static final float GRADE_W = 1.5f;
     /** Bankfull Shields number of a sand bed in live-bed transport. */
     static final float TAU_SAND = 1.0f;
     /** The finest gravel a gravel bed keeps (m): finer than this, the bed is sand. */
@@ -195,6 +197,7 @@ public final class Riverbed {
                 pr.speed[k] = RiverHydraulics.meanSpeed(q, 2f * r.halfWidth[k], s, d, r.mouth ? end - al[k] : -1.0, 0.667 * r.depth[k]);
             }
         }
+        if (!still) graded(pr.d50, r);
         // Where the course goes on in the next cell (its corridor at the edge, laid alike from both sides) the slope is
         // known on one side only, and the corridor's water stands level: over the stretch the slope is averaged on, the
         // speed eases to what the discharge alone gives, the same from both sides.
@@ -208,6 +211,39 @@ public final class Riverbed {
             }
         }
         return pr;
+    }
+
+    /**
+     * Grain sizes graded along the river: the mean of their logarithm over {@link #GRADE_W} widths
+     * either way (three passes of a running mean, nearly a Gaussian). Bed load is mixed and carried
+     * on, so gravel gives way to sand, and sand to silt, over a stretch of river, not at a line across it.
+     */
+    private static void graded(float[] d50, RiverRouter.Reach r) {
+        int n = r.n;
+        float[] al = r.along;
+        double[] v = new double[n], sum = new double[n + 1], len = new double[n + 1];
+        for (int k = 0; k < n; k++) v[k] = Math.log(d50[k]);
+        for (int pass = 0; pass < 3; pass++) {
+            for (int k = 0; k < n; k++) {
+                double ds = Math.max(1e-3, 0.5 * ((k + 1 < n ? al[k + 1] - al[k] : 0f) + (k > 0 ? al[k] - al[k - 1] : 0f)));
+                sum[k + 1] = sum[k] + v[k] * ds;
+                len[k + 1] = len[k] + ds;
+            }
+            int a = 0, b = 0;
+            double[] o = new double[n];
+            for (int k = 0; k < n; k++) {
+                // (as far either way as the nearer end lets it, so the values at the ends stay)
+                float win = Math.min(GRADE_W * 2f * r.halfWidth[k], Math.min(al[k] - al[0], al[n - 1] - al[k]));
+                while (a > 0 && al[a - 1] >= al[k] - win) a--;
+                while (a < k && al[a] < al[k] - win) a++;
+                while (b + 1 < n && al[b + 1] <= al[k] + win) b++;
+                while (b > k && al[b] > al[k] + win) b--;
+                b = Math.max(b, k);
+                o[k] = (sum[b + 1] - sum[a]) / (len[b + 1] - len[a]);
+            }
+            v = o;
+        }
+        for (int k = 0; k < n; k++) d50[k] = (float) Math.exp(v[k]);
     }
 
     // ------------------------------------------------------------------

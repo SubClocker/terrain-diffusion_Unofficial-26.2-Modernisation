@@ -13,6 +13,8 @@
     dimmed by the clouds, the darker sky under storms) and the haze towards the edge of the world.
 */
 
+#define TD_NO_CLOUD_DRAWING
+#define TD_NO_CLOUD_SHADOW
 #include "/include/td/td_weather.glsl"
 #include "/lib/depth.glsl"
 

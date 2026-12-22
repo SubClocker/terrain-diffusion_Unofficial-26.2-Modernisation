@@ -37,7 +37,8 @@ import java.util.Arrays;
  * of the cliff: its surface starts a part {@link #APEX_RISE} of the cliff's height above the foot, scaled by how much
  * the cliff supplies ({@code 1 - exp(-h / FILL_H)}), and falls at the angle of repose (thinning by {@link #THIN} per
  * metre at least on steeper ground); the ground under it is raised to it by at most {@link #T_CAP_M} metres, and never
- * above the foot of the cliff.
+ * above the foot of the cliff. The raise is run on a cell into the cliff and smoothed ({@link #settle}), so the wedge
+ * leans against the face and does not stand in front of it as a ridge.
  *
  * <p>Everything is computed on a window reaching {@link #MARGIN_M} metres past the tile, from the smooth ground
  * (a pure function of position), so neighbouring tiles agree. Results per column are packed in a short, see
@@ -141,6 +142,17 @@ public final class Talus {
      * pixels past the tile's native pixels.
      */
     public static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W) {
+        return compute(elevNative, bH, bW, oi, oj, scale, i1, j1, H, W, null);
+    }
+
+    /** Shapes the grid of ground heights before the cliffs are looked for on it, as a pure function of position. */
+    interface Shape {
+        /** @param z heights of gh x gw cells from world cell (r0, c0), {@code per} cells to a native pixel */
+        void apply(float[] z, int r0, int c0, int gh, int gw, int per);
+    }
+
+    /** As above, on the ground as {@code shape} (may be null) makes it. */
+    static Tile compute(float[] elevNative, int bH, int bW, int oi, int oj, int scale, int i1, int j1, int H, int W, Shape shape) {
         long t0 = System.nanoTime();
         float px = WorldPipelineModelConfig.nativeResolution();
         int k = cellsPerPixel(scale), g = scale / k;
@@ -162,6 +174,7 @@ public final class Talus {
             float[][] up = LaplacianUtils.bicubicResize(nat, GH, GW);
             for (int r = 0; r < GH; r++) System.arraycopy(up[r], 0, z, r * GW, GW);
         }
+        if (shape != null) shape.apply(z, wi * k, wj * k, GH, GW, k);
         // grid cell (0, 0) is world cell (wi * k, wj * k); a cell is g x g blocks
         Grid grid = run(z, GH, GW, cs, 2 * k);
 
@@ -392,8 +405,40 @@ public final class Talus {
             }
             thick[q] = t;
         }
-        gr.thick = thick;
+        gr.thick = settle(thick, src, GH, GW);
         gr.mid = mid;
         return gr;
+    }
+
+    /**
+     * The wedge as it lies: the raise at the foot of a cliff carried one cell into the face, then smoothed over about
+     * two cells each way. On a face of 45 degrees and more a raise that dies out upwards over a few cells leaves the
+     * ground falling all the way; a raise that ends at the foot leaves a ditch behind it.
+     */
+    private static float[] settle(float[] t, boolean[] src, int GH, int GW) {
+        float[] a = t.clone(), b = new float[t.length];
+        for (int r = 1; r < GH - 1; r++) {
+            for (int c = 1; c < GW - 1; c++) {
+                int q = r * GW + c;
+                if (!src[q]) continue;
+                for (int i = 0; i < 8; i++) {
+                    int p = q + DR[i] * GW + DC[i];
+                    if (!src[p]) a[q] = Math.max(a[q], t[p]);
+                }
+            }
+        }
+        for (int pass = 0; pass < 2; pass++) {
+            int d = pass == 0 ? 1 : GW, m = pass == 0 ? GW : GH;
+            float[] in = pass == 0 ? a : b, out = pass == 0 ? b : a;
+            for (int q = 0; q < in.length; q++) {
+                int k = pass == 0 ? q % GW : q / GW;
+                if (k < 2 || k >= m - 2) {
+                    out[q] = 0f;
+                    continue;
+                }
+                out[q] = (in[q - 2 * d] + in[q + 2 * d] + 4f * (in[q - d] + in[q + d]) + 6f * in[q]) / 16f;
+            }
+        }
+        return a;
     }
 }

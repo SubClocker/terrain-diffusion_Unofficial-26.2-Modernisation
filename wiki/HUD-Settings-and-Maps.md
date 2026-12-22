@@ -85,7 +85,7 @@ Open **Terrain Diffusion Settings**:
 - from **Mod Menu**: the mod is listed as **terrain-diffusion-mc**; click **Configure**;
 - or with the key bind **Open Terrain Diffusion settings** (unbound by default, see [Key binds](#key-binds)).
 
-The first page has a button for each of five pages. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server.
+The first page has a button for each kind of setting. Every change takes effect at once and is saved straight away to `config/terrain-diffusion-mc-client.properties`. These settings belong to your game only; they do not change the world or the server.
 
 ### Weather Display
 
@@ -154,6 +154,19 @@ With them on, **Leaves & grass** and **Blowing sand** above set the soft all-aro
 
 These only matter with Iris; each is explained on [Shaders and Photon: Settings](Shaders-and-Photon#settings).
 
+### Grass and Leaves
+
+| Setting | Values | Default |
+|---|---|---|
+| Short Grass | on / off | on |
+| Density | 25 % to 250 % in steps of 25 % | 100 % |
+| Height | 40 % to 200 % in steps of 10 % | 100 % |
+| Shaggy Leaves | on / off | on |
+| Leaf Density | 25 % to 200 % in steps of 25 % | 100 % |
+| Distance | 2 to 32 chunks | 8 chunks |
+
+Short grass drawn on grass blocks and leaves that stick out of the trees, in every world; see [[Grass and Leaves]].
+
 ### Map (JourneyMap)
 
 | Setting | Values | Default | Notes |
@@ -210,6 +223,12 @@ In **Options → Controls → Key Binds → Terrain Diffusion**. Both are **unbo
 | `cloud_replace_pack` | `true`, `false` | `true` |
 | `shader_sun` | `auto`, `real`, `pack` | `auto` |
 | `auto_patch_photon` | `true`, `false` | `true` |
+| `short_grass` | `true`, `false` | `true` |
+| `short_grass_density` | 25 to 250 (percent) | `100` |
+| `short_grass_height` | 40 to 200 (percent) | `100` |
+| `shaggy_leaves` | `true`, `false` | `true` |
+| `shaggy_leaves_density` | 25 to 200 (percent) | `100` |
+| `foliage_detail_distance` | 2 to 32 (chunks) | `8` |
 | `map_fill` | `none`, `temperature`, `precipitation` | `none` |
 | `map_wind` | `true`, `false` | `false` |
 | `map_opacity` | 10 to 100 (percent) | `55` |

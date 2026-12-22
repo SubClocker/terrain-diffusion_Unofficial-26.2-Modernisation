@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.client.ambient;
 
+import com.github.xandergos.terraindiffusionmc.client.surf.SurfManager;
 import com.github.xandergos.terraindiffusionmc.client.ClientSettings;
 import com.github.xandergos.terraindiffusionmc.client.WindSoundHandler;
 import com.github.xandergos.terraindiffusionmc.weather.ClientPages;
@@ -563,7 +564,9 @@ public final class AmbientSoundHandler {
             if (s == null) continue;
             float env = AmbientMix.washEnv((ticks - s.lastBreak) / 20f, s.t);
             e.target = AmbientMix.surfWash(s.edges, s.level, env) * s.gain;
-            if (ticks < s.nextBreak) continue;
+            // where the surf is drawn, its own waves are heard as they come down
+            float seen = SurfManager.brokeNear(e.tx, e.tz, 14);
+            if (Float.isNaN(seen) ? ticks < s.nextBreak : seen <= 0f || ticks - s.lastBreak < 14) continue;
             s.nextBreak = ticks + AmbientMix.nextBreakTicks(s.t, RANDOM.nextFloat());
             s.waves++;
             boolean inSet = false;
@@ -575,7 +578,7 @@ public final class AmbientSoundHandler {
                 inSet = true;
                 s.nextSet = s.waves + 6 + RANDOM.nextInt(4);
             }
-            float hEff = s.h * (inSet ? 1.35f : 1f) * (0.85f + 0.3f * RANDOM.nextFloat());
+            float hEff = seen > 0f ? seen : s.h * (inSet ? 1.35f : 1f) * (0.85f + 0.3f * RANDOM.nextFloat());
             int kind = AmbientMix.breakEvent(hEff);
             if (kind < 0 || breaks.size() >= MAX_BREAKS || ticks < retryAt[AmbientMix.Cat.SURF.ordinal()]) continue;
             s.lastBreak = ticks;

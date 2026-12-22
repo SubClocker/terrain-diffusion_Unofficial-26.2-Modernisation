@@ -236,7 +236,7 @@ float td_wave_probit(float p) {
 // --- the prepared sea at one pixel -------------------------------------------------------------------------
 struct TdWaveState {
     TdSea sea;
-    float wp_ws, wp_sw, gl_ws, beta_ws, smax;   // peaks, log2(gamma), Goda's beta, Mitsuyasu's s_max
+    float wp_ws, wp_sw, lg_ws, beta_ws, smax;   // peaks, log2(gamma), Goda's beta, Mitsuyasu's s_max
     float norm_ws, norm_sw;                      // renormalisation to the exact Hs
     float scale;                                 // shelter x depth-limited breaking
     float depth_m;                               // < 0 unknown
@@ -258,7 +258,7 @@ vec4 td_wave_m(int i) { return texelFetch(uWaveTex, ivec2(i, 1), 0); }
 vec2 td_wave_energy(TdWaveState st, vec4 k, vec2 d, vec4 m) {
     vec2 e = vec2(0.0);
     float wgt = m.x * m.z * m.z;
-    if (st.sea.hs_ws > 0.0) e.x = td_wave_density(k.w, d, st.wp_ws, st.sea.hs_ws, st.gl_ws, st.beta_ws, st.sea.dir_ws, st.smax, 0.0) * wgt;
+    if (st.sea.hs_ws > 0.0) e.x = td_wave_density(k.w, d, st.wp_ws, st.sea.hs_ws, st.lg_ws, st.beta_ws, st.sea.dir_ws, st.smax, 0.0) * wgt;
     // swell: a narrower spectrum (gamma 5) and spreading of an older sea (s 15)
     if (st.sea.hs_sw > 0.0) e.y = td_wave_density(k.w, d, st.wp_sw, st.sea.hs_sw, 2.3219, 0.1787, st.sea.dir_sw, 0.0, 15.0) * wgt;
     return e;
@@ -285,7 +285,7 @@ TdWaveState td_wave_prepare_sea(TdSea sea, vec2 scene_xz, float depth_blocks, fl
     st.wp_sw = st.sea.tp_sw > 0.05 ? 6.2831853 / st.sea.tp_sw : 100.0;
     float age = u / (TD_WG / st.wp_ws);
     float gamma = 1.0 + 2.3 * td_lstep(0.83, 3.0, age);
-    st.gl_ws = log2(gamma);
+    st.lg_ws = log2(gamma);
     st.beta_ws = 0.0624 / (0.230 + 0.0336 * gamma - 0.185 / (1.9 + gamma)) * (1.094 - 0.01915 * log(gamma));
     st.smax = clamp(11.5 * pow(max(st.wp_ws * u / TD_WG, 1e-3), -2.5), 2.0, 40.0);
 

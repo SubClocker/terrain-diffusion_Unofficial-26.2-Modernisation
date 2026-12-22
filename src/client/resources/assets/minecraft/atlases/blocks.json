@@ -1,0 +1,7 @@
+{
+  "sources": [
+    {
+      "type": "terrain-diffusion-mc:foliage_detail"
+    }
+  ]
+}

@@ -291,11 +291,12 @@ final class FineDrainage {
      * @param transpose whether rows are absolute columns (a vertical edge), for the hash
      * @param avoidLo   first column closed (kept clear of another crossing), or -1 for none
      * @param avoidHi   last column closed
-     * @return {column of the crossing, ground just upstream of the edge, ground just downstream (m)}
-     *         as floats, or null where nothing gets across
+     * @param cross     takes the point of the way just upstream of the edge (the next one lies beyond it)
+     * @return the way, by pixel, from the upstream far row down to the other; or null where nothing gets
+     *         across
      */
-    static float[] bandPass(float[] z, int rows, int cols, boolean forward, long seed, int absRow, int absCol, boolean transpose,
-                            int avoidLo, int avoidHi) {
+    static int[] bandPath(float[] z, int rows, int cols, boolean forward, long seed, int absRow, int absCol, boolean transpose,
+                          int avoidLo, int avoidHi, int[] cross) {
         byte[] state = new byte[rows * cols];
         int down = forward ? rows - 1 : 0, up = forward ? 0 : rows - 1;
         for (int c = 0; c < cols; c++) state[down * cols + c] = SEED;
@@ -321,15 +322,13 @@ final class FineDrainage {
         if (best < 0) return null;
         int half = rows / 2;
         int[] path = downstream(f, best, rows * cols);
-        int cross = -1;
+        cross[0] = -1;
         for (int t = 0; t + 1 < path.length; t++) {
             int ra = path[t] / cols, rb = path[t + 1] / cols;
             boolean aUp = forward ? ra < half : ra >= half, bUp = forward ? rb < half : rb >= half;
-            if (aUp && !bUp) cross = t;
+            if (aUp && !bUp) cross[0] = t;
         }
-        if (cross < 0) return null;
-        int pa = path[cross], pb = path[cross + 1];
-        return new float[]{pa % cols, z[pa], z[pb]};
+        return cross[0] < 0 ? null : path;
     }
 
     /**

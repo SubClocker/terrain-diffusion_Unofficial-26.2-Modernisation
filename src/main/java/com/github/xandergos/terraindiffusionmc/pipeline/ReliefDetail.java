@@ -69,6 +69,15 @@ final class ReliefDetail {
      */
     static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
                     int z0, int x0, float bm, float[] noGully, float[] glacial) {
+        add(out, smooth, padded, climate, terrain, H, W, z0, x0, bm, noGully, glacial, true);
+    }
+
+    /**
+     * As above; without {@code gullies} the slopes are left smooth, for {@link HillRelief} to shape, and the swells are
+     * kept to nearly level ground: lidar shows soil-covered hillsides as smooth between their hollows.
+     */
+    static void add(float[] out, float[] smooth, float[] padded, float[] climate, float[] terrain, int H, int W,
+                    int z0, int x0, float bm, float[] noGully, float[] glacial, boolean gullies) {
         int bH = H + 2, bW = W + 2, pW = W + 4;
         if (noGully != null) System.arraycopy(out, 0, noGully, 0, bH * bW);
         for (int r = 0; r < bH; r++) {
@@ -124,7 +133,7 @@ final class ReliefDetail {
                     float wx = (float) (mx / 420.0), wz = (float) (mz / 420.0);
                     float sx = (float) (mx / 110.0) + 0.2f * WARP.GetNoise(wx, wz);
                     float sz = (float) (mz / 110.0) + 0.2f * WARP.GetNoise(wx + 29.3f, wz - 71.9f);
-                    float micro = 3.2f * SWELL.GetNoise(sx, sz);
+                    float micro = (gullies ? 3.2f : 2.4f - 1.9f * smoothstep(0.05f, 0.18f, slope)) * SWELL.GetNoise(sx, sz);
                     if (glacial != null) {
                         int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
                         float hum = glacial[H * W + ir * W + ic], ket = glacial[2 * H * W + ir * W + ic];
@@ -140,7 +149,16 @@ final class ReliefDetail {
                         float wet = smoothstep(350f, 750f, p);
                         if (wet > 0f) micro -= wet * pits(mx, mz, 95.0, 0.6, 14.0, 32.0, 7.0, 0x51AB, 2.0);
                     } else if (prov == BiomeClassifier.Province.GRANITE) {
-                        micro += pits(mx, mz, 150.0, 0.35, 18.0, 42.0, 6.0, 0x7A11, 1.5);
+                        float tors = 1f;
+                        if (!gullies) {
+                            // tors stand on crests and upper slopes, and not where ice has swept them away
+                            tors = smoothstep(-0.3f, 0.4f, pos);
+                            if (glacial != null) {
+                                int ir = Math.max(0, Math.min(H - 1, r - 1)), ic = Math.max(0, Math.min(W - 1, c - 1));
+                                tors *= 1f - glacial[ir * W + ic];
+                            }
+                        }
+                        if (tors > 0f) micro += tors * pits(mx, mz, 150.0, 0.35, 18.0, 42.0, 6.0, 0x7A11, 1.5);
                     }
                     d += gentle * micro;
                 }
@@ -151,7 +169,7 @@ final class ReliefDetail {
 
                 // 2. gullies and spurs on slopes
                 // ragged start, not blob-shaped patches at one slope
-                float onSlope = smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2));
+                float onSlope = gullies ? smoothstep(0.06f, 0.25f, slope * (1f + 0.45f * region2)) : 0f;
                 if (onSlope > 0f) {
                     float ux = gx / slope, uz = gz / slope;   // uphill unit vector
                     // ground: soft sediment and volcanic ash gully most, sandstone sharply; on limestone

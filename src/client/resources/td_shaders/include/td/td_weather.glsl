@@ -37,7 +37,7 @@
         G  cloud streets: heaped cloud in rows along the low wind
         B  open cells: rings of heaped cloud around clear middles, 10 to 40 km across
         A  trapped lee waves: bands of cloud across the low wind
-    block 2: RG the low wind (m/s, x east, z south) as 0.5 + v / 80; BA reserved.
+    block 2: RG the low wind (m/s, x east, z south) as 0.5 + v / 80; BA the way to the nearest storm (td_find_storm).
     (The older single-page layout, uWeatherGridTex N x N and uCloudLayersTex 2N x N holding blocks
     0 and 1, still works: there is then no far page, no organisation and no local wind.)
     They move with the weather and reach far beyond uDhRenderDistanceBlocks: clouds and storms stay
@@ -65,6 +65,15 @@
 #define TD_WEATHER_GLSL
 #define TD_WEATHER
 #define TD_CLOUD_TYPES
+
+// What a program leaves out (define it before the include). A linker works through every function it is given, used or
+// not, with all the calls in them: the clouds are most of this file, and a program that only wants its fog or wind
+// compiles many times faster without them. Nothing defined: all there.
+//   TD_NO_CLOUD_DRAWING  no td_render_clouds, td_march and what only they need
+//   TD_NO_CLOUD_SHADOW   no td_ground_shadow, td_sun_transmittance and td_density (td_sun_transmittance_fast stays)
+//   TD_NO_MARCH          only td_march, the older call, left out
+//   TD_SMALL_MAP         for a small map of the sky, drawn with detail 0: without the fine billows, and the higher layers
+//                        shade what is under them by their mean (td_upper_shade)
 
 uniform sampler2D uWeatherGridTex;
 uniform sampler2D uCloudLayersTex;
@@ -383,6 +392,29 @@ float td_curve(float d) {
     return m * m / (2.0 * 6.371e6) / td_mpb();
 }
 
+// Where a ray crosses the level y on the round Earth (blocks along it; the ground falls away as td_curve has it): the
+// first time (far false) or the last. 1e9: never.
+float td_to_level(vec3 origin, vec3 dir, float y, bool far) {
+    float k = max(dot(dir.xz, dir.xz), 1e-6) * td_mpb() / 1.2742e7, up = y - origin.y;
+    float disc = dir.y * dir.y + 4.0 * k * up;
+    if (disc < 0.0) return 1e9;
+    disc = sqrt(disc);
+    float t = up >= 0.0 || far ? (abs(dir.y + disc) > 1e-9 ? 2.0 * up / (dir.y + disc) : 1e9) : 2.0 * up / (dir.y - disc);
+    return t >= 0.0 ? t : 1e9;
+}
+// The stretch of a ray between the levels y0 and y1 (blocks along it; x > y: none).
+vec2 td_between(vec3 origin, vec3 dir, float y0, float y1) {
+    if (origin.y < y0) return vec2(td_to_level(origin, dir, y0, false), td_to_level(origin, dir, y1, false));
+    if (origin.y > y1) {
+        vec2 r = vec2(td_to_level(origin, dir, y1, false), td_to_level(origin, dir, y0, false));
+        // (it comes down into the layer but not through it: out again where it rises above it)
+        if (r.y > 1e8 && r.x < 1e8) r.y = td_to_level(origin, dir, y1, true);
+        return r;
+    }
+    float down = dir.y < 0.0 ? td_to_level(origin, dir, y0, false) : 1e9;
+    return vec2(0.0, min(down, td_to_level(origin, dir, y1, false)));
+}
+
 // --- noise ----------------------------------------------------------------------------------
 
 uvec3 td_pcg3(uvec3 v) {
@@ -413,17 +445,20 @@ vec2 td_hash2(ivec3 c) {
     return fract((p.xx + p.yz) * p.zy);
 }
 
-// Value noise, 0..1.
+// Value noise, 0..1. (td_hash1 at the eight corners at once: they share most of its arithmetic)
 float td_noise(vec3 p) {
     vec3 i = floor(p);
     vec3 f = p - i;
     vec3 u = f * f * (3.0 - 2.0 * f);
-    ivec3 c = ivec3(i);
-    float a = td_hash1(c), b = td_hash1(c + ivec3(1, 0, 0));
-    float d = td_hash1(c + ivec3(0, 1, 0)), e = td_hash1(c + ivec3(1, 1, 0));
-    float g = td_hash1(c + ivec3(0, 0, 1)), h = td_hash1(c + ivec3(1, 0, 1));
-    float k = td_hash1(c + ivec3(0, 1, 1)), l = td_hash1(c + ivec3(1, 1, 1));
-    return mix(mix(mix(a, b, u.x), mix(d, e, u.x), u.y), mix(mix(g, h, u.x), mix(k, l, u.x), u.y), u.z);
+    vec3 lo = fract(i * 0.1031), hi = fract((i + 1.0) * 0.1031);
+    vec4 x = vec4(lo.x, hi.x, lo.x, hi.x), z = vec4(lo.zz, hi.zz);
+    vec4 d = 2.0 * x * z + 31.32 * (x + z);
+    vec4 a = d + lo.y * (lo.y + 31.32), b = d + hi.y * (hi.y + 31.32);
+    a = fract((x + lo.y + 2.0 * a) * (z + a));
+    b = fract((x + hi.y + 2.0 * b) * (z + b));
+    a = mix(a, b, u.y);
+    a.xy = mix(a.xy, a.zw, u.z);
+    return mix(a.x, a.y, u.x);
 }
 
 // 2D value noise, 0..1 (salt picks an independent one), and two at once.
@@ -431,19 +466,27 @@ float td_noise2(vec2 p, int salt) {
     vec2 i = floor(p);
     vec2 f = p - i;
     vec2 u = f * f * (3.0 - 2.0 * f);
-    ivec3 c = ivec3(ivec2(i), salt);
-    float a = td_hash1(c), b = td_hash1(c + ivec3(1, 0, 0));
-    float d = td_hash1(c + ivec3(0, 1, 0)), e = td_hash1(c + ivec3(1, 1, 0));
-    return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+    vec2 lo = fract(i * 0.1031), hi = fract((i + 1.0) * 0.1031);
+    float z = fract(float(salt) * 0.1031);
+    vec4 x = vec4(lo.x, hi.x, lo.x, hi.x), y = vec4(lo.yy, hi.yy);
+    vec4 d = 2.0 * x * z + 31.32 * (x + z) + y * (y + 31.32);
+    d = fract((x + y + 2.0 * d) * (z + d));
+    d.xy = mix(d.xy, d.zw, u.y);
+    return mix(d.x, d.y, u.x);
 }
 vec2 td_noise2x2(vec2 p, int salt) {
     vec2 i = floor(p);
     vec2 f = p - i;
     vec2 u = f * f * (3.0 - 2.0 * f);
-    ivec3 c = ivec3(ivec2(i), salt);
-    vec2 a = td_hash2(c), b = td_hash2(c + ivec3(1, 0, 0));
-    vec2 d = td_hash2(c + ivec3(0, 1, 0)), e = td_hash2(c + ivec3(1, 1, 0));
-    return mix(mix(a, b, u.x), mix(d, e, u.x), u.y);
+    vec2 k = vec2(0.1031, 0.1030);
+    vec2 lo = fract(i * k), hi = fract((i + 1.0) * k);
+    float z = fract(float(salt) * 0.0973);
+    vec4 x = vec4(lo.x, hi.x, lo.x, hi.x), y = vec4(lo.yy, hi.yy);
+    vec4 d = x * y + (y + x) * z + 33.33 * (x + y + z);
+    vec4 a = fract((x + y + 2.0 * d) * (z + d)), b = fract((x + z + 2.0 * d) * (y + d));
+    a.xy = mix(a.xy, a.zw, u.y);
+    b.xy = mix(b.xy, b.zw, u.y);
+    return vec2(mix(a.x, a.y, u.x), mix(b.x, b.y, u.x));
 }
 
 /*
@@ -552,11 +595,44 @@ bool td_replaces_clouds() { return td_active() && uCloudOptions.w > 0.5; }
 // Cloud shadows on the ground wanted (the player's setting).
 bool td_cloud_shadows() { return uCloudOptions.x > 0.5; }
 
+// Extinction of thick cloud and of heavy rain (per metre).
+const float TD_CLOUD_EXTINCTION = 0.035;
+const float TD_RAIN_EXTINCTION = 0.0016;
+// Of the middle cloud (thinner, less water) and of lenticular clouds.
+const float TD_MID_EXTINCTION = 0.022;
+// Optical depth straight up through the thickest high cloud (ice: thin and bright).
+const float TD_HIGH_DEPTH = 0.9;
+
+#if !defined TD_NO_CLOUD_DRAWING || !defined TD_NO_CLOUD_SHADOW     // (as far as td_extinction)
 // The shape noise at uvw (one tile per unit); value noise stands in until the textures are made.
 vec4 td_shape(vec3 uvw) {
     if (td_has_noise()) return textureLod(uCloudShapeTex, uvw, td_lod);
     float a = td_noise(uvw * 4.0), b = td_noise(uvw * 8.0 + 31.7), c = td_noise(uvw * 16.0 + 7.9);
     return vec4(mix(a, b, 0.3), a, b, c);
+}
+
+uniform sampler2D uCloudCellsTex;
+bool td_has_pictures() { return uCloudQuality.w > 0.5 && textureSize(uCloudCellsTex, 0).x == 800; }
+
+/*
+    The patterns of layer clouds and cirrus (CloudVolumes: grown in models, 384 x 384 texels each, tiling, two side by side
+    with a rim of 8 texels that goes on with the other side): 0 the cells of altocumulus and stratocumulus (evened out,
+    0..1), 1 cirrus (R fibratus, G uncinus, B spissatus, A fine threads; x along the wind).
+*/
+vec4 td_tile(vec2 uv, float tile, float lod) {
+    return textureLod(uCloudCellsTex, vec2((8.0 + 400.0 * tile + 384.0 * fract(uv.x)) / 800.0, (8.0 + 384.0 * fract(uv.y)) / 400.0), lod);
+}
+// One of them at uv (tiles); read at offsets chosen per patch and blended where they meet, so it never shows that it repeats.
+vec4 td_pattern(vec2 uv, float tile, float lod) {
+    float k = td_noise2(uv / 0.55, 3) * 8.0;
+    if (!td_has_pictures()) return vec4(td_noise2(uv * 30.0, 4)) * (tile < 0.5 ? 1.0 : 0.3);
+    float i = floor(k), w = smoothstep(0.35, 0.65, k - i);
+    vec4 a = td_tile(uv + sin(vec2(3.0, 7.0) * i), tile, lod);
+    return w > 0.0 ? mix(a, td_tile(uv + sin(vec2(3.0, 7.0) * (i + 1.0)), tile, lod), w) : a;
+}
+// The cells at q (metres, x along the shear), a tile `size` metres across, px metres a pixel.
+vec4 td_cells_tap(vec2 q, float size, float px) {
+    return td_pattern(q / size, 0.0, clamp(log2(px * 384.0 / size), 0.0, 4.0));
 }
 
 vec4 td_detail_noise(vec3 uvw) {
@@ -567,14 +643,6 @@ vec4 td_detail_noise(vec3 uvw) {
 
 // --- cloud and precipitation ----------------------------------------------------------------
 
-// Extinction of thick cloud and of heavy rain (per metre).
-const float TD_CLOUD_EXTINCTION = 0.035;
-const float TD_RAIN_EXTINCTION = 0.0016;
-// Of the middle cloud (thinner, less water) and of lenticular clouds.
-const float TD_MID_EXTINCTION = 0.022;
-// Optical depth straight up through the thickest high cloud (ice: thin and bright).
-const float TD_HIGH_DEPTH = 0.9;
-
 // Set by the density functions for the light: how much light a sample scatters onward from
 // where it lies in its cloud (low in the creases between billows and at the base, 1 on the
 // rounded tops of the lobes). 1 for layers.
@@ -584,14 +652,16 @@ float td_inscatter = 1.0;
 // lobes; -1 with none near), so the march steps finely only through the surface.
 float td_cloud_x = -1.0;
 float td_cloud_r = 1000.0;      // (and its radius, metres)
-float td_cu_g2 = -1e4;           // (td_cu_size: how far inside the next deepest heaped cloud)
-float td_cu_room = 1e4;          // (td_cu_size: how far the deepest one's billows may push out)
 // (td_convective: the shear through the cumulus layer, the middle layer's wind against the cloud base's:
 // xy its direction, z 0..1 how strong, 1 from about 8 m/s)
 vec3 td_cu_shear = vec3(1.0, 0.0, 0.0);
 float td_cloud_sd = -1e4;       // (and how far inside its surface, metres; 1e4: other cloud)
 // Pileus: how likely a rising tower here pushes a moist layer above it into a cap (td_low_cloud sets
 // it, 0..1), and how far inside the nearest cap the sample is (metres; td_cu_size, -1e4 with none).
+bool td_heap_on = false;        // what the density function found is a heap's, or clear: td_cloud_sd is how far inside its surface
+float td_over_m = 0.0;          // metres of the same cloud overhead
+float td_deck_k = 0.0;          // 1 in a layer cloud (lit by what comes down through it), 0 in a heap
+bool td_layered = false;        // some other cloud or rain may stand here too (a layer, an anvil): no distance to go by
 float td_pileus_k = 0.0;
 float td_cap_g = -1e4;
 // Set by td_convective for the light: at a heaped cloud's base, x how much of the light from the
@@ -741,506 +811,547 @@ float td_street_mult(vec2 dq) {
 
 // --- heaped cloud ---------------------------------------------------------------------------
 
-// How far inside a rounded turret a point is (about metres; < 0 outside), dm metres from its
-// cloud's middle, z above its base: the turret stands at c, rk wide at its widest, zc above the
-// base (low down: some tens of metres), and rounds over up to its top tk; below zc its sides curve
-// in a little (foot: the lower semi-axis in zc; 1.9 a foot about 0.85 as wide, 6 a near-vertical
-// one): an ellipsoid (loaf 0), or with steeper sides and a broader top (loaf 1: a loaf).
-float td_column(vec2 dm, float z, vec2 c, float rk, float tk, float zc, float loaf, float foot) {
-    vec2 dc = (dm - c) / rk;
-    float a = z >= zc ? max(tk - zc, 1.0) : foot * zc + 1.0;
-    float dz = (z - zc) / a;
-    float r2 = dot(dc, dc), z2 = dz * dz;
-    z2 *= mix(1.0, z2, loaf);
-    // the semi-axis towards the point, so that the depth is about the same on the sides and the top
-    return (1.0 - sqrt(r2 + z2)) * mix(rk, a, z2 / max(r2 + z2, 1e-6));
+/*
+    The heaped clouds are volumes of real convection: clouds grown in a large-eddy model (moist air rising from
+    warm patches of ground into a stable, drier air above, mixing with it as it goes; tools/clouds in the mod's
+    repository), so their shapes, towers of thermals on thermals, bites taken out by the dry air
+    drawn in, torn and leaning remnants, are those of the flow, not of a formula. uCloudHeapTex holds
+    TD_HEAPS of them, 4 x 4 tiles side by side, height upwards: R how far inside its surface a point is (in its
+    radius: +-TD_HEAP_RANGE), G how much of the sky the point sees through the cloud (light scattered forwards
+    counted in), B how far it has mixed with the dry air round it (0 a fresh, dense thermal .. 1 a shred on
+    its way out), A how much cloud lies over it (in radii, / 1.5).
+*/
+uniform sampler3D uCloudHeapTex;
+const float TD_HEAP_RANGE = 0.2;
+// (height over radius of each: humilis, mediocris, congestus, four each; two old clouds falling apart; two storms)
+const float TD_HEAP_ASPECT[16] = float[16](0.986, 0.757, 0.673, 0.868, 1.305, 1.374, 1.625, 1.387, 1.578, 1.38, 1.779, 1.969, 1.028, 0.622, 0.696, 0.709);
+
+// Distance (m) of the main march's sample: the 3D rain shafts fade out from 8 to 15 km, where the
+// rain curtains (td_rain_curtains) take over. 0 elsewhere (shadows, other callers: no fade).
+float td_ray_m = 0.0;
+
+// (left here by td_heaps for the cloud a point lies deepest in, or nearest to)
+vec3 td_heap_v = vec3(1.0, 0.5, 0.0);   // sky seen, how mixed, metres of cloud overhead
+float td_heap_near = 1e4;                // metres to the nearest cloud a ray could meet from here
+// (along the march, td_skip: where, in metres along the ray, the clouds of each size can begin at the earliest, from how
+// far off the nearest was when last looked for: until there they are not looked for again)
+bool td_skip = false;
+bool td_storm_only = false;            // (the light inside a storm meets its volume alone)
+float td_low_steps = 1.0;               // (how many times fewer the steps are than at the default)
+float td_stride_cap = 1e5;             // (metres: round a storm the depth of the clouds changes within a few kilometres)
+float td_free[5] = float[5](-1.0, -1.0, -1.0, -1.0, -1.0);
+bool td_heap_in = false;                 // the point lies within the bounds of one
+float td_depth_hi = 0.0;                 // (as deep as the clouds may be within td_stride_cap of here, metres)
+vec3 td_ray_d = vec3(0.0);               // the ray's direction there, metres per metre (y up), and the same through the
+vec3 td_ray_q = vec3(0.0);               // drawn field (its slow warp), and where in the field it was last
+vec3 td_last_q = vec3(0.0, 0.0, -1.0);
+// Metres along a ray from o (metres from the middle, z up; direction v, vz) to an upright cylinder of radius R from the
+// ground to top; 0 within, 1e5 where the ray passes it by.
+float td_to_cylinder(vec2 o, float z, vec2 v, float vz, float R, float top) {
+    float a = max(dot(v, v), 1e-6), b = dot(o, v), disc = b * b - a * (dot(o, o) - R * R);
+    if (disc <= 0.0) return 1e5;
+    disc = sqrt(disc);
+    float tn = max((-b - disc) / a, 0.0), tf = (disc - b) / a;
+    if (vz > 0.0) tf = min(tf, (top - z) / vz);
+    else if (z > top) tn = max(tn, (top - z) / min(vz, -1e-6));
+    return tf > tn ? tn : 1e5;
+}
+// The heap or storm the point lies deepest in, for the light's way through it: where in its volume the point lies, how that
+// changes along metres (x and z), its tile; its height, the metres its distances span to either side, its radius and, a
+// storm's, how much its trunk is closed; how far it leans per metre up.
+vec3 td_own_p = vec3(0.0);
+mat2 td_own_m = mat2(1.0);
+vec2 td_own_tile = vec2(0.0), td_own_lean = vec2(0.0);
+vec4 td_own_s = vec4(1.0);
+void td_own_set(vec3 lz, mat2 m, vec2 tile, vec4 size, vec2 lean) {
+    td_own_p = lz;
+    td_own_m = m;
+    td_own_tile = tile;
+    td_own_s = size;
+    td_own_lean = lean;
+}
+bool td_has_heaps() { return uCloudQuality.w > 0.5 && textureSize(uCloudHeapTex, 0).x > 64; }
+
+/*
+    The storm nearest to a point (the mod finds them in the grid and writes in every cell of block 2, B and A, the way
+    to the nearest: metres east, and metres south with its core's radius / 32 km as the fraction; 0, 0: none).
+*/
+vec2 td_storm_c = vec2(0.0);        // its middle, world x and z (blocks)
+float td_storm_r = 0.0;             // the radius of its core (metres), 0: no storm
+vec3 td_storm_b = vec3(-1e4, 0.0, 1000.0), td_storm_v = vec3(1.0, 0.5, 0.0);   // (as best and td_heap_v)
+float td_storm_reach = 1.0;         // how far its cloud, the anvil included, reaches from its middle (metres)
+float td_storm_near = 1e5;          // metres to it at least
+void td_find_storm(vec2 xz) {
+    td_storm_r = 0.0;
+    td_storm_near = 1e5;
+    td_storm_b.x = -1e4;
+    if (td_layer_blocks() < 3.0 || !td_has_heaps()) return;
+    float n = float(textureSize(uCloudLayersTex, 0).y);
+    vec2 u = td_near_uv(xz), o = uWeatherGridOriginXZ;
+    float size = uWeatherGridWorldSize, page = 0.0;
+    if (td_edge_fade(u) <= 0.0 && td_has_far()) { u = td_far_uv(xz); o = uWeatherFarOriginXZ; size = uWeatherFarWorldSize; page = 3.0; }
+    vec2 c = clamp(floor(u * n), 0.0, n - 1.0);
+    vec2 ba = texelFetch(uCloudLayersTex, ivec2(int((page + 2.0) * n + c.x), int(c.y)), 0).ba;
+    if (ba.x == 0.0 && ba.y == 0.0) return;
+    td_storm_r = fract(ba.y) * 32000.0;
+    td_storm_c = o + (c + 0.5) / n * size + vec2(ba.x, floor(ba.y)) / td_mpb();
+}
+
+// The storm's cloud at world (x, z), z metres above the base under a troposphere span metres deep: a cumulonimbus grown in
+// the model from the base through the tropopause, its anvil drawn out along the wind aloft, its flanking towers behind.
+void td_storm_volume(vec2 xz, float z, float span, float px) {
+    if (td_storm_r <= 0.0) return;
+    vec2 dm = (xz - td_storm_c) * td_mpb();
+    vec2 key = floor((td_storm_c - uCloudDriftXZ) * td_mpb() / 24000.0);
+    vec4 hh = td_hash4(vec3(key, 77.0));
+    int vi = hh.x < 0.5 ? 14 : 15;
+    float top = 1.12 * span;
+    float R = top / TD_HEAP_ASPECT[vi] * clamp(td_storm_r / (0.32 * top), 0.75, 1.35);
+    float rl = length(dm) - 1.04 * R;
+    td_storm_reach = R;
+    // (metres to it at least; within its bounds its own distances, td_storm_b, tell)
+    td_storm_near = max(max(rl, max(z - 1.02 * top, -z)), 0.02 * R);
+    if (td_skip && !td_light_march && rl > 0.0) td_storm_near = max(td_to_cylinder(dm, z, td_ray_d.xz, td_ray_d.y, 1.04 * R, 1.05 * top), 0.02 * R);
+    if (rl > 0.0 || z > 1.05 * top || z < -200.0) return;
+    vec2 ad = td_upper_dir();
+    vec2 l = vec2(dot(dm, ad), dot(dm, vec2(-ad.y, ad.x)) * (hh.y > 0.5 ? 1.0 : -1.0)) / (R * 1.08);
+    if (max(abs(l.x), abs(l.y)) > 0.99) return;
+    vec3 uvw = vec3((vec2(float(vi & 3), float(vi >> 2)) + 0.5 + 0.5 * l) * 0.25, clamp((z / top + 0.04) / 1.10, 0.01, 0.99));
+    vec4 v = textureLod(uCloudHeapTex, uvw, clamp(log2(px * 45.0 / R), 0.0, 3.0));
+    float g = (v.r * 2.0 - 1.0) * TD_HEAP_RANGE * R * min(1.0, top / R / TD_HEAP_ASPECT[vi]);
+    // (its anvil ran out of the model's room: a round, lobed end instead of the straight side of the tile)
+    float rr = length(dm) / R;
+    g = min(g, R * (0.98 - rr + 0.22 * (td_noise2(dm / (0.3 * R) + 17.0, 78) - 0.7)));
+    // (its trunk one body: the gaps between its updraughts, a kilometre or two wide, closed)
+    g += 0.09 * R * smoothstep(0.62, 0.38, z / top) * smoothstep(0.85, 0.55, rr);
+    td_storm_b = vec3(g, z / top, R);
+    td_storm_v = vec3(v.g, v.b, v.a * 1.5 * R);
+    float mir = hh.y > 0.5 ? 1.0 : -1.0;
+    if (td_skip && !td_light_march)
+        td_own_set(vec3(l, z / top), mat2(ad.x, -ad.y * mir, ad.y, ad.x * mir) / (R * 1.08), vec2(float(vi & 3), float(vi >> 2)) + 0.5,
+                   vec4(top, TD_HEAP_RANGE * R * min(1.0, top / R / TD_HEAP_ASPECT[vi]), R, 0.09 * R), vec2(0.0));
+    td_storm_near = 1e5;
 }
 
 /*
-    The heaped clouds of one size. Each cell of a jittered grid (s metres; rot turns the grid, so the
-    sizes' grids never line up) may hold one cloud. Its middle, size, height, build, base and
-    turrets come from a hash of the cell, so the field never repeats; whether it is there, and how
-    big it grows, from the local cover (presence), so clouds shrink away towards clear sky instead
-    of being cut off. Middles lie 0.25..0.75 across their cell and no cloud reaches further than
-    0.75 of it from its middle, so only the 2x2 cells nearest the point can reach it.
-    A cloud is a flat base and nt turrets standing on it, half-ellipsoids rounding over all the way
-    up: a squat heap is one broad dome with lower domes on its shoulders (cumulus humilis, wider
-    than tall); a tall one a narrower tower rising from a broader mass of lower turrets (congestus).
-    The cauliflower comes from the creases where they meet and from the billows (td_convective).
-      pf, pg: how present the clouds are, from the local cover pf.x and how much the
-        organisation gathers it, pg.x (td_organise's x; 0: never reckoned at the clouds' middles):
-        saturate(pf.y pf.x + pf.z + pg.y g) pf.w (1 - pg.z g), g = saturate(pg.x - 1); in streets
-        reckoned at each cloud's middle, not at the point,
-      radii: smallest and largest radius (of the cell; most clouds are small, a few large),
-      tall: height range (of the depth convection reaches),
-      hw: height per visible width (x squattest, y tallest build; the visible width is about
-        1.5 R), z up to how many times taller the biggest of them grow where they tower, w 0..1:
-        how strictly the big ones keep that shape where the depth stops them (0: in a shallow
-        layer they spread out to 2.7 times as wide as tall, humilis; 1: no wider than their
-        build, so deep air makes mediocris and towers, not broad mounds),
-      bulge: how much wider (> 1) or narrower the clouds are at this height,
-      sdir, stretch: the clouds stretch along sdir, by up to 1 + stretch times; align 0..1: their
-        turrets line up along it (streets: bumpy rows of domes, not smooth sausages),
-      grow: how much bigger than their radii they grow (with the cover: td_convective).
-    best keeps the cloud the point lies deepest in: x how far inside its sides and top (about
-    metres, > 0 inside; the flat base, the same under every cloud, is td_convective's), y the
-    point's height as a fraction of that cloud's, z its radius (metres; for a squat cloud a little
-    more than its height, so that its billows are in proportion to it).
+    How much of the storm (metres of cloud) lies between world position p and the light, from `from` metres off to 12 km:
+    its volume alone, blurred to about the length of each stretch. The light's own steps are too long there to
+    find every tower between: light fell through onto the shaded side in patches.
 */
-void td_cu_size(vec2 q, float z, float s, mat2 rot, int salt, vec4 pf, vec3 pg, vec2 radii, vec2 tall,
-                vec4 hw, int nt, float depth, float strength, float storm,
-                float spread, float bulge, vec2 sdir, float stretch, float align, float grow, inout vec3 best) {
+float td_storm_shade(vec3 p, vec3 light_dir, float from, float span, int n) {
+    vec2 dm = (p.xz - td_storm_c) * td_mpb();
+    vec4 hh = td_hash4(vec3(floor((td_storm_c - uCloudDriftXZ) * td_mpb() / 24000.0), 77.0));
+    int vi = hh.x < 0.5 ? 14 : 15;
+    float top = 1.12 * span, R = top / TD_HEAP_ASPECT[vi] * clamp(td_storm_r / (0.32 * top), 0.75, 1.35);
+    float z = td_alt(p.y) - td_base_m(), sum = 0.0, seg = 0.4 * from + 150.0, at = from;
+    float scale = TD_HEAP_RANGE * R * min(1.0, top / R / TD_HEAP_ASPECT[vi]);
+    vec2 ad = td_upper_dir(), tile = vec2(float(vi & 3), float(vi >> 2)) + 0.5;
+    for (int j = 0; j < 7; j++) {
+        if (j >= n) break;
+        vec3 o = vec3(dm.x, z, dm.y) + light_dir * (at + 0.5 * seg);
+        vec2 l = vec2(dot(o.xz, ad), dot(o.xz, vec2(-ad.y, ad.x)) * (hh.y > 0.5 ? 1.0 : -1.0)) / (R * 1.08);
+        if (dot(l, l) > 0.98 || o.y > 1.05 * top) break;
+        float g = textureLod(uCloudHeapTex, vec3((tile + 0.5 * l) * 0.25, clamp((o.y / top + 0.04) / 1.10, 0.01, 0.99)),
+                             clamp(log2(seg * 32.0 / R), 0.0, 3.0)).r;
+        // (with the trunk closed, as td_storm_volume has it)
+        float gm = (g * 2.0 - 1.0) * scale + 0.09 * R * smoothstep(0.62, 0.38, o.y / top) * smoothstep(0.85, 0.55, length(o.xz) / R);
+        sum += seg * td_saturate(gm / (0.6 * seg) + 0.25) * smoothstep(0.96, 0.75, dot(l, l));
+        at += seg;
+        seg *= n < 7 ? 1.9 : 1.4;
+    }
+    return sum;
+}
+
+/*
+    The heaped clouds of one size. Each cell of a jittered grid (s metres; rot turns the grid, so the sizes'
+    grids never line up) may hold one. Which volume it is, its middle, size, height, which way it is turned
+    and whether it is mirrored come from a hash of the cell, so the field never repeats; whether it is
+    there, and how big it grows, from the local cover (presence), so clouds shrink away towards clear sky
+    instead of being cut off. Middles lie 0.25..0.75 across their cell and no cloud reaches further than half a
+    cell from its middle, so only the 2x2 cells nearest the point can reach it, and nothing else lies within a
+    quarter of a cell of it.
+      pf, pg: how present the clouds are, from the local cover pf.x and how much the organisation gathers it,
+        pg.x (td_organise's x; 0: never reckoned at the clouds' middles): saturate(pf.y pf.x + pf.z + pg.y g)
+        pf.w (1 - pg.z g), g = saturate(pg.x - 1); in streets reckoned at each cloud's middle, not at the point,
+      radii: smallest and largest radius (of the cell; most clouds are small, a few large),
+      hr: height over radius, squattest and tallest build, z how many times taller the biggest grow where they
+        tower,
+      depth: how deep the air lets them grow (metres), grow: how much bigger than their radii they grow,
+      sdir, stretch: they stretch along sdir, by up to 1 + stretch times.
+    best keeps the cloud the point lies deepest in: x how far inside its surface (metres), y the point's height
+    as a fraction of that cloud's, z its radius (metres).
+*/
+vec2 td_cu_lean = vec2(0.0);     // (how the heaps lean with the wind: metres per metre up)
+void td_cu_size(vec2 q, float z, float s, mat2 rot, int salt, vec4 pf, vec3 pg, vec2 radii, vec3 hr,
+                float depth, float strength, float storm, float spread, vec2 sdir, float stretch, float grow, float clump,
+                float px, bool heaps, inout vec3 best) {
     float gat = td_saturate(pg.x - 1.0);
-    float presence = td_saturate(pf.y * pf.x + pf.z + pg.y * gat) * pf.w * (1.0 - pg.z * gat);
+    float presence = td_saturate(pf.y * pf.x * (1.0 + 0.75 * clump) + pf.z + pg.y * gat) * pf.w * (1.0 - pg.z * gat);   // (at most)
     bool rowk = pf.y > 0.0 && pg.x > 0.0 && td_row_o.x > 0.0;
-    if (presence <= 0.0 && !rowk) return;
-    // no cloud of this size reaches up here
-    float zmax = depth * td_saturate(tall.y + 0.12 * storm);
-    // (the billows on the tops push up to about a quarter of a cloud's width above them)
-    if (z > 1.15 * max(mix(min(zmax, 1.6 * max(radii.y, 0.58) * s * hw.y * hw.z), zmax, storm), 100.0) + (td_pileus_k > 0.0 ? 450.0 : 0.0)) return;
+    if (presence <= 0.0 && !rowk) { td_heap_near = min(td_heap_near, 0.5 * s); return; }
+    // (over the tallest of this size: down to them, or none any more)
+    bool ray = td_skip && !td_light_march;
+    float hi_k = ray ? max(td_depth_hi / max(depth, 1.0), 1.0) : 1.0;
+    float cap_m = td_pileus_k > 0.0 ? 160.0 : 0.0;
+    float over_z = z - 1.06 * min(max(hr.x, hr.y) * max(hr.z, 1.0) * min(radii.y * s * grow * (1.0 + spread), 0.5 * s), max(depth * hi_k, 90.0)) - cap_m - 0.03 * s;
+    if (over_z > 0.0) {
+        td_heap_near = min(td_heap_near, ray ? (td_ray_q.y < 0.0 ? over_z / max(-td_ray_q.y, 1e-3) + 1.0 : 1e4) : over_z);
+        return;
+    }
     vec2 r2 = rot * q / s;
     vec2 wr = rot * sdir;
     vec2 cell0 = floor(r2), f = r2 - cell0;
     vec2 off = vec2(f.x >= 0.5 ? 1.0 : -1.0, f.y >= 0.5 ? 1.0 : -1.0);
+    // (what the four cells do not hold is at least this far off)
+    vec2 m2 = 0.25 + abs(f - 0.5);
+    float near = s * min(m2.x, m2.y);
+    // (along a ray, as far as it stays among them, but not further than the local cover may have changed)
+    vec2 rd = rot * td_ray_q.xz;
+    if (ray) {
+        vec2 far_side = min(off, 0.0) + 0.25 + 1.5 * step(0.0, rd);
+        vec2 e = (far_side - f) / (abs(rd) + 1e-4) * (2.0 * step(0.0, rd) - 1.0);
+        near = s * min(max(min(e.x, e.y), min(m2.x, m2.y)), 1.25);
+    }
     for (int k = 0; k < 4; k++) {
         vec2 cell = cell0 + vec2(float(k & 1), float(k >> 1)) * off;
         vec4 hh = td_hash4(vec3(cell, float(salt)));
-        vec3 hi = hh.xyz;                                     // middle (x, z), presence
-        // (no cloud of this cell reaches further than 0.73 of a cell from its middle: 1.3 R,
-        // el times along sdir)
-        vec2 d = r2 - cell - 0.25 - 0.5 * hi.xy;
-        if (dot(d, d) > 0.53) continue;
-        // (in streets, whether it is there and how big it grows from the rows at its middle, not
-        // at the point: no cloud cut off along a row's edge)
-        float pm = presence;
+        vec2 d = r2 - cell - 0.25 - 0.5 * hh.xy;
+        // (more or fewer than the cover has, over a few kilometres: cumulus come in clumps of all ages round the warmer
+        // patches of ground, with gaps between, not strewn evenly; one value for the whole of a cloud)
+        float pm = presence, ck = 1.0;
+        if (clump > 0.0) ck = 1.0 + clump * 0.75 * (2.0 * smoothstep(0.2, 0.8, td_noise2((cell + 0.25 + 0.5 * hh.xy) * s / 2100.0, 15)) - 1.0);
         if (rowk) {
             float ratio = td_street_mult(-(d * rot) * s);
             float gm = td_saturate(pg.x * ratio - 1.0);
-            pm = td_saturate(pf.y * pf.x * ratio + pf.z + pg.y * gm) * pf.w * (1.0 - pg.z * gm);
+            pm = td_saturate(pf.y * pf.x * ratio * ck + pf.z + pg.y * gm) * pf.w * (1.0 - pg.z * gm);
+        } else if (clump > 0.0) {
+            pm = td_saturate(pf.y * pf.x * ck + pf.z + pg.y * gat) * pf.w * (1.0 - pg.z * gat);
         }
-        float member = smoothstep(hi.z - 0.15, hi.z + 0.15, pm);
-        if (member <= 0.0) continue;
-        vec3 lo = fract(hh.www * vec3(7.0, 49.0, 343.0) + hh.xyz * 0.37);   // height, base and stretch, size
+        float member = smoothstep(hh.z - 0.15, hh.z + 0.15, pm);
+        // (a ray still on its way there may find a little more cover)
+        if (member <= 0.0) {
+            if (!ray || pm + 0.1 < hh.z - 0.15) continue;
+            member = 1e-4;
+        }
+        vec4 lo = fract(hh.wwwz * vec4(7.0, 49.0, 343.0, 61.0) + hh.xyzx * 0.37);
         float el = 1.0 + stretch * lo.y;
-        // its own size (bigger the more cloud there is; smaller where it is only just there),
-        // swollen where the cover is near full; never so big that it reaches past the cells
-        // searched (1.3 R, el times along sdir)
-        float R0 = min(mix(radii.x, radii.y, lo.z * lo.z) * s * sqrt(member) * grow, 0.56 * s / el);
-        float R = min(R0 * (1.0 + spread), 0.56 * s / el);
-        // where the point is: metres from the middle, the cloud stretched along sdir, its sides
-        // bulging out and drawing in (and out of its reach at its largest: nothing more to work out)
-        float along = dot(d, wr);
-        vec2 dm = (d - wr * (along * (1.0 - 1.0 / el))) * (s / bulge);
-        if (dot(dm, dm) > 1.69 * R * R) continue;
-        // its height: from the depth convection reaches, no taller than its width and build allow
-        // (only big clouds tower; storms are as tall as the air lets them); and no wider than
-        // about 2.7 times its height (1.3 R: a shallow layer makes more, smaller clouds, not broad
-        // flat ones whose undersides fill the view like plates),
-        // unless they spread out under the inversion where the cover is near full
-        float build = fract(lo.x * 7.31 + hi.x * 3.17);
-        float hwb = mix(hw.x, hw.y, build) * mix(1.0, hw.z, lo.z);
-        float top = depth * td_saturate(mix(tall.x, tall.y, mix(lo.x, lo.z, 0.5)) * mix(0.72, 1.0, strength) + 0.12 * storm);
-        // (where the depth stops it, it keeps its build in deep air: narrower, not a broad mound)
-        float wmax = mix(1.3, 0.66 / hwb, smoothstep(0.0, 0.6, hw.w) * (1.0 - storm));
-        R0 = min(R0, wmax * top);
-        R = min(R, R0 * (1.0 + spread));
-        // (never a thin column: at most about three times as tall as wide even in a storm, where
-        // the flanking towers stand big and broad)
-        top = min(top, mix(1.6, 3.5, storm) * R0 * hwb);
-        top = clamp(top, 100.0, max(depth, 100.0));
-        R = min(R, 1.3 * top * (1.0 + spread));
-        // (above its turrets' tops only the billows on them: those are not cut off flat at its
-        // height, which would make every heap a pancake and every tower a drum)
-        // pileus: over a tall tower that is still rising (about one in eight at any time: the cap
-        // lasts some minutes before the tower punches through it), where a moist layer lies above
-        // its top, the air lifted over the top condenses into a thin smooth cap, a hood wider
-        // than the tower's crown, arched over it some hundreds of metres above
+        // its size (bigger the more cloud there is; smaller where it is only just there), and its height: as
+        // its build asks, the biggest taller where they tower, never past the depth convection reaches; where
+        // the depth stops it, it is narrower too, down to a build of its own kind
+        float R = min(mix(radii.x, radii.y, lo.z * lo.z) * s * sqrt(member) * grow * (1.0 + spread), 0.5 * s / el);
+        float build = mix(hr.x, hr.y, fract(lo.x * 7.31 + hh.x * 3.17)) * mix(1.0, hr.z, lo.z);
+        float dmax = depth * td_saturate(mix(0.55, 1.0, mix(lo.x, lo.z, 0.5)) * mix(0.75, 1.0, strength) + 0.12 * storm);
+        float R_hi = min(R, dmax * hi_k / 0.62);
+        R = min(R, dmax / 0.62);
+        float top = clamp(build * R, 90.0, max(dmax, 90.0));
+        // (metres from the middle, the cloud stretched along sdir)
+        vec2 dm = (d - wr * (dot(d, wr) * (1.0 - 1.0 / el))) * s;
+        float rl = length(dm) - 1.04 * R;
+        if (rl > 0.0 || z > 1.06 * top) {
+            if (ray) {
+                // (its bounds, a little wider while it is not reached, for the cover may change on the way)
+                vec2 v = rd - wr * (dot(rd, wr) * (1.0 - 1.0 / el));
+                float cap_h = 1.06 * top + cap_m;
+                float tn = td_to_cylinder(dm, z, v, td_ray_q.y, 1.04 * R_hi + 0.03 * s, 1.06 * clamp(build * R_hi, 90.0, max(dmax * hi_k, 90.0)) + cap_m + 0.03 * s);
+                near = min(near, tn > 0.0 ? tn : td_to_cylinder(dm, z, v, td_ray_q.y, 1.04 * R, cap_h) + 0.01 * R + 2.0);
+            } else {
+                near = min(near, max(rl, z - 1.06 * top));
+            }
+        }
+        // pileus: over a tall tower that is still rising, where a moist layer lies above its top, the air lifted
+        // over the top condenses into a thin smooth cap, a hood wider than the tower's crown, arched over it
+        // (a cap lasts a few minutes before the tower punches through it: about one tall tower in five)
         if (td_pileus_k > 0.0) {
-            float tk_p = smoothstep(0.9, 1.4, top / (1.6 * R));
-            float hp = fract(hh.w * 41.3 + hi.x * 3.7);
-            // (a cap lasts a few minutes before the tower punches through it, and only a vigorously
-            // rising tower lifts the layer enough: about one tall tower in eight at any time)
-            if (tk_p > 0.0 && hp < 0.13 * td_pileus_k) {
-                float rc = 0.85 * R * mix(1.0, 1.35, fract(hp * 17.1));
+            float tk_p = smoothstep(1.3, 2.0, top / R);
+            float hp = fract(hh.w * 41.3 + hh.x * 3.7);
+            if (tk_p > 0.0 && hp < 0.2 * td_pileus_k) {
+                float rc = 0.7 * R * mix(1.0, 1.3, fract(hp * 17.1));
                 float rr = length(dm) / rc;
-                float zl = top + mix(120.0, 320.0, fract(hp * 7.7)) + 0.12 * top - 0.35 * rc * rr * rr;
-                float hc = mix(45.0, 110.0, fract(hp * 29.3)) * (1.0 - rr * rr);
+                float zl = top + mix(-40.0, 60.0, fract(hp * 7.7)) - 0.5 * rc * rr * rr;
+                float hc = mix(35.0, 75.0, fract(hp * 29.3)) * (1.0 - rr * rr);
                 td_cap_g = max(td_cap_g, (hc - abs(z - zl)) * tk_p);
             }
         }
-        if (z > top + min(0.25 * R, 0.3 * top)) continue;
-        // (a wide one is a mound of domes, not one flat lens)
-        float wide_k = smoothstep(0.9, 1.3, R / top);
-        if (dot(dm, dm) > 1.69 * R * R) continue;
-        // how tall it is for its width: 0 a squat heap .. 1 a tower
-        float tower_k = smoothstep(0.55, 1.3, top / (1.6 * R));
-        // the turrets, all standing on the base (widest low down: no lips, no stacked plates):
-        // the lead one broad (a squat heap's mound, round, flat-topped only on some of the
-        // smaller ones; a tower's column, narrower) near the middle; the others domes about as
-        // tall as wide on its shoulders and out past it, of all heights: on half the clouds one or
-        // two rise a tenth to a quarter above the lead, so the tops are uneven heaps of domes
-        // (not pancakes) and no two clouds have the same outline
-        float rise = step(0.5, fract(hh.w * 13.71 + hi.y * 5.13)) * (1.0 - tower_k);
-        float rise2 = rise * step(0.5, fract(hh.w * 29.37 + hi.x * 7.71));
-        // every turret is widest at the same height, low down (some tens of metres over the base,
-        // at most 150 m): no turret's rim stands out over another's lower down or higher up, which
-        // from below are stacked plates and lips with dark undercuts
-        float zc0 = min(0.15 * top, 150.0);
-        float lead_tk = top;
-        vec2 lead_c = vec2(0.0);
-        // (how far from the lead's middle the others may reach: its own width a quarter of the way
-        // up, so that no foot is wider than the body over it, a lampshade)
-        float lim = R;
-        // (joined smoothly: where two turrets meet, the crease between them fills, so their
-        // flanks run on into one rounded flank)
-        float sk = 0.4 * R;
-        float g = -1e4;
-        // its build lopsided: the newest, tallest thermals rise at one end and the older ones, lower and
-        // spreading, trail off from them at the other, a flat-based tail (Malkus 1952: in shear the
-        // growing towers stand on the upshear side, the decaying ones are carried downshear; without
-        // shear every heap is still lopsided, the end its thermals rose from at random)
-        vec2 adir = vec2(fract(hh.w * 91.7 + hi.y) - 0.5, fract(hh.x * 53.3 + lo.z) - 0.5);
-        adir = adir * inversesqrt(max(dot(adir, adir), 1e-4)) * (1.0 - td_cu_shear.z) + 2.0 * td_cu_shear.z * (rot * td_cu_shear.xy);
-        adir *= inversesqrt(max(dot(adir, adir), 1e-4));
-        float asym = mix(0.55, 1.0, td_cu_shear.z) * (1.0 - 0.6 * wide_k * (1.0 - tower_k));
-        for (int t = 0; t < 4; t++) {
-            if (t >= nt) break;
-            vec4 th = fract(hh.wzyx * (17.31 + 11.13 * float(t)) + lo.xyzx * (3.71 + 5.37 * float(t)));
-            vec2 c; float rk, tk, loaf = 0.0, foot = 6.0, zcl = min(zc0, 0.5 * top);
-            if (t == 0) {
-                c = (th.xy - 0.5) * ((0.3 + 0.25 * wide_k) * R) - adir * (0.22 * asym * R);
-                rk = R * mix(mix(mix(0.8, 0.92, th.z), mix(0.74, 0.88, th.z), wide_k), mix(0.6, 0.76, th.z), tower_k);
-                // (never reaching past 1.1 R: with its billows still inside the reach searched, so
-                // no end is sliced off flat)
-                c *= min(1.0, max(1.1 * R - rk, 0.0) / max(length(c), 1e-4));
-                // (a tower's lead column stops short of the top: its crown is the turrets rising from it)
-                tk = top * mix(mix(mix(0.66, 0.92, th.w), mix(0.74, 0.86, th.w), rise), mix(0.86, 0.95, th.w), tower_k);
-                lead_tk = tk;
-                lead_c = c;
-                float u = (0.25 * top - zc0) / max(tk - zc0, 1.0);
-                lim = 1.05 * rk * sqrt(max(1.0 - u * u, 0.0));
-                // (its foot rounds in a little under the shoulders)
-                foot = 3.0;
-                // (a broad humilis keeps a domed top: no loaf wider than about twice as tall)
-                loaf = 0.35 * fract(th.z * 5.71 + th.w * 2.33) * (1.0 - tower_k) * (1.0 - rise)
-                     * (1.0 - smoothstep(0.75, 1.25, R / top));
-                // (a tower keeps its width up its height (not a haystack narrowing upwards over a base that
-                // sticks out) and rounds over in a dome, a bullet, not a loaf's flat top: clouds-v4, after
-                // the photographs, where a congestus is a heap of rising bubbles, no stack of bread rolls;
-                // a flat-topped column with the crown's bubbles rising from it read as a ball on a ball,
-                // a snowman: widest half way up, nearly straight down to the base below that)
-                zcl = mix(min(zc0, 0.5 * tk), 0.45 * tk, tower_k);
-                foot = mix(3.0, 2.5, tower_k);
-                loaf = max(loaf, 0.12 * tower_k);
-            } else if (t <= 2 && tower_k > 0.05) {
-                // a tower's crown: the newest, highest thermals, domes about half the column's width
-                // rising out of its top to the cloud's full height, off its middle (Scorer and Ludlam
-                // 1953's bubbles: each rises as a vortex ring, a rounded cap with a narrower stem)
-                vec2 dir = th.xy - 0.5;
-                float rkl = R * mix(0.6, 0.76, 0.5);
-                rk = rkl * mix(0.42, 0.62, th.w) * mix(1.0, 0.85, float(t - 1));
-                c = lead_c + dir * (rkl * mix(0.18, 0.5, th.z) * inversesqrt(max(dot(dir, dir), 1e-4)));
-                float ht = fract(th.z * 7.13 + th.w * 3.31);
-                tk = top * mix(mix(0.94, 1.04, ht), mix(0.86, 0.96, ht), float(t - 1));
-                // (widest well up, a cap on a stem inside the column)
-                float gc = td_column(dm, z, c, rk, tk, 0.55 * tk, 0.1, 6.0);
-                gc = mix(-1e4, gc, smoothstep(0.05, 0.35, tower_k));
-                float sh = max(sk - abs(g - gc), 0.0) / sk;
-                g = max(g, gc) + 0.25 * sk * sh * sh;
-                continue;
-            } else {
-                vec2 dir = th.xy - 0.5;
-                if (align > 0.0) dir = mix(dir, wr * dot(dir, wr) + vec2(-wr.y, wr.x) * (0.25 * dot(dir, vec2(-wr.y, wr.x))), 0.85 * align);
-                float up = t == 1 ? rise : (t == 2 ? rise2 : 0.0);
-                // (their sides straight down to the base: the lower ones are the shoulders of one
-                // body, not plates round it)
-                rk = min(R * mix(mix(mix(0.38 + 0.06 * wide_k, 0.58, th.w), mix(0.42, 0.56, th.w), up), mix(0.5, 0.66, th.w), tower_k), lim);
-                // (out from the lead's middle, but within its footprint: a dome on one side of the
-                // lead's; a rising one nearer the middle)
-                // (a heap's shoulder domes may stand out past the lead's footprint by up to half their
-                // own width: its outline from above a lobed cluster of thermals, not a disc; Plank 1969's
-                // photographs of Florida cumulus)
-                // (the older ones mostly downshear of the lead, and further out, lower: the tail)
-                dir = dir * inversesqrt(max(dot(dir, dir), 1e-4)) + adir * (1.3 * asym * (1.0 - up));
-                dir *= inversesqrt(max(dot(dir, dir), 1e-4));
-                float tail = asym * max(dot(dir, adir), 0.0) * (1.0 - up);
-                float off = min(R * mix(mix(0.3, 0.62, th.z), mix(0.45, 0.7, th.z), wide_k) * mix(1.0, 0.7, up) * (1.0 + 0.45 * tail),
-                                max(lim - rk * mix(0.5, 1.0, tower_k), 0.0) + 0.3 * R * tail);
-                // (never past 1.15 R: inside the reach searched)
-                off = min(off, 1.15 * R - rk - length(lead_c));
-                c = lead_c + dir * max(off, 0.0);
-                float ht = fract(th.z * 7.13 + th.w * 3.31);
-                tk = mix(top * mix(0.55, 0.9, ht), min(top, lead_tk * mix(1.1, 1.25, ht)), up);
-                tk = mix(tk, top * mix(0.3, 0.75, ht), tower_k) * (1.0 - 0.35 * tail);
-                loaf = 0.6 * tower_k;
+        if (rl > 0.0 || z > 1.06 * top) continue;
+        td_heap_in = true;
+        // which of the volumes: its kind by how tall it is for its width, one of the kind's four by the hash
+        float asp = top / R;
+        int kind = asp < 1.15 + 0.2 * (lo.w - 0.5) ? 0 : (asp < 1.6 + 0.2 * (lo.x - 0.5) ? 1 : 2);
+        if (kind < 2 && fract(hh.w * 23.7 + hh.y * 9.1) < mix(0.3, 0.1, td_saturate(pm))) kind = 3;
+        int vi = kind * 4 + int(fract(hh.w * 13.71 + hh.y * 5.13) * (kind == 3 ? 1.999 : 3.999));
+        // turned: the volumes lean towards +x (the shear they grew in); in a shear theirs, else any way
+        float an = 6.2831853 * fract(hh.x * 53.3 + lo.z);
+        vec2 ad = vec2(cos(an), sin(an)) * (1.0 - 0.75 * td_cu_shear.z) + 1.2 * td_cu_shear.z * (rot * td_cu_shear.xy);
+        ad *= inversesqrt(max(dot(ad, ad), 1e-4));
+        vec2 l = vec2(dot(dm, ad), dot(dm, vec2(-ad.y, ad.x)) * (hh.w > 0.5 ? 1.0 : -1.0)) / (R * 1.08);
+        if (max(abs(l.x), abs(l.y)) > 0.99) { near = min(near, max(rl, 0.02 * R)); continue; }
+        vec3 uvw = vec3((vec2(float(vi & 3), float(vi >> 2)) + 0.5 + 0.5 * l) * 0.25, clamp((z / top + 0.04) / 1.10, 0.01, 0.99));
+        vec4 v = !heaps ? vec4(clamp((1.0 - length(vec3(l * 1.08, (z / top - 0.2) / 0.8))) * 2.0, -1.0, 1.0) * 0.5 + 0.5, 0.8, 0.4, 0.2)
+            : textureLod(uCloudHeapTex, uvw, clamp(log2(px * 45.0 / R), 0.0, 3.0));
+        float g = (v.r * 2.0 - 1.0) * TD_HEAP_RANGE * R * min(1.0, asp / TD_HEAP_ASPECT[vi]);
+        if (g > best.x) {
+            best = vec3(g, z / top, R);
+            td_heap_v = vec3(v.g, v.b, v.a * 1.5 * R);
+            if (ray && g > max(-60.0, td_storm_b.x)) {
+                float mir = hh.w > 0.5 ? 1.0 : -1.0;
+                td_own_set(vec3(l, z / top), mat2(ad.x, -ad.y * mir, ad.y, ad.x * mir) * ((mat2(1.0) - outerProduct(wr, wr) * (1.0 - 1.0 / el)) * rot) / (R * 1.08),
+                           vec2(float(vi & 3), float(vi >> 2)) + 0.5, vec4(top, TD_HEAP_RANGE * R * min(1.0, asp / TD_HEAP_ASPECT[vi]), R, 0.0), td_cu_lean);
             }
-            // (above its top, with the point already well inside the others, it adds nothing)
-            if (z > tk && g > sk) continue;
-            float gc = td_column(dm, z, c, rk, tk, min(zcl, 0.5 * tk), loaf, foot);
-            float sh = max(sk - abs(g - gc), 0.0) / sk;
-            g = max(g, gc) + 0.25 * sk * sh * sh;
         }
-        // (metres inside its sides and top)
-        float rad = 0.5 * (R + min(R, 1.2 * top));
-        // (and how far its billows may push out: not past the reach searched, where the cloud
-        // would be cut off in a smooth, curved wall)
-        if (g > best.x) { td_cu_g2 = best.x; best = vec3(g, z / top, rad); td_cu_room = 1.3 * R - length(dm); }
-        else td_cu_g2 = max(td_cu_g2, g);
     }
+    td_heap_near = min(td_heap_near, ray ? min(near, td_stride_cap) : near);
 }
 
 /*
-    Heaped cloud at q (metres, moving with the clouds), z metres above the base: cumulus,
-    congestus and cumulonimbus, each cloud on its own (td_cu_size): many small ones, fewer
-    middling ones and, here and there, a few large ones, in clusters and with clear sky between
-    (the local cover swings around the weather's cover over tens of kilometres, and org arranges
-    it: td_organise). Each rises to its own height in turrets and rounds off; small ones stay
-    wider than tall, only the big ones tower. Towers lean downshear. trunk (td_low_cloud): a
-    storm's main tower, x metres inside it (< 0 outside), y the point's height as a fraction of
-    it. Cellular billows give the cauliflower and its creases; the base frays into wisps (fractus).
+    How dense the heap `best` (as td_cu_size leaves it, with td_heap_v) is at qs (metres, moving with the clouds), z metres
+    above the base; px metres a pixel. Sets the distance to its surface and what the light needs. The volumes
+    resolve the thermals down to a fiftieth of a cloud's width; finer, the same cascade goes on in noise: round
+    bulges on bulges where the cloud is fresh, shreds and wisps where it has mixed with the dry air.
 */
-float td_convective(vec2 q, float z, float depth, float cover, float tower, float storm, float detail,
-                    vec4 org, vec2 low_dir, vec2 trunk) {
-    vec2 up = td_upper_dir();
-    vec2 qs = q - up * (z * mix(0.1, 0.28, tower));
-    // where the clouds cluster and where the sky stays clear (and a gentle warp, so the grids
-    // the clouds sit on never show)
-    vec2 nn = td_noise2x2(qs / 13000.0, 11);
-    float n1 = nn.x, n2 = nn.y;
-    qs += (nn - 0.5) * 2400.0;
-    float meso = n1 * 0.6 + n2 * 0.4;
-    // (fair-weather cumulus over even ground fill the sky about evenly, tens of kilometres round: the
-    // swing is milder where the cover is low, or whole regions some 10 km across stood empty)
-    float swing = mix(0.55, 1.0, td_lstep(0.3, 0.5, cover)) * (1.0 - 0.65 * td_lstep(0.5, 1.0, cover)) * (1.0 - 0.7 * storm) * (1.0 - 0.6 * td_saturate(0.5 * org.z + org.w));
-    float cl = cover * (1.0 + swing * (smoothstep(0.15, 0.85, meso) * 2.0 - 1.0)) * org.x;
-    // the storm's trunk: a cloud of its own (its radius 1601 m marks it: its billows are lobes of
-    // some hundreds of metres on the towers it is built of, not the size of the trunk)
-    vec3 best = vec3(-1e4, 0.0, 1000.0);
-    td_cu_g2 = -1e4;
-    td_cu_room = 1e4;
+float td_heap_body(vec3 best, vec2 qs, float z, float detail, float px) {
+    float sd = best.x, R = best.z;
+    td_cloud_x = sd / R;
+    td_cloud_r = R;
+    td_inscatter = 1.0;
+    td_sky_vis = 1.0;
+    td_base = vec2(1.0, 0.0);
+    // (a pileus' cap: smooth, thin, about optical depth 2 to 4 through: the tower's top shows through a little)
+    float cap = td_saturate(td_cap_g / max(25.0, 1.5 * px)) * 0.3;
+    td_heap_on = true;
+    // how far the finer bulges push the surface out or in at most; further off than that nothing to work out
+    float T1 = clamp(0.42 * R, 130.0, mix(1300.0, 2400.0, smoothstep(5000.0, 10000.0, R)));
+    float amax = 0.10 * T1;
+    if (sd < -1.2 * amax || sd < -0.19 * R) {
+        // (the bounds of the next leave room for its bulges, and are the way along the ray: gone all of it)
+        td_cloud_sd = max(min(max(best.x > -9e3 ? sd + 0.5 * amax : -1e4, -1.08 * td_heap_near), -0.3 * px), td_cap_g);
+        return cap;
+    }
+    // the condensation level: a little higher here and lower there over some hundreds of metres
+    float zb = z - 45.0 * (detail > 0.0 ? td_noise2(qs / 420.0, 12) : 0.5);
+    float wisp = td_heap_v.y;
+    float det = max(detail, td_far_detail);
+    float shred = 0.0, lobe = 0.6;
+#if !defined TD_SMALL_MAP
+    if (det > 0.0 && sd < amax + 120.0) {
+        vec3 p3 = vec3(qs.x, z, qs.y);
+        vec4 da = td_detail_noise(p3 / T1);
+        // round bulges, each octave half the size of the last, pushing the surface out or in by a third of their
+        // own size; an octave fades out as it shrinks to a couple of pixels (it would only sparkle)
+        vec3 cs = T1 * vec3(0.25, 0.125, 0.0625);
+        // (a storm's a little sooner: three pixels across, all over so large a face, they are grain)
+        float fine_px = R > 5000.0 ? 1.7 : 1.0;
+        vec3 wa = smoothstep(vec3(1.5 * fine_px), vec3(4.0 * fine_px), cs / px) * (R > 5000.0 ? vec3(1.25, 0.9, 0.5) : vec3(1.0));
+        vec3 ra = 1.0 - (1.0 - da.rgb) * (1.0 - da.rgb);
+        float disp = dot((ra - 0.62) * cs, wa) * 0.42;
+        shred = da.a - 0.5;
+        lobe = ra.r * 0.6 + ra.g * 0.4;
+        float fw = smoothstep(1.5, 4.0, 0.16 * cs.x / px) * det;
+        if (fw > 0.0) {
+            vec4 db = td_detail_noise(p3 / (T1 * 0.16) + 0.37);
+            vec3 rb = 1.0 - (1.0 - db.rgb) * (1.0 - db.rgb);
+            disp += dot((rb - 0.62) * cs, smoothstep(vec3(1.5), vec3(4.0), 0.16 * cs / px)) * (0.16 * 0.5 * fw);
+            shred = shred * 0.7 + (db.a - 0.5) * 0.45 * fw;
+        }
+        disp *= 1.0 - 0.6 * wisp;
+        disp += shred * wisp * 0.22 * T1 * smoothstep(1.5, 4.0, cs.x / px);
+        sd += disp * det;
+        zb += (shred * 60.0) * det;
+    }
+#endif
+    // (the base cut by the condensation level, a little frayed)
+    sd = min(sd, zb);
+    // from clear to dense: within some metres where a thermal pushes out, over many tens of metres where the
+    // cloud is mixing away; never sharper than about a pixel, and for the light no sharper than its step
+    float ramp = max(mix(16.0, 70.0, wisp * wisp), 1.1 * px);
+    // (the droplets' water grows with the height above the base: a tower's crown is several times as dense)
+    float dens = mix(1.0, mix(1.0, 2.0, smoothstep(200.0, 2000.0, z)), 1.0 - wisp) * mix(1.0, 0.45, wisp * wisp);
+    float body = td_light_march ? td_saturate(sd / ramp + 0.35) : td_saturate(sd / ramp + 0.12);
+    td_cloud_sd = max(sd + 0.12 * ramp, td_cap_g);
+    // a cloud only a pixel or two across is drawn as its mean over the pixel
+    float sub = td_light_march ? 0.0 : 1.0 - smoothstep(1.5, 5.0, R / px);
+    if (sub > 0.0) body *= mix(1.0, min(1.0, 2.0 / (TD_CLOUD_EXTINCTION * R)), sub);
+    // the light: how much of the sky is seen (the volume's own shading; a bulge's top more, a crease less), and
+    // under the cloud how much of the ground below lies in its shadow
+    // (more on a storm's great shaded side, which has nothing else to show its billows by)
+    td_sky_vis = td_heap_v.x * (R > 5000.0 ? mix(0.35, 1.4, lobe) : mix(0.8, 1.12, lobe));
+    float near_base = 1.0 - smoothstep(30.0, 170.0, z);
+    td_base = vec2(mix(1.0, 0.45, near_base * smoothstep(0.0, 0.35, best.x / R)), near_base);
+    td_over_m = td_heap_v.z;
+    if (cap > body) { td_sky_vis = 1.0; td_base = vec2(1.0, 0.0); td_over_m = 0.0; }
+    return max(body * dens, cap);
+}
+
+// The density o metres (y up) from the point of a view's sample in a heap or storm, out of that one's volume alone (td_own_set);
+// q and z: the sample's td_heap_q and td_heap_z.
+float td_own_cloud(vec3 o, vec2 q, float z, float detail) {
+    vec2 l = td_own_p.xy + td_own_m * (o.xz - td_own_lean * o.y);
+    float h = td_own_p.z + o.y / td_own_s.x, R = td_own_s.z, px = max(0.0019 * td_view_m + 0.3, td_pixel_m);
+    td_cloud_sd = -td_own_s.y;
+    if (max(abs(l.x), abs(l.y)) > 0.99 || h > 1.06) return 0.0;
+    vec4 v = textureLod(uCloudHeapTex, vec3((td_own_tile + 0.5 * l) * 0.25, clamp((h + 0.04) / 1.10, 0.01, 0.99)), clamp(log2(px * 45.0 / R), 0.0, 3.0));
+    float g = (v.r * 2.0 - 1.0) * td_own_s.y + td_own_s.w * smoothstep(0.62, 0.38, h) * smoothstep(0.85, 0.55, 1.08 * length(l));
+    td_heap_v = vec3(v.g, v.b, v.a * 1.5 * R);
+    td_heap_near = 1e4;
     td_cap_g = -1e4;
+    return td_heap_body(vec3(g, h, R), q + o.xz, z + o.y, detail, px);
+}
+
+/*
+    Heaped cloud at q (metres, moving with the clouds), z metres above the base: cumulus, congestus and
+    cumulonimbus, each cloud on its own (td_cu_size): many small ones, fewer middling ones and, here and there,
+    a few large ones, in clusters and with clear sky between (the local cover swings around the weather's
+    cover over tens of kilometres, and org arranges it: td_organise).
+      low: whether these may stand here at all; tuft: how much of the sky tufts of altocumulus (floccus, and
+      castellanus where castl is high) fill at height zt over the middle layer's base, at qt (metres, moving with
+      that layer): small heaps of the same kinds, a few hundred metres across.
+    Leaves the cloud the point lies deepest in, or nearest to, in best, td_heap_v, td_heap_z and td_heap_near.
+*/
+float td_heap_z = 0.0;           // height above its own base (metres)
+vec2 td_heap_q = vec2(0.0);      // where in its own drifting air (metres)
+void td_convective(vec2 q, float z, float depth, float cover, float tower, float storm,
+                   vec4 org, vec2 low_dir, bool low, vec2 qt, float zt, float tuft, float castl, float px, inout vec3 best) {
+    bool skip = td_skip && !td_light_march;
+    if (skip && td_stride_cap > 1e4) {
+        float at = min(low ? min(td_free[0], min(td_free[1], td_free[2])) : 1e9, tuft > 0.0 ? min(td_free[3], td_free[4]) : 1e9);
+        if (at > td_ray_m + 250.0) { td_heap_near = min(td_heap_near, at - td_ray_m); return; }
+    }
+    // (the ray through the field: the warp below bends it, so its direction there is told from where it last was)
+    td_ray_q = td_ray_d;
+    vec2 up = td_upper_dir();
+    vec2 qs = q, nn = vec2(0.5), lean = vec2(0.0);
+    float cl = 0.0, ck = 0.0;
+    if (low) {
+        lean = up * mix(0.04, 0.12, tower);
+        qs = q - lean * z;
+        nn = td_noise2x2(qs / 13000.0, 11);
+        qs += (nn - 0.5) * 2400.0;
+        float meso = nn.x * 0.6 + nn.y * 0.4;
+        // (fair-weather cumulus over even ground fill the sky about evenly, tens of kilometres round: the
+        // swing is milder where the cover is low, or whole regions some 10 km across stood empty)
+        float swing = mix(0.55, 1.0, td_lstep(0.3, 0.5, cover)) * (1.0 - 0.65 * td_lstep(0.5, 1.0, cover)) * (1.0 - 0.7 * storm) * (1.0 - 0.6 * td_saturate(0.5 * org.z + org.w));
+        cl = cover * (1.0 + swing * (smoothstep(0.15, 0.85, meso) * 2.0 - 1.0)) * org.x;
+        // (how much they come in clumps, td_cu_size)
+        ck = (1.0 - td_lstep(0.6, 1.0, cl)) * (1.0 - 0.7 * storm);
+        if (skip) {
+            float dr = td_ray_m - td_last_q.z;
+            vec2 v = (qs - td_last_q.xy) / max(dr, 1.0);
+            if (td_last_q.z >= 0.0 && dr > 2.0 && distance(v, td_ray_d.xz) < 0.5) td_ray_q.xz = v;
+            td_last_q = vec3(qs, td_ray_m);
+        }
+    }
     {
         // (the base's wind about 1.4 times the wind near the ground, as for the middle layer's shear)
         vec2 shv = td_mid_wind() - 1.4 * uWindVector;
         float shl = length(shv);
         td_cu_shear = vec3(shl > 0.3 ? shv / shl : up, smoothstep(1.5, 8.0, shl));
     }
-    if (trunk.x > -2000.0) best = vec3(trunk.x, trunk.y, 1601.0);
-    // the flat base, the condensation level: a little higher here and lower there over some
-    // hundreds of metres, the same under every cloud
-    float zb = detail > 0.0 ? z - 70.0 * td_noise2(qs / 600.0, 12) : z - 35.0;
-    if (cl > 0.0) {
-        float strength = td_saturate(cl * 1.2);
-        // high cover: the clouds swell out sideways, so they merge (where the weather's cover is
-        // high, not where streets or cells only gather it)
-        float spread = 0.8 * smoothstep(0.4, 1.0, min(cl, cover * 1.15));
-        // (the sides bulge out and draw in with the billows: td_column and the lobes below)
-        float bulge = 1.0;
-        // the large clouds come in some regions and not in others (and where open cells meet)
-        float large = max(td_lstep(0.35, 0.75, n1), max(org.w, storm));
-        // where streets and cells gather the cloud, it comes in middling clouds more than in specks
-        float gather = td_saturate(org.x - 1.0);
-        // stretched along the wind aloft a little, along the low wind in streets (never more than
-        // a quarter as long again as wide: rows of roundish clouds), their turrets lined up along it
-        vec2 sdir = mix(up, low_dir, smoothstep(0.0, 0.5, org.z));
-        float sl = length(sdir);
-        sdir = sl > 0.05 ? sdir / sl : low_dir;
-        float stretch = 0.25;
-        // how tall for their width (height per visible width): small clouds stay squat (humilis),
-        // middling ones grow to as tall as wide (mediocris), and where the air lets them tower
-        // the bigger ones grow taller than wide (congestus)
-        float grow = sqrt(tower);
-        // how much of the sky they fill follows the cover: few small clouds where it is low; more,
-        // then bigger ones as it rises (the middling and large ones most), until near full cover
-        // they spread and merge, with gaps between (broken cloud), not a deck
-        float fk = smoothstep(0.15, 0.85, cl);
-        // how deep the air lets them grow decides their kind: in a shallow layer humilis, wider
-        // than tall even when big; deeper, mediocris about as tall as wide, the big ones keeping
-        // that shape where the depth stops them (not spreading into broad mounds)
-        // (clouds-v4: from about 0.7 km of depth: a fair-weather layer 1 to 1.5 km deep makes clouds about
-        // half as tall as wide and more, as photographed (Plank 1969), not 2.7 times as wide as tall)
-        float med = smoothstep(700.0, 2200.0, depth);
-        // (from about 1.5 km of depth up, the middling ones grow as tall as wide: mediocris)
-        float medh = sqrt(med);
-        td_cu_size(qs, z, 1100.0, mat2(1.0, 0.0, 0.0, 1.0), 1,
-                   vec4(cl, 2.1, 0.0, 1.0 - 0.5 * storm), vec3(org.x, 0.0, 0.35),
-                   vec2(0.2, 0.55), vec2(0.4, 0.95), vec4(mix(0.35, 0.7, medh), mix(0.7, 1.25, medh), mix(1.0, 1.3, grow), med), detail > 0.0 && td_view_m < 12000.0 ? 3 : 2,
-                   depth, strength, storm, spread, bulge, sdir, stretch, org.z, mix(1.25, 1.85, fk), best);
-        td_cu_size(qs, z, 3200.0, mat2(0.8196, 0.5729, -0.5729, 0.8196), 2,
-                   vec4(cl, 2.2, 0.04 + 0.4 * tower, 1.0), vec3(org.x, 0.45, 0.0),
-                   vec2(0.18, 0.58), vec2(0.3, 1.0), vec4(mix(0.42, 0.75, medh), mix(0.8, 1.35, medh), mix(1.0, 2.0, grow), med), 3,
-                   depth, strength, storm, spread, bulge, sdir, stretch, org.z, mix(1.25, 2.7, fk), best);
-        // (the large ones follow the weather's cover, swung, but not where rows and rings only
-        // gather it: there the walls are of middling clouds, the biggest where cells meet)
-        float cw = cl / max(org.x, 1.0);
-        td_cu_size(qs, z, 9000.0, mat2(0.2963, 0.9551, -0.9551, 0.2963), 3,
-                   vec4(cw, 1.6, -0.35 + 0.25 * storm + 0.5 * org.w, max(large, smoothstep(0.35, 0.8, cw))), vec3(0.0),
-                   vec2(0.22, 0.6), vec2(0.6, 1.0), vec4(mix(0.45, 0.75, med), mix(0.85, 1.3, med), mix(1.0, 2.0, grow), med), 4,
-                   depth, strength, storm, spread, bulge, sdir, stretch * 0.5, 0.0, mix(1.0, 1.5, fk), best);
+    bool heaps = td_has_heaps();
+    float strength = td_saturate(cl * 1.2);
+    // high cover: the clouds swell, so they merge (where the weather's cover is high, not where streets or
+    // cells only gather it)
+    float spread = 0.6 * smoothstep(0.4, 1.0, min(cl, cover * 1.15));
+    // the large clouds come in some regions and not in others (and where open cells meet)
+    float large = max(td_lstep(0.35, 0.75, nn.x), max(org.w, storm));
+    vec2 sdir = mix(up, low_dir, smoothstep(0.0, 0.5, org.z));
+    float sl = length(sdir);
+    sdir = sl > 0.05 ? sdir / sl : low_dir;
+    // how tall for their width: small clouds stay squat (humilis), middling ones grow about half as tall
+    // as wide and more (mediocris), and where the air lets them tower the bigger ones grow as tall as wide
+    // and taller (congestus); shallow air keeps them all squat
+    float grow = sqrt(tower);
+    float fk = smoothstep(0.15, 0.85, cl);
+    float med = smoothstep(500.0, 1800.0, depth), medh = sqrt(med);
+    // (the large ones follow the weather's cover, swung, but not where rows and rings only gather it:
+    // there the walls are of middling clouds, the biggest where cells meet)
+    float cw = cl / max(org.x, 1.0);
+    float cap = td_cap_g, depth_hi = td_depth_hi, far_a = 1.0 - smoothstep(75000.0, 100000.0, td_ray_m);
+    vec3 low_ray = td_ray_q;
+    int seen = 0;
+    for (int i = 0; i < 10; i++) {
+        // (one call for all the sizes: compilers copy a function into every place that calls it. Along a ray first the
+        // sizes that may begin here, then those that would hold up its next stride)
+        int k = i % 5;
+        bool a = k == 0, b = k == 1, t = k >= 3, t2 = k == 4;
+        if (i > 4 && !skip) break;
+        if ((t ? tuft <= 0.0 : cl <= 0.0) || (seen >> k & 1) == 1) continue;
+        if (skip && (i < 5 ? td_free[k] > td_ray_m : td_free[k] - td_ray_m > td_heap_near)) continue;
+        seen |= 1 << k;
+        td_ray_q = t ? td_ray_d : low_ray;
+        td_depth_hi = t ? 0.0 : depth_hi;
+        td_cu_lean = t ? vec2(0.0) : lean;
+        float near0 = td_heap_near;
+        td_heap_near = 1e4;
+        td_heap_in = false;
+        if (t) { td_cap_g = -1e4; cap = max(cap, td_cap_g); }
+        float was = best.x;
+        // (the smallest, a few hundred metres wide, are left out where they are under some two pixels: a ray along the horizon
+        // crossed hundreds of their cells)
+        if (a && far_a <= 0.0) { td_heap_near = near0; if (skip) td_free[0] = 1e9; continue; }
+        td_cu_size(t ? qt : qs, t ? zt : z, a ? 1100.0 : (b ? 3200.0 : (t ? (t2 ? 1900.0 : 640.0) : 9000.0)),
+                   a || t ? mat2(1.0, 0.0, 0.0, 1.0) : (b ? mat2(0.8196, 0.5729, -0.5729, 0.8196) : mat2(0.2963, 0.9551, -0.9551, 0.2963)), k + 1,
+                   a ? vec4(cl, 2.1, 0.0, 1.0 - 0.5 * storm)
+                     : (b ? vec4(cl, 2.2, 0.04 + 0.4 * tower, 1.0)
+                          : (t ? vec4(tuft, 2.2, t2 ? -0.35 : 0.0, 1.0) : vec4(cw, 1.6, -0.35 + 0.25 * storm + 0.5 * org.w, max(large, smoothstep(0.35, 0.8, cw))))),
+                   a ? vec3(org.x, 0.0, 0.35) : (b ? vec3(org.x, 0.45, 0.0) : vec3(0.0)),
+                   a ? vec2(0.1, 0.42) : (b ? vec2(0.15, 0.42) : (t ? (t2 ? vec2(0.1, 0.34) : vec2(0.1, 0.44)) : vec2(0.18, 0.42))),
+                   a ? vec3(mix(0.55, 0.8, medh), mix(0.95, 1.3, medh), 1.0)
+                     : (b ? vec3(mix(0.62, 0.95, medh), mix(1.05, 1.7, medh), mix(1.0, 1.5, grow))
+                          : (t ? vec3(mix(0.55, 0.7, castl), mix(0.9, 1.7, castl), mix(1.0, 1.4, castl))
+                               : vec3(mix(0.62, 1.0, med), mix(1.05, 1.8, med), mix(1.0, 1.6, grow)))),
+                   t ? mix(320.0, 1100.0, castl) : depth, t ? 1.0 : strength, t ? 0.0 : storm, t ? 0.0 : spread, sdir, k == 2 ? 0.12 : 0.25,
+                   t ? 1.0 : (a ? far_a * mix(1.0, 1.3, fk) : mix(1.0, b ? 1.5 : 1.25, fk)), a ? ck : (b ? 0.6 * ck : 0.0), px, heaps, best);
+        if (skip) td_free[k] = td_heap_in ? -1.0 : td_ray_m + td_heap_near;
+        td_heap_near = min(td_heap_near, near0);
+        if (best.x > was) { td_heap_z = t ? zt : z; td_heap_q = t ? qt : q; }
+        if (t) td_cap_g = -1e4;
+        cap = max(cap, td_cap_g);
     }
-    // (the sides and top billow; the base is cut off square below them all, a plane with a sharp,
-    // lobed edge, not a skirt tapering away to nothing, which a ray could only graze)
-    float side = best.x;
-    // (near its edge the base frays upwards in notches some hundreds of metres across, so a base
-    // seen edge-on is a broken line, not a ruler-straight rim)
-    float rim = 1.0 - smoothstep(0.0, 0.25 * best.z, side);
-    if (rim > 0.0 && z < 160.0) zb -= min(120.0, 0.25 * best.z) * rim * (detail > 0.0 ? td_noise2(qs / 300.0, 13) : 0.5);
-    best.x = min(best.x, zb);
-    // (how far inside, in its own size, for the march)
-    td_cloud_x = best.x / best.z;
-    td_cloud_r = best.z;
-    td_cloud_sd = best.x;
-    // (a pileus' cap: smooth, thin, apart from the tower; its own surface for the march)
-    // (thin, about optical depth 2 to 4 through: a hood the tower's top shows through a little)
-    float cap = td_saturate(td_cap_g / max(12.0, 1.5 * max(0.0019 * td_view_m + 0.3, td_pixel_m))) * 0.4;
-    if (td_cap_g > -1e3) {
-        // (the march steps finely through it, as through a heap's surface: a thin cap a coarse step
-        // would hit or miss by chance)
-        td_cloud_x = max(td_cloud_x, td_cap_g / max(td_cloud_r, 1.0));
-        td_cloud_sd = max(td_cloud_sd, td_cap_g);
+    td_cap_g = cap;
+}
+
+/*
+    How much of the altocumulus at height hm stands as separate heaps, for td_convective: x how much of the sky they fill
+    (0: none), y how much they grow into turrets (castellanus), 0..1. The rest is rafts of cells (td_mid_cloud).
+*/
+float td_tuft_share(vec4 w, vec4 l, out float castl) {
+    vec4 air = td_air();
+    // mid-level instability: from the air over the player, and where the cell's cumulus tower through the
+    // middle levels
+    float tower = smoothstep(0.3, 0.55, w.g) * (1.0 - smoothstep(0.6, 0.8, w.g));
+    castl = max(smoothstep(4.0, 3.0, air.x) * smoothstep(0.55, 0.8, air.y), 0.8 * tower) * (1.0 - smoothstep(0.6, 0.92, l.g));
+    return td_has_heaps() ? max(smoothstep(0.1, 0.5, castl), smoothstep(0.42, 0.3, l.g)) : 0.0;
+}
+// (z: metres to where the nearest could be, from outside their layer)
+vec4 td_tufts(vec2 q, float hm, vec4 w, vec4 l) {
+    float zt = hm - td_mid_base_m();
+    if (l.g < 0.02) return vec4(0.0, 0.0, 1e4, 0.0);
+    float castl, share = td_tuft_share(w, l, castl);
+    if (share < 0.02) return vec4(0.0, 0.0, 1e4, 0.0);
+    float top = mix(420.0, 1200.0, castl), out_m = max(-zt, zt - top);
+    if (out_m > 0.0) {
+        if (td_skip && !td_light_march) out_m = (zt < 0.0) == (td_ray_d.y > 0.0) ? out_m / max(abs(td_ray_d.y), 1e-3) : 1e4;
+        return vec4(0.0, castl, out_m + 1.0, 0.0);
     }
-    td_sky_vis = 1.0;
-    if (td_cloud_x < -0.22) {
-        td_inscatter = 1.0;
-        td_base = vec2(1.0, 0.0);
-        return cap;
-    }
-    float coarse = smoothstep(-0.12, 0.4, td_cloud_x);
-    float hh = best.y;
-    float body;
-    float wall = side;      // metres inside its (billowed) sides, the base left out
-    float lobe_l = 0.6;     // 0 deep in a crease .. 1 on the round top of a bulge
-    float lee = 0.0;        // 1 on a big cloud's lobe face turned from the sun
-    // the billows: all octaves near; far away the coarse lobes still, on clouds big enough to show
-    // them (a storm's tower 100 km off), not on small ones (they would only shimmer)
-    bool trunk_k = abs(best.z - 1601.0) < 0.5;
-    float det = max(detail, td_far_detail * smoothstep(0.012, 0.035, (trunk_k ? 4000.0 : best.z) / max(td_view_m, 1.0)));
-    // about a pixel here (metres)
-    float px = max(0.0019 * td_view_m + 0.3, td_pixel_m);
-    if (det > 0.0) {
-        vec3 p3 = vec3(qs.x, z, qs.y);
-        // billows in proportion to the cloud: small for a small cumulus, broad on a tower; on a
-        // storm's trunk lobes the size of a big tower's near, coarser far away (where those
-        // would be under a pixel: a far storm's crown still shows its lobes)
-        // (on a tower no broader than about its own radius: a billow the tower's width, pushing in all
-        // round at one height, pinched it into a stack of two or three balls, a snowman; clouds-v4)
-        float b1 = clamp(best.z * mix(1.4, 0.85, tower), 240.0, mix(1500.0, 2000.0, tower));
-        if (trunk_k) b1 = clamp(16.0 * px, 2600.0, 5000.0);
-        vec4 da = td_detail_noise(p3 / b1);
-        // the cauliflower: round bulges, each octave about half as big again as the next, each
-        // pushing the surface out or in by about half its own size (bulges on bulges, sharp creases
-        // between: a crisp outline, never a froth of specks); an octave fades out as it shrinks
-        // to a couple of pixels (it would only sparkle), the finest only near
-        vec3 sa = (0.25 * b1) * vec3(1.0, 0.5, 0.25);
-        vec3 wa = smoothstep(vec3(2.0), vec3(5.0), sa / px) * det;
-        // (on a storm's trunk the smallest of these octaves only near: lobes on lobes some hundreds of
-        // metres across all over a wall kilometres high read as pumice, a rock's pitted face)
-        if (trunk_k) { wa = smoothstep(vec3(4.0), vec3(10.0), sa / px) * det; wa.z *= 0.4; }
-        vec3 ra = 1.0 - (1.0 - da.rgb) * (1.0 - da.rgb);
-        float disp = dot((ra - 0.62) * sa, wa);
-        float fine_w = detail > 0.0 ? smoothstep(2.0, 5.0, 0.29 * sa.x / px) : 0.0;
-        // (on a storm's trunk the finest only close by: further off its creases are narrower than
-        // the light can reach into, dark pock-marks on the sunlit wall)
-        if (trunk_k) fine_w *= smoothstep(6.0, 14.0, 0.29 * sa.x / px);
-        float wisp = da.a;
-        if (fine_w > 0.0) {
-            vec4 db = td_detail_noise(p3 / (b1 * 0.29) + 0.37);
-            vec3 sb = 0.29 * sa;
-            vec3 rb = 1.0 - (1.0 - db.rgb) * (1.0 - db.rgb);
-            disp += dot((rb - 0.62) * sb, smoothstep(vec3(2.0), vec3(5.0), sb / px)) * fine_w;
-            wisp = mix(wisp, da.a * 0.55 + db.a * 0.45, fine_w);
-        }
-        // (where two clouds meet, each billowed at its own scale, the billows die away towards
-        // the surface between them, so that one cloud's lobes do not end against the other's in
-        // a wall, a cut-off end or a plate)
-        disp *= smoothstep(0.0, 0.25 * b1, side - td_cu_g2);
-        disp = min(disp, 0.8 * td_cu_room);
-        lobe_l = smoothstep(-0.45, 0.25, disp / sa.x);
-        // (on a storm's trunk, a lobe's face turned from the sun is shaded: where the billows push
-        // further out a little way towards the sun than here, this point lies in their lee; the
-        // light march sees the shapes too coarsely for that, so it would only add grain)
-        if (detail > 0.0 && trunk_k && td_sun.y > 0.0 && wa.x > 0.0) {
-            vec4 dsun = td_detail_noise((p3 + td_sun * (0.3 * b1)) / b1);
-            vec3 rs = 1.0 - (1.0 - dsun.rgb) * (1.0 - dsun.rgb);
-            lee = smoothstep(-0.25, 0.6, rs.r - ra.r) * wa.x;
-        }
-        // the sides billowed right down to the base (a little less low down), so the base's edge
-        // is lobed, not a smooth lens; the base itself flat, fraying into wisps a few tens of
-        // metres deep
-        wall = side + disp * mix(0.65, 1.0, smoothstep(0.0, 0.3, hh));
-        float inside = min(wall, zb + (wisp - 0.55) * 60.0 * det);
-        // crisp: from clear to dense within a few metres, never sharper than about two pixels
-        // (sharper, the edge only sparkles from frame to frame)
-        float ramp = max(7.0, mix(2.2, 1.8, smoothstep(600.0, 1000.0, best.z)) * px);
-        body = td_saturate(inside / ramp);
-        td_cloud_sd = inside - 0.5 * ramp;
-    } else {
-        // (the billows' mean, so that the coarse cloud, for the light and the shadows and far
-        // away, is as big as the billowed one)
-        float ramp = max(0.12 * best.z, 1.3 * px);
-        body = td_saturate(best.x / ramp + 0.2);
-        td_cloud_sd = best.x - 0.3 * ramp;
-    }
-    // a cloud only a pixel or so across is drawn as its mean over the pixel: soft, and thin enough
-    // that it dims what lies behind about as much as the share of the pixel it covers (point
-    // samples of it, full or empty from pixel to pixel, are a static of hard white specks)
-    // (not for the light's march, whose long steps see shapes blurred to their length through a far
-    // "pixel": a heap a kilometre or two across then lost nine tenths of its optical depth, and the base
-    // and the shaded side of a big cloud were lit through it nearly as by the open sun; clouds-v4)
-    float sub = td_light_march ? 0.0 : 1.0 - smoothstep(1.0, 4.0, best.z / px);
-    if (sub > 0.0) {
-        float thin = min(1.0, 2.0 / (TD_CLOUD_EXTINCTION * max(best.z, 100.0)));
-        body = mix(body, 0.5 * smoothstep(-0.2, 0.2, td_cloud_x), sub) * pow(thin, sub);
-    }
-    // light scattered onward: dark creases and a darker base (its lowest hundred metres or so,
-    // not a band of a tall cloud's height), bright domed tops
-    float depth_p = 0.05 + pow(td_saturate(coarse), mix(0.5, 2.0, smoothstep(0.3, 0.85, hh)));
-    depth_p = mix(depth_p, 1.0, 0.5) * mix(0.55, 1.0, lobe_l);
-    // the base: darkest under the thick middle of a tall cloud (little light comes through it, and
-    // the ground below lies in its shadow), lighter towards the rim, where light leaks in from the
-    // sides, and under a thin cloud; mottled where the turrets above are thicker or thinner
-    float top_m = z / max(hh, 1e-3);
-    float bh = min(0.16 * top_m, 140.0);
-    float vertical_p = 1.0;
-    td_base = vec2(1.0, 0.0);
-    if (z < bh + 20.0) {
-        float under = smoothstep(0.0, 0.6, side / max(best.z, 1.0)) * smoothstep(150.0, 1800.0, top_m)
-                    * (detail > 0.0 ? mix(0.7, 1.2, td_noise2(qs / 520.0, 14)) : 0.95);
-        float vfloor = mix(0.5, 0.1, td_saturate(under));
-        vertical_p = pow(td_saturate(td_remap(z, 0.0, bh, vfloor, 1.0)), 0.8);
-        // (only the base itself, under the cloud: its sides are lit down to the base as the light
-        // finds them, not banded dark along their foot, a plate under every cloud)
-        vertical_p = mix(1.0, vertical_p, smoothstep(15.0, 90.0, wall));
-        float near_base = 1.0 - smoothstep(20.0, bh + 20.0, z);
-        td_base = vec2(mix(1.0, 0.35, td_saturate(under) * near_base), near_base);
-    }
-    td_inscatter = mix(1.0, td_saturate(depth_p) * vertical_p, 0.6);
-    // (which way its surface faces, from where in the heap it lies: flanks below about half its height,
-    // rounding over into the top above; the lobes' tops face up, the creases sideways)
-    td_sky_vis = mix(0.55, 1.0, smoothstep(0.45, 0.95, hh) * mix(0.6, 1.0, lobe_l));
-    // (a storm's trunk: its sunlit wall a little dimmer, its creases darker again, so its lobes
-    // stand out on it; at full strength the wall is far past the eye's (the tonemap's) white, and
-    // the creases between the lobes barely show)
-    // (gently: deep, dark creases all over it made the wall a crag)
-    if (trunk_k) td_inscatter *= mix(0.68, 0.92, smoothstep(0.1, 0.9, lobe_l));
-    td_inscatter *= 1.0 - 0.3 * lee;
-    if (cap > body) { td_inscatter = 1.0; td_sky_vis = 1.0; td_base = vec2(1.0, 0.0); td_cloud_sd = max(td_cloud_sd, td_cap_g); }
-    return max(body, cap);
+    vec2 qm = q + (uCloudDriftXZ - uCloudDriftMidXZ) * td_mpb();
+    float patch_k = td_noise2(qm / 21000.0, 13) * 0.4 + td_noise2(qm / 5200.0, 22) * 0.35 + td_noise2(qm / 1700.0, 23) * 0.25;
+    float k = td_saturate(l.g * share * mix(0.0, 3.0, smoothstep(0.38, 0.68, patch_k)));
+    // (turrets stand in lines on a common base)
+    vec2 wd = td_upper_dir();
+    k *= mix(1.0, 1.5 * smoothstep(0.42, 0.62, td_noise2(vec2(dot(qm, wd) / 15000.0, dot(qm, vec2(-wd.y, wd.x)) / 2700.0), 25)), 0.85 * castl);
+    return vec4(k, castl, k > 0.0 ? 1e4 : 300.0, 0.0);
 }
 
 /*
     The low cloud and the towers at q (metres, moving with the clouds), height hm (metres above
     sea level), under grid cell w with layers l, read at world xz (blocks): heaped cloud
     (td_convective), stratocumulus as a layer of closed cells, stratus and nimbostratus as a sheet;
-    arranged by the grid's organisation (td_organise).
+    arranged by the grid's organisation (td_organise); and, tufts, the heaps of the middle layer.
 */
-float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
+float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail, bool tufts) {
     float cover = w.r;
-    td_inscatter = 1.0;
-    td_sky_vis = 1.0;
-    td_base = vec2(1.0, 0.0);
-    if (cover < 0.01) return 0.0;
     float base = td_base_m();
+    float z = hm - base;
+    float px = max(0.0019 * td_view_m + 0.3, td_pixel_m);
     // drizzle falls from a low stratus deck: where it drizzles under a sheet, the deck's underside is
     // a little darker (the drizzle reads as coming from it, not from a veil of middle cloud)
     // (the base stays where it is: the march and the rain shafts find the deck by td_base_m's plane)
@@ -1248,30 +1359,17 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
                   * smoothstep(0.6, 0.92, l.r) * (1.0 - smoothstep(0.25, 0.6, w.g));
     float span = td_tropo_m() - base;
     float depth = max(w.g * span, 150.0);
-    // a storm's trunk stands to the tropopause wherever the tops pass its threshold (the grid's tops
-    // fall off round a storm over a cell or two: on the coarse far page that would round the
-    // tower off into a cone well under its anvil)
-    float tdepth = w.g > 0.5 ? span * mix(w.g, 0.97, smoothstep(0.56, 0.7, w.g)) : depth;
-    float z = hm - base;
     // (the billows on the highest tops reach a little above the depth)
     // (a moist layer above towering cumulus: pileus caps over the rising towers, td_cu_size. The layer
     // must be within a few hundred metres' lift of saturation, about 90 % and more, or a middle layer
     // of some extent must stand there: at 72 % the air lifted over a tower stays clear)
     td_pileus_k = smoothstep(0.32, 0.42, w.g) * (1.0 - smoothstep(0.58, 0.66, w.g))
                 * max(smoothstep(0.3, 0.6, l.g), smoothstep(0.88, 0.97, td_air().y));
-    float zclip = max(depth, tdepth) * 1.06 + 60.0 + (td_pileus_k > 0.0 ? 450.0 : 0.0);
-    // (near a storm the flanking line's towers stand taller than the tops here: up to 0.68 of the span;
-    // they are clipped to their own depth below, not cut off flat at these tops)
-    float zclip0 = w.g > 0.2 ? max(zclip, 0.72 * span) : zclip;
-    if (z < 0.0 || z > zclip0) { td_cloud_sd = min(z, zclip0 - z); return 0.0; }
-    // (a layer is thinner than heaps in the same air: stratocumulus a few hundred metres, as the
-    // weather reckons a layer's depth, deeper where it rains; the heaps among it rise above it,
-    // and from below its gaps show at a slant, not only overhead)
-    float ldepth = min(depth, 300.0 + 500.0 * cover + 3200.0 * w.b * cover);
-    float h = z / ldepth;
+    float capm = td_pileus_k > 0.0 ? 450.0 : 0.0;
     float form = l.r;
-    float tower = smoothstep(0.25, 0.6, w.g);       // vertical growth: congestus and cumulonimbus
     float storm = smoothstep(0.5, 0.85, w.g);
+    // vertical growth: congestus and cumulonimbus (not out of the rain sheet of a front, deep as it is)
+    float tower = smoothstep(0.25, 0.6, w.g) * (1.0 - smoothstep(0.6, 0.9, form) * (1.0 - storm));
     float heaped = max(1.0 - smoothstep(0.2, 0.55, form), tower);
     float st = smoothstep(0.6, 0.92, form) * (1.0 - tower);   // a smooth sheet
     float sc = max(0.0, 1.0 - heaped - st);                   // a lumpy layer between
@@ -1285,168 +1383,166 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
     vec4 org = vec4(1.0, 1.0, 0.0, 0.0);
     td_row_o = vec2(0.0, 1.0);
     vec2 wind = uWindVector;
-    vec4 o = td_anvils(xz);
-    if (o.g + o.b + o.a > 0.01) {
-        wind = td_wind(xz);
-        org = td_organise(q, xz * td_mpb(), o, wind, depth, base);
-    }
-
-    float d = 0.0;
-    if (heaped > 0.01) {
-        // a storm's trunk: where the weather's cloud tops stand high (above about 0.6 of the way to
-        // the tropopause) one massive tower rises from the base into the anvil, its walls along
-        // that contour of the tops (metres inside it, from their slope), flaring a little as it
-        // meets the anvil; the heaped clouds round it stay lower (towers stepping up to it; and on
-        // the coarse far page, where the tops slope over a whole 5 km cell, not a cone of them)
-        vec2 trunk = vec2(-1e4, 0.0);
-        float cdepth = depth;
-        if (w.g > 0.2) {
-            float e = 700.0 / td_mpb();
-            vec2 gr = vec2(td_sample(xz + vec2(e, 0.0)).g, td_sample(xz + vec2(0.0, e)).g) - w.g;
-            float gl = length(gr);
-            float slope = max(gl / 700.0, 1.5e-5);                          // per metre
-            float thr = 0.62 - 0.08 * smoothstep(0.55, 0.9, z / span);
-            // (metres out from the trunk's wall, and whether a storm stands within 12 km)
-            float out_m = max((thr - w.g) / slope, 0.0);
-            // (clouds-v4: a storm must really stand there, its tops past 0.55 some kilometres up the slope:
-            // the slope alone, carried on 12 km, made any smooth rise of the tops a storm's flank, and a
-            // congestus field's edge sprouted towers 6 km deep cut off flat at the column's top)
-            vec2 gdir = gl > 1e-5 ? gr / gl : vec2(0.0);
-            float probe = max(td_sample(xz + gdir * (4000.0 / td_mpb())).g, td_sample(xz + gdir * (9000.0 / td_mpb())).g);
-            float near_s = smoothstep(0.55, 0.7, min(w.g + slope * 12000.0, max(w.g, probe) + 0.1))
-                         * (1.0 - smoothstep(12000.0, 16000.0, out_m));
-            if (w.g > 0.45 || (w.g > 0.3 && td_edge_fade(td_near_uv(xz)) < 1.0)) {
-                float T = max(depth, tdepth);
-                // the trunk is a cluster of towers some kilometres across (three to five in a
-                // storm), merged: its wall bulges out round each and draws in between them, and
-                // each is domed, lower away from its middle, some standing taller than others
-                vec4 f1v = td_cells(q / 3500.0, 71, 1.0);
-                float f1 = f1v.x;
-                // (only round a storm's core, where the tops 2.5 km further in stand well above
-                // the threshold: a lesser tower that only just reaches it stays a heap of the
-                // lattice's, not a thin column)
-                float g_in = gl > 1e-5 ? td_sample(xz + gr / gl * (2500.0 / td_mpb())).g : w.g;
-                float firm = smoothstep(thr + 0.04, thr + 0.12, g_in);
-                // and up its walls the rising thermals bulge out, a few kilometres each, stacked
-                // one over another with deep creases between (the outline a heap of rounded towers,
-                // not one smooth bell; their shadows on each other give the tower its relief)
-                vec4 tb = td_detail_noise(vec3(q.x, z * 0.75, q.y) / 11000.0 + 0.53);
-                float bub = 1.0 - (1.0 - tb.r) * (1.0 - tb.r);
-                float side = (w.g - thr) / slope + 1500.0 * (0.45 - f1) + (bub - 0.62) * 1500.0 - 2500.0 * (1.0 - firm);
-                // (each tower's top domed, its thermals pushing up through it too, and rounded off
-                // into its wall over about a seventh of its height: no flat shelves; the whole
-                // trunk's crown lower towards its walls, a dome, not a lid)
-                float topd = T * (mix(0.84, 1.0, f1v.w) - 0.5 * min(f1 * f1, 0.4) + 0.12 * (bub - 0.62)
-                                  - 0.1 * (1.0 - smoothstep(0.0, 6000.0, (w.g - thr) / slope))) - z;
-                float kt = 0.15 * T;
-                float ht = td_saturate(0.5 + 0.5 * (topd - side) / kt);
-                trunk = vec2(mix(topd, side, ht) - kt * ht * (1.0 - ht), z / T);
-                // round it the heaps stay lower (no legs of their own beside it)
-                float near_t = smoothstep(0.0, 0.25, w.g + slope * 3000.0 - thr) * (1.0 - smoothstep(thr - 0.04, thr, w.g));
-                cdepth = depth * (1.0 - 0.55 * near_t);
-            }
-            // the flanking line's towers: upshear of a storm (one stands downwind within 10 km),
-            // where the weather's tops pass 0.43 of the span, each a tower of its own as tall as
-            // the tops there, its wall along that contour (not a heap of the lattice's that
-            // stops short of them)
-            if (trunk.x < -2000.0 && w.g > 0.4 && w.g < thr) {
-                vec2 ud = td_upper_dir() / td_mpb();
-                float ahead = max(td_sample(xz + ud * 5000.0).g, td_sample(xz + ud * 10000.0).g);
-                float fk = smoothstep(0.58, 0.66, ahead);
-                if (fk > 0.0) {
-                    float f1f = td_cells(q / 3000.0, 73, 1.0).x;
-                    float sidef = (w.g - 0.43) / slope + 600.0 * (0.45 - f1f) - 3000.0 * (1.0 - fk);
-                    trunk = vec2(min(sidef, depth * (1.0 - 0.25 * min(f1f * f1f, 0.45)) - z), z / depth);
-                }
-            }
-            // except upshear (the side the wind aloft comes from): there the flanking line, big
-            // towers a few kilometres across stepping up to the trunk, about 0.35, 0.5 and 0.7
-            // of its height 12, 8 and 4 km out
-            float upshear = gl > 1e-5 ? smoothstep(0.1, 0.6, dot(gr / gl, td_upper_dir())) : 0.0;
-            float fl = upshear * near_s;
-            if (fl > 0.0) {
-                float flank = 0.95 * span * mix(0.72, 0.33, smoothstep(3000.0, 12000.0, out_m));
-                cdepth = mix(cdepth, max(depth, flank), fl);
-                org.w = max(org.w, 0.9 * fl);
-            }
+    bool low = cover >= 0.01 && z > 0.0 && z < max(depth * 1.06 + 60.0 + capm, w.g > 0.2 ? 0.72 * span : 0.0);
+    if (low) {
+        vec4 o = td_anvils(xz);
+        if (o.g + o.b + o.a > 0.01) {
+            wind = td_wind(xz);
+            org = td_organise(q, xz * td_mpb(), o, wind, depth, base);
         }
-        float zc2 = max(zclip, cdepth * 1.06 + 60.0 + (td_pileus_k > 0.0 ? 450.0 : 0.0));
-        if (z > zc2 && trunk.x < -2000.0) { td_cloud_sd = zc2 - z; return 0.0; }
-        d = td_convective(q, z, cdepth, c_h, tower, storm, detail, org, td_dir_of(wind), trunk);
     }
-    float ins = td_inscatter;
-    if (sc + st > 0.01 && c_l > 0.005 && h < 1.25) {
+    // upshear of a storm (the side the wind aloft comes from) stands its flanking line, towers a few
+    // kilometres across stepping up to it, about 0.35 to 0.6 of its height from 14 km out in; the heaps close
+    // round its core and in its lee stay low
+    float cdepth = depth;
+    td_stride_cap = 1e5;
+    td_depth_hi = 0.0;
+    if (low && td_storm_r > 0.0) {
+        vec2 so = (xz - td_storm_c) * td_mpb();
+        float sl = max(length(so), 1.0), out_m = sl - td_storm_r;
+        float upshear = smoothstep(0.1, 0.7, -dot(so / sl, td_upper_dir()));
+        if (out_m < 18000.0) {
+            // (strides of a few kilometres, for as deep as the clouds may be so far on)
+            td_stride_cap = 2500.0;
+            td_depth_hi = span * mix(0.3, 1.0, smoothstep(2000.0, 12000.0, out_m + td_stride_cap));
+            if (out_m < 16500.0) td_depth_hi = max(td_depth_hi, span * mix(0.6, 0.33, smoothstep(2000.0, 11000.0, out_m - td_stride_cap)));
+        }
+        float fl = upshear * (1.0 - smoothstep(10000.0, 14000.0, out_m));
+        cdepth = min(cdepth, span * mix(0.3, 1.0, smoothstep(2000.0, 12000.0, out_m)));
+        if (fl > 0.0) {
+            cdepth = mix(cdepth, max(cdepth, span * mix(0.6, 0.33, smoothstep(2000.0, 11000.0, out_m))), fl);
+            org.w = max(org.w, 0.9 * fl);
+        }
+    }
+    float ztop_h = cdepth * 1.06 + 60.0 + capm;
+    vec3 best = vec3(-1e4, 0.0, 1000.0);
+    td_cap_g = -1e4;
+    td_heap_near = 1e4;
+    td_heap_v = vec3(1.0, 0.5, 0.0);
+    td_heap_z = z;
+    td_heap_q = q;
+    // (over the tops here nothing but the storm: down to them is the way to the nearest)
+    bool heaps = low && heaped > 0.01 && z <= ztop_h && !td_storm_only && td_storm_b.x < 200.0;
+    if (cover >= 0.01 && !heaps && z > ztop_h) {
+        td_heap_near = max(z - ztop_h, 1.0);
+        if (td_skip && !td_light_march) td_heap_near = td_ray_d.y < 0.0 ? td_heap_near / max(-td_ray_d.y, 1e-3) : 1e4;
+    }
+    // altocumulus floccus and castellanus: tufts and turrets, small heaps at the middle layer's height
+    vec4 tf = tufts && !td_storm_only ? td_tufts(q, hm, w, l) : vec4(0.0, 0.0, 1e4, 0.0);
+    if (heaps || tf.x > 0.0)
+        td_convective(q, z, cdepth, c_h, tower, storm, org, td_dir_of(wind), heaps,
+                      q + (uCloudDriftXZ - uCloudDriftMidXZ) * td_mpb(), hm - td_mid_base_m(), tf.x, tf.y, px, best);
+    td_heap_near = min(min(td_heap_near, td_storm_near), tf.z);
+    if (td_storm_b.x > best.x) { best = td_storm_b; td_heap_v = td_storm_v; td_heap_z = z; td_heap_q = q; }
+    float d = td_heap_body(best, td_heap_q, td_heap_z, detail, px);
+    if (low && sc + st > 0.01 && c_l > 0.005) {
+        // the layer: stratocumulus, a sheet of closed cells grown in the same model as the heaps (a moist layer cooled
+        // from its top: uCloudCellsTex B, evened out so that the share of it above 1 - c is c), as many of them
+        // as the cover asks for, thickest in their middles; stratus and nimbostratus, a sheet whose thickness
+        // changes over kilometres. Both have a surface a ray can stride to, as the heaps have
+        // (a layer is thinner than heaps in the same air: stratocumulus a few hundred metres, as the
+        // weather reckons a layer's depth, deeper where it rains; the heaps among it rise above it,
+        // and from below its gaps show at a slant, not only overhead)
+        float ldepth = min(depth, 300.0 + 500.0 * cover + 3200.0 * w.b * cover);
         float lc = min(c_l * org.y, 1.0);
-        float shape = 0.0;
-        float mid = 1.0;
+        // (over tens of kilometres the seams open and close, and the cover swings: here a solid deck with only
+        // darker seams, there cells standing apart, or none)
+        float open_m = smoothstep(0.25, 0.75, td_noise2(mat2(0.8, 0.6, -0.6, 0.8) * q / 17000.0, 23) * 0.7
+                                            + td_noise2(mat2(0.28, -0.96, 0.96, 0.28) * q / 7000.0, 24) * 0.3);
+        float lcm = td_saturate(lc + (0.5 - open_m) * 0.9 * min(lc, 1.0 - lc) + 0.04 * smoothstep(0.85, 1.0, lc));
+        float v = 0.5, v2 = 0.5;
         if (sc > 0.01) {
-            // closed cells: rounded cells 1 to 3 km across, domed, some thicker than others, with
-            // thin clear seams between (wider where the cover is less); as many of them as the
-            // cover asks for, the rest of the sky clear
-            // (over tens of kilometres the seams open and close, and the cover swings: here a solid
-            // deck with only darker seams, there cells standing apart, or none)
-            vec2 bend = td_noise2x2(q / 6000.0, 21) - 0.5;
-            float open_m = smoothstep(0.25, 0.75, td_noise2(mat2(0.8, 0.6, -0.6, 0.8) * q / 17000.0, 23) * 0.7
-                                                + td_noise2(mat2(0.28, -0.96, 0.96, 0.28) * q / 7000.0, 24) * 0.3);
-            // lumpy, wavy walls (leaning with height), and lumps on the tops
-            vec4 sw = td_shape(vec3(q.x, z * 0.6, q.y) / 3800.0 + 0.19);
-            vec4 c = td_cells(q / 1900.0 + bend * 0.6 + (sw.gb - 0.5) * 0.45, 22, 0.8);
-            float gap = mix(0.06, -0.04, smoothstep(0.6, 1.0, lc)) * (1.0 + 0.6 * bend.x) * mix(0.3, 1.5, open_m);
-            // rounded cells, thinning towards the walls between them and into the corners
-            mid = min(smoothstep(gap, gap + 0.45, c.y), smoothstep(1.2, 0.45, c.x));
-            // each a pillow, thickest in its middle, some higher than others: domed on top, its
-            // underside flatter (a lumpy base, not a lens)
-            float vv = 2.0 * max(h, 0.0) / (mix(0.6, 1.0, c.w) * (0.8 + 0.4 * sw.r)) - 1.0;
-            vv *= vv < 0.0 ? 0.6 : 1.0;
-            float cell = max(smoothstep(0.0, 0.15, mid - 0.8 * vv * vv), 0.55 * (1.0 - open_m) * (1.0 - vv * vv));
-            // (each cell there or not by its own hash, as many as the local cover asks for (a few
-            // more where seams open between them): in a broken layer the gaps are whole cells
-            // missing, which show from below at a slant too, not only seams overhead)
-            float lcm = td_saturate(lc + (0.5 - open_m) * 0.9 * min(lc, 1.0 - lc));
-            cell *= smoothstep(c.w - 0.08, c.w + 0.08, lcm * mix(1.3, 1.7, open_m));
-            shape = cell * sc;
+            v = td_cells_tap(q, 23000.0, px).b;
+            v2 = td_cells_tap(mat2(0.8, 0.6, -0.6, 0.8) * q, 17000.0, px).g;
         }
-        float stm = 0.5;
-        if (st > 0.01) {
-            vec4 s = td_shape_nt(vec3(q.x, z + 1777.0, q.y) / 26000.0, q / 70200.0);
-            shape += (0.72 + 0.28 * s.r) * (1.0 - smoothstep(0.7, 1.0, h)) * st;
-            // (how thick the sheet is here against its mean, over a few kilometres: its underside a
-            // mottle of darker and lighter grey, where more or less light comes through)
-            stm = s.r * 0.6 + td_noise2(q / 4200.0, 27) * 0.4;
+        float e = td_saturate((v - 1.0 + lcm) / max(0.9 * lcm, 0.05));        // 0 at a cell's rim .. 1 in its middle
+        float swell = td_noise2(q / 3900.0, 27) * 0.6 + td_noise2(q / 1500.0, 28) * 0.4;
+        float t_sc = ldepth * (0.12 + 1.05 * e * (0.55 + 0.45 * v2)) * mix(0.75, 1.15, swell);
+        float t_st = ldepth * mix(0.7, 1.2, swell);
+        float stk = st / (sc + st);
+        float ztop = mix(t_sc, t_st, stk);
+        // (its underside: lumpy under the cells, sagging in their middles; under a sheet gentle swells)
+        float zbot = mix(75.0 * (1.0 - e) + 60.0 * (1.0 - v2), 45.0 * swell, stk);
+        float rim = mix((v - 1.0 + lcm) * 900.0, 1e4, max(stk, smoothstep(0.93, 1.0, lcm)));
+        float lsd = min(min(ztop - z, z - zbot) * mix(0.75, 1.0, stk), rim);
+        if (lsd < -60.0) {
+            if (d <= 0.0) td_cloud_sd = max(td_cloud_sd, lsd + 40.0);
+        } else {
+            float ragged = 0.0;
+#if !defined TD_SMALL_MAP
+            if (detail > 0.0) {
+                vec3 p3 = vec3(q.x, z, q.y);
+                vec4 dt = td_detail_noise(p3 / mix(900.0, 2600.0, stk));
+                float fine_k = smoothstep(4.0, 1.5, px / 30.0);
+                vec4 df = fine_k > 0.0 ? td_detail_noise(p3 / 170.0 + 0.31) : vec4(0.5);
+                ragged = mix((dt.r * 0.5 + dt.g * 0.3 + dt.b * 0.2 - 0.62) * 110.0 + (df.r - 0.6) * 22.0 * fine_k, (dt.a - 0.5) * 60.0, stk);
+            }
+#endif
+            lsd += ragged * detail;
+            float ramp = max(mix(35.0, 90.0, stk), 1.2 * px);
+            float layer = td_saturate(lsd / ramp + (td_light_march ? 0.35 : 0.1));
+            // (a heap in a deck is the deck's: lit from above through it, not a dark ball in it)
+            if (layer > d || layer > 0.6 || (layer <= 0.0 && d <= 0.0 && lsd > td_cloud_sd)) {
+                td_cloud_sd = lsd + 0.1 * ramp;
+                td_cloud_r = 2000.0;
+                td_cloud_x = lsd / 2000.0;
+                td_over_m = max(ztop - z, 0.0);
+                td_deck_k = 1.0;
+                // (the sky's light, the sun's diffused with it, comes down through what lies above: thick
+                // cells dark, thin seams light)
+                td_sky_vis = 1.0 / (1.0 + 0.1125 * TD_CLOUD_EXTINCTION * mix(1.5, 1.0, stk) * td_over_m);
+                td_base = vec2(1.0, 1.0 - smoothstep(20.0, 160.0, z - zbot));
+                td_inscatter = 1.0 - 0.25 * drizzle;
+            }
+            d = max(d, layer);
         }
-        shape /= max(sc + st, 1e-3);
-        // (the base a little higher here and lower there, over some hundreds of metres)
-        float hb = h;
-        if (detail > 0.0 && h < 0.4 && shape > 0.0) {
-            // (lumpy under stratocumulus; under a stratus sheet gentle swells, not cells)
-            vec4 bn = td_detail_noise(vec3(q.x, z * 0.5, q.y) / mix(800.0, 2400.0, st) + 0.71);
-            hb -= (mix(bn.g, bn.a, st) - 0.5) * mix(90.0, 60.0, st) / ldepth;
-        }
-        float bottom = smoothstep(0.0, mix(0.06, 0.18, st), hb);
-        // (the cells fill their share of the sky by their number; the sheet by how much of it
-        // stands above the threshold)
-        float thr = mix(0.2, 1.0 - lc, st / max(sc + st, 1e-3));
-        float layer = td_saturate(td_remap(shape * bottom, thr, 1.0, 0.0, 1.0)) * mix(0.6, 1.0, lc);
-        if (layer > 0.0 && detail > 0.0) {
-            vec4 dt = td_detail_noise(vec3(q.x, z, q.y) / mix(650.0, 3600.0, st));
-            float fbm = dt.r * 0.625 + dt.g * 0.25 + dt.b * 0.125;
-            // (a stratus' underside is near featureless, faintly mottled over kilometres: smooth noise,
-            // gently, not the cellular billows of stratocumulus, which pocked it with bubbles)
-            fbm = mix(fbm, dt.a, st);
-            float erode = mix(fbm, 1.0 - fbm, td_saturate(h * 7.0));
-            layer = td_saturate(td_remap(layer, erode * mix(0.4, 0.07, st) * detail, 1.0, 0.0, 1.0));
-        }
-        float lit = pow(td_saturate(td_remap(h, 0.0, 0.3, 0.35, 1.0)), 0.8) * mix(0.75, 1.0, mid);
-        // (a stratus' underside: a darker grey than a stratocumulus' (an even sheet hundreds of metres
-        // deep, no thin seams to let light through), mottled)
-        float st_k = st / max(sc + st, 1e-3);
-        lit *= mix(1.0, mix(0.55, 1.0, smoothstep(0.25, 0.75, stm)), st_k);
-        ins = mix(ins, lit, layer / max(layer + d, 1e-4));
-        if (layer > d) { td_cloud_sd = 1e4; td_base = vec2(1.0, 0.0); td_sky_vis = 1.0; }
-        d = max(d, layer);
     }
-    td_inscatter = ins * (1.0 - 0.25 * drizzle);
     return d;
+}
+
+/*
+    Wave clouds (altocumulus lenticularis) at qg (world metres), z metres over the middle layer's base: where the
+    airstream rises over the crest of a wave a moist layer of it condenses, and dries again on the way down, so the
+    cloud stands still, a smooth saucer: arched top, flatter underside, sharp rim, wider across the wind than along
+    it and bowed downwind at its ends. Moist and drier layers lifted alike give a pile of them (pile d'assiettes), each
+    a little smaller than the one below. A lattice of them, some here and there, more the higher lens; the least of
+    the ways to one's surface (metres, positive inside, -1e4 with none near); over: metres of it overhead.
+*/
+float td_lens(vec2 qg, float z, float lens, float px, out float over) {
+    over = 0.0;
+    if (z < -1500.0 || z > 5000.0) return -1e4;
+    const float S = 17000.0;
+    vec2 wd = td_upper_dir(), g = qg / S, c0 = floor(g), f = g - c0;
+    vec2 off = vec2(f.x >= 0.5 ? 1.0 : -1.0, f.y >= 0.5 ? 1.0 : -1.0);
+    vec2 m2 = 0.25 + abs(f - 0.5);
+    float sd = -S * min(m2.x, m2.y);
+    for (int k = 0; k < 4; k++) {
+        vec2 c = c0 + vec2(float(k & 1), float(k >> 1)) * off;
+        vec4 h = td_hash4(vec3(c, 91.0));
+        float there = lens * 1.2 - h.z;
+        if (there <= 0.0) continue;
+        vec2 d = (g - c - 0.3 - 0.4 * h.xy) * S;
+        float B = mix(3200.0, 7600.0, h.w) * (0.6 + 0.4 * td_saturate(4.0 * there)), A = B * mix(0.42, 0.7, fract(h.w * 17.3));
+        vec2 r = vec2(dot(d, wd), dot(d, vec2(-wd.y, wd.x)));
+        r.x -= 0.35 * r.y * r.y / B;
+        float H = 0.075 * B + 80.0;
+        int np = 1 + int(2.99 * fract(h.x * 31.7 + h.y));
+        for (int j = 0; j < np; j++) {
+            float fj = float(j), sc = 1.0 - 0.17 * fj;
+            vec2 e = vec2(r.x - 0.1 * A * fj, r.y) / (vec2(A, B) * sc);
+            float rr = length(e), zz = z - 700.0 - 900.0 * fract(h.y * 13.1) - fj * H * 0.8;
+            float q2 = 1.0 - rr * rr;
+            // (the rim tapers to an edge; faint steps in it where the layers of the air differ)
+            float lam = 1.0 + 0.015 * sin(rr * 26.0 + h.x * 40.0) * smoothstep(0.4, 0.9, rr);
+            float top = H * q2 * lam, bot = -0.28 * H * q2;
+            float s1 = rr < 1.0 ? min(top - zz, zz - bot) * 0.8 : -max((rr - 1.0) * A * sc * 0.9, max(abs(zz) - 0.3 * H, 0.0));
+            if (s1 > 0.0) over = max(over, top - zz);
+            // (joined smoothly, a notch between one and the next)
+            float jk = j > 0 ? td_saturate(0.5 + 0.5 * (s1 - sd) / (0.18 * H)) : float(s1 > sd);
+            sd = mix(sd, s1, jk) + (j > 0 ? 0.18 * H * jk * (1.0 - jk) : 0.0);
+        }
+    }
+    return sd;
 }
 
 /*
@@ -1458,18 +1554,20 @@ float td_low_cloud(vec2 q, vec2 xz, float hm, vec4 w, vec4 l, float detail) {
     shafts, for packs that draw ordinary cumulus themselves; 0: every cloud from the base up.
     detail 0 is cheaper (shadows, far away). w and l return the grid's cell.
 */
-// Distance (m) of the main march's sample: the 3D rain shafts fade out from 8 to 15 km, where the
-// rain curtains (td_rain_curtains) take over. 0 elsewhere (shadows, other callers: no fade).
-float td_ray_m = 0.0;
 
-float td_under_k = 0.0;
+vec3 td_grid_p = vec3(1e9);
+vec2 td_grid_off = vec2(0.0);
+vec4 td_grid_w = vec4(0.0), td_grid_l = vec4(0.0);
 vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4 l) {
     td_inscatter = 1.0;
-    td_under_k = 0.0;
     td_sky_vis = 1.0;
     td_base = vec2(1.0, 0.0);
     td_cloud_x = -1.0;
     td_cloud_sd = -1e4;
+    td_heap_on = false;
+    td_layered = false;
+    td_over_m = 0.0;
+    td_deck_k = 0.0;
     w = vec4(0.0);
     l = vec4(0.5, 0.0, 0.0, 0.0);
     if (!td_active()) return vec2(0.0);
@@ -1484,10 +1582,16 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
     // above, so where the cover or tops changed across the field it pinched the heap into a stack of
     // balls, a snowman, or cut it in two; clouds-v4)
     vec2 qw = (p.xz - uCloudDriftXZ) * mpb / 5200.0 + vec2(0.37, -0.61) * (min(hm, td_base_m()) / 3400.0 + max(hm - td_base_m(), 0.0) / 12000.0);
-    vec2 off = td_noise2x2(qw, 9) - 0.5;
-    vec2 xzw = p.xz + off * (2600.0 / mpb);
-    w = td_sample(xzw);
-    l = td_layers(xzw);
+    // (and it changes over kilometres: a ray's samples a few tens of metres apart share one reading)
+    if (!td_skip || distance(p, td_grid_p) * mpb > 60.0) {
+        td_grid_off = (td_noise2x2(qw, 9) - 0.5) * (2600.0 / mpb);
+        td_grid_w = td_sample(p.xz + td_grid_off);
+        td_grid_l = td_layers(p.xz + td_grid_off);
+        td_grid_p = p;
+    }
+    vec2 xzw = p.xz + td_grid_off;
+    w = td_grid_w;
+    l = td_grid_l;
     float base = td_base_m();
     float span = max(td_tropo_m() - base, 1.0);
     float z = hm - base;                        // metres above the cloud base
@@ -1498,23 +1602,39 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
     // the low cloud and the towers (only the towers for packs with their own cumulus)
     float keep = mix(1.0, smoothstep(0.35, 0.55, w.g), deep_only);
     // (below the base, how far below it: the base is a plane, which the march finds by this)
-    if (z <= 0.0) td_cloud_sd = z - 35.0;
-    if (keep > 0.0 && z > 0.0) cloud = td_low_cloud(q, xzw, hm, w, l, detail) * keep;
-    float low = keep > 0.999 ? cloud : -1.0;
+    td_heap_on = true;
+    if (z <= 0.0) td_cloud_sd = z - 1.0;
+    float px = max(0.0019 * td_view_m + 0.3, td_pixel_m);
+    td_find_storm(p.xz);
+    if (z > -50.0) td_storm_volume(xzw, z, span, px);
+    if (z > 0.0) cloud = td_low_cloud(q, xzw, hm, w, l, detail, deep_only < 0.5) * keep;
+    // (a pack that draws the ordinary clouds itself: the storms' distances do not tell of all that stands here)
+    if (deep_only > 0.5) td_layered = true;
 
     // the anvil (incus): spread downwind from a storm's top (worked out over the whole grid) and
     // flattened under the tropopause, thick where it grows out of the storm's trunk and thinning
     // downwind, a wedge, into translucent, fibrous ice (cirrus spissatus) streaked along the wind;
     // pouches (mammatus) hang from its underside near the storm, and an overshooting dome punches
     // above the deck over an updraught in the core
-    if (z > 0.5 * span && z < span + 2200.0) {
-        float a = td_anvils(p.xz).r;
+    // (nothing to add where the storm's body is dense already)
+    float a0 = z > 0.0 && cloud < 0.5 ? td_anvils(p.xz).r : 0.0;
+    vec2 axz = p.xz;
+    if (z > 0.5 * span && cloud < 0.5 && (a0 > 0.0 || td_storm_r > 0.0)) {
+        // (its rim frayed and lobed over some kilometres, not the field's smooth outline)
+        axz += (td_noise2x2(q / 9000.0, 51) - 0.5) * (6000.0 / mpb) + (td_noise2x2(q / 2300.0, 52) - 0.5) * (1700.0 / mpb);
+        a0 = td_anvils(axz).r;
+    }
+    if (a0 > 0.01 && z <= 0.5 * span) td_cloud_sd = max(td_cloud_sd, min(z - 0.56 * span, -20.0));
+    if (z > 0.5 * span && z < span + 2200.0 && cloud < 0.5) {
+        float a = a0;
+        // (the storm's own volume holds the near part of its anvil: this one carries on downwind of it)
+        if (td_storm_r > 0.0) a *= smoothstep(-0.05, 0.5, dot(p.xz - td_storm_c, upper) * mpb / td_storm_reach);
         // (its upwind edge: the top runs on a kilometre or two further upwind than the underside, a
         // back-sheared lip thinning out (thin and short: half as dense over 1.5 km, where a denser lip
         // 2.5 km out stood over the tower as a white hood; clouds-v4), not a wall: the field's sharp
         // upwind edge, the same at every height, stood up as a cliff kilometres high)
-        if (a < 0.5 && z > span - 1200.0)
-            a = max(a, 0.5 * td_anvils(p.xz + upper * (1500.0 / mpb)).r * smoothstep(span - 1000.0, span - 300.0, z));
+        if (a < 0.5 && z > span - 1200.0 && td_storm_r <= 0.0)
+            a = max(a, 0.5 * td_anvils(axz + upper * (1500.0 / mpb)).r * smoothstep(span - 1000.0, span - 300.0, z));
         float core = smoothstep(0.55, 0.85, w.g) * w.r;
         if (a > 0.01) {
             vec2 r = vec2(dot(q, upper), dot(q, vec2(-upper.y, upper.x)));
@@ -1536,14 +1656,16 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
             float aa = a * mix(0.5 + 1.0 * fib, 0.8 + 0.4 * fib, under);
             // (where mammatus hang, the underside they hang from is smooth: the sinking, ice-laden air
             // there is a layer of its own, not the frayed fibres; clouds-v4)
-            float mam_k = smoothstep(0.08, 0.35, a) * (1.0 - smoothstep(0.1, 0.5, core));
+            float mam_k = smoothstep(0.22, 0.42, a) * (1.0 - smoothstep(0.1, 0.5, core));
             float profile = smoothstep(-0.12, 0.04, v) * (1.0 - smoothstep(0.72, 1.0 + 0.2 * (f2.a - 0.5) * (1.0 - mam_k), v));
             float dens = smoothstep(0.03, 0.5, aa) * profile;
+#if !defined TD_SMALL_MAP
             if (detail > 0.0 && dens > 0.0) {
                 vec4 dt = td_detail_noise(vec3(r.x / 14000.0, z / 1500.0, r.y / 1100.0) + f1.gba * 0.2);
                 float fbm = dt.r * 0.4 + dt.g * 0.3 + dt.a * 0.3;
                 dens = td_saturate(td_remap(dens, (1.0 - fbm) * 0.55 * detail * (1.0 - 0.85 * mam_k * under), 1.0, 0.0, 1.0));
             }
+#endif
             // ice: thin and translucent at the fringes, opaque only where it is thick
             dens *= mix(0.22, 0.85, smoothstep(0.15, 0.85, aa));
             // (it spreads downwind of the storm, hardly upwind: where a storm stands downwind and
@@ -1561,7 +1683,7 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
             // out from the core (where ice-laden air sinks from its base, cooled as the ice
             // sublimates; Schultz et al. 2006): lobes 1.2 to 1.7 km across and some hundreds of metres
             // deep, packed in a cellular array, smooth, most striking lit from below by a low sun
-            float pouches = 0.0;
+            float pouches = 0.0, pouch_sd = -1e5, bulge = 1.0;
             // (measured from an underside that does not change with height, the deck's mean one, and
             // cells of one size at every height: noise of height in either shears the pouches into
             // zigzags)
@@ -1570,79 +1692,75 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
             if (mam_k > 0.01 && below > -200.0 && below < 900.0) {
                 // (lobes 1.2 to 1.7 km across and 300 to 650 m deep: Schultz et al. 2006 give 1 to 3 km
                 // and about 0.5 km)
-                // (packed: round lobes wider than half their spacing, so each meets the next in a cusp
-                // part way up, as photographed; lone discs with flat deck between read as holes punched in
-                // it. Their depth changes smoothly over the deck, not from lobe to lobe, so neighbours
-                // meet at one height, without steps)
-                vec4 mc = td_cells(r / 1500.0, 41, 0.85);
-                float rr = mc.x / 0.62;
-                float hang = mix(300.0, 650.0, td_noise2(r / 6000.0, 42)) * mam_k;
-                float inside = hang * sqrt(max(1.0 - rr * rr, 0.0)) - below;
+                // (packed with no flat deck between, rounded and of all sizes: the cells of the overturning layer
+                // (td_cells_tap), upside down. Their depth changes smoothly over the deck. The light sees an even
+                // underside: thinner creases let it through as a net of bright lines)
+                float hang = mix(300.0, 680.0, td_noise2(r / 6000.0, 42)) * mam_k;
+                float mv = td_cells_tap(r, 44000.0, max(px, 330.0)).g;
+                bulge = sqrt(td_saturate((mv - 0.08) / 0.92));
+                float inside = hang * (td_light_march ? 0.55 : bulge) - below;
                 float there = 1.0;
                 // (a lobe of cloud as dense as the underside it hangs from, its surface smooth and sharp
                 // within some tens of metres (the pouches' edges are a sharp boundary of the sinking,
                 // particle-laden air: Schultz et al. 2006), and joined smoothly to the underside: a
                 // thinner pouch read as a dark hole punched in the deck, and its soft rim as specks)
                 pouches = smoothstep(-30.0, 160.0, inside) * there;
-                pouches *= mix(0.22, 0.85, smoothstep(0.15, 0.85, a)) * smoothstep(0.03, 0.5, a);
-                if (pouches > 0.0) td_cloud_sd = max(td_cloud_sd, inside);
+                pouches *= 0.85 * mam_k;
+                pouch_sd = 0.7 * (inside + 30.0);
+            } else if (mam_k > 0.01 && below >= 900.0) {
+                pouch_sd = 640.0 - below;
             }
-            if (dens > cloud || pouches > 0.0) {
-                td_inscatter = 1.0 - 0.35 * under * smoothstep(400.0, 2500.0, v * thick); td_sky_vis = 1.0;
+            // (how far inside its surface, for the march: the least of the ways to its top, to its underside and,
+            // by how its cover falls off, to its rim; on the side its density says)
+            float over = max(span - z, 0.0);
+            float asd = min(min((v + 0.1) * thick, (0.93 - v) * thick), (aa - 0.03) * (aa > 0.03 ? 6000.0 : 16000.0));
+            float ad = max(dens, pouches);
+            // (where its ice is too thin to draw: on in strides of a few hundred metres, its edges are soft)
+            if (ad <= 1.5e-3) ad = 0.0;
+            asd = ad > 1.5e-3 ? max(asd, 2.0) : min(asd, -max(150.0, 6.0 * px) * td_low_steps);
+            asd = pouches > 1.5e-3 ? max(asd, pouch_sd) : max(asd, min(pouch_sd, -max(40.0, 1.5 * px)));
+            if (ad > cloud) {
+                td_cloud_sd = asd;
+                td_cloud_r = 3000.0;
+                td_deck_k = 1.0;
+                td_over_m = 0.6 * over * ad;
+                td_sky_vis = 1.0 / (1.0 + 0.1125 * TD_CLOUD_EXTINCTION * td_over_m);
+                td_inscatter = 1.0 - 0.35 * under * smoothstep(400.0, 2500.0, v * thick);
+                if (pouches > 1.5e-3) {
+                    // (a crease sees little but the pouches beside it)
+                    float crease = mix(0.5, 1.0, smoothstep(0.15, 0.85, bulge));
+                    td_sky_vis *= crease;
+                    td_inscatter *= crease;
+                }
                 // (its underside and the pouches face the ground, which lights them at any height)
-                td_under_k = max(under, step(1e-3, pouches));
+                td_base = vec2(1.0, max(under, step(1.5e-3, pouches)));
+            } else if (cloud <= 0.0) {
+                td_cloud_sd = max(td_cloud_sd, asd);
             }
-            cloud = max(cloud, max(dens, pouches));
+            cloud = max(cloud, ad);
         }
-        // the overshooting top: a billowed dome a few kilometres wide over the trunk's updraught,
-        // up to 1.5 km above the deck: where the tops stand high 2 km in from the trunk's walls
-        // on every side (a broad storm, whose tops stand high 6 km out too, has its domes over
-        // the middles of towers some 9 km apart)
-        if (core > 0.2 && z > span - 400.0 && z < span + 2200.0) {
-            // (inside the trunk by 2 km all round: the least of the tops 2 km off in eight
-            // directions, and 3.2 km in all round: the updraught's core, round, not a square)
-            float e = 2000.0 / mpb;
-            float inner = 1.0, deep = 1.0;
-            for (int k = 0; k < 8; k++) {
-                vec2 dk = vec2(cos(float(k) * 0.7853982), sin(float(k) * 0.7853982));
-                inner = min(inner, td_sample(xzw + dk * e).g);
+    }
+
+    // wave clouds: smooth lenses standing over the ground while the wind blows through them
+    if (deep_only < 0.5 && l.a > 0.01) {
+        float over;
+        float lsd = td_lens(p.xz * mpb, hm - td_mid_base_m(), l.a, px, over);
+        if (lsd > -9e3) {
+            float ramp = max(30.0, 1.2 * px);
+            // (its layers differ a little in their water: fine, level bands)
+            float ld = td_saturate(lsd / ramp + (td_light_march ? 0.35 : 0.05)) * mix(0.2, 0.38, td_noise2(vec2(hm / 55.0, dot(p.xz, vec2(1.0)) * mpb / 9000.0), 53));
+            if (ld > cloud) {
+                td_cloud_sd = lsd + 0.05 * ramp;
+                td_cloud_r = 3000.0;
+                td_deck_k = 1.0;
+                td_over_m = over;
+                td_sky_vis = 1.0 / (1.0 + 0.08 * TD_CLOUD_EXTINCTION * over);
+                td_inscatter = 1.0;
+                td_base = vec2(1.0, 0.0);
+            } else if (cloud <= 0.0) {
+                td_cloud_sd = max(td_cloud_sd, lsd);
             }
-            float upd = smoothstep(0.62, 0.85, inner);
-            if (upd > 0.0) {
-                for (int k = 0; k < 8; k++) {
-                    vec2 dk = vec2(cos(float(k) * 0.7853982 + 0.39), sin(float(k) * 0.7853982 + 0.39));
-                    deep = min(deep, td_sample(xzw + dk * (1.6 * e)).g);
-                }
-                upd = 0.55 * upd + 0.45 * smoothstep(0.62, 0.85, deep);
-            }
-            // the domes: one over each updraught (the points of a 9 km cellular field that fall in
-            // the core), round, 2.5 to 3.5 km in radius, rising from the anvil's top to 1.5 to
-            // 2.1 km over it (a bump on the skyline from far off), billowed at the trunk's scale
-            vec4 dc = upd > 0.0 ? td_cells(q / 9000.0, 61, 1.0) : vec4(1.0);
-            float rd = mix(2500.0, 3500.0, dc.w);
-            float dome = sqrt(td_saturate(1.0 - (dc.x * 9000.0 / rd) * (dc.x * 9000.0 / rd)));
-            if (upd > 0.0 && dome > 0.0) {
-                float hd = upd * mix(1500.0, 2100.0, fract(dc.w * 7.3));
-                vec4 s = td_detail_noise(vec3(q.x, z * 1.2, q.y) / 2600.0 + 0.27);
-                float bill = 1.0 - (1.0 - s.r) * (1.0 - s.r);
-                float top = span + hd * dome + (bill - 0.6) * 500.0 * dome;
-                float od = td_saturate((top - z) / 60.0);
-                if (od > cloud) {
-                    // (shaded by how its surface faces the sun, from its slope towards the sun:
-                    // its flank turned away darker, its top and sunward flank full; its foot,
-                    // where it rises out of the anvil, as the anvil, so no ring is drawn round it)
-                    float lit = 1.0;
-                    if (detail > 0.0 && td_sun.y > 0.0) {
-                        float sl = length(td_sun.xz);
-                        vec2 sd2 = sl > 1e-4 ? td_sun.xz / sl : vec2(1.0, 0.0);
-                        float d2 = td_cells((q + sd2 * 300.0) / 9000.0, 61, 1.0).x * 9000.0 / rd;
-                        float slope_s = hd * (sqrt(td_saturate(1.0 - d2 * d2)) - dome) / 300.0;
-                        lit = smoothstep(0.0, 0.6, (td_sun.y - slope_s * sl) / sqrt(1.0 + slope_s * slope_s));
-                    }
-                    td_inscatter = mix(1.0, mix(0.78, 1.0, lit), smoothstep(span, span + 150.0, z));
-                }
-                cloud = max(cloud, od);
-            }
+            cloud = max(cloud, ld);
         }
     }
 
@@ -1655,7 +1773,21 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
             float bottom = -700.0 * s * (0.6 + 0.4 * n);
             float d = smoothstep(bottom, bottom + 220.0, z) * (1.0 - smoothstep(-50.0, 140.0, z));
             float tiers = 0.65 + 0.35 * sin(z * 0.032 + n * 7.0);  // the shelf's layered look
-            cloud = max(cloud, s * d * tiers);
+            float sd = s * d * tiers;
+            float ssd = min(min(z - bottom, 140.0 - z), (s - 0.01) * 3000.0);
+            if (sd <= 1.5e-3) sd = 0.0;
+            ssd = sd > 1.5e-3 ? max(ssd, 2.0) : min(ssd, -20.0);
+            if (sd > cloud) {
+                td_cloud_sd = ssd;
+                td_cloud_r = 3000.0;
+                td_deck_k = 1.0;
+                td_over_m = 700.0;
+                td_sky_vis = 1.0 / (1.0 + 0.1125 * TD_CLOUD_EXTINCTION * 700.0);
+                td_base = vec2(1.0, 1.0);
+            } else if (cloud <= 0.0) {
+                td_cloud_sd = max(td_cloud_sd, ssd);
+            }
+            cloud = max(cloud, sd);
         }
     }
 
@@ -1675,19 +1807,36 @@ vec2 td_density_cell(vec3 p, float deep_only, float detail, out vec4 w, out vec4
         float streak = td_detail_noise(vec3(sq.x / 2400.0, hm / 40000.0, sq.y / 2400.0) + 0.41).g;
         rain = w.b * fall * mix(0.15, 1.0, shafts) * mix(0.35, 1.6, smoothstep(0.25, 0.8, streak));
         rain *= 1.0 - smoothstep(8000.0, 15000.0, td_ray_m);
+        if (cloud <= 0.0) td_over_m = max(td_over_m, 700.0 * w.r * (1.0 - smoothstep(0.0, 1200.0, below)));
         if (deep_only < 0.5 && below < 350.0 && l.r > 0.6) {
-            float scud = smoothstep(0.62, 0.85, n4.g) * (1.0 - smoothstep(120.0, 350.0, below)) * smoothstep(0.0, 60.0, below);
-            cloud = max(cloud, scud * w.b * 0.6);
+            vec4 sn = td_detail_noise(vec3(sq.x, hm * 1.6, sq.y) / 900.0);
+            float sg = n4.g + 0.45 * (sn.r - 0.5) + 0.25 * (sn.a - 0.5);
+            float scud = smoothstep(0.60, 0.95, sg) * (1.0 - smoothstep(120.0, 350.0, below)) * smoothstep(0.0, 60.0, below) * w.b * 0.6;
+            float csd = min(min((sg - 0.60) * 500.0, 350.0 - below), below + 1.0);
+            if (scud <= 1.5e-3) scud = 0.0;
+            csd = scud > 1.5e-3 ? max(csd, 2.0) : min(csd, -15.0);
+            if (scud > cloud) {
+                td_cloud_sd = csd;
+                td_cloud_r = 400.0;
+                td_deck_k = 1.0;
+                // (under the whole deck: no lighter than its underside)
+                td_over_m = 300.0 + (500.0 + 3200.0 * w.b) * w.r;
+                td_sky_vis = 0.95 / (1.0 + 0.1125 * TD_CLOUD_EXTINCTION * td_over_m);
+                td_base = vec2(1.0, 1.0);
+            }
+            else if (cloud <= 0.0) td_cloud_sd = max(td_cloud_sd, csd);
+            cloud = max(cloud, scud);
         }
     }
-    if (cloud > low + 1e-4) { td_cloud_sd = 1e4; td_base = vec2(1.0, td_under_k); }
     return vec2(cloud, rain);
 }
 
+#if !defined TD_NO_CLOUD_SHADOW
 vec2 td_density(vec3 p, float deep_only, float detail) {
     vec4 w, l;
     return td_density_cell(p, deep_only, detail, w, l);
 }
+#endif
 
 // Set by td_mid_cloud for the light: the extinction per metre of its density (an altocumulus' small
 // droplets are dense, an altostratus' ice thin), the share of ice (the phase), and how much light
@@ -1698,27 +1847,6 @@ float td_mid_lit = 1.0;
 float td_mid_sheet = 0.0;    // (and how much of it is a sheet, altostratus)
 // How far below the middle layer its fall streaks (virga) reach, metres.
 const float TD_MID_VIRGA = 1500.0;
-
-/*
-    The elements of an altocumulus layer at q (metres, moving with the layer): rounded masses sp
-    metres apart (about 1 to 5 degrees across seen high in the sky, WMO 2017), on a jittered grid
-    turned along the shear sd and, where the shear is strong, drawn out across it into rolls
-    (undulatus: stretch > 1). x the distance from the element's middle in its own radius (0 in
-    the middle, 1 at its rim; the radius differs from element to element, and the rim is lumpy), y
-    a hash of the element.
-*/
-vec2 td_ac_cells(vec2 q, vec2 sd, float stretch, float sp, float merge) {
-    vec2 r = vec2(dot(q, sd), dot(q, vec2(-sd.y, sd.x)) / stretch) / sp;
-    vec2 bend = td_noise2x2(q / (4.0 * sp), 26) - 0.5;
-    vec4 c = td_cells(r + bend * 0.6, 27, 0.9);
-    // (where the cover is high the elements grow into one another, joined masses with dark seams,
-    // as cellular convection's cells close up (Agee 1987); where it is low, apart)
-    float rad = mix(0.28, 0.5, fract(c.w * 5.17)) * mix(1.0, 1.3, merge);
-    // (no element reaches into the next: within the wall between them at most; its rim lobed and
-    // torn at two scales, not a disc)
-    float rr = c.x / rad * (1.0 + 0.7 * (td_noise2(q / (0.3 * sp), 25) - 0.5) + 0.35 * (td_noise2(q / (0.12 * sp), 24) - 0.5));
-    return vec2(max(rr, 1.0 - smoothstep(0.0, mix(0.12, 0.06, merge), c.y)), c.w);
-}
 
 /*
     The middle cloud at q (metres, moving with the layer) and height hm, under grid cell w with
@@ -1773,49 +1901,56 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
         float t_mid = td_celsius(w) - 0.0065 * (td_mid_base_m() + 300.0 - max(td_base_m() - 1000.0, 0.0));
         float ice = smoothstep(-8.0, -20.0, t_mid);
         float thick = mix(550.0, TD_MID_THICK, sheet);
-        float sp = mix(380.0, 720.0, td_noise2(q / 23000.0, 28));
+        const float sp = 440.0, cell_m = 11500.0;     // (the picture of cells as wide as the model's: elements some 350 m across)
         // (elements under a few pixels are drawn as their mean: a patch's even sheen, not salt)
         // rolls across the shear where it is strong: 4 m/s per km is about 8 m/s across the layer
         float stretch = 1.0 + 1.6 * smoothstep(6.0, 16.0, sl);
         // (by their narrow side: far off, rows of long thin elements are a fan of lines converging on the
         // horizon, which a patch's even sheen replaces sooner)
-        float kel = td_view_m > 0.0 ? smoothstep(3.0, 1.5, 0.0019 * td_view_m * stretch / (0.4 * sp)) : 1.0;
+        float kel = td_view_m > 0.0 ? smoothstep(3.0, 1.5, 0.0019 * td_view_m * stretch / (0.3 * sp)) : 1.0;
         float big = smoothstep(0.2, 0.8, td_noise2(q / 21000.0, 13));
         float patchy = cover * (0.55 + 0.9 * big);
-        // mid-level instability: from the air over the player, and where the cell's cumulus tower
-        // through the middle levels
-        float tower = smoothstep(0.3, 0.55, w.g) * (1.0 - smoothstep(0.6, 0.8, w.g));
-        float castl = max(smoothstep(4.0, 3.0, air.x) * smoothstep(0.55, 0.8, air.y), 0.8 * tower)
-                   * (1.0 - sheet);
+        // (tufts and turrets are heaps, drawn with the low cloud's: td_tufts)
+        float castl, tufts = td_tuft_share(w, l, castl);
         if (z >= 0.0) {
             float h = z / thick;
-            // altocumulus: the elements, some there and some not (as many as the cover asks for);
-            // each a domed puff over a flatter base, 100 to 300 m deep, some deeper than others
-            // (under a whole sheet the elements do not show: not worked out)
-            // (in groups and rafts some elements across, with gaps between, not a polka-dot sheet of
-            // elements each there or not at random: the cells of a convecting layer organise on a few
-            // times their own spacing, mesoscale cellular convection; Agee 1987)
-            float clus = td_noise2(q / (3.2 * sp), 23) * 0.7 + td_noise2(q / (9.0 * sp), 22) * 0.3;
-            float pc = patchy * 1.25 * mix(0.2, 1.9, smoothstep(0.25, 0.75, clus));
-            vec2 e = kel > 0.0 && sheet < 0.99 ? td_ac_cells(q, sd, stretch, sp, smoothstep(0.5, 0.95, pc)) : vec2(0.6, 0.5);
-            float there = kel > 0.0 ? smoothstep(e.y - 0.12, e.y + 0.12, pc) : 1.0;
-            float ztop = mix(110.0, 300.0, fract(e.y * 7.31));
-            float u = z / ztop;
-            float rr2 = e.x * e.x;
-            float dome = ztop * sqrt(max(1.0 - rr2, 0.0)) - z;
-            // (a soft rim: thin at the edge, so an element is translucent there and dense in the middle)
-            float acv = smoothstep(-20.0, 60.0, dome) * smoothstep(1.0, 0.55, e.x) * there;
-            // (the mean of a patch of them: the share of the sky they cover, about their cover's,
-            // thinning up through the elements' depth)
-            acv = mix(0.55 * td_saturate(patchy * 1.25) * (1.0 - smoothstep(60.0, 260.0, z)), acv, kel);
-            // castellanus: on some of the elements a turret rising 250 to 700 m from its middle,
-            // narrowing upwards, rounded at the top
-            if (castl > 0.01 && z > 0.4 * ztop && there > 0.0) {
-                float ht = castl * mix(250.0, 700.0, fract(e.y * 13.7)) * step(fract(e.y * 3.71), 0.6 * castl + 0.15);
-                float rt = e.x / 0.75;
-                float tur = 0.5 * ztop + ht * sqrt(max(1.0 - rt * rt, 0.0)) - z;
-                acv = max(acv, smoothstep(-20.0, 70.0, tur) * smoothstep(1.0, 0.7, rt) * there);
+            // altocumulus: rafts of tufts and cells grown in the model (td_cells_tap: a thin, moist layer that
+            // overturns), as many of them as the cover asks for: close cells with narrow gaps (perlucidus),
+            // where the air is drier or unstable separate, ragged tufts (floccus), and across a strong shear
+            // rolls (undulatus); each deepest in its middle, some hundreds of metres, over a flatter base
+            float clus = td_noise2(q / (3.2 * sp), 23) * 0.6 + td_noise2(q / (9.0 * sp), 22) * 0.4;
+            float pc = td_saturate(patchy * 1.25 * mix(0.35, 1.7, smoothstep(0.25, 0.75, clus)));
+            // (the gaps between the cells narrow as the raft closes, but hardly ever shut)
+            pc = min(pc, mix(0.78, 0.97, smoothstep(0.5, 0.64, cover)));
+            float ztop = mix(130.0, 290.0, td_noise2(q / (2.3 * sp), 26));
+            float acv = 0.0;
+            if (sheet < 0.99 && (tufts < 0.98 || castl > 0.3)) {
+                float v = 0.5;
+                if (kel > 0.0) {
+                    float cpx = max(0.0019 * td_view_m, td_pixel_m), und = smoothstep(9.0, 18.0, sl);
+                    if (und < 1.0) v = td_cells_tap(q, cell_m, cpx).g;
+                    if (und > 0.0) v = mix(v, td_cells_tap(vec2(dot(q, sd), dot(q, vec2(-sd.y, sd.x))), cell_m, cpx).a, und);
+                }
+                // (each element is itself lobed, down to some tens of metres: cotton, not pebbles)
+                float fk = kel * smoothstep(40.0, 14.0, 0.0019 * td_view_m);
+                if (fk > 0.0 && v > 0.02) {
+                    vec4 da = td_detail_noise(vec3(q.x, z, q.y) / 560.0 + 0.4);
+                    v += ((da.r - 0.6) * 0.36 + (da.b - 0.6) * 0.22 + (da.a - 0.5) * 0.12) * fk;
+                }
+                // (how far into an element: 0 at its rim, 1 in its middle, domed)
+                float e = td_saturate((v - 1.0 + pc) / max(0.85 * pc, 0.3));
+                float se = sqrt(e);
+                float zt = ztop * (0.3 * se + 0.7 * e);
+                float zb = 60.0 * (1.0 - se);
+                // (between the elements of a raft thinner cloud goes on: only the wider gaps are clear)
+                float veil = 0.10 * smoothstep(0.35, 0.75, pc) * smoothstep(0.0, 0.25, v);
+                acv = max(smoothstep(-20.0, 110.0, min(zt - z, z - zb + 25.0)) * smoothstep(0.0, 0.6, e),
+                          veil * smoothstep(30.0, 60.0, z) * (1.0 - smoothstep(90.0, 130.0, z)));
+                // (far off, where the elements are under a few pixels, their mean: a patch's even sheen)
+                acv = mix(0.55 * pc * smoothstep(0.0, 40.0, z) * (1.0 - smoothstep(60.0, 260.0, z)), acv, kel) * (1.0 - tufts * (1.0 - 0.5 * castl));
+                ztop = max(zt, 60.0);
             }
+            float u = z / max(ztop, 1.0);
             float asn = td_noise2(q / 33000.0, 14);
             float as = (0.55 + 0.45 * asn) * smoothstep(0.0, 0.2, h) * (1.0 - smoothstep(0.65, 1.0, h)) * cover;
             if (sheet > 0.01 && as > 0.0 && !td_mid_coarse) {
@@ -1826,10 +1961,18 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
                 as *= mix(0.75, 1.15, st.r) * smoothstep(0.0, 0.25, h - 0.12 * (st.g - 0.5));
             }
             d = mix(acv, as, sheet);
+#if !defined TD_SMALL_MAP
             if (detail > 0.0 && d > 0.0) {
                 vec4 dt = td_detail_noise(vec3(q.x, z, q.y) / mix(420.0, 1200.0, sheet));
-                d = td_saturate(td_remap(d, (1.0 - dt.g) * mix(0.3, 0.2, sheet) * detail, 1.0, 0.0, 1.0));
+                float er = 1.0 - dt.g, fk = detail * (1.0 - sheet) * smoothstep(40.0, 14.0, 0.0019 * td_view_m);
+                // (cotton: frayed down to some tens of metres, its rims thin)
+                if (fk > 0.0) {
+                    vec4 df = td_detail_noise(vec3(q.x, z, q.y) / 150.0 + 0.2);
+                    er = mix(er, 0.55 * er + 0.5 * (1.0 - df.g), fk);
+                }
+                d = td_saturate(td_remap(d, er * mix(0.62, 0.2, sheet) * detail, 1.0, 0.0, 1.0));
             }
+#endif
             // Kelvin-Helmholtz billows on the top: breaking waves across the shear, their crests
             // leaning over downstream; in patches some tens of kilometres across
             // (a continuous layer's top: an altostratus, or altocumulus where it closes into a sheet)
@@ -1842,7 +1985,7 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
             float lam = mix(1600.0, 2600.0, td_noise2(q / 40000.0, 30));
             if (td_view_m > 0.0) kh *= smoothstep(8.0, 20.0, lam * 3000.0 / (0.0019 * td_view_m * td_view_m));
             if (kh > 0.01) {
-                float top = mix(ztop * 0.8, 0.75 * thick, sheet);
+                float top = mix(160.0, 0.75 * thick, sheet);
                 float amp = min(0.32 * lam, TD_MID_THICK - top);
                 float zr = (z - top) / amp;
                 if (zr > -0.2 && zr < 1.0) {
@@ -1858,7 +2001,7 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
             }
             // (an altostratus' ice: optical depth about 2 to 6 straight up, translucidus, the sun as
             // through ground glass; 10 to 20 over steady rain, opacus)
-            td_mid_k = mix(mix(0.024, 0.016, ice), mix(mix(0.0018, 0.0055, asn), 0.011, steady), sheet);
+            td_mid_k = mix(mix(0.03, 0.02, ice), mix(mix(0.0018, 0.0055, asn), 0.011, steady), sheet);
             td_mid_ice = mix(ice, max(ice, 0.6), sheet);
             td_mid_sheet = sheet;
             td_mid_lit = mix(0.65, 1.0, smoothstep(0.0, 0.6, mix(u, h, sheet)));
@@ -1872,51 +2015,22 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
                 vec2 sv2 = td_mid_wind() - uWindVector * 1.4;
                 // lag = dU/dz D^2 / (2 v_fall), ice falling about 0.8 m/s, the shear over ~3 km
                 vec2 lag = sv2 * (D * D / (2.0 * 0.8 * 3000.0));
-                float clus = td_noise2((q + lag) / (3.2 * sp), 23) * 0.7 + td_noise2((q + lag) / (9.0 * sp), 22) * 0.3;
-                float pc = patchy * 1.25 * mix(0.2, 1.9, smoothstep(0.25, 0.75, clus));
-                vec2 e = td_ac_cells(q + lag, sd, stretch, sp, smoothstep(0.5, 0.95, pc));
-                float there = smoothstep(e.y - 0.12, e.y + 0.12, pc);
+                float clus = td_noise2((q + lag) / (3.2 * sp), 23) * 0.6 + td_noise2((q + lag) / (9.0 * sp), 22) * 0.4;
+                float pc = td_saturate(patchy * 1.25 * mix(0.35, 1.7, smoothstep(0.25, 0.75, clus)));
+                vec2 ql = q + lag;
+                float v = td_cells_tap(vec2(dot(ql, sd), dot(ql, vec2(-sd.y, sd.x))), cell_m, max(0.0019 * td_view_m, td_pixel_m)).r;
+                float there = td_saturate((v - 1.0 + pc) / 0.34);
                 // (only the older elements shed: about half)
-                float sheds = step(fract(e.y * 5.37), 0.55);
+                float sheds = smoothstep(0.45, 0.6, td_noise2(ql / (1.7 * sp), 24));
                 vec2 lq = q + lag;
                 float fib = td_noise2(vec2(dot(lq, vec2(-sd.y, sd.x)) / 90.0, D / 1400.0), 32);
                 float fall = exp(-D / 520.0) * (1.0 - smoothstep(0.6, 1.0, D / TD_MID_VIRGA));
-                d = virga * there * sheds * smoothstep(0.85, 0.4, e.x) * fall * mix(0.35, 1.0, fib) * 0.8;
+                d = virga * there * sheds * fall * mix(0.35, 1.0, fib) * 0.8;
                 td_mid_k = 0.004;
                 td_mid_ice = 1.0;
                 td_mid_lit = 0.9;
             }
         }
-    }
-    float lens = l.a;
-    if (lens > 0.01 && z >= 0.0) {
-        vec2 r = vec2(dot(qs, wd), dot(qs, wp));
-        vec4 n = td_shape(vec3(r.x / 30000.0, 0.61, r.y / 75000.0));
-        float foot = smoothstep(0.92 - 0.35 * lens, 1.0 - 0.15 * lens, n.r * 0.8 + n.g * 0.2);
-        // in trapped lee waves the lenses line up along the crests, across the wind
-        vec4 o = td_anvils(qs / td_mpb());
-        if (o.a > 0.01) {
-            float crest = td_lee_crests(qs, td_wind(qs / td_mpb()));
-            float band = smoothstep(0.45, 0.9, crest) * smoothstep(0.3, 0.6, n.g * 0.5 + n.b * 0.5 + 0.25 * lens);
-            foot = mix(foot, max(foot * 0.5, band * min(1.0, 0.4 + lens)), o.a);
-        }
-        // (their rims torn and wispy where the wave's crest only just lifts the air to saturation, the
-        // edge's moisture uneven over a kilometre or two, not a ruled ellipse)
-        foot += (td_noise2(r / vec2(2600.0, 1300.0), 88) - 0.5) * 0.16;
-        // stacked plates (pile d'assiettes): the wave lifts moist and drier layers of the airstream alike
-        // and only the moist ones condense at the crest, so a deep wave cloud is a pile of lenses with
-        // clear gaps between towards their rims, smaller up the pile (WMO Atlas); (no thinner than about
-        // 250 m: thinner plates are found by the march's steps at random, a speckle)
-        float dl = 0.0;
-        for (int k = 0; k < 3; k++) {
-            float size = foot - 0.3 * float(k) + 0.05 * (fract(n.b * 7.3 + float(k) * 0.37) - 0.5);
-            if (size <= 0.0) break;
-            float half_thick = 250.0 * sqrt(size);
-            float zc = z - 480.0 - float(k) * 540.0;
-            dl = max(dl, (1.0 - smoothstep(0.55 * half_thick, half_thick, abs(zc))) * min(1.0, 1.6 * size));
-        }
-        if (dl > d) { td_mid_k = TD_MID_EXTINCTION; td_mid_ice = 0.0; td_mid_lit = 1.0; }
-        d = max(d, dl);
     }
     return d;
 }
@@ -1925,71 +2039,18 @@ float td_mid_cloud(vec2 q, vec2 qs, float hm, vec4 w, vec4 l, float detail) {
 // td_add_high, 0 otherwise): fibres finer than a couple of pixels are drawn as their mean.
 float td_high_px = 0.0;
 
-// A noise of the high cloud at p (one feature per unit) that fades to its mean, 0.5, once its features
-// are under about two pixels (feature: their size, metres).
-float td_high_noise(vec2 p, int salt, float feature) {
-    float k = td_high_px > 0.0 ? smoothstep(2.5, 1.0, td_high_px / feature) : 1.0;
-    return k > 0.0 ? mix(0.5, td_noise2(p, salt), k) : 0.5;
-}
-
-/*
-    Cirrus uncinus at q (metres, moving with the high cloud): tufts (generating cells, where the ice
-    forms in a little convection; Heymsfield 1975) with the ice falling from them in a trail. It falls
-    into slower air (the shear sd, unit, points from the slower air to the faster), so the trail
-    lags behind the head along -sd, and it bends as it falls into air that turns (Ludlam 1948): a
-    comma, its tail some kilometres long. Cells 14 km along the shear and 4.5 km across, one tuft in
-    some of them (density: how many). x the optical depth's share, 0..1.
-*/
-float td_uncinus(vec2 q, vec2 sd, float density) {
-    vec2 ab = vec2(dot(q, -sd), dot(q, vec2(-sd.y, sd.x))) / vec2(14000.0, 4500.0);
-    vec2 c0 = floor(ab);
-    float v = 0.0;
-    for (int k = 0; k < 9; k++) {
-        vec2 c = c0 + vec2(float(k % 3 - 1), float(k / 3 - 1));
-        vec4 h = td_hash4(vec3(c, 91.0));
-        if (h.w > density) continue;
-        vec2 head = c + vec2(0.1 + 0.3 * h.x, 0.25 + 0.5 * h.y);
-        float len = 0.22 + 0.25 * h.z;                        // the trail's length (cells along: 3 to 6.5 km)
-        float u = (ab.x - head.x) / len;
-        if (u < -0.06 || u > 1.0) continue;
-        float uu = max(u, 0.0);
-        // the trail hooks one way or the other as it falls into turning air, more and more along
-        // its length (Ludlam 1948): straight off the head, curled at its end
-        float bend = (h.x < 0.5 ? -1.0 : 1.0) * mix(0.2, 0.45, h.y);
-        float bc = head.y + bend * uu * uu;
-        float ww = mix(0.05, 0.14, sqrt(uu));                 // a few hundred metres, fanning out as it falls
-        float across = (ab.y - bc) / ww;
-        if (abs(across) > 3.5 && u > 0.15) continue;
-        // the trail: a few parallel fall streaks (ice of different sizes falls at different speeds),
-        // fibrous along it and fading as the ice sublimates
-        float along_m = u * len * 14000.0;
-        float strands = 1.0 - abs(2.0 * td_high_noise(vec2(along_m / 6000.0, across * 1.3) + c * 7.0, 66, 0.3 * ww * 4500.0) - 1.0);
-        strands *= strands;
-        float tail = pow(1.0 - uu, 1.6) * exp(-0.6 * across * across) * mix(0.15, 1.0, strands)
-                   * smoothstep(0.0, 0.08, u);
-        // the head: a small dense tuft, a short ragged hook across the trail (the generating cell's
-        // top, some hundreds of metres; Heymsfield 1975), not a round ball
-        float hx = along_m / 450.0;
-        float hy = (ab.y - head.y) * 4500.0;
-        float hk = hy / 900.0;
-        float arc = hx + 0.8 * bend * hk * hk;                 // (curled towards the trail's side)
-        float tuft = exp(-arc * arc - 0.8 * hk * hk * hk * hk) * mix(0.4, 1.0, td_high_noise(q / 220.0 + c * 3.0, 72, 220.0));
-        v = max(v, max(tail, 0.85 * tuft));
-    }
-    return v;
-}
-
 /*
     The high cloud over q (metres, moving with the clouds): x its optical depth straight up, y how
-    much of it is a smooth veil (cirrostratus, whose smooth crystals make the halos). By the air it
-    is in:
-      cirrus fibratus: patches of thin fibres drawn out along the wind aloft, broken along their
-        length, gently curved; no tufts (little shear);
-      cirrus uncinus: commas, a tuft with a falling trail (td_uncinus), where the wind aloft
+    much of it is a smooth veil (cirrostratus, whose smooth crystals make the halos). Cirrus is falling ice: generating
+    cells near its top shed crystals that trail behind through slower air, the larger ones faster, drawn out into threads by
+    the turbulence. The pictures are grown that way (td_pattern: tools/clouds, 72 km along the wind by 24 km across); which
+    of them, by the air it is in:
+      cirrus fibratus: patches combed into long fibres along the wind aloft (little shear);
+      cirrus uncinus: tufts with falling, hooked trails, where the wind aloft
         outruns the middle layer's (shear over about 6 m/s, all of them over 18);
       cirrus spissatus: dense patches where the cover is high (greyish against the sun);
       cirrostratus: a veil over the whole sky where the cover is near full, faintly fibrous;
-      cirrocumulus: small ripples in patches;
+      cirrocumulus: small cells and ripples in patches;
       Kelvin-Helmholtz billows: where the 500-250 hPa layer's bulk Richardson number is low, the
         cirrus in a patch is combed into regular bands across the shear.
 */
@@ -2001,59 +2062,25 @@ vec2 td_high_cloud(vec2 q, vec4 l) {
     float sl = length(sv);
     vec2 sd = sl > 0.5 ? sv / sl : wd;
     float hook = smoothstep(6.0, 18.0, sl);
-    float kf0 = td_high_px > 0.0 ? smoothstep(3.0, 1.0, td_high_px / 400.0) : 1.0;
-    // (a slow bend across the wind, a few kilometres over tens: the fibres curve, they do not
-    // marble)
+    // (a slow bend across the wind, a few kilometres over tens)
     vec2 bend = td_noise2x2(q / 70000.0, 61) - 0.5;
     vec2 r = vec2(dot(q, wd), dot(q, wp)) + vec2(0.0, bend.x * 9000.0 + bend.y * 0.12 * dot(q, wd));
-    // the patches: as much of the sky as the cover asks for, in sheets tens of kilometres across,
-    // drawn out along the wind aloft (far off, bands along the horizon, not discs)
-    // (thin cover comes in narrow streaks, long along the wind: a few small, round-ish patches seen far
-    // off at a slant were flat discs, saucers along the horizon)
+    // the patches: as much of the sky as the cover asks for, tens of kilometres across, drawn out along the wind aloft
     float ck = smoothstep(0.1, 0.5, cover);
-    vec2 rp = r / vec2(mix(50000.0, 60000.0, ck), mix(9000.0, 22000.0, ck));
-    float rc = 1.0 - abs(2.0 * td_noise2(vec2(r.x / 40000.0, r.y / 2600.0), 60) - 1.0);
-    float pat = td_noise2(rp, 62) * 0.6 + td_noise2(rp * 2.7 + 3.1, 63) * 0.3 + td_high_noise(q / 5000.0, 67, 5000.0) * 0.1
-              + 0.22 * (rc * rc - 0.33);
-    float thr = 1.0 - 1.2 * cover;
-    // (ragged edges near, where the fibres show; soft far away, where a patch is a sheen)
-    float present = smoothstep(thr - mix(0.15, 0.05, kf0), thr + mix(0.3, 0.18, kf0), pat);
-    // fibres: hair-like filaments along the wind, some hundred metres apart and kilometres long (the
-    // ridges of a noise drawn out along the wind), denser in some parts of a patch than others and
-    // breaking off along their length; far away, where they are under a couple of pixels, their mean
-    float kf = td_high_px > 0.0 ? smoothstep(2.5, 1.0, td_high_px / 120.0) : 1.0;
-    float ka = td_high_px > 0.0 ? smoothstep(2.5, 1.0, td_high_px / 350.0) : 1.0;
-    float fa = td_noise2(vec2(r.x / 25000.0, r.y / 3000.0), 66);
-    float brk = td_noise2(vec2(r.x / 14000.0, r.y / 1800.0), 68);
-    // (the fibres fork and join and splay: each is a trail of ice falling from a generating cell, and
-    // the crystals of different sizes fall at different speeds through the shear, so the trails from
-    // one cell spread apart below it and run into the next ones' (Heymsfield 1975); drawn as the
-    // fibres bent across the wind by an offset that changes across them over a few fibre spacings,
-    // not parallel lines ruled along it)
-    float fw = (td_noise2(vec2(r.x / 11000.0, r.y / 2600.0), 72) - 0.5) * 1400.0
-             + (kf > 0.0 ? (td_noise2(vec2(r.x / 4000.0, r.y / 900.0), 73) - 0.5) * 420.0 * kf : 0.0);
-    float ra = 1.0 - abs(2.0 * td_noise2(vec2(r.x / 18000.0, (r.y + fw) / 700.0), 64) - 1.0);
-    float rb = 1.0 - abs(2.0 * td_noise2(vec2(r.x / 9000.0, (r.y + fw) / 240.0), 65) - 1.0);
-    ra *= ra; ra *= ra;
-    rb *= rb * rb; rb *= rb;
-    float fil = mix(0.2, ra, ka) * 0.65 + mix(0.12, rb, kf) * 0.6;
-    // (far off, where the fibres are their mean, the patch is still streaked along the wind, not a smooth lens)
-    float far_st = mix(0.35 + 0.9 * rc * rc, 1.0, ka);
-    // (thin cover: wisps broken often along their length, not unbroken lines ruled across the sky)
-    float fib = (0.18 * fa * mix(0.3, 1.0, ck) + fil * mix(0.5, 1.5, fa)) * smoothstep(mix(0.4, 0.15, ck), mix(0.75, 0.55, ck), brk + 0.25 * fa) * mix(0.45, 1.3, rc) * present * far_st;
-    // the commas, in the patches and a little beyond them (far away, their mean)
-    float unc = 0.0;
-    if (hook > 0.01) {
-        float dens = mix(0.35, 0.85, cover) * hook;
-        float ku = td_high_px > 0.0 ? smoothstep(2.5, 1.0, td_high_px / 500.0) : 1.0;
-        unc = (ku > 0.0 ? mix(0.12 * dens, td_uncinus(q, sd, dens), ku) : 0.12 * dens) * smoothstep(thr - 0.2, thr + 0.1, pat);
-    }
-    // (where the shear makes commas, they are the cirrus: separate hooks with clear sky between, not
-    // commas laid over a sheet of fibres, which reads as fibratus)
-    float ci = max(fib * (1.0 - 0.85 * hook), unc);
-    // spissatus: where the cover is high, dense in the patches' cores
-    float spis = smoothstep(0.45, 0.85, cover) * smoothstep(thr + 0.2, thr + 0.45, pat) * mix(0.5, 1.0, fa);
-    ci = max(ci, 1.6 * spis);
+    vec2 rp = r / vec2(60000.0, mix(14000.0, 24000.0, ck));
+    float pat = td_noise2(rp, 62) * 0.65 + td_noise2(rp * 2.7 + 3.1, 63) * 0.35;
+    float thr = 0.85 - 1.05 * cover;
+    float present = smoothstep(thr - 0.12, thr + 0.28, pat);
+    // (the footprint of a pixel is long at a slant: a little sharper than its length asks, which the frames even out)
+    float px = td_high_px > 0.0 ? 0.6 * td_high_px : 200.0;
+    vec2 uv = r / vec2(72000.0, 24000.0);
+    vec4 c = td_pattern(uv, 1.0, clamp(log2(px / 62.5), 0.0, 4.0));
+    // nearer than the picture resolves its threads go on finer
+    float near_k = smoothstep(60.0, 25.0, px);
+    float thread = c.a;
+    if (near_k > 0.0) thread = mix(thread, td_tile(uv * vec2(3.7, 4.3) + 0.21, 1.0, clamp(log2(px / 14.5), 0.0, 4.0)).a, 0.6 * near_k);
+    float ci = mix(c.r, 1.35 * c.g, hook) + smoothstep(0.35, 0.8, cover) * 1.5 * c.b;
+    ci *= present * mix(0.45, 1.75, thread) * mix(0.75, 1.25, ck);
     // Kelvin-Helmholtz bands across the shear, sharp-crested, a few kilometres apart
     float kh = smoothstep(2.2, 1.0, td_air().w) * smoothstep(0.55, 0.75, td_noise2(q / 30000.0, 69));
     // (not where the bands, seen at a slant, crowd to a few pixels apart: a fan of lines on the horizon)
@@ -2065,12 +2092,16 @@ vec2 td_high_cloud(vec2 q, vec4 l) {
         ci = mix(ci, max(ci, present * 0.9) * band, kh);
     }
     // the veil, near full cover; faint fibres in it
-    float veil = smoothstep(0.6, 0.95, cover) * (0.4 + 0.3 * fa);
-    vec4 c = td_shape_nt(vec3(q / 2400.0, 0.27), q / 8000.0);
-    float spot = smoothstep(0.62, 0.8, td_shape(vec3(q / 50000.0, 0.91)).g) * cover;
-    float cc = td_saturate(td_remap(c.a * 0.7 + c.b * 0.3, 1.0 - 0.7 * spot, 1.0, 0.0, 1.0)) * spot;
-    if (td_high_px > 0.0) cc = mix(cc, 0.35 * spot, smoothstep(150.0, 500.0, td_high_px));
-    return vec2((max(ci, veil) + 0.8 * cc) * TD_HIGH_DEPTH, veil / max(max(ci, veil), 1e-3) * smoothstep(0.6, 0.95, cover));
+    float veil = smoothstep(0.6, 0.95, cover) * (0.22 + 0.25 * c.r + 0.25 * c.a);
+    // cirrocumulus: cells a hundred metres or so across, in patches, in rows where the shear is strong
+    float spot = smoothstep(0.55, 0.75, td_noise2(rp * 1.7 + 9.3, 64)) * cover;
+    float cc = 0.0;
+    if (spot > 0.01) {
+        float cp = td_noise2(q / 2600.0, 65);
+        vec4 e = td_cells_tap(vec2(dot(q, sd), dot(q, vec2(-sd.y, sd.x))), 4200.0, px);
+        cc = spot * smoothstep(0.75 - 0.5 * cp, 1.15 - 0.4 * cp, mix(e.g, e.a, 0.7 * hook)) * smoothstep(0.2, 0.5, cp);
+    }
+    return vec2((max(ci, veil) + 0.6 * cc) * TD_HIGH_DEPTH, veil / max(max(ci, veil), 1e-3) * smoothstep(0.6, 0.95, cover));
 }
 
 // Extinction (per block) for a density from td_density; snow (cold) blocks more light than rain.
@@ -2078,6 +2109,8 @@ float td_extinction(vec2 d, float celsius) {
     float snow = 1.0 - td_lstep(-1.0, 2.0, celsius);
     return (d.x * TD_CLOUD_EXTINCTION + d.y * TD_RAIN_EXTINCTION * (1.0 + 1.5 * snow)) * td_mpb();
 }
+
+#endif
 
 /*
     The light's direction for the cloud shadows when the sun or moon is close to the horizon: no lower
@@ -2110,6 +2143,7 @@ float td_grazing(float y) {
     return min(1.0, td_mu0(y) / 0.174);
 }
 
+#if !defined TD_NO_CLOUD_SHADOW
 /*
     How much sunlight (or moonlight) gets through the regional clouds to world position p,
     coming from light_dir (world space, pointing at the light). 1 when clear.
@@ -2186,6 +2220,9 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     return exp(-0.4 * od);
 }
 
+#endif
+
+#if !defined TD_NO_CLOUD_DRAWING
 /*
     The higher layers' shade on cloud below them: of the direct light from light_dir, x what still
     comes straight through the middle layer (with_mid) and the high cloud above p, y what they pass
@@ -2195,39 +2232,79 @@ float td_ground_shadow(vec3 p, vec3 light_dir, int samples, float dither) {
     od, forward-peaked (g 0.85): 1 / (1 + 0.75 od (1 - g)); the direct share as for the ground's
     shadow (exp(-0.4 od), the forward scattering counted in it).
 */
-vec2 td_upper_shade(vec3 p, vec3 light_dir, bool with_mid) {
+// (the light that comes through a layer of that depth)
+vec2 td_shade_of(float od, vec3 light_dir) {
     if (!td_active() || td_light_down(light_dir)) return vec2(1.0, 0.0);
-    float grazing = td_grazing(light_dir.y);
+    float direct = exp(-0.4 * od);
+    float total = 1.0 / (1.0 + 0.1125 * od);
+    // (what a level layer passes on scattered is fed by the light crossing its top: little under a grazing sun)
+    return vec2(direct, max(total - direct, 0.0) * td_grazing(light_dir.y));
+}
+#if defined TD_SMALL_MAP
+// (from the grid's cover alone: a sheet as deep as altostratus is on average, or that share of the sky in elements)
+vec2 td_high_shade(vec3 p, vec3 light_dir) {
+    vec3 dir = td_shade_dir(light_dir);
+    float hh = td_high_m();
+    if (td_alt(p.y) >= hh) return vec2(1.0, 0.0);
+    return td_shade_of(0.45 * td_layers(p.xz + dir.xz * ((td_y(hh) - p.y) / dir.y)).b / max(dir.y, 0.1), light_dir);
+}
+vec2 td_upper_shade(vec3 p, vec3 light_dir) {
+    vec2 h = td_high_shade(p, light_dir);
+    vec3 dir = td_shade_dir(light_dir);
+    float mb = td_mid_base_m() + 250.0;
+    if (td_alt(p.y) >= mb - 250.0) return h;
+    vec2 xz = p.xz + dir.xz * ((td_y(mb) - p.y) / dir.y);
+    float cover = td_layers(xz).g, steady = smoothstep(0.22, 0.45, td_sample(xz).b) * smoothstep(0.15, 0.4, cover);
+    float sheet = td_saturate(smoothstep(0.6, 0.92, cover) + steady);
+    vec2 m = td_shade_of(mix(3.0, cover * mix(4.3, 13.0, steady), sheet) / dir.y, light_dir);
+    m = mix(vec2(1.0, 0.0), m, mix(0.5 * cover, 1.0, sheet));
+    return vec2(h.x * m.x, h.x * m.y + h.y * (m.x + m.y));
+}
+#else
+// (the optical depth of the high cloud above p, towards the light)
+float td_high_shade_od(vec3 p, vec3 light_dir) {
+    if (!td_active() || td_light_down(light_dir)) return 0.0;
     light_dir = td_shade_dir(light_dir);
-    float mpb = td_mpb();
-    float hm0 = td_alt(p.y);
-    float od = 0.0;
+    float hh = td_high_m(), od = 0.0;
     float saved_lod = td_lod;
     td_lod = max(td_lod, 1.0);
-    float mb = td_mid_base_m();
-    if (with_mid && hm0 < mb) {
-        // (one sample low in the layer, for an altocumulus' elements and the sheet of an altostratus
-        // alike: its depth through the sheet, deeper where the cover is thick)
+    if (td_alt(p.y) < hh) {
+        vec3 s = p + light_dir * ((td_y(hh) - p.y) / light_dir.y);
+        vec4 l = td_layers(s.xz);
+        if (l.b >= 0.01) od = td_high_cloud((s.xz - uCloudDriftHighXZ) * td_mpb(), l).x / max(light_dir.y, 0.1);
+    }
+    td_lod = saved_lod;
+    return od;
+}
+// (and of the middle layer: one sample low in it, for an altocumulus' elements and the sheet of an altostratus
+// alike: its depth through the sheet, deeper where the cover is thick)
+float td_mid_shade_od(vec3 p, vec3 light_dir) {
+    if (!td_active() || td_light_down(light_dir)) return 0.0;
+    light_dir = td_shade_dir(light_dir);
+    float mpb = td_mpb(), mb = td_mid_base_m(), od = 0.0;
+    float saved_lod = td_lod;
+    td_lod = max(td_lod, 1.0);
+    if (td_alt(p.y) < mb) {
         float a = mb + 250.0;
         vec3 s = p + light_dir * ((td_y(a) - p.y) / light_dir.y);
         vec4 w = td_sample(s.xz), l = td_layers(s.xz);
         if (l.g + l.a >= 0.01) {
             vec2 q = (s.xz - uCloudDriftMidXZ) * mpb;
-            od += td_mid_cloud(q, s.xz * mpb, a, w, l, 0.0) * td_mid_k * mix(350.0, 1600.0, smoothstep(0.6, 0.92, l.g)) / light_dir.y;
+            od = td_mid_cloud(q, s.xz * mpb, a, w, l, 0.0) * td_mid_k * mix(350.0, 1600.0, smoothstep(0.6, 0.92, l.g)) / light_dir.y;
         }
     }
-    float hh = td_high_m();
-    if (hm0 < hh) {
-        vec3 s = p + light_dir * ((td_y(hh) - p.y) / light_dir.y);
-        vec4 l = td_layers(s.xz);
-        if (l.b >= 0.01) od += td_high_cloud((s.xz - uCloudDriftHighXZ) * mpb, l).x / max(light_dir.y, 0.1);
-    }
     td_lod = saved_lod;
-    float direct = exp(-0.4 * od);
-    float total = 1.0 / (1.0 + 0.1125 * od);
-    // (what a level layer passes on scattered is fed by the light crossing its top: little under a grazing sun)
-    return vec2(direct, max(total - direct, 0.0) * grazing);
+    return od;
 }
+vec2 td_high_shade(vec3 p, vec3 light_dir) {
+    return td_shade_of(td_high_shade_od(p, light_dir), light_dir);
+}
+vec2 td_upper_shade(vec3 p, vec3 light_dir) {
+    return td_shade_of(td_mid_shade_od(p, light_dir) + td_high_shade_od(p, light_dir), light_dir);
+}
+#endif
+
+#endif
 
 // A cheaper, softer cloud shadow from the grid alone (three texture reads, no noise), for vertex shaders.
 float td_sun_transmittance_fast(vec3 p, vec3 light_dir) {
@@ -2261,6 +2338,7 @@ float td_ambient_dim_here() {
     return mix(1.0, 0.25, 1.0 - exp(-1.2 * thickness));
 }
 
+#if !defined TD_NO_CLOUD_DRAWING     // (as far as the flashes)
 // --- light ----------------------------------------------------------------------------------
 
 float td_hg(float c, float g) {
@@ -2312,7 +2390,7 @@ vec3 td_ice_phase(float c, float halo) {
     vec3 r22 = exp(-max(d22, 0.0) * 0.15) * step(0.0, d22) + exp(-d22 * d22) * (1.0 - step(0.0, d22));
     vec3 d46 = (th - vec3(0.7925, 0.8029, 0.8168)) / vec3(0.007, 0.007, 0.007);
     vec3 r46 = exp(-max(d46, 0.0) * 0.1) * step(0.0, d46) + exp(-d46 * d46) * (1.0 - step(0.0, d46));
-    return vec3(p) * (1.0 - 0.12 * halo) + halo * (0.35 * r22 + 0.06 * r46);
+    return vec3(p) * (1.0 - 0.12 * halo) + halo * (0.35 * r22 + 0.022 * r46);
 }
 
 /*
@@ -2545,10 +2623,15 @@ void td_add(inout TdClouds r, inout float weight, inout float weighted, vec3 sca
     r.transmittance *= transmittance;
 }
 
+// Set by a pack that lays its own air (Rayleigh and Mie scattering along the ray) over the clouds: only the haze
+// beyond that is added here, a third of it (both in full hid every cloud past some 16 km in a pale band
+// over the horizon, on days when cumulus stand sharp to 60 km and more).
+float td_haze_share = 1.0;
+
 // Haze between the viewer and something metres away: its share of the light that arrives.
 float td_haze(float metres) {
     float humid = uWeatherActive > 0.5 ? td_saturate(uWeatherHere.w) : 0.6;
-    return 1.0 - exp(-td_air_metres(metres) / mix(80000.0, 30000.0, humid));
+    return 1.0 - exp(-td_haze_share * td_air_metres(metres) / mix(80000.0, 30000.0, humid));
 }
 
 // The same for something dh metres above the viewer: the line of sight to it climbs out of the
@@ -2558,7 +2641,7 @@ float td_haze(float metres, float dh) {
     float humid = uWeatherActive > 0.5 ? td_saturate(uWeatherHere.w) : 0.6;
     float x = max(dh, 0.0) / 1500.0;
     float f = x > 1e-3 ? (1.0 - exp(-x)) / x : 1.0;     // the mean density along the slant
-    return 1.0 - exp(-td_air_metres(metres) * f / mix(80000.0, 30000.0, humid));
+    return 1.0 - exp(-td_haze_share * td_air_metres(metres) * f / mix(80000.0, 30000.0, humid));
 }
 
 // --- lightning ------------------------------------------------------------------------------
@@ -2607,12 +2690,15 @@ vec3 td_flash_light(vec3 p, float density) {
     return TD_FLASH_COLOR * e;
 }
 
+#endif
+
 // How much the flashes now light the land around the player (add to a pack's sky ambient light).
 vec3 td_flash_ambient() {
     if (uWeatherActive < 0.5 || uLightningCount < 0.5) return vec3(0.0);
     return vec3(0.75, 0.8, 1.0) * 1.5 * uLightningAmbient;
 }
 
+#if !defined TD_NO_CLOUD_DRAWING     // (as far as td_march)
 /*
     The glow on the sky of flashes too far for the clouds to be marched (beyond reach blocks): a
     patch of light low over the horizon where the storm is, as wide as its lit cloud and fading
@@ -2751,49 +2837,61 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
         float t = t0 + (float(i) + dither) * dt;
         vec3 p = origin + dir * t;
         p.y += td_curve(t * length(dir.xz));
-        vec4 w = td_sample(p.xz), l = td_layers(p.xz);
-        if (l.g + (virga ? 0.0 : l.a) < (virga ? 0.05 : 0.01)) continue;
+        vec4 l = td_layers(p.xz);
+        if (l.g < (virga ? 0.05 : 0.01)) continue;
+        vec4 w = td_sample(p.xz);
         float metres = t * mpb;
         td_lod = clamp(log2(metres / 9000.0), 0.0, 3.0);
         vec2 q = (p.xz - uCloudDriftMidXZ) * mpb;
         float hm = td_alt(p.y);
         float saved_view = td_view_m;
-        td_view_m = metres;
-        float d = td_mid_cloud(q, p.xz * mpb, hm, w, l, metres < 30000.0 ? detail : 0.0);
-        // (the light sees the elements at a few times the pixel)
-        td_view_m = 4.0 * metres;
-        if (d < 1e-3) { td_view_m = saved_view; continue; }
-        float k = td_mid_k, ice = td_mid_ice, lit = td_mid_lit, sheet_k = td_mid_sheet;
-        float sigma = d * k;
-        float step_t = exp(-sigma * dt * mpb);
-        // light: two samples up towards the light, within the layer
-        float od = 0.0;
-        if (!virga && sheet_k > 0.9) {
-            // (an altostratus' sheet is even over the few hundred metres the light crosses: its depth
-            // towards the light is the sample's own density up to the sheet's top, no samples needed;
-            // the two light samples through it were most of its cost)
-            float zs = hm - td_mid_base_m();
-            // (the whole slant path to the top, up to 6 km: cut at 600 m, a sheet under a low sun was
-            // lit as by a sun some times less dimmed than it is, and glowed round it; clouds-v4)
-            od = sigma * min(max(0.85 * TD_MID_THICK - zs, 0.0) / max(L.dir.y, 0.1), 6000.0);
-        } else if (!virga) {
-            td_mid_coarse = true;
-            float seg = 150.0;
-            for (int j = 0; j < 2; j++) {
-                vec3 ps = p + L.dir * ((float(j) + 0.5) * seg / mpb);
-                vec2 qs = (ps.xz - uCloudDriftMidXZ) * mpb;
-                od += td_mid_cloud(qs, ps.xz * mpb, td_alt(ps.y), w, l, 0.0) * td_mid_k * seg;
+        // the sample itself (j -1), then its light: two samples up towards the light, within the layer
+        // (all from one call: a compiler copies the whole of td_mid_cloud in wherever it is called)
+        float d = 0.0, od = 0.0, sigma = 0.0, step_t = 1.0, seg = 150.0;
+        float k = 0.0, ice = 0.0, lit = 1.0, sheet_k = 0.0;
+        for (int j = -1; j < 2; j++) {
+            vec3 ps = j < 0 ? p : p + L.dir * ((float(j) + 0.5) * seg / mpb);
+            // (the light sees the elements at a few times the pixel)
+            td_view_m = j < 0 ? metres : 4.0 * metres;
+            td_mid_coarse = j >= 0;
+            float ds = td_mid_cloud(j < 0 ? q : (ps.xz - uCloudDriftMidXZ) * mpb, ps.xz * mpb, j < 0 ? hm : td_alt(ps.y), w, l,
+                                    j < 0 && metres < 30000.0 ? detail : 0.0);
+            if (j >= 0) {
+                od += ds * td_mid_k * seg;
                 seg *= 3.0;
+                continue;
             }
-            td_mid_coarse = false;
+            d = ds;
+            if (d < 1e-3) break;
+            // (thinning out over the last part of what is drawn: no edge level along the horizon)
+            d *= smoothstep(1.0, 0.55, t * length(dir.xz) / td_far_reach());
+            k = td_mid_k;
+            ice = td_mid_ice;
+            lit = td_mid_lit;
+            sheet_k = td_mid_sheet;
+            sigma = d * k;
+            step_t = exp(-sigma * dt * mpb);
+            if (virga) break;
+            if (sheet_k > 0.9) {
+                // (an altostratus' sheet is even over the few hundred metres the light crosses: its depth
+                // towards the light is the sample's own density up to the sheet's top, no samples needed;
+                // the two light samples through it were most of its cost)
+                float zs = hm - td_mid_base_m();
+                // (the whole slant path to the top, up to 6 km: cut at 600 m, a sheet under a low sun was
+                // lit as by a sun some times less dimmed than it is, and glowed round it; clouds-v4)
+                od = sigma * min(max(0.85 * TD_MID_THICK - zs, 0.0) / max(L.dir.y, 0.1), 6000.0);
+                break;
+            }
         }
+        td_mid_coarse = false;
+        if (d < 1e-3) { td_view_m = saved_view; continue; }
         td_view_m = saved_view;
         vec3 sun = td_sun_at_height ? td_sun_mid : L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
         // (elements side by side shade each other the more, the more of the sky they fill)
         sun *= mix(1.0, td_grazing(L.dir.y), (1.0 - sheet_k) * td_saturate(l.g * 1.2));
         float above = 1.0 - 0.4 * td_saturate((hm - td_mid_base_m()) / TD_MID_THICK);
         // (the cirrus above shades it: less straight sunlight, some of it passed on scattered)
-        if (abs(t - up_at) * mpb > 1500.0) { up = td_upper_shade(p, L.dir, false); up_at = t; }
+        if (abs(t - up_at) * mpb > 1500.0) { up = td_high_shade(p, L.dir); up_at = t; }
         // droplets (altocumulus) or ice (altostratus, glaciated elements, their fall streaks): the
         // single scattering through the one's phase or the other's, the rest the same
         // (a thin sheet scatters light many times less than a thick cloud: most escapes it first. Its
@@ -2820,7 +2918,9 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
         // asymptotic transmission t K(mu) K(mu0) mu0 / pi (Kokhanovsky 2004) has it, here about 1.1 mu0 of a
         // heap's; without it an altostratus with the sun 20 degrees up glowed 3 times too bright)
         float flux = mix(1.0, min(1.1 * td_mu0(L.dir.y), 1.0), sheet_k);
-        float ms = single + (td_cloud_light(od, od, L.cos_view, 1.0) - single) * mix(1.0, thin, step(L.cos_view, 0.0)) * flux;
+        // (from the side towards the sun to the side away from it over some tens of degrees: at once, the change stood in the
+        // sky as a straight edge a quarter circle from the sun)
+        float ms = single + (td_cloud_light(od, od, L.cos_view, 1.0) - single) * mix(1.0, thin, smoothstep(0.5, -0.4, L.cos_view)) * flux;
         vec3 sc = vec3(ms) + (td_ice_phase(L.cos_view, 0.05) - td_mie_phase(L.cos_view)) * (exp(-od) * ice);
         vec3 s = sun * (max(sc, 0.0) * lit * up.x + up.y * TD_ISO * 0.7) * L.day
                + L.sky * TD_ISO * (0.55 + 0.45 * (1.0 - above)) * mix(0.75, 1.0, lit);
@@ -2835,16 +2935,24 @@ void td_mid_seg(inout TdClouds r, inout float weight, inout float weighted, vec3
 // its own steps: the layer itself in `steps`, the streaks in a third as many.
 void td_march_mid(inout TdClouds r, inout float weight, inout float weighted, vec3 origin, vec3 dir,
                   float t0, float t1, TdLight L, float dither, int steps, float detail) {
-    // where the ray crosses the layer's base
-    float tb = abs(dir.y) > 1e-5 ? (td_y(td_mid_base_m()) - origin.y) / dir.y : (td_alt(origin.y) < td_mid_base_m() ? t1 : t0);
-    tb = clamp(tb, t0, t1);
     int vs = max(3, steps / 3);
-    if (dir.y >= 0.0 && td_alt(origin.y) < td_mid_base_m()) {
-        if (tb > t0) td_mid_seg(r, weight, weighted, origin, dir, t0, tb, L, dither, vs, detail, true);
-        if (t1 > tb) td_mid_seg(r, weight, weighted, origin, dir, tb, t1, L, dither, steps, detail, false);
-    } else {
-        if (tb > t0) td_mid_seg(r, weight, weighted, origin, dir, t0, tb, L, dither, steps, detail, false);
-        if (t1 > tb) td_mid_seg(r, weight, weighted, origin, dir, tb, t1, L, dither, vs, detail, true);
+    float base = td_mid_base_m();
+    vec4 la = td_layers((origin + dir * t0).xz), wa = td_sample((origin + dir * t0).xz), air = td_air();
+    vec4 lb = td_layers((origin + dir * t1).xz);
+    float hi = max(la.g, lb.g);
+    bool sheet = hi > 0.58 || (wa.b > 0.2 && hi > 0.1);
+    bool upper = sheet || air.z < 2.2;
+    int low = sheet ? max(3, steps / 3) : max(6, steps);
+    bool rising = td_alt(origin.y) < base;
+    // (the fall streaks; the altocumulus' elements, which lie in the lowest 330 m, crossed in steps of their own; above
+    // them only where a sheet or billows stand; the other way round from above)
+    for (int k = 0; k < 3; k++) {
+        int part = rising ? k : 2 - k;
+        vec2 ab = td_between(origin, dir, td_y(part == 0 ? base - TD_MID_VIRGA : (part == 1 ? base : base + 330.0)),
+                             td_y(part == 0 ? base : (part == 1 ? base + 330.0 : base + TD_MID_THICK)));
+        ab = clamp(ab, t0, t1);
+        if (ab.y > ab.x && (part < 2 || upper))
+            td_mid_seg(r, weight, weighted, origin, dir, ab.x, ab.y, L, dither, part == 0 ? vs : (part == 1 ? low : steps), detail, part == 0);
     }
 }
 
@@ -2862,7 +2970,7 @@ void td_add_high(inout TdClouds r, inout float weight, inout float weighted, vec
     td_high_px = 0.0;
     if (hc.x < 1e-3) return;
     // seen at a slant, more of it lies along the ray (a slab, so not without bound)
-    float tau = hc.x / max(abs(dir.y), 0.08);
+    float tau = hc.x / max(abs(dir.y), 0.08) * smoothstep(1.0, 0.55, t * length(dir.xz) / td_far_reach());
     float trans = exp(-tau);
     float hm = td_alt(p.y);
     vec3 sun = td_sun_at_height ? td_sun_high : L.color * (L.tint ? td_sun_tint(L.dir.y, hm) : vec3(1.0));
@@ -2874,7 +2982,9 @@ void td_add_high(inout TdClouds r, inout float weight, inout float weighted, vec
     // through), a weaker broad lobe than droplets', and the 22 and 46 degree halos in a veil of
     // cirrostratus (its smooth crystals); the light scattered more than once (tau about 1 at most)
     // a little, nearly evenly
-    vec3 phase = td_ice_phase(L.cos_view, hc.y) * exp(-0.15 * tau) + 0.25 * TD_ISO * (1.0 - exp(-tau));
+    // (and what rough crystals scatter to the side and the bright ground and cloud below send up: cirrus stands white
+    // against the blue at any angle to the sun)
+    vec3 phase = td_ice_phase(L.cos_view, hc.y) * exp(-0.15 * tau) + TD_ISO * (0.55 + 0.6 * (1.0 - exp(-tau)));
     vec3 s = sun * phase * L.day + L.sky * TD_ISO * 0.9;
     s = mix(s, L.haze * TD_ISO, td_haze(t * mpb, hm - td_alt(origin.y)));
     td_add(r, weight, weighted, s * (1.0 - trans), trans, t);
@@ -2920,7 +3030,9 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     TdLight L;
     L.dir = light_dir;
     L.color = light_color;
-    L.sky = sky_color;
+    // (a cloud sees the whole sky, its pale horizon, the air below and the other clouds with it, not only the deep blue
+    // high up that packs give: a shaded side is slate, not sky blue)
+    L.sky = mix(sky_color, vec3(dot(sky_color, vec3(0.2126, 0.7152, 0.0722))), 0.55);
     // (the air under a thick deck is lit by the dimmed sky; under an overcast it is lit by the deck's
     // grey diffuse light, not the sun: the far cloud fades into a grey about a third of the deck's
     // underside (the overcast sky's horizon, CIE: L = Lz (1 + 2 sin el) / 3), not the clear sky's
@@ -2936,11 +3048,11 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
 
     // where the ray crosses the middle layer and the high cloud
     float m0 = 1e9, m1 = -1.0, th = 1e9;
-    if (layers && abs(dir.y) > 1e-5) {
-        float ma = (td_y(td_mid_base_m() - TD_MID_VIRGA) - origin.y) / dir.y, mb = (td_y(td_mid_base_m() + TD_MID_THICK) - origin.y) / dir.y;
-        m0 = max(0.0, min(ma, mb));
-        m1 = min(max(ma, mb), t_end);
-        float hh = (td_y(td_high_m()) - origin.y) / dir.y;
+    if (layers) {
+        vec2 m = td_between(origin, dir, td_y(td_mid_base_m() - TD_MID_VIRGA), td_y(td_mid_base_m() + TD_MID_THICK));
+        m0 = m.x;
+        m1 = min(m.y, t_end);
+        float hh = td_to_level(origin, dir, td_y(td_high_m()), false);
         if (hh > 0.0 && hh < t_end) th = hh;
     }
     bool mid_done = !(m1 > m0), high_done = th > 1e8;
@@ -2953,6 +3065,12 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     // (the last fine sample's distance inside a heaped cloud's surface, where it was, and how far
     // along the ray the cloud has been taken in)
     float prev_sd = -1e4, prev_t = -1.0, done_t = 0.0;
+    // (a heap on its own: its surface is found from its distances, by strides towards it and the crossing between
+    // the last sample outside and the first inside, and it is taken in from there in stretches that grow, the
+    // same for every dither: no grain, whatever the pack's frames before make of it)
+    bool in_heap = false;
+    float seg_a = 0.0, seg_l = 0.0;
+    int refine = 0;
 
     // Coarse steps through clear air, growing with distance (the slab is crossed in about
     // `steps` of them); where one finds cloud the march backs up and goes on in fine steps of a
@@ -2964,8 +3082,8 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     float last_dt = 0.0;     // (the step that led here)
     int empty = 0;
     float hit_t = 0.0;
-    float lit_od = -1.0, lit_occ = 0.0;     // the light of the last lit sample
-    float occ_at = -1e9;                    // (and where its skylight occlusion was reckoned)
+    float lit_od = -1.0;                    // the light of the last lit sample
+    float facing = -9.0;                    // how squarely the storm's surface, where the ray entered it, faces the light
     float up_at = -1e9;                     // (and where the higher layers' shade on it was)
     vec2 up = vec2(1.0, 0.0);
     // (once little of what lies behind still shows, the rest of the cloud along the ray is taken
@@ -2973,29 +3091,38 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     vec3 last_s = vec3(0.0);
     bool lit_any = false;
     float eye_m = td_alt(origin.y);
+    td_skip = true;
+    td_low_steps = clamp(72.0 / float(steps), 1.0, 2.2);
+    td_grid_p = vec3(1e9);
+    for (int k = 0; k < 5; k++) td_free[k] = -1.0;
+    td_last_q.z = -1.0;
     int max_iter = min(steps * 3, 400);
     {
         float c0 = 2.0 * sqrt(span_t * max(fine_min, 1e-3)) / float(steps);
         t += dither * max(c0, fine_min);
     }
-    for (int i = 0; i < 400; i++) {
-        if (i >= max_iter || t >= t1 || r.transmittance < 0.035) break;
+    for (int i = 0; i <= 400; i++) {
         float coarse = max(2.0 * sqrt(span_t * max(t - t0, fine_min)) / float(steps), fine_min);
         float fine_dt = min(coarse, max(t * 0.0075, 1.6 * fine_min));
         float ta = t;
-        // the middle and high layers, in their turn along the ray
-        if (!mid_done && ta >= m0 && m0 <= th) {
-            td_march_mid(r, weight, weighted, origin, dir, m0, m1, L, dither, mid_steps, detail);
-            mid_done = true;
+        // the middle and high layers, in their turn along the ray (those not reached, once it ends)
+        bool last = i >= max_iter || t >= t1 || r.transmittance < 0.035;
+        if (last && lit_any && r.transmittance < 0.035) {
+            r.scattering += r.transmittance * last_s;
+            r.transmittance = 0.0;
         }
-        if (!high_done && ta >= th) {
-            td_add_high(r, weight, weighted, origin, dir, th, L);
-            high_done = true;
+        for (int k = 0; k < 2; k++) {
+            if ((k == 0) == (th < m0)) {
+                if (!high_done && (last || ta >= th)) {
+                    if (r.transmittance > 0.01) td_add_high(r, weight, weighted, origin, dir, th, L);
+                    high_done = true;
+                }
+            } else if (!mid_done && (last || ta >= m0)) {
+                if (r.transmittance > 0.01) td_march_mid(r, weight, weighted, origin, dir, m0, m1, L, dither, mid_steps, detail);
+                mid_done = true;
+            }
         }
-        if (!mid_done && ta >= m0) {
-            td_march_mid(r, weight, weighted, origin, dir, m0, m1, L, dither, mid_steps, detail);
-            mid_done = true;
-        }
+        if (last) break;
 
         vec3 p = origin + dir * ta;
         p.y += td_curve(ta * horizontal);
@@ -3003,133 +3130,255 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         td_lod = clamp(log2(metres / 7000.0), 0.0, 3.0);
         td_view_m = metres;
         td_ray_m = metres;
-        vec4 w, l;
+        td_ray_d = vec3(dir.x, dir.y + metres * horizontal * horizontal / 6.371e6, dir.z);
+        vec4 w = vec4(0.0), l = vec4(0.0);
+        vec2 d = vec2(0.0);
         float near_detail = detail * (1.0 - smoothstep(25000.0, 70000.0, metres));
+        // The view's sample (j -3), and where it finds cloud to light, those towards the light (-2 and -1 probe a storm's
+        // slope): all from one call, for a compiler copies the whole of td_density_cell in wherever it is called, and
+        // that took a second or two and half a gigabyte each time.
+        float ins = 0.0, skyv = 0.0, over_m = 0.0, deck_k = 0.0, shell = 0.0, heap_r = 0.0, px_m = 0.0, celsius = 0.0,
+            sigma = 0.0, dt = 0.0, len = 0.0, t_light = 0.0, sd = 0.0, step_t = 0.0, hm = 0.0, od = 0.0, seg = 0.0,
+            along = 0.0, saved_lod = 0.0, grow = 0.0, lid = 0.0, lblur = 0.0, far_k = 0.0, probe = 0.0, probe_sd = 0.0;
+        vec2 base_l = vec2(0.0);
+        bool heap = false, raining = false, in_storm = false, storm_body = false, faint = false;
+        vec3 pc = vec3(0.0);
+        vec2 own_q = vec2(0.0);
+        float own_z = 0.0;
+        int merge = 0, detail_steps = 0;
+        bool skip = false;
         td_far_detail = detail;     // (the coarse billows of big far clouds; not for the light)
-        vec2 d = td_density_cell(p, deep_only, near_detail, w, l);
-        td_far_detail = 0.0;
-        float ins = td_inscatter;
-        float skyv = td_sky_vis;
-        vec2 base_l = td_base;
-        float shell = td_cloud_x;
-        // (the heap the sample lies in, its radius (metres); -1 in a layer or out of any heap)
-        float heap_r = td_cloud_sd < 1e3 && td_cloud_x > -0.999 ? td_cloud_r : -1.0;
-        if (!fine && d.x > 1e-3) {
-            // cloud ahead: back up to the clear sample before and go on in fine steps
-            fine = true;
-            entered = false;
-            empty = 0;
-            hit_t = t;
-            t = max(t0, t - max(coarse, last_dt) + dither * fine_dt);
-            prev_t = -1.0;
-            continue;
-        }
-        if (!fine && td_cloud_r > 0.05 * metres && shell * td_cloud_r > -0.3 * coarse * mpb) {
-            // a small cloud within a step: go on in fine steps past it (a coarse step would hit
-            // or miss it by chance, and its edges turn to salt)
-            fine = true;
-            entered = false;
-            empty = 0;
-            hit_t = t + coarse;
-        }
-        if (fine) {
-            if (d.x > 1e-3) {
-                entered = true;
-                empty = 0;
-            } else if (entered ? ++empty > 5 : t > hit_t + fine_dt) {
-                // out of the cloud again (or the wisp was missed): back to coarse steps
-                fine = false;
+        for (int j = -3; j < 8; j++) {
+            bool seen = j == -3;
+            float ld = near_detail;
+            vec3 pl = p;
+            if (!seen) {
+                // (far off, a storm's slope and its volume tell it all)
+                if (j >= (far_k >= 1.0 ? 0 : (storm_body ? min(light_steps, 4) : light_steps) - merge) || faint) break;
+                // the first steps (a few hundred metres) see the billows, so the lobes shade each
+                // other and the creases between them; the rest the coarse shapes
+                ld = j < detail_steps ? near_detail : 0.0;
+                pl = pc + L.dir * ((j < 0 ? float(j + 2) * probe : along + 0.5 * seg) / mpb);
+                // (a long step stands for all the cloud along it: the shapes it sees are blurred to
+                // about its length, so where it lands by a few metres more or less, or a cloud's edge
+                // falls in it, changes little; sharp, they made the light flicker from pixel to pixel
+                // into grain on every sunlit face; the light sees the shapes about twice as coarse as
+                // the coarsest billows a pixel shows, so it lands on smooth shapes, not on lobes)
+                td_view_m = j < 0 ? 1.4 * metres : max(lblur * metres + 300.0, 60.0 * lblur * seg);
+                if (pl.y > lid) break;
             }
-        }
-        float celsius = td_celsius(w);
-        float sigma = td_extinction(d, celsius);          // per block
-        // the step on: through a heaped cloud's surface (its lobes and fringe) a few pixels
-        // long, so that each ray finds it where it is (no salt on the edges); inside dense
-        // cloud as long as about one optical depth (little behind it shows anyway)
-        float dt = coarse;
-        if (fine) {
-            dt = fine_dt;
-            if (entered && shell > -0.23 && shell < 0.38 && d.x < 0.6) dt = min(dt, max(ta * 0.0045, fine_min));
-            else if (d.x >= 0.6) dt = max(dt, min(1.1 / max(sigma, 1e-6), 2.0 * dt));
-        } else if (d.x + d.y < 1e-3 && w.g < 0.42 && td_alt(p.y) > td_alt(td_cloud_top(w)) + 400.0 && abs(dir.y) > 0.02) {
-            // (high over the tops here, with no storm near: no low cloud and no anvil can be this
-            // high, so the steps lengthen: up to where the tops are, coming down, or twice as long
-            // going up, where taller cloud further on is still found in time)
-            if (td_anvils(p.xz).r < 0.01)
-                dt = dir.y < 0.0 ? clamp(0.85 * (td_alt(p.y) - td_alt(td_cloud_top(w)) - 300.0) / (mpb * -dir.y), coarse, 4.0 * coarse) : 2.0 * coarse;
-        }
-        // how much of the ray the sample stands for: its step on, but where it is the first inside
-        // a heaped cloud's surface, from where the ray crossed it (between it and the sample
-        // before, from their distances to it), and where it is heading out, only as far as it
-        // will cross it again: so each ray takes in the cloud from where its surface really is,
-        // not from where its dithered samples happened to land (no salt on the edges)
-        // (and the light is reckoned from just inside the surface, half a mean free path in, not
-        // from wherever the first sample landed: lit surfaces without grain)
-        float len = dt, t_light = ta;
-        float sd = td_cloud_sd;
-        if (fine && prev_t >= 0.0 && sd < 1e3 && prev_sd > -9e3 && d.x > 1e-3 && d.y < 1e-3) {
-            float slope = (sd - prev_sd) / max(ta - prev_t, 1e-6);
-            float start = prev_sd < 0.0 ? ta - (ta - prev_t) * max(sd, 0.0) / max(sd - prev_sd, 1e-3) : max(done_t, prev_t);
-            float end = ta + (slope < 0.0 ? min(dt, max(sd, 0.0) / -slope) : dt);
-            len = max(end - min(start, ta), 0.0);
-            done_t = end;
-            if (prev_sd < 0.0) t_light = min(start + 0.5 / max(sigma, 1e-6), end);
-        } else if (d.x > 1e-3) {
-            done_t = ta + dt;
-        }
-        prev_sd = sd;
-        prev_t = fine ? ta : -1.0;
-        t += dt;
-        last_dt = dt;
-        if (d.x + d.y < 1e-3) continue;
-        float step_t = exp(-sigma * len);
-        float hm = td_alt(p.y);
-        vec3 pc = p + dir * (t_light - ta);     // (where the light is reckoned from)
+            vec4 wl, ll;
+            vec2 dl = vec2(0.0);
+            // (in a heap the light's way out is through its own volume: the rest of the sky is asked only by the last step,
+            // the longest, for the clouds beyond)
+            if (!seen && in_heap && deck_k <= 0.0 && abs(heap_r - td_own_s.z) < 1.0 && (storm_body || j < light_steps - merge - 1)) dl.x = td_own_cloud((pl - p) * mpb, own_q, own_z, ld);
+            else dl = td_density_cell(pl, deep_only, ld, wl, ll);
+            if (!seen) {
+                if (j < 0) {
+                    facing = clamp((probe_sd - td_cloud_sd) / probe, -1.0, 1.0);
+                    probe_sd = td_cloud_sd;
+                    continue;
+                }
+                od += td_extinction(dl, celsius) / mpb * seg;
+                along += seg;
+                seg *= grow;
+                continue;
+            }
+            w = wl;
+            l = ll;
+            d = dl;
+            td_far_detail = 0.0;
+            own_q = td_heap_q;
+            own_z = td_heap_z;
+            ins = td_inscatter;
+            skyv = td_sky_vis; over_m = td_over_m; deck_k = td_deck_k;
+            base_l = td_base;
+            shell = td_cloud_x;
+            // (the heap the sample lies in, its radius (metres); -1 in a layer or out of any heap)
+            heap_r = td_heap_on ? td_cloud_r : -1.0;
+            heap = td_heap_on && !td_layered; raining = false;
+            px_m = max(0.0019 * metres, 0.3);
+            if (heap && !in_heap) {
+                float sdh = td_cloud_sd;
+                fine = false;
+                if (sdh > 0.0 && d.x > 1e-3) {
+                    float tc = ta;
+                    if (prev_t >= 0.0 && prev_sd < 0.0) {
+                        tc = prev_t + (ta - prev_t) * clamp(-prev_sd / max(sdh - prev_sd, 1e-3), 0.0, 1.0);
+                        if (refine < 3 && min(sdh, (ta - tc) * mpb) > 1.5 * px_m + 2.0) { refine++; t = max(tc, prev_t + 1e-3); skip = true; break; }
+                    }
+                    refine = 0;
+                    in_heap = true;
+                    facing = -9.0;
+                    seg_a = tc;
+                    seg_l = max(12.0, 0.8 * px_m) / mpb;
+                    t = seg_a + 0.5 * seg_l;
+                    skip = true;
+                    break;
+                }
+                prev_sd = min(sdh, 0.0);
+                prev_t = ta;
+                // (stride on: nearly as far as the nearest cloud is; below the base, up to it)
+                // (the heaps' bounds are measured along the ray, their surfaces every way)
+                // (at low quality a little further than the distance: a surface stepped through is found again, tc)
+                float hm_top = td_alt(p.y) - td_alt(td_cloud_top(w));
+                float go = max(-(0.67 + 0.25 * td_low_steps) * sdh, max((heap_r > 5000.0 ? 3.5 : 2.5) * px_m, 10.0) * mix(1.0, td_low_steps, 0.7));
+                if (dir.y > 0.01 && p.y < uCloudBaseAltitudeY - 2.0) go = max(go, 0.995 * (uCloudBaseAltitudeY - p.y) / td_ray_d.y * mpb);
+                // (a ray that has used most of its steps strides longer: it must not run out in clear air and leave a hole)
+                // (no further at once than what it could pass over unseen: rain near by, a storm's shelf cloud, higher tops)
+                bool open = p.y < uCloudBaseAltitudeY ? metres > 15000.0 && td_storm_near > 12000.0 : hm_top > 1500.0;
+                last_dt = min(go, open ? 9000.0 : 3000.0) * (1.0 + 3.0 * smoothstep(0.45, 0.9, float(i) / float(max_iter))) / mpb;
+                // (through rain the strides are short enough to see its shafts, and take it in on the way; they start
+                // anywhere, by the dither: its edges are soft)
+                raining = d.y > 1e-3;
+                if (raining) last_dt = min(last_dt, max(220.0, 0.05 * metres) * (0.65 + 0.35 * fract(dither + 0.618 * float(i))) / mpb);
+                t += last_dt;
+                if (t > t1 && dir.y > 0.01 && ta < t1) t = t1 + 1.0;
+                if (!raining) { skip = true; break; }
+            }
+            if (in_heap && d.x < 1e-3) {
+                in_heap = false;
+                prev_sd = heap ? min(td_cloud_sd, -0.01) : -1e4;
+                prev_t = heap ? ta : -1.0;
+                t += max(heap ? -0.92 * td_cloud_sd : 0.0, max(2.0 * px_m, 9.0)) / mpb;
+                skip = true;
+                break;
+            }
+            if (!in_heap && !fine && d.x > 1e-3) {
+                // cloud ahead: back up to the clear sample before and go on in fine steps
+                fine = true;
+                entered = false;
+                empty = 0;
+                hit_t = t;
+                t = max(t0, t - max(coarse, last_dt) + dither * fine_dt);
+                prev_t = -1.0;
+                skip = true;
+                break;
+            }
+            if (!in_heap && !raining && !fine && td_cloud_r > 0.05 * metres && shell * td_cloud_r > -0.3 * coarse * mpb) {
+                // a small cloud within a step: go on in fine steps past it (a coarse step would hit
+                // or miss it by chance, and its edges turn to salt)
+                fine = true;
+                entered = false;
+                empty = 0;
+                hit_t = t + coarse;
+            }
+            if (fine) {
+                if (d.x > 1e-3) {
+                    entered = true;
+                    empty = 0;
+                } else if (entered ? ++empty > 5 : t > hit_t + fine_dt) {
+                    // out of the cloud again (or the wisp was missed): back to coarse steps
+                    fine = false;
+                }
+            }
+            celsius = td_celsius(w);
+            sigma = td_extinction(d, celsius);          // per block
+            // the step on: through a heaped cloud's surface (its lobes and fringe) a few pixels
+            // long, so that each ray finds it where it is (no salt on the edges); inside dense
+            // cloud as long as about one optical depth (little behind it shows anyway)
+            dt = coarse;
+            if (fine) {
+                dt = fine_dt;
+                if (entered && shell > -0.23 && shell < 0.38 && d.x < 0.6) dt = min(dt, max(ta * 0.0045, fine_min));
+                else if (d.x >= 0.6) dt = max(dt, min(1.1 / max(sigma, 1e-6), 2.0 * dt));
+            } else if (raining) {
+                dt = last_dt;
+            } else if (d.x + d.y < 1e-3 && w.g < 0.42 && td_alt(p.y) > td_alt(td_cloud_top(w)) + 400.0 && abs(dir.y) > 0.02) {
+                // (high over the tops here, with no storm near: no low cloud and no anvil can be this
+                // high, so the steps lengthen: up to where the tops are, coming down, or twice as long
+                // going up, where taller cloud further on is still found in time)
+                if (td_anvils(p.xz).r < 0.01)
+                    dt = dir.y < 0.0 ? clamp(0.85 * (td_alt(p.y) - td_alt(td_cloud_top(w)) - 300.0) / (mpb * -dir.y), coarse, 4.0 * coarse) : 2.0 * coarse;
+            }
+            // how much of the ray the sample stands for: its step on, but where it is the first inside
+            // a heaped cloud's surface, from where the ray crossed it (between it and the sample
+            // before, from their distances to it), and where it is heading out, only as far as it
+            // will cross it again: so each ray takes in the cloud from where its surface really is,
+            // not from where its dithered samples happened to land (no salt on the edges)
+            // (and the light is reckoned from just inside the surface, half a mean free path in, not
+            // from wherever the first sample landed: lit surfaces without grain)
+            len = dt; t_light = ta;
+            sd = td_cloud_sd;
+            if (fine && prev_t >= 0.0 && sd < 1e3 && prev_sd > -9e3 && d.x > 1e-3 && d.y < 1e-3) {
+                float slope = (sd - prev_sd) / max(ta - prev_t, 1e-6);
+                float start = prev_sd < 0.0 ? ta - (ta - prev_t) * max(sd, 0.0) / max(sd - prev_sd, 1e-3) : max(done_t, prev_t);
+                float end = ta + (slope < 0.0 ? min(dt, max(sd, 0.0) / -slope) : dt);
+                len = max(end - min(start, ta), 0.0);
+                done_t = end;
+                if (prev_sd < 0.0) t_light = min(start + 0.5 / max(sigma, 1e-6), end);
+            } else if (d.x > 1e-3) {
+                done_t = ta + dt;
+            }
+            if (in_heap) {
+                // (each stretch about twice the last, none longer than an optical depth and a half or so)
+                // (its light reckoned from where the ray is about one mean free path in, or half way if that is nearer: far off,
+                // a stretch is longer than that, and its middle lay in the dark by more or less from pixel to pixel)
+                len = seg_l;
+                t_light = seg_a + min(0.5 * seg_l, 0.8 / max(sigma, 1e-6));
+                seg_a += seg_l;
+                seg_l = min(seg_l * 1.7, max(1.8 / max(sigma, 1e-6), 1.2 * px_m / mpb));
+                t = seg_a + 0.5 * seg_l;
+                fine = true;
+                prev_t = -1.0;
+            } else if (!raining) {
+                prev_sd = sd;
+                prev_t = fine ? ta : -1.0;
+                t += dt;
+                last_dt = dt;
+            }
+            if (d.x + d.y < 1e-3) { skip = true; break; }
+            step_t = exp(-sigma * len);
+            hm = td_alt(p.y);
+            pc = p + dir * (t_light - ta);     // (where the light is reckoned from)
 
-        // light from the sun through the cloud above, in growing steps (metres: 30, 66, 145, ...);
-        // far away, where a pixel spans more than the first steps, they merge into fewer, longer
-        // ones reaching about as far (each doubling of the distance from 6 km on drops one)
-        float od = 0.0, seg = 30.0, along = 0.0;
-        float saved_lod = td_lod;
-        td_lod = max(td_lod, 1.0);
-        // (and one more where little of what lies behind still shows through)
-        int merge = min(int(clamp(log2(metres / 6000.0) + 1.0, 0.0, 3.0)) + (r.transmittance < 0.3 ? 1 : 0),
-                        max(light_steps - 2, 0));
-        seg *= pow(2.2, float(merge));
-        int detail_steps = (light_steps >= 6 ? 3 : (light_steps >= 4 ? 2 : 1)) - merge;
-        // (a storm's trunk: its light sees its lobes' mean; seen sharp, each of its many lobes shaded
-        // its neighbours in a speckle, grain all over the wall)
-        if (abs(td_cloud_r - 1601.0) < 0.5) detail_steps = 0;
-        // (above the cloud tops here, with no anvil overhead, the light meets no more cloud)
-        float lid = w.g < 0.42 && td_anvils(p.xz).r < 0.01 ? td_cloud_top(w) + 250.0 / mpb : 1e9;
-        // (a faint wisp in front of what was lit just before is lit as that was)
-        bool faint = step_t > 0.97 && lit_od >= 0.0;
-        // (the light sees the billows at a few times the view's pixel: their finest octaves only shimmer)
-        // (near by, three times the pixel: the lobes shade each other crisply; further off, where
-        // they are a few pixels across, six times)
-        float lblur = mix(3.0, 6.0, smoothstep(16000.0, 30000.0, metres));
-        td_view_m = lblur * metres + 300.0;
-        td_light_march = true;
-        for (int j = 0; j < 8; j++) {
-            if (j >= light_steps - merge || faint) break;
-            // the first steps (a few hundred metres) see the billows, so the lobes shade each
-            // other and the creases between them; the rest the coarse shapes
-            float ld = j < detail_steps ? near_detail : 0.0;
-            vec3 pl = pc + L.dir * ((along + 0.5 * seg) / mpb);
-            // (a long step stands for all the cloud along it: the shapes it sees are blurred to
-            // about its length, so where it lands by a few metres more or less, or a cloud's edge
-            // falls in it, changes little; sharp, they made the light flicker from pixel to pixel
-            // into grain on every sunlit face; the light sees the shapes about twice as coarse as
-            // the coarsest billows a pixel shows, so it lands on smooth shapes, not on lobes)
-            td_view_m = max(lblur * metres + 300.0, 60.0 * lblur * seg);
-            if (pl.y > lid) break;
-            vec2 dl = td_density(pl, deep_only, ld);
-            od += td_extinction(dl, celsius) / mpb * seg;
-            along += seg;
-            seg *= 2.2;
+            // light from the sun through the cloud above, in growing steps (metres: 30, 66, 145, ... for six);
+            // far away, where a pixel spans more than the first steps, they merge into fewer, longer
+            // ones reaching about as far (each doubling of the distance from 6 km on drops one)
+            od = 0.0; seg = 30.0; along = 0.0;
+            saved_lod = td_lod;
+            td_lod = max(td_lod, 1.0);
+            // (and one more where little of what lies behind still shows through)
+            merge = min(int(clamp(log2(metres / 6000.0) + 1.0, 0.0, 3.0)) + (r.transmittance < 0.3 ? 1 : 0),
+                            max(light_steps - 2, 0));
+            // (however few the steps, the last reaches some 1.5 km through a heap)
+            // (in a storm the steps only cross what is near, and its volume tells the rest: td_storm_shade)
+            in_storm = td_storm_r > 0.0 && layers && distance(p.xz, td_storm_c) * mpb < 1.1 * td_storm_reach && hm > base_m - 50.0;
+            // (a cumulus standing in front of it shades itself as any other)
+            storm_body = in_storm && (!in_heap || abs(heap_r - td_storm_reach) < 1.0);
+            if (storm_body) merge = min(merge, 2);
+            grow = storm_body ? 2.6 : pow(1550.0 / 30.0, 1.0 / float(max(light_steps - 1, 1)));
+            seg *= pow(grow, float(merge));
+            detail_steps = (light_steps >= 6 ? 3 : (light_steps >= 4 ? 2 : 1)) - merge;
+            // (above the cloud tops here, with no anvil overhead, the light meets no more cloud)
+            lid = w.g < 0.42 && p.y < td_cloud_top(w) && td_storm_near > 8000.0 && td_storm_b.x < -9e3 && td_anvils(p.xz).r < 0.01 ? td_cloud_top(w) + 250.0 / mpb : 1e9;
+            // (a faint wisp in front of what was lit just before is lit as that was)
+            faint = step_t > 0.97 && lit_od >= 0.0 && !in_heap;
+            // (the light sees the billows at a few times the view's pixel: their finest octaves only shimmer)
+            // (near by, three times the pixel: the lobes shade each other crisply; further off, where
+            // they are a few pixels across, six times)
+            lblur = mix(3.0, 6.0, smoothstep(16000.0, 30000.0, metres));
+            td_view_m = lblur * metres + 300.0;
+            td_light_march = true;
+            td_storm_only = storm_body && in_heap;
+            // (how squarely a storm's surface faces the light, from how much nearer the outside a point towards the light is
+            // (the two samples before the first): a cloud's lit side is as bright as its slope towards the sun makes it, as a
+            // white wall is, and far off the light's steps are too long to find the slope of a billow a few pixels wide)
+            far_k = storm_body && in_heap ? smoothstep(4000.0, 14000.0, metres) : 0.0;
+            probe = max(120.0, 3.5 * px_m); probe_sd = 0.0;
+            if (far_k <= 0.0 || facing >= -8.0) j = -1;
         }
+        if (skip) continue;
         td_light_march = false;
+        td_storm_only = false;
         td_view_m = metres;
+        if (in_storm && !faint) {
+            // (light diffuses over a hundred metres and more inside so dense a cloud: far off, where the billows are a few
+            // pixels, one does not stand black beside the other)
+            od *= 1.0 - far_k;
+            along = max(along, 220.0);
+            od += td_storm_shade(pc, L.dir, along, max(td_tropo_m() - base_m, 1.0), light_steps < 5 ? 4 : 7) * TD_CLOUD_EXTINCTION * 1.5;
+        }
         if (faint) od = lit_od;
         lit_od = od;
         td_lod = saved_lod;
@@ -3142,61 +3391,53 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         // deck's underside, which the plane-parallel two-stream would make it)
         float leak = heap_r > 0.0 ? exp(-2.405 * (od / TD_CLOUD_EXTINCTION) / max(heap_r, 50.0)) : 1.0;
         float sun_s = td_cloud_light(od, od, L.cos_view, leak) * ins;
+        sun_s -= far_k * (0.98 - 1.1 * td_lstep(-0.35, 0.9, facing)) * 4.0 * TD_ISO * exp(-2.0 * od) * ins;
 
         // skylight: dimmed by the cloud overhead (storm bases and their rain are dark), and by the
         // cloud around the sample (its own shaded side sees half the sky, its inside less); the
         // ground lights the base a little (more over snow)
         float above = max(td_cloud_top(w) - p.y, 0.0) * mpb * w.r;
-        float sky_t = 0.15 + 0.85 * exp(-above * 0.0004);
+        float sky_t = heap_r > 0.0 ? 0.45 + 0.55 * exp(-above * 0.0004) : 0.15 + 0.85 * exp(-above * 0.0004);
         // (under a deck, the sky's light comes down through it as the sun's does: diffused, the
         // two-stream transmission of the cloud above, not the 15 % or more of the open sky's that
         // heaped cloud gets from the sky round it)
-        float deck = smoothstep(0.6, 0.95, w.r);
+        // (not in the storm's own volume, which knows what lies over it: the grid's coarse cells left pale patches on it
+        // where they put the top lower than it is)
+        float deck = in_heap && abs(heap_r - td_storm_reach) < 1.0 ? 0.0 : smoothstep(0.6, 0.95, w.r);
         float t_deck = 1.0 / (1.0 + 0.1125 * above * TD_CLOUD_EXTINCTION);
         sun *= mix(1.0, td_grazing(L.dir.y), deck);
         sky_t = mix(sky_t, min(sky_t, 0.1 + t_deck), deck);
         float occ = 0.0;
-        if (faint || (light_steps >= 3 && abs(ta - occ_at) * mpb < max(60.0, 0.012 * metres))) {
-            // (and within some tens of metres of where it was last reckoned, the same: it samples
-            // hundreds of metres around)
-            occ = lit_occ;
-        } else if (light_steps >= 3) {
-            occ_at = ta;
-            td_lod = max(saved_lod, 1.0);
-            // in a cone around the zenith (straight up, the
-            // occlusion would draw every bump of the cloud out into a vertical streak)
-            // (the same for every pixel, turning step by step along the ray: turned by the pixel's
-            // dither, it left the shaded flanks, lit mostly by the sky, a static of grain)
-            float ang = float(i) * 2.39996;
-            vec2 o = vec2(cos(ang), sin(ang)) * 0.6 / mpb;
-            // (far away the nearest sample merges into the next; none above the tops)
-            float o1 = metres < 12000.0 && r.transmittance > 0.3 && p.y + 180.0 / mpb < lid ? td_density(pc + vec3(o.x * 180.0, 180.0 / mpb, o.y * 180.0), deep_only, 0.0).x : -1.0;
-            float o2 = p.y + 600.0 / mpb < lid ? td_density(p + vec3(-o.y * 600.0, 600.0 / mpb, o.x * 600.0), deep_only, 0.0).x : 0.0;
-            occ = (o1 < 0.0 ? o2 * 600.0 : o1 * 180.0 + o2 * 420.0)
-                + (p.y + 1600.0 / mpb < lid ? td_density(p + vec3(-o.x * 1600.0, 1600.0 / mpb, -o.y * 1600.0), deep_only, 0.0).x * 1000.0 : 0.0);
-            td_lod = saved_lod;
-            occ *= TD_CLOUD_EXTINCTION;
+        if (in_heap) {
+            // (reckoned with the volume: td_sky_vis)
         } else {
-            occ = d.x * 8.0 * (1.0 - td_saturate((hm - base_m) / 1500.0));
+            // (the cloud over the point, as td_density_cell reckoned it: no samples)
+            occ = over_m * TD_CLOUD_EXTINCTION;
         }
-        lit_occ = occ;
         // (the sky's light through the cloud above: its two-stream diffuse transmission; a base sees
         // the sky only through the cloud, other points at least a third of it beside the cloud)
         float t_up = 1.0 / (1.0 + 0.1125 * occ);
-        sky_t *= mix(mix(0.35, 1.0, t_up), t_up, base_l.y) * mix(0.55, 1.0, ins) * skyv;
+        // (a storm's shaded side shows its billows by the little more or less of the sky each sees)
+        if (storm_body && in_heap) {
+            skyv = 1.15 * td_lstep(0.12, 1.0, skyv);
+            // (and its sunlit side by how open each billow lies: the creases between them see less of the sunlit cloud round them)
+            sun_s *= mix(0.6, 1.08, td_saturate(skyv));
+        }
+        if (in_heap) sky_t = mix(mix(1.0, sky_t, deck), 1.0, deck_k) * mix(0.08, 1.0, td_saturate(skyv));
+        else sky_t *= mix(mix(0.35, 1.0, t_up), t_up, base_l.y) * mix(0.55, 1.0, ins) * skyv;
         float snow = 1.0 - td_lstep(-2.0, 1.0, celsius);
         // (the ground's light: a Lambertian ground of albedo 0.12 (0.5 under snow) lit by the sun, mu0
         // rho E / pi in radiance, which a cloud's base, seeing the whole ground, reflects as a thick
         // cloud does (R about 1); its sides, low down, see half of it)
         vec3 ground = L.color * (L.tint ? td_sun_tint(L.dir.y, 0.0) : vec3(1.0)) * max(L.dir.y, 0.0)
-                    * mix(0.12, 0.5, snow) * 0.3183 * mix(0.5, 1.0, base_l.y) * max(1.0 - td_saturate((hm - base_m) / 2000.0), base_l.y);
+                    * (mix(0.12, 0.5, snow) + 0.3 * w.r * smoothstep(800.0, 4000.0, hm - base_m)) * 0.3183 * mix(0.5, 1.0, base_l.y) * max(1.0 - 0.5 * td_saturate((hm - base_m) / 5000.0), base_l.y);
         float rain_share = d.y / max(d.x + d.y, 1e-4);
         float albedo = mix(0.98, 0.55, rain_share);
         // the middle and high layers above shade it (a deck of altostratus over heaps of cumulus
         // leaves them grey); they change over kilometres, so reckoned again only every few hundred
         // metres along the ray
         if (abs(ta - up_at) * mpb > max(300.0, 0.02 * metres)) {
-            up = td_upper_shade(p, L.dir, true);
+            up = td_upper_shade(p, L.dir);
             up_at = ta;
         }
         // under a deck the sunlight comes down through it diffused: the two-stream transmission of the
@@ -3204,8 +3445,12 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         // light march reaches only a few kilometres and finds none of it under a deep deck, whose
         // underside it left black-blue. (The diffuse transmission's radiance, T mu0 E / pi, times
         // Kokhanovsky's K(mu) K(mu0), about 1.3 at these angles)
-        if (deck > 0.0) sun_s = max(sun_s, deck * max(L.dir.y, 0.0) * 0.41 * t_deck * ins);
+        if (in_heap && deck_k > 0.0) sun_s = max(sun_s, deck_k * max(L.dir.y, 0.0) * 0.41 * skyv * ins);
+        else if (deck > 0.0) sun_s = max(sun_s, deck * max(L.dir.y, 0.0) * 0.41 * t_deck * ins);
         vec3 s = sun * (sun_s * up.x + up.y * sky_t * TD_ISO) + L.sky * (sky_t * TD_ISO) + ground * (L.day * (up.x + up.y) * base_l.x);
+        // (what a point in a heap does not see of the sky is mostly the rest of the cloud: on the sunlit side sunlit
+        // lobes, which fill the creases with white light; round on the other side they are as dark as it is)
+        if (in_heap) s += sun * (up.x * (1.0 - td_saturate(skyv)) * 0.035 * exp(-0.03 * od));
         // lightning: the flash lights the cloud around it from within, the rain core most
         s += td_flash_light(p, d.x) * (TD_ISO * (1.0 + 0.3 * rain_share));
         s *= albedo;
@@ -3220,19 +3465,9 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
         last_s = s;
         lit_any = true;
     }
-    if (lit_any && r.transmittance < 0.035) {
-        r.scattering += r.transmittance * last_s;
-        r.transmittance = 0.0;
-    }
-    // layers the main march did not reach (it ended, or saw them first behind everything)
-    if (!mid_done && !high_done && th < m0) {
-        td_add_high(r, weight, weighted, origin, dir, th, L);
-        high_done = true;
-    }
-    if (!mid_done && r.transmittance > 0.01) td_march_mid(r, weight, weighted, origin, dir, m0, m1, L, dither, mid_steps, detail);
-    if (!high_done && r.transmittance > 0.01) td_add_high(r, weight, weighted, origin, dir, th, L);
     if (weight > 0.0) r.depth = weighted / weight;
     td_ray_m = 0.0;
+    td_skip = false;
     // rain curtains far off, in front of or behind the clouds along the ray
 #if !defined TD_NO_CURTAINS
     {
@@ -3264,6 +3499,7 @@ TdClouds td_render_clouds(vec3 origin, vec3 dir, float max_distance, vec3 light_
     return r;
 }
 
+#if !defined TD_NO_MARCH
 /*
     The same, as earlier versions had it: the sun's colour as given, four light steps, fine detail.
     light_dir/light_color: the sun or the moon; sky_color: light from the sky (both linear, in the
@@ -3274,6 +3510,8 @@ TdClouds td_march(vec3 origin, vec3 dir, float max_distance, vec3 light_dir, vec
     return td_render_clouds(origin, dir, max_distance, light_dir, light_color, sky_color, sky_color,
                             deep_only, dither, steps, 4, 1.0, false);
 }
+#endif
+#endif
 
 
 // --- colour that follows the temperature ---------------------------------------------------

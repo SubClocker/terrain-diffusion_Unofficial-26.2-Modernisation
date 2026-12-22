@@ -258,13 +258,17 @@ void td_upscale_clouds(
     float history_weight = 1.0 - rcp(max(pixel_age - float(checkerboard_area), 1.0));
 
 #ifndef TAAU
+    // (Photon lets go of a history that falls between pixels, which clouds drifting past always do: only
+    // about two frames' samples were left of a cloud, and all the grain of its dither showed. A little of it
+    // is enough to keep the picture from softening.)
     vec2 pixel_center_offset = 1.0 - abs(fract(previous_uv * view_res) * 2.0 - 1.0);
     float offcenter_rejection = sqrt(pixel_center_offset.x * pixel_center_offset.y);
-    history_weight *= mix(1.0, offcenter_rejection, history_weight);
+    history_weight *= mix(1.0, offcenter_rejection, 0.25 * history_weight);
 #endif
 
     clouds_history = max0(mix(current, history, history_weight));
     clouds_data.x = mix(apparent_distance, history_data.x, history_weight);
-    clouds_data.y = min(pixel_age + 1.0, float(CLOUDS_ACCUMULATION_LIMIT));
+    // (twice as many frames of the pixel itself kept as in Photon's own clouds)
+    clouds_data.y = min(pixel_age + 1.0, float(CLOUDS_ACCUMULATION_LIMIT) + 4.0);
     clouds_data.z = mix(ambient_scattering, history_data.z, history_weight);
 }

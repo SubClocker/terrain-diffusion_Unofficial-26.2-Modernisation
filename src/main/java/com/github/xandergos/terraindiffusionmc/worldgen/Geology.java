@@ -341,6 +341,47 @@ public final class Geology {
     // Columns
     // ------------------------------------------------------------------
 
+    /** The seed the columns of this world draw their rock from. */
+    static long rockSeed() {
+        return LocalTerrainProvider.getSeed() * 0x5DEECE66DL + 0x2545F491L;
+    }
+
+    /**
+     * Coordinates (m) along and across the regional foliation at world metres. Foliation: a fixed regional strike,
+     * bent by a smooth domain warp so it wanders and folds (strike swings by tens of degrees, band spacing varies)
+     * without the band phase blowing up far from the origin.
+     */
+    static double[] foliation(long seed, double mx, double mz) {
+        double strike0 = Math.PI * u01(hash(seed, 0, 0, 0, 4242));
+        double c0 = Math.cos(strike0), s0 = Math.sin(strike0);
+        double wx = 2600.0 * STRIKE.GetNoise((float) (mx / 7000.0), (float) (mz / 7000.0));
+        double wz = 2600.0 * STRIKE.GetNoise((float) (mx / 7000.0) + 57.3f, (float) (mz / 7000.0) - 31.9f);
+        double px = mx + wx, pz = mz + wz;
+        return new double[]{px * c0 + pz * s0
+                + 60.0 * FOLIATION_WARP.GetNoise((float) (mx / 900.0), (float) (mz / 900.0)), -px * s0 + pz * c0};
+    }
+
+    /** Ground of a column: its height and the mean height within about 1 km (m), and its slope (rise over run). */
+    private record Ground(float surfaceM, float regionalM, float slope) {
+        private static final Ground SEA = new Ground(0f, 0f, 0f);
+
+        /** From the terrain tile that holds the column. */
+        static Ground at(int x, int z) {
+            LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
+            if (provider == null) return SEA;
+            int tile = TerrainDiffusionConfig.tileSize();
+            int shift = Integer.numberOfTrailingZeros(tile);
+            int bx = (x >> shift) << shift, bz = (z >> shift) << shift;
+            LocalTerrainProvider.HeightmapData d = provider.fetchHeightmap(bz, bx, bz + tile, bx + tile);
+            if (d == null || d.heightmap == null) return SEA;
+            int lx = Math.max(0, Math.min(d.width - 1, x - bx));
+            int lz = Math.max(0, Math.min(d.height - 1, z - bz));
+            float surfaceM = d.heightmap[lz][lx];
+            return new Ground(surfaceM, d.regional != null ? d.regional[lz][lx] : surfaceM,
+                    TDSurfaceRules.SlopeRuleSource.slopeIn(d, lx, lz));
+        }
+    }
+
     /** Geology of one block column; build once per column, then query each height. */
     public static final class Column {
         final long seed;
@@ -377,30 +418,25 @@ public final class Geology {
         float plutonFam;
 
         public Column(int x, int z) {
+            this(x, z, Ground.at(x, z));
+        }
+
+        /** The column under ground that is given instead of read from the terrain tiles (which may still be in the making). */
+        Column(int x, int z, float surfaceM, float regionalM, float slopeHere) {
+            this(x, z, new Ground(surfaceM, regionalM, slopeHere));
+        }
+
+        private Column(int x, int z, Ground ground) {
             this.x = x;
             this.z = z;
-            this.seed = LocalTerrainProvider.getSeed() * 0x5DEECE66DL + 0x2545F491L;
+            this.seed = rockSeed();
             this.res = WorldPipelineModelConfig.nativeResolution() / WorldScaleManager.getCurrentScale();
             this.sea = HeightConverter.seaLevel();
             double mx = x * (double) res, mz = z * (double) res;
 
             this.folded = WorldStrata.folded();
             this.stamp = LocalTerrainProvider.cacheStamp();
-            float surfaceM = 0f, regionalM = 0f, slopeHere = 0f;
-            LocalTerrainProvider provider = LocalTerrainProvider.getInstance();
-            if (provider != null) {
-                int tile = TerrainDiffusionConfig.tileSize();
-                int shift = Integer.numberOfTrailingZeros(tile);
-                int bx = (x >> shift) << shift, bz = (z >> shift) << shift;
-                LocalTerrainProvider.HeightmapData d = provider.fetchHeightmap(bz, bx, bz + tile, bx + tile);
-                if (d != null && d.heightmap != null) {
-                    int lx = Math.max(0, Math.min(d.width - 1, x - bx));
-                    int lz = Math.max(0, Math.min(d.height - 1, z - bz));
-                    surfaceM = d.heightmap[lz][lx];
-                    regionalM = d.regional != null ? d.regional[lz][lx] : surfaceM;
-                    if (folded) slopeHere = TDSurfaceRules.SlopeRuleSource.slopeIn(d, lx, lz);
-                }
-            }
+            float surfaceM = ground.surfaceM, regionalM = ground.regionalM, slopeHere = folded ? ground.slope : 0f;
 
             Province province = BiomeClassifier.province(mx, mz);
             // planet worlds with plates: fold-thrust belts and volcanic provinces where the plates put them
@@ -425,17 +461,9 @@ public final class Geology {
             float fold = seq.foldAmp * (FOLD.GetNoise((float) (mx / 9000.0), (float) (mz / 9000.0))
                     + 0.35f * FOLD.GetNoise((float) (mx / 2200.0) + 13.1f, (float) (mz / 2200.0) - 7.7f));
 
-            // Foliation: a fixed regional strike, bent by a smooth domain warp so it wanders and
-            // folds (strike swings by tens of degrees, band spacing varies) without the band
-            // phase blowing up far from the origin.
-            double strike0 = Math.PI * u01(hash(seed, 0, 0, 0, 4242));
-            double c0 = Math.cos(strike0), s0 = Math.sin(strike0);
-            double wx = 2600.0 * STRIKE.GetNoise((float) (mx / 7000.0), (float) (mz / 7000.0));
-            double wz = 2600.0 * STRIKE.GetNoise((float) (mx / 7000.0) + 57.3f, (float) (mz / 7000.0) - 31.9f);
-            double px = mx + wx, pz = mz + wz;
-            this.along = px * c0 + pz * s0
-                    + 60.0 * FOLIATION_WARP.GetNoise((float) (mx / 900.0), (float) (mz / 900.0));
-            this.across = -px * s0 + pz * c0;
+            double[] fol = foliation(seed, mx, mz);
+            this.along = fol[0];
+            this.across = fol[1];
             // (in a fold belt the beds at the ground are those the folds bring to the erosion level, F below the datum:
             // the same beds whose hardness shaped the ridges, see TectonicRelief)
             this.datum = folded ? StrataStyle.setUp(this, province, surfaceM, regionalM, slopeHere,
@@ -506,6 +534,22 @@ public final class Geology {
             if (L < plutonRoof) return plutonRock(y);
             if (L < -seq.cover) return basement(y, mid, L);
             return cover(y, L);
+        }
+
+        /**
+         * Resistance (-1 clay .. 1 massive sandstone, limestone or basalt) of the formation at height y, or NaN outside
+         * the beds of the cover: what {@link RockFaces} gives the slope and {@link CliffRelief} the face its shape by.
+         */
+        float resistance(int y) {
+            double mid = (y - sea + 0.5) * res;
+            if (!folded || seq.oceanic || inPipe || y < deepTop + 8 || mid < Math.max(plutonTop, basementTop)) return Float.NaN;
+            double depth = (massive ? lobe : 0) + datum - mid;
+            double u = depth - Math.floor(depth / seq.period) * seq.period;
+            for (Formation f : seq.formations) {
+                if (u < f.thick) return RockFaces.resistance(f);
+                u -= f.thick;
+            }
+            return RockFaces.resistance(seq.formations[seq.formations.length - 1]);
         }
 
         private BlockState cover(int y, double L) {

@@ -9,6 +9,7 @@
     scene.
 */
 
+#define TD_NO_MARCH
 #include "/include/td/td_weather.glsl"
 #include "/lib/depth.glsl"
 

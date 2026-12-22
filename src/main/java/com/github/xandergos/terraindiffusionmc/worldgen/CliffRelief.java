@@ -132,12 +132,45 @@ public final class CliffRelief {
             while (y - bottom < WALK && solidRaw(c, bottom - 1)) bottom--;
             if (y - bottom < WALK) {
                 while (thick < WALK && solidRaw(c, bottom + thick)) thick++;
-                if (!holds(c, bottom, thick)) return base ? y - surface - 0.5 : 0.0;
+                if (thick < MIN_SLAB || !holds(c, bottom, thick)) return base ? y - surface - 0.5 : 0.0;
             }
+            // a sliver: rock with nothing beside it on this row in x or in z, where the ground itself is wider
+            if (sliver(c, y, base)) return base ? y - surface - 0.5 : 0.0;
+            // rock standing out of the ground needs rock behind and beside it: no needles on summits and spurs
+            if (!base && beside(c, y) < 5) return 0.0;
+            // rock added on top of a sliver falls with it
+            if (!base) for (int q = y - 1; q >= surface - 1 && q > y - WALK; q--) if (sliver(c, q, q < surface)) return 0.0;
         } else if (base && !open(c, y)) {
             return 0.0;
         }
         return s - surface;
+    }
+
+    /** Thinnest overhang left standing, in blocks: a one-block shelf breaks off. */
+    private static final int MIN_SLAB = 2;
+
+    /**
+     * Rock of row y one block thick in x or in z (a fin or a lone column). Moving the rows makes them where neighbouring
+     * columns move by different amounts or in different directions, on crests, spurs and the corners of buttresses;
+     * joints do not leave plates of rock a few metres thick standing by themselves. Fins of the ground itself
+     * ({@code base} rock whose neighbours on the heightmap are no higher) are left alone.
+     */
+    private static boolean sliver(ColumnState c, int y, boolean base) {
+        ColumnState w = near(c, -1, 0), e = near(c, 1, 0);
+        if (!solidRaw(w, y) && !solidRaw(e, y) && (!base || y < w.surface || y < e.surface)) return true;
+        ColumnState n = near(c, 0, -1), s = near(c, 0, 1);
+        return !solidRaw(n, y) && !solidRaw(s, y) && (!base || y < n.surface || y < s.surface);
+    }
+
+    /** How many of the eight columns around stand at row y. */
+    private static int beside(ColumnState c, int y) {
+        int n = 0;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) if ((dx | dz) != 0 && solidRaw(near(c, dx, dz), y)) n++;
+        return n;
+    }
+
+    private static ColumnState near(ColumnState c, int dx, int dz) {
+        return column(c.x + dx, c.z + dz, heightAt(c.x + dx, c.z + dz));
     }
 
     /** Raw state of row y of a column: solid after its own displacement, before the checks. */
@@ -521,7 +554,8 @@ public final class CliffRelief {
             Geology.Column geo = new Geology.Column(x + o[0], z + o[1]);
             float prev = 0f;
             for (int k = 0; k < raw.length; k++) {
-                float r = rockHardness(geo.blockAt(y0 + k, Geology.Column.ROLE_CLIFF));
+                float r = WorldRelief.hills() ? geo.resistance(y0 + k) : Float.NaN;
+                if (Float.isNaN(r)) r = rockHardness(geo.blockAt(y0 + k, Geology.Column.ROLE_CLIFF));
                 // ore pockets weather with their host rock: they are specks in a bed, not beds
                 if (Float.isNaN(r)) r = prev;
                 raw[k] += r / SPREAD.length;

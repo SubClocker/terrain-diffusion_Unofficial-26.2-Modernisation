@@ -104,6 +104,12 @@ Any pack can use the weather: copy `include/td/td_weather.glsl` from the standal
 pack and include it in a program. It declares only its own uniforms and `td_` functions. Without the
 mod the uniforms are 0 and `td_active()` is false, so your pack keeps its own weather.
 
+The clouds are most of that file, and a compiler works through every function it is given, used or not.
+In programs that do not draw them, define `TD_NO_CLOUD_DRAWING` (leaves out `td_render_clouds` and
+`td_march`) and `TD_NO_CLOUD_SHADOW` (leaves out `td_ground_shadow`, `td_sun_transmittance` and
+`td_density`) before the include; `TD_NO_MARCH` leaves out only `td_march`, and `TD_SMALL_MAP` makes the
+clouds of a small sky map with less code. Call `td_render_clouds` from one place in a program.
+
 ### The texture
 
 `uniform sampler2D uWeatherGridTex` — RGBA32F, one texel per grid cell (128 × 128), linear filtering:

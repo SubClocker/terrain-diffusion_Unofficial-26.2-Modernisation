@@ -15,7 +15,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Gives every program of a shader pack that declares them the regional weather's textures
- * ({@code uWeatherGridTex}, {@code uCloudLayersTex}, {@code uLightningTex}, {@code uCloudShapeTex},
+ * ({@code uWeatherGridTex}, {@code uCloudLayersTex}, {@code uLightningTex}, {@code uCloudShapeTex}, {@code uCloudHeapTex}, {@code uCloudCellsTex},
  * {@code uCloudDetailTex}, {@code uGroundFogTex}, {@code uSeaStateTex}, {@code uWaveTex}; see {@link WeatherShaderBridge}), bound by their GL names each time the
  * program is used, so a new grid needs no reload.
  */
@@ -63,9 +63,23 @@ public abstract class IrisSamplersMixin {
             samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::waveTextureId,
                     () -> GlSampler.NEAREST, "uWaveTex");
         }
+        if (samplers.hasSampler("uRiverTex")) {
+            com.github.xandergos.terraindiffusionmc.client.surf.SurfManager.packAsks();
+            samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::riverTextureId,
+                    () -> GlSampler.LINEAR, "uRiverTex");
+        }
         if (samplers.hasSampler("uCloudShapeTex")) {
             samplers.addDynamicSampler(TextureType.TEXTURE_3D, WeatherShaderBridge::shapeTextureId,
                     IrisSamplersMixin::terrainDiffusion$repeatSampler, "uCloudShapeTex");
+        }
+        if (samplers.hasSampler("uCloudHeapTex")) {
+            // (clamped in x and y only: the shader keeps z inside)
+            samplers.addDynamicSampler(TextureType.TEXTURE_3D, WeatherShaderBridge::heapTextureId,
+                    () -> GlSampler.MIPPED_LINEAR, "uCloudHeapTex");
+        }
+        if (samplers.hasSampler("uCloudCellsTex")) {
+            samplers.addDynamicSampler(TextureType.TEXTURE_2D, WeatherShaderBridge::cellsTextureId,
+                    IrisSamplersMixin::terrainDiffusion$repeatSampler, "uCloudCellsTex");
         }
         if (samplers.hasSampler("uCloudDetailTex")) {
             samplers.addDynamicSampler(TextureType.TEXTURE_3D, WeatherShaderBridge::detailTextureId,

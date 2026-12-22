@@ -1,0 +1,775 @@
+package com.github.xandergos.terraindiffusionmc.pipeline;
+
+import com.github.xandergos.terraindiffusionmc.config.TerrainDiffusionConfig;
+import com.github.xandergos.terraindiffusionmc.lem.HillslopeEvolution;
+import com.github.xandergos.terraindiffusionmc.world.WorldGround;
+import com.github.xandergos.terraindiffusionmc.world.WorldPlanet;
+import com.github.xandergos.terraindiffusionmc.world.WorldRelief;
+import com.github.xandergos.terraindiffusionmc.worldgen.RockFaces;
+
+import java.util.LinkedHashMap;
+import java.util.Map;
+
+/**
+ * Hills and cliffs between the terrain model's 30 m pixels, for worlds with {@link WorldRelief#HILLS} relief at scale 3
+ * and up, in the place of the drawn gullies and the noise on steep slopes:
+ * <ol>
+ *   <li><b>Hills</b>: soil creep against running water ({@link HillslopeEvolution}) run on the 30 m ground on cells of
+ *   about 7.5 m: convex crests, spurs and hollows at the spacing the rock and the climate give, valleys that join. The
+ *   mean height of every 60 m of ground stays what the terrain model made it.</li>
+ *   <li><b>Rock faces</b>: on steep ground with little soil the beds of the rock ({@link RockFaces}) turn the even slope
+ *   into cliffs and benches, and joints break the cliffs into buttresses.</li>
+ * </ol>
+ *
+ * <p>Both are functions of the position alone. Hills are solved on fixed blocks of {@link #B} native pixels with a
+ * margin and blended over a band with a partition of unity; the rock is read on a fixed lattice of 60 m. So tiles made
+ * in any order join.
+ */
+final class HillRelief {
+    private HillRelief() {
+    }
+
+    /** Native pixels along a block, half its blend band, and the margin of ground solved beyond the band. */
+    private static final int B = 64, O = 4, M = 8, N = B + 2 * (O + M);
+    /** Blocks are laid a quarter off the tiles, so the seams between blocks do not meet those between tiles. */
+    private static final int SHIFT = B / 4;
+    /** Native pixels within which valley floors and summits bound the benches. */
+    private static final int AROUND = 4;
+    /** Native pixels between the lattice points of the rock, and lattice points along a rock block. */
+    private static final int S = 2, RB = 16;
+    private static final float RES = WorldPipelineModelConfig.nativeResolution();
+    /** Half width (native pixels) of the kernel that smooths the ground for the mean slope of a hillside. */
+    private static final int SMOOTH = 6;
+
+    /** Whether tiles at this scale get it. */
+    static boolean on(int scale) {
+        return scale >= 3 && WorldRelief.hills() && WorldGround.drainageGullies() && TerrainDiffusionConfig.hillRelief();
+    }
+
+    /** Cells of the hill model to a native pixel: 7.5 m at every world scale, so every scale has the same hills. */
+    private static final int PER = 4;
+
+    private record Key(long stamp, int bi, int bj) {
+    }
+
+    private static <T> Map<Key, T> lru(int max) {
+        return new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<Key, T> e) {
+                return size() > max;
+            }
+        };
+    }
+
+    private static final Map<Key, float[]> HILLS = lru(32);
+    private static final Map<Key, RockBlock> ROCKS = lru(64);
+    /** Nanoseconds in the hill model, its inputs, the rock lattice and the block-scale step, and tiles made (for probes). */
+    static final long[] TIMES = new long[5];
+
+    // ------------------------------------------------------------------------------------------ hills
+
+    /** One solver of a block at a time: a second thread that wants the same block waits for it. */
+    private static final Object[] SOLVING = new Object[16];
+
+    static {
+        for (int i = 0; i < SOLVING.length; i++) SOLVING[i] = new Object();
+    }
+
+    /** The ground (m) the hill model makes on the cells of block (bi, bj) with its blend band, or null: nothing to shape. */
+    private static float[] hills(WorldPipeline p, int bi, int bj, long stamp) {
+        Key key = new Key(stamp, bi, bj);
+        float[] d = held(key);
+        if (d == null) {
+            synchronized (SOLVING[key.hashCode() * 31 >>> 7 & 15]) {
+                d = held(key);
+                if (d == null) {
+                    d = solve(p, bi, bj);
+                    synchronized (HILLS) {
+                        HILLS.put(key, d);
+                    }
+                }
+            }
+        }
+        return d == FLAT ? null : d;
+    }
+
+    private static float[] held(Key key) {
+        synchronized (HILLS) {
+            return HILLS.get(key);
+        }
+    }
+
+    private static float[] solve(WorldPipeline p, int bi, int bj) {
+        long t0 = System.nanoTime();
+        final int per = PER, n = N * per;
+        double dx = RES / per;
+        int i0 = bi * B + SHIFT - O - M, j0 = bj * B + SHIFT - O - M;
+        int pad = 2, nn = N + 2 * pad;
+        float[][] g = p.get(i0 - pad, j0 - pad, i0 + N + pad, j0 + N + pad, true);
+        float hi = -Float.MAX_VALUE, lo = Float.MAX_VALUE;
+        for (float v : g[0]) {
+            hi = Math.max(hi, v);
+            lo = Math.min(lo, v);
+        }
+        if (hi <= 1f || hi - lo <= 4f) return FLAT;
+        int k = (B + 2 * O) * per;
+        float[] out = new float[k * k];
+        float[][] nat = new float[nn][nn];
+        for (int r = 0; r < nn; r++) System.arraycopy(g[0], r * nn, nat[r], 0, nn);
+        float[][] up = LaplacianUtils.bicubicResize(nat, nn * per, nn * per);
+        HillslopeEvolution.Input in = new HillslopeEvolution.Input();
+        in.w = in.h = n;
+        in.z = new double[n * n];
+        in.fixed = new boolean[n * n];
+        for (int r = 0; r < n; r++) {
+            for (int c = 0; c < n; c++) {
+                float e = up[r + pad * per][c + pad * per];
+                in.fixed[r * n + c] = e <= 0f;
+                // unevenness for valleys to start from, the same whatever the window
+                in.z[r * n + c] = e <= 0f ? e : e + 0.6 * bell((long) i0 * per + r, (long) j0 * per + c);
+            }
+        }
+        soils(p, in, g, nn, pad, i0, j0, per, n);
+        HillslopeEvolution.Params pr = new HillslopeEvolution.Params();
+        pr.dx = dx;
+        pr.pin = 2 * per;
+        long t1 = System.nanoTime();
+        double[] z = HillslopeEvolution.evolve(in, pr);
+        TIMES[0] += System.nanoTime() - t1;
+        TIMES[1] += t1 - t0;
+        int off = M * per;
+        for (int r = 0; r < k; r++) {
+            for (int c = 0; c < k; c++) {
+                out[r * k + c] = (float) z[(r + off) * n + c + off];
+            }
+        }
+        return out;
+    }
+
+    /** A block with nothing to shape: sea, or ground with hardly any relief. */
+    private static final float[] FLAT = new float[0];
+
+    /** Lattice of the soils (native pixels). */
+    private static final int L = 4;
+
+    /**
+     * Diffusivity, valley length and critical gradient of every cell from the rock province, the climate, the ice of
+     * the last glaciation and the fractures of hard rock.
+     *
+     * <p>Valley lengths are set from lidar ground of known places averaged to 30 m and grown back with this model (see
+     * the wiki): 12 to 14 m gives the spur spacing of the Gabilan Range and the Driftless Area, 9 m that of the rainy
+     * Great Smoky Mountains (and, not used to set it, of the Oregon Coast Range), 4 m that of the White River Badlands.
+     */
+    private static void soils(WorldPipeline p, HillslopeEvolution.Input in, float[][] g, int nn, int pad, int i0, int j0,
+                              int per, int n) {
+        int m = N / L + 1;
+        float[] ice = GlacialSculpt.fields(p, i0 - pad, j0 - pad, i0 + N + pad, j0 + N + pad);
+        float[] ld = new float[m * m], ll = new float[m * m], ls = new float[m * m], lh = new float[m * m];
+        double[] al = new double[m * m], ac = new double[m * m];
+        int sq = nn * nn;
+        for (int a = 0; a < m; a++) {
+            for (int b = 0; b < m; b++) {
+                int r = Math.min(nn - 1, a * L + pad), c = Math.min(nn - 1, b * L + pad), q = r * nn + c, o = a * m + b;
+                double mx = (j0 + b * L) * (double) RES, mz = (i0 + a * L) * (double) RES;
+                float t = g[1][q], rain = Math.max(0f, g[1][2 * sq + q]);
+                float pEff = effectiveRain(t, rain);
+                // sparse plants and rare heavy storms: most dissected at 200 to 500 mm
+                float lnp = (float) Math.log(Math.max(20f, pEff) / 330f) / 0.75f;
+                float semi = (float) Math.exp(-lnp * lnp);
+                float lc, sc, d = 0.005f, hard;
+                switch (BiomeClassifier.province(mx, mz)) {
+                    case SOFT_SEDIMENT -> {
+                        lc = 11f - 7.8f * semi;     // badlands where it is dry
+                        d = 0.005f - 0.0038f * semi;
+                        sc = 1.2f + 0.8f * semi;    // bare clay crusts stand steeper than soil creeps
+                        hard = 0f;
+                    }
+                    case VOLCANIC -> { lc = 13f; sc = 1.8f; hard = 0.7f; }
+                    case SANDSTONE -> { lc = 14f; sc = 1.7f; hard = 0.8f; }
+                    case LIMESTONE -> { lc = 15f + 7f * smoothstep(500f, 1100f, rain); sc = 1.8f; hard = 0.8f; }
+                    case GRANITE -> { lc = 16f; sc = 2.4f; hard = 1f; }
+                    default -> {
+                        // forested mountains in heavy rain: more water cuts closer hollows into steeper sides
+                        float wet = smoothstep(1000f, 1500f, pEff);
+                        lc = 13.5f - 1.5f * semi - 4.5f * wet;
+                        sc = 1.4f - 0.2f * wet;
+                        hard = 0.4f;
+                    }
+                }
+                // frozen ground creeps and flows smooth; under true desert there is little water to cut
+                lc *= 1f + 0.35f * smoothstep(1f, -7f, t) + 0.25f * smoothstep(120f, 40f, pEff);
+                // ice wore the spurs down and left hard, bare rock
+                if (ice != null) lc *= 1f + 0.5f * ice[q];
+                // a plain has no hillsides for water to gather on: only rivers cut it, elsewhere
+                int ru = Math.max(0, r - 2) * nn + c, rd = Math.min(nn - 1, r + 2) * nn + c, cl = r * nn + Math.max(0, c - 2), cr = r * nn + Math.min(nn - 1, c + 2);
+                float gx = (g[0][cr] - g[0][cl]) / (4 * RES), gz = (g[0][rd] - g[0][ru]) / (4 * RES);
+                lc *= 1f + 2.5f * smoothstep(0.09f, 0.03f, (float) Math.sqrt(gx * gx + gz * gz));
+                lc *= (float) Math.exp(0.22 * PATCH.GetNoise((float) (mx / 900.0), (float) (mz / 900.0)));
+                ld[o] = d;
+                ll[o] = lc;
+                ls[o] = sc;
+                lh[o] = hard;
+                double[] f = RockFaces.foliation(mx, mz);
+                al[o] = f[0];
+                ac[o] = f[1];
+            }
+        }
+        double[] start = in.z;
+        in.d = new float[n * n];
+        in.lc = new float[n * n];
+        in.sc = new float[n * n];
+        int lp = L * per;
+        for (int r = 0; r < n; r++) {
+            int a = Math.min(m - 2, r / lp);
+            float u = (r - a * lp) / (float) lp;
+            for (int c = 0; c < n; c++) {
+                int b = Math.min(m - 2, c / lp), o = a * m + b, q = r * n + c;
+                float v = (c - b * lp) / (float) lp;
+                float w00 = (1 - u) * (1 - v), w01 = (1 - u) * v, w10 = u * (1 - v), w11 = u * v;
+                in.d[q] = w00 * ld[o] + w01 * ld[o + 1] + w10 * ld[o + m] + w11 * ld[o + m + 1];
+                in.sc[q] = w00 * ls[o] + w01 * ls[o + 1] + w10 * ls[o + m] + w11 * ls[o + m + 1];
+                float lc = w00 * ll[o] + w01 * ll[o + 1] + w10 * ll[o + m] + w11 * ll[o + m + 1];
+                float hard = w00 * lh[o] + w01 * lh[o + 1] + w10 * lh[o + m] + w11 * lh[o + m + 1];
+                if (hard > 0.05f && in.z[q] > 0) {
+                    double along = w00 * al[o] + w01 * al[o + 1] + w10 * al[o + m] + w11 * al[o + m + 1];
+                    double across = w00 * ac[o] + w01 * ac[o + 1] + w10 * ac[o + m] + w11 * ac[o + m + 1];
+                    double mx = ((long) j0 * per + c + 0.5) * RES / per, mz = ((long) i0 * per + r + 0.5) * RES / per;
+                    // K up in the fracture zones and down between them: Lc = (D/K)^(1/2)
+                    float k = RockFaces.fracture(mx, mz, along, across) * 0.62f;
+                    lc *= 1f + hard * ((float) (1.0 / Math.sqrt(k)) - 1f);
+                }
+                if (hard > 0.05f && r > 1 && c > 1 && r < n - 2 && c < n - 2) {
+                    // rock too steep for soil: nothing creeps, so chutes stay narrow; water cuts as elsewhere, but
+                    // down a wall it falls as a film or a spray and cuts little
+                    double gx = (start[q + 2] - start[q - 2]) / (4 * RES / per), gz = (start[q + 2 * n] - start[q - 2 * n]) / (4 * RES / per);
+                    float s = (float) Math.sqrt(gx * gx + gz * gz), soil = 1f - 0.7f * hard * smoothstep(0.65f, 1.3f, s);
+                    in.d[q] *= soil;
+                    lc *= (float) Math.sqrt(soil) * (1f + 1.2f * hard * smoothstep(1.4f, 2.2f, s));
+                }
+                in.lc[q] = lc;
+            }
+        }
+    }
+
+    /** The same rain does more in a cool climate than in a hot one. */
+    private static float effectiveRain(float t, float rain) {
+        return rain * Math.max(0.45f, Math.min(1.5f, 1f - 0.035f * (t - 10f)));
+    }
+
+    private static final FastNoiseLite PATCH = noise(63_119), LATERAL = noise(63_331);
+
+    private static FastNoiseLite noise(int seed) {
+        FastNoiseLite n = new FastNoiseLite(seed);
+        n.SetNoiseType(FastNoiseLite.NoiseType.OpenSimplex2);
+        n.SetFrequency(1f);
+        n.SetFractalType(FastNoiseLite.FractalType.FBm);
+        n.SetFractalOctaves(2);
+        return n;
+    }
+
+    /** About a normal deviate of an absolute cell. */
+    private static double bell(long i, long j) {
+        long h = i * 0x9E3779B97F4A7C15L ^ j * 0xC2B2AE3D27D4EB4FL ^ 0x7A3D11L;
+        h ^= h >>> 33;
+        h *= 0xFF51AFD7ED558CCDL;
+        h ^= h >>> 33;
+        h *= 0xC4CEB9FE1A85EC53L;
+        h ^= h >>> 33;
+        return ((h & 0xFFFF) + (h >>> 16 & 0xFFFF) + (h >>> 32 & 0xFFFF) + (h >>> 48)) / 65536.0 * 1.73 - 3.46;
+    }
+
+    /**
+     * The ground (m) the hill model makes on a window of blocks (rows z0.., columns x0.., h x w), and in
+     * {@code known} how much of it is the model's (0 where the blocks around are flat and were not solved).
+     */
+    private static float[] hillWindow(WorldPipeline p, float[] known, int z0, int x0, int h, int w, int scale, long stamp) {
+        final int per = PER, bs = B * per, k = (B + 2 * O) * per;
+        final double g = scale / (double) per;   // blocks to a cell
+        // cells covering the window, with the bicubic's reach
+        int a0 = (int) Math.floor(z0 / g) - 2, a1 = (int) Math.floor((z0 + h) / g) + 3;
+        int b0 = (int) Math.floor(x0 / g) - 2, b1 = (int) Math.floor((x0 + w) / g) + 3;
+        int ch = a1 - a0, cw = b1 - b0, ov = O * per, sh = SHIFT * per;
+        float[] cells = new float[ch * cw], sum = new float[ch * cw];
+        for (int bi = Math.floorDiv(a0 - sh - ov, bs); bi <= Math.floorDiv(a1 - 1 - sh + ov, bs); bi++) {
+            for (int bj = Math.floorDiv(b0 - sh - ov, bs); bj <= Math.floorDiv(b1 - 1 - sh + ov, bs); bj++) {
+                int oa = bi * bs + sh - ov, ob = bj * bs + sh - ov;
+                int r0 = Math.max(a0, oa), r1 = Math.min(a1, oa + k), c0 = Math.max(b0, ob), c1 = Math.min(b1, ob + k);
+                if (r0 >= r1 || c0 >= c1) continue;
+                float[] d = hills(p, bi, bj, stamp);
+                if (d == null) continue;
+                for (int r = r0; r < r1; r++) {
+                    float wr = weight(r - oa, k, ov);
+                    for (int c = c0; c < c1; c++) {
+                        float q = wr * weight(c - ob, k, ov);
+                        cells[(r - a0) * cw + c - b0] += q * d[(r - oa) * k + c - ob];
+                        sum[(r - a0) * cw + c - b0] += q;
+                    }
+                }
+            }
+        }
+        float[] out = sample(cells, ch, cw, a0, b0, g, z0, x0, h, w);
+        sample(sum, known, ch, cw, a0, b0, g, z0, x0, h, w);
+        return out;
+    }
+
+    private static float[] sample(float[] cells, int ch, int cw, int a0, int b0, double g, int z0, int x0, int h, int w) {
+        float[] out = new float[h * w];
+        sample(cells, out, ch, cw, a0, b0, g, z0, x0, h, w);
+        return out;
+    }
+
+    /** Cells of g blocks (first at cell row a0, column b0) read at blocks. */
+    private static void sample(float[] cells, float[] out, int ch, int cw, int a0, int b0, double g, int z0, int x0, int h, int w) {
+        float[] tmp = new float[ch * w];
+        int[] at = new int[Math.max(h, w)];
+        float[][] kr = new float[Math.max(h, w)][];
+        stencil(x0, w, g, b0, at, kr);
+        for (int r = 0; r < ch; r++) {
+            for (int c = 0; c < w; c++) {
+                int o = r * cw + at[c];
+                float[] q = kr[c];
+                tmp[r * w + c] = q[0] * cells[o] + q[1] * cells[o + 1] + q[2] * cells[o + 2] + q[3] * cells[o + 3];
+            }
+        }
+        stencil(z0, h, g, a0, at, kr);
+        for (int r = 0; r < h; r++) {
+            int o = at[r] * w;
+            float[] q = kr[r];
+            for (int c = 0; c < w; c++) {
+                out[r * w + c] = q[0] * tmp[o + c] + q[1] * tmp[o + w + c] + q[2] * tmp[o + 2 * w + c] + q[3] * tmp[o + 3 * w + c];
+            }
+        }
+    }
+
+    /** Cubic B-spline weights (no overshoot) of blocks x0.. on cells of g blocks: first cell (from b0) and four weights. */
+    private static void stencil(int x0, int n, double g, int b0, int[] at, float[][] k) {
+        for (int c = 0; c < n; c++) {
+            double u = (x0 + c + 0.5) / g - 0.5;
+            int i = (int) Math.floor(u);
+            float t = (float) (u - i), t2 = t * t, t3 = t2 * t;
+            at[c] = i - 1 - b0;
+            // half way between interpolation (sharp) and the B-spline (smooth): keeps valley floors, draws no facets
+            float s0 = (1 - 3 * t + 3 * t2 - t3) / 6f, s1 = (4 - 6 * t2 + 3 * t3) / 6f;
+            float s2 = (1 + 3 * t + 3 * t2 - 3 * t3) / 6f, s3 = t3 / 6f;
+            float c0 = 0.5f * (-t3 + 2 * t2 - t), c1 = 0.5f * (3 * t3 - 5 * t2 + 2);
+            float c2 = 0.5f * (-3 * t3 + 4 * t2 + t), c3 = 0.5f * (t3 - t2);
+            k[c] = new float[]{0.5f * (s0 + c0), 0.5f * (s1 + c1), 0.5f * (s2 + c2), 0.5f * (s3 + c3)};
+        }
+    }
+
+    /** Partition-of-unity weight at cell u of a block's k cells. */
+    private static float weight(int u, int k, int ov) {
+        return smoothstep(0, 1, (u + 0.5f) / (2f * ov)) * smoothstep(0, 1, (k - u - 0.5f) / (2f * ov));
+    }
+
+    // ------------------------------------------------------------------------------------------ rock
+
+    /** The rock on a block of RB x RB lattice points. */
+    private static final class RockBlock {
+        final RockFaces.Rock[] rock = new RockFaces.Rock[RB * RB];
+        /** Mean slope of the hillside and how far its beds show (0..1). */
+        final float[] slope = new float[RB * RB], bare = new float[RB * RB];
+        /** Lowest and highest smooth ground (m) within {@link #AROUND} native pixels. */
+        final float[] low = new float[RB * RB], high = new float[RB * RB];
+    }
+
+    private static RockBlock rocks(WorldPipeline p, int bi, int bj, int scale, long stamp) {
+        Key key = new Key(stamp, bi, bj);
+        synchronized (ROCKS) {
+            RockBlock b = ROCKS.get(key);
+            if (b != null) return b;
+        }
+        long t0 = System.nanoTime();
+        int edge = 2 * S;   // lattice points around, to see where the pile of beds changes
+        int R = LandformMetrics.R_LARGE, pad = Math.max(R, SMOOTH) + edge + 1;
+        int i0 = bi * RB * S, j0 = bj * RB * S, n = RB * S + 2 * pad;
+        float[][] g = p.get(i0 - pad, j0 - pad, i0 - pad + n, j0 - pad + n, true);
+        float[] e = g[0];
+        float[] smooth = blur(e, n, 1.5);
+        double[] sum = new double[(n + 1) * (n + 1)];
+        for (int r = 0; r < n; r++) {
+            double row = 0;
+            for (int c = 0; c < n; c++) {
+                row += e[r * n + c];
+                sum[(r + 1) * (n + 1) + c + 1] = sum[r * (n + 1) + c + 1] + row;
+            }
+        }
+        int m = RB + 4;
+        RockFaces.Rock[] all = new RockFaces.Rock[m * m];
+        for (int a = 0; a < m; a++) {
+            for (int b = 0; b < m; b++) {
+                int r = pad + (a - 2) * S, c = pad + (b - 2) * S;
+                double tot = sum[(r + R + 1) * (n + 1) + c + R + 1] - sum[(r - R) * (n + 1) + c + R + 1]
+                        - sum[(r + R + 1) * (n + 1) + c - R] + sum[(r - R) * (n + 1) + c - R];
+                float regional = (float) (tot / ((2 * R + 1) * (2 * R + 1)));
+                all[a * m + b] = RockFaces.rock((j0 + (b - 2) * S) * scale + scale / 2, (i0 + (a - 2) * S) * scale + scale / 2,
+                        e[r * n + c], regional);
+            }
+        }
+        RockBlock out = new RockBlock();
+        for (int a = 0; a < RB; a++) {
+            for (int b = 0; b < RB; b++) {
+                int r = pad + a * S, c = pad + b * S, q = r * n + c, o = a * RB + b;
+                float gx = (smooth[q + 1] - smooth[q - 1]) / (2 * RES), gz = (smooth[q + n] - smooth[q - n]) / (2 * RES);
+                float s = (float) Math.sqrt(gx * gx + gz * gz);
+                RockFaces.Rock k = all[(a + 2) * m + b + 2];
+                int same = 0;
+                for (int da = 0; da < 5; da++) for (int db = 0; db < 5; db++) if (all[(a + da) * m + b + db].pile == k.pile) same++;
+                float t = g[1][q], dry = smoothstep(950f, 350f, effectiveRain(t, Math.max(0f, g[1][2 * n * n + q])));
+                float cold = smoothstep(5f, -2f, t);
+                // soil hides the beds: on gentle slopes in dry country, on steep ones under forest; frost keeps high ground bare
+                float lo = Math.min(0.52f - 0.28f * dry, 0.52f - 0.15f * cold), hi = Math.min(1.0f - 0.5f * dry, 1.0f - 0.25f * cold);
+                float mn = Float.MAX_VALUE, mx = -Float.MAX_VALUE;
+                for (int da = -AROUND; da <= AROUND; da++) {
+                    for (int db = -AROUND; db <= AROUND; db++) {
+                        if (da * da + db * db > AROUND * AROUND + 1) continue;
+                        float v = smooth[q + da * n + db];
+                        mn = Math.min(mn, v);
+                        mx = Math.max(mx, v);
+                    }
+                }
+                out.low[o] = mn;
+                out.high[o] = mx;
+                out.rock[o] = k;
+                out.slope[o] = s;
+                out.bare[o] = smoothstep(lo, hi, s) * smoothstep(0.55f, 1f, same / 25f);
+            }
+        }
+        TIMES[2] += System.nanoTime() - t0;
+        synchronized (ROCKS) {
+            ROCKS.put(key, out);
+        }
+        return out;
+    }
+
+    private static float[] blur(float[] a, int n, double sd) {
+        int r = SMOOTH;
+        float[] k = new float[2 * r + 1], t = new float[n * n], o = new float[n * n];
+        float s = 0;
+        for (int i = -r; i <= r; i++) s += k[i + r] = (float) Math.exp(-0.5 * i * i / (sd * sd));
+        for (int i = 0; i <= 2 * r; i++) k[i] /= s;
+        for (int y = 0; y < n; y++) {
+            for (int x = 0; x < n; x++) {
+                float v = 0;
+                for (int d = -r; d <= r; d++) v += k[d + r] * a[y * n + Math.max(0, Math.min(n - 1, x + d))];
+                t[y * n + x] = v;
+            }
+        }
+        for (int y = 0; y < n; y++) {
+            for (int d = -r; d <= r; d++) {
+                int yy = Math.max(0, Math.min(n - 1, y + d)) * n;
+                float kd = k[d + r];
+                for (int x = 0; x < n; x++) o[y * n + x] += kd * t[yy + x];
+            }
+        }
+        return o;
+    }
+
+    /**
+     * The rock lattice over a window, read at any place in native pixels with quadratic B-splines: cliffs follow it, and
+     * a bilinear reading would show its cells as creases. Places are best read row by row.
+     */
+    static final class Rocks {
+        private static final int SLOPE = 0, BARE = 1, LOW = 2, HIGH = 3, TOP = 4, SHEET = 5, DATUM = 6, FIELDS = 7;
+        private final int a0, b0, nb;
+        /** Fields of the lattice points, {@code FIELDS} to a point, and their foliation coordinates, two to a point. */
+        private final float[] f;
+        private final double[] fol;
+        private final int[] pile;
+        /** Whether another pile of beds lies within one point. */
+        private final boolean[] mixed;
+        // the row being read: its place and the fields and foliation of the lattice columns on it
+        private double row = Double.NaN;
+        private int near;
+        private final float[] rf;
+        private final double[] rfol;
+
+        Rocks(WorldPipeline p, double i0, double j0, double i1, double j1, int scale, long stamp) {
+            a0 = (int) Math.floor((i0 - 0.5) / S + 0.5) - 1;
+            b0 = (int) Math.floor((j0 - 0.5) / S + 0.5) - 1;
+            int na = (int) Math.floor((i1 - 0.5) / S + 0.5) + 2 - a0;
+            nb = (int) Math.floor((j1 - 0.5) / S + 0.5) + 2 - b0;
+            f = new float[na * nb * FIELDS];
+            fol = new double[na * nb * 2];
+            pile = new int[na * nb];
+            mixed = new boolean[na * nb];
+            rf = new float[nb * FIELDS];
+            rfol = new double[nb * 2];
+            for (int bi = Math.floorDiv(a0, RB); bi <= Math.floorDiv(a0 + na - 1, RB); bi++) {
+                for (int bj = Math.floorDiv(b0, RB); bj <= Math.floorDiv(b0 + nb - 1, RB); bj++) {
+                    RockBlock k = rocks(p, bi, bj, scale, stamp);
+                    for (int a = Math.max(a0, bi * RB); a < Math.min(a0 + na, (bi + 1) * RB); a++) {
+                        for (int b = Math.max(b0, bj * RB); b < Math.min(b0 + nb, (bj + 1) * RB); b++) {
+                            int s = (a - bi * RB) * RB + b - bj * RB, o = (a - a0) * nb + b - b0, q = o * FIELDS;
+                            RockFaces.Rock r = k.rock[s];
+                            f[q + SLOPE] = k.slope[s];
+                            f[q + BARE] = k.bare[s];
+                            f[q + LOW] = k.low[s];
+                            f[q + HIGH] = k.high[s];
+                            f[q + TOP] = r.crystalTop;
+                            f[q + SHEET] = r.crystalDatum;
+                            f[q + DATUM] = r.datum;
+                            pile[o] = r.pile;
+                            fol[2 * o] = r.along;
+                            fol[2 * o + 1] = r.across;
+                        }
+                    }
+                }
+            }
+            for (int a = 1; a < na - 1; a++) {
+                for (int b = 1; b < nb - 1; b++) {
+                    int o = a * nb + b;
+                    for (int d = -1; d <= 1; d++) {
+                        for (int e = -1; e <= 1; e++) mixed[o] |= pile[o + d * nb + e] != pile[o];
+                    }
+                }
+            }
+        }
+
+        /** Mean slope of the hillside, share of the beds that shows, and foliation coordinates at a place. */
+        float hillside, show;
+        /** Valley floor and summit near a place (m). */
+        float floor, crest;
+        double along, across;
+
+        /** Top of the unbedded rock and datum of its ledges, datum of the pile of beds and which pile it is. */
+        private float top, sheet, datum;
+        private int beds;
+        /** World metres of the place. */
+        private double mx, mz;
+
+        private void row(double i) {
+            row = i;
+            mz = i * RES;
+            double u = (i - 0.5) / S - a0;
+            int a = (int) (u + 0.5);
+            float t = (float) (u - a), w0 = 0.5f * (0.5f - t) * (0.5f - t), w1 = 0.75f - t * t, w2 = 0.5f * (0.5f + t) * (0.5f + t);
+            near = a * nb;
+            int n = nb * FIELDS, o = near * FIELDS;
+            for (int q = 0; q < n; q++) rf[q] = w0 * f[o - n + q] + w1 * f[o + q] + w2 * f[o + n + q];
+            n = 2 * nb;
+            o = near * 2;
+            for (int q = 0; q < n; q++) rfol[q] = w0 * fol[o - n + q] + w1 * fol[o + q] + w2 * fol[o + n + q];
+        }
+
+        /** Reads the lattice at native row i, column j (pixel centres at + 0.5). */
+        void at(double i, double j) {
+            if (i != row) row(i);
+            mx = j * RES;
+            double v = (j - 0.5) / S - b0;
+            int b = (int) (v + 0.5);
+            float t = (float) (v - b), w0 = 0.5f * (0.5f - t) * (0.5f - t), w1 = 0.75f - t * t, w2 = 0.5f * (0.5f + t) * (0.5f + t);
+            int q = b * FIELDS, l = q - FIELDS, r = q + FIELDS;
+            hillside = w0 * rf[l + SLOPE] + w1 * rf[q + SLOPE] + w2 * rf[r + SLOPE];
+            show = w0 * rf[l + BARE] + w1 * rf[q + BARE] + w2 * rf[r + BARE];
+            floor = w0 * rf[l + LOW] + w1 * rf[q + LOW] + w2 * rf[r + LOW];
+            crest = w0 * rf[l + HIGH] + w1 * rf[q + HIGH] + w2 * rf[r + HIGH];
+            top = w0 * rf[l + TOP] + w1 * rf[q + TOP] + w2 * rf[r + TOP];
+            sheet = w0 * rf[l + SHEET] + w1 * rf[q + SHEET] + w2 * rf[r + SHEET];
+            // hardly a bench shows where the pile changes (see bare), so the nearest pile alone will do there
+            int o = near + b;
+            beds = pile[o];
+            datum = mixed[o] ? f[o * FIELDS + DATUM] : w0 * rf[l + DATUM] + w1 * rf[q + DATUM] + w2 * rf[r + DATUM];
+            q = 2 * b;
+            along = w0 * rfol[q - 2] + w1 * rfol[q] + w2 * rfol[q + 2];
+            across = w0 * rfol[q - 1] + w1 * rfol[q + 1] + w2 * rfol[q + 3];
+        }
+
+        /** How hard and bare the rock at height e (m) is where ice has cleaned it: 1 for unbedded rock, less for beds. */
+        float hard(float e) {
+            return 1f - 0.6f * smoothstep(-10f, 25f, e - top);
+        }
+
+        /**
+         * How far the ground at height e (m) moves to stand in cliffs and benches where the beds show fully. It cannot
+         * sink into the valley floor or rise over the summit near by: benches run out where the slope they are cut in ends.
+         * Thin beds show by {@code thin} at most (0..1): they are lost under the soil of gentle ground.
+         */
+        float bench(float e, float thin) {
+            float d = move(e, thin), room = d < 0f ? 0.6f * (e - floor) : 0.6f * (crest - e);
+            if (room <= 0f) return 0f;
+            return room * (float) Math.tanh(d / room);
+        }
+
+        private float move(float e, float thin) {
+            float bedded = smoothstep(-10f, 25f, e - top), d = 0f;
+            if (bedded > 0f && beds > 0) {
+                d += bedded * RockFaces.displacement(beds, datum - e, hillside, thin * RockFaces.ledges(mx, mz, datum - e, hillside));
+            }
+            if (bedded < 1f) {
+                d += (1f - bedded) * RockFaces.sheeting(mx, mz, e)
+                        * RockFaces.displacement(0, sheet - e, hillside, thin * RockFaces.ledges(mx, mz, sheet - e, hillside));
+            }
+            return d;
+        }
+    }
+
+    /** Share of the bench displacement laid on, at a place read with {@link Rocks#at}. */
+    private static float share(Rocks k, double mx, double mz) {
+        if (k.show <= 0f) return 0f;
+        // near the limit already, there is no slope left to give to the benches
+        float room = Math.max(0f, Math.min(1f, (7f / Math.max(0.1f, k.hillside) - 1f) / 5f));
+        // changes slowly along the hillside, or a bench would tip over sideways where it fades
+        float side = 1f + 0.55f * LATERAL.GetNoise((float) (mx / 190.0), (float) (mz / 190.0));
+        return k.show * room * Math.max(0f, Math.min(1f, side));
+    }
+
+    // ------------------------------------------------------------------------------------------ tiles
+
+    /**
+     * Change (m) to the smooth ground of a window of H2 x W2 blocks whose first block is (z0, x0).
+     *
+     * @param up  the smooth upsampled ground, its element (ci, cj) the window's first block; reaches 30 m past it
+     * @param plain the same before the sea cliffs and scarps of a planet were laid on it, or null: there are none
+     * @param ice the glacial fields ({@link GlacialSculpt#fields}) of native rows iceI.., columns iceJ.., iceH x iceW, or null
+     */
+    static float[] change(WorldPipeline p, float[][] up, float[][] plain, int ci, int cj, int H2, int W2, int z0, int x0,
+                          int scale, long stamp, float[] ice, int iceI, int iceJ, int iceH, int iceW) {
+        float[] d = changeAt(p, up, plain, ci, cj, H2, W2, z0, x0, scale, stamp, ice, iceI, iceJ, iceH, iceW);
+        if (!WorldPlanet.active()) return d;
+        // The noises and the rock are functions of the plain coordinate, which jumps where a planet's x starts anew:
+        // just before that line the ground turns into the ground one circumference west, which runs on past it.
+        int c = WorldPlanet.periodBlocks(), left = c / 2 - x0;
+        if (left <= 0 || left - W2 >= SEAM_FADE) return d;
+        float[] west = changeAt(p, up, plain, ci, cj, H2, W2, z0, x0 - c, scale, stamp, ice, iceI, iceJ - c / scale, iceH, iceW);
+        for (int b = 0; b < W2; b++) {
+            float own = smoothstep(0f, SEAM_FADE, left - b - 0.5f);
+            for (int q = b; q < d.length; q += W2) d[q] = own * d[q] + (1f - own) * west[q];
+        }
+        return d;
+    }
+
+    /** Blocks before the line where a planet's x starts anew over which the ground turns into that past the line. */
+    private static final int SEAM_FADE = 512;
+
+    private static float[] changeAt(WorldPipeline p, float[][] up, float[][] plain, int ci, int cj, int H2, int W2, int z0,
+                                    int x0, int scale, long stamp, float[] ice, int iceI, int iceJ, int iceH, int iceW) {
+        float bm = RES / scale;
+        final int around = Math.max(1, Math.round(30f / bm)), mg = Math.max(3, around), h = H2 + 2 * mg, w = W2 + 2 * mg;
+        float[] known = new float[h * w];
+        float[] hill = hillWindow(p, known, z0 - mg, x0 - mg, h, w, scale, stamp);
+        Rocks rocks = new Rocks(p, (z0 - mg) / (double) scale, (x0 - mg) / (double) scale, (z0 + H2 + mg) / (double) scale,
+                (x0 + W2 + mg) / (double) scale, scale, stamp);
+        long t0 = System.nanoTime();
+        float[] z = new float[h * w];
+        for (int r = 0; r < h; r++) {
+            for (int c = 0; c < w; c++) {
+                float e = up[ci - mg + r][cj - mg + c];
+                int q = r * w + c;
+                // hill = known x ground, so this is the ground times (1 - known) plus the model's
+                float from = plain == null ? e : plain[ci - mg + r][cj - mg + c];
+                z[q] = e <= 0f ? e : e + smoothstep(0.5f, 8f, Math.min(e, from)) * (hill[q] - known[q] * from);
+            }
+        }
+        float[] out = new float[H2 * W2];
+        for (int r = 0; r < H2; r++) {
+            double i = (z0 + r + 0.5) / scale, mz = (z0 + r + 0.5) * bm;
+            for (int c = 0; c < W2; c++) {
+                int q = (r + mg) * w + c + mg;
+                float e0 = up[ci + r][cj + c], e = z[q];
+                if (e0 <= 0f) continue;
+                double mx = (x0 + c + 0.5) * bm;
+                rocks.at(i, (x0 + c + 0.5) / scale);
+                // the hillside eases into gentle ground: no rills on plains
+                float ease = smoothstep(0.025f, 0.09f, rocks.hillside);
+                e = e0 + ease * (e - e0);
+                float land = smoothstep(4f, 22f, e0);
+                if (ice != null && land > 0f && rocks.hillside < 0.6f) {
+                    // bare hard rock, not under moraine or on steep walls
+                    double gi = i - iceI, gj = (x0 + c + 0.5) / scale - iceJ;
+                    float k = nativeAt(ice, 0, iceH, iceW, gi, gj);
+                    if (k > 0f) k *= land * rocks.hard(e) * smoothstep(0.6f, 0.35f, rocks.hillside)
+                            * smoothstep(0.015f, 0.05f, rocks.hillside)
+                            * smoothstep(0f, 0.45f, PATCH.GetNoise((float) (mx / 700.0) + 51f, (float) (mz / 700.0)));
+                    if (k > 0.01f) {
+                        float fx = nativeAt(ice, 3, iceH, iceW, gi, gj), fz = nativeAt(ice, 4, iceH, iceW, gi, gj);
+                        float f = (float) Math.sqrt(fx * fx + fz * fz);
+                        k *= smoothstep(0.3f, 0.8f, f) * (1f - nativeAt(ice, 1, iceH, iceW, gi, gj));
+                        if (k > 0.01f) e += k * scoured(mx, mz, fx / f, fz / f);
+                    }
+                }
+                if (land > 0f && (rocks.hillside > 0.15f || plain != null && Math.abs(e0 - plain[ci + r][cj + c]) > 1f)) {
+                    float gx = (z[q + 2] - z[q - 2]) / (4 * bm), gz = (z[q + 2 * w] - z[q - 2 * w]) / (4 * bm);
+                    float s = (float) Math.sqrt(gx * gx + gz * gz);
+                    float faces = smoothstep(0.85f, 1.8f, s) * Math.min(1f, 0.35f + rocks.show);
+                    if (faces > 0f) e += 0.38f * land * faces * Math.min(s, 2.2f) * RockFaces.jointOffset(mx, mz, rocks.along, rocks.across);
+                    float k = land * share(rocks, mx, mz);
+                    if (k > 0f) {
+                        // on steep mountainsides beds stand out on the ribs; the chutes between are full of what fell
+                        float nx = z[q + around] - z[q - around], nz = z[q + around * w] - z[q - around * w];
+                        float near = (float) Math.sqrt(nx * nx + nz * nz) / (2 * around * bm);
+                        float hollow = (0.25f * (z[q - around] + z[q + around] + z[q - around * w] + z[q + around * w]) - z[q]) / (around * bm);
+                        e += k * (1f - 0.8f * smoothstep(0.65f, 1f, rocks.hillside) * smoothstep(0.02f, 0.16f, hollow)) * rocks.bench(e, smoothstep(0.1f, 0.3f, near));
+                    }
+                }
+                out[r * W2 + c] = Math.max(0f, e) - e0;
+            }
+        }
+        TIMES[3] += System.nanoTime() - t0;
+        TIMES[4]++;
+        return out;
+    }
+
+    /** Channel ch of the glacial fields, bilinear at row u, column v (pixel centres at + 0.5). */
+    private static float nativeAt(float[] f, int ch, int h, int w, double u, double v) {
+        double uu = u - 0.5, vv = v - 0.5;
+        int a = (int) Math.floor(uu), b = (int) Math.floor(vv);
+        float tu = (float) (uu - a), tv = (float) (vv - b);
+        int a0 = Math.max(0, Math.min(h - 1, a)), a1 = Math.max(0, Math.min(h - 1, a + 1));
+        int b0 = Math.max(0, Math.min(w - 1, b)), b1 = Math.max(0, Math.min(w - 1, b + 1)), o = ch * h * w;
+        return (f[o + a0 * w + b0] * (1 - tv) + f[o + a0 * w + b1] * tv) * (1 - tu)
+                + (f[o + a1 * w + b0] * (1 - tv) + f[o + a1 * w + b1] * tv) * tu;
+    }
+
+    /**
+     * Rock scoured by ice (m): roches moutonnees, knobs some 50 to 200 m long with a long abraded back facing the
+     * ice and a short, steep, plucked lee, and the hollows between them. (fx, fz) is the ice flow.
+     */
+    private static float scoured(double mx, double mz, float fx, float fz) {
+        float h = 0f;
+        for (int o = 0; o < 2; o++) {
+            double cell = o == 0 ? 170.0 : 74.0;
+            int a0 = (int) Math.floor(mx / cell), b0 = (int) Math.floor(mz / cell);
+            float top = 0f;
+            for (int a = a0 - 1; a <= a0 + 1; a++) {
+                for (int b = b0 - 1; b <= b0 + 1; b++) {
+                    long k = GroundDetail.hash(a, b, 0x20C5E + o);
+                    if ((k >>> 52 & 255) > (o == 0 ? 215 : 190)) continue;
+                    double dx = mx - (a + 0.15 + 0.7 * GroundDetail.unit(k)) * cell, dz = mz - (b + 0.15 + 0.7 * GroundDetail.unit(k >>> 20)) * cell;
+                    double half = cell * (0.38 + 0.34 * GroundDetail.unit(k >>> 40));
+                    double t = (dx * fx + dz * fz) / half, s = (dz * fx - dx * fz) / (0.55 * half);
+                    // summit a third of the way down the ice from the middle
+                    double u = t < 0.35 ? (t - 0.35) / 1.35 : (t - 0.35) / 0.38;
+                    double q = 1 - u * u - s * s;
+                    if (q > 0) top = Math.max(top, (float) (0.13 * half * q * Math.sqrt(q)));   // runs out smoothly
+                }
+            }
+            h += top;
+        }
+        return h - 2.7f;   // the mean stays
+    }
+
+    /**
+     * Lays the cliffs and benches (without the hills) on a grid of smooth ground, for the sources of rockfall
+     * ({@link Talus}): cell (r, c) is world cell (r0 + r, c0 + c), {@code per} cells to a native pixel.
+     */
+    static void benches(WorldPipeline p, float[] z, int H, int W, int r0, int c0, int per, int scale, long stamp) {
+        Rocks rocks = new Rocks(p, r0 / (double) per, c0 / (double) per, (r0 + H) / (double) per, (c0 + W) / (double) per, scale, stamp);
+        float cs = RES / per;
+        for (int r = 0; r < H; r++) {
+            for (int c = 0; c < W; c++) {
+                int q = r * W + c;
+                float land = smoothstep(4f, 22f, z[q]);
+                if (land <= 0f) continue;
+                rocks.at((r0 + r + 0.5) / per, (c0 + c + 0.5) / per);
+                float k = land * share(rocks, (c0 + c + 0.5) * cs, (r0 + r + 0.5) * cs);
+                if (k > 0f) z[q] = Math.max(0f, z[q] + k * rocks.bench(z[q], 1f));
+            }
+        }
+    }
+
+    private static float smoothstep(float a, float b, float x) {
+        float u = Math.max(0f, Math.min(1f, (x - a) / (b - a)));
+        return u * u * (3f - 2f * u);
+    }
+}
