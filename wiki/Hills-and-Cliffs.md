@@ -1,7 +1,7 @@
 # Hills and Cliffs
 
 How the ground is shaped between one block and about a kilometre: rounded hilltops, spurs and hollows, valley sides,
-cliffs with ledges, buttresses and chutes, badlands, and bare rock knobs where ice went over. The terrain model draws
+cliffs with ledges, buttresses and chutes, badlands, landslide ground, and bare rock knobs where ice went over. The terrain model draws
 the land on a 30 m grid; everything finer comes from the models on this page, run on that ground and on the same rock
 layers you dig through.
 
@@ -37,7 +37,7 @@ It is solved on cells of about 7.5 m (2 blocks at scale 8) for 18,000 years in 6
 
 | Rock | `Lc` | `Sc` | Looks like |
 |---|---|---|---|
-| Soft sediment, 200-500 mm of rain | 3.2 m, D = 0.0012 m²/yr | 2.0 | **badlands**: a rill every few tens of metres, knife ridges |
+| Soft sediment, 200-500 mm of rain | 3.2 m, D = 0.0012 m²/yr | 1.8 | **badlands**: hollows every few tens of metres, knife ridges, and [rills](#badlands) between |
 | Soft sediment, wet or very dry | 11 m | 1.2 | low rounded hills |
 | Ordinary (folded) rock | 12-13.5 m; 9 m in heavy rain | 1.4; 1.2 | soil-covered hills and spurs |
 | Volcanic | 13 m | 1.8 | |
@@ -47,11 +47,30 @@ It is solved on cells of about 7.5 m (2 blocks at scale 8) for 18,000 years in 6
 
 `Lc` grows by up to 35 % on frozen ground (solifluction smooths it), 25 % in true desert, and 50 % where ice of the last
 glaciation lay (it wore the spurs down). In hard rock it falls in **fracture zones**, some 70 and 110 m apart in two
-sets, where water cuts up to five times as easily: these open as chutes and couloirs between buttresses. Bare rock does
-not creep, so chutes stay narrow; down a sheer wall water falls as a film or a spray and cuts little, so walls stay whole.
+sets, where water cuts up to five times as easily: these open as chutes between buttresses. Bare rock does not creep, so
+chutes stay narrow; down a sheer wall water falls as a film or a spray and cuts little. Only the **couloirs** go through a
+whole wall from top to bottom: master fracture zones some 300 and 420 m apart, 8 to 16 m wide, which snow, falling rock
+and debris flows keep open.
 
 The lengths were set from lidar: real ground averaged to 30 m, grown back with this model, and compared with the real
 3.75 m ground (see [Measured](#measured-against-real-ground)).
+
+### Badlands
+
+Bare clay hardly creeps: its crust sheds the rain, and water cuts rills some 10 to 25 m apart (Howard 1997), closer than
+cells of 7.5 m tell apart. There a second run of the same model, on cells of 3.75 m, cuts rills into the ground the first one made
+(`Lc` = 0.55 m, D = 0.0012 m²/yr, `Sc` = 1.6, 9,000 years), the mean of every 30 m staying what it is. Worlds below scale 6
+have blocks too large for them. Badlands lie on [[Geology|soft sediment]] with 200 to 500 mm of rain.
+
+## Slide ground
+
+Clay, shale and tuff fail in slides long before a slope is as steep as rock can stand. On weak beds, on slopes of some 7 to
+25°, parts of a hillside are laid out in **slide blocks** 35 to 250 m long: each has turned as it went down, so there is a
+hollow below its scarp and a bulge at its toe, and as much ground is added in one as is gone from the other. Lidar shows
+such ground as the hummocky, 30 to 150 m wide lumps by which slides are told from water-cut hills (Booth, Roering and Perron
+2009); the names of the parts are those of Cruden and Varnes (1996). It lies in patches some hundred metres across, on the
+rock that is weak at that height; it is rare in dry country and absent from old, hardened rock. Till that glaciers left on
+bedded rock is hummocky in the same way.
 
 ## Cliffs and benches: the strength of the beds
 
@@ -77,21 +96,30 @@ A steep hillside cut through a pile of beds keeps its **mean** slope but spends 
 at their limit angle, soft ones lie back as slopes and benches. Because it reads the same rock as the blocks, every
 cliff is a hard bed you can see, and the bench below it a soft one. No two beds of a kind are alike: most are middling,
 some make the great cliffs, and a thin one is more easily lost than a thick one. Thin beds of the other kind (hard ones of
-4 to 10 m in the shale, soft ones of 2 to 5 m in the cliffs) make ledges and recesses, a few of them strong; a ledge runs
-on for some hundred metres and is then lost, sheer walls keep few, and on gentle ground soil covers them all.
+4 to 10 m every 9 to 27 m of shale, soft ones of 2 to 5 m in the cliffs) make ledges and recesses, some of them strong; a
+ledge runs on for some hundred metres and is then lost, most of all under forest, and on gentle ground soil covers them all.
+Beds also swell and thin by up to 7 m along a hillside, and here and there soil and scree lie over them, thick beds and
+all, for one or a few hundred metres.
 
 - **Dip.** Beds dip with the geology, so plateaus become mesas with caprock, tilted ones cuestas with a scarp on one side.
-- **Granite and gneiss** have no beds: walls of 44 to 97 m, and between them, here and there, ramps and ledges along
-  sheeting joints and shear zones.
+- **Granite and gneiss** have no beds: walls of 44 to 97 m, and between them, here and there, ledges along sheeting joints
+  and shear zones. Elsewhere joints that dip steeply along the wall cut it into leaning **panels** 24 to 71 m high with
+  narrow ramps between. So a face is seldom one sheet: real alpine walls are crossed by a ledge, a ramp or a chute every
+  50 to 200 m.
+- **Rims follow the joints.** A joint block that stands forward carries the edge of its cliff with it, so rims run in
+  corners from joint to joint, not along a smooth contour.
 - **Steep mountainsides** keep their ledges on the ribs; the chutes between are full of what fell.
 - **Soil hides beds.** In dry country they begin to show on slopes of 13° and stand out fully from 27°; under forest from
-  27° and 45°; where frost keeps the ground bare from 20° and 37°.
+  27° and 45°; where frost keeps the ground bare from 20° and 37°. The old, folded rock of ordinary hills keeps its soil
+  even where it is dry.
 - **Bounds.** A bench cannot sink into the valley floor or rise over the summit near by, and the cliffs and benches die out
   where the slope they are cut in ends.
 
-**Joints.** Faces break into blocks about 46 and 17 m wide along two sets of near-vertical joints, along and across the
-foliation. Neighbouring blocks stand a few metres forward or back, which makes buttresses, corners and flutes; joints are
-close in some stretches of a wall and rare in others.
+**Joints.** Faces break into large blocks, some 18 to 75 m wide, along two sets of near-vertical master joints that follow
+the foliation and bend with it. Inside each block smaller joints break it up its own way: their direction (up to 35° off),
+their spacing (9 to 30 m) and how far the pieces stand apart differ from block to block, and a third of the blocks are
+whole. The face of a block is a facet that leans between its joints, so walls show buttresses, corners and flutes but no
+ruled lines; joints are close in some stretches of a wall and rare in others.
 
 **Weathering of the face**, block by block: soft beds are cut back and hard ones overhang a little, as before; blocks one
 block thick are no longer left standing (see [Fins](#no-more-fins)).
@@ -161,27 +189,34 @@ a chunk.
 
 ## Limits
 
-- The finest shape is about 7.5 m for hills and one block for rock faces. Rills narrower than that, single boulders and
-  overhangs deeper than a few blocks are not part of this model.
+- The finest shape is about 7.5 m for hills (3.75 m in badlands) and one block for rock faces. Smaller rills, single
+  boulders and overhangs deeper than a few blocks are not part of this model.
 - Real rock faces are rougher than these at 15 m (half as rough in the Canyonlands), the badlands less steep than real
   ones (2 % over 45° for 8 %), and the very steepest ground (over 70°) is still scarcer than in the
   Canyonlands or the Grand Canyon.
 - Valley networks follow the hollows that the 30 m ground already hints at; where that ground is a perfectly even slope,
   the small valleys on it are the model's own and stay shallow.
-- Landslides are not modelled as events; their part in keeping slopes below the critical gradient is in `Sc`.
+- Slides are drawn as the ground they leave, not run as events: nothing is dammed or buried by them.
 
 ## References
 
 - Barnes, R., Lehman, C. and Mulla, D. (2014). Priority-flood: an optimal depression-filling and watershed-labeling
   algorithm for digital elevation models. *Computers & Geosciences* 62: 117-127.
+- Booth, A. M., Roering, J. J. and Perron, J. T. (2009). Automated landslide mapping using spectral analysis and
+  high-resolution topographic data: Puget Sound lowlands, Washington, and Portland Hills, Oregon. *Geomorphology* 109:
+  132-147.
 - Braun, J. and Willett, S. D. (2013). A very efficient O(n), implicit and parallel method to solve the stream power
   equation governing fluvial incision and landscape evolution. *Geomorphology* 180-181: 170-179.
+- Cruden, D. M. and Varnes, D. J. (1996). Landslide types and processes. In *Landslides: Investigation and Mitigation*,
+  Transportation Research Board Special Report 247: 36-75.
 - Culmann, K. (1875). *Die graphische Statik*. Meyer und Zeller, Zürich.
 - Freeman, T. G. (1991). Calculating catchment area with divergent flow based on a regular grid. *Computers &
   Geosciences* 17: 413-422.
 - Hobley, D. E. J. et al. (2017). Creative computing with Landlab. *Earth Surface Dynamics* 5: 21-46. (The creep and
   stream-power schemes follow its `TaylorNonLinearDiffuser` and `FastscapeEroder`, MIT licence, and were checked against
   them.)
+- Howard, A. D. (1997). Badland morphology and evolution: interpretation using a simulation model. *Earth Surface
+  Processes and Landforms* 22: 211-227.
 - Perron, J. T., Kirchner, J. W. and Dietrich, W. E. (2009). Formation of evenly spaced ridges and valleys. *Nature* 460:
   502-505.
 - Roering, J. J., Kirchner, J. W. and Dietrich, W. E. (1999). Evidence for nonlinear, diffusive sediment transport on

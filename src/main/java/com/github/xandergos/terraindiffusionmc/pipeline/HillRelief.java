@@ -137,6 +137,10 @@ final class HillRelief {
         HillslopeEvolution.Params pr = new HillslopeEvolution.Params();
         pr.dx = dx;
         pr.pin = 2 * per;
+        if (clay != null) {   // the rills will do the rest: the same time in fewer steps
+            pr.steps = 4;
+            pr.dt = 4500;
+        }
         long t1 = System.nanoTime();
         double[] z = HillslopeEvolution.evolve(in, pr);
         TIMES[1] += t1 - t0;
@@ -191,13 +195,14 @@ final class HillRelief {
                 bad[q] = lattice(clay, m, u / (L * PER), v / (L * PER));
                 in.z[q] = base[q] + 0.6 * bell((long) i0 * fp + 2 * from + r, (long) j0 * fp + 2 * from + c + 7_000_003L);
                 in.d[q] = 0.0012f;
-                in.lc[q] = 0.7f + 12f * (1f - bad[q]);
+                in.lc[q] = 0.55f + 12f * (1f - bad[q]);
                 in.sc[q] = 1.6f;
             }
         }
         HillslopeEvolution.Params pr = new HillslopeEvolution.Params();
         pr.dx = RES / fp;
-        pr.steps = 3;
+        pr.steps = 2;
+        pr.dt = 4500;
         pr.pin = fp;
         pr.maxArea = 2.0e4;
         double[] z = HillslopeEvolution.evolve(in, pr);
@@ -227,7 +232,7 @@ final class HillRelief {
      *
      * <p>Valley lengths are set from lidar ground of known places averaged to 30 m and grown back with this model (see
      * the wiki): 12 to 14 m gives the spur spacing of the Gabilan Range and the Driftless Area, 9 m that of the rainy
-     * Great Smoky Mountains (and, not used to set it, of the Oregon Coast Range), 4 m that of the White River Badlands.
+     * Great Smoky Mountains (and, not used to set it, of the Oregon Coast Range), 3 m that of the White River Badlands.
      *
      * @return how much of the ground is badland (0..1) on the lattice, or null: none
      */

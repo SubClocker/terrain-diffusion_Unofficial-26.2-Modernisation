@@ -1,5 +1,6 @@
 package com.github.xandergos.terraindiffusionmc.worldgen;
 
+import com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier;
 import com.github.xandergos.terraindiffusionmc.pipeline.FastNoiseLite;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Formation;
 import com.github.xandergos.terraindiffusionmc.worldgen.Geology.Sequence;
@@ -142,9 +143,9 @@ public final class RockFaces {
                 for (int c = 0, i = 0; c < cycles; c++) {
                     for (double[] u : units) {
                         top += u[0];
-                        // clay and shale fail in slides; hard beds only ride on them
+                        // clay and shale fail in slides, hard beds only ride on them; old rock is hardened
                         double q = u[1] <= CLAYEY[0] ? 1 : u[1] <= WEAK[0] ? 0.8 : u[1] <= FAIR[0] ? 0.25 : 0;
-                        if (seq == Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY)) q = 0;   // old, hardened rock
+                        if (seq == OLD) q = 0;
                         for (; i < n && i < top; i++) soft[i] = q;
                     }
                 }
@@ -241,26 +242,30 @@ public final class RockFaces {
     private static final double[][] PANELS = {{34, 900, 40}, {11, 0, 37}, {58, 900, 40}, {15, 0, 38}, {24, 900, 40},
             {9, 0, 36}, {45, 900, 40}, {13, 0, 37}, {71, 900, 40}, {10, 0, 38}};
 
-    /** The piles by index; 0 is unbedded rock, the last its ramps. */
+    /** The old, folded and broken rock of ordinary hills: soil covers its beds, and it is too hard to slide. */
+    private static final Sequence OLD = Geology.sequenceFor(BiomeClassifier.Province.ORDINARY);
+
+    /** The piles by index; 0 is unbedded rock. */
     private static final Pile[] PILES;
+    /** Index of the pile that holds the ramps of unbedded rock. */
     public static final int RAMPS;
 
     static {
-        Sequence[] s = {null, Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SANDSTONE),
-                Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.LIMESTONE),
-                Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.SOFT_SEDIMENT),
+        Sequence[] s = {null, Geology.sequenceFor(BiomeClassifier.Province.SANDSTONE),
+                Geology.sequenceFor(BiomeClassifier.Province.LIMESTONE),
+                Geology.sequenceFor(BiomeClassifier.Province.SOFT_SEDIMENT),
                 Geology.VOLCANIC_V1_SEQ,
-                Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.GRANITE),
-                Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY)};
+                Geology.sequenceFor(BiomeClassifier.Province.GRANITE),
+                OLD};
         PILES = new Pile[s.length + 1];
         RAMPS = s.length;
         for (int i = 0; i < s.length; i++) PILES[i] = new Pile(s[i], s[i] == null ? CRYSTALLINE : units(s[i]), 0x51A7 + i);
         PILES[RAMPS] = new Pile(null, PANELS, 0x51C9);
     }
 
-    /** Whether soil covers a pile's beds even in dry country: the old, folded and broken rock of ordinary hills. */
+    /** Whether soil covers a pile's beds even in dry country. */
     public static boolean mantled(int pile) {
-        return pile > 0 && PILES[pile].seq == Geology.sequenceFor(com.github.xandergos.terraindiffusionmc.pipeline.BiomeClassifier.Province.ORDINARY);
+        return pile > 0 && PILES[pile].seq == OLD;
     }
 
     /** Coordinates (m) along and across the foliation of this world's rock at world metres. */
