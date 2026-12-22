@@ -59,16 +59,17 @@ import java.util.concurrent.atomic.LongAdder;
  *
  * <h2>Seams</h2>
  * The change is computed per block of {@link #B} pixels, kept on the block and an overlap of {@link #O} pixels, on a
- * window with a further margin of {@link #MG} pixels (1.4 km, the reach of the shadows), and blended with the
- * neighbouring blocks by a partition of unity. In the overlap neighbours agree within 0.25 m on more than 99.7
- * percent of the ground (two coasts; at worst 2.5 m apart, on a volcanic one). The ground
- * is a pure function of world position, the same for every tile, river cell and map, and for the wrap of planet
+ * window with a further margin of {@link #MG} pixels (1.9 km), and blended with the neighbouring blocks by a partition
+ * of unity. At a window's rim the shore cannot move and land beyond it is not seen; that error travels inward along the
+ * shore and grows with the model's time, which is what the margin is for. In the overlap neighbours agree within 0.25 m
+ * on 99.9 percent of the ground (two coasts; at worst 0.9 m apart, on a volcanic one). The ground is a pure function of
+ * world position, the same for every tile, river cell and map, and for the wrap of planet
  * worlds (the period is a multiple of {@link #B}). Blocks whose coarse ground is all deep sea or all high land are
  * skipped without decoding anything.
  */
 final class CoastEvolution {
     /** Block, overlap, margin and window (30 m pixels); the model's 60 m cells per window side. */
-    static final int B = 128, O = 24, MG = 48, KEEP = B + 2 * O, N = KEEP + 2 * MG, M = N / 2;
+    static final int B = 128, O = 24, MG = 64, KEEP = B + 2 * O, N = KEEP + 2 * MG, M = N / 2;
     /** Model steps and the transport scale (cells of shoreline per step at unit transport gradient). */
     static final int STEPS = 400;
     static final float C = 0.8f;
@@ -88,7 +89,7 @@ final class CoastEvolution {
      * Islands no longer than this (m) stay: about one and a half times the width of the shoreface, where the profile
      * reaches its depth. Not more than the margin, so that every window that uses a part of an island sees all of it.
      */
-    static final float ISLE_M = MG * 30f;
+    static final float ISLE_M = 1440f;
     /** Pools shut off from the sea that are no longer and no deeper than this (m) silt up to this height (m). */
     static final float POOL_M = 240f, POOL_D = 1.5f, POOL_H = 0.5f;
     /** Phase field: interface width (cells) and rate; smoothing of the shore normal (cells). */
@@ -597,8 +598,8 @@ final class CoastEvolution {
                     on[x] = false;
                     jx[x] = jz[x] = px[x] = pz[x] = fx[x] = fz[x] = gam[x] = q0[x] = q1[x] = 0f;
                 }
-                for (int r = 7; r < n - 7; r++)
-                    for (int c = 7; c < n - 7; c++) {
+                for (int r = 5; r < n - 5; r++)
+                    for (int c = 5; c < n - 5; c++) {
                         int x = r * n + c;
                         if (F[x] < 0.02f || F[x] > 0.98f) continue;
                         for (int a = x - 3 * n; a <= x + 3 * n; a += n)
