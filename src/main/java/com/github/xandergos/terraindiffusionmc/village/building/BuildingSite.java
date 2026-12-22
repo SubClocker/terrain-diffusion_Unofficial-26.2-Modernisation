@@ -33,10 +33,18 @@ import net.minecraft.core.Direction;
  * @param joinRight   the same on the side of {@code lx = width}
  * @param wealth      0 poor, 1 common, 2 rich, -1 from the seed; changes materials and fittings, never walls, doors, floors or stairs
  * @param repair      0 falling down, 1 neglected, 2 kept, 3 just done up, -1 from the seed; the same promise
+ * @param light       lights for ships: height of the lantern's floor above the ground (tall on flat shores, low on cliffs), 0 from the seed
  */
 public record BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                            Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
-                           int garden, boolean joinLeft, boolean joinRight, int wealth, int repair) {
+                           int garden, boolean joinLeft, boolean joinRight, int wealth, int repair, int light) {
+    /** A building that carries no light. */
+    public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
+                        Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
+                        int garden, boolean joinLeft, boolean joinRight, int wealth, int repair) {
+        this(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, 0);
+    }
+
     /** A building whose wealth and repair follow from its seed. */
     public BuildingSite(BuildingType type, int variant, int minX, int minZ, Direction facing, int groundY, long seed,
                         Palette palette, int settlementSize, char waterSide, short[] terrainLocal,
@@ -46,7 +54,12 @@ public record BuildingSite(BuildingType type, int variant, int minX, int minZ, D
 
     /** The same plot and building in another state. */
     public BuildingSite with(int wealth, int repair) {
-        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair);
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, light);
+    }
+
+    /** The same with the lantern at a given height. */
+    public BuildingSite light(int height) {
+        return new BuildingSite(type, variant, minX, minZ, facing, groundY, seed, palette, settlementSize, waterSide, terrainLocal, garden, joinLeft, joinRight, wealth, repair, height);
     }
 
     /** A free-standing building without a garden of its own. */

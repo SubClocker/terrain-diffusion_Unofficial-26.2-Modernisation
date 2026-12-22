@@ -30,14 +30,19 @@ final class Low {
     private boolean alongX, veranda, porch;
     private int doorX;
 
-    private Low(Kit k) {
-        this.k = k;
-        this.sh = new Shell(k);
+    private Low(Kit k) { this(new Shell(k)); }
+
+    private Low(Shell sh) {
+        this.k = sh.k;
+        this.sh = sh;
         this.f = sh.f;
         this.l = sh.l;
         this.in = new Inside(sh);
         this.type = k.s.type();
     }
+
+    /** One low house in the current view of a larger plot (a keeper's house). */
+    static void part(Shell sh) { new Low(sh).build(); }
 
     static void draw(BuildingSite s, BuildingCanvas c) {
         Low h = new Low(new Kit(s, c));
@@ -170,7 +175,7 @@ final class Low {
             Face a = f.face(b, q);
             if (l.single == Look.Wall.LIME || l.single == Look.Wall.MUD || l.single == Look.Wall.TURF && !(l.boardFront && q == Direction.NORTH)) for (int i = 0; i < a.n; i++) a.paint(i, F + high, l.infill);
             else if (l.single == Look.Wall.STONE && l.t != Tradition.HIGHLAND) for (int i = 0; i < a.n; i++) a.paint(i, F + high, l.stone);
-            else for (int i = 0; i < a.n; i++) a.set(i, F + high, 0, Frame.log(l.post, Direction.Axis.X));
+            else for (int i = 0; i < a.n; i++) if (l.painted() && i > 0 && i < a.n - 1) a.paint(i, F + high, l.boards); else a.set(i, F + high, 0, Frame.log(l.post, Direction.Axis.X));
         }
     }
 
@@ -323,8 +328,8 @@ final class Low {
         // the hearth on the partition or the end wall, the chimney near the ridge
         int hx = east ? m.x1() : m.x0(), hz = m.z0() + (m.d() - 1) / 2;
         in.hearth(h, hx, hz, east ? Direction.EAST : Direction.WEST, l.flat ? c + 1 : c);
-        in.most = 1;
-        if (l.packing != null && m.w() * m.d() > 44) in.hearth(h, east ? m.x0() : m.x1(), hz, east ? Direction.WEST : Direction.EAST, c);   // a long room is heated from both ends
+        in.most = in.fires(h) - 3;
+        if (in.most > 0 && !l.stove && m.w() > 7) in.hearth(h, east ? m.x0() : m.x1(), hz, east ? Direction.WEST : Direction.EAST, c);   // a long room is heated from both ends
         in.most = 3;
         if (want > 0) h.beds(want);
         if (type == BuildingType.TAVERN) in.taproom(h);

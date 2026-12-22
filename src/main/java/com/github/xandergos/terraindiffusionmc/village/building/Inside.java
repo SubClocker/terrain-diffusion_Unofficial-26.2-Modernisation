@@ -34,10 +34,13 @@ final class Inside {
         return r;
     }
 
+    /** A wall between rooms: boards, or the clay of the country. */
+    BlockState boarding(int x, int y, int z) { return l.t == Tradition.STEPPE || l.t == Tradition.DESERT || l.t == Tradition.SAVANNA ? l.infill.at(x, y, z) : l.board; }
+
     /** Splits a room by a board wall at x (or z) with a door in it. */
     void partition(Box in, boolean acrossX, int at, int doorAt, int y0, int y1) {
         for (int c = acrossX ? in.z0() : in.x0(); c <= (acrossX ? in.z1() : in.x1()); c++)
-            for (int y = y0; y < y1; y++) k.set(acrossX ? at : c, y, acrossX ? c : at, l.t == Tradition.STEPPE || l.t == Tradition.DESERT || l.t == Tradition.SAVANNA ? l.infill.at(c, y, at) : l.board);
+            for (int y = y0; y < y1; y++) k.set(acrossX ? at : c, y, acrossX ? c : at, boarding(c, y, at));
         Frame.Face w = h.f.new Face(acrossX ? at : doorAt, acrossX ? doorAt : at, 1, acrossX ? Direction.EAST : Direction.SOUTH);
         h.f.door(w, 0, y0, l.door, false);
     }
@@ -52,9 +55,17 @@ final class Inside {
     /** Fires a hearth may have at most. */
     int most = 3;
 
+    /**
+     * Open fires a room needs to be warm (17 degrees) on a cold winter day; a stove counts for two. By the heat a room of its size loses
+     * in the mod's room model, about 75 watts per degree and 0.7 more for each cubic metre.
+     */
+    int fires(Room r) { return Math.max(1, (int) Math.round((17 - l.winter) * (75 + 0.7 * r.volume()) / 1500)); }
+
     /** @param own whether it has a chimney of its own; otherwise it burns under one that is already there */
     void hearth(Room r, int x, int z, Direction out, int top, boolean own) {
         if (!r.fits(x, z)) return;
+        if (l.stove) { stove(r, x, z, out, top, own); return; }
+        int more = Math.min(most, fires(r)) - 1;
         String s = l.t == Tradition.STEPPE ? "smooth_quartz" : Look.name(l.chimney.at(x, 0, z));
         BlockState brick = B(s), hood = B(s.equals("smooth_quartz") ? "smooth_quartz_stairs" : s.endsWith("bricks") ? s.substring(0, s.length() - 1) + "_stairs" : s + "_stairs");
         Direction a = out.getClockWise();
@@ -67,7 +78,6 @@ final class Inside {
         if (l.smoke) {
             fire(r, x, z, out, top, brick, hood);
             // a wider fireplace for a large room where winters are cold, its fires side by side under one hood
-            int room = r.nx * r.nz * (r.ceiling - r.y), more = Math.min(most - 1, room > l.fires[1] ? 2 : room > l.fires[0] ? 1 : 0);
             for (int o : new int[]{1, -1, 2, -2}) {
                 int xx = x + a.getStepX() * o, zz = z + a.getStepZ() * o;
                 if (more == 0 || o != lo - 1 && o != hi + 1 || !r.fits(xx, zz) || r.has(xx + out.getStepX(), zz + out.getStepZ())) continue;
@@ -88,6 +98,40 @@ final class Inside {
         for (int o : new int[]{lo - 1, hi + 1}) {
             int xx = x + a.getStepX() * o, zz = z + a.getStepZ() * o;
             if (r.fits(xx, zz)) r.put(xx, zz, o < 0 && l.smoke ? facing(B("furnace"), out.getOpposite()) : barrel());
+        }
+    }
+
+    /**
+     * A closed stove of clay, brick or white tiles against the wall, as they stood in every winter room from the steppe to the northern
+     * forests: one mouth or two, often an open fire under the same hood for cooking and light, a warm bench beside them, the flue up
+     * through the roof. A mouth gives twice the heat of an open fire.
+     */
+    private void stove(Room r, int x, int z, Direction out, int top, boolean own) {
+        Direction a = out.getClockWise(), in = out.getOpposite();
+        BlockState body = B(l.wealth == 0 ? "packed_mud" : l.wealth == 1 ? l.t == Tradition.STEPPE ? "white_terracotta" : "bricks" : "quartz_bricks");
+        BlockState cap = Kit.bottom(B(l.wealth == 0 ? "mud_brick_slab" : l.wealth == 1 && l.t != Tradition.STEPPE ? "brick_slab" : "smooth_quartz_slab"));
+        int need = fires(r), lo = 0, hi = 0;
+        r.keep(x + in.getStepX(), z + in.getStepZ());
+        for (int o : new int[]{0, 1, -1, 2, -2}) {
+            int xx = x + a.getStepX() * o, zz = z + a.getStepZ() * o;
+            if (need <= 0 || hi - lo == 2 || o != 0 && (o != lo - 1 && o != hi + 1 || !r.fits(xx, zz) || r.has(xx + out.getStepX(), zz + out.getStepZ()))) continue;
+            h.solid(xx + out.getStepX(), zz + out.getStepZ(), out, r.y, o == 0 ? top : r.ceiling, l.chimney.at(xx, r.y, zz));
+            boolean open = o != 0 && need == 1;
+            k.set(xx, r.y, zz, open ? B("campfire").trySetValue(BlockStateProperties.LIT, l.lit) : facing(B("furnace"), in).trySetValue(BlockStateProperties.LIT, l.lit));
+            if (!open) k.set(xx, r.y + 1, zz, body);
+            for (int y = r.y + 2; y < top && o == 0; y++) k.set(xx, y, zz, y == r.y + 2 && r.ceiling - r.y > 3 ? body : l.chimney.at(xx, y, zz));
+            if (o != 0) k.set(xx, r.y + 2, zz, cap);
+            r.take(xx, zz);
+            r.keep(xx + in.getStepX(), zz + in.getStepZ());
+            for (int j = 0; j < 2; j++) if (Kit.full(k.at(xx + in.getStepX() * j, r.y - 1, zz + in.getStepZ() * j)) && (j == 0 || r.has(xx + in.getStepX(), zz + in.getStepZ()))) k.set(xx + in.getStepX() * j, r.y - 1, zz + in.getStepZ() * j, l.hearth.at(xx, r.y - 1, zz));
+            k.mark(BuildingCatalogue.PLACE_HEARTH, xx, r.y, zz);
+            if (o > 0) hi = o; else lo = Math.min(lo, o);
+            need -= 2;
+        }
+        if (own) h.f.chimney(x, z, Math.max(top, r.y + 3), l, l.pitch == 2 || k.s.type().height < 5 ? 1 : 2);
+        for (int o : new int[]{lo - 1, hi + 1}) {   // the bench
+            int xx = x + a.getStepX() * o, zz = z + a.getStepZ() * o;
+            if (r.fits(xx, zz) && !r.has(xx + out.getStepX(), zz + out.getStepZ())) { r.put(xx, zz, body); k.set(xx, r.y + 1, zz, cap); break; }
         }
     }
 

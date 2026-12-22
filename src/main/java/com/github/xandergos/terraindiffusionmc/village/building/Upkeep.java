@@ -41,6 +41,7 @@ final class Upkeep {
         Upkeep u = new Upkeep(sh);
         u.skin();
         u.roof();
+        if (u.ruin) u.weeds();
     }
 
     // ================================================================================================= outside
@@ -88,7 +89,7 @@ final class Upkeep {
         BlockState old = B("spruce_planks"), nailed = B(l.t == Tradition.STEPPE ? "oak_trapdoor" : l.frameWood.equals("bamboo") ? "jungle_trapdoor" : l.frameWood + "_trapdoor");
         boolean painted = l.boardWood.equals("spruce") && !Look.name(l.board).startsWith("spruce") && !Look.name(l.board).startsWith("stripped");
         String lime = Look.name(l.infill.at(0, 0, 0));
-        double lost = ruin ? 0.55 : 0.18, shut = ruin ? 0.6 : 0.14, flake = ruin ? 0.24 : 0.08;
+        double lost = ruin ? 0.55 : 0.18, shut = ruin ? 0.6 : 0.14, flake = ruin ? 0.42 : 0.11;
         for (int y = 0; y < k.top(); y++) for (int z = 0; z < k.d; z++) for (int x = 0; x < k.w; x++) {
             BlockState b = k.at(x, y, z);
             if (b.isAir()) continue;
@@ -135,6 +136,20 @@ final class Upkeep {
         };
     }
 
+    /** Grass and bushes grow up along the walls and through the paving, not before the doors. */
+    private void weeds() {
+        for (int x = 0; x < k.w; x++) for (int z = 0; z < k.d; z++) {
+            if (!k.free(x, 0, z) || !k.free(x, 1, z) || !open(x, 0, z) || k.nearDoor(x, z)) continue;
+            BlockState g = k.at(x, -1, z);
+            double q = k.h(x, 5, z);
+            if (g.isAir() && k.drawn(x, -1, z)) continue;   // a pit
+            if (!g.isAir() && !Kit.full(g) || q > 0.55) continue;
+            boolean dry = l.p.wet() < 0.12;
+            if (!g.is(net.minecraft.world.level.block.Blocks.GRASS_BLOCK)) k.set(x, -1, z, B(dry ? "coarse_dirt" : "grass_block"));
+            k.set(x, 0, z, B(dry ? "dead_bush" : q < 0.08 ? "bush" : q < 0.16 ? "fern" : "short_grass"));
+        }
+    }
+
     /** Lowest row of a run of shutters or panes one above the other. */
     private int foot(int x, int y, int z, boolean shutter) {
         while (y > 0 && (shutter ? Kit.isShutter(k.at(x, y - 1, z)) : k.at(x, y - 1, z).getBlock() instanceof IronBarsBlock)) y--;
@@ -171,11 +186,11 @@ final class Upkeep {
             if (!s && !(b.getBlock() instanceof SlabBlock) || !k.free(x, t + 1, z)) continue;
             int wx = k.worldX(x, z), wz = k.worldZ(x, z);
             double fray = 0.5 + Stonework.hash(wx, 0, wz, 81);
-            if (ruin && hole(x, z) && Stonework.patch(wx, 0, wz, 3, 1, 83) < 0.13) {
+            if (ruin && hole(x, z) && Stonework.patch(wx, 0, wz, 3, 1, 83) < 0.3) {
                 for (int y = k.roofUnderY(x, z) + 1; y <= t; y++) k.set(x, y, z, Frame.AIR);
                 continue;
             }
-            if (Stonework.patch(wx, 0, wz, 2, 1, 82) < (ruin ? 0.12 : 0.05) * fray) k.set(x, t, z, (s ? stair : slab).withPropertiesOf(b));
+            if (Stonework.patch(wx, 0, wz, 2, 1, 82) < (ruin ? 0.2 : 0.07) * fray) k.set(x, t, z, (s ? stair : slab).withPropertiesOf(b));
         }
     }
 

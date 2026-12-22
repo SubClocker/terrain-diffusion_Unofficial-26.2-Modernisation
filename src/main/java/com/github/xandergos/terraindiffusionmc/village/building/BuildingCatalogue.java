@@ -48,6 +48,7 @@ public final class BuildingCatalogue {
 
     /** Levels the building's part of the plot (see {@link #place}). */
     public static void prepare(BuildingSite b, BlockSink sink) {
+        if (b.type().ownGround()) return;
         int gy = b.groundY(), w = b.width(), d = b.depth();
         BlockState air = Blocks.AIR.defaultBlockState(), dirt = Blocks.DIRT.defaultBlockState();
         int clear = b.type().height + d / 2 + 4;
@@ -78,8 +79,8 @@ public final class BuildingCatalogue {
         return canvas.doors.toArray(new int[0][]);
     }
 
-    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand. */
-    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4;
+    /** Kinds of {@link #places}: a fire that heats a room, the household's firewood, where a guard stands, the chest with the arms, a horse's stand, the light of a lighthouse. */
+    public static final int PLACE_HEARTH = 0, PLACE_WOOD = 1, PLACE_GUARD = 2, PLACE_ARMS = 3, PLACE_STALL = 4, PLACE_LIGHT = 5;
 
     /**
      * The places in and at a building that have a use, {@code {lx, ly, lz, kind}} in its own frame; the hearth and the arms are the

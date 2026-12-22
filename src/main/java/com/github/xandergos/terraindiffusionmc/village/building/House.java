@@ -696,14 +696,31 @@ final class House {
         int sx = wide ? toRight ? in.x1() - n : in.x0() + n : toRight ? in.x1() : in.x0(), sz = wide ? in.z1() : in.z1() - n;
         int dx = dir.getStepX(), dz = dir.getStepZ(), rx = wide ? 0 : toRight ? -1 : 1, rz = wide ? -1 : 0;   // towards the room
         f.flight(sx, y, sz, dir, n, l.boardStair, null);
-        for (int j = n - 4; j < n - 1; j++) k.set(sx + dx * j + rx, y + n, sz + dz * j + rz, l.fence);
-        if (last) k.set(sx + dx * (n - 4), y + n, sz + dz * (n - 4), l.fence);
+        boolean boxed = l.winter < 10;
+        if (boxed) well(sx, sz, dir, rx, rz, y + n, n, y == 0 ? first().beam() : last().beam(), last);
+        else for (int j = n - 4; j < n - 1; j++) k.set(sx + dx * j + rx, y + n, sz + dz * j + rz, l.fence);
+        if (last && !boxed) k.set(sx + dx * (n - 4), y + n, sz + dz * (n - 4), l.fence);
         if (y == 0) {   // casks under the stair
             for (int j = 1; j < n; j++) k.set(sx + dx * j, 0, sz + dz * j, Inside.barrel());
             for (int j = 3; j < n; j++) k.set(sx + dx * j, 1, sz + dz * j, Inside.barrel());
         }
         if (wide && in.d() >= 6) for (int j = 1; j < 3; j++) for (int yy = y; yy < Math.min(y + j + 2, y + n - 1); yy++) if (k.free(sx + dx * j + rx, yy, sz + dz * j + rz)) k.set(sx + dx * j + rx, yy, sz + dz * j + rz, l.fence);   // handrail
-        return new Flight(new int[]{sx - dx, sz - dz}, new int[]{sx + (n - 1) * dx + rx, sz + (n - 1) * dz + rz}, new int[]{sx + (n - 1) * dx, sz + (n - 1) * dz});
+        int off = boxed ? 2 : 1;
+        return new Flight(new int[]{sx - dx, sz - dz}, new int[]{sx + (n - 1) * dx + off * rx, sz + (n - 1) * dz + off * rz}, new int[]{sx + (n - 1) * dx, sz + (n - 1) * dz});
+    }
+
+    /**
+     * Cold winters: the stair is boarded in on the floor it leads to, with a door at its head, so that the fire warms one floor and not
+     * the whole house. Under a second flight the boards end below its steps.
+     */
+    private void well(int sx, int sz, Direction dir, int rx, int rz, int floor, int n, int ceiling, boolean last) {
+        int dx = dir.getStepX(), dz = dir.getStepZ();
+        for (int j = last ? n - 4 : 1; j <= n; j++) {
+            int x = sx + dx * j + rx, z = sz + dz * j + rz, to = last ? ceiling : Math.min(floor + j, ceiling);
+            for (int y = floor; y < to; y++) k.set(x, y, z, this.in.boarding(x, y, z));
+            if (j == n - 1) f.door(f.new Face(x, z, 1, Direction.getNearest(rx, 0, rz, Direction.NORTH)), 0, floor, l.door, false);
+        }
+        if (last) for (int y = floor; y < ceiling; y++) k.set(sx + dx * (n - 4), y, sz + dz * (n - 4), this.in.boarding(sx + dx * (n - 4), y, sz + dz * (n - 4)));
     }
 
     private void inside() {
@@ -800,8 +817,8 @@ final class House {
         Box in = low.grow(-1);
         Room g = this.in.room(in, 0, ground, s.foot);
         if (want > 0) want -= g.beds(want);
-        // cold winters: a second fireplace under the same chimney
-        if (l.packing != null && stack != null) for (int gz = Math.max(in.z0() + 1, stack[1]), i = 0; i < 3; i++) {
+        // cold winters: a second fireplace under the same chimney where guests sit below
+        if (l.winter < 2 && inn() && stack != null) for (int gz = Math.max(in.z0() + 1, stack[1]), i = 0; i < 3; i++) {
             int gx = toRight ? in.x1() : in.x0(), z = gz + (i == 2 ? -1 : i);
             if (!g.fits(gx, z)) continue;
             this.in.hearth(g, gx, z, toRight ? Direction.EAST : Direction.WEST, ground, false);

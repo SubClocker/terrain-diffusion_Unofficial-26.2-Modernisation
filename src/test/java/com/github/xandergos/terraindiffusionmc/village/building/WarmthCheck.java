@@ -74,8 +74,12 @@ public final class WarmthCheck {
                     RoomShell lit = null, out = null;
                     String why = "no free cell";
                     for (int pass = 0; pass < 2; pass++) {
-                        BlockState f = w.get(fire.getX(), fire.getY(), fire.getZ());
-                        if (f.hasProperty(BlockStateProperties.LIT)) w.m.put(fire.asLong(), f.setValue(BlockStateProperties.LIT, pass == 0));
+                        for (int[] p : BuildingCatalogue.places(s)) {
+                            if (p[3] != BuildingCatalogue.PLACE_HEARTH) continue;
+                            BlockPos q = new BlockPos(s.worldX(p[0], p[2]), s.groundY() + p[1], s.worldZ(p[0], p[2]));
+                            BlockState f = w.get(q.getX(), q.getY(), q.getZ());
+                            if (f.hasProperty(BlockStateProperties.LIT)) w.m.put(q.asLong(), f.setValue(BlockStateProperties.LIT, pass == 0));
+                        }
                         for (Direction d : Frame.SIDES) {
                             BlockPos c = fire.relative(d);
                             if (!InsulationTable.props().passable(Block.getId(w.get(c.getX(), c.getY(), c.getZ())))) continue;
@@ -88,8 +92,8 @@ public final class WarmthCheck {
                     rooms++;
                     if (lit == null || out == null) { open.merge(tr + " " + name + " " + why, 1, Integer::sum); if (first.isEmpty()) first = name + ":" + v + " i=" + i + " " + why; continue; }
                     warm.add(balance(w, lit, cl));
-                    if (a.length > 2) System.out.printf(java.util.Locale.ROOT, "  %s:%d i=%d %.1f; cells %d, UA %.0f of it leaks %.0f, infiltration %.0f, vents %.0f/%.0f, ground %.0f, partitions %.0f (%d), heat %.0f W, glass %d%n", name, v, i, balance(w, lit, cl), lit.size(), lit.uaTotal(), lit.leak, lit.infil,
-                            lit.vents, lit.ventsSide, lit.g(), lit.gPart(), lit.partU.length, lit.qSrc, lit.glassFaces);
+                    if (a.length > 2) System.out.printf(java.util.Locale.ROOT, "  %s:%d i=%d %.1f; cells %d, UA %.0f of it leaks %.0f, infiltration %.0f, vents %.0f/%.0f, ground %.0f, partitions %.0f (%d), heat %.0f W, glass %d; %s%n", name, v, i, balance(w, lit, cl), lit.size(), lit.uaTotal(), lit.leak, lit.infil,
+                            lit.vents, lit.ventsSide, lit.g(), lit.gPart(), lit.partU.length, lit.qSrc, lit.glassFaces, java.util.Arrays.toString(lit.partU));
                     cold.add(balance(w, out, cl));
                 }
             }

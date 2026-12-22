@@ -118,7 +118,7 @@ final class Shell {
         int n = a.n, wy = y0 + 1, wh = y1 - y0 >= 3 && w != Wall.TURF ? 2 : 1;
         if (w == Wall.TURF && l.boardFront && a.out == Direction.NORTH) w = Wall.BOARDS;
         boolean framed = w == Wall.PLASTER || w == Wall.BRICK || w == Wall.WEAVE || w == Wall.BOARDS;
-        int[] posts = Frame.posts(n, l.framing == 1 ? n - 1 : w == Wall.BOARDS ? 5 : 3);
+        int[] posts = Frame.posts(n, l.framing == 1 || w == Wall.BOARDS && l.painted() ? n - 1 : w == Wall.BOARDS ? 5 : 3);
         boolean rail = l.framing == 2 && (w == Wall.PLASTER || w == Wall.BRICK) && y1 - y0 > 2;
         for (int i = 0; i < n; i++) {
             boolean corner = i == 0 || i == n - 1, inner = !out[i] && !blank && !corner;
@@ -192,8 +192,8 @@ final class Shell {
     }
 
     void course(Face a, int y) {
-        boolean wall = l.above == Wall.LIME || l.above == Wall.MUD;
-        for (int i = 0; i < a.n; i++) if (wall) a.paint(i, y, l.infill); else a.set(i, y, 0, Frame.log(l.post, Direction.Axis.X));
+        boolean wall = l.above == Wall.LIME || l.above == Wall.MUD, painted = l.painted() && l.above == Wall.BOARDS;
+        for (int i = 0; i < a.n; i++) if (wall) a.paint(i, y, l.infill); else if (painted) { if (i == 0 || i == a.n - 1) a.set(i, y, 0, l.post); else a.paint(i, y, l.boards); } else a.set(i, y, 0, Frame.log(l.post, Direction.Axis.X));
     }
 
     // ================================================================================================= roofs
@@ -412,6 +412,7 @@ final class Shell {
         for (int i = 0; i < a.n; i++) {
             if (w == Wall.LIME || w == Wall.MUD || w == Wall.TURF && !(l.boardFront && a.out == Direction.NORTH)) a.paint(i, y, l.infill);
             else if (w == Wall.STONE) a.paint(i, y, i == 0 || i == a.n - 1 ? l.quoin : l.stone);
+            else if (w == Wall.BOARDS && l.painted()) { if (i == 0 || i == a.n - 1) a.set(i, y, 0, l.post); else a.paint(i, y, l.boards); }
             else a.set(i, y, 0, Frame.log(l.post, Direction.Axis.X));
         }
     }
