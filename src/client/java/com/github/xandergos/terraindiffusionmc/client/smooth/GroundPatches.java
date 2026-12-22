@@ -2,15 +2,21 @@ package com.github.xandergos.terraindiffusionmc.client.smooth;
 
 /** Where turf ends and bare soil begins on a steep slope: by the slope, broken up into patches by noise over the place. */
 final class GroundPatches {
+    /** Below this, by how much the wider ground faces up, no turf grows at all. */
+    static final float STEEP = 0.22f;
+    /** Below this soil is a coat on the rock, if there is rock close behind it. */
+    static final float WALL = 0.42f;
+
     private GroundPatches() {
     }
 
     /** @param up how much the wider ground faces up, 0 to 1 */
     static boolean grown(int x, int y, int z, float up) {
-        if (up > 0.75f) {
+        // turf holds on slopes up to about 60 degrees
+        if (up > 0.66f) {
             return true;
         }
-        return up > 0.35f && up + 0.16f * noise(x * 0.31f, y * 0.31f, z * 0.31f) + 0.06f * noise(x * 0.9f + 40, y * 0.9f, z * 0.9f) > 0.56f;
+        return up > STEEP && up + 0.16f * noise(x * 0.31f, y * 0.31f, z * 0.31f) + 0.06f * noise(x * 0.9f + 40, y * 0.9f, z * 0.9f) > 0.44f;
     }
 
     /** Smooth noise, -1 to 1. */

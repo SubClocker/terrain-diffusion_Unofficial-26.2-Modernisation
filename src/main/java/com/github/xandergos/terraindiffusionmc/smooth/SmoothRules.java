@@ -40,6 +40,8 @@ public final class SmoothRules {
     public static final TagKey<Block> LEAVES = tag("smooth_leaves");
     /** Blocks with a body of their own that ground does not have to meet: it may move beside and below them. */
     public static final TagKey<Block> BESIDE = tag("smooth_beside");
+    /** Blocks drawn as ground that things sink into: they keep their own body. */
+    public static final TagKey<Block> SOFT = tag("smooth_soft");
     /** Blocks without a body that need level ground under them all the same, as rails. */
     public static final TagKey<Block> LEVEL = tag("smooth_level");
 
@@ -59,17 +61,17 @@ public final class SmoothRules {
     public static int bits(BlockState state) {
         SmoothState s = (SmoothState) (Object) state;
         int known = s.terrainDiffusion$smooth(), now = round;
-        if (known >>> 8 != now) {
-            known = now << 8 | find(state);
+        if (known >>> 12 != now) {
+            known = now << 12 | find(state);
             s.terrainDiffusion$smooth(known);
         }
-        return known & 255;
+        return known & 0xFFF;
     }
 
     /** The tags were loaded: everything is looked up again. */
     static void changed() {
         own = null;
-        round = round + 1 & 0xFFFFFF | 1;
+        round = round + 1 & 0xFFFFF | 1;
     }
 
     private static int find(BlockState state) {
@@ -84,6 +86,9 @@ public final class SmoothRules {
             boolean full = state.isSolidRender();
             if (!full && is(state, LEAVES)) {
                 return SmoothCells.LEAF;
+            }
+            if (!full && is(state, SOFT)) {
+                return SmoothCells.SOLID | SmoothCells.SOFT;
             }
             if (full && is(state, GROUND)) {
                 return SmoothCells.SOLID | SmoothCells.GROUND | (is(state, ROCK) ? SmoothCells.ROCK : 0);
@@ -121,7 +126,7 @@ public final class SmoothRules {
         Map<TagKey<Block>, Set<Block>> all = own;
         if (all == null) {
             all = new HashMap<>();
-            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, LEAVES, BESIDE, LEVEL}) {
+            for (TagKey<Block> tag : new TagKey[]{GROUND, ROCK, LEAVES, SOFT, BESIDE, LEVEL}) {
                 Set<Block> blocks = new HashSet<>();
                 read(tag.location(), blocks);
                 all.put(tag, blocks);

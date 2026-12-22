@@ -21,6 +21,8 @@ import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.LeavesBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import org.jspecify.annotations.Nullable;
@@ -101,7 +103,7 @@ public final class SmoothDrawing {
             if (SmoothRules.lies(state)) {
                 return new StandingModel(model, true);
             }
-            if (state.isSolidRender() || state.getBlock() instanceof LeavesBlock) {
+            if (state.isSolidRender() || state.getBlock() instanceof LeavesBlock || cube(state)) {
                 return new SmoothModel(model, TURF.contains(state.getBlock()) ? turf(model) : null);
             }
             if (SmoothRules.stands(state)) {
@@ -111,6 +113,11 @@ public final class SmoothDrawing {
             LOG.warn("{} stays as it is on smooth ground", state, e);
         }
         return model;
+    }
+
+    /** Whether a block that shows what is behind it fills its cube, as powder snow. */
+    private static boolean cube(BlockState state) {
+        return !state.canOcclude() && Block.isShapeFullBlock(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
     }
 
     /** The pictures of the top and of the soil below it. */
@@ -130,6 +137,6 @@ public final class SmoothDrawing {
                 }
             }
         }
-        return top == null || soil == null ? null : new SmoothFaces.Turf(top.sprite(), top.tintIndex(), soil.sprite());
+        return top == null || soil == null ? null : new SmoothFaces.Turf(top.sprite(), top.tintIndex(), soil.sprite(), false);
     }
 }

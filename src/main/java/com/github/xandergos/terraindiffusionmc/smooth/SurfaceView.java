@@ -105,7 +105,8 @@ public abstract class SurfaceView {
                 }
                 int open = 0;
                 for (int side = 0; side < 6; side++) {
-                    if ((cells.at(x + SurfaceCollider.SX[side], y + SurfaceCollider.SY[side], z + SurfaceCollider.SZ[side]) & SmoothCells.SOLID) == 0) {
+                    if ((cells.at(x + SurfaceCollider.SX[side], y + SurfaceCollider.SY[side], z + SurfaceCollider.SZ[side])
+                            & (SmoothCells.SOLID | SmoothCells.SOFT)) != SmoothCells.SOLID) {
                         open |= 1 << side;
                     }
                 }

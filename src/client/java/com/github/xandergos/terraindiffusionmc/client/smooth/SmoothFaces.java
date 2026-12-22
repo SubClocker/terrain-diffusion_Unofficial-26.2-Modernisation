@@ -20,6 +20,7 @@ import net.minecraft.util.ARGB;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
+import org.jspecify.annotations.Nullable;
 
 import java.util.function.Predicate;
 
@@ -31,8 +32,12 @@ final class SmoothFaces implements QuadTransform {
     /** Water fills its block to here. */
     private static final float WATER = 8f / 9f;
 
-    /** What to paint a block with that grass or the like grows on. Null for any other block. */
-    record Turf(TextureAtlasSprite top, int tint, TextureAtlasSprite soil) {
+    /**
+     * What to paint a block with that grass or the like grows on. Null for any other block.
+     *
+     * @param other whether the picture of the turf is not the one of the block's own top: snow on grass
+     */
+    record Turf(TextureAtlasSprite top, int tint, TextureAtlasSprite soil, boolean other) {
     }
 
     /** Of the eight corners of the cube, by x + 2 y + 4 z: the move, the direction out of the ground, shade, how much the wide ground faces up, light. */
@@ -50,7 +55,9 @@ final class SmoothFaces implements QuadTransform {
     /** For a layer on the ground: one over its height. Else 0. */
     private float layer;
     private Turf turf;
-    /** 0: as the block has it; 1: turf all over; 2: soil all over. By side. */
+    /** The rock of the wall that this soil lies on; null to show the soil. */
+    private @Nullable TextureAtlasSprite stone;
+    /** 0: as the block has it; 1: turf all over; 2: soil or the wall's rock all over; 3: the wall's rock under the fringe of the turf. By side. */
     private final int[] paint = new int[6];
     private int wear;
 
@@ -85,6 +92,7 @@ final class SmoothFaces implements QuadTransform {
         java.util.Arrays.fill(seen, 0);
         java.util.Arrays.fill(paint, 0);
         turf = null;
+        stone = null;
         return moved;
     }
 
@@ -140,19 +148,61 @@ final class SmoothFaces implements QuadTransform {
         return 1 - 0.5f * t * (2 - t);
     }
 
-    /** Chooses for each side whether turf or soil shows: turf where the wider ground is not steep, in patches. */
-    void paint(Turf turf, boolean soilOnly) {
-        this.turf = turf;
-        for (int k = 0; k < 6; k++) {
-            float sum = 0;
-            for (int i = 0; i < 8; i++) {
-                int side = k < 2 ? i >> 1 & 1 : k < 4 ? i >> 2 : i & 1;
-                if (side == (k & 1)) {
-                    sum += up[i] / 4;
-                }
+    /** How much the wider ground at a side of the block faces up, 0 for a wall, 1 for level ground. */
+    private float up(int k) {
+        float sum = 0;
+        for (int i = 0; i < 8; i++) {
+            int side = k < 2 ? i >> 1 & 1 : k < 4 ? i >> 2 : i & 1;
+            if (side == (k & 1)) {
+                sum += up[i] / 4;
             }
-            boolean grown = GroundPatches.grown(pos.getX(), pos.getY(), pos.getZ(), sum);
-            paint[k] = grown ? 1 : soilOnly ? 0 : 2;
+        }
+        return sum;
+    }
+
+    /** Whether one of the four upright sides shows. */
+    boolean sideShows() {
+        return !hidden.test(Direction.NORTH) || !hidden.test(Direction.SOUTH) || !hidden.test(Direction.WEST) || !hidden.test(Direction.EAST);
+    }
+
+    /** Whether a side that shows is part of a wall, too steep for turf. */
+    boolean wall() {
+        for (int k = 2; k < 6; k++) {
+            if (!hidden.test(Direction.values()[k]) && Math.abs(up(k)) < GroundPatches.WALL) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** How far the ground behind the wall lies along x or z: the direction into it, not made of length 1. */
+    float inward(boolean alongX) {
+        float sum = 0;
+        for (int i = 0; i < 8; i++) {
+            sum -= alongX ? nx[i] : nz[i];
+        }
+        return sum;
+    }
+
+    /**
+     * Chooses for each side whether turf or soil shows: turf where the wider ground is not steep, in patches; under it
+     * soil, or the rock of the wall.
+     *
+     * @param turf  null for soil with no turf over it
+     * @param own   whether the turf grows on this block, not on one above it
+     */
+    void paint(@Nullable Turf turf, boolean own, @Nullable TextureAtlasSprite stone) {
+        this.turf = turf;
+        this.stone = stone;
+        for (int k = 0; k < 6; k++) {
+            if (turf != null && k != 0 && GroundPatches.grown(pos.getX(), pos.getY(), pos.getZ(), up(k))) {
+                paint[k] = 1;
+            } else if (own && k > 1 && paint[1] == 1) {
+                // the block's own side: soil with the fringe of the turf at its upper edge
+                paint[k] = stone != null ? 3 : 0;
+            } else {
+                paint[k] = stone != null || own && k == 1 || own && k > 1 ? 2 : 0;
+            }
         }
     }
 
@@ -181,13 +231,15 @@ final class SmoothFaces implements QuadTransform {
         Direction face = q.cullFace() != null ? q.cullFace() : q.lightFace();
         int k = face.ordinal();
         boolean first = seen[k]++ == 0;
-        if (turf != null && paint[k] != 0 && !(k == 1 && paint[k] == 1 && wear == -1)) {
+        // the block's own top is turf already
+        boolean painted = paint[k] != 0 && !(k == 1 && paint[k] == 1 && wear == -1 && !turf.other);
+        if (painted && !first && paint[k] != 3) {
             // one picture all over in place of the block's own layers
-            if (!first) {
-                return false;
-            }
+            return false;
+        }
+        if (painted && first) {
             boolean grown = paint[k] == 1;
-            TextureAtlasSprite s = grown ? turf.top : turf.soil;
+            TextureAtlasSprite s = grown ? turf.top : stone != null ? stone : turf.soil;
             for (int i = 0; i < 4; i++) {
                 float x = q.x(i), y = q.y(i), z = q.z(i);
                 float u = k < 2 ? x : k == 2 ? 1 - x : k == 3 ? x : k == 4 ? z : 1 - z, v = k == 1 ? z : k == 0 ? 1 - z : 1 - y;
@@ -221,10 +273,10 @@ final class SmoothFaces implements QuadTransform {
         float ax = px[2] - px[0], ay = py[2] - py[0], az = pz[2] - pz[0], bx = px[3] - px[1], by = py[3] - py[1], bz = pz[3] - pz[1];
         float gx = ay * bz - az * by, gy = az * bx - ax * bz, gz = ax * by - ay * bx;
         float g = (float) Math.sqrt(gx * gx + gy * gy + gz * gz);
-        // soil is shaded as round, rock half by its own faces
-        float own = g < 1e-5f ? 0 : (rock ? 0.55f : 0.1f) / g;
+        // soil and walls are shaded as round, other rock half by its own faces
+        float facets = rock ? 0.1f + 0.45f * SurfaceShape.keeps(Math.round(1000 * up(k))) / 1000f : 0.1f, own = g < 1e-5f ? 0 : facets / g;
         for (int i = 0; i < 4; i++) {
-            float x = mx[i] * (rock ? 0.45f : 0.9f) + gx * own, y = my[i] * (rock ? 0.45f : 0.9f) + gy * own, z = mz[i] * (rock ? 0.45f : 0.9f) + gz * own;
+            float x = mx[i] * (1 - facets) + gx * own, y = my[i] * (1 - facets) + gy * own, z = mz[i] * (1 - facets) + gz * own;
             float n = (float) Math.sqrt(x * x + y * y + z * z);
             if (n < 1e-5f) {
                 x = face.getStepX();

@@ -13,10 +13,13 @@ import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.client.renderer.block.dispatch.BlockStateModel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.fabricmc.fabric.api.tag.convention.v2.ConventionalBlockTags;
+import net.minecraft.client.renderer.texture.TextureAtlasSprite;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import org.jspecify.annotations.Nullable;
 
 import java.util.function.Predicate;
@@ -39,22 +42,39 @@ final class SmoothModel extends WrapperBlockStateModel {
                           Predicate<Direction> cullTest) {
         int bits;
         SmoothSections s;
-        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || ((bits = SmoothRules.bits(state)) & (SmoothCells.GROUND | SmoothCells.LEAF)) == 0
+        if (SmoothTerrain.mode() == SmoothTerrain.Mode.OFF || ((bits = SmoothRules.bits(state)) & (SmoothCells.GROUND | SmoothCells.SOFT | SmoothCells.LEAF)) == 0
                 || (bits & SmoothCells.LEAF) != 0 && !ClientSettings.smoothLeaves() || hidden(cullTest) || !FoliageDetail.building(level)
                 || (s = (bits & SmoothCells.LEAF) != 0 ? SmoothSections.ofLeaves(level) : SmoothSections.of(level)) == null) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
         SmoothFaces faces = FACES.get();
-        if (!faces.prepare(s, level, pos, bits, cullTest)) {
+        boolean moved = faces.prepare(s, level, pos, bits, cullTest);
+        boolean soil = turf != null || state.is(BlockTags.DIRT);
+        // beside built blocks and trunks the ground keeps its steps; their sides are turf all the same
+        if (!moved && !(soil && faces.sideShows())) {
             super.emitQuads(emitter, level, pos, state, random, cullTest);
             return;
         }
         faces.wear(-1);
-        if (turf != null) {
-            faces.paint(turf, false);
-        } else if (state.is(BlockTags.DIRT)) {
-            under(faces, s, level, pos);
+        if (soil) {
+            TextureAtlasSprite stone = faces.wall() ? rock(faces, s, pos) : null;
+            if (turf != null) {
+                faces.paint(snowy(state) ? snow(turf) : turf, true, stone);
+            } else {
+                Over over = above(s, pos);
+                if (over == null && !moved && stone == null) {
+                    super.emitQuads(emitter, level, pos, state, random, cullTest);
+                    return;
+                }
+                if (over != null) {
+                    SmoothFaces.Turf t = snowy(over.state) ? snow(over.turf) : over.turf;
+                    faces.wear(over.state.is(Blocks.GRASS_BLOCK) && t.tint() >= 0 ? BiomeColors.getAverageGrassColor(level, pos) & 0xFFFFFF : 0xFFFFFF);
+                    faces.paint(t, false, stone);
+                } else {
+                    faces.paint(null, false, stone);
+                }
+            }
         }
         emitter.pushTransform(faces);
         try {
@@ -67,19 +87,59 @@ final class SmoothModel extends WrapperBlockStateModel {
         }
     }
 
-    /** Soil close under turf wears it too, where the slope is not steep: a high step shows no band of soil. */
-    private static void under(SmoothFaces faces, SmoothSections s, BlockAndTintGetter level, BlockPos pos) {
+    /** The turf close over this soil, which wears it too where the slope is not steep: a high step shows no band of soil. Null if there is none. */
+    private static @Nullable Over above(SmoothSections s, BlockPos pos) {
         for (int up = 1; up <= 2; up++) {
             BlockState over = s.state(pos.getX(), pos.getY() + up, pos.getZ());
-            if (over != null && Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(over) instanceof SmoothModel m && m.turf != null) {
-                faces.wear(over.is(Blocks.GRASS_BLOCK) && m.turf.tint() >= 0 ? BiomeColors.getAverageGrassColor(level, pos) & 0xFFFFFF : 0xFFFFFF);
-                faces.paint(m.turf, true);
-                return;
+            if (over == null) {
+                return null;
             }
-            if (over == null || !over.is(BlockTags.DIRT)) {
-                return;
+            if (model(over) instanceof SmoothModel m && m.turf != null) {
+                return new Over(m.turf, over);
+            }
+            if (!over.is(BlockTags.DIRT)) {
+                return null;
             }
         }
+        return null;
+    }
+
+    /** Turf and the block it grows on. */
+    private record Over(SmoothFaces.Turf turf, BlockState state) {
+    }
+
+    /** The rock that soil lies on as a thin coat, on a wall. Null if there is none within two blocks behind it. */
+    private static @Nullable TextureAtlasSprite rock(SmoothFaces faces, SmoothSections s, BlockPos pos) {
+        float x = faces.inward(true), z = faces.inward(false);
+        boolean first = Math.abs(x) >= Math.abs(z);
+        for (int away = 1; away <= 2; away++) {
+            for (int i = 0; i < 2; i++) {
+                boolean alongX = first == (i == 0);
+                float into = alongX ? x : z;
+                if (Math.abs(into) < 0.5f) {
+                    continue;
+                }
+                int d = into > 0 ? away : -away;
+                BlockState b = s.state(pos.getX() + (alongX ? d : 0), pos.getY(), pos.getZ() + (alongX ? 0 : d));
+                if (b != null && (SmoothRules.bits(b) & SmoothCells.ROCK) != 0 && !b.is(ConventionalBlockTags.ORES)) {
+                    return model(b).particleMaterial().sprite();
+                }
+            }
+        }
+        return null;
+    }
+
+    private static BlockStateModel model(BlockState state) {
+        return Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state);
+    }
+
+    private static boolean snowy(BlockState state) {
+        return state.getValueOrElse(BlockStateProperties.SNOWY, false);
+    }
+
+    /** The same ground with snow for turf. */
+    private static SmoothFaces.Turf snow(SmoothFaces.Turf turf) {
+        return new SmoothFaces.Turf(model(Blocks.SNOW_BLOCK.defaultBlockState()).particleMaterial().sprite(), -1, turf.soil(), true);
     }
 
     private static boolean hidden(Predicate<Direction> cullTest) {

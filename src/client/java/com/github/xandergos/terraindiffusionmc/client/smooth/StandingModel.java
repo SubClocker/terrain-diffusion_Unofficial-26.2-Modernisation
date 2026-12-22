@@ -54,7 +54,7 @@ final class StandingModel extends WrapperBlockStateModel {
         for (int i = 1; i < TALLEST && !lies && below != null && below.is(state.getBlock()); i++) {
             below = s.state(x, --y, z);
         }
-        if (below == null || (SmoothRules.bits(below) & SmoothCells.GROUND) == 0) {
+        if (below == null || (SmoothRules.bits(below) & (SmoothCells.GROUND | SmoothCells.SOFT)) == 0) {
             return false;
         }
         if (lies) {

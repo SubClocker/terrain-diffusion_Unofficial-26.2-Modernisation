@@ -17,8 +17,10 @@ public interface SmoothCells {
     /** Solid rock: its edges are bevelled where soil is rounded off. */
     int ROCK = 16;
 
+    /** Part of the ground surface to look at, but with a body of its own: powder snow, which things sink into. Goes with {@link #SOLID}. */
+    int SOFT = 32;
     /** Snow that lies on the ground and lifts what walks there: its height in eighths of a block, 0 to 7, in the bits from here up. */
-    int SNOW = 32;
+    int SNOW = 64;
 
     /** The bits of the block at (x, y, z). */
     int at(int x, int y, int z);

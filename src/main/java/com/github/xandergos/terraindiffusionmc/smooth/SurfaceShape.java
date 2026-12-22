@@ -12,7 +12,9 @@ package com.github.xandergos.terraindiffusionmc.smooth;
  * <p>Soil is blurred with a tent {@value #REACH} blocks wide to each side: at the steps of a slope the
  * upright faces close up to nothing and the flat ones join into one slope. Rock is blurred less, and its
  * corners go half the way only: ledges and joints stay, with bevelled edges. A corner between both goes
- * between, by the share of rock among the full blocks around it.
+ * between, by the share of rock among the full blocks around it. On walls and under overhangs rock is
+ * blurred as soil is, so that a cliff made of steps of one block runs through as a plane, whatever it is
+ * made of.
  *
  * <p>All in whole numbers up to a rounding, so that it comes out the same on every machine.
  */
@@ -104,22 +106,25 @@ public final class SurfaceShape {
      */
     static void finish(Full full, int x, int y, int z, int[] soil, int[] hard, int rock, int solid, boolean pinned, int[] out) {
         long g2 = square(soil), h2 = rock > 0 ? square(hard) : 0;
+        double g = g2 == 0 ? 0 : -1000 / Math.sqrt(g2), h = h2 == 0 ? 0 : -1000 / Math.sqrt(h2);
+        int up = (int) Math.round(g * soil[2]);
+        // the shares of rock and of all, in thousandths of a block
+        int hardly = rock * (g2 == 0 ? 1000 : keeps(up)), all = Math.max(1, solid) * 1000;
         for (int a = 0; a < 3; a++) {
             int move = 0;
             if (!pinned) {
-                long s = g2 == 0 || rock == solid ? 0 : part((long) (SOIL_HALF - soil[0]) * UNIT * soil[a + 1], g2, MOST);
+                long s = g2 == 0 || hardly == all ? 0 : part((long) (SOIL_HALF - soil[0]) * UNIT * soil[a + 1], g2, MOST);
                 // the slope is taken twice here, so this is half of the way
                 long r = h2 == 0 ? 0 : part((long) (ROCK_HALF - hard[0]) * UNIT * hard[a + 1], h2, ROCK_MOST);
-                move = limit(full, x, y, z, a, (int) Math.floorDiv(2 * (s * (solid - rock) + r * rock) + solid, 2 * solid));
+                move = limit(full, x, y, z, a, (int) Math.floorDiv(2 * (s * (all - hardly) + r * hardly) + all, 2L * all));
             }
             out[a] = move;
         }
-        double g = g2 == 0 ? 0 : -1000 / Math.sqrt(g2), h = h2 == 0 ? 0 : -1000 / Math.sqrt(h2);
         double nx = 0, ny = 0, nz = 0;
         if (solid > 0) {
-            nx = (g * soil[1] * (solid - rock) + (rock > 0 ? h * hard[1] * rock : 0)) / solid;
-            ny = (g * soil[2] * (solid - rock) + (rock > 0 ? h * hard[2] * rock : 0)) / solid;
-            nz = (g * soil[3] * (solid - rock) + (rock > 0 ? h * hard[3] * rock : 0)) / solid;
+            nx = (g * soil[1] * (all - hardly) + (rock > 0 ? h * hard[1] * hardly : 0)) / all;
+            ny = (g * soil[2] * (all - hardly) + (rock > 0 ? h * hard[2] * hardly : 0)) / all;
+            nz = (g * soil[3] * (all - hardly) + (rock > 0 ? h * hard[3] * hardly : 0)) / all;
         }
         double n = Math.sqrt(nx * nx + ny * ny + nz * nz);
         n = n == 0 ? 0 : 1000 / n;
@@ -127,7 +132,12 @@ public final class SurfaceShape {
         out[4] = (int) Math.round(ny * n);
         out[5] = (int) Math.round(nz * n);
         out[6] = (int) (((long) (soil[0] - SOIL_HALF) * UNIT + (long) soil[1] * out[0] + (long) soil[2] * out[1] + (long) soil[3] * out[2]) * 1000 / (2L * SOIL_HALF * UNIT));
-        out[7] = (int) Math.round(g * soil[2]);
+        out[7] = up;
+    }
+
+    /** How much rock keeps its edges, in thousandths: on level ground and slopes, but not on walls and under overhangs. By how much the wider ground faces up, in thousandths. */
+    public static int keeps(int up) {
+        return Math.clamp((up - 350) * 4L, 0, 1000);
     }
 
     private static long square(int[] v) {

@@ -31,8 +31,8 @@ public final class SurfaceSection {
         }
     }
 
-    /** Full blocks, ground, rock and pinning blocks, a row along x per (y, z). */
-    private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
+    /** Full blocks, ground, rock, soft and pinning blocks, a row along x per (y, z). */
+    private final int[] full = new int[SIDE * SIDE], ground = new int[SIDE * SIDE], rock = new int[SIDE * SIDE], soft = new int[SIDE * SIDE], pins = new int[SIDE * SIDE];
     /** The corners that moved, a row along x per (y, z). */
     private final int[] moved = new int[CORNERS * CORNERS];
     private final int[] slot = new int[CORNERS * CORNERS * CORNERS];
@@ -47,6 +47,7 @@ public final class SurfaceSection {
         Arrays.fill(full, 0);
         Arrays.fill(ground, 0);
         Arrays.fill(rock, 0);
+        Arrays.fill(soft, 0);
         Arrays.fill(pins, 0);
     }
 
@@ -60,6 +61,9 @@ public final class SurfaceSection {
             }
             if ((bits & SmoothCells.ROCK) != 0) {
                 rock[row] |= bit;
+            }
+            if ((bits & SmoothCells.SOFT) != 0) {
+                soft[row] |= bit;
             }
         }
         if ((bits & SmoothCells.PINS) != 0) {
@@ -143,11 +147,15 @@ public final class SurfaceSection {
         return m == 0 ? 0 : (m | m >> 1) & ground[(y + EDGE) * SIDE + z + EDGE] >> EDGE & 0xFFFF;
     }
 
-    /** The sides of a block that show, a bit for each by the ordinal of its direction (down, up, north, south, west, east). */
+    /** The sides of a block that are not held up by another, a bit for each by the ordinal of its direction (down, up, north, south, west, east). */
     public int open(int x, int y, int z) {
         int r = (y + EDGE) * SIDE + z + EDGE, b = x + EDGE;
-        return ~(full[r - SIDE] >> b & 1 | (full[r + SIDE] >> b & 1) << 1 | (full[r - 1] >> b & 1) << 2 | (full[r + 1] >> b & 1) << 3
-                | (full[r] >> b - 1 & 1) << 4 | (full[r] >> b + 1 & 1) << 5) & 63;
+        return ~(firm(r - SIDE) >> b & 1 | (firm(r + SIDE) >> b & 1) << 1 | (firm(r - 1) >> b & 1) << 2 | (firm(r + 1) >> b & 1) << 3
+                | (firm(r) >> b - 1 & 1) << 4 | (firm(r) >> b + 1 & 1) << 5) & 63;
+    }
+
+    private int firm(int row) {
+        return full[row] & ~soft[row];
     }
 
     /** How many of the eight blocks around a corner are set. */
