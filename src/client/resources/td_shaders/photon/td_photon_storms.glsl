@@ -91,11 +91,14 @@ CloudsResult td_photon_weather(
     }
 
     float apparent_distance = c.depth * CLOUDS_SCALE;
+    // (Photon's air scatters blue about 1.6 times as strongly as real air does at its blue primary, 467 nm (4.1e-5 against
+    // 2.5e-5 per metre): nothing to see near by, but a storm 70 km off drowned in it. Two thirds of the way
+    // counts)
     vec3 scattering = clouds_aerial_perspective(
         c.scattering,
         c.transmittance,
         air_viewer_pos,
-        air_viewer_pos + ray_dir * td_air_metres(apparent_distance),
+        air_viewer_pos + ray_dir * (0.65 * td_air_metres(apparent_distance)),
         ray_dir,
         clear_sky
     );
